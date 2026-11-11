@@ -6,6 +6,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { ICONS, IconName } from "./icons";
 import { useOverlayHold, useOverlayReady } from "./overlay";
 import { popups, type PopupReason } from "./popup";
+import { createTypeahead, listStep, matchTypeahead, typeaheadChar } from "./keys";
 
 type Kind = "ok" | "agent" | "warn" | "danger" | "progress" | "neutral" | "private" | "ink";
 const KIND: Record<Kind, [string, string]> = {
@@ -368,14 +369,33 @@ export function SubNav<T extends string>({ title, items, value, onChange, header
   );
 }
 
-export function Table<T>({ columns, rows, onRowClick, selected, compact, empty }: { columns: { key: string; title: ComponentChildren; width?: number; render: (row: T) => ComponentChildren; align?: "left" | "right" | "center" }[]; rows: T[]; onRowClick?: (row: T) => void; selected?: (row: T) => boolean; compact?: boolean; empty?: ComponentChildren }) {
+/**
+ * A table. With `onRowClick` its rows also work from the keyboard, like a native list view: the table is one Tab stop
+ * (the row used last, else the selected row, else the first), ArrowUp / ArrowDown / Home / End move between rows, and
+ * Enter or Space opens the focused row. Keys pressed on a control inside a cell stay with that control.
+ */
+export function Table<T>({ columns, rows, onRowClick, selected, compact, empty, label }: { columns: { key: string; title: ComponentChildren; width?: number; render: (row: T) => ComponentChildren; align?: "left" | "right" | "center" }[]; rows: T[]; onRowClick?: (row: T) => void; selected?: (row: T) => boolean; compact?: boolean; empty?: ComponentChildren; label?: string }) {
+  const body = useRef<HTMLTableSectionElement>(null);
+  const [cursor, setCursor] = useState(-1);
   if (!rows.length && empty) return <>{empty}</>;
+  const keyed = onRowClick !== undefined;
+  const stop = cursor >= 0 && cursor < rows.length ? cursor : Math.max(0, keyed && selected ? rows.findIndex((r) => selected(r)) : 0);
+  const onKey = (e: KeyboardEvent, row: T, i: number) => {
+    if (e.target !== e.currentTarget) return;
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onRowClick?.(row); return; }
+    const next = listStep(e.key, i, rows.length);
+    if (next === null) return;
+    e.preventDefault();
+    setCursor(next);
+    (body.current?.children[next] as HTMLElement | undefined)?.focus();
+  };
   return (
-    <table class="tbl">
+    <table class="tbl" aria-label={label}>
       <thead><tr>{columns.map((c) => <th style={{ width: c.width, textAlign: c.align }}>{c.title}</th>)}</tr></thead>
-      <tbody>
-        {rows.map((r) => (
-          <tr class={selected?.(r) ? "sel" : ""} onClick={() => onRowClick?.(r)} style={{ cursor: onRowClick ? "default" : undefined }}>
+      <tbody ref={body}>
+        {rows.map((r, i) => (
+          <tr class={selected?.(r) ? "sel" : ""} onClick={() => onRowClick?.(r)} style={{ cursor: onRowClick ? "default" : undefined }}
+            tabIndex={keyed ? (i === stop ? 0 : -1) : undefined} onKeyDown={keyed ? (e) => onKey(e, r, i) : undefined} onFocus={keyed ? () => setCursor(i) : undefined}>
             {columns.map((c) => <td style={{ height: compact ? 34 : undefined, textAlign: c.align }}>{c.render(r)}</td>)}
           </tr>
         ))}
@@ -414,9 +434,14 @@ export function ErrorNote({ error }: { error: { message?: string; code?: string 
 
 const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
 
+/** What a menu item is called, for typeahead: its aria-label, else its title text (shortcut hints come after it). */
+const menuItemLabel = (item: HTMLElement): string => item.getAttribute("aria-label") || item.querySelector(".t")?.textContent || item.textContent || "";
+const isEditable = (t: EventTarget | null): boolean => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
+
 /**
  * Focus management for overlays: moves focus inside on mount, restores it on unmount, closes on Escape and
- * (when `trap`) keeps Tab inside. With `menu`, Arrow keys / Home / End move between `[role=menuitem]` buttons.
+ * (when `trap`) keeps Tab inside. With `menu`, Arrow keys / Home / End move between `[role=menuitem]` buttons, and
+ * typing moves to the item whose title starts with the typed letters (typeahead, as native menus do).
  */
 export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () => void; trap?: boolean; menu?: boolean; autofocus?: boolean; first?: string; restore?: boolean } = {}) {
   useEffect(() => {
@@ -426,16 +451,23 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
       const first = (o.first ? el.querySelector<HTMLElement>(o.first) : null) ?? el.querySelector<HTMLElement>(o.menu ? '[role="menuitem"]:not(:disabled)' : "[autofocus],input,textarea,select," + FOCUSABLE);
       (first ?? el).focus({ preventScroll: true });
     }
+    const typeahead = o.menu ? createTypeahead() : null;
     const onKey = (e: KeyboardEvent) => {
       if (!el) return;
       if (e.key === "Escape" && o.onEscape) { e.stopPropagation(); e.preventDefault(); o.onEscape(); return; }
       if (o.menu && (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Home" || e.key === "End")) {
         const items = [...el.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)')];
         if (!items.length) return;
+        typeahead?.reset();
         const i = items.indexOf(document.activeElement as HTMLElement);
         const n = e.key === "Home" ? 0 : e.key === "End" ? items.length - 1 : e.key === "ArrowDown" ? (i + 1) % items.length : (i <= 0 ? items.length - 1 : i - 1);
         items[n]!.focus();
         e.preventDefault();
+      } else if (typeahead && typeaheadChar(e) !== null) {
+        if (isEditable(e.target)) return; // a filter field inside the menu keeps its letters
+        const items = [...el.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled):not([aria-disabled="true"])')];
+        const at = matchTypeahead(items.map(menuItemLabel), typeahead.push(typeaheadChar(e)!), items.indexOf(document.activeElement as HTMLElement));
+        if (at >= 0) { items[at]!.focus(); e.preventDefault(); }
       } else if (o.trap && e.key === "Tab") {
         const f = [...el.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((x) => x.offsetParent !== null);
         if (!f.length) { e.preventDefault(); return; }
@@ -478,8 +510,9 @@ export function Ticks({ done, total, current, w = 12, h = 3, gap = 2 }: { done: 
   );
 }
 
+/** The dimmed backdrop behind a dialog. A press on it closes; keyboard users close with Escape, so screen readers skip it. */
 export function Scrim({ dark, onClick }: { dark?: boolean; onClick?: () => void }) {
-  return <div class="mini-scrim" onClick={onClick} style={dark ? undefined : { background: "var(--scrim)" }} />;
+  return <div class="mini-scrim" aria-hidden="true" onClick={onClick} style={dark ? undefined : { background: "var(--scrim)" }} />;
 }
 
 /** Where an overlay puts focus when it opens: a control in its body, else the footer's main button, never the close button first. */

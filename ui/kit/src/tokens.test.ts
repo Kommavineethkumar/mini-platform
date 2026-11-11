@@ -1,0 +1,236 @@
+// The kit's colour tokens, measured with the WCAG 2.x formula (contrast.ts): the keyboard focus ring (NU1) against the
+// grounds it is drawn on, and the material tints (NU9) over the worst page behind them. Every value is read from
+// tokens.css itself, so changing a token re-measures it here.
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import { blendOver, clampLightness, contrastRatio, oklabLightness, parseColor, type Rgb } from "./contrast";
+
+const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "tokens.css"), "utf8");
+const code = css.replace(/\/\*[\s\S]*?\*\//g, "");
+
+const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+function declarations(body: string): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const m of body.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) out.set(m[1]!, m[2]!.trim());
+  return out;
+}
+/** The body of the block that opens right after `start` (braces balanced). */
+function blockAt(start: number): string {
+  const open = code.indexOf("{", start);
+  let depth = 0;
+  for (let i = open; i < code.length; i++) {
+    if (code[i] === "{") depth++;
+    else if (code[i] === "}" && --depth === 0) return code.slice(open + 1, i);
+  }
+  throw new Error("unbalanced braces in tokens.css");
+}
+/** Declarations of the first top-level rule whose selector is exactly `selector` (and that declares `has`, if given). */
+function rule(selector: string, has?: string): Map<string, string> {
+  for (const m of code.matchAll(new RegExp(`^${esc(selector)} \\{`, "gm"))) {
+    const d = declarations(blockAt(m.index!));
+    if (!has || d.has(has)) return d;
+  }
+  throw new Error(`tokens.css has no rule "${selector}"${has ? ` declaring ${has}` : ""}`);
+}
+/** The body of the at-rule (or rule) whose header is exactly `header`. */
+function block(header: string): string {
+  const at = code.indexOf(`${header} {`);
+  if (at < 0) throw new Error(`tokens.css has no block "${header}"`);
+  return blockAt(at);
+}
+
+const themes = {
+  light: rule(":root, .mini"),
+  dark: rule(".dark, .mini.dark"),
+};
+type Theme = keyof typeof themes;
+/** A token's value in a theme, following var() through the theme's own block. */
+function token(theme: Theme, name: string, seen = 0): string {
+  const v = themes[theme].get(name);
+  if (v === undefined) throw new Error(`--${name} is not set in the ${theme} theme`);
+  const ref = /^var\((--[\w-]+)\)$/.exec(v);
+  return ref && seen < 8 ? token(theme, ref[1]!, seen + 1) : v;
+}
+function solid(theme: Theme, name: string): Rgb {
+  const p = parseColor(token(theme, name));
+  if (!p || p.alpha !== 1) throw new Error(`${name} is not an opaque colour in the ${theme} theme`);
+  return p.rgb;
+}
+const GROUNDS = ["--ground", "--side", "--raised"] as const;
+const hex = (c: Rgb) => `#${c.map((v) => Math.round(v * 255).toString(16).padStart(2, "0")).join("")}`;
+const round = (n: number) => Math.round(n * 100) / 100;
+
+// ---------------------------------------------------------------- the accent and the ring as tokens.css writes them
+const mac = rule(":root", "--sys-accent");
+const macDark = rule(".dark", "--sys-accent");
+const accent: Record<Theme, Rgb> = { light: parseColor(mac.get("--sys-accent")!)!.rgb, dark: parseColor(macDark.get("--sys-accent")!)!.rgb };
+/** WebKit resolves the system keyword to the light-appearance blue in both themes (measured in a WKWebView, macOS 27). */
+const SYSTEM_BLUE = parseColor("#007aff")!.rgb;
+const clampRule = /@supports \(color: oklch\(from #000 min\(l, ([\d.]+)\) c h\)\)[^{]*\{\s*:root \{ --focus-ring: oklch\(from var\(--sys-accent\) min\(l, ([\d.]+)\) c h\); \}\s*\.dark \{ --focus-ring: oklch\(from var\(--sys-accent\) max\(l, ([\d.]+)\) c h\); \}\s*\}/.exec(code);
+const cap = Number(clampRule?.[2]), floor = Number(clampRule?.[3]);
+const clamp = (theme: Theme, c: Rgb) => clampLightness(c, theme === "light" ? { max: cap } : { min: floor });
+
+/** The ring as tokens.css declares it for a theme, given the accent it resolves to: solid, or a tint of the accent. */
+function declaredRing(theme: Theme, a: Rgb): { rgb: Rgb; alpha: number } {
+  const v = (theme === "light" ? mac : macDark).get("--focus-ring")!;
+  if (v === "var(--sys-accent)") return { rgb: a, alpha: 1 };
+  const tint = /^color-mix\(in srgb, var\(--sys-accent\) ([\d.]+)%, transparent\)$/.exec(v);
+  if (tint) return { rgb: a, alpha: Number(tint[1]) / 100 };
+  throw new Error(`--focus-ring in the ${theme} theme is not a form this test can measure: ${v}`);
+}
+/** Every ring/ground pair under 3:1, as readable strings (an empty list passes). A tinted ring is painted over the ground. */
+function under3(theme: Theme, ring: Rgb | { rgb: Rgb; alpha: number }, what: string): string[] {
+  const { rgb, alpha } = Array.isArray(ring) ? { rgb: ring as Rgb, alpha: 1 } : (ring as { rgb: Rgb; alpha: number });
+  return GROUNDS.map((g) => [g, contrastRatio(blendOver(rgb, alpha, solid(theme, g)), solid(theme, g))] as const)
+    .filter(([, r]) => r < 3)
+    .map(([g, r]) => `${what} ${hex(rgb)}${alpha < 1 ? ` at ${alpha * 100}%` : ""} on ${theme} ${g}: ${round(r)}:1`);
+}
+
+describe("focus ring (NU1)", () => {
+  it("is the accent itself: solid, never a tint, in every theme and accent form", () => {
+    expect(mac.get("--focus-ring")).toBe("var(--sys-accent)");
+    expect(macDark.get("--focus-ring")).toBe("var(--sys-accent)");
+    expect(code).toMatch(/@supports \(color: AccentColor\) \{ :root, \.dark \{ --sys-accent: AccentColor; --focus-ring: AccentColor; \} \}/);
+    expect(code).toMatch(/@supports \(color: -apple-system-control-accent\) \{ :root, \.dark \{ --sys-accent: -apple-system-control-accent; --focus-ring: -apple-system-control-accent; \} \}/);
+    // No definition anywhere mixes it towards transparent (the old 50 % / 60 % tint measured 1.98:1 and 2.58:1).
+    for (const m of code.matchAll(/--focus-ring\s*:\s*([^;]+);/g)) expect(m[1]).not.toMatch(/transparent|color-mix|rgba|\/\s*[\d.]+%?\s*\)/);
+  });
+
+  it("keeps 3:1 or more against --ground, --side and --raised with the default accent, in light and dark", () => {
+    const fails = [
+      ...under3("light", declaredRing("light", accent.light), "default ring"),
+      ...under3("dark", declaredRing("dark", accent.dark), "default ring"),
+      ...under3("dark", declaredRing("dark", SYSTEM_BLUE), "ring on macOS system blue"),
+      // Engines with relative colours draw the clamped accent (the @supports block).
+      ...under3("light", clamp("light", accent.light), "clamped default"),
+      ...under3("dark", clamp("dark", accent.dark), "clamped default"),
+      ...under3("dark", clamp("dark", SYSTEM_BLUE), "clamped system blue"),
+    ];
+    expect(fails).toEqual([]);
+  });
+
+  it("clamps lightness only where the engine can derive it from the accent it really uses", () => {
+    expect(clampRule, "the @supports clamp block").not.toBeNull();
+    expect(Number(clampRule![1])).toBe(cap); // the @supports test is the form the declaration uses
+    const header = code.slice(code.indexOf("@supports (color: oklch(from #000"), code.indexOf("{", code.indexOf("@supports (color: oklch(from #000")));
+    expect(header).toContain("(not (color: AccentColor)) or (color: oklch(from AccentColor l c h))");
+    expect(header).toContain("(not (color: -apple-system-control-accent)) or (color: oklch(from -apple-system-control-accent l c h))");
+    // It comes after the accent blocks, so it wins over them.
+    expect(code.indexOf("@supports (color: oklch(from #000")).toBeGreaterThan(code.indexOf("@supports (color: -apple-system-control-accent)"));
+  });
+
+  it("brings every macOS accent to 3:1 or more once clamped", () => {
+    // NSColor.controlAccentColor per System Settings choice (light appearance), plus the dark-appearance variants.
+    const accents = { blue: "#007aff", purple: "#953d96", pink: "#f74f9e", red: "#e0383e", orange: "#f7821b", yellow: "#ffc726", green: "#62ba46", graphite: "#989898" };
+    const dark = { blue: "#0a84ff", purple: "#a550a7", graphite: "#8c8c8c" };
+    const unclamped = Object.entries(accents).flatMap(([n, v]) => under3("light", parseColor(v)!.rgb, n));
+    expect(unclamped.length).toBeGreaterThan(0); // why the clamp exists: pink, orange, yellow, green and graphite fail as they are
+    const fails = [
+      ...Object.entries(accents).flatMap(([n, v]) => under3("light", clamp("light", parseColor(v)!.rgb), n)),
+      ...Object.entries({ ...accents, ...dark }).flatMap(([n, v]) => under3("dark", clamp("dark", parseColor(v)!.rgb), n)),
+    ];
+    expect(fails).toEqual([]);
+  });
+
+  it("brings any sRGB accent to 3:1 or more once clamped", () => {
+    const fails: string[] = [];
+    for (let r = 0; r <= 255; r += 17) for (let g = 0; g <= 255; g += 17) for (let b = 0; b <= 255; b += 17) {
+      const c: Rgb = [r / 255, g / 255, b / 255];
+      fails.push(...under3("light", clamp("light", c), "accent"), ...under3("dark", clamp("dark", c), "accent"));
+    }
+    expect(fails.slice(0, 5)).toEqual([]);
+  });
+
+  it("barely moves the default blues", () => {
+    expect(clamp("dark", accent.dark)).toBe(accent.dark);
+    expect(clamp("dark", SYSTEM_BLUE)).toBe(SYSTEM_BLUE);
+    // Light: lightness .603 to .59, under the ~.02 OKLab step people notice.
+    expect(oklabLightness(accent.light) - oklabLightness(clamp("light", accent.light))).toBeLessThan(0.02);
+  });
+
+  it("is Highlight in forced colours, and rings drawn with a shadow become outlines", () => {
+    const forced = block("@media (forced-colors: active)");
+    expect(forced).toMatch(/:root, \.dark \{ --focus-ring: Highlight; \}/);
+    expect(forced).toMatch(/:focus-visible, \.inp:focus \{ outline: 2px solid Highlight !important; \}/);
+    // It comes after every other --focus-ring definition.
+    expect(code.lastIndexOf("--focus-ring: Highlight")).toBeGreaterThan(code.indexOf("@supports (color: oklch(from #000"));
+  });
+
+  it("is drawn 2 px wide, and the field ring is no longer a tint", () => {
+    expect(code).toMatch(/^:focus-visible \{ outline: 2px solid var\(--focus-ring\);/m);
+    expect(code).toMatch(/^\.inp:focus \{ outline: none; box-shadow: 0 0 0 2px var\(--focus-ring\); \}/m);
+  });
+});
+
+// ---------------------------------------------------------------- materials
+const LEVELS = ["--mat-thin", "--mat-regular", "--mat-chrome"] as const;
+const BLACK: Rgb = [0, 0, 0], WHITE: Rgb = [1, 1, 1];
+
+describe("materials (NU9)", () => {
+  it("defines thin, regular and chrome in both themes: a tint, a blur and saturate filter, a rim", () => {
+    for (const theme of ["light", "dark"] as const) {
+      for (const level of LEVELS) {
+        const tint = parseColor(token(theme, level));
+        expect(tint, `${theme} ${level}`).not.toBeNull();
+        expect(tint!.alpha, `${theme} ${level} is translucent`).toBeLessThan(1);
+      }
+      expect(token(theme, "--mat-rim")).toMatch(/^inset /);
+    }
+    for (const level of LEVELS) expect(themes.light.get(`${level}-filter`)).toMatch(/^blur\(\d+px\) saturate\([\d.]+\)$/);
+    // Thicker levels are more opaque.
+    for (const theme of ["light", "dark"] as const) {
+      const a = LEVELS.map((l) => parseColor(token(theme, l))!.alpha);
+      expect(a[0]).toBeLessThan(a[1]!);
+      expect(a[1]).toBeLessThan(a[2]!);
+    }
+    // No SVG displacement filter anywhere (the clone's url(#lg-dist)).
+    expect(code).not.toMatch(/filter:\s*url\(/);
+  });
+
+  it("keeps text readable over any page: 4.5:1 for ink on thin, for muted text on regular and chrome", () => {
+    const fails: string[] = [];
+    for (const theme of ["light", "dark"] as const) {
+      const ink = solid(theme, "--ink"), muted = solid(theme, "--muted");
+      for (const [level, text, name] of [["--mat-thin", ink, "ink"], ["--mat-regular", muted, "muted"], ["--mat-chrome", muted, "muted"]] as const) {
+        const tint = parseColor(token(theme, level))!;
+        for (const page of [BLACK, WHITE]) {
+          const surface = blendOver(tint.rgb, tint.alpha, page); // the blur of a flat page is the page
+          const r = contrastRatio(text, surface);
+          if (r < 4.5) fails.push(`${theme} ${name} on ${level} over ${hex(page)}: ${round(r)}:1`);
+        }
+      }
+    }
+    expect(fails).toEqual([]);
+  });
+
+  it("turns opaque, unblurred and rimless when transparency is reduced, contrast raised, colours forced or blur missing", () => {
+    const opaque: Record<(typeof LEVELS)[number], string> = { "--mat-thin": "var(--pop)", "--mat-regular": "var(--sheet)", "--mat-chrome": "var(--raised)" };
+    const attr = declarations(block(':root[data-transparency="reduced"], :root[data-transparency="reduced"] :is(.mini, .dark)'));
+    const media = declarations(block("@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active)"));
+    const noBlur = declarations(block("@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)))"));
+    for (const [name, d] of [["data-transparency", attr], ["media", media], ["no backdrop-filter", noBlur]] as const) {
+      for (const level of LEVELS) expect(d.get(level), `${name} ${level}`).toBe(opaque[level]);
+      expect(d.get("--mat-rim"), `${name} rim`).toBe("0 0 #0000");
+    }
+    for (const d of [attr, media]) {
+      for (const level of LEVELS) expect(d.get(`${level}-filter`)).toBe("none");
+      expect(d.get("--blur")).toBe("none");
+    }
+    // The media block reaches nested theme containers too; the attribute rule reaches them through :is().
+    expect(block("@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active)")).toContain(":root, .mini, .dark, .mini.dark {");
+    // The surfaces they fall back to are opaque in both themes.
+    for (const theme of ["light", "dark"] as const) for (const t of ["--pop", "--sheet", "--raised"]) expect(() => solid(theme, t)).not.toThrow();
+    // They come after the themes, so they win over them.
+    expect(code.indexOf(':root[data-transparency="reduced"]')).toBeGreaterThan(code.indexOf(".dark, .mini.dark {"));
+  });
+
+  it("carries the older names along: --float-bg and --menu-bg are the thin material, menus and toasts use it", () => {
+    expect(themes.light.get("--float-bg")).toBe("var(--mat-thin)");
+    expect(themes.dark.get("--float-bg")).toBe("var(--mat-thin)");
+    expect(mac.get("--menu-bg")).toBe("var(--mat-thin)");
+    expect(code).toMatch(/\.mini-menu \{[^}]*backdrop-filter: var\(--mat-thin-filter\);[^}]*box-shadow: var\(--mat-rim\), var\(--menu-shadow\);/);
+    expect(code).toMatch(/\.mini-toast \{[^}]*background: var\(--mat-thin\);[^}]*backdrop-filter: var\(--mat-thin-filter\);[^}]*box-shadow: var\(--mat-rim\), var\(--pop-shadow\);/);
+  });
+});

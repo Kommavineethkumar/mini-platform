@@ -107,7 +107,7 @@ export function Launcher() {
 
   return (
     <>
-      <div class="lc-scrim" onClick={close} />
+      <div class="lc-scrim" aria-hidden="true" onClick={close} />
       <div ref={root} class="lc-panel" role="dialog" aria-modal="true" aria-label="All apps" onKeyDown={onKey as any}>
         <div class="lc-head">
           <Icon name="search" size={17} color="var(--muted)" />

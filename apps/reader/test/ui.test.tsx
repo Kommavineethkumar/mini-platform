@@ -1,0 +1,93 @@
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { Appearance, Bar, Sidebar } from "../src/Chrome";
+import { Reflow, Spans } from "../src/Reflow";
+import { DEFAULT_PREFS } from "../src/core";
+import { fixtureModel } from "./pdf-node";
+
+const host = document.createElement("div");
+document.body.append(host);
+afterEach(() => render(null, host));
+
+describe("reflow article", async () => {
+  const { model } = await fixtureModel("structured-fixture.pdf");
+
+  it("renders the model as a labelled article with real headings, lists, code and a table region", async () => {
+    await act(async () => { render(<Reflow model={model!} title="Doc Title" query="" fontPx={22} lineHeight={2} />, host); });
+    const article = host.querySelector("article")!;
+    expect(article.getAttribute("aria-label")).toBe("Doc Title, reading view");
+    expect(article.style.fontSize).toBe("22px");
+    expect(article.style.lineHeight).toBe("2");
+    expect(host.querySelectorAll("h1")).toHaveLength(1);
+    expect(host.querySelector("h3.rh")?.textContent).toBe("Structured Reflow Fixture");
+    expect(host.querySelector("section[aria-label='Page 1']")).toBeTruthy();
+    expect(host.querySelector("pre[aria-label='Code'] code")?.textContent).toContain("return a + b");
+    expect(host.querySelector("[role=region][aria-label=Table] table")).toBeTruthy();
+    expect(host.querySelector("[role=math]")?.getAttribute("aria-label")).toBe("E = mc^2");
+    expect(host.querySelector(".pagemark")?.getAttribute("aria-hidden")).toBe("true"); // the section already carries the page label
+    expect(host.querySelector("blockquote")).toBeTruthy();
+  });
+
+  it("highlights matches across styled spans without ever treating text as markup", async () => {
+    await act(async () => { render(<p><Spans spans={[{ t: "a <b>nope</b> caf" }, { t: "é", b: true }, { t: " end" }]} query="CAFE" /></p>, host); });
+    expect(host.querySelector("p")!.textContent).toBe("a <b>nope</b> café end");
+    expect(host.querySelector("b b, p > b")).toBeTruthy(); // the bold span
+    expect([...host.querySelectorAll("mark.hit")].map((m) => m.textContent).join("")).toBe("café");
+    expect(host.querySelectorAll("p script, p img")).toHaveLength(0);
+    expect(host.querySelector("p")!.innerHTML).toContain("&lt;b&gt;nope&lt;/b&gt;");
+  });
+});
+
+describe("chrome", () => {
+  const noop = () => {};
+  const bar = { hidden: false, page: 3, pages: 10, view: "reflow" as const, prefs: DEFAULT_PREFS, effective: "light" as const, sidebar: false, findOpen: false, appearanceOpen: false, moreOpen: false, canReflow: true, onPage: noop, onSidebar: noop, onFind: noop, onAppearance: noop, onMore: noop, onView: noop, onSizeStep: noop, onHdr: noop, onOpen: noop, pageInput: { current: null } };
+
+  it("the toolbar is a labelled toolbar of labelled buttons with the three glass layers", async () => {
+    await act(async () => { render(<Bar {...bar} />, host); });
+    const toolbar = host.querySelector("[role=toolbar]")!;
+    expect(toolbar.getAttribute("aria-label")).toBe("Reader controls");
+    expect(["lg-filter", "lg-overlay", "lg-specular"].every((c) => toolbar.querySelector(`.${c}`))).toBe(true);
+    for (const b of toolbar.querySelectorAll("button")) expect(b.getAttribute("aria-label")).toBeTruthy();
+    expect(toolbar.querySelector("[aria-label='Reading view (reflow)']")?.getAttribute("aria-pressed")).toBe("true");
+    expect(toolbar.querySelector("[aria-label='Smaller text size']")).toBeTruthy(); // reflow: text size, not zoom
+    expect(toolbar.querySelector("input")?.getAttribute("aria-label")).toBe("Page, of 10");
+  });
+
+  it("page controls go to the neighbours and the first/last page disables them", async () => {
+    const onPage = vi.fn();
+    await act(async () => { render(<Bar {...bar} page={1} onPage={onPage} />, host); });
+    expect((host.querySelector("[aria-label='Previous page']") as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => { (host.querySelector("[aria-label='Next page']") as HTMLButtonElement).click(); });
+    expect(onPage).toHaveBeenCalledWith(2);
+  });
+
+  it("appearance exposes modes as a radiogroup and reports changes", async () => {
+    const onChange = vi.fn();
+    await act(async () => { render(<Appearance prefs={{ ...DEFAULT_PREFS, mode: "dark" }} view="reflow" onChange={onChange} onClose={noop} />, host); });
+    const group = host.querySelector("[role=radiogroup][aria-label='Reading mode']")!;
+    expect([...group.querySelectorAll("[role=radio]")].map((r) => [r.textContent!.replace("Aa", ""), r.getAttribute("aria-checked")])).toEqual([["Auto", "false"], ["Light", "false"], ["Dark", "true"], ["Sepia", "false"]]);
+    await act(async () => { ([...group.querySelectorAll("button")].find((b) => b.textContent!.includes("Sepia")) as HTMLButtonElement).click(); });
+    expect(onChange).toHaveBeenCalledWith({ mode: "sepia" });
+    await act(async () => { (host.querySelector("[aria-label='Larger text']") as HTMLButtonElement).click(); });
+    const patch = onChange.mock.calls.at(-1)![0] as (p: typeof DEFAULT_PREFS) => unknown;
+    expect(patch(DEFAULT_PREFS)).toEqual({ fontPx: 21 });
+    expect(host.querySelector("input[role=switch]")).toBeTruthy();
+  });
+
+  it("the sidebar lists contents with the current chapter marked, and search results with their pages", async () => {
+    const onPage = vi.fn(), onHit = vi.fn();
+    const outline = [{ title: "One", page: 1, level: 1, source: "pdf" as const }, { title: "Two", page: 4, level: 2, source: "pdf" as const }];
+    await act(async () => { render(<Sidebar tab="outline" onTab={noop} outline={outline} chapter={outline[1]!} hits={[]} totalHits={0} query="" textReady progress="" onPage={onPage} onHit={onHit} onClose={noop} />, host); });
+    expect(host.querySelector("[aria-current=location]")?.textContent).toContain("Two");
+    await act(async () => { (host.querySelectorAll(".outline button")[1] as HTMLButtonElement).click(); });
+    expect(onPage).toHaveBeenCalledWith(4);
+    const hit = { page: 2, label: "ii", blockId: "b", blockType: "paragraph" as const, snippet: "…found it…", index: 0 };
+    await act(async () => { render(<Sidebar tab="results" onTab={noop} outline={[]} chapter={null} hits={[hit]} totalHits={5} query="found" textReady progress="" onPage={onPage} onHit={onHit} onClose={noop} />, host); });
+    expect(host.querySelector(".results .pg")?.textContent).toBe("p. ii");
+    expect(host.querySelector(".results .more")?.textContent).toContain("first 1 of 5");
+    await act(async () => { (host.querySelector(".results button") as HTMLButtonElement).click(); });
+    expect(onHit).toHaveBeenCalledWith(hit);
+  });
+});

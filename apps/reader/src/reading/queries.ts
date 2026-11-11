@@ -1,0 +1,130 @@
+// Questions the agent, Notes and the UI ask of a reading model. Pure functions over `ReadingModel`: the same answers
+// feed the sidebar outline, the find bar and the typed Mini actions, so what the agent cites is what the person sees.
+import type { Block, ReadingModel } from "./model";
+
+export interface OutlineItem { title: string; page: number; level: number; source: "pdf" | "inferred" }
+export interface PdfOutlineNode { title: string; page: number | null; items?: PdfOutlineNode[] }
+
+/** The PDF's own bookmarks when it has them (resolved to pages), otherwise the headings the reading model found. */
+export function buildOutline(model: ReadingModel | null, pdfOutline: PdfOutlineNode[] = [], limit = 400): OutlineItem[] {
+  const own: OutlineItem[] = [];
+  const walk = (nodes: PdfOutlineNode[], level: number) => {
+    for (const n of nodes) {
+      if (own.length >= limit) return;
+      if (n.page && n.title.trim()) own.push({ title: n.title.trim().replace(/\s+/g, " ").slice(0, 160), page: n.page, level, source: "pdf" });
+      if (n.items?.length) walk(n.items, Math.min(level + 1, 5));
+    }
+  };
+  walk(pdfOutline, 1);
+  if (own.length) return own;
+  return (model?.headings ?? []).slice(0, limit).map((h) => ({ title: h.text.slice(0, 160), page: h.page, level: h.level, source: "inferred" as const }));
+}
+
+/** The outline entry in force on `page` (the last one that starts on or before it). */
+export function chapterAt(outline: OutlineItem[], page: number): OutlineItem | null {
+  let current: OutlineItem | null = null;
+  for (const item of outline) { if (item.page > page) break; current = item; }
+  return current;
+}
+
+export interface PageText { page: number; label: string; text: string }
+export interface TextSlice {
+  pages: PageText[];
+  totalPages: number;
+  /** True when pages were left out or the first page was cut to fit `maxChars`. */
+  truncated: boolean;
+  /** The next page to ask for to continue, or null at the end of the requested range. */
+  nextPage: number | null;
+  chars: number;
+}
+
+/** Text of pages `from..to` (1-based, inclusive) with a character budget; says where to continue when it is cut. */
+export function textSlice(model: ReadingModel, from = 1, to = model.pages.length, maxChars = 20_000): TextSlice {
+  const total = model.pages.length;
+  const start = Math.min(Math.max(1, Math.floor(from) || 1), Math.max(1, total));
+  const end = Math.min(Math.max(start, Math.floor(to) || total), total);
+  const budget = Math.min(Math.max(500, Math.floor(maxChars) || 20_000), 200_000);
+  const pages: PageText[] = [];
+  let chars = 0, nextPage: number | null = null, cut = false;
+  for (let p = start; p <= end; p++) {
+    const page = model.pages[p - 1];
+    if (!page) break;
+    const room = budget - chars;
+    if (page.text.length <= room) { pages.push({ page: p, label: page.label, text: page.text }); chars += page.text.length; continue; }
+    if (!pages.length) {
+      // One page alone is over budget: return its start rather than nothing, and continue after it.
+      pages.push({ page: p, label: page.label, text: page.text.slice(0, room) });
+      chars += room; cut = true;
+      nextPage = p < end ? p + 1 : null;
+    } else nextPage = p;
+    break;
+  }
+  return { pages, totalPages: total, truncated: cut || nextPage !== null, nextPage, chars };
+}
+
+export interface SearchHit { page: number; label: string; blockId: string; blockType: Block["type"]; snippet: string; index: number }
+
+/** Case- and accent-insensitive search over the blocks, with a snippet around the first match in each block. */
+export function searchModel(model: ReadingModel, query: string, limit = 50): { hits: SearchHit[]; total: number; truncated: boolean } {
+  const q = fold(query.trim());
+  if (!q) return { hits: [], total: 0, truncated: false };
+  const hits: SearchHit[] = [];
+  let total = 0;
+  for (const page of model.pages) {
+    for (const block of page.blocks) {
+      const hay = fold(block.text);
+      let at = hay.indexOf(q);
+      if (at < 0) continue;
+      while (at >= 0) {
+        total++;
+        if (hits.length < limit) {
+          const from = Math.max(0, at - 60), to = Math.min(block.text.length, at + q.length + 100);
+          hits.push({ page: page.pageNumber, label: page.label, blockId: block.id, blockType: block.type, snippet: `${from > 0 ? "…" : ""}${block.text.slice(from, to).replace(/\s+/g, " ")}${to < block.text.length ? "…" : ""}`, index: at });
+        }
+        at = hay.indexOf(q, at + q.length);
+      }
+    }
+  }
+  return { hits, total, truncated: total > hits.length };
+}
+
+/** Lower-case and strip accents. NFD only ever lengthens, so offsets are kept by folding per character. */
+export function fold(s: string): string {
+  let out = "";
+  for (const ch of s) {
+    const f = ch.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+    out += f.length === ch.length ? f : ch.toLowerCase();
+  }
+  return out;
+}
+
+export interface Citation { label: string; text: string; page: number; blockId?: string }
+
+/** `[Title, p. 12] “quote”`: stable, human-readable, and carries the page the Reader can reopen. */
+export function citation(title: string, model: ReadingModel, page: number, quote?: string): Citation {
+  const p = Math.min(Math.max(1, Math.floor(page) || 1), Math.max(1, model.pages.length));
+  const entry = model.pages[p - 1];
+  const label = entry?.label && entry.label !== String(p) ? `${entry.label} (pdf ${p})` : String(p);
+  const q = quote ? normalizeQuote(quote) : "";
+  const block = q ? entry?.blocks.find((b) => fold(b.text).includes(fold(q))) : undefined;
+  return { label: `${title}, p. ${label}`, page: p, ...(block ? { blockId: block.id } : {}), text: `[${title}, p. ${label}]${q ? ` “${q}”` : ""}` };
+}
+const normalizeQuote = (s: string) => s.replace(/\s+/g, " ").trim().slice(0, 400);
+
+/** Estimated reading time in minutes for a text length (230 words a minute, 5.7 characters a word). */
+export const readingMinutes = (chars: number) => Math.max(1, Math.round(chars / 5.7 / 230));
+
+/** First lines of a document: a title guess for files whose PDF metadata has none. */
+export function guessTitle(model: ReadingModel | null, fallback: string): string {
+  const h = model?.headings.find((x) => x.level === 1 && x.page <= 3) ?? model?.headings.find((x) => x.page <= 2);
+  return h && h.text.length >= 3 ? h.text.slice(0, 120) : fallback;
+}
+
+/** A PDF's metadata title, or "" when it is the placeholder an authoring tool left behind ("untitled", "Microsoft Word - a.docx", a file name). */
+export function usableTitle(raw: string): string {
+  const t = raw.replace(/\s+/g, " ").trim();
+  if (t.length < 3 || t.length > 200) return "";
+  if (/^(untitled|unknown|no title|title|document\d*|slide \d+|new document|presentation\d*)(\.\w+)?$/i.test(t)) return "";
+  if (/^(microsoft (word|powerpoint|excel) - )/i.test(t) || /\.(docx?|pptx?|xlsx?|tex|indd|odt|rtf|pdf|pages|key)$/i.test(t)) return "";
+  return t;
+}

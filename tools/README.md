@@ -8,7 +8,7 @@ Build, pack and test helpers for Mini apps. Everything here is plain Node (ESM, 
 | `create-app.mjs` | Scaffolds a new app from `templates/app` |
 | `dev-host/` | A stand-in host plus a fake shell page, for developing and testing apps without the Rust host |
 | `terminal-bench.mjs` | Terminal throughput and frame-time benchmark against the real `mini` binary (see below) |
-| `e2e/` | Headless-Chrome checks of Notes, Terminal and Editor against the dev host (also take screenshots) |
+| `e2e/` | Headless-Chrome checks of Notes, Terminal, Editor and Reader against the dev host (also take screenshots) |
 
 `fflate` (the zip library) is a devDependency of `@mini/sdk` and is resolved from there, so no root dependency is needed. The same goes for `ws` (dev host). `playwright-core` (root) drives Chrome for `e2e/`.
 
@@ -67,6 +67,7 @@ What it does not do: approvals (everything declared is granted), vault, model, n
 node tools/e2e/notes.e2e.mjs
 node tools/e2e/terminal.e2e.mjs
 node tools/e2e/editor.e2e.mjs
+node tools/e2e/reader.e2e.mjs
 ```
 
 Each starts a dev host on a free port, opens the app in headless Chrome inside the fake shell, drives it like a person would, asserts on what happens, and fails the process if the browser logged an error. Screenshots (light and dark) land in `/tmp/mini-sdk-shots`.

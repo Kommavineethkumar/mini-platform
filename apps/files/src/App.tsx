@@ -4,8 +4,8 @@ import { mini } from "@mini/sdk";
 import { Badge, Button, Dialog, Icon, IconButton, IconSwapButton, Pill, RewindScrubber, Sheet, Spinner } from "@mini/kit";
 import type { RewindItem } from "@mini/kit";
 import { api, explain } from "./api";
-import { fileIcon, formatBytes, type Checkpoint, type FileEntry, type Preview } from "./core";
-import { normalizePath } from "./policy";
+import { fileIcon, formatBytes, handOffPdf, type Checkpoint, type FileEntry, type Preview } from "./core";
+import { normalizePath, WORKSPACE } from "./policy";
 
 // Keep path labels and actions in one small local helper set.
 const parent = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf("/")));
@@ -197,9 +197,16 @@ export function App() {
     return () => window.removeEventListener("keydown", key);
   });
 
+  /** Hand a PDF to whichever app opens PDFs (`open.file`, then `open.pdf`): the Reader. Files never names or requires it. */
+  const openInReader = async (file: string) => {
+    const outcome = await handOffPdf((req) => mini.intents.send(req).catch(() => null), `${WORKSPACE}/${file}`);
+    if (outcome === "unavailable") mini.ui.toast("Install Reader to read PDFs in Mini");
+  };
+
   const renderPreview = () => {
     if (!selection) return <div class="preview-empty"><Icon name="reader" size={28} /><strong>Choose a file to preview</strong><span>Your workspace files are ready in the list.</span></div>;
     if (!preview) return <div class="preview-empty"><Spinner /> <span>Reading {basename(selection)}</span></div>;
+    if (preview.kind === "pdf") return <div class="preview-empty" role="group" aria-label="PDF document"><Icon name="file" size={28} /><strong>{basename(selection)}</strong><span>{preview.summary}</span><Button kind="primary" icon="reader" onClick={() => void openInReader(selection)}>Open in Reader</Button><span>Reading view, search and page citations for you and the Agent.</span></div>;
     if (["image", "binary", "oversize"].includes(preview.kind)) return <div class="preview-empty"><Icon name={preview.kind === "image" ? "image" : "file"} size={28} /><strong>{basename(selection)}</strong><span>{preview.summary}</span>{preview.kind === "image" && <span>Image previews are metadata only.</span>}</div>;
     if (preview.kind === "csv") return <div class="csv-wrap"><table><tbody>{(preview.rows ?? []).map((row, ri) => <tr>{row.map((cell, ci) => ri === 0 ? <th scope="col">{cell}</th> : <td>{cell}</td>)}</tr>)}</tbody></table></div>;
     const content = edit ? draft : preview.kind === "html" ? preview.content ?? "" : preview.content ?? "";
@@ -235,7 +242,7 @@ export function App() {
       </section>
       <section class={`preview-column ${narrow && !showPreview ? "hidden-narrow" : ""}`} aria-label="File preview">
         <div class="preview-head">{narrow && <IconButton icon="chevron-left" label="Back to files" onClick={() => setShowPreview(false)} />}<div class="preview-title"><Icon name={selection ? "file" : "reader"}/><strong>{selection ? basename(selection) : "Preview"}</strong>{selection && <span class="preview-path">{selection}</span>}{selection && <IconSwapButton icon="copy" activeIcon="check" label="Copy path" activeLabel="Copied path" size={14} onClick={copyPath} />}</div><span class="toolbar-grow" />{selection && preview?.content !== undefined && <>{edit ? <><Button size="sm" onClick={() => { setEdit(false); setDraft(preview.content ?? ""); }}>Cancel</Button><Button size="sm" kind="primary" onClick={() => void saveEdit()}>Save file</Button></> : <Button size="sm" onClick={() => setEdit(true)}>Edit</Button>}</>}</div>
-        {preview?.size !== undefined && <div class="preview-meta"><Pill icon={preview.kind === "markdown" ? "note" : preview.kind === "csv" ? "grid" : "code"}>{preview.kind}</Pill><span>{formatBytes(preview.size)}</span>{preview.language && <span>{preview.language}</span>}</div>}
+        {preview?.size !== undefined && <div class="preview-meta"><Pill icon={preview.kind === "markdown" ? "note" : preview.kind === "csv" ? "grid" : preview.kind === "pdf" ? "doc" : "code"}>{preview.kind}</Pill><span>{formatBytes(preview.size)}</span>{preview.language && <span>{preview.language}</span>}</div>}
         <div class="preview-content">{renderPreview()}</div>
         {selection && <footer class="preview-footer"><span>Protected workspace preview</span><Button size="sm" icon="history" onClick={openCheckpoints}>Checkpoints</Button></footer>}
       </section>
