@@ -198,6 +198,53 @@ async fn write_read_list_stat_mkdir_remove() {
 }
 
 #[tokio::test]
+async fn read_supports_bounded_ranges_on_large_files() {
+    let f = fx();
+    let path = f.ws.join("large.bin");
+    let file_size = 300 * 1024 * 1024u64;
+    let file = std::fs::File::create(&path).unwrap();
+    file.set_len(file_size).unwrap();
+    use std::io::{Seek, SeekFrom, Write};
+    let mut file = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+    file.seek(SeekFrom::Start(file_size - 3)).unwrap();
+    file.write_all(&[0x00, 0x7f, 0xff]).unwrap();
+
+    let result = f
+        .call(
+            "read",
+            json!({"path": "large.bin", "offset": file_size - 3, "length": 3, "encoding": "base64"}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(result["size"], file_size);
+    assert_eq!(result["offset"], file_size - 3);
+    assert_eq!(result["length"], 3);
+    assert_eq!(result["eof"], true);
+    assert_eq!(result["data"], "AH//");
+    assert_eq!(result["encoding"], "base64");
+
+    let result = f
+        .call(
+            "read",
+            json!({"path": "large.bin", "offset": file_size, "length": 10}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(result["size"], file_size);
+    assert_eq!(result["length"], 0);
+    assert_eq!(result["eof"], true);
+
+    let error = f
+        .call(
+            "read",
+            json!({"path": "large.bin", "length": 10 * 1024 * 1024 + 1}),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::InvalidInput);
+}
+
+#[tokio::test]
 async fn refuses_paths_outside_the_roots() {
     let f = fx();
     let secret = f.outside.join("secret.txt");

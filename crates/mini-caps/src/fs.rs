@@ -6,7 +6,7 @@ use crate::util::*;
 use base64::Engine;
 use mini_contract::*;
 use serde_json::{json, Value};
-use std::io::{Read, Write};
+use std::io::{Read, Seek, SeekFrom, Write};
 
 pub const MAX_READ: u64 = 10 * 1024 * 1024;
 pub const MAX_WRITE: usize = 10 * 1024 * 1024;
@@ -154,35 +154,62 @@ fn run(call: CapCall) -> MiniResult<Value> {
             if !md.is_file() {
                 return Err(MiniError::invalid("that path is not a file"));
             }
-            if md.len() > MAX_READ {
+            let ranged = args.get("offset").is_some() || args.get("length").is_some();
+            let offset = match args.get("offset") {
+                None => 0,
+                Some(v) => v
+                    .as_u64()
+                    .ok_or_else(|| MiniError::invalid("`offset` must be a non-negative integer"))?,
+            };
+            let length = match args.get("length") {
+                None => MAX_READ as usize,
+                Some(v) => {
+                    let n = v.as_u64().ok_or_else(|| {
+                        MiniError::invalid("`length` must be a non-negative integer")
+                    })?;
+                    let n = usize::try_from(n)
+                        .map_err(|_| MiniError::invalid("`length` is too large"))?;
+                    if n as u64 > MAX_READ {
+                        return Err(MiniError::invalid("`length` is larger than 10 MB"));
+                    }
+                    n
+                }
+            };
+            if !ranged && md.len() > MAX_READ {
                 return Err(MiniError::invalid("file is larger than 10 MB")
                     .with_detail(json!({ "size": md.len() })));
             }
-            let mut buf = Vec::with_capacity(md.len() as usize);
-            std::fs::File::open(&path)
-                .and_then(|f| f.take(MAX_READ + 1).read_to_end(&mut buf))
+            let mut file = std::fs::File::open(&path).map_err(|e| io_err(e, "file"))?;
+            if ranged {
+                file.seek(SeekFrom::Start(offset))
+                    .map_err(|e| io_err(e, "file"))?;
+            }
+            let capacity = (length as u64).min(md.len().saturating_sub(offset)) as usize;
+            let mut buf = Vec::with_capacity(capacity);
+            let limit = if ranged { length as u64 } else { MAX_READ + 1 };
+            file.take(limit)
+                .read_to_end(&mut buf)
                 .map_err(|e| io_err(e, "file"))?;
-            if buf.len() as u64 > MAX_READ {
+            if !ranged && buf.len() as u64 > MAX_READ {
                 return Err(MiniError::invalid("file is larger than 10 MB"));
             }
-            let size = buf.len();
-            match opt_str(args, "encoding").unwrap_or("utf8") {
+            let read_len = buf.len();
+            let (data, encoding) = match opt_str(args, "encoding").unwrap_or("utf8") {
                 "utf8" | "utf-8" => {
                     let s = String::from_utf8(buf).map_err(|_| {
                         MiniError::invalid(
                             "file is not valid UTF-8 text; read it with encoding \"base64\"",
                         )
                     })?;
-                    Ok(json!({ "content": s, "encoding": "utf8", "size": size }))
+                    (s, "utf8")
                 }
-                "base64" => Ok(json!({
-                    "content": base64::engine::general_purpose::STANDARD.encode(&buf),
-                    "encoding": "base64",
-                    "size": size
-                })),
-                _ => Err(MiniError::invalid(
-                    "`encoding` must be \"utf8\" or \"base64\"",
-                )),
+                "base64" => (base64::engine::general_purpose::STANDARD.encode(&buf), "base64"),
+                _ => return Err(MiniError::invalid("`encoding` must be \"utf8\" or \"base64\"")),
+            };
+            if ranged {
+                Ok(json!({ "size": md.len(), "offset": offset, "length": read_len, "eof": offset.saturating_add(read_len as u64) >= md.len(), "data": data, "encoding": encoding }))
+            } else {
+                Ok(json!({ "content": data, "encoding": encoding, "size": read_len }))
             }
         }
         "write" | "create" => {
