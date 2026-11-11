@@ -1,0 +1,50 @@
+import { describe, expect, it } from "vitest";
+import type { WorkerCtx } from "@mini/sdk/worker";
+import worker from "../src/worker";
+
+function fake() {
+  const store = new Map<string, unknown>();
+  const calls: unknown[] = [];
+  const ctx: WorkerCtx = {
+    actor: { kind: "user" }, context: { workspace: "local:one" }, settings: {}, log() {},
+    invoke: async () => { throw new Error("unexpected invoke"); },
+    async cap(capability, op, args: any) {
+      if (capability === "actions.invoke") { calls.push(args); return {} as any; }
+      if (capability !== "storage.kv") throw new Error("unexpected capability");
+      if (op.endsWith("Guarded") && args.expectedWorkspace !== ctx.context.workspace) throw new Error("workspace changed");
+      switch (op.replace(/Guarded$/, "")) {
+        case "get": return {value: structuredClone(store.get(args.key) ?? null)} as any;
+        case "set": store.set(args.key, structuredClone(args.value)); return {} as any;
+        case "delete": store.delete(args.key); return {} as any;
+        case "list": return {keys: [...store.keys()].filter(k => k.startsWith(args.prefix))} as any;
+        default: throw new Error("unexpected operation");
+      }
+    },
+  };
+  return {ctx, calls};
+}
+
+describe("Capital worker", () => {
+  it("preserves unknown backup fields and skips existing IDs", async () => {
+    const {ctx} = fake();
+    const backup = {version: 1, exportedAt: "original", extra: {nested: true}, hours: [{id:"a", unknown:{x:1}}], backlog: [], tasks: []};
+    await worker["capital.backup.import.v1"]({backup, expectedWorkspace:"local:one"},ctx);
+    expect(await worker["capital.backup.export.v1"]({},ctx)).toEqual(backup);
+    expect(await worker["capital.backup.import.v1"]({backup, expectedWorkspace:"local:one"},ctx)).toEqual({imported:{hours:0,backlog:0,tasks:0}});
+  });
+  it("sends only explicitly approved promotion fields", async () => {
+    const {ctx,calls} = fake();
+    await worker["capital.promote.teamboard.v1"]({title:"Share", notes:"Approved", score:5, focus:4, privateNotes:"secret", expectedWorkspace:"local:one"},ctx);
+    expect(calls).toEqual([{action:"teamboard.task.create.v1",input:{title:"Share",notes:"Approved"}}]);
+    await expect(worker["capital.promote.teamboard.v1"]({title:"Share",expectedWorkspace:"other"},ctx)).rejects.toThrow(/Workspace changed/);
+  });
+  it("guards updates and deletes against workspace changes", async () => {
+    const {ctx} = fake();
+    const result = await worker["capital.backlog.add.v1"]({title:"Try",category:"Learning",energy:"Low",minutes:15},ctx) as {item:{id:string}};
+    await expect(worker["capital.backlog.delete.v1"]({id:result.item.id,expectedWorkspace:"other"},ctx)).rejects.toThrow(/Workspace changed/);
+    await worker["capital.backlog.update.v1"]({id:result.item.id,minutes:30,expectedWorkspace:"local:one"},ctx);
+    expect((await worker["capital.backlog.list.v1"]({},ctx) as {backlog: {minutes:number}[]}).backlog[0].minutes).toBe(30);
+    await worker["capital.backlog.delete.v1"]({id:result.item.id,expectedWorkspace:"local:one"},ctx);
+    expect(await worker["capital.backlog.list.v1"]({},ctx)).toEqual({backlog:[]});
+  });
+});

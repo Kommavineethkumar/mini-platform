@@ -3,7 +3,7 @@ import { categories, parseBackup, weeklyAnalytics, type Row } from "./core";
 
 type Input = Record<string, unknown>;
 type Action = { input: Input; output: unknown };
-type Actions = Record<"capital.hour.plan.v1" | "capital.hour.close.v1" | "capital.hour.list.v1" | "capital.backlog.add.v1" | "capital.backlog.list.v1" | "capital.backlog.complete.v1" | "capital.task.queue.v1" | "capital.task.list.v1" | "capital.task.update.v1" | "capital.analytics.weekly.v1" | "capital.widget.next.v1" | "capital.widget.weekly.v1" | "capital.backup.export.v1" | "capital.backup.import.v1", Action>;
+type Actions = Record<"capital.hour.plan.v1" | "capital.hour.close.v1" | "capital.hour.list.v1" | "capital.hour.delete.v1" | "capital.backlog.add.v1" | "capital.backlog.list.v1" | "capital.backlog.complete.v1" | "capital.backlog.update.v1" | "capital.backlog.delete.v1" | "capital.task.queue.v1" | "capital.task.list.v1" | "capital.task.update.v1" | "capital.analytics.weekly.v1" | "capital.widget.next.v1" | "capital.widget.weekly.v1" | "capital.backup.export.v1" | "capital.backup.import.v1" | "capital.promote.teamboard.v1", Action>;
 type Collection = "hours" | "backlog" | "tasks";
 const key = (collection: Collection, id: string) => `capital.${collection}.${id}`;
 function guard(input: Input, ctx: WorkerCtx) {
@@ -51,6 +51,13 @@ async function update(ctx: WorkerCtx, c: Collection, input: Input, patch: Input)
   await set(ctx, c, next, input.expectedWorkspace);
   return next;
 }
+async function remove(ctx: WorkerCtx, collection: Collection, input: Input) {
+  guard(input, ctx);
+  const id = required(input, "id");
+  if (!await get(ctx, collection, id, input.expectedWorkspace)) throw new Error("Record not found");
+  await ctx.cap("storage.kv", input.expectedWorkspace === undefined ? "delete" : "deleteGuarded", {key: key(collection, id), expectedWorkspace: input.expectedWorkspace});
+  return { deleted: true };
+}
 function day(input: Input): string { return typeof input.date === "string" ? input.date : now().slice(0, 10); }
 async function stats(ctx: WorkerCtx, input: Input) { return weeklyAnalytics(await all(ctx, "hours"), day(input)); }
 export default defineWorker<Actions>({
@@ -65,15 +72,34 @@ export default defineWorker<Actions>({
     return {hour: await update(c, "hours", i, {actualActivity: required(i, "actualActivity"), output: typeof i.output === "string" ? i.output : "", score: i.score, focus: i.focus, energy: oneOf(i, "energy", energies), interruptions: i.interruptions, notes: typeof i.notes === "string" ? i.notes : "", followUp: typeof i.followUp === "string" ? i.followUp : "", status: "completed"})};
   },
   async "capital.hour.list.v1"(i, c) { let hours = await all(c, "hours"); if (typeof i.date === "string") hours = hours.filter(h => h.date === i.date); hours.sort((a,b) => `${b.date ?? ""} ${b.startTime ?? ""}`.localeCompare(`${a.date ?? ""} ${a.startTime ?? ""}`)); return {hours: hours.slice(0, typeof i.limit === "number" ? Math.max(1, Math.min(1000, i.limit)) : 200)}; },
+  async "capital.hour.delete.v1"(i,c) { return remove(c,"hours",i); },
   async "capital.backlog.add.v1"(i,c) { const minutes = Number(i.minutes); if (!Number.isInteger(minutes) || minutes < 1) throw new Error("Invalid minutes"); return {item: await insert(c,"backlog",i,{title: required(i,"title"), category: oneOf(i,"category",categories), energy: oneOf(i,"energy",energies), minutes, expectedOutput: typeof i.expectedOutput === "string" ? i.expectedOutput : "", status:"open"})}; },
   async "capital.backlog.list.v1"(_i,c) { return {backlog: await all(c,"backlog")}; },
   async "capital.backlog.complete.v1"(i,c) { return {item: await update(c,"backlog",i,{status:"completed"})}; },
+  async "capital.backlog.delete.v1"(i,c) { return remove(c,"backlog",i); },
+  async "capital.backlog.update.v1"(i,c) {
+    const patch: Input = {};
+    if (i.title !== undefined) patch.title = required(i,"title");
+    if (i.category !== undefined) patch.category = oneOf(i,"category",categories);
+    if (i.energy !== undefined) patch.energy = oneOf(i,"energy",energies);
+    if (i.status !== undefined) patch.status = oneOf(i,"status",["open","completed"]);
+    if (i.expectedOutput !== undefined) { if (typeof i.expectedOutput !== "string") throw new Error("Invalid expectedOutput"); patch.expectedOutput = i.expectedOutput; }
+    if (i.minutes !== undefined) { if (!Number.isInteger(i.minutes) || Number(i.minutes) < 1) throw new Error("Invalid minutes"); patch.minutes = i.minutes; }
+    return {item: await update(c,"backlog",i,patch)};
+  },
   async "capital.task.queue.v1"(i,c) { return {task: await insert(c,"tasks",i,{title: required(i,"title"), instructions: typeof i.instructions === "string" ? i.instructions : "", status:"inbox"})}; },
   async "capital.task.list.v1"(_i,c) { return {tasks: await all(c,"tasks")}; },
-  async "capital.task.update.v1"(i,c) { const status = oneOf(i,"status",["inbox","queued","running","completed","failed","cancelled"]); return {task: await update(c,"tasks",i,{status, ...(typeof i.statusMessage === "string" ? {statusMessage:i.statusMessage} : {})})}; },
+  async "capital.task.update.v1"(i,c) { const status = oneOf(i,"status",["inbox","queued","running","completed","cancelled","needs_input"]); return {task: await update(c,"tasks",i,{status, ...(typeof i.statusMessage === "string" ? {statusMessage:i.statusMessage} : {})})}; },
   async "capital.analytics.weekly.v1"(i,c) { return stats(c,i); },
   async "capital.widget.next.v1"(i,c) { const s = await stats(c,i); return {kind:"markdown", title:"Next hour", markdown:s.recommendation, private:true}; },
   async "capital.widget.weekly.v1"(i,c) { const s = await stats(c,i); return {kind:"metric", title:"Weekly leverage", value:s.count, caption:`${s.modes.agent} agent · ${s.modes.oversight} oversight`, private:true}; },
-  async "capital.backup.export.v1"(_i,c) { return {version:1, exportedAt:now(), hours:await all(c,"hours"), backlog:await all(c,"backlog"), tasks:await all(c,"tasks")}; },
-  async "capital.backup.import.v1"(i,c) { guard(i,c); const backup = parseBackup(i.backup); const imported = {hours:0, backlog:0, tasks:0}; for (const collection of ["hours","backlog","tasks"] as const) for (const row of backup[collection]) { if (!await get(c,collection,row.id,i.expectedWorkspace)) { await set(c,collection,row,i.expectedWorkspace); imported[collection]++; } } return {imported}; },
+  async "capital.backup.export.v1"(_i,c) { const meta = await c.cap<{value?: Input}>("storage.kv", "get", {key:"capital.backup.metadata"}); return {...(meta?.value ?? {}), version:1, hours:await all(c,"hours"), backlog:await all(c,"backlog"), tasks:await all(c,"tasks")}; },
+  async "capital.backup.import.v1"(i,c) { guard(i,c); const backup = parseBackup(i.backup); const {hours: _hours, backlog: _backlog, tasks: _tasks, ...metadata} = backup; await c.cap("storage.kv", i.expectedWorkspace === undefined ? "set" : "setGuarded", {key:"capital.backup.metadata", value:metadata, expectedWorkspace:i.expectedWorkspace}); const imported = {hours:0, backlog:0, tasks:0}; for (const collection of ["hours","backlog","tasks"] as const) for (const row of backup[collection]) { if (!await get(c,collection,row.id,i.expectedWorkspace)) { await set(c,collection,row,i.expectedWorkspace); imported[collection]++; } } return {imported}; },
+  async "capital.promote.teamboard.v1"(i,c) {
+    guard(i,c);
+    const title = required(i,"title");
+    if (i.notes !== undefined && typeof i.notes !== "string") throw new Error("Invalid notes");
+    if (i.assignee !== undefined && typeof i.assignee !== "string") throw new Error("Invalid assignee");
+    return c.cap("actions.invoke", "invoke", {action:"teamboard.task.create.v1", input:{title, ...(typeof i.notes === "string" ? {notes:i.notes} : {}), ...(typeof i.assignee === "string" ? {assignee:i.assignee} : {})}});
+  },
 });
