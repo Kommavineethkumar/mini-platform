@@ -2,7 +2,7 @@
 import { Button, Checkbox, Field, IconButton, Segmented, Select, Sheet } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useMemo, useState } from "preact/hooks";
-import { type Recipe, type Routine, type ScheduleForm, allowed, deviceTzOffset, formatWhen, newId, nextRuns, resolveInputs, revokeAction, validateSchedule } from "../core";
+import { type Recipe, type Routine, type ScheduleForm, allowed, deviceTzOffset, defaultCatchUp, formatWhen, newId, nextRuns, resolveInputs, revokeAction, validateSchedule } from "../core";
 import { type ActionInfo, type RoutineRow, api, explain } from "./api";
 import { InputsForm, initialValues } from "./Detail";
 import { AppTiles, RunResult } from "./parts";
@@ -29,6 +29,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
   const [at, setAt] = useState(sug.at ?? "08:30");
   const [days, setDays] = useState<number[]>(sug.days ?? [1, 2, 3, 4, 5]);
   const [cron, setCron] = useState(sug.cron ?? "0 9 * * 1-5");
+  const [catchUp, setCatchUp] = useState<boolean | undefined>(routine?.catchUp);
   const [trigger, setTrigger] = useState(routine?.triggerOnEvent ?? "");
   const [cooldown, setCooldown] = useState(String(routine?.cooldownSec ?? 30));
   const [notify, setNotify] = useState<Routine["notify"]>(routine?.notify ?? ((mini.settings.notify as Routine["notify"]) || "toast"));
@@ -65,6 +66,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
       label: label.trim().slice(0, 80),
       inputs,
       schedule: form,
+      catchUp: catchUp ?? defaultCatchUp(form),
       tzOffsetMinutes: tz,
       triggerOnEvent: trigger || undefined,
       cooldownSec: trigger ? Math.max(0, Number(cooldown) || 0) : undefined,
@@ -122,6 +124,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
         </div>
       )}
       {(kind === "interval" || kind === "cron") && <div class="rc-sub">Time zone: {tzName(tz)}</div>}
+      <Checkbox checked={catchUp ?? defaultCatchUp(form)} onChange={setCatchUp} label="Run missed check-in when Mini wakes" sub="Catches up once if Mini or your Mac was asleep at the scheduled time" />
       <label>Event trigger (optional)
         <input class="inp" list="routine-events" value={trigger} onInput={(e) => setTrigger((e.target as HTMLInputElement).value)} placeholder="Choose or enter an event" />
         <datalist id="routine-events"><option value="teamboard.task.assigned" /><option value="teamboard.task.moved" /><option value="notes.updated" /><option value="portal.bot.published" /></datalist>

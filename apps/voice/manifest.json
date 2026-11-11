@@ -164,6 +164,10 @@
       "reason": "Hand what you said to the Agent and open Settings › Models."
     },
     {
+      "id": "storage.kv",
+      "reason": "Remember the bot selected for voice requests across Voice views."
+    },
+    {
       "id": "actions.invoke",
       "reason": "Check that the Agent started and finished, so Voice can confirm out loud."
     },

@@ -1,7 +1,7 @@
 // Glue between the controller's Platform and the real thing: the Mini SDK, the browser's audio and speech APIs.
 import type { Mini } from "@mini/sdk";
 import type { Platform } from "../controller";
-import type { RunInfo } from "../core/handoff";
+import type { BotTarget, RunInfo } from "../core/handoff";
 import { speechProviders, type ModelEntry } from "../core/providers";
 import type { VoiceSettings } from "../core/types";
 import { canRecord, startMeterOnly, startRecording } from "./mic";
@@ -52,6 +52,26 @@ export function createHost(mini: Mini, getSettings: () => VoiceSettings): Host {
       if (r.status !== "ok") throw new Error("the Agent's runs are not available");
       const runs = (r.output as { runs?: RunInfo[] } | undefined)?.runs;
       return Array.isArray(runs) ? runs : [];
+    },
+    async bots() {
+      const response = await mini.invoke("agent.conversations.list.v1", { limit: 100 });
+      if (response.status !== "ok") throw new Error("The Agent bot list is unavailable.");
+      const result = response.output as { conversations?: (BotTarget & { bot?: boolean; archived?: boolean })[] };
+      return (result.conversations ?? []).filter((c) => c.bot === true && !c.archived).map(({ id, title }) => ({ id, title }));
+    },
+    async target() { return (await mini.kv.get<string>("voice.target")) ?? ""; },
+    async ask(prompt, conversationId, mustExist) {
+      void mini.kv.set("voice.lastConversation", conversationId).catch(() => {});
+      return mini.invoke("agent.ask.v1", { prompt, conversationId, ...(mustExist ? { mustExist: true } : {}) }, { waitMs: 0 }).then((r) => {
+        if (r.status === "pending") return { status: "waiting" };
+        if (r.status !== "ok") throw new Error("The Agent could not take that request.");
+        return r.output as { status?: string; text?: string };
+      });
+    },
+    async getRun(id) {
+      const result = await mini.invoke("agent.run.get.v1", { task: id });
+      if (result.status !== "ok") throw new Error("The Agent run is unavailable.");
+      return result.output as { status: string; text?: string };
     },
     handOff(launch) {
       if (agent === false) throw new Error("The Agent app is not installed. Install it from the Library, then try again.");

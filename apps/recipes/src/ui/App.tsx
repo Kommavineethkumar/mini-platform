@@ -16,16 +16,16 @@ type Panel =
   | { kind: "detail"; id: string }
   | { kind: "edit"; id?: string }
   | { kind: "routine"; recipeId: string; routineId?: string; inputs?: Record<string, string> }
-  | { kind: "heartbeat"; routineId?: string; chat?: string; bot?: boolean };
+  | { kind: "heartbeat"; routineId?: string; chat?: string; bot?: boolean; label?: string; prompt?: string; schedule?: string };
 
 export function App() {
   const d = useData();
-  const params = (mini.view.params ?? {}) as { recipeId?: string; tab?: Tab; routineId?: string; conversationId?: string; bot?: boolean };
+  const params = (mini.view.params ?? {}) as { recipeId?: string; tab?: Tab; routineId?: string; conversationId?: string; bot?: boolean; label?: string; prompt?: string; schedule?: string };
   const [tab, setTab] = useState<Tab>(params.tab === "routines" ? "routines" : "recipes");
   const [cat, setCat] = useState<string>("all");
   const [q, setQ] = useState("");
-  const [panel, setPanel] = useState<Panel>(params.recipeId ? { kind: "detail", id: params.recipeId } : params.conversationId ? { kind: "heartbeat", chat: params.conversationId, bot: params.bot } : { kind: "none" });
-  const [pendingBot, setPendingBot] = useState<{ chat: string; bot?: boolean } | null>(null);
+  const [panel, setPanel] = useState<Panel>(params.recipeId ? { kind: "detail", id: params.recipeId } : params.conversationId ? { kind: "heartbeat", chat: params.conversationId, bot: params.bot, label: params.label, prompt: params.prompt, schedule: params.schedule } : { kind: "none" });
+  const [pendingBot, setPendingBot] = useState<{ chat: string; bot?: boolean; label?: string; prompt?: string; schedule?: string } | null>(null);
   const [open, setOpen] = useState<string | null>(params.routineId ?? null);
   const [width, setWidth] = useState(9999);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -35,9 +35,9 @@ export function App() {
     const ro = new ResizeObserver(([e]) => setWidth(e!.contentRect.width));
     if (rootRef.current) ro.observe(rootRef.current);
     const off = mini.on("command", (c) => {
-      const a = (c?.args ?? {}) as { recipeId?: string; tab?: Tab; routineId?: string; conversationId?: string; bot?: boolean };
+      const a = (c?.args ?? {}) as { recipeId?: string; tab?: Tab; routineId?: string; conversationId?: string; bot?: boolean; label?: string; prompt?: string; schedule?: string };
       if (c?.name === "view.params" && a.conversationId) {
-        const next = { chat: a.conversationId, bot: a.bot };
+        const next = { chat: a.conversationId, bot: a.bot, label: a.label, prompt: a.prompt, schedule: a.schedule };
         setPanel((current) => {
           if (current.kind === "none") return { kind: "heartbeat", ...next };
           setPendingBot(next);
@@ -125,7 +125,7 @@ export function App() {
           onSaved={(r) => { void d.refresh(); setPanel({ kind: "detail", id: r.id }); }} />
       )}
       {panel.kind === "heartbeat" && (
-        <HeartbeatSheet key={panel.routineId ?? panel.chat ?? "new"} routine={d.routines?.find((x) => x.id === panel.routineId)} presetChat={panel.chat} bot={panel.bot === true}
+        <HeartbeatSheet key={panel.routineId ?? panel.chat ?? "new"} routine={d.routines?.find((x) => x.id === panel.routineId)} presetChat={panel.chat} bot={panel.bot === true} initialLabel={panel.label} initialPrompt={panel.prompt} initialSchedule={panel.schedule}
           onClose={close} onSaved={() => { void d.refresh(); setTab("routines"); }} />
       )}
       {panel.kind === "routine" && find(panel.recipeId) && (

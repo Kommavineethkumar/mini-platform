@@ -35,6 +35,7 @@ import {
   resolveInputs,
   runFailed,
   scheduleArgs,
+  defaultCatchUp,
   scheduleFromArgs,
   summarizeRun,
   type RoutineCreateInput,
@@ -86,6 +87,7 @@ async function hostSet(ctx: WorkerCtx, r: Routine): Promise<HostEntry> {
   const res = await ctx.cap<{ schedule: HostEntry }>("schedule", "set", {
     id: r.id,
     ...scheduleArgs(r.schedule),
+    catchUp: r.catchUp ?? defaultCatchUp(r.schedule),
     tzOffsetMinutes: r.tzOffsetMinutes,
     action: FIRE_ACTION,
     input: { routineId: r.id },
@@ -473,6 +475,7 @@ export default defineWorker<RecipesActions>({
         enabled: input.enabled !== false, createdAt: now, updatedAt: now,
       };
     }
+    routine.catchUp = input.catchUp ?? defaultCatchUp(form);
     routine.triggerOnEvent = input.triggerOnEvent?.trim() || undefined;
     routine.cooldownSec = typeof input.cooldownSec === "number" && Number.isFinite(input.cooldownSec) ? Math.max(0, input.cooldownSec) : undefined;
     await saveRoutine(ctx, routine);

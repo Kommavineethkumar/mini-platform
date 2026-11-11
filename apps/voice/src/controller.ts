@@ -3,7 +3,7 @@
 // What the person sees (the island's orb and words, or Voice's own view) is somebody else's job: this class only holds the session
 // and says what changed (`subscribe`, `levelSink`); see session/provider.ts.
 import { explainMic, explainSend, explainTranscribe, NO_SPEECH, SETUP, TOO_SHORT } from "./core/errors";
-import { agentLaunch, cleanTranscript, findNewRun, SAY, type AgentLaunch, type RunInfo } from "./core/handoff";
+import { agentLaunch, cleanTranscript, findNewRun, matchBotTarget, SAY, type AgentLaunch, type BotTarget, type RunInfo } from "./core/handoff";
 import { MAX_RECORD_MS, MIN_SPEECH_MS, SILENCE_RMS } from "./core/level";
 import { chooseEngine, type Choice, type SpeechProvider } from "./core/providers";
 import { face, initial, isOpen, reduce, type Event } from "./core/session";
@@ -30,6 +30,10 @@ export interface Platform {
   transcribe(clip: Clip, o: { language?: string; provider?: string }): Promise<string>;
   /** The Agent's recent runs (`agent.runs.list.v1`). Throws when that is not available. */
   listRuns(): Promise<RunInfo[]>;
+  bots?(): Promise<BotTarget[]>;
+  target?(): Promise<string>;
+  ask?(prompt: string, conversationId: string, mustExist: boolean): Promise<{ status?: string; text?: string }>;
+  getRun?(id: string): Promise<{ status: string; text?: string }>;
   /** Open the Agent panel with the message (`openView`). */
   handOff(launch: AgentLaunch): void;
   /** A short message to the person. */
@@ -78,6 +82,7 @@ export class VoiceController {
   private lastLoud = 0;
   private cancelClose: (() => void) | null = null;
   private disposed = false;
+  private cancelWait: (() => void) | null = null;
 
   /** Called with every smoothed input level (0..1) as it arrives, for the live meter. */
   levelSink: ((v: number) => void) | null = null;
@@ -118,7 +123,8 @@ export class VoiceController {
     this.touch();
     const s = this.s;
     if (s.phase === "listening") { if (s.mode === "toggle") void this.stop(); return; }
-    if (this.starting || s.phase === "thinking") return;
+    if (this.starting) return;
+    if (s.phase === "thinking") this.interruptThinking();
     this.pressedAt = this.p.now();
     if (!this.open || s.phase === "error") this.dispatch({ type: "open", source });
     if (this.s.muted) this.dispatch({ type: "unmute" }); // pressing to talk is asking to be heard
@@ -142,7 +148,8 @@ export class VoiceController {
     this.touch();
     const s = this.s;
     if (s.phase === "listening") { void this.stop(); return; }
-    if (s.phase === "thinking" || this.starting) return;
+    if (this.starting) return;
+    if (s.phase === "thinking") this.interruptThinking();
     if (s.phase === "off") { void this.start("orb"); return; }
     if (s.muted) this.dispatch({ type: "unmute" });
     this.pressedAt = this.p.now();
@@ -173,6 +180,7 @@ export class VoiceController {
     }
     // Muting throws away what the microphone had: the person asked not to be heard.
     this.session++;
+    this.cancelWait?.(); this.cancelWait = null;
     this.starting = false;
     this.rec?.cancel(); this.rec = undefined;
     this.web?.abort(); this.web = undefined;
@@ -282,6 +290,7 @@ export class VoiceController {
     const text = cleanTranscript(raw);
     if (!text) return this.fail(NO_SPEECH);
     this.dispatch({ type: "heard", text });
+    if (this.p.ask && this.p.bots && this.p.getRun && this.p.target) return this.deliverAnswer(text, mine);
     let before: Set<string> | null = null;
     try { before = new Set((await this.p.listRuns()).map((r) => r.id)); } catch { before = null; }
     if (mine !== this.session) return;
@@ -293,6 +302,86 @@ export class VoiceController {
     const unconfirmed = before !== null && !run;
     this.dispatch({ type: "agent", status: run ? (run.status === "done" ? "done" : "running") : unconfirmed ? "unconfirmed" : "unknown" });
     this.reply(unconfirmed ? SAY.unconfirmed : SAY.sent, "confirm");
+  }
+
+  private interruptThinking() {
+    this.session++;
+    this.cancelWait?.();
+    this.cancelWait = null;
+    this.dispatch({ type: "ready" });
+  }
+
+  private async deliverAnswer(text: string, mine: number) {
+    const p = this.p;
+    const stop = Symbol("stop");
+    let stopWaiting!: () => void;
+    const stopped = new Promise<typeof stop>((resolve) => { stopWaiting = () => resolve(stop); });
+    const cancelDeadline = p.after(25_000, stopWaiting);
+    let cancelPoll: (() => void) | undefined;
+    const cancel = () => { cancelPoll?.(); stopWaiting(); };
+    this.cancelWait = cancel;
+    const bounded = <T>(promise: Promise<T>) => Promise.race([promise, stopped]);
+    try {
+      const setup = await bounded(Promise.all([p.bots!(), p.target!(), p.listRuns().catch(() => [])]));
+      if (setup === stop) {
+        if (mine === this.session) this.fail(explainSend(new Error("Could not reach Agent.")));
+        return;
+      }
+      if (mine !== this.session) return;
+      const [bots, pinned, previous] = setup;
+      const match = matchBotTarget(text, bots);
+      const bot = match?.bot ?? bots.find((b) => b.id === pinned);
+      const conversationId = bot?.id ?? `conv_${crypto.randomUUID()}`;
+      const before = new Set(previous.map((r) => r.id));
+      let outcome: { status?: string; text?: string } | undefined;
+      let failure: unknown;
+      const finished = Symbol("finished");
+      let wake!: () => void;
+      const completed = new Promise<typeof finished>((resolve) => { wake = () => resolve(finished); });
+      const whileRunning = <T>(promise: Promise<T>) => Promise.race([promise, stopped, completed]);
+      void p.ask!(match?.prompt ?? text, conversationId, !!bot).then((r) => { outcome = r; wake(); }, (e) => { failure = e; wake(); });
+      let runId: string | undefined;
+      while (mine === this.session) {
+        if (failure) throw failure;
+        if (outcome) break;
+        if (!runId) {
+          const runs = await whileRunning(p.listRuns().catch(() => []));
+          if (runs === stop || runs === finished) break;
+          runId = findNewRun(before, runs.filter((r) => r.conversationId === conversationId))?.id;
+        }
+        if (mine !== this.session) return;
+        if (runId) {
+          const run = await whileRunning(p.getRun!(runId).catch(() => undefined));
+          if (run === stop || run === finished) break;
+          if (run && (run.status === "waiting" || run.status === "done" || run.status === "error" || run.status === "stopped")) { outcome = run; break; }
+        }
+        if (mine !== this.session || outcome || failure) continue;
+        const tick = await whileRunning(new Promise<void>((resolve) => {
+          cancelPoll = p.after(400, () => { cancelPoll = undefined; resolve(); });
+        }));
+        if (tick === stop || tick === finished) break;
+      }
+      if (mine !== this.session) return;
+      if (failure) throw failure;
+      const status = outcome?.status;
+      if (status === "waiting") {
+        this.dispatch({ type: "agent", status: "waiting" });
+        this.reply("Needs your approval in Agent.", "confirm");
+      } else if (status === "done" && outcome?.text?.trim()) {
+        this.dispatch({ type: "agent", status: "done" });
+        this.reply(toSpeakable(outcome.text, 320).split(/(?<=[.!?])\s+/).slice(0, 3).join(" "), "reply");
+      } else if (status === "done") {
+        this.dispatch({ type: "agent", status: "done" });
+        this.reply("Finished in Agent.", "confirm");
+      } else if (status === "error" || status === "stopped") {
+        this.dispatch({ type: "agent", status });
+        this.reply(SAY.error, "confirm");
+      } else {
+        this.dispatch({ type: "agent", status: "running" });
+        this.reply("Still working on that in Agent.", "confirm");
+      }
+    } catch (e) { if (mine === this.session) this.fail(explainSend(e)); }
+    finally { cancelDeadline(); cancelPoll?.(); if (this.cancelWait === cancel) this.cancelWait = null; }
   }
 
   private async waitForRun(before: Set<string>, mine: number): Promise<RunInfo | undefined> {
@@ -365,6 +454,7 @@ export class VoiceController {
 
   private cancelAll() {
     this.session++;
+    this.cancelWait?.(); this.cancelWait = null;
     this.starting = false;
     this.rec?.cancel(); this.rec = undefined;
     this.web?.abort(); this.web = undefined;

@@ -81,6 +81,7 @@ export interface Routine {
   label: string;
   inputs: Record<string, string>;
   schedule: ScheduleForm;
+  catchUp?: boolean;
   triggerOnEvent?: string;
   cooldownSec?: number;
   tzOffsetMinutes: number;
@@ -487,6 +488,25 @@ export function digestActivity(rows: ActivityRow[], from: number, to: number, tz
 
 const DAY_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
+/** Parse the schedule hints supplied by Bot Studio. */
+export function parseSchedulePreset(hint?: string): ScheduleForm | undefined {
+  if (!hint) return undefined;
+  const timed = /^(weekdays|daily)(?:\s+at)?\s+(\d{1,2}:\d{2})$/i.exec(hint.trim());
+  if (timed) {
+    const form: ScheduleForm = { kind: timed[1]!.toLowerCase() as "daily" | "weekdays", at: timed[2]! };
+    return validateSchedule(form) ? undefined : form;
+  }
+  const interval = /^every\s+(.+)$/i.exec(hint.trim());
+  if (interval) {
+    try { const form = everyForm(interval[1]); return validateSchedule(form) ? undefined : form; } catch { return undefined; }
+  }
+  return undefined;
+}
+
+export function defaultCatchUp(f: ScheduleForm): boolean {
+  return f.kind === "minutes" ? Number(f.every) >= 60 : true;
+}
+
 export function scheduleDays(f: ScheduleForm): number[] {
   if (f.kind === "weekdays") return [1, 2, 3, 4, 5];
   if (f.kind === "days") return [...new Set(f.days ?? [])].filter((d) => d >= 0 && d <= 6).sort();
@@ -644,6 +664,7 @@ export interface RoutineCreateInput {
   daily?: string;
   days?: number[];
   weekdays?: boolean;
+  catchUp?: boolean;
   cron?: string;
   notify?: Routine["notify"];
   mode?: Mode;
