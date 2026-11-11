@@ -49,6 +49,11 @@ impl PortalResponse {
     /// Turn a non-2xx answer into a MiniError, keeping the portal's error code/message when present.
     pub fn into_result(self) -> MiniResult<Value> {
         if self.ok() {
+            if self.content_type.starts_with("text/") {
+                if let Ok(s) = std::str::from_utf8(&self.body) {
+                    return Ok(Value::String(s.to_string()));
+                }
+            }
             return Ok(self.json());
         }
         let body = self.json();

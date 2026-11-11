@@ -451,6 +451,42 @@ pub struct AccessReviewItemRow {
     pub reviewer_id: Option<String>, pub note: Option<String>, pub decided_at: Option<i64>,
 }
 
+#[derive(Debug, Clone)]
+pub struct SsoRow {
+    pub org_id: String,
+    pub issuer_url: String,
+    pub authorization_endpoint: String,
+    pub token_endpoint: String,
+    pub client_id: String,
+    pub client_secret: String,
+    pub scopes: String,
+    pub default_role: String,
+    pub allow_jit: bool,
+    pub enabled: bool,
+    pub updated_by: String,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone)]
+pub struct OidcStateRow {
+    pub state: String,
+    pub org_id: String,
+    pub code_verifier: String,
+    pub nonce: String,
+    pub redirect_uri: String,
+    pub expires_at: i64,
+}
+
+#[derive(Debug, Clone)]
+pub struct UserIdentityRow {
+    pub org_id: String,
+    pub provider_issuer: String,
+    pub subject: String,
+    pub user_id: String,
+    pub email: String,
+    pub created_at: i64,
+}
+
 /// A custom board template an org admin saved from a board's setup.
 #[derive(Debug, Clone)]
 pub struct BoardTemplateRow {

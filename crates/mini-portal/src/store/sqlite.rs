@@ -2154,6 +2154,124 @@ impl Tx for SqliteTx<'_> {
         Ok(())
     }
 
+    fn org_sso(&mut self, org_id: &str) -> MiniResult<Option<SsoRow>> {
+        self.one(
+            "SELECT org_id, issuer_url, authorization_endpoint, token_endpoint, client_id, client_secret, scopes, default_role, allow_jit, enabled, updated_by, updated_at FROM org_sso WHERE org_id = ?1",
+            [org_id],
+            |r| {
+                Ok(SsoRow {
+                    org_id: r.get(0)?,
+                    issuer_url: r.get(1)?,
+                    authorization_endpoint: r.get(2)?,
+                    token_endpoint: r.get(3)?,
+                    client_id: r.get(4)?,
+                    client_secret: r.get(5)?,
+                    scopes: r.get(6)?,
+                    default_role: r.get(7)?,
+                    allow_jit: r.get::<_, i64>(8)? != 0,
+                    enabled: r.get::<_, i64>(9)? != 0,
+                    updated_by: r.get(10)?,
+                    updated_at: r.get(11)?,
+                })
+            },
+        )
+    }
+
+    fn upsert_org_sso(&mut self, row: &SsoRow) -> MiniResult<()> {
+        self.exec(
+            "INSERT INTO org_sso(org_id, issuer_url, authorization_endpoint, token_endpoint, client_id, client_secret, scopes, default_role, allow_jit, enabled, updated_by, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+             ON CONFLICT(org_id) DO UPDATE SET
+               issuer_url = excluded.issuer_url,
+               authorization_endpoint = excluded.authorization_endpoint,
+               token_endpoint = excluded.token_endpoint,
+               client_id = excluded.client_id,
+               client_secret = excluded.client_secret,
+               scopes = excluded.scopes,
+               default_role = excluded.default_role,
+               allow_jit = excluded.allow_jit,
+               enabled = excluded.enabled,
+               updated_by = excluded.updated_by,
+               updated_at = excluded.updated_at",
+            params![
+                row.org_id,
+                row.issuer_url,
+                row.authorization_endpoint,
+                row.token_endpoint,
+                row.client_id,
+                row.client_secret,
+                row.scopes,
+                row.default_role,
+                i64::from(row.allow_jit),
+                i64::from(row.enabled),
+                row.updated_by,
+                row.updated_at,
+            ],
+        )?;
+        Ok(())
+    }
+
+    fn insert_oidc_state(&mut self, row: &OidcStateRow) -> MiniResult<()> {
+        self.exec("DELETE FROM oidc_states WHERE expires_at <= ?1", [row.expires_at - 10 * 60_000])?;
+        self.exec(
+            "INSERT INTO oidc_states(state, org_id, code_verifier, nonce, redirect_uri, expires_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![row.state, row.org_id, row.code_verifier, row.nonce, row.redirect_uri, row.expires_at],
+        )?;
+        Ok(())
+    }
+
+    fn take_oidc_state(&mut self, state: &str, now: i64) -> MiniResult<Option<OidcStateRow>> {
+        self.exec("DELETE FROM oidc_states WHERE expires_at <= ?1", [now])?;
+        let found = self.one(
+            "SELECT state, org_id, code_verifier, nonce, redirect_uri, expires_at FROM oidc_states WHERE state = ?1",
+            [state],
+            |r| {
+                Ok(OidcStateRow {
+                    state: r.get(0)?,
+                    org_id: r.get(1)?,
+                    code_verifier: r.get(2)?,
+                    nonce: r.get(3)?,
+                    redirect_uri: r.get(4)?,
+                    expires_at: r.get(5)?,
+                })
+            },
+        )?;
+        if found.is_some() {
+            self.exec("DELETE FROM oidc_states WHERE state = ?1", [state])?;
+        }
+        Ok(found)
+    }
+
+    fn user_identity(&mut self, org_id: &str, subject: &str) -> MiniResult<Option<UserIdentityRow>> {
+        self.one(
+            "SELECT org_id, provider_issuer, subject, user_id, email, created_at FROM user_identities WHERE org_id = ?1 AND subject = ?2",
+            params![org_id, subject],
+            |r| {
+                Ok(UserIdentityRow {
+                    org_id: r.get(0)?,
+                    provider_issuer: r.get(1)?,
+                    subject: r.get(2)?,
+                    user_id: r.get(3)?,
+                    email: r.get(4)?,
+                    created_at: r.get(5)?,
+                })
+            },
+        )
+    }
+
+    fn upsert_user_identity(&mut self, row: &UserIdentityRow) -> MiniResult<()> {
+        self.exec(
+            "INSERT INTO user_identities(org_id, provider_issuer, subject, user_id, email, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT(org_id, subject) DO UPDATE SET
+               provider_issuer = excluded.provider_issuer,
+               user_id = excluded.user_id,
+               email = excluded.email",
+            params![row.org_id, row.provider_issuer, row.subject, row.user_id, row.email, row.created_at],
+        )?;
+        Ok(())
+    }
+
     fn table_count(&mut self, table: CountTable) -> MiniResult<i64> {
         self.count(match table {
             CountTable::Users => "SELECT COUNT(*) FROM users",

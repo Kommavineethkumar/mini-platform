@@ -281,6 +281,20 @@ pub fn router(state: PortalState) -> Router {
             )),
         )
         .route("/auth/logout", post(logout))
+        .route(
+            "/auth/oidc/{org}/start",
+            post(oidc_start).route_layer(middleware::from_fn_with_state(
+                (state.clone(), Class::Login),
+                rate_limit,
+            )),
+        )
+        .route(
+            "/auth/oidc/{org}/exchange",
+            post(oidc_exchange).route_layer(middleware::from_fn_with_state(
+                (state.clone(), Class::Login),
+                rate_limit,
+            )),
+        )
         .route("/me", get(me))
         .route("/me/devices", get(me_devices))
         .route("/orgs", get(list_orgs).post(create_org))
@@ -399,6 +413,7 @@ pub fn router(state: PortalState) -> Router {
         .route("/orgs/{org}/policies/{area}/publish", post(publish_policy))
         .route("/orgs/{org}/audit", get(audit))
         .route("/orgs/{org}/audit.csv", get(audit_csv))
+        .route("/orgs/{org}/sso", get(get_sso).put(put_sso))
         .route("/orgs/{org}/webhooks", get(list_webhooks).post(create_webhook))
         .route("/orgs/{org}/webhooks/{id}", patch(patch_webhook).delete(delete_webhook))
         .route("/orgs/{org}/webhooks/{id}/deliveries", get(webhook_deliveries))
@@ -1653,6 +1668,25 @@ async fn create_access_review(State(s):State<PortalState>,Auth(c):Auth,Path(org)
 async fn get_access_review(State(s):State<PortalState>,Auth(c):Auth,Path(id):Path<String>)->ApiResult { read!(s,c,|tx,u| service::access_reviews::get(tx,u,&id)) }
 async fn decide_access_review(State(s):State<PortalState>,Auth(c):Auth,Path((id,user)):Path<(String,String)>,JsonIn(b):JsonIn<Value>)->ApiResult { write!(s,c,|tx,u| service::access_reviews::decide(tx,u,&id,&user,b)) }
 async fn close_access_review(State(s):State<PortalState>,Auth(c):Auth,Path(id):Path<String>)->ApiResult { write!(s,c,|tx,u| service::access_reviews::close(tx,u,&id)) }
+
+async fn get_sso(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {
+    let url = s.public_url.clone();
+    read!(s, c, |tx, u| admin::get_sso(tx, u, &org, url.as_deref()))
+}
+
+async fn put_sso(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
+    let url = s.public_url.clone();
+    write!(s, c, |tx, u| admin::put_sso(tx, u, &org, b, url.as_deref()))
+}
+
+async fn oidc_start(State(s): State<PortalState>, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
+    let url = s.public_url.clone();
+    Ok(Json(s.store.write(move |tx| admin::oidc_start(tx, &org, b, url.as_deref())).await?))
+}
+
+async fn oidc_exchange(State(s): State<PortalState>, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
+    Ok(Json(s.store.write(move |tx| admin::oidc_exchange(tx, &org, b)).await?))
+}
 
 // ---------------------------------------------------------------- devices, agent requests, overview
 

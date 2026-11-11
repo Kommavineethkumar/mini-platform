@@ -286,6 +286,14 @@ pub trait Tx {
     fn decide_access_review_item(&mut self, review_id: &str, user_id: &str, decision: &str, reviewer_id: &str, note: &str, at: i64) -> MiniResult<u64>;
     fn remove_scope_member(&mut self, scope: MemberScope, id: &str, user_id: &str) -> MiniResult<u64>;
 
+    // OIDC SSO
+    fn org_sso(&mut self, org_id: &str) -> MiniResult<Option<SsoRow>>;
+    fn upsert_org_sso(&mut self, row: &SsoRow) -> MiniResult<()>;
+    fn insert_oidc_state(&mut self, row: &OidcStateRow) -> MiniResult<()>;
+    fn take_oidc_state(&mut self, state: &str, now: i64) -> MiniResult<Option<OidcStateRow>>;
+    fn user_identity(&mut self, org_id: &str, subject: &str) -> MiniResult<Option<UserIdentityRow>>;
+    fn upsert_user_identity(&mut self, row: &UserIdentityRow) -> MiniResult<()>;
+
     // custom board templates
     fn board_templates(&mut self, org_id: &str) -> MiniResult<Vec<BoardTemplateRow>>;
     fn board_template(&mut self, id: &str) -> MiniResult<Option<BoardTemplateRow>>;

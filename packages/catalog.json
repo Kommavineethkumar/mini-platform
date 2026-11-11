@@ -2,8 +2,8 @@
   {
     "packageId": "dev.mini.agent",
     "version": "1.4.2",
-    "sha256": "002bacaaaa626c4c499efba4c901f68f12c09b6d9ba3770dbea3231f6859d51e",
-    "size": 187711,
+    "sha256": "5dd3ba36404e9bb2b1b48242e36639d4c742b4417168d0ae59ffbf2141eaff1d",
+    "size": 187829,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
@@ -1009,8 +1009,8 @@
   {
     "packageId": "dev.mini.browser",
     "version": "1.5.0",
-    "sha256": "84141ab0c5ce8e844ff4388fc0d36c210a453ec0304187c73425b3b9a785b7f2",
-    "size": 131235,
+    "sha256": "b5216c9c6ed70094b57d25edf7d77eabc5eacb706a4617587202f9337cb4e020",
+    "size": 131458,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
@@ -2704,8 +2704,8 @@
   {
     "packageId": "dev.mini.builder",
     "version": "1.0.0",
-    "sha256": "ded5155a4e3bfdc156780c6a7f9b2da089d54cff28951a61959e8751caae1c1b",
-    "size": 88302,
+    "sha256": "b2e068a3b107389c8a19b05df3c092d00fd7462d510cc4e93cb62feccc3869f0",
+    "size": 88499,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
@@ -2754,10 +2754,171 @@
     }
   },
   {
+    "packageId": "dev.mini.checkin",
+    "version": "0.1.0",
+    "sha256": "4294e638cba08e73f203461d956f551c538119621e515940b100fd26a669c5e0",
+    "size": 47755,
+    "manifest": {
+      "schema": "mini.app/v1",
+      "id": "dev.mini.checkin",
+      "name": "Check-ins",
+      "version": "0.1.0",
+      "publisher": {
+        "id": "mini",
+        "name": "Mini"
+      },
+      "description": "Share project check-ins and review release readiness.",
+      "icon": "icon.svg",
+      "category": "productivity",
+      "entry": {
+        "ui": "ui/index.html",
+        "worker": "worker.js"
+      },
+      "views": [
+        {
+          "id": "main",
+          "title": "Check-ins",
+          "slots": [
+            "full-page",
+            "pane",
+            "sidebar-panel"
+          ],
+          "default": "pane"
+        }
+      ],
+      "actions": [
+        {
+          "id": "checkin.draft.v1",
+          "title": "Draft a check-in",
+          "description": "Drafts a check-in from your tasks.",
+          "input": {
+            "type": "object",
+            "properties": {},
+            "required": []
+          },
+          "output": {
+            "type": "object",
+            "properties": {}
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "checkin.post.v1",
+          "title": "Post a check-in",
+          "description": "Posts a project check-in or saves one locally.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "done": {
+                "type": "string"
+              },
+              "next": {
+                "type": "string"
+              },
+              "blockers": {
+                "type": "string"
+              },
+              "health": {
+                "type": "string",
+                "enum": [
+                  "on_track",
+                  "at_risk",
+                  "off_track"
+                ]
+              }
+            },
+            "required": [
+              "health"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {}
+          },
+          "sideEffect": "external",
+          "handler": "worker"
+        },
+        {
+          "id": "checkin.widget.latest.v1",
+          "title": "Latest check-ins",
+          "description": "Shows recent check-ins and release readiness.",
+          "input": {
+            "type": "object",
+            "properties": {},
+            "required": []
+          },
+          "output": {
+            "type": "object",
+            "properties": {}
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        }
+      ],
+      "widgets": [
+        {
+          "id": "latest",
+          "title": "Team check-ins",
+          "description": "Recent check-ins and release readiness",
+          "action": "checkin.widget.latest.v1",
+          "sizes": [
+            "s",
+            "m",
+            "l"
+          ],
+          "defaultSize": "m",
+          "refreshSec": 120,
+          "placements": [
+            "sidebar",
+            "dashboard"
+          ],
+          "preview": {
+            "kind": "list",
+            "title": "Team check-ins",
+            "items": [
+              {
+                "title": "Project check-in",
+                "subtitle": "On track"
+              },
+              {
+                "title": "Release readiness",
+                "subtitle": "Review release gates"
+              }
+            ]
+          }
+        }
+      ],
+      "capabilities": [
+        {
+          "id": "portal.api",
+          "reason": "Read tasks and share project updates and snapshots"
+        },
+        {
+          "id": "storage.kv",
+          "reason": "Keep local check-ins and release sign-offs"
+        },
+        {
+          "id": "actions.invoke",
+          "reason": "Read tasks from Team board"
+        },
+        {
+          "id": "shell.views",
+          "reason": "Open the Agent to refine a check-in"
+        }
+      ],
+      "roles": [
+        "desktop",
+        "server"
+      ],
+      "minHost": "0.1.0"
+    }
+  },
+  {
     "packageId": "dev.mini.dashboard",
     "version": "1.2.0",
-    "sha256": "e72942f871f85111bb9d1f7a2c535a3568bf36d0798299716e6d67231d3c767d",
-    "size": 95478,
+    "sha256": "d0d33cc63bf98553bec45e2122b545a4811d510ad6d984209ce923b7470936c2",
+    "size": 99846,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
@@ -3080,8 +3241,8 @@
   {
     "packageId": "dev.mini.editor",
     "version": "1.0.0",
-    "sha256": "d0af9390f8415500c353c39605db307aa40374cdf4f7ba562425d078f0fa5d10",
-    "size": 299605,
+    "sha256": "8ace3a1226edcf1ed6c83fd19e2c4deb7d5ffbbf73fb1e40d8f0f40acce5e730",
+    "size": 299797,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
@@ -3266,8 +3427,8 @@
   {
     "packageId": "dev.mini.engine.chromium",
     "version": "0.2.0",
-    "sha256": "93c27227f4a12917851e7745a92a896dc34e32da110da13db446441f11a678e1",
-    "size": 41455,
+    "sha256": "3b0435b49dbde272786735f3cc1fd370824cff2b7e524748df132b7c95ce8161",
+    "size": 41652,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.engine.chromium",
@@ -3354,8 +3515,8 @@
   {
     "packageId": "dev.mini.files",
     "version": "1.0.0",
-    "sha256": "128292800dcc8a1c518f0ef84cb422fe9f11969d00ec74496259edf32710ec02",
-    "size": 54248,
+    "sha256": "1cbe8e292010cbdee31a6105da1cc35bb0ef9e5b526a6cbd5602812d5c7a4f35",
+    "size": 56272,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
@@ -3824,8 +3985,8 @@
   {
     "packageId": "dev.mini.island",
     "version": "1.0.0",
-    "sha256": "392a2de9ae4ca31ee34e62831e0a51044d3b5f63acd646de32b2318363d7071d",
-    "size": 56365,
+    "sha256": "1222e6abc97f5ff22d5c96ad5fb9f1844992aad75369b9c86dce120a78389f93",
+    "size": 56581,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.island",
@@ -3909,8 +4070,8 @@
   {
     "packageId": "dev.mini.notes",
     "version": "1.2.0",
-    "sha256": "9ba2888315dac1bda25a62c79a06f43ece1b9a2950fc5596642e4b6fb842639c",
-    "size": 76787,
+    "sha256": "f684e645fb0dcd9ed753698dc419f8b239f033ebdeb99e3f41426bd12b1166d5",
+    "size": 80981,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
@@ -4122,6 +4283,80 @@
             ]
           },
           "sideEffect": "destructive",
+          "handler": "worker"
+        },
+        {
+          "id": "notes.revisions.list.v1",
+          "title": "List a note's earlier versions",
+          "description": "Lists the earlier versions Notes kept of a note (up to 10, newest first). A version is kept when a save changes more than whitespace, once per editing burst.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "Note id"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "revisions": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              }
+            },
+            "required": [
+              "revisions"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "notes.revisions.restore.v1",
+          "title": "Restore an earlier version of a note",
+          "description": "Brings back an earlier version of a note's text. The text it replaces is kept as a version too, so this can be undone.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "revisionId": {
+                "type": "string",
+                "description": "Revision id from notes.revisions.list.v1"
+              },
+              "expectedWorkspace": {
+                "type": "string",
+                "description": "Reject the write if the active workspace has changed"
+              }
+            },
+            "required": [
+              "id",
+              "revisionId"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "note": {
+                "type": "object"
+              },
+              "restored": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "note"
+            ]
+          },
+          "sideEffect": "local",
           "handler": "worker"
         },
         {
@@ -4360,6 +4595,10 @@
       ],
       "capabilities": [
         {
+          "id": "shell.views",
+          "reason": "Hand action items to the Agent and open Team board"
+        },
+        {
           "id": "storage.kv",
           "reason": "Keep your notes on this device"
         },
@@ -4406,8 +4645,8 @@
   {
     "packageId": "dev.mini.portal",
     "version": "0.1.0",
-    "sha256": "eb0c733e1bd737b1ea497397e91fd33c578c934faa20e7841e9b35de2e4fa35b",
-    "size": 91808,
+    "sha256": "2bc7afa033b95938eb46f7daf4b76d0f4fa0567a408b5e981c4f418805c28c72",
+    "size": 122336,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
@@ -4475,6 +4714,10 @@
         {
           "id": "notify",
           "reason": "Show pending approvals in the island"
+        },
+        {
+          "id": "shell.views",
+          "reason": "Open project boards and apps in their workspace"
         }
       ],
       "roles": [
@@ -4487,8 +4730,8 @@
   {
     "packageId": "dev.mini.recipes",
     "version": "1.3.1",
-    "sha256": "84cdbb37da97aa2beec58c0e74a660ce524a7706a69998449db2868f1d1393f4",
-    "size": 74278,
+    "sha256": "0b9893314f10e8b0a374160fb604caa6397e45b0a18a4c29aca6ba1816c5208a",
+    "size": 74413,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
@@ -5162,8 +5405,8 @@
   {
     "packageId": "dev.mini.sysmon",
     "version": "1.1.1",
-    "sha256": "18da4e5ed4d192cd6a87cea321c78cbfa40cc47bef7abebb0e0f3d93200ca1be",
-    "size": 94658,
+    "sha256": "8687b9eed10956c31baa10baa0b27bc184d3dc3e16c01969dd983ca58121ad29",
+    "size": 94766,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sysmon",
@@ -5525,8 +5768,8 @@
   {
     "packageId": "dev.mini.teamboard",
     "version": "1.0.0",
-    "sha256": "b575865c59fc7eb80d9139d564a50132fc163604e960d7d16aa98cd5c1ad23ac",
-    "size": 74536,
+    "sha256": "55ab2210c7ada111c1742f51d4f88a1459b72bc6360639c403dd80927c33c328",
+    "size": 103998,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
@@ -5536,7 +5779,7 @@
         "id": "mini",
         "name": "Mini"
       },
-      "description": "Your organisation's shared task board. Tasks belong to a workspace or project and are assigned to people or to agents, who can add, update and comment on them too.",
+      "description": "Your organisation's shared task board. Tasks belong to a workspace or project and are assigned to people or to agents, who can add, update and comment on them too. In a local workspace it is your personal board, kept on this device.",
       "icon": "icon.svg",
       "category": "productivity",
       "entry": {
@@ -5817,6 +6060,36 @@
           "handler": "worker"
         },
         {
+          "id": "teamboard.task.delete.v1",
+          "title": "Delete a personal board task",
+          "description": "Deletes a task from your personal board (the board Team board keeps on this device in a local workspace), with its comments. Tasks on an organisation's shared board are deleted from the Team board view instead.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "Task id from the list action"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "deleted": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "deleted"
+            ]
+          },
+          "sideEffect": "destructive",
+          "handler": "worker"
+        },
+        {
           "id": "teamboard.widget.due.v1",
           "title": "Due soon widget",
           "description": "Open tasks on this board due in the next days (overdue first), as a Dashboard widget.",
@@ -6090,6 +6363,14 @@
         {
           "id": "shell.sidebar",
           "reason": "Show your open tasks in the sidebar"
+        },
+        {
+          "id": "storage.kv",
+          "reason": "Keep your personal board tasks on this device when working outside an organisation"
+        },
+        {
+          "id": "shell.views",
+          "reason": "Hand a task card to the Agent to work on"
         }
       ],
       "roles": [
@@ -6102,8 +6383,8 @@
   {
     "packageId": "dev.mini.terminal",
     "version": "1.3.0",
-    "sha256": "a6ea5fe64da84e6f91b087e469cca8ed3101b84e37c4038adee19bfa50930740",
-    "size": 207222,
+    "sha256": "0b069285b62b2dadbec6a7d02c9a03fa2930d24ecf3637c9a1fb0142fc356092",
+    "size": 207440,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
@@ -6551,8 +6832,8 @@
   {
     "packageId": "dev.mini.vault",
     "version": "1.0.0",
-    "sha256": "4e9038b510b67455a4e0c689ad847ecfab5d74381398982e925eb39f03e9348f",
-    "size": 40893,
+    "sha256": "944dc410a940297dcbc344b2200f9c4a9126204b770b39913d20d493724af535",
+    "size": 47543,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.vault",
@@ -6562,7 +6843,7 @@
         "id": "mini",
         "name": "Mini"
       },
-      "description": "Browse vault item metadata and generate passwords and passphrases.",
+      "description": "Manage vault items, generate live 2FA codes, and browse saved metadata.",
       "icon": "icon.svg",
       "category": "productivity",
       "entry": {
@@ -6583,7 +6864,7 @@
       "capabilities": [
         {
           "id": "vault",
-          "reason": "Show the names and types of your saved vault items."
+          "reason": "Manage vault items, generate live 2FA codes, and browse saved metadata."
         }
       ],
       "roles": [
@@ -6596,8 +6877,8 @@
   {
     "packageId": "dev.mini.voice",
     "version": "2.0.0",
-    "sha256": "a62ca6abf2d8634bfffae9f83aaa69ebdadbbc2e07b1fc3c465b5e216dfbf6b5",
-    "size": 60358,
+    "sha256": "1752720d3084b7a2afee9f26967ce67b878828a9ea7b74df098a7671db2c40d9",
+    "size": 60563,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.voice",

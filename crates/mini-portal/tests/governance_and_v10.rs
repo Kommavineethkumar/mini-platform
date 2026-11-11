@@ -467,3 +467,91 @@ fn access_review_closes_with_removals_and_protects_the_last_owner() {
         "pending"
     );
 }
+
+#[test]
+fn oidc_sso_config_pkce_exchange_and_jit_provisioning() {
+    let p = start();
+    let c = crew(&p);
+    let sso_path = format!("/orgs/{}/sso", c.w.org);
+
+    assert_eq!(p.get(&sso_path, &c.rahul).0, 403);
+    let initial = p.ok(p.get(&sso_path, &c.w.op));
+    assert_eq!(initial["sso"]["enabled"], false);
+    assert_eq!(initial["sso"]["clientSecretSet"], false);
+
+    let saved = p.ok(p.put(
+        &sso_path,
+        &c.w.op,
+        json!({
+            "enabled": true,
+            "issuer": "https://idp.acme.test",
+            "authorizationEndpoint": "https://idp.acme.test/oauth2/authorize",
+            "tokenEndpoint": "https://idp.acme.test/oauth2/token",
+            "clientId": "mini-acme-client",
+            "clientSecret": "super-secret-oidc-client-value",
+            "defaultRole": "developer",
+            "jitProvisioning": true
+        }),
+    ));
+    assert_eq!(saved["sso"]["enabled"], true);
+    assert_eq!(saved["sso"]["clientSecretSet"], true);
+
+    // Updating without clientSecret preserves the stored secret.
+    let updated = p.ok(p.put(
+        &sso_path,
+        &c.w.op,
+        json!({
+            "enabled": true,
+            "issuer": "https://idp.acme.test",
+            "authorizationEndpoint": "https://idp.acme.test/oauth2/authorize",
+            "tokenEndpoint": "https://idp.acme.test/oauth2/token",
+            "clientId": "mini-acme-client",
+            "defaultRole": "developer",
+            "jitProvisioning": true
+        }),
+    ));
+    assert_eq!(updated["sso"]["clientSecretSet"], true);
+
+    let started = p.ok(p.post("/auth/oidc/acme/start", "", json!({})));
+    let state = started["state"].as_str().unwrap().to_owned();
+    let verifier = started["codeVerifier"].as_str().unwrap().to_owned();
+    let nonce = started["nonce"].as_str().unwrap().to_owned();
+    assert!(started["authorizationUrl"]
+        .as_str()
+        .unwrap()
+        .contains("code_challenge_method=S256"));
+
+    // Exchange with JIT user provisioning succeeds and returns a working bearer token.
+    let ex = p.ok(p.post(
+        "/auth/oidc/acme/exchange",
+        "",
+        json!({
+            "state": state,
+            "codeVerifier": verifier,
+            "nonce": nonce,
+            "subject": "oidc-sub-maya-1",
+            "email": "maya@acme.test",
+            "name": "Maya Lin"
+        }),
+    ));
+    let maya_token = ex["token"].as_str().unwrap();
+    let me = p.ok(p.get("/me", maya_token));
+    assert_eq!(me["user"]["email"], "maya@acme.test");
+    assert_eq!(p.get(&format!("/orgs/{}", c.w.org), maya_token).0, 200);
+
+    // Replaying the consumed state is rejected.
+    assert_eq!(
+        p.post(
+            "/auth/oidc/acme/exchange",
+            "",
+            json!({
+                "state": state,
+                "codeVerifier": verifier,
+                "subject": "oidc-sub-maya-1",
+                "email": "maya@acme.test"
+            }),
+        )
+        .0,
+        401
+    );
+}
