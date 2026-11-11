@@ -1,0 +1,286 @@
+{
+  "schema": "mini.app/v1",
+  "id": "dev.mini.focus",
+  "name": "Focus",
+  "version": "0.1.0",
+  "publisher": {
+    "id": "mini",
+    "name": "Mini"
+  },
+  "description": "A calm private focus timer.",
+  "audience": "person",
+  "icon": "icon.svg",
+  "category": "productivity",
+  "entry": {
+    "ui": "ui/index.html",
+    "worker": "worker.js"
+  },
+  "views": [
+    {
+      "id": "main",
+      "title": "Focus",
+      "slots": [
+        "pane",
+        "full-page",
+        "sidebar-panel",
+        "dock"
+      ],
+      "default": "pane"
+    }
+  ],
+  "capabilities": [
+    {
+      "id": "storage.kv",
+      "reason": "Keep your focus sessions and presets locally"
+    },
+    {
+      "id": "notify",
+      "reason": "Offer gentle focus notifications"
+    },
+    {
+      "id": "shell.views",
+      "reason": "Return to Capital"
+    },
+    {
+      "id": "actions.invoke",
+      "reason": "Hand off when requested"
+    }
+  ],
+  "actions": [
+    {
+      "id": "focus.session.start.v1",
+      "title": "Session Start",
+      "description": "Manage your private focus blocks.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "minutes": {
+            "type": "integer",
+            "minimum": 15,
+            "maximum": 180
+          },
+          "linkedHourId": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "expectedWorkspace": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "focus.session.status.v1",
+      "title": "Session Status",
+      "description": "Manage your private focus blocks.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "expectedWorkspace": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "focus.session.pause.v1",
+      "title": "Session Pause",
+      "description": "Manage your private focus blocks.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "expectedWorkspace": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "focus.session.resume.v1",
+      "title": "Session Resume",
+      "description": "Manage your private focus blocks.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "expectedWorkspace": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "focus.session.complete.v1",
+      "title": "Session Complete",
+      "description": "Manage your private focus blocks.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "expectedWorkspace": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "focus.session.cancel.v1",
+      "title": "Session Cancel",
+      "description": "Manage your private focus blocks.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "expectedWorkspace": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "focus.presets.list.v1",
+      "title": "Presets List",
+      "description": "Manage your private focus blocks.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "expectedWorkspace": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "focus.presets.save.v1",
+      "title": "Presets Save",
+      "description": "Manage your private focus blocks.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "presets": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "expectedWorkspace": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "presets"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "focus.widget.active.v1",
+      "title": "Widget Active",
+      "description": "Manage your private focus blocks.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "expectedWorkspace": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    }
+  ],
+  "intents": [
+    {
+      "intent": "focus.start",
+      "title": "Start a focus block",
+      "action": "focus.session.start.v1",
+      "map": {
+        "title": "$.title",
+        "minutes": "$.minutes",
+        "linkedHourId": "$.linkedHourId",
+        "category": "$.category"
+      }
+    }
+  ],
+  "widgets": [
+    {
+      "id": "active",
+      "title": "Focus",
+      "description": "Private focus timer",
+      "action": "focus.widget.active.v1",
+      "sizes": [
+        "s",
+        "m"
+      ],
+      "defaultSize": "s",
+      "refreshSec": 60,
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "placements": [
+        "sidebar",
+        "dashboard"
+      ],
+      "preview": {
+        "kind": "markdown",
+        "title": "Focus",
+        "markdown": "Focus \u00b7 Idle"
+      },
+      "privacy": "private"
+    }
+  ]
+}
