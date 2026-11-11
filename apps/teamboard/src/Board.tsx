@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Avatar, Badge, Button, Empty, ErrorNote, Icon, IconButton, PageHead, Pill, Segmented, Skeleton } from "@mini/kit";
-import { FILTERABLE, GROUPABLE, agentNames, inOrganisation, applyFieldFilter, applyFilter, cardFieldDefs, dayString, dueInfo, explain, fieldChoices, fieldsPatch, groupByColumn, groupTasks, indexFromY, isEmptyValue, labelKind, missingRequired, moveLocal, visibleFields } from "./core";
+import { FILTERABLE, GROUPABLE, agentNames, bare, inOrganisation, applyFieldFilter, applyFilter, cardFieldDefs, dayString, dueInfo, explain, fieldChoices, fieldsPatch, groupByColumn, groupTasks, indexFromY, isEmptyValue, labelKind, missingRequired, moveLocal, visibleFields } from "./core";
 import type { BoardData, Column, Ctx, FieldDef, FieldValues, Filter, Person, Task, TaskGroup } from "./core";
 import { apiFor, whoAmI } from "./api";
 import { TaskSheet } from "./TaskSheet";
@@ -13,8 +13,7 @@ import { onSidebarActivate, syncSidebar } from "./sidebar";
 import { PERSONAL_ME, filterPersonal, personalApi } from "./personal";
 import type { KvStore } from "./personal";
 import { agentHandoff } from "./handoff";
-
-const POLL_MS = 10_000;
+import { createPortalRefresh } from "./live-refresh";
 
 /** The view's `storage.kv`, guarded by the workspace the board was opened in: a write never lands in another one. */
 export function viewStore(workspace: string): KvStore {
@@ -64,12 +63,11 @@ export function Board({ ctx }: { ctx: Ctx }) {
   useEffect(() => {
     void load().then(() => sync());
     if (!personal) whoAmI(ctx.account ?? "").then(setMe).catch(() => {});
-    const poll = window.setInterval(() => { if (document.visibilityState === "visible") void load(true); }, POLL_MS);
-    const onFocus = () => void load(true);
-    window.addEventListener("focus", onFocus);
-    const offVis = mini.on("visibility", (v) => { if (v) void load(true); });
-    return () => { window.clearInterval(poll); window.removeEventListener("focus", onFocus); offVis(); };
-  }, [load]);
+    if (personal) return;
+    const live = createPortalRefresh(() => { void load(true); }, ctx.account, bare(ctx.org), ["tasks", "members", "tree", "catalog", "policy"]);
+    const off = live.subscribe(mini);
+    return off;
+  }, [load, personal, ctx.account, ctx.org]);
 
   // a task named in the view params (from My tasks) opens its sheet once the board is there
   const wanted = useRef((mini.view.params as { task?: string } | undefined)?.task);

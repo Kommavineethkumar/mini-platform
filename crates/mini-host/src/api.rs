@@ -190,9 +190,33 @@ async fn status(State(s): State<S>, _c: Caller) -> ApiResult<Json<Value>> {
         "dev": s.dev,
         "worker": s.worker.is_some(),
         "capabilities": s.caps.keys().collect::<Vec<_>>(),
+        "capabilityAvailability": capability_availability(&s),
         "portals": portals,
         "vaultUnlocked": s.vault.as_ref().and_then(|v| v.status().ok()).and_then(|v| v["locked"].as_bool()).map(|locked| !locked).unwrap_or(false),
     }))
+}
+
+fn capability_availability(s: &S) -> Value {
+    let mut ids: std::collections::BTreeSet<String> = s.caps.keys().cloned().collect();
+    ids.extend(["host.webview", "host.pty", "host.process", "engine.chromium"].into_iter().map(str::to_string));
+    let mobile = s.role == "mobile";
+    let mut availability = serde_json::Map::new();
+    for id in ids {
+        let (available, reason) = match id.as_str() {
+            "host.webview" if s.role == "server" => (false, Some("headless")),
+            "host.webview" => (true, None),
+            "host.pty" if mobile => (false, Some("desktop_only")),
+            "host.pty" => (s.caps.contains_key(&id), (!s.caps.contains_key(&id)).then_some("not_registered")),
+            "host.process" | "engine.chromium" if mobile => (false, Some("desktop_only")),
+            "host.process" => (s.caps.contains_key(&id), (!s.caps.contains_key(&id)).then_some("not_registered")),
+            "engine.chromium" => (true, None),
+            _ => (s.caps.contains_key(&id), (!s.caps.contains_key(&id)).then_some("not_registered")),
+        };
+        let mut entry = json!({ "available": available });
+        if let Some(reason) = reason { entry["reason"] = json!(reason); }
+        availability.insert(id, entry);
+    }
+    Value::Object(availability)
 }
 
 fn contexts_json(s: &S) -> Result<Value, ApiError> {
