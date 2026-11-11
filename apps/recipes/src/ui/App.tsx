@@ -2,7 +2,7 @@
 import { Button, Card, Empty, ErrorNote, Field, Icon, IconButton, PageHead, Segmented, Skeleton, Tabs, Toggle } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { type Recipe, CATEGORIES, KEY, isHeartbeat, MODE_INFO, describeSchedule, deviceTzOffset, formatWhen } from "../core";
+import { type Mode, type Recipe, CATEGORIES, KEY, isHeartbeat, MODE_INFO, describeSchedule, deviceTzOffset, formatWhen } from "../core";
 import { type RoutineRow, api, explain } from "./api";
 import { Detail } from "./Detail";
 import { Editor } from "./Editor";
@@ -16,16 +16,26 @@ type Panel =
   | { kind: "detail"; id: string }
   | { kind: "edit"; id?: string }
   | { kind: "routine"; recipeId: string; routineId?: string; inputs?: Record<string, string> }
-  | { kind: "heartbeat"; routineId?: string; chat?: string; bot?: boolean; label?: string; prompt?: string; schedule?: string };
+  | { kind: "heartbeat"; routineId?: string; chat?: string; bot?: boolean; label?: string; prompt?: string; schedule?: string; mode?: Mode };
+
+/** What another app (Bot Studio, the Portal, the Agent's run view) hands over when it opens Recipes. */
+type Params = { recipeId?: string; tab?: Tab; routineId?: string; conversationId?: string; bot?: boolean; label?: string; prompt?: string; schedule?: string; mode?: unknown };
+type BotPreset = { chat: string; bot?: boolean; label?: string; prompt?: string; schedule?: string; mode?: Mode };
+const botPreset = (p: Params & { conversationId: string }): BotPreset => ({
+  chat: p.conversationId, bot: p.bot, label: p.label, prompt: p.prompt, schedule: p.schedule,
+  ...(p.mode === "read" || p.mode === "ask" || p.mode === "full" ? { mode: p.mode } : {}),
+});
 
 export function App() {
   const d = useData();
-  const params = (mini.view.params ?? {}) as { recipeId?: string; tab?: Tab; routineId?: string; conversationId?: string; bot?: boolean; label?: string; prompt?: string; schedule?: string };
+  const refresh = useRef(d.refresh);
+  refresh.current = d.refresh;
+  const params = (mini.view.params ?? {}) as Params;
   const [tab, setTab] = useState<Tab>(params.tab === "routines" ? "routines" : "recipes");
   const [cat, setCat] = useState<string>("all");
   const [q, setQ] = useState("");
-  const [panel, setPanel] = useState<Panel>(params.recipeId ? { kind: "detail", id: params.recipeId } : params.conversationId ? { kind: "heartbeat", chat: params.conversationId, bot: params.bot, label: params.label, prompt: params.prompt, schedule: params.schedule } : { kind: "none" });
-  const [pendingBot, setPendingBot] = useState<{ chat: string; bot?: boolean; label?: string; prompt?: string; schedule?: string } | null>(null);
+  const [panel, setPanel] = useState<Panel>(params.recipeId ? { kind: "detail", id: params.recipeId } : params.conversationId ? { kind: "heartbeat", ...botPreset({ ...params, conversationId: params.conversationId }) } : { kind: "none" });
+  const [pendingBot, setPendingBot] = useState<BotPreset | null>(null);
   const [open, setOpen] = useState<string | null>(params.routineId ?? null);
   const [width, setWidth] = useState(9999);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -35,16 +45,20 @@ export function App() {
     const ro = new ResizeObserver(([e]) => setWidth(e!.contentRect.width));
     if (rootRef.current) ro.observe(rootRef.current);
     const off = mini.on("command", (c) => {
-      const a = (c?.args ?? {}) as { recipeId?: string; tab?: Tab; routineId?: string; conversationId?: string; bot?: boolean; label?: string; prompt?: string; schedule?: string };
+      const a = (c?.args ?? {}) as Params;
       if (c?.name === "view.params" && a.conversationId) {
-        const next = { chat: a.conversationId, bot: a.bot, label: a.label, prompt: a.prompt, schedule: a.schedule };
+        const next = botPreset({ ...a, conversationId: a.conversationId });
         setPanel((current) => {
           if (current.kind === "none") return { kind: "heartbeat", ...next };
           setPendingBot(next);
           return current;
         });
       }
-      if (c?.name === "view.params" && a.recipeId) setPanel({ kind: "detail", id: a.recipeId });
+      if (c?.name === "view.params" && a.recipeId) {
+        // "Open in Recipes" right after the Agent saved it: the list this view holds may not have it yet.
+        void refresh.current();
+        setPanel({ kind: "detail", id: a.recipeId });
+      }
       if (c?.name === "view.params" && a.tab) setTab(a.tab);
       if (c?.name === "view.params" && a.routineId) setOpen(a.routineId);
     });
@@ -125,7 +139,7 @@ export function App() {
           onSaved={(r) => { void d.refresh(); setPanel({ kind: "detail", id: r.id }); }} />
       )}
       {panel.kind === "heartbeat" && (
-        <HeartbeatSheet key={panel.routineId ?? panel.chat ?? "new"} routine={d.routines?.find((x) => x.id === panel.routineId)} presetChat={panel.chat} bot={panel.bot === true} initialLabel={panel.label} initialPrompt={panel.prompt} initialSchedule={panel.schedule}
+        <HeartbeatSheet key={panel.routineId ?? panel.chat ?? "new"} routine={d.routines?.find((x) => x.id === panel.routineId)} presetChat={panel.chat} bot={panel.bot === true} initialLabel={panel.label} initialPrompt={panel.prompt} initialSchedule={panel.schedule} initialMode={panel.mode}
           onClose={close} onSaved={() => { void d.refresh(); setTab("routines"); }} />
       )}
       {panel.kind === "routine" && find(panel.recipeId) && (

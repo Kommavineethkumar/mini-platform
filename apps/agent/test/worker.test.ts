@@ -106,6 +106,19 @@ describe("worker", () => {
     });
   });
 
+  it("creates a Bot with the limits the Studio edits it with: a 500-character role, 64 Portal-style patterns", async () => {
+    const { ctx, kv } = fakeCtx([]);
+    const role = "r".repeat(500);
+    const patterns = ["*", "mcp:github.search", "notes.*", "teamboard.task.create.v1", ...Array.from({ length: 60 }, (_, i) => `app${i}.*`)];
+    const made = await worker["agent.bot.create.v1"]({ title: "Release bot", botRole: role, botAllowedActions: patterns.map((x) => ` ${x} `) }, ctx as never);
+    expect(kv.get(`conv:${made.conversationId}`)).toMatchObject({ botRole: role, botAllowedActions: patterns });
+    // What the Portal hands over (apps/portal/src/bots.ts agentBotInput) always fits.
+    await expect(worker["agent.bot.create.v1"]({ title: "Team bot", botRole: "p".repeat(120), botAllowedActions: Array.from({ length: 50 }, (_, i) => `p${i}:${"x".repeat(90)}`) }, ctx as never)).resolves.toMatchObject({ bot: true });
+    for (const bad of [{ role: "r".repeat(501) }, { allowedActions: ["bad action"] }, { allowedActions: ["x".repeat(101)] }, { allowedActions: [...patterns, "one.*"] }, { allowedActions: [""] }]) {
+      await expect(worker["agent.bot.create.v1"]({ title: "Bad", ...bad }, ctx as never)).rejects.toMatchObject({ code: "invalid_input" });
+    }
+  });
+
   it("reads, updates and clears persistent Bot state", async () => {
     const { ctx, kv } = fakeCtx([]);
     kv.set("conv:bot-state", { id: "bot-state", title: "Scout", bot: true, createdAt: 1, updatedAt: 1, items: [], history: [] });

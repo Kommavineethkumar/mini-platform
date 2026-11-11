@@ -3,6 +3,7 @@ import { MemoryKv } from "./store";
 import { estimateTokens } from "./compact";
 import { teamSearch } from "./team-search";
 import { addUsage } from "./stream";
+import { filterActions } from "./tools";
 import type { ActionInfo, AgentPlatform, Run, Source, Step, Usage } from "./types";
 import type { TurnInput, TurnResult } from "./loop";
 
@@ -70,7 +71,9 @@ export async function teamTurn(p: AgentPlatform, input: TurnInput, ordinaryTurn:
       let usageIncomplete = false;
       try {
         const { task, constraints } = parseTask(input.text);
-        const readActions = (await p.listTools()).filter((a) => a.sideEffect === "none");
+        // The same tools a read-only run of this chat gets (runTurn passes the chat's allowlist and scope): reads only,
+        // never the Agent's own actions, and every call runs in the chat's project.
+        const readActions = filterActions(await p.listTools(), { mode: "read", memory: false, allowedActions: input.options.allowedActions });
         const candidates: { team: number; member: number; text: string }[] = [];
         let checked = 0;
         const budget = input.options.tokenBudget && input.options.tokenBudget > 0 ? Math.min(8192, Math.floor(input.options.tokenBudget)) : 8192;

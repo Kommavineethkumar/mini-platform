@@ -8,6 +8,11 @@ export const MODES: { value: BotMode; label: string; sub: string }[] = [
 ];
 export const modeLabel = (m: string) => MODES.find((x) => x.value === m)?.label ?? m;
 
+/**
+ * The Portal server's limits (crates/mini-portal/src/service/bots.rs), so a form that passes here is not refused there.
+ * The member's agent accepts at least as much (role 500, 64 action patterns: apps/agent/src/core/bot-limits.ts), so a
+ * team bot is never cut or loses a scope when it is added or edited there.
+ */
 export const LIMITS = { name: 120, role: 120, instructions: 8000, model: 120, schedule: 200, actions: 50 } as const;
 /** `notes.*`, `teamboard.task.create.v1`, `*`: the same alphabet the portal accepts. */
 export const ACTION_PATTERN = /^[A-Za-z0-9._\-*:]{1,100}$/;

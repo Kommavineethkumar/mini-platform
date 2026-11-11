@@ -1,6 +1,8 @@
 // Bot Studio, the UI side: the blueprints a new bot can start from, the routines ("responsibilities") that keep it busy,
 // the schedules a blueprint or the bot suggests, and when its recovery banner shows. Pure, so it is tested without a DOM.
-import type { ActionInfo, Conversation, Mode } from "../core/types";
+import { BOT_LIMITS, isBotScope } from "../core/bot-limits";
+import type { ActionInfo, Conversation, ConversationSummary, Mode } from "../core/types";
+import type { UiState } from "./uiState";
 
 /** What a person sets when making or editing a bot. */
 export interface BotConfig {
@@ -13,8 +15,6 @@ export interface BotConfig {
   triageModel?: string;
   scopes: string[];
 }
-
-const SCOPE_RE = /^[a-z0-9_-]+(\.[a-z0-9_*-]+)*$/i;
 
 type BotFields = Pick<Conversation, "botMode" | "botModel" | "botTriageModel" | "botAllowedActions">;
 
@@ -31,10 +31,22 @@ export function botExtras(x: Partial<Pick<BotConfig, "mode" | "model" | "triageM
     if (m || clear) out.botTriageModel = m || undefined;
   }
   if (Array.isArray(x.scopes)) {
-    const scopes = [...new Set(x.scopes.filter((v) => typeof v === "string" && v.length <= 80 && SCOPE_RE.test(v)))].slice(0, 20);
+    // The same patterns the worker and the Portal accept (`*`, `mcp:…`), so editing a bot made there keeps all of them.
+    const scopes = [...new Set(x.scopes.filter(isBotScope))].slice(0, BOT_LIMITS.scopes);
     if (scopes.length || clear) out.botAllowedActions = scopes;
   }
   return out;
+}
+
+/**
+ * Is this bot working right now? A run of it in this view counts unless it is queued, paused or waiting for you; a run
+ * somewhere else (a routine, the CLI, another window) counts while its chat says it is running.
+ */
+export function botWorking(s: Pick<UiState, "sessions" | "runs">, conv: Pick<ConversationSummary, "id" | "lastStatus">): boolean {
+  const sess = s.sessions[conv.id];
+  if (!sess?.running) return conv.lastStatus === "running";
+  const run = s.runs[sess.runId ?? ""];
+  return !sess.waiting && run?.status !== "waiting" && !run?.paused;
 }
 
 export interface BotScope { id: string; label: string; sub: string; icon: string }
@@ -82,12 +94,15 @@ export function availableBotScopes(actions: readonly ActionInfo[] | undefined, s
     const label = app.name || prefix[0]!.toUpperCase() + prefix.slice(1);
     out.push({ id, label: label.slice(0, 40), sub: `${app.count} action${app.count === 1 ? "" : "s"} from ${label.slice(0, 40)}`, icon: "box" });
   }
-  for (const id of selected) if (typeof id === "string" && !has(id)) out.push({ id, label: id.replace(/\.\*$/, ""), sub: "Not installed right now", icon: "box" });
+  for (const id of selected) if (typeof id === "string" && !has(id)) out.push(id === "*" ? ANY_SCOPE : { id, label: id.replace(/\.\*$/, ""), sub: "Not installed right now", icon: "box" });
   return out;
 }
 
+/** `*` (a team bot from the Portal may have it): every action the Agent may use. */
+const ANY_SCOPE: BotScope = { id: "*", label: "Any action", sub: "Every app the Agent may use", icon: "box" };
+
 /** A scope's friendly name, for the access line. */
-export const scopeLabel = (id: string): string => KNOWN_SCOPES.find((x) => x.id === id)?.label ?? id.replace(/\.\*$/, "");
+export const scopeLabel = (id: string): string => (id === "*" ? ANY_SCOPE.label : KNOWN_SCOPES.find((x) => x.id === id)?.label ?? id.replace(/\.\*$/, ""));
 
 export const MODE_CHOICES: readonly { value: Mode; label: string; sub: string }[] = [
   { value: "read", label: "Read only", sub: "Looks and reports; never changes anything." },
@@ -193,9 +208,10 @@ function clockOf(raw: string, bareHour: boolean): string | undefined {
 /**
  * A schedule in words, as blueprints and bots suggest it, to the arguments Recipes takes. Undefined when it is not one of
  * the plain forms (the person can still set it up in Recipes):
- * "Weekdays 09:00" / "Weekdays at 8:30am" → `{daily, weekdays}`; "Daily 08:30", "Every day at 18:00" → `{daily}`;
+ * "Weekdays 09:00" / "Weekdays at 8:30am" → `{daily, weekdays}`; "Daily 08:30", "Every day at 18:00", "8:30am" → `{daily}`;
  * "Mon 09:00", "Mon, Wed and Fri at 9", "Weekends 10:00" → `{daily, days}`; "Every 30m" → `{every: "30m"}`;
  * "Every 2 hours", "Hourly" → `{every: "2h"}` / `{every: "1h"}`; "Every 15 minutes" → `{every: 15}`.
+ * Recipes reads the same words into its sheet (`parseSchedulePreset`, apps/recipes/src/core.ts): keep the two in step.
  */
 export function scheduleArgsFromHint(when: string | undefined): ScheduleArgs | undefined {
   if (typeof when !== "string") return undefined;
@@ -211,12 +227,13 @@ export function scheduleArgsFromHint(when: string | undefined): ScheduleArgs | u
     if (unit.startsWith("h")) return { every: `${n}h` };
     return unit === "m" ? { every: `${n}m` } : { every: n };
   }
-  m = /^(.*?)( at)? (\d{1,2}(?:[:.]\d{2})?(?: ?(?:am|pm|a\.m\.|p\.m\.))?)$/.exec(s);
+  // "<days> [at] <time>", or a time alone ("8:30am", "at 9"): every day.
+  m = /^(?:(.*?) )??(at )?(\d{1,2}(?:[:.]\d{2})?(?: ?(?:am|pm|a\.m\.|p\.m\.))?)$/.exec(s);
   if (!m) return undefined;
   const at = clockOf(m[3]!, !!m[2]);
-  const head = m[1]!.trim();
+  const head = (m[1] ?? "").trim();
   if (!at) return undefined;
-  if (/^(daily|every day|each day|everyday)$/.test(head)) return { daily: at };
+  if (!head || /^(daily|every day|each day|everyday)$/.test(head)) return { daily: at };
   if (/^(weekdays|every weekday|each weekday|mon(day)?\s?-\s?fri(day)?)$/.test(head)) return { daily: at, weekdays: true };
   if (/^(weekends|every weekend)$/.test(head)) return { daily: at, days: [0, 6] };
   const parts = head.replace(/^(every|each|on) /, "").replace(/\s*(?:,|&|\band\b)\s*/g, " ").split(/\s+/).filter(Boolean);

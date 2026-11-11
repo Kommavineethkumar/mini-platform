@@ -5,10 +5,9 @@ import { useMemo, useState } from "preact/hooks";
 import { type Recipe, type Routine, type ScheduleForm, allowed, deviceTzOffset, defaultCatchUp, formatWhen, newId, nextRuns, resolveInputs, revokeAction, validateSchedule } from "../core";
 import { type ActionInfo, type RoutineRow, api, explain } from "./api";
 import { InputsForm, initialValues } from "./Detail";
-import { AppTiles, RunResult } from "./parts";
+import { AppTiles, DayPicker, RunResult } from "./parts";
 
 type Kind = "interval" | "daily" | "weekdays" | "days" | "cron";
-const DAY_BTNS: [number, string, string][] = [[1, "M", "Monday"], [2, "T", "Tuesday"], [3, "W", "Wednesday"], [4, "T", "Thursday"], [5, "F", "Friday"], [6, "S", "Saturday"], [0, "S", "Sunday"]];
 
 function tzName(off: number): string {
   const sign = off < 0 ? "-" : "+";
@@ -103,13 +102,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
         <div class="lbl">Runs</div>
         <Segmented<Kind> label="How often" value={kind} onChange={setKind} items={[{ value: "days", label: "On days" }, { value: "weekdays", label: "Weekdays" }, { value: "daily", label: "Daily" }, { value: "interval", label: "Every…" }, { value: "cron", label: "Cron" }]} />
       </div>
-      {kind === "days" && (
-        <div class="rc-days" role="group" aria-label="Days">
-          {DAY_BTNS.map(([d, s, name]) => (
-            <button key={d} type="button" class="rc-day" aria-pressed={days.includes(d)} aria-label={name} onClick={() => setDays((c) => (c.includes(d) ? c.filter((x) => x !== d) : [...c, d]))}>{s}</button>
-          ))}
-        </div>
-      )}
+      {kind === "days" && <DayPicker days={days} onChange={setDays} />}
       {kind === "interval" ? (
         <div class="rc-two">
           <Field label="Every" value={every} onInput={setEvery} type="number" />

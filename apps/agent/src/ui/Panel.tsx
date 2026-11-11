@@ -4,6 +4,7 @@ import { Card, Empty, Icon, IconButton, Pill } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { ConversationSummary } from "../core/types";
 import { reviewRequest } from "./askBridge";
+import { botWorking } from "./bot";
 import { BotAvatar } from "./BotStudio";
 import type { Controller, UiState } from "./controller";
 import { MemorySheet } from "./MemorySheet";
@@ -11,13 +12,6 @@ import { Markdown } from "./markdown";
 import { AskCard, Composer, NoModels, RequestCard, StatusPill, StepsBlock, openRun, openView, useCtl } from "./parts";
 
 const recent = (a: ConversationSummary, b: ConversationSummary) => Number(!!b.pinned) - Number(!!a.pinned) || b.updatedAt - a.updatedAt;
-
-/** Is this bot working right now (not queued, paused or waiting for you)? */
-function botWorking(s: UiState, id: string): boolean {
-  const sess = s.sessions[id];
-  const run = sess?.running ? s.runs[sess.runId ?? ""] : undefined;
-  return !!sess?.running && !sess.waiting && run?.status !== "waiting" && !run?.paused;
-}
 
 /** The header's switcher: the open chat or bot, and a menu of your bots (pinned first) and recent chats. */
 export function PanelSwitcher({ c, s }: { c: Controller; s: UiState }) {
@@ -49,12 +43,12 @@ export function PanelSwitcher({ c, s }: { c: Controller; s: UiState }) {
   }, [open]);
   const pick = (id: string) => {
     setOpen(false);
-    if (id !== cur?.id) void c.openConversation(id);
+    if (id !== cur?.id) void c.open(id);
   };
   const row = (x: ConversationSummary) => (
     <button key={x.id} type="button" role="menuitemradio" aria-checked={cur?.id === x.id} class="mrow" onClick={() => pick(x.id)}>
       <span class="l">
-        {x.bot ? <BotAvatar name={x.title} working={botWorking(s, x.id)} /> : <Icon name={x.pinned ? "pin" : "agent"} size={12} color={x.pinned ? "var(--muted)" : "var(--agent)"} />}
+        {x.bot ? <BotAvatar name={x.title} working={botWorking(s, x)} /> : <Icon name={x.pinned ? "pin" : "agent"} size={12} color={x.pinned ? "var(--muted)" : "var(--agent)"} />}
         <span class="t">{x.title}</span>
         {x.bot && x.pinned && <Icon name="pin" size={11} color="var(--muted)" />}
         {x.unread && cur?.id !== x.id && <span class="ubadge" role="img" aria-label="Unread" />}
@@ -65,7 +59,7 @@ export function PanelSwitcher({ c, s }: { c: Controller; s: UiState }) {
   return (
     <span class="ag-switch">
       <button ref={trigger} type="button" class="ag-switch-btn" aria-haspopup="menu" aria-expanded={open} aria-label={`Switch chat or bot (now ${cur?.bot ? "bot " : ""}${cur?.title ?? "a new chat"})`} onClick={() => setOpen(!open)}>
-        {cur?.bot ? <BotAvatar name={cur.title} working={botWorking(s, cur.id)} /> : <Icon name="agent" size={13} color="var(--agent)" />}
+        {cur?.bot ? <BotAvatar name={cur.title} working={botWorking(s, cur)} /> : <Icon name="agent" size={13} color="var(--agent)" />}
         <span class="t">{cur?.title ?? "New chat"}</span>
         <Icon name="down" size={11} />
       </button>

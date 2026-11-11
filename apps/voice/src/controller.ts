@@ -34,6 +34,8 @@ export interface Platform {
   target?(): Promise<string>;
   ask?(prompt: string, conversationId: string, mustExist: boolean): Promise<{ status?: string; text?: string }>;
   getRun?(id: string): Promise<{ status: string; text?: string }>;
+  /** Stop a headless run nobody waits for any more (`agent.run.cancel.v1`). */
+  cancelRun?(runId: string): Promise<void>;
   /** Open the Agent panel with the message (`openView`). */
   handOff(launch: AgentLaunch): void;
   /** A short message to the person. */
@@ -318,7 +320,29 @@ export class VoiceController {
     const stopped = new Promise<typeof stop>((resolve) => { stopWaiting = () => resolve(stop); });
     const cancelDeadline = p.after(25_000, stopWaiting);
     let cancelPoll: (() => void) | undefined;
-    const cancel = () => { cancelPoll?.(); stopWaiting(); };
+    // What the Agent does for us: once asked, a headless run exists (it may not be listed yet) until the ask returns.
+    let asked = false;
+    let runId: string | undefined;
+    let outcome: { status?: string; text?: string } | undefined;
+    let failure: unknown;
+    let conversationId = "";
+    let before = new Set<string>();
+    const ended = () => outcome !== undefined || failure !== undefined;
+    const stopRun = async () => {
+      if (!p.cancelRun) return;
+      for (let i = 0; !runId && !ended() && i < 5; i++) {
+        runId = findNewRun(before, (await p.listRuns().catch(() => [] as RunInfo[])).filter((r) => r.conversationId === conversationId))?.id;
+        if (!runId) await p.sleep(RUN_POLL_MS);
+      }
+      if (runId && !ended()) await p.cancelRun(runId).catch(() => {});
+    };
+    // Barge-in, mute, a new utterance or the end of the session: nobody waits for this answer, so its run stops too (it
+    // would keep spending tokens and holding the bot). The deadline below only stops waiting: the run carries on in Agent.
+    const cancel = () => {
+      cancelPoll?.();
+      stopWaiting();
+      if (asked && !ended()) void stopRun();
+    };
     this.cancelWait = cancel;
     const bounded = <T>(promise: Promise<T>) => Promise.race([promise, stopped]);
     try {
@@ -331,16 +355,14 @@ export class VoiceController {
       const [bots, pinned, previous] = setup;
       const match = matchBotTarget(text, bots);
       const bot = match?.bot ?? bots.find((b) => b.id === pinned);
-      const conversationId = bot?.id ?? `conv_${crypto.randomUUID()}`;
-      const before = new Set(previous.map((r) => r.id));
-      let outcome: { status?: string; text?: string } | undefined;
-      let failure: unknown;
+      conversationId = bot?.id ?? `conv_${crypto.randomUUID()}`;
+      before = new Set(previous.map((r) => r.id));
       const finished = Symbol("finished");
       let wake!: () => void;
       const completed = new Promise<typeof finished>((resolve) => { wake = () => resolve(finished); });
       const whileRunning = <T>(promise: Promise<T>) => Promise.race([promise, stopped, completed]);
+      asked = true;
       void p.ask!(match?.prompt ?? text, conversationId, !!bot).then((r) => { outcome = r; wake(); }, (e) => { failure = e; wake(); });
-      let runId: string | undefined;
       while (mine === this.session) {
         if (failure) throw failure;
         if (outcome) break;

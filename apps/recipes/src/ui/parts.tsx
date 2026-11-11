@@ -36,6 +36,19 @@ export function useData() {
   return { recipes, actions, routines, error, routineError, refresh, installed };
 }
 
+const DAY_BTNS: [number, string, string][] = [[1, "M", "Monday"], [2, "T", "Tuesday"], [3, "W", "Wednesday"], [4, "T", "Thursday"], [5, "F", "Friday"], [6, "S", "Saturday"], [0, "S", "Sunday"]];
+
+/** The days a routine runs on (0 is Sunday): one toggle per day, Monday first. */
+export function DayPicker({ days, onChange }: { days: number[]; onChange: (days: number[]) => void }) {
+  return (
+    <div class="rc-days" role="group" aria-label="Days">
+      {DAY_BTNS.map(([d, s, name]) => (
+        <button key={d} type="button" class="rc-day" aria-pressed={days.includes(d)} aria-label={name} onClick={() => onChange(days.includes(d) ? days.filter((x) => x !== d) : [...days, d])}>{s}</button>
+      ))}
+    </div>
+  );
+}
+
 export function AppTiles({ recipe, installed, size = 24 }: { recipe: Recipe; installed?: Set<string>; size?: number }) {
   const apps = recipe.apps.filter((a) => a !== AGENT_APP);
   return (

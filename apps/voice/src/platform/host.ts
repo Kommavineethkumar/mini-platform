@@ -73,6 +73,12 @@ export function createHost(mini: Mini, getSettings: () => VoiceSettings): Host {
       if (result.status !== "ok") throw new Error("The Agent run is unavailable.");
       return result.output as { status: string; text?: string };
     },
+    async cancelRun(runId) {
+      // Always by id: without one the Agent stops whichever run is newest, which may not be ours.
+      if (!runId) return;
+      const result = await mini.invoke("agent.run.cancel.v1", { task: runId });
+      if (result.status !== "ok") throw new Error("The Agent run could not be stopped.");
+    },
     handOff(launch) {
       if (agent === false) throw new Error("The Agent app is not installed. Install it from the Library, then try again.");
       mini.ui.openView({ app: launch.app, view: launch.view, slot: launch.slot, params: launch.params });

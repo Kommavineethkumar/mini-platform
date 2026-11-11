@@ -63,18 +63,18 @@
         "type": "object",
         "properties": {
           "title": { "type": "string", "minLength": 1, "maxLength": 120 },
-          "role": { "type": "string", "maxLength": 120 },
+          "role": { "type": "string", "maxLength": 500 },
           "instructions": { "type": "string", "maxLength": 20000 },
           "mode": { "type": "string", "enum": ["read", "ask", "full"] },
           "model": { "type": "string", "maxLength": 200 },
-          "allowedActions": { "type": "array", "maxItems": 128, "items": { "type": "string", "maxLength": 200 } },
+          "allowedActions": { "type": "array", "maxItems": 64, "items": { "type": "string", "minLength": 1, "maxLength": 100, "description": "An action pattern: letters, digits and . _ - : * (notes.*, teamboard.task.create.v1, *)." } },
           "triageModel": { "type": "string", "maxLength": 200 },
           "scheduleHint": { "type": "string", "maxLength": 2000 },
-          "botRole": { "type": "string", "maxLength": 120 },
+          "botRole": { "type": "string", "maxLength": 500 },
           "botInstructions": { "type": "string", "maxLength": 20000 },
           "botMode": { "type": "string", "enum": ["read", "ask", "full"] },
           "botModel": { "type": "string", "maxLength": 200 },
-          "botAllowedActions": { "type": "array", "maxItems": 128, "items": { "type": "string", "maxLength": 200 } }
+          "botAllowedActions": { "type": "array", "maxItems": 64, "items": { "type": "string", "minLength": 1, "maxLength": 100, "description": "An action pattern: letters, digits and . _ - : * (notes.*, teamboard.task.create.v1, *)." } }
         },
         "required": ["title"]
       },

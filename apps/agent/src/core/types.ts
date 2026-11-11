@@ -257,7 +257,6 @@ export interface Conversation {
   botScheduleHint?: string;
   botAllowedActions?: string[];
   quietChecks?: { count: number; lastAt: number; lastSummary?: string };
-  botScheduleHint?: string;
   id: string;
   title: string;
   createdAt: number;
@@ -298,7 +297,6 @@ export interface ConversationSummary {
   botScheduleHint?: string;
   botAllowedActions?: string[];
   quietChecks?: { count: number; lastAt: number; lastSummary?: string };
-  botScheduleHint?: string;
   id: string;
   title: string;
   updatedAt: number;

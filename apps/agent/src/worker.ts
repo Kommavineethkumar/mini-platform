@@ -1,5 +1,6 @@
 // Headless actions: external agents and the CLI delegate to Mini's agent through these.
 import type { WorkerCtx } from "@mini/sdk/worker";
+import { BOT_LIMITS, isBotScope } from "./core/bot-limits";
 import { HeadlessControl } from "./core/control";
 import { RunGuard, stricterMode } from "./core/guard";
 import { botStateKey, clearBotState, readBotState, runTurn } from "./core/loop";
@@ -118,7 +119,11 @@ export default {
     const model = input.model ?? input.botModel;
     const allowedActions = input.allowedActions ?? input.botAllowedActions;
     if (mode !== undefined && !MODES.includes(mode)) throw invalid("mode must be read, ask, or full");
-    if (allowedActions !== undefined && (!Array.isArray(allowedActions) || allowedActions.length > 128 || allowedActions.some((x) => typeof x !== "string" || !x.trim() || x.length > 200))) throw invalid("allowedActions must contain at most 128 nonempty action patterns of at most 200 characters");
+    // The Studio edits a bot with the same limits, so nothing given here is cut or dropped later.
+    if (role !== undefined && (typeof role !== "string" || role.trim().length > BOT_LIMITS.role)) throw invalid(`role must be at most ${BOT_LIMITS.role} characters`);
+    if (allowedActions !== undefined && (!Array.isArray(allowedActions) || allowedActions.length > BOT_LIMITS.scopes || allowedActions.some((x) => !isBotScope(typeof x === "string" ? x.trim() : x)))) {
+      throw invalid(`allowedActions must contain at most ${BOT_LIMITS.scopes} action patterns (letters, digits and . _ - : *, at most ${BOT_LIMITS.scope} characters each)`);
+    }
     if (input.triageModel !== undefined && (typeof input.triageModel !== "string" || input.triageModel.length > 200)) throw invalid("triageModel must be at most 200 characters");
     if (input.scheduleHint !== undefined && (typeof input.scheduleHint !== "string" || input.scheduleHint.length > 2000)) throw invalid("scheduleHint must be at most 2000 characters");
     const platform = createWorkerPlatform(ctx);
@@ -132,8 +137,8 @@ export default {
       history: [],
       bot: true,
       titleSet: true,
-      ...(typeof role === "string" && role.trim() ? { botRole: role.trim().slice(0, 120) } : {}),
-      ...(typeof instructions === "string" && instructions.trim() ? { botInstructions: instructions.trim().slice(0, 20_000) } : {}),
+      ...(typeof role === "string" && role.trim() ? { botRole: role.trim() } : {}),
+      ...(typeof instructions === "string" && instructions.trim() ? { botInstructions: instructions.trim().slice(0, BOT_LIMITS.instructions) } : {}),
       ...(mode ? { botMode: mode } : {}),
       ...(typeof model === "string" && model.trim() ? { botModel: model.trim().slice(0, 200) } : {}),
       ...(typeof input.triageModel === "string" && input.triageModel.trim() ? { botTriageModel: input.triageModel.trim() } : {}),

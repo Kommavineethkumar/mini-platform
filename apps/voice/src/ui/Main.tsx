@@ -14,6 +14,7 @@ import { listInputs } from "../platform/mic";
 import type { InputDevice } from "../platform/recorder";
 import type { VoiceInfo } from "../platform/tts";
 import { ShortcutRecorder } from "./Recorder";
+import { useBots } from "./useBots";
 import { useVoice, type VoiceView } from "./useVoice";
 
 const openModels = () => mini.ui.openView({ app: "core", view: "settings", params: { section: "models" } });
@@ -21,14 +22,15 @@ const openAgent = async (latest = false) => {
   const conversationId = latest ? await mini.kv.get<string>("voice.lastConversation").catch(() => "") : "";
   mini.ui.openView({ app: "dev.mini.agent", view: "main", slot: "full-page", ...(conversationId ? { params: { conversationId } } : {}) });
 };
+/** The shell shows this view again (it was parked): a moment to read the bots again. */
+const shellShown = (fn: () => void) => mini.on("visibility", (v) => { if (v !== false) fn(); });
 const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
 
 export function Main({ host, settings }: { host: Host; settings: { current: VoiceSettings } }) {
   const v = useVoice();
   const [cfg, setCfg] = useState<VoiceSettings>(settings.current);
   const [section, setSection] = useState<"live" | "settings">("live");
-  const [bots, setBots] = useState<BotTarget[]>([]);
-  const [target, setTarget] = useState("");
+  const { bots, target, setTarget } = useBots(host.platform, shellShown);
   const [agentOk, setAgentOk] = useState<boolean | null>(null);
   const [saveErr, setSaveErr] = useState<string | null>(null);
   const saved = useRef(cfg);
@@ -43,7 +45,6 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
   const s = v.state;
 
   useEffect(() => {
-    void Promise.all([host.platform.bots?.().catch(() => []) ?? [], host.platform.target?.().catch(() => "") ?? ""]).then(([rows, id]) => { setBots(rows); setTarget(rows.some((b) => b.id === id) ? id : ""); });
     void host.refreshAgent().then(() => setAgentOk(host.agentInstalled() !== false));
     const offSettings = mini.on("settings", (raw) => { saved.current = readSettings(raw as Record<string, unknown>); showSettings(); });
     // The entry in the island asks to open Voice: this view is already open.
