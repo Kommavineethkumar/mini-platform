@@ -99,6 +99,14 @@ pub struct Provider {
     /// The context window of every model of this provider that `context_windows` does not name.
     pub context_window: Option<u64>,
     pub context_windows: BTreeMap<String, u64>,
+    /// The organization's own model gateway (a portal), not a key the person added: `models.allowOwnKeys: false`
+    /// does not refuse it. Synthesized by the host from the org's cached gateway (`org_policy().gatewayProviders`).
+    pub gateway: bool,
+    /// Which vault field holds the credential. `None` = `key` (an API key item); a gateway uses `token` (the portal
+    /// sign-in token of the account), so no secret is copied.
+    pub api_key_field: Option<String>,
+    /// Extra request headers (a gateway gets `X-Mini-Workspace`).
+    pub headers: BTreeMap<String, String>,
 }
 
 impl Provider {
@@ -147,6 +155,12 @@ pub fn parse_providers(v: Option<Value>) -> MiniResult<Vec<Provider>> {
                 .as_object()
                 .map(|o| o.iter().filter_map(|(k, v)| v.as_u64().filter(|n| *n > 0).map(|n| (k.clone(), n))).collect())
                 .unwrap_or_default(),
+            gateway: p["gateway"].as_bool().unwrap_or(false),
+            api_key_field: p["apiKeyField"].as_str().filter(|s| !s.is_empty()).map(String::from),
+            headers: p["headers"]
+                .as_object()
+                .map(|o| o.iter().filter_map(|(k, v)| v.as_str().map(|v| (k.clone(), v.to_string()))).collect())
+                .unwrap_or_default(),
         });
     }
     Ok(out)
@@ -164,6 +178,19 @@ fn route_of(v: &Value) -> Option<(Option<String>, Option<String>)> {
         )),
         _ => None,
     }
+}
+
+/// The providers in effect for a call: the person's own (`core:models`) plus, inside an organization whose portal gateway is
+/// on, the gateway providers the host lists in the org policy (`gatewayProviders`, each marked `gateway: true`).
+pub fn active_providers(own: Option<Value>, org: &Value) -> MiniResult<Vec<Provider>> {
+    let mut list = parse_providers(own)?;
+    if let Some(g) = org["gatewayProviders"].as_array().filter(|g| !g.is_empty()) {
+        let mut gw = parse_providers(Some(Value::Array(g.clone())))?;
+        gw.iter_mut().for_each(|p| p.gateway = true);
+        list.retain(|p| !gw.iter().any(|g| g.id == p.id));
+        list.extend(gw);
+    }
+    Ok(list)
 }
 
 /// Choose provider and model: explicit request → routing for the task → routing default → default provider → first.
@@ -244,7 +271,7 @@ struct Plan {
     kind: Kind,
     provider_id: String,
     url: String,
-    headers: Vec<(&'static str, String)>,
+    headers: Vec<(String, String)>,
     body: Value,
     /// Other bodies to try, in order, when the provider answers 400 about the optional fields (thinking, caching).
     fallbacks: Vec<Value>,
@@ -252,7 +279,7 @@ struct Plan {
 
 fn plan_for(p: &Provider, model: &str, req: &Request, env: &dyn HostEnv) -> MiniResult<Plan> {
     let key = match (&p.api_key_item, p.kind) {
-        (Some(item), _) => Some(env.vault_secret(item, "key")?),
+        (Some(item), _) => Some(env.vault_secret(item, p.api_key_field.as_deref().unwrap_or("key"))?),
         (None, Kind::Ollama | Kind::OpenAiCompatible) => None,
         (None, _) => {
             return Err(MiniError::invalid(format!(
@@ -261,14 +288,19 @@ fn plan_for(p: &Provider, model: &str, req: &Request, env: &dyn HostEnv) -> Mini
             )))
         }
     };
-    let mut headers: Vec<(&'static str, String)> =
-        vec![("content-type", "application/json".into())];
+    let mut headers: Vec<(String, String)> = vec![("content-type".into(), "application/json".into())];
+    let mut push = |k: &str, v: String| headers.push((k.to_string(), v));
     let mut fallbacks: Vec<Value> = Vec::new();
     let (url, body) = match p.kind {
         Kind::Anthropic => {
-            headers.push(("x-api-key", key.unwrap_or_default()));
-            headers.push(("anthropic-version", ANTHROPIC_VERSION.into()));
-            headers.push(("accept", "text/event-stream".into()));
+            // A portal gateway takes the account token as a bearer credential; Anthropic itself takes `x-api-key`.
+            if p.gateway {
+                push("authorization", format!("Bearer {}", key.unwrap_or_default()));
+            } else {
+                push("x-api-key", key.unwrap_or_default());
+            }
+            push("anthropic-version", ANTHROPIC_VERSION.into());
+            push("accept", "text/event-stream".into());
             (
                 format!(
                     "{}/v1/messages",
@@ -282,9 +314,9 @@ fn plan_for(p: &Provider, model: &str, req: &Request, env: &dyn HostEnv) -> Mini
         }
         Kind::OpenAi | Kind::OpenAiCompatible => {
             if let Some(k) = key {
-                headers.push(("authorization", format!("Bearer {k}")));
+                push("authorization", format!("Bearer {k}"));
             }
-            headers.push(("accept", "text/event-stream".into()));
+            push("accept", "text/event-stream".into());
             let official = p.kind == Kind::OpenAi;
             let base = match (&p.base_url, official) {
                 (Some(b), _) => b.clone(),
@@ -302,7 +334,7 @@ fn plan_for(p: &Provider, model: &str, req: &Request, env: &dyn HostEnv) -> Mini
         }
         Kind::Ollama => {
             if let Some(k) = key {
-                headers.push(("authorization", format!("Bearer {k}")));
+                push("authorization", format!("Bearer {k}"));
             }
             (
                 format!(
@@ -326,6 +358,9 @@ fn plan_for(p: &Provider, model: &str, req: &Request, env: &dyn HostEnv) -> Mini
             "provider `{}` has an invalid baseUrl",
             p.id
         )));
+    }
+    for (k, v) in &p.headers {
+        headers.push((k.clone(), v.clone()));
     }
     Ok(Plan {
         kind: p.kind,
@@ -502,7 +537,7 @@ fn pump(plan: Plan, policy: retry::RetryPolicy, tx: mpsc::Sender<Value>, ready: 
             .method("POST")
             .uri(plan.url.as_str());
         for (k, v) in &plan.headers {
-            b = b.header(*k, v.as_str());
+            b = b.header(k.as_str(), v.as_str());
         }
         let payload = serde_json::to_vec(bodies[body_ix]).unwrap_or_default();
         let req = match b.body(payload) {
@@ -634,11 +669,12 @@ impl Capability for ModelCap {
         let retry = self.retry.clone();
         let runs = self.runs.clone();
         Box::pin(async move {
-            let providers = parse_providers(call.env.kv_get(KV_NS, "providers")?)?;
+            // The organization's policy (and, in an org with a portal gateway, its gateway providers) applies to every op.
+            let org = call.env.org_policy(&call.context);
+            let providers = active_providers(call.env.kv_get(KV_NS, "providers")?, &org)?;
             let routing = call.env.kv_get(KV_NS, "routing")?;
             match call.op.as_str() {
                 "models" => {
-                    let org = call.env.org_policy(&call.context);
                     let org_default = policy::default_route(&org, &providers);
                     let default = select_with(&providers, routing.as_ref(), &Request::default(), org_default.as_ref())
                         .ok()
@@ -648,11 +684,15 @@ impl Capability for ModelCap {
                         .flat_map(|p| {
                             let default = default.clone();
                             p.models.iter().map(move |m| {
-                                json!({
+                                let mut row = json!({
                                     "provider": p.id, "kind": p.kind.as_str(), "id": m,
                                     "default": default.as_ref().map(|(dp, dm)| dp == &p.id && dm == m).unwrap_or(false),
                                     "contextWindow": p.window_of(m),
-                                })
+                                });
+                                if p.gateway {
+                                    row["gateway"] = json!(true); // the organization's gateway, not a key of the person's
+                                }
+                                row
                             })
                         })
                         .collect();
@@ -661,10 +701,9 @@ impl Capability for ModelCap {
                 "complete" => {
                     let mut req = Request::parse(&call.args)?;
                     // The organization's limits (models.*), read from the published policy.
-                    let org = call.env.org_policy(&call.context);
                     let org_default = policy::default_route(&org, &providers);
                     let (provider, model) = select_with(&providers, routing.as_ref(), &req, org_default.as_ref())?;
-                    policy::check_provider(&org, provider.kind.as_str(), provider.api_key_item.is_some())?;
+                    policy::check_use(&org, provider, &model)?;
                     // data.blockSecretsInPrompts: credentials never leave in a prompt.
                     if policy::block_secrets(&org) {
                         policy::scrub_request(&mut req);
@@ -709,8 +748,10 @@ impl Capability for ModelCap {
                 }
                 "transcribe" => {
                     let req = transcribe::TranscribeRequest::parse(&call.args)?;
-                    let (provider, model) = transcribe::select_transcriber(&providers, routing.as_ref(), &req)?;
-                    policy::check_provider(&call.env.org_policy(&call.context), provider.kind.as_str(), provider.api_key_item.is_some())?;
+                    // A gateway proxies chat only: transcription goes to the person's own providers.
+                    let own: Vec<Provider> = providers.iter().filter(|p| !p.gateway).cloned().collect();
+                    let (provider, model) = transcribe::select_transcriber(&own, routing.as_ref(), &req)?;
+                    policy::check_use(&org, provider, &model)?;
                     let plan = transcribe::plan_for(provider, &model, &req, call.env.as_ref())?;
                     let text = blocking(move || transcribe::run(plan)).await?;
                     json(json!({ "text": text }))

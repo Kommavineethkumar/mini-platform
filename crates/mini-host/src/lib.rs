@@ -44,6 +44,7 @@ pub mod orgdata;
 pub mod personscope;
 pub mod policy;
 pub mod portal;
+pub mod portal_gateway; // the org model gateway summary cached per org, lent to `ModelCap` through `org_policy`
 pub mod proactive; // AK18: proactive top-bar activities, the trigger engine
 pub mod protect;
 pub mod release;

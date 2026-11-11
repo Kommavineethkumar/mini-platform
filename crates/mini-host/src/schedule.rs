@@ -13,6 +13,12 @@
 //! still going is skipped), and the capability accepts the app's own worker acting for a user, an agent or an external agent
 //! (a routine an agent creates is still the app's own: it fires as the app, under the person's rules).
 //!
+//! Missed runs (Mini was closed or the Mac asleep): when the host starts it ticks once at once, and a run whose time passed by
+//! more than two minutes is a *missed* window, not normal jitter. An entry that catches up (`catchUp`; by default daily, weekday,
+//! cron and hourly-or-slower entries do, shorter intervals do not) fires **once** now if the window is at most 18 hours old;
+//! otherwise the stale run is skipped (and logged) and the entry moves on to its next future time. Never a burst of the runs
+//! that were missed.
+//!
 //! Times: `daily` and `cron` are evaluated in local time given as `tzOffsetMinutes` (minutes east of
 //! UTC, e.g. 330 for India); the UI sends its current offset on every `set`. Daylight-saving changes
 //! move a run by an hour until the app sets the schedule again.
@@ -42,6 +48,10 @@ const MAX_EVERY_MINUTES: i64 = 7 * 24 * 60;
 /// How long a run waits for a person to decide on a request its action raised.
 const FIRE_WAIT_MS: u64 = 10 * 60_000;
 const MINUTE: i64 = 60_000;
+/// A due time older than this is a missed window (Mini was closed or the Mac slept), not minute-boundary jitter.
+const MISSED_AFTER_MS: i64 = 2 * MINUTE;
+/// The oldest missed window that is still worth running once on wake or start-up.
+pub const MAX_CATCH_UP_AGE_MS: i64 = 18 * 60 * 60 * 1000;
 /// Most consecutive failures `pauseAfterFailures` may ask for.
 const MAX_PAUSE_AFTER: u64 = 100;
 
@@ -69,6 +79,10 @@ pub struct Entry {
     pub spec: Spec,
     #[serde(default)]
     pub tz_offset_minutes: i32,
+    /// Run once when a window was missed while Mini was closed or the Mac slept. `None` = the default for the kind of schedule
+    /// ([`Entry::effective_catch_up`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub catch_up: Option<bool>,
     pub action: String,
     #[serde(default)]
     pub input: Value,
@@ -102,6 +116,14 @@ fn is_zero(n: &u32) -> bool {
 }
 
 impl Entry {
+    /// Does a missed window run once on wake? An explicit `catchUp` wins; otherwise daily, weekday and cron entries and intervals of an
+    /// hour or more do, and shorter intervals do not (they are back on schedule within minutes anyway).
+    pub fn effective_catch_up(&self) -> bool {
+        self.catch_up.unwrap_or(match &self.spec {
+            Spec::Daily { .. } | Spec::Cron { .. } => true,
+            Spec::Every { minutes } => *minutes >= 60,
+        })
+    }
     fn key(&self) -> String {
         entry_key(&self.app_id, &self.context.workspace, &self.id)
     }
@@ -520,6 +542,8 @@ fn handle_inner(state: &HostState, me: Option<&S>, actor: &Actor, app_id: &str, 
             let enabled = args.get("enabled").and_then(|v| v.as_bool()).unwrap_or(true);
             let key = entry_key(app_id, &ctx.workspace, id);
             let existing = load(state, &key)?;
+            // `catchUp`: absent keeps what the entry had (none = the default for its kind of schedule).
+            let catch_up = args.get("catchUp").and_then(Value::as_bool).or(existing.as_ref().and_then(|x| x.catch_up));
             // `pauseAfterFailures`: N consecutive failed runs switch the entry off. Absent keeps what it had; null or 0 turns it off.
             let pause_after_failures = match args.get("pauseAfterFailures") {
                 None => existing.as_ref().and_then(|x| x.pause_after_failures),
@@ -545,6 +569,7 @@ fn handle_inner(state: &HostState, me: Option<&S>, actor: &Actor, app_id: &str, 
                 label,
                 spec,
                 tz_offset_minutes: tz,
+                catch_up,
                 action: action.into(),
                 input,
                 enabled,
@@ -665,6 +690,10 @@ impl Scheduler {
             if let Err(e) = reindex(&me.state) {
                 tracing::warn!(error = %e, "scheduler: could not read schedules");
             }
+            // Catch up on windows missed while Mini was closed (a morning check-in the Mac slept through) as soon as it opens,
+            // instead of waiting for the next minute boundary. `reindex` keeps each entry's stored `nextAt`, so they are still seen.
+            tokio::task::yield_now().await;
+            me.tick(now_ms());
             loop {
                 let now = now_ms();
                 // Wake just after the next minute boundary (never more than once a minute).
@@ -704,6 +733,15 @@ impl Scheduler {
         for k in all_keys(&self.state, "e")? {
             let Some(mut e) = load(&self.state, &k)? else { continue };
             let Some(due) = e.next_at.filter(|n| e.enabled && *n <= now + 1_000) else { continue };
+            // A window that passed while Mini was closed or the Mac slept: run it once if the entry catches up and it is not
+            // stale; otherwise skip it. Either way the entry moves strictly past `now`, so it can never fire twice for it.
+            if now - due > MISSED_AFTER_MS && (!e.effective_catch_up() || now - due > MAX_CATCH_UP_AGE_MS) {
+                e.next_at = next_after(&e.spec, e.tz_offset_minutes, now);
+                save(&self.state, &e)?;
+                let why = if e.effective_catch_up() { "it is more than 18 hours old" } else { "this schedule does not catch up" };
+                self.state.log(&Actor::App { app_id: e.app_id.clone() }, Some(&e.app_id), "schedule.missed", Some(&e.action), format!("Skipped a missed run of {}: {why}", title_of(&e)), "ok", json!({ "schedule": e.id, "scheduledFor": due, "reason": why }), None, Some(&e.context));
+                continue;
+            }
             // Move on before running, so a crash or a slow run never fires it twice.
             e.next_at = next_after(&e.spec, e.tz_offset_minutes, now.max(due));
             save(&self.state, &e)?;
@@ -833,6 +871,23 @@ mod tests {
         assert_eq!(civil_from_days(0), (1970, 1, 1));
         assert_eq!(civil_from_days(MON / 86_400_000), (2026, 11, 2));
         assert_eq!((MON / 86_400_000 + 4).rem_euclid(7), 1);
+    }
+
+    #[test]
+    fn catch_up_defaults_by_kind_and_an_explicit_value_wins() {
+        let entry = |spec: Spec, catch_up: Option<bool>| Entry {
+            id: "x".into(), app_id: "a".into(), context: Context::default(), label: None, spec, tz_offset_minutes: 0, catch_up, action: "a.b.v1".into(),
+            input: json!({}), enabled: true, created_at: 0, updated_at: 0, next_at: None, last_at: None, last_status: None, last_error: None,
+            last_invocation: None, runs: 0, pause_after_failures: None, consecutive_failures: 0, paused_reason: None,
+        };
+        let daily = Spec::Daily { at: "08:30".into(), days: vec![1, 2, 3, 4, 5] };
+        let cron = Spec::Cron { expr: "*/5 * * * *".into() };
+        assert!(entry(daily.clone(), None).effective_catch_up());
+        assert!(entry(cron, None).effective_catch_up());
+        assert!(entry(Spec::Every { minutes: 60 }, None).effective_catch_up(), "hourly and slower catch up");
+        assert!(!entry(Spec::Every { minutes: 59 }, None).effective_catch_up(), "shorter intervals do not");
+        assert!(entry(Spec::Every { minutes: 5 }, Some(true)).effective_catch_up());
+        assert!(!entry(daily, Some(false)).effective_catch_up());
     }
 
     #[test]

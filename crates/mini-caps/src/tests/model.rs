@@ -1524,3 +1524,109 @@ async fn thinking_and_cache_reach_the_wire_and_the_key_stays_out_of_results() {
     assert!(req.to_ascii_lowercase().contains("authorization: bearer sk-test-123"));
     assert!(!serde_json::to_string(&chunks).unwrap().contains("sk-test-123"));
 }
+
+// ---- the organization's portal gateway ----
+
+mod gateway {
+    use super::*;
+
+    /// What the host puts into `org_policy` for an org with an enabled gateway.
+    fn gateway_policy(port: u16, extra: Value) -> Value {
+        let mut p = json!({
+            "gatewayProviders": [{
+                "id": "gateway-anthropic", "kind": "anthropic", "gateway": true,
+                "baseUrl": format!("http://127.0.0.1:{port}/portal/v1/orgs/org_1/gateway"),
+                "apiKeyItem": "vit_portal", "apiKeyField": "token",
+                "headers": {"X-Mini-Workspace": "ws_7"},
+                "models": ["claude-sonnet-5-5"]
+            }],
+        });
+        for (k, v) in extra.as_object().unwrap() {
+            p[k] = v.clone();
+        }
+        p
+    }
+
+    fn env_for(personal: Value, org: Value) -> Arc<FakeEnv> {
+        let env = env_with(personal);
+        env.secrets.lock().unwrap().insert(("vit_portal".into(), "token".into()), "portal-token-xyz".into());
+        env.kv_set("test:org", "policy", &org).unwrap();
+        env
+    }
+
+    fn hi() -> Value {
+        json!({"messages": [{"role": "user", "content": "hi"}]})
+    }
+
+    #[tokio::test]
+    async fn gateway_providers_are_merged_and_called_with_the_portal_token_and_workspace_header() {
+        let (port, seen) = mock("200 OK", "text/event-stream", ANTHROPIC_TEXT_AND_TOOL.to_string(), false);
+        let env = env_for(json!([]), gateway_policy(port, json!({"models": {"defaultModel": "gateway-anthropic/claude-sonnet-5-5"}})));
+        let chunks = complete(&env, hi()).await.unwrap();
+        assert!(chunks.iter().any(|c| c["type"] == "text"), "{chunks:?}");
+        let req = seen.lock().unwrap()[0].clone();
+        let lower = req.to_ascii_lowercase();
+        assert!(lower.starts_with("post /portal/v1/orgs/org_1/gateway/v1/messages "), "{req}");
+        assert!(lower.contains("authorization: bearer portal-token-xyz"), "{req}");
+        assert!(lower.contains("x-mini-workspace: ws_7"), "{req}");
+        assert!(!lower.contains("x-api-key"), "a gateway takes the token as a bearer credential: {req}");
+        assert_eq!(sent_body(&req)["model"], "claude-sonnet-5-5");
+    }
+
+    #[tokio::test]
+    async fn the_gateway_is_listed_by_models_and_ignored_outside_an_org() {
+        let (port, _) = mock("200 OK", "application/json", "{}".into(), false);
+        let env = env_for(json!([{"id": "local", "kind": "ollama", "models": ["llama3"]}]), gateway_policy(port, json!({})));
+        let r = call_cap(&env, &ModelCap::default(), Some("dev.agent"), "w", "models", json!({}), json!({})).await.unwrap();
+        let ms = r["models"].as_array().unwrap();
+        assert_eq!(ms.len(), 2);
+        assert_eq!(ms[1]["provider"], "gateway-anthropic");
+        assert_eq!(ms[1]["gateway"], true);
+        assert!(ms[0].get("gateway").is_none());
+        assert!(!r.to_string().contains("portal-token-xyz") && !r.to_string().contains("vit_portal"));
+        // no org policy: no gateway providers
+        let env = env_for(json!([{"id": "local", "kind": "ollama", "models": ["llama3"]}]), json!({}));
+        let r = call_cap(&env, &ModelCap::default(), Some("dev.agent"), "w", "models", json!({}), json!({})).await.unwrap();
+        assert_eq!(r["models"].as_array().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn allow_own_keys_false_lets_the_gateway_through_but_still_blocks_personal_keys() {
+        let (port, seen) = mock("200 OK", "text/event-stream", ANTHROPIC_TEXT_AND_TOOL.to_string(), false);
+        let personal = json!([{"id": "mine", "kind": "anthropic", "baseUrl": format!("http://127.0.0.1:{port}"), "apiKeyItem": "vit_key", "models": ["claude-own"]}]);
+        let org = gateway_policy(port, json!({"models": {"allowOwnKeys": false}}));
+        let env = env_for(personal, org);
+        // the person's own key is refused
+        let e = complete(&env, json!({"provider": "mine", "model": "claude-own", "messages": [{"role": "user", "content": "hi"}]})).await.unwrap_err();
+        assert_eq!(e.code, ErrorCode::DeniedByRule);
+        assert_eq!(e.detail.unwrap()["policy"], "models.allowOwnKeys");
+        assert!(seen.lock().unwrap().is_empty(), "nothing was sent with the personal key");
+        // the organization's gateway is not "your own key"
+        let chunks = complete(&env, json!({"provider": "gateway-anthropic", "model": "claude-sonnet-5-5", "messages": [{"role": "user", "content": "hi"}]})).await.unwrap();
+        assert!(chunks.iter().any(|c| c["type"] == "done"), "{chunks:?}");
+        assert_eq!(seen.lock().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn the_org_default_never_routes_to_a_personal_key_when_those_are_off() {
+        let (port, seen) = mock("200 OK", "text/event-stream", ANTHROPIC_TEXT_AND_TOOL.to_string(), false);
+        let personal = json!([{"id": "mine", "kind": "anthropic", "baseUrl": format!("http://127.0.0.1:{port}"), "apiKeyItem": "vit_key", "models": ["claude-own"], "default": true}]);
+        let org = gateway_policy(port, json!({"models": {"allowOwnKeys": false, "defaultModel": "gateway-anthropic/claude-sonnet-5-5"}}));
+        let env = env_for(personal, org);
+        complete(&env, hi()).await.expect("the default routes to the gateway");
+        let first = seen.lock().unwrap()[0].clone();
+        assert!(first.to_ascii_lowercase().contains("/portal/v1/orgs/org_1/gateway/v1/messages"), "default went to the gateway: {first}");
+    }
+
+    #[tokio::test]
+    async fn gateway_allowed_models_are_enforced_for_the_gateway_only() {
+        let (port, seen) = mock("200 OK", "text/event-stream", ANTHROPIC_TEXT_AND_TOOL.to_string(), false);
+        let env = env_for(json!([]), gateway_policy(port, json!({"gatewayAllowedModels": ["claude-sonnet-5-5"]})));
+        let e = complete(&env, json!({"provider": "gateway-anthropic", "model": "claude-opus-5-5", "messages": [{"role": "user", "content": "hi"}]})).await.unwrap_err();
+        assert_eq!(e.code, ErrorCode::DeniedByRule);
+        assert_eq!(e.detail.unwrap()["policy"], "models.gatewayAllowedModels");
+        assert!(seen.lock().unwrap().is_empty());
+        complete(&env, json!({"provider": "gateway-anthropic", "model": "claude-sonnet-5-5", "messages": [{"role": "user", "content": "hi"}]})).await.unwrap();
+        assert_eq!(seen.lock().unwrap().len(), 1);
+    }
+}

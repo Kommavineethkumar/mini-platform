@@ -25,8 +25,8 @@ base64 = { workspace = true }
 zip = { workspace = true }
 semver = { workspace = true }
 tracing = { workspace = true }
+# Upstream calls of the org model gateway proxy (`gateway_proxy`).
+ureq = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }
-# HTTP client for the integration tests only (already a workspace dependency).
-ureq = { workspace = true }
