@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Note, clampLimit, newId, previewOf, requireId, searchNotes, snippetFor, sortNotes, titleOf } from "../src/core";
+import { Note, buildAgentActionPrompt, extractActionItems, clampLimit, newId, previewOf, requireId, searchNotes, snippetFor, sortNotes, titleOf } from "../src/core";
 
 const n = (id: string, text: string, over: Partial<Note> = {}): Note => ({ id, text, pinned: false, createdAt: 1, updatedAt: 1, ...over });
 
@@ -63,5 +63,29 @@ describe("validation", () => {
     expect(clampLimit(3.7, 10, 20)).toBe(3);
     expect(() => clampLimit(0, 10, 20)).toThrow();
     expect(() => clampLimit("3" as any, 10, 20)).toThrow();
+  });
+});
+
+describe("action items", () => {
+  it("extracts unchecked list items, including nested and numbered items, in order", () => {
+    expect(extractActionItems("# Meeting\n- [ ]  First  \n  * [ ] Nested\n    12. [ ] Numbered\n- [x] Done\n* [X] Also done\n- [ ]\n- [ ]    \n[ ] Not a list\n- [ ]Last")).toEqual(["First", "Nested", "Numbered"]);
+  });
+  it("ignores matching fenced code blocks, including longer fences and unclosed fences", () => {
+    const markdown = ["- [ ] Before", "````ts", "- [ ] Hidden", "```", "- [ ] Still hidden", "````", "  ~~~markdown", "* [ ] Hidden too", "  ~~~", "1. [ ] After", "~~~", "- [ ] Unclosed"].join("\n");
+    expect(extractActionItems(markdown)).toEqual(["Before", "After"]);
+    expect(extractActionItems("  \n- [x] Done\r\n")).toEqual([]);
+  });
+  it("builds a reviewable prompt for local notes", () => {
+    const prompt = buildAgentActionPrompt("Meeting", ["Call Sam", "Write summary"]);
+    expect(prompt).toContain('note "Meeting"');
+    expect(prompt).toContain("review or create Team board tasks");
+    expect(prompt).toContain("current workspace and project");
+    expect(prompt).toContain("- Call Sam\n- Write summary");
+    expect(prompt).not.toContain("Organisation:");
+  });
+  it("includes available organisation, workspace, and project context", () => {
+    const prompt = buildAgentActionPrompt("RFC", ["Review"], { org: "Acme", workspace: "Engineering", project: "Launch" });
+    expect(prompt).toContain("Organisation: Acme\nWorkspace: Engineering\nProject: Launch");
+    expect(buildAgentActionPrompt("Note", ["Review"], { workspace: "Local" })).not.toContain("Project:");
   });
 });

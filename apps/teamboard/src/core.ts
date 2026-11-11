@@ -46,7 +46,11 @@ export interface Task {
   createdAt: number;
   updatedAt: number;
   commentCount: number;
+  /** Newer portals may say a task is blocked, and by what. Both are optional: an older portal sends neither. */
+  blocked?: boolean;
+  blockedBy?: BlockedBy[];
 }
+export interface BlockedBy { id: string; title: string; done?: boolean }
 export interface MyTask extends Task {
   scope: { workspace: { id: string; name: string }; project: { id: string; name: string } | null };
   columnName: string;
@@ -237,6 +241,11 @@ const DAY = 86_400_000;
 export function dayString(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
+/** Whole days from `today` to `due` (negative when overdue); null when either is not a `YYYY-MM-DD` date. */
+export function daysUntil(due: string | null | undefined, today: string): number | null {
+  if (!due || !/^\d{4}-\d{2}-\d{2}$/.test(due) || !/^\d{4}-\d{2}-\d{2}$/.test(today)) return null;
+  return dayNumber(due) - dayNumber(today);
+}
 function dayNumber(s: string): number {
   const [y, m, d] = s.split("-").map(Number);
   return Math.round(Date.UTC(y!, m! - 1, d!) / DAY);
@@ -309,6 +318,11 @@ export function resolveColumn(columns: Column[], input: unknown): string | undef
 /** Words for people. Server messages are plain already and kept. */
 export function explain(e: unknown): string {
   const code = (e as { code?: string })?.code;
+  const detail = (e as { detail?: { reason?: string; paths?: unknown } } | null)?.detail;
+  if (detail?.reason === "secret_detected") {
+    const paths = Array.isArray(detail.paths) ? detail.paths.map(String).slice(0, 3) : [];
+    return `The portal did not accept this because it contains what looks like a secret${paths.length ? ` (${paths.join(", ")})` : ""}. Remove it and try again.`;
+  }
   const msg = ((e as { message?: string })?.message ?? String(e)).trim();
   switch (code) {
     case "capability_not_granted":

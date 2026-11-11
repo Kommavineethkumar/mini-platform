@@ -16,10 +16,10 @@ use crate::model::*;
 use crate::perm::{self, Perm, Target};
 use crate::service::conflict;
 use crate::store::Tx;
-use mini_contract::{new_id, now_ms, MiniError, MiniResult};
+use mini_contract::{new_id, now_ms, ErrorCode, MiniError, MiniResult};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{json, Map, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet, VecDeque};
 
 pub const MAX_COLUMNS: usize = 8;
 pub const MAX_LABELS: usize = 8;
@@ -27,6 +27,7 @@ pub const MAX_TITLE: usize = 200;
 pub const MAX_NOTES: usize = 10_000;
 pub const MAX_COMMENT: usize = 4_000;
 pub const MAX_TASKS_PER_BOARD: usize = 2_000;
+pub const MAX_DEPENDENCIES_PER_TASK: usize = 25;
 
 // ---------------------------------------------------------------- rows
 
@@ -37,10 +38,18 @@ pub struct Column {
 }
 
 pub fn default_columns() -> Vec<Column> {
-    [("todo", "To do"), ("doing", "Doing"), ("review", "Review"), ("done", "Done")]
-        .into_iter()
-        .map(|(id, name)| Column { id: id.into(), name: name.into() })
-        .collect()
+    [
+        ("todo", "To do"),
+        ("doing", "Doing"),
+        ("review", "Review"),
+        ("done", "Done"),
+    ]
+    .into_iter()
+    .map(|(id, name)| Column {
+        id: id.into(),
+        name: name.into(),
+    })
+    .collect()
 }
 
 #[derive(Debug, Clone)]
@@ -72,6 +81,7 @@ pub struct TaskRow {
     pub assignee_id: Option<String>,
     /// `YYYY-MM-DD`.
     pub due: Option<String>,
+    pub milestone_id: Option<String>,
     pub labels: Vec<String>,
     pub created_by: String,
     /// Set when an agent created the task on a person's behalf.
@@ -131,6 +141,8 @@ pub struct TaskIn {
     #[serde(default)]
     pub due: Option<String>,
     #[serde(default)]
+    pub milestone_id: Option<String>,
+    #[serde(default)]
     pub labels: Option<Vec<String>>,
     /// Name of the agent acting for the caller (shown on the task and in the audit).
     #[serde(default)]
@@ -157,11 +169,15 @@ pub struct TaskPatch {
     pub assignee: Option<Option<AssigneeIn>>,
     #[serde(default, deserialize_with = "double_option")]
     pub due: Option<Option<String>>,
+    #[serde(default, deserialize_with = "double_option")]
+    pub milestone_id: Option<Option<String>>,
     #[serde(default)]
     pub labels: Option<Vec<String>>,
     /// Custom field values keyed by field id or name; `null` clears a value, an absent key is left alone.
     #[serde(default)]
     pub fields: Option<Map<String, Value>>,
+    #[serde(default)]
+    pub force: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -169,6 +185,8 @@ pub struct MoveIn {
     pub column: String,
     #[serde(default)]
     pub index: Option<usize>,
+    #[serde(default)]
+    pub force: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -176,6 +194,12 @@ pub struct CommentIn {
     pub body: String,
     #[serde(default)]
     pub via: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DependencyIn {
+    pub depends_on_task_id: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -200,6 +224,8 @@ pub struct TaskFilter {
     pub q: Option<String>,
     /// `<field id or name>:<value>`: tasks whose custom field has that value (empty value: no value).
     pub field: Option<String>,
+    /// A milestone id, or `none` for tasks without a milestone.
+    pub milestone: Option<String>,
 }
 
 enum AssigneeFilter {
@@ -212,7 +238,14 @@ enum AssigneeFilter {
 
 impl TaskFilter {
     fn assignee(&self) -> MiniResult<Option<AssigneeFilter>> {
-        let Some(a) = self.assignee.as_deref().map(str::trim).filter(|a| !a.is_empty()) else { return Ok(None) };
+        let Some(a) = self
+            .assignee
+            .as_deref()
+            .map(str::trim)
+            .filter(|a| !a.is_empty())
+        else {
+            return Ok(None);
+        };
         Ok(Some(match a {
             "me" => AssigneeFilter::Me,
             "unassigned" => AssigneeFilter::Unassigned,
@@ -220,7 +253,11 @@ impl TaskFilter {
             _ => match a.split_once(':') {
                 Some(("user", id)) if !id.is_empty() => AssigneeFilter::User(id.into()),
                 Some(("agent", name)) if !name.is_empty() => AssigneeFilter::Agent(name.into()),
-                _ => return Err(MiniError::invalid("assignee must be me, unassigned, agents, user:<id> or agent:<name>.")),
+                _ => {
+                    return Err(MiniError::invalid(
+                        "assignee must be me, unassigned, agents, user:<id> or agent:<name>.",
+                    ))
+                }
             },
         }))
     }
@@ -228,13 +265,24 @@ impl TaskFilter {
     fn matches(&self, t: &TaskRow, me: &str, assignee: &Option<AssigneeFilter>) -> bool {
         let ok_assignee = match assignee {
             None => true,
-            Some(AssigneeFilter::Me) => t.assignee_kind.as_deref() == Some("user") && t.assignee_id.as_deref() == Some(me),
+            Some(AssigneeFilter::Me) => {
+                t.assignee_kind.as_deref() == Some("user") && t.assignee_id.as_deref() == Some(me)
+            }
             Some(AssigneeFilter::Unassigned) => t.assignee_kind.is_none(),
             Some(AssigneeFilter::AnyAgent) => t.assignee_kind.as_deref() == Some("agent"),
-            Some(AssigneeFilter::User(id)) => t.assignee_kind.as_deref() == Some("user") && t.assignee_id.as_deref() == Some(id),
-            Some(AssigneeFilter::Agent(n)) => t.assignee_kind.as_deref() == Some("agent") && t.assignee_id.as_deref() == Some(n),
+            Some(AssigneeFilter::User(id)) => {
+                t.assignee_kind.as_deref() == Some("user") && t.assignee_id.as_deref() == Some(id)
+            }
+            Some(AssigneeFilter::Agent(n)) => {
+                t.assignee_kind.as_deref() == Some("agent") && t.assignee_id.as_deref() == Some(n)
+            }
         };
-        let ok_col = self.column.as_deref().filter(|c| !c.is_empty()).map(|c| t.column_id == c).unwrap_or(true);
+        let ok_col = self
+            .column
+            .as_deref()
+            .filter(|c| !c.is_empty())
+            .map(|c| t.column_id == c)
+            .unwrap_or(true);
         let ok_label = self
             .label
             .as_deref()
@@ -247,9 +295,26 @@ impl TaskFilter {
             .as_deref()
             .map(|q| q.trim().to_lowercase())
             .filter(|q| !q.is_empty())
-            .map(|q| q.split_whitespace().all(|w| t.title.to_lowercase().contains(w) || t.notes.to_lowercase().contains(w)))
+            .map(|q| {
+                q.split_whitespace().all(|w| {
+                    t.title.to_lowercase().contains(w) || t.notes.to_lowercase().contains(w)
+                })
+            })
             .unwrap_or(true);
-        ok_assignee && ok_col && ok_label && ok_q
+        let ok_milestone = self
+            .milestone
+            .as_deref()
+            .map(str::trim)
+            .filter(|m| !m.is_empty())
+            .map(|m| {
+                if m == "none" {
+                    t.milestone_id.is_none()
+                } else {
+                    t.milestone_id.as_deref() == Some(m)
+                }
+            })
+            .unwrap_or(true);
+        ok_assignee && ok_col && ok_label && ok_q && ok_milestone
     }
 }
 
@@ -274,7 +339,10 @@ impl Scope {
             org_id: t.org_id.clone(),
             workspace_id: t.workspace_id.clone(),
             project_id: t.project_id.clone(),
-            key: t.project_id.clone().unwrap_or_else(|| t.workspace_id.clone()),
+            key: t
+                .project_id
+                .clone()
+                .unwrap_or_else(|| t.workspace_id.clone()),
         }
     }
 }
@@ -282,12 +350,26 @@ impl Scope {
 fn resolve(tx: &mut dyn Tx, s: &ScopeRef) -> MiniResult<Scope> {
     match s {
         ScopeRef::Workspace(id) => {
-            let w = tx.workspace_by_id(id)?.ok_or_else(|| MiniError::not_found("Workspace not found."))?;
-            Ok(Scope { org_id: w.org_id, key: w.id.clone(), workspace_id: w.id, project_id: None })
+            let w = tx
+                .workspace_by_id(id)?
+                .ok_or_else(|| MiniError::not_found("Workspace not found."))?;
+            Ok(Scope {
+                org_id: w.org_id,
+                key: w.id.clone(),
+                workspace_id: w.id,
+                project_id: None,
+            })
         }
         ScopeRef::Project(id) => {
-            let p = tx.project_by_id(id)?.ok_or_else(|| MiniError::not_found("Project not found."))?;
-            Ok(Scope { org_id: p.org_id, workspace_id: p.workspace_id, key: p.id.clone(), project_id: Some(p.id) })
+            let p = tx
+                .project_by_id(id)?
+                .ok_or_else(|| MiniError::not_found("Project not found."))?;
+            Ok(Scope {
+                org_id: p.org_id,
+                workspace_id: p.workspace_id,
+                key: p.id.clone(),
+                project_id: Some(p.id),
+            })
         }
     }
 }
@@ -297,11 +379,38 @@ fn require(tx: &mut dyn Tx, user: &User, p: Perm, sc: &Scope) -> MiniResult<()> 
 }
 
 fn can_manage_workspace(tx: &mut dyn Tx, user: &User, sc: &Scope) -> MiniResult<bool> {
-    perm::can(tx, user, Perm::ManageWorkspace, &Target::Workspace(sc.workspace_id.clone()))
+    perm::can(
+        tx,
+        user,
+        Perm::ManageWorkspace,
+        &Target::Workspace(sc.workspace_id.clone()),
+    )
 }
 
 fn find_task(tx: &mut dyn Tx, id: &str) -> MiniResult<TaskRow> {
-    tx.task_by_id(id)?.ok_or_else(|| MiniError::not_found("Task not found."))
+    tx.task_by_id(id)?
+        .ok_or_else(|| MiniError::not_found("Task not found."))
+}
+
+fn validate_milestone(
+    tx: &mut dyn Tx,
+    sc: &Scope,
+    id: Option<String>,
+) -> MiniResult<Option<String>> {
+    let Some(id) = id.filter(|id| !id.trim().is_empty()) else {
+        return Ok(None);
+    };
+    let milestone = tx
+        .milestone_by_id(&id)?
+        .ok_or_else(|| MiniError::invalid("That milestone does not exist."))?;
+    let scope_matches = milestone.workspace_id == sc.workspace_id
+        && (milestone.project_id.is_none() || milestone.project_id == sc.project_id);
+    if !scope_matches {
+        return Err(MiniError::invalid(
+            "The milestone must belong to this workspace or project.",
+        ));
+    }
+    Ok(Some(id))
 }
 
 // ---------------------------------------------------------------- boards
@@ -312,7 +421,8 @@ fn board_id_for(key: &str) -> String {
 
 /// The stored board (or a default one nobody has written to yet) with the columns its setup resolves to.
 fn board_with_config(tx: &mut dyn Tx, sc: &Scope) -> MiniResult<(Board, BoardConfig)> {
-    let cfg = boardcfg::load_board_config(tx, &sc.org_id, &sc.workspace_id, sc.project_id.as_deref())?;
+    let cfg =
+        boardcfg::load_board_config(tx, &sc.org_id, &sc.workspace_id, sc.project_id.as_deref())?;
     if let Some(mut b) = tx.board_by_key(&sc.key)? {
         b.columns = cfg.columns.clone();
         return Ok((b, cfg));
@@ -378,16 +488,32 @@ fn people(tx: &mut dyn Tx, sc: &Scope) -> MiniResult<Vec<Value>> {
         }
         out.push(json!({"id": u.id, "name": u.name, "email": u.email, "role": m.role}));
     }
-    out.sort_by(|a, b| a["name"].as_str().map(str::to_lowercase).cmp(&b["name"].as_str().map(str::to_lowercase)));
+    out.sort_by(|a, b| {
+        a["name"]
+            .as_str()
+            .map(str::to_lowercase)
+            .cmp(&b["name"].as_str().map(str::to_lowercase))
+    });
     Ok(out)
 }
 
-pub fn get_board(tx: &mut dyn Tx, user: &User, scope: &ScopeRef, f: &TaskFilter) -> MiniResult<Value> {
+pub fn get_board(
+    tx: &mut dyn Tx,
+    user: &User,
+    scope: &ScopeRef,
+    f: &TaskFilter,
+) -> MiniResult<Value> {
     let sc = resolve(tx, scope)?;
     require(tx, user, Perm::ReadTasks, &sc)?;
     let (board, cfg) = board_with_config(tx, &sc)?;
     let assignee = f.assignee()?;
-    let field_filter = f.field.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(FieldFilter::parse).transpose()?;
+    let field_filter = f
+        .field
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(FieldFilter::parse)
+        .transpose()?;
     let mut rows: Vec<TaskRow> = Vec::new();
     for t in tx.tasks_for_board(&board.id)? {
         if !f.matches(&t, &user.id, &assignee) {
@@ -401,11 +527,21 @@ pub fn get_board(tx: &mut dyn Tx, user: &User, scope: &ScopeRef, f: &TaskFilter)
         rows.push(t);
     }
     sort_rows(&mut rows, &board.columns);
-    let counts: HashMap<String, i64> = tx.task_comment_counts(Some(&board.id), None)?.into_iter().collect();
+    let counts: HashMap<String, i64> = tx
+        .task_comment_counts(Some(&board.id), None)?
+        .into_iter()
+        .collect();
     let mut names = Names::default();
     let mut tasks = Vec::with_capacity(rows.len());
     for t in &rows {
-        tasks.push(task_json(tx, &mut names, t, counts.get(&t.id).copied().unwrap_or(0), &cfg.fields)?);
+        tasks.push(task_json(
+            tx,
+            user,
+            &mut names,
+            t,
+            counts.get(&t.id).copied().unwrap_or(0),
+            &cfg.fields,
+        )?);
     }
     let can_write = perm::can(tx, user, Perm::WriteTasks, &sc.target())?;
     let can_manage = can_manage_workspace(tx, user, &sc)?;
@@ -429,19 +565,32 @@ pub fn get_board(tx: &mut dyn Tx, user: &User, scope: &ScopeRef, f: &TaskFilter)
 /// board; project managers and workspace admins for a project board. The columns are saved at the board's own
 /// level of the Team board setup (see [`crate::appconfig`]); `PUT …/apps/dev.mini.teamboard/config` does the same
 /// for columns, fields and the rest.
-pub fn put_columns(tx: &mut dyn Tx, user: &User, scope: &ScopeRef, input: ColumnsIn) -> MiniResult<Value> {
+pub fn put_columns(
+    tx: &mut dyn Tx,
+    user: &User,
+    scope: &ScopeRef,
+    input: ColumnsIn,
+) -> MiniResult<Value> {
     let sc = resolve(tx, scope)?;
-    let needed = if sc.project_id.is_some() { Perm::ManageProject } else { Perm::ManageWorkspace };
+    let needed = if sc.project_id.is_some() {
+        Perm::ManageProject
+    } else {
+        Perm::ManageWorkspace
+    };
     require(tx, user, needed, &sc)?;
     if input.columns.is_empty() || input.columns.len() > MAX_COLUMNS {
-        return Err(MiniError::invalid(format!("A board has 1–{MAX_COLUMNS} columns.")));
+        return Err(MiniError::invalid(format!(
+            "A board has 1–{MAX_COLUMNS} columns."
+        )));
     }
     let (board, _) = ensure_board(tx, &sc)?;
     let mut next: Vec<Column> = Vec::new();
     for c in &input.columns {
         let name = clean_short(&c.name, 40, "Column name")?;
         if next.iter().any(|x| x.name.eq_ignore_ascii_case(&name)) {
-            return Err(MiniError::invalid(format!("There are two columns called '{name}'.")));
+            return Err(MiniError::invalid(format!(
+                "There are two columns called '{name}'."
+            )));
         }
         let id = match c.id.as_deref().filter(|i| !i.is_empty()) {
             Some(id) => {
@@ -473,15 +622,35 @@ pub fn put_columns(tx: &mut dyn Tx, user: &User, scope: &ScopeRef, input: Column
     let (changed, _) = appconfig::write_level(tx, user, &schema, &scope_ids, level, patch, true)?;
     let (board, cfg) = board_with_config(tx, &sc)?;
     if !changed.is_empty() {
-        audit(tx, &board.org_id, user, None, "board.columns", "board", &board.id, json!({"columns": cfg.columns.iter().map(|c| c.name.clone()).collect::<Vec<_>>(), "workspaceId": board.workspace_id, "projectId": board.project_id}))?;
+        audit(
+            tx,
+            &board.org_id,
+            user,
+            None,
+            "board.columns",
+            "board",
+            &board.id,
+            json!({"columns": cfg.columns.iter().map(|c| c.name.clone()).collect::<Vec<_>>(), "workspaceId": board.workspace_id, "projectId": board.project_id}),
+        )?;
     }
     Ok(json!({"board": board_json(tx, &board, &cfg)?}))
 }
 
 /// The level of the Team board setup a board writes to: the project's for a project board, else the workspace's.
 fn board_level(sc: &Scope) -> (Level, ScopeIds) {
-    let ids = ScopeIds { org_id: sc.org_id.clone(), workspace_id: Some(sc.workspace_id.clone()), project_id: sc.project_id.clone() };
-    (if sc.project_id.is_some() { Level::Project } else { Level::Workspace }, ids)
+    let ids = ScopeIds {
+        org_id: sc.org_id.clone(),
+        workspace_id: Some(sc.workspace_id.clone()),
+        project_id: sc.project_id.clone(),
+    };
+    (
+        if sc.project_id.is_some() {
+            Level::Project
+        } else {
+            Level::Workspace
+        },
+        ids,
+    )
 }
 
 // ---------------------------------------------------------------- tasks
@@ -501,7 +670,14 @@ fn apply_fields(
     let mut changed: Vec<String> = Vec::new();
     if creating {
         for d in defs {
-            if let (Some(def), false) = (&d.default, input.keys().any(|k| boardcfg::find_field(defs, k).map(|x| x.id == d.id).unwrap_or(false))) {
+            if let (Some(def), false) = (
+                &d.default,
+                input.keys().any(|k| {
+                    boardcfg::find_field(defs, k)
+                        .map(|x| x.id == d.id)
+                        .unwrap_or(false)
+                }),
+            ) {
                 next.insert(d.id.clone(), def.clone());
                 changed.push(d.id.clone());
             }
@@ -512,11 +688,20 @@ fn apply_fields(
             let names: Vec<&str> = defs.iter().map(|d| d.name.as_str()).collect();
             MiniError::invalid(format!(
                 "This board has no field '{key}'.{}",
-                if names.is_empty() { " Fields are set up by an admin in the board settings.".to_string() } else { format!(" Fields: {}.", names.join(", ")) }
+                if names.is_empty() {
+                    " Fields are set up by an admin in the board settings.".to_string()
+                } else {
+                    format!(" Fields: {}.", names.join(", "))
+                }
             ))
         })?;
         let value = match boardcfg::check_value(def, &raw)? {
-            Some(v) if def.kind == FieldKind::Person => Some(json!(resolve_person(tx, sc, def, v.as_str().unwrap_or(""))?)),
+            Some(v) if def.kind == FieldKind::Person => Some(json!(resolve_person(
+                tx,
+                sc,
+                def,
+                v.as_str().unwrap_or("")
+            )?)),
             other => other,
         };
         match value {
@@ -540,7 +725,11 @@ fn apply_fields(
     }
     if creating {
         for d in defs.iter().filter(|d| d.required && !d.hidden) {
-            if next.get(&d.id).and_then(|v| boardcfg::coerce_stored(d, v)).is_none() {
+            if next
+                .get(&d.id)
+                .and_then(|v| boardcfg::coerce_stored(d, v))
+                .is_none()
+            {
                 return Err(MiniError::invalid(format!("{} is required.", d.name)));
             }
         }
@@ -549,10 +738,23 @@ fn apply_fields(
 }
 
 /// A person field holds a user id. Accepts an id, an email or a name of someone who can work on the board.
-fn resolve_person(tx: &mut dyn Tx, sc: &Scope, def: &FieldDef, written: &str) -> MiniResult<String> {
-    let nobody = || MiniError::invalid(format!("{}: '{written}' is not a member of this board.", def.name));
+fn resolve_person(
+    tx: &mut dyn Tx,
+    sc: &Scope,
+    def: &FieldDef,
+    written: &str,
+) -> MiniResult<String> {
+    let nobody = || {
+        MiniError::invalid(format!(
+            "{}: '{written}' is not a member of this board.",
+            def.name
+        ))
+    };
     if let Some(u) = tx.user_by_id(written)? {
-        let active = tx.org_member(&sc.org_id, &u.id)?.map(|m| m.status == MemberStatus::Active).unwrap_or(false);
+        let active = tx
+            .org_member(&sc.org_id, &u.id)?
+            .map(|m| m.status == MemberStatus::Active)
+            .unwrap_or(false);
         if active && perm::can(tx, &u, Perm::WriteTasks, &sc.target())? {
             return Ok(u.id);
         }
@@ -561,37 +763,72 @@ fn resolve_person(tx: &mut dyn Tx, sc: &Scope, def: &FieldDef, written: &str) ->
     let w = written.trim().to_lowercase();
     let mut found: Vec<String> = Vec::new();
     for p in people(tx, sc)? {
-        if p["email"].as_str().map(|e| e.to_lowercase() == w).unwrap_or(false) || p["name"].as_str().map(|n| n.to_lowercase() == w).unwrap_or(false) {
+        if p["email"]
+            .as_str()
+            .map(|e| e.to_lowercase() == w)
+            .unwrap_or(false)
+            || p["name"]
+                .as_str()
+                .map(|n| n.to_lowercase() == w)
+                .unwrap_or(false)
+        {
             found.push(p["id"].as_str().unwrap_or_default().to_string());
         }
     }
     match found.len() {
         1 => Ok(found.remove(0)),
         0 => Err(nobody()),
-        _ => Err(MiniError::invalid(format!("{}: more than one person is called '{written}'. Use an email address.", def.name))),
+        _ => Err(MiniError::invalid(format!(
+            "{}: more than one person is called '{written}'. Use an email address.",
+            def.name
+        ))),
     }
 }
 
-pub fn create_task(tx: &mut dyn Tx, user: &User, scope: &ScopeRef, input: TaskIn) -> MiniResult<Value> {
+pub fn create_task(
+    tx: &mut dyn Tx,
+    user: &User,
+    scope: &ScopeRef,
+    input: TaskIn,
+) -> MiniResult<Value> {
     let sc = resolve(tx, scope)?;
     require(tx, user, Perm::WriteTasks, &sc)?;
     let title = clean_title(&input.title)?;
     let notes = clean_notes(input.notes.as_deref().unwrap_or(""))?;
+    let milestone_id = validate_milestone(tx, &sc, input.milestone_id)?;
     let (board, cfg) = ensure_board(tx, &sc)?;
     let column = match input.column.as_deref().filter(|c| !c.is_empty()) {
         Some(c) => valid_column(&board, c)?,
-        None => board.columns.first().map(|c| c.id.clone()).ok_or_else(|| MiniError::internal("board without columns"))?,
+        None => board
+            .columns
+            .first()
+            .map(|c| c.id.clone())
+            .ok_or_else(|| MiniError::internal("board without columns"))?,
     };
     let (assignee_kind, assignee_id) = validate_assignee(tx, &sc, input.assignee)?;
     let due = input.due.as_deref().map(clean_due).transpose()?.flatten();
     let labels = clean_labels(input.labels.unwrap_or_default())?;
     let via = clean_via(input.via.as_deref())?;
-    let (fields, _) = apply_fields(tx, &sc, &cfg.fields, &Map::new(), input.fields.unwrap_or_default(), true)?;
+    let (fields, _) = apply_fields(
+        tx,
+        &sc,
+        &cfg.fields,
+        &Map::new(),
+        input.fields.unwrap_or_default(),
+        true,
+    )?;
     let existing = tx.tasks_for_board(&board.id)?;
     if existing.len() >= MAX_TASKS_PER_BOARD {
-        return Err(conflict(format!("This board is full ({MAX_TASKS_PER_BOARD} tasks). Delete finished tasks first.")));
+        return Err(conflict(format!(
+            "This board is full ({MAX_TASKS_PER_BOARD} tasks). Delete finished tasks first."
+        )));
     }
-    let position = existing.iter().filter(|t| t.column_id == column).map(|t| t.position + 1).max().unwrap_or(0);
+    let position = existing
+        .iter()
+        .filter(|t| t.column_id == column)
+        .map(|t| t.position + 1)
+        .max()
+        .unwrap_or(0);
     let now = now_ms();
     let t = TaskRow {
         id: new_id("tsk"),
@@ -606,6 +843,7 @@ pub fn create_task(tx: &mut dyn Tx, user: &User, scope: &ScopeRef, input: TaskIn
         assignee_kind,
         assignee_id,
         due,
+        milestone_id,
         labels,
         created_by: user.id.clone(),
         via,
@@ -620,20 +858,32 @@ pub fn create_task(tx: &mut dyn Tx, user: &User, scope: &ScopeRef, input: TaskIn
         "assignee": assignee_label(tx, &t)?,
         "fields": boardcfg::values_out(&cfg.fields, &t.fields),
     });
-    audit(tx, &t.org_id, user, t.via.as_deref(), "task.create", "task", &t.id, detail)?;
+    audit(
+        tx,
+        &t.org_id,
+        user,
+        t.via.as_deref(),
+        "task.create",
+        "task",
+        &t.id,
+        detail,
+    )?;
     let mut names = Names::default();
-    Ok(json!({"task": task_json(tx, &mut names, &t, 0, &cfg.fields)?}))
+    Ok(json!({"task": task_json(tx, user, &mut names, &t, 0, &cfg.fields)?}))
 }
 
 pub fn get_task(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
     let t = find_task(tx, id)?;
     let sc = Scope::of_task(&t);
     require(tx, user, Perm::ReadTasks, &sc)?;
-    let cfg = boardcfg::load_board_config(tx, &sc.org_id, &sc.workspace_id, sc.project_id.as_deref())?;
+    let cfg =
+        boardcfg::load_board_config(tx, &sc.org_id, &sc.workspace_id, sc.project_id.as_deref())?;
     let comments = comments_json(tx, &t.id)?;
     let mut names = Names::default();
     let count = comments.len() as i64;
-    Ok(json!({"task": task_json(tx, &mut names, &t, count, &cfg.fields)?, "comments": comments}))
+    Ok(
+        json!({"task": task_json(tx, user, &mut names, &t, count, &cfg.fields)?, "comments": comments}),
+    )
 }
 
 pub fn update_task(tx: &mut dyn Tx, user: &User, id: &str, p: TaskPatch) -> MiniResult<Value> {
@@ -676,6 +926,13 @@ pub fn update_task(tx: &mut dyn Tx, user: &User, id: &str, p: TaskPatch) -> Mini
             fields.push("due".into());
         }
     }
+    if let Some(milestone_id) = p.milestone_id {
+        let milestone_id = validate_milestone(tx, &sc, milestone_id)?;
+        if milestone_id != t.milestone_id {
+            t.milestone_id = milestone_id;
+            fields.push("milestoneId".into());
+        }
+    }
     if let Some(l) = p.labels {
         let labels = clean_labels(l)?;
         if labels != t.labels {
@@ -695,6 +952,26 @@ pub fn update_task(tx: &mut dyn Tx, user: &User, id: &str, p: TaskPatch) -> Mini
         None => t.column_id.clone(),
     };
     let moved = target_column != t.column_id || p.index.is_some();
+    if target_column != t.column_id
+        && board
+            .columns
+            .first()
+            .is_some_and(|first| first.id == from_column)
+        && board
+            .columns
+            .first()
+            .is_some_and(|first| first.id != target_column)
+        && !p.force
+    {
+        let (_, blocked, blockers) = dependency_details(tx, user, &t)?;
+        if blocked {
+            return Err(MiniError::new(
+                ErrorCode::Conflict,
+                "This task is blocked by unfinished dependencies.",
+            )
+            .with_detail(json!({"reason": "blocked_by_dependencies", "blockers": blockers})));
+        }
+    }
     if target_column != t.column_id {
         fields.push("column".into());
     } else if p.index.is_some() {
@@ -713,24 +990,189 @@ pub fn update_task(tx: &mut dyn Tx, user: &User, id: &str, p: TaskPatch) -> Mini
     if !fields.is_empty() {
         let only_move = fields.iter().all(|f| f == "column" || f == "order");
         let (action, detail) = if only_move {
-            ("task.move", json!({"title": t.title, "from": column_name(&board, &from_column), "to": column_name(&board, &t.column_id), "workspaceId": t.workspace_id, "projectId": t.project_id}))
+            (
+                "task.move",
+                json!({"title": t.title, "from": column_name(&board, &from_column), "to": column_name(&board, &t.column_id), "workspaceId": t.workspace_id, "projectId": t.project_id}),
+            )
         } else {
-            ("task.update", json!({"title": t.title, "fields": fields, "from": column_name(&board, &from_column), "to": column_name(&board, &t.column_id), "workspaceId": t.workspace_id, "projectId": t.project_id}))
+            (
+                "task.update",
+                json!({"title": t.title, "fields": fields, "from": column_name(&board, &from_column), "to": column_name(&board, &t.column_id), "workspaceId": t.workspace_id, "projectId": t.project_id}),
+            )
         };
         audit(tx, &t.org_id, user, None, action, "task", &t.id, detail)?;
     }
     let t = find_task(tx, &t.id)?;
     let count = tx.task_comments(&t.id)?.len() as i64;
     let mut names = Names::default();
-    Ok(json!({"task": task_json(tx, &mut names, &t, count, &cfg.fields)?}))
+    Ok(json!({"task": task_json(tx, user, &mut names, &t, count, &cfg.fields)?}))
+}
+
+fn dependency_cycle(
+    tx: &mut dyn Tx,
+    org_id: &str,
+    task_id: &str,
+    blocker_id: &str,
+) -> MiniResult<bool> {
+    let mut graph: HashMap<String, Vec<String>> = HashMap::new();
+    for (task, dependency) in tx.task_dependency_edges(org_id)? {
+        graph.entry(task).or_default().push(dependency);
+    }
+    for edges in graph.values_mut() {
+        edges.sort();
+    }
+    let mut queue = VecDeque::from([blocker_id.to_owned()]);
+    let mut seen = HashSet::new();
+    while let Some(next) = queue.pop_front() {
+        if next == task_id {
+            return Ok(true);
+        }
+        if !seen.insert(next.clone()) {
+            continue;
+        }
+        if seen.len() > 100_000 {
+            return Err(MiniError::invalid(
+                "The dependency graph is too large to safely validate.",
+            ));
+        }
+        if let Some(edges) = graph.get(&next) {
+            for edge in edges {
+                if !seen.contains(edge) {
+                    queue.push_back(edge.clone());
+                }
+            }
+        }
+    }
+    Ok(false)
+}
+
+fn dependency_task_result(tx: &mut dyn Tx, user: &User, task: &TaskRow) -> MiniResult<Value> {
+    let scope = Scope::of_task(task);
+    let cfg = boardcfg::load_board_config(
+        tx,
+        &scope.org_id,
+        &scope.workspace_id,
+        scope.project_id.as_deref(),
+    )?;
+    let count = tx.task_comments(&task.id)?.len() as i64;
+    let mut names = Names::default();
+    Ok(json!({"task": task_json(tx, user, &mut names, task, count, &cfg.fields)?}))
+}
+
+pub fn add_dependency(
+    tx: &mut dyn Tx,
+    user: &User,
+    id: &str,
+    input: DependencyIn,
+) -> MiniResult<Value> {
+    let task = find_task(tx, id)?;
+    let task_scope = Scope::of_task(&task);
+    require(tx, user, Perm::WriteTasks, &task_scope)?;
+    if input.depends_on_task_id == task.id {
+        return Err(MiniError::invalid("A task cannot depend on itself.")
+            .with_detail(json!({"reason": "dependency_cycle"})));
+    }
+    let blocker = find_task(tx, &input.depends_on_task_id)?;
+    let blocker_scope = Scope::of_task(&blocker);
+    require(tx, user, Perm::ReadTasks, &blocker_scope)?;
+    if blocker.org_id != task.org_id {
+        return Err(MiniError::invalid(
+            "Both tasks must belong to the same organization.",
+        ));
+    }
+    if tx
+        .task_dependencies(&task.id)?
+        .iter()
+        .any(|(_, depends_on)| depends_on == &blocker.id)
+    {
+        return dependency_task_result(tx, user, &task);
+    }
+    if tx.task_dependency_count(&task.id)? >= MAX_DEPENDENCIES_PER_TASK as i64 {
+        return Err(MiniError::invalid(format!(
+            "A task can have at most {MAX_DEPENDENCIES_PER_TASK} dependencies."
+        ))
+        .with_detail(json!({"reason": "dependency_limit"})));
+    }
+    if dependency_cycle(tx, &task.org_id, &task.id, &blocker.id)? {
+        return Err(MiniError::invalid("This dependency would create a cycle.")
+            .with_detail(json!({"reason": "dependency_cycle"})));
+    }
+    tx.insert_task_dependency(&task.id, &blocker.id, &user.id, now_ms())?;
+    let mut updated = task;
+    updated.updated_at = now_ms();
+    updated.updated_by = user.id.clone();
+    tx.update_task(&updated)?;
+    audit(
+        tx,
+        &updated.org_id,
+        user,
+        None,
+        "task.dependency.add",
+        "task",
+        &updated.id,
+        json!({"dependsOnTaskId": blocker.id, "workspaceId": updated.workspace_id, "projectId": updated.project_id}),
+    )?;
+    dependency_task_result(tx, user, &updated)
+}
+
+pub fn remove_dependency(
+    tx: &mut dyn Tx,
+    user: &User,
+    id: &str,
+    dependency_id: &str,
+) -> MiniResult<Value> {
+    let mut task = find_task(tx, id)?;
+    let task_scope = Scope::of_task(&task);
+    require(tx, user, Perm::WriteTasks, &task_scope)?;
+    let blocker = find_task(tx, dependency_id)?;
+    require(tx, user, Perm::ReadTasks, &Scope::of_task(&blocker))?;
+    if task.org_id != blocker.org_id {
+        return Err(MiniError::not_found("Dependency not found."));
+    }
+    if !tx
+        .task_dependencies(&task.id)?
+        .iter()
+        .any(|(_, depends_on)| depends_on == dependency_id)
+    {
+        return Err(MiniError::not_found("Dependency not found."));
+    }
+    tx.delete_task_dependency(&task.id, dependency_id)?;
+    task.updated_at = now_ms();
+    task.updated_by = user.id.clone();
+    tx.update_task(&task)?;
+    audit(
+        tx,
+        &task.org_id,
+        user,
+        None,
+        "task.dependency.remove",
+        "task",
+        &task.id,
+        json!({"dependsOnTaskId": blocker.id, "workspaceId": task.workspace_id, "projectId": task.project_id}),
+    )?;
+    dependency_task_result(tx, user, &task)
 }
 
 /// Moves every task of `from` to the end of `to` on one board (a template dropped a column), keeping their order.
-pub(crate) fn move_column_tasks(tx: &mut dyn Tx, board_id: &str, from: &str, to: &str) -> MiniResult<()> {
+pub(crate) fn move_column_tasks(
+    tx: &mut dyn Tx,
+    board_id: &str,
+    from: &str,
+    to: &str,
+) -> MiniResult<()> {
     let rows = tx.tasks_for_board(board_id)?;
-    let mut next = rows.iter().filter(|t| t.column_id == to).map(|t| t.position + 1).max().unwrap_or(0);
+    let mut next = rows
+        .iter()
+        .filter(|t| t.column_id == to)
+        .map(|t| t.position + 1)
+        .max()
+        .unwrap_or(0);
     let mut moving: Vec<&TaskRow> = rows.iter().filter(|t| t.column_id == from).collect();
-    moving.sort_by(|a, b| a.position.cmp(&b.position).then(a.created_at.cmp(&b.created_at)));
+    moving.sort_by(|a, b| {
+        a.position
+            .cmp(&b.position)
+            .then(a.created_at.cmp(&b.created_at))
+    });
     for t in moving {
         tx.set_task_position(&t.id, to, next)?;
         next += 1;
@@ -739,7 +1181,17 @@ pub(crate) fn move_column_tasks(tx: &mut dyn Tx, board_id: &str, from: &str, to:
 }
 
 pub fn move_task(tx: &mut dyn Tx, user: &User, id: &str, m: MoveIn) -> MiniResult<Value> {
-    update_task(tx, user, id, TaskPatch { column: Some(m.column), index: m.index, ..Default::default() })
+    update_task(
+        tx,
+        user,
+        id,
+        TaskPatch {
+            column: Some(m.column),
+            index: m.index,
+            force: m.force,
+            ..Default::default()
+        },
+    )
 }
 
 /// Creator or workspace admin (org owners/admins included), and never a guest.
@@ -748,12 +1200,23 @@ pub fn delete_task(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> 
     let sc = Scope::of_task(&t);
     require(tx, user, Perm::WriteTasks, &sc)?;
     if t.created_by != user.id && !can_manage_workspace(tx, user, &sc)? {
-        return Err(MiniError::forbidden("Only the person who created this task or a workspace admin can delete it."));
+        return Err(MiniError::forbidden(
+            "Only the person who created this task or a workspace admin can delete it.",
+        ));
     }
     let board = board_or_default(tx, &sc)?;
     tx.delete_task(&t.id)?;
     compact(tx, &board, &t.column_id)?;
-    audit(tx, &t.org_id, user, None, "task.delete", "task", &t.id, json!({"title": t.title, "column": column_name(&board, &t.column_id), "createdBy": t.created_by, "workspaceId": t.workspace_id, "projectId": t.project_id}))?;
+    audit(
+        tx,
+        &t.org_id,
+        user,
+        None,
+        "task.delete",
+        "task",
+        &t.id,
+        json!({"title": t.title, "column": column_name(&board, &t.column_id), "createdBy": t.created_by, "workspaceId": t.workspace_id, "projectId": t.project_id}),
+    )?;
     Ok(json!({"ok": true}))
 }
 
@@ -768,12 +1231,30 @@ pub fn add_comment(tx: &mut dyn Tx, user: &User, id: &str, input: CommentIn) -> 
     require(tx, user, Perm::WriteTasks, &Scope::of_task(&t))?;
     let body = input.body.trim().to_string();
     if body.is_empty() || body.chars().count() > MAX_COMMENT {
-        return Err(MiniError::invalid(format!("A comment is 1–{MAX_COMMENT} characters.")));
+        return Err(MiniError::invalid(format!(
+            "A comment is 1–{MAX_COMMENT} characters."
+        )));
     }
     let via = clean_via(input.via.as_deref())?;
-    let c = TaskComment { id: new_id("tcm"), task_id: t.id.clone(), author_id: user.id.clone(), via, body, created_at: now_ms() };
+    let c = TaskComment {
+        id: new_id("tcm"),
+        task_id: t.id.clone(),
+        author_id: user.id.clone(),
+        via,
+        body,
+        created_at: now_ms(),
+    };
     tx.insert_task_comment(&c)?;
-    audit(tx, &t.org_id, user, c.via.as_deref(), "task.comment", "task", &t.id, json!({"title": t.title, "commentId": c.id, "workspaceId": t.workspace_id, "projectId": t.project_id}))?;
+    audit(
+        tx,
+        &t.org_id,
+        user,
+        c.via.as_deref(),
+        "task.comment",
+        "task",
+        &t.id,
+        json!({"title": t.title, "commentId": c.id, "workspaceId": t.workspace_id, "projectId": t.project_id}),
+    )?;
     let mut names = Names::default();
     Ok(json!({"comment": comment_json(tx, &mut names, &c)?}))
 }
@@ -789,8 +1270,14 @@ pub fn org_tasks(tx: &mut dyn Tx, user: &User, org: &str, f: &TaskFilter) -> Min
         Some(AssigneeFilter::Agent(n)) => Some(("agent".into(), n.clone())),
         _ => None,
     };
-    let rows = tx.tasks_for_org(&org.id, sql_filter.as_ref().map(|(k, i)| (k.as_str(), i.as_str())))?;
-    let counts: HashMap<String, i64> = tx.task_comment_counts(None, Some(&org.id))?.into_iter().collect();
+    let rows = tx.tasks_for_org(
+        &org.id,
+        sql_filter.as_ref().map(|(k, i)| (k.as_str(), i.as_str())),
+    )?;
+    let counts: HashMap<String, i64> = tx
+        .task_comment_counts(None, Some(&org.id))?
+        .into_iter()
+        .collect();
     let mut readable: HashMap<String, bool> = HashMap::new();
     let mut boards: HashMap<String, (Board, BoardConfig)> = HashMap::new();
     let mut names = Names::default();
@@ -815,10 +1302,24 @@ pub fn org_tasks(tx: &mut dyn Tx, user: &User, org: &str, f: &TaskFilter) -> Min
             boards.insert(t.board_id.clone(), b);
         }
         let (board, cfg) = &boards[&t.board_id];
-        let col_idx = board.columns.iter().position(|c| c.id == t.column_id).unwrap_or(usize::MAX);
-        let mut v = task_json(tx, &mut names, t, counts.get(&t.id).copied().unwrap_or(0), &cfg.fields)?;
+        let col_idx = board
+            .columns
+            .iter()
+            .position(|c| c.id == t.column_id)
+            .unwrap_or(usize::MAX);
+        let mut v = task_json(
+            tx,
+            user,
+            &mut names,
+            t,
+            counts.get(&t.id).copied().unwrap_or(0),
+            &cfg.fields,
+        )?;
         if !ws_names.contains_key(&t.workspace_id) {
-            let n = tx.workspace_by_id(&t.workspace_id)?.map(|w| w.name).unwrap_or_default();
+            let n = tx
+                .workspace_by_id(&t.workspace_id)?
+                .map(|w| w.name)
+                .unwrap_or_default();
             ws_names.insert(t.workspace_id.clone(), n);
         }
         let project = match &t.project_id {
@@ -834,7 +1335,11 @@ pub fn org_tasks(tx: &mut dyn Tx, user: &User, org: &str, f: &TaskFilter) -> Min
         v["scope"] = json!({"workspace": {"id": t.workspace_id, "name": ws_names[&t.workspace_id]}, "project": project});
         v["columnName"] = json!(column_name(board, &t.column_id));
         // the last column of a board is its "done" column
-        v["done"] = json!(board.columns.last().map(|c| c.id == t.column_id).unwrap_or(false));
+        v["done"] = json!(board
+            .columns
+            .last()
+            .map(|c| c.id == t.column_id)
+            .unwrap_or(false));
         out.push((t.created_at, col_idx, v));
     }
     out.sort_by(|a, b| a.1.cmp(&b.1).then(b.0.cmp(&a.0)));
@@ -844,8 +1349,18 @@ pub fn org_tasks(tx: &mut dyn Tx, user: &User, org: &str, f: &TaskFilter) -> Min
 // ---------------------------------------------------------------- ordering
 
 fn sort_rows(rows: &mut [TaskRow], columns: &[Column]) {
-    let idx = |id: &str| columns.iter().position(|c| c.id == id).unwrap_or(usize::MAX);
-    rows.sort_by(|a, b| idx(&a.column_id).cmp(&idx(&b.column_id)).then(a.position.cmp(&b.position)).then(a.created_at.cmp(&b.created_at)));
+    let idx = |id: &str| {
+        columns
+            .iter()
+            .position(|c| c.id == id)
+            .unwrap_or(usize::MAX)
+    };
+    rows.sort_by(|a, b| {
+        idx(&a.column_id)
+            .cmp(&idx(&b.column_id))
+            .then(a.position.cmp(&b.position))
+            .then(a.created_at.cmp(&b.created_at))
+    });
 }
 
 /// New order of `ids` once `id` is placed at `index` (clamped; `None` = the end).
@@ -857,14 +1372,31 @@ pub fn place(ids: &[String], id: &str, index: Option<usize>) -> Vec<String> {
 }
 
 /// Puts `id` into `column` at `index` and renumbers the columns it touches 0..n.
-fn reposition(tx: &mut dyn Tx, board: &Board, id: &str, column: &str, index: Option<usize>) -> MiniResult<()> {
+fn reposition(
+    tx: &mut dyn Tx,
+    board: &Board,
+    id: &str,
+    column: &str,
+    index: Option<usize>,
+) -> MiniResult<()> {
     let mut rows = tx.tasks_for_board(&board.id)?;
     sort_rows(&mut rows, &board.columns);
-    let moving = rows.iter().find(|t| t.id == id).cloned().ok_or_else(|| MiniError::not_found("Task not found."))?;
-    let dest: Vec<String> = rows.iter().filter(|t| t.column_id == column).map(|t| t.id.clone()).collect();
+    let moving = rows
+        .iter()
+        .find(|t| t.id == id)
+        .cloned()
+        .ok_or_else(|| MiniError::not_found("Task not found."))?;
+    let dest: Vec<String> = rows
+        .iter()
+        .filter(|t| t.column_id == column)
+        .map(|t| t.id.clone())
+        .collect();
     for (i, tid) in place(&dest, id, index).iter().enumerate() {
         let cur = rows.iter().find(|t| &t.id == tid);
-        if cur.map(|t| t.position != i as i64 || t.column_id != column).unwrap_or(true) {
+        if cur
+            .map(|t| t.position != i as i64 || t.column_id != column)
+            .unwrap_or(true)
+        {
             tx.set_task_position(tid, column, i as i64)?;
         }
     }
@@ -876,8 +1408,16 @@ fn reposition(tx: &mut dyn Tx, board: &Board, id: &str, column: &str, index: Opt
 
 /// Renumbers a column 0..n after a task left it.
 fn compact(tx: &mut dyn Tx, board: &Board, column: &str) -> MiniResult<()> {
-    let mut rows: Vec<TaskRow> = tx.tasks_for_board(&board.id)?.into_iter().filter(|t| t.column_id == column).collect();
-    rows.sort_by(|a, b| a.position.cmp(&b.position).then(a.created_at.cmp(&b.created_at)));
+    let mut rows: Vec<TaskRow> = tx
+        .tasks_for_board(&board.id)?
+        .into_iter()
+        .filter(|t| t.column_id == column)
+        .collect();
+    rows.sort_by(|a, b| {
+        a.position
+            .cmp(&b.position)
+            .then(a.created_at.cmp(&b.created_at))
+    });
     for (i, t) in rows.iter().enumerate() {
         if t.position != i as i64 {
             tx.set_task_position(&t.id, column, i as i64)?;
@@ -891,7 +1431,9 @@ fn compact(tx: &mut dyn Tx, board: &Board, column: &str) -> MiniResult<()> {
 fn clean_short(s: &str, max: usize, what: &str) -> MiniResult<String> {
     let s = s.trim();
     if s.is_empty() || s.chars().count() > max || s.chars().any(|c| c.is_control()) {
-        return Err(MiniError::invalid(format!("{what} must be 1–{max} characters.")));
+        return Err(MiniError::invalid(format!(
+            "{what} must be 1–{max} characters."
+        )));
     }
     Ok(s.to_string())
 }
@@ -902,8 +1444,13 @@ pub fn clean_title(s: &str) -> MiniResult<String> {
 
 fn clean_notes(s: &str) -> MiniResult<String> {
     let s = s.trim_end();
-    if s.chars().count() > MAX_NOTES || s.chars().any(|c| c.is_control() && c != '\n' && c != '\t' && c != '\r') {
-        return Err(MiniError::invalid(format!("Notes can be up to {MAX_NOTES} characters.")));
+    if s.chars().count() > MAX_NOTES
+        || s.chars()
+            .any(|c| c.is_control() && c != '\n' && c != '\t' && c != '\r')
+    {
+        return Err(MiniError::invalid(format!(
+            "Notes can be up to {MAX_NOTES} characters."
+        )));
     }
     Ok(s.to_string())
 }
@@ -917,7 +1464,9 @@ pub fn clean_labels(labels: Vec<String>) -> MiniResult<Vec<String>> {
         }
     }
     if out.len() > MAX_LABELS {
-        return Err(MiniError::invalid(format!("A task can have up to {MAX_LABELS} labels.")));
+        return Err(MiniError::invalid(format!(
+            "A task can have up to {MAX_LABELS} labels."
+        )));
     }
     Ok(out)
 }
@@ -951,10 +1500,21 @@ pub fn clean_due(s: &str) -> MiniResult<Option<String>> {
     }
     let bad = || MiniError::invalid("A due date looks like 2026-11-30.");
     let b = s.as_bytes();
-    if b.len() != 10 || b[4] != b'-' || b[7] != b'-' || !s.chars().enumerate().all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit()) {
+    if b.len() != 10
+        || b[4] != b'-'
+        || b[7] != b'-'
+        || !s
+            .chars()
+            .enumerate()
+            .all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit())
+    {
         return Err(bad());
     }
-    let (y, m, d): (i64, i64, i64) = (s[0..4].parse().map_err(|_| bad())?, s[5..7].parse().map_err(|_| bad())?, s[8..10].parse().map_err(|_| bad())?);
+    let (y, m, d): (i64, i64, i64) = (
+        s[0..4].parse().map_err(|_| bad())?,
+        s[5..7].parse().map_err(|_| bad())?,
+        s[8..10].parse().map_err(|_| bad())?,
+    );
     if !(1970..=2200).contains(&y) || !(1..=12).contains(&m) || d < 1 || d > days_in_month(y, m) {
         return Err(bad());
     }
@@ -981,23 +1541,53 @@ fn valid_column(board: &Board, id: &str) -> MiniResult<String> {
         .iter()
         .find(|c| c.id == id)
         .map(|c| c.id.clone())
-        .ok_or_else(|| MiniError::invalid(format!("This board has no column '{id}'. Columns: {}.", board.columns.iter().map(|c| c.id.as_str()).collect::<Vec<_>>().join(", "))))
+        .ok_or_else(|| {
+            MiniError::invalid(format!(
+                "This board has no column '{id}'. Columns: {}.",
+                board
+                    .columns
+                    .iter()
+                    .map(|c| c.id.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ))
+        })
 }
 
 fn column_name(board: &Board, id: &str) -> String {
-    board.columns.iter().find(|c| c.id == id).map(|c| c.name.clone()).unwrap_or_else(|| id.to_string())
+    board
+        .columns
+        .iter()
+        .find(|c| c.id == id)
+        .map(|c| c.name.clone())
+        .unwrap_or_else(|| id.to_string())
 }
 
 /// A person must be an active member who can work on the board; an agent is just a name.
-fn validate_assignee(tx: &mut dyn Tx, sc: &Scope, a: Option<AssigneeIn>) -> MiniResult<(Option<String>, Option<String>)> {
+fn validate_assignee(
+    tx: &mut dyn Tx,
+    sc: &Scope,
+    a: Option<AssigneeIn>,
+) -> MiniResult<(Option<String>, Option<String>)> {
     match a {
         None => Ok((None, None)),
-        Some(AssigneeIn::Agent { name }) => Ok((Some("agent".into()), Some(clean_short(&name, 60, "The agent name")?))),
+        Some(AssigneeIn::Agent { name }) => Ok((
+            Some("agent".into()),
+            Some(clean_short(&name, 60, "The agent name")?),
+        )),
         Some(AssigneeIn::User { id }) => {
-            let u = tx.user_by_id(&id)?.ok_or_else(|| MiniError::invalid("That person does not exist."))?;
-            let active = tx.org_member(&sc.org_id, &u.id)?.map(|m| m.status == MemberStatus::Active).unwrap_or(false);
+            let u = tx
+                .user_by_id(&id)?
+                .ok_or_else(|| MiniError::invalid("That person does not exist."))?;
+            let active = tx
+                .org_member(&sc.org_id, &u.id)?
+                .map(|m| m.status == MemberStatus::Active)
+                .unwrap_or(false);
             if !active || !perm::can(tx, &u, Perm::WriteTasks, &sc.target())? {
-                return Err(MiniError::invalid(format!("{} cannot work on this board: they are not a member of it.", u.name)));
+                return Err(MiniError::invalid(format!(
+                    "{} cannot work on this board: they are not a member of it.",
+                    u.name
+                )));
             }
             Ok((Some("user".into()), Some(u.id)))
         }
@@ -1023,14 +1613,16 @@ impl Names {
 }
 
 fn assignee_json(tx: &mut dyn Tx, names: &mut Names, t: &TaskRow) -> MiniResult<Value> {
-    Ok(match (t.assignee_kind.as_deref(), t.assignee_id.as_deref()) {
-        (Some("user"), Some(id)) => {
-            let u = names.user(tx, id)?;
-            json!({"kind": "user", "id": id, "name": u["name"], "email": u["email"]})
-        }
-        (Some("agent"), Some(name)) => json!({"kind": "agent", "name": name}),
-        _ => Value::Null,
-    })
+    Ok(
+        match (t.assignee_kind.as_deref(), t.assignee_id.as_deref()) {
+            (Some("user"), Some(id)) => {
+                let u = names.user(tx, id)?;
+                json!({"kind": "user", "id": id, "name": u["name"], "email": u["email"]})
+            }
+            (Some("agent"), Some(name)) => json!({"kind": "agent", "name": name}),
+            _ => Value::Null,
+        },
+    )
 }
 
 fn assignee_label(tx: &mut dyn Tx, t: &TaskRow) -> MiniResult<Value> {
@@ -1038,9 +1630,59 @@ fn assignee_label(tx: &mut dyn Tx, t: &TaskRow) -> MiniResult<Value> {
     assignee_json(tx, &mut names, t)
 }
 
-fn task_json(tx: &mut dyn Tx, names: &mut Names, t: &TaskRow, comments: i64, defs: &[FieldDef]) -> MiniResult<Value> {
+fn dependency_details(
+    tx: &mut dyn Tx,
+    user: &User,
+    task: &TaskRow,
+) -> MiniResult<(Vec<Value>, bool, Vec<Value>)> {
+    let mut visible = Vec::new();
+    let mut blockers = Vec::new();
+    let mut blocked = false;
+    let mut last_columns: HashMap<String, String> = HashMap::new();
+    for (_, blocker_id) in tx.task_dependencies(&task.id)? {
+        let Some(blocker) = tx.task_by_id(&blocker_id)? else {
+            continue;
+        };
+        let last = if let Some(last) = last_columns.get(&blocker.board_id) {
+            last.clone()
+        } else {
+            let cfg = boardcfg::load_board_config(
+                tx,
+                &blocker.org_id,
+                &blocker.workspace_id,
+                blocker.project_id.as_deref(),
+            )?;
+            let last = cfg.columns.last().map(|c| c.id.clone()).unwrap_or_default();
+            last_columns.insert(blocker.board_id.clone(), last.clone());
+            last
+        };
+        let done = !last.is_empty() && blocker.column_id == last;
+        if !done {
+            blocked = true;
+        }
+        let sc = Scope::of_task(&blocker);
+        if perm::can(tx, user, Perm::ReadTasks, &sc.target())? {
+            let value = json!({"id": blocker.id, "title": blocker.title, "done": done});
+            visible.push(value.clone());
+            if !done {
+                blockers.push(json!({"id": blocker.id, "title": blocker.title}));
+            }
+        }
+    }
+    Ok((visible, blocked, blockers))
+}
+
+fn task_json(
+    tx: &mut dyn Tx,
+    user: &User,
+    names: &mut Names,
+    t: &TaskRow,
+    comments: i64,
+    defs: &[FieldDef],
+) -> MiniResult<Value> {
     let created_by = names.user(tx, &t.created_by)?;
     let assignee = assignee_json(tx, names, t)?;
+    let (blocked_by, blocked, _) = dependency_details(tx, user, t)?;
     Ok(json!({
         "id": t.id,
         "boardId": t.board_id,
@@ -1053,6 +1695,7 @@ fn task_json(tx: &mut dyn Tx, names: &mut Names, t: &TaskRow, comments: i64, def
         "order": t.position,
         "assignee": assignee,
         "due": t.due,
+        "milestoneId": t.milestone_id,
         "labels": t.labels,
         "fields": boardcfg::values_out(defs, &t.fields),
         "createdBy": {"id": created_by["id"], "name": created_by["name"]},
@@ -1060,12 +1703,16 @@ fn task_json(tx: &mut dyn Tx, names: &mut Names, t: &TaskRow, comments: i64, def
         "createdAt": t.created_at,
         "updatedAt": t.updated_at,
         "commentCount": comments,
+        "blockedBy": blocked_by,
+        "blocked": blocked,
     }))
 }
 
 fn comment_json(tx: &mut dyn Tx, names: &mut Names, c: &TaskComment) -> MiniResult<Value> {
     let a = names.user(tx, &c.author_id)?;
-    Ok(json!({"id": c.id, "taskId": c.task_id, "author": {"id": a["id"], "name": a["name"]}, "via": c.via, "body": c.body, "createdAt": c.created_at}))
+    Ok(
+        json!({"id": c.id, "taskId": c.task_id, "author": {"id": a["id"], "name": a["name"]}, "via": c.via, "body": c.body, "createdAt": c.created_at}),
+    )
 }
 
 fn comments_json(tx: &mut dyn Tx, task_id: &str) -> MiniResult<Vec<Value>> {
@@ -1080,7 +1727,16 @@ fn comments_json(tx: &mut dyn Tx, task_id: &str) -> MiniResult<Vec<Value>> {
 /// One audit row per change. `via` (an agent acting for the person) goes into the detail; the actor
 /// stays the person, who is accountable for what their agent does.
 #[allow(clippy::too_many_arguments)]
-fn audit(tx: &mut dyn Tx, org_id: &str, user: &User, via: Option<&str>, action: &str, target_kind: &str, target_id: &str, mut detail: Value) -> MiniResult<()> {
+fn audit(
+    tx: &mut dyn Tx,
+    org_id: &str,
+    user: &User,
+    via: Option<&str>,
+    action: &str,
+    target_kind: &str,
+    target_id: &str,
+    mut detail: Value,
+) -> MiniResult<()> {
     if let (Some(v), Some(o)) = (via, detail.as_object_mut()) {
         o.insert("via".into(), json!(v));
     }
@@ -1107,17 +1763,35 @@ mod tests {
 
     #[test]
     fn place_inserts_and_clamps() {
-        assert_eq!(place(&ids(&["a", "b", "c"]), "x", Some(1)), ids(&["a", "x", "b", "c"]));
-        assert_eq!(place(&ids(&["a", "b", "c"]), "x", None), ids(&["a", "b", "c", "x"]));
-        assert_eq!(place(&ids(&["a", "b", "c"]), "x", Some(99)), ids(&["a", "b", "c", "x"]));
+        assert_eq!(
+            place(&ids(&["a", "b", "c"]), "x", Some(1)),
+            ids(&["a", "x", "b", "c"])
+        );
+        assert_eq!(
+            place(&ids(&["a", "b", "c"]), "x", None),
+            ids(&["a", "b", "c", "x"])
+        );
+        assert_eq!(
+            place(&ids(&["a", "b", "c"]), "x", Some(99)),
+            ids(&["a", "b", "c", "x"])
+        );
         // moving inside the column: the task is removed first, then inserted
-        assert_eq!(place(&ids(&["a", "b", "c"]), "a", Some(2)), ids(&["b", "c", "a"]));
-        assert_eq!(place(&ids(&["a", "b", "c"]), "c", Some(0)), ids(&["c", "a", "b"]));
+        assert_eq!(
+            place(&ids(&["a", "b", "c"]), "a", Some(2)),
+            ids(&["b", "c", "a"])
+        );
+        assert_eq!(
+            place(&ids(&["a", "b", "c"]), "c", Some(0)),
+            ids(&["c", "a", "b"])
+        );
     }
 
     #[test]
     fn due_dates_are_real_dates() {
-        assert_eq!(clean_due("2026-11-30").unwrap().as_deref(), Some("2026-11-30"));
+        assert_eq!(
+            clean_due("2026-11-30").unwrap().as_deref(),
+            Some("2026-11-30")
+        );
         assert_eq!(clean_due("  ").unwrap(), None);
         assert!(clean_due("2026-02-30").is_err());
         assert!(clean_due("2024-02-29").is_ok());
@@ -1138,16 +1812,27 @@ mod tests {
 
     #[test]
     fn labels_are_trimmed_deduped_and_capped() {
-        assert_eq!(clean_labels(vec![" Docs ".into(), "docs".into(), "Agent".into()]).unwrap(), ids(&["Docs", "Agent"]));
+        assert_eq!(
+            clean_labels(vec![" Docs ".into(), "docs".into(), "Agent".into()]).unwrap(),
+            ids(&["Docs", "Agent"])
+        );
         assert!(clean_labels(vec!["".into()]).is_err());
         assert!(clean_labels((0..9).map(|i| format!("l{i}")).collect()).is_err());
     }
 
     #[test]
     fn filter_parses_assignees() {
-        let f = |a: &str| TaskFilter { assignee: Some(a.into()), ..Default::default() }.assignee();
+        let f = |a: &str| {
+            TaskFilter {
+                assignee: Some(a.into()),
+                ..Default::default()
+            }
+            .assignee()
+        };
         assert!(matches!(f("me").unwrap(), Some(AssigneeFilter::Me)));
-        assert!(matches!(f("agent:Release bot").unwrap(), Some(AssigneeFilter::Agent(n)) if n == "Release bot"));
+        assert!(
+            matches!(f("agent:Release bot").unwrap(), Some(AssigneeFilter::Agent(n)) if n == "Release bot")
+        );
         assert!(f("everyone").is_err());
         assert!(TaskFilter::default().assignee().unwrap().is_none());
     }

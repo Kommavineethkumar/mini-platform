@@ -19,7 +19,7 @@ export interface WState<T = unknown> {
   host?: { status: "stale" | "paused"; reason?: string; updatedAt?: number | null };
 }
 
-export interface StoreOptions { host: HostApi; kv: Kv; clock?: Clock; saveDelayMs?: number; now?: () => number; workspace?: () => string; /** This app's own settings (`mini.settings`): the person's choices. */ settings?: Record<string, unknown> }
+export interface StoreOptions { host: HostApi; kv: Kv; clock?: Clock; saveDelayMs?: number; now?: () => number; workspace?: () => string; inOrg?: () => boolean; /** This app's own settings (`mini.settings`): the person's choices. */ settings?: Record<string, unknown> }
 
 export class Store {
   readonly doc = signal<Doc | null>(null);
@@ -60,12 +60,14 @@ export class Store {
   private now: () => number;
   private epoch = 0;
   private workspace: () => string;
+  private inOrg: () => boolean;
   private loadedWorkspace = "";
   private pending = new Map<string, Doc>();
 
   constructor(o: StoreOptions) {
     this.host = o.host; this.kv = o.kv; this.mine.value = o.settings ?? {}; this.saveDelay = o.saveDelayMs ?? 400; this.now = o.now ?? Date.now;
     this.workspace = o.workspace ?? (() => "");
+    this.inOrg = o.inOrg ?? (() => false);
     this.scheduler = new Scheduler({ clock: o.clock });
   }
 
@@ -111,7 +113,7 @@ export class Store {
     batch(() => { this.doc.value = doc; });
     if (inbox || this.pending.has(workspace)) this.saveSoon();
     this.sync();
-    this.scheduler.resume();
+    if (!this.hidden) this.scheduler.resume();
   }
 
   /** When the apps' widgets were last asked for: coming back to the window re-asks, but at most every 20 seconds. */
@@ -138,12 +140,34 @@ export class Store {
 
   /** The org's policy and the team layout. Fail-soft: outside an org, offline, or on a host without these routes there are none. */
   private async readOrg(): Promise<void> {
+    const epoch = this.epoch;
     const [pol, cfg] = await Promise.all([
       (this.host.policy?.() ?? Promise.resolve(null)).catch(() => null),
       (this.host.orgConfig?.() ?? Promise.resolve(null)).catch(() => null),
     ]);
+    if (epoch !== this.epoch) return;
     this.policy.value = parsePolicy(pol);
     this.team = cfg ? parseTeamLayout(cfg.values) : null;
+  }
+
+  /** Re-read org settings and refresh visible widgets after a Portal change. */
+  async portalChanged(): Promise<void> {
+    if (this.hidden || !this.doc.value) return;
+    const epoch = this.epoch;
+    await this.readOrg();
+    if (this.hidden || epoch !== this.epoch || !this.doc.value) return;
+    const doc = this.doc.value;
+    const chosen = chooseDoc(this.fromTeam ? this.stored : doc, this.team, this.decls.value);
+    if (chosen.fromTeam || this.fromTeam) {
+      if (!this.fromTeam && chosen.fromTeam) this.stored = doc;
+      this.fixed.value = chosen.fixed;
+      this.fromTeam = chosen.fromTeam;
+      if (chosen.fixed) this.editing.value = false;
+      this.doc.value = chosen.doc ?? defaultDoc(this.decls.value);
+      this.sync();
+    }
+    this.refreshAll();
+    void this.loadPulse();
   }
 
   /** The person changed their settings. */
@@ -400,9 +424,13 @@ export class Store {
       case "needs-you": return this.host.requests();
       case "activity": return this.host.activity(30);
       case "summary": {
-        const [summary, activity] = await Promise.all([this.host.summary(), this.host.activity(200).catch(() => null)]);
+        const org = this.inOrg();
+        const [summary, activity, tasks] = await Promise.all([
+          this.host.summary(), this.host.activity(200).catch(() => null),
+          org ? this.host.invokeRead("teamboard.tasks.list.v1", { assignee: "me" }).catch(() => null) : null,
+        ]);
         const midnight = new Date(this.now()); midnight.setHours(0, 0, 0, 0);
-        return { summary, widgets: this.decls.value.length, today: activity ? activity.filter((a) => a.at >= midnight.getTime()).length : null, capped: activity ? activity.length >= 200 : false };
+        return { summary, widgets: this.decls.value.length, today: activity ? activity.filter((a) => a.at >= midnight.getTime()).length : null, capped: activity ? activity.length >= 200 : false, org, tasks: taskPulse(tasks, this.now()) };
       }
       default: return null;
     }
@@ -464,7 +492,7 @@ export class Store {
     if (is === was) return;
     this.watchHost();
     if (is) { this.scheduler.pause(); void this.flush(); }
-    else { this.minute.value = this.now(); this.scheduler.resume(); void this.pullInbox(); void this.refreshDecls(true, false); }
+    else { this.minute.value = this.now(); this.scheduler.resume(); void this.pullInbox(); void this.refreshDecls(true, false); void this.portalChanged(); }
   }
   get hidden(): boolean { return this.hiddenBy.size > 0; }
   focused(): void { if (!this.hidden) { this.minute.value = this.now(); this.scheduler.onFocus(); void this.pullInbox(); void this.refreshDecls(true, false); } }
@@ -511,3 +539,15 @@ export class Store {
 }
 
 export { appKey };
+
+/** Teamboard uses its last column as the completed column and local calendar dates for due dates. */
+function taskPulse(value: unknown, now: number): { open: number; due: number } | null {
+  if (!value || typeof value !== "object" || !("tasks" in value) || !Array.isArray(value.tasks) || !("board" in value) || !value.board || typeof value.board !== "object" || !("columns" in value.board) || !Array.isArray(value.board.columns)) return null;
+  const columns: unknown[] = value.board.columns;
+  const last = columns[columns.length - 1];
+  if (!last || typeof last !== "object" || !("id" in last) || typeof last.id !== "string") return null;
+  const until = new Date(now); until.setDate(until.getDate() + 6);
+  const date = `${until.getFullYear()}-${String(until.getMonth() + 1).padStart(2, "0")}-${String(until.getDate()).padStart(2, "0")}`;
+  const open = value.tasks.filter((task: unknown) => task && typeof task === "object" && "columnId" in task && typeof task.columnId === "string" && task.columnId !== last.id);
+  return { open: open.length, due: open.filter((task: { due?: unknown }) => typeof task.due === "string" && /^\d{4}-\d{2}-\d{2}$/.test(task.due) && task.due <= date).length };
+}

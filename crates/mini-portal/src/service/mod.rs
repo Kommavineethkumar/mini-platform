@@ -4,6 +4,7 @@
 pub mod admin;
 pub mod orgs;
 pub mod packages;
+pub mod project_management;
 pub mod skills;
 pub mod snapshots;
 
@@ -69,7 +70,11 @@ pub fn audit(
         id: new_id("aud"),
         org_id: org_id.map(String::from),
         actor_user_id: actor.map(|u| u.id.clone()),
-        actor_kind: if actor.is_some() { "user".into() } else { "system".into() },
+        actor_kind: if actor.is_some() {
+            "user".into()
+        } else {
+            "system".into()
+        },
         action: action.into(),
         target_kind: target_kind.into(),
         target_id: target_id.into(),
@@ -81,7 +86,9 @@ pub fn audit(
 pub fn normalize_email(email: &str) -> MiniResult<String> {
     let e = email.trim().to_ascii_lowercase();
     let ok = e.len() <= 254
-        && e.split_once('@').map(|(l, d)| !l.is_empty() && d.contains('.') && !d.starts_with('.')).unwrap_or(false)
+        && e.split_once('@')
+            .map(|(l, d)| !l.is_empty() && d.contains('.') && !d.starts_with('.'))
+            .unwrap_or(false)
         && !e.contains(char::is_whitespace)
         && e.matches('@').count() == 1;
     if ok {
@@ -94,7 +101,9 @@ pub fn normalize_email(email: &str) -> MiniResult<String> {
 pub fn clean_name(name: &str, what: &str) -> MiniResult<String> {
     let n = name.trim();
     if n.is_empty() || n.chars().count() > 120 || n.chars().any(|c| c.is_control()) {
-        return Err(MiniError::invalid(format!("{what} must be 1–120 characters.")));
+        return Err(MiniError::invalid(format!(
+            "{what} must be 1–120 characters."
+        )));
     }
     Ok(n.to_string())
 }
@@ -120,13 +129,17 @@ pub fn slugify(name: &str) -> String {
 pub fn check_slug(slug: &str) -> MiniResult<String> {
     let ok = !slug.is_empty()
         && slug.len() <= 48
-        && slug.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+        && slug
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
         && !slug.starts_with('-')
         && !slug.ends_with('-');
     if ok {
         Ok(slug.to_string())
     } else {
-        Err(MiniError::invalid("Slug must be 1–48 characters: a–z, 0–9 and '-'."))
+        Err(MiniError::invalid(
+            "Slug must be 1–48 characters: a–z, 0–9 and '-'.",
+        ))
     }
 }
 
@@ -139,11 +152,13 @@ pub fn find_org(tx: &mut dyn Tx, key: &str) -> MiniResult<Org> {
     if let Some(o) = tx.org_by_id(key)? {
         return Ok(o);
     }
-    tx.org_by_slug(key)?.ok_or_else(|| MiniError::not_found("Organization not found."))
+    tx.org_by_slug(key)?
+        .ok_or_else(|| MiniError::not_found("Organization not found."))
 }
 
 pub fn find_user(tx: &mut dyn Tx, id: &str) -> MiniResult<User> {
-    tx.user_by_id(id)?.ok_or_else(|| MiniError::not_found("User not found."))
+    tx.user_by_id(id)?
+        .ok_or_else(|| MiniError::not_found("User not found."))
 }
 
 pub fn user_brief(tx: &mut dyn Tx, id: &str) -> MiniResult<Value> {
@@ -178,7 +193,15 @@ pub fn register(
     invite_token: Option<&str>,
     closed: bool,
 ) -> MiniResult<(User, String, Option<Value>)> {
-    register_with_setup(tx, email, name, password_hash, invite_token, closed, SetupGate::Trusted)
+    register_with_setup(
+        tx,
+        email,
+        name,
+        password_hash,
+        invite_token,
+        closed,
+        SetupGate::Trusted,
+    )
 }
 
 /// How the operator account of a new portal is authorised.
@@ -204,7 +227,9 @@ pub fn register_with_setup(
     let email = normalize_email(email)?;
     let name = clean_name(name, "Name")?;
     if tx.user_by_email(&email)?.is_some() {
-        return Err(conflict("An account with this email already exists. Sign in instead."));
+        return Err(conflict(
+            "An account with this email already exists. Sign in instead.",
+        ));
     }
     let first = tx.user_count()? == 0;
     if first {
@@ -217,17 +242,38 @@ pub fn register_with_setup(
             .invite_by_token_hash(&hash_token(t))?
             .ok_or_else(|| MiniError::not_found("This invite link is not valid."))?;
         if inv.state(now_ms()) != "pending" {
-            return Err(MiniError::invalid(format!("This invite is {}.", inv.state(now_ms()))));
+            return Err(MiniError::invalid(format!(
+                "This invite is {}.",
+                inv.state(now_ms())
+            )));
         }
         if inv.email != email {
-            return Err(MiniError::forbidden("This invite was sent to a different email address."));
+            return Err(MiniError::forbidden(
+                "This invite was sent to a different email address.",
+            ));
         }
     } else if closed && !first {
-        return Err(MiniError::forbidden("Registration on this portal needs an invite."));
+        return Err(MiniError::forbidden(
+            "Registration on this portal needs an invite.",
+        ));
     }
-    let user = User { id: new_id("usr"), email, name, is_operator: first, created_at: now_ms() };
+    let user = User {
+        id: new_id("usr"),
+        email,
+        name,
+        is_operator: first,
+        created_at: now_ms(),
+    };
     tx.insert_user(&user, password_hash)?;
-    audit(tx, None, Some(&user), "auth.register", "user", &user.id, json!({"operator": first}))?;
+    audit(
+        tx,
+        None,
+        Some(&user),
+        "auth.register",
+        "user",
+        &user.id,
+        json!({"operator": first}),
+    )?;
     let (token, _) = create_session(tx, &user, None)?;
     let accepted = match invite_token {
         Some(t) => Some(orgs::accept_invite(tx, &user, t)?),
@@ -237,7 +283,11 @@ pub fn register_with_setup(
 }
 
 /// Issues a token; registers (or refreshes) a device when `device` is given.
-pub fn create_session(tx: &mut dyn Tx, user: &User, device: Option<DeviceIn>) -> MiniResult<(String, Option<Device>)> {
+pub fn create_session(
+    tx: &mut dyn Tx,
+    user: &User,
+    device: Option<DeviceIn>,
+) -> MiniResult<(String, Option<Device>)> {
     let now = now_ms();
     let device = match device {
         None => None,
@@ -248,7 +298,11 @@ pub fn create_session(tx: &mut dyn Tx, user: &User, device: Option<DeviceIn>) ->
         id: new_id("tok"),
         user_id: user.id.clone(),
         device_id: device.as_ref().map(|d| d.id.clone()),
-        kind: if device.is_some() { TokenKind::Device } else { TokenKind::Session },
+        kind: if device.is_some() {
+            TokenKind::Device
+        } else {
+            TokenKind::Session
+        },
         created_at: now,
         expires_at: now + TOKEN_TTL_MS,
         last_used_at: now,
@@ -273,10 +327,17 @@ pub fn device_needs_approval(policy: &Value, mini_version: &str) -> bool {
     match mode {
         "manual" => true,
         "if_compliant" => {
-            let min = policy.get("minVersion").and_then(Value::as_str).map(str::trim).filter(|v| !v.is_empty());
+            let min = policy
+                .get("minVersion")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|v| !v.is_empty());
             match min {
                 // A device that does not say which Mini it runs cannot show it is compliant.
-                Some(min) => !matches!((parse_version(mini_version), parse_version(min)), (Some(have), Some(min)) if have >= min) && parse_version(min).is_some(),
+                Some(min) => {
+                    !matches!((parse_version(mini_version), parse_version(min)), (Some(have), Some(min)) if have >= min)
+                        && parse_version(min).is_some()
+                }
                 None => false,
             }
         }
@@ -295,7 +356,12 @@ fn parse_version(v: &str) -> Option<(u64, u64, u64)> {
 
 fn register_device(tx: &mut dyn Tx, user: &User, d: DeviceIn, now: i64) -> MiniResult<Device> {
     let trim = |s: &str, n: usize, dflt: &str| {
-        let t: String = s.trim().chars().filter(|c| !c.is_control()).take(n).collect();
+        let t: String = s
+            .trim()
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(n)
+            .collect();
         if t.is_empty() {
             dflt.to_string()
         } else {
@@ -308,10 +374,14 @@ fn register_device(tx: &mut dyn Tx, user: &User, d: DeviceIn, now: i64) -> MiniR
     if let Some(id) = &d.id {
         if let Some(mut existing) = tx.device_by_id(id)? {
             if existing.user_id != user.id {
-                return Err(MiniError::forbidden("This device belongs to another account."));
+                return Err(MiniError::forbidden(
+                    "This device belongs to another account.",
+                ));
             }
             if existing.status == DeviceStatus::Revoked {
-                return Err(MiniError::forbidden("This device was revoked by an administrator."));
+                return Err(MiniError::forbidden(
+                    "This device was revoked by an administrator.",
+                ));
             }
             existing.name = name;
             existing.os = os;
@@ -327,7 +397,11 @@ fn register_device(tx: &mut dyn Tx, user: &User, d: DeviceIn, now: i64) -> MiniR
         .into_iter()
         .filter(|(o, m)| {
             m.status == MemberStatus::Active
-                && tx.policy_published(&o.id, PolicyArea::Devices).ok().flatten().is_some_and(|p| device_needs_approval(&p.json, &ver))
+                && tx
+                    .policy_published(&o.id, PolicyArea::Devices)
+                    .ok()
+                    .flatten()
+                    .is_some_and(|p| device_needs_approval(&p.json, &ver))
         })
         .map(|(o, _)| o.id)
         .collect();
@@ -338,18 +412,35 @@ fn register_device(tx: &mut dyn Tx, user: &User, d: DeviceIn, now: i64) -> MiniR
         name,
         os,
         mini_version: ver,
-        status: if needs_approval { DeviceStatus::Pending } else { DeviceStatus::Approved },
+        status: if needs_approval {
+            DeviceStatus::Pending
+        } else {
+            DeviceStatus::Approved
+        },
         created_at: now,
         last_seen_at: now,
     };
     tx.insert_device(&dev)?;
-    audit(tx, None, Some(user), "device.register", "device", &dev.id, json!({"name": dev.name, "os": dev.os, "status": dev.status, "orgIds": approving_orgs}))?;
+    audit(
+        tx,
+        None,
+        Some(user),
+        "device.register",
+        "device",
+        &dev.id,
+        json!({"name": dev.name, "os": dev.os, "status": dev.status, "orgIds": approving_orgs}),
+    )?;
     Ok(dev)
 }
 
 /// Looks up a bearer token. Returns the caller and whether its sliding expiry should be refreshed.
 pub fn authenticate(tx: &mut dyn Tx, raw: &str) -> MiniResult<(Caller, bool)> {
-    let unauth = || MiniError::new(ErrorCode::Unauthenticated, "Sign in again: your session is missing or expired.");
+    let unauth = || {
+        MiniError::new(
+            ErrorCode::Unauthenticated,
+            "Sign in again: your session is missing or expired.",
+        )
+    };
     if raw.is_empty() || raw.len() > 200 {
         return Err(unauth());
     }
@@ -369,7 +460,15 @@ pub fn authenticate(tx: &mut dyn Tx, raw: &str) -> MiniResult<(Caller, bool)> {
         },
     };
     let stale = now - t.last_used_at > TOKEN_TOUCH_MS;
-    Ok((Caller { user, token_id: t.id, device_id: t.device_id, device_status }, stale))
+    Ok((
+        Caller {
+            user,
+            token_id: t.id,
+            device_id: t.device_id,
+            device_status,
+        },
+        stale,
+    ))
 }
 
 pub fn touch(tx: &mut dyn Tx, caller: &Caller) -> MiniResult<()> {
@@ -386,7 +485,15 @@ pub fn touch(tx: &mut dyn Tx, caller: &Caller) -> MiniResult<()> {
 
 pub fn logout(tx: &mut dyn Tx, caller: &Caller) -> MiniResult<Value> {
     tx.delete_token(&caller.token_id)?;
-    audit(tx, None, Some(&caller.user), "auth.logout", "token", &caller.token_id, json!({}))?;
+    audit(
+        tx,
+        None,
+        Some(&caller.user),
+        "auth.logout",
+        "token",
+        &caller.token_id,
+        json!({}),
+    )?;
     Ok(json!({"ok": true}))
 }
 
@@ -399,7 +506,12 @@ pub fn me(tx: &mut dyn Tx, user: &User) -> MiniResult<Value> {
         }
         let mut wss = Vec::new();
         for ws in tx.workspaces_for_org(&org.id)? {
-            if !perm::can(tx, user, Perm::ViewWorkspace, &Target::Workspace(ws.id.clone()))? {
+            if !perm::can(
+                tx,
+                user,
+                Perm::ViewWorkspace,
+                &Target::Workspace(ws.id.clone()),
+            )? {
                 continue;
             }
             let ws_role = tx.scope_member_role(MemberScope::Workspace, &ws.id, &user.id)?;
@@ -433,7 +545,10 @@ mod tests {
         assert_eq!(slugify("!!!"), "x");
         assert!(check_slug("mini-1-4").is_ok());
         assert!(check_slug("Bad Slug").is_err());
-        assert_eq!(normalize_email(" Priya@Acme.Test ").unwrap(), "priya@acme.test");
+        assert_eq!(
+            normalize_email(" Priya@Acme.Test ").unwrap(),
+            "priya@acme.test"
+        );
         assert!(normalize_email("nope").is_err());
         assert!(normalize_email("a@b@c.d").is_err());
         assert_eq!(random_token().len(), 43);
@@ -443,7 +558,10 @@ mod tests {
     #[test]
     fn device_approval_modes() {
         let p = |v: Value| device_needs_approval(&v, "1.2.0");
-        assert!(!p(json!({})), "an org that publishes nothing about it approves");
+        assert!(
+            !p(json!({})),
+            "an org that publishes nothing about it approves"
+        );
         assert!(!p(json!({"approval": "auto"})));
         assert!(p(json!({"approval": "manual"})));
         // the older boolean still works, and the form's choice wins when both are there
@@ -452,12 +570,31 @@ mod tests {
         assert!(!p(json!({"requireApproval": true, "approval": "auto"})));
         assert!(p(json!({"requireApproval": false, "approval": "manual"})));
         // "if compliant": at least the minimum Mini version, else an admin decides
-        assert!(!p(json!({"approval": "if_compliant"})), "no minimum, nothing to fail");
-        assert!(!p(json!({"approval": "if_compliant", "minVersion": "1.2.0"})));
-        assert!(!p(json!({"approval": "if_compliant", "minVersion": "1.1.9"})));
-        assert!(p(json!({"approval": "if_compliant", "minVersion": "1.10.0"})), "versions compare as numbers");
-        assert!(device_needs_approval(&json!({"approval": "if_compliant", "minVersion": "1.0.0"}), "unknown"));
-        assert!(!p(json!({"approval": "if_compliant", "minVersion": "oops"})), "a broken minimum never locks anyone out");
-        assert!(!p(json!({"approval": "maybe"})), "an unknown mode is ignored");
+        assert!(
+            !p(json!({"approval": "if_compliant"})),
+            "no minimum, nothing to fail"
+        );
+        assert!(!p(
+            json!({"approval": "if_compliant", "minVersion": "1.2.0"})
+        ));
+        assert!(!p(
+            json!({"approval": "if_compliant", "minVersion": "1.1.9"})
+        ));
+        assert!(
+            p(json!({"approval": "if_compliant", "minVersion": "1.10.0"})),
+            "versions compare as numbers"
+        );
+        assert!(device_needs_approval(
+            &json!({"approval": "if_compliant", "minVersion": "1.0.0"}),
+            "unknown"
+        ));
+        assert!(
+            !p(json!({"approval": "if_compliant", "minVersion": "oops"})),
+            "a broken minimum never locks anyone out"
+        );
+        assert!(
+            !p(json!({"approval": "maybe"})),
+            "an unknown mode is ignored"
+        );
     }
 }

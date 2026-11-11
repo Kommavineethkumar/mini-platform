@@ -62,3 +62,22 @@ export function createBridge(env: Env = windowEnv(window)): Bridge {
     send: (type, payload) => { env.parent?.postMessage({ ...payload, mini: 1, type }, "*"); },
   };
 }
+
+/** Subscribe only while visible; a burst of Portal events causes one refresh. */
+export function watchPortal(subscribe: (type: string, fn: () => void) => () => void, refresh: () => void) {
+  let off: (() => void)[] = [];
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return (visible: boolean) => {
+    if (!visible) {
+      off.forEach((f) => f()); off = [];
+      if (timer !== undefined) clearTimeout(timer);
+      timer = undefined;
+    } else if (!off.length) {
+      const changed = () => {
+        if (timer !== undefined) clearTimeout(timer);
+        timer = setTimeout(() => { timer = undefined; refresh(); }, 100);
+      };
+      off = [subscribe("portal.invalidate", changed), subscribe("portal.event", changed)];
+    }
+  };
+}

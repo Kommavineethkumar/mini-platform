@@ -12,7 +12,7 @@ export interface Clock {
 }
 export const realClock: Clock = { now: () => Date.now(), setTimer: (fn, ms) => setTimeout(fn, ms), clearTimer: (h) => clearTimeout(h as ReturnType<typeof setTimeout>) };
 
-interface Entry { id: string; every: number; load: () => Promise<void>; lastStart: number; lastOk: boolean; fails: number; nextAt: number; running: boolean; hasRun: boolean }
+interface Entry { id: string; every: number; load: () => Promise<void>; lastStart: number; lastOk: boolean; fails: number; nextAt: number; running: boolean; hasRun: boolean; rerun: boolean }
 
 export interface SchedulerOptions { clock?: Clock; concurrency?: number; maxBackoffMs?: number }
 
@@ -36,7 +36,7 @@ export class Scheduler {
   add(id: string, refreshSec: number, load: () => Promise<void>): void {
     this.remove(id);
     const every = refreshSec > 0 ? Math.max(MIN_REFRESH, refreshSec) * 1000 : 0;
-    const e: Entry = { id, every, load, lastStart: 0, lastOk: true, fails: 0, nextAt: this.clock.now(), running: false, hasRun: false };
+    const e: Entry = { id, every, load, lastStart: 0, lastOk: true, fails: 0, nextAt: this.clock.now(), running: false, hasRun: false, rerun: false };
     this.entries.set(id, e);
     if (!this.paused) this.enqueue(id); else this.arm();
   }
@@ -56,6 +56,7 @@ export class Scheduler {
     const e = this.entries.get(id);
     if (!e) return;
     e.nextAt = this.clock.now();
+    if (e.running) { e.rerun = true; return; }
     if (this.paused) return;
     this.enqueue(id);
   }
@@ -70,7 +71,7 @@ export class Scheduler {
       if (e.running) continue;
       const age = now - e.lastStart;
       const threshold = e.every ? Math.max(15_000, e.every / 2) : Infinity;
-      if (!e.hasRun || age >= threshold || !e.lastOk) this.enqueue(e.id);
+      if (e.rerun || !e.hasRun || age >= threshold || !e.lastOk) this.enqueue(e.id);
     }
   }
 
@@ -107,14 +108,14 @@ export class Scheduler {
   }
 
   private async run(e: Entry): Promise<void> {
-    e.running = true; this.active++;
+    e.running = true; e.rerun = false; this.active++;
     e.lastStart = this.clock.now();
     try { await e.load(); e.lastOk = true; e.fails = 0; }
     catch { e.lastOk = false; e.fails++; }
     finally {
       e.running = false; e.hasRun = true; this.active--;
       if (this.entries.get(e.id) === e) {
-        e.nextAt = e.every ? this.clock.now() + (e.lastOk ? e.every : Math.min(this.maxBackoff, Math.max(e.every, 30_000) * 2 ** (e.fails - 1))) : Infinity;
+        e.nextAt = e.rerun ? this.clock.now() : e.every ? this.clock.now() + (e.lastOk ? e.every : Math.min(this.maxBackoff, Math.max(e.every, 30_000) * 2 ** (e.fails - 1))) : Infinity;
       }
       this.pump();
       this.arm();

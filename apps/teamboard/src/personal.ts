@@ -227,6 +227,7 @@ export function personalApi(store: KvStore, ctx: Pick<Ctx, "workspace">, clock: 
     saveTemplate: async () => { throw fixedSetup(); },
     deleteTemplate: async () => { throw fixedSetup(); },
     applyTemplate: async () => { throw fixedSetup(); },
+    createSnapshot: async () => { throw fixedSetup(); },
     orgTasks: async (f: ListFilter = {}) => {
       const s = await queue.then(read);
       const last = PERSONAL_COLUMNS[PERSONAL_COLUMNS.length - 1]!.id;
