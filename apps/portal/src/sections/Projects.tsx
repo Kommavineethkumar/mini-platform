@@ -59,8 +59,8 @@ export function Projects() {
   const [view, setView] = useState<View>(s.nav.params.view === "roadmap" ? "roadmap" : "cards");
   const [openKey, setOpenKey] = useState<{ key: string; tab?: string } | null>(s.nav.params.project ? { key: s.nav.params.project } : null);
 
-  const all = useMemo(() => rollupProjects({ workspaces: s.org.workspaces, tasks: tasks.data ?? [], meId: s.me.user.id, today, orgAdmin: s.isAdmin, extra: extra.data, summaries: summaries.data }),
-    [s.org.workspaces, tasks.data, extra.data, summaries.data, s.me.user.id, today, s.isAdmin]);
+  const all = useMemo(() => rollupProjects({ workspaces: s.org.workspaces, tasks: tasks.data ?? [], meId: s.me.user.id, today, orgAdmin: s.isAdmin, orgRole: s.role, extra: extra.data, summaries: summaries.data }),
+    [s.org.workspaces, tasks.data, extra.data, summaries.data, s.me.user.id, today, s.isAdmin, s.role]);
   const rows = useMemo(() => sortRows(filterRows(all, { q, workspace: ws, scope }), sort), [all, q, ws, scope, sort]);
   const sum = totals(all);
   const open = all.find((r) => r.key === openKey?.key) ?? null;

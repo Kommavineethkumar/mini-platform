@@ -104,6 +104,8 @@ export const PERMISSIONS: Permission[] = [
   { id: "policies.edit", group: "Agent and policy", label: "Edit and publish policies", who: row("yes", "yes", "no", "no", "no", "no") },
   { id: "agent.decide", group: "Agent and policy", label: "Decide high-risk agent requests", who: row("yes", "yes", "yes", "no", "no", "no"), note: "Requests routed to approvers; admin-routed ones need an admin." },
   { id: "audit.read", group: "Audit", label: "Read the audit log", who: row("yes", "yes", "yes", "no", "no", "no") },
+  { id: "projects.read", group: "Collaboration", label: "View projects, roadmaps, milestones and check-ins", who: row("yes", "yes", "yes", "yes", "yes", "yes"), note: "Guests see only the workspaces and projects they are added to, read-only." },
+  { id: "projects.manage", group: "Collaboration", label: "Edit project status, milestones and post check-ins", who: row("yes", "yes", "scoped", "scoped", "scoped", "no"), note: "Project managers and workspace admins edit milestones and status; non-guest members post check-ins." },
   { id: "skills.read", group: "Collaboration", label: "Read team skills and shared snapshots", who: row("yes", "yes", "yes", "yes", "yes", "yes"), note: "Snapshots shared to a workspace or project are for its members." },
   { id: "skills.publish", group: "Collaboration", label: "Publish a team skill", who: row("yes", "yes", "no", "yes", "no", "no"), note: "Each publish adds a version; members' agents get the latest." },
   { id: "skills.retract", group: "Collaboration", label: "Retract a team skill", who: row("yes", "yes", "no", "no", "no", "no") },

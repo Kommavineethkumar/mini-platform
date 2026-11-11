@@ -99,6 +99,7 @@ export interface RollupInput {
   meId: string;
   today: string;
   orgAdmin?: boolean;
+  orgRole?: string;
   /** Extra project fields from `GET /workspaces/{ws}/projects`, by bare project id. */
   extra?: Map<string, Project>;
   /** Server rollups from `GET /workspaces/{ws}/projects/summary`, by bare project id. Their counts win over the tasks'. */
@@ -106,7 +107,8 @@ export interface RollupInput {
 }
 
 /** One row per project the caller can see, plus a row per workspace board that has tasks. One pass over the tasks. */
-export function rollupProjects({ workspaces, tasks, meId, today, orgAdmin = false, extra, summaries }: RollupInput): ProjectRow[] {
+export function rollupProjects({ workspaces, tasks, meId, today, orgAdmin = false, orgRole, extra, summaries }: RollupInput): ProjectRow[] {
+  const notGuest = orgRole !== "guest";
   const rows = new Map<string, ProjectRow>();
   const blank = (o: Pick<ProjectRow, "key" | "kind" | "workspaceId" | "workspaceName" | "projectId" | "name" | "role" | "roleLabel" | "member" | "manages">): ProjectRow => ({
     ...o, total: 0, open: 0, done: 0, overdue: 0, dueSoon: 0, mine: 0, mineOpen: 0, unassigned: 0, agents: 0, blocked: 0, pct: 0,
@@ -123,8 +125,8 @@ export function rollupProjects({ workspaces, tasks, meId, today, orgAdmin = fals
       const pid = bare(p.id);
       rows.set(pid, blank({
         key: pid, kind: "project", workspaceId: wid, workspaceName: w.name, projectId: pid, name: p.name,
-        role: p.role || w.role || null, roleLabel: roleLabel(p.role || undefined, w.role || undefined, orgAdmin),
-        member: !!p.role, manages: orgAdmin || w.role === "admin" || p.role === "manager",
+        role: p.role || w.role || null, roleLabel: notGuest ? roleLabel(p.role || undefined, w.role || undefined, orgAdmin) : "Guest",
+        member: !!p.role, manages: notGuest && (orgAdmin || w.role === "admin" || p.role === "manager"),
       }));
     }
   }
@@ -138,8 +140,8 @@ export function rollupProjects({ workspaces, tasks, meId, today, orgAdmin = fals
       const wName = wsName.get(wid) ?? t.scope?.workspace.name ?? "Workspace";
       const role = wsRole.get(wid);
       r = blank(pid
-        ? { key, kind: "project", workspaceId: wid, workspaceName: wName, projectId: pid, name: t.scope?.project?.name ?? "Project", role: role ?? null, roleLabel: roleLabel(undefined, role, orgAdmin), member: false, manages: orgAdmin || role === "admin" }
-        : { key, kind: "workspace", workspaceId: wid, workspaceName: wName, projectId: null, name: `${wName} board`, role: role ?? null, roleLabel: roleLabel(undefined, role, orgAdmin), member: !!role, manages: orgAdmin || role === "admin" });
+        ? { key, kind: "project", workspaceId: wid, workspaceName: wName, projectId: pid, name: t.scope?.project?.name ?? "Project", role: role ?? null, roleLabel: notGuest ? roleLabel(undefined, role, orgAdmin) : "Guest", member: false, manages: notGuest && (orgAdmin || role === "admin") }
+        : { key, kind: "workspace", workspaceId: wid, workspaceName: wName, projectId: null, name: `${wName} board`, role: role ?? null, roleLabel: notGuest ? roleLabel(undefined, role, orgAdmin) : "Guest", member: !!role, manages: notGuest && (orgAdmin || role === "admin") });
       rows.set(key, r);
     }
     r.total++;

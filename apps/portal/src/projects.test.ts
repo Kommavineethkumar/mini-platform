@@ -161,7 +161,7 @@ describe("migration 9: server summaries, check-ins and direct health", () => {
     expect(milestonePct({ doneTasks: 3, totalTasks: 4 })).toBe(75);
     expect(milestonePct({ doneTasks: 0, totalTasks: 0 })).toBe(0);
   });
-  it("lets managers edit, members post and authors delete", () => {
+  it("lets managers edit, members post, authors delete, and keeps guests strictly read-only (owner decision 1)", () => {
     const row = { kind: "project" as const, member: true, manages: false };
     expect(canEditProject(row)).toBe(false);
     expect(canEditProject({ ...row, manages: true })).toBe(true);
@@ -169,6 +169,14 @@ describe("migration 9: server summaries, check-ins and direct health", () => {
     expect(canPostUpdate(row, "guest")).toBe(false);
     expect(canDeleteUpdate({ author: { id: "acct/u_me", name: "Me" } }, ME, row)).toBe(true);
     expect(canDeleteUpdate({ author: { id: "u_x", name: "X" } }, ME, row)).toBe(false);
+
+    const guestRows = rollupProjects({ workspaces: tree, tasks: [], meId: ME, today: TODAY, orgRole: "guest" });
+    for (const gr of guestRows) {
+      expect(gr.manages).toBe(false);
+      expect(gr.roleLabel).toBe("Guest");
+      expect(canEditProject(gr)).toBe(false);
+      expect(canPostUpdate(gr, "guest")).toBe(false);
+    }
   });
   it("opens the board in the project's own workspace (owner decision 2)", () => {
     expect(boardContext("acct_1", "acct_1/org_b", "acct_1/ws_b", "p_1")).toEqual({ account: "acct_1", org: "org_b", workspace: "acct_1/ws_b", project: "p_1" });
