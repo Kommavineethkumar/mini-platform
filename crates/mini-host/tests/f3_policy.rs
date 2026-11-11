@@ -110,26 +110,27 @@ impl T {
     /// rest of the upload unread, so a client that writes first and reads after gets a broken pipe more often than not (the flake this
     /// replaces, five runs in twelve). Write on one task, read on another and keep whatever answer arrives.
     async fn refused(&self, path: &str, tok: &str, declared: usize) -> (u16, Value) {
+        use std::sync::atomic::{AtomicBool, Ordering};
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let s = tokio::net::TcpStream::connect(self.host.addr).await.unwrap();
         let (mut rd, mut wr) = s.into_split();
         let head = format!("POST {path} HTTP/1.1\r\nHost: {}\r\nAuthorization: Bearer {tok}\r\nContent-Type: application/json\r\nContent-Length: {declared}\r\nConnection: close\r\n\r\n", self.host.addr);
+        let done = Arc::new(AtomicBool::new(false));
+        let done_clone = done.clone();
         let writer = tokio::spawn(async move {
             if wr.write_all(head.as_bytes()).await.is_err() {
                 return;
             }
-            // If the server rejects early based on Content-Length, pause before sending body chunks so the response is read without TCP reset on Windows.
-            tokio::task::yield_now().await;
-            tokio::time::sleep(Duration::from_millis(100)).await;
+            tokio::time::sleep(Duration::from_millis(50)).await;
             let chunk = vec![b'a'; 64 * 1024];
             let mut left = declared;
-            while left > 0 {
+            while left > 0 && !done_clone.load(Ordering::SeqCst) {
                 let n = left.min(chunk.len());
                 if wr.write_all(&chunk[..n]).await.is_err() {
-                    return; // the host already answered and closed
+                    return;
                 }
                 left -= n;
-                tokio::task::yield_now().await;
+                tokio::time::sleep(Duration::from_millis(5)).await;
             }
         });
         let mut raw = Vec::new();
@@ -137,8 +138,15 @@ impl T {
         let _ = tokio::time::timeout(Duration::from_secs(30), async {
             loop {
                 match rd.read(&mut buf).await {
-                    Ok(0) | Err(_) => break,
-                    Ok(n) => raw.extend_from_slice(&buf[..n]),
+                    Ok(0) => break,
+                    Ok(n) => {
+                        raw.extend_from_slice(&buf[..n]);
+                        done.store(true, Ordering::SeqCst);
+                        if raw.windows(4).any(|w| w == b"\r\n\r\n") && (raw.contains(&b'}') || raw.windows(5).any(|w| w == b"0\r\n\r\n")) {
+                            break;
+                        }
+                    }
+                    Err(_) => break,
                 }
             }
         })
