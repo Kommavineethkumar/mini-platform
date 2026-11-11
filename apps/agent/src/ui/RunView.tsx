@@ -4,9 +4,10 @@ import { Button, Empty, ErrorNote, Icon, IconSwapButton, Pill, Skeleton, StepsBa
 import { useEffect, useState } from "preact/hooks";
 import { accessFor } from "../core/access";
 import type { ActionInfo, Run, Step } from "../core/types";
-import type { Controller } from "./controller";
+import { reviewRequest } from "./askBridge";
+import type { Controller, SavedRecipe } from "./controller";
 import { copyText, replyText } from "./copy";
-import { StatusPill, StepIcon, TodoList, dur, kTokens, openRequests, openView, useCtl } from "./parts";
+import { StatusPill, StepIcon, TodoList, dur, kTokens, openView, toast, useCtl } from "./parts";
 
 function fmtTime(ms: number) {
   return new Date(ms).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
@@ -60,11 +61,44 @@ function StepLine({ s, i, c, nested }: { s: Step; i: number; c: Controller; nest
   );
 }
 
+/** "Save as recipe": saved to Recipes (with a way to open it there), kept by the Agent, or waiting for an OK. */
+function SaveRecipe({ c, run, live }: { c: Controller; run: Run; live: boolean }) {
+  const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState<SavedRecipe | null>(null);
+  const [error, setError] = useState("");
+  const save = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      const r = await c.saveRecipe(run);
+      setSaved(r);
+      toast(c, r.where === "recipes" ? `Saved “${r.title}” to Recipes` : r.where === "pending" ? "Saving the recipe waits for your OK in Requests" : `Saved “${r.title}” as a recipe`);
+    } catch (e) {
+      setError(`Could not save the recipe: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      {saved && (
+        <div role="status" class="saved-recipe">
+          <span>{saved.where === "recipes" ? "Saved to Recipes" : saved.where === "pending" ? "Waiting for your OK in Requests." : `Saved “${saved.title}” as a recipe.`}</span>
+          {saved.where === "recipes" && saved.recipeId && (
+            <Button size="sm" icon="popout" onClick={() => openView(c, { app: "dev.mini.recipes", view: "main", params: { recipeId: saved.recipeId } })}>Open in Recipes</Button>
+          )}
+        </div>
+      )}
+      {error && <div role="alert" style={{ fontSize: 12.5, color: "var(--danger-ink)" }}>{error}</div>}
+      <Button icon="wand" disabled={live || !run.prompt || busy} onClick={() => void save()} style={{ width: "100%" }}>{busy ? "Saving…" : saved?.where === "recipes" ? "Save again" : "Save as recipe"}</Button>
+    </>
+  );
+}
+
 export function RunView({ c, runId }: { c: Controller; runId?: string }) {
   const s = useCtl(c);
   const [run, setRun] = useState<Run | null | undefined>(undefined);
   const [activity, setActivity] = useState<ActivityEvent[] | null>(null);
-  const [saved, setSaved] = useState<string | null>(null);
 
   useEffect(() => {
     if (!runId) return;
@@ -171,7 +205,7 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
         <div>
           {tools.length === 0 ? <div class="muted" style={{ fontSize: 13, padding: "8px 0" }}>No actions used{live ? " yet" : ""}.</div> : tools.map((x, i) => <StepLine s={x} i={i} c={c} />)}
           {tools.some((x) => x.status === "waiting") && (
-            <div style={{ marginTop: 10 }}><Button size="sm" kind="primary" onClick={() => openRequests(c, tools.find((x) => x.status === "waiting")?.request)}>Review the request</Button></div>
+            <div style={{ marginTop: 10 }}><Button size="sm" kind="primary" onClick={() => reviewRequest(c, tools.find((x) => x.status === "waiting")?.request)}>Review the request</Button></div>
           )}
         </div>
 
@@ -230,16 +264,7 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
           </div>
         )}
         <span style={{ flex: 1 }} />
-        {saved && <div role="status" style={{ fontSize: 12.5, color: "var(--ok-ink)" }}>{saved}</div>}
-        <Button icon="wand" disabled={live || !run.prompt} onClick={async () => {
-          const r = await c.saveRecipe(run);
-          setSaved(`Saved “${r.title}” as a recipe.`);
-          try {
-            c.mini.ui.toast(`Saved “${r.title}” as a recipe`);
-          } catch {
-            // outside the shell
-          }
-        }} style={{ width: "100%" }}>Save as recipe</Button>
+        <SaveRecipe key={run.id} c={c} run={run} live={live} />
       </aside>
     </div>
   );

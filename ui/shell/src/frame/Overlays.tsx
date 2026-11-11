@@ -1,8 +1,9 @@
 // Smaller shell-level overlays: toasts, shortcuts sheet, request review, move-to-workspace, new workspace, confirm, app context menu.
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, ErrorNote, Field, Kbd, KV, MenuItem, MenuSep, Pill, Popover, ToastStack, formatShortcut, type StackToast, textPx } from "@mini/kit";
-import type { ApprovalRequest, Actor, Decision } from "@mini/types";
+import type { ApprovalRequest, Actor, Decision, QuestionAnswer } from "@mini/types";
 import { api, explain } from "../api/client";
+import { PASSWORD_NOTE, QUESTION_TEXT_MAX, buildAnswer, looksSecret, questionOf } from "../pages/requests/logic";
 import { appMenu, finishAppMenu } from "../state/appMenu";
 import { getPages } from "../state/pages";
 import {
@@ -48,14 +49,15 @@ function requestToasts(): StackToast[] {
         catch (e) { toast(explain(e), { icon: "warn" }); }
       };
       const review = () => { reviewRequestId.value = r.id; };
-      // High-risk requests and installs are only answered from the full review.
-      const quick = r.risk !== "high" && r.kind !== "install" && r.kind !== "update";
+      // High-risk requests and installs are only answered from the full review; a question is answered, never approved.
+      const question = r.kind === "question";
+      const quick = !question && r.risk !== "high" && r.kind !== "install" && r.kind !== "update";
       return {
         id: `req:${r.id}`, kind: "needs", icon: r.kind === "agent_connect" ? "link" : "agent", attention: true,
         text: r.summary, sub: `${actorName(r.actor)} · ${KIND_LABEL[r.kind] ?? r.kind}${r.risk !== "low" ? ` · ${r.risk} risk` : ""}`,
         actions: quick
           ? [{ label: "Deny", run: () => decide("deny") }, { label: "Approve", kind: "primary", run: () => decide("allow_once") }]
-          : [{ label: "Review", kind: "primary", run: review }],
+          : [{ label: question ? "Answer" : "Review", kind: "primary", run: review }],
       } satisfies StackToast;
     });
 }
@@ -121,7 +123,61 @@ const actorName = (a: Actor): string => {
     default: return "Mini";
   }
 };
-const KIND_LABEL: Record<string, string> = { action: "Action", capability: "Permission", credential: "Credential", agent_connect: "Connect an agent", install: "Install", update: "Update" };
+const KIND_LABEL: Record<string, string> = { action: "Action", capability: "Permission", credential: "Credential", agent_connect: "Connect an agent", install: "Install", update: "Update", question: "Question" };
+
+/**
+ * A question someone asked you inside a task (kind `question`): pick a choice, type an answer (when it takes one) or press
+ * Done after a hand-off, or cancel it. The host takes only "answer" or "deny" for a question: there is nothing to allow.
+ */
+function QuestionReview({ r, close }: { r: ApprovalRequest; close: () => void }) {
+  const q = questionOf(r)!;
+  const [choice, setChoice] = useState<string | undefined>();
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const handoff = !!q.waitFor && !q.choices.length && !q.allowText;
+  const decide = async (d: "answer" | "deny", answer?: QuestionAnswer) => {
+    setBusy(true); setErr("");
+    try { await api.decide(r.id, d, undefined, undefined, answer); await refreshRequests(); toast(d === "deny" ? "Question cancelled." : "Answered.", { icon: d === "deny" ? "x" : "check" }); close(); }
+    catch (e) { setErr(explain(e)); setBusy(false); }
+  };
+  const send = () => {
+    const b = buildAnswer(q, { choiceId: choice, text });
+    if (b.problem || !b.answer) setErr(b.problem ?? "Choose an option or write an answer.");
+    else void decide("answer", b.answer);
+  };
+  const hasPage = getPages().some((p) => p.id === "requests");
+  return (
+    <Dialog title="Question" sub={`Asked by ${actorName(r.actor)}`} label="Answer the question" width={520} onClose={close}
+      footer={<>
+        {hasPage && <Button kind="ghost" size="sm" onClick={() => { close(); navigate(`requests/${r.id}`); }}>All requests</Button>}
+        <span style={{ flex: 1 }} />
+        <Button disabled={busy} onClick={() => void decide("deny")}>{handoff ? "Cancel" : "Cancel the question"}</Button>
+        <Button kind="primary" disabled={busy} onClick={send}>{handoff ? "Done" : "Send answer"}</Button>
+      </>}>
+      <div style={{ fontSize: "var(--fs-title)", fontWeight: 600, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{q.prompt}</div>
+      {q.waitFor && (
+        <div role="status" style={{ display: "flex", gap: 10, padding: "10px 12px", borderRadius: 10, background: "var(--progress-wash)", fontSize: "var(--fs-body)" }}>
+          {q.waitFor.label} in the tab{q.waitFor.tabId ? "" : " the agent opened"}, then press Done. The agent waits until you do.
+        </div>
+      )}
+      {q.choices.length > 0 && (
+        <div role="radiogroup" aria-label="Choices" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          {q.choices.map((c) => (
+            <button type="button" role="radio" aria-checked={choice === c.id} disabled={busy} onClick={() => { setChoice(c.id); setErr(""); }}
+              style={{ textAlign: "left", padding: "9px 12px", border: 0, borderRadius: 10, background: "var(--raised)", fontSize: textPx(13.5), boxShadow: choice === c.id ? "0 0 0 1.5px var(--sys-accent), var(--card-shadow)" : "var(--card-shadow)" }}>
+              {c.label}
+            </button>
+          ))}
+        </div>
+      )}
+      {q.allowText && <Field label={q.choices.length ? "Or write an answer" : "Your answer"} value={text} onInput={(v) => { setText(v.slice(0, QUESTION_TEXT_MAX)); setErr(""); }} placeholder="Type here" onEnter={send} disabled={busy}
+        hint={looksSecret(text) ? <span style={{ color: "var(--danger)" }}>This looks like a password or code. {PASSWORD_NOTE}</span> : PASSWORD_NOTE} />}
+      {!q.allowText && <div class="muted" style={{ fontSize: textPx(12.5) }}>{PASSWORD_NOTE} Sign in on the page itself.</div>}
+      <ErrorNote error={err} />
+    </Dialog>
+  );
+}
 
 export function RequestReview({ id }: { id: string }) {
   const [busy, setBusy] = useState(false);
@@ -131,6 +187,7 @@ export function RequestReview({ id }: { id: string }) {
   if (!r) {
     return <Dialog title="Request" width={440} onClose={close} footer={<Button onClick={close}>Close</Button>}><div class="muted">This request has already been answered or has expired.</div></Dialog>;
   }
+  if (r.kind === "question" && questionOf(r)) return <QuestionReview key={r.id} r={r} close={close} />;
   const decide = async (d: Decision) => {
     setBusy(true); setErr("");
     try { await api.decide(r.id, d); await refreshRequests(); toast(d === "deny" ? "Declined." : "Allowed.", { icon: d === "deny" ? "x" : "check" }); close(); }

@@ -1,6 +1,6 @@
 // Bot Studio, the UI side: the blueprints a new bot can start from, the routines ("responsibilities") that keep it busy,
-// and when its recovery banner shows. Pure, so it is tested without a DOM.
-import type { Conversation, Mode } from "../core/types";
+// the schedules a blueprint or the bot suggests, and when its recovery banner shows. Pure, so it is tested without a DOM.
+import type { ActionInfo, Conversation, Mode } from "../core/types";
 
 /** What a person sets when making or editing a bot. */
 export interface BotConfig {
@@ -9,18 +9,26 @@ export interface BotConfig {
   mode: Mode;
   /** Empty: the composer's model. */
   model: string;
+  /** A fast model for scheduled check-ins (empty: the bot's model); the run escalates to `model` when something needs attention. */
+  triageModel?: string;
   scopes: string[];
 }
 
 const SCOPE_RE = /^[a-z0-9_-]+(\.[a-z0-9_*-]+)*$/i;
 
+type BotFields = Pick<Conversation, "botMode" | "botModel" | "botTriageModel" | "botAllowedActions">;
+
 /** The persisted bot fields of a Studio config. `clear` also writes empty values (an edit that removes the model or every scope). */
-export function botExtras(x: Partial<Pick<BotConfig, "mode" | "model" | "scopes">>, clear = false): Pick<Conversation, "botMode" | "botModel" | "botAllowedActions"> {
-  const out: Pick<Conversation, "botMode" | "botModel" | "botAllowedActions"> = {};
+export function botExtras(x: Partial<Pick<BotConfig, "mode" | "model" | "triageModel" | "scopes">>, clear = false): BotFields {
+  const out: BotFields = {};
   if (x.mode === "read" || x.mode === "ask" || x.mode === "full") out.botMode = x.mode;
   if (typeof x.model === "string") {
     const m = x.model.trim().slice(0, 200);
     if (m || clear) out.botModel = m || undefined;
+  }
+  if (typeof x.triageModel === "string") {
+    const m = x.triageModel.trim().slice(0, 200);
+    if (m || clear) out.botTriageModel = m || undefined;
   }
   if (Array.isArray(x.scopes)) {
     const scopes = [...new Set(x.scopes.filter((v) => typeof v === "string" && v.length <= 80 && SCOPE_RE.test(v)))].slice(0, 20);
@@ -29,13 +37,57 @@ export function botExtras(x: Partial<Pick<BotConfig, "mode" | "model" | "scopes"
   return out;
 }
 
-/** The scopes the Studio offers. Each is a family of actions; a bot with none ticked may use any action the Agent may. */
-export const BOT_SCOPES: readonly { id: string; label: string; sub: string; icon: string }[] = [
+export interface BotScope { id: string; label: string; sub: string; icon: string }
+
+/** The scopes the Studio always offers (the blueprints use them). Each is a family of actions; a bot with none ticked may use any action the Agent may. */
+export const BOT_SCOPES: readonly BotScope[] = [
   { id: "notes.*", label: "Notes", sub: "Read and write notes", icon: "note" },
   { id: "teamboard.*", label: "Team Board", sub: "Cards, owners and priorities", icon: "kanban" },
   { id: "files.*", label: "Files", sub: "Files in your workspace", icon: "folder" },
   { id: "browser.*", label: "Browser", sub: "Pages and tabs", icon: "globe" },
 ];
+
+/** Friendly words for other well-known apps, offered when they are installed. */
+export const KNOWN_SCOPES: readonly BotScope[] = [
+  ...BOT_SCOPES,
+  { id: "editor.*", label: "Editor", sub: "Documents and code you edit", icon: "edit" },
+  { id: "calendar.*", label: "Calendar", sub: "Events and invitations", icon: "cal" },
+  { id: "mail.*", label: "Mail", sub: "Messages and drafts", icon: "mail" },
+  { id: "portal.*", label: "Portal", sub: "Projects and people in your organization", icon: "org" },
+];
+
+/** Action families that belong to the Agent itself (its worker's own actions), never offered as a scope. */
+const INTERNAL_PREFIXES = new Set(["agent"]);
+const PREFIX_RE = /^[a-z0-9_-]+$/i;
+
+/**
+ * The scopes a bot can be limited to: the four the Studio always offers, the well-known apps that are installed, and every
+ * other installed app's action family (`terminal.*`, `reader.*`, `vault.*`, `mcp.*` …, named after the app). Scopes the bot
+ * already has stay listed (so they can be unticked) even when their app is gone. The Agent's own actions are never offered.
+ */
+export function availableBotScopes(actions: readonly ActionInfo[] | undefined, selected: readonly string[] = []): BotScope[] {
+  const out: BotScope[] = [...BOT_SCOPES];
+  const has = (id: string) => out.some((x) => x.id === id);
+  const apps = new Map<string, { name: string; count: number }>();
+  for (const a of actions ?? []) {
+    const prefix = typeof a?.id === "string" ? a.id.split(".")[0] : "";
+    if (!prefix || !PREFIX_RE.test(prefix) || INTERNAL_PREFIXES.has(prefix.toLowerCase()) || a.appId === "dev.mini.agent") continue;
+    const cur = apps.get(prefix);
+    apps.set(prefix, { name: cur?.name || (typeof a.appName === "string" ? a.appName.trim() : ""), count: (cur?.count ?? 0) + 1 });
+  }
+  for (const k of KNOWN_SCOPES) if (!has(k.id) && apps.has(k.id.slice(0, -2))) out.push(k);
+  for (const [prefix, app] of [...apps].sort((a, b) => a[0].localeCompare(b[0]))) {
+    const id = `${prefix}.*`;
+    if (has(id)) continue;
+    const label = app.name || prefix[0]!.toUpperCase() + prefix.slice(1);
+    out.push({ id, label: label.slice(0, 40), sub: `${app.count} action${app.count === 1 ? "" : "s"} from ${label.slice(0, 40)}`, icon: "box" });
+  }
+  for (const id of selected) if (typeof id === "string" && !has(id)) out.push({ id, label: id.replace(/\.\*$/, ""), sub: "Not installed right now", icon: "box" });
+  return out;
+}
+
+/** A scope's friendly name, for the access line. */
+export const scopeLabel = (id: string): string => KNOWN_SCOPES.find((x) => x.id === id)?.label ?? id.replace(/\.\*$/, "");
 
 export const MODE_CHOICES: readonly { value: Mode; label: string; sub: string }[] = [
   { value: "read", label: "Read only", sub: "Looks and reports; never changes anything." },
@@ -103,6 +155,7 @@ export function configOf(c: Conversation | undefined): BotConfig {
     instructions: c?.botInstructions ?? "",
     mode: c?.botMode === "read" || c?.botMode === "full" ? c.botMode : "ask",
     model: typeof c?.botModel === "string" ? c.botModel : "",
+    triageModel: typeof c?.botTriageModel === "string" ? c.botTriageModel : "",
     scopes: Array.isArray(c?.botAllowedActions) ? c.botAllowedActions.filter((s): s is string => typeof s === "string") : [],
   };
 }
@@ -110,8 +163,94 @@ export function configOf(c: Conversation | undefined): BotConfig {
 /** Plain words for what a bot may do. */
 export function accessLine(cfg: Pick<BotConfig, "mode" | "scopes">): string {
   const mode = cfg.mode === "read" ? "Read only" : cfg.mode === "full" ? "Full access" : "Asks before acting";
-  const scopes = cfg.scopes.length ? cfg.scopes.map((s) => BOT_SCOPES.find((x) => x.id === s)?.label ?? s.replace(/\.\*$/, "")).join(", ") : "any app";
+  const scopes = cfg.scopes.length ? cfg.scopes.map(scopeLabel).join(", ") : "any app";
   return `${mode} · ${scopes}`;
+}
+
+// ---------------------------------------------------------------- suggested schedules (blueprint check-ins, the bot's own hint)
+
+/** The schedule arguments `recipes.routine.create.v1` takes: exactly one of `every` or `daily` (with `weekdays` or `days`). */
+export type ScheduleArgs = { every: string | number } | { daily: string; weekdays?: true; days?: number[] };
+
+const DAY_NAMES: [RegExp, number][] = [[/^sun(day)?s?$/, 0], [/^mon(day)?s?$/, 1], [/^tue(s(day)?)?s?$/, 2], [/^wed(nesday)?s?$/, 3], [/^thu(r(s(day)?)?)?s?$/, 4], [/^fri(day)?s?$/, 5], [/^sat(urday)?s?$/, 6]];
+
+/** "09:00", "9:30am", "5 pm", "17.45" (and a bare "9" after "at") → "HH:MM" (24 h), or undefined. */
+function clockOf(raw: string, bareHour: boolean): string | undefined {
+  const m = /^(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)?$/.exec(raw.trim());
+  if (!m) return undefined;
+  let h = Number(m[1]);
+  const min = m[2] === undefined ? 0 : Number(m[2]);
+  const half = m[3]?.[0];
+  if (m[2] === undefined && !half && !bareHour) return undefined; // "Mon 9" is not clearly a time; "Mon at 9" is
+  if (half) {
+    if (h < 1 || h > 12) return undefined;
+    h = (h % 12) + (half === "p" ? 12 : 0);
+  }
+  if (h > 23 || min > 59) return undefined;
+  return `${String(h).padStart(2, "0")}:${String(min).padStart(2, "0")}`;
+}
+
+/**
+ * A schedule in words, as blueprints and bots suggest it, to the arguments Recipes takes. Undefined when it is not one of
+ * the plain forms (the person can still set it up in Recipes):
+ * "Weekdays 09:00" / "Weekdays at 8:30am" → `{daily, weekdays}`; "Daily 08:30", "Every day at 18:00" → `{daily}`;
+ * "Mon 09:00", "Mon, Wed and Fri at 9", "Weekends 10:00" → `{daily, days}`; "Every 30m" → `{every: "30m"}`;
+ * "Every 2 hours", "Hourly" → `{every: "2h"}` / `{every: "1h"}`; "Every 15 minutes" → `{every: 15}`.
+ */
+export function scheduleArgsFromHint(when: string | undefined): ScheduleArgs | undefined {
+  if (typeof when !== "string") return undefined;
+  const s = when.trim().toLowerCase().replace(/\s+/g, " ").replace(/[.;]$/, "");
+  if (!s || s.length > 80) return undefined;
+  if (/^(hourly|every hour)$/.test(s)) return { every: "1h" };
+  if (/^every minute$/.test(s)) return { every: 1 };
+  let m = /^every (\d{1,4}) ?(m|min|mins|minutes?|h|hrs?|hours?)$/.exec(s);
+  if (m) {
+    const n = Number(m[1]);
+    if (n < 1) return undefined;
+    const unit = m[2]!;
+    if (unit.startsWith("h")) return { every: `${n}h` };
+    return unit === "m" ? { every: `${n}m` } : { every: n };
+  }
+  m = /^(.*?)( at)? (\d{1,2}(?:[:.]\d{2})?(?: ?(?:am|pm|a\.m\.|p\.m\.))?)$/.exec(s);
+  if (!m) return undefined;
+  const at = clockOf(m[3]!, !!m[2]);
+  const head = m[1]!.trim();
+  if (!at) return undefined;
+  if (/^(daily|every day|each day|everyday)$/.test(head)) return { daily: at };
+  if (/^(weekdays|every weekday|each weekday|mon(day)?\s?-\s?fri(day)?)$/.test(head)) return { daily: at, weekdays: true };
+  if (/^(weekends|every weekend)$/.test(head)) return { daily: at, days: [0, 6] };
+  const parts = head.replace(/^(every|each|on) /, "").replace(/\s*(?:,|&|\band\b)\s*/g, " ").split(/\s+/).filter(Boolean);
+  const days: number[] = [];
+  for (const p of parts) {
+    const d = DAY_NAMES.find(([re]) => re.test(p))?.[1];
+    if (d === undefined) return undefined;
+    if (!days.includes(d)) days.push(d);
+  }
+  if (!days.length) return undefined;
+  days.sort((a, b) => a - b);
+  return days.join(",") === "1,2,3,4,5" ? { daily: at, weekdays: true } : { daily: at, days };
+}
+
+/** What a scheduled check-in says to the bot when neither a blueprint nor the bot gave a message. */
+export const DEFAULT_CHECKIN_PROMPT = "Do your scheduled check-in and tell me what needs my attention.";
+
+/** The blueprint a bot was made from, when its role and instructions are still the blueprint's. */
+export function blueprintOf(c: Pick<Conversation, "botRole" | "botInstructions"> | undefined): BotBlueprint | undefined {
+  if (!c) return undefined;
+  return BLUEPRINTS.find((b) => b.id !== "custom" && b.role === (c.botRole ?? "").trim() && b.instructions === (c.botInstructions ?? "").trim());
+}
+
+/**
+ * The first schedule to suggest for a bot that has none: the one its blueprint suggested when it was made (`fresh`), the
+ * schedule the bot itself proposed (`botScheduleHint`), or its unchanged blueprint's check-in.
+ */
+export function scheduleSuggestion(conv: Pick<Conversation, "id" | "botRole" | "botInstructions" | "botScheduleHint">, fresh?: { convId: string; when: string; prompt: string }): { when: string; prompt: string; args?: ScheduleArgs } | undefined {
+  const pick = fresh?.convId === conv.id ? { when: fresh.when, prompt: fresh.prompt }
+    : typeof conv.botScheduleHint === "string" && conv.botScheduleHint.trim() ? { when: conv.botScheduleHint.trim().slice(0, 80), prompt: blueprintOf(conv)?.checkIn?.prompt ?? DEFAULT_CHECKIN_PROMPT }
+      : blueprintOf(conv)?.checkIn;
+  if (!pick) return undefined;
+  const args = scheduleArgsFromHint(pick.when);
+  return { when: pick.when, prompt: pick.prompt, ...(args ? { args } : {}) };
 }
 
 // ---------------------------------------------------------------- responsibilities (Recipes routines)

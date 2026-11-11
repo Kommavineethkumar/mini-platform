@@ -4,9 +4,9 @@ import { Button, Checkbox, Icon, IconButton, Radio, Select, Sheet, Spinner, Tile
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Conversation, Mode } from "../core/types";
 import { modelKey } from "../platform/common";
-import { BLUEPRINTS, BOT_SCOPES, MODE_CHOICES, accessLine, blueprintById, configOf, quietLine, recoveryView, whenText, type BotConfig } from "./bot";
+import { BLUEPRINTS, MODE_CHOICES, accessLine, availableBotScopes, blueprintById, configOf, quietLine, recoveryView, whenText, type BotConfig } from "./bot";
+import { openView } from "./common";
 import type { Controller, UiState } from "./controller";
-import { openView } from "./parts";
 
 export function BotAvatar({ name, working = false }: { name: string; working?: boolean }) {
   const initial = Array.from(name.trim())[0]?.toLocaleUpperCase() ?? "✦";
@@ -21,17 +21,21 @@ const saveError = (e: unknown, name: string) => {
   return /active or interrupted run/i.test(m) ? `${name} is busy right now. Save again when it is idle (or release its hold below).` : m;
 };
 
-function modelOptions(s: UiState) {
-  return [{ value: "", label: "Same as the composer" }, ...s.models.map((m) => ({ value: modelKey(m), label: m.name ?? m.id }))];
+function modelOptions(s: UiState, none = "Same as the composer") {
+  return [{ value: "", label: none }, ...s.models.map((m) => ({ value: modelKey(m), label: m.name ?? m.id }))];
 }
 
-/** Role, instructions, mode, model and scopes: the same fields when making a bot and when changing it. */
+export const TRIAGE_HINT = "Fast model for scheduled check-ins; automatically escalates to the primary model when something needs attention.";
+
+/** Role, instructions, mode, model, check-in model and scopes: the same fields when making a bot and when changing it. */
 function BotFields({ s, cfg, onChange, idPrefix, editing }: { s: UiState; cfg: BotConfig; onChange: (patch: Partial<BotConfig>) => void; idPrefix: string; editing?: boolean }) {
   const roleId = useFieldId(`${idPrefix}-role`);
   const instId = useFieldId(`${idPrefix}-inst`);
   const toggleScope = (id: string, on: boolean) => onChange({ scopes: on ? [...cfg.scopes.filter((x) => x !== id), id] : cfg.scopes.filter((x) => x !== id) });
   const modes = cfg.mode === "full" ? [...MODE_CHOICES, { value: "full" as Mode, label: "Full access", sub: "Set outside the Studio. Pick another to make it stricter." }] : MODE_CHOICES;
   const models = modelOptions(s);
+  const triage = modelOptions(s, "Same as the bot's model");
+  const scopes = availableBotScopes(s.actions, cfg.scopes);
   return (
     <>
       <div>
@@ -49,10 +53,12 @@ function BotFields({ s, cfg, onChange, idPrefix, editing }: { s: UiState; cfg: B
       </fieldset>
       <Select label="Model" value={models.some((o) => o.value === cfg.model) ? cfg.model : ""} options={models} onChange={(v) => onChange({ model: v })}
         hint={s.models.length ? "A model for this bot only; chats keep the composer's." : "No models yet: add one in Settings › Models."} />
+      <Select label="Check-in model (optional)" value={triage.some((o) => o.value === cfg.triageModel) ? cfg.triageModel ?? "" : ""} options={triage} onChange={(v) => onChange({ triageModel: v })}
+        hint={TRIAGE_HINT} />
       <fieldset class="bs-group">
         <legend class="lbl">Allowed actions</legend>
         <div class="bs-scopes">
-          {BOT_SCOPES.map((sc) => <Checkbox checked={cfg.scopes.includes(sc.id)} onChange={(on) => toggleScope(sc.id, on)} label={<span class="bs-scope"><Icon name={sc.icon} size={13} />{sc.label} <code>{sc.id}</code></span>} sub={sc.sub} />)}
+          {scopes.map((sc) => <Checkbox checked={cfg.scopes.includes(sc.id)} onChange={(on) => toggleScope(sc.id, on)} label={<span class="bs-scope"><Icon name={sc.icon} size={13} />{sc.label} <code>{sc.id}</code></span>} sub={sc.sub} />)}
         </div>
         <div class="hint">{cfg.scopes.length ? "Only these apps' actions. Mini still asks before anything external or destructive." : "None ticked: any app the Agent may use. Mini still asks before anything external or destructive."}</div>
       </fieldset>
@@ -64,7 +70,7 @@ function BotFields({ s, cfg, onChange, idPrefix, editing }: { s: UiState; cfg: B
 export function NewBotSheet({ c, s, onClose }: { c: Controller; s: UiState; onClose: () => void }) {
   const [bp, setBp] = useState("custom");
   const [name, setName] = useState("");
-  const [cfg, setCfg] = useState<BotConfig>({ role: "Assistant", instructions: "", mode: "ask", model: "", scopes: [] });
+  const [cfg, setCfg] = useState<BotConfig>({ role: "Assistant", instructions: "", mode: "ask", model: "", triageModel: "", scopes: [] });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const nameId = useFieldId("bs-name");
@@ -98,7 +104,7 @@ export function NewBotSheet({ c, s, onClose }: { c: Controller; s: UiState; onCl
     setError("");
     try {
       const chosen = blueprintById(bp);
-      await c.createBot(name, cfg.role || "Assistant", cfg.instructions, { mode: cfg.mode, model: cfg.model, scopes: cfg.scopes, suggest: chosen.checkIn });
+      await c.createBot(name, cfg.role || "Assistant", cfg.instructions, { mode: cfg.mode, model: cfg.model, triageModel: cfg.triageModel, scopes: cfg.scopes, suggest: chosen.checkIn });
       onClose();
     } catch (err) {
       setError(errText(err));
@@ -134,6 +140,48 @@ export function NewBotSheet({ c, s, onClose }: { c: Controller; s: UiState; onCl
   );
 }
 
+/**
+ * What the bot keeps between check-ins (`<bot_state>`: where it got to, what it already reported), so a person can see
+ * why it skips something and clear it when it is stuck. Clearing waits for a run to finish.
+ */
+function BotState({ c, conv, running }: { c: Controller; conv: Conversation; running: boolean }) {
+  const [state, setState] = useState<Record<string, unknown> | undefined | null>(null);
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void c.getBotState(conv.id).then((v) => { if (live) setState(v); }, () => { if (live) setState(undefined); });
+    return () => { live = false; };
+  }, [conv.id]);
+  const clear = async () => {
+    setBusy(true);
+    setNote("");
+    try {
+      await c.clearBotState(conv.id);
+      setState(undefined);
+      setNote(`Cleared. ${conv.title}'s next check-in starts fresh.`);
+    } catch (e) {
+      const m = errText(e);
+      setNote(/active or interrupted run|finish its run/i.test(m) ? `${conv.title} is busy right now. Clear its state when it is idle.` : m);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section class="bs-state" aria-label="Working state">
+      <div class="lbl">Working state (<code>&lt;bot_state&gt;</code>)</div>
+      {state === null ? <div class="muted">Loading…</div> : state ? (
+        <>
+          <pre class="bs-state-json" tabIndex={0} aria-label="Saved check-in state">{JSON.stringify(state, null, 2)}</pre>
+          <div class="hint">What {conv.title} remembers between check-ins. Clear it if it is stuck or keeps skipping something it should report.</div>
+          <div><Button size="sm" kind="ghost" icon="trash" disabled={busy || running} title={running ? "Wait for the current run to finish" : undefined} onClick={() => void clear()}>{busy ? "Clearing…" : "Clear state"}</Button></div>
+        </>
+      ) : <div class="muted">No saved check-in state yet.</div>}
+      {note && <div role="status" class="muted">{note}</div>}
+    </section>
+  );
+}
+
 /** "Bot settings": everything about the open bot in one sheet (no raw details above the thread). */
 export function BotSettingsSheet({ c, s, conv, onClose }: { c: Controller; s: UiState; conv: Conversation; onClose: () => void }) {
   const [cfg, setCfg] = useState<BotConfig>(() => configOf(conv));
@@ -146,7 +194,7 @@ export function BotSettingsSheet({ c, s, conv, onClose }: { c: Controller; s: Ui
     setStatus("");
     setError("");
     try {
-      await c.configureBot(conv.id, cfg.role, cfg.instructions, { mode: cfg.mode, model: cfg.model, scopes: cfg.scopes });
+      await c.updateBot(conv.id, cfg);
       setStatus("Saved. The next run uses these settings.");
     } catch (e) {
       setError(saveError(e, conv.title));
@@ -163,6 +211,7 @@ export function BotSettingsSheet({ c, s, conv, onClose }: { c: Controller; s: Ui
           <div class="bot-preview-info"><b>{conv.title}</b><div class="muted">{cfg.role.trim() || "Assistant"}</div><div class="muted bs-access">{accessLine(cfg)}</div></div>
         </div>
         <BotFields s={s} cfg={cfg} onChange={(p) => { setCfg((x) => ({ ...x, ...p })); setStatus(""); }} idPrefix={`set-${conv.id}`} editing />
+        <BotState c={c} conv={conv} running={running} />
         <div class="muted bs-note">Bots share Agent permissions and workspace memory. Responsibilities run only while Mini is open.</div>
         {running && <div class="muted bs-note" role="status">{conv.title} is working. Save when the run is done.</div>}
         {error && <div role="alert" class="bs-error">{error}</div>}
@@ -243,12 +292,16 @@ export function RecoveryBanner({ c, s, conv }: { c: Controller; s: UiState; conv
   );
 }
 
-/** The routines that keep the open bot busy, with Run now, Pause and Resume, and a way to add one in Recipes. */
+/**
+ * The routines that keep the open bot busy, with Run now, Pause and Resume, and a way to add one in Recipes. A bot with
+ * none yet gets its suggested schedule (its blueprint's, or the one it proposed) with "Turn on schedule": one click.
+ */
 export function Responsibilities({ c, s, conv }: { c: Controller; s: UiState; conv: Conversation }) {
   const r = s.routines?.convId === conv.id ? s.routines : undefined;
   const list = r?.list ?? [];
-  const suggestion = s.botSuggestion?.convId === conv.id && !list.length ? s.botSuggestion : undefined;
+  const suggestion = !list.length && r?.available !== false ? c.scheduleSuggestion(conv) : undefined;
   const add = () => openView(c, { app: "dev.mini.recipes", view: "main", slot: "full-page", params: { tab: "routines", conversationId: conv.id, bot: true, ...(suggestion ? { prompt: suggestion.prompt } : {}) } });
+  const customize = () => suggestion && openView(c, { app: "dev.mini.recipes", view: "main", slot: "full-page", params: { tab: "routines", conversationId: conv.id, bot: true, label: conv.title, prompt: suggestion.prompt, schedule: suggestion.when } });
   const manage = () => openView(c, { app: "dev.mini.recipes", view: "main", slot: "full-page", params: { tab: "routines" } });
   const shown = list.slice(0, 3);
   const active = list.filter((x) => x.enabled).length;
@@ -277,9 +330,13 @@ export function Responsibilities({ c, s, conv }: { c: Controller; s: UiState; co
       {list.length > shown.length && <button type="button" class="lnk bd-more" onClick={manage}>{list.length - shown.length} more in Recipes</button>}
       {!list.length && !r?.loading && (
         suggestion ? (
-          <div class="bd-empty">
-            <span>Suggested: <b>{suggestion.when}</b> — “{suggestion.prompt}”</span>
-            <button type="button" class="lnk" onClick={() => c.dismissSuggestion()}>Not now</button>
+          <div class="bd-suggest" role="group" aria-label="Suggested schedule">
+            <span class="bd-suggest-text">Suggested: <b>{suggestion.when}</b> — “{suggestion.prompt}”</span>
+            <span class="bd-suggest-acts">
+              {suggestion.args && <Button size="sm" kind="primary" icon="clock" disabled={!!r?.busy} onClick={() => void c.turnOnSchedule(conv.id)}>{r?.busy === "schedule" ? "Turning on…" : "Turn on schedule"}</Button>}
+              <Button size="sm" kind={suggestion.args ? "ghost" : "primary"} disabled={!!r?.busy} onClick={customize}>Customize…</Button>
+              <button type="button" class="lnk" onClick={() => c.dismissSuggestion(conv.id)}>Not now</button>
+            </span>
           </div>
         ) : (
           <div class="bd-empty muted">{r && !r.available ? `Install Recipes to give ${conv.title} a schedule.` : `None yet. Give ${conv.title} a schedule so it checks in on its own.`}</div>

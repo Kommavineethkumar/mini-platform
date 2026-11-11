@@ -2,13 +2,78 @@
 import { Button, Icon, IconButton, Skeleton, Tile, ago } from "@mini/kit";
 import { createPortal } from "preact/compat";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import type { ConversationSummary } from "../core/types";
+import type { Conversation, ConversationSummary, ConvItem } from "../core/types";
 import { readSettings } from "../core/settings";
 import type { Controller, DeletePreview, UiState } from "./controller";
 import { BotAvatar, BotPresence, BotSettingsSheet, NewBotSheet, QuietChecks, RecoveryBanner, Responsibilities } from "./BotStudio";
+import { imageSrc } from "./images";
 import { MemorySheet } from "./MemorySheet";
 import { Composer, NoModels, RunBody, StatusPill, attIcon, openRun, useCtl } from "./parts";
 import { Tasks } from "./Tasks";
+
+/** One of your messages: its images as thumbnails, its other attachments as chips, and Edit & resend while the chat is idle. */
+function UserMessage({ c, it, canEdit }: { c: Controller; it: Extract<ConvItem, { kind: "user" }>; canEdit: boolean }) {
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState(it.text);
+  const [busy, setBusy] = useState(false);
+  const ta = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (!editing) return;
+    setText(it.text);
+    const el = ta.current;
+    if (el) {
+      el.focus();
+      el.setSelectionRange(el.value.length, el.value.length);
+    }
+  }, [editing]);
+  useEffect(() => { if (!canEdit) setEditing(false); }, [canEdit]);
+  const all = it.attachments ?? [];
+  const images = all.filter((a) => !!imageSrc(a));
+  const others = all.filter((a) => !imageSrc(a));
+  const save = async () => {
+    if (!text.trim() || busy) return;
+    setBusy(true);
+    const ok = await c.editAndResend(it.id, text);
+    setBusy(false);
+    if (ok) setEditing(false);
+  };
+  if (editing) {
+    return (
+      <form class="msg-user-edit" aria-label="Edit your message" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+        <textarea ref={ta} class="inp" aria-label="Edit your message" rows={3} value={text} disabled={busy}
+          onInput={(e) => setText(e.currentTarget.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") { e.preventDefault(); setEditing(false); }
+            else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void save(); }
+          }} />
+        <div class="msg-edit-acts">
+          <span class="muted">Sends it again from here: the replies after it are replaced.</span>
+          <span style={{ flex: 1 }} />
+          <Button size="sm" kind="ghost" disabled={busy} onClick={() => setEditing(false)}>Cancel</Button>
+          <Button size="sm" kind="primary" type="submit" disabled={busy || !text.trim()}>{busy ? "Sending…" : "Save & resend"}</Button>
+        </div>
+      </form>
+    );
+  }
+  return (
+    <div class="msg-user-row">
+      {canEdit && <span class="msg-user-acts"><IconButton icon="edit" size={13} label="Edit and resend this message" onClick={() => setEditing(true)} /></span>}
+      <div class="msg-user">
+        {images.length > 0 && (
+          <div class="att-imgs">{images.map((a) => <img class="att-img" src={imageSrc(a)} alt={a.label} title={a.label} loading="lazy" />)}</div>
+        )}
+        {others.length > 0 && (
+          <div class="att">{others.map((a) => <span class="chip"><Icon name={attIcon(a.kind)} size={11} />{a.label}</span>)}</div>
+        )}
+        {it.text}
+      </div>
+    </div>
+  );
+}
+
+/** A message can be edited and sent again only while nothing runs or waits in its chat. */
+const editable = (c: Controller, s: UiState, conv: Conversation) =>
+  typeof c.editAndResend === "function" && !s.sessions[conv.id]?.running && !s.sessions[conv.id]?.queue.length && conv.lastStatus !== "running" && conv.lastStatus !== "waiting" && !s.failedSend && s.models.length > 0;
 
 function useWide(min: number) {
   const [wide, setWide] = useState(() => window.innerWidth >= min);
@@ -347,12 +412,7 @@ export function Chat({ c }: { c: Controller }) {
             <div class="ag-thread" aria-live="polite">
               {conv.items.map((it) =>
                 it.kind === "user" ? (
-                  <div class="msg-user" key={it.id}>
-                    {it.attachments && it.attachments.length > 0 && (
-                      <div class="att">{it.attachments.map((a) => <span class="chip"><Icon name={attIcon(a.kind)} size={11} />{a.label}</span>)}</div>
-                    )}
-                    {it.text}
-                  </div>
+                  <UserMessage key={it.id} c={c} it={it} canEdit={editable(c, s, conv)} />
                 ) : it.kind === "note" ? (
                   <div class="note-line" key={it.id} role="status"><span>{it.text}</span></div>
                 ) : s.runs[it.runId] ? (

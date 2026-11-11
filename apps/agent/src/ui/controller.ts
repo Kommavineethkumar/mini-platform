@@ -1,214 +1,51 @@
 // UI-side state for the Agent app: conversations, runs, the session (with its follow-up queue), composer options.
+// The state's types live in uiState.ts; images, rewinding a turn and bot schedules have pure helpers of their own.
 import type { InitInfo, Mini } from "@mini/sdk";
 import { estimateTokens, shouldCompact } from "../core/compact";
 import { RunSlots } from "../core/control";
 import { AgentSession, compactChat, errMessage, type FollowUp, type Queued, type SessionState } from "../core/loop";
 import { hasLaunch, mergeAttachments, parseLaunch, stricterMode, type Launch } from "../core/launch";
 import { splitFiles } from "../core/files";
-import { MemoryEngine, type ChatForget, type MemoryContext, type MemoryItem, type MemoryType, type SaveResult, type ScopeKind } from "../core/memory";
+import { MemoryEngine, type ChatForget, type MemoryContext, type MemoryType, type SaveResult, type ScopeKind } from "../core/memory";
 import { readSettings } from "../core/settings";
 import { parseSlash, skillAttachment } from "../core/skills";
 import { AgentStore, K, convSummary, titleFrom } from "../core/store";
-import type { ActionInfo, AgentEvent, AgentPlatform, BudgetQuestion, ContextAttachment, Conversation, ConversationSummary, Mode, ModelInfo, Recipe, Run, RunSummary, SkillInfo, Thinking, TodoItem, Usage } from "../core/types";
+import type { ActionInfo, AgentEvent, AgentPlatform, BudgetQuestion, ContextAttachment, Conversation, Mode, Recipe, Run, RunSummary, Thinking, TodoItem } from "../core/types";
 import { asActions, asModels, modelKey, parseModelKey, windowFor } from "../platform/common";
 import { createUiPlatform } from "../platform/ui";
 import type { EffortLevel } from "@mini/kit";
 import { EFFORT_KEY, effortFor, isEffort, thinkingFor } from "./effort";
-import { LOCK_QUIET_MS, botExtras, lockAt, routinesFor, type BotConfig, type BotRoutine, type BotStatus } from "./bot";
+import { LOCK_QUIET_MS, botExtras, lockAt, routinesFor, scheduleSuggestion, type BotConfig, type BotStatus } from "./bot";
+import { IMAGE_ERRORS, MAX_IMAGES, blobOf, imageAttachment, imageFromOutput, imageLabel, readImage, uniqueLabel } from "./images";
 import { LIVE_POLL_MS, WAKE_DEBOUNCE_MS, needsLivePoll, nextPollDelay, viewVisible, type LiveInputs } from "./livesync";
+import { rewindTo } from "./rewind";
+import { usageLast7Days, type AttachSource, type ContextMeter, type DeleteChoices, type DeleteOutcome, type DeletePreview, type MemorySheetState, type ProjectChoice, type QueuedTask, type RoutinesState, type SavedRecipe, type UiState } from "./uiState";
 
-export interface AttachSource {
-  kind: ContextAttachment["kind"];
-  label: string;
-  icon: string;
-  action: string;
-  needsPath?: boolean;
-}
-
-export interface QueuedTask {
-  id: string;
-  conversationId?: string;
-  title: string;
-  at: number;
-  owner: string;
-}
-
-export interface DayUsage {
-  /** Local calendar day, `YYYY-MM-DD`. */
-  day: string;
-  runs: number;
-  tokens: number;
-}
-
-export interface MemorySheetState {
-  open: boolean;
-  loading: boolean;
-  /** Everything the open chat can see (all states), plus other projects' items in this workspace. */
-  items: MemoryItem[];
-  /** Person-wide memory works on this host. */
-  personWide: boolean;
-  /** Where the sheet's "this chat / this project" refer to. */
-  ctx: MemoryContext;
-  error?: string;
-  /** A refusal or an outcome worth saying ("Saved to this workspace instead"). */
-  notice?: string;
-  /** The last change that can be undone. */
-  undo?: { id: string; text: string };
-}
-
-/** The open bot's responsibilities: Recipes routines that send it a message on a schedule. */
-export interface RoutinesState {
-  convId: string;
-  loading: boolean;
-  list: BotRoutine[];
-  /** Recipes answered (it is installed and lets the Agent read its routines). */
-  available: boolean;
-  /** The routine an action is going for (Run now, Pause, Resume). */
-  busy?: string;
-  /** The outcome of the last action, in words. */
-  notice?: string;
-  error?: string;
-}
-
-/** A first responsibility the blueprint suggests, shown once on the bot it made. */
-export interface BotSuggestion {
-  convId: string;
-  when: string;
-  prompt: string;
-}
-
-export interface ProjectChoice {
-  workspace: string;
-  workspaceName: string;
-  org?: string;
-  projects: { id: string; name: string }[];
-}
-
-/** What deleting a chat would remove, for its confirmation (DC3). */
-export interface DeletePreview {
-  /** Memory only this chat taught. */
-  learned: MemoryItem[];
-  /** Files the agent made that can be removed here, and files that stay (replaced something, or the app has no delete action). */
-  removable: { title: string; app: string }[];
-  kept: { title: string; app: string }[];
-}
-
-export interface DeleteChoices {
-  /** Forget what only this chat taught (default: the setting). */
-  forgetMemory?: boolean;
-  /** Delete the files the agent made for it (default: no, they are the person's). */
-  deleteFiles?: boolean;
-}
-
-export interface DeleteOutcome {
-  forgotten: number;
-  filesDeleted: number;
-  filesAsked: number;
-  filesKept: number;
-}
-
-export interface TasksState {
-  loaded: boolean;
-  runs: RunSummary[];
-  queued: QueuedTask[];
-  days: DayUsage[];
-  totals: { runs: number; input: number; output: number };
-  /** Runs the person asked to pause that have not reached their next step yet: shown as "Pausing…", not "Paused" (H3). */
-  pausing: string[];
-}
-
-export interface SearchHit {
-  id: string;
-  title: string;
-  excerpt?: string;
-}
-
-export interface UiState {
-  ready: boolean;
-  convs: ConversationSummary[];
-  conv?: Conversation;
-  runs: Record<string, Run>;
-  /** The open chat's session (or the new chat's). */
-  session: SessionState;
-  /** Every session that is running or waiting, by chat id (H3: several run at once). */
-  sessions: Record<string, SessionState>;
-  /** The limit on runs at once, how many go now, how many wait. */
-  slots: { limit: number; running: number; queued: number };
-  tasks: TasksState;
-  search: { query: string; hits: SearchHit[] | null };
-  showArchived: boolean;
-  /** The chat whose name is being edited in the list. */
-  renaming?: string;
-  models: ModelInfo[];
-  modelsLoaded: boolean;
-  modelsError?: string;
-  actions: ActionInfo[];
-  mode: Mode;
-  model: string;
-  research: boolean;
-  attachments: ContextAttachment[];
-  /** Text another view asked us to put in the composer; `n` changes on every hand-off so the composer notices. */
-  prefill?: { text: string; n: number };
-  failedSend?: Queued;
-  attaching?: string;
-  error?: string;
-  /** A short result line ("Summarized 12 earlier messages."), cleared by the next send. */
-  info?: string;
-  workspaceName?: string;
-  thinking: Thinking;
-  /** The composer's effort step; `thinking` follows it (Low is off, Medium on, High and Max hard). */
-  effort: EffortLevel;
-  skills: SkillInfo[];
-  compacting: boolean;
-  /** A run reached its token budget and waits for the person. */
-  budgetAsk?: BudgetQuestion;
-  memory: MemorySheetState;
-  /** Real workspaces and projects a chat can be scoped to (the project picker). Null until loaded, or when the host cannot list them. */
-  contexts: ProjectChoice[] | null;
-  /** Ensemble (2×2 verify): the next message is answered by two teams of two and compared (`team:`). */
-  ensemble: boolean;
-  /** The open bot's lock and deletion claims, as last checked (the recovery banner reads them). */
-  botStatus?: BotStatus;
-  routines?: RoutinesState;
-  botSuggestion?: BotSuggestion;
-}
-
-export interface ContextMeter {
-  used: number;
-  window: number;
-  /** 0..1+ */
-  ratio: number;
-  estimated: boolean;
-  /** At or past the point where the next message compacts automatically. */
-  near: boolean;
-}
+export * from "./uiState";
 
 const STOP_KEY = K.stop;
 const LAST_CONV = "ui:lastConversation";
 /** A waiting start older than this is from a view that is gone. */
 const QUEUED_FRESH_MS = 20_000;
+/** While the Tasks view is open, a burst of run events refreshes it once, this long after the last one. */
+const TASKS_REFRESH_MS = 300;
 const idleSession = (): SessionState => ({ running: false, queue: [] });
 
-const dayKey = (ms: number) => {
-  const d = new Date(ms);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-};
-
-/** Runs of the last seven days (today included) by day, oldest first, and their totals. Sub-agent runs are not in the index. */
-export function usageLast7Days(runs: readonly RunSummary[], now: number): { days: DayUsage[]; totals: TasksState["totals"] } {
-  const days: DayUsage[] = [];
-  for (let i = 6; i >= 0; i--) days.push({ day: dayKey(now - i * 86_400_000), runs: 0, tokens: 0 });
-  const totals = { runs: 0, input: 0, output: 0 };
-  for (const r of runs) {
-    const d = days.find((x) => x.day === dayKey(r.startedAt));
-    if (!d) continue;
-    d.runs++;
-    d.tokens += r.tokens.inputTokens + r.tokens.outputTokens;
-    totals.runs++;
-    totals.input += r.tokens.inputTokens;
-    totals.output += r.tokens.outputTokens;
+/** A toast through the shell; nothing outside it. */
+function toastText(mini: Mini, text: string) {
+  try {
+    mini.ui.toast(text);
+  } catch {
+    // outside the shell
   }
-  return { days, totals };
+}
+
+/** The Recipes id of a run's recipe: its title as a slug and a short tag of the run, so saving the run again updates it. */
+export function recipeIdFor(runId: string, title: string): string {
+  const slug = title.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 36).replace(/-+$/, "") || "task";
+  let h = 7;
+  for (const ch of runId) h = (Math.imul(h, 31) + ch.charCodeAt(0)) >>> 0;
+  return `${slug}-${h.toString(36)}`.slice(0, 48);
 }
 
 /**
@@ -255,6 +92,11 @@ export class Controller {
   private draftTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private pendingDrafts = new Map<string, string>();
   private newChatDraft = "";
+  // ---- the Tasks view refreshes on events while it is open (no interval): how many are open, one load at a time
+  private tasksWatchers = 0;
+  private tasksTimer: ReturnType<typeof setTimeout> | undefined;
+  private tasksLoading: Promise<void> | undefined;
+  private tasksAgain = false;
   /** Tells entries in the shared "waiting" list apart from other views'. */
   private readonly owner = `v${Math.random().toString(36).slice(2, 8)}`;
   /** The person picked an effort in this view, so the saved one must not overwrite it when it arrives. */
@@ -433,6 +275,8 @@ export class Controller {
     this.stopPoll();
     clearTimeout(this.wakeTimer);
     clearTimeout(this.lockRecheck);
+    clearTimeout(this.tasksTimer);
+    this.tasksWatchers = 0;
     for (const off of this.liveOffs.splice(0)) { try { off(); } catch { /* already gone */ } }
     try { this.channel?.close(); } catch { /* closed */ }
     this.channel = undefined;
@@ -504,6 +348,8 @@ export class Controller {
     if (term) out.push({ kind: "terminal", label: "Terminal output", icon: "term", action: term.id });
     const file = find(/^(files|editor|fs)\.(read|open)[a-z_]*\.v\d+$/);
     if (file) out.push({ kind: "file", label: "File", icon: "file", action: file.id, needsPath: true });
+    const shot = find(/^browser\.screenshot\.v\d+$/);
+    if (shot) out.push({ kind: "image", label: "Browser screenshot", icon: "window", action: shot.id });
     return out;
   }
 
@@ -512,6 +358,15 @@ export class Controller {
     try {
       const res = await this.mini.invoke(src.action, src.needsPath ? { path } : {});
       if (res.status !== "ok") throw new Error(res.status === "denied" ? res.error.message : "Waiting for approval to read it.");
+      if (src.kind === "image") {
+        // A screenshot goes through the same checks and shrinking as a picture the person pastes.
+        const shot = imageFromOutput(res.output);
+        if (!shot) throw new Error("it did not return an image");
+        if (this.state.attachments.filter((a) => a.kind === "image").length >= MAX_IMAGES) throw new Error(IMAGE_ERRORS.tooMany);
+        const img = await readImage(blobOf(shot));
+        this.set({ attachments: [...this.state.attachments, imageAttachment(uniqueLabel(src.label, this.state.attachments), img)] });
+        return;
+      }
       const out = res.output as Record<string, unknown> | string;
       const text = typeof out === "string" ? out : String(out?.text ?? out?.content ?? out?.output ?? JSON.stringify(out, null, 1));
       const label =
@@ -531,6 +386,34 @@ export class Controller {
 
   detach(i: number) {
     this.set({ attachments: this.state.attachments.filter((_, j) => j !== i) });
+  }
+
+  /**
+   * Images the person pasted, dropped or picked: each is checked, scaled down when it is big, and added as a chip. What
+   * cannot be attached (not an image, too large, too many) is said in the composer; the rest are still attached.
+   */
+  async attachImageFiles(files: readonly File[], label = "Image"): Promise<number> {
+    const errors: string[] = [];
+    let added = 0;
+    this.set({ attaching: "image", error: undefined });
+    try {
+      for (const f of files) {
+        if (this.state.attachments.filter((a) => a.kind === "image").length >= MAX_IMAGES) {
+          errors.push(IMAGE_ERRORS.tooMany);
+          break;
+        }
+        try {
+          const img = await readImage(f);
+          this.set({ attachments: [...this.state.attachments, imageAttachment(uniqueLabel(imageLabel(f, label), this.state.attachments), img)] });
+          added++;
+        } catch (e) {
+          errors.push(`${imageLabel(f, label)}: ${errMessage(e)}`);
+        }
+      }
+    } finally {
+      this.set({ attaching: undefined, ...(errors.length ? { error: [...new Set(errors)].join(" ") } : {}) });
+    }
+    return added;
   }
 
   // ---------------------------------------------------------------- hand-off from other views
@@ -607,11 +490,17 @@ export class Controller {
     }
   }
 
+  /** Open a chat or bot (the side panel's switcher). */
+  openConversation(id: string) {
+    return this.open(id);
+  }
+
   /**
    * A bot is a named persistent conversation, using the same permissions and agent runtime as chat. `extras` sets how much
-   * it may do (never more than the person's agent mode allows), the model it runs with and the actions it may use.
+   * it may do (never more than the person's agent mode allows), the model it runs with (and the fast one for scheduled
+   * check-ins) and the actions it may use.
    */
-  async createBot(name: string, role = "Assistant", instructions = "", extras: Partial<Pick<BotConfig, "mode" | "model" | "scopes">> & { suggest?: { when: string; prompt: string } } = {}) {
+  async createBot(name: string, role = "Assistant", instructions = "", extras: Partial<Pick<BotConfig, "mode" | "model" | "triageModel" | "scopes">> & { suggest?: { when: string; prompt: string } } = {}) {
     const title = name.trim();
     if (!title || title.length > 80) throw new Error("Enter a name of up to 80 characters.");
     if (role.length > 500 || instructions.length > 20_000) throw new Error("Role or instructions are too long.");
@@ -628,14 +517,26 @@ export class Controller {
     this.announce();
   }
 
-  async configureBot(id: string, role: string, instructions: string, extras?: Partial<Pick<BotConfig, "mode" | "model" | "scopes">>) {
+  async configureBot(id: string, role: string, instructions: string, extras?: Partial<Pick<BotConfig, "mode" | "model" | "triageModel" | "scopes">>) {
     if (role.length > 500 || instructions.length > 20_000) throw new Error("Role or instructions are too long.");
     await this.patchConv(id, { botRole: role.trim(), botInstructions: instructions.trim(), ...(extras ? botExtras(extras, true) : {}) });
     this.announce();
   }
 
-  /** The Studio's "Not now" on a blueprint's suggested responsibility. */
-  dismissSuggestion() {
+  /** Save the Studio's settings sheet: role, instructions, mode, model, check-in model and scopes. */
+  updateBot(id: string, cfg: BotConfig) {
+    return this.configureBot(id, cfg.role, cfg.instructions, { mode: cfg.mode, model: cfg.model, triageModel: cfg.triageModel ?? "", scopes: cfg.scopes });
+  }
+
+  /** The schedule to suggest to the open bot while it has none (its blueprint's, or the one it proposed), unless dismissed. */
+  scheduleSuggestion(conv: Conversation = this.state.conv!): ReturnType<typeof scheduleSuggestion> {
+    if (!conv?.bot || this.state.suggestionDismissed?.includes(conv.id)) return undefined;
+    return scheduleSuggestion(conv, this.state.botSuggestion);
+  }
+
+  /** The Studio's "Not now" on a suggested responsibility (for the rest of this session). */
+  dismissSuggestion(convId: string | undefined = this.state.conv?.id) {
+    if (convId && !this.state.suggestionDismissed?.includes(convId)) this.set({ suggestionDismissed: [...(this.state.suggestionDismissed ?? []), convId] });
     if (this.state.botSuggestion) this.set({ botSuggestion: undefined });
   }
 
@@ -894,8 +795,9 @@ export class Controller {
   /**
    * Send a message. A message that starts with `/name` runs a skill (its instructions go with the message) and
    * `/compact [focus]` summarises older messages. `literal` skips that (text handed in by other views is never a command).
+   * `attachments` sends these instead of the composer's (which then stay where they are): Retry, Edit and Continue.
    */
-  async send(text: string, opts: { literal?: boolean; how?: FollowUp } = {}): Promise<boolean | void> {
+  async send(text: string, opts: { literal?: boolean; how?: FollowUp; attachments?: ContextAttachment[] } = {}): Promise<boolean | void> {
     const t = text.trim();
     if (!t) return;
     if (this.state.failedSend) { this.set({ error: "Resolve the unsent message before sending another." }); return; }
@@ -903,7 +805,8 @@ export class Controller {
       this.set({ error: "Add a model in Settings › Models first." });
       return;
     }
-    let attachments = this.state.attachments;
+    const own = opts.attachments;
+    let attachments = own ?? this.state.attachments;
     if (!opts.literal) {
       const slash = parseSlash(t, this.state.skills);
       if (slash.kind === "command") {
@@ -940,8 +843,98 @@ export class Controller {
     }
     sess.send(t, attachments, journalId ? "queue" : opts.how, journalId);
     if (!convId && !this.pending.includes(sess)) this.pending.push(sess);
-    this.set({ attachments: this.state.attachments.filter((a) => !attachments.includes(a)), error: undefined, info: undefined });
+    this.set({ attachments: own ? this.state.attachments : this.state.attachments.filter((a) => !attachments.includes(a)), error: undefined, info: undefined });
     return true;
+  }
+
+  // ---------------------------------------------------------------- Continue, Retry, Edit & resend
+
+  /** Why a turn of the open chat cannot be taken back or sent again right now, if it cannot. */
+  private turnBlocked(convId: string): string | undefined {
+    if (this.state.conv?.id !== convId) return "Open the chat first.";
+    const sess = this.state.sessions[convId];
+    if (sess?.running) return "Wait for the agent to finish, or stop it first.";
+    if (sess?.queue.length) return "Send or remove the queued messages first.";
+    const st = this.state.conv.lastStatus;
+    if (st === "running" || st === "waiting") return "This chat is still working somewhere else. Wait for it to finish.";
+    if (this.state.failedSend) return "Resolve the unsent message first.";
+    if (!this.state.models.length) return "Add a model in Settings › Models first.";
+    return undefined;
+  }
+
+  /** A run stopped at its step limit: carry on in the same chat. */
+  async continueAfterMaxSteps(runId: string): Promise<boolean> {
+    const run = this.state.runs[runId] ?? (await this.loadRun(runId));
+    if (!run) return false;
+    if (this.state.conv?.id !== run.conversationId) await this.open(run.conversationId);
+    const why = this.turnBlocked(run.conversationId);
+    if (why) { this.set({ error: why }); return false; }
+    return (await this.send("Continue from where you left off.", { literal: true, attachments: [] })) === true;
+  }
+
+  /**
+   * Send a run's message again. When the run is the chat's last turn, the failed or stopped attempt is taken out first
+   * (the thread and the model's history go back to before it), so the thread stays clean; otherwise it is asked again
+   * at the end of the chat.
+   */
+  async retryRun(runId: string): Promise<boolean> {
+    const run = this.state.runs[runId] ?? (await this.loadRun(runId));
+    if (!run?.prompt) return false;
+    if (this.state.conv?.id !== run.conversationId) await this.open(run.conversationId);
+    const conv = this.state.conv;
+    const at = conv?.items.findIndex((i) => i.kind === "run" && i.runId === runId) ?? -1;
+    const user = at > 0 ? conv!.items[at - 1] : undefined;
+    if (conv && user?.kind === "user" && at === conv.items.length - 1) return this.editAndResend(user.id, user.text);
+    const why = this.turnBlocked(run.conversationId);
+    if (why) { this.set({ error: why }); return false; }
+    // An earlier turn is asked again at the end, with what it carried.
+    const back = conv && user?.kind === "user" ? rewindTo(conv, user.id, this.state.runs) : undefined;
+    const carried = back?.ok ? back.rewind : { attachments: [], literal: false };
+    return (await this.send(run.prompt, { literal: carried.literal, attachments: carried.attachments })) === true;
+  }
+
+  /**
+   * Edit one of your messages and send it again: the chat goes back to just before it (its later messages and the
+   * model's history after it are taken out), then the new text is sent with what the message carried (its images and
+   * the page, file or terminal text). Nothing is taken out when the cut cannot be found safely.
+   */
+  async editAndResend(itemId: string, newText: string): Promise<boolean> {
+    const conv = this.state.conv;
+    const text = newText.trim();
+    if (!conv || !text) return false;
+    const why = this.turnBlocked(conv.id);
+    if (why) { this.set({ error: why }); return false; }
+    const first = rewindTo(conv, itemId, this.state.runs);
+    if (!first.ok) { this.set({ error: first.reason }); return false; }
+    const same = text === (conv.items.find((i) => i.id === itemId) as { text?: string } | undefined)?.text;
+    const literal = same ? first.rewind.literal : false;
+    if (!literal && text.startsWith("/")) {
+      // Check the command before anything is taken out: a typo must not cost the person their turn.
+      const slash = parseSlash(text, this.state.skills);
+      if (slash.kind === "command") { this.set({ error: "Commands like /compact can't be sent as an edit. Send them from the composer." }); return false; }
+      if (slash.kind === "unknown") { this.set({ error: `There is no skill or command called /${slash.name}.` }); return false; }
+    }
+    let attachments: ContextAttachment[];
+    try {
+      // Cut the stored copy (under the bot's claim for a bot), and only if it is still the thread the person sees.
+      const saved = await this.store.withBotLock(conv.id, async () => {
+        const cur = await this.store.getConversation(conv.id);
+        if (!cur || cur.items.length !== conv.items.length || cur.items[cur.items.length - 1]?.id !== conv.items[conv.items.length - 1]?.id) throw new Error("This chat changed in the meantime. Look at it again, then retry.");
+        const r = rewindTo(cur, itemId, this.state.runs);
+        if (!r.ok) throw new Error(r.reason);
+        attachments = r.rewind.attachments;
+        const next: Conversation = { ...cur, ...r.rewind.patch, updatedAt: Date.now() };
+        await this.store.saveConversation(next);
+        return next;
+      }, true);
+      const runs = { ...this.state.runs };
+      for (const it of conv.items) if (it.kind === "run" && !saved.items.some((x) => x.kind === "run" && x.runId === it.runId)) delete runs[it.runId];
+      this.set({ conv: saved, runs, convs: this.state.convs.map((x) => (x.id === saved.id ? { ...x, ...convSummary(saved) } : x)), error: undefined });
+    } catch (e) {
+      this.set({ error: errMessage(e) });
+      return false;
+    }
+    return (await this.send(text, { literal, attachments: attachments! })) === true;
   }
 
   /** `/compact`: replace older messages of the open chat by a summary. */
@@ -1188,19 +1181,30 @@ export class Controller {
     this.set({ research });
   }
 
-  async saveRecipe(run: Run): Promise<Recipe> {
-    const r: Recipe = {
-      id: `rcp_${Date.now().toString(36)}`,
-      title: titleFrom(run.prompt),
-      prompt: run.prompt,
-      actions: [...new Set(run.steps.filter((s) => s.kind === "tool" && s.status === "ok" && s.action).map((s) => s.action!))],
-      fromRun: run.id,
-      createdAt: Date.now(),
-      mode: run.mode,
-      model: run.model,
-    };
-    await this.store.saveRecipe(r);
-    return r;
+  /**
+   * Save a finished run as a recipe in Recipes (`recipes.save.v1`): its message, the apps it used and its mode. Saving the
+   * same run again updates that recipe. Only when Recipes is not installed is it kept in the Agent's own list.
+   */
+  async saveRecipe(run: Run): Promise<SavedRecipe> {
+    const title = (run.title || run.prompt.slice(0, 60)).replace(/\s+/g, " ").trim().slice(0, 80) || "Saved task";
+    const used = [...new Set(run.steps.filter((s) => s.kind === "tool" && s.status === "ok" && s.action && !s.virtual).map((s) => s.action!))];
+    const usedApps = used.map((id) => this.state.actions.find((a) => a.id === id)?.appId).filter((a): a is string => !!a && a !== "dev.mini.agent");
+    const recipe = { id: recipeIdFor(run.id, title), title, description: "Saved from Agent task", category: "mine", prompt: run.prompt.slice(0, 8000), apps: [...new Set(usedApps)], mode: run.mode, steps: [] };
+    try {
+      const res = await this.mini.invoke("recipes.save.v1", { recipe });
+      if (res.status === "ok") {
+        const out = ((res.output ?? {}) as { recipe?: { id?: unknown; title?: unknown } }).recipe;
+        return { where: "recipes", title: typeof out?.title === "string" ? out.title : title, recipeId: typeof out?.id === "string" ? out.id : recipe.id };
+      }
+      if (res.status === "pending") return { where: "pending", title };
+      if (res.error?.code !== "not_found") throw Object.assign(new Error(res.error?.message || "Recipes did not save it."), { code: res.error?.code });
+    } catch (e) {
+      if ((e as { code?: string })?.code !== "not_found") throw e;
+    }
+    // Recipes is not installed: the Agent keeps it in its own list.
+    const local: Recipe = { id: `rcp_${Date.now().toString(36)}`, title: titleFrom(run.prompt), prompt: run.prompt, actions: used, fromRun: run.id, createdAt: Date.now(), mode: run.mode, model: run.model };
+    await this.store.saveRecipe(local);
+    return { where: "local", title: local.title, recipeId: local.id };
   }
 
   // ---------------------------------------------------------------- Ensemble and responsibilities (Bot Studio)
@@ -1264,6 +1268,57 @@ export class Controller {
     const cur = this.state.routines;
     if (cur && cur.convId === r.convId) this.set({ routines: { ...cur, busy: undefined, notice, error } });
     await this.loadRoutines(r.convId);
+  }
+
+  /**
+   * "Turn on schedule": make the suggested responsibility a Recipes routine that messages this bot (one click, no form).
+   * Returns false (with the reason in words) when the suggestion is not a plain schedule or Recipes says no.
+   */
+  async turnOnSchedule(convId: string | undefined = this.state.conv?.id): Promise<boolean> {
+    const conv = this.state.conv;
+    const sug = conv && conv.id === convId ? this.scheduleSuggestion(conv) : undefined;
+    const r = this.state.routines;
+    if (!conv || !sug || r?.busy) return false;
+    const base = r?.convId === conv.id ? r : { convId: conv.id, loading: false, available: true, list: [] };
+    if (!sug.args) {
+      this.set({ routines: { ...base, notice: undefined, error: `“${sug.when}” isn't a schedule Mini can set up by itself. Use Customize… to pick the time.` } });
+      return false;
+    }
+    this.set({ routines: { ...base, busy: "schedule", notice: undefined, error: undefined } });
+    const input = { label: conv.title, conversationId: conv.id, prompt: sug.prompt, mode: conv.botMode ?? "ask", tzOffsetMinutes: -new Date().getTimezoneOffset(), ...sug.args };
+    let notice: string | undefined;
+    let error: string | undefined;
+    try {
+      const res = await this.mini.invoke("recipes.routine.create.v1", input);
+      if (res.status === "ok") notice = `Schedule on: ${sug.when}. ${conv.title} checks in on its own while Mini is open.`;
+      else if (res.status === "pending") notice = "Waiting for your OK in Requests to turn on the schedule.";
+      else error = res.error?.message ?? "Recipes did not allow that.";
+    } catch (e) {
+      error = (e as { code?: string })?.code === "not_found" ? "Install Recipes to give this bot a schedule." : errMessage(e);
+    }
+    const cur = this.state.routines;
+    if (cur?.convId === conv.id) this.set({ routines: { ...cur, busy: undefined, notice, error } });
+    if (!error && this.state.botSuggestion?.convId === conv.id) this.set({ botSuggestion: undefined });
+    await this.loadRoutines(conv.id);
+    if (notice) toastText(this.mini, notice);
+    return !error;
+  }
+
+  // ---- what a bot keeps between check-ins (`bot_state_set`): shown in its settings, and cleared on request
+
+  /** The open bot's saved working state (cursors, what it already reported), or undefined when it has none. */
+  async getBotState(convId: string): Promise<Record<string, unknown> | undefined> {
+    const v = await this.platform.store.get<unknown>(K.botState(convId)).catch(() => undefined);
+    return v && typeof v === "object" && !Array.isArray(v) && Object.keys(v).length ? (v as Record<string, unknown>) : undefined;
+  }
+
+  /** Forget a bot's working state, so its next check-in starts fresh. Refused while the bot works (its run would write it back). */
+  async clearBotState(convId: string): Promise<void> {
+    if (this.state.sessions[convId]?.running) throw new Error("Wait for the bot to finish its run before clearing its state.");
+    await this.store.withBotLock(convId, async () => {
+      if (this.platform.store.delete) await this.platform.store.delete(K.botState(convId));
+      else await this.platform.store.set(K.botState(convId), {});
+    }, true);
   }
 
   // ---------------------------------------------------------------- runs of other chats (H3)
@@ -1381,6 +1436,55 @@ export class Controller {
     this.schedulePoll();
   }
 
+  /**
+   * The Tasks view is open: load it now, then keep it in step with events (runs starting, changing and ending in this
+   * view; the host and other panes waking it; the live poll while something runs) instead of on a timer of its own.
+   * Returns the function to call when the view closes.
+   */
+  watchTasks(): () => void {
+    this.tasksWatchers++;
+    void this.refreshTasks();
+    let off = false;
+    return () => {
+      if (off) return;
+      off = true;
+      this.tasksWatchers = Math.max(0, this.tasksWatchers - 1);
+      if (!this.tasksWatchers) {
+        clearTimeout(this.tasksTimer);
+        this.tasksTimer = undefined;
+      }
+    };
+  }
+
+  /** Something the Tasks view lists changed: refresh it, once per burst (a streaming run sends many events). */
+  private tasksChanged() {
+    if (!this.tasksWatchers || this.disposed || this.tasksTimer) return;
+    this.tasksTimer = setTimeout(() => {
+      this.tasksTimer = undefined;
+      if (this.tasksWatchers && !this.disposed) void this.refreshTasks();
+    }, TASKS_REFRESH_MS);
+  }
+
+  /** One load at a time; a change that arrives meanwhile loads once more. */
+  private refreshTasks(): Promise<void> {
+    if (this.tasksLoading) {
+      this.tasksAgain = true;
+      return this.tasksLoading;
+    }
+    const go = async () => {
+      try {
+        do {
+          this.tasksAgain = false;
+          await this.loadTasks().catch(() => {});
+        } while (this.tasksAgain && this.tasksWatchers > 0 && !this.disposed);
+      } finally {
+        this.tasksLoading = undefined;
+      }
+    };
+    this.tasksLoading = go();
+    return this.tasksLoading;
+  }
+
   /** Publish this view's runs that wait for a slot so the Tasks view in any pane lists them. */
   private async publishQueued() {
     const mine: QueuedTask[] = [];
@@ -1426,6 +1530,7 @@ export class Controller {
       }
     }
     void this.publishQueued();
+    this.tasksChanged();
     // A run started or ended here: other panes look now, and this view polls only while one of its runs goes.
     if (wasRunning !== st.running) {
       this.announce();
@@ -1477,6 +1582,7 @@ export class Controller {
         const known = this.state.tasks.runs.find((r) => r.id === ev.run.id);
         if (ev.run.paused && (!known?.paused || this.state.tasks.pausing.includes(ev.run.id))) this.markPause(ev.run.id, "paused");
         else if (!ev.run.paused && known?.paused) this.markPause(ev.run.id, "none");
+        this.tasksChanged();
         break;
       }
       case "thinking": {
@@ -1512,6 +1618,7 @@ export class Controller {
           if (claimedByDraft) this.set({ session: this.currentSessionState() });
           if (c.lastStatus !== "running" && c.lastStatus !== "waiting") void this.markSeen(c);
         }
+        this.tasksChanged();
         break;
       }
       case "island":
@@ -1699,7 +1806,10 @@ export class Controller {
     }
     if (ownRunning || this.lastQueued) void this.publishQueued();
     const cur = this.state.conv;
-    if (cur && this.state.sessions[cur.id]?.running) return true; // the open chat streams in through events
+    if (cur && this.state.sessions[cur.id]?.running) {
+      this.tasksChanged(); // an open Tasks view still follows the other chats' runs
+      return true; // the open chat streams in through events
+    }
     const convs = await this.store.listConversations().catch(() => undefined);
     if (!convs) return changed;
     const listChanged = JSON.stringify(convs) !== JSON.stringify(this.state.convs);
@@ -1715,8 +1825,8 @@ export class Controller {
         if (moved && cur.bot) void this.loadRoutines(cur.id);
       } else if (cur.bot) await this.refreshBotStatus(cur.id);
     }
-    // The Tasks view lists runs of every chat: keep it in step while something there is live.
-    if (this.state.tasks.loaded && this.state.tasks.runs.some((r) => r.status === "running" || r.status === "waiting")) await this.loadTasks();
+    // The Tasks view lists runs of every chat: keep it in step while it is open, or while something it showed is live.
+    if (this.tasksWatchers > 0 || (this.state.tasks.loaded && this.state.tasks.runs.some((r) => r.status === "running" || r.status === "waiting"))) await this.refreshTasks();
     return changed || ownRunning;
   }
 }

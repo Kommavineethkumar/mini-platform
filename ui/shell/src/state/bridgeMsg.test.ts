@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { parseAppMessage } from "./bridgeMsg";
+import type { ApprovalRequest } from "@mini/types";
+import { ANSWER_LIMITS, parseAppMessage, questionDecision, requestFromApp } from "./bridgeMsg";
 
 const win = {};
 const ev = (data: unknown, over: Partial<{ source: unknown; origin: string }> = {}) => ({ data, source: win, origin: "null", ...over });
@@ -100,5 +101,70 @@ describe("island and link messages (one dispatcher for the shell, PL-22)", () =>
     expect(ok({ mini: 1, type: "suggestions.watch", visible: true })).toEqual({ type: "suggestions.watch", visible: true });
     expect(ok({ mini: 1, type: "suggestions.watch", visible: "yes" })).toBeNull();
     expect(ok({ mini: 1, type: "suggestions", cards: [] })).toBeNull(); // shell → app only
+  });
+});
+
+describe("an app's own thread: request.review and question.answer", () => {
+  it("request.review carries a well-formed request id and nothing else", () => {
+    expect(ok({ mini: 1, type: "request.review", requestId: "req_1", decision: "allow_always" })).toEqual({ type: "request.review", requestId: "req_1" });
+    expect(ok({ mini: 1, type: "request.review" })).toBeNull();
+    expect(ok({ mini: 1, type: "request.review", requestId: "" })).toBeNull();
+    expect(ok({ mini: 1, type: "request.review", requestId: 7 })).toBeNull();
+    expect(ok({ mini: 1, type: "request.review", requestId: "../settings" })).toBeNull();
+    expect(ok({ mini: 1, type: "request.review", requestId: "r".repeat(201) })).toBeNull();
+  });
+  it("question.answer is answer or deny only, with bounded choice and text", () => {
+    expect(ok({ mini: 1, type: "question.answer", id: "q1", requestId: "req_1", decision: "answer", choiceId: "a" })).toEqual({ type: "question.answer", id: "q1", requestId: "req_1", decision: "answer", choiceId: "a" });
+    expect(ok({ mini: 1, type: "question.answer", requestId: "req_1", decision: "answer", text: "Tuesday" })).toEqual({ type: "question.answer", id: undefined, requestId: "req_1", decision: "answer", text: "Tuesday" });
+    expect(ok({ mini: 1, type: "question.answer", requestId: "req_1", decision: "answer", done: true })).toMatchObject({ decision: "answer", done: true });
+    // A cancel carries nothing else.
+    expect(ok({ mini: 1, type: "question.answer", requestId: "req_1", decision: "deny", choiceId: "a", text: "x" })).toEqual({ type: "question.answer", id: undefined, requestId: "req_1", decision: "deny" });
+    // Never a permission decision.
+    for (const decision of ["allow_once", "allow_task", "allow_always", "allow_task_site", "", undefined, 1]) expect(ok({ mini: 1, type: "question.answer", requestId: "req_1", decision, choiceId: "a" })).toBeNull();
+    expect(ok({ mini: 1, type: "question.answer", requestId: "req_1", decision: "answer" })).toBeNull(); // nothing to send
+    expect(ok({ mini: 1, type: "question.answer", requestId: "req_1", decision: "answer", text: "   " })).toBeNull();
+    expect(ok({ mini: 1, type: "question.answer", requestId: "req_1", decision: "answer", text: "x".repeat(ANSWER_LIMITS.text) })).toMatchObject({ decision: "answer" });
+    expect(ok({ mini: 1, type: "question.answer", requestId: "req_1", decision: "answer", text: "x".repeat(ANSWER_LIMITS.text + 1) })).toBeNull();
+    expect(ok({ mini: 1, type: "question.answer", requestId: "req_1", decision: "answer", choiceId: "c".repeat(ANSWER_LIMITS.choiceId + 1) })).toBeNull();
+    expect(ok({ mini: 1, type: "question.answer", requestId: "req_1", decision: "answer", choiceId: 3 })).toBeNull();
+    expect(ok({ mini: 1, type: "question.answer", requestId: "req_1", decision: "answer", choiceId: "a", done: "yes" })).toBeNull();
+    expect(ok({ mini: 1, type: "question.answer", decision: "answer", choiceId: "a" })).toBeNull();
+    expect(ok({ mini: 1, type: "question.answer", requestId: "req 1", decision: "answer", choiceId: "a" })).toBeNull();
+    expect(ok({ mini: 1, type: "question.answer.result", re: "q1", ok: true })).toBeNull(); // shell → app only
+  });
+
+  const question = (o: Partial<ApprovalRequest> = {}, detail: Record<string, unknown> = {}): ApprovalRequest => ({
+    id: "req_q", kind: "question", actor: { kind: "agent", runId: "run_1", appId: "dev.mini.agent" }, summary: "Which day?", risk: "low", status: "pending",
+    limits: {}, createdAt: 1, expiresAt: 2, routedTo: "user", detail: { prompt: "Which day?", choices: [{ id: "tue", label: "Tuesday" }, { id: "wed", label: "Wednesday" }], allowText: true, ...detail }, ...o,
+  });
+  const msg = (o: Record<string, unknown> = {}) => ({ requestId: "req_q", decision: "answer" as const, ...o });
+
+  it("questionDecision answers only a pending question the same app asked", () => {
+    expect(questionDecision(question(), msg({ choiceId: "tue" }), "dev.mini.agent")).toEqual({ ok: true, decision: "answer", answer: { choiceId: "tue" } });
+    expect(questionDecision(question(), msg({ choiceId: "wed", text: "  after lunch " }), "dev.mini.agent")).toEqual({ ok: true, decision: "answer", answer: { choiceId: "wed", text: "after lunch" } });
+    expect(questionDecision(question(), msg({ decision: "deny" }), "dev.mini.agent")).toEqual({ ok: true, decision: "deny" });
+    expect(questionDecision(question({ actor: { kind: "app", appId: "dev.mini.agent" } }), msg({ text: "Friday" }), "dev.mini.agent")).toMatchObject({ ok: true, answer: { text: "Friday" } });
+    // Another app's question, a request that is not a question, an answered one, an admin's one, a missing one.
+    expect(questionDecision(question(), msg({ choiceId: "tue" }), "dev.mini.notes")).toMatchObject({ ok: false, reason: expect.stringContaining("another app") });
+    expect(questionDecision(question({ actor: { kind: "external", agentId: "x", name: "Codex" } }), msg({ choiceId: "tue" }), "dev.mini.agent").ok).toBe(false);
+    expect(questionDecision(question({ actor: { kind: "user" } }), msg({ choiceId: "tue" }), "dev.mini.agent").ok).toBe(false);
+    for (const kind of ["action", "capability", "credential", "install", "update", "agent_connect"] as const) {
+      expect(questionDecision(question({ kind }), msg({ choiceId: "tue" }), "dev.mini.agent")).toMatchObject({ ok: false, reason: expect.stringContaining("Only a question") });
+      expect(questionDecision(question({ kind }), msg({ decision: "deny" }), "dev.mini.agent").ok).toBe(false); // not even a deny
+    }
+    expect(questionDecision(question({ status: "allowed" }), msg({ choiceId: "tue" }), "dev.mini.agent").ok).toBe(false);
+    expect(questionDecision(question({ routedTo: "org:acme" }), msg({ choiceId: "tue" }), "dev.mini.agent")).toMatchObject({ ok: false, reason: expect.stringContaining("admin") });
+    expect(questionDecision(undefined, msg({ choiceId: "tue" }), "dev.mini.agent").ok).toBe(false);
+    expect(questionDecision(question({ id: "req_other" }), msg({ choiceId: "tue" }), "dev.mini.agent").ok).toBe(false);
+  });
+
+  it("questionDecision keeps the answer to what the question takes", () => {
+    expect(questionDecision(question(), msg({ choiceId: "thu" }), "dev.mini.agent")).toMatchObject({ ok: false, reason: "That is not one of the choices." });
+    expect(questionDecision(question({}, { allowText: false }), msg({ text: "Friday" }), "dev.mini.agent")).toMatchObject({ ok: false, reason: expect.stringContaining("typed answer") });
+    expect(questionDecision(question(), msg({ done: true }), "dev.mini.agent")).toMatchObject({ ok: false, reason: expect.stringContaining("not waiting") });
+    expect(questionDecision(question({}, { choices: [], allowText: false, waitFor: { kind: "sign-in" } }), msg({ done: true }), "dev.mini.agent")).toEqual({ ok: true, decision: "answer", answer: { done: true } });
+    expect(questionDecision(question(), msg({}), "dev.mini.agent").ok).toBe(false);
+    expect(requestFromApp({ actor: { kind: "agent", runId: "r", appId: "a" } }, "a")).toBe(true);
+    expect(requestFromApp({ actor: { kind: "system" } }, "a")).toBe(false);
   });
 });
