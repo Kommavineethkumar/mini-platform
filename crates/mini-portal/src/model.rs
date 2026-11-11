@@ -402,3 +402,58 @@ pub struct SnapshotRow {
     pub revoked_at: Option<i64>,
     pub revoked_by: Option<String>,
 }
+
+/// The org model gateway settings. `config` holds the provider secrets, so it is never serialized to a client as is
+/// (see `service::gateway`).
+#[derive(Debug, Clone)]
+pub struct GatewayConfigRow {
+    pub org_id: String,
+    pub config: Value,
+    pub updated_by: String,
+    pub updated_at: i64,
+}
+
+/// Summed gateway usage.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct UsageTotals {
+    pub input_tokens: i64,
+    pub output_tokens: i64,
+    pub cost_micros: i64,
+    pub requests: i64,
+}
+
+/// Which ledger rows to sum: one month (`YYYY-MM`), optionally one day (`YYYY-MM-DD`), workspace (`""` = none) and user.
+#[derive(Debug, Clone, Default)]
+pub struct UsageFilter {
+    pub month_ym: String,
+    pub day_ymd: Option<String>,
+    pub workspace_id: Option<String>,
+    pub user_id: Option<String>,
+}
+
+/// A shared team bot blueprint an org (or one workspace) publishes for its members' agents.
+#[derive(Debug, Clone)]
+pub struct BotRow {
+    pub id: String,
+    pub org_id: String,
+    pub workspace_id: Option<String>,
+    pub name: String,
+    pub role: String,
+    pub instructions: String,
+    pub default_mode: String,
+    pub recommended_model: Option<String>,
+    pub schedule_hint: Option<String>,
+    pub allowed_actions: Vec<String>,
+    pub created_by: String,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+/// How people join an org and whether it has single sign-on: `{joinMode, allowedDomains, ssoProvider}`.
+#[derive(Debug, Clone)]
+pub struct OrgAccessRow {
+    pub org_id: String,
+    pub config: Value,
+    pub updated_by: String,
+    pub updated_at: i64,
+}

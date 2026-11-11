@@ -172,6 +172,32 @@ CREATE TABLE snapshots(
   created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, revoked_at INTEGER NULL, revoked_by TEXT NULL);
 CREATE INDEX snapshots_org ON snapshots(org_id, created_at);
 CREATE INDEX snapshots_expiry ON snapshots(expires_at);
+"#,
+// 9: org model gateway (config + providers, usage ledger), shared team bots, org access (join mode / domains / SSO).
+// The ledger is one row per (org, workspace, user, UTC day): month and day sums are cheap and a metering call is one upsert.
+// `workspace_id` is '' for usage with no workspace. Gateway provider secrets live in `config_json` and never leave the server.
+r#"
+CREATE TABLE org_gateway_config(
+  org_id TEXT PRIMARY KEY REFERENCES orgs(id) ON DELETE CASCADE, config_json TEXT NOT NULL,
+  updated_by TEXT NOT NULL, updated_at INTEGER NOT NULL);
+CREATE TABLE org_gateway_usage(
+  org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE, workspace_id TEXT NOT NULL, user_id TEXT NOT NULL,
+  month_ym TEXT NOT NULL, day_ymd TEXT NOT NULL,
+  input_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0,
+  cost_micros INTEGER NOT NULL DEFAULT 0, requests_count INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY(org_id, workspace_id, user_id, day_ymd));
+CREATE INDEX org_gateway_usage_month ON org_gateway_usage(org_id, month_ym);
+CREATE TABLE org_bots(
+  id TEXT PRIMARY KEY, org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+  workspace_id TEXT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  name TEXT NOT NULL, role TEXT NOT NULL, instructions TEXT NOT NULL, default_mode TEXT NOT NULL,
+  recommended_model TEXT NULL, schedule_hint TEXT NULL, allowed_actions_json TEXT NOT NULL,
+  created_by TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+CREATE INDEX org_bots_org ON org_bots(org_id, created_at);
+CREATE TABLE org_access(
+  org_id TEXT PRIMARY KEY REFERENCES orgs(id) ON DELETE CASCADE, join_mode TEXT NOT NULL,
+  config_json TEXT NOT NULL, updated_by TEXT NOT NULL, updated_at INTEGER NOT NULL);
+CREATE INDEX org_access_mode ON org_access(join_mode);
 "#];
 
 /// Migration 6: stored `devices` policies (published, older versions and drafts) that only say `requireApproval`
@@ -599,6 +625,29 @@ fn skill_row(r: &Row) -> rusqlite::Result<SkillRow> {
         created_at: r.get(6)?,
         retracted_at: r.get(7)?,
     })
+}
+
+const BOT_COLS: &str = "id, org_id, workspace_id, name, role, instructions, default_mode, recommended_model, schedule_hint, allowed_actions_json, created_by, created_at, updated_at";
+fn bot_row(r: &Row) -> rusqlite::Result<BotRow> {
+    let actions: Vec<String> = serde_json::from_value(json_col(r, 9)?).unwrap_or_default();
+    Ok(BotRow {
+        id: r.get(0)?,
+        org_id: r.get(1)?,
+        workspace_id: r.get(2)?,
+        name: r.get(3)?,
+        role: r.get(4)?,
+        instructions: r.get(5)?,
+        default_mode: r.get(6)?,
+        recommended_model: r.get(7)?,
+        schedule_hint: r.get(8)?,
+        allowed_actions: actions,
+        created_by: r.get(10)?,
+        created_at: r.get(11)?,
+        updated_at: r.get(12)?,
+    })
+}
+fn access_row(r: &Row) -> rusqlite::Result<OrgAccessRow> {
+    Ok(OrgAccessRow { org_id: r.get(0)?, config: json_col(r, 1)?, updated_by: r.get(2)?, updated_at: r.get(3)? })
 }
 
 const APPCFG_COLS: &str = "id, org_id, app_id, level, scope_id, values_json, updated_by, updated_at";
@@ -1443,6 +1492,97 @@ impl Tx for SqliteTx<'_> {
             params![org_id, name, at],
         )
     }
+    // org model gateway
+    fn gateway_config(&mut self, org_id: &str) -> MiniResult<Option<GatewayConfigRow>> {
+        self.one("SELECT org_id, config_json, updated_by, updated_at FROM org_gateway_config WHERE org_id = ?1", [org_id], |r| {
+            Ok(GatewayConfigRow { org_id: r.get(0)?, config: json_col(r, 1)?, updated_by: r.get(2)?, updated_at: r.get(3)? })
+        })
+    }
+    fn put_gateway_config(&mut self, row: &GatewayConfigRow) -> MiniResult<()> {
+        self.exec(
+            "INSERT INTO org_gateway_config(org_id, config_json, updated_by, updated_at) VALUES (?1,?2,?3,?4) \
+             ON CONFLICT(org_id) DO UPDATE SET config_json = excluded.config_json, updated_by = excluded.updated_by, \
+             updated_at = excluded.updated_at",
+            params![row.org_id, js(&row.config), row.updated_by, row.updated_at],
+        )?;
+        Ok(())
+    }
+    fn gateway_usage_record(&mut self, org_id: &str, workspace_id: &str, user_id: &str, month_ym: &str, day_ymd: &str, add: &UsageTotals) -> MiniResult<()> {
+        self.exec(
+            "INSERT INTO org_gateway_usage(org_id, workspace_id, user_id, month_ym, day_ymd, input_tokens, output_tokens, cost_micros, requests_count) \
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9) \
+             ON CONFLICT(org_id, workspace_id, user_id, day_ymd) DO UPDATE SET \
+             input_tokens = input_tokens + excluded.input_tokens, output_tokens = output_tokens + excluded.output_tokens, \
+             cost_micros = cost_micros + excluded.cost_micros, requests_count = requests_count + excluded.requests_count",
+            params![org_id, workspace_id, user_id, month_ym, day_ymd, add.input_tokens, add.output_tokens, add.cost_micros, add.requests],
+        )?;
+        Ok(())
+    }
+    fn gateway_usage_sum(&mut self, org_id: &str, filter: &UsageFilter) -> MiniResult<UsageTotals> {
+        // NULL parameters switch a condition off, so one statement serves every combination.
+        let rows = self.many(
+            "SELECT COALESCE(SUM(input_tokens),0), COALESCE(SUM(output_tokens),0), COALESCE(SUM(cost_micros),0), COALESCE(SUM(requests_count),0) \
+             FROM org_gateway_usage WHERE org_id = ?1 AND month_ym = ?2 AND (?3 IS NULL OR day_ymd = ?3) \
+             AND (?4 IS NULL OR workspace_id = ?4) AND (?5 IS NULL OR user_id = ?5)",
+            params![org_id, filter.month_ym, filter.day_ymd, filter.workspace_id, filter.user_id],
+            |r| Ok(UsageTotals { input_tokens: r.get(0)?, output_tokens: r.get(1)?, cost_micros: r.get(2)?, requests: r.get(3)? }),
+        )?;
+        Ok(rows.into_iter().next().unwrap_or_default())
+    }
+    fn gateway_usage_by_workspace(&mut self, org_id: &str, month_ym: &str) -> MiniResult<Vec<(String, UsageTotals)>> {
+        self.many(
+            "SELECT workspace_id, SUM(input_tokens), SUM(output_tokens), SUM(cost_micros), SUM(requests_count) \
+             FROM org_gateway_usage WHERE org_id = ?1 AND month_ym = ?2 GROUP BY workspace_id ORDER BY SUM(cost_micros) DESC, workspace_id",
+            params![org_id, month_ym],
+            |r| Ok((r.get(0)?, UsageTotals { input_tokens: r.get(1)?, output_tokens: r.get(2)?, cost_micros: r.get(3)?, requests: r.get(4)? })),
+        )
+    }
+
+    // shared team bots
+    fn bots_for_org(&mut self, org_id: &str) -> MiniResult<Vec<BotRow>> {
+        self.many(&format!("SELECT {BOT_COLS} FROM org_bots WHERE org_id = ?1 ORDER BY name COLLATE NOCASE, created_at"), [org_id], bot_row)
+    }
+    fn bot_by_id(&mut self, id: &str) -> MiniResult<Option<BotRow>> {
+        self.one(&format!("SELECT {BOT_COLS} FROM org_bots WHERE id = ?1"), [id], bot_row)
+    }
+    fn insert_bot(&mut self, b: &BotRow) -> MiniResult<()> {
+        self.exec(
+            &format!("INSERT INTO org_bots({BOT_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)"),
+            params![b.id, b.org_id, b.workspace_id, b.name, b.role, b.instructions, b.default_mode, b.recommended_model, b.schedule_hint, js(&b.allowed_actions), b.created_by, b.created_at, b.updated_at],
+        )?;
+        Ok(())
+    }
+    fn update_bot(&mut self, b: &BotRow) -> MiniResult<()> {
+        self.exec(
+            "UPDATE org_bots SET workspace_id = ?2, name = ?3, role = ?4, instructions = ?5, default_mode = ?6, recommended_model = ?7, \
+             schedule_hint = ?8, allowed_actions_json = ?9, updated_at = ?10 WHERE id = ?1",
+            params![b.id, b.workspace_id, b.name, b.role, b.instructions, b.default_mode, b.recommended_model, b.schedule_hint, js(&b.allowed_actions), b.updated_at],
+        )?;
+        Ok(())
+    }
+    fn delete_bot(&mut self, id: &str) -> MiniResult<()> {
+        self.exec("DELETE FROM org_bots WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
+    // org access
+    fn org_access(&mut self, org_id: &str) -> MiniResult<Option<OrgAccessRow>> {
+        self.one("SELECT org_id, config_json, updated_by, updated_at FROM org_access WHERE org_id = ?1", [org_id], access_row)
+    }
+    fn put_org_access(&mut self, row: &OrgAccessRow) -> MiniResult<()> {
+        let mode = row.config.get("joinMode").and_then(Value::as_str).unwrap_or("invite_only").to_string();
+        self.exec(
+            "INSERT INTO org_access(org_id, join_mode, config_json, updated_by, updated_at) VALUES (?1,?2,?3,?4,?5) \
+             ON CONFLICT(org_id) DO UPDATE SET join_mode = excluded.join_mode, config_json = excluded.config_json, \
+             updated_by = excluded.updated_by, updated_at = excluded.updated_at",
+            params![row.org_id, mode, js(&row.config), row.updated_by, row.updated_at],
+        )?;
+        Ok(())
+    }
+    fn auto_join_access(&mut self) -> MiniResult<Vec<OrgAccessRow>> {
+        self.many("SELECT org_id, config_json, updated_by, updated_at FROM org_access WHERE join_mode = 'domain_auto_join'", [], access_row)
+    }
+
     fn insert_snapshot(&mut self, s: &SnapshotRow) -> MiniResult<()> {
         self.exec(
             &format!("INSERT INTO snapshots({SNAP_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)"),

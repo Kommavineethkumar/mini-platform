@@ -1,0 +1,144 @@
+// Org model gateway: money and form logic. Pure (unit-tested); the section only renders it.
+// Money is always whole micro-USD on the wire (1_000_000 = $1) and never a float.
+import type { GatewayConfig, GatewayProvider } from "./types";
+
+export const MICROS_PER_USD = 1_000_000;
+/** Same ceiling as the portal ($1M in micro-USD). */
+export const MAX_MICROS = 1_000_000_000_000;
+export const PROVIDER_KINDS: { value: string; label: string }[] = [
+  { value: "anthropic", label: "Anthropic" },
+  { value: "openai", label: "OpenAI" },
+  { value: "openai_compatible", label: "OpenAI-compatible" },
+  { value: "google", label: "Google" },
+  { value: "bedrock", label: "Amazon Bedrock" },
+  { value: "vertex", label: "Google Vertex" },
+];
+export const providerLabel = (kind: string) => PROVIDER_KINDS.find((k) => k.value === kind)?.label ?? kind;
+
+/** "12.5" -> 12_500_000. Empty means unlimited (0). `null` when it is not a dollar amount the portal would accept. */
+export function dollarsToMicros(text: string): number | null {
+  const t = text.trim().replace(/^\$/, "").replace(/,/g, "");
+  if (t === "") return 0;
+  const m = /^(\d+)(?:\.(\d{0,6}))?$/.exec(t);
+  if (!m) return null;
+  const micros = Number(m[1]) * MICROS_PER_USD + Number((m[2] ?? "").padEnd(6, "0"));
+  return Number.isSafeInteger(micros) && micros <= MAX_MICROS ? micros : null;
+}
+
+/** 12_500_000 -> "12.5"; 0 -> "" (unlimited), so an empty box reads as "no limit". */
+export function microsToInput(micros: number): string {
+  if (!micros) return "";
+  const whole = Math.floor(micros / MICROS_PER_USD);
+  const frac = String(micros % MICROS_PER_USD).padStart(6, "0").replace(/0+$/, "");
+  return frac ? `${whole}.${frac}` : String(whole);
+}
+
+/** "$12.50"; small amounts keep more digits so a $0.0004 request does not read as $0.00. */
+export function formatUsd(micros: number): string {
+  const usd = micros / MICROS_PER_USD;
+  if (micros > 0 && usd < 0.01) return `$${usd.toFixed(4)}`;
+  return usd.toLocaleString("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+export function formatTokens(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(n >= 10_000_000 ? 0 : 1)}M`;
+  if (n >= 10_000) return `${Math.round(n / 1000)}K`;
+  if (n >= 1000) return `${(n / 1000).toFixed(1)}K`;
+  return String(n);
+}
+
+export type Level = "none" | "ok" | "warn" | "danger";
+/** How full a budget is. `limit` 0 means unlimited: no bar, no level. */
+export function utilization(spent: number, limit: number): { pct: number; level: Level } {
+  if (!(limit > 0)) return { pct: 0, level: "none" };
+  const raw = (spent / limit) * 100;
+  const pct = Math.max(0, Math.min(100, Math.round(raw)));
+  return { pct, level: raw >= 100 ? "danger" : raw >= 80 ? "warn" : "ok" };
+}
+
+/** One model per line or comma separated; trims, drops blanks and repeats. */
+export function parseList(text: string): string[] {
+  const out: string[] = [];
+  for (const part of text.split(/[\n,]+/)) {
+    const t = part.trim();
+    if (t && !out.includes(t)) out.push(t);
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- the form
+
+export interface ProviderDraft {
+  /** Absent for a provider that has not been saved yet. */
+  id?: string; kind: string; baseUrl: string;
+  /** A key typed in this session. Empty keeps the stored one. */
+  secret: string; removeKey: boolean; keySet: boolean; keyHint?: string | null;
+}
+export interface GatewayDraft {
+  enabled: boolean; defaultModel: string; allowedModels: string;
+  monthlyUsd: string; dailyUsd: string; workspaceUsd: Record<string, string>; providers: ProviderDraft[];
+}
+
+export function draftFromConfig(g: GatewayConfig): GatewayDraft {
+  return {
+    enabled: g.enabled,
+    defaultModel: g.defaultModel ?? "",
+    allowedModels: g.allowedModels.join("\n"),
+    monthlyUsd: microsToInput(g.monthlyBudgetMicros),
+    dailyUsd: microsToInput(g.perMemberDailyMicros),
+    workspaceUsd: Object.fromEntries(Object.entries(g.workspaceBudgetsMicros ?? {}).map(([k, v]) => [k, microsToInput(v)])),
+    providers: g.providers.map((p: GatewayProvider) => ({ id: p.id, kind: p.kind, baseUrl: p.baseUrl ?? "", secret: "", removeKey: false, keySet: p.keySet, keyHint: p.keyHint })),
+  };
+}
+
+export type GatewayErrors = Partial<Record<"monthly" | "daily" | "defaultModel" | "providers", string>> & { workspaces?: Record<string, string>; provider?: Record<number, string> };
+
+export function validateGateway(d: GatewayDraft): GatewayErrors {
+  const e: GatewayErrors = {};
+  if (dollarsToMicros(d.monthlyUsd) === null) e.monthly = "Enter an amount in dollars, like 250 or 12.50. Leave empty for no limit.";
+  if (dollarsToMicros(d.dailyUsd) === null) e.daily = "Enter an amount in dollars, like 5 or 0.50. Leave empty for no limit.";
+  const allowed = parseList(d.allowedModels);
+  const def = d.defaultModel.trim();
+  if (/\s/.test(def)) e.defaultModel = "A model id has no spaces.";
+  else if (def && allowed.length && !allowed.includes(def)) e.defaultModel = "The default must be one of the allowed models.";
+  for (const [ws, v] of Object.entries(d.workspaceUsd)) if (dollarsToMicros(v) === null) (e.workspaces ??= {})[ws] = "Enter an amount in dollars.";
+  d.providers.forEach((p, i) => {
+    const url = p.baseUrl.trim();
+    if (url && !/^https:\/\/\S+$/.test(url) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/\S*)?$/.test(url)) (e.provider ??= {})[i] = "Use an https:// address (http:// only for localhost).";
+    else if (p.secret && (p.secret.trim().length < 8 || /\s/.test(p.secret.trim()))) (e.provider ??= {})[i] = "A key is at least 8 characters without spaces.";
+  });
+  if (d.enabled && d.providers.length === 0) e.providers = "Add an upstream provider before turning the gateway on.";
+  return e;
+}
+export const hasErrors = (e: GatewayErrors) => Object.keys(e).length > 0;
+
+/** The body of `PUT /orgs/{org}/gateway`. A key is only sent when one was typed or removed; the portal keeps the stored one otherwise. */
+export function gatewayBody(d: GatewayDraft): Record<string, unknown> {
+  const ws: Record<string, number> = {};
+  for (const [id, v] of Object.entries(d.workspaceUsd)) {
+    const m = dollarsToMicros(v) ?? 0;
+    if (m > 0) ws[id] = m;
+  }
+  return {
+    enabled: d.enabled,
+    defaultModel: d.defaultModel.trim() || null,
+    allowedModels: parseList(d.allowedModels),
+    monthlyBudgetMicros: dollarsToMicros(d.monthlyUsd) ?? 0,
+    perMemberDailyMicros: dollarsToMicros(d.dailyUsd) ?? 0,
+    workspaceBudgetsMicros: ws,
+    providers: d.providers.map((p) => ({
+      ...(p.id ? { id: p.id } : {}),
+      kind: p.kind,
+      baseUrl: p.baseUrl.trim() || null,
+      ...(p.secret.trim() ? { secret: p.secret.trim() } : p.removeKey ? { secret: null } : {}),
+    })),
+  };
+}
+
+/** Has the form changed from what the portal holds? A typed or removed key counts. */
+export function isDirty(d: GatewayDraft, saved: GatewayConfig): boolean {
+  return JSON.stringify(gatewayBody(d)) !== JSON.stringify(gatewayBody(draftFromConfig(saved)));
+}
+
+/** A new, empty provider row. */
+export const blankProvider = (kind = "anthropic"): ProviderDraft => ({ kind, baseUrl: "", secret: "", removeKey: false, keySet: false });
