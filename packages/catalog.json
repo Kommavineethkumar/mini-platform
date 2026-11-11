@@ -2,8 +2,8 @@
   {
     "packageId": "dev.mini.agent",
     "version": "1.4.2",
-    "sha256": "54df876e68bf36a1e4ae7b65e83ad48c36dce26d35e8a094128a16e8a501f4e2",
-    "size": 211611,
+    "sha256": "b2df54c98b1425ad0b6f22b53d72771dde54cee1483236d622469b1341835822",
+    "size": 233153,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
@@ -64,7 +64,7 @@
         {
           "id": "agent.bot.create.v1",
           "title": "Create an agent bot",
-          "description": "Creates a persistent bot conversation with optional role instructions, mode, model, and allowed action patterns.",
+          "description": "Creates a persistent bot conversation with optional role instructions, mode, models, allowed action patterns, and a schedule hint.",
           "input": {
             "type": "object",
             "properties": {
@@ -73,9 +73,47 @@
                 "minLength": 1,
                 "maxLength": 120
               },
+              "role": {
+                "type": "string",
+                "maxLength": 500
+              },
+              "instructions": {
+                "type": "string",
+                "maxLength": 20000
+              },
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "read",
+                  "ask",
+                  "full"
+                ]
+              },
+              "model": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "allowedActions": {
+                "type": "array",
+                "maxItems": 64,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100,
+                  "description": "An action pattern: letters, digits and . _ - : * (notes.*, teamboard.task.create.v1, *)."
+                }
+              },
+              "triageModel": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "scheduleHint": {
+                "type": "string",
+                "maxLength": 2000
+              },
               "botRole": {
                 "type": "string",
-                "maxLength": 120
+                "maxLength": 500
               },
               "botInstructions": {
                 "type": "string",
@@ -95,10 +133,12 @@
               },
               "botAllowedActions": {
                 "type": "array",
-                "maxItems": 128,
+                "maxItems": 64,
                 "items": {
                   "type": "string",
-                  "maxLength": 200
+                  "minLength": 1,
+                  "maxLength": 100,
+                  "description": "An action pattern: letters, digits and . _ - : * (notes.*, teamboard.task.create.v1, *)."
                 }
               }
             },
@@ -117,12 +157,73 @@
               },
               "bot": {
                 "type": "boolean"
+              },
+              "conversation": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "bot": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "id",
+                  "title",
+                  "bot"
+                ]
               }
             },
             "required": [
               "conversationId",
               "title",
-              "bot"
+              "bot",
+              "conversation"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "agent.bot.state.v1",
+          "title": "Read or update bot state",
+          "description": "Inspect, replace, or clear a bot's persistent JSON state.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "conversationId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "clear": {
+                "type": "boolean"
+              },
+              "value": {
+                "type": "string",
+                "description": "A JSON object to replace the bot state with (at most 4 KB)."
+              }
+            },
+            "required": [
+              "conversationId"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "conversationId": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "conversationId",
+              "state"
             ]
           },
           "sideEffect": "local",
@@ -5720,8 +5821,8 @@
   {
     "packageId": "dev.mini.portal",
     "version": "0.1.0",
-    "sha256": "f4a4e3d2a5ae19c1656a98c5a595cec5cfa2f05598d2efd1d7b0b75f39b2b2e3",
-    "size": 136543,
+    "sha256": "086d08307b480df73cb1e97adab7b0115da6ffa52942d9beb96e43bd988b55bd",
+    "size": 136829,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
@@ -6320,8 +6421,8 @@
   {
     "packageId": "dev.mini.recipes",
     "version": "1.3.1",
-    "sha256": "c5070a268556f20e1bc41966aa72929ddfb2da5e5bfc659ba6c77536ef54f659",
-    "size": 79702,
+    "sha256": "d6756dd3016ff725ff03ec83813907076f049267d1f9149f6aa7d2a76e4fe745",
+    "size": 81199,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
@@ -6678,6 +6779,10 @@
               "weekdays": {
                 "type": "boolean"
               },
+              "catchUp": {
+                "type": "boolean",
+                "description": "Run once after waking if a scheduled run was missed."
+              },
               "cron": {
                 "type": "string"
               },
@@ -6686,7 +6791,7 @@
                 "enum": [
                   "none",
                   "toast",
-                  "notification"
+                  "island"
                 ]
               },
               "mode": {
@@ -8511,8 +8616,8 @@
   {
     "packageId": "dev.mini.voice",
     "version": "2.0.0",
-    "sha256": "828176f4c2e336a046cc2ea8ac4a6d91005819a7f90137684d8ea477995231f0",
-    "size": 63461,
+    "sha256": "7d5f739fcc734d44b309bbf8f67b2342f140370dfd3944d7f96148d0b371a8d1",
+    "size": 65309,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.voice",
@@ -8677,6 +8782,10 @@
         {
           "id": "shell.views",
           "reason": "Hand what you said to the Agent and open Settings › Models."
+        },
+        {
+          "id": "storage.kv",
+          "reason": "Remember the bot selected for voice requests across Voice views."
         },
         {
           "id": "actions.invoke",
