@@ -406,9 +406,23 @@ export default defineWorker<RecipesActions>({
       if (!routine.enabled || routine.triggerOnEvent !== event || (input.conversationId && routine.heartbeat?.conversationId !== input.conversationId)) continue;
       const key = `event-cooldown:${routine.id}`;
       const now = Date.now();
+      const windowMs = Math.max(0, routine.cooldownSec ?? 30) * 1000;
       const last = await kv.get<number>(ctx, key);
-      if (last !== null && now - last < Math.max(0, routine.cooldownSec ?? 30) * 1000) continue;
-      await kv.set(ctx, key, now);
+      if (last !== null && now - last < windowMs) continue;
+      let claimed = false;
+      try {
+        const cas = await ctx.cap<{ swapped?: boolean }>("storage.kv", "compareExchange", {
+          key,
+          expected: last === null ? { present: false } : { present: true, value: last },
+          replacement: { present: true, value: now },
+        });
+        if (typeof cas?.swapped === "boolean") claimed = cas.swapped;
+        else { await kv.set(ctx, key, now); claimed = true; }
+      } catch {
+        await kv.set(ctx, key, now);
+        claimed = true;
+      }
+      if (!claimed) continue;
       records.push(await fireRoutine(ctx, routine.id, true, JSON.stringify({ event, payload: input.payload ?? {} })));
     }
     return { records };

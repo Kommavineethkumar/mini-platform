@@ -205,6 +205,12 @@ export default defineWorker<Actions>({
       via: viaOf(ctx.actor),
     });
     ctx.log("created task", task.id);
+    if (ctx.actor.kind === "user" && task.assignee?.kind === "agent") {
+      void Promise.resolve().then(() => ctx.invoke("recipes.trigger.event.v1", {
+        event: "teamboard.task.assigned",
+        payload: { taskId: task.id, title: task.title, assignee: `agent:${task.assignee!.name}` },
+      })).catch(() => {});
+    }
     const after = data ?? (await api.board());
     return { task: slimTask(task, after.board.columns, 600, after.board.fields ?? [], after.people) };
   },
@@ -228,6 +234,12 @@ export default defineWorker<Actions>({
     if (Object.values(patch).every((v) => v === undefined)) throw new Error("Nothing to change: pass title, notes, column, assignee, due, labels or fields.");
     const task = await api.updateTask(id, patch);
     ctx.log("updated task", id);
+    if (ctx.actor.kind === "user" && patch.assignee?.kind === "agent" && task.assignee?.kind === "agent") {
+      void Promise.resolve().then(() => ctx.invoke("recipes.trigger.event.v1", {
+        event: "teamboard.task.assigned",
+        payload: { taskId: task.id, title: task.title, assignee: `agent:${task.assignee!.name}` },
+      })).catch(() => {});
+    }
     return { task: slimTask(task, data.board.columns, 600, data.board.fields ?? [], data.people) };
   },
 

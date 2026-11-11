@@ -55,6 +55,9 @@ Single objects are wrapped under their name and lists under the plural name; the
 | `GET /orgs/{o}/policies` · `PUT …/{area}` · `POST …/{area}/publish` | `{policies:[{area, published, draft}]}` · `{policy}` |
 | `GET /orgs/{o}/policy` | `{orgId, policies}` (published, any member; § Effective policy for members) |
 | `GET /orgs/{o}/skills` · `GET …/skills/{name}` · `GET …/skills/{name}/versions` · `POST …/skills` · `DELETE …/skills/{name}` | `{skills}` · `{skill}` · `{versions}` · `{skill}` · `{ok}` (§ Team skills) |
+| `GET/PUT /orgs/{o}/gateway` · `POST /orgs/{o}/gateway/meter` | `{gateway, usage, canManage}` · `{allowed, spentMicros, remainingMicros}` (§ Model gateway & budgets) |
+| `GET/POST /orgs/{o}/bots` · `PATCH/DELETE /orgs/{o}/bots/{id}` | `{bots, canPublish}` · `{bot}` · `{bot}` · `{ok: true}` (§ Shared team bots) |
+| `GET/PUT /orgs/{o}/access` | `{access, canEdit}` (§ Org access & SSO) |
 | `GET /orgs/{o}/audit` | `{audit}` |
 | `GET /orgs/{o}/devices` · `POST …/approve` · `…/revoke` | `{devices}` · `{device}` |
 | `GET/POST /orgs/{o}/agent-requests` · `GET /agent-requests/{id}` · `POST …/decide` | `{requests}` · `{request}` |
@@ -75,7 +78,7 @@ Single objects are wrapped under their name and lists under the plural name; the
 
 The invite `token` and `url` are returned **once**, by `POST /orgs/{o}/invites`; later reads (`GET …/invites`) never include them.
 
-Not implemented (so clients must not offer them): any endpoint for **org join settings** (open join, domain allow-list, default role) and for **single sign-on** (SAML/OIDC). The Portal app shows join-by-invitation and "Single sign-on: Not configured" as read-only text. First-time sign-up without an invite is `POST /auth/register` without `inviteToken` (open on a self-serve portal, refused when `MINI_PORTAL_CLOSED=1`; the first user becomes the operator).
+Org join policy (`invite_only`, `domain_auto_join`, `domain_request`) and SSO provider metadata (OIDC/SAML configuration; full OAuth redirect handshake remains external) are managed at `GET/PUT /orgs/{o}/access` (§ Org access & SSO). First-time sign-up without an invite is `POST /auth/register` without `inviteToken` (open on a self-serve portal, refused when `MINI_PORTAL_CLOSED=1`; the first user becomes the operator).
 
 ## Data model
 
@@ -407,3 +410,25 @@ Covered by `crates/mini-portal/tests/setup_code.rs` and `hosting.rs`.
 ## Seeding (`--seed-demo`)
 
 Creates operator `admin@acme.test` (password printed once), org **Acme** with workspaces *Engineering* (projects *Mini 1.4*, *Parity*) and *Support*, members with each role, nine Team board tasks for Engineering / Mini 1.4 (created as the people involved through the task service; written only while that project has no board, so a re-run never brings back deleted tasks), the **Software team** template applied to Engineering (once: only while the workspace has no `template` setting, so a re-run never undoes an admin's change) with Type, Priority, Story points, Sprint and Component values on the tasks (an old demo database gets them filled in once, for tasks that have no field values; a re-seed otherwise changes nothing), while Support keeps the default (and the "Choose a template" card), an org template (Team board and Agent required; Notes, Terminal, Editor and Browser suggested), and publishes every first-party package from the embedded `packages/` set to the public catalog, all through the same code paths as the API (no fixtures written straight into tables). Demo accounts (`admin`, `priya`, `sara`, `rahul`, `lena`, `vinny` `@acme.test`) and their passwords are printed once on first seed; a second run leaves existing accounts unchanged.
+
+## Model gateway & budgets
+
+Organisation-level AI model routing, masked provider secrets, and micro-USD budget enforcement (`1_000_000` micros = 1 USD; `0` = unlimited).
+
+* `GET /orgs/{o}/gateway` → `{gateway, usage, canManage}`. Any active member; only org owners/admins see `keyHint` (`…WXYZ`) and `baseUrl` on providers, and raw `secret` values are never returned, logged, audited, or emitted on the event stream.
+* `PUT /orgs/{o}/gateway` `{enabled?, defaultModel?, allowedModels?, monthlyBudgetMicros?, perMemberDailyMicros?, workspaceBudgetsMicros?, providers?: [{id?, kind: "anthropic"|"openai"|"custom", baseUrl?, secret?}]}` → `{gateway, usage, canManage}` (org owner/admin). Omitting `secret` on an existing provider preserves its stored secret; `secret: null` clears it; `baseUrl` must use `https://`. Audit `gateway.update`; org event `gateway.updated`.
+* `POST /orgs/{o}/gateway/meter` `{model, workspaceId?, inputTokens?, outputTokens?, costMicros}` → `{allowed: true, spentMicros, remainingMicros}`. Non-guest org members. Refuses disabled gateways (`gateway_disabled`), disallowed models (`model_not_allowed`), or budget overruns (`budget_exceeded` with `scope: "org"|"workspace"|"member"`, `limitMicros`, `spentMicros`) with `403 denied_by_rule`.
+
+## Shared team bots
+
+Reusable bot blueprints published across an organisation or scoped to one workspace, which members can install locally via `agent.bot.create.v1`.
+
+* `GET /orgs/{o}/bots` → `{bots, canPublish}`: org-wide bots plus workspace-scoped bots visible to the caller, each carrying `canEdit`.
+* `POST /orgs/{o}/bots` `{name, role, instructions, defaultMode?: "read"|"ask", recommendedModel?, scheduleHint?, allowedActions?, workspaceId?}` → `{bot}` (org owner, admin, or developer).
+* `PATCH /orgs/{o}/bots/{id}` / `DELETE /orgs/{o}/bots/{id}` → `{bot}` / `{ok: true}` (bot creator or org owner/admin).
+* Audit `bot.publish|update|delete`; org events `bot.published|updated|deleted` (workspace-scoped bot events are delivered only to members who can read that workspace).
+
+## Org access & SSO
+
+* `GET /orgs/{o}/access` → `{access: {joinMode: "invite_only"|"domain_auto_join"|"domain_request", allowedDomains: [string], ssoProvider: {kind: "oidc"|"saml", issuerUrl, clientId, enforceSso}|null}, canEdit}`. Any active member.
+* `PUT /orgs/{o}/access` → `{access, canEdit}` (org owner/admin). `domain_auto_join` requires at least one corporate domain and rejects common consumer email domains (`gmail.com`, `outlook.com`, `yahoo.com`, `icloud.com`, `proton.me`, etc.); matching accounts registering via `POST /auth/register` automatically join as `member` (audit `member.auto_join`). `ssoProvider.issuerUrl` must use `https://`; `ssoProvider: null` clears SSO. Audit `access.update`.

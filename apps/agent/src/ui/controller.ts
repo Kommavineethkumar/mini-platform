@@ -322,18 +322,23 @@ export class Controller {
     });
   }
 
-  /** What each new run starts with: the composer's choices and the app's settings. */
-  private runOptions() {
-    const pm = parseModelKey(this.state.model);
+  /** What each new run starts with: the composer's choices (clamped/pinned by Bot Studio settings on a bot chat) and the app's settings. */
+  private runOptions(conversationId?: string) {
+    const conv = conversationId
+      ? (this.state.conv?.id === conversationId ? this.state.conv : this.state.convs.find((c) => c.id === conversationId))
+      : this.state.conv;
+    const chosenModel = conv?.bot && conv.botModel ? conv.botModel : this.state.model;
+    const pm = parseModelKey(chosenModel);
     const cfg = readSettings(this.mini.settings);
+    const mode = conv?.bot && conv.botMode ? stricterMode(this.state.mode, conv.botMode) : this.state.mode;
     return {
-      mode: this.state.mode,
+      mode,
       provider: pm.provider,
       model: pm.model,
       research: this.state.research,
       maxSteps: this.maxSteps(),
       thinking: this.state.thinking,
-      contextWindow: this.window(),
+      contextWindow: windowFor(this.state.models, pm.provider, pm.model),
       tokenBudget: cfg.tokenBudget,
       memory: cfg.memory,
       memoryConfig: cfg.memoryConfig,
@@ -348,7 +353,7 @@ export class Controller {
   private makeSession(conversationId?: string): AgentSession {
     const sess: AgentSession = new AgentSession(
       this.platform,
-      () => this.runOptions(),
+      () => this.runOptions(conversationId),
       conversationId,
       (st) => this.onSession(sess, st),
       this.slots,
