@@ -46,6 +46,10 @@ export interface ActionDef {
   reads?: "sealed";
 }
 export interface CapabilityRequest { id: CapabilityId; reason?: string; [constraint: string]: unknown }
+export type FsEncoding = "utf8" | "base64";
+export interface FsReadRangeOptions { offset: number; length: number; encoding?: FsEncoding }
+export interface FsReadRange { size: number; offset: number; length: number; eof: boolean; data: string; encoding: FsEncoding }
+export interface FsByteRange { start: number; end: number }
 export interface SettingDef { key: string; type: "string" | "number" | "boolean" | "enum" | "secret"; title: string; description?: string; options?: string[]; default?: unknown }
 
 export type CapabilityId =
@@ -57,7 +61,7 @@ export interface Manifest {
   schema: "mini.app/v1";
   id: string; name: string; version: string;
   publisher: { id: string; name: string };
-  description?: string; icon?: string; category?: string;
+  description?: string; icon?: string; category?: string; audience?: "any" | "person";
   entry: { ui?: string; worker?: string };
   views: ViewDef[]; actions: ActionDef[]; capabilities: CapabilityRequest[]; settings?: SettingDef[];
   roles?: string[]; minHost?: string;
@@ -172,12 +176,13 @@ export interface WidgetData {
 
 // ---------------------------------------------------------------- intents (CONTRACT § 3.8)
 
-export type StandardIntent = "share.text" | "share.url" | "share.file" | "open.url" | "create.note" | "create.task" | "ask.agent";
+export type StandardIntent = "share.text" | "share.url" | "share.file" | "open.url" | "open.file" | "create.note" | "create.task" | "ask.agent";
 export interface IntentDataMap {
   "share.text": { text: string; title?: string };
   "share.url": { url: string; title?: string; excerpt?: string };
-  "share.file": { path: string } | { name: string; mime: string; base64: string };
+  "share.file": { path: string; mime?: string } | { name: string; mime: string; base64: string };
   "open.url": { url: string };
+  "open.file": { path: string; mime?: string; page?: Record<string, unknown> };
   "create.note": { text: string; title?: string };
   "create.task": { title: string; notes?: string; due?: string | number };
   "ask.agent": { prompt: string; attachments?: { kind: string; title: string; text?: string; url?: string }[] };
@@ -193,11 +198,13 @@ export interface IntentDef {
   map?: Record<string, unknown>;
   /** Only for data with a url: the URL schemes taken (["file"]). Empty: any. */
   schemes?: string[];
+  types?: string[];
+  extensions?: string[];
 }
 /** One entry of `GET /api/v1/intents` (shell only). */
 export interface IntentHandler {
   id: string; intent: string; appId: string; appName: string; title: string; kind: "action" | "view";
-  action?: string; view?: string; sideEffect?: SideEffect; schemes?: string[]; icon: string;
+  action?: string; view?: string; sideEffect?: SideEffect; schemes?: string[]; types?: string[]; extensions?: string[]; icon: string;
 }
 /** What `intent.send` answers (`intent.result`). */
 export interface IntentResult { ok: boolean; handler: string | null; output?: unknown; error?: MiniError; status?: "ok" | "opened" | "cancelled" | "denied" | "pending" | "error" | "none" }
@@ -307,6 +314,15 @@ export interface ActivityEvent {
 }
 
 export interface MiniEvent { type: string; at: number; appId?: string; [k: string]: unknown }
+
+/** Runtime support for a host capability, independent of an app's permission grant. */
+export interface CapabilityAvailability { available: boolean; reason?: string }
+
+export interface HostStatus {
+  version: string; role: string; profile: string; uptimeMs: number;
+  capabilityAvailability: Record<string, CapabilityAvailability>;
+  [k: string]: unknown;
+}
 
 /** Payloads of host events an app can subscribe to with `mini.on(type, cb)` (CONTRACT § 7; the shell and CLI see more). */
 export interface HostEventMap {

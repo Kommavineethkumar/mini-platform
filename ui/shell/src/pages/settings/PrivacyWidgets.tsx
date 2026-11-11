@@ -15,17 +15,17 @@ export function WidgetsSection({ Card }: { Card: (p: { title: string; sub?: stri
   return (
     <Card title="Widgets and who can see them" sub="Apps mark what is private in their widgets. Presenting mode and the lock screen show those parts as bars; secret widgets show only a short glance.">
       <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
-        <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontSize: 13, fontWeight: 600 }}>Presenting</div><div class="muted" style={{ fontSize: 12 }}>Hides private details in widgets while you share your screen. The same switch is in the top band.</div></div>
+        <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontSize: "var(--fs-body)", fontWeight: 600 }}>Presenting</div><div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Hides private details in widgets while you share your screen. The same switch is in the top band.</div></div>
         <Toggle on={presenting.value} label="Presenting" onChange={(v) => setPresenting(v)} />
       </div>
       <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
-        <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontSize: 13, fontWeight: 600 }}>Widgets on the lock screen</div><div class="muted" style={{ fontSize: 12 }}>{WHEN_LOCKED_LABEL[cur].sub}</div></div>
+        <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontSize: "var(--fs-body)", fontWeight: 600 }}>Widgets on the lock screen</div><div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{WHEN_LOCKED_LABEL[cur].sub}</div></div>
         <Select<WidgetsWhenLocked> value={cur} width={190} options={WHEN_LOCKED_CHOICES.map((v) => ({ value: v, label: WHEN_LOCKED_LABEL[v].title }))} onChange={(v) => setWidgetsWhenLocked(v)} />
       </div>
       <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: 13, fontWeight: 600 }}>Suggest widgets from how I use Mini</div>
-          <div class="muted" style={{ fontSize: 12 }}>
+          <div style={{ fontSize: "var(--fs-body)", fontWeight: 600 }}>Suggest widgets from how I use Mini</div>
+          <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>
             {usage?.proactive === false ? "Your organization has turned widget suggestions off."
               : `Mini counts which apps and actions you use, on this computer only: no titles, pages or documents, and nothing is sent anywhere. ${usage?.enabled === false ? "Off: nothing is counted." : `${total} ${total === 1 ? "use" : "uses"} counted in the last ${usage?.windowDays ?? 7} days.`}`}
           </div>

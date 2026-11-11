@@ -3,7 +3,7 @@
 // iframe lives in the frame layer (frame/layer/), placed over the slot, so no pane change can reload an app.
 import { signal } from "@preact/signals";
 import { useRef, useState } from "preact/hooks";
-import { AppIcon, Button, Icon, IconButton, MenuItem, MenuSep, Popover, formatShortcut } from "@mini/kit";
+import { AppIcon, Button, Icon, IconButton, MenuItem, MenuSep, Popover, formatShortcut, textPx } from "@mini/kit";
 import { api } from "../api/client";
 import {
   CORE, DEFAULT_DOCK, MIN_PANE, applyWidths, clampDock, columns, dockOf, resetWidths, resizePair, setDockHeight, weights, type ItemSlot, type ViewItem,
@@ -63,7 +63,7 @@ export function PaneHeader({ item, onPointerDown, compact }: { item: ViewItem; o
       </span>
       <span class="app">{t.app}</span>
       {t.title && t.title !== t.app && <><span class="sep" aria-hidden="true">/</span><span class="ttl">{t.title}</span></>}
-      {state && state.kind !== "rest" && !compact && <span style={{ fontSize: 11.5, color: state.kind === "needs" ? "var(--agent-ink)" : "var(--muted)", whiteSpace: "nowrap" }}>{state.kind === "working" ? "Working" : state.kind === "needs" ? "Needs you" : state.kind === "listening" ? "Listening" : ""}</span>}
+      {state && state.kind !== "rest" && !compact && <span style={{ fontSize: textPx(11.5), color: state.kind === "needs" ? "var(--agent-ink)" : "var(--muted)", whiteSpace: "nowrap" }}>{state.kind === "working" ? "Working" : state.kind === "needs" ? "Needs you" : state.kind === "listening" ? "Listening" : ""}</span>}
       <span style={{ flex: 1 }} />
       <IconButton icon="popout" label="Pop out" onClick={() => popOut({ appId: item.appId, viewId: item.viewId, params: item.params })} />
       <IconButton icon="more" label="View options" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.right - 252, y: r.bottom + 4 }); }} />

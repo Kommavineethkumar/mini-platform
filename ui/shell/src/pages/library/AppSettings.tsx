@@ -1,7 +1,7 @@
 // App settings page (L3): grants with revoke, settings form from the manifest, exported actions, data, uninstall.
 import { useEffect, useState } from "preact/hooks";
 import type { ContextsTree, SettingDef } from "@mini/types";
-import { Button, ErrorNote, Field, Locked, Pill, Radio, Section, SettingRow, Select, Table, Toggle } from "@mini/kit";
+import { Button, ErrorNote, Field, Locked, Pill, Radio, Section, SettingRow, Select, Table, Toggle, textPx } from "@mini/kit";
 import { api } from "../../api/client";
 import { capabilityInfo } from "../common/capabilities";
 import { bytes } from "../common/format";
@@ -73,18 +73,18 @@ export function AppSettings(props: {
           <AppIcon appId={a.id} name={m.name} category={m.category} size={48} />
           <div style={{ flex: 1, minWidth: 0 }}>
             <h1 class="t-head" style={{ margin: 0 }}>{m.name}</h1>
-            <div class="muted" style={{ fontSize: 12.5, marginTop: 2 }}>{kindLabel(rich as never)} · {m.publisher.name} · {a.version}{slots.length ? ` · ${slots.join(", ")}` : ""}</div>
+            <div class="muted" style={{ fontSize: textPx(12.5), marginTop: 2 }}>{kindLabel(rich as never)} · {m.publisher.name} · {a.version}{slots.length ? ` · ${slots.join(", ")}` : ""}</div>
           </div>
           {a.source === "dev" && <Pill kind="warn">Dev build</Pill>}
           {!a.enabled && <Pill>Disabled</Pill>}
           <Button disabled={!defaultView || !a.enabled} onClick={() => defaultView && props.openApp(a.id, defaultView.id)}>Open</Button>
           {a.required ? <Locked text="Required by your organisation" /> : <Button kind="danger" onClick={() => { setPurge(false); uninstall.setError(undefined); setConfirm(true); }}>Uninstall</Button>}
         </div>
-        {m.description && <div class="muted" style={{ fontSize: 13, marginTop: -6 }}>{m.description}</div>}
+        {m.description && <div class="muted" style={{ fontSize: "var(--fs-body)", marginTop: -6 }}>{m.description}</div>}
 
         {shots.length > 0 && <Section title="Screenshots"><Screenshots shots={shots} /></Section>}
         {(m.widgets?.length ?? 0) > 0 && <Section title="Widgets" sub="Small live views of this app. Add them to the top bar, the sidebar or the Dashboard."><AppWidgets appId={a.id} tree={props.tree} /></Section>}
-        {inside.length > 0 && <Section title="Inside this app"><ul data-testid="inside-app" style={{ margin: 0, paddingLeft: 18, fontSize: 12.5 }}>{inside.map((t) => <li>{t}</li>)}</ul></Section>}
+        {inside.length > 0 && <Section title="Inside this app"><ul data-testid="inside-app" style={{ margin: 0, paddingLeft: 18, fontSize: textPx(12.5) }}>{inside.map((t) => <li>{t}</li>)}</ul></Section>}
 
         <SurfacePicker appId={a.id} toast={props.toast} />
 
@@ -95,21 +95,21 @@ export function AppSettings(props: {
                 : <Select width={230} value={policy.value} onChange={async (v) => { const ok = await updatePolicy.run(() => api.setUpdatePolicy(a.id, v as never)); if (ok !== undefined) { void app.reload(); void refreshUpdates(); } }} options={POLICY_OPTIONS} />} />
           </div>
           <ErrorNote error={updatePolicy.error} />
-          {rich.updateError && <div role="alert" class="muted" style={{ fontSize: 12.5 }}>The last update did not work: {rich.updateError.message}</div>}
+          {rich.updateError && <div role="alert" class="muted" style={{ fontSize: textPx(12.5) }}>The last update did not work: {rich.updateError.message}</div>}
           <div data-testid="update-history">
             <div class="cap" style={{ margin: "6px 0" }}>Update history</div>
-            {history.length === 0 ? <div class="muted" style={{ fontSize: 12.5 }}>No updates yet.</div>
-              : history.map((h, i) => <div style={{ display: "flex", gap: 8, fontSize: 12.5, padding: "4px 0", borderTop: i ? "1px solid var(--hair)" : undefined }}><span style={{ flex: 1 }}>{historyText(h)}</span>{h.at && <span class="muted">{new Date(h.at).toLocaleDateString()}</span>}</div>)}
+            {history.length === 0 ? <div class="muted" style={{ fontSize: textPx(12.5) }}>No updates yet.</div>
+              : history.map((h, i) => <div style={{ display: "flex", gap: 8, fontSize: textPx(12.5), padding: "4px 0", borderTop: i ? "1px solid var(--hair)" : undefined }}><span style={{ flex: 1 }}>{historyText(h)}</span>{h.at && <span class="muted">{new Date(h.at).toLocaleDateString()}</span>}</div>)}
           </div>
         </Section>
 
         <Section title="Granted" sub="Revoking takes effect immediately.">
           <ErrorNote error={revoke.error} />
           <Table
-            empty={<div class="muted" style={{ padding: "10px 2px", fontSize: 12.5 }}>Nothing has been granted yet. It asks when it needs something.</div>}
+            empty={<div class="muted" style={{ padding: "10px 2px", fontSize: textPx(12.5) }}>Nothing has been granted yet. It asks when it needs something.</div>}
             rows={a.grants}
             columns={[
-              { key: "cap", title: "Capability", render: (g) => <span class="mono" style={{ fontSize: 12 }}>{g.capability}</span> },
+              { key: "cap", title: "Capability", render: (g) => <span class="mono" style={{ fontSize: "var(--fs-sm)" }}>{g.capability}</span> },
               { key: "for", title: "For", render: (g) => <span title={capabilityInfo(g.capability, m.capabilities.find((c) => c.id === g.capability)).sentence}>{capabilityInfo(g.capability, m.capabilities.find((c) => c.id === g.capability)).sentence}</span> },
               { key: "dec", title: "Decision", render: (g) => <Pill kind={g.decision === "allow" ? "ok" : g.decision === "deny" ? "danger" : "warn"}>{g.decision === "allow" ? "Allowed" : g.decision === "deny" ? "Denied" : "Asks"}</Pill> },
               { key: "until", title: "Until", render: (g) => grantUntil(g.expiresAt) },
@@ -127,17 +127,17 @@ export function AppSettings(props: {
         )}
 
         <Section title="Actions it exports" sub="What people, agents and the CLI can call.">
-          {m.actions.length === 0 ? <div class="muted" style={{ fontSize: 12.5 }}>It exports no actions.</div> : (
+          {m.actions.length === 0 ? <div class="muted" style={{ fontSize: textPx(12.5) }}>It exports no actions.</div> : (
             <div>
               {m.actions.map((act, i) => {
                 const acc = agentAccess(act.sideEffect);
                 return (
                   <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "11px 2px", borderTop: i ? "1px solid var(--hair)" : "1px solid var(--hair)" }}>
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <div class="mono" style={{ fontSize: 12.5 }}>{act.id}</div>
-                      <div class="muted" style={{ fontSize: 12 }}>{act.title}{act.description ? ` · ${act.description}` : ""}</div>
+                      <div class="mono" style={{ fontSize: textPx(12.5) }}>{act.id}</div>
+                      <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{act.title}{act.description ? ` · ${act.description}` : ""}</div>
                     </div>
-                    <span class="muted" style={{ fontSize: 12 }}>{sideEffectText(act.sideEffect)}</span>
+                    <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{sideEffectText(act.sideEffect)}</span>
                     <Pill kind={acc.kind}>{acc.text}</Pill>
                   </div>
                 );

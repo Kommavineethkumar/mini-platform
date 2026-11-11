@@ -29,7 +29,7 @@ How it is enforced: `node tools/third-party-notices.mjs --check` and `cargo deny
 | MPL-2.0 (`option-ext`) | 1 | 0 | 0 | 1 |
 | Public domain (SQLite) | 0 | 0 | 1 | 1 |
 
-No GPL, LGPL, AGPL, SSPL, BUSL or unknown licence is in the shipped set. The JavaScript side is 33 MIT packages: Preact, `@preact/signals`, xterm.js and the CodeMirror 6 / Lezer family. Nothing is vendored in the repository (the tool's scan finds no third-party licence headers and no font or audio files); `assets/automation/page-agent.js` is Mini's own.
+No GPL, LGPL, AGPL, SSPL, BUSL or unknown licence is in the shipped set. The JavaScript side is 33 MIT packages: Preact, `@preact/signals`, xterm.js and the CodeMirror 6 / Lezer family. One library is vendored in the repository: `apps/reader/vendor/pdfjs` holds `pdfjs-dist` 4.5.136 (`Apache-2.0`), which `tools/third-party-notices.mjs` audits and reproduces in the notices files; the scan finds no other third-party licence headers and no font or audio files, and `assets/automation/page-agent.js` is Mini's own.
 
 ### Problem packages and the fix
 

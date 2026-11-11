@@ -86,6 +86,14 @@
       },
       "type": "array"
     },
+    "audience": {
+      "default": "any",
+      "description": "Where the app may be required or shared: any (default) or person-only.",
+      "enum": [
+        "any",
+        "person"
+      ]
+    },
     "background": {
       "description": "Background work: triggers that run the package's own worker actions while Mini is running. A third-party package does nothing until the person turns it on. See developer/background.md.",
       "properties": {
@@ -366,6 +374,14 @@
           "action": {
             "type": "string"
           },
+          "extensions": {
+            "items": {
+              "pattern": "^\\.?[A-Za-z0-9._-]{1,32}$",
+              "type": "string"
+            },
+            "maxItems": 32,
+            "type": "array"
+          },
           "intent": {
             "description": "Looks like share.url.",
             "pattern": "^[a-z0-9._-]{3,100}$",
@@ -386,6 +402,14 @@
             "maxLength": 100,
             "minLength": 1,
             "type": "string"
+          },
+          "types": {
+            "items": {
+              "pattern": "^[A-Za-z0-9-]+/(\\*|[A-Za-z0-9.+-]+)$",
+              "type": "string"
+            },
+            "maxItems": 32,
+            "type": "array"
           },
           "view": {
             "type": "string"

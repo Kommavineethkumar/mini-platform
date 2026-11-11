@@ -3,7 +3,7 @@
 
 Mini includes software written by other people. This file lists it and reproduces the licences that require it. Mini itself is licensed under the Apache License 2.0 (see the LICENSE and NOTICE files); this file is about everything else.
 
-It covers 384 components that ship in Mini's downloads: 345 Rust crates linked into the `mini` program (for Linux x86-64, macOS arm64 and Windows x64), 37 JavaScript packages built into the interface and the mini apps, and 2 bundled native libraries that have no package manifest of their own.
+It covers 385 components that ship in Mini's downloads: 345 Rust crates linked into the `mini` program (for Linux x86-64, macOS arm64 and Windows x64), 38 JavaScript packages (and vendored libraries) built into the interface and the mini apps, and 2 bundled native libraries that have no package manifest of their own.
 
 Where a component offers a choice of licences (for example "MIT OR Apache-2.0"), Mini relies on the one named in the "relied on" column of the summary and reproduces that text. The machine-readable version of this list is `third-party-licenses.json`.
 
@@ -13,7 +13,7 @@ Where a component offers a choice of licences (for example "MIT OR Apache-2.0"),
 | --- | ---: | ---: | ---: | ---: |
 | MIT | 306 | 37 | 0 | 343 |
 | Unicode-3.0 | 15 | 0 | 0 | 15 |
-| Apache-2.0 | 4 | 0 | 0 | 4 |
+| Apache-2.0 | 4 | 1 | 0 | 5 |
 | Unlicense | 3 | 0 | 0 | 3 |
 | BSD-3-Clause | 1 | 0 | 1 | 2 |
 | BSD-3-Clause AND MIT | 2 | 0 | 0 | 2 |
@@ -29,7 +29,7 @@ Where a component offers a choice of licences (for example "MIT OR Apache-2.0"),
 | CDLA-Permissive-2.0 | 1 | 0 | 0 | 1 |
 | LicenseRef-PublicDomain-SQLite | 0 | 0 | 1 | 1 |
 | MPL-2.0 | 1 | 0 | 0 | 1 |
-| **Total** | 345 | 37 | 2 | 384 |
+| **Total** | 345 | 38 | 2 | 385 |
 
 ## Components under file-level copyleft
 
@@ -679,7 +679,7 @@ Applies to:
 
 ### Apache-2.0
 
-6 components.
+7 components.
 
 ```text
 Apache License
@@ -864,6 +864,7 @@ Applies to:
 
 * dpi 0.1.2 [LICENSE]
 * gethostname 1.1.0 (linux only)
+* pdfjs-dist 4.5.136 - Copyright 2024 Mozilla Foundation
 * ring 0.17.14 [LICENSE-BoringSSL] - Copyright (c) 2009 The Go Authors. All rights reserved.; copyright notice, this list of conditions and the following disclaimer; Copyright 2015 The Chromium Authors. All rights reserved.; copyright notice, this list of conditions and the following disclaimer
 * ring 0.17.14 [src/polyfill/once_cell/LICENSE-APACHE]
 * sync_wrapper 1.0.2
@@ -2954,6 +2955,7 @@ Every component, with the licence it declares. Packages are listed by name and v
 | @xterm/xterm | 6.0.0 | JavaScript | MIT | MIT | all |
 | codemirror | 6.0.2 | JavaScript | MIT | MIT | all |
 | crelt | 1.0.7 | JavaScript | MIT | MIT | all |
+| pdfjs-dist | 4.5.136 | JavaScript (vendored) | Apache-2.0 | Apache-2.0 | all |
 | preact | 10.29.8 | JavaScript | MIT | MIT | all |
 | style-mod | 4.1.4 | JavaScript | MIT | MIT | all |
 | w3c-keyname | 2.2.8 | JavaScript | MIT | MIT | all |
@@ -2964,4 +2966,4 @@ Every component, with the licence it declares. Packages are listed by name and v
 
 * Mini bundles no font files. The interface asks for the fonts already on the computer (system UI fonts, then a monospace stack); none of them is copied into Mini.
 * The Mini icon, tray icons, store images and the interface icons are drawn for Mini (`assets/brand/build_icons.py` and `ui/kit/src/icons.ts`). They are Mini's own work, not third-party material, and are not covered by the licences above.
-* Vendored third-party source files in the repository: none found.
+* Vendored third-party source files in the repository: apps/reader/vendor/pdfjs/pdf.min.mjs, apps/reader/vendor/pdfjs/pdf.worker.min.mjs.

@@ -206,6 +206,16 @@ pub fn settings_package(id: &str, settings: Value) -> Vec<u8> {
     mini_portal::scan::build_package(&[("manifest.json", &serde_json::to_vec(&manifest).unwrap()), ("ui/index.html", b"<html></html>")]).unwrap()
 }
 
+pub fn audience_package(id: &str, audience: &str) -> Vec<u8> {
+    let manifest = serde_json::to_vec(&json!({
+        "schema": "mini.app/v1", "id": id, "name": "Audience app", "version": "1.0.0",
+        "publisher": {"id": "test", "name": "Test"}, "entry": {"ui": "ui/index.html"},
+        "views": [{"id": "main", "title": "Main", "slots": ["pane"]}],
+        "capabilities": [], "audience": audience,
+    })).unwrap();
+    mini_portal::scan::build_package(&[("manifest.json", &manifest), ("ui/index.html", b"<html></html>")]).unwrap()
+}
+
 // ---------------------------------------------------------------- server-sent events
 
 use std::io::BufRead;

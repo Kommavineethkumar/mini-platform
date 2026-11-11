@@ -52,6 +52,8 @@ fn handler_json(app: &InstalledApp, def: &IntentDef) -> Value {
     if !def.schemes.is_empty() {
         v["schemes"] = json!(def.schemes);
     }
+    if !def.types.is_empty() { v["types"] = json!(def.types); }
+    if !def.extensions.is_empty() { v["extensions"] = json!(def.extensions); }
     v
 }
 
@@ -72,13 +74,27 @@ fn scheme_of(url: &str) -> Option<String> {
 
 /// Does a handler with these `schemes` take this `data`?
 pub fn accepts(def: &IntentDef, data: &Value) -> bool {
-    if def.schemes.is_empty() {
-        return true;
+    if !def.schemes.is_empty() {
+        let Some(s) = data.get("url").and_then(Value::as_str).and_then(scheme_of) else { return false };
+        if !def.schemes.iter().any(|x| x == &s) { return false; }
     }
-    match data.get("url").and_then(Value::as_str).and_then(scheme_of) {
-        Some(s) => def.schemes.iter().any(|x| x == &s),
-        None => false,
+    if matches!(def.intent.as_str(), "open.file" | "share.file") && (!def.types.is_empty() || !def.extensions.is_empty()) {
+        let mime = data.get("mime").and_then(Value::as_str).map(str::to_owned).or_else(|| {
+            data.get("path").or_else(|| data.get("name")).and_then(Value::as_str).map(crate::blob::mime_for)
+        });
+        let mime_ok = mime.is_some_and(|mime| {
+            let mime = mime.to_ascii_lowercase();
+            def.types.iter().any(|ty| {
+                let ty = ty.to_ascii_lowercase();
+                ty.strip_suffix("/*").map(|major| mime.starts_with(&format!("{major}/"))).unwrap_or(ty == mime)
+            })
+        });
+        let ext_ok = data.get("path").or_else(|| data.get("name")).and_then(Value::as_str).and_then(|p| p.rsplit(['/', '\\']).next())
+            .and_then(|name| name.rsplit_once('.').map(|(_, ext)| ext))
+            .is_some_and(|ext| def.extensions.iter().any(|x| x.trim_start_matches('.').eq_ignore_ascii_case(ext)));
+        return mime_ok || ext_ok;
     }
+    true
 }
 
 /// Every handler for `intent` (or for all intents) among the enabled apps visible in `ctx`, sorted by app
@@ -100,8 +116,8 @@ pub fn handlers(state: &S, ctx: &Context, intent: Option<&str>, exclude: Option<
     Ok(out)
 }
 
-pub fn list_json(state: &S, ctx: &Context, intent: Option<&str>, exclude: Option<&str>) -> MiniResult<Value> {
-    let list: Vec<Value> = handlers(state, ctx, intent, exclude)?.iter().map(|(a, d)| handler_json(a, d)).collect();
+pub fn list_json(state: &S, ctx: &Context, intent: Option<&str>, exclude: Option<&str>, data: Option<&Value>) -> MiniResult<Value> {
+    let list: Vec<Value> = handlers(state, ctx, intent, exclude)?.iter().filter(|(_, d)| data.map(|v| accepts(d, v)).unwrap_or(true)).map(|(a, d)| handler_json(a, d)).collect();
     Ok(json!({ "handlers": list, "standard": STANDARD_INTENTS }))
 }
 
@@ -153,9 +169,15 @@ pub fn validate_data(intent: &str, data: &Value) -> MiniResult<()> {
             opt_str(data, "excerpt", intent, 20_000)
         }
         "open.url" => url_ok(data, intent),
+        "open.file" => {
+            need_str(data, "path", intent, 4096)?;
+            opt_str(data, "mime", intent, 200)?;
+            match data.get("page") { None | Some(Value::Null) | Some(Value::Object(_)) | Some(Value::Number(_)) => Ok(()), _ => Err(MiniError::invalid("open.file: page must be an object or number")) }
+        }
         "share.file" => {
             if data.get("path").is_some() {
-                return need_str(data, "path", intent, 4096);
+                need_str(data, "path", intent, 4096)?;
+                return opt_str(data, "mime", intent, 200);
             }
             need_str(data, "name", intent, 255)?;
             need_str(data, "mime", intent, 200)?;
@@ -346,6 +368,7 @@ mod tests {
         assert!(validate_data("create.task", &json!({"title": "T", "due": [1]})).is_err());
         assert!(validate_data("ask.agent", &json!({"prompt": "why?", "attachments": [{"kind": "text", "title": "log", "text": "x"}]})).is_ok());
         assert!(validate_data("share.file", &json!({"name": "a.txt", "mime": "text/plain", "base64": "aGk="})).is_ok());
+        assert!(validate_data("open.file", &json!({"path": "/tmp/report.pdf", "page": 12})).is_ok());
         assert!(validate_data("share.file", &json!({"name": "a.txt"})).is_err());
         assert!(validate_data("acme.custom", &json!({"anything": 1})).is_ok());
         assert!(validate_data("acme.custom", &json!("text")).is_err());
@@ -359,5 +382,16 @@ mod tests {
         let any = def(json!({"intent": "open.url", "title": "Open", "view": "main"}));
         assert!(accepts(&any, &json!({"url": "https://a.example"})));
         assert_eq!(handler_id("dev.mini.editor", &editor), "dev.mini.editor/view:main");
+    }
+
+    #[test]
+    fn file_filters_match_mime_or_extension_case_insensitively() {
+        let d = def(json!({"intent":"open.file","title":"Open","view":"main","types":["application/pdf","image/*"],"extensions":[".md"]}));
+        assert!(accepts(&d, &json!({"path":"/tmp/report.PDF"})));
+        assert!(accepts(&d, &json!({"path":"/tmp/image.bin","mime":"IMAGE/png"})));
+        assert!(accepts(&d, &json!({"name":"notes.md"})));
+        assert!(!accepts(&d, &json!({"path":"/tmp/data.csv","mime":"text/csv"})));
+        let unrestricted = def(json!({"intent":"share.file","title":"Any","view":"main"}));
+        assert!(accepts(&unrestricted, &json!({"path":"/tmp/data.csv"})));
     }
 }

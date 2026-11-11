@@ -97,6 +97,19 @@ const NATIVE = [
   },
 ];
 
+// Third-party JavaScript that is copied into the repository (no package manifest, so `pnpm ls` cannot see it) and ships inside an
+// app package. Each entry is audited like any package: the banner in `banner` must still name the version and licence declared
+// here (so an upgrade that changes either fails the check), the licence must pass POLICY, and the folder's LICENSE file is reproduced.
+const VENDORED_JS = [
+  {
+    name: "pdfjs-dist", dir: "apps/reader/vendor/pdfjs", usedBy: "apps/reader", license: "Apache-2.0",
+    // The banner of both files: `/*! pdf.js v4.5.136 (build 3a21f03b0) | Copyright 2024 Mozilla Foundation | Apache-2.0 | https://github.com/mozilla/pdf.js | ... */`
+    banner: ["pdf.min.mjs", "pdf.worker.min.mjs"], bannerName: "pdf.js", version: "4.5.136",
+    repository: "https://github.com/mozilla/pdf.js", homepage: "https://mozilla.github.io/pdf.js/",
+    via: "vendored in apps/reader/vendor/pdfjs (pdf.js generic build, minified without other changes); shipped in the Reader app package",
+  },
+];
+
 // Things Mini uses but does NOT ship. Listed so the notices say so (and so that a change shows up in review).
 const NOT_BUNDLED = [
   { name: "WebKitGTK 4.1 and GTK 3 (and their libraries, e.g. libsoup 3, libjavascriptcoregtk, libdbus)", where: "Linux", license: "LGPL-2.1-or-later and others", how: "Linked dynamically from the operating system. The .deb depends on libwebkit2gtk-4.1-0 and libgtk-3-0; the tarball and AppImage use the copy already installed.", change: "If Mini ever bundles them (for example an AppImage that carries WebKitGTK), the LGPL applies to Mini's distribution: ship their licence texts, offer their source, and allow the user to replace the library." },
@@ -382,6 +395,30 @@ function collectJs() {
   return [...byKey.values()];
 }
 
+// ------------------------------------------------------------------------------------------------ vendored JavaScript
+/** The VENDORED_JS entries as components, checked against the banners of their files. Problems fail the check. */
+function collectVendoredJs(problems) {
+  const out = [];
+  for (const v of VENDORED_JS) {
+    const dir = join(ROOT, v.dir);
+    const c = { ecosystem: "js", name: v.name, version: v.version, dir, declared: v.license, platforms: new Set(["linux", "macos", "windows"]), usedBy: [v.usedBy], via: v.via, repository: v.repository, homepage: v.homepage, source: "vendored", vendoredFiles: [] };
+    for (const f of v.banner) {
+      const rel = `${v.dir}/${f}`;
+      let head = "";
+      try { head = readFileSync(join(dir, f), "utf8").slice(0, 600); } catch { problems.push(`vendored ${v.name}: ${rel} is missing`); continue; }
+      const m = /^\/\*!\s*(\S+)\s+v(\S+)\s.*?\|\s*(Copyright[^|]*?)\s*\|\s*([^|\s]+)\s*\|/.exec(head);
+      if (!m) { problems.push(`vendored ${v.name}: ${rel} no longer starts with a "/*! name vX | Copyright ... | licence |" banner; update VENDORED_JS after checking the licence`); continue; }
+      if (m[1] !== v.bannerName || m[2] !== v.version) problems.push(`vendored ${v.name}: ${rel} says ${m[1]} v${m[2]} but VENDORED_JS declares ${v.bannerName} v${v.version}`);
+      if (m[4] !== v.license) problems.push(`vendored ${v.name}: ${rel} declares licence "${m[4]}" but VENDORED_JS says "${v.license}"`);
+      c.copyright = m[3].trim();
+      c.vendoredFiles.push(rel);
+    }
+    if (!findLicenceFiles(dir, { nested: false }).length) problems.push(`vendored ${v.name}: no LICENSE file in ${v.dir}`);
+    out.push(c);
+  }
+  return out;
+}
+
 // ------------------------------------------------------------------------------------------------ vendored code scan
 // Files that carry someone else's licence header. Anything listed in VENDORED_ACK is known and described; a new hit fails the check.
 const VENDORED_ACK = {};
@@ -417,7 +454,8 @@ export function build() {
   const notes = [];    // things worth knowing, never failing
   const comps = [];
 
-  const all = [...rustComponents, ...js];
+  const vendoredJs = collectVendoredJs(problems);
+  const all = [...rustComponents, ...js, ...vendoredJs];
   for (const c of all) {
     const extra = POLICY.exceptions[c.name] ?? [];
     const tree = c.declared ? parseSpdx(c.declared) : null;
@@ -489,6 +527,7 @@ export function build() {
     for (const f of c.files) {
       const id = f.dedicated ?? f.id;
       const { holders, body } = splitCopyright(f.text, f.id);
+      if (c.copyright && !holders.includes(c.copyright)) holders.push(c.copyright); // vendored: the banner's notice
       const key = sha(squash(body)).slice(0, 12);
       let t = texts.get(key);
       if (!t) { t = { id: key, license: id, body, users: [] }; texts.set(key, t); }
@@ -509,6 +548,10 @@ export function build() {
     if (!tree || !elect(tree, POLICY.exceptions[b.name] ?? []).ok) buildNotes.push(`${b.name} ${b.version}: ${b.license ?? "no licence"} (build-time only, not shipped)`);
   }
   const vendored = scanVendored();
+  for (const c of comps.filter((x) => x.source === "vendored")) {
+    for (const f of c.vendoredFiles) if (!vendored.files.some((h) => h.file === f)) vendored.files.push({ file: f, kind: "vendored library" });
+  }
+  vendored.files.sort((a, b) => cmp(a.file, b.file));
   if (vendored.unknown?.length) for (const h of vendored.unknown) problems.push(`vendored code or asset not described in VENDORED_ACK: ${h.file} (${h.kind})`);
 
   return { comps, texts, problems, notes, buildNotes, buildOnlyCount: rust.buildOnly.length, vendored };
@@ -544,7 +587,7 @@ function renderMarkdown(model) {
   L.push("<!-- Generated by tools/third-party-notices.mjs. Do not edit by hand: run `node tools/third-party-notices.mjs`. -->");
   L.push("# Third-party notices", "");
   L.push("Mini includes software written by other people. This file lists it and reproduces the licences that require it. Mini itself is licensed under the Apache License 2.0 (see the LICENSE and NOTICE files); this file is about everything else.", "");
-  L.push(`It covers ${comps.length} components that ship in Mini's downloads: ${n("rust")} Rust crates linked into the \`mini\` program (for Linux x86-64, macOS arm64 and Windows x64), ${n("js")} JavaScript packages built into the interface and the mini apps, and ${n("native")} bundled native libraries that have no package manifest of their own.`, "");
+  L.push(`It covers ${comps.length} components that ship in Mini's downloads: ${n("rust")} Rust crates linked into the \`mini\` program (for Linux x86-64, macOS arm64 and Windows x64), ${n("js")} JavaScript packages (and vendored libraries) built into the interface and the mini apps, and ${n("native")} bundled native libraries that have no package manifest of their own.`, "");
   L.push("Where a component offers a choice of licences (for example \"MIT OR Apache-2.0\"), Mini relies on the one named in the \"relied on\" column of the summary and reproduces that text. The machine-readable version of this list is `third-party-licenses.json`.", "");
 
   L.push("## Summary", "", "| Licence relied on | Rust crates | JavaScript packages | Native | Total |", "| --- | ---: | ---: | ---: | ---: |");
@@ -616,7 +659,7 @@ function renderMarkdown(model) {
   L.push("## Component list", "");
   L.push("Every component, with the licence it declares. Packages are listed by name and version.", "");
   L.push("| Component | Version | Kind | Declared licence | Relied on | Platforms |", "| --- | --- | --- | --- | --- | --- |");
-  for (const c of comps) L.push(`| ${c.name} | ${c.version} | ${c.ecosystem === "rust" ? "Rust crate" : c.ecosystem === "js" ? "JavaScript" : "Native"} | ${(c.declared ?? "none").replace(/\|/g, "\\|")} | ${c.elected.join(" AND ") || "(unresolved)"} | ${c.platforms.length === 3 ? "all" : c.platforms.join(", ")} |`);
+  for (const c of comps) L.push(`| ${c.name} | ${c.version} | ${c.ecosystem === "rust" ? "Rust crate" : c.source === "vendored" ? "JavaScript (vendored)" : c.ecosystem === "js" ? "JavaScript" : "Native"} | ${(c.declared ?? "none").replace(/\|/g, "\\|")} | ${c.elected.join(" AND ") || "(unresolved)"} | ${c.platforms.length === 3 ? "all" : c.platforms.join(", ")} |`);
   L.push("");
 
   L.push("## Fonts, icons and other assets", "");

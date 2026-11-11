@@ -100,6 +100,7 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/skills/read", get(read_skill))
         .route("/intents", get(list_intents))
         .route("/intents/deliver", post(deliver_intent).layer(axum::extract::DefaultBodyLimit::max(4 * 1024 * 1024)))
+        .route("/fs/blob", get(crate::blob::get).head(crate::blob::get))
         .route("/actions", get(list_actions))
         .route("/actions/invoke", post(invoke))
         .route("/actions/ui-result", post(ui_result))
@@ -189,9 +190,33 @@ async fn status(State(s): State<S>, _c: Caller) -> ApiResult<Json<Value>> {
         "dev": s.dev,
         "worker": s.worker.is_some(),
         "capabilities": s.caps.keys().collect::<Vec<_>>(),
+        "capabilityAvailability": capability_availability(&s),
         "portals": portals,
         "vaultUnlocked": s.vault.as_ref().and_then(|v| v.status().ok()).and_then(|v| v["locked"].as_bool()).map(|locked| !locked).unwrap_or(false),
     }))
+}
+
+fn capability_availability(s: &S) -> Value {
+    let mut ids: std::collections::BTreeSet<String> = s.caps.keys().cloned().collect();
+    ids.extend(["host.webview", "host.pty", "host.process", "engine.chromium"].into_iter().map(str::to_string));
+    let mobile = s.role == "mobile";
+    let mut availability = serde_json::Map::new();
+    for id in ids {
+        let (available, reason) = match id.as_str() {
+            "host.webview" if s.role == "server" => (false, Some("headless")),
+            "host.webview" => (true, None),
+            "host.pty" if mobile => (false, Some("desktop_only")),
+            "host.pty" => (s.caps.contains_key(&id), (!s.caps.contains_key(&id)).then_some("not_registered")),
+            "host.process" | "engine.chromium" if mobile => (false, Some("desktop_only")),
+            "host.process" => (s.caps.contains_key(&id), (!s.caps.contains_key(&id)).then_some("not_registered")),
+            "engine.chromium" => (true, None),
+            _ => (s.caps.contains_key(&id), (!s.caps.contains_key(&id)).then_some("not_registered")),
+        };
+        let mut entry = json!({ "available": available });
+        if let Some(reason) = reason { entry["reason"] = json!(reason); }
+        availability.insert(id, entry);
+    }
+    Value::Object(availability)
 }
 
 fn contexts_json(s: &S) -> Result<Value, ApiError> {
@@ -973,7 +998,14 @@ async fn list_intents(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<J
     let ctx = ctx_from_query(&s, &q)?;
     let intent = q.get("intent").map(String::as_str).filter(|i| !i.is_empty());
     let from = q.get("from").map(String::as_str).filter(|i| !i.is_empty());
-    ok(crate::intents::list_json(&s, &ctx, intent, from)?)
+    let file_data = if matches!(intent, Some("open.file" | "share.file")) {
+        let mut data = serde_json::Map::new();
+        if let Some(path) = q.get("path") { data.insert("path".into(), json!(path)); }
+        if let Some(name) = q.get("name") { data.insert("name".into(), json!(name)); }
+        if let Some(mime) = q.get("mime") { data.insert("mime".into(), json!(mime)); }
+        (!data.is_empty()).then_some(Value::Object(data))
+    } else { None };
+    ok(crate::intents::list_json(&s, &ctx, intent, from, file_data.as_ref())?)
 }
 
 /// Deliver an intent to the handler the person picked: `{from, intent, data, handler}` (S). See intents.rs.

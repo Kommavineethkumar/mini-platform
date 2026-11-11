@@ -1,0 +1,710 @@
+{
+  "schema": "mini.app/v1",
+  "id": "dev.mini.capital",
+  "name": "Capital",
+  "version": "0.1.0",
+  "publisher": {
+    "id": "mini",
+    "name": "Mini"
+  },
+  "description": "Plan and review your hours privately.",
+  "icon": "icon.svg",
+  "category": "productivity",
+  "audience": "person",
+  "entry": {
+    "ui": "ui/index.html",
+    "worker": "worker.js"
+  },
+  "views": [
+    {
+      "id": "main",
+      "title": "Capital",
+      "slots": [
+        "full-page",
+        "pane",
+        "sidebar-panel"
+      ],
+      "default": "full-page"
+    }
+  ],
+  "capabilities": [
+    {
+      "id": "storage.kv",
+      "reason": "Keep your hours, backlog and queue on this device"
+    },
+    {
+      "id": "notify",
+      "reason": "Offer a gentle hour close-out reminder"
+    },
+    {
+      "id": "actions.invoke",
+      "reason": "Promote a follow-up when you choose"
+    },
+    {
+      "id": "shell.views",
+      "reason": "Open the Agent when you choose"
+    }
+  ],
+  "actions": [
+    {
+      "id": "capital.hour.plan.v1",
+      "title": "Plan an hour",
+      "description": "Save an intention, category, work mode, date, and start time for an hour.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "intention": {
+            "type": "string",
+            "description": "The intention for this action."
+          },
+          "category": {
+            "type": "string",
+            "description": "The category for this action."
+          },
+          "workMode": {
+            "type": "string",
+            "description": "The workMode for this action."
+          },
+          "expectedOutput": {
+            "type": "string",
+            "description": "The expectedOutput for this action."
+          },
+          "date": {
+            "type": "string",
+            "description": "The local calendar date in YYYY-MM-DD format."
+          },
+          "startTime": {
+            "type": "string",
+            "description": "The local start time in HH:MM format."
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "The workspace that must still be active when saving."
+          }
+        },
+        "required": [
+          "intention",
+          "category",
+          "workMode",
+          "date",
+          "startTime"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "capital.hour.close.v1",
+      "title": "Close an hour",
+      "description": "Record what happened during a planned hour and any follow-up.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The ID of the record."
+          },
+          "actualActivity": {
+            "type": "string",
+            "description": "The actualActivity for this action."
+          },
+          "output": {
+            "type": "string",
+            "description": "The output for this action."
+          },
+          "score": {
+            "type": "integer",
+            "description": "The score for this action."
+          },
+          "focus": {
+            "type": "integer",
+            "description": "The focus for this action."
+          },
+          "energy": {
+            "type": "string",
+            "description": "The energy for this action."
+          },
+          "interruptions": {
+            "type": "integer",
+            "description": "The interruptions for this action."
+          },
+          "notes": {
+            "type": "string",
+            "description": "The notes for this action."
+          },
+          "followUp": {
+            "type": "string",
+            "description": "The followUp for this action."
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "The workspace that must still be active when saving."
+          }
+        },
+        "required": [
+          "id",
+          "actualActivity",
+          "score",
+          "focus",
+          "energy",
+          "interruptions"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "capital.hour.list.v1",
+      "title": "List hours",
+      "description": "List recorded hours, optionally filtered by date.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "description": "The local calendar date in YYYY-MM-DD format."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "The limit for this action."
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "The workspace that must still be active when saving."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "capital.backlog.add.v1",
+      "title": "Add an opportunity",
+      "description": "Save an opportunity with its category, energy, and estimated time.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "The title for this action."
+          },
+          "category": {
+            "type": "string",
+            "description": "The category for this action."
+          },
+          "energy": {
+            "type": "string",
+            "description": "The energy for this action."
+          },
+          "minutes": {
+            "type": "integer",
+            "description": "The minutes for this action."
+          },
+          "expectedOutput": {
+            "type": "string",
+            "description": "The expectedOutput for this action."
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "The workspace that must still be active when saving."
+          }
+        },
+        "required": [
+          "title",
+          "category",
+          "energy",
+          "minutes"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "capital.backlog.list.v1",
+      "title": "List opportunities",
+      "description": "List opportunities in the backlog.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "The workspace that must still be active when saving."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "capital.backlog.complete.v1",
+      "title": "Complete an opportunity",
+      "description": "Mark a backlog opportunity as completed.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The ID of the record."
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "The workspace that must still be active when saving."
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "capital.task.queue.v1",
+      "title": "Create an agent task",
+      "description": "Save a task and its instructions in the agent queue.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "The title for this action."
+          },
+          "instructions": {
+            "type": "string",
+            "description": "The instructions for this action."
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "The workspace that must still be active when saving."
+          }
+        },
+        "required": [
+          "title"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "capital.task.list.v1",
+      "title": "List agent tasks",
+      "description": "List tasks and their current statuses.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "The workspace that must still be active when saving."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "capital.task.update.v1",
+      "title": "Update an agent task",
+      "description": "Change a task status and optionally record a completion summary.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The ID of the record."
+          },
+          "status": {
+            "type": "string",
+            "description": "The new status.",
+            "enum": [
+              "inbox",
+              "queued",
+              "running",
+              "completed",
+              "cancelled",
+              "needs_input"
+            ]
+          },
+          "statusMessage": {
+            "type": "string",
+            "description": "A summary or additional status details."
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "The workspace that must still be active when saving."
+          }
+        },
+        "required": [
+          "id",
+          "status"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "capital.analytics.weekly.v1",
+      "title": "Review weekly patterns",
+      "description": "Summarize closed hours over seven calendar days.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "description": "The local calendar date in YYYY-MM-DD format."
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "The workspace that must still be active when saving."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "capital.widget.next.v1",
+      "title": "Show the next-hour suggestion",
+      "description": "Return a private suggestion based on recorded patterns.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "description": "The local calendar date in YYYY-MM-DD format."
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "The workspace that must still be active when saving."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "capital.widget.weekly.v1",
+      "title": "Show weekly leverage",
+      "description": "Return a private summary of work modes.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "description": "The local calendar date in YYYY-MM-DD format."
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "The workspace that must still be active when saving."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "capital.backup.export.v1",
+      "title": "Export a backup",
+      "description": "Export Capital records and preserved backup metadata.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "The workspace that must still be active when saving."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "capital.backup.import.v1",
+      "title": "Import a backup",
+      "description": "Import backup records while skipping IDs already present.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "backup": {
+            "type": "object",
+            "description": "The backup for this action."
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "The workspace that must still be active when saving."
+          }
+        },
+        "required": [
+          "backup"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "capital.hour.delete.v1",
+      "title": "Delete an hour",
+      "description": "Delete the selected record.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The ID of the record."
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "The workspace that must still be active when saving."
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "capital.backlog.delete.v1",
+      "title": "Delete an opportunity",
+      "description": "Delete the selected record.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The ID of the record."
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "The workspace that must still be active when saving."
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "capital.backlog.update.v1",
+      "title": "Update an opportunity",
+      "description": "Update selected fields on a backlog opportunity.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The ID of the record."
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "The workspace that must still be active when saving."
+          },
+          "title": {
+            "type": "string",
+            "description": "The updated title."
+          },
+          "category": {
+            "type": "string",
+            "description": "The updated category."
+          },
+          "energy": {
+            "type": "string",
+            "description": "The updated energy."
+          },
+          "minutes": {
+            "type": "integer",
+            "description": "The updated minutes."
+          },
+          "expectedOutput": {
+            "type": "string",
+            "description": "The updated expectedOutput."
+          },
+          "status": {
+            "type": "string",
+            "description": "The updated status."
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "capital.promote.teamboard.v1",
+      "title": "Share to Team board",
+      "description": "Create a Team board task using only the explicitly supplied title, notes and assignee.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "The user-approved task title."
+          },
+          "notes": {
+            "type": "string",
+            "description": "The user-approved text to share."
+          },
+          "assignee": {
+            "type": "string",
+            "description": "The optional assignee."
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "The workspace that must still be active when saving."
+          }
+        },
+        "required": [
+          "title"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    }
+  ],
+  "widgets": [
+    {
+      "id": "next-hour",
+      "title": "Next hour",
+      "description": "Next hour",
+      "action": "capital.widget.next.v1",
+      "sizes": [
+        "s",
+        "m",
+        "l"
+      ],
+      "defaultSize": "m",
+      "refreshSec": 120,
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "placements": [
+        "sidebar",
+        "dashboard"
+      ],
+      "preview": {
+        "kind": "list",
+        "title": "Next hour",
+        "items": [
+          {
+            "title": "Your patterns appear here"
+          }
+        ]
+      },
+      "privacy": "private"
+    },
+    {
+      "id": "weekly-leverage",
+      "title": "Weekly leverage",
+      "description": "Weekly leverage",
+      "action": "capital.widget.weekly.v1",
+      "sizes": [
+        "s",
+        "m",
+        "l"
+      ],
+      "defaultSize": "m",
+      "refreshSec": 120,
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "placements": [
+        "sidebar",
+        "dashboard"
+      ],
+      "preview": {
+        "kind": "list",
+        "title": "Weekly leverage",
+        "items": [
+          {
+            "title": "Your patterns appear here"
+          }
+        ]
+      },
+      "privacy": "private"
+    }
+  ],
+  "roles": [
+    "desktop",
+    "server"
+  ],
+  "minHost": "0.1.0",
+  "audience": "person"
+}

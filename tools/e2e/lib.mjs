@@ -1,5 +1,8 @@
 // Shared helpers for the headless-Chrome checks: start the dev host, open an app in the fake shell, drive and screenshot it.
-import { mkdirSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
@@ -7,18 +10,69 @@ import { startDevHost } from "../dev-host/server.mjs";
 
 export const shots = process.env.MINI_SHOTS ?? "/tmp/mini-sdk-shots";
 mkdirSync(shots, { recursive: true });
-const CHROME = process.env.CHROME ?? "/usr/bin/google-chrome";
+const CHROME = process.env.CHROME ?? (process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "/usr/bin/google-chrome");
+
+const here = dirname(fileURLToPath(import.meta.url));
+const argBinary = () => { const i = process.argv.indexOf("--binary"); return i > 0 ? process.argv[i + 1] : process.env.MINI_E2E_BINARY; };
+const freePort = () => new Promise((ok, no) => { const s = createServer(); s.once("error", no); s.listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => ok(port)); }); });
+
+/**
+ * The real Rust host: `mini serve --dev` on a temporary profile and workspace folder (both removed on close). Same shape as
+ * startDevHost ({ url, shellToken, workspace, workspaceId, close, install }), so a check runs unchanged against either.
+ * Packages from packages/*.minipkg are installed on first use, with every non-automatic capability granted.
+ */
+export async function startRealHost(binary) {
+  const dir = mkdtempSync(join(tmpdir(), "mini-real-"));
+  const workspace = join(dir, "workspace"), profile = join(dir, "profile");
+  mkdirSync(workspace, { recursive: true }); mkdirSync(profile, { recursive: true });
+  const port = await freePort();
+  const proc = spawn(binary, ["serve", "--dev", "--port", String(port), "--profile", profile], { stdio: ["ignore", "pipe", "pipe"] });
+  let out = ""; proc.stdout.on("data", (d) => { out += d; }); proc.stderr.on("data", (d) => { out += d; });
+  const url = `http://127.0.0.1:${port}`;
+  const deadline = Date.now() + 20000;
+  for (;;) {
+    if (/Mini host running/.test(out)) break;
+    if (proc.exitCode !== null || Date.now() > deadline) { proc.kill(); throw new Error(`mini serve did not start:\n${out}`); }
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  const shellToken = (await (await fetch(`${url}/api/v1/dev/shell-token`)).json()).token;
+  const call = async (method, path, body) => {
+    const r = await fetch(url + path, { method, headers: { Authorization: `Bearer ${shellToken}`, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+    const text = await r.text(); let json; try { json = JSON.parse(text); } catch { json = text; }
+    if (!r.ok) throw new Error(`${method} ${path}: ${r.status} ${text.slice(0, 300)}`);
+    return json;
+  };
+  const ws = await call("POST", "/api/v1/local/workspaces", { name: "e2e", folder: workspace });
+  await call("PUT", "/api/v1/contexts/active", { workspace: ws.id });
+  const installed = new Set();
+  const install = async (appId) => {
+    if (installed.has(appId)) return; installed.add(appId);
+    const r = await call("POST", "/api/v1/apps/install", { source: { kind: "file", path: resolve(here, "../../packages", `${appId}.minipkg`) } });
+    if (r.status === "review") await call("POST", "/api/v1/apps/install/confirm", { reviewId: r.review.id, grants: r.review.capabilities.filter((c) => !c.autoGranted).map((c) => c.id) });
+  };
+  return {
+    url, shellToken, workspace, workspaceId: ws.id, install, binary, log: () => out,
+    close: async () => { proc.kill("SIGTERM"); await new Promise((r) => { proc.once("exit", r); setTimeout(r, 3000); }); rmSync(dir, { recursive: true, force: true }); },
+  };
+}
 
 export async function setup() {
-  const host = await startDevHost({ port: 0 });
-  const browser = await chromium.launch({ executablePath: CHROME, args: ["--no-sandbox"] });
+  const binary = argBinary();
+  const host = binary ? await startRealHost(binary) : await startDevHost({ port: 0 });
+  host.workspaceId ??= "local:dev";
+  // The borrowed shell page (real host) is fulfilled by a route, which newer Chrome treats as a public page: let it reach 127.0.0.1.
+  const browser = await chromium.launch({ executablePath: CHROME, args: ["--no-sandbox", ...(binary ? ["--disable-features=LocalNetworkAccessChecks,PrivateNetworkAccessSendPreflights,BlockInsecurePrivateNetworkRequests"] : [])] });
   const errors = [];
   /** Open app view `app` in the fake shell. Returns { page, frame }. */
-  async function open(app, { theme = "light", slot = "pane", w = 900, h = 580, params, view = "main" } = {}) {
+  async function open(app, { theme = "light", slot = "pane", w = 900, h = 580, params, view = "main", onPage } = {}) {
+    if (host.install) await host.install(app);
     const page = await browser.newPage({ viewport: { width: w + 40, height: h + 160 }, deviceScaleFactor: Number(process.env.MINI_DSF ?? 1) });
     page.setDefaultTimeout(8000);
+    onPage?.(page); // before the first request, so a check can watch everything the view asks the host for
     page.on("console", (m) => { if (m.type() === "error" || m.type() === "warning") errors.push(`[${app}] ${m.type()}: ${m.text()}`); });
     page.on("pageerror", (e) => errors.push(`[${app}] pageerror: ${e.message}`));
+    // The real host serves no fake shell: borrow the dev host's page (same bridge handshake) for it, pointed at the real workspace.
+    if (host.install) await page.route(`${host.url}/shell*`, (route) => route.fulfill({ contentType: "text/html", body: readFileSync(join(here, "../dev-host/shell.html"), "utf8").replace('workspace: "local:dev"', `workspace: ${JSON.stringify(host.workspaceId)}`) }));
     const q = new URLSearchParams({ app, theme, slot, w, h, view, ...(params ? { params: JSON.stringify(params) } : {}) });
     await page.goto(`${host.url}/shell?${q}`);
     const handle = await page.waitForSelector("#frame");

@@ -1,0 +1,351 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { mini } from "@mini/sdk";
+import { Button, Icon, Spinner } from "@mini/kit";
+import { api, explain } from "./api";
+import { Appearance, Bar, Sidebar } from "./Chrome";
+import { cleanPrefs, DEFAULT_PREFS, effectiveMode, effectiveView, FONT_STEP, nextLineHeight, ZOOM_MAX, ZOOM_MIN, type DocRecord, type Prefs } from "./core";
+import { makeHandlers } from "./handlers";
+import { PageList, pageAt } from "./PageList";
+import { isPdfPath, openTarget } from "./policy";
+import { chapterAt, citation, searchModel, type SearchHit } from "./reading/queries";
+import { Reflow, reflowPageAt, useReflowScroll } from "./Reflow";
+import { ReaderSession } from "./session";
+
+export const session = new ReaderSession();
+
+/** Re-render when the session changes. */
+function useSession() {
+  const [, tick] = useState(0);
+  useEffect(() => session.subscribe(() => tick((n) => n + 1)), []);
+  return session;
+}
+
+const selectionText = () => { try { return String(window.getSelection() ?? ""); } catch { return ""; } };
+const isTyping = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
+
+export function App() {
+  const s = useSession().state;
+  const [prefs, setPrefs] = useState<Prefs>(DEFAULT_PREFS);
+  const [miniTheme, setMiniTheme] = useState<"light" | "dark">(mini.theme === "dark" ? "dark" : "light");
+  const [width, setWidth] = useState(0);
+  const [chrome, setChrome] = useState(true);
+  const [sidebar, setSidebar] = useState(false);
+  const [tab, setTab] = useState<"outline" | "results">("outline");
+  const [findOpen, setFindOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [popover, setPopover] = useState<"" | "appearance" | "more">("");
+  const [recent, setRecent] = useState<DocRecord[]>([]);
+  const [notice, setNotice] = useState("");
+  const [announce, setAnnounce] = useState("");
+  const [dragging, setDragging] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLElement | null>(null);
+  const findRef = useRef<HTMLInputElement>(null);
+  const pageInput = useRef<HTMLInputElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const hideTimer = useRef<ReturnType<typeof setTimeout>>();
+  const blockTarget = useRef<string | null>(null);
+  const saveTimer = useRef<ReturnType<typeof setTimeout>>();
+  const prefsRef = useRef(prefs);
+  prefsRef.current = prefs;
+
+  const view = effectiveView(prefs.view, width);
+  const reading = effectiveMode(prefs.mode, miniTheme);
+  const model = s.model;
+  /** The reading view may show a preview while a long book is still being read; search and the agent wait for the full model. */
+  const reflowModel = model ?? s.preview;
+  const ready = s.status === "ready";
+
+  // ---- preferences ------------------------------------------------------------------------------------------
+  /** Changes compose against the latest value (not the last render), so a held key or a fast double press never drops a step. */
+  const change = useCallback((patch: Partial<Prefs> | ((p: Prefs) => Partial<Prefs>)) => {
+    const base = prefsRef.current;
+    const next = cleanPrefs(typeof patch === "function" ? patch(base) : patch, base);
+    prefsRef.current = next;
+    setPrefs(next);
+    clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(() => { void api.savePrefs(next).catch(() => {}); }, 400);
+  }, []);
+
+  // ---- chrome that gets out of the way while reading --------------------------------------------------------
+  const reveal = useCallback((stay = false) => {
+    setChrome(true);
+    clearTimeout(hideTimer.current);
+    if (!stay) hideTimer.current = setTimeout(() => {
+      const root = rootRef.current;
+      if (root && (root.querySelector(".lg:hover, .lg:focus-within, .side:focus-within") || root.querySelector(".pop"))) return reveal();
+      setChrome(false);
+    }, 3200);
+  }, []);
+  useEffect(() => { if (ready) reveal(); }, [ready, view]);
+
+  // ---- boot: preferences, library, theme, size, params -------------------------------------------------------
+  useEffect(() => {
+    void api.prefs().then((r) => setPrefs(r.prefs)).catch(() => {});
+    void api.library().then((r) => setRecent(r.documents)).catch(() => {});
+    const offTheme = mini.on("theme", (t) => setMiniTheme(t === "dark" ? "dark" : "light"));
+    const ro = new ResizeObserver(([e]) => setWidth(Math.round(e?.contentRect.width ?? 0)));
+    if (rootRef.current) ro.observe(rootRef.current);
+    const openParams = (p: unknown) => {
+      const target = openTarget(p);
+      if (target.path) void session.openPath(target.path, target.page).catch((e) => setNotice(explain(e)));
+    };
+    openParams(mini.view.params);
+    const initial = mini.intents.initial();
+    if (initial) openParams({ intent: initial.intent, data: initial.data });
+    const offIntent = mini.on("intent", (d) => openParams({ intent: d.intent, data: d.data }));
+    const offCmd = mini.on("command", ({ name, args }) => { if (name === "view.params") openParams(args); });
+    return () => { offTheme(); ro.disconnect(); offIntent(); offCmd(); };
+  }, []);
+
+  // ---- the agent's actions ---------------------------------------------------------------------------------
+  const ui = useRef({
+    pickFile: () => fileInput.current?.click(),
+    // The results panel opens beside the text only when there is room; on a phone it would cover what is being searched.
+    focusFind: () => { setFindOpen(true); if (widthRef.current >= 760) { setTab("results"); setSidebar(true); } setTimeout(() => { findRef.current?.focus(); findRef.current?.select(); }, 0); },
+    toggleReflow: () => change({ view: effectiveView(prefsRef.current.view, widthRef.current) === "reflow" ? "page" : "reflow" }),
+    selectionText,
+    gotoBlock: (id: string) => { blockTarget.current = id; return true; },
+    view: () => effectiveView(prefsRef.current.view, widthRef.current),
+    mode: () => effectiveMode(prefsRef.current.mode, miniThemeRef.current),
+  });
+  const widthRef = useRef(width); widthRef.current = width;
+  const miniThemeRef = useRef(miniTheme); miniThemeRef.current = miniTheme;
+  useEffect(() => {
+    const handlers = makeHandlers(session, ui.current);
+    const offs = (Object.keys(handlers) as (keyof typeof handlers)[]).map((id) => mini.handle(id, handlers[id] as never));
+    return () => offs.forEach((off) => off());
+  }, []);
+
+  // ---- title, announcements, reading position ---------------------------------------------------------------
+  useEffect(() => { mini.ui.setTitle(ready ? s.title : "Reader", ready ? `Page ${s.page} of ${s.pages}` : undefined); }, [ready, s.title, s.page, s.pages]);
+  const announceTimer = useRef<ReturnType<typeof setTimeout>>();
+  const say = useCallback((text: string) => { clearTimeout(announceTimer.current); announceTimer.current = setTimeout(() => setAnnounce(text), 250); }, []);
+  useEffect(() => { if (ready) say(`Page ${s.page} of ${s.pages}`); }, [s.page]);
+
+  // ---- going to a page (the view scrolls; scrolling reports the page back) -----------------------------------
+  const seq = session.gotoSeq;
+  const lastSeq = useRef(-1);
+  useEffect(() => {
+    if (!ready || view !== "page" || seq === lastSeq.current) return;
+    lastSeq.current = seq;
+    const el = scroller.current?.querySelector<HTMLElement>(`.page[data-page="${s.page}"]`);
+    if (el && scroller.current) scroller.current.scrollTop = el.offsetTop - 12;
+  }, [ready, view, seq, s.page, s.generation, model]);
+  useReflowScroll(scroller, ready && view === "reflow" && !!reflowModel, seq, s.page, blockTarget);
+
+  // After a layout switch, land on the same page in the new view.
+  useEffect(() => { if (ready) session.goto(session.state.page); }, [view]);
+
+  const onScroll = useMemo(() => {
+    let raf = 0;
+    return () => {
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        const el = scroller.current;
+        if (!el || session.state.status !== "ready") return;
+        session.observe(el.querySelector(".reflow") ? reflowPageAt(el) : pageAt(el));
+      });
+    };
+  }, []);
+
+  const go = useCallback((n: number) => session.goto(n), []);
+
+  // ---- find --------------------------------------------------------------------------------------------------
+  const [findText, setFindText] = useState("");
+  useEffect(() => { const t = setTimeout(() => setQuery(findText.trim()), 160); return () => clearTimeout(t); }, [findText]);
+  const found = useMemo(() => (model && query ? searchModel(model, query, 200) : { hits: [] as SearchHit[], total: 0, truncated: false }), [model, query]);
+  const [cursor, setCursor] = useState(0);
+  useEffect(() => setCursor(0), [query]);
+  const jumpHit = useCallback((h: SearchHit) => { blockTarget.current = h.blockId; session.goto(h.page); }, []);
+  const stepHit = (dir: 1 | -1) => {
+    if (!found.hits.length) return;
+    const next = (cursor + dir + found.hits.length) % found.hits.length;
+    setCursor(next); jumpHit(found.hits[next]!);
+    say(`Match ${next + 1} of ${found.total}, page ${found.hits[next]!.label}`);
+  };
+
+  // ---- actions -----------------------------------------------------------------------------------------------
+  const sizeStep = (dir: 1 | -1) => {
+    if (view === "reflow") { change((p) => ({ fontPx: p.fontPx + dir * FONT_STEP })); say(`Text size ${prefsRef.current.fontPx}`); }
+    else { change((p) => ({ zoom: Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, p.zoom * (dir > 0 ? 1.15 : 1 / 1.15))) })); say(`Zoom ${Math.round(prefsRef.current.zoom * 100)} percent`); }
+  };
+  const toggleView = () => { change({ view: view === "reflow" ? "page" : "reflow" }); say(view === "reflow" ? "Page view" : "Reading view"); };
+  const cycleMode = () => { const order = ["auto", "light", "dark", "sepia"] as const; change((p) => ({ mode: order[(order.indexOf(p.mode) + 1) % order.length]! })); say(`${prefsRef.current.mode} mode`); };
+
+  const openFromInput = async (file?: File | null) => {
+    if (!file) return;
+    if (!isPdfPath(file.name) && file.type !== "application/pdf") { setNotice(`${file.name} is not a PDF.`); return; }
+    setNotice(""); setFindText(""); await session.openFile(file);
+  };
+  const openByPath = async (path: string) => { setNotice(""); try { await session.openPath(path); } catch (e) { setNotice(explain(e)); } };
+
+  const sendToAgent = async () => {
+    if (!model) return;
+    const page = model.pages[s.page - 1];
+    const sel = selectionText().trim();
+    const text = sel || page?.text || "";
+    const r = await mini.intents.send({ intent: "ask.agent", data: { prompt: sel ? `Explain this passage from “${s.title}” (page ${s.page}).` : `Summarize page ${s.page} of “${s.title}”.`, attachments: [{ kind: "text", title: `${s.title}, p. ${s.page}`, text: text.slice(0, 12_000) }] } }).catch(() => null);
+    setPopover(""); if (r && !r.ok) setNotice("No Agent is installed to send this to.");
+  };
+  const sendToNotes = async () => {
+    if (!model) return;
+    const sel = selectionText().trim();
+    const c = citation(s.title, model, s.page, sel || undefined);
+    const body = sel ? `${c.text}` : `${c.text}\n\n${(model.pages[s.page - 1]?.text ?? "").slice(0, 1500)}`;
+    const r = await mini.intents.send({ intent: "create.note", data: { title: `Reader: ${s.title}`, text: body } }).catch(() => null);
+    setPopover(""); if (r?.ok) mini.ui.toast("Saved to Notes"); else if (r) setNotice("No Notes app is installed to save this to.");
+  };
+  const copyCitation = async () => {
+    if (!model) return;
+    const c = citation(s.title, model, s.page, selectionText().trim() || undefined);
+    try { await navigator.clipboard.writeText(c.text); mini.ui.toast("Citation copied"); } catch { setNotice(c.text); }
+    setPopover("");
+  };
+
+  // ---- keyboard ----------------------------------------------------------------------------------------------
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const mod = e.metaKey || e.ctrlKey;
+      if (mod && e.key.toLowerCase() === "f") { e.preventDefault(); ui.current.focusFind(); setFindOpen(true); return; }
+      if (e.key === "Escape") {
+        const L = layers.current;
+        if (L.popover) { L.popover = ""; setPopover(""); } else if (L.findOpen) { L.findOpen = false; setFindOpen(false); setFindText(""); } else if (L.sidebar) { L.sidebar = false; setSidebar(false); }
+        return;
+      }
+      if (isTyping(e.target) || mod || e.altKey || !ready) return;
+      const k = e.key;
+      if (k === "n" || k === "]" || k === "ArrowRight") go(s.page + 1);
+      else if (k === "p" || k === "[" || k === "ArrowLeft") go(s.page - 1);
+      else if (k === "Home") go(1);
+      else if (k === "End") go(s.pages);
+      else if (k === "g") { e.preventDefault(); reveal(true); pageInput.current?.focus(); }
+      else if (k === "r") toggleView();
+      else if (k === "+" || k === "=") sizeStep(1);
+      else if (k === "-" || k === "_") sizeStep(-1);
+      else if (k === "t") cycleMode();
+      else if (k === "h") { change((p) => ({ hdr: !p.hdr })); say(prefsRef.current.hdr ? "HDR on" : "HDR off"); }
+      else if (k === "s") setSidebar((v) => !v);
+      else if (k === "l") change((p) => ({ lineHeight: nextLineHeight(p.lineHeight) }));
+      else if (k === "Enter" && findOpen && document.activeElement === findRef.current) stepHit(e.shiftKey ? -1 : 1);
+      else return;
+      if (k !== "Enter") e.preventDefault();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
+  // ---- drag a PDF in --------------------------------------------------------------------------------------
+  const onDrop = (e: DragEvent) => { e.preventDefault(); setDragging(false); void openFromInput(e.dataTransfer?.files?.[0]); };
+
+  // What Escape closes, innermost first. Mutated as it closes, so two quick presses close two layers.
+  const layers = useRef({ popover: "", findOpen: false, sidebar: false });
+  layers.current = { popover, findOpen, sidebar };
+  const chapter = chapterAt(s.outline, s.page);
+  const progress = s.extracted < s.pages ? `Reading the text… ${s.extracted} of ${s.pages} pages` : "";
+  const barHidden = !chrome && ready && !popover && !sidebar && !findOpen;
+  const fitWidth = Math.max(240, Math.min(width - (sidebar && width > 760 ? 300 : 0) - 24, 1100));
+
+  const stageBody = () => {
+    if (s.status === "idle") return <Empty recent={recent} notice={notice} onPick={() => fileInput.current?.click()} onOpen={openByPath} />;
+    if (s.status === "loading") return <div class="center" role="status"><Spinner size={18} /><p>Opening {s.name}…</p></div>;
+    if (s.status === "error") return <div class="center err" role="alert"><Icon name="warn" size={22} /><p>{s.error}</p><Button onClick={() => session.close()}>Back</Button></div>;
+    if (s.status === "password") return <PasswordForm name={s.name} retry={s.passwordRetry} onSubmit={(pw) => void session.submitPassword(pw)} onCancel={() => session.close()} />;
+    if (view === "reflow") {
+      if (reflowModel) return <Reflow model={reflowModel} title={s.title} query={query} fontPx={prefs.fontPx} lineHeight={prefs.lineHeight} />;
+      if (s.textless) return <div class="center"><Icon name="doc" size={22} /><p><b>No selectable text.</b> This PDF looks like a scan, and the Reader does not run OCR, so there is nothing to reflow.</p><Button onClick={() => change({ view: "page" })}>Show the pages</Button></div>;
+      return <div class="center" role="status"><Spinner size={18} /><p>{progress || "Preparing readable text…"}</p></div>;
+    }
+    return s.status === "ready" && session.doc ? <PageList doc={session.doc} pages={s.pages} fitWidth={fitWidth} zoom={prefs.zoom} scroller={scroller} /> : null;
+  };
+
+  return (
+    <div ref={rootRef} class="reader" data-reading={reading} data-view={view} data-hdr={prefs.hdr ? "on" : "off"} data-chrome={barHidden ? "away" : "shown"}
+      onPointerMove={(e) => { if (ready && e.clientY - (rootRef.current?.getBoundingClientRect().top ?? 0) < 90) reveal(); }}
+      onDragOver={(e) => { e.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)} onDrop={onDrop}>
+      <input ref={fileInput} type="file" accept="application/pdf,.pdf" class="sr" tabIndex={-1} aria-hidden="true" onChange={(e) => { const i = e.currentTarget as HTMLInputElement; void openFromInput(i.files?.[0]); i.value = ""; }} />
+      {ready && <div class="reveal" onPointerEnter={() => reveal()} aria-hidden="true" />}
+      {ready && (
+        <Bar hidden={barHidden} page={s.page} pages={s.pages} view={view} prefs={prefs} effective={reading} sidebar={sidebar} findOpen={findOpen} appearanceOpen={popover === "appearance"} moreOpen={popover === "more"}
+          canReflow={!s.textless} onPage={go} onSidebar={() => setSidebar((v) => !v)} onFind={() => (findOpen ? (setFindOpen(false), setFindText("")) : ui.current.focusFind())}
+          onAppearance={() => setPopover(popover === "appearance" ? "" : "appearance")} onMore={() => setPopover(popover === "more" ? "" : "more")} onView={toggleView}
+          onSizeStep={sizeStep} onHdr={() => change((p) => ({ hdr: !p.hdr }))} onOpen={() => fileInput.current?.click()} pageInput={pageInput} />
+      )}
+      {ready && findOpen && (
+        <div class="lg findbar" role="search"><span class="lg-filter" aria-hidden="true" /><span class="lg-overlay" aria-hidden="true" /><span class="lg-specular" aria-hidden="true" />
+          <div class="lg-body">
+            <Icon name="search" size={14} />
+            <input ref={findRef} value={findText} placeholder={model ? "Find in PDF" : progress || "Preparing text…"} aria-label="Find in PDF" disabled={!model && !s.textless} onInput={(e) => setFindText((e.currentTarget as HTMLInputElement).value)} />
+            <span class="count" aria-live="polite">{query && model ? (found.total ? `${cursor + 1} of ${found.total}` : "No matches") : ""}</span>
+            <button type="button" class="tool plain" aria-label="Previous match" onClick={() => stepHit(-1)} disabled={!found.hits.length}><Icon name="up" size={14} /></button>
+            <button type="button" class="tool plain" aria-label="Next match" onClick={() => stepHit(1)} disabled={!found.hits.length}><Icon name="down" size={14} /></button>
+            <button type="button" class="tool plain" aria-label="Close find" onClick={() => { setFindOpen(false); setFindText(""); }}><Icon name="x" size={14} /></button>
+          </div>
+        </div>
+      )}
+      {ready && popover === "appearance" && <Appearance prefs={prefs} view={view} onChange={change} onClose={() => setPopover("")} />}
+      {ready && popover === "more" && (
+        <div class="lg pop more" role="menu" aria-label="More"><span class="lg-filter" aria-hidden="true" /><span class="lg-overlay" aria-hidden="true" /><span class="lg-specular" aria-hidden="true" />
+          <div class="lg-body col">
+            <button type="button" role="menuitem" onClick={() => { setPopover(""); fileInput.current?.click(); }}><Icon name="folder" size={14} />Open file…</button>
+            <button type="button" role="menuitem" disabled={!model} onClick={() => void sendToAgent()}><Icon name="agent" size={14} />Ask the Agent about this {selectionText().trim() ? "selection" : "page"}</button>
+            <button type="button" role="menuitem" disabled={!model} onClick={() => void sendToNotes()}><Icon name="note" size={14} />Save {selectionText().trim() ? "selection" : "page"} to Notes</button>
+            <button type="button" role="menuitem" disabled={!model} onClick={() => void copyCitation()}><Icon name="copy" size={14} />Copy citation</button>
+            <button type="button" role="menuitem" onClick={() => { setPopover(""); session.close(); }}><Icon name="x" size={14} />Close PDF</button>
+          </div>
+        </div>
+      )}
+      {ready && sidebar && (
+        <Sidebar tab={tab} onTab={setTab} outline={s.outline} chapter={chapter} hits={found.hits} totalHits={found.total} query={query} textReady={!!model || s.textless} progress={progress || "Reading the text…"}
+          onPage={(n) => { go(n); if (width < 700) setSidebar(false); }} onHit={(h) => { jumpHit(h); if (width < 700) setSidebar(false); }} onClose={() => setSidebar(false)} />
+      )}
+      <main class="stage" ref={scroller as never} tabIndex={0} aria-label={ready ? `${s.title}, ${view === "reflow" ? "reading view" : "pages"}` : "Reader"} onScroll={onScroll}
+        onClick={(e) => { if (ready && !(e.target as HTMLElement).closest("a,button,input")) { if (barHidden) reveal(); else if ((e.target as HTMLElement).closest(".reflow, .pages") && width < 700) reveal(); } }}>
+        {ready && view === "page" && !s.textless && <button type="button" class="sr skip" onClick={() => change({ view: "reflow" })}>Switch to the reading view, which works with screen readers</button>}
+        {stageBody()}
+      </main>
+      {ready && progress && view === "page" && <div class="extract" role="status"><Spinner size={10} />{progress}</div>}
+      {notice && s.status !== "idle" && <div class="notice" role="alert">{notice}<button type="button" class="tool plain" aria-label="Dismiss" onClick={() => setNotice("")}><Icon name="x" size={12} /></button></div>}
+      {dragging && <div class="drop" aria-hidden="true">Drop a PDF to open it</div>}
+      <div class="sr" role="status" aria-live="polite">{announce}</div>
+    </div>
+  );
+}
+
+function Empty({ recent, notice, onPick, onOpen }: { recent: DocRecord[]; notice: string; onPick: () => void; onOpen: (path: string) => void }) {
+  const [path, setPath] = useState("");
+  return (
+    <div class="empty-state">
+      <div class="hero"><Icon name="reader" size={30} /></div>
+      <h1>Reader</h1>
+      <p class="lead">Read PDFs in light, dark, sepia or HDR, and switch to a reading view that fits any pane. The Agent can read and cite what you open.</p>
+      <div class="open-row">
+        <Button kind="primary" icon="folder" onClick={onPick}>Open a PDF…</Button>
+        <form onSubmit={(e) => { e.preventDefault(); if (path.trim()) onOpen(path.trim()); }}>
+          <input class="inp" value={path} onInput={(e) => setPath((e.currentTarget as HTMLInputElement).value)} placeholder="Workspace path, e.g. papers/attention.pdf" aria-label="Workspace PDF path" spellcheck={false} />
+        </form>
+      </div>
+      {notice && <p class="err-line" role="alert">{notice}</p>}
+      {recent.length > 0 && (
+        <section aria-label="Continue reading">
+          <h2>Continue reading</h2>
+          <ul class="recent">{recent.map((d) => <li key={d.path}><button type="button" onClick={() => onOpen(d.path)}><span class="rt">{d.title}</span><span class="rm">{d.path} · page {d.page} of {d.pages}</span><span class="bar" aria-hidden="true"><i style={{ width: `${Math.round(d.progress * 100)}%` }} /></span></button></li>)}</ul>
+        </section>
+      )}
+      <p class="keys">Shortcuts: <kbd>N</kbd> <kbd>P</kbd> pages · <kbd>R</kbd> reading view · <kbd>T</kbd> mode · <kbd>H</kbd> HDR · <kbd>+</kbd> <kbd>−</kbd> size · <kbd>Ctrl F</kbd> find · <kbd>G</kbd> go to page</p>
+    </div>
+  );
+}
+
+function PasswordForm({ name, retry, onSubmit, onCancel }: { name: string; retry: boolean; onSubmit: (pw: string) => void; onCancel: () => void }) {
+  const [pw, setPw] = useState("");
+  return (
+    <form class="center" onSubmit={(e) => { e.preventDefault(); onSubmit(pw); }}>
+      <Icon name="lock" size={22} />
+      <p>{name} is password protected.{retry ? " That password was not right." : ""}</p>
+      <input class="inp" type="password" autoFocus value={pw} onInput={(e) => setPw((e.currentTarget as HTMLInputElement).value)} aria-label="PDF password" />
+      <div class="row2"><Button type="submit" kind="primary">Open</Button><Button onClick={onCancel}>Cancel</Button></div>
+    </form>
+  );
+}

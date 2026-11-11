@@ -2,7 +2,7 @@
 // what it uses, plus Pause, Resume, Run now and Turn off. A third-party service stays off until it is turned on here. The page
 // follows `running.changed` and checks again every few seconds so "next run" stays honest.
 import { useEffect, useState } from "preact/hooks";
-import { Button, ErrorNote, Pill, Section } from "@mini/kit";
+import { Button, ErrorNote, Pill, Section, textPx } from "@mini/kit";
 import type { RunningRow } from "@mini/types";
 import { api } from "../../api/client";
 import { eventTaps, runningTick, scheduleTick } from "../../state/store";
@@ -44,10 +44,10 @@ export function Running(props: { toast: PageProps["toast"] }) {
   return (
     <>
       <SectionHead title="Running" sub="Services and background tasks. They run while Mini is running, even with no window open when you keep Mini in the background, and stop when you quit Mini. Apps from outside Mini stay off until you turn them on." />
-      {banner && <div role="status" data-testid="running-paused" style={{ borderRadius: 10, background: "var(--warn-wash)", padding: "10px 12px", fontSize: 12.5 }}>{banner}</div>}
-      {list && !list.policy.allowThirdParty && <div role="status" data-testid="running-blocked" style={{ borderRadius: 10, background: "var(--warn-wash)", padding: "10px 12px", fontSize: 12.5 }}>Your organization does not allow services from outside Mini.</div>}
+      {banner && <div role="status" data-testid="running-paused" style={{ borderRadius: 10, background: "var(--warn-wash)", padding: "10px 12px", fontSize: textPx(12.5) }}>{banner}</div>}
+      {list && !list.policy.allowThirdParty && <div role="status" data-testid="running-blocked" style={{ borderRadius: 10, background: "var(--warn-wash)", padding: "10px 12px", fontSize: textPx(12.5) }}>Your organization does not allow services from outside Mini.</div>}
       <Section title="Services and tasks" sub={summaryLine(list)}>
-        {rows.length === 0 && <span class="muted" style={{ fontSize: 12.5 }}>{list ? "Nothing here works in the background yet. An app that does shows up here after you install it." : "Loading..."}</span>}
+        {rows.length === 0 && <span class="muted" style={{ fontSize: textPx(12.5) }}>{list ? "Nothing here works in the background yet. An app that does shows up here after you install it." : "Loading..."}</span>}
         <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
           {rows.map((r) => <Row key={r.appId} r={r} now={now} paused={paused} busy={act.busy} onPress={(id) => void press(r, id)} />)}
         </div>
@@ -67,14 +67,14 @@ function Row(props: { r: RunningRow; now: number; paused: boolean; busy: boolean
       <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
         <div style={{ flex: 1, minWidth: 0 }}>
           <b style={{ fontWeight: 600 }}>{r.name}</b>
-          <span class="muted" style={{ display: "block", fontSize: 11.5 }}>{r.publisher}{r.firstParty ? "" : " (not from Mini)"}</span>
+          <span class="muted" style={{ display: "block", fontSize: textPx(11.5) }}>{r.publisher}{r.firstParty ? "" : " (not from Mini)"}</span>
         </div>
         <Pill kind={stateKind(r.state)}>{r.state === "paused" || r.state === "error" ? r.stateText : STATE_LABEL[r.state]}</Pill>
         {buttons.map((b) => <Button key={b.id} size="sm" kind={b.id === "enable" ? "primary" : undefined} disabled={props.busy} onClick={() => props.onPress(b.id)}>{b.label}</Button>)}
       </div>
-      {note && <div class="muted" style={{ fontSize: 12.5 }}>{note}</div>}
-      {r.state === "paused" && r.pausedDetail && <div style={{ fontSize: 12.5 }}>{r.pausedDetail} Press Resume to let it try again.</div>}
-      <dl style={{ display: "grid", gridTemplateColumns: "max-content 1fr", gap: "4px 14px", margin: 0, fontSize: 12.5 }}>
+      {note && <div class="muted" style={{ fontSize: textPx(12.5) }}>{note}</div>}
+      {r.state === "paused" && r.pausedDetail && <div style={{ fontSize: textPx(12.5) }}>{r.pausedDetail} Press Resume to let it try again.</div>}
+      <dl style={{ display: "grid", gridTemplateColumns: "max-content 1fr", gap: "4px 14px", margin: 0, fontSize: textPx(12.5) }}>
         <dt class="muted">Last run</dt><dd data-testid="last-run" style={{ margin: 0 }}>{agoText(r.lastAt, now)}{r.lastAt ? `, ${resultText(r)}` : ""}</dd>
         <dt class="muted">Next run</dt><dd data-testid="next-run" style={{ margin: 0 }}>{r.state === "enabled" || r.state === "running" ? nextText(r.nextAt, now) : "Not scheduled"}</dd>
         <dt class="muted">Runs when</dt>
@@ -82,7 +82,7 @@ function Row(props: { r: RunningRow; now: number; paused: boolean; busy: boolean
         <dt class="muted">Last run used</dt><dd style={{ margin: 0 }}>{u.last}</dd>
         <dt class="muted">Limits</dt><dd class="muted" style={{ margin: 0 }}>{u.limits}</dd>
       </dl>
-      {r.usage.throttled && r.state !== "paused" && <div style={{ fontSize: 12.5 }}>Slowed down: the last run {r.usage.overrunReason}.</div>}
+      {r.usage.throttled && r.state !== "paused" && <div style={{ fontSize: textPx(12.5) }}>Slowed down: the last run {r.usage.overrunReason}.</div>}
     </div>
   );
 }

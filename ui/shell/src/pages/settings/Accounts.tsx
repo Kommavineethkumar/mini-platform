@@ -1,7 +1,7 @@
 // Accounts and organisations (PM4): connected portals, connect / join, leave, what the org manages.
 import { useState } from "preact/hooks";
 import type { AccountNode, ContextsTree } from "@mini/types";
-import { Avatar, Button, Dialog, Empty, ErrorNote, Field, Icon, Locked, Pill, Segmented } from "@mini/kit";
+import { Avatar, Button, Dialog, Empty, ErrorNote, Field, Icon, Locked, Pill, Segmented, textPx } from "@mini/kit";
 import { api } from "../../api/client";
 import { apps as appsSignal, refreshApps, refreshContexts, rulesTick, switchContext } from "../../state";
 import { useContexts } from "../common/data";
@@ -34,7 +34,7 @@ export function Accounts(props: PageProps) {
       {leaving && (
         <ConfirmDialog title={`Leave ${leaving.portalUrl.replace(/^https?:\/\//, "")}?`} confirm="Sign out and leave" danger busy={act.busy} error={act.error} onClose={() => setLeaving(undefined)}
           onConfirm={async () => { const ok = await act.run(async () => { await api.removeAccount(leaving.id); await Promise.all([refreshContexts(), refreshApps()]); }); if (ok !== undefined) { setLeaving(undefined); props.toast("Signed out. Organisation data was removed from this Mac."); } }}>
-          <div style={{ fontSize: 13 }}>Its workspaces, organisation apps and org rules are removed from this Mac after you confirm. Your personal data and local workspaces stay.</div>
+          <div style={{ fontSize: "var(--fs-body)" }}>Its workspaces, organisation apps and org rules are removed from this Mac after you confirm. Your personal data and local workspaces stay.</div>
         </ConfirmDialog>
       )}
     </>
@@ -50,21 +50,21 @@ function AccountCard({ acct, tree, orgRules, onLeave, onOpen }: { acct: AccountN
       <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
         <Avatar name={acct.user.name || acct.user.email} size={36} />
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontWeight: 600, fontSize: 14 }}>{acct.user.name || acct.user.email}</div>
-          <div class="muted" style={{ fontSize: 12.5 }}>{acct.user.email} · {acct.portalUrl.replace(/^https?:\/\//, "")}</div>
+          <div style={{ fontWeight: 600, fontSize: "var(--fs-title)" }}>{acct.user.name || acct.user.email}</div>
+          <div class="muted" style={{ fontSize: textPx(12.5) }}>{acct.user.email} · {acct.portalUrl.replace(/^https?:\/\//, "")}</div>
         </div>
         <Pill kind={shown.kind} dot>{shown.label}</Pill>
         <Button kind="danger" onClick={onLeave}>Leave...</Button>
       </div>
-      {shown.hint && <div class="muted" role="status" style={{ fontSize: 12.5 }}>{shown.hint}</div>}
-      {acct.orgs.length === 0 && !shown.hint && <div class="muted" style={{ fontSize: 12.5 }}>This account is not in an organisation yet.</div>}
+      {shown.hint && <div class="muted" role="status" style={{ fontSize: textPx(12.5) }}>{shown.hint}</div>}
+      {acct.orgs.length === 0 && !shown.hint && <div class="muted" style={{ fontSize: textPx(12.5) }}>This account is not in an organisation yet.</div>}
       {acct.orgs.map((o) => (
         <div>
           <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
-            <Avatar name={o.name} size={22} /><b style={{ fontWeight: 600 }}>{o.name}</b><span class="muted" style={{ fontSize: 12 }}>{o.role} · {plural(o.workspaces.length, "workspace")}</span>
+            <Avatar name={o.name} size={22} /><b style={{ fontWeight: 600 }}>{o.name}</b><span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{o.role} · {plural(o.workspaces.length, "workspace")}</span>
           </div>
           {o.workspaces.map((w) => (
-            <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 0 6px 30px", borderTop: "1px solid var(--hair)", fontSize: 13 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 0 6px 30px", borderTop: "1px solid var(--hair)", fontSize: "var(--fs-body)" }}>
               <Icon name="layers" size={13} />
               <span style={{ flex: 1 }}>{w.name}{w.projects.length > 0 && <span class="muted"> · {w.projects.map((p) => p.name).join(", ")}</span>}</span>
               {tree.active.workspace === w.id ? <Pill kind="ok">Open</Pill> : <Button size="sm" onClick={() => onOpen({ account: acct.id, org: o.id, workspace: w.id })}>Switch</Button>}
@@ -82,7 +82,7 @@ function AccountCard({ acct, tree, orgRules, onLeave, onOpen }: { acct: AccountN
           ].map((r, i) => (
             <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 0", borderTop: "1px solid var(--hair)" }}>
               <span style={{ color: "var(--muted)", display: "flex" }}><Icon name={r.icon} size={14} /></span>
-              <div style={{ flex: 1 }}><div style={{ fontSize: 13, fontWeight: 550 }}>{r.title}</div><div class="muted" style={{ fontSize: 12 }}>{r.sub}</div></div>
+              <div style={{ flex: 1 }}><div style={{ fontSize: "var(--fs-body)", fontWeight: 550 }}>{r.title}</div><div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{r.sub}</div></div>
               <Locked text={`Set by ${acct.orgs.length === 1 ? acct.orgs[0]!.name : "your organisation"}`} />
             </div>
           ))}
@@ -123,7 +123,7 @@ export function ConnectFields({ c }: { c: ReturnType<typeof useConnect> }) {
       <Field label="Email" type="email" value={f.email} onInput={(v) => set({ email: v })} error={errs.email} />
       <Field label={f.mode === "signin" ? "Password" : "Choose a password"} type="password" value={f.password} onInput={(v) => set({ password: v })} onEnter={go} error={errs.password}
         hint={<span style={{ display: "inline-flex", gap: 5, alignItems: "center" }}><Icon name="lock" size={12} />Your portal token is kept in the vault.</span>} />
-      {f.mode === "create" && <div class="muted" style={{ fontSize: 12.5 }}>Creating an account works on portals that allow anyone to sign up. If this one is closed, ask for an invite.</div>}
+      {f.mode === "create" && <div class="muted" style={{ fontSize: textPx(12.5) }}>Creating an account works on portals that allow anyone to sign up. If this one is closed, ask for an invite.</div>}
       <ErrorNote error={c.error} />
     </>
   );

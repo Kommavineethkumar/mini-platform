@@ -12,6 +12,7 @@ pub use mini_store;
 pub use mini_seal as seal;
 
 mod api;
+mod blob;
 pub mod apps;
 mod assets;
 pub use assets::{LICENSE_TEXT, NOTICE_TEXT, THIRD_PARTY_JSON}; // for `mini --licenses`
@@ -338,8 +339,9 @@ impl Host {
                 let o = origin.as_bytes();
                 o == b"null" || o.starts_with(b"http://127.0.0.1:") || o.starts_with(b"http://localhost:")
             }))
-            .allow_methods([Method::GET, Method::POST, Method::PUT, Method::PATCH, Method::DELETE, Method::OPTIONS])
-            .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE, header::ACCEPT, header::HeaderName::from_static("x-mini-as-agent")])
+            .allow_methods([Method::GET, Method::HEAD, Method::POST, Method::PUT, Method::PATCH, Method::DELETE, Method::OPTIONS])
+            .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE, header::ACCEPT, header::RANGE, header::HeaderName::from_static("x-mini-as-agent")])
+            .expose_headers([header::ACCEPT_RANGES, header::CONTENT_RANGE, header::CONTENT_LENGTH, header::ETAG])
             .max_age(Duration::from_secs(600));
         let mut app = api::router(state.clone(), self.extra.is_none() && self.routes_with.is_none());
         if let Some(extra) = self.extra {

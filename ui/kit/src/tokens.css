@@ -18,7 +18,14 @@
   --pop-shadow:0 0 0 .5px rgba(0,0,0,.14),0 2px 6px rgba(0,0,0,.05),0 22px 56px -16px rgba(0,0,0,.26);
   --win-shadow:0 0 0 .5px rgba(0,0,0,.14),0 4px 12px rgba(0,0,0,.05),0 30px 70px -20px rgba(0,0,0,.28);
   --canvas-shadow:0 0 0 .5px rgba(0,0,0,.12),0 1px 3px rgba(0,0,0,.05);
-  --float-bg:rgba(250,250,252,.8);
+  /* Materials (NU9): a translucent tint over a blurred, saturated backdrop, with a specular rim. Thin for menus and
+     toasts, regular for the palette, the island card and sheets, chrome for toolbars over content. Each tint keeps text
+     readable over any page (tokens.test.ts), and all of them turn opaque when transparency is reduced (the end of this
+     file). Use: background: var(--mat-regular); backdrop-filter: var(--mat-regular-filter); box-shadow: var(--mat-rim), var(--pop-shadow). */
+  --mat-thin:rgba(250,250,252,.8); --mat-regular:rgba(250,250,252,.88); --mat-chrome:rgba(250,250,252,.92);
+  --mat-thin-filter:blur(26px) saturate(1.7); --mat-regular-filter:blur(30px) saturate(1.8); --mat-chrome-filter:blur(20px) saturate(1.4);
+  --mat-rim:inset 0 1px 0 var(--highlight),inset 0 0 0 .5px rgba(255,255,255,.4);
+  --float-bg:var(--mat-thin);
   --accent:var(--sys-accent); --on-accent:#ffffff; --link:#1f5fd1; --ink-fill:#131418; --on-ink:#ffffff;
   --agent:#db660f; --agent-ink:#a84d09; --agent-wash:rgba(219,102,15,.10); --agent-line:rgba(219,102,15,.38);
   --progress:#2f6fe4; --progress-ink:#1d55c4; --progress-wash:rgba(47,111,228,.10);
@@ -45,7 +52,9 @@
   --pop-shadow:0 0 0 1px rgba(255,255,255,.09),0 0 0 1.5px rgba(0,0,0,.55),inset 0 1px 0 var(--highlight),0 22px 56px -16px rgba(0,0,0,.8);
   --win-shadow:0 0 0 1px rgba(255,255,255,.09),0 0 0 1.5px rgba(0,0,0,.6),inset 0 1px 0 var(--highlight),0 30px 70px -18px rgba(0,0,0,.85);
   --canvas-shadow:0 0 0 1px rgba(255,255,255,.06),inset 0 1px 0 rgba(255,255,255,.035);
-  --float-bg:rgba(22,23,26,.72);
+  --mat-thin:rgba(22,23,26,.72); --mat-regular:rgba(22,23,26,.88); --mat-chrome:rgba(22,23,26,.92);
+  --mat-rim:inset 0 1px 0 var(--highlight),inset 0 0 0 .5px rgba(255,255,255,.05);
+  --float-bg:var(--mat-thin);
   --accent:var(--sys-accent); --on-accent:#ffffff; --link:#7aa7ff; --ink-fill:#ededef; --on-ink:#131418;
   --agent:#fc9e3d; --agent-ink:#fcab57; --agent-wash:rgba(252,158,61,.11); --agent-line:rgba(252,158,61,.40);
   --progress:#6c98f8; --progress-ink:#8fb0ff; --progress-wash:rgba(108,152,248,.13);
@@ -65,23 +74,42 @@
   --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Segoe UI Variable Text", "Segoe UI", "Inter", "Helvetica Neue", Helvetica, Arial, sans-serif;
   --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", system-ui, "Segoe UI Variable Display", "Segoe UI", "Inter", "Helvetica Neue", sans-serif;
   --mono: ui-monospace, "SF Mono", SFMono-Regular, "Cascadia Mono", Menlo, Consolas, monospace;
-  --fs-micro: 10.5px; --fs-meta: 11px; --fs-sm: 12px; --fs-body: 13px; --fs-title: 14px; --fs-lead: 15px; --fs-head: 20px;
+  /* Text size (NU8): every type size is a multiple of --text-scale, which Settings › General › Text size writes on <html>
+     (textScale.ts: .9, 1, 1.15 or 1.3; at 1 each size is exactly the design's). Text controls take a min-height, never a
+     fixed height, so they grow with their text instead of clipping it. Glyph-like counters in fixed badges keep their size. */
+  --text-scale: 1;
+  --fs-micro: calc(10.5px * var(--text-scale)); --fs-meta: calc(11px * var(--text-scale)); --fs-sm: calc(12px * var(--text-scale));
+  --fs-body: calc(13px * var(--text-scale)); --fs-title: calc(14px * var(--text-scale)); --fs-lead: calc(15px * var(--text-scale));
+  --fs-head: calc(20px * var(--text-scale));
   --track-body: -.003em; --track-title: -.008em; --track-head: -.016em;
   --lh: 1.45; --lh-tight: 1.25;
   --r-xs: 4px; --r-sm: 6px; --r-md: 8px; --r-lg: 10px; --r-xl: 12px; --r-2xl: 14px;
   --row: 28px;
   --blur: blur(26px) saturate(1.7);
   /* Hit targets: crisp mouse density here (28 px controls, 26 px icon buttons, 24 px menu rows); a finger gets 40 to 48 px
-     (the pointer block below). Components size themselves with these, so a phone, a tablet and a touch laptop all work. */
+     (the pointer blocks below). Components size themselves with these, so a phone, a tablet and a touch laptop all work. */
   --hit: 28px; --hit-sm: 24px; --hit-lg: 34px; --icon-hit: 26px; --field-h: 30px; --menu-row: 24px; --seg-h: 24px;
+  /* A field's type: the body size, and at least 16 px under a finger, where iOS zooms into a smaller focused field. */
+  --field-fs: var(--fs-body);
   /* Safe areas: the notch, the home indicator and rounded corners on phones and tablets (0 everywhere else). */
   --safe-top: env(safe-area-inset-top, 0px); --safe-right: env(safe-area-inset-right, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px); --safe-left: env(safe-area-inset-left, 0px);
+  /* The viewport (NU5). --dvh is 1dvh, the height that follows a phone's collapsing toolbars, where the engine has it (1vh
+     elsewhere). --kb is the on-screen keyboard's height over the page and --vvh the visible height above it: the shell writes
+     both from visualViewport (ui/shell frame/viewport.ts); env(keyboard-inset-height) covers a host that lets the keyboard
+     overlay the page. On a desktop --kb is 0. --bottom-inset is whatever covers the bottom edge: home indicator or keyboard. */
+  --dvh: 1vh;
+  --kb: env(keyboard-inset-height, 0px);
+  --vvh: calc(100 * var(--dvh));
+  --bottom-inset: max(var(--safe-bottom), var(--kb));
 }
-/* A finger, not a mouse (phones, tablets, touch laptops in tablet mode): every control grows to a comfortable target. */
+@supports (height: 1dvh) { :root { --dvh: 1dvh; } }
+/* A finger, not a mouse (phones, tablets, touch laptops in tablet mode): every control grows to a comfortable target.
+   html[data-pointer] wins when it is set: platform.ts writes it from the same query, and a host or a test may choose. */
 @media (pointer: coarse) {
-  :root { --hit: 44px; --hit-sm: 40px; --hit-lg: 48px; --icon-hit: 40px; --row: 40px; --field-h: 44px; --menu-row: 40px; --seg-h: 36px; }
+  :root:not([data-pointer="fine"]) { --hit: 44px; --hit-sm: 40px; --hit-lg: 48px; --icon-hit: 40px; --row: 40px; --field-h: 44px; --menu-row: 40px; --seg-h: 40px; --field-fs: max(16px, var(--fs-body)); }
 }
+:root[data-pointer="coarse"] { --hit: 44px; --hit-sm: 40px; --hit-lg: 48px; --icon-hit: 40px; --row: 40px; --field-h: 44px; --menu-row: 40px; --seg-h: 40px; --field-fs: max(16px, var(--fs-body)); }
 html, body { margin: 0; height: 100%; }
 body, .mini-root {
   font-family: var(--font); font-size: var(--fs-body); line-height: var(--lh); letter-spacing: var(--track-body);
@@ -96,7 +124,7 @@ h2, h3 { letter-spacing: var(--track-title); }
 .mono, code, kbd, samp, pre { font-family: var(--mono); letter-spacing: 0; font-variant-numeric: tabular-nums; }
 .num, time, .tbl td, .kbd, progress, [role="progressbar"] { font-variant-numeric: tabular-nums; }
 .num { letter-spacing: -.01em; }
-.cap{font-size:var(--fs-meta);line-height:14px;letter-spacing:.06em;text-transform:uppercase;font-weight:600;color:var(--muted)}
+.cap{font-size:var(--fs-meta);line-height:calc(14px * var(--text-scale));letter-spacing:.06em;text-transform:uppercase;font-weight:600;color:var(--muted)}
 .muted{color:var(--muted)}
 .faint{color:var(--faint)}
 .t-head{font-family:var(--font-display);font-size:var(--fs-head);font-weight:650;letter-spacing:var(--track-head);line-height:var(--lh-tight)}
@@ -136,29 +164,32 @@ h2, h3 { letter-spacing: var(--track-title); }
 .anim { will-change: transform, opacity; }
 .line-in { animation: mini-line-in var(--dur-enter) var(--ease) backwards; }
 
-/* ---------------------------------------------------------------- base controls */
+/* ---------------------------------------------------------------- base controls
+   Text controls take min-height from the density tokens, so the text scale and a finger both grow them. The two that apps
+   size down with their own `height` (.chip, .inp) keep a height and take a min-height from their text: an app's smaller
+   field still works, and no size of text is clipped. */
 .ib{width:var(--icon-hit);height:var(--icon-hit);flex:none;border:0;background:transparent;border-radius:var(--r-sm);display:inline-flex;align-items:center;justify-content:center;color:var(--muted);padding:0}
-.row{height:var(--row);display:flex;align-items:center;gap:8px;padding:0 8px;border-radius:var(--r-sm);color:var(--ink);font-size:var(--fs-body)}
+.row{min-height:var(--row);display:flex;align-items:center;gap:8px;padding:0 8px;border-radius:var(--r-sm);color:var(--ink);font-size:var(--fs-body)}
 .row .t{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sec{font-size:var(--fs-meta);font-weight:600;color:var(--muted);padding:12px 8px 4px;display:flex;align-items:center;gap:6px;letter-spacing:.01em}
 .pane{position:relative;background:var(--ground);border-radius:11px;box-shadow:var(--canvas-shadow);display:flex;flex-direction:column;overflow:hidden;min-width:0;min-height:0}
-.phead{height:36px;flex:none;display:flex;align-items:center;gap:8px;padding:0 6px 0 12px;border-bottom:1px solid var(--hair);font-size:12.5px}
-.btn{height:var(--hit);padding:0 12px;border-radius:7px;border:0;background:var(--pill);box-shadow:var(--pill-shadow);font-size:var(--fs-body);font-weight:500;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;flex:none;color:var(--ink);letter-spacing:var(--track-body)}
+.phead{min-height:max(36px, var(--hit));flex:none;display:flex;align-items:center;gap:8px;padding:0 6px 0 12px;border-bottom:1px solid var(--hair);font-size:calc(12.5px * var(--text-scale))}
+.btn{min-height:var(--hit);min-width:var(--hit);padding:0 12px;border-radius:7px;border:0;background:var(--pill);box-shadow:var(--pill-shadow);font-size:var(--fs-body);font-weight:500;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;flex:none;color:var(--ink);letter-spacing:var(--track-body)}
 .btn.primary{background:var(--accent);color:var(--on-accent);box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 0 0 .5px rgba(0,0,0,.12),0 1px 2px rgba(0,0,0,.12)}
 .btn.ghost{background:transparent;box-shadow:none}
 .btn.danger{background:var(--danger-wash);color:var(--danger-ink);box-shadow:none}
-.btn.sm{height:var(--hit-sm);padding:0 9px;font-size:var(--fs-sm);border-radius:var(--r-sm)}
-.btn.lg{height:var(--hit-lg);padding:0 16px;font-size:13.5px;border-radius:var(--r-md)}
+.btn.sm{min-height:var(--hit-sm);min-width:var(--hit-sm);padding:0 9px;font-size:var(--fs-sm);border-radius:var(--r-sm)}
+.btn.lg{min-height:var(--hit-lg);min-width:var(--hit-lg);padding:0 16px;font-size:calc(13.5px * var(--text-scale));border-radius:var(--r-md)}
 .btn:disabled{opacity:.45}
-.chip{height:22px;padding:0 8px;border-radius:var(--r-sm);background:var(--fill2);font-size:11.5px;display:inline-flex;align-items:center;gap:5px;color:var(--ink);white-space:nowrap;flex:none}
-.kbd{font-family:var(--font);font-size:var(--fs-meta);color:var(--muted);box-shadow:inset 0 0 0 1px var(--hair2);border-radius:var(--r-xs);padding:0 4px;line-height:16px;min-width:16px;box-sizing:border-box;text-align:center;display:inline-block}
-.inp{height:var(--field-h);box-sizing:border-box;border:0;border-radius:var(--r-md);background:var(--field);box-shadow:0 0 0 .5px var(--hair3),inset 0 1px 1px rgba(0,0,0,.03);padding:0 10px;font-size:var(--fs-body);width:100%;color:var(--ink);letter-spacing:var(--track-body);transition:box-shadow var(--dur-fast) var(--ease)}
+.chip{height:22px;min-height:calc(var(--lh) * 1em);padding:0 8px;border-radius:var(--r-sm);background:var(--fill2);font-size:calc(11.5px * var(--text-scale));display:inline-flex;align-items:center;gap:5px;color:var(--ink);white-space:nowrap;flex:none}
+.kbd{font-family:var(--font);font-size:var(--fs-meta);color:var(--muted);box-shadow:inset 0 0 0 1px var(--hair2);border-radius:var(--r-xs);padding:0 4px;line-height:calc(16px * var(--text-scale));min-width:16px;box-sizing:border-box;text-align:center;display:inline-block}
+.inp{height:var(--field-h);min-height:calc(var(--lh) * 1em + 6px);box-sizing:border-box;border:0;border-radius:var(--r-md);background:var(--field);box-shadow:0 0 0 .5px var(--hair3),inset 0 1px 1px rgba(0,0,0,.03);padding:0 10px;font-size:var(--field-fs);width:100%;color:var(--ink);letter-spacing:var(--track-body);transition:box-shadow var(--dur-fast) var(--ease)}
 .dark .inp{box-shadow:0 0 0 1px var(--hair2),inset 0 1px 0 rgba(0,0,0,.25)}
 .inp::placeholder{color:var(--faint)}
 .lbl{font-size:var(--fs-sm);font-weight:600;color:var(--ink);display:block;margin-bottom:5px}
 .hint{font-size:var(--fs-sm);color:var(--muted);margin-top:4px}
 .card{background:var(--raised);border-radius:var(--r-xl);box-shadow:var(--card-shadow)}
-.tbl{width:100%;border-collapse:separate;border-spacing:0;font-size:12.5px}
+.tbl{width:100%;border-collapse:separate;border-spacing:0;font-size:calc(12.5px * var(--text-scale))}
 .tbl th{font-size:var(--fs-meta);letter-spacing:.05em;text-transform:uppercase;font-weight:600;color:var(--muted);text-align:left;padding:0 10px;height:30px;border-bottom:1px solid var(--hair);white-space:nowrap;position:sticky;top:0;background:var(--ground);z-index:1}
 .tbl td{padding:0 10px;height:40px;border-bottom:1px solid var(--hair);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:260px}
 .tbl tr:last-child td{border-bottom-color:transparent}
@@ -184,7 +215,7 @@ button { cursor: default; font: inherit; color: inherit; }
 .tbl tbody tr:hover td { background: var(--hover); }
 .card { transition: box-shadow var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
 select.inp { cursor: default; }
-.inp:focus { outline: none; box-shadow: 0 0 0 3px var(--focus-ring), 0 0 0 1px var(--sys-accent); }
+.inp:focus { outline: none; box-shadow: 0 0 0 2px var(--focus-ring); }
 ::selection { background: color-mix(in srgb, var(--sys-accent) 26%, transparent); }
 
 /* ---------------------------------------------------------------- the Mac's own language
@@ -195,13 +226,30 @@ select.inp { cursor: default; }
 :root {
   /* System accent: AccentColor (CSS Color 4), WebKit's own keyword on macOS, else the default blue. */
   --sys-accent: #007aff;
-  --focus-ring: color-mix(in srgb, var(--sys-accent) 50%, transparent);
-  --menu-bg: var(--float-bg);
+  /* Keyboard focus (NU1): the accent itself, solid, never a tint, drawn as a 2 px ring. With the default accent it keeps
+     3:1 or more against --ground, --side and --raised in both themes (WCAG 1.4.11; tokens.test.ts measures it). */
+  --focus-ring: var(--sys-accent);
+  --menu-bg: var(--mat-thin);
   --menu-shadow: var(--pop-shadow);
 }
-.dark { --sys-accent: #0a84ff; --focus-ring: color-mix(in srgb, var(--sys-accent) 60%, transparent); }
-@supports (color: AccentColor) { :root, .dark { --sys-accent: AccentColor; --focus-ring: color-mix(in srgb, AccentColor 50%, transparent); } }
-@supports (color: -apple-system-control-accent) { :root, .dark { --sys-accent: -apple-system-control-accent; --focus-ring: color-mix(in srgb, -apple-system-control-accent 50%, transparent); } }
+.dark { --sys-accent: #0a84ff; --focus-ring: var(--sys-accent); }
+@supports (color: AccentColor) { :root, .dark { --sys-accent: AccentColor; --focus-ring: AccentColor; } }
+@supports (color: -apple-system-control-accent) { :root, .dark { --sys-accent: -apple-system-control-accent; --focus-ring: -apple-system-control-accent; } }
+/* Any other accent keeps 3:1 as well: the ring keeps the accent's hue and chroma but caps its OKLab lightness at .59 on
+   the light grounds (pink, orange, yellow, green and graphite otherwise fall to 1.4-2.9:1) and floors it at .6 on the dark
+   ones. Only where the engine can derive a colour from the accent it actually uses, so an unsupported form never drops the
+   ring. The default blues barely move (lightness .603 to .59; .624 stays). */
+@supports (color: oklch(from #000 min(l, .59) c h)) and ((not (color: AccentColor)) or (color: oklch(from AccentColor l c h))) and ((not (color: -apple-system-control-accent)) or (color: oklch(from -apple-system-control-accent l c h))) {
+  :root { --focus-ring: oklch(from var(--sys-accent) min(l, .59) c h); }
+  .dark { --focus-ring: oklch(from var(--sys-accent) max(l, .6) c h); }
+}
+/* Forced colours (Windows contrast themes; NU3): the ring is the system's Highlight, and rings drawn with a box shadow
+   (fields, app chrome), which forced colours remove, become outlines. */
+@media (forced-colors: active) {
+  :root, .dark { --focus-ring: Highlight; }
+  :focus-visible, .inp:focus { outline: 2px solid Highlight !important; }
+  .mi:focus-visible { outline-offset: -2px; }
+}
 html { scrollbar-width: thin; scrollbar-color: var(--hair3) transparent; }
 * { scrollbar-width: thin; }
 input[type="checkbox"], input[type="radio"], input[type="range"], progress { accent-color: var(--sys-accent); }
@@ -225,19 +273,19 @@ button, [role="button"], [role="tab"], [role="menuitem"], [role="switch"], .btn,
    page's own: frames 1 to 7, sheet frames 46, lifted panes 51, dialogs 40/41, palette 60/61, toasts 80, lock screen 1000.
    A menu is above everything except toasts and the lock screen. */
 .mini-menu-backdrop { position: fixed; inset: 0; z-index: 69; -webkit-app-region: no-drag; }
-.mini-menu { position: fixed; z-index: 70; -webkit-app-region: no-drag; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); overflow-y: auto; box-sizing: border-box; padding: 5px; border-radius: var(--r-md);
-  background: var(--menu-bg); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); box-shadow: var(--menu-shadow);
+.mini-menu { position: fixed; z-index: 70; -webkit-app-region: no-drag; max-width: calc(100vw - 16px); max-height: calc(var(--vvh) - 16px); overflow-y: auto; box-sizing: border-box; padding: 5px; border-radius: var(--r-md);
+  background: var(--menu-bg); -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter); box-shadow: var(--mat-rim), var(--menu-shadow);
   display: flex; flex-direction: column; gap: 0; font-size: var(--fs-body); transform-origin: top left; animation: mini-menu-in var(--dur-fast) var(--ease); }
 .mini-menu.up { transform-origin: bottom left; }
 /* Not yet shown: the native pages are still being swapped for pictures. Focusable, so keys work at once. */
 .mini-menu[data-ready="0"] { opacity: 0 !important; pointer-events: none; animation: none !important; }
 @keyframes mini-menu-in { from { opacity: 0; transform: scale(.97) translateY(-2px) } to { opacity: 1; transform: none } }
 .mini-menu .sb-sec, .mini-menu .sec { padding: 4px 10px 2px; font-size: var(--fs-meta); }
-.mi { height: var(--menu-row); flex: none; width: 100%; box-sizing: border-box; border: 0; background: transparent; text-align: left; display: flex; align-items: center; gap: 7px; padding: 0 10px 0 8px;
+.mi { min-height: var(--menu-row); flex: none; width: 100%; box-sizing: border-box; border: 0; background: transparent; text-align: left; display: flex; align-items: center; gap: 7px; padding: 0 10px 0 8px;
   border-radius: var(--r-xs); white-space: nowrap; font-size: var(--fs-body); color: var(--ink); }
 .mi .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .mi .mi-ic { display: flex; width: 14px; flex: none; color: var(--muted); justify-content: center; }
-.mi .mi-sub { color: var(--muted); font-size: 11.5px; margin-left: 6px; }
+.mi .mi-sub { color: var(--muted); font-size: calc(11.5px * var(--text-scale)); margin-left: 6px; }
 .mi .mi-k { margin-left: 16px; color: var(--faint); font-size: var(--fs-sm); letter-spacing: .02em; font-variant-numeric: tabular-nums; }
 .mi.sel { background: var(--sel); }
 .mi:hover:not(:disabled), .mi:focus-visible { background: var(--sys-accent); color: #fff !important; outline: none; }
@@ -247,22 +295,25 @@ button, [role="button"], [role="tab"], [role="menuitem"], [role="switch"], .btn,
 
 /* ---------------------------------------------------------------- dialogs, sheets, scrims */
 .mini-scrim { position: fixed; inset: 0; z-index: 40; background: var(--scrim-dark); animation: mini-fade var(--dur-base) var(--ease); }
-.mini-dialog { position: fixed; left: 50%; top: 12vh; transform: translateX(-50%); max-width: calc(100vw - 32px); max-height: 76vh; border-radius: var(--r-2xl);
+/* --dlg-top: the dialog's top edge; its height keeps 12 px clear above whatever covers the bottom (the home indicator, the
+   keyboard), so the footer's buttons stay reachable while a field inside has the keyboard up. */
+.mini-dialog { --dlg-top: calc(12 * var(--dvh)); position: fixed; left: 50%; top: var(--dlg-top); transform: translateX(-50%); max-width: calc(100vw - 32px);
+  max-height: min(calc(76 * var(--dvh)), calc(100 * var(--dvh) - var(--dlg-top) - 12px - var(--bottom-inset))); border-radius: var(--r-2xl);
   background: var(--sheet); box-shadow: var(--pop-shadow); display: flex; flex-direction: column; overflow: hidden; z-index: 41; outline: none;
   animation: mini-pop var(--dur-layout) var(--ease); }
 .mini-dialog .dh { display: flex; align-items: flex-start; gap: 10px; padding: 18px 16px 0 20px; }
 .mini-dialog .dh .tt, .mini-sheet .dh .tt { font-family: var(--font-display); font-size: var(--fs-lead); font-weight: 650; letter-spacing: var(--track-title); line-height: 1.3; }
-.mini-dialog .dh .st, .mini-sheet .dh .st { color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+.mini-dialog .dh .st, .mini-sheet .dh .st { color: var(--muted); font-size: calc(12.5px * var(--text-scale)); margin-top: 2px; }
 .mini-dialog .db { flex: 1; min-height: 0; overflow: auto; padding: 14px 20px 18px; display: flex; flex-direction: column; gap: 14px; }
 .mini-dialog .df, .mini-sheet .df { display: flex; gap: 8px; justify-content: flex-end; align-items: center; padding: 12px 16px 12px 20px; border-top: 1px solid var(--hair); background: color-mix(in srgb, var(--wash) 55%, transparent); }
-.mini-sheet { position: absolute; right: 10px; top: 10px; bottom: 10px; max-width: calc(100% - 20px); border-radius: var(--r-xl); background: var(--sheet); box-shadow: var(--pop-shadow);
+.mini-sheet { position: absolute; right: 10px; top: 10px; bottom: max(10px, var(--kb)); max-width: calc(100% - 20px); border-radius: var(--r-xl); background: var(--sheet); box-shadow: var(--pop-shadow);
   display: flex; flex-direction: column; overflow: hidden; z-index: 30; outline: none; animation: mini-sheet var(--dur-layout) var(--ease); }
 .mini-sheet .dh { display: flex; align-items: flex-start; gap: 10px; padding: 16px 14px 12px 18px; border-bottom: 1px solid var(--hair); }
 .mini-sheet .db { flex: 1; min-height: 0; overflow: auto; padding: 14px 18px; display: flex; flex-direction: column; gap: 14px; }
 
 /* ---------------------------------------------------------------- segmented control and tabs (sliding indicators) */
 .mini-seg { position: relative; display: inline-flex; padding: 2px; gap: 2px; border-radius: var(--r-md); background: var(--fill2); flex: none; isolation: isolate; }
-.mini-seg > button { position: relative; z-index: 1; height: var(--seg-h); padding: 0 10px; border-radius: var(--r-sm); border: 0; display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-sm); white-space: nowrap;
+.mini-seg > button { position: relative; z-index: 1; min-height: var(--seg-h); padding: 0 10px; border-radius: var(--r-sm); border: 0; display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-sm); white-space: nowrap;
   background: transparent; color: var(--muted); font-weight: 500; transition: color var(--dur-fast) var(--ease); }
 .mini-seg > button:hover { color: var(--ink); }
 .mini-seg > button[aria-selected="true"] { color: var(--ink); }
@@ -281,7 +332,7 @@ button, [role="button"], [role="tab"], [role="menuitem"], [role="switch"], .btn,
 /* ---------------------------------------------------------------- empty states and skeletons */
 .mini-empty { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; padding: 32px 24px; animation: mini-line-in var(--dur-enter) var(--ease) backwards; }
 .mini-empty .et { font-size: var(--fs-title); font-weight: 600; letter-spacing: var(--track-title); margin-top: 4px; }
-.mini-empty .es { color: var(--muted); font-size: 12.5px; max-width: 340px; line-height: 1.5; }
+.mini-empty .es { color: var(--muted); font-size: calc(12.5px * var(--text-scale)); max-width: 340px; line-height: 1.5; }
 .mini-empty .ea { margin-top: 6px; display: flex; gap: 8px; }
 .mini-skel { display: block; position: relative; overflow: hidden; background: var(--fill2); }
 .mini-skel::after { content: ""; position: absolute; inset: 0; transform: translateX(-100%); background: linear-gradient(90deg, transparent, var(--skel-hi), transparent);
@@ -324,7 +375,7 @@ button, [role="button"], [role="tab"], [role="menuitem"], [role="switch"], .btn,
 .mini-toasts > .mini-toast.behind > * { opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
 .mini-toasts > .mini-toast > * { transition: opacity var(--dur-base) var(--ease); }
 .mini-toast { box-sizing: border-box; display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 7px 8px 7px 14px; border-radius: var(--r-xl);
-  background: var(--float-bg); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); box-shadow: var(--pop-shadow); color: var(--ink); font-size: var(--fs-body);
+  background: var(--mat-thin); -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter); box-shadow: var(--mat-rim), var(--pop-shadow); color: var(--ink); font-size: var(--fs-body);
   animation: mini-rise var(--dur-layout) var(--ease) backwards; touch-action: pan-y; }
 .mini-toast .ti { display: flex; flex: none; color: var(--muted); }
 .mini-toast.agent .ti, .mini-toast.needs .ti { color: var(--agent); }
@@ -336,7 +387,7 @@ button, [role="button"], [role="tab"], [role="menuitem"], [role="switch"], .btn,
 .mini-toast.acts { flex-wrap: wrap; row-gap: 6px; padding-bottom: 8px; }
 .mini-toast.acts .tt { flex-basis: calc(100% - 60px); -webkit-line-clamp: 3; }
 .mini-toast.acts .ta { order: 3; width: 100%; justify-content: flex-end; padding-right: 0; }
-.mini-toast .tx { width: 24px; height: 24px; }
+.mini-toast .tx { width: var(--hit-sm); height: var(--hit-sm); }
 .mini-toast.dragging { transition: none !important; animation: none; }
 .mini-toast.leaving { transition: transform var(--dur-base) var(--ease-exit), opacity var(--dur-base) var(--ease-exit) !important; opacity: 0 !important; }
 .mini-toasts .more { position: absolute; right: 8px; bottom: calc(100% + 6px); font-size: var(--fs-meta); color: var(--muted); pointer-events: none; opacity: 0; transition: opacity var(--dur-base) var(--ease); font-variant-numeric: tabular-nums; }
@@ -362,11 +413,20 @@ button, [role="button"], [role="tab"], [role="menuitem"], [role="switch"], .btn,
 @media (prefers-reduced-motion: reduce) {
   :root:not([data-motion="full"]) .mini-dialog, :root:not([data-motion="full"]) .mini-sheet, :root:not([data-motion="full"]) .mini-menu, :root:not([data-motion="full"]) .mini-toast { animation-name: mini-fade; }
 }
-@media (prefers-reduced-transparency: reduce) {
-  .mini-menu, .mini-toast { background: var(--pop); -webkit-backdrop-filter: none; backdrop-filter: none; }
+/* ---------------------------------------------------------------- materials turn opaque (NU9)
+   When transparency is reduced (Mini's html[data-transparency="reduced"] or the system setting), contrast is raised or
+   colours are forced, and where the engine cannot blur, every material becomes its solid surface with no blur and no rim.
+   These are tokens, so menus, toasts, the palette, the island card and apps' own materials all follow. */
+:root[data-transparency="reduced"], :root[data-transparency="reduced"] :is(.mini, .dark) {
+  --mat-thin: var(--pop); --mat-regular: var(--sheet); --mat-chrome: var(--raised); --mat-rim: 0 0 #0000;
+  --mat-thin-filter: none; --mat-regular-filter: none; --mat-chrome-filter: none; --blur: none;
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  :root, .mini, .dark, .mini.dark { --mat-thin: var(--pop); --mat-regular: var(--sheet); --mat-chrome: var(--raised); --mat-rim: 0 0 #0000;
+    --mat-thin-filter: none; --mat-regular-filter: none; --mat-chrome-filter: none; --blur: none; }
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .mini-menu, .mini-toast { background: var(--pop); }
+  :root, .mini, .dark, .mini.dark { --mat-thin: var(--pop); --mat-regular: var(--sheet); --mat-chrome: var(--raised); --mat-rim: 0 0 #0000; }
 }
 
 /* ---------------------------------------------------------------- focus: every kit control shows where the keyboard is
@@ -379,32 +439,30 @@ button, [role="button"], [role="tab"], [role="menuitem"], [role="switch"], .btn,
 .mini-sheet .dh .tt:focus, .mini-dialog .dh .tt:focus { outline: none; }
 
 /* ---------------------------------------------------------------- touch: a finger instead of a mouse
-   No 300 ms double-tap wait and no grey flash on press; text fields at 16 px so iOS does not zoom in on focus; tabs
-   and toast buttons reach the same targets as buttons. */
+   No 300 ms double-tap wait and no grey flash on press; fields at 16 px so iOS does not zoom in on focus (--field-fs);
+   tabs and toast buttons reach the same targets as buttons through the density tokens. The few parts that change shape
+   under a finger key off html[data-pointer="coarse"] (platform.ts writes it from (pointer: coarse); a host may set it)
+   instead of a media query of their own, so the two always agree. */
 button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn, .ib, .chip, summary, label { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
-@media (pointer: coarse) {
-  .inp, select.inp, textarea.inp { font-size: max(16px, var(--fs-body)); }
-  .phead { height: 44px; }
-  .mini-tabs > button { min-height: var(--hit); }
-  .mini-toast .tx { width: var(--icon-hit); height: var(--icon-hit); }
-  /* The switch keeps its look; an invisible ring around it takes the finger (44 px tall). */
-  .mini-switch::before { content: ""; position: absolute; inset: -13px -8px; }
-  .mini-check, .mini-radio { min-height: var(--hit-sm); align-items: center !important; }
-  .mini-check > .box, .mini-radio > .box { width: 20px !important; height: 20px !important; margin-top: 0 !important; }
-}
+.mini-tabs > button { min-height: var(--hit); }
+/* The switch keeps its look; an invisible ring around it takes the finger (44 px tall). */
+:root[data-pointer="coarse"] .mini-switch::before { content: ""; position: absolute; inset: -13px -8px; }
+:root[data-pointer="coarse"] :is(.mini-check, .mini-radio) { min-height: var(--hit-sm); align-items: center !important; }
+:root[data-pointer="coarse"] :is(.mini-check, .mini-radio) > .box { width: 20px !important; height: 20px !important; margin-top: 0 !important; }
 
-/* ---------------------------------------------------------------- small screens: dialogs and sheets never clip
-   Phones and narrow windows: a dialog keeps a 12 px margin and fits the visible height (notch and home indicator
-   included); a side sheet becomes a bottom sheet that reaches the edges. */
-.mini-dialog { max-height: min(76vh, calc(100dvh - 24px - var(--safe-top) - var(--safe-bottom))); }
+/* ---------------------------------------------------------------- small screens and the keyboard: dialogs and sheets never clip
+   Phones and narrow windows: a dialog keeps a 12 px margin and fits the visible height above the notch, the home indicator
+   and the on-screen keyboard (--bottom-inset); a side sheet becomes a bottom sheet that reaches the edges and keeps its
+   content above the keyboard. */
 .mini-dialog .df, .mini-sheet .df { flex-wrap: wrap; }
 @media (max-width: 560px) {
-  .mini-dialog { left: calc(12px + var(--safe-left)); right: calc(12px + var(--safe-right)); width: auto !important; max-width: none; transform: none; top: max(12px, calc(var(--safe-top) + 12px), 8vh); animation-name: mini-pop-c; }
-  .mini-sheet { left: 0; right: 0; top: auto; bottom: 0; width: auto !important; max-width: none; max-height: calc(100% - var(--safe-top) - 24px); border-radius: var(--r-2xl) var(--r-2xl) 0 0; padding-bottom: var(--safe-bottom); animation-name: mini-sheet-up; }
+  .mini-dialog { --dlg-top: max(calc(var(--safe-top) + 12px), calc(8 * var(--dvh))); left: calc(12px + var(--safe-left)); right: calc(12px + var(--safe-right)); width: auto !important; max-width: none; transform: none;
+    max-height: calc(100 * var(--dvh) - var(--dlg-top) - 12px - var(--bottom-inset)); animation-name: mini-pop-c; }
+  .mini-sheet { left: 0; right: 0; top: auto; bottom: 0; width: auto !important; max-width: none; max-height: calc(100% - var(--safe-top) - 24px); border-radius: var(--r-2xl) var(--r-2xl) 0 0; padding-bottom: var(--bottom-inset); animation-name: mini-sheet-up; }
   .mini-sheet .dh { padding-left: calc(18px + var(--safe-left)); padding-right: calc(14px + var(--safe-right)); }
 }
 @keyframes mini-sheet-up { from { transform: translateY(calc(100% + 16px)) } to { transform: none } }
-.mini-toasts { margin-right: var(--safe-right); margin-bottom: var(--safe-bottom); }
+.mini-toasts { margin-right: var(--safe-right); margin-bottom: var(--bottom-inset); }
 
 /* ---------------------------------------------------------------- Windows high contrast and other forced colours
    Shadows and washes vanish there, so every control gets a real border, selection uses Highlight and the switch,

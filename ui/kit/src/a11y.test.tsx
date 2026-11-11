@@ -122,12 +122,14 @@ describe("fields and controls", () => {
 describe("density, contrast and motion tokens", () => {
   it("mouse density by default, finger targets under a coarse pointer, safe areas from env()", () => {
     expect(tokens).toMatch(/--hit:\s*28px/);
-    expect(tokens).toMatch(/@media \(pointer: coarse\)\s*\{\s*:root\s*\{[^}]*--hit:\s*44px[^}]*--icon-hit:\s*40px[^}]*--menu-row:\s*40px/);
+    // A coarse pointer, unless html says fine; or html[data-pointer="coarse"] (platform.ts, or a host).
+    expect(tokens).toMatch(/@media \(pointer: coarse\)\s*\{\s*:root:not\(\[data-pointer="fine"\]\)\s*\{[^}]*--hit:\s*44px[^}]*--icon-hit:\s*40px[^}]*--menu-row:\s*40px/);
+    expect(tokens).toMatch(/:root\[data-pointer="coarse"\] \{[^}]*--hit:\s*44px[^}]*--icon-hit:\s*40px[^}]*--menu-row:\s*40px/);
     for (const side of ["top", "right", "bottom", "left"]) expect(tokens).toContain(`--safe-${side}: env(safe-area-inset-${side}, 0px)`);
-    expect(tokens).toMatch(/\.btn\{height:var\(--hit\)/);
+    expect(tokens).toMatch(/\.btn\{min-height:var\(--hit\)/);
     expect(tokens).toMatch(/\.ib\{width:var\(--icon-hit\);height:var\(--icon-hit\)/);
-    expect(tokens).toMatch(/\.mi \{ height: var\(--menu-row\)/);
-    expect(tactile).toMatch(/@media \(pointer: coarse\)[\s\S]*\.mk-swap-ib \{ min-width: var\(--icon-hit\)/);
+    expect(tokens).toMatch(/\.mi \{ min-height: var\(--menu-row\)/);
+    expect(tactile).toMatch(/:root\[data-pointer="coarse"\] \.mk-swap-ib \{ min-width: var\(--icon-hit\)/);
   });
   it("forced colours, more contrast and reduced motion are all handled", () => {
     expect(tokens).toMatch(/@media \(forced-colors: active\)[\s\S]*outline: 2px solid Highlight !important/);
@@ -136,7 +138,7 @@ describe("density, contrast and motion tokens", () => {
     expect(tokens).toMatch(/\.mini-check > input:focus-visible \+ \.box/);
   });
   it("dialogs and sheets fit a phone screen", () => {
-    expect(tokens).toMatch(/@media \(max-width: 560px\)[\s\S]*\.mini-sheet \{[^}]*bottom: 0[^}]*padding-bottom: var\(--safe-bottom\)/);
-    expect(tokens).toMatch(/\.mini-dialog \{ max-height: min\(76vh, calc\(100dvh/);
+    expect(tokens).toMatch(/@media \(max-width: 560px\)[\s\S]*\.mini-sheet \{[^}]*bottom: 0[^}]*padding-bottom: var\(--bottom-inset\)/);
+    expect(tokens).toMatch(/\.mini-dialog \{ --dlg-top: calc\(12 \* var\(--dvh\)\);[^}]*max-height: min\(calc\(76 \* var\(--dvh\)\), calc\(100 \* var\(--dvh\) - var\(--dlg-top\) - 12px - var\(--bottom-inset\)\)\)/);
   });
 });

@@ -2,8 +2,8 @@
   {
     "packageId": "dev.mini.agent",
     "version": "1.4.2",
-    "sha256": "5dd3ba36404e9bb2b1b48242e36639d4c742b4417168d0ae59ffbf2141eaff1d",
-    "size": 187829,
+    "sha256": "54df876e68bf36a1e4ae7b65e83ad48c36dce26d35e8a094128a16e8a501f4e2",
+    "size": 211611,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
@@ -61,6 +61,73 @@
         }
       ],
       "actions": [
+        {
+          "id": "agent.bot.create.v1",
+          "title": "Create an agent bot",
+          "description": "Creates a persistent bot conversation with optional role instructions, mode, model, and allowed action patterns.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120
+              },
+              "botRole": {
+                "type": "string",
+                "maxLength": 120
+              },
+              "botInstructions": {
+                "type": "string",
+                "maxLength": 20000
+              },
+              "botMode": {
+                "type": "string",
+                "enum": [
+                  "read",
+                  "ask",
+                  "full"
+                ]
+              },
+              "botModel": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "botAllowedActions": {
+                "type": "array",
+                "maxItems": 128,
+                "items": {
+                  "type": "string",
+                  "maxLength": 200
+                }
+              }
+            },
+            "required": [
+              "title"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "conversationId": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "bot": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "conversationId",
+              "title",
+              "bot"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
         {
           "id": "agent.ask.v1",
           "title": "Ask Mini's agent",
@@ -1009,8 +1076,8 @@
   {
     "packageId": "dev.mini.browser",
     "version": "1.5.0",
-    "sha256": "b5216c9c6ed70094b57d25edf7d77eabc5eacb706a4617587202f9337cb4e020",
-    "size": 131458,
+    "sha256": "4c5ed1df29001dd27084b76db9b940ff4aab619d0ea58d817bcbbc3c0aae24af",
+    "size": 134932,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
@@ -2704,8 +2771,8 @@
   {
     "packageId": "dev.mini.builder",
     "version": "1.0.0",
-    "sha256": "b2e068a3b107389c8a19b05df3c092d00fd7462d510cc4e93cb62feccc3869f0",
-    "size": 88499,
+    "sha256": "ec4ccca2fa06477ed7da04220805255412e680b2b3fb3811b2090c41cf473f6b",
+    "size": 95665,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
@@ -2754,10 +2821,725 @@
     }
   },
   {
+    "packageId": "dev.mini.capital",
+    "version": "0.1.0",
+    "sha256": "611c4337128f137e60ff058da4aa134b1f24ffc42376e1e94aaf8a6b37071083",
+    "size": 48814,
+    "manifest": {
+      "schema": "mini.app/v1",
+      "id": "dev.mini.capital",
+      "name": "Capital",
+      "version": "0.1.0",
+      "publisher": {
+        "id": "mini",
+        "name": "Mini"
+      },
+      "description": "Plan and review your hours privately.",
+      "icon": "icon.svg",
+      "category": "productivity",
+      "audience": "person",
+      "entry": {
+        "ui": "ui/index.html",
+        "worker": "worker.js"
+      },
+      "views": [
+        {
+          "id": "main",
+          "title": "Capital",
+          "slots": [
+            "full-page",
+            "pane",
+            "sidebar-panel"
+          ],
+          "default": "full-page"
+        }
+      ],
+      "capabilities": [
+        {
+          "id": "storage.kv",
+          "reason": "Keep your hours, backlog and queue on this device"
+        },
+        {
+          "id": "notify",
+          "reason": "Offer a gentle hour close-out reminder"
+        },
+        {
+          "id": "actions.invoke",
+          "reason": "Promote a follow-up when you choose"
+        },
+        {
+          "id": "shell.views",
+          "reason": "Open the Agent when you choose"
+        }
+      ],
+      "actions": [
+        {
+          "id": "capital.hour.plan.v1",
+          "title": "Plan an hour",
+          "description": "Save an intention, category, work mode, date, and start time for an hour.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "intention": {
+                "type": "string",
+                "description": "The intention for this action."
+              },
+              "category": {
+                "type": "string",
+                "description": "The category for this action."
+              },
+              "workMode": {
+                "type": "string",
+                "description": "The workMode for this action."
+              },
+              "expectedOutput": {
+                "type": "string",
+                "description": "The expectedOutput for this action."
+              },
+              "date": {
+                "type": "string",
+                "description": "The local calendar date in YYYY-MM-DD format."
+              },
+              "startTime": {
+                "type": "string",
+                "description": "The local start time in HH:MM format."
+              },
+              "expectedWorkspace": {
+                "type": "string",
+                "description": "The workspace that must still be active when saving."
+              }
+            },
+            "required": [
+              "intention",
+              "category",
+              "workMode",
+              "date",
+              "startTime"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {}
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "capital.hour.close.v1",
+          "title": "Close an hour",
+          "description": "Record what happened during a planned hour and any follow-up.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The ID of the record."
+              },
+              "actualActivity": {
+                "type": "string",
+                "description": "The actualActivity for this action."
+              },
+              "output": {
+                "type": "string",
+                "description": "The output for this action."
+              },
+              "score": {
+                "type": "integer",
+                "description": "The score for this action."
+              },
+              "focus": {
+                "type": "integer",
+                "description": "The focus for this action."
+              },
+              "energy": {
+                "type": "string",
+                "description": "The energy for this action."
+              },
+              "interruptions": {
+                "type": "integer",
+                "description": "The interruptions for this action."
+              },
+              "notes": {
+                "type": "string",
+                "description": "The notes for this action."
+              },
+              "followUp": {
+                "type": "string",
+                "description": "The followUp for this action."
+              },
+              "expectedWorkspace": {
+                "type": "string",
+                "description": "The workspace that must still be active when saving."
+              }
+            },
+            "required": [
+              "id",
+              "actualActivity",
+              "score",
+              "focus",
+              "energy",
+              "interruptions"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {}
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "capital.hour.list.v1",
+          "title": "List hours",
+          "description": "List recorded hours, optionally filtered by date.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "date": {
+                "type": "string",
+                "description": "The local calendar date in YYYY-MM-DD format."
+              },
+              "limit": {
+                "type": "integer",
+                "description": "The limit for this action."
+              },
+              "expectedWorkspace": {
+                "type": "string",
+                "description": "The workspace that must still be active when saving."
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {}
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "capital.backlog.add.v1",
+          "title": "Add an opportunity",
+          "description": "Save an opportunity with its category, energy, and estimated time.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "description": "The title for this action."
+              },
+              "category": {
+                "type": "string",
+                "description": "The category for this action."
+              },
+              "energy": {
+                "type": "string",
+                "description": "The energy for this action."
+              },
+              "minutes": {
+                "type": "integer",
+                "description": "The minutes for this action."
+              },
+              "expectedOutput": {
+                "type": "string",
+                "description": "The expectedOutput for this action."
+              },
+              "expectedWorkspace": {
+                "type": "string",
+                "description": "The workspace that must still be active when saving."
+              }
+            },
+            "required": [
+              "title",
+              "category",
+              "energy",
+              "minutes"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {}
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "capital.backlog.list.v1",
+          "title": "List opportunities",
+          "description": "List opportunities in the backlog.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "expectedWorkspace": {
+                "type": "string",
+                "description": "The workspace that must still be active when saving."
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {}
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "capital.backlog.complete.v1",
+          "title": "Complete an opportunity",
+          "description": "Mark a backlog opportunity as completed.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The ID of the record."
+              },
+              "expectedWorkspace": {
+                "type": "string",
+                "description": "The workspace that must still be active when saving."
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {}
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "capital.task.queue.v1",
+          "title": "Create an agent task",
+          "description": "Save a task and its instructions in the agent queue.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "description": "The title for this action."
+              },
+              "instructions": {
+                "type": "string",
+                "description": "The instructions for this action."
+              },
+              "expectedWorkspace": {
+                "type": "string",
+                "description": "The workspace that must still be active when saving."
+              }
+            },
+            "required": [
+              "title"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {}
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "capital.task.list.v1",
+          "title": "List agent tasks",
+          "description": "List tasks and their current statuses.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "expectedWorkspace": {
+                "type": "string",
+                "description": "The workspace that must still be active when saving."
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {}
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "capital.task.update.v1",
+          "title": "Update an agent task",
+          "description": "Change a task status and optionally record a completion summary.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The ID of the record."
+              },
+              "status": {
+                "type": "string",
+                "description": "The new status.",
+                "enum": [
+                  "inbox",
+                  "queued",
+                  "running",
+                  "completed",
+                  "cancelled",
+                  "needs_input"
+                ]
+              },
+              "statusMessage": {
+                "type": "string",
+                "description": "A summary or additional status details."
+              },
+              "expectedWorkspace": {
+                "type": "string",
+                "description": "The workspace that must still be active when saving."
+              }
+            },
+            "required": [
+              "id",
+              "status"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {}
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "capital.analytics.weekly.v1",
+          "title": "Review weekly patterns",
+          "description": "Summarize closed hours over seven calendar days.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "date": {
+                "type": "string",
+                "description": "The local calendar date in YYYY-MM-DD format."
+              },
+              "expectedWorkspace": {
+                "type": "string",
+                "description": "The workspace that must still be active when saving."
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {}
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "capital.widget.next.v1",
+          "title": "Show the next-hour suggestion",
+          "description": "Return a private suggestion based on recorded patterns.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "date": {
+                "type": "string",
+                "description": "The local calendar date in YYYY-MM-DD format."
+              },
+              "expectedWorkspace": {
+                "type": "string",
+                "description": "The workspace that must still be active when saving."
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {}
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "capital.widget.weekly.v1",
+          "title": "Show weekly leverage",
+          "description": "Return a private summary of work modes.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "date": {
+                "type": "string",
+                "description": "The local calendar date in YYYY-MM-DD format."
+              },
+              "expectedWorkspace": {
+                "type": "string",
+                "description": "The workspace that must still be active when saving."
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {}
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "capital.backup.export.v1",
+          "title": "Export a backup",
+          "description": "Export Capital records and preserved backup metadata.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "expectedWorkspace": {
+                "type": "string",
+                "description": "The workspace that must still be active when saving."
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {}
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "capital.backup.import.v1",
+          "title": "Import a backup",
+          "description": "Import backup records while skipping IDs already present.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "backup": {
+                "type": "object",
+                "description": "The backup for this action."
+              },
+              "expectedWorkspace": {
+                "type": "string",
+                "description": "The workspace that must still be active when saving."
+              }
+            },
+            "required": [
+              "backup"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {}
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "capital.hour.delete.v1",
+          "title": "Delete an hour",
+          "description": "Delete the selected record.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The ID of the record."
+              },
+              "expectedWorkspace": {
+                "type": "string",
+                "description": "The workspace that must still be active when saving."
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {}
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "capital.backlog.delete.v1",
+          "title": "Delete an opportunity",
+          "description": "Delete the selected record.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The ID of the record."
+              },
+              "expectedWorkspace": {
+                "type": "string",
+                "description": "The workspace that must still be active when saving."
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {}
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "capital.backlog.update.v1",
+          "title": "Update an opportunity",
+          "description": "Update selected fields on a backlog opportunity.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The ID of the record."
+              },
+              "expectedWorkspace": {
+                "type": "string",
+                "description": "The workspace that must still be active when saving."
+              },
+              "title": {
+                "type": "string",
+                "description": "The updated title."
+              },
+              "category": {
+                "type": "string",
+                "description": "The updated category."
+              },
+              "energy": {
+                "type": "string",
+                "description": "The updated energy."
+              },
+              "minutes": {
+                "type": "integer",
+                "description": "The updated minutes."
+              },
+              "expectedOutput": {
+                "type": "string",
+                "description": "The updated expectedOutput."
+              },
+              "status": {
+                "type": "string",
+                "description": "The updated status."
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {}
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "capital.promote.teamboard.v1",
+          "title": "Share to Team board",
+          "description": "Create a Team board task using only the explicitly supplied title, notes and assignee.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "description": "The user-approved task title."
+              },
+              "notes": {
+                "type": "string",
+                "description": "The user-approved text to share."
+              },
+              "assignee": {
+                "type": "string",
+                "description": "The optional assignee."
+              },
+              "expectedWorkspace": {
+                "type": "string",
+                "description": "The workspace that must still be active when saving."
+              }
+            },
+            "required": [
+              "title"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {}
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        }
+      ],
+      "widgets": [
+        {
+          "id": "next-hour",
+          "title": "Next hour",
+          "description": "Next hour",
+          "action": "capital.widget.next.v1",
+          "sizes": [
+            "s",
+            "m",
+            "l"
+          ],
+          "defaultSize": "m",
+          "refreshSec": 120,
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "placements": [
+            "sidebar",
+            "dashboard"
+          ],
+          "preview": {
+            "kind": "list",
+            "title": "Next hour",
+            "items": [
+              {
+                "title": "Your patterns appear here"
+              }
+            ]
+          },
+          "privacy": "private"
+        },
+        {
+          "id": "weekly-leverage",
+          "title": "Weekly leverage",
+          "description": "Weekly leverage",
+          "action": "capital.widget.weekly.v1",
+          "sizes": [
+            "s",
+            "m",
+            "l"
+          ],
+          "defaultSize": "m",
+          "refreshSec": 120,
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "placements": [
+            "sidebar",
+            "dashboard"
+          ],
+          "preview": {
+            "kind": "list",
+            "title": "Weekly leverage",
+            "items": [
+              {
+                "title": "Your patterns appear here"
+              }
+            ]
+          },
+          "privacy": "private"
+        }
+      ],
+      "roles": [
+        "desktop",
+        "server"
+      ],
+      "minHost": "0.1.0"
+    }
+  },
+  {
     "packageId": "dev.mini.checkin",
     "version": "0.1.0",
-    "sha256": "07399f0f1b4ab4d7091eb13e57a86870d2e6b78f3928f06d79a033737aacbf15",
-    "size": 47763,
+    "sha256": "b99a3d2ed5c97642da7945b23ae746a7823586cd8a6517da6e2bde1940f147d9",
+    "size": 50664,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.checkin",
@@ -2917,8 +3699,8 @@
   {
     "packageId": "dev.mini.dashboard",
     "version": "1.2.0",
-    "sha256": "d0d33cc63bf98553bec45e2122b545a4811d510ad6d984209ce923b7470936c2",
-    "size": 99846,
+    "sha256": "4fa47ed5c3ee5ec2226161dfab9d8d8c8683704efca97b6274329a46e039a619",
+    "size": 104174,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
@@ -3241,8 +4023,8 @@
   {
     "packageId": "dev.mini.editor",
     "version": "1.0.0",
-    "sha256": "8ace3a1226edcf1ed6c83fd19e2c4deb7d5ffbbf73fb1e40d8f0f40acce5e730",
-    "size": 299797,
+    "sha256": "d977ab2cfb004ec7cbdf5b074b032858e1c631153d39dbcaa9e79f83a43307cb",
+    "size": 303208,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
@@ -3427,8 +4209,8 @@
   {
     "packageId": "dev.mini.engine.chromium",
     "version": "0.2.0",
-    "sha256": "3b0435b49dbde272786735f3cc1fd370824cff2b7e524748df132b7c95ce8161",
-    "size": 41652,
+    "sha256": "f165ef957a2bd9d287ac4c654b378ccf4ca1e96b73fa936b652434a210203b02",
+    "size": 44366,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.engine.chromium",
@@ -3515,8 +4297,8 @@
   {
     "packageId": "dev.mini.files",
     "version": "1.0.0",
-    "sha256": "1cbe8e292010cbdee31a6105da1cc35bb0ef9e5b526a6cbd5602812d5c7a4f35",
-    "size": 56272,
+    "sha256": "6675730ca2daca050d107957db63613ce9c905b0a95b573ae40bb4c96ddbbb8e",
+    "size": 60035,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
@@ -3983,10 +4765,303 @@
     }
   },
   {
+    "packageId": "dev.mini.focus",
+    "version": "0.1.0",
+    "sha256": "0e590888bc1366a7b448293ccac2792623d00b1607476dafb255f745bbf7a0bb",
+    "size": 46359,
+    "manifest": {
+      "schema": "mini.app/v1",
+      "id": "dev.mini.focus",
+      "name": "Focus",
+      "version": "0.1.0",
+      "publisher": {
+        "id": "mini",
+        "name": "Mini"
+      },
+      "description": "A calm private focus timer.",
+      "audience": "person",
+      "icon": "icon.svg",
+      "category": "productivity",
+      "entry": {
+        "ui": "ui/index.html",
+        "worker": "worker.js"
+      },
+      "views": [
+        {
+          "id": "main",
+          "title": "Focus",
+          "keepAlive": true,
+          "slots": [
+            "pane",
+            "full-page",
+            "sidebar-panel",
+            "dock"
+          ],
+          "default": "pane"
+        }
+      ],
+      "capabilities": [
+        {
+          "id": "storage.kv",
+          "reason": "Keep your focus sessions and presets locally"
+        },
+        {
+          "id": "notify",
+          "reason": "Offer gentle focus notifications"
+        },
+        {
+          "id": "shell.views",
+          "reason": "Return to Capital"
+        },
+        {
+          "id": "actions.invoke",
+          "reason": "Hand off when requested"
+        }
+      ],
+      "actions": [
+        {
+          "id": "focus.session.start.v1",
+          "title": "Session Start",
+          "description": "Manage your private focus blocks.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "minutes": {
+                "type": "integer",
+                "minimum": 15,
+                "maximum": 180
+              },
+              "linkedHourId": {
+                "type": "string"
+              },
+              "category": {
+                "type": "string"
+              },
+              "expectedWorkspace": {
+                "type": "string"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {}
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "focus.session.status.v1",
+          "title": "Session Status",
+          "description": "Manage your private focus blocks.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "expectedWorkspace": {
+                "type": "string"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {}
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "focus.session.pause.v1",
+          "title": "Session Pause",
+          "description": "Manage your private focus blocks.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "expectedWorkspace": {
+                "type": "string"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {}
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "focus.session.resume.v1",
+          "title": "Session Resume",
+          "description": "Manage your private focus blocks.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "expectedWorkspace": {
+                "type": "string"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {}
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "focus.session.complete.v1",
+          "title": "Session Complete",
+          "description": "Manage your private focus blocks.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "expectedWorkspace": {
+                "type": "string"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {}
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "focus.session.cancel.v1",
+          "title": "Session Cancel",
+          "description": "Manage your private focus blocks.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "expectedWorkspace": {
+                "type": "string"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {}
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "focus.presets.list.v1",
+          "title": "Presets List",
+          "description": "Manage your private focus blocks.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "expectedWorkspace": {
+                "type": "string"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {}
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "focus.presets.save.v1",
+          "title": "Presets Save",
+          "description": "Manage your private focus blocks.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "presets": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "expectedWorkspace": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "presets"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {}
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "focus.widget.active.v1",
+          "title": "Widget Active",
+          "description": "Manage your private focus blocks.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "expectedWorkspace": {
+                "type": "string"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {}
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        }
+      ],
+      "intents": [
+        {
+          "intent": "focus.start",
+          "title": "Start a focus block",
+          "action": "focus.session.start.v1",
+          "map": {
+            "title": "$.title",
+            "minutes": "$.minutes",
+            "linkedHourId": "$.linkedHourId",
+            "category": "$.category"
+          }
+        }
+      ],
+      "widgets": [
+        {
+          "id": "active",
+          "title": "Focus",
+          "description": "Private focus timer",
+          "action": "focus.widget.active.v1",
+          "sizes": [
+            "s",
+            "m"
+          ],
+          "defaultSize": "s",
+          "refreshSec": 60,
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "placements": [
+            "sidebar",
+            "dashboard"
+          ],
+          "preview": {
+            "kind": "markdown",
+            "title": "Focus",
+            "markdown": "Focus · Idle"
+          },
+          "privacy": "private"
+        }
+      ]
+    }
+  },
+  {
     "packageId": "dev.mini.island",
     "version": "1.0.0",
-    "sha256": "1222e6abc97f5ff22d5c96ad5fb9f1844992aad75369b9c86dce120a78389f93",
-    "size": 56581,
+    "sha256": "678d639a15207ffd083c6b0d1deea046bab765029ae53ef528c822c5720b9f98",
+    "size": 59367,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.island",
@@ -4070,8 +5145,8 @@
   {
     "packageId": "dev.mini.notes",
     "version": "1.2.0",
-    "sha256": "f684e645fb0dcd9ed753698dc419f8b239f033ebdeb99e3f41426bd12b1166d5",
-    "size": 80981,
+    "sha256": "d987cc340877dfe3edcc5dfc64990e84feb756020b928366423730438ef89d60",
+    "size": 84332,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
@@ -4645,8 +5720,8 @@
   {
     "packageId": "dev.mini.portal",
     "version": "0.1.0",
-    "sha256": "2a35e03a9ac615a3bf3a81fd742df334bda0bfc7aeee14c6cefb35a5361f6bcf",
-    "size": 122484,
+    "sha256": "f4a4e3d2a5ae19c1656a98c5a595cec5cfa2f05598d2efd1d7b0b75f39b2b2e3",
+    "size": 136543,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
@@ -4718,6 +5793,10 @@
         {
           "id": "shell.views",
           "reason": "Open project boards and apps in their workspace"
+        },
+        {
+          "id": "actions.invoke",
+          "reason": "Add a team bot your organisation published to your own agent"
         }
       ],
       "roles": [
@@ -4728,10 +5807,521 @@
     }
   },
   {
+    "packageId": "dev.mini.reader",
+    "version": "1.0.0",
+    "sha256": "97f35ecb8eef64deb3cde0b13893273be5b94a8327591d165b47529d922030b9",
+    "size": 584386,
+    "manifest": {
+      "schema": "mini.app/v1",
+      "id": "dev.mini.reader",
+      "name": "Reader",
+      "version": "1.0.0",
+      "publisher": {
+        "id": "mini",
+        "name": "Mini"
+      },
+      "description": "Read PDFs with a floating glass toolbar, Light, Dark, Sepia and HDR modes, and a reflow reading view that fits narrow panes and phones. The agent can read, search and cite what you are reading.",
+      "icon": "icon.svg",
+      "category": "productivity",
+      "entry": {
+        "ui": "ui/index.html",
+        "worker": "worker.js"
+      },
+      "views": [
+        {
+          "id": "main",
+          "title": "Reader",
+          "slots": [
+            "pane",
+            "full-page",
+            "sidebar-panel"
+          ],
+          "default": "full-page"
+        }
+      ],
+      "actions": [
+        {
+          "id": "reader.library.list.v1",
+          "title": "List recent PDFs",
+          "description": "The PDFs opened in the Reader, newest first, with the page where the person stopped.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "limit": {
+                "type": "integer"
+              }
+            }
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "reader.progress.save.v1",
+          "title": "Remember reading position",
+          "input": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "page": {
+                "type": "integer"
+              },
+              "pages": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "path",
+              "page",
+              "pages"
+            ]
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "reader.forget.v1",
+          "title": "Forget a recent PDF",
+          "description": "Removes the PDF from the recent list. The file itself is never touched.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path"
+            ]
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "reader.prefs.get.v1",
+          "title": "Get reading preferences",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "reader.prefs.save.v1",
+          "title": "Save reading preferences",
+          "input": {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "auto",
+                  "light",
+                  "dark",
+                  "sepia"
+                ]
+              },
+              "hdr": {
+                "type": "boolean"
+              },
+              "view": {
+                "type": "string",
+                "enum": [
+                  "auto",
+                  "page",
+                  "reflow"
+                ]
+              },
+              "fontPx": {
+                "type": "integer"
+              },
+              "lineHeight": {
+                "type": "number"
+              },
+              "zoom": {
+                "type": "number"
+              }
+            }
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "reader.widget.continue.v1",
+          "title": "Continue reading widget",
+          "input": {
+            "type": "object",
+            "properties": {
+              "limit": {
+                "type": "integer"
+              }
+            }
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "reader.open.v1",
+          "title": "Open a PDF in the Reader",
+          "description": "Opens a workspace PDF, reads its text and returns its title, page count and whether it has selectable text.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "description": "Workspace-relative PDF path. Omit to use the PDF that is open in the Reader."
+              },
+              "page": {
+                "type": "integer",
+                "description": "1-based page to show"
+              }
+            }
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "none",
+          "handler": "ui"
+        },
+        {
+          "id": "reader.info.v1",
+          "title": "About the open PDF",
+          "description": "Title, author, page count, current page, reading mode and whether the text could be read (scanned PDFs have none).",
+          "input": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "description": "Workspace-relative PDF path. Omit to use the PDF that is open in the Reader."
+              }
+            }
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "none",
+          "handler": "ui"
+        },
+        {
+          "id": "reader.outline.v1",
+          "title": "PDF outline",
+          "description": "The PDF's bookmarks with page numbers, or the headings found in the text when it has none.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "description": "Workspace-relative PDF path. Omit to use the PDF that is open in the Reader."
+              }
+            }
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "none",
+          "handler": "ui"
+        },
+        {
+          "id": "reader.text.v1",
+          "title": "Read PDF text",
+          "description": "Plain text of a page range in reading order (columns untangled, running heads and page numbers removed, lists, code and tables kept), with each page's printed label.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "description": "Workspace-relative PDF path. Omit to use the PDF that is open in the Reader."
+              },
+              "fromPage": {
+                "type": "integer"
+              },
+              "toPage": {
+                "type": "integer"
+              },
+              "maxChars": {
+                "type": "integer",
+                "description": "Default 20000, at most 200000. The result says where to continue when it is cut."
+              }
+            }
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "none",
+          "handler": "ui"
+        },
+        {
+          "id": "reader.search.v1",
+          "title": "Search the PDF",
+          "description": "Finds a phrase in the PDF text; every hit has its page, block id and a snippet.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "description": "Workspace-relative PDF path. Omit to use the PDF that is open in the Reader."
+              },
+              "query": {
+                "type": "string"
+              },
+              "limit": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "query"
+            ]
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "none",
+          "handler": "ui"
+        },
+        {
+          "id": "reader.selection.v1",
+          "title": "What the person is looking at",
+          "description": "The current page, its text, the chapter and any text the person selected.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "description": "Workspace-relative PDF path. Omit to use the PDF that is open in the Reader."
+              }
+            }
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "none",
+          "handler": "ui"
+        },
+        {
+          "id": "reader.cite.v1",
+          "title": "Cite a page",
+          "description": "A citation like [Title, p. 12] with an optional quote, ready to paste into a note.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "description": "Workspace-relative PDF path. Omit to use the PDF that is open in the Reader."
+              },
+              "page": {
+                "type": "integer"
+              },
+              "quote": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "page"
+            ]
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "none",
+          "handler": "ui"
+        },
+        {
+          "id": "reader.goto.v1",
+          "title": "Go to a page or passage",
+          "description": "Scrolls the Reader to a page or a block id from reader.search.v1, so the person sees what you refer to.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "description": "Workspace-relative PDF path. Omit to use the PDF that is open in the Reader."
+              },
+              "page": {
+                "type": "integer"
+              },
+              "blockId": {
+                "type": "string"
+              }
+            }
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "none",
+          "handler": "ui"
+        },
+        {
+          "id": "reader.open.picker.v1",
+          "title": "Open a PDF file…",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "none",
+          "handler": "ui"
+        },
+        {
+          "id": "reader.find.open.v1",
+          "title": "Find in PDF",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "none",
+          "handler": "ui"
+        },
+        {
+          "id": "reader.reflow.toggle.v1",
+          "title": "Toggle the reading view",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "none",
+          "handler": "ui"
+        }
+      ],
+      "widgets": [
+        {
+          "id": "continue",
+          "title": "Continue reading",
+          "description": "Pick up your PDFs where you stopped",
+          "action": "reader.widget.continue.v1",
+          "sizes": [
+            "s",
+            "m"
+          ],
+          "defaultSize": "s",
+          "refreshSec": 120,
+          "privacy": "private",
+          "placements": [
+            "sidebar",
+            "dashboard"
+          ],
+          "preview": {
+            "kind": "list",
+            "title": "Continue reading",
+            "updatedAt": 1794400000000,
+            "items": [
+              {
+                "id": "paper",
+                "title": "Attention Is All You Need",
+                "subtitle": "Page 6 of 15 · 36%",
+                "icon": "reader",
+                "time": 1794400000000,
+                "open": {
+                  "app": "dev.mini.reader",
+                  "view": "main",
+                  "params": {
+                    "path": "papers/attention.pdf",
+                    "page": 6
+                  }
+                },
+                "private": true
+              }
+            ],
+            "subtitle": "Reading · 36%",
+            "private": false,
+            "glance": {
+              "text": "Reading · 36%",
+              "icon": "reader"
+            }
+          }
+        }
+      ],
+      "topbar": {
+        "actions": [
+          {
+            "id": "open",
+            "title": "Open a PDF",
+            "icon": "plus",
+            "action": "reader.open.picker.v1"
+          },
+          {
+            "id": "find",
+            "title": "Find in PDF",
+            "icon": "search",
+            "action": "reader.find.open.v1"
+          },
+          {
+            "id": "reflow",
+            "title": "Reading view",
+            "icon": "reader",
+            "action": "reader.reflow.toggle.v1"
+          }
+        ]
+      },
+      "intents": [
+        {
+          "intent": "open.file",
+          "title": "Open in Reader",
+          "view": "main",
+          "types": [
+            "application/pdf"
+          ],
+          "extensions": [
+            "pdf"
+          ]
+        },
+        {
+          "intent": "open.pdf",
+          "title": "Open in Reader",
+          "view": "main"
+        }
+      ],
+      "capabilities": [
+        {
+          "id": "host.fs",
+          "roots": [
+            "${workspace}"
+          ],
+          "mode": "r",
+          "reason": "Open the PDFs in your workspace (read only)"
+        },
+        {
+          "id": "storage.kv",
+          "reason": "Remember your recent PDFs, reading position and reading preferences on this device"
+        }
+      ]
+    }
+  },
+  {
     "packageId": "dev.mini.recipes",
     "version": "1.3.1",
-    "sha256": "0b9893314f10e8b0a374160fb604caa6397e45b0a18a4c29aca6ba1816c5208a",
-    "size": 74413,
+    "sha256": "c5070a268556f20e1bc41966aa72929ddfb2da5e5bfc659ba6c77536ef54f659",
+    "size": 79702,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
@@ -5113,6 +6703,13 @@
               },
               "enabled": {
                 "type": "boolean"
+              },
+              "triggerOnEvent": {
+                "type": "string"
+              },
+              "cooldownSec": {
+                "type": "number",
+                "minimum": 0
               }
             }
           },
@@ -5275,6 +6872,39 @@
           },
           "sideEffect": "destructive",
           "handler": "worker"
+        },
+        {
+          "id": "recipes.trigger.event.v1",
+          "title": "Trigger routines for an event",
+          "description": "Runs enabled routines subscribed to an event, subject to their cooldown.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "event": {
+                "type": "string"
+              },
+              "payload": {
+                "type": "object"
+              },
+              "conversationId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "event"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "records": {
+                "type": "array"
+              }
+            }
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "timeoutMs": 600000
         }
       ],
       "topbar": {
@@ -5405,8 +7035,8 @@
   {
     "packageId": "dev.mini.sysmon",
     "version": "1.1.1",
-    "sha256": "8687b9eed10956c31baa10baa0b27bc184d3dc3e16c01969dd983ca58121ad29",
-    "size": 94766,
+    "sha256": "7983ea9a057c06f99a07b2c2185d0020ca01e29a7e8f3d7c0eb8d3560b91b477",
+    "size": 97436,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sysmon",
@@ -5768,8 +7398,8 @@
   {
     "packageId": "dev.mini.teamboard",
     "version": "1.0.0",
-    "sha256": "55ab2210c7ada111c1742f51d4f88a1459b72bc6360639c403dd80927c33c328",
-    "size": 103998,
+    "sha256": "051b4d84159cd125b388d82b8ab5e6ad83347d4af61adc0d77c55de4c65a8034",
+    "size": 108483,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
@@ -6357,6 +7987,10 @@
       ],
       "capabilities": [
         {
+          "id": "actions.invoke",
+          "reason": "Find Bots, dispatch assigned tasks, and trigger subscribed routines"
+        },
+        {
           "id": "portal.api",
           "reason": "Read and change your team's tasks on your organisation's portal"
         },
@@ -6383,8 +8017,8 @@
   {
     "packageId": "dev.mini.terminal",
     "version": "1.3.0",
-    "sha256": "0b069285b62b2dadbec6a7d02c9a03fa2930d24ecf3637c9a1fb0142fc356092",
-    "size": 207440,
+    "sha256": "5346e2c6f7387a6206946cfb7842e3ee358bf9edbffee7e6464a5f872c8b939f",
+    "size": 210826,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
@@ -6832,8 +8466,8 @@
   {
     "packageId": "dev.mini.vault",
     "version": "1.0.0",
-    "sha256": "944dc410a940297dcbc344b2200f9c4a9126204b770b39913d20d493724af535",
-    "size": 47543,
+    "sha256": "369074a4f00c4d81a9df2c65c0909b26a574b8b660efa807f6133beb4ef638f0",
+    "size": 50215,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.vault",
@@ -6877,8 +8511,8 @@
   {
     "packageId": "dev.mini.voice",
     "version": "2.0.0",
-    "sha256": "1752720d3084b7a2afee9f26967ce67b878828a9ea7b74df098a7671db2c40d9",
-    "size": 60563,
+    "sha256": "828176f4c2e336a046cc2ea8ac4a6d91005819a7f90137684d8ea477995231f0",
+    "size": 63461,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.voice",

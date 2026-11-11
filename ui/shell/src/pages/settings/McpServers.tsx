@@ -1,6 +1,6 @@
 // Settings > MCP servers (PAR7/H25): the servers Mini connects to as a client. Consent is once per server.
 import { useState } from "preact/hooks";
-import { Button, Dialog, Empty, ErrorNote, Field, Pill, Section, Select, Table } from "@mini/kit";
+import { Button, Dialog, Empty, ErrorNote, Field, Pill, Section, Select, Table, textPx } from "@mini/kit";
 import { api } from "../../api/client";
 import { mcpTick } from "../../state";
 import { useAction, useLoad, useWatch } from "../common/hooks";
@@ -40,10 +40,10 @@ export function McpServers(props: PageProps) {
             <Table<McpServer> rows={servers}
               empty={<Empty icon="server" title="No MCP servers" sub="Add one to give the agent more tools. Mini starts it only when it is needed." action={<Button onClick={() => setEditing({ editing: false, draft: emptyMcpDraft() })}>Add server</Button>} />}
               columns={[
-                { key: "n", title: "Server", render: (s) => <span><b>{s.name}</b><span class="muted" style={{ display: "block", fontSize: 11.5 }}>{s.transport === "stdio" ? [s.command, ...(s.args ?? [])].join(" ") : s.url}</span></span> },
+                { key: "n", title: "Server", render: (s) => <span><b>{s.name}</b><span class="muted" style={{ display: "block", fontSize: textPx(11.5) }}>{s.transport === "stdio" ? [s.command, ...(s.args ?? [])].join(" ") : s.url}</span></span> },
                 { key: "t", title: "Tools", render: (s) => (s.tools.length ? `${s.tools.length}` : <span class="muted">Not listed yet</span>) },
                 { key: "e", title: "Effect", render: (s) => EFFECT_TEXT[s.sideEffect] ?? s.sideEffect },
-                { key: "s", title: "Status", render: (s) => <span><Pill kind={STATUS_META[s.status].pill}>{STATUS_META[s.status].text}</Pill>{s.error && <span style={{ display: "block", fontSize: 11.5, color: "var(--danger)" }}>{s.error}</span>}</span> },
+                { key: "s", title: "Status", render: (s) => <span><Pill kind={STATUS_META[s.status].pill}>{STATUS_META[s.status].text}</Pill>{s.error && <span style={{ display: "block", fontSize: textPx(11.5), color: "var(--danger)" }}>{s.error}</span>}</span> },
                 { key: "a", title: "", width: 150, align: "right", render: (s) => { const p = primaryAction(s); return p ? <Button size="sm" disabled={act.busy} onClick={() => press(s)}>{p.label}</Button> : null; } },
                 { key: "m", title: "", width: 44, align: "right", render: (s) => (
                   <RowMenu label={`Server ${s.name}`} items={[
@@ -54,14 +54,14 @@ export function McpServers(props: PageProps) {
               ]} />
           )}
         <ErrorNote error={act.error} />
-        <div class="muted" style={{ fontSize: 12 }}>Keys and tokens belong in the Vault: write <span class="mono">vault:&lt;item id&gt;</span> as the value and Mini fills it in when the server starts. The agent never sees it.</div>
+        <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Keys and tokens belong in the Vault: write <span class="mono">vault:&lt;item id&gt;</span> as the value and Mini fills it in when the server starts. The agent never sees it.</div>
       </Section>
 
       {consent && (
         <Dialog title={`Allow ${consent.name}?`} sub="You are asked once for each server." width={480} onClose={() => setConsent(undefined)}
           footer={<><Button onClick={() => setConsent(undefined)}>Cancel</Button><Button kind="primary" onClick={() => { const s = consent; setConsent(undefined); void run(s, "start"); }}>Allow and start</Button></>}>
-          <div style={{ fontSize: 13.5 }}>{consentText(consent)}</div>
-          <div class="muted" style={{ fontSize: 12.5 }}>If you later change what it runs, Mini asks again.</div>
+          <div style={{ fontSize: textPx(13.5) }}>{consentText(consent)}</div>
+          <div class="muted" style={{ fontSize: textPx(12.5) }}>If you later change what it runs, Mini asks again.</div>
         </Dialog>
       )}
       {editing && <ServerDialog {...editing} others={servers.map((s) => s.name)} onClose={() => setEditing(undefined)}

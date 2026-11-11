@@ -1,6 +1,6 @@
 import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
-import { BOOKMARK_KEY, CHECKPOINT_PREFIX, MAX_CHECKPOINTS, MAX_CHECKPOINT_BYTES, MAX_CHECKPOINT_TOTAL, MAX_PREVIEW_BYTES, RECENT_KEY, SNAPSHOT_PREFIX, type Checkpoint, type FileEntry, formatBytes, previewOf, contentHash, unifiedDiff } from "./core";
+import { BOOKMARK_KEY, CHECKPOINT_PREFIX, MAX_CHECKPOINTS, MAX_CHECKPOINT_BYTES, MAX_CHECKPOINT_TOTAL, MAX_PREVIEW_BYTES, RECENT_KEY, SNAPSHOT_PREFIX, type Checkpoint, type FileEntry, formatBytes, isPdf, previewOf, contentHash, unifiedDiff } from "./core";
 import { pathSafety, requireSafePath, WORKSPACE } from "./policy";
 
 export type FilesActions = {
@@ -147,6 +147,7 @@ export default defineWorker<FilesActions>({
     if (!meta.exists) throw new Error(`${path} no longer exists.`);
     if (meta.kind !== "file") throw new Error(`${path} is not a regular file.`);
     const size = meta.size ?? 0;
+    if (isPdf(path)) { await noteRecent(ctx, path, size, meta.mtime ?? Date.now()); return { path, size, preview: previewOf(path, "", size) }; }
     if (size > maxBytes) return { path, size, preview: { kind: "oversize", size, summary: `Preview limited to ${formatBytes(maxBytes)}.` } };
     try {
       const { content } = await readWire(ctx, path);

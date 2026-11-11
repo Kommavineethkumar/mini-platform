@@ -1,6 +1,6 @@
 // Local workspaces: create, rename, set folder, delete. They never leave this Mac.
 import { useState } from "preact/hooks";
-import { Button, Dialog, Empty, ErrorNote, Field, Icon, Pill, Section } from "@mini/kit";
+import { Button, Dialog, Empty, ErrorNote, Field, Icon, Pill, Section, textPx } from "@mini/kit";
 import { api } from "../../api/client";
 import { refreshContexts, switchContext } from "../../state";
 import { useContexts } from "../common/data";
@@ -31,8 +31,8 @@ export function Workspaces(props: PageProps) {
               <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "11px 2px", borderTop: i ? "1px solid var(--hair)" : "1px solid var(--hair)" }}>
                 <span style={{ color: "var(--muted)", display: "flex" }}><Icon name="layers" size={16} /></span>
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontWeight: 600, fontSize: 13 }}>{w.name}</div>
-                  <div class="muted mono" style={{ fontSize: 11.5 }}>{w.folder ?? "No folder"}</div>
+                  <div style={{ fontWeight: 600, fontSize: "var(--fs-body)" }}>{w.name}</div>
+                  <div class="muted mono" style={{ fontSize: textPx(11.5) }}>{w.folder ?? "No folder"}</div>
                 </div>
                 {t.active.workspace === w.id ? <Pill kind="ok" dot>Open</Pill> : <Button size="sm" onClick={() => void switchContext({ workspace: w.id })}>Open</Button>}
                 <RowMenu label={`Workspace ${w.name}`} items={[
@@ -44,14 +44,14 @@ export function Workspaces(props: PageProps) {
           </div>
         )}
       </Section>
-      <div class="muted" style={{ fontSize: 12 }}>A folder lets apps like the Editor and Terminal start there. Organisation workspaces are managed in Accounts and organisations.</div>
+      <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>A folder lets apps like the Editor and Terminal start there. Organisation workspaces are managed in Accounts and organisations.</div>
 
       {edit && <WorkspaceDialog ws={edit.ws} names={names} onClose={() => setEdit(undefined)} onSaved={(msg) => { setEdit(undefined); props.toast(msg); void refreshContexts(); }} />}
       {del && (
         <ConfirmDialog title={`Delete ${del.name}?`} sub="Its saved layout is removed. Files in its folder are not touched." confirm="Delete workspace" danger busy={act.busy} error={act.error} onClose={() => setDel(undefined)}
           disabled={t.local.length <= 1}
           onConfirm={async () => { const ok = await act.run(() => api.deleteLocalWorkspace(del.id)); if (ok !== undefined) { setDel(undefined); props.toast("Workspace deleted"); await refreshContexts(); if (t.active.workspace === del.id) { const next = t.local.find((w) => w.id !== del.id); if (next) void switchContext({ workspace: next.id }); } } }}>
-          <div style={{ fontSize: 13 }}>{t.local.length <= 1 ? "It is your only local workspace, so it cannot be deleted. Create another first." : "Apps installed just for this workspace stay installed for you."}</div>
+          <div style={{ fontSize: "var(--fs-body)" }}>{t.local.length <= 1 ? "It is your only local workspace, so it cannot be deleted. Create another first." : "Apps installed just for this workspace stay installed for you."}</div>
         </ConfirmDialog>
       )}
     </>

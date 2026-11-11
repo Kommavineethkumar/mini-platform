@@ -29,15 +29,15 @@
     ]
   },
   "summary": {
-    "components": 384,
+    "components": 385,
     "byEcosystem": {
       "rust": 345,
-      "js": 37,
+      "js": 38,
       "native": 2
     },
     "byLicenceRelied": {
       "0BSD": 1,
-      "Apache-2.0": 4,
+      "Apache-2.0": 5,
       "Apache-2.0 AND ISC": 1,
       "Apache-2.0 AND MIT": 1,
       "BSD-2-Clause": 1,
@@ -59,7 +59,7 @@
       "(Apache-2.0 OR MIT) AND BSD-3-Clause": 1,
       "(MIT OR Apache-2.0) AND Unicode-3.0": 2,
       "0BSD OR MIT OR Apache-2.0": 1,
-      "Apache-2.0": 4,
+      "Apache-2.0": 5,
       "Apache-2.0 AND ISC": 1,
       "Apache-2.0 AND MIT": 1,
       "Apache-2.0 OR BSL-1.0": 1,
@@ -8057,15 +8057,22 @@
         "apps/agent",
         "apps/browser",
         "apps/browser-chromium",
+        "apps/builder",
+        "apps/capital",
+        "apps/checkin",
         "apps/dashboard",
         "apps/editor",
+        "apps/files",
+        "apps/focus",
         "apps/island",
         "apps/notes",
         "apps/portal",
+        "apps/reader",
         "apps/recipes",
         "apps/sysmon",
         "apps/teamboard",
         "apps/terminal",
+        "apps/vault",
         "apps/voice",
         "apps/voice-island",
         "ui/kit",
@@ -8098,15 +8105,22 @@
         "apps/agent",
         "apps/browser",
         "apps/browser-chromium",
+        "apps/builder",
+        "apps/capital",
+        "apps/checkin",
         "apps/dashboard",
         "apps/editor",
+        "apps/files",
+        "apps/focus",
         "apps/island",
         "apps/notes",
         "apps/portal",
+        "apps/reader",
         "apps/recipes",
         "apps/sysmon",
         "apps/teamboard",
         "apps/terminal",
+        "apps/vault",
         "apps/voice",
         "apps/voice-island",
         "ui/kit",
@@ -8327,6 +8341,33 @@
     },
     {
       "kind": "js",
+      "name": "pdfjs-dist",
+      "version": "4.5.136",
+      "declaredLicense": "Apache-2.0",
+      "licenseRelied": [
+        "Apache-2.0"
+      ],
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "usedBy": [
+        "apps/reader"
+      ],
+      "via": "vendored in apps/reader/vendor/pdfjs (pdf.js generic build, minified without other changes); shipped in the Reader app package",
+      "source": "vendored",
+      "repository": "https://github.com/mozilla/pdf.js",
+      "homepage": "https://mozilla.github.io/pdf.js/",
+      "copyright": [
+        "Copyright 2024 Mozilla Foundation"
+      ],
+      "texts": [
+        "95cef6332b35"
+      ]
+    },
+    {
+      "kind": "js",
       "name": "preact",
       "version": "10.29.8",
       "declaredLicense": "MIT",
@@ -8342,15 +8383,22 @@
         "apps/agent",
         "apps/browser",
         "apps/browser-chromium",
+        "apps/builder",
+        "apps/capital",
+        "apps/checkin",
         "apps/dashboard",
         "apps/editor",
+        "apps/files",
+        "apps/focus",
         "apps/island",
         "apps/notes",
         "apps/portal",
+        "apps/reader",
         "apps/recipes",
         "apps/sysmon",
         "apps/teamboard",
         "apps/terminal",
+        "apps/vault",
         "apps/voice",
         "apps/voice-island",
         "ui/kit",
@@ -8696,5 +8744,14 @@
       "ifBundled": "Keep it unmodified and from Microsoft's fwlink."
     }
   ],
-  "vendoredFiles": []
+  "vendoredFiles": [
+    {
+      "file": "apps/reader/vendor/pdfjs/pdf.min.mjs",
+      "kind": "vendored library"
+    },
+    {
+      "file": "apps/reader/vendor/pdfjs/pdf.worker.min.mjs",
+      "kind": "vendored library"
+    }
+  ]
 }

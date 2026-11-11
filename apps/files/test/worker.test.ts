@@ -53,6 +53,14 @@ describe("Files actions", () => {
     expect((await worker["files.read.v1"]({ path: "rows.csv" }, ctx)).preview).toMatchObject({ kind: "csv", rows: [["a", "b"], ["1", "2"]] });
     expect((await worker["files.read.v1"]({ path: "large.txt", maxBytes: 2 }, ctx)).preview.kind).toBe("oversize");
   });
+  it("reports a PDF without reading its bytes as text, and still lists it as recent", async () => {
+    const { ctx, calls } = fakeCtx({ "papers/a.pdf": "%PDF-1.7 not really text" });
+    const r = await worker["files.read.v1"]({ path: "papers/a.pdf" }, ctx);
+    expect(r.preview).toMatchObject({ kind: "pdf", summary: expect.stringContaining("PDF document") });
+    expect(calls.some((c) => c.capability === "host.fs" && c.op === "read")).toBe(false);
+    expect((await worker["files.widget.recent.v1"]({}, ctx)).items).toHaveLength(1);
+    expect((await worker["files.read.v1"]({ path: "papers/a.pdf", maxBytes: 4 }, ctx)).preview.kind).toBe("pdf");
+  });
   it("creates deduplicated snapshots, diffs, checkpoints writes, and restores safely", async () => {
     const { ctx, files, store } = fakeCtx({ "src/a.txt": "before\nline" });
     const first = await worker["files.checkpoint.create.v1"]({ path: "src/a.txt", label: "Start" }, ctx);

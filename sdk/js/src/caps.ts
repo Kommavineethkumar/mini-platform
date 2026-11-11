@@ -1,11 +1,14 @@
 // Typed helpers over `mini.cap(...)`: storage.kv, host.fs, host.pty, net.fetch, model, vault, activity, portal.
-import type { ActivityEvent } from "@mini/types";
+import type { ActivityEvent, FsByteRange, FsReadRange, FsReadRangeOptions } from "@mini/types";
 import { MiniApiError } from "./errors";
+
+export type { FsByteRange, FsReadRange, FsReadRangeOptions } from "@mini/types";
 
 export interface CapCaller {
   cap<T = any>(capability: string, op: string, args?: unknown): Promise<T>;
   capStream<T = any>(capability: string, op: string, args?: unknown): AsyncIterable<T>;
   request<T = any>(method: string, path: string, body?: unknown): Promise<T>;
+  fetch(path: string, init?: RequestInit): Promise<Response>;
 }
 
 // ------------------------------------------------------------------ storage.kv
@@ -29,6 +32,8 @@ export interface FsEntry { name: string; kind: "file" | "dir" | "symlink" | "oth
 export interface FsStat { kind: FsEntry["kind"]; size: number; mtime: number; [k: string]: unknown }
 export interface Fs {
   read(path: string, opts?: { encoding?: "utf8" | "base64" }): Promise<string>;
+  read(path: string, opts: FsReadRangeOptions): Promise<FsReadRange>;
+  fetchBlobRange(path: string, range: FsByteRange): Promise<Response>;
   write(path: string, content: string, opts?: { encoding?: "utf8" | "base64"; createDirs?: boolean }): Promise<void>;
   list(path: string): Promise<FsEntry[]>;
   stat(path: string): Promise<FsStat>;
@@ -36,17 +41,31 @@ export interface Fs {
   remove(path: string, opts?: { recursive?: boolean }): Promise<void>;
 }
 const normKind = (k: unknown): FsEntry["kind"] => (k === "dir" || k === "directory" ? "dir" : k === "file" ? "file" : k === "symlink" ? "symlink" : "other");
-export const makeFs = (c: CapCaller): Fs => ({
-  async read(path, opts) { const r = await c.cap<{ content: string }>("host.fs", "read", { path, ...(opts?.encoding ? { encoding: opts.encoding } : {}) }); return r.content; },
-  async write(path, content, opts) { await c.cap("host.fs", "write", { path, content, ...opts }); },
-  async list(path) {
-    const r = await c.cap<{ entries?: any[] }>("host.fs", "list", { path });
-    return (r?.entries ?? []).map((e) => ({ name: String(e.name), kind: normKind(e.kind), size: Number(e.size ?? 0), mtime: Number(e.mtime ?? 0) }));
-  },
-  async stat(path) { const r = await c.cap<any>("host.fs", "stat", { path }); return { ...r, kind: normKind(r?.kind), size: Number(r?.size ?? 0), mtime: Number(r?.mtime ?? 0) }; },
-  async mkdir(path, opts) { await c.cap("host.fs", "mkdir", { path, ...opts }); },
-  async remove(path, opts) { await c.cap("host.fs", "remove", { path, ...opts }); },
-});
+export const makeFs = (c: CapCaller): Fs => {
+  function read(path: string, opts?: { encoding?: "utf8" | "base64" }): Promise<string>;
+  function read(path: string, opts: { offset: number; length: number; encoding?: "utf8" | "base64" }): Promise<FsReadRange>;
+  async function read(path: string, opts?: { encoding?: "utf8" | "base64"; offset?: number; length?: number }): Promise<string | FsReadRange> {
+    const ranged = opts?.offset !== undefined || opts?.length !== undefined;
+    const r = await c.cap<{ content: string } | (FsReadRange & { content?: string })>("host.fs", "read", { path, ...(opts?.encoding ? { encoding: opts.encoding } : {}), ...(ranged ? { offset: opts?.offset ?? 0, length: opts?.length ?? 10 * 1024 * 1024 } : {}) });
+    if (ranged) {
+      const range = r as FsReadRange & { content?: string };
+      return { ...range, data: range.data ?? range.content ?? "" };
+    }
+    return (r as { content: string }).content;
+  }
+  return {
+    read,
+    fetchBlobRange: (path, range) => c.fetch(`/api/v1/fs/blob?path=${encodeURIComponent(path)}`, { headers: { Range: `bytes=${range.start}-${range.end}` } }),
+    async write(path, content, opts) { await c.cap("host.fs", "write", { path, content, ...opts }); },
+    async list(path) {
+      const r = await c.cap<{ entries?: any[] }>("host.fs", "list", { path });
+      return (r?.entries ?? []).map((e) => ({ name: String(e.name), kind: normKind(e.kind), size: Number(e.size ?? 0), mtime: Number(e.mtime ?? 0) }));
+    },
+    async stat(path) { const r = await c.cap<any>("host.fs", "stat", { path }); return { ...r, kind: normKind(r?.kind), size: Number(r?.size ?? 0), mtime: Number(r?.mtime ?? 0) }; },
+    async mkdir(path, opts) { await c.cap("host.fs", "mkdir", { path, ...opts }); },
+    async remove(path, opts) { await c.cap("host.fs", "remove", { path, ...opts }); },
+  };
+};
 
 // ------------------------------------------------------------------ net.fetch
 export interface NetInit { method?: string; headers?: Record<string, string>; body?: string }

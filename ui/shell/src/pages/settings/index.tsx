@@ -65,7 +65,7 @@ function SettingsSearch({ q, setQ, hits, onPick, inputRef }: { q: string; setQ: 
 
 export type Section = "general" | "notifications" | "workspaces" | "engine" | "agent" | "models" | "agents" | "mcp-servers" | "vault" | "privacy" | "accounts" | "developer" | "diagnostics" | "running" | "about";
 const SECTIONS: Section[] = ["general", "notifications", "workspaces", "engine", "agent", "models", "agents", "mcp-servers", "vault", "privacy", "accounts", "developer", "diagnostics", "running", "about"];
-const ALIAS: Record<string, Section> = { notification: "notifications", alerts: "notifications", "privacy-and-data": "privacy", data: "privacy", encryption: "privacy", account: "accounts", organisation: "accounts", organization: "accounts", orgs: "accounts", dev: "developer", "agent-access": "agent", access: "agent", mcp: "agents", "mcp-client": "mcp-servers", servers: "mcp-servers", providers: "models", browser: "engine", engines: "engine", "browser-engine": "engine", diagnose: "diagnostics", "system-monitor": "diagnostics", resources: "diagnostics", services: "running", background: "running", "background-tasks": "running" };
+const ALIAS: Record<string, Section> = { appearance: "general", "text-size": "general", notification: "notifications", alerts: "notifications", "privacy-and-data": "privacy", data: "privacy", encryption: "privacy", account: "accounts", organisation: "accounts", organization: "accounts", orgs: "accounts", dev: "developer", "agent-access": "agent", access: "agent", mcp: "agents", "mcp-client": "mcp-servers", servers: "mcp-servers", providers: "models", browser: "engine", engines: "engine", "browser-engine": "engine", diagnose: "diagnostics", "system-monitor": "diagnostics", resources: "diagnostics", services: "running", background: "running", "background-tasks": "running" };
 
 export function sectionOf(raw: unknown): Section {
   const s = typeof raw === "string" ? raw.toLowerCase() : "";
@@ -133,11 +133,11 @@ export function SettingsPage(props: PageProps) {
         <div style={{ flex: 1, minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column" }}>
           <Body max={920} gap={20}>
             {warnings.map((w) => (
-              <div role="status" style={{ display: "flex", gap: 10, padding: "10px 12px", borderRadius: 10, background: "var(--progress-wash)", fontSize: 13 }}>
+              <div role="status" style={{ display: "flex", gap: 10, padding: "10px 12px", borderRadius: 10, background: "var(--progress-wash)", fontSize: "var(--fs-body)" }}>
                 <Icon name="org" size={15} /><span>{w.message}</span>
               </div>
             ))}
-            {picked ? (page ? <SurfacePage key={section} page={page} /> : <div class="muted" style={{ fontSize: 13 }}>That page is not available. The app may be off, or its page switched off in the Library.</div>) : <View key={section} {...props} />}
+            {picked ? (page ? <SurfacePage key={section} page={page} /> : <div class="muted" style={{ fontSize: "var(--fs-body)" }}>That page is not available. The app may be off, or its page switched off in the Library.</div>) : <View key={section} {...props} />}
           </Body>
         </div>
       </div>

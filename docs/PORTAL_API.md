@@ -361,14 +361,15 @@ A member removed from the org gets `403` on the next request. A host that loses 
 
 ### What the host does with it
 
-The host (`mini-host`, `portal::poll_org_events`) polls every connected org about every 5 seconds (and the Portal app may open the SSE stream instead), per `(account, org)`:
+The host (`mini-host`) opens an authenticated SSE stream for each connected org and resumes it with `Last-Event-ID: <cursor>`. It parses `ready`, domain event frames (such as `task.created`) and `resync` frames as they arrive, stores each handled cursor and reconnects with bounded exponential backoff and jitter. If SSE is rejected (for example, `406` or a response without `text/event-stream`), it falls back to the JSON feed every 5 seconds and retries SSE periodically. On the first connection it establishes a head cursor without replaying old history.
 
-1. Sends `since=<cursor>` (none on the very first poll: the cursor is set to the head and no old event is replayed).
-2. For each new event, emits the host event `portal.event` `{account, orgId, seq, ts, action, actorId, workspaceId?, projectId?, targetType?, targetId?, detail, mine}` (`mine`: the actor is the signed-in person).
-3. Emits `portal.invalidate` `{account, orgId, scopes, workspaceIds, projectIds, seq}` once per batch. `scopes` is a subset of `tasks`, `snapshots`, `members`, `catalog`, `tree`, `policy`; screens re-fetch what they show for those scopes. `catalog` also emits `catalog.changed`; `tree` (membership, workspaces, projects, org) re-reads `GET /me` first and emits `contexts.changed`.
-4. Stores `nextSeq` (the cursor only moves up).
-5. On `resync: true` the host re-reads `GET /me` and the org's policy and skills **before** moving the cursor to `nextSeq`; it then emits `portal.resync {account, orgId, seq}` and a `portal.invalidate` with every scope. If that refresh fails the cursor stays, and the next poll asks again.
-6. On `429` (below) it emits `portal.rate_limited` `{account, orgId, retryAfterMs}` and waits. An unreachable portal marks the account `offline` (the cached tree keeps working) and is retried after 5 s, 10 s, ... up to a minute. A portal that answers `404` (no feed) is asked again after ten minutes.
+For each new event, the host:
+
+1. Emits `portal.event` `{account, orgId, seq, ts, action, actorId, workspaceId?, projectId?, targetType?, targetId?, detail, mine}` (`mine`: the actor is the signed-in person).
+2. Emits `portal.invalidate` `{account, orgId, scopes, workspaceIds, projectIds, seq}` for each new event. `scopes` is a subset of `tasks`, `snapshots`, `members`, `catalog`, `tree`, `policy`; screens re-fetch what they show for those scopes. `catalog` also emits `catalog.changed`; `tree` (membership, workspaces, projects, org) re-reads `GET /me` first and emits `contexts.changed`.
+3. Stores each handled cursor; a `resync` may move it to the current head.
+4. On `resync` or an epoch change, the host re-reads `/me` and org data before moving the cursor; it then emits `portal.resync` and invalidates every scope. If that refresh fails, it reconnects with the old cursor and retries.
+5. On `429` it emits `portal.rate_limited` `{account, orgId, retryAfterMs}` and waits. An unreachable portal marks the account `offline` (the cached tree keeps working) and is retried with bounded backoff and jitter. A portal that answers `404` or rejects SSE uses JSON polling and is asked about SSE again after ten minutes.
 
 `portal.event`, `portal.invalidate`, `portal.resync` and `portal.rate_limited` go to the shell over the host's event stream, and to the installed first-party apps that follow the org (Team Board `dev.mini.teamboard`, Portal `dev.mini.portal`, Dashboard `dev.mini.dashboard`) as a copy tagged with that app's id, because an app token only receives events tagged with its own id. The shell, which sees every event, should use the copy that has no `app_id`. They are **not** on the third-party event allowlist (`mini_contract::events_allowlist`), because they say who did what in a team.
 

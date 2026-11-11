@@ -128,11 +128,12 @@ export function useBoot(account: string, orgHint: string | undefined, initialNav
     const stopTimer = () => { if (timer) clearInterval(timer); timer = null; };
     const co = createCoalescer((scopes) => {
       if (scopes.has("tree")) void reloadMe().catch(() => { /* the tree stays as it was */ });
-      if (scopes.has("tree")) void reloadOrg();
+      if (scopes.has("tree") || scopes.has("policy")) void reloadOrg();
       if (scopes.has("members") || scopes.has("tree")) void reloadPeople();
-      if (scopes.has("catalog") || scopes.has("members") || scopes.has("tree")) void refreshBadges();
+      if (scopes.has("catalog") || scopes.has("members") || scopes.has("tree") || scopes.has("policy")) void refreshBadges();
       setLiveAt(Date.now());
       publishLive(scopes);
+      window.dispatchEvent(new CustomEvent("mini:portal.invalidate", { detail: { account, orgId: orgKey, scopes: [...scopes] } }));
     });
     const setVisible = (v: boolean) => {
       const was = visible;

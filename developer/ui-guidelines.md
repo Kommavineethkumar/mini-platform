@@ -1,6 +1,6 @@
 # UI guidelines
 
-People should not be able to tell where Mini ends and your app begins. That does not take a designer; it takes using the same parts, the same colours, the same words and the same manners. This page covers the kit, the tokens, what "native feel" means in practice, motion and accessibility.
+People should not be able to tell where Mini ends and your app begins. That does not take a designer; it takes using the same parts, the same colours, the same words and the same manners. This page covers the kit, the tokens, what "native feel" means in practice, motion, materials, windows and title bars, and accessibility.
 
 ## Use the kit
 
@@ -53,17 +53,22 @@ Never write a colour or a font. Use the CSS variables from `tokens.css`, which c
 | Text | `--ink`, `--ink2`, `--muted`, `--faint` |
 | Lines and states | `--hair`, `--hair2`, `--hair3`, `--sel`, `--hover`, `--press` |
 | Meaning | `--accent`, `--agent` (orange: the AI is acting), `--progress`, `--ok`, `--danger`, `--private`, each with `-ink` and `-wash` versions |
-| Type | `--font`, `--mono`; sizes `--fs-meta` 11, `--fs-sm` 12, `--fs-body` 13, `--fs-title` 14, `--fs-lead` 15, `--fs-head` 20 |
+| Type | `--font`, `--mono`; sizes `--fs-micro` 10.5, `--fs-meta` 11, `--fs-sm` 12, `--fs-body` 13, `--fs-title` 14, `--fs-lead` 15, `--fs-head` 20, each multiplied by `--text-scale` ([Touch, small screens and text size](#touch-small-screens-and-text-size)); `--field-fs` for what people type |
+| Density | `--hit` 28, `--hit-sm` 24, `--hit-lg` 34, `--icon-hit` 26, `--row` 28, `--field-h` 30, `--menu-row` 24, `--seg-h` 24 under a mouse; 40 to 48 under a finger |
+| Viewport | `--safe-top`, `--safe-right`, `--safe-bottom`, `--safe-left` (notch and home indicator), `--dvh` (1 % of the dynamic viewport), `--vvh` (the visible height), `--kb` (the on-screen keyboard), `--bottom-inset` (whatever covers the bottom edge) |
 | Shape | `--r-xs` 4, `--r-sm` 6, `--r-md` 8, `--r-lg` 10, `--r-xl` 12 |
 | Motion | `--dur-fast` 120 ms, `--dur-base` 150 ms, `--dur-layout` 280 ms, `--ease` |
+| Focus | `--focus-ring`: the accent, solid. Draw it as `outline: 2px solid var(--focus-ring)` ([Accessibility](#accessibility)) |
+| Materials | `--mat-thin`, `--mat-regular`, `--mat-chrome` (tints), each with a `-filter` (backdrop blur and saturate), and `--mat-rim` (the glass edge) ([Materials](#materials)) |
 
 Helper classes: `.muted`, `.faint`, `.num` (tabular figures: use for any number that changes), `.mono`, `.cap` (small caps label), `.ell` (single-line ellipsis).
 
-The body text is 13 px. Mini is dense on purpose; do not scale everything up. Use the system font, which the tokens already do, so macOS gets San Francisco, Windows gets Segoe UI and Linux gets the system sans.
+The body text is 13 px. Mini is dense on purpose; do not scale everything up yourself: the person does, with Settings › General › Text size, and the tokens follow. Use the system font, which the tokens already do, so macOS gets San Francisco, Windows gets Segoe UI and Linux gets the system sans.
 
 ## Native feel
 
 * **Keyboard first.** Every control reachable by Tab, Enter and Space, Escape closes what opened, arrow keys move within a list. Show shortcuts in menus with `Kbd`. Do not trap focus outside dialogs.
+* **Grids of cards.** A grid is one Tab stop; the arrows move in two dimensions, Home and End go to the ends of a row (of the grid with Ctrl or ⌘). `useRovingGrid` from the kit does it from the cards' measured positions, so a grid that reflows still steps the way it looks: mark each card `data-grid-cell`, give its main button `data-grid-focus`, and give that button and the card's own controls `tabIndex={grid.tabIndex(i)}`. The card's main action is a real button (its title, stretched over the card with `::after`, as the Library's cards do); a `Card` with `onClick` and nothing focusable inside is a button by itself.
 * **Real elements.** `<button>`, `<input>`, `<label>`. Not clickable `div`s.
 * **Text selection and the cursor.** Text people may want to copy is selectable. Only controls get a pointer cursor.
 * **Right-click and menus.** Use `mini.ui.contextMenu` for a context menu so it matches the system's; it is drawn by the shell and appears above everything.
@@ -98,6 +103,23 @@ export function ConfirmDelete({ onDone }: { onDone: (deleted: boolean) => void }
 }
 ```
 
+## Touch, small screens and text size
+
+Mini runs under a mouse, a finger and a trackpad, on phones with a notch, and at the text size the person picked. The kit's tokens carry all three; your part reads them.
+
+* **Targets from the density tokens.** Size a control with `--hit`, `--hit-sm`, `--icon-hit`, `--row` or `--menu-row`: 24 to 34 px under a mouse, 40 to 48 px under a finger. Keep a design size as the floor with `max()`, as the shell's sidebar rows do with `min-height: max(32px, var(--row))`. Never write a `(pointer: coarse)` query of your own: the tokens follow the media query and `html[data-pointer]` (written by the kit's `platform.ts`, and a host may set it), so the two always agree. A part whose shape changes under a finger keys off `:root[data-pointer="coarse"]`.
+* **Text controls take `min-height`, never `height`.** Rows, buttons and menu items grow with their text instead of clipping it. A short label still gets a full target: the kit's buttons are at least as wide as they are tall.
+* **Type from the tokens.** Every `--fs-*` size is a multiple of `--text-scale` (Settings › General › Text size: 90, 100, 115 or 130 %; 1 is the design size exactly). Off the scale, write `calc(12.5px * var(--text-scale))`, or `textPx(12.5)` from `@mini/kit` in an inline style. Only glyph-like counters in fixed-size badges keep a fixed size.
+* **Fields.** Use the kit's `Field` and `.inp`, or `font-size: var(--field-fs)`: 16 px or more under a finger, where iOS zooms into a smaller field.
+* **Safe areas.** The shell's page reaches under the notch and home indicator (`viewport-fit=cover`) and its chrome pads itself with `--safe-*`. Anything you pin to an edge of the window does the same: `padding-bottom: var(--safe-bottom)`.
+* **Heights and the keyboard.** Size to the window with `calc(76 * var(--dvh))`, never `vh`, which phones measure with their toolbars hidden. Something that must stay above the on-screen keyboard leaves out `--bottom-inset` (the home indicator or the keyboard, whichever is taller), as the kit's dialogs, sheets and toasts and the shell's palette do; `--vvh` is the height left visible.
+* **Hover is not a path.** A control shown on hover is also shown on focus, and shown always when `(hover: none)`.
+
+```css
+.my-row { min-height: max(32px, var(--row)); font-size: var(--fs-body); }
+.my-panel { max-height: calc(100 * var(--dvh) - 24px - var(--safe-top) - var(--bottom-inset)); }
+```
+
 ## Words
 
 * Sentence case everywhere: "Add item", not "Add Item".
@@ -127,22 +149,59 @@ export function slideIn(el: HTMLElement) {
 
 In CSS, wrap movement in `@media (prefers-reduced-motion: no-preference)`, or read `html[data-motion="reduced"]`.
 
+## Materials
+
+Glass is for things that float over content and only for them: menus, toasts, the palette, a card that drops from the top bar, a toolbar over a page. Pages, panes, lists and dialogs stay solid. There are three levels, all tokens, so they follow the theme:
+
+| Level | For | Recipe |
+| --- | --- | --- |
+| Thin | Menus, toasts | `--mat-thin` with `--mat-thin-filter` |
+| Regular | Palette, cards and sheets over the workspace | `--mat-regular` with `--mat-regular-filter` |
+| Chrome | Toolbars over content (a reader's toolbar) | `--mat-chrome` with `--mat-chrome-filter` |
+
+```css
+.my-toolbar {
+  background: var(--mat-chrome);
+  -webkit-backdrop-filter: var(--mat-chrome-filter); backdrop-filter: var(--mat-chrome-filter);
+  box-shadow: var(--mat-rim), var(--pop-shadow);
+}
+```
+
+* Each tint is opaque enough that text keeps its contrast over any page: `--ink` on thin, `--muted` on regular and chrome reach 4.5:1 over a black or a white page (`ui/kit/src/tokens.test.ts` measures it). Do not lower the tint to show more of what is behind.
+* You write no fallback. When the person reduces transparency (the system setting, or Mini's own `html[data-transparency="reduced"]`), asks for more contrast, uses forced colours, or the engine cannot blur, every material becomes its solid surface (`--pop`, `--sheet`, `--raised`) with no blur and no rim. `--float-bg` and `--blur`, the older names, follow too.
+* Blur and saturate only. No SVG displacement filters (`filter: url(#…)`): they are costly to render, and WebKit, WebView2 and WebKitGTK draw them differently, for an effect few people notice.
+
+## Windows and title bars
+
+Mini keeps each platform's own window frame. You never draw window controls or a drag region in a view.
+
+| Platform | Title bar | What the shell does |
+| --- | --- | --- |
+| macOS | Transparent, the content running under it. The traffic lights sit on the sidebar's first row (on a pop-out, in its slim bar) | Keeps that top-left corner free (`html.mini-macos`, `.shell.traffic`), draws the rest of the bar and makes it a drag region |
+| Windows | The operating system's own, with its caption buttons | Nothing in the corner. The native frame keeps Windows 11's Snap Layouts on the Maximize button, Aero Snap, the system menu and caption buttons that screen readers know |
+| Linux | The window manager's, or the client-side one GTK draws | Nothing in the corner |
+
+* **In your view:** do not set `-webkit-app-region`, draw close, minimise or maximise buttons, or leave room for them. Your frame starts below the shell's chrome on every platform, so the same layout works everywhere.
+* **In the shell:** any inset the width of the traffic lights is gated on macOS (`.shell.traffic`, set from `window.__MINI__.platform`, or `html.mini-macos`, set by the desktop before the first paint). `ui/shell/src/frame/titlebar.ui.test.ts` fails on an ungated one.
+* **In the desktop:** every shell window, main or pop-out, takes its title bar from `crates/mini-desktop/src/titlebar.rs`. Native decorations stay on everywhere (on macOS they are the traffic lights), and nothing turns them or their buttons off; the crate's tests check both. A custom title bar on Windows would have to rebuild the Snap Layouts flyout, snapping and the system menu itself, so Mini does not ship one.
+
 ## Accessibility
 
 1. **Label everything.** Every control has a visible label or an `aria-label`; icon buttons always. Inputs have a `<label>`.
-2. **Focus is visible.** The kit's focus ring comes from `:focus-visible`. Never write `outline: none` without a replacement.
-3. **Contrast.** The tokens are chosen for readable contrast in both themes, so do not override them. Do not put `--faint` text on a `--ground` that matters; it is for hints.
+2. **Focus is visible.** The kit draws a 2 px ring in the accent itself (`--focus-ring`, never a tint) from `:focus-visible`. With the default accent it reaches 3:1 or more against `--ground`, `--side` and `--raised` in both themes (WCAG 1.4.11), and an accent too light or too dark for that is clamped to a lightness that does. For your own controls, use `outline: 2px solid var(--focus-ring)`; inside a list or a clipping box, `outline-offset: -2px`. Never write `outline: none` without a replacement, and never `box-shadow: var(--focus-ring)`: the token is a colour, not a shadow, so that line draws nothing. Forced colours (Windows contrast themes) remove shadows, which is why the kit turns every ring into a `Highlight` outline there.
+3. **Contrast.** The tokens are chosen for readable contrast in both themes, so do not override them. Do not put `--faint` text on a `--ground` that matters; it is for hints. To check a colour of your own, `contrastRatio(fg, bg)` from `@mini/kit` gives the WCAG 2.x ratio (a translucent `fg` is painted over `bg` first): 4.5:1 for text, 3:1 for icons, rings and control edges.
 4. **Not by colour alone.** Pair colour with text or an icon: a red dot also says "Failed".
 5. **Roles and live regions.** Lists are lists, tables are tables. Announce changes that happen without focus (a saved confirmation) with `aria-live="polite"`.
-6. **Targets.** Controls are at least 24 px tall (the kit's row is 28 px). Do not make small targets closer than 4 px.
-7. **Zoom and text size.** Use `rem` or the tokens, not fixed pixel heights on text containers.
-8. **Test it.** Tab through your view with no mouse; switch to dark; turn on Reduce Motion; then repeat in a narrow pane.
+6. **Targets.** Controls are at least 24 px under a mouse and 40 px under a finger; the density tokens give both ([Touch, small screens and text size](#touch-small-screens-and-text-size)). Do not make small targets closer than 4 px.
+7. **Zoom and text size.** Use the type tokens, and `min-height` rather than a fixed height on anything that holds text, so 130 % text and 200 % zoom clip nothing.
+8. **Test it.** Tab through your view with no mouse; switch to dark; turn on Reduce Motion; set Text size to Larger; then repeat in a narrow pane and with `html[data-pointer="coarse"]`.
 
 ## Checklist
 
 * Uses `@mini/kit` and tokens only, no hard-coded colours or fonts.
-* Works at 300 px and at full page, in light and dark.
-* Everything reachable and operable by keyboard.
+* Works at 300 px and at full page, in light and dark, under a finger and at 130 % text.
+* Everything reachable and operable by keyboard, with the kit's solid focus ring (or `outline: 2px solid var(--focus-ring)`) on every control.
+* Glass only on floating layers, from the material tokens; no window controls or drag regions in the view.
 * Loading, empty and error states exist.
 * Plain, short, sentence-case words; verbs on buttons.
 * No timers or animation while hidden.

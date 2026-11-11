@@ -64,7 +64,7 @@ fn widget_json(app: &InstalledApp, w: &WidgetDef) -> Value {
 /// `{widgets: [...]}` for the enabled apps visible in `ctx`, ordered by app name then manifest order.
 pub fn for_context(state: &S, ctx: &Context) -> MiniResult<Value> {
     let mut list = apps::visible_apps(state, ctx)?;
-    list.retain(|a| a.enabled);
+    list.retain(|a| a.enabled && !(ctx.org.is_some() && a.manifest.audience.as_deref() == Some("person")));
     list.sort_by_key(|a| a.manifest.name.to_lowercase());
     let mut out = Vec::new();
     for app in &list {

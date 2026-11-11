@@ -3,7 +3,7 @@
 // Not yet registered in settings/index.tsx (the developer-mode lane owns that file for now): add `about` to Section, SECTIONS,
 // NAV (group "Mini") and the View map there.
 import { useState } from "preact/hooks";
-import { Button, ErrorNote, Field, Section } from "@mini/kit";
+import { Button, ErrorNote, Field, Section, textPx } from "@mini/kit";
 import { hostUrl } from "../../api/client";
 import { status as statusSignal } from "../../state";
 import { useLoad } from "../common/hooks";
@@ -53,18 +53,18 @@ function Row({ c, texts }: { c: LicenseComponent; texts: Licenses["texts"] }) {
     <div style={{ borderTop: "1px solid var(--line, rgba(128,128,128,.18))" }} data-name={c.name}>
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}
         style={{ display: "flex", width: "100%", gap: 10, alignItems: "baseline", border: 0, background: "none", padding: "8px 0", textAlign: "left", color: "inherit", font: "inherit" }}>
-        <span style={{ flex: 1, fontWeight: 600, fontSize: 13 }}>{c.name} <span class="muted num" style={{ fontWeight: 400 }}>{c.version}</span></span>
-        {c.copyleft?.length ? <span class="muted" style={{ fontSize: 11.5 }}>source available</span> : null}
-        <span class="muted" style={{ fontSize: 12 }}>{c.declaredLicense}</span>
+        <span style={{ flex: 1, fontWeight: 600, fontSize: "var(--fs-body)" }}>{c.name} <span class="muted num" style={{ fontWeight: 400 }}>{c.version}</span></span>
+        {c.copyleft?.length ? <span class="muted" style={{ fontSize: textPx(11.5) }}>source available</span> : null}
+        <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{c.declaredLicense}</span>
       </button>
       {open && (
-        <div style={{ padding: "0 0 12px", display: "grid", gap: 8, fontSize: 12.5 }}>
+        <div style={{ padding: "0 0 12px", display: "grid", gap: 8, fontSize: textPx(12.5) }}>
           {c.copyright?.length ? <div>{c.copyright.map((l) => <div>{l}</div>)}</div> : <div class="muted">No copyright line is published for this package.</div>}
           {c.copyleft?.length && link ? <div>{c.copyleft.join(", ")} applies to this package's own files. Unmodified; its source is at <span class="mono">{link}</span>.</div> : link ? <div class="muted mono">{link}</div> : null}
           {(c.texts ?? []).map((id) => texts[id] && (
             <details>
               <summary>{texts[id].license} text</summary>
-              <pre style={{ whiteSpace: "pre-wrap", fontSize: 11.5, margin: "6px 0 0", maxHeight: 280, overflow: "auto" }}>{texts[id].text}</pre>
+              <pre style={{ whiteSpace: "pre-wrap", fontSize: textPx(11.5), margin: "6px 0 0", maxHeight: 280, overflow: "auto" }}>{texts[id].text}</pre>
             </details>
           ))}
         </div>
@@ -81,19 +81,19 @@ export function Licences({ data }: { data: Licenses }) {
     <>
       <Section title="Third-party software" sub={`${data.components.length} packages ship inside Mini. Select one for its copyright and licence text.`}>
         <Field value={q} onInput={(v) => { setQ(v); setShown(PAGE); }} placeholder="Search by name or licence" icon="search" name="licence-search" />
-        <div class="muted" style={{ fontSize: 12 }} role="status">{hits.length === data.components.length ? `${hits.length} packages` : `${hits.length} of ${data.components.length} packages`}</div>
+        <div class="muted" style={{ fontSize: "var(--fs-sm)" }} role="status">{hits.length === data.components.length ? `${hits.length} packages` : `${hits.length} of ${data.components.length} packages`}</div>
         <div>{hits.slice(0, shown).map((c) => <Row key={`${c.kind}:${c.name}@${c.version}`} c={c} texts={data.texts} />)}</div>
         {hits.length > shown && <div><Button onClick={() => setShown(shown + PAGE)}>Show more</Button></div>}
         {!hits.length && <div class="muted">No package matches "{q}".</div>}
       </Section>
       <Section title="Engine packs">
-        <div style={{ fontSize: 13 }}>{CHROMIUM_NOTICE}</div>
-        <div class="muted" style={{ fontSize: 12 }}>H.264 and AAC in Chrome for Testing are covered by Google's personal-use notice, which Mini cannot pass on.</div>
+        <div style={{ fontSize: "var(--fs-body)" }}>{CHROMIUM_NOTICE}</div>
+        <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>H.264 and AAC in Chrome for Testing are covered by Google's personal-use notice, which Mini cannot pass on.</div>
       </Section>
       <Section title="System components">
-        <div style={{ fontSize: 13 }}>{SYSTEM_NOTE}</div>
+        <div style={{ fontSize: "var(--fs-body)" }}>{SYSTEM_NOTE}</div>
         {data.notBundled.map((n) => (
-          <div style={{ fontSize: 12.5 }}><b>{n.name}</b> <span class="muted">({n.license}, {n.where})</span><div class="muted">{n.how}</div></div>
+          <div style={{ fontSize: textPx(12.5) }}><b>{n.name}</b> <span class="muted">({n.license}, {n.where})</span><div class="muted">{n.how}</div></div>
         ))}
       </Section>
     </>
@@ -116,7 +116,7 @@ export function About() {
           <Button onClick={() => setShow(show === "license" ? undefined : "license")}>{show === "license" ? "Hide licence" : "Show licence"}</Button>
           <Button onClick={() => setShow(show === "notice" ? undefined : "notice")}>{show === "notice" ? "Hide notice" : "Show notice"}</Button>
         </div>
-        {d && show && <pre style={{ whiteSpace: "pre-wrap", fontSize: 11.5, margin: 0, maxHeight: 360, overflow: "auto" }} data-name={show}>{show === "license" ? d.license : d.notice}</pre>}
+        {d && show && <pre style={{ whiteSpace: "pre-wrap", fontSize: textPx(11.5), margin: 0, maxHeight: 360, overflow: "auto" }} data-name={show}>{show === "license" ? d.license : d.notice}</pre>}
       </Section>
       {notices.loading && !d ? <Loading rows={4} /> : null}
       <ErrorNote error={notices.error} />

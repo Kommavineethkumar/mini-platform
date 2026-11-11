@@ -2,7 +2,7 @@
 // attention (a request waiting, an app's alert, a long task that finished). Off by default; the first time it is turned on the
 // system may ask for permission. The words and decisions are in state/notificationsLogic.ts; the host decides what is true.
 import { useEffect } from "preact/hooks";
-import { Button, ErrorNote, Locked, Section, SettingRow, Toggle } from "@mini/kit";
+import { Button, ErrorNote, Locked, Section, SettingRow, Toggle, textPx } from "@mini/kit";
 import { api } from "../../api/client";
 import { apps, eventTaps } from "../../state/store";
 import { APPS_KEY, DETAILS_KEY, DND_MIRROR_KEY, ENABLED_KEY, NOT_DESKTOP, ORG_DETAILS_LOCKED, WHAT_IS_SENT, appRows, appsPatch, notificationsOf, patchFor, platformLine } from "../../state/notificationsLogic";
@@ -50,15 +50,15 @@ export function Notifications(props: PageProps) {
         <SettingRow title="Follow Do Not Disturb"
           sub={info?.dndMirror ? `On. While Mini's Do Not Disturb is on${info.miniDnd ? " (it is on now)" : ""}, only urgent things come through. Your computer's own Do Not Disturb is always respected.` : "Off. Mini's Do Not Disturb does not hold back notifications. Your computer's own Do Not Disturb still does."}
           control={<Toggle label="Follow Do Not Disturb" on={!!info?.dndMirror} disabled={!info || off || act.busy} onChange={(on) => void save(patchFor(DND_MIRROR_KEY, on))} />} />
-        {line && <div style={{ padding: "10px 0 6px", fontSize: 12.5, color: line.tone === "warn" ? "var(--danger, #c0392b)" : undefined }} class={line.tone === "muted" ? "muted" : undefined}>{line.text}</div>}
-        <div class="muted" style={{ padding: "6px 0 14px", fontSize: 12.5 }}>{WHAT_IS_SENT}</div>
+        {line && <div style={{ padding: "10px 0 6px", fontSize: textPx(12.5), color: line.tone === "warn" ? "var(--danger, #c0392b)" : undefined }} class={line.tone === "muted" ? "muted" : undefined}>{line.text}</div>}
+        <div class="muted" style={{ padding: "6px 0 14px", fontSize: textPx(12.5) }}>{WHAT_IS_SENT}</div>
         {info?.supported && info.enabled && (
           <div style={{ padding: "0 0 14px" }}><Button onClick={() => void test()} disabled={act.busy}>Send a test notification</Button></div>
         )}
       </div>
       {info?.supported && rows.length > 0 && (
         <div class="card" style={{ padding: "2px 16px", marginTop: 14 }}>
-          <div class="muted" style={{ padding: "12px 0 4px", fontSize: 12.5 }}>Per app. Mini's own apps are on; other apps stay off until you allow them. Requests from any app are always included.</div>
+          <div class="muted" style={{ padding: "12px 0 4px", fontSize: textPx(12.5) }}>Per app. Mini's own apps are on; other apps stay off until you allow them. Requests from any app are always included.</div>
           {rows.map((r, i) => (
             <SettingRow key={r.appId} first={i === 0} title={r.name}
               sub={r.enabled ? (r.details ? "Notifies, with details" : "Notifies, short line only") : "Off"}

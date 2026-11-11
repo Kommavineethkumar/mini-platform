@@ -1,0 +1,108 @@
+import { describe, expect, it, vi } from "vitest";
+import { makeHandlers, type SessionLike, type Ui } from "../src/handlers";
+import type { DocState } from "../src/session";
+import { buildOutline } from "../src/reading/queries";
+import { fixtureModel } from "./pdf-node";
+import type { ReadingModel } from "../src/reading/model";
+
+function fake(model: ReadingModel | null, over: Partial<DocState> = {}) {
+  const state: DocState = { status: "ready", path: "papers/x.pdf", name: "x.pdf", title: "X Paper", author: "A. Author", pages: model?.pages.length ?? 1, page: 1, model, preview: null, transfer: "whole", extracted: 1, textless: !model, outline: buildOutline(model), error: "", passwordRetry: false, generation: 1, ...over };
+  const calls: unknown[] = [];
+  const session: SessionLike = {
+    state, gotoSeq: 0,
+    openPath: vi.fn(async (p: unknown, page?: number) => { calls.push(["open", p, page]); state.path = String(p); state.status = "ready"; return state; }),
+    ensureModel: async () => state.model,
+    goto: (n: number) => { state.page = n; calls.push(["goto", n]); },
+  };
+  const ui: Ui = { pickFile: vi.fn(), focusFind: vi.fn(), toggleReflow: vi.fn(), selectionText: () => "chosen words", gotoBlock: vi.fn(() => true), view: () => "reflow", mode: () => "dark" };
+  return { session, ui, state, calls, h: makeHandlers(session, ui) };
+}
+
+describe("agent actions on a real PDF", async () => {
+  const { model } = await fixtureModel("two-column-fixture.pdf");
+  const structured = (await fixtureModel("structured-fixture.pdf")).model!;
+
+  it("reader.text.v1 returns the page text in reading order with metadata", async () => {
+    const { h } = fake(model);
+    const r = await h["reader.text.v1"]({});
+    expect(r).toMatchObject({ path: "papers/x.pdf", title: "X Paper", pageCount: 1, totalPages: 1, truncated: false });
+    expect(r.pages[0]!.text.indexOf("Left column sentence 8")).toBeLessThan(r.pages[0]!.text.indexOf("Right column sentence 1"));
+  });
+
+  it("reader.search.v1 returns block ids the agent can pass to reader.goto.v1", async () => {
+    const { h, calls, ui } = fake(structured);
+    const r = await h["reader.search.v1"]({ query: "monospace" });
+    expect(r.total).toBeGreaterThan(0);
+    const hit = r.hits[0]!;
+    expect(hit.blockType).toBe("table");
+    const g = await h["reader.goto.v1"]({ blockId: hit.blockId });
+    expect(g.page).toBe(1);
+    expect(calls).toContainEqual(["goto", 1]);
+    expect(ui.gotoBlock).toHaveBeenCalledWith(hit.blockId);
+  });
+
+  it("reader.cite.v1 builds a citation and a deep link back to the page", async () => {
+    const { h } = fake(structured);
+    const c = await h["reader.cite.v1"]({ page: 1, quote: "E = mc^2" });
+    expect(c.text).toBe("[X Paper, p. 1] “E = mc^2”");
+    expect(c.open).toEqual({ app: "dev.mini.reader", view: "main", params: { path: "papers/x.pdf", page: 1 } });
+  });
+
+  it("reader.selection.v1 gives the page text and the person's selection", async () => {
+    const { h } = fake(structured);
+    const r = await h["reader.selection.v1"]({});
+    expect(r).toMatchObject({ page: 1, selection: "chosen words", view: "reflow" });
+    expect(r.pageText).toContain("Structured Reflow Fixture");
+  });
+
+  it("reader.info.v1 and reader.outline.v1 describe the document", async () => {
+    const { h } = fake(structured);
+    const info = await h["reader.info.v1"]({});
+    expect(info).toMatchObject({ title: "X Paper", author: "A. Author", hasText: true, mode: "dark", textlessReason: null, chapter: "Structured Reflow Fixture" });
+    const outline = await h["reader.outline.v1"]({});
+    expect(outline.source).toBe("inferred");
+    expect(outline.entries[0]).toMatchObject({ title: "Structured Reflow Fixture", page: 1 });
+  });
+
+  it("answers with the title as it is when the answer is made, not as it was before waiting for the text", async () => {
+    const f = fake(structured, { title: "x" });
+    f.session.ensureModel = async () => { f.state.title = "Structured Reflow Fixture"; return structured; }; // the title becomes known while waiting
+    expect((await f.h["reader.open.v1"]({})).title).toBe("Structured Reflow Fixture");
+  });
+
+  it("opens the named PDF first when it is not the open one, and rejects non-PDF or escaping paths", async () => {
+    const { h, calls } = fake(structured);
+    await h["reader.info.v1"]({ path: "other/y.pdf" });
+    expect(calls[0]).toEqual(["open", "other/y.pdf", undefined]);
+    await expect(h["reader.text.v1"]({ path: "notes.txt" })).rejects.toThrow(/not a PDF/);
+    await expect(h["reader.text.v1"]({ path: "../secret.pdf" })).rejects.toThrow(/leaves the active workspace/);
+    await expect(h["reader.text.v1"]({ path: "/etc/passwd.pdf" })).rejects.toThrow(/inside the active workspace/);
+    await expect(h["reader.text.v1"]({ path: ".ssh/key.pdf" })).rejects.toThrow(/Credential/);
+  });
+
+  it("explains a scanned PDF instead of returning empty text", async () => {
+    const { h } = fake(null);
+    await expect(h["reader.text.v1"]({})).rejects.toThrow(/no selectable text/);
+    const info = await h["reader.info.v1"]({});
+    expect(info).toMatchObject({ hasText: false, textlessReason: "scanned-or-image-only" });
+  });
+
+  it("reports password and error states in words an agent can act on", async () => {
+    await expect(fake(null, { status: "password" }).h["reader.text.v1"]({})).rejects.toThrow(/password/);
+    await expect(fake(null, { status: "error", error: "broken file" }).h["reader.info.v1"]({})).rejects.toThrow(/broken file/);
+    await expect(fake(null, { status: "idle", path: "" }).h["reader.info.v1"]({})).rejects.toThrow(/No PDF is open/);
+  });
+
+  it("validates input", async () => {
+    const { h } = fake(structured);
+    await expect(h["reader.search.v1"]({ query: "  " })).rejects.toThrow(/word or phrase/);
+    await expect(h["reader.goto.v1"]({})).rejects.toThrow(/page.*blockId/);
+    await expect(h["reader.goto.v1"]({ blockId: "nope" })).rejects.toThrow(/not in this PDF/);
+  });
+
+  it("the topbar actions drive the view", async () => {
+    const { h, ui } = fake(structured);
+    await h["reader.open.picker.v1"](); await h["reader.find.open.v1"](); await h["reader.reflow.toggle.v1"]();
+    expect(ui.pickFile).toHaveBeenCalled(); expect(ui.focusFind).toHaveBeenCalled(); expect(ui.toggleReflow).toHaveBeenCalled();
+  });
+});

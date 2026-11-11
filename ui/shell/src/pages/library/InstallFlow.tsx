@@ -1,7 +1,7 @@
 // Install flow: pick a scope, call api.install, show the review (L2) when permissions need consent, confirm.
 import { useEffect, useState } from "preact/hooks";
 import type { CapabilityRequest, ContextsTree, InstalledApp, Scope } from "@mini/types";
-import { Badge, Button, Checkbox, Dialog, ErrorNote, Icon, Pill, Radio } from "@mini/kit";
+import { Badge, Button, Checkbox, Dialog, ErrorNote, Icon, Pill, Radio, textPx } from "@mini/kit";
 import { api, type ExistingApp, type InstallReview } from "../../api/client";
 import { capabilityInfo } from "../common/capabilities";
 import { useAction } from "../common/hooks";
@@ -80,7 +80,7 @@ export function InstallFlow(props: {
         {fixed ? act.error && <Button kind="primary" onClick={() => start()}>Try again</Button>
           : <Button kind="primary" onClick={() => start()} disabled={act.busy}>{act.busy ? "Checking..." : "Continue"}</Button>}
       </>}>
-      {fixed && !act.error && <div class="muted" style={{ fontSize: 13 }}>Checking what changed in this version...</div>}
+      {fixed && !act.error && <div class="muted" style={{ fontSize: "var(--fs-body)" }}>Checking what changed in this version...</div>}
       {!fixed && (
         <div role="radiogroup" aria-label="Install for" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           {opts.map((o) => (
@@ -99,10 +99,10 @@ export function InstallFlow(props: {
 function TakenNote({ existing, name }: { existing: ExistingApp; name: string }) {
   return (
     <>
-      <div style={{ fontSize: 13.5 }}>
+      <div style={{ fontSize: textPx(13.5) }}>
         You already have <b>{existingText(existing)}</b>. {name} uses the same app id but comes from someone else, so Mini did not install it over the top.
       </div>
-      <div role="alert" style={{ borderRadius: 10, background: "var(--danger-wash)", color: "var(--danger-ink)", padding: "10px 12px", fontSize: 12.5, display: "flex", flexDirection: "column", gap: 4 }}>
+      <div role="alert" style={{ borderRadius: 10, background: "var(--danger-wash)", color: "var(--danger-ink)", padding: "10px 12px", fontSize: textPx(12.5), display: "flex", flexDirection: "column", gap: 4 }}>
         <b>Replacing removes {existing.name} and cannot be undone.</b>
         <span>You lose:</span>
         <ul style={{ margin: 0, paddingLeft: 18 }}>{REPLACE_LOSSES.map((t) => <li key={t}>{t}</li>)}</ul>
@@ -122,16 +122,16 @@ export function PermissionLines({ lines, onToggle }: { lines: ReviewLine[]; onTo
           <div style={{ display: "flex", gap: 10, padding: "10px 0", borderTop: i ? "1px solid var(--hair)" : "1px solid var(--hair)" }}>
             <span style={{ color: info.sensitive ? "var(--warn-ink)" : "var(--muted)", paddingTop: 1 }}><Icon name={info.sensitive ? "warn" : "shield"} size={14} /></span>
             <div style={{ flex: 1, minWidth: 0 }}>
-              <div class="mono" style={{ fontSize: 12.5, fontWeight: 600 }}>{l.id}</div>
-              <div style={{ fontSize: 12.5 }}>{info.sentence}</div>
-              {l.reason && <div class="muted" style={{ fontSize: 12 }}>Why: {l.reason}</div>}
-              {l.perUse && <div class="muted" style={{ fontSize: 12 }}>Allowing this only lets the app ask. You decide each time.</div>}
+              <div class="mono" style={{ fontSize: textPx(12.5), fontWeight: 600 }}>{l.id}</div>
+              <div style={{ fontSize: textPx(12.5) }}>{info.sentence}</div>
+              {l.reason && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Why: {l.reason}</div>}
+              {l.perUse && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Allowing this only lets the app ask. You decide each time.</div>}
             </div>
             {l.perUse && <span style={{ flex: "none", alignSelf: "flex-start" }}><Pill>Asks each time</Pill></span>}
             {l.isNew && <Badge kind="warn">New</Badge>}
             {l.autoGranted
               ? <span style={{ flex: "none", alignSelf: "flex-start" }}><Pill>Automatic</Pill></span>
-              : onToggle && <Checkbox checked={l.accepted} onChange={(v) => onToggle(l.id, v)} label={<span class="muted" style={{ fontSize: 12 }}>{l.accepted ? "Allow" : "Off"}</span>} />}
+              : onToggle && <Checkbox checked={l.accepted} onChange={(v) => onToggle(l.id, v)} label={<span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{l.accepted ? "Allow" : "Off"}</span>} />}
           </div>
         );
       })}
@@ -154,13 +154,13 @@ export function ReviewDialog(props: {
   return (
     <Dialog title={replaces ? `Replace ${replaces.name}` : props.updating ? "Review update" : "Review install"} sub={props.updating && hasNew ? "New permissions are marked. Nothing changes until you accept." : "Nothing changes until you accept."} width={600} onClose={props.onClose}
       footer={<>
-        <span class="muted" style={{ marginRight: "auto", fontSize: 12 }}>Installs for {scopeLabel(scope, props.tree)}</span>
+        <span class="muted" style={{ marginRight: "auto", fontSize: "var(--fs-sm)" }}>Installs for {scopeLabel(scope, props.tree)}</span>
         <Button onClick={props.onClose} disabled={props.busy}>Not now</Button>
         {props.updating && hasNew && <Button onClick={() => props.onConfirm(newOff)} disabled={props.busy}>Update without new permission</Button>}
         <Button kind={replaces ? "danger" : "primary"} onClick={() => props.onConfirm(lines)} disabled={props.busy}>{props.busy ? "Working..." : replaces ? "Replace and install" : props.updating ? "Update and allow" : n ? "Install and allow" : "Install"}</Button>
       </>}>
       {(replaces || review.warning) && (
-        <div role="alert" data-testid="replace-warning" style={{ borderRadius: 10, background: "var(--danger-wash)", color: "var(--danger-ink)", padding: "10px 12px", fontSize: 12.5, display: "flex", flexDirection: "column", gap: 4 }}>
+        <div role="alert" data-testid="replace-warning" style={{ borderRadius: 10, background: "var(--danger-wash)", color: "var(--danger-ink)", padding: "10px 12px", fontSize: textPx(12.5), display: "flex", flexDirection: "column", gap: 4 }}>
           <b>{replaces ? `This replaces ${existingText(replaces)}.` : "Read this first."}</b>
           {review.warning && <span>{review.warning}</span>}
           {replaces && <span>You lose: {REPLACE_LOSSES.map((t) => t.charAt(0).toLowerCase() + t.slice(1)).join(", ")}.</span>}
@@ -169,18 +169,18 @@ export function ReviewDialog(props: {
       <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
         <AppIcon icon={target.icon} appId={target.appId ?? review.app.id} name={review.app.name} category={target.category} size={44} />
         <div style={{ flex: 1 }}>
-          <div style={{ fontSize: 15, fontWeight: 650 }}>{review.app.name} {review.app.version}</div>
-          <div class="muted" style={{ fontSize: 12.5 }}>{review.app.publisher}{props.updating && target.updating ? ` · updating from ${target.updating.version}` : ""}</div>
+          <div style={{ fontSize: "var(--fs-lead)", fontWeight: 650 }}>{review.app.name} {review.app.version}</div>
+          <div class="muted" style={{ fontSize: textPx(12.5) }}>{review.app.publisher}{props.updating && target.updating ? ` · updating from ${target.updating.version}` : ""}</div>
         </div>
       </div>
       <div>
         <div class="cap">Permissions</div>
-        {lines.length ? <PermissionLines lines={lines} onToggle={toggle} /> : <div class="muted" style={{ padding: "10px 0", fontSize: 12.5 }}>It asks for no permissions.</div>}
+        {lines.length ? <PermissionLines lines={lines} onToggle={toggle} /> : <div class="muted" style={{ padding: "10px 0", fontSize: textPx(12.5) }}>It asks for no permissions.</div>}
       </div>
       {review.background && (
         <div data-testid="background-review">
           <div class="cap">Works in the background</div>
-          <ul style={{ margin: "6px 0 0", paddingLeft: 18, fontSize: 12.5, display: "flex", flexDirection: "column", gap: 3 }}>
+          <ul style={{ margin: "6px 0 0", paddingLeft: 18, fontSize: textPx(12.5), display: "flex", flexDirection: "column", gap: 3 }}>
             {review.background.lines.map((l) => <li key={l}>{l}</li>)}
           </ul>
         </div>

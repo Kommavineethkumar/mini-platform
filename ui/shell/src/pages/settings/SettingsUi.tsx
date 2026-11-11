@@ -1,6 +1,6 @@
 import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
-import { IconButton, MenuItem, Popover } from "@mini/kit";
+import { IconButton, MenuItem, Popover, textPx } from "@mini/kit";
 
 /** Page head used by every settings section: title, one line of help, optional actions. */
 export function SectionHead({ title, sub, right }: { title: string; sub?: string; right?: ComponentChildren }) {
@@ -8,7 +8,7 @@ export function SectionHead({ title, sub, right }: { title: string; sub?: string
     <div style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
       <div style={{ flex: 1, minWidth: 0 }}>
         <h1 class="t-head" style={{ margin: 0 }}>{title}</h1>
-        {sub && <div class="muted" style={{ fontSize: 12.5, marginTop: 2 }}>{sub}</div>}
+        {sub && <div class="muted" style={{ fontSize: textPx(12.5), marginTop: 2 }}>{sub}</div>}
       </div>
       {right}
     </div>
@@ -37,8 +37,8 @@ export function Choice({ selected, onClick, title, sub, lead, name }: { selected
       style={{ display: "flex", gap: 10, alignItems: "flex-start", textAlign: "left", padding: "12px 14px", border: 0, borderRadius: 12, background: "var(--raised)", boxShadow: selected ? "0 0 0 1.5px var(--sys-accent), var(--card-shadow)" : "var(--card-shadow)", width: "100%", transition: "box-shadow var(--dur-fast) var(--ease)" }}>
       {lead}
       <span style={{ flex: 1, minWidth: 0 }}>
-        <span style={{ display: "block", fontSize: 13.5, fontWeight: 600 }}>{title}</span>
-        {sub && <span class="muted" style={{ display: "block", fontSize: 12, marginTop: 2 }}>{sub}</span>}
+        <span style={{ display: "block", fontSize: textPx(13.5), fontWeight: 600 }}>{title}</span>
+        {sub && <span class="muted" style={{ display: "block", fontSize: "var(--fs-sm)", marginTop: 2 }}>{sub}</span>}
       </span>
       <span aria-hidden="true" style={{ width: 16, height: 16, flex: "none", borderRadius: "50%", marginTop: 2, boxShadow: `inset 0 0 0 ${selected ? "5px var(--accent)" : "1.5px var(--hair3)"}`, transition: "box-shadow var(--dur-base) var(--ease)" }} />
     </button>
