@@ -64,7 +64,7 @@ On a phone or tablet the host runs **in-process**, as it does in the desktop bin
 | `mini-contract` | As is | No I/O. Compiles for `aarch64-apple-ios`, `aarch64-linux-android`, `x86_64` simulators. |
 | `mini-store` | As is | SQLite (bundled, WAL) in the app's sandbox: `Application Support/Mini` (iOS) and `filesDir/mini` (Android). Excluded from iCloud backup by default; the person can opt in. |
 | `mini-seal` | As is, key from the OS | The data-protection key is wrapped by the Secure Enclave (iOS, `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`) or by Android Keystore (StrongBox when present). Unlock can use biometrics through the native shell, which hands an unwrap token to `mini-seal`. |
-| `mini-caps` | Feature-gated subset | `storage.kv`, `net.fetch`, `vault`, `model`, `notify` and a scoped `host.fs` (app container plus files the person picks). Without `host.pty` and `host.process` (§ 5). Build with `--no-default-features --features mobile`. |
+| `mini-caps` | Feature-gated subset | `storage.kv`, `storage.person`, `net.fetch`, `vault`, `model`, `notify` and a scoped `host.fs` (app container plus files the person picks). `storage.person` is local and sealed like every kv value, so it works on a phone as on a desktop, with the same organisation-context rule (D19: `aboutMe: true`, read by no portal endpoint). Without `host.pty` and `host.process` (§ 5). Build with `--no-default-features --features mobile`. |
 | `mini-runtime` | As is | QuickJS is an interpreter: no JIT, no writable executable pages. That is allowed on iOS (App Store rule 2.5.2 covers code that is not downloaded; app workers are data run by a bundled interpreter, the same as JS in a webview) and on Android. Worker memory is capped at 32 MB per app on phones. |
 | `mini-host` | As is, smaller listener | Same HTTP API and WebSocket events. On mobile it listens only on loopback, or behind a custom URL scheme (3.3). |
 | `mini-portal`, `mini-mcp`, `mini-desktop` | Not built | Portals are remote servers. MCP on a phone is reached through pairing (§ 5.3). Tao and WRY are replaced by the native host shell. |
@@ -77,7 +77,7 @@ There is **no `tao` and no multi-window**. The desktop's pop-out windows (`PopWi
 * **Child webviews.** `host.webview` works as on desktop. The shell reports the iframe's rectangle and the native side places a child webview over it. On Android the child is a sibling `WebView` in a `FrameLayout` above the shell webview. Occlusion uses `WKWebView.takeSnapshot` or `View.drawToBitmap`.
 * **Lifecycle.** On background, the host flushes SQLite, pauses worker timers and closes idle PTY proxies (§ 5). Scheduled services run only through `BGTaskScheduler` or `WorkManager` and are best-effort. The shell gets `visibility` events (CONTRACT § 5) so apps can pause.
 * **Memory pressure.** The frame LRU (`state/frameLru.ts`) drops hidden app frames first, then Browser child webviews behind a snapshot. The host drops worker contexts that are idle for more than 60 s.
-* **OS integration.** Share-sheet target ("Send to Mini" becomes an intent, CONTRACT intents), deep links `mini://open?app=…&view=…`, notifications through `notify`, and the vault fills through the OS password autofill extension where the platform allows.
+* **OS integration.** Share-sheet target ("Send to Mini" becomes an intent, CONTRACT intents), deep links `mini://open?app=…&view=…`, notifications through `notify`, and the vault fills through the OS password autofill extension where the platform allows. A file opened from the system (iOS "Open in", the Files app, an Android `ACTION_VIEW`) becomes the standard `open.file {path, mime?, page?}` intent (D36, RD1): the host first grants the file to the scoped `host.fs` (a security-scoped bookmark or a SAF document), and the chooser offers only handlers whose `types` and `extensions` fit it, as on a desktop. Large files are read in ranges (RD2), so a phone never loads a whole book to open it.
 
 ### 3.3 Transport between shell and host
 
@@ -104,30 +104,34 @@ The shell picks a layout from the window's width, not from the device type. An i
 
 ### 4.2 Adaptive density tokens (`@mini/kit`)
 
-These are proposed for the kit lane (this lane does not change `ui/kit`). Density follows the **pointer**, not the width, so a laptop with a touchscreen stays dense under the mouse:
+Shipped: the kit's tokens by Lane 2, the shell's adoption as NU4 (strategy document § 9.2). Density follows the **pointer**, not the width, so a laptop with a touchscreen stays dense under the mouse. `html[data-pointer]` is the switch a host can force: the kit's `platform.ts` writes it from the same media query, and when it is set it wins (it replaces the `data-density="touch"` this section first proposed).
 
 ```css
-:root { --hit: 28px; --row: 28px; --gap-row: 2px; --fs-body: 13px; }
+:root { --hit: 28px; --hit-sm: 24px; --icon-hit: 26px; --row: 28px; --field-h: 30px; --menu-row: 24px; --seg-h: 24px; --field-fs: var(--fs-body); }
 @media (pointer: coarse) {
-  :root { --hit: 44px; --row: 44px; --gap-row: 4px; --fs-body: 15px; }
+  :root:not([data-pointer="fine"]) { --hit: 44px; --hit-sm: 40px; --icon-hit: 40px; --row: 40px; --field-h: 44px; --menu-row: 40px; --seg-h: 40px; --field-fs: max(16px, var(--fs-body)); }
 }
-:root[data-density="touch"] { /* forced by the host or Settings › General */ --hit: 44px; --row: 44px; --fs-body: 15px; }
+:root[data-pointer="coarse"] { /* the same values: a host, or a test, chooses touch density */ }
 ```
 
-* Every interactive kit part sizes its hit area with `min-height: var(--hit)` and, for icon buttons, `min-width: var(--hit)`. The visual glyph stays 15–16 px, and padding grows to fill the area.
-* Sidebar rows (`.sb-item`, now 32 px) use `var(--row)`. Drag-to-reorder on touch starts with a **long press (350 ms)** and gives haptic feedback through the host (`navigator.vibrate` on Android, `UIImpactFeedbackGenerator` on iOS through a bridge message). Plain swipes keep scrolling. Alt+↑/↓ stays the keyboard path, and an iPad with a keyboard gets it too.
-* Hover-only controls (`.sb-hov`) are always visible under `pointer: coarse`, or move into a long-press menu.
+* Every interactive kit part sizes its target with the tokens as a `min-height` (a button's `min-width` too, so a short label is a full target). Glyphs keep their size; padding grows to fill the area. Body text does not grow with the pointer: text size is its own setting (§ 4.4).
+* Shell parts read the tokens with their design size as the floor: sidebar rows (`.sb-item`) are `min-height: max(32px, var(--row))`, 32 px under a mouse and 40 under a finger; the top band's island grows from 30 to 44 px and stays centred in the 48 px band; pane headers go from 36 to 44 px with 24 to 40 px buttons. No shell CSS has a pointer media query of its own (`ui/shell/src/frame/density.ui.test.ts` works the sizes out under both densities; `density.browser.mjs` measures them in Chrome, including a touch phone).
+* Drag-to-reorder on touch starts with a **long press (350 ms)** and gives haptic feedback through the host (`navigator.vibrate` on Android, `UIImpactFeedbackGenerator` on iOS through a bridge message). Plain swipes keep scrolling. Alt+↑/↓ stays the keyboard path, and an iPad with a keyboard gets it too. (Not built: NU6, NU10.)
+* Hover-only controls (`.sb-hov`) are always visible under `pointer: coarse`, or move into a long-press menu. (Not built: the sidebar's close buttons are still hover-only; the row's context menu has the same commands. The 14 px disclosure button needs a touch gutter, a design decision for NU6.)
 * Motion keeps the same rules: transform and opacity only, `prefers-reduced-motion` / `data-motion="reduced"` turn movement into fades, and the sheet switcher's card physics falls back to a cross-fade.
 
 ### 4.3 Safe areas and the virtual keyboard
 
-* The shell sets `viewport-fit=cover`. Chrome uses `env(safe-area-inset-*)`: the top band pads `inset-top`, the bottom bar pads `inset-bottom`, and the landscape sidebar pads `inset-left`.
-* **Keyboard.** Use the VirtualKeyboard API where it exists (`navigator.virtualKeyboard.overlaysContent = true`, then `env(keyboard-inset-height)`). Otherwise use `visualViewport` resize events, which the shell turns into a `--kb` custom property. The palette, dialogs and the bottom bar sit above `--kb`, and the focused field is scrolled into view with `scrollIntoView({ block: "nearest" })`. Apps get the inset in `viewport` events so a terminal or editor can resize its rows.
+Shipped as NU5 (strategy document § 9.2), except the bottom bar (NU6) and the apps' `viewport` events.
+
+* The shell sets `viewport-fit=cover`. Chrome uses `env(safe-area-inset-*)` through the kit's `--safe-*` tokens: the top band pads `inset-top`, the sidebar pads `inset-top`, `inset-bottom` and `inset-left` (and grows by the left inset, so a landscape rail keeps its width), the panes, the slide-over sheet, the palette, the launcher, the lightbox and first run keep clear of all four, and the bottom bar will pad `inset-bottom`.
+* **Heights.** Full-height surfaces use the kit's `--dvh` (1 % of the dynamic viewport, `1vh` on an engine without `dvh`, so no declaration is ever dropped there) instead of `vh`, which phones measure with their toolbars hidden.
+* **Keyboard.** The shell turns `visualViewport` resize and scroll events into `--kb` (the keyboard's height over the page) and `--vvh` (the height left visible) on `<html>` (`ui/shell/src/frame/viewport.ts`); a pinch zoom reports no keyboard. `--kb` falls back to `env(keyboard-inset-height)` where a host lets the keyboard overlay the page (the VirtualKeyboard API's `overlaysContent`), which Mini does not turn on. `--bottom-inset` is whichever of the home indicator and the keyboard is taller: the palette, the launcher, dialogs, side and bottom sheets and toasts end 8 to 12 px above it, menus fit inside `--vvh`, and the focused field is scrolled into view with `scrollIntoView({ block: "nearest" })` when the keyboard comes up. Apps will get the inset in `viewport` events so a terminal or editor can resize its rows (not built: it needs a `BridgeMessage` and a CONTRACT § 5 entry).
 * ⌘K stays: a hardware keyboard sends it as on desktop. On touch, the search button in the top band and a two-finger swipe down open the palette. The palette becomes a full-height sheet under 640 px, keeps its combobox and listbox semantics (Z1) and shows 44 px options.
 
 ### 4.4 Accessibility on mobile
 
-VoiceOver and TalkBack read the same ARIA the desktop does. Sidebar reorder announces through the sidebar's polite live region. A screen-reader person reorders with the rotor's actions ("Move up", "Move down"), which the native host exposes as `accessibilityCustomActions` that send the same `sidebar.move` command. Dynamic Type and Android font scale map to `--fs-body` (13–19 px, clamped), and rows grow with the text.
+VoiceOver and TalkBack read the same ARIA the desktop does. Sidebar reorder announces through the sidebar's polite live region. A screen-reader person reorders with the rotor's actions ("Move up", "Move down"), which the native host exposes as `accessibilityCustomActions` that send the same `sidebar.move` command. Dynamic Type and Android font scale map to `--text-scale` (NU8): the host writes it on `<html>` from the OS size, clamped to 1–1.46 (a 13–19 px body), until the person picks a size in Settings › General › Text size, which then wins on that device. Every type token is a multiple of it, text controls have minimum heights rather than fixed ones, and rows grow with the text. (Shipped: the variable, the type tokens, the setting and the minimum heights; not built: the host side, and app frames following the size, which needs a `BridgeMessage`.)
 
 ## 5. Capability degradation and remote host pairing
 
@@ -141,7 +145,8 @@ iOS forbids spawning processes and PTYs in third-party apps, and Android sandbox
 | `host.process` | Not available | Bundled, allow-listed tools only (none by default) | Same |
 | `host.fs` | App container plus files the person picks (UIDocumentPicker, security-scoped bookmarks) | App storage plus SAF documents | Granted with narrower roots; the review says so |
 | `host.webview` | Yes | Yes | Granted |
-| `net.fetch`, `storage.kv`, `vault`, `model`, `notify` | Yes | Yes | Granted (a local model only if a small one fits; otherwise providers) |
+| `net.fetch`, `storage.kv`, `storage.person`, `vault`, `model`, `notify` | Yes | Yes | Granted (a local model only if a small one fits; otherwise providers). `storage.person` keeps its rules: local, sealed, readable in every context, written from an organisation context only with `aboutMe: true` |
+| `open.file` intent | Yes ("Open in", Files) | Yes (`ACTION_VIEW`, SAF) | Handled: the picked file is granted to the scoped `host.fs` first, then offered to handlers that declare its type (RD1) |
 
 The contract gets one additive field. `GET /api/v1/capabilities` (HOST_API) lists each capability with `{ available: boolean, reason?: "platform" | "policy" | "paired", via?: hostId }`. The install review shows "Needs a computer for Terminal sessions" instead of a permission the device cannot honour. An app that *requires* `host.pty` installs as **remote-only** (§ 5.2), or the review says it cannot run here.
 
@@ -168,7 +173,7 @@ A phone can **pair** with a desktop running `mini` or `mini serve`, or with an o
 | --- | --- | --- |
 | M0 | `mini-caps` `mobile` feature; `mini-host` without `mini-desktop`; uniffi C ABI `mini_core_start/stop/handle_request` | `cargo build --target aarch64-apple-ios` and `aarch64-linux-android` in CI; contract golden tests unchanged |
 | M1 | iOS and Android host shells with one webview, loopback transport | The shell boots on a simulator or emulator; `tools/shell-shots.mjs` gains phone (390×844) and tablet (820×1180) sizes |
-| M2 | Breakpoints, bottom bar, sheet switcher, safe areas, keyboard inset | `tools/ui-audit.mjs` target-size check at 44 px under `pointer: coarse`; no horizontal scroll at 320 px |
+| M2 | Breakpoints, bottom bar, sheet switcher, safe areas, keyboard inset (safe areas and the inset are done: NU5) | `tools/ui-audit.mjs` target-size check at 44 px under `pointer: coarse`; no horizontal scroll at 320 px. Until then `ui/shell/src/frame/density.browser.mjs` checks 40 px targets on a 390 × 844 touch phone, the notch, the home indicator and the keyboard against the real CSS |
 | M3 | Capability availability field, install-review copy, hide-don't-break in palette and sidebar | Unit tests for availability filtering; a review fixture for a `host.pty` app on mobile |
 | M4 | Pairing (QR, Noise XX, device grants, relay), PTY streaming, approvals on both devices | E2E: phone pairs, runs `terminal.run.v1` on the desktop, the approval appears on both, revoke cuts the session |
 | M5 | Scheme transport, Keychain and Keystore `mini-seal` keys, biometric unlock, OS autofill | Sealed store unreadable after key revoke; scheme host passes the HOST_API conformance suite |

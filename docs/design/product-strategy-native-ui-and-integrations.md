@@ -316,9 +316,10 @@ Each idea is placed on the ladder of § 1.1. They are candidates; validate each 
 | --- | --- | --- |
 | Reference | Raw values: greys, accents, the type scale, radii | `tokens.css` |
 | Semantic | `--ink`, `--muted`, `--hair*`, `--sel`, `--focus-ring`, meaning colours, materials, reading tokens | `tokens.css` |
-| Density | Hit sizes and rows by pointer: `--hit`, `--icon-hit`, `--row`, `--menu-row`, `--field-h` (fine pointer 24-30 px, coarse 40-48 px) | Lane 2 is adding these; the shell's sidebar rows and top band should adopt them next (NU4) |
+| Density | Hit sizes and rows by pointer: `--hit`, `--icon-hit`, `--row`, `--menu-row`, `--field-h`, `--seg-h`, `--field-fs` (fine pointer 24-30 px, coarse 40-48 px; `(pointer: coarse)` or `html[data-pointer="coarse"]`) | Lane 2 added these; the shell adopted them (NU4, § 9.2) |
+| Viewport | `--safe-*`, `--dvh`, `--vvh`, `--kb`, `--bottom-inset` | Kit tokens; the shell writes `--kb` and `--vvh` from `visualViewport` (NU5, § 9.2) |
 | Platform | `html[data-platform]` and `data-pointer` (Lane 2's `platform.ts`), plus today's `mini-macos`, `mini-windows`, `mini-linux`, `mini-vibrant` | Kit and desktop |
-| Person | `data-motion` (exists), contrast (`prefers-contrast` now, an in-app setting later), transparency, text size (`--text-scale`, NU8) | Kit, set by Settings |
+| Person | `data-motion` (exists), contrast (`prefers-contrast` now, an in-app setting later), transparency, text size (`--text-scale`, NU8, shipped § 9.2) | Kit, set by Settings |
 | Component | Values private to a part (`--mk-*`, `--onb-*`) | The part |
 
 Rules: apps use semantic tokens only (the audit's hard-coded colour rule enforces it for apps); a component reads density and person tokens instead of media queries of its own; every new token has its light, dark, contrast and forced-colour value in the same change.
@@ -331,7 +332,7 @@ Rules: apps use semantic tokens only (the audit's hard-coded colour rule enforce
 | Menu | Arrows, Home, End, **typeahead**, Escape, focus back to the opener | Press-drag-release selects (native menus do; not built) | Typeahead shipped here |
 | Tabs, segmented control | One Tab stop; arrows, Home, End | Thumb slides; 36-44 px on touch | Lane 2 |
 | Table that opens rows | One Tab stop; ArrowUp and ArrowDown, Home, End; Enter or Space opens | Click opens | Shipped here |
-| Grid of cards (Library, Dashboard) | Arrows in two dimensions | Long press opens the context menu on touch | NU7 |
+| Grid of cards (Library, Dashboard) | One Tab stop; arrows in two dimensions over the cards as laid out, Home and End (Ctrl or ⌘ for the grid's ends), Enter or Space opens; the card's own buttons are its next Tab stops | Long press opens the context menu on touch | Library shipped (NU7, § 9.2; kit `useRovingGrid`); Dashboard next |
 | Dialog and sheet | Focus trap, Escape, focus back | Bottom sheet under 560 px on phones | Lane 2 |
 | Toasts | Reachable by Tab; Escape dismisses the focused one | Swipe sideways to dismiss | Live region fixed here |
 | Sidebar | Arrows; Alt+Arrow to reorder (exists) | Long press (350 ms) to drag; haptic tick (mobile § 4.2) | Mobile NU6 |
@@ -354,8 +355,8 @@ Rules: apps use semantic tokens only (the audit's hard-coded colour rule enforce
 
 Adopt the mobile design's breakpoints (phone stack under 640 px, tablet 640-1024 px, desktop panes above) and add these shell steps, in order:
 
-1. `viewport-fit=cover` in `ui/shell/index.html`, together with shell padding from `--safe-*` (never one without the other: content would slide under the notch).
-2. `100dvh` with a `100vh` fallback for every full-height surface; a `--kb` keyboard inset from `visualViewport` (mobile § 4.3).
+1. `viewport-fit=cover` in `ui/shell/index.html`, together with shell padding from `--safe-*` (never one without the other: content would slide under the notch). Done (NU5).
+2. `100dvh` with a `100vh` fallback for every full-height surface; a `--kb` keyboard inset from `visualViewport` (mobile § 4.3). Done (NU5): the fallback lives in one token, `--dvh`.
 3. The palette as a full-height sheet under 640 px with 44 px options; dialogs and side sheets as bottom sheets (Lane 2 is doing the kit half).
 4. A bottom bar and the sheet switcher on phones; the sidebar as a slide-over on tablets (exists as `sidebarSheet` under 800 px).
 5. The immersive pattern of § 2.7 for full-page reading and browsing.
@@ -363,7 +364,7 @@ Adopt the mobile design's breakpoints (phone stack under 640 px, tablet 640-1024
 
 ### 5.7 Text size and zoom
 
-The kit's type is in pixels, which browser zoom scales but OS text size does not. Plan: a `--text-scale` multiplier (Settings > General > Text size: 90, 100, 115, 130 %) applied to the type tokens as `calc(13px * var(--text-scale))`, which renders identically at 100 %; fixed heights on text controls become minimum heights so rows grow with the text; on phones the OS size feeds the same variable. Test at 200 % zoom and 130 % text size with no clipped labels (`ui-audit`'s `text-clipped` check).
+The kit's type is in pixels, which browser zoom scales but OS text size does not. Plan: a `--text-scale` multiplier (Settings > General > Text size: 90, 100, 115, 130 %) applied to the type tokens as `calc(13px * var(--text-scale))`, which renders identically at 100 %; fixed heights on text controls become minimum heights so rows grow with the text; on phones the OS size feeds the same variable. Test at 200 % zoom and 130 % text size with no clipped labels (`ui-audit`'s `text-clipped` check). Shipped as NU8 (§ 9.2) for the shell and the kit; app frames follow once a bridge message carries the size.
 
 ### 5.8 Materials and motion
 
@@ -435,7 +436,7 @@ The owner answered all but Q9 on 2026-11-11 (`docs/DECISIONS.md` D36-D38).
 6. **Codex bridge.** Should Mini ever start an external agent itself (CP9), or only accept agents that connect over MCP? **Resolved (D37):** the built-in Agent and MCP only for now; CP9 is not planned.
 7. **Focus ring.** Move to a solid (or two-tone) ring that passes 3:1 by default? It is a visible change to every control. **Resolved (D38):** solid; shipped as NU1 (§ 9.1).
 8. **`audience: "person"`.** Accept the manifest field and its portal guards? **Resolved (D37):** accepted for Capital (CP6).
-9. **Text size.** Add a Text size setting and the `--text-scale` migration? *Open.*
+9. **Text size.** Add a Text size setting and the `--text-scale` migration? *Built on request as NU8 (§ 9.2), kept per device; not yet recorded in `docs/DECISIONS.md`.*
 10. **Windows title bar.** Confirm native title bars on Windows and Linux (Snap Layouts) rather than a custom bar like macOS's. **Resolved (D38):** native on Windows and Linux, the transparent traffic-light bar on macOS; shipped as NU11 (§ 9.1).
 
 ## 9. What this change implements
@@ -467,6 +468,22 @@ Results: `pnpm -r test` passes in all 20 packages (296 files, 3,470 tests, kit 9
 | Tests | `ui/kit/src/tokens.test.ts`, `contrast.test.ts`, `ui/shell/src/frame/titlebar.ui.test.ts`, `titlebar.rs` tests | The ring and the material tints measured from `tokens.css` (WCAG 2.x, through `contrast.ts`, now exported); the shell rendered as macOS, Windows, Linux and a browser; no window in the desktop crate hides its native controls |
 
 Not covered here: the developer docs site (`tools/build-dev-docs.mjs`) still draws its own 50 % ring; nothing sets `data-transparency` yet (a Settings switch, or the desktop on a WebKit without `prefers-reduced-transparency`, would); and the Windows and Linux builds were not compiled on this machine.
+
+### 9.2 NU4, NU5, NU7 and NU8 (2026-11-11)
+
+Phase B's touch and mobile readiness, on Lane 2's tokens (`32d356b`) and § 9.1.
+
+| Change | Where | Result |
+| --- | --- | --- |
+| NU4 density | `ui/kit/src/tokens.css`, `tactile.css`; `ui/shell/src/sidebar.css`, `styles.css`, `frame/{native,pop,intents,launcher,widgetView}.css`, `frame/sidebar/inbox-sites.css` | The density tokens follow `(pointer: coarse)` unless `html[data-pointer="fine"]`, and `html[data-pointer="coarse"]`, which a host may set (`platform.ts` writes it from the same query). The kit's few shape changes under a finger key off the attribute, and no shell stylesheet has a pointer query of its own. Sidebar rows, the search pill, app buttons, section headers, the band's island, status items and mode chip, pane-header and pop-out buttons, intent rows, launcher and palette items, Settings rows and the sidebar's widget buttons take the tokens with the design size as their floor: 24-34 px under a mouse (sidebar rows stay 32, pane headers 36, the island 30), 40-48 under a finger. Fixed on the way: Lane 2's coarse 36 px app buttons, mode chip and `--seg-h` are now 40-44; kit buttons are at least as wide as they are tall (a short "Get" was 38 px wide under a finger); the 16 px update badge takes a 24 px press |
+| NU5 safe areas and viewport | `ui/shell/index.html`; `ui/shell/src/frame/viewport.ts` (new), `main.tsx`; `tokens.css`; `styles.css`, `sidebar.css`, `frame/launcher.css`, `frame/intents.css`, `pages/settings/surfacePage.css` | `viewport-fit=cover`. The sidebar pads itself clear of the insets and widens by the left one; the band, panes, lightbox and first run keep clear of them. `--dvh` (1dvh, or 1vh on an engine without it) replaces every `vh` in the kit and the shell, in one token, so no declaration is dropped on an older engine. `--kb` and `--vvh` come from `visualViewport` (a pinch zoom is ignored; `env(keyboard-inset-height)` is the fallback), and `--bottom-inset` (the home indicator or the keyboard) keeps the palette, launcher, dialogs, sheets and toasts above the keyboard. Menus fit `--vvh` and clamp to the visual viewport; the focused field is scrolled into view when the keyboard comes up |
+| NU7 grids | `ui/kit/src/keys.ts` (`gridStep`), `grid.ts` (`useRovingGrid`, new), `components.tsx` (`Card`, `Button`'s `tabIndex`); `ui/shell/src/pages/library/index.tsx` (`CatalogGrid`), `frame/UpdateButton.tsx`, `styles.css` | `gridStep` is pure: the four arrows, Home and End (Ctrl or ⌘ for the grid's ends), by column count or from measured boxes (rows from vertical centres, the cell below by horizontal centre, right to left mirrored). `useRovingGrid` measures the cells at each key press, so a grid that reflows steps the way it looks. The Library's catalogue is a list of cards with one Tab stop: each card's name is its button (`aria-haspopup="dialog"`, described by the byline and summary), stretched over the card, with the focus ring round the card; Get and Update (named "Get Notes") are the card's next Tab stops. A kit `Card` with `onClick` and no control inside is now a button (role, Tab stop, Enter and Space) |
+| NU8 text size | `tokens.css`, `textScale.ts` (new), `components.tsx`; `ui/shell/src/pages/settings/{General.tsx,search.ts,index.tsx}`; every shell stylesheet and 44 shell views | `--text-scale` (1 by default) multiplies every `--fs-*` token, so 1 renders exactly as before. Settings › General › Text size (Small 90 %, Default, Large 115 %, Larger 130 %) writes it on `<html>`, keeps it in `localStorage` per device, follows another window's choice, and leaves a host's own value alone until the person picks one; `settings/appearance` and a search for "text size" lead there. The kit's and the shell's type is on the scale: 116 shell stylesheet sizes became tokens or `calc(… * var(--text-scale))` and 295 inline sizes `var(--fs-*)` or `textPx()`; only counters in fixed badges, the onboarding mark and the voice island's fixed microphone slot keep their size. Buttons, rows, menu items, segmented buttons and pane headers take `min-height`; fields and chips, which apps size down with their own `height`, keep it and take a minimum from their text, so no app's layout changes. Fields use `--field-fs`: 16 px or more under a finger |
+| Tests | `ui/kit/src/{keys,density,textScale}.test.ts`, `grid.test.tsx`, `a11y.test.tsx`; `ui/shell/src/frame/{viewport,density}.ui.test.ts`, `pages/tests/{library.grid,textSize,shellLive}.ui.test.ts`; `ui/shell/src/frame/density.browser.mjs` (new, run by hand) | `density.ui.test.ts` works out every shell target's size from the CSS with the kit's fine and coarse token values. `density.browser.mjs` renders the real kit and shell CSS in Chrome under a mouse, under `html[data-pointer="coarse"]` and as a 390 × 844 touch phone with a notch, a home indicator and a keyboard, at 100, 115 and 130 % text: no target under 24 px (mouse) or 40 px (finger), nothing clipped, no control shorter. The sidebar's own Chrome checks (`sidebar-geometry.browser.mjs`, `tools/test-sidebar-rows.mjs`, `tools/test-sidebar-transparency.mjs`) still pass; Lane 2's CSS assertions now check the token rules |
+
+Results: `pnpm -r test` passes in all 20 packages (314 files, 3,667 tests; the kit 176, from 131, and the shell 1,026, from 995); `pnpm -r typecheck` passes; the shell's production build carries `viewport-fit=cover`, the `--dvh` fallback and the scaled type tokens; the static audit goes from 37 to 35 findings. The kit's `Card` with `onClick` and the Library's click-catching span are gone; what remains in the kit and the shell is the menu item's accent background (a false positive), the dialog and sheet containers and their titles, which take focus only from script, and `.onb-step:focus` (the same).
+
+Not covered here: app frames do not follow Text size or get the keyboard inset yet (each needs a `BridgeMessage` and a CONTRACT § 5 entry, outside this lane); the Dashboard's and Team board's grids (`apps/`, outside this lane) can take `useRovingGrid` as it is; under a finger the sidebar's close buttons are still hover-only (the row's context menu has the same commands) and its 14 px disclosure button needs a touch gutter (NU6); `tools/ui-audit.mjs`, which needs a host build, was not run; the phone was emulated in Chrome, not run on iOS or Android.
 
 ## 10. Sources
 
