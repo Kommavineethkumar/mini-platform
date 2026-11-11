@@ -7,6 +7,7 @@ import { ICONS, IconName } from "./icons";
 import { useOverlayHold, useOverlayReady } from "./overlay";
 import { popups, type PopupReason } from "./popup";
 import { createTypeahead, listStep, matchTypeahead, typeaheadChar } from "./keys";
+import { textPx } from "./textScale";
 
 type Kind = "ok" | "agent" | "warn" | "danger" | "progress" | "neutral" | "private" | "ink";
 const KIND: Record<Kind, [string, string]> = {
@@ -35,12 +36,13 @@ export function SvgIcon({ svg, size = 16 }: { svg: string; size?: number }) {
 type BtnKind = "" | "primary" | "ghost" | "danger";
 /**
  * A push button. `pressed` makes it a toggle (`aria-pressed`); `expanded` / `haspopup` describe a button that opens
- * something; `class` adds classes after the kit's own.
+ * something; `class` adds classes after the kit's own; `tabIndex` -1 takes it out of the Tab order (a control inside a
+ * roving grid's inactive cell, grid.ts).
  */
-export function Button(props: { children?: ComponentChildren; kind?: BtnKind; size?: "" | "sm" | "lg"; icon?: IconName | string; label?: string; onClick?: (e: MouseEvent) => void; disabled?: boolean; type?: "button" | "submit"; style?: JSX.CSSProperties; title?: string; pressed?: boolean; expanded?: boolean; haspopup?: "menu" | "dialog" | "listbox" | true; describedBy?: string; class?: string }) {
+export function Button(props: { children?: ComponentChildren; kind?: BtnKind; size?: "" | "sm" | "lg"; icon?: IconName | string; label?: string; onClick?: (e: MouseEvent) => void; disabled?: boolean; type?: "button" | "submit"; style?: JSX.CSSProperties; title?: string; pressed?: boolean; expanded?: boolean; haspopup?: "menu" | "dialog" | "listbox" | true; describedBy?: string; class?: string; tabIndex?: number }) {
   const cls = ["btn", props.kind, props.size, props.class].filter(Boolean).join(" ");
   return (
-    <button type={props.type ?? "button"} class={cls} aria-label={props.label} title={props.title} onClick={props.onClick as any} disabled={props.disabled} style={props.style}
+    <button type={props.type ?? "button"} class={cls} aria-label={props.label} title={props.title} onClick={props.onClick as any} disabled={props.disabled} style={props.style} tabIndex={props.tabIndex}
       aria-pressed={props.pressed} aria-expanded={props.expanded} aria-haspopup={props.haspopup} aria-describedby={props.describedBy}>
       {props.icon && <Icon name={props.icon} size={14} />}
       {props.children}
@@ -61,7 +63,7 @@ export function IconButton({ icon, label, onClick, active, color, size = 16, dis
 export function Pill({ children, kind = "neutral", dot, icon }: { children?: ComponentChildren; kind?: Kind; dot?: boolean; icon?: IconName | string }) {
   const [bg, fg] = KIND[kind];
   return (
-    <span style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 11.5, lineHeight: 1, padding: "4px 8px", borderRadius: 999, background: bg, color: fg, whiteSpace: "nowrap", flex: "none", fontWeight: 500 }}>
+    <span style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: textPx(11.5), lineHeight: 1, padding: "4px 8px", borderRadius: 999, background: bg, color: fg, whiteSpace: "nowrap", flex: "none", fontWeight: 500 }}>
       {dot && <span style={{ width: 6, height: 6, borderRadius: "50%", background: fg }} />}
       {icon && <Icon name={icon} size={11} />}
       {children}
@@ -71,7 +73,7 @@ export function Pill({ children, kind = "neutral", dot, icon }: { children?: Com
 
 export function Badge({ children, kind = "neutral" }: { children?: ComponentChildren; kind?: Kind }) {
   const [bg, fg] = KIND[kind];
-  return <span class="num" style={{ fontSize: 11, lineHeight: 1, padding: "3px 6px", borderRadius: 6, background: bg, color: fg, flex: "none" }}>{children}</span>;
+  return <span class="num" style={{ fontSize: "var(--fs-meta)", lineHeight: 1, padding: "3px 6px", borderRadius: 6, background: bg, color: fg, flex: "none" }}>{children}</span>;
 }
 
 export const Kbd = ({ children }: { children?: ComponentChildren }) => <span class="kbd">{children}</span>;
@@ -87,22 +89,22 @@ export function Toggle({ on, onChange, label, disabled }: { on: boolean; onChang
 
 export function Checkbox({ checked, onChange, label, sub, disabled }: { checked: boolean; onChange?: (v: boolean) => void; label: ComponentChildren; sub?: ComponentChildren; disabled?: boolean }) {
   return (
-    <label class="mini-check" style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 13, opacity: disabled ? 0.5 : 1, position: "relative" }}>
+    <label class="mini-check" style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: "var(--fs-body)", opacity: disabled ? 0.5 : 1, position: "relative" }}>
       <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange?.((e.target as HTMLInputElement).checked)} style={{ position: "absolute", opacity: 0, width: 1, height: 1 }} />
       <span class="box" aria-hidden="true" style={{ width: 16, height: 16, flex: "none", borderRadius: 4, marginTop: 1, display: "inline-flex", alignItems: "center", justifyContent: "center", transition: "background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease)", ...(checked ? { background: "var(--accent)", color: "var(--on-accent)" } : { boxShadow: "inset 0 0 0 1.5px var(--hair3)" }) }}>
         {checked && <Icon name="check" size={11} />}
       </span>
-      <span>{label}{sub && <span class="muted" style={{ display: "block", fontSize: 12 }}>{sub}</span>}</span>
+      <span>{label}{sub && <span class="muted" style={{ display: "block", fontSize: "var(--fs-sm)" }}>{sub}</span>}</span>
     </label>
   );
 }
 
 export function Radio({ checked, onChange, label, sub, name }: { checked: boolean; onChange?: () => void; label: ComponentChildren; sub?: ComponentChildren; name?: string }) {
   return (
-    <label class="mini-radio" style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 13, position: "relative" }}>
+    <label class="mini-radio" style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: "var(--fs-body)", position: "relative" }}>
       <input type="radio" name={name} checked={checked} onChange={() => onChange?.()} style={{ position: "absolute", opacity: 0, width: 1, height: 1 }} />
       <span class="box" aria-hidden="true" style={{ width: 16, height: 16, flex: "none", marginTop: 1, borderRadius: "50%", boxShadow: `inset 0 0 0 ${checked ? "5px var(--accent)" : "1.5px var(--hair3)"}`, transition: "box-shadow var(--dur-base) var(--ease)" }} />
-      <span>{label}{sub && <span class="muted" style={{ display: "block", fontSize: 12 }}>{sub}</span>}</span>
+      <span>{label}{sub && <span class="muted" style={{ display: "block", fontSize: "var(--fs-sm)" }}>{sub}</span>}</span>
     </label>
   );
 }
@@ -238,7 +240,7 @@ export function Avatar({ name, size = 24, color }: { name: string; size?: number
 }
 
 export function Who({ name, sub, size = 24 }: { name: string; sub?: ComponentChildren; size?: number }) {
-  return <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}><Avatar name={name} size={size} /><span style={{ lineHeight: 1.25 }}>{name}{sub && <span class="muted" style={{ fontSize: 11.5, display: "block", lineHeight: 1.2 }}>{sub}</span>}</span></span>;
+  return <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}><Avatar name={name} size={size} /><span style={{ lineHeight: 1.25 }}>{name}{sub && <span class="muted" style={{ fontSize: textPx(11.5), display: "block", lineHeight: 1.2 }}>{sub}</span>}</span></span>;
 }
 
 export function Tile({ icon, size = 28, color = "var(--ink)", bg = "var(--raised)", radius = 8, svg }: { icon?: IconName | string; size?: number; color?: string; bg?: string; radius?: number; svg?: string }) {
@@ -258,8 +260,8 @@ export const Dot = ({ color = "var(--agent)", size = 7 }: { color?: string; size
 export function Stat({ n, unit, label, size = 30 }: { n: ComponentChildren; unit?: string; label?: ComponentChildren; size?: number }) {
   return (
     <div>
-      <div class="num" style={{ fontSize: size, fontWeight: 600, lineHeight: 1.05 }}>{n}{unit && <span style={{ fontSize: Math.round(size * 0.45), color: "var(--muted)", fontWeight: 500 }}> {unit}</span>}</div>
-      {label && <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 4 }}>{label}</div>}
+      <div class="num" style={{ fontSize: textPx(size), fontWeight: 600, lineHeight: 1.05 }}>{n}{unit && <span style={{ fontSize: textPx(Math.round(size * 0.45)), color: "var(--muted)", fontWeight: 500 }}> {unit}</span>}</div>
+      {label && <div style={{ fontSize: "var(--fs-sm)", color: "var(--muted)", marginTop: 4 }}>{label}</div>}
     </div>
   );
 }
@@ -299,8 +301,27 @@ export function Bars({ values, width = 200, height = 60, highlight }: { values: 
   );
 }
 
+/**
+ * A card. With `onClick` and nothing focusable inside it is a button (NU7): one Tab stop, Enter or Space presses it, and
+ * `selected` is announced as the current one. A card that holds controls of its own stays a plain surface, since a button
+ * cannot contain buttons: give it an inner button for its main action instead (the Library's cards do, in a roving grid).
+ */
 export function Card({ children, style, onClick, selected }: { children?: ComponentChildren; style?: JSX.CSSProperties; onClick?: () => void; selected?: boolean }) {
-  return <div class="card" onClick={onClick} style={{ padding: 14, boxShadow: selected ? "0 0 0 1.5px var(--sys-accent), var(--card-shadow)" : undefined, ...style }}>{children}</div>;
+  const ref = useRef<HTMLDivElement>(null);
+  const [inner, setInner] = useState(false);
+  // After every render (before paint): does the content have a control of its own?
+  useLayoutEffect(() => { setInner(!!ref.current?.querySelector(FOCUSABLE)); });
+  const button = !!onClick && !inner;
+  const press = (e: KeyboardEvent) => {
+    if (e.target !== e.currentTarget || e.defaultPrevented || (e.key !== "Enter" && e.key !== " ")) return;
+    e.preventDefault();
+    onClick?.();
+  };
+  return (
+    <div ref={ref} class="card" role={button ? "button" : undefined} tabIndex={button ? 0 : undefined} aria-current={button && selected ? "true" : undefined}
+      onClick={onClick} onKeyDown={button ? press : undefined}
+      style={{ padding: 14, boxShadow: selected ? "0 0 0 1.5px var(--sys-accent), var(--card-shadow)" : undefined, ...style }}>{children}</div>
+  );
 }
 
 export function Section({ title, sub, right, children, gap = 10 }: { title: ComponentChildren; sub?: ComponentChildren; right?: ComponentChildren; children?: ComponentChildren; gap?: number }) {
@@ -308,7 +329,7 @@ export function Section({ title, sub, right, children, gap = 10 }: { title: Comp
     <section style={{ display: "flex", flexDirection: "column", gap }}>
       <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
         <h3 style={{ margin: 0, fontSize: "var(--fs-title)", fontWeight: 650, lineHeight: 1.3 }}>{title}</h3>
-        {sub && <span class="muted" style={{ fontSize: 12 }}>{sub}</span>}
+        {sub && <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{sub}</span>}
         <span style={{ flex: 1 }} />
         {right}
       </div>
@@ -321,8 +342,8 @@ export function SettingRow({ title, sub, control, first }: { title: ComponentChi
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 16, padding: "12px 0", borderTop: first ? "none" : "1px solid var(--hair)" }}>
       <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ fontSize: 13, fontWeight: 500 }}>{title}</div>
-        {sub && <div class="muted" style={{ fontSize: 12, marginTop: 2 }}>{sub}</div>}
+        <div style={{ fontSize: "var(--fs-body)", fontWeight: 500 }}>{title}</div>
+        {sub && <div class="muted" style={{ fontSize: "var(--fs-sm)", marginTop: 2 }}>{sub}</div>}
       </div>
       {control}
     </div>
@@ -338,7 +359,7 @@ export function PageHead({ title, sub, right, icon, count }: { title: ComponentC
           <h1 class="t-head" style={{ margin: 0 }}>{title}</h1>
           {count !== undefined && <Badge>{count}</Badge>}
         </div>
-        {sub && <div class="muted" style={{ fontSize: 12.5, marginTop: 2 }}>{sub}</div>}
+        {sub && <div class="muted" style={{ fontSize: textPx(12.5), marginTop: 2 }}>{sub}</div>}
       </div>
       {right}
     </div>
@@ -359,7 +380,7 @@ export function SubNav<T extends string>({ title, items, value, onChange, header
               style={{ margin: "0 6px", width: "calc(100% - 12px)", border: 0, textAlign: "left", background: it.value === value ? "var(--sel)" : "transparent", fontWeight: it.value === value ? 600 : 400 }}>
               <span style={{ color: it.value === value ? "var(--ink)" : "var(--muted)", display: "flex" }}><Icon name={it.icon} size={14} /></span>
               <span class="t">{it.label}</span>
-              {it.right !== undefined && <span style={{ fontSize: 11.5, color: "var(--muted)" }}>{it.right}</span>}
+              {it.right !== undefined && <span style={{ fontSize: textPx(11.5), color: "var(--muted)" }}>{it.right}</span>}
             </button>
           ),
         )}
@@ -425,7 +446,7 @@ export const Skeleton = ({ width = "100%", height = 10, radius = 5 }: { width?: 
 export function ErrorNote({ error }: { error: { message?: string; code?: string } | string | null | undefined }) {
   if (!error) return null;
   const msg = typeof error === "string" ? error : error.message ?? String(error.code);
-  return <div role="alert" style={{ display: "flex", gap: 8, alignItems: "flex-start", padding: "9px 12px", borderRadius: 10, background: "var(--danger-wash)", color: "var(--danger-ink)", fontSize: 12.5 }}><Icon name="warn" size={14} />{msg}</div>;
+  return <div role="alert" style={{ display: "flex", gap: 8, alignItems: "flex-start", padding: "9px 12px", borderRadius: 10, background: "var(--danger-wash)", color: "var(--danger-ink)", fontSize: textPx(12.5) }}><Icon name="warn" size={14} />{msg}</div>;
 }
 
 // ---------------------------------------------------------------- overlays
@@ -651,19 +672,23 @@ function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up 
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
+    const vv = window.visualViewport;
     const align = () => {
       // Layout dimensions are unaffected by the menu's entrance animation.
       const w = el.offsetWidth, h = el.offsetHeight;
+      // The visible bottom: above an on-screen keyboard, which shrinks only the visual viewport on phones and tablets.
+      const bottom = vv && vv.height > 0 ? Math.min(window.innerHeight, vv.offsetTop + vv.height) : window.innerHeight;
       const left = Math.max(8, Math.min(x, window.innerWidth - w - 8));
       const y0 = up ? y - h : y;
-      const top = Math.max(8, Math.min(y0, window.innerHeight - h - 8));
+      const top = Math.max(8, Math.min(y0, bottom - h - 8));
       setPos((p) => (p.left === left && p.top === top ? p : { left, top }));
     };
     align();
     window.addEventListener("resize", align);
+    vv?.addEventListener("resize", align);
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(align);
     observer?.observe(el);
-    return () => { window.removeEventListener("resize", align); observer?.disconnect(); };
+    return () => { window.removeEventListener("resize", align); vv?.removeEventListener("resize", align); observer?.disconnect(); };
   }, [x, y, width, up]);
   return (
     <>
@@ -701,12 +726,12 @@ export function Toast({ text, action, onAction, icon = "check", sub, onDismiss }
 }
 
 export function Locked({ text = "Managed by your organisation" }: { text?: string }) {
-  return <span style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 11.5, color: "var(--muted)" }}><Icon name="lock" size={12} />{text}</span>;
+  return <span style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: textPx(11.5), color: "var(--muted)" }}><Icon name="lock" size={12} />{text}</span>;
 }
 
 export function KV({ rows, keyWidth = 140 }: { rows: [ComponentChildren, ComponentChildren][]; keyWidth?: number }) {
   return (
-    <div style={{ display: "grid", gridTemplateColumns: `${keyWidth}px 1fr`, rowGap: 9, columnGap: 12, fontSize: 12.5 }}>
+    <div style={{ display: "grid", gridTemplateColumns: `${keyWidth}px 1fr`, rowGap: 9, columnGap: 12, fontSize: textPx(12.5) }}>
       {rows.map(([k, v]) => <><span class="muted">{k}</span><span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{v}</span></>)}
     </div>
   );
