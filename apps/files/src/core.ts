@@ -11,17 +11,20 @@ export const BOOKMARK_KEY = "files:bookmarks";
 
 export type FileEntry = { path: string; name: string; kind: string; size: number; mtime: number | null; hidden: boolean; blocked: boolean; blockReason?: string };
 export type Checkpoint = { id: string; path: string; hash: string; contentKey: string; size: number; createdAt: number; label: string };
-export type Preview = { kind: "text" | "markdown" | "code" | "json" | "csv" | "html" | "image" | "binary" | "oversize"; content?: string; outline?: string[]; rows?: string[][]; tree?: unknown; summary?: string; size: number; language?: string };
+export type Preview = { kind: "text" | "markdown" | "code" | "json" | "csv" | "html" | "image" | "pdf" | "binary" | "oversize"; /** For an agent reading the preview: where the content can be read. */ hint?: string; content?: string; outline?: string[]; rows?: string[][]; tree?: unknown; summary?: string; size: number; language?: string };
 
 const imageExt = new Set(["png", "jpg", "jpeg", "gif", "webp", "svg", "avif", "bmp"]);
 const codeExt = new Set(["js", "jsx", "ts", "tsx", "rs", "py", "go", "c", "h", "cpp", "java", "css", "sh", "toml", "yaml", "yml"]);
 const ext = (path: string) => path.split("/").at(-1)?.split(".").at(-1)?.toLowerCase() ?? "";
+export const isPdf = (path: string) => ext(path) === "pdf";
 
 export function previewOf(path: string, text: string, size = new TextEncoder().encode(text).byteLength, max = MAX_PREVIEW_BYTES): Preview {
   const extension = ext(path);
   const safety = pathSafety(path);
   if (safety.blocked) return { kind: "binary", size, summary: safety.reason };
   if (imageExt.has(extension)) return { kind: "image", size, summary: `${extension.toUpperCase()} image · ${formatBytes(size)}` };
+  // A PDF is not text: never decode it here (no 1 MB limit, no "binary" dead end). The Reader app reads it.
+  if (extension === "pdf") return { kind: "pdf", size, summary: `PDF document · ${formatBytes(size)}`, hint: "Read it with the Reader app: reader.text.v1 or reader.outline.v1 with this path." };
   if (size > max) return { kind: "oversize", size, summary: `Preview limited to ${formatBytes(max)}.` };
   if (text.includes("\0") || text.includes("\uFFFD")) return { kind: "binary", size, summary: `Binary file · ${formatBytes(size)}` };
   if (["csv", "tsv"].includes(extension)) return { kind: "csv", size, rows: parseDelimited(text, extension === "tsv" ? "\t" : ",").slice(0, 250) };

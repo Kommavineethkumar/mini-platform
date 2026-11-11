@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { contentHash, parseDelimited, previewOf, unifiedDiff } from "../src/core";
+import { contentHash, isPdf, parseDelimited, previewOf, unifiedDiff } from "../src/core";
 
 describe("safe previews", () => {
   it("extracts CSV and TSV rows while honoring quoted delimiters", () => {
@@ -26,4 +26,17 @@ describe("checkpoint helpers", () => {
     expect(unifiedDiff("one\ntwo\n", "one\nthree\n")).toContain("+three");
   });
   it("bounds a large diff", () => expect(unifiedDiff(Array.from({ length: 601 }, (_, i) => `before ${i}`).join("\n"), Array.from({ length: 601 }, (_, i) => `after ${i}`).join("\n"))).toBe("Diff too large to display safely."));
+});
+
+describe("PDF previews", () => {
+  it("are recognised by extension, never decoded as text, and point agents at the Reader", () => {
+    expect(isPdf("papers/A.PDF")).toBe(true);
+    expect(isPdf("notes.pdf.txt")).toBe(false);
+    const p = previewOf("papers/a.pdf", "%PDF-1.7 \uFFFD binary", 90_000);
+    expect(p).toMatchObject({ kind: "pdf", size: 90_000, summary: "PDF document · 87.9 KB" });
+    expect(p.hint).toMatch(/reader\.text\.v1/);
+    expect(p.content).toBeUndefined();
+    expect(previewOf("big.pdf", "", 50_000_000).kind).toBe("pdf"); // no "preview limited" dead end
+    expect(previewOf(".ssh/id.pdf", "", 10)).toMatchObject({ kind: "binary" }); // credential folders stay blocked
+  });
 });

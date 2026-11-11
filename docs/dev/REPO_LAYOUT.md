@@ -50,6 +50,7 @@ Each app is a Vite project with `manifest.json`, `icon.svg`, `src/`, optional `s
 | `dashboard` | `dev.mini.dashboard` | The start page with widgets from apps | unassigned |
 | `editor` | `dev.mini.editor` | A small code editor for the workspace folder | sdk-apps |
 | `notes` | `dev.mini.notes` | Plain-text notes; the reference app for the developer docs | sdk-apps |
+| `reader` | `dev.mini.reader` | PDF Reader: page view and a reflow reading view for narrow panes and phones, Light, Dark, Sepia and HDR modes, a Liquid Glass toolbar; the Agent reads, searches and cites the open PDF (pdf.js vendored, see `apps/reader/README.md`) | sdk-apps |
 | `portal` | `dev.mini.portal` | Organisations, people, requests and admin on a portal | portal-app |
 | `recipes` | `dev.mini.recipes` | Reusable tasks across apps | unassigned |
 | `teamboard` | `dev.mini.teamboard` | Shared task board per workspace or project | unassigned |

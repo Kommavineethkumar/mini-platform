@@ -1,0 +1,95 @@
+import { describe, expect, it } from "vitest";
+import { buildModel, normalizeSpans, styleFromFontName, type PageInput, type TextRun } from "../src/reading/model";
+import { fixtureModel } from "./pdf-node";
+
+/** A run at (x, y) with an explicit glyph height; width ~ 0.5em per character like a proportional font. */
+const run = (str: string, x: number, y: number, h = 12, fontName = "Times-Roman"): TextRun => ({ str, transform: [h, 0, 0, h, x, y], width: str.length * h * 0.5, fontName });
+const page = (items: TextRun[], extra: Partial<PageInput> = {}): PageInput => ({ pageNumber: 1, width: 612, height: 792, items, ...extra });
+const types = (m: ReturnType<typeof buildModel>) => m.blocks.map((b) => b.type);
+
+describe("real PDFs through pdf.js and the reading model", () => {
+  it("finds heading, prose, code, list, table, equation, quote and caption", async () => {
+    const { model } = await fixtureModel("structured-fixture.pdf");
+    expect(model!.pages).toHaveLength(1);
+    expect(types(model!)).toEqual(["heading", "paragraph", "code", "list", "table", "equation", "quote", "small"]);
+    expect(model!.headings[0]).toMatchObject({ text: "Structured Reflow Fixture", level: 2, page: 1 });
+    const code = model!.blocks.find((b) => b.type === "code")!;
+    expect(code.type === "code" && code.code).toBe("def add(a, b):\n  return a + b\nprint(add(2, 3))"); // indentation rebuilt from x offsets
+    const table = model!.blocks.find((b) => b.type === "table")!;
+    const rows = table.type === "table" ? table.rows.map((r) => r.map((c) => c.spans.map((x) => x.t).join(""))) : [];
+    expect(rows[0]).toEqual(["Feature", "Status", "Notes"]);
+    expect(rows[1]).toEqual(["Code", "Ready", "Monospace"]);
+    expect(rows.length).toBeGreaterThanOrEqual(2);
+    expect(model!.text).toContain("E = mc^2");
+  });
+
+  it("reads two columns left then right, with the spanning title first", async () => {
+    const { model } = await fixtureModel("two-column-fixture.pdf");
+    const texts = model!.blocks.map((b) => b.text);
+    expect(texts[0]).toMatch(/Spanning Title/);
+    const left = texts.findIndex((t) => t.startsWith("Left column sentence 8"));
+    const rightFirst = texts.findIndex((t) => t.startsWith("Right column sentence 1"));
+    expect(left).toBeGreaterThan(0);
+    expect(rightFirst).toBeGreaterThan(left);
+  });
+});
+
+describe("reading model on synthetic pages", () => {
+  it("styles come from the font name", () => {
+    expect(styleFromFontName("ABCDEF+Minion-BoldItalic")).toMatchObject({ bold: true, italic: true, serif: true });
+    expect(styleFromFontName("Helvetica-Oblique")).toMatchObject({ italic: true, serif: false });
+    expect(styleFromFontName("Menlo-Regular").mono).toBe(true);
+    expect(styleFromFontName(undefined)).toMatchObject({ bold: false, serif: true });
+  });
+
+  it("joins wrapped lines into one paragraph and rejoins a hyphenated word", () => {
+    const m = buildModel([page([run("This sentence is wrapped with an inter-", 72, 700), run("national word and keeps going.", 72, 686), run("Second paragraph starts after a gap.", 72, 640)])]);
+    expect(m.blocks.map((b) => b.text)).toEqual(["This sentence is wrapped with an international word and keeps going.", "Second paragraph starts after a gap."]);
+  });
+
+  it("makes a larger line a heading and keeps body text as paragraphs", () => {
+    const body = (n: number) => run(`Body line number ${n} of ordinary running text here.`, 72, 600 - n * 14);
+    const m = buildModel([page([run("A Big Title", 72, 720, 26), ...[0, 1, 2, 3, 4, 5].map(body)])]);
+    expect(types(m)[0]).toBe("heading");
+    expect(m.headings[0]).toMatchObject({ text: "A Big Title", level: 1 });
+    expect(m.blocks[1]!.type).toBe("paragraph");
+  });
+
+  it("detects bulleted and numbered lists, with wrapped item text", () => {
+    const m = buildModel([page([run("• first item", 72, 700), run("• second item", 72, 686), run("continues here", 90, 672), run("1. one", 72, 640), run("2. two", 72, 626)])]);
+    const lists = m.blocks.filter((b) => b.type === "list");
+    expect(lists).toHaveLength(2);
+    expect(lists[0]!.type === "list" && lists[0]!.ordered).toBe(false);
+    expect(lists[0]!.text).toContain("second item continues here");
+    expect(lists[1]!.type === "list" && lists[1]!.ordered).toBe(true);
+  });
+
+  it("drops page numbers and a running head that repeats across pages", () => {
+    const pages = [1, 2, 3, 4].map((n): PageInput => page([
+      run("Chapter One: Beginnings", 72, 770, 9), run(String(n), 300, 30, 9),
+      run(`Real content for page ${n} that must be kept in the text.`, 72, 600),
+    ], { pageNumber: n }));
+    const m = buildModel(pages);
+    expect(m.text).not.toMatch(/Chapter One/);
+    expect(m.text).not.toMatch(/^\d$/m);
+    expect(m.pages.map((p) => p.text)).toEqual([1, 2, 3, 4].map((n) => `Real content for page ${n} that must be kept in the text.`));
+  });
+
+  it("uses printed page labels and gives every block a stable id", () => {
+    const input = [page([run("Preface text goes here for the reader.", 72, 600)], { label: "iv" })];
+    const a = buildModel(input), b = buildModel(input);
+    expect(a.pages[0]!.label).toBe("iv");
+    expect(a.blocks[0]!.id).toBe(b.blocks[0]!.id);
+    expect(a.blocks[0]!.id).toMatch(/^p1-b0-[a-z0-9]+$/);
+  });
+
+  it("an empty page and a page with only whitespace yield no blocks and no crash", () => {
+    const m = buildModel([page([]), page([run("   ", 72, 700)], { pageNumber: 2 })]);
+    expect(m.blocks).toEqual([]);
+    expect(m.textLength).toBe(0);
+  });
+
+  it("normalizeSpans merges, collapses and trims", () => {
+    expect(normalizeSpans([{ t: "  a " }, { t: " b" }, { t: " c  ", b: true }])).toEqual([{ t: "a b" }, { t: " c", b: true }]);
+  });
+});

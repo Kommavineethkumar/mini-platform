@@ -1,0 +1,117 @@
+// End-to-end check of the Reader against the dev host: the real packed package (packages/dev.mini.reader.minipkg), the real SDK
+// handshake, the real worker.js, a sandboxed iframe under the host's CSP (so pdf.js's blob worker is proven to start there), and
+// the agent's actions through POST /api/v1/actions/invoke (the ui-handled ones round-trip through the open view).
+import assert from "node:assert/strict";
+import { copyFileSync, mkdirSync } from "node:fs";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import { check, done, setup, snap } from "./lib.mjs";
+
+const fixtures = join(dirname(fileURLToPath(import.meta.url)), "../../apps/reader/test/fixtures");
+const t = await setup();
+const invoke = async (action, input = {}) => {
+  const r = await fetch(`${t.host.url}/api/v1/actions/invoke`, { method: "POST", headers: { Authorization: `Bearer ${t.host.shellToken}`, "content-type": "application/json" }, body: JSON.stringify({ action, input, context: { workspace: "local:dev" } }) });
+  return r.json();
+};
+try {
+  mkdirSync(join(t.host.workspace, "docs"), { recursive: true });
+  copyFileSync(join(fixtures, "structured-fixture.pdf"), join(t.host.workspace, "docs/structured.pdf"));
+  copyFileSync(join(fixtures, "two-column-fixture.pdf"), join(t.host.workspace, "docs/columns.pdf"));
+
+  const { page, frame } = await t.open("dev.mini.reader", { slot: "full-page", w: 1000, h: 640, params: { path: "docs/structured.pdf" } });
+  await check("opens a workspace PDF from view params: canvas drawn, text layer selectable (pdf.js worker started in the sandbox)", async () => {
+    await frame.waitForSelector(".page.drawn", { timeout: 20000 });
+    const ink = await frame.$eval(".page canvas", (c) => { const d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] < 128) n++; return n; });
+    assert.ok(ink > 500, `dark pixels: ${ink}`);
+    await frame.waitForFunction(() => /Structured Reflow Fixture/.test(document.querySelector(".textLayer")?.textContent ?? ""));
+    await snap(page, "reader-page-light");
+  });
+
+  await check("the glass toolbar is there and frosted", async () => {
+    const blur = await frame.$eval("[role=toolbar] .lg-filter", (e) => getComputedStyle(e).backdropFilter);
+    assert.match(blur, /blur\(7px\)/);
+  });
+
+  await check("the agent reads the open PDF through the dispatcher (ui actions round-trip through the view)", async () => {
+    const info = await invoke("reader.info.v1");
+    assert.equal(info.status, "ok", JSON.stringify(info));
+    assert.equal(info.output.title, "Structured Reflow Fixture");
+    assert.equal(info.output.hasText, true);
+    const text = await invoke("reader.text.v1", { fromPage: 1, toPage: 1 });
+    assert.match(text.output.pages[0].text, /def add\(a, b\):\n {2}return a \+ b/);
+    const hit = await invoke("reader.search.v1", { query: "aligned cells" });
+    assert.equal(hit.output.total, 1);
+    const cite = await invoke("reader.cite.v1", { page: 1, quote: "E = mc^2" });
+    assert.equal(cite.output.text, "[Structured Reflow Fixture, p. 1] “E = mc^2”");
+    const bad = await invoke("reader.text.v1", { path: "../outside.pdf" });
+    assert.notEqual(bad.status, "ok");
+    assert.match(JSON.stringify(bad), /leaves the active workspace/);
+  });
+
+  await check("an agent can name another PDF and the Reader opens it first", async () => {
+    const r = await invoke("reader.text.v1", { path: "docs/columns.pdf" });
+    assert.equal(r.status, "ok", JSON.stringify(r));
+    assert.ok(r.output.pages[0].text.indexOf("Left column sentence 8") < r.output.pages[0].text.indexOf("Right column sentence 1"));
+    const back = await invoke("reader.open.v1", { path: "docs/structured.pdf" });
+    assert.equal(back.output.title, "Structured Reflow Fixture");
+  });
+
+  await check("reading position and the library are kept by the real worker.js", async () => {
+    const lib = await invoke("reader.library.list.v1");
+    assert.equal(lib.status, "ok", JSON.stringify(lib));
+    assert.deepEqual(lib.output.documents.map((d) => d.path).sort(), ["docs/columns.pdf", "docs/structured.pdf"]);
+    const widget = await invoke("reader.widget.continue.v1");
+    assert.equal(widget.output.kind, "list");
+    assert.deepEqual(widget.output.items[0].open.params.path, "docs/structured.pdf");
+  });
+
+  await check("reading view: real article, Mini dark theme is followed, A+ works", async () => {
+    await frame.click('button[aria-label="Reading view (reflow)"]');
+    await frame.waitForSelector("article.reflow");
+    assert.equal(await frame.locator("article h1").textContent(), "Structured Reflow Fixture");
+    await page.evaluate(() => window.__shell.setTheme("dark"));
+    await frame.waitForFunction(() => document.querySelector(".reader")?.dataset.reading === "dark");
+    const px = () => frame.$eval("article.reflow", (a) => parseFloat(getComputedStyle(a).fontSize));
+    const before = await px();
+    await frame.click('button[aria-label="Larger text size"]');
+    assert.equal(await px(), before + 2);
+    await snap(page, "reader-reflow-dark");
+  });
+
+  await check("preferences persist through the worker: a new view starts in the saved mode and view", async () => {
+    await frame.click('button[aria-label="Appearance"]');
+    await frame.click('[role=radio]:has-text("Sepia")');
+    await frame.waitForTimeout(600); // preferences are saved 400 ms after the last change
+    const prefs = await invoke("reader.prefs.get.v1");
+    assert.equal(prefs.output.prefs.mode, "sepia");
+    const again = await t.open("dev.mini.reader", { slot: "full-page", w: 1000, h: 640, params: { path: "docs/columns.pdf" } });
+    await again.frame.waitForFunction(() => document.querySelector(".reader")?.dataset.reading === "sepia");
+    await again.frame.waitForSelector("article.reflow"); // view `reflow` was chosen above, so it is kept
+    await snap(again.page, "reader-sepia-columns");
+    await again.page.close();
+  });
+
+  await check("a thin pane reflows by itself (auto view) and does not scroll sideways", async () => {
+    await invoke("reader.prefs.save.v1", { view: "auto", mode: "auto" });
+    const side = await t.open("dev.mini.reader", { slot: "sidebar-panel", w: 340, h: 560, params: { path: "docs/structured.pdf" } });
+    await side.frame.waitForSelector("article.reflow");
+    const overflow = await side.frame.$eval(".stage", (s) => s.scrollWidth - s.clientWidth);
+    assert.ok(overflow <= 1, `horizontal overflow ${overflow}`);
+    await snap(side.page, "reader-sidebar-panel");
+    await side.page.close();
+  });
+
+  await check("a missing or non-PDF file is explained inside the view", async () => {
+    const gone = await t.open("dev.mini.reader", { slot: "full-page", w: 800, h: 500, params: { path: "docs/nope.pdf" } });
+    await gone.frame.waitForSelector("[role=alert]");
+    const message = await gone.frame.locator("[role=alert]").first().textContent();
+    assert.match(message, /not in the workspace any more/);
+    assert.doesNotMatch(message, /\/var\/|\/tmp\/|mini-ws/, "the host's absolute path must not reach the person");
+    await gone.page.close();
+    // the failed stat is a genuine 404 the browser logs; it is the point of this check, not a problem
+    for (let i = t.errors.length - 1; i >= 0; i--) if (/404/.test(t.errors[i])) t.errors.splice(i, 1);
+  });
+} finally {
+  await t.close();
+}
+done(t.errors);

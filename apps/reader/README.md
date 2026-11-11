@@ -1,0 +1,93 @@
+# Reader (`dev.mini.reader`)
+
+A PDF reader for Mini, built from the `pdfjs_clone` prototype: pdf.js canvas pages with a selectable text layer, a Liquid Glass
+toolbar, Light / Dark / Sepia / HDR reading modes, and a reflow reading view (Apple Books / Safari Reader style) for narrow panes
+and phones. The Agent can read, search and cite the open PDF.
+
+## Why a separate app (and not a bigger Files)
+
+| | Files | Reader |
+| --- | --- | --- |
+| package today | ~55 KB | 566 KiB (pdf.js is 1.6 MB minified, ~490 KB deflated) |
+| job | browse, edit, checkpoint text | read long documents |
+
+pdf.js would multiply Files' package size by ten and put a document engine in an app people open for `README.md`. The Reader is
+optional, installs and updates on its own (INTEGRATION.md rule: apps are installed, updated and disabled independently), and Files
+only knows a *named intent*, not the Reader: a PDF in Files shows **Open in Reader**, which sends `open.pdf` through the shell. With
+no Reader installed Files says so and loses nothing else.
+
+## How it is put together
+
+```
+manifest.json        17 actions, widget, topbar, intent open.pdf, capabilities host.fs (read only) + storage.kv
+src/pdf.ts           the ONLY file that touches vendored pdf.js (blob worker, password errors, typed surface)
+src/session.ts       one open document: bytes -> pdf.js -> reading model, position, resume
+src/reading/model.ts the reflow engine: text runs -> typed blocks (pure, no DOM, no pdf.js import)
+src/reading/extract.ts pdf.js pages -> model input, outline resolution, metadata
+src/reading/queries.ts outline / text slice / search / citation over a model (UI and agent share them)
+src/handlers.ts      the `handler: "ui"` actions (what the Agent calls)
+src/worker.ts        library, progress, preferences, widget (QuickJS worker, no pdf.js)
+src/App.tsx          view, Chrome.tsx glass toolbar + sidebar, PageList.tsx canvases, Reflow.tsx article
+vendor/pdfjs/        pdf.js 4.5.136 (Apache-2.0), minified; see its README
+```
+
+* **Sandbox.** The frame is an opaque origin, so pdf.js's worker starts from a `blob:` URL (CSP allows it); if that is refused the
+  parser falls back to the main thread. `isEvalSupported: false`, no URL fetching, no network capability.
+* **Agent actions are `handler: "ui"`.** The worker runtime (QuickJS, 64 MB heap) is the wrong place for pdf.js, so the view
+  answers `reader.text.v1` and friends. When the Reader is not open the shell mounts it hidden to answer (CONTRACT § 4), so an
+  agent run needs nothing from the person.
+* **Reflow is data, not HTML.** The model emits blocks (`heading | paragraph | small | list | code | table | quote | equation`) with
+  inline `b`/`i` spans; Preact renders them. Heuristics ported from the prototype: line grouping, column ordering with spanning
+  titles, running head/foot removal by cross-page repetition, hyphen rejoining, relative heading sizes from the document's own body
+  height, code indentation from x offsets, list continuation, simple tables.
+* **Modes are CSS filters on the finished canvas** (Light = no filter, so pdf.js keeps its crisp native path). Switching never
+  re-renders a page. `Auto` follows Mini's theme (`mini.on("theme")`); an explicit mode wins.
+* **Auto view.** Narrower than 640 px (a phone, a thin pane) reflows; wider draws pages. An explicit Pages/Reflow choice wins.
+
+## Agent and cross-app surface
+
+| action | side effect | what it gives |
+| --- | --- | --- |
+| `reader.open.v1` `{path, page?}` | none | opens a workspace PDF; title, pages, text length, reading time |
+| `reader.info.v1` | none | title, author, page, chapter, mode/view, whether text exists (scans have none) |
+| `reader.outline.v1` | none | the PDF's bookmarks, else the inferred headings, with pages |
+| `reader.text.v1` `{fromPage, toPage, maxChars}` | none | text in reading order, labelled pages, `nextPage` to continue |
+| `reader.search.v1` `{query}` | none | hits with page, block id, snippet |
+| `reader.selection.v1` | none | current page text, chapter, the person's selection |
+| `reader.cite.v1` `{page, quote?}` | none | `[Title, p. 12] “quote”` + a deep link back |
+| `reader.goto.v1` `{page \| blockId}` | none | scroll the person to what the agent refers to |
+| `reader.library.list.v1`, `reader.progress.save.v1`, `reader.forget.v1`, `reader.prefs.*`, `reader.widget.continue.v1` | none / local | recents, resume position, preferences, "Continue reading" widget |
+
+Outgoing, through standard intents (the sender never learns who handles them): **Ask the Agent about this page/selection**
+(`ask.agent` with the text attached) and **Save page/selection to Notes** (`create.note`, citation included).
+
+## Keyboard
+
+`N`/`→`/`]` next page · `P`/`←`/`[` previous · `Home`/`End` · `G` go to page · `R` reading view · `T` cycle mode · `H` HDR ·
+`+`/`-` zoom (pages) or text size (reading view) · `L` line spacing · `S` sidebar · `Ctrl/⌘ F` find (`Enter`/`Shift+Enter` next/previous) · `Esc` closes the innermost layer.
+
+## Accessibility
+
+Toolbar is `role=toolbar` with labelled, `aria-pressed` buttons and `aria-keyshortcuts`; mode and view pickers are radiogroups;
+page changes, match counts and size/mode changes are announced in a polite live region; the reading view is an `<article>` with
+real headings, lists, a labelled table region and focusable code blocks; the page view offers a first-tab "Switch to the reading
+view" link for screen-reader users; `prefers-reduced-motion`, `prefers-reduced-transparency` and forced-colors are honoured.
+
+## Known limits (deliberate for this version)
+
+* **Workspace files over 10 MB** cannot be read through `host.fs` (one read, 10 MB cap). Use *Open file…* (no limit but memory);
+  such a file has no workspace path, so no saved position and the Agent reaches it only while it is open.
+* **No OCR.** A scanned PDF opens in page view; reflow, search and the agent actions say plainly that there is no text.
+* No cMaps or standard-font data are shipped, so a few CJK or non-embedded-font PDFs draw with fallback fonts.
+* Figures are not extracted into the reading view (the prototype's second pass); tables are detected only for simple aligned rows.
+* Text colour is not read (needs the slow operator-list pass), so accent-coloured headings rely on size, weight and numbering.
+* In page view, Find lists matches and jumps to the page; it does not paint highlights on the canvas (the reading view does).
+* Running heads that are roman numerals on front matter ("xviii About this book") survive; they only differ page to page.
+
+## Tests
+
+```
+pnpm --filter @mini-app/reader test           # unit tests: model on real PDFs (fixtures/), queries, handlers, worker, session, pdf glue, UI
+pnpm --filter @mini-app/reader test:browser   # real Chrome + real pdf.js + the real UI, mock shell: render, modes, reflow, find, phone width
+node tools/e2e/reader.e2e.mjs                 # the packed package on the dev host: real CSP + sandbox, SDK, worker.js, agent actions
+```
