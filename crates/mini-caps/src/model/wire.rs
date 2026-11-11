@@ -638,11 +638,22 @@ pub enum Block {
         name: String,
         input: Value,
     },
+    Image {
+        media_type: String,
+        data: String,
+    },
     ToolResult {
         tool_use_id: String,
         content: String,
         is_error: bool,
+        images: Vec<ImageData>,
     },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImageData {
+    pub media_type: String,
+    pub data: String,
 }
 
 #[derive(Debug, Clone)]
@@ -690,6 +701,45 @@ fn blocks_text(v: &Value) -> String {
         Value::Null => String::new(),
         other => other.to_string(),
     }
+}
+
+fn parse_image(block: &Value) -> MiniResult<ImageData> {
+    let source = block.get("source").filter(|v| v.is_object());
+    if source.is_some_and(|source| source["type"].as_str() != Some("base64")) {
+        return Err(MiniError::invalid("image source type must be `base64`"));
+    }
+    let media_type = source
+        .and_then(|source| source.get("media_type"))
+        .or_else(|| block.get("mediaType"))
+        .or_else(|| block.get("media_type"))
+        .and_then(Value::as_str)
+        .ok_or_else(|| MiniError::invalid("image needs a mediaType"))?;
+    if !matches!(media_type, "image/png" | "image/jpeg" | "image/webp" | "image/gif") {
+        return Err(MiniError::invalid(
+            "image mediaType must be image/png, image/jpeg, image/webp or image/gif",
+        ));
+    }
+    let data = source
+        .and_then(|source| source.get("data"))
+        .or_else(|| block.get("data"))
+        .and_then(Value::as_str)
+        .ok_or_else(|| MiniError::invalid("image needs base64 data"))?;
+    Ok(ImageData {
+        media_type: media_type.to_string(),
+        data: data.to_string(),
+    })
+}
+
+fn tool_result_content(v: &Value) -> MiniResult<(String, Vec<ImageData>)> {
+    let mut images = Vec::new();
+    if let Some(blocks) = v.as_array() {
+        for block in blocks {
+            if block["type"].as_str() == Some("image") {
+                images.push(parse_image(block)?);
+            }
+        }
+    }
+    Ok((blocks_text(v), images))
 }
 
 impl Request {
@@ -743,23 +793,34 @@ impl Request {
                                 signature: b["signature"].as_str().unwrap_or("").to_string(),
                             }),
                             Some("redacted_thinking") => blocks.push(Block::RedactedThinking { data: b["data"].as_str().unwrap_or("").to_string() }),
+                            Some("image") => {
+                                let image = parse_image(b)?;
+                                blocks.push(Block::Image {
+                                    media_type: image.media_type,
+                                    data: image.data,
+                                });
+                            }
                             Some("tool_use") => blocks.push(Block::ToolUse {
                                 id: b["id"].as_str().unwrap_or("").to_string(),
                                 name: b["name"].as_str().unwrap_or("").to_string(),
                                 input: b.get("input").cloned().unwrap_or_else(|| json!({})),
                             }),
-                            Some("tool_result") => blocks.push(Block::ToolResult {
-                                tool_use_id: b["toolUseId"]
-                                    .as_str()
-                                    .or_else(|| b["tool_use_id"].as_str())
-                                    .unwrap_or("")
-                                    .to_string(),
-                                content: blocks_text(&b["content"]),
-                                is_error: b["isError"]
-                                    .as_bool()
-                                    .or_else(|| b["is_error"].as_bool())
-                                    .unwrap_or(false),
-                            }),
+                            Some("tool_result") => {
+                                let (content, images) = tool_result_content(&b["content"])?;
+                                blocks.push(Block::ToolResult {
+                                    tool_use_id: b["toolUseId"]
+                                        .as_str()
+                                        .or_else(|| b["tool_use_id"].as_str())
+                                        .unwrap_or("")
+                                        .to_string(),
+                                    content,
+                                    is_error: b["isError"]
+                                        .as_bool()
+                                        .or_else(|| b["is_error"].as_bool())
+                                        .unwrap_or(false),
+                                    images,
+                                });
+                            }
                             other => {
                                 return Err(MiniError::invalid(format!(
                                     "unsupported content block type `{}`",
@@ -906,8 +967,17 @@ pub fn anthropic_body_with(req: &Request, model: &str, style: AnthropicThinking)
                     Block::RedactedThinking { data } if thinking_on && !data.is_empty() => Some(json!({ "type": "redacted_thinking", "data": data })),
                     Block::Thinking { .. } | Block::RedactedThinking { .. } => None,
                     Block::ToolUse { id, name, input } => Some(json!({ "type": "tool_use", "id": id, "name": name, "input": input })),
-                    Block::ToolResult { tool_use_id, content, is_error } => {
-                        let mut o = json!({ "type": "tool_result", "tool_use_id": tool_use_id, "content": content });
+                    Block::Image { media_type, data } => Some(json!({ "type": "image", "source": { "type": "base64", "media_type": media_type, "data": data } })),
+                    Block::ToolResult { tool_use_id, content, is_error, images } => {
+                        let result_content = if images.is_empty() {
+                            json!(content)
+                        } else {
+                            let mut parts = Vec::new();
+                            if !content.is_empty() { parts.push(json!({ "type": "text", "text": content })); }
+                            parts.extend(images.iter().map(|image| json!({ "type": "image", "source": { "type": "base64", "media_type": image.media_type, "data": image.data } })));
+                            json!(parts)
+                        };
+                        let mut o = json!({ "type": "tool_result", "tool_use_id": tool_use_id, "content": result_content });
                         if *is_error {
                             o["is_error"] = json!(true);
                         }
@@ -1021,12 +1091,22 @@ pub fn openai_body(req: &Request, model: &str, official: bool) -> Value {
                     if let Block::ToolResult {
                         tool_use_id,
                         content,
+                        images,
                         ..
                     } = b
                     {
-                        messages.push(json!({ "role": "tool", "tool_call_id": tool_use_id, "content": content }));
+                        let result_content = if images.is_empty() {
+                            json!(content)
+                        } else {
+                            let mut parts = Vec::new();
+                            if !content.is_empty() { parts.push(json!({ "type": "text", "text": content })); }
+                            parts.extend(images.iter().map(|image| json!({ "type": "image_url", "image_url": { "url": format!("data:{};base64,{}", image.media_type, image.data) } })));
+                            json!(parts)
+                        };
+                        messages.push(json!({ "role": "tool", "tool_call_id": tool_use_id, "content": result_content }));
                     }
                 }
+                let has_image = m.blocks.iter().any(|b| matches!(b, Block::Image { .. }));
                 let text: String = m
                     .blocks
                     .iter()
@@ -1039,7 +1119,17 @@ pub fn openai_body(req: &Request, model: &str, official: bool) -> Value {
                     })
                     .collect::<Vec<_>>()
                     .join("\n");
-                if !text.is_empty() {
+                if has_image {
+                    let mut parts = Vec::new();
+                    for block in &m.blocks {
+                        match block {
+                            Block::Text(text) if !text.is_empty() => parts.push(json!({ "type": "text", "text": text })),
+                            Block::Image { media_type, data } => parts.push(json!({ "type": "image_url", "image_url": { "url": format!("data:{media_type};base64,{data}") } })),
+                            _ => {}
+                        }
+                    }
+                    messages.push(json!({ "role": "user", "content": parts }));
+                } else if !text.is_empty() {
                     messages.push(json!({ "role": "user", "content": text }));
                 }
             }
@@ -1112,6 +1202,10 @@ pub fn ollama_body(req: &Request, model: &str) -> Value {
             })
             .collect::<Vec<_>>()
             .join("\n");
+        let images: Vec<&str> = m.blocks.iter().filter_map(|b| match b {
+            Block::Image { data, .. } => Some(data.as_str()),
+            _ => None,
+        }).collect();
         if m.role == "assistant" {
             let calls: Vec<Value> = m
                 .blocks
@@ -1127,12 +1221,16 @@ pub fn ollama_body(req: &Request, model: &str) -> Value {
             if !calls.is_empty() {
                 o["tool_calls"] = json!(calls);
             }
+            if !images.is_empty() {
+                o["images"] = json!(images);
+            }
             messages.push(o);
         } else {
             for b in &m.blocks {
                 if let Block::ToolResult {
                     tool_use_id,
                     content,
+                    images,
                     ..
                 } = b
                 {
@@ -1140,11 +1238,18 @@ pub fn ollama_body(req: &Request, model: &str) -> Value {
                     if let Some(n) = tool_names.get(tool_use_id) {
                         o["tool_name"] = json!(n);
                     }
+                    if !images.is_empty() {
+                        o["images"] = json!(images.iter().map(|image| image.data.as_str()).collect::<Vec<_>>());
+                    }
                     messages.push(o);
                 }
             }
-            if !text.is_empty() {
-                messages.push(json!({ "role": "user", "content": text }));
+            if !text.is_empty() || !images.is_empty() {
+                let mut o = json!({ "role": "user", "content": text });
+                if !images.is_empty() {
+                    o["images"] = json!(images);
+                }
+                messages.push(o);
             }
         }
     }
@@ -1171,4 +1276,79 @@ pub fn ollama_body(req: &Request, model: &str) -> Value {
             .collect();
     }
     body
+}
+
+#[cfg(test)]
+mod image_tests {
+    use super::*;
+
+    fn request_with(content: Value) -> Request {
+        Request::parse(&json!({ "messages": [{ "role": "user", "content": content }] })).unwrap()
+    }
+
+    #[test]
+    fn user_images_parse_and_serialize_for_each_provider() {
+        let mut req = request_with(json!([
+            { "type": "text", "text": "Describe this." },
+            { "type": "image", "mediaType": "image/png", "data": "aW1hZ2U=" }
+        ]));
+        req.no_cache = true;
+        assert_eq!(
+            req.messages[0].blocks[1],
+            Block::Image { media_type: "image/png".into(), data: "aW1hZ2U=".into() }
+        );
+
+        let anthropic = anthropic_body_with(&req, "claude", AnthropicThinking::Off);
+        assert_eq!(anthropic["messages"][0]["content"][1], json!({
+            "type": "image", "source": { "type": "base64", "media_type": "image/png", "data": "aW1hZ2U=" }
+        }));
+
+        let openai = openai_body(&req, "gpt", false);
+        assert_eq!(openai["messages"][0]["content"][1], json!({
+            "type": "image_url", "image_url": { "url": "data:image/png;base64,aW1hZ2U=" }
+        }));
+
+        let ollama = ollama_body(&req, "llama");
+        assert_eq!(ollama["messages"][0]["images"], json!(["aW1hZ2U="]));
+    }
+
+    #[test]
+    fn anthropic_source_images_and_tool_result_images_are_preserved() {
+        let req = Request::parse(&json!({ "messages": [
+            { "role": "assistant", "content": [{ "type": "tool_use", "id": "call_1", "name": "read", "input": {} }] },
+            { "role": "user", "content": [{ "type": "tool_result", "toolUseId": "call_1", "content": [
+                { "type": "text", "text": "Screenshot" },
+                { "type": "image", "source": { "type": "base64", "media_type": "image/webp", "data": "d2VicA==" } }
+            ] }] }
+        ] })).unwrap();
+
+        match &req.messages[1].blocks[0] {
+            Block::ToolResult { content, images, .. } => {
+                assert_eq!(content, "Screenshot");
+                assert_eq!(images, &[ImageData { media_type: "image/webp".into(), data: "d2VicA==".into() }]);
+            }
+            other => panic!("expected tool_result, got {other:?}"),
+        }
+
+        let anthropic = anthropic_body_with(&req, "claude", AnthropicThinking::Off);
+        assert_eq!(anthropic["messages"][1]["content"][0]["content"][1]["source"]["media_type"], "image/webp");
+
+        let openai = openai_body(&req, "gpt", false);
+        assert_eq!(openai["messages"][1]["content"][1]["image_url"]["url"], "data:image/webp;base64,d2VicA==");
+
+        let ollama = ollama_body(&req, "llama");
+        assert_eq!(ollama["messages"][1]["images"], json!(["d2VicA=="]));
+    }
+
+    #[test]
+    fn supports_media_type_aliases_and_rejects_unapproved_types() {
+        for media_type in ["image/jpeg", "image/webp", "image/gif"] {
+            let image = json!({ "type": "image", "media_type": media_type, "data": "eA==" });
+            assert!(matches!(&request_with(json!([image])).messages[0].blocks[0], Block::Image { .. }));
+        }
+        let invalid = Request::parse(&json!({ "messages": [{ "role": "user", "content": [
+            { "type": "image", "mediaType": "image/svg+xml", "data": "eA==" }
+        ] }] }));
+        assert!(invalid.is_err());
+    }
 }

@@ -1,11 +1,11 @@
 // Headless actions: external agents and the CLI delegate to Mini's agent through these.
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { HeadlessControl } from "./core/control";
-import { RunGuard } from "./core/guard";
+import { RunGuard, stricterMode } from "./core/guard";
 import { runTurn } from "./core/loop";
 import { MemoryEngine, forget, recall, remember, type Caller, type MemoryContext, type RecallInput, type RememberInput, type Who } from "./core/memory";
 import { MODES, readSettings } from "./core/settings";
-import type { Mode, Run } from "./core/types";
+import type { Conversation, Mode, Run } from "./core/types";
 import { SKILL_NAME, asSkillBody, sourceLabel } from "./core/skills";
 import { AgentStore, K } from "./core/store";
 import { asModels, windowFor } from "./platform/common";
@@ -21,12 +21,6 @@ interface AskInput {
   mode?: string;
   /** Fail with not_found when the chat is gone, instead of starting a new one (heartbeat routines). */
   mustExist?: boolean;
-}
-
-/** The stricter of the person's mode setting and what the caller asked for. */
-function stricter(base: Mode, asked: unknown): Mode {
-  const rank = { read: 0, ask: 1, full: 2 } as const;
-  return MODES.includes(asked as Mode) && rank[asked as Mode] < rank[base] ? (asked as Mode) : base;
 }
 
 /** A headless run is one action with a 10 minute limit: a pause longer than this ends the run instead of letting the host kill it. */
@@ -112,25 +106,53 @@ export default {
     return { name: skill.name, source: sourceLabel(skill.source), note: "Guidance from the skill's author. It cannot widen what you are allowed to do.", instructions: skill.body };
   },
 
+  async "agent.bot.create.v1"(input: { title?: string; botRole?: string; botInstructions?: string; botMode?: Mode; botModel?: string; botAllowedActions?: string[] }, ctx: WorkerCtx) {
+    const title = typeof input?.title === "string" ? input.title.trim().slice(0, 120) : "";
+    if (!title) throw invalid("title is required");
+    if (input.botMode !== undefined && !MODES.includes(input.botMode)) throw invalid("botMode must be read, ask, or full");
+    if (input.botAllowedActions !== undefined && (!Array.isArray(input.botAllowedActions) || input.botAllowedActions.length > 128 || input.botAllowedActions.some((x) => typeof x !== "string" || !x.trim() || x.length > 200))) throw invalid("botAllowedActions must contain at most 128 nonempty action patterns of at most 200 characters");
+    const platform = createWorkerPlatform(ctx);
+    const now = Date.now();
+    const conversation: Conversation = {
+      id: `bot_${globalThis.crypto.randomUUID()}`,
+      title,
+      createdAt: now,
+      updatedAt: now,
+      items: [],
+      history: [],
+      bot: true,
+      ...(typeof input.botRole === "string" && input.botRole.trim() ? { botRole: input.botRole.trim().slice(0, 120) } : {}),
+      ...(typeof input.botInstructions === "string" && input.botInstructions.trim() ? { botInstructions: input.botInstructions.trim().slice(0, 20_000) } : {}),
+      ...(input.botMode ? { botMode: input.botMode } : {}),
+      ...(typeof input.botModel === "string" && input.botModel.trim() ? { botModel: input.botModel.trim().slice(0, 200) } : {}),
+      ...(input.botAllowedActions?.length ? { botAllowedActions: [...new Set(input.botAllowedActions.map((x) => x.trim()))] } : {}),
+    };
+    await new AgentStore(platform.store).saveConversation(conversation);
+    return { conversationId: conversation.id, title, bot: true };
+  },
+
   async "agent.ask.v1"(input: AskInput, ctx: WorkerCtx) {
     const prompt = typeof input?.prompt === "string" ? input.prompt.trim() : "";
     if (!prompt) throw invalid("prompt is required");
     if (prompt.length > 100_000) throw invalid("prompt is too long (100,000 characters at most)");
     const cfg = readSettings(ctx.settings);
-    const model = typeof input.model === "string" && input.model ? input.model : cfg.model || undefined;
-    const [provider, modelId] = model && model.includes("::") ? model.split("::", 2) : [undefined, model];
     const platform = createWorkerPlatform(ctx);
-    let bot = false;
+    let botConversation: Conversation | undefined;
     if (typeof input.conversationId === "string" && input.conversationId) {
       const store = new AgentStore(platform.store);
       const conv = await store.getConversation(input.conversationId);
-      bot = !!conv?.bot;
+      if (conv?.bot) botConversation = conv;
       if (!conv && input.mustExist === true) throw Object.assign(new Error("That chat no longer exists."), { code: "not_found", detail: { conversation: input.conversationId } });
       // Two runs in one chat would write over each other: a heartbeat waits for the person's turn to end.
       if (conv && !conv.bot && (conv.lastStatus === "running" || conv.lastStatus === "waiting") && Date.now() - conv.updatedAt < STALE_RUN_MS) {
         throw Object.assign(new Error("That chat is busy with another run. Try again when it has finished."), { code: "conflict", detail: { reason: "chat_busy", conversation: conv.id } });
       }
     }
+    const bot = !!botConversation;
+    const model = typeof input.model === "string" && input.model
+      ? input.model
+      : botConversation?.botTriageModel ?? botConversation?.botModel ?? cfg.model ?? undefined;
+    const [provider, modelId] = model && model.includes("::") ? model.split("::", 2) : [undefined, model];
     // The model's window decides when to compact; a host that cannot say leaves it unknown (no auto-compaction).
     const contextWindow = await ctx.cap("model", "models", {}).then((m) => windowFor(asModels(m), provider, modelId)).catch(() => undefined);
     // A headless run can be paused, resumed and stopped from outside: it looks for the request at each step (see HeadlessControl).
@@ -157,9 +179,12 @@ export default {
         control,
         memoryConfig: cfg.memoryConfig,
         context: { workspace: ctx.context?.workspace, project: ctx.context?.project, org: ctx.context?.org },
-        mode: bot ? "read" : stricter(cfg.mode, input.mode),
+        mode: bot
+          ? botConversation?.botMode ? stricterMode(cfg.mode, input.mode ?? botConversation.botMode) : "read"
+          : stricterMode(cfg.mode, input.mode),
         provider,
         model: modelId,
+        primaryModel: bot ? botConversation?.botModel ?? cfg.model ?? undefined : undefined,
         research: cfg.research,
         maxSteps: clampInt(input.maxSteps, 1, 100, Math.min(100, cfg.maxSteps)),
         thinking: cfg.thinking,
@@ -198,7 +223,7 @@ export default {
     const [provider, modelId] = model && model.includes("::") ? model.split("::", 2) : [undefined, model];
     const platform = createWorkerPlatform(ctx);
     const contextWindow = await ctx.cap("model", "models", {}).then((m) => windowFor(asModels(m), provider, modelId)).catch(() => undefined);
-    const mode = stricter(cfg.mode, input.mode);
+    const mode = stricterMode(cfg.mode, input.mode);
     const parentRun = typeof ctx.task === "string" && ctx.task ? ctx.task : "";
     const r = await runTurn(platform, {
       text: task,

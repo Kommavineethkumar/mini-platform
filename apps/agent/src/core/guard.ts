@@ -11,6 +11,14 @@
 // The host stays the enforcer: this file only decides which `mode` the run sends and when to ask. Pure, no I/O.
 import type { ActionInfo, Mode } from "./types";
 
+/** The stricter of the current mode and a requested mode; callers cannot make a run less restrictive. */
+export function stricterMode(current: Mode, requested: unknown): Mode {
+  const rank: Record<Mode, number> = { read: 0, ask: 1, full: 2 };
+  return requested === "read" || requested === "ask" || requested === "full"
+    ? rank[requested] < rank[current] ? requested : current
+    : current;
+}
+
 export interface Injection {
   flagged: boolean;
   reasons: string[];

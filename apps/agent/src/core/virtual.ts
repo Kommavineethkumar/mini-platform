@@ -6,14 +6,26 @@ import type { AskQuestion, TodoItem, ToolSpec, WaitFor } from "./types";
 export const TODO_TOOL = "todo";
 export const ASK_TOOL = "ask_user";
 export const DELEGATE_TOOL = "delegate";
-export const VIRTUAL_TOOLS = new Set([TODO_TOOL, ASK_TOOL, DELEGATE_TOOL]);
+export const ACTIVATE_TOOLS = "activate_tools";
+export const ESCALATE_MODEL = "escalate_model";
+export const BOT_STATE_SET = "bot_state_set";
+export const FINISH_QUIET_CHECK = "finish_quiet_check";
+export const VIRTUAL_TOOLS = new Set([TODO_TOOL, ASK_TOOL, DELEGATE_TOOL, ACTIVATE_TOOLS, ESCALATE_MODEL, BOT_STATE_SET, FINISH_QUIET_CHECK]);
 
 export const MAX_TODO = 20;
 const MAX_TODO_TEXT = 200;
 export const MAX_CHOICES = 6;
 const WAIT_KINDS: WaitFor["kind"][] = ["sign-in", "mfa", "captcha", "other"];
 
-export function virtualSpecs(o: { ask: boolean; delegate: boolean }): ToolSpec[] {
+export interface VirtualSpecOptions {
+  ask: boolean;
+  delegate: boolean;
+  activate?: boolean;
+  escalate?: boolean;
+  bot?: boolean;
+}
+
+export function virtualSpecs(o: VirtualSpecOptions): ToolSpec[] {
   const specs: ToolSpec[] = [
     {
       name: TODO_TOOL,
@@ -68,10 +80,23 @@ export function virtualSpecs(o: { ask: boolean; delegate: boolean }): ToolSpec[]
         properties: {
           task: { type: "string", minLength: 1, maxLength: 8000, description: "What to do and what the report should contain." },
           model: { type: "string", description: "Another model id to use for the sub-task (optional)." },
+          mode: { type: "string", enum: ["read", "ask", "full"], description: "Permission mode for the sub-agent; it cannot be looser than yours." },
+          maxSteps: { type: "integer", minimum: 1, maximum: 50 },
+          skill: { type: "string", description: "Optional /skill name whose instructions should be included for the sub-agent." },
         },
         required: ["task"],
       },
     });
+  }
+  if (o.activate) {
+    specs.push({ name: ACTIVATE_TOOLS, description: "Load full schemas for additional tool namespaces. Use names from the catalog note.", inputSchema: { type: "object", properties: { namespaces: { type: "array", items: { type: "string" }, minItems: 1, maxItems: 32 } }, required: ["namespaces"] } });
+  }
+  if (o.escalate) {
+    specs.push({ name: ESCALATE_MODEL, description: "Switch subsequent model steps from the triage model to the primary model when the task needs more capability.", inputSchema: { type: "object", properties: { reason: { type: "string", minLength: 1, maxLength: 500 } }, required: ["reason"] } });
+  }
+  if (o.bot) {
+    specs.push({ name: BOT_STATE_SET, description: "Persist a small JSON state patch for this bot's next run.", inputSchema: { type: "object", properties: { patch: { type: "object" } }, required: ["patch"] } });
+    specs.push({ name: FINISH_QUIET_CHECK, description: "Finish a routine bot check without adding its prompt or no-op turns to chat history. Use when there is nothing that needs the person's attention.", inputSchema: { type: "object", properties: { summary: { type: "string", minLength: 1, maxLength: 1000 }, statePatch: { type: "object" } }, required: ["summary"] } });
   }
   return specs;
 }

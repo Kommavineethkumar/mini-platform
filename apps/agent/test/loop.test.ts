@@ -39,7 +39,7 @@ describe("runTurn", () => {
           const last = req.messages[req.messages.length - 1];
           const res = blocks(last)[0] as Extract<ContentBlock, { type: "tool_result" }>;
           expect(res.toolUseId).toBe("tu1");
-          expect(JSON.parse(res.content)).toEqual({ id: "n_1" });
+          expect(JSON.parse(res.content as string)).toEqual({ id: "n_1" });
           return [text("Done: note n_1."), done()];
         },
       ],

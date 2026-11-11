@@ -7,6 +7,7 @@ const MEM_CHAT_KEY = MEM_KEY.chat;
 export const K = {
   convIndex: "conversations",
   conv: (id: string) => `conv:${id}`,
+  botState: (id: string) => `bot-state:${id}`,
   lock: (id: string) => `conv-lock:${id}`,
   runIndex: "runs",
   run: (id: string) => `run:${id}`,
@@ -24,7 +25,7 @@ export const K = {
 };
 
 /** Keys of one chat's stored data, for deleting it (DC3). */
-export const convKeys = (convId: string) => [K.conv(convId), K.draft(convId), K.failedSend(convId), K.outbox(convId), MEM_CHAT_KEY(convId)];
+export const convKeys = (convId: string) => [K.conv(convId), K.draft(convId), K.failedSend(convId), K.outbox(convId), K.botState(convId), MEM_CHAT_KEY(convId)];
 
 const MAX_INDEX = 500;
 
@@ -49,6 +50,12 @@ export function convSummary(c: Conversation): ConversationSummary {
   return {
     id: c.id,
     ...(c.bot ? { bot: true } : {}),
+    ...(c.botRole ? { botRole: c.botRole } : {}),
+    ...(c.botMode ? { botMode: c.botMode } : {}),
+    ...(c.botModel ? { botModel: c.botModel } : {}),
+    ...(c.botTriageModel ? { botTriageModel: c.botTriageModel } : {}),
+    ...(c.botAllowedActions ? { botAllowedActions: [...c.botAllowedActions] } : {}),
+    ...(c.quietChecks ? { quietChecks: { ...c.quietChecks } } : {}),
     title: c.title,
     updatedAt: c.updatedAt,
     lastRunId: c.lastRunId,
@@ -286,7 +293,7 @@ export class AgentStore {
   }
 
   /** Keep a chat's list fields (pin, archive, name, project, seen) in step with its stored object. */
-  async updateConversation(id: string, patch: Partial<Pick<Conversation, "pinned" | "archived" | "title" | "titleSet" | "project" | "projectId" | "projectWorkspace" | "memoryOff" | "seenAt" | "botRole" | "botInstructions">>): Promise<Conversation | undefined> {
+  async updateConversation(id: string, patch: Partial<Pick<Conversation, "pinned" | "archived" | "title" | "titleSet" | "project" | "projectId" | "projectWorkspace" | "memoryOff" | "seenAt" | "botRole" | "botInstructions" | "botMode" | "botModel" | "botTriageModel" | "botAllowedActions" | "quietChecks">>): Promise<Conversation | undefined> {
     return this.serial(K.conv(id), async () => {
       const c = await this.getConversation(id);
       if (!c) return undefined;

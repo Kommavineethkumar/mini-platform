@@ -37,6 +37,7 @@ export interface ToolMap {
  * (ask, cancel, lists, widgets) is for other callers and stays out of the model's tools.
  */
 export const OWN_TOOLS = new Set(["agent.memory.remember.v1", "agent.memory.forget.v1", "agent.memory.recall.v1", "agent.skill.read.v1"]);
+export const PROGRESSIVE_TOOL_THRESHOLD = 48;
 
 export interface ToolFilter {
   mode: Mode;
@@ -44,6 +45,30 @@ export interface ToolFilter {
   excludeApps?: string[];
   /** Leave out the memory actions (the person turned memory off). */
   memory?: boolean;
+  /** Bot or caller action allowlist. Reads remain available; mutations must match. */
+  allowedActions?: string[];
+}
+
+export function matchesAllowedAction(a: ActionInfo, allowed: string[]): boolean {
+  const toolName = sanitizeToolName(a.id);
+  return allowed.some((rule) => rule.endsWith(".*") ? a.id.startsWith(rule.slice(0, -1)) : rule === a.id || rule === toolName);
+}
+
+export function actionNamespace(a: ActionInfo): string {
+  return a.id.split(".", 1)[0] || a.appId;
+}
+
+export function progressiveCatalog(actions: ActionInfo[], activeActions: Set<string>, activeNamespaces: Set<string>): string {
+  const counts = new Map<string, number>();
+  const previouslyUsed = new Set(actions.filter((a) => activeActions.has(a.id)).map(actionNamespace));
+  for (const a of actions) {
+    const namespace = actionNamespace(a);
+    if (!activeActions.has(a.id) && !activeNamespaces.has(namespace)) counts.set(namespace, (counts.get(namespace) ?? 0) + 1);
+  }
+  const groups = [...counts].sort(([a], [b]) => Number(previouslyUsed.has(b)) - Number(previouslyUsed.has(a)) || a.localeCompare(b));
+  if (!groups.length) return "";
+  const shown = groups.map(([name, count]) => `${name} (${count})`);
+  return `Additional tool namespaces: ${shown.join(", ")}. Call activate_tools with namespace names to load their schemas.`;
 }
 
 /** Which actions the model may see. Read mode offers only `sideEffect: "none"`. */
@@ -56,6 +81,7 @@ export function filterActions(actions: ActionInfo[], f: ToolFilter): ActionInfo[
       if (!ownTool) return false;
     }
     if (f.mode === "read" && a.sideEffect !== "none") return false;
+    if (f.allowedActions?.length && a.sideEffect !== "none" && !matchesAllowedAction(a, f.allowedActions)) return false;
     return true;
   });
 }

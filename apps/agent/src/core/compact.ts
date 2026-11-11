@@ -26,15 +26,21 @@ function blockChars(b: ContentBlock): number {
   switch (b.type) {
     case "text":
       return b.text.length;
+    case "image":
+      return b.mediaType.length + b.data.length;
     case "tool_use":
       return b.name.length + JSON.stringify(b.input ?? {}).length;
     case "tool_result":
-      return b.content.length;
+      return toolContentText(b.content).length;
     case "thinking":
       return b.thinking.length + b.signature.length;
     case "redacted_thinking":
       return b.data.length;
   }
+}
+
+function toolContentText(content: string | Extract<ContentBlock, { type: "text" | "image" }>[]): string {
+  return typeof content === "string" ? content : content.map((b) => b.type === "text" ? b.text : `[${b.mediaType} image, ${b.data.length} base64 characters]`).join("\n");
 }
 
 /** Rough size of a request in tokens: system prompt, tool specs and messages. */
@@ -70,7 +76,7 @@ export function cutIndex(history: ModelMessage[]): number | undefined {
 export function compactable(history: ModelMessage[], keepRecent = KEEP_RECENT_MESSAGES): boolean {
   if (cutIndex(history) !== undefined) return true;
   const end = Math.max(0, history.length - keepRecent);
-  return history.slice(0, end).some((m) => typeof m.content !== "string" && m.content.some((b) => b.type === "tool_result" && b.content.length > SHRUNK_RESULT_CHARS * 2));
+  return history.slice(0, end).some((m) => typeof m.content !== "string" && m.content.some((b) => b.type === "tool_result" && toolContentText(b.content).length > SHRUNK_RESULT_CHARS * 2));
 }
 
 /** Plain-text rendering of messages for the summariser. Tool output is clipped; reasoning is left out. */
@@ -80,7 +86,7 @@ export function transcript(messages: ModelMessage[], maxChars: number): string {
     for (const b of blocksOf(m)) {
       if (b.type === "text") lines.push(`${m.role === "user" ? "Person" : "Agent"}: ${b.text}`);
       else if (b.type === "tool_use") lines.push(`[Agent called ${b.name} with ${clip(JSON.stringify(b.input ?? {}), 300)}]`);
-      else if (b.type === "tool_result") lines.push(`[${b.isError ? "Error" : "Result"}: ${clip(b.content, TRANSCRIPT_TOOL_CHARS)}]`);
+      else if (b.type === "tool_result") lines.push(`[${b.isError ? "Error" : "Result"}: ${clip(toolContentText(b.content), TRANSCRIPT_TOOL_CHARS)}]`);
     }
   }
   let out = lines.join("\n");
@@ -101,8 +107,9 @@ export function shrinkToolResults(history: ModelMessage[], keepRecent = KEEP_REC
     const m = history[i];
     if (typeof m.content === "string") continue;
     for (const b of m.content) {
-      if (b.type === "tool_result" && b.content.length > SHRUNK_RESULT_CHARS * 2) {
-        b.content = `${b.content.slice(0, SHRUNK_RESULT_CHARS)}\n…[${b.content.length - SHRUNK_RESULT_CHARS} characters of older tool output removed to save context]`;
+      if (b.type === "tool_result" && toolContentText(b.content).length > SHRUNK_RESULT_CHARS * 2) {
+        const content = toolContentText(b.content);
+        b.content = `${content.slice(0, SHRUNK_RESULT_CHARS)}\n…[${content.length - SHRUNK_RESULT_CHARS} characters of older tool output removed to save context]`;
         n++;
       }
     }

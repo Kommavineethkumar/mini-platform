@@ -10,13 +10,15 @@ class Teams extends FakePlatform {
   release!: () => void;
   barrier = new Promise<void>((resolve) => { this.release = resolve; });
   seen: string[] = [];
+  offeredReadTools: boolean[] = [];
   override async *complete(req: CompleteRequest): AsyncIterable<ModelChunk> {
     this.requests.push(structuredClone(req));
     const first = req.messages[0].content as string;
     const [, team, member] = /Team (\d), member (\d)/.exec(first)!;
-    expect(req.maxTokens).toBe(256);
+    expect(req.maxTokens).toBe(1024);
     expect(req.tools?.some((t) => t.name === "forum__exchange__v1")).toBe(true);
     expect(req.tools?.some((t) => t.name.includes("delete"))).toBe(false);
+    this.offeredReadTools.push(!!req.tools?.some((t) => t.name === "notes__list__v1"));
     if (req.messages.length === 1) {
       if (++this.arrived === 4) this.release();
       await this.barrier;
@@ -34,12 +36,14 @@ class Teams extends FakePlatform {
 
 describe("team-sum product entry", () => {
   it("selects the shortest passing actual response after all teams overlap and share private forums", async () => {
-    const p = new Teams({ actions: [action("notes.delete.v1", "destructive")] });
+    const p = new Teams({ actions: [action("notes.list.v1"), action("notes.delete.v1", "destructive")] });
     p.answers = { "0:0": "OK forbidden", "0:1": "OK long answer", "1:0": "OK", "1:1": "ok" };
     const r = await runTurn(p, { text: 'team: verify: {"task":"Answer","mustInclude":["OK"],"mustExclude":["forbidden"]}', options: opts() });
     expect(r.run.status).toBe("done");
     expect(p.arrived).toBe(4);
     expect(p.seen).toHaveLength(4);
+    expect(p.offeredReadTools.length).toBeGreaterThanOrEqual(4);
+    expect(p.offeredReadTools.every(Boolean)).toBe(true);
     for (const seen of p.seen) expect(seen).not.toContain(`\\"${seen[0] === "0" ? "1" : "0"}:`);
     expect(r.text).toContain("Checked 4 completed responses");
     expect(r.text).toContain("shortest passing response");
