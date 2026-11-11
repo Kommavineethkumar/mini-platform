@@ -90,3 +90,8 @@ export function hoursCsv(hours: Row[]): string {
   };
   return [fields.map(cell).join(","), ...hours.map((row) => fields.map((field) => cell(row[field])).join(","))].join("\r\n");
 }
+
+export function closeHourFromParams(params: unknown): string | undefined {
+  if (params && typeof params === "object" && "closeHourId" in params && typeof params.closeHourId === "string" && params.closeHourId) return params.closeHourId;
+  return undefined;
+}

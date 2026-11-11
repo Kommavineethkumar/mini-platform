@@ -3,7 +3,7 @@ import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 type Input = Record<string, unknown>;
 type Action = { input: Input; output: unknown };
 type Actions = Record<"focus.session.start.v1" | "focus.session.status.v1" | "focus.session.pause.v1" | "focus.session.resume.v1" | "focus.session.complete.v1" | "focus.session.cancel.v1" | "focus.presets.list.v1" | "focus.presets.save.v1" | "focus.widget.active.v1", Action>;
-type Session = { title: string; linkedHourId?: string; category?: string; startedAt: string; endsAt: string; durationMin: number; status: "active" | "paused" | "completed" | "cancelled"; remainingMs?: number; completedAt?: string };
+type Session = { title: string; linkedHourId?: string; category?: string; startedAt: string; endsAt: string; durationMin: number; status: "active" | "paused" | "completed" | "cancelled"; remainingMs?: number; completedAt?: string; notifiedAt?: string };
 const defaults = [{minutes:25,title:"Deep block"},{minutes:50,title:"Maker hour"},{minutes:60,title:"Capital hour"},{minutes:15,title:"Quick finish"}];
 function guard(i: Input, c: WorkerCtx) { if (i.expectedWorkspace !== undefined && i.expectedWorkspace !== c.context.workspace) throw new Error("Workspace changed; reopen Focus."); }
 async function get<T>(c: WorkerCtx, key: string): Promise<T | undefined> { return (await c.cap<{value?: T}>("storage.kv", "get", {key}))?.value; }
@@ -14,8 +14,28 @@ async function set(c: WorkerCtx, key: string, value: unknown, i: Input) {
   catch (e) { if (!(e instanceof Error) || !/Unknown capability op storage\.kv\/setGuarded/i.test(e.message)) throw e; guard(i,c); return c.cap("storage.kv", "set", {key,value}); }
 }
 function remaining(s: Session) { return Math.max(0, s.status === "paused" ? s.remainingMs ?? 0 : Date.parse(s.endsAt) - Date.now()); }
-async function status(c: WorkerCtx) {
- const session = await get<Session>(c,"focus.session");
+async function finish(c: WorkerCtx, s: Session, i: Input) {
+ const now = new Date().toISOString();
+ const next: Session = {...s, status:"completed", completedAt:now, notifiedAt:now};
+ guard(i,c);
+ try {
+  const result=await c.cap<{swapped:boolean}>("storage.kv","compareExchange",{key:"focus.session",expected:{present:true,value:s},replacement:{present:true,value:next},expectedWorkspace:c.context.workspace});
+  if (!result.swapped) return undefined;
+ } catch(e) {
+  if (!(e instanceof Error) || !/Unknown capability op storage\.kv\/compareExchange/i.test(e.message)) throw e;
+  await set(c,"focus.session",next,i);
+ }
+ const k=`focus.count.${new Date().toLocaleDateString()}`;
+ await set(c,k,(await get<number>(c,k) ?? 0)+1,i);
+ await c.cap("notify","island",{state:"done",text:"Focus block complete"}).catch(()=>{});
+ return next;
+}
+async function status(c: WorkerCtx, completeExpired = true) {
+ let session = await get<Session>(c,"focus.session");
+ if (completeExpired && session?.status === "active" && remaining(session) === 0) {
+  await finish(c,session,{expectedWorkspace:c.context.workspace});
+  session = await get<Session>(c,"focus.session");
+ }
  const ms = session && (session.status === "active" || session.status === "paused") ? remaining(session) : 0;
  const active = !!session && (session.status === "active" || session.status === "paused") && ms > 0;
  const today = new Date().toLocaleDateString();
@@ -27,9 +47,9 @@ async function update(i: Input,c: WorkerCtx, op: "pause"|"resume"|"complete"|"ca
  const ms=remaining(s); let next: Session;
  if(op === "pause") { if(s.status !== "active" || !ms) throw new Error("Cannot pause this block"); next={...s,status:"paused",remainingMs:ms}; }
  else if(op === "resume") { if(s.status !== "paused") throw new Error("Block is not paused"); next={...s,status:"active",endsAt:new Date(Date.now()+ms).toISOString(),remainingMs:undefined}; }
- else { next={...s,status:op === "complete" ? "completed" : "cancelled",completedAt:new Date().toISOString()}; }
+ else if(op === "complete") { const session=await finish(c,s,i); if(!session) throw new Error("Focus block changed; try again"); return {session}; }
+ else { next={...s,status:"cancelled",completedAt:new Date().toISOString()}; }
  await set(c,"focus.session",next,i);
- if(op === "complete") { const k=`focus.count.${new Date().toLocaleDateString()}`; await set(c,k,(await get<number>(c,k) ?? 0)+1,i); await c.cap("notify","island",{state:"done",text:"Focus block complete"}).catch(()=>{}); }
  return {session:next};
 }
 export default defineWorker<Actions>({
@@ -41,5 +61,5 @@ export default defineWorker<Actions>({
  async "focus.session.cancel.v1"(i,c) { return update(i,c,"cancel"); },
  async "focus.presets.list.v1"(_i,c) { return {presets:await get(c,"focus.presets") ?? defaults}; },
  async "focus.presets.save.v1"(i,c) { if(!Array.isArray(i.presets) || !i.presets.every(p=>p && typeof p.title === "string" && Number.isInteger(p.minutes) && p.minutes>=15 && p.minutes<=180)) throw new Error("Invalid presets"); await set(c,"focus.presets",i.presets,i); return {presets:i.presets}; },
- async "focus.widget.active.v1"(_i,c) { const s=await status(c); return {kind:"markdown",title:"Focus",markdown:s.status === "idle" ? "Focus · Idle" : `Focus · ${Math.ceil(s.remainingSeconds/60)}m left`,private:true}; },
+ async "focus.widget.active.v1"(_i,c) { const s=await status(c,false); return {kind:"markdown",title:"Focus",markdown:s.status === "idle" ? "Focus · Idle" : `Focus · ${Math.ceil(s.remainingSeconds/60)}m left`,private:true}; },
 });

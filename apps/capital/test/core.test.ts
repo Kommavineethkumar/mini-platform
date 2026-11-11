@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { filterBacklog, hoursCsv, parseBackup, weeklyAnalytics } from "../src/core";
+import { closeHourFromParams, filterBacklog, hoursCsv, parseBackup, weeklyAnalytics } from "../src/core";
 
 describe("Capital backup", () => {
   it("preserves original fields, including unknown fields and task metadata", () => {
@@ -50,4 +50,13 @@ describe("backlog filters", () => {
       expect(filterBacklog(rows, duration, energy).map(row => row.id)).toEqual(expectedMinutes.flatMap(n => expectedEnergy.map(e => `${n}-${e}`)));
     });
   }
+});
+
+describe("Focus handoff", () => {
+  it("accepts a close-out hour id from view parameters", () => {
+    expect(closeHourFromParams({closeHourId:"hour-1"})).toBe("hour-1");
+    expect(closeHourFromParams({closeHourId:""})).toBeUndefined();
+    expect(closeHourFromParams({closeHourId:42})).toBeUndefined();
+    expect(closeHourFromParams(null)).toBeUndefined();
+  });
 });

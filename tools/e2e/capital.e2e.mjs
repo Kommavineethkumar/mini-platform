@@ -40,5 +40,22 @@ try {
     assert.ok(Number.isFinite(Date.parse(data.exportedAt)));
     assert.ok(data.hours.some(h => h.id === "imported"));
   });
+  await check("selects the handed-off hour on initial and repeated opens", async () => {
+    const target = await t.open("dev.mini.capital", {w:320, params:{closeHourId:"imported"}});
+    await target.frame.getByLabel("Actual activity").waitFor();
+    await target.frame.getByRole("button",{name:"Backlog",exact:true}).click();
+    await target.page.evaluate(()=>window.__shell.send({type:"command",name:"view.params",args:{closeHourId:"imported",params:{closeHourId:"imported"}}}));
+    await target.frame.getByLabel("Actual activity").waitFor();
+    await target.frame.getByLabel("Actual activity").fill("Closed from Focus");
+    await target.frame.getByRole("button",{name:"Save close-out"}).click();
+    await target.frame.getByLabel("Actual activity").waitFor({state:"hidden"});
+    const downloadPromise=target.page.waitForEvent("download");
+    await target.frame.getByRole("button",{name:"History & Backup"}).click();
+    await target.frame.getByRole("button",{name:"Export JSON"}).click();
+    const download=await downloadPromise;
+    const data=JSON.parse(await (await import("node:fs/promises")).readFile(await download.path(),"utf8"));
+    assert.ok(data.hours.some(h=>h.id === "imported" && h.actualActivity === "Closed from Focus"));
+    await target.page.close();
+  });
 } finally { await t.close(); }
 done(t.errors);
