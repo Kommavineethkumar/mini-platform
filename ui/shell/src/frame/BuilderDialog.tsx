@@ -17,9 +17,9 @@ export function BuilderDialog() {
       footer={<><Button kind="ghost" onClick={closeBuilder}>Close</Button><Button kind="primary" onClick={() => void copy()}>Copy command</Button></>}>
       <div data-testid="builder-prefill">
         <KV keyWidth={96} rows={[["App", r.appName], ["Action", r.action ? (r.actionTitle ? `${r.actionTitle} (${r.action})` : r.action) : "Choose one in the Builder"]]} />
-        <p class="muted" style={{ margin: "12px 0 6px", fontSize: 12 }}>Run this in a terminal:</p>
-        <pre class="code" tabIndex={0} aria-label="Command" style={{ margin: 0, padding: "8px 10px", borderRadius: 8, overflowX: "auto", userSelect: "all", fontSize: 12 }}>{cmd}</pre>
-        <p class="muted" style={{ margin: "10px 0 0", fontSize: 12 }}>It creates a small app with a widget. Point the widget at {r.action ? "that action" : `an action of ${r.appName} that only reads`}, then install it from Library.</p>
+        <p class="muted" style={{ margin: "12px 0 6px", fontSize: "var(--fs-sm)" }}>Run this in a terminal:</p>
+        <pre class="code" tabIndex={0} aria-label="Command" style={{ margin: 0, padding: "8px 10px", borderRadius: 8, overflowX: "auto", userSelect: "all", fontSize: "var(--fs-sm)" }}>{cmd}</pre>
+        <p class="muted" style={{ margin: "10px 0 0", fontSize: "var(--fs-sm)" }}>It creates a small app with a widget. Point the widget at {r.action ? "that action" : `an action of ${r.appName} that only reads`}, then install it from Library.</p>
       </div>
     </Dialog>
   );

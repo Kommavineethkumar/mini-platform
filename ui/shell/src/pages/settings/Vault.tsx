@@ -1,6 +1,6 @@
 // Vault (V1): status, items list, create / edit / delete, explicit reveal. Secrets stay hidden until Show.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Avatar, Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, KV, Pill, Segmented, Select, TextArea, ago } from "@mini/kit";
+import { Avatar, Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, KV, Pill, Segmented, Select, TextArea, ago, textPx } from "@mini/kit";
 import { api, type VaultItemMeta } from "../../api/client";
 import { vaultLocked, vaultTick } from "../../state";
 import { useAction, useLoad, useWatch } from "../common/hooks";
@@ -69,8 +69,8 @@ function Items(props: PageProps & { count: number; onChanged: () => void }) {
               style={{ height: "auto", padding: "8px 10px", border: 0, textAlign: "left", background: current?.id === i.id ? "var(--sel)" : "transparent", borderRadius: 10, gap: 10 }}>
               <Avatar name={i.title} size={30} />
               <span style={{ flex: 1, minWidth: 0 }}>
-                <span style={{ display: "block", fontWeight: 600, fontSize: 13, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{i.title}</span>
-                <span class="muted" style={{ display: "block", fontSize: 12, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{i.username ?? i.site ?? i.provider ?? ""}</span>
+                <span style={{ display: "block", fontWeight: 600, fontSize: "var(--fs-body)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{i.title}</span>
+                <span class="muted" style={{ display: "block", fontSize: "var(--fs-sm)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{i.username ?? i.site ?? i.provider ?? ""}</span>
               </span>
             </button>
           ))}
@@ -83,7 +83,7 @@ function Items(props: PageProps & { count: number; onChanged: () => void }) {
       {del && (
         <ConfirmDialog title={`Delete ${del.title}?`} sub="This removes it from the vault on this Mac." confirm="Delete" danger busy={delAct.busy} error={delAct.error} onClose={() => setDel(undefined)}
           onConfirm={async () => { const ok = await delAct.run(() => api.vaultDelete(del.id)); if (ok !== undefined) { setDel(undefined); setSel(undefined); props.toast("Item deleted"); changed(); } }}>
-          <div style={{ fontSize: 13 }}>Anything that uses it, like a model provider, stops working until you add a new key.</div>
+          <div style={{ fontSize: "var(--fs-body)" }}>Anything that uses it, like a model provider, stops working until you add a new key.</div>
         </ConfirmDialog>
       )}
     </div>
@@ -111,8 +111,8 @@ function Detail({ item, onEdit, onDelete }: { item: VaultItemMeta; onEdit: () =>
       <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
         <Avatar name={item.title} size={40} />
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: 17, fontWeight: 650 }}>{item.title}</div>
-          <div class="muted" style={{ fontSize: 12.5 }}>{kind?.label ?? item.kind} · updated {ago(item.updatedAt)}</div>
+          <div style={{ fontSize: textPx(17), fontWeight: 650 }}>{item.title}</div>
+          <div class="muted" style={{ fontSize: textPx(12.5) }}>{kind?.label ?? item.kind} · updated {ago(item.updatedAt)}</div>
         </div>
         {item.kind === "portal_token" ? <Pill>Managed by Mini</Pill> : <><Button icon="edit" onClick={onEdit}>Edit</Button><Button kind="danger" onClick={onDelete}>Delete</Button></>}
       </div>
@@ -124,17 +124,17 @@ function Detail({ item, onEdit, onDelete }: { item: VaultItemMeta; onEdit: () =>
           ["Secret", secrets ? (
             <span style={{ display: "flex", flexDirection: "column", gap: 6 }}>
               {secrets.length === 0 && <span class="muted">Nothing stored.</span>}
-              {secrets.map(([k, v]) => <span style={{ display: "inline-flex", gap: 6, alignItems: "center" }}><span class="muted" style={{ minWidth: 60 }}>{k}</span><span class="mono" style={{ fontSize: 12, overflowWrap: "anywhere", whiteSpace: "pre-wrap" }}>{v}</span><IconButton icon="copy" label={`Copy ${k}`} size={14} onClick={() => void copy(v)} /></span>)}
+              {secrets.map(([k, v]) => <span style={{ display: "inline-flex", gap: 6, alignItems: "center" }}><span class="muted" style={{ minWidth: 60 }}>{k}</span><span class="mono" style={{ fontSize: "var(--fs-sm)", overflowWrap: "anywhere", whiteSpace: "pre-wrap" }}>{v}</span><IconButton icon="copy" label={`Copy ${k}`} size={14} onClick={() => void copy(v)} /></span>)}
             </span>
           ) : <span class="mono" aria-label="Hidden">{mask()}</span>],
         ]} />
         <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
           {secrets ? <Button icon="eyeoff" size="sm" onClick={() => setSecrets(undefined)}>Hide</Button> : <Button icon="eye" size="sm" onClick={reveal} disabled={act.busy}>{act.busy ? "Checking..." : "Show"}</Button>}
-          <span class="muted" style={{ fontSize: 12 }}>{secrets ? "Hides itself after 30 seconds. Copied values are cleared from the clipboard after 60 seconds." : "Hidden until you ask."}</span>
+          <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{secrets ? "Hides itself after 30 seconds. Copied values are cleared from the clipboard after 60 seconds." : "Hidden until you ask."}</span>
         </div>
         <ErrorNote error={act.error} />
       </div>
-      <div class="muted" style={{ fontSize: 12, display: "flex", gap: 6, alignItems: "center" }}><Icon name="shield" size={13} />Mini fills this in for the agent only when you or a rule allows it. The model never sees it.</div>
+      <div class="muted" style={{ fontSize: "var(--fs-sm)", display: "flex", gap: 6, alignItems: "center" }}><Icon name="shield" size={13} />Mini fills this in for the agent only when you or a rule allows it. The model never sees it.</div>
     </div>
   );
 }

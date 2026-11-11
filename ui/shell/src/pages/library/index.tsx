@@ -1,7 +1,8 @@
 // Library (L1): catalog of apps, installed apps, updates; install, review, settings, install from file, publish.
 import { useMemo, useState } from "preact/hooks";
 import type { InstalledApp } from "@mini/types";
-import { Button, Card, Empty, ErrorNote, Field, Icon, PageHead, Pill, Segmented, Select, Table, Toggle } from "@mini/kit";
+import { Button, Empty, ErrorNote, Field, Icon, PageHead, Pill, Segmented, Select, Table, Toggle, useFieldId, useRovingGrid, textPx } from "@mini/kit";
+import type { ContextsTree } from "@mini/types";
 import { api } from "../../api/client";
 import { useApps, useContexts } from "../common/data";
 import { useAction, useLoad } from "../common/hooks";
@@ -73,13 +74,13 @@ export function LibraryPage(props: PageProps) {
             empty={<Empty icon="grid" title={query ? "No installed apps match" : "No apps installed yet"} sub="Get an app from the Apps tab, or install one from a file." action={<Button onClick={() => setTab("apps")}>Browse apps</Button>} />}
             onRowClick={(e) => openSettings(e.id)}
             columns={[
-              { key: "app", title: "App", render: ({ app: a }) => <span style={{ display: "inline-flex", alignItems: "center", gap: 10 }}><AppIcon appId={a.id} name={a.manifest.name} category={a.manifest.category} size={28} /><span><b style={{ fontWeight: 600 }}>{a.manifest.name}</b><span class="muted" style={{ display: "block", fontSize: 11.5 }}>{a.manifest.publisher.name}</span></span></span> },
+              { key: "app", title: "App", render: ({ app: a }) => <span style={{ display: "inline-flex", alignItems: "center", gap: 10 }}><AppIcon appId={a.id} name={a.manifest.name} category={a.manifest.category} size={28} /><span><b style={{ fontWeight: 600 }}>{a.manifest.name}</b><span class="muted" style={{ display: "block", fontSize: textPx(11.5) }}>{a.manifest.publisher.name}</span></span></span> },
               { key: "scope", title: "Installed for", render: (e) => <span style={{ display: "inline-flex", gap: 6, flexWrap: "wrap" }}>{e.installs.map((i) => <span title={e.installs.length > 1 ? (i.active ? "This one runs here" : "Installed, but another install runs here") : undefined}><Pill kind={i.active ? "ok" : "neutral"}>{i.label} · <span class="num">{i.version}</span></Pill></span>)}</span> },
               { key: "slots", title: "Appears as", render: ({ app: a }) => <span class="muted">{slotsOf(a).join(", ") || "Headless"}</span> },
               { key: "status", title: "Status", render: ({ app: a }) => { const s = installedStatus(a); return <Pill kind={s.kind}>{s.text}</Pill>; } },
-              { key: "on", title: "Enabled", width: 70, align: "center", render: ({ app: a }) => <span onClick={(e) => e.stopPropagation()}><Toggle label={`Enable ${a.manifest.name}`} on={a.enabled} disabled={a.required || toggle.busy} onChange={async (on) => { const ok = await toggle.run(() => api.enable(a.id, on)); if (ok !== undefined) refresh(); }} /></span> },
+              { key: "on", title: "Enabled", width: 70, align: "center", render: ({ app: a }) => <span role="presentation" onClick={(e) => e.stopPropagation()}><Toggle label={`Enable ${a.manifest.name}`} on={a.enabled} disabled={a.required || toggle.busy} onChange={async (on) => { const ok = await toggle.run(() => api.enable(a.id, on)); if (ok !== undefined) refresh(); }} /></span> },
             ]} />
-          {installedAll.some((e) => e.installs.length > 1) && <p class="muted" style={{ fontSize: 12, margin: 0 }}>Some apps are installed more than once. The most specific install runs here (project, then workspace, then organisation, then personal); the others stay installed and take over when it is removed. Removing one never removes the others.</p>}
+          {installedAll.some((e) => e.installs.length > 1) && <p class="muted" style={{ fontSize: "var(--fs-sm)", margin: 0 }}>Some apps are installed more than once. The most specific install runs here (project, then workspace, then organisation, then personal); the others stay installed and take over when it is removed. Removing one never removes the others.</p>}
         </>
       );
     }
@@ -89,11 +90,7 @@ export function LibraryPage(props: PageProps) {
         : <Empty icon="search" title={query || scope !== "all" || kind !== "all" ? "Nothing matches" : "The catalog is empty"} sub={query || scope !== "all" || kind !== "all" ? "Try another search, scope or kind." : "No apps are available in this context yet."}
             action={(query || scope !== "all" || kind !== "all") ? <Button onClick={() => { setQuery(""); setScope("all"); setKind("all"); }}>Clear filters</Button> : undefined} />;
     }
-    return (
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(270px, 1fr))", gap: 12 }}>
-        {shown.map((e) => <CatalogCard entry={e} tree={tree.data} installedApp={apps.data?.find((a) => a.id === e.packageId)} onOpen={() => setSelected(catalogKey(e))} onGet={() => get(e)} onUpdate={() => update(e)} selected={catalogKey(e) === selected} />)}
-      </div>
-    );
+    return <CatalogGrid entries={shown} tree={tree.data} apps={apps.data} selected={selected} onOpen={(e) => setSelected(catalogKey(e))} onGet={get} onUpdate={update} />;
   };
 
   return (
@@ -120,14 +117,14 @@ export function LibraryPage(props: PageProps) {
             {KIND_CHIPS.map((c) => <button type="button" class="kind-chip" aria-pressed={kind === c.value} onClick={() => setKind(c.value)}>{c.label}<span class="num muted"> {counts[c.value]}</span></button>)}
           </div>
         )}
-        {installedAll.flatMap(({ app: a }) => noticesOf(a).map((n) => <div role="alert" key={`${a.id}:${n.scope?.kind}:${n.scope?.id ?? ""}`} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", borderRadius: 10, background: "var(--warn-wash)", color: "var(--ink)", fontSize: 13 }}>
+        {installedAll.flatMap(({ app: a }) => noticesOf(a).map((n) => <div role="alert" key={`${a.id}:${n.scope?.kind}:${n.scope?.id ?? ""}`} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", borderRadius: 10, background: "var(--warn-wash)", color: "var(--ink)", fontSize: "var(--fs-body)" }}>
           <span style={{ color: "var(--warn-ink)", display: "flex" }}><Icon name="warn" size={15} /></span>
           <span>{n.message}</span>
           <span style={{ flex: 1 }} />
           <Button size="sm" onClick={() => openSettings(a.id)}>Open</Button>
         </div>))}
         {tab === "apps" && updates.length > 0 && (
-          <div role="status" style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", borderRadius: 10, background: "var(--progress-wash)", color: "var(--ink)", fontSize: 13 }}>
+          <div role="status" style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", borderRadius: 10, background: "var(--progress-wash)", color: "var(--ink)", fontSize: "var(--fs-body)" }}>
             <span style={{ color: "var(--progress)", display: "flex" }}><Icon name="refresh" size={15} /></span>
             <span><b style={{ fontWeight: 600 }}>{updates.length} {updates.length === 1 ? "update" : "updates"}.</b> <span class="muted">{updates.slice(0, 2).map((u) => u.name).join(" and ")}{updates.length > 2 ? ` and ${updates.length - 2} more` : ""} can be updated. New permissions are shown first.</span></span>
             <span style={{ flex: 1 }} />
@@ -145,32 +142,53 @@ export function LibraryPage(props: PageProps) {
   );
 }
 
-function CatalogCard({ entry: e, tree, installedApp, onOpen, onGet, onUpdate, selected }: {
-  entry: RichEntry; tree: ReturnType<typeof useContexts>["data"]; installedApp?: InstalledApp; onOpen: () => void; onGet: () => void; onUpdate: () => void; selected: boolean;
+/**
+ * The catalogue as a grid of cards (NU7): one Tab stop, the arrows move in two dimensions over the rows as laid out (the
+ * grid reflows with the window), Home and End go to a row's ends (the grid's with Ctrl or ⌘), Enter or Space opens a card's
+ * details. Tab from the focused card reaches its own Get or Update button, then leaves the grid.
+ */
+export function CatalogGrid({ entries, tree, apps, selected, onOpen, onGet, onUpdate }: {
+  entries: RichEntry[]; tree: ContextsTree | undefined; apps?: InstalledApp[]; selected?: string;
+  onOpen: (e: RichEntry) => void; onGet: (e: RichEntry) => void; onUpdate: (e: RichEntry) => void;
+}) {
+  const grid = useRovingGrid(entries.length);
+  return (
+    <div {...grid.props} class="lib-grid" role="list" aria-label="Apps">
+      {entries.map((e, i) => (
+        <CatalogCard key={catalogKey(e)} entry={e} tree={tree} installedApp={apps?.find((a) => a.id === e.packageId)} selected={catalogKey(e) === selected}
+          tabIndex={grid.tabIndex(i)} onOpen={() => onOpen(e)} onGet={() => onGet(e)} onUpdate={() => onUpdate(e)} />
+      ))}
+    </div>
+  );
+}
+
+/** One card: its name is the button that opens the details, stretched over the card (styles.css `.lib-open`), so a press anywhere opens it; Get and Update sit above. */
+function CatalogCard({ entry: e, tree, installedApp, onOpen, onGet, onUpdate, selected, tabIndex }: {
+  entry: RichEntry; tree: ContextsTree | undefined; installedApp?: InstalledApp; onOpen: () => void; onGet: () => void; onUpdate: () => void; selected: boolean; tabIndex: 0 | -1;
 }) {
   const status = entryStatus(e, tree);
   const dev = installedApp?.source === "dev";
-  const stop = (fn: () => void) => (ev: MouseEvent) => { ev.stopPropagation(); fn(); };
+  const id = useFieldId("lib");
   return (
-    <Card selected={selected} onClick={onOpen} style={{ display: "flex", flexDirection: "column", gap: 8, minHeight: 124, cursor: "default" }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+    <div role="listitem" data-grid-cell class={`card lib-card${selected ? " sel" : ""}`}>
+      <div class="lib-top">
         <AppIcon icon={e.icon} appId={e.installed ? e.packageId : undefined} name={e.name} category={e.category} size={40} />
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div class="ell" title={e.name} style={{ fontSize: "var(--fs-title)", fontWeight: 650, letterSpacing: "var(--track-title)" }}>{e.name}</div>
-          <div class="muted" style={{ fontSize: 12, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{entryByline(e, tree)}</div>
+        <div class="lib-name">
+          <button type="button" class="lib-open" data-grid-focus tabIndex={tabIndex} title={e.name} aria-haspopup="dialog" aria-describedby={`${id}-by ${id}-sum`} onClick={onOpen}>{e.name}</button>
+          <div id={`${id}-by`} class="lib-by muted">{entryByline(e, tree)}</div>
         </div>
-        <UpdateButton appId={e.packageId} offer={offerFromEntry(e)} />
+        <UpdateButton appId={e.packageId} offer={offerFromEntry(e)} tabIndex={tabIndex} />
         {dev ? <Pill kind="warn">Dev build</Pill>
-          : e.updateAvailable ? <Button size="sm" kind="primary" onClick={stop(onUpdate)}>Update</Button>
+          : e.updateAvailable ? <Button size="sm" kind="primary" label={`Update ${e.name}`} tabIndex={tabIndex} onClick={onUpdate}>Update</Button>
           : status ? <Pill kind={status.kind} dot={status.kind === "ok"}>{status.text}</Pill>
-          : <Button size="sm" onClick={stop(onGet)}>Get</Button>}
+          : <Button size="sm" label={`Get ${e.name}`} tabIndex={tabIndex} onClick={onGet}>Get</Button>}
       </div>
-      <div class="muted" style={{ fontSize: 12.5, lineHeight: 1.45, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{e.summary || e.description}</div>
+      <div id={`${id}-sum`} class="lib-sum muted">{e.summary || e.description}</div>
       <span style={{ flex: 1 }} />
-      <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+      <div class="lib-tags">
         <Pill>{kindLabel(e)}</Pill>
         {e.slots && e.slots.length > 0 && <Chips items={e.slots} />}
       </div>
-    </Card>
+    </div>
   );
 }

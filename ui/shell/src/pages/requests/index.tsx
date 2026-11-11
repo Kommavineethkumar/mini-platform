@@ -1,7 +1,7 @@
 // Requests (A3): one inbox for everything that needs a decision, with the who -> agent -> resource chain.
 import { useEffect, useMemo, useState } from "preact/hooks";
 import type { ApprovalRequest } from "@mini/types";
-import { Badge, Button, Empty, ErrorNote, Field, Icon, KV, Pill, Segmented, Select, Tile } from "@mini/kit";
+import { Badge, Button, Empty, ErrorNote, Field, Icon, KV, Pill, Segmented, Select, Tile, textPx } from "@mini/kit";
 import { api } from "../../api/client";
 import { actorLabel } from "../common/actors";
 import { appNames, useApps, useContexts } from "../common/data";
@@ -91,9 +91,9 @@ function Row({ r, names, now, selected, onClick }: { r: ApprovalRequest; names: 
       style={{ height: "auto", width: "100%", border: 0, textAlign: "left", alignItems: "flex-start", gap: 10, padding: "10px 10px", margin: "2px 0", background: selected ? "var(--sel)" : "transparent", borderRadius: 10 }}>
       <Tile icon={k.icon} size={30} radius={9} color="var(--muted)" bg="var(--wash)" />
       <span style={{ flex: 1, minWidth: 0 }}>
-        <span style={{ display: "block", fontSize: 13, fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{rowTitle(r, names)}</span>
-        <span style={{ display: "block", fontSize: 12.5, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{r.summary}</span>
-        <span class="muted" style={{ display: "block", fontSize: 11.5, marginTop: 2 }}>
+        <span style={{ display: "block", fontSize: "var(--fs-body)", fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{rowTitle(r, names)}</span>
+        <span style={{ display: "block", fontSize: textPx(12.5), whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{r.summary}</span>
+        <span class="muted" style={{ display: "block", fontSize: textPx(11.5), marginTop: 2 }}>
           {r.status === "pending" ? (r.routedTo === "user" ? expiresIn(r.expiresAt, now) : "Sent to your organisation's admins") : `${fullDay(r.decidedAt ?? r.createdAt)}`}
         </span>
       </span>
@@ -128,8 +128,8 @@ function Detail({ r, names, now, orgOf, onDecided }: { r: ApprovalRequest; names
         <div style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
           <Tile icon={k.icon} size={40} radius={11} color="var(--agent-ink)" bg="var(--wash)" />
           <div style={{ flex: 1, minWidth: 0 }}>
-            <h2 style={{ margin: 0, fontSize: 17, fontWeight: 650, letterSpacing: "-.005em" }}>{r.summary}</h2>
-            <div class="muted" style={{ fontSize: 12.5, marginTop: 2 }}>{k.label} · {actorLabel(r.actor, names)} · asked {fullDay(r.createdAt)}</div>
+            <h2 style={{ margin: 0, fontSize: textPx(17), fontWeight: 650, letterSpacing: "-.005em" }}>{r.summary}</h2>
+            <div class="muted" style={{ fontSize: textPx(12.5), marginTop: 2 }}>{k.label} · {actorLabel(r.actor, names)} · asked {fullDay(r.createdAt)}</div>
           </div>
           <Pill kind={risk.pill}>{risk.label} risk</Pill>
           {r.status === "pending"
@@ -143,7 +143,7 @@ function Detail({ r, names, now, orgOf, onDecided }: { r: ApprovalRequest; names
               {i > 0 && <span style={{ color: "var(--faint)", display: "flex" }}><Icon name="right" size={13} /></span>}
               <span style={{ display: "inline-flex", alignItems: "center", gap: 8, padding: "5px 10px 5px 6px", borderRadius: 10, background: "var(--fill)" }}>
                 <Tile icon={n.icon} size={24} radius={7} color="var(--muted)" />
-                <span style={{ lineHeight: 1.2, fontSize: 12.5 }}>{n.label}{n.sub && <span class="muted" style={{ display: "block", fontSize: 11 }}>{n.sub}</span>}</span>
+                <span style={{ lineHeight: 1.2, fontSize: textPx(12.5) }}>{n.label}{n.sub && <span class="muted" style={{ display: "block", fontSize: "var(--fs-meta)" }}>{n.sub}</span>}</span>
               </span>
             </>
           ))}
@@ -151,17 +151,17 @@ function Detail({ r, names, now, orgOf, onDecided }: { r: ApprovalRequest; names
 
         <div class="card" style={{ padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
           <div class="cap">{r.status === "pending" ? "What happens if you allow" : "What was asked"}</div>
-          {dv.text && <div style={{ fontSize: 13.5 }}>{dv.text}</div>}
-          {dv.rows.length > 0 && <KV keyWidth={160} rows={dv.rows.map(([a, b]) => [a, <span class={/^(Input|Arguments)/.test(a) ? "mono" : ""} style={{ fontSize: 12.5 }}>{b}</span>])} />}
-          {!dv.text && dv.rows.length === 0 && <div class="muted" style={{ fontSize: 12.5 }}>No more detail was given. {r.action ? `It wants to run ${r.action}.` : r.capability ? `It wants to use ${r.capability}.` : ""}</div>}
-          <div class="muted" style={{ fontSize: 12 }}>Every decision is saved in Activity.</div>
+          {dv.text && <div style={{ fontSize: textPx(13.5) }}>{dv.text}</div>}
+          {dv.rows.length > 0 && <KV keyWidth={160} rows={dv.rows.map(([a, b]) => [a, <span class={/^(Input|Arguments)/.test(a) ? "mono" : ""} style={{ fontSize: textPx(12.5) }}>{b}</span>])} />}
+          {!dv.text && dv.rows.length === 0 && <div class="muted" style={{ fontSize: textPx(12.5) }}>No more detail was given. {r.action ? `It wants to run ${r.action}.` : r.capability ? `It wants to use ${r.capability}.` : ""}</div>}
+          <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Every decision is saved in Activity.</div>
         </div>
 
         {dv.checks.length > 0 && (
           <div class="card" style={{ padding: 16 }}>
             <div class="cap" style={{ marginBottom: 8 }}>Checks</div>
             {dv.checks.map((c) => (
-              <div style={{ display: "flex", gap: 8, fontSize: 13, padding: "3px 0" }}>
+              <div style={{ display: "flex", gap: 8, fontSize: "var(--fs-body)", padding: "3px 0" }}>
                 <span style={{ color: c.ok === true ? "var(--ok)" : c.ok === "warn" ? "var(--warn-ink)" : "var(--danger)", display: "flex" }}><Icon name={c.ok === true ? "check" : "warn"} size={14} /></span>{c.text}
               </div>
             ))}
@@ -171,7 +171,7 @@ function Detail({ r, names, now, orgOf, onDecided }: { r: ApprovalRequest; names
         {q && r.status === "pending" && canDecide && <QuestionForm q={q} busy={act.busy} error={act.error}
           onAnswer={(a) => void act.run(() => api.decide(r.id, "answer", undefined, undefined, a)).then((x) => { if (x) onDecided("Answered"); })}
           onCancel={() => void act.run(() => api.decide(r.id, "deny")).then((x) => { if (x) onDecided("Cancelled"); })} />}
-        {q && r.status !== "pending" && answerText(r) && <KV keyWidth={160} rows={[["Your answer", <span style={{ fontSize: 12.5 }}>{answerText(r)}</span>]]} />}
+        {q && r.status !== "pending" && answerText(r) && <KV keyWidth={160} rows={[["Your answer", <span style={{ fontSize: textPx(12.5) }}>{answerText(r)}</span>]]} />}
 
         {canDecide && (r.kind === "action" || r.kind === "capability" || r.kind === "credential") && (
           <div class="card" style={{ padding: 16, display: "flex", flexDirection: "column", gap: 10 }}>
@@ -182,11 +182,11 @@ function Detail({ r, names, now, orgOf, onDecided }: { r: ApprovalRequest; names
               {site && <Select width={220} label="Where" value={limits.where} onChange={(v) => setLimits({ ...limits, where: v })}
                 options={[{ value: "default", label: "As asked" }, { value: "site", label: `Only ${site}` }, { value: "any", label: "Any site" }]} />}
             </div>
-            <div class="muted" style={{ fontSize: 12 }}>Limits narrow the grant. They do not apply to Deny.</div>
+            <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Limits narrow the grant. They do not apply to Deny.</div>
           </div>
         )}
         {routed && r.status === "pending" && (
-          <div role="status" style={{ display: "flex", gap: 10, padding: "10px 12px", borderRadius: 10, background: "var(--progress-wash)", fontSize: 13 }}>
+          <div role="status" style={{ display: "flex", gap: 10, padding: "10px 12px", borderRadius: 10, background: "var(--progress-wash)", fontSize: "var(--fs-body)" }}>
             <Icon name="org" size={15} /><span>Waiting for {orgOf(r.routedTo) ?? "your organisation"}'s admins to decide. You will see the outcome here.</span>
           </div>
         )}
@@ -203,10 +203,10 @@ function Detail({ r, names, now, orgOf, onDecided }: { r: ApprovalRequest; names
 
       {r.status === "pending" && (
         <div style={{ position: "sticky", bottom: 0, background: "var(--ground)", borderTop: "1px solid var(--hair)", padding: "12px 24px", display: "flex", alignItems: "center", gap: 8 }}>
-          <span class="muted" style={{ flex: 1, fontSize: 12, display: "flex", gap: 6, alignItems: "center" }}><Icon name="shield" size={13} />Shown by Mini, not the page. Saved to Activity.</span>
+          <span class="muted" style={{ flex: 1, fontSize: "var(--fs-sm)", display: "flex", gap: 6, alignItems: "center" }}><Icon name="shield" size={13} />Shown by Mini, not the page. Saved to Activity.</span>
           {canDecide && r.kind === "question" ? null : canDecide
             ? decisionsFor(r.kind, r).map((d) => <Button kind={d.primary ? "primary" : ""} disabled={act.busy} onClick={() => decide(d)}>{d.label}</Button>)
-            : <span class="muted" style={{ fontSize: 12.5 }}>{routed ? "An admin decides this one." : "This request expired."}</span>}
+            : <span class="muted" style={{ fontSize: textPx(12.5) }}>{routed ? "An admin decides this one." : "This request expired."}</span>}
         </div>
       )}
     </div>
@@ -225,9 +225,9 @@ function QuestionForm({ q, busy, error, onAnswer, onCancel }: { q: NonNullable<R
   };
   return (
     <div class="card" style={{ padding: 16, display: "flex", flexDirection: "column", gap: 12 }} role="group" aria-label="Answer the question">
-      <div style={{ fontSize: 14, fontWeight: 600, whiteSpace: "pre-wrap" }}>{q.prompt}</div>
+      <div style={{ fontSize: "var(--fs-title)", fontWeight: 600, whiteSpace: "pre-wrap" }}>{q.prompt}</div>
       {q.waitFor && (
-        <div role="status" style={{ display: "flex", gap: 10, padding: "10px 12px", borderRadius: 10, background: "var(--progress-wash)", fontSize: 13 }}>
+        <div role="status" style={{ display: "flex", gap: 10, padding: "10px 12px", borderRadius: 10, background: "var(--progress-wash)", fontSize: "var(--fs-body)" }}>
           <Icon name="globe" size={15} /><span>{q.waitFor.label} in the tab{q.waitFor.tabId ? "" : " the agent opened"}, then press Done. The agent waits until you do.</span>
         </div>
       )}
@@ -235,7 +235,7 @@ function QuestionForm({ q, busy, error, onAnswer, onCancel }: { q: NonNullable<R
         <div role="radiogroup" aria-label="Choices" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
           {q.choices.map((c) => (
             <button type="button" role="radio" aria-checked={choice === c.id} onClick={() => { setChoice(c.id); setProblem(undefined); }}
-              style={{ textAlign: "left", padding: "9px 12px", border: 0, borderRadius: 10, background: "var(--raised)", fontSize: 13.5, boxShadow: choice === c.id ? "0 0 0 1.5px var(--sys-accent), var(--card-shadow)" : "var(--card-shadow)" }}>
+              style={{ textAlign: "left", padding: "9px 12px", border: 0, borderRadius: 10, background: "var(--raised)", fontSize: textPx(13.5), boxShadow: choice === c.id ? "0 0 0 1.5px var(--sys-accent), var(--card-shadow)" : "var(--card-shadow)" }}>
               {c.label}
             </button>
           ))}
@@ -243,13 +243,13 @@ function QuestionForm({ q, busy, error, onAnswer, onCancel }: { q: NonNullable<R
       )}
       {q.allowText && <Field label={q.choices.length ? "Or write an answer" : "Your answer"} value={text} onInput={(v) => { setText(v.slice(0, QUESTION_TEXT_MAX)); setProblem(undefined); }} placeholder="Type here" onEnter={send}
         hint={looksSecret(text) ? <span style={{ color: "var(--danger)" }}>This looks like a password or code. {PASSWORD_NOTE}</span> : PASSWORD_NOTE} />}
-      {problem && <div role="alert" style={{ color: "var(--danger)", fontSize: 12.5 }}>{problem}</div>}
+      {problem && <div role="alert" style={{ color: "var(--danger)", fontSize: textPx(12.5) }}>{problem}</div>}
       <ErrorNote error={error as any} />
       <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
         <Button disabled={busy} onClick={onCancel}>{handoff ? "Cancel" : "Cancel the question"}</Button>
         <Button kind="primary" disabled={busy} onClick={send}>{handoff ? "Done" : "Send answer"}</Button>
       </div>
-      {!q.allowText && <div class="muted" style={{ fontSize: 12 }}>{PASSWORD_NOTE} Sign in on the page itself.</div>}
+      {!q.allowText && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{PASSWORD_NOTE} Sign in on the page itself.</div>}
     </div>
   );
 }

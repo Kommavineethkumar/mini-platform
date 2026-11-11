@@ -29,9 +29,9 @@
 /* The built-in island's extras: the other visible activities (icons) and an opened row's detail. */
 .island .isl-more { display: inline-flex; align-items: center; gap: 4px; margin-left: 2px; color: var(--muted); }
 .island .isl-dot { display: inline-flex; }
-.island .isl-n { font-size: 11px; font-variant-numeric: tabular-nums; }
+.island .isl-n { font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
 .island-slot { flex: none; }
 .island-card .isl-act { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .island-card .isl-act[data-stale] { opacity: .6; }
-.island-card .isl-body { flex-basis: 100%; font-size: 12px; padding: 0 0 2px 22px; }
-.island-card .isl-kv { flex-basis: 100%; display: flex; justify-content: space-between; gap: 12px; font-size: 12px; padding: 0 0 0 22px; }
+.island-card .isl-body { flex-basis: 100%; font-size: var(--fs-sm); padding: 0 0 2px 22px; }
+.island-card .isl-kv { flex-basis: 100%; display: flex; justify-content: space-between; gap: 12px; font-size: var(--fs-sm); padding: 0 0 0 22px; }

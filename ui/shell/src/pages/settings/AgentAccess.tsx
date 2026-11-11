@@ -53,7 +53,7 @@ export function AgentAccess(props: PageProps) {
             <Table<Rule> rows={list}
               empty={<Empty icon="shield" title="No rules yet" sub="Without rules the agent follows its default mode. Add a rule to always allow, ask or deny a kind of action." action={<Button onClick={() => setEditing({ draft: emptyDraft() })}>Add rule</Button>} />}
               columns={[
-                { key: "a", title: "Action", render: (r) => <span class="mono" style={{ fontSize: 12 }}>{r.actionPattern}</span> },
+                { key: "a", title: "Action", render: (r) => <span class="mono" style={{ fontSize: "var(--fs-sm)" }}>{r.actionPattern}</span> },
                 { key: "who", title: "Who", render: (r) => ACTOR_KINDS.find((a) => a.value === r.actorKind)?.label.replace("The built-in agent", "Agent") ?? r.actorKind },
                 { key: "w", title: "Where", render: (r) => (r.where === "*" ? "Anywhere" : r.where) },
                 { key: "d", title: "Decision", render: (r) => <Pill kind={PILL[r.decision]}>{DLABEL[r.decision]}</Pill> },
@@ -66,7 +66,7 @@ export function AgentAccess(props: PageProps) {
               ]} />
           )}
         <ErrorNote error={del.error} />
-        <div class="muted" style={{ fontSize: 12 }}>The first matching rule wins. Use * as a wildcard, like <span class="mono">terminal.*</span>.</div>
+        <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>The first matching rule wins. Use * as a wildcard, like <span class="mono">terminal.*</span>.</div>
       </Section>
 
       {editing && <RuleDialog key={editing.id ?? "new"} id={editing.id} initial={editing.draft} others={rules.data ?? []} onClose={() => setEditing(undefined)}

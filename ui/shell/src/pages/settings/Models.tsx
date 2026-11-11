@@ -46,7 +46,7 @@ export function Models(props: PageProps) {
                 { key: "x", title: "", align: "right", width: 90, render: (p) => <Button size="sm" kind="ghost" onClick={() => { rm.setError(undefined); setRemoving(p); }}>Remove</Button> },
               ]} />
           )}
-        <div class="muted" style={{ fontSize: 12, display: "flex", gap: 6, alignItems: "center" }}><Locked text="Gateways set by an organisation appear here, locked, when you join one." /></div>
+        <div class="muted" style={{ fontSize: "var(--fs-sm)", display: "flex", gap: 6, alignItems: "center" }}><Locked text="Gateways set by an organisation appear here, locked, when you join one." /></div>
       </Section>
 
       <Section title="Routing" sub="Which model handles what. A chat can override it.">
@@ -54,7 +54,7 @@ export function Models(props: PageProps) {
           <div>
             {ROUTING_TASKS.map((t, i) => (
               <div style={{ display: "flex", alignItems: "center", gap: 16, padding: "10px 0", borderTop: i ? "1px solid var(--hair)" : "1px solid var(--hair)" }}>
-                <div style={{ flex: 1, minWidth: 0, fontSize: 13 }}>{t.title}<div class="muted" style={{ fontSize: 12 }}>{t.sub}</div></div>
+                <div style={{ flex: 1, minWidth: 0, fontSize: "var(--fs-body)" }}>{t.title}<div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{t.sub}</div></div>
                 <Select width={280} value={routing.data?.[t.key] ?? ""} disabled={!opts.length} onChange={(v) => void setRoute(t.key, v)}
                   options={[{ value: "", label: opts.length ? "Provider default" : "Add a provider first" }, ...opts]} />
               </div>
@@ -69,7 +69,7 @@ export function Models(props: PageProps) {
         <Dialog title={`Remove ${kindLabel(removing.kind)}?`} sub="Tasks routed to its models fall back to another provider." width={440} onClose={() => setRemoving(undefined)}
           footer={<><Button onClick={() => setRemoving(undefined)} disabled={rm.busy}>Cancel</Button>
             <Button kind="danger" disabled={rm.busy} onClick={async () => { const ok = await rm.run(() => api.deleteProvider(removing.id)); if (ok !== undefined) { setRemoving(undefined); props.toast("Provider removed"); void providers.reload(); void routing.reload(); } }}>Remove</Button></>}>
-          <div style={{ fontSize: 13 }}>The key stays in the vault until you delete it there.</div>
+          <div style={{ fontSize: "var(--fs-body)" }}>The key stays in the vault until you delete it there.</div>
           <ErrorNote error={rm.error} />
         </Dialog>
       )}

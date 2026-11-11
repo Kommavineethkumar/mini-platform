@@ -12,3 +12,5 @@ export * from "./platform";
 export * from "./popup";
 export * from "./tactile";
 export * from "./keys";
+export * from "./grid";
+export * from "./textScale";

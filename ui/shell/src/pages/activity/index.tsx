@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { redactSecrets } from "../common/redact";
 import type { ActivityEvent } from "@mini/types";
-import { Button, Empty, ErrorNote, Field, HeatGrid, Icon, KV, PageHead, Pill, SegBar, Segmented, Select, Sheet, Stat, Table } from "@mini/kit";
+import { Button, Empty, ErrorNote, Field, HeatGrid, Icon, KV, PageHead, Pill, SegBar, Segmented, Select, Sheet, Stat, Table, textPx } from "@mini/kit";
 import { api } from "../../api/client";
 import { actorGroup, actorIcon, actorLabel, actorSub } from "../common/actors";
 import { appNames, useApps } from "../common/data";
@@ -61,17 +61,17 @@ export function ActivityPage(props: PageProps) {
         <PageHead icon="chart" title="Activity" sub="Everything people, agents and apps did" right={<Pill>Kept 90 days</Pill>} />
         <div style={{ display: "grid", gridTemplateColumns: "minmax(300px, 1.3fr) minmax(260px, 1fr) minmax(200px, .7fr)", gap: 12 }}>
           <div class="card" style={{ padding: 16 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, fontWeight: 600 }}><span>Actions</span><span class="muted" style={{ fontWeight: 400, fontSize: 12 }}>Last 20 weeks</span></div>
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "var(--fs-body)", fontWeight: 600 }}><span>Actions</span><span class="muted" style={{ fontWeight: 400, fontSize: "var(--fs-sm)" }}>Last 20 weeks</span></div>
             <div style={{ marginTop: 8 }}><Stat n={sum.actions.toLocaleString()} unit="actions" label={busy ? `Busiest weekday: ${busy}` : "No busy weekday yet"} /></div>
-            <div style={{ marginTop: 12, overflow: "hidden" }}>{grid.length ? <HeatGrid days={grid} /> : stats.loading ? <Loading rows={1} /> : <span class="muted" style={{ fontSize: 12 }}>Nothing to show yet.</span>}</div>
+            <div style={{ marginTop: 12, overflow: "hidden" }}>{grid.length ? <HeatGrid days={grid} /> : stats.loading ? <Loading rows={1} /> : <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>Nothing to show yet.</span>}</div>
           </div>
           <div class="card" style={{ padding: 16 }}>
-            <div style={{ fontSize: 13, fontWeight: 600 }}>Grants decided</div>
+            <div style={{ fontSize: "var(--fs-body)", fontWeight: 600 }}>Grants decided</div>
             <div style={{ marginTop: 8 }}><Stat n={total} label={`${sum.allowed} allowed · ${sum.denied} denied`} /></div>
             <div style={{ marginTop: 14 }}>{total ? <SegBar parts={[[sum.allowed, "var(--ink)"], [sum.denied, "var(--hair2)"]]} /> : <SegBar parts={[[1, "var(--hair2)"]]} />}</div>
           </div>
           <div class="card" style={{ padding: 16 }}>
-            <div style={{ fontSize: 13, fontWeight: 600 }}>Runs</div>
+            <div style={{ fontSize: "var(--fs-body)", fontWeight: 600 }}>Runs</div>
             <div style={{ marginTop: 8 }}><Stat n={sum.runs} label="agent runs in this list" /></div>
           </div>
         </div>
@@ -115,7 +115,7 @@ export function ActivityPage(props: PageProps) {
           ]} />
           <div>
             <div class="cap" style={{ marginBottom: 6 }}>Detail</div>
-            <pre class="mono" style={{ margin: 0, fontSize: 11.5, whiteSpace: "pre-wrap", overflowWrap: "anywhere", background: "var(--field)", borderRadius: 8, boxShadow: "var(--pill-shadow)", padding: 10 }}>{JSON.stringify(redactSecrets(selected.detail ?? {}), null, 2)}</pre>
+            <pre class="mono" style={{ margin: 0, fontSize: textPx(11.5), whiteSpace: "pre-wrap", overflowWrap: "anywhere", background: "var(--field)", borderRadius: 8, boxShadow: "var(--pill-shadow)", padding: 10 }}>{JSON.stringify(redactSecrets(selected.detail ?? {}), null, 2)}</pre>
           </div>
         </Sheet>
       )}

@@ -1,6 +1,6 @@
 // Smaller shell-level overlays: toasts, shortcuts sheet, request review, move-to-workspace, new workspace, confirm, app context menu.
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Dialog, ErrorNote, Field, Kbd, KV, MenuItem, MenuSep, Pill, Popover, ToastStack, formatShortcut, type StackToast } from "@mini/kit";
+import { Button, Dialog, ErrorNote, Field, Kbd, KV, MenuItem, MenuSep, Pill, Popover, ToastStack, formatShortcut, type StackToast, textPx } from "@mini/kit";
 import type { ApprovalRequest, Actor, Decision } from "@mini/types";
 import { api, explain } from "../api/client";
 import { appMenu, finishAppMenu } from "../state/appMenu";
@@ -104,7 +104,7 @@ export function ShortcutsSheet() {
       <div class="sc-grid">
         {SHORTCUTS.flatMap(([g, rows]) => [
           <h4 key={g}>{g}</h4>,
-          ...rows.flatMap(([n, k]) => [<span key={`${g}${n}`}>{n}</span>, <span key={`${g}${n}k`} class="k">{Array.isArray(k) ? k.map((p) => <Kbd>{p}</Kbd>) : typeof k === "object" ? <Kbd>{formatShortcut(k.sc)}</Kbd> : <span class="muted" style={{ fontSize: 12 }}>{k}</span>}</span>]),
+          ...rows.flatMap(([n, k]) => [<span key={`${g}${n}`}>{n}</span>, <span key={`${g}${n}k`} class="k">{Array.isArray(k) ? k.map((p) => <Kbd>{p}</Kbd>) : typeof k === "object" ? <Kbd>{formatShortcut(k.sc)}</Kbd> : <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{k}</span>}</span>]),
         ])}
       </div>
     </Dialog>
@@ -157,7 +157,7 @@ export function RequestReview({ id }: { id: string }) {
         ["Expires", new Date(r.expiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })],
       ]} />
       {detail && <div class="mono-box" tabIndex={0} aria-label="Request details">{detail}</div>}
-      {org && <div class="muted" style={{ fontSize: 12.5 }}>Your organisation's rules send this to its admins. You can still answer for your own device if your role allows it.</div>}
+      {org && <div class="muted" style={{ fontSize: textPx(12.5) }}>Your organisation's rules send this to its admins. You can still answer for your own device if your role allows it.</div>}
       <ErrorNote error={err} />
     </Dialog>
   );
@@ -215,7 +215,7 @@ export function ConfirmDialog() {
   return (
     <Dialog title={c.title} width={420} onClose={cancel}
       footer={<><Button kind="ghost" onClick={cancel}>Cancel</Button><Button kind={c.danger ? "danger" : "primary"} disabled={busy} onClick={async () => { setBusy(true); try { await c.run(); } finally { close(); } }}>{c.confirm}</Button></>}>
-      <div style={{ fontSize: 13 }}>{c.body}</div>
+      <div style={{ fontSize: "var(--fs-body)" }}>{c.body}</div>
     </Dialog>
   );
 }

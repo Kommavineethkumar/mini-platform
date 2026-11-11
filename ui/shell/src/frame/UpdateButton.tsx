@@ -5,7 +5,7 @@ import { Icon } from "@mini/kit";
 import { updateFailures, updateOffers, updatingApps, startUpdate, UPDATE_TIP } from "../state/updates";
 import { errorChip, iconState, showsUpdate, updateLabel, type UpdateOffer } from "../state/updatesModel";
 
-export function UpdateButton({ appId, offer, class: cls = "" }: { appId: string; offer?: UpdateOffer; class?: string }) {
+export function UpdateButton({ appId, offer, class: cls = "", tabIndex }: { appId: string; offer?: UpdateOffer; class?: string; tabIndex?: number }) {
   const o = offer ?? updateOffers.value[appId];
   const [tip, setTip] = useState<{ x: number; y: number } | null>(null);
   if (!showsUpdate(o)) return null;
@@ -16,7 +16,7 @@ export function UpdateButton({ appId, offer, class: cls = "" }: { appId: string;
   const show = (el: HTMLElement) => { const r = el.getBoundingClientRect(); setTip({ x: Math.max(8, Math.min(r.left + r.width / 2, window.innerWidth - 8)), y: r.bottom + 6 }); };
   return (
     <>
-      <button type="button" class={`upd-btn ${cls}`} data-state={state} data-app={appId} aria-label={state === "error" ? `${text} (${o.name}). Click to try again` : updateLabel(o)} aria-busy={busy} disabled={busy}
+      <button type="button" class={`upd-btn ${cls}`} data-state={state} data-app={appId} aria-label={state === "error" ? `${text} (${o.name}). Click to try again` : updateLabel(o)} aria-busy={busy} disabled={busy} tabIndex={tabIndex}
         onClick={(e) => { e.stopPropagation(); void startUpdate(appId, o.name); }}
         onMouseEnter={(e) => show(e.currentTarget as HTMLElement)} onMouseLeave={() => setTip(null)}
         onFocus={(e) => show(e.currentTarget as HTMLElement)} onBlur={() => setTip(null)}>

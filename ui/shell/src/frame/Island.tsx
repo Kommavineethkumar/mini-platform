@@ -2,7 +2,7 @@
 // Island app would (state/islandActivities.ts), and is what the person sees when that app is not installed, is turned off or has stopped
 // answering. When the Island app is live this renders only an empty slot (the app's box sits over it) and the shell's own "Mic in use" chip.
 import { useRef } from "preact/hooks";
-import { AppIcon, Breath, Button, Icon, IconButton, NeedsRing, ProgressLine, Shimmer, useFocusScope } from "@mini/kit";
+import { AppIcon, Breath, Button, Icon, IconButton, NeedsRing, ProgressLine, Shimmer, useFocusScope, textPx } from "@mini/kit";
 import { KIND_ICON, compactText, DEFAULT_VISIBLE } from "@mini/sdk/activities";
 import type { PresentedActivity } from "@mini/sdk/island";
 import { api } from "../api/client";
@@ -78,7 +78,7 @@ function Row({ a, now }: { a: PresentedActivity; now: number }) {
         <span style={{ fontWeight: 600 }}>{nameOf(a.appId)}</span>
         <Bar a={a} />
         <span class="muted" style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", textAlign: "right" }}>{a.title}{a.subtitle ? ` · ${a.subtitle}` : ""}</span>
-        <span style={{ fontSize: 11.5, flex: "none", color: live(a) ? "var(--agent-ink)" : "var(--muted)" }}>{a.stale ? "Out of date" : t || label(a)}</span>
+        <span style={{ fontSize: textPx(11.5), flex: "none", color: live(a) ? "var(--agent-ink)" : "var(--muted)" }}>{a.stale ? "Out of date" : t || label(a)}</span>
       </button>
       {actions.map((x) => <Button key={x.id} size="sm" disabled={x.disabled} onClick={() => act("action", a, x.id)}>{x.label}</Button>)}
       {!a.legacy || !a.appId.startsWith("core") ? <IconButton icon="x" label={`Dismiss ${a.title}`} onClick={() => { routeAct(routeEnv, "dismiss", a.key, undefined, activityState.value, islandEntries.value); }} /> : null}
@@ -103,8 +103,8 @@ function Card() {
       <div ref={ref} tabIndex={-1} class="island-card" role="dialog" aria-label="Activity">
         <div style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
           <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: 12, fontWeight: 600, color: top && live(top) ? "var(--agent-ink)" : "var(--muted)" }}>{top ? label(top) : "All quiet"}</div>
-            <div style={{ fontSize: 13.5, marginTop: 2, letterSpacing: "var(--track-title)" }}>{top ? top.title || nameOf(top.appId) : "Nothing is running. Runs and requests will show up here."}</div>
+            <div style={{ fontSize: "var(--fs-sm)", fontWeight: 600, color: top && live(top) ? "var(--agent-ink)" : "var(--muted)" }}>{top ? label(top) : "All quiet"}</div>
+            <div style={{ fontSize: textPx(13.5), marginTop: 2, letterSpacing: "var(--track-title)" }}>{top ? top.title || nameOf(top.appId) : "Nothing is running. Runs and requests will show up here."}</div>
           </div>
           <IconButton icon="x" label="Close" onClick={() => { islandOpen.value = false; }} />
         </div>

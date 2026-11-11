@@ -1,6 +1,6 @@
 // Developer: install from file, link a dev app folder, host status and versions.
 import { useState } from "preact/hooks";
-import { Button, ErrorNote, Field, KV, Pill, Section, SettingRow, Table, Toggle } from "@mini/kit";
+import { Button, ErrorNote, Field, KV, Pill, Section, SettingRow, Table, Toggle, textPx } from "@mini/kit";
 import type { InstalledApp } from "@mini/types";
 import { api } from "../../api/client";
 import { apps as appsSignal, status as statusSignal } from "../../state";
@@ -35,7 +35,7 @@ export function DeveloperMode(props: { toast: PageProps["toast"] }) {
       <div class="card" style={{ padding: "2px 16px" }}>
         <SettingRow first title="Developer mode" sub={info ? statusLine(info) : "Loading..."}
           control={<Toggle label="Developer mode" on={!!info?.enabled} disabled={!info || !info.allowed || act.busy} onChange={(v) => void toggle(v)} />} />
-        <div style={{ padding: "10px 0 14px", fontSize: 12.5, display: "flex", flexDirection: "column", gap: 8 }}>
+        <div style={{ padding: "10px 0 14px", fontSize: textPx(12.5), display: "flex", flexDirection: "column", gap: 8 }}>
           <div><b style={{ fontWeight: 600 }}>What it turns on</b></div>
           <ul style={{ margin: 0, paddingLeft: 18 }}>{TURNS_ON.map((t) => <li>{t}</li>)}</ul>
           <div><b style={{ fontWeight: 600 }}>What it risks.</b> <span class="muted">{RISKS}</span></div>
@@ -91,9 +91,9 @@ export function Developer(props: PageProps) {
           <div style={{ flex: 1 }}><Field value={dir} onInput={(v) => { setDir(v); setDirErr(undefined); }} placeholder="~/projects/my-app" mono error={dirErr} onEnter={doLink} /></div>
           <Button kind="primary" icon="link" onClick={doLink} disabled={link.busy}>{link.busy ? "Linking..." : "Link folder"}</Button>
         </div>
-        {linked && <div style={{ fontSize: 12.5 }}><Pill kind="warn">Dev build</Pill> <span class="muted">Linked {linked}.</span></div>}
+        {linked && <div style={{ fontSize: textPx(12.5) }}><Pill kind="warn">Dev build</Pill> <span class="muted">Linked {linked}.</span></div>}
         <ErrorNote error={link.error} />
-        <div class="muted" style={{ fontSize: 12.5 }}>From a terminal: <span class="mono">mini app new my-app</span>, then <span class="mono">mini app dev</span> inside the folder.</div>
+        <div class="muted" style={{ fontSize: textPx(12.5) }}>From a terminal: <span class="mono">mini app new my-app</span>, then <span class="mono">mini app dev</span> inside the folder.</div>
       </Section>
       <Section title="Host" sub="The Mini process on this Mac">
         {!st ? <Loading rows={2} /> : (
@@ -101,7 +101,7 @@ export function Developer(props: PageProps) {
             <KV keyWidth={130} rows={[
               ["Version", <span class="num">{st.version}</span>],
               ["Role", st.role],
-              ["Profile", <span class="mono" style={{ fontSize: 12 }}>{st.profile}</span>],
+              ["Profile", <span class="mono" style={{ fontSize: "var(--fs-sm)" }}>{st.profile}</span>],
               ["Running for", uptime(st.uptimeMs)],
               ["Portals", st.portals.length ? st.portals.map((p) => `${p.url.replace(/^https?:\/\//, "")} (${p.status})`).join(", ") : "None connected"],
             ]} />
@@ -110,14 +110,14 @@ export function Developer(props: PageProps) {
       </Section>
       <Section title="Installed versions" sub="What is installed in this context">
         <Table<InstalledApp> rows={apps} compact
-          empty={<div class="muted" style={{ fontSize: 12.5 }}>No apps installed.</div>}
+          empty={<div class="muted" style={{ fontSize: textPx(12.5) }}>No apps installed.</div>}
           onRowClick={(a) => props.navigate("library", { appId: a.id })}
           columns={[
             { key: "n", title: "App", render: (a) => <b style={{ fontWeight: 600 }}>{a.manifest.name}</b> },
-            { key: "i", title: "Id", render: (a) => <span class="mono" style={{ fontSize: 12 }}>{a.id}</span> },
+            { key: "i", title: "Id", render: (a) => <span class="mono" style={{ fontSize: "var(--fs-sm)" }}>{a.id}</span> },
             { key: "v", title: "Version", render: (a) => <span class="num">{a.version}</span> },
             { key: "s", title: "Source", render: (a) => (a.source === "dev" ? <Pill kind="warn">Dev build</Pill> : a.source) },
-            { key: "h", title: "sha256", render: (a) => <span class="mono muted" style={{ fontSize: 11.5 }}>{a.sha256.slice(0, 10)}</span> },
+            { key: "h", title: "sha256", render: (a) => <span class="mono muted" style={{ fontSize: textPx(11.5) }}>{a.sha256.slice(0, 10)}</span> },
           ]} />
       </Section>
       <Section title="Call an action from a terminal" sub="Every action has a CLI form. The same API serves people, agents and the CLI.">

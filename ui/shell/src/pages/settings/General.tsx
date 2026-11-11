@@ -1,6 +1,6 @@
-// General: theme, motion, start page, sidebar.
+// General: theme, motion, text size, start page, sidebar.
 import { useEffect, useState } from "preact/hooks";
-import { Button, ErrorNote, Locked, formatShortcut, onMotion, reducedMotion, Segmented, Select, SettingRow, setMotion } from "@mini/kit";
+import { Button, ErrorNote, Locked, formatShortcut, getTextSize, onMotion, onTextSize, reducedMotion, Segmented, Select, SettingRow, setMotion, setTextSize, TEXT_SIZES, type TextSize } from "@mini/kit";
 import { apps as installedApps, launchable, motionPref, setTheme, themePref, type ThemePref } from "../../state";
 import { chooseIsland } from "../../state/islandChoice";
 import { presenter } from "../../state/islandWire";
@@ -50,6 +50,12 @@ export function General(props: PageProps) {
     return () => media?.removeEventListener?.("change", change);
   }, []);
   const transparency = sidebarTransparency.value ?? (reduceTransparency ? 0 : 100);
+  // Text size (NU8): kept on this device (the kit's localStorage); live, so another window's choice shows here too.
+  const [textSize, setTextSizeShown] = useState<TextSize>(() => getTextSize());
+  useEffect(() => {
+    const off = onTextSize(setTextSizeShown);
+    return () => { off(); };
+  }, []);
   const pickMotion = (v: "full" | "reduced") => {
     setMotion(v);
     void cs.save("general.motion", v).catch(() => {});
@@ -63,9 +69,11 @@ export function General(props: PageProps) {
             control={<Segmented<ThemePref> label="Theme" value={themePref.value} onChange={setTheme} items={[{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }, { value: "system", label: "System" }]} />} />
           <SettingRow title="Motion" sub="Reduced keeps fades and drops movement, pulses and shimmer. Mini starts from your system's Reduce motion setting."
             control={<Segmented<"full" | "reduced"> label="Motion" value={motion} onChange={pickMotion} items={[{ value: "full", label: "Full" }, { value: "reduced", label: "Reduced" }]} />} />
+          <SettingRow title="Text size" sub="Small is 90 %, Large 115 % and Larger 130 % of Mini's text; rows and buttons grow with it. Kept on this device."
+            control={<Segmented<TextSize> label="Text size" value={textSize} onChange={setTextSize} items={TEXT_SIZES.map((s) => ({ value: s.id, label: s.label }))} />} />
           <SettingRow title="Start page" sub={startLocked ? "Your organization decides what Mini shows when it opens in its workspaces." : "What Mini shows when it opens."}
             control={startLocked
-              ? <span style={{ display: "inline-flex", alignItems: "center", gap: 10, fontSize: 13 }}><span>{startLabel}</span><Locked text="Set by your organization" /></span>
+              ? <span style={{ display: "inline-flex", alignItems: "center", gap: 10, fontSize: "var(--fs-body)" }}><span>{startLabel}</span><Locked text="Set by your organization" /></span>
               : <Select width={240} value={start} onChange={(v) => void act.run(() => cs.save("general.startPage", v))}
                 options={startChoices} />} />
           <SettingRow title="Sidebar" sub="Collapse it to a narrow rail to give panes more room."
@@ -89,8 +97,8 @@ export function General(props: PageProps) {
       {!(cs.loading && !cs.data) && (
         <div class="card" style={{ padding: "12px 16px", display: "flex", flexDirection: "column", gap: 10 }}>
           <div>
-            <div style={{ fontSize: 13, fontWeight: 500 }}>Quicklinks</div>
-            <div class="muted" style={{ fontSize: 12, marginTop: 2 }}>Open a site from {formatShortcut("Mod+K")} by name. Put {"{query}"} in the address to search it: "docs sdk" opens your docs search for "sdk".</div>
+            <div style={{ fontSize: "var(--fs-body)", fontWeight: 500 }}>Quicklinks</div>
+            <div class="muted" style={{ fontSize: "var(--fs-sm)", marginTop: 2 }}>Open a site from {formatShortcut("Mod+K")} by name. Put {"{query}"} in the address to search it: "docs sdk" opens your docs search for "sdk".</div>
           </div>
           <QuicklinksEditor value={cs.get<unknown>("palette.quicklinks", [])} save={cs.save} />
         </div>

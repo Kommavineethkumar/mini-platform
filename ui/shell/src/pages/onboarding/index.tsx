@@ -8,7 +8,7 @@
 // step. Picked apps are installed on the last step, so a quit before it leaves the profile untouched (first run shows again).
 import "./onboarding.css";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Breath, Button, Dialog, Empty, ErrorNote, Field, Icon, Pill, ProgressLine, Segmented, Spinner, Tile } from "@mini/kit";
+import { Breath, Button, Dialog, Empty, ErrorNote, Field, Icon, Pill, ProgressLine, Segmented, Spinner, Tile, textPx } from "@mini/kit";
 import type { CatalogEntry } from "@mini/types";
 import { api, type DataProtectionStatus, type InstallReview, type LocalPortalStatus, type ProviderDiscovery } from "../../api/client";
 import { apps as appsSignal, contexts as contextsSignal, refreshApps, refreshContexts, switchContext } from "../../state";
@@ -160,11 +160,11 @@ function Frame({ title, sub, children, left, right, lead }: { title: string; sub
       <div class="onb-head">
         {lead}
         <h1 class="t-head" style={{ margin: lead ? "14px 0 0" : 0 }}>{title}</h1>
-        {sub && <div class="muted onb-desc" style={{ fontSize: 13, marginTop: 4, lineHeight: 1.45 }}>{sub}</div>}
+        {sub && <div class="muted onb-desc" style={{ fontSize: "var(--fs-body)", marginTop: 4, lineHeight: 1.45 }}>{sub}</div>}
       </div>
       <div class="onb-body">{children}</div>
       <div class="onb-foot">
-        <span class="muted num" style={{ fontSize: 12 }}>{left}</span><span style={{ flex: 1 }} />{right}
+        <span class="muted num" style={{ fontSize: "var(--fs-sm)" }}>{left}</span><span style={{ flex: 1 }} />{right}
       </div>
     </>
   );
@@ -288,7 +288,7 @@ function Apps(c: Ctx & { picked?: string[]; onPick: (ids: string[]) => void }) {
                     <span class="nm">{e.name}{dash && <Pill kind="progress">Start here</Pill>}</span>
                     <span class="ds onb-desc">{e.description}</span>
                   </span>
-                  <span class="ck" aria-hidden="true">{e.installed ? <span class="muted" style={{ fontSize: 11 }}>Installed</span> : on && <SwapIcon k="on" name="check" size={11} />}</span>
+                  <span class="ck" aria-hidden="true">{e.installed ? <span class="muted" style={{ fontSize: "var(--fs-meta)" }}>Installed</span> : on && <SwapIcon k="on" name="check" size={11} />}</span>
                 </button>
               );
             })}
@@ -317,7 +317,7 @@ function CombinedReview({ reviews, onClose, onDone }: { reviews: InstallReview[]
       {reviews.map((r) => (
         <div>
           <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 2 }}>
-            <AppIcon icon={r.app.icon} appId={r.app.id} name={r.app.name} size={28} /><b style={{ fontWeight: 650 }}>{r.app.name} {r.app.version}</b><span class="muted" style={{ fontSize: 12 }}>{r.app.publisher}</span>
+            <AppIcon icon={r.app.icon} appId={r.app.id} name={r.app.name} size={28} /><b style={{ fontWeight: 650 }}>{r.app.name} {r.app.version}</b><span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{r.app.publisher}</span>
           </div>
           <PermissionLines lines={lines[r.reviewId] ?? []} onToggle={(id, on) => toggle(r.reviewId, id, on)} />
         </div>
@@ -385,7 +385,7 @@ export function BrowserEngine(c: Ctx) {
             {cards.map((card) => <EngineChoice key={card.engine.id} card={card} selected={chosen?.engine.id === card.engine.id} onPick={() => setPicked(card.engine.id)} />)}
           </div>
         )}
-      <div class="muted" style={{ fontSize: 12, display: "flex", gap: 8, alignItems: "flex-start" }}><span style={{ display: "flex", paddingTop: 2 }}><Icon name="info" size={13} /></span>One profile is shared by every engine. Your tabs, history, bookmarks and passwords stay with Mini.</div>
+      <div class="muted" style={{ fontSize: "var(--fs-sm)", display: "flex", gap: 8, alignItems: "flex-start" }}><span style={{ display: "flex", paddingTop: 2 }}><Icon name="info" size={13} /></span>One profile is shared by every engine. Your tabs, history, bookmarks and passwords stay with Mini.</div>
       <ErrorNote error={act.error} />
       {reviews && <CombinedReview reviews={reviews} onClose={() => setReviews(undefined)} onDone={(failed) => { setReviews(undefined); if (failed.length) act.setError(failed.join(" ")); else void act.run(async () => { const e = chosen!.engine; await afterInstall(e.id, e.family === "chromium" ? "Chromium" : e.label); }); }} />}
     </Frame>
@@ -458,7 +458,7 @@ export function ModelStep(c: Ctx) {
           <div>
             <div class="onb-prov">
               <Tile icon={p.value === "ollama" ? "cpu" : p.value === "anthropic" ? "key" : "globe"} size={30} radius={8} />
-              <span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block", fontWeight: 600, fontSize: 13 }}>{p.label}</span><span class="muted" style={{ display: "block", fontSize: 12 }}>{p.value === "ollama" ? "Models on this computer" : "Paste an API key"}</span></span>
+              <span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block", fontWeight: 600, fontSize: "var(--fs-body)" }}>{p.label}</span><span class="muted" style={{ display: "block", fontSize: "var(--fs-sm)" }}>{p.value === "ollama" ? "Models on this computer" : "Paste an API key"}</span></span>
               {kinds.has(p.value) ? <Pill kind="ok" dot>Connected</Pill>
                 : open?.kind === p.value ? null
                 : <Button size="sm" onClick={() => { setErrs({}); act.setError(undefined); setOpen({ kind: p.value, baseUrl: p.defaultUrl ?? "", apiKey: "", models: p.sample }); }}>{p.value === "ollama" ? "Add local" : "Add key"}</Button>}
@@ -477,8 +477,8 @@ export function ModelStep(c: Ctx) {
       </div>
       <div class="onb-mode">
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: 13, fontWeight: 600 }}>How much room it gets</div>
-          <div class="muted onb-desc" style={{ fontSize: 12, marginTop: 1 }}>{modeInfo?.sub}</div>
+          <div style={{ fontSize: "var(--fs-body)", fontWeight: 600 }}>How much room it gets</div>
+          <div class="muted onb-desc" style={{ fontSize: "var(--fs-sm)", marginTop: 1 }}>{modeInfo?.sub}</div>
         </div>
         <Segmented<AgentMode> label="Agent mode" value={mode} onChange={setMode} items={AGENT_MODES.map((m) => ({ value: m.value, label: m.value === "ask" ? "Ask first" : m.title }))} />
       </div>
@@ -543,7 +543,7 @@ function Managed(c: Ctx) {
       {!acct ? <Empty icon="org" title="No organisation connected" sub="Go back and connect a portal first." />
         : (
           <>
-            <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}><Pill kind="ok" dot>Connected</Pill><span class="ell" style={{ fontSize: 13 }}>{acct.user.email} · {acct.portalUrl.replace(/^https?:\/\//, "")}</span></div>
+            <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}><Pill kind="ok" dot>Connected</Pill><span class="ell" style={{ fontSize: "var(--fs-body)" }}>{acct.user.email} · {acct.portalUrl.replace(/^https?:\/\//, "")}</span></div>
             <div class="onb-list">
               {[
                 { icon: "shield", title: "Agent rules", sub: orgRules.length ? `${orgRules.length} ${orgRules.length === 1 ? "rule" : "rules"}` : "No organisation rules yet" },
@@ -552,13 +552,13 @@ function Managed(c: Ctx) {
               ].map((r) => (
                 <div class="onb-prov">
                   <span style={{ color: "var(--muted)", display: "flex", width: 30, justifyContent: "center" }}><Icon name={r.icon} size={15} /></span>
-                  <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontSize: 13, fontWeight: 600 }}>{r.title}</div><div class="muted ell" style={{ fontSize: 12 }}>{r.sub}</div></div>
-                  <span class="muted" style={{ fontSize: 11.5, display: "inline-flex", gap: 5, alignItems: "center", flex: "none" }}><Icon name="lock" size={12} />Set by {org?.name ?? "your organisation"}</span>
+                  <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontSize: "var(--fs-body)", fontWeight: 600 }}>{r.title}</div><div class="muted ell" style={{ fontSize: "var(--fs-sm)" }}>{r.sub}</div></div>
+                  <span class="muted" style={{ fontSize: textPx(11.5), display: "inline-flex", gap: 5, alignItems: "center", flex: "none" }}><Icon name="lock" size={12} />Set by {org?.name ?? "your organisation"}</span>
                 </div>
               ))}
             </div>
             {required.length === 0 && (
-              <div style={{ display: "flex", gap: 10, alignItems: "center", fontSize: 12.5 }}>
+              <div style={{ display: "flex", gap: 10, alignItems: "center", fontSize: textPx(12.5) }}>
                 <span class="muted" style={{ flex: 1 }}>Required apps are installed when you open the organisation's workspace.</span>
                 <Button size="sm" onClick={() => void act.run(async () => { await refreshApps(); await rules.reload(); })} disabled={act.busy}>Check again</Button>
               </div>
@@ -616,9 +616,9 @@ export function PortalHelp(c: Ctx & { onConnect: (portalUrl: string, setupCode?:
       <details class="onb-more">
         <summary>Hosting on a remote server?</summary>
         <div class="onb-more-body">
-          <div style={{ fontSize: 13 }}>Run this on the server, then connect to its address from here:</div>
+          <div style={{ fontSize: "var(--fs-body)" }}>Run this on the server, then connect to its address from here:</div>
           <Code copy>{portalCommand(listen, seedDemo)}</Code>
-          <div class="muted onb-desc" style={{ fontSize: 12.5, lineHeight: 1.5 }}>The first person to register becomes the operator. Add <span class="mono">--public-url https://mini.example.com</span> when others reach it by name.</div>
+          <div class="muted onb-desc" style={{ fontSize: textPx(12.5), lineHeight: 1.5 }}>The first person to register becomes the operator. Add <span class="mono">--public-url https://mini.example.com</span> when others reach it by name.</div>
           <div><Button size="sm" onClick={() => c.onConnect(portalUrlOf(undefined, listen))}>My portal is running elsewhere</Button></div>
         </div>
       </details>

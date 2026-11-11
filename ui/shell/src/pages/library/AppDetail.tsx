@@ -1,6 +1,6 @@
 // App detail sheet: description, publisher, slots, permissions in plain sentences, versions.
 import type { ContextsTree } from "@mini/types";
-import { Button, KV, Pill, Sheet } from "@mini/kit";
+import { Button, KV, Pill, Sheet, textPx } from "@mini/kit";
 import { api } from "../../api/client";
 import { capabilityInfo } from "../common/capabilities";
 import { useLoad } from "../common/hooks";
@@ -45,17 +45,17 @@ export function AppDetail(props: {
       <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
         <AppIcon icon={e.icon} appId={e.installed ? e.packageId : undefined} name={e.name} category={e.category} size={48} />
         <div style={{ flex: 1 }}>
-          <div style={{ fontSize: 13, color: "var(--muted)" }}><Pill>{kindLabel(e)}</Pill> <span>Version {e.version}</span></div>
+          <div style={{ fontSize: "var(--fs-body)", color: "var(--muted)" }}><Pill>{kindLabel(e)}</Pill> <span>Version {e.version}</span></div>
           {status && <div style={{ marginTop: 4 }}><Pill kind={status.kind} dot={status.kind === "ok"}>{status.text}</Pill></div>}
         </div>
       </div>
-      <p style={{ margin: 0, fontSize: 13 }}>{e.summary || e.description || "No description."}</p>
+      <p style={{ margin: 0, fontSize: "var(--fs-body)" }}>{e.summary || e.description || "No description."}</p>
       {e.screenshots && e.screenshots.length > 0 && <Screenshots shots={e.screenshots} />}
       {e.updateAvailable && (e.whatsNew || (e.permissionsAdded?.length ?? 0) > 0) && (
         <div data-testid="whats-new">
           <Cap>What is new in {e.version}</Cap>
-          {e.whatsNew && <div style={{ fontSize: 12.5, whiteSpace: "pre-wrap" }}>{e.whatsNew}</div>}
-          {(e.permissionsAdded?.length ?? 0) > 0 && <div class="muted" style={{ fontSize: 12.5 }}>Asks for more: {e.permissionsAdded!.map((p) => p.id).join(", ")}. You review it before it installs.</div>}
+          {e.whatsNew && <div style={{ fontSize: textPx(12.5), whiteSpace: "pre-wrap" }}>{e.whatsNew}</div>}
+          {(e.permissionsAdded?.length ?? 0) > 0 && <div class="muted" style={{ fontSize: textPx(12.5) }}>Asks for more: {e.permissionsAdded!.map((p) => p.id).join(", ")}. You review it before it installs.</div>}
         </div>
       )}
       <KV keyWidth={110} rows={[
@@ -67,7 +67,7 @@ export function AppDetail(props: {
       {(rel.needs.length > 0 || rel.addOns.length > 0) && (
         <div data-testid="works-with">
           <Cap>Works with</Cap>
-          <ul style={{ margin: "4px 0 0", padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: 4, fontSize: 12.5 }}>
+          <ul style={{ margin: "4px 0 0", padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: 4, fontSize: textPx(12.5) }}>
             {rel.needs.map((n) => <li>Needs <b style={{ fontWeight: 600 }}>{n.name}</b><span class="muted"> · {n.point}{n.installed ? "" : " · not installed"}</span></li>)}
             {rel.addOns.map((a) => <li>Add-on: <b style={{ fontWeight: 600 }}>{a.name}</b><span class="muted"> · {kindLabel(a)}{a.installed ? " · installed" : ""}</span></li>)}
           </ul>
@@ -76,7 +76,7 @@ export function AppDetail(props: {
       {inside.length > 0 && (
         <div data-testid="inside-app">
           <Cap>Inside this app</Cap>
-          <ul style={{ margin: "4px 0 0", paddingLeft: 18, fontSize: 12.5 }}>{inside.map((t) => <li>{t}</li>)}</ul>
+          <ul style={{ margin: "4px 0 0", paddingLeft: 18, fontSize: textPx(12.5) }}>{inside.map((t) => <li>{t}</li>)}</ul>
         </div>
       )}
       {(e.widgets?.length ?? 0) > 0 && (
@@ -89,17 +89,17 @@ export function AppDetail(props: {
       <div>
         <Cap>What it can do</Cap>
         {caps.length === 0
-          ? <div class="muted" style={{ fontSize: 12.5 }}>{e.capabilities ? "It asks for no permissions." : "Its permissions are listed before it installs. You choose what to allow."}</div>
+          ? <div class="muted" style={{ fontSize: textPx(12.5) }}>{e.capabilities ? "It asks for no permissions." : "Its permissions are listed before it installs. You choose what to allow."}</div>
           : <ul style={{ margin: "4px 0 0", padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: 6 }}>
-              {caps.map((c) => { const i = capabilityInfo(c.id, c); return <li style={{ fontSize: 12.5 }}><span class="mono" style={{ fontWeight: 600 }}>{c.id}</span><span class="muted"> · {i.sentence}</span></li>; })}
+              {caps.map((c) => { const i = capabilityInfo(c.id, c); return <li style={{ fontSize: textPx(12.5) }}><span class="mono" style={{ fontWeight: 600 }}>{c.id}</span><span class="muted"> · {i.sentence}</span></li>; })}
             </ul>}
       </div>
       <div>
         <Cap>Versions</Cap>
-        {versions.loading && !versions.data ? <div class="muted" style={{ fontSize: 12.5 }}>Loading...</div>
+        {versions.loading && !versions.data ? <div class="muted" style={{ fontSize: textPx(12.5) }}>Loading...</div>
           : <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
               {(versions.data ?? []).map((v) => (
-                <div style={{ display: "flex", gap: 8, fontSize: 12.5 }}>
+                <div style={{ display: "flex", gap: 8, fontSize: textPx(12.5) }}>
                   <span class="num" style={{ fontWeight: 600 }}>{v.version}</span>
                   {v.version === e.version && <span class="muted">latest</span>}
                   {v.createdAt && <span class="muted" style={{ marginLeft: "auto" }}>{new Date(v.createdAt).toLocaleDateString()}</span>}
