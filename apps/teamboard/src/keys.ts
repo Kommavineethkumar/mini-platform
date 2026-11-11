@@ -1,0 +1,55 @@
+// Single-key shortcuts for the board (docs/research/apps/teamboard.md T2). Pure: the view feeds in a key and what has focus.
+
+export type KeyIntent = "search" | "create" | "view" | "next" | "prev" | "undo" | "help";
+
+export interface KeyLike { key: string; ctrlKey?: boolean; metaKey?: boolean; altKey?: boolean; isComposing?: boolean }
+export interface TargetLike { tagName?: string; isContentEditable?: boolean; getAttribute?(name: string): string | null }
+
+/** Whether the key lands in something you type into: a field, a menu or an editable region. Shortcuts stay out of the way. */
+export function isTyping(t: TargetLike | null | undefined): boolean {
+  if (!t) return false;
+  const tag = (t.tagName ?? "").toUpperCase();
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
+  if (t.isContentEditable) return true;
+  const ce = t.getAttribute?.("contenteditable");
+  return ce !== null && ce !== undefined && ce !== "false";
+}
+
+export interface KeyState { canWrite: boolean; canUndo: boolean }
+
+/** What a key press means on the board, or null to leave it alone. */
+export function keyIntent(e: KeyLike, target: TargetLike | null | undefined, s: KeyState): KeyIntent | null {
+  if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return null;
+  if (isTyping(target)) return null;
+  switch (e.key) {
+    case "/": return "search";
+    case "c": return s.canWrite ? "create" : null;
+    case "v": return "view";
+    case "j": return "next";
+    case "k": return "prev";
+    case "z": return s.canUndo ? "undo" : null;
+    case "?": return "help";
+    default: return null;
+  }
+}
+
+/** Index to focus after j (`dir` 1) or k (`dir` -1) among `count` items, from `cur` (-1: nothing focused yet). Stops at the ends. */
+export function stepIndex(count: number, cur: number, dir: 1 | -1): number {
+  if (count <= 0) return -1;
+  if (cur < 0) return 0;
+  return Math.max(0, Math.min(count - 1, cur + dir));
+}
+
+export const SHORTCUTS: { keys: string[]; label: string; write?: boolean }[] = [
+  { keys: ["/"], label: "Search tasks" },
+  { keys: ["C"], label: "New task in the first column", write: true },
+  { keys: ["V"], label: "Switch between board and table" },
+  { keys: ["J"], label: "Next task" },
+  { keys: ["K"], label: "Previous task" },
+  { keys: ["Enter"], label: "Open the focused task" },
+  { keys: ["Z"], label: "Undo the last move", write: true },
+  { keys: ["Alt", "←", "→"], label: "Move the focused card to another column", write: true },
+  { keys: ["Alt", "↑", "↓"], label: "Move the focused card up or down", write: true },
+  { keys: ["Esc"], label: "Clear the search, or close what is open" },
+  { keys: ["?"], label: "Show this list" },
+];

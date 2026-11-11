@@ -321,7 +321,7 @@ describe("Board view in a local workspace", () => {
     expect(saved.tasks.map((t) => t.title)).toContain("Book the venue");
     expect(host.querySelectorAll("[data-task]")).toHaveLength(4);
 
-    const filter = host.querySelector('input[aria-label="Filter tasks"]') as HTMLInputElement;
+    const filter = host.querySelector('input[aria-label="Search tasks"]') as HTMLInputElement;
     filter.value = "venue";
     await act(async () => { filter.dispatchEvent(new Event("input", { bubbles: true })); });
     expect([...host.querySelectorAll("[data-task] .t-title")].map((n) => n.textContent)).toEqual(["Book the venue"]);

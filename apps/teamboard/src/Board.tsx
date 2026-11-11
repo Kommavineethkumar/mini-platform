@@ -1,20 +1,28 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Avatar, Badge, Button, Empty, ErrorNote, Icon, IconButton, PageHead, Pill, Segmented, Skeleton } from "@mini/kit";
-import { FILTERABLE, GROUPABLE, agentNames, inOrganisation, applyFieldFilter, applyFilter, cardFieldDefs, dayString, dueInfo, explain, fieldChoices, fieldsPatch, groupByColumn, groupTasks, indexFromY, isEmptyValue, labelKind, missingRequired, moveLocal, visibleFields } from "./core";
+import { Badge, Button, Empty, ErrorNote, Icon, IconButton, Kbd, PageHead, Pill, Segmented, Skeleton } from "@mini/kit";
+import { FILTERABLE, GROUPABLE, agentNames, bare, inOrganisation, applyFieldFilter, applyFilter, cardFieldDefs, dayString, dueInfo, explain, fieldChoices, fieldsPatch, groupByColumn, groupTasks, indexFromY, isEmptyValue, labelKind, missingRequired, moveLocal, visibleFields } from "./core";
 import type { BoardData, Column, Ctx, FieldDef, FieldValues, Filter, Person, Task, TaskGroup } from "./core";
 import { apiFor, whoAmI } from "./api";
 import { TaskSheet } from "./TaskSheet";
-import { AssigneeMark } from "./parts";
+import { AssigneeMark, BlockedPill } from "./parts";
 import { CardField, FieldControl } from "./fields";
 import { BoardSettings } from "./BoardSettings";
 import { ChooseTemplateCard } from "./Templates";
 import { onSidebarActivate, syncSidebar } from "./sidebar";
-import { PERSONAL_ME, filterPersonal, personalApi } from "./personal";
+import { PERSONAL_ME, personalApi } from "./personal";
 import type { KvStore } from "./personal";
 import { agentHandoff } from "./handoff";
-
-const POLL_MS = 10_000;
+import { POLL_LIVE_MS, POLL_PLAIN_MS, useLiveSync } from "./live";
+import { QUICK_FILTERS, applyQuick, blockedByServer, quickCounts, searchTasks, toggleQuick } from "./triage";
+import type { Quick } from "./triage";
+import { DEFAULT_PREFS, nextSort, parsePrefs, prefsKey } from "./table";
+import type { Sort, ViewMode } from "./table";
+import { UNDO_MS, moveAnnouncement, planUndo, undoAnnouncement, undoMessage } from "./undo";
+import type { UndoMove } from "./undo";
+import { keyIntent, stepIndex } from "./keys";
+import { TableView } from "./TableView";
+import { ShareDialog, ShortcutsDialog } from "./Overlays";
 
 /** The view's `storage.kv`, guarded by the workspace the board was opened in: a write never lands in another one. */
 export function viewStore(workspace: string): KvStore {
@@ -44,32 +52,69 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const [groupId, setGroupId] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [wantTick, setWantTick] = useState(0);
+  const [quick, setQuick] = useState<Quick[]>([]);
+  const [view, setView] = useState<ViewMode>(DEFAULT_PREFS.view);
+  const [sort, setSort] = useState<Sort | null>(DEFAULT_PREFS.sort);
+  const [undo, setUndo] = useState<UndoMove | null>(null);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [announce, setAnnounce] = useState("");
+  const [syncedAt, setSyncedAt] = useState<number | null>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const stale = useRef(false); // a refresh was skipped because a write or drag was under way: do it when that ends
   const busy = useRef(0); // writes in flight: the poll waits for them
   // the shell's "My tasks" sidebar lists organisation tasks; a personal board leaves it alone
   const sync = (force = false) => (personal ? Promise.resolve() : syncSidebar(api, ctx, force));
   const dragRef = useRef<string | null>(null);
 
   const load = useCallback(async (silent = false) => {
-    if (silent && (busy.current > 0 || dragRef.current)) return;
+    // a refresh never lands on top of a drag or a write in flight (the card would jump); it is remembered and done afterwards
+    if (silent && (busy.current > 0 || dragRef.current)) { stale.current = true; return; }
     try {
       const d = await api.board();
-      if (silent && (busy.current > 0 || dragRef.current)) return;
+      if (silent && (busy.current > 0 || dragRef.current)) { stale.current = true; return; }
+      stale.current = false;
       setData(d);
+      setSyncedAt(Date.now());
       setError(null);
     } catch (e) {
       if (!silent) setError(explain(e));
     }
   }, [api]);
+  const flush = () => { if (stale.current && busy.current === 0 && !dragRef.current) void load(true); };
+
+  // an organisation board follows the portal's change feed through the host, so a teammate's change shows within a second
+  const live = useLiveSync({
+    enabled: !personal,
+    scope: { account: ctx.account, orgId: bare(ctx.org), workspaceId: bare(ctx.workspace), projectId: bare(ctx.project) },
+    onChange: () => void load(true),
+  });
 
   useEffect(() => {
     void load().then(() => sync());
     if (!personal) whoAmI(ctx.account ?? "").then(setMe).catch(() => {});
-    const poll = window.setInterval(() => { if (document.visibilityState === "visible") void load(true); }, POLL_MS);
     const onFocus = () => void load(true);
     window.addEventListener("focus", onFocus);
     const offVis = mini.on("visibility", (v) => { if (v) void load(true); });
-    return () => { window.clearInterval(poll); window.removeEventListener("focus", onFocus); offVis(); };
+    return () => { window.removeEventListener("focus", onFocus); offVis(); };
   }, [load]);
+  // polling is the safety net: slower while live events are flowing, and idle while the pane is hidden
+  useEffect(() => {
+    const poll = window.setInterval(() => { if (document.visibilityState === "visible") void load(true); }, live ? POLL_LIVE_MS : POLL_PLAIN_MS);
+    return () => window.clearInterval(poll);
+  }, [load, live]);
+
+  // the view and sort are remembered for this workspace or project
+  const prefs = useMemo(() => viewStore(ctx.workspace), [ctx.workspace]);
+  const prefsLoaded = useRef(false);
+  useEffect(() => {
+    let off = false;
+    prefs.get(prefsKey(ctx)).then((raw) => { if (!off) { const p = parsePrefs(raw); setView(p.view); setSort(p.sort); } }).catch(() => {}).finally(() => { prefsLoaded.current = true; });
+    return () => { off = true; };
+  }, [prefs, ctx.project]);
+  const savePrefs = (v: ViewMode, s: Sort | null) => { if (prefsLoaded.current) void prefs.set(prefsKey(ctx), { view: v, sort: s }).catch(() => {}); };
+  const chooseView = (v: ViewMode) => { setView(v); savePrefs(v, sort); };
+  const chooseSort = (key: string) => { const s = nextSort(sort, key); setSort(s); savePrefs(view, s); };
 
   // a task named in the view params (from My tasks) opens its sheet once the board is there
   const wanted = useRef((mini.view.params as { task?: string } | undefined)?.task);
@@ -108,11 +153,16 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const groupDef = groupDefs.find((f) => f.id === groupId);
   const cardDefs = data ? cardFieldDefs(data.board) : [];
   const requiredDefs = shownDefs.filter((f) => f.required && f.type !== "checkbox");
-  const shown = useMemo(() => {
-    const base = applyFieldFilter(applyFilter(tasks, filter, meId), ffDef, fieldFilter?.value ?? "", people);
-    return personal && query.trim() ? filterPersonal(base, { q: query }) : base;
-  }, [tasks, filter, meId, ffDef, fieldFilter?.value, people, personal, query]);
   const columns = data?.board.columns ?? [];
+  const today = dayString(new Date());
+  const doneColumn = columns[columns.length - 1]?.id;
+  // search covers organisation and personal boards alike: title, notes, labels and the assignee's name
+  const searched = useMemo(
+    () => searchTasks(applyFieldFilter(applyFilter(tasks, filter, meId), ffDef, fieldFilter?.value ?? "", people), query),
+    [tasks, filter, meId, ffDef, fieldFilter?.value, people, query],
+  );
+  const counts = useMemo(() => quickCounts(searched, today, doneColumn), [searched, today, doneColumn]);
+  const shown = useMemo(() => applyQuick(searched, quick, today, doneColumn), [searched, quick, today, doneColumn]);
   const { groups, heads } = useMemo(() => {
     const g = groupByColumn(columns, shown);
     const h = new Map<string, TaskGroup>();
@@ -125,9 +175,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
     }
     return { groups: g, heads: h };
   }, [columns, shown, groupDef, people]);
-  const filtering = filter !== "everyone" || (!!ffDef && !!fieldFilter?.value) || (personal && !!query.trim());
+  const filtering = filter !== "everyone" || (!!ffDef && !!fieldFilter?.value) || !!query.trim() || quick.length > 0;
   const canConfigure = !!data && (can.columns || !!can.levels?.org || !!can.levels?.workspace || !!can.levels?.project);
-  const today = dayString(new Date());
   const open = openId ? tasks.find((t) => t.id === openId) ?? null : null;
 
   const afterSave = (t: Task) => { replaceTask(t); void sync(true); };
@@ -137,8 +186,9 @@ export function Board({ ctx }: { ctx: Ctx }) {
     busy.current++;
     try { return await fn(); }
     catch (e) { mini.ui.toast(explain(e)); void load(); }
-    finally { busy.current--; }
+    finally { busy.current--; flush(); }
   };
+  const say = (msg: string) => setAnnounce((p) => (p === msg ? `${msg}\u00a0` : msg));
 
   // ---- adding
   const quickAdd = async (column: string, title: string, values: FieldValues): Promise<boolean> => {
@@ -155,6 +205,19 @@ export function Board({ ctx }: { ctx: Ctx }) {
   };
 
   // ---- moving
+  /** Moves a card and keeps the way back: `at` counts the whole column, filters aside. */
+  const applyMove = async (id: string, column: string, at: number | undefined, record = true) => {
+    const cur = tasks.find((t) => t.id === id);
+    if (!cur || !can.write) return;
+    if (cur.column === column && at === undefined) return;
+    const plan = record ? planUndo(tasks, columns, id, column, at, Date.now()) : null;
+    setData((d) => (d ? { ...d, tasks: moveLocal(d.tasks, id, column, at) } : d));
+    const done = await write(() => api.moveTask(id, column, at));
+    if (!done) return;
+    replaceTask(done);
+    if (cur.column !== column) void sync(true);
+    if (plan) { setUndo(plan); say(moveAnnouncement(plan)); }
+  };
   const doMove = async (id: string, column: string, index?: number) => {
     const cur = tasks.find((t) => t.id === id);
     if (!cur || !can.write) return;
@@ -166,11 +229,21 @@ export function Board({ ctx }: { ctx: Ctx }) {
       const before = colTasks.filter((t) => t.id !== id)[index];
       at = before ? full.findIndex((t) => t.id === before.id) : full.length;
     }
-    if (cur.column === column && at === undefined) return;
-    setData((d) => (d ? { ...d, tasks: moveLocal(d.tasks, id, column, at) } : d));
-    const done = await write(() => api.moveTask(id, column, at));
-    if (done) { replaceTask(done); if (cur.column !== column) void sync(true); const name = columns.find((c) => c.id === column)?.name; if (cur.column !== column && name) mini.ui.toast(`Moved to ${name}`); }
+    await applyMove(id, column, at);
   };
+  const undoMove = () => {
+    const u = undo;
+    if (!u) return;
+    setUndo(null);
+    say(undoAnnouncement(u));
+    void applyMove(u.id, u.fromColumn, u.fromIndex, false);
+  };
+  // the undo bar goes by itself after eight seconds
+  useEffect(() => {
+    if (!undo) return;
+    const t = window.setTimeout(() => setUndo(null), Math.max(0, undo.expires - Date.now()));
+    return () => window.clearTimeout(t);
+  }, [undo]);
 
   const onKeyMove = (e: KeyboardEvent, t: Task) => {
     if (!e.altKey || !can.write) return;
@@ -195,7 +268,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     dragRef.current = t.id;
     setDrag({ id: t.id });
   };
-  const endDrag = () => { dragRef.current = null; setDrag(null); setDropAt(null); };
+  const endDrag = () => { dragRef.current = null; setDrag(null); setDropAt(null); window.setTimeout(flush, 0); };
   const overColumn = (e: DragEvent, column: string) => {
     if (!dragRef.current) return;
     e.preventDefault();
@@ -214,6 +287,50 @@ export function Board({ ctx }: { ctx: Ctx }) {
     endDrag();
     if (id) void doMove(id, column, at);
   };
+
+  // ---- keyboard: single keys while you are not typing (`keyIntent`), j and k through the tasks on screen
+  const kb = useRef({ canWrite: false, canUndo: false, blocked: false, view: "board" as ViewMode });
+  kb.current = { canWrite: can.write, canUndo: !!undo, blocked: !!openId || settingsOpen || helpOpen || shareOpen, view };
+  const act = useRef<(i: string) => void>(() => {});
+  act.current = (intent) => {
+    if (intent === "search") { searchRef.current?.focus(); searchRef.current?.select(); }
+    else if (intent === "create") setAdding(columns[0]?.id ?? "todo");
+    else if (intent === "view") chooseView(view === "board" ? "table" : "board");
+    else if (intent === "undo") undoMove();
+    else if (intent === "help") setHelpOpen(true);
+    else if (intent === "next" || intent === "prev") {
+      const els = [...document.querySelectorAll<HTMLElement>("[data-task]")];
+      const cur = els.findIndex((n) => n === document.activeElement || n.contains(document.activeElement));
+      const to = els[stepIndex(els.length, cur, intent === "next" ? 1 : -1)];
+      if (to) to.focus();
+    }
+  };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const k = kb.current;
+      if (k.blocked || e.defaultPrevented) return;
+      const intent = keyIntent(e, e.target as HTMLElement | null, k);
+      if (!intent) return;
+      e.preventDefault();
+      act.current(intent);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  // what a screen reader hears when the filters change the list (quietly: after typing settles)
+  const wasFiltering = useRef(false);
+  const firstCount = useRef(true);
+  useEffect(() => {
+    if (!data) return;
+    if (firstCount.current) { firstCount.current = false; wasFiltering.current = filtering; return; }
+    const t = window.setTimeout(() => {
+      if (filtering) say(`${shown.length} of ${tasks.length} ${tasks.length === 1 ? "task" : "tasks"} shown`);
+      else if (wasFiltering.current) say(`Filters cleared. ${tasks.length} ${tasks.length === 1 ? "task" : "tasks"} shown`);
+      wasFiltering.current = filtering;
+    }, 500);
+    return () => window.clearTimeout(t);
+  }, [shown.length, filtering]);
 
   // ---- render
   const subtitle = [data?.board.workspace?.name, data?.board.project?.name].filter(Boolean).join(" · ");
@@ -247,13 +364,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
               )}
             </span>
           )}
-          {personal && (
-            <span class="tb-ctl tb-find">
-              <Icon name="search" size={13} />
-              <input class="inp sm" type="search" aria-label="Filter tasks" placeholder="Filter tasks" value={query} onInput={(e) => setQuery((e.target as HTMLInputElement).value)} />
-            </span>
-          )}
-          {groupDefs.length > 0 && (
+          {groupDefs.length > 0 && view === "board" && (
             <span class="tb-ctl" role="group" aria-label="Group cards">
               <Icon name="layers" size={13} />
               <select class="inp sm" aria-label="Group cards by" value={groupDef?.id ?? ""} onChange={(e) => setGroupId((e.target as HTMLSelectElement).value)}>
@@ -263,9 +374,31 @@ export function Board({ ctx }: { ctx: Ctx }) {
             </span>
           )}
           <span class="grow" />
-          {data && filtering && <span class="muted num">{shown.length} of {tasks.length}</span>}
+          <Segmented<ViewMode> label="View" value={view} onChange={chooseView}
+            items={[{ value: "board", label: <><Icon name="kanban" size={13} /> Board</> }, { value: "table", label: <><Icon name="list" size={13} /> Table</> }]} />
+        </div>
+        <div class="tb-bar tb-bar2">
+          <span class="tb-ctl tb-find">
+            <Icon name="search" size={13} />
+            <input ref={searchRef} class="inp sm" type="search" aria-label="Search tasks" aria-keyshortcuts="/" placeholder="Search tasks" value={query}
+              onInput={(e) => setQuery((e.target as HTMLInputElement).value)}
+              onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); if (query) setQuery(""); else (e.target as HTMLInputElement).blur(); } }} />
+            {query && <IconButton icon="x" label="Clear search" size={12} onClick={() => { setQuery(""); searchRef.current?.focus(); }} />}
+          </span>
+          <span class="tb-chips" role="group" aria-label="Quick filters">
+            {QUICK_FILTERS.map((q) => (
+              <button type="button" key={q.id} class={`tb-chip${quick.includes(q.id) ? " on" : ""}`} aria-pressed={quick.includes(q.id)} title={q.hint} onClick={() => setQuick((c) => toggleQuick(c, q.id))}>
+                {q.label} <span class="num">{counts[q.id]}</span>
+              </button>
+            ))}
+          </span>
+          <span class="grow" />
+          {data && filtering && <span class="muted num tb-count">{shown.length} of {tasks.length} {tasks.length === 1 ? "task" : "tasks"}</span>}
+          {data && !personal && <span class="faint tb-sync num" title={live ? "Changes from your team appear as they happen" : "Checking for changes every few seconds"}>{live ? "Live" : "Auto-refresh"}{syncedAt ? ` · ${new Date(syncedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}</span>}
+          {data && !personal && <Button size="sm" icon="send" onClick={() => setShareOpen(true)} label="Share the board as filtered with your team">Share snapshot</Button>}
+          <IconButton icon="keyboard" label="Keyboard shortcuts" onClick={() => setHelpOpen(true)} />
           {canConfigure && <IconButton icon="gear" label="Board settings" onClick={() => setSettingsOpen(true)} />}
-          <IconButton icon="refresh" label="Refresh the board" onClick={() => void load()} />
+          <IconButton icon="refresh" label="Refresh board" onClick={() => void load()} />
         </div>
       </div>
 
@@ -292,7 +425,13 @@ export function Board({ ctx }: { ctx: Ctx }) {
         </div>
       )}
 
-      {data && !empty && (
+      {data && !empty && view === "table" && (
+        <TableView tasks={shown} columns={columns} defs={shownDefs} people={people} today={today} sort={sort} canWrite={can.write} selected={openId}
+          filtered={filtering} total={tasks.length} onSort={chooseSort} onOpen={(t) => setOpenId(t.id)} onStatus={(t, c) => void doMove(t.id, c)}
+          addSlot={adding !== null ? <div class="tv-add"><QuickAdd column={columns.find((c) => c.id === adding)?.name ?? "the first column"} defs={requiredDefs} people={people} agents={agentNames(tasks, defs)} meId={meId} onSubmit={(t, v) => quickAdd(adding, t, v)} onClose={() => setAdding(null)} /></div> : undefined} />
+      )}
+
+      {data && !empty && view === "board" && (
         <div class="tb-cols" role="list" aria-label="Board columns">
           {columns.map((c) => (
             <ColumnView key={c.id} column={c} tasks={groups[c.id] ?? []} total={(groupByColumn(columns, tasks)[c.id] ?? []).length}
@@ -310,6 +449,20 @@ export function Board({ ctx }: { ctx: Ctx }) {
           onDeleted={(id) => { setOpenId(null); setData((d) => (d ? { ...d, tasks: d.tasks.filter((x) => x.id !== id) } : d)); mini.ui.toast("Task deleted"); void sync(true); }} />
       )}
       {data && settingsOpen && <BoardSettings api={api} data={data} today={today} onClose={() => setSettingsOpen(false)} onSaved={() => void load()} />}
+      {helpOpen && <ShortcutsDialog canWrite={can.write} onClose={() => setHelpOpen(false)} />}
+      {data && shareOpen && !personal && (
+        <ShareDialog api={api} board={data.board} shown={shown} total={tasks.length} view={view} onClose={() => setShareOpen(false)}
+          scope={{ workspaceId: data.board.workspaceId || bare(ctx.workspace), projectId: data.board.projectId || bare(ctx.project) || undefined }}
+          filter={{ who: filter, query, quick, field: ffDef && fieldFilter?.value ? { name: ffDef.name, value: fieldChoices(ffDef, tasks, people).find((c) => c.value === fieldFilter.value)?.label ?? fieldFilter.value } : null }} />
+      )}
+      {undo && (
+        <div class="tb-undo" role="group" aria-label="Undo move" key={undo.expires}>
+          <span class="tb-undo-msg">{undoMessage(undo)}</span>
+          <button type="button" class="tb-undo-btn" onClick={undoMove} aria-keyshortcuts="z">Undo <Kbd>Z</Kbd></button>
+          <span class="tb-undo-bar" aria-hidden="true" style={{ animationDuration: `${UNDO_MS}ms` }} />
+        </div>
+      )}
+      <div class="tb-sr" aria-live="polite" aria-atomic="true">{announce}</div>
     </div>
   );
 }
@@ -400,7 +553,7 @@ function Card({ task, cardDefs, people, today, selected, dragging, canWrite, onO
       aria-keyshortcuts={canWrite ? "Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown" : undefined}
       onClick={() => onOpen(task)} onDragStart={(e) => onDragStart(e, task)} onDragEnd={onDragEnd} onKeyDown={(e) => onKey(e, task)}>
       <span class="t-title" id={titleId}>{task.title}</span>
-      {task.labels.length > 0 && <span class="t-labels">{task.labels.map((l) => <Pill key={l} kind={labelKind(l)}>{l}</Pill>)}</span>}
+      {(task.labels.length > 0 || blockedByServer(task)) && <span class="t-labels"><BlockedPill task={task} />{(blockedByServer(task) ? task.labels.filter((l) => l.trim().toLowerCase() !== "blocked") : task.labels).map((l) => <Pill key={l} kind={labelKind(l)}>{l}</Pill>)}</span>}
       {cardDefs.some((d) => !isEmptyValue(task.fields?.[d.id])) && <span class="t-cf">{cardDefs.map((d) => <CardField key={d.id} def={d} value={task.fields?.[d.id]} people={people} today={today} />)}</span>}
       <span class="t-meta">
         <AssigneeMark task={task} />

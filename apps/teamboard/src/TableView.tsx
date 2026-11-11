@@ -1,0 +1,82 @@
+import { useMemo } from "preact/hooks";
+import { Icon, Pill } from "@mini/kit";
+import type { ComponentChildren } from "preact";
+import { dueInfo, labelKind } from "./core";
+import type { Column, FieldDef, Person, Task } from "./core";
+import { sortTasks } from "./table";
+import type { Sort } from "./table";
+import { AssigneeMark, BlockedPill } from "./parts";
+import { FieldReadout } from "./fields";
+import { blockedByServer } from "./triage";
+
+/** The most custom fields shown as their own columns; the rest are in the task. */
+const MAX_FIELD_COLUMNS = 4;
+
+/** A dense, sortable list of the tasks on the board. Rows open the task; the status can be changed in place. */
+export function TableView(p: {
+  tasks: Task[]; columns: Column[]; defs: FieldDef[]; people: Person[]; today: string; sort: Sort | null; canWrite: boolean; selected: string | null;
+  filtered: boolean; total: number; addSlot?: ComponentChildren;
+  onSort: (key: string) => void; onOpen: (t: Task) => void; onStatus: (t: Task, column: string) => void;
+}) {
+  const defs = p.defs.slice(0, MAX_FIELD_COLUMNS);
+  const rows = useMemo(() => sortTasks(p.tasks, p.sort, { columns: p.columns, defs: p.defs, people: p.people }), [p.tasks, p.sort, p.columns, p.defs, p.people]);
+  const colName = (id: string) => p.columns.find((c) => c.id === id)?.name ?? id;
+  const head = (key: string, title: string, cls = "") => {
+    const on = p.sort?.key === key;
+    return (
+      <th scope="col" class={cls} aria-sort={on ? (p.sort!.dir === "asc" ? "ascending" : "descending") : "none"}>
+        <button type="button" class={`tv-sort${on ? " on" : ""}`} onClick={() => p.onSort(key)}>
+          <span>{title}</span>
+          <span class="tv-arrow" aria-hidden="true">{on && <Icon name={p.sort!.dir === "asc" ? "up" : "down"} size={11} />}</span>
+        </button>
+      </th>
+    );
+  };
+  return (
+    <div class="tv-wrap">
+      {p.addSlot}
+      <table class="tv">
+        <caption class="tb-sr">Tasks{p.sort ? `, sorted by ${p.sort.key.startsWith("field:") ? defs.find((d) => `field:${d.id}` === p.sort!.key)?.name ?? "field" : p.sort.key} ${p.sort.dir === "asc" ? "ascending" : "descending"}` : ""}</caption>
+        <thead>
+          <tr>
+            {head("title", "Title", "tv-c-title")}
+            {head("column", "Status", "tv-c-status")}
+            {head("assignee", "Assignee", "tv-c-assignee")}
+            {head("due", "Due", "tv-c-due")}
+            {defs.map((d) => head(`field:${d.id}`, d.name, "tv-c-field"))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((t) => {
+            const due = dueInfo(t.due, p.today);
+            const who = t.assignee ? t.assignee.name : "Unassigned";
+            const labels = blockedByServer(t) ? t.labels.filter((l) => l.trim().toLowerCase() !== "blocked") : t.labels;
+            return (
+              <tr key={t.id} class={p.selected === t.id ? "sel" : ""}>
+                <td class="tv-c-title">
+                  <button type="button" class="tv-open" data-task={t.id} onClick={() => p.onOpen(t)}>{t.title}</button>
+                  <span class="tv-tags">
+                    <BlockedPill task={t} />
+                    {labels.map((l) => <Pill key={l} kind={labelKind(l)}>{l}</Pill>)}
+                  </span>
+                  <span class="tv-sub">{who}{due ? <> · <span class={`due ${due.tone}`}>{due.label}</span></> : null}</span>
+                </td>
+                <td class="tv-c-status">
+                  {p.canWrite
+                    ? <select class="inp sm tv-status" aria-label={`Status of ${t.title}`} value={t.column} onChange={(e) => p.onStatus(t, (e.target as HTMLSelectElement).value)}>
+                        {p.columns.map((c) => <option value={c.id}>{c.name}</option>)}
+                      </select>
+                    : <span>{colName(t.column)}</span>}
+                </td>
+                <td class="tv-c-assignee"><span class="tv-who"><AssigneeMark task={t} size={18} /><span class="ell">{who}</span></span></td>
+                <td class="tv-c-due num">{due ? <span class={`due ${due.tone}`}>{due.label}</span> : <span class="muted">—</span>}</td>
+                {defs.map((d) => <td key={d.id} class="tv-c-field"><FieldReadout def={d} value={t.fields?.[d.id]} people={p.people} today={p.today} /></td>)}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      {rows.length === 0 && <div class="tv-none">{p.filtered && p.total > 0 ? "No tasks match the filters." : "No tasks yet."}</div>}
+    </div>
+  );
+}

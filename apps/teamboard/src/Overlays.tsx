@@ -1,0 +1,64 @@
+import { useMemo, useState } from "preact/hooks";
+import { Button, Checkbox, Dialog, ErrorNote, Field, Kbd } from "@mini/kit";
+import type { Board, Task } from "./core";
+import type { BoardApi } from "./portal";
+import { SHORTCUTS } from "./keys";
+import { TITLE_MAX, buildSnapshot, describeFilter, snapshotError, snapshotTitle } from "./snapshot";
+import type { SnapshotFilter, SnapshotRequest } from "./snapshot";
+import { mini } from "@mini/sdk";
+
+/** The keyboard shortcuts, as a dialog. */
+export function ShortcutsDialog({ canWrite, onClose }: { canWrite: boolean; onClose: () => void }) {
+  return (
+    <Dialog title="Keyboard shortcuts" sub="They work when you are not typing in a field." width={400} onClose={onClose} footer={<Button onClick={onClose}>Close</Button>}>
+      <dl class="tb-keys">
+        {SHORTCUTS.filter((s) => canWrite || !s.write).map((s) => (
+          <div class="tb-key" key={s.label}>
+            <dt>{s.label}</dt>
+            <dd>{s.keys.map((k) => <Kbd key={k}>{k}</Kbd>)}</dd>
+          </div>
+        ))}
+      </dl>
+    </Dialog>
+  );
+}
+
+/** Confirms what is shared, then posts the board as filtered to the portal for the members of its workspace or project. */
+export function ShareDialog({ api, board, filter, shown, total, view, scope, onClose }: {
+  api: BoardApi; board: Board; filter: SnapshotFilter; shown: Task[]; total: number; view: "board" | "table";
+  scope: { workspaceId: string; projectId?: string }; onClose: () => void;
+}) {
+  const [title, setTitle] = useState(() => snapshotTitle(board, filter, shown.length, total));
+  const [notes, setNotes] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const who = [board.workspace?.name, board.project?.name].filter(Boolean).join(" · ") || "this workspace";
+  const filterWords = useMemo(() => describeFilter(filter), [filter]);
+
+  const share = async () => {
+    if (busy || !title.trim()) return;
+    setBusy(true); setError(null);
+    let req: SnapshotRequest | null = null;
+    try {
+      req = buildSnapshot({ board, workspaceId: scope.workspaceId, projectId: scope.projectId, filter, shown, total, includeNotes: notes, title, view });
+      await api.createSnapshot(req);
+      mini.ui.toast(`Shared with members of ${who}. They can open it in Portal.`);
+      onClose();
+    } catch (e) {
+      setError(snapshotError(e, req));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog title="Share a snapshot" sub={`A read-only copy of this board for members of ${who}.`} width={440} onClose={onClose}
+      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" icon="send" onClick={() => void share()} disabled={busy || !title.trim()}>{busy ? "Sharing…" : "Share snapshot"}</Button></>}>
+      <div class="tb-share">
+        <Field label="Title" value={title} onInput={(v) => setTitle(v.slice(0, TITLE_MAX))} disabled={busy} />
+        <p class="muted tb-share-sum"><span class="num">{shown.length}</span> of <span class="num">{total}</span> {total === 1 ? "task" : "tasks"}{filterWords ? <>, filtered by {filterWords}</> : ", no filters"}. It does not change when the board does.</p>
+        <Checkbox checked={notes} onChange={setNotes} label="Include task notes" sub="Leave them out if a note holds anything private." disabled={busy} />
+        <ErrorNote error={error} />
+      </div>
+    </Dialog>
+  );
+}

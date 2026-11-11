@@ -4,7 +4,8 @@ import { Avatar, Button, Dialog, ErrorNote, Icon, Pill, Sheet, Skeleton, ago } f
 import { assigneeFromValue, assigneeValue, explain, fieldsPatch, labelKind, parseLabels, visibleFields } from "./core";
 import type { BoardData, Comment, FieldValues, Task } from "./core";
 import type { BoardApi, TaskPatch } from "./portal";
-import { AssigneeMark, focusOnMount } from "./parts";
+import { AssigneeMark, BlockedPill, focusOnMount } from "./parts";
+import { blockedByServer, openBlockers } from "./triage";
 import { FieldControl, FieldReadout } from "./fields";
 
 const NEW_AGENT = "agent:+new";
@@ -128,7 +129,18 @@ export function TaskSheet({ task, data, meId, api, today, agents, onClose, onSav
           )
         }>
         <div class="sheet-body">
-          {task.labels.length > 0 && <div class="t-labels">{task.labels.map((l) => <Pill key={l} kind={labelKind(l)}>{l}</Pill>)}</div>}
+          {(task.labels.length > 0 || blockedByServer(task)) && (
+            <div class="t-labels">
+              <BlockedPill task={task} />
+              {(blockedByServer(task) ? task.labels.filter((l) => l.trim().toLowerCase() !== "blocked") : task.labels).map((l) => <Pill key={l} kind={labelKind(l)}>{l}</Pill>)}
+            </div>
+          )}
+          {(task.blockedBy?.length ?? 0) > 0 && (
+            <div class="blockers">
+              <div class="cap">{openBlockers(task).length ? "Waiting on" : "Was waiting on"}</div>
+              <ul>{task.blockedBy!.map((b) => <li key={b.id} class={b.done ? "done" : ""}>{b.title}{b.done ? <span class="muted"> · done</span> : null}</li>)}</ul>
+            </div>
+          )}
           <div class="kv">
             <label for="ts-col">Status</label>
             <select id="ts-col" class="inp" value={column} disabled={!canEdit} onChange={(e) => setColumn((e.target as HTMLSelectElement).value)}>
