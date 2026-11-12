@@ -107,26 +107,39 @@ fn agent() -> ureq::Agent {
 async fn call(method: &str, url: String, token: Option<String>, body: Option<Value>) -> (u16, Value) {
     let method = method.to_string();
     tokio::task::spawn_blocking(move || {
-        let a = agent();
         let auth = token.map(|t| format!("Bearer {t}"));
-        let mut resp = match method.as_str() {
-            "GET" | "DELETE" => {
-                let mut r = if method == "GET" { a.get(&url) } else { a.delete(&url) };
-                if let Some(h) = &auth {
-                    r = r.header("Authorization", h);
+        let body_bytes = serde_json::to_vec(&body.unwrap_or(json!({}))).unwrap();
+        let mut attempts = 0;
+        let mut resp = loop {
+            attempts += 1;
+            let a = agent();
+            let res = match method.as_str() {
+                "GET" | "DELETE" => {
+                    let mut r = if method == "GET" { a.get(&url) } else { a.delete(&url) };
+                    if let Some(h) = &auth {
+                        r = r.header("Authorization", h);
+                    }
+                    r.call()
                 }
-                r.call().unwrap()
-            }
-            _ => {
-                let mut r = match method.as_str() {
-                    "POST" => a.post(&url),
-                    "PUT" => a.put(&url),
-                    _ => a.patch(&url),
-                };
-                if let Some(h) = &auth {
-                    r = r.header("Authorization", h);
+                _ => {
+                    let mut r = match method.as_str() {
+                        "POST" => a.post(&url),
+                        "PUT" => a.put(&url),
+                        _ => a.patch(&url),
+                    };
+                    if let Some(h) = &auth {
+                        r = r.header("Authorization", h);
+                    }
+                    r.header("Content-Type", "application/json").send(body_bytes.clone())
                 }
-                r.header("Content-Type", "application/json").send(serde_json::to_vec(&body.unwrap_or(json!({}))).unwrap()).unwrap()
+            };
+            match res {
+                Ok(r) => break r,
+                Err(_e) if attempts < 5 => {
+                    std::thread::sleep(Duration::from_millis(150));
+                    continue;
+                }
+                Err(e) => panic!("call {method} {url} failed after {attempts} attempts: {e}"),
             }
         };
         let status = resp.status().as_u16();

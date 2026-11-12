@@ -39,17 +39,29 @@ struct Resp {
 async fn call(method: &str, url: String, token: Option<String>, body: Option<Value>) -> Resp {
     let method = method.to_string();
     tokio::task::spawn_blocking(move || {
-        let a: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).timeout_global(Some(Duration::from_secs(30))).build().into();
         let auth = token.map(|t| format!("Bearer {t}")).unwrap_or_default();
-        let mut resp = match method.as_str() {
-            "GET" => a.get(&url).header("Authorization", &auth).call().unwrap(),
-            "DELETE" => a.delete(&url).header("Authorization", &auth).call().unwrap(),
-            _ => a
-                .post(&url)
-                .header("Authorization", &auth)
-                .header("Content-Type", "application/json")
-                .send(serde_json::to_vec(&body.unwrap_or(json!({}))).unwrap())
-                .unwrap(),
+        let body_bytes = serde_json::to_vec(&body.unwrap_or(json!({}))).unwrap();
+        let mut attempts = 0;
+        let mut resp = loop {
+            attempts += 1;
+            let a: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).timeout_global(Some(Duration::from_secs(30))).build().into();
+            let res = match method.as_str() {
+                "GET" => a.get(&url).header("Authorization", &auth).call(),
+                "DELETE" => a.delete(&url).header("Authorization", &auth).call(),
+                _ => a
+                    .post(&url)
+                    .header("Authorization", &auth)
+                    .header("Content-Type", "application/json")
+                    .send(body_bytes.clone()),
+            };
+            match res {
+                Ok(r) => break r,
+                Err(_e) if attempts < 5 => {
+                    std::thread::sleep(Duration::from_millis(150));
+                    continue;
+                }
+                Err(e) => panic!("call {method} {url} failed after {attempts} attempts: {e}"),
+            }
         };
         let status = resp.status().as_u16();
         let csp = resp.headers().get("content-security-policy").and_then(|v| v.to_str().ok()).map(String::from);
