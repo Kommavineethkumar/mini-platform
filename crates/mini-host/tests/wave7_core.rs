@@ -573,7 +573,9 @@ async fn mcp_tools_round_trip_with_consent_wrapping_secrets_rules_and_cleanup() 
     // even when the host starts it with a cleared environment.
     #[cfg(target_os = "macos")]
     let launcher_env = ["CPATH", "LIBRARY_PATH", "MANPATH", "SDKROOT", "__CF_USER_TEXT_ENCODING"];
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    let launcher_env = ["SYSTEMROOT", "SystemRoot", "APPDATA", "USERPROFILE", "COMSPEC", "PATHEXT", "TEMP", "TMP", "SystemDrive", "ALLUSERSPROFILE", "ProgramData", "PUBLIC", "LOCALAPPDATA"];
+    #[cfg(not(any(target_os = "macos", windows)))]
     let launcher_env: [&str; 0] = [];
     let extra: Vec<_> = names.iter().filter(|n| !allowed.contains(&n.as_str()) && !launcher_env.contains(&n.as_str()) && !n.starts_with("PYTHON") && !n.starts_with("LC_")).collect();
     assert!(extra.is_empty(), "host environment leaked into the server: {extra:?}");
