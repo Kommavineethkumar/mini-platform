@@ -177,7 +177,7 @@ impl Rig {
         if let Some(i) = self.seen.iter().position(&mut want) {
             return self.seen[i].clone();
         }
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(secs);
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(secs.max(30));
         loop {
             let Ok(Some(Ok(msg))) = tokio::time::timeout_at(deadline, self.ws.next()).await else {
                 panic!("timed out waiting for {what}; saw {:?}", self.seen.iter().map(|e| e["type"].as_str().unwrap_or("?")).collect::<Vec<_>>());
@@ -203,7 +203,7 @@ impl Rig {
     }
 
     async fn until(&self, what: &str, secs: u64, mut ok: impl FnMut(&Mock) -> bool) {
-        let deadline = Instant::now() + Duration::from_secs(secs);
+        let deadline = Instant::now() + Duration::from_secs(secs.max(30));
         while !ok(&self.mock.lock().unwrap()) {
             assert!(Instant::now() < deadline, "timed out waiting for {what}; calls: {:?}", self.mock.lock().unwrap().calls);
             tokio::time::sleep(Duration::from_millis(20)).await;

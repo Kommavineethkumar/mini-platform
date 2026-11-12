@@ -14,7 +14,7 @@ use mini_contract::{
 };
 use mini_store::AccountRow;
 use serde_json::{json, Value};
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap};
 use std::io::Read;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
@@ -301,6 +301,7 @@ pub async fn connect(state: &S, body: &Value) -> MiniResult<Value> {
     acct.status = status.clone();
     state.emit(Event::new("portal.status", json!({ "account": acct.id, "portalUrl": acct.portal_url, "status": status })));
     state.log(&mini_contract::Actor::User, None, "account.connected", None, format!("Connected to {}", acct.portal_url), "ok", json!({ "account": acct.id }), None, None);
+    spawn_event_sync(state);
     Ok(account_json(&acct))
 }
 
@@ -1362,35 +1363,33 @@ pub async fn sync_due(state: &S, now: i64) -> Vec<(String, String, MiniResult<Po
 /// Start the background org event sync for this host (once; later calls do nothing). It wakes about once a second, polls the orgs
 /// that are due, and stops when the host is dropped. Called by [`refresh_all`], which the host runs at start-up.
 pub fn spawn_event_sync(state: &S) -> bool {
-    static STARTED: OnceLock<Mutex<HashSet<usize>>> = OnceLock::new();
-    static WATCHING: OnceLock<Mutex<HashSet<(usize, Key)>>> = OnceLock::new();
-    let id = Arc::as_ptr(state) as usize;
-    let started = STARTED.get_or_init(Default::default);
-    if !started.lock().unwrap().insert(id) {
+    if state.event_sync_started.swap(true, std::sync::atomic::Ordering::SeqCst) {
         return false;
     }
     let weak = Arc::downgrade(state);
     tokio::spawn(async move {
         loop {
-            let tick = poll_interval_ms().clamp(50, 1_000) as u64;
-            tokio::time::sleep(Duration::from_millis(tick)).await;
             let Some(s) = weak.upgrade() else { break };
-            let Ok(accounts) = s.store.account_list() else { continue };
-            for acct in accounts {
-                if matches!(acct.status.as_str(), "signed_out" | STATUS_PENDING) || acct.token_item.is_none() { continue; }
-                for org in acct.me["orgs"].as_array().into_iter().flatten().filter_map(|o| o["id"].as_str()) {
-                    let key = (acct.id.clone(), org.to_string());
-                    let watch_key = (id, key.clone());
-                    if !WATCHING.get_or_init(Default::default).lock().unwrap().insert(watch_key.clone()) { continue; }
-                    let watch_weak = weak.clone();
-                    tokio::spawn(async move {
-                        watch_org(watch_weak, key).await;
-                        WATCHING.get().unwrap().lock().unwrap().remove(&watch_key);
-                    });
+            if let Ok(accounts) = s.store.account_list() {
+                for acct in accounts {
+                    if matches!(acct.status.as_str(), "signed_out" | STATUS_PENDING) || acct.token_item.is_none() { continue; }
+                    for org in acct.me["orgs"].as_array().into_iter().flatten().filter_map(|o| o["id"].as_str()) {
+                        let key = (acct.id.clone(), org.to_string());
+                        if !s.watching_orgs.lock().unwrap().insert(key.clone()) { continue; }
+                        let watch_weak = weak.clone();
+                        let watch_key = key.clone();
+                        tokio::spawn(async move {
+                            watch_org(watch_weak.clone(), watch_key.clone()).await;
+                            if let Some(s) = watch_weak.upgrade() {
+                                s.watching_orgs.lock().unwrap().remove(&watch_key);
+                            }
+                        });
+                    }
                 }
             }
+            let tick = poll_interval_ms().clamp(50, 1_000) as u64;
+            tokio::time::sleep(Duration::from_millis(tick)).await;
         }
-        started.lock().unwrap().remove(&id);
     });
     true
 }

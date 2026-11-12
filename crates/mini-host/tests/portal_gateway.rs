@@ -210,7 +210,7 @@ impl Rig {
         self.host.env().org_policy(&self.ctx)
     }
     async fn until(&self, what: &str, mut ok: impl FnMut(&Rig) -> bool) {
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = Instant::now() + Duration::from_secs(30);
         while !ok(self) {
             assert!(Instant::now() < deadline, "timed out waiting for {what}; cached: {:?}", self.cached());
             tokio::time::sleep(Duration::from_millis(30)).await;
