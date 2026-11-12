@@ -26,23 +26,36 @@ async fn call(method: &str, url: String, token: &str, body: Option<Value>, extra
     let (method, token) = (method.to_string(), format!("Bearer {token}"));
     let extra = extra.map(|(a, b)| (a.to_string(), b.to_string()));
     tokio::task::spawn_blocking(move || {
-        let a: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).timeout_global(Some(Duration::from_secs(60))).build().into();
-        let mut resp = match method.as_str() {
-            "GET" => {
-                let mut r = a.get(&url).header("Authorization", &token);
-                if let Some((k, v)) = &extra {
-                    r = r.header(k, v);
+        let body_bytes = serde_json::to_vec(&body.unwrap_or(json!({}))).unwrap();
+        let mut attempts = 0;
+        let mut resp = loop {
+            attempts += 1;
+            let a: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).timeout_global(Some(Duration::from_secs(60))).build().into();
+            let res = match method.as_str() {
+                "GET" => {
+                    let mut r = a.get(&url).header("Authorization", &token);
+                    if let Some((k, v)) = &extra {
+                        r = r.header(k, v);
+                    }
+                    r.call()
                 }
-                r.call().unwrap()
-            }
-            "DELETE" => a.delete(&url).header("Authorization", &token).call().unwrap(),
-            "PUT" => a.put(&url).header("Authorization", &token).header("Content-Type", "application/json").send(serde_json::to_vec(&body.unwrap_or(json!({}))).unwrap()).unwrap(),
-            _ => {
-                let mut r = a.post(&url).header("Authorization", &token).header("Content-Type", "application/json");
-                if let Some((k, v)) = &extra {
-                    r = r.header(k, v);
+                "DELETE" => a.delete(&url).header("Authorization", &token).call(),
+                "PUT" => a.put(&url).header("Authorization", &token).header("Content-Type", "application/json").send(body_bytes.clone()),
+                _ => {
+                    let mut r = a.post(&url).header("Authorization", &token).header("Content-Type", "application/json");
+                    if let Some((k, v)) = &extra {
+                        r = r.header(k, v);
+                    }
+                    r.send(body_bytes.clone())
                 }
-                r.send(serde_json::to_vec(&body.unwrap_or(json!({}))).unwrap()).unwrap()
+            };
+            match res {
+                Ok(r) => break r,
+                Err(_e) if attempts < 5 => {
+                    std::thread::sleep(Duration::from_millis(150));
+                    continue;
+                }
+                Err(e) => panic!("call {method} {url} failed after {attempts} attempts: {e}"),
             }
         };
         let status = resp.status().as_u16();
