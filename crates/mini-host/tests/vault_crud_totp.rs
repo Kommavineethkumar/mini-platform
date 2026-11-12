@@ -39,14 +39,27 @@ fn write_pkg(path: &Path) {
 
 async fn request(method: &str, url: String, token: String, body: Option<Value>) -> (u16, Value) {
     let method = method.to_string();
+    let body_bytes = serde_json::to_vec(&body.unwrap_or(Value::Null)).unwrap();
     tokio::task::spawn_blocking(move || {
-        let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).timeout_global(Some(Duration::from_secs(30))).build().into();
         let auth = format!("Bearer {token}");
-        let mut response = if method == "GET" {
-            agent.get(&url).header("Authorization", &auth).call().unwrap()
-        } else {
-            agent.post(&url).header("Authorization", &auth).header("Content-Type", "application/json")
-                .send(serde_json::to_vec(&body.unwrap_or(Value::Null)).unwrap()).unwrap()
+        let mut attempts = 0;
+        let mut response = loop {
+            attempts += 1;
+            let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).timeout_global(Some(Duration::from_secs(30))).build().into();
+            let res = if method == "GET" {
+                agent.get(&url).header("Authorization", &auth).call()
+            } else {
+                agent.post(&url).header("Authorization", &auth).header("Content-Type", "application/json")
+                    .send(body_bytes.clone())
+            };
+            match res {
+                Ok(r) => break r,
+                Err(_e) if attempts < 5 => {
+                    std::thread::sleep(Duration::from_millis(150));
+                    continue;
+                }
+                Err(e) => panic!("request {method} {url} failed after {attempts} attempts: {e}"),
+            }
         };
         let status = response.status().as_u16();
         let text = response.body_mut().read_to_string().unwrap_or_default();

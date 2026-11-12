@@ -4,19 +4,33 @@ use serde_json::{json, Value};
 use std::io::Write;
 use std::sync::Arc;
 
+use std::time::Duration;
+
 async fn call(method: &str, url: String, token: Option<String>, body: Value) -> (u16, Value) {
     let method = method.to_owned();
     tokio::task::spawn_blocking(move || {
-        let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
         let auth = token.map(|token| format!("Bearer {token}"));
-        let mut response = if method == "GET" {
-            let mut request = agent.get(&url);
-            if let Some(auth) = &auth { request = request.header("Authorization", auth); }
-            request.call().unwrap()
-        } else {
-            let mut request = agent.post(&url);
-            if let Some(auth) = &auth { request = request.header("Authorization", auth); }
-            request.send_json(body).unwrap()
+        let mut attempts = 0;
+        let mut response = loop {
+            attempts += 1;
+            let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
+            let res = if method == "GET" {
+                let mut request = agent.get(&url);
+                if let Some(auth) = &auth { request = request.header("Authorization", auth); }
+                request.call()
+            } else {
+                let mut request = agent.post(&url);
+                if let Some(auth) = &auth { request = request.header("Authorization", auth); }
+                request.send_json(body.clone())
+            };
+            match res {
+                Ok(r) => break r,
+                Err(_e) if attempts < 5 => {
+                    std::thread::sleep(Duration::from_millis(150));
+                    continue;
+                }
+                Err(e) => panic!("call {method} {url} failed after {attempts} attempts: {e}"),
+            }
         };
         let status = response.status().as_u16();
         let body = response.body_mut().read_json().unwrap();
