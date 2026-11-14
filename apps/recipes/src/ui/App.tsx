@@ -13,13 +13,13 @@ import { RoutineSheet } from "./RoutineSheet";
 type Tab = "recipes" | "routines";
 type Panel =
   | { kind: "none" }
-  | { kind: "detail"; id: string }
+  | { kind: "detail"; id: string; inputs?: Record<string, string> }
   | { kind: "edit"; id?: string }
   | { kind: "routine"; recipeId: string; routineId?: string; inputs?: Record<string, string> }
   | { kind: "heartbeat"; routineId?: string; chat?: string; bot?: boolean; label?: string; prompt?: string; schedule?: string; mode?: Mode };
 
 /** What another app (Bot Studio, the Portal, the Agent's run view) hands over when it opens Recipes. */
-type Params = { recipeId?: string; tab?: Tab; routineId?: string; conversationId?: string; bot?: boolean; label?: string; prompt?: string; schedule?: string; mode?: unknown };
+type Params = { inputs?: Record<string, string>; recipeId?: string; tab?: Tab; routineId?: string; conversationId?: string; bot?: boolean; label?: string; prompt?: string; schedule?: string; mode?: unknown };
 type BotPreset = { chat: string; bot?: boolean; label?: string; prompt?: string; schedule?: string; mode?: Mode };
 const botPreset = (p: Params & { conversationId: string }): BotPreset => ({
   chat: p.conversationId, bot: p.bot, label: p.label, prompt: p.prompt, schedule: p.schedule,
@@ -34,7 +34,7 @@ export function App() {
   const [tab, setTab] = useState<Tab>(params.tab === "routines" ? "routines" : "recipes");
   const [cat, setCat] = useState<string>("all");
   const [q, setQ] = useState("");
-  const [panel, setPanel] = useState<Panel>(params.recipeId ? { kind: "detail", id: params.recipeId } : params.conversationId ? { kind: "heartbeat", ...botPreset({ ...params, conversationId: params.conversationId }) } : { kind: "none" });
+  const [panel, setPanel] = useState<Panel>(params.recipeId ? { kind: "detail", id: params.recipeId, inputs: params.inputs } : params.conversationId ? { kind: "heartbeat", ...botPreset({ ...params, conversationId: params.conversationId }) } : { kind: "none" });
   const [pendingBot, setPendingBot] = useState<BotPreset | null>(null);
   const [open, setOpen] = useState<string | null>(params.routineId ?? null);
   const [width, setWidth] = useState(9999);
@@ -45,7 +45,8 @@ export function App() {
     const ro = new ResizeObserver(([e]) => setWidth(e!.contentRect.width));
     if (rootRef.current) ro.observe(rootRef.current);
     const off = mini.on("command", (c) => {
-      const a = (c?.args ?? {}) as Params;
+      const args = (c?.args ?? {}) as Params & { params?: Params };
+      const a = args.params ?? args;
       if (c?.name === "view.params" && a.conversationId) {
         const next = botPreset({ ...a, conversationId: a.conversationId });
         setPanel((current) => {
@@ -57,7 +58,9 @@ export function App() {
       if (c?.name === "view.params" && a.recipeId) {
         // "Open in Recipes" right after the Agent saved it: the list this view holds may not have it yet.
         void refresh.current();
-        setPanel({ kind: "detail", id: a.recipeId });
+        setPanel({ kind: "detail", id: a.recipeId, inputs: a.inputs });
+      } else if (c?.name === "view.params" && a.inputs) {
+        setPanel((current) => current.kind === "detail" ? { ...current, inputs: a.inputs } : current);
       }
       if (c?.name === "view.params" && a.tab) setTab(a.tab);
       if (c?.name === "view.params" && a.routineId) setOpen(a.routineId);
@@ -130,7 +133,7 @@ export function App() {
 
       {pendingBot && <div role="status">A bot schedule is waiting. Close the current panel to open it.</div>}
       {panel.kind === "detail" && find(panel.id) && (
-        <Detail key={panel.id} recipe={find(panel.id)!} installed={d.installed} onClose={close}
+        <Detail key={panel.id} recipe={find(panel.id)!} presetInputs={panel.inputs} installed={d.installed} onClose={close}
           onEdit={() => setPanel({ kind: "edit", id: panel.id })}
           onRoutine={(inputs) => setPanel({ kind: "routine", recipeId: panel.id, inputs })} />
       )}

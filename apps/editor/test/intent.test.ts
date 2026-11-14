@@ -6,7 +6,8 @@ import { fileUrlPath, relCandidates } from "../src/paths";
 describe("Editor takes open.url for file: links", () => {
   it("declares a file-only open.url handler", () => {
     expect(checkManifest(manifest)).toEqual([]);
-    expect(manifest.intents).toEqual([{ intent: "open.url", title: "Open in Editor", view: "main", schemes: ["file"] }]);
+    expect(manifest.intents).toContainEqual({ intent: "open.url", title: "Open in Editor", view: "main", schemes: ["file"] });
+    expect(manifest.intents).toContainEqual({ intent: "share.text", title: "Edit as a draft", view: "main" });
   });
   it("reads local file URLs only", () => {
     expect(fileUrlPath("file:///Users/vinny/mini/src/a%20b.rs")).toBe("/Users/vinny/mini/src/a b.rs");
