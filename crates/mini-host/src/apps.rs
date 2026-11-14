@@ -15,7 +15,7 @@ const MAX_UNPACKED_BYTES: u64 = 200 * 1024 * 1024;
 const MAX_ENTRIES: usize = 10_000;
 const REVIEW_TTL_MS: i64 = 60 * 60 * 1000;
 
-pub static LOCAL_PACKAGES: Dir<'static> = include_dir!("$CARGO_MANIFEST_DIR/../../packages");
+pub static LOCAL_PACKAGES: Dir<'static> = include_dir!("$MINI_LOCAL_PACKAGES");
 
 pub struct ParsedPackage {
     pub manifest: Manifest,

@@ -16,6 +16,7 @@ pub const CALL_TIMEOUT: Duration = Duration::from_secs(20);
 
 #[derive(Debug, Clone)]
 pub struct CdpEvent {
+    pub received_at: std::time::Instant,
     pub method: String,
     pub params: Value,
     pub session_id: Option<String>,
@@ -78,6 +79,7 @@ impl Cdp {
                     }
                     if let Some(method) = v.get("method").and_then(Value::as_str) {
                         let ev = CdpEvent {
+                            received_at: std::time::Instant::now(),
                             method: method.to_string(),
                             params: v.get("params").cloned().unwrap_or(Value::Null),
                             session_id: v.get("sessionId").and_then(Value::as_str).map(String::from),

@@ -1347,8 +1347,15 @@ async fn activity_stats(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult
 
 // ---------------------------------------------------------------- capabilities
 
-async fn cap_call(State(s): State<S>, c: Caller, Path((capability, op)): Path<(String, String)>, JsonBody(args): JsonBody<Value>) -> ApiResult<Response> {
+async fn cap_call(State(s): State<S>, c: Caller, Path((capability, op)): Path<(String, String)>, headers: HeaderMap, JsonBody(mut args): JsonBody<Value>) -> ApiResult<Response> {
     let app_id = c.app_id.clone().ok_or_else(|| forbidden("Capabilities are called with an app token."))?;
+    if capability == "host.webview" && op == "adopt" {
+        let instance = headers.get("instance").or_else(|| headers.get("x-mini-instance")).and_then(|v| v.to_str().ok()).filter(|v| !v.is_empty() && v.len() <= 128 && !v.chars().any(char::is_control)).ok_or_else(|| err(ErrorCode::InvalidInput, "adopt requires an instance header."))?;
+        let obj = args.as_object_mut().ok_or_else(|| err(ErrorCode::InvalidInput, "Arguments must be an object."))?;
+        obj.insert("instance".into(), json!(instance));
+        obj.insert("appId".into(), json!(app_id));
+        obj.insert("window".into(), json!(headers.get("window").and_then(|v|v.to_str().ok()).unwrap_or(instance)));
+    }
     // `schedule` is the host's own: served here until the contract lists it (then caps::call routes it).
     if capability == crate::schedule::CAPABILITY && !mini_contract::CAPABILITIES.contains(&crate::schedule::CAPABILITY) {
         return Ok(Json(crate::schedule::app_call(&s, &c.actor, &op, &args)?).into_response());
@@ -1419,7 +1426,7 @@ pub fn start_page(s: &S, saved: Option<&str>) -> (String, bool) {
     }
 }
 
-async fn put_core_settings(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
+async fn put_core_settings(State(s): State<S>, c: Caller, engines: Option<axum::Extension<std::sync::Arc<crate::engines::Engines>>>, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
     c.need_shell()?;
     let obj = b.as_object().ok_or_else(|| err(ErrorCode::InvalidInput, "Settings must be an object."))?;
     for (k, v) in obj {
@@ -1454,6 +1461,7 @@ async fn put_core_settings(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<
             crate::engines::devmode::validate_setting(&s, v)?;
         }
     }
+    let engine_before = crate::engines::current(&s);
     let dev_before = crate::engines::devmode::setting_on(&s);
     for (k, v) in obj {
         // `developer.modeLocked` is read-only (it follows the organization's policy); an echo of it is not stored.
@@ -1469,6 +1477,10 @@ async fn put_core_settings(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<
         } else {
             s.store.setting_set(k, v)?;
         }
+    }
+    let engine_after = crate::engines::current(&s);
+    if engine_before != engine_after {
+        s.emit(Event::new("engine.changed", json!({"from":engine_before,"to":engine_after})));
     }
     // Switching usage suggestions off deletes the counters (AK10).
     crate::usage::on_settings_saved(&s, obj);
@@ -1489,6 +1501,9 @@ async fn put_core_settings(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<
         );
     }
     s.emit(Event::new("settings.changed", json!({ "keys": obj.keys().collect::<Vec<_>>() })));
+    if obj.contains_key(crate::engines::devmode::SETTING) {
+        if let Some(axum::Extension(engines)) = engines { engines.sync_developer_mode(&s).await; }
+    }
     get_core_settings(State(s), c).await
 }
 

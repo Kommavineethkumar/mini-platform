@@ -276,6 +276,12 @@ impl PageAuto {
     pub fn ctx(&self, session: &str, ctx: i64) -> Option<CtxInfo> {
         self.st.lock().unwrap().ctxs.get(&(session.to_string(), ctx)).cloned()
     }
+    pub fn has_frame(&self,frame:&str)->bool {
+        self.st.lock().unwrap().ctxs.values().any(|c|c.frame_id==frame)
+    }
+    pub fn page_contexts(&self) -> Vec<(String,i64)> {
+        self.st.lock().unwrap().ctxs.iter().filter(|(_,c)|!c.isolated).map(|((session,id),_)|(session.clone(),*id)).collect()
+    }
     pub fn cached_worlds(&self) -> Vec<(String, String, World)> {
         self.st.lock().unwrap().worlds.iter().map(|((s, f), w)| (s.clone(), f.clone(), *w)).collect()
     }

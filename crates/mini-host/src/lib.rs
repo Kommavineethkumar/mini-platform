@@ -367,6 +367,7 @@ impl Host {
             .merge(service::router(state.clone(), self.services.clone()))
             .merge(surfaces::router(state.clone()))
             .merge(engines::router(state.clone(), self.engines.clone()))
+            .layer(axum::Extension(self.engines.clone()))
             .merge(dataapi::router(state.clone()))
             .merge(logs_api::router(state.clone()))
             .merge(backup::router(state.clone()))

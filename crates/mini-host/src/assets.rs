@@ -8,7 +8,7 @@ use axum::response::{IntoResponse, Response};
 use include_dir::{include_dir, Dir};
 use std::path::{Component, PathBuf};
 
-static SHELL: Dir<'static> = include_dir!("$CARGO_MANIFEST_DIR/../../ui/shell/dist");
+static SHELL: Dir<'static> = include_dir!("$MINI_SHELL_DIST");
 
 // About > Licences and `mini --licenses` (docs/LICENSING.md): the repository's own notices, embedded so the
 // screen works in the desktop window and in `mini serve` without any file on disk.

@@ -296,10 +296,10 @@ pub fn capture_result(mime: &str, data: String, width: u32, height: u32, scale: 
 
 /// Pixel size of a PNG or JPEG from its first bytes.
 pub fn image_size(bytes: &[u8]) -> Option<(u32, u32)> {
-    if bytes.len() >= 24 && bytes.starts_with(&[0x89, b'P', b'N', b'G']) {
+    if bytes.len() >= 24 && bytes.starts_with(b"\x89PNG\r\n\x1a\n") && bytes[12..16] == *b"IHDR" {
         let w = u32::from_be_bytes(bytes[16..20].try_into().ok()?);
         let h = u32::from_be_bytes(bytes[20..24].try_into().ok()?);
-        return Some((w, h));
+        return (w > 0 && h > 0).then_some((w, h));
     }
     if bytes.starts_with(&[0xFF, 0xD8]) {
         let mut i = 2;
@@ -316,7 +316,7 @@ pub fn image_size(bytes: &[u8]) -> Option<(u32, u32)> {
             if (0xC0..=0xCF).contains(&m) && !matches!(m, 0xC4 | 0xC8 | 0xCC) {
                 let h = u16::from_be_bytes([bytes[i + 5], bytes[i + 6]]) as u32;
                 let w = u16::from_be_bytes([bytes[i + 7], bytes[i + 8]]) as u32;
-                return Some((w, h));
+                return (w > 0 && h > 0).then_some((w, h));
             }
             let len = u16::from_be_bytes([bytes[i + 2], bytes[i + 3]]) as usize;
             i += 2 + len;
