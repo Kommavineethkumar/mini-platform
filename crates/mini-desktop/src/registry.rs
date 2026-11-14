@@ -34,6 +34,8 @@ pub struct WindowInfo {
 pub struct Entry {
     pub app_id: String,
     pub view_instance: String,
+    /// After adoption, unscoped legacy lifecycle calls must not affect the new owner.
+    pub adopted: bool,
     /// The window the page lives in (`main` or a pop-out's id); fixed when the page is created.
     pub window: String,
     /// The context the creating call ran in (used to probe whether the app is still allowed).
@@ -161,6 +163,31 @@ impl Registry {
         }
     }
 
+    /// Check a lifecycle caller. Legacy calls without an instance work only until the first adoption.
+    pub fn owned_instance(&self, id: &str, app_id: &str, instance: Option<&str>) -> MiniResult<Entry> {
+        let entry = self.owned_by(id, app_id)?;
+        if instance.is_some_and(|i| i != entry.view_instance) || (instance.is_none() && entry.adopted) {
+            return Err(MiniError::forbidden("That page belongs to another view instance."));
+        }
+        Ok(entry)
+    }
+
+    /// Called on the UI thread with the live child's window. No native view is moved or rebuilt.
+    pub fn adopt(&self, id: &str, app_id: &str, instance: &str, child_window: &str) -> MiniResult<serde_json::Value> {
+        let window = self.route(app_id, instance)?;
+        let mut entries = self.lock();
+        let entry = entries.get_mut(id).ok_or_else(|| MiniError::not_found("That page is not open."))?;
+        if entry.app_id != app_id {
+            return Err(MiniError::forbidden("That page belongs to another app."));
+        }
+        if window != child_window || window != entry.window {
+            return Ok(serde_json::json!({ "id": id, "adopted": false, "reason": "cross_window" }));
+        }
+        entry.view_instance = instance.to_string();
+        entry.adopted = true;
+        Ok(serde_json::json!({ "id": id, "adopted": true, "kind": "native", "url": entry.url, "title": entry.title, "loading": entry.loading }))
+    }
+
     /// Ids of pages owned by `app_id`, optionally only those of one view instance.
     pub fn ids_for(&self, app_id: &str, view_instance: Option<&str>) -> Vec<String> {
         let mut ids: Vec<String> = self
@@ -237,6 +264,7 @@ pub(crate) mod tests {
         Entry {
             app_id: app.into(),
             view_instance: inst.into(),
+            adopted: false,
             window: MAIN_WINDOW.into(),
             context: Context { workspace: "local:ws_1".into(), ..Default::default() },
             store: Store::Personal,

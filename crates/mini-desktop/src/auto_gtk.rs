@@ -349,7 +349,7 @@ pub fn set_devtools(view: &wry::WebView, enabled: bool) {
     }
 }
 
-pub fn inspect(view: &wry::WebView) -> MiniResult<()> {
+pub fn inspect(view: &wry::WebView, _mode: Option<&str>) -> MiniResult<()> {
     let wk = view.webview();
     if let Some(settings) = webkit2gtk::WebViewExt::settings(&wk) {
         settings.set_enable_developer_extras(true);
