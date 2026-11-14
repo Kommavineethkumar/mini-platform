@@ -154,3 +154,86 @@ it("routes parsed split and instance requests to distinct running frames, with s
   expect(s.layout.value.items).toHaveLength(2);
   fa.reg.unregister(); fb.reg.unregister();
 });
+
+it("rediscovers live browser and desktop pop-outs across a main-shell reload without falsely falling back to main panes", async () => {
+  // 1. Browser (`mini serve`) popup survives opener reload via BroadcastChannel discovery
+  const peers = new Set<{ name: string; onmessage?: (ev: { data: unknown }) => void }>();
+  vi.stubGlobal("BroadcastChannel", class {
+    onmessage?: (ev: { data: unknown }) => void;
+    constructor(readonly name: string) { peers.add(this); }
+    postMessage(data: unknown) {
+      for (const p of peers) if (p !== this && p.name === this.name) p.onmessage?.({ data });
+    }
+    close() { peers.delete(this); }
+  });
+
+  const popInit = await import("./popWindows");
+  const receivedInPopup: unknown[] = [];
+  const closePopup = popInit.bindWebPopSelf("web_survives", "dev.mini.agent", "main", (p) => receivedInPopup.push(p));
+
+  // Simulate main-shell full reload: wipe window state + module cache
+  delete (window as unknown as Record<string, unknown>).__MINI_POP_STATE__;
+  vi.resetModules();
+  const sWeb = await import("./store");
+  const popReloaded = await import("./popWindows");
+  sWeb.apps.value = [agent()];
+  sWeb.layout.value = { mode: 1, items: [] };
+  const mainPane = sWeb.openView({ appId: "dev.mini.agent", viewId: "main", slot: "pane" })!;
+  const fMain = await frameFor(mainPane, "dev.mini.agent");
+  fMain.ready();
+
+  popReloaded.discoverPopWindows();
+  expect(sWeb.openView({ appId: "dev.mini.agent", viewId: "main", instance: "pop_web_survives", params: { tabId: "live", routedTo: "pop_web_survives" } })).toBe("pop_web_survives");
+  expect(receivedInPopup).toEqual([{ tabId: "live", routedTo: "pop_web_survives" }]);
+  expect(fMain.posted).toEqual([]); // main pane did NOT steal the live popup's tab!
+
+  // Once the popup actually closes, routing falls back to main pane with `routedFallback: true`
+  closePopup();
+  expect(sWeb.openView({ appId: "dev.mini.agent", viewId: "main", instance: "pop_web_survives", params: { tabId: "closed", routedTo: "pop_web_survives" } })).toBe(mainPane);
+  expect(fMain.posted).toHaveLength(1);
+  expect(fMain.posted[0]).toEqual([
+    { mini: 1, type: "command", name: "view.params", args: { tabId: "closed", routedTo: "pop_web_survives", routedFallback: true, params: { tabId: "closed", routedTo: "pop_web_survives", routedFallback: true } } },
+    "*",
+  ]);
+  fMain.reg.unregister();
+
+  // 2. Desktop reload before `windows` IPC arrives: optimistically asks native window table, and falls back only on `pop_not_found`
+  const ipcPosted: Record<string, unknown>[] = [];
+  Object.assign(window, {
+    __MINI__: { desktop: true, windows: true, windowId: "main" },
+    ipc: { postMessage: (raw: string) => ipcPosted.push(JSON.parse(raw)) },
+  });
+  delete (window as unknown as Record<string, unknown>).__MINI_POP_STATE__;
+  vi.resetModules();
+
+  const sDesk = await import("./store");
+  const popDesk = await import("./popWindows");
+  sDesk.apps.value = [agent()];
+  sDesk.layout.value = { mode: 1, items: [] };
+  const deskMain = sDesk.openView({ appId: "dev.mini.agent", viewId: "main", slot: "pane" })!;
+  const fDesk = await frameFor(deskMain, "dev.mini.agent");
+  fDesk.ready();
+
+  // Live desktop pop-out `pop_win_2` before `receiveWindows` has arrived
+  expect(sDesk.openView({ appId: "dev.mini.agent", viewId: "main", instance: "pop_win_2", params: { tabId: "desk_live", routedTo: "pop_win_2" } })).toBe("pop_win_2");
+  expect(ipcPosted).toHaveLength(1);
+  expect(ipcPosted[0]).toMatchObject({ type: "window.open", appId: "dev.mini.agent", viewId: "main", instance: "win_2", params: { tabId: "desk_live", routedTo: "pop_win_2" } });
+  popDesk.receiveWindowResult({ nonce: ipcPosted[0].nonce, ok: true, windowId: "win_2", reused: true });
+  await Promise.resolve();
+  expect(fDesk.posted).toEqual([]);
+
+  // Closed desktop pop-out `pop_win_9` answers `pop_not_found` -> falls back cleanly with `routedFallback: true`
+  expect(sDesk.openView({ appId: "dev.mini.agent", viewId: "main", instance: "pop_win_9", params: { tabId: "desk_gone", routedTo: "pop_win_9" } })).toBe("pop_win_9");
+  expect(ipcPosted).toHaveLength(2);
+  popDesk.receiveWindowResult({ nonce: ipcPosted[1].nonce, ok: false, error: "pop_not_found" });
+  await Promise.resolve();
+  expect(fDesk.posted).toHaveLength(1);
+  expect(fDesk.posted[0]).toEqual([
+    { mini: 1, type: "command", name: "view.params", args: { tabId: "desk_gone", routedTo: "pop_win_9", routedFallback: true, params: { tabId: "desk_gone", routedTo: "pop_win_9", routedFallback: true } } },
+    "*",
+  ]);
+  fDesk.reg.unregister();
+  delete (window as unknown as Record<string, unknown>).__MINI__;
+  delete (window as unknown as Record<string, unknown>).ipc;
+  delete (window as unknown as Record<string, unknown>).__MINI_POP_STATE__;
+});

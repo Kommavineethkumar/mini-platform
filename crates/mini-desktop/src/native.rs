@@ -704,30 +704,38 @@ impl Native {
 
     /// Open `req` in its own window, or bring the one it already has to the front.
     pub fn open_window(&mut self, target: &EventLoopWindowTarget<UserEvent>, req: &WindowRequest) -> Result<Opened, String> {
-        if let Some(inst) = req.instance.as_deref() {
-            let win_id = inst.strip_prefix("pop_").unwrap_or(inst);
-            if let Some(w) = self.windows.get_mut(win_id) {
-                if let WinKind::Pop(p) = &mut w.kind {
-                    if p.app_id == req.app_id && p.view_id == req.view_id {
+        let plan = resolve_pop_open(
+            self.windows.iter().filter_map(|(id, w)| match &w.kind {
+                WinKind::Pop(p) => Some((id.as_str(), p.app_id.as_str(), p.view_id.as_str(), p.params.as_ref())),
+                _ => None,
+            }),
+            req,
+        );
+        match plan {
+            PopOpenPlan::ReuseInstance(win_id) => {
+                if let Some(w) = self.windows.get_mut(&win_id) {
+                    if let WinKind::Pop(p) = &mut w.kind {
                         if let Some(params) = &req.params {
                             p.params = Some(params.clone());
                             let _ = w.main.evaluate_script(&scripts::pop_params_script(params));
                         }
-                        w.window.set_minimized(false);
-                        w.window.set_focus();
-                        let _ = w.main.focus();
-                        return Ok(Opened { window_id: win_id.to_string(), reused: true });
                     }
+                    w.window.set_minimized(false);
+                    w.window.set_focus();
+                    let _ = w.main.focus();
+                    return Ok(Opened { window_id: win_id, reused: true });
                 }
             }
-        } else if !req.new_instance {
-            let same = |p: &Pop| p.app_id == req.app_id && p.view_id == req.view_id && p.params == req.params;
-            if let Some((id, w)) = self.windows.iter().find(|(_, w)| matches!(&w.kind, WinKind::Pop(p) if same(p))) {
-                w.window.set_minimized(false);
-                w.window.set_focus();
-                let _ = w.main.focus();
-                return Ok(Opened { window_id: id.clone(), reused: true });
+            PopOpenPlan::ReuseMatching(id) => {
+                if let Some(w) = self.windows.get(&id) {
+                    w.window.set_minimized(false);
+                    w.window.set_focus();
+                    let _ = w.main.focus();
+                    return Ok(Opened { window_id: id, reused: true });
+                }
             }
+            PopOpenPlan::NotFound => return Err("pop_not_found".to_string()),
+            PopOpenPlan::CreateNew => {}
         }
         let open = self.windows.values().filter(|w| matches!(w.kind, WinKind::Pop(_))).count();
         if open >= MAX_POP_WINDOWS {
@@ -2155,9 +2163,54 @@ fn mac_find(view: &WebView, text: &str, backwards: bool, slot: ReplySlot) -> boo
     true
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum PopOpenPlan {
+    ReuseInstance(String),
+    ReuseMatching(String),
+    CreateNew,
+    NotFound,
+}
+
+fn resolve_pop_open<'a>(pops: impl IntoIterator<Item = (&'a str, &'a str, &'a str, Option<&'a Value>)>, req: &WindowRequest) -> PopOpenPlan {
+    let list: Vec<(&str, &str, &str, Option<&Value>)> = pops.into_iter().collect();
+    if let Some(inst) = req.instance.as_deref() {
+        let win_id = inst.strip_prefix("pop_").unwrap_or(inst);
+        if list.iter().any(|(id, app_id, view_id, _)| *id == win_id && *app_id == req.app_id && *view_id == req.view_id) {
+            return PopOpenPlan::ReuseInstance(win_id.to_string());
+        }
+        return if req.new_instance { PopOpenPlan::CreateNew } else { PopOpenPlan::NotFound };
+    }
+    if !req.new_instance {
+        if let Some((id, _, _, _)) = list.iter().find(|(_, app_id, view_id, params)| *app_id == req.app_id && *view_id == req.view_id && *params == req.params.as_ref()) {
+            return PopOpenPlan::ReuseMatching((*id).to_string());
+        }
+    }
+    PopOpenPlan::CreateNew
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn resolve_pop_open_handles_targeted_instances_missing_fallbacks_and_new_instances() {
+        let p2_params = json!({"tabId": "t1"});
+        let pops = [("win_2", "com.mini.browser", "main", Some(&p2_params))];
+        let mk = |instance: Option<&str>, new_instance: bool, params: Option<Value>| WindowRequest {
+            app_id: "com.mini.browser".into(),
+            view_id: "main".into(),
+            params,
+            title: "Browser".into(),
+            nonce: "n1".into(),
+            new_instance,
+            instance: instance.map(str::to_string),
+        };
+        assert_eq!(resolve_pop_open(pops, &mk(Some("pop_win_2"), false, Some(json!({"tabId": "t2"})))), PopOpenPlan::ReuseInstance("win_2".into()));
+        assert_eq!(resolve_pop_open(pops, &mk(Some("win_2"), false, None)), PopOpenPlan::ReuseInstance("win_2".into()));
+        assert_eq!(resolve_pop_open(pops, &mk(Some("pop_win_9"), false, Some(json!({"tabId": "t2"})))), PopOpenPlan::NotFound);
+        assert_eq!(resolve_pop_open(pops, &mk(None, false, Some(json!({"tabId": "t1"})))), PopOpenPlan::ReuseMatching("win_2".into()));
+        assert_eq!(resolve_pop_open(pops, &mk(None, true, Some(json!({"tabId": "t1"})))), PopOpenPlan::CreateNew);
+    }
 
     #[test]
     fn inspector_title_updates_only_existing_matching_pages() {

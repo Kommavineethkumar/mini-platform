@@ -118,12 +118,54 @@ describe("native page handoff across frames", () => {
     destination.wv.create.mockResolvedValueOnce({ id: "async-good", loading: true, kind: "native" });
     await destination.pages.takePage("tab");
     await source.pages.ownershipBeat();
+    // Native WebKit PageLoadEvent::Started emits `navigated` without `loading: false` — must not commit early!
+    destination.emit({ id: "async-good", event: "navigated", url: "https://example.com/" });
+    await source.pages.ownershipBeat();
     expect(source.wv.close).not.toHaveBeenCalled();
+    expect(storage.get("browser.owners")).toMatchObject({ tab: { instance: "destination", transferring: true } });
+
     destination.emit({ id: "async-good", event: "loaded" });
     await vi.waitFor(() => expect(storage.get("browser.owners")).toMatchObject({ tab: { instance: "destination", wvId: "async-good" } }));
     await source.pages.ownershipBeat();
     expect(source.wv.close).toHaveBeenCalledWith("source-page");
     expect(destination.pages.pages.value.tab.wvId).toBe("async-good");
+  });
+
+  it("handles overlapping reopenTab while a cross-window transfer is still uncommitted", async () => {
+    const { source, destination } = await pair();
+    destination.wv.create.mockResolvedValueOnce({ id: "transfer-1", loading: true, kind: "native" });
+    await destination.pages.takePage("tab");
+    expect(storage.get("browser.owners")).toMatchObject({ tab: { instance: "destination", transferring: true } });
+
+    // Overlap a reopenTab before transfer-1 finishes loading, and have transfer-2 fail
+    destination.wv.create.mockResolvedValueOnce({ id: "transfer-2", loading: true, kind: "offscreen" });
+    await destination.pages.reopenTab("tab", { engine: "chromium" });
+    expect(destination.wv.close).toHaveBeenCalledWith("transfer-1");
+    await destination.pages.ownershipBeat();
+    await source.pages.ownershipBeat();
+    expect(source.wv.close).not.toHaveBeenCalled();
+    expect(storage.get("browser.owners")).toMatchObject({ tab: { instance: "destination", transferring: true } });
+
+    destination.emit({ id: "transfer-2", event: "loadError", error: "ERR_CONNECTION_RESET" });
+    await vi.waitFor(() => expect(storage.get("browser.owners")).toMatchObject({ tab: { instance: "source", wvId: "source-page" } }));
+    await source.pages.ownershipBeat();
+    expect(destination.wv.close).toHaveBeenCalledWith("transfer-2");
+    expect(source.wv.close).not.toHaveBeenCalled();
+    expect(source.pages.pages.value.tab.wvId).toBe("source-page");
+    expect(destination.state.tabs.value.tabs[0].engine ?? null).toBeNull();
+
+    // Now overlap again and let the second replacement succeed
+    destination.wv.create.mockResolvedValueOnce({ id: "transfer-3", loading: true, kind: "native" });
+    await destination.pages.takePage("tab");
+    destination.wv.create.mockResolvedValueOnce({ id: "transfer-4", loading: true, kind: "native" });
+    await destination.pages.reopenTab("tab", { engine: "system" });
+    expect(destination.wv.close).toHaveBeenCalledWith("transfer-3");
+    destination.emit({ id: "transfer-4", event: "loaded" });
+    await vi.waitFor(() => expect(storage.get("browser.owners")).toMatchObject({ tab: { instance: "destination", wvId: "transfer-4" } }));
+    await source.pages.ownershipBeat();
+    expect(source.wv.close).toHaveBeenCalledWith("source-page");
+    expect(destination.pages.pages.value.tab.wvId).toBe("transfer-4");
+    expect(destination.state.tabs.value.tabs[0].engine).toBe("system");
   });
 
   it("broadcasts ownership changes and closes the channel on cleanup", async () => {

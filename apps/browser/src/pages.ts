@@ -187,6 +187,10 @@ function acquire(tabId: string): Promise<boolean> {
   });
 }
 
+type CreateOutcome = "committed" | "pending" | "rolled_back" | "failed";
+const isLoadFinished = (e: WebviewEvent) =>
+  e.event === "loaded" || ((e.event === "navigated" || e.event === "loading") && e.loading === false);
+
 type PendingCommit =
   | {
       kind: "switch";
@@ -200,6 +204,8 @@ type PendingCommit =
       kind: "transfer";
       destWvId: string;
       prevOwner: Owners[string] | undefined;
+      nextEngineOpt?: string | null;
+      targetInfo?: Target["info"];
       timer: ReturnType<typeof setTimeout>;
     };
 const pendingCommits = new Map<string, PendingCommit>();
@@ -218,8 +224,8 @@ function commitPending(tabId: string) {
       dropTabPrompts(tabId);
       for (const hook of closedHooks) { try { hook(tabId, oldId); } catch { /* cleanup */ } }
     }
-    if (p.nextEngineOpt !== undefined) void dispatch({ type: "update", id: tabId, patch: { engine: p.nextEngineOpt } });
   }
+  if (p.nextEngineOpt !== undefined) void dispatch({ type: "update", id: tabId, patch: { engine: p.nextEngineOpt } });
   void publishOwner(tabId).catch(() => {});
 }
 
@@ -246,7 +252,13 @@ function rollbackPending(tabId: string, reason: string, alreadyClosed = false) {
     return;
   }
   const { wvId: _w, ...rest } = pages.value[tabId] ?? { loading: false };
-  pages.value = { ...pages.value, [tabId]: { ...rest, loading: false, elsewhere: !!p.prevOwner, failed: reason } };
+  pages.value = { ...pages.value, [tabId]: { ...rest, loading: false, elsewhere: !!p.prevOwner, failed: reason, starting: undefined } };
+  if (p.nextEngineOpt !== undefined) {
+    quietToast(engineFailureText(new Error(reason), p.targetInfo), {
+      label: "Retry",
+      run: () => { void reopenTab(tabId, { engine: p.nextEngineOpt }); },
+    });
+  }
   void serial(async () => {
     const o = await readOwners();
     if (o[tabId]?.instance === viewInstance()) {
@@ -406,7 +418,7 @@ export function ensurePage(tab: Tab): Promise<void> {
 
 const GRANT_HINT = "Mini hasn't allowed the Browser to show web pages. Open Settings, then Apps, then Browser, and allow “Show web pages”.";
 
-async function createNative(tab: Tab, target: Target = targetFor(tab), replacing?: PageInfo, optsEngine?: string | null): Promise<boolean> {
+async function createNative(tab: Tab, target: Target = targetFor(tab), replacing?: PageInfo, optsEngine?: string | null): Promise<CreateOutcome> {
   const epoch = pageEpoch.get(tab.id) ?? 0;
   const off = target.kind === "offscreen";
   let b = off ? (measureBox() ?? lastLocal) : ((await measure()) ?? lastBounds);
@@ -420,10 +432,10 @@ async function createNative(tab: Tab, target: Target = targetFor(tab), replacing
     const made = await wv.create({ url: tab.url, bounds: b, private: tab.private, agent: tab.agent, engine: target.id, scale: off ? dpr() : undefined, thirdPartyCookies: cookiePolicy() });
     const { id } = made;
     if ((pageEpoch.get(tab.id) ?? 0) !== epoch || !tabs.value.tabs.some((t) => t.id === tab.id && !t.sleeping && !t.snoozedUntil)) {
-      await wv.close(id).catch(() => {}); return false;
+      await wv.close(id).catch(() => {}); return "failed";
     }
     const owner = (await readOwners())[tab.id];
-    if (owner && owner.instance !== viewInstance()) { await wv.close(id).catch(() => {}); if (replacing) detachPage(tab.id); return false; }
+    if (owner && owner.instance !== viewInstance()) { await wv.close(id).catch(() => {}); if (replacing) detachPage(tab.id); return "failed"; }
     const early = earlyEvents.get(id) ?? [];
     if (replacing?.wvId || owner?.transferring) {
       await Promise.resolve(); // include queued native load errors without timer/fake-timer hazards
@@ -437,7 +449,7 @@ async function createNative(tab: Tab, target: Target = targetFor(tab), replacing
     const postMicroEarly = earlyEvents.get(id) ?? [];
     const settledAlready =
       made.loading !== true ||
-      postMicroEarly.some((e) => e.event === "loaded" || e.event === "navigated" || (e.event === "loading" && e.loading === false));
+      postMicroEarly.some(isLoadFinished);
     const deferCommit = !settledAlready && (!!replacing?.wvId || !!owner?.transferring);
     if (replacing?.wvId) {
       if (deferCommit) {
@@ -456,7 +468,13 @@ async function createNative(tab: Tab, target: Target = targetFor(tab), replacing
     } else if (deferCommit && owner?.transferring) {
       const timer = setTimeout(() => rollbackPending(tab.id, "The destination page timed out while loading."), 30_000);
       (timer as unknown as { unref?: () => void }).unref?.();
-      pendingCommits.set(tab.id, { kind: "transfer", destWvId: id, prevOwner: pendingTransferOwners.get(tab.id), timer });
+      pendingCommits.set(tab.id, {
+        kind: "transfer",
+        destWvId: id,
+        prevOwner: pendingTransferOwners.get(tab.id),
+        ...(optsEngine !== undefined ? { nextEngineOpt: optsEngine, targetInfo: target.info } : {}),
+        timer,
+      });
     }
     if (tab.muted !== undefined) await mutePage(id, tab.muted);
     loads.resetHost(tab.id);
@@ -472,11 +490,12 @@ async function createNative(tab: Tab, target: Target = targetFor(tab), replacing
     loads.accepts(tab.id, made.loadVersion);
     for (const event of earlyEvents.get(id) ?? []) onEvent(event);
     earlyEvents.delete(id);
+    if (pages.value[tab.id]?.wvId !== id) return deferCommit ? "rolled_back" : "failed";
     if (made.loading === false && pages.value[tab.id]?.loading === false) restorePageScroll(tab.id);
-    if (!pendingCommits.has(tab.id)) void publishOwner(tab.id).catch(() => {});
+    if (!deferCommit) void publishOwner(tab.id).catch(() => {});
     if (tab.zoom && tab.zoom !== 1) void wv.zoom(id, tab.zoom).catch(() => {});
     scheduleSync();
-    return true;
+    return deferCommit ? "pending" : "committed";
   } catch (e) {
     if (replacing) { setPage(tab.id, { starting: undefined }); throw e; }
     const code = (e as MiniApiError).code;
@@ -497,7 +516,7 @@ async function createNative(tab: Tab, target: Target = targetFor(tab), replacing
         starting: undefined, loading: false,
       });
     }
-    return false;
+    return "failed";
   } finally {
     pendingCreates--;
     if (!pendingCreates) earlyEvents.clear();
@@ -770,15 +789,66 @@ export function reopenTab(tabId: string, opts: { engine?: string | null } = {}):
 }
 async function replacePage(tabId: string, opts: { engine?: string | null }) {
   await creating.get(tabId);
-  const inflightSwitch = pendingCommits.get(tabId);
-  if (inflightSwitch?.kind === "switch") {
+  const inflight = pendingCommits.get(tabId);
+  if (inflight?.kind === "switch") {
     pendingCommits.delete(tabId);
-    clearTimeout(inflightSwitch.timer);
-    const prevDest = inflightSwitch.destWvId;
+    clearTimeout(inflight.timer);
+    const prevDest = inflight.destWvId;
     wvToTab.delete(prevDest); forgetPageAudio(prevDest); sentBounds.delete(prevDest); sentVis.delete(prevDest); closeSurface(prevDest);
     await wv.close(prevDest).catch(() => {});
-    if (inflightSwitch.replacing.wvId) wvToTab.set(inflightSwitch.replacing.wvId, tabId);
-    pages.value = { ...pages.value, [tabId]: inflightSwitch.replacing };
+    if (inflight.replacing.wvId) wvToTab.set(inflight.replacing.wvId, tabId);
+    pages.value = { ...pages.value, [tabId]: inflight.replacing };
+  } else if (inflight?.kind === "transfer") {
+    pendingCommits.delete(tabId);
+    clearTimeout(inflight.timer);
+    const prevDest = inflight.destWvId;
+    wvToTab.delete(prevDest); forgetPageAudio(prevDest); sentBounds.delete(prevDest); sentVis.delete(prevDest); closeSurface(prevDest);
+    await wv.close(prevDest).catch(() => {});
+    const { wvId: _w, ...restPage } = pages.value[tabId] ?? { loading: false };
+    pages.value = { ...pages.value, [tabId]: { ...restPage, loading: false } };
+    const restoreTransferOwner = async () => {
+      await serial(async () => {
+        const o = await readOwners();
+        if (o[tabId]?.instance !== viewInstance()) return;
+        if (inflight.prevOwner) o[tabId] = { ...inflight.prevOwner, at: Date.now() };
+        else delete o[tabId];
+        owners.value = o;
+        await mini.kv.set(KV.owners, o).catch(() => {});
+        ownersChannel?.postMessage(null);
+      });
+      setPage(tabId, { elsewhere: !!inflight.prevOwner });
+    };
+    const tab = tabs.value.tabs.find((t) => t.id === tabId);
+    if (!tab || tab.sleeping || tab.snoozedUntil || isInternal(tab.url) || !isWebUrl(tab.url) || enforceTab(tab)) {
+      await restoreTransferOwner();
+      if (tab && opts.engine !== undefined) await dispatch({ type: "update", id: tabId, patch: { engine: opts.engine } });
+      return;
+    }
+    const mergedEngine = opts.engine !== undefined ? opts.engine : inflight.nextEngineOpt;
+    const destination = { ...tab, ...(mergedEngine !== undefined ? { engine: mergedEngine } : {}) };
+    const target = targetFor(destination);
+    const fromEngine = inflight.prevOwner?.engine ?? currentEngine.value;
+    if (!tab.private && fromEngine && target.id && fromEngine !== target.id) {
+      await wv.syncCookies(fromEngine, target.id, tab.agent ? "agent" : "personal").catch(() => {});
+    }
+    pendingTransferOwners.set(tabId, inflight.prevOwner);
+    try {
+      const outcome = await createNative(destination, target, undefined, mergedEngine);
+      if (outcome === "committed" && mergedEngine !== undefined) {
+        await dispatch({ type: "update", id: tabId, patch: { engine: mergedEngine } });
+      } else if (outcome === "failed") {
+        await restoreTransferOwner();
+        if (mergedEngine !== undefined) {
+          quietToast(engineFailureText(new Error(pages.value[tabId]?.failed || "The destination page could not load."), target.info), {
+            label: "Retry",
+            run: () => { void reopenTab(tabId, { engine: mergedEngine }); },
+          });
+        }
+      }
+    } finally {
+      pendingTransferOwners.delete(tabId);
+    }
+    return;
   }
   const tab = tabs.value.tabs.find((t) => t.id === tabId);
   if (!tab) return;
@@ -792,9 +862,10 @@ async function replacePage(tabId: string, opts: { engine?: string | null }) {
       if (!tab.private && fromEngine && target.id && fromEngine !== target.id) await wv.syncCookies(fromEngine, target.id, tab.agent ? "agent" : "personal").catch(() => {});
       if (pages.value[tabId]?.wvId !== original.wvId) return;
       if (scroll) scrollRestore.set(tabId, scroll);
-      const made = await createNative(destination, target, original, opts.engine);
-      if (!made) return;
-      if (opts.engine !== undefined && !pendingCommits.has(tabId)) await dispatch({ type: "update", id: tabId, patch: { engine: opts.engine } });
+      const outcome = await createNative(destination, target, original, opts.engine);
+      if (outcome === "committed" && opts.engine !== undefined) {
+        await dispatch({ type: "update", id: tabId, patch: { engine: opts.engine } });
+      }
     } catch (e) {
       scrollRestore.delete(tabId);
       quietToast(engineFailureText(e, target.info), { label: "Retry", run: () => { void reopenTab(tabId, opts); } });
@@ -998,7 +1069,7 @@ function onEvent(e: WebviewEvent) {
       rollbackPending(tabId, e.error || e.message || e.reason || "The destination page could not load.", e.event === "closed");
       return;
     }
-    if (e.event === "loaded" || e.event === "navigated" || (e.event === "loading" && e.loading === false)) {
+    if (isLoadFinished(e)) {
       commitPending(tabId);
     }
   }
@@ -1007,7 +1078,7 @@ function onEvent(e: WebviewEvent) {
       if (e.loading === false) { fire(tabId); setPage(tabId, { loading: false }); }
       if (typeof e.canGoBack === "boolean" || typeof e.canGoForward === "boolean") setPage(tabId, { canBack: e.canGoBack, canForward: e.canGoForward });
       if (e.url && e.url !== tab.url) {
-        void dispatch({ type: "update", id: tabId, patch: { url: e.url } }).then(() => { const fresh = tabs.value.tabs.find((t) => t.id === tabId); if (fresh && !blockedTabs.value[tabId]) void followEngineRule(fresh); });
+        void dispatch({ type: "update", id: tabId, patch: { url: e.url } }).then(() => { const fresh = tabs.value.tabs.find((t) => t.id === tabId); if (fresh && !blockedTabs.value[tabId] && !pendingCommits.has(tabId)) void followEngineRule(fresh); });
         // A redirect or a followed link can land somewhere the organization blocks: the page goes and the card takes its place.
         if (isWebUrl(e.url) && enforceTab({ id: tabId, url: e.url, agent: tab.agent })) { void closePage(tabId); dropTabPrompts(tabId); break; }
         if (isWebUrl(e.url)) noteVisit(tab, e.url);

@@ -12,7 +12,7 @@ import {
   type MoveTarget, type Mode, type ShellLayout, type ViewItem,
 } from "./layout";
 import { pageIcon, pageTitle } from "./pages";
-import { desktopWindowId, findPopInstance, isDesktop, openNativeWindow, paramsFit, popFrameId, popUrl, registerWebPop, shouldAnswerUi, windowsSupported } from "./popWindows";
+import { desktopWindowId, discoverPopWindows, findPopInstance, forgetDesktopPop, isDesktop, openNativeWindow, paramsFit, popFrameId, popUrl, registerWebPop, requestWindows, shouldAnswerUi, windowsSupported } from "./popWindows";
 import { tabDrag, setTabDrag } from "./tabDrag";
 export { tabDrag, setTabDrag } from "./tabDrag";
 import { outsideTabDrop, tabDropRequest } from "./tabDrop";
@@ -379,11 +379,25 @@ export function openView(req: OpenRequest): string | null {
       if (sub) req = { ...req, params: { sub, ...(req.params && typeof req.params === "object" ? (req.params as object) : {}) } };
     }
   }
+  const withFallbackFlag = (p: unknown) =>
+    p && typeof p === "object" && !Array.isArray(p) && "routedTo" in (p as Record<string, unknown>)
+      ? { ...(p as Record<string, unknown>), routedFallback: true }
+      : p;
   if (req.instance) {
     const pop = findPopInstance(req.instance, req.appId, viewId!);
     if (pop) {
       if (pop.kind === "desktop") {
-        popOut({ appId: req.appId, viewId: viewId!, params: req.params, instance: pop.windowId }, { keep: true });
+        popOut(
+          { appId: req.appId, viewId: viewId!, params: req.params, instance: pop.windowId },
+          {
+            keep: true,
+            onMissing: () => {
+              forgetDesktopPop(pop.windowId);
+              requestWindows();
+              openView({ ...req, instance: undefined, params: withFallbackFlag(req.params) });
+            },
+          },
+        );
       } else {
         pop.win.focus?.();
         if (req.params !== undefined) pop.win.__MINI_SHELL__?.popParams?.(req.params);
@@ -396,8 +410,8 @@ export function openView(req: OpenRequest): string | null {
       if (req.params !== undefined) deliverParams(target.id, req.params);
       return target.id;
     }
-    if (slot !== "window" && req.params && typeof req.params === "object" && !Array.isArray(req.params) && "routedTo" in (req.params as Record<string, unknown>)) {
-      req = { ...req, params: { ...(req.params as Record<string, unknown>), routedFallback: true } };
+    if (slot !== "window") {
+      req = { ...req, params: withFallbackFlag(req.params) };
     }
   }
   if (slot === "window") { popOut({ appId: req.appId, viewId: viewId!, params: req.params, newInstance: req.newInstance, instance: req.instance }, { keep: true }); return null; }
@@ -522,7 +536,7 @@ function itemToMove(v: { appId: string; viewId: string; params?: unknown }): Vie
  * starts again in the new window (its iframe reloads; what it saved in the host is there), and "Move back to main
  * window" in the pop-out's menu does the same in reverse. Failures are shown in plain words.
  */
-export function popOut(v: { appId: string; viewId: string; params?: unknown; newInstance?: boolean; instance?: string }, o: { keep?: boolean } = {}) {
+export function popOut(v: { appId: string; viewId: string; params?: unknown; newInstance?: boolean; instance?: string }, o: { keep?: boolean; onMissing?: () => void } = {}) {
   const from = o.keep ? undefined : itemToMove(v);
   const moved = () => { if (from && findItem(layout.value, from.id)) closeView(from.id); };
   if (!paramsFit(v.params)) { toast("This view has too much open in it to move into a new window.", { icon: "warn" }); return; }
@@ -530,6 +544,7 @@ export function popOut(v: { appId: string; viewId: string; params?: unknown; new
     if (!windowsSupported()) { toast("This version of the Mini window cannot open extra windows. Update Mini and try again.", { icon: "warn" }); return; }
     void openNativeWindow({ appId: v.appId, viewId: v.viewId, params: v.params, newInstance: v.newInstance, instance: v.instance, title: popTitle(v.appId, v.viewId) }).then((r) => {
       if (r.ok) moved();
+      else if (r.error === "pop_not_found" && o.onMissing) o.onMissing();
       else toast(r.error, { icon: "warn" });
     });
     return;
@@ -805,6 +820,7 @@ export async function init() {
   if (started) return;
   started = true;
   try {
+    if (!popMode) discoverPopWindows();
     await bootstrap();
     const generation = tintGeneration, read = ++tintRead, transparency = transparencySnapshot();
     const [st, settings] = await Promise.all([api.status(), api.coreSettings().catch(() => null)]);

@@ -547,3 +547,58 @@ it("retryPage re-navigates a retained webview after loadError", async () => {
   expect(wv.navigate).toHaveBeenCalledWith(id, "https://a.example/");
   expect(P.pages.value.a.failed).toBeUndefined();
 });
+
+it("does not treat native Started navigated events without loading: false as load settlement", async () => {
+  useEngines(chr.id); await open("a", "https://a.example/"); await P.ensurePage(tab("a"));
+  await S.dispatch({ type: "update", id: "a", patch: { engine: chr.id } });
+  const old = P.pages.value.a.wvId!;
+  wv.close.mockClear();
+
+  // Case 1: early Started `navigated` queued during create, followed by async `loadError`
+  wv.create.mockImplementationOnce(async () => {
+    evHandler!({ id: "wk_started_only", event: "navigated", url: "https://a.example/" });
+    return { id: "wk_started_only", loading: true, kind: "native" };
+  });
+  await P.reopenTab("a", { engine: "system" });
+  expect(wv.close).not.toHaveBeenCalledWith(old);
+  expect(tab("a").engine).toBe(chr.id);
+
+  // Live Started `navigated` still does not commit before load finishes
+  evHandler!({ id: "wk_started_only", event: "navigated", url: "https://a.example/redirect" });
+  expect(wv.close).not.toHaveBeenCalledWith(old);
+  evHandler!({ id: "wk_started_only", event: "loadError", error: "TLS handshake failed" });
+  expect(wv.close).toHaveBeenCalledWith("wk_started_only");
+  expect(wv.close).not.toHaveBeenCalledWith(old);
+  expect(P.pages.value.a).toMatchObject({ wvId: old, engine: chr.id });
+  expect(tab("a").engine).toBe(chr.id);
+
+  // Case 2: commits once `navigated` with `loading: false` (or `loaded`) arrives
+  wv.create.mockResolvedValueOnce({ id: "wk_finished", loading: true, kind: "native" });
+  await P.reopenTab("a", { engine: "system" });
+  evHandler!({ id: "wk_finished", event: "navigated", url: "https://a.example/" });
+  expect(wv.close).not.toHaveBeenCalledWith(old);
+  evHandler!({ id: "wk_finished", event: "navigated", url: "https://a.example/", loading: false });
+  await flush();
+  expect(wv.close).toHaveBeenCalledWith(old);
+  expect(P.pages.value.a).toMatchObject({ wvId: "wk_finished", engine: "system", loading: false });
+  expect(tab("a").engine).toBe("system");
+});
+
+it("does not persist destination engine when loadError is queued during hide/mute replay", async () => {
+  useEngines("system"); await open("a", "https://a.example/"); await P.ensurePage(tab("a"));
+  await S.dispatch({ type: "update", id: "a", patch: { engine: "system" } });
+  await P.setTabMuted("a", true);
+  const old = P.pages.value.a.wvId!;
+  wv.close.mockClear();
+
+  wv.create.mockResolvedValueOnce({ id: "cr_replay_err", loading: true, kind: "offscreen" });
+  wv.hide.mockImplementationOnce(async () => {
+    evHandler!({ id: "cr_replay_err", event: "loadError", error: "net::ERR_NAME_NOT_RESOLVED" });
+    return {};
+  });
+  await P.reopenTab("a", { engine: chr.id });
+  expect(wv.close).toHaveBeenCalledWith("cr_replay_err");
+  expect(wv.close).not.toHaveBeenCalledWith(old);
+  expect(P.pages.value.a).toMatchObject({ wvId: old, engine: "system", failed: undefined });
+  expect(tab("a").engine).toBe("system");
+});
