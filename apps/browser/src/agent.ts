@@ -6,8 +6,9 @@ import { hostOf, normalizeWebUrl } from "./core/url";
 import { KV, type Tab } from "./core/types";
 import { MiniApiError } from "@mini/sdk";
 import { mini } from "./mini";
+import { surfaceOf } from "./engines/offscreen";
 import { wv } from "./webview";
-import { evalIn, mode, navigate, settled, webviewIdOf, ensurePage, waitLoaded } from "./pages";
+import { evalIn, navigate, settled, webviewIdOf, ensurePage, waitLoaded } from "./pages";
 import { activeTab, dispatch, tabs, uid } from "./state";
 import { revokeAccess } from "./access";
 import { AUTOMATION_ACTIONS, clickByRef } from "./automation";
@@ -119,14 +120,23 @@ async function typeAction(input: { selector?: string; text?: string; submit?: bo
 }
 
 async function screenshotAction(input: { tabId?: string; runId?: string }) {
+  await assertNotStopped();
   const t = await pickTab(input);
+  mustBeDriving(t);
+  assertNotBlocked(t);
+  await ensureLive(t);
   const wvId = webviewIdOf(t.id);
-  if (mode.value === "native" && wvId) {
+  if (wvId) {
     try {
       const r = await wv.capture(wvId);
       const png = r.png ?? r.dataUrl?.replace(/^data:image\/png;base64,/, "");
       if (png) return { ok: true, mime: "image/png", data: png };
-    } catch { /* falls through to unsupported */ }
+    } catch (e) {
+      const code = (e as { code?: string }).code;
+      if (code !== "unsupported" && code !== "unsupported_role" && code !== "not_found") throw e;
+      const dataUrl = surfaceOf(wvId)?.canvas?.toDataURL("image/png");
+      if (dataUrl?.startsWith("data:image/png;base64,")) return { ok: true, mime: "image/png", data: dataUrl.slice("data:image/png;base64,".length) };
+    }
   }
   throw new MiniApiError("unsupported_role", "Screenshots aren't available yet: the desktop app doesn't expose page capture. Use browser.read.v1 to get the page text.");
 }

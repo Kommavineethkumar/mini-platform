@@ -4,7 +4,7 @@ import { fallbackIcon, validIcon } from "./icon";
 import { SNOOZE_PRESETS, isPreset, snoozeTime, validSnoozeUntil, type SnoozePreset } from "./snooze";
 import type { TabAction } from "./tabs";
 import type { Tab, TabsState } from "./types";
-import { engineActions, type EngineMenuCtx } from "../engines/model";
+import { engineActions, shortName, type EngineMenuCtx } from "../engines/model";
 import { hostOf, pageTitle } from "./url";
 
 export interface SidebarAction { id: string; label: string; destructive?: boolean }
@@ -13,6 +13,8 @@ export interface SidebarEntry {
   kind: "tab";
   title: string;
   subtitle?: string;
+  badge?: string;
+  ownerInstance?: string;
   icon?: string;
   url?: string;
   group?: { id: string; title: string; color?: string };
@@ -45,6 +47,7 @@ export interface EntryEnv {
   thumbs?: Readonly<Record<string, string>>;
   /** Engines, site rules and where each tab runs, for "Reopen in Chromium" and "Always open … in …". */
   engines?: EngineMenuCtx;
+  owners?: Record<string, { instance: string; engine?: string; loading?: boolean; audible?: boolean }>;
   /** Whether the engine of this tab can open its web inspector; an engine that says it cannot hides "Inspect page". */
   inspect?: (tabId: string) => boolean;
 }
@@ -65,6 +68,7 @@ export function tabActions(t: Tab, s: TabsState, eng?: EngineMenuCtx, inspect = 
   }
   if (eng && !t.agent) for (const a of engineActions(t, eng)) out.push({ id: a.id, label: a.label });
   if (inspect && !t.sleeping && /^https?:/i.test(t.url)) out.push({ id: "inspect", label: "Inspect page" });
+  out.push({ id: "splitTab", label: "Open in Split Pane" }, { id: "windowTab", label: "Open in New Window" });
   out.push({ id: "duplicate", label: "Duplicate" });
   if (!t.sleeping && t.id !== s.activeId && !t.agent && !t.snoozedUntil) out.push({ id: "sleep", label: "Put to sleep" });
   out.push({ id: "close", label: "Close tab", destructive: true });
@@ -84,6 +88,10 @@ export function tabToEntry(t: Tab, s: TabsState, index: number, env: EntryEnv): 
     lastActiveAt: t.lastActive,
     actions: tabActions(t, s, env.engines, !!env.inspect?.(t.id)),
   };
+  const owner = env.owners?.[t.id];
+  const engine = env.engines?.engines.find((eng) => eng.id === (owner?.engine ?? env.engines?.effective(t.id)));
+  if (engine && !engine.builtIn) e.badge = shortName(engine);
+  if (owner) e.ownerInstance = owner.instance;
   if (t.private) e.subtitle = "Private";
   else {
     e.url = cut(t.url, 2000);
@@ -100,8 +108,8 @@ export function tabToEntry(t: Tab, s: TabsState, index: number, env: EntryEnv): 
   if (t.snoozedUntil) e.snoozedUntil = t.snoozedUntil;
   const state: NonNullable<SidebarEntry["state"]> = {};
   if (env.activeId === t.id && !t.snoozedUntil) state.active = true;
-  if (env.loading?.has(t.id)) state.loading = true;
-  if (env.audible?.has(t.id)) state.audible = true;
+  if (owner?.loading ?? env.loading?.has(t.id)) state.loading = true;
+  if (owner?.audible ?? env.audible?.has(t.id)) state.audible = true;
   if (t.agent) state.agent = true;
   if (Object.keys(state).length) e.state = state;
   return e;
@@ -149,6 +157,7 @@ export type Effect =
   | { kind: "activate"; id: string }
   | { kind: "close"; id: string }
   | { kind: "duplicate"; id: string }
+  | { kind: "splitTab" | "windowTab"; id: string }
   | { kind: "copyLink"; id: string }
   | { kind: "sleep"; id: string }
   | { kind: "snoozed"; id: string; until: number }
@@ -251,6 +260,7 @@ export function planAction(s: TabsState, t: Tab, action: string, env: PlanEnv): 
     case "unpin": return one({ type: "pin", id: t.id, pinned: false });
     case "unsnooze": return one({ type: "unsnooze", id: t.id, now: env.now });
     case "close": return { actions: [], effects: [{ kind: "close", id: t.id }] };
+    case "splitTab": case "windowTab": return { actions: [], effects: [{ kind: action, id: t.id }] };
     case "duplicate": return { actions: [], effects: [{ kind: "duplicate", id: t.id }] };
     case "copyLink": return { actions: [], effects: [{ kind: "copyLink", id: t.id }] };
     case "sleep": return { actions: [], effects: [{ kind: "sleep", id: t.id }] };

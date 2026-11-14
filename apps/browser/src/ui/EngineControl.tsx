@@ -1,0 +1,58 @@
+import { IconButton, MenuItem, MenuSep, Spinner } from "@mini/kit";
+import { shortName, siteOf, usable } from "../engines/model";
+import { currentEngine, engineAction, engineBusy, engineById, engines, saveRule, siteRules } from "../engines/registry";
+import { cancelEngineSwitch, dismissEngineProgress, pendingSwitches, requestEngine } from "../engines/switch";
+import { engineOfTab, reopenTab } from "../pages";
+import { quietToast } from "../live";
+import type { Tab } from "../core/types";
+
+const bytes = (n?: number) => n == null ? "~197 MB" : `${Math.round(n / 1024 / 1024)} MB`;
+const report = (e: unknown) => quietToast((e as Error).message);
+
+export function EngineItems({ tab, onDone }: { tab: Pick<Tab, "id" | "url" | "private" | "agent" | "control">; onDone(): void }) {
+  const host = siteOf(tab.url);
+  const here = engineOfTab(tab.id);
+  const driving = tab.agent && tab.control !== "person";
+  return <>
+    <div class="sec-title">This tab · {shortName(engineById(here))}</div>
+    {engines.value.map((engine) => <MenuItem key={engine.id} icon="cpu" disabled={!engine.available || driving || engine.id === here}
+      onClick={() => { void requestEngine(tab.id, engine.id).catch(report); }}>
+      {engineBusy(engine) ? `${shortName(engine)} · ${engine.download?.phase}` : usable(engine) ? `Switch to ${shortName(engine)}` : `Download & Switch to ${shortName(engine)} (${bytes(engine.downloadBytes)})`}
+    </MenuItem>)}
+    <EngineProgress tabId={tab.id} inline />
+    {engines.value.filter(engineBusy).filter((e) => !pendingSwitches.value[tab.id] || pendingSwitches.value[tab.id].engineId !== e.id).map((e) => <div class="engine-progress" key={e.id}>
+      <span>{shortName(e)} · {e.download?.phase}</span><progress max={e.download?.total || 1} value={e.download?.received || undefined} />
+      <button onClick={() => void engineAction({ action: "cancel", engineId: e.id }).catch(report)}>Cancel</button>
+    </div>)}
+    {host && !tab.private && <>
+      <MenuSep />
+      {engines.value.filter(usable).map((engine) => <MenuItem key={`site:${engine.id}`} icon="pin" disabled={driving} onClick={() => {
+        onDone(); void saveRule(host, engine.id).then(() => reopenTab(tab.id, { engine: null })).catch(report);
+      }}>Always open {host} in {shortName(engine)}</MenuItem>)}
+      {siteRules.value[host] && <MenuItem onClick={() => { onDone(); void saveRule(host, null).then(() => reopenTab(tab.id, { engine: null })).catch(report); }}>Clear site rule</MenuItem>}
+    </>}
+    <MenuSep />
+    {engines.value.filter(usable).map((engine) => <MenuItem key={`default:${engine.id}`} disabled={currentEngine.value === engine.id} onClick={() => {
+      onDone(); void engineAction({ action: "switch", engineId: engine.id, copyCookies: true }).catch(report);
+    }}>Use {shortName(engine)} for all new tabs</MenuItem>)}
+    {engines.value.filter((e) => e.startError).map((engine) => <MenuItem key={`repair:${engine.id}`} onClick={() => void engineAction({ action: "repair", engineId: engine.id }).catch(report)}>Repair {shortName(engine)}</MenuItem>)}
+  </>;
+}
+
+export function EngineProgress({ tabId, inline = false }: { tabId: string; inline?: boolean }) {
+  const request = pendingSwitches.value[tabId];
+  if (!request || (request.dismissed && !inline)) return null;
+  const engine = engineById(request.engineId), download = engine?.download;
+  const total = download?.total, received = download?.received ?? 0;
+  const error = request.error || download?.error;
+  return <div class={`engine-progress ${inline ? "inline" : "banner"}`} role="status">
+    {!error && <Spinner />}
+    <div class="engine-progress-detail">
+      <span>{error || `${shortName(engine)} · ${request.phase === "download" ? download?.phase ?? "Preparing download" : request.phase}`}</span>
+      {!error && <><progress aria-label="Engine download progress" max={total || 1} value={total ? Math.min(received, total) : undefined} />
+        <small>{request.phase === "download" ? `${bytes(received)}${total ? ` / ${bytes(total)} · ${Math.min(100, Math.round(received / total * 100))}%` : ""}` : "Your page will switch when ready"}</small></>}
+    </div>
+    {error ? <button onClick={() => void requestEngine(tabId, request.engineId).catch(report)}>Retry</button> : <button disabled={request.phase === "switching"} onClick={() => void cancelEngineSwitch(tabId).catch(report)}>Cancel</button>}
+    {!inline && <IconButton icon="x" label="Dismiss engine progress" onClick={() => dismissEngineProgress(tabId)} />}
+  </div>;
+}

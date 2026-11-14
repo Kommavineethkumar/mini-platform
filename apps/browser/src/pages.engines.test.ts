@@ -9,6 +9,7 @@ const wv = {
   create: vi.fn(async (_a: any): Promise<any> => ({ id: `wv${++n}` })),
   navigate: vi.fn(async () => ({})), setBounds: vi.fn(async (..._a: any[]) => ({})), show: vi.fn(async () => ({})), hide: vi.fn(async () => ({})),
   back: vi.fn(async () => ({})), forward: vi.fn(async () => ({})), reload: vi.fn(async () => ({})), stop: vi.fn(async () => ({})),
+  syncCookies: vi.fn(async () => ({})), adopt: vi.fn(async (): Promise<any> => ({ adopted: false })),
   close: vi.fn(async () => ({})), zoom: vi.fn(async () => ({})), find: vi.fn(async () => ({ found: true })),
   eval: vi.fn(async (_id: string, _s: string): Promise<any> => ({})),
   capture: vi.fn(), list: vi.fn(),
@@ -161,7 +162,7 @@ describe("adapter selection", () => {
     await open("a", "https://a.example/");
     await vi.waitFor(() => expect(O.surfaceOf("wv1")).toBeDefined());
     busHandlers.get("webview.frame")!({ id: "wv1", seq: 1, mime: "image/jpeg", data: "AAAA", width: 1600, height: 1200, scale: 2, appId: "dev.mini.browser" });
-    await vi.waitFor(() => expect(wv.frameAck).toHaveBeenCalledWith("wv1", 1));
+    await vi.waitFor(() => expect(wv.frameAck).toHaveBeenCalledWith("wv1", 1, undefined));
   });
 
   it("shows the cursor the host reports and drops the surface with the page", async () => {
@@ -373,5 +374,71 @@ describe("always open this site in …", () => {
     await S.dispatch({ type: "update", id: "a", patch: { engine: "system" } });
     await P.ensurePage(tab("a"));
     expect(P.pages.value.a).toMatchObject({ adapter: "native", engine: "system" });
+  });
+});
+
+describe("transactional engine switching", () => {
+  it("copies cookies and creates the destination before closing the live source", async () => {
+    useEngines("system"); await open("a", "https://a.example/"); await P.ensurePage(tab("a"));
+    const old = P.pages.value.a!.wvId;
+    wv.close.mockClear(); wv.create.mockClear(); wv.syncCookies.mockClear();
+    let finish!: (made: any) => void;
+    wv.create.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    const switched = P.reopenTab("a", { engine: chr.id });
+    await vi.waitFor(() => expect(wv.create).toHaveBeenCalled());
+    expect(wv.syncCookies).toHaveBeenCalledWith("system", chr.id, "personal");
+    expect(wv.syncCookies.mock.invocationCallOrder[0]).toBeLessThan(wv.create.mock.invocationCallOrder[0]!);
+    expect(wv.close).not.toHaveBeenCalled();
+    expect(P.pages.value.a!.wvId).toBe(old);
+    finish({ id: "destination", kind: "offscreen" }); await switched;
+    expect(wv.close).toHaveBeenCalledWith(old);
+    expect(P.pages.value.a!.wvId).toBe("destination");
+  });
+  it("keeps the source and manual engine choice intact when creation fails", async () => {
+    useEngines("system"); await open("a", "https://a.example/"); await P.ensurePage(tab("a"));
+    const old = P.pages.value.a!.wvId;
+    wv.close.mockClear(); wv.create.mockRejectedValueOnce(new Error("Engine unavailable"));
+    await P.reopenTab("a", { engine: chr.id });
+    expect(wv.close).not.toHaveBeenCalled();
+    expect(P.pages.value.a).toMatchObject({ wvId: old, engine: "system", failed: undefined, starting: undefined });
+    expect(tab("a").engine).not.toBe(chr.id);
+    await P.navigate("a", "https://a.example/still-usable");
+    expect(wv.navigate).toHaveBeenCalledWith(old, "https://a.example/still-usable");
+    const { toasts } = await import("./live");
+    expect(toasts.value.some((t) => t.action?.label === "Retry")).toBe(true);
+  });
+  it("never copies cookies out of a private store", async () => {
+    useEngines("system"); await open("a", "https://a.example/", { private: true }); await P.ensurePage(tab("a"));
+    wv.syncCookies.mockClear();
+    await P.reopenTab("a", { engine: chr.id });
+    expect(wv.syncCookies).not.toHaveBeenCalled();
+  });
+  it("uses the agent cookie store on an agent tab", async () => {
+    useEngines("system"); await open("a", "https://a.example/", { agent: true }); await P.ensurePage(tab("a"));
+    await P.reopenTab("a", { engine: chr.id });
+    expect(wv.syncCookies).toHaveBeenCalledWith("system", chr.id, "agent");
+  });
+  it("accepts a site without pinning unrelated domains in the tab", async () => {
+    useEngines("system", { "meet.example": chr.id });
+    await open("a", "https://meet.example/"); await P.ensurePage(tab("a"));
+    await P.acceptEngine("a");
+    expect(tab("a").engine ?? null).toBeNull();
+    expect(P.pages.value.a?.engine).toBe(chr.id);
+    await P.navigate("a", "https://ordinary.example/");
+    expect(P.pages.value.a?.engine).toBe("system");
+  });
+  it("returns to the default after a followed link leaves a ruled host", async () => {
+    useEngines("system", { "meet.example": chr.id });
+    S.settings.value = { ...S.settings.value, askBeforeEngineSwitch: false };
+    await open("a", "https://meet.example/"); await P.ensurePage(tab("a"));
+    evHandler!({ type: "webview.event", id: P.pages.value.a!.wvId, event: "navigated", url: "https://ordinary.example/", loading: false });
+    await vi.waitFor(() => expect(P.pages.value.a?.engine).toBe("system"));
+  });
+  it("a declined rule still navigates the source to the requested address", async () => {
+    useEngines("system", { "meet.example": chr.id });
+    await open("a", "https://a.example/"); await P.ensurePage(tab("a"));
+    await P.navigate("a", "https://meet.example/"); await P.declineEngine("a");
+    expect(wv.navigate).toHaveBeenCalledWith(P.pages.value.a!.wvId, "https://meet.example/");
+    expect(P.pages.value.a?.engine).toBe("system");
   });
 });

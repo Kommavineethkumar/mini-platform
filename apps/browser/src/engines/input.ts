@@ -24,7 +24,7 @@ function firstPressed(buttons: number): number {
 export type InputEvent =
   | { type: "mouse"; action: "down" | "up" | "move"; x: number; y: number; button: ButtonName; buttons: number; clickCount: number; modifiers: number }
   | { type: "wheel"; x: number; y: number; deltaX: number; deltaY: number; modifiers: number }
-  | { type: "key"; action: "down" | "up"; key: string; code: string; keyCode: number; text?: string; modifiers: number; repeat: boolean }
+  | { type: "key"; action: "down" | "up"; key: string; code: string; keyCode: number; text?: string; commands?: string[]; modifiers: number; repeat: boolean }
   | { type: "text"; text: string }
   /** Composition in progress (`commit` absent), committed text (`commit: true`), or cancelled (empty text, no `commit`). */
   | { type: "ime"; text: string; selectionStart?: number; selectionEnd?: number; commit?: boolean };
@@ -70,6 +70,12 @@ export function keyEvent(action: "down" | "up", e: KeyLike): InputEvent {
   const vk = e.keyCode || VK[e.key] || (e.key.length === 1 ? e.key.toUpperCase().charCodeAt(0) : 0);
   const ev: InputEvent = { type: "key", action, key: e.key, code: e.code, keyCode: vk, modifiers: modifiers(e), repeat: !!e.repeat };
   if (action === "down") {
+    if ((e.metaKey || e.ctrlKey) && !e.altKey) {
+      const key = e.code || `Key${e.key.toUpperCase()}`;
+      if (key === "KeyA") ev.commands = ["selectAll"];
+      if (key === "KeyZ") ev.commands = [e.shiftKey ? "redo" : "undo"];
+      if (key === "KeyY") ev.commands = ["redo"];
+    }
     if (e.key.length === 1 && !e.ctrlKey && !e.metaKey) ev.text = e.key;
     else if (e.key === "Enter") ev.text = "\r";
   }
@@ -77,11 +83,19 @@ export function keyEvent(action: "down" | "up", e: KeyLike): InputEvent {
 }
 
 /** Keys the Browser keeps for itself (tabs, address bar, find, zoom …): they are not sent to the page. */
-export function isAppShortcut(e: ModsLike & { key: string }): boolean {
+export function inspectShortcut(e: ModsLike & { key: string; code?: string }): "open" | "pick" | null {
+  if (e.key === "F12") return "open";
+  if (!(e.metaKey || e.ctrlKey)) return null;
+  const code = e.code || `Key${e.key.toUpperCase()}`;
+  if (code === "KeyI" && ((e.metaKey && e.altKey) || (e.ctrlKey && e.shiftKey))) return "open";
+  if (code === "KeyC" && e.shiftKey) return "pick";
+  return null;
+}
+export function isAppShortcut(e: ModsLike & { key: string; code?: string }): boolean {
+  if (inspectShortcut(e)) return true;
+  if ((e.altKey || e.metaKey) && ["ArrowLeft", "ArrowRight"].includes(e.key)) return true;
   if (!(e.metaKey || e.ctrlKey)) return false;
-  const k = e.key.toLowerCase();
-  if (["t", "n", "w", "l", "f", "d", "r", ",", "[", "]", "=", "+", "-", "0", "q", "h", "m"].includes(k)) return true;
-  return false;
+  return ["t", "n", "w", "l", "f", "d", "r", ",", "[", "]", "{", "}", "=", "+", "-", "0", "q", "h", "m"].includes(e.key.toLowerCase()) || /^[1-9]$/.test(e.key) || (e.shiftKey && ["BracketLeft", "BracketRight"].includes(e.code ?? ""));
 }
 
 // ---------------------------------------------------------------- batching
@@ -118,8 +132,7 @@ export class InputQueue {
   flush(): Promise<void> {
     if (this.timer) { clearTimeout(this.timer); this.timer = null; }
     if (this.flying || !this.q.length) return Promise.resolve();
-    const events = this.q;
-    this.q = [];
+    const events = this.q.splice(0, 128);
     this.flying = true;
     return this.send(events).then(() => { this.sent += events.length; }, () => {}).finally(() => {
       this.flying = false;

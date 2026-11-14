@@ -17,10 +17,11 @@ import { dropExpiredPrompts, dropTabPrompts, noteDownload, permitFor, queuePromp
 import { forgetNotes, noteForAgent } from "./agentNotes";
 import { hostRole, iframeRect, isVisible, mini, refreshRect, standalone, viewInstance } from "./mini";
 import { occlusionHolders } from "./shell";
-import { wv, type WebviewEvent } from "./webview";
+import { PageLoads } from "./pageLoads";
+import { wv, type InspectOptions, type NavigationResult, type WebviewEvent } from "./webview";
 import { activeTab, dispatch, noteTitle, noteVisit, settings, tabs, uid } from "./state";
 import { engineFailureText, needsAsk, shortName, siteOf, type AskFor, type EngineKind, type Target } from "./engines/model";
-import { currentEngine, decline, declinedFor, engineById, enginesSettled, forgetTab, targetFor } from "./engines/registry";
+import { acceptedSite, acceptSite, currentEngine, decline, declinedFor, engineById, enginesSettled, forgetTab, targetFor } from "./engines/registry";
 import { blockedTabs, downloadVerdict, enforceTab, forgetBlocked, orgPolicy } from "./orgPolicy";
 import { closeSurface, openSurface, setCursor, startFrames, surfaceOf } from "./engines/offscreen";
 
@@ -62,8 +63,14 @@ let container: HTMLElement | null = null;
 let ro: ResizeObserver | null = null;
 const wvToTab = new Map<string, string>();
 const creating = new Map<string, Promise<void>>();
+const closing = new Map<string, Promise<void>>();
 const frames = new Map<string, HTMLIFrameElement>();
-const loadWaiters = new Map<string, Set<() => void>>();
+const loads = new PageLoads();
+const pageEpoch = new Map<string, number>();
+const earlyEvents = new Map<string, WebviewEvent[]>();
+let pendingCreates = 0;
+export const inspectedTabs = new Set<string>();
+export const owners = signal<Owners>({});
 let lastBounds: Bounds = { x: 0, y: 0, w: 800, h: 600 };
 /** The page box in the view's own pixels: what an off-screen engine renders into (no window offset). */
 let lastLocal: Bounds = { x: 0, y: 0, w: 800, h: 600 };
@@ -77,7 +84,9 @@ const sentBounds = new Map<string, string>();
 const sentVis = new Map<string, boolean>();
 
 const setPage = (tabId: string, patch: Partial<PageInfo>) => {
+  if (patch.loading === true && !pages.value[tabId]?.loading) loads.begin(tabId);
   pages.value = { ...pages.value, [tabId]: { ...pages.value[tabId], loading: pages.value[tabId]?.loading ?? false, ...patch } };
+  if (patch.loading === false) loads.finish(tabId, false);
 };
 
 export const frameRef = (tabId: string) => (el: HTMLIFrameElement | null) => { if (el) frames.set(tabId, el); else frames.delete(tabId); };
@@ -184,27 +193,91 @@ export async function ownershipBeat() {
   const now = Date.now();
   const o = await readOwners();
   const mine = heldTabs();
-  for (const id of lostTabs(o, mine, me, now)) { await closePage(id, { keepClaim: true }); setPage(id, { elsewhere: true }); }
+  for (const id of lostTabs(o, mine, me, now)) {
+    if (o[id]?.wvId && o[id].wvId === pages.value[id]?.wvId) detachPage(id);
+    else { await closePage(id, { keepClaim: true }); setPage(id, { elsewhere: true }); }
+  }
   const still = heldTabs();
-  const next = heartbeat(o, still, me, now, new Set(tabs.value.tabs.map((t) => t.id)));
+  const next = heartbeat(await readOwners(), still, me, now, new Set(tabs.value.tabs.map((t) => t.id)));
+  for (const id of still) if (next[id]?.instance === me) next[id] = { ...next[id], ...ownerSummary(id) };
+  owners.value = next;
   await mini.kv.set(KV.owners, next).catch(() => {});
   const act = activeTab.value;
   if (act && pages.value[act.id]?.elsewhere && canPlace(next, act.id, me, now)) { setPage(act.id, { elsewhere: false }); void ensurePage(act); }
 }
 
 /** The person (or an agent action) wants this tab's page in this view: take it from the view that has it. */
-export async function takePage(tabId: string) {
+const ownerSummary = (id: string) => ({ wvId: pages.value[id]?.wvId, engine: pages.value[id]?.engine, adapter: pages.value[id]?.adapter, loading: pages.value[id]?.loading ?? false, audible: audible.value.has(id) });
+async function publishOwner(tabId: string) {
+  await serial(async () => {
+    const o = await readOwners();
+    if (o[tabId]?.instance !== viewInstance()) return;
+    o[tabId] = { ...o[tabId], ...ownerSummary(tabId), at: Date.now() };
+    owners.value = o; await mini.kv.set(KV.owners, o);
+  });
+}
+
+/** Relinquish only this pane's binding. The adopted host page must keep running. */
+export function detachPage(tabId: string) {
+  pageEpoch.set(tabId, (pageEpoch.get(tabId) ?? 0) + 1);
+  const id = pages.value[tabId]?.wvId;
+  if (id) { wvToTab.delete(id); sentBounds.delete(id); sentVis.delete(id); closeSurface(id); }
+  const { [tabId]: _src, ...src } = iframeSrc.value; iframeSrc.value = src;
+  loads.drop(tabId); dropTabPrompts(tabId); inspectedTabs.delete(tabId);
+  setPage(tabId, { wvId: undefined, loading: false, elsewhere: true, starting: undefined });
+}
+
+const taking = new Map<string, Promise<void>>();
+export function takePage(tabId: string): Promise<void> {
+  const existing = taking.get(tabId);
+  if (existing) return existing;
+  const task = adoptPage(tabId).finally(() => taking.delete(tabId));
+  taking.set(tabId, task);
+  return task;
+}
+async function adoptPage(tabId: string) {
   const t = tabs.value.tabs.find((x) => x.id === tabId);
-  if (!t) return;
-  await serial(async () => { const o = await readOwners(); await mini.kv.set(KV.owners, claim(o, tabId, viewInstance(), Date.now())).catch(() => {}); });
+  if (!t || held(tabId) || enforceTab(t)) return;
+  // Finish any automatic ownership check before explicitly taking the page.
+  await creating.get(tabId);
+  if (held(tabId)) return;
+  const owner = await serial(async () => {
+    const o = await readOwners();
+    const previous = o[tabId];
+    const next = claim(o, tabId, viewInstance(), Date.now());
+    await mini.kv.set(KV.owners, next); owners.value = next;
+    return previous;
+  });
+  if (owner?.wvId) {
+    wv.onEvent(onEvent);
+    pendingCreates++;
+    try {
+      const result = await wv.adopt(owner.wvId);
+      if (result.adopted) {
+        wvToTab.set(owner.wvId, tabId);
+        const adapter = result.kind === "offscreen" || result.kind === "native" ? result.kind : owner.adapter;
+        setPage(tabId, { wvId: owner.wvId, engine: result.engine ?? owner.engine, adapter, loading: result.loading ?? owner.loading ?? false, elsewhere: false, failed: undefined });
+        if (adapter === "offscreen") { openSurface(owner.wvId, tabId); startFrames(); }
+        else mode.value = "native";
+        for (const event of earlyEvents.get(owner.wvId) ?? []) onEvent(event);
+        earlyEvents.delete(owner.wvId);
+        await applyBounds(); scheduleSync();
+        await publishOwner(tabId); return;
+      }
+    } catch { /* an older host cannot adopt; create a replacement below */ }
+    finally { pendingCreates--; if (!pendingCreates) earlyEvents.clear(); }
+  }
   setPage(tabId, { elsewhere: false });
   await ensurePage(t);
+  if (owner?.wvId && pages.value[tabId]?.wvId && pages.value[tabId]?.wvId !== owner.wvId) await wv.close(owner.wvId).catch(() => {});
 }
 
 // ---------------------------------------------------------------- lifecycle
 
 /** Make sure `tab` has a live page (webview or iframe entry). Safe to call repeatedly. */
 export function ensurePage(tab: Tab): Promise<void> {
+  const close = closing.get(tab.id);
+  if (close) return close.then(() => { const fresh = tabs.value.tabs.find((t) => t.id === tab.id); return fresh ? ensurePage(fresh) : undefined; });
   if (isInternal(tab.url) || !isWebUrl(tab.url) || tab.sleeping || tab.snoozedUntil) return Promise.resolve();
   // The organization's policy decides before any page is opened (a new tab, a restored one, a pop-up): a blocked tab gets a card, not a page.
   if (enforceTab(tab)) { if (pages.value[tab.id]?.wvId || iframeSrc.value[tab.id]) void closePage(tab.id); return Promise.resolve(); }
@@ -220,7 +293,7 @@ export function ensurePage(tab: Tab): Promise<void> {
     // A navigation that ran while we waited for ownership has already placed (and maybe loaded) the page.
     if (held(tab.id)) return;
     const target = targetFor(tab);
-    const ask = needsAsk(target, siteOf(tab.url), settings.value.askBeforeEngineSwitch, declinedFor(tab.id));
+    const ask = needsAsk(target, siteOf(tab.url), settings.value.askBeforeEngineSwitch && !acceptedSite(tab.id, siteOf(tab.url)), declinedFor(tab.id));
     if (ask) {
       // A site rule sends this tab to another engine: wait for the person before opening anything.
       const had = pages.value[tab.id]?.askEngine;
@@ -241,27 +314,50 @@ export function ensurePage(tab: Tab): Promise<void> {
 
 const GRANT_HINT = "Mini hasn't allowed the Browser to show web pages. Open Settings, then Apps, then Browser, and allow “Show web pages”.";
 
-async function createNative(tab: Tab, target: Target = targetFor(tab)) {
+async function createNative(tab: Tab, target: Target = targetFor(tab), replacing?: PageInfo): Promise<boolean> {
+  const epoch = pageEpoch.get(tab.id) ?? 0;
   const off = target.kind === "offscreen";
   let b = off ? (measureBox() ?? lastLocal) : ((await measure()) ?? lastBounds);
   // A hidden view (agent work with no window open) measures ~0: give the page a normal-sized viewport.
   if (b.w < 200 || b.h < 200) b = { x: 0, y: 0, w: 1000, h: 700 };
   // An engine that is a program Mini has to start can take a while the first time: say so, instead of an empty page.
   if (off) setPage(tab.id, { starting: shortName(engineById(target.id)), failed: undefined, failedEngine: undefined });
+  wv.onEvent(onEvent);
+  pendingCreates++;
   try {
     const made = await wv.create({ url: tab.url, bounds: b, private: tab.private, agent: tab.agent, engine: target.id, scale: off ? dpr() : undefined, thirdPartyCookies: cookiePolicy() });
     const { id } = made;
+    if ((pageEpoch.get(tab.id) ?? 0) !== epoch || !tabs.value.tabs.some((t) => t.id === tab.id && !t.sleeping && !t.snoozedUntil)) {
+      await wv.close(id).catch(() => {}); return false;
+    }
+    if (replacing?.wvId) {
+      const owner = (await readOwners())[tab.id];
+      if (owner && owner.instance !== viewInstance()) { await wv.close(id).catch(() => {}); detachPage(tab.id); return false; }
+      wvToTab.delete(replacing.wvId); sentBounds.delete(replacing.wvId); sentVis.delete(replacing.wvId); closeSurface(replacing.wvId);
+      await wv.close(replacing.wvId).catch(() => {});
+      dropTabPrompts(tab.id);
+      for (const hook of closedHooks) { try { hook(tab.id, replacing.wvId); } catch { /* cleanup */ } }
+    }
+    loads.resetHost(tab.id);
+    loads.begin(tab.id);
+    const { [tab.id]: _src, ...src } = iframeSrc.value; iframeSrc.value = src;
     // The host may say how it made the page; believe it over our guess.
     const offscreen = made.kind === "offscreen" || made.offscreen === true || (made.kind !== "native" && off);
     if (!offscreen) mode.value = "native";
     wvToTab.set(id, tab.id);
     sentBounds.set(id, boundsKey(b, offscreen ? dpr() : undefined));
-    setPage(tab.id, { wvId: id, loading: true, loadStart: Date.now(), failed: undefined, failedEngine: undefined, starting: undefined, adapter: offscreen ? "offscreen" : "native", engine: made.engine ?? target.id });
+    setPage(tab.id, { wvId: id, loading: made.loading ?? true, canBack: made.canGoBack, canForward: made.canGoForward, elsewhere: false, askEngine: undefined, loadStart: Date.now(), failed: undefined, failedEngine: undefined, starting: undefined, adapter: offscreen ? "offscreen" : "native", engine: made.engine ?? target.id });
     if (offscreen) { openSurface(id, tab.id); startFrames(); lastLocal = b; } else lastBounds = b;
-    wv.onEvent(onEvent);
+    loads.accepts(tab.id, made.loadVersion);
+    for (const event of earlyEvents.get(id) ?? []) onEvent(event);
+    earlyEvents.delete(id);
+    if (made.loading === false && pages.value[tab.id]?.loading === false) restorePageScroll(tab.id);
+    void publishOwner(tab.id).catch(() => {});
     if (tab.zoom && tab.zoom !== 1) void wv.zoom(id, tab.zoom).catch(() => {});
     scheduleSync();
+    return true;
   } catch (e) {
+    if (replacing) { setPage(tab.id, { starting: undefined }); throw e; }
     const code = (e as MiniApiError).code;
     // Only a host that is not a desktop switches to the iframe fallback. In the desktop window a refusal is an error to show.
     if (mode.value === "unknown" && code === "unsupported_role") {
@@ -280,6 +376,10 @@ async function createNative(tab: Tab, target: Target = targetFor(tab)) {
         starting: undefined, loading: false,
       });
     }
+    return false;
+  } finally {
+    pendingCreates--;
+    if (!pendingCreates) earlyEvents.clear();
   }
 }
 
@@ -287,6 +387,7 @@ async function createNative(tab: Tab, target: Target = targetFor(tab)) {
 export async function useBuiltIn(tabId: string) {
   const t = tabs.value.tabs.find((x) => x.id === tabId);
   if (!t) return;
+  if (held(tabId)) { await reopenTab(tabId, { engine: "system" }); return; }
   setPage(tabId, { failed: undefined, failedEngine: undefined, starting: undefined });
   await dispatch({ type: "update", id: tabId, patch: { engine: "system" } });
   const fresh = tabs.value.tabs.find((x) => x.id === tabId);
@@ -305,13 +406,26 @@ const closedHooks = new Set<(tabId: string, wvId?: string) => void>();
 /** Run `fn` whenever a tab's page is closed (to drop what was remembered about it). */
 export const onPageClosed = (fn: (tabId: string, wvId?: string) => void) => { closedHooks.add(fn); };
 
-export async function closePage(tabId: string, opts: { keepClaim?: boolean } = {}) {
+export function closePage(tabId: string, opts: { keepClaim?: boolean } = {}): Promise<void> {
+  const existing = closing.get(tabId);
+  if (existing) return existing;
+  const task = closeOwnedPage(tabId, opts).finally(() => closing.delete(tabId));
+  closing.set(tabId, task); return task;
+}
+async function closeOwnedPage(tabId: string, opts: { keepClaim?: boolean }) {
+  pageEpoch.set(tabId, (pageEpoch.get(tabId) ?? 0) + 1);
+  inspectedTabs.delete(tabId);
   const info = pages.value[tabId];
+  if (info?.wvId) {
+    const owner = (await readOwners())[tabId];
+    if (owner?.wvId === info.wvId && owner.instance !== viewInstance()) { detachPage(tabId); return; }
+  }
   for (const f of closedHooks) { try { f(tabId, info?.wvId); } catch { /* a hook must not stop a close */ } }
   if (info?.wvId) { wvToTab.delete(info.wvId); sentBounds.delete(info.wvId); sentVis.delete(info.wvId); closeSurface(info.wvId); await wv.close(info.wvId).catch(() => {}); }
   const { [tabId]: _p, ...rest } = pages.value; pages.value = rest;
   const { [tabId]: _s, ...rest2 } = iframeSrc.value; iframeSrc.value = rest2;
-  loadWaiters.delete(tabId);
+  loads.drop(tabId);
+  scrollRestore.delete(tabId);
   forgetTab(tabId);
   forgetNotes(tabId);
   dropTabPrompts(tabId);
@@ -336,12 +450,13 @@ async function sync() {
       syncAgain = false;
       const act = activeTab.value;
       // Popups the Browser draws over the page do not hide it: the shell swaps it for a snapshot (see shell.ts `occlude`).
-      const showActive = visible.value && !cover.value && !!act && !isInternal(act.url) && !pages.value[act.id]?.failed;
+      const showActive = visible.value && !cover.value && !!act && !isInternal(act.url) && !pages.value[act.id]?.failed && !pages.value[act.id]?.askEngine;
       for (const [tabId, info] of Object.entries(pages.value)) {
         if (!info.wvId) continue;
         const want = showActive && tabId === act!.id;
         if (want) {
           await place(info.wvId, boundsOf(info), scaleOf(info));
+          if (pages.value[tabId]?.wvId !== info.wvId) continue;
           if (sentVis.get(info.wvId) !== true) { sentVis.set(info.wvId, true); await wv.show(info.wvId).catch(() => { sentVis.delete(info.wvId!); }); }
         } else if (sentVis.get(info.wvId) !== false) { sentVis.set(info.wvId, false); await wv.hide(info.wvId).catch(() => { sentVis.delete(info.wvId!); }); }
       }
@@ -381,6 +496,10 @@ export function startPageEffects() {
       });
     }),
     effect(() => { void [activeTab.value?.id, activeTab.value?.url, visible.value, cover.value, pages.value, mode.value]; scheduleSync(); scheduleBounds(); }),
+    effect(() => {
+      const live = Object.entries(pages.value).filter(([, p]) => p.wvId); void audible.value;
+      untracked(() => { for (const [id] of live) void publishOwner(id).catch(() => {}); });
+    }),
     effect(() => {
       // Pages of tabs that were closed (here or from the sidebar) or snoozed go away.
       const live = new Set(tabs.value.tabs.filter((t) => !t.snoozedUntil).map((t) => t.id));
@@ -424,12 +543,13 @@ export async function navigate(tabId: string, url: string, opts: { record?: bool
     return;
   }
   const info = pages.value[tabId];
-  // A site rule names another engine than the one this page runs in: open the address there (asking first when the person wants that).
-  if (info?.wvId && info.engine) {
-    const target = targetFor(t);
-    if (target.why === "site" && target.id && target.id !== info.engine) { await closePage(tabId); await ensurePage(t); return; }
+  if (await followEngineRule(t)) return;
+  if (info?.wvId) {
+    setPage(tabId, { loading: true, loadStart: Date.now() });
+    const version = loads.begin(tabId);
+    try { const result = await wv.navigate(info.wvId, url); reconcileNavigation(tabId, info.wvId, version, result); }
+    catch (e) { if (loads.loadVersion.get(tabId) === version) setPage(tabId, { loading: false }); throw e; }
   }
-  if (info?.wvId) { setPage(tabId, { loading: true, loadStart: Date.now() }); await wv.navigate(info.wvId, url); }
   else await ensurePage(t);
 }
 
@@ -454,11 +574,11 @@ export async function applyStorePolicy(policy: "allow" | "block" = cookiePolicy(
 export const resetStorePolicy = () => { appliedPolicy = null; };
 
 /** Open the engine's web inspector for the tab's page. Throws a plain sentence when this engine cannot. */
-export async function inspectTab(tabId: string): Promise<void> {
+export async function inspectTab(tabId: string, opts: InspectOptions = {}): Promise<void> {
   const id = pages.value[tabId]?.wvId;
   if (!id) throw new MiniApiError("unsupported_role", "Inspect needs a page open in the Mini desktop app.");
   const reasonOf = (e: unknown) => String((e as { detail?: { reason?: unknown } })?.detail?.reason ?? "");
-  try { await wv.inspect(id); }
+  try { await wv.inspect(id, opts); inspectedTabs.add(tabId); }
   catch (e) {
     if (String((e as { code?: unknown }).code) === "unsupported") throw new MiniApiError("unsupported_role", "This engine has no web inspector.");
     // Developer mode is off: the shell asks "Turn on developer mode?" (never an app-drawn dialog; it respects the organization's
@@ -466,7 +586,7 @@ export async function inspectTab(tabId: string): Promise<void> {
     if (reasonOf(e) !== "developer_mode_off") throw e;
     const r = await mini.ui.askDeveloperMode();
     if (!r.enabled) throw new MiniApiError("forbidden", r.reason === "locked" ? "Your organization has turned developer mode off, so pages cannot be inspected." : "Developer mode stays off, so the page was not inspected.");
-    try { await wv.inspect(id); }
+    try { await wv.inspect(id, opts); inspectedTabs.add(tabId); }
     catch (e2) {
       if (String((e2 as { code?: unknown }).code) === "unsupported") throw new MiniApiError("unsupported_role", "This engine has no web inspector.");
       throw e2;
@@ -489,21 +609,52 @@ const readScroll = async (tabId: string, waitMs = 700): Promise<{ x: number; y: 
   } catch { return undefined; }
 };
 
-/**
- * Close this tab's page and open the same address again. `engine` sets the tab's own engine first ("Reopen in Chromium"; null
- * goes back to the usual rules). The tab itself (id, place in the list, group, sidebar entry, history) is untouched; the scroll
- * position is put back once the new page has loaded. Cookies travel with the host (CONTRACT § 3.6).
- */
-export async function reopenTab(tabId: string, opts: { engine?: string | null } = {}): Promise<void> {
+/** Create the destination before releasing the source. Failure leaves the live page intact. */
+const reopening = new Map<string, Promise<void>>();
+export function reopenTab(tabId: string, opts: { engine?: string | null } = {}): Promise<void> {
+  const previous = reopening.get(tabId) ?? Promise.resolve();
+  const next = previous.catch(() => {}).then(() => replacePage(tabId, opts));
+  reopening.set(tabId, next);
+  void next.finally(() => { if (reopening.get(tabId) === next) reopening.delete(tabId); }).catch(() => {});
+  return next;
+}
+async function replacePage(tabId: string, opts: { engine?: string | null }) {
+  await creating.get(tabId);
   const tab = tabs.value.tabs.find((t) => t.id === tabId);
   if (!tab) return;
-  const live = held(tabId) || !!pages.value[tabId]?.askEngine;
-  const scroll = pages.value[tabId]?.wvId ? await readScroll(tabId) : undefined;
+  const original = pages.value[tabId];
+  const destination = { ...tab, ...(opts.engine !== undefined ? { engine: opts.engine } : {}) };
+  const target = targetFor(destination);
+  if (original?.wvId && !tab.sleeping && !tab.snoozedUntil) {
+    const scroll = await readScroll(tabId);
+    const fromEngine = original.engine ?? currentEngine.value;
+    try {
+      if (!tab.private && fromEngine && target.id && fromEngine !== target.id) await wv.syncCookies(fromEngine, target.id, tab.agent ? "agent" : "personal").catch(() => {});
+      if (pages.value[tabId]?.wvId !== original.wvId) return;
+      if (scroll) scrollRestore.set(tabId, scroll);
+      const made = await createNative(destination, target, original);
+      if (!made) return;
+      if (opts.engine !== undefined) await dispatch({ type: "update", id: tabId, patch: { engine: opts.engine } });
+    } catch (e) {
+      scrollRestore.delete(tabId);
+      quietToast(engineFailureText(e, target.info), { label: "Retry", run: () => { void reopenTab(tabId, opts); } });
+    }
+    return;
+  }
   if (opts.engine !== undefined) await dispatch({ type: "update", id: tabId, patch: { engine: opts.engine } });
-  await closePage(tabId);
-  if (scroll) scrollRestore.set(tabId, scroll);
-  const fresh = tabs.value.tabs.find((t) => t.id === tabId);
-  if (live && fresh && !fresh.sleeping && !fresh.snoozedUntil) await ensurePage(fresh);
+  if (iframeSrc.value[tabId]) { const { [tabId]: _old, ...rest } = iframeSrc.value; iframeSrc.value = rest; }
+  setPage(tabId, { askEngine: undefined, failed: undefined });
+  await ensurePage(destination);
+}
+
+async function followEngineRule(tab: Tab): Promise<boolean> {
+  const info = pages.value[tab.id];
+  const target = targetFor(tab);
+  if (!info?.wvId || !target.id || target.id === info.engine || tab.engine) return false;
+  const ask = needsAsk(target, siteOf(tab.url), settings.value.askBeforeEngineSwitch && !acceptedSite(tab.id, siteOf(tab.url)), declinedFor(tab.id));
+  if (ask) setPage(tab.id, { askEngine: ask });
+  else await reopenTab(tab.id);
+  return true;
 }
 
 /**
@@ -531,10 +682,10 @@ export async function reopenAll(to: string | undefined): Promise<number> {
 export async function acceptEngine(tabId: string) {
   const ask = pages.value[tabId]?.askEngine;
   if (!ask) return;
-  await dispatch({ type: "update", id: tabId, patch: { engine: ask.engine } });
+  acceptSite(tabId, ask.host);
   setPage(tabId, { askEngine: undefined });
   const t = tabs.value.tabs.find((x) => x.id === tabId);
-  if (t) await ensurePage(t);
+  if (t) { if (held(tabId)) await reopenTab(tabId); else await ensurePage(t); }
 }
 
 /** The person answered "Open here": keep the tab in the usual engine, and do not ask again for this site in this tab. */
@@ -544,7 +695,7 @@ export async function declineEngine(tabId: string) {
   decline(tabId, ask.host);
   setPage(tabId, { askEngine: undefined });
   const t = tabs.value.tabs.find((x) => x.id === tabId);
-  if (t) await ensurePage(t);
+  if (t) { if (held(tabId)) await navigate(tabId, t.url); else await ensurePage(t); }
 }
 
 /** The engine this tab's page runs in, or the one it would open in when it has no page yet. */
@@ -559,11 +710,21 @@ export const engineInfoOfTab = (tabId: string) => engineById(engineOfTab(tabId))
 const frame = (tabId: string) => frames.get(tabId);
 const sameOrigin = (tabId: string): Window | null => { try { const w = frame(tabId)?.contentWindow; if (w && w.document) return w; } catch { /* cross-origin */ } return null; };
 
+function reconcileNavigation(tabId: string, id: string, version: number, result?: NavigationResult) {
+  if (!result || pages.value[tabId]?.wvId !== id || loads.loadVersion.get(tabId) !== version || !loads.accepts(tabId, result.loadVersion)) return;
+  if (typeof result.canGoBack === "boolean") setPage(tabId, { canBack: result.canGoBack });
+  if (typeof result.canGoForward === "boolean") setPage(tabId, { canForward: result.canGoForward });
+  if (result.navigated === false || result.loading === false) setPage(tabId, { loading: false });
+}
+
 export async function control(tabId: string, op: "back" | "forward" | "reload" | "stop") {
   const info = pages.value[tabId];
   if (info?.wvId) {
-    if (op === "reload" || op === "back" || op === "forward") setPage(tabId, { loading: true, loadStart: Date.now() });
-    await wv[op](info.wvId);
+    setPage(tabId, { loading: op !== "stop", loadStart: Date.now() });
+    const version = loads.begin(tabId);
+    if (op === "stop") loads.finish(tabId, false);
+    try { const result = await wv[op](info.wvId); reconcileNavigation(tabId, info.wvId, version, result); }
+    catch (e) { if (loads.loadVersion.get(tabId) === version) setPage(tabId, { loading: false }); throw e; }
     return;
   }
   const w = sameOrigin(tabId);
@@ -661,14 +822,19 @@ export function sweepPrompts(now = Date.now()) { dropExpiredPrompts(now); }
 
 function onEvent(e: WebviewEvent) {
   const tabId = wvToTab.get(e.id);
-  if (!tabId) return;
+  if (!tabId) {
+    if (pendingCreates && earlyEvents.size < 128) earlyEvents.set(e.id, [...(earlyEvents.get(e.id) ?? []).slice(-63), e]);
+    return;
+  }
+  if (["navigated", "loaded", "loading", "progress"].includes(e.event) && !loads.accepts(tabId, e.loadVersion)) return;
   const tab = tabs.value.tabs.find((t) => t.id === tabId);
   if (!tab) return;
   switch (e.event) {
     case "navigated":
+      if (e.loading === false) { fire(tabId); setPage(tabId, { loading: false }); }
       if (typeof e.canGoBack === "boolean" || typeof e.canGoForward === "boolean") setPage(tabId, { canBack: e.canGoBack, canForward: e.canGoForward });
       if (e.url && e.url !== tab.url) {
-        void dispatch({ type: "update", id: tabId, patch: { url: e.url } });
+        void dispatch({ type: "update", id: tabId, patch: { url: e.url } }).then(() => { const fresh = tabs.value.tabs.find((t) => t.id === tabId); if (fresh && !blockedTabs.value[tabId]) void followEngineRule(fresh); });
         // A redirect or a followed link can land somewhere the organization blocks: the page goes and the card takes its place.
         if (isWebUrl(e.url) && enforceTab({ id: tabId, url: e.url, agent: tab.agent })) { void closePage(tabId); dropTabPrompts(tabId); break; }
         if (isWebUrl(e.url)) noteVisit(tab, e.url);
@@ -680,14 +846,14 @@ function onEvent(e: WebviewEvent) {
       break;
     case "loading": {
       const on = e.loading ?? true;
+      if (!on) fire(tabId);
       setPage(tabId, on ? { loading: true, loadStart: pages.value[tabId]?.loading ? pages.value[tabId]?.loadStart : Date.now(), progress: undefined } : { loading: false, progress: undefined });
       break;
     }
     case "progress": if (typeof e.progress === "number") setPage(tabId, { progress: Math.max(0, Math.min(1, e.progress)) }); break;
     case "loaded": {
-      setPage(tabId, { loading: false, progress: undefined }); fire(tabId); afterLoad(tabId);
-      const back = scrollRestore.get(tabId);
-      if (back) { scrollRestore.delete(tabId); void evalIn(tabId, `window.scrollTo(${back.x}, ${back.y})`).catch(() => {}); }
+      fire(tabId); setPage(tabId, { loading: false, progress: undefined }); afterLoad(tabId);
+      restorePageScroll(tabId);
       break;
     }
     case "cursor": setCursor(e.id, e.cursor); break;
@@ -728,7 +894,8 @@ function onEvent(e: WebviewEvent) {
       wvToTab.delete(e.id);
       sentBounds.delete(e.id); sentVis.delete(e.id);
       const { wvId: _w, ...rest } = pages.value[tabId] ?? { loading: false };
-      pages.value = { ...pages.value, [tabId]: { ...rest, loading: false } };
+      loads.drop(tabId);
+      pages.value = { ...pages.value, [tabId]: { ...rest, loading: false, failed: e.error || e.reason || "The page closed unexpectedly. Try again or open it in Built-in.", failedEngine: rest.engine } };
       break;
     }
   }
@@ -757,6 +924,7 @@ function autoAnswer(p: Prompt, tab: Tab): boolean {
 /** iframe load (preview mode) */
 export function onFrameLoad(tabId: string) {
   const tab = tabs.value.tabs.find((t) => t.id === tabId);
+  fire(tabId);
   setPage(tabId, { loading: false });
   let title = "";
   try { title = frame(tabId)?.contentDocument?.title ?? ""; } catch { /* cross-origin */ }
@@ -768,7 +936,12 @@ export function onFrameLoad(tabId: string) {
   fire(tabId);
 }
 
-function fire(tabId: string) { loadWaiters.get(tabId)?.forEach((f) => f()); loadWaiters.delete(tabId); }
+function restorePageScroll(tabId: string) {
+  const back = scrollRestore.get(tabId);
+  if (back) { scrollRestore.delete(tabId); void evalIn(tabId, `window.scrollTo(${back.x}, ${back.y})`).catch(() => {}); }
+}
+
+function fire(tabId: string) { loads.finish(tabId); }
 
 /**
  * After an action that may start a navigation (click, submit): wait `graceMs` for loading to begin; if it does,
@@ -796,12 +969,7 @@ export function settled(tabId: string, graceMs = 600, timeoutMs = 15000): Promis
 export function waitLoaded(tabId: string, timeoutMs = 15000): Promise<boolean> {
   const idle = () => { const i = pages.value[tabId]; return !!i && !i.loading && (!!i.wvId || !!iframeSrc.value[tabId]); };
   if (idle()) return Promise.resolve(true);
-  return new Promise((resolve) => {
-    const t = setTimeout(() => { resolve(false); }, timeoutMs);
-    const set = loadWaiters.get(tabId) ?? new Set();
-    set.add(() => { clearTimeout(t); resolve(true); });
-    loadWaiters.set(tabId, set);
-  });
+  return loads.wait(tabId, false, timeoutMs);
 }
 
 /**
@@ -809,16 +977,7 @@ export function waitLoaded(tabId: string, timeoutMs = 15000): Promise<boolean> {
  * False after timeoutMs, or when `abort()` turns true (the person took over). Never rejects.
  */
 export function waitNextLoad(tabId: string, timeoutMs: number, abort: () => boolean = () => false): Promise<boolean> {
-  return new Promise((resolve) => {
-    let done = false;
-    const finish = (v: boolean) => { if (done) return; done = true; clearTimeout(t); clearInterval(poll); loadWaiters.get(tabId)?.delete(cb); resolve(v); };
-    const cb = () => finish(true);
-    const t = setTimeout(() => finish(false), timeoutMs);
-    const poll = setInterval(() => { if (abort()) finish(false); }, 250);
-    const set = loadWaiters.get(tabId) ?? new Set();
-    set.add(cb);
-    loadWaiters.set(tabId, set);
-  });
+  return loads.wait(tabId, true, timeoutMs, abort);
 }
 
 export const isNative = () => mode.value === "native";

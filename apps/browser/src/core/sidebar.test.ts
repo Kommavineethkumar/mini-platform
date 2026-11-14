@@ -233,3 +233,14 @@ describe("pause, hand back and inspect from the sidebar", () => {
     expect(back.tabs[0]).toMatchObject({ control: "agent", paused: undefined });
   });
 });
+
+it("publishes the other pane's engine, owner, loading and audio summary", () => {
+  const state = open(emptyTabs(), "a");
+  const entry = buildEntries(state, {
+    now: 1000, loading: new Set(), audible: new Set(),
+    owners: { a: { instance: "pane-a", engine: "chromium", loading: true, audible: true } },
+    engines: { current: "system", engines: [{ id: "chromium", family: "chromium", label: "Chromium", builtIn: false, installed: true, downloaded: true, available: true }], rules: {}, effective: () => "system" },
+  })[0];
+  expect(entry).toMatchObject({ ownerInstance: "pane-a", badge: "Chromium", state: { loading: true, audible: true } });
+  expect(entry.actions?.map((a) => a.id)).toEqual(expect.arrayContaining(["splitTab", "windowTab"]));
+});

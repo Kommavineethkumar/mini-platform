@@ -2,7 +2,8 @@
 // storage.kv, but a page can be placed only once: the view that claimed it keeps it, the other shows a "open
 // elsewhere" card until the person moves it. Pure functions over the kv value; the heartbeat lives in pages.ts.
 
-export type Owners = Record<string, { instance: string; at: number }>;
+export interface Owner { instance: string; at: number; wvId?: string; engine?: string; adapter?: "native" | "offscreen"; loading?: boolean; audible?: boolean }
+export type Owners = Record<string, Owner>;
 /** A holder that has not refreshed for this long is presumed gone (closed, crashed). */
 export const OWNER_TTL = 8000;
 
@@ -20,7 +21,7 @@ export const canPlace = (o: Owners, tabId: string, instance: string, now: number
   return !e || e.instance === instance;
 };
 
-export const claim = (o: Owners, tabId: string, instance: string, now: number): Owners => ({ ...o, [tabId]: { instance, at: now } });
+export const claim = (o: Owners, tabId: string, instance: string, now: number): Owners => ({ ...o, [tabId]: { ...o[tabId], instance, at: now } });
 
 /** Refresh every tab this instance holds; forget stale holders and tabs that no longer exist. */
 export function heartbeat(o: Owners, held: string[], instance: string, now: number, existing?: ReadonlySet<string>): Owners {
@@ -33,7 +34,7 @@ export function heartbeat(o: Owners, held: string[], instance: string, now: numb
   for (const id of held) {
     // someone else claimed it since: leave their claim, the caller sees `lost`
     const other = next[id];
-    if (!other) next[id] = { instance, at: now };
+    if (!other) next[id] = { ...o[id], instance, at: now };
   }
   return next;
 }

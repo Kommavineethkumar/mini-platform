@@ -9,6 +9,7 @@ const wv = {
   create: vi.fn(async (_a: any) => ({ id: `wv${++n}` })),
   navigate: vi.fn(async () => ({})), setBounds: vi.fn(async () => ({})), show: vi.fn(async () => ({})), hide: vi.fn(async () => ({})),
   back: vi.fn(async () => ({})), forward: vi.fn(async () => ({})), reload: vi.fn(async () => ({})), stop: vi.fn(async () => ({})),
+  syncCookies: vi.fn(async () => ({})), adopt: vi.fn(async (): Promise<any> => ({ adopted: false })),
   close: vi.fn(async () => ({})), zoom: vi.fn(async () => ({})), find: vi.fn(async () => ({ found: true })),
   eval: vi.fn(async (_id: string, _s: string): Promise<any> => ({})),
   capture: vi.fn(), list: vi.fn(),
@@ -418,5 +419,75 @@ describe("pop-ups, downloads, prompts", () => {
     wv.find.mockResolvedValueOnce({ found: true, count: 7, index: 3 } as any);
     expect(await P.findIn("a", "x")).toEqual({ found: true, count: 7, index: 3 });
     expect(wv.eval).not.toHaveBeenCalled();
+  });
+});
+
+describe("live tab adoption", () => {
+  it("adopts a live webview with no close or create", async () => {
+    const { KV } = await import("./core/types");
+    await open("a", "https://a.example/", { activate: false });
+    store.set(KV.owners, { a: { instance: "other", at: Date.now(), wvId: "live-page", engine: "system", adapter: "native", loading: false } });
+    wv.adopt.mockResolvedValueOnce({ adopted: true });
+    wv.close.mockClear(); wv.create.mockClear();
+    await P.takePage("a");
+    expect(wv.adopt).toHaveBeenCalledWith("live-page");
+    expect(wv.create).not.toHaveBeenCalled(); expect(wv.close).not.toHaveBeenCalled();
+    expect(P.pages.value.a).toMatchObject({ wvId: "live-page", elsewhere: false, engine: "system" });
+    expect(store.get(KV.owners)).toMatchObject({ a: { instance: "i1", wvId: "live-page" } });
+  });
+  it("tries adoption before falling back to creation on an older host", async () => {
+    const { KV } = await import("./core/types");
+    await open("a", "https://a.example/", { activate: false });
+    store.set(KV.owners, { a: { instance: "other", at: Date.now(), wvId: "old-page", engine: "system" } });
+    wv.adopt.mockRejectedValueOnce(new Error("unsupported"));
+    wv.create.mockClear();
+    await P.takePage("a");
+    expect(wv.adopt.mock.invocationCallOrder.at(-1)).toBeLessThan(wv.create.mock.invocationCallOrder[0]!);
+    expect(P.pages.value.a!.wvId).not.toBe("old-page");
+  });
+  it("detaches an adopted page at the old owner without closing it", async () => {
+    const { KV } = await import("./core/types");
+    await open("a", "https://a.example/"); await P.ensurePage(S.tabs.value.tabs[0]!);
+    const id = P.pages.value.a!.wvId;
+    store.set(KV.owners, { a: { instance: "other", at: Date.now(), wvId: id, engine: "system" } });
+    wv.close.mockClear();
+    await P.ownershipBeat();
+    expect(wv.close).not.toHaveBeenCalled();
+    expect(P.pages.value.a).toMatchObject({ elsewhere: true, wvId: undefined });
+  });
+});
+
+describe("authoritative navigation", () => {
+  it("replays completion delivered before create returns", async () => {
+    wv.create.mockImplementationOnce(async () => {
+      handler!({ id: "early", event: "loaded" }); return { id: "early" };
+    });
+    await open("a", "https://a.example/"); await P.ensurePage(S.tabs.value.tabs[0]!);
+    expect(P.pages.value.a).toMatchObject({ wvId: "early", loading: false });
+  });
+  it("clears loading when Back cannot navigate and on Stop", async () => {
+    await open("a", "https://a.example/"); await P.ensurePage(S.tabs.value.tabs[0]!);
+    wv.back.mockResolvedValueOnce({ navigated: false, canGoBack: false });
+    await P.control("a", "back");
+    expect(P.pages.value.a).toMatchObject({ loading: false, canBack: false });
+    handler!({ id: P.pages.value.a!.wvId, event: "loading", loading: true });
+    const stopping = P.control("a", "stop");
+    expect(P.pages.value.a?.loading).toBe(false); await stopping;
+  });
+  it("clears loading on BFCache and ignores stale load completions", async () => {
+    await open("a", "https://a.example/"); await P.ensurePage(S.tabs.value.tabs[0]!);
+    const id = P.pages.value.a!.wvId;
+    handler!({ id, event: "loading", loading: true, loadVersion: 5 });
+    handler!({ id, event: "loaded", loadVersion: 4 });
+    expect(P.pages.value.a?.loading).toBe(true);
+    handler!({ id, event: "navigated", loading: false, loadVersion: 5, canGoForward: true });
+    expect(P.pages.value.a).toMatchObject({ loading: false, canForward: true });
+  });
+  it("surfaces a crashed page with its engine for recovery", async () => {
+    await open("a", "https://a.example/"); await P.ensurePage(S.tabs.value.tabs[0]!);
+    handler!({ id: P.pages.value.a!.wvId, event: "closed", reason: "Renderer crashed" });
+    expect(P.pages.value.a).toMatchObject({ failed: "Renderer crashed", loading: false });
+    expect(P.pages.value.a?.wvId).toBeUndefined();
+    await P.retryPage("a"); expect(P.pages.value.a?.wvId).toBeTruthy();
   });
 });

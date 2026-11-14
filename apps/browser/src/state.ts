@@ -226,7 +226,8 @@ export async function boot(opts: { wipePrivate: boolean }) {
     try { await mini.kv.delete(KV.private); } catch { /* nothing stored */ }
   }
   const shared = (await mini.kv.get<TabsState>(KV.tabs)) ?? emptyTabs();
-  const all = shared.tabs.filter((t) => !t.private);
+  const priv = opts.wipePrivate ? null : await mini.kv.get<PrivateState>(KV.private);
+  const all = [...shared.tabs.filter((t) => !t.private), ...(priv?.tabs ?? []).filter((t) => t.private)];
   const wanted = viewParams().tabId as string | undefined;
   const focus = await mini.kv.get<{ tabId?: string }>(KV.focus);
   const active = [wanted, shared.activeId, focus?.tabId].find((id) => id && all.some((t) => t.id === id)) ?? null;

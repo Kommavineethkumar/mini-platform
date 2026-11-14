@@ -1,35 +1,53 @@
 // Pages of off-screen engines (Chromium pack): a canvas the host's frames are painted on, plus a hidden textarea that takes the
 // keyboard, IME and paste. One per tab, kept mounted so switching tabs shows the last frame at once.
 import { useEffect, useRef } from "preact/hooks";
-import { attachCanvas, bindInput, surfaceOf } from "../engines/offscreen";
+import { attachCanvas, bindInput, focusSurface, surfaceOf } from "../engines/offscreen";
+import { toPage } from "../engines/input";
+import { wv, type HitTest } from "../webview";
+import type { PageMenu } from "./PageContextMenu";
 import { pages } from "../pages";
 import { tabs } from "../state";
 import { titleOf } from "./common";
 
-export function OffscreenPages({ shownId }: { shownId: string | null }) {
+export function OffscreenPages({ shownId, interactive = true, onContextMenu }: { shownId: string | null; interactive?: boolean; onContextMenu?(menu: PageMenu): void }) {
   const live = tabs.value.tabs.filter((t) => pages.value[t.id]?.adapter === "offscreen" && pages.value[t.id]?.wvId && !t.sleeping && !t.snoozedUntil);
   return (
     <>
-      {live.map((t) => <OffscreenPage key={`${t.id}:${pages.value[t.id]!.wvId}`} wvId={pages.value[t.id]!.wvId!} label={titleOf(t)} shown={t.id === shownId} />)}
+      {live.map((t) => <OffscreenPage key={`${t.id}:${pages.value[t.id]!.wvId}`} wvId={pages.value[t.id]!.wvId!} label={titleOf(t)} shown={t.id === shownId} tabId={t.id} interactive={interactive && (!t.agent || t.control === "person")} onContextMenu={onContextMenu} />)}
     </>
   );
 }
 
-function OffscreenPage({ wvId, label, shown }: { wvId: string; label: string; shown: boolean }) {
+function OffscreenPage({ wvId, tabId, label, shown, interactive, onContextMenu }: { wvId: string; tabId: string; label: string; shown: boolean; interactive: boolean; onContextMenu?(menu: PageMenu): void }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const ta = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     const s = surfaceOf(wvId);
     if (!s || !canvas.current || !ta.current) return;
     attachCanvas(wvId, canvas.current);
-    const b = bindInput(s, canvas.current, ta.current);
+    const b = bindInput(s, canvas.current, ta.current, interactive && shown);
     return () => { b.unbind(); attachCanvas(wvId, null); };
-  }, [wvId]);
+  }, [wvId, interactive, shown]);
+  useEffect(() => { if (shown && interactive) focusSurface(wvId); }, [wvId, shown, interactive]);
+  const contextSequence = useRef(0);
+  useEffect(() => () => { contextSequence.current++; }, [wvId, shown, interactive]);
+  const contextMenu = async (e: MouseEvent) => {
+    e.preventDefault();
+    if (!shown || !interactive || !canvas.current || !onContextMenu) return;
+    const sequence = ++contextSequence.current;
+    const rect = canvas.current.getBoundingClientRect();
+    const viewport = surfaceOf(wvId)?.viewport;
+    const point = toPage(e.clientX, e.clientY, rect, viewport?.width && viewport.height ? viewport : { width: rect.width, height: rect.height });
+    let timer: ReturnType<typeof setTimeout>;
+    const hit = await Promise.race([wv.hitTest(wvId, point.x, point.y).catch((): HitTest => ({})), new Promise<HitTest>((resolve) => { timer = setTimeout(() => resolve({}), 250); })]);
+    clearTimeout(timer!);
+    if (sequence === contextSequence.current) onContextMenu({ tabId, x: e.clientX, y: e.clientY, pageX: point.x, pageY: point.y, hit });
+  };
   return (
     <div class="eng-surface" data-wv={wvId} style={{ display: shown ? "block" : "none" }}>
       {/* The page is a picture here: say what it is, and that the keyboard goes to it once clicked. */}
-      <canvas ref={canvas} class="eng-canvas" role="img" aria-label={`Page: ${label}. Click it to type into the page.`} data-testid="page" />
-      <textarea ref={ta} class="eng-ime" aria-label="Keyboard input for the page" autocomplete="off" autocapitalize="off" spellcheck={false} tabIndex={-1} />
+      <canvas ref={canvas} class="eng-canvas" role="img" aria-label={`Page: ${label}. Click it to type into the page.`} data-testid="page" onContextMenu={contextMenu} />
+      <textarea ref={ta} class="eng-ime" aria-label="Keyboard input for the page" autocomplete="off" autocapitalize="off" spellcheck={false} tabIndex={-1} disabled={!interactive || !shown} />
     </div>
   );
 }
