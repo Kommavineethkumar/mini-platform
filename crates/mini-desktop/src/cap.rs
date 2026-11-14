@@ -15,6 +15,9 @@ use std::time::Duration;
 #[derive(Debug)]
 pub enum NativeCmd {
     Create { id: String, app_id: String, view_instance: String, window: String, url: String, bounds: Bounds, store: Store, visible: bool, third_party: Option<CookiePolicy> },
+    Adopt { id: String, app_id: String, view_instance: String },
+    /// Recheck ownership on the UI thread, after any earlier queued adoption has completed.
+    Owned { id: String, app_id: String, view_instance: String, command: Box<NativeCmd> },
     Navigate { id: String, url: String },
     SetBounds { id: String, bounds: Bounds },
     SetVisible { id: String, visible: bool },
@@ -41,9 +44,10 @@ pub enum NativeCmd {
     /// Answer a pending dialog, permission, auth or file chooser prompt. Replies `{}` (`{picked}` for a file chooser).
     Answer(Answer),
     /// Open the engine's web inspector for the page.
-    Inspect { id: String },
+    Inspect { id: String, mode: Option<String> },
     /// Show the Chromium engine's inspector page (already validated) in its own window.
-    OpenInspectorWindow { url: String, title: String },
+    OpenInspectorWindow { url: String, title: String, page_id: Option<String>, origin_window: Option<String> },
+    CloseInspectorPage { page_id: String },
     /// Developer mode changed: the shell and page views allow (or stop allowing) their own inspector.
     SetDeveloperMode { enabled: bool },
     /// `holdPrompt`: keep a pending prompt of the page alive past its backstop.
@@ -56,6 +60,19 @@ pub enum NativeCmd {
     CookiesExport { store: Store },
     /// `{imported, skipped}`. The cookies are already validated; the engine may still refuse some.
     CookiesImport { store: Store, cookies: Vec<crate::cookies::Cookie> },
+}
+
+impl NativeCmd {
+    /// Must be called in the same UI-thread turn that executes the command (adoption is also a UI command).
+    pub(crate) fn check_owner(self, registry: &Registry) -> MiniResult<Self> {
+        match self {
+            Self::Owned { id, app_id, view_instance, command } => {
+                registry.owned_instance(&id, &app_id, Some(&view_instance))?;
+                Ok(*command)
+            }
+            command => Ok(command),
+        }
+    }
 }
 
 /// Runs native commands on the thread that owns the window. The reply carries the op result.
@@ -107,8 +124,8 @@ impl Core {
             (_, Op::CookiesExport { .. } | Op::CookiesImport { .. }) => Err(MiniError::forbidden("Cookies are carried between engines by Mini itself; apps cannot use this.")),
             (Actor::System, Op::PickFiles { .. }) => Ok(call.app_id.clone().unwrap_or_else(|| "mini".to_string())),
             (_, Op::PickFiles { .. }) => Err(MiniError::forbidden("Mini shows file dialogs itself; apps cannot call this.")),
-            (Actor::System, Op::DevtoolsWindow { .. } | Op::DevtoolsMode { .. }) => Ok(call.app_id.clone().unwrap_or_else(|| "mini".to_string())),
-            (_, Op::DevtoolsWindow { .. } | Op::DevtoolsMode { .. }) => Err(MiniError::forbidden("Mini opens its own inspector windows; apps cannot call this.")),
+            (Actor::System, Op::DevtoolsWindow { .. } | Op::DevtoolsClose { .. } | Op::DevtoolsMode { .. }) => Ok(call.app_id.clone().unwrap_or_else(|| "mini".to_string())),
+            (_, Op::DevtoolsWindow { .. } | Op::DevtoolsClose { .. } | Op::DevtoolsMode { .. }) => Err(MiniError::forbidden("Mini opens its own inspector windows; apps cannot call this.")),
             (Actor::System, _) => Err(MiniError::forbidden("Only apps can use webviews.")),
             _ => call.app_id.clone().ok_or_else(|| MiniError::forbidden("Only apps can use webviews.")),
         }
@@ -151,6 +168,7 @@ impl Core {
                     Entry {
                         app_id: app.clone(),
                         view_instance: view_instance.clone(),
+                        adopted: false,
                         window: window.clone(),
                         context: call.context.clone(),
                         store,
@@ -170,20 +188,24 @@ impl Core {
                     }
                 }
             }
+            Op::Adopt { id } => {
+                let instance = caller_instance(&call.args)?.ok_or_else(|| MiniError::invalid("adopt requires the caller's viewInstance."))?;
+                self.send(NativeCmd::Adopt { id, app_id: app, view_instance: instance.to_string() }, native).await
+            }
             Op::Navigate { id, url } => {
                 self.send(NativeCmd::Navigate { id, url }, native).await?;
                 Ok(json!({}))
             }
             Op::SetBounds { id, bounds } => {
-                self.send(NativeCmd::SetBounds { id, bounds }, native).await?;
+                self.send_owned(&id, &app, caller_instance(&call.args)?, NativeCmd::SetBounds { id: id.clone(), bounds }).await?;
                 Ok(json!({}))
             }
             Op::Show { id } => {
-                self.send(NativeCmd::SetVisible { id, visible: true }, native).await?;
+                self.send_owned(&id, &app, caller_instance(&call.args)?, NativeCmd::SetVisible { id: id.clone(), visible: true }).await?;
                 Ok(json!({}))
             }
             Op::Hide { id } => {
-                self.send(NativeCmd::SetVisible { id, visible: false }, native).await?;
+                self.send_owned(&id, &app, caller_instance(&call.args)?, NativeCmd::SetVisible { id: id.clone(), visible: false }).await?;
                 Ok(json!({}))
             }
             Op::Back { id } => {
@@ -203,15 +225,20 @@ impl Core {
                 Ok(json!({}))
             }
             Op::Close { id } => {
-                self.close_one(&id).await;
+                self.send_owned(&id, &app, caller_instance(&call.args)?, NativeCmd::Close { id: id.clone() }).await?;
                 Ok(json!({}))
             }
             Op::CloseAll { view_instance } => {
-                let ids = self.registry.ids_for(&app, view_instance.as_deref());
+                let instance = view_instance.as_deref().or(caller_instance(&call.args)?);
+                let ids = self.registry.ids_for(&app, instance);
+                let mut closed = 0;
                 for id in &ids {
-                    self.close_one(id).await;
+                    // Snapshot and recheck the owner in the UI queue, just like an individual close.
+                    if self.send_owned(id, &app, instance, NativeCmd::Close { id: id.clone() }).await.is_ok() {
+                        closed += 1;
+                    }
                 }
-                Ok(json!({ "closed": ids.len() }))
+                Ok(json!({ "closed": closed }))
             }
             Op::Eval { id, script: js } => self.send(NativeCmd::Eval { id, script: js }, script).await,
             Op::Find { id, text, backwards } => self.send(NativeCmd::Find { id, text, backwards }, script).await,
@@ -236,10 +263,11 @@ impl Core {
             Op::List => Ok(json!({ "webviews": self.registry.list_json(&app) })),
             Op::Capture { id, area, format, quality } => self.capture(&id, area, format, quality).await,
             Op::Auto(a) => self.auto(a).await,
-            Op::DevtoolsWindow { url, title } => {
-                self.send(NativeCmd::OpenInspectorWindow { url, title }, native).await?;
+            Op::DevtoolsWindow { url, title, page_id, origin_window } => {
+                self.send(NativeCmd::OpenInspectorWindow { url, title, page_id, origin_window }, native).await?;
                 Ok(json!({}))
             }
+            Op::DevtoolsClose { page_id } => self.send(NativeCmd::CloseInspectorPage { page_id }, native).await,
             Op::DevtoolsMode { enabled } => {
                 self.send(NativeCmd::SetDeveloperMode { enabled }, native).await?;
                 Ok(json!({}))
@@ -264,10 +292,14 @@ impl Core {
         }
     }
 
+    async fn send_owned(&self, id: &str, app: &str, instance: Option<&str>, command: NativeCmd) -> MiniResult<Value> {
+        let entry = self.registry.owned_instance(id, app, instance)?;
+        self.send(NativeCmd::Owned { id: id.to_string(), app_id: app.to_string(), view_instance: entry.view_instance, command: Box::new(command) }, self.timeouts.native).await
+    }
+
     async fn close_one(&self, id: &str) {
-        // Closing is best effort: whatever the main thread says, the page is gone from our books.
+        // Host revocation is best effort; the UI thread removes the entry when it closes the page.
         let _ = self.send(NativeCmd::Close { id: id.to_string() }, self.timeouts.native).await;
-        self.registry.remove(id);
     }
 
     /// Close every page an app owns (the app was disabled, uninstalled or lost the capability).
@@ -277,6 +309,16 @@ impl Core {
             self.close_one(id).await;
         }
         ids.len()
+    }
+}
+
+/// The host routes a frame's identity in `viewInstance`; `instance` is accepted for direct callers.
+fn caller_instance(args: &Value) -> MiniResult<Option<&str>> {
+    let value = args.get("viewInstance").or_else(|| args.get("instance"));
+    match value {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) if !s.is_empty() && s.len() <= 128 && !s.chars().any(char::is_control) => Ok(Some(s)),
+        _ => Err(MiniError::invalid("viewInstance must be 1 to 128 printable characters.")),
     }
 }
 
@@ -306,7 +348,7 @@ impl Capability for WebviewCap {
             "navigate" | "eval" | "fillCredentials" | "cookies.export" | "cookies.import" => SideEffect::External,
             // Acting on a page, and answering what a page asks for (a camera, a login), is acting on the outside world.
             "input" | "answerDialog" | "answerPermission" | "answerAuth" | "answerFileChooser" => SideEffect::External,
-            "setStorePolicy" | "devtools.window" | "devtools.mode" => SideEffect::Local,
+            "setStorePolicy" | "devtools.window" | "devtools.close" | "devtools.mode" => SideEffect::Local,
             // Reading what is on screen, and the console and network of the page, change nothing.
             _ => SideEffect::None,
         }
@@ -349,6 +391,7 @@ mod tests {
     /// Records native commands and answers like a window would.
     #[derive(Default)]
     struct Mock {
+        registry: Registry,
         seen: Mutex<Vec<String>>,
         fail_create: Mutex<bool>,
         hang: Mutex<bool>,
@@ -364,6 +407,7 @@ mod tests {
         fn run(&self, cmd: NativeCmd) -> BoxFuture<'static, MiniResult<Value>> {
             let this = self.clone();
             Box::pin(async move {
+                let cmd = cmd.check_owner(&this.registry)?;
                 let label = match &cmd {
                     NativeCmd::Create { id, app_id, view_instance, window, url, store, .. } => format!("create {id} {app_id} {view_instance} {window} {url} {store:?}"),
                     NativeCmd::Navigate { id, url } => format!("navigate {id} {url}"),
@@ -383,8 +427,11 @@ mod tests {
                     NativeCmd::Frames { id } => format!("frames {id}"),
                     NativeCmd::NativeInput { id, events } => format!("native {id} {}", events.len()),
                     NativeCmd::Answer(a) => format!("answer {} {}", a.id, a.request_id),
-                    NativeCmd::Inspect { id } => format!("inspect {id}"),
+                    NativeCmd::Inspect { id, .. } => format!("inspect {id}"),
                     NativeCmd::OpenInspectorWindow { url, .. } => format!("devtools.window {url}"),
+                    NativeCmd::Adopt { id, .. } => format!("adopt {id}"),
+                    NativeCmd::Owned { .. } => unreachable!("mock unwraps owned commands"),
+                    NativeCmd::CloseInspectorPage { page_id } => format!("devtools.close {page_id}"),
                     NativeCmd::SetDeveloperMode { enabled } => format!("devtools.mode {enabled}"),
                     NativeCmd::SetStorePolicy { store, policy } => format!("policy {store:?} {}", policy.as_str()),
                     NativeCmd::Hold { id, request_id } => format!("hold {id} {request_id}"),
@@ -398,6 +445,11 @@ mod tests {
                 }
                 match cmd {
                     NativeCmd::Create { .. } if *this.fail_create.lock().unwrap() => Err(MiniError::internal("no display")),
+                    NativeCmd::Adopt { id, app_id, view_instance } => {
+                        let window = this.registry.owned_by(&id, &app_id)?.window;
+                        this.registry.adopt(&id, &app_id, &view_instance, &window)
+                    }
+                    NativeCmd::Close { id } => { this.registry.remove(&id); Ok(json!({})) }
                     NativeCmd::Eval { .. } => Ok(json!({ "result": 42 })),
                     NativeCmd::Find { .. } => Ok(json!({ "found": true })),
                     NativeCmd::Fill { .. } => Ok(json!({ "filled": true })),
@@ -459,7 +511,7 @@ mod tests {
 
     fn setup() -> (WebviewCap, Arc<Mock>, Registry) {
         let mock = Arc::new(Mock::default());
-        let registry = Registry::new();
+        let registry = mock.registry.clone();
         let core = Core::new(registry.clone(), Arc::new(mock.clone()), Timeouts { native: Duration::from_millis(200), script: Duration::from_millis(200), settle: Duration::ZERO });
         (WebviewCap::new(core), mock, registry)
     }
@@ -756,6 +808,66 @@ mod tests {
         assert_eq!(n, json!({"closed": 1}));
         assert!(reg.is_empty());
         assert!(mock.seen().iter().filter(|s| s.starts_with("close ")).count() == 3);
+    }
+
+    #[tokio::test]
+    async fn adoption_preserves_state_and_fences_previous_instance_cleanup() {
+        let (cap, mock, reg) = setup();
+        let id = create(&cap, "a", "pane_a").await;
+        reg.set_title(&id, "Live session");
+        let queued = |command| NativeCmd::Owned { id: id.clone(), app_id: "a".into(), view_instance: "pane_a".into(), command: Box::new(command) };
+        let stale = [
+            queued(NativeCmd::Close { id: id.clone() }),
+            queued(NativeCmd::SetVisible { id: id.clone(), visible: false }),
+            queued(NativeCmd::SetBounds { id: id.clone(), bounds: Bounds { x: 0.0, y: 0.0, w: 10.0, h: 10.0 } }),
+        ];
+        let before = mock.seen().len();
+        let adopted = run(&cap, app_call("a", "adopt", json!({"id": id, "instance": "pane_b"}))).await.unwrap();
+        assert_eq!(adopted, json!({"id": id, "adopted": true, "kind": "native", "url": "https://example.com/", "title": "Live session", "loading": true}));
+        assert_eq!(&mock.seen()[before..], [format!("adopt {id}")], "adoption never creates or closes a native page");
+        for cmd in stale {
+            assert_eq!(cmd.check_owner(&reg).unwrap_err().code, ErrorCode::Forbidden);
+        }
+        for (op, extra) in [("hide", json!({})), ("close", json!({})), ("setBounds", json!({"bounds": {"x": 0, "y": 0, "w": 10, "h": 10}}))] {
+            for instance in [Some("pane_a"), None] {
+                let mut args = extra.clone();
+                args["id"] = json!(id);
+                if let Some(instance) = instance { args["viewInstance"] = json!(instance); }
+                assert_eq!(run(&cap, app_call("a", op, args)).await.unwrap_err().code, ErrorCode::Forbidden);
+            }
+        }
+        assert_eq!(run(&cap, app_call("a", "closeAll", json!({"viewInstance": "pane_a"}))).await.unwrap()["closed"], 0);
+        assert_eq!(run(&cap, app_call("a", "closeAll", json!({}))).await.unwrap()["closed"], 0);
+        assert!(reg.get(&id).unwrap().visible);
+        run(&cap, app_call("a", "hide", json!({"id": id, "viewInstance": "pane_b"}))).await.unwrap();
+        run(&cap, app_call("a", "close", json!({"id": id, "viewInstance": "pane_b"}))).await.unwrap();
+        assert!(!reg.contains(&id));
+    }
+
+    #[tokio::test]
+    async fn cross_window_adoption_and_foreign_apps_leave_owner_untouched() {
+        use crate::registry::WindowInfo;
+        let (cap, _, reg) = setup();
+        let id = create(&cap, "a", "pane_a").await;
+        reg.add_window("win_1", WindowInfo { app_id: "a".into(), view_id: "main".into() });
+        let result = run(&cap, app_call("a", "adopt", json!({"id": id, "viewInstance": "pop_win_1"}))).await.unwrap();
+        assert_eq!(result, json!({"id": id, "adopted": false, "reason": "cross_window"}));
+        assert_eq!(reg.get(&id).unwrap().view_instance, "pane_a");
+        assert!(!reg.get(&id).unwrap().adopted);
+        assert_eq!(run(&cap, app_call("b", "adopt", json!({"id": id, "viewInstance": "pane_b"}))).await.unwrap_err().code, ErrorCode::Forbidden);
+        assert_eq!(run(&cap, app_call("a", "adopt", json!({"id": id}))).await.unwrap_err().code, ErrorCode::InvalidInput);
+        assert_eq!(run(&cap, app_call("a", "adopt", json!({"id": id, "viewInstance": "pop_missing"}))).await.unwrap_err().code, ErrorCode::NotFound);
+        assert_eq!(reg.get(&id).unwrap().view_instance, "pane_a");
+    }
+
+    #[tokio::test]
+    async fn inspector_page_close_is_host_only_and_accepts_window_alias() {
+        let (cap, mock, _) = setup();
+        for (op, args) in [("devtools.close", json!({"pageId": "page1"})), ("devtools.window", json!({"closePageId": "page1"}))] {
+            assert_eq!(run(&cap, app_call("a", op, args.clone())).await.unwrap_err().code, ErrorCode::Forbidden);
+            run(&cap, call(Actor::System, None, op, args)).await.unwrap();
+            assert_eq!(mock.seen().last().unwrap(), "devtools.close page1");
+        }
     }
 
     #[tokio::test]

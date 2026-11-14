@@ -155,7 +155,7 @@ pub fn set_devtools(view: &wry::WebView, enabled: bool) {
 }
 
 /// Open the Web Inspector of the page. The caller has checked developer mode.
-pub fn inspect(view: &wry::WebView) -> MiniResult<()> {
+pub fn inspect(view: &wry::WebView, mode: Option<&str>) -> MiniResult<()> {
     set_devtools(view, true);
     let wk: Retained<WKWebView> = view.webview().into_super();
     // SAFETY: `_inspector` is the private object wry's own `open_devtools` uses; it is asked before it is used.
@@ -164,8 +164,19 @@ pub fn inspect(view: &wry::WebView) -> MiniResult<()> {
         if !has {
             return Err(MiniError::new(ErrorCode::UnsupportedRole, "This version of macOS has no web inspector Mini can open.").with_detail(serde_json::json!({ "code": "unsupported", "reason": "unsupported" })));
         }
-        let tool: Retained<AnyObject> = msg_send![&*wk, _inspector];
+        let tool: Option<Retained<AnyObject>> = msg_send![&*wk, _inspector];
+        let Some(tool) = tool else { return Err(crate::automation::err::unsupported("This page has no web inspector.")) };
+        let can_show: bool = msg_send![&*tool, respondsToSelector: sel!(show)];
+        if !can_show {
+            return Err(crate::automation::err::unsupported("This web inspector cannot be opened."));
+        }
         let () = msg_send![&*tool, show];
+        if mode == Some("pick") {
+            let can_pick: bool = msg_send![&*tool, respondsToSelector: sel!(toggleElementSelection)];
+            if can_pick {
+                let () = msg_send![&*tool, toggleElementSelection];
+            }
+        }
     }
     Ok(())
 }

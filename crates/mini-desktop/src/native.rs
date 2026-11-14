@@ -144,6 +144,8 @@ type AutoPage = crate::auto_mac::Page;
 
 struct Child {
     view: WebView,
+    #[cfg(target_os = "macos")]
+    container: crate::macos::ChildContainer,
     /// Automation state of the page (Windows: its DevTools handle).
     #[allow(dead_code)]
     auto: AutoPage,
@@ -152,6 +154,15 @@ struct Child {
     store: Store,
     /// Last bounds the app asked for, in shell CSS pixels (where a snapshot is painted).
     bounds: Bounds,
+}
+
+impl Child {
+    fn set_visible(&self, visible: bool) -> MiniResult<()> {
+        self.view.set_visible(visible).map_err(to_mini)?;
+        #[cfg(target_os = "macos")]
+        self.container.set_visible(visible);
+        Ok(())
+    }
 }
 
 /// A hidden, never-shown page that only exists so a store's cookie manager can be reached when the store has
@@ -234,15 +245,24 @@ pub struct PopClosed {
 }
 
 /// A window showing the Chromium engine's inspector page (developer mode). It is a plain, private web view: no Mini
-/// token, no IPC, and it may only navigate inside the engine's own `/devtools/` path on its loopback port.
+/// token, no IPC, and it may only navigate on the validated broker's loopback port.
 struct InspWin {
     url: String,
+    title: String,
+    page_id: Option<String>,
+    origin_window: String,
+    allowed_port: Arc<std::sync::atomic::AtomicU16>,
     // Drop order: the view, the layer, then the window.
     #[allow(dead_code)] // owned so the inspector page lives as long as its window
     view: WebView,
     #[allow(dead_code)]
     layer: Layer,
     window: Rc<Window>,
+}
+
+/// Keep navigation on the broker's validated origin, including `/json/` and DevTools assets.
+fn inspector_navigation_allowed(url: &str, port: u16) -> bool {
+    url.starts_with(&format!("http://127.0.0.1:{port}/"))
 }
 
 const MAX_INSPECTORS: usize = 8;
@@ -499,13 +519,44 @@ impl Native {
         self.inspectors.contains_key(id)
     }
 
+    /// The menu accelerator reaches us even when the shell is not the native first responder.
+    pub fn inspect_focused(&self) {
+        let Some((id, _)) = self.windows.iter().find(|(_, w)| w.window.is_focused()) else { return };
+        if self.developer_mode {
+            #[cfg(target_os = "macos")]
+            if let Some(child) = self.children.values().find(|c| c.window == *id && crate::macos::has_keyboard_focus(&c.view.webview())) {
+                if let Err(error) = inspect_view(child, None) { tracing::warn!(%error, "Could not inspect the focused page"); }
+                return;
+            }
+        }
+        self.run_in_shell_of(id, &scripts::shell_command_script("browser.inspect"));
+    }
+
     /// Show the engine's inspector page in its own window (`devtools.window`, from the host only). The address was
     /// validated by the capability; it is checked again here because this is what loads it.
-    pub fn open_inspector(&mut self, target: &EventLoopWindowTarget<UserEvent>, url: &str, title: &str) -> MiniResult<Value> {
+    pub fn open_inspector(&mut self, target: &EventLoopWindowTarget<UserEvent>, url: &str, title: &str, page_id: Option<String>, origin_window: Option<String>) -> MiniResult<Value> {
         let port = automation::validate_inspector_url(url)?;
-        if let Some(w) = self.inspectors.values().find(|w| w.url == url) {
+        let origin_window = origin_window.or_else(|| self.windows.iter().find(|(_, w)| w.window.is_focused()).map(|(id, _)| id.clone()));
+        if let Some(w) = self.inspectors.values_mut().find(|w| match &page_id {
+            Some(page) => w.page_id.as_ref() == Some(page),
+            None => w.url == url,
+        }) {
+            if w.url != url {
+                let previous_port = w.allowed_port.swap(port, std::sync::atomic::Ordering::Relaxed);
+                if let Err(error) = w.view.load_url(url) {
+                    w.allowed_port.store(previous_port, std::sync::atomic::Ordering::Relaxed);
+                    return Err(to_mini(error));
+                }
+                w.url = url.to_string();
+            }
+            if w.title != title {
+                w.window.set_title(title);
+                w.title = title.to_string();
+            }
+            if let Some(origin) = origin_window { w.origin_window = origin; }
             w.window.set_minimized(false);
             w.window.set_focus();
+            let _ = w.view.focus();
             return Ok(json!({}));
         }
         if self.inspectors.len() >= MAX_INSPECTORS {
@@ -521,15 +572,16 @@ impl Native {
         );
         let size = window.inner_size().to_logical::<f64>(window.scale_factor());
         let full = Bounds { x: 0.0, y: 0.0, w: size.width, h: size.height };
-        let prefix = format!("http://127.0.0.1:{port}/devtools/");
+        let allowed_port = Arc::new(std::sync::atomic::AtomicU16::new(port));
+        let navigation_port = allowed_port.clone();
         let builder = WebViewBuilder::new()
             .with_url(url)
             .with_incognito(true)
-            .with_devtools(false)
+            .with_devtools(true)
             .with_bounds(full.to_rect())
             .with_clipboard(true)
             .with_accept_first_mouse(true)
-            .with_navigation_handler(move |u| u.starts_with(&prefix))
+            .with_navigation_handler(move |u| inspector_navigation_allowed(&u, navigation_port.load(std::sync::atomic::Ordering::Relaxed)))
             .with_new_window_req_handler(|_, _| NewWindowResponse::Deny);
         let (view, layer) = Native::build_main(builder, &window).map_err(|e| MiniError::internal(format!("Mini could not open the inspector: {e}")))?;
         let _ = view.focus();
@@ -537,19 +589,30 @@ impl Native {
         let id = format!("insp_{}", self.next_window);
         self.next_window += 1;
         self.by_tao.insert(window.id(), id.clone());
-        self.inspectors.insert(id, InspWin { url: url.to_string(), view, layer, window });
+        self.inspectors.insert(id, InspWin { url: url.to_string(), title: title.to_string(), page_id, origin_window: origin_window.unwrap_or_else(|| MAIN_WINDOW.to_string()), allowed_port, view, layer, window });
         Ok(json!({}))
     }
 
     pub fn close_inspector(&mut self, id: &str) -> bool {
         let Some(w) = self.inspectors.remove(id) else { return false };
         self.by_tao.remove(&w.window.id());
+        let restore_focus = w.window.is_focused();
+        let origin = w.origin_window.clone();
         w.window.set_visible(false);
         drop(w);
-        let main = &self.windows[MAIN_WINDOW];
-        main.window.set_focus();
-        let _ = main.main.focus();
+        if restore_focus {
+            if let Some(origin) = self.windows.get(&origin).filter(|w| w.window.is_visible()) {
+                origin.window.set_focus();
+                let _ = origin.main.focus();
+            }
+        }
         true
+    }
+
+    fn close_inspectors_for_page(&mut self, page_id: &str) -> usize {
+        let ids: Vec<_> = self.inspectors.iter().filter(|(_, w)| w.page_id.as_deref() == Some(page_id)).map(|(id, _)| id.clone()).collect();
+        for id in &ids { self.close_inspector(id); }
+        ids.len()
     }
 
     /// Keep an inspector's view as large as its window (macOS and Windows child views do not follow by themselves).
@@ -972,13 +1035,13 @@ impl Native {
                 }
                 Effect::Hide => {
                     for c in self.children.values().filter(|c| c.window == win) {
-                        let _ = c.view.set_visible(false);
+                        let _ = c.set_visible(false);
                     }
                 }
                 Effect::Show => {
                     for (id, c) in self.children.iter().filter(|(_, c)| c.window == win) {
                         if self.registry.get(id).is_some_and(|e| e.visible) {
-                            let _ = c.view.set_visible(true);
+                            let _ = c.set_visible(true);
                         }
                     }
                 }
@@ -1086,6 +1149,10 @@ impl Native {
 
     /// Run one command. Commands that wait for the page (`eval`, `find`, fill) answer from a callback.
     pub fn exec(&mut self, cmd: NativeCmd, reply: Reply) {
+        let cmd = match cmd.check_owner(&self.registry) {
+            Ok(cmd) => cmd,
+            Err(error) => { let _ = reply.send(Err(error)); return; }
+        };
         let slot: ReplySlot = Arc::new(Mutex::new(Some(reply)));
         let answer = |slot: &ReplySlot, r: MiniResult<Value>| {
             if let Some(tx) = slot.lock().unwrap_or_else(|e| e.into_inner()).take() {
@@ -1315,6 +1382,14 @@ impl Native {
                 self.create(&id, &app_id, &window, &url, bounds, store, visible, third_party)?;
                 Ok(json!({ "id": id }))
             }
+            NativeCmd::Adopt { id, app_id, view_instance } => {
+                let child = self.child(&id)?;
+                self.registry.adopt(&id, &app_id, &view_instance, &child.window)
+            }
+            NativeCmd::Owned { .. } => Err(MiniError::internal("ownership wrapper was not checked")),
+            NativeCmd::CloseInspectorPage { page_id } => {
+                Ok(json!({ "closed": self.close_inspectors_for_page(&page_id) }))
+            }
             NativeCmd::Navigate { id, url } => {
                 let c = self.child(&id)?;
                 c.view.load_url(&url).map_err(to_mini)?;
@@ -1329,7 +1404,7 @@ impl Native {
             NativeCmd::SetVisible { id, visible } => {
                 // While its window is occluded a shown page stays hidden natively until the overlay closes.
                 let native = visible && !self.hiding(&self.child(&id)?.window);
-                self.child(&id)?.view.set_visible(native).map_err(to_mini)?;
+                self.child(&id)?.set_visible(native)?;
                 self.registry.set_visible(&id, visible);
                 if visible {
                     self.mark_active(&id);
@@ -1360,8 +1435,8 @@ impl Native {
                 self.child(&id)?.view.zoom(factor).map_err(to_mini)?;
                 Ok(json!({}))
             }
-            NativeCmd::Inspect { id } => {
-                inspect_view(self.child(&id)?)?;
+            NativeCmd::Inspect { id, mode } => {
+                inspect_view(self.child(&id)?, mode.as_deref())?;
                 Ok(json!({}))
             }
             NativeCmd::SetDeveloperMode { enabled } => {
@@ -1397,7 +1472,7 @@ impl Native {
         c.bounds = bounds;
         #[cfg(target_os = "macos")]
         {
-            crate::macos::set_frame(&c.view.webview(), target);
+            c.container.place(&c.view.webview(), target);
         }
         #[cfg(target_os = "linux")]
         {
@@ -1417,6 +1492,7 @@ impl Native {
     }
 
     fn close(&mut self, id: &str) -> MiniResult<()> {
+        self.close_inspectors_for_page(id);
         // Whatever the page was waiting for is answered (dismissed, denied, cancelled) before it goes.
         self.shared.drop_page(id);
         let removed = self.children.remove(id);
@@ -1536,6 +1612,8 @@ impl Native {
         #[cfg(target_os = "linux")]
         let _ = &window;
         let view = view.map_err(|e| MiniError::internal(format!("Could not open the page: {e}")))?;
+        #[cfg(target_os = "macos")]
+        let container = crate::macos::ChildContainer::attach(&view.webview(), shown);
         // Prompts, permissions, logins, file choosers and the network log; then the cookie policy.
         #[allow(clippy::let_unit_value)]
         let auto = attach_automation(&view, &shared, id);
@@ -1545,7 +1623,12 @@ impl Native {
             }
         }
         set_view_devtools(&view, self.developer_mode);
-        let child = Child { view, auto, window: win.to_string(), store, bounds };
+        let child = Child {
+            view,
+            #[cfg(target_os = "macos")]
+            container,
+            auto, window: win.to_string(), store, bounds,
+        };
         apply_policy(&child, third_party.unwrap_or_else(|| shared.policy(store)), Box::new(|_| {}));
         self.children.insert(id.to_string(), child);
         self.active.lock().unwrap_or_else(|e| e.into_inner()).insert(store, id.to_string());
@@ -1909,13 +1992,13 @@ fn set_view_devtools(view: &WebView, enabled: bool) {
     crate::auto_mac::set_devtools(view, enabled);
 }
 
-fn inspect_view(c: &Child) -> MiniResult<()> {
+fn inspect_view(c: &Child, mode: Option<&str>) -> MiniResult<()> {
     #[cfg(target_os = "linux")]
-    return crate::auto_gtk::inspect(&c.view);
+    return crate::auto_gtk::inspect(&c.view, mode);
     #[cfg(windows)]
-    return c.auto.inspect();
+    { let _ = mode; c.auto.inspect() }
     #[cfg(target_os = "macos")]
-    return crate::auto_mac::inspect(&c.view);
+    return crate::auto_mac::inspect(&c.view, mode);
 }
 
 /// `capture` with an area and format.
@@ -2022,5 +2105,15 @@ mod tests {
         assert_eq!(confine_download(dl, Path::new("/home/me/Downloads/sub/x.zip")), PathBuf::from("/home/me/Downloads/x.zip"));
         assert_eq!(confine_download(dl, Path::new("/")), PathBuf::from("/home/me/Downloads/download"));
         assert_eq!(confine_download(dl, Path::new("..")), PathBuf::from("/home/me/Downloads/download"));
+    }
+
+    #[test]
+    fn navigation_allows_broker_paths_only_on_the_validated_origin() {
+        for path in ["devtools/inspector.html", "devtools/front_end/app.js", "json/list", "json/version", ""] {
+            assert!(inspector_navigation_allowed(&format!("http://127.0.0.1:43211/{path}"), 43211));
+        }
+        for url in ["http://127.0.0.1:43212/json/list", "http://127.0.0.1:43211.evil.test/", "http://127.0.0.1:43211@evil.test/", "https://127.0.0.1:43211/", "http://localhost:43211/", "file:///tmp/devtools.html"] {
+            assert!(!inspector_navigation_allowed(url, 43211), "{url}");
+        }
     }
 }

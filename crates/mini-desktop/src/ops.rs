@@ -9,6 +9,7 @@ use std::fmt;
 /// Operations of the `host.webview` capability (docs/CONTRACT.md § 3.1, plus `closeAll`).
 pub const OPS: &[&str] = &[
     "create",
+    "adopt",
     "navigate",
     "setBounds",
     "show",
@@ -43,6 +44,7 @@ pub const OPS: &[&str] = &[
     "setStorePolicy",
     // Host-internal (`Actor::System` only): the inspector window and developer mode (D21)
     "devtools.window",
+    "devtools.close",
     "devtools.mode",
     // Host-internal (`Actor::System` only): the operating system's open dialog for a page the host draws itself
     // (the Chromium engine pack), over the window of the view that shows it. Replies with the real paths.
@@ -132,6 +134,7 @@ impl Bounds {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Op {
     Create { url: String, bounds: Bounds, store: Store, view_instance: String, visible: bool, third_party: Option<CookiePolicy> },
+    Adopt { id: String },
     Navigate { id: String, url: String },
     SetBounds { id: String, bounds: Bounds },
     Show { id: String },
@@ -157,7 +160,8 @@ pub enum Op {
     /// Host-internal (`Actor::System` only): add cookies to a store.
     CookiesImport { store: Store, cookies: Vec<crate::cookies::Cookie> },
     /// Host-internal (`Actor::System` only): show the Chromium engine's inspector page in a Mini window.
-    DevtoolsWindow { url: String, title: String },
+    DevtoolsWindow { url: String, title: String, page_id: Option<String>, origin_window: Option<String> },
+    DevtoolsClose { page_id: String },
     /// Host-internal (`Actor::System` only): developer mode changed; the shell and page views follow.
     DevtoolsMode { enabled: bool },
     /// Host-internal (`Actor::System` only): show the operating system's open dialog over the window `view_instance`
@@ -197,6 +201,7 @@ impl Op {
                 let third_party = crate::automation::parse_create_policy(args)?;
                 Ok(Op::Create { url, bounds, store, view_instance, visible, third_party })
             }
+            "adopt" => Ok(Op::Adopt { id: id_of(args)? }),
             "navigate" => Ok(Op::Navigate { id: id_of(args)?, url: validate_nav_url(req_str(args, "url")?)? }),
             "setBounds" => Ok(Op::SetBounds {
                 id: id_of(args)?,
@@ -259,11 +264,15 @@ impl Op {
                 let (area, format, quality) = crate::automation::parse_capture(args)?;
                 Ok(Op::Capture { id: id_of(args)?, area, format, quality })
             }
+            "devtools.close" => Ok(Op::DevtoolsClose { page_id: req_str(args, "pageId")?.to_string() }),
             "devtools.window" => {
+                if let Some(id) = opt_str(args, "closePageId")? {
+                    return Ok(Op::DevtoolsClose { page_id: id.to_string() });
+                }
                 let url = req_str(args, "url")?.to_string();
                 crate::automation::validate_inspector_url(&url)?;
                 let title = opt_str(args, "title")?.unwrap_or("Inspect page").chars().filter(|c| !c.is_control()).take(80).collect();
-                Ok(Op::DevtoolsWindow { url, title })
+                Ok(Op::DevtoolsWindow { url, title, page_id: opt_str(args, "pageId")?.map(String::from), origin_window: opt_str(args, "originWindow")?.map(String::from) })
             }
             "files.pick" => {
                 let accept = match args.get("accept") {
@@ -291,7 +300,8 @@ impl Op {
     /// The webview this op targets, if it targets one.
     pub fn target_id(&self) -> Option<&str> {
         match self {
-            Op::Navigate { id, .. }
+            Op::Adopt { id }
+            | Op::Navigate { id, .. }
             | Op::SetBounds { id, .. }
             | Op::Show { id }
             | Op::Hide { id }
@@ -306,7 +316,7 @@ impl Op {
             | Op::Zoom { id, .. }
             | Op::Capture { id, .. } => Some(id),
             Op::Auto(a) => a.target_id(),
-            Op::Create { .. } | Op::CloseAll { .. } | Op::List | Op::CookiesExport { .. } | Op::CookiesImport { .. } | Op::DevtoolsWindow { .. } | Op::DevtoolsMode { .. } | Op::PickFiles { .. } => None,
+            Op::Create { .. } | Op::CloseAll { .. } | Op::List | Op::CookiesExport { .. } | Op::CookiesImport { .. } | Op::DevtoolsWindow { .. } | Op::DevtoolsClose { .. } | Op::DevtoolsMode { .. } | Op::PickFiles { .. } => None,
         }
     }
 }
@@ -475,6 +485,14 @@ mod tests {
 
     fn code(r: MiniResult<Op>) -> ErrorCode {
         r.unwrap_err().code
+    }
+
+    #[test]
+    fn devtools_window_keeps_page_identity_and_origin() {
+        let url = "http://127.0.0.1:43211/devtools/inspector.html?ws=127.0.0.1:43211/devtools/page/AB12";
+        assert_eq!(Op::parse("devtools.window", &serde_json::json!({"url": url, "pageId": "tab_1", "originWindow": "win_2", "title": "Inspect tab"})).unwrap(),
+            Op::DevtoolsWindow { url: url.into(), title: "Inspect tab".into(), page_id: Some("tab_1".into()), origin_window: Some("win_2".into()) });
+        assert_eq!(Op::parse("adopt", &serde_json::json!({"id": "wv_1"})).unwrap(), Op::Adopt { id: "wv_1".into() });
     }
 
     #[test]

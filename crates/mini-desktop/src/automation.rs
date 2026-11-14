@@ -825,7 +825,7 @@ pub enum AutoOp {
     Hold { id: String, request_id: String },
     /// `developer_mode` is set by Mini's host router (never by the caller's own arguments surviving): without it the
     /// desktop refuses (CONTRACT § 3.1.1, D21).
-    Inspect { id: String, developer_mode: bool },
+    Inspect { id: String, developer_mode: bool, mode: Option<String> },
     Overlay { id: String, args: Value },
     SetStorePolicy { store: Store, policy: CookiePolicy },
 }
@@ -850,7 +850,13 @@ impl AutoOp {
             "answerAuth" => Answer::auth(args).map(AutoOp::Answer),
             "answerFileChooser" => Answer::file_chooser(args).map(AutoOp::Answer),
             "holdPrompt" => (|| Ok(AutoOp::Hold { id: id_of(args)?, request_id: request_id(args)? }))(),
-            "inspect" => (|| Ok(AutoOp::Inspect { id: id_of(args)?, developer_mode: opt_bool(args, "developerMode")?.unwrap_or(false) }))(),
+            "inspect" => (|| {
+                let mode = opt_str(args, "mode")?;
+                if mode.is_some_and(|m| !matches!(m, "open" | "pick" | "point")) {
+                    return Err(bad("mode must be open, pick or point."));
+                }
+                Ok(AutoOp::Inspect { id: id_of(args)?, developer_mode: opt_bool(args, "developerMode")?.unwrap_or(false), mode: mode.map(String::from) })
+            })(),
             "overlay" => parse_overlay(args).map(|(id, args)| AutoOp::Overlay { id, args }),
             "setStorePolicy" => (|| {
                 let store = match req_str(args, "store")? {
@@ -1376,11 +1382,21 @@ mod tests {
     }
 
     #[test]
+    fn inspect_modes_are_optional_and_validated() {
+        for mode in ["open", "pick", "point"] {
+            assert_eq!(parse("inspect", json!({"id": "wv_1", "mode": mode})).unwrap(), AutoOp::Inspect { id: "wv_1".into(), developer_mode: false, mode: Some(mode.into()) });
+        }
+        for mode in [json!("unknown"), json!(42), json!(true)] {
+            assert!(parse("inspect", json!({"id": "wv_1", "mode": mode})).is_err());
+        }
+    }
+
+    #[test]
     fn inspect_needs_developer_mode_and_a_person() {
         use mini_contract::Actor;
         // without the host's flag the op parses as "off"
-        assert_eq!(parse("inspect", json!({"id": "wv_1"})).unwrap(), AutoOp::Inspect { id: "wv_1".into(), developer_mode: false });
-        assert_eq!(parse("inspect", json!({"id": "wv_1", "developerMode": true})).unwrap(), AutoOp::Inspect { id: "wv_1".into(), developer_mode: true });
+        assert_eq!(parse("inspect", json!({"id": "wv_1"})).unwrap(), AutoOp::Inspect { id: "wv_1".into(), developer_mode: false, mode: None });
+        assert_eq!(parse("inspect", json!({"id": "wv_1", "developerMode": true})).unwrap(), AutoOp::Inspect { id: "wv_1".into(), developer_mode: true, mode: None });
         assert!(AutoOp::parse("inspect", &json!({"id": "wv_1", "developerMode": "yes"})).unwrap().is_err());
         let app = Actor::App { app_id: "dev.mini.browser".into() };
         let e = inspect_gate(&app, false).unwrap_err();
