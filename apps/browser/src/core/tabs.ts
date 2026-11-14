@@ -7,7 +7,7 @@ export type TabAction =
   | { type: "open"; id: string; url: string; title?: string; private?: boolean; agent?: boolean; group?: string | null; pinned?: boolean; activate?: boolean; now: number; after?: string; parentId?: string | null; run?: { id: string; name?: string } }
   | { type: "close"; id: string }
   | { type: "activate"; id: string; now: number }
-  | { type: "update"; id: string; patch: Partial<Pick<Tab, "url" | "title" | "zoom" | "engine" | "run">> }
+  | { type: "update"; id: string; patch: Partial<Pick<Tab, "url" | "title" | "zoom" | "muted" | "engine" | "run">> }
   | { type: "pin"; id: string; pinned: boolean }
   | { type: "setGroup"; id: string; group: string | null }
   | { type: "createGroup"; id: string; name: string; tabId?: string; color?: string }

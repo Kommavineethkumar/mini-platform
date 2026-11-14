@@ -6,6 +6,7 @@ import { grantPermit, hasPermit, permitKey, type Permits } from "./core/agentPro
 import { noteForAgent } from "./agentNotes";
 import { KV } from "./core/types";
 import { mini } from "./mini";
+import { wv } from "./webview";
 
 // ---------------------------------------------------------------- downloads
 
@@ -16,18 +17,33 @@ let saveTimer: ReturnType<typeof setTimeout> | null = null;
 
 const rid = () => `d_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
-export function noteDownload(e: DownloadEvent, ctx: { private?: boolean; tabId?: string; now?: number; blocked?: boolean }) {
+export function noteDownload(e: DownloadEvent, ctx: { private?: boolean; tabId?: string; wvId?: string; now?: number; blocked?: boolean }) {
   const before = downloads.value;
-  const next = applyDownload(before, e, { now: ctx.now ?? Date.now(), id: rid, private: ctx.private, tabId: ctx.tabId, blocked: ctx.blocked });
+  const next = applyDownload(before, e, { now: ctx.now ?? Date.now(), id: rid, private: ctx.private, tabId: ctx.tabId, wvId: ctx.wvId, blocked: ctx.blocked });
   downloads.value = next;
   downloadsUnseen.value++;
   if (!ctx.private && !saveTimer) saveTimer = setTimeout(() => { saveTimer = null; void mini.kv.set(KV.downloads, storable(downloads.value)).catch(() => {}); }, 1500);
-  return next[0]!;
+  return next.find((d, i) => d !== before[i])!;
 }
 export const clearDownloads = () => { downloads.value = downloads.value.filter((d) => d.state === "started"); void mini.kv.set(KV.downloads, storable(downloads.value)).catch(() => {}); };
-export const removeDownload = (id: string) => { downloads.value = downloads.value.filter((d) => d.id !== id); void mini.kv.set(KV.downloads, storable(downloads.value)).catch(() => {}); };
+export async function cancelDownload(id: string) {
+  const d = downloads.value.find((d) => d.id === id);
+  if (!d || d.state !== "started") return;
+  downloads.value = downloads.value.map((row) => row.id === id ? { ...row, state: "cancelled", endedAt: Date.now() } : row);
+  if (d.wvId && d.downloadId) {
+    try { await wv.cancelDownload(d.wvId, d.downloadId); } catch { /* older hosts cannot cancel an individual download */ }
+  }
+  void mini.kv.set(KV.downloads, storable(downloads.value)).catch(() => {});
+}
+export const removeDownload = (id: string) => { void cancelDownload(id); downloads.value = downloads.value.filter((d) => d.id !== id); void mini.kv.set(KV.downloads, storable(downloads.value)).catch(() => {}); };
 export async function loadDownloads() {
-  try { const v = await mini.kv.get<Download[]>(KV.downloads); if (Array.isArray(v)) downloads.value = v.filter((d) => d && typeof d.name === "string").slice(0, 30); } catch { /* none */ }
+  try {
+    const saved = await mini.kv.get<Download[]>(KV.downloads);
+    if (!Array.isArray(saved)) return;
+    const live = downloads.value;
+    const older = saved.filter((d) => d && typeof d.name === "string" && !live.some((row) => row.id === d.id || !!d.downloadId && row.downloadId === d.downloadId));
+    downloads.value = [...live, ...older].slice(0, 30);
+  } catch { /* none */ }
 }
 
 // ---------------------------------------------------------------- prompts

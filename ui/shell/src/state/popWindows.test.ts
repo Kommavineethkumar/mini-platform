@@ -118,3 +118,12 @@ describe("which window answers an app's UI actions", () => {
     for (const bad of [null, {}, [{ id: "w 1", appId: "a", viewId: "v" }], [{ id: "w1", appId: "../a", viewId: "v" }], [{ id: "w1", appId: "a" }], Array.from({ length: 65 }, () => list[0])]) expect(parseWindows(bad)).toBeNull();
   });
 });
+
+
+it("gives browser pop-outs distinct view identities", () => {
+  const a = new URL(popUrl("http://localhost", { appId: "dev.mini.browser", viewId: "main" }));
+  const b = new URL(popUrl("http://localhost", { appId: "dev.mini.browser", viewId: "main" }));
+  const first = a.searchParams.get("window")!, second = b.searchParams.get("window")!;
+  expect(first).not.toBe(second);
+  expect(popFrameId("dev.mini.browser", "main", first)).not.toBe(popFrameId("dev.mini.browser", "main", second));
+});

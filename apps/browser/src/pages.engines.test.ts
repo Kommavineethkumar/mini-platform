@@ -10,6 +10,7 @@ const wv = {
   navigate: vi.fn(async () => ({})), setBounds: vi.fn(async (..._a: any[]) => ({})), show: vi.fn(async () => ({})), hide: vi.fn(async () => ({})),
   back: vi.fn(async () => ({})), forward: vi.fn(async () => ({})), reload: vi.fn(async () => ({})), stop: vi.fn(async () => ({})),
   syncCookies: vi.fn(async () => ({})), adopt: vi.fn(async (): Promise<any> => ({ adopted: false })),
+  setMuted: vi.fn(async (_id: string, muted: boolean) => ({ ok: true, muted })),
   close: vi.fn(async () => ({})), zoom: vi.fn(async () => ({})), find: vi.fn(async () => ({ found: true })),
   eval: vi.fn(async (_id: string, _s: string): Promise<any> => ({})),
   capture: vi.fn(), list: vi.fn(),
@@ -441,4 +442,71 @@ describe("transactional engine switching", () => {
     expect(wv.navigate).toHaveBeenCalledWith(P.pages.value.a!.wvId, "https://meet.example/");
     expect(P.pages.value.a?.engine).toBe("system");
   });
+});
+
+
+it.each(["response", "queued event"])("preserves the source when destination initial navigation fails via %s", async (kind) => {
+  useEngines("system"); await open("a", "https://a.example/"); await P.ensurePage(tab("a"));
+  await S.dispatch({ type: "update", id: "a", patch: { engine: "system" } });
+  const old = P.pages.value.a.wvId;
+  wv.close.mockClear();
+  wv.create.mockImplementationOnce(async () => {
+    if (kind === "queued event") queueMicrotask(() => evHandler!({ id: "cr_new", event: "loadError", error: "Could not open https://a.example/" }));
+    return { id: "cr_new", ...(kind === "response" ? { loading: false, navigationError: "Could not open https://a.example/" } : {}) };
+  });
+  await P.reopenTab("a", { engine: chr.id });
+  expect(wv.close).toHaveBeenCalledWith("cr_new");
+  expect(wv.close).not.toHaveBeenCalledWith(old);
+  expect(P.pages.value.a).toMatchObject({ wvId: old, engine: "system", starting: undefined });
+  expect(tab("a").engine).toBe("system");
+});
+
+it("engine.changed updates defaults without replacing running pages or their overrides", async () => {
+  useEngines("system"); R.startEngineEvents();
+  await open("a", "https://a.example/"); await P.ensurePage(tab("a"));
+  await S.dispatch({ type: "update", id: "a", patch: { engine: "system" } });
+  const source = P.pages.value.a.wvId; wv.close.mockClear(); wv.create.mockClear();
+  busHandlers.get("engine.changed")!({ state: { current: chr.id } });
+  await flush();
+  expect(R.currentEngine.value).toBe(chr.id);
+  expect(tab("a").engine).toBe("system"); expect(P.pages.value.a.wvId).toBe(source);
+  expect(wv.create).not.toHaveBeenCalled(); expect(wv.close).not.toHaveBeenCalled();
+  await open("b", "https://b.example/"); await P.ensurePage(tab("b"));
+  expect(P.pages.value.b.engine).toBe(chr.id);
+});
+
+it("persists mute, suppresses audibility, and reapplies mute across an engine switch", async () => {
+  useEngines("system"); await open("a", "https://a.example/"); await P.ensurePage(tab("a"));
+  const id = P.pages.value.a.wvId!;
+  evHandler!({ id, event: "audible", audible: true }); expect(P.audible.value.has("a")).toBe(true);
+  await P.setTabMuted("a", true);
+  expect(wv.setMuted).toHaveBeenCalledWith(id, true); expect(P.audible.value.has("a")).toBe(false);
+  await S.refreshTabs(); expect(tab("a").muted).toBe(true);
+  evHandler!({ id, event: "audible", audible: true }); expect(P.audible.value.has("a")).toBe(false);
+  await P.reopenTab("a", { engine: chr.id });
+  expect(wv.setMuted).toHaveBeenCalledWith(P.pages.value.a.wvId, true);
+  await P.setTabMuted("a"); expect(tab("a").muted).toBe(false);
+  expect(wv.setMuted).toHaveBeenLastCalledWith(P.pages.value.a.wvId, false);
+});
+
+it("preserves offscreen and native WebAudio events during legacy audibility polling", async () => {
+  useEngines("system");
+  for (const id of ["native", "off", "legacy"]) { await open(id, `https://${id}.example/`); await P.ensurePage(tab(id)); }
+  await P.reopenTab("off", { engine: chr.id });
+  for (const id of ["native", "off"]) evHandler!({ id: P.pages.value[id].wvId, event: "audible", audible: true });
+  for (const id of ["native", "off", "legacy"]) evHandler!({ id: P.pages.value[id].wvId, event: "loaded" });
+  wv.eval.mockClear(); wv.eval.mockResolvedValue(false);
+  await P.pollAudible();
+  expect([...P.audible.value]).toEqual(expect.arrayContaining(["native", "off"]));
+  expect(wv.eval.mock.calls.map(([id]) => id)).toEqual([P.pages.value.legacy.wvId]);
+});
+
+
+it("falls back to media-element muting on an older host", async () => {
+  useEngines("system"); await open("a", "https://a.example/"); await P.ensurePage(tab("a"));
+  stop.forEach((s) => s()); stop = [];
+  wv.setMuted.mockRejectedValueOnce(new Error("unsupported"));
+  await P.setTabMuted("a", true);
+  expect(wv.eval).toHaveBeenCalledWith(P.pages.value.a.wvId, expect.stringContaining("el.muted = true"));
+  expect(tab("a").muted).toBe(true);
 });

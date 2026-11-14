@@ -16,9 +16,9 @@ describe("shell engine broker", () => {
   it("allows Browser to switch engines and defaults cookie copying on", async () => {
     const send = vi.fn().mockResolvedValue(null);
     await engineAction("dev.mini.browser", { action: "switch", engineId: "system" }, send);
-    expect(send).toHaveBeenLastCalledWith("POST", "/api/v1/engines/switch", { engine: "system", copyCookies: true });
+    expect(send).toHaveBeenLastCalledWith("POST", "/api/v1/engines/switch", { to: "system", migrate: true });
     await engineAction(id, { action: "switch", engineId: id, copyCookies: false }, send);
-    expect(send).toHaveBeenLastCalledWith("POST", "/api/v1/engines/switch", { engine: id, copyCookies: false });
+    expect(send).toHaveBeenLastCalledWith("POST", "/api/v1/engines/switch", { to: id, migrate: false });
   });
   it("cancels without deleting the installed runtime", async () => {
     const send = vi.fn().mockResolvedValue({});

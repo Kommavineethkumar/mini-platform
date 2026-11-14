@@ -2,7 +2,7 @@
 // storage.kv, but a page can be placed only once: the view that claimed it keeps it, the other shows a "open
 // elsewhere" card until the person moves it. Pure functions over the kv value; the heartbeat lives in pages.ts.
 
-export interface Owner { instance: string; at: number; wvId?: string; engine?: string; adapter?: "native" | "offscreen"; loading?: boolean; audible?: boolean }
+export interface Owner { instance: string; at: number; wvId?: string; engine?: string; adapter?: "native" | "offscreen"; loading?: boolean; audible?: boolean; transferring?: boolean }
 export type Owners = Record<string, Owner>;
 /** A holder that has not refreshed for this long is presumed gone (closed, crashed). */
 export const OWNER_TTL = 8000;

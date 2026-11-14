@@ -10,10 +10,11 @@ import { mini, viewInstance } from "./mini";
 
 export interface WebviewEvent {
   type: "webview.event"; appId?: string; id: string;
-  event: "navigated" | "title" | "loading" | "loaded" | "newWindow" | "download" | "closed" | "permission" | "authRequest" | "dialog" | "fileChooser" | "console" | "audible" | "progress" | "cursor";
+  event: "navigated" | "title" | "loading" | "loaded" | "newWindow" | "download" | "closed" | "permission" | "authRequest" | "dialog" | "fileChooser" | "console" | "audible" | "progress" | "cursor" | "loadError";
   url?: string; title?: string; loading?: boolean; loadVersion?: number; reason?: string; error?: string;
-  /** `download`: started | completed | failed (the desktop sends `filename` and `path`; `name` is accepted too). */
-  state?: string; filename?: string | null; name?: string | null; path?: string | null;
+  /** `download`: started | progress | completed | failed (the desktop sends `filename` and `path`; `name` is accepted too). */
+  downloadId?: string; suggestedFilename?: string; receivedBytes?: number; totalBytes?: number;
+  state?: "started" | "progress" | "completed" | "failed"; filename?: string | null; name?: string | null; path?: string | null;
   /** `navigated` (CR B3c). */
   canGoBack?: boolean; canGoForward?: boolean;
   /** `progress` (0..1, optional: without it the bar trickles) and `audible`. */
@@ -55,13 +56,13 @@ const listeners = new Map<(e: WebviewEvent) => void, () => void>();
 export const wv = {
   /** `engine` is `"system"` or an engine pack's id (CONTRACT § 3.6); without it the host uses `browser.engine`. `scale` is the display's pixel ratio for off-screen engines. */
   create: (a: { url: string; bounds: Bounds; private?: boolean; agent?: boolean; engine?: string; scale?: number; thirdPartyCookies?: "allow" | "block" }) =>
-    call<{ id: string; engine?: string; kind?: string; offscreen?: boolean; loading?: boolean; canGoBack?: boolean; canGoForward?: boolean; loadVersion?: number }>("create", {
+    call<{ id: string; engine?: string; kind?: string; offscreen?: boolean; navigationError?: string; loading?: boolean; canGoBack?: boolean; canGoForward?: boolean; loadVersion?: number }>("create", {
       url: a.url, bounds: toBounds(a.bounds), private: !!a.private, agent: !!a.agent, viewInstance: viewInstance(),
       ...(a.engine ? { engine: a.engine } : {}), ...(a.scale ? { scale: a.scale } : {}), ...(a.thirdPartyCookies ? { thirdPartyCookies: a.thirdPartyCookies } : {}),
     }),
   navigate: (id: string, url: string) => call<NavigationResult>("navigate", { id, url }),
   syncCookies: (fromEngine: string, toEngine: string, store: "personal" | "agent") => call("syncCookies", { fromEngine, toEngine, store }),
-  adopt: (id: string) => call<{ adopted: boolean; engine?: string; kind?: string; loading?: boolean }>("adopt", { id }),
+  adopt: (id: string) => call<{ adopted: boolean; engine?: string; kind?: string; loading?: boolean; muted?: boolean; reason?: string }>("adopt", { id }),
   hitTest: (id: string, x: number, y: number) => call<HitTest>("hitTest", { id, x, y }),
   edit: (id: string, action: "copy" | "cut") => call<{ text?: string }>("edit", { id, command: action, action }),
   setBounds: (id: string, b: Bounds, scale?: number) => call("setBounds", { id, bounds: toBounds(b), ...(scale ? { scale } : {}) }),
@@ -71,6 +72,8 @@ export const wv = {
   forward: (id: string) => call<NavigationResult>("forward", { id }),
   reload: (id: string) => call("reload", { id }),
   stop: (id: string) => call("stop", { id }),
+  cancelDownload: (id: string, downloadId: string) => call<{ ok?: boolean }>("cancelDownload", { id, downloadId }),
+  setMuted: (id: string, muted: boolean) => call<{ ok?: boolean; muted?: boolean }>("setMuted", { id, muted }),
   close: (id: string) => call("close", { id }),
   zoom: (id: string, factor: number) => call("zoom", { id, factor }),
   find: (id: string, text: string, backwards?: boolean) => call<{ found: boolean; count?: number; index?: number }>("find", { id, text, backwards }),

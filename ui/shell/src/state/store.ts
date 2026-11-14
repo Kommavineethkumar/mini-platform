@@ -382,14 +382,15 @@ export function openView(req: OpenRequest): string | null {
   if (slot === "window") { popOut({ appId: req.appId, viewId: viewId!, params: req.params }, { keep: true }); return null; }
   if (req.instance) {
     const target = layout.value.items.find((i) => i.id === req.instance && i.appId === req.appId && i.viewId === viewId);
-    if (!target) return null;
-    commit({ ...layout.value, items: layout.value.items.map((i) => i === target && req.params !== undefined ? { ...i, params: req.params } : i) }, [], target.id);
-    if (req.params !== undefined) deliverParams(target.id, req.params);
-    return target.id;
+    if (target) {
+      commit({ ...layout.value, items: layout.value.items.map((i) => i === target && req.params !== undefined ? { ...i, params: req.params } : i) }, [], target.id);
+      if (req.params !== undefined) deliverParams(target.id, req.params);
+      return target.id;
+    }
   }
   // A parked (hidden, still running) frame of the same view takes the open instead of a new iframe (state/frames.ts).
   const reuse = req.appId !== CORE && !req.newInstance ? hooks.reuseFrame(req.appId, viewId!) : undefined;
-  const r = lOpen(layout.value, { appId: req.appId, viewId: viewId!, slot, params: req.params, newInstance: req.newInstance, id: reuse }, { focusedId: focusedId.value, placement: req.placement, index: req.index });
+  const r = lOpen(layout.value, { appId: req.appId, viewId: viewId!, slot, params: req.params, newInstance: req.newInstance, id: reuse }, { focusedId: focusedId.value, placement: req.placement ?? (req.newInstance ? "beside" : undefined), index: req.index });
   if (!r.id) return null;
   // Opening a view that is already open re-focuses it; its running iframe read `init.view.params` once, so hand it the new ones.
   const reopened = req.appId !== CORE && req.params !== undefined && !req.newInstance && (r.id === reuse || layout.value.items.some((i) => i.id === r.id));
@@ -504,7 +505,7 @@ export function popOut(v: { appId: string; viewId: string; params?: unknown }, o
     });
     return;
   }
-  const w = window.open(popUrl(location.origin, v), `mini-${v.appId}-${v.viewId}`, "popup,width=980,height=700");
+  const w = window.open(popUrl(location.origin, v), "_blank", "popup,width=980,height=700");
   if (!w) { toast("Your browser blocked the new window. Allow pop-ups for this page, then try again.", { icon: "warn" }); return; }
   moved();
 }
@@ -513,7 +514,7 @@ export function popOut(v: { appId: string; viewId: string; params?: unknown }, o
 function forwardOpen(req: OpenRequest) {
   const viewId = req.viewId ?? (req.appId === CORE ? "settings" : appById.value.get(req.appId)?.manifest.views[0]?.id);
   if (!viewId) return;
-  api.openViewAs(shellToken(), { appId: req.appId, viewId, slot: req.slot, params: req.params, ...(req.context ? { context: req.context } : {}) }).catch((e) => toast(explain(e), { icon: "warn" }));
+  api.openViewAs(shellToken(), { appId: req.appId, viewId, slot: req.slot, instance: req.instance, newInstance: req.newInstance, params: req.params, ...(req.context ? { context: req.context } : {}) }).catch((e) => toast(explain(e), { icon: "warn" }));
 }
 
 export async function moveToWorkspace(id: string, targetWorkspace: string, name: string) {
@@ -706,7 +707,7 @@ export function handleEvent(ev: MiniEvent) {
       const appId = s(ev.appId);
       if (!appId) break;
       const context = parseOpenContext(ev.context ?? undefined) ?? undefined;
-      const req: OpenRequest = { appId, viewId: s(ev.viewId) ?? s(ev.view), slot: s(ev.slot) as Slot | undefined, params: ev.params ?? undefined, ...(context ? { context } : {}) };
+      const req: OpenRequest = { appId, viewId: s(ev.viewId) ?? s(ev.view), slot: s(ev.slot) as Slot | undefined, instance: s(ev.instance), newInstance: ev.newInstance === true, params: ev.params ?? undefined, ...(context ? { context } : {}) };
       // A view in another workspace: openView switches there (and reloads its apps) first.
       if (context) openView(req);
       // An app installed a moment ago may not be in the list yet (its apps.changed can arrive after

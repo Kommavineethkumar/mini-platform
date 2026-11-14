@@ -112,3 +112,33 @@ describe("core views with a sub-route", () => {
     expect(s.layout.value.items.find((i) => i.appId === "core")).toMatchObject({ viewId: "settings", params: { sub: "models" } });
   });
 });
+
+
+it("routes parsed split and instance requests to distinct running frames, with stale-instance fallback", async () => {
+  const s = await import("./store");
+  const { parseAppMessage } = await import("./bridgeMsg");
+  s.apps.value = [agent()]; s.layout.value = { mode: 1, items: [] };
+  const route = (options: object) => {
+    const win = {};
+    const msg = parseAppMessage({ source: win, origin: "null", data: { mini: 1, type: "openView", view: "main", ...options } }, win);
+    if (msg?.type !== "openView") throw new Error("Rejected routing");
+    return s.openView({ appId: "dev.mini.agent", viewId: msg.view, slot: msg.slot, instance: msg.instance, newInstance: msg.newInstance, params: msg.params });
+  };
+  const a = route({ slot: "pane" })!;
+  const b = route({ slot: "pane", newInstance: true })!;
+  expect(a).not.toBe(b);
+  expect(s.layout.value.items).toHaveLength(2);
+  const fa = await frameFor(a, "dev.mini.agent"), fb = await frameFor(b, "dev.mini.agent");
+  fa.ready(); fb.ready();
+  expect(route({ instance: a, params: { tabId: "owned" } })).toBe(a);
+  expect(s.focusedId.value).toBe(a);
+  expect(fa.posted).toHaveLength(1); expect(fb.posted).toHaveLength(0);
+  expect(route({ instance: "gone", params: { tabId: "fallback" } })).toBe(a);
+  expect(fa.posted).toHaveLength(2);
+  const popup = vi.fn(() => ({}));
+  Object.assign(window, { open: popup });
+  route({ slot: "window", params: { tabId: "moved" } });
+  expect(popup).toHaveBeenCalledWith(expect.stringContaining("pop"), "_blank", expect.any(String));
+  expect(s.layout.value.items).toHaveLength(2);
+  fa.reg.unregister(); fb.reg.unregister();
+});

@@ -48,7 +48,7 @@ async function pullTabs(): Promise<TabsState> {
   const local = tabs.value;
   const sTabs = (shared?.tabs ?? []).filter((t) => !t.private);
   const pTabs = (priv?.tabs ?? []).filter((t) => t.private);
-  const all = [...sTabs, ...pTabs];
+  const all = [...sTabs, ...pTabs].map((t) => ({ ...t, ...(t.muted !== undefined ? { muted: t.muted === true } : {}) }));
   const keep = local.activeId && all.some((t) => t.id === local.activeId) ? local.activeId : null;
   return { tabs: all, groups: shared?.groups ?? [], activeId: keep, rev: Math.max(shared?.rev ?? 0, priv?.rev ?? 0, local.rev) };
 }

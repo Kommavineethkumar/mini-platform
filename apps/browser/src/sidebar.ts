@@ -7,7 +7,7 @@ import { KV } from "./core/types";
 import type { Owners } from "./core/ownership";
 import { snoozeLabel } from "./core/snooze";
 import { pageTitle } from "./core/url";
-import { audible, inspectTab, owners, pages, reopenTab, engineOfTab } from "./pages";
+import { audible, setTabMuted, inspectTab, owners, pages, reopenTab, engineOfTab } from "./pages";
 import { reportsUnsupported } from "./core/automation";
 import { automationOf, engineById, menuCtx, saveRule, siteRules, engines as engineList, currentEngine } from "./engines/registry";
 import { shortName, siteOf } from "./engines/model";
@@ -116,6 +116,7 @@ async function perform(e: Effect): Promise<void> {
   switch (e.kind) {
     case "activate": mini.ui.focus(); break;
     case "close": await closeTab(e.id); break;
+    case "mute": await setTabMuted(e.id, e.muted); break;
     case "duplicate": await duplicateTab(e.id); break;
     case "splitTab": await splitTab(e.id); break;
     case "windowTab": windowTab(e.id); break;

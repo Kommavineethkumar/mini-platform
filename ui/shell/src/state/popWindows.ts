@@ -44,7 +44,7 @@ export function paramsFit(params: unknown): boolean {
 
 /** The address of a browser popup for `?pop=<app>/<view>` (the shell's `popMode`). */
 export function popUrl(origin: string, v: { appId: string; viewId: string; params?: unknown }): string {
-  const q = new URLSearchParams({ pop: `${encodeURIComponent(v.appId)}/${encodeURIComponent(v.viewId)}` });
+  const q = new URLSearchParams({ pop: `${encodeURIComponent(v.appId)}/${encodeURIComponent(v.viewId)}`, window: `web_${Date.now().toString(36)}_${Math.random().toString(36).slice(2)}` });
   if (v.params !== undefined) q.set("params", JSON.stringify(v.params));
   return `${origin}/?${q}`;
 }

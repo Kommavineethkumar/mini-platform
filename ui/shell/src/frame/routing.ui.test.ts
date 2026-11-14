@@ -89,3 +89,38 @@ describe("multiple Browser panes", () => {
     expect(layout.value.items[1]!.params).toEqual({ tabId: "pending" });
   });
 });
+
+
+it("routes AppFrame openView messages through to split panes, targeted params, and pop-out windows", async () => {
+  Object.assign(window, { __MINI__: { token: "shell-token", hostUrl: "http://localhost" } });
+  vi.stubGlobal("fetch", vi.fn(async () => new Response("{}")));
+  await (await import("../api/client")).bootstrap();
+  const { AppFrame } = await import("./AppFrame");
+  vi.spyOn(api, "appToken").mockResolvedValue({ token: "app-token" });
+  vi.spyOn(api, "settings").mockResolvedValue({} as never);
+  vi.spyOn(api, "started").mockResolvedValue({} as never);
+  const popup = vi.spyOn(window, "open").mockReturnValue({} as Window);
+  const original = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, "contentWindow");
+  const win = { postMessage: vi.fn() } as unknown as Window;
+  Object.defineProperty(HTMLIFrameElement.prototype, "contentWindow", { configurable: true, get: () => win });
+  registrations[0].unregister();
+  try {
+    await act(async () => { render(h(AppFrame, { item: layout.value.items[0], app }), root); });
+    const send = async (options: object) => act(async () => {
+      window.dispatchEvent(new MessageEvent("message", { source: win, origin: "null", data: { mini: 1, type: "openView", view: "main", ...options } }));
+    });
+    await send({ slot: "pane", newInstance: true, params: { tabId: "split" } });
+    expect(layout.value.items).toHaveLength(3);
+    expect(layout.value.items[2].params).toEqual({ tabId: "split" });
+    await send({ instance: "b", params: { tabId: "owned" } });
+    expect(focusedId.value).toBe("b");
+    expect(registrations[1].ctx.win.postMessage).toHaveBeenCalledWith(expect.objectContaining({ name: "view.params", args: expect.objectContaining({ tabId: "owned" }) }), "*");
+    await send({ slot: "window", params: { tabId: "window" } });
+    expect(popup).toHaveBeenCalled();
+    expect(layout.value.items).toHaveLength(3);
+  } finally {
+    vi.unstubAllGlobals();
+    render(null, root);
+    if (original) Object.defineProperty(HTMLIFrameElement.prototype, "contentWindow", original);
+  }
+});

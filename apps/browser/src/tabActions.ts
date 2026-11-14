@@ -104,5 +104,5 @@ export async function splitTab(id: string) {
   if (other) await activate(other.id);
 }
 export function windowTab(id: string) {
-  openBrowserView({ view: "main", slot: "full-page", newInstance: true, popout: true, params: { tabId: id, adoptFrom: viewInstance(), moveTab: true } });
+  openBrowserView({ view: "main", slot: "window", newInstance: true, params: { tabId: id, adoptFrom: viewInstance(), moveTab: true } });
 }
