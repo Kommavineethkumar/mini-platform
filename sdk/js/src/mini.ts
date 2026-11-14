@@ -204,7 +204,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
         init = await bridge.handshake(opts.timeoutMs ?? 4000);
       }
       state = init;
-      client = new HostClient(init.hostUrl, init.token, e.fetch);
+      client = new HostClient(init.hostUrl, init.token, e.fetch, init.view?.instance);
       events = new EventsSocket(() => http().wsUrl("/api/v1/events"), e.WebSocket);
       applyTheme(init.theme);
       wire(bridge);

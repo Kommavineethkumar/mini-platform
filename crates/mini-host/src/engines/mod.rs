@@ -1434,7 +1434,8 @@ impl WebviewRouter {
             if !eng.system_has("devtools.window") {
                 return Err(MiniError::new(ErrorCode::UnsupportedRole, "This Mini has no window to show the inspector in."));
             }
-            let open = CapCall { actor: Actor::System, app_id: Some(app), op: "devtools.window".into(), args: json!({ "url": url, "title": title, "pageId": id }), ..call.clone() };
+            let origin_window = eng.chromium.origin_window(&id, &app);
+            let open = CapCall { actor: Actor::System, app_id: Some(app), op: "devtools.window".into(), args: json!({ "url": url, "title": title, "pageId": id, "originWindow": origin_window }), ..call.clone() };
             system.call(open).await?;
             return Ok(CapOutput::Json(json!({})));
         }

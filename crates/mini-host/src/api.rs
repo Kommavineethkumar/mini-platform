@@ -1349,12 +1349,27 @@ async fn activity_stats(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult
 
 async fn cap_call(State(s): State<S>, c: Caller, Path((capability, op)): Path<(String, String)>, headers: HeaderMap, JsonBody(mut args): JsonBody<Value>) -> ApiResult<Response> {
     let app_id = c.app_id.clone().ok_or_else(|| forbidden("Capabilities are called with an app token."))?;
-    if capability == "host.webview" && op == "adopt" {
-        let instance = headers.get("instance").or_else(|| headers.get("x-mini-instance")).and_then(|v| v.to_str().ok()).filter(|v| !v.is_empty() && v.len() <= 128 && !v.chars().any(char::is_control)).ok_or_else(|| err(ErrorCode::InvalidInput, "adopt requires an instance header."))?;
-        let obj = args.as_object_mut().ok_or_else(|| err(ErrorCode::InvalidInput, "Arguments must be an object."))?;
-        obj.insert("instance".into(), json!(instance));
-        obj.insert("appId".into(), json!(app_id));
-        obj.insert("window".into(), json!(headers.get("window").and_then(|v|v.to_str().ok()).unwrap_or(instance)));
+    if capability == "host.webview" {
+        let caller_instance = headers
+            .get("instance")
+            .or_else(|| headers.get("x-mini-instance"))
+            .and_then(|v| v.to_str().ok())
+            .filter(|v| !v.is_empty() && v.len() <= 128 && !v.chars().any(char::is_control))
+            .map(str::to_owned);
+        if op == "adopt" {
+            let instance = caller_instance.ok_or_else(|| err(ErrorCode::InvalidInput, "adopt requires an instance header."))?;
+            let obj = args.as_object_mut().ok_or_else(|| err(ErrorCode::InvalidInput, "Arguments must be an object."))?;
+            obj.insert("instance".into(), json!(instance));
+            obj.insert("viewInstance".into(), json!(instance));
+            obj.insert("appId".into(), json!(app_id));
+            obj.insert("window".into(), json!(headers.get("window").and_then(|v| v.to_str().ok()).unwrap_or(&instance)));
+        } else if let (Some(instance), Some(obj)) = (caller_instance, args.as_object_mut()) {
+            if op == "closeAll" {
+                obj.entry("viewInstance").or_insert_with(|| json!(instance));
+            } else if matches!(op.as_str(), "setBounds" | "show" | "hide" | "close") {
+                obj.insert("viewInstance".into(), json!(instance));
+            }
+        }
     }
     // `schedule` is the host's own: served here until the contract lists it (then caps::call routes it).
     if capability == crate::schedule::CAPABILITY && !mini_contract::CAPABILITIES.contains(&crate::schedule::CAPABILITY) {

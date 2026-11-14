@@ -853,6 +853,10 @@ impl Chromium {
         port.map(|p| (p, t.target)).ok_or_else(|| MiniError::forbidden("Developer mode is off."))
     }
 
+    pub(super) fn origin_window(&self, id: &str, app: &str) -> Option<String> {
+        self.tab_of(id, app).ok().map(|t| t.view_instance.strip_prefix("pop_").unwrap_or("main").to_string())
+    }
+
     /// Number of pages currently held by the host.
     pub fn pages_open(&self) -> usize {
         self.tabs.lock().unwrap().len()
