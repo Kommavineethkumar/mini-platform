@@ -804,6 +804,12 @@ async fn ui_actions_connect_flow_and_misc() {
     let (st, r) = t.post("/api/v1/views/open", &tok, json!({ "appId": "dev.test.notes", "viewId": "main" })).await;
     assert_eq!(st, 200, "{r}");
     assert_eq!(next_event(&mut ws, |e| e["type"] == "view.open").await["slot"], "pane");
+    let (st, r) = t.post("/api/v1/views/open", &tok, json!({ "appId": "dev.test.notes", "viewId": "main", "slot": "window", "instance": "pane_2", "newInstance": true })).await;
+    assert_eq!(st, 200, "{r}");
+    let routed = next_event(&mut ws, |e| e["type"] == "view.open").await;
+    assert_eq!(routed["slot"], "window");
+    assert_eq!(routed["instance"], "pane_2");
+    assert_eq!(routed["newInstance"], true);
     let (st, _) = t.post("/api/v1/views/open", &other_tok, json!({ "appId": "dev.test.notes" })).await;
     assert_eq!(st, 403, "apps open only their own views");
     let (st, l) = t.get("/api/v1/layout", &t.shell).await;
