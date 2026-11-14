@@ -19,10 +19,10 @@ import { hostRole, iframeRect, isVisible, mini, refreshRect, standalone, viewIns
 import { occlusionHolders } from "./shell";
 import { wv, type WebviewEvent } from "./webview";
 import { activeTab, dispatch, noteTitle, noteVisit, settings, tabs, uid } from "./state";
-import { engineFailureText, kindOf, needsAsk, shortName, siteOf, type AskFor, type EngineKind, type Target } from "./engines/model";
+import { engineFailureText, needsAsk, shortName, siteOf, type AskFor, type EngineKind, type Target } from "./engines/model";
 import { currentEngine, decline, declinedFor, engineById, enginesSettled, forgetTab, targetFor } from "./engines/registry";
 import { blockedTabs, downloadVerdict, enforceTab, forgetBlocked, orgPolicy } from "./orgPolicy";
-import { attachCanvas, closeSurface, openSurface, setCursor, startFrames, surfaceOf } from "./engines/offscreen";
+import { closeSurface, openSurface, setCursor, startFrames, surfaceOf } from "./engines/offscreen";
 
 export type Mode = "unknown" | "native" | "iframe";
 export interface PageInfo {
@@ -652,8 +652,6 @@ function afterLoad(tabId: string) {
 }
 
 // ---------------------------------------------------------------- events
-
-const answerRemembered = (e: WebviewEvent, allow: boolean) => { if (e.requestId) void wv.answerPermission(e.id, e.requestId, allow).catch(() => {}); };
 
 /** True while an agent drives the tab: its prompts are the agent's to answer or hand to the person. */
 const agentDriven = (t: { agent: boolean; control?: string }) => t.agent && t.control !== "person";
