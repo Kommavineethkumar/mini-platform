@@ -825,7 +825,7 @@ pub enum AutoOp {
     Hold { id: String, request_id: String },
     /// `developer_mode` is set by Mini's host router (never by the caller's own arguments surviving): without it the
     /// desktop refuses (CONTRACT § 3.1.1, D21).
-    Inspect { id: String, developer_mode: bool, mode: Option<String> },
+    Inspect { id: String, developer_mode: bool, mode: Option<String>, point: Option<(f64, f64)> },
     Overlay { id: String, args: Value },
     SetStorePolicy { store: Store, policy: CookiePolicy },
 }
@@ -855,7 +855,11 @@ impl AutoOp {
                 if mode.is_some_and(|m| !matches!(m, "open" | "pick" | "point")) {
                     return Err(bad("mode must be open, pick or point."));
                 }
-                Ok(AutoOp::Inspect { id: id_of(args)?, developer_mode: opt_bool(args, "developerMode")?.unwrap_or(false), mode: mode.map(String::from) })
+                let point = if mode == Some("point") {
+                    let coord = |key| args.get(key).and_then(Value::as_f64).filter(|n| n.is_finite()).ok_or_else(|| bad(format!("{key} must be a finite coordinate.")));
+                    Some((coord("x")?, coord("y")?))
+                } else { None };
+                Ok(AutoOp::Inspect { id: id_of(args)?, developer_mode: opt_bool(args, "developerMode")?.unwrap_or(false), mode: mode.map(String::from), point })
             })(),
             "overlay" => parse_overlay(args).map(|(id, args)| AutoOp::Overlay { id, args }),
             "setStorePolicy" => (|| {
@@ -1383,8 +1387,8 @@ mod tests {
 
     #[test]
     fn inspect_modes_are_optional_and_validated() {
-        for mode in ["open", "pick", "point"] {
-            assert_eq!(parse("inspect", json!({"id": "wv_1", "mode": mode})).unwrap(), AutoOp::Inspect { id: "wv_1".into(), developer_mode: false, mode: Some(mode.into()) });
+        for mode in ["open", "pick"] {
+            assert_eq!(parse("inspect", json!({"id": "wv_1", "mode": mode})).unwrap(), AutoOp::Inspect { id: "wv_1".into(), developer_mode: false, mode: Some(mode.into()), point: None });
         }
         for mode in [json!("unknown"), json!(42), json!(true)] {
             assert!(parse("inspect", json!({"id": "wv_1", "mode": mode})).is_err());
@@ -1392,11 +1396,27 @@ mod tests {
     }
 
     #[test]
+    fn inspect_point_requires_both_finite_numeric_coordinates() {
+        assert_eq!(parse("inspect", json!({"id":"w", "mode":"point", "x":12.5, "y":-2})).unwrap(),
+            AutoOp::Inspect { id:"w".into(), developer_mode:false, mode:Some("point".into()), point:Some((12.5,-2.0)) });
+        for bad in [Value::Null, json!("12"), json!(true), json!([]), json!({})] {
+            for key in ["x", "y"] {
+                let mut args=json!({"id":"w", "mode":"point", "x":1, "y":2});
+                args[key]=bad.clone();
+                assert_eq!(parse("inspect",args).unwrap_err().code, ErrorCode::InvalidInput);
+            }
+        }
+        for args in [json!({"id":"w","mode":"point"}), json!({"id":"w","mode":"point","x":1}), json!({"id":"w","mode":"point","y":2})] {
+            assert!(parse("inspect",args).is_err());
+        }
+    }
+
+    #[test]
     fn inspect_needs_developer_mode_and_a_person() {
         use mini_contract::Actor;
         // without the host's flag the op parses as "off"
-        assert_eq!(parse("inspect", json!({"id": "wv_1"})).unwrap(), AutoOp::Inspect { id: "wv_1".into(), developer_mode: false, mode: None });
-        assert_eq!(parse("inspect", json!({"id": "wv_1", "developerMode": true})).unwrap(), AutoOp::Inspect { id: "wv_1".into(), developer_mode: true, mode: None });
+        assert_eq!(parse("inspect", json!({"id": "wv_1"})).unwrap(), AutoOp::Inspect { id: "wv_1".into(), developer_mode: false, mode: None, point: None });
+        assert_eq!(parse("inspect", json!({"id": "wv_1", "developerMode": true})).unwrap(), AutoOp::Inspect { id: "wv_1".into(), developer_mode: true, mode: None, point: None });
         assert!(AutoOp::parse("inspect", &json!({"id": "wv_1", "developerMode": "yes"})).unwrap().is_err());
         let app = Actor::App { app_id: "dev.mini.browser".into() };
         let e = inspect_gate(&app, false).unwrap_err();

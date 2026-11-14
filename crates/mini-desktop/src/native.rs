@@ -59,6 +59,7 @@ pub enum NativeNote {
     ShellLoading { win: String },
     /// The person pressed the mouse in page `page` (a native view: the shell gets no event for it).
     PagePress { page: String },
+    PageLoaded { page: String },
 }
 
 /// Posts a [`NativeNote`] to the event loop.
@@ -143,6 +144,7 @@ type AutoPage = crate::auto_win::Page;
 type AutoPage = crate::auto_mac::Page;
 
 struct Child {
+    muted: bool,
     view: WebView,
     #[cfg(target_os = "macos")]
     container: crate::macos::ChildContainer,
@@ -157,6 +159,12 @@ struct Child {
 }
 
 impl Child {
+    fn apply_muted(&self, muted: bool) -> MiniResult<()> {
+        #[cfg(target_os = "macos")]
+        if crate::auto_mac::set_audio_muted(&self.view, muted) { return Ok(()); }
+        self.view.evaluate_script(&scripts::media_mute_script(muted)).map_err(to_mini)
+    }
+
     fn set_visible(&self, visible: bool) -> MiniResult<()> {
         self.view.set_visible(visible).map_err(to_mini)?;
         #[cfg(target_os = "macos")]
@@ -258,6 +266,19 @@ struct InspWin {
     #[allow(dead_code)]
     layer: Layer,
     window: Rc<Window>,
+}
+
+/// The update path only receives title setters; it cannot create, navigate, or focus a window.
+fn update_inspector_titles<'a, F: FnMut(&str)>(windows: impl Iterator<Item = (Option<&'a str>, &'a mut String, F)>, page_id: &str, title: &str) -> usize {
+    let mut updated = 0;
+    for (page, stored, mut set_title) in windows {
+        if page == Some(page_id) {
+            set_title(title);
+            *stored = title.to_owned();
+            updated += 1;
+        }
+    }
+    updated
 }
 
 /// Keep navigation on the broker's validated origin, including `/json/` and DevTools assets.
@@ -525,7 +546,7 @@ impl Native {
         if self.developer_mode {
             #[cfg(target_os = "macos")]
             if let Some(child) = self.children.values().find(|c| c.window == *id && crate::macos::has_keyboard_focus(&c.view.webview())) {
-                if let Err(error) = inspect_view(child, None) { tracing::warn!(%error, "Could not inspect the focused page"); }
+                if let Err(error) = inspect_view(child, None, None) { tracing::warn!(%error, "Could not inspect the focused page"); }
                 return;
             }
         }
@@ -980,6 +1001,11 @@ impl Native {
                 let fx = w.occlusion.shot(gen, &id, shot, Instant::now());
                 self.apply(&win, fx);
             }
+            NativeNote::PageLoaded { page } => {
+                if let Some(c) = self.children.get(&page) {
+                    let _ = c.apply_muted(c.muted);
+                }
+            }
             NativeNote::PagePress { page } => {
                 // A press in a native page closes the shell's pop-up menus of that window (no event reaches the shell).
                 // It only evaluates a hook: nothing here moves keyboard focus, so it cannot start a focus change of its own.
@@ -1387,6 +1413,12 @@ impl Native {
                 self.registry.adopt(&id, &app_id, &view_instance, &child.window)
             }
             NativeCmd::Owned { .. } => Err(MiniError::internal("ownership wrapper was not checked")),
+            NativeCmd::UpdateInspectorTitle { page_id, title } => {
+                let updated = update_inspector_titles(self.inspectors.values_mut().map(|w| {
+                    (w.page_id.as_deref(), &mut w.title, |title: &str| w.window.set_title(title))
+                }), &page_id, &title);
+                Ok(json!({ "updated": updated }))
+            }
             NativeCmd::CloseInspectorPage { page_id } => {
                 Ok(json!({ "closed": self.close_inspectors_for_page(&page_id) }))
             }
@@ -1400,6 +1432,12 @@ impl Native {
             NativeCmd::SetBounds { id, bounds } => {
                 self.place(&id, bounds)?;
                 Ok(json!({}))
+            }
+            NativeCmd::SetMuted { id, muted } => {
+                let c = self.children.get_mut(&id).ok_or_else(|| MiniError::not_found("That page is not open."))?;
+                c.apply_muted(muted)?;
+                c.muted = muted;
+                Ok(json!({ "ok": true, "muted": muted }))
             }
             NativeCmd::SetVisible { id, visible } => {
                 // While its window is occluded a shown page stays hidden natively until the overlay closes.
@@ -1435,8 +1473,8 @@ impl Native {
                 self.child(&id)?.view.zoom(factor).map_err(to_mini)?;
                 Ok(json!({}))
             }
-            NativeCmd::Inspect { id, mode } => {
-                inspect_view(self.child(&id)?, mode.as_deref())?;
+            NativeCmd::Inspect { id, mode, point } => {
+                inspect_view(self.child(&id)?, mode.as_deref(), point)?;
                 Ok(json!({}))
             }
             NativeCmd::SetDeveloperMode { enabled } => {
@@ -1547,7 +1585,7 @@ impl Native {
             .with_back_forward_navigation_gestures(true)
             .with_navigation_handler(|url| allow_child_navigation(&url))
             .with_on_page_load_handler({
-                let (em, reg, active, id) = (em.clone(), reg.clone(), active.clone(), id.to_string());
+                let (em, reg, active, id, notify) = (em.clone(), reg.clone(), active.clone(), id.to_string(), self.notify.clone());
                 move |event, url| match event {
                     PageLoadEvent::Started => {
                         active.lock().unwrap_or_else(|e| e.into_inner()).insert(store, id.clone());
@@ -1558,6 +1596,7 @@ impl Native {
                         em.emit("loading", json!({ "url": url }));
                     }
                     PageLoadEvent::Finished => {
+                        notify(NativeNote::PageLoaded { page: id.clone() });
                         reg.set_loading(&id, false);
                         if reg.set_url(&id, &url) {
                             em.emit("navigated", json!({ "url": url }));
@@ -1595,6 +1634,7 @@ impl Native {
         // every frame; they report through wry's IPC with a nonce only they know.
         let nonce = crate::ipc::new_nonce();
         let builder = builder
+            .with_initialization_script_for_main_only(scripts::media_mute_script(false), false)
             .with_initialization_script_for_main_only(automation::hooks_script(&nonce, !cfg!(windows), !crate::autostate::NETWORK_COMPLETE), false)
             .with_ipc_handler({
                 let (shared, page, notify) = (shared.clone(), id.to_string(), self.notify.clone());
@@ -1624,6 +1664,7 @@ impl Native {
         }
         set_view_devtools(&view, self.developer_mode);
         let child = Child {
+            muted: false,
             view,
             #[cfg(target_os = "macos")]
             container,
@@ -1992,13 +2033,17 @@ fn set_view_devtools(view: &WebView, enabled: bool) {
     crate::auto_mac::set_devtools(view, enabled);
 }
 
-fn inspect_view(c: &Child, mode: Option<&str>) -> MiniResult<()> {
+fn inspect_view(c: &Child, mode: Option<&str>, point: Option<(f64, f64)>) -> MiniResult<()> {
+    #[cfg(not(target_os = "macos"))]
+    if let Some((x, y)) = point {
+        c.view.evaluate_script(&scripts::inspect_point_script(x, y)).map_err(to_mini)?;
+    }
     #[cfg(target_os = "linux")]
     return crate::auto_gtk::inspect(&c.view, mode);
     #[cfg(windows)]
     { let _ = mode; c.auto.inspect() }
     #[cfg(target_os = "macos")]
-    return crate::auto_mac::inspect(&c.view, mode);
+    return crate::auto_mac::inspect(&c.view, mode, point);
 }
 
 /// `capture` with an area and format.
@@ -2096,6 +2141,22 @@ fn mac_find(view: &WebView, text: &str, backwards: bool, slot: ReplySlot) -> boo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn inspector_title_updates_only_existing_matching_pages() {
+        let mut windows = [(Some("a"), "Old".to_string(), Vec::<String>::new()), (Some("b"), "Other".to_string(), Vec::new()), (Some("a"), "Second".to_string(), Vec::new())];
+        let update = |windows: &mut [(Option<&str>, String, Vec<String>)], page: &str, title: &str| {
+            update_inspector_titles(windows.iter_mut().map(|(id, stored, calls)| (*id, stored, |text: &str| calls.push(text.to_owned()))), page, title)
+        };
+        assert_eq!(update(&mut windows,"missing","No new window"),0);
+        assert!(windows.iter().all(|(_,_,calls)| calls.is_empty()));
+        assert_eq!(update(&mut windows,"a","New title"),2);
+        assert_eq!(windows[0].1,"New title");
+        assert_eq!(windows[2].1,"New title");
+        assert_eq!(windows[1].1,"Other");
+        assert!(windows[1].2.is_empty());
+        assert_eq!(windows.len(),3);
+    }
 
     #[test]
     fn downloads_stay_in_the_downloads_folder() {

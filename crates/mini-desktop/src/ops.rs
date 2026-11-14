@@ -10,6 +10,7 @@ use std::fmt;
 pub const OPS: &[&str] = &[
     "create",
     "adopt",
+    "setMuted",
     "navigate",
     "setBounds",
     "show",
@@ -135,6 +136,7 @@ impl Bounds {
 pub enum Op {
     Create { url: String, bounds: Bounds, store: Store, view_instance: String, visible: bool, third_party: Option<CookiePolicy> },
     Adopt { id: String },
+    SetMuted { id: String, muted: bool },
     Navigate { id: String, url: String },
     SetBounds { id: String, bounds: Bounds },
     Show { id: String },
@@ -162,6 +164,7 @@ pub enum Op {
     /// Host-internal (`Actor::System` only): show the Chromium engine's inspector page in a Mini window.
     DevtoolsWindow { url: String, title: String, page_id: Option<String>, origin_window: Option<String> },
     DevtoolsClose { page_id: String },
+    DevtoolsTitle { page_id: String, title: String },
     /// Host-internal (`Actor::System` only): developer mode changed; the shell and page views follow.
     DevtoolsMode { enabled: bool },
     /// Host-internal (`Actor::System` only): show the operating system's open dialog over the window `view_instance`
@@ -264,14 +267,18 @@ impl Op {
                 let (area, format, quality) = crate::automation::parse_capture(args)?;
                 Ok(Op::Capture { id: id_of(args)?, area, format, quality })
             }
+            "setMuted" => Ok(Op::SetMuted { id: id_of(args)?, muted: opt_bool(args, "muted")?.ok_or_else(|| MiniError::invalid("muted is required."))? }),
             "devtools.close" => Ok(Op::DevtoolsClose { page_id: req_str(args, "pageId")?.to_string() }),
             "devtools.window" => {
                 if let Some(id) = opt_str(args, "closePageId")? {
                     return Ok(Op::DevtoolsClose { page_id: id.to_string() });
                 }
+                let title = opt_str(args, "title")?.unwrap_or("Inspect page").chars().filter(|c| !c.is_control()).take(80).collect();
+                if opt_bool(args, "updateOnly")?.unwrap_or(false) {
+                    return Ok(Op::DevtoolsTitle { page_id: req_str(args, "pageId")?.to_string(), title });
+                }
                 let url = req_str(args, "url")?.to_string();
                 crate::automation::validate_inspector_url(&url)?;
-                let title = opt_str(args, "title")?.unwrap_or("Inspect page").chars().filter(|c| !c.is_control()).take(80).collect();
                 Ok(Op::DevtoolsWindow { url, title, page_id: opt_str(args, "pageId")?.map(String::from), origin_window: opt_str(args, "originWindow")?.map(String::from) })
             }
             "files.pick" => {
@@ -302,6 +309,7 @@ impl Op {
         match self {
             Op::Adopt { id }
             | Op::Navigate { id, .. }
+            | Op::SetMuted { id, .. }
             | Op::SetBounds { id, .. }
             | Op::Show { id }
             | Op::Hide { id }
@@ -316,7 +324,7 @@ impl Op {
             | Op::Zoom { id, .. }
             | Op::Capture { id, .. } => Some(id),
             Op::Auto(a) => a.target_id(),
-            Op::Create { .. } | Op::CloseAll { .. } | Op::List | Op::CookiesExport { .. } | Op::CookiesImport { .. } | Op::DevtoolsWindow { .. } | Op::DevtoolsClose { .. } | Op::DevtoolsMode { .. } | Op::PickFiles { .. } => None,
+            Op::Create { .. } | Op::CloseAll { .. } | Op::List | Op::CookiesExport { .. } | Op::CookiesImport { .. } | Op::DevtoolsWindow { .. } | Op::DevtoolsTitle { .. } | Op::DevtoolsClose { .. } | Op::DevtoolsMode { .. } | Op::PickFiles { .. } => None,
         }
     }
 }

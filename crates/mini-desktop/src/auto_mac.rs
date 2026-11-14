@@ -155,7 +155,10 @@ pub fn set_devtools(view: &wry::WebView, enabled: bool) {
 }
 
 /// Open the Web Inspector of the page. The caller has checked developer mode.
-pub fn inspect(view: &wry::WebView, mode: Option<&str>) -> MiniResult<()> {
+pub fn inspect(view: &wry::WebView, mode: Option<&str>, point: Option<(f64, f64)>) -> MiniResult<()> {
+    if let Some((x, y)) = point {
+        view.evaluate_script(&crate::scripts::inspect_point_script(x, y)).map_err(|e| MiniError::internal(e.to_string()))?;
+    }
     set_devtools(view, true);
     let wk: Retained<WKWebView> = view.webview().into_super();
     // SAFETY: `_inspector` is the private object wry's own `open_devtools` uses; it is asked before it is used.
@@ -179,4 +182,38 @@ pub fn inspect(view: &wry::WebView, mode: Option<&str>) -> MiniResult<()> {
         }
     }
     Ok(())
+}
+
+/// Native page audio mute covers cross-origin frames and survives document navigation.
+/// Selectors and the audio bit are from WebKit's WKWebViewPrivate.h; unsupported versions use the script fallback.
+pub fn set_audio_muted(view: &wry::WebView, muted: bool) -> bool {
+    let wk: Retained<WKWebView> = view.webview().into_super();
+    // SAFETY: a live WKWebView on the UI thread, guarded selectors, NSUInteger arguments/results.
+    unsafe {
+        let can_set: bool = msg_send![&*wk, respondsToSelector: sel!(_setPageMuted:)];
+        let can_get: bool = msg_send![&*wk, respondsToSelector: sel!(_mediaMutedState)];
+        if !can_set || !can_get { return false; }
+        let state: usize = msg_send![&*wk, _mediaMutedState];
+        let state = audio_mute_state(state, muted);
+        let () = msg_send![&*wk, _setPageMuted: state];
+    }
+    true
+}
+
+fn audio_mute_state(state: usize, muted: bool) -> usize {
+    // _WKMediaAudioMuted = 1 << 0; never clear camera, microphone or screen capture mute flags.
+    if muted { state | 1 } else { state & !1 }
+}
+
+#[cfg(test)]
+mod mute_tests {
+    #[test]
+    fn audio_mute_preserves_capture_flags_and_is_idempotent() {
+        for capture in [0, 2, 4, 6] {
+            assert_eq!(super::audio_mute_state(capture, true), capture | 1);
+            assert_eq!(super::audio_mute_state(capture | 1, true), capture | 1);
+            assert_eq!(super::audio_mute_state(capture | 1, false), capture);
+            assert_eq!(super::audio_mute_state(capture, false), capture);
+        }
+    }
 }

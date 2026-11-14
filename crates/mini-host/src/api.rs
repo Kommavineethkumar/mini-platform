@@ -1364,9 +1364,7 @@ async fn cap_call(State(s): State<S>, c: Caller, Path((capability, op)): Path<(S
             obj.insert("appId".into(), json!(app_id));
             obj.insert("window".into(), json!(headers.get("window").and_then(|v| v.to_str().ok()).unwrap_or(&instance)));
         } else if let (Some(instance), Some(obj)) = (caller_instance, args.as_object_mut()) {
-            if op == "closeAll" {
-                obj.entry("viewInstance").or_insert_with(|| json!(instance));
-            } else if matches!(op.as_str(), "setBounds" | "show" | "hide" | "close") {
+            if matches!(op.as_str(), "create" | "closeAll" | "setBounds" | "show" | "hide" | "close" | "setMuted") {
                 obj.insert("viewInstance".into(), json!(instance));
             }
         }

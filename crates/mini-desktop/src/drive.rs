@@ -37,10 +37,10 @@ impl Core {
             AutoOp::Network(a) => self.registry.with_logs(&a.id, |l| l.network_result(a.since, a.limit)).ok_or_else(|| MiniError::not_found("That page is not open.")),
             AutoOp::Answer(a) => self.send(NativeCmd::Answer(a), native).await,
             AutoOp::Hold { id, request_id } => self.send(NativeCmd::Hold { id, request_id }, native).await,
-            AutoOp::Inspect { id, developer_mode, mode } => {
+            AutoOp::Inspect { id, developer_mode, mode, point } => {
                 // The capability already checked; this is the last door before a window opens.
                 crate::automation::inspect_gate(&mini_contract::Actor::User, developer_mode)?;
-                self.send(NativeCmd::Inspect { id, mode }, native).await?;
+                self.send(NativeCmd::Inspect { id, mode, point }, native).await?;
                 Ok(json!({}))
             }
             AutoOp::Overlay { id, args } => {

@@ -386,3 +386,47 @@ async fn private_marks_are_kept_validated_and_the_declaration_is_checked() {
     assert_eq!(st, 400, "{r}");
     assert!(r["error"]["message"].as_str().unwrap_or("").contains("privacy must be public or private"), "{r}");
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn browser_metadata_survives_set_partial_upsert_list_and_shell() {
+    let t = start().await;
+    t.install(A, true).await;
+    let tok = t.app_token(A).await;
+    let item = json!({"id":"tab", "kind":"tab", "title":"Page", "badge":" Chromium ", "ownerInstance":" pane_2 "});
+    assert_eq!(t.sb(&tok, "set", json!({"entries":[item]})).await.0, 200);
+    for patch in [json!({"id":"tab", "title":"Renamed"}), json!({"id":"tab", "kind":"tab", "title":"Full replacement"})] {
+        assert_eq!(t.sb(&tok, "upsert", json!({"entries":[patch]})).await.0, 200);
+        let (_, list) = t.sb(&tok, "list", json!({})).await;
+        assert_eq!(list["entries"][0]["badge"], "Chromium");
+        assert_eq!(list["entries"][0]["ownerInstance"], "pane_2");
+        let shell = t.shell_entries().await;
+        assert_eq!(shell[0]["badge"], "Chromium");
+        assert_eq!(shell[0]["ownerInstance"], "pane_2");
+    }
+    assert_eq!(t.sb(&tok, "upsert", json!({"entries":[{"id":"tab","badge":" WebKit ","ownerInstance":" pane_3 "}]})).await.0, 200);
+    let shell = t.shell_entries().await;
+    assert_eq!(shell[0]["badge"], "WebKit");
+    assert_eq!(shell[0]["ownerInstance"], "pane_3");
+    for empty in [Value::Null, json!(""), json!("   ")] {
+        assert_eq!(t.sb(&tok, "upsert", json!({"entries":[{"id":"tab","badge":empty,"ownerInstance":empty}]})).await.0, 200);
+        let (_, list) = t.sb(&tok, "list", json!({})).await;
+        assert!(list["entries"][0].get("badge").is_none());
+        assert!(list["entries"][0].get("ownerInstance").is_none());
+        let shell = t.shell_entries().await;
+        assert!(shell[0].get("badge").is_none());
+        assert!(shell[0].get("ownerInstance").is_none());
+        t.sb(&tok, "upsert", json!({"entries":[{"id":"tab","badge":"Chromium","ownerInstance":"pane_2"}]})).await;
+    }
+    for (key, max) in [("badge", 32), ("ownerInstance", 128)] {
+        for op in ["set", "upsert"] {
+            for value in [json!(42), json!(false), json!([]), json!({}), json!("x".repeat(max+1)), json!("bad\nvalue"), json!("\ttrimmed control")] {
+                let mut bad = item.clone(); bad[key] = value;
+                let (status, error) = t.sb(&tok, op, json!({"entries":[bad]})).await;
+                assert_eq!(status, 400, "{key} {op}: {error}");
+            }
+        }
+        let mut boundary = item.clone(); boundary[key] = json!("é".repeat(max));
+        assert_eq!(t.sb(&tok, "set", json!({"entries":[boundary]})).await.0, 200);
+    }
+    t.host.shutdown.shutdown();
+}
