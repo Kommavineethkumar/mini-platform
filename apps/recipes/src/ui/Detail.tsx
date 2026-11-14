@@ -1,7 +1,7 @@
 // "Use a recipe" (A6 card → M4 set-up): what it does, which apps it needs, its inputs, then Run or make it a routine.
 import { Button, Checkbox, Field, Icon, Pill, Select, Sheet } from "@mini/kit";
 import { mini } from "@mini/sdk";
-import { useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useState } from "preact/hooks";
 import { type Recipe, type RunOutput, AGENT_APP, MODE_INFO, appInfo, composePrompt, dateVars, deviceTzOffset, render, resolveInputs } from "../core";
 import { api, explain, handOff, openLibrary } from "./api";
 import { AppTiles, RunResult, StepsPreview } from "./parts";
@@ -28,8 +28,11 @@ export function InputsForm({ recipe, values, onChange }: { recipe: Recipe; value
   );
 }
 
-export function Detail({ recipe, installed, onClose, onEdit, onRoutine }: { recipe: Recipe; installed: Set<string>; onClose: () => void; onEdit: () => void; onRoutine: (values: Record<string, string>) => void }) {
-  const [values, setValues] = useState(() => initialValues(recipe, (mini.view.params as { inputs?: Record<string, string> } | undefined)?.inputs));
+export function Detail({ recipe, presetInputs, installed, onClose, onEdit, onRoutine }: { recipe: Recipe; presetInputs?: Record<string, string>; installed: Set<string>; onClose: () => void; onEdit: () => void; onRoutine: (values: Record<string, string>) => void }) {
+  const [values, setValues] = useState(() => initialValues(recipe, presetInputs));
+  useEffect(() => {
+    if (presetInputs) setValues((current) => initialValues(recipe, { ...current, ...presetInputs }));
+  }, [presetInputs]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<RunOutput | null>(null);

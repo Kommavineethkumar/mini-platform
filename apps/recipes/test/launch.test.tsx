@@ -3,12 +3,14 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
 import { mini } from "@mini/sdk";
+import { BUILTIN } from "../src/core";
+import { api } from "../src/ui/api";
 import { App } from "../src/ui/App";
 
 const refresh = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock("../src/ui/parts", async (load) => {
   const actual = await load<typeof import("../src/ui/parts")>();
-  return { ...actual, useData: () => ({ recipes: [], routines: [], actions: [], installed: new Set(), error: null, routineError: null, refresh }) };
+  return { ...actual, useData: () => ({ recipes: BUILTIN, routines: [], actions: [], installed: new Set(), error: null, routineError: null, refresh }) };
 });
 
 afterEach(() => { vi.restoreAllMocks(); refresh.mockClear(); });
@@ -52,5 +54,30 @@ it("an Open in Recipes for a recipe this view has not loaded yet reads the list 
   expect(refresh.mock.calls.length).toBe(before + 1);
   await v.command({ name: "view.params", args: { tab: "routines" } });
   expect(refresh.mock.calls.length).toBe(before + 1); // other hand-offs need no reload
+  await v.close();
+});
+
+
+it("prefills Browser inputs on cold launch and waits for Run", async () => {
+  const run = vi.spyOn(api, "run").mockResolvedValue({ status: "ok", summary: "Done", steps: [] } as never);
+  const v = await open({ recipeId: "summarise-page", inputs: { url: "https://example.org/cold" } });
+  expect(v.root.querySelector<HTMLInputElement>('input[type="url"]')?.value).toBe("https://example.org/cold");
+  expect(run).not.toHaveBeenCalled();
+  await act(() => [...v.root.querySelectorAll("button")].find((b) => b.textContent === "Run")!.click());
+  expect(run).toHaveBeenCalledWith("summarise-page", { url: "https://example.org/cold" }, false);
+  await v.close();
+});
+
+it.each(["direct", "wrapped"])("updates Browser inputs on a %s warm handoff, including the same recipe", async (shape) => {
+  const run = vi.spyOn(api, "run");
+  const v = await open({});
+  for (const url of ["https://example.org/first", "https://example.org/second"]) {
+    const params = { recipeId: "summarise-page", inputs: { url } };
+    await v.command({ name: "view.params", args: shape === "wrapped" ? { params } : params });
+    expect(v.root.querySelector<HTMLInputElement>('input[type="url"]')?.value).toBe(url);
+  }
+  await v.command({ name: "view.params", args: { params: { inputs: { url: "https://example.org/inputs-only" } } } });
+  expect(v.root.querySelector<HTMLInputElement>('input[type="url"]')?.value).toBe("https://example.org/inputs-only");
+  expect(run).not.toHaveBeenCalled();
   await v.close();
 });
