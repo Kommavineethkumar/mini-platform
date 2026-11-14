@@ -4,13 +4,14 @@
 // This file holds the parts that need no Preact: the frame pump, the registry of surfaces, and the wiring of pointer, keyboard,
 // IME and paste on a canvas plus a hidden textarea.
 import { mini } from "../mini";
+import { copyText } from "../clipboard";
 import { wv } from "../webview";
 import { InputQueue, isAppShortcut, keyEvent, mouseEvent, toPage, wheelEvent, type InputEvent } from "./input";
 
 export interface FrameEvent {
   id: string; seq: number; mime: string; data: string; width: number; height: number; scale: number;
   /** A CSS cursor name, when the host reports one with the frame. */
-  cursor?: string;
+  cursor?: string; generation?: number;
 }
 
 // ---------------------------------------------------------------- the pump
@@ -18,7 +19,7 @@ export interface FrameEvent {
 export interface PumpOps<D> {
   decode(f: FrameEvent): Promise<D>;
   draw(d: D, f: FrameEvent): void;
-  ack(seq: number): unknown;
+  ack(seq: number, generation?: number): unknown;
 }
 
 /**
@@ -36,7 +37,7 @@ export class FramePump<D = ImageBitmap> {
 
   push(f: FrameEvent) {
     if (this.busy) {
-      if (this.pending) { this.dropped++; this.safeAck(this.pending.seq); }
+      if (this.pending) { this.dropped++; this.safeAck(this.pending.seq, this.pending.generation); }
       this.pending = f;
       return;
     }
@@ -51,13 +52,13 @@ export class FramePump<D = ImageBitmap> {
       this.drawn++;
     } catch { this.failed++; }
     this.busy = false;
-    this.safeAck(f.seq);
+    this.safeAck(f.seq, f.generation);
     const next = this.pending;
     this.pending = null;
     if (next) void this.run(next);
   }
 
-  private safeAck(seq: number) { try { void Promise.resolve(this.ops.ack(seq)).catch(() => {}); } catch { /* the host is gone */ } }
+  private safeAck(seq: number, generation?: number) { try { void Promise.resolve(this.ops.ack(seq, generation)).catch(() => {}); } catch { /* the host is gone */ } }
   get idle() { return !this.busy && !this.pending; }
 }
 
@@ -84,6 +85,7 @@ export interface Surface {
   /** The newest frame, kept to paint when a canvas is attached later. */
   latest: FrameEvent | null;
   pump: FramePump<ImageBitmap | HTMLImageElement>;
+  decode(f: FrameEvent): Promise<ImageBitmap | HTMLImageElement>;
   queue: InputQueue;
   listeners: Set<() => void>;
 }
@@ -93,27 +95,29 @@ export const surfaceOf = (wvId: string) => surfaces.get(wvId);
 export const surfaceCount = () => surfaces.size;
 
 export interface SurfaceDeps {
-  ack(id: string, seq: number): unknown;
+  ack(id: string, seq: number, generation?: number): unknown;
   input(id: string, events: InputEvent[]): unknown;
   decode?(f: FrameEvent): Promise<any>;
 }
 
-async function decodeJpeg(f: FrameEvent): Promise<ImageBitmap> {
+export async function decodeFrame(f: FrameEvent): Promise<ImageBitmap> {
+  if (f.mime && !["image/jpeg", "image/png"].includes(f.mime)) throw new Error("Unsupported frame format");
   const bin = atob(f.data);
   const bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   return createImageBitmap(new Blob([bytes], { type: f.mime || "image/jpeg" }));
 }
 
-export function openSurface(wvId: string, tabId: string, deps: SurfaceDeps = { ack: (id, seq) => wv.frameAck(id, seq), input: (id, ev) => wv.input(id, ev) }): Surface {
+export function openSurface(wvId: string, tabId: string, deps: SurfaceDeps = { ack: (id, seq, generation) => wv.frameAck(id, seq, generation), input: (id, ev) => wv.input(id, ev) }): Surface {
   surfaces.get(wvId)?.queue.clear();
   const s: Surface = {
     wvId, tabId, canvas: null, viewport: { width: 0, height: 0 }, scale: 1, cursor: "default", frames: 0, latest: null, listeners: new Set(),
     queue: new InputQueue((events) => Promise.resolve(deps.input(wvId, events)) as Promise<unknown>),
+    decode: deps.decode ?? decodeFrame,
     pump: new FramePump<any>({
-      decode: deps.decode ?? decodeJpeg,
-      draw: (img, f) => paint(s, img, f),
-      ack: (seq) => deps.ack(wvId, seq),
+      decode: deps.decode ?? decodeFrame,
+      draw: (img, f) => { if (surfaces.get(wvId) === s) paint(s, img, f); else img.close?.(); },
+      ack: (seq, generation) => { if (surfaces.get(wvId) === s) return deps.ack(wvId, seq, generation); },
     }),
   };
   surfaces.set(wvId, s);
@@ -138,6 +142,8 @@ function paint(s: Surface, img: ImageBitmap | HTMLImageElement, f: FrameEvent) {
     if (c) {
       // The backing store is in device pixels, the CSS size follows the box, so a 2x display stays sharp.
       if (c.width !== f.width || c.height !== f.height) { c.width = f.width; c.height = f.height; }
+      c.style.width = `${s.viewport.width}px`;
+      c.style.height = `${s.viewport.height}px`;
       c.style.cursor = s.cursor;
       c.getContext("2d")?.drawImage(img as CanvasImageSource, 0, 0);
     }
@@ -145,10 +151,10 @@ function paint(s: Surface, img: ImageBitmap | HTMLImageElement, f: FrameEvent) {
   s.listeners.forEach((l) => l());
 }
 
-/** Feed one `webview.frame` event. Frames for a page this view does not show are acknowledged and dropped. */
-export function onFrame(f: FrameEvent, deps?: Pick<SurfaceDeps, "ack">): boolean {
+/** Only the pane owning the surface may acknowledge its frames. */
+export function onFrame(f: FrameEvent, _deps?: Pick<SurfaceDeps, "ack">): boolean {
   const s = surfaces.get(f.id);
-  if (!s) { try { void Promise.resolve((deps?.ack ?? ((id: string, seq: number) => wv.frameAck(id, seq)))(f.id, f.seq)).catch(() => {}); } catch { /* none */ } return false; }
+  if (!s) return false;
   if (typeof f.data !== "string" || !Number.isFinite(f.width) || !Number.isFinite(f.height) || f.width <= 0 || f.height <= 0) return false;
   s.latest = f;
   s.pump.push(f);
@@ -160,7 +166,10 @@ export function attachCanvas(wvId: string, canvas: HTMLCanvasElement | null) {
   if (!s) return;
   s.canvas = canvas;
   // A canvas mounted after the frame arrived (switching back to the tab): paint what the host sent last.
-  if (canvas && s.latest) s.pump.push(s.latest);
+  if (canvas && s.latest) {
+    const latest = s.latest;
+    void s.decode(latest).then((img) => { if (s.canvas === canvas && s.latest === latest) paint(s, img, latest); else (img as ImageBitmap).close?.(); }).catch(() => {});
+  }
 }
 
 export function setCursor(wvId: string, raw: unknown) {
@@ -189,12 +198,12 @@ export interface InputBinding { focus(): void; unbind(): void }
  * Pointer and wheel on the canvas, keys, IME and paste on a hidden textarea next to it. Click puts the keyboard on the textarea;
  * a key the Browser keeps for itself (⌘T, ⌘L …) is not forwarded and keeps bubbling to the Browser's own shortcuts.
  */
-export function bindInput(s: Surface, canvas: HTMLElement, ta: HTMLTextAreaElement): InputBinding {
+export function bindInput(s: Surface, canvas: HTMLElement, ta: HTMLTextAreaElement, interactive = true): InputBinding {
   const point = (e: MouseEvent) => toPage(e.clientX, e.clientY, canvas.getBoundingClientRect(), s.viewport.width ? s.viewport : { width: canvas.clientWidth || 1, height: canvas.clientHeight || 1 });
-  const send = (ev: InputEvent, now = false) => { s.queue.push(ev); if (now) void s.queue.flush(); };
+  const send = (ev: InputEvent, now = false) => { if (!interactive || surfaces.get(s.wvId) !== s) return; s.queue.push(ev); if (now) void s.queue.flush(); };
   let composing = false;
 
-  const focus = () => { try { ta.focus({ preventScroll: true }); } catch { ta.focus(); } };
+  const focus = () => { if (!interactive) return; try { ta.focus({ preventScroll: true }); } catch { ta.focus(); } };
   const moveTa = (e: MouseEvent) => {
     // The IME's candidate window opens where the textarea is: put it where the person clicked.
     const r = canvas.getBoundingClientRect();
@@ -202,16 +211,39 @@ export function bindInput(s: Surface, canvas: HTMLElement, ta: HTMLTextAreaEleme
     ta.style.top = `${Math.max(0, Math.min(r.height - 2, e.clientY - r.top))}px`;
   };
 
-  const down = (e: MouseEvent) => { e.preventDefault(); moveTa(e); focus(); send(mouseEvent("down", e, point(e)), true); };
-  const up = (e: MouseEvent) => send(mouseEvent("up", e, point(e)), true);
-  const move = (e: MouseEvent) => send(mouseEvent("move", e, point(e)));
+  const pressed = new Map<number, MouseEvent>();
+  let lastMouse: MouseEvent | null = null;
+  const down = (e: MouseEvent) => {
+    if (!interactive) return;
+    e.preventDefault(); pressed.set(e.button, e); lastMouse = e; moveTa(e); focus(); send(mouseEvent("down", e, point(e)), true);
+  };
+  const up = (e: MouseEvent) => { if (!pressed.delete(e.button)) return; send(mouseEvent("up", e, point(e)), true); };
+  const move = (e: MouseEvent) => { lastMouse = e; send(mouseEvent("move", e, point(e))); };
+  const outsideMove = (e: MouseEvent) => { if (pressed.size && e.target !== canvas) move(e); };
+  const release = () => {
+    for (const [button, e] of pressed) send(mouseEvent("up", { button, buttons: 0, detail: 1, altKey: false, ctrlKey: false, metaKey: false, shiftKey: false }, point(lastMouse ?? e)), true);
+    pressed.clear();
+  };
+  const capture = (e: PointerEvent) => { if (interactive) { try { canvas.setPointerCapture(e.pointerId); } catch { /* window mouseup is the fallback */ } } };
   const wheel = (e: WheelEvent) => { e.preventDefault(); send(wheelEvent(e, point(e))); };
   const menu = (e: Event) => e.preventDefault();
 
-  const wantsPaste = (e: KeyboardEvent) => (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "v";
+  const clipboard = async (action: "copy" | "cut") => {
+    if (!interactive) return;
+    try { const result = await wv.edit(s.wvId, action); if (typeof result.text === "string") await copyText(result.text); } catch { /* engine does not expose editing */ }
+  };
+  const copy = (e: ClipboardEvent) => { e.preventDefault(); void clipboard("copy"); };
+  const cut = (e: ClipboardEvent) => { e.preventDefault(); void clipboard("cut"); };
+  const wantsPaste = (e: KeyboardEvent) => (e.metaKey || e.ctrlKey) && (e.code === "KeyV" || e.key.toLowerCase() === "v");
+  const editing = (e: KeyboardEvent) => (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && ["KeyC", "KeyX"].includes(e.code || `Key${e.key.toUpperCase()}`);
   const skip = (e: KeyboardEvent) => composing || e.isComposing || e.keyCode === 229 || isAppShortcut(e) || wantsPaste(e);
-  const keydown = (e: KeyboardEvent) => { if (skip(e)) return; e.preventDefault(); e.stopPropagation(); send(keyEvent("down", e), true); };
-  const keyup = (e: KeyboardEvent) => { if (skip(e)) return; e.preventDefault(); e.stopPropagation(); send(keyEvent("up", e)); };
+  const keydown = (e: KeyboardEvent) => {
+    if (skip(e)) return;
+    e.preventDefault(); e.stopPropagation();
+    if (editing(e)) { void clipboard(e.code === "KeyX" || e.key.toLowerCase() === "x" ? "cut" : "copy"); return; }
+    send(keyEvent("down", e), true);
+  };
+  const keyup = (e: KeyboardEvent) => { if (skip(e) || editing(e)) return; e.preventDefault(); e.stopPropagation(); send(keyEvent("up", e)); };
   const paste = (e: ClipboardEvent) => {
     e.preventDefault();
     const text = e.clipboardData?.getData("text/plain");
@@ -229,7 +261,14 @@ export function bindInput(s: Surface, canvas: HTMLElement, ta: HTMLTextAreaEleme
   const input = () => { if (!composing) ta.value = ""; };
 
   canvas.addEventListener("mousedown", down as EventListener);
-  canvas.addEventListener("mouseup", up as EventListener);
+  canvas.addEventListener("mouseup", up);
+  window.addEventListener("mouseup", up);
+  window.addEventListener("mousemove", outsideMove);
+  window.addEventListener("blur", release);
+  canvas.addEventListener("pointerdown", capture as EventListener);
+  canvas.addEventListener("lostpointercapture", release);
+  ta.addEventListener("copy", copy);
+  ta.addEventListener("cut", cut);
   canvas.addEventListener("mousemove", move as EventListener);
   canvas.addEventListener("wheel", wheel as EventListener, { passive: false });
   canvas.addEventListener("contextmenu", menu);
@@ -244,7 +283,16 @@ export function bindInput(s: Surface, canvas: HTMLElement, ta: HTMLTextAreaEleme
     focus,
     unbind() {
       canvas.removeEventListener("mousedown", down as EventListener);
-      canvas.removeEventListener("mouseup", up as EventListener);
+      s.queue.clear();
+      release();
+      canvas.removeEventListener("mouseup", up);
+      window.removeEventListener("mouseup", up);
+      window.removeEventListener("mousemove", outsideMove);
+      window.removeEventListener("blur", release);
+      canvas.removeEventListener("pointerdown", capture as EventListener);
+      canvas.removeEventListener("lostpointercapture", release);
+      ta.removeEventListener("copy", copy);
+      ta.removeEventListener("cut", cut);
       canvas.removeEventListener("mousemove", move as EventListener);
       canvas.removeEventListener("wheel", wheel as EventListener);
       canvas.removeEventListener("contextmenu", menu);
@@ -257,4 +305,13 @@ export function bindInput(s: Surface, canvas: HTMLElement, ta: HTMLTextAreaEleme
       ta.removeEventListener("input", input);
     },
   };
+}
+
+/** Restore keyboard focus after switching tabs, Find, or a page dialog. */
+export function focusSurface(wvId: string | undefined) {
+  if (!wvId) return;
+  const active = document.activeElement;
+  if (active?.matches("input, textarea:not(.eng-ime), [contenteditable=true]")) return;
+  const surface = [...document.querySelectorAll<HTMLElement>(".eng-surface")].find((el) => el.dataset.wv === wvId);
+  surface?.querySelector<HTMLTextAreaElement>(".eng-ime:not(:disabled)")?.focus({ preventScroll: true });
 }

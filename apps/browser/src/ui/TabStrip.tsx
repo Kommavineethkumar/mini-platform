@@ -3,8 +3,9 @@ import { useState } from "preact/hooks";
 import { Icon, IconButton, MenuItem, MenuSep } from "@mini/kit";
 import { tabActions } from "../core/sidebar";
 import { handleSidebarCommand } from "../sidebar";
-import { activeTab, tabs } from "../state";
-import { engineOfTab } from "../pages";
+import { activeTab, instanceId, tabs } from "../state";
+import { allowTabDrop, dropTab, endTabDrag, startTabDrag } from "../tabDrag";
+import { engineOfTab, owners } from "../pages";
 import { engines, menuCtx } from "../engines/registry";
 import { activate, closeTab, newTab } from "../tabActions";
 import { Popup, SiteTile, titleOf } from "./common";
@@ -12,14 +13,15 @@ import { Popup, SiteTile, titleOf } from "./common";
 export function TabStrip() {
   const cur = activeTab.value?.id;
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
-  const shown = tabs.value.tabs.filter((t) => !t.snoozedUntil);
+  const shown = tabs.value.tabs.filter((t) => !t.snoozedUntil && (!owners.value[t.id] || owners.value[t.id].instance === instanceId() || Date.now() - owners.value[t.id].at >= 8000 || t.id === cur));
   const mt = menu ? tabs.value.tabs.find((t) => t.id === menu.id) : undefined;
   return (
-    <div class="br-strip" role="tablist" aria-label="Tabs">
+    <div class="br-strip" role="tablist" aria-label="Tabs" onDragOver={allowTabDrop} onDrop={(e) => void dropTab(e)}>
       {shown.map((t) => {
         const g = t.group ? tabs.value.groups.find((x) => x.id === t.group) : undefined;
         return (
-          <div key={t.id} role="tab" aria-selected={t.id === cur} class={`br-chip ${t.private ? "private" : ""}`} title={t.private ? "Private tab" : t.url} onClick={() => activate(t.id)} tabIndex={0}
+          <div key={t.id} role="tab" aria-selected={t.id === cur} class={`br-chip ${t.private ? "private" : ""}`} title={t.private ? "Private tab" : t.url} onClick={() => activate(t.id)} tabIndex={0} draggable={true}
+            onDragStart={(e) => startTabDrag(e, t)} onDragEnd={endTabDrag} onDragOver={allowTabDrop} onDrop={(e) => void dropTab(e, t.id)}
             onContextMenu={(e: MouseEvent) => { e.preventDefault(); setMenu({ id: t.id, x: e.clientX, y: e.clientY }); }}
             onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); void activate(t.id); } }}
             onAuxClick={(e: MouseEvent) => { if (e.button === 1) void closeTab(t.id); }}>

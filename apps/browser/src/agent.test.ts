@@ -15,7 +15,7 @@ const wv = {
   navigate: vi.fn(async (id: string) => { setTimeout(() => events?.({ type: "webview.event", id, event: "loaded" }), 5); return {}; }),
   setBounds: vi.fn(async () => ({})), show: vi.fn(async () => ({})), hide: vi.fn(async () => ({})), close: vi.fn(async () => ({})),
   eval: vi.fn(async (_id: string, _s: string): Promise<any> => ({})),
-  capture: vi.fn(async (_id: string): Promise<any> => { throw new Error("unsupported"); }),
+  capture: vi.fn(async (_id: string): Promise<any> => { throw Object.assign(new Error("unsupported"), { code: "unsupported" }); }),
   onEvent: vi.fn((fn: any) => { events = fn; return () => {}; }),
 };
 
@@ -188,5 +188,37 @@ describe("hidden view (no window open)", () => {
     wv.eval.mockResolvedValueOnce({ url: "https://a.example/", title: "A", text: "again", links: [] });
     expect(await call("browser.read.v1", {})).toMatchObject({ text: "again" });
     expect(wv.create).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Chromium screenshots and guards", () => {
+  it("captures a live Chromium page even when the host mode is iframe", async () => {
+    await call("browser.navigate.v1", { url: "https://a.example/" });
+    const tab = agentTab()!;
+    P.mode.value = "iframe";
+    P.pages.value = { ...P.pages.value, [tab.id]: { ...P.pages.value[tab.id]!, adapter: "offscreen" } };
+    wv.capture.mockResolvedValueOnce({ dataUrl: "data:image/png;base64,Q0hST01JVU0=" });
+    expect(await call("browser.screenshot.v1", { tabId: tab.id })).toMatchObject({ mime: "image/png", data: "Q0hST01JVU0=" });
+  });
+  it("refuses a screenshot after Stop without calling capture", async () => {
+    await call("browser.navigate.v1", { url: "https://a.example/" });
+    await A.stopAgent(agentTab()!.id); wv.capture.mockClear();
+    await expect(call("browser.screenshot.v1", {})).rejects.toMatchObject({ code: "request_denied" });
+    expect(wv.capture).not.toHaveBeenCalled();
+  });
+  it("refuses a screenshot after a person takes control", async () => {
+    await call("browser.navigate.v1", { url: "https://a.example/" });
+    const tab = agentTab()!; await A.takeOver(tab.id); wv.capture.mockClear();
+    await expect(call("browser.screenshot.v1", { tabId: tab.id })).rejects.toBeDefined();
+    expect(wv.capture).not.toHaveBeenCalled();
+  });
+  it("uses the offscreen canvas only when host capture is unsupported", async () => {
+    await call("browser.navigate.v1", { url: "https://a.example/" });
+    const id = P.webviewIdOf(agentTab()!.id)!;
+    const O = await import("./engines/offscreen");
+    const s = O.openSurface(id, agentTab()!.id, { ack: () => {}, input: () => {} });
+    s.canvas = { toDataURL: () => "data:image/png;base64,RkFMTEJBQ0s=" } as HTMLCanvasElement;
+    expect(await call("browser.screenshot.v1", {})).toMatchObject({ data: "RkFMTEJBQ0s=" });
+    O.closeSurface(id);
   });
 });

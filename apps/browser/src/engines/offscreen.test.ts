@@ -3,7 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const handlers = new Map<string, (e: any) => void>();
 vi.mock("../mini", () => ({ mini: { app: { id: "dev.mini.browser" }, on: (ev: string, fn: (e: any) => void) => { handlers.set(ev, fn); return () => handlers.delete(ev); } } }));
-vi.mock("../webview", () => ({ wv: { frameAck: vi.fn(async () => ({})), input: vi.fn(async () => ({})) } }));
+vi.mock("../clipboard", () => ({ copyText: vi.fn(async () => true) }));
+vi.mock("../webview", () => ({ wv: { edit: vi.fn(async () => ({ text: "Selected text" })), frameAck: vi.fn(async () => ({})), input: vi.fn(async () => ({})) } }));
 
 const O = await import("./offscreen");
 type FrameEvent = import("./offscreen").FrameEvent;
@@ -82,14 +83,14 @@ describe("surfaces", () => {
     expect(s.scale).toBe(2);
     expect(s.viewport).toEqual({ width: 800, height: 500 }); // CSS pixels: pixels / scale
     expect(c.el.style.cursor).toBe("pointer");
-    expect(ack).toHaveBeenCalledWith("wv1", 1);
+    expect(ack).toHaveBeenCalledWith("wv1", 1, undefined);
   });
 
-  it("acknowledges and drops frames for a page that is not open here", async () => {
+  it("does not acknowledge frames owned by another pane", async () => {
     const stray = vi.fn(async () => ({}));
     expect(O.onFrame(frame(5, { id: "nope" }), { ack: stray })).toBe(false);
     await tick();
-    expect(stray).toHaveBeenCalledWith("nope", 5);
+    expect(stray).not.toHaveBeenCalled();
   });
 
   it("ignores frames with no picture or no size", () => {
@@ -246,5 +247,65 @@ describe("pointer, keyboard, IME and paste", () => {
     ta.dispatchEvent(new KeyboardEvent("keydown", { key: "a", bubbles: true }));
     await new Promise((r) => setTimeout(r, 15));
     expect(sent()).toEqual([]);
+  });
+});
+
+describe("native Chromium input regressions", () => {
+  it.each(["copy", "cut"] as const)("writes %s results to the host clipboard", async (action) => {
+    const { wv } = await import("../webview"), { copyText } = await import("../clipboard");
+    const s = O.openSurface("clipboard", "a", { ack: () => {}, input: () => {} });
+    const c = fakeCanvas(), ta = document.createElement("textarea");
+    const binding = O.bindInput(s, c.el, ta);
+    ta.dispatchEvent(new KeyboardEvent("keydown", { key: action === "copy" ? "c" : "x", code: action === "copy" ? "KeyC" : "KeyX", metaKey: true, cancelable: true }));
+    await tick();
+    expect(wv.edit).toHaveBeenCalledWith("clipboard", action);
+    expect(copyText).toHaveBeenCalledWith("Selected text");
+    binding.unbind(); O.closeSurface("clipboard");
+  });
+  it("releases a drag when the mouse leaves the canvas or the window blurs", async () => {
+    const input = vi.fn(async (_id: string, _events: unknown[]) => {});
+    const s = O.openSurface("drag", "a", { ack: () => {}, input });
+    const c = fakeCanvas(), ta = document.createElement("textarea");
+    const binding = O.bindInput(s, c.el, ta);
+    c.el.dispatchEvent(new MouseEvent("mousedown", { button: 0, buttons: 1 }));
+    window.dispatchEvent(new MouseEvent("mouseup", { button: 0, buttons: 0, clientX: 2000 }));
+    await tick();
+    c.el.dispatchEvent(new MouseEvent("mousedown", { button: 0, buttons: 1 }));
+    window.dispatchEvent(new Event("blur")); await tick(); await tick();
+    expect(input.mock.calls.flatMap(([, events]) => events).filter((e: any) => e.action === "up")).toHaveLength(2);
+    binding.unbind(); O.closeSurface("drag");
+  });
+  it("does not forward user input while the agent controls the tab", async () => {
+    const input = vi.fn(), s = O.openSurface("agent", "a", { ack: () => {}, input });
+    const c = fakeCanvas(), ta = document.createElement("textarea");
+    const binding = O.bindInput(s, c.el, ta, false);
+    c.el.dispatchEvent(new MouseEvent("mousedown", { button: 0, buttons: 1 }));
+    c.el.dispatchEvent(new WheelEvent("wheel", { deltaY: 20, cancelable: true }));
+    ta.dispatchEvent(new KeyboardEvent("keydown", { key: "a", code: "KeyA" }));
+    const paste = new Event("paste") as any; paste.clipboardData = { getData: () => "text" }; ta.dispatchEvent(paste);
+    await tick(); expect(input).not.toHaveBeenCalled();
+    binding.unbind(); O.closeSurface("agent");
+  });
+  it("passes frame generation to acknowledgements and never stretches the bitmap", async () => {
+    const ack = vi.fn(), s = O.openSurface("generation", "a", { ack, input: () => {}, decode: async () => ({ close() {} }) });
+    const c = fakeCanvas(); O.attachCanvas(s.wvId, c.el);
+    O.onFrame(frame(9, { id: s.wvId, mime: "image/png", generation: 4 })); await tick();
+    expect(ack).toHaveBeenCalledWith(s.wvId, 9, 4);
+    expect(c.el.style.width).toBe("800px"); expect(c.el.style.height).toBe("500px");
+    O.closeSurface(s.wvId);
+  });
+  it("never acknowledges a decode that finishes after the pane detached", async () => {
+    let finish!: (image: any) => void;
+    const ack = vi.fn(), close = vi.fn();
+    O.openSurface("detached", "a", { ack, input: () => {}, decode: () => new Promise((r) => { finish = r; }) });
+    O.onFrame(frame(1, { id: "detached" })); O.closeSurface("detached");
+    finish({ close }); await tick();
+    expect(ack).not.toHaveBeenCalled(); expect(close).toHaveBeenCalled();
+  });
+  it.each(["image/png", "image/jpeg"])("decodes %s frames", async (mime) => {
+    const bitmap = vi.fn(async (blob: Blob) => ({ type: blob.type }));
+    vi.stubGlobal("createImageBitmap", bitmap);
+    expect(await O.decodeFrame(frame(1, { mime }))).toEqual({ type: mime });
+    vi.unstubAllGlobals();
   });
 });

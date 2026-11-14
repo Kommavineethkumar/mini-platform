@@ -20,12 +20,23 @@
       "title": "Browser",
       "slots": [
         "full-page",
-        "pane"
+        "pane",
+        "dock",
+        "sidebar-panel"
       ],
       "default": "pane"
     }
   ],
   "actions": [
+    {
+      "id": "browser.open.v1",
+      "title": "Open in Browser",
+      "description": "Open a web URL in a normal personal Browser tab.",
+      "input": { "type": "object", "properties": { "url": { "type": "string" } }, "required": ["url"] },
+      "output": { "type": "object", "properties": { "opened": { "type": "boolean" }, "tabId": { "type": "string" } } },
+      "sideEffect": "local",
+      "handler": "ui"
+    },
     {
       "id": "browser.navigate.v1",
       "title": "Open a page",
@@ -1601,6 +1612,10 @@
     }
   ],
   "capabilities": [
+    {
+      "id": "actions.invoke",
+      "reason": "Read selected page text aloud with Voice when you ask."
+    },
     {
       "id": "host.webview",
       "reason": "Show web pages in tabs"

@@ -1,7 +1,7 @@
 import { useEffect } from "preact/hooks";
 import { Button, Icon, IconButton } from "@mini/kit";
 import { inProgress, statusLine } from "../core/downloads";
-import { clearDownloads, downloads, downloadsUnseen, loadDownloads, removeDownload } from "../live";
+import { quietToast, clearDownloads, downloads, downloadsUnseen, loadDownloads, removeDownload } from "../live";
 import { copyText } from "../tabActions";
 import { mini } from "../mini";
 import { Popup } from "./common";
@@ -23,6 +23,12 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
           <div class="dl-main">
             <div class="dl-name" title={d.name}>{d.name}</div>
             <div class="dl-sub" style={{ color: d.state === "failed" ? "var(--danger-ink)" : undefined }}>{statusLine(d, now)}{d.private ? " · Private" : ""}</div>
+            {d.path && d.state === "completed" && /\.pdf$/i.test(d.name) && <Button size="sm" kind="ghost" onClick={async () => {
+              try {
+                const result = await mini.intents.send({ intent: "open.file", data: { path: d.path!, mime: "application/pdf" } });
+                if (!result.ok && result.status === "error") quietToast(result.error?.message ?? "Reader is unavailable.");
+              } catch (e) { quietToast((e as Error).message); }
+            }}>Open in Reader</Button>}
             {d.state === "started" && <div class="dl-bar" aria-hidden="true"><span /></div>}
           </div>
           {d.path && d.state === "completed" && <IconButton icon="copy" label={`Copy the location of ${d.name}`} size={14} onClick={async () => mini.ui.toast((await copyText(d.path!)) ? "Location copied" : "Couldn't copy the location")} />}

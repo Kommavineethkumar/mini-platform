@@ -42,7 +42,7 @@ describe("role detection without a shell", () => {
   it("a bare preview has no role: the first create decides, and unsupported_role leads to iframes", async () => {
     expect(await M.hostRole()).toBeNull();
   });
-  it("sidebarGuess is unknown until the shell has said where the iframe is", () => {
-    expect(M.sidebarGuess()).toBeNull();
+  it("sidebarGuess uses the SDK sidebar state, independent of iframe position", () => {
+    expect(M.sidebarGuess()).toBe(M.mini.sidebarVisible);
   });
 });

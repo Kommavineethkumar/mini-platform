@@ -11,7 +11,7 @@ import { mini, viewInstance } from "./mini";
 export interface WebviewEvent {
   type: "webview.event"; appId?: string; id: string;
   event: "navigated" | "title" | "loading" | "loaded" | "newWindow" | "download" | "closed" | "permission" | "authRequest" | "dialog" | "fileChooser" | "console" | "audible" | "progress" | "cursor";
-  url?: string; title?: string; loading?: boolean;
+  url?: string; title?: string; loading?: boolean; loadVersion?: number; reason?: string; error?: string;
   /** `download`: started | completed | failed (the desktop sends `filename` and `path`; `name` is accepted too). */
   state?: string; filename?: string | null; name?: string | null; path?: string | null;
   /** `navigated` (CR B3c). */
@@ -43,6 +43,10 @@ export interface ConsoleEntry { seq: number; level: string; text: string; source
 export interface NetworkEntry { seq: number; method?: string; url: string; status?: number; type?: string; ms?: number; bytes?: number; ts: number; failed?: boolean }
 export interface OverlayArgs { cursor?: { x: number; y: number }; highlight?: string; label?: string; frame?: "agent" | "person" | null; clear?: true }
 
+export interface NavigationResult { navigated?: boolean; canGoBack?: boolean; canGoForward?: boolean; loading?: boolean; loadVersion?: number }
+export interface InspectOptions { mode?: "open" | "pick" | "point"; x?: number; y?: number }
+export interface HitTest { linkUrl?: string; srcUrl?: string; mediaType?: string; selectionText?: string }
+
 const call = <T = any>(op: string, args: Record<string, unknown>) => mini.cap<T>("host.webview", op, args);
 export const toBounds = (r: Bounds) => ({ x: Math.round(r.x), y: Math.round(r.y), w: Math.max(1, Math.round(r.w)), h: Math.max(1, Math.round(r.h)) });
 
@@ -51,16 +55,20 @@ const listeners = new Map<(e: WebviewEvent) => void, () => void>();
 export const wv = {
   /** `engine` is `"system"` or an engine pack's id (CONTRACT § 3.6); without it the host uses `browser.engine`. `scale` is the display's pixel ratio for off-screen engines. */
   create: (a: { url: string; bounds: Bounds; private?: boolean; agent?: boolean; engine?: string; scale?: number; thirdPartyCookies?: "allow" | "block" }) =>
-    call<{ id: string; engine?: string; kind?: string; offscreen?: boolean }>("create", {
+    call<{ id: string; engine?: string; kind?: string; offscreen?: boolean; loading?: boolean; canGoBack?: boolean; canGoForward?: boolean; loadVersion?: number }>("create", {
       url: a.url, bounds: toBounds(a.bounds), private: !!a.private, agent: !!a.agent, viewInstance: viewInstance(),
       ...(a.engine ? { engine: a.engine } : {}), ...(a.scale ? { scale: a.scale } : {}), ...(a.thirdPartyCookies ? { thirdPartyCookies: a.thirdPartyCookies } : {}),
     }),
-  navigate: (id: string, url: string) => call("navigate", { id, url }),
+  navigate: (id: string, url: string) => call<NavigationResult>("navigate", { id, url }),
+  syncCookies: (fromEngine: string, toEngine: string, store: "personal" | "agent") => call("syncCookies", { fromEngine, toEngine, store }),
+  adopt: (id: string) => call<{ adopted: boolean; engine?: string; kind?: string; loading?: boolean }>("adopt", { id }),
+  hitTest: (id: string, x: number, y: number) => call<HitTest>("hitTest", { id, x, y }),
+  edit: (id: string, action: "copy" | "cut") => call<{ text?: string }>("edit", { id, action }),
   setBounds: (id: string, b: Bounds, scale?: number) => call("setBounds", { id, bounds: toBounds(b), ...(scale ? { scale } : {}) }),
   show: (id: string) => call("show", { id }),
   hide: (id: string) => call("hide", { id }),
-  back: (id: string) => call("back", { id }),
-  forward: (id: string) => call("forward", { id }),
+  back: (id: string) => call<NavigationResult>("back", { id }),
+  forward: (id: string) => call<NavigationResult>("forward", { id }),
   reload: (id: string) => call("reload", { id }),
   stop: (id: string) => call("stop", { id }),
   close: (id: string) => call("close", { id }),
@@ -69,7 +77,7 @@ export const wv = {
   eval: async <T = any>(id: string, script: string): Promise<T> => (await call<{ result: T }>("eval", { id, script })).result,
   capture: (id: string) => call<{ png?: string; dataUrl?: string }>("capture", { id }),
   /** Off-screen engines: acknowledge a `webview.frame` so the host sends the next (CONTRACT § 3.6). */
-  frameAck: (id: string, seq: number) => call("frameAck", { id, seq }),
+  frameAck: (id: string, seq: number, generation?: number) => call("frameAck", { id, seq, ...(generation !== undefined ? { generation } : {}) }),
   /** Off-screen engines: pointer, wheel, key, text and IME events for the page. */
   input: (id: string, events: unknown[]) => call("input", { id, events }),
   // ---- Automation, prompts and inspection (CONTRACT § 3.1.1). An engine that cannot do one answers `unsupported`.
@@ -82,7 +90,7 @@ export const wv = {
   network: (id: string, a: { since?: number; limit?: number } = {}) => call<{ entries: NetworkEntry[]; next: number; complete: boolean }>("network", { id, ...a }),
   /** The agent cursor, a highlight with a label and the frame around the viewport (drawn in the page's isolated world). */
   overlay: (id: string, a: OverlayArgs) => call("overlay", { id, ...a }),
-  inspect: (id: string) => call("inspect", { id }),
+  inspect: (id: string, opts: InspectOptions = {}) => call("inspect", { id, ...opts }),
   /** Third-party cookie policy of a store; also accepted on `create`. */
   setStorePolicy: (store: "personal" | "agent", thirdPartyCookies: "allow" | "block") => call("setStorePolicy", { store, thirdPartyCookies }),
   /** Answer a page's permission prompt. `remember` is left to the Browser: it keeps the answers so they can be listed and taken back. */

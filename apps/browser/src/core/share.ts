@@ -16,3 +16,8 @@ export function openUrlOf(intent: { intent: string; data: unknown } | null | und
   const url = (intent.data as { url?: unknown } | null)?.url;
   return typeof url === "string" && isWebUrl(url) ? url : null;
 }
+
+/** A clip keeps its source and the selected text, including code whitespace. */
+export function clipText(page: { title: string; url: string }, text: string): string {
+  return `${page.title}\n${page.url}\n\n${text.trim()}`;
+}

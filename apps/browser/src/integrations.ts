@@ -1,0 +1,29 @@
+import { mini } from "./mini";
+import { evalIn } from "./pages";
+import { tabs } from "./state";
+import { clipText } from "./core/share";
+import { quietToast } from "./live";
+
+export const readPageSelection = (tabId: string) => evalIn<string>(tabId, 'String(window.getSelection?.() ?? "").trim().slice(0, 4000)');
+export type PageAction = "askPage" | "askSelection" | "notePage" | "noteSelection" | "editor" | "recipe" | "speak";
+export async function sharePageAction(tabId: string, action: PageAction, selected?: string) {
+  const tab = tabs.value.tabs.find((t) => t.id === tabId);
+  if (!tab) return;
+  try {
+    if (action === "recipe") { mini.ui.openView({ app: "dev.mini.recipes", view: "main", slot: "pane", params: { recipeId: "summarise-page", inputs: { url: tab.url } } }); return; }
+    const title = tab.title || tab.url;
+    const text = action === "askPage" || action === "notePage"
+      ? await evalIn<string>(tabId, 'String(document.body?.innerText ?? "").slice(0, 4000)').catch(() => "") : selected ?? await readPageSelection(tabId).catch(() => "");
+    if (["askSelection", "noteSelection", "editor", "speak"].includes(action) && !text) { quietToast("Select some text on the page first."); return; }
+    if (action === "speak") {
+      if (text.length > 2000) { quietToast("Select up to 2,000 characters to read aloud."); return; }
+      try { await mini.call("voice.speak.v1", { text }); } catch { quietToast("Voice is unavailable right now."); }
+      return;
+    }
+    if (action === "editor") { mini.ui.openView({ app: "dev.mini.editor", view: "main", slot: "pane", params: { draft: { text, title, sourceUrl: tab.url } } }); return; }
+    const result = action === "askPage" || action === "askSelection"
+      ? await mini.intents.send({ intent: "ask.agent", data: { prompt: action === "askPage" ? `Help me understand ${title}` : `Explain this selection from ${title}`, attachments: [{ kind: "page", title, url: tab.url, text }] } })
+      : await mini.intents.send({ intent: "create.note", data: { title, text: clipText({ title, url: tab.url }, text) } });
+    if (!result.ok && result.status === "error") quietToast(result.error?.message ?? "No app is available for this action.");
+  } catch (e) { quietToast((e as Error).message); }
+}

@@ -31,7 +31,10 @@ export const tuning = { overlayLeadMs: 220, graceMs: 600, pollMs: 400, quietMs: 
 interface Target { tab: Tab; wvId: string; features: Automation | undefined }
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
-const codeOf = (e: unknown) => String((e as { code?: unknown } | null)?.code ?? "");
+const codeOf = (e: unknown) => {
+  const error = e as { code?: unknown; detail?: { code?: unknown; reason?: unknown } } | null;
+  return [error?.code, error?.detail?.code, error?.detail?.reason].includes("stale_ref") ? "stale_ref" : String(error?.code ?? "");
+};
 
 /** An op's error as a sentence the agent can act on, with a code from the contract's list. */
 function agentError(e: unknown, what: string): never {

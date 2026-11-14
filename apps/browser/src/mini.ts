@@ -119,8 +119,40 @@ export async function refreshRect(): Promise<Bounds | null> {
   return lastRect;
 }
 
-/** True when the iframe starts well inside the window, i.e. Mini's own sidebar is drawn to its left. Null when unknown. */
-export const sidebarGuess = (): boolean | null => (lastRect ? lastRect.x >= 100 : null);
+/** Older SDKs may expose this as a getter or a method. Geometry is not sidebar state. */
+let sidebarNow: boolean | null = null;
+mini.on("sidebar", (event: { visible: boolean }) => { sidebarNow = event.visible; });
+export const sidebarGuess = (): boolean | null => {
+  const value = (mini as unknown as { sidebarVisible?: boolean | (() => boolean) }).sidebarVisible;
+  return sidebarNow ?? (typeof value === "function" ? value.call(mini) : value ?? null);
+};
+export const onSidebar = (fn: (visible: boolean) => void) => mini.on("sidebar", (e: { visible: boolean }) => fn(e.visible));
+
+export interface EngineAction { action: "download" | "cancel" | "switch" | "warm" | "repair"; engineId: string; copyCookies?: boolean }
+/** Keep pane/window additions at the SDK compatibility boundary. */
+export function openBrowserView(options: Parameters<typeof mini.ui.openView>[0] & { newInstance?: boolean; popout?: boolean; instance?: string }) {
+  mini.ui.openView(options);
+}
+export interface DragTab { appId: string; tabId: string; url: string; title: string; sourceInstance: string }
+interface OptionalUI {
+  engineAction?: (args: EngineAction) => Promise<unknown>;
+  setTabDrag?: (args: { active: boolean; tab?: DragTab }) => void;
+}
+export async function engineAction(args: EngineAction): Promise<unknown> {
+  const ui = mini.ui as unknown as OptionalUI;
+  if (!ui.engineAction) throw new Error("This version of Mini cannot manage engines here. Update Mini or use Browser engine settings.");
+  return ui.engineAction(args);
+}
+export const setTabDrag = (args: { active: boolean; tab?: DragTab }) => (mini.ui as unknown as OptionalUI).setTabDrag?.(args);
+
+export function onViewParams(fn: (params: Record<string, unknown>) => void): () => void {
+  const offParams = mini.on("params" as never, fn as never);
+  const offCommand = mini.on("command", (c) => {
+    const params = (c as { params?: unknown }).params ?? c.args;
+    if (c.name === "view.params" && params && typeof params === "object") fn(params as Record<string, unknown>);
+  });
+  return () => { offParams(); offCommand(); };
+}
 
 export const viewId = () => (mini.isReady ? mini.view.id : "main");
 export const viewInstance = () => (mini.isReady ? mini.view.instance : "main");

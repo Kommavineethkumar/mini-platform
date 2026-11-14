@@ -217,6 +217,14 @@ describe("click by ref", () => {
 });
 
 describe("stale refs", () => {
+  it.each([{ code: "stale_ref" }, { reason: "stale_ref" }])("recovers a wrapped wire error %j", async (detail) => {
+    await start(); await call("browser.snapshot.v1", {});
+    page = cart("f"); page.documentId = "d2";
+    wv.perform.mockRejectedValueOnce(Object.assign(new Error("stale"), { code: "conflict", detail }));
+    const result = await call("browser.click.v1", { ref: "e2" });
+    expect(result).toMatchObject({ ok: true, remapped: { from: "e2", to: "f2" } });
+    expect(wv.perform).toHaveBeenLastCalledWith("wv1", { action: "click", ref: "f2" });
+  });
   it("re-snapshots, finds the same button by role and name, and retries once", async () => {
     await start();
     await call("browser.snapshot.v1", {}); // refs e1..e6
@@ -391,7 +399,7 @@ describe("browser.wait_for.v1", () => {
 
   it("waits for the next page load", async () => {
     const t = await start();
-    setTimeout(() => emit({ event: "loaded" }), 40);
+    setTimeout(() => { emit({ event: "loading", loading: true }); emit({ event: "loaded" }); }, 40);
     const r = await call("browser.wait_for.v1", { navigation: true });
     expect(r).toMatchObject({ ok: true, matched: "navigation", tabId: t.id });
   });
@@ -699,7 +707,7 @@ describe("registration", () => {
     const manifest = (await import("../manifest.json")).default as any;
     // The top-bar strip actions (AK17) are answered by the main view itself (ui/Main.tsx), not by the agent registration.
     const strip = (manifest.topbar?.actions ?? []).map((a: any) => a.action);
-    const ui = manifest.actions.filter((a: any) => a.handler === "ui" && !strip.includes(a.id)).map((a: any) => a.id);
+    const ui = manifest.actions.filter((a: any) => a.handler === "ui" && a.id !== "browser.open.v1" && !strip.includes(a.id)).map((a: any) => a.id);
     for (const id of ui) expect(handlers.has(id), id).toBe(true);
     const added = ["snapshot", "fill", "press", "select", "hover", "scroll", "wait_for", "console", "network"].map((x) => `browser.${x}.v1`);
     for (const id of added) expect(ui, id).toContain(id);
