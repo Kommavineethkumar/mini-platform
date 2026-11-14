@@ -944,6 +944,15 @@ impl Engines {
 
     async fn on_event(self: &Arc<Self>, state: &S, ev: &Event) {
         match ev.kind.as_str() {
+            "webview.event" if matches!(ev.payload.get("event").and_then(Value::as_str), Some("title" | "navigated")) && devmode::effective(state) => {
+                if let (Some(system), Some(id), Some(app)) = (self.system.clone(), ev.payload["id"].as_str(), ev.app_id.as_deref()) {
+                    if let (Ok(title), Ok(context)) = (self.chromium.inspector_title(id, app), state.current_context()) {
+                        let call = CapCall { actor: Actor::System, app_id: Some(app.to_owned()), context, op: "devtools.window".into(),
+                            args: json!({ "pageId": id, "title": title, "updateOnly": true }), constraints: json!({}), env: crate::env::host_env(state) };
+                        tokio::spawn(async move { let _ = system.call(call).await; });
+                    }
+                }
+            }
             "webview.event" if ev.payload.get("event").and_then(Value::as_str) == Some("closed") => {
                 if let (Some(system),Some(id),Ok(context)) = (self.system.clone(),ev.payload.get("id").and_then(Value::as_str),state.current_context()) {
                     let op = if self.system_has("devtools.close") { "devtools.close" } else { "devtools.window" };
@@ -1473,8 +1482,13 @@ impl WebviewRouter {
                 if let Some(p) = args.get("thirdPartyCookies").filter(|v| !v.is_null()) {
                     cr.set_store_policy(store, autoplan::parse_policy(p.as_str().unwrap_or(""))?).await;
                 }
-                let id = cr.create(&launch, &app, &call.context, store, vi, &url, size, scale, visible, quality).await?;
-                Ok(CapOutput::Json(json!({ "id": id, "engine": launch.pack, "offscreen": true })))
+                let (id, navigation_error) = cr.create(&launch, &app, &call.context, store, vi, &url, size, scale, visible, quality).await?;
+                let mut response = json!({ "id": id, "engine": launch.pack, "offscreen": true });
+                if let Some(error) = navigation_error {
+                    response["loading"] = json!(false);
+                    response["navigationError"] = json!(error);
+                }
+                Ok(CapOutput::Json(response))
             }
             "list" => {
                 let mut rows: Vec<Value> = Vec::new();
@@ -1488,11 +1502,11 @@ impl WebviewRouter {
             }
             "closeAll" => {
                 let vi = args.get("viewInstance").and_then(Value::as_str);
+                cr.check_close_all(&app, vi)?;
                 let mut n = 0u64;
                 for id in cr.ids_for(&app, vi) {
-                    if cr.close(&id, &app).await.is_ok() {
-                        n += 1;
-                    }
+                    cr.close(&id, &app, vi).await?;
+                    n += 1;
                 }
                 if eng.system.is_some() {
                     if let CapOutput::Json(v) = self.forward(call).await? {
@@ -1543,11 +1557,11 @@ impl WebviewRouter {
                     "setBounds" => {
                         let size = chromium::size_of(args.get("bounds").ok_or_else(|| MiniError::invalid("bounds is required."))?)?;
                         let scale = args.get("scale").and_then(Value::as_f64).filter(|s| s.is_finite()).map(|s| s.clamp(0.5, 3.0));
-                        cr.set_bounds(&id, &app, size, scale).await?;
+                        cr.set_bounds(&id, &app, args.get("viewInstance").and_then(Value::as_str), size, scale).await?;
                         json!({})
                     }
                     "show" | "hide" => {
-                        cr.set_visible(&id, &app, op == "show").await?;
+                        cr.set_visible(&id, &app, args.get("viewInstance").and_then(Value::as_str), op == "show").await?;
                         json!({})
                     }
                     "back" | "forward" => {
@@ -1562,7 +1576,7 @@ impl WebviewRouter {
                         json!({})
                     }
                     "close" => {
-                        cr.close(&id, &app).await?;
+                        cr.close(&id, &app, args.get("viewInstance").and_then(Value::as_str)).await?;
                         json!({})
                     }
                     "eval" => {

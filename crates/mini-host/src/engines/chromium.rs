@@ -30,6 +30,8 @@ mod automation;
 mod interaction;
 mod downloads;
 mod media;
+#[cfg(test)]
+mod lifecycle_tests;
 pub(super) use interaction::coordinate;
 
 pub use automation::{FilePicker, PickRequest};
@@ -86,6 +88,7 @@ impl Browser {
 
 #[derive(Clone)]
 struct Tab {
+    adopted: bool,
     app_id: String,
     view_instance: String,
     context: Context,
@@ -124,6 +127,15 @@ struct Tab {
     restarting: bool,
     /// Automation state (CONTRACT § 3.1.1): logs, prompts, isolated worlds, out-of-process frames.
     auto: Arc<PageAuto>,
+}
+
+impl Tab {
+    fn check_instance(&self, instance: Option<&str>) -> MiniResult<()> {
+        if instance.is_some_and(|i| !self.view_instance.is_empty() && i != self.view_instance) || (instance.is_none() && self.adopted) {
+            return Err(MiniError::forbidden("That page belongs to another view instance."));
+        }
+        Ok(())
+    }
 }
 
 /// Everything a page needs to be opened (again) in a browser.
@@ -689,6 +701,16 @@ impl Chromium {
         v
     }
 
+    /// An empty old-pane cleanup must not silently succeed after its pages moved to another presenter.
+    pub fn check_close_all(&self, app: &str, instance: Option<&str>) -> MiniResult<()> {
+        let tabs = self.tabs.lock().unwrap();
+        let has_owned = tabs.values().any(|t| t.app_id == app && instance == Some(t.view_instance.as_str()));
+        for t in tabs.values().filter(|t| t.app_id == app && t.adopted) {
+            if instance.is_none() || !has_owned { t.check_instance(instance)?; }
+        }
+        Ok(())
+    }
+
     pub fn owners(&self) -> Vec<String> {
         let mut v: Vec<String> = self.tabs.lock().unwrap().values().map(|t| t.app_id.clone()).collect();
         v.sort();
@@ -718,7 +740,7 @@ impl Chromium {
         scale: f64,
         visible: bool,
         quality: u8,
-    ) -> MiniResult<String> {
+    ) -> MiniResult<(String, Option<String>)> {
         {
             let tabs = self.tabs.lock().unwrap();
             if tabs.len() >= MAX_TOTAL {
@@ -731,21 +753,20 @@ impl Chromium {
         let b = self.browser(launch, store).await?;
         let id = format!("{ID_PREFIX}{}", new_id("wv"));
         let seed = TabSeed { app_id: app.to_string(), view_instance: view_instance.to_string(), context: ctx.clone(), store, pack: launch.pack.clone(), size, scale, quality, visible, url: url.to_string() };
-        if let Err(e) = self.open_tab(&b, id.clone(), seed.clone()).await {
-            // An idle stop or process exit can race creation; retry only if the browser was actually replaced.
-            drop(self.starting.lock().await);
-            let fresh = self.browser(launch, store).await?;
-            if Arc::ptr_eq(&fresh, &b) {
-                return Err(e);
+        match self.open_tab(&b, id.clone(), seed.clone()).await {
+            Ok(result) => Ok(result),
+            Err(e) => {
+                // Retry only if an idle stop or process exit replaced the browser.
+                drop(self.starting.lock().await);
+                let fresh = self.browser(launch, store).await?;
+                if Arc::ptr_eq(&fresh, &b) { return Err(e); }
+                self.open_tab(&fresh, id, seed).await
             }
-            tracing::debug!(error = %e.message, "the browser was replaced while a page opened; opening it in the new one");
-            self.open_tab(&fresh, id.clone(), seed).await?;
         }
-        Ok(id)
     }
 
     /// Open a target in `b` and register it as page `id` (a new page, or an existing page after its browser restarted).
-    async fn open_tab(self: &Arc<Self>, b: &Arc<Browser>, id: String, seed: TabSeed) -> MiniResult<()> {
+    async fn open_tab(self: &Arc<Self>, b: &Arc<Browser>, id: String, seed: TabSeed) -> MiniResult<(String, Option<String>)> {
         let TabSeed { app_id: app, view_instance, context: ctx, store, pack, size, scale, quality, visible, url } = seed;
         let app = app.as_str();
         let r = b.cdp.send("Target.createTarget", json!({ "url": "about:blank" }), None).await?;
@@ -756,6 +777,7 @@ impl Chromium {
         self.tabs.lock().unwrap().insert(
             id.clone(),
             Tab {
+                adopted: false,
                 app_id: app.to_string(),
                 view_instance,
                 context: ctx,
@@ -811,14 +833,16 @@ impl Chromium {
             return Err(e);
         }
         if visible {
-            self.set_visible(&id, app, true).await?;
+            self.set_visible(&id, app, None, true).await?;
         }
         if url != "about:blank" {
             if let Err(e) = self.navigate(&id, app, &url).await {
-                tracing::debug!(error = %e.message, "first navigation failed");
+                self.update(&id, |t| t.loading = false);
+                self.page_event(app, &id, "loadError", json!({ "url": url, "error": e.message }));
+                return Ok((id, Some(e.message)));
             }
         }
-        Ok(())
+        Ok((id, None))
     }
 
     // ------------------------------------------------------------ developer mode
@@ -886,15 +910,19 @@ impl Chromium {
         Ok(())
     }
 
-    pub async fn set_bounds(self: &Arc<Self>, id: &str, app: &str, size: (u32, u32), scale: Option<f64>) -> MiniResult<()> {
-        let (t, b) = self.owned(id, app)?;
+    pub async fn set_bounds(self: &Arc<Self>, id: &str, app: &str, instance: Option<&str>, size: (u32, u32), scale: Option<f64>) -> MiniResult<()> {
+        let t = self.tab_of(id, app)?;
+        t.check_instance(instance)?;
         let _guard = t.stream_lock.lock().await;
-        let t = self.tab_of(id,app)?;
+        let t = self.tab_of(id, app)?;
+        t.check_instance(instance)?;
+        let b = self.browser_of(&t)?;
         let scale = scale.unwrap_or(t.scale);
         b.cdp.send("Emulation.setDeviceMetricsOverride", metrics(size, scale), Some(&t.session)).await?;
         let visible = {
             let mut tabs = self.tabs.lock().unwrap();
             let Some(t) = tabs.get_mut(id) else { return Ok(()) };
+            t.check_instance(instance)?;
             t.width = size.0;
             t.height = size.1;
             t.scale = scale;
@@ -952,10 +980,15 @@ impl Chromium {
     }
 
     /// `show` streams frames, `hide` stops them (a hidden page costs no frames).
-    pub async fn set_visible(self: &Arc<Self>, id: &str, app: &str, visible: bool) -> MiniResult<()> {
-        let (t, b) = self.owned(id, app)?;
+    pub async fn set_visible(self: &Arc<Self>, id: &str, app: &str, instance: Option<&str>, visible: bool) -> MiniResult<()> {
+        let t = self.tab_of(id, app)?;
+        t.check_instance(instance)?;
         let _guard = t.stream_lock.lock().await;
+        let t = self.tab_of(id, app)?;
+        t.check_instance(instance)?;
+        let b = self.browser_of(&t)?;
         if let Some(t) = self.tabs.lock().unwrap().get_mut(id) {
+            t.check_instance(instance)?;
             t.visible = visible;
             if !visible {
                 t.generation += 1;
@@ -994,9 +1027,20 @@ impl Chromium {
         b.cdp.send(method, params, Some(&t.session)).await
     }
 
-    pub async fn close(&self, id: &str, app: &str) -> MiniResult<()> {
+    pub async fn close(&self, id: &str, app: &str, instance: Option<&str>) -> MiniResult<()> {
+        self.close_page(id, app, instance, false).await
+    }
+
+    async fn close_page(&self, id: &str, app: &str, instance: Option<&str>, revoke: bool) -> MiniResult<()> {
         let t = self.tab_of(id, app)?;
-        self.tabs.lock().unwrap().remove(id);
+        if !revoke { t.check_instance(instance)?; }
+        let _guard = t.stream_lock.lock().await;
+        let t = {
+            let mut tabs = self.tabs.lock().unwrap();
+            let t = tabs.get(id).ok_or_else(|| MiniError::not_found("That page is not open."))?;
+            if !revoke { t.check_instance(instance)?; }
+            tabs.remove(id).unwrap()
+        };
         if let Ok(b) = self.browser_of(&t) {
             if let Some(broker)=b.inspector.lock().unwrap().as_ref() {broker.close_target(&t.target);}
             let _ = b.cdp.send("Target.closeTarget", json!({ "targetId": t.target }), None).await;
@@ -1010,7 +1054,7 @@ impl Chromium {
     pub async fn close_owner(&self, app: &str) -> usize {
         let ids = self.ids_for(app, None);
         for id in &ids {
-            let _ = self.close(id, app).await;
+            let _ = self.close_page(id, app, None, true).await;
         }
         ids.len()
     }
@@ -1245,7 +1289,7 @@ impl Chromium {
                     return;
                 }
                 let Some((id, t)) = self.tab_by_target(pack, store, target) else { return };
-                if let Some(title) = info["title"].as_str().filter(|s| !s.is_empty() && *s != t.title) {
+                if let Some(title) = info["title"].as_str().filter(|s| *s != t.title) {
                     let title = title.to_string();
                     self.update(&id, |t| t.title = title.clone());
                     self.page_event(&t.app_id, &id, "title", json!({ "title": title }));
@@ -1299,7 +1343,7 @@ impl Chromium {
         let Some(t) = self.tabs.lock().unwrap().get(id).cloned() else { return };
         let Ok(b) = self.browser_of(&t) else { return };
         let Ok(r) = b.cdp.send("Target.getTargetInfo", json!({ "targetId": t.target }), None).await else { return };
-        if let Some(title) = r["targetInfo"]["title"].as_str().filter(|s| !s.is_empty() && *s != t.title) {
+        if let Some(title) = r["targetInfo"]["title"].as_str().filter(|s| *s != t.title) {
             let title = title.to_string();
             self.update(id, |t| t.title = title.clone());
             self.page_event(&t.app_id, id, "title", json!({ "title": title }));
@@ -1322,6 +1366,7 @@ pub fn launch_args(user_data: &std::path::Path, store: Store, no_sandbox: bool) 
     args.extend([
         format!("--user-data-dir={}", user_data.display()),
         "--no-first-run".into(),
+        "--autoplay-policy=no-user-gesture-required".into(),
         "--no-default-browser-check".into(),
         "--disable-background-networking".into(),
         "--disable-component-update".into(),
@@ -1603,6 +1648,7 @@ mod tests {
     #[test]
     fn launch_args_without_developer_mode_open_nothing() {
         let a = launch_args(std::path::Path::new("/p/personal"), Store::Personal, false);
+        assert!(a.iter().any(|arg| arg == "--autoplay-policy=no-user-gesture-required"));
         assert!(a.contains(&"--remote-debugging-port=0".to_string()));
         assert!(a.contains(&"--remote-debugging-address=127.0.0.1".to_string()));
         assert!(!a.iter().any(|x| x.contains("remote-allow-origins")), "{a:?}");

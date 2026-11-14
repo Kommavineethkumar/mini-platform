@@ -20,6 +20,7 @@ pub enum NativeCmd {
     Owned { id: String, app_id: String, view_instance: String, command: Box<NativeCmd> },
     Navigate { id: String, url: String },
     SetBounds { id: String, bounds: Bounds },
+    SetMuted { id: String, muted: bool },
     SetVisible { id: String, visible: bool },
     Back { id: String },
     Forward { id: String },
@@ -44,10 +45,11 @@ pub enum NativeCmd {
     /// Answer a pending dialog, permission, auth or file chooser prompt. Replies `{}` (`{picked}` for a file chooser).
     Answer(Answer),
     /// Open the engine's web inspector for the page.
-    Inspect { id: String, mode: Option<String> },
+    Inspect { id: String, mode: Option<String>, point: Option<(f64, f64)> },
     /// Show the Chromium engine's inspector page (already validated) in its own window.
     OpenInspectorWindow { url: String, title: String, page_id: Option<String>, origin_window: Option<String> },
     CloseInspectorPage { page_id: String },
+    UpdateInspectorTitle { page_id: String, title: String },
     /// Developer mode changed: the shell and page views allow (or stop allowing) their own inspector.
     SetDeveloperMode { enabled: bool },
     /// `holdPrompt`: keep a pending prompt of the page alive past its backstop.
@@ -124,8 +126,8 @@ impl Core {
             (_, Op::CookiesExport { .. } | Op::CookiesImport { .. }) => Err(MiniError::forbidden("Cookies are carried between engines by Mini itself; apps cannot use this.")),
             (Actor::System, Op::PickFiles { .. }) => Ok(call.app_id.clone().unwrap_or_else(|| "mini".to_string())),
             (_, Op::PickFiles { .. }) => Err(MiniError::forbidden("Mini shows file dialogs itself; apps cannot call this.")),
-            (Actor::System, Op::DevtoolsWindow { .. } | Op::DevtoolsClose { .. } | Op::DevtoolsMode { .. }) => Ok(call.app_id.clone().unwrap_or_else(|| "mini".to_string())),
-            (_, Op::DevtoolsWindow { .. } | Op::DevtoolsClose { .. } | Op::DevtoolsMode { .. }) => Err(MiniError::forbidden("Mini opens its own inspector windows; apps cannot call this.")),
+            (Actor::System, Op::DevtoolsWindow { .. } | Op::DevtoolsTitle { .. } | Op::DevtoolsClose { .. } | Op::DevtoolsMode { .. }) => Ok(call.app_id.clone().unwrap_or_else(|| "mini".to_string())),
+            (_, Op::DevtoolsWindow { .. } | Op::DevtoolsTitle { .. } | Op::DevtoolsClose { .. } | Op::DevtoolsMode { .. }) => Err(MiniError::forbidden("Mini opens its own inspector windows; apps cannot call this.")),
             (Actor::System, _) => Err(MiniError::forbidden("Only apps can use webviews.")),
             _ => call.app_id.clone().ok_or_else(|| MiniError::forbidden("Only apps can use webviews.")),
         }
@@ -195,6 +197,10 @@ impl Core {
             Op::Navigate { id, url } => {
                 self.send(NativeCmd::Navigate { id, url }, native).await?;
                 Ok(json!({}))
+            }
+            Op::SetMuted { id, muted } => {
+                self.send_owned(&id, &app, caller_instance(&call.args)?, NativeCmd::SetMuted { id: id.clone(), muted }).await?;
+                Ok(json!({ "ok": true, "muted": muted }))
             }
             Op::SetBounds { id, bounds } => {
                 self.send_owned(&id, &app, caller_instance(&call.args)?, NativeCmd::SetBounds { id: id.clone(), bounds }).await?;
@@ -267,6 +273,7 @@ impl Core {
                 self.send(NativeCmd::OpenInspectorWindow { url, title, page_id, origin_window }, native).await?;
                 Ok(json!({}))
             }
+            Op::DevtoolsTitle { page_id, title } => self.send(NativeCmd::UpdateInspectorTitle { page_id, title }, native).await,
             Op::DevtoolsClose { page_id } => self.send(NativeCmd::CloseInspectorPage { page_id }, native).await,
             Op::DevtoolsMode { enabled } => {
                 self.send(NativeCmd::SetDeveloperMode { enabled }, native).await?;
@@ -411,6 +418,8 @@ mod tests {
                 let label = match &cmd {
                     NativeCmd::Create { id, app_id, view_instance, window, url, store, .. } => format!("create {id} {app_id} {view_instance} {window} {url} {store:?}"),
                     NativeCmd::Navigate { id, url } => format!("navigate {id} {url}"),
+                    NativeCmd::SetMuted { id, muted } => format!("muted {id} {muted}"),
+                    NativeCmd::UpdateInspectorTitle { page_id, title } => format!("inspector-title {page_id} {title}"),
                     NativeCmd::SetBounds { id, bounds } => format!("bounds {id} {},{},{},{}", bounds.x, bounds.y, bounds.w, bounds.h),
                     NativeCmd::SetVisible { id, visible } => format!("visible {id} {visible}"),
                     NativeCmd::Back { id } => format!("back {id}"),
@@ -427,6 +436,7 @@ mod tests {
                     NativeCmd::Frames { id } => format!("frames {id}"),
                     NativeCmd::NativeInput { id, events } => format!("native {id} {}", events.len()),
                     NativeCmd::Answer(a) => format!("answer {} {}", a.id, a.request_id),
+                    NativeCmd::Inspect { id, point: Some((x,y)), .. } => format!("inspect {id} at {x},{y}"),
                     NativeCmd::Inspect { id, .. } => format!("inspect {id}"),
                     NativeCmd::OpenInspectorWindow { url, .. } => format!("devtools.window {url}"),
                     NativeCmd::Adopt { id, .. } => format!("adopt {id}"),
@@ -924,4 +934,38 @@ mod tests {
         assert!(reg.contains(&flaky), "a transient error must not close pages");
         assert!(reg.contains(&fine));
     }
+    #[tokio::test]
+    async fn mute_checks_app_and_instance_including_queued_adoption() {
+        let (cap, mock, reg) = setup();
+        assert!(cap.ops().contains(&"setMuted"));
+        let id = create(&cap, "a", "pane_a").await;
+        assert_eq!(run(&cap, app_call("a", "setMuted", json!({"id":id,"muted":true}))).await.unwrap(), json!({"ok":true,"muted":true}));
+        let queued = NativeCmd::Owned { id:id.clone(), app_id:"a".into(), view_instance:"pane_a".into(), command:Box::new(NativeCmd::SetMuted{id:id.clone(),muted:false}) };
+        run(&cap, app_call("a", "adopt", json!({"id":id,"viewInstance":"pane_b"}))).await.unwrap();
+        assert_eq!(queued.check_owner(&reg).unwrap_err().code, ErrorCode::Forbidden);
+        let before = mock.seen().len();
+        for args in [json!({"id":id,"muted":false}), json!({"id":id,"muted":false,"viewInstance":"pane_a"})] {
+            assert_eq!(run(&cap, app_call("a","setMuted",args)).await.unwrap_err().code, ErrorCode::Forbidden);
+        }
+        assert_eq!(run(&cap, app_call("b","setMuted",json!({"id":id,"muted":false,"viewInstance":"pane_b"}))).await.unwrap_err().code, ErrorCode::Forbidden);
+        for value in [Value::Null,json!("true"),json!(1)] {
+            assert_eq!(run(&cap, app_call("a","setMuted",json!({"id":id,"muted":value,"viewInstance":"pane_b"}))).await.unwrap_err().code, ErrorCode::InvalidInput);
+        }
+        assert_eq!(mock.seen().len(),before);
+        assert_eq!(run(&cap, app_call("a","setMuted",json!({"id":id,"muted":false,"viewInstance":"pane_b"}))).await.unwrap(),json!({"ok":true,"muted":false}));
+    }
+
+    #[tokio::test]
+    async fn point_coordinates_and_title_updates_reach_distinct_native_commands() {
+        let (cap,mock,_) = setup();
+        let id=create(&cap,"a","pane_a").await;
+        run(&cap,app_call("a","inspect",json!({"id":id,"developerMode":true,"mode":"point","x":12.5,"y":24}))).await.unwrap();
+        assert_eq!(mock.seen().last().unwrap(),&format!("inspect {id} at 12.5,24"));
+        let before=mock.seen().len();
+        run(&cap,call(Actor::System,None,"devtools.window",json!({"pageId":id,"title":"Changed title","updateOnly":true}))).await.unwrap();
+        assert_eq!(&mock.seen()[before..], &[format!("inspector-title {id} Changed title")]);
+        assert_eq!(run(&cap,app_call("a","devtools.window",json!({"pageId":id,"title":"Forged","updateOnly":true}))).await.unwrap_err().code,ErrorCode::Forbidden);
+        assert!(run(&cap,call(Actor::System,None,"devtools.window",json!({"title":"Missing page","updateOnly":true}))).await.is_err());
+    }
+
 }

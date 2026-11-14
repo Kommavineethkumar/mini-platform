@@ -436,3 +436,46 @@ mod tests {
         assert!(b.contains("popBack({") && b.contains("\"appId\":\"dev.mini.notes\""));
     }
 }
+
+/// Coordinates are validated before reaching the native command; JSON keeps them literal data.
+pub fn inspect_point_script(x: f64, y: f64) -> String {
+    format!("(()=>{{const [x,y]={};window.__miniInspectedPoint={{x,y,element:document.elementFromPoint(x,y)}};console.log('Mini inspected point',window.__miniInspectedPoint);}})()", json!([x,y]))
+}
+
+/// Install once per document, preserving the page's own mute state when Mini unmutes it.
+/// Initialization at document start also catches WebAudio connections made before the first mute.
+pub fn media_mute_script(muted: bool) -> String {
+    const HOOK: &str = r#"(()=>{
+      if (!window.__miniMediaMute) {
+        let muted=false;
+        const media=new Set(), saved=new WeakMap(), gains=new Map();
+        const prop=Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype,'muted');
+        const track=e=>{if(!media.has(e)){media.add(e);saved.set(e,prop.get.call(e));}if(muted)prop.set.call(e,true);};
+        Object.defineProperty(HTMLMediaElement.prototype,'muted',{...prop,set(v){saved.set(this,!!v);media.add(this);prop.set.call(this,muted||!!v)}});
+        const play=HTMLMediaElement.prototype.play;
+        HTMLMediaElement.prototype.play=function(...args){track(this);return play.apply(this,args)};
+        if(window.AudioNode){
+          const connect=AudioNode.prototype.connect, disconnect=AudioNode.prototype.disconnect;
+          AudioNode.prototype.connect=function(dest,...args){
+            const original=dest;
+            if(dest===this.context.destination && !(window.OfflineAudioContext && this.context instanceof OfflineAudioContext)){
+              if(!gains.has(this.context)){const g=this.context.createGain();g.gain.value=muted?0:1;connect.call(g,dest);gains.set(this.context,g);}
+              dest=gains.get(this.context);
+            }
+            const result=connect.call(this,dest,...args);return result===dest?original:result;
+          };
+          AudioNode.prototype.disconnect=function(...args){if(args[0]===this.context.destination && gains.has(this.context))args[0]=gains.get(this.context);return disconnect.apply(this,args)};
+        }
+        const scan=root=>{root.querySelectorAll('audio,video').forEach(track);root.querySelectorAll('*').forEach(e=>{if(e.shadowRoot)scan(e.shadowRoot)});};
+        new MutationObserver(()=>scan(document)).observe(document,{childList:true,subtree:true});
+        window.__miniMediaMute=value=>{
+          muted=!!value;scan(document);
+          for(const e of media){if(!e.isConnected && e.paused){media.delete(e);continue;}prop.set.call(e,muted||saved.get(e)||false);}
+          for(const [ctx,g] of gains){if(ctx.state==='closed')gains.delete(ctx);else g.gain.value=muted?0:1;}
+          for(const f of document.querySelectorAll('iframe')){try{f.contentWindow.__miniMediaMute?.(muted)}catch{}}
+        };
+      }
+      window.__miniMediaMute(MUTED);
+    })()"#;
+    HOOK.replace("MUTED", if muted { "true" } else { "false" })
+}

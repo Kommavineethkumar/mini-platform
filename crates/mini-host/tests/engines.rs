@@ -1007,6 +1007,53 @@ async fn chromium_presenter_edit_hit_test_history_and_live_developer_toggle() {
     let popup=wait_for(&mut events,"deferred popup URL",10,|e|e["event"]=="newWindow"&&e["id"]==id).await;
     assert_eq!(popup["engine"],PACK_A);
     assert_eq!(popup["store"],"personal");
-    assert_eq!(t.wv(&tok,"close",json!({"id":id})).await.status,200);
+    assert_eq!(t.wv(&tok,"close",json!({"id":id,"viewInstance":"new"})).await.status,200);
+    t.host.shutdown.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn create_binds_header_reports_navigation_failure_and_updates_inspector_title() {
+    if !have_chrome() { return; }
+    let system=std::sync::Arc::new(InspectorSystem::default());
+    let t=start_with(Some(system.clone())).await;
+    t.install(pack_manifest(PACK_A,&"0".repeat(64),1)).await;
+    t.install(app_manifest(BROWSER)).await;
+    let tok=t.app_token(BROWSER).await;
+    let mut events=t.events(&tok).await;
+    // Release a local ephemeral port to exercise connection refusal without an external service.
+    let unused=std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let bad_url=format!("http://127.0.0.1:{}/",unused.local_addr().unwrap().port());
+    drop(unused);
+    let (endpoint,token,body)=(format!("{}/api/v1/cap/host.webview/create",t.host.url()),tok.clone(),json!({"engine":PACK_A,"url":bad_url,"bounds":{"x":0,"y":0,"w":400,"h":300},"visible":false,"viewInstance":"forged"}));
+    let created:Value=tokio::task::spawn_blocking(move||ureq::post(endpoint).header("Authorization",&format!("Bearer {token}")).header("instance","pane-1").send_json(body).unwrap().body_mut().read_json().unwrap()).await.unwrap();
+    let id=created["id"].as_str().unwrap();
+    assert_eq!(created["loading"],false,"{created}");
+    assert!(created["navigationError"].as_str().unwrap().contains("ERR_CONNECTION_REFUSED"));
+    let error=wait_for(&mut events,"initial navigation error",10,|e|e["event"]=="loadError"&&e["id"]==id).await;
+    assert_eq!(error["error"],created["navigationError"]);
+    assert_eq!(error["url"],bad_url);
+    assert_eq!(t.wv(&tok,"hide",json!({"id":id,"viewInstance":"forged"})).await.status,403);
+    assert_eq!(t.wv(&tok,"hide",json!({"id":id,"viewInstance":"pane-1"})).await.status,200);
+    assert_eq!(t.req("PUT","/api/v1/settings",&t.shell,Some(json!({"developer.mode":true}))).await.status,200);
+    assert_eq!(t.wv(&tok,"navigate",json!({"id":id,"url":t.page("/")})).await.status,200);
+    wait_loaded(&mut events,id,"/").await;
+    assert_eq!(t.wv(&tok,"inspect",json!({"id":id})).await.status,200);
+    system.0.lock().unwrap().clear();
+    assert_eq!(t.wv(&tok,"eval",json!({"id":id,"script":"document.title='Live inspector title';true"})).await.status,200);
+    tokio::time::timeout(Duration::from_secs(10),async {
+        loop {
+            if system.0.lock().unwrap().iter().any(|c|c.op=="devtools.window"&&c.args["pageId"]==id&&c.args["title"]=="Developer Tools — Live inspector title") {break;}
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }).await.unwrap();
+    let calls=system.0.lock().unwrap().clone();
+    let updates:Vec<_>=calls.iter().filter(|c|c.op=="devtools.window").collect();
+    assert!(!updates.is_empty());
+    for update in updates {
+        assert_eq!(update.args["updateOnly"],true);
+        assert_eq!(update.args["pageId"],id);
+        assert!(update.args.get("url").is_none());
+    }
+    assert_eq!(t.wv(&tok,"close",json!({"id":id,"viewInstance":"pane-1"})).await.status,200);
     t.host.shutdown.shutdown();
 }

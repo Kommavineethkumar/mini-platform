@@ -28,6 +28,11 @@ const HIT: &str = r#"(x,y) => {
 }"#;
 
 impl Chromium {
+    pub(in crate::engines) fn inspector_title(&self, id: &str, app: &str) -> MiniResult<String> {
+        let t = self.tab_of(id, app)?;
+        Ok(format!("Developer Tools — {}", if t.title.is_empty() { &t.url } else { &t.title }))
+    }
+
     pub(super) fn resting_frame(self: &Arc<Self>, id: &str) {
         let mut tabs = self.tabs.lock().unwrap();
         let Some(t) = tabs.get_mut(id).filter(|t| t.visible && !t.loading && t.streaming.is_some() && !t.restarting) else { return };
@@ -79,6 +84,7 @@ impl Chromium {
         let t = self.tab_of(id, app)?;
         self.update(id, |t| {
             t.view_instance = instance.to_owned();
+            t.adopted = true;
         });
         if t.visible {
             self.start_screencast(id, true).await?;
@@ -92,7 +98,7 @@ impl Chromium {
         self.refresh_history(id).await;
         let t = self.tab_of(id, app)?;
         Ok(
-            json!({"id":id,"adopted":true,"engine":t.pack,"kind":"offscreen","url":t.url,"title":t.title,"loading":t.loading,"canGoBack":t.can_go_back,"canGoForward":t.can_go_forward,"generation":t.generation}),
+            json!({"id":id,"adopted":true,"engine":t.pack,"kind":"offscreen","url":t.url,"title":t.title,"loading":t.loading,"canGoBack":t.can_go_back,"canGoForward":t.can_go_forward,"generation":t.generation,"muted":t.muted}),
         )
     }
 
@@ -212,8 +218,7 @@ impl Chromium {
                 });
             }
         }
-        let t = self.tab_of(id, app)?;
-        Ok(format!("Developer Tools — {}", if t.title.is_empty() { &t.url } else { &t.title }))
+        self.inspector_title(id, app)
     }
 }
 
