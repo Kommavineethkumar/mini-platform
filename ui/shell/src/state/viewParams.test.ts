@@ -156,13 +156,17 @@ it("routes parsed split and instance requests to distinct running frames, with s
 });
 
 it("rediscovers live browser and desktop pop-outs across a main-shell reload without falsely falling back to main panes", async () => {
-  // 1. Browser (`mini serve`) popup survives opener reload via BroadcastChannel discovery
+  // 1. Browser (`mini serve`) popup survives opener reload even when BroadcastChannel messages are queued asynchronously
+  //    and `openView` runs BEFORE discovery has settled!
   const peers = new Set<{ name: string; onmessage?: (ev: { data: unknown }) => void }>();
   vi.stubGlobal("BroadcastChannel", class {
     onmessage?: (ev: { data: unknown }) => void;
     constructor(readonly name: string) { peers.add(this); }
     postMessage(data: unknown) {
-      for (const p of peers) if (p !== this && p.name === this.name) p.onmessage?.({ data });
+      const snapshot = structuredClone(data);
+      setTimeout(() => {
+        for (const p of peers) if (p !== this && p.name === this.name) p.onmessage?.({ data: snapshot });
+      }, 20);
     }
     close() { peers.delete(this); }
   });
@@ -170,28 +174,45 @@ it("rediscovers live browser and desktop pop-outs across a main-shell reload wit
   const popInit = await import("./popWindows");
   const receivedInPopup: unknown[] = [];
   const closePopup = popInit.bindWebPopSelf("web_survives", "dev.mini.agent", "main", (p) => receivedInPopup.push(p));
+  await vi.advanceTimersByTimeAsync(30);
 
-  // Simulate main-shell full reload: wipe window state + module cache
+  // Simulate main-shell full reload: wipe window state + module cache, and call `openView` BEFORE discovery settles!
   delete (window as unknown as Record<string, unknown>).__MINI_POP_STATE__;
   vi.resetModules();
   const sWeb = await import("./store");
-  const popReloaded = await import("./popWindows");
   sWeb.apps.value = [agent()];
   sWeb.layout.value = { mode: 1, items: [] };
   const mainPane = sWeb.openView({ appId: "dev.mini.agent", viewId: "main", slot: "pane" })!;
   const fMain = await frameFor(mainPane, "dev.mini.agent");
   fMain.ready();
 
-  popReloaded.discoverPopWindows();
+  // Targeted open arrives BEFORE any BroadcastChannel discovery message has been delivered
   expect(sWeb.openView({ appId: "dev.mini.agent", viewId: "main", instance: "pop_web_survives", params: { tabId: "live", routedTo: "pop_web_survives" } })).toBe("pop_web_survives");
-  expect(receivedInPopup).toEqual([{ tabId: "live", routedTo: "pop_web_survives" }]);
-  expect(fMain.posted).toEqual([]); // main pane did NOT steal the live popup's tab!
+  expect(receivedInPopup).toEqual([]); // queued asynchronously, not yet delivered
+  expect(fMain.posted).toEqual([]); // must NOT prematurely fall back to main pane!
 
-  // Once the popup actually closes, routing falls back to main pane with `routedFallback: true`
-  closePopup();
-  expect(sWeb.openView({ appId: "dev.mini.agent", viewId: "main", instance: "pop_web_survives", params: { tabId: "closed", routedTo: "pop_web_survives" } })).toBe(mainPane);
+  await vi.advanceTimersByTimeAsync(60);
+  expect(receivedInPopup).toEqual([{ tabId: "live", routedTo: "pop_web_survives" }]);
+  await vi.advanceTimersByTimeAsync(500);
+  expect(fMain.posted).toEqual([]); // main pane STILL never stole the live popup's tab!
+
+  // Simulate a popup that disappeared without delivering `closed` (e.g., closed while opener was reloading):
+  // bounded probe timeout falls back cleanly to main pane with `routedFallback: true`
+  expect(sWeb.openView({ appId: "dev.mini.agent", viewId: "main", instance: "pop_web_vanished", params: { tabId: "vanished", routedTo: "pop_web_vanished" } })).toBe("pop_web_vanished");
+  expect(fMain.posted).toEqual([]);
+  await vi.advanceTimersByTimeAsync(300);
   expect(fMain.posted).toHaveLength(1);
   expect(fMain.posted[0]).toEqual([
+    { mini: 1, type: "command", name: "view.params", args: { tabId: "vanished", routedTo: "pop_web_vanished", routedFallback: true, params: { tabId: "vanished", routedTo: "pop_web_vanished", routedFallback: true } } },
+    "*",
+  ]);
+
+  // Once the live popup explicitly closes and broadcasts `closed`, subsequent opens fall back immediately
+  closePopup();
+  await vi.advanceTimersByTimeAsync(30);
+  expect(sWeb.openView({ appId: "dev.mini.agent", viewId: "main", instance: "pop_web_survives", params: { tabId: "closed", routedTo: "pop_web_survives" } })).toBe(mainPane);
+  expect(fMain.posted).toHaveLength(2);
+  expect(fMain.posted[1]).toEqual([
     { mini: 1, type: "command", name: "view.params", args: { tabId: "closed", routedTo: "pop_web_survives", routedFallback: true, params: { tabId: "closed", routedTo: "pop_web_survives", routedFallback: true } } },
     "*",
   ]);

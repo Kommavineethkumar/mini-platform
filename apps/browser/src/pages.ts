@@ -283,12 +283,24 @@ export async function ownershipBeat() {
     else { await closePage(id, { keepClaim: true }); setPage(id, { elsewhere: true }); }
   }
   const still = heldTabs();
-  const next = heartbeat(await readOwners(), [...new Set([...still, ...taking.keys(), ...pendingCommits.keys()])], me, now, new Set(tabs.value.tabs.map((t) => t.id)));
+  const inFlightTransfer = (id: string) =>
+    pendingCommits.get(id)?.kind === "transfer" || (pendingTransferOwners.has(id) && !held(id));
+  const next = heartbeat(
+    await readOwners(),
+    [...new Set([...still, ...taking.keys(), ...pendingCommits.keys(), ...pendingTransferOwners.keys()])],
+    me,
+    now,
+    new Set(tabs.value.tabs.map((t) => t.id)),
+  );
   for (const id of still) {
-    if (next[id]?.instance === me && !pendingCommits.has(id)) next[id] = { ...next[id], ...ownerSummary(id) };
+    if (next[id]?.instance === me && !pendingCommits.has(id) && !inFlightTransfer(id)) {
+      next[id] = { ...next[id], ...ownerSummary(id) };
+    }
   }
-  for (const [id, p] of pendingCommits) {
-    if (p.kind === "transfer" && next[id]?.instance === me) next[id] = { ...next[id], transferring: true, wvId: undefined };
+  for (const id of new Set([...pendingCommits.keys(), ...pendingTransferOwners.keys()])) {
+    if (inFlightTransfer(id) && next[id]?.instance === me) {
+      next[id] = { ...next[id], transferring: true, wvId: undefined };
+    }
   }
   owners.value = next;
   await mini.kv.set(KV.owners, next).catch(() => {});
@@ -788,6 +800,7 @@ export function reopenTab(tabId: string, opts: { engine?: string | null } = {}):
   return next;
 }
 async function replacePage(tabId: string, opts: { engine?: string | null }) {
+  await taking.get(tabId);
   await creating.get(tabId);
   const inflight = pendingCommits.get(tabId);
   if (inflight?.kind === "switch") {
@@ -795,44 +808,44 @@ async function replacePage(tabId: string, opts: { engine?: string | null }) {
     clearTimeout(inflight.timer);
     const prevDest = inflight.destWvId;
     wvToTab.delete(prevDest); forgetPageAudio(prevDest); sentBounds.delete(prevDest); sentVis.delete(prevDest); closeSurface(prevDest);
-    await wv.close(prevDest).catch(() => {});
     if (inflight.replacing.wvId) wvToTab.set(inflight.replacing.wvId, tabId);
     pages.value = { ...pages.value, [tabId]: inflight.replacing };
-  } else if (inflight?.kind === "transfer") {
-    pendingCommits.delete(tabId);
-    clearTimeout(inflight.timer);
-    const prevDest = inflight.destWvId;
-    wvToTab.delete(prevDest); forgetPageAudio(prevDest); sentBounds.delete(prevDest); sentVis.delete(prevDest); closeSurface(prevDest);
     await wv.close(prevDest).catch(() => {});
-    const { wvId: _w, ...restPage } = pages.value[tabId] ?? { loading: false };
-    pages.value = { ...pages.value, [tabId]: { ...restPage, loading: false } };
-    const restoreTransferOwner = async () => {
-      await serial(async () => {
-        const o = await readOwners();
-        if (o[tabId]?.instance !== viewInstance()) return;
-        if (inflight.prevOwner) o[tabId] = { ...inflight.prevOwner, at: Date.now() };
-        else delete o[tabId];
-        owners.value = o;
-        await mini.kv.set(KV.owners, o).catch(() => {});
-        ownersChannel?.postMessage(null);
-      });
-      setPage(tabId, { elsewhere: !!inflight.prevOwner });
-    };
-    const tab = tabs.value.tabs.find((t) => t.id === tabId);
-    if (!tab || tab.sleeping || tab.snoozedUntil || isInternal(tab.url) || !isWebUrl(tab.url) || enforceTab(tab)) {
-      await restoreTransferOwner();
-      if (tab && opts.engine !== undefined) await dispatch({ type: "update", id: tabId, patch: { engine: opts.engine } });
-      return;
-    }
-    const mergedEngine = opts.engine !== undefined ? opts.engine : inflight.nextEngineOpt;
-    const destination = { ...tab, ...(mergedEngine !== undefined ? { engine: mergedEngine } : {}) };
-    const target = targetFor(destination);
-    const fromEngine = inflight.prevOwner?.engine ?? currentEngine.value;
-    if (!tab.private && fromEngine && target.id && fromEngine !== target.id) {
-      await wv.syncCookies(fromEngine, target.id, tab.agent ? "agent" : "personal").catch(() => {});
-    }
+  } else if (inflight?.kind === "transfer") {
     pendingTransferOwners.set(tabId, inflight.prevOwner);
     try {
+      pendingCommits.delete(tabId);
+      clearTimeout(inflight.timer);
+      const prevDest = inflight.destWvId;
+      wvToTab.delete(prevDest); forgetPageAudio(prevDest); sentBounds.delete(prevDest); sentVis.delete(prevDest); closeSurface(prevDest);
+      const { wvId: _w, ...restPage } = pages.value[tabId] ?? { loading: false };
+      pages.value = { ...pages.value, [tabId]: { ...restPage, loading: false } };
+      await wv.close(prevDest).catch(() => {});
+      const restoreTransferOwner = async () => {
+        await serial(async () => {
+          const o = await readOwners();
+          if (o[tabId]?.instance !== viewInstance()) return;
+          if (inflight.prevOwner) o[tabId] = { ...inflight.prevOwner, at: Date.now() };
+          else delete o[tabId];
+          owners.value = o;
+          await mini.kv.set(KV.owners, o).catch(() => {});
+          ownersChannel?.postMessage(null);
+        });
+        setPage(tabId, { elsewhere: !!inflight.prevOwner });
+      };
+      const tab = tabs.value.tabs.find((t) => t.id === tabId);
+      if (!tab || tab.sleeping || tab.snoozedUntil || isInternal(tab.url) || !isWebUrl(tab.url) || enforceTab(tab)) {
+        await restoreTransferOwner();
+        if (tab && opts.engine !== undefined) await dispatch({ type: "update", id: tabId, patch: { engine: opts.engine } });
+        return;
+      }
+      const mergedEngine = opts.engine !== undefined ? opts.engine : inflight.nextEngineOpt;
+      const destination = { ...tab, ...(mergedEngine !== undefined ? { engine: mergedEngine } : {}) };
+      const target = targetFor(destination);
+      const fromEngine = inflight.prevOwner?.engine ?? currentEngine.value;
+      if (!tab.private && fromEngine && target.id && fromEngine !== target.id) {
+        await wv.syncCookies(fromEngine, target.id, tab.agent ? "agent" : "personal").catch(() => {});
+      }
       const outcome = await createNative(destination, target, undefined, mergedEngine);
       if (outcome === "committed" && mergedEngine !== undefined) {
         await dispatch({ type: "update", id: tabId, patch: { engine: mergedEngine } });

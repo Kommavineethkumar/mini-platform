@@ -12,7 +12,7 @@ import {
   type MoveTarget, type Mode, type ShellLayout, type ViewItem,
 } from "./layout";
 import { pageIcon, pageTitle } from "./pages";
-import { desktopWindowId, discoverPopWindows, findPopInstance, forgetDesktopPop, isDesktop, openNativeWindow, paramsFit, popFrameId, popUrl, registerWebPop, requestWindows, shouldAnswerUi, windowsSupported } from "./popWindows";
+import { canProbeWebPop, desktopWindowId, discoverPopWindows, findPopInstance, forgetDesktopPop, isDesktop, openNativeWindow, paramsFit, popFrameId, popUrl, probeWebPop, registerWebPop, requestWindows, shouldAnswerUi, windowsSupported } from "./popWindows";
 import { tabDrag, setTabDrag } from "./tabDrag";
 export { tabDrag, setTabDrag } from "./tabDrag";
 import { outsideTabDrop, tabDropRequest } from "./tabDrop";
@@ -398,11 +398,24 @@ export function openView(req: OpenRequest): string | null {
             },
           },
         );
-      } else {
+        return pop.frameId;
+      }
+      if (pop.direct) {
         pop.win.focus?.();
         if (req.params !== undefined) pop.win.__MINI_SHELL__?.popParams?.(req.params);
+        return pop.frameId;
       }
-      return pop.frameId;
+    }
+    if (canProbeWebPop(req.instance, req.appId, viewId!)) {
+      const { frameId } = probeWebPop(
+        { instance: req.instance, appId: req.appId, viewId: viewId!, params: req.params },
+        {
+          onMissing: () => {
+            openView({ ...req, instance: undefined, params: withFallbackFlag(req.params) });
+          },
+        },
+      );
+      return frameId;
     }
     const target = layout.value.items.find((i) => i.id === req.instance && i.appId === req.appId && i.viewId === viewId);
     if (target) {

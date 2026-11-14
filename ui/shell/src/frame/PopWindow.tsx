@@ -26,6 +26,7 @@ export function PopWindow({ appId, viewId }: { appId: string; viewId: string }) 
   const isCore = appId === CORE;
   const params = popParamsOverride.value ? popParamsOverride.value.params : popParams();
   const webKey = new URLSearchParams(location.search).get("window");
+  const effectiveWebKey = desktopWindowId() ? undefined : (webKey ?? `${appId}_${viewId}`);
   const item = { id: popFrameId(appId, viewId, desktopWindowId() ?? webKey ?? undefined), appId, viewId, slot: "pane" as const, params };
   const name = isCore ? pageTitle(viewId) : app?.manifest.name ?? appId;
   const live = titles.value[item.id]?.title;
@@ -37,7 +38,7 @@ export function PopWindow({ appId, viewId }: { appId: string; viewId: string }) 
   useEffect(() => { document.title = `${nativeTitle} · Mini`; setNativeTitle(nativeTitle); }, [nativeTitle]);
   // The desktop tells every shell which pop-outs exist (it decides which window answers an app's UI actions).
   useEffect(() => { requestWindows(); }, []);
-  useEffect(() => bindWebPopSelf(webKey, appId, viewId, (p) => { receivePopParams(p); }), [webKey, appId, viewId]);
+  useEffect(() => bindWebPopSelf(effectiveWebKey, appId, viewId, (p) => { receivePopParams(p); }), [effectiveWebKey, appId, viewId]);
   // Ctrl/Cmd+W closes this window, like closing a view in the main one.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

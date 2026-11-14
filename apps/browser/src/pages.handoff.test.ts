@@ -10,7 +10,7 @@ async function frame(instance: string) {
   const wv = {
     create: vi.fn(async (): Promise<any> => ({ id: `${instance}-page`, loading: false, kind: "native" })),
     adopt: vi.fn(async (): Promise<any> => ({ adopted: false, reason: "cross_window" })),
-    close: vi.fn(async () => ({})), setMuted: vi.fn(async (_id: string, muted: boolean) => ({ ok: true, muted })),
+    close: vi.fn(async (_id?: string) => ({})), setMuted: vi.fn(async (_id: string, muted: boolean) => ({ ok: true, muted })),
     setBounds: vi.fn(async () => ({})), show: vi.fn(async () => ({})), hide: vi.fn(async () => ({})),
     eval: vi.fn(async () => false), setStorePolicy: vi.fn(async () => ({})),
     onEvent: (fn: (e: any) => void) => { listener = fn; return () => {}; },
@@ -131,15 +131,34 @@ describe("native page handoff across frames", () => {
     expect(destination.pages.pages.value.tab.wvId).toBe("async-good");
   });
 
-  it("handles overlapping reopenTab while a cross-window transfer is still uncommitted", async () => {
+  it("handles overlapping reopenTab while a cross-window transfer is still uncommitted, even if heartbeats run during awaited close/create", async () => {
     const { source, destination } = await pair();
     destination.wv.create.mockResolvedValueOnce({ id: "transfer-1", loading: true, kind: "native" });
     await destination.pages.takePage("tab");
     expect(storage.get("browser.owners")).toMatchObject({ tab: { instance: "destination", transferring: true } });
 
-    // Overlap a reopenTab before transfer-1 finishes loading, and have transfer-2 fail
-    destination.wv.create.mockResolvedValueOnce({ id: "transfer-2", loading: true, kind: "offscreen" });
+    // Interleave destination + source heartbeats directly inside the awaited `wv.close("transfer-1")` and `wv.create("transfer-2")`!
+    let closeBeatsRan = 0;
+    destination.wv.close.mockImplementationOnce(async (closedId?: string) => {
+      expect(closedId).toBe("transfer-1");
+      await destination.pages.ownershipBeat();
+      await source.pages.ownershipBeat();
+      expect(storage.get("browser.owners")).toMatchObject({ tab: { instance: "destination", transferring: true } });
+      expect((storage.get("browser.owners") as any).tab.wvId).toBeUndefined();
+      expect(source.wv.close).not.toHaveBeenCalled();
+      expect(source.pages.pages.value.tab.wvId).toBe("source-page");
+      closeBeatsRan++;
+      return {};
+    });
+    destination.wv.create.mockImplementationOnce(async () => {
+      await destination.pages.ownershipBeat();
+      await source.pages.ownershipBeat();
+      expect(storage.get("browser.owners")).toMatchObject({ tab: { instance: "destination", transferring: true } });
+      expect(source.wv.close).not.toHaveBeenCalled();
+      return { id: "transfer-2", loading: true, kind: "offscreen" };
+    });
     await destination.pages.reopenTab("tab", { engine: "chromium" });
+    expect(closeBeatsRan).toBe(1);
     expect(destination.wv.close).toHaveBeenCalledWith("transfer-1");
     await destination.pages.ownershipBeat();
     await source.pages.ownershipBeat();
