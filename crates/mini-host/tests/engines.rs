@@ -105,6 +105,7 @@ fn init() {
         // SAFETY: set once, before any host in this test binary starts.
         unsafe {
             std::env::set_var("MINI_ENGINE_IDLE_MS", "1500");
+            std::env::set_var("XDG_DOWNLOAD_DIR",dir.join("downloads"));
             std::env::set_var("MINI_ENGINE_LOCAL_DEV_TEST_CR_A", CHROME);
             std::env::set_var("MINI_ENGINE_LOCAL_DEV_TEST_CR_B", CHROME);
             std::env::set_var("MINI_ENGINE_LOCAL_DEV_TEST_CR_EXITS", dir.join("exits.sh"));
@@ -152,13 +153,17 @@ async fn call(method: &str, url: String, token: String, body: Option<Value>) -> 
     .unwrap()
 }
 
-async fn start() -> T {
+async fn start() -> T { start_with(None).await }
+
+async fn start_with(system:Option<std::sync::Arc<dyn mini_contract::Capability>>) -> T {
     init();
     let dir = tempfile::tempdir().unwrap();
     // Like a Mac's "~/Library/Application Support/Mini": spaces in the profile path, which becomes part of the engine's
     // program path, its profile directory argument and its log lines.
     let profile = dir.path().join("Application Support").join("Mini profile");
-    let host = HostBuilder::new(&profile).memory_keystore().port(0).ui_dir(None).build().unwrap().serve().await.unwrap();
+    let mut builder = HostBuilder::new(&profile).memory_keystore().port(0).ui_dir(None);
+    if let Some(system)=system {builder=builder.capability(system);}
+    let host=builder.build().unwrap().serve().await.unwrap();
     let shell = host.shell_token.clone();
     let pkgs = dir.path().join("pkgs");
     std::fs::create_dir_all(&pkgs).unwrap();
@@ -899,4 +904,109 @@ async fn frames_report_the_real_size_of_the_picture_at_a_display_scale_of_two() 
     } else {
         assert!(s == 1.0 || s == 2.0, "scale is what the picture is: {s}");
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn app_websocket_receives_runtime_progress_and_settings_engine_changes() {
+    let t=start().await;
+    let (_,sha,size)=artifact();
+    t.install(pack_manifest(PACK_GOOD,&sha,size)).await;
+    t.install(app_manifest(BROWSER)).await;
+    let tok=t.app_token(BROWSER).await;
+    let mut events=t.events(&tok).await;
+    let r=t.post(&format!("/api/v1/engines/{PACK_GOOD}/download"),&t.shell,json!({})).await;
+    assert_eq!(r.status,200,"{}",r.body);
+    let progress=wait_for(&mut events,"app progress",30,|e|e["type"]=="engine.progress"&&e["phase"]=="ready").await;
+    assert_eq!(progress["id"],PACK_GOOD);
+    assert!(progress.get("path").is_none());
+    let r=t.set_engine(PACK_GOOD).await;
+    assert_eq!(r.status,200,"{}",r.body);
+    let changed=wait_for(&mut events,"app engine change",5,|e|e["type"]=="engine.changed").await;
+    assert_eq!(changed["from"],"system");
+    assert_eq!(changed["to"],PACK_GOOD);
+    let r=t.post(&format!("/api/v1/engines/{PACK_GOOD}/cancel"),&t.shell,json!({})).await;
+    assert_eq!(r.body["cancelled"],false);
+    assert_eq!(t.engine(PACK_GOOD).await["downloaded"],true);
+    assert_eq!(t.wv(&tok,"syncCookies",json!({"fromEngine":"system","toEngine":PACK_GOOD,"store":"private"})).await.status,400);
+    t.host.shutdown.shutdown();
+}
+
+#[derive(Default)]
+struct InspectorSystem(std::sync::Arc<Mutex<Vec<mini_contract::CapCall>>>);
+impl mini_contract::Capability for InspectorSystem {
+    fn id(&self)->&'static str {"host.webview"}
+    fn ops(&self)->&'static [&'static str] {&["devtools.mode","devtools.window","devtools.close"]}
+    fn op_side_effect(&self,_:&str)->mini_contract::SideEffect {mini_contract::SideEffect::Local}
+    fn call(&self,call:mini_contract::CapCall)->mini_contract::BoxFuture<'static,mini_contract::MiniResult<mini_contract::CapOutput>> {
+        self.0.lock().unwrap().push(call);
+        Box::pin(async {Ok(mini_contract::CapOutput::Json(json!({})))})
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn chromium_presenter_edit_hit_test_history_and_live_developer_toggle() {
+    if !have_chrome(){return;}
+    let system=std::sync::Arc::new(InspectorSystem::default());
+    let t=start_with(Some(system.clone())).await;
+    t.install(pack_manifest(PACK_A,&"0".repeat(64),1)).await;
+    t.install(app_manifest(BROWSER)).await;
+    t.install(app_manifest(OTHER)).await;
+    let tok=t.app_token(BROWSER).await;
+    let other=t.app_token(OTHER).await;
+    let mut events=t.events(&tok).await;
+    let r=t.wv(&tok,"create",json!({"engine":PACK_A,"url":t.page("/"),"bounds":{"x":0,"y":0,"w":400,"h":300},"viewInstance":"old","visible":true})).await;
+    assert_eq!(r.status,200,"{}",r.body);
+    let id=r.body["id"].as_str().unwrap();
+    wait_loaded(&mut events,id,"/").await;
+    let r=t.wv(&tok,"eval",json!({"id":id,"script":"document.body.innerHTML='<input id=edit value=hello style=\"position:absolute;left:0;top:0;width:200px;height:30px\"><a href=\"https://example.com\" style=\"position:absolute;left:0;top:60px\">link</a>';window.keep=123;edit.focus();edit.select();true"})).await;
+    assert_eq!(r.status,200,"{}",r.body);
+    let copied=t.wv(&tok,"edit",json!({"id":id,"command":"copy"})).await;
+    assert_eq!(copied.body["text"],"hello","{}",copied.body);
+    assert_eq!(t.wv(&tok,"edit",json!({"id":id,"command":"paste","text":"world"})).await.status,200);
+    assert_eq!(t.wv(&tok,"eval",json!({"id":id,"script":"edit.value"})).await.body["result"],"world");
+    let hit=t.wv(&tok,"hitTest",json!({"id":id,"x":10,"y":10})).await;
+    assert_eq!(hit.body["isEditable"],true,"{}",hit.body);
+    assert_eq!(t.wv(&other,"hitTest",json!({"id":id,"x":10,"y":10})).await.status,403);
+    let boundary=t.wv(&tok,"forward",json!({"id":id})).await;
+    assert_eq!(boundary.body["navigated"],false);
+    assert_eq!(boundary.body["canGoForward"],false);
+    let before=t.engine(PACK_A).await["running"][0]["pid"].clone();
+    for enabled in [true,false] {
+        assert_eq!(t.req("PUT","/api/v1/settings",&t.shell,Some(json!({"developer.mode":enabled}))).await.status,200);
+        if enabled {
+            assert_eq!(t.wv(&tok,"inspect",json!({"id":id,"mode":"point","x":10,"y":10})).await.status,200);
+            let call=system.0.lock().unwrap().iter().rev().find(|c|c.op=="devtools.window").unwrap().clone();
+            assert_eq!(call.args["pageId"],id);
+            assert!(call.args["title"].as_str().unwrap().starts_with("Developer Tools — "));
+            let url=call.args["url"].as_str().unwrap().to_string();
+            let status=tokio::task::spawn_blocking(move||ureq::get(url).call().unwrap().status().as_u16()).await.unwrap();
+            assert_eq!(status,200);
+            assert_eq!(t.wv(&tok,"inspect",json!({"id":id,"mode":"pick"})).await.status,200);
+        }
+        assert_eq!(t.engine(PACK_A).await["running"][0]["pid"],before);
+        assert_eq!(t.wv(&tok,"eval",json!({"id":id,"script":"window.keep"})).await.body["result"],123);
+    }
+    // A fresh presenter adopts using the instance header, not an app-supplied ownership field.
+    let (url,token,body)=(format!("{}/api/v1/cap/host.webview/adopt",t.host.url()),tok.clone(),json!({"id":id,"instance":"forged"}));
+    let adopted:Value=tokio::task::spawn_blocking(move||ureq::post(url).header("Authorization",&format!("Bearer {token}")).header("instance","new").send_json(body).unwrap().body_mut().read_json().unwrap()).await.unwrap();
+    assert_eq!(adopted["adopted"],true);
+    assert!(adopted["generation"].as_u64().unwrap()>1);
+    assert_eq!(adopted["kind"],"offscreen");
+    assert_eq!(t.wv(&tok,"frameAck",json!({"id":id,"seq":u64::MAX,"generation":0})).await.status,200);
+    let png=wait_for(&mut events,"resting PNG",10,|e|e["type"]=="webview.frame"&&e["id"]==id&&e["mime"]=="image/png"&&e["generation"]==adopted["generation"]).await;
+    assert!(png["width"].as_u64().unwrap()>0);
+    assert_eq!(t.wv(&tok,"setMuted",json!({"id":id,"muted":true})).await.body["muted"],true);
+    let muted=t.wv(&tok,"eval",json!({"id":id,"script":"var audio=new Audio();document.body.append(audio);audio.muted=false;audio.muted"})).await;
+    assert_eq!(muted.body["result"],true,"{}",muted.body);
+    assert_eq!(t.wv(&tok,"eval",json!({"id":id,"script":"const link=document.createElement('a');link.href=URL.createObjectURL(new Blob(['download payload']));link.download='mini-host-test.txt';link.click();true"})).await.status,200);
+    let download=wait_for(&mut events,"completed download",10,|e|e["event"]=="download"&&e["state"]=="completed"&&e["id"]==id).await;
+    let path=PathBuf::from(download["path"].as_str().unwrap());
+    assert!(path.starts_with(work_dir().join("downloads")));
+    assert_eq!(std::fs::read_to_string(&path).unwrap(),"download payload");
+    assert_eq!(t.wv(&tok,"eval",json!({"id":id,"script":"var popup=window.open('about:blank');setTimeout(()=>popup.location.href='https://example.com',20);true"})).await.status,200);
+    let popup=wait_for(&mut events,"deferred popup URL",10,|e|e["event"]=="newWindow"&&e["id"]==id).await;
+    assert_eq!(popup["engine"],PACK_A);
+    assert_eq!(popup["store"],"personal");
+    assert_eq!(t.wv(&tok,"close",json!({"id":id})).await.status,200);
+    t.host.shutdown.shutdown();
 }

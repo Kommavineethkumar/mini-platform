@@ -27,6 +27,10 @@ use tokio::sync::{oneshot, watch};
 
 mod agentops;
 mod automation;
+mod interaction;
+mod downloads;
+mod media;
+pub(super) use interaction::coordinate;
 
 pub use automation::{FilePicker, PickRequest};
 
@@ -36,7 +40,7 @@ pub const MAX_TOTAL: usize = 64;
 pub const FRAME_WINDOW: u64 = 2;
 pub const IDLE_DEFAULT: Duration = Duration::from_secs(300);
 const STOP_GRACE: Duration = Duration::from_secs(3);
-const MAX_INPUT_EVENTS: usize = 128;
+const MAX_INPUT_EVENTS: usize = 512;
 pub const ID_PREFIX: &str = "cr_";
 const PASS_ENV: &[&str] = &[
     "PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "XDG_RUNTIME_DIR", "DISPLAY",
@@ -62,8 +66,9 @@ struct Browser {
     product: String,
     user_data: PathBuf,
     started_at: i64,
-    /// Developer mode: the fixed loopback port this browser listens on, and whose exact origin it allows for DevTools sockets.
-    dev_port: Option<u16>,
+    downloads_dir: PathBuf,
+    cdp_port: u16,
+    inspector: Mutex<Option<super::devmode::Broker>>,
     launch: Launch,
     last_used: Mutex<Instant>,
     kill: Mutex<Option<oneshot::Sender<bool>>>,
@@ -97,6 +102,16 @@ struct Tab {
     scale: f64,
     quality: u8,
     seq: u64,
+    generation: u64,
+    stream_started_at: Instant,
+    stream_lock: Arc<tokio::sync::Mutex<()>>,
+    resting: Option<tokio::task::AbortHandle>,
+    cursor: String,
+    muted: bool,
+    audio: HashMap<(String,i64),bool>,
+    media_scripts: HashMap<String,String>,
+    can_go_back: bool,
+    can_go_forward: bool,
     acked: u64,
     /// Engine frames not acked yet because the app is behind (oldest first). Chrome keeps up to two
     /// frames in flight, so more than one can be held; each is acked once the app catches up.
@@ -133,6 +148,7 @@ pub struct Chromium {
     tabs: Mutex<HashMap<String, Tab>>,
     /// Popups a page opened whose URL is not known yet: target → opener page id.
     popups: Mutex<HashMap<String, String>>,
+    downloads: Mutex<HashMap<String, downloads::Download>>,
     idle: Mutex<Option<Duration>>,
     state: OnceLock<Weak<HostState>>,
     /// Third-party cookie policy per store (`true` = block), set by `setStorePolicy`; without an entry the
@@ -202,8 +218,7 @@ impl Chromium {
             b.touch();
             return Ok(b);
         }
-        let dev = self.state.get().and_then(|w| w.upgrade()).is_some_and(|s| super::devmode::effective(&s));
-        let b = match self.launch(launch, store, dev).await {
+        let b = match self.launch(launch, store).await {
             Ok(b) => b,
             Err(e) => {
                 self.note_start_error(&launch.pack, &e);
@@ -286,15 +301,13 @@ impl Chromium {
         Ok(b.product.clone())
     }
 
-    /// Start a browser. `dev`: developer mode, so the browser gets a fixed loopback port chosen here and allows DevTools
-    /// sockets from that port's exact origin. A port that is taken by the time Chrome binds it is retried with a new one.
-    async fn launch(self: &Arc<Self>, launch: &Launch, store: Store, dev: bool) -> MiniResult<Arc<Browser>> {
-        let mut attempts = if dev { 3 } else { 1 };
+    /// Start a browser with a private, origin-rejecting CDP listener; retry an orphaned profile lock once.
+    async fn launch(self: &Arc<Self>, launch: &Launch, store: Store) -> MiniResult<Arc<Browser>> {
+        let mut attempts = 1;
         let mut retried_lock = false;
         let mut last = None;
         while attempts > 0 {
-            let port = if dev { Some(free_loopback_port()?) } else { None };
-            match self.launch_once(launch, store, port).await {
+            match self.launch_once(launch, store).await {
                 Ok(b) => return Ok(b),
                 Err(e) => {
                     // A profile still held by a browser of an earlier run is cleared before each start; if one showed up
@@ -312,7 +325,7 @@ impl Chromium {
         Err(last.unwrap_or_else(|| MiniError::internal("the engine did not start")))
     }
 
-    async fn launch_once(self: &Arc<Self>, launch: &Launch, store: Store, dev_port: Option<u16>) -> MiniResult<Arc<Browser>> {
+    async fn launch_once(self: &Arc<Self>, launch: &Launch, store: Store) -> MiniResult<Arc<Browser>> {
         let user_data = match store {
             Store::Personal | Store::Agent => launch.root.join("profiles").join(store.as_str()),
             Store::Private => launch.root.join("private").join(new_id("p")),
@@ -331,7 +344,7 @@ impl Chromium {
                 tracing::warn!(pack = %launch.pack, pid, "stopped a browser from an earlier run that still held the engine's profile");
             }
         }
-        let args = launch_args(&user_data, store, needs_no_sandbox(), dev_port);
+        let args = launch_args(&user_data, store, needs_no_sandbox());
         let mut cmd = tokio::process::Command::new(&launch.exe);
         cmd.args(&args).current_dir(&launch.root).env_clear().stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
         for k in PASS_ENV {
@@ -413,6 +426,7 @@ impl Chromium {
                 return Err(launchcheck::start_error(&issue, code, signal, &log, os));
             }
         };
+        let cdp_port = ws.strip_prefix("ws://127.0.0.1:").and_then(|s| s.split('/').next()).and_then(|p| p.parse::<u16>().ok()).ok_or_else(|| upstream("The engine returned an invalid loopback address."))?;
         // Keep draining the engine's output so it never blocks on a full pipe.
         tokio::spawn(async move { while let Ok(Some(_)) = lines.next_line().await {} });
         let (cdp, events) = match Cdp::connect(&ws).await {
@@ -429,7 +443,9 @@ impl Chromium {
         };
         let product = cdp.send("Browser.getVersion", json!({}), None).await.ok().and_then(|v| v["product"].as_str().map(String::from)).unwrap_or_default();
         let _ = cdp.send("Target.setDiscoverTargets", json!({ "discover": true }), None).await;
-        let _ = cdp.send("Browser.setDownloadBehavior", json!({ "behavior": "deny" }), None).await;
+        let downloads_dir = downloads::directory(&launch.root);
+        std::fs::create_dir_all(&downloads_dir).map_err(|e| upstream(format!("Could not create Downloads: {e}")))?;
+        cdp.send("Browser.setDownloadBehavior", json!({ "behavior": "allowAndName", "downloadPath": downloads_dir, "eventsEnabled": true }), None).await?;
         let (kill_tx, kill_rx) = oneshot::channel::<bool>();
         let (done_tx, done_rx) = watch::channel(false);
         let b = Arc::new(Browser {
@@ -440,7 +456,9 @@ impl Chromium {
             product,
             user_data: user_data.clone(),
             started_at: now_ms(),
-            dev_port,
+            downloads_dir,
+            cdp_port,
+            inspector: Mutex::new(None),
             launch: launch.clone(),
             last_used: Mutex::new(Instant::now()),
             kill: Mutex::new(Some(kill_tx)),
@@ -492,12 +510,19 @@ impl Chromium {
                 }
             });
         }
-        tracing::info!(pack = %launch.pack, store = store.as_str(), pid = ?pid, developer_mode = dev_port.is_some(), "engine started");
+        if self.state.get().and_then(|w| w.upgrade()).is_some_and(|s| super::devmode::effective(&s)) {
+            match super::devmode::Broker::start(cdp_port).await {
+                Ok(broker) => *b.inspector.lock().unwrap() = Some(broker),
+                Err(error) => tracing::warn!(error=%error.message,"could not start inspector gateway"),
+            }
+        }
+        tracing::info!(pack = %launch.pack, store = store.as_str(), pid = ?pid, "engine started");
         Ok(b)
     }
 
     /// A browser ended: drop it and every page it had.
     fn forget_browser(&self, b: &Arc<Browser>) {
+        b.inspector.lock().unwrap().take();
         {
             let mut map = self.browsers.lock().unwrap();
             let key = (b.pack.clone(), b.store);
@@ -707,10 +732,7 @@ impl Chromium {
         let id = format!("{ID_PREFIX}{}", new_id("wv"));
         let seed = TabSeed { app_id: app.to_string(), view_instance: view_instance.to_string(), context: ctx.clone(), store, pack: launch.pack.clone(), size, scale, quality, visible, url: url.to_string() };
         if let Err(e) = self.open_tab(&b, id.clone(), seed.clone()).await {
-            // Turning developer mode on or off restarts the browser, and a page can be asked for in the moment between
-            // `browser()` handing out the old one and the restart stopping it ("the engine closed the connection").
-            // Wait for the restart to finish and open the page in the browser that replaced it; a browser that was not
-            // replaced really failed.
+            // An idle stop or process exit can race creation; retry only if the browser was actually replaced.
             drop(self.starting.lock().await);
             let fresh = self.browser(launch, store).await?;
             if Arc::ptr_eq(&fresh, &b) {
@@ -750,6 +772,16 @@ impl Chromium {
                 scale,
                 quality,
                 seq: 0,
+                generation: 0,
+                stream_started_at: Instant::now(),
+                stream_lock: Arc::new(tokio::sync::Mutex::new(())),
+                resting: None,
+                cursor: String::new(),
+                muted: false,
+                audio: HashMap::new(),
+                media_scripts: HashMap::new(),
+                can_go_back: false,
+                can_go_forward: false,
                 acked: 0,
                 held_ack: Vec::new(),
                 main_frame: None,
@@ -791,67 +823,37 @@ impl Chromium {
 
     // ------------------------------------------------------------ developer mode
 
-    /// Make every running browser match developer mode `want`: a browser started the other way is restarted (same
-    /// profile, so cookies stay; its pages are opened again under the same ids and reload). Returns how many restarted.
+    /// Revoke or expose inspector gateways without touching browser processes or targets.
     pub async fn reconcile_developer_mode(self: &Arc<Self>, want: bool) -> usize {
-        let stale: Vec<Arc<Browser>> = self.browsers.lock().unwrap().values().filter(|b| b.running() && b.dev_port.is_some() != want).cloned().collect();
+        let _guard = self.starting.lock().await;
+        let browsers: Vec<_> = self.browsers.lock().unwrap().values().filter(|b| b.running()).cloned().collect();
         let mut n = 0;
-        for old in stale {
-            if self.restart_browser(&old, want).await.is_ok() {
+        for b in browsers {
+            if want && b.inspector.lock().unwrap().is_none() {
+                match super::devmode::Broker::start(b.cdp_port).await {
+                    Ok(proxy) => { *b.inspector.lock().unwrap() = Some(proxy); n += 1; }
+                    Err(e) => tracing::warn!(error = %e.message, "could not start inspector gateway"),
+                }
+            } else if !want && b.inspector.lock().unwrap().take().is_some() {
                 n += 1;
+                let sessions:Vec<_>=self.tabs.lock().unwrap().values().filter(|t|t.pack==b.pack&&t.store==b.store).map(|t|t.session.clone()).collect();
+                for session in sessions {
+                    b.cdp.post("Overlay.setInspectMode",json!({"mode":"none"}),Some(&session));
+                    b.cdp.post("Overlay.hideHighlight",json!({}),Some(&session));
+                }
             }
         }
         n
     }
 
-    async fn restart_browser(self: &Arc<Self>, old: &Arc<Browser>, dev: bool) -> MiniResult<()> {
-        let _guard = self.starting.lock().await;
-        if !old.running() || old.dev_port.is_some() == dev {
-            return Ok(());
-        }
-        // The pages leave our books first, so the browser ending does not tell their apps they were closed.
-        let saved: Vec<(String, Tab)> = {
-            let mut tabs = self.tabs.lock().unwrap();
-            let ids: Vec<String> = tabs.iter().filter(|(_, t)| t.pack == old.pack && t.store == old.store).map(|(k, _)| k.clone()).collect();
-            ids.into_iter().filter_map(|id| tabs.remove(&id).map(|t| (id, t))).collect()
-        };
-        for (id, t) in &saved {
-            self.page_event(&t.app_id, id, "loading", json!({ "url": t.url }));
-        }
-        tracing::info!(pack = %old.pack, store = old.store.as_str(), developer_mode = dev, pages = saved.len(), "restarting the engine for developer mode");
-        self.stop_browser(old, false).await;
-        let key = (old.pack.clone(), old.store);
-        let fresh = match self.launch(&old.launch, old.store, dev).await {
-            Ok(b) => b,
-            Err(e) => {
-                for (id, t) in &saved {
-                    self.page_event(&t.app_id, id, "closed", json!({ "reason": "engine_restart_failed" }));
-                }
-                return Err(e);
-            }
-        };
-        self.browsers.lock().unwrap().insert(key, fresh.clone());
-        for (id, t) in saved {
-            let seed = TabSeed { app_id: t.app_id.clone(), view_instance: t.view_instance, context: t.context, store: t.store, pack: t.pack, size: (t.width, t.height), scale: t.scale, quality: t.quality, visible: t.visible, url: t.url };
-            if let Err(e) = self.open_tab(&fresh, id.clone(), seed).await {
-                tracing::debug!(error = %e.message, "could not reopen a page after the restart");
-                self.page_event(&t.app_id, &id, "closed", json!({ "reason": "engine_restart_failed" }));
-            }
-        }
-        Ok(())
-    }
-
-    /// The loopback port and target id of a page, for its inspector. Only a browser started in developer mode has a port.
     pub(super) fn inspector_target(&self, id: &str, app: &str) -> MiniResult<(u16, String)> {
         let t = self.tab_of(id, app)?;
         let b = self.browser_of(&t)?;
-        match b.dev_port {
-            Some(port) => Ok((port, t.target)),
-            None => Err(MiniError::new(ErrorCode::Conflict, "Developer mode is still starting for this engine. Try again in a moment.").with_detail(json!({ "reason": "restarting" }))),
-        }
+        let port = b.inspector.lock().unwrap().as_ref().map(|p| p.port);
+        port.map(|p| (p, t.target)).ok_or_else(|| MiniError::forbidden("Developer mode is off."))
     }
 
-    /// Does any running browser of this pack have pages? (for the warning before developer mode reloads them)
+    /// Number of pages currently held by the host.
     pub fn pages_open(&self) -> usize {
         self.tabs.lock().unwrap().len()
     }
@@ -880,8 +882,10 @@ impl Chromium {
         Ok(())
     }
 
-    pub async fn set_bounds(&self, id: &str, app: &str, size: (u32, u32), scale: Option<f64>) -> MiniResult<()> {
+    pub async fn set_bounds(self: &Arc<Self>, id: &str, app: &str, size: (u32, u32), scale: Option<f64>) -> MiniResult<()> {
         let (t, b) = self.owned(id, app)?;
+        let _guard = t.stream_lock.lock().await;
+        let t = self.tab_of(id,app)?;
         let scale = scale.unwrap_or(t.scale);
         b.cdp.send("Emulation.setDeviceMetricsOverride", metrics(size, scale), Some(&t.session)).await?;
         let visible = {
@@ -893,14 +897,14 @@ impl Chromium {
             t.visible
         };
         if visible {
-            self.start_screencast(id, false).await?;
+            self.start_screencast(id, size != (t.width,t.height) || scale != t.scale).await?;
         }
         Ok(())
     }
 
     /// Start the frame stream, or restart it when the size changed. `force` restarts it anyway
     /// (an explicit `show`: a fresh stream with a fresh ack window).
-    async fn start_screencast(&self, id: &str, force: bool) -> MiniResult<()> {
+    async fn start_screencast(self: &Arc<Self>, id: &str, force: bool) -> MiniResult<()> {
         let t = self.tabs.lock().unwrap().get_mut(id).and_then(|t| {
             let w = (t.width as f64 * t.scale).round() as u32;
             let h = (t.height as f64 * t.scale).round() as u32;
@@ -908,52 +912,52 @@ impl Chromium {
             if !force && t.streaming == Some((w, h)) {
                 return None;
             }
-            let restart = t.streaming.is_some();
-            t.streaming = Some((w, h));
-            t.restarting = restart;
+            t.streaming = None;
+            t.generation += 1;
+            t.restarting = true;
             t.acked = t.seq;
-            Some((std::mem::take(&mut t.held_ack), restart, t.clone()))
+            t.held_ack.clear();
+            Some(t.clone())
         });
-        let Some((held, restart, t)) = t else { return Ok(()) };
+        let Some(t) = t else { return Ok(()) };
         let b = self.browser_of(&t)?;
-        // A restarted stream starts with a fresh window; the engine still waits for the held ack.
-        // A stream that is being restarted is stopped first, so its held frame is never acked:
-        // acking it would let one more frame of the old stream through after the restart.
-        if !restart {
-            for sid in held {
-                b.cdp.post("Page.screencastFrameAck", json!({ "sessionId": sid }), Some(&t.session));
-            }
-        }
         let w = (t.width as f64 * t.scale).round() as u32;
         let h = (t.height as f64 * t.scale).round() as u32;
-        // Chrome refuses a second startScreencast while one runs ("Screencast is already active"):
-        // a resize restarts the stream with the new size instead.
-        if restart {
-            let _ = b.cdp.send("Page.stopScreencast", json!({}), Some(&t.session)).await;
-        }
-        let started = b
+        // Stop even after a failed/cancelled start, when host bookkeeping may no longer reflect Chrome's stream.
+        let started = async {
+            b.cdp.send("Page.stopScreencast", json!({}), Some(&t.session)).await?;
+            b
             .cdp
             .send(
                 "Page.startScreencast",
                 json!({ "format": "jpeg", "quality": t.quality, "maxWidth": w.max(1), "maxHeight": h.max(1), "everyNthFrame": 1 }),
                 Some(&t.session),
             )
-            .await;
+            .await
+        }.await;
         // Messages on the CDP socket are ordered: every frame of the old stream came before this reply.
         if let Some(tab) = self.tabs.lock().unwrap().get_mut(id) {
+            tab.stream_started_at = Instant::now();
             tab.restarting = false;
             tab.acked = tab.seq;
+            tab.streaming = started.as_ref().ok().map(|_| (w, h));
         }
         started?;
+        self.resting_frame(id);
         Ok(())
     }
 
     /// `show` streams frames, `hide` stops them (a hidden page costs no frames).
-    pub async fn set_visible(&self, id: &str, app: &str, visible: bool) -> MiniResult<()> {
+    pub async fn set_visible(self: &Arc<Self>, id: &str, app: &str, visible: bool) -> MiniResult<()> {
         let (t, b) = self.owned(id, app)?;
+        let _guard = t.stream_lock.lock().await;
         if let Some(t) = self.tabs.lock().unwrap().get_mut(id) {
             t.visible = visible;
             if !visible {
+                t.generation += 1;
+                t.acked = t.seq;
+                t.held_ack.clear();
+                if let Some(job) = t.resting.take() { job.abort(); }
                 t.streaming = None;
             }
         }
@@ -966,14 +970,19 @@ impl Chromium {
         }
     }
 
-    pub async fn history(&self, id: &str, app: &str, delta: i64) -> MiniResult<()> {
+    pub async fn history(&self, id: &str, app: &str, delta: i64) -> MiniResult<Value> {
         let (t, b) = self.owned(id, app)?;
         let h = b.cdp.send("Page.getNavigationHistory", json!({}), Some(&t.session)).await?;
         let cur = h["currentIndex"].as_i64().unwrap_or(0);
+        let mut navigated = false;
         if let Some(e) = h["entries"].as_array().and_then(|a| a.get((cur + delta).max(-1) as usize)).filter(|_| cur + delta >= 0) {
             b.cdp.send("Page.navigateToHistoryEntry", json!({ "entryId": e["id"] }), Some(&t.session)).await?;
+            navigated = true;
         }
-        Ok(())
+        let index = cur + if navigated { delta } else { 0 };
+        let len = h["entries"].as_array().map_or(0, Vec::len) as i64;
+        self.update(id, |t| { t.can_go_back = index > 0; t.can_go_forward = index + 1 < len; });
+        Ok(json!({ "navigated": navigated, "canGoBack": index > 0, "canGoForward": index + 1 < len }))
     }
 
     pub async fn simple(&self, id: &str, app: &str, method: &str, params: Value) -> MiniResult<Value> {
@@ -985,6 +994,7 @@ impl Chromium {
         let t = self.tab_of(id, app)?;
         self.tabs.lock().unwrap().remove(id);
         if let Ok(b) = self.browser_of(&t) {
+            if let Some(broker)=b.inspector.lock().unwrap().as_ref() {broker.close_target(&t.target);}
             let _ = b.cdp.send("Target.closeTarget", json!({ "targetId": t.target }), None).await;
             b.touch();
         }
@@ -1023,11 +1033,12 @@ impl Chromium {
     }
 
     /// The app has drawn frame `seq`: let the engine send more.
-    pub fn frame_ack(&self, id: &str, app: &str, seq: u64) -> MiniResult<()> {
+    pub fn frame_ack(&self, id: &str, app: &str, seq: u64, generation: Option<u64>) -> MiniResult<()> {
         let (t, b) = self.owned(id, app)?;
         let release = {
             let mut tabs = self.tabs.lock().unwrap();
             let Some(tab) = tabs.get_mut(id) else { return Ok(()) };
+            if generation.is_some_and(|g| g != tab.generation) { return Ok(()); }
             if seq > tab.acked && seq <= tab.seq {
                 tab.acked = seq;
             }
@@ -1062,6 +1073,9 @@ impl Chromium {
             } else {
                 b.cdp.post(method, params, Some(&t.session));
             }
+        }
+        if let Some(e) = events.iter().rev().find(|e| e["type"] == "mouse" && e["action"] == "move") {
+            self.update_cursor(id, app, num(e, "x"), num(e, "y")).await;
         }
         if acts {
             // Headless Chromium reports some `document.title` changes late or not at all: look again
@@ -1100,26 +1114,32 @@ impl Chromium {
     }
 
     fn on_event(self: &Arc<Self>, pack: &str, store: Store, ev: CdpEvent) {
+        if self.download_event(pack, store, &ev) { return; }
         if self.auto_event(pack, store, &ev) {
             return;
         }
         let p = &ev.params;
         match ev.method.as_str() {
+            "Overlay.inspectNodeRequested" => {
+                if let (Some((_,t)),Some(node))=(self.tab_by_session(pack,store,ev.session_id.as_deref()),p["backendNodeId"].as_i64()) {
+                    if let Ok(b)=self.browser_of(&t) { if let Some(broker)=b.inspector.lock().unwrap().as_ref() {broker.select(&t.target,node);} }
+                }
+            }
             "Page.screencastFrame" => {
                 let Some((id, _)) = self.tab_by_session(pack, store, ev.session_id.as_deref()) else { return };
                 let frame_sid = p["sessionId"].clone();
-                let (seq, ack_now, app, scale, visible) = {
+                let (seq, generation, ack_now, app, scale, visible) = {
                     let mut tabs = self.tabs.lock().unwrap();
                     let Some(t) = tabs.get_mut(&id) else { return };
-                    if !t.visible || t.restarting {
-                        (0, true, String::new(), 1.0, false)
+                    if !t.visible || t.restarting || t.streaming.is_none() || ev.received_at <= t.stream_started_at {
+                        (0, 0, true, String::new(), 1.0, false)
                     } else {
                         t.seq += 1;
                         let ack_now = t.seq - t.acked < FRAME_WINDOW;
                         if !ack_now {
                             t.held_ack.push(frame_sid.clone());
                         }
-                        (t.seq, ack_now, t.app_id.clone(), t.scale, true)
+                        (t.seq, t.generation, ack_now, t.app_id.clone(), t.scale, true)
                     }
                 };
                 if ack_now {
@@ -1135,17 +1155,21 @@ impl Chromium {
                 // Retina Mac's browser can hand over a picture twice the size the emulated scale asked for (and Linux's, the
                 // same size), and the Browser sizes its canvas and maps the pointer from these numbers.
                 let (width, height, scale) = frame_geometry(p["data"].as_str().unwrap_or(""), m["deviceWidth"].as_f64(), m["deviceHeight"].as_f64(), scale);
+                let tabs=self.tabs.lock().unwrap();
+                if !tabs.get(&id).is_some_and(|t| t.visible && t.generation==generation && t.seq==seq) { return; }
                 self.emit(
                     Event::new(
                         "webview.frame",
                         json!({
-                            "id": id, "seq": seq, "mime": "image/jpeg", "data": p["data"],
+                            "id": id, "seq": seq, "generation": generation, "mime": "image/jpeg", "data": p["data"],
                             "width": width, "height": height, "scale": scale,
                             "offsetTop": m["offsetTop"], "pageScale": m["pageScaleFactor"],
                         }),
                     )
                     .for_app(&app),
                 );
+                drop(tabs);
+                self.resting_frame(&id);
             }
             "Page.frameNavigated" => {
                 let Some((id, t)) = self.tab_by_session(pack, store, ev.session_id.as_deref()) else { return };
@@ -1162,7 +1186,11 @@ impl Chromium {
                         t.loading = false;
                     }
                 });
-                self.page_event(&t.app_id, &id, "navigated", json!({ "url": url }));
+                self.navigation_event(&id, false);
+                if bfcache {
+                    self.page_event(&t.app_id, &id, "loaded", json!({"url":url,"title":t.title,"canGoBack":t.can_go_back,"canGoForward":t.can_go_forward}));
+                    self.resting_frame(&id);
+                }
                 let me = self.clone();
                 tokio::spawn(async move {
                     tokio::time::sleep(Duration::from_millis(150)).await;
@@ -1176,7 +1204,7 @@ impl Chromium {
                 }
                 let url = p["url"].as_str().unwrap_or("").to_string();
                 self.update(&id, |t| t.url = url.clone());
-                self.page_event(&t.app_id, &id, "navigated", json!({ "url": url }));
+                self.navigation_event(&id, false);
             }
             "Page.frameStartedLoading" => {
                 let Some((id, t)) = self.tab_by_session(pack, store, ev.session_id.as_deref()) else { return };
@@ -1186,17 +1214,14 @@ impl Chromium {
                 self.update(&id, |t| t.loading = true);
                 self.page_event(&t.app_id, &id, "loading", json!({ "url": t.url }));
             }
-            "Page.loadEventFired" => {
+            "Page.loadEventFired" | "Page.frameStoppedLoading" => {
                 let Some((id, t)) = self.tab_by_session(pack, store, ev.session_id.as_deref()) else { return };
+                if ev.method == "Page.frameStoppedLoading" && t.main_frame.as_deref() != p["frameId"].as_str() { return; }
                 self.update(&id, |t| t.loading = false);
-                let me = self.clone();
-                tokio::spawn(async move {
-                    me.refresh_title(&id).await;
-                    let t2 = me.tabs.lock().unwrap().get(&id).cloned();
-                    if let Some(t2) = t2 {
-                        me.page_event(&t.app_id, &id, "loaded", json!({ "url": t2.url, "title": t2.title }));
-                    }
-                });
+                self.page_event(&t.app_id, &id, "loaded", json!({ "url": t.url, "title": t.title, "canGoBack":t.can_go_back,"canGoForward":t.can_go_forward }));
+                self.navigation_event(&id, true);
+                self.resting_frame(&id);
+                self.later_title(&id);
             }
             "Inspector.targetCrashed" => {
                 let Some((id, t)) = self.tab_by_session(pack, store, ev.session_id.as_deref()) else { return };
@@ -1206,7 +1231,8 @@ impl Chromium {
             "Target.targetInfoChanged" => {
                 let info = &p["targetInfo"];
                 let target = info["targetId"].as_str().unwrap_or("");
-                if let Some(opener) = self.popups.lock().unwrap().get(target).cloned() {
+                let opener = { self.popups.lock().unwrap().get(target).cloned() };
+                if let Some(opener) = opener {
                     let url = info["url"].as_str().unwrap_or("");
                     if !url.is_empty() && url != "about:blank" {
                         self.popups.lock().unwrap().remove(target);
@@ -1223,7 +1249,7 @@ impl Chromium {
                 if let Some(url) = info["url"].as_str().filter(|s| !s.is_empty() && *s != t.url) {
                     let url = url.to_string();
                     self.update(&id, |t| t.url = url.clone());
-                    self.page_event(&t.app_id, &id, "navigated", json!({ "url": url }));
+                    self.navigation_event(&id, false);
                 }
             }
             "Target.targetCreated" => {
@@ -1245,7 +1271,7 @@ impl Chromium {
                 self.popups.lock().unwrap().remove(target);
                 if let Some((id, t)) = self.tab_by_target(pack, store, target) {
                     self.tabs.lock().unwrap().remove(&id);
-                    self.page_event(&t.app_id, &id, "closed", json!({}));
+                    self.page_event(&t.app_id, &id, "closed", json!({"reason":"target_closed"}));
                 }
             }
             _ => {}
@@ -1257,7 +1283,7 @@ impl Chromium {
     fn popup(&self, pack: &str, store: Store, opener_id: &str, target: &str, url: &str) {
         let app = self.tabs.lock().unwrap().get(opener_id).map(|t| t.app_id.clone());
         if let Some(app) = app {
-            self.page_event(&app, opener_id, "newWindow", json!({ "url": url }));
+            self.page_event(&app, opener_id, "newWindow", json!({ "url": url, "engine": pack, "store": store.as_str() }));
         }
         if let Some(b) = self.browsers.lock().unwrap().get(&(pack.to_string(), store)) {
             b.cdp.post("Target.closeTarget", json!({ "targetId": target }), None);
@@ -1277,22 +1303,17 @@ impl Chromium {
     }
 }
 
-/// The command line of a browser. Without developer mode the debugging port is random (`0`) and no origin is allowed.
-/// With it, `dev_port` is the fixed loopback port Mini chose, and the one allowed origin is that port's own
-/// (`http://127.0.0.1:<port>`, where Chrome serves its bundled DevTools frontend). Never a wildcard.
-pub fn launch_args(user_data: &std::path::Path, store: Store, no_sandbox: bool, dev_port: Option<u16>) -> Vec<String> {
+/// Every browser uses an ephemeral loopback CDP listener that rejects web origins. Developer mode exposes a separate broker.
+pub fn launch_args(user_data: &std::path::Path, store: Store, no_sandbox: bool) -> Vec<String> {
     let mut args: Vec<String> = vec![
         "--headless=new".into(),
-        format!("--remote-debugging-port={}", dev_port.unwrap_or(0)),
+        "--remote-debugging-port=0".into(),
         "--remote-debugging-address=127.0.0.1".into(),
     ];
     // ponytail: one shared 2x backing surface supports both displays; streams are capped per page.
     // Headless macOS otherwise produces 1x frames even when page emulation requests 2x.
     if cfg!(target_os = "macos") {
         args.push("--force-device-scale-factor=2".into());
-    }
-    if let Some(port) = dev_port {
-        args.push(format!("--remote-allow-origins={}", super::devmode::allowed_origin(port)));
     }
     args.extend([
         format!("--user-data-dir={}", user_data.display()),
@@ -1305,7 +1326,6 @@ pub fn launch_args(user_data: &std::path::Path, store: Store, no_sandbox: bool, 
         "--metrics-recording-only".into(),
         "--password-store=basic".into(),
         "--use-mock-keychain".into(),
-        "--mute-audio".into(),
         "--window-size=1280,800".into(),
         // A page nobody is looking at in the browser's own window (all of them, here) must still render and be streamed:
         // on a Mac, Chrome throttles and pauses the pictures of windows it thinks are covered or in the background.
@@ -1313,6 +1333,7 @@ pub fn launch_args(user_data: &std::path::Path, store: Store, no_sandbox: bool, 
         "--disable-backgrounding-occluded-windows".into(),
         "--disable-renderer-backgrounding".into(),
     ]);
+    if std::env::var_os("MINI_TEST_MUTE_AUDIO").is_some() { args.push("--mute-audio".into()); }
     if store == Store::Private {
         args.push("--incognito".into());
     }
@@ -1324,34 +1345,13 @@ pub fn launch_args(user_data: &std::path::Path, store: Store, no_sandbox: bool, 
     args
 }
 
-/// The size of a JPEG in pixels, read from its start-of-frame marker. Only the first few KB of the base64 text are decoded.
+/// The size of a PNG or JPEG in pixels, read from its image header. Only the first few KB of the base64 text are decoded.
 pub fn jpeg_size(b64: &str) -> Option<(u32, u32)> {
     use base64::Engine;
     let head = &b64.as_bytes()[..b64.len().min(8192)];
     let head = &head[..head.len() - head.len() % 4];
     let b = base64::engine::general_purpose::STANDARD.decode(head).ok()?;
-    if b.get(0..2)? != [0xFF, 0xD8] {
-        return None;
-    }
-    let mut i = 2;
-    while i + 4 <= b.len() {
-        if b[i] != 0xFF {
-            i += 1;
-            continue;
-        }
-        let marker = b[i + 1];
-        match marker {
-            0xFF => i += 1,
-            0xD8 | 0x01 | 0xD0..=0xD7 => i += 2,
-            0xC0..=0xC3 | 0xC5..=0xC7 | 0xC9..=0xCB | 0xCD..=0xCF => {
-                let h = u16::from_be_bytes([*b.get(i + 5)?, *b.get(i + 6)?]) as u32;
-                let w = u16::from_be_bytes([*b.get(i + 7)?, *b.get(i + 8)?]) as u32;
-                return (w > 0 && h > 0).then_some((w, h));
-            }
-            _ => i += 2 + u16::from_be_bytes([b[i + 2], b[i + 3]]) as usize,
-        }
-    }
-    None
+    super::autoplan::image_size(&b)
 }
 
 /// The numbers of a `webview.frame`: the picture's pixel size and its scale (pixels per CSS pixel). `device_*` are the page
@@ -1369,11 +1369,6 @@ pub fn frame_geometry(b64: &str, device_w: Option<f64>, device_h: Option<f64>, a
     }
 }
 
-/// A free port on the loopback address, for a browser in developer mode.
-fn free_loopback_port() -> MiniResult<u16> {
-    let l = std::net::TcpListener::bind(("127.0.0.1", 0)).map_err(|e| MiniError::internal(format!("no free local port for the inspector: {e}")))?;
-    l.local_addr().map(|a| a.port()).map_err(|e| MiniError::internal(e.to_string()))
-}
 
 fn metrics(size: (u32, u32), scale: f64) -> Value {
     json!({ "width": size.0, "height": size.1, "deviceScaleFactor": scale, "mobile": false })
@@ -1492,6 +1487,11 @@ pub fn input_command(e: &Value) -> MiniResult<(&'static str, Value)> {
                 "type": t, "modifiers": m, "key": key, "code": code, "windowsVirtualKeyCode": vk, "nativeVirtualKeyCode": vk,
                 "autoRepeat": e.get("repeat").and_then(Value::as_bool).unwrap_or(false),
             });
+            if let Some(commands) = e.get("commands") {
+                let commands: Vec<String> = serde_json::from_value(commands.clone()).map_err(|_| MiniError::invalid("commands must be a list of strings."))?;
+                if commands.len() > 32 || commands.iter().any(|c| c.len() > 64) { return Err(MiniError::invalid("Too many or oversized editing commands.")); }
+                p["commands"] = json!(commands);
+            }
             if t != "keyUp" {
                 if let Some(tx) = text {
                     p["text"] = json!(tx);
@@ -1591,20 +1591,20 @@ mod tests {
     #[test]
     fn mac_headless_uses_a_retina_backing_surface_for_every_store() {
         for store in [Store::Personal, Store::Private, Store::Agent] {
-            let args = launch_args(std::path::Path::new("/p"), store, false, None);
+            let args = launch_args(std::path::Path::new("/p"), store, false);
             assert_eq!(args.iter().filter(|a| a.as_str() == "--force-device-scale-factor=2").count(), usize::from(cfg!(target_os = "macos")));
         }
     }
 
     #[test]
     fn launch_args_without_developer_mode_open_nothing() {
-        let a = launch_args(std::path::Path::new("/p/personal"), Store::Personal, false, None);
+        let a = launch_args(std::path::Path::new("/p/personal"), Store::Personal, false);
         assert!(a.contains(&"--remote-debugging-port=0".to_string()));
         assert!(a.contains(&"--remote-debugging-address=127.0.0.1".to_string()));
         assert!(!a.iter().any(|x| x.contains("remote-allow-origins")), "{a:?}");
         assert!(a.contains(&"--user-data-dir=/p/personal".to_string()) && a.last().unwrap() == "about:blank");
         assert!(!a.contains(&"--no-sandbox".to_string()) && !a.contains(&"--incognito".to_string()));
-        let p = launch_args(std::path::Path::new("/p/x"), Store::Private, true, None);
+        let p = launch_args(std::path::Path::new("/p/x"), Store::Private, true);
         assert!(p.contains(&"--incognito".to_string()));
         assert_eq!(p[1], "--no-sandbox");
     }
@@ -1613,7 +1613,7 @@ mod tests {
     fn mac_launch_arguments_keep_a_profile_path_with_spaces_whole_and_use_the_mac_safe_flags() {
         // Where a Mac keeps it: under "Application Support", with spaces, and the engine's own name has spaces too.
         let dir = std::path::Path::new("/Users/v/Library/Application Support/Mini/engines/dev.mini.engine.chromium/profiles/personal");
-        let a = launch_args(dir, Store::Personal, false, None);
+        let a = launch_args(dir, Store::Personal, false);
         let ud: Vec<&String> = a.iter().filter(|x| x.starts_with("--user-data-dir=")).collect();
         assert_eq!(ud.len(), 1, "one argument, not split at the spaces: {a:?}");
         assert_eq!(ud[0], "--user-data-dir=/Users/v/Library/Application Support/Mini/engines/dev.mini.engine.chromium/profiles/personal", "and not quoted either: Command passes it as it is");
@@ -1666,25 +1666,12 @@ mod tests {
     }
 
     #[test]
-    fn launch_args_in_developer_mode_allow_exactly_the_browsers_own_origin() {
-        for port in [1u16, 9222, 43211, 65535] {
-            let a = launch_args(std::path::Path::new("/p/personal"), Store::Agent, false, Some(port));
-            assert!(a.contains(&format!("--remote-debugging-port={port}")));
-            assert!(a.contains(&"--remote-debugging-address=127.0.0.1".to_string()), "loopback only");
-            let origins: Vec<&String> = a.iter().filter(|x| x.contains("remote-allow-origins")).collect();
-            assert_eq!(origins, [&format!("--remote-allow-origins=http://127.0.0.1:{port}")]);
-            assert!(!a.iter().any(|x| x.contains('*')), "never a wildcard: {a:?}");
-        }
-        // the flags differ only by the two port-related ones, so toggling really changes the process
-        let on = launch_args(std::path::Path::new("/p"), Store::Personal, false, Some(5000));
-        let off = launch_args(std::path::Path::new("/p"), Store::Personal, false, None);
-        assert_eq!(on.len(), off.len() + 1);
-    }
-
-    #[test]
-    fn free_ports_are_real_loopback_ports() {
-        let p = free_loopback_port().unwrap();
-        assert!(p > 0);
+    fn human_key_commands_are_validated_and_forwarded() {
+        let (method,p)=input_command(&json!({"type":"key","commands":["selectAll","copy"]})).unwrap();
+        assert_eq!(method,"Input.dispatchKeyEvent");
+        assert_eq!(p["commands"],json!(["selectAll","copy"]));
+        assert!(input_command(&json!({"type":"key","commands":[42]})).is_err());
+        assert_eq!(MAX_INPUT_EVENTS,512);
     }
 
     #[test]

@@ -42,7 +42,7 @@ impl Chromium {
     }
 
     /// The page an event came from: its own session or the session of one of its out-of-process frames.
-    fn tab_any_session(&self, pack: &str, store: Store, session: Option<&str>) -> Option<(String, Tab)> {
+    pub(super) fn tab_any_session(&self, pack: &str, store: Store, session: Option<&str>) -> Option<(String, Tab)> {
         let s = session?;
         self.tabs.lock().unwrap().iter().find(|(_, t)| t.pack == pack && t.store == store && (t.session == s || t.auto.has_child(s))).map(|(k, t)| (k.clone(), t.clone()))
     }
@@ -84,6 +84,7 @@ impl Chromium {
             c.send("Page.setInterceptFileChooserDialog", json!({ "enabled": true }), s),
             c.send("Runtime.addBinding", json!({ "name": auto.bind }), s),
         );
+        self.media_setup(b,session).await;
         let hook = permission_hook_js(&auto.bind, &auto.done);
         let _ = tokio::join!(
             c.send("Page.addScriptToEvaluateOnNewDocument", json!({ "source": hook, "runImmediately": true }), s),
@@ -188,19 +189,21 @@ impl Chromium {
                 true
             }
             "Runtime.executionContextDestroyed" => {
-                if let (Some((_, t)), Some(s), Some(c)) = (self.tab_any_session(pack, store, sess), sess, p["executionContextId"].as_i64()) {
+                if let (Some((id, t)), Some(s), Some(c)) = (self.tab_any_session(pack, store, sess), sess, p["executionContextId"].as_i64()) {
                     t.auto.forget_ctx(s, c);
+                    self.clear_audio(&id,s,Some(c));
                 }
                 true
             }
             "Runtime.executionContextsCleared" => {
-                if let (Some((_, t)), Some(s)) = (self.tab_any_session(pack, store, sess), sess) {
+                if let (Some((id, t)), Some(s)) = (self.tab_any_session(pack, store, sess), sess) {
                     t.auto.forget_session_ctxs(s);
+                    self.clear_audio(&id,s,None);
                 }
                 true
             }
             "Runtime.bindingCalled" => {
-                self.on_binding(pack, store, sess, p);
+                if !self.media_binding(pack,store,sess,p) { self.on_binding(pack, store, sess, p); }
                 true
             }
             "Target.attachedToTarget" => {
@@ -220,8 +223,9 @@ impl Chromium {
                 true
             }
             "Target.detachedFromTarget" => {
-                if let (Some((_, t)), Some(child)) = (self.tab_any_session(pack, store, sess), p["sessionId"].as_str()) {
+                if let (Some((id, t)), Some(child)) = (self.tab_any_session(pack, store, sess), p["sessionId"].as_str()) {
                     t.auto.remove_child(child);
+                    self.clear_audio(&id,child,None);
                 }
                 false
             }

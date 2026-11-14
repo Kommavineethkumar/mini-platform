@@ -535,115 +535,26 @@ async fn snapshot_fill_frames_console_and_network() {
     }
 }
 
-/// The flags of a running browser, read from the process (Linux).
-fn browser_args(pid: u64) -> Vec<String> {
-    std::fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default().split(|b| *b == 0).map(|a| String::from_utf8_lossy(a).to_string()).collect()
-}
-
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn developer_mode_restarts_the_browser_with_one_exact_origin_and_back() {
-    if !ready() || !cfg!(target_os = "linux") {
-        return;
-    }
+async fn developer_mode_preserves_browser_process_and_live_document() {
+    if !ready() { return; }
     let mut t = start().await;
-    let running = |reg: &Value| reg["engines"].as_array().unwrap().iter().find(|e| e["id"] == PACK).unwrap()["running"].as_array().unwrap().first().cloned().unwrap();
     let id = t.open(&t.page("/react.html"), true).await;
-    t.loaded(&id, "/react.html").await;
-    let reg = t.req("GET", "/api/v1/engines", &t.shell.clone(), None).await.body;
-    let before = browser_args(running(&reg)["pid"].as_u64().unwrap());
-    assert!(before.contains(&"--remote-debugging-port=0".to_string()), "{before:?}");
-    assert!(!before.iter().any(|a| a.starts_with("--remote-allow-origins")), "no origin is allowed while developer mode is off: {before:?}");
-    // an app cannot turn it on, whatever it sends
-    let r = t.req("PUT", "/api/v1/settings", &t.tok.clone(), Some(json!({ "developer.mode": true }))).await;
-    assert_eq!(r.status, 403, "{}", r.body);
-    // the person can
-    let r = t.req("PUT", "/api/v1/settings", &t.shell.clone(), Some(json!({ "developer.mode": true }))).await;
-    assert_eq!(r.status, 200, "{}", r.body);
-    assert_eq!(r.body["developer.mode"], true);
-    let mut args = Vec::new();
-    for _ in 0..100 {
-        let reg = t.req("GET", "/api/v1/engines", &t.shell.clone(), None).await.body;
-        assert_eq!(reg["developerMode"], true);
-        if let Some(b) = reg["engines"].as_array().unwrap().iter().find(|e| e["id"] == PACK).unwrap()["running"].as_array().unwrap().first() {
-            args = browser_args(b["pid"].as_u64().unwrap());
-            if args.iter().any(|a| a.starts_with("--remote-allow-origins")) {
-                break;
-            }
-        }
-        tokio::time::sleep(Duration::from_millis(200)).await;
+    t.loaded(&id,"/react.html").await;
+    t.ok("eval",json!({"id":id,"script":"window.liveMarker = {value:42}; true"})).await;
+    let running = |reg: &Value| reg["engines"].as_array().unwrap().iter().find(|e|e["id"]==PACK).unwrap()["running"][0]["pid"].clone();
+    let pid=running(&t.req("GET","/api/v1/engines",&t.shell,None).await.body);
+    assert_eq!(t.req("PUT","/api/v1/settings",&t.tok,Some(json!({"developer.mode":true}))).await.status,403);
+    for enabled in [true,false] {
+        let r=t.req("PUT","/api/v1/settings",&t.shell,Some(json!({"developer.mode":enabled}))).await;
+        assert_eq!(r.status,200,"{}",r.body);
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert_eq!(running(&t.req("GET","/api/v1/engines",&t.shell,None).await.body),pid);
+        assert_eq!(t.ok("eval",json!({"id":id,"script":"window.liveMarker.value"})).await["result"],42);
     }
-    let port: u16 = args.iter().find_map(|a| a.strip_prefix("--remote-debugging-port=")).and_then(|p| p.parse().ok()).unwrap_or(0);
-    assert!(port > 0, "a fixed port was chosen: {args:?}");
-    let allow: Vec<&String> = args.iter().filter(|a| a.starts_with("--remote-allow-origins")).collect();
-    assert_eq!(allow, [&format!("--remote-allow-origins=http://127.0.0.1:{port}")], "exactly the browser's own origin, never *");
-    // the page is still ours, under the same id (it reloaded)
-    t.loaded(&id, "/react.html").await;
-    let list = t.ok("list", json!({})).await;
-    assert!(list["webviews"].as_array().unwrap().iter().any(|w| w["id"] == id.as_str()), "{list}");
-
-    // Chrome itself: a socket from the allowed origin connects, any other origin is refused.
-    let http = format!("http://127.0.0.1:{port}/json/list");
-    let body = reqwest_like_get(&http).await;
-    let ws_url = body.as_array().unwrap().iter().find_map(|p| p["webSocketDebuggerUrl"].as_str().filter(|_| p["type"] == "page")).expect("a page target").to_string();
-    let connect = |origin: &str| {
-        use tokio_tungstenite::tungstenite::client::IntoClientRequest;
-        let mut req = ws_url.as_str().into_client_request().unwrap();
-        req.headers_mut().insert("Origin", origin.parse().unwrap());
-        async move { tokio::time::timeout(Duration::from_secs(5), tokio_tungstenite::connect_async(req)).await.expect("no hang").map(|_| ()) }
-    };
-    assert!(connect(&format!("http://127.0.0.1:{port}")).await.is_ok(), "the allowed origin connects");
-    for bad in ["http://evil.example", "https://127.0.0.1", &format!("http://127.0.0.1:{}", port.wrapping_add(1)), &format!("http://localhost:{port}"), "null"] {
-        assert!(connect(bad).await.is_err(), "{bad} must be refused");
-    }
-
-    // Off again: the browser restarts without the flags.
-    let r = t.req("PUT", "/api/v1/settings", &t.shell.clone(), Some(json!({ "developer.mode": false }))).await;
-    assert_eq!(r.body["developer.mode"], false);
-    let mut off = false;
-    for _ in 0..100 {
-        let reg = t.req("GET", "/api/v1/engines", &t.shell.clone(), None).await.body;
-        if let Some(b) = reg["engines"].as_array().unwrap().iter().find(|e| e["id"] == PACK).unwrap()["running"].as_array().unwrap().first() {
-            let a = browser_args(b["pid"].as_u64().unwrap());
-            if a.contains(&"--remote-debugging-port=0".to_string()) && !a.iter().any(|x| x.starts_with("--remote-allow-origins")) {
-                off = true;
-                break;
-            }
-        }
-        tokio::time::sleep(Duration::from_millis(200)).await;
-    }
-    assert!(off, "the browser came back without the inspector flags");
-    // and the change is in Activity
-    let act = t.req("GET", "/api/v1/activity?limit=50", &t.shell.clone(), None).await.body;
-    let rows = act.as_array().cloned().or_else(|| act["events"].as_array().cloned()).unwrap_or_default();
-    assert_eq!(rows.iter().filter(|r| r["kind"] == "settings.developerMode").count(), 2, "{act}");
-}
-
-/// A plain GET of a JSON document from the browser's own debugging port (no Origin header, like any local tool).
-async fn reqwest_like_get(url: &str) -> Value {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    let rest = url.strip_prefix("http://").unwrap();
-    let (host, path) = rest.split_once('/').unwrap();
-    let mut s = tokio::net::TcpStream::connect(host).await.unwrap();
-    s.write_all(format!("GET /{path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n").as_bytes()).await.unwrap();
-    // Chrome's debugging server may keep the connection open: read the head, then exactly Content-Length bytes.
-    let mut buf = Vec::new();
-    let mut chunk = [0u8; 4096];
-    let (head_end, len) = loop {
-        let n = tokio::time::timeout(Duration::from_secs(10), s.read(&mut chunk)).await.expect("the debugging port answers").unwrap();
-        assert!(n > 0, "closed before the head");
-        buf.extend_from_slice(&chunk[..n]);
-        if let Some(i) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
-            let head = String::from_utf8_lossy(&buf[..i]).to_ascii_lowercase();
-            let len = head.lines().find_map(|l| l.strip_prefix("content-length:")).and_then(|v| v.trim().parse::<usize>().ok()).unwrap_or(0);
-            break (i + 4, len);
-        }
-    };
-    while buf.len() < head_end + len {
-        let n = tokio::time::timeout(Duration::from_secs(10), s.read(&mut chunk)).await.expect("the body arrives").unwrap();
-        assert!(n > 0, "closed in the body");
-        buf.extend_from_slice(&chunk[..n]);
-    }
-    serde_json::from_slice(&buf[head_end..head_end + len]).unwrap()
+    let act=t.req("GET","/api/v1/activity?limit=50",&t.shell,None).await.body;
+    let rows=act.as_array().cloned().or_else(||act["events"].as_array().cloned()).unwrap_or_default();
+    assert_eq!(rows.iter().filter(|r|r["kind"]=="settings.developerMode").count(),2);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
