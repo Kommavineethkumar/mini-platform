@@ -313,3 +313,5 @@ html.mini-vibrant.mini-macos[data-sidebar-transparency] .sidebar.sheet {
 @media (max-width: 720px) {
   .sidebar.sheet { width: min(300px, calc(100vw - 56px - var(--safe-left))); }
 }
+
+.sb-engine-badge { max-width: 70px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 1px 5px; border: 1px solid var(--hair2); border-radius: 5px; color: var(--sb-label2); font-size: calc(9px * var(--text-scale, 1)); line-height: calc(14px * var(--text-scale, 1)); font-weight: 500; }

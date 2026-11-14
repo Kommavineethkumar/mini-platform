@@ -104,7 +104,7 @@ export function featureSummary(e: EngineInfo): string[] {
 
 export type EngineStatus = "current" | "ready" | "downloading" | "error" | "not-downloaded" | "not-installed" | "unavailable";
 
-const ACTIVE: EngineProgress["phase"][] = ["downloading", "verifying", "unpacking"];
+const ACTIVE: EngineProgress["phase"][] = ["downloading", "verifying", "unpacking", "warming"];
 export const isActive = (p?: EngineProgress) => !!p && ACTIVE.includes(p.phase);
 
 /** Which engine new pages open in. The host's `current` flag wins, then the `browser.engine` setting, then Built-in. */
@@ -117,9 +117,9 @@ export function currentEngineId(list: EngineInfo[], setting?: unknown): string {
 
 export function engineStatus(e: EngineInfo, current: string, progress?: EngineProgress): EngineStatus {
   if (!e.available) return "unavailable";
+  if (isActive(progress)) return "downloading";
   if (e.id === current) return "current";
   if (e.builtIn) return "ready";
-  if (isActive(progress)) return "downloading";
   if (progress?.phase === "error") return "error";
   if (e.downloaded) return "ready";
   return e.installed ? "not-downloaded" : "not-installed";
@@ -129,7 +129,7 @@ export type ProgressMap = Record<string, EngineProgress>;
 /** Fold an `engine.progress` event into the map. `ready` clears the entry (the list then says `downloaded`). */
 export function applyProgress(map: ProgressMap, ev: EngineProgress): ProgressMap {
   if (!ev || typeof ev.id !== "string") return map;
-  if (ev.phase === "ready") { const { [ev.id]: _gone, ...rest } = map; return rest; }
+  if (ev.phase === "ready" || ev.phase === "cancelled") { const { [ev.id]: _gone, ...rest } = map; return rest; }
   return { ...map, [ev.id]: ev };
 }
 
@@ -141,6 +141,8 @@ export function progressFraction(p?: EngineProgress): number | undefined {
 
 export function progressText(p?: EngineProgress): string {
   if (!p) return "";
+  if (p.phase === "warming") return "Warming";
+  if (p.phase === "cancelled") return "Download cancelled";
   if (p.phase === "verifying") return "Checking the download";
   if (p.phase === "unpacking") return "Unpacking";
   if (p.phase === "error") return p.error ? `Download stopped: ${p.error}` : "Download stopped";
@@ -205,7 +207,7 @@ export function switchCopy(from: EngineInfo | undefined, to: EngineInfo): Switch
   const name = shortName(to);
   return {
     title: `Switch to ${name}?`,
-    lead: `Your open tabs reopen in ${name} on the same pages${from ? `, and ${shortName(from)} is used no more until you switch back` : ""}.`,
+    lead: `New tabs will use ${name}. Running tabs${from ? ` in ${shortName(from)}` : ""} keep their current engine.`,
     carries: CARRIES_OVER,
     mayNot: MAY_NOT_CARRY,
     warning: "Some sites may sign you out. Cookies are carried across, but site storage is not, so a few sites will ask you to sign in again.",

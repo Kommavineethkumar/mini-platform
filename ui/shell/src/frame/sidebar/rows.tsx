@@ -58,7 +58,7 @@ export function EntryRow({ node, level = 0, onMenu, snooze, meta, metaLabel, dim
   const kids = node.children;
   const closable = e.kind === "tab" || e.kind === "session";
   const sub = e.kind === "tab" ? domainOf(e.url) : e.subtitle;
-  const label = [e.title, sub, e.state?.agent ? "agent" : "", e.state?.audible ? "playing audio" : "", e.state?.loading ? "loading" : "", e.state?.unread ? "unread" : "", e.state?.badge ? `badge ${e.state.badge}` : "", metaLabel].filter(Boolean).join(", ");
+  const label = [e.title, sub, e.badge, e.state?.agent ? "agent" : "", e.state?.audible ? "playing audio" : "", e.state?.loading ? "loading" : "", e.state?.unread ? "unread" : "", e.state?.badge ? `badge ${e.state.badge}` : "", metaLabel].filter(Boolean).join(", ");
   return (
     <>
       <div class={`sb-item${e.selected ? " sel" : ""}${dim ? " dim" : ""}${e.redacted ? " redacted" : ""}${sbDrag.value && keyOf(sbDrag.value) === key ? " lifting" : ""}`} style={{ "--l": level }} data-entry={key} data-sibs={sibs} data-redacted={e.redacted ? "true" : undefined}
@@ -77,7 +77,7 @@ export function EntryRow({ node, level = 0, onMenu, snooze, meta, metaLabel, dim
           onClick={() => void sidebarCommand(e, "activate")}>
           <EntryIcon e={e} />
           <span class="t">{e.title}</span>
-          <span class="sb-right">{meta}<Meta e={e} /></span>
+          <span class="sb-right">{meta}{e.badge && <span class="sb-engine-badge" title={e.badge}>{e.badge}</span>}<Meta e={e} /></span>
         </button>
         <span class="sb-hov">
           {snooze && <button type="button" class="sb-x" aria-label={`Snooze ${e.title}`} title="Snooze" onClick={(ev) => { const r = (ev.currentTarget as HTMLElement).getBoundingClientRect(); onMenu({ e, x: r.left, y: r.bottom + 4, snooze: true }); }}><Moon size={12} /></button>}

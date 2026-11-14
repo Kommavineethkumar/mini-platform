@@ -3,10 +3,15 @@
 import { SUGGESTION_OPS, type ApprovalRequest, type Context, type QuestionAnswer, type Slot, type SuggestionOp } from "@mini/types";
 import { parseLinkMessage, type LinkIn } from "@mini/sdk/link";
 import { parseModeRequest, type TakeoverMode } from "./island";
+import type { EngineActionRequest, TabDragState } from "@mini/types";
+import { parseEngineAction } from "./engineActions";
+import { parseTabDrag } from "./tabDrop";
 import { parseMicMessage, type MicMessage } from "./mic";
 
 export type AppMessage =
   | { type: "hello"; id?: string }
+  | ({ type: "ui/engineAction"; id: string } & EngineActionRequest)
+  | ({ type: "ui/tabDrag"; end?: { x: number; y: number; unhandled: boolean } } & TabDragState)
   | { type: "setTitle"; title: string; subtitle?: string }
   | { type: "island"; state: string; text: string; progress?: unknown }
   | { type: "openView"; app?: string; view: string; slot?: Slot; params?: unknown; context?: Context }
@@ -91,6 +96,19 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
   if (id === null) return null;
 
   switch (d.type) {
+    case "ui/engineAction": {
+      const request = parseEngineAction(d);
+      return id && request ? { type: "ui/engineAction", id, ...request } : null;
+    }
+    case "ui/tabDrag": {
+      if (d.active === false) {
+        const end = isObj(d.end) && num(d.end.x) !== undefined && num(d.end.y) !== undefined
+          ? { x: d.end.x as number, y: d.end.y as number, unhandled: d.end.unhandled === true } : undefined;
+        return { type: "ui/tabDrag", active: false, ...(end ? { end } : {}) };
+      }
+      const tab = parseTabDrag(d.tab);
+      return d.active === true && tab ? { type: "ui/tabDrag", active: true, tab } : null;
+    }
     case "hello":
       return { type: "hello", id };
     case "focus":

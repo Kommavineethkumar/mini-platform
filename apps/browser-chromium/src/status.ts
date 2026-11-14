@@ -7,6 +7,9 @@ export interface Status {
   startError?: StartError | null;
 }
 
+export const downloadActive = (d?: Status["download"]) => !!d && ["downloading", "verifying", "unpacking", "warming"].includes(d.phase);
+export const phaseLabel = (phase: string) => ({ downloading: "Downloading", verifying: "Verifying", unpacking: "Unpacking", warming: "Warming" }[phase] ?? phase);
+
 export function formatBytes(n: number | null | undefined): string {
   if (!n) return "0 MB";
   return n >= 1 << 30 ? `${(n / (1 << 30)).toFixed(1)} GB` : `${Math.max(1, Math.round(n / (1 << 20)))} MB`;
@@ -21,8 +24,9 @@ export function problemOf(e: Pick<Status, "downloaded" | "available" | "startErr
 /** The "Status" line. A start that failed is said first: a downloaded engine that cannot run is not "Downloaded". */
 export function statusLine(e: Status): string {
   const d = e.download;
-  if (d && !["ready", "error"].includes(d.phase)) {
-    return `${d.phase === "downloading" ? "Downloading" : d.phase === "verifying" ? "Checking" : "Unpacking"} ${formatBytes(d.received)} of ${formatBytes(d.total)}`;
+  if (d?.phase === "error") return d.error ? `Download failed: ${d.error}` : "Download failed";
+  if (d && downloadActive(d)) {
+    return `${phaseLabel(d.phase)} ${formatBytes(d.received)} of ${formatBytes(d.total)}`;
   }
   const p = problemOf(e);
   if (p) return `Cannot start. ${p}`;

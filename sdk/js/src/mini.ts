@@ -26,6 +26,7 @@ export interface MiniEventMap {
   rect: Bounds;
   settings: Record<string, unknown>;
   command: { name: string; args?: unknown };
+  params: Record<string, unknown>;
   /** A view handler got an intent (CONTRACT § 3.8): at open (`init.view.params`) and on later hand-offs. */
   intent: IntentDelivery;
   /** The person moved this view to another slot (CONTRACT § 5 `slot`); `mini.view.slot` already shows it. */
@@ -37,7 +38,7 @@ export interface MiniEventMap {
   /** Who is looking at widgets changed (CONTRACT § 5 `audience`: locked, presenting, ...); `mini.audience` has the current state. */
   audience: AudienceContext;
 }
-const LOCAL_EVENTS = new Set(["theme", "context", "visibility", "rect", "settings", "command", "intent", "slot", "token", "sidebar", "audience"]);
+const LOCAL_EVENTS = new Set(["theme", "context", "visibility", "rect", "settings", "command", "params", "intent", "slot", "token", "sidebar", "audience"]);
 
 /** Second argument of a `mini.handle` function: who is calling and under which org policy (`policy` is fetched only when the function declares this parameter). */
 export interface UiHandlerCtx {
@@ -169,6 +170,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     const name = String(m.name ?? "");
     emit("command", { name, args: m.args });
     if (name === "view.params") {
+      if (isRecord(m.args) && isRecord(m.args.params)) { need().view.params = m.args.params; emit("params", m.args.params); }
       const it = intentOf(isRecord(m.args) ? m.args.params : undefined);
       if (it) { initialIntentSeen = true; emit("intent", it); }
     }
@@ -306,7 +308,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
 
   const callerBase: CapCaller = { cap, capStream, request: (m, p, b) => http().request(m, p, b), fetch: (p, init) => http().fetch(p, init) };
   const hostEvent = (t: string, cb: (e: MiniEvent) => void) => { if (!events) throw notReady(); return events.subscribe(t, cb); };
-  const ui = () => makeUi(bridge ?? (() => { throw notReady(); })());
+  const ui = () => makeUi(bridge ?? (() => { throw notReady(); })(), getEnv().document);
   const uiProxy: MiniUi = new Proxy({} as MiniUi, { get: (_t, k) => (ui() as any)[k] });
   const sidebar = makeSidebar(callerBase, (name, fn) => mini.handle(name, fn));
   const status = makeStatus(callerBase, (name, fn) => mini.handle(name, fn));

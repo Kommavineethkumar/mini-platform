@@ -1,5 +1,5 @@
 // Settings › Browser engine: which engine the Browser uses, downloads, and a seamless switch (CONTRACT § 3.6).
-import { useEffect, useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Dialog, ErrorNote, Icon, Pill, Section, SettingRow, Tile, Toggle, textPx } from "@mini/kit";
 import { api, type EngineInfo, type EngineProgress } from "../../api/client";
 import { bytes } from "../common/format";
@@ -25,11 +25,12 @@ export function Engine(props: PageProps) {
   const [remove, setRemove] = useState<EngineInfo | undefined>();
   const act = useAction();
   const sw = useAction();
+  const cancel = useAction();
 
   useEffect(() => engineBus.subscribe((ev) => {
     if (ev.type === "engine.progress") {
       setProgress((p) => applyProgress(p, ev));
-      if (ev.phase === "ready" || ev.phase === "error") void list.reload();
+      if (ev.phase === "ready" || ev.phase === "error" || ev.phase === "cancelled") void list.reload();
     } else { void list.reload(); void cs.reload(); }
   }), []);
   useEffect(() => { void switchWatcher.resume(); }, []);
@@ -37,6 +38,12 @@ export function Engine(props: PageProps) {
   const engines = list.data ?? [];
   const current = currentEngineId(engines, cs.get<string | undefined>("browser.engine", undefined));
   const now = engines.find((e) => e.id === current);
+  const offered = useRef<unknown>();
+  useEffect(() => {
+    if (props.params?.switchEngine !== SYSTEM || offered.current === props.params || !engines.length) return;
+    const builtIn = engines.find((e) => e.id === SYSTEM && e.builtIn);
+    if (builtIn) { offered.current = props.params; setConfirm(builtIn); }
+  }, [props.params, list.data]);
   const ordered = useMemo(() => [...engines].sort((a, b) => Number(b.builtIn) - Number(a.builtIn) || Number(b.available) - Number(a.available)), [engines]);
   const ask = browser.data?.s?.[ASK_KEY] !== false;
 
@@ -44,8 +51,9 @@ export function Engine(props: PageProps) {
     setProgress((p) => ({ ...p, [e.id]: { id: e.id, phase: "downloading", received: 0, total: e.downloadBytes } }));
     try { await api.downloadEngine(e.id); } catch (err) { setProgress((p) => applyProgress(p, { id: e.id, phase: "ready" })); throw err; }
   });
-  const stop = (e: EngineInfo) => act.run(async () => {
-    await api.dropEngineDownload(e.id);
+  const stop = (e: EngineInfo) => cancel.run(async () => {
+    await api.cancelEngineDownload(e.id);
+    switchWatcher.cancel();
     setProgress((p) => applyProgress(p, { id: e.id, phase: "ready" }));
     await list.reload();
   });
@@ -81,7 +89,7 @@ export function Engine(props: PageProps) {
 
   return (
     <>
-      <SectionHead title="Browser engine" sub="What the Browser uses to show web pages. Built-in is the lightest; the others are downloads you can add or remove." />
+      <SectionHead title="Browser engine" sub="Choose the default engine for new tabs. Running tabs keep their current engine." />
       {list.error && !list.data ? <ErrorState error={list.error} onRetry={list.reload} title="Mini cannot list the engines" />
         : list.loading && !list.data ? <Loading rows={3} />
         : (
@@ -89,7 +97,7 @@ export function Engine(props: PageProps) {
             <div class="card" data-testid="engine-current" style={{ padding: "12px 16px", display: "flex", alignItems: "center", gap: 12 }}>
               <Tile icon="globe" size={34} radius={10} />
               <div style={{ flex: 1, minWidth: 0 }}>
-                <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>In use now</div>
+                <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Default engine for new tabs</div>
                 <div style={{ fontSize: "var(--fs-title)", fontWeight: 600 }}>{now ? engineTitle(now, platform()) : "Built-in"}</div>
               </div>
               {now && startProblem(now) ? <Pill kind="warn">Cannot start</Pill> : <Pill kind="ok" dot>Active</Pill>}
@@ -109,7 +117,7 @@ export function Engine(props: PageProps) {
                 {ordered.map((e) => {
                   const pr = progress[e.id] ?? (e.download?.phase ? ({ id: e.id, ...e.download } as EngineProgress) : undefined);
                   return (
-                  <EngineRow key={e.id} e={e} status={engineStatus(e, current, pr)} progress={pr} busy={act.busy || sw.busy}
+                  <EngineRow key={e.id} e={e} status={engineStatus(e, current, pr)} progress={pr} busy={act.busy || sw.busy || cancel.busy} cancelBusy={cancel.busy}
                     onDownload={() => void download(e)} onStop={() => void stop(e)} onSwitch={() => { sw.setError(undefined); setConfirm(e); }}
                     onRemove={() => { act.setError(undefined); setRemove(e); }} onGet={() => props.navigate("library", { appId: e.id })}
                     onCheck={() => void check(e)} onBuiltIn={() => void useBuiltIn()} inUse={e.id === current} />
@@ -127,7 +135,7 @@ export function Engine(props: PageProps) {
             <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>One profile is shared by every engine: tabs, history, bookmarks and passwords stay in Mini, and cookies are carried across when you switch.</div>
           </>
         )}
-      <ErrorNote error={act.error} />
+      <ErrorNote error={act.error ?? cancel.error} />
 
       {confirm && <SwitchDialog from={now} to={confirm} busy={sw.busy} error={sw.error} onClose={() => setConfirm(undefined)} onConfirm={() => void doSwitch(confirm)} />}
       {remove && (
@@ -141,13 +149,14 @@ export function Engine(props: PageProps) {
 }
 
 const PILL: Partial<Record<EngineStatus, { kind: "ok" | "neutral" | "warn"; text: string }>> = {
-  current: { kind: "ok", text: "In use" },
+  current: { kind: "ok", text: "Default" },
   unavailable: { kind: "neutral", text: "Not available" },
   error: { kind: "warn", text: "Download stopped" },
 };
 
 export function EngineRow(p: {
   e: EngineInfo; status: EngineStatus; progress?: import("../../api/client").EngineProgress; busy: boolean;
+  cancelBusy?: boolean;
   onDownload: () => void; onStop: () => void; onSwitch: () => void; onRemove: () => void; onGet: () => void;
   /** Start the engine now / go back to Built-in (shown with the reason when the engine's last start failed). */
   onCheck?: () => void; onBuiltIn?: () => void; inUse?: boolean;
@@ -178,6 +187,7 @@ export function EngineRow(p: {
           </span>
         ))}
       </div>
+      <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{(e.running ?? []).reduce((n, r) => n + r.pages, 0)} running tabs · changing the default applies to new tabs</div>
       {previewNote(e) && <div style={{ fontSize: "var(--fs-sm)" }}>{previewNote(e)}</div>}
       <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{ramNote(e)}</div>
 
@@ -205,7 +215,7 @@ export function EngineRow(p: {
   );
 }
 
-function RowActions({ e, status, busy, onDownload, onStop, onSwitch, onRemove, onGet }: Parameters<typeof EngineRow>[0]) {
+function RowActions({ e, status, busy, cancelBusy, onDownload, onStop, onSwitch, onRemove, onGet }: Parameters<typeof EngineRow>[0]) {
   switch (status) {
     case "current":
       return null;
@@ -217,7 +227,7 @@ function RowActions({ e, status, busy, onDownload, onStop, onSwitch, onRemove, o
         </>
       );
     case "downloading":
-      return <Button size="sm" onClick={onStop} disabled={busy}>Cancel</Button>;
+      return <Button size="sm" onClick={onStop} disabled={cancelBusy}>Cancel</Button>;
     case "error":
       return <Button size="sm" onClick={onDownload} disabled={busy}>Try again</Button>;
     case "not-downloaded":

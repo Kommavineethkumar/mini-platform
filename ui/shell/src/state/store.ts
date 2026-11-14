@@ -13,6 +13,9 @@ import {
 } from "./layout";
 import { pageIcon, pageTitle } from "./pages";
 import { desktopWindowId, isDesktop, openNativeWindow, paramsFit, popUrl, shouldAnswerUi, windowsSupported } from "./popWindows";
+import { tabDrag, setTabDrag } from "./tabDrag";
+export { tabDrag, setTabDrag } from "./tabDrag";
+import { outsideTabDrop, tabDropRequest } from "./tabDrop";
 import { viewParamsCommand } from "./viewParams";
 import { createMotionSync } from "./motion";
 import { CLAIM_GRACE_MS, ReviewTracker, type PendingReview } from "./installReviews";
@@ -318,6 +321,9 @@ export interface OpenRequest {
   appId: string; viewId?: string; slot?: Slot; params?: unknown; placement?: "replace" | "beside"; newInstance?: boolean;
   /** Open in this workspace (CONTRACT § 5 `openView`): the shell switches to it first when it is not the active one. */
   context?: Context;
+  /** Target a mounted instance, or insert a new column at this index. */
+  instance?: string;
+  index?: number;
 }
 
 let switchSeq = 0;
@@ -374,9 +380,16 @@ export function openView(req: OpenRequest): string | null {
     }
   }
   if (slot === "window") { popOut({ appId: req.appId, viewId: viewId!, params: req.params }, { keep: true }); return null; }
+  if (req.instance) {
+    const target = layout.value.items.find((i) => i.id === req.instance && i.appId === req.appId && i.viewId === viewId);
+    if (!target) return null;
+    commit({ ...layout.value, items: layout.value.items.map((i) => i === target && req.params !== undefined ? { ...i, params: req.params } : i) }, [], target.id);
+    if (req.params !== undefined) deliverParams(target.id, req.params);
+    return target.id;
+  }
   // A parked (hidden, still running) frame of the same view takes the open instead of a new iframe (state/frames.ts).
   const reuse = req.appId !== CORE && !req.newInstance ? hooks.reuseFrame(req.appId, viewId!) : undefined;
-  const r = lOpen(layout.value, { appId: req.appId, viewId: viewId!, slot, params: req.params, newInstance: req.newInstance, id: reuse }, { focusedId: focusedId.value, placement: req.placement });
+  const r = lOpen(layout.value, { appId: req.appId, viewId: viewId!, slot, params: req.params, newInstance: req.newInstance, id: reuse }, { focusedId: focusedId.value, placement: req.placement, index: req.index });
   if (!r.id) return null;
   // Opening a view that is already open re-focuses it; its running iframe read `init.view.params` once, so hand it the new ones.
   const reopened = req.appId !== CORE && req.params !== undefined && !req.newInstance && (r.id === reuse || layout.value.items.some((i) => i.id === r.id));
@@ -385,6 +398,15 @@ export function openView(req: OpenRequest): string | null {
   sidebarSheet.value = false;
   if (reopened) deliverParams(r.id, req.params);
   return r.id;
+}
+
+export function finishTabDrag(end?: { x: number; y: number; unhandled: boolean }) {
+  const tab = tabDrag.value;
+  setTabDrag(null);
+  if (tab && end?.unhandled && outsideTabDrop(end.x, end.y, window.innerWidth, window.innerHeight)) {
+    const request = tabDropRequest(layout.value, tab, { window: true });
+    if (request) openView(request);
+  }
 }
 
 /**
