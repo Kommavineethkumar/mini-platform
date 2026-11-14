@@ -107,8 +107,8 @@ export function startEngineEvents() {
     if (!engines.value.some((e) => e.id === id)) void loadEngines();
   });
   mini.on("engine.changed", (raw) => {
-    const e = raw as unknown as { to?: string; engineId?: string };
-    const id = e.to ?? e.engineId;
+    const e = raw as unknown as { to?: string; engineId?: string; state?: { current?: string } };
+    const id = e.state?.current ?? e.to ?? e.engineId;
     if (!id) return;
     engineRevision++;
     setCurrent(id);

@@ -129,8 +129,8 @@ export const sidebarGuess = (): boolean | null => {
 export const onSidebar = (fn: (visible: boolean) => void) => mini.on("sidebar", (e: { visible: boolean }) => fn(e.visible));
 
 export interface EngineAction { action: "download" | "cancel" | "switch" | "warm" | "repair"; engineId: string; copyCookies?: boolean }
-/** Keep pane/window additions at the SDK compatibility boundary. */
-export function openBrowserView(options: Parameters<typeof mini.ui.openView>[0] & { newInstance?: boolean; popout?: boolean; instance?: string }) {
+/** Use the SDK routing contract for Browser handoffs. */
+export function openBrowserView(options: Parameters<typeof mini.ui.openView>[0]) {
   mini.ui.openView(options);
 }
 export interface DragTab { appId: string; tabId: string; url: string; title: string; sourceInstance: string }

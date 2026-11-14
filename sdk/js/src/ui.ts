@@ -7,6 +7,9 @@ export interface ContextMenuItem { id: string; label: string; icon?: string; sho
 export interface OpenViewOptions {
   /** App id; defaults to this app. */
   app?: string; view: string; slot?: Slot; params?: unknown;
+  instance?: string; newInstance?: boolean;
+  /** Compatibility alias for slot: "window". */
+  popout?: boolean;
   /**
    * Open the view in another workspace the person has (for example a project board in an org workspace while they
    * are in Personal). The shell checks it is one of theirs, switches to it, then opens the view. Omit to stay here.
@@ -46,8 +49,8 @@ export function makeUi(bridge: Bridge, doc?: Document): MiniUi {
     island: (state, text, progress) => bridge.post("island", { state, text, ...(progress !== undefined ? { progress } : {}) }),
     toast: (text, action) => bridge.post("toast", { text, ...(action ? { action } : {}) }),
     openView: (o) => {
-      const { context, ...rest } = o;
-      bridge.post("openView", { ...rest, ...(context && typeof context.workspace === "string" && context.workspace ? { context: { ...context } } : {}) });
+      const { context, popout, ...rest } = o;
+      bridge.post("openView", { ...rest, ...(popout ? { slot: "window" } : {}), ...(context && typeof context.workspace === "string" && context.workspace ? { context: { ...context } } : {}) });
     },
     async engineAction(req) {
       try {

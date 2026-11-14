@@ -5,7 +5,7 @@ import { tabActions } from "../core/sidebar";
 import { handleSidebarCommand } from "../sidebar";
 import { activeTab, instanceId, tabs } from "../state";
 import { allowTabDrop, dropTab, endTabDrag, startTabDrag } from "../tabDrag";
-import { engineOfTab, owners } from "../pages";
+import { audible, engineOfTab, owners, setTabMuted } from "../pages";
 import { engines, menuCtx } from "../engines/registry";
 import { activate, closeTab, newTab } from "../tabActions";
 import { Popup, SiteTile, titleOf } from "./common";
@@ -23,11 +23,12 @@ export function TabStrip() {
           <div key={t.id} role="tab" aria-selected={t.id === cur} class={`br-chip ${t.private ? "private" : ""}`} title={t.private ? "Private tab" : t.url} onClick={() => activate(t.id)} tabIndex={0} draggable={true}
             onDragStart={(e) => startTabDrag(e, t)} onDragEnd={endTabDrag} onDragOver={allowTabDrop} onDrop={(e) => void dropTab(e, t.id)}
             onContextMenu={(e: MouseEvent) => { e.preventDefault(); setMenu({ id: t.id, x: e.clientX, y: e.clientY }); }}
-            onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); void activate(t.id); } }}
+            onKeyDown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); void activate(t.id); } }}
             onAuxClick={(e: MouseEvent) => { if (e.button === 1) void closeTab(t.id); }}>
             {g && <span class="br-chip-g" style={{ background: g.color }} title={g.name} />}
             {t.private ? <Icon name="eyeoff" size={12} /> : <SiteTile url={t.url} title={t.title} size={14} />}
             <span class="t" style={{ opacity: t.sleeping ? 0.55 : 1 }}>{t.private ? "Private tab" : titleOf(t)}</span>
+            {(t.muted || audible.value.has(t.id)) && <button type="button" class="x" style={{ opacity: 1, width: 22 }} aria-label={t.muted ? "Unmute Tab" : "Mute Tab"} aria-pressed={!!t.muted} onClick={(e) => { e.stopPropagation(); void setTabMuted(t.id); }}><Icon name="speaker" size={12} />{t.muted && <span aria-hidden="true">×</span>}</button>}
             {t.agent && <span style={{ color: "var(--agent)", display: "flex" }}><Icon name="agent" size={12} /></span>}
             <button type="button" class="x" aria-label={`Close ${titleOf(t)}`} onClick={(e) => { e.stopPropagation(); void closeTab(t.id); }}><Icon name="x" size={10} /></button>
           </div>

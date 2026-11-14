@@ -184,12 +184,12 @@ export function AppFrame({ item, app, hidden, slotOverride, layered, surface }: 
           break;
         case "openView": {
           // `context` (checked by bridgeMsg): open it in that workspace; the store switches there first.
-          const context = msg.context ? { context: msg.context } : {};
-          if (!msg.app || msg.app === a.id) openView({ appId: a.id, viewId: msg.view, slot: msg.slot, params: msg.params, ...context });
+          const routing = { ...(msg.context ? { context: msg.context } : {}), instance: msg.instance, newInstance: msg.newInstance, slot: msg.slot };
+          if (!msg.app || msg.app === a.id) openView({ appId: a.id, viewId: msg.view, params: msg.params, ...routing });
           // Mini's own pages (Settings, Library, Requests …) need no grant: the person sees exactly what opened.
-          else if (msg.app === "core") openView({ appId: "core", viewId: msg.view, params: msg.params, ...context });
+          else if (msg.app === "core") openView({ appId: "core", viewId: msg.view, params: msg.params, ...routing });
           // Another app's view: the host checks the `shell.views` grant and that the app is in the target workspace.
-          else tokenP.then((t) => api.openViewAs(t, { appId: msg.app!, viewId: msg.view, slot: msg.slot, params: msg.params, ...context })).catch((e) => toast(explain(e), { icon: "warn" }));
+          else tokenP.then((t) => api.openViewAs(t, { appId: msg.app!, viewId: msg.view, params: msg.params, ...routing })).catch((e) => toast(explain(e), { icon: "warn" }));
           break;
         }
         case "toast":

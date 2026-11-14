@@ -1,5 +1,5 @@
 // The Browser outside the shell: kv in localStorage, theme from the page, host.webview unsupported so pages.ts falls back to iframes.
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const M = await import("./mini");
 const { wv } = await import("./webview");
@@ -45,4 +45,21 @@ describe("role detection without a shell", () => {
   it("sidebarGuess uses the SDK sidebar state, independent of iframe position", () => {
     expect(M.sidebarGuess()).toBe(M.mini.sidebarVisible);
   });
+});
+
+
+it("uses SDK routing for split panes, windows, and targeted instances", async () => {
+  await M.ready();
+  const originalUi = M.mini.ui;
+  const spy = vi.fn();
+  Object.assign(M.mini, { ui: { ...originalUi, openView: spy } });
+  try {
+    const actions = await import("./tabActions");
+    await actions.splitTab("tab");
+    expect(spy.mock.calls.at(-1)?.[0]).toMatchObject({ view: "main", slot: "pane", newInstance: true, params: { tabId: "tab", adoptFrom: "standalone", moveTab: true } });
+    actions.windowTab("tab");
+    expect(spy.mock.calls.at(-1)?.[0]).toMatchObject({ view: "main", slot: "window", newInstance: true, params: { tabId: "tab", adoptFrom: "standalone", moveTab: true } });
+    M.openBrowserView({ view: "main", instance: "owner", params: { tabId: "tab" } });
+    expect(spy.mock.calls.at(-1)?.[0]).toMatchObject({ view: "main", instance: "owner", params: { tabId: "tab" } });
+  } finally { Object.assign(M.mini, { ui: originalUi }); }
 });

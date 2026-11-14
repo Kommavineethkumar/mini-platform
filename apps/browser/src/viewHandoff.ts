@@ -17,6 +17,6 @@ export async function handleViewParams(params: Record<string, unknown>) {
   }
   await activate(tab.id);
   const owner = ownerOf(owners.value, tab.id, Date.now());
-  if (params.moveTab || params.adoptFrom || (!pages.value[tab.id]?.wvId && !owner)) await takePage(tab.id);
-  else if (owner && !pages.value[tab.id]?.wvId) openBrowserView({ view: "main", params: { tabId: tab.id }, instance: owner });
+  if (params.moveTab || params.adoptFrom || (owner && params.routedTo === owner) || (!pages.value[tab.id]?.wvId && !owner)) await takePage(tab.id);
+  else if (owner && !pages.value[tab.id]?.wvId) openBrowserView({ view: "main", params: { tabId: tab.id, routedTo: owner }, instance: owner });
 }

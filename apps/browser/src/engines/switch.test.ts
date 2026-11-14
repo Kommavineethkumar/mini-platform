@@ -77,3 +77,14 @@ it("keeps a newer download request when an older tab switch completes", async ()
   complete(); await Promise.resolve(); await Promise.resolve();
   expect(S.pendingSwitches.value.a?.token).toBe(token);
 });
+
+
+it("leaves pending download on cancellation and permits retry", async () => {
+  await S.requestEngine("a", "chromium");
+  engines.value = [{ id: "chromium", downloaded: false, download: { phase: "cancelled" } }];
+  expect(S.pendingSwitches.value.a).toMatchObject({ phase: "error", error: "Download cancelled" });
+  expect(reopenTab).not.toHaveBeenCalled();
+  engines.value = [{ id: "chromium", downloaded: false }];
+  await S.requestEngine("a", "chromium"); ready();
+  await vi.waitFor(() => expect(reopenTab).toHaveBeenCalledTimes(1));
+});

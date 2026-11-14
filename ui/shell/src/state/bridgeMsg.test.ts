@@ -191,3 +191,13 @@ describe("engine actions and Browser tab drags", () => {
     expect(ok({ mini: 1, type: "ui/tabDrag", active: false, end: { x: -5, y: 0, unhandled: true } })).toMatchObject({ end: { x: -5, y: 0, unhandled: true } });
   });
 });
+
+
+it("preserves validated pane/window routing", () => {
+  const base = { mini: 1, type: "openView", view: "main" };
+  expect(ok({ ...base, slot: "window", instance: "pane-2", newInstance: true })).toMatchObject({ slot: "window", instance: "pane-2", newInstance: true });
+  expect(ok({ ...base, slot: "pane", popout: true })).toMatchObject({ slot: "window" });
+  for (const instance of ["", "  ", "x".repeat(129), "x\ny", "x\u007fy", 3]) expect(ok({ ...base, instance })).toBeNull();
+  expect(ok({ ...base, newInstance: "true" })).toBeNull();
+  expect(ok({ ...base, popout: 1 })).toBeNull();
+});

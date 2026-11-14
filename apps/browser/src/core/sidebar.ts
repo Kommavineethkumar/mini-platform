@@ -69,6 +69,7 @@ export function tabActions(t: Tab, s: TabsState, eng?: EngineMenuCtx, inspect = 
   if (eng && !t.agent) for (const a of engineActions(t, eng)) out.push({ id: a.id, label: a.label });
   if (inspect && !t.sleeping && /^https?:/i.test(t.url)) out.push({ id: "inspect", label: "Inspect page" });
   out.push({ id: "splitTab", label: "Open in Split Pane" }, { id: "windowTab", label: "Open in New Window" });
+  out.push({ id: t.muted ? "unmute" : "mute", label: t.muted ? "Unmute Tab" : "Mute Tab" });
   out.push({ id: "duplicate", label: "Duplicate" });
   if (!t.sleeping && t.id !== s.activeId && !t.agent && !t.snoozedUntil) out.push({ id: "sleep", label: "Put to sleep" });
   out.push({ id: "close", label: "Close tab", destructive: true });
@@ -109,7 +110,7 @@ export function tabToEntry(t: Tab, s: TabsState, index: number, env: EntryEnv): 
   const state: NonNullable<SidebarEntry["state"]> = {};
   if (env.activeId === t.id && !t.snoozedUntil) state.active = true;
   if (owner?.loading ?? env.loading?.has(t.id)) state.loading = true;
-  if (owner?.audible ?? env.audible?.has(t.id)) state.audible = true;
+  if (!t.muted && (owner?.audible ?? env.audible?.has(t.id))) state.audible = true;
   if (t.agent) state.agent = true;
   if (Object.keys(state).length) e.state = state;
   return e;
@@ -157,6 +158,7 @@ export type Effect =
   | { kind: "activate"; id: string }
   | { kind: "close"; id: string }
   | { kind: "duplicate"; id: string }
+  | { kind: "mute"; id: string; muted: boolean }
   | { kind: "splitTab" | "windowTab"; id: string }
   | { kind: "copyLink"; id: string }
   | { kind: "sleep"; id: string }
@@ -261,6 +263,7 @@ export function planAction(s: TabsState, t: Tab, action: string, env: PlanEnv): 
     case "unsnooze": return one({ type: "unsnooze", id: t.id, now: env.now });
     case "close": return { actions: [], effects: [{ kind: "close", id: t.id }] };
     case "splitTab": case "windowTab": return { actions: [], effects: [{ kind: action, id: t.id }] };
+    case "mute": case "unmute": return { actions: [], effects: [{ kind: "mute", id: t.id, muted: action === "mute" }] };
     case "duplicate": return { actions: [], effects: [{ kind: "duplicate", id: t.id }] };
     case "copyLink": return { actions: [], effects: [{ kind: "copyLink", id: t.id }] };
     case "sleep": return { actions: [], effects: [{ kind: "sleep", id: t.id }] };

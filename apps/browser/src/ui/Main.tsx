@@ -8,11 +8,12 @@ import { snoozeLabel } from "../core/snooze";
 import { tabsToSleep } from "../core/tabs";
 import { KV } from "../core/types";
 import { displayUrl, hostOf, isInternal, isWebUrl, internalPage, securityOf } from "../core/url";
+import { openAction } from "../agent";
 import { MiniApiError } from "@mini/sdk";
 import { isVisible, iframeRect, mini, onSidebar, onSlot, onViewParams, sidebarGuess, standalone, viewParams } from "../mini";
-import { acceptEngine, applyStorePolicy, cover, control, declineEngine, engineInfoOfTab, fetchArticle, findIn, frameRef, iframeSrc, inspectTab, inspectedTabs, owners, mode, onFrameLoad, pages, navigate, reopenAll, retryPage, scheduleBounds, setContainer, setZoom, sleepTab, startPageEffects, takePage, useBuiltIn, visible } from "../pages";
+import { acceptEngine, cover, control, declineEngine, engineInfoOfTab, fetchArticle, findIn, frameRef, iframeSrc, inspectTab, inspectedTabs, owners, mode, onFrameLoad, pages, navigate, retryPage, scheduleBounds, setContainer, setZoom, sleepTab, startPageEffects, takePage, useBuiltIn, visible } from "../pages";
 import { badgeFor, shortName, siteOf } from "../engines/model";
-import { automationOf, engineById, engines as engineList, loadEngines, engineBusy, setCurrent } from "../engines/registry";
+import { automationOf, engineById, engines as engineList, engineBusy } from "../engines/registry";
 import { reportsUnsupported } from "../core/automation";
 import { accessRequests } from "../access";
 import { quietToast } from "../live";
@@ -124,11 +125,7 @@ export function Main() {
     const offCmd = mini.on("command", (c: { name: string }) => commandRef.current(c.name));
     // Top-bar actions (AK17): "New tab" and "Reader" in the strip run the same commands as the keyboard shortcuts.
     const offNewTab = mini.handle("browser.tab.new.v1", async () => { commandRef.current("browser.newTab"); return { opened: true }; });
-    stops.push(mini.handle("browser.open.v1", async (input: { url?: unknown }) => {
-      if (typeof input?.url !== "string" || !isWebUrl(input.url)) throw new MiniApiError("invalid_input", "A valid http or https URL is required.");
-      const tabId = await openTab(input.url);
-      return { opened: true, tabId };
-    }));
+    stops.push(mini.handle("browser.open.v1", openAction));
     const offReader = mini.handle("browser.reader.toggle.v1", async () => { commandRef.current("browser.reader"); return { toggled: true }; });
     // open.url (CONTRACT § 3.8): the shell opens this view with `{intent, data}`, or hands it to the running one.
     const offIntent = standalone ? () => {} : mini.on("intent", (i) => { const url = openUrlOf(i); if (url) void openTab(url); });
@@ -143,13 +140,7 @@ export function Main() {
       const el = document.querySelector('button[aria-label^="Downloads"]');
       if (el) setMenu({ kind: "downloads", ...anchorBelow(el, 340) });
     });
-    // The person switched engines (Settings › Browser engine): every open page reopens in the new one, tabs and history stay.
-    const offEngine = mini.on("engine.changed", (e: any) => {
-      if (typeof e?.to !== "string") return;
-      setCurrent(e.to);
-      void applyStorePolicy(undefined, true);
-      void loadEngines().then(() => reopenAll(e.to)).then((n) => { if (n > 0) quietToast(`${n === 1 ? "Your tab" : `${n} tabs`} reopened in ${shortName(engineById(e.to))}`); }).catch(() => {});
-    });
+    // The engine registry updates defaults; running pages keep their engine and state.
     const onResize = () => { setNarrow(innerWidth < 520); scheduleBounds(); };
     onResize();
     addEventListener("resize", onResize);
@@ -192,7 +183,7 @@ export function Main() {
     const onKey = (e: KeyboardEvent) => shortcutRef.current(e);
     addEventListener("keydown", onKey);
     return () => {
-      stops.forEach((s) => s()); offVis(); offRect(); offSlot(); offCmd(); offNewTab(); offReader(); offIntent(); offStatus(); offEngine(); clearInterval(pt); clearInterval(sleepT);
+      stops.forEach((s) => s()); offVis(); offRect(); offSlot(); offCmd(); offNewTab(); offReader(); offIntent(); offStatus(); clearInterval(pt); clearInterval(sleepT);
       removeEventListener("resize", onResize); removeEventListener("keydown", onKey);
       for (const ev of ["pointerdown", "keydown", "focus"]) removeEventListener(ev, touch, true);
     };

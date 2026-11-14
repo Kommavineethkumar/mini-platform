@@ -2,9 +2,10 @@
 // handles the data-only actions. The rules every action starts with (which tab, take over, Stop) are in agentGuard.ts.
 import { clickScript, readScript, typeScript } from "./core/scripts";
 import { scanAll, untrustedEnvelope } from "./core/injection";
-import { hostOf, normalizeWebUrl } from "./core/url";
+import { hostOf, isWebUrl, normalizeWebUrl } from "./core/url";
 import { KV, type Tab } from "./core/types";
-import { MiniApiError } from "@mini/sdk";
+import { openTab } from "./tabActions";
+import { MiniApiError, type UiHandlerCtx } from "@mini/sdk";
 import { mini } from "./mini";
 import { surfaceOf } from "./engines/offscreen";
 import { wv } from "./webview";
@@ -28,11 +29,22 @@ export function runOf(input: { runId?: string; runName?: string } | undefined): 
   return name ? { id, name } : { id };
 }
 
+/** Shared public open action: agent callers always use the guarded, isolated agent path. */
+export async function openAction(input: { url?: unknown }, ctx?: UiHandlerCtx) {
+  if (typeof input?.url !== "string" || !isWebUrl(input.url)) throw new MiniApiError("invalid_input", "A valid http or https URL is required.");
+  if (ctx?.actor?.kind === "agent" || Boolean(ctx?.task)) {
+    const result = await navigateAction({ url: input.url, newTab: true });
+    return { opened: true, tabId: result.tabId };
+  }
+  await assertAllowed(input.url, { agent: false });
+  return { opened: true, tabId: await openTab(input.url) };
+}
+
 async function navigateAction(input: { url?: string; newTab?: boolean; tabId?: string; runId?: string; runName?: string; incognito?: boolean }) {
   await assertNotStopped();
   const url = typeof input?.url === "string" ? normalizeWebUrl(input.url) : null;
   if (!url) throw new MiniApiError("invalid_input", "url must be a web address such as https://example.com.");
-  assertAllowed(url, { agent: true });
+  await assertAllowed(url, { agent: true });
   let tab: Tab | undefined;
   if (!input.newTab) {
     try { tab = await pickTab(input); } catch (e) { if (input.tabId) throw e; }

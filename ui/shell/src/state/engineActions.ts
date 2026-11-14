@@ -19,7 +19,7 @@ export async function engineAction(callerAppId: string, request: EngineActionReq
     if (callerAppId !== "dev.mini.browser" && callerAppId !== r.engineId) return { ok: false, error: "This app cannot manage another engine." };
     const base = `/api/v1/engines/${encodeURIComponent(r.engineId)}`;
     let result: unknown;
-    if (r.action === "switch") result = await send("POST", "/api/v1/engines/switch", { engine: r.engineId, copyCookies: r.copyCookies !== false });
+    if (r.action === "switch") result = await send("POST", "/api/v1/engines/switch", { to: r.engineId, migrate: r.copyCookies !== false });
     else if (r.action === "remove") result = await send("DELETE", `${base}/download`);
     else if (r.action === "cancel") result = await cancelEngineDownload(r.engineId, send);
     else result = await send("POST", `${base}/${r.action}`);

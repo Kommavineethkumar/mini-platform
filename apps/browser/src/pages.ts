@@ -4,7 +4,9 @@
 // window always gets native pages (a refused `create` is shown as an error, never swapped for an iframe); any other
 // host (`mini serve`, a plain browser, headless Chrome) gets the iframe fallback.
 import { effect, signal, untracked } from "@preact/signals";
-import { audibleScript, findCountScript, clearFindScript } from "./core/scripts";
+import { audible, authoritativeAudio, forgetPageAudio, mutePage, pollPageAudio, syncPageAudio } from "./pageAudio";
+export { audible } from "./pageAudio";
+import { findCountScript, clearFindScript } from "./core/scripts";
 import { READER_FETCH_SCRIPT, extractFromHtml, type Article } from "./core/reader";
 import { canPlace, claim, heartbeat, lostTabs, ownerOf, type Owners } from "./core/ownership";
 import { parsePrompt, permissionPhrase, type Prompt } from "./core/prompts";
@@ -56,8 +58,6 @@ export const iframeSrc = signal<Record<string, string>>({});
 export const visible = signal(isVisible());
 /** True while the app draws over the page area (internal page, reader mode); the native view stays hidden. */
 export const cover = signal(false);
-/** Tabs with a playing, unmuted media element. */
-export const audible = signal<ReadonlySet<string>>(new Set());
 
 let container: HTMLElement | null = null;
 let ro: ResizeObserver | null = null;
@@ -194,11 +194,12 @@ export async function ownershipBeat() {
   const o = await readOwners();
   const mine = heldTabs();
   for (const id of lostTabs(o, mine, me, now)) {
+    if (o[id]?.transferring) continue; // the source stays usable until replacement succeeds
     if (o[id]?.wvId && o[id].wvId === pages.value[id]?.wvId) detachPage(id);
     else { await closePage(id, { keepClaim: true }); setPage(id, { elsewhere: true }); }
   }
   const still = heldTabs();
-  const next = heartbeat(await readOwners(), still, me, now, new Set(tabs.value.tabs.map((t) => t.id)));
+  const next = heartbeat(await readOwners(), [...new Set([...still, ...taking.keys()])], me, now, new Set(tabs.value.tabs.map((t) => t.id)));
   for (const id of still) if (next[id]?.instance === me) next[id] = { ...next[id], ...ownerSummary(id) };
   owners.value = next;
   await mini.kv.set(KV.owners, next).catch(() => {});
@@ -207,13 +208,13 @@ export async function ownershipBeat() {
 }
 
 /** The person (or an agent action) wants this tab's page in this view: take it from the view that has it. */
-const ownerSummary = (id: string) => ({ wvId: pages.value[id]?.wvId, engine: pages.value[id]?.engine, adapter: pages.value[id]?.adapter, loading: pages.value[id]?.loading ?? false, audible: audible.value.has(id) });
+const ownerSummary = (id: string) => ({ transferring: undefined, wvId: pages.value[id]?.wvId, engine: pages.value[id]?.engine, adapter: pages.value[id]?.adapter, loading: pages.value[id]?.loading ?? false, audible: audible.value.has(id) });
 async function publishOwner(tabId: string) {
   await serial(async () => {
     const o = await readOwners();
     if (o[tabId]?.instance !== viewInstance()) return;
     o[tabId] = { ...o[tabId], ...ownerSummary(tabId), at: Date.now() };
-    owners.value = o; await mini.kv.set(KV.owners, o);
+    owners.value = o; await mini.kv.set(KV.owners, o); ownersChannel?.postMessage(null);
   });
 }
 
@@ -221,7 +222,7 @@ async function publishOwner(tabId: string) {
 export function detachPage(tabId: string) {
   pageEpoch.set(tabId, (pageEpoch.get(tabId) ?? 0) + 1);
   const id = pages.value[tabId]?.wvId;
-  if (id) { wvToTab.delete(id); sentBounds.delete(id); sentVis.delete(id); closeSurface(id); }
+  if (id) { wvToTab.delete(id); forgetPageAudio(id); sentBounds.delete(id); sentVis.delete(id); closeSurface(id); }
   const { [tabId]: _src, ...src } = iframeSrc.value; iframeSrc.value = src;
   loads.drop(tabId); dropTabPrompts(tabId); inspectedTabs.delete(tabId);
   setPage(tabId, { wvId: undefined, loading: false, elsewhere: true, starting: undefined });
@@ -241,35 +242,44 @@ async function adoptPage(tabId: string) {
   // Finish any automatic ownership check before explicitly taking the page.
   await creating.get(tabId);
   if (held(tabId)) return;
-  const owner = await serial(async () => {
-    const o = await readOwners();
-    const previous = o[tabId];
-    const next = claim(o, tabId, viewInstance(), Date.now());
-    await mini.kv.set(KV.owners, next); owners.value = next;
-    return previous;
-  });
-  if (owner?.wvId) {
-    wv.onEvent(onEvent);
-    pendingCreates++;
-    try {
-      const result = await wv.adopt(owner.wvId);
-      if (result.adopted) {
-        wvToTab.set(owner.wvId, tabId);
-        const adapter = result.kind === "offscreen" || result.kind === "native" ? result.kind : owner.adapter;
-        setPage(tabId, { wvId: owner.wvId, engine: result.engine ?? owner.engine, adapter, loading: result.loading ?? owner.loading ?? false, elsewhere: false, failed: undefined });
-        if (adapter === "offscreen") { openSurface(owner.wvId, tabId); startFrames(); }
-        else mode.value = "native";
-        for (const event of earlyEvents.get(owner.wvId) ?? []) onEvent(event);
-        earlyEvents.delete(owner.wvId);
-        await applyBounds(); scheduleSync();
-        await publishOwner(tabId); return;
-      }
-    } catch { /* an older host cannot adopt; create a replacement below */ }
-    finally { pendingCreates--; if (!pendingCreates) earlyEvents.clear(); }
-  }
-  setPage(tabId, { elsewhere: false });
-  await ensurePage(t);
-  if (owner?.wvId && pages.value[tabId]?.wvId && pages.value[tabId]?.wvId !== owner.wvId) await wv.close(owner.wvId).catch(() => {});
+  pendingCreates++;
+  try {
+    const owner = (await readOwners())[tabId];
+    let adopted: Awaited<ReturnType<typeof wv.adopt>> | undefined;
+    if (owner?.wvId) {
+      wv.onEvent(onEvent);
+      try { adopted = await wv.adopt(owner.wvId); } catch { /* older/cross-window hosts need a replacement */ }
+    }
+    const samePage = adopted?.adopted === true && !!owner?.wvId;
+    await serial(async () => {
+      const o = claim(await readOwners(), tabId, viewInstance(), Date.now());
+      o[tabId] = { ...o[tabId], wvId: samePage ? owner!.wvId : undefined, transferring: !samePage };
+      await mini.kv.set(KV.owners, o); owners.value = o; ownersChannel?.postMessage(null);
+    });
+    if (adopted?.adopted && owner?.wvId) {
+      const id = owner.wvId;
+      wvToTab.set(id, tabId);
+      const adapter = adopted.kind === "offscreen" || adopted.kind === "native" ? adopted.kind : owner.adapter;
+      setPage(tabId, { wvId: id, engine: adopted.engine ?? owner.engine, adapter, loading: adopted.loading ?? owner.loading ?? false, elsewhere: false, failed: undefined });
+      if (adapter === "offscreen") { openSurface(id, tabId); startFrames(); } else mode.value = "native";
+      const muted = t.muted ?? adopted.muted ?? false;
+      await setTabMuted(tabId, muted);
+      for (const event of earlyEvents.get(id) ?? []) onEvent(event);
+      earlyEvents.delete(id);
+      await applyBounds(); scheduleSync(); await publishOwner(tabId); return;
+    }
+    setPage(tabId, { elsewhere: false });
+    try { await ensurePage(t); } finally {
+      if (held(tabId)) await publishOwner(tabId);
+      else await serial(async () => {
+        const o = await readOwners();
+        if (o[tabId]?.instance !== viewInstance()) return;
+        if (owner) o[tabId] = owner; else delete o[tabId];
+        await mini.kv.set(KV.owners, o); owners.value = o; ownersChannel?.postMessage(null);
+        setPage(tabId, { elsewhere: !!owner });
+      });
+    }
+  } finally { pendingCreates--; if (!pendingCreates) earlyEvents.clear(); }
 }
 
 // ---------------------------------------------------------------- lifecycle
@@ -330,14 +340,23 @@ async function createNative(tab: Tab, target: Target = targetFor(tab), replacing
     if ((pageEpoch.get(tab.id) ?? 0) !== epoch || !tabs.value.tabs.some((t) => t.id === tab.id && !t.sleeping && !t.snoozedUntil)) {
       await wv.close(id).catch(() => {}); return false;
     }
+    const owner = (await readOwners())[tab.id];
+    if (owner && owner.instance !== viewInstance()) { await wv.close(id).catch(() => {}); if (replacing) detachPage(tab.id); return false; }
+    if (replacing?.wvId || owner?.transferring) {
+      await Promise.resolve(); // include queued native load errors without timer/fake-timer hazards
+      const failure = earlyEvents.get(id)?.find((e) => e.event === "loadError" || e.kind === "loadError" || e.error);
+      if (made.navigationError?.trim() || failure) {
+        await wv.close(id).catch(() => {});
+        throw new Error(made.navigationError || failure?.error || failure?.message || "The destination page could not load.");
+      }
+    }
     if (replacing?.wvId) {
-      const owner = (await readOwners())[tab.id];
-      if (owner && owner.instance !== viewInstance()) { await wv.close(id).catch(() => {}); detachPage(tab.id); return false; }
-      wvToTab.delete(replacing.wvId); sentBounds.delete(replacing.wvId); sentVis.delete(replacing.wvId); closeSurface(replacing.wvId);
+      wvToTab.delete(replacing.wvId); forgetPageAudio(replacing.wvId); sentBounds.delete(replacing.wvId); sentVis.delete(replacing.wvId); closeSurface(replacing.wvId);
       await wv.close(replacing.wvId).catch(() => {});
       dropTabPrompts(tab.id);
       for (const hook of closedHooks) { try { hook(tab.id, replacing.wvId); } catch { /* cleanup */ } }
     }
+    if (tab.muted !== undefined) await mutePage(id, tab.muted);
     loads.resetHost(tab.id);
     loads.begin(tab.id);
     const { [tab.id]: _src, ...src } = iframeSrc.value; iframeSrc.value = src;
@@ -383,7 +402,7 @@ async function createNative(tab: Tab, target: Target = targetFor(tab), replacing
   }
 }
 
-/** The card's "Open in Built-in": this tab only (Settings › Browser engine changes it for every tab). */
+/** The card's "Open in Built-in": this tab only (Settings › Browser engine changes the default for new tabs). */
 export async function useBuiltIn(tabId: string) {
   const t = tabs.value.tabs.find((x) => x.id === tabId);
   if (!t) return;
@@ -421,7 +440,7 @@ async function closeOwnedPage(tabId: string, opts: { keepClaim?: boolean }) {
     if (owner?.wvId === info.wvId && owner.instance !== viewInstance()) { detachPage(tabId); return; }
   }
   for (const f of closedHooks) { try { f(tabId, info?.wvId); } catch { /* a hook must not stop a close */ } }
-  if (info?.wvId) { wvToTab.delete(info.wvId); sentBounds.delete(info.wvId); sentVis.delete(info.wvId); closeSurface(info.wvId); await wv.close(info.wvId).catch(() => {}); }
+  if (info?.wvId) { wvToTab.delete(info.wvId); forgetPageAudio(info.wvId); sentBounds.delete(info.wvId); sentVis.delete(info.wvId); closeSurface(info.wvId); await wv.close(info.wvId).catch(() => {}); }
   const { [tabId]: _p, ...rest } = pages.value; pages.value = rest;
   const { [tabId]: _s, ...rest2 } = iframeSrc.value; iframeSrc.value = rest2;
   loads.drop(tabId);
@@ -469,8 +488,16 @@ export function hideAllPages() {
   for (const info of Object.values(pages.value)) if (info.wvId) { sentVis.set(info.wvId, false); void wv.hide(info.wvId).catch(() => {}); }
 }
 
+let ownersChannel: BroadcastChannel | undefined;
+
 /** Wire reactive behaviour: wake/create the active tab's page and keep native views in step with state. */
 export function startPageEffects() {
+  try {
+    if (typeof BroadcastChannel !== "undefined") {
+      ownersChannel = new BroadcastChannel("mini.browser.owners");
+      ownersChannel.onmessage = () => { void ownershipBeat().catch(() => {}); };
+    }
+  } catch { /* opaque-origin sandboxes may disallow BroadcastChannel; the ownership timer remains active */ }
   const timers: ReturnType<typeof setInterval>[] = [];
   // Layout safety net: the shell pushes `rect` on layout changes and the container is observed, but a missed message
   // would leave the page misplaced, so re-ask now and then (only costs a call when something changed).
@@ -481,9 +508,10 @@ export function startPageEffects() {
   timers.push(setInterval(() => { const t = activeTab.value; if (t) scheduleThumb(t.id, 0); }, 60_000));
   const onHide = () => hideAllPages();
   if (typeof window !== "undefined") window.addEventListener("pagehide", onHide);
-  const timersStop = () => { timers.forEach(clearInterval); if (typeof window !== "undefined") window.removeEventListener("pagehide", onHide); };
+  const timersStop = () => { ownersChannel?.close(); ownersChannel = undefined; timers.forEach(clearInterval); if (typeof window !== "undefined") window.removeEventListener("pagehide", onHide); };
   return [
     timersStop,
+    effect(() => { const p = pages.value, t = tabs.value.tabs; untracked(() => syncPageAudio(p, t)); }),
     // The third-party cookie setting reaches the engine's stores when it is read at boot and whenever the person changes it.
     effect(() => { const v = cookiePolicy(); untracked(() => void applyStorePolicy(v)); }),
     effect(() => {
@@ -658,7 +686,7 @@ async function followEngineRule(tab: Tab): Promise<boolean> {
 }
 
 /**
- * `engine.changed`: every tab that had a page reopens in the new engine at the same address, the shown one first. Choices made
+ * Explicit reopen-all action: every live tab reopens in the chosen engine, the shown one first. Choices made
  * for single tabs end here (the person just chose an engine for everything). Returns how many pages were reopened.
  */
 export async function reopenAll(to: string | undefined): Promise<number> {
@@ -778,15 +806,18 @@ export async function fetchArticle(tabId: string): Promise<Article & { url: stri
 
 // ---------------------------------------------------------------- background chores (icon, thumbnail, sound)
 
-async function pollAudible() {
-  if (!visible.value && !tabs.value.tabs.some((t) => t.agent)) return;
-  const next = new Set<string>();
-  for (const [id, info] of Object.entries(pages.value)) {
-    if (info.loading || (!info.wvId && !iframeSrc.value[id])) continue;
-    try { if (await evalIn<boolean>(id, audibleScript)) next.add(id); } catch { /* not readable */ }
-  }
-  const cur = audible.value;
-  if (next.size !== cur.size || [...next].some((i) => !cur.has(i))) audible.value = next;
+export async function pollAudible() {
+  if (visible.value || tabs.value.tabs.some((t) => t.agent)) await pollPageAudio(() => pages.value, () => tabs.value.tabs, evalIn);
+}
+
+export async function setTabMuted(tabId: string, muted?: boolean) {
+  const tab = tabs.value.tabs.find((t) => t.id === tabId);
+  if (!tab) return;
+  const next = muted ?? !tab.muted;
+  await dispatch({ type: "update", id: tabId, patch: { muted: next } });
+  if (next) { const n = new Set(audible.value); n.delete(tabId); audible.value = n; }
+  const id = pages.value[tabId]?.wvId;
+  if (id) await mutePage(id, next);
 }
 
 const thumbTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -857,7 +888,7 @@ function onEvent(e: WebviewEvent) {
       break;
     }
     case "cursor": setCursor(e.id, e.cursor); break;
-    case "audible": { const n = new Set(audible.value); if (e.audible) n.add(tabId); else n.delete(tabId); audible.value = n; break; }
+    case "audible": { authoritativeAudio.add(e.id); const n = new Set(audible.value); if (e.audible && !tab.muted) n.add(tabId); else n.delete(tabId); audible.value = n; break; }
     case "newWindow":
       if (e.url && isWebUrl(e.url)) {
         // A pop-up becomes a tab next to the page that opened it, with a quiet note and a way back. It takes the front only
@@ -871,14 +902,15 @@ function onEvent(e: WebviewEvent) {
       break;
     case "download": {
       const policy = downloadVerdict(orgPolicy.value, hostOf(e.url ?? ""));
-      const row = noteDownload(e, { private: tab.private, tabId, blocked: policy.rule === "block" });
+      const row = noteDownload(e, { private: tab.private, tabId, wvId: e.id, blocked: policy.rule === "block" });
       if (policy.rule === "block") {
-        if (e.state === "started") void wv.stop(e.id).catch(() => {});
+        if (e.downloadId) void wv.cancelDownload(e.id, e.downloadId).catch(() => wv.stop(e.id).catch(() => {}));
+        else if (e.state === "started") void wv.stop(e.id).catch(() => {});
         if (e.state !== "failed") quietToast(`${row.name} was blocked. ${policy.note}`);
       } else if (e.state === "started" && policy.rule === "ask" && policy.note) quietToast(policy.note);
       else if (e.state === "completed") quietToast(`${row.name} downloaded`);
       else if (e.state === "failed") quietToast(`${row.name} didn't download`);
-      else quietToast(`Downloading ${row.name}`);
+      else if (e.state === "started") quietToast(`Downloading ${row.name}`);
       break;
     }
     case "permission": case "authRequest": case "dialog": case "fileChooser": {
@@ -889,7 +921,9 @@ function onEvent(e: WebviewEvent) {
       queuePrompt(p);
       break;
     }
+    case "loadError": setPage(tabId, { loading: false, failed: e.error || e.message || "The page could not load." }); break;
     case "closed": {
+      forgetPageAudio(e.id);
       closeSurface(e.id);
       wvToTab.delete(e.id);
       sentBounds.delete(e.id); sentVis.delete(e.id);

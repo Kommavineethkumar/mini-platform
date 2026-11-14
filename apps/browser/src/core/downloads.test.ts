@@ -1,0 +1,32 @@
+import { expect, it } from "vitest";
+import { applyDownload, canOpenInReader, statusLine, type Download } from "./downloads";
+
+it("updates one Chromium download through progress and completion with its PDF filename", () => {
+  let list: Download[] = [];
+  const ctx = { now: 1, id: () => "row", wvId: "cr-page" };
+  const base = { downloadId: "download-uuid", url: "https://files.example/uuid", suggestedFilename: "report.pdf" };
+  list = applyDownload(list, { ...base, state: "started" }, ctx);
+  list = applyDownload(list, { downloadId: base.downloadId, state: "progress", receivedBytes: 1_200_000, totalBytes: 4_000_000 }, ctx);
+  expect(statusLine(list[0], 2)).toBe("1.2 MB / 4.0 MB");
+  list = applyDownload(list, { ...base, state: "progress", receivedBytes: 3_000_000, totalBytes: 4_000_000 }, ctx);
+  list = applyDownload(list, { downloadId: base.downloadId, state: "completed", path: "/Downloads/raw-uuid", receivedBytes: 4_000_000 }, ctx);
+  expect(list).toHaveLength(1);
+  expect(list[0]).toMatchObject({ downloadId: "download-uuid", wvId: "cr-page", name: "report.pdf", state: "completed", receivedBytes: 4_000_000, totalBytes: 4_000_000 });
+  expect(canOpenInReader(list[0])).toBe(true);
+});
+
+it("keeps concurrent downloads of one URL separate by downloadId", () => {
+  const ctx = { now: 1, id: () => Math.random().toString() };
+  let rows = applyDownload([], { downloadId: "one", state: "started", url: "same" }, ctx);
+  rows = applyDownload(rows, { downloadId: "two", state: "started", url: "same" }, ctx);
+  rows = applyDownload(rows, { downloadId: "one", state: "failed" }, ctx);
+  expect(rows).toHaveLength(2); expect(rows.find((d) => d.downloadId === "one")?.state).toBe("failed");
+  expect(rows.find((d) => d.downloadId === "two")?.state).toBe("started");
+});
+
+it("uses a final path basename when a WebKit download has no suggested filename", () => {
+  const ctx = { now: 1, id: () => "row", wvId: "webkit" };
+  let rows = applyDownload([], { state: "started", url: "https://x/uuid" }, ctx);
+  rows = applyDownload(rows, { state: "completed", url: "https://x/uuid", path: "/Downloads/report.pdf" }, ctx);
+  expect(rows).toHaveLength(1); expect(canOpenInReader(rows[0])).toBe(true);
+});

@@ -46,6 +46,7 @@ export function startPendingSwitches() {
         if (request.phase !== "download") continue;
         const engine = list.find((e) => e.id === request.engineId);
         if (engine?.download?.phase === "error") put(id, { ...request, phase: "error", error: engine.download.error ?? "The download failed. Try again." });
+        else if (engine?.download?.phase === "cancelled") put(id, { ...request, phase: "error", error: "Download cancelled" });
         else if (engine?.downloaded && !engineBusy(engine)) void finishSwitch(id, request);
       }
     });

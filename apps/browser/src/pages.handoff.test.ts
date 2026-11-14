@@ -1,0 +1,118 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const storage = new Map<string, unknown>();
+let onWrite: ((key: string, value: any) => Promise<void>) | undefined;
+const cleanups: (() => void)[] = [];
+
+async function frame(instance: string) {
+  vi.resetModules();
+  const wv = {
+    create: vi.fn(async (): Promise<any> => ({ id: `${instance}-page`, loading: false, kind: "native" })),
+    adopt: vi.fn(async (): Promise<any> => ({ adopted: false, reason: "cross_window" })),
+    close: vi.fn(async () => ({})), setMuted: vi.fn(async (_id: string, muted: boolean) => ({ ok: true, muted })),
+    setBounds: vi.fn(async () => ({})), show: vi.fn(async () => ({})), hide: vi.fn(async () => ({})),
+    eval: vi.fn(async () => false), setStorePolicy: vi.fn(async () => ({})),
+    onEvent: () => () => {},
+  };
+  vi.doMock("./webview", () => ({ wv }));
+  vi.doMock("./mini", () => ({
+    standalone: false, isVisible: () => true, viewInstance: () => instance, viewId: () => "main", viewParams: () => ({}),
+    hostRole: async () => "desktop", hostGet: async () => null, iframeRect: async () => null,
+    mini: {
+      app: { id: "dev.mini.browser" }, on: () => () => {}, cap: async () => ({}),
+      ui: { toast: () => {} },
+      kv: {
+        get: async (k: string) => structuredClone(storage.get(k)),
+        set: async (k: string, v: unknown) => { storage.set(k, structuredClone(v)); await onWrite?.(k, v); },
+      },
+    },
+  }));
+  const pages = await import("./pages"), state = await import("./state");
+  return { pages, state, wv };
+}
+
+beforeEach(() => { storage.clear(); onWrite = undefined; });
+afterEach(() => { cleanups.splice(0).forEach((stop) => stop()); vi.unstubAllGlobals(); });
+
+async function pair() {
+  const source = await frame("source");
+  await source.state.dispatch({ type: "open", id: "tab", url: "https://example.com", activate: false, now: Date.now() });
+  await source.pages.ensurePage(source.state.tabs.value.tabs[0]);
+  await source.pages.ownershipBeat();
+  const destination = await frame("destination");
+  await destination.state.refreshTabs();
+  return { source, destination };
+}
+
+describe("native page handoff across frames", () => {
+  it("adopts before publishing the new owner and detaches the source without closing", async () => {
+    const { source, destination } = await pair();
+    await source.pages.setTabMuted("tab", true); await destination.state.refreshTabs();
+    destination.wv.adopt.mockImplementationOnce(async () => {
+      expect(storage.get("browser.owners")).toMatchObject({ tab: { instance: "source", wvId: "source-page" } });
+      await source.pages.ownershipBeat();
+      return { adopted: true, kind: "native", muted: true };
+    });
+    await destination.pages.takePage("tab"); await source.pages.ownershipBeat();
+    expect(source.pages.pages.value.tab.wvId).toBeUndefined();
+    expect(source.wv.close).not.toHaveBeenCalled(); expect(destination.wv.create).not.toHaveBeenCalled();
+    expect(destination.pages.pages.value.tab.wvId).toBe("source-page");
+    expect(destination.wv.setMuted).toHaveBeenCalledWith("source-page", true);
+    expect(destination.state.tabs.value.tabs[0].muted).toBe(true);
+  });
+
+  it("keeps the source during replacement creation then closes it using the source frame", async () => {
+    const { source, destination } = await pair();
+    let pendingBeats = 0;
+    onWrite = async (k, v) => {
+      if (k === "browser.owners" && v.tab?.instance === "destination" && v.tab?.transferring) {
+        onWrite = undefined; pendingBeats++; await source.pages.ownershipBeat();
+        expect(source.pages.pages.value.tab.wvId).toBe("source-page");
+        expect(source.wv.close).not.toHaveBeenCalled();
+      }
+    };
+    destination.wv.create.mockImplementationOnce(async () => {
+      expect(storage.get("browser.owners")).toMatchObject({ tab: { instance: "destination", transferring: true } });
+      expect((storage.get("browser.owners") as any).tab.wvId).toBeUndefined();
+      await source.pages.ownershipBeat();
+      return { id: "replacement", loading: false };
+    });
+    await destination.pages.takePage("tab"); await source.pages.ownershipBeat();
+    expect(pendingBeats).toBe(1);
+    expect(source.wv.close).toHaveBeenCalledWith("source-page");
+    expect(destination.wv.close).not.toHaveBeenCalled();
+    expect(destination.pages.pages.value.tab.wvId).toBe("replacement");
+  });
+
+  it("restores ownership if the cross-window replacement fails", async () => {
+    const { source, destination } = await pair();
+    destination.wv.create.mockImplementationOnce(async () => {
+      await source.pages.ownershipBeat();
+      throw new Error("Could not create replacement");
+    });
+    await destination.pages.takePage("tab"); await source.pages.ownershipBeat();
+    expect(storage.get("browser.owners")).toMatchObject({ tab: { instance: "source", wvId: "source-page" } });
+    expect(source.pages.pages.value.tab.wvId).toBe("source-page");
+    expect(source.wv.close).not.toHaveBeenCalled(); expect(destination.wv.close).not.toHaveBeenCalled();
+  });
+
+  it("broadcasts ownership changes and closes the channel on cleanup", async () => {
+    const channels: any[] = [];
+    vi.stubGlobal("BroadcastChannel", class {
+      onmessage?: () => void;
+      close = vi.fn();
+      postMessage = vi.fn(() => { for (const c of channels) if (c !== this) c.onmessage?.(); });
+      constructor(readonly name: string) { channels.push(this); }
+    });
+    const { source, destination } = await pair();
+    cleanups.push(...source.pages.startPageEffects(), ...destination.pages.startPageEffects());
+    destination.wv.adopt.mockResolvedValueOnce({ adopted: true });
+    await destination.pages.takePage("tab");
+    await vi.waitFor(() => expect(source.pages.pages.value.tab.wvId).toBeUndefined());
+    expect(source.wv.close).not.toHaveBeenCalled();
+    expect(channels.every((c) => c.name === "mini.browser.owners")).toBe(true);
+    expect(channels[1].postMessage).toHaveBeenCalled();
+    cleanups.splice(0).forEach((stop) => stop());
+    expect(channels.every((c) => c.close.mock.calls.length === 1)).toBe(true);
+  });
+});

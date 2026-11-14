@@ -25,7 +25,7 @@ export function PopWindow({ appId, viewId }: { appId: string; viewId: string }) 
   const app = appById.value.get(appId);
   const isCore = appId === CORE;
   const params = popParams();
-  const item = { id: popFrameId(appId, viewId, desktopWindowId()), appId, viewId, slot: "pane" as const, params };
+  const item = { id: popFrameId(appId, viewId, desktopWindowId() ?? new URLSearchParams(location.search).get("window") ?? undefined), appId, viewId, slot: "pane" as const, params };
   const name = isCore ? pageTitle(viewId) : app?.manifest.name ?? appId;
   const live = titles.value[item.id]?.title;
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);

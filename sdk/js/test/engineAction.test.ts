@@ -73,3 +73,20 @@ it("cleans up iframe drags on Escape and sends dragend coordinates once", async 
     expect(shell.fromApp).toHaveLength(length);
   } finally { shell.close(); }
 });
+
+
+it("preserves view routing and normalizes the legacy popout alias", async () => {
+  const { mini, shell } = await readyMini();
+  try {
+    mini.ui.openView({ view: "main", slot: "pane", newInstance: true, instance: "pane-2", params: { tabId: "t" } });
+    await tick();
+    expect(shell.fromApp.at(-1)).toMatchObject({ type: "openView", slot: "pane", newInstance: true, instance: "pane-2", params: { tabId: "t" } });
+    mini.ui.openView({ view: "main", slot: "window" });
+    await tick();
+    expect(shell.fromApp.at(-1)).toMatchObject({ slot: "window" });
+    mini.ui.openView({ view: "main", popout: true });
+    await tick();
+    expect(shell.fromApp.at(-1)).toMatchObject({ slot: "window" });
+    expect(shell.fromApp.at(-1)).not.toHaveProperty("popout");
+  } finally { shell.close(); }
+});

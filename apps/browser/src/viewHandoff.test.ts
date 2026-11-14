@@ -15,7 +15,7 @@ it.each([{ tabId: "a", moveTab: true }, { tabId: "a", adoptFrom: "other" }])("ad
 it("focuses the owning pane on a normal agent return", async () => {
   owners.value = { a: { instance: "other", at: Date.now() } };
   await handleViewParams({ tabId: "a" });
-  expect(openBrowserView).toHaveBeenCalledWith({ view: "main", instance: "other", params: { tabId: "a" } });
+  expect(openBrowserView).toHaveBeenCalledWith({ view: "main", instance: "other", params: { tabId: "a", routedTo: "other" } });
   expect(takePage).not.toHaveBeenCalled();
 });
 it("focuses an existing URL or opens a new personal tab", async () => {
@@ -26,5 +26,12 @@ it("focuses an existing URL or opens a new personal tab", async () => {
 it("adopts when the recorded owner has expired", async () => {
   owners.value = { a: { instance: "gone", at: Date.now() - 9000 } };
   await handleViewParams({ tabId: "a" });
+  expect(takePage).toHaveBeenCalledWith("a"); expect(openBrowserView).not.toHaveBeenCalled();
+});
+
+
+it("takes the tab after the shell falls back from a missing target, without re-routing forever", async () => {
+  owners.value = { a: { instance: "gone", at: Date.now() } };
+  await handleViewParams({ tabId: "a", routedTo: "gone" });
   expect(takePage).toHaveBeenCalledWith("a"); expect(openBrowserView).not.toHaveBeenCalled();
 });
