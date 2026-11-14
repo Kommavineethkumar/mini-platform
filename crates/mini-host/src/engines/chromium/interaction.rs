@@ -112,7 +112,7 @@ impl Chromium {
     }
 
     pub async fn edit(&self, id: &str, app: &str, args: &Value) -> MiniResult<Value> {
-        let command = args["command"].as_str().unwrap_or("");
+        let command = args["command"].as_str().or_else(|| args["action"].as_str()).unwrap_or("");
         if !matches!(command, "copy" | "cut" | "paste" | "selectAll" | "undo" | "redo") {
             return Err(MiniError::invalid("Unknown editing command."));
         }

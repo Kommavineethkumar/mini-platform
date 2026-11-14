@@ -141,18 +141,16 @@ interface OptionalUI {
 export async function engineAction(args: EngineAction): Promise<unknown> {
   const ui = mini.ui as unknown as OptionalUI;
   if (!ui.engineAction) throw new Error("This version of Mini cannot manage engines here. Update Mini or use Browser engine settings.");
-  return ui.engineAction(args);
+  const res = await ui.engineAction(args);
+  if (res && typeof res === "object" && "ok" in res && (res as { ok?: unknown }).ok === false) {
+    const err = (res as { error?: unknown }).error;
+    throw new Error(typeof err === "string" && err ? err : "Engine action failed.");
+  }
+  return res;
 }
 export const setTabDrag = (args: { active: boolean; tab?: DragTab }) => (mini.ui as unknown as OptionalUI).setTabDrag?.(args);
 
-export function onViewParams(fn: (params: Record<string, unknown>) => void): () => void {
-  const offParams = mini.on("params" as never, fn as never);
-  const offCommand = mini.on("command", (c) => {
-    const params = (c as { params?: unknown }).params ?? c.args;
-    if (c.name === "view.params" && params && typeof params === "object") fn(params as Record<string, unknown>);
-  });
-  return () => { offParams(); offCommand(); };
-}
+export const onViewParams = (fn: (params: Record<string, unknown>) => void): (() => void) => mini.on("params", fn);
 
 export const viewId = () => (mini.isReady ? mini.view.id : "main");
 export const viewInstance = () => (mini.isReady ? mini.view.instance : "main");
