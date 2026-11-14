@@ -80,6 +80,7 @@ export function createSwitchWatcher(d: WatcherDeps) {
       const p = loadPending(d.storage, now());
       if (!p || p.id !== ev.id) return;
       if (ev.phase === "ready") void run(p.id);
+      else if (ev.phase === "cancelled") { savePending(d.storage, undefined); off?.(); off = undefined; }
       else if (ev.phase === "error") { savePending(d.storage, undefined); off?.(); off = undefined; d.toast(`The download did not finish${ev.error ? `: ${ev.error}` : ""}. Mini stays on Built-in; try again in Settings.`); }
     });
   };

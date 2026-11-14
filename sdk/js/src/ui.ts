@@ -1,4 +1,4 @@
-import type { Context, Slot } from "@mini/types";
+import type { Context, Slot, EngineActionRequest, EngineActionResult, TabDragState } from "@mini/types";
 import type { Bridge } from "./bridge";
 import type { Bounds } from "./webview";
 import { makeOcclude, type OccludeUi } from "./occlude";
@@ -22,6 +22,8 @@ export interface MiniUi extends OccludeUi {
   toast(text: string, action?: string): void;
   /** Ask the shell to open a view (of this app, or another installed app). */
   openView(opts: OpenViewOptions): void;
+  engineAction(req: EngineActionRequest): Promise<EngineActionResult>;
+  setTabDrag(drag: TabDragState): void;
   focus(): void;
   /** Native-style context menu; resolves with the chosen item id or null when dismissed. */
   contextMenu(items: ContextMenuItem[], at?: { x: number; y: number }): Promise<string | null>;
@@ -35,7 +37,9 @@ export interface MiniUi extends OccludeUi {
   askDeveloperMode(): Promise<{ enabled: boolean; reason?: "declined" | "locked" | "error" }>;
 }
 
-export function makeUi(bridge: Bridge): MiniUi {
+const dragStops = new WeakMap<Bridge, () => void>();
+
+export function makeUi(bridge: Bridge, doc?: Document): MiniUi {
   return {
     ...makeOcclude(bridge),
     setTitle: (title, subtitle) => bridge.post("setTitle", { title, ...(subtitle !== undefined ? { subtitle } : {}) }),
@@ -44,6 +48,33 @@ export function makeUi(bridge: Bridge): MiniUi {
     openView: (o) => {
       const { context, ...rest } = o;
       bridge.post("openView", { ...rest, ...(context && typeof context.workspace === "string" && context.workspace ? { context: { ...context } } : {}) });
+    },
+    async engineAction(req) {
+      try {
+        const r = await bridge.request("ui/engineAction", { ...req }, 10 * 60_000);
+        return r.ok === true ? { ok: true, result: r.result } : { ok: false, error: typeof r.error === "string" ? r.error : "Engine action failed." };
+      } catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
+    },
+    setTabDrag(drag) {
+      dragStops.get(bridge)?.();
+      bridge.post("ui/tabDrag", { ...drag });
+      if (!drag.active || !doc) return;
+      const stop = () => {
+        doc.removeEventListener("dragend", end, true);
+        doc.removeEventListener("drop", clear, true);
+        doc.removeEventListener("keydown", key, true);
+        doc.defaultView?.removeEventListener("blur", clear);
+        dragStops.delete(bridge);
+      };
+      const clear = () => { stop(); bridge.post("ui/tabDrag", { active: false }); };
+      // Coordinates are relative to this iframe. The shell converts them to its viewport before offering a window.
+      const end = (e: DragEvent) => { stop(); bridge.post("ui/tabDrag", { active: false, end: { x: e.clientX, y: e.clientY, unhandled: e.dataTransfer?.dropEffect === "none" } }); };
+      const key = (e: KeyboardEvent) => { if (e.key === "Escape") clear(); };
+      doc.addEventListener("dragend", end, true);
+      doc.addEventListener("drop", clear, true);
+      doc.addEventListener("keydown", key, true);
+      doc.defaultView?.addEventListener("blur", clear);
+      dragStops.set(bridge, stop);
     },
     focus: () => bridge.post("focus"),
     async contextMenu(items, at) {

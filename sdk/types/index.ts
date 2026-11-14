@@ -489,3 +489,6 @@ export interface MetricsSnapshot {
   notes: string[];
 }
 export interface MetricsHistory { intervalMs: number; capacity: number; samples: { t: number; cpu: number; rssBytes: number; g: Record<string, [number, number]> }[] }
+
+export type { SidebarEntry, SidebarEntryKind } from "./sidebar";
+export type { EngineActionRequest, EngineActionResult, BrowserTabDrag, TabDragState } from "./ui";

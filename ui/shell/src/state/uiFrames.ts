@@ -7,12 +7,14 @@
 export interface FrameCandidate {
   /** The view this frame shows (`manifest.views[].id`). */
   viewId: string;
+  instance?: string;
   /** Where it is placed: pane, dock, sidebar-panel, full-page or hidden (mounted by the shell for one call). */
   slot: string;
   ready: boolean;
 }
 
 export interface OrderOpts {
+  preferredInstance?: string;
   /** The view that declares the handler (`ActionDef.view`), if the manifest says so. */
   handlerView?: string;
   /** The app's main view: `views[0]`. */
@@ -32,7 +34,7 @@ export function frameRank(c: FrameCandidate, o: OrderOpts): number {
 
 /** Candidates best-first. Stable: frames that rank equally keep their open order. */
 export function orderFrames<T extends FrameCandidate>(frames: readonly T[], o: OrderOpts = {}): T[] {
-  return frames.map((f, i) => ({ f, i, r: frameRank(f, o) })).sort((a, b) => a.r - b.r || a.i - b.i).map((x) => x.f);
+  return frames.map((f, i) => ({ f, i, r: frameRank(f, o) })).sort((a, b) => a.r - b.r || Number(b.f.instance === o.preferredInstance) - Number(a.f.instance === o.preferredInstance) || a.i - b.i).map((x) => x.f);
 }
 
 /** A frame that has no handler for the action says `not_found`; any other error is the real answer. */

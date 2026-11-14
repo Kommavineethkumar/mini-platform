@@ -4,7 +4,9 @@
 // browser publishes `order` as that index). While a row is lifted `dragging` holds `sidebar:<key>` so app iframes stop
 // taking pointer events (`.shell.is-dragging iframe`). Screen readers hear each move through `sbAnnounce`.
 import { signal } from "@preact/signals";
-import { dragging } from "../../state/store";
+import { BROWSER_TAB_MIME } from "../../state/tabDrop";
+import { setTabDrag } from "../../state/tabDrag";
+import { dragging, finishTabDrag } from "../../state/store";
 import { entries } from "../../state/sidebar";
 import { keyOf, type SbEntry } from "../../state/sidebarModel";
 import { sidebarCommand } from "./commands";
@@ -75,6 +77,11 @@ export function startDrag(e: SbEntry, ev: DragEvent) {
   if (e.redacted) { ev.preventDefault(); return; }
   sbDrag.value = e;
   dragging.value = `${SIDEBAR_DRAG}${keyOf(e)}`;
+  if (e.kind === "tab" && e.appId === "dev.mini.browser") {
+    const tab = { appId: e.appId, tabId: e.id, url: e.url ?? "", title: e.title, sourceInstance: e.ownerInstance ?? "" };
+    setTabDrag(tab, clearSidebarDrag);
+    try { ev.dataTransfer?.setData(BROWSER_TAB_MIME, JSON.stringify(tab)); } catch { /* native drag data may be unavailable */ }
+  }
   try {
     ev.dataTransfer?.setData("text/plain", e.url ?? e.title);
     if (e.url) ev.dataTransfer?.setData("text/uri-list", e.url);
@@ -83,7 +90,12 @@ export function startDrag(e: SbEntry, ev: DragEvent) {
   say(`Picked up ${e.title}. Drop it on another row or a folder.`);
 }
 
-export function endDrag() {
+export function endDrag(ev?: DragEvent) {
+  finishTabDrag(ev ? { x: ev.clientX, y: ev.clientY, unhandled: ev.dataTransfer?.dropEffect === "none" } : undefined);
+  clearSidebarDrag();
+}
+
+function clearSidebarDrag() {
   sbDrag.value = null;
   sbDrop.value = null;
   if (dragging.value?.startsWith(SIDEBAR_DRAG)) dragging.value = null;

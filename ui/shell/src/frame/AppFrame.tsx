@@ -7,7 +7,9 @@ import { api, explain, hostUrl } from "../api/client";
 import type { AppMessage, MenuSpec } from "../state/bridgeMsg";
 import { applyIsland } from "../state/island";
 import type { ViewItem } from "../state/layout";
-import { contexts, dragging, focusView, islands, openView, resolvedTheme, sidebarMode, sidebarShown, sidebarSheet, sidebarWidth, layout, titles, toast } from "../state/store";
+import { contexts, dragging, finishTabDrag, focusView, islands, openView, resolvedTheme, sidebarMode, sidebarShown, sidebarSheet, sidebarWidth, layout, titles, toast } from "../state/store";
+import { engineAction } from "../state/engineActions";
+import { setTabDrag, tabDrag } from "../state/tabDrag";
 import { occlude } from "../state/occlusion";
 import { act as actOnSuggestion, dashboardWatching, postToDashboard, refreshSuggestions, suggestFromApp } from "../state/suggestions";
 import { DASHBOARD_APP } from "../state/widgets";
@@ -135,6 +137,19 @@ export function AppFrame({ item, app, hidden, slotOverride, layered, surface }: 
     const handler = async (msg: AppMessage) => {
       const { item: it, app: a, hidden: hid } = live.current;
       switch (msg.type) {
+        case "ui/engineAction": {
+          const result = await engineAction(a.id, msg);
+          post(reg.ctx, { type: "ui/engineAction.result", re: msg.id, ...result });
+          break;
+        }
+        case "ui/tabDrag":
+          if (a.id !== "dev.mini.browser" || hid) break;
+          if (msg.active && msg.tab) setTabDrag({ ...msg.tab, appId: a.id, sourceInstance: it.id });
+          else if (tabDrag.value?.sourceInstance === it.id) {
+            const bounds = ref.current?.getBoundingClientRect();
+            finishTabDrag(msg.end && bounds ? { ...msg.end, x: bounds.left + msg.end.x, y: bounds.top + msg.end.y } : undefined);
+          }
+          break;
         case "hello": {
           // A (re)loaded page in the same window is a new document: whatever the old one was recording ends here.
           micBridge.release(micFrameOf(reg.ctx), "drop");
@@ -142,7 +157,7 @@ export function AppFrame({ item, app, hidden, slotOverride, layered, surface }: 
             const [token, settings] = await Promise.all([tokenP, api.settings(a.id).catch(() => ({}))]);
             post(reg.ctx, {
               type: "init", hostUrl: hostUrl(), token, app: { id: a.id, version: a.version },
-              view: { id: view.id, instance: it.id, slot: (slotSent.current = slotFor(it.slot, slotOverride)), params: it.params },
+              view: { id: view.id, instance: it.id, slot: (slotSent.current = slotFor(it.slot, slotOverride)), params: live.current.item.params },
               context: contexts.value?.active ?? { workspace: "" }, theme: resolvedTheme.value, settings, ...(msg.id ? { re: msg.id } : {}),
             });
             markReady(reg.ctx);
@@ -252,6 +267,7 @@ export function AppFrame({ item, app, hidden, slotOverride, layered, surface }: 
     const stop = layered ? () => {} : effect(() => { layout.value; sidebarWidth.value; sidebarMode.value; sidebarSheet.value; dragging.value; follow(); });
     return () => {
       gone = true; clearTimeout(renewTimer);
+      if (tabDrag.value?.sourceInstance === item.id) setTabDrag(null);
       micBridge.release(micFrameOf(reg.ctx), "drop"); // the frame is gone: nobody to give audio to
       if (appHold) { appHold(); appHold = null; }
       releaseHold.current = null;

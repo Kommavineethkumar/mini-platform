@@ -28,3 +28,8 @@ describe("the pack's status line", () => {
     expect(formatBytes(3 * 2 ** 30)).toBe("3.0 GB");
   });
 });
+
+it("names warming and failed downloads in the live title summary", () => {
+  expect(statusLine({ ...base, download: { phase: "warming", received: 0, total: 0 } })).toContain("Warming");
+  expect(statusLine({ ...base, download: { phase: "error", received: 0, total: 0, error: "Disk full" } })).toBe("Download failed: Disk full");
+});

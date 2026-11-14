@@ -1,0 +1,63 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import type { InstalledApp } from "@mini/types";
+import { AppFrame } from "./AppFrame";
+import { frameById } from "./bridge";
+import { api } from "../api/client";
+import * as client from "../api/client";
+import { sidebarHidden, sidebarSheet, layout, winW } from "../state/store";
+import { setTabDrag, tabDrag } from "../state/tabDrag";
+import { occlusionReasons } from "../state/occlusion";
+const appId = "dev.mini.browser";
+const item = { id: "b", appId, viewId: "main", slot: "pane" as const, params: { old: true } };
+const app = { id: appId, version: "1.0.0", enabled: true, manifest: { name: "Browser", entry: { ui: "ui/index.html" }, views: [{ id: "main", slots: ["pane"] }], capabilities: [], actions: [] } } as unknown as InstalledApp;
+let root: HTMLElement;
+beforeEach(() => {
+  root = document.createElement("div"); document.body.append(root);
+  vi.spyOn(HTMLIFrameElement.prototype, "contentWindow", "get").mockReturnValue({ postMessage: vi.fn() } as unknown as Window);
+  vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+  vi.spyOn(client, "hostUrl").mockReturnValue("http://localhost");
+  vi.spyOn(api, "appToken").mockResolvedValue({ token: "token_0123456789" } as never);
+  vi.spyOn(api, "settings").mockResolvedValue({});
+  vi.spyOn(api, "started").mockResolvedValue({} as never);
+  layout.value = { mode: 1, items: [item] }; winW.value = 1600;
+});
+afterEach(() => { act(() => render(null, root)); root.remove(); setTabDrag(null); sidebarHidden.value = false; vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+it("sends initial sidebar visibility and the latest params after an asynchronous handshake", async () => {
+  let finish!: (s: Record<string, unknown>) => void;
+  vi.mocked(api.settings).mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+  sidebarHidden.value = true; sidebarSheet.value = false;
+  await act(async () => render(h(AppFrame, { item, app }), root));
+  const frame = frameById(item.id)!;
+  const post = vi.spyOn(frame.win, "postMessage");
+  frame.handler({ type: "hello" });
+  const latest = { ...item, params: { tabId: "tab", adoptFrom: "a", moveTab: true } };
+  await act(async () => render(h(AppFrame, { item: latest, app }), root));
+  await act(async () => { finish({}); await Promise.resolve(); });
+  expect(post).toHaveBeenCalledWith(expect.objectContaining({ type: "init", view: expect.objectContaining({ params: latest.params }) }), "*");
+  expect(post).toHaveBeenCalledWith(expect.objectContaining({ type: "sidebar", visible: false }), "*");
+});
+it("brokers engine requests using the registered caller and returns correlated errors", async () => {
+  const pack = { ...app, id: "dev.mini.engine.chromium" };
+  await act(async () => render(h(AppFrame, { item: { ...item, appId: pack.id }, app: pack }), root));
+  const frame = frameById(item.id)!;
+  const post = vi.spyOn(frame.win, "postMessage");
+  const request = vi.spyOn(client, "req").mockResolvedValue({ started: true });
+  await act(async () => { await frame.handler({ type: "ui/engineAction", id: "r1", action: "warm", engineId: pack.id }); });
+  expect(request).toHaveBeenCalledWith("POST", `/api/v1/engines/${pack.id}/warm`);
+  expect(post).toHaveBeenCalledWith(expect.objectContaining({ type: "ui/engineAction.result", re: "r1", ok: true }), "*");
+  request.mockClear();
+  await act(async () => { await frame.handler({ type: "ui/engineAction", id: "r2", action: "switch", engineId: "system" }); });
+  expect(request).not.toHaveBeenCalled();
+  expect(post).toHaveBeenCalledWith(expect.objectContaining({ re: "r2", ok: false }), "*");
+});
+it("binds iframe tab drags to the registered instance and releases the hold on unmount", async () => {
+  await act(async () => render(h(AppFrame, { item, app }), root));
+  const frame = frameById(item.id)!;
+  frame.handler({ type: "ui/tabDrag", active: true, tab: { appId, tabId: "tab", title: "Tab", url: "", sourceInstance: "spoofed" } });
+  expect(tabDrag.value?.sourceInstance).toBe(item.id); expect(occlusionReasons.value).toContain("browser-tab-drag");
+  act(() => render(null, root));
+  expect(tabDrag.value).toBeNull(); expect(occlusionReasons.value).not.toContain("browser-tab-drag");
+});

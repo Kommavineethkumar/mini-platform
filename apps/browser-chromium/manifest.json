@@ -73,7 +73,9 @@
       ]
     }
   },
-  "capabilities": [],
+  "capabilities": [
+    { "id": "shell.views", "reason": "Open Browser when you choose to use the Chromium runtime" }
+  ],
   "roles": [
     "desktop",
     "server"

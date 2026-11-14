@@ -3,7 +3,7 @@
 // and the next one is tried. Only when none handled it is a hidden instance of the handler view mounted.
 import type { ErrorCode, MiniEvent } from "@mini/types";
 import { api, explain } from "../api/client";
-import { appById, hiddenFrames, hooks, layout } from "../state/store";
+import { appById, focused, hiddenFrames, hooks, layout } from "../state/store";
 import { hiddenViewFor, isNoHandler, orderFrames } from "../state/uiFrames";
 import { callFrame, frameById, framesOf, waitReady, type FrameCtx } from "./bridge";
 
@@ -16,9 +16,9 @@ type Answer = { output?: unknown; error?: { code?: string; message?: string } };
 function locate(appId: string) {
   return framesOf(appId).map((ctx) => {
     const item = layout.value.items.find((i) => i.id === ctx.itemId);
-    if (item) return { ctx, viewId: item.viewId, slot: item.slot as string, ready: ctx.ready };
+    if (item) return { ctx, instance: ctx.itemId, viewId: item.viewId, slot: item.slot as string, ready: ctx.ready };
     const h = hiddenFrames.value.find((x) => x.id === ctx.itemId);
-    return { ctx, viewId: h?.viewId ?? "", slot: "hidden", ready: ctx.ready };
+    return { ctx, instance: ctx.itemId, viewId: h?.viewId ?? "", slot: "hidden", ready: ctx.ready };
   });
 }
 
@@ -42,7 +42,7 @@ async function answer(appId: string, action: string, input: unknown, task: strin
   const views = app?.manifest.views ?? [];
   const viewIds = views.map((v) => v.id);
   const handlerView = (app?.manifest.actions.find((a) => a.id === action) as { view?: string } | undefined)?.view;
-  const opts = { handlerView, mainView: hiddenViewFor(viewIds) };
+  const opts = { handlerView, mainView: hiddenViewFor(viewIds), preferredInstance: focused.value?.appId === appId ? focused.value.id : undefined };
   const tried = new Set<string>();
   let refused: Answer | undefined;
   for (;;) {

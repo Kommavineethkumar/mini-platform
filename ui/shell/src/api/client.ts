@@ -61,7 +61,7 @@ export async function bootstrap(): Promise<{ hostUrl: string; token: string }> {
 export const hostUrl = () => base;
 export const shellToken = () => token;
 
-async function req<T>(method: string, path: string, body?: unknown, init?: RequestInit): Promise<T> {
+export async function req<T>(method: string, path: string, body?: unknown, init?: RequestInit): Promise<T> {
   const r = await fetch(`${base}${path}`, {
     method,
     headers: { Authorization: `Bearer ${token}`, ...(body !== undefined ? { "Content-Type": "application/json" } : {}) },
@@ -69,7 +69,12 @@ async function req<T>(method: string, path: string, body?: unknown, init?: Reque
     ...init,
   });
   const text = await r.text();
-  const data = text ? JSON.parse(text) : null;
+  let data;
+  try { data = text ? JSON.parse(text) : null; }
+  catch (e) {
+    if (r.ok) throw e;
+    throw new HostError(r.status, { code: "internal", message: text || r.statusText });
+  }
   if (!r.ok) {
     // The lock screen listens: a call that finds Mini locked means the status changed behind our back.
     if ((data?.error?.detail as { reason?: string } | undefined)?.reason === "sealed_locked") { try { window.dispatchEvent(new Event(SEALED_LOCKED_EVENT)); } catch { /* no window */ } }
@@ -145,6 +150,17 @@ export interface ExternalAgent { id: string; name: string; kind: string; status:
 export interface ModelProvider { id: string; kind: "anthropic" | "openai" | "ollama" | "openai_compatible"; baseUrl?: string; apiKeyItem?: string; models: string[]; default?: string }
 
 
+/** Cancel work without removing an installed runtime; only old hosts use DELETE as a fallback. */
+export async function cancelEngineDownload(id: string, send: (method: string, path: string, body?: unknown) => Promise<unknown> = req) {
+  const base = `/api/v1/engines/${encodeURIComponent(id)}`;
+  try { return await send("POST", `${base}/cancel`); }
+  catch (e) {
+    const status = (e as { status?: number } | null)?.status;
+    if (status !== 404 && status !== 405) throw e;
+    return send("DELETE", `${base}/download`);
+  }
+}
+
 // ---------------------------------------------------------------- browser engines (CONTRACT § 3.6)
 
 /** What an engine can do. `extensions` is `true` or the extension family ("chrome"); `drm` lists key systems. */
@@ -160,6 +176,7 @@ export interface EngineInfo {
   version?: string;
   downloadBytes?: number;
   diskBytes?: number;
+  running?: { store: string; pages: number; stats?: { processes: number; memoryBytes: number } | null }[];
   available: boolean;
   reason?: string;
   features: EngineFeatures;
@@ -173,7 +190,7 @@ export interface EngineInfo {
   startError?: { message: string; cause?: string; at?: number } | null;
 }
 /** Event `engine.progress`. */
-export interface EngineProgress { id: string; phase: "downloading" | "verifying" | "unpacking" | "ready" | "error"; received?: number; total?: number; error?: string }
+export interface EngineProgress { id: string; phase: "downloading" | "verifying" | "unpacking" | "warming" | "cancelled" | "ready" | "error"; received?: number; total?: number; error?: string }
 /** Result of `POST /api/v1/engines/switch`. */
 export interface SwitchResult { cookies: { moved: number; skipped: number }; notMoved: string[]; warnings: string[] }
 
@@ -439,12 +456,13 @@ export const api = {
   enginesRaw: () => req<unknown>("GET", "/api/v1/engines"),
   /** Start or resume an engine pack's download. Progress arrives as `engine.progress` events. */
   downloadEngine: (id: string) => req<unknown>("POST", `/api/v1/engines/${encodeURIComponent(id)}/download`),
-  /** Cancel a running download, or free the downloaded files (the pack stays installed). */
+  /** Remove downloaded runtime files (the pack stays installed). */
   dropEngineDownload: (id: string) => req<unknown>("DELETE", `/api/v1/engines/${encodeURIComponent(id)}/download`),
+  cancelEngineDownload,
   /** Start the engine now and say whether it runs ("Try again" in Settings). Rejects with the reason it cannot start. */
   checkEngine: (id: string) => req<{ id: string; ok: boolean; product?: string }>("POST", `/api/v1/engines/${encodeURIComponent(id)}/check`),
   /** Move the shared profile to another engine: cookies are carried across, site storage is not. */
-  switchEngine: (to: string, migrate = true) => req<SwitchResult>("POST", "/api/v1/engines/switch", { to, migrate }),
+  switchEngine: (to: string, migrate = true) => req<SwitchResult>("POST", "/api/v1/engines/switch", { engine: to, copyCookies: migrate }),
 };
 
 export type Api = typeof api;
