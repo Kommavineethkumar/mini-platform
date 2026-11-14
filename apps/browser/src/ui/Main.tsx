@@ -12,7 +12,7 @@ import { openAction } from "../agent";
 import { MiniApiError } from "@mini/sdk";
 import { isVisible, iframeRect, mini, onSidebar, onSlot, onViewParams, sidebarGuess, standalone, viewParams } from "../mini";
 import { acceptEngine, cover, control, declineEngine, engineInfoOfTab, fetchArticle, findIn, frameRef, iframeSrc, inspectTab, inspectedTabs, owners, mode, onFrameLoad, pages, navigate, retryPage, scheduleBounds, setContainer, setZoom, sleepTab, startPageEffects, takePage, useBuiltIn, visible } from "../pages";
-import { badgeFor, shortName, siteOf } from "../engines/model";
+import { badgeFor, shortName, siteOf, usable } from "../engines/model";
 import { automationOf, engineById, engines as engineList, engineBusy } from "../engines/registry";
 import { reportsUnsupported } from "../core/automation";
 import { accessRequests } from "../access";
@@ -35,7 +35,7 @@ import { TabStrip } from "./TabStrip";
 import { EngineItems, EngineProgress } from "./EngineControl";
 import { PageActions } from "./PageActions";
 import { PageContextMenu, type PageMenu } from "./PageContextMenu";
-import { pendingSwitches, startPendingSwitches } from "../engines/switch";
+import { pendingSwitches, requestEngine, startPendingSwitches } from "../engines/switch";
 import { focusSurface } from "../engines/offscreen";
 import { inspectShortcut } from "../engines/input";
 import { handleViewParams } from "../viewHandoff";
@@ -425,9 +425,22 @@ export function Main() {
         </div>
       </div>
 
-      {mode.value === "iframe" && web && !standalone && !offscreenTab && (
-        <div class="br-note"><Icon name="info" size={13} />Preview mode: pages open in a frame. Some sites refuse to be embedded, and the page can't be read or searched. The Mini desktop app shows them natively.</div>
-      )}
+      {mode.value === "iframe" && web && !standalone && !offscreenTab && (() => {
+        const alt = engineList.value.find((e) => e.available && !e.builtIn);
+        return (
+          <div class="br-note">
+            <Icon name="info" size={13} />
+            <span style={{ flex: 1 }}>
+              Preview mode: pages open in a frame. Some sites refuse to be embedded, and the page can't be read or searched.{alt ? ` Switch to ${shortName(alt)} for full browsing here.` : " The Mini desktop app shows them natively."}
+            </span>
+            {alt && tab && (!tab.agent || tab.control === "person") && (
+              <Button size="sm" kind="ghost" onClick={() => void requestEngine(tab.id, alt.id).catch((e) => quietToast((e as Error).message))}>
+                {usable(alt) ? `Switch to ${shortName(alt)}` : `Download ${shortName(alt)}`}
+              </Button>
+            )}
+          </div>
+        );
+      })()}
       {mode.value === "iframe" && web && standalone && (
         <div class="br-note"><Icon name="info" size={13} />Dev preview: some sites block embedding in a frame.</div>
       )}

@@ -15,6 +15,8 @@ export interface InitInfo {
   context: Context;
   theme: Theme;
   settings: Record<string, unknown>;
+  /** True inside a native Mini desktop window; false when the shell runs in an external browser. */
+  desktop?: boolean;
 }
 
 export const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
@@ -40,6 +42,7 @@ export function parseInit(m: Envelope): { ok: true; init: InitInfo } | { ok: fal
   if (m.theme !== "light" && m.theme !== "dark") return bad('init.theme must be "light" or "dark"');
   const settings = m.settings === undefined ? {} : m.settings;
   if (!isRecord(settings)) return bad("init.settings must be an object");
+  if (m.desktop !== undefined && typeof m.desktop !== "boolean") return bad("init.desktop must be a boolean");
   return {
     ok: true,
     init: {
@@ -50,6 +53,7 @@ export function parseInit(m: Envelope): { ok: true; init: InitInfo } | { ok: fal
       context: m.context as unknown as Context,
       theme: m.theme,
       settings,
+      ...(m.desktop !== undefined ? { desktop: m.desktop } : {}),
     },
   };
 }

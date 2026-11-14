@@ -37,4 +37,12 @@ describe("message validation", () => {
     const r = parseInit(rest as any);
     expect(r.ok && r.init.settings).toEqual({});
   });
+  it("preserves optional boolean init.desktop and rejects non-boolean values", () => {
+    const desk = parseInit({ ...good, desktop: true } as any);
+    const web = parseInit({ ...good, desktop: false } as any);
+    const bad = parseInit({ ...good, desktop: "yes" } as any);
+    expect(desk.ok && desk.init.desktop).toBe(true);
+    expect(web.ok && web.init.desktop).toBe(false);
+    expect(bad.ok).toBe(false);
+  });
 });

@@ -18,9 +18,11 @@ const wv = {
   onEvent: vi.fn((fn: any) => { evHandler = fn; return () => {}; }),
 };
 
+let desktopShell: boolean | null = null;
 vi.mock("./webview", () => ({ wv }));
 vi.mock("./mini", () => ({
   standalone: false,
+  isDesktopShell: () => desktopShell,
   isVisible: () => true,
   iframeRect: async () => ({ x: 100, y: 50, w: 900, h: 700 }),
   refreshRect: async () => ({ x: 100, y: 50, w: 900, h: 700 }),
@@ -62,7 +64,7 @@ let stop: (() => void)[] = [];
 beforeEach(async () => {
   stop.forEach((s) => s()); stop = [];
   await new Promise((r) => setTimeout(r, 120)); // let page creations of the last test finish (ownership wait) before resetting
-  store.clear(); n = 0; evHandler = null;
+  store.clear(); n = 0; evHandler = null; desktopShell = null;
   Object.values(wv).forEach((f) => (f as any).mockClear?.());
   wv.create.mockImplementation(async () => ({ id: `wv${++n}` }));
   wv.eval.mockImplementation(async () => ({}));
@@ -601,4 +603,56 @@ it("does not persist destination engine when loadError is queued during hide/mut
   expect(wv.close).not.toHaveBeenCalledWith(old);
   expect(P.pages.value.a).toMatchObject({ wvId: old, engine: "system", failed: undefined });
   expect(tab("a").engine).toBe("system");
+});
+
+describe("external browser opened against mini-desktop port", () => {
+  it("uses local iframes for Built-in instead of invisible native desktop views, while Chromium streams offscreen and switches cleanly", async () => {
+    desktopShell = false; // Chrome / Safari / iPhone / Android opening mini-desktop's port (hostRole() is still "desktop")
+    useEngines("system");
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(P.iframeSrc.value.a).toBe("https://a.example/"));
+    expect(P.mode.value).toBe("iframe");
+    expect(wv.create).not.toHaveBeenCalled();
+
+    // Switching the tab to Chromium opens an offscreen page without flipping mode to native
+    wv.create.mockResolvedValueOnce({ id: "cr_ext", loading: false, kind: "offscreen", engine: chr.id });
+    await P.reopenTab("a", { engine: chr.id });
+    expect(P.mode.value).toBe("iframe");
+    expect(P.iframeSrc.value.a).toBeUndefined();
+    expect(P.pages.value.a).toMatchObject({ wvId: "cr_ext", adapter: "offscreen", engine: chr.id });
+
+    // Switching back to Built-in closes the offscreen page and restores a local iframe (never calling native wv.create)
+    wv.create.mockClear();
+    await P.reopenTab("a", { engine: "system" });
+    expect(wv.close).toHaveBeenCalledWith("cr_ext");
+    expect(wv.create).not.toHaveBeenCalled();
+    expect(P.mode.value).toBe("iframe");
+    expect(P.iframeSrc.value.a).toBe("https://a.example/");
+  });
+
+  it("adopts live offscreen Chromium tabs in-place, but replaces desktop native Built-in tabs with a local iframe", async () => {
+    desktopShell = false;
+    useEngines("system");
+    const now = Date.now();
+    store.set("browser.owners", {
+      desk_native: { instance: "desk_pane", at: now, wvId: "wk_1", engine: "system", adapter: "native", loading: false },
+      desk_chr: { instance: "desk_pane", at: now, wvId: "cr_1", engine: chr.id, adapter: "offscreen", loading: false },
+    });
+    await open("desk_native", "https://native.example/", { activate: false });
+    await open("desk_chr", "https://chr.example/", { engine: chr.id });
+
+    // Taking the desktop Built-in tab must NOT call wv.adopt("wk_1") or flip mode to native
+    wv.adopt.mockClear();
+    await P.takePage("desk_native");
+    expect(wv.adopt).not.toHaveBeenCalledWith("wk_1");
+    expect(P.mode.value).toBe("iframe");
+    expect(P.iframeSrc.value.desk_native).toBe("https://native.example/");
+
+    // Taking the desktop Chromium tab adopts cr_1 live in-place
+    wv.adopt.mockResolvedValueOnce({ adopted: true, kind: "offscreen", engine: chr.id, loading: false, muted: false });
+    await P.takePage("desk_chr");
+    expect(wv.adopt).toHaveBeenCalledWith("cr_1");
+    expect(P.mode.value).toBe("iframe");
+    expect(P.pages.value.desk_chr).toMatchObject({ wvId: "cr_1", adapter: "offscreen", engine: chr.id, elsewhere: false });
+  });
 });

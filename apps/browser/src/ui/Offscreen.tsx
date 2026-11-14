@@ -47,7 +47,7 @@ function OffscreenPage({ wvId, tabId, label, shown, interactive, onContextMenu }
     <div class="eng-surface" data-wv={wvId} style={{ display: shown ? "block" : "none" }}>
       {/* The page is a picture here: say what it is, and that the keyboard goes to it once clicked. */}
       <canvas ref={canvas} class="eng-canvas" role="img" aria-label={`Page: ${label}. Click it to type into the page.`} data-testid="page" onContextMenu={contextMenu} />
-      <textarea ref={ta} class="eng-ime" aria-label="Keyboard input for the page" autocomplete="off" autocapitalize="off" spellcheck={false} tabIndex={-1} disabled={!interactive || !shown} />
+      <textarea ref={ta} class="eng-ime" aria-label="Keyboard input for the page" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck={false} tabIndex={-1} disabled={!interactive || !shown} />
     </div>
   );
 }

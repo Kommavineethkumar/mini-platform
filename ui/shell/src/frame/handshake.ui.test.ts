@@ -82,7 +82,7 @@ describe("a pop-out window's app frame", () => {
     hello(win);
     await settle();
     const init = posted.find((p) => p.type === "init");
-    expect(init).toMatchObject({ mini: 1, type: "init", hostUrl: HOST, token: "app-token", app: { id: "dev.test.app", version: "1.0.0" }, view: { id: "main", instance: "pop_win_2", slot: "window" } });
+    expect(init).toMatchObject({ mini: 1, type: "init", desktop: true, hostUrl: HOST, token: "app-token", app: { id: "dev.test.app", version: "1.0.0" }, view: { id: "main", instance: "pop_win_2", slot: "window" } });
     expect(posted.map((p) => p.type)).toEqual(expect.arrayContaining(["init", "visibility", "lifecycle", "motion", "sidebar"]));
     expect(m.bridge.frameById("pop_win_2")!.ready).toBe(true);
   });

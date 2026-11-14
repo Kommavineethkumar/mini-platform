@@ -42,16 +42,20 @@ export const mini: Mini = top && !(devHost && devToken)
   : sdkMini;
 
 let hostToken = devToken ?? "standalone-dev-token";
+/** True when framed inside a native Mini desktop window, false in an external browser or standalone tab, null when unknown. */
+let shellDesktop: boolean | null = top ? false : null;
+export const isDesktopShell = (): boolean | null => shellDesktop;
+
 /** Handshake with the shell (or set up the standalone preview). Safe to call repeatedly. */
 export function ready(): Promise<InitInfo> {
-  if (!top) return mini.ready().then((i) => { hostToken = i.token; return i; });
+  if (!top) return mini.ready().then((i) => { hostToken = i.token; if (typeof i.desktop === "boolean") shellDesktop = i.desktop; return i; });
   const dark = query.get("theme") ? query.get("theme") === "dark" : !!matchMedia?.("(prefers-color-scheme: dark)").matches;
   return mini.ready({
     standalone: {
       hostUrl: devHost ?? "http://standalone.invalid", token: devToken ?? "standalone-dev-token",
       app: { id: "dev.mini.browser", version: "dev" },
       view: { id: query.get("view") ?? "main", instance: query.get("instance") ?? "standalone", slot: (query.get("slot") as Slot) ?? "pane" },
-      context: { workspace: "local:standalone" }, theme: dark ? "dark" : "light",
+      context: { workspace: "local:standalone" }, theme: dark ? "dark" : "light", desktop: false,
     },
   });
 }
@@ -72,9 +76,10 @@ const slotListeners = new Set<(slot: string) => void>();
 export const onSlot = (fn: (slot: string) => void) => { slotListeners.add(fn); return () => { slotListeners.delete(fn); }; };
 if (!top && typeof window !== "undefined") {
   window.addEventListener("message", (e: MessageEvent) => {
-    const d = e.data as { mini?: number; type?: string; slot?: string; token?: string } | null;
+    const d = e.data as { mini?: number; type?: string; slot?: string; token?: string; desktop?: unknown } | null;
     if (e.source !== window.parent || !d || d.mini !== 1) return;
-    if (d.type === "slot" && typeof d.slot === "string") { lastRect = null; slotListeners.forEach((f) => f(d.slot!)); }
+    if (d.type === "init" && typeof d.desktop === "boolean") shellDesktop = d.desktop;
+    else if (d.type === "slot" && typeof d.slot === "string") { lastRect = null; slotListeners.forEach((f) => f(d.slot!)); }
     else if (d.type === "token" && typeof d.token === "string") hostToken = d.token;
   });
 }

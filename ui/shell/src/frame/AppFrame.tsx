@@ -10,7 +10,7 @@ import type { ViewItem } from "../state/layout";
 import { contexts, dragging, finishTabDrag, focusView, islands, openView, resolvedTheme, sidebarMode, sidebarShown, sidebarSheet, sidebarWidth, layout, titles, toast } from "../state/store";
 import { engineAction } from "../state/engineActions";
 import { setTabDrag, tabDrag } from "../state/tabDrag";
-import { occlude } from "../state/occlusion";
+import { isDesktop, occlude } from "../state/occlusion";
 import { act as actOnSuggestion, dashboardWatching, postToDashboard, refreshSuggestions, suggestFromApp } from "../state/suggestions";
 import { DASHBOARD_APP } from "../state/widgets";
 import { audienceContext } from "../state/audience";
@@ -156,7 +156,7 @@ export function AppFrame({ item, app, hidden, slotOverride, layered, surface }: 
           try {
             const [token, settings] = await Promise.all([tokenP, api.settings(a.id).catch(() => ({}))]);
             post(reg.ctx, {
-              type: "init", hostUrl: hostUrl(), token, app: { id: a.id, version: a.version },
+              type: "init", hostUrl: hostUrl(), token, app: { id: a.id, version: a.version }, desktop: isDesktop(),
               view: { id: view.id, instance: it.id, slot: (slotSent.current = slotFor(it.slot, slotOverride)), params: live.current.item.params },
               context: contexts.value?.active ?? { workspace: "" }, theme: resolvedTheme.value, settings, ...(msg.id ? { re: msg.id } : {}),
             });

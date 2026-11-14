@@ -9,8 +9,10 @@ beforeEach(() => localStorage.clear());
 describe("standalone preview on the SDK", () => {
   it("is standalone when the page is not framed and ready() resolves without a shell", async () => {
     expect(M.standalone).toBe(true);
+    expect(M.isDesktopShell()).toBe(false);
     const init = await M.ready();
     expect(init.app.id).toBe("dev.mini.browser");
+    expect(M.isDesktopShell()).toBe(false);
     expect(M.viewInstance()).toBe("standalone");
     expect(M.viewId()).toBe("main");
     expect(await M.iframeRect()).toBeNull();

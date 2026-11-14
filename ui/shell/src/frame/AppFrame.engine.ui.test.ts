@@ -36,7 +36,7 @@ it("sends initial sidebar visibility and the latest params after an asynchronous
   const latest = { ...item, params: { tabId: "tab", adoptFrom: "a", moveTab: true } };
   await act(async () => render(h(AppFrame, { item: latest, app }), root));
   await act(async () => { finish({}); await Promise.resolve(); });
-  expect(post).toHaveBeenCalledWith(expect.objectContaining({ type: "init", view: expect.objectContaining({ params: latest.params }) }), "*");
+  expect(post).toHaveBeenCalledWith(expect.objectContaining({ type: "init", desktop: false, view: expect.objectContaining({ params: latest.params }) }), "*");
   expect(post).toHaveBeenCalledWith(expect.objectContaining({ type: "sidebar", visible: false }), "*");
 });
 it("brokers engine requests using the registered caller and returns correlated errors", async () => {

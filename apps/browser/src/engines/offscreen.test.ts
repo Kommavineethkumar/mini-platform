@@ -309,3 +309,162 @@ describe("native Chromium input regressions", () => {
     vi.unstubAllGlobals();
   });
 });
+
+function touchEv(type: string, touches: Array<{ identifier?: number; clientX: number; clientY: number }>, changedTouches = touches) {
+  const e = new Event(type, { bubbles: true, cancelable: true }) as any;
+  e.touches = touches;
+  e.changedTouches = changedTouches;
+  return e as Event;
+}
+
+describe("mobile touch gestures and soft keyboards", () => {
+  const ack = vi.fn(async () => ({}));
+  const input = vi.fn(async (_id: string, _events: unknown[]) => ({}));
+  const decode = vi.fn(async () => ({ close: vi.fn() }));
+  let c: ReturnType<typeof fakeCanvas>;
+  let ta: HTMLTextAreaElement;
+  let off: () => void;
+  const sent = () => input.mock.calls.flatMap((call) => call[1] as any[]);
+
+  beforeEach(async () => {
+    input.mockClear();
+    O.closeSurface("wv1");
+    const s = O.openSurface("wv1", "tab1", { ack, input, decode });
+    c = fakeCanvas();
+    ta = document.createElement("textarea");
+    document.body.append(ta);
+    O.attachCanvas("wv1", c.el);
+    O.onFrame(frame(1)); // 800x500 CSS viewport at left=100, top=50
+    await tick();
+    off = O.bindInput(s, c.el, ta).unbind;
+  });
+
+  it("turns a single-finger tap into move+down+up, focuses the textarea, supports double-tap, and suppresses synthesized mouse events", async () => {
+    c.el.dispatchEvent(touchEv("touchstart", [{ clientX: 300, clientY: 150 }]));
+    c.el.dispatchEvent(touchEv("touchend", [], [{ clientX: 300, clientY: 150 }]));
+    // Compatibility mouse events a mobile browser might synthesize right after touch
+    c.el.dispatchEvent(new MouseEvent("mousedown", { clientX: 300, clientY: 150, button: 0, buttons: 1, bubbles: true }));
+    c.el.dispatchEvent(new MouseEvent("mouseup", { clientX: 300, clientY: 150, button: 0, buttons: 0, bubbles: true }));
+    await tick(); await tick();
+    expect(sent().map((e) => [e.type, e.action, e.x, e.y, e.clickCount])).toEqual([
+      ["mouse", "move", 200, 100, 0],
+      ["mouse", "down", 200, 100, 1],
+      ["mouse", "up", 200, 100, 1],
+    ]);
+    expect(document.activeElement).toBe(ta);
+    expect(ta.style.left).toBe("200px");
+    expect(ta.style.top).toBe("100px");
+
+    // Immediate second tap at the same spot sends clickCount: 2
+    input.mockClear();
+    c.el.dispatchEvent(touchEv("touchstart", [{ clientX: 302, clientY: 151 }]));
+    c.el.dispatchEvent(touchEv("touchend", [], [{ clientX: 302, clientY: 151 }]));
+    await tick(); await tick();
+    expect(sent().filter((e) => e.action === "down")[0]?.clickCount).toBe(2);
+    off(); ta.remove();
+  });
+
+  it("translates single-finger drag into wheel scroll with inertial momentum, and catching the coast stops it without clicking", async () => {
+    vi.useFakeTimers();
+    try {
+      let now = 1000;
+      vi.spyOn(performance, "now").mockImplementation(() => now);
+      c.el.dispatchEvent(touchEv("touchstart", [{ clientX: 300, clientY: 300 }]));
+      now += 16;
+      c.el.dispatchEvent(touchEv("touchmove", [{ clientX: 300, clientY: 260 }])); // drag finger up 40px -> scroll down +40px
+      now += 16;
+      c.el.dispatchEvent(touchEv("touchmove", [{ clientX: 300, clientY: 200 }])); // drag finger up 60px -> scroll down +60px (vy = +3.75 px/ms)
+      await vi.advanceTimersByTimeAsync(10);
+      const dragTotal = sent().reduce((acc, e) => acc + (e.type === "wheel" ? e.deltaY : 0), 0);
+      expect(dragTotal).toBe(100);
+      expect(sent().every((e) => e.type === "wheel" && e.x === 200 && e.y === 250)).toBe(true);
+
+      input.mockClear();
+      now += 8;
+      c.el.dispatchEvent(touchEv("touchend", [], [{ clientX: 300, clientY: 200 }]));
+      await vi.advanceTimersByTimeAsync(64);
+      const coastEvents = sent().filter((e) => e.type === "wheel");
+      expect(coastEvents.length).toBeGreaterThan(0);
+      expect(coastEvents[0]!.deltaY).toBeGreaterThan(0);
+
+      // Touching while coasting stops momentum and releasing immediately does NOT fire a tap click
+      input.mockClear();
+      c.el.dispatchEvent(touchEv("touchstart", [{ clientX: 300, clientY: 200 }]));
+      c.el.dispatchEvent(touchEv("touchend", [], [{ clientX: 300, clientY: 200 }]));
+      await vi.advanceTimersByTimeAsync(64);
+      expect(sent()).toEqual([]);
+    } finally {
+      off(); ta.remove();
+      vi.restoreAllMocks();
+      vi.useRealTimers();
+    }
+  });
+
+  it("dispatches contextmenu on a 500ms stationary touch hold and cancels it when panning", async () => {
+    vi.useFakeTimers();
+    try {
+      const menus: Array<{ x: number; y: number }> = [];
+      c.el.addEventListener("contextmenu", (e) => menus.push({ x: (e as MouseEvent).clientX, y: (e as MouseEvent).clientY }));
+
+      // Stationary hold -> opens contextmenu and suppresses tap on touchend
+      c.el.dispatchEvent(touchEv("touchstart", [{ clientX: 250, clientY: 180 }]));
+      await vi.advanceTimersByTimeAsync(510);
+      expect(menus).toEqual([{ x: 250, y: 180 }]);
+      c.el.dispatchEvent(touchEv("touchend", [], [{ clientX: 250, clientY: 180 }]));
+      await vi.advanceTimersByTimeAsync(20);
+      expect(sent()).toEqual([]);
+
+      // Panning before 500ms cancels long-press
+      menus.length = 0;
+      c.el.dispatchEvent(touchEv("touchstart", [{ clientX: 250, clientY: 180 }]));
+      await vi.advanceTimersByTimeAsync(200);
+      c.el.dispatchEvent(touchEv("touchmove", [{ clientX: 250, clientY: 140 }]));
+      await vi.advanceTimersByTimeAsync(400);
+      expect(menus).toEqual([]);
+      c.el.dispatchEvent(touchEv("touchend", [], [{ clientX: 250, clientY: 140 }]));
+    } finally {
+      off(); ta.remove();
+      vi.useRealTimers();
+    }
+  });
+
+  it("forwards mobile soft-keyboard beforeinput/input (keyCode 229) for text, Return, and Backspace without duplicating", async () => {
+    const softBefore = (inputType: string, data: string | null = null) => {
+      const e = new Event("beforeinput", { bubbles: true, cancelable: true }) as any;
+      e.inputType = inputType; e.data = data; e.isComposing = false;
+      ta.dispatchEvent(e);
+      return e;
+    };
+    const softInput = (inputType: string, data: string | null = null) => {
+      const e = new Event("input", { bubbles: true }) as any;
+      e.inputType = inputType; e.data = data; e.isComposing = false;
+      ta.dispatchEvent(e);
+    };
+
+    // Android/iOS soft key: keydown 229 -> beforeinput insertText -> input insertText (must send once!)
+    ta.dispatchEvent(new KeyboardEvent("keydown", { key: "Unidentified", keyCode: 229, bubbles: true, cancelable: true }));
+    const bi = softBefore("insertText", "hi");
+    ta.value = "hi";
+    softInput("insertText", "hi");
+    expect(bi.defaultPrevented).toBe(true);
+    expect(ta.value).toBe("");
+
+    // Return & Backspace via beforeinput
+    softBefore("insertLineBreak");
+    softBefore("deleteContentBackward");
+
+    // Fallback when a mobile WebView skips beforeinput and only fires input
+    softInput("insertText", "!");
+    await new Promise((r) => setTimeout(r, 20));
+
+    expect(sent()).toEqual([
+      { type: "text", text: "hi" },
+      expect.objectContaining({ type: "key", action: "down", key: "Enter", keyCode: 13, text: "\r" }),
+      expect.objectContaining({ type: "key", action: "up", key: "Enter", keyCode: 13 }),
+      expect.objectContaining({ type: "key", action: "down", key: "Backspace", keyCode: 8 }),
+      expect.objectContaining({ type: "key", action: "up", key: "Backspace", keyCode: 8 }),
+      { type: "text", text: "!" },
+    ]);
+    off(); ta.remove();
+  });
+});

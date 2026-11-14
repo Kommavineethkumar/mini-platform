@@ -17,6 +17,7 @@ import { dropThumbs, maybeCapture } from "./thumbs";
 import { fetchIcon } from "./icons";
 import { dropExpiredPrompts, dropTabPrompts, noteDownload, permitFor, queuePrompt, quietToast, rememberedAnswer } from "./live";
 import { forgetNotes, noteForAgent } from "./agentNotes";
+import * as miniEnv from "./mini";
 import { hostRole, iframeRect, isVisible, mini, refreshRect, standalone, viewInstance } from "./mini";
 import { occlusionHolders } from "./shell";
 import { PageLoads } from "./pageLoads";
@@ -158,13 +159,16 @@ async function applyBounds(fresh = false) {
 
 // ---------------------------------------------------------------- role and ownership
 
+const externalBrowser = () => "isDesktopShell" in miniEnv && typeof miniEnv.isDesktopShell === "function" && miniEnv.isDesktopShell() === false;
+
 let resolving: Promise<void> | null = null;
-/** Settle `mode` from what the host says it is. Leaves it "unknown" when the host did not say (the first create decides). */
+/** Settle `mode` from what the host and enclosing shell window support. Leaves it "unknown" when neither said (the first create decides). */
 export function resolveMode(): Promise<void> {
   if (mode.value !== "unknown") return Promise.resolve();
+  if (externalBrowser()) { mode.value = "iframe"; return Promise.resolve(); }
   resolving ??= hostRole().then((role) => {
     if (mode.value !== "unknown") return;
-    if (role === "desktop") mode.value = "native";
+    if (role === "desktop" && !externalBrowser()) mode.value = "native";
     else if (role) mode.value = "iframe";
   }).finally(() => { resolving = null; });
   return resolving;
@@ -347,25 +351,28 @@ async function adoptPage(tabId: string) {
   if (held(tabId)) return;
   pendingCreates++;
   try {
+    if (mode.value === "unknown") await resolveMode();
     const owner = (await readOwners())[tabId];
+    const canAdoptHere = mode.value !== "iframe" || owner?.adapter === "offscreen";
     let adopted: Awaited<ReturnType<typeof wv.adopt>> | undefined;
-    if (owner?.wvId) {
+    if (owner?.wvId && canAdoptHere) {
       wv.onEvent(onEvent);
       try { adopted = await wv.adopt(owner.wvId); } catch { /* older/cross-window hosts need a replacement */ }
     }
-    const samePage = adopted?.adopted === true && !!owner?.wvId;
+    const adoptedKind = adopted?.kind === "offscreen" || adopted?.kind === "native" ? adopted.kind : owner?.adapter;
+    const samePage = adopted?.adopted === true && !!owner?.wvId && (mode.value !== "iframe" || adoptedKind === "offscreen");
     await serial(async () => {
       const o = claim(await readOwners(), tabId, viewInstance(), Date.now());
       o[tabId] = { ...o[tabId], wvId: samePage ? owner!.wvId : undefined, transferring: !samePage };
       await mini.kv.set(KV.owners, o); owners.value = o; ownersChannel?.postMessage(null);
     });
-    if (adopted?.adopted && owner?.wvId) {
+    if (samePage && owner?.wvId) {
       const id = owner.wvId;
       wvToTab.set(id, tabId);
-      const adapter = adopted.kind === "offscreen" || adopted.kind === "native" ? adopted.kind : owner.adapter;
-      setPage(tabId, { wvId: id, engine: adopted.engine ?? owner.engine, adapter, loading: adopted.loading ?? owner.loading ?? false, elsewhere: false, failed: undefined });
-      if (adapter === "offscreen") { openSurface(id, tabId); startFrames(); } else mode.value = "native";
-      const muted = t.muted ?? adopted.muted ?? false;
+      const adapter = adoptedKind;
+      setPage(tabId, { wvId: id, engine: adopted?.engine ?? owner.engine, adapter, loading: adopted?.loading ?? owner.loading ?? false, elsewhere: false, failed: undefined });
+      if (adapter === "offscreen") { openSurface(id, tabId); startFrames(); } else if (!externalBrowser() && mode.value !== "iframe") mode.value = "native";
+      const muted = t.muted ?? adopted?.muted ?? false;
       await setTabMuted(tabId, muted);
       for (const event of earlyEvents.get(id) ?? []) onEvent(event);
       earlyEvents.delete(id);
@@ -494,7 +501,7 @@ async function createNative(tab: Tab, target: Target = targetFor(tab), replacing
     const { [tab.id]: _src, ...src } = iframeSrc.value; iframeSrc.value = src;
     // The host may say how it made the page; believe it over our guess.
     const offscreen = made.kind === "offscreen" || made.offscreen === true || (made.kind !== "native" && off);
-    if (!offscreen) mode.value = "native";
+    if (!offscreen && !externalBrowser() && mode.value !== "iframe") mode.value = "native";
     wvToTab.set(id, tab.id);
     sentBounds.set(id, boundsKey(b, offscreen ? dpr() : undefined));
     setPage(tab.id, { wvId: id, loading: made.loading ?? true, canBack: made.canGoBack, canForward: made.canGoForward, elsewhere: false, askEngine: undefined, loadStart: Date.now(), failed: undefined, failedEngine: undefined, starting: undefined, adapter: offscreen ? "offscreen" : "native", engine: made.engine ?? target.id });
@@ -842,6 +849,14 @@ async function replacePage(tabId: string, opts: { engine?: string | null }) {
       const mergedEngine = opts.engine !== undefined ? opts.engine : inflight.nextEngineOpt;
       const destination = { ...tab, ...(mergedEngine !== undefined ? { engine: mergedEngine } : {}) };
       const target = targetFor(destination);
+      if (mode.value === "unknown") await resolveMode();
+      if (target.kind === "native" && mode.value === "iframe") {
+        if (mergedEngine !== undefined) await dispatch({ type: "update", id: tabId, patch: { engine: mergedEngine } });
+        iframeSrc.value = { ...iframeSrc.value, [tabId]: destination.url };
+        setPage(tabId, { wvId: undefined, engine: target.id, adapter: undefined, loading: true, loadStart: Date.now(), failed: undefined, failedEngine: undefined, starting: undefined, elsewhere: false });
+        await publishOwner(tabId);
+        return;
+      }
       const fromEngine = inflight.prevOwner?.engine ?? currentEngine.value;
       if (!tab.private && fromEngine && target.id && fromEngine !== target.id) {
         await wv.syncCookies(fromEngine, target.id, tab.agent ? "agent" : "personal").catch(() => {});
@@ -865,10 +880,23 @@ async function replacePage(tabId: string, opts: { engine?: string | null }) {
   }
   const tab = tabs.value.tabs.find((t) => t.id === tabId);
   if (!tab) return;
+  if (mode.value === "unknown") await resolveMode();
   const original = pages.value[tabId];
   const destination = { ...tab, ...(opts.engine !== undefined ? { engine: opts.engine } : {}) };
   const target = targetFor(destination);
   if (original?.wvId && !tab.sleeping && !tab.snoozedUntil) {
+    if (target.kind === "native" && mode.value === "iframe") {
+      const oldId = original.wvId;
+      wvToTab.delete(oldId); forgetPageAudio(oldId); sentBounds.delete(oldId); sentVis.delete(oldId); closeSurface(oldId);
+      await wv.close(oldId).catch(() => {});
+      dropTabPrompts(tabId);
+      for (const hook of closedHooks) { try { hook(tabId, oldId); } catch { /* cleanup */ } }
+      if (opts.engine !== undefined) await dispatch({ type: "update", id: tabId, patch: { engine: opts.engine } });
+      iframeSrc.value = { ...iframeSrc.value, [tabId]: destination.url };
+      setPage(tabId, { wvId: undefined, engine: target.id, adapter: undefined, loading: true, loadStart: Date.now(), failed: undefined, failedEngine: undefined, starting: undefined });
+      await publishOwner(tabId);
+      return;
+    }
     const scroll = await readScroll(tabId);
     const fromEngine = original.engine ?? currentEngine.value;
     try {
