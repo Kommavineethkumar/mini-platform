@@ -187,6 +187,78 @@ function acquire(tabId: string): Promise<boolean> {
   });
 }
 
+type PendingCommit =
+  | {
+      kind: "switch";
+      destWvId: string;
+      replacing: PageInfo;
+      nextEngineOpt: string | null | undefined;
+      targetInfo: Target["info"];
+      timer: ReturnType<typeof setTimeout>;
+    }
+  | {
+      kind: "transfer";
+      destWvId: string;
+      prevOwner: Owners[string] | undefined;
+      timer: ReturnType<typeof setTimeout>;
+    };
+const pendingCommits = new Map<string, PendingCommit>();
+const pendingTransferOwners = new Map<string, Owners[string] | undefined>();
+
+function commitPending(tabId: string) {
+  const p = pendingCommits.get(tabId);
+  if (!p) return;
+  pendingCommits.delete(tabId);
+  clearTimeout(p.timer);
+  if (p.kind === "switch") {
+    const oldId = p.replacing.wvId;
+    if (oldId) {
+      wvToTab.delete(oldId); forgetPageAudio(oldId); sentBounds.delete(oldId); sentVis.delete(oldId); closeSurface(oldId);
+      void wv.close(oldId).catch(() => {});
+      dropTabPrompts(tabId);
+      for (const hook of closedHooks) { try { hook(tabId, oldId); } catch { /* cleanup */ } }
+    }
+    if (p.nextEngineOpt !== undefined) void dispatch({ type: "update", id: tabId, patch: { engine: p.nextEngineOpt } });
+  }
+  void publishOwner(tabId).catch(() => {});
+}
+
+function rollbackPending(tabId: string, reason: string, alreadyClosed = false) {
+  const p = pendingCommits.get(tabId);
+  if (!p) return;
+  pendingCommits.delete(tabId);
+  clearTimeout(p.timer);
+  const destId = p.destWvId;
+  wvToTab.delete(destId); forgetPageAudio(destId); sentBounds.delete(destId); sentVis.delete(destId); closeSurface(destId);
+  loads.drop(tabId); scrollRestore.delete(tabId);
+  if (!alreadyClosed) void wv.close(destId).catch(() => {});
+  if (p.kind === "switch") {
+    const oldId = p.replacing.wvId!;
+    wvToTab.set(oldId, tabId);
+    sentVis.delete(oldId);
+    pages.value = { ...pages.value, [tabId]: { ...p.replacing, failed: undefined, failedEngine: undefined, starting: undefined } };
+    scheduleSync(); scheduleBounds();
+    void publishOwner(tabId).catch(() => {});
+    quietToast(engineFailureText(new Error(reason), p.targetInfo), {
+      label: "Retry",
+      run: () => { void reopenTab(tabId, p.nextEngineOpt !== undefined ? { engine: p.nextEngineOpt } : {}); },
+    });
+    return;
+  }
+  const { wvId: _w, ...rest } = pages.value[tabId] ?? { loading: false };
+  pages.value = { ...pages.value, [tabId]: { ...rest, loading: false, elsewhere: !!p.prevOwner, failed: reason } };
+  void serial(async () => {
+    const o = await readOwners();
+    if (o[tabId]?.instance === viewInstance()) {
+      if (p.prevOwner) o[tabId] = { ...p.prevOwner, at: Date.now() };
+      else delete o[tabId];
+      owners.value = o;
+      await mini.kv.set(KV.owners, o).catch(() => {});
+      ownersChannel?.postMessage(null);
+    }
+  });
+}
+
 /** Keep this view's claims fresh, give up pages another view took over, and retry the active tab once its holder is gone. */
 export async function ownershipBeat() {
   const me = viewInstance();
@@ -199,8 +271,13 @@ export async function ownershipBeat() {
     else { await closePage(id, { keepClaim: true }); setPage(id, { elsewhere: true }); }
   }
   const still = heldTabs();
-  const next = heartbeat(await readOwners(), [...new Set([...still, ...taking.keys()])], me, now, new Set(tabs.value.tabs.map((t) => t.id)));
-  for (const id of still) if (next[id]?.instance === me) next[id] = { ...next[id], ...ownerSummary(id) };
+  const next = heartbeat(await readOwners(), [...new Set([...still, ...taking.keys(), ...pendingCommits.keys()])], me, now, new Set(tabs.value.tabs.map((t) => t.id)));
+  for (const id of still) {
+    if (next[id]?.instance === me && !pendingCommits.has(id)) next[id] = { ...next[id], ...ownerSummary(id) };
+  }
+  for (const [id, p] of pendingCommits) {
+    if (p.kind === "transfer" && next[id]?.instance === me) next[id] = { ...next[id], transferring: true, wvId: undefined };
+  }
   owners.value = next;
   await mini.kv.set(KV.owners, next).catch(() => {});
   const act = activeTab.value;
@@ -210,7 +287,9 @@ export async function ownershipBeat() {
 /** The person (or an agent action) wants this tab's page in this view: take it from the view that has it. */
 const ownerSummary = (id: string) => ({ transferring: undefined, wvId: pages.value[id]?.wvId, engine: pages.value[id]?.engine, adapter: pages.value[id]?.adapter, loading: pages.value[id]?.loading ?? false, audible: audible.value.has(id) });
 async function publishOwner(tabId: string) {
+  if (pendingCommits.has(tabId)) return;
   await serial(async () => {
+    if (pendingCommits.has(tabId)) return;
     const o = await readOwners();
     if (o[tabId]?.instance !== viewInstance()) return;
     o[tabId] = { ...o[tabId], ...ownerSummary(tabId), at: Date.now() };
@@ -268,9 +347,12 @@ async function adoptPage(tabId: string) {
       earlyEvents.delete(id);
       await applyBounds(); scheduleSync(); await publishOwner(tabId); return;
     }
+    pendingTransferOwners.set(tabId, owner);
     setPage(tabId, { elsewhere: false });
     try { await ensurePage(t); } finally {
-      if (held(tabId)) await publishOwner(tabId);
+      pendingTransferOwners.delete(tabId);
+      if (pendingCommits.has(tabId)) { /* wait for async initial navigation commit/rollback */ }
+      else if (held(tabId)) await publishOwner(tabId);
       else await serial(async () => {
         const o = await readOwners();
         if (o[tabId]?.instance !== viewInstance()) return;
@@ -324,7 +406,7 @@ export function ensurePage(tab: Tab): Promise<void> {
 
 const GRANT_HINT = "Mini hasn't allowed the Browser to show web pages. Open Settings, then Apps, then Browser, and allow “Show web pages”.";
 
-async function createNative(tab: Tab, target: Target = targetFor(tab), replacing?: PageInfo): Promise<boolean> {
+async function createNative(tab: Tab, target: Target = targetFor(tab), replacing?: PageInfo, optsEngine?: string | null): Promise<boolean> {
   const epoch = pageEpoch.get(tab.id) ?? 0;
   const off = target.kind === "offscreen";
   let b = off ? (measureBox() ?? lastLocal) : ((await measure()) ?? lastBounds);
@@ -342,19 +424,39 @@ async function createNative(tab: Tab, target: Target = targetFor(tab), replacing
     }
     const owner = (await readOwners())[tab.id];
     if (owner && owner.instance !== viewInstance()) { await wv.close(id).catch(() => {}); if (replacing) detachPage(tab.id); return false; }
+    const early = earlyEvents.get(id) ?? [];
     if (replacing?.wvId || owner?.transferring) {
       await Promise.resolve(); // include queued native load errors without timer/fake-timer hazards
-      const failure = earlyEvents.get(id)?.find((e) => e.event === "loadError" || e.kind === "loadError" || e.error);
+      const freshEarly = earlyEvents.get(id) ?? early;
+      const failure = freshEarly.find((e) => e.event === "loadError" || e.kind === "loadError" || e.error);
       if (made.navigationError?.trim() || failure) {
         await wv.close(id).catch(() => {});
         throw new Error(made.navigationError || failure?.error || failure?.message || "The destination page could not load.");
       }
     }
+    const postMicroEarly = earlyEvents.get(id) ?? [];
+    const settledAlready =
+      made.loading !== true ||
+      postMicroEarly.some((e) => e.event === "loaded" || e.event === "navigated" || (e.event === "loading" && e.loading === false));
+    const deferCommit = !settledAlready && (!!replacing?.wvId || !!owner?.transferring);
     if (replacing?.wvId) {
-      wvToTab.delete(replacing.wvId); forgetPageAudio(replacing.wvId); sentBounds.delete(replacing.wvId); sentVis.delete(replacing.wvId); closeSurface(replacing.wvId);
-      await wv.close(replacing.wvId).catch(() => {});
-      dropTabPrompts(tab.id);
-      for (const hook of closedHooks) { try { hook(tab.id, replacing.wvId); } catch { /* cleanup */ } }
+      if (deferCommit) {
+        wvToTab.delete(replacing.wvId);
+        sentVis.set(replacing.wvId, false);
+        await wv.hide(replacing.wvId).catch(() => {});
+        const timer = setTimeout(() => rollbackPending(tab.id, "The destination page timed out while loading."), 30_000);
+        (timer as unknown as { unref?: () => void }).unref?.();
+        pendingCommits.set(tab.id, { kind: "switch", destWvId: id, replacing, nextEngineOpt: optsEngine, targetInfo: target.info, timer });
+      } else {
+        wvToTab.delete(replacing.wvId); forgetPageAudio(replacing.wvId); sentBounds.delete(replacing.wvId); sentVis.delete(replacing.wvId); closeSurface(replacing.wvId);
+        await wv.close(replacing.wvId).catch(() => {});
+        dropTabPrompts(tab.id);
+        for (const hook of closedHooks) { try { hook(tab.id, replacing.wvId); } catch { /* cleanup */ } }
+      }
+    } else if (deferCommit && owner?.transferring) {
+      const timer = setTimeout(() => rollbackPending(tab.id, "The destination page timed out while loading."), 30_000);
+      (timer as unknown as { unref?: () => void }).unref?.();
+      pendingCommits.set(tab.id, { kind: "transfer", destWvId: id, prevOwner: pendingTransferOwners.get(tab.id), timer });
     }
     if (tab.muted !== undefined) await mutePage(id, tab.muted);
     loads.resetHost(tab.id);
@@ -371,7 +473,7 @@ async function createNative(tab: Tab, target: Target = targetFor(tab), replacing
     for (const event of earlyEvents.get(id) ?? []) onEvent(event);
     earlyEvents.delete(id);
     if (made.loading === false && pages.value[tab.id]?.loading === false) restorePageScroll(tab.id);
-    void publishOwner(tab.id).catch(() => {});
+    if (!pendingCommits.has(tab.id)) void publishOwner(tab.id).catch(() => {});
     if (tab.zoom && tab.zoom !== 1) void wv.zoom(id, tab.zoom).catch(() => {});
     scheduleSync();
     return true;
@@ -417,7 +519,17 @@ export async function useBuiltIn(tabId: string) {
 export function retryPage(tabId: string) {
   const t = tabs.value.tabs.find((x) => x.id === tabId);
   if (!t) return Promise.resolve();
+  const hadWv = !!pages.value[tabId]?.wvId;
   setPage(tabId, { failed: undefined, failedEngine: undefined });
+  if (hadWv) {
+    return navigate(tabId, t.url, { record: false }).catch((e) => {
+      setPage(tabId, { loading: false, failed: (e as Error)?.message || "The page could not load." });
+    });
+  }
+  if (iframeSrc.value[tabId]) {
+    const { [tabId]: _old, ...rest } = iframeSrc.value;
+    iframeSrc.value = rest;
+  }
   return ensurePage(t);
 }
 
@@ -434,6 +546,16 @@ export function closePage(tabId: string, opts: { keepClaim?: boolean } = {}): Pr
 async function closeOwnedPage(tabId: string, opts: { keepClaim?: boolean }) {
   pageEpoch.set(tabId, (pageEpoch.get(tabId) ?? 0) + 1);
   inspectedTabs.delete(tabId);
+  const pending = pendingCommits.get(tabId);
+  if (pending) {
+    pendingCommits.delete(tabId);
+    clearTimeout(pending.timer);
+    if (pending.kind === "switch" && pending.replacing.wvId) {
+      const oldId = pending.replacing.wvId;
+      wvToTab.delete(oldId); forgetPageAudio(oldId); sentBounds.delete(oldId); sentVis.delete(oldId); closeSurface(oldId);
+      await wv.close(oldId).catch(() => {});
+    }
+  }
   const info = pages.value[tabId];
   if (info?.wvId) {
     const owner = (await readOwners())[tabId];
@@ -648,6 +770,16 @@ export function reopenTab(tabId: string, opts: { engine?: string | null } = {}):
 }
 async function replacePage(tabId: string, opts: { engine?: string | null }) {
   await creating.get(tabId);
+  const inflightSwitch = pendingCommits.get(tabId);
+  if (inflightSwitch?.kind === "switch") {
+    pendingCommits.delete(tabId);
+    clearTimeout(inflightSwitch.timer);
+    const prevDest = inflightSwitch.destWvId;
+    wvToTab.delete(prevDest); forgetPageAudio(prevDest); sentBounds.delete(prevDest); sentVis.delete(prevDest); closeSurface(prevDest);
+    await wv.close(prevDest).catch(() => {});
+    if (inflightSwitch.replacing.wvId) wvToTab.set(inflightSwitch.replacing.wvId, tabId);
+    pages.value = { ...pages.value, [tabId]: inflightSwitch.replacing };
+  }
   const tab = tabs.value.tabs.find((t) => t.id === tabId);
   if (!tab) return;
   const original = pages.value[tabId];
@@ -660,9 +792,9 @@ async function replacePage(tabId: string, opts: { engine?: string | null }) {
       if (!tab.private && fromEngine && target.id && fromEngine !== target.id) await wv.syncCookies(fromEngine, target.id, tab.agent ? "agent" : "personal").catch(() => {});
       if (pages.value[tabId]?.wvId !== original.wvId) return;
       if (scroll) scrollRestore.set(tabId, scroll);
-      const made = await createNative(destination, target, original);
+      const made = await createNative(destination, target, original, opts.engine);
       if (!made) return;
-      if (opts.engine !== undefined) await dispatch({ type: "update", id: tabId, patch: { engine: opts.engine } });
+      if (opts.engine !== undefined && !pendingCommits.has(tabId)) await dispatch({ type: "update", id: tabId, patch: { engine: opts.engine } });
     } catch (e) {
       scrollRestore.delete(tabId);
       quietToast(engineFailureText(e, target.info), { label: "Retry", run: () => { void reopenTab(tabId, opts); } });
@@ -860,6 +992,16 @@ function onEvent(e: WebviewEvent) {
   if (["navigated", "loaded", "loading", "progress"].includes(e.event) && !loads.accepts(tabId, e.loadVersion)) return;
   const tab = tabs.value.tabs.find((t) => t.id === tabId);
   if (!tab) return;
+  const pending = pendingCommits.get(tabId);
+  if (pending?.destWvId === e.id) {
+    if (e.event === "loadError" || e.event === "closed") {
+      rollbackPending(tabId, e.error || e.message || e.reason || "The destination page could not load.", e.event === "closed");
+      return;
+    }
+    if (e.event === "loaded" || e.event === "navigated" || (e.event === "loading" && e.loading === false)) {
+      commitPending(tabId);
+    }
+  }
   switch (e.event) {
     case "navigated":
       if (e.loading === false) { fire(tabId); setPage(tabId, { loading: false }); }

@@ -8,7 +8,7 @@ import { api } from "../api/client";
 import { CORE } from "../state/layout";
 import { pageIcon, pageTitle } from "../state/pages";
 import { closeThisWindow, desktopWindowId, moveBackToMain, popFrameId, requestWindows, setNativeTitle, windowTitleText } from "../state/popWindows";
-import { appById, hiddenFrames, titles } from "../state/store";
+import { appById, hiddenFrames, popParamsOverride, titles } from "../state/store";
 import { AppFrame } from "./AppFrame";
 import { CorePage } from "./CorePage";
 import { Overlays } from "./Frame";
@@ -24,7 +24,7 @@ export function popParams(search = location.search): unknown {
 export function PopWindow({ appId, viewId }: { appId: string; viewId: string }) {
   const app = appById.value.get(appId);
   const isCore = appId === CORE;
-  const params = popParams();
+  const params = popParamsOverride.value ? popParamsOverride.value.params : popParams();
   const item = { id: popFrameId(appId, viewId, desktopWindowId() ?? new URLSearchParams(location.search).get("window") ?? undefined), appId, viewId, slot: "pane" as const, params };
   const name = isCore ? pageTitle(viewId) : app?.manifest.name ?? appId;
   const live = titles.value[item.id]?.title;

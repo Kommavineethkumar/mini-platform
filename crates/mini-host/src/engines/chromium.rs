@@ -701,16 +701,6 @@ impl Chromium {
         v
     }
 
-    /// An empty old-pane cleanup must not silently succeed after its pages moved to another presenter.
-    pub fn check_close_all(&self, app: &str, instance: Option<&str>) -> MiniResult<()> {
-        let tabs = self.tabs.lock().unwrap();
-        let has_owned = tabs.values().any(|t| t.app_id == app && instance == Some(t.view_instance.as_str()));
-        for t in tabs.values().filter(|t| t.app_id == app && t.adopted) {
-            if instance.is_none() || !has_owned { t.check_instance(instance)?; }
-        }
-        Ok(())
-    }
-
     pub fn owners(&self) -> Vec<String> {
         let mut v: Vec<String> = self.tabs.lock().unwrap().values().map(|t| t.app_id.clone()).collect();
         v.sort();

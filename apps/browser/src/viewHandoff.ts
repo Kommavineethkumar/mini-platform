@@ -3,7 +3,7 @@ import { activate, openTab } from "./tabActions";
 import { refreshTabs, tabs } from "./state";
 import { isWebUrl } from "./core/url";
 import { ownerOf } from "./core/ownership";
-import { openBrowserView } from "./mini";
+import { openBrowserView, viewInstance } from "./mini";
 
 /** Initial and warm deliveries use the same path, including adoption of live pages. */
 export async function handleViewParams(params: Record<string, unknown>) {
@@ -17,6 +17,8 @@ export async function handleViewParams(params: Record<string, unknown>) {
   }
   await activate(tab.id);
   const owner = ownerOf(owners.value, tab.id, Date.now());
-  if (params.moveTab || params.adoptFrom || (owner && params.routedTo === owner) || (!pages.value[tab.id]?.wvId && !owner)) await takePage(tab.id);
-  else if (owner && !pages.value[tab.id]?.wvId) openBrowserView({ view: "main", params: { tabId: tab.id, routedTo: owner }, instance: owner });
+  const me = typeof viewInstance === "function" ? viewInstance() : undefined;
+  const fallback = params.routedFallback === true;
+  if (params.moveTab || params.adoptFrom || (owner && params.routedTo === owner && (owner === me || fallback)) || (!pages.value[tab.id]?.wvId && !owner)) await takePage(tab.id);
+  else if (owner && owner !== me && !pages.value[tab.id]?.wvId && params.routedTo !== owner) openBrowserView({ view: "main", params: { tabId: tab.id, routedTo: owner }, instance: owner });
 }

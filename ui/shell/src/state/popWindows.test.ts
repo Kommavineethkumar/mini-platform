@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { ANSWER_MS, MAX_PARAMS_JSON, openNativeWindow, paramsFit, parsePopBack, parseWindowResult, parseWindows, popFrameId, popUrl, receiveWindowResult, shouldAnswerUi, windowTitleText } from "./popWindows";
+import { ANSWER_MS, MAX_PARAMS_JSON, findPopInstance, openNativeWindow, paramsFit, parsePopBack, parseWindowResult, parseWindows, popFrameId, popUrl, receiveWindowResult, receiveWindows, registerWebPop, shouldAnswerUi, windowTitleText } from "./popWindows";
 
 const timers = () => {
   const fns: (() => void)[] = [];
@@ -13,12 +13,36 @@ describe("window requests", () => {
     const p = openNativeWindow({ appId: "dev.mini.notes", viewId: "main", params: { note: "n1" }, title: "Notes" }, (m) => posted.push(m), ANSWER_MS, t);
     expect(posted).toHaveLength(1);
     expect(posted[0]).toMatchObject({ type: "window.open", appId: "dev.mini.notes", viewId: "main", params: { note: "n1" }, title: "Notes" });
+    expect("newInstance" in posted[0]).toBe(false);
+    expect("instance" in posted[0]).toBe(false);
     const nonce = posted[0].nonce as string;
     expect(nonce).toMatch(/^[A-Za-z0-9_-]{1,64}$/);
     expect(receiveWindowResult({ nonce, ok: true, windowId: "win_2", reused: false })).toBe(true);
     await expect(p).resolves.toEqual({ ok: true, windowId: "win_2", reused: false });
     // an answer is used once
     expect(receiveWindowResult({ nonce, ok: true, windowId: "win_2" })).toBe(false);
+  });
+
+  it("forwards newInstance and instance to desktop window.open", async () => {
+    const posted: Record<string, unknown>[] = [];
+    const p = openNativeWindow({ appId: "dev.mini.browser", viewId: "main", params: { tabId: "t1" }, newInstance: true, instance: "pop_win_2", title: "Browser" }, (m) => posted.push(m), ANSWER_MS, timers());
+    expect(posted[0]).toMatchObject({ type: "window.open", appId: "dev.mini.browser", viewId: "main", params: { tabId: "t1" }, newInstance: true, instance: "pop_win_2" });
+    receiveWindowResult({ nonce: posted[0].nonce, ok: true, windowId: "win_2", reused: true });
+    await expect(p).resolves.toEqual({ ok: true, windowId: "win_2", reused: true });
+  });
+
+  it("finds live desktop and browser pop-out instances by frame id or window id", () => {
+    receiveWindows([{ id: "win_2", appId: "dev.mini.browser", viewId: "main" }]);
+    expect(findPopInstance("pop_win_2", "dev.mini.browser", "main")).toEqual({ kind: "desktop", windowId: "win_2", frameId: "pop_win_2" });
+    expect(findPopInstance("win_2", "dev.mini.browser", "main")).toEqual({ kind: "desktop", windowId: "win_2", frameId: "pop_win_2" });
+    expect(findPopInstance("pop_win_2", "dev.mini.notes", "main")).toBeNull();
+    receiveWindows([]);
+
+    const handle = { closed: false, focus: vi.fn() };
+    registerWebPop("web_abc", "dev.mini.browser", "main", handle);
+    expect(findPopInstance("pop_web_abc", "dev.mini.browser", "main")).toMatchObject({ kind: "web", windowId: "web_abc", frameId: "pop_web_abc" });
+    handle.closed = true;
+    expect(findPopInstance("pop_web_abc", "dev.mini.browser", "main")).toBeNull();
   });
 
   it("carries the desktop's plain-words error through", async () => {

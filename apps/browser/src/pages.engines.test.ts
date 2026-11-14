@@ -510,3 +510,40 @@ it("falls back to media-element muting on an older host", async () => {
   expect(wv.eval).toHaveBeenCalledWith(P.pages.value.a.wvId, expect.stringContaining("el.muted = true"));
   expect(tab("a").muted).toBe(true);
 });
+
+it("preserves and restores the live source when async destination navigation fails after create, then commits once loaded", async () => {
+  useEngines("system"); await open("a", "https://a.example/"); await P.ensurePage(tab("a"));
+  await S.dispatch({ type: "update", id: "a", patch: { engine: "system" } });
+  const old = P.pages.value.a.wvId!;
+  wv.close.mockClear();
+  wv.create.mockResolvedValueOnce({ id: "cr_async_bad", loading: true, kind: "offscreen" });
+  await P.reopenTab("a", { engine: chr.id });
+  expect(wv.close).not.toHaveBeenCalledWith(old);
+  expect(tab("a").engine).toBe("system");
+
+  evHandler!({ id: "cr_async_bad", event: "loadError", error: "net::ERR_CONNECTION_REFUSED" });
+  expect(wv.close).toHaveBeenCalledWith("cr_async_bad");
+  expect(wv.close).not.toHaveBeenCalledWith(old);
+  expect(P.pages.value.a).toMatchObject({ wvId: old, engine: "system", failed: undefined });
+  expect(tab("a").engine).toBe("system");
+
+  wv.create.mockResolvedValueOnce({ id: "cr_async_good", loading: true, kind: "offscreen" });
+  await P.reopenTab("a", { engine: chr.id });
+  expect(wv.close).not.toHaveBeenCalledWith(old);
+  evHandler!({ id: "cr_async_good", event: "loaded" });
+  await flush();
+  expect(wv.close).toHaveBeenCalledWith(old);
+  expect(P.pages.value.a).toMatchObject({ wvId: "cr_async_good", engine: chr.id, loading: false });
+  expect(tab("a").engine).toBe(chr.id);
+});
+
+it("retryPage re-navigates a retained webview after loadError", async () => {
+  useEngines(chr.id); await open("a", "https://a.example/"); await P.ensurePage(tab("a"));
+  const id = P.pages.value.a.wvId!;
+  evHandler!({ id, event: "loadError", error: "net::ERR_CONNECTION_REFUSED" });
+  expect(P.pages.value.a.failed).toContain("ERR_CONNECTION_REFUSED");
+  wv.navigate.mockClear();
+  await P.retryPage("a");
+  expect(wv.navigate).toHaveBeenCalledWith(id, "https://a.example/");
+  expect(P.pages.value.a.failed).toBeUndefined();
+});

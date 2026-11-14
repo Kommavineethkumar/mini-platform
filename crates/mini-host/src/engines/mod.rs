@@ -1502,11 +1502,13 @@ impl WebviewRouter {
             }
             "closeAll" => {
                 let vi = args.get("viewInstance").and_then(Value::as_str);
-                cr.check_close_all(&app, vi)?;
                 let mut n = 0u64;
                 for id in cr.ids_for(&app, vi) {
-                    cr.close(&id, &app, vi).await?;
-                    n += 1;
+                    match cr.close(&id, &app, vi).await {
+                        Ok(()) => n += 1,
+                        Err(e) if matches!(e.code, ErrorCode::Forbidden | ErrorCode::NotFound) => {}
+                        Err(e) => return Err(e),
+                    }
                 }
                 if eng.system.is_some() {
                     if let CapOutput::Json(v) = self.forward(call).await? {

@@ -6,13 +6,14 @@ const cleanups: (() => void)[] = [];
 
 async function frame(instance: string) {
   vi.resetModules();
+  let listener: ((e: any) => void) | undefined;
   const wv = {
     create: vi.fn(async (): Promise<any> => ({ id: `${instance}-page`, loading: false, kind: "native" })),
     adopt: vi.fn(async (): Promise<any> => ({ adopted: false, reason: "cross_window" })),
     close: vi.fn(async () => ({})), setMuted: vi.fn(async (_id: string, muted: boolean) => ({ ok: true, muted })),
     setBounds: vi.fn(async () => ({})), show: vi.fn(async () => ({})), hide: vi.fn(async () => ({})),
     eval: vi.fn(async () => false), setStorePolicy: vi.fn(async () => ({})),
-    onEvent: () => () => {},
+    onEvent: (fn: (e: any) => void) => { listener = fn; return () => {}; },
   };
   vi.doMock("./webview", () => ({ wv }));
   vi.doMock("./mini", () => ({
@@ -28,7 +29,7 @@ async function frame(instance: string) {
     },
   }));
   const pages = await import("./pages"), state = await import("./state");
-  return { pages, state, wv };
+  return { pages, state, wv, emit: (e: any) => listener?.(e) };
 }
 
 beforeEach(() => { storage.clear(); onWrite = undefined; });
@@ -94,6 +95,35 @@ describe("native page handoff across frames", () => {
     expect(storage.get("browser.owners")).toMatchObject({ tab: { instance: "source", wvId: "source-page" } });
     expect(source.pages.pages.value.tab.wvId).toBe("source-page");
     expect(source.wv.close).not.toHaveBeenCalled(); expect(destination.wv.close).not.toHaveBeenCalled();
+  });
+
+  it("holds source alive during async initial navigation and rolls back on late loadError or commits on loaded", async () => {
+    const { source, destination } = await pair();
+    destination.wv.create.mockResolvedValueOnce({ id: "async-bad", loading: true, kind: "native" });
+    await destination.pages.takePage("tab");
+    await destination.pages.ownershipBeat();
+    await source.pages.ownershipBeat();
+    expect(storage.get("browser.owners")).toMatchObject({ tab: { instance: "destination", transferring: true } });
+    expect(source.pages.pages.value.tab.wvId).toBe("source-page");
+    expect(source.wv.close).not.toHaveBeenCalled();
+
+    destination.emit({ id: "async-bad", event: "loadError", error: "ERR_NAME_NOT_RESOLVED" });
+    await vi.waitFor(() => expect(storage.get("browser.owners")).toMatchObject({ tab: { instance: "source", wvId: "source-page" } }));
+    await source.pages.ownershipBeat();
+    expect(destination.wv.close).toHaveBeenCalledWith("async-bad");
+    expect(source.wv.close).not.toHaveBeenCalled();
+    expect(source.pages.pages.value.tab.wvId).toBe("source-page");
+    expect(destination.pages.pages.value.tab).toMatchObject({ elsewhere: true, failed: "ERR_NAME_NOT_RESOLVED" });
+
+    destination.wv.create.mockResolvedValueOnce({ id: "async-good", loading: true, kind: "native" });
+    await destination.pages.takePage("tab");
+    await source.pages.ownershipBeat();
+    expect(source.wv.close).not.toHaveBeenCalled();
+    destination.emit({ id: "async-good", event: "loaded" });
+    await vi.waitFor(() => expect(storage.get("browser.owners")).toMatchObject({ tab: { instance: "destination", wvId: "async-good" } }));
+    await source.pages.ownershipBeat();
+    expect(source.wv.close).toHaveBeenCalledWith("source-page");
+    expect(destination.pages.pages.value.tab.wvId).toBe("async-good");
   });
 
   it("broadcasts ownership changes and closes the channel on cleanup", async () => {

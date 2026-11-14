@@ -704,12 +704,30 @@ impl Native {
 
     /// Open `req` in its own window, or bring the one it already has to the front.
     pub fn open_window(&mut self, target: &EventLoopWindowTarget<UserEvent>, req: &WindowRequest) -> Result<Opened, String> {
-        let same = |p: &Pop| p.app_id == req.app_id && p.view_id == req.view_id && p.params == req.params;
-        if let Some((id, w)) = self.windows.iter().find(|(_, w)| matches!(&w.kind, WinKind::Pop(p) if same(p))) {
-            w.window.set_minimized(false);
-            w.window.set_focus();
-            let _ = w.main.focus();
-            return Ok(Opened { window_id: id.clone(), reused: true });
+        if let Some(inst) = req.instance.as_deref() {
+            let win_id = inst.strip_prefix("pop_").unwrap_or(inst);
+            if let Some(w) = self.windows.get_mut(win_id) {
+                if let WinKind::Pop(p) = &mut w.kind {
+                    if p.app_id == req.app_id && p.view_id == req.view_id {
+                        if let Some(params) = &req.params {
+                            p.params = Some(params.clone());
+                            let _ = w.main.evaluate_script(&scripts::pop_params_script(params));
+                        }
+                        w.window.set_minimized(false);
+                        w.window.set_focus();
+                        let _ = w.main.focus();
+                        return Ok(Opened { window_id: win_id.to_string(), reused: true });
+                    }
+                }
+            }
+        } else if !req.new_instance {
+            let same = |p: &Pop| p.app_id == req.app_id && p.view_id == req.view_id && p.params == req.params;
+            if let Some((id, w)) = self.windows.iter().find(|(_, w)| matches!(&w.kind, WinKind::Pop(p) if same(p))) {
+                w.window.set_minimized(false);
+                w.window.set_focus();
+                let _ = w.main.focus();
+                return Ok(Opened { window_id: id.clone(), reused: true });
+            }
         }
         let open = self.windows.values().filter(|w| matches!(w.kind, WinKind::Pop(_))).count();
         if open >= MAX_POP_WINDOWS {
@@ -2034,16 +2052,15 @@ fn set_view_devtools(view: &WebView, enabled: bool) {
 }
 
 fn inspect_view(c: &Child, mode: Option<&str>, point: Option<(f64, f64)>) -> MiniResult<()> {
-    #[cfg(not(target_os = "macos"))]
-    if let Some((x, y)) = point {
-        c.view.evaluate_script(&scripts::inspect_point_script(x, y)).map_err(to_mini)?;
+    if mode == Some("point") || point.is_some() {
+        return Err(crate::automation::err::unsupported("Point inspection on built-in pages uses the native context menu."));
     }
     #[cfg(target_os = "linux")]
     return crate::auto_gtk::inspect(&c.view, mode);
     #[cfg(windows)]
     { let _ = mode; c.auto.inspect() }
     #[cfg(target_os = "macos")]
-    return crate::auto_mac::inspect(&c.view, mode, point);
+    return crate::auto_mac::inspect(&c.view, mode);
 }
 
 /// `capture` with an area and format.

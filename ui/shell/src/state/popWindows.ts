@@ -17,7 +17,7 @@ export const MAX_PARAMS_JSON = 6000;
 /** How long the desktop gets to answer a window request. */
 export const ANSWER_MS = 8000;
 
-export interface WindowAsk { appId: string; viewId: string; params?: unknown; title: string }
+export interface WindowAsk { appId: string; viewId: string; params?: unknown; title: string; newInstance?: boolean; instance?: string }
 export type WindowAnswer = { ok: true; windowId: string; reused: boolean } | { ok: false; error: string };
 
 type Global = Window & { __MINI__?: { desktop?: boolean; windows?: boolean; windowId?: string }; ipc?: { postMessage(s: string): void } };
@@ -111,14 +111,53 @@ export function openNativeWindow(
       if (waiting.delete(nonce)) resolve({ ok: false, error: "Mini did not open the window. Try again, and restart Mini if it keeps happening." });
     }, ms);
     waiting.set(nonce, (a) => { timers.clear(timer); resolve(a); });
-    post({ type: "window.open", appId: ask.appId, viewId: ask.viewId, ...(ask.params !== undefined ? { params: ask.params } : {}), title: ask.title.slice(0, 200), nonce });
+    post({
+      type: "window.open",
+      appId: ask.appId,
+      viewId: ask.viewId,
+      ...(ask.params !== undefined ? { params: ask.params } : {}),
+      ...(ask.newInstance ? { newInstance: true } : {}),
+      ...(ask.instance ? { instance: ask.instance } : {}),
+      title: ask.title.slice(0, 200),
+      nonce,
+    });
   });
 }
 
 // ---------------------------------------------------------------- who answers an app's UI actions
 
 export interface PopInfo { id: string; appId: string; viewId: string }
+export interface WebPopHandle { closed?: boolean; focus?: () => void; __MINI_SHELL__?: { popParams?: (p: unknown) => boolean } }
 let pops: PopInfo[] = [];
+const webPops = new Map<string, { appId: string; viewId: string; win: WebPopHandle }>();
+
+/** Track a browser popup opened via `window.open(popUrl(...))` so warm `instance` opens can focus and message it. */
+export function registerWebPop(windowKey: string, appId: string, viewId: string, win: WebPopHandle) {
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(windowKey)) return;
+  webPops.set(windowKey, { appId, viewId, win });
+}
+
+export type LivePop =
+  | { kind: "desktop"; windowId: string; frameId: string }
+  | { kind: "web"; windowId: string; frameId: string; win: WebPopHandle };
+
+/** Look up a live pop-out window by its view instance (`pop_win_2` or `win_2` or `pop_web_...`). */
+export function findPopInstance(instance: string, appId: string, viewId: string): LivePop | null {
+  for (const p of pops) {
+    const frameId = popFrameId(p.appId, p.viewId, p.id);
+    if (p.appId === appId && p.viewId === viewId && (frameId === instance || p.id === instance)) {
+      return { kind: "desktop", windowId: p.id, frameId };
+    }
+  }
+  for (const [key, w] of webPops) {
+    if (w.win.closed === true) { webPops.delete(key); continue; }
+    const frameId = popFrameId(w.appId, w.viewId, key);
+    if (w.appId === appId && w.viewId === viewId && (frameId === instance || key === instance)) {
+      return { kind: "web", windowId: key, frameId, win: w.win };
+    }
+  }
+  return null;
+}
 
 /** Parse the desktop's list of open pop-outs (`__MINI_SHELL__.windows`). */
 export function parseWindows(raw: unknown): PopInfo[] | null {

@@ -12,7 +12,7 @@ import {
   type MoveTarget, type Mode, type ShellLayout, type ViewItem,
 } from "./layout";
 import { pageIcon, pageTitle } from "./pages";
-import { desktopWindowId, isDesktop, openNativeWindow, paramsFit, popUrl, shouldAnswerUi, windowsSupported } from "./popWindows";
+import { desktopWindowId, findPopInstance, isDesktop, openNativeWindow, paramsFit, popFrameId, popUrl, registerWebPop, shouldAnswerUi, windowsSupported } from "./popWindows";
 import { tabDrag, setTabDrag } from "./tabDrag";
 export { tabDrag, setTabDrag } from "./tabDrag";
 import { outsideTabDrop, tabDropRequest } from "./tabDrop";
@@ -379,15 +379,28 @@ export function openView(req: OpenRequest): string | null {
       if (sub) req = { ...req, params: { sub, ...(req.params && typeof req.params === "object" ? (req.params as object) : {}) } };
     }
   }
-  if (slot === "window") { popOut({ appId: req.appId, viewId: viewId!, params: req.params }, { keep: true }); return null; }
   if (req.instance) {
+    const pop = findPopInstance(req.instance, req.appId, viewId!);
+    if (pop) {
+      if (pop.kind === "desktop") {
+        popOut({ appId: req.appId, viewId: viewId!, params: req.params, instance: pop.windowId }, { keep: true });
+      } else {
+        pop.win.focus?.();
+        if (req.params !== undefined) pop.win.__MINI_SHELL__?.popParams?.(req.params);
+      }
+      return pop.frameId;
+    }
     const target = layout.value.items.find((i) => i.id === req.instance && i.appId === req.appId && i.viewId === viewId);
     if (target) {
       commit({ ...layout.value, items: layout.value.items.map((i) => i === target && req.params !== undefined ? { ...i, params: req.params } : i) }, [], target.id);
       if (req.params !== undefined) deliverParams(target.id, req.params);
       return target.id;
     }
+    if (slot !== "window" && req.params && typeof req.params === "object" && !Array.isArray(req.params) && "routedTo" in (req.params as Record<string, unknown>)) {
+      req = { ...req, params: { ...(req.params as Record<string, unknown>), routedFallback: true } };
+    }
   }
+  if (slot === "window") { popOut({ appId: req.appId, viewId: viewId!, params: req.params, newInstance: req.newInstance, instance: req.instance }, { keep: true }); return null; }
   // A parked (hidden, still running) frame of the same view takes the open instead of a new iframe (state/frames.ts).
   const reuse = req.appId !== CORE && !req.newInstance ? hooks.reuseFrame(req.appId, viewId!) : undefined;
   const r = lOpen(layout.value, { appId: req.appId, viewId: viewId!, slot, params: req.params, newInstance: req.newInstance, id: reuse }, { focusedId: focusedId.value, placement: req.placement ?? (req.newInstance ? "beside" : undefined), index: req.index });
@@ -417,6 +430,22 @@ export function finishTabDrag(end?: { x: number; y: number; unhandled: boolean }
 export function deliverParams(itemId: string, params: unknown) {
   const ctx = frameById(itemId);
   if (ctx?.ready) post(ctx, viewParamsCommand(params));
+}
+
+export const popParamsOverride = signal<{ seq: number; params: unknown } | null>(null);
+let popParamsSeq = 0;
+
+/** Exposed as `window.__MINI_SHELL__.popParams` inside pop-out windows: deliver warm `params` to this pop-out's view. */
+export function receivePopParams(params: unknown): boolean {
+  const pop = new URLSearchParams(location.search).get("pop");
+  if (!pop) return false;
+  popParamsOverride.value = { seq: ++popParamsSeq, params };
+  const cut = pop.indexOf("/");
+  const appId = cut > 0 ? decodeURIComponent(pop.slice(0, cut)) : decodeURIComponent(pop);
+  const viewId = cut > 0 ? decodeURIComponent(pop.slice(cut + 1)) : "main";
+  const itemId = popFrameId(appId, viewId, desktopWindowId() ?? new URLSearchParams(location.search).get("window") ?? undefined);
+  deliverParams(itemId, params);
+  return true;
 }
 
 /** Open or update a core page, optionally with a sub-route ("settings", "accounts"). */
@@ -493,20 +522,22 @@ function itemToMove(v: { appId: string; viewId: string; params?: unknown }): Vie
  * starts again in the new window (its iframe reloads; what it saved in the host is there), and "Move back to main
  * window" in the pop-out's menu does the same in reverse. Failures are shown in plain words.
  */
-export function popOut(v: { appId: string; viewId: string; params?: unknown }, o: { keep?: boolean } = {}) {
+export function popOut(v: { appId: string; viewId: string; params?: unknown; newInstance?: boolean; instance?: string }, o: { keep?: boolean } = {}) {
   const from = o.keep ? undefined : itemToMove(v);
   const moved = () => { if (from && findItem(layout.value, from.id)) closeView(from.id); };
   if (!paramsFit(v.params)) { toast("This view has too much open in it to move into a new window.", { icon: "warn" }); return; }
   if (isDesktop()) {
     if (!windowsSupported()) { toast("This version of the Mini window cannot open extra windows. Update Mini and try again.", { icon: "warn" }); return; }
-    void openNativeWindow({ appId: v.appId, viewId: v.viewId, params: v.params, title: popTitle(v.appId, v.viewId) }).then((r) => {
+    void openNativeWindow({ appId: v.appId, viewId: v.viewId, params: v.params, newInstance: v.newInstance, instance: v.instance, title: popTitle(v.appId, v.viewId) }).then((r) => {
       if (r.ok) moved();
       else toast(r.error, { icon: "warn" });
     });
     return;
   }
-  const w = window.open(popUrl(location.origin, v), "_blank", "popup,width=980,height=700");
+  const u = popUrl(location.origin, v);
+  const w = window.open(u, "_blank", "popup,width=980,height=700");
   if (!w) { toast("Your browser blocked the new window. Allow pop-ups for this page, then try again.", { icon: "warn" }); return; }
+  try { const wk = new URL(u).searchParams.get("window"); if (wk) registerWebPop(wk, v.appId, v.viewId, w as never); } catch { /* ignore */ }
   moved();
 }
 

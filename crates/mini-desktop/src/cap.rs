@@ -165,6 +165,7 @@ impl Core {
                 // The page goes into the window of the frame that asks (a pop-out's frame, else the main window).
                 let window = self.registry.route(&app, &view_instance)?;
                 let id = new_id("wv");
+                let loading = url != "about:blank";
                 self.registry.insert(
                     &id,
                     Entry {
@@ -176,13 +177,13 @@ impl Core {
                         store,
                         url: url.clone(),
                         title: String::new(),
-                        loading: url != "about:blank",
+                        loading,
                         visible,
                     },
                 )?;
                 let cmd = NativeCmd::Create { id: id.clone(), app_id: app, view_instance, window, url, bounds, store, visible, third_party };
                 match self.send(cmd, native).await {
-                    Ok(_) => Ok(json!({ "id": id })),
+                    Ok(_) => Ok(json!({ "id": id, "loading": loading })),
                     Err(e) => {
                         // Removing the entry also tells a late-running create on the main thread to stand down.
                         self.registry.remove(&id);

@@ -155,10 +155,7 @@ pub fn set_devtools(view: &wry::WebView, enabled: bool) {
 }
 
 /// Open the Web Inspector of the page. The caller has checked developer mode.
-pub fn inspect(view: &wry::WebView, mode: Option<&str>, point: Option<(f64, f64)>) -> MiniResult<()> {
-    if let Some((x, y)) = point {
-        view.evaluate_script(&crate::scripts::inspect_point_script(x, y)).map_err(|e| MiniError::internal(e.to_string()))?;
-    }
+pub fn inspect(view: &wry::WebView, mode: Option<&str>) -> MiniResult<()> {
     set_devtools(view, true);
     let wk: Retained<WKWebView> = view.webview().into_super();
     // SAFETY: `_inspector` is the private object wry's own `open_devtools` uses; it is asked before it is used.

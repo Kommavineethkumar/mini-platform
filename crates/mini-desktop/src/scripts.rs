@@ -247,6 +247,11 @@ pub fn pop_back_script(msg: &Value) -> String {
     format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.popBack && window.__MINI_SHELL__.popBack({})", js_json(msg))
 }
 
+/// Deliver warm `params` to an already-open pop-out window (`window.__MINI_SHELL__.popParams(params)`).
+pub fn pop_params_script(params: &Value) -> String {
+    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.popParams && window.__MINI_SHELL__.popParams({})", js_json(params))
+}
+
 /// The hook the shell exposes for native menu commands.
 pub fn shell_command_script(name: &str) -> String {
     format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.command && window.__MINI_SHELL__.command({})", js_string(name))
@@ -434,12 +439,9 @@ mod tests {
         assert!(w.contains("windows([{") && w.contains("\"id\":\"win_1\""));
         let b = pop_back_script(&json!({"appId": "dev.mini.notes", "viewId": "main"}));
         assert!(b.contains("popBack({") && b.contains("\"appId\":\"dev.mini.notes\""));
+        let p = pop_params_script(&json!({"tabId": "t1", "routedTo": "pop_win_2"}));
+        assert!(p.contains("popParams({") && p.contains("\"tabId\":\"t1\""));
     }
-}
-
-/// Coordinates are validated before reaching the native command; JSON keeps them literal data.
-pub fn inspect_point_script(x: f64, y: f64) -> String {
-    format!("(()=>{{const [x,y]={};window.__miniInspectedPoint={{x,y,element:document.elementFromPoint(x,y)}};console.log('Mini inspected point',window.__miniInspectedPoint);}})()", json!([x,y]))
 }
 
 /// Install once per document, preserving the page's own mute state when Mini unmutes it.

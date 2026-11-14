@@ -66,20 +66,75 @@ impl Fixture {
 
 #[tokio::test]
 async fn adoption_fences_scoped_and_unscoped_lifecycle_calls() {
+    struct MockNativeCap(Arc<Mutex<Vec<Option<String>>>>);
+    impl Capability for MockNativeCap {
+        fn id(&self) -> &'static str { "host.webview" }
+        fn ops(&self) -> &'static [&'static str] { &["closeAll"] }
+        fn op_side_effect(&self, _: &str) -> mini_contract::SideEffect { mini_contract::SideEffect::None }
+        fn call(&self, call: CapCall) -> std::pin::Pin<Box<dyn Future<Output = MiniResult<CapOutput>> + Send>> {
+            assert_eq!(call.op, "closeAll");
+            let vi = call.args.get("viewInstance").and_then(Value::as_str).map(str::to_string);
+            self.0.lock().unwrap().push(vi.clone());
+            Box::pin(async move { Ok(CapOutput::Json(json!({ "closed": usize::from(vi.as_deref() == Some("pane-1")) }))) })
+        }
+    }
+
     let f=Fixture::new().await;
+    let forwarded = Arc::new(Mutex::new(Vec::new()));
+    let dir = tempfile::tempdir().unwrap();
+    let host_with_native = crate::HostBuilder::new(dir.path())
+        .memory_keystore()
+        .ui_dir(None)
+        .capability(Arc::new(MockNativeCap(forwarded.clone())))
+        .build()
+        .unwrap();
+    host_with_native.engines.chromium.browsers.lock().unwrap().insert(
+        (f.browser.pack.clone(), Store::Personal),
+        f.browser.clone(),
+    );
+
     let (id,_)=f.create("about:blank").await;
     for op in ["setBounds","hide"] {f.lifecycle(op,&id,None).await.unwrap();}
     f.cr.update(&id,|t|t.muted=true);
     let adopted=f.cr.adopt(&id,"app","pane-2").await.unwrap();
     assert_eq!(adopted["muted"],true);
     let before=f.commands.lock().unwrap().len();
-    for op in ["setBounds","hide","show","close","closeAll"] {
+    for op in ["setBounds","hide","show","close"] {
         for instance in [Some("pane-1"),None] {
             assert_eq!(f.lifecycle(op,&id,instance).await.unwrap_err().code,ErrorCode::Forbidden,"{op} {instance:?}");
         }
     }
-    assert_eq!(f.commands.lock().unwrap().len(),before,"rejected calls never reach CDP");
+    assert_eq!(f.lifecycle("closeAll",&id,Some("pane-1")).await.unwrap()["closed"],0);
+    assert_eq!(f.lifecycle("closeAll",&id,None).await.unwrap()["closed"],0);
+    assert_eq!(f.commands.lock().unwrap().len(),before,"rejected/non-owned calls never reach CDP");
+    assert_eq!(f.cr.pages_open(),1,"adopted page stays alive across old-pane closeAll");
     assert_eq!(f.cr.tab_of(&id,"app").unwrap().width,640);
+
+    // Verify mixed-engine pane cleanup: adopted Chromium page in pane-2 does NOT block native closeAll for pane-1.
+    let (mixed_id, _) = host_with_native
+        .engines
+        .chromium
+        .create(&f.browser.launch, "app", &Context::default(), Store::Personal, "pane-1", "about:blank", (400, 300), 1.0, false, 82)
+        .await
+        .unwrap();
+    host_with_native.engines.chromium.adopt(&mixed_id, "app", "pane-2").await.unwrap();
+    let call = CapCall {
+        actor: Actor::App { app_id: "app".into() },
+        app_id: Some("app".into()),
+        context: Context::default(),
+        op: "closeAll".into(),
+        args: json!({ "viewInstance": "pane-1" }),
+        constraints: json!({}),
+        env: host_with_native.env(),
+    };
+    let CapOutput::Json(res) = super::super::WebviewRouter(host_with_native.engines.clone()).call(call).await.unwrap() else {
+        panic!("expected JSON");
+    };
+    assert_eq!(res["closed"], 1, "native page in pane-1 was closed while adopted Chromium page stayed in pane-2");
+    assert_eq!(forwarded.lock().unwrap().as_slice(), &[Some("pane-1".to_string())]);
+    assert_eq!(host_with_native.engines.chromium.pages_open(), 1);
+    host_with_native.engines.chromium.close(&mixed_id, "app", Some("pane-2")).await.unwrap();
+
     for op in ["setBounds","hide","show"] {f.lifecycle(op,&id,Some("pane-2")).await.unwrap();}
     f.lifecycle("close",&id,Some("pane-2")).await.unwrap();
     assert_eq!(f.cr.pages_open(),0);
@@ -109,7 +164,11 @@ async fn queued_old_lifecycle_rechecks_after_adoption_owns_stream_lock() {
             drop(guard);
             adoption.await.unwrap();
             let before=f.commands.lock().unwrap().len();
-            assert_eq!(stale.await.unwrap_err().code,ErrorCode::Forbidden,"{op} {instance:?}");
+            if op == "closeAll" {
+                assert_eq!(stale.await.unwrap()["closed"],0,"{op} {instance:?}");
+            } else {
+                assert_eq!(stale.await.unwrap_err().code,ErrorCode::Forbidden,"{op} {instance:?}");
+            }
             assert_eq!(f.commands.lock().unwrap().len(),before);
             let tab=f.cr.tab_of(&id,"app").unwrap();
             assert_eq!((tab.width,tab.height),(400,300));
