@@ -168,9 +168,16 @@ struct Rig {
 
 impl Rig {
     async fn start(policy: Value) -> Rig {
+        Rig::start_with(policy, false).await
+    }
+
+    /// `sse`: the portal serves its event feed over SSE from the very first request. It must be decided before the account connects:
+    /// the host settles on a transport when its watcher first opens the feed, and a portal that answered that first request with JSON
+    /// is not asked for SSE again for minutes (a transport switch mid-test would be a race against the watcher's first request).
+    async fn start_with(policy: Value, sse: bool) -> Rig {
         std::env::set_var("MINI_PORTAL_EVENTS_POLL_MS", "100");
         let dir = tempfile::tempdir().unwrap();
-        let mock: Shared = Arc::new(Mutex::new(Mock { gateway: gateway(true), policy, ..Default::default() }));
+        let mock: Shared = Arc::new(Mutex::new(Mock { gateway: gateway(true), policy, sse, ..Default::default() }));
         let (url, stop) = fake_portal(mock.clone()).await;
         let host = HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None).capability(Arc::new(mini_caps::model::ModelCap::default())).worker(Arc::new(NoWorker)).build().unwrap().serve().await.unwrap();
         let shell = host.shell_token.clone();
@@ -314,9 +321,8 @@ async fn a_gateway_updated_event_refreshes_the_summary_and_signing_out_forgets_i
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_live_sse_gateway_updated_frame_refreshes_the_summary_at_once() {
-    let rig = Rig::start(json!({})).await;
-    rig.mock.lock().unwrap().sse = true;
-    // wait for the host's event stream to (re)connect over SSE; from here on only an SSE frame can deliver an event
+    let rig = Rig::start_with(json!({}), true).await;
+    // wait for the host's event stream to connect over SSE; from here on only an SSE frame can deliver an event
     rig.until("the SSE event stream", |r| r.mock.lock().unwrap().sse_connections > 0).await;
     assert!(rig.cached().is_some_and(|c| c["enabled"] == true));
     {

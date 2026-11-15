@@ -1627,7 +1627,10 @@ impl WebviewRouter {
                         if script.trim().is_empty() || script.len() > 256 * 1024 {
                             return Err(MiniError::invalid("script must be 1 byte to 256 KB."));
                         }
-                        json!({ "result": cr.eval(&id, &app, script).await? })
+                        let result = cr.eval(&id, &app, script).await;
+                        // The script may have changed the page's title (also one that then threw): the inspector and the app show it.
+                        cr.script_may_have_retitled(&id);
+                        json!({ "result": result? })
                     }
                     "find" => {
                         let text = arg_str(&args, "text")?;

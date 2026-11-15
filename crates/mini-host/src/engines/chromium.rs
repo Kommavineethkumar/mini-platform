@@ -120,6 +120,10 @@ struct Tab {
     last_frame: Option<u64>,
     /// The resting capture in flight or just done, see [`Shot`].
     shot: Option<Shot>,
+    /// Fingerprints of the pictures Chrome produced of its own accord while the page was captured at rest (see [`Shot`]):
+    /// they are what a page at rest looks like to the screencast, not changes of it, and may trail the capture by any
+    /// time on a slow machine. Forgotten when the page changes or a new stream starts.
+    echoes: Vec<u64>,
     /// A frame held back during a capture that must go to the app, waiting for room in the ack window.
     deferred: Option<Value>,
     /// The page's resting PNG was sent and nothing has changed since (no frame, no load): it is at rest, and stays so.
@@ -169,6 +173,33 @@ struct Shot {
     baseline: Option<u64>,
     /// The newest frame that arrived meanwhile: its fingerprint and its `Page.screencastFrame` parameters.
     latest: Option<(u64, Value)>,
+    /// The fingerprints of every frame that arrived meanwhile (a few at most): Chrome's own, see [`Tab::echoes`].
+    seen: Vec<u64>,
+}
+
+/// How many pictures of its own Chrome is remembered to have made of a page at rest.
+const MAX_ECHOES: usize = 8;
+
+/// Remember a picture Chrome made of its own accord while the page was captured at rest (the oldest is forgotten past the cap).
+fn note_echo(echoes: &mut Vec<u64>, fingerprint: u64) {
+    if echoes.contains(&fingerprint) {
+        return;
+    }
+    if echoes.len() >= MAX_ECHOES {
+        echoes.remove(0);
+    }
+    echoes.push(fingerprint);
+}
+
+/// Whether a frame's own page size (`metadata.deviceWidth/Height`, in CSS pixels) is not the page's. Taking a picture makes
+/// Chrome resize the page for a moment and stream a frame of it at that size: that is not what the page looks like. A frame
+/// that does not say its size is taken for the page's.
+fn is_of_another_size(params: &Value, width: u32, height: u32) -> bool {
+    let m = &params["metadata"];
+    match (m["deviceWidth"].as_f64(), m["deviceHeight"].as_f64()) {
+        (Some(w), Some(h)) => (w - f64::from(width)).abs() > 1.0 || (h - f64::from(height)).abs() > 1.0,
+        _ => false,
+    }
 }
 
 /// How long a resting capture may take before frames of the page are no longer held back for it.
@@ -186,7 +217,7 @@ fn frame_fingerprint(params: &Value) -> u64 {
 
 impl Shot {
     fn new(generation: u64, baseline: Option<u64>) -> Self {
-        Shot { generation, until: Instant::now() + SHOT_BUDGET, baseline, latest: None }
+        Shot { generation, until: Instant::now() + SHOT_BUDGET, baseline, latest: None, seen: Vec::new() }
     }
 
     /// The window closes `SHOT_SETTLE` after now (never later than it would have).
@@ -196,7 +227,11 @@ impl Shot {
 
     /// A frame arrives while the window is open: it is held back, only the newest is kept.
     fn hold(&mut self, params: &Value) {
-        self.latest = Some((frame_fingerprint(params), params.clone()));
+        let fingerprint = frame_fingerprint(params);
+        if !self.seen.contains(&fingerprint) && self.seen.len() < MAX_ECHOES {
+            self.seen.push(fingerprint);
+        }
+        self.latest = Some((fingerprint, params.clone()));
     }
 
     /// The window closes: the held frame to send after all, if the page changed since the baseline.
@@ -214,6 +249,7 @@ impl Tab {
         self.held_ack.clear();
         self.last_frame = None;
         self.shot = None;
+        self.echoes.clear();
         self.deferred = None;
         self.rested = false;
     }
@@ -972,6 +1008,7 @@ impl Chromium {
                 resting: None,
                 last_frame: None,
                 shot: None,
+                echoes: Vec::new(),
                 deferred: None,
                 rested: false,
                 cursor: String::new(),
@@ -1335,11 +1372,22 @@ impl Chromium {
     }
 
     pub(super) fn later_title(self: &Arc<Self>, id: &str) {
+        self.later_title_at(id, &[120, 500]);
+    }
+
+    /// A script of the app's own ran in the page (`eval`) and may have set its title. Headless Chromium does not always announce
+    /// that (the browser learns of it from the renderer a moment later, or not by itself), so ask for it, and keep asking for a
+    /// few seconds: the answer of a loaded machine can be slow.
+    pub(super) fn script_may_have_retitled(self: &Arc<Self>, id: &str) {
+        self.later_title_at(id, &[60, 250, 1000, 2500]);
+    }
+
+    fn later_title_at(self: &Arc<Self>, id: &str, delays_ms: &'static [u64]) {
         let me = self.clone();
         let id = id.to_string();
         tokio::spawn(async move {
-            for ms in [120u64, 500] {
-                tokio::time::sleep(Duration::from_millis(ms)).await;
+            for ms in delays_ms {
+                tokio::time::sleep(Duration::from_millis(*ms)).await;
                 me.refresh_title(&id).await;
             }
         });
@@ -1379,12 +1427,30 @@ impl Chromium {
             let Some(t) = tabs.get_mut(id) else { return };
             if !t.visible || t.restarting || t.streaming.is_none() || chrome.is_some_and(|(.., at)| at <= t.stream_started_at) {
                 Fate::Drop
-            } else if let Some(shot) = t.shot.as_mut().filter(|_| chrome.is_some()) {
-                shot.hold(p);
-                Fate::Held
+            } else if chrome.is_some() && t.shot.is_some() {
+                if is_of_another_size(p, t.width, t.height) {
+                    // Chrome's own resized frame of the capture: no part of the page's story, and not worth waiting for. A copy
+                    // of it that trails the window is recognised by its picture.
+                    let fingerprint = frame_fingerprint(p);
+                    note_echo(&mut t.echoes, fingerprint);
+                    Fate::Drop
+                } else {
+                    if let Some(shot) = t.shot.as_mut() {
+                        shot.hold(p);
+                    }
+                    Fate::Held
+                }
+            } else if chrome.is_some() && t.rested && (t.last_frame == Some(frame_fingerprint(p)) || t.echoes.contains(&frame_fingerprint(p))) {
+                // A page at rest already shows its PNG: Chrome's trailing frame of the capture (it can come any time after the
+                // window closed on a slow machine) is the picture the app had before, or one it made of its own, not a change.
+                Fate::Drop
             } else {
                 t.seq += 1;
                 t.last_frame = Some(frame_fingerprint(p));
+                // The page changed: what Chrome's captures of the old picture made no longer says anything.
+                if chrome.is_some() {
+                    t.echoes.clear();
+                }
                 // Newer than a frame still waiting for room in the window.
                 t.deferred = None;
                 t.rested = false;

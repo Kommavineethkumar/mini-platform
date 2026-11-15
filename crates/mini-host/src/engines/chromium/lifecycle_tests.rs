@@ -24,6 +24,8 @@ struct Fixture {
     gone_ctx: Arc<Mutex<Vec<Value>>>,
     /// The value `Runtime.evaluate` returns (`true`: the mute script applied).
     eval_value: Arc<Mutex<Value>>,
+    /// The title `Target.getTargetInfo` reports (the page's `document.title`, as the browser last learned of it).
+    title: Arc<Mutex<String>>,
     /// Per session, the frame tree `Page.getFrameTree` answers (default: the session's main frame alone, `main` for the
     /// page's session and `<session>-frame` for a child's).
     trees: Arc<Mutex<HashMap<String, Value>>>,
@@ -49,6 +51,8 @@ impl Fixture {
         let lost_ctx = gone_ctx.clone();
         let eval_value = Arc::new(Mutex::new(json!(true)));
         let evaluates = eval_value.clone();
+        let title: Arc<Mutex<String>> = Arc::new(Mutex::new(String::new()));
+        let target_title = title.clone();
         let trees: Arc<Mutex<HashMap<String, Value>>> = Arc::new(Mutex::new(HashMap::new()));
         let frame_trees = trees.clone();
         let (release, mut released) = tokio::sync::mpsc::unbounded_channel::<&'static str>();
@@ -63,6 +67,7 @@ impl Fixture {
                     "Page.getNavigationHistory" => json!({"currentIndex":1,"entries":[{"id":1},{"id":2},{"id":3}]}),
                     "Page.addScriptToEvaluateOnNewDocument" => json!({"identifier":format!("script-{}",v["id"])}),
                     "Runtime.evaluate" => json!({"result":{"type":"boolean","value":evaluates.lock().unwrap().clone()}}),
+                    "Target.getTargetInfo" => json!({"targetInfo":{"targetId":"target","title":target_title.lock().unwrap().clone()}}),
                     "Page.createIsolatedWorld" => json!({"executionContextId":7}),
                     "Page.getFrameTree" => {
                         let session = v["sessionId"].as_str().unwrap_or("");
@@ -113,7 +118,7 @@ impl Fixture {
             last_used:Mutex::new(Instant::now()), kill:Mutex::new(None), done:watch::channel(false).1,
         });
         cr.browsers.lock().unwrap().insert((browser.pack.clone(),Store::Personal),browser.clone());
-        Self {_dir:dir,host,cr,browser,commands,failing,held,gone,gone_ctx,eval_value,trees,release,server}
+        Self {_dir:dir,host,cr,browser,commands,failing,held,gone,gone_ctx,eval_value,title,trees,release,server}
     }
     /// Stop withholding `method` and answer the commands of it withheld so far.
     fn release(&self, method: &'static str) {
@@ -1220,4 +1225,101 @@ async fn an_adoption_stalled_on_the_engine_does_not_hold_the_page_lock() {
     f.release("Page.getNavigationHistory");
     let out=tokio::time::timeout(Duration::from_secs(5), adopt).await.expect("adoption hung").unwrap();
     assert_eq!(out["adopted"],json!(true));
+}
+
+/// A `Page.screencastFrame` of the page's session: `data` stands for the picture, `css` for the page size Chrome says it has.
+fn screencast_frame_event(data: &str, css: (u32, u32)) -> CdpEvent {
+    CdpEvent{received_at:Instant::now(),method:"Page.screencastFrame".into(),session_id:Some("session".into()),
+        params:json!({"data":data,"sessionId":1,"metadata":{"deviceWidth":css.0,"deviceHeight":css.1,"offsetTop":0,"pageScaleFactor":1}})}
+}
+
+/// A page that streams at 400x300 and is at rest: its PNG was sent after a JPEG of `last`.
+async fn resting_page(f: &Fixture, last: &str) -> String {
+    let (id,_)=f.create("about:blank").await;
+    f.cr.update(&id,|t| {
+        t.visible=true; t.loading=false; t.restarting=false; t.streaming=Some((400,300));
+        t.stream_started_at=Instant::now()-Duration::from_secs(10);
+        t.last_frame=Some(frame_fingerprint(&json!({"data":last}))); t.rested=true;
+    });
+    id
+}
+
+fn frames_emitted(events: &mut tokio::sync::broadcast::Receiver<Event>) -> Vec<Value> {
+    let mut out=Vec::new();
+    while let Ok(ev)=events.try_recv() { if ev.kind=="webview.frame" { out.push(Value::Object(ev.payload)); } }
+    out
+}
+
+#[tokio::test]
+async fn a_frame_trailing_a_resting_capture_by_any_time_is_not_a_change_of_the_page() {
+    // Chrome's own frames of a capture (the page again, and a resized transient) can arrive after the capture window closed
+    // when the machine is slow: they must not overdraw the PNG and start the next capture (a PNG/JPEG alternation forever).
+    let f=Fixture::new().await;
+    let mut events=f.host.state.events.subscribe();
+    let id=resting_page(&f,"page").await;
+    let seq=f.cr.tab_of(&id,"app").unwrap().seq;
+    // The page again, as the app last saw it, long after the window: nothing to send.
+    f.cr.on_event("test-engine",Store::Personal,screencast_frame_event("page",(400,300)));
+    assert!(frames_emitted(&mut events).is_empty(), "a copy of the picture the app has is not news");
+    let t=f.cr.tab_of(&id,"app").unwrap();
+    assert!(t.rested && t.seq==seq, "the page stays at rest");
+    // A picture the page's captures made (seen in a capture window before) is just as little news, however late.
+    f.cr.update(&id,|t| t.echoes.push(frame_fingerprint(&json!({"data":"transient"}))));
+    f.cr.on_event("test-engine",Store::Personal,screencast_frame_event("transient",(200,150)));
+    assert!(frames_emitted(&mut events).is_empty());
+    assert!(f.cr.tab_of(&id,"app").unwrap().rested);
+    // A real change of the page is delivered, and the page is no longer at rest.
+    f.cr.on_event("test-engine",Store::Personal,screencast_frame_event("page, changed",(400,300)));
+    let sent=frames_emitted(&mut events);
+    assert_eq!(sent.len(),1, "{sent:?}");
+    assert_eq!((sent[0]["mime"].clone(),sent[0]["seq"].clone()),(json!("image/jpeg"),json!(seq+1)));
+    let t=f.cr.tab_of(&id,"app").unwrap();
+    assert!(!t.rested && t.echoes.is_empty(), "what the old picture's captures made says nothing about the new one");
+    // ...and once it rests again, a frame equal to what it now shows is an echo again.
+    f.cr.update(&id,|t| t.rested=true);
+    f.cr.on_event("test-engine",Store::Personal,screencast_frame_event("page, changed",(400,300)));
+    assert!(frames_emitted(&mut events).is_empty());
+}
+
+#[tokio::test]
+async fn a_frame_of_another_size_during_a_resting_capture_is_no_part_of_the_page() {
+    let f=Fixture::new().await;
+    let mut events=f.host.state.events.subscribe();
+    let id=resting_page(&f,"page").await;
+    let generation=f.cr.tab_of(&id,"app").unwrap().generation;
+    f.cr.update(&id,|t| t.shot=Some(Shot::new(generation,t.last_frame)));
+    // The transient frame of the capture, at the size Chrome gave the page for it: dropped, not even held.
+    f.cr.on_event("test-engine",Store::Personal,screencast_frame_event("transient",(200,150)));
+    let t=f.cr.tab_of(&id,"app").unwrap();
+    assert!(t.shot.as_ref().unwrap().latest.is_none() && t.echoes.contains(&frame_fingerprint(&json!({"data":"transient"}))));
+    // So a capture window that closes with only the transient does not send it as the page.
+    let held=t.shot.clone().unwrap().finish();
+    assert!(held.is_none());
+    // The page's own frame is held (and sent after the capture if it differs from what the app has).
+    f.cr.on_event("test-engine",Store::Personal,screencast_frame_event("page, changed",(400,300)));
+    assert!(frames_emitted(&mut events).is_empty(), "held until the window closes");
+    assert_eq!(f.cr.tab_of(&id,"app").unwrap().shot.unwrap().finish().unwrap()["data"],"page, changed");
+    // A frame that does not say its size is taken for the page's.
+    f.cr.update(&id,|t| t.shot=Some(Shot::new(generation,t.last_frame)));
+    f.cr.on_event("test-engine",Store::Personal,CdpEvent{received_at:Instant::now(),method:"Page.screencastFrame".into(),session_id:Some("session".into()),params:json!({"data":"nosize","sessionId":2,"metadata":{}})});
+    assert_eq!(f.cr.tab_of(&id,"app").unwrap().shot.unwrap().finish().unwrap()["data"],"nosize");
+}
+
+#[tokio::test]
+async fn a_title_the_apps_script_sets_reaches_the_app_though_the_browser_did_not_announce_it() {
+    // Headless Chromium does not always report a `document.title` set by a script (`eval`): the host asks for it.
+    let f=Fixture::new().await;
+    let mut events=f.host.state.events.subscribe();
+    let (id,_)=f.create("about:blank").await;
+    while events.try_recv().is_ok() {}
+    *f.title.lock().unwrap()="Live inspector title".into();
+    let call=CapCall{actor:Actor::App{app_id:"app".into()},app_id:Some("app".into()),context:Context::default(),op:"eval".into(),
+        args:json!({"id":id,"script":"document.title='Live inspector title';true"}),constraints:json!({}),env:f.host.env()};
+    super::super::WebviewRouter(f.host.engines.clone()).call(call).await.unwrap();
+    let title=tokio::time::timeout(Duration::from_secs(5),async { loop {
+        let ev=events.recv().await.unwrap();
+        if ev.payload.get("event")==Some(&json!("title")) { break ev; }
+    }}).await.expect("the title reaches the app");
+    assert_eq!((title.payload["id"].clone(),title.payload["title"].clone()),(json!(id),json!("Live inspector title")));
+    assert_eq!(f.cr.tab_of(&id,"app").unwrap().title,"Live inspector title");
 }

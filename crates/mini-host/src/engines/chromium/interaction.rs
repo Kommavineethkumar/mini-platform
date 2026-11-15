@@ -145,6 +145,11 @@ impl Chromium {
         let held = {
             let mut tabs = self.tabs.lock().unwrap();
             let Some(t) = tabs.get_mut(id).filter(|t| t.shot.as_ref().is_some_and(|s| s.generation == generation) && t.generation == generation) else { return };
+            if let Some(shot) = t.shot.as_ref() {
+                for fingerprint in &shot.seen {
+                    super::note_echo(&mut t.echoes, *fingerprint);
+                }
+            }
             match t.shot.take().and_then(Shot::finish) {
                 Some(frame) if t.seq - t.acked >= FRAME_WINDOW => {
                     t.deferred = Some(frame);
