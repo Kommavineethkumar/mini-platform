@@ -67,6 +67,7 @@ export function App() {
   const indexed = useRef(false);
   const saves = useRef(new Map<string, Promise<boolean>>());
   const wsRef = useRef(mini.context.workspace);
+  const contextSeq = useRef(0);
   const lastQuery = useRef("");
   const walked = useRef<{ at: number; ws: string; data: Awaited<ReturnType<typeof walkFiles>> } | null>(null);
   const askSeq = useRef(0);
@@ -149,12 +150,15 @@ export function App() {
 
   // ------------------------------------------------------------------ tree
   const loadDir = useCallback(async (rel: string) => {
+    const seq = contextSeq.current;
     setDirs((d) => ({ ...d, [rel]: { ...d[rel], loading: true } }));
     try {
       const entries = await fsx.list(rel);
+      if (seq !== contextSeq.current) return;
       setDirs((d) => ({ ...d, [rel]: { entries } }));
       if (rel === "") { setNoWorkspace(false); setFatal(null); }
     } catch (e) {
+      if (seq !== contextSeq.current) return;
       if (rel === "") { if (isNoWorkspace(e)) setNoWorkspace(true); else setFatal(explain(e)); }
       setDirs((d) => ({ ...d, [rel]: { error: explain(e) } }));
     }
@@ -170,6 +174,8 @@ export function App() {
 
   // ------------------------------------------------------------------ files
   const openFile = useCallback(async (input: string, at?: Pos): Promise<string> => {
+    const seq = contextSeq.current;
+    const checkContext = () => { if (seq !== contextSeq.current) throw new Error("Workspace changed while opening the file."); };
     let path: string;
     try { path = relPath(input); if (!path) throw new Error("That is the workspace folder, not a file."); } catch (e) { setError((e as Error).message); throw e; }
     setQuick(false); setFind(null);
@@ -177,11 +183,13 @@ export function App() {
     try {
       const name = basename(path), lang = langOf(name);
       const st = await fsx.stat(path);
+      checkContext();
       if (st.kind === "dir") throw new Error(`${path} is a folder.`);
       let tab: Tab;
       if (st.size > MAX_OPEN_BYTES) tab = { path, name, lang, dirty: false, mtime: st.mtime, kind: "large", note: `${(st.size / 1048576).toFixed(1)} MB is too large to edit here (limit ${MAX_OPEN_BYTES / 1048576} MB).` };
       else {
         const text = await fsx.read(path);
+        checkContext();
         if (tabsRef.current.some((t) => t.path === path)) { activate(path, at); return path; } // opened twice at once
         if (looksBinary(text)) tab = { path, name, lang, dirty: false, mtime: st.mtime, kind: "binary", note: "This looks like a binary file, so it is not shown." };
         else {
@@ -204,24 +212,26 @@ export function App() {
       const parts = dirname(path).split("/").filter(Boolean); let acc = "";
       for (const p of parts) { acc = join(acc, p); setExpanded((s) => new Set(s).add(acc)); const a = acc; setDirs((d) => { if (!d[a]?.entries) void loadDir(a); return d; }); }
       return path;
-    } catch (e) { setError(explain(e)); throw e; }
+    } catch (e) { if (seq === contextSeq.current) setError(explain(e)); throw e; }
   }, [activate, loadDir, store]);
 
   const save = useCallback(async () => {
     const p = activeRef.current, v = view.current;
     const t = tabsRef.current.find((x) => x.path === p);
     if (!p || !v || !t || t.kind !== "text") return false;
-    const doc = v.state.doc, ws = wsRef.current;
+    const doc = v.state.doc, ws = wsRef.current, seq = contextSeq.current;
     const previous = saves.current.get(p);
     setError(null);
     let pending!: Promise<boolean>;
     pending = (async () => {
       if (previous) await previous;
+      if (seq !== contextSeq.current) return false;
       try {
         await fsx.write(p, doc.toString());
-        if (wsRef.current !== ws || !tabsRef.current.some((tab) => tab.path === p)) return false;
+        if (seq !== contextSeq.current || !tabsRef.current.some((tab) => tab.path === p)) return false;
         saved.current.set(p, doc);
         const st = await fsx.stat(p).catch(() => null);
+        if (seq !== contextSeq.current || !tabsRef.current.some((tab) => tab.path === p)) return false;
         const current = stateOf(p);
         const clean = (current?.doc.eq(doc) ?? false) && saves.current.get(p) === pending;
         if (clean) saver.discard(ws, p);
@@ -229,7 +239,7 @@ export function App() {
         setRev((r) => r + 1);
         mini.ui.toast(`Saved ${t.name}`);
         return clean;
-      } catch (e) { setError(`Could not save ${t.name}: ${explain(e)}`); return false; }
+      } catch (e) { if (seq === contextSeq.current) setError(`Could not save ${t.name}: ${explain(e)}`); return false; }
     })();
     saves.current.set(p, pending);
     setSaving(new Set(saves.current.keys()));
@@ -254,8 +264,10 @@ export function App() {
 
   /** Replace the buffer with the file on disk (also how a restored draft is discarded). */
   const reload = useCallback(async (path: string) => {
+    const seq = contextSeq.current;
     try {
       const [text, st] = await Promise.all([fsx.read(path), fsx.stat(path)]);
+      if (seq !== contextSeq.current) return;
       const cur = states.current.get(path); if (!cur) return;
       const isActive = activeRef.current === path && view.current;
       const base = isActive ? view.current!.state : cur;
@@ -265,15 +277,17 @@ export function App() {
       saver.discard(wsRef.current, path);
       patchTab(path, { dirty: false, mtime: st.mtime, external: false, restored: undefined });
       setRev((r) => r + 1);
-    } catch (e) { setError(explain(e)); }
+    } catch (e) { if (seq === contextSeq.current) setError(explain(e)); }
   }, [patchTab, saver]);
 
   /** Pick up edits made outside the editor (agent, terminal): reload clean tabs, flag dirty ones. */
   const checkExternal = useCallback(async () => {
+    const seq = contextSeq.current;
     for (const t of tabsRef.current) {
       if (t.kind !== "text") continue;
       try {
         const st = await fsx.stat(t.path);
+        if (seq !== contextSeq.current) return;
         if (st.mtime === t.mtime) continue;
         if (t.dirty) patchTab(t.path, { external: true, mtime: st.mtime }); else await reload(t.path);
       } catch { /* deleted or unreadable: leave the tab as is */ }
@@ -397,6 +411,7 @@ export function App() {
     window.addEventListener("pagehide", onHide);
     const offCtx = mini.on("context", (ctx) => {
       saver.flush(); // drafts of the workspace being left, under its own key
+      contextSeq.current++;
       wsRef.current = ctx?.workspace ?? mini.context.workspace;
       askSeq.current++;
       tabsRef.current.forEach((t) => { states.current.delete(t.path); }); saved.current.clear(); setTabs([]); tabsRef.current = []; activeRef.current = null; setActive(null); setSel(null);
@@ -485,7 +500,7 @@ export function App() {
             <IconButton icon="plus" label="New file" onClick={() => setNewFile("")} size={14} />
             <IconButton icon="refresh" label="Refresh files" onClick={refreshTree} size={14} />
           </div>
-          {dirs[""]?.entries ? <Tree dirs={dirs} expanded={expanded} active={active} dirty={dirtyPaths} selectedDir={selectedDir} onToggle={toggle} onOpen={(p) => { void openFile(p); if (compact) setShowTree(false); }} onSelectDir={setSelectedDir} /> : <div class="tree-note" style={{ padding: 12 }}><Spinner /> Loading files…</div>}
+          {dirs[""]?.entries ? <Tree dirs={dirs} expanded={expanded} active={active} dirty={dirtyPaths} selectedDir={selectedDir} onToggle={toggle} onOpen={(p) => { void openFile(p).catch(() => {}); if (compact) setShowTree(false); }} onSelectDir={setSelectedDir} /> : <div class="tree-note" style={{ padding: 12 }}><Spinner /> Loading files…</div>}
         </aside>
       )}
 
@@ -569,7 +584,7 @@ export function App() {
             </div>
           )}
 
-          {quick && <QuickOpen files={index.files} open={tabs.map((t) => t.path)} truncated={index.truncated} loading={index.loading} onPick={(p) => void openFile(p)} onClose={() => { setQuick(false); view.current?.focus(); }} />}
+          {quick && <QuickOpen files={index.files} open={tabs.map((t) => t.path)} truncated={index.truncated} loading={index.loading} onPick={(p) => void openFile(p).catch(() => {})} onClose={() => { setQuick(false); view.current?.focus(); }} />}
           {find !== null && <FindInFiles initial={find} run={runSearch} onQuery={(q) => { lastQuery.current = q; }} onPick={pickResult} onClose={() => { setFind(null); view.current?.focus(); }} />}
         </div>
 
