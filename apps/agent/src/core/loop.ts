@@ -203,14 +203,24 @@ export function scopeAllowed(conv: Pick<Conversation, "bot" | "botAllowedActions
   return conv?.bot && conv.botAllowedActions?.length ? conv.botAllowedActions : opts.allowedActions;
 }
 
+/** Keep only known actions permitted by both independently supplied allowlists. */
+function intersectActions(actions: ActionInfo[], a: string[] | undefined, b: string[] | undefined): string[] | undefined {
+  if (a === undefined) return b;
+  if (b === undefined) return a;
+  return actions.filter((action) => matchesAllowedAction(action, a) && matchesAllowedAction(action, b)).map((action) => action.id);
+}
+
 /** A team turn's members call tools on the chat's behalf, so they get the chat's scope and allowlist (as an ordinary turn does). */
-function teamInput(input: TurnInput, conv: Conversation | undefined): TurnInput {
-  return { ...input, options: { ...input.options, scope: chatScope(conv, input.options), allowedActions: scopeAllowed(conv, input.options) } };
+async function teamInput(p: AgentPlatform, input: TurnInput, conv: Conversation | undefined): Promise<TurnInput> {
+  const own = scopeAllowed(conv, input.options);
+  const caller = input.options.allowedActions;
+  const actions = own !== undefined && caller !== undefined ? await p.listTools().catch(() => []) : [];
+  return { ...input, options: { ...input.options, scope: chatScope(conv, input.options), allowedActions: intersectActions(actions, own, caller) } };
 }
 
 export function effectiveMaxSteps(o: RunOptions): number {
   const base = Math.max(1, Math.min(200, Math.floor(o.maxSteps || 25)));
-  return o.research && !o.parent && o.origin !== "worker" ? Math.max(base * 2, RESEARCH_MIN_STEPS) : base;
+  return o.research && !o.parent && o.origin !== "worker" && !o.roleSpec?.id.startsWith("bot:") ? Math.max(base * 2, RESEARCH_MIN_STEPS) : base;
 }
 
 /** Append a user message, merging into a trailing user message (e.g. tool results after a stop) to keep roles alternating. */
@@ -306,7 +316,7 @@ async function dispatchTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
   const bot = existing?.bot;
   const team = input.text.startsWith("team:");
   // A sandbox run (Bot Playground, Test Bench) never writes the real chat, so it takes no claim on it either.
-  if (!bot || input.options.ephemeral === true) return team ? teamTurn(p, teamInput(input, existing), ordinaryTurn) : ordinaryTurn(p, input);
+  if (!bot || input.options.ephemeral === true) return team ? teamTurn(p, await teamInput(p, input, existing), ordinaryTurn) : ordinaryTurn(p, input);
   const cas = p.store.compareExchange?.bind(p.store);
   if (!cas) throw new Error("This host cannot safely run bots: atomic storage is unavailable.");
   const key = K.lock(input.conversationId!);
@@ -343,7 +353,7 @@ async function dispatchTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     if (!await cas(key, owner, undefined)) throw new Error("Bot claim changed before release.");
     throw new Error("Bot deletion is pending or the saved message was cleared; it was not sent.");
   }
-  const result = await (team ? teamTurn(platform, teamInput({ ...input, runId: owner.id }, claimed), ordinaryTurn) : ordinaryTurn(platform, { ...input, runId: owner.id }));
+  const result = await (team ? teamTurn(platform, await teamInput(platform, { ...input, runId: owner.id }, claimed), ordinaryTurn) : ordinaryTurn(platform, { ...input, runId: owner.id }));
   if (!uncertain && result.run.status !== "error" && !result.run.steps.some((step) => step.kind === "tool" && (step.status === "stopped" || step.error === "Still waiting for a decision."))) {
     if (!await cas(key, owner, undefined)) throw new Error("Bot run claim changed before release; check the run.");
     return { ...result, botAcknowledged: true };
@@ -524,7 +534,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
   // A chat scoped to a project runs its calls in that project's context, not just under its label.
   const runContext = chatScope(conv, opts);
   const memoryOn = opts.memory !== false && !isSub && !conv.memoryOff;
-  const allowedActions = scopeAllowed(conv, opts);
+  const allowedActions = intersectActions(actions, scopeAllowed(conv, opts), opts.allowedActions);
   const toolFilter = { mode: readOnly ? stricterMode(opts.mode, "read") : opts.mode, memory: memoryOn, allowedActions };
   const offered = filterActions(actions, toolFilter);
   const allTools = buildTools(offered, toolFilter);
@@ -2276,12 +2286,18 @@ export class AgentSession {
       const bot = await new AgentStore(this.p.store).getConversation(q.targetBotId).catch(() => undefined);
       if (!bot?.bot) throw Object.assign(new Error("That bot no longer exists."), { code: "not_found", detail: { conversation: q.targetBotId } });
       const roleSpec = roleFromBot(bot);
+      const own = bot.botAllowedActions?.length ? bot.botAllowedActions : undefined;
+      const actions = own && o.allowedActions !== undefined ? await this.p.listTools().catch(() => []) : [];
+      const allowedActions = intersectActions(actions, o.allowedActions, own);
+      const budget = bot.botTokenBudget && bot.botTokenBudget > 0 ? bot.botTokenBudget : undefined;
       o = {
         ...o,
         roleSpec,
+        allowedActions,
         mode: stricterMode(o.mode, bot.botMode ?? "read"),
         ...(roleSpec.thinking ? { thinking: roleSpec.thinking } : {}),
-        ...(roleSpec.maxSteps ? { maxSteps: roleSpec.maxSteps } : {}),
+        ...(roleSpec.maxSteps ? { maxSteps: Math.min(o.maxSteps || 25, roleSpec.maxSteps) } : {}),
+        ...(budget ? { tokenBudget: o.tokenBudget && o.tokenBudget > 0 ? Math.min(o.tokenBudget, budget) : budget } : {}),
         ...(bot.botModel ? parseModelKey(bot.botModel) : {}),
       };
     }

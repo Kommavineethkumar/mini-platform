@@ -17,6 +17,25 @@ function held(n = 12) {
   return { p, gates, open: (i = gates.length - 1) => gates[i]?.() };
 }
 
+describe("bot mentions", () => {
+  it("keeps target and caller permissions and bot limits when routing a turn", async () => {
+    for (const [allowed, expected] of [["calendar.*", false], ["notes.create.v1", true]] as const) {
+      const p = new FakePlatform({ actions: [action("notes.create.v1", "local"), action("calendar.create.v1", "local"), action("notes.list.v1")], script: [[text("done"), done()]] });
+      const store = new AgentStore(p.store);
+      await store.saveConversation({ id: "bot", title: "Bot", bot: true, botMode: "full", botAllowedActions: [allowed], botMaxSteps: 5, botTokenBudget: 1000, createdAt: 1, updatedAt: 1, items: [], history: [] });
+      const session = new AgentSession(p, () => opts({ mode: "full", research: true, allowedActions: ["notes.*"] }));
+      session.send("check", undefined, "queue", { targetBotId: "bot" });
+      await session.idle();
+      const names = p.requests[0].tools?.map((tool) => tool.name) ?? [];
+      expect(names.includes("notes__create__v1")).toBe(expected);
+      expect(names).not.toContain("calendar__create__v1");
+      expect(names).toContain("notes__list__v1");
+      const runs = await store.listRuns();
+      expect(await store.getRun(runs[0].id)).toMatchObject({ maxSteps: 5, budget: 1000 });
+    }
+  });
+});
+
 describe("steer and queue (H2)", () => {
   it("steer stops the current reply at once and continues the same run with the new message", async () => {
     const { p, gates } = held();
