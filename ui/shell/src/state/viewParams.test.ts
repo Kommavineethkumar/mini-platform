@@ -152,6 +152,13 @@ it("routes parsed split and instance requests to distinct running frames, with s
   expect(popParams).toHaveBeenCalledWith({ tabId: "moved", routedTo: popInstance });
   expect(fa.posted).toHaveLength(2); // main-pane never received the live pop-out's handoff!
   expect(s.layout.value.items).toHaveLength(2);
+  const channel = globalThis.BroadcastChannel;
+  vi.stubGlobal("BroadcastChannel", undefined);
+  popParams.mockReturnValueOnce(false);
+  expect(route({ instance: popInstance, params: { tabId: "not-ready", routedTo: popInstance } })).toBe(a);
+  expect(fa.posted).toHaveLength(3);
+  expect(fa.posted[2]).toEqual([expect.objectContaining({ args: expect.objectContaining({ tabId: "not-ready", routedFallback: true }) }), "*"]);
+  vi.stubGlobal("BroadcastChannel", channel);
   fa.reg.unregister(); fb.reg.unregister();
 });
 

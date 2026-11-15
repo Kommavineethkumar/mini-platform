@@ -402,8 +402,7 @@ export function openView(req: OpenRequest): string | null {
       }
       if (pop.direct) {
         pop.win.focus?.();
-        if (req.params !== undefined) pop.win.__MINI_SHELL__?.popParams?.(req.params);
-        return pop.frameId;
+        if (req.params === undefined || pop.win.__MINI_SHELL__?.popParams?.(req.params) === true) return pop.frameId;
       }
     }
     if (canProbeWebPop(req.instance, req.appId, viewId!)) {
