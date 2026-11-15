@@ -812,6 +812,7 @@ export class Controller {
   async send(text: string, opts: { literal?: boolean; how?: FollowUp; attachments?: ContextAttachment[] } = {}): Promise<boolean | void> {
     const t = text.trim();
     if (!t) return;
+    const sendMode = this.state.interactionMode;
     if (this.state.failedSend) { this.set({ error: "Resolve the unsent message before sending another." }); return; }
     if (!this.state.models.length) {
       this.set({ error: "Add a model in Settings › Models first." });
@@ -845,7 +846,7 @@ export class Controller {
     let journalId: string | undefined;
     if (convId && this.state.conv?.bot) {
       journalId = `out_${globalThis.crypto.randomUUID()}`;
-      const q: Queued = { id: journalId, text, attachments };
+      const q: Queued = { id: journalId, text, attachments, interactionMode: sendMode };
       // The run gets every image; the journal (one storage value for all unsent messages) keeps them only while it is small.
       const slim: Queued = { ...q, attachments: attachments.map(({ data, ...a }) => (a.kind === "image" ? a : { ...a, ...(data !== undefined ? { data } : {}) })) };
       try {
@@ -857,7 +858,7 @@ export class Controller {
     }
     // An `@bot` chip hands this message to that bot (with its instructions and limits).
     const target = attachments.find((a) => a.kind === "bot" && a.refId && a.refId !== convId)?.refId;
-    sess.send(t, attachments, journalId ? "queue" : opts.how, target ? { ...(journalId ? { id: journalId } : {}), targetBotId: target } : journalId);
+    sess.send(t, attachments, journalId ? "queue" : opts.how, { ...(journalId ? { id: journalId } : {}), ...(target ? { targetBotId: target } : {}), snapshotInteractionMode: sendMode });
     if (!convId && !this.pending.includes(sess)) this.pending.push(sess);
     this.set({ attachments: own ? this.state.attachments : this.state.attachments.filter((a) => !attachments.includes(a)), error: undefined, info: undefined });
     return true;
@@ -1494,6 +1495,7 @@ export class Controller {
     const lost = (q.attachments?.length ?? 0) - kept.length;
     this.set({
       attachments: mergeAttachments(this.state.attachments, kept),
+      ...(q.interactionMode ? { interactionMode: q.interactionMode } : {}),
       prefill: { text: q.text, n: (this.state.prefill?.n ?? 0) + 1 },
       ...(lost ? { info: `${lost === 1 ? "An image was" : `${lost} images were`} too large to keep with the saved copy. Attach ${lost === 1 ? "it" : "them"} again before sending.` } : {}),
     });

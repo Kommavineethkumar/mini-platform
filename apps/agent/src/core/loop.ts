@@ -2088,6 +2088,8 @@ export interface Queued {
 export interface SendOptions {
   /** A stable id for the message (e.g. the durable outbox entry it was saved as). */
   id?: string;
+  /** Mode captured before an asynchronous send was journaled, without forcing a separate turn. */
+  snapshotInteractionMode?: InteractionMode;
   interactionMode?: InteractionMode;
   targetBotId?: string;
 }
@@ -2178,7 +2180,7 @@ export class AgentSession {
    */
   send(text: string, attachments?: ContextAttachment[], how: FollowUp = this.followUp(), idOrOptions?: string | SendOptions): Queued {
     const o: SendOptions = typeof idOrOptions === "string" ? { id: idOrOptions } : idOrOptions ?? {};
-    const interactionMode = o.interactionMode ?? this.options().interactionMode;
+    const interactionMode = o.interactionMode ?? o.snapshotInteractionMode ?? this.options().interactionMode;
     const q: Queued = {
       id: o.id ?? `q${++this.seq}`,
       text,

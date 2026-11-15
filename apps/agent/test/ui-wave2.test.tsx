@@ -948,6 +948,7 @@ describe("7b · Bots made elsewhere (Portal, Recipes, other apps) keep what they
     // The journal entry: its images without their data, the rest as sent.
     expect(JSON.stringify(journal).length).toBeLessThan(700_000);
     expect(journal).toMatchObject([{ text: "Compare these", attachments: [{ kind: "image", label: "a.png" }, { kind: "image", label: "b.png" }, { kind: "page", label: "Docs", text: "Spec" }] }]);
+    expect(journal[0]!.interactionMode).toBe(c.state.interactionMode);
     expect(journal[0]!.attachments!.every((a) => a.data === undefined)).toBe(true);
     // The run got both images.
     const conv = data.get("conv:conv_bot") as Conversation;

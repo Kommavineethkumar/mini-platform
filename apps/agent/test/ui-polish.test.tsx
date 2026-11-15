@@ -189,7 +189,7 @@ describe("Bot Studio: settings and recovery", () => {
     const { c, data } = await setup();
     await act(async () => { await c.createBot("Scout"); });
     const id = c.state.conv!.id;
-    data.set(`send-outbox:${id}`, [{ id: "out_1", text: "Summarize the board", attachments: [] }]);
+    data.set(`send-outbox:${id}`, [{ id: "out_1", text: "Summarize the board", attachments: [], interactionMode: "plan" }]);
     await act(async () => { await c.open(id); });
     await show(c);
     const banner = root.querySelector<HTMLElement>(".bot-recovery")!;
@@ -197,7 +197,9 @@ describe("Bot Studio: settings and recovery", () => {
     expect(banner.textContent).toContain("“Summarize the board”");
     expect(root.querySelector(".composer-inner .queue[role=alert]")).toBeNull(); // shown once, in the banner
     await act(async () => { btn("Restore to composer")!.click(); await new Promise((r) => setTimeout(r, 0)); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
     expect(root.querySelector<HTMLTextAreaElement>("#ag-input")!.value).toBe("Summarize the board");
+    expect(c.state.interactionMode).toBe("plan");
     expect(c.state.failedSend?.text).toBe("Summarize the board"); // kept until the person clears it
   });
 
