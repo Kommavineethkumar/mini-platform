@@ -10,12 +10,14 @@ import { OnboardingPage } from "./onboarding";
 import { RequestsPage } from "./requests";
 import { SettingsPage } from "./settings";
 import { WidgetsPage } from "./widgets";
+import { RelayPage } from "./relay";
 
 export type { PageProps } from "./common/shell";
 
 export interface PageEntry { title: string; icon: string; component: ComponentType<PageProps>; keywords?: string[]; group?: string }
 
 export const PAGES: Record<string, PageEntry> = {
+  relay: { title: "Mini Relay", icon: "link", component: adapt(RelayPage), keywords: ["cloudflare", "tunnel", "remote", "dns", "pair", "1.1.1.1"] },
   library: { title: "Library", icon: "grid", component: adapt(LibraryPage), keywords: ["apps", "install", "catalog", "updates", "publish", "extensions"] },
   requests: { title: "Requests", icon: "bell", component: adapt(RequestsPage), keywords: ["approvals", "permissions", "agent asks", "inbox"] },
   activity: { title: "Activity", icon: "history", component: adapt(ActivityPage), keywords: ["log", "audit", "history", "export"] },

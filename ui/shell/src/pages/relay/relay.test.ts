@@ -1,0 +1,326 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { api, bootstrap, HostError } from "../../api/client";
+import { RelayPanel } from "./index";
+import { relayBody, validateRelay, type RelaySession, type RelaySnapshot } from "./model";
+import { searchSettings } from "../settings/search";
+
+const snapshot = (): RelaySnapshot => ({
+  config: { mode: "quick", autoStart: false, preventSleep: false, publicHostname: "", dnsEnabled: true, dnsProtocol: "auto", tunnelProtocol: "auto", originPort: 17411 },
+  status: { state: "stopped", url: null, error: null, logs: [], tokenConfigured: false, keepAwakeActive: false, keepAwakeError: null },
+  capabilities: { cloudflaredAvailable: true, keepAwakeSupported: true, dnsProtocols: ["auto", "udp", "tcp", "doh", "http3"], tunnelProtocols: ["auto", "quic", "http2"] },
+});
+let root: HTMLDivElement;
+let current: RelaySnapshot;
+let sessions: RelaySession[];
+const toast = vi.fn();
+const settle = async () => { await act(async () => { await new Promise((r) => setTimeout(r, 10)); }); };
+const mount = async () => { await act(() => render(h(RelayPanel, { navigate: vi.fn(), openApp: vi.fn(), toast }), root)); await settle(); };
+const button = (label: string) => [...root.querySelectorAll("button")].find((b) => b.textContent === label)!;
+const field = (label: string) => document.getElementById([...root.querySelectorAll("label")].find((l) => l.textContent === label)!.htmlFor) as HTMLInputElement;
+const input = async (label: string, value: string) => { await act(() => { const el = field(label); el.value = value; el.dispatchEvent(new Event(el.tagName === "SELECT" ? "change" : "input", { bubbles: true })); }); await settle(); };
+const click = async (label: string) => { await act(() => button(label).click()); await settle(); };
+
+beforeEach(() => {
+  current = snapshot(); sessions = []; toast.mockReset();
+  root = document.createElement("div"); document.body.appendChild(root);
+  vi.spyOn(api, "relay").mockImplementation(async () => structuredClone(current));
+  vi.spyOn(api, "saveRelay").mockImplementation(async (config) => {
+    const { tunnelToken, ...saved } = config;
+    current.config = saved;
+    if (tunnelToken) current.status.tokenConfigured = true;
+    return {};
+  });
+  vi.spyOn(api, "relaySessions").mockImplementation(async () => ({ sessions: structuredClone(sessions) }));
+  vi.spyOn(api, "revokeRelaySession").mockImplementation(async (id) => { sessions = sessions.filter((s) => s.id !== id); current.status.sessions = sessions.length; return { revoked: true }; });
+  vi.spyOn(api, "startRelay").mockImplementation(async () => { current.status.state = "starting"; return {}; });
+  vi.spyOn(api, "stopRelay").mockImplementation(async () => { current.status.state = "stopped"; current.status.url = null; return {}; });
+});
+afterEach(() => { render(null, root); root.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+describe("Mini Relay controls", () => {
+  it("saves before starting and lets a starting tunnel be stopped", async () => {
+    await mount(); await click("Start tunnel");
+    expect(api.saveRelay).toHaveBeenCalledWith(current.config);
+    expect(vi.mocked(api.saveRelay).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(api.startRelay).mock.invocationCallOrder[0]!);
+    expect(root.textContent).toContain("Starting…");
+    expect(field("Tunnel mode").disabled).toBe(false);
+    await click("Stop tunnel");
+    expect(api.stopRelay).toHaveBeenCalledOnce();
+    expect(root.textContent).toContain("Stopped");
+  });
+  it.each(["start", "restart"])("can poll and stop a slow %s before its request settles", async (mode) => {
+    let resolve!: (value: unknown) => void;
+    let reject!: (error: Error) => void;
+    const pending = new Promise((ok, fail) => { resolve = ok; reject = fail; });
+    if (mode === "restart") {
+      current.status.state = "running";
+      vi.mocked(api.saveRelay).mockImplementation(() => { current.status.state = "starting"; return pending; });
+    } else {
+      vi.mocked(api.startRelay).mockImplementation(() => { current.status.state = "starting"; return pending; });
+    }
+    await mount();
+    if (mode === "restart") { await input("DNS transport", "tcp"); await click("Save settings"); }
+    else await click("Start tunnel");
+    await new Promise((r) => setTimeout(r, 2100)); await settle();
+    expect(root.textContent).toContain("Starting…");
+    expect(api.relay).toHaveBeenCalledTimes(2);
+    expect(button("Stop tunnel").disabled).toBe(false);
+    let finishStop!: () => void;
+    vi.mocked(api.stopRelay).mockImplementation(() => new Promise((ok) => { finishStop = () => { current.status.state = "stopped"; ok({}); }; }));
+    await click("Stop tunnel");
+    expect(api.stopRelay).toHaveBeenCalledOnce();
+    expect(button("Stop tunnel").disabled).toBe(true);
+    await act(() => finishStop()); await settle();
+    if (mode === "start") await act(() => reject(new Error("Start cancelled")));
+    else await act(() => resolve({}));
+    await settle();
+    expect(root.textContent).toContain("Stopped");
+    expect(root.textContent).not.toContain("Start cancelled");
+    expect(toast).not.toHaveBeenCalledWith("Relay start requested");
+    expect(api.startRelay).toHaveBeenCalledTimes(mode === "start" ? 1 : 0);
+  });
+  it("validates named tunnels and never fills or resends an existing token", async () => {
+    current.config.mode = "named";
+    await mount(); await click("Start tunnel");
+    expect(api.startRelay).not.toHaveBeenCalled();
+    expect(root.textContent).toContain("Enter a public hostname");
+    await input("Public hostname", "mini.example.com");
+    await input("Tunnel token", "secret-tunnel-token");
+    expect(field("Tunnel token").type).toBe("password");
+    await click("Save settings");
+    expect(api.saveRelay).toHaveBeenLastCalledWith(expect.objectContaining({ tunnelToken: "secret-tunnel-token" }));
+    expect(field("Tunnel token").value).toBe("");
+    expect(root.textContent).toContain("http://127.0.0.1:17411");
+    expect(root.textContent).toContain("Stored securely on this computer");
+    await click("Start tunnel");
+    expect(api.saveRelay).toHaveBeenLastCalledWith(expect.not.objectContaining({ tunnelToken: expect.anything() }));
+  });
+  it("keeps drafts through live refreshes and reports remote errors", async () => {
+    await mount(); await input("Tunnel mode", "named"); await input("Public hostname", "draft.example.com");
+    current.status.error = "Tunnel connection failed";
+    await new Promise((r) => setTimeout(r, 2050)); await settle();
+    expect(api.relay).toHaveBeenCalledTimes(2);
+    expect(field("Public hostname").value).toBe("draft.example.com");
+    expect(root.textContent).toContain("Tunnel connection failed");
+    render(null, root);
+    const count = vi.mocked(api.relay).mock.calls.length;
+    await new Promise((r) => setTimeout(r, 2050));
+    expect(api.relay).toHaveBeenCalledTimes(count);
+  });
+  it("reports failed saves without starting or discarding the input", async () => {
+    vi.mocked(api.saveRelay).mockRejectedValue(new Error("Cannot save Relay"));
+    await mount(); await input("Tunnel mode", "named"); await input("Public hostname", "mini.example.com"); await input("Tunnel token", "keep-me");
+    await click("Start tunnel");
+    expect(api.startRelay).not.toHaveBeenCalled();
+    expect(root.textContent).toContain("Cannot save Relay");
+    expect(field("Tunnel token").value).toBe("keep-me");
+  });
+  it("shows missing cloudflared and offers only supported DNS transports", async () => {
+    current.capabilities.cloudflaredAvailable = false;
+    current.capabilities.reason = "Install cloudflared first";
+    current.capabilities.dnsProtocols = ["auto", "doh"];
+    await mount();
+    expect(button("Start tunnel").disabled).toBe(true);
+    expect(root.textContent).toContain("Install cloudflared first");
+    expect([...field("DNS transport").querySelectorAll("option")].map((o) => o.value)).toEqual(["auto", "doh"]);
+    expect(root.textContent).toContain("system DNS settings and other apps are untouched");
+    expect(root.textContent).toContain("Server-Sent Events");
+  });
+  it("runs diagnostics on saved settings and shows failure details", async () => {
+    const test = vi.spyOn(api, "testRelay").mockResolvedValue({ ok: false, protocol: "http3", addresses: [], elapsedMs: 1200, systemDnsUntouched: true, error: "UDP blocked" });
+    await mount(); await click("Test connection");
+    expect(test).toHaveBeenCalledOnce();
+    expect(root.textContent).toContain("DNS test failed");
+    expect(root.textContent).toContain("UDP blocked");
+    await input("DNS transport", "tcp");
+    expect(button("Test connection").disabled).toBe(true);
+    expect(root.textContent).not.toContain("UDP blocked");
+  });
+  it("copies URLs honestly and hides pairing links when the tunnel stops", async () => {
+    current.status = { ...current.status, state: "running", url: "https://mini.example.com" };
+    const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+    vi.spyOn(api, "pairRelay").mockResolvedValue({ token: "one-time", url: "https://mini.example.com/#pair=one-time", expiresAt: Date.now() + 300_000, scope: "full" });
+    await mount(); await click("Copy public URL");
+    expect(write).toHaveBeenCalledWith("https://mini.example.com");
+    expect(toast).toHaveBeenCalledWith("Public URL copied");
+    await click("Create pairing link");
+    expect(root.textContent).toContain("grants full user access");
+    expect(root.textContent).toContain("#pair=one-time");
+    write.mockRejectedValue(new Error("Clipboard blocked"));
+    await click("Copy pairing link");
+    expect(root.textContent).toContain("Clipboard blocked");
+    expect(toast).not.toHaveBeenCalledWith("Pairing link copied");
+    await click("Stop tunnel");
+    expect(root.textContent).not.toContain("#pair=one-time");
+  });
+  it("expires pairing secrets without storing them", async () => {
+    current.status = { ...current.status, state: "running", url: "https://mini.example.com" };
+    vi.spyOn(api, "pairRelay").mockResolvedValue({ token: "short", url: "https://mini.example.com/#pair=short", expiresAt: Date.now() + 700, scope: "full" });
+    const store = vi.spyOn(Storage.prototype, "setItem");
+    await mount(); await click("Create pairing link");
+    expect(root.textContent).toContain("#pair=short");
+    await new Promise((r) => setTimeout(r, 1100)); await settle();
+    expect(root.textContent).not.toContain("#pair=short");
+    expect(store).not.toHaveBeenCalled();
+  });
+  it("saves startup and sleep preferences without exposing an existing token", async () => {
+    await mount();
+    for (const label of ["Start Relay when Mini starts", "Keep this computer awake while Relay runs"]) {
+      await act(() => (root.querySelector(`[role="switch"][aria-label="${label}"]`) as HTMLButtonElement).click());
+    }
+    await click("Save settings");
+    expect(api.saveRelay).toHaveBeenCalledWith(expect.objectContaining({ autoStart: true, preventSleep: true }));
+    expect(api.saveRelay).toHaveBeenCalledWith(expect.not.objectContaining({ tunnelToken: expect.anything() }));
+  });
+  it("copies all formats with the selected scope, and clears the grant when scope changes", async () => {
+    current.status = { ...current.status, state: "running", url: "https://mini.example.com" };
+    const grant = { token: "test-+&/#", url: "https://mini.example.com/#pair=test-%2B%26%2F%23", expiresAt: Date.now() + 300_000, scope: "read-only" as const };
+    const pair = vi.spyOn(api, "pairRelay").mockResolvedValue(grant);
+    const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+    const fetcher = vi.fn(); vi.stubGlobal("fetch", fetcher);
+    const store = vi.spyOn(Storage.prototype, "setItem");
+    await mount(); await input("Device access", "read-only"); await click("Create pairing link");
+    expect(pair).toHaveBeenCalledWith("read-only");
+    expect(root.querySelector('svg[role="img"]')).not.toBeNull();
+    await click("Copy pairing link");
+    expect(write).toHaveBeenLastCalledWith(grant.url);
+    await click("Copy mini:// link");
+    const native = new URL(write.mock.calls.at(-1)![0]);
+    expect(native.protocol).toBe("mini:"); expect(native.hostname).toBe("pair");
+    expect(Object.fromEntries(native.searchParams)).toEqual({ ...grant, expiresAt: String(grant.expiresAt) });
+    await click("Copy JSON bundle");
+    expect(JSON.parse(write.mock.calls.at(-1)![0])).toEqual(grant);
+    expect(fetcher).not.toHaveBeenCalled(); expect(store).not.toHaveBeenCalled();
+    await input("Device access", "full");
+    expect(root.textContent).not.toContain(grant.url);
+    expect(root.querySelector('svg[role="img"]')).toBeNull();
+  });
+  it("does not copy an expired grant even before its timer fires", async () => {
+    current.status = { ...current.status, state: "running", url: "https://mini.example.com" };
+    const expiresAt = Date.now() + 300_000;
+    vi.spyOn(api, "pairRelay").mockResolvedValue({ token: "expiry-test", url: "https://mini.example.com/#pair=expiry-test", expiresAt, scope: "full" });
+    const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+    await mount(); await click("Create pairing link");
+    vi.spyOn(Date, "now").mockReturnValue(expiresAt);
+    await click("Copy JSON bundle");
+    expect(write).not.toHaveBeenCalled();
+    expect(root.querySelector('svg[role="img"]')).toBeNull();
+  });
+  it("clears pairing when settings restart a named tunnel at the same URL", async () => {
+    current.status = { ...current.status, state: "running", url: "https://mini.example.com" };
+    vi.spyOn(api, "pairRelay").mockResolvedValue({ token: "old", url: "https://mini.example.com/#pair=old", expiresAt: Date.now() + 300_000, scope: "full" });
+    await mount(); await click("Create pairing link"); await input("DNS transport", "tcp"); await click("Save settings");
+    expect(root.textContent).not.toContain("#pair=old");
+    expect(root.querySelector('svg[role="img"]')).toBeNull();
+  });
+  it("does not revive a late pairing result after the tunnel stops", async () => {
+    current.status = { ...current.status, state: "running", url: "https://mini.example.com" };
+    let resolve!: (grant: Awaited<ReturnType<typeof api.pairRelay>>) => void;
+    vi.spyOn(api, "pairRelay").mockImplementation(() => new Promise((r) => { resolve = r; }));
+    await mount(); await click("Create pairing link"); await click("Stop tunnel");
+    await act(() => resolve({ token: "late", url: "https://mini.example.com/#pair=late", expiresAt: Date.now() + 300_000, scope: "full" }));
+    await settle();
+    expect(root.textContent).not.toContain("#pair=late");
+    expect(root.querySelector('svg[role="img"]')).toBeNull();
+  });
+  it("lists device metadata and revokes only the selected session", async () => {
+    current.status = { ...current.status, state: "running", url: "https://mini.example.com", sessions: 2 };
+    const times = { createdAt: Date.now() - 1000, lastSeenAt: Date.now(), expiresAt: Date.now() + 30_000 };
+    sessions = [{ ...times, id: "phone", label: "Phone", scope: "read-only" }, { ...times, id: "tablet", label: "Tablet", scope: "full" }];
+    await mount();
+    expect(root.textContent).toContain("Read-only"); expect(root.textContent).toContain("Last seen");
+    await click("Revoke Phone");
+    expect(api.revokeRelaySession).toHaveBeenCalledWith("phone");
+    expect(button("Revoke Phone")).toBeUndefined();
+    expect(button("Revoke Tablet")).toBeDefined();
+    expect(root.textContent).toContain("1 paired remote sessions");
+    vi.mocked(api.revokeRelaySession).mockRejectedValue(new Error("Could not revoke session"));
+    await click("Revoke Tablet");
+    expect(root.textContent).toContain("Could not revoke session"); expect(button("Revoke Tablet")).toBeDefined();
+  });
+  it("does not poll or show management controls when a remote shell is refused", async () => {
+    vi.mocked(api.relay).mockRejectedValue(new HostError(403, { code: "forbidden", message: "Local shell required" }));
+    await mount();
+    expect(root.textContent).toContain("local shell on the host computer");
+    expect(button("Start tunnel")).toBeUndefined();
+    await new Promise((r) => setTimeout(r, 2100)); await settle();
+    expect(api.relay).toHaveBeenCalledOnce(); expect(api.relaySessions).not.toHaveBeenCalled();
+  });
+  it("preserves pairing details on preference-only saves", async () => {
+    current.status = { ...current.status, state: "running", url: "https://mini.example.com" };
+    vi.spyOn(api, "pairRelay").mockResolvedValue({ token: "retained", url: "https://mini.example.com/#pair=retained", expiresAt: Date.now() + 300_000, scope: "full" });
+    await mount(); await click("Create pairing link");
+    await act(() => (root.querySelector('[aria-label="Start Relay when Mini starts"]') as HTMLButtonElement).click());
+    await click("Save settings");
+    expect(root.textContent).toContain("#pair=retained");
+    expect(root.textContent).toContain("preferences preserve paired sessions");
+  });
+  it.each(["starting", "error"] as const)("shows retained sessions while %s", async (state) => {
+    current.status = { ...current.status, state, sessions: 1 };
+    sessions = [{ id: "retained", label: "Laptop", scope: "full", createdAt: 1, lastSeenAt: 2, expiresAt: Date.now() + 300_000 }];
+    await mount();
+    expect(button("Revoke Laptop")).toBeDefined();
+    expect(button("Create pairing link").disabled).toBe(true);
+  });
+  it("shows unsupported keep-awake, failure and active feedback", async () => {
+    current.capabilities.keepAwakeSupported = false;
+    current.status.keepAwakeError = "Sleep inhibitor unavailable";
+    await mount();
+    expect(root.textContent).toContain("not supported on this platform");
+    expect(root.textContent).toContain("Could not keep this computer awake: Sleep inhibitor unavailable");
+    expect((root.querySelector('[aria-label="Keep this computer awake while Relay runs"]') as HTMLButtonElement).disabled).toBe(true);
+    current.capabilities.keepAwakeSupported = true;
+    current.status.keepAwakeError = null; current.status.keepAwakeActive = true;
+    await click("Refresh status");
+    expect(root.textContent).toContain("Mini is keeping this computer awake");
+    expect(root.textContent).not.toContain("Sleep inhibitor unavailable");
+  });
+  it("reports WARP transport evidence without claiming a working tunnel", async () => {
+    const probe = vi.spyOn(api, "testRelayWarp").mockResolvedValue({
+      endpoint: "162.159.197.3:443", serverName: "engage.cloudflareclient.com", scope: "endpointConnectivityOnly", authenticatedTunnel: false, cloudflaredRouted: false,
+      attempts: [{ protocol: "https", transportReachable: true, elapsedMs: 20, httpStatus: 200, error: null }, { protocol: "quic", transportReachable: false, elapsedMs: 30, httpStatus: null, error: "TLS: client credentials required" }],
+    });
+    await mount(); await click("Test WARP endpoint");
+    expect(probe).toHaveBeenCalledOnce();
+    expect(root.textContent).toContain("HTTPS: Transport reachable");
+    expect(root.textContent).toContain("HTTP 200");
+    expect(root.textContent).toContain("QUIC: Connection failed");
+    expect(root.textContent).toContain("TLS: client credentials required");
+    expect(root.textContent).toContain("no authenticated WARP tunnel and no cloudflared routing");
+    probe.mockRejectedValue(new Error("Probe unavailable"));
+    await click("Test WARP endpoint");
+    expect(root.textContent).toContain("Probe unavailable");
+    expect(root.textContent).not.toContain("HTTPS: Transport reachable");
+  });
+});
+
+describe("Relay contract", () => {
+  it("omits blank/quick-mode tokens and rejects URLs masquerading as hostnames", () => {
+    const config = { ...snapshot().config, mode: "named" as const, publicHostname: "mini.example.com" };
+    expect(relayBody(config, " ")).not.toHaveProperty("tunnelToken");
+    expect(relayBody(snapshot().config, "old-token")).not.toHaveProperty("tunnelToken");
+    expect(validateRelay(config, "", true)).toBeUndefined();
+    expect(validateRelay(config, "", false)).toContain("token");
+    expect(validateRelay({ ...config, publicHostname: "https://mini.example.com" }, "tok", false)).toContain("hostname");
+  });
+  it("uses authenticated shell API requests for every Relay operation", async () => {
+    vi.restoreAllMocks();
+    vi.stubGlobal("__MINI__", { hostUrl: "https://mini.example.com", token: "shell-test-token" });
+    await bootstrap();
+    const fetcher = vi.fn().mockResolvedValue({ ok: true, text: async () => "{}" });
+    vi.stubGlobal("fetch", fetcher);
+    await api.relay(); await api.saveRelay(snapshot().config); await api.startRelay(); await api.stopRelay(); await api.testRelay(); await api.pairRelay("read-only"); await api.relaySessions(); await api.revokeRelaySession("device/a"); await api.testRelayWarp();
+    expect(fetcher.mock.calls.map(([url]) => url)).toEqual(["", "", "/start", "/stop", "/test", "/pair", "/sessions", "/sessions/device%2Fa", "/warp/test"].map((suffix) => `https://mini.example.com/api/v1/relay${suffix}`));
+    expect(JSON.parse(fetcher.mock.calls[5]![1].body)).toEqual({ scope: "read-only" });
+    expect(fetcher.mock.calls[7]![1].method).toBe("DELETE");
+    expect(fetcher.mock.calls[8]![1].method).toBe("POST");
+    expect(JSON.parse(fetcher.mock.calls[8]![1].body)).toEqual({});
+    for (const [, options] of fetcher.mock.calls) expect(options.headers.Authorization).toBe("Bearer shell-test-token");
+  });
+  it("finds Relay settings by DNS and Cloudflare", () => {
+    for (const q of ["DNS", "Cloudflare", "Pairing"]) expect(searchSettings([{ value: "relay", label: "Mini Relay", icon: "link" }], q)[0]?.value).toBe("relay");
+  });
+});

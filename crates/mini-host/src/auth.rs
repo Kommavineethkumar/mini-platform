@@ -17,6 +17,9 @@ pub struct Caller {
     pub token_hash: String,
     /// App tokens minted for one surface (`POST /apps/{id}/token {surface}`): the surface id. Such a token is narrowed (surfaces.rs).
     pub surface: Option<String>,
+    /// Restrictions inherited from a remote session, including by derived app credentials.
+    pub read_only: bool,
+    pub relay_session: Option<String>,
 }
 
 impl Caller {
@@ -97,7 +100,7 @@ fn percent_decode(s: &str) -> String {
 
 pub fn resolve(state: &S, token: &str) -> Result<Caller, ApiError> {
     let hash = hash_token(token);
-    let row = state.store.token_lookup(&hash).map_err(ApiError)?.ok_or_else(unauthenticated)?;
+    let row = live_token(state, &hash)?;
     let actor = match row.kind {
         TokenKind::Shell | TokenKind::Cli => Actor::User,
         TokenKind::App => Actor::App { app_id: row.app_id.clone().ok_or_else(unauthenticated)? },
@@ -116,7 +119,84 @@ pub fn resolve(state: &S, token: &str) -> Result<Caller, ApiError> {
         }
     };
     let surface = row.meta.get("surface").and_then(|v| v.as_str()).map(String::from);
-    Ok(Caller { actor, kind: row.kind, app_id: row.app_id, token_hash: hash, surface })
+    let read_only = restricted(&row);
+    let relay_session = row.meta.get("relaySession").and_then(|v| v.as_str()).map(String::from);
+    Ok(Caller { actor, kind: row.kind, app_id: row.app_id, token_hash: hash, surface, read_only, relay_session })
+}
+
+fn restricted(row: &mini_store::TokenRow) -> bool {
+    row.meta.get("relayScope").is_some_and(|scope| scope.as_str() != Some("full"))
+}
+
+/// Derived credentials inherit every ancestor's expiry, revocation and most restrictive scope.
+pub(crate) fn live_token(state: &S, hash: &str) -> Result<mini_store::TokenRow, ApiError> {
+    let mut row = state.store.token_lookup(hash).map_err(ApiError)?.ok_or_else(unauthenticated)?;
+    check_relay_epoch(state, &row)?;
+    let mut parent = row.meta.get("parentToken").cloned();
+    // A bounded walk also rejects corrupt cycles instead of hanging authentication.
+    for _ in 0..16 {
+        let Some(value) = parent else { return Ok(row) };
+        let hash = value.as_str().ok_or_else(unauthenticated)?;
+        let ancestor = state.store.token_lookup(hash).map_err(ApiError)?.ok_or_else(unauthenticated)?;
+        check_relay_epoch(state, &ancestor)?;
+        if restricted(&ancestor) {
+            row.meta["relayScope"] = serde_json::json!("read-only");
+        }
+        if let Some(id) = ancestor.meta.get("relaySession") {
+            row.meta["relaySession"] = id.clone();
+        }
+        if let Some(expiry) = ancestor.expires_at {
+            row.expires_at = Some(row.expires_at.map_or(expiry, |own| own.min(expiry)));
+        }
+        parent = ancestor.meta.get("parentToken").cloned();
+    }
+    Err(unauthenticated())
+}
+
+fn check_relay_epoch(state: &S, row: &mini_store::TokenRow) -> Result<(), ApiError> {
+    if row.meta["relay"].as_bool() == Some(true)
+        && row.meta["relayEpoch"].as_u64().unwrap_or(0) != state.relay.session_epoch() {
+        return Err(unauthenticated());
+    }
+    Ok(())
+}
+
+/// Default deny: GET proxies and WebSocket upgrades may mutate state too.
+pub(crate) fn read_only_route_allowed(method: &axum::http::Method, path: &str) -> bool {
+    use axum::http::Method;
+    let Some(path) = path.strip_prefix("/api/v1/") else { return false };
+    let parts: Vec<_> = path.split('/').collect();
+    if *method == Method::POST {
+        // This credential is parent-linked by app_token and cannot escape its scope.
+        return matches!(parts.as_slice(), ["apps", id, "token"] if !id.is_empty());
+    }
+    if !matches!(*method, Method::GET | Method::HEAD) {
+        return false;
+    }
+    matches!(path,
+        "status" | "contexts" | "apps" | "layout" | "sessions" | "sidebar" | "widgets"
+        | "settings" | "settings/core" | "policy" | "actions" | "grants" | "rules"
+        | "requests" | "activity" | "activity/stats" | "events" | "surfaces"
+    ) || matches!(parts.as_slice(),
+        ["apps", id] | ["apps", id, "settings" | "icon" | "org-config" | "update-policy"]
+        | ["requests", id] | ["requests", id, "wait"] if !id.is_empty()
+    )
+}
+
+/// Subscribe before checking validity so revocation cannot fall between check and subscription.
+/// The timer remains a fallback for expiry and credential deletions outside session management.
+pub(crate) async fn wait_until_invalid(state: &S, hash: &str) {
+    let mut events = state.events.subscribe();
+    let mut expiry = tokio::time::interval(std::time::Duration::from_secs(1));
+    loop {
+        if live_token(state, hash).is_err() {
+            return;
+        }
+        tokio::select! {
+            _ = expiry.tick() => {},
+            _ = events.recv() => {},
+        }
+    }
 }
 
 impl FromRequestParts<S> for Caller {
@@ -125,6 +205,12 @@ impl FromRequestParts<S> for Caller {
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
         let token = token_from_parts(parts).ok_or_else(unauthenticated)?;
         let mut caller = resolve(state, &token)?;
+        if caller.read_only {
+            let path = parts.extensions.get::<axum::extract::OriginalUri>().map(|uri| uri.0.path()).unwrap_or(parts.uri.path());
+            if !read_only_route_allowed(&parts.method, path) {
+                return Err(forbidden("This remote session is read-only."));
+            }
+        }
         crate::surfaces::guard_route(&caller, parts)?;
         // `mini call --as-agent`: the CLI token may act as an external agent named in the header.
         if caller.kind == TokenKind::Cli {

@@ -6,10 +6,16 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-bin=target/release/mini
-stamp=target/release/.mini-built-from
-# Rebuild when there is no binary yet, or when the code changed since it was built (an update arrived).
-current=$(git rev-parse HEAD 2>/dev/null || echo unknown)$(git status --porcelain --untracked-files=no 2>/dev/null | wc -l | tr -d ' ' || true)
+# Finder launches may not have Homebrew or nvm on PATH (as in build.sh).
+if ! command -v node >/dev/null 2>&1; then
+  for d in /opt/homebrew/bin /usr/local/bin $(ls -1d "$HOME"/.nvm/versions/node/*/bin 2>/dev/null | sort -r); do
+    if [ -x "$d/node" ]; then export PATH="$d:$PATH"; break; fi
+  done
+fi
+bin=${CARGO_TARGET_DIR:-target}/release/mini
+stamp=${CARGO_TARGET_DIR:-target}/release/.mini-built-from
+# Hash inputs before building: an edit during the build must invalidate the next launch.
+current=$(node scripts/build-fingerprint.mjs)
 if [ ! -x "$bin" ] || [ "$(cat "$stamp" 2>/dev/null)" != "$current" ]; then
   if [ -x "$bin" ]; then echo "==> Mini was updated: rebuilding (a minute or two)"; else echo "==> First run: building Mini (a few minutes)"; fi
   scripts/build.sh

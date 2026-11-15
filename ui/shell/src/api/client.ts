@@ -5,6 +5,7 @@ import type {
   InvokeRequest, InvokeResponse, Layout, MiniError, Rule, AppSurfaces, StatusData, SurfaceInfo, WidgetInfo, WidgetState, WidgetUsage, RunningList, RunningRow,
 } from "@mini/types";
 import type { McpServer, McpServersResponse } from "../pages/settings/mcpServersModel";
+import type { RelayConfig, RelayPair, RelayScope, RelaySession, RelaySnapshot, RelayTest, RelayWarpTest } from "../pages/relay/model";
 
 /** `GET /usage`: Mini's own suggestion counters, and whether suggestions are allowed at all (`proactive`: the organization's `dashboard.proactive`). */
 export interface UsageInfo { enabled: boolean; proactive: boolean; /** Mini's Do Not Disturb is on (the host's `proactive::dnd_active`). */ focus?: boolean; windowDays: number; apps: { app: string; opens: number; actions: { action: string; count: number }[] }[] }
@@ -285,6 +286,17 @@ export const api = {
   localPortalStart: (b: { listen?: string; dataDir?: string; seedDemo?: boolean } = {}) => req<LocalPortalStatus>("POST", "/api/v1/portal/local/start", b),
   localPortalStop: () => req<LocalPortalStatus>("POST", "/api/v1/portal/local/stop", {}),
   portal: <T = any>(account: string, method: string, path: string, body?: unknown) => req<T>(method, `/api/v1/portal/${account}/${path.replace(/^\//, "")}`, body),
+
+  // Relay: trusted shell controls; tokens never enter an app frame.
+  relay: () => req<RelaySnapshot>("GET", "/api/v1/relay"),
+  saveRelay: (config: RelayConfig & { tunnelToken?: string }) => req("PUT", "/api/v1/relay", config),
+  startRelay: () => req("POST", "/api/v1/relay/start", {}),
+  stopRelay: () => req("POST", "/api/v1/relay/stop", {}),
+  testRelay: () => req<RelayTest>("POST", "/api/v1/relay/test", {}),
+  testRelayWarp: () => req<RelayWarpTest>("POST", "/api/v1/relay/warp/test", {}),
+  pairRelay: (scope: RelayScope) => req<RelayPair>("POST", "/api/v1/relay/pair", { scope }),
+  relaySessions: () => req<{ sessions: RelaySession[] }>("GET", "/api/v1/relay/sessions"),
+  revokeRelaySession: (id: string) => req<{ revoked: true }>("DELETE", `/api/v1/relay/sessions/${encodeURIComponent(id)}`),
 
   // apps and catalog
   apps: () => req<InstalledApp[]>("GET", "/api/v1/apps?context=current"),

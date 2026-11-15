@@ -23,7 +23,8 @@ afterEach(() => { act(() => render(null, root)); root.remove(); vi.unstubAllGlob
 
 it("keeps navigation selected and navigable", () => {
   const rows = [...root.querySelectorAll<HTMLButtonElement>(".set-layout nav button.row")];
-  expect(rows).toHaveLength(15);
+  expect(rows).toHaveLength(16);
+  expect(rows.find((row) => row.textContent === "Mini Relay")).toBeDefined();
   expect(rows.find((row) => row.textContent === "General")?.getAttribute("aria-current")).toBe("page");
   act(() => rows.find((row) => row.textContent === "Notifications")!.click());
   expect(navigate).toHaveBeenCalledWith("settings", { section: "notifications" });

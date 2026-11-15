@@ -783,7 +783,13 @@ async fn proxy(s: S, svcs: Arc<Services>, app: String, id: String, path: String,
             .await
             .map_err(|e| err(ErrorCode::InvalidInput, format!("Bad WebSocket upgrade: {e}")))?;
         let done = svc.done.clone();
-        return Ok(ws.max_message_size(64 << 20).on_upgrade(move |sock| bridge_ws(sock, port, target, done)));
+        return Ok(ws.max_message_size(64 << 20).on_upgrade(move |sock| async move {
+            tokio::select! {
+                biased;
+                _ = crate::auth::wait_until_invalid(&s, &caller.token_hash) => {},
+                _ = bridge_ws(sock, port, target, done) => {},
+            }
+        }));
     }
     let method = parts.method.as_str().to_string();
     if !matches!(method.as_str(), "GET" | "HEAD" | "PUT" | "POST" | "DELETE") {
