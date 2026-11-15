@@ -134,7 +134,7 @@ export function tabsReducer(s: TabsState, a: TabAction): TabsState {
     }
     case "moveTo": {
       const t = s.tabs.find((x) => x.id === a.id);
-      if (!t) return s;
+      if (!t || (t.private && a.groupId)) return s;
       let groups = s.groups;
       let moved: Tab = t;
       if (a.groupId !== undefined) {

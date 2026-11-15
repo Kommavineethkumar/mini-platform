@@ -64,6 +64,14 @@ describe("open / activate / close", () => {
 });
 
 describe("pin, groups, move", () => {
+  it("does not move a private tab into a group", () => {
+    let s = open(emptyTabs(), "a");
+    s = r(s, { type: "createGroup", id: "g", name: "G", tabId: "a" });
+    s = open(s, "p", undefined, { private: true });
+    const next = r(s, { type: "moveTo", id: "p", groupId: "g", order: 0 });
+    expect(next.tabs.find((tab) => tab.id === "p")?.group).toBeNull();
+  });
+
   it("pinned tabs lead the list and leave their group", () => {
     let s = open(open(open(emptyTabs(), "a"), "b"), "c");
     s = r(s, { type: "createGroup", id: "g", name: "G", tabId: "c" });
