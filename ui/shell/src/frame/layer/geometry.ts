@@ -57,6 +57,16 @@ export function zFor(stack: Stack): number {
   }
 }
 
+/**
+ * The corners a frame rounds, from the box it sits in (`radius`: that box's own corner radius). `flush`: the view is
+ * alone on the stage (store `soloPane`) and fills it edge to edge under the top band, so nothing is rounded. Otherwise a
+ * box with no header (`bare`) gives the frame all four corners, and under a header only the bottom two.
+ */
+export function frameRadius(box: { radius: string; bare: boolean } | null, flush = false): string {
+  if (flush || !box) return "0";
+  return box.bare ? box.radius : `0 0 ${box.radius} ${box.radius}`;
+}
+
 /** Do two rects overlap by more than a hairline? */
 export function overlaps(a: Rect, b: Rect): boolean {
   return a.x < b.x + b.w - 0.5 && b.x < a.x + a.w - 0.5 && a.y < b.y + b.h - 0.5 && b.y < a.y + a.h - 0.5;

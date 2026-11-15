@@ -38,8 +38,8 @@
   --sb-fill2: rgba(255, 255, 255, .09);
   --sb-fill3: rgba(255, 255, 255, .14);
   --sb-sep: rgba(255, 255, 255, .09);
-  --sb-ring: #2a2a2f;
-  --sb-bg: rgba(32, 32, 37, .72);
+  --sb-ring: #111112;
+  --sb-bg: var(--side, #111112);
   --sb-sel: rgba(255, 255, 255, .12);
   --sb-accent: var(--sys-accent, #0a84ff);
   --sb-red: #ff453a;
@@ -50,6 +50,8 @@
 .sidebar[data-tint="green"] { --sb-tint: rgba(52, 199, 89, .11); }
 .sidebar[data-tint="blue"] { --sb-tint: rgba(10, 132, 255, .11); }
 .sidebar.glass { background: var(--sb-tint, transparent); }
+/* One hairline between the sidebar and the stage (the floating sheet has its own shadow instead). */
+.sidebar:not(.sheet) { border-right: 1px solid var(--sb-sep); }
 .sidebar .grow { flex: 1; min-width: 0; }
 :where(.sidebar) button { font: inherit; color: inherit; cursor: default; -webkit-tap-highlight-color: transparent; }
 .sidebar button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
@@ -58,18 +60,36 @@
 /* band: workspace switcher and the sidebar menu (drag region of the window) */
 .sidebar .drag { min-height: max(46px, calc(var(--hit, 28px) + 8px)); flex: none; display: flex; align-items: center; gap: 2px; padding: 0 8px 0 12px; -webkit-app-region: drag; }
 .sidebar .drag.traffic { padding-left: 80px; }
+/* The full sidebar's band holds the workspace card, so it is taller and padded like the rows under it. On macOS the
+   card sits under the traffic lights at full width (beside them it had no room for a name). The rail's band stays an
+   empty drag strip. */
+.sidebar:not(.rail) .drag { min-height: 58px; padding: 10px 10px 6px; gap: 6px; }
+.sidebar:not(.rail) .drag.traffic { padding: 38px 10px 6px; }
 .sidebar .drag button { -webkit-app-region: no-drag; }
-.ctx-btn { border: 0; background: transparent; min-height: var(--hit-sm, 24px); padding: 3px 6px; border-radius: 6px; display: flex; align-items: center; gap: 5px; font-weight: 600; font-size: calc(13px * var(--text-scale, 1)); min-width: 0; color: var(--sb-label); }
+/* The card takes the band's width; the gap between it and the menu button still drags the window (frame/windowDrag.ts). */
+.sidebar .drag .window-drag-space { flex: none; width: 6px; margin: 0 -6px; align-self: stretch; }
+/* Nightshift: the workspace switcher is a raised card (mosaic badge, name, up/down chevron), not a bare text button. */
+.ctx-btn { flex: 1; border: 1px solid var(--ns-glass-border, var(--sb-sep)); background: var(--raised, var(--sb-fill)); min-height: max(44px, var(--hit-lg, 34px)); padding: 7px 10px; border-radius: 12px; display: flex; align-items: center; gap: 10px; min-width: 0; color: var(--sb-label); transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease); }
 .ctx-btn:hover { background: var(--sb-fill2); }
-.ctx-btn .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ctx-btn .t { flex: 1; min-width: 0; text-align: left; font-weight: 600; font-size: calc(13.5px * var(--text-scale, 1)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ctx-btn .chev { flex: none; color: var(--sb-label3); }
+/* A workspace's badge: an ordered-dithered mosaic (frame/Sidebar.tsx WorkspaceMosaic) over a plain gradient of the same colours. */
+.ws-mosaic { display: inline-block; flex: none; vertical-align: middle; border-radius: 7px; overflow: hidden; }
+/* In the switcher's menu the badge stands where the row's icon would. */
+.mi:has(.ws-mosaic) { padding-top: 4px; padding-bottom: 4px; }
+.mi:has(.ws-mosaic) > .mi-ic:first-child { display: none; }
+.mi .ws-mosaic { margin-right: 8px; }
+.mi .ws-name { font-weight: 600; }
 .sb-ib { width: var(--icon-hit, 26px); height: var(--icon-hit, 26px); flex: none; border: 0; background: transparent; border-radius: 6px; display: grid; place-items: center; color: var(--sb-label2); padding: 0; }
 .sb-ib:hover { background: var(--sb-fill2); color: var(--sb-label); }
 
 .sb-top { padding: 0 10px; display: flex; flex-direction: column; gap: 8px; flex: none; }
-.search-pill { min-height: max(32px, var(--row, 28px)); border-radius: 9px; background: var(--sb-fill); border: 0; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 10px; color: var(--sb-label3); width: 100%; text-align: left; transition: background-color var(--dur-fast) var(--ease); }
+.search-pill { min-height: max(36px, var(--row, 28px)); border-radius: 11px; background: var(--field, var(--sb-fill)); border: 0; box-shadow: inset 0 0 0 1px var(--ns-glass-border, var(--sb-sep)); display: flex; align-items: center; gap: 8px; padding: 0 8px 0 10px; color: var(--sb-label3); width: 100%; text-align: left; transition: background-color var(--dur-fast) var(--ease); }
 .search-pill:hover { background: var(--sb-fill2); }
 .search-pill .t { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--sb-label2); font-size: calc(13px * var(--text-scale, 1)); }
-.search-pill .kbd { font-size: calc(11px * var(--text-scale, 1)); color: var(--sb-label3); box-shadow: inset 0 0 0 1px var(--sb-sep); border-radius: 4px; padding: 0 4px; line-height: calc(16px * var(--text-scale, 1)); }
+.search-pill .kbd { font-size: calc(11px * var(--text-scale, 1)); color: var(--sb-label3); box-shadow: inset 0 0 0 1px var(--sb-sep); border-radius: 4px; padding: 0 4px; line-height: calc(16px * var(--text-scale, 1)); opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
+/* The shortcut is a hint, not a label: it shows once the pill is pointed at or focused. */
+.search-pill:hover .kbd, .search-pill:focus-visible .kbd { opacity: 1; }
 
 /* favourites (Arc): pinned entries, then apps */
 .sb-pins { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; padding-bottom: 6px; }
@@ -91,11 +111,11 @@
 
 /* the list */
 .sb-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 2px 0 8px; scrollbar-width: thin; }
-.sb-item { --l: 0; position: relative; display: flex; align-items: center; min-height: max(32px, var(--row, 28px)); margin: 0 8px 1px; border-radius: 7px; color: var(--sb-label); white-space: nowrap; flex: none; transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+.sb-item { --l: 0; position: relative; display: flex; align-items: center; min-height: max(32px, var(--row, 28px)); margin: 0 8px 1px; border-radius: 10px; color: var(--sb-label); white-space: nowrap; flex: none; transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
 .sb-item:hover { background: var(--sb-fill); }
-.sb-item.sel { background: var(--sb-sel); box-shadow: var(--sb-selshadow); }
+.sb-item.sel { background: var(--ns-row-active, var(--sb-sel)); box-shadow: inset 0 0 0 1px var(--ns-glass-border, transparent); }
 .sb-item:has(.sb-r:active):not([data-drop]) { background: var(--sb-fill3); }
-.sb-r { flex: 1; min-width: 0; align-self: stretch; border: 0; background: transparent; padding: 0 4px 0 calc(8px + var(--l) * 16px); display: flex; align-items: center; gap: 8px; text-align: left; border-radius: 7px; color: inherit; }
+.sb-r { flex: 1; min-width: 0; align-self: stretch; border: 0; background: transparent; padding: 0 4px 0 calc(8px + var(--l) * 16px); display: flex; align-items: center; gap: 8px; text-align: left; border-radius: 10px; color: inherit; }
 .sb-r .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .sb-item.dim .t, .sb-r.dim .t { color: var(--sb-label2); }
 .sb-item.dim .sb-fw { opacity: .8; }

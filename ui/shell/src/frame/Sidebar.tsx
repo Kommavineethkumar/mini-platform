@@ -2,7 +2,7 @@
 // Three layouts the person switches between from the sidebar's menu or Settings › General (`sidebar.layout`, per
 // window): Arc-style ("Browser"), Day and Stacks. Around them: the workspace switcher, search, apps, the sidebar
 // panel slot, the run card and the footer. Styles: sidebar.css.
-import { batch } from "@preact/signals";
+import { batch, computed } from "@preact/signals";
 import { UpdateButton } from "./UpdateButton";
 import { SidebarStatus } from "./SidebarStatus";
 import { AppSurfaceMenu } from "./AppSurfaceMenu";
@@ -13,7 +13,7 @@ import type { InstalledApp } from "@mini/types";
 import { api } from "../api/client";
 import { sidePanelOf } from "../state/layout";
 import {
-  activeLabel, askConfirm, badges, contexts, contextFor, dragging, focusView, focused, island, islands, launchable, layout, newWorkspaceOpen, openCore,
+  activeLabel, askConfirm, badges, contexts, contextFor, dragging, focusView, focused, island, islandEntries, islands, launchable, layout, newWorkspaceOpen, openCore,
   paletteOpen, SIDEBAR_WIDTH_DEFAULT, sidebarCollapsed, sidebarHidden, sidebarMode, sidebarResizing, sidebarSheet, sidebarTint, sidebarWidth, signOut, slotsOf, switchContext, toggleAgentPanel as toAgent, toast, winH,
 } from "../state/store";
 import { appSlots, categoryIcon, launcher, launcherApps, launcherOpen, openApp, openLauncher, wireLauncher } from "../state/launcher";
@@ -43,15 +43,85 @@ const TRAFFIC = !!MINI?.desktop && MINI.platform === "macos";
 
 const attention = (id: string) => (islands.value[id] && islands.value[id]!.kind !== "rest") || !!badges.value[id];
 
+// ---------------------------------------------------------------- workspace mosaic
+/** Three stops each, lit corner first: lime to forest teal, amber to obsidian, cyan to midnight. */
+const MOSAIC_PALETTES = [
+  ["#c8f04d", "#22c55e", "#063b33"],
+  ["#ffb347", "#ea580c", "#120d0a"],
+  ["#67e8f9", "#2563eb", "#081226"],
+] as const;
+/** The 8×8 Bayer matrix: the order in which an ordered dither turns its cells on (0..63). */
+const BAYER8 = [
+  0, 32, 8, 40, 2, 34, 10, 42,
+  48, 16, 56, 24, 50, 18, 58, 26,
+  12, 44, 4, 36, 14, 46, 6, 38,
+  60, 28, 52, 20, 62, 30, 54, 22,
+  3, 35, 11, 43, 1, 33, 9, 41,
+  51, 19, 59, 27, 49, 17, 57, 25,
+  15, 47, 7, 39, 13, 45, 5, 37,
+  63, 31, 55, 23, 61, 29, 53, 21,
+];
+/** The mosaic is this many cells a side, scaled up unsmoothed. */
+const MOSAIC_CELLS = 14;
+const seedHash = (s: string) => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h >>> 0; };
+
+/** A diagonal gradient through the palette's three stops, ordered-dithered. The seed shifts the dither pattern and leans
+ *  the diagonal a little, so two workspaces on one palette still differ, and one workspace always looks the same. */
+function paintMosaic(ctx: CanvasRenderingContext2D, seed: string, palette: readonly [string, string, string]) {
+  const h = seedHash(seed);
+  const ox = h & 7, oy = (h >>> 3) & 7;
+  const wx = 0.8 + ((h >>> 6) & 7) / 17.5, wy = 2 - wx;
+  const last = MOSAIC_CELLS - 1;
+  for (let y = 0; y < MOSAIC_CELLS; y++) {
+    for (let x = 0; x < MOSAIC_CELLS; x++) {
+      const t = (x * wx + y * wy) / last; // 0 at the lit corner, 2 at the far one: one unit per pair of stops
+      const from = t >= 1 ? 1 : 0;
+      const threshold = (BAYER8[((y + oy) & 7) * 8 + ((x + ox) & 7)]! + 0.5) / 64;
+      ctx.fillStyle = palette[t - from > threshold ? from + 1 : from]!;
+      ctx.fillRect(x, y, 1, 1);
+    }
+  }
+}
+
+/** A workspace's badge. Decorative: the workspace's name is always beside it. */
+function WorkspaceMosaic({ seed, index, size = 28 }: { seed: string; index: number; size?: number }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const palette = MOSAIC_PALETTES[((index % 3) + 3) % 3]!;
+  useEffect(() => {
+    // No 2D context (a test DOM, or a browser that refuses one): the CSS gradient underneath stands in.
+    const ctx = canvas.current?.getContext?.("2d");
+    if (ctx) paintMosaic(ctx, seed, palette);
+  }, [seed, palette]);
+  return (
+    <span class="ws-mosaic" aria-hidden="true" style={{ width: size, height: size, background: `linear-gradient(135deg, ${palette[0]}, ${palette[1]} 52%, ${palette[2]})` }}>
+      <canvas ref={canvas} width={MOSAIC_CELLS} height={MOSAIC_CELLS} style={{ width: "100%", height: "100%", display: "block", imageRendering: "pixelated" }} />
+    </span>
+  );
+}
+
+/** Each workspace's place in the switcher's list (local first, then every organisation's). It picks the mosaic's palette,
+ *  so a workspace wears the same badge in the sidebar's card and in the menu. */
+const workspaceOrder = computed(() => {
+  const t = contexts.value;
+  const ids = [...(t?.local ?? []).map((w) => w.id), ...(t?.accounts ?? []).flatMap((a) => a.orgs.flatMap((o) => o.workspaces.map((w) => w.id)))];
+  return new Map(ids.map((id, i) => [id, i] as const));
+});
+
 // ---------------------------------------------------------------- context switcher
 function ContextMenu({ x, y, onClose }: { x: number; y: number; onClose: () => void }) {
   const t = contexts.value;
   const act = t?.active;
+  const order = workspaceOrder.value;
   const go = (c: Parameters<typeof contextFor>[0]) => () => { onClose(); if (c.workspace !== act?.workspace || c.project !== act?.project) void switchContext(contextFor(c)); };
+  // The workspace on screen says what is in it and whether anything is waiting; the others only what they are.
+  const appsCount = launchable.value.length;
+  const waiting = islandEntries.value.filter((e) => e.kind === "needs").length;
+  const status = `${appsCount} app${appsCount === 1 ? "" : "s"} · ${waiting ? `${waiting} need${waiting === 1 ? "s" : ""} you` : "all clear"}`;
+  const badge = (w: { id: string; name: string }) => <><WorkspaceMosaic seed={w.id} index={order.get(w.id) ?? 0} size={24} /><b class="ws-name">{w.name}</b></>;
   return (
     <Popover x={x} y={y} width={284} onClose={onClose} label="Switch workspace">
       <div class="sb-mh">Local</div>
-      {t?.local.map((w) => <MenuItem key={w.id} icon="laptop" check={act?.workspace === w.id} onClick={go({ workspace: w.id })}>{w.name}</MenuItem>)}
+      {t?.local.map((w) => <MenuItem key={w.id} check={act?.workspace === w.id} sub={act?.workspace === w.id ? status : "Local workspace"} onClick={go({ workspace: w.id })}>{badge(w)}</MenuItem>)}
       {t?.accounts.map((a) => (
         <div key={a.id}>
           <MenuSep />
@@ -61,7 +131,7 @@ function ContextMenu({ x, y, onClose }: { x: number; y: number; onClose: () => v
               <div style={{ padding: "6px 8px 2px", fontSize: "var(--fs-sm)", display: "flex", alignItems: "center", gap: 6 }}><Icon name="org" size={13} /><b style={{ fontWeight: 600 }}>{o.name}</b><span class="muted">{o.role}</span></div>
               {o.workspaces.map((w) => (
                 <div key={w.id}>
-                  <MenuItem icon="layers" indent={10} check={act?.workspace === w.id && !act?.project} onClick={go({ account: a.id, org: o.id, workspace: w.id })}>{w.name}</MenuItem>
+                  <MenuItem indent={10} check={act?.workspace === w.id && !act?.project} sub={act?.workspace === w.id ? status : w.projects.length ? `${w.projects.length} project${w.projects.length === 1 ? "" : "s"}` : "Shared workspace"} onClick={go({ account: a.id, org: o.id, workspace: w.id })}>{badge(w)}</MenuItem>
                   {w.projects.map((p) => <MenuItem key={p.id} icon="flag" indent={26} check={act?.workspace === w.id && act?.project === p.id} onClick={go({ account: a.id, org: o.id, workspace: w.id, project: p.id })}>{p.name}</MenuItem>)}
                 </div>
               ))}
@@ -241,9 +311,11 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
         {!rail && (
           <>
             <button type="button" class="ctx-btn" aria-haspopup="menu" aria-expanded={menu?.kind === "ctx"} aria-label={`Workspace: ${label.workspace}. Switch workspace`} onClick={(e) => setMenu({ kind: "ctx", ...at(e as any) })}>
-              <span class="t">{label.workspace}</span><Icon name="down" size={11} color="var(--sb-label3)" />
+              <WorkspaceMosaic seed={t?.active?.workspace ?? label.workspace} index={workspaceOrder.value.get(t?.active?.workspace ?? "") ?? 0} size={28} />
+              <span class="t">{label.workspace}</span>
+              <svg class="chev" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 6L8 3.5 10.5 6M5.5 10L8 12.5 10.5 10" /></svg>
             </button>
-            <span class="grow window-drag-space" />
+            <span class="window-drag-space" />
             <button type="button" class="sb-ib" aria-haspopup="menu" aria-expanded={menu?.kind === "layout"} aria-label="Sidebar menu: layout" title="Sidebar layout" onClick={(e) => setMenu({ kind: "layout", ...at(e as any, -230) })}><Icon name="more" size={15} /></button>
           </>
         )}
@@ -307,7 +379,8 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
         {!rail && <span class="grow" />}
         <button type="button" class="acct-btn" aria-haspopup="menu" aria-expanded={menu?.kind === "acct"} aria-label={`Account and organisation: ${acctLabel}`} onClick={(e) => setMenu({ kind: "acct", ...upAt(e as any, 290) })}>
           <Avatar name={userName} size={20} />
-          {!rail && <><span class="t">{acctLabel}</span><Icon name="down" size={11} color="var(--sb-label3)" /></>}
+          {/* A local workspace is already named in the card at the top: here the person is, not "Personal" a second time. */}
+          {!rail && <><span class="t">{t?.active?.account ? acctLabel : userName}</span><Icon name="down" size={11} color="var(--sb-label3)" /></>}
         </button>
       </div>
 

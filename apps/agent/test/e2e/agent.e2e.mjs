@@ -153,6 +153,8 @@ try {
     await page.goto(`${base}/chat`);
     const f = page.frameLocator("#f-main");
     await f.locator("#ag-input").waitFor({ timeout: 15000 });
+    // hosted in a shell frame the chat list starts closed: open it
+    await f.getByRole("button", { name: "Show chats" }).click();
     // the headless run from above shows in the list
     await f.getByText("Make a note: buy oat milk").first().waitFor({ timeout: 10000 });
     await f.getByRole("button", { name: "New chat" }).first().click();

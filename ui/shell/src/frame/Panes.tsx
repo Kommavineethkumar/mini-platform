@@ -10,7 +10,7 @@ import {
 } from "../state/layout";
 import {
   appById, closeApp, closeView, dragging, focusView, focused, itemTitle, launchable, layout, maxPanes, moveDialogFor, moveItem, openBeside, openCore, openView, popOut, setLayout,
-  slotsOf, titles, winH, islands,
+  slotsOf, soloPane, titles, winH, islands,
 } from "../state/store";
 import { CorePage } from "./CorePage";
 import { FrameSlot } from "./layer/FrameLayer";
@@ -52,22 +52,43 @@ function PaneMenu({ item, x, y, onClose }: { item: ViewItem; x: number; y: numbe
 }
 
 
-export function PaneHeader({ item, onPointerDown, compact }: { item: ViewItem; onPointerDown?: (e: PointerEvent) => void; compact?: boolean }) {
+/** A view's two controls, wherever its name is shown: pop it out, and the menu of everything else. */
+function ViewActions({ item }: { item: ViewItem }) {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  return (
+    <>
+      <IconButton icon="popout" label="Pop out" onClick={() => popOut({ appId: item.appId, viewId: item.viewId, params: item.params })} />
+      <IconButton icon="more" label="View options" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: Math.max(8, r.right - 252), y: r.bottom + 4 }); }} />
+      {menu && <PaneMenu item={item} x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
+    </>
+  );
+}
+
+/** The controls of the single view on screen, for the right side of the top band: its breadcrumb on the left is the
+ *  name alone (`PaneHeader band`). */
+export function PaneBandActions({ item }: { item: ViewItem }) {
+  return <div class="tb-view nodrag" role="group" aria-label={`${itemTitle(item).app} view`}><ViewActions item={item} /></div>;
+}
+
+/** A view's name and its controls: the header of its pane, or (`band`) the breadcrumb in the top band while it is the
+ *  only view on screen, in which case its pane draws no header at all (state/store `soloPane`) and the controls sit at
+ *  the band's right (`PaneBandActions`). The band already shows what the app is doing in the island, so the breadcrumb
+ *  leaves the state word out. */
+export function PaneHeader({ item, onPointerDown, compact, band }: { item: ViewItem; onPointerDown?: (e: PointerEvent) => void; compact?: boolean; band?: boolean }) {
   const t = itemTitle(item);
   const state = islands.value[item.appId];
+  const rawSub = compact ? undefined : titles.value[item.id]?.subtitle;
+  const sub = rawSub && rawSub !== t.app ? rawSub : undefined;
   return (
-    <div class="phead" onPointerDown={onPointerDown as any}>
+    <div class={band ? "phead tb-crumb" : "phead"} onPointerDown={onPointerDown as any}>
       <span class="ico" aria-hidden="true">
         {item.appId === CORE ? <Icon name={t.icon} size={14} /> : <AppIcon src={api.iconUrl(item.appId)} size={14} fallback={t.icon} />}
       </span>
       <span class="app">{t.app}</span>
       {t.title && t.title !== t.app && <><span class="sep" aria-hidden="true">/</span><span class="ttl">{t.title}</span></>}
-      {state && state.kind !== "rest" && !compact && <span style={{ fontSize: textPx(11.5), color: state.kind === "needs" ? "var(--agent-ink)" : "var(--muted)", whiteSpace: "nowrap" }}>{state.kind === "working" ? "Working" : state.kind === "needs" ? "Needs you" : state.kind === "listening" ? "Listening" : ""}</span>}
-      <span style={{ flex: 1 }} />
-      <IconButton icon="popout" label="Pop out" onClick={() => popOut({ appId: item.appId, viewId: item.viewId, params: item.params })} />
-      <IconButton icon="more" label="View options" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.right - 252, y: r.bottom + 4 }); }} />
-      {menu && <PaneMenu item={item} x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
+      {sub && <span class="sub">{sub}</span>}
+      {state && state.kind !== "rest" && !compact && !band && <span style={{ fontSize: textPx(11.5), color: state.kind === "needs" ? "var(--agent-ink)" : "var(--muted)", whiteSpace: "nowrap" }}>{state.kind === "working" ? "Working" : state.kind === "needs" ? "Needs you" : state.kind === "listening" ? "Listening" : ""}</span>}
+      {!band && <><span style={{ flex: 1 }} /><ViewActions item={item} /></>}
     </div>
   );
 }
@@ -100,7 +121,7 @@ function parseDrop(key: string): { slot: "pane"; index: number } | { slot: "dock
   return null;
 }
 
-export function Pane({ item, style, focusedPane, multi }: { item: ViewItem; style: Record<string, string | number>; focusedPane: boolean; multi: boolean }) {
+export function Pane({ item, style, focusedPane, multi, bare }: { item: ViewItem; style: Record<string, string | number>; focusedPane: boolean; multi: boolean; /** The top band names this view, so the pane draws no header. */ bare?: boolean }) {
   const ref = useRef<HTMLElement>(null);
 
   const onDown = (e: PointerEvent) => {
@@ -155,10 +176,10 @@ export function Pane({ item, style, focusedPane, multi }: { item: ViewItem; styl
   };
 
   return (
-    <section ref={ref} class="pane" data-pane={item.id} data-focus={focusedPane && multi ? "1" : undefined} style={style}
+    <section ref={ref} class="pane" data-pane={item.id} data-focus={focusedPane && multi ? "1" : undefined} data-bare={bare ? "" : undefined} style={style}
       aria-label={`${itemTitle(item).app}${titles.value[item.id]?.title ? ` · ${titles.value[item.id]!.title}` : ""}`}
       onPointerDownCapture={() => focusView(item.id)}>
-      <PaneHeader item={item} onPointerDown={onDown} />
+      {!bare && <PaneHeader item={item} onPointerDown={onDown} />}
       <div class="pbody"><ViewBody item={item} /></div>
     </section>
   );
@@ -193,6 +214,7 @@ export function Panes() {
   const cols = allCols.slice(0, n);
   const dock = dockOf(l);
   const focusId = focused.value?.id ?? null;
+  const soloId = soloPane.value?.id ?? null;
   const ws = weights(allCols);
   const avg = ws.length ? ws.reduce((a, b) => a + b, 0) / ws.length : 1;
   const colW = Array.from({ length: n }, (_, i) => ws[i] ?? avg);
@@ -262,7 +284,7 @@ export function Panes() {
   return (
     <div class="panes" role="group" aria-label="Workspace" style={{ gridTemplateColumns: templateCols, gridTemplateRows: templateRows }}>
       {rendered.map((it) => (
-        <Pane key={it.id} item={it} focusedPane={it.id === focusId} multi={cols.length + (dock ? 1 : 0) > 1}
+        <Pane key={it.id} item={it} focusedPane={it.id === focusId} multi={cols.length + (dock ? 1 : 0) > 1} bare={it.id === soloId}
           style={it.slot === "dock" ? dockStyle : place(slotIndex.get(it.id)!)} />
       ))}
       {Array.from({ length: n }, (_, i) => i).filter((i) => i >= cols.length).map((i) => <EmptySlot key={`e${i}`} index={i} style={place(i)} />)}

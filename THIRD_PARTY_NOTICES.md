@@ -3,13 +3,13 @@
 
 Mini includes software written by other people. This file lists it and reproduces the licences that require it. Mini itself is licensed under the Apache License 2.0 (see the LICENSE and NOTICE files); this file is about everything else.
 
-It covers 385 components that ship in Mini's downloads: 345 Rust crates linked into the `mini` program (for Linux x86-64, macOS arm64 and Windows x64), 38 JavaScript packages (and vendored libraries) built into the interface and the mini apps, and 2 bundled native libraries that have no package manifest of their own.
+It covers 387 components that ship in Mini's downloads: 345 Rust crates linked into the `mini` program (for Linux x86-64, macOS arm64 and Windows x64), 38 JavaScript packages (and vendored libraries) built into the interface and the mini apps, and 2 bundled native libraries that have no package manifest of their own, and 2 bundled fonts.
 
 Where a component offers a choice of licences (for example "MIT OR Apache-2.0"), Mini relies on the one named in the "relied on" column of the summary and reproduces that text. The machine-readable version of this list is `third-party-licenses.json`.
 
 ## Summary
 
-| Licence relied on | Rust crates | JavaScript packages | Native | Total |
+| Licence relied on | Rust crates | JavaScript packages | Native and fonts | Total |
 | --- | ---: | ---: | ---: | ---: |
 | MIT | 306 | 37 | 0 | 343 |
 | Unicode-3.0 | 15 | 0 | 0 | 15 |
@@ -19,6 +19,7 @@ Where a component offers a choice of licences (for example "MIT OR Apache-2.0"),
 | BSD-3-Clause AND MIT | 2 | 0 | 0 | 2 |
 | ISC | 2 | 0 | 0 | 2 |
 | MIT AND Unicode-3.0 | 2 | 0 | 0 | 2 |
+| OFL-1.1 | 0 | 0 | 2 | 2 |
 | Zlib | 2 | 0 | 0 | 2 |
 | 0BSD | 1 | 0 | 0 | 1 |
 | Apache-2.0 AND ISC | 1 | 0 | 0 | 1 |
@@ -29,7 +30,7 @@ Where a component offers a choice of licences (for example "MIT OR Apache-2.0"),
 | CDLA-Permissive-2.0 | 1 | 0 | 0 | 1 |
 | LicenseRef-PublicDomain-SQLite | 0 | 0 | 1 | 1 |
 | MPL-2.0 | 1 | 0 | 0 | 1 |
-| **Total** | 345 | 38 | 2 | 385 |
+| **Total** | 345 | 38 | 4 | 387 |
 
 ## Components under file-level copyleft
 
@@ -1891,6 +1892,108 @@ Applies to:
 
 * webpki-roots 1.0.11
 
+### OFL-1.1
+
+2 components.
+
+```text
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+https://openfontlicense.org
+
+-----------------------------------------------------------
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+-----------------------------------------------------------
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font creation
+efforts of academic and linguistic communities, and to provide a free and
+open framework in which fonts may be shared and improved in partnership
+with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded,
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply
+to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as
+distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting -- in part or in whole -- any of the components of the
+Original Version, by changing formats or by porting the Font Software to a
+new environment.
+
+"Author" refers to any designer, engineer, programmer, technical
+writer or other person who contributed to the Font Software.
+
+PERMISSION & CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Font Software, to use, study, copy, merge, embed, modify,
+redistribute, and sell modified and unmodified copies of the Font
+Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components,
+in Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or
+in the appropriate machine-readable metadata fields within text or
+binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction only applies to the primary font name as
+presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
+
+5) The Font Software, modified or unmodified, in part or in whole,
+must be distributed entirely under this license, and must not be
+distributed under any other license. The requirement for fonts to
+remain under this license does not apply to any document created
+using the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+OTHER DEALINGS IN THE FONT SOFTWARE.
+```
+
+Applies to:
+
+* Google Sans 14.000 [ui/kit/src/fonts/OFL-GoogleSans.txt] - Copyright 2025 The Google Sans Project Authors (https://github.com/googlefonts/googlesans)
+* Google Sans Code 7.001 [ui/kit/src/fonts/OFL-GoogleSansCode.txt] - Copyright 2025 The Google Sans Code Project Authors (github.com/googlefonts/googlesans-code)
+
 ### Public domain dedication (SQLite)
 
 1 component.
@@ -2959,11 +3062,16 @@ Every component, with the licence it declares. Packages are listed by name and v
 | preact | 10.29.8 | JavaScript | MIT | MIT | all |
 | style-mod | 4.1.4 | JavaScript | MIT | MIT | all |
 | w3c-keyname | 2.2.8 | JavaScript | MIT | MIT | all |
+| Google Sans | 14.000 | Font | OFL-1.1 | OFL-1.1 | all |
+| Google Sans Code | 7.001 | Font | OFL-1.1 | OFL-1.1 | all |
 | SQLite | 3.54.1 | Native | LicenseRef-PublicDomain-SQLite | LicenseRef-PublicDomain-SQLite | all |
 | WebView2 loader (static library) | from webview2-com-sys 0.39.1 | Native | BSD-3-Clause | BSD-3-Clause | windows |
 
 ## Fonts, icons and other assets
 
-* Mini bundles no font files. The interface asks for the fonts already on the computer (system UI fonts, then a monospace stack); none of them is copied into Mini.
+* Mini bundles 2 fonts. The licence text is under "Licence texts" above.
+  * **Google Sans** 14.000, OFL-1.1 (Copyright 2025 The Google Sans Project Authors (https://github.com/googlefonts/googlesans)): ui/kit/src/fonts/GoogleSans-Variable-Latin.woff2 (variable font, Latin subset), loaded by ui/kit/src/tokens.css as the interface's text font. SIL Open Font License 1.1: the font may be bundled and redistributed with software, may not be sold by itself, and a modified version must stay under the same licence.
+  * **Google Sans Code** 7.001, OFL-1.1 (Copyright 2025 The Google Sans Code Project Authors (github.com/googlefonts/googlesans-code)): ui/kit/src/fonts/GoogleSansCode-Variable-Latin.woff2 (variable font, Latin subset), loaded by ui/kit/src/tokens.css as the interface's monospace font. SIL Open Font License 1.1: the font may be bundled and redistributed with software, may not be sold by itself, and a modified version must stay under the same licence.
+* Any other text (characters outside those fonts, or a font that does not load) uses the fonts already on the computer (system UI fonts, then a monospace stack); none of them is copied into Mini.
 * The Mini icon, tray icons, store images and the interface icons are drawn for Mini (`assets/brand/build_icons.py` and `ui/kit/src/icons.ts`). They are Mini's own work, not third-party material, and are not covered by the licences above.
-* Vendored third-party source files in the repository: apps/reader/vendor/pdfjs/pdf.min.mjs, apps/reader/vendor/pdfjs/pdf.worker.min.mjs.
+* Vendored third-party source files in the repository: apps/reader/vendor/pdfjs/pdf.min.mjs, apps/reader/vendor/pdfjs/pdf.worker.min.mjs, ui/kit/src/fonts/GoogleSans-Variable-Latin.woff2, ui/kit/src/fonts/GoogleSansCode-Variable-Latin.woff2.

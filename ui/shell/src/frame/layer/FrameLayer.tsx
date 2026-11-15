@@ -12,9 +12,9 @@ import { useLayoutEffect, useRef } from "preact/hooks";
 import type { ViewItem } from "../../state/layout";
 import { discarding, markShown, mountedFrames, startFrameLifecycle, visibleFrames } from "../../state/frames";
 import { occluded } from "../../state/occlusion";
-import { appById, dragging, layout, maxPanes, sidebarMode, sidebarSheet, sidebarWidth, winW } from "../../state/store";
+import { appById, dragging, layout, maxPanes, sidebarMode, sidebarSheet, sidebarWidth, soloPane, winW } from "../../state/store";
 import { AppFrame } from "../AppFrame";
-import { fallbackSize, hasArea, hostTransform, overlaps, placeIn, sameGeom, zFor, type Lift, type Stack } from "./geometry";
+import { fallbackSize, frameRadius, hasArea, hostTransform, overlaps, placeIn, sameGeom, zFor, type Lift, type Stack } from "./geometry";
 import { notifyPlaced } from "./placed";
 import "./layer.css";
 
@@ -68,12 +68,15 @@ function LayerFrame({ id }: { id: string }) {
 interface Host { div: HTMLDivElement; geom?: { r: { x: number; y: number; w: number; h: number }; t: string; o: string; z: number }; visible: boolean; radius?: string; covered: boolean; lifted: boolean }
 
 const radiusCache = new WeakMap<Element, string>();
-function radiusOf(slotEl: HTMLElement): string {
-  const box = slotEl.closest<HTMLElement>(".pane, .sb-panel, .pop");
-  if (!box) return "0";
-  let r = radiusCache.get(box);
-  if (r === undefined) { const v = getComputedStyle(box).borderBottomLeftRadius || "0px"; r = `0 0 ${v} ${v}`; radiusCache.set(box, r); }
-  return r;
+function radiusOf(slotEl: HTMLElement, flush: boolean): string {
+  // The single view on screen fills the stage edge to edge (styles.css `.shell.solo-pane`): no corners, and its pane's
+  // radius is not read, so the cache only ever holds the radius a pane has among others.
+  const box = flush ? null : slotEl.closest<HTMLElement>(".pane, .sb-panel, .pop");
+  if (!box) return frameRadius(null, flush);
+  let v = radiusCache.get(box);
+  if (v === undefined) { v = getComputedStyle(box).borderBottomLeftRadius || "0px"; radiusCache.set(box, v); }
+  // A pane with no header (its name is in the top band: Panes `data-bare`) starts at the pane's top edge.
+  return frameRadius({ radius: v, bare: "bare" in box.dataset });
 }
 
 /** The untransformed boxes of a transformed pane and of the slot inside it (layer coordinates). */
@@ -132,6 +135,7 @@ function startLayer(layerEl: HTMLDivElement): () => void {
     raf = 0;
     const layer = layerEl.getBoundingClientRect();
     const drag = dragging.peek();
+    const solo = soloPane.peek()?.id ?? null;
     const vis = new Set<string>();
     let main: { x: number; y: number; w: number; h: number } | null | undefined;
     for (const [id, host] of hosts) {
@@ -156,7 +160,7 @@ function startLayer(layerEl: HTMLDivElement): () => void {
           // Inside the sidebar the frame sits above the sidebar's own stacking context, so step aside for the
           // sidebar's menus and, while something is dragged, for its drop zone.
           if (side) covered = (stack === "sidebar" && drag !== null && drag !== id) || (occluded.peek() && menuOver(side, at, layer));
-          const r = radiusOf(s.el);
+          const r = radiusOf(s.el, solo === id);
           if (r !== host.radius) { host.radius = r; host.div.style.borderRadius = r; }
         }
       }

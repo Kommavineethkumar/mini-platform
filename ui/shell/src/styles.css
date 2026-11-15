@@ -15,14 +15,23 @@ button { -webkit-tap-highlight-color: transparent; }
 /* ---------------------------------------------------------------- top band
    48 px whatever the pointer: its controls take the density tokens (--hit, --icon-hit), and the island grows from 30 px
    to the finger's 44 (--isl-h) and stays centred. */
-.topband { --isl-h: max(30px, var(--hit)); position: absolute; left: var(--sbw); right: 0; top: 0; height: 48px; display: flex; align-items: center; gap: 6px; padding: 0 10px 0 6px; z-index: 5; -webkit-app-region: drag; }
+.topband { --isl-h: max(30px, var(--hit)); position: absolute; left: var(--sbw); right: 0; top: 0; height: 48px; box-sizing: border-box; display: flex; align-items: center; gap: 6px; padding: 0 12px 0 8px; background: var(--ground); border-bottom: 1px solid var(--line); z-index: 5; -webkit-app-region: drag; }
 .topband button, .topband .nodrag { -webkit-app-region: no-drag; }
 /* Only macOS draws traffic lights over the window (Windows and Linux keep their native title bar). */
 .shell.traffic.rail .topband, .shell.traffic.nosb .topband { padding-left: 80px; }
 .tb-title { min-width: 0; max-width: 300px; margin-left: 4px; }
 .tb-title .a { font-size: var(--fs-body); font-weight: 600; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tb-title .b { font-size: calc(11.5px * var(--text-scale)); color: var(--muted); line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tb-center { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 6; }
+/* A single view on screen is named here, as a breadcrumb with its controls, and its pane has no header (store soloPane). */
+.tb-title.solo { max-width: min(440px, 38vw); }
+.tb-crumb { min-height: 0; padding: 0; border-bottom: 0; gap: 7px; font-size: var(--fs-body); }
+.tb-crumb .ttl { font-weight: 500; }
+/* The single view's controls (Pop out, View options) sit at the band's right, before the band's own (Panes PaneBandActions). */
+.tb-view { display: flex; align-items: center; gap: 2px; flex: none; }
+.tb-center { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 6; transition: opacity var(--dur-base) var(--ease); }
+/* With nothing to report the island steps back (TopBand `islandIdle`). It stays in the layout and keeps its pointer
+   events, so pointing at the band's centre or reaching it with the keyboard brings it back. */
+.tb-center.idle:not(:focus-within):not(:hover) { opacity: 0; }
 .tb-layouts { display: flex; gap: 1px; padding: 2px; border-radius: 9px; background: var(--fill); }
 .conn { font-size: calc(11.5px * var(--text-scale)); color: var(--warn-ink); background: var(--warn-wash); border-radius: 999px; padding: 3px 8px; display: inline-flex; align-items: center; gap: 5px; }
 @media (max-width: 1000px) { .tb-title { display: none; } }
@@ -63,6 +72,7 @@ button { -webkit-tap-highlight-color: transparent; }
 .phead .sep { color: var(--faint); }
 .phead .ttl { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
 .phead .ico { color: var(--muted); display: flex; }
+.phead .sub { color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 2 auto; }
 .pane .pbody { flex: 1; min-height: 0; position: relative; overflow: hidden; }
 .pane .pbody > iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: var(--ground); color-scheme: normal; }
 .pane.lifting { z-index: 50; box-shadow: var(--win-shadow); transition: none; will-change: transform; }
@@ -271,6 +281,11 @@ body { overscroll-behavior: none; }
 .topband { top: var(--safe-top); right: var(--safe-right); left: calc(var(--sbw) + var(--safe-left)); }
 .main { top: calc(48px + var(--safe-top)); left: calc(var(--sbw) + var(--safe-left)); right: calc(10px + var(--safe-right)); bottom: calc(10px + var(--safe-bottom)); }
 .shell.nosb .main { left: calc(10px + var(--safe-left)); }
+/* A single view (Frame `solo-pane`, store soloPane) fills the stage flush under the band's hairline: no gutter, no card
+   corners, no shadow. Only the safe areas (0 on a desktop) stay clear. */
+.shell.solo-pane .main { right: var(--safe-right); bottom: var(--safe-bottom); }
+.shell.solo-pane.nosb .main { left: var(--safe-left); }
+.shell.solo-pane .pane { border-radius: 0; box-shadow: none; }
 @media (max-width: 720px) {
   .tb-layouts { display: none; }
   .topband { gap: 2px; padding-right: 6px; }

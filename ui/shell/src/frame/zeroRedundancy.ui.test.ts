@@ -1,0 +1,150 @@
+// @vitest-environment happy-dom
+// The zero-redundancy frame: a view is named once. Alone on screen, the top band names it and carries its controls, its
+// pane draws no header and fills the stage flush; with several views on screen, or in a window too narrow for a band
+// title, panes keep their headers and their corners.
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { Frame } from "./Frame";
+import { BAND_TITLE_HIDDEN_AT, apps, layout, sidebarCollapsed, soloPane, titles, winW } from "../state/store";
+import { emptyLayout, type ShellLayout, type ViewItem } from "../state/layout";
+import { frameRadius } from "./layer/geometry";
+
+vi.mock("./sidebar/commands", () => ({ sidebarCommand: vi.fn() }));
+vi.mock("./layer/FrameLayer", () => ({ FrameLayer: () => null, FrameSlot: () => null }));
+vi.mock("../api/client", async (orig) => {
+  const m = await orig<typeof import("../api/client")>();
+  return { ...m, api: { ...m.api, saveCoreSettings: vi.fn(async () => ({})), coreSettings: vi.fn(async () => ({})) } };
+});
+
+const app = (id: string, name: string) => ({ id, enabled: true, scope: { kind: "local" }, manifest: { name, category: "tool", capabilities: [], entry: { ui: "index.html" }, views: [{ id: "main", title: name, slots: ["pane", "dock"] }] } }) as never;
+const term: ViewItem = { id: "t1", appId: "dev.mini.terminal", viewId: "main", slot: "pane" };
+const notes: ViewItem = { id: "n1", appId: "dev.mini.notes", viewId: "main", slot: "pane" };
+
+let root: HTMLElement;
+const show = (l: ShellLayout) => act(() => { layout.value = l; });
+const pane = (id: string) => root.querySelector<HTMLElement>(`[data-pane="${id}"]`)!;
+/** Every header on screen: the band's breadcrumb and the panes' own. */
+const headers = () => [...root.querySelectorAll<HTMLElement>(".topband .phead, .panes .phead")];
+
+beforeEach(() => {
+  vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
+  apps.value = [app(term.appId, "Terminal"), app(notes.appId, "Notes")];
+  winW.value = 1400; sidebarCollapsed.value = false;
+  root = document.createElement("div"); document.body.appendChild(root);
+  act(() => render(h(Frame, {}), root));
+});
+afterEach(() => {
+  act(() => render(null, root)); root.remove();
+  layout.value = emptyLayout(); titles.value = {}; apps.value = [];
+  vi.unstubAllGlobals(); vi.clearAllMocks();
+});
+
+it("names a lone view once, in the band, and gives the band its controls", () => {
+  show({ mode: 1, items: [term] });
+  act(() => { titles.value = { t1: { title: "Session" } }; });
+  expect(soloPane.value?.id).toBe("t1");
+
+  const crumb = root.querySelector<HTMLElement>(".topband .tb-title.solo .phead.tb-crumb")!;
+  expect(crumb.textContent).toBe("Terminal/Session");
+  expect(headers()).toEqual([crumb]);
+  expect(root.querySelector(".tb-title .a")).toBeNull();
+
+  // The pane has no header of its own, and still says what it is to a screen reader.
+  expect(pane("t1").hasAttribute("data-bare")).toBe(true);
+  expect(pane("t1").querySelector(".phead")).toBeNull();
+  expect(pane("t1").getAttribute("aria-label")).toBe("Terminal · Session");
+
+  // The view's controls moved to the band with its name: the breadcrumb on the left is the name alone, the controls
+  // sit on the right, after the band's drag space.
+  expect(crumb.querySelector("button")).toBeNull();
+  const actions = root.querySelector<HTMLElement>(".topband .tb-view")!;
+  expect(root.querySelectorAll('.topband [aria-label="Pop out"], .topband [aria-label="View options"]')).toHaveLength(2);
+  expect(actions.querySelector('[aria-label="Pop out"]')).not.toBeNull();
+  expect(root.querySelector(".topband .window-drag-space")!.compareDocumentPosition(actions) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  act(() => actions.querySelector<HTMLButtonElement>('[aria-label="View options"]')!.click());
+  const menu = document.querySelector('[role="menu"][aria-label="View options"]')!;
+  expect(menu.textContent).toContain("Open beside");
+  expect(menu.textContent).toContain("Close view");
+});
+
+it("lays a lone view flush on the stage, and gives panes their corners back among others", () => {
+  const shell = () => root.querySelector<HTMLElement>(".shell")!;
+  show({ mode: 1, items: [term] });
+  expect(shell().classList.contains("solo-pane")).toBe(true);
+  // The frame over a lone view has no corners, whatever its pane's radius; among others it follows its pane.
+  expect(frameRadius({ radius: "11px", bare: true }, true)).toBe("0");
+  expect(frameRadius({ radius: "11px", bare: true })).toBe("11px");
+  expect(frameRadius({ radius: "11px", bare: false })).toBe("0 0 11px 11px");
+  expect(frameRadius(null)).toBe("0");
+
+  show({ mode: 2, items: [term, notes] });
+  expect(shell().classList.contains("solo-pane")).toBe(false);
+  expect(root.querySelector(".topband .tb-view")).toBeNull();
+
+  const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../styles.css"), "utf8");
+  expect(css).toMatch(/\.shell\.solo-pane \.main\s*\{[^}]*right:\s*var\(--safe-right\);[^}]*bottom:\s*var\(--safe-bottom\)/);
+  expect(css).toMatch(/\.shell\.solo-pane \.pane\s*\{[^}]*border-radius:\s*0;[^}]*box-shadow:\s*none/);
+});
+
+it("gives each pane its header back when a second view is on screen", () => {
+  show({ mode: 2, items: [term, notes] });
+  expect(soloPane.value).toBeNull();
+  expect(root.querySelector(".tb-title.solo")).toBeNull();
+  expect(headers().map((e) => e.textContent)).toEqual(expect.arrayContaining(["Terminal", "Notes"]));
+  expect(headers()).toHaveLength(2);
+  for (const id of ["t1", "n1"]) {
+    expect(pane(id).hasAttribute("data-bare")).toBe(false);
+    expect(pane(id).querySelector(".phead")).not.toBeNull();
+  }
+  // The full sidebar already shows the workspace, so the band repeats nothing.
+  expect(root.querySelector(".topband .tb-title")).toBeNull();
+
+  // A dock under a single column is a second view too.
+  show({ mode: 1, items: [term, { ...notes, slot: "dock" }] });
+  expect(soloPane.value).toBeNull();
+  expect(headers()).toHaveLength(2);
+
+  // Back to one view: the band takes the name again.
+  show({ mode: 1, items: [term] });
+  expect(headers()).toHaveLength(1);
+  expect(pane("t1").hasAttribute("data-bare")).toBe(true);
+});
+
+it("counts the columns shown, not the columns open", () => {
+  // Two views open in single-column mode: only the first is on screen, so the band names it.
+  show({ mode: 1, items: [term, notes] });
+  expect(soloPane.value?.id).toBe("t1");
+  expect(headers()).toHaveLength(1);
+  expect(pane("t1").hasAttribute("data-bare")).toBe(true);
+});
+
+it("keeps the pane header where the band has no room for a title", () => {
+  show({ mode: 1, items: [term] });
+  act(() => { winW.value = BAND_TITLE_HIDDEN_AT; });
+  expect(soloPane.value).toBeNull();
+  expect(root.querySelector(".tb-title.solo")).toBeNull();
+  expect(pane("t1").hasAttribute("data-bare")).toBe(false);
+  expect(pane("t1").querySelector(".phead")!.textContent).toBe("Terminal");
+
+  act(() => { winW.value = BAND_TITLE_HIDDEN_AT + 1; });
+  expect(soloPane.value?.id).toBe("t1");
+  expect(pane("t1").querySelector(".phead")).toBeNull();
+});
+
+it("hides the band title in CSS at the same width the store stops using it", () => {
+  const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../styles.css"), "utf8");
+  expect(css).toMatch(new RegExp(`@media \\(max-width: ${BAND_TITLE_HIDDEN_AT}px\\)\\s*\\{\\s*\\.tb-title\\s*\\{\\s*display:\\s*none`));
+});
+
+it("names the product only while nothing is open", () => {
+  expect(soloPane.value).toBeNull();
+  expect(root.querySelector(".topband .tb-title .a")!.textContent).toBe("Mini");
+  show({ mode: 1, items: [term] });
+  // The band's title region now holds the view's name alone (the island's own idle label is not a title).
+  expect(root.querySelector(".topband .tb-title .a")).toBeNull();
+  expect(root.querySelector(".topband .tb-title")!.textContent).toBe("Terminal");
+});

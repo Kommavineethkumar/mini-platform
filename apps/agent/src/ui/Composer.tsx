@@ -1,19 +1,21 @@
 // The composer: the message box with its pickers (context and images, mode, model and effort, Research, Ensemble), the
-// context meter, the queue, the token-budget question and the model's checklist above it.
+// context meter, the queue, the token-budget question and the model's checklist above it. A new chat shows it as the
+// hero card: smoked glass over the backdrop, its tools above it and the skills to run below it.
 import { Button, ErrorNote, Icon, IconButton, ModelEffortSelector, Spinner, type EffortLevel, type ModelOption } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { slashMatches } from "../core/skills";
+import { slashMatches, usable } from "../core/skills";
 import type { Mode, ModelInfo } from "../core/types";
 import { modelKey } from "../platform/common";
 import { TodoList, attIcon, kTokens, openModelSettings } from "./common";
 import type { AttachSource, Controller, UiState } from "./controller";
+import { HeroOrb } from "./DitherBackdrop";
 import { EFFORT_INFO, effortFor } from "./effort";
 import { IMAGE_ACCEPT, IMAGE_ERRORS, dragHasFiles, imageFiles, imageSrc } from "./images";
 
 // ---------------------------------------------------------------- menus
 
-function Menu({ children, onClose, label, align = "left", width = 280 }: { children: ComponentChildren; onClose: () => void; label: string; align?: "left" | "right"; width?: number }) {
+function Menu({ children, onClose, label, align = "left", width = 280, below }: { children: ComponentChildren; onClose: () => void; label: string; align?: "left" | "right"; width?: number; below?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = ref.current;
@@ -33,7 +35,7 @@ function Menu({ children, onClose, label, align = "left", width = 280 }: { child
   return (
     <>
       <div onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 34 }} />
-      <div ref={ref} role="menu" aria-label={label} style={{ position: "absolute", bottom: "calc(100% + 6px)", [align]: 0, width, maxHeight: 360, overflow: "auto", borderRadius: 12, background: "var(--pop)", boxShadow: "var(--pop-shadow)", padding: 6, zIndex: 35, display: "flex", flexDirection: "column", gap: 2 }}>
+      <div ref={ref} role="menu" aria-label={label} style={{ position: "absolute", [below ? "top" : "bottom"]: "calc(100% + 6px)", [align]: 0, width, maxHeight: 360, overflow: "auto", borderRadius: 12, background: "var(--pop)", boxShadow: "var(--pop-shadow)", padding: 6, zIndex: 35, display: "flex", flexDirection: "column", gap: 2 }}>
         {children}
       </div>
     </>
@@ -46,12 +48,12 @@ const MODE_INFO: Record<Mode, { label: string; sub: string; icon: string }> = {
   read: { label: "Read", sub: "Only reads; never changes anything", icon: "eye" },
 };
 
-function ModePicker({ c, s }: { c: Controller; s: UiState }) {
+function ModePicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean }) {
   const [open, setOpen] = useState(false);
   return (
     <span style={{ position: "relative" }}>
       <button type="button" class="pick" aria-haspopup="menu" aria-expanded={open} aria-label={`Mode: ${MODE_INFO[s.mode].label}`} onClick={() => setOpen(!open)}>
-        <Icon name={MODE_INFO[s.mode].icon} size={12} />{MODE_INFO[s.mode].label}<Icon name="down" size={11} />
+        {hero ? <span class="pick-k">Mode:</span> : <Icon name={MODE_INFO[s.mode].icon} size={12} />}{MODE_INFO[s.mode].label}<Icon name="down" size={hero ? 13 : 11} />
       </button>
       {open && (
         <Menu label="Mode" onClose={() => setOpen(false)}>
@@ -69,8 +71,14 @@ function ModePicker({ c, s }: { c: Controller; s: UiState }) {
   );
 }
 
+/** A name written as hyphenated capitalized words and a version reads as words: "Fable-5.2" is "Fable 5.2". An id like "gpt-4o-mini" stays as it is. */
+export function displayModelName(label: string): string {
+  return /^[A-Z0-9][A-Za-z0-9.]*(-[A-Z0-9][A-Za-z0-9.]*)+$/.test(label) ? label.replace(/-/g, " ") : label;
+}
+
+/** The one spelling of a model's name: the card, the thread composer, the menu and the button's label all use it. */
 function modelLabel(m: ModelInfo): string {
-  return m.name ?? m.id;
+  return displayModelName(m.name ?? m.id);
 }
 
 /** A popover that is not a menu (it holds a radio group and a slider): Escape or a click outside closes it and focus goes back. */
@@ -99,11 +107,24 @@ function Pop({ children, onClose, label, width = 300 }: { children: ComponentChi
   );
 }
 
+/** The many-rayed spark in front of the model's name on the hero card. */
+const Spark = () => (
+  <svg class="pick-spark" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+    <path d="M8 1.6v12.8M1.6 8h12.8M3.5 3.5l9 9M12.5 3.5l-9 9M5.5 2.1l5 11.8M10.5 2.1l-5 11.8M2.1 5.5l11.8 5M2.1 10.5l11.8-5" />
+  </svg>
+);
+/** `<>`: what marks a skill chip. */
+const Chevrons = () => (
+  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M5.6 4.6L2.4 8l3.2 3.4M10.4 4.6L13.6 8l-3.2 3.4" />
+  </svg>
+);
+
 const modelSub = (m: ModelInfo) =>
   [m.provider, m.providerKind && m.providerKind !== m.provider ? m.providerKind : "", m.contextWindow ? `${kTokens(m.contextWindow)} context` : "", m.default ? "default" : ""].filter(Boolean).join(" · ");
 
 /** Model and reasoning effort in one place: the kit's selector (model chips, effort detents) plus a way to Settings › Models. */
-function ModelPicker({ c, s }: { c: Controller; s: UiState }) {
+function ModelPicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean }) {
   const [open, setOpen] = useState(false);
   const cur = s.models.find((m) => modelKey(m) === s.model);
   // Older states (and tests) may carry only `thinking`; the effort shown follows it.
@@ -113,9 +134,10 @@ function ModelPicker({ c, s }: { c: Controller; s: UiState }) {
   return (
     <span style={{ position: "relative" }}>
       <button type="button" class="pick" aria-haspopup="dialog" aria-expanded={open} aria-label={`Model: ${cur ? modelLabel(cur) : "none"}, effort ${info.label}`} onClick={() => setOpen(!open)}>
+        {hero && <Spark />}
         {cur ? modelLabel(cur) : s.models.length ? "Model" : "No model"}
-        <span class="pick-sep" aria-hidden="true" />
-        <Icon name="zap" size={12} />{info.label}<Icon name="down" size={11} />
+        {hero ? <span class="pick-k">({info.label})</span> : <><span class="pick-sep" aria-hidden="true" /><Icon name="zap" size={12} />{info.label}</>}
+        <Icon name="down" size={hero ? 13 : 11} />
       </button>
       {open && (
         <Pop label="Model and effort" onClose={() => setOpen(false)} width={300}>
@@ -179,17 +201,17 @@ function SlashMenu({ items, onPick }: { items: ReturnType<typeof slashMatches>; 
 }
 
 /** "+ Add": an image or screenshot from disk, and the context the installed apps can read (this page, the terminal, a file, a Browser screenshot). */
-function AttachPicker({ c, s, sources, onPickImages }: { c: Controller; s: UiState; sources: AttachSource[]; onPickImages: () => void }) {
+function AttachPicker({ c, s, sources, onPickImages, hero }: { c: Controller; s: UiState; sources: AttachSource[]; onPickImages: () => void; hero?: boolean }) {
   const [open, setOpen] = useState(false);
   const [path, setPath] = useState("");
   const [askPath, setAskPath] = useState<AttachSource | null>(null);
   return (
     <span style={{ position: "relative" }}>
-      <button type="button" class="pick" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)} disabled={!!s.attaching}>
-        {s.attaching ? <Spinner size={10} /> : <Icon name="plus" size={12} />}Add
+      <button type="button" class={`pick${hero ? " hero-ib" : ""}`} aria-haspopup="menu" aria-expanded={open} title={hero ? "Add an image or context" : undefined} onClick={() => setOpen(!open)} disabled={!!s.attaching}>
+        {s.attaching ? <Spinner size={hero ? 14 : 10} /> : <Icon name="plus" size={hero ? 20 : 12} stroke={hero ? 1.3 : undefined} />}{hero ? <span class="visually-hidden">Add</span> : "Add"}
       </button>
       {open && (
-        <Menu label="Add context" onClose={() => { setOpen(false); setAskPath(null); }} width={260}>
+        <Menu label="Add context" onClose={() => { setOpen(false); setAskPath(null); }} width={260} below={hero}>
           <div class="menu-head">Add context</div>
           {askPath ? (
             <form style={{ display: "flex", gap: 6, padding: 6 }} onSubmit={(e) => { e.preventDefault(); if (path.trim()) { void c.attach(askPath, path.trim()); setOpen(false); setAskPath(null); setPath(""); } }}>
@@ -248,13 +270,13 @@ export function ensembleText(text: string, on: boolean): string {
 }
 
 /** The composer's Ensemble chip: one click turns the next message into a 2×2 verify, with the badge saying so. */
-function EnsembleChip({ c, s, compact }: { c: Controller; s: UiState; compact?: boolean }) {
+function EnsembleChip({ c, s, compact, hero }: { c: Controller; s: UiState; compact?: boolean; hero?: boolean }) {
   const on = !!s.ensemble;
   return (
-    <button type="button" class={`pick ensemble${on ? " on" : ""}`} aria-pressed={on} aria-label={compact ? "Ensemble (2×2 verify)" : undefined}
+    <button type="button" class={`pick ensemble${on ? " on" : ""}${hero ? " hero-ib" : ""}`} aria-pressed={on} aria-label={compact || hero ? "Ensemble (2×2 verify)" : undefined}
       title={`Ensemble (2×2 verify): ${ENSEMBLE_INFO}${s.session.running ? " Applies to a message that starts a new turn, not to steering this one." : ""}`}
       onClick={() => c.setEnsemble?.(!on)}>
-      <Icon name="users" size={12} />{compact ? "2×2" : "Ensemble"}
+      {hero ? <Icon name="users" size={19} stroke={1.3} /> : <><Icon name="users" size={12} />{compact ? "2×2" : "Ensemble"}</>}
     </button>
   );
 }
@@ -297,7 +319,14 @@ export function Queue({ c, s }: { c: Controller; s: UiState }) {
 
 // ---------------------------------------------------------------- composer
 
-export function Composer({ c, s, compact, placeholder }: { c: Controller; s: UiState; compact?: boolean; placeholder?: string }) {
+/** A prompt offered under the hero card, shown as `/slug`. One that ends in a space goes into the composer to be finished; any other is sent as it is. */
+export interface HeroStarter { slug: string; prompt: string }
+/** What the hero card of a new chat says about the agent, and the prompts offered under it. */
+export interface ComposerHero { tagline: string; starters: HeroStarter[] }
+/** How many chips fit under the hero card: skills first, then starters, then the built-in commands. */
+const HERO_CHIPS = 8;
+
+export function Composer({ c, s, compact, placeholder, hero }: { c: Controller; s: UiState; compact?: boolean; placeholder?: string; hero?: ComposerHero }) {
   const [text, setText] = useState("");
   const [drag, setDrag] = useState(false);
   const ta = useRef<HTMLTextAreaElement>(null);
@@ -309,7 +338,7 @@ export function Composer({ c, s, compact, placeholder }: { c: Controller; s: UiS
     if (!el) return;
     el.style.height = "auto";
     el.style.height = `${Math.min(200, el.scrollHeight)}px`;
-  }, [text]);
+  }, [text, !!hero]);
   const pre = s.prefill;
   useEffect(() => {
     // Another view (Browser, Terminal, the palette) handed us a prompt: put it in the composer for the person to read and send.
@@ -357,12 +386,13 @@ export function Composer({ c, s, compact, placeholder }: { c: Controller; s: UiS
     if (text === "/" && !wasSlash.current) void c.loadSkills();
     wasSlash.current = text.startsWith("/");
   }, [text]);
-  const pick = (name: string) => {
-    const value = `/${name} `;
+  /** Put text in the composer for the person to finish and send. */
+  const fill = (value: string) => {
     setText(value);
     c.saveDraft(convId, value);
     ta.current?.focus();
   };
+  const pick = (name: string) => fill(`/${name} `);
   const sources = c.attachSources();
   const noModels = s.modelsLoaded && !s.models.length;
   // Images: pasted, dropped on the composer, or picked from disk. Other files are refused in words.
@@ -403,32 +433,59 @@ export function Composer({ c, s, compact, placeholder }: { c: Controller; s: UiS
     for (const [name, fn] of on) el.addEventListener(name, fn as EventListener);
     return () => { for (const [name, fn] of on) el.removeEventListener(name, fn as EventListener); };
   }, []);
+  const notes = (
+    <>
+      <TodoList items={c.todoItems()} />
+      {s.ensemble && (
+        <div class="ensemble-badge" role="status">
+          <Icon name="users" size={12} />
+          <span><b>Ensemble on</b> for your next message. {ENSEMBLE_INFO}</span>
+          <IconButton icon="x" size={12} label="Turn Ensemble off" onClick={() => c.setEnsemble?.(false)} />
+        </div>
+      )}
+      {s.failedSend && !s.conv?.bot && <div class="queue" role="alert">
+        <span>Saved message (not retried; outcome may be unknown): {s.failedSend.text} ({s.failedSend.attachments?.length ?? 0} attachments)</span>
+        <Button size="sm" onClick={() => void c.restoreFailedSend(text)}>Restore to composer</Button>
+        <Button size="sm" onClick={() => void c.discardFailedSend()}>Clear saved copy</Button>
+      </div>}
+      <Queue c={c} s={s} />
+      <BudgetCard c={c} s={s} />
+      {s.error && <ErrorNote error={s.error} />}
+      {s.info && <div class="muted" role="status" style={{ fontSize: 12.5 }}>{s.info}</div>}
+    </>
+  );
+  const pickImages = () => picker.current?.click();
+  // Under the hero card, all as `/name` chips: the skills a "/" would list, the starters for this workspace, the built-in commands.
+  const heroChips: { slug: string; title?: string; run: () => void }[] = [];
+  if (hero) {
+    const add = (slug: string, title: string | undefined, run: () => void) => {
+      if (heroChips.length < HERO_CHIPS && !heroChips.some((x) => x.slug === slug)) heroChips.push({ slug, title, run });
+    };
+    for (const sk of usable(s.skills ?? [])) add(sk.name, sk.description || undefined, () => pick(sk.name));
+    for (const st of hero.starters) add(st.slug, st.prompt.trim(), () => (st.prompt.endsWith(" ") ? fill(st.prompt) : void c.send(st.prompt)));
+    for (const cmd of slashMatches("/", [])) add(cmd.name, cmd.description, () => pick(cmd.name));
+  }
   return (
-    <div class="composer-wrap">
+    <div class={`composer-wrap${hero ? " hero" : ""}`}>
       <div class="composer-inner">
-        <TodoList items={c.todoItems()} />
-        {s.ensemble && (
-          <div class="ensemble-badge" role="status">
-            <Icon name="users" size={12} />
-            <span><b>Ensemble on</b> for your next message. {ENSEMBLE_INFO}</span>
-            <IconButton icon="x" size={12} label="Turn Ensemble off" onClick={() => c.setEnsemble?.(false)} />
+        {/* Over the backdrop the notices sit on one solid panel, so their washes read as they do on the page. */}
+        {hero ? <div class="hero-notes">{notes}</div> : notes}
+        {hero && (
+          <div class="hero-tools">
+            <AttachPicker c={c} s={s} sources={sources} onPickImages={pickImages} hero />
+            <button type="button" class="pick hero-ib" aria-pressed={s.research} onClick={() => c.setResearch(!s.research)} title="Research: read more sources, cite them, allow more steps">
+              <Icon name="book" size={19} stroke={1.3} /><span class="visually-hidden">Research</span>
+            </button>
+            <EnsembleChip c={c} s={s} hero />
           </div>
         )}
-        {s.failedSend && !s.conv?.bot && <div class="queue" role="alert">
-          <span>Saved message (not retried; outcome may be unknown): {s.failedSend.text} ({s.failedSend.attachments?.length ?? 0} attachments)</span>
-          <Button size="sm" onClick={() => void c.restoreFailedSend(text)}>Restore to composer</Button>
-          <Button size="sm" onClick={() => void c.discardFailedSend()}>Clear saved copy</Button>
-        </div>}
-        <Queue c={c} s={s} />
-        <BudgetCard c={c} s={s} />
-        {s.error && <ErrorNote error={s.error} />}
-        {s.info && <div class="muted" role="status" style={{ fontSize: 12.5 }}>{s.info}</div>}
-        <div ref={box} class={`composer${drag ? " drag" : ""}`}>
+        <div ref={box} class={`composer${hero ? " hero" : ""}${drag ? " drag" : ""}`}>
           {drag && <div class="drop-hint" aria-hidden="true"><Icon name="upload" size={14} />Drop images to attach them</div>}
+          {hero && <div class="composer-id"><HeroOrb /><span><b>Agent:</b> <span class="k">{hero.tagline}</span></span></div>}
           {(s.attachments.length > 0 || compact) && (
             <div class="chips">
               <AttachmentChips c={c} s={s} />
-              {compact && <AttachPicker c={c} s={s} sources={sources} onPickImages={() => picker.current?.click()} />}
+              {compact && <AttachPicker c={c} s={s} sources={sources} onPickImages={pickImages} />}
             </div>
           )}
           {slash.length > 0 && <SlashMenu items={slash} onPick={pick} />}
@@ -467,13 +524,15 @@ export function Composer({ c, s, compact, placeholder }: { c: Controller; s: UiS
           <input ref={picker} type="file" accept={IMAGE_ACCEPT} multiple hidden aria-hidden="true" tabIndex={-1} class="visually-hidden" data-image-picker
             onChange={(e) => { const el = e.currentTarget; takeImages(imageFiles({ files: el.files }), "Image"); el.value = ""; }} />
           <div class="bar">
-            {!compact && <AttachPicker c={c} s={s} sources={sources} onPickImages={() => picker.current?.click()} />}
-            <ModePicker c={c} s={s} />
-            <ModelPicker c={c} s={s} />
-            <button type="button" class="pick" aria-pressed={s.research} onClick={() => c.setResearch(!s.research)} title="Research: read more sources, cite them, allow more steps">
-              <Icon name="book" size={12} />Research
-            </button>
-            <EnsembleChip c={c} s={s} compact={compact} />
+            {!compact && !hero && <AttachPicker c={c} s={s} sources={sources} onPickImages={pickImages} />}
+            <ModePicker c={c} s={s} hero={!!hero} />
+            <ModelPicker c={c} s={s} hero={!!hero} />
+            {!hero && (
+              <button type="button" class="pick" aria-pressed={s.research} onClick={() => c.setResearch(!s.research)} title="Research: read more sources, cite them, allow more steps">
+                <Icon name="book" size={12} />Research
+              </button>
+            )}
+            {!hero && <EnsembleChip c={c} s={s} compact={compact} />}
             <span style={{ flex: 1 }} />
             <ContextMeter c={c} s={s} />
             {running && (
@@ -481,11 +540,21 @@ export function Composer({ c, s, compact, placeholder }: { c: Controller; s: UiS
                 <Icon name="stop" size={13} />
               </button>
             )}
-            <button type="button" class="send" aria-label={running ? (followUp === "steer" ? "Steer the run" : "Queue message") : "Send"} title={running ? (followUp === "steer" ? "Steer the run now (Alt+Enter queues)" : "Queue message (Alt+Enter steers)") : "Send"} disabled={!text.trim() || noModels || !!s.failedSend} onClick={() => submit()}>
+            <button type="button" class={`send${text.trim() ? "" : " empty"}`} aria-label={running ? (followUp === "steer" ? "Steer the run" : "Queue message") : "Send"} title={running ? (followUp === "steer" ? "Steer the run now (Alt+Enter queues)" : "Queue message (Alt+Enter steers)") : "Send"} disabled={!text.trim() || noModels || !!s.failedSend} onClick={() => submit()}>
               <Icon name="up" size={14} />
             </button>
           </div>
         </div>
+        {hero && !noModels && (
+          <div class="hero-skills">
+            <div class="hero-skills-h">Run a skill or ask anything</div>
+            <div class="hero-chips">
+              {heroChips.map((chip) => (
+                <button type="button" key={chip.slug} class="hero-chip" title={chip.title} onClick={chip.run}><Chevrons />/{chip.slug}</button>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

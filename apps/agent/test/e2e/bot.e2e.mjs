@@ -106,6 +106,8 @@ try {
   const f = page.frameLocator("#f");
   await f.locator("#ag-input").waitFor({ timeout: 15000 });
   await sleep(1000);
+  // Hosted in a shell frame the chat list starts closed: open it to reach the bots.
+  await f.getByRole("button", { name: "Show chats" }).click();
   await f.getByRole("button", { name: "New bot" }).click({ timeout: 15000 });
   console.log("after click", await f.locator("body").innerText());
   await f.getByLabel("Bot name").fill("Scout");
@@ -324,6 +326,7 @@ try {
   const p2 = await browser.newPage({ viewport: { width: 1300, height: 900 } });
   await p2.goto("http://127.0.0.1:" + server.address().port);
   const f2 = p2.frameLocator("#f");
+  await f2.getByRole("button", { name: "Show chats" }).click({ timeout: 15000 });
   await f2
     .getByText("Scout", { exact: true })
     .first()
@@ -400,6 +403,7 @@ try {
   await p3.goto("http://127.0.0.1:" + server.address().port);
   const f3 = p3.frameLocator("#f");
   try {
+    await f3.getByRole("button", { name: "Show chats" }).click({ timeout: 15000 });
     await f3
       .getByText("Scout", { exact: true })
       .first()

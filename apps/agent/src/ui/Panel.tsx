@@ -97,7 +97,7 @@ export function Panel({ c }: { c: Controller }) {
         <span class="muted">/</span>
         <PanelSwitcher c={c} s={s} />
         <span style={{ flex: 1 }} />
-        {run && <IconButton icon="list" label="Open run inspector" onClick={() => openRun(c, run.id)} />}
+        {run && <IconButton icon="history" label="Open run inspector" onClick={() => openRun(c, run.id)} />}
         <IconButton icon="note" label="Memory" onClick={() => void c.openMemory()} active={s.memory.open} pressed={s.memory.open} />
         <IconButton icon="popout" label="Open chat" onClick={() => openView(c, { view: "main", slot: "full-page", ...(s.conv ? { params: { conversationId: s.conv.id } } : {}) })} />
         <IconButton icon="edit" label="New chat" onClick={() => c.newChat()} />

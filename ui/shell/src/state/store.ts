@@ -229,6 +229,17 @@ export const activeLabel = computed(() => {
 
 export const focused = computed<ViewItem | null>(() => findItem(layout.value, focusedId.value) ?? columns(layout.value)[0] ?? null);
 
+/** At or below this window width the top band has no title (styles.css hides `.tb-title` at the same width). */
+export const BAND_TITLE_HIDDEN_AT = 1000;
+/** The zero-redundancy frame: while the workspace shows a single view (one pane, no dock) the top band names it and
+ *  carries its controls, and its pane draws no header, so a title is never on screen twice. Null when panes keep their
+ *  own headers: several views on screen, or a window too narrow for the band to hold a title. */
+export const soloPane = computed<ViewItem | null>(() => {
+  const l = layout.value;
+  if (Math.min(l.mode, maxPanes.value) !== 1 || dockOf(l) || winW.value <= BAND_TITLE_HIDDEN_AT) return null;
+  return columns(l)[0] ?? null;
+});
+
 /** Slots a view may be shown in (its manifest's declaration; core pages: pane, dock, full-page). */
 export function slotsOf(item: ViewItem): Slot[] {
   if (item.appId === CORE) return ["pane", "dock", "full-page"];

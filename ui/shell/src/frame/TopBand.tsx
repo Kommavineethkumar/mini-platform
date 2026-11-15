@@ -1,10 +1,13 @@
 import { useEffect, useState } from "preact/hooks";
 import { Icon, IconButton, MenuItem, MenuSep, Popover, formatShortcut } from "@mini/kit";
-import { setMode, sidebarMode, sidebarSheet, sidebarCollapsed, sidebarHidden, layout, focused, titles, itemTitle, activeLabel, toggleAgentPanel, agentApp, connection, maxPanes, paletteOpen } from "../state/store";
+import { setMode, sidebarMode, sidebarSheet, sidebarCollapsed, sidebarHidden, layout, focused, soloPane, activeLabel, toggleAgentPanel, agentApp, connection, maxPanes, paletteOpen, islandEntries, islandOpen } from "../state/store";
 import { columns } from "../state/layout";
+import { PaneBandActions, PaneHeader } from "./Panes";
 import { IslandCard, IslandView } from "./Island";
 import { IslandHost } from "./voice/IslandHost";
 import { takeover } from "./voice/hostState";
+import { hasActivities } from "../state/islandActivities";
+import { micActive } from "./micRuntime";
 import { appName } from "../state/sidebar";
 import { statusView, wireStatus, type ShownStatus } from "../state/status";
 import { appCommand } from "./appCommand";
@@ -116,16 +119,22 @@ export function toggleSidebar() {
 }
 
 export function TopBand() {
-  const f = focused.value;
-  const t = f ? itemTitle(f) : null;
-  const live = f ? titles.value[f.id] : undefined;
-  const title = live?.title || (t ? (t.title || t.app) : "Mini");
-  const sub = live?.subtitle ?? (t && f ? [t.title && t.title !== t.app ? t.app : "", activeLabel.value.workspace].filter(Boolean).join(" · ") : activeLabel.value.workspace);
+  // Zero redundancy: nothing is named twice. A single view is named here, on the left, with its controls on the right,
+  // and its pane has no header (store `soloPane`);
+  // several views keep their own headers, so the band then says only what is not on screen already: the workspace
+  // while the full sidebar (which shows it) is away, and the product's name while nothing is open.
+  const solo = soloPane.value;
+  const workspace = sidebarMode.value === "full" ? "" : activeLabel.value.workspace;
+  const title = focused.value ? workspace : "Mini";
+  const sub = focused.value ? "" : workspace;
   const mode = Math.min(layout.value.mode, maxPanes.value);
   const agentOpen = agentApp.value ? columns(layout.value).some((c) => c.appId === agentApp.value!.id) : false;
   void paletteOpen.value;
   // While Voice Island owns the band it covers it: nothing underneath may take focus (it is also hidden from screen readers).
   const covered = takeover.value !== "rest";
+  // With nothing to report (no app state, no activity, no microphone, its card closed) the island steps back and the
+  // band's centre is empty; it returns under the pointer or on keyboard focus (styles.css `.tb-center.idle`).
+  const islandIdle = !covered && !islandOpen.value && !micActive.value && !hasActivities.value && islandEntries.value.every((e) => e.kind === "rest");
   // A single-surface layout mode (X8) keeps the band to the essentials and offers the way back.
   const lm = layoutMode.value;
   const focusMode = lm !== "shell";
@@ -133,12 +142,17 @@ export function TopBand() {
     <>
     <header class="topband" onMouseDown={windowDrag} aria-label="Window" aria-hidden={covered ? "true" : undefined} {...({ inert: covered } as object)}>
       <IconButton icon="sidebar" label={sidebarMode.value === "full" ? "Hide sidebar" : "Show sidebar"} onClick={toggleSidebar} />
-      <div class="tb-title" aria-live="off">
-        <div class="a">{title}</div>
-        {sub && <div class="b">{sub}</div>}
-      </div>
-      <div class="tb-center nodrag"><IslandView /></div>
+      {solo ? (
+        <div class="tb-title solo" aria-live="off"><PaneHeader item={solo} band /></div>
+      ) : title && (
+        <div class="tb-title" aria-live="off">
+          <div class="a">{title}</div>
+          {sub && <div class="b">{sub}</div>}
+        </div>
+      )}
+      <div class={`tb-center nodrag${islandIdle ? " idle" : ""}`}><IslandView /></div>
       <span class="window-drag-space" style={{ flex: 1 }} />
+      {solo && <PaneBandActions item={solo} />}
       {connection.value === "reconnecting" && <span class="conn" role="status">Reconnecting…</span>}
       <TopbarActions />
       {focusMode && (

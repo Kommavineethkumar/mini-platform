@@ -193,7 +193,7 @@ export function Field(props: { label?: string; ariaLabel?: string; value: string
           aria-label={props.label ? undefined : props.ariaLabel ?? props.placeholder} aria-invalid={props.error ? true : undefined} aria-describedby={props.error || props.hint ? `${id}-d` : undefined}
           onInput={(e) => props.onInput?.((e.target as HTMLInputElement).value)}
           onKeyDown={(e) => { if (e.key === "Enter") props.onEnter?.(); }}
-          style={{ paddingLeft: props.icon ? 30 : undefined, fontFamily: props.mono ? 'ui-monospace,"SF Mono",Menlo,monospace' : undefined, fontSize: props.mono ? 12 : undefined, boxShadow: props.error ? "0 0 0 1.5px var(--danger)" : undefined, opacity: props.disabled ? 0.55 : 1 }} />
+          style={{ paddingLeft: props.icon ? 30 : undefined, fontFamily: props.mono ? "var(--mono)" : undefined, fontSize: props.mono ? 12 : undefined, boxShadow: props.error ? "0 0 0 1.5px var(--danger)" : undefined, opacity: props.disabled ? 0.55 : 1 }} />
         {props.trailing && <span style={{ position: "absolute", right: 6, top: 0, bottom: 0, display: "flex", gap: 6, alignItems: "center" }}>{props.trailing}</span>}
       </div>
       {props.error ? <div id={`${id}-d`} class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{props.error}</div> : props.hint && <div id={`${id}-d`} class="hint">{props.hint}</div>}
@@ -209,7 +209,7 @@ export function TextArea(props: { label?: string; ariaLabel?: string; value: str
       <textarea id={id} class="inp" rows={props.rows ?? 4} value={props.value} placeholder={props.placeholder} aria-label={props.label ? undefined : props.ariaLabel ?? props.placeholder} maxLength={props.maxLength} disabled={props.disabled}
         aria-describedby={props.hint ? `${id}-d` : undefined}
         onInput={(e) => props.onInput?.((e.target as HTMLTextAreaElement).value)}
-        style={{ height: "auto", padding: "8px 10px", resize: "vertical", fontFamily: props.mono ? 'ui-monospace,"SF Mono",Menlo,monospace' : undefined }} />
+        style={{ height: "auto", padding: "8px 10px", resize: "vertical", fontFamily: props.mono ? "var(--mono)" : undefined }} />
       {props.hint && <div id={`${id}-d`} class="hint">{props.hint}</div>}
     </div>
   );

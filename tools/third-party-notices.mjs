@@ -52,6 +52,8 @@ export const POLICY = {
   },
   // Identifiers that are not SPDX but that this tool allows because it adds the text itself (see NATIVE).
   allowRefs: ["LicenseRef-PublicDomain-SQLite"],
+  // Licences accepted for bundled font files only (never for code): see the font entries in NATIVE.
+  fonts: ["OFL-1.1"],
 };
 
 // How much a licence asks of a redistributor (lower is easier). Used to choose one side of an "A OR B" expression.
@@ -62,7 +64,7 @@ const RANK = {
 };
 // Tie-break among equal ranks (MIT first because its text is the shortest to carry).
 const PREFER = ["MIT", "ISC", "BSD-2-Clause", "BSD-3-Clause", "Zlib", "Unicode-3.0", "BSL-1.0", "Apache-2.0"];
-const GROUP_ORDER = ["MIT", "Apache-2.0", "BSD-3-Clause", "BSD-2-Clause", "ISC", "Zlib", "Unicode-3.0", "Unicode-DFS-2016", "0BSD", "CC0-1.0", "BSL-1.0", "MPL-2.0", "CDLA-Permissive-2.0", "LicenseRef-PublicDomain-SQLite"];
+const GROUP_ORDER = ["MIT", "Apache-2.0", "BSD-3-Clause", "BSD-2-Clause", "ISC", "Zlib", "Unicode-3.0", "Unicode-DFS-2016", "0BSD", "CC0-1.0", "BSL-1.0", "MPL-2.0", "CDLA-Permissive-2.0", "OFL-1.1", "LicenseRef-PublicDomain-SQLite"];
 
 // Rust targets that ship, and how they are named in the output.
 const TARGETS = [
@@ -94,6 +96,32 @@ const NATIVE = [
     // NuGet package that webview2-com-sys vendors before a release (the crate itself carries no copy).
     body: "Redistribution and use in source and binary forms, with or without\nmodification, are permitted provided that the following conditions are\nmet:\n\n   * Redistributions of source code must retain the above copyright\nnotice, this list of conditions and the following disclaimer.\n   * Redistributions in binary form must reproduce the above\ncopyright notice, this list of conditions and the following disclaimer\nin the documentation and/or other materials provided with the\ndistribution.\n   * The name of Microsoft Corporation, or the names of its contributors\nmay not be used to endorse or promote products derived from this\nsoftware without specific prior written permission.\n\nTHIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS\n\"AS IS\" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT\nLIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR\nA PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT\nOWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,\nSPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT\nLIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,\nDATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY\nTHEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT\n(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE\nOF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.",
     note: "Text reproduced from the standard form; confirm against the SDK's LICENSE.txt (see docs/LICENSING.md, checklist).",
+  },
+  // Fonts. The files are in the repository (ui/kit/src/fonts) and ui/kit/src/tokens.css loads them, so they ship in the
+  // interface and in every mini app built on the kit. Each entry is audited: the licence must be one POLICY.fonts accepts,
+  // `licenceFile` must be that licence's text (it is reproduced in the notices with its copyright line), and every file in
+  // `assets` must still have the audited SHA-256, so swapping a font file fails the check until this entry is reviewed.
+  // `version` is the font's own name table (name ID 5). Neither licence file declares a Reserved Font Name, so a subset
+  // may keep the upstream name (OFL-1.1 condition 3).
+  {
+    name: "Google Sans", ecosystem: "native", source: "font", license: "OFL-1.1",
+    via: "ui/kit/src/fonts/GoogleSans-Variable-Latin.woff2 (variable font, Latin subset), loaded by ui/kit/src/tokens.css as the interface's text font",
+    platforms: ["linux", "macos", "windows"], usedBy: ["ui/kit"],
+    version: () => "14.000",
+    repository: "https://github.com/googlefonts/googlesans",
+    licenceFile: "ui/kit/src/fonts/OFL-GoogleSans.txt",
+    assets: [{ file: "ui/kit/src/fonts/GoogleSans-Variable-Latin.woff2", sha256: "215cc18cf3c463e59219e851b705583d77198ab8c5fb79bd8fd2cdd579ad6bd8" }],
+    note: "SIL Open Font License 1.1: the font may be bundled and redistributed with software, may not be sold by itself, and a modified version must stay under the same licence.",
+  },
+  {
+    name: "Google Sans Code", ecosystem: "native", source: "font", license: "OFL-1.1",
+    via: "ui/kit/src/fonts/GoogleSansCode-Variable-Latin.woff2 (variable font, Latin subset), loaded by ui/kit/src/tokens.css as the interface's monospace font",
+    platforms: ["linux", "macos", "windows"], usedBy: ["ui/kit"],
+    version: () => "7.001",
+    repository: "https://github.com/googlefonts/googlesans-code",
+    licenceFile: "ui/kit/src/fonts/OFL-GoogleSansCode.txt",
+    assets: [{ file: "ui/kit/src/fonts/GoogleSansCode-Variable-Latin.woff2", sha256: "98eee6fe6dc8f6341f80caf9c7e72a5241dd78188d403a12bc6aeb23a3e8c1a3" }],
+    note: "SIL Open Font License 1.1: the font may be bundled and redistributed with software, may not be sold by itself, and a modified version must stay under the same licence.",
   },
 ];
 
@@ -187,6 +215,7 @@ const MAX_TEXT = 300 * 1024;
 /** Identify a licence text by its wording (not by file name). Returns an SPDX id, "GPL-family" for refused ones, or null. */
 export function detect(text) {
   const t = text.replace(/\s+/g, " ");
+  if (/SIL OPEN FONT LICENSE Version 1\.1/i.test(t)) return "OFL-1.1"; // before MIT: it also grants "free of charge"
   if (/Apache License,? Version 2\.0/i.test(t) && /TERMS AND CONDITIONS FOR USE/i.test(t)) return "Apache-2.0";
   if (/Mozilla Public License,? (Version|v\.?) ?2\.0/i.test(t)) return "MPL-2.0"; // mentions the GPL as a "secondary licence"
   if (/GNU (Lesser |Library |Affero )?General Public License/i.test(t)) return "GPL-family";
@@ -240,6 +269,13 @@ export function splitCopyright(text, id) {
     const holders = tail.split("\n").map((l) => l.trim()).filter((l) => /^copyright\b/i.test(l) && !/yyyy|\[name of copyright owner\]/i.test(l));
     const from = clean.lastIndexOf("\n", start) + 1; // keep the first line's indentation, as in the original
     return { holders, body: clean.slice(from, m.index + m[0].length).trim() };
+  }
+  if (id === "OFL-1.1") {
+    // "Copyright <year> The <font> Project Authors (...)" (with any Reserved Font Name), then the text every OFL font shares.
+    const at = clean.search(/^This Font Software is licensed under the SIL Open Font License/m);
+    if (at < 0) return { holders: [], body: clean };
+    const holders = clean.slice(0, at).split("\n").map((l) => l.trim()).filter((l) => /^copyright\b/i.test(l));
+    return { holders, body: clean.slice(at).trim() };
   }
   if (!SPLITTABLE.has(id)) return { holders: [], body: clean };
   const lines = clean.split("\n");
@@ -421,7 +457,12 @@ function collectVendoredJs(problems) {
 
 // ------------------------------------------------------------------------------------------------ vendored code scan
 // Files that carry someone else's licence header. Anything listed in VENDORED_ACK is known and described; a new hit fails the check.
-const VENDORED_ACK = {};
+const VENDORED_ACK = {
+  "ui/kit/src/fonts/GoogleSans-Variable-Latin.woff2": "Google Sans, variable Latin subset, OFL-1.1 (NATIVE: Google Sans)",
+  "ui/kit/src/fonts/GoogleSansCode-Variable-Latin.woff2": "Google Sans Code, variable Latin subset, OFL-1.1 (NATIVE: Google Sans Code)",
+  "ui/kit/src/fonts/OFL-GoogleSans.txt": "the licence text of Google Sans (reproduced in the notices)",
+  "ui/kit/src/fonts/OFL-GoogleSansCode.txt": "the licence text of Google Sans Code (reproduced in the notices)",
+};
 function scanVendored() {
   let files = [];
   try { files = execFileSync("git", ["ls-files", "-z"], { cwd: ROOT, maxBuffer: 1 << 28 }).toString().split("\0").filter(Boolean); }
@@ -506,7 +547,7 @@ export function build() {
     if (n.name === "SQLite" && !rustComponents.some((r) => r.name === "libsqlite3-sys")) continue;
     if (n.name.startsWith("WebView2") && !rustComponents.some((r) => r.name === "webview2-com-sys")) continue;
     if (!present) continue;
-    const c = { ecosystem: "native", name: n.name, version: n.version(), declared: n.license, spdx: n.license, elected: [n.license], platforms: n.platforms, usedBy: [], via: n.via, homepage: n.homepage, repository: null, source: "bundled", note: n.note, dir: null, files: [] };
+    const c = { ecosystem: "native", name: n.name, version: n.version(), declared: n.license, spdx: n.license, elected: [n.license], platforms: n.platforms, usedBy: n.usedBy ?? [], via: n.via, homepage: n.homepage, repository: n.repository ?? null, source: n.source ?? "bundled", note: n.note, dir: null, files: [] };
     if (n.text) {
       if (n.marker && rustComponents.some((r) => r.name === "libsqlite3-sys")) {
         const lib = rustComponents.find((r) => r.name === "libsqlite3-sys");
@@ -515,6 +556,23 @@ export function build() {
       c.files.push({ rel: "(public-domain dedication in sqlite3.c)", id: null, text: n.text, nested: false, dedicated: n.license });
     } else if (n.body) {
       c.files.push({ rel: "(licence of the vendored SDK)", id: "BSD-3-Clause", text: [...n.copyright, "", n.body].join("\n"), nested: false });
+    } else if (n.licenceFile) {
+      // A font: an accepted font licence, its text beside the font, and the font files that were audited.
+      if (!POLICY.fonts.includes(n.license)) problems.push(`font ${n.name}: licence "${n.license}" is not accepted for fonts (POLICY.fonts)`);
+      let text = null;
+      try { text = normText(readFileSync(join(ROOT, n.licenceFile), "utf8")); } catch { problems.push(`font ${n.name}: its licence file ${n.licenceFile} is missing`); }
+      if (text !== null) {
+        const id = detect(text);
+        if (id !== n.license) problems.push(`font ${n.name}: ${n.licenceFile} reads as ${id ?? "an unknown licence"}, not ${n.license}`);
+        c.files.push({ rel: n.licenceFile, id: n.license, text, nested: false });
+      }
+      c.assets = [];
+      for (const a of n.assets) {
+        let got;
+        try { got = sha(readFileSync(join(ROOT, a.file))); } catch { problems.push(`font ${n.name}: ${a.file} is missing`); continue; }
+        if (got !== a.sha256) problems.push(`font ${n.name}: ${a.file} is not the audited file (sha256 ${got}); check its licence and version, then update NATIVE`);
+        c.assets.push(a.file);
+      }
     }
     comps.push(c);
   }
@@ -551,6 +609,10 @@ export function build() {
   for (const c of comps.filter((x) => x.source === "vendored")) {
     for (const f of c.vendoredFiles) if (!vendored.files.some((h) => h.file === f)) vendored.files.push({ file: f, kind: "vendored library" });
   }
+  for (const c of comps.filter((x) => x.source === "font")) {
+    for (const f of c.assets ?? []) { vendored.files = vendored.files.filter((h) => h.file !== f); vendored.files.push({ file: f, kind: `font (${c.declared})` }); }
+  }
+  for (const f of Object.keys(VENDORED_ACK)) if (!existsSync(join(ROOT, f))) problems.push(`VENDORED_ACK describes ${f}, which no longer exists; remove the entry`);
   vendored.files.sort((a, b) => cmp(a.file, b.file));
   if (vendored.unknown?.length) for (const h of vendored.unknown) problems.push(`vendored code or asset not described in VENDORED_ACK: ${h.file} (${h.kind})`);
 
@@ -584,13 +646,14 @@ function renderMarkdown(model) {
   const { byElected } = summaryCounts(comps);
   const L = [];
   const n = (e) => comps.filter((c) => c.ecosystem === e).length;
+  const fonts = comps.filter((c) => c.source === "font");
   L.push("<!-- Generated by tools/third-party-notices.mjs. Do not edit by hand: run `node tools/third-party-notices.mjs`. -->");
   L.push("# Third-party notices", "");
   L.push("Mini includes software written by other people. This file lists it and reproduces the licences that require it. Mini itself is licensed under the Apache License 2.0 (see the LICENSE and NOTICE files); this file is about everything else.", "");
-  L.push(`It covers ${comps.length} components that ship in Mini's downloads: ${n("rust")} Rust crates linked into the \`mini\` program (for Linux x86-64, macOS arm64 and Windows x64), ${n("js")} JavaScript packages (and vendored libraries) built into the interface and the mini apps, and ${n("native")} bundled native libraries that have no package manifest of their own.`, "");
+  L.push(`It covers ${comps.length} components that ship in Mini's downloads: ${n("rust")} Rust crates linked into the \`mini\` program (for Linux x86-64, macOS arm64 and Windows x64), ${n("js")} JavaScript packages (and vendored libraries) built into the interface and the mini apps, and ${n("native") - fonts.length} bundled native libraries that have no package manifest of their own${fonts.length ? `, and ${fonts.length} bundled font${fonts.length === 1 ? "" : "s"}` : ""}.`, "");
   L.push("Where a component offers a choice of licences (for example \"MIT OR Apache-2.0\"), Mini relies on the one named in the \"relied on\" column of the summary and reproduces that text. The machine-readable version of this list is `third-party-licenses.json`.", "");
 
-  L.push("## Summary", "", "| Licence relied on | Rust crates | JavaScript packages | Native | Total |", "| --- | ---: | ---: | ---: | ---: |");
+  L.push("## Summary", "", "| Licence relied on | Rust crates | JavaScript packages | Native and fonts | Total |", "| --- | ---: | ---: | ---: | ---: |");
   const keys = [...byElected.keys()].sort((a, b) => (byElected.get(b).rust + byElected.get(b).js + byElected.get(b).native) - (byElected.get(a).rust + byElected.get(a).js + byElected.get(a).native) || cmp(a, b));
   for (const k of keys) { const r = byElected.get(k); L.push(`| ${k} | ${r.rust} | ${r.js} | ${r.native} | ${r.rust + r.js + r.native} |`); }
   L.push(`| **Total** | ${n("rust")} | ${n("js")} | ${n("native")} | ${comps.length} |`, "");
@@ -644,7 +707,7 @@ function renderMarkdown(model) {
   }
 
   // Components with natives / notes
-  const nat = comps.filter((c) => c.ecosystem === "native");
+  const nat = comps.filter((c) => c.ecosystem === "native" && c.source !== "font");
   if (nat.length) {
     L.push("## Bundled native code", "");
     for (const c of nat) L.push(`* **${c.name}** ${c.version}${platformNote(c)}, ${c.declared}. Comes with ${c.via}. ${c.note}`);
@@ -659,11 +722,15 @@ function renderMarkdown(model) {
   L.push("## Component list", "");
   L.push("Every component, with the licence it declares. Packages are listed by name and version.", "");
   L.push("| Component | Version | Kind | Declared licence | Relied on | Platforms |", "| --- | --- | --- | --- | --- | --- |");
-  for (const c of comps) L.push(`| ${c.name} | ${c.version} | ${c.ecosystem === "rust" ? "Rust crate" : c.source === "vendored" ? "JavaScript (vendored)" : c.ecosystem === "js" ? "JavaScript" : "Native"} | ${(c.declared ?? "none").replace(/\|/g, "\\|")} | ${c.elected.join(" AND ") || "(unresolved)"} | ${c.platforms.length === 3 ? "all" : c.platforms.join(", ")} |`);
+  for (const c of comps) L.push(`| ${c.name} | ${c.version} | ${c.source === "font" ? "Font" : c.ecosystem === "rust" ? "Rust crate" : c.source === "vendored" ? "JavaScript (vendored)" : c.ecosystem === "js" ? "JavaScript" : "Native"} | ${(c.declared ?? "none").replace(/\|/g, "\\|")} | ${c.elected.join(" AND ") || "(unresolved)"} | ${c.platforms.length === 3 ? "all" : c.platforms.join(", ")} |`);
   L.push("");
 
   L.push("## Fonts, icons and other assets", "");
-  L.push("* Mini bundles no font files. The interface asks for the fonts already on the computer (system UI fonts, then a monospace stack); none of them is copied into Mini.");
+  if (fonts.length) {
+    L.push(`* Mini bundles ${fonts.length} font${fonts.length === 1 ? "" : "s"}. The licence text is under "Licence texts" above.`);
+    for (const c of fonts) L.push(`  * **${c.name}** ${c.version}, ${c.declared}${c.holders.length ? ` (${c.holders.join("; ")})` : ""}: ${c.via}. ${c.note}`);
+    L.push("* Any other text (characters outside those fonts, or a font that does not load) uses the fonts already on the computer (system UI fonts, then a monospace stack); none of them is copied into Mini.");
+  } else L.push("* Mini bundles no font files. The interface asks for the fonts already on the computer (system UI fonts, then a monospace stack); none of them is copied into Mini.");
   L.push("* The Mini icon, tray icons, store images and the interface icons are drawn for Mini (`assets/brand/build_icons.py` and `ui/kit/src/icons.ts`). They are Mini's own work, not third-party material, and are not covered by the licences above.");
   L.push(`* Vendored third-party source files in the repository: ${vendored.files?.length ? vendored.files.map((h) => h.file).join(", ") : "none found"}.`);
   L.push("");
@@ -678,7 +745,7 @@ function renderJson(model) {
     schema: "mini.third-party-licenses/1",
     generator: "tools/third-party-notices.mjs",
     note: "Generated. Run `node tools/third-party-notices.mjs` to update; `--check` fails when this file is out of date.",
-    policy: { allow: POLICY.allow, exceptions: POLICY.exceptions, copyleft: Object.keys(POLICY.copyleft) },
+    policy: { allow: POLICY.allow, exceptions: POLICY.exceptions, copyleft: Object.keys(POLICY.copyleft), fonts: POLICY.fonts },
     summary: {
       components: comps.length,
       byEcosystem: { rust: comps.filter((c) => c.ecosystem === "rust").length, js: comps.filter((c) => c.ecosystem === "js").length, native: comps.filter((c) => c.ecosystem === "native").length },
