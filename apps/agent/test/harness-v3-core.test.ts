@@ -86,8 +86,8 @@ describe("lossless workspace checkpoints", () => {
 
   it("records a created note so the checkpoint can delete it", async () => {
     const p = new FakePlatform({
-      actions: [action("notes.create.v1", "local"), action("notes.delete.v1", "local")],
-      invoke: (a) => (a === "notes.create.v1" ? { status: "ok", output: { id: "n_1" } } : { status: "ok", output: {} }),
+      actions: [action("notes.create.v1", "local"), action("notes.get.v1", "none"), action("notes.delete.v1", "local")],
+      invoke: (a) => (a === "notes.create.v1" ? { status: "ok", output: { id: "n_1" } } : a === "notes.get.v1" ? { status: "ok", output: { text: "buy milk" } } : { status: "ok", output: {} }),
       script: [[tool("c", "notes__create__v1", { text: "buy milk" }), done("tool_use")], [text("Saved."), done()]],
     });
     const r = await runTurn(p, { text: "note", options: opts() });
@@ -139,6 +139,18 @@ describe("rewindFiles: conflict-checked restore", () => {
     const forced = await rewindFiles(p, r.conversation, r.run.checkpointId!, { force: true });
     expect(forced.restored).toBe(1);
     expect(getCurrent()).toBe(big);
+  });
+
+  it("does not restore when the current contents or expected contents cannot be verified", async () => {
+    const conv = chat("c", { checkpoints: [{ id: "k", runId: "r", label: "l", itemCount: 0, historyLength: 0, createdAt: 1, files: [{ action: "editor.write.v1", app: "dev.mini.editor", path: "/x.md", existed: true, beforeContent: "before", at: 1 }] }] });
+    const unreadable = new FakePlatform({ actions: [action("editor.write.v1", "local")] });
+    const a = await rewindFiles(unreadable, conv, "k");
+    expect(a).toMatchObject({ restored: 0, skipped: 1 });
+    expect(unreadable.invocations.some((i) => i.action === "editor.write.v1")).toBe(false);
+    const readable = new FakePlatform({ actions: editor(), invoke: () => ({ status: "ok", output: { content: "current" } }) });
+    const b = await rewindFiles(readable, conv, "k");
+    expect(b).toMatchObject({ restored: 0, skipped: 1 });
+    expect(readable.invocations.some((i) => i.action === "editor.write.v1")).toBe(false);
   });
 
   it("reports legacy truncated copies and unknown checkpoints", async () => {

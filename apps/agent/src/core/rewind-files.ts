@@ -140,7 +140,14 @@ export async function rewindFiles(
     }
     if (!opts.force) {
       const expected = await expectedAfterHash(p, last);
-      const modified = current.state === "missing" || (current.state === "text" && expected !== undefined && (await contentHash(current.text)) !== expected);
+      if (current.state === "unknown" || (current.state === "text" && expected === undefined)) {
+        const reason = "Cannot verify whether the file changed since the run.";
+        result.plan.push({ ...step, op: "skip", reason });
+        result.errors.push(`${path}: ${reason}`);
+        result.skipped++;
+        continue;
+      }
+      const modified = current.state === "missing" || (current.state === "text" && (await contentHash(current.text)) !== expected);
       if (modified) {
         conflict(step, "modified_since_run", current.state === "missing" ? "It was removed after the run." : "It was changed after the run.");
         continue;
