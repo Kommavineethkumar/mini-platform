@@ -210,7 +210,7 @@ function teamInput(input: TurnInput, conv: Conversation | undefined): TurnInput 
 
 export function effectiveMaxSteps(o: RunOptions): number {
   const base = Math.max(1, Math.min(200, Math.floor(o.maxSteps || 25)));
-  return o.research ? Math.max(base * 2, RESEARCH_MIN_STEPS) : base;
+  return o.research && !o.parent && o.origin !== "worker" ? Math.max(base * 2, RESEARCH_MIN_STEPS) : base;
 }
 
 /** Append a user message, merging into a trailing user message (e.g. tool results after a stop) to keep roles alternating. */
@@ -1060,7 +1060,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
       const bot = await loadBot(inp.botId);
       if (typeof bot === "string") return err(bot);
       target = bot;
-      roleSpec = roleFromBot(bot);
+      roleSpec = { ...roleFromBot(bot), mode: bot.botMode ?? "read" };
     } else if (inp.role && inp.role !== "custom") {
       roleSpec = resolveRole(inp.role);
       if (!roleSpec) return err(`Unknown role ${inp.role}. Use explore, planner, worker, reviewer or researcher.`);
@@ -1881,7 +1881,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
             while (cursor < runnable.length) {
               const current = runnable[cursor++];
               try {
-                results[current.index] = await execTool(current.use, turn.stopReason);
+                results[current.index] = signal?.aborted ? notRun(current.use, "Not run: the task was stopped.") : await execTool(current.use, turn.stopReason);
               } catch (e) {
                 failure ??= e;
               }
@@ -1893,7 +1893,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
           continue;
         }
         for (const { use, index } of wave.entries) {
-          if (quietCheckFinished) {
+          if (signal?.aborted) {
+            results[index] = notRun(use, "Not run: the task was stopped.");
+          } else if (quietCheckFinished) {
             results[index] = notRun(use, "The Bot routine check is complete.");
           } else if (use.name === TODO_TOOL && ++todoCalls > MAX_TODO_CALLS) {
             results[index] = notRun(use, "Too many checklist updates in one run. Carry on with the work.");
