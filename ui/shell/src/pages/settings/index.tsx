@@ -24,6 +24,7 @@ import { Running } from "./Running";
 import { Models } from "./Models";
 import { Vault } from "./Vault";
 import { Workspaces } from "./Workspaces";
+import { RelayPanel } from "../relay";
 import { searchSettings, stepIndex, type SettingsHit } from "./search";
 
 type NavItem = { group: string } | { value: string; label: string; icon: string };
@@ -63,8 +64,8 @@ function SettingsSearch({ q, setQ, hits, onPick, inputRef }: { q: string; setQ: 
   );
 }
 
-export type Section = "general" | "notifications" | "workspaces" | "engine" | "agent" | "models" | "agents" | "mcp-servers" | "vault" | "privacy" | "accounts" | "developer" | "diagnostics" | "running" | "about";
-const SECTIONS: Section[] = ["general", "notifications", "workspaces", "engine", "agent", "models", "agents", "mcp-servers", "vault", "privacy", "accounts", "developer", "diagnostics", "running", "about"];
+export type Section = "general" | "notifications" | "workspaces" | "engine" | "agent" | "models" | "agents" | "mcp-servers" | "vault" | "privacy" | "accounts" | "developer" | "diagnostics" | "running" | "about" | "relay";
+const SECTIONS: Section[] = ["general", "notifications", "workspaces", "engine", "agent", "models", "agents", "mcp-servers", "vault", "privacy", "accounts", "developer", "diagnostics", "running", "about", "relay"];
 const ALIAS: Record<string, Section> = { appearance: "general", "text-size": "general", notification: "notifications", alerts: "notifications", "privacy-and-data": "privacy", data: "privacy", encryption: "privacy", account: "accounts", organisation: "accounts", organization: "accounts", orgs: "accounts", dev: "developer", "agent-access": "agent", access: "agent", mcp: "agents", "mcp-client": "mcp-servers", servers: "mcp-servers", providers: "models", browser: "engine", engines: "engine", "browser-engine": "engine", diagnose: "diagnostics", "system-monitor": "diagnostics", resources: "diagnostics", services: "running", background: "running", "background-tasks": "running" };
 
 export function sectionOf(raw: unknown): Section {
@@ -78,6 +79,7 @@ const NAV = [
   { value: "notifications" as Section, label: "Notifications", icon: "bell" },
   { value: "workspaces" as Section, label: "Workspaces", icon: "layers" },
   { value: "engine" as Section, label: "Browser engine", icon: "globe" },
+  { value: "relay" as Section, label: "Mini Relay", icon: "link" },
   { value: "diagnostics" as Section, label: "Diagnostics", icon: "cpu" },
   { value: "running" as Section, label: "Running", icon: "refresh" },
   { value: "about" as Section, label: "About", icon: "info" },
@@ -124,7 +126,7 @@ export function SettingsPage(props: PageProps) {
   const nav = q.trim() ? [] : fullNav;
   const picked = parsePageValue(section);
   const page = picked ? pages.find((p) => p.appId === picked.appId && p.surface.id === picked.surface) : undefined;
-  const View = { general: General, notifications: Notifications, workspaces: Workspaces, engine: Engine, agent: AgentAccess, models: Models, agents: Agents, "mcp-servers": McpServers, vault: Vault, privacy: Privacy, accounts: Accounts, developer: Developer, diagnostics: Diagnostics, running: Running, about: About }[(picked ? "general" : section) as Section];
+  const View = { general: General, notifications: Notifications, workspaces: Workspaces, engine: Engine, agent: AgentAccess, models: Models, agents: Agents, "mcp-servers": McpServers, vault: Vault, privacy: Privacy, accounts: Accounts, developer: Developer, diagnostics: Diagnostics, running: Running, about: About, relay: RelayPanel }[(picked ? "general" : section) as Section];
   return (
     <Page>
       <div class="set-layout" style={{ flex: 1, minHeight: 0, display: "flex" }}>

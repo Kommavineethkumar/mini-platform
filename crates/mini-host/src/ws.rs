@@ -53,49 +53,52 @@ pub async fn events(State(s): State<S>, caller: Caller, ws: WebSocketUpgrade) ->
 
 async fn events_loop(s: S, caller: Caller, mut socket: WebSocket) {
     let _open = crate::metrics::ws_guard(crate::metrics::WsKind::Events);
-    let mut rx = s.events.subscribe();
-    let hello = Event::new("hello", serde_json::json!({ "actor": caller.actor }));
-    if socket.send(Message::Text(serde_json::to_string(&hello).unwrap_or_default().into())).await.is_err() {
-        return;
-    }
-    loop {
-        tokio::select! {
-            ev = rx.recv() => match ev {
-                Ok(ev) => {
-                    if !visible(&caller, &ev) {
-                        continue;
-                    }
-                    let mut ev = ev;
-                    if !caller.is_user() && matches!(ev.kind.as_str(), "engine.changed" | "engine.progress") {
-                        let keys: &[&str] = if ev.kind == "engine.changed" { &["from","to"] } else { &["id","phase","received","total"] };
-                        let mut payload = serde_json::Map::new();
-                        for key in keys { if let Some(v)=ev.payload.get(*key) { payload.insert((*key).into(),v.clone()); } }
-                        if ev.payload.get("error").is_some_and(|v|!v.is_null()) { payload.insert("error".into(),serde_json::json!("Engine operation failed.")); }
-                        ev.payload=payload;
-                    }
-                    let Ok(text) = serde_json::to_string(&ev) else { continue };
-                    if socket.send(Message::Text(text.into())).await.is_err() {
-                        break;
-                    }
+    tokio::select! {
+        biased;
+        _ = crate::auth::wait_until_invalid(&s, &caller.token_hash) => {},
+        _ = async {
+            let mut rx = s.events.subscribe();
+            let hello = Event::new("hello", serde_json::json!({ "actor": caller.actor }));
+            if socket.send(Message::Text(serde_json::to_string(&hello).unwrap_or_default().into())).await.is_err() {
+                return;
+            }
+            loop {
+                if crate::auth::live_token(&s, &caller.token_hash).is_err() { break; }
+                tokio::select! {
+                    ev = rx.recv() => match ev {
+                        Ok(ev) => {
+                            if !visible(&caller, &ev) {
+                                continue;
+                            }
+                            let mut ev = ev;
+                            if !caller.is_user() && matches!(ev.kind.as_str(), "engine.changed" | "engine.progress") {
+                                let keys: &[&str] = if ev.kind == "engine.changed" { &["from","to"] } else { &["id","phase","received","total"] };
+                                let mut payload = serde_json::Map::new();
+                                for key in keys { if let Some(v)=ev.payload.get(*key) { payload.insert((*key).into(),v.clone()); } }
+                                if ev.payload.get("error").is_some_and(|v|!v.is_null()) { payload.insert("error".into(),serde_json::json!("Engine operation failed.")); }
+                                ev.payload=payload;
+                            }
+                            let Ok(text) = serde_json::to_string(&ev) else { continue };
+                            if socket.send(Message::Text(text.into())).await.is_err() {
+                                break;
+                            }
+                        }
+                        Err(RecvError::Lagged(n)) => {
+                            let lag = Event::new("events.lagged", serde_json::json!({ "missed": n }));
+                            let _ = socket.send(Message::Text(serde_json::to_string(&lag).unwrap_or_default().into())).await;
+                        }
+                        Err(RecvError::Closed) => break,
+                    },
+                    msg = socket.recv() => match msg {
+                        Some(Ok(Message::Close(_))) | None | Some(Err(_)) => break,
+                        Some(Ok(Message::Ping(p))) => { let _ = socket.send(Message::Pong(p)).await; }
+                        Some(Ok(_)) => {}
+                    },
                 }
-                Err(RecvError::Lagged(n)) => {
-                    let lag = Event::new("events.lagged", serde_json::json!({ "missed": n }));
-                    let _ = socket.send(Message::Text(serde_json::to_string(&lag).unwrap_or_default().into())).await;
-                }
-                Err(RecvError::Closed) => break,
-            },
-            msg = socket.recv() => match msg {
-                Some(Ok(Message::Close(_))) | None | Some(Err(_)) => break,
-                Some(Ok(Message::Ping(p))) => { let _ = socket.send(Message::Pong(p)).await; }
-                Some(Ok(_)) => {}
-            },
-        }
-        // Tokens can be revoked while connected (uninstall/disable/agent revoke).
-        if !caller.is_user() && s.store.token_lookup(&caller.token_hash).ok().flatten().is_none() {
-            break;
-        }
+            }
+        } => {},
     }
-    let _ = socket.send(Message::Close(None)).await;
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(1), socket.send(Message::Close(None))).await;
 }
 
 /// A text frame a PTY client sent: control (JSON with a `type`) or, for anything else, typed text.
@@ -160,54 +163,61 @@ pub async fn pty(State(s): State<S>, caller: Caller, Path(id): Path<String>, ws:
     let ((input, mut output, scrollback), flow) = pty.attach_flow(&id).ok_or_else(|| err(ErrorCode::NotFound, "No such terminal session."))?;
     Ok(ws.on_upgrade(move |mut socket| async move {
         let _open = crate::metrics::ws_guard(crate::metrics::WsKind::Pty);
-        if flow.is_some() && socket.send(Message::Text(pty_hello().into())).await.is_err() {
-            return;
-        }
-        if !scrollback.is_empty() && socket.send(Message::Binary(scrollback.into())).await.is_err() {
-            return;
-        }
-        // A session that already ended: the history is all there is. Say how it ended instead of waiting for output.
-        if let Some(code) = pty.exit_status(&id) {
-            let _ = socket.send(Message::Text(pty_exit_frame(code).into())).await;
-            let _ = socket.send(Message::Close(None)).await;
-            return;
-        }
-        loop {
-            tokio::select! {
-                out = output.recv() => match out {
-                    // An empty message is the end-of-stream marker the session sends once the shell has exited and its output is flushed.
-                    Ok(bytes) if bytes.is_empty() => {
-                        let code = pty.exit_status(&id).flatten();
-                        let _ = socket.send(Message::Text(pty_exit_frame(code).into())).await;
-                        break;
+        tokio::select! {
+            biased;
+            _ = crate::auth::wait_until_invalid(&s, &caller.token_hash) => {},
+            _ = async {
+                if flow.is_some() && socket.send(Message::Text(pty_hello().into())).await.is_err() {
+                    return;
+                }
+                if !scrollback.is_empty() && socket.send(Message::Binary(scrollback.into())).await.is_err() {
+                    return;
+                }
+                // A session that already ended: the history is all there is. Say how it ended instead of waiting for output.
+                if let Some(code) = pty.exit_status(&id) {
+                    let _ = socket.send(Message::Text(pty_exit_frame(code).into())).await;
+                    let _ = socket.send(Message::Close(None)).await;
+                    return;
+                }
+                loop {
+                    if crate::auth::live_token(&s, &caller.token_hash).is_err() { break; }
+                    tokio::select! {
+                        out = output.recv() => match out {
+                            // An empty message is the end-of-stream marker the session sends once the shell has exited and its output is flushed.
+                            Ok(bytes) if bytes.is_empty() => {
+                                let code = pty.exit_status(&id).flatten();
+                                let _ = socket.send(Message::Text(pty_exit_frame(code).into())).await;
+                                break;
+                            }
+                            Ok(bytes) => {
+                                if socket.send(Message::Binary(bytes.into())).await.is_err() { break; }
+                            }
+                            Err(RecvError::Lagged(_)) => continue,
+                            Err(RecvError::Closed) => {
+                                let _ = socket.send(Message::Text(r#"{"type":"exit"}"#.into())).await;
+                                break;
+                            }
+                        },
+                        msg = socket.recv() => match msg {
+                            Some(Ok(Message::Binary(b))) => { if input.send(PtyInput::Data(b.to_vec())).is_err() { break; } }
+                            Some(Ok(Message::Text(t))) => {
+                                let ev = match pty_ctl(t.as_str()) {
+                                    PtyCtl::Resize { cols, rows } => PtyInput::Resize { cols, rows },
+                                    PtyCtl::Flow => { if let Some(f) = &flow { f.enable(); } continue; }
+                                    PtyCtl::Ack(n) => { if let Some(f) = &flow { f.enable(); f.ack(n); } continue; }
+                                    PtyCtl::Text => PtyInput::Data(t.as_bytes().to_vec()),
+                                };
+                                if input.send(ev).is_err() { break; }
+                            }
+                            Some(Ok(Message::Ping(p))) => { let _ = socket.send(Message::Pong(p)).await; }
+                            Some(Ok(_)) => {}
+                            Some(Err(_)) | None => break,
+                        },
                     }
-                    Ok(bytes) => {
-                        if socket.send(Message::Binary(bytes.into())).await.is_err() { break; }
-                    }
-                    Err(RecvError::Lagged(_)) => continue,
-                    Err(RecvError::Closed) => {
-                        let _ = socket.send(Message::Text(r#"{"type":"exit"}"#.into())).await;
-                        break;
-                    }
-                },
-                msg = socket.recv() => match msg {
-                    Some(Ok(Message::Binary(b))) => { if input.send(PtyInput::Data(b.to_vec())).is_err() { break; } }
-                    Some(Ok(Message::Text(t))) => {
-                        let ev = match pty_ctl(t.as_str()) {
-                            PtyCtl::Resize { cols, rows } => PtyInput::Resize { cols, rows },
-                            PtyCtl::Flow => { if let Some(f) = &flow { f.enable(); } continue; }
-                            PtyCtl::Ack(n) => { if let Some(f) = &flow { f.enable(); f.ack(n); } continue; }
-                            PtyCtl::Text => PtyInput::Data(t.as_bytes().to_vec()),
-                        };
-                        if input.send(ev).is_err() { break; }
-                    }
-                    Some(Ok(Message::Ping(p))) => { let _ = socket.send(Message::Pong(p)).await; }
-                    Some(Ok(_)) => {}
-                    Some(Err(_)) | None => break,
-                },
-            }
+                }
+            } => {},
         }
-        let _ = socket.send(Message::Close(None)).await;
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(1), socket.send(Message::Close(None))).await;
     }))
 }
 

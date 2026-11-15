@@ -11,6 +11,7 @@ export const SECTION_KEYWORDS: Record<string, string[]> = {
   notifications: ["Show notifications", "Show details", "Do Not Disturb", "Alerts", "Banners"],
   workspaces: ["Local workspaces", "New workspace", "Folders", "On this Mac"],
   engine: ["Browser engine", "WebKit", "Chromium", "CEF", "Engine packs", "Download engine"],
+  relay: ["Cloudflare", "DNS", "1.1.1.1", "Tunnel", "Remote access", "Pairing", "HTTP/3", "QUIC"],
   diagnostics: ["System Monitor", "Memory", "Processor", "CPU", "Disk space", "Logs"],
   running: ["Services", "Background tasks", "Keep running", "Stop"],
   about: ["Version", "Licence", "Third-party software", "Engine packs", "System components", "Updates"],

@@ -48,6 +48,7 @@ pub mod portal_gateway; // the org model gateway summary cached per org, lent to
 pub mod proactive; // AK18: proactive top-bar activities, the trigger engine
 pub mod protect;
 pub mod release;
+pub mod relay;
 pub mod retention;
 pub mod schedule;
 pub mod service;
@@ -206,8 +207,10 @@ impl HostBuilder {
         restrict_dir(&self.profile_dir);
         let store = Arc::new(Store::open_protected(&self.profile_dir.join("mini.db")).map_err(|e| anyhow::anyhow!(e.message))?);
         let keystore = self.os_keystore.take().unwrap_or_else(|| protect::keystore_from_env(&self.profile_dir.join("keys")));
-        let protection = Arc::new(protect::DataProtection::start(&store, &self.profile_dir, keystore));
+        let keystore: Arc<dyn mini_seal::OsKeyStore> = Arc::from(keystore);
+        let protection = Arc::new(protect::DataProtection::start(&store, &self.profile_dir, Box::new(relay::credentials::SharedStore(keystore.clone()))));
         protection.try_passphrase_file(&store);
+        let relay = Arc::new(relay::Relay::new(&self.profile_dir, &store, keystore)?);
         #[cfg(feature = "caps")]
         {
             // The vault follows the keyring: locked when it is, opened (and a version 1 vault migrated) when it opens.
@@ -271,6 +274,7 @@ impl HostBuilder {
             protection,
             profile: self.profile_dir.clone(),
             local_portal: local_portal::LocalPortal::new(&self.profile_dir),
+            relay,
             model_discovery_targets: self.model_discovery_targets,
             port: AtomicU16::new(0),
             dev: self.dev,
@@ -375,8 +379,11 @@ impl Host {
             .merge(proactive::router(state.clone()))
             .merge(bgwork::router(state.clone()))
             .merge(usage::router(state.clone()))
+            .merge(relay::router(state.clone()))
             .layer(axum::middleware::from_fn(metrics::track_http))
             .layer(cors);
+
+        state.relay.set_router(app.clone());
 
         let runtime_file = state.profile.join("runtime.json");
         if self.write_runtime {
@@ -384,6 +391,7 @@ impl Host {
         }
 
         let (stop_tx, mut stop_rx) = watch::channel(false);
+        relay::spawn(state.clone(), stop_rx.clone());
         // Housekeeping: expire requests, refresh portals.
         {
             let s = state.clone();
@@ -457,12 +465,15 @@ impl Host {
         let services = self.services.clone();
         let engines = self.engines.clone();
         let mcp_hub = state.mcp.clone();
+        let relay_state = state.clone();
         let server = axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).with_graceful_shutdown(async move {
             while !*stop_rx.borrow() {
                 if stop_rx.changed().await.is_err() {
                     break;
                 }
             }
+            relay_state.relay.stop(&relay_state).await;
+            relay_state.relay.release_router();
         });
         let rf = runtime_file.clone();
         let write_runtime = self.write_runtime;
