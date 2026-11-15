@@ -2,7 +2,7 @@ import { useEffect, useState } from "preact/hooks";
 import { Icon, IconButton, MenuItem, MenuSep, Popover, formatShortcut } from "@mini/kit";
 import { setMode, sidebarMode, sidebarSheet, sidebarCollapsed, sidebarHidden, layout, focused, soloPane, activeLabel, toggleAgentPanel, agentApp, connection, maxPanes, paletteOpen, islandEntries, islandOpen } from "../state/store";
 import { columns } from "../state/layout";
-import { PaneBandActions, PaneHeader } from "./Panes";
+import { PaneBandActions, PaneHeader, startSoloMove } from "./Panes";
 import { IslandCard, IslandView } from "./Island";
 import { IslandHost } from "./voice/IslandHost";
 import { takeover } from "./voice/hostState";
@@ -143,7 +143,7 @@ export function TopBand() {
     <header class="topband" onMouseDown={windowDrag} aria-label="Window" aria-hidden={covered ? "true" : undefined} {...({ inert: covered } as object)}>
       <IconButton icon="sidebar" label={sidebarMode.value === "full" ? "Hide sidebar" : "Show sidebar"} onClick={toggleSidebar} />
       {solo ? (
-        <div class="tb-title solo" aria-live="off"><PaneHeader item={solo} band /></div>
+        <div class="tb-title solo" aria-live="off"><PaneHeader item={solo} band onPointerDown={(e) => startSoloMove(e, solo)} /></div>
       ) : title && (
         <div class="tb-title" aria-live="off">
           <div class="a">{title}</div>

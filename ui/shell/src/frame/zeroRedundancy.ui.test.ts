@@ -40,6 +40,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => render(null, root)); root.remove();
   layout.value = emptyLayout(); titles.value = {}; apps.value = [];
+  delete (document as { elementsFromPoint?: unknown }).elementsFromPoint;
   vi.unstubAllGlobals(); vi.clearAllMocks();
 });
 
@@ -69,6 +70,44 @@ it("names a lone view once, in the band, and gives the band its controls", () =>
   const menu = document.querySelector('[role="menu"][aria-label="View options"]')!;
   expect(menu.textContent).toContain("Open beside");
   expect(menu.textContent).toContain("Close view");
+});
+
+it("keeps a lone view movable: its band breadcrumb is the drag handle its missing pane header was", () => {
+  const postMessage = vi.fn();
+  vi.stubGlobal("__MINI__", { desktop: true, platform: "macos" });
+  vi.stubGlobal("ipc", { postMessage });
+  // happy-dom has no hit testing: nothing is under the pointer unless a step says so.
+  let under: Element[] = [];
+  Object.defineProperty(document, "elementsFromPoint", { configurable: true, value: () => under });
+  show({ mode: 1, items: [term] });
+  const crumb = () => root.querySelector<HTMLElement>(".topband .tb-crumb")!;
+  const ptr = (type: string, x: number, y: number, target: EventTarget = crumb()) =>
+    act(() => { target.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, button: 0, pointerId: 1, clientX: x, clientY: y })); });
+
+  // A press on the breadcrumb is a move, not a window drag.
+  act(() => { crumb().dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 })); });
+  expect(postMessage).not.toHaveBeenCalled();
+
+  // Lift past the threshold: the pane follows the pointer and the drop zones appear; Escape puts it back.
+  ptr("pointerdown", 100, 20);
+  ptr("pointermove", 102, 21);
+  expect(pane("t1").classList.contains("lifting")).toBe(false);
+  ptr("pointermove", 160, 300);
+  expect(pane("t1").classList.contains("lifting")).toBe(true);
+  expect(root.querySelector('.panes [data-drop="dock"]')).not.toBeNull();
+  act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+  expect(pane("t1").classList.contains("lifting")).toBe(false);
+  expect(layout.value.items[0]!.slot).toBe("pane");
+
+  // Dropped on the dock zone, the view moves there (and is no longer the solo view named by the band).
+  ptr("pointerdown", 100, 20);
+  ptr("pointermove", 160, 300);
+  const zone = root.querySelector<HTMLElement>('.panes [data-drop="dock"]')!;
+  under = [zone];
+  ptr("pointermove", 170, 320);
+  ptr("pointerup", 170, 320);
+  expect(layout.value.items.find((i) => i.id === "t1")!.slot).toBe("dock");
+  expect(soloPane.value).toBeNull();
 });
 
 it("lays a lone view flush on the stage, and gives panes their corners back among others", () => {

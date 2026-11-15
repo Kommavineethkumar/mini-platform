@@ -354,21 +354,26 @@ export function Composer({ c, s, compact, placeholder, hero }: { c: Controller; 
   }, [pre?.n]);
   const convId = s.conv?.id;
   const followUp = c.followUpDefault();
-  // What Enter does while a run is going, and what Alt+Enter does instead.
-  const submit = (flip = false) => {
-    if (!text.trim() || s.failedSend) return;
+  const noModels = s.modelsLoaded && !s.models.length;
+  /** Every message leaves through here, typed or a starter chip, so each gets the same guards (a saved failed send
+   *  blocks new ones; no model, no send), the same steer/queue choice while a run is going, and Ensemble. Only the
+   *  typed text (`fromBox`) is cleared from the composer, and only if it is still what was sent: a starter never
+   *  touches an unsent draft. `flip` is Alt+Enter: steer instead of queue, or the other way round. */
+  const sendText = (value: string, { flip = false, fromBox = false }: { flip?: boolean; fromBox?: boolean } = {}) => {
+    if (!value.trim() || s.failedSend || noModels) return;
     const how = running ? (flip ? (followUp === "steer" ? "queue" : "steer") : followUp) : undefined;
-    const submitted = text;
     // A queued follow-up starts its own turn, so Ensemble applies; a message that steers the running turn stays plain.
     const ensemble = !!s.ensemble && how !== "steer";
-    void c.send(ensembleText(submitted, ensemble), how ? { how } : {}).then((sent) => {
-      if (!sent || ta.current?.value !== submitted) return;
-      setText("");
-      c.saveDraft(convId, "");
+    void c.send(ensembleText(value, ensemble), how ? { how } : {}).then((sent) => {
+      if (!sent) return;
       // Ensemble is for one message: the next one is an ordinary turn again unless the chip is pressed again.
       if (ensemble) c.setEnsemble?.(false);
+      if (!fromBox || ta.current?.value !== value) return;
+      setText("");
+      c.saveDraft(convId, "");
     });
   };
+  const submit = (flip = false) => sendText(text, { flip, fromBox: true });
   // The unsent text of a chat is kept (and thrown away with the chat).
   useEffect(() => {
     let live = true;
@@ -393,8 +398,15 @@ export function Composer({ c, s, compact, placeholder, hero }: { c: Controller; 
     ta.current?.focus();
   };
   const pick = (name: string) => fill(`/${name} `);
+  /** A hero chip's text to finish: in front of an unsent draft, never in place of it. What another chip left untouched
+   *  (a bare `/name `, or a starter's own words) is not a draft, so the new chip replaces it. */
+  const offer = (prefix: string) => {
+    const draft = text.trim();
+    const untouched = !draft || /^\/\S+$/.test(draft) || !!hero?.starters.some((st) => st.prompt.trim() === draft);
+    if (untouched) fill(prefix);
+    else if (!draft.startsWith(prefix.trim())) fill(`${prefix.trimEnd()} ${draft}`);
+  };
   const sources = c.attachSources();
-  const noModels = s.modelsLoaded && !s.models.length;
   // Images: pasted, dropped on the composer, or picked from disk. Other files are refused in words.
   const takeImages = (files: File[], label?: string) => { if (files.length) void c.attachImageFiles?.(files, label); };
   const box = useRef<HTMLDivElement>(null);
@@ -461,9 +473,9 @@ export function Composer({ c, s, compact, placeholder, hero }: { c: Controller; 
     const add = (slug: string, title: string | undefined, run: () => void) => {
       if (heroChips.length < HERO_CHIPS && !heroChips.some((x) => x.slug === slug)) heroChips.push({ slug, title, run });
     };
-    for (const sk of usable(s.skills ?? [])) add(sk.name, sk.description || undefined, () => pick(sk.name));
-    for (const st of hero.starters) add(st.slug, st.prompt.trim(), () => (st.prompt.endsWith(" ") ? fill(st.prompt) : void c.send(st.prompt)));
-    for (const cmd of slashMatches("/", [])) add(cmd.name, cmd.description, () => pick(cmd.name));
+    for (const sk of usable(s.skills ?? [])) add(sk.name, sk.description || undefined, () => offer(`/${sk.name} `));
+    for (const st of hero.starters) add(st.slug, st.prompt.trim(), () => (st.prompt.endsWith(" ") ? offer(st.prompt) : sendText(st.prompt)));
+    for (const cmd of slashMatches("/", [])) add(cmd.name, cmd.description, () => offer(`/${cmd.name} `));
   }
   return (
     <div class={`composer-wrap${hero ? " hero" : ""}`}>

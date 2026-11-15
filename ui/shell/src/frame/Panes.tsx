@@ -80,7 +80,9 @@ export function PaneHeader({ item, onPointerDown, compact, band }: { item: ViewI
   const rawSub = compact ? undefined : titles.value[item.id]?.subtitle;
   const sub = rawSub && rawSub !== t.app ? rawSub : undefined;
   return (
-    <div class={band ? "phead tb-crumb" : "phead"} onPointerDown={onPointerDown as any}>
+    // The band's breadcrumb is a move handle, not window chrome: `nodrag` keeps a press on it from dragging the window.
+    <div class={band ? "phead tb-crumb nodrag" : "phead"} onPointerDown={onPointerDown as any}
+      title={band && onPointerDown ? "Drag to move this view" : undefined} style={band && onPointerDown ? { cursor: "grab" } : undefined}>
       <span class="ico" aria-hidden="true">
         {item.appId === CORE ? <Icon name={t.icon} size={14} /> : <AppIcon src={api.iconUrl(item.appId)} size={14} fallback={t.icon} />}
       </span>
@@ -121,59 +123,66 @@ function parseDrop(key: string): { slot: "pane"; index: number } | { slot: "dock
   return null;
 }
 
+/** Drag a view by its handle (`head`): its pane header, or the band's breadcrumb while it is the only view on screen.
+ *  The pane (`el`) lifts and follows the pointer; a drop zone moves it, leaving the window pops it out, Escape cancels. */
+function startPaneMove(e: PointerEvent, item: ViewItem, el: HTMLElement | null | undefined) {
+  if (e.button !== 0 || (e.target as HTMLElement).closest("button,a,input,select")) return;
+  focusView(item.id);
+  const head = e.currentTarget as HTMLElement;
+  if (!el) return;
+  const sx = e.clientX, sy = e.clientY;
+  let active = false;
+  try { head.setPointerCapture(e.pointerId); } catch { /* synthetic events */ }
+  const tilt = reducedMotion() ? "" : " rotate(-2deg) scale(1.02)";
+  const move = (ev: PointerEvent) => {
+    const dx = ev.clientX - sx, dy = ev.clientY - sy;
+    if (!active) {
+      if (Math.hypot(dx, dy) < 5) return;
+      active = true;
+      dragging.value = item.id;
+      el.classList.add("lifting");
+    }
+    el.style.transform = `translate(${dx}px,${dy}px)${tilt}`;
+    const hit = document.elementsFromPoint(ev.clientX, ev.clientY).find((n) => (n as HTMLElement).dataset?.drop) as HTMLElement | undefined;
+    dropHover.value = hit?.dataset.drop ?? null;
+  };
+  const finish = (ev: PointerEvent | null, cancel: boolean) => {
+    head.removeEventListener("pointermove", move);
+    head.removeEventListener("pointerup", up);
+    head.removeEventListener("pointercancel", cancelled);
+    window.removeEventListener("keydown", key, true);
+    try { head.releasePointerCapture(e.pointerId); } catch { /* already released */ }
+    if (!active) return;
+    const target = cancel ? null : dropHover.value;
+    const outside = !cancel && ev && (ev.clientX <= 0 || ev.clientY <= 0 || ev.clientX >= window.innerWidth - 1 || ev.clientY >= window.innerHeight - 1);
+    const vis = el.getBoundingClientRect();
+    settleInfo = { id: item.id, x: vis.left, y: vis.top };
+    el.classList.remove("lifting");
+    el.style.transform = "";
+    dragging.value = null;
+    dropHover.value = null;
+    const drop = target ? parseDrop(target) : null;
+    if (drop) moveItem(item.id, drop);
+    else if (outside) popOut({ appId: item.appId, viewId: item.viewId, params: item.params });
+    requestAnimationFrame(() => requestAnimationFrame(() => runSettle(el, item.id)));
+  };
+  const up = (ev: PointerEvent) => finish(ev, false);
+  const cancelled = () => finish(null, true);
+  const key = (ev: KeyboardEvent) => { if (ev.key === "Escape") { ev.stopPropagation(); finish(null, true); } };
+  head.addEventListener("pointermove", move);
+  head.addEventListener("pointerup", up);
+  head.addEventListener("pointercancel", cancelled);
+  window.addEventListener("keydown", key, true);
+}
+
+/** The band breadcrumb's handle for the single view on screen: its pane has no header, so the move starts here. */
+export function startSoloMove(e: PointerEvent, item: ViewItem) {
+  startPaneMove(e, item, document.querySelector<HTMLElement>(`.panes [data-pane="${CSS.escape(item.id)}"]`));
+}
+
 export function Pane({ item, style, focusedPane, multi, bare }: { item: ViewItem; style: Record<string, string | number>; focusedPane: boolean; multi: boolean; /** The top band names this view, so the pane draws no header. */ bare?: boolean }) {
   const ref = useRef<HTMLElement>(null);
-
-  const onDown = (e: PointerEvent) => {
-    if (e.button !== 0 || (e.target as HTMLElement).closest("button,a,input,select")) return;
-    focusView(item.id);
-    const head = e.currentTarget as HTMLElement;
-    const el = ref.current;
-    if (!el) return;
-    const sx = e.clientX, sy = e.clientY;
-    let active = false;
-    try { head.setPointerCapture(e.pointerId); } catch { /* synthetic events */ }
-    const tilt = reducedMotion() ? "" : " rotate(-2deg) scale(1.02)";
-    const move = (ev: PointerEvent) => {
-      const dx = ev.clientX - sx, dy = ev.clientY - sy;
-      if (!active) {
-        if (Math.hypot(dx, dy) < 5) return;
-        active = true;
-        dragging.value = item.id;
-        el.classList.add("lifting");
-      }
-      el.style.transform = `translate(${dx}px,${dy}px)${tilt}`;
-      const hit = document.elementsFromPoint(ev.clientX, ev.clientY).find((n) => (n as HTMLElement).dataset?.drop) as HTMLElement | undefined;
-      dropHover.value = hit?.dataset.drop ?? null;
-    };
-    const finish = (ev: PointerEvent | null, cancel: boolean) => {
-      head.removeEventListener("pointermove", move);
-      head.removeEventListener("pointerup", up);
-      head.removeEventListener("pointercancel", cancelled);
-      window.removeEventListener("keydown", key, true);
-      try { head.releasePointerCapture(e.pointerId); } catch { /* already released */ }
-      if (!active) return;
-      const target = cancel ? null : dropHover.value;
-      const outside = !cancel && ev && (ev.clientX <= 0 || ev.clientY <= 0 || ev.clientX >= window.innerWidth - 1 || ev.clientY >= window.innerHeight - 1);
-      const vis = el.getBoundingClientRect();
-      settleInfo = { id: item.id, x: vis.left, y: vis.top };
-      el.classList.remove("lifting");
-      el.style.transform = "";
-      dragging.value = null;
-      dropHover.value = null;
-      const drop = target ? parseDrop(target) : null;
-      if (drop) moveItem(item.id, drop);
-      else if (outside) popOut({ appId: item.appId, viewId: item.viewId, params: item.params });
-      requestAnimationFrame(() => requestAnimationFrame(() => runSettle(el, item.id)));
-    };
-    const up = (ev: PointerEvent) => finish(ev, false);
-    const cancelled = () => finish(null, true);
-    const key = (ev: KeyboardEvent) => { if (ev.key === "Escape") { ev.stopPropagation(); finish(null, true); } };
-    head.addEventListener("pointermove", move);
-    head.addEventListener("pointerup", up);
-    head.addEventListener("pointercancel", cancelled);
-    window.addEventListener("keydown", key, true);
-  };
+  const onDown = (e: PointerEvent) => startPaneMove(e, item, ref.current);
 
   return (
     <section ref={ref} class="pane" data-pane={item.id} data-focus={focusedPane && multi ? "1" : undefined} data-bare={bare ? "" : undefined} style={style}
