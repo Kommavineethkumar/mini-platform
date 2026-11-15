@@ -947,6 +947,68 @@ async fn app_websocket_receives_runtime_progress_and_settings_engine_changes() {
     t.host.shutdown.shutdown();
 }
 
+/// Drive a page's frame stream like the Browser does: ack every frame, but `lag` of them behind. Returns every frame up to
+/// the point where the stream was quiet for `quiet`.
+async fn frames_until_quiet(t: &T, tok: &str, ev: &mut mpsc::UnboundedReceiver<Value>, id: &str, lag: usize, quiet: Duration) -> Vec<Value> {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let mut seen: Vec<Value> = Vec::new();
+    loop {
+        let left = quiet.min(deadline.saturating_duration_since(Instant::now()));
+        match tokio::time::timeout(left, ev.recv()).await {
+            Err(_) if Instant::now() < deadline => return seen,
+            Err(_) => panic!("the stream never went quiet: {:?}", seen.iter().map(|e| (e["seq"].as_u64(), e["mime"].as_str())).collect::<Vec<_>>()),
+            Ok(None) => panic!("event stream closed"),
+            Ok(Some(e)) if e["type"] == "webview.frame" && e["id"] == id => {
+                seen.push(e);
+                // Ack all but the newest `lag` frames; the Browser acks a frame once it has drawn it.
+                if seen.len() > lag {
+                    let acked = &seen[seen.len() - 1 - lag];
+                    t.wv(tok, "frameAck", json!({ "id": id, "seq": acked["seq"], "generation": acked["generation"] })).await;
+                }
+            }
+            Ok(Some(_)) => {}
+        }
+    }
+}
+
+/// The stream came to rest on a resting PNG after a few frames: at most one more round of it (Chrome can still be settling the
+/// page's first picture or the size of its own capture's), not the endless cycle of captures that its own frames used to
+/// start (a frame after the capture aborted the next one, or overdrew its PNG, and was followed by another capture).
+fn pngs_then_quiet(seen: &[Value]) -> bool {
+    seen.last().is_some_and(|e| e["mime"] == "image/png") && seen.iter().filter(|e| e["mime"] == "image/png").count() <= 2 && seen.len() <= 8
+}
+
+/// A page at rest ends up showing one sharp PNG, and stays quiet: Chrome's own frames of taking the picture (a screenshot
+/// makes it produce a transient frame and a copy of the page a moment later) neither stop the PNG from arriving nor
+/// overdraw it and start another round. Once with the app all caught up, and once with one frame always outstanding (the
+/// engine's ack window still has room for the PNG then).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_page_at_rest_gets_its_png_and_its_own_capture_does_not_undo_it() {
+    if !have_chrome() {
+        return;
+    }
+    let t = start().await;
+    t.install(pack_manifest(PACK_A, &"0".repeat(64), 1)).await;
+    t.install(app_manifest(BROWSER)).await;
+    let tok = t.app_token(BROWSER).await;
+    assert_eq!(t.set_engine(PACK_A).await.status, 200);
+    let mut ev = t.events(&tok).await;
+    for lag in [0usize, 1] {
+        let r = t.wv(&tok, "create", json!({ "url": t.page("/"), "bounds": {"x":0,"y":0,"w":400,"h":300}, "viewInstance": "v1" })).await;
+        assert_eq!(r.status, 200, "{}", r.body);
+        let id = r.body["id"].as_str().unwrap().to_string();
+        let seen = frames_until_quiet(&t, &tok, &mut ev, &id, lag, Duration::from_millis(1500)).await;
+        let shape: Vec<_> = seen.iter().map(|e| (e["seq"].as_u64().unwrap(), e["mime"].as_str().unwrap().to_owned())).collect();
+        assert!(pngs_then_quiet(&seen), "lag {lag}: the page settles on its PNG: {shape:?}");
+        // The page is settled now. A fresh stream of it (`show`) sends its picture, then the resting PNG, and then nothing.
+        assert_eq!(t.wv(&tok, "show", json!({ "id": id })).await.status, 200);
+        let seen = frames_until_quiet(&t, &tok, &mut ev, &id, lag, Duration::from_millis(1500)).await;
+        let shape: Vec<_> = seen.iter().map(|e| (e["seq"].as_u64().unwrap(), e["mime"].as_str().unwrap().to_owned())).collect();
+        assert!(pngs_then_quiet(&seen), "lag {lag}: the page settles on its PNG again: {shape:?}");
+        assert_eq!(t.wv(&tok, "close", json!({ "id": id })).await.status, 200);
+    }
+}
+
 #[derive(Default)]
 struct InspectorSystem(std::sync::Arc<Mutex<Vec<mini_contract::CapCall>>>);
 impl mini_contract::Capability for InspectorSystem {

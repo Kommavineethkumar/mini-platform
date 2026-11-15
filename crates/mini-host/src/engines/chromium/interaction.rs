@@ -38,12 +38,21 @@ impl Chromium {
     /// It is a frame like any other: it takes a sequence number and the app acks it. It must therefore respect the ack
     /// window ([`FRAME_WINDOW`]): a page whose stream is stalled because the app is behind on acks (Chrome is held back by
     /// the withheld acks) is not at rest, and an unsolicited frame would be one more the app has not asked for. It is
-    /// skipped then, and [`Chromium::frame_ack`] schedules it again once the app has caught up.
+    /// skipped then, and [`Chromium::frame_ack`] schedules it again once the app has caught up (whether or not Chrome was
+    /// held back: the ack window also fills with frames that were never held).
+    ///
+    /// One PNG per rest: once sent, the page is `rested` until a frame or a load says it changed. Taking the picture makes
+    /// Chrome produce frames of its own, which are held back during the capture ([`Shot`]) rather than taken for page
+    /// changes that would abort it, overdraw the PNG, and start the next capture.
     pub(super) fn resting_frame(self: &Arc<Self>, id: &str) {
         let mut tabs = self.tabs.lock().unwrap();
-        let Some(t) = tabs.get_mut(id).filter(|t| t.visible && !t.loading && t.streaming.is_some() && !t.restarting && t.seq - t.acked < FRAME_WINDOW) else { return };
+        let Some(t) = tabs.get_mut(id).filter(|t| t.visible && !t.loading && !t.rested && t.streaming.is_some() && !t.restarting && t.seq - t.acked < FRAME_WINDOW) else { return };
         if let Some(job) = t.resting.take() {
             job.abort();
+            // A capture cut short will not be answered: its window closes after the settle time, not the full budget.
+            if let Some(shot) = t.shot.as_mut() {
+                shot.settle();
+            }
         }
         let (generation, seq, navigation) = (t.generation, t.seq, t.auto.nav_started());
         let (me, id) = (Arc::downgrade(self), id.to_owned());
@@ -57,7 +66,15 @@ impl Chromium {
                 return;
             };
             let Ok(b) = me.browser_of(&t) else { return };
-            let Ok(r) = b.cdp.send("Page.captureScreenshot", json!({"format":"png", "optimizeForSpeed":true}), Some(&t.session)).await else { return };
+            if !me.open_shot(&id, generation) {
+                return;
+            }
+            let r = b.cdp.send("Page.captureScreenshot", json!({"format":"png", "optimizeForSpeed":true}), Some(&t.session)).await;
+            // Chrome's own frames of the capture trail its answer: the window stays open a little longer.
+            if let Some(shot) = me.tabs.lock().unwrap().get_mut(&id).and_then(|t| t.shot.as_mut()).filter(|s| s.generation == generation) {
+                shot.settle();
+            }
+            let Ok(r) = r else { return };
             let Some(data) = r["data"].as_str() else { return };
             let (width, height, scale) = frame_geometry(data, Some(t.width as f64), Some(t.height as f64), t.scale);
             let mut tabs = me.tabs.lock().unwrap();
@@ -74,6 +91,7 @@ impl Chromium {
                 return;
             };
             t.seq += 1;
+            t.rested = true;
             me.emit(
                 Event::new(
                     "webview.frame",
@@ -83,6 +101,61 @@ impl Chromium {
             );
         });
         t.resting = Some(job.abort_handle());
+    }
+
+    /// Open the capture window (see [`Shot`]) for a resting capture of stream `generation`; `false` when the stream is
+    /// gone. A task closes it once its time is up, and sends the frame held back meanwhile if the page changed.
+    fn open_shot(self: &Arc<Self>, id: &str, generation: u64) -> bool {
+        {
+            let mut tabs = self.tabs.lock().unwrap();
+            let Some(t) = tabs.get_mut(id).filter(|t| t.generation == generation && t.streaming.is_some() && !t.restarting) else { return false };
+            match t.shot.as_mut() {
+                // A capture right after another one's window: the window stays open for it too.
+                Some(shot) => shot.until = Instant::now() + SHOT_BUDGET,
+                None => t.shot = Some(Shot::new(generation, t.last_frame)),
+            }
+        }
+        let (me, id) = (Arc::downgrade(self), id.to_owned());
+        tokio::spawn(async move {
+            loop {
+                let Some(this) = me.upgrade() else { return };
+                let left = {
+                    let tabs = this.tabs.lock().unwrap();
+                    match tabs.get(&id).and_then(|t| t.shot.as_ref()).filter(|s| s.generation == generation) {
+                        None => return,
+                        Some(shot) => shot.until.checked_duration_since(Instant::now()),
+                    }
+                };
+                match left {
+                    // The deadline moves (a capture's answer brings it forward): look again every so often.
+                    Some(left) => {
+                        drop(this);
+                        tokio::time::sleep(left.min(Duration::from_millis(40))).await;
+                    }
+                    None => return this.close_shot(&id, generation),
+                }
+            }
+        });
+        true
+    }
+
+    /// The capture window is over: the frame held back during it goes to the app if the page changed meanwhile, as soon as
+    /// the app's ack window has room for it.
+    fn close_shot(self: &Arc<Self>, id: &str, generation: u64) {
+        let held = {
+            let mut tabs = self.tabs.lock().unwrap();
+            let Some(t) = tabs.get_mut(id).filter(|t| t.shot.as_ref().is_some_and(|s| s.generation == generation) && t.generation == generation) else { return };
+            match t.shot.take().and_then(Shot::finish) {
+                Some(frame) if t.seq - t.acked >= FRAME_WINDOW => {
+                    t.deferred = Some(frame);
+                    None
+                }
+                held => held,
+            }
+        };
+        if let Some(frame) = held {
+            self.screencast_frame(id, &frame, None);
+        }
     }
 
     /// Bind the page to view `instance`. `fence`: the caller's fencing token (the Browser passes its take's owner-record
@@ -138,9 +211,7 @@ impl Chromium {
             t.owner_gen += 1;
             if let Some(fence) = fence { t.adopt_fence = fence; }
             // A fresh stream with a fresh ack window (as `start_screencast(force)`), or none for a hidden page.
-            t.generation += 1;
-            t.acked = t.seq;
-            t.held_ack.clear();
+            t.new_stream();
             let size = t.visible.then(|| {
                 t.streaming = None;
                 t.restarting = true;

@@ -116,6 +116,14 @@ struct Tab {
     stream_started_at: Instant,
     stream_lock: Arc<tokio::sync::Mutex<()>>,
     resting: Option<tokio::task::AbortHandle>,
+    /// Fingerprint of the last JPEG frame sent to the app in this stream generation (`None`: none yet).
+    last_frame: Option<u64>,
+    /// The resting capture in flight or just done, see [`Shot`].
+    shot: Option<Shot>,
+    /// A frame held back during a capture that must go to the app, waiting for room in the ack window.
+    deferred: Option<Value>,
+    /// The page's resting PNG was sent and nothing has changed since (no frame, no load): it is at rest, and stays so.
+    rested: bool,
     cursor: String,
     muted: bool,
     audio: HashMap<(String,i64),bool>,
@@ -144,7 +152,72 @@ struct Tab {
     auto: Arc<PageAuto>,
 }
 
+/// A resting capture ([`Chromium::resting_frame`]) in flight, and its settle time after the answer.
+///
+/// `Page.captureScreenshot` makes Chrome produce screencast frames of its own a moment later (a transient one while it
+/// resizes for the capture, then the page again: measured ~25 ms and ~50 ms after the request on macOS). They carry no
+/// page change, but a frame counted as one aborts the capture and arms the next, so a page at rest would never get its
+/// picture (and one that did would be overdrawn by the blurry frame right after it). So while a capture is open, frames
+/// are acked to Chrome but not sent: only the newest is kept, and when the window closes it is sent after all if it
+/// differs from the last frame the app was sent ([`Shot::baseline`]), i.e. if the page really changed meanwhile.
+#[derive(Clone)]
+struct Shot {
+    generation: u64,
+    /// When the window closes: a capture's time budget while it is in flight, the settle time once it was answered.
+    until: Instant,
+    /// The last frame the app was sent when the capture began.
+    baseline: Option<u64>,
+    /// The newest frame that arrived meanwhile: its fingerprint and its `Page.screencastFrame` parameters.
+    latest: Option<(u64, Value)>,
+}
+
+/// How long a resting capture may take before frames of the page are no longer held back for it.
+const SHOT_BUDGET: Duration = Duration::from_millis(1500);
+/// How long after a capture's answer Chrome's own frames of it are still expected (they trail the answer by ~50 ms).
+const SHOT_SETTLE: Duration = Duration::from_millis(300);
+
+/// Identity of a frame's picture: Chrome encodes the same pixels the same way, so equal pictures hash equal.
+fn frame_fingerprint(params: &Value) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    params["data"].as_str().unwrap_or("").hash(&mut h);
+    h.finish()
+}
+
+impl Shot {
+    fn new(generation: u64, baseline: Option<u64>) -> Self {
+        Shot { generation, until: Instant::now() + SHOT_BUDGET, baseline, latest: None }
+    }
+
+    /// The window closes `SHOT_SETTLE` after now (never later than it would have).
+    fn settle(&mut self) {
+        self.until = self.until.min(Instant::now() + SHOT_SETTLE);
+    }
+
+    /// A frame arrives while the window is open: it is held back, only the newest is kept.
+    fn hold(&mut self, params: &Value) {
+        self.latest = Some((frame_fingerprint(params), params.clone()));
+    }
+
+    /// The window closes: the held frame to send after all, if the page changed since the baseline.
+    fn finish(self) -> Option<Value> {
+        self.latest.filter(|(f, _)| Some(*f) != self.baseline).map(|(_, p)| p)
+    }
+}
+
 impl Tab {
+    /// A new frame stream starts (a restart, a hide, an adoption): a fresh ack window, and nothing that belonged to the
+    /// old stream's frames carries over.
+    fn new_stream(&mut self) {
+        self.generation += 1;
+        self.acked = self.seq;
+        self.held_ack.clear();
+        self.last_frame = None;
+        self.shot = None;
+        self.deferred = None;
+        self.rested = false;
+    }
+
     fn check_instance(&self, instance: Option<&str>) -> MiniResult<()> {
         if instance.is_some_and(|i| !self.view_instance.is_empty() && i != self.view_instance) || (instance.is_none() && self.adopted) {
             return Err(MiniError::forbidden("That page belongs to another view instance."));
@@ -897,6 +970,10 @@ impl Chromium {
                 stream_started_at: Instant::now(),
                 stream_lock: Arc::new(tokio::sync::Mutex::new(())),
                 resting: None,
+                last_frame: None,
+                shot: None,
+                deferred: None,
+                rested: false,
                 cursor: String::new(),
                 muted: false,
                 audio: HashMap::new(),
@@ -1048,10 +1125,8 @@ impl Chromium {
                 return None;
             }
             t.streaming = None;
-            t.generation += 1;
+            t.new_stream();
             t.restarting = true;
-            t.acked = t.seq;
-            t.held_ack.clear();
             Some(t.clone())
         });
         let Some(t) = t else { return Ok(()) };
@@ -1094,9 +1169,7 @@ impl Chromium {
             t.check_owner(instance, gen)?;
             t.visible = visible;
             if !visible {
-                t.generation += 1;
-                t.acked = t.seq;
-                t.held_ack.clear();
+                t.new_stream();
                 if let Some(job) = t.resting.take() { job.abort(); }
                 t.streaming = None;
             }
@@ -1199,26 +1272,32 @@ impl Chromium {
     /// The app has drawn frame `seq`: let the engine send more.
     pub fn frame_ack(self: &Arc<Self>, id: &str, app: &str, seq: u64, generation: Option<u64>) -> MiniResult<()> {
         let (t, b) = self.owned(id, app)?;
-        let release = {
+        let (release, deferred, room_again) = {
             let mut tabs = self.tabs.lock().unwrap();
             let Some(tab) = tabs.get_mut(id) else { return Ok(()) };
             if generation.is_some_and(|g| g != tab.generation) { return Ok(()); }
+            let had_room = tab.seq - tab.acked < FRAME_WINDOW;
             if seq > tab.acked && seq <= tab.seq {
                 tab.acked = seq;
             }
             if tab.seq - tab.acked < FRAME_WINDOW {
-                std::mem::take(&mut tab.held_ack)
+                (std::mem::take(&mut tab.held_ack), tab.deferred.take(), !had_room)
             } else {
-                Vec::new()
+                (Vec::new(), None, false)
             }
         };
         let resumed = !release.is_empty();
         for sid in release {
             b.cdp.post("Page.screencastFrameAck", json!({ "sessionId": sid }), Some(&t.session));
         }
-        // While the app was behind, no resting frame was due (see [`Chromium::resting_frame`]): the page was stalled by
-        // flow control, not at rest. Now that it caught up, a page that stays still gets its resting frame after all.
-        if resumed {
+        if let Some(frame) = deferred {
+            // A change of the page that a resting capture held back and the window had no room for: it goes out now.
+            self.screencast_frame(id, &frame, None);
+        } else if resumed || room_again {
+            // While the app was behind, no resting frame was due (see [`Chromium::resting_frame`]): the page was stalled by
+            // flow control, not at rest. Now that it caught up, a page that stays still gets its resting frame after all.
+            // That holds whether or not Chrome was held back meanwhile (`resumed`): the window also fills with frames
+            // that were never held (the resting PNG, a frame held back during a capture), and one ack frees it again.
             self.resting_frame(id);
         }
         Ok(())
@@ -1283,6 +1362,74 @@ impl Chromium {
         }
     }
 
+    /// A frame of the page's screencast. `chrome`: where it came from (its engine and when it arrived), to be acked to
+    /// Chrome now or once the app catches up; `None` for a frame held back during a resting capture and sent later, which
+    /// was acked to Chrome when it arrived.
+    fn screencast_frame(self: &Arc<Self>, id: &str, p: &Value, chrome: Option<(&str, Store, Option<&str>, Instant)>) {
+        let frame_sid = p["sessionId"].clone();
+        enum Fate {
+            /// Not for the app: acked to Chrome and gone.
+            Drop,
+            /// Held back for the resting capture in flight.
+            Held,
+            Send { seq: u64, generation: u64, ack_now: bool, app: String, scale: f64 },
+        }
+        let fate = {
+            let mut tabs = self.tabs.lock().unwrap();
+            let Some(t) = tabs.get_mut(id) else { return };
+            if !t.visible || t.restarting || t.streaming.is_none() || chrome.is_some_and(|(.., at)| at <= t.stream_started_at) {
+                Fate::Drop
+            } else if let Some(shot) = t.shot.as_mut().filter(|_| chrome.is_some()) {
+                shot.hold(p);
+                Fate::Held
+            } else {
+                t.seq += 1;
+                t.last_frame = Some(frame_fingerprint(p));
+                // Newer than a frame still waiting for room in the window.
+                t.deferred = None;
+                t.rested = false;
+                // A frame already acked to Chrome (it was held back) does not wait for the app again.
+                let ack_now = chrome.is_none() || t.seq - t.acked < FRAME_WINDOW;
+                if !ack_now {
+                    t.held_ack.push(frame_sid.clone());
+                }
+                Fate::Send { seq: t.seq, generation: t.generation, ack_now, app: t.app_id.clone(), scale: t.scale }
+            }
+        };
+        let ack_now = match &fate {
+            Fate::Drop | Fate::Held => true,
+            Fate::Send { ack_now, .. } => *ack_now,
+        };
+        if let (true, Some((pack, store, session, _))) = (ack_now, chrome) {
+            if let Some(b) = self.browsers.lock().unwrap().get(&(pack.to_string(), store)) {
+                b.cdp.post("Page.screencastFrameAck", json!({ "sessionId": frame_sid }), session);
+            }
+        }
+        let Fate::Send { seq, generation, app, scale, .. } = fate else { return };
+        let m = &p["metadata"];
+        // `width`/`height` are the picture's own pixels and `scale` is pixels per CSS pixel, as the picture really is: a
+        // Retina Mac's browser can hand over a picture twice the size the emulated scale asked for (and Linux's, the
+        // same size), and the Browser sizes its canvas and maps the pointer from these numbers.
+        let (width, height, scale) = frame_geometry(p["data"].as_str().unwrap_or(""), m["deviceWidth"].as_f64(), m["deviceHeight"].as_f64(), scale);
+        let tabs = self.tabs.lock().unwrap();
+        if !tabs.get(id).is_some_and(|t| t.visible && t.generation == generation && t.seq == seq) {
+            return;
+        }
+        self.emit(
+            Event::new(
+                "webview.frame",
+                json!({
+                    "id": id, "seq": seq, "generation": generation, "mime": "image/jpeg", "data": p["data"],
+                    "width": width, "height": height, "scale": scale,
+                    "offsetTop": m["offsetTop"], "pageScale": m["pageScaleFactor"],
+                }),
+            )
+            .for_app(&app),
+        );
+        drop(tabs);
+        self.resting_frame(id);
+    }
+
     fn on_event(self: &Arc<Self>, pack: &str, store: Store, ev: CdpEvent) {
         if self.download_event(pack, store, &ev) { return; }
         if self.auto_event(pack, store, &ev) {
@@ -1297,49 +1444,7 @@ impl Chromium {
             }
             "Page.screencastFrame" => {
                 let Some((id, _)) = self.tab_by_session(pack, store, ev.session_id.as_deref()) else { return };
-                let frame_sid = p["sessionId"].clone();
-                let (seq, generation, ack_now, app, scale, visible) = {
-                    let mut tabs = self.tabs.lock().unwrap();
-                    let Some(t) = tabs.get_mut(&id) else { return };
-                    if !t.visible || t.restarting || t.streaming.is_none() || ev.received_at <= t.stream_started_at {
-                        (0, 0, true, String::new(), 1.0, false)
-                    } else {
-                        t.seq += 1;
-                        let ack_now = t.seq - t.acked < FRAME_WINDOW;
-                        if !ack_now {
-                            t.held_ack.push(frame_sid.clone());
-                        }
-                        (t.seq, t.generation, ack_now, t.app_id.clone(), t.scale, true)
-                    }
-                };
-                if ack_now {
-                    if let Some(b) = self.browsers.lock().unwrap().get(&(pack.to_string(), store)) {
-                        b.cdp.post("Page.screencastFrameAck", json!({ "sessionId": frame_sid }), ev.session_id.as_deref());
-                    }
-                }
-                if !visible {
-                    return;
-                }
-                let m = &p["metadata"];
-                // `width`/`height` are the picture's own pixels and `scale` is pixels per CSS pixel, as the picture really is: a
-                // Retina Mac's browser can hand over a picture twice the size the emulated scale asked for (and Linux's, the
-                // same size), and the Browser sizes its canvas and maps the pointer from these numbers.
-                let (width, height, scale) = frame_geometry(p["data"].as_str().unwrap_or(""), m["deviceWidth"].as_f64(), m["deviceHeight"].as_f64(), scale);
-                let tabs=self.tabs.lock().unwrap();
-                if !tabs.get(&id).is_some_and(|t| t.visible && t.generation==generation && t.seq==seq) { return; }
-                self.emit(
-                    Event::new(
-                        "webview.frame",
-                        json!({
-                            "id": id, "seq": seq, "generation": generation, "mime": "image/jpeg", "data": p["data"],
-                            "width": width, "height": height, "scale": scale,
-                            "offsetTop": m["offsetTop"], "pageScale": m["pageScaleFactor"],
-                        }),
-                    )
-                    .for_app(&app),
-                );
-                drop(tabs);
-                self.resting_frame(&id);
+                self.screencast_frame(&id, p, Some((pack, store, ev.session_id.as_deref(), ev.received_at)));
             }
             "Page.frameNavigated" => {
                 let Some((id, t)) = self.tab_by_session(pack, store, ev.session_id.as_deref()) else { return };
@@ -1354,6 +1459,7 @@ impl Chromium {
                     t.main_frame = f["id"].as_str().map(String::from);
                     if bfcache {
                         t.loading = false;
+                        t.rested = false;
                     }
                 });
                 self.navigation_event(&id, false);
@@ -1381,7 +1487,10 @@ impl Chromium {
                 if t.main_frame.as_deref().is_some_and(|f| Some(f) != p["frameId"].as_str()) {
                     return;
                 }
-                self.update(&id, |t| t.loading = true);
+                self.update(&id, |t| {
+                    t.loading = true;
+                    t.rested = false;
+                });
                 self.page_event(&t.app_id, &id, "loading", json!({ "url": t.url }));
             }
             "Page.loadEventFired" | "Page.frameStoppedLoading" => {
@@ -1876,6 +1985,48 @@ mod tests {
         // No readable picture: the metadata's numbers, as before.
         assert_eq!(frame_geometry("", Some(800.0), Some(500.0), 2.0), (json!(800.0), json!(500.0), 2.0));
         assert_eq!(frame_geometry(&tiny_jpeg(640, 480), None, None, 2.0), (json!(640), json!(480), 2.0));
+    }
+
+    fn frame(data: &str) -> Value {
+        json!({ "data": data, "sessionId": 1, "metadata": {} })
+    }
+
+    #[test]
+    fn frames_of_a_resting_capture_are_dropped_unless_the_page_changed() {
+        let (before, after) = (frame_fingerprint(&frame("page")), frame_fingerprint(&frame("page, changed")));
+        assert_ne!(before, after);
+        assert_eq!(frame_fingerprint(&frame("page")), before, "the same picture is the same frame");
+        // Nothing arrived during the capture.
+        assert!(Shot::new(1, Some(before)).finish().is_none());
+        // Chrome's own frames of the capture: a transient picture, then the page again as it was.
+        let mut shot = Shot::new(1, Some(before));
+        shot.hold(&frame("transient"));
+        shot.hold(&frame("page"));
+        assert!(shot.finish().is_none(), "the page is as the app last saw it");
+        // The page changed while it was captured: only the newest picture is kept, and it goes after the PNG.
+        let mut shot = Shot::new(1, Some(before));
+        shot.hold(&frame("transient"));
+        shot.hold(&frame("page, changed"));
+        assert_eq!(shot.finish().unwrap()["data"], "page, changed");
+        // Chrome left the page in its transient state (no frame restored it): that is what the page looks like now.
+        let mut shot = Shot::new(1, Some(before));
+        shot.hold(&frame("transient"));
+        assert_eq!(shot.finish().unwrap()["data"], "transient");
+        // The app has seen no picture of the page yet: whatever arrives is news to it.
+        let mut shot = Shot::new(1, None);
+        shot.hold(&frame("page"));
+        assert_eq!(shot.finish().unwrap()["data"], "page");
+    }
+
+    #[test]
+    fn a_capture_window_closes_early_once_the_capture_was_answered_never_later() {
+        let mut shot = Shot::new(1, None);
+        let budget = shot.until;
+        shot.settle();
+        assert!(shot.until < budget && shot.until <= Instant::now() + SHOT_SETTLE);
+        let settled = shot.until;
+        shot.settle();
+        assert!(shot.until <= settled, "settling again does not push the deadline back");
     }
 
     #[test]
