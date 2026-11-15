@@ -91,7 +91,7 @@ import json,sys
 d=json.load(sys.stdin); d=d.get('output',d)
 rows=d.get('webviews',d) if isinstance(d,dict) else d
 print(','.join(sorted(r['id'] for r in rows)))"; }
-npages() { pageids | python3 -c "import sys;s=sys.stdin.read().strip();print(len(s.split(',')) if s else 0)"; }
+npages() { local ids; ids=\$(pageids) || return 1; printf '%s\n' "\$ids" | python3 -c "import sys;s=sys.stdin.read().strip();print(len(s.split(',')) if s else 0)"; }
 gone() { for _ in \$(seq 1 20); do [ -z "\$(wins \$1)" ] && return; sleep 0.5; done; }
 wins() { xdotool search --onlyvisible --name "^\$1( |\$)" 2>/dev/null | head -1; }
 mainpage=\$(pageids)
@@ -126,9 +126,10 @@ echo "WIN browser=\$(wins Browser)" >> "$work/pop.log"
 # The page must now be one the pop-out made (a new id): the main window's own page is gone, whatever the count says.
 for _ in \$(seq 1 40); do now=\$(pageids); [ -n "\$now" ] && [ "\$now" != "\$mainpage" ] && break; sleep 0.5; done
 echo "PAGE main=\$mainpage" >> "$work/pop.log"
-echo "PAGE in the pop-out=\$now" >> "$work/pop.log"
 sleep 2
-echo "PAGES in the pop-out=\$(npages)" >> "$work/pop.log"
+now=\$(pageids)
+echo "PAGE in the pop-out=\$now" >> "$work/pop.log"
+echo "PAGES in the pop-out=\$(printf '%s\n' "\$now" | python3 -c "import sys;s=sys.stdin.read().strip();print(len(s.split(',')) if s else 0)")" >> "$work/pop.log"
 bw=\$(wins Browser); X=0 Y=0; eval \$(xdotool getwindowgeometry --shell \$bw 2>/dev/null)
 import -window root "$SHOTS/pop-3-page-in-popout.png"
 # Close the Browser's window (click its title bar, then Ctrl+W): its page goes, Notes' window stays.
