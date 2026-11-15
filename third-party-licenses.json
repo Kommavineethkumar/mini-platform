@@ -32,10 +32,10 @@
     ]
   },
   "summary": {
-    "components": 387,
+    "components": 415,
     "byEcosystem": {
-      "rust": 345,
-      "js": 38,
+      "rust": 372,
+      "js": 39,
       "native": 4
     },
     "byLicenceRelied": {
@@ -51,7 +51,7 @@
       "CDLA-Permissive-2.0": 1,
       "ISC": 2,
       "LicenseRef-PublicDomain-SQLite": 1,
-      "MIT": 343,
+      "MIT": 371,
       "MIT AND Unicode-3.0": 2,
       "MPL-2.0": 1,
       "OFL-1.1": 2,
@@ -64,11 +64,12 @@
       "(MIT OR Apache-2.0) AND Unicode-3.0": 2,
       "0BSD OR MIT OR Apache-2.0": 1,
       "Apache-2.0": 5,
+      "Apache-2.0 / MIT": 1,
       "Apache-2.0 AND ISC": 1,
       "Apache-2.0 AND MIT": 1,
       "Apache-2.0 OR BSL-1.0": 1,
-      "Apache-2.0 OR ISC OR MIT": 1,
-      "Apache-2.0 OR MIT": 36,
+      "Apache-2.0 OR ISC OR MIT": 2,
+      "Apache-2.0 OR MIT": 38,
       "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT": 2,
       "Apache-2.0/MIT": 3,
       "BSD-2-Clause OR Apache-2.0": 1,
@@ -78,12 +79,12 @@
       "CDLA-Permissive-2.0": 1,
       "ISC": 2,
       "LicenseRef-PublicDomain-SQLite": 1,
-      "MIT": 122,
+      "MIT": 130,
       "MIT AND BSD-3-Clause": 1,
-      "MIT OR Apache-2.0": 153,
-      "MIT OR Apache-2.0 OR Zlib": 2,
+      "MIT OR Apache-2.0": 167,
+      "MIT OR Apache-2.0 OR Zlib": 3,
       "MIT OR Zlib OR Apache-2.0": 2,
-      "MIT/Apache-2.0": 10,
+      "MIT/Apache-2.0": 11,
       "MPL-2.0": 1,
       "OFL-1.1": 2,
       "Unicode-3.0": 15,
@@ -1258,6 +1259,28 @@
     },
     {
       "kind": "rust",
+      "name": "critical-section",
+      "version": "1.2.0",
+      "declaredLicense": "MIT OR Apache-2.0",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/rust-embedded/critical-section",
+      "copyright": [
+        "Copyright (c) 2022 The critical-section authors"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
       "name": "crossbeam-channel",
       "version": "0.5.17",
       "declaredLicense": "MIT OR Apache-2.0",
@@ -1845,7 +1868,9 @@
         "MIT"
       ],
       "platforms": [
-        "linux"
+        "linux",
+        "macos",
+        "windows"
       ],
       "source": "crates.io",
       "repository": "https://github.com/smol-rs/fastrand",
@@ -1918,6 +1943,29 @@
     },
     {
       "kind": "rust",
+      "name": "filetime",
+      "version": "0.2.29",
+      "declaredLicense": "MIT/Apache-2.0",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/alexcrichton/filetime",
+      "homepage": "https://github.com/alexcrichton/filetime",
+      "copyright": [
+        "Copyright (c) 2014 Alex Crichton"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
       "name": "flate2",
       "version": "1.1.11",
       "declaredLicense": "MIT OR Apache-2.0",
@@ -1934,6 +1982,28 @@
       "homepage": "https://github.com/rust-lang/flate2-rs",
       "copyright": [
         "Copyright (c) 2014-2026 Alex Crichton"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
+      "name": "fnv",
+      "version": "1.0.7",
+      "declaredLicense": "Apache-2.0 / MIT",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/servo/rust-fnv",
+      "copyright": [
+        "Copyright (c) 2017 Contributors"
       ],
       "texts": [
         "56959050891f"
@@ -2025,6 +2095,30 @@
     },
     {
       "kind": "rust",
+      "name": "futures",
+      "version": "0.3.34",
+      "declaredLicense": "MIT OR Apache-2.0",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/rust-lang/futures-rs",
+      "homepage": "https://rust-lang.github.io/futures-rs",
+      "copyright": [
+        "Copyright (c) 2016 Alex Crichton",
+        "Copyright (c) 2017 The Tokio Authors"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
       "name": "futures-channel",
       "version": "0.3.34",
       "declaredLicense": "MIT OR Apache-2.0",
@@ -2032,7 +2126,9 @@
         "MIT"
       ],
       "platforms": [
-        "linux"
+        "linux",
+        "macos",
+        "windows"
       ],
       "source": "crates.io",
       "repository": "https://github.com/rust-lang/futures-rs",
@@ -2078,7 +2174,9 @@
         "MIT"
       ],
       "platforms": [
-        "linux"
+        "linux",
+        "macos",
+        "windows"
       ],
       "source": "crates.io",
       "repository": "https://github.com/rust-lang/futures-rs",
@@ -2100,7 +2198,9 @@
         "MIT"
       ],
       "platforms": [
-        "linux"
+        "linux",
+        "macos",
+        "windows"
       ],
       "source": "crates.io",
       "repository": "https://github.com/rust-lang/futures-rs",
@@ -2638,6 +2738,72 @@
     },
     {
       "kind": "rust",
+      "name": "h2",
+      "version": "0.4.20",
+      "declaredLicense": "MIT",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/hyperium/h2",
+      "copyright": [
+        "Copyright (c) 2017 h2 authors"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
+      "name": "h3",
+      "version": "0.0.8",
+      "declaredLicense": "MIT",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/hyperium/h3",
+      "copyright": [
+        "Copyright (c) 2020 h3 authors"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
+      "name": "h3-quinn",
+      "version": "0.0.10",
+      "declaredLicense": "MIT",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/hyperium/h3",
+      "copyright": [
+        "Copyright (c) 2020 h3 authors"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
       "name": "hashbrown",
       "version": "0.17.1",
       "declaredLicense": "MIT OR Apache-2.0",
@@ -2696,6 +2862,54 @@
       "copyright": [
         "Copyright (c) 2013-2014 The Rust Project Developers.",
         "Copyright (c) 2015-2020 The rust-hex Developers"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
+      "name": "hickory-net",
+      "version": "0.26.3",
+      "declaredLicense": "MIT OR Apache-2.0",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/hickory-dns/hickory-dns",
+      "homepage": "https://hickory-dns.org/",
+      "copyright": [
+        "Copyright (c) 2015 The Hickory DNS Developers",
+        "Copyright (c) 2017 Google LLC."
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
+      "name": "hickory-proto",
+      "version": "0.26.3",
+      "declaredLicense": "MIT OR Apache-2.0",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/hickory-dns/hickory-dns",
+      "homepage": "https://hickory-dns.org/",
+      "copyright": [
+        "Copyright (c) 2015 The Hickory DNS Developers",
+        "Copyright (c) 2017 Google LLC."
       ],
       "texts": [
         "56959050891f"
@@ -2893,6 +3107,29 @@
       "homepage": "https://hyper.rs",
       "copyright": [
         "Copyright (c) 2014-2026 Sean McArthur"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
+      "name": "hyper-rustls",
+      "version": "0.27.10",
+      "declaredLicense": "Apache-2.0 OR ISC OR MIT",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/rustls/hyper-rustls",
+      "homepage": "https://github.com/rustls/hyper-rustls",
+      "copyright": [
+        "Copyright (c) 2016 Joseph Birr-Pixton <jpixton@gmail.com>"
       ],
       "texts": [
         "56959050891f"
@@ -3182,6 +3419,28 @@
     },
     {
       "kind": "rust",
+      "name": "ipnet",
+      "version": "2.12.2",
+      "declaredLicense": "MIT OR Apache-2.0",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/krisprice/ipnet",
+      "copyright": [
+        "Copyright 2017 Juniper Networks, Inc."
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
       "name": "itoa",
       "version": "1.0.18",
       "declaredLicense": "MIT OR Apache-2.0",
@@ -3464,6 +3723,28 @@
       "repository": "https://github.com/rust-lang/log",
       "copyright": [
         "Copyright (c) 2014 The Rust Project Developers"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
+      "name": "lru-slab",
+      "version": "0.1.3",
+      "declaredLicense": "MIT OR Apache-2.0 OR Zlib",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/Ralith/lru-slab",
+      "copyright": [
+        "Copyright (c) 2024 The lru-slab Developers"
       ],
       "texts": [
         "56959050891f"
@@ -4546,6 +4827,26 @@
     },
     {
       "kind": "rust",
+      "name": "portable-atomic",
+      "version": "1.15.0",
+      "declaredLicense": "Apache-2.0 OR MIT",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/taiki-e/portable-atomic",
+      "copyright": [],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
       "name": "portable-pty",
       "version": "0.9.0",
       "declaredLicense": "MIT",
@@ -4651,6 +4952,72 @@
     },
     {
       "kind": "rust",
+      "name": "quinn",
+      "version": "0.11.12",
+      "declaredLicense": "MIT OR Apache-2.0",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/quinn-rs/quinn",
+      "copyright": [
+        "Copyright (c) 2018 The quinn Developers"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
+      "name": "quinn-proto",
+      "version": "0.11.19",
+      "declaredLicense": "MIT OR Apache-2.0",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/quinn-rs/quinn",
+      "copyright": [
+        "Copyright (c) 2018 The quinn Developers"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
+      "name": "quinn-udp",
+      "version": "0.5.16",
+      "declaredLicense": "MIT OR Apache-2.0",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/quinn-rs/quinn",
+      "copyright": [
+        "Copyright (c) 2018 The quinn Developers"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
       "name": "quote",
       "version": "1.0.47",
       "declaredLicense": "MIT OR Apache-2.0",
@@ -4671,6 +5038,31 @@
       "kind": "rust",
       "name": "rand",
       "version": "0.9.5",
+      "declaredLicense": "MIT OR Apache-2.0",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/rust-random/rand",
+      "homepage": "https://rust-random.github.io/book",
+      "copyright": [
+        "Copyright 2018 Developers of the Rand project",
+        "Copyright (c) 2014 The Rust Project Developers"
+      ],
+      "texts": [
+        "6c381a3de6f5",
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
+      "name": "rand",
+      "version": "0.10.3",
       "declaredLicense": "MIT OR Apache-2.0",
       "licenseRelied": [
         "MIT"
@@ -4768,6 +5160,31 @@
     },
     {
       "kind": "rust",
+      "name": "rand_pcg",
+      "version": "0.10.2",
+      "declaredLicense": "MIT OR Apache-2.0",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/rust-random/rngs",
+      "homepage": "https://rust-random.github.io/book",
+      "copyright": [
+        "Copyright (c) 2014-2017 Melissa O'Neill and PCG Project contributors",
+        "Copyright 2018 Developers of the Rand project"
+      ],
+      "texts": [
+        "6c381a3de6f5",
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
       "name": "raw-window-handle",
       "version": "0.6.2",
       "declaredLicense": "MIT OR Apache-2.0 OR Zlib",
@@ -4852,6 +5269,28 @@
       "repository": "https://github.com/udoprog/relative-path",
       "copyright": [
         "Copyright (c) 2014 The Rust Project Developers"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
+      "name": "reqwest",
+      "version": "0.12.28",
+      "declaredLicense": "MIT OR Apache-2.0",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/seanmonstar/reqwest",
+      "copyright": [
+        "Copyright (c) 2016-2025 Sean McArthur"
       ],
       "texts": [
         "56959050891f"
@@ -4981,6 +5420,26 @@
     },
     {
       "kind": "rust",
+      "name": "rustc-hash",
+      "version": "2.1.3",
+      "declaredLicense": "Apache-2.0 OR MIT",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/rust-lang/rustc-hash",
+      "copyright": [],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
       "name": "rustix",
       "version": "1.1.6",
       "declaredLicense": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
@@ -4988,7 +5447,8 @@
         "MIT"
       ],
       "platforms": [
-        "linux"
+        "linux",
+        "macos"
       ],
       "source": "crates.io",
       "repository": "https://github.com/bytecodealliance/rustix",
@@ -5776,6 +6236,29 @@
     },
     {
       "kind": "rust",
+      "name": "tar",
+      "version": "0.4.46",
+      "declaredLicense": "MIT OR Apache-2.0",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/composefs/tar-rs",
+      "homepage": "https://github.com/composefs/tar-rs",
+      "copyright": [
+        "Copyright (c) The tar-rs Project Contributors"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
       "name": "task-local",
       "version": "0.1.1",
       "declaredLicense": "MIT OR Apache-2.0",
@@ -5968,6 +6451,29 @@
     },
     {
       "kind": "rust",
+      "name": "tokio-rustls",
+      "version": "0.26.6",
+      "declaredLicense": "MIT OR Apache-2.0",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/rustls/tokio-rustls",
+      "homepage": "https://github.com/rustls/tokio-rustls",
+      "copyright": [
+        "Copyright (c) 2017 quininer kel"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
       "name": "tokio-tungstenite",
       "version": "0.29.0",
       "declaredLicense": "MIT",
@@ -5992,6 +6498,29 @@
     },
     {
       "kind": "rust",
+      "name": "tokio-util",
+      "version": "0.7.20",
+      "declaredLicense": "MIT",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/tokio-rs/tokio",
+      "homepage": "https://tokio.rs",
+      "copyright": [
+        "Copyright (c) Tokio Contributors"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
       "name": "tower",
       "version": "0.5.3",
       "declaredLicense": "MIT",
@@ -6008,6 +6537,29 @@
       "homepage": "https://github.com/tower-rs/tower",
       "copyright": [
         "Copyright (c) 2019 Tower Contributors"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
+      "name": "tower-http",
+      "version": "0.6.11",
+      "declaredLicense": "MIT",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/tower-rs/tower-http",
+      "homepage": "https://github.com/tower-rs/tower-http",
+      "copyright": [
+        "Copyright (c) 2019-2021 Tower Contributors"
       ],
       "texts": [
         "56959050891f"
@@ -6174,6 +6726,30 @@
       "texts": [
         "56959050891f",
         "73c0d3782b8d"
+      ]
+    },
+    {
+      "kind": "rust",
+      "name": "try-lock",
+      "version": "0.2.5",
+      "declaredLicense": "MIT",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/seanmonstar/try-lock",
+      "homepage": "https://github.com/seanmonstar/try-lock",
+      "copyright": [
+        "Copyright (c) 2018-2023 Sean McArthur",
+        "Copyright (c) 2016 Alex Crichton"
+      ],
+      "texts": [
+        "56959050891f"
       ]
     },
     {
@@ -6528,6 +7104,28 @@
       "copyright": [
         "Copyright (c) 2014 The Rust Project Developers",
         "Copyright (c) 2018 Ashley Mannix, Christopher Armstrong, Dylan DPC, Hunar Roop Kahlon"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
+      "name": "want",
+      "version": "0.3.2",
+      "declaredLicense": "MIT",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/seanmonstar/want",
+      "copyright": [
+        "Copyright (c) 2018-2019 Sean McArthur"
       ],
       "texts": [
         "56959050891f"
@@ -7109,6 +7707,27 @@
       "repository": "https://github.com/psychon/x11rb",
       "copyright": [
         "Copyright 2019 x11rb Contributers"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
+      "name": "xattr",
+      "version": "1.7.0",
+      "declaredLicense": "MIT OR Apache-2.0",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux",
+        "macos"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/Stebalien/xattr",
+      "copyright": [
+        "Copyright (c) 2015 Steven Allen"
       ],
       "texts": [
         "56959050891f"
@@ -8440,6 +9059,33 @@
       "homepage": "https://code.haverbeke.berlin/marijn/style-mod",
       "copyright": [
         "Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin> and others"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "js",
+      "name": "uqr",
+      "version": "0.1.3",
+      "declaredLicense": "MIT",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "usedBy": [
+        "ui/shell"
+      ],
+      "source": "npm",
+      "repository": "https://github.com/unjs/uqr",
+      "homepage": "https://github.com/unjs/uqr#readme",
+      "copyright": [
+        "Copyright (c) Project Nayuki",
+        "Copyright (c) 2023 Anthony Fu <https://github.com/antfu>"
       ],
       "texts": [
         "56959050891f"

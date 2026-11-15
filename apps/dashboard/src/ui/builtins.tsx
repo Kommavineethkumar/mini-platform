@@ -1,4 +1,5 @@
 // The Dashboard's own widgets. They draw from the same state as any other widget (`WState`), but their data is not WidgetData.
+import { mini } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Icon, Pill, Stat, ago } from "@mini/kit";
 import type { RequestsResult, ActivityRow, AppSummary } from "../client";
@@ -137,8 +138,18 @@ function Activity({ state }: { state: WState }) {
   );
 }
 
-export function openLink(store: Store, l: QuickLink) {
-  if (l.url) { try { const u = new URL(l.url); if (u.protocol === "http:" || u.protocol === "https:") window.open(u.href, "_blank", "noopener,noreferrer"); } catch { store.say("That link is not a valid web address."); } return; }
+export async function openLink(store: Store, l: QuickLink) {
+  if (l.url) {
+    let url: URL;
+    try { url = new URL(l.url); } catch { store.say("That link is not a valid web address."); return; }
+    if (url.protocol !== "http:" && url.protocol !== "https:") return;
+    try {
+      const result = await mini.intents.send({ intent: "open.url", data: { url: url.href } });
+      if (result.ok || result.status === "cancelled" || result.status === "pending" || result.status === "denied") return;
+    } catch { /* Standalone preview or a shell without intents: use the browser. */ }
+    window.open(url.href, "_blank", "noopener,noreferrer");
+    return;
+  }
   if (l.app) store.open({ app: l.app, view: l.view });
 }
 

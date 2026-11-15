@@ -15,12 +15,14 @@
     "@preact/signals": "^2.5.0",
     "@mini/kit": "workspace:*",
     "@mini/sdk": "workspace:*",
-    "@mini/types": "workspace:*"
+    "@mini/types": "workspace:*",
+    "uqr": "0.1.3"
   },
   "devDependencies": {
     "typescript": "5.9.3",
     "vite": "7.3.7",
     "@preact/preset-vite": "2.10.6",
-    "vitest": "3.2.7"
+    "vitest": "3.2.7",
+    "jsqr": "1.4.0"
   }
 }

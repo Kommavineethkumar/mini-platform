@@ -53,11 +53,12 @@ function label(raw: unknown, fallback: string): string {
 
 function attachmentOf(v: unknown): ContextAttachment | undefined {
   if (!isRecord(v)) return undefined;
-  const text = str(v.text);
+  const body = str(v.text), url = str(v.url);
+  const text = url ? `URL: ${url}${body ? `\n\n${body}` : ""}` : body;
   if (!text.trim()) return undefined;
   const kind = KINDS.includes(v.kind as ContextAttachment["kind"]) ? (v.kind as ContextAttachment["kind"]) : "text";
   const fallback = kind === "page" ? "This page" : kind === "terminal" ? "Terminal output" : kind === "file" ? "File" : "Context";
-  return { kind, label: label(v.label, fallback), text: text.slice(0, MAX_ATTACHMENT_TEXT) };
+  return { kind, label: label(str(v.title) || v.label, fallback), text: text.slice(0, MAX_ATTACHMENT_TEXT) };
 }
 
 /** `{url, title, text}` from the Browser as one page attachment. The URL leads the text so the model can cite it. */
@@ -87,10 +88,7 @@ function fromIntent(p: Record<string, unknown>): Record<string, unknown> {
   if (p.intent === "share.url") return { page: { url: str(d.url), title: str(d.title), text: str(d.excerpt) }, source: "intent" };
   if (p.intent === "share.text") return { attachments: [{ kind: "text", label: str(d.title) || "Shared text", text: str(d.text) }], source: "intent" };
   if (p.intent !== "ask.agent") return p;
-  const attachments = Array.isArray(d.attachments)
-    ? d.attachments.filter(isRecord).map((a) => ({ kind: a.kind, label: str(a.title) || str(a.label), text: str(a.text) || (str(a.url) ? `URL: ${str(a.url)}` : "") }))
-    : [];
-  return { prompt: str(d.prompt), attachments, source: "intent" };
+  return { prompt: str(d.prompt), attachments: d.attachments, source: "intent" };
 }
 
 /** Read the launch hand-off from view params (or a `view.params` command). Never throws. */

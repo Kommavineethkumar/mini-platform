@@ -9,6 +9,22 @@ describe("parseLaunch", () => {
     expect(l.attachments).toEqual([{ kind: "page", label: "Calm", text: "Title: Calm\nURL: https://a.example/post\n\nBody text." }]);
   });
 
+  it.each(["intent", "params"])("keeps the URL alongside page text from %s attachments", (delivery) => {
+    const data = { prompt: "Summarise", attachments: [{ kind: "page", title: "Article", url: "https://example.org/exact?ref=browser", text: "Selected passage" }] };
+    const l = parseLaunch(delivery === "intent" ? { intent: "ask.agent", data } : data);
+    expect(l.attachments).toEqual([{ kind: "page", label: "Article", text: "URL: https://example.org/exact?ref=browser\n\nSelected passage" }]);
+    expect(l.send).toBe(false);
+  });
+
+  it("keeps a page URL when only the URL is shared or the body is truncated", () => {
+    const parse = (text?: string) => parseLaunch({ intent: "ask.agent", data: { attachments: [{ kind: "page", url: "https://example.org/page", text }] } }).attachments[0];
+    expect(parse()?.text).toBe("URL: https://example.org/page");
+    const long = parse("x".repeat(MAX_ATTACHMENT_TEXT));
+    expect(long.text).toHaveLength(MAX_ATTACHMENT_TEXT);
+    expect(long.text).toContain("URL: https://example.org/page");
+    expect(long.text).toContain("xxx");
+  });
+
   it("reads the Terminal hand-off (SA8): prefill plus terminal attachments, not sent", () => {
     const l = parseLaunch({ prefill: "Why did this fail?", attachments: [{ kind: "terminal", label: "zsh · ~/proj", text: "$ make\nerror: x" }], source: "terminal" });
     expect(l).toMatchObject({ prefill: "Why did this fail?", send: false, source: "terminal" });

@@ -20,6 +20,7 @@
 mod appdev;
 mod datacmd;
 mod doctor;
+mod relay;
 mod shortcuts;
 
 use anyhow::{anyhow, bail, Context as _, Result};
@@ -32,6 +33,9 @@ use std::time::Duration;
 
 const USAGE: &str = "Usage:
   mini doctor [--json] [--egress] [--profile DIR]     inspect this profile and its network targets
+  mini relay status|start|stop|test|sessions [--json] [--profile DIR]
+  mini relay pair [--scope full|read-only] [--json] [--profile DIR]
+  mini relay revoke <id> [--json] [--profile DIR]    manage remote access through the local host
   mini open <url> | tabs | snapshot | click <ref> | text  browser shortcuts
   mini ask <prompt...> | chats | runs | activity | requests | skills  agent and host shortcuts
   mini repl [--profile DIR]                           interactive or scripted commands
@@ -121,6 +125,7 @@ fn run() -> Result<()> {
         }
         Value(cmd) => match cmd.string()?.as_str() {
             "doctor" => doctor::run(p),
+            "relay" => relay::run(p),
             "repl" => shortcuts::repl(p),
             name @ ("open" | "tabs" | "snapshot" | "click" | "text" | "ask" | "chats" | "runs" | "activity" | "requests" | "skills") => shortcuts::run(name, p),
             "serve" => serve(p),

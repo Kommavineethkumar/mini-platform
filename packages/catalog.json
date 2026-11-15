@@ -2,8 +2,8 @@
   {
     "packageId": "dev.mini.agent",
     "version": "1.4.2",
-    "sha256": "02007b02d225e7a9f3dd77f9da16e903f1a14b3691c48fc7e4ea1067a0585918",
-    "size": 309363,
+    "sha256": "cb1908a2971c3e758faba13873e800c88b132a059f5e4f0222215c99d00fa7d4",
+    "size": 309469,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
@@ -3800,8 +3800,8 @@
   {
     "packageId": "dev.mini.dashboard",
     "version": "1.2.0",
-    "sha256": "027fc27aa24cd949b27b1c2f52cbe0a8735d34348f5f15c35fb9ba7e90335003",
-    "size": 175913,
+    "sha256": "2be38d4366760808837e1babe7da7ea53364c3ea77702cd70a864a11269b5fbd",
+    "size": 175979,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
@@ -4124,8 +4124,8 @@
   {
     "packageId": "dev.mini.editor",
     "version": "1.0.0",
-    "sha256": "80b066f0412742a76256ee730b7571c82885c0b1e7cac88e840c2b139bde2b31",
-    "size": 374958,
+    "sha256": "eb2f2c3f659646e2003c1832f74748bea722a2a246813f93707816b20b3f8591",
+    "size": 375743,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
@@ -4281,6 +4281,11 @@
         }
       ],
       "intents": [
+        {
+          "intent": "share.text",
+          "title": "Edit as a draft",
+          "view": "main"
+        },
         {
           "intent": "open.url",
           "title": "Open in Editor",
@@ -6421,8 +6426,8 @@
   {
     "packageId": "dev.mini.recipes",
     "version": "1.3.1",
-    "sha256": "af585592701e5c7f60f64682715ebab79ac4ae9ea9609a493d61fd5d4ed65757",
-    "size": 152945,
+    "sha256": "e1ba428f8fed6d37b6fb9d881211325fbe1d2c92d5ab5a40a6156891a80b3b51",
+    "size": 153007,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",

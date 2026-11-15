@@ -13,6 +13,7 @@ import { statusView, wireStatus, type ShownStatus } from "../state/status";
 import { appCommand } from "./appCommand";
 import { TopbarActions } from "./TopbarActions";
 import { TopbarWidgets } from "./TopbarWidgets";
+import { RelayIndicator } from "./RelayIndicator";
 import { presenting, setPresenting } from "../state/audience";
 import { dnd, dndEnds, setDnd, wireProactive } from "../state/proactive";
 import { DND_DURATIONS } from "../state/proactiveModel";
@@ -161,6 +162,7 @@ export function TopBand() {
         </button>
       )}
       {!focusMode && <TopbarWidgets />}
+      <RelayIndicator />
       <StatusItems />
       <PresentingSwitch />
       <DndSwitch />

@@ -154,6 +154,11 @@
   ],
   "intents": [
     {
+      "intent": "share.text",
+      "title": "Edit as a draft",
+      "view": "main"
+    },
+    {
       "intent": "open.url",
       "title": "Open in Editor",
       "view": "main",

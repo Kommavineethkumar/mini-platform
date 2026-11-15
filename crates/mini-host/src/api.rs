@@ -664,7 +664,9 @@ async fn app_token(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBo
     }
     let instance = b.get("instance").and_then(|v| v.as_str()).map(|s| s.chars().take(100).collect::<String>());
     let surface = crate::surfaces::token_claim(&s, &app, &b)?;
-    let (token, expires_at) = s.mint_token(TokenKind::App, Some(&id), None, json!({ "instance": instance, "surface": surface }), Some(24 * 3600 * 1000))?;
+    let parent = crate::auth::live_token(&s, &c.token_hash)?;
+    let ttl = parent.expires_at.map(|expires| (expires - now_ms()).max(0)).unwrap_or(24 * 3600 * 1000).min(24 * 3600 * 1000);
+    let (token, expires_at) = s.mint_token(TokenKind::App, Some(&id), None, json!({ "instance": instance, "surface": surface, "parentToken": c.token_hash }), Some(ttl))?;
     ok(json!({ "token": token, "expiresAt": expires_at }))
 }
 
@@ -1264,6 +1266,9 @@ struct DecideBody {
 
 async fn decide_request(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(b): JsonBody<DecideBody>) -> ApiResult<Json<Value>> {
     c.need_shell()?;
+    if c.relay_session.is_some() && dispatch::get_request(&s, &id)?.kind == RequestKind::AgentConnect {
+        return Err(err(ErrorCode::Forbidden, "Authorize persistent agent access from the local Mini shell."));
+    }
     ok(to_value(&dispatch::decide_full(&s, &id, b.decision, b.limits, b.note, b.answer, "user")?))
 }
 
@@ -1374,6 +1379,7 @@ async fn cap_call(State(s): State<S>, c: Caller, Path((capability, op)): Path<(S
 async fn get_core_settings(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
     c.need_sc()?;
     let mut all = s.store.settings_all()?;
+    all.retain(|key, _| !key.starts_with("relay."));
     all.entry("agent.mode").or_insert(json!("ask"));
     all.entry("theme").or_insert(json!("system"));
     // Where Mini opens (D4): the person's choice, a fresh profile lands on the Dashboard when it is installed
@@ -1422,6 +1428,9 @@ pub fn start_page(s: &S, saved: Option<&str>) -> (String, bool) {
 async fn put_core_settings(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
     c.need_shell()?;
     let obj = b.as_object().ok_or_else(|| err(ErrorCode::InvalidInput, "Settings must be an object."))?;
+    if obj.keys().any(|key| key.starts_with("relay.")) {
+        return Err(err(ErrorCode::Forbidden, "Use the local Mini Relay management API for relay settings."));
+    }
     for (k, v) in obj {
         if k.is_empty() || k.len() > 100 || !k.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-')) {
             return Err(err(ErrorCode::InvalidInput, format!("Invalid setting key {k}.")));
@@ -1813,6 +1822,9 @@ fn agent_fields(b: &Value) -> Result<(String, String), ApiError> {
 
 async fn preauthorize_agent(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
     c.need_shell()?;
+    if c.relay_session.is_some() {
+        return Err(err(ErrorCode::Forbidden, "Authorize persistent agent access from the local Mini shell."));
+    }
     let (name, kind) = agent_fields(&b)?;
     let agent = ExternalAgent { id: new_id("ag"), name, kind, status: "active".into(), created_at: now_ms(), last_seen_at: None };
     s.store.agent_insert(&agent)?;
