@@ -4,13 +4,20 @@
 import type { Mini } from "@mini/sdk";
 import { BOT_LIMITS, isValidTimeZone } from "../core/bot-limits";
 import { clearBotState, readBotState } from "../core/bot-state";
-import { listDeadLetters, parseTriggerPayload, resetBotCircuit, triggerEventBlock, updateDeadLetterStatus } from "../core/bot-engine";
+import {
+  admitDeadLetterRetry, claimDeadLetterRetry, countLegacyDeadLetters, discardDeadLetter, getDeadLetter, importLegacyDeadLetters, listDeadLetters, listPendingTriggerIdempotency, parseTriggerPayload, reconcileDeadLetterRetry,
+  recoverTriggerIdempotency, releaseDeadLetterRetry, resetBotCircuit, settleRetryingDeadLetter, triggerEventBlock,
+  type IdempotencyEntry, type IdempotencyRecovery, type LegacyDeadLetterImport,
+} from "../core/bot-engine";
 import { errMessage, type TurnResult } from "../core/loop";
 import { type AgentStore, K, convSummary, titleFrom } from "../core/store";
 import type { BotHandoffRule, BotTrigger, Conversation, DeadLetterEntry, KvStore, Recipe, Run, RunOptions } from "../core/types";
-import { DEFAULT_CHECKIN_PROMPT, LOCK_QUIET_MS, botExtras, lockAt, routinesFor, scheduleSuggestion, type BotConfig, type BotExtrasInput, type BotStatus } from "./bot";
+import { DEFAULT_CHECKIN_PROMPT, LOCK_QUIET_MS, MAX_SHOWN_RECONCILE, botExtras, lockAt, routinesFor, scheduleSuggestion, type BotConfig, type BotExtrasInput, type BotStatus } from "./bot";
 import { toast } from "./common";
 import type { RoutinesState, SavedRecipe, UiState } from "./uiState";
+
+/** The person's words a release may need (see `AgentStore.recoverBotLock`). */
+export type RecoverBotOptions = { holderStopped?: boolean; resolvedRequests?: readonly string[]; reconciled?: boolean };
 
 type BotExtras = BotExtrasInput;
 const V2_KEYS = ["persona", "fallbackModel", "thinking", "maxSteps", "tokenBudget", "maxRunsPerHour", "circuitThreshold", "skills", "triggers", "handoffs"] as const satisfies readonly (keyof BotConfig)[];
@@ -142,8 +149,13 @@ export class BotActions {
 
   async botLock(id: string) { return this.h.kv.get(K.lock(id)); }
 
-  async recoverBot(id: string, observed: unknown) {
-    const ok = await this.h.store.recoverBotLock(id, observed);
+  /**
+   * Release a stuck claim (see `AgentStore.recoverBotLock`). A claim its holder sealed is released on the person's check;
+   * one it never sealed only with `holderStopped`, the person's word that what held it has stopped. Approval requests
+   * the run left pending need each id in `resolvedRequests`; follow-up writes Mini cannot finish need `reconciled`.
+   */
+  async recoverBot(id: string, observed: unknown, o: RecoverBotOptions = {}) {
+    const ok = await this.h.store.recoverBotLock(id, observed, o);
     await this.refreshBotStatus(id);
     if (ok) this.h.announce();
     return ok;
@@ -167,12 +179,17 @@ export class BotActions {
   async refreshBotStatus(id: string | undefined = this.h.state.conv?.id): Promise<BotStatus | undefined> {
     const { h } = this;
     if (!id || h.state.conv?.id !== id || !h.state.conv.bot) return undefined;
-    const [locked, deletion] = await Promise.all([this.botLock(id).catch(() => undefined), this.botDeletion(id).catch(() => undefined)]);
+    const [locked, deletion, log] = await Promise.all([
+      this.botLock(id).catch(() => undefined),
+      this.botDeletion(id).catch(() => undefined),
+      h.store.listBotReconcile(id).catch(() => []),
+    ]);
     if (h.state.conv?.id !== id) return undefined;
-    const status: BotStatus = { convId: id, ...(locked ? { locked } : {}), ...(deletion ? { deletion } : {}), checkedAt: Date.now() };
+    const reconcileLog = log.slice(0, MAX_SHOWN_RECONCILE);
+    const status: BotStatus = { convId: id, ...(locked ? { locked } : {}), ...(deletion ? { deletion } : {}), ...(reconcileLog.length ? { reconcileLog } : {}), checkedAt: Date.now() };
     const prev = h.state.botStatus;
     // While a lock is held its age decides whether the banner shows, so a look that finds the same lock still re-renders.
-    const same = prev?.convId === id && JSON.stringify(prev.locked) === JSON.stringify(status.locked) && JSON.stringify(prev.deletion) === JSON.stringify(status.deletion);
+    const same = prev?.convId === id && JSON.stringify(prev.locked) === JSON.stringify(status.locked) && JSON.stringify(prev.deletion) === JSON.stringify(status.deletion) && JSON.stringify(prev.reconcileLog) === JSON.stringify(status.reconcileLog);
     if (!same || locked) h.set({ botStatus: status });
     // A lock that is still young may be a settings change or a run starting elsewhere: look once more when it would show.
     this.forgetRecheck();
@@ -415,41 +432,122 @@ export class BotActions {
     h.announce();
   }
 
-  /** Failed bot runs kept for a retry, newest first: one bot's, or every bot's. */
+  /**
+   * Failed bot runs kept for a retry, newest first: one bot's, or every bot's. With them, how many an older version kept
+   * across the whole workspace (`countLegacyDeadLetters`): the listing is capped and per bot, so whether there is anything
+   * to import is asked on its own, never read off the listing. A count that cannot be read keeps the import offered.
+   */
   async loadDeadLetters(convId?: string): Promise<void> {
     this.deadLetterScope = convId;
-    const list = await listDeadLetters(this.h.kv, { ...(convId ? { conversationId: convId } : {}), limit: 200 }).catch((): DeadLetterEntry[] => []);
-    if (this.deadLetterScope === convId) this.h.set({ deadLetters: list });
+    const [list, legacy] = await Promise.all([
+      listDeadLetters(this.h.kv, { ...(convId ? { conversationId: convId } : {}), limit: 200 }).catch((): DeadLetterEntry[] => []),
+      countLegacyDeadLetters(this.h.kv).catch(() => this.h.state.legacyDeadLetters ?? 0),
+    ]);
+    if (this.deadLetterScope === convId) this.h.set({ deadLetters: list, legacyDeadLetters: legacy });
   }
 
-  /** Send a failed bot run's message to its bot again. It is resolved when the run ends well, and waits again when not. */
+  /**
+   * Move every dead letter an older version kept (the whole workspace's, not only one bot's) into this version's store
+   * (`importLegacyDeadLetters`). Only on the person's word that every older version has stopped (`oldWritersStopped`):
+   * an older writer still running may retry or change its copy afterwards, so Mini refuses without it and writes nothing.
+   */
+  async importLegacyDeadLetters(oldWritersStopped: boolean): Promise<LegacyDeadLetterImport> {
+    try {
+      return await importLegacyDeadLetters(this.h.kv, { oldWritersStopped });
+    } finally {
+      await this.loadDeadLetters(this.deadLetterScope);
+    }
+  }
+
+  /** A bot's trigger idempotency keys still pending (firings running or held, and orphans to recover), oldest first. */
+  async listHeldKeys(convId: string): Promise<IdempotencyEntry[]> {
+    return (await listPendingTriggerIdempotency(this.h.kv, convId, Date.now())).map(({ result: _r, settledAt: _s, ...k }) => k);
+  }
+
+  /**
+   * Recover one pending key whose firing looks orphaned (`recoverTriggerIdempotency`): without a `decision` Mini settles
+   * only what it can prove (revoked before a run, or settled to the dead letter it was held as); an unknown outcome
+   * needs the person's `decision`: `ran` keeps it as fired, `rerun` gives it back so a repeat of the event may run.
+   */
+  async recoverHeldKey(convId: string, key: string, decision?: "ran" | "rerun"): Promise<IdempotencyRecovery> {
+    try {
+      return await recoverTriggerIdempotency(this.h.kv, convId, key, Date.now(), decision ? { decision } : {});
+    } finally {
+      // A key settled to its held dead letter (or a decision that fenced one) changes what the queue shows.
+      await this.loadDeadLetters(this.deadLetterScope);
+    }
+  }
+
+  /**
+   * Send a failed bot run's message to its bot again, once: the entry is claimed for this retry atomically (another view
+   * or worker retrying it at the same time is refused), fenced to the run under the bot's claim, and settled only while
+   * this retry still owns it (a discard meanwhile stands). Resolved only when the run ended well; a stopped or failed
+   * run waits again; a run whose outcome is unknown stays `retrying` for the person to reconcile.
+   */
   async retryDeadLetter(id: string): Promise<void> {
     const { h } = this;
-    const entry = (await listDeadLetters(h.kv, { limit: 200 })).find((e) => e.id === id);
+    const entry = await getDeadLetter(h.kv, id);
     if (!entry) throw new Error("That failed run is no longer kept.");
+    if (entry.legacy) throw new Error("An older version of the agent still owns that failed run. Stop every older version, then import its dead letters before retrying it.");
     if (entry.status !== "pending") throw new Error(entry.status === "retrying" ? "That run is already being retried." : `That failed run is ${entry.status}; there is nothing to retry.`);
     if (h.state.sessions[entry.conversationId]?.running) throw new Error("Wait for the bot to finish its run first.");
-    await updateDeadLetterStatus(h.kv, id, { status: "retrying" });
+    const claim = await claimDeadLetterRetry(h.kv, id, Date.now());
+    if (!claim.ok) throw new Error(claim.reason === "retrying" ? "That run is already being retried." : claim.reason === "not_found" ? "That failed run is no longer kept." : `That failed run is ${claim.reason}; there is nothing to retry.`);
+    const { attemptId } = claim;
     await this.loadDeadLetters(this.deadLetterScope);
-    let run: Run | undefined;
+    let admitted = false;
+    const admission: NonNullable<RunOptions["admission"]> = {
+      record: { deadLetterRetry: { deadLetterId: id, attemptId } },
+      admit: async (runId) => {
+        await admitDeadLetterRetry(h.kv, id, attemptId, runId);
+        admitted = true;
+      },
+    };
+    let result: TurnResult | undefined;
     let failure: unknown;
     try {
-      run = (await h.runBotTurn(entry.conversationId, entry.prompt, { triggerSource: `deadletter:${entry.id}` })).run;
+      result = await h.runBotTurn(entry.conversationId, entry.prompt, { triggerSource: `deadletter:${entry.id}`, admission });
     } catch (e) {
       failure = e;
     }
-    const ok = !failure && run?.status === "done";
-    await updateDeadLetterStatus(h.kv, id, ok
-      ? { status: "resolved", attempts: entry.attempts + 1, lastRunId: run!.id }
-      : { status: "pending", attempts: entry.attempts + 1, error: (failure ? errMessage(failure) : run?.error ?? `The run ended as ${run?.status ?? "failed"}.`).slice(0, 2000), failedAt: Date.now(), ...(run ? { lastRunId: run.id } : {}) });
-    await this.loadDeadLetters(this.deadLetterScope);
-    h.announce();
+    try {
+      if (!admitted) {
+        // Never reached a run (the bot was busy, or the entry was discarded meanwhile): given back untouched if still ours.
+        await releaseDeadLetterRetry(h.kv, id, attemptId);
+      } else {
+        const run = result?.run;
+        const unknown = result?.botOutcomeUnknown === true || (failure as { botAmbiguous?: boolean } | undefined)?.botAmbiguous === true;
+        const reason = failure ? errMessage(failure) : run?.status === "stopped" ? "The retry was stopped before it finished." : run?.error ?? `The run ended as ${run?.status ?? "failed"}.`;
+        const runInfo = run ? { lastRunId: run.id } : {};
+        await settleRetryingDeadLetter(h.kv, id, unknown
+          ? { attempts: entry.attempts + 1, ...runInfo, outcomeUnknown: { at: Date.now(), ...(run ? { runId: run.id } : {}), error: reason.slice(0, 2000) } }
+          : !failure && run?.status === "done"
+            ? { status: "resolved", attempts: entry.attempts + 1, ...runInfo }
+            : { status: "pending", attempts: entry.attempts + 1, error: reason.slice(0, 2000), failedAt: Date.now(), ...runInfo }, attemptId);
+      }
+    } finally {
+      await this.loadDeadLetters(this.deadLetterScope);
+      h.announce();
+    }
     if (failure) throw failure;
   }
 
   async discardDeadLetter(id: string): Promise<void> {
-    await updateDeadLetterStatus(this.h.kv, id, { status: "discarded" });
+    await discardDeadLetter(this.h.kv, id);
     await this.loadDeadLetters(this.deadLetterScope);
+  }
+
+  /**
+   * Recover a dead letter stuck `retrying` (`reconcileDeadLetterRetry`): one whose retry never reached a run goes back to
+   * waiting; one whose run's outcome is unknown needs the person's `decision`. Resolves what happened, for the view to say.
+   */
+  async reconcileDeadLetter(id: string, decision?: "resolved" | "pending" | "discarded"): Promise<"released" | "unknown" | "decided"> {
+    const r = await reconcileDeadLetterRetry(this.h.kv, id, Date.now(), decision ? { decision } : {});
+    await this.loadDeadLetters(this.deadLetterScope);
+    if (r.status === "held") throw new Error("That retry may still be starting, or its run still holds the bot. Wait, or recover the bot first.");
+    if (r.status === "not_found") throw new Error("That failed run is no longer kept.");
+    if (r.status === "not_retrying") throw new Error("That failed run is not being retried.");
+    return r.status;
   }
 
   // ---------------------------------------------------------------- Save as recipe

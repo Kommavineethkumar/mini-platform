@@ -155,21 +155,92 @@ describe("Bot Studio: settings and recovery", () => {
     data.set(`conv-lock:${id}`, { id: "run_other", at: Date.now() });
     await act(async () => { await c.refreshBotStatus(id); });
     expect(root.querySelector(".bot-recovery")).toBeNull();
-    // one an earlier run never released is shown in plain words
+    // one an earlier run never released is shown in plain words, saying honestly that Mini can't tell if it stopped
     data.set(`conv-lock:${id}`, { id: "run_crashed", at: Date.now() - LOCK_QUIET_MS - 1000 });
     await act(async () => { await c.refreshBotStatus(id); });
     const banner = root.querySelector<HTMLElement>(".bot-recovery")!;
     expect(banner.textContent).toContain("Scout is still marked as busy");
+    expect(banner.textContent).toContain("can't tell whether it is still working");
     expect(banner.textContent).not.toMatch(/claim|lock|outbox/i);
     const release = btn("Release hold")!;
     expect(release.disabled).toBe(true);
     const check = banner.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
-    expect(check.closest("label")!.textContent).toContain("I checked what this bot already changed");
+    expect(check.closest("label")!.textContent).toContain("I know what held Scout has stopped");
     await act(() => { check.click(); });
     expect(btn("Release hold")!.disabled).toBe(false);
+    // The person's check is their word that the holder stopped: the release goes through on it.
     await act(async () => { btn("Release hold")!.click(); await new Promise((r) => setTimeout(r, 20)); });
     expect(data.has(`conv-lock:${id}`)).toBe(false);
     expect(root.querySelector(".bot-recovery")!.textContent).toContain("Hold released. Scout is ready.");
+    // A hold its run sealed (it stopped writing, but did not end cleanly) asks only for a check of what it changed.
+    data.set(`conv-lock:${id}`, { id: "run_failed", at: Date.now() - LOCK_QUIET_MS - 1000, sealed: { at: Date.now(), reason: "run_unfinished" } });
+    await act(async () => { await c.refreshBotStatus(id); });
+    const sealedBanner = root.querySelector<HTMLElement>(".bot-recovery")!;
+    expect(sealedBanner.textContent).toContain("Scout is waiting for a check");
+    expect(sealedBanner.textContent).not.toMatch(/claim|lock|outbox/i);
+    const sealedCheck = sealedBanner.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    expect(sealedCheck.closest("label")!.textContent).toContain("I checked what this bot already changed");
+    await act(() => { sealedCheck.click(); });
+    await act(async () => { btn("Release hold")!.click(); await new Promise((r) => setTimeout(r, 20)); });
+    expect(data.has(`conv-lock:${id}`)).toBe(false);
+    expect(root.querySelector(".bot-recovery")!.textContent).toContain("Hold released. Scout is ready.");
+  });
+
+  it("a hold with approval requests left open names each request id and is released only once every one is confirmed", async () => {
+    const { c, data } = await setup();
+    await act(async () => { await c.createBot("Scout"); });
+    await show(c);
+    const id = c.state.conv!.id;
+    data.set(`conv-lock:${id}`, { id: "run_stopped", at: Date.now() - LOCK_QUIET_MS - 1000, unresolvedRequests: ["req_1", "req_2"] });
+    await act(async () => { await c.refreshBotStatus(id); });
+    const banner = root.querySelector<HTMLElement>(".bot-recovery")!;
+    const group = banner.querySelector<HTMLElement>('[aria-label="Approval requests still open on the host"]')!;
+    expect([...group.querySelectorAll("code")].map((x) => x.textContent)).toEqual(["req_1", "req_2"]);
+    expect(group.textContent).toContain("may still approve them");
+    const boxes = () => [...banner.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
+    // The holder check alone is not enough, nor is one of the two requests.
+    await act(() => { boxes()[0]!.click(); });
+    expect(btn("Release hold")!.disabled).toBe(true);
+    await act(() => { boxes().find((b) => b.closest("label")!.textContent!.includes("req_1"))!.click(); });
+    expect(btn("Release hold")!.disabled).toBe(true);
+    await act(() => { boxes().find((b) => b.closest("label")!.textContent!.includes("req_2"))!.click(); });
+    expect(btn("Release hold")!.disabled).toBe(false);
+    await act(async () => { btn("Release hold")!.click(); await new Promise((r) => setTimeout(r, 20)); });
+    expect(data.has(`conv-lock:${id}`)).toBe(false);
+  });
+
+  it("a hold with follow-ups left undone says what releasing saves, needs a hand check when Mini can't, and lists settled ones after", async () => {
+    const { c, data } = await setup();
+    await act(async () => { await c.createBot("Scout"); });
+    await show(c);
+    const id = c.state.conv!.id;
+    const sealed = { at: Date.now(), reason: "follow_up_failed" };
+    const repairable = { at: 4, reason: "follow_up_failed", error: "dlq write failed", runId: "run_a", followUp: { kind: "trigger", idempotencyKey: "k1" }, repair: { deadLetters: [{ id: "dlq_1", conversationId: id, source: "trigger:t1", prompt: "p", error: "down", failedAt: 3, attempts: 1, status: "pending" }], idempotency: { key: "k1", at: 2, result: { fired: true, conversationId: id } } } };
+    data.set(`conv-lock:${id}`, { id: "run_a", at: Date.now() - LOCK_QUIET_MS - 1000, sealed, reconcile: repairable });
+    await act(async () => { await c.refreshBotStatus(id); });
+    let part = root.querySelector<HTMLElement>('[aria-label="Follow-up writes left undone"]')!;
+    expect(part.textContent).toContain("dead letter dlq_1");
+    expect(part.textContent).toContain('event key "k1"');
+    expect(part.textContent).toContain("Releasing saves them first");
+    await act(() => { root.querySelector<HTMLInputElement>('.bot-recovery input[type="checkbox"]')!.click(); });
+    await act(async () => { btn("Release hold")!.click(); await new Promise((r) => setTimeout(r, 20)); });
+    expect(data.has(`conv-lock:${id}`)).toBe(false);
+    expect((data.get("bot-dlq:v2") as { id: string }[]).map((e) => e.id)).toEqual(["dlq_1"]);
+    // Settled follow-ups stay listed after the release.
+    expect(root.querySelector(".br-log")!.textContent).toContain("Saved on release");
+    // One Mini cannot repair needs the person's own check that they settled it by hand.
+    const { repair: _r, ...unrepairable } = repairable;
+    data.set(`conv-lock:${id}`, { id: "run_b", at: Date.now() - LOCK_QUIET_MS - 1000, sealed, reconcile: { ...unrepairable, at: 5, runId: "run_b" } });
+    await act(async () => { await c.refreshBotStatus(id); });
+    part = root.querySelector<HTMLElement>('[aria-label="Follow-up writes left undone"]')!;
+    expect(part.textContent).toContain("Mini can't save these by itself");
+    await act(() => { root.querySelector<HTMLInputElement>('.bot-recovery input[type="checkbox"]')!.click(); });
+    expect(btn("Release hold")!.disabled).toBe(true);
+    await act(() => { part.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click(); });
+    expect(btn("Release hold")!.disabled).toBe(false);
+    await act(async () => { btn("Release hold")!.click(); await new Promise((r) => setTimeout(r, 20)); });
+    expect(data.has(`conv-lock:${id}`)).toBe(false);
+    expect(root.querySelector(".br-log")!.textContent).toContain("Settled by hand");
   });
 
   it("a hold that outlives the quiet period appears by itself, with no other change", async () => {

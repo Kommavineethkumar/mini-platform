@@ -18,7 +18,7 @@ import { asActions, asModels, modelKey, parseModelKey, windowFor } from "../plat
 import { createUiPlatform } from "../platform/ui";
 import type { EffortLevel } from "@mini/kit";
 import { EFFORT_KEY, effortFor, isEffort, thinkingFor } from "./effort";
-import { BotActions } from "./controllerBots";
+import { BotActions, type RecoverBotOptions } from "./controllerBots";
 import { IMAGE_ERRORS, MAX_IMAGES, blobOf, imageAttachment, imageFromOutput, imageLabel, readImage, uniqueLabel } from "./images";
 import { LIVE_POLL_MS, WAKE_DEBOUNCE_MS, needsLivePoll, nextPollDelay, viewVisible, type LiveInputs } from "./livesync";
 import { rewindTo } from "./rewind";
@@ -574,7 +574,7 @@ export class Controller {
   scheduleSuggestion(...a: Parameters<BotActions["scheduleSuggestion"]>) { return this.bots.scheduleSuggestion(...a); }
   dismissSuggestion(...a: Parameters<BotActions["dismissSuggestion"]>) { this.bots.dismissSuggestion(...a); }
   botLock(id: string) { return this.bots.botLock(id); }
-  recoverBot(id: string, observed: unknown) { return this.bots.recoverBot(id, observed); }
+  recoverBot(id: string, observed: unknown, o: RecoverBotOptions = {}) { return this.bots.recoverBot(id, observed, o); }
   botDeletion(id: string) { return this.bots.botDeletion(id); }
   recoverBotDeletion(id: string, observed: unknown) { return this.bots.recoverBotDeletion(id, observed); }
   refreshBotStatus(...a: Parameters<BotActions["refreshBotStatus"]>) { return this.bots.refreshBotStatus(...a); }
@@ -587,6 +587,10 @@ export class Controller {
   loadDeadLetters(convId?: string) { return this.bots.loadDeadLetters(convId); }
   retryDeadLetter(id: string) { return this.bots.retryDeadLetter(id); }
   discardDeadLetter(id: string) { return this.bots.discardDeadLetter(id); }
+  reconcileDeadLetter(id: string, decision?: "resolved" | "pending" | "discarded") { return this.bots.reconcileDeadLetter(id, decision); }
+  importLegacyDeadLetters(oldWritersStopped: boolean) { return this.bots.importLegacyDeadLetters(oldWritersStopped); }
+  listHeldKeys(convId: string) { return this.bots.listHeldKeys(convId); }
+  recoverHeldKey(convId: string, key: string, decision?: "ran" | "rerun") { return this.bots.recoverHeldKey(convId, key, decision); }
 
   /** A new, empty chat. Runs in other chats keep going. */
   newChat() {

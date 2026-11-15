@@ -317,8 +317,10 @@ describe("5 · Versions of a turn, rewind, per-file revert, project instructions
       return action === "editor.read.v1" ? { status: "ok", output: { content: "changed by me" } } : { status: "ok", output: {} };
     };
     mini.actions.list = (async () => [{ id: "editor.read.v1", appId: "dev.mini.editor" }, { id: "editor.write.v1", appId: "dev.mini.editor" }]) as never;
+    const storageCap = mini.cap;
     mini.cap = (async (cap: string, op: string, arg: any) => {
-      if (cap === "storage.kv" && op === "compareExchange") return { swapped: true };
+      // Storage keeps its real compare-and-swap: a swap that reports success without writing would lose every save.
+      if (cap === "storage.kv" && op === "compareExchange") return storageCap(cap, op, arg);
       // A call that carries a mode (the read-back) goes through the capability, not the SDK's invoke.
       if (cap === "actions.invoke" && op === "invoke") return invoke(arg.action, arg.input);
       return { actions: [{ id: "editor.read.v1", appId: "dev.mini.editor" }, { id: "editor.write.v1", appId: "dev.mini.editor" }] };

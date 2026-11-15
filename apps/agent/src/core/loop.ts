@@ -15,7 +15,7 @@ import { NoProgressDetector, classifyError, retryAfterMs, shouldRetryError, slee
 import { resolveRole, roleBlock, roleFromBot } from "./roles";
 import { skillsBlock } from "./skills";
 import { SNAPSHOT_SINKS, SnapshotRecorder, contentOf, deleteRefs, snapshotRefs, titleOf } from "./snapshots";
-import { AgentStore, K, MemoryKv, adoptListFields, titleFrom } from "./store";
+import { AgentStore, K, MemoryKv, adoptListFields, titleFrom, type BotClaim, type ClaimSealReason } from "./store";
 import { BudgetPool, MAX_FANOUT_CONCURRENCY, MAX_REPORT_CHARS, Mutex, childProgressLine, fenceReport, runChildTurn, touchesBrowser, type ChildRunHost, type SubAgentSpec } from "./subagents";
 import { teamTurn } from "./team-turn";
 import { ModelStreamError, TurnAssembler, addUsage, type ToolUse } from "./stream";
@@ -85,6 +85,7 @@ import type {
   SubagentDelivery,
   ToolResultContentBlock,
   Usage,
+  WaitResult,
 } from "./types";
 
 export { botStateKey, clearBotState, readBotState } from "./bot-state";
@@ -109,6 +110,41 @@ export interface TurnResult {
   text: string;
   /** Whether this bot turn released its own claim without an uncertain action. */
   botAcknowledged?: boolean;
+  /**
+   * A bot turn run with `keepBotClaim`: its claim is still held, unsealed, for the caller to release (`releaseRunClaim`,
+   * clean run with its record update confirmed) or seal (`sealRunClaim`, anything else).
+   */
+  botClaimKept?: boolean;
+  /** With `botClaimKept` on a run that was not clean: why the caller should seal its claim. */
+  botClaimSeal?: ClaimSealReason;
+  /**
+   * An action with side effects was rejected in a way that does not prove it never ran: it may still be running on the
+   * other system. The claim is never sealed then (a seal promises nothing more happens for this bot) and stays held,
+   * unsealed, until a person attests the holder and its actions have stopped. With `botClaimKept`, the caller must not
+   * seal or release it either.
+   */
+  botOutcomeUnknown?: boolean;
+}
+
+/**
+ * On an error thrown by a bot turn run with `keepBotClaim` (`error.botClaimKept`): the turn's claim, still held and
+ * unsealed, which the caller must seal or (`outcomeUnknown`) keep holding once its own writes about the run are done.
+ */
+export interface BotClaimThrown {
+  runId: string;
+  /** An action's outcome is unknown (see `TurnResult.botOutcomeUnknown`): the claim is never sealed then. */
+  outcomeUnknown?: boolean;
+}
+
+function withKeptClaim(e: unknown, claim: BotClaimThrown): Error {
+  const err = e instanceof Error ? e : Object.assign(new Error(errMessage(e)), { cause: e });
+  return Object.assign(err, { botClaimKept: claim });
+}
+
+/** The claim a bot turn that threw handed to its caller (`RunOptions.keepBotClaim`), if any. */
+export function keptClaimOf(e: unknown): BotClaimThrown | undefined {
+  const c = e && typeof e === "object" ? (e as { botClaimKept?: unknown }).botClaimKept : undefined;
+  return c && typeof c === "object" && typeof (c as BotClaimThrown).runId === "string" ? (c as BotClaimThrown) : undefined;
 }
 
 const RESEARCH_MIN_STEPS = 50;
@@ -120,6 +156,15 @@ const MAX_TODO_CALLS = 30;
 const MAX_BLOCKED_FREE = 10;
 const BROWSER_APP = "dev.mini.browser";
 const PRE_EXEC_REJECTIONS = new Set(["denied", "request_denied", "invalid_input", "invalid_argument", "not_found", "forbidden", "policy_blocked", "rate_limited"]);
+/**
+ * Rejections of a wait on an approval request that prove its action never ran: it was denied or expired unanswered. Any
+ * other failure (including `not_found`: a request already used up) may follow an approval the host acted on.
+ */
+const WAIT_PRE_EXEC_REJECTIONS = new Set(["denied", "request_denied", "request_expired", "expired"]);
+/** What a host's answer to `cancelRequest` must say to prove a pending request's action never ran and never will. */
+const REQUEST_WITHDRAWN = new Set<string | undefined>(["cancelled", "denied", "expired"]);
+/** Approval requests one bot claim may name at once (`BotClaim.unresolvedRequests`): past this, a run does not wait on another. */
+const MAX_CLAIM_REQUESTS = 50;
 /** The loop's own tools that change state or wait for the person: never part of a parallel wave. */
 const SEQUENTIAL_TOOLS = new Set([
   TODO_TOOL, TODO_UPDATE_TOOL, ASK_TOOL, ACTIVATE_TOOLS, ESCALATE_MODEL, FINISH_QUIET_CHECK, SUBMIT_PLAN, SUBMIT_REVIEW, HANDOFF_TOOL, DELEGATE_PARALLEL_TOOL,
@@ -320,45 +365,252 @@ async function dispatchTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
   const cas = p.store.compareExchange?.bind(p.store);
   if (!cas) throw new Error("This host cannot safely run bots: atomic storage is unavailable.");
   const key = K.lock(input.conversationId!);
-  const owner = { id: `run_${globalThis.crypto.randomUUID()}`, at: Date.now() };
+  // The trigger firing this run counts is written with the claim, before anything runs: whatever happens to the turn,
+  // the claim's release counts it (`AgentStore.recoverBotLock`).
+  // What admitted the run (a keyed firing, a dead-letter retry) is written with it too, so whoever finds the claim can
+  // tell which admission it belongs to.
+  const owner: BotClaim = {
+    id: `run_${globalThis.crypto.randomUUID()}`,
+    at: Date.now(),
+    ...(input.options.triggerFiring ? { trigger: { ...input.options.triggerFiring } } : {}),
+    ...(input.options.admission ? { admission: input.options.admission.record } : {}),
+  };
   if (!await cas(key, undefined, owner)) throw Object.assign(new Error("This bot has an active or interrupted run. Check it before recovery."), { code: "conflict", detail: { reason: "chat_busy", conversation: input.conversationId } });
   // A failed dispatch or failed persistence has an unknown outcome: keep the claim for explicit recovery.
   let uncertain = false;
   const actionCatalog = new Map<string, ActionInfo>();
-  const platform: AgentPlatform = Object.assign(Object.create(p), { invoke: async (...args: Parameters<AgentPlatform["invoke"]>) => {
-    try { return await p.invoke(...args); } catch (e) {
-      const code = errorCode(e);
-      let action = actionCatalog.get(args[0]);
-      if (!action) {
-        action = (await p.listTools().catch(() => [])).find((a) => a.id === args[0]);
-        if (action) actionCatalog.set(action.id, action);
-      }
-      if (action?.sideEffect !== "none" && !PRE_EXEC_REJECTIONS.has(code ?? "")) {
-        uncertain = true;
-        p.emit({ type: "island", state: "needs", text: `The outcome of ${args[0]} is unknown after an interrupted dispatch. Check it before retrying.` });
-        if (e && typeof e === "object") Object.assign(e, { botAmbiguous: true });
-      }
-      throw e;
+  const actionOf = async (id: string) => {
+    let action = actionCatalog.get(id);
+    if (!action) {
+      action = (await p.listTools().catch(() => [])).find((a) => a.id === id);
+      if (action) actionCatalog.set(action.id, action);
     }
-  } });
-  // Read again under the claim: settings edited meanwhile (scopes, project) apply to this turn.
-  const claimed = await new AgentStore(p.store).getConversation(input.conversationId!);
-  if (!claimed?.bot) {
-    await cas(key, owner, undefined);
-    throw new Error("Bot no longer exists.");
+    return action;
+  };
+  const markAmbiguous = (actionId: string, e: unknown) => {
+    uncertain = true;
+    p.emit({ type: "island", state: "needs", text: `The outcome of ${actionId} is unknown after an interrupted dispatch. Check it before retrying.` });
+    if (e && typeof e === "object") Object.assign(e, { botAmbiguous: true });
+  };
+  // The action of each approval request still pending on the host: a wait that fails may follow an approval the host
+  // acted on, and a request the run stopped waiting on can still be approved (and run) after the run has ended.
+  const requestAction = new Map<string, string>();
+  // The claim as this holder last wrote it. Side-effect requests pending on the host are kept on it
+  // (`BotClaim.unresolvedRequests`) before the run waits on them, so a holder that dies while waiting still names them.
+  // Writes to it are queued: parallel tool calls never race one another's compare-and-swap.
+  let current: BotClaim = owner;
+  let claimWrites: Promise<unknown> = Promise.resolve();
+  const unpersisted = new Set<string>();
+  const writeRequests = (change: (list: string[]) => string[]): Promise<void> => {
+    const write = claimWrites.then(async () => {
+      const before = current.unresolvedRequests ?? [];
+      const list = change(before);
+      if (list.length === before.length && list.every((r, i) => r === before[i])) return;
+      if (list.length > MAX_CLAIM_REQUESTS) throw new Error("Too many approval requests are pending for this run.");
+      const { unresolvedRequests: _r, ...rest } = current;
+      const next: BotClaim = { ...rest, ...(list.length ? { unresolvedRequests: list } : {}) };
+      if (!await cas(key, current, next)) throw new Error("The bot's claim changed while this run held it.");
+      current = next;
+    });
+    claimWrites = write.catch(() => undefined);
+    return write;
+  };
+  // Placeholders (`unnamed:<action>:<id>`) written on the claim before a side-effect action is invoked, standing for the
+  // approval request the host may leave pending before its id is known. Each is replaced by its request's id in one
+  // write, or taken off once the invocation proves no request is pending. One still on the claim (the id could not be
+  // written, or the invocation's outcome is unknown) is the durable sign of a request nobody can name: recovery treats
+  // it like any open request (`AgentStore.recoverBotLock`), so a person checks the host before the bot is released.
+  const liveMarkers = new Set<string>();
+  const requestMarker = new Map<string, string>();
+  const persistRequest = async (request: string): Promise<boolean> => {
+    const marker = requestMarker.get(request);
+    try {
+      await writeRequests((list) => [...list.filter((r) => r !== marker), ...(list.includes(request) ? [] : [request])]);
+      unpersisted.delete(request);
+      if (marker) (liveMarkers.delete(marker), requestMarker.delete(request));
+      return true;
+    } catch {
+      unpersisted.add(request);
+      return false;
+    }
+  };
+  const dropMarker = (marker: string) => {
+    liveMarkers.delete(marker);
+    // Best effort: a placeholder left on the claim only makes its release ask a person to check the host.
+    void writeRequests((list) => list.filter((r) => r !== marker)).catch(() => undefined);
+  };
+  const forgetRequest = (request: string) => {
+    unpersisted.delete(request);
+    const marker = requestMarker.get(request);
+    requestMarker.delete(request);
+    if (marker) liveMarkers.delete(marker);
+    // Best effort: a request left named on the claim only makes its release ask a person to confirm it is answered.
+    void writeRequests((list) => list.filter((r) => r !== request && r !== marker)).catch(() => undefined);
+  };
+  const platform: AgentPlatform = Object.assign(Object.create(p), {
+    invoke: async (...args: Parameters<AgentPlatform["invoke"]>) => {
+      const effectful = (await actionOf(args[0]))?.sideEffect !== "none";
+      let marker: string | undefined;
+      if (effectful) {
+        // Fail closed: an action that may leave an approval request pending is not invoked unless the claim already
+        // shows one may be. Nothing has run if this write fails.
+        marker = `unnamed:${args[0]}:${globalThis.crypto.randomUUID().slice(0, 8)}`;
+        try {
+          await writeRequests((list) => [...list, marker!]);
+          liveMarkers.add(marker);
+        } catch {
+          throw Object.assign(new Error(`The bot's claim could not record that ${args[0]} may wait for approval, so it was not run.`), { code: "approval_unpersisted" });
+        }
+      }
+      try {
+        const res = await p.invoke(...args);
+        if (res.status === "pending" && res.request) {
+          requestAction.set(res.request, args[0]);
+          // Written on the claim before anyone can wait on it: a crash while waiting still leaves it named. Until it is,
+          // the placeholder stays on the claim in its place.
+          if (marker) {
+            requestMarker.set(res.request, marker);
+            await persistRequest(res.request);
+          }
+        } else if (marker) dropMarker(marker);
+        return res;
+      } catch (e) {
+        if (effectful && !PRE_EXEC_REJECTIONS.has(errorCode(e) ?? "")) {
+          // The host may have left a request pending whose id never came back: the placeholder stays on the claim.
+          markAmbiguous(args[0], e);
+        } else if (marker) dropMarker(marker);
+        throw e;
+      }
+    },
+    // A wait that rejects (other than by this run's own stop, or with an answer that proves the action never ran) may come
+    // after the person approved and the host ran the action: its result was lost on the way back, not proven absent. A
+    // wait this run's stop ended leaves its request pending on the host (`settlePendingRequests`).
+    waitRequest: async (...args: Parameters<AgentPlatform["waitRequest"]>) => {
+      // A side-effect request not yet on the claim is never waited on: a holder that died during that wait would leave
+      // nothing naming a request someone may still approve. It stays pending, for the run's end to withdraw or keep.
+      if (unpersisted.has(args[0]) && !await persistRequest(args[0])) {
+        uncertain = true;
+        throw Object.assign(new Error("This approval request could not be recorded on the bot's claim, so the run did not wait for it. Withdraw it on the host."), { code: "approval_unpersisted" });
+      }
+      let w: WaitResult;
+      try {
+        w = await p.waitRequest(...args);
+      } catch (e) {
+        const actionId = requestAction.get(args[0]);
+        if (actionId && args[1]?.aborted !== true) {
+          // Denied or expired: answered, and its action never ran. Any other failure leaves the request tracked, so the
+          // run's end must have the host confirm it withdrawn before it comes off the claim: it may still be approvable.
+          if (WAIT_PRE_EXEC_REJECTIONS.has(errorCode(e) ?? "")) requestAction.delete(args[0]);
+          else if ((await actionOf(actionId))?.sideEffect !== "none") markAmbiguous(actionId, e);
+          else requestAction.delete(args[0]);
+        }
+        throw e;
+      }
+      if (w.status !== "pending") {
+        const actionId = requestAction.get(args[0]);
+        // Approved with neither its result nor the host's word that it has not run (`WaitResult.execution`): the host may
+        // have run it. The run never invokes it again, and the bot's outcome is unknown until a person checks it.
+        if (w.status === "allowed" && !w.result && w.execution !== "not_run" && actionId && (await actionOf(actionId))?.sideEffect !== "none") {
+          uncertain = true;
+          p.emit({ type: "island", state: "needs", text: `${actionId} was approved, but the host did not say whether it ran. Check it before retrying.` });
+        }
+        requestAction.delete(args[0]);
+        forgetRequest(args[0]);
+      }
+      return w;
+    },
+  });
+  /**
+   * After the turn (returned or thrown): a side-effect request still pending on the host may yet be approved and run, so
+   * the run is proven to have stopped only once the host confirms each one withdrawn, denied or expired
+   * (`AgentPlatform.cancelRequest`). Any other answer, a cancel that fails, or a host without one leaves the outcome
+   * unknown: the claim stays held, unsealed, and names the requests (`BotClaim.unresolvedRequests`).
+   */
+  const settlePendingRequests = async (): Promise<void> => {
+    const unresolved: string[] = [];
+    for (const [request, actionId] of requestAction) {
+      if ((await actionOf(actionId))?.sideEffect === "none") continue;
+      const settled = p.cancelRequest ? await p.cancelRequest(request).then((r) => REQUEST_WITHDRAWN.has(r?.status), () => false) : false;
+      if (!settled) unresolved.push(request);
+    }
+    requestAction.clear();
+    // The claim names exactly the requests still open: withdrawn ones come off, and any not yet named go on in place of
+    // their placeholders. A placeholder with no request id (its invocation's outcome is unknown) stays.
+    for (const marker of requestMarker.values()) liveMarkers.delete(marker);
+    requestMarker.clear();
+    const kept = new Set([...unresolved, ...liveMarkers]);
+    const named = await writeRequests((list) => [...list.filter((r) => kept.has(r)), ...unresolved.filter((r) => !list.includes(r))]).then(() => true, () => false);
+    if (!unresolved.length) {
+      await claimWrites;
+      return;
+    }
+    uncertain = true;
+    p.emit({ type: "island", state: "needs", text: "The run stopped while an action was waiting for approval. Answer or withdraw that request before releasing the bot: it may still run." });
+    // The claim is held unsealed either way; one that could not name every open request is still never released by itself.
+    if (!named) p.emit({ type: "island", state: "needs", text: "The bot's claim could not record every open approval request. Check the host's pending requests before releasing it." });
+    await claimWrites;
+  };
+  const o = input.options;
+  // Checks made under the claim before the turn starts. Nothing has run and this holder has written nothing but its
+  // claim, so whatever stops the turn here (a refusal, or a read that throws) gives the claim back. A release that
+  // fails is sealed instead (the holder writes nothing more), or with `keepBotClaim` handed to the caller to seal: a
+  // claim taken is always settled, never stranded unsealed by an error between taking it and starting the turn.
+  let claimed: Conversation;
+  try {
+    // Read again under the claim: settings edited meanwhile (scopes, project) apply to this turn.
+    const fresh = await new AgentStore(p.store).getConversation(input.conversationId!);
+    if (!fresh?.bot) throw new Error("Bot no longer exists.");
+    claimed = fresh;
+    // The circuit is checked again under the claim: a failed run that opened it after the caller's own check (made
+    // before the claim) must stop this automatic run before it reaches the model. An operator's retry passes `circuitBypass`.
+    if (o.origin === "worker" && o.triggerSource && o.dryRun !== true && !o.circuitBypass && claimed.botHealth?.circuitOpen) {
+      throw Object.assign(new Error("This bot stopped running by itself after repeated failures. Reset its circuit in Bot Studio first."), { code: "conflict", detail: { reason: "circuit_open", conversation: input.conversationId } });
+    }
+    // ponytail: the claim serializes discard and dispatch; a discarded entry must never run.
+    const journal = await p.store.get<unknown>(K.outbox(input.conversationId!));
+    if ((journal !== undefined && !Array.isArray(journal)) || (input.journalId && (!Array.isArray(journal) || !journal.some((q) => q?.id === input.journalId)))) {
+      throw new Error("Bot deletion is pending or the saved message was cleared; it was not sent.");
+    }
+    // Last, under the claim: fence the admission (idempotency key, retry attempt) to this run. One revoked meanwhile
+    // stops the turn here, before anything has run.
+    if (o.admission) await o.admission.admit(owner.id);
+  } catch (e) {
+    if (await cas(key, current, undefined).catch(() => false)) throw e;
+    if (o.keepBotClaim) throw withKeptClaim(e, { runId: owner.id });
+    await new AgentStore(p.store).sealRunClaim(input.conversationId!, owner.id, "turn_failed").catch(() => false);
+    throw e;
   }
-  // ponytail: the claim serializes discard and dispatch; a discarded entry must never run.
-  const journal = await p.store.get<unknown>(K.outbox(input.conversationId!));
-  if ((journal !== undefined && !Array.isArray(journal)) || (input.journalId && (!Array.isArray(journal) || !journal.some((q) => q?.id === input.journalId)))) {
-    if (!await cas(key, owner, undefined)) throw new Error("Bot claim changed before release.");
-    throw new Error("Bot deletion is pending or the saved message was cleared; it was not sent.");
+  // From here the claim is released only for a clean run, and otherwise sealed (`BotClaim.sealed`) once the turn has
+  // returned or thrown: every save and memory write of the turn is awaited inside it, so the seal comes after the
+  // holder's last write for this bot. A seal that cannot be written leaves the claim unsealed, and recovery fails closed.
+  // An action whose rejection does not prove it never ran (`uncertain`) may still be running elsewhere after the turn
+  // ends, so nothing proves this holder's effects have stopped: the claim is left unsealed (`botOutcomeUnknown`). So is
+  // a side-effect approval request the run stopped waiting on, unless the host confirms it withdrawn.
+  const seal = (reason: ClaimSealReason) => new AgentStore(p.store).sealRunClaim(input.conversationId!, owner.id, reason).catch(() => false);
+  const settleRequests = () => settlePendingRequests().catch(() => { uncertain = true; });
+  let result: TurnResult;
+  try {
+    result = await (team ? teamTurn(platform, await teamInput(platform, { ...input, runId: owner.id }, claimed), ordinaryTurn) : ordinaryTurn(platform, { ...input, runId: owner.id }));
+    await settleRequests();
+  } catch (e) {
+    await settleRequests();
+    // With `keepBotClaim` the caller owns the claim of a turn that threw too (`BotClaimThrown`): it writes what it keeps
+    // about the run (dead letter, idempotency record) under the claim first, then seals or (outcome unknown) holds it.
+    if (o.keepBotClaim) throw withKeptClaim(e, { runId: owner.id, ...(uncertain ? { outcomeUnknown: true } : {}) });
+    if (!uncertain) await seal("turn_failed");
+    throw e;
   }
-  const result = await (team ? teamTurn(platform, await teamInput(platform, { ...input, runId: owner.id }, claimed), ordinaryTurn) : ordinaryTurn(platform, { ...input, runId: owner.id }));
-  if (!uncertain && result.run.status !== "error" && !result.run.steps.some((step) => step.kind === "tool" && (step.status === "stopped" || step.error === "Still waiting for a decision."))) {
-    if (!await cas(key, owner, undefined)) throw new Error("Bot run claim changed before release; check the run.");
+  const clean = !uncertain && result.run.status !== "error" && !result.run.steps.some((step) => step.kind === "tool" && (step.status === "stopped" || step.error === "Still waiting for a decision."));
+  const unknown = uncertain ? { botOutcomeUnknown: true } : {};
+  // The caller records the run under the claim, then releases, seals or (outcome unknown) holds it (see `RunOptions.keepBotClaim`).
+  if (o.keepBotClaim) return { ...result, ...unknown, botAcknowledged: clean, botClaimKept: true, ...(clean || uncertain ? {} : { botClaimSeal: "run_unfinished" as const }) };
+  if (clean) {
+    await claimWrites;
+    if (!await cas(key, current, undefined)) throw new Error("Bot run claim changed before release; check the run.");
     return { ...result, botAcknowledged: true };
   }
-  return { ...result, botAcknowledged: false };
+  if (!uncertain) await seal("run_unfinished");
+  return { ...result, ...unknown, botAcknowledged: false };
 }
 
 
@@ -690,7 +942,11 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     p.emit({ type: "thinking", runId, delta });
   };
 
+  // `finish` runs once. A failure inside it (its saves) propagates instead of finishing again as an error: a second
+  // finish would save the run and chat again over the first one's partial writes and repeat its memory writes.
+  let finishing = false;
   const finish = async (status: RunStatus, reason: string, error?: string): Promise<TurnResult> => {
+    finishing = true;
     run.status = status;
     run.reason = reason;
     run.endedAt = now();
@@ -1462,6 +1718,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
       step.diff = { ...diff, beforeText: capText(before.text, STEP_DIFF_TEXT), afterText: capText(afterText, STEP_DIFF_TEXT) };
     }
     let res: InvokeResponse;
+    // The last wait's approval without a result (`WaitResult.execution`): `not_run` when the host says the action has not
+    // run (it runs only on this run's next invoke), `unknown` when it may have run. Never treated as not run otherwise.
+    let approval: "not_run" | "unknown" | undefined;
     try {
       res = simulated ? simulateDryRunTool(action.id, input, risk) : await p.invoke(action.id, scoped, runId, callMode, runContext);
       for (let round = 0; res.status === "pending" && round < MAX_WAIT_ROUNDS; round++) {
@@ -1472,14 +1731,21 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
         await saveRun();
         island("needs", `Allow ${action.title || action.id}?`);
         const w = await p.waitRequest(res.request, signal);
-        if (signal?.aborted) throw new StopError();
+        approval = w.status === "allowed" && !w.result ? (w.execution === "not_run" ? "not_run" : "unknown") : undefined;
+        // A stop ends the wait unless the host already settled the request: an action it ran (`allowed` with its
+        // result) is recorded as run, and a denial or expiry as such. An approval without a result is never invoked after
+        // a stop; what the stop then says depends on whether the host said it had not run it (`approval`).
+        if (signal?.aborted && (w.status === "pending" || approval)) throw new StopError();
         if (w.status === "pending") continue; // long-poll timed out; keep waiting
         run.status = "running";
         step.status = "running";
         if (w.status === "allowed") {
           if (!run.grantsUsed.includes(action.id)) run.grantsUsed.push(action.id);
-          // The host returns pending only before execute; approval permits the first execution, not a replay.
-          res = w.result ?? (await p.invoke(action.id, scoped, runId, callMode, runContext));
+          if (w.result) res = w.result;
+          // The host only recorded the approval: it permits this one invoke (the first execution), never a replay.
+          else if (approval === "not_run") res = await p.invoke(action.id, scoped, runId, callMode, runContext);
+          // The host may already have run it: invoking again could repeat its side effect, so it is left for a person.
+          else throw Object.assign(new Error(`It was approved, but the host neither returned its result nor said it had not run, so it may have run. Mini did not run it again; check it on the host before calling ${action.id} again`), { code: "approval_outcome_unknown" });
         } else {
           res = {
             status: "denied",
@@ -1492,10 +1758,20 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
       }
     } catch (e) {
       if (e instanceof StopError || signal?.aborted) {
+        const waiting = step.status === "waiting";
         step.status = "stopped";
         step.endedAt = now();
         run.status = "running";
-        return { type: "tool_result", toolUseId: tu.id, content: "Stopped by the person before this finished.", isError: true };
+        // Stopping the wait does not withdraw the request: the host may still run the action if someone approves it. An
+        // approval that reached the stop is called not run only on the host's word (`approval === "not_run"`).
+        if (waiting) {
+          step.error = approval === "not_run"
+            ? "Stopped after it was approved, before it ran: the host had not run it, and Mini did not."
+            : approval === "unknown"
+              ? "Stopped after it was approved: the host did not say whether it ran, so it may have. Check it on the host before running it again."
+              : "Stopped while waiting for approval: unless the host withdraws the request, someone may still approve it and the action run.";
+        }
+        return { type: "tool_result", toolUseId: tu.id, content: waiting ? `Stopped by the person while this waited for approval. ${step.error}` : "Stopped by the person before this finished.", isError: true };
       }
       const code = errorCode(e);
       if (conv!.bot && isPlain(e) && e.botAmbiguous === true) throw e;
@@ -1939,6 +2215,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
       await saveConv();
     }
   } catch (e) {
+    if (finishing) throw e;
     if (signal?.aborted) return await finish("stopped", "stopped");
     const msg = e instanceof ModelStreamError ? e.message : errMessage(e);
     return await finish("error", "error", msg);

@@ -68,6 +68,16 @@ export function askResultOf(w: WaitResult): AskResult {
   return { status: "answered", choiceId: w.answer?.choiceId, text: w.answer?.text };
 }
 
+const WAIT_STATUSES: readonly WaitResult["status"][] = ["allowed", "denied", "expired", "pending"];
+
+/**
+ * A host's request status as a wait result. Anything the host did not clearly settle (missing, unknown, malformed) is
+ * still pending: only an explicit `denied` or `expired` proves the action will not run, so nothing else may stand in for one.
+ */
+export function asWaitStatus(v: unknown): WaitResult["status"] {
+  return WAIT_STATUSES.includes(v as WaitResult["status"]) ? (v as WaitResult["status"]) : "pending";
+}
+
 /** Pull the answer object out of a request body (`answer {choiceId?, text?}`). */
 export function answerOf(req: Record<string, unknown>): WaitResult["answer"] {
   const a = req.answer;

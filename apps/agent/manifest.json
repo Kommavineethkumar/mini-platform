@@ -723,7 +723,7 @@
     {
       "id": "agent.bot.deadletter.v1",
       "title": "Bot dead letters",
-      "description": "Lists bot runs that failed for good (or were held over a bot's run limit), retries one on its bot, or discards it.",
+      "description": "Lists bot runs that failed for good (or were held over a bot's run limit), retries one on its bot (once, even when asked twice at once), discards it, or reconciles a retry left stuck; lists and recovers a bot's orphaned trigger idempotency keys.",
       "input": {
         "type": "object",
         "properties": {
@@ -731,14 +731,37 @@
             "type": "string",
             "enum": [
               "list",
+              "get",
               "retry",
-              "discard"
+              "discard",
+              "reconcile",
+              "keys",
+              "recover_key",
+              "import_legacy"
             ],
             "default": "list"
           },
+          "oldWritersStopped": {
+            "type": "boolean",
+            "description": "For import_legacy: the caller's word that no older version of the agent writes dead letters any more. Without it nothing is imported."
+          },
           "id": {
             "type": "string",
-            "description": "For retry and discard: the entry."
+            "description": "For get, retry, discard and reconcile: the entry, looked up directly by id."
+          },
+          "decision": {
+            "type": "string",
+            "enum": ["resolved", "pending", "discarded"],
+            "description": "For reconcile of a retry whose outcome is unknown: resolved (it did the work), pending (retry it) or discarded."
+          },
+          "key": {
+            "type": "string",
+            "description": "For recover_key: the idempotency key (with conversationId)."
+          },
+          "keyDecision": {
+            "type": "string",
+            "enum": ["ran", "rerun"],
+            "description": "For recover_key of a key whose run's outcome is unknown: ran keeps it as fired; rerun gives it back."
           },
           "conversationId": {
             "type": "string",
@@ -809,6 +832,18 @@
                 },
                 "lastRunId": {
                   "type": "string"
+                },
+                "retryAttempt": {
+                  "type": "object",
+                  "properties": { "id": { "type": "string" }, "at": { "type": "number" }, "runId": { "type": "string" } }
+                },
+                "outcomeUnknown": {
+                  "type": "object",
+                  "properties": { "at": { "type": "number" }, "runId": { "type": "string" }, "error": { "type": "string" } }
+                },
+                "legacy": {
+                  "type": "boolean",
+                  "description": "Kept by an older version and not imported yet: read only until import_legacy."
                 }
               },
               "required": [
@@ -836,8 +871,33 @@
               "error"
             ]
           },
+          "needsDecision": {
+            "type": "string"
+          },
+          "keys": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": { "key": { "type": "string" }, "at": { "type": "number" }, "fireId": { "type": "string" }, "source": { "type": "string" }, "triggerId": { "type": "string" }, "runId": { "type": "string" }, "unknownSince": { "type": "number" } },
+              "required": ["key", "at"]
+            }
+          },
+          "keyRecovery": {
+            "type": "object",
+            "properties": { "status": { "type": "string" }, "reason": { "type": "string" }, "runId": { "type": "string" }, "decision": { "type": "string" } },
+            "required": ["status"]
+          },
           "discarded": {
             "type": "boolean"
+          },
+          "legacyImport": {
+            "type": "object",
+            "properties": {
+              "imported": { "type": "array", "items": { "type": "string" } },
+              "skipped": { "type": "array", "items": { "type": "object", "properties": { "id": { "type": "string" }, "reason": { "type": "string", "enum": ["present", "fenced", "bot_deleted"] } }, "required": ["id", "reason"] } },
+              "remaining": { "type": "array", "items": { "type": "string" } }
+            },
+            "required": ["imported", "skipped", "remaining"]
           }
         },
         "required": [

@@ -2,6 +2,7 @@
 // the schedules a blueprint or the bot suggests, and when its recovery banner shows. Pure, so it is tested without a DOM.
 import { BOT_LIMITS, clampBotBound, isBotPersona, isBotScope, parseBotHandoffs, parseBotSkills, parseBotTriggers, type BotBound } from "../core/bot-limits";
 import type { ActionInfo, BotHandoffRule, BotPersonaPreset, BotTrigger, Conversation, ConversationSummary, Mode, Thinking } from "../core/types";
+import type { ClaimReconcile, ReconcileLogEntry } from "../core/store";
 import type { UiState } from "./uiState";
 
 /** What a person sets when making or editing a bot. */
@@ -499,7 +500,41 @@ export interface BotStatus {
   locked?: unknown;
   /** A deletion claim: `{deleted: true, id, started?}`. */
   deletion?: { deleted?: boolean; started?: boolean };
+  /** Follow-up writes recovered runs left undone, newest first, and how each was settled (`AgentStore.listBotReconcile`). */
+  reconcileLog?: ReconcileLogEntry[];
   checkedAt: number;
+}
+
+/** Reconcile records the recovery banner lists. */
+export const MAX_SHOWN_RECONCILE = 5;
+
+/**
+ * What a held claim asks the person to settle before it is released (see `AgentStore.recoverBotLock`), followed through
+ * a recovery that was interrupted: whether its holder sealed it, the approval requests it left pending on the host (each
+ * one to confirm by id), and the follow-up writes it left undone (finished on release when `repair` is there, otherwise
+ * settled by hand).
+ */
+export function lockChecks(locked: unknown): { sealed: boolean; requests: string[]; reconcile?: ClaimReconcile } {
+  const obj = (v: unknown) => (v && typeof v === "object" ? (v as { sealed?: unknown; unresolvedRequests?: unknown; reconcile?: unknown; recovering?: unknown }) : undefined);
+  const top = obj(locked);
+  const requests = new Set<string>();
+  let reconcile: ClaimReconcile | undefined;
+  let c = top;
+  for (let depth = 0; depth < 21 && c; depth++, c = obj(c.recovering)) {
+    if (Array.isArray(c.unresolvedRequests)) for (const r of c.unresolvedRequests) if (typeof r === "string" && r) requests.add(r);
+    if (c.reconcile && typeof c.reconcile === "object") reconcile = c.reconcile as ClaimReconcile;
+  }
+  return { sealed: !!top?.sealed, requests: [...requests], ...(reconcile ? { reconcile } : {}) };
+}
+
+/** One line on a follow-up a run left undone: which writes, and what releasing does about them. */
+export function reconcileLine(r: ClaimReconcile): string {
+  const what = r.followUp?.kind === "trigger" ? "its trigger's records" : r.followUp?.kind === "handoff" ? "a handoff's dead letter" : r.followUp?.kind === "dead_letter_retry" ? "a dead letter's retry status" : "its follow-up records";
+  const parts: string[] = [];
+  for (const d of r.repair?.deadLetters ?? []) parts.push(`dead letter ${d.id}`);
+  if (r.repair?.idempotency) parts.push(`event key "${r.repair.idempotency.key}"`);
+  if (r.repair?.retry) parts.push(`retry of ${r.repair.retry.deadLetterId}`);
+  return `${what} weren't saved (${r.error})${parts.length ? `: ${parts.join(", ")}` : ""}`;
 }
 
 /** A lock younger than this may be a settings change or a run starting elsewhere: it is not shown unless something is stuck. */

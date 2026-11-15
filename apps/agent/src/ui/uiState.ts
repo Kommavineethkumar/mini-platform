@@ -198,6 +198,11 @@ export interface UiState {
   templates: PromptTemplate[];
   /** Failed bot runs kept for a retry, as last loaded (one bot's, or all). */
   deadLetters: DeadLetterEntry[];
+  /**
+   * Dead letters an older version kept and not yet imported, over the whole workspace (every bot), counted on their own:
+   * `deadLetters` is capped and may be one bot's, so it cannot say whether there is anything to import.
+   */
+  legacyDeadLetters?: number;
   /** The run Bot Studio's playground started last, and whether it is still going. */
   playgroundRunId?: string;
   playgroundRunning?: boolean;

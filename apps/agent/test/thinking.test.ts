@@ -135,7 +135,7 @@ describe("the composer", () => {
       context: { workspace: "w" }, settings: { defaultThinking: "on", tokenBudget: 5000 }, on: () => () => {},
       kv: { get: async (k: string) => data.get(k), set: async (k: string, v: unknown) => void data.set(k, structuredClone(v)), delete: async (k: string) => void data.delete(k) },
       model: { models: async () => [{ id: "m1", provider: "p", default: true, contextWindow: 100_000 }] },
-      cap: async (c: string, op: string) => (c === "actions.invoke" && op === "list" ? { actions: [] } : {}),
+      cap: async (c: string, op: string) => (c === "storage.kv" && op === "compareExchange" ? Promise.reject(Object.assign(new Error("No such operation."), { code: "not_found" })) : c === "actions.invoke" && op === "list" ? { actions: [] } : {}),
       capStream: async function* (_c: string, _o: string, req: any) {
         reqs.push(structuredClone(req));
         yield { type: "thinking", text: "hm" };
@@ -166,7 +166,7 @@ describe("the composer", () => {
       context: { workspace: "w" }, settings: { tokenBudget: 100 }, on: () => () => {},
       kv: { get: async () => undefined, set: async () => {}, delete: async () => {} },
       model: { models: async () => [{ id: "m1", provider: "p", default: true }] },
-      cap: async (c: string, op: string) => (c === "actions.invoke" && op === "list" ? { actions: [{ id: "notes.list.v1", appId: "dev.mini.notes", title: "List", sideEffect: "none", input: { type: "object" } }] } : {}),
+      cap: async (c: string, op: string) => (c === "storage.kv" && op === "compareExchange" ? Promise.reject(Object.assign(new Error("No such operation."), { code: "not_found" })) : c === "actions.invoke" && op === "list" ? { actions: [{ id: "notes.list.v1", appId: "dev.mini.notes", title: "List", sideEffect: "none", input: { type: "object" } }] } : {}),
       capStream: async function* () {
         calls++;
         if (calls === 1) {

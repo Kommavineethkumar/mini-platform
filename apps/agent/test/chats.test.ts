@@ -154,7 +154,7 @@ function stub() {
     },
     kv: { get: async (k: string) => kv.get(k), set: async (k: string, v: unknown) => void kv.set(k, structuredClone(v)), delete: async (k: string) => void kv.delete(k) },
     model: { models: async () => [{ id: "m1", provider: "p", default: true }] },
-    cap: async (c: string, op: string) => (c === "actions.invoke" && op === "list" ? { actions: [] } : {}),
+    cap: async (c: string, op: string) => (c === "storage.kv" && op === "compareExchange" ? Promise.reject(Object.assign(new Error("No such operation."), { code: "not_found" })) : c === "actions.invoke" && op === "list" ? { actions: [] } : {}),
     capStream: async function* () {
       yield { type: "text", text: "Sure." };
       yield { type: "done", stopReason: "end_turn", usage: { inputTokens: 1, outputTokens: 1 } };

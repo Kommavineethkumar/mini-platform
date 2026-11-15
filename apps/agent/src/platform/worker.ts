@@ -3,13 +3,12 @@
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { asSkillBody, asSkills } from "../core/skills";
 import type { AgentPlatform, CompleteRequest, InvokeResponse, Mode, ModelChunk, WaitResult } from "../core/types";
-import { answerOf, askAndWait, asActions } from "./common";
+import { answerOf, askAndWait, asActions, asWaitStatus } from "./common";
 
 /** Host-side wait for a person's decision per invoke (the runtime caps the whole call at the action timeout). */
 const INVOKE_WAIT_MS = 120_000;
 
 export function createWorkerPlatform(ctx: WorkerCtx): AgentPlatform {
-  let waitOpMissing = false;
   return {
     async *complete(req: CompleteRequest): AsyncIterable<ModelChunk> {
       const out = await ctx.cap<unknown>("model", "complete", req);
@@ -38,18 +37,23 @@ export function createWorkerPlatform(ctx: WorkerCtx): AgentPlatform {
       return askAndWait((args) => ctx.cap("actions.invoke", "ask", args), (id, s) => this.waitRequest(id, s), task, q, onRequest, signal);
     },
     async waitRequest(id): Promise<WaitResult> {
-      if (!waitOpMissing) {
-        try {
-          const r = await ctx.cap<Record<string, unknown>>("actions.invoke", "wait", { request: id, timeoutMs: INVOKE_WAIT_MS });
-          const req = (r?.request && typeof r.request === "object" ? r.request : r) as Record<string, unknown>;
-          return { status: String(req?.status ?? "pending") as WaitResult["status"], decision: typeof req?.decision === "string" ? req.decision : undefined, answer: answerOf(req) };
-        } catch (e) {
-          if ((e as { code?: string })?.code !== "not_found") throw e;
-          waitOpMissing = true;
-        }
+      try {
+        const r = await ctx.cap<Record<string, unknown>>("actions.invoke", "wait", { request: id, timeoutMs: INVOKE_WAIT_MS });
+        const req = (r?.request && typeof r.request === "object" ? r.request : r) as Record<string, unknown>;
+        const status = asWaitStatus(req?.status);
+        const raw = (r?.result ?? req?.result) as InvokeResponse | undefined;
+        const result = raw && typeof raw === "object" && "status" in raw ? raw : undefined;
+        // The invoke that raised this request held the call for `waitMs` and, on Mini's host, ended with that `pending`
+        // answer: an approval decided later is only recorded on the request (used up by the next matching invoke), never
+        // run by that ended invocation. So `allowed` without a result means the action has not run (`WaitResult.execution`).
+        return { status, decision: typeof req?.decision === "string" ? req.decision : undefined, answer: answerOf(req), result, ...(status === "allowed" && !result ? { execution: "not_run" as const } : {}) };
+      } catch (e) {
+        if ((e as { code?: string })?.code !== "not_found") throw e;
+        // `not_found` does not say whether this host has no wait op (docs/CHANGE_REQUESTS.md) or no such request: either
+        // way nothing proves the request was denied or expired, and someone may still approve it. It stays pending, so
+        // the run never treats its action as withdrawn and its bot stays held for a person to check the request.
+        return { status: "pending", note: "Mini could not learn this request's state from the host; it may still be approved." };
       }
-      // No wait op on this host (docs/CHANGE_REQUESTS.md): the invoke above already waited its share.
-      return { status: "expired", note: "No decision arrived while the agent was running headless." };
     },
     store: {
       async compareExchange(key, expected, replacement) {

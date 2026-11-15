@@ -6,9 +6,11 @@ import { Button, Checkbox, Icon, IconButton, Radio, Segmented, Select, Sheet, Sp
 import { useEffect, useRef, useState } from "preact/hooks";
 import { BOT_BOUNDS, BOT_LIMITS, DEFAULT_CIRCUIT_THRESHOLD, type BotBound } from "../core/bot-limits";
 import { personaPrompt } from "../core/prompt";
+import type { IdempotencyEntry, IdempotencyRecovery } from "../core/bot-engine";
+import type { ReconcileLogEntry } from "../core/store";
 import type { BotHandoffRule, BotPersonaPreset, BotTrigger, BotTriggerKind, Conversation, ConversationSummary, DeadLetterEntry, Mode, RunSummary, Thinking } from "../core/types";
 import { modelKey } from "../platform/common";
-import { ALL_BLUEPRINTS, BLUEPRINTS, MODE_CHOICES, accessLine, blueprintById, botWorking, configOf, quietLine, recoveryView, scheduleFromDraft, whenText, type BotConfig, type ScheduleDraft } from "./bot";
+import { ALL_BLUEPRINTS, BLUEPRINTS, MODE_CHOICES, accessLine, blueprintById, botWorking, configOf, lockChecks, quietLine, reconcileLine, recoveryView, scheduleFromDraft, whenText, type BotConfig, type ScheduleDraft } from "./bot";
 import { dur, kTokens, openRun, openView } from "./common";
 import type { Controller, UiState } from "./controller";
 import { RunBody, StatusPill } from "./parts";
@@ -796,16 +798,161 @@ function DeadLetters({ c, s, conv }: { c: Controller; s: UiState; conv: Conversa
     <section class="bs-card" aria-label="Dead-letter queue">
       <div class="bs-card-title">Dead-letter queue{list.length ? <span class="bs-badge danger">{list.length}</span> : null}</div>
       {list.length ? list.map((d) => (
-        <div class="bs-dlq-row" key={d.id}>
+        <div class="bs-dlq-row" key={d.id} data-legacy={d.legacy ? "true" : undefined}>
           <span class="bd-text">
-            <span class="bd-t">{d.prompt.replace(/\s+/g, " ").slice(0, 140)}</span>
+            <span class="bd-t">{d.prompt.replace(/\s+/g, " ").slice(0, 140)}{d.legacy && <span class="bs-badge">Older version</span>}</span>
             <span class="bs-dlq-err">{d.error}</span>
-            <span class="bd-s">{[d.source, `${d.attempts} attempt${d.attempts === 1 ? "" : "s"}`, `failed ${stamp(d.failedAt)}`, d.status === "retrying" ? "retrying…" : ""].filter(Boolean).join(" · ")}</span>
+            <span class="bd-s">{[d.source, `${d.attempts} attempt${d.attempts === 1 ? "" : "s"}`, `failed ${stamp(d.failedAt)}`, d.outcomeUnknown ? "retry outcome unknown" : d.status === "retrying" ? "retrying…" : ""].filter(Boolean).join(" · ")}</span>
+            {d.outcomeUnknown && <span class="bs-dlq-err">{d.outcomeUnknown.error} Check what the run did before deciding.</span>}
+            {d.legacy && <span class="bd-s">Read only: an older version of the agent still owns it and may retry or change it. Import it below once every older version has stopped.</span>}
           </span>
-          <Button size="sm" kind="primary" label={`Retry now: ${d.prompt.slice(0, 60)}`} disabled={!!busy || d.status === "retrying"} onClick={() => void act(d, () => c.retryDeadLetter(d.id), "Retried.")}>{busy === d.id ? "Working…" : "Retry now"}</Button>
-          <Button size="sm" kind="ghost" label={`Discard: ${d.prompt.slice(0, 60)}`} disabled={!!busy} onClick={() => void act(d, () => c.discardDeadLetter(d.id), "Discarded.")}>Discard</Button>
+          {d.legacy ? null : d.outcomeUnknown ? (
+            <>
+              <Button size="sm" kind="primary" label={`It did the work: ${d.prompt.slice(0, 60)}`} disabled={!!busy} onClick={() => void act(d, () => c.reconcileDeadLetter(d.id, "resolved").then(() => undefined), "Marked done.")}>It did the work</Button>
+              <Button size="sm" kind="ghost" label={`Retry later: ${d.prompt.slice(0, 60)}`} disabled={!!busy} onClick={() => void act(d, () => c.reconcileDeadLetter(d.id, "pending").then(() => undefined), "Waiting to retry.")}>Retry later</Button>
+            </>
+          ) : d.status === "retrying" ? (
+            <Button size="sm" kind="ghost" label={`Check retry: ${d.prompt.slice(0, 60)}`} disabled={!!busy} onClick={() => void act(d, async () => {
+              const how = await c.reconcileDeadLetter(d.id);
+              if (how === "unknown") throw new Error("Its run ended without recording what it did. Check it, then choose.");
+            }, "Given back to retry.")}>Check retry</Button>
+          ) : (
+            <Button size="sm" kind="primary" label={`Retry now: ${d.prompt.slice(0, 60)}`} disabled={!!busy} onClick={() => void act(d, () => c.retryDeadLetter(d.id), "Retried.")}>{busy === d.id ? "Working…" : "Retry now"}</Button>
+          )}
+          {!d.legacy && <Button size="sm" kind="ghost" label={`Discard: ${d.prompt.slice(0, 60)}`} disabled={!!busy} onClick={() => void act(d, () => c.discardDeadLetter(d.id), "Discarded.")}>Discard</Button>}
         </div>
       )) : <div class="muted">Nothing waiting. Automated runs that fail for good are kept here to retry or discard.</div>}
+      {note && <div class="muted" role="status">{note}</div>}
+      {/* Workspace-wide and counted on its own: the list above is this bot's, capped, with older entries last. */}
+      {(s.legacyDeadLetters ?? 0) > 0 && <LegacyImport c={c} count={s.legacyDeadLetters!} onDone={setNote} />}
+    </section>
+  );
+}
+
+/**
+ * The explicit move of an older version's dead letters into this version's store. Mini cannot tell whether an older
+ * version is still running, so the import waits for the person's word that every one has stopped. What it did is said
+ * by the queue (`onDone`): this panel goes away once nothing older is left.
+ */
+function LegacyImport({ c, count, onDone }: { c: Controller; count: number; onDone: (note: string) => void }) {
+  const [stopped, setStopped] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState("");
+  const run = async () => {
+    setBusy(true);
+    setNote("");
+    try {
+      const r = await c.importLegacyDeadLetters(stopped);
+      const parts = [`Imported ${r.imported.length}.`];
+      if (r.skipped.length) parts.push(`Skipped ${r.skipped.length} (already here, already decided, or their bot was deleted).`);
+      if (r.remaining.length) parts.push(`${r.remaining.length} left with the older version: the queue is full of runs still to handle. Retry, resolve or discard some, then import again.`);
+      onDone(parts.join(" "));
+      setStopped(false);
+    } catch (e) {
+      setNote(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div class="bs-dlq-legacy" role="group" aria-label="Import older dead letters">
+      <div class="bd-t">Failed runs kept by an older version: {count}</div>
+      <div class="muted">
+        Until they are imported they cannot be retried or discarded here. Importing moves every older dead letter in this workspace, for every bot.
+        Only import once every older version of the agent has stopped (other windows, workers or devices still running an earlier release):
+        one still running may retry or change its copy afterwards, and the event could run twice.
+      </div>
+      <label class="br-check"><input type="checkbox" checked={stopped} disabled={busy} onChange={(e) => setStopped(e.currentTarget.checked)} /> Every older version of the agent has stopped.</label>
+      <Button size="sm" kind="primary" disabled={!stopped || busy} onClick={() => void run()}>{busy ? "Importing…" : "Import older dead letters"}</Button>
+      {note && <div class="muted" role="status">{note}</div>}
+    </div>
+  );
+}
+
+const keyAge = (at: number) => dur(Math.max(0, Date.now() - at));
+/** What a pending key is waiting on, in plain words. */
+function keyState(k: IdempotencyEntry): string {
+  if (k.unknownSince) return "what its firing did is unknown";
+  if (k.heldAs) return `held as dead letter ${k.heldAs}`;
+  if (k.runId) return `its run ${k.runId} has not settled it`;
+  return "its firing has not started a run";
+}
+/** What a recovery did, for the person. `undefined`: it needs their decision. */
+function recoveryNote(r: IdempotencyRecovery): string | undefined {
+  switch (r.status) {
+    case "absent": case "settled": return "Already settled; nothing to recover.";
+    case "held":
+      return r.reason === "grace"
+        ? "Its firing may still be starting. Check again 15 minutes after it was claimed."
+        : r.reason === "admission_in_progress"
+          ? "Its firing holds the bot and may still start its run. Recover the bot first."
+          : "Its run still holds the bot. Recover the bot first: that settles this key.";
+    case "released": return "Given back: nothing ran, so a repeat of the event may run.";
+    case "queued": return `Settled to dead letter ${r.deadLetterId}: repeats of the event get that answer.`;
+    case "decided": return r.decision === "ran" ? "Kept as fired: repeats of the event are ignored for 24 hours." : "Given back: a repeat of the event may run.";
+    case "unknown": return undefined;
+  }
+}
+
+/**
+ * A bot's trigger idempotency keys still pending, with their recovery: Mini settles what it can prove, and a key whose
+ * firing's outcome is unknown waits for the person's decision (it ran, or it may run again), never decided for them.
+ */
+function HeldKeys({ c, conv }: { c: Controller; conv: Conversation }) {
+  const [keys, setKeys] = useState<IdempotencyEntry[]>([]);
+  const [busy, setBusy] = useState("");
+  const [note, setNote] = useState("");
+  const [deciding, setDeciding] = useState<Record<string, true>>({});
+  const [checked, setChecked] = useState<Record<string, boolean>>({});
+  const load = async () => setKeys(await c.listHeldKeys(conv.id).catch((): IdempotencyEntry[] => []));
+  useEffect(() => { setDeciding({}); setChecked({}); setNote(""); void load(); }, [conv.id]);
+  const recover = async (key: string, decision?: "ran" | "rerun") => {
+    setBusy(key);
+    setNote("");
+    try {
+      const r = await c.recoverHeldKey(conv.id, key, decision);
+      const said = recoveryNote(r);
+      if (said === undefined) {
+        setDeciding((d) => ({ ...d, [key]: true }));
+        setNote(r.status === "unknown" && r.legacy
+          ? "An older version claimed this key without recording its firing, so whether its event ran is unknown. Check what it did, then choose."
+          : r.status === "unknown" && r.deadLetterId
+            ? `Its firing was being held as dead letter ${r.deadLetterId}, which is not there. Check whether the event was handled, then choose.`
+            : "Its run ended without settling it, and what it did is unknown. Check what it did, then choose.");
+      } else {
+        setDeciding(({ [key]: _d, ...rest }) => rest);
+        setNote(said);
+      }
+    } catch (e) {
+      setNote(errText(e));
+    } finally {
+      setBusy("");
+      await load();
+    }
+  };
+  return (
+    <section class="bs-card" aria-label="Held trigger keys">
+      <div class="bs-card-title">Held trigger keys{keys.length ? <span class="bs-badge">{keys.length}</span> : null}</div>
+      {keys.length ? keys.map((k) => {
+        const decide = !!(deciding[k.key] || k.unknownSince);
+        return (
+          <div class="bs-dlq-row" key={k.key} data-key={k.key}>
+            <span class="bd-text">
+              <span class="bd-t">{k.key}</span>
+              <span class="bd-s">{[k.source, `claimed ${keyAge(k.at)} ago`, keyState(k)].filter(Boolean).join(" · ")}</span>
+              {decide && <label class="br-check"><input type="checkbox" checked={!!checked[k.key]} disabled={!!busy} onChange={(e) => setChecked((x) => ({ ...x, [k.key]: e.currentTarget.checked }))} /> I checked what this firing already did.</label>}
+            </span>
+            {decide ? (
+              <>
+                <Button size="sm" kind="primary" label={`It ran: ${k.key}`} disabled={!!busy || !checked[k.key]} onClick={() => void recover(k.key, "ran")}>It ran</Button>
+                <Button size="sm" kind="ghost" label={`Let it run again: ${k.key}`} disabled={!!busy || !checked[k.key]} onClick={() => void recover(k.key, "rerun")}>Let it run again</Button>
+              </>
+            ) : (
+              <Button size="sm" kind="ghost" label={`Recover key: ${k.key}`} disabled={!!busy} onClick={() => void recover(k.key)}>{busy === k.key ? "Checking…" : "Recover"}</Button>
+            )}
+          </div>
+        );
+      }) : <div class="muted">No keyed firing is waiting. A firing whose run or hold could not settle its idempotency key shows here to recover.</div>}
       {note && <div class="muted" role="status">{note}</div>}
     </section>
   );
@@ -843,6 +990,7 @@ function RunsTab({ c, s, conv, onLoad }: { c: Controller; s: UiState; conv: Conv
       </section>
       <RunLedger c={c} s={s} conv={conv} onLoad={onLoad} />
       <DeadLetters c={c} s={s} conv={conv} />
+      <HeldKeys c={c} conv={conv} />
     </div>
   );
 }
@@ -1004,23 +1152,42 @@ export function BotStudioModal({ c, s, onClose }: { c: Controller; s: UiState; o
 /**
  * Shown only when something is stuck: a message whose sending was interrupted, a hold an earlier run never released, or
  * an interrupted deletion. Each says what happened in plain words and keeps the explicit check before anything is cleared.
+ * A hold lists, by id, every approval request its run left open on the host (each confirmed on its own) and the
+ * follow-up writes it left undone. Follow-ups settled by earlier releases stay listed (collapsed) for the record.
  */
 export function RecoveryBanner({ c, s, conv }: { c: Controller; s: UiState; conv: Conversation }) {
   const runningHere = !!s.sessions[conv.id]?.running;
   const v = recoveryView({ status: s.botStatus, convId: conv.id, runningHere, pendingSend: !!s.failedSend });
   const [checked, setChecked] = useState(false);
   const [deleteChecked, setDeleteChecked] = useState(false);
+  const [resolved, setResolved] = useState<readonly string[]>([]);
+  const [reconciled, setReconciled] = useState(false);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
-  useEffect(() => { setChecked(false); setDeleteChecked(false); }, [JSON.stringify(s.botStatus?.locked ?? null), JSON.stringify(s.botStatus?.deletion ?? null)]);
-  if (!v.lock && !v.send && v.deletion === "none") return note ? <div class="bot-recovery ok" role="status"><Icon name="check" size={13} />{note}</div> : null;
+  useEffect(() => { setChecked(false); setDeleteChecked(false); setResolved([]); setReconciled(false); }, [JSON.stringify(s.botStatus?.locked ?? null), JSON.stringify(s.botStatus?.deletion ?? null)]);
+  const log = s.botStatus?.convId === conv.id ? s.botStatus.reconcileLog ?? [] : [];
+  const logView = log.length ? <ReconcileLog log={log} /> : null;
+  if (!v.lock && !v.send && v.deletion === "none") {
+    if (!note && !logView) return null;
+    return <>{note && <div class="bot-recovery ok" role="status"><Icon name="check" size={13} />{note}</div>}{logView}</>;
+  }
   const name = conv.title;
   const act = async (fn: () => Promise<unknown>) => {
     setBusy(true);
     try { await fn(); } catch (e) { setNote(errText(e)); } finally { setBusy(false); }
   };
+  // Sealed: the holder itself recorded that it writes nothing more. Unsealed: nothing shows whether it is still working.
+  // Requests left pending on the host and follow-ups left undone each need their own confirmation, whoever holds it.
+  const { sealed, requests, reconcile } = lockChecks(s.botStatus?.locked);
+  const needsHandRepair = !!reconcile && !reconcile.repair;
+  const ready = checked && requests.every((r) => resolved.includes(r)) && (!needsHandRepair || reconciled);
+  const toggleRequest = (id: string, on: boolean) => setResolved((cur) => (on ? [...cur.filter((r) => r !== id), id] : cur.filter((r) => r !== id)));
   const release = () => act(async () => {
-    const ok = await c.recoverBot(conv.id, s.botStatus?.locked);
+    const ok = await c.recoverBot(conv.id, s.botStatus?.locked, {
+      ...(sealed ? {} : { holderStopped: true }),
+      ...(requests.length ? { resolvedRequests: requests.filter((r) => resolved.includes(r)) } : {}),
+      ...(needsHandRepair && reconciled ? { reconciled: true } : {}),
+    });
     setNote(ok ? `Hold released. ${name} is ready.` : "The hold changed in the meantime. Check again before releasing it.");
   });
   const keep = () => act(async () => {
@@ -1044,11 +1211,42 @@ export function RecoveryBanner({ c, s, conv }: { c: Controller; s: UiState; conv
       )}
       {v.lock && (
         <div class="br-part">
-          <div class="br-title"><Icon name="clock" size={14} />{name} is still marked as busy</div>
-          <div class="br-body">An earlier run didn't finish cleanly. It may still be working in another window, or it stopped after doing something without recording it. Releasing the hold doesn't undo or repeat anything.</div>
-          <label class="br-check"><input type="checkbox" checked={checked} onChange={(e) => setChecked(e.currentTarget.checked)} /> I checked what this bot already changed, and it isn't running anywhere else.</label>
+          {sealed ? (
+            <>
+              <div class="br-title"><Icon name="clock" size={14} />{name} is waiting for a check</div>
+              <div class="br-body">Its last run has stopped, but didn't end cleanly: it failed, was stopped, an action's result is unknown, or its run count wasn't confirmed saved. Check what it changed before it runs again. Releasing the hold doesn't undo or repeat anything.</div>
+              <label class="br-check"><input type="checkbox" checked={checked} onChange={(e) => setChecked(e.currentTarget.checked)} /> I checked what this bot already changed.</label>
+            </>
+          ) : (
+            <>
+              <div class="br-title"><Icon name="clock" size={14} />{name} is still marked as busy</div>
+              <div class="br-body">A run or a settings change took hold of {name} and never recorded that it finished. Mini can't tell whether it is still working in another window or worker, or stopped without recording it. If it is still working, releasing lets it write over newer changes. Release only if you know it has stopped, for example that window was closed or the app or worker restarted. Releasing doesn't undo or repeat anything.</div>
+              <label class="br-check"><input type="checkbox" checked={checked} onChange={(e) => setChecked(e.currentTarget.checked)} /> I know what held {name} has stopped, and I checked what it already changed.</label>
+            </>
+          )}
+          {requests.length > 0 && (
+            <div class="br-requests" role="group" aria-label="Approval requests still open on the host">
+              <div class="br-body">
+                It stopped while {requests.length === 1 ? "an action was" : `${requests.length} actions were`} waiting for approval, and the host never confirmed {requests.length === 1 ? "that request" : "those requests"} withdrawn. Someone may still approve {requests.length === 1 ? "it" : "them"} and the action run, even after the hold is released. Answer or withdraw each one on the host first.
+              </div>
+              {requests.map((r) => (
+                <label class="br-check" key={r}>
+                  <input type="checkbox" checked={resolved.includes(r)} onChange={(e) => toggleRequest(r, e.currentTarget.checked)} /> I answered or withdrew request <code>{r}</code>.
+                </label>
+              ))}
+            </div>
+          )}
+          {reconcile && (
+            <div class="br-reconcile" role="group" aria-label="Follow-up writes left undone">
+              <div class="br-body">
+                Its run left {reconcileLine(reconcile)}.{" "}
+                {reconcile.repair ? "Releasing saves them first, once; if that fails, the hold stays." : "Mini can't save these by itself: settle them by hand (check the dead letters and the event's key) before releasing, or the event may run twice."}
+              </div>
+              {needsHandRepair && <label class="br-check"><input type="checkbox" checked={reconciled} onChange={(e) => setReconciled(e.currentTarget.checked)} /> I settled these follow-up records by hand.</label>}
+            </div>
+          )}
           <div class="br-acts">
-            <Button size="sm" kind="primary" disabled={!checked || busy} onClick={() => void release()}>Release hold</Button>
+            <Button size="sm" kind="primary" disabled={!ready || busy} onClick={() => void release()}>Release hold</Button>
             <Button size="sm" kind="ghost" disabled={busy} onClick={() => void act(async () => { await c.refreshBotStatus(conv.id); setNote(""); })}>Check again</Button>
           </div>
         </div>
@@ -1068,7 +1266,27 @@ export function RecoveryBanner({ c, s, conv }: { c: Controller; s: UiState; conv
         </div>
       )}
       {note && <div class="br-note" role="status">{note}</div>}
+      {logView}
     </section>
+  );
+}
+
+/** Follow-up writes recovered runs left undone, and how each was settled when the hold was released. */
+function ReconcileLog({ log }: { log: readonly ReconcileLogEntry[] }) {
+  return (
+    <details class="br-log">
+      <summary>Follow-ups settled on release ({log.length})</summary>
+      <ul>
+        {log.map((r) => (
+          <li key={`${r.at}:${r.runId ?? ""}`}>
+            {r.resolution?.how === "repaired" ? "Saved on release" : r.resolution?.how === "acknowledged" ? "Settled by hand" : "Kept"}
+            {r.resolution ? ` · ${new Date(r.resolution.at).toLocaleString()}` : ""}
+            {r.runId ? <> · run <code>{r.runId}</code></> : null}
+            <div class="muted">{reconcileLine(r)}</div>
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }
 

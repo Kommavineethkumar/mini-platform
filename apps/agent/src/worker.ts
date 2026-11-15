@@ -2,22 +2,35 @@
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { forkConversation } from "./core/branch";
 import {
+  admitDeadLetterRetry,
+  admitTriggerIdempotency,
   checkBotRateLimit,
   checkTriggerIdempotency,
+  claimDeadLetterRetry,
   claimTriggerIdempotency,
+  discardDeadLetter,
+  listPendingTriggerIdempotency,
+  reconcileDeadLetterRetry,
+  recoverTriggerIdempotency,
+  releaseDeadLetterRetry,
+  settleRetryingDeadLetter,
+  ensureDeadLetter,
+  importLegacyDeadLetters,
+  getDeadLetter,
+  getTriggerIdempotency,
   evaluateBotHandoffs,
   isBotLockExpired,
   listDeadLetters,
   MAX_IDEMPOTENCY_KEY,
   parseTriggerPayload,
   previewScheduleRuns,
+  queueTriggerIdempotency,
   readBotRuntime,
-  recordDeadLetter,
   recordTriggerIdempotency,
   releaseTriggerIdempotency,
+  noteTriggerFired,
   selectTrigger,
   updateBotHealthAfterRun,
-  updateDeadLetterStatus,
 } from "./core/bot-engine";
 import { appendBotRunLedger, findBotRunEntry, ledgerEntryFromRun, listBotRunLedger, readBotRunPayload, rollupBotHealth } from "./core/bot-ledger";
 import { BOT_PACK_FIELDS, exportBotPack, importBotPack } from "./core/bot-pack";
@@ -26,7 +39,7 @@ import { runBotSandboxTest } from "./core/bot-test";
 import { BOT_LIMITS, checkBotBound, isBotPersona, isBotScope, isBotTriggerKind, parseBotHandoffs, parseBotSkills, parseBotTriggers } from "./core/bot-limits";
 import { HeadlessControl, remoteSteers, withRemoteSteer, withoutRemoteSteers, type RemoteCommand } from "./core/control";
 import { RunGuard, stricterMode } from "./core/guard";
-import { botStateKey, clearBotState, errMessage, readBotState, runTurn, type TurnResult } from "./core/loop";
+import { botStateKey, clearBotState, errMessage, keptClaimOf, readBotState, runTurn, type BotClaimThrown, type TurnResult } from "./core/loop";
 import { MemoryEngine, forget, recall, remember, type Caller, type MemoryContext, type RecallInput, type RememberInput, type Who } from "./core/memory";
 import { resolveRole, roleFromBot } from "./core/roles";
 import { MODES, readSettings } from "./core/settings";
@@ -58,7 +71,7 @@ import {
   type Thinking,
 } from "./core/types";
 import { SKILL_NAME, asSkillBody, sourceLabel } from "./core/skills";
-import { AgentStore, DEFAULT_SEARCH_LIMIT, K, MAX_SEARCH_LIMIT, searchWords, updateKv } from "./core/store";
+import { AgentStore, DEFAULT_SEARCH_LIMIT, K, MAX_SEARCH_LIMIT, searchWords, updateKv, type BotClaim, type ClaimReconcile, type ClaimSealReason, type ClaimTriggerAccount, type FollowUpRepair } from "./core/store";
 import { asModels, parseModelKey, windowFor } from "./platform/common";
 import { createWorkerPlatform } from "./platform/worker";
 import { botsWidget, needsYouWidget, runsWidget } from "./core/widgets";
@@ -101,6 +114,9 @@ interface AskOutcome {
   turn: TurnResult;
   timedOut: boolean;
   handoffs: HandoffOutcome[];
+  healthWarning?: string;
+  /** The run's health update (with `AskInternal.trigger`'s firing) is confirmed saved. */
+  recordSaved?: boolean;
   /** The bot's ledger entry for this run (bot turns only). */
   ledger?: BotRunEntry;
 }
@@ -115,7 +131,63 @@ interface AskInternal {
   payload?: Record<string, unknown>;
   /** The trigger that fired, for the ledger. */
   triggerId?: string;
+  /**
+   * The trigger firing to count with the run's health, in the same write under the run's claim (see `noteTriggerFired`).
+   * It is written with the claim before the turn starts (`RunOptions.triggerFiring`), so a turn that throws or a holder
+   * that dies leaves it for the claim's release to count.
+   */
+  trigger?: ClaimTriggerAccount;
+  /**
+   * The caller's own writes about this run (dead letter, idempotency record, retry status). Run exactly once by
+   * `executeAsk`, however the turn ended: with its `outcome` when it returned (after its accounting, handoffs and ledger),
+   * with the `failure` when it (or anything before it) threw. Always while the bot's claim is still held, before it is
+   * settled: the claim is released only for a clean run whose record is saved and whose follow-up resolved. A follow-up
+   * that throws seals the claim with what it left undone (`ClaimReconcile`, from `followUpInfo`), and its error is what
+   * `executeAsk` throws.
+   */
+  followUp?: (outcome: AskOutcome | undefined, failure: unknown) => Promise<void>;
+  /** Which follow-up this is, kept with the claim when it fails (`ClaimReconcile.followUp`). */
+  followUpInfo?: ClaimReconcile["followUp"];
+  /** What admitted the run, fenced to it under its claim before the turn starts (`RunOptions.admission`). */
+  admission?: RunOptions["admission"];
 }
+
+/** What `askTurn` got to before it returned or threw, for `executeAsk` to settle the bot's claim. */
+interface AskProgress {
+  /** The bot whose claim the turn took (a real bot turn, not a dry run). */
+  botId?: string;
+  /** The turn's result, once it returned. */
+  turn?: TurnResult;
+  /** The run's health update (with its trigger firing) is confirmed saved. */
+  recordSaved?: boolean;
+  /**
+   * Dead letters for this bot's handoffs that could not be written and that no target claim keeps: settled with this
+   * bot's own claim (`ClaimReconcile.repair`), so they are finished before it is released.
+   */
+  handoffFailure?: { error: unknown; repair?: FollowUpRepair };
+}
+
+/** On a follow-up's error: the exact writes it meant to make (`FollowUpRepair`), for its claim's recovery to finish. */
+function withRepair(e: unknown, repair: FollowUpRepair): unknown {
+  const err = e instanceof Error ? e : new Error(errMessage(e));
+  return Object.assign(err, { followUpRepair: repair });
+}
+
+const repairOf = (e: unknown): FollowUpRepair | undefined =>
+  e && typeof e === "object" && (e as { followUpRepair?: unknown }).followUpRepair && typeof (e as { followUpRepair?: unknown }).followUpRepair === "object" ? ((e as { followUpRepair: FollowUpRepair }).followUpRepair) : undefined;
+
+/** Set on a follow-up's error once its reconcile is kept with a held claim: the claim's recovery finishes it. */
+const reconcileHeld = (e: unknown): boolean => !!e && typeof e === "object" && (e as { reconcileHeld?: unknown }).reconcileHeld === true;
+
+/** Both repairs, as one (dead letters of both; one idempotency record and retry status, the first's when both have one). */
+function mergeRepair(a: FollowUpRepair | undefined, b: FollowUpRepair | undefined): FollowUpRepair | undefined {
+  if (!a || !b) return a ?? b;
+  const deadLetters = [...(a.deadLetters ?? []), ...(b.deadLetters ?? [])];
+  return { ...b, ...a, ...(deadLetters.length ? { deadLetters } : {}) };
+}
+
+/** Most dead letters one claim's repair carries (each holds a prompt; the claim is one storage value). */
+const MAX_REPAIR_DEAD_LETTERS = 8;
 
 /** A headless run is one action with a 10 minute limit: a pause longer than this ends the run instead of letting the host kill it. */
 const HEADLESS_PAUSE_LIMIT_MS = 9 * 60_000;
@@ -173,6 +245,21 @@ function effectiveMode(personMode: Mode, requested: unknown, bot?: Pick<Conversa
 
 const errCode = (e: unknown) => (e && typeof e === "object" ? (e as { code?: unknown }).code : undefined);
 
+/**
+ * The trigger idempotency keys a held claim names as its own firing's (its follow-up's key and the key its repair
+ * settles), through any recoveries that took it over.
+ */
+function claimIdempotencyKeys(claim: unknown): Set<string> {
+  const keys = new Set<string>();
+  let c: unknown = claim;
+  for (let depth = 0; depth < 21 && c && typeof c === "object"; depth++) {
+    const { reconcile, recovering } = c as Partial<BotClaim>;
+    for (const k of [reconcile?.followUp?.idempotencyKey, reconcile?.repair?.idempotency?.key]) if (typeof k === "string" && k) keys.add(k);
+    c = recovering;
+  }
+  return keys;
+}
+
 function errorClassOf(e: unknown, run?: Run): ErrorClass {
   const own = run?.attempts?.at(-1)?.errorClass;
   if (own) return own;
@@ -215,22 +302,12 @@ function hostOf(url: string): string {
 }
 
 /**
- * Change a bot's stored record outside a run (health, trigger state). Under the bot's claim when it is free, so no turn
- * in another view saves over it; when a claim is held (a run going, or one kept for recovery) the change is made anyway:
- * these fields belong to the engine, not to the turn.
+ * Change a bot's stored record outside a run (health, trigger state) under the bot's claim, so no turn saves over it.
+ * `keptRun` is the run that just returned and handed its claim back (`RunOptions.keepBotClaim`): the change is made under
+ * that claim, which the caller then releases or seals. A claim anyone else holds, or a sealed one, refuses the change.
  */
-async function updateBotRecord(store: AgentStore, id: string, fn: (c: Conversation) => void | false): Promise<Conversation | undefined> {
-  let ran = false;
-  const apply = () => {
-    ran = true;
-    return store.modifyConversation(id, (c) => (c.bot ? fn(c) : false));
-  };
-  try {
-    return await store.withBotLock(id, apply, true);
-  } catch (e) {
-    if (ran) throw e;
-    return apply();
-  }
+async function updateBotRecord(store: AgentStore, id: string, fn: (c: Conversation) => void | false, keptRun?: string): Promise<Conversation | undefined> {
+  return store.withBotRecordClaim(id, () => store.modifyConversation(id, (c) => (c.bot ? fn(c) : false)), keptRun);
 }
 
 /**
@@ -239,6 +316,71 @@ async function updateBotRecord(store: AgentStore, id: string, fn: (c: Conversati
  * (`manual` skips that check: an operator's retry). After a real bot turn its health is counted and its handoffs run.
  */
 async function executeAsk(ctx: WorkerCtx, input: AskInput, o: AskInternal = {}): Promise<AskOutcome> {
+  const progress: AskProgress = {};
+  let outcome: AskOutcome | undefined;
+  let failure: unknown;
+  let threw = false;
+  try {
+    outcome = await askTurn(ctx, input, o, progress);
+  } catch (e) {
+    threw = true;
+    failure = e;
+  }
+  let followUpFailed = false;
+  let followUpError: unknown;
+  if (o.followUp) {
+    try {
+      await o.followUp(outcome, threw ? failure : undefined);
+    } catch (e) {
+      followUpFailed = true;
+      followUpError = e;
+    }
+  }
+  // The claim the turn kept: handed back by a turn that returned, or carried by the error of one that threw.
+  const turn = progress.turn;
+  const claim: BotClaimThrown | undefined = turn?.botClaimKept ? { runId: turn.run.id, ...(turn.botOutcomeUnknown ? { outcomeUnknown: true } : {}) } : keptClaimOf(failure);
+  // What this run left undone: the caller's follow-up, and dead letters of its handoffs no target claim keeps.
+  const handoff = progress.handoffFailure;
+  // A follow-up that failed without saying what it meant to write cannot be repaired by Mini: no partial repair either.
+  const followUpRepair = followUpFailed ? repairOf(followUpError) : undefined;
+  const repair = (followUpFailed && !followUpRepair) || (handoff && !handoff.repair) ? undefined : mergeRepair(followUpRepair, handoff?.repair);
+  const followUp = followUpFailed ? o.followUpInfo : progress.botId ? { kind: "handoff" as const, source: `handoff:${progress.botId}` } : undefined;
+  const reconcile: ClaimReconcile | undefined = followUpFailed || handoff
+    ? {
+        at: Date.now(),
+        reason: "follow_up_failed",
+        error: [followUpFailed ? errMessage(followUpError) : "", handoff ? `Handoff dead letter not saved: ${errMessage(handoff.error)}` : ""].filter(Boolean).join(" · ").slice(0, 2000),
+        ...(claim ? { runId: claim.runId } : {}),
+        ...(turn ? {} : { turnFailed: true }),
+        ...(followUp ? { followUp } : {}),
+        ...(repair ? { repair } : {}),
+      }
+    : undefined;
+  let held = false;
+  if (progress.botId && claim) {
+    held = await settleRunClaim(ctx, progress.botId, {
+      claim,
+      ...(turn ? { turn } : {}),
+      clean: !threw && turn?.botAcknowledged === true && progress.recordSaved === true,
+      reason: !turn ? "turn_failed" : !progress.recordSaved ? "accounting_failed" : threw ? "turn_failed" : turn.botClaimSeal ?? "run_unfinished",
+      ...(reconcile ? { reconcile } : {}),
+    });
+  }
+  if (followUpFailed) {
+    // Whether a held claim keeps what was left undone: when none does, the caller is the only one left to keep it.
+    if (followUpError && typeof followUpError === "object") Object.assign(followUpError, { reconcileHeld: held });
+    throw followUpError;
+  }
+  if (threw) throw failure;
+  if (handoff && !held) {
+    ctx.log("bot handoff dead letter not saved and not kept with the claim", progress.botId, errMessage(handoff.error));
+    throw handoff.error;
+  }
+  return outcome!;
+}
+
+/** `executeAsk`'s turn and its own writes (record, ledger, handoffs); `progress` says how far it got. */
+async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress: AskProgress): Promise<AskOutcome> {
   const prompt = typeof input?.prompt === "string" ? input.prompt.trim() : "";
   if (!prompt) throw invalid("prompt is required");
   if (prompt.length > MAX_PROMPT) throw invalid("prompt is too long (100,000 characters at most)");
@@ -292,6 +434,8 @@ async function executeAsk(ctx: WorkerCtx, input: AskInput, o: AskInternal = {}):
   const stepCap = bot?.botMaxSteps ? clampInt(bot.botMaxSteps, 1, 200, 100) : 100;
   const fallbackModel = trimmed(input.fallbackModel, BOT_LIMITS.model) ?? (bot ? trimmed(bot.botFallbackModel, BOT_LIMITS.model) : undefined) ?? (cfg.fallbackModel || undefined);
   const interactionMode = input.interactionMode as InteractionMode | undefined;
+  // A real bot turn keeps its claim for `executeAsk` to settle, returned or thrown.
+  if (bot && !dryRun) progress.botId = bot.id;
   const r = await runTurn(platform, {
     text: prompt,
     conversationId,
@@ -320,25 +464,57 @@ async function executeAsk(ctx: WorkerCtx, input: AskInput, o: AskInternal = {}):
       ...(interactionMode ? { interactionMode } : {}),
       ...(dryRun ? { dryRun: true } : {}),
       ...(triggerSource ? { triggerSource } : {}),
+      ...(o.manual ? { circuitBypass: true } : {}),
+      // A bot run keeps its claim until everything written for it below is done, so no run starts on a stale circuit
+      // and a seal really is its holder's last write.
+      ...(bot && !dryRun ? { keepBotClaim: true } : {}),
+      ...(bot && !dryRun && o.trigger ? { triggerFiring: o.trigger } : {}),
+      ...(bot && !dryRun && o.admission ? { admission: o.admission } : {}),
       ...(fallbackModel ? { fallbackModel } : {}),
       ...(handoffDepth ? { handoffDepth } : {}),
       ...(o.handoffChain?.length ? { handoffChain: [...o.handoffChain] } : {}),
     },
   });
+  progress.turn = r;
   const handoffs: HandoffOutcome[] = [];
   let ledger: BotRunEntry | undefined;
+  let healthWarning: string | undefined;
+  let recordSaved = false;
   if (bot) {
+    let saved: Conversation | undefined;
     // The ledger never fails the run it records.
     const escalated = Boolean(r.run.escalatedAt) || r.run.steps.some((s) => s.action === "escalate_model" || s.virtualKind === "escalate");
     const entry = ledgerEntryFromRun(r.run, { source: triggerSource ?? "ask", ...(o.triggerId ? { triggerId: o.triggerId } : {}), text: r.text, escalated });
     ledger = await appendBotRunLedger(platform.store, entry, o.payload).catch(() => undefined);
     if (!dryRun) {
       const entries = await listBotRunLedger(platform.store, bot.id, { limit: 200 }).catch(() => [] as BotRunEntry[]);
-      const saved = await updateBotRecord(store, bot.id, (c) => {
+      const account = (c: Conversation) => {
         updateBotHealthAfterRun(c, r.run, Date.now());
         if (entries.length) c.botHealth = rollupBotHealth(c.botHealth, entries);
-      });
-      handoffs.push(...(await runHandoffs(ctx, saved ?? bot, r, handoffDepth, [...(o.handoffChain ?? []), bot.id], o.payload)));
+        if (o.trigger) noteTriggerFired(c, o.trigger.id, o.trigger.fireId, r.run.status, o.trigger.firedAt);
+      };
+      // The count is idempotent per run and per firing, so a write whose outcome is unknown is tried once more.
+      let lastError: unknown;
+      for (let attempt = 0; attempt < 2 && !recordSaved; attempt++) {
+        try {
+          saved = await updateBotRecord(store, bot.id, account, r.run.id);
+          recordSaved = true;
+          progress.recordSaved = true;
+        } catch (e) {
+          lastError = e;
+        }
+      }
+      if (!recordSaved) {
+        healthWarning = "Bot health could not be confirmed saved; the bot stays held until it is checked in Bot Studio, where releasing it counts the run.";
+        ctx.log("bot health update failed after run", bot.id, r.run.id, errMessage(lastError));
+      }
+      // Handoffs run while this bot's claim is held (a chain never comes back to a bot in it, `evaluateBotHandoffs`).
+      const handed = await runHandoffs(ctx, saved ?? bot, r, handoffDepth, [...(o.handoffChain ?? []), bot.id], o.payload);
+      handoffs.push(...handed.outcomes);
+      if (handed.failure) {
+        progress.handoffFailure = handed.failure;
+        healthWarning = "A handoff's dead letter could not be saved; the bot stays held until it is checked in Bot Studio, where releasing it saves the dead letter.";
+      }
       const direct = handoffs.filter((h) => h.from === bot.id);
       if (ledger && direct.length) {
         const withHandoffs: BotRunEntry = {
@@ -349,18 +525,72 @@ async function executeAsk(ctx: WorkerCtx, input: AskInput, o: AskInternal = {}):
       }
     }
   }
-  return { turn: r, timedOut: control.timedOut, handoffs, ...(ledger ? { ledger } : {}) };
+  if (r.botOutcomeUnknown) {
+    healthWarning = "An action's outcome is unknown and it may still be running elsewhere; the bot stays held until someone checks it in Bot Studio.";
+  }
+  return { turn: r, timedOut: control.timedOut, handoffs, ...(ledger ? { ledger } : {}), ...(healthWarning ? { healthWarning } : {}), ...(recordSaved ? { recordSaved } : {}) };
+}
+
+/**
+ * Settle the claim a bot turn handed back (`RunOptions.keepBotClaim`), returned or thrown, after the last write made for
+ * its run (its record, handoffs, ledger and the caller's follow-up):
+ * - an action whose outcome is unknown keeps it held, unsealed: nothing proves that action has stopped. A follow-up that
+ *   failed is kept on the claim (`noteRunClaimReconcile`);
+ * - a clean run whose record is saved and whose follow-up resolved releases it;
+ * - anything else seals it: a follow-up that failed is sealed with what it left undone (`ClaimReconcile`) in one write.
+ * A crash before this, or a write here that fails, leaves it unsealed, and recovery fails closed until someone attests
+ * the worker stopped. Resolves whether `s.reconcile` is now kept with the claim (its recovery finishes it).
+ */
+async function settleRunClaim(
+  ctx: WorkerCtx,
+  botId: string,
+  s: { claim: BotClaimThrown; turn?: TurnResult; clean: boolean; reason: ClaimSealReason; reconcile?: ClaimReconcile },
+): Promise<boolean> {
+  const store = new AgentStore(createWorkerPlatform(ctx).store);
+  const runId = s.claim.runId;
+  const failed = (what: string) => (e: unknown) => {
+    ctx.log(what, botId, runId, errMessage(e));
+    return false;
+  };
+  if (s.claim.outcomeUnknown) {
+    ctx.log("bot claim kept unsealed: an action's outcome is unknown", botId, runId);
+    if (!s.reconcile) return false;
+    const kept = await store.noteRunClaimReconcile(botId, runId, s.reconcile).catch(failed("bot follow-up failure could not be kept with its claim"));
+    if (!kept) ctx.log("bot follow-up left undone", botId, runId, JSON.stringify(s.reconcile));
+    return kept;
+  }
+  const release = s.clean && !s.reconcile;
+  const done = await (release
+    ? store.releaseRunClaim(botId, runId)
+    : store.sealRunClaim(botId, runId, s.reconcile ? "follow_up_failed" : s.reason, s.reconcile ? { reconcile: s.reconcile } : {})
+  ).catch(failed("bot claim could not be settled after run"));
+  if (!done) {
+    ctx.log(release ? "bot claim was not released after run" : "bot claim was not sealed after run", botId, runId);
+    if (s.reconcile) ctx.log("bot follow-up left undone", botId, runId, JSON.stringify(s.reconcile));
+  }
+  return done && !!s.reconcile;
 }
 
 /**
  * Hand a finished bot run on to the bots its rules name, one after the other, each one hop deeper. `evaluateBotHandoffs`
  * ends every chain (a hop limit, no self-handoff, one handoff per target). A handoff that cannot run, or whose run fails,
- * is kept as a dead letter instead of being lost; it never fails the run that handed off.
+ * is kept as a dead letter instead of being lost; it never fails the run that handed off. A dead letter that cannot be
+ * written is never dropped: the target's claim keeps it when its follow-up failed under that claim; otherwise it comes
+ * back as `failure`, for the source's claim to keep (`AskProgress.handoffFailure`).
  */
-async function runHandoffs(ctx: WorkerCtx, source: Conversation, r: TurnResult, depth: number, chain: string[], payload?: Record<string, unknown>): Promise<HandoffOutcome[]> {
+async function runHandoffs(
+  ctx: WorkerCtx,
+  source: Conversation,
+  r: TurnResult,
+  depth: number,
+  chain: string[],
+  payload?: Record<string, unknown>,
+): Promise<{ outcomes: HandoffOutcome[]; failure?: { error: unknown; repair?: FollowUpRepair } }> {
   const kv = createWorkerPlatform(ctx).store;
   const store = new AgentStore(kv);
   const out: HandoffOutcome[] = [];
+  const unsaved: DeadLetterEntry[] = [];
+  const errors: string[] = [];
   const payloadText = payload ? JSON.stringify(payload) : undefined;
   for (const { rule, prompt } of evaluateBotHandoffs(source, r.run, r.text, depth, { handoffChain: chain, payloadText })) {
     const base = { botId: rule.targetBotId, ruleId: rule.id, ...(rule.targetBotTitle ? { botTitle: rule.targetBotTitle } : {}), from: source.id, depth: depth + 1 };
@@ -370,22 +600,52 @@ async function runHandoffs(ctx: WorkerCtx, source: Conversation, r: TurnResult, 
       continue;
     }
     const triggerSource = `handoff:${source.id}`;
-    let outcome: AskOutcome | undefined;
-    let failure: unknown;
+    // The dead letter is written before the target's claim is settled, however its turn ended (`AskInternal.followUp`).
+    // Its id is fixed first, so a failed write can be finished later exactly once (`FollowUpRepair`).
+    const record = async (outcome: AskOutcome | undefined, failure: unknown) => {
+      const run = outcome?.turn.run;
+      const error = failure ? errMessage(failure) : run?.status === "error" ? run.error ?? "The bot run failed." : undefined;
+      const dead: DeadLetterEntry | undefined = error
+        ? { id: newId("dlq"), status: "pending", conversationId: target.id, botTitle: target.title, source: triggerSource, prompt: prompt.slice(0, 100_000), error: error.slice(0, 2000), errorClass: errorClassOf(failure, run), failedAt: Date.now(), attempts: 1, ...(run ? { lastRunId: run.id } : {}) }
+        : undefined;
+      let saved = true;
+      try {
+        if (dead) await ensureDeadLetter(kv, dead);
+      } catch (e) {
+        saved = false;
+        throw withRepair(e, { deadLetters: [dead!] });
+      } finally {
+        out.push({ ...base, botTitle: target.title, ...(run ? { runId: run.id, status: run.status } : {}), ...(error ? { error: saved ? error : `${error} (its dead letter could not be saved)` } : {}), ...(dead && saved ? { deadLetterId: dead.id } : {}) });
+        if (outcome) out.push(...outcome.handoffs);
+      }
+    };
+    let recorded = false;
     try {
-      outcome = await executeAsk(ctx, { prompt, conversationId: target.id, mustExist: true, triggerSource, handoffDepth: depth + 1 }, { handoffChain: chain });
+      await executeAsk(ctx, { prompt, conversationId: target.id, mustExist: true, triggerSource, handoffDepth: depth + 1 }, {
+        handoffChain: chain,
+        followUp: async (outcome, failure) => {
+          recorded = true;
+          await record(outcome, failure);
+        },
+        followUpInfo: { kind: "handoff", source: triggerSource },
+      });
     } catch (e) {
-      failure = e;
+      // Recorded by its follow-up, before the target's claim was settled. A follow-up that failed is kept with the
+      // target's claim when it held one; otherwise the source keeps it.
+      let lost: unknown;
+      if (!recorded) await record(undefined, e).catch((err: unknown) => { lost = err; });
+      else if (repairOf(e) && !reconcileHeld(e)) lost = e;
+      if (lost !== undefined) {
+        errors.push(errMessage(lost));
+        unsaved.push(...(repairOf(lost)?.deadLetters ?? []));
+      }
     }
-    const run = outcome?.turn.run;
-    const error = failure ? errMessage(failure) : run?.status === "error" ? run.error ?? "The bot run failed." : undefined;
-    const dead = error
-      ? await recordDeadLetter(kv, { conversationId: target.id, botTitle: target.title, source: triggerSource, prompt, error, errorClass: errorClassOf(failure, run), failedAt: Date.now(), attempts: 1, ...(run ? { lastRunId: run.id } : {}) }, newId).catch(() => undefined)
-      : undefined;
-    out.push({ ...base, botTitle: target.title, ...(run ? { runId: run.id, status: run.status } : {}), ...(error ? { error } : {}), ...(dead ? { deadLetterId: dead.id } : {}) });
-    if (outcome) out.push(...outcome.handoffs);
   }
-  return out;
+  if (!errors.length) return { outcomes: out };
+  ctx.log("bot handoff dead letters not saved", source.id, errors.join(" · "));
+  // More than one claim can carry are left for a person to settle by hand rather than kept in part.
+  const repair = unsaved.length <= MAX_REPAIR_DEAD_LETTERS ? { deadLetters: unsaved } : undefined;
+  return { outcomes: out, failure: { error: new Error(errors.join(" · ")), ...(repair ? { repair } : {}) } };
 }
 
 interface DelegateInput { task?: string; model?: string; maxSteps?: number; mode?: string; role?: string; thinking?: string; botId?: string; tokenBudget?: number }
@@ -519,7 +779,7 @@ async function syncLegacyBotState(kv: KvStore, conversationId: string, doc: BotM
  * back); then the bot runs. A failed run is kept as a dead letter so the event is never lost. A dry run writes nothing,
  * uses no idempotency key and counts toward no limit. `replayOf` tags a replay of an earlier run.
  */
-async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { replayOf?: string } = {}): Promise<BotTriggerOutput & { handoffs?: HandoffOutcome[]; retryAfterMs?: number }> {
+async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { replayOf?: string } = {}): Promise<BotTriggerOutput & { handoffs?: HandoffOutcome[]; retryAfterMs?: number; healthWarning?: string }> {
   const usedBotIdAlias = Boolean(input?.botId && !input?.conversationId);
   const withAliases = <T extends BotTriggerOutput>(o: T): T =>
     usedBotIdAlias
@@ -560,9 +820,15 @@ async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { repla
   const eventTag = typeof input.event === "string" ? input.event.trim() : "";
   const source = o.replayOf ? `replay:${o.replayOf}` : trigger ? `trigger:${trigger.id}` : eventTag ? `event:${eventTag}` : input.kind ?? "trigger";
   if (!dryRun && conv.botHealth?.circuitOpen) return withAliases({ ...tagged, reason: "circuit_open" });
-  // The key is claimed before a run-limit token is spent: a duplicate never uses up the bot's runs per hour.
+  // This firing's id: it names the firing on the trigger's count, on its idempotency key and on the run's claim.
+  const fireId = newId("fire");
+  // The key is claimed before a run-limit token is spent: a duplicate never uses up the bot's runs per hour. The claim
+  // records which firing took it; the run is fenced to it under the bot's claim before the turn (`admitTriggerIdempotency`).
   if (key) {
-    const claim = await claimTriggerIdempotency(kv, conversationId, key, now);
+    const claim = await claimTriggerIdempotency(kv, conversationId, key, now, { fireId, source, ...(trigger ? { triggerId: trigger.id } : {}) });
+    // Too many of the bot's keyed firings are still unsettled: refused, not run and not held, so the caller retries it
+    // later. No unsettled key is dropped to make room (that would let its event run twice).
+    if (claim.full) return withAliases({ ...tagged, reason: "idempotency_full" });
     if (!claim.claimed) return duplicate(claim.result);
   }
   if (!dryRun) {
@@ -571,70 +837,157 @@ async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { repla
       const limited: BotTriggerOutput = { ...tagged, reason: "rate_limited", ...(rate.retryAfterMs ? { retryAfterMs: rate.retryAfterMs } : {}) };
       if ((trigger?.limitPolicy ?? "skip") !== "wait") {
         // Dropped, not run: the key goes back so the caller can retry it later.
-        if (key) await releaseTriggerIdempotency(kv, conversationId, key, now).catch(() => undefined);
+        if (key) await releaseTriggerIdempotency(kv, conversationId, key, now, fireId).catch(() => undefined);
         return withAliases(limited);
       }
-      const held = await recordDeadLetter(kv, {
-        conversationId, botTitle: conv.title, ...(trigger ? { triggerId: trigger.id } : {}), source, prompt: selected.renderedPrompt,
+      const heldEntry: DeadLetterEntry = {
+        id: newId("dlq"), status: "pending", conversationId, botTitle: conv.title, ...(trigger ? { triggerId: trigger.id } : {}), source, prompt: selected.renderedPrompt.slice(0, 100_000),
         error: `Held: the bot is over its limit of ${conv.botMaxRunsPerHour} runs per hour. Retry it later.`, errorClass: "rate_limit", failedAt: now, attempts: 0,
-      }, newId);
-      const heldOut = withAliases({ ...limited, deadLetterId: held.id });
-      // Held as a dead letter: a repeat of the key gets this answer instead of holding the event twice.
-      if (key) await recordTriggerIdempotency(kv, conversationId, key, now, heldOut).catch(() => undefined);
+      };
+      const heldOut = withAliases({ ...limited, deadLetterId: heldEntry.id });
+      const unconfirmed = (e: unknown, step: "hold" | "settle") =>
+        Object.assign(new Error(step === "hold"
+          ? `This firing was rate limited and could not be confirmed kept as dead letter ${heldEntry.id}: ${errMessage(e)} Its idempotency key stays pending; recover it in Bot Studio.`
+          : `This firing was held as dead letter ${heldEntry.id}, but its idempotency key could not be settled: ${errMessage(e)} Recovering the key settles it to that dead letter.`), {
+          code: step === "hold" ? "hold_unconfirmed" : "hold_unsettled",
+          detail: { reason: step === "hold" ? "hold_unconfirmed" : "hold_unsettled", conversation: conversationId, deadLetterId: heldEntry.id, ...(key ? { idempotencyKey: key } : {}) },
+        });
+      if (key) {
+        // Fenced first: the key must still be this firing's, unrevoked, before anything is held. A key a recovery revoked
+        // meanwhile (a repeat may hold or run the event now) holds nothing.
+        try {
+          await queueTriggerIdempotency(kv, conversationId, key, fireId, heldEntry.id, now);
+        } catch (e) {
+          if (errCode(e) === "admission_revoked") return withAliases({ ...tagged, reason: "admission_revoked" });
+          throw e;
+        }
+      }
+      // Written under its fixed id: a repeat of this write never holds the event twice. A write that fails leaves the key
+      // pending with `heldAs`, for its recovery to settle once the dead letter is there, or to ask a person.
+      try {
+        // The bot was deleted before this hold landed (one swap decides both, `fenceDeletedBotDeadLetters`): nothing is
+        // held. Its key went with the bot, or is dropped here if this firing queued it after the deletion removed it.
+        if ((await ensureDeadLetter(kv, heldEntry, { fenceIfFull: !!key, now })) === "bot_deleted") {
+          if (key) await kv.delete?.(K.botIdem(conversationId))?.catch(() => undefined);
+          return withAliases({ ...tagged, reason: "bot_deleted" });
+        }
+      } catch (e) {
+        // A person decided this key while the write was delayed, fencing the dead letter: nothing is held, and the key is
+        // no longer this firing's to settle (a repeat may own it now).
+        if (errCode(e) === "admission_revoked") return withAliases({ ...tagged, reason: "admission_revoked" });
+        // No safe room: refused before the key is settled. Its id was fenced in the same swap, so it can never land
+        // later, and the key goes back for the caller to retry once room is made. Reported retryable only once the key is
+        // confirmed given back: a key still pending would answer the retry as a duplicate of a firing that never ran.
+        if (errCode(e) === "dead_letters_full") {
+          if (key) {
+            let releaseError: unknown;
+            const released = await releaseTriggerIdempotency(kv, conversationId, key, now, fireId, { heldAs: heldEntry.id }).catch((err) => ((releaseError = err), false));
+            if (!released) {
+              throw Object.assign(new Error(`This firing was rate limited and the dead letters are full, so nothing was held or run (dead letter ${heldEntry.id} is fenced and can never land), but its idempotency key could not be given back${releaseError ? `: ${errMessage(releaseError)}` : " (a recovery or another firing holds it now)"}. Do not retry until the key is recovered in Bot Studio (recover_key).`), {
+                code: "hold_release_unconfirmed",
+                detail: { reason: "hold_release_unconfirmed", conversation: conversationId, deadLetterId: heldEntry.id, idempotencyKey: key, fenced: true, retryable: false, recoveryRequired: true },
+              });
+            }
+          }
+          return withAliases({ ...limited, reason: "dead_letters_full" });
+        }
+        throw unconfirmed(e, "hold");
+      }
+      // Held as a dead letter: a repeat of the key gets this answer instead of holding the event twice. Only while the key
+      // is still this firing's, pending with this dead letter (a recovery may have settled it to the same answer since).
+      if (key) await recordTriggerIdempotency(kv, conversationId, key, Date.now(), heldOut, { fireId, heldAs: heldEntry.id }).catch((e) => { throw unconfirmed(e, "settle"); });
       return heldOut;
     }
   }
-  let outcome: AskOutcome | undefined;
-  let failure: unknown;
-  try {
-    outcome = await executeAsk(
-      ctx,
-      { prompt: selected.renderedPrompt, conversationId, mustExist: true, triggerSource: source, ...(dryRun ? { dryRun: true } : {}) },
-      { ...(payload.value ? { payload: payload.value } : {}), ...(trigger ? { triggerId: trigger.id } : {}) },
-    );
-  } catch (e) {
-    failure = e;
-  }
-  const run = outcome?.turn.run;
-  const status: RunStatus = run?.status ?? "error";
-  if (trigger && !dryRun) {
-    await updateBotRecord(store, conversationId, (c) => {
-      const t = c.botTriggers?.find((x) => x.id === trigger.id);
-      if (!t) return false;
-      t.lastFiredAt = now;
-      t.lastStatus = status;
-      t.fireCount = (t.fireCount ?? 0) + 1;
-    }).catch(() => undefined);
-  }
-  let deadLetterId: string | undefined;
-  if (!dryRun && (failure || status === "error")) {
-    let error = failure ? errMessage(failure) : run?.error ?? "The bot run failed.";
-    if (errCode(failure) === "conflict" && isBotLockExpired(await kv.get<{ id: string; at: number }>(K.lock(conversationId)), Date.now())) {
-      error = `${error} Its last run was interrupted long ago and needs recovery in Bot Studio before it runs again.`;
+  // One firing, counted once on the trigger however often its count is retried or recovered.
+  const firing: ClaimTriggerAccount | undefined = trigger && !dryRun ? { id: trigger.id, fireId, firedAt: now } : undefined;
+  // Everything written about this firing (its count, dead letter, ledger, idempotency record) is written by `finish`,
+  // before the run's claim is settled, however the turn ended (`AskInternal.followUp`). A `finish` that fails seals the
+  // claim with what it left undone, so no new run starts (and repeats the run's effects) before a person checks it.
+  const finish = async (outcome: AskOutcome | undefined, failure: unknown) => {
+    const run = outcome?.turn.run;
+    const status: RunStatus = run?.status ?? "error";
+    // Its key was recovered as orphaned before the run started: nothing ran, and the key is no longer this firing's to
+    // settle (a repeat of the event may hold it now). Nothing is counted, kept or recorded.
+    if (errCode(failure) === "admission_revoked") return withAliases({ ...tagged, reason: "admission_revoked" });
+    const held = errCode(failure) === "conflict" ? await kv.get<BotClaim>(K.lock(conversationId)).catch(() => undefined) : undefined;
+    // Refused because the run holding the bot is this same event (its claim names the key), or that run's recovery has
+    // since settled the key: a duplicate. Nothing is counted or kept as a dead letter (a retry of one would repeat the
+    // held run's actions), and the key is left for the held run's own record or recovery to settle.
+    if (key && !run && errCode(failure) === "conflict") {
+      const settled = (await getTriggerIdempotency(kv, conversationId, key, Date.now()).catch(() => undefined))?.result;
+      if (settled || claimIdempotencyKeys(held).has(key)) return duplicate(settled);
     }
-    const dead = await recordDeadLetter(kv, {
-      conversationId, botTitle: conv.title, ...(trigger ? { triggerId: trigger.id } : {}), source, prompt: selected.renderedPrompt,
-      error, errorClass: errorClassOf(failure, run), failedAt: Date.now(), attempts: 1, ...(run ? { lastRunId: run.id } : {}),
-    }, newId);
-    deadLetterId = dead.id;
-    if (outcome?.ledger) await appendBotRunLedger(kv, { ...outcome.ledger, deadLetterId }).catch(() => undefined);
-  }
-  const text = outcome?.turn.text;
-  const out: BotTriggerOutput & { handoffs?: HandoffOutcome[] } = withAliases({
-    ...tagged,
-    fired: !!run,
-    ...(run ? { runId: run.id, status: run.status } : {}),
-    ...(text ? { text } : {}),
-    ...(failure || status === "error" ? { reason: "error" } : {}),
-    ...(deadLetterId ? { deadLetterId } : {}),
-    ...(outcome?.handoffs.length ? { handoffs: outcome.handoffs } : {}),
-  });
-  if (key) {
+    // A firing that never reached a run (refused before its claim) is counted here, under a free claim only. A run that
+    // returned counted it with its health; a turn that threw still holds its claim, which names the firing
+    // (`BotClaim.trigger`) for the claim's recovery to count with how the run really ended.
+    if (firing && !run && !keptClaimOf(failure)) {
+      await updateBotRecord(store, conversationId, (c) => (noteTriggerFired(c, firing.id, firing.fireId, status, firing.firedAt) ? undefined : false)).catch(() => undefined);
+    }
+    // What this firing writes is decided first, with the dead letter's id fixed, so a write that fails can be finished
+    // later exactly as meant, once (`FollowUpRepair`), by the claim's recovery.
+    let dead: DeadLetterEntry | undefined;
+    if (!dryRun && (failure || status === "error")) {
+      let error = failure ? errMessage(failure) : run?.error ?? "The bot run failed.";
+      if (held?.sealed) error = `${error} Its last run left the bot held for a check in Bot Studio before it runs again.`;
+      else if (isBotLockExpired(held, Date.now())) error = `${error} An earlier run has held this bot for a long time without recording that it finished; check it in Bot Studio.`;
+      dead = {
+        id: newId("dlq"), status: "pending", conversationId, botTitle: conv.title, ...(trigger ? { triggerId: trigger.id } : {}), source, prompt: selected.renderedPrompt.slice(0, 100_000),
+        error: error.slice(0, 2000), errorClass: errorClassOf(failure, run), failedAt: Date.now(), attempts: 1, ...(run ? { lastRunId: run.id } : {}),
+      };
+    }
+    const text = outcome?.turn.text;
+    const out = withAliases({
+      ...tagged,
+      fired: !!run,
+      ...(run ? { runId: run.id, status: run.status } : {}),
+      ...(text ? { text } : {}),
+      ...(failure || status === "error" ? { reason: "error" } : {}),
+      ...(dead ? { deadLetterId: dead.id } : {}),
+      ...(outcome?.handoffs.length ? { handoffs: outcome.handoffs } : {}),
+      ...(outcome?.healthWarning ? { healthWarning: outcome.healthWarning } : {}),
+    });
     // The ledger keeps a short answer only: a hundred long ones would not fit one storage value.
     const { handoffs: _h, ...first } = out;
-    await recordTriggerIdempotency(kv, conversationId, key, now, { ...first, ...(text ? { text: text.slice(0, 2000) } : {}) });
+    const idempotency = key ? { key, at: now, fireId, result: { ...first, ...(text ? { text: text.slice(0, 2000) } : {}) } } : undefined;
+    try {
+      if (dead) {
+        await ensureDeadLetter(kv, dead);
+        if (outcome?.ledger) await appendBotRunLedger(kv, { ...outcome.ledger, deadLetterId: dead.id }).catch(() => undefined);
+      }
+      if (idempotency) await recordTriggerIdempotency(kv, conversationId, idempotency.key, Date.now(), idempotency.result, { firstAt: idempotency.at, fireId });
+    } catch (e) {
+      throw withRepair(e, { ...(dead ? { deadLetters: [dead] } : {}), ...(idempotency ? { idempotency } : {}) });
+    }
+    return out;
+  };
+  let out: Awaited<ReturnType<typeof finish>> | undefined;
+  let followed = false;
+  try {
+    await executeAsk(
+      ctx,
+      { prompt: selected.renderedPrompt, conversationId, mustExist: true, triggerSource: source, ...(dryRun ? { dryRun: true } : {}) },
+      {
+        ...(payload.value ? { payload: payload.value } : {}),
+        ...(trigger ? { triggerId: trigger.id } : {}),
+        // Written with the run's claim before the turn, and counted in the same write as the run's health.
+        ...(firing ? { trigger: firing } : {}),
+        followUp: async (outcome, failure) => {
+          followed = true;
+          out = await finish(outcome, failure);
+        },
+        followUpInfo: { kind: "trigger", source, ...(trigger ? { triggerId: trigger.id } : {}), ...(firing ? { fireId: firing.fireId } : {}), ...(key ? { idempotencyKey: key } : {}) },
+        ...(key ? { admission: { record: { idempotency: { key, fireId } }, admit: (runId: string) => admitTriggerIdempotency(kv, conversationId, key, fireId, runId, Date.now()) } } : {}),
+      },
+    );
+  } catch (e) {
+    // A turn that threw was recorded by its follow-up. A follow-up that failed part way is not repeated: its claim was
+    // sealed with what it left undone.
+    if (out) return out;
+    if (followed) throw e;
+    out = await finish(undefined, e);
   }
-  return out;
+  return out!;
 }
 
 export default {
@@ -727,8 +1080,16 @@ export default {
       ...(triggers?.ok && triggers.value.length ? { botTriggers: triggers.value } : {}),
       ...(handoffs?.ok && handoffs.value.length ? { botHandoffs: handoffs.value } : {}),
     };
-    await new AgentStore(platform.store).saveConversation(conversation);
-    return { conversationId: conversation.id, title, bot: true, conversation: { id: conversation.id, title, bot: true } };
+    // The bot is saved once. An index entry that fails after the save is reported here, not retried as a second save:
+    // the chat was marked before its save, so the next list brings it in (`AgentStore.reconcileIndex`).
+    let indexPending = false;
+    await new AgentStore(platform.store, {
+      onIndexError: (id, e) => {
+        indexPending = true;
+        ctx.log("bot saved; its list entry is pending", id, errMessage(e));
+      },
+    }).saveConversation(conversation);
+    return { conversationId: conversation.id, title, bot: true, conversation: { id: conversation.id, title, bot: true }, ...(indexPending ? { indexPending: true } : {}) };
   },
 
   /**
@@ -854,39 +1215,135 @@ export default {
     return fireBotTrigger(input, ctx);
   },
 
-  /** List, retry or discard bot runs that failed for good. A retry runs the kept prompt on its bot again (an open circuit does not stop it). */
+  /**
+   * List, retry, discard or reconcile bot runs that failed for good, and recover a bot's orphaned idempotency keys. A retry
+   * runs the kept prompt on its bot again (an open circuit does not stop it), once: it claims the entry atomically, is
+   * fenced to its run under the bot's claim, and settles the entry only while it still owns it.
+   */
   async "agent.bot.deadletter.v1"(input: BotDeadLetterInput, ctx: WorkerCtx): Promise<BotDeadLetterOutput> {
     const op = input?.op ?? "list";
-    if (op !== "list" && op !== "retry" && op !== "discard") throw invalid("op must be list, retry or discard");
+    if (!["list", "get", "retry", "discard", "reconcile", "keys", "recover_key", "import_legacy"].includes(op)) throw invalid("op must be list, get, retry, discard, reconcile, keys, recover_key or import_legacy");
     const kv = createWorkerPlatform(ctx).store;
+    // One entry by id, looked up directly (never through the capped list): kept here, or by an older version (`legacy`).
+    if (op === "get") {
+      const id = trimmed(input.id, 200);
+      if (!id) throw invalid("id is required to get a dead letter");
+      const entry = await getDeadLetter(kv, id);
+      if (!entry) throw notFound(`There is no dead letter ${id}.`);
+      return { entries: [entry] };
+    }
+    // Explicit recovery: only on the caller's word that no older version still writes (see `importLegacyDeadLetters`).
+    if (op === "import_legacy") {
+      const legacyImport = await importLegacyDeadLetters(kv, { oldWritersStopped: input.oldWritersStopped === true });
+      return { entries: await listDeadLetters(kv, { limit: 200 }), legacyImport };
+    }
     if (op === "list") {
       if (input.status !== undefined && !["pending", "retrying", "resolved", "discarded"].includes(input.status)) throw invalid("status must be pending, retrying, resolved or discarded");
       return { entries: await listDeadLetters(kv, { conversationId: trimmed(input.conversationId, 200), status: input.status, limit: input.limit }) };
     }
+    if (op === "keys" || op === "recover_key") {
+      const conversationId = trimmed(input.conversationId, 200);
+      if (!conversationId) throw invalid(`conversationId is required for ${op}`);
+      if (op === "keys") return { entries: [], keys: (await listPendingTriggerIdempotency(kv, conversationId, Date.now())).map(({ result: _r, settledAt: _s, ...k }) => k) };
+      const key = trimmed(input.key, MAX_IDEMPOTENCY_KEY);
+      if (!key) throw invalid("key is required for recover_key");
+      if (input.keyDecision !== undefined && input.keyDecision !== "ran" && input.keyDecision !== "rerun") throw invalid("keyDecision must be ran or rerun");
+      const r = await recoverTriggerIdempotency(kv, conversationId, key, Date.now(), input.keyDecision ? { decision: input.keyDecision } : {});
+      return {
+        entries: [],
+        keyRecovery: { ...r },
+        ...(r.status === "unknown"
+          ? {
+              needsDecision: r.legacy
+                ? "An older version claimed this key without recording which firing took it, so whether its event ran is unknown. Check what it did, then recover the key with keyDecision ran or rerun."
+                : r.deadLetterId
+                  ? `The key's firing was being held as dead letter ${r.deadLetterId}, which is not there. Check whether the event was handled, then recover the key with keyDecision ran or rerun.`
+                  : "The key's run ended without settling it, and what it did is unknown. Check what it did, then recover the key with keyDecision ran or rerun.",
+            }
+          : {}),
+      };
+    }
     const id = trimmed(input.id, 200);
     if (!id) throw invalid(`id is required to ${op} a dead letter`);
-    const entry = (await listDeadLetters(kv, { limit: 200 })).find((e) => e.id === id);
+    const entry = await getDeadLetter(kv, id);
     if (!entry) throw notFound(`There is no dead letter ${id}.`);
     if (op === "discard") {
-      const discarded = await updateDeadLetterStatus(kv, id, { status: "discarded" });
+      const discarded = await discardDeadLetter(kv, id);
       return { entries: discarded ? [discarded] : [], discarded: true };
     }
-    if (entry.status === "resolved" || entry.status === "discarded") throw invalid(`That dead letter is ${entry.status}; there is nothing to retry.`);
-    await updateDeadLetterStatus(kv, id, { status: "retrying" });
-    let outcome: AskOutcome | undefined;
-    let failure: unknown;
-    try {
-      outcome = await executeAsk(ctx, { prompt: entry.prompt, conversationId: entry.conversationId, mustExist: true, triggerSource: `deadletter:${entry.id}` }, { manual: true });
-    } catch (e) {
-      failure = e;
+    if (op === "reconcile") {
+      if (input.decision !== undefined && !["resolved", "pending", "discarded"].includes(input.decision)) throw invalid("decision must be resolved, pending or discarded");
+      const r = await reconcileDeadLetterRetry(kv, id, Date.now(), input.decision ? { decision: input.decision } : {});
+      if (r.status === "held") throw Object.assign(new Error("That retry may still be starting, or its run still holds the bot. Wait, or recover the bot in Bot Studio first."), { code: "conflict", detail: { reason: "retry_held", deadLetterId: id } });
+      if (!("entry" in r)) throw r.status === "not_found" ? notFound(`There is no dead letter ${id}.`) : invalid("That dead letter is not being retried; there is nothing to reconcile.");
+      return {
+        entries: [r.entry],
+        ...(r.status === "unknown" ? { needsDecision: "The retry's run ended without recording what it did. Check what it did, then reconcile it with a decision: resolved, pending or discarded." } : {}),
+      };
     }
-    const run = outcome?.turn.run;
-    const ok = !failure && run?.status !== "error";
-    const patch: Partial<DeadLetterEntry> = ok
-      ? { status: "resolved", attempts: entry.attempts + 1, ...(run ? { lastRunId: run.id } : {}) }
-      : { status: "pending", attempts: entry.attempts + 1, error: (failure ? errMessage(failure) : run?.error ?? "The bot run failed.").slice(0, 2000), errorClass: errorClassOf(failure, run), failedAt: Date.now(), ...(run ? { lastRunId: run.id } : {}) };
-    const updated = await updateDeadLetterStatus(kv, id, patch);
-    return { entries: updated ? [updated] : [], ...(run ? { runId: run.id, status: run.status } : {}) };
+    // Claimed atomically: of two retries at once, one runs and the other is refused.
+    const claim = await claimDeadLetterRetry(kv, id, Date.now(), newId);
+    if (!claim.ok) {
+      if (claim.reason === "not_found") throw notFound(`There is no dead letter ${id}.`);
+      if (claim.reason === "retrying") throw Object.assign(new Error("That dead letter is already being retried."), { code: "conflict", detail: { reason: "retry_in_progress", deadLetterId: id } });
+      throw invalid(`That dead letter is ${claim.reason}; there is nothing to retry.`);
+    }
+    const { attemptId } = claim;
+    const attempts = claim.entry.attempts;
+    // The entry is updated before the bot's claim is settled, however the turn ended (`AskInternal.followUp`), and only
+    // while this retry still owns it: a discard or another retry's result stands.
+    const settle = async (outcome: AskOutcome | undefined, failure: unknown) => {
+      const run = outcome?.turn.run;
+      const current = async () => await getDeadLetter(kv, id);
+      // Discarded or recovered before its run started: nothing ran, and the entry is no longer this retry's.
+      if (errCode(failure) === "admission_revoked") {
+        const now = await current();
+        return { entries: now ? [now] : [] };
+      }
+      // Never reached a run (the bot was busy, or a check before the turn refused it): given back untouched.
+      if (!run && !keptClaimOf(failure)) {
+        await releaseDeadLetterRetry(kv, id, attemptId);
+        throw failure;
+      }
+      const unknown = keptClaimOf(failure)?.outcomeUnknown === true || outcome?.turn.botOutcomeUnknown === true;
+      const runInfo = run ? { lastRunId: run.id } : {};
+      const reason = failure ? errMessage(failure) : run?.status === "stopped" ? "The retry was stopped before it finished." : run?.error ?? `The run ended as ${run?.status ?? "failed"}.`;
+      // Resolved only on a run that ended well. A stopped or failed one waits again; one whose outcome is unknown stays
+      // `retrying` for a person to decide (`reconcile`), never retried by itself.
+      const patch: Partial<DeadLetterEntry> = unknown
+        ? { attempts: attempts + 1, ...runInfo, outcomeUnknown: { at: Date.now(), ...(run ? { runId: run.id } : {}), error: reason.slice(0, 2000) } }
+        : !failure && run?.status === "done"
+          ? { status: "resolved", attempts: attempts + 1, ...runInfo }
+          : { status: "pending", attempts: attempts + 1, error: reason.slice(0, 2000), errorClass: errorClassOf(failure, run), failedAt: Date.now(), ...runInfo };
+      let updated: DeadLetterEntry | undefined;
+      try {
+        updated = await settleRetryingDeadLetter(kv, id, patch, attemptId);
+      } catch (e) {
+        // Finished by the claim's recovery while this retry still owns the entry (a later discard or retry stands).
+        throw withRepair(e, { retry: { deadLetterId: id, patch, attemptId } });
+      }
+      return { entries: updated ? [updated] : [], ...(run ? { runId: run.id, status: run.status } : {}) };
+    };
+    let result: Awaited<ReturnType<typeof settle>> | undefined;
+    let followed = false;
+    try {
+      await executeAsk(ctx, { prompt: entry.prompt, conversationId: entry.conversationId, mustExist: true, triggerSource: `deadletter:${entry.id}` }, {
+        manual: true,
+        followUp: async (outcome, failure) => {
+          followed = true;
+          result = await settle(outcome, failure);
+        },
+        followUpInfo: { kind: "dead_letter_retry", source: `deadletter:${entry.id}`, deadLetterId: entry.id },
+        admission: { record: { deadLetterRetry: { deadLetterId: id, attemptId } }, admit: (runId: string) => admitDeadLetterRetry(kv, id, attemptId, runId) },
+      });
+    } catch (e) {
+      // A turn that threw was recorded by its follow-up. A follow-up that failed part way is not repeated: its claim was
+      // sealed with what it left undone.
+      if (result) return result;
+      if (followed) throw e;
+      return settle(undefined, e);
+    }
+    return result!;
   },
 
   /**
@@ -1079,7 +1536,7 @@ export default {
   },
 
   async "agent.ask.v1"(input: AskInput, ctx: WorkerCtx) {
-    const { turn: r, timedOut, handoffs } = await executeAsk(ctx, input);
+    const { turn: r, timedOut, handoffs, healthWarning } = await executeAsk(ctx, input);
     if (r.run.status === "error") {
       throw Object.assign(new Error(r.run.error ?? "The agent run failed."), { code: "upstream_error", detail: { runId: r.run.id } });
     }
@@ -1091,6 +1548,7 @@ export default {
       steps: r.run.steps.filter((x) => x.kind === "tool").length,
       ...(input.dryRun === true ? { dryRun: true } : {}),
       ...(handoffs.length ? { handoffs } : {}),
+      ...(healthWarning ? { healthWarning } : {}),
       ...(timedOut ? { note: "The run was paused longer than a headless run can wait, so it was stopped." } : {}),
     };
   },

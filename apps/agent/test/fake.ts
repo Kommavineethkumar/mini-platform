@@ -36,7 +36,8 @@ export class FakePlatform implements AgentPlatform {
   actions: ActionInfo[];
   script: Script[];
   invokeImpl: (action: string, input: unknown, n: number) => InvokeResponse | OkResponse | Promise<InvokeResponse | OkResponse>;
-  waitImpl: (id: string) => WaitResult | Promise<WaitResult> = () => ({ status: "allowed" });
+  /** Like Mini's host: an approval is only recorded, and the action runs on the caller's next invoke (`execution: "not_run"`). */
+  waitImpl: (id: string) => WaitResult | Promise<WaitResult> = () => ({ status: "allowed", execution: "not_run" });
   /** Skills the host would list (name, description, body). */
   skills: (SkillInfo & { body: string })[] = [];
   /** Answers for runs that reach their token budget (omit to behave like a headless platform). */

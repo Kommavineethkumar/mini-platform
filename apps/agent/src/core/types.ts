@@ -706,6 +706,8 @@ export interface BotTrigger {
   lastFiredAt?: number;
   lastStatus?: RunStatus;
   fireCount?: number;
+  /** The firing last counted in `fireCount`: a retried or recovered count of the same firing changes nothing. */
+  lastFireId?: string;
 }
 
 export interface BotHandoffRule {
@@ -745,6 +747,8 @@ export interface BotHealth {
   p95DurationMs?: number;
   avgTokens?: number;
   escalationCount?: number;
+  /** The latest runs already counted (newest last, at most `MAX_COUNTED_RUN_IDS`): a run is counted once, however often its health update is retried. */
+  countedRunIds?: string[];
 }
 
 /** A bot run that failed for good, kept so it can be retried or discarded. */
@@ -761,6 +765,29 @@ export interface DeadLetterEntry {
   attempts: number;
   status: "pending" | "retrying" | "resolved" | "discarded";
   lastRunId?: string;
+  /**
+   * The retry that owns a `retrying` entry: taken atomically from `pending` (`claimDeadLetterRetry`), fenced to its run
+   * under the bot's claim (`runId`, `admitDeadLetterRetry`), and the only retry whose result may settle the entry.
+   */
+  retryAttempt?: { id: string; at: number; runId?: string };
+  /**
+   * The retry's run ended without proof of what it did (an action's outcome is unknown, or its holder vanished): the entry
+   * stays `retrying` and is never retried by itself; a person decides (`reconcileDeadLetterRetry`).
+   */
+  outcomeUnknown?: { at: number; runId?: string; error: string };
+  /**
+   * Set on reads only: kept by an older version (`K.botDlqLegacy`) and not imported yet. Read only: retrying, discarding
+   * or reconciling it fails closed (`legacy_dead_letter`) until it is imported (`op: "import_legacy"`).
+   */
+  legacy?: true;
+}
+
+/** What admitted a bot run, kept on its claim (`RunOptions.admission`). */
+export interface BotRunAdmission {
+  /** A keyed trigger firing: its idempotency key and the firing's admission id. */
+  idempotency?: { key: string; fireId: string };
+  /** A dead-letter retry: the entry and the retry attempt. */
+  deadLetterRetry?: { deadLetterId: string; attemptId: string };
 }
 
 export interface PromptTemplate {
@@ -802,6 +829,16 @@ export interface WaitResult {
   answer?: { choiceId?: string; text?: string };
   /** The action's result if the host resumed the invocation (preferred). */
   result?: InvokeResponse;
+  /**
+   * What an `allowed` answer without a `result` says about the action, as the platform knows its host's contract:
+   * - `"not_run"`: the host only recorded the approval. The action has not run and runs only when the caller invokes it
+   *   again (once: the approval is used up by that call). Stopping before that call proves it never ran.
+   * - absent: unknown. A host may resume the held invocation on approval and run the action before (or while) it
+   *   answers, with the result lost on the way back. Mini then never invokes it again (that could repeat its side effect)
+   *   and never reports it as not run: the outcome is left for a person to check.
+   * Ignored for any other status, or when `result` is present (the result is what ran).
+   */
+  execution?: "not_run";
   note?: string;
 }
 
@@ -843,7 +880,19 @@ export interface AgentPlatform {
   listTools(): Promise<ActionInfo[]>;
   /** `mode` is the run's mode now: the host applies it as a downgrade only (CR A4). */
   invoke(action: string, input: unknown, task: string, mode?: Mode, context?: RunContext): Promise<InvokeResponse>;
+  /**
+   * Long-poll an approval request. An `allowed` answer carries the action's `result` when the host ran it, or says
+   * `execution: "not_run"` only when the host's contract guarantees it did not; otherwise the action may have run (see
+   * `WaitResult.execution`).
+   */
   waitRequest(id: string, signal?: AbortSignal): Promise<WaitResult>;
+  /**
+   * Withdraw a pending approval request so the host never runs its action. Resolves with the request's status as the host
+   * settled it: only `cancelled`, `denied` or `expired` prove the action never ran; anything else (`allowed`, `pending`,
+   * or a rejection) leaves its outcome unknown. Absent on hosts with no such op: a run stopped while a side-effect
+   * request is pending then cannot prove the action will not run when someone approves it later.
+   */
+  cancelRequest?(id: string): Promise<{ status: "cancelled" | WaitResult["status"] }>;
   /**
    * Ask the person something and wait (`actions.invoke/ask`). `onRequest` gets the request id as soon as it exists so the
    * run can show it. Rejects with code `not_found` when the host has no such op.
@@ -927,6 +976,28 @@ export interface RunOptions {
   /** Post-edit verification nudge policy (`"off"` | `"remind"` | `"require"`). */
   verify?: "off" | "remind" | "require";
   triggerSource?: string;
+  /** An operator's retry of a triggered run: it runs even while the bot's circuit is open (checked under the bot's claim). */
+  circuitBypass?: boolean;
+  /**
+   * A bot turn hands its claim to the caller, clean or not, whether it returns (`TurnResult.botClaimKept`) or throws
+   * (the error's `botClaimKept`, see `keptClaimOf`). The caller records the run (health, dead letter, idempotency record)
+   * under it, then releases it (`AgentStore.releaseRunClaim`) only when the run was clean and every one of those writes is
+   * confirmed saved, and seals it (`AgentStore.sealRunClaim`) otherwise; an outcome-unknown run's claim stays unsealed.
+   * No other run can start, or read a stale circuit, before the run is counted. A caller that sets this must settle it.
+   */
+  keepBotClaim?: boolean;
+  /**
+   * The trigger firing a bot run counts (`noteTriggerFired`), written with the bot's claim before the turn starts so the
+   * claim's release can count it however the turn ends (`BotClaim.trigger`).
+   */
+  triggerFiring?: { id: string; fireId: string; firedAt: number };
+  /**
+   * What admitted this bot run (a keyed trigger firing, a dead-letter retry attempt): `record` is written with the bot's
+   * claim before anything runs, so a recovery can tell which admission the claim belongs to (`BotClaim.admission`), and
+   * `admit` is called under the claim, before the turn starts, to fence the admission to this run (`runId`). An `admit`
+   * that throws stops the turn before anything runs and gives the claim back: the admission was revoked meanwhile.
+   */
+  admission?: { record: BotRunAdmission; admit: (runId: string) => Promise<void> };
   /** The role a sub-agent run plays. */
   roleSpec?: RoleSpec;
   handoffDepth?: number;
@@ -1002,7 +1073,7 @@ export interface BotTriggerInput {
 export interface BotTriggerOutput {
   fired: boolean;
   triggered?: boolean;
-  /** Why it did not fire: `duplicate`, `disabled`, `filtered`, `circuit_open`, `rate_limited`, `not_found`. */
+  /** Why it did not fire: `duplicate`, `disabled`, `filtered`, `circuit_open`, `rate_limited`, `not_found`, `idempotency_full` (too many keyed firings held within the last 24 hours; try again later), `admission_revoked` (its key was recovered before the run started; nothing ran). */
   reason?: string;
   skippedReason?: string;
   duplicate?: boolean;
@@ -1019,9 +1090,26 @@ export interface BotTriggerOutput {
 
 /** `agent.bot.deadletter.v1`: list, retry or discard failed bot runs. */
 export interface BotDeadLetterInput {
-  op?: "list" | "retry" | "discard";
-  /** For retry and discard: the entry. */
+  /**
+   * `reconcile`: recover a dead letter stuck `retrying` (`reconcileDeadLetterRetry`). `keys`: a bot's pending trigger
+   * idempotency keys. `recover_key`: recover one that looks orphaned (`recoverTriggerIdempotency`). `import_legacy`: move
+   * the dead letters an older version kept into this version's store, once every older version has stopped
+   * (`oldWritersStopped`, `importLegacyDeadLetters`).
+   */
+  op?: "list" | "get" | "retry" | "discard" | "reconcile" | "keys" | "recover_key" | "import_legacy";
+  /** For import_legacy: the caller's word that no older version of the agent writes dead letters any more. */
+  oldWritersStopped?: boolean;
+  /** For get, retry, discard and reconcile: the entry (looked up directly by id, whatever how many are kept). */
   id?: string;
+  /** For recover_key: the idempotency key (with `conversationId`). */
+  key?: string;
+  /** For recover_key of a key whose run's outcome is unknown: `ran` keeps it as fired; `rerun` gives it back. */
+  keyDecision?: "ran" | "rerun";
+  /**
+   * For reconcile of a retry whose outcome is unknown: the person's word on what the run did. `resolved`: it did the
+   * work; `pending`: it did not (or repeating it is safe), so it may be retried; `discarded`: drop it.
+   */
+  decision?: "resolved" | "pending" | "discarded";
   /** Only this bot's entries. Absent: the whole workspace. */
   conversationId?: string;
   status?: DeadLetterEntry["status"];
@@ -1033,6 +1121,18 @@ export interface BotDeadLetterOutput {
   runId?: string;
   status?: RunStatus;
   discarded?: boolean;
+  /** After a reconcile that needs the person's decision: why. */
+  needsDecision?: string;
+  /** For keys: the bot's pending idempotency keys, oldest first. */
+  keys?: { key: string; at: number; fireId?: string; source?: string; triggerId?: string; runId?: string; heldAs?: string; unknownSince?: number }[];
+  /**
+   * For recover_key: what the recovery did (`held`, `released`, `queued`, `unknown`, `decided`, `settled`, `absent`).
+   * An `unknown` key names its run (`runId`), the dead letter it was held as and is missing (`deadLetterId`), or is an
+   * older version's with no firing recorded (`legacy`).
+   */
+  keyRecovery?: { status: string; reason?: string; runId?: string; decision?: string; deadLetterId?: string; legacy?: boolean };
+  /** For import_legacy: what was imported, skipped (and why), and left with the older version for want of room. */
+  legacyImport?: { imported: string[]; skipped: { id: string; reason: "present" | "fenced" | "bot_deleted" }[]; remaining: string[] };
 }
 
 /** `agent.chat.fork.v1`: copy a chat, up to an item, into a new one. The source is left as it is. */
@@ -1194,7 +1294,7 @@ export interface BotPackBotSpec {
   allowedActions?: string[];
   skills?: string[];
   scheduleHint?: string;
-  triggers?: Omit<BotTrigger, "lastFiredAt" | "lastStatus" | "fireCount">[];
+  triggers?: Omit<BotTrigger, "lastFiredAt" | "lastStatus" | "fireCount" | "lastFireId">[];
   handoffs?: (Omit<BotHandoffRule, "targetBotId"> & { targetSlug?: string; targetBotId?: string })[];
   outputSchema?: Record<string, unknown>;
   starterState?: Record<string, unknown>;

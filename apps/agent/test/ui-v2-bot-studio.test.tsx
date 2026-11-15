@@ -343,7 +343,7 @@ describe("Bot Studio v2: health, runs and dead letters", () => {
   it("lists dead letters with their error and attempts; Discard and Retry now act on them; runs are listed", async () => {
     const { c, data, id, relay } = await setup();
     const dl = (n: string, conversationId = id): DeadLetterEntry => ({ id: `dlq_${n}`, conversationId, source: "schedule", prompt: `Check ${n}`, error: `Model ${n} timed out`, failedAt: Date.now(), attempts: 2, status: "pending" });
-    data.set("bot-dlq", [dl("alpha"), dl("beta"), dl("other", relay)]);
+    data.set("bot-dlq:v2", [dl("alpha"), dl("beta"), dl("other", relay)]);
     await act(() => { c.openBotStudio(id, "runs"); });
     await show(c);
     await settle();
@@ -355,11 +355,11 @@ describe("Bot Studio v2: health, runs and dead letters", () => {
     await act(async () => { btn("Discard", rows()[1]!)!.click(); await new Promise((r) => setTimeout(r, 30)); });
     expect(discard).toHaveBeenCalledWith("dlq_beta");
     expect(rows().map((r) => r.querySelector(".bd-t")!.textContent)).toEqual(["Check alpha"]);
-    expect((data.get("bot-dlq") as DeadLetterEntry[]).find((e) => e.id === "dlq_beta")!.status).toBe("discarded");
+    expect((data.get("bot-dlq:v2") as DeadLetterEntry[]).find((e) => e.id === "dlq_beta")!.status).toBe("discarded");
     const retry = vi.spyOn(c, "retryDeadLetter");
     await act(async () => { btn("Retry now", rows()[0]!)!.click(); await new Promise((r) => setTimeout(r, 120)); });
     expect(retry).toHaveBeenCalledWith("dlq_alpha");
-    expect((data.get("bot-dlq") as DeadLetterEntry[]).find((e) => e.id === "dlq_alpha")).toMatchObject({ status: "resolved", attempts: 3 });
+    expect((data.get("bot-dlq:v2") as DeadLetterEntry[]).find((e) => e.id === "dlq_alpha")).toMatchObject({ status: "resolved", attempts: 3 });
     expect(rows()).toHaveLength(0);
     expect(panel("runs").textContent).toContain("Nothing waiting.");
     // the retried run is in the bot's runs, with where it came from, and opens its trace
@@ -371,6 +371,37 @@ describe("Bot Studio v2: health, runs and dead letters", () => {
     const filter = panel("runs").querySelector<HTMLElement>('[role="tablist"][aria-label="Filter runs"]')!;
     await act(() => { btn("Failed", filter)!.click(); });
     expect(panel("runs").textContent).toContain("No runs match this filter.");
+  });
+
+  it("offers the older version's import even when 200 entries of this version fill the capped list and hide it", async () => {
+    const { c, data, id, relay } = await setup();
+    const at = Date.now();
+    const dl = (n: number, conversationId = id): DeadLetterEntry => ({ id: `dlq_${n}`, conversationId, source: "schedule", prompt: `Check ${n}`, error: "timed out", failedAt: at - n, attempts: 1, status: "pending" });
+    data.set("bot-dlq:v2", Array.from({ length: 200 }, (_, i) => dl(i)));
+    // One older entry, kept by the older version for this bot: listed only after the 200, so past the cap.
+    data.set("bot-dlq", [{ ...dl(999), id: "dlq_old" }]);
+    await act(() => { c.openBotStudio(id, "runs"); });
+    await show(c);
+    await settle();
+    expect(c.state.deadLetters).toHaveLength(200);
+    expect(c.state.deadLetters.some((d) => d.legacy)).toBe(false);
+    expect(c.state.legacyDeadLetters).toBe(1);
+    const legacy = () => byLabel("Import older dead letters");
+    expect(legacy()?.textContent).toContain("Failed runs kept by an older version: 1");
+
+    // Another bot's older entry is offered too: the import is workspace-wide, whatever bot is open.
+    data.set("bot-dlq:v2", []);
+    data.set("bot-dlq", [{ ...dl(5, relay), id: "dlq_relay_old" }]);
+    await act(async () => { await c.loadDeadLetters(id); });
+    expect(c.state.deadLetters).toHaveLength(0);
+    expect(legacy()).not.toBeNull();
+
+    await act(() => { legacy()!.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click(); });
+    await act(async () => { btn("Import older dead letters", legacy()!)!.click(); await new Promise((r) => setTimeout(r, 30)); });
+    expect((data.get("bot-dlq:v2") as DeadLetterEntry[]).map((e) => e.id)).toEqual(["dlq_relay_old"]);
+    expect(c.state.legacyDeadLetters).toBe(0);
+    expect(legacy()).toBeNull();
+    expect(panel("runs").textContent).toContain("Imported 1.");
   });
 });
 
@@ -404,5 +435,58 @@ describe("agent.css", () => {
     const tokens = readFileSync("../../ui/kit/src/tokens.css", "utf8");
     const used = [...new Set([...css.matchAll(/var\((--[a-z0-9-]+)/g)].map((m) => m[1]!))];
     expect(used.filter((v) => !tokens.includes(`${v}:`) && !tokens.includes(`${v} :`))).toEqual([]);
+  });
+});
+
+describe("Bot Studio dead-letter retries are fenced", () => {
+  const dl = (conversationId: string, patch: Partial<DeadLetterEntry> = {}): DeadLetterEntry => ({ id: "dlq_a", conversationId, source: "schedule", prompt: "Check a", error: "timed out", failedAt: 1, attempts: 1, status: "pending", ...patch });
+
+  it("a discard made while the view's admitted retry runs is refused, and a second retry is refused while it runs", async () => {
+    const { c, data, id, mini } = await setup();
+    data.set("bot-dlq:v2", [dl(id)]);
+    let release!: () => void;
+    const gateOpen = new Promise<void>((r) => { release = r; });
+    let started!: () => void;
+    const reached = new Promise<void>((r) => { started = r; });
+    mini.capStream = async function* () { started(); await gateOpen; yield { type: "text", text: "Done." }; yield { type: "done", stopReason: "end_turn", usage: { inputTokens: 1, outputTokens: 1 } }; };
+    const retry = c.retryDeadLetter("dlq_a");
+    await reached;
+    expect((data.get("bot-dlq:v2") as DeadLetterEntry[])[0]).toMatchObject({ status: "retrying", retryAttempt: { runId: expect.stringMatching(/^run_/) } });
+    await expect(c.retryDeadLetter("dlq_a")).rejects.toThrow("already being retried");
+    // Admitted to a run: its attempt is the evidence of which run may do the work, so it cannot be discarded now.
+    await expect(c.discardDeadLetter("dlq_a")).rejects.toMatchObject({ code: "conflict", detail: { reason: "retry_admitted" } });
+    expect((data.get("bot-dlq:v2") as DeadLetterEntry[])[0]).toMatchObject({ status: "retrying", retryAttempt: { runId: expect.stringMatching(/^run_/) } });
+    release();
+    await retry;
+    expect((data.get("bot-dlq:v2") as DeadLetterEntry[])[0]).toMatchObject({ status: "resolved" });
+  });
+
+  it("a retry whose run ends stopped is not resolved: it waits again with the attempt counted", async () => {
+    const { c, data, id } = await setup();
+    data.set("bot-dlq:v2", [dl(id)]);
+    // The run seam: admitted under its claim, then it ends stopped (a budget or a stop ended it before it finished).
+    const h = (c as unknown as { bots: { h: { runBotTurn: (...a: any[]) => Promise<unknown> } } }).bots.h;
+    h.runBotTurn = async (_conv: string, _text: string, extra: { admission: { admit: (runId: string) => Promise<void> } }) => {
+      await extra.admission.admit("run_s");
+      return { run: { id: "run_s", status: "stopped", steps: [] }, conversation: {} };
+    };
+    await c.retryDeadLetter("dlq_a");
+    const [entry] = data.get("bot-dlq:v2") as DeadLetterEntry[];
+    expect(entry).toMatchObject({ status: "pending", attempts: 2, lastRunId: "run_s", error: expect.stringMatching(/stopped/) });
+    expect(entry).not.toHaveProperty("retryAttempt");
+  });
+
+  it("a retry left stuck with an unknown outcome is shown for the person to decide, and settled by their choice", async () => {
+    const { c, data, id } = await setup();
+    data.set("bot-dlq:v2", [dl(id, { status: "retrying", retryAttempt: { id: "try_1", at: 1, runId: "run_gone" }, outcomeUnknown: { at: 2, runId: "run_gone", error: "An action's outcome is unknown." } })]);
+    await act(() => { c.openBotStudio(id, "runs"); });
+    await show(c);
+    await settle();
+    const row = root.querySelector<HTMLElement>(".bs-dlq-row")!;
+    expect(row.textContent).toContain("retry outcome unknown");
+    expect(btn("Retry now", row)).toBeUndefined();
+    await act(async () => { btn("Retry later", row)!.click(); await new Promise((r) => setTimeout(r, 30)); });
+    expect((data.get("bot-dlq:v2") as DeadLetterEntry[])[0]).toMatchObject({ status: "pending", lastRunId: "run_gone" });
+    expect((data.get("bot-dlq:v2") as DeadLetterEntry[])[0]).not.toHaveProperty("outcomeUnknown");
   });
 });

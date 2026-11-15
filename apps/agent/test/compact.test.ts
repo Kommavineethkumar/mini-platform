@@ -214,7 +214,7 @@ describe("/compact", () => {
       context: { workspace: "w" }, settings: {}, on: () => () => {},
       kv: { get: async (k: string) => kv.get(k), set: async (k: string, v: unknown) => void kv.set(k, structuredClone(v)), delete: async (k: string) => void kv.delete(k) },
       model: { models: async () => [{ id: "m1", provider: "p", default: true, contextWindow: 4000 }] },
-      cap: async (c: string, op: string) => (c === "actions.invoke" && op === "list" ? { actions: [] } : {}),
+      cap: async (c: string, op: string) => (c === "storage.kv" && op === "compareExchange" ? Promise.reject(Object.assign(new Error("No such operation."), { code: "not_found" })) : c === "actions.invoke" && op === "list" ? { actions: [] } : {}),
       capStream: async function* (_c: string, _o: string, req: any) {
         reqs.push(req);
         yield { type: "text", text: reqs.length === 3 ? "Summary." : "Reply." };

@@ -1,7 +1,7 @@
 // Harness v2, bots and branches: a chat as a session graph (branches, forks, checkpoint restore plans), the bot engine
 // (triggers, payload filters, idempotency, run limits, circuit breaker, dead letters, handoffs), remote steering of
 // headless runs, and the worker actions that expose them.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { branchFromItem, checkpointRestorePlan, ensureMainBranch, findCheckpointForItem, forkConversation, MAX_BRANCHES, switchBranch } from "../src/core/branch";
 import {
   BOT_TEMPLATES_V2,
@@ -14,6 +14,7 @@ import {
   matchTriggerFilter,
   MAX_DEAD_LETTERS,
   MAX_IDEMPOTENCY_ENTRIES,
+  MAX_PENDING_IDEMPOTENCY,
   PERSONA_SNIPPETS,
   recordDeadLetter,
   recordTriggerIdempotency,
@@ -285,16 +286,65 @@ describe("triggers and payload filters", () => {
 });
 
 describe("idempotency and runs per hour", () => {
-  it("claims a key once, keeps the first result for 24 hours, and keeps the newest 100", async () => {
+  it("claims a key once, keeps the first result for 24 hours from when it settled, and never evicts a key inside its 24 hours", async () => {
     const kv = new MemoryKv();
     expect(await checkTriggerIdempotency(kv, "bot", "k1", 1000)).toEqual({ duplicate: false });
     expect(await claimTriggerIdempotency(kv, "bot", "k1", 1000)).toEqual({ claimed: true });
     expect(await claimTriggerIdempotency(kv, "bot", "k1", 1001)).toEqual({ claimed: false });
     await recordTriggerIdempotency(kv, "bot", "k1", 1002, { fired: true, conversationId: "bot", runId: "run_1" });
     expect(await checkTriggerIdempotency(kv, "bot", "k1", 2000)).toEqual({ duplicate: true, result: { fired: true, conversationId: "bot", runId: "run_1" } });
-    expect(await checkTriggerIdempotency(kv, "bot", "k1", 1000 + 24 * HOUR)).toEqual({ duplicate: false });
-    for (let i = 0; i < MAX_IDEMPOTENCY_ENTRIES + 20; i++) await recordTriggerIdempotency(kv, "bot", `n${i}`, 3000 + i);
+    expect(await checkTriggerIdempotency(kv, "bot", "k1", 1001 + 24 * HOUR)).toMatchObject({ duplicate: true });
+    expect(await checkTriggerIdempotency(kv, "bot", "k1", 1002 + 24 * HOUR)).toEqual({ duplicate: false });
+    // A burst past the bound inside 24 hours: every key admitted stays a duplicate; the rest are refused, not admitted
+    // by evicting a key that still counts.
+    const t = 3 * 24 * HOUR;
+    let admitted = 0;
+    for (let i = 0; i < MAX_IDEMPOTENCY_ENTRIES + 20; i++) {
+      const c = await claimTriggerIdempotency(kv, "bot", `n${i}`, t + i);
+      if (c.claimed) (admitted++, await recordTriggerIdempotency(kv, "bot", `n${i}`, t + i, { fired: true, conversationId: "bot" }));
+      else expect(c).toEqual({ claimed: false, full: true });
+    }
+    expect(admitted).toBe(MAX_IDEMPOTENCY_ENTRIES);
+    for (let i = 0; i < MAX_IDEMPOTENCY_ENTRIES; i++) expect(await checkTriggerIdempotency(kv, "bot", `n${i}`, t + 23 * HOUR)).toMatchObject({ duplicate: true });
     expect((await kv.get<unknown[]>(K.botIdem("bot")))!).toHaveLength(MAX_IDEMPOTENCY_ENTRIES);
+    // Once the oldest settled keys age out, admission opens again.
+    expect(await claimTriggerIdempotency(kv, "bot", "late", t + 24 * HOUR + 5)).toEqual({ claimed: true });
+  });
+
+  it("never expires or evicts a pending key, and refuses new keys while 100 are pending (fail closed)", async () => {
+    const kv = new MemoryKv();
+    const t0 = 1000;
+    for (let i = 0; i < MAX_PENDING_IDEMPOTENCY; i++) expect(await claimTriggerIdempotency(kv, "bot", `p${i}`, t0 + i)).toEqual({ claimed: true });
+    // A 101st overlapping key is refused, not admitted by dropping the oldest pending one.
+    expect(await claimTriggerIdempotency(kv, "bot", "p_extra", t0 + 200)).toEqual({ claimed: false, full: true });
+    // Days later, pending keys still count: they never expire.
+    const later = t0 + 72 * HOUR;
+    for (let i = 0; i < MAX_PENDING_IDEMPOTENCY; i++) expect(await checkTriggerIdempotency(kv, "bot", `p${i}`, later + 500)).toEqual({ duplicate: true });
+    expect(await claimTriggerIdempotency(kv, "bot", "p0", later + 500)).toEqual({ claimed: false });
+    expect(await claimTriggerIdempotency(kv, "bot", "p_extra", later + 500)).toEqual({ claimed: false, full: true });
+    const stored = (await kv.get<{ result?: unknown }[]>(K.botIdem("bot")))!;
+    expect(stored.filter((e) => !e.result)).toHaveLength(MAX_PENDING_IDEMPOTENCY);
+    // Settling one pending key frees one pending slot; the settled key still counts for 24 hours.
+    await recordTriggerIdempotency(kv, "bot", "p0", later + 600, { fired: true, conversationId: "bot", runId: "run_p0" });
+    expect(await claimTriggerIdempotency(kv, "bot", "p_extra", later + 601)).toEqual({ claimed: true });
+    expect(await claimTriggerIdempotency(kv, "bot", "p_more", later + 602)).toEqual({ claimed: false, full: true });
+    expect(await checkTriggerIdempotency(kv, "bot", "p0", later + 700)).toEqual({ duplicate: true, result: { fired: true, conversationId: "bot", runId: "run_p0" } });
+  });
+
+  it("a key settled more than 24 hours after its claim is kept for 24 hours from the settle, not dropped at once", async () => {
+    const kv = new MemoryKv();
+    const t0 = 5000;
+    expect(await claimTriggerIdempotency(kv, "bot", "k", t0)).toEqual({ claimed: true });
+    const settle = t0 + 30 * HOUR;
+    expect(await checkTriggerIdempotency(kv, "bot", "k", settle)).toEqual({ duplicate: true });
+    await recordTriggerIdempotency(kv, "bot", "k", settle, { fired: true, conversationId: "bot", runId: "run_k" }, { firstAt: t0 });
+    expect((await kv.get<unknown[]>(K.botIdem("bot")))![0]).toMatchObject({ key: "k", at: t0, settledAt: settle });
+    expect(await checkTriggerIdempotency(kv, "bot", "k", settle + 24 * HOUR - 1)).toMatchObject({ duplicate: true, result: { runId: "run_k" } });
+    expect(await checkTriggerIdempotency(kv, "bot", "k", settle + 24 * HOUR)).toEqual({ duplicate: false });
+    // A repair whose claim was lost (an older version dropped it) is still kept a full day from the settle.
+    await recordTriggerIdempotency(kv, "bot", "lost", settle, { fired: true, conversationId: "bot", runId: "run_l" }, { firstAt: t0 });
+    expect((await kv.get<unknown[]>(K.botIdem("bot")))![0]).toMatchObject({ key: "lost", at: t0, settledAt: settle });
+    expect(await checkTriggerIdempotency(kv, "bot", "lost", settle + 23 * HOUR)).toMatchObject({ duplicate: true });
   });
 
   it("holds a bot to its runs per hour and says when it may run again", async () => {
@@ -311,18 +361,31 @@ describe("idempotency and runs per hour", () => {
 describe("health and the circuit breaker", () => {
   it("opens after the threshold of failures in a row, a success ends the streak, and a reset closes it", () => {
     const bot = chat({ id: "bot", bot: true, botCircuitThreshold: 2 });
-    updateBotHealthAfterRun(bot, fakeRun({ status: "error", error: "provider down" }), 10);
-    updateBotHealthAfterRun(bot, fakeRun({ status: "done" }), 20);
+    updateBotHealthAfterRun(bot, fakeRun({ id: "run_1", status: "error", error: "provider down" }), 10);
+    updateBotHealthAfterRun(bot, fakeRun({ id: "run_2", status: "done" }), 20);
     expect(bot.botHealth).toMatchObject({ totalRuns: 2, successRuns: 1, failedRuns: 1, consecutiveFailures: 0, totalTokens: 30, lastRunAt: 20 });
-    updateBotHealthAfterRun(bot, fakeRun({ status: "error", error: "provider down" }), 30);
+    updateBotHealthAfterRun(bot, fakeRun({ id: "run_3", status: "error", error: "provider down" }), 30);
     expect(bot.botHealth!.circuitOpen).toBeUndefined();
-    const h = updateBotHealthAfterRun(bot, fakeRun({ status: "error", error: "provider down again" }), 40);
+    const h = updateBotHealthAfterRun(bot, fakeRun({ id: "run_4", status: "error", error: "provider down again" }), 40);
     expect(h).toMatchObject({ circuitOpen: true, circuitOpenedAt: 40, circuitReason: "provider down again", consecutiveFailures: 2, failedRuns: 3 });
-    updateBotHealthAfterRun(bot, fakeRun({ status: "stopped" }), 50);
+    updateBotHealthAfterRun(bot, fakeRun({ id: "run_5", status: "stopped" }), 50);
     expect(bot.botHealth).toMatchObject({ totalRuns: 5, consecutiveFailures: 2, circuitOpen: true });
     const reset = resetBotCircuit(bot);
     expect(reset.circuitOpen).toBeUndefined();
     expect(reset).toMatchObject({ consecutiveFailures: 0, totalRuns: 5, failedRuns: 3 });
+  });
+
+  it("counts a run once, however often its health update is retried", () => {
+    const bot = chat({ id: "bot", bot: true, botCircuitThreshold: 2 });
+    const failed = fakeRun({ id: "run_a", status: "error", error: "down" });
+    updateBotHealthAfterRun(bot, failed, 10);
+    const again = updateBotHealthAfterRun(bot, failed, 20);
+    expect(again).toMatchObject({ totalRuns: 1, failedRuns: 1, consecutiveFailures: 1, lastRunAt: 10, countedRunIds: ["run_a"] });
+    expect(again.circuitOpen).toBeUndefined();
+    for (let i = 0; i < 60; i++) updateBotHealthAfterRun(bot, fakeRun({ id: `run_${i}`, status: "done" }), 30 + i);
+    expect(bot.botHealth!.countedRunIds).toHaveLength(50);
+    expect(bot.botHealth!.countedRunIds!.at(-1)).toBe("run_59");
+    expect(convSummary(bot).botHealth).not.toHaveProperty("countedRunIds");
   });
 
   it("calls a lock abandoned only once it is old", () => {
@@ -334,7 +397,7 @@ describe("health and the circuit breaker", () => {
 });
 
 describe("the dead-letter queue", () => {
-  it("records, filters, updates, and keeps the newest 200 (settled ones go first)", async () => {
+  it("records, filters, updates, and keeps at most 200: only settled ones give way, then admission fails closed", async () => {
     const kv = new MemoryKv();
     const e1 = await recordDeadLetter(kv, { conversationId: "a", source: "webhook", prompt: "p", error: "boom", failedAt: 1, attempts: 1 }, seqId);
     await recordDeadLetter(kv, { conversationId: "b", source: "webhook", prompt: "p", error: "boom", failedAt: 2, attempts: 1 }, seqId);
@@ -344,10 +407,13 @@ describe("the dead-letter queue", () => {
     expect(await updateDeadLetterStatus(kv, e1.id, { status: "resolved", conversationId: "hijack" })).toMatchObject({ id: e1.id, conversationId: "a", status: "resolved" });
     expect(await updateDeadLetterStatus(kv, "missing", { status: "resolved" })).toBeUndefined();
     expect(await listDeadLetters(kv, { status: "resolved" })).toHaveLength(1);
-    for (let i = 0; i < MAX_DEAD_LETTERS; i++) await recordDeadLetter(kv, { conversationId: "c", source: "s", prompt: "p", error: "e", failedAt: 10 + i, attempts: 1 }, seqId);
+    // 198 more fit beside a and b; the 199th makes room by dropping the resolved one; the 200th finds only pending ones.
+    for (let i = 0; i < MAX_DEAD_LETTERS - 1; i++) await recordDeadLetter(kv, { conversationId: "c", source: "s", prompt: "p", error: "e", failedAt: 10 + i, attempts: 1 }, seqId);
+    await expect(recordDeadLetter(kv, { conversationId: "c", source: "s", prompt: "p", error: "e", failedAt: 999, attempts: 1 }, seqId)).rejects.toMatchObject({ code: "dead_letters_full" });
     const all = await listDeadLetters(kv, { limit: 500 });
     expect(all).toHaveLength(MAX_DEAD_LETTERS);
-    expect(all.some((e) => e.id === e1.id)).toBe(false); // the resolved one gave way before pending ones
+    expect(all.some((e) => e.id === e1.id)).toBe(false); // the resolved one gave way
+    expect(all.some((e) => e.conversationId === "b")).toBe(true); // a pending one never does
   });
 });
 
@@ -387,6 +453,58 @@ describe("store", () => {
     expect(runSummary(fakeRun({ interactionMode: "plan", model: "m1", dryRun: true, triggerSource: "trigger:t1", status: "error", error: "bad" }))).toMatchObject({ interactionMode: "plan", model: "m1", dryRun: true, triggerSource: "trigger:t1", error: "bad" });
   });
 
+  it("never loses an edit when two processes change the same chat at once", async () => {
+    // One storage shared by two stores (two views, or a view and a worker); each read yields, so the edits interleave.
+    const kv = new MemoryKv();
+    const get = kv.get.bind(kv);
+    kv.get = async <T,>(key: string) => {
+      const v = await get<T>(key);
+      await new Promise((resolve) => setTimeout(resolve, Math.random() * 3));
+      return v;
+    };
+    const a = new AgentStore(kv), b = new AgentStore(kv);
+    await a.saveConversation(chat({ id: "bot", bot: true, botTriggers: [{ id: "t", kind: "event", label: "T", enabled: true }] }));
+    const fire = (s: AgentStore) => s.modifyConversation("bot", (c) => { c.botTriggers![0]!.fireCount = (c.botTriggers![0]!.fireCount ?? 0) + 1; });
+    await Promise.all([
+      ...Array.from({ length: 10 }, () => fire(a)),
+      ...Array.from({ length: 10 }, () => fire(b)),
+      b.updateConversation("bot", { pinned: true }),
+      a.updateConversation("bot", { title: "Renamed" }),
+    ]);
+    const saved = await a.getConversation("bot");
+    expect(saved!.botTriggers![0]!.fireCount).toBe(20);
+    expect(saved).toMatchObject({ pinned: true, title: "Renamed" });
+  });
+
+  it("changes a bot record under a claim its own returned run handed back, and refuses any other holder or a sealed claim", async () => {
+    const kv = new MemoryKv();
+    const store = new AgentStore(kv);
+    await store.saveConversation(chat({ id: "bot", bot: true }));
+    const kept = { id: "run_mine", at: 5 };
+    await kv.set(K.lock("bot"), kept);
+    await store.saveRun(fakeRun({ id: "run_mine", status: "error", error: "down", endedAt: 6 }));
+    await store.withBotRecordClaim("bot", async () => {
+      // The claim is unsealed while its holder still writes: a recovery refuses it.
+      await expect(store.recoverBotLock("bot", kept)).rejects.toMatchObject({ detail: { reason: "holder_unconfirmed" } });
+      await store.modifyConversation("bot", (c) => { c.botHealth = { consecutiveFailures: 1, totalRuns: 1, successRuns: 0, failedRuns: 1 }; });
+    }, "run_mine");
+    expect(await kv.get(K.lock("bot"))).toEqual(kept);
+    expect((await store.getConversation("bot"))!.botHealth).toMatchObject({ failedRuns: 1 });
+    // A claim held by another run (or with no run named) refuses the change and stays as it was.
+    let ran = false;
+    await expect(store.withBotRecordClaim("bot", async () => { ran = true; }, "run_other")).rejects.toThrow(/active or interrupted/);
+    await expect(store.withBotRecordClaim("bot", async () => { ran = true; })).rejects.toThrow(/active or interrupted/);
+    // Once sealed, its own holder has promised to write nothing more: the change is refused too.
+    expect(await store.sealRunClaim("bot", "run_mine", "run_unfinished")).toBe(true);
+    await expect(store.withBotRecordClaim("bot", async () => { ran = true; }, "run_mine")).rejects.toThrow(/active or interrupted/);
+    expect(ran).toBe(false);
+    expect(await kv.get(K.lock("bot"))).toMatchObject({ ...kept, sealed: { reason: "run_unfinished" } });
+    // A free claim is taken for the change and released after it.
+    await kv.delete(K.lock("bot"));
+    await store.withBotRecordClaim("bot", async () => { expect(await kv.get(K.lock("bot"))).toMatchObject({ id: expect.any(String) }); }, "run_mine");
+    expect(await kv.get(K.lock("bot"))).toBeUndefined();
+  });
+
   it("deletes the records of finished runs that fall out of the run index", async () => {
     const kv = new MemoryKv();
     const store = new AgentStore(kv);
@@ -403,7 +521,7 @@ describe("store", () => {
     const store = new AgentStore(kv);
     expect(convKeys("b1")).toEqual(expect.arrayContaining(["bot-idem:b1", "bot-rate:b1"]));
     await store.saveConversation(chat({ id: "b1", bot: true, items: [], history: [] }));
-    await recordTriggerIdempotency(kv, "b1", "k", 1);
+    await recordTriggerIdempotency(kv, "b1", "k", 1, { fired: true, conversationId: "b1" });
     await checkBotRateLimit(kv, chat({ id: "b1", botMaxRunsPerHour: 5 }), 1, { consume: true });
     await recordDeadLetter(kv, { conversationId: "b1", source: "s", prompt: "p", error: "e", failedAt: 1, attempts: 1 });
     await recordDeadLetter(kv, { conversationId: "other", source: "s", prompt: "p", error: "e", failedAt: 1, attempts: 1 });
@@ -562,22 +680,26 @@ describe("agent.bot.trigger.v1", () => {
     expect((kv.get("conv:bot") as Conversation).botTriggers![0]!.fireCount).toBeUndefined();
   });
 
-  it("a failed run becomes a dead letter, trips the circuit, and a retry after recovery resolves it", async () => {
+  it("a failed run keeps its claim yet counts health under it, trips the circuit, and a retry after recovery resolves it", async () => {
     let broken = true;
     const { ctx, kv } = fakeCtx(() => (broken ? fail("provider down") : say("Recovered.")));
     kv.set("conv:bot", botConv("bot", { botTriggers: triggers, botCircuitThreshold: 1 }));
     const out = await worker["agent.bot.trigger.v1"]({ conversationId: "bot", triggerId: "t_pr", payload: '{"action":"opened"}' }, ctx as never);
     expect(out).toMatchObject({ fired: true, status: "error", reason: "error", deadLetterId: expect.stringMatching(/^dlq_/) });
+    expect(out.healthWarning).toBeUndefined();
     const saved = kv.get("conv:bot") as Conversation;
-    expect(saved.botHealth).toMatchObject({ circuitOpen: true, failedRuns: 1, circuitReason: "provider down" });
-    expect(saved.botTriggers![0]).toMatchObject({ lastStatus: "error", fireCount: 1 });
-    // The circuit is open: triggers stop, an ask from a trigger is refused, and nothing reaches the model.
+    expect(saved.botHealth).toMatchObject({ circuitOpen: true, failedRuns: 1, consecutiveFailures: 1, circuitReason: "provider down", countedRunIds: [out.runId] });
+    expect(saved.botTriggers![0]).toMatchObject({ lastStatus: "error", fireCount: 1, lastFireId: expect.stringMatching(/^fire_/) });
+    // The run's claim stays held, sealed by the worker after its count: a person checks the run before it runs again.
+    // The firing was written with the claim before the turn started.
+    expect(kv.get("conv-lock:bot")).toEqual({ id: out.runId, at: expect.any(Number), trigger: { id: "t_pr", fireId: saved.botTriggers![0]!.lastFireId, firedAt: expect.any(Number) }, sealed: { at: expect.any(Number), reason: "run_unfinished" } });
+    // The circuit is open: triggers stop, and nothing reaches the model.
     expect(await worker["agent.bot.trigger.v1"]({ conversationId: "bot", triggerId: "t_pr", payload: '{"action":"opened"}' }, ctx as never)).toMatchObject({ fired: false, reason: "circuit_open" });
     await expect(worker["agent.ask.v1"]({ prompt: "x", conversationId: "bot", triggerSource: "heartbeat" }, ctx as never)).rejects.toMatchObject({ code: "conflict", detail: { reason: "circuit_open" } });
     const listed = await worker["agent.bot.deadletter.v1"]({ conversationId: "bot" }, ctx as never);
     expect(listed.entries).toHaveLength(1);
     expect(listed.entries[0]).toMatchObject({ id: out.deadLetterId, status: "pending", attempts: 1, triggerId: "t_pr", source: "trigger:t_pr", error: "provider down" });
-    // The failed run kept the bot's claim for recovery; once recovered, an operator's retry runs despite the open circuit.
+    // Once recovered, an operator's retry runs despite the open circuit.
     kv.delete("conv-lock:bot");
     broken = false;
     const retried = await worker["agent.bot.deadletter.v1"]({ op: "retry", id: out.deadLetterId }, ctx as never);
@@ -586,6 +708,48 @@ describe("agent.bot.trigger.v1", () => {
     const discarded = await worker["agent.bot.deadletter.v1"]({ op: "discard", id: out.deadLetterId }, ctx as never);
     expect(discarded).toMatchObject({ discarded: true, entries: [{ status: "discarded" }] });
     await expect(worker["agent.bot.deadletter.v1"]({ op: "discard", id: "dlq_missing" }, ctx as never)).rejects.toMatchObject({ code: "not_found" });
+  });
+
+  it("a clean run whose count lands but is never confirmed keeps the bot held (sealed), and its release counts the run and firing once", async () => {
+    const { ctx, kv } = fakeCtx(() => say("All good."));
+    kv.set("conv:bot", botConv("bot", { botTriggers: triggers }));
+    const cap = ctx.cap.bind(ctx);
+    let unconfirmed = 0;
+    // Every health write commits, then its reply is lost: the worker cannot tell whether it landed.
+    ctx.cap = async (c: string, op: string, args: any = {}) => {
+      const out: any = await cap(c, op, args);
+      if (c === "storage.kv" && op === "compareExchange" && args.key === "conv:bot" && args.replacement?.value?.botHealth?.countedRunIds && out?.swapped) {
+        unconfirmed++;
+        throw new Error("reply lost");
+      }
+      return out;
+    };
+    const out = await worker["agent.bot.trigger.v1"]({ conversationId: "bot", triggerId: "t_pr", payload: '{"action":"opened"}' }, ctx as never);
+    expect(out).toMatchObject({ fired: true, status: "done" });
+    expect(out.healthWarning).toMatch(/could not be confirmed/);
+    expect(unconfirmed).toBeGreaterThanOrEqual(1);
+    // The retry was idempotent: the landed write counted the run and the firing once.
+    const counted = kv.get("conv:bot") as Conversation;
+    expect(counted.botHealth).toMatchObject({ totalRuns: 1, successRuns: 1 });
+    expect(counted.botTriggers![0]).toMatchObject({ fireCount: 1 });
+    // Not released on an unconfirmed count: sealed; the claim names the firing (written with it before the turn).
+    const held = kv.get("conv-lock:bot") as { id: string; trigger?: { id: string; fireId: string }; sealed?: { reason: string } };
+    expect(held).toMatchObject({ id: out.runId, trigger: { id: "t_pr", fireId: expect.stringMatching(/^fire_/) }, sealed: { reason: "accounting_failed" } });
+    expect(await worker["agent.bot.trigger.v1"]({ conversationId: "bot", triggerId: "t_pr", payload: '{"action":"opened"}' }, ctx as never)).toMatchObject({ fired: false });
+    // A person releases it: the run and the firing are already counted, so nothing is counted again.
+    ctx.cap = cap;
+    const copy = <T>(v: T): T => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
+    const store = new AgentStore({
+      get: async <T>(k: string) => copy(kv.get(k)) as T | undefined,
+      set: async (k: string, v: unknown) => void kv.set(k, copy(v)),
+      delete: async (k: string) => void kv.delete(k),
+      compareExchange: async (k: string, expected: unknown, next: unknown) => (await cap("storage.kv", "compareExchange", { key: k, expected: { present: expected !== undefined, value: expected }, replacement: { present: next !== undefined, value: next } }) as { swapped: boolean }).swapped,
+    });
+    expect(await store.recoverBotLock("bot", held)).toBe(true);
+    const after = kv.get("conv:bot") as Conversation;
+    expect(after.botHealth).toMatchObject({ totalRuns: 1, successRuns: 1 });
+    expect(after.botTriggers![0]).toMatchObject({ fireCount: 1 });
+    expect(kv.has("conv-lock:bot")).toBe(false);
   });
 
   it("over the runs-per-hour limit: skip drops the firing, wait keeps it as a dead letter", async () => {
@@ -645,5 +809,456 @@ describe("agent.delegate.v1 with a role or a bot", () => {
   it("plays a built-in role", async () => {
     const { ctx } = fakeCtx(() => say("Explored."));
     expect(await worker["agent.delegate.v1"]({ task: "Look around", role: "explore" }, ctx as never)).toMatchObject({ role: "explore", report: "Explored." });
+  });
+});
+
+describe("a bot run's claim is settled after the last write made for its run", () => {
+  type Lock = { id: string; trigger?: { id: string; fireId: string }; sealed?: { reason: string } } | undefined;
+  /** Every storage write made for `bot` once its run took the claim, with the claim as it stood at that moment. */
+  function watchWrites(ctx: ReturnType<typeof fakeCtx>["ctx"], kv: Map<string, unknown>, bot: string) {
+    const cap = ctx.cap.bind(ctx);
+    const writes: { key: string; lock: Lock }[] = [];
+    let claimed = false;
+    ctx.cap = async (c: string, op: string, args: any = {}) => {
+      const write = c === "storage.kv" && (op === "set" || op === "compareExchange");
+      const mine = write && args.key !== `conv-lock:${bot}` && (String(args.key).includes(bot) || args.key === K.botDlq);
+      if (mine && claimed) writes.push({ key: args.key, lock: kv.get(`conv-lock:${bot}`) as Lock });
+      const out: any = await cap(c, op, args);
+      if (write && args.key === `conv-lock:${bot}` && !args.expected.present && out?.swapped) claimed = true;
+      return out;
+    };
+    return writes;
+  }
+
+  it("a failed trigger run writes its ledger, dead letter and idempotency record under its unsealed claim, then seals", async () => {
+    const { ctx, kv } = fakeCtx(() => fail("provider down"));
+    kv.set("conv:bot", botConv("bot", { botTriggers: [{ id: "t1", kind: "event", label: "E", enabled: true }] }));
+    const writes = watchWrites(ctx, kv, "bot");
+    const out = await worker["agent.bot.trigger.v1"]({ conversationId: "bot", triggerId: "t1", idempotencyKey: "k1" }, ctx as never);
+    expect(out).toMatchObject({ fired: true, status: "error", deadLetterId: expect.stringMatching(/^dlq_/) });
+    const keys = writes.map((w) => w.key);
+    expect(keys).toEqual(expect.arrayContaining(["bot-runs:bot", K.botDlq, "bot-idem:bot"]));
+    // Every one of them was made while the run's claim was held and not yet sealed.
+    for (const w of writes) expect(w.lock, w.key).toMatchObject({ id: out.runId });
+    for (const w of writes) expect(w.lock?.sealed, w.key).toBeUndefined();
+    expect(kv.get("conv-lock:bot")).toMatchObject({ id: out.runId, sealed: { reason: "run_unfinished" } });
+  });
+
+  it("a clean run keeps its claim through its handoffs and the ledger entry that records them, then releases", async () => {
+    const { ctx, kv } = fakeCtx(() => say("Done."));
+    kv.set("conv:bot_a", botConv("bot_a", { title: "A", botHandoffs: [{ id: "ab", targetBotId: "bot_b", on: "always" }] }));
+    kv.set("conv:bot_b", botConv("bot_b", { title: "B" }));
+    const writes = watchWrites(ctx, kv, "bot_a");
+    const bWrites: Lock[] = [];
+    const cap = ctx.cap.bind(ctx);
+    ctx.cap = async (c: string, op: string, args: any = {}) => {
+      if (c === "storage.kv" && op === "compareExchange" && args.key === "conv:bot_b") bWrites.push(kv.get("conv-lock:bot_a") as Lock);
+      return cap(c, op, args);
+    };
+    const out = await worker["agent.ask.v1"]({ prompt: "Start", conversationId: "bot_a", mustExist: true }, ctx as never);
+    expect(out.handoffs).toMatchObject([{ from: "bot_a", botId: "bot_b", status: "done" }]);
+    // B's run happened while A's claim was still A's run's, unsealed.
+    expect(bWrites.length).toBeGreaterThan(0);
+    for (const l of bWrites) expect(l).toMatchObject({ id: out.runId });
+    const ledgerWrites = writes.filter((w) => w.key === "bot-runs:bot_a");
+    expect(ledgerWrites.length).toBeGreaterThanOrEqual(2);
+    for (const w of writes) expect(w.lock, w.key).toMatchObject({ id: out.runId });
+    expect((kv.get("bot-runs:bot_a") as { handoffs?: unknown[] }[] | undefined)?.some((e) => e.handoffs?.length)).toBe(true);
+    expect(kv.has("conv-lock:bot_a")).toBe(false);
+  });
+
+  it("an action rejected without proof it never ran leaves the claim unsealed, so only a person's word releases it", async () => {
+    const { ctx, kv } = fakeCtx((_args, n) => (n === 0 ? [{ type: "tool_use", id: "t1", name: "notes__create__v1", input: { text: "milk" } }, { type: "done", stopReason: "tool_use", usage: { inputTokens: 5, outputTokens: 5 } }] : say("Tried.")));
+    kv.set("conv:bot", botConv("bot", { botMode: "full", botAllowedActions: ["notes.create.v1"], botTriggers: [{ id: "t1", kind: "event", label: "E", enabled: true }] }));
+    const cap = ctx.cap.bind(ctx);
+    ctx.cap = async (c: string, op: string, args: any = {}) => {
+      if (c === "actions.invoke" && op === "invoke") throw Object.assign(new Error("gateway timed out"), { code: "timeout" });
+      return cap(c, op, args);
+    };
+    const out = await worker["agent.bot.trigger.v1"]({ conversationId: "bot", triggerId: "t1" }, ctx as never);
+    expect(out.healthWarning).toMatch(/outcome is unknown/);
+    const held = kv.get("conv-lock:bot") as Lock;
+    // Held by the run, never sealed: the action may still be running on the other system.
+    expect(held).toMatchObject({ id: out.runId, trigger: { id: "t1" } });
+    expect(held!.sealed).toBeUndefined();
+    const store = new AgentStore(new MemoryKvOver(kv));
+    await expect(store.recoverBotLock("bot", held)).rejects.toMatchObject({ detail: { reason: "holder_unconfirmed", runId: out.runId } });
+    // The host may have left an approval request pending whose id never came back: the claim keeps a placeholder for
+    // it, so the release also needs the person's word that they checked the host's pending requests.
+    const placeholders = (held as { unresolvedRequests?: string[] }).unresolvedRequests ?? [];
+    expect(placeholders).toEqual([expect.stringMatching(/^unnamed:notes\.create\.v1:/)]);
+    await expect(store.recoverBotLock("bot", held, { holderStopped: true })).rejects.toMatchObject({ detail: { reason: "unresolved_requests", openRequests: placeholders } });
+    expect(await store.recoverBotLock("bot", held, { holderStopped: true, resolvedRequests: placeholders })).toBe(true);
+    // The run and its firing were counted by the worker; the release counts neither again.
+    const bot = kv.get("conv:bot") as Conversation;
+    expect(bot.botHealth).toMatchObject({ totalRuns: 1 });
+    expect(bot.botTriggers![0]).toMatchObject({ fireCount: 1, lastFireId: held!.trigger!.fireId });
+  });
+
+  it("a triggered turn that throws keeps its firing in its claim, and the claim's release counts it once", async () => {
+    const { ctx, kv } = fakeCtx(() => say("ok"));
+    kv.set("conv:bot", botConv("bot", { botTriggers: [{ id: "t1", kind: "event", label: "E", enabled: true }] }));
+    const cap = ctx.cap.bind(ctx);
+    // The turn's final chat save fails: the turn throws after its run ended.
+    ctx.cap = async (c: string, op: string, args: any = {}) => {
+      if (c === "storage.kv" && op === "compareExchange" && args.key === "conv:bot" && args.replacement?.value?.lastStatus === "done" && !args.replacement?.value?.botHealth) throw new Error("storage down");
+      return cap(c, op, args);
+    };
+    const out = await worker["agent.bot.trigger.v1"]({ conversationId: "bot", triggerId: "t1" }, ctx as never);
+    expect(out).toMatchObject({ fired: false, reason: "error", deadLetterId: expect.stringMatching(/^dlq_/) });
+    const held = kv.get("conv-lock:bot") as Lock;
+    expect(held).toMatchObject({ trigger: { id: "t1", fireId: expect.stringMatching(/^fire_/) }, sealed: { reason: "turn_failed" } });
+    // Not counted while the bot is held.
+    expect((kv.get("conv:bot") as Conversation).botTriggers![0]!.fireCount).toBeUndefined();
+    ctx.cap = cap;
+    const store = new AgentStore(new MemoryKvOver(kv));
+    expect(await store.recoverBotLock("bot", held)).toBe(true);
+    const bot = kv.get("conv:bot") as Conversation;
+    expect(bot.botTriggers![0]).toMatchObject({ fireCount: 1, lastFireId: held!.trigger!.fireId, lastStatus: "done" });
+    expect(bot.botHealth).toMatchObject({ totalRuns: 1, countedRunIds: [held!.id] });
+  });
+});
+
+describe("a bot run's claim when an approval wait or a follow-up fails", () => {
+  type Lock = { id: string; trigger?: { id: string; fireId: string }; sealed?: { reason: string }; reconcile?: Record<string, unknown> } | undefined;
+  const writeNote = (_args: unknown, n: number) => (n === 0 ? [{ type: "tool_use", id: "t1", name: "notes__create__v1", input: { text: "milk" } }, { type: "done", stopReason: "tool_use", usage: { inputTokens: 5, outputTokens: 5 } }] : say("Tried."));
+  const noteBot = () => botConv("bot", { botMode: "full", botAllowedActions: ["notes.create.v1"], botTriggers: [{ id: "t1", kind: "event", label: "E", enabled: true }] });
+  /** The action needs approval; the host's answer to the wait is `wait`'s. */
+  function approvalHost(ctx: ReturnType<typeof fakeCtx>["ctx"], wait: () => Promise<any>) {
+    const cap = ctx.cap.bind(ctx);
+    let invokes = 0;
+    ctx.cap = async (c: string, op: string, args: any = {}) => {
+      if (c === "actions.invoke" && op === "invoke") {
+        invokes++;
+        return { status: "pending", request: "req_1", invocation: "i" };
+      }
+      if (c === "actions.invoke" && op === "wait") return wait();
+      return cap(c, op, args);
+    };
+    return () => invokes;
+  }
+
+  it("an approval wait that fails after the person may have approved leaves the claim unsealed and never repeats the action", async () => {
+    const { ctx, kv } = fakeCtx(writeNote);
+    kv.set("conv:bot", noteBot());
+    // The person approved and the host ran the note; the answer was lost on the way back.
+    const invokes = approvalHost(ctx, async () => { throw new Error("connection reset"); });
+    const out = await worker["agent.bot.trigger.v1"]({ conversationId: "bot", triggerId: "t1" }, ctx as never);
+    expect(out.healthWarning).toMatch(/outcome is unknown/);
+    expect(invokes()).toBe(1);
+    const held = kv.get("conv-lock:bot") as Lock;
+    // Not released (a clean release would let the next run repeat the note) and not sealed (the note may be running).
+    expect(held).toMatchObject({ id: out.runId });
+    expect(held!.sealed).toBeUndefined();
+    await expect(new AgentStore(new MemoryKvOver(kv)).recoverBotLock("bot", held)).rejects.toMatchObject({ detail: { reason: "holder_unconfirmed" } });
+    const next = await worker["agent.bot.trigger.v1"]({ conversationId: "bot", triggerId: "t1" }, ctx as never);
+    expect(next).toMatchObject({ fired: false, reason: "error" });
+    expect(invokes()).toBe(1);
+  });
+
+  it("an approval wait that answers denied or expired proves the action never ran: the run settles normally", async () => {
+    for (const status of ["denied", "expired"]) {
+      const { ctx, kv } = fakeCtx(writeNote);
+      kv.set("conv:bot", noteBot());
+      approvalHost(ctx, async () => ({ request: { status } }));
+      const out = await worker["agent.bot.trigger.v1"]({ conversationId: "bot", triggerId: "t1" }, ctx as never);
+      expect(out.healthWarning, status).toBeUndefined();
+      expect(kv.has("conv-lock:bot"), status).toBe(false);
+    }
+    // A wait rejected with an expiry code is the same proof.
+    const { ctx, kv } = fakeCtx(writeNote);
+    kv.set("conv:bot", noteBot());
+    approvalHost(ctx, async () => { throw Object.assign(new Error("expired"), { code: "request_expired" }); });
+    const out = await worker["agent.bot.trigger.v1"]({ conversationId: "bot", triggerId: "t1" }, ctx as never);
+    expect(out.healthWarning).toBeUndefined();
+    expect(kv.get("conv-lock:bot")).toBeUndefined();
+  });
+
+  it("a turn that throws has its dead letter and idempotency record written under its unsealed claim, before the seal", async () => {
+    const { ctx, kv } = fakeCtx(() => say("ok"));
+    kv.set("conv:bot", botConv("bot", { botTriggers: [{ id: "t1", kind: "event", label: "E", enabled: true }] }));
+    const cap = ctx.cap.bind(ctx);
+    const seen: { key: string; lock: Lock }[] = [];
+    ctx.cap = async (c: string, op: string, args: any = {}) => {
+      // The turn's final chat save fails: the turn throws after its run ended.
+      if (c === "storage.kv" && op === "compareExchange" && args.key === "conv:bot" && args.replacement?.value?.lastStatus === "done" && !args.replacement?.value?.botHealth) throw new Error("storage down");
+      if (c === "storage.kv" && (args.key === K.botDlq || args.key === "bot-idem:bot") && (op === "set" || op === "compareExchange")) seen.push({ key: args.key, lock: kv.get("conv-lock:bot") as Lock });
+      return cap(c, op, args);
+    };
+    const out = await worker["agent.bot.trigger.v1"]({ conversationId: "bot", triggerId: "t1", idempotencyKey: "k1" }, ctx as never);
+    expect(out).toMatchObject({ reason: "error", deadLetterId: expect.stringMatching(/^dlq_/) });
+    const held = kv.get("conv-lock:bot") as Lock;
+    expect(held).toMatchObject({ sealed: { reason: "turn_failed" } });
+    const recorded = seen.filter((w) => w.lock?.id === held!.id);
+    expect(recorded.map((w) => w.key)).toEqual(expect.arrayContaining([K.botDlq, "bot-idem:bot"]));
+    for (const w of recorded) expect(w.lock!.sealed, w.key).toBeUndefined();
+    expect((kv.get("bot-idem:bot") as { key: string; result?: unknown }[])[0]).toMatchObject({ key: "k1", result: { deadLetterId: out.deadLetterId } });
+  });
+
+  it("a clean run whose idempotency record fails is sealed with what was left undone, so its event never runs twice", async () => {
+    const { ctx, kv } = fakeCtx(writeNote);
+    kv.set("conv:bot", noteBot());
+    const cap = ctx.cap.bind(ctx);
+    let failRecord = true;
+    let invokes = 0;
+    ctx.cap = async (c: string, op: string, args: any = {}) => {
+      if (c === "actions.invoke" && op === "invoke") invokes++;
+      // The key's claim goes through; recording the result does not.
+      if (failRecord && c === "storage.kv" && op === "compareExchange" && args.key === "bot-idem:bot" && args.replacement?.value?.[0]?.result) throw new Error("idempotency write failed");
+      return cap(c, op, args);
+    };
+    await expect(worker["agent.bot.trigger.v1"]({ conversationId: "bot", triggerId: "t1", idempotencyKey: "k1" }, ctx as never)).rejects.toThrow("idempotency write failed");
+    expect(invokes).toBe(1);
+    const held = kv.get("conv-lock:bot") as Lock;
+    expect(held).toMatchObject({
+      sealed: { reason: "follow_up_failed" },
+      reconcile: {
+        reason: "follow_up_failed", error: "idempotency write failed", runId: held!.id, followUp: { kind: "trigger", triggerId: "t1", fireId: held!.trigger!.fireId, idempotencyKey: "k1" },
+        // The exact record it meant to write, for the release to finish.
+        repair: { idempotency: { key: "k1", result: { fired: true, runId: held!.id, status: "done" } } },
+      },
+    });
+    // Still pending, and it names the firing that claimed it and the run it was admitted to.
+    const pendingKey = (kv.get("bot-idem:bot") as { key: string; result?: unknown }[])[0];
+    expect(pendingKey).toMatchObject({ key: "k1", at: expect.any(Number), fireId: held!.trigger!.fireId, runId: held!.id, source: "trigger:t1", triggerId: "t1" });
+    expect(pendingKey).not.toHaveProperty("result");
+    failRecord = false;
+    // The same event again, or a new one: nothing runs (and repeats the note) before a person checks the bot.
+    expect(await worker["agent.bot.trigger.v1"]({ conversationId: "bot", triggerId: "t1", idempotencyKey: "k1" }, ctx as never)).toMatchObject({ fired: false, duplicate: true });
+    expect(await worker["agent.bot.trigger.v1"]({ conversationId: "bot", triggerId: "t1", idempotencyKey: "k2" }, ctx as never)).toMatchObject({ fired: false, reason: "error" });
+    expect(invokes).toBe(1);
+    // The person's release finishes the record first, and logs what was left undone and how it was settled.
+    const store = new AgentStore(new MemoryKvOver(kv));
+    expect(await store.recoverBotLock("bot", held)).toBe(true);
+    expect(await store.listBotReconcile("bot")).toEqual([{ ...held!.reconcile, resolution: { at: expect.any(Number), how: "repaired" } }]);
+    expect((kv.get("bot-idem:bot") as { key: string; result?: unknown }[]).find((e) => e.key === "k1")).toMatchObject({ result: { fired: true, runId: held!.id } });
+    expect((kv.get("conv:bot") as Conversation).botHealth).toMatchObject({ totalRuns: 1 });
+    // After the release the same event is still a duplicate, answered with the run it already had.
+    expect(await worker["agent.bot.trigger.v1"]({ conversationId: "bot", triggerId: "t1", idempotencyKey: "k1" }, ctx as never)).toMatchObject({ fired: false, duplicate: true, runId: held!.id });
+    expect(invokes).toBe(1);
+  });
+
+  it("a thrown turn whose dead letter fails is sealed with it, naming the turn as failed", async () => {
+    const { ctx, kv } = fakeCtx(() => say("ok"));
+    kv.set("conv:bot", botConv("bot", { botTriggers: [{ id: "t1", kind: "event", label: "E", enabled: true }] }));
+    const cap = ctx.cap.bind(ctx);
+    ctx.cap = async (c: string, op: string, args: any = {}) => {
+      if (c === "storage.kv" && op === "compareExchange" && args.key === "conv:bot" && args.replacement?.value?.lastStatus === "done" && !args.replacement?.value?.botHealth) throw new Error("storage down");
+      if (c === "storage.kv" && (op === "compareExchange" || op === "set") && args.key === K.botDlq) throw new Error("dead letter write failed");
+      return cap(c, op, args);
+    };
+    await expect(worker["agent.bot.trigger.v1"]({ conversationId: "bot", triggerId: "t1" }, ctx as never)).rejects.toThrow("dead letter write failed");
+    expect(kv.get("conv-lock:bot")).toMatchObject({ sealed: { reason: "follow_up_failed" }, reconcile: { error: "dead letter write failed", turnFailed: true, followUp: { kind: "trigger", triggerId: "t1" } } });
+  });
+
+  it("an outcome-unknown run whose follow-up fails keeps what was left undone on its unsealed claim", async () => {
+    const { ctx, kv } = fakeCtx(writeNote);
+    kv.set("conv:bot", noteBot());
+    const cap = ctx.cap.bind(ctx);
+    ctx.cap = async (c: string, op: string, args: any = {}) => {
+      if (c === "actions.invoke" && op === "invoke") throw Object.assign(new Error("gateway timed out"), { code: "timeout" });
+      if (c === "storage.kv" && op === "compareExchange" && args.key === "bot-idem:bot" && args.replacement?.value?.[0]?.result) throw new Error("idempotency write failed");
+      return cap(c, op, args);
+    };
+    await expect(worker["agent.bot.trigger.v1"]({ conversationId: "bot", triggerId: "t1", idempotencyKey: "k1" }, ctx as never)).rejects.toThrow("idempotency write failed");
+    const held = kv.get("conv-lock:bot") as Lock;
+    expect(held).toMatchObject({ reconcile: { error: "idempotency write failed", followUp: { idempotencyKey: "k1" } } });
+    expect(held!.sealed).toBeUndefined();
+  });
+
+  it("a dead-letter retry whose status update fails seals its run's claim instead of releasing it", async () => {
+    const { ctx, kv } = fakeCtx(() => say("Done."));
+    kv.set("conv:bot", botConv("bot"));
+    const kvs = new MemoryKvOver(kv);
+    const dead = await recordDeadLetter(kvs, { conversationId: "bot", botTitle: "bot", source: "trigger:t1", prompt: "again", error: "down", errorClass: "transient", failedAt: 1, attempts: 1 }, seqId);
+    const cap = ctx.cap.bind(ctx);
+    let dlqWrites = 0;
+    ctx.cap = async (c: string, op: string, args: any = {}) => {
+      // The "retrying" claim and its admission to the run go through; the final status does not.
+      if (c === "storage.kv" && (op === "compareExchange" || op === "set") && args.key === K.botDlq && ++dlqWrites > 2) throw new Error("status write failed");
+      return cap(c, op, args);
+    };
+    await expect(worker["agent.bot.deadletter.v1"]({ op: "retry", id: dead.id }, ctx as never)).rejects.toThrow("status write failed");
+    const held = kv.get("conv-lock:bot") as Lock;
+    expect(held).toMatchObject({ sealed: { reason: "follow_up_failed" }, reconcile: { followUp: { kind: "dead_letter_retry", deadLetterId: dead.id }, repair: { retry: { deadLetterId: dead.id, attemptId: expect.any(String), patch: { status: "resolved", attempts: 2 } } } } });
+    // Left `retrying`: a second retry would repeat the run. The release settles it first, from the recorded patch.
+    expect((await listDeadLetters(kvs))[0]).toMatchObject({ id: dead.id, status: "retrying" });
+    expect(await new AgentStore(kvs).recoverBotLock("bot", held)).toBe(true);
+    expect((await listDeadLetters(kvs))[0]).toMatchObject({ id: dead.id, status: "resolved", attempts: 2, lastRunId: held!.id });
+    await expect(worker["agent.bot.deadletter.v1"]({ op: "retry", id: dead.id }, ctx as never)).rejects.toMatchObject({ code: "invalid_input" });
+  });
+
+  it("an approval wait the host answers not_found is not taken as expired: the claim stays held, naming the request", async () => {
+    const { ctx, kv } = fakeCtx(writeNote);
+    kv.set("conv:bot", noteBot());
+    // `not_found` may mean no wait op, or no such request: neither proves the request will not be approved later.
+    const invokes = approvalHost(ctx, async () => { throw Object.assign(new Error("no such op or request"), { code: "not_found" }); });
+    const out = await worker["agent.bot.trigger.v1"]({ conversationId: "bot", triggerId: "t1" }, ctx as never);
+    expect(out.healthWarning).toMatch(/outcome is unknown/);
+    expect(invokes()).toBe(1);
+    const held = kv.get("conv-lock:bot") as Lock & { unresolvedRequests?: string[] };
+    expect(held).toMatchObject({ id: out.runId, unresolvedRequests: ["req_1"] });
+    expect(held!.sealed).toBeUndefined();
+    const store = new AgentStore(new MemoryKvOver(kv));
+    await expect(store.recoverBotLock("bot", held, { holderStopped: true })).rejects.toMatchObject({ detail: { reason: "unresolved_requests", openRequests: ["req_1"] } });
+    expect(await store.recoverBotLock("bot", held, { holderStopped: true, resolvedRequests: ["req_1"] })).toBe(true);
+  });
+
+  it("a handoff to a busy bot whose dead letter cannot be saved seals the bot that handed off, and its release saves it once", async () => {
+    const { ctx, kv } = fakeCtx(() => say("Done."));
+    kv.set("conv:bot_a", botConv("bot_a", { title: "A", botHandoffs: [{ id: "ab", targetBotId: "bot_b", on: "always" }] }));
+    kv.set("conv:bot_b", botConv("bot_b", { title: "B" }));
+    // B is held by another run, so the handoff never takes B's claim: no claim of B's can keep its dead letter.
+    kv.set("conv-lock:bot_b", { id: "run_other", at: Date.now() });
+    const cap = ctx.cap.bind(ctx);
+    let dlqDown = true;
+    ctx.cap = async (c: string, op: string, args: any = {}) => {
+      if (dlqDown && c === "storage.kv" && (op === "compareExchange" || op === "set") && args.key === K.botDlq) throw new Error("dlq write failed");
+      return cap(c, op, args);
+    };
+    const out = await worker["agent.ask.v1"]({ prompt: "Start", conversationId: "bot_a", mustExist: true }, ctx as never);
+    expect(out.handoffs).toMatchObject([{ from: "bot_a", botId: "bot_b", error: expect.stringMatching(/dead letter could not be saved/) }]);
+    expect(out.handoffs?.[0]?.deadLetterId).toBeUndefined();
+    expect(out.healthWarning).toMatch(/dead letter could not be saved/);
+    const held = kv.get("conv-lock:bot_a") as Lock & { reconcile?: { repair?: { deadLetters?: { id: string; conversationId: string; source: string }[] } } };
+    expect(held).toMatchObject({ id: out.runId, sealed: { reason: "follow_up_failed" }, reconcile: { followUp: { kind: "handoff", source: "handoff:bot_a" } } });
+    const pending = held!.reconcile!.repair!.deadLetters!;
+    expect(pending).toMatchObject([{ conversationId: "bot_b", source: "handoff:bot_a" }]);
+    expect(kv.has(K.botDlq)).toBe(false);
+    const shared = new MemoryKvOver(kv);
+    const swap = shared.compareExchange.bind(shared);
+    shared.compareExchange = async (key, expected, next) => {
+      if (dlqDown && key === K.botDlq) throw new Error("dlq write failed");
+      return swap(key, expected, next);
+    };
+    const store = new AgentStore(shared);
+    // Still down: not released, and back to exactly what was seen.
+    await expect(store.recoverBotLock("bot_a", held)).rejects.toMatchObject({ detail: { reason: "reconcile_failed" } });
+    expect(kv.get("conv-lock:bot_a")).toEqual(held);
+    dlqDown = false;
+    expect(await store.recoverBotLock("bot_a", held)).toBe(true);
+    expect((await listDeadLetters(store.kv)).map((e) => e.id)).toEqual([pending[0]!.id]);
+  });
+
+  it("a handoff whose run failed and whose dead letter cannot be saved keeps it with the target's claim, never dropped", async () => {
+    const { ctx, kv } = fakeCtx((_args, n) => (n === 0 ? say("Done.") : fail("model down")));
+    kv.set("conv:bot_a", botConv("bot_a", { title: "A", botHandoffs: [{ id: "ab", targetBotId: "bot_b", on: "always" }] }));
+    kv.set("conv:bot_b", botConv("bot_b", { title: "B" }));
+    const cap = ctx.cap.bind(ctx);
+    let dlqDown = true;
+    ctx.cap = async (c: string, op: string, args: any = {}) => {
+      if (dlqDown && c === "storage.kv" && (op === "compareExchange" || op === "set") && args.key === K.botDlq) throw new Error("dlq write failed");
+      return cap(c, op, args);
+    };
+    const out = await worker["agent.ask.v1"]({ prompt: "Start", conversationId: "bot_a", mustExist: true }, ctx as never);
+    expect(out.handoffs).toMatchObject([{ from: "bot_a", botId: "bot_b", error: expect.stringMatching(/dead letter could not be saved/) }]);
+    // B's claim keeps it, so A is released as usual; B is sealed with the dead letter it meant to write.
+    expect(kv.has("conv-lock:bot_a")).toBe(false);
+    const held = kv.get("conv-lock:bot_b") as Lock & { reconcile?: { repair?: { deadLetters?: { id: string }[] } } };
+    expect(held).toMatchObject({ sealed: { reason: "follow_up_failed" }, reconcile: { followUp: { kind: "handoff" }, repair: { deadLetters: [{ conversationId: "bot_b", source: "handoff:bot_a" }] } } });
+    dlqDown = false;
+    const store = new AgentStore(new MemoryKvOver(kv));
+    expect(await store.recoverBotLock("bot_b", held)).toBe(true);
+    expect((await listDeadLetters(store.kv)).map((e) => e.id)).toEqual([held!.reconcile!.repair!.deadLetters![0]!.id]);
+  });
+
+  /** Runs `body` with `Date.now` moved forward by `shift.ms` (changeable while it runs). */
+  async function withClock<T>(body: (shift: { ms: number }) => Promise<T>): Promise<T> {
+    const real = Date.now.bind(Date);
+    const shift = { ms: 0 };
+    const spy = vi.spyOn(Date, "now").mockImplementation(() => real() + shift.ms);
+    try {
+      return await body(shift);
+    } finally {
+      spy.mockRestore();
+    }
+  }
+
+  /** A clean keyed run whose idempotency record fails: the bot is left held (sealed), its repair naming key k1. */
+  async function heldOnFailedRecord() {
+    const { ctx, kv } = fakeCtx(writeNote);
+    kv.set("conv:bot", noteBot());
+    const cap = ctx.cap.bind(ctx);
+    const state = { failRecord: true, invokes: 0 };
+    ctx.cap = async (c: string, op: string, args: any = {}) => {
+      if (c === "actions.invoke" && op === "invoke") state.invokes++;
+      if (state.failRecord && c === "storage.kv" && op === "compareExchange" && args.key === "bot-idem:bot" && args.replacement?.value?.[0]?.result) throw new Error("idempotency write failed");
+      return cap(c, op, args);
+    };
+    await expect(worker["agent.bot.trigger.v1"]({ conversationId: "bot", triggerId: "t1", idempotencyKey: "k1" }, ctx as never)).rejects.toThrow("idempotency write failed");
+    state.failRecord = false;
+    return { ctx, kv, state, held: kv.get("conv-lock:bot") as Lock };
+  }
+
+  it("a run held for more than 24 hours keeps its key pending, and its recovery keeps the key a full day after", async () => {
+    await withClock(async (shift) => {
+      const { ctx, kv, state, held } = await heldOnFailedRecord();
+      expect(held).toMatchObject({ sealed: { reason: "follow_up_failed" } });
+      shift.ms = 30 * HOUR;
+      // Still pending after 30 hours: the same event is a duplicate, never run again.
+      expect(await worker["agent.bot.trigger.v1"]({ conversationId: "bot", triggerId: "t1", idempotencyKey: "k1" }, ctx as never)).toMatchObject({ fired: false, duplicate: true });
+      expect(await new AgentStore(new MemoryKvOver(kv)).recoverBotLock("bot", held)).toBe(true);
+      const settledEntry = (kv.get("bot-idem:bot") as { key: string; at: number; settledAt?: number }[]).find((e) => e.key === "k1")!;
+      expect(settledEntry.settledAt! - settledEntry.at).toBeGreaterThanOrEqual(30 * HOUR);
+      shift.ms = 30 * HOUR + 23 * HOUR;
+      expect(await worker["agent.bot.trigger.v1"]({ conversationId: "bot", triggerId: "t1", idempotencyKey: "k1" }, ctx as never)).toMatchObject({ fired: false, duplicate: true, runId: held!.id });
+      expect(state.invokes).toBe(1);
+      expect(await listDeadLetters(new MemoryKvOver(kv))).toEqual([]);
+    });
+  });
+
+  it("a repeat of the held run's own event is a duplicate, never a dead letter a retry could run again", async () => {
+    const { ctx, kv, state, held } = await heldOnFailedRecord();
+    const kvs = new MemoryKvOver(kv);
+    // The key's pending entry is gone (as an older version could drop it after 24 hours or past 100 keys).
+    kv.delete("bot-idem:bot");
+    const firesBefore = (kv.get("conv:bot") as Conversation).botTriggers![0]!.fireCount ?? 0;
+    const again = await worker["agent.bot.trigger.v1"]({ conversationId: "bot", triggerId: "t1", idempotencyKey: "k1" }, ctx as never);
+    expect(again).toMatchObject({ fired: false, duplicate: true, reason: "duplicate" });
+    expect(again.deadLetterId).toBeUndefined();
+    expect(await listDeadLetters(kvs)).toEqual([]);
+    // The key stays pending for the held run's recovery to settle; nothing is counted for the refused repeat.
+    expect(await checkTriggerIdempotency(kvs, "bot", "k1", Date.now())).toEqual({ duplicate: true });
+    expect((kv.get("conv:bot") as Conversation).botTriggers![0]!.fireCount ?? 0).toBe(firesBefore);
+    // Another event is refused by the held bot and kept as a dead letter, as before.
+    expect(await worker["agent.bot.trigger.v1"]({ conversationId: "bot", triggerId: "t1", idempotencyKey: "k2" }, ctx as never)).toMatchObject({ fired: false, reason: "error", deadLetterId: expect.any(String) });
+    expect(await new AgentStore(kvs).recoverBotLock("bot", held)).toBe(true);
+    // Only k2's dead letter exists; retrying it runs k2's event once. k1 stays a duplicate, answered with the held run.
+    const letters = await listDeadLetters(kvs);
+    expect(letters).toHaveLength(1);
+    await worker["agent.bot.deadletter.v1"]({ op: "retry", id: letters[0]!.id }, ctx as never);
+    expect(state.invokes).toBe(1);
+    expect(await worker["agent.bot.trigger.v1"]({ conversationId: "bot", triggerId: "t1", idempotencyKey: "k1" }, ctx as never)).toMatchObject({ fired: false, duplicate: true, runId: held!.id });
+    expect(state.invokes).toBe(1);
+  });
+});
+
+/** A `KvStore` over a test's plain map, with compare-and-swap. */
+class MemoryKvOver extends MemoryKv {
+  constructor(map: Map<string, unknown>) {
+    super();
+    this.data = map;
+  }
+}
+
+describe("agent.bot.create.v1 when the chat index fails", () => {
+  it("saves the bot once, says its list entry is pending, and the next list finds it", async () => {
+    const { ctx, kv } = fakeCtx(() => []);
+    const cap = ctx.cap.bind(ctx);
+    let failIndex = true;
+    let botSaves = 0;
+    ctx.cap = async (c: string, op: string, args: any = {}) => {
+      if (c === "storage.kv" && op === "compareExchange" && String(args.key).startsWith("conv:")) botSaves++;
+      if (failIndex && c === "storage.kv" && op === "compareExchange" && args.key === K.convIndex) throw new Error("index write failed");
+      return cap(c, op, args);
+    };
+    const made = await worker["agent.bot.create.v1"]({ title: "Watchdog" }, ctx as never);
+    expect(made).toMatchObject({ bot: true, indexPending: true });
+    expect(botSaves).toBe(1);
+    expect(kv.get(K.convIndex)).toBeUndefined();
+    failIndex = false;
+    const store = new AgentStore(new MemoryKvOver(kv));
+    expect((await store.listConversations()).map((s) => s.id)).toEqual([made.conversationId]);
+    expect(botSaves).toBe(1);
   });
 });

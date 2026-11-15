@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import worker from "../src/worker";
 import { accessFor } from "../src/core/access";
 import { notOwn, action } from "./fake";
-import { convSummary } from "../src/core/store";
+import { AgentStore, convSummary } from "../src/core/store";
+import { createWorkerPlatform } from "../src/platform/worker";
 import type { Conversation, DeadLetterEntry } from "../src/core/types";
 
 /** A ctx shaped like the host's QuickJS runtime: model streams arrive collected as one array. */
@@ -282,6 +283,17 @@ describe("sub-tasks, modes and questions in the worker", () => {
     expect(JSON.stringify(second.messages)).toContain('The person chose \\"Blue\\".');
   });
 
+  it("the worker platform declares an approval without a result not run, and keeps a result the host sends", async () => {
+    const result = { status: "ok", invocation: "inv_9", output: {} };
+    const answers: unknown[] = [{ request: { id: "r", status: "allowed", decision: "allow_once" } }, { request: { id: "r", status: "allowed" }, result }, { request: { id: "r", status: "expired" } }];
+    const p = createWorkerPlatform({ cap: async (cap: string, op: string) => (cap === "actions.invoke" && op === "wait" ? answers.shift() : undefined), context: {} } as never);
+    expect(await p.waitRequest("r")).toMatchObject({ status: "allowed", execution: "not_run" });
+    const kept = await p.waitRequest("r");
+    expect(kept).toMatchObject({ status: "allowed", result });
+    expect(kept.execution).toBeUndefined();
+    expect((await p.waitRequest("r")).execution).toBeUndefined();
+  });
+
   it("when the host has no ask op the run gets a clear error and carries on", async () => {
     const base = fakeCtx([
       [{ type: "tool_use", id: "q1", name: "ask_user", input: { question: "Which colour?" } }, { type: "done", stopReason: "tool_use" }],
@@ -353,6 +365,62 @@ describe("a bot's mode caps every caller", () => {
     const out = await worker["agent.bot.trigger.v1"]({ conversationId: "bot", triggerId: "t1" }, ctx as never);
     expect(out.fired).toBe(true);
     expect(runMode(kv, out.runId!)).toBe("ask");
+  });
+
+  it("counts a clean triggered run in health under its own claim before any new run can take the claim", async () => {
+    const { ctx, kv, calls } = fakeCtx([
+      [{ type: "tool_use", id: "t1", name: "notes__create__v1", input: { text: "once" } }, { type: "done", stopReason: "tool_use" }],
+      say("Saved once"),
+    ]);
+    kv.set("conv:bot", { ...bot("full"), botTriggers: [{ id: "t1", kind: "webhook", label: "Hook", enabled: true }] });
+    const cap = ctx.cap.bind(ctx);
+    const competingLock = { id: "other", at: Date.now() };
+    let atRelease: { runDone: boolean; health?: unknown; trigger?: unknown } | undefined;
+    ctx.cap = async (capability, op, args = {}) => {
+      const result = await cap(capability, op, args);
+      // The moment the run's claim is released, another trigger takes it: by then the run must already be counted.
+      if (capability === "storage.kv" && op === "compareExchange" && args.key === "conv-lock:bot" && args.expected.present && !args.replacement.present && args.expected.value.id.startsWith("run_") && result && typeof result === "object" && "swapped" in result && result.swapped) {
+        const stored = kv.get("conv:bot") as { botHealth?: unknown; botTriggers?: unknown[] };
+        atRelease = {
+          runDone: [...kv.entries()].some(([key, value]) => key.startsWith("run:") && (value as { status?: string }).status === "done"),
+          health: stored.botHealth,
+          trigger: stored.botTriggers?.[0],
+        };
+        kv.set("conv-lock:bot", competingLock);
+      }
+      return result;
+    };
+
+    const input = { conversationId: "bot", triggerId: "t1", idempotencyKey: "once" };
+    const out = await worker["agent.bot.trigger.v1"](input, ctx as never);
+    expect(atRelease).toMatchObject({ runDone: true, health: { totalRuns: 1, successRuns: 1, consecutiveFailures: 0 }, trigger: { fireCount: 1, lastStatus: "done" } });
+    expect(out).toMatchObject({ fired: true, status: "done", text: "Saved once" });
+    expect(out).not.toHaveProperty("healthWarning");
+    expect(out.runId).toMatch(/^run_/);
+    expect(out.deadLetterId).toBeUndefined();
+    expect(kv.get(`run:${out.runId}`)).toMatchObject({ status: "done" });
+    expect(kv.get("conv-lock:bot")).toEqual(competingLock);
+    expect(kv.get("conv:bot")).toMatchObject({ botHealth: { totalRuns: 1, successRuns: 1, countedRunIds: [out.runId] } });
+    expect((await worker["agent.bot.trigger.v1"](input, ctx as never))).toMatchObject({ fired: false, reason: "duplicate", runId: out.runId });
+    expect(calls.filter((call) => call.cap === "actions.invoke" && call.op === "invoke")).toHaveLength(1);
+  });
+
+  it("does not write trigger metadata over a concurrent locked save", async () => {
+    const { ctx, kv } = fakeCtx([]);
+    const original = { ...bot("ask"), botTriggers: [{ id: "t1", kind: "webhook", label: "Hook", enabled: true }] };
+    kv.set("conv:bot", original);
+    const store = new AgentStore(createWorkerPlatform(ctx as never).store);
+
+    await store.withBotLock("bot", async () => {
+      const snapshot = await store.getConversation("bot");
+      expect(snapshot).toBeDefined();
+      const result = await worker["agent.bot.trigger.v1"]({ conversationId: "bot", triggerId: "t1" }, ctx as never);
+      expect(result.fired).toBe(false);
+      expect(kv.get("conv:bot")).toEqual(original);
+      await store.kv.set("conv:bot", { ...snapshot, title: "Edited while locked" });
+    }, true);
+
+    expect(kv.get("conv:bot")).toMatchObject({ title: "Edited while locked", botTriggers: original.botTriggers });
   });
 });
 

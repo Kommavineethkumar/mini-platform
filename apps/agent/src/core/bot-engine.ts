@@ -2,7 +2,7 @@
 // what prompt it renders, the idempotency and runs-per-hour ledgers, health and the circuit breaker, the dead-letter
 // queue of runs that failed for good, and handoffs to other bots after a run. Pure apart from the KvStore it is given.
 import { BOT_BOUNDS, DEFAULT_CIRCUIT_THRESHOLD, MAX_HANDOFF_HOPS, clampBotBound } from "./bot-limits";
-import { AgentStore, K, updateKv } from "./store";
+import { AgentStore, K, updateKvAtomic } from "./store";
 import type { BotHandoffRule, BotHealth, BotPersonaPreset, BotTestOutput, BotTrigger, BotTriggerInput, BotTriggerOutput, Conversation, DeadLetterEntry, KvStore, Mode, Run, RunStatus, Thinking } from "./types";
 
 // ---------------------------------------------------------------- templates and personas
@@ -257,57 +257,310 @@ export function selectTrigger(conv: Conversation, input: BotTriggerInput): Trigg
 
 // ---------------------------------------------------------------- ledgers (idempotency, runs per hour)
 
+/** How long a settled key (one whose firing finished) is kept, counted from when it was settled. */
 export const IDEMPOTENCY_TTL_MS = 24 * 60 * 60_000;
-export const MAX_IDEMPOTENCY_ENTRIES = 100;
+/**
+ * Keys a bot's ledger holds at once: every pending key, and every key settled within `IDEMPOTENCY_TTL_MS`. No key that
+ * still counts is ever dropped to make room (that would let a repeat of its event run again inside its 24 hours):
+ * admission fails closed instead (`claimTriggerIdempotency` answers `full`) until settled keys age out.
+ */
+export const MAX_IDEMPOTENCY_ENTRIES = 200;
+/**
+ * Pending keys (firings claimed and not yet settled) a bot may hold at once, within `MAX_IDEMPOTENCY_ENTRIES`. A pending
+ * key never expires: its firing may still be running, or be held for a person's check. One that is orphaned (its firing
+ * never reached a run, or its run's claim went without settling it) is freed only by `recoverTriggerIdempotency`.
+ */
+export const MAX_PENDING_IDEMPOTENCY = 100;
+/** An admission (a pending key, a retry attempt) not yet fenced to a run is left alone this long before a recovery may revoke it: its firing may be about to start. */
+export const ADMISSION_GRACE_MS = 15 * 60_000;
 export const MAX_IDEMPOTENCY_KEY = 200;
 const HOUR_MS = 60 * 60_000;
 
 export interface IdempotencyEntry {
   key: string;
+  /** When the key was first claimed. */
   at: number;
-  /** The firing's result, once it finished (absent while it runs, or when it crashed). */
+  /** The firing that claimed the key: only it may admit, release or settle it while it is pending. */
+  fireId?: string;
+  /** Where the firing came from and which trigger, for whoever checks an orphaned key. */
+  source?: string;
+  triggerId?: string;
+  /** The run the key was admitted to, under that run's bot claim (`admitTriggerIdempotency`). Absent: nothing ran yet. */
+  runId?: string;
+  /**
+   * The dead letter the firing was held as (rate limited with the `wait` policy), fenced to the key before the dead letter
+   * is written (`queueTriggerIdempotency`). While the key is pending with it, whether the dead letter landed is checked
+   * by its id: a recovery settles the key once it is there, and asks a person otherwise.
+   */
+  heldAs?: string;
+  /** A recovery found the admitted run's claim gone without a result: what the run did is unknown until a person decides. */
+  unknownSince?: number;
+  /** The firing's result, once it finished (absent while it runs, or while its run is held unsettled). */
   result?: BotTriggerOutput;
+  /** When the result was recorded: a settled key is kept for `IDEMPOTENCY_TTL_MS` from here (`at` for older records). */
+  settledAt?: number;
 }
 
-const liveIdem = (v: unknown, now: number): IdempotencyEntry[] =>
-  (Array.isArray(v) ? v : []).filter((e): e is IdempotencyEntry => !!e && typeof e.key === "string" && typeof e.at === "number" && now - e.at < IDEMPOTENCY_TTL_MS);
+const isIdemEntry = (e: unknown): e is IdempotencyEntry => !!e && typeof (e as IdempotencyEntry).key === "string" && typeof (e as IdempotencyEntry).at === "number";
 
-/** Whether a firing with this key ran (or is running) in the last 24 hours, and its result when it finished. */
+/** The ledger's entries that still count, newest first: every pending key, whatever its age, and every key settled within `IDEMPOTENCY_TTL_MS`. */
+function liveIdem(v: unknown, now: number): IdempotencyEntry[] {
+  return (Array.isArray(v) ? v : []).filter(isIdemEntry).filter((e) => !e.result || now - (e.settledAt ?? e.at) < IDEMPOTENCY_TTL_MS);
+}
+
+const revoked = (message: string, detail: Record<string, unknown>) => Object.assign(new Error(message), { code: "admission_revoked", detail: { reason: "admission_revoked", ...detail } });
+
+/** Whether a firing with this key is running or held (pending), or finished in the last 24 hours, and its result when it finished. */
 export async function checkTriggerIdempotency(store: KvStore, convId: string, key: string, now: number): Promise<{ duplicate: boolean; result?: BotTriggerOutput }> {
   const hit = liveIdem(await store.get(K.botIdem(convId)), now).find((e) => e.key === key);
   return hit ? { duplicate: true, ...(hit.result ? { result: hit.result } : {}) } : { duplicate: false };
 }
 
+/** The ledger's entry for a key, when it still counts. */
+export async function getTriggerIdempotency(store: KvStore, convId: string, key: string, now: number): Promise<IdempotencyEntry | undefined> {
+  return liveIdem(await store.get(K.botIdem(convId)), now).find((e) => e.key === key);
+}
+
+/** Pending keys, oldest first: firings still running or held, and orphans for `recoverTriggerIdempotency`. */
+export async function listPendingTriggerIdempotency(store: KvStore, convId: string, now: number): Promise<IdempotencyEntry[]> {
+  return liveIdem(await store.get(K.botIdem(convId)), now).filter((e) => !e.result).reverse();
+}
+
 /**
- * Take the key for a firing about to run. Atomic where the host can swap: of two firings with one key, one claims it
- * and the other sees a duplicate.
+ * Take the key for a firing about to run, by compare-and-swap only: of two firings with one key, one claims it and the
+ * other sees a duplicate. `admission.fireId` names the firing, the only one that may later admit, release or settle the
+ * key while it is pending. Fails closed (`full`) while `MAX_PENDING_IDEMPOTENCY` keys are pending or the ledger holds
+ * `MAX_IDEMPOTENCY_ENTRIES` keys that still count: no such key is ever dropped to make room.
  */
-export async function claimTriggerIdempotency(store: KvStore, convId: string, key: string, now: number): Promise<{ claimed: boolean; result?: BotTriggerOutput }> {
+export async function claimTriggerIdempotency(
+  store: KvStore, convId: string, key: string, now: number, admission: { fireId?: string; source?: string; triggerId?: string } = {},
+): Promise<{ claimed: boolean; result?: BotTriggerOutput; full?: boolean }> {
   let existing: IdempotencyEntry | undefined;
-  await updateKv<IdempotencyEntry[]>(store, K.botIdem(convId), (cur) => {
+  let full = false;
+  await updateKvAtomic<IdempotencyEntry[]>(store, K.botIdem(convId), (cur) => {
     const live = liveIdem(cur, now);
     existing = live.find((e) => e.key === key);
-    return existing ? undefined : [{ key, at: now }, ...live].slice(0, MAX_IDEMPOTENCY_ENTRIES);
+    full = !existing && (live.length >= MAX_IDEMPOTENCY_ENTRIES || live.filter((e) => !e.result).length >= MAX_PENDING_IDEMPOTENCY);
+    if (existing || full) return undefined;
+    const entry: IdempotencyEntry = { key, at: now, ...(admission.fireId ? { fireId: admission.fireId } : {}), ...(admission.source ? { source: admission.source.slice(0, 200) } : {}), ...(admission.triggerId ? { triggerId: admission.triggerId } : {}) };
+    return [entry, ...live];
   });
-  return existing ? { claimed: false, ...(existing.result ? { result: existing.result } : {}) } : { claimed: true };
+  if (existing) return { claimed: false, ...(existing.result ? { result: existing.result } : {}) };
+  return full ? { claimed: false, full: true } : { claimed: true };
 }
 
-/** Record a firing's key (and its result), newest first; entries past 24 hours or past the newest 100 go. */
-export async function recordTriggerIdempotency(store: KvStore, convId: string, key: string, now: number, result?: BotTriggerOutput): Promise<void> {
-  await updateKv<IdempotencyEntry[]>(store, K.botIdem(convId), (cur) => {
+/**
+ * Fence a claimed key to the run about to start, under that run's bot claim and before anything runs: the key must still
+ * be pending, claimed by this firing (`fireId`) and not yet admitted. Throws `admission_revoked` otherwise (a recovery
+ * revoked the orphaned-looking key, so a repeat of the event may have claimed it since): the run must not start.
+ */
+export async function admitTriggerIdempotency(store: KvStore, convId: string, key: string, fireId: string, runId: string, now: number): Promise<void> {
+  let ok = false;
+  await updateKvAtomic<IdempotencyEntry[]>(store, K.botIdem(convId), (cur) => {
+    const live = liveIdem(cur, now);
+    const i = live.findIndex((e) => e.key === key);
+    const e = live[i];
+    ok = !!e && !e.result && !e.heldAs && e.fireId === fireId && (!e.runId || e.runId === runId);
+    if (!ok || e!.runId === runId) return undefined;
+    return live.map((x, j) => (j === i ? { ...x, runId } : x));
+  });
+  if (!ok) throw revoked("This firing's idempotency key was recovered before its run started; nothing ran.", { conversation: convId, idempotencyKey: key });
+}
+
+/**
+ * Fence a claimed key to the dead letter its firing is about to be held as (rate limited, `wait` policy), before that
+ * dead letter is written: the key must still be pending, claimed by this firing and neither admitted to a run nor held
+ * already. Throws `admission_revoked` otherwise (a recovery revoked it, so a repeat may hold or run the event): nothing
+ * may be held. A key fenced here is never admitted to a run, and its recovery checks that `deadLetterId` exists.
+ */
+export async function queueTriggerIdempotency(store: KvStore, convId: string, key: string, fireId: string, deadLetterId: string, now: number): Promise<void> {
+  let ok = false;
+  await updateKvAtomic<IdempotencyEntry[]>(store, K.botIdem(convId), (cur) => {
+    const live = liveIdem(cur, now);
+    const i = live.findIndex((e) => e.key === key);
+    const e = live[i];
+    ok = !!e && !e.result && !e.runId && e.fireId === fireId && (!e.heldAs || e.heldAs === deadLetterId);
+    if (!ok || e!.heldAs === deadLetterId) return undefined;
+    return live.map((x, j) => (j === i ? { ...x, heldAs: deadLetterId } : x));
+  });
+  if (!ok) throw revoked("This firing's idempotency key was recovered before it was held; nothing was held or run.", { conversation: convId, idempotencyKey: key });
+}
+
+/**
+ * Settle a firing's key with its result, newest first. The key is kept for `IDEMPOTENCY_TTL_MS` from `now` (the time it
+ * is settled), not from when it was claimed: a run held past 24 hours and settled by its recovery still answers repeats
+ * of its event for a full day after. `firstAt` is when the key was claimed, used when no claim is on the ledger. With
+ * `fireId`, a key pending for another firing already admitted to its own run is left to that run. With `heldAs` (a held
+ * firing settling to the dead letter it wrote), only that firing's key still pending with that dead letter is settled: a
+ * settlement arriving after a recovery or a person's decision changed the key (a repeat may own it now) writes nothing.
+ * Settling never drops another key that still counts.
+ */
+export async function recordTriggerIdempotency(
+  store: KvStore, convId: string, key: string, now: number, result: BotTriggerOutput, o: { firstAt?: number; fireId?: string; heldAs?: string } = {},
+): Promise<void> {
+  await updateKvAtomic<IdempotencyEntry[]>(store, K.botIdem(convId), (cur) => {
     const live = liveIdem(cur, now);
     const prior = live.find((e) => e.key === key);
-    const entry: IdempotencyEntry = { key, at: prior?.at ?? now, ...(result ? { result } : {}) };
-    return [entry, ...live.filter((e) => e.key !== key)].slice(0, MAX_IDEMPOTENCY_ENTRIES);
+    if (o.heldAs && !(prior && !prior.result && prior.heldAs === o.heldAs && prior.fireId === o.fireId)) return undefined;
+    // A key another firing claimed and admitted to its own run is that run's to settle. One not admitted to a run is
+    // overwritten: its firing's admission then fails, so the event runs once.
+    if (prior && !prior.result && (prior.runId || prior.heldAs) && o.fireId && prior.fireId && prior.fireId !== o.fireId) return undefined;
+    const { unknownSince: _u, ...kept } = prior ?? ({} as Partial<IdempotencyEntry>);
+    const entry: IdempotencyEntry = { ...kept, key, at: prior?.at ?? o.firstAt ?? now, ...(o.fireId && !prior?.fireId ? { fireId: o.fireId } : {}), result, settledAt: now };
+    return [entry, ...live.filter((e) => e.key !== key)];
   });
 }
 
-/** Give back a key a firing claimed but did not use (it was rate limited and dropped), so a later retry can run. */
-export async function releaseTriggerIdempotency(store: KvStore, convId: string, key: string, now: number): Promise<void> {
-  await updateKv<IdempotencyEntry[]>(store, K.botIdem(convId), (cur) => {
+/**
+ * Give back a key a firing claimed but never ran (it was rate limited and dropped, or refused before its turn), so a later
+ * repeat can run. Only a pending key never admitted to a run, and (with `fireId`) only the firing's own. A key fenced to a
+ * dead letter (`heldAs`) is given back only with that id in `o.heldAs`, and only once that id is fenced so it can never
+ * be written (`ensureDeadLetter` refused it for want of room with `fenceIfFull`): then nothing was held or run.
+ * Resolves whether the key is free now (given back, or already gone); `false` when it is still held by someone else's
+ * decision (settled, admitted to a run, or another firing's), so the caller must not report it as retryable.
+ */
+export async function releaseTriggerIdempotency(store: KvStore, convId: string, key: string, now: number, fireId?: string, o: { heldAs?: string } = {}): Promise<boolean> {
+  let released = false;
+  await updateKvAtomic<IdempotencyEntry[]>(store, K.botIdem(convId), (cur) => {
     const live = liveIdem(cur, now);
-    return live.some((e) => e.key === key && !e.result) ? live.filter((e) => e.key !== key) : undefined;
+    // A key without a firing id (written by an older version) has no provenance: only its recovery's decision frees it.
+    const free = (e: IdempotencyEntry) => e.key === key && !e.result && !e.runId && (!e.heldAs || (!!o.heldAs && e.heldAs === o.heldAs && !!fireId)) && !!e.fireId && (!fireId || e.fireId === fireId);
+    released = live.some(free) || !live.some((e) => e.key === key);
+    return live.some(free) ? live.filter((e) => e.key !== key) : undefined;
   });
+  return released;
+}
+
+/** The run ids a held bot claim stands for: its own and, through recoveries that took it over, each original's. */
+function claimRunIds(claim: unknown): Set<string> {
+  const ids = new Set<string>();
+  let c: unknown = claim;
+  for (let depth = 0; depth < 21 && c && typeof c === "object"; depth++) {
+    const { id, recovering } = c as { id?: unknown; recovering?: unknown };
+    if (typeof id === "string") ids.add(id);
+    c = recovering;
+  }
+  return ids;
+}
+
+/** The fire ids a held bot claim was admitted for (`BotClaim.admission`), through recoveries that took it over. */
+function claimFireIds(claim: unknown): Set<string> {
+  const ids = new Set<string>();
+  let c: unknown = claim;
+  for (let depth = 0; depth < 21 && c && typeof c === "object"; depth++) {
+    const { admission, recovering } = c as { admission?: { idempotency?: { fireId?: unknown } }; recovering?: unknown };
+    if (typeof admission?.idempotency?.fireId === "string") ids.add(admission.idempotency.fireId);
+    c = recovering;
+  }
+  return ids;
+}
+
+export type IdempotencyRecovery =
+  /** Nothing to do: the key is gone or settled. */
+  | { status: "settled" | "absent" }
+  /** The key's run still holds the bot (or its firing is still starting): recover the bot first, which settles the key. */
+  | { status: "held"; reason: "run_holds_bot" | "admission_in_progress" | "grace" }
+  /** The key was never admitted to a run: it was revoked, and a repeat of the event may run. */
+  | { status: "released" }
+  /** The key was held as a dead letter that is there: settled to it (repeats get the held answer). */
+  | { status: "queued"; deadLetterId: string }
+  /**
+   * What the key's firing did is unknown, so a person decides (`decision`): its run ended without settling it (`runId`),
+   * the dead letter it was held as is not there (`deadLetterId`), or it was written by an older version that recorded
+   * no firing (`legacy`), so nothing shows whether it ran.
+   */
+  | { status: "unknown"; runId?: string; deadLetterId?: string; legacy?: true }
+  /** Settled by the person's decision. */
+  | { status: "decided"; decision: "ran" | "rerun" };
+
+/** Rounds a recovery re-reads the ledger and the bot's claim when the key changed between its read and its write. */
+const MAX_RECOVERY_ROUNDS = 20;
+
+/**
+ * Explicit recovery of one pending key whose firing looks orphaned. Safe by construction:
+ * - a key never admitted to a run (`runId` absent) is revoked (removed) once `ADMISSION_GRACE_MS` old and no
+ *   bot claim names its firing. Its firing, if still alive, cannot start a run afterwards: admission is fenced
+ *   (`admitTriggerIdempotency`) and fails;
+ * - a key admitted to a run whose bot claim (or a recovery of it) still holds the bot is left alone: recovering the
+ *   claim settles it (`FollowUpRepair`);
+ * - a key admitted to a run whose claim is gone without a result has an unknown outcome: marked `unknownSince`, and only
+ *   the person's `decision` settles it: `ran` (keep it as fired: repeats stay duplicates for 24 hours) or `rerun`
+ *   (release it: they confirm repeating the event is safe);
+ * - a key held as a dead letter (`heldAs`) is settled once that dead letter is there, and is unknown otherwise;
+ * - a key with no firing id (an older version's) has no provenance: it is unknown, never released by itself.
+ *
+ * The ledger is read first and the bot's claim after, and a change is written only if the key is still exactly as read
+ * (otherwise both are read again). A run's claim is written before its admission, so a key read unadmitted whose firing
+ * then takes the bot is either named by the claim read after it (`held`) or changes before the write (read again); a
+ * key read admitted to a run is held while that run's claim is, and its claim cannot come back once gone.
+ */
+export async function recoverTriggerIdempotency(store: KvStore, convId: string, key: string, now: number, o: { decision?: "ran" | "rerun" } = {}): Promise<IdempotencyRecovery> {
+  for (let round = 0; round < MAX_RECOVERY_ROUNDS; round++) {
+    const seen = liveIdem(await store.get(K.botIdem(convId)), now).find((e) => e.key === key);
+    if (!seen) return { status: "absent" };
+    if (seen.result) return { status: "settled" };
+    if (!seen.runId && now - seen.at < ADMISSION_GRACE_MS) return { status: "held", reason: "grace" };
+    const verdict = await decideKeyRecovery(store, convId, seen, now, o.decision);
+    if (!verdict.next) return verdict.out;
+    let changed = false;
+    await updateKvAtomic<IdempotencyEntry[]>(store, K.botIdem(convId), (cur) => {
+      const live = liveIdem(cur, now);
+      const i = live.findIndex((e) => e.key === key);
+      changed = i < 0 || JSON.stringify(live[i]) !== JSON.stringify(seen);
+      if (changed) return undefined;
+      const next = verdict.next!(live[i]!);
+      // Settled keys go first (newest first); a key still pending keeps its place.
+      if (!next) return live.filter((_, j) => j !== i);
+      return next.result ? [next, ...live.filter((_, j) => j !== i)] : live.map((x, j) => (j === i ? next : x));
+    });
+    if (!changed) return verdict.out;
+  }
+  throw Object.assign(new Error(`The idempotency key ${key} kept changing while it was recovered. Try again.`), { code: "conflict", detail: { reason: "key_changing", conversation: convId, idempotencyKey: key } });
+}
+
+/**
+ * What a recovery of the pending key `e` (read from the ledger just before) does, from the bot's claim and dead letters
+ * read now. `next` is the change to write while the key is still exactly `e` (`null`: remove it); absent: write nothing.
+ */
+async function decideKeyRecovery(
+  store: KvStore, convId: string, e: IdempotencyEntry, now: number, decision: "ran" | "rerun" | undefined,
+): Promise<{ out: IdempotencyRecovery; next?: (e: IdempotencyEntry) => IdempotencyEntry | null }> {
+  const settle = (result: BotTriggerOutput) => (x: IdempotencyEntry): IdempotencyEntry => {
+    const { unknownSince: _u, ...rest } = x;
+    return { ...rest, result, settledAt: now };
+  };
+  const unknown = (out: IdempotencyRecovery) => ({ out, ...(e.unknownSince ? {} : { next: (x: IdempotencyEntry) => ({ ...x, unknownSince: now }) }) });
+  const tag = e.triggerId ? { triggerId: e.triggerId } : {};
+  const legacy = !e.fireId && !e.runId && !e.heldAs;
+  // A legacy key's run cannot be told from any other: while anything holds the bot, it may be that run.
+  if (legacy && claimRunIds(await store.get<unknown>(K.lock(convId))).size) return { out: { status: "held", reason: "run_holds_bot" } };
+  if (decision === "rerun" && legacy) return { out: { status: "decided", decision: "rerun" }, next: () => null };
+  if (e.heldAs) {
+    const held: BotTriggerOutput = { fired: false, conversationId: convId, reason: "rate_limited", deadLetterId: e.heldAs, ...tag };
+    const queued = { out: { status: "queued", deadLetterId: e.heldAs } as const, next: settle(held) };
+    if (await deadLetterLanded(store, e.heldAs)) return queued;
+    if (!decision) return unknown({ status: "unknown", deadLetterId: e.heldAs });
+    // Before a person's decision is written, the dead letter's id is fenced in the very value its original writer swaps
+    // into, so one of the two wins: a writer delayed past the decision can never land it (the event is never both held
+    // and rerun, or held after being settled as done), and a dead letter that landed first is settled to, whatever the
+    // decision. The fence stands even if the key then changes and the decision is not written.
+    if ((await fenceDeadLetter(store, e.heldAs, now)) === "present") return queued;
+    if (decision === "rerun") return { out: { status: "decided", decision: "rerun" }, next: () => null };
+    return { out: { status: "decided", decision: "ran" }, next: settle({ ...held, reason: "recovered" }) };
+  }
+  if (legacy) {
+    if (decision === "ran") return { out: { status: "decided", decision: "ran" }, next: settle({ fired: true, conversationId: convId, reason: "recovered", ...tag }) };
+    return unknown({ status: "unknown", legacy: true });
+  }
+  const claim = await store.get<unknown>(K.lock(convId));
+  if (!e.runId) {
+    if (e.fireId && claimFireIds(claim).has(e.fireId)) return { out: { status: "held", reason: "admission_in_progress" } };
+    return { out: { status: "released" }, next: () => null };
+  }
+  if (claimRunIds(claim).has(e.runId)) return { out: { status: "held", reason: "run_holds_bot" } };
+  if (decision === "rerun") return { out: { status: "decided", decision: "rerun" }, next: () => null };
+  if (decision === "ran") return { out: { status: "decided", decision: "ran" }, next: settle({ fired: true, conversationId: convId, runId: e.runId, reason: "recovered", ...tag }) };
+  return unknown({ status: "unknown", runId: e.runId });
 }
 
 const liveRate = (v: unknown, now: number): number[] => (Array.isArray(v) ? v : []).filter((t): t is number => typeof t === "number" && now - t < HOUR_MS && t <= now);
@@ -329,25 +582,33 @@ export async function checkBotRateLimit(store: KvStore, conv: Conversation, now:
     verdict = { allowed: true };
     return o.consume ? [...live, now] : undefined;
   };
-  if (o.consume) await updateKv<number[]>(store, K.botRate(conv.id), decide);
+  if (o.consume) await updateKvAtomic<number[]>(store, K.botRate(conv.id), decide);
   else decide(await store.get<number[]>(K.botRate(conv.id)));
   return verdict;
 }
 
 // ---------------------------------------------------------------- health and the circuit breaker
 
-/** A bot's lock nobody released, older than this while no run is going, is provably abandoned. */
+/**
+ * A bot's lock older than this is worth pointing out to a person. Age alone proves nothing about whether its holder is
+ * still alive (see `BotClaim`); it is never a reason to release a claim.
+ */
 export const BOT_LOCK_TTL_MS = 15 * 60_000;
+
+/** How many recently counted run ids a bot's health remembers to count each run once (retries, recovery). */
+export const MAX_COUNTED_RUN_IDS = 50;
 
 const freshHealth = (): BotHealth => ({ consecutiveFailures: 0, totalRuns: 0, successRuns: 0, failedRuns: 0 });
 
 /**
  * Count a finished run in the bot's health and open the circuit once failures in a row reach the bot's threshold
  * (`botCircuitThreshold`, default 3). A run that ended well closes the streak; a stopped one counts as neither.
- * Sets `conv.botHealth` and returns it.
+ * Idempotent per run: a run already in `countedRunIds` leaves the health as it is. Sets `conv.botHealth` and returns it.
  */
 export function updateBotHealthAfterRun(conv: Conversation, run: Run, now: number): BotHealth {
+  if (conv.botHealth?.countedRunIds?.includes(run.id)) return conv.botHealth;
   const h: BotHealth = { ...freshHealth(), ...conv.botHealth };
+  h.countedRunIds = [...(h.countedRunIds ?? []), run.id].slice(-MAX_COUNTED_RUN_IDS);
   h.totalRuns += 1;
   h.lastRunAt = now;
   h.totalTokens = (h.totalTokens ?? 0) + (run.tokens?.inputTokens ?? 0) + (run.tokens?.outputTokens ?? 0);
@@ -369,6 +630,21 @@ export function updateBotHealthAfterRun(conv: Conversation, run: Run, now: numbe
   return h;
 }
 
+/**
+ * Count one firing of a trigger on the trigger itself. Idempotent per firing: a firing already counted (`lastFireId`) is
+ * left as it is, so a retried or recovered count after an unconfirmed write never counts it twice. Returns whether the
+ * trigger changed (`false` too when the trigger is gone).
+ */
+export function noteTriggerFired(conv: Conversation, triggerId: string, fireId: string, status: RunStatus, firedAt: number): boolean {
+  const t = conv.botTriggers?.find((x) => x.id === triggerId);
+  if (!t || t.lastFireId === fireId) return false;
+  t.lastFiredAt = firedAt;
+  t.lastStatus = status;
+  t.fireCount = (t.fireCount ?? 0) + 1;
+  t.lastFireId = fireId;
+  return true;
+}
+
 /** Close the bot's circuit so it runs by itself again; its counts stay. Sets `conv.botHealth` and returns it. */
 export function resetBotCircuit(conv: Conversation): BotHealth {
   const { circuitOpen: _o, circuitOpenedAt: _a, circuitReason: _r, ...rest } = { ...freshHealth(), ...conv.botHealth };
@@ -388,23 +664,219 @@ export function isBotLockExpired(lock: { id: string; at: number } | undefined, n
 export const MAX_DEAD_LETTERS = 200;
 
 const defaultId = (prefix: string) => `${prefix}_${globalThis.crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
+/**
+ * Fences kept inline in the dead-letter value, newest first. Older ones are moved out to a durable per-id tombstone
+ * (`K.botDlqFence`) before they are dropped (`pruneDeadLetterFences`), so a fence is never forgotten, however long its
+ * writer stays paused: the inline list only bounds the size of the shared value.
+ */
+export const MAX_DEAD_LETTER_FENCES = 500;
 const isEntry = (e: unknown): e is DeadLetterEntry => isObj(e) && typeof e.id === "string" && typeof e.conversationId === "string";
 const entries = (v: unknown): DeadLetterEntry[] => (Array.isArray(v) ? v.filter(isEntry) : []);
 
-/** Keep the newest `MAX_DEAD_LETTERS`: settled entries (resolved, discarded) give way before ones still to handle. */
-function capDeadLetters(list: DeadLetterEntry[]): DeadLetterEntry[] {
-  if (list.length <= MAX_DEAD_LETTERS) return list;
-  const settled = (e: DeadLetterEntry) => e.status === "resolved" || e.status === "discarded";
-  let over = list.length - MAX_DEAD_LETTERS;
-  const drop = new Set<string>();
-  for (let i = list.length - 1; i >= 0 && over > 0; i--) if (settled(list[i]!)) (drop.add(list[i]!.id), over--);
-  for (let i = list.length - 1; i >= 0 && over > 0; i--) if (!drop.has(list[i]!.id)) (drop.add(list[i]!.id), over--);
-  return list.filter((e) => !drop.has(e.id));
+/**
+ * A dead letter id that may never be written again. `fenced`: a decision made on it while it was not there
+ * (`fenceDeadLetter`, or `ensureDeadLetter` refusing it for want of room), so it never landed and never may.
+ * `evicted`: it landed, was settled (resolved, discarded) and then dropped for room or with its bot, so a replay of its
+ * write must not bring it back as new. Kept in the same stored value as the entries, after them, so writing an entry and
+ * fencing its id are decided by one compare-and-swap; never an entry itself (no `id`), so readers of entries skip it.
+ */
+interface DeadLetterFence { fenced: string; at: number; reason?: "evicted" | "deleted" }
+const isFence = (e: unknown): e is DeadLetterFence => isObj(e) && typeof e.fenced === "string" && typeof e.at === "number";
+const fencesOf = (v: unknown): DeadLetterFence[] => (Array.isArray(v) ? v.filter(isFence) : []);
+/**
+ * The fence id that marks a bot as deleted (`fenceDeletedBotDeadLetters`). It lives with the dead letter id fences (inline,
+ * then in its durable tombstone), so every dead letter write for that bot is refused by the same compare-and-swap that
+ * decides it: a write delayed past the bot's deletion (a rate-limit hold, a late follow-up) can never land for a bot that
+ * is gone. Dead letter ids are `dlq_…`, so the namespaces never meet.
+ */
+const deletedBotFenceId = (convId: string) => `conv:${convId}`;
+
+/**
+ * Dead letters written by an older version (`K.botDlqLegacy`), which rebuilds that whole value from its entries alone and
+ * evicts entries still to handle when it is full. Never written here except for an explicit import, and never acted on:
+ * a retry or discard of one fails closed (`legacy_dead_letter`), since an older writer may act on its own copy at once.
+ */
+const legacyEntries = async (store: KvStore): Promise<DeadLetterEntry[]> => entries(await store.get(K.botDlqLegacy)).map((e) => ({ ...e, legacy: true as const }));
+
+/**
+ * Whether a bot's deletion has started, by any version: both this version and the older one claim a bot's deletion with a
+ * tombstone in its outbox (`AgentStore.withBotDeletion`), mark it `started` before deleting anything, and never remove a
+ * started one. It is the only deletion record both versions write, so it is what decides across versions:
+ * - an older version deleting a bot never writes this version's fence (`deletedBotFenceId`), so a dead letter of this
+ *   version may outlive the bot (written before or racing the deletion);
+ * - an older writer that missed this version's deletion may write the bot's entries into its own value again.
+ * Storage cannot decide two keys in one swap, so neither can be prevented outright. Instead every read hides the entries
+ * of a bot whose deletion started (never exposed, never acted on), and every write for it converts the tombstone into
+ * this version's fence first (`enforceBotDeletion`), so the fenced store refuses it from then on.
+ */
+const isStartedDeletion = (v: unknown): boolean => isObj(v) && v.deleted === true && v.started === true;
+const botDeletionStarted = async (store: KvStore, convId: string): Promise<boolean> => isStartedDeletion(await store.get<unknown>(K.outbox(convId)));
+/** The bots among `convIds` whose deletion started (see `isStartedDeletion`). */
+async function deletedBotsAmong(store: KvStore, convIds: Iterable<string>): Promise<Set<string>> {
+  const gone = new Set<string>();
+  for (const id of new Set(convIds)) if (await botDeletionStarted(store, id)) gone.add(id);
+  return gone;
+}
+/**
+ * A bot whose deletion started (by either version): fence it and drop its entries here (`fenceDeletedBotDeadLetters`),
+ * idempotently. Best effort on reads (`swallow`): the entries stay hidden either way.
+ */
+async function enforceBotDeletion(store: KvStore, convId: string, now: number, swallow = false): Promise<void> {
+  const p = fenceDeletedBotDeadLetters(store, convId, now);
+  await (swallow ? p.catch(() => undefined) : p);
 }
 
-/** Keep a bot run that failed for good (status `pending`), newest first. */
+const legacyDeadLetter = (id: string) =>
+  Object.assign(new Error(`Dead letter ${id} was kept by an older version of the agent, which may still change or retry it. It cannot be retried, discarded or reconciled here until it is imported: stop every older version, then import the older dead letters (Bot Studio's dead-letter queue, or op import_legacy).`), {
+    code: "legacy_dead_letter",
+    detail: { reason: "legacy_dead_letter", deadLetterId: id, recoveryRequired: true },
+  });
+
+/** Fails closed for an id kept only by an older version (see `legacyEntries`). */
+async function refuseLegacy(store: KvStore, id: string): Promise<void> {
+  if ((await legacyEntries(store)).some((e) => e.id === id)) throw legacyDeadLetter(id);
+}
+
+const botDeleted = (convId: string, id: string) =>
+  Object.assign(new Error(`The bot ${convId} was deleted, so dead letter ${id} was not kept.`), { code: "not_found", detail: { reason: "bot_deleted", conversation: convId, deadLetterId: id } });
+/**
+ * How many inline fences were ever moved out to tombstones. It only grows, and every move bumps it in the same swap: a
+ * writer that read no tombstone for its id since reading this count, and swaps while it is unchanged, knows no fence for
+ * its id was moved out meanwhile (one that was is in its tombstone, written before the move, so the read would see it).
+ */
+interface FencesPruned { fencesPruned: number }
+const prunedOf = (v: unknown): number => {
+  const m = Array.isArray(v) ? v.find((x): x is FencesPruned => isObj(x) && typeof x.fencesPruned === "number") : undefined;
+  return m?.fencesPruned ?? 0;
+};
+/** The stored value: entries, then fences (newest first), then the prune count read from `cur`. Every write keeps the fences it read. */
+const storedDlq = (cur: unknown, list: DeadLetterEntry[], fences: DeadLetterFence[] = fencesOf(cur), pruned = prunedOf(cur)): unknown[] =>
+  [...list, ...fences, ...(pruned ? [{ fencesPruned: pruned }] : [])];
+const evictionFences = (ids: string[], now: number): DeadLetterFence[] => ids.map((fenced) => ({ fenced, at: now, reason: "evicted" as const }));
+
+const readTombstone = async (store: KvStore, id: string): Promise<DeadLetterFence | undefined> => {
+  const t = await store.get<unknown>(K.botDlqFence(id));
+  return isFence(t) && t.fenced === id ? t : undefined;
+};
+
+const deadLettersFull = (id: string, fenced: boolean) =>
+  Object.assign(new Error(`The dead letters are full: all ${MAX_DEAD_LETTERS} kept are still to handle (pending or being retried), so ${id} was not kept. Retry, resolve or discard some, then try again.`), {
+    code: "dead_letters_full",
+    detail: { reason: "dead_letters_full", deadLetterId: id, max: MAX_DEAD_LETTERS, fenced },
+  });
+
+const isSettledLetter = (e: DeadLetterEntry) => e.status === "resolved" || e.status === "discarded";
+
+/**
+ * Keep at most `MAX_DEAD_LETTERS`: only settled entries (resolved, discarded) give way, oldest first. One still to handle
+ * (`pending`, `retrying`) is never dropped: a settled idempotency key may answer repeats of its event with it, so dropping
+ * it would lose the event silently. `undefined` when settled entries alone cannot make room: admission fails closed and
+ * the caller refuses the new entry (`dead_letters_full`). `evicted` lists the ids dropped, to be fenced as such.
+ */
+function capDeadLetters(list: DeadLetterEntry[]): { list: DeadLetterEntry[]; evicted: string[] } | undefined {
+  let over = list.length - MAX_DEAD_LETTERS;
+  if (over <= 0) return { list, evicted: [] };
+  const drop = new Set<string>();
+  for (let i = list.length - 1; i >= 0 && over > 0; i--) if (isSettledLetter(list[i]!)) (drop.add(list[i]!.id), over--);
+  if (over > 0) return undefined;
+  return { list: list.filter((e) => !drop.has(e.id)), evicted: [...drop] };
+}
+
+/** Rounds a dead-letter write re-reads when fences were moved out to tombstones between its read and its swap. */
+const MAX_FENCE_ROUNDS = 20;
+
+/**
+ * Decide fence ids against everything that may have fenced them: `step` gets the stored value as it is now and each id's
+ * fence (inline, or its durable tombstone), in the order of `ids`, and returns its result and the next value (absent:
+ * write nothing). The tombstones are read after the prune count and the swap goes through only while that count is
+ * unchanged, so a fence moved out meanwhile is never missed (re-read instead).
+ */
+async function decideFenced<R>(store: KvStore, ids: string[], step: (cur: unknown, fences: (DeadLetterFence | undefined)[]) => { result: R; next?: unknown[] }): Promise<R> {
+  for (let round = 0; round < MAX_FENCE_ROUNDS; round++) {
+    const seen = await store.get<unknown>(K.botDlq);
+    const g0 = prunedOf(seen);
+    const tombs: (DeadLetterFence | undefined)[] = [];
+    for (const id of ids) tombs.push(fencesOf(seen).find((f) => f.fenced === id) ?? (await readTombstone(store, id)));
+    let moved = false;
+    let result!: R;
+    await updateKvAtomic<unknown[]>(store, K.botDlq, (cur) => {
+      moved = prunedOf(cur) !== g0;
+      if (moved) return undefined;
+      const inline = fencesOf(cur);
+      const o = step(cur, ids.map((id, i) => inline.find((f) => f.fenced === id) ?? tombs[i]));
+      result = o.result;
+      return o.next;
+    });
+    if (!moved) return result;
+  }
+  throw Object.assign(new Error(`The dead letters kept changing while ${ids.join(", ")} was written. Try again.`), { code: "conflict", detail: { reason: "dead_letters_changing", deadLetterId: ids[0] } });
+}
+
+/**
+ * Decide one dead letter id together with its bot's deletion fence (`deleted`: the bot is gone). A deletion an older
+ * version started (its outbox tombstone, which writes no fence here) is turned into the fence first, so the same swap
+ * refuses the write. A deletion that starts after that read and before the swap cannot be seen by it (two keys): the
+ * entry may land, but every read hides it and the next write or read for that bot drops it (`isStartedDeletion`).
+ */
+async function decideDeadLetterId<R>(store: KvStore, id: string, convId: string, step: (cur: unknown, fence: DeadLetterFence | undefined, deleted: boolean) => { result: R; next?: unknown[] }): Promise<R> {
+  if (await botDeletionStarted(store, convId)) await enforceBotDeletion(store, convId, Date.now());
+  return decideFenced(store, [id, deletedBotFenceId(convId)], (cur, [fence, gone]) => step(cur, fence, !!gone));
+}
+
+/**
+ * Move the oldest inline fences beyond `MAX_DEAD_LETTER_FENCES` out to their durable tombstones: each tombstone is written
+ * first, then the inline fences are dropped in one swap that bumps the prune count. Idempotent and safe to repeat or run
+ * at once from two places; a failure leaves the inline fences in place (the next write prunes them).
+ */
+export async function pruneDeadLetterFences(store: KvStore): Promise<void> {
+  for (let round = 0; round < MAX_FENCE_ROUNDS; round++) {
+    const seen = await store.get<unknown>(K.botDlq);
+    const over = fencesOf(seen).slice(MAX_DEAD_LETTER_FENCES);
+    if (!over.length) return;
+    for (const f of over) await updateKvAtomic<unknown>(store, K.botDlqFence(f.fenced), (t) => (isFence(t) ? undefined : f));
+    const durable = new Set(over.map((f) => f.fenced));
+    let changed = false;
+    await updateKvAtomic<unknown[]>(store, K.botDlq, (cur) => {
+      const fences = fencesOf(cur);
+      const keep = fences.filter((f, i) => i < MAX_DEAD_LETTER_FENCES || !durable.has(f.fenced));
+      changed = keep.length !== fences.length;
+      return changed ? storedDlq(cur, entries(cur), keep, prunedOf(cur) + 1) : undefined;
+    });
+    if (!changed) return;
+  }
+}
+
+/** Change one dead letter atomically: `change` gets it as stored now and returns the next value, or `undefined` to leave it. */
+async function changeDeadLetter(store: KvStore, id: string, change: (e: DeadLetterEntry) => DeadLetterEntry | undefined): Promise<{ before?: DeadLetterEntry; after?: DeadLetterEntry }> {
+  let before: DeadLetterEntry | undefined;
+  let after: DeadLetterEntry | undefined;
+  await updateKvAtomic<unknown[]>(store, K.botDlq, (cur) => {
+    const list = entries(cur);
+    const i = list.findIndex((e) => e.id === id);
+    before = list[i];
+    after = undefined;
+    if (!before) return undefined;
+    const next = change(before);
+    if (!next) return undefined;
+    after = { ...next, id, conversationId: before.conversationId };
+    return storedDlq(cur, list.map((e, j) => (j === i ? after! : e)));
+  });
+  if (!before) await refuseLegacy(store, id);
+  return { before, after };
+}
+
+const withoutRetry = (e: DeadLetterEntry): DeadLetterEntry => {
+  const { retryAttempt: _a, outcomeUnknown: _u, ...rest } = e;
+  return rest;
+};
+
+/**
+ * Keep a bot run that failed for good (status `pending`), newest first. Throws `dead_letters_full` when settled entries
+ * alone cannot make room: nothing still to handle is ever dropped for it. Throws `not_found` (`bot_deleted`) when its bot
+ * was deleted (`fenceDeletedBotDeadLetters`).
+ */
 export async function recordDeadLetter(store: KvStore, entry: Omit<DeadLetterEntry, "id" | "status">, newId: (p: string) => string = defaultId): Promise<DeadLetterEntry> {
-  const full: DeadLetterEntry = {
+  const kept: DeadLetterEntry = {
     ...entry,
     id: newId("dlq"),
     status: "pending",
@@ -412,32 +884,346 @@ export async function recordDeadLetter(store: KvStore, entry: Omit<DeadLetterEnt
     error: entry.error.slice(0, 2000),
     attempts: Math.max(0, Math.floor(entry.attempts)),
   };
-  await updateKv<DeadLetterEntry[]>(store, K.botDlq, (cur) => capDeadLetters([full, ...entries(cur).filter((e) => e.id !== full.id)]));
-  return full;
+  const now = Date.now();
+  const outcome = await decideDeadLetterId<"kept" | "evicted" | "full" | "deleted">(store, kept.id, kept.conversationId, (cur, _fence, deleted) => {
+    if (deleted) return { result: "deleted" };
+    const next = capDeadLetters([kept, ...entries(cur).filter((e) => e.id !== kept.id)]);
+    if (!next) return { result: "full" };
+    return { result: next.evicted.length ? "evicted" : "kept", next: storedDlq(cur, next.list, [...evictionFences(next.evicted, now), ...fencesOf(cur)]) };
+  });
+  if (outcome === "deleted") throw botDeleted(kept.conversationId, kept.id);
+  if (outcome === "full") throw deadLettersFull(kept.id, false);
+  if (outcome === "evicted") await pruneDeadLetterFences(store).catch(() => undefined);
+  return kept;
 }
 
-/** Dead letters, newest first: one bot's or all, of one status or all, at most `limit` (default 50, at most 200). */
+/**
+ * Write a dead letter under its own id unless it is already there (a recovery finishing a follow-up that may have landed
+ * unconfirmed): repeating it never writes it twice or undoes a change made to it since, and a replay of one that landed,
+ * was settled and then dropped (`evicted`) writes nothing. Refused, writing nothing:
+ * - an id that was fenced (`fenceDeadLetter`: a person decided its held firing's key meanwhile) throws `admission_revoked`,
+ *   however long ago: the fence is kept inline or in its durable tombstone, never forgotten;
+ * - with no safe room (every kept entry is still to handle) throws `dead_letters_full`, never reporting an entry kept that
+ *   was evicted at once, and never dropping another one still to handle. With `fenceIfFull`, the same swap fences the id
+ *   (`detail.fenced`), so the caller knows for certain it can never land later and may give back what it fenced to it
+ *   (`releaseTriggerIdempotency` with `heldAs`).
+ *
+ * Resolves `bot_deleted`, writing nothing, when its bot was deleted first (`fenceDeletedBotDeadLetters`, decided by the
+ * same swap): nothing is left to retry it on, so there is nothing to keep or to repair. `kept` otherwise.
+ */
+export async function ensureDeadLetter(store: KvStore, entry: DeadLetterEntry, o: { fenceIfFull?: boolean; now?: number } = {}): Promise<"kept" | "bot_deleted"> {
+  const now = o.now ?? Date.now();
+  const { outcome, wrote } = await decideDeadLetterId<{ outcome: "kept" | "fenced" | "full" | "bot_deleted"; wrote: boolean }>(store, entry.id, entry.conversationId, (cur, fence, deleted) => {
+    const list = entries(cur);
+    if (list.some((e) => e.id === entry.id) || fence?.reason === "evicted") return { result: { outcome: "kept", wrote: false } };
+    if (deleted) return { result: { outcome: "bot_deleted", wrote: false } };
+    if (fence) return { result: { outcome: "fenced", wrote: false } };
+    const next = capDeadLetters([{ ...entry, status: "pending" }, ...list]);
+    if (next) return { result: { outcome: "kept", wrote: next.evicted.length > 0 }, next: storedDlq(cur, next.list, [...evictionFences(next.evicted, now), ...fencesOf(cur)]) };
+    const fenced = o.fenceIfFull ? storedDlq(cur, list, [{ fenced: entry.id, at: now }, ...fencesOf(cur)]) : undefined;
+    return { result: { outcome: "full", wrote: !!fenced }, ...(fenced ? { next: fenced } : {}) };
+  });
+  if (wrote) await pruneDeadLetterFences(store).catch(() => undefined);
+  if (outcome === "fenced") throw revoked(`Dead letter ${entry.id} was fenced by a decision on its firing's key before it was written; nothing was held.`, { deadLetterId: entry.id });
+  if (outcome === "full") throw deadLettersFull(entry.id, !!o.fenceIfFull);
+  return outcome;
+}
+
+/**
+ * Make a dead letter id that is not there unwritable, atomically against its writer (`ensureDeadLetter`): `present` when
+ * it landed first (nothing is fenced; also when it landed and was later settled and dropped), `fenced` when it can now
+ * never be written, whatever the delay of its writer. Idempotent.
+ */
+export async function fenceDeadLetter(store: KvStore, id: string, now: number): Promise<"present" | "fenced"> {
+  const { state, wrote } = await decideFenced<{ state: "present" | "fenced"; wrote: boolean }>(store, [id], (cur, [fence]) => {
+    const list = entries(cur);
+    if (list.some((e) => e.id === id) || fence?.reason === "evicted") return { result: { state: "present", wrote: false } };
+    if (fence) return { result: { state: "fenced", wrote: false } };
+    return { result: { state: "fenced", wrote: true }, next: storedDlq(cur, list, [{ fenced: id, at: now }, ...fencesOf(cur)]) };
+  });
+  if (wrote) await pruneDeadLetterFences(store).catch(() => undefined);
+  return state;
+}
+
+/** Whether a dead letter id landed (it is kept, or it landed and was settled and dropped since) as far as can be read now. */
+async function deadLetterLanded(store: KvStore, id: string): Promise<boolean> {
+  const cur = await store.get<unknown>(K.botDlq);
+  if (entries(cur).some((e) => e.id === id)) return true;
+  const fence = fencesOf(cur).find((f) => f.fenced === id) ?? (await readTombstone(store, id));
+  return fence?.reason === "evicted";
+}
+
+/**
+ * Remove one bot's dead letters from the stored value (its chat is deleted), keeping every fence and the prune count, and
+ * fencing each removed id as `evicted` so a late replay of its write cannot bring it back for a bot that is gone.
+ */
+export function withoutConversationDeadLetters(cur: unknown, convId: string, now: number): unknown[] {
+  const list = entries(cur);
+  const gone = list.filter((e) => e.conversationId === convId).map((e) => e.id);
+  return storedDlq(cur, list.filter((e) => e.conversationId !== convId), [...evictionFences(gone, now), ...fencesOf(cur)]);
+}
+
+/**
+ * A bot is being deleted: in one swap, drop its dead letters (each fenced `evicted`) and fence the bot itself (`deleted`),
+ * so every later dead letter write for it (`ensureDeadLetter`, `recordDeadLetter`: a rate-limit hold or a follow-up
+ * delayed past this point) is refused by the same compare-and-swap that would have kept it. A write that won the race
+ * landed first and is dropped here. Idempotent; the bot's fence is kept for good (inline, then in its tombstone).
+ * The older version's entries of the bot (`K.botDlqLegacy`, which holds no fences) are dropped too.
+ */
+export async function fenceDeletedBotDeadLetters(store: KvStore, convId: string, now: number): Promise<void> {
+  const fenceId = deletedBotFenceId(convId);
+  const wrote = await decideFenced<boolean>(store, [fenceId], (cur, [fence]) => {
+    const has = entries(cur).some((e) => e.conversationId === convId);
+    if (fence && !has) return { result: false };
+    const next = withoutConversationDeadLetters(cur, convId, now);
+    return { result: true, next: fence ? next : storedDlq(next, entries(next), [{ fenced: fenceId, at: now, reason: "deleted" }, ...fencesOf(next)]) };
+  });
+  if (wrote) await pruneDeadLetterFences(store).catch(() => undefined);
+  const legacy = await store.get<unknown>(K.botDlqLegacy);
+  if (entries(legacy).some((e) => e.conversationId === convId)) {
+    await updateKvAtomic<unknown[]>(store, K.botDlqLegacy, (cur) => (Array.isArray(cur) && entries(cur).some((e) => e.conversationId === convId) ? cur.filter((e) => !(isEntry(e) && e.conversationId === convId)) : undefined));
+  }
+}
+
+export interface LegacyDeadLetterImport {
+  /** Ids now kept here (with the status the older version left them in). */
+  imported: string[];
+  /** Ids not imported, and why: already here (or kept and dropped since), fenced, or their bot was deleted. */
+  skipped: { id: string; reason: "present" | "fenced" | "bot_deleted" }[];
+  /** Ids left with the older version for want of room (every entry kept here is still to handle). */
+  remaining: string[];
+}
+
+/**
+ * Explicit recovery: move the dead letters an older version kept (`K.botDlqLegacy`) into the fenced store, oldest first,
+ * each decided like `ensureDeadLetter` (a fenced id, an id kept and dropped since, or a deleted bot's entry is never
+ * brought back; nothing still to handle is evicted for room). Every id handled is then removed from the older value.
+ *
+ * Only safe once no older version writes any more: an older writer rebuilds its whole value and may retry its copy of an
+ * entry at any time, so the caller must say so (`oldWritersStopped: true`); without it nothing is read or written and
+ * this throws `legacy_writers_unconfirmed`. Idempotent: repeating it after a failure finishes it.
+ */
+export async function importLegacyDeadLetters(store: KvStore, o: { oldWritersStopped: boolean; now?: number }): Promise<LegacyDeadLetterImport> {
+  if (o.oldWritersStopped !== true) {
+    throw Object.assign(new Error("Importing the older version's dead letters is safe only once every older version has stopped: it may still change or retry them. Stop them, then import with oldWritersStopped."), {
+      code: "legacy_writers_unconfirmed",
+      detail: { reason: "legacy_writers_unconfirmed", recoveryRequired: true },
+    });
+  }
+  const now = o.now ?? Date.now();
+  const out: LegacyDeadLetterImport = { imported: [], skipped: [], remaining: [] };
+  const legacy = entries(await store.get(K.botDlqLegacy));
+  let wrote = false;
+  for (const raw of [...legacy].reverse()) {
+    const { legacy: _l, ...entry } = raw as DeadLetterEntry & { legacy?: unknown };
+    const r = await decideDeadLetterId<{ kind: "imported" | "present" | "fenced" | "bot_deleted" | "full"; wrote: boolean }>(store, entry.id, entry.conversationId, (cur, fence, deleted) => {
+      const list = entries(cur);
+      if (list.some((e) => e.id === entry.id) || fence?.reason === "evicted") return { result: { kind: "present", wrote: false } };
+      if (deleted) return { result: { kind: "bot_deleted", wrote: false } };
+      if (fence) return { result: { kind: "fenced", wrote: false } };
+      const next = capDeadLetters([entry, ...list]);
+      if (!next) return { result: { kind: "full", wrote: false } };
+      return { result: { kind: "imported", wrote: next.evicted.length > 0 }, next: storedDlq(cur, next.list, [...evictionFences(next.evicted, now), ...fencesOf(cur)]) };
+    });
+    wrote ||= r.wrote;
+    if (r.kind === "imported") out.imported.push(entry.id);
+    else if (r.kind === "full") out.remaining.push(entry.id);
+    else out.skipped.push({ id: entry.id, reason: r.kind });
+  }
+  if (wrote) await pruneDeadLetterFences(store).catch(() => undefined);
+  const handled = new Set([...out.imported, ...out.skipped.map((s) => s.id)]);
+  if (handled.size) await updateKvAtomic<unknown[]>(store, K.botDlqLegacy, (cur) => (Array.isArray(cur) && cur.some((e) => isEntry(e) && handled.has(e.id)) ? cur.filter((e) => !(isEntry(e) && handled.has(e.id))) : undefined));
+  return out;
+}
+
+export type DeadLetterRetryClaim =
+  | { ok: true; entry: DeadLetterEntry; attemptId: string }
+  | { ok: false; reason: "not_found" | "retrying" | "resolved" | "discarded"; entry?: DeadLetterEntry };
+
+/**
+ * Take a dead letter for one retry, atomically: only a `pending` entry moves to `retrying`, owned by this attempt. Of two
+ * retries started at once (two views, a view and a worker), one claims it and the other is refused (`retrying`), so the
+ * kept event runs once.
+ */
+export async function claimDeadLetterRetry(store: KvStore, id: string, now: number, newId: (p: string) => string = defaultId): Promise<DeadLetterRetryClaim> {
+  const attemptId = newId("try");
+  const { before, after } = await changeDeadLetter(store, id, (e) => (e.status === "pending" ? { ...withoutRetry(e), status: "retrying", retryAttempt: { id: attemptId, at: now } } : undefined));
+  if (after) return { ok: true, entry: after, attemptId };
+  if (!before) return { ok: false, reason: "not_found" };
+  return { ok: false, reason: before.status === "pending" ? "retrying" : before.status, entry: before };
+}
+
+/**
+ * Fence a retry to the run about to start, under that run's bot claim and before anything runs: the entry must still be
+ * `retrying`, owned by this attempt. Throws `admission_revoked` otherwise (it was discarded, or its retry recovered,
+ * meanwhile): the run must not start.
+ */
+export async function admitDeadLetterRetry(store: KvStore, id: string, attemptId: string, runId: string): Promise<void> {
+  const { before } = await changeDeadLetter(store, id, (e) =>
+    e.status === "retrying" && e.retryAttempt?.id === attemptId && !e.retryAttempt.runId ? { ...e, retryAttempt: { ...e.retryAttempt, runId } } : undefined,
+  );
+  const ok = before?.status === "retrying" && before.retryAttempt?.id === attemptId && (!before.retryAttempt.runId || before.retryAttempt.runId === runId);
+  if (!ok) throw revoked("This retry no longer owns its dead letter (it was discarded or recovered); nothing ran.", { deadLetterId: id });
+}
+
+/**
+ * Give a retry's dead letter back to `pending`, untouched, when its run never started (the bot was busy, or its admission
+ * failed before the turn). Only while this attempt owns it and has not been admitted to a run.
+ */
+export async function releaseDeadLetterRetry(store: KvStore, id: string, attemptId: string): Promise<DeadLetterEntry | undefined> {
+  const { after } = await changeDeadLetter(store, id, (e) => (e.status === "retrying" && e.retryAttempt?.id === attemptId && !e.retryAttempt.runId ? { ...withoutRetry(e), status: "pending" } : undefined));
+  return after;
+}
+
+/**
+ * Settle a dead letter's retry with `patch` only while it is still `retrying` and (with `attemptId`) owned by that retry:
+ * a person's later discard, or another retry's result, stands. Resolves the entry as it now is (`undefined`: no such entry).
+ */
+export async function settleRetryingDeadLetter(store: KvStore, id: string, patch: Partial<DeadLetterEntry>, attemptId?: string): Promise<DeadLetterEntry | undefined> {
+  const { before, after } = await changeDeadLetter(store, id, (e) => {
+    if (e.status !== "retrying" || (attemptId && e.retryAttempt?.id !== attemptId)) return undefined;
+    // An unknown outcome keeps the entry `retrying`, still owned by its attempt, for a person to decide.
+    return patch.outcomeUnknown ? { ...e, ...patch, status: "retrying" } : { ...withoutRetry(e), ...patch };
+  });
+  return after ?? before;
+}
+
+export type DeadLetterReconcile =
+  | { status: "not_found" | "not_retrying" }
+  /** The retry's run still holds the bot: recover the bot first (its repair settles the entry). */
+  | { status: "held" }
+  /** The retry never reached a run: given back to `pending`. */
+  | { status: "released"; entry: DeadLetterEntry }
+  /** The retry's run ended without proof of what it did: a person decides. */
+  | { status: "unknown"; entry: DeadLetterEntry }
+  | { status: "decided"; entry: DeadLetterEntry };
+
+/**
+ * Explicit recovery of a dead letter stuck `retrying` (its retry's holder vanished, or its run's outcome is unknown):
+ * - while the bot's claim (or a recovery of it) is the retry's run, it is left alone (`held`);
+ * - a retry that never reached a run (`runId` absent) and whose run cannot start any more (no claim names it) goes back
+ *   to `pending`: if its holder is alive, its admission is fenced and fails;
+ * - otherwise what the run did is unknown: only the person's `decision` settles it (`resolved`: it did the work;
+ *   `pending`: retry it; `discarded`). Without one it is marked `outcomeUnknown` and stays `retrying`.
+ */
+export async function reconcileDeadLetterRetry(store: KvStore, id: string, now: number, o: { decision?: "resolved" | "pending" | "discarded" } = {}): Promise<DeadLetterReconcile> {
+  const current = entries(await store.get(K.botDlq)).find((e) => e.id === id);
+  if (!current) return await refuseLegacy(store, id), { status: "not_found" };
+  if (current.status !== "retrying") return { status: "not_retrying" };
+  const claim = await store.get<unknown>(K.lock(current.conversationId));
+  const attemptId = current.retryAttempt?.id;
+  const runIds = claimRunIds(claim);
+  let c: unknown = claim;
+  let admittedHere = false;
+  for (let depth = 0; depth < 21 && c && typeof c === "object"; depth++) {
+    const { admission, recovering } = c as { admission?: { deadLetterRetry?: { attemptId?: unknown } }; recovering?: unknown };
+    if (attemptId && admission?.deadLetterRetry?.attemptId === attemptId) admittedHere = true;
+    c = recovering;
+  }
+  const runId = current.retryAttempt?.runId;
+  // Left `retrying` by an older version that recorded no attempt: nothing shows whether its run started.
+  const legacy = !current.retryAttempt;
+  // A legacy retry's run cannot be told from any other: while anything holds the bot, it may be that run.
+  if (admittedHere || (runId && runIds.has(runId)) || (legacy && runIds.size)) return { status: "held" };
+  if (!legacy && !runId && now - current.retryAttempt!.at < ADMISSION_GRACE_MS) return { status: "held" };
+  let result: DeadLetterReconcile = { status: "not_retrying" };
+  await changeDeadLetter(store, id, (e) => {
+    // Re-checked in the swap: the entry must still be this attempt's.
+    if (e.status !== "retrying" || e.retryAttempt?.id !== attemptId || e.retryAttempt?.runId !== runId) return (result = { status: "not_retrying" }), undefined;
+    if (!runId && !legacy) {
+      const next: DeadLetterEntry = { ...withoutRetry(e), status: "pending" };
+      result = { status: "released", entry: next };
+      return next;
+    }
+    if (o.decision) {
+      const next: DeadLetterEntry = { ...withoutRetry(e), status: o.decision, ...(runId ? { lastRunId: runId } : {}), ...(o.decision === "pending" ? { failedAt: now } : {}) };
+      result = { status: "decided", entry: next };
+      return next;
+    }
+    const error = legacy ? "An older version left this retry in progress without recording its attempt; whether its run started is unknown." : "The retry's run ended without recording what it did.";
+    const next: DeadLetterEntry = e.outcomeUnknown ? e : { ...e, outcomeUnknown: { at: now, ...(runId ? { runId } : {}), error } };
+    result = { status: "unknown", entry: next };
+    return e.outcomeUnknown ? undefined : next;
+  });
+  return result;
+}
+
+/**
+ * A person discards a dead letter. A retry claimed but not yet admitted to a run is fenced out (its run never starts).
+ * A retry admitted to a run (`retryAttempt.runId`), one whose outcome is unknown, or one an older version left
+ * `retrying` with no attempt recorded is refused (`conflict`, `retry_admitted`): its attempt is the only evidence of
+ * which run may have done the work, so it is settled by that run or by `reconcileDeadLetterRetry` with a decision.
+ */
+export async function discardDeadLetter(store: KvStore, id: string): Promise<DeadLetterEntry | undefined> {
+  let refused: DeadLetterEntry | undefined;
+  const { after } = await changeDeadLetter(store, id, (e) => {
+    refused = undefined;
+    if (e.status === "discarded") return undefined;
+    if (e.status === "retrying" && (!e.retryAttempt || e.retryAttempt.runId || e.outcomeUnknown)) return (refused = e), undefined;
+    return { ...withoutRetry(e), status: "discarded" };
+  });
+  if (refused) {
+    throw Object.assign(new Error("That dead letter's retry has started a run (or its outcome is unknown), so it cannot be discarded now. Let the run finish, or reconcile it with the decision discarded."), {
+      code: "conflict",
+      detail: { reason: "retry_admitted", deadLetterId: id, ...(refused.retryAttempt?.runId ? { runId: refused.retryAttempt.runId } : {}) },
+    });
+  }
+  return after ?? entries(await store.get(K.botDlq)).find((e) => e.id === id);
+}
+
+/**
+ * Dead letters, newest first: one bot's or all, of one status or all, at most `limit` (default 50, at most 200). Those an
+ * older version kept and that were not imported come after, marked `legacy` (read only, see `legacyEntries`). Never a
+ * deleted bot's (`isStartedDeletion`): any found are dropped here, best effort. To find one entry by id, whatever how
+ * many there are, use `getDeadLetter`: this list is capped.
+ */
 export async function listDeadLetters(store: KvStore, filter: { conversationId?: string; status?: DeadLetterEntry["status"]; limit?: number } = {}): Promise<DeadLetterEntry[]> {
   const limit = typeof filter.limit === "number" && Number.isFinite(filter.limit) ? Math.max(1, Math.min(MAX_DEAD_LETTERS, Math.floor(filter.limit))) : 50;
-  return entries(await store.get(K.botDlq))
+  return (await allDeadLetters(store))
     .filter((e) => (!filter.conversationId || e.conversationId === filter.conversationId) && (!filter.status || e.status === filter.status))
     .slice(0, limit);
 }
 
-/** Change one dead letter (never its id or bot). `undefined` when there is no such entry. */
+/**
+ * One dead letter by id, from everything kept (the fenced store's, then the older version's not yet imported, marked
+ * `legacy`), never capped by a listing. `undefined` when there is none, or when its bot's deletion started (by either
+ * version): then its entries are dropped here, best effort.
+ */
+export async function getDeadLetter(store: KvStore, id: string): Promise<DeadLetterEntry | undefined> {
+  const found = entries(await store.get(K.botDlq)).find((e) => e.id === id) ?? (await legacyEntries(store)).find((e) => e.id === id);
+  if (!found) return undefined;
+  if (!(await botDeletionStarted(store, found.conversationId))) return found;
+  await enforceBotDeletion(store, found.conversationId, Date.now(), true);
+  return undefined;
+}
+
+/**
+ * How many dead letters an older version kept that are not imported yet, over the whole workspace (every bot not
+ * deleted), never capped or filtered like a listing: whether `importLegacyDeadLetters` has anything to move. A listing
+ * (`listDeadLetters`) puts these after this version's entries and stops at its limit, so it cannot answer this.
+ */
+export async function countLegacyDeadLetters(store: KvStore): Promise<number> {
+  return (await allDeadLetters(store)).filter((e) => e.legacy).length;
+}
+
+/** Every dead letter of a bot not deleted: the fenced store's, then the older version's not yet imported (marked `legacy`). */
+async function allDeadLetters(store: KvStore): Promise<DeadLetterEntry[]> {
+  const [kept, legacy] = await Promise.all([store.get(K.botDlq).then(entries), legacyEntries(store)]);
+  const ids = new Set(kept.map((e) => e.id));
+  const all = [...kept, ...legacy.filter((e) => !ids.has(e.id))];
+  const gone = await deletedBotsAmong(store, all.map((e) => e.conversationId));
+  const now = Date.now();
+  for (const convId of gone) await enforceBotDeletion(store, convId, now, true);
+  return gone.size ? all.filter((e) => !gone.has(e.conversationId)) : all;
+}
+
+/**
+ * Change one dead letter unconditionally (never its id or bot). For tests and repairs only: retries and discards go through
+ * `claimDeadLetterRetry` / `settleRetryingDeadLetter` / `discardDeadLetter`, which never overwrite another's change.
+ * `undefined` when there is no such entry.
+ */
 export async function updateDeadLetterStatus(store: KvStore, id: string, patch: Partial<DeadLetterEntry>): Promise<DeadLetterEntry | undefined> {
-  let updated: DeadLetterEntry | undefined;
-  await updateKv<DeadLetterEntry[]>(store, K.botDlq, (cur) => {
-    const list = entries(cur);
-    const i = list.findIndex((e) => e.id === id);
-    if (i < 0) {
-      updated = undefined;
-      return undefined;
-    }
-    updated = { ...list[i]!, ...patch, id, conversationId: list[i]!.conversationId };
-    return list.map((e, j) => (j === i ? updated! : e));
-  });
-  return updated;
+  return (await changeDeadLetter(store, id, (e) => ({ ...e, ...patch }))).after;
 }
 
 // ---------------------------------------------------------------- handoffs
@@ -867,7 +1653,7 @@ export async function readBotRuntime(kv: KvStore, o: { includeDisabled?: boolean
   if (!bots.length) return [];
   const [records, dlq] = await Promise.all([
     Promise.all(bots.map((s) => store.getConversation(s.id).catch(() => undefined))),
-    kv.get(K.botDlq).then(entries, () => [] as DeadLetterEntry[]),
+    allDeadLetters(kv).catch(() => [] as DeadLetterEntry[]),
   ]);
   const open = openDeadLettersByBot(dlq);
   return records
