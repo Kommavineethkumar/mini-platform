@@ -1,0 +1,116 @@
+// The omni-search providers: notes, files, board tasks, recipes and bots, each from its app's read-only action.
+import { describe, expect, it, vi } from "vitest";
+import type { ActionInfo, InvokeRequest, InvokeResponse } from "@mini/types";
+import { EDITOR_APP, botTriggerInput, crossSearch, hitTarget, hitsFromBots, hitsFromFiles, hitsFromNotes, hitsFromRecipes, hitsFromTasks, type CrossHit } from "./crossSearch";
+
+const act = (id: string, appId: string, sideEffect = "none", input: unknown = {}): ActionInfo => ({ id, appId, appName: appId, title: id, sideEffect, input } as unknown as ActionInfo);
+const ok = (output: unknown): InvokeResponse => ({ status: "ok", output, invocation: "i" });
+
+const OUT: Record<string, unknown> = {
+  "notes.search.v1": { notes: [{ id: "n1", title: "Roadmap ideas", text: "Roadmap ideas\nship the palette", snippet: "ship the palette" }, { id: "n2", text: "\nUntitled thoughts on the roadmap" }, { title: "no id" }] },
+  "files.search.v1": { results: [{ path: "docs/roadmap.md", kind: "file", size: 10, match: "text", line: 12, snippet: "## Roadmap" }, { path: "roadmap", kind: "dir", match: "name" }, { path: "ROADMAP.txt", kind: "file", match: "name" }] },
+  "teamboard.tasks.list.v1": { tasks: [{ id: "T-1", title: "Write the roadmap", column: "Doing", assignee: "sam", due: "2026-04-01", notes: "for the launch" }, { id: "T-2", title: "Review" }] },
+  "recipes.list.v1": { recipes: [{ id: "r1", title: "Roadmap digest", description: "Summarise the roadmap weekly", category: "productivity" }, { id: "r2", title: "Backup", description: "Copy files", category: "ops" }] },
+  "agent.bots.list.v1": { bots: [
+    { id: "b1", title: "Roadmap bot", role: "researcher", mode: "auto", enabled: true, paused: false, circuitState: "closed", deadLetterCount: 0 },
+    { id: "b2", title: "Roadmap nagger", role: "pm", mode: "ask", enabled: true, paused: true, circuitState: "closed", deadLetterCount: 2 },
+    { id: "b3", title: "Other", role: "ops", mode: "auto", enabled: true },
+  ] },
+};
+const ALL = [act("notes.search.v1", "dev.mini.notes"), act("files.search.v1", "dev.mini.files"), act("teamboard.tasks.list.v1", "dev.mini.teamboard"), act("recipes.list.v1", "dev.mini.recipes"), act("agent.bots.list.v1", "dev.mini.agent")];
+
+describe("providers", () => {
+  it("shape notes: title or first line, the snippet below, the body kept for filtering", () => {
+    const hits = hitsFromNotes(OUT["notes.search.v1"], "roadmap", "dev.mini.notes");
+    expect(hits).toHaveLength(2);
+    expect(hits[0]).toEqual({ id: "note:dev.mini.notes:n1", kind: "note", title: "Roadmap ideas", sub: "ship the palette", appId: "dev.mini.notes", ref: "n1", hay: "Roadmap ideas ship the palette" });
+    expect(hits[1]).toMatchObject({ title: "Untitled thoughts on the roadmap", sub: "Note", ref: "n2" });
+    expect(hitsFromNotes({ notes: "nope" }, "x", "a")).toEqual([]);
+  });
+  it("shape files: name, folder and snippet, the line when there is one, folders left out", () => {
+    const hits = hitsFromFiles(OUT["files.search.v1"], "roadmap", "dev.mini.files");
+    expect(hits.map((h) => h.title)).toEqual(["roadmap.md", "ROADMAP.txt"]);
+    expect(hits[0]).toMatchObject({ id: "file:dev.mini.files:docs/roadmap.md", kind: "file", sub: "docs · ## Roadmap", ref: "docs/roadmap.md", line: 12 });
+    expect(hits[1]).toMatchObject({ sub: "File", ref: "ROADMAP.txt" });
+    expect(hits[1]).not.toHaveProperty("line");
+    // The `matches` name is read too.
+    expect(hitsFromFiles({ matches: [{ path: "a/b.ts" }] }, "b", "f")[0]).toMatchObject({ title: "b.ts", sub: "a" });
+  });
+  it("shape board tasks with column, assignee and due date", () => {
+    const hits = hitsFromTasks(OUT["teamboard.tasks.list.v1"], "roadmap", "dev.mini.teamboard");
+    expect(hits[0]).toMatchObject({ id: "task:dev.mini.teamboard:T-1", kind: "task", title: "Write the roadmap", sub: "Doing · sam · due 2026-04-01", ref: "T-1", hay: "for the launch" });
+    expect(hits[1]).toMatchObject({ title: "Review", sub: "Board task" });
+  });
+  it("filters recipes itself (the list action returns every recipe)", () => {
+    const hits = hitsFromRecipes(OUT["recipes.list.v1"], "roadmap", "dev.mini.recipes");
+    expect(hits).toEqual([{ id: "recipe:dev.mini.recipes:r1", kind: "recipe", title: "Roadmap digest", sub: "Summarise the roadmap weekly", appId: "dev.mini.recipes", ref: "r1" }]);
+    expect(hitsFromRecipes(OUT["recipes.list.v1"], "ops", "r").map((h) => h.ref)).toEqual(["r2"]);
+  });
+  it("shape bots with their state, and mark the ones that cannot run now", () => {
+    const hits = hitsFromBots(OUT["agent.bots.list.v1"], "roadmap", "dev.mini.agent");
+    expect(hits.map((h) => h.ref)).toEqual(["b1", "b2"]);
+    expect(hits[0]).toMatchObject({ kind: "bot", title: "Roadmap bot", sub: "researcher · auto" });
+    expect(hits[0]).not.toHaveProperty("blocked");
+    expect(hits[1]).toMatchObject({ sub: "pm · ask · Paused · 2 failed", blocked: true });
+    expect(hitsFromBots({ bots: [{ id: "x", title: "Roadmap", enabled: false }] }, "roadmap", "a")[0]).toMatchObject({ sub: "Off", blocked: true });
+    expect(hitsFromBots({ bots: [{ id: "x", title: "Roadmap", circuitState: "open" }] }, "roadmap", "a")[0]).toMatchObject({ sub: "Circuit open", blocked: true });
+  });
+});
+
+describe("where a hit opens", () => {
+  const hit = (kind: CrossHit["kind"], extra: Partial<CrossHit> = {}): CrossHit => ({ id: `${kind}:x`, kind, title: "x", appId: `dev.mini.${kind}`, ref: "id1", ...extra });
+  it("opens each kind in its app with the params that app reads", () => {
+    const none = () => false;
+    expect(hitTarget(hit("note"), none)).toEqual({ appId: "dev.mini.note", params: { noteId: "id1" } });
+    expect(hitTarget(hit("task"), none)).toEqual({ appId: "dev.mini.task", params: { task: "id1", taskId: "id1" } });
+    expect(hitTarget(hit("recipe"), none)).toEqual({ appId: "dev.mini.recipe", params: { recipeId: "id1" } });
+    expect(hitTarget(hit("bot"), none)).toEqual({ appId: "dev.mini.bot", params: { conversationId: "id1" } });
+    expect(hitTarget(hit("chat"), none)).toEqual({ appId: "dev.mini.chat", params: { conversationId: "id1" } });
+    expect(hitTarget(hit("tab"), none)).toBeNull();
+  });
+  it("opens a file in the Editor at its line, or in Files without the Editor", () => {
+    const file = hit("file", { appId: "dev.mini.files", ref: "src/a.ts", line: 7 });
+    expect(hitTarget(file, (id) => id === EDITOR_APP)).toEqual({ appId: EDITOR_APP, params: { path: "src/a.ts", line: 7 } });
+    expect(hitTarget(file, () => false)).toEqual({ appId: "dev.mini.files", params: { path: "src/a.ts", line: 7 } });
+    expect(hitTarget(hit("file", { ref: "b.md" }), () => true)).toEqual({ appId: EDITOR_APP, params: { path: "b.md" } });
+  });
+  it("triggers a bot in the shape the installed Agent declares", () => {
+    expect(botTriggerInput(undefined, "b1")).toEqual({ botId: "b1", event: "palette.trigger", payload: {} });
+    expect(botTriggerInput({ input: { properties: { botId: { type: "string" } } } } as never, "b1")).toEqual({ botId: "b1", event: "palette.trigger", payload: {} });
+    expect(botTriggerInput({ input: { properties: { conversationId: { type: "string" }, kind: { type: "string" }, payload: { type: "string" } } } } as never, "b1")).toEqual({ conversationId: "b1", kind: "event", payload: "{}" });
+    expect(botTriggerInput({ input: { properties: { conversationId: { type: "string" }, payload: { type: "object" } } } } as never, "b1")).toEqual({ conversationId: "b1", kind: "event", payload: {} });
+  });
+});
+
+describe("crossSearch over every installed source", () => {
+  it("calls each read-only action with its own input and merges the answers in order", async () => {
+    const invoke = vi.fn(async (r: InvokeRequest) => ok(OUT[r.action]));
+    const hits = await crossSearch("roadmap", ALL, invoke);
+    expect(invoke).toHaveBeenCalledTimes(5);
+    expect(invoke).toHaveBeenCalledWith({ action: "notes.search.v1", input: { query: "roadmap", limit: 8 } });
+    expect(invoke).toHaveBeenCalledWith({ action: "files.search.v1", input: { query: "roadmap", path: "", maxDepth: 4, byteBudget: 500000 } });
+    expect(invoke).toHaveBeenCalledWith({ action: "teamboard.tasks.list.v1", input: { query: "roadmap", limit: 8 } });
+    expect(invoke).toHaveBeenCalledWith({ action: "recipes.list.v1", input: { q: "roadmap" } });
+    expect(invoke).toHaveBeenCalledWith({ action: "agent.bots.list.v1", input: { q: "roadmap", limit: 8 } });
+    expect(hits.map((h) => h.kind)).toEqual(["note", "note", "file", "file", "task", "task", "recipe", "bot", "bot"]);
+  });
+  it("never calls a search action that is not read-only", async () => {
+    const invoke = vi.fn(async (r: InvokeRequest) => ok(OUT[r.action]));
+    const hits = await crossSearch("roadmap", [act("notes.search.v1", "dev.mini.notes", "local"), act("agent.bots.list.v1", "dev.mini.agent", "external"), act("recipes.list.v1", "dev.mini.recipes")], invoke);
+    expect(invoke).toHaveBeenCalledTimes(1);
+    expect(hits.map((h) => h.kind)).toEqual(["recipe"]);
+  });
+  it("keeps what answered when one app fails or says no", async () => {
+    const invoke = vi.fn(async (r: InvokeRequest): Promise<InvokeResponse> => {
+      if (r.action === "files.search.v1") throw new Error("offline");
+      if (r.action === "notes.search.v1") return { status: "denied", error: { code: "denied", message: "no" }, invocation: "i" } as unknown as InvokeResponse;
+      return ok(OUT[r.action]);
+    });
+    const hits = await crossSearch("roadmap", ALL, invoke);
+    expect([...new Set(hits.map((h) => h.kind))]).toEqual(["task", "recipe", "bot"]);
+  });
+  it("caps each kind at five rows", async () => {
+    const invoke = vi.fn(async () => ok({ notes: Array.from({ length: 8 }, (_, i) => ({ id: `n${i}`, title: `Roadmap ${i}` })) }));
+    expect(await crossSearch("roadmap", [act("notes.search.v1", "dev.mini.notes")], invoke)).toHaveLength(5);
+  });
+});

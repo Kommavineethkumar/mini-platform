@@ -1,0 +1,285 @@
+// The sandbox Test Bench: fire a bot once against a copy of its world and read what it would do. Which trigger took
+// the event (or why none did), the prompt it was given, the writes it would make, how its working memory would change,
+// the handoffs that would follow, and whether a saved test case's expectations held. Nothing real changes.
+import { Button, Checkbox, Icon, IconButton, Select, Spinner } from "@mini/kit";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { BOT_LIMITS } from "../../core/bot-limits";
+import { MAX_BOT_TEST_CASES } from "../../core/bot-pack";
+import type { BotTestCase, BotTestInput, BotTestOutput, Conversation } from "../../core/types";
+import { dur, kTokens } from "../common";
+import type { Controller, UiState } from "../controller";
+import { errText, runSandbox, saveBotTestCases, testCaseOf } from "./actions";
+import { parseList } from "./Workflow";
+
+export interface BenchSeed { n: number; input: Omit<BotTestInput, "botId">; note?: string }
+
+const json = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v, null, 2) ?? String(v));
+const one = (v: unknown) => (v === undefined ? "(not set)" : typeof v === "string" ? v : JSON.stringify(v));
+
+/** What a sandbox run reported, section by section. */
+export function BenchOutput({ out }: { out: BotTestOutput }) {
+  const tokens = out.metrics.tokens.inputTokens + out.metrics.tokens.outputTokens;
+  return (
+    <div class="bsx-out" data-status={out.status}>
+      <div class={`bsx-verdict ${out.triggerMatched ? "ok" : "warn"}`} role="status" data-matched={String(out.triggerMatched)}>
+        <Icon name={out.triggerMatched ? "check" : "filter"} size={13} />
+        <span>{out.triggerMatched
+          ? <>Trigger matched{out.triggerLabel ? <>: <b>{out.triggerLabel}</b></> : " (ad-hoc firing)"}</>
+          : <>Skipped{out.triggerLabel ? <> <b>{out.triggerLabel}</b></> : ""}: {out.filterReason ?? "no trigger took this firing"}</>}</span>
+        <span class="bs-badge">Sandbox</span>
+      </div>
+      {out.error && <div class="bs-error" role="alert">{out.error}</div>}
+      <dl class="bsx-metrics" aria-label="Test metrics">
+        <div><dt>Status</dt><dd>{out.status}</dd></div>
+        <div><dt>Duration</dt><dd>{dur(out.metrics.durationMs)}</dd></div>
+        <div><dt>Steps</dt><dd>{out.metrics.steps}</dd></div>
+        <div><dt>Tokens</dt><dd>{kTokens(tokens)}</dd></div>
+        {out.triage && <div><dt>Model</dt><dd>{out.triage.finalModel ?? out.triage.triageModel ?? "default"}{out.triage.escalated ? " (escalated)" : ""}</dd></div>}
+      </dl>
+      {out.triage?.escalated && <div class="hint">Escalated from {out.triage.triageModel ?? "the check-in model"}{out.triage.reason ? `: ${out.triage.reason}` : ""}.</div>}
+      {out.assertions && (
+        <section class="bsx-sec" aria-label="Assertions" data-passed={String(out.assertions.passed)}>
+          <div class="bs-card-title">Expectations<span class={`bs-badge ${out.assertions.passed ? "ok" : "danger"}`}>{out.assertions.passed ? "Passed" : "Failed"}</span></div>
+          <ul class="bsx-checks">
+            {out.assertions.checks.map((k, i) => <li key={i} class={k.ok ? "ok" : "bad"}><Icon name={k.ok ? "check" : "x"} size={12} />{k.label}{k.detail ? <span class="muted"> — {k.detail}</span> : null}</li>)}
+          </ul>
+        </section>
+      )}
+      {out.renderedPrompt && (
+        <section class="bsx-sec" aria-label="Rendered prompt">
+          <div class="bs-card-title">Rendered prompt</div>
+          <pre class="bs-state-json bsx-code" tabIndex={0}>{out.renderedPrompt}</pre>
+        </section>
+      )}
+      {out.text && (
+        <section class="bsx-sec" aria-label="Answer">
+          <div class="bs-card-title">Answer</div>
+          <div class="bsx-answer">{out.text}</div>
+        </section>
+      )}
+      <section class="bsx-sec" aria-label="Simulated writes">
+        <div class="bs-card-title">Simulated writes{out.proposedMutations.length ? <span class="bs-badge warn">{out.proposedMutations.length}</span> : null}</div>
+        {out.proposedMutations.length ? (
+          <ul class="bsx-list">
+            {out.proposedMutations.map((m) => (
+              <li key={m.stepId} class="bsx-mutation">
+                <div><b>{m.title}</b> <code>{m.action}</code> <span class="muted">not sent</span></div>
+                <pre class="bsx-mem-value">{json(m.input)}</pre>
+              </li>
+            ))}
+          </ul>
+        ) : <div class="muted">It would write or send nothing.</div>}
+      </section>
+      <section class="bsx-sec" aria-label="Working memory changes">
+        <div class="bs-card-title">Working memory changes</div>
+        {out.stateDiff.changedKeys.length ? (
+          <ul class="bsx-list">
+            {out.stateDiff.changedKeys.map((k) => (
+              <li key={k} class="bsx-diff" data-key={k}><code>{k}</code><span class="bsx-before">{one(out.stateDiff.before[k])}</span><Icon name="right" size={11} /><span class="bsx-after">{one(out.stateDiff.after[k])}</span></li>
+            ))}
+          </ul>
+        ) : <div class="muted">Its working memory would stay as it is.</div>}
+        <div class="hint">The bot's real memory was not touched.</div>
+      </section>
+      {out.handoffPreview.length > 0 && (
+        <section class="bsx-sec" aria-label="Handoff preview">
+          <div class="bs-card-title">Handoffs</div>
+          <ul class="bsx-list">
+            {out.handoffPreview.map((h) => (
+              <li key={h.ruleId} class="bsx-handoff" data-fire={String(h.wouldFire)}>
+                <span class={`bs-badge ${h.wouldFire ? "ok" : ""}`}>{h.wouldFire ? "Would fire" : "Would not fire"}</span>
+                <span>to {h.targetBotTitle ?? "a bot that is gone"}{h.reason ? <span class="muted"> — {h.reason}</span> : null}</span>
+                {h.wouldFire && h.renderedPrompt && <pre class="bsx-mem-value">{h.renderedPrompt}</pre>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {out.trace.length > 0 && (
+        <details class="bsx-sec bsx-trace">
+          <summary>Step trace ({out.trace.length})</summary>
+          <ol class="bsx-list">
+            {out.trace.map((t) => <li key={t.stepId}><b>{t.title}</b>{t.action ? <> <code>{t.action}</code></> : null} <span class="muted">{t.status}{t.simulated ? " · simulated" : ""} · {dur(t.durationMs)}</span>{t.summary ? <div class="muted">{t.summary}</div> : null}</li>)}
+          </ol>
+        </details>
+      )}
+    </div>
+  );
+}
+
+export function TestBench({ c, s, conv, seed, onChanged }: { c: Controller; s: UiState; conv: Conversation; seed?: BenchSeed; onChanged?: () => void }) {
+  const triggers = conv.botTriggers ?? [];
+  const cases = conv.botTestCases ?? [];
+  const [triggerId, setTriggerId] = useState("");
+  const [event, setEvent] = useState("");
+  const [payload, setPayload] = useState("");
+  const [prompt, setPrompt] = useState("");
+  const [out, setOut] = useState<BotTestOutput | undefined>();
+  const [ran, setRan] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [note, setNote] = useState("");
+  const [name, setName] = useState("");
+  const [contains, setContains] = useState("");
+  const [lacks, setLacks] = useState("");
+  const [maxSteps, setMaxSteps] = useState("");
+  const [noWrites, setNoWrites] = useState(false);
+  const [results, setResults] = useState<Record<string, boolean>>({});
+  const abort = useRef<AbortController | undefined>(undefined);
+  useEffect(() => () => abort.current?.abort(), []);
+  useEffect(() => {
+    if (!seed) return;
+    const i = seed.input;
+    setTriggerId(i.triggerId ?? "");
+    setEvent(i.event ?? "");
+    setPayload(i.payload === undefined ? "" : json(i.payload));
+    setPrompt(i.prompt ?? "");
+    setOut(undefined);
+    setError("");
+    setNote(seed.note ?? "");
+  }, [seed?.n]);
+  let payloadError = "";
+  if (payload.trim()) {
+    try {
+      const v: unknown = JSON.parse(payload);
+      if (!v || typeof v !== "object" || Array.isArray(v)) payloadError = "The payload must be a JSON object.";
+    } catch {
+      payloadError = "The payload is not valid JSON.";
+    }
+  }
+  const formInput = (): Omit<BotTestInput, "botId"> => ({
+    ...(triggerId ? { triggerId } : event.trim() ? { event: event.trim() } : {}),
+    ...(payload.trim() ? { payload } : {}),
+    ...(prompt.trim() ? { prompt: prompt.trim() } : {}),
+  });
+  const fire = async (input: Omit<BotTestInput, "botId">, label: string): Promise<BotTestOutput | undefined> => {
+    abort.current?.abort();
+    const ac = (abort.current = new AbortController());
+    setBusy(true);
+    setError("");
+    setNote("");
+    try {
+      const res = await runSandbox(c, conv, input, ac.signal);
+      setOut(res);
+      setRan(label);
+      return res;
+    } catch (e) {
+      setError(errText(e));
+      return undefined;
+    } finally {
+      if (abort.current === ac) abort.current = undefined;
+      setBusy(false);
+    }
+  };
+  const run = () => {
+    if (payloadError) return;
+    if (!triggerId && !event.trim() && !prompt.trim()) { setError("Pick a trigger, or enter an event topic or a prompt."); return; }
+    void fire(formInput(), "");
+  };
+  const runCase = async (t: BotTestCase) => {
+    const res = await fire({ testCaseId: t.id }, t.label);
+    if (res?.assertions) setResults((r) => ({ ...r, [t.id]: res.assertions!.passed }));
+    return res;
+  };
+  const runAll = async () => {
+    let failed = 0;
+    for (const t of cases) {
+      const res = await runCase(t);
+      if (!res) return;
+      if (res.assertions && !res.assertions.passed) failed++;
+    }
+    setNote(failed ? `${failed} of ${cases.length} test cases failed.` : `All ${cases.length} test cases passed.`);
+  };
+  const store = async (next: BotTestCase[], done: string) => {
+    setBusy(true);
+    setError("");
+    try {
+      await saveBotTestCases(c, conv.id, next);
+      setNote(done);
+      onChanged?.();
+    } catch (e) {
+      const m = errText(e);
+      setError(/active or interrupted run/i.test(m) ? `${conv.title} is busy right now. Save again when it is idle.` : m);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const saveCase = () => {
+    if (!name.trim()) { setError("Name the test case."); return; }
+    if (payloadError) { setError(payloadError); return; }
+    if (!triggerId && !event.trim() && !prompt.trim()) { setError("Pick a trigger, or enter an event topic or a prompt."); return; }
+    const steps = Number(maxSteps);
+    const expect: NonNullable<BotTestCase["expect"]> = {
+      ...(parseList(contains).length ? { contains: parseList(contains) } : {}),
+      ...(parseList(lacks).length ? { notContains: parseList(lacks) } : {}),
+      ...(maxSteps.trim() && Number.isInteger(steps) && steps > 0 ? { maxSteps: steps } : {}),
+      ...(noWrites ? { noMutations: true } : {}),
+    };
+    const made = testCaseOf(name, formInput(), expect, cases);
+    const replaces = cases.some((t) => t.id === made.id);
+    if (!replaces && cases.length >= MAX_BOT_TEST_CASES) { setError(`A bot keeps at most ${MAX_BOT_TEST_CASES} test cases.`); return; }
+    void store(replaces ? cases.map((t) => (t.id === made.id ? made : t)) : [...cases, made], `Saved test case “${made.label}”.`).then(() => setName(""));
+  };
+  const picked = triggers.find((t) => t.id === triggerId);
+  return (
+    <div class="bsx-bench">
+      <section class="bs-card" aria-label="Sandbox test bench">
+        <div class="bs-card-title"><Icon name="shield" size={13} />Sandbox Test Bench<span class="muted">Nothing it writes or sends leaves the sandbox</span></div>
+        <div class="bs-fields">
+          <Select label="Fire as" value={triggerId} options={[{ value: "", label: "Ad-hoc event or prompt" }, ...triggers.map((t) => ({ value: t.id, label: `${t.label}${t.enabled ? "" : " (off)"}` }))]} onChange={(v) => { setTriggerId(v); setError(""); }} />
+          {!triggerId && <div><label class="lbl">Event topic (optional)<input class="inp" aria-label="Test event topic" value={event} maxLength={BOT_LIMITS.eventTopic} placeholder="deploy.finished" onInput={(e) => setEvent(e.currentTarget.value)} /></label></div>}
+        </div>
+        {picked?.filter && <div class="hint">This trigger only takes payloads where {Object.entries(picked.filter).map(([k, v]) => `${k}=${v}`).join(", ")}.</div>}
+        <textarea class="inp bs-payload" rows={4} spellcheck={false} aria-label="Test payload" aria-invalid={!!payloadError || undefined} value={payload} placeholder={'Payload (optional JSON), such as { "status": "failed", "branch": "main" }'} onInput={(e) => { setPayload(e.currentTarget.value); setError(""); }} />
+        {payloadError && <div class="bs-error" role="alert">{payloadError}</div>}
+        <textarea class="inp" rows={2} aria-label="Test prompt override" value={prompt} maxLength={BOT_LIMITS.triggerPrompt} placeholder={triggerId ? "Prompt override (optional). Given, it runs even when the trigger's filter would skip." : "What to tell the bot (needed without an event topic)"} onInput={(e) => { setPrompt(e.currentTarget.value); setError(""); }} />
+        <div class="bs-row">
+          <Button kind="primary" icon="play" disabled={busy || !!payloadError} onClick={run}>{busy ? "Testing…" : "Run sandbox test"}</Button>
+          <Button icon="stop" disabled={!busy || !abort.current} onClick={() => abort.current?.abort()}>Stop test</Button>
+          {busy && <Spinner size={12} />}
+        </div>
+        {note && <div class="bs-ok" role="status">{note}</div>}
+        {error && <div class="bs-error" role="alert">{error}</div>}
+        <fieldset class="bs-group bs-add">
+          <legend class="lbl">Save as a regression test case</legend>
+          <div class="bs-fields">
+            <div><label class="lbl">Name<input class="inp" aria-label="Test case name" value={name} maxLength={120} placeholder="Failed deploy on main" onInput={(e) => setName(e.currentTarget.value)} /></label></div>
+            <div><label class="lbl">Answer must contain<input class="inp" aria-label="Expect answer contains" value={contains} placeholder="rollback, main" onInput={(e) => setContains(e.currentTarget.value)} /></label></div>
+            <div><label class="lbl">Answer must not contain<input class="inp" aria-label="Expect answer lacks" value={lacks} placeholder="all clear" onInput={(e) => setLacks(e.currentTarget.value)} /></label></div>
+            <div><label class="lbl">At most this many steps<input class="inp" type="number" min={1} step={1} aria-label="Expect max steps" value={maxSteps} placeholder="No limit" onInput={(e) => setMaxSteps(e.currentTarget.value)} /></label></div>
+          </div>
+          <Checkbox checked={noWrites} onChange={setNoWrites} label="Must not write or send anything" />
+          <div class="bs-row"><Button size="sm" icon="bookmark" disabled={busy} onClick={saveCase}>Save test case</Button><span class="muted">{cases.length} of {MAX_BOT_TEST_CASES} saved</span></div>
+        </fieldset>
+      </section>
+      <section class="bs-card" aria-label="Test cases">
+        <div class="bs-card-title">Regression test cases{cases.length > 1 ? <Button size="sm" kind="ghost" icon="play" disabled={busy} onClick={() => void runAll()}>Run all cases</Button> : null}</div>
+        {cases.length ? (
+          <ul class="bsx-list">
+            {cases.map((t) => (
+              <li class="bsx-case" key={t.id} data-case={t.id}>
+                <span class="bd-text">
+                  <span class="bd-t">{t.label}</span>
+                  <span class="bd-s">{[
+                    t.triggerId ? `trigger ${triggers.find((x) => x.id === t.triggerId)?.label ?? "that is gone"}` : t.event ? `event ${t.event}` : "ad-hoc prompt",
+                    t.expect?.contains?.length ? `contains ${t.expect.contains.join(", ")}` : "",
+                    t.expect?.notContains?.length ? `lacks ${t.expect.notContains.join(", ")}` : "",
+                    t.expect?.maxSteps ? `≤ ${t.expect.maxSteps} steps` : "",
+                    t.expect?.noMutations ? "no writes" : "",
+                  ].filter(Boolean).join(" · ")}</span>
+                </span>
+                {t.id in results && <span class={`bs-badge ${results[t.id] ? "ok" : "danger"}`}>{results[t.id] ? "Passed" : "Failed"}</span>}
+                <Button size="sm" icon="play" label={`Run test case: ${t.label}`} disabled={busy} onClick={() => void runCase(t)}>Run case</Button>
+                <IconButton icon="trash" label={`Delete test case: ${t.label}`} disabled={busy} onClick={() => void store(cases.filter((x) => x.id !== t.id), `Deleted “${t.label}”.`)} />
+              </li>
+            ))}
+          </ul>
+        ) : <div class="muted">No test cases yet. Run a test, then save it to check {conv.title} the same way after every change.</div>}
+      </section>
+      <section class="bs-card bsx-bench-out" aria-label="Sandbox result" aria-live="polite">
+        <div class="bs-card-title">Sandbox result{ran ? <span class="muted">{ran}</span> : null}</div>
+        {out ? <BenchOutput out={out} /> : <div class="muted">{busy ? "Running in the sandbox…" : s.sessions[conv.id]?.running ? `${conv.title} is running for real right now; a sandbox test does not disturb it.` : "Run a test to see the trigger match, the prompt, simulated writes, memory changes and handoffs."}</div>}
+      </section>
+    </div>
+  );
+}

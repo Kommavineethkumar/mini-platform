@@ -1,8 +1,8 @@
 // Small shared pieces of the Agent UI with no other UI imports: the state hook, opening views, formatting, the checklist.
 // `parts.tsx`, `Composer.tsx` and `AskCard.tsx` build on these (and `parts.tsx` re-exports them for older imports).
-import { Icon } from "@mini/kit";
+import { Icon, Pill } from "@mini/kit";
 import { useEffect, useState } from "preact/hooks";
-import type { TodoItem } from "../core/types";
+import type { TodoItem, TodoStatus } from "../core/types";
 import type { Controller, UiState } from "./controller";
 
 export function useCtl(c: Controller): UiState {
@@ -38,6 +38,30 @@ export const openRun = (c: Controller, runId: string) => openView(c, { view: "ru
 export const openRequests = (c: Controller, id?: string) => openView(c, { app: "core", view: "requests", params: id ? { id } : undefined });
 export const openModelSettings = (c: Controller) => openView(c, { app: "core", view: "settings", params: { section: "models" } });
 
+export const EDITOR_APP = "dev.mini.editor";
+const posInt = (n: number | undefined) => (typeof n === "number" && Number.isFinite(n) && n >= 1 ? Math.floor(n) : undefined);
+
+/**
+ * Open a file in the Editor, at a line (and column) when one is given. The shell opens the Editor's view; where there
+ * is no shell (or it refuses), the Editor's own open action is asked instead. False when neither took it.
+ */
+export function openInEditor(c: Pick<Controller, "mini">, path: string, line?: number, column?: number): boolean {
+  if (!path) return false;
+  const at = { ...(posInt(line) ? { line: posInt(line) } : {}), ...(posInt(column) ? { column: posInt(column) } : {}) };
+  try {
+    c.mini.ui.openView({ app: EDITOR_APP, view: "main", params: { path, ...at } } as never);
+    return true;
+  } catch {
+    // no shell: ask the Editor itself
+  }
+  try {
+    void Promise.resolve(c.mini.invoke("editor.open.v1", { path, ...at })).catch(() => undefined);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** A toast through the shell; nothing outside it. */
 export function toast(c: Pick<Controller, "mini">, text: string) {
   try {
@@ -61,31 +85,80 @@ export function kTokens(n: number): string {
 
 export const attIcon = (kind: string) => (kind === "page" ? "doc" : kind === "terminal" ? "term" : kind === "skill" ? "wand" : kind === "image" ? "eye" : "file");
 
-/** The checklist the model keeps for the task. Shown above the composer. */
-export function TodoList({ items }: { items: TodoItem[] }) {
+// ---------------------------------------------------------------- the checklist
+
+const TODO_SPOKEN: Record<TodoStatus, string> = { done: "done", in_progress: "in progress", blocked: "blocked", pending: "to do" };
+
+export interface TodoProgress { total: number; done: number; blocked: number; active?: TodoItem }
+
+/** Where a checklist stands: how many are done or blocked, and the item being worked on. */
+export function todoProgress(items: readonly TodoItem[]): TodoProgress {
+  return {
+    total: items.length,
+    done: items.filter((i) => i.status === "done").length,
+    blocked: items.filter((i) => i.status === "blocked").length,
+    active: items.find((i) => i.status === "in_progress"),
+  };
+}
+
+/** "2 of 5 done · 1 blocked". */
+export function todoSummary(p: TodoProgress): string {
+  return `${p.done} of ${p.total} done${p.blocked ? ` · ${p.blocked} blocked` : ""}`;
+}
+
+/**
+ * The checklist the model keeps for the task. Shown above the composer (where it can be folded) and, `expanded`, in the
+ * inspector and the run view with every note and owner in full.
+ */
+export function TodoList({ items, expanded }: { items: TodoItem[]; expanded?: boolean }) {
   const [open, setOpen] = useState(true);
   if (!items.length) return null;
-  const done = items.filter((i) => i.status === "done").length;
+  const p = todoProgress(items);
   return (
-    <section class="todo" aria-label="Task checklist">
+    <section class={`todo${expanded ? " expanded" : ""}`} aria-label="Task checklist">
       <button type="button" class="todo-head" aria-expanded={open} onClick={() => setOpen(!open)}>
         <Icon name="check" size={12} />
         <b>Checklist</b>
-        <span class="muted">{done} of {items.length} done</span>
+        <span class="muted">{p.done} of {p.total} done</span>
+        {p.blocked > 0 && <span class="todo-blocked-count"><Icon name="warn" size={11} />{p.blocked} blocked</span>}
+        {!open && p.active && <span class="todo-now muted" title={p.active.text}>{p.active.text}</span>}
         <span style={{ flex: 1 }} />
         <Icon name={open ? "down" : "up"} size={11} />
       </button>
       {open && (
         <ul>
           {items.map((i, n) => (
-            <li key={n} class={i.status}>
-              <span class="box" aria-hidden="true">{i.status === "done" ? <Icon name="check" size={10} /> : i.status === "in_progress" ? <span class="dot" /> : null}</span>
-              <span class="t">{i.text}</span>
-              <span class="visually-hidden">{i.status === "done" ? "done" : i.status === "in_progress" ? "in progress" : "to do"}</span>
+            <li key={i.id ?? n} class={i.status} data-status={i.status}>
+              <span class="box" aria-hidden="true">{i.status === "done" ? <Icon name="check" size={10} /> : i.status === "in_progress" ? <span class="dot" /> : i.status === "blocked" ? <Icon name="warn" size={10} /> : null}</span>
+              <span class="todo-main">
+                <span class="t">{i.text}</span>
+                {i.owner && <span class="todo-owner" title={`Owner: ${i.owner}`}><Icon name="user" size={10} />{i.owner}</span>}
+                {i.status === "blocked" && <span class="todo-reason"><Pill kind="warn">Blocked</Pill>{i.blockedReason && <span class="r">{i.blockedReason}</span>}</span>}
+                {i.note && <span class="todo-note">{i.note}</span>}
+              </span>
+              <span class="visually-hidden">{TODO_SPOKEN[i.status] ?? "to do"}</span>
             </li>
           ))}
         </ul>
       )}
     </section>
   );
+}
+
+/** The checklist as one line: a progress bar, the count, what is blocked and what is being done now. */
+export function TodoStrip({ items, onOpen }: { items: readonly TodoItem[]; onOpen?: () => void }) {
+  if (!items.length) return null;
+  const p = todoProgress(items);
+  const blocked = items.find((i) => i.status === "blocked");
+  const body = (
+    <>
+      <span class="todo-bar" aria-hidden="true"><span style={{ width: `${Math.round((p.done / p.total) * 100)}%` }} /></span>
+      <span class="num">{todoSummary(p)}</span>
+      {p.active ? <span class="todo-now" title={p.active.text}>{p.active.text}</span> : blocked ? <span class="todo-now warn" title={blocked.blockedReason ?? blocked.text}>{blocked.blockedReason ?? blocked.text}</span> : null}
+    </>
+  );
+  const label = `Checklist: ${todoSummary(p)}${p.active ? `; now: ${p.active.text}` : ""}`;
+  return onOpen
+    ? <button type="button" class={`todo-strip${p.blocked ? " has-blocked" : ""}`} aria-label={`${label}. Open the plan`} onClick={onOpen}>{body}</button>
+    : <div class={`todo-strip${p.blocked ? " has-blocked" : ""}`} role="status" aria-label={label}>{body}</div>;
 }

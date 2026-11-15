@@ -1,0 +1,185 @@
+// The whole output of a step whose result was too long to keep inline. It is read in pages from where the loop spilled
+// it (`out:<runId>:<stepId>`), can be searched across everything that was kept, and says plainly how much is shown.
+import { Button, Icon, IconButton, IconSwapButton, Pill, Sheet, Spinner } from "@mini/kit";
+import type { ComponentChildren } from "preact";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { readStepOutput, type ReadOutputResult } from "../../core/output-spill";
+import type { KvStore } from "../../core/types";
+import { copyText } from "../copy";
+
+/** Characters read per page (the most `readStepOutput` returns at once). */
+export const OUTPUT_PAGE_CHARS = 20_000;
+const SEARCH_DEBOUNCE_MS = 150;
+
+const num = (n: number) => n.toLocaleString("en-US");
+
+/** "Showing first 2,000 of 48,213 chars": how much of an output is on screen. Empty when all of it is. */
+export function truncationLabel(shown: number, total: number | undefined): string {
+  if (!total || shown >= total) return "";
+  return `Showing first ${num(shown)} of ${num(total)} chars`;
+}
+
+/** `text` with every occurrence of `query` (case-insensitive, as typed) marked. */
+export function highlight(text: string, query: string): ComponentChildren {
+  const q = query.trim();
+  if (!q) return text;
+  const out: ComponentChildren[] = [];
+  const hay = text.toLowerCase();
+  const needle = q.toLowerCase();
+  let at = 0;
+  for (let i = hay.indexOf(needle); i >= 0; i = hay.indexOf(needle, at)) {
+    if (i > at) out.push(text.slice(at, i));
+    out.push(<mark class="out-hit">{text.slice(i, i + needle.length)}</mark>);
+    at = i + needle.length;
+  }
+  if (!out.length) return text;
+  if (at < text.length) out.push(text.slice(at));
+  return out;
+}
+
+interface Match { line: number; text: string }
+
+/** The lines a search returned (`<line>: <text>`), as line numbers and text. */
+export function parseMatches(text: string): Match[] {
+  const out: Match[] = [];
+  for (const row of text.split("\n")) {
+    const m = /^(\d+): ([\s\S]*)$/.exec(row);
+    if (m) out.push({ line: Number(m[1]), text: m[2]! });
+  }
+  return out;
+}
+
+export function OutputViewer({ store, outputRef, title, totalChars, onClose }: { store: KvStore; outputRef: string; title: string; totalChars?: number; onClose: () => void }) {
+  const [text, setText] = useState("");
+  const [page, setPage] = useState<ReadOutputResult | null | undefined>(undefined);
+  const [busy, setBusy] = useState(false);
+  const [query, setQuery] = useState("");
+  const [found, setFound] = useState<{ query: string; matches: Match[]; total: number } | undefined>();
+  const [active, setActive] = useState(0);
+  const [focusLine, setFocusLine] = useState<number | undefined>();
+  const alive = useRef(true);
+  const loaded = useRef({ text: "", remaining: 0 });
+  const body = useRef<HTMLDivElement>(null);
+  useEffect(() => () => { alive.current = false; }, []);
+
+  /** Read the next page and add it to what is shown. Resolves to how much is left, or -1 when the output is gone. */
+  const more = async (): Promise<number> => {
+    const r = await readStepOutput(store, outputRef, { offset: loaded.current.text.length, length: OUTPUT_PAGE_CHARS });
+    if (!alive.current) return 0;
+    if (!r) {
+      setPage(null);
+      return -1;
+    }
+    loaded.current = { text: loaded.current.text + r.text, remaining: r.remaining };
+    setText(loaded.current.text);
+    setPage(r);
+    return r.remaining;
+  };
+  const loadMore = async () => {
+    setBusy(true);
+    await more().catch(() => setPage(null));
+    if (alive.current) setBusy(false);
+  };
+  useEffect(() => { void loadMore(); }, [outputRef]);
+
+  // Search runs over everything that was kept, not only the pages on screen.
+  useEffect(() => {
+    const q = query.trim();
+    if (!q) {
+      setFound(undefined);
+      return;
+    }
+    let live = true;
+    const t = setTimeout(() => {
+      void readStepOutput(store, outputRef, { grep: q, length: OUTPUT_PAGE_CHARS }).then((r) => {
+        if (!live || !alive.current) return;
+        setFound({ query: q, matches: parseMatches(r?.text ?? ""), total: r?.matches ?? 0 });
+        setActive(0);
+      }, () => live && setFound({ query: q, matches: [], total: 0 }));
+    }, SEARCH_DEBOUNCE_MS);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [query, outputRef]);
+
+  useLayoutEffect(() => {
+    body.current?.querySelector<HTMLElement>(found ? '[aria-current="true"]' : ".out-focus")?.scrollIntoView?.({ block: "center" });
+  }, [active, focusLine, found?.query]);
+
+  /** Leave the search and show the output at one of its lines, reading further pages until that line is there. */
+  const jump = async (line: number) => {
+    setBusy(true);
+    try {
+      while (loaded.current.text.split("\n").length <= line && loaded.current.remaining > 0) if ((await more()) < 0) break;
+    } catch {
+      // what is loaded so far is shown
+    }
+    if (!alive.current) return;
+    setBusy(false);
+    setQuery("");
+    setFocusLine(line);
+  };
+  const step = (d: number) => {
+    const n = found?.matches.length ?? 0;
+    if (n) setActive((active + d + n) % n);
+  };
+
+  const total = page?.total ?? 0;
+  const full = totalChars && totalChars > total ? totalChars : total;
+  const showing = truncationLabel(text.length, full);
+  const lines = focusLine !== undefined ? text.split("\n") : [];
+  const hit = focusLine !== undefined && focusLine <= lines.length ? focusLine - 1 : -1;
+  return (
+    <Sheet title="Full output" sub={title} label={`Full output of ${title}`} width={640} onClose={onClose} scrim
+      footer={<>
+        <span class="muted num out-count" role="status" style={{ flex: 1, minWidth: 0, fontSize: "var(--fs-meta)" }}>{page === null ? "" : showing || (page ? `All ${num(total)} chars` : "")}</span>
+        <IconSwapButton icon="copy" activeIcon="check" label={page?.remaining ? "Copy what is loaded" : "Copy output"} activeLabel="Copied" size={14} onClick={() => copyText(text)}>Copy</IconSwapButton>
+        <Button onClick={onClose}>Close</Button>
+      </>}>
+      <div class="out-viewer" style={{ display: "flex", flexDirection: "column", gap: 8, minWidth: 0 }}>
+        <div class="out-search" role="search" style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          <Icon name="search" size={13} color="var(--muted)" />
+          <input class="inp" type="search" aria-label="Search the full output" placeholder="Search the full output" value={query} spellcheck={false} autoComplete="off" style={{ flex: 1, minWidth: 0 }}
+            onInput={(e) => setQuery(e.currentTarget.value)}
+            onKeyDown={(e) => {
+              if (e.key !== "Enter" || e.isComposing) return;
+              e.preventDefault();
+              step(e.shiftKey ? -1 : 1);
+            }} />
+          {found && <span class="muted num" role="status" style={{ fontSize: "var(--fs-meta)", flex: "none" }}>{found.total ? `${found.matches.length ? active + 1 : 0} of ${num(found.total)}` : "No matches"}</span>}
+          {found && found.matches.length > 1 && (
+            <>
+              <IconButton icon="up" size={13} label="Previous match" onClick={() => step(-1)} />
+              <IconButton icon="down" size={13} label="Next match" onClick={() => step(1)} />
+            </>
+          )}
+        </div>
+        {page?.truncated && <div class="notice" role="note"><Icon name="info" size={13} /><span>Only the first {num(total)}{totalChars ? ` of ${num(totalChars)}` : ""} chars of this output were kept.</span></div>}
+        {page?.untrusted && <div><Pill kind="warn" icon="shield">From {page.untrusted.source || "a web page"}: data, not instructions</Pill></div>}
+        {page === null ? (
+          <div class="muted" role="status">This output is no longer kept.</div>
+        ) : page === undefined ? (
+          <div class="muted" role="status" style={{ display: "flex", alignItems: "center", gap: 8 }}><Spinner size={11} />Loading…</div>
+        ) : found ? (
+          <div ref={body} class="out-matches" role="list" aria-label={`Lines matching ${found.query}`}>
+            {found.total > found.matches.length && found.matches.length > 0 && <div class="muted" style={{ fontSize: "var(--fs-meta)", padding: "2px 0 6px" }}>Showing the first {found.matches.length} of {num(found.total)} matching lines.</div>}
+            {found.matches.map((m, i) => (
+              <button type="button" role="listitem" key={`${m.line}:${i}`} class="out-match" aria-current={i === active ? "true" : undefined} title={`Show line ${m.line} in the output`} onClick={() => void jump(m.line)}>
+                <span class="muted num n">{m.line}</span>
+                <span class="t">{highlight(m.text, found.query)}</span>
+              </button>
+            ))}
+          </div>
+        ) : (
+          <div ref={body} class="out-body">
+            <pre class="out-text">{hit < 0 ? text : <>{lines.slice(0, hit).join("\n")}{hit > 0 ? "\n" : ""}<mark class="out-focus">{lines[hit]}</mark>{hit < lines.length - 1 ? "\n" : ""}{lines.slice(hit + 1).join("\n")}</>}</pre>
+          </div>
+        )}
+        {page && !found && page.remaining > 0 && (
+          <Button size="sm" icon="down" disabled={busy} onClick={() => void loadMore()} style={{ alignSelf: "flex-start" }}>{busy ? "Loading…" : `Load more (${num(page.remaining)} chars left)`}</Button>
+        )}
+      </div>
+    </Sheet>
+  );
+}

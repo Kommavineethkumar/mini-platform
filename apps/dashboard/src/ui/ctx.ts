@@ -10,7 +10,7 @@ export const useStore = (): Store => useContext(StoreCtx);
 
 /** Which dialog is open. One place, so a card's menu can open the settings of that card. */
 export type Modal =
-  | { t: "gallery" } | { t: "io" } | { t: "reset" }
+  | { t: "gallery" } | { t: "io" } | { t: "reset" } | { t: "presets" }
   | { t: "builder"; edit?: { custom: CustomWidget; instanceId: string }; seed?: { decl?: WidgetDecl } }
   | { t: "settings"; instance: Instance };
 export const modal = signal<Modal | null>(null);

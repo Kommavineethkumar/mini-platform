@@ -10,7 +10,7 @@ const wv = {
   create: vi.fn(async (_a: any) => { const id = `wv${++n}`; setTimeout(() => events?.({ type: "webview.event", id, event: "loaded" }), 5); return { id }; }),
   navigate: vi.fn(async (id: string) => { setTimeout(() => events?.({ type: "webview.event", id, event: "loaded" }), 5); return {}; }),
   setBounds: vi.fn(async () => ({})), show: vi.fn(async () => ({})), hide: vi.fn(async () => ({})), close: vi.fn(async () => ({})),
-  stop: vi.fn(async () => ({})),
+  stop: vi.fn(async () => ({})), cancelDownload: vi.fn(async (_id: string, _download: string) => ({})),
   eval: vi.fn(async (_id: string, _s: string): Promise<any> => ({})),
   capture: vi.fn(async (_id: string): Promise<any> => { throw new Error("unsupported"); }),
   onEvent: vi.fn((fn: any) => { events = fn; return () => {}; }),
@@ -249,4 +249,46 @@ describe("downloads", () => {
     expect(wv.stop).not.toHaveBeenCalled();
     expect(live.toasts.value.map((t) => t.text).join(" ")).toContain("files.example sent you a file");
   });
+});
+
+
+describe("browser.open.v1 caller safeguards", () => {
+  const agent = { actor: { kind: "agent" }, context: { workspace: "local" }, policy: {} } as import("@mini/sdk").UiHandlerCtx;
+  const task = { ...agent, actor: { kind: "app", appId: "caller" }, task: "run" } as import("@mini/sdk").UiHandlerCtx;
+  it.each([agent, task])("honors Stop for an agentic context %j", async (ctx) => {
+    store.set("browser.agentStop", Date.now());
+    await expect(A.openAction({ url: "https://allowed.example/" }, ctx)).rejects.toMatchObject({ code: "request_denied" });
+    expect(wv.create).not.toHaveBeenCalled(); expect(S.tabs.value.tabs).toHaveLength(0);
+  });
+  it.each([agent, task])("checks agent.domains before opening %j", async (ctx) => {
+    await set(pol({}, { domains: ["allowed.example"] }));
+    await expect(A.openAction({ url: "https://outside.example/" }, ctx)).rejects.toMatchObject({ code: "denied_by_rule" });
+    expect(wv.create).not.toHaveBeenCalled(); expect(S.tabs.value.tabs).toHaveLength(0);
+  });
+  it("uses isolated agent stores for both actor and task calls, and personal stores for humans", async () => {
+    await set(pol({}, { domains: ["allowed.example"] }));
+    for (const ctx of [agent, task]) {
+      const result = await A.openAction({ url: "https://allowed.example/" }, ctx);
+      expect(S.tabs.value.tabs.find((t) => t.id === result.tabId)).toMatchObject({ agent: true });
+      expect(wv.create).toHaveBeenLastCalledWith(expect.objectContaining({ agent: true }));
+    }
+    const result = await A.openAction({ url: "https://outside.example/" });
+    const personal = S.tabs.value.tabs.find((t) => t.id === result.tabId)!;
+    await P.ensurePage(personal);
+    expect(personal.agent).toBe(false);
+    expect(wv.create).toHaveBeenLastCalledWith(expect.objectContaining({ agent: false }));
+  });
+});
+
+it("cancels policy-blocked Chromium downloads by id, falling back to stop on old hosts", async () => {
+  await set(pol({ downloads: "block" }));
+  await open("download", "https://files.example/");
+  await P.ensurePage(S.tabs.value.tabs.find((t) => t.id === "download")!);
+  const id = P.pages.value.download.wvId;
+  events!({ id, event: "download", downloadId: "d1", state: "started", suggestedFilename: "report.pdf" });
+  await flush();
+  expect(wv.cancelDownload).toHaveBeenCalledWith(id, "d1");
+  wv.cancelDownload.mockRejectedValueOnce(new Error("unsupported"));
+  events!({ id, event: "download", downloadId: "d2", state: "started" });
+  await flush(); expect(wv.stop).toHaveBeenCalledWith(id);
 });

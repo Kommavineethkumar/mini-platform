@@ -2,16 +2,25 @@
 // (Recipes routines) and schedule suggestion, their working state, and Save as recipe. The controller owns the chat and
 // run state these share and exposes each action under the same name (controller.ts).
 import type { Mini } from "@mini/sdk";
-import { BOT_LIMITS } from "../core/bot-limits";
+import { BOT_LIMITS, isValidTimeZone } from "../core/bot-limits";
 import { clearBotState, readBotState } from "../core/bot-state";
-import { errMessage } from "../core/loop";
-import { type AgentStore, K, titleFrom } from "../core/store";
-import type { Conversation, KvStore, Recipe, Run } from "../core/types";
-import { LOCK_QUIET_MS, botExtras, lockAt, routinesFor, scheduleSuggestion, type BotConfig, type BotStatus } from "./bot";
+import {
+  admitDeadLetterRetry, claimDeadLetterRetry, countLegacyDeadLetters, discardDeadLetter, getDeadLetter, importLegacyDeadLetters, listDeadLetters, listPendingTriggerIdempotency, parseTriggerPayload, reconcileDeadLetterRetry,
+  recoverTriggerIdempotency, releaseDeadLetterRetry, resetBotCircuit, settleRetryingDeadLetter, triggerEventBlock,
+  type IdempotencyEntry, type IdempotencyRecovery, type LegacyDeadLetterImport,
+} from "../core/bot-engine";
+import { errMessage, type TurnResult } from "../core/loop";
+import { type AgentStore, K, convSummary, titleFrom } from "../core/store";
+import type { BotHandoffRule, BotTrigger, Conversation, DeadLetterEntry, KvStore, Recipe, Run, RunOptions } from "../core/types";
+import { DEFAULT_CHECKIN_PROMPT, LOCK_QUIET_MS, MAX_SHOWN_RECONCILE, botExtras, lockAt, routinesFor, scheduleSuggestion, type BotConfig, type BotExtrasInput, type BotStatus } from "./bot";
 import { toast } from "./common";
 import type { RoutinesState, SavedRecipe, UiState } from "./uiState";
 
-type BotExtras = Partial<Pick<BotConfig, "mode" | "model" | "triageModel" | "scopes">>;
+/** The person's words a release may need (see `AgentStore.recoverBotLock`). */
+export type RecoverBotOptions = { holderStopped?: boolean; resolvedRequests?: readonly string[]; reconciled?: boolean };
+
+type BotExtras = BotExtrasInput;
+const V2_KEYS = ["persona", "fallbackModel", "thinking", "maxSteps", "tokenBudget", "maxRunsPerHour", "circuitThreshold", "skills", "triggers", "handoffs"] as const satisfies readonly (keyof BotConfig)[];
 
 /** The Recipes id of a run's recipe: its title as a slug and a short tag of the run, so saving the run again updates it. */
 export function recipeIdFor(runId: string, title: string): string {
@@ -34,17 +43,36 @@ export interface BotHost {
   announce(): void;
   /** Change a chat's stored fields (under its bot claim) and the list with them. */
   patchConv(id: string, patch: Parameters<AgentStore["updateConversation"]>[1]): Promise<void>;
+  /** Run one turn in a bot's chat with the view's run options (and `extra` over them), outside the chat's session. */
+  runBotTurn(convId: string, text: string, extra: Partial<RunOptions>, onRun?: (run: Run) => void, signal?: AbortSignal): Promise<TurnResult>;
+}
+
+/** Minutes a time zone is ahead of UTC right now. The device's own offset when the zone cannot be read. */
+function zoneOffsetMinutes(timeZone: string, at = Date.now()): number {
+  try {
+    const parts = new Intl.DateTimeFormat("en-US", { timeZone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric" }).formatToParts(at);
+    const n = (t: string) => Number(parts.find((x) => x.type === t)?.value);
+    const local = Date.UTC(n("year"), n("month") - 1, n("day"), n("hour"), n("minute"), n("second"));
+    const off = Math.round((local - Math.floor(at / 1000) * 1000) / 60000);
+    return Number.isFinite(off) ? off : -new Date(at).getTimezoneOffset();
+  } catch {
+    return -new Date(at).getTimezoneOffset();
+  }
 }
 
 export class BotActions {
   private lockRecheck: ReturnType<typeof setTimeout> | undefined;
   private disposed = false;
+  private playAbort: AbortController | undefined;
+  /** The bot whose dead letters were loaded last (undefined: every bot's). */
+  private deadLetterScope: string | undefined;
 
   constructor(private readonly h: BotHost) {}
 
   dispose() {
     this.disposed = true;
     this.forgetRecheck();
+    this.playAbort?.abort();
   }
 
   /** The open bot changed: a look planned for the one before is not needed. */
@@ -83,9 +111,25 @@ export class BotActions {
     this.h.announce();
   }
 
-  /** Save the Studio's settings sheet: role, instructions, mode, model, check-in model and scopes. */
+  /**
+   * Save the Studio's settings: role, instructions, mode, model, check-in model and scopes, and every v2 field the config
+   * has (persona, fallback model, thinking, limits, skills, triggers, handoffs). A v2 field the config does not have is
+   * left as saved; one it has as `undefined` (or an empty list) is cleared.
+   */
   updateBot(id: string, cfg: BotConfig) {
-    return this.configureBot(id, cfg.role, cfg.instructions, { mode: cfg.mode, model: cfg.model, triageModel: cfg.triageModel ?? "", scopes: cfg.scopes });
+    const v2: BotExtras = {};
+    for (const k of V2_KEYS) if (k in cfg) Object.assign(v2, { [k]: cfg[k] });
+    return this.configureBot(id, cfg.role, cfg.instructions, { mode: cfg.mode, model: cfg.model, triageModel: cfg.triageModel ?? "", scopes: cfg.scopes, ...v2 });
+  }
+
+  async saveBotTriggers(convId: string, triggers: BotTrigger[]): Promise<void> {
+    await this.h.patchConv(convId, botExtras({ triggers }, true));
+    this.h.announce();
+  }
+
+  async saveBotHandoffs(convId: string, handoffs: BotHandoffRule[]): Promise<void> {
+    await this.h.patchConv(convId, botExtras({ handoffs }, true));
+    this.h.announce();
   }
 
   /** The schedule to suggest to the open bot while it has none (its blueprint's, or the one it proposed), unless dismissed. */
@@ -105,8 +149,13 @@ export class BotActions {
 
   async botLock(id: string) { return this.h.kv.get(K.lock(id)); }
 
-  async recoverBot(id: string, observed: unknown) {
-    const ok = await this.h.store.recoverBotLock(id, observed);
+  /**
+   * Release a stuck claim (see `AgentStore.recoverBotLock`). A claim its holder sealed is released on the person's check;
+   * one it never sealed only with `holderStopped`, the person's word that what held it has stopped. Approval requests
+   * the run left pending need each id in `resolvedRequests`; follow-up writes Mini cannot finish need `reconciled`.
+   */
+  async recoverBot(id: string, observed: unknown, o: RecoverBotOptions = {}) {
+    const ok = await this.h.store.recoverBotLock(id, observed, o);
     await this.refreshBotStatus(id);
     if (ok) this.h.announce();
     return ok;
@@ -130,12 +179,17 @@ export class BotActions {
   async refreshBotStatus(id: string | undefined = this.h.state.conv?.id): Promise<BotStatus | undefined> {
     const { h } = this;
     if (!id || h.state.conv?.id !== id || !h.state.conv.bot) return undefined;
-    const [locked, deletion] = await Promise.all([this.botLock(id).catch(() => undefined), this.botDeletion(id).catch(() => undefined)]);
+    const [locked, deletion, log] = await Promise.all([
+      this.botLock(id).catch(() => undefined),
+      this.botDeletion(id).catch(() => undefined),
+      h.store.listBotReconcile(id).catch(() => []),
+    ]);
     if (h.state.conv?.id !== id) return undefined;
-    const status: BotStatus = { convId: id, ...(locked ? { locked } : {}), ...(deletion ? { deletion } : {}), checkedAt: Date.now() };
+    const reconcileLog = log.slice(0, MAX_SHOWN_RECONCILE);
+    const status: BotStatus = { convId: id, ...(locked ? { locked } : {}), ...(deletion ? { deletion } : {}), ...(reconcileLog.length ? { reconcileLog } : {}), checkedAt: Date.now() };
     const prev = h.state.botStatus;
     // While a lock is held its age decides whether the banner shows, so a look that finds the same lock still re-renders.
-    const same = prev?.convId === id && JSON.stringify(prev.locked) === JSON.stringify(status.locked) && JSON.stringify(prev.deletion) === JSON.stringify(status.deletion);
+    const same = prev?.convId === id && JSON.stringify(prev.locked) === JSON.stringify(status.locked) && JSON.stringify(prev.deletion) === JSON.stringify(status.deletion) && JSON.stringify(prev.reconcileLog) === JSON.stringify(status.reconcileLog);
     if (!same || locked) h.set({ botStatus: status });
     // A lock that is still young may be a settings change or a run starting elsewhere: look once more when it would show.
     this.forgetRecheck();
@@ -259,6 +313,241 @@ export class BotActions {
     await this.loadRoutines(conv.id);
     if (notice) toast(h, notice);
     return !error;
+  }
+
+  /**
+   * Give a bot a schedule made in Bot Studio (`scheduleFromDraft`): a Recipes routine that messages it. Without Recipes
+   * the schedule is kept on the bot as a trigger, which does not fire by itself. False (with the reason in the
+   * responsibilities' error when the bot is open) when neither worked.
+   */
+  async createCustomSchedule(convId: string, args: Record<string, unknown>, whenLabel: string, prompt: string, timeZone?: string): Promise<boolean> {
+    const { h } = this;
+    // A schedule read in a named zone: Recipes takes that zone's offset now, and the trigger keeps the zone's name.
+    const tz = timeZone?.trim() && isValidTimeZone(timeZone) ? timeZone.trim() : undefined;
+    const tzOffsetMinutes = tz ? zoneOffsetMinutes(tz) : -new Date().getTimezoneOffset();
+    const open = h.state.conv;
+    const conv = open?.id === convId ? open : await h.store.getConversation(convId).catch(() => undefined);
+    if (!conv?.bot) return false;
+    const mine = () => (h.state.routines?.convId === convId ? h.state.routines : undefined);
+    if (mine()?.busy) return false;
+    const when = whenLabel.replace(/\s+/g, " ").trim().slice(0, 80) || "Custom schedule";
+    const text = prompt.trim() || DEFAULT_CHECKIN_PROMPT;
+    const base: RoutinesState = mine() ?? { convId, loading: false, available: true, list: [] };
+    const say = (patch: Partial<RoutinesState>) => {
+      if (h.state.conv?.id === convId) h.set({ routines: { ...(mine() ?? base), ...patch } });
+    };
+    say({ busy: "schedule", notice: undefined, error: undefined });
+    let notice: string | undefined;
+    let error: string | undefined;
+    let noRecipes = false;
+    try {
+      const res = await h.mini.invoke("recipes.routine.create.v1", { label: conv.title, conversationId: conv.id, prompt: text, mode: conv.botMode ?? "ask", tzOffsetMinutes, ...(tz ? { timeZone: tz } : {}), ...args });
+      if (res.status === "ok") notice = `Schedule on: ${when}. ${conv.title} checks in on its own while Mini is open.`;
+      else if (res.status === "pending") notice = "Waiting for your OK in Requests to turn on the schedule.";
+      else if (res.error?.code === "not_found") noRecipes = true;
+      else error = res.error?.message ?? "Recipes did not allow that.";
+    } catch (e) {
+      if ((e as { code?: string })?.code === "not_found") noRecipes = true;
+      else error = errMessage(e);
+    }
+    if (noRecipes) {
+      try {
+        const stored = await h.store.getConversation(convId);
+        const trigger: BotTrigger = { id: `trg_${globalThis.crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`, kind: "schedule", label: when, enabled: true, scheduleHint: when, prompt: text, ...(tz ? { timeZone: tz } : {}) };
+        await this.saveBotTriggers(convId, [...(stored?.botTriggers ?? []), trigger]);
+        notice = `Saved “${when}” as a trigger on ${conv.title}. Install Recipes for it to run on its own.`;
+      } catch (e) {
+        error = errMessage(e);
+      }
+    }
+    say({ busy: undefined, notice, error });
+    if (!noRecipes) await this.loadRoutines(convId);
+    if (notice) toast(h, notice);
+    return !error;
+  }
+
+  // ---------------------------------------------------------------- playground, circuit breaker, dead letters
+
+  /**
+   * Send a bot one test message from Bot Studio. A dry run (the default) writes and sends nothing, and keeps the bot's
+   * working state and memory as they were; the turn itself still shows in the bot's chat. `payloadJson` goes with the
+   * message the way an event's or webhook's body would. Returns the run's id, or undefined when it did not start (the
+   * reason is in `error`).
+   */
+  async runBotPlayground(convId: string, prompt: string, opts: { payloadJson?: string; dryRun?: boolean } = {}): Promise<string | undefined> {
+    const { h } = this;
+    const fail = (m: string) => {
+      h.set({ error: m });
+      return undefined;
+    };
+    let text = prompt.trim();
+    if (!text) return fail("Enter a message to test the bot with.");
+    if (h.state.playgroundRunning) return fail("A test run is already going.");
+    if (h.state.sessions[convId]?.running) return fail("Wait for the bot to finish its run first.");
+    if (!h.state.models.length) return fail("Add a model in Settings › Models first.");
+    if (opts.payloadJson?.trim()) {
+      const p = parseTriggerPayload(opts.payloadJson);
+      if (!p.ok) return fail(`The test payload can't be used: ${p.error}`);
+      if (p.value) text = `${text}\n\n${triggerEventBlock(p.value, { source: "playground" })}`;
+    }
+    const abort = new AbortController();
+    this.playAbort = abort;
+    let runId: string | undefined;
+    h.set({ playgroundRunning: true, playgroundRunId: undefined, error: undefined });
+    try {
+      const r = await h.runBotTurn(convId, text, { ...(opts.dryRun === false ? {} : { dryRun: true }), triggerSource: "playground" }, (run) => {
+        runId = run.id;
+        h.set({ playgroundRunId: run.id });
+      }, abort.signal);
+      runId = r.run.id;
+    } catch (e) {
+      h.set({ error: `The test run ${runId ? "did not finish" : "did not start"}: ${errMessage(e)}` });
+    } finally {
+      if (this.playAbort === abort) this.playAbort = undefined;
+      h.set({ playgroundRunning: false, ...(runId ? { playgroundRunId: runId } : {}) });
+      if (h.state.conv?.id === convId) void this.refreshBotStatus(convId);
+      h.announce();
+    }
+    return runId;
+  }
+
+  /** Stop the playground's run, if one is going. */
+  stopBotPlayground() {
+    this.playAbort?.abort();
+  }
+
+  /** Close a bot's circuit so it runs by itself again; its counts stay. */
+  async resetBotCircuitBreaker(convId: string): Promise<void> {
+    const { h } = this;
+    if (h.state.sessions[convId]?.running) throw new Error("Wait for the bot to finish its run before resetting it.");
+    const saved = await h.store.withBotLock(convId, () => h.store.modifyConversation(convId, (c) => {
+      if (!c.bot) return false;
+      resetBotCircuit(c);
+    }), true);
+    if (!saved?.bot) throw new Error("Bot no longer exists.");
+    h.set({
+      convs: h.state.convs.map((x) => (x.id === convId ? { ...x, ...convSummary(saved) } : x)),
+      ...(h.state.conv?.id === convId ? { conv: { ...h.state.conv, botHealth: saved.botHealth } } : {}),
+    });
+    h.announce();
+  }
+
+  /**
+   * Failed bot runs kept for a retry, newest first: one bot's, or every bot's. With them, how many an older version kept
+   * across the whole workspace (`countLegacyDeadLetters`): the listing is capped and per bot, so whether there is anything
+   * to import is asked on its own, never read off the listing. A count that cannot be read keeps the import offered.
+   */
+  async loadDeadLetters(convId?: string): Promise<void> {
+    this.deadLetterScope = convId;
+    const [list, legacy] = await Promise.all([
+      listDeadLetters(this.h.kv, { ...(convId ? { conversationId: convId } : {}), limit: 200 }).catch((): DeadLetterEntry[] => []),
+      countLegacyDeadLetters(this.h.kv).catch(() => this.h.state.legacyDeadLetters ?? 0),
+    ]);
+    if (this.deadLetterScope === convId) this.h.set({ deadLetters: list, legacyDeadLetters: legacy });
+  }
+
+  /**
+   * Move every dead letter an older version kept (the whole workspace's, not only one bot's) into this version's store
+   * (`importLegacyDeadLetters`). Only on the person's word that every older version has stopped (`oldWritersStopped`):
+   * an older writer still running may retry or change its copy afterwards, so Mini refuses without it and writes nothing.
+   */
+  async importLegacyDeadLetters(oldWritersStopped: boolean): Promise<LegacyDeadLetterImport> {
+    try {
+      return await importLegacyDeadLetters(this.h.kv, { oldWritersStopped });
+    } finally {
+      await this.loadDeadLetters(this.deadLetterScope);
+    }
+  }
+
+  /** A bot's trigger idempotency keys still pending (firings running or held, and orphans to recover), oldest first. */
+  async listHeldKeys(convId: string): Promise<IdempotencyEntry[]> {
+    return (await listPendingTriggerIdempotency(this.h.kv, convId, Date.now())).map(({ result: _r, settledAt: _s, ...k }) => k);
+  }
+
+  /**
+   * Recover one pending key whose firing looks orphaned (`recoverTriggerIdempotency`): without a `decision` Mini settles
+   * only what it can prove (revoked before a run, or settled to the dead letter it was held as); an unknown outcome
+   * needs the person's `decision`: `ran` keeps it as fired, `rerun` gives it back so a repeat of the event may run.
+   */
+  async recoverHeldKey(convId: string, key: string, decision?: "ran" | "rerun"): Promise<IdempotencyRecovery> {
+    try {
+      return await recoverTriggerIdempotency(this.h.kv, convId, key, Date.now(), decision ? { decision } : {});
+    } finally {
+      // A key settled to its held dead letter (or a decision that fenced one) changes what the queue shows.
+      await this.loadDeadLetters(this.deadLetterScope);
+    }
+  }
+
+  /**
+   * Send a failed bot run's message to its bot again, once: the entry is claimed for this retry atomically (another view
+   * or worker retrying it at the same time is refused), fenced to the run under the bot's claim, and settled only while
+   * this retry still owns it (a discard meanwhile stands). Resolved only when the run ended well; a stopped or failed
+   * run waits again; a run whose outcome is unknown stays `retrying` for the person to reconcile.
+   */
+  async retryDeadLetter(id: string): Promise<void> {
+    const { h } = this;
+    const entry = await getDeadLetter(h.kv, id);
+    if (!entry) throw new Error("That failed run is no longer kept.");
+    if (entry.legacy) throw new Error("An older version of the agent still owns that failed run. Stop every older version, then import its dead letters before retrying it.");
+    if (entry.status !== "pending") throw new Error(entry.status === "retrying" ? "That run is already being retried." : `That failed run is ${entry.status}; there is nothing to retry.`);
+    if (h.state.sessions[entry.conversationId]?.running) throw new Error("Wait for the bot to finish its run first.");
+    const claim = await claimDeadLetterRetry(h.kv, id, Date.now());
+    if (!claim.ok) throw new Error(claim.reason === "retrying" ? "That run is already being retried." : claim.reason === "not_found" ? "That failed run is no longer kept." : `That failed run is ${claim.reason}; there is nothing to retry.`);
+    const { attemptId } = claim;
+    await this.loadDeadLetters(this.deadLetterScope);
+    let admitted = false;
+    const admission: NonNullable<RunOptions["admission"]> = {
+      record: { deadLetterRetry: { deadLetterId: id, attemptId } },
+      admit: async (runId) => {
+        await admitDeadLetterRetry(h.kv, id, attemptId, runId);
+        admitted = true;
+      },
+    };
+    let result: TurnResult | undefined;
+    let failure: unknown;
+    try {
+      result = await h.runBotTurn(entry.conversationId, entry.prompt, { triggerSource: `deadletter:${entry.id}`, admission });
+    } catch (e) {
+      failure = e;
+    }
+    try {
+      if (!admitted) {
+        // Never reached a run (the bot was busy, or the entry was discarded meanwhile): given back untouched if still ours.
+        await releaseDeadLetterRetry(h.kv, id, attemptId);
+      } else {
+        const run = result?.run;
+        const unknown = result?.botOutcomeUnknown === true || (failure as { botAmbiguous?: boolean } | undefined)?.botAmbiguous === true;
+        const reason = failure ? errMessage(failure) : run?.status === "stopped" ? "The retry was stopped before it finished." : run?.error ?? `The run ended as ${run?.status ?? "failed"}.`;
+        const runInfo = run ? { lastRunId: run.id } : {};
+        await settleRetryingDeadLetter(h.kv, id, unknown
+          ? { attempts: entry.attempts + 1, ...runInfo, outcomeUnknown: { at: Date.now(), ...(run ? { runId: run.id } : {}), error: reason.slice(0, 2000) } }
+          : !failure && run?.status === "done"
+            ? { status: "resolved", attempts: entry.attempts + 1, ...runInfo }
+            : { status: "pending", attempts: entry.attempts + 1, error: reason.slice(0, 2000), failedAt: Date.now(), ...runInfo }, attemptId);
+      }
+    } finally {
+      await this.loadDeadLetters(this.deadLetterScope);
+      h.announce();
+    }
+    if (failure) throw failure;
+  }
+
+  async discardDeadLetter(id: string): Promise<void> {
+    await discardDeadLetter(this.h.kv, id);
+    await this.loadDeadLetters(this.deadLetterScope);
+  }
+
+  /**
+   * Recover a dead letter stuck `retrying` (`reconcileDeadLetterRetry`): one whose retry never reached a run goes back to
+   * waiting; one whose run's outcome is unknown needs the person's `decision`. Resolves what happened, for the view to say.
+   */
+  async reconcileDeadLetter(id: string, decision?: "resolved" | "pending" | "discarded"): Promise<"released" | "unknown" | "decided"> {
+    const r = await reconcileDeadLetterRetry(this.h.kv, id, Date.now(), decision ? { decision } : {});
+    await this.loadDeadLetters(this.deadLetterScope);
+    if (r.status === "held") throw new Error("That retry may still be starting, or its run still holds the bot. Wait, or recover the bot first.");
+    if (r.status === "not_found") throw new Error("That failed run is no longer kept.");
+    if (r.status === "not_retrying") throw new Error("That failed run is not being retried.");
+    return r.status;
   }
 
   // ---------------------------------------------------------------- Save as recipe

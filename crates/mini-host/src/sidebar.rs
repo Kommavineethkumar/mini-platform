@@ -131,6 +131,19 @@ pub fn normalize(v: &Value) -> MiniResult<Value> {
     if let Some(s) = opt_text(o, "subtitle", MAX_TITLE)? {
         out.insert("subtitle".into(), json!(s));
     }
+    for (key, max) in [("badge", 32), ("ownerInstance", 128)] {
+        match o.get(key) {
+            None | Some(Value::Null) => {}
+            Some(Value::String(raw)) => {
+                let text = raw.trim();
+                if raw.chars().any(char::is_control) || text.chars().count() > max {
+                    return Err(bad(format!("{key} must be at most {max} printable characters")));
+                }
+                if !text.is_empty() { out.insert(key.into(), json!(text)); }
+            }
+            Some(_) => return Err(bad(format!("{key} must be a string"))),
+        }
+    }
     if let Some(icon) = opt_text(o, "icon", MAX_ICON_BYTES + 1)? {
         if !(data_image(&icon, MAX_ICON_BYTES, true) || package_path(&icon)) {
             return Err(bad(format!("entry {id}: icon must be a data: image of at most 8 KB or a path inside the app's package")));
@@ -370,9 +383,24 @@ pub fn handle(state: &HostState, app_id: &str, ctx: &Context, op: &str, args: &V
             Ok(json!({ "count": entries.len() }))
         }
         "upsert" => {
-            let incoming = entries_arg(args)?;
             let (mut entries, _) = load(state, app_id, ws)?;
-            for e in incoming {
+            let incoming = args.get("entries").and_then(Value::as_array).ok_or_else(|| bad("entries must be a list"))?;
+            if incoming.len() > MAX_ENTRIES { return Err(bad("Too many sidebar entries.")); }
+            for patch in incoming {
+                let id = id_str(patch.get("id"), "id")?;
+                let previous = entries.iter().find(|e| e["id"] == id);
+                // Complete entries retain replacement semantics; metadata-only patches merge with the stored entry.
+                let mut merged = if patch.get("kind").is_none() || patch.get("title").is_none() {
+                    previous.cloned().unwrap_or_else(|| json!({}))
+                } else { json!({}) };
+                if let Some(previous) = previous {
+                    for key in ["badge", "ownerInstance"] {
+                        if let Some(value) = previous.get(key) { merged[key] = value.clone(); }
+                    }
+                }
+                let fields = patch.as_object().ok_or_else(|| bad("every entry must be an object"))?;
+                merged.as_object_mut().unwrap().extend(fields.clone());
+                let e = normalize(&merged)?;
                 match entries.iter().position(|x| x["id"] == e["id"]) {
                     Some(i) => entries[i] = e,
                     None => entries.push(e),

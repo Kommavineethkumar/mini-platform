@@ -59,7 +59,8 @@ describe("durable repair marker (record committed, list not)", () => {
     const a = new AgentStore(kv);
     kv.fail = (key) => key === K.convIndex;
     const err = await a.saveConversation(conv("c1")).catch((e: unknown) => e);
-    expect((err as Error).name).toBe("ConversationIndexError");
+    // The save stands (the failed list entry is marked for repair, not reported as a failed save).
+    expect(err).toMatchObject({ id: "c1" });
     // The marker was written before the record and outlives instance `a` (its memory is gone with the reload).
     expect((await a.pendingRepairs()).map((m) => m.id)).toEqual(["c1"]);
     expect(kv.data.has(K.conv("c1"))).toBe(true);
@@ -97,7 +98,9 @@ describe("durable repair marker (record committed, list not)", () => {
     const writes: string[] = [];
     kv.hold = (key) => { writes.push(key); return undefined; };
     await s.saveConversation(conv("c4", 2));
-    expect(writes).toEqual([K.conv("c4"), K.convIndex]);
+    // (The save's own index mark goes in before the record and out after the list entry; no repair marker is written.)
+    expect(writes.filter((k) => k !== K.convIndexPending)).toEqual([K.conv("c4"), K.convIndex]);
+    expect(writes).not.toContain(K.unindexed);
   });
 
   it("a marker whose record is not written yet is kept for its writer, and dropped once stale", async () => {
@@ -226,7 +229,7 @@ describe("a record write racing a deletion, whose list write fails (P1)", () => 
     kv.failGet = (key) => key === tombstoneKey("p2");
     g.open();
     // Reported saved (the record holds it), never as unsent: whether a deletion raced it is not known here.
-    expect(await saving).toBeInstanceOf(ConversationIndexError);
+    expect(await saving).toMatchObject({ id: "p2" });
     expect(kv.data.has(K.conv("p2"))).toBe(true);
     kv.fail = undefined;
     kv.failGet = undefined;
@@ -275,7 +278,7 @@ describe("repair markers are fenced, never removed under a live writer (P1)", ()
     // `a` lands its record (after re-reading `b`'s) and its list write fails: its marker stays for repair.
     kv.fail = isWriteOf(K.convIndex);
     g.open();
-    expect(await aSaving).toBeInstanceOf(ConversationIndexError);
+    expect(await aSaving).toMatchObject({ id: "m1" });
     expect(await a.pendingRepairs()).toEqual(left);
     kv.fail = undefined;
     expect(await listed(new AgentStore(kv))).toEqual(["m1"]);

@@ -138,6 +138,7 @@ function stubMini(skills: (SkillInfo & { body: string })[]) {
     kv: { get: async (k: string) => kv.get(k), set: async (k: string, v: unknown) => void kv.set(k, structuredClone(v)), delete: async (k: string) => void kv.delete(k) },
     model: { models: async () => [{ id: "m1", provider: "p", default: true, contextWindow: 200_000 }] },
     cap: async (c: string, op: string, args: any) => {
+      if (c === "storage.kv" && op === "compareExchange") throw Object.assign(new Error("No such operation."), { code: "not_found" });
       if (c === "actions.invoke" && op === "list") return { actions: [] };
       if (c === "actions.invoke" && op === "skills") return { skills: skills.map(({ body: _b, ...i }) => i) };
       if (c === "actions.invoke" && op === "skill") {

@@ -18,3 +18,18 @@ describe("portal requests", () => {
     expect(request).toHaveBeenCalledWith("POST", "orgs/org_1/snapshots", { kind: "board", title: "Release · v1", body: { ready: true }, share: { workspaceId: "ws_1", projectId: "p_1" } });
   });
 });
+
+import { gather } from "../src/service";
+describe("gather", () => {
+  it("isolates a throwing source and a malformed one", async () => {
+    const invoke = vi.fn(async (action: string) => {
+      if (action === "teamboard.tasks.list.v1") return { board: { columns: [{ id: "done" }] }, tasks: [{ id: "1", title: "T", column: "done" }] };
+      if (action === "agent.runs.list.v1") throw new Error("not installed");
+      if (action === "focus.digest.list.v1") return { digests: "oops" };
+      return { notes: [{ id: "n", text: "Note" }] };
+    });
+    const g = await gather({ invoke } as unknown as Client, { workspace: "local:x" });
+    expect(g.state).toEqual({ board: "ok", agent: "unavailable", focus: "unavailable", notes: "ok" });
+    expect(g.items.map(i => i.source).sort()).toEqual(["board", "notes"]);
+  });
+});

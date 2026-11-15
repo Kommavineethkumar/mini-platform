@@ -98,7 +98,11 @@ export async function pressTopbarAction(appId: string, a: TopbarAction): Promise
   if (running.value.has(mark)) return;
   const plan = planPress(a, app.manifest.actions.find((x) => x.id === a.action), { name: app.manifest.name, mainView: app.manifest.views[0]?.id });
   if (plan.how === "none") { toast(plan.why, { icon: "warn" }); return; }
-  if (plan.how === "open") { openView({ appId, viewId: plan.viewId, params: { topbarAction: a.id } }); return; }
+  if (plan.how === "open") {
+    const frame = focused.value;
+    openView({ appId, viewId: plan.viewId, instance: frame?.appId === appId && frame.viewId === plan.viewId ? frame.id : undefined, params: { topbarAction: a.id } });
+    return;
+  }
   const go = async () => {
     running.value = new Set(running.value).add(mark);
     try {

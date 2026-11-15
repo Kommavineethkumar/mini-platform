@@ -1,17 +1,80 @@
 // Headless actions: external agents and the CLI delegate to Mini's agent through these.
 import type { WorkerCtx } from "@mini/sdk/worker";
-import { BOT_LIMITS, isBotScope } from "./core/bot-limits";
-import { HeadlessControl } from "./core/control";
+import { forkConversation } from "./core/branch";
+import {
+  admitDeadLetterRetry,
+  admitTriggerIdempotency,
+  checkBotRateLimit,
+  checkTriggerIdempotency,
+  claimDeadLetterRetry,
+  claimTriggerIdempotency,
+  discardDeadLetter,
+  listPendingTriggerIdempotency,
+  reconcileDeadLetterRetry,
+  recoverTriggerIdempotency,
+  releaseDeadLetterRetry,
+  settleRetryingDeadLetter,
+  ensureDeadLetter,
+  importLegacyDeadLetters,
+  getDeadLetter,
+  getTriggerIdempotency,
+  evaluateBotHandoffs,
+  isBotLockExpired,
+  listDeadLetters,
+  MAX_IDEMPOTENCY_KEY,
+  parseTriggerPayload,
+  previewScheduleRuns,
+  queueTriggerIdempotency,
+  readBotRuntime,
+  recordTriggerIdempotency,
+  releaseTriggerIdempotency,
+  noteTriggerFired,
+  selectTrigger,
+  updateBotHealthAfterRun,
+} from "./core/bot-engine";
+import { appendBotRunLedger, findBotRunEntry, ledgerEntryFromRun, listBotRunLedger, readBotRunPayload, rollupBotHealth } from "./core/bot-ledger";
+import { BOT_PACK_FIELDS, exportBotPack, importBotPack } from "./core/bot-pack";
+import { botMemoryKey, deleteBotMemoryEntry, flattenBotMemory, markBotSeenIds, patchBotMemoryObject, readBotMemoryDoc, setBotMemoryEntry, writeBotMemoryDoc } from "./core/bot-state";
+import { runBotSandboxTest } from "./core/bot-test";
+import { BOT_LIMITS, checkBotBound, isBotPersona, isBotScope, isBotTriggerKind, parseBotHandoffs, parseBotSkills, parseBotTriggers } from "./core/bot-limits";
+import { HeadlessControl, remoteSteers, withRemoteSteer, withoutRemoteSteers, type RemoteCommand } from "./core/control";
 import { RunGuard, stricterMode } from "./core/guard";
-import { botStateKey, clearBotState, readBotState, runTurn } from "./core/loop";
+import { botStateKey, clearBotState, errMessage, keptClaimOf, readBotState, runTurn, type BotClaimThrown, type TurnResult } from "./core/loop";
 import { MemoryEngine, forget, recall, remember, type Caller, type MemoryContext, type RecallInput, type RememberInput, type Who } from "./core/memory";
+import { resolveRole, roleFromBot } from "./core/roles";
 import { MODES, readSettings } from "./core/settings";
-import type { Conversation, Mode, Run } from "./core/types";
+import {
+  INTERACTION_MODES,
+  THINKING_LEVELS,
+  type BotDeadLetterInput,
+  type BotDeadLetterOutput,
+  type BotMemoryDoc,
+  type BotMemoryEntry,
+  type BotPersonaPreset,
+  type BotRunEntry,
+  type BotTestInput,
+  type BotTestOutput,
+  type BotTriggerInput,
+  type BotTriggerOutput,
+  type ChatForkInput,
+  type ChatForkOutput,
+  type Conversation,
+  type DeadLetterEntry,
+  type ErrorClass,
+  type InteractionMode,
+  type KvStore,
+  type Mode,
+  type RoleSpec,
+  type Run,
+  type RunOptions,
+  type RunStatus,
+  type Thinking,
+} from "./core/types";
 import { SKILL_NAME, asSkillBody, sourceLabel } from "./core/skills";
-import { AgentStore, K } from "./core/store";
+import { AgentStore, DEFAULT_SEARCH_LIMIT, K, MAX_SEARCH_LIMIT, searchWords, updateKv, type BotClaim, type ClaimReconcile, type ClaimSealReason, type ClaimTriggerAccount, type FollowUpRepair } from "./core/store";
 import { asModels, parseModelKey, windowFor } from "./platform/common";
 import { createWorkerPlatform } from "./platform/worker";
-import { needsYouWidget, runsWidget } from "./core/widgets";
+import { botsWidget, needsYouWidget, runsWidget } from "./core/widgets";
 
 interface AskInput {
   prompt: string;
@@ -22,7 +85,109 @@ interface AskInput {
   mode?: string;
   /** Fail with not_found when the chat is gone, instead of starting a new one (heartbeat routines). */
   mustExist?: boolean;
+  interactionMode?: string;
+  /** Write and send nothing. */
+  dryRun?: boolean;
+  /** What started the run when it was not a person (`trigger:<id>`, `webhook`, `heartbeat`, `handoff:<botId>`). */
+  triggerSource?: string;
+  fallbackModel?: string;
+  /** How many bot-to-bot handoffs led to this run. */
+  handoffDepth?: number;
 }
+
+/** What a bot handed off to after its run, and how that went. */
+interface HandoffOutcome {
+  botId: string;
+  botTitle?: string;
+  /** The rule that fired. */
+  ruleId?: string;
+  /** The bot that handed off. */
+  from: string;
+  depth: number;
+  runId?: string;
+  status?: RunStatus;
+  error?: string;
+  deadLetterId?: string;
+}
+
+interface AskOutcome {
+  turn: TurnResult;
+  timedOut: boolean;
+  handoffs: HandoffOutcome[];
+  healthWarning?: string;
+  /** The run's health update (with `AskInternal.trigger`'s firing) is confirmed saved. */
+  recordSaved?: boolean;
+  /** The bot's ledger entry for this run (bot turns only). */
+  ledger?: BotRunEntry;
+}
+
+/** What a caller inside the worker adds to a headless turn: never taken from an action's input. */
+interface AskInternal {
+  /** An operator's retry: an open circuit does not stop it. */
+  manual?: boolean;
+  /** Bots already visited in this handoff chain (no `A -> B -> A`). */
+  handoffChain?: string[];
+  /** The trigger payload, kept in the bot's ledger for exact replay and offered to handoff templates. */
+  payload?: Record<string, unknown>;
+  /** The trigger that fired, for the ledger. */
+  triggerId?: string;
+  /**
+   * The trigger firing to count with the run's health, in the same write under the run's claim (see `noteTriggerFired`).
+   * It is written with the claim before the turn starts (`RunOptions.triggerFiring`), so a turn that throws or a holder
+   * that dies leaves it for the claim's release to count.
+   */
+  trigger?: ClaimTriggerAccount;
+  /**
+   * The caller's own writes about this run (dead letter, idempotency record, retry status). Run exactly once by
+   * `executeAsk`, however the turn ended: with its `outcome` when it returned (after its accounting, handoffs and ledger),
+   * with the `failure` when it (or anything before it) threw. Always while the bot's claim is still held, before it is
+   * settled: the claim is released only for a clean run whose record is saved and whose follow-up resolved. A follow-up
+   * that throws seals the claim with what it left undone (`ClaimReconcile`, from `followUpInfo`), and its error is what
+   * `executeAsk` throws.
+   */
+  followUp?: (outcome: AskOutcome | undefined, failure: unknown) => Promise<void>;
+  /** Which follow-up this is, kept with the claim when it fails (`ClaimReconcile.followUp`). */
+  followUpInfo?: ClaimReconcile["followUp"];
+  /** What admitted the run, fenced to it under its claim before the turn starts (`RunOptions.admission`). */
+  admission?: RunOptions["admission"];
+}
+
+/** What `askTurn` got to before it returned or threw, for `executeAsk` to settle the bot's claim. */
+interface AskProgress {
+  /** The bot whose claim the turn took (a real bot turn, not a dry run). */
+  botId?: string;
+  /** The turn's result, once it returned. */
+  turn?: TurnResult;
+  /** The run's health update (with its trigger firing) is confirmed saved. */
+  recordSaved?: boolean;
+  /**
+   * Dead letters for this bot's handoffs that could not be written and that no target claim keeps: settled with this
+   * bot's own claim (`ClaimReconcile.repair`), so they are finished before it is released.
+   */
+  handoffFailure?: { error: unknown; repair?: FollowUpRepair };
+}
+
+/** On a follow-up's error: the exact writes it meant to make (`FollowUpRepair`), for its claim's recovery to finish. */
+function withRepair(e: unknown, repair: FollowUpRepair): unknown {
+  const err = e instanceof Error ? e : new Error(errMessage(e));
+  return Object.assign(err, { followUpRepair: repair });
+}
+
+const repairOf = (e: unknown): FollowUpRepair | undefined =>
+  e && typeof e === "object" && (e as { followUpRepair?: unknown }).followUpRepair && typeof (e as { followUpRepair?: unknown }).followUpRepair === "object" ? ((e as { followUpRepair: FollowUpRepair }).followUpRepair) : undefined;
+
+/** Set on a follow-up's error once its reconcile is kept with a held claim: the claim's recovery finishes it. */
+const reconcileHeld = (e: unknown): boolean => !!e && typeof e === "object" && (e as { reconcileHeld?: unknown }).reconcileHeld === true;
+
+/** Both repairs, as one (dead letters of both; one idempotency record and retry status, the first's when both have one). */
+function mergeRepair(a: FollowUpRepair | undefined, b: FollowUpRepair | undefined): FollowUpRepair | undefined {
+  if (!a || !b) return a ?? b;
+  const deadLetters = [...(a.deadLetters ?? []), ...(b.deadLetters ?? [])];
+  return { ...b, ...a, ...(deadLetters.length ? { deadLetters } : {}) };
+}
+
+/** Most dead letters one claim's repair carries (each holds a prompt; the claim is one storage value). */
+const MAX_REPAIR_DEAD_LETTERS = 8;
 
 /** A headless run is one action with a 10 minute limit: a pause longer than this ends the run instead of letting the host kill it. */
 const HEADLESS_PAUSE_LIMIT_MS = 9 * 60_000;
@@ -30,10 +195,23 @@ const HEADLESS_PAUSE_LIMIT_MS = 9 * 60_000;
 /** A run of a chat that has not moved for this long is treated as dead (a closed view cannot finish it). */
 const STALE_RUN_MS = 30 * 60_000;
 
+const MAX_PROMPT = 100_000;
+/** A Test Bench run stops this long into its two-minute action so it can still report. */
+const BOT_TEST_LIMIT_MS = 110_000;
+/** The largest `.bot.json` pack an import takes. */
+const MAX_PACK_BYTES = 512 * 1024;
+const RUN_STATUSES: readonly RunStatus[] = ["running", "waiting", "done", "stopped", "error"];
+const MAX_STEER = 20_000;
+const MAX_DELEGATE_STEPS = 50;
+const MAX_QUERY = 500;
+
 function clampInt(v: unknown, lo: number, hi: number, dflt: number): number {
   const n = typeof v === "number" && Number.isFinite(v) ? Math.floor(v) : dflt;
   return Math.max(lo, Math.min(hi, n));
 }
+
+const trimmed = (v: unknown, max: number): string | undefined => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : undefined);
+const newId = (prefix: string) => `${prefix}_${globalThis.crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
 
 async function findRun(ctx: WorkerCtx, task: unknown): Promise<{ run: Run } | { result: Record<string, unknown> }> {
   const store = new AgentStore(createWorkerPlatform(ctx).store);
@@ -49,6 +227,48 @@ async function findRun(ctx: WorkerCtx, task: unknown): Promise<{ run: Run } | { 
 
 function invalid(message: string): Error {
   return Object.assign(new Error(message), { code: "invalid_input" });
+}
+
+function notFound(message: string, detail?: Record<string, unknown>): Error {
+  return Object.assign(new Error(message), { code: "not_found", ...(detail ? { detail } : {}) });
+}
+
+/**
+ * The mode a headless turn runs in: the person's setting, made stricter by the caller's `requested` mode, and for a bot
+ * never looser than the bot's own mode (a bot without one reads only). A caller (Recipes, Teamboard, another app) can
+ * only tighten a bot, never widen it: a `read` bot asked for `full` still reads.
+ */
+function effectiveMode(personMode: Mode, requested: unknown, bot?: Pick<Conversation, "bot" | "botMode">): Mode {
+  const caller = stricterMode(personMode, requested);
+  return bot?.bot ? stricterMode(caller, bot.botMode ?? "read") : caller;
+}
+
+const errCode = (e: unknown) => (e && typeof e === "object" ? (e as { code?: unknown }).code : undefined);
+
+/**
+ * The trigger idempotency keys a held claim names as its own firing's (its follow-up's key and the key its repair
+ * settles), through any recoveries that took it over.
+ */
+function claimIdempotencyKeys(claim: unknown): Set<string> {
+  const keys = new Set<string>();
+  let c: unknown = claim;
+  for (let depth = 0; depth < 21 && c && typeof c === "object"; depth++) {
+    const { reconcile, recovering } = c as Partial<BotClaim>;
+    for (const k of [reconcile?.followUp?.idempotencyKey, reconcile?.repair?.idempotency?.key]) if (typeof k === "string" && k) keys.add(k);
+    c = recovering;
+  }
+  return keys;
+}
+
+function errorClassOf(e: unknown, run?: Run): ErrorClass {
+  const own = run?.attempts?.at(-1)?.errorClass;
+  if (own) return own;
+  const code = errCode(e);
+  if (code === "conflict") return "transient";
+  if (code === "rate_limited" || code === "rate_limit") return "rate_limit";
+  if (code === "invalid_input" || code === "not_found") return "invalid";
+  if (code === "unauthorized" || code === "forbidden") return "auth";
+  return "unknown";
 }
 
 /** Who is calling a memory action, from the run record and the actor: provenance and the guard's flag come from the host's record, not from the model. */
@@ -81,6 +301,695 @@ function hostOf(url: string): string {
   }
 }
 
+/**
+ * Change a bot's stored record outside a run (health, trigger state) under the bot's claim, so no turn saves over it.
+ * `keptRun` is the run that just returned and handed its claim back (`RunOptions.keepBotClaim`): the change is made under
+ * that claim, which the caller then releases or seals. A claim anyone else holds, or a sealed one, refuses the change.
+ */
+async function updateBotRecord(store: AgentStore, id: string, fn: (c: Conversation) => void | false, keptRun?: string): Promise<Conversation | undefined> {
+  return store.withBotRecordClaim(id, () => store.modifyConversation(id, (c) => (c.bot ? fn(c) : false)), keptRun);
+}
+
+/**
+ * One headless turn: what `agent.ask.v1` does, shared with triggers, dead-letter retries and handoffs. A bot's turn uses
+ * its own limits (steps, budget, effort, fallback); a turn a trigger started is refused while the bot's circuit is open
+ * (`manual` skips that check: an operator's retry). After a real bot turn its health is counted and its handoffs run.
+ */
+async function executeAsk(ctx: WorkerCtx, input: AskInput, o: AskInternal = {}): Promise<AskOutcome> {
+  const progress: AskProgress = {};
+  let outcome: AskOutcome | undefined;
+  let failure: unknown;
+  let threw = false;
+  try {
+    outcome = await askTurn(ctx, input, o, progress);
+  } catch (e) {
+    threw = true;
+    failure = e;
+  }
+  let followUpFailed = false;
+  let followUpError: unknown;
+  if (o.followUp) {
+    try {
+      await o.followUp(outcome, threw ? failure : undefined);
+    } catch (e) {
+      followUpFailed = true;
+      followUpError = e;
+    }
+  }
+  // The claim the turn kept: handed back by a turn that returned, or carried by the error of one that threw.
+  const turn = progress.turn;
+  const claim: BotClaimThrown | undefined = turn?.botClaimKept ? { runId: turn.run.id, ...(turn.botOutcomeUnknown ? { outcomeUnknown: true } : {}) } : keptClaimOf(failure);
+  // What this run left undone: the caller's follow-up, and dead letters of its handoffs no target claim keeps.
+  const handoff = progress.handoffFailure;
+  // A follow-up that failed without saying what it meant to write cannot be repaired by Mini: no partial repair either.
+  const followUpRepair = followUpFailed ? repairOf(followUpError) : undefined;
+  const repair = (followUpFailed && !followUpRepair) || (handoff && !handoff.repair) ? undefined : mergeRepair(followUpRepair, handoff?.repair);
+  const followUp = followUpFailed ? o.followUpInfo : progress.botId ? { kind: "handoff" as const, source: `handoff:${progress.botId}` } : undefined;
+  const reconcile: ClaimReconcile | undefined = followUpFailed || handoff
+    ? {
+        at: Date.now(),
+        reason: "follow_up_failed",
+        error: [followUpFailed ? errMessage(followUpError) : "", handoff ? `Handoff dead letter not saved: ${errMessage(handoff.error)}` : ""].filter(Boolean).join(" · ").slice(0, 2000),
+        ...(claim ? { runId: claim.runId } : {}),
+        ...(turn ? {} : { turnFailed: true }),
+        ...(followUp ? { followUp } : {}),
+        ...(repair ? { repair } : {}),
+      }
+    : undefined;
+  let held = false;
+  if (progress.botId && claim) {
+    held = await settleRunClaim(ctx, progress.botId, {
+      claim,
+      ...(turn ? { turn } : {}),
+      clean: !threw && turn?.botAcknowledged === true && progress.recordSaved === true,
+      reason: !turn ? "turn_failed" : !progress.recordSaved ? "accounting_failed" : threw ? "turn_failed" : turn.botClaimSeal ?? "run_unfinished",
+      ...(reconcile ? { reconcile } : {}),
+    });
+  }
+  if (followUpFailed) {
+    // Whether a held claim keeps what was left undone: when none does, the caller is the only one left to keep it.
+    if (followUpError && typeof followUpError === "object") Object.assign(followUpError, { reconcileHeld: held });
+    throw followUpError;
+  }
+  if (threw) throw failure;
+  if (handoff && !held) {
+    ctx.log("bot handoff dead letter not saved and not kept with the claim", progress.botId, errMessage(handoff.error));
+    throw handoff.error;
+  }
+  return outcome!;
+}
+
+/** `executeAsk`'s turn and its own writes (record, ledger, handoffs); `progress` says how far it got. */
+async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress: AskProgress): Promise<AskOutcome> {
+  const prompt = typeof input?.prompt === "string" ? input.prompt.trim() : "";
+  if (!prompt) throw invalid("prompt is required");
+  if (prompt.length > MAX_PROMPT) throw invalid("prompt is too long (100,000 characters at most)");
+  if (input.interactionMode !== undefined && !INTERACTION_MODES.includes(input.interactionMode as InteractionMode)) throw invalid("interactionMode must be act, plan or review");
+  if (input.fallbackModel !== undefined && (typeof input.fallbackModel !== "string" || input.fallbackModel.length > BOT_LIMITS.model)) throw invalid(`fallbackModel must be at most ${BOT_LIMITS.model} characters`);
+  const cfg = readSettings(ctx.settings);
+  const platform = createWorkerPlatform(ctx);
+  const store = new AgentStore(platform.store);
+  const conversationId = typeof input.conversationId === "string" && input.conversationId ? input.conversationId : undefined;
+  const dryRun = input.dryRun === true;
+  const triggerSource = trimmed(input.triggerSource, 200);
+  const handoffDepth = clampInt(input.handoffDepth, 0, 8, 0);
+  let botConversation: Conversation | undefined;
+  if (conversationId) {
+    const conv = await store.getConversation(conversationId);
+    if (conv?.bot) botConversation = conv;
+    if (!conv && input.mustExist === true) throw notFound("That chat no longer exists.", { conversation: conversationId });
+    // Two runs in one chat would write over each other: a heartbeat waits for the person's turn to end.
+    if (conv && !conv.bot && (conv.lastStatus === "running" || conv.lastStatus === "waiting") && Date.now() - conv.updatedAt < STALE_RUN_MS) {
+      throw Object.assign(new Error("That chat is busy with another run. Try again when it has finished."), { code: "conflict", detail: { reason: "chat_busy", conversation: conv.id } });
+    }
+  }
+  const bot = botConversation;
+  if (bot && triggerSource && !dryRun && !o.manual && bot.botHealth?.circuitOpen) {
+    throw Object.assign(new Error("This bot stopped running by itself after repeated failures. Reset its circuit in Bot Studio first."), { code: "conflict", detail: { reason: "circuit_open", conversation: bot.id } });
+  }
+  const model = typeof input.model === "string" && input.model ? input.model : bot?.botTriageModel ?? bot?.botModel ?? cfg.model ?? undefined;
+  const { provider, model: modelId } = parseModelKey(model);
+  // The model's window decides when to compact; a host that cannot say leaves it unknown (no auto-compaction).
+  const contextWindow = await ctx.cap("model", "models", {}).then((m) => windowFor(asModels(m), provider, modelId)).catch(() => undefined);
+  // A headless run can be paused, resumed, steered and stopped from outside: it looks for requests at each step (see HeadlessControl).
+  const ac = new AbortController();
+  let watched = "";
+  const control = new HeadlessControl(
+    async () => {
+      if (!watched) return {};
+      const [stop, ctl] = await Promise.all([platform.store.get(K.stop(watched)), platform.store.get<RemoteCommand>(K.ctl(watched))]);
+      return { stop, ctl };
+    },
+    () => ac.abort(),
+    {
+      deadline: Date.now() + HEADLESS_PAUSE_LIMIT_MS,
+      ackSteers: async (observed) => {
+        if (!watched) return;
+        const seen = JSON.stringify(observed);
+        await updateKv<RemoteCommand>(platform.store, K.ctl(watched), (cur) => (JSON.stringify(cur) === seen ? withoutRemoteSteers(observed) : undefined));
+      },
+    },
+  );
+  // A bot's own limits apply to its turns; a caller may ask for fewer steps, never more.
+  const stepCap = bot?.botMaxSteps ? clampInt(bot.botMaxSteps, 1, 200, 100) : 100;
+  const fallbackModel = trimmed(input.fallbackModel, BOT_LIMITS.model) ?? (bot ? trimmed(bot.botFallbackModel, BOT_LIMITS.model) : undefined) ?? (cfg.fallbackModel || undefined);
+  const interactionMode = input.interactionMode as InteractionMode | undefined;
+  // A real bot turn keeps its claim for `executeAsk` to settle, returned or thrown.
+  if (bot && !dryRun) progress.botId = bot.id;
+  const r = await runTurn(platform, {
+    text: prompt,
+    conversationId,
+    mustExist: input.mustExist === true,
+    signal: ac.signal,
+    onRun: (run) => {
+      watched = run.id;
+    },
+    options: {
+      control,
+      memoryConfig: cfg.memoryConfig,
+      context: { workspace: ctx.context?.workspace, project: ctx.context?.project, org: ctx.context?.org },
+      mode: effectiveMode(cfg.mode, input.mode, bot),
+      provider,
+      model: modelId,
+      primaryModel: bot ? bot.botModel ?? cfg.model ?? undefined : undefined,
+      research: cfg.research,
+      maxSteps: clampInt(input.maxSteps, 1, stepCap, bot?.botMaxSteps ? stepCap : Math.min(100, cfg.maxSteps)),
+      thinking: bot?.botThinking ?? cfg.thinking,
+      contextWindow,
+      tokenBudget: typeof bot?.botTokenBudget === "number" ? bot.botTokenBudget : cfg.tokenBudget,
+      memory: cfg.memory,
+      rememberTasks: cfg.rememberTasks,
+      autoCompact: cfg.autoCompact,
+      origin: "worker",
+      ...(interactionMode ? { interactionMode } : {}),
+      ...(dryRun ? { dryRun: true } : {}),
+      ...(triggerSource ? { triggerSource } : {}),
+      ...(o.manual ? { circuitBypass: true } : {}),
+      // A bot run keeps its claim until everything written for it below is done, so no run starts on a stale circuit
+      // and a seal really is its holder's last write.
+      ...(bot && !dryRun ? { keepBotClaim: true } : {}),
+      ...(bot && !dryRun && o.trigger ? { triggerFiring: o.trigger } : {}),
+      ...(bot && !dryRun && o.admission ? { admission: o.admission } : {}),
+      ...(fallbackModel ? { fallbackModel } : {}),
+      ...(handoffDepth ? { handoffDepth } : {}),
+      ...(o.handoffChain?.length ? { handoffChain: [...o.handoffChain] } : {}),
+    },
+  });
+  progress.turn = r;
+  const handoffs: HandoffOutcome[] = [];
+  let ledger: BotRunEntry | undefined;
+  let healthWarning: string | undefined;
+  let recordSaved = false;
+  if (bot) {
+    let saved: Conversation | undefined;
+    // The ledger never fails the run it records.
+    const escalated = Boolean(r.run.escalatedAt) || r.run.steps.some((s) => s.action === "escalate_model" || s.virtualKind === "escalate");
+    const entry = ledgerEntryFromRun(r.run, { source: triggerSource ?? "ask", ...(o.triggerId ? { triggerId: o.triggerId } : {}), text: r.text, escalated });
+    ledger = await appendBotRunLedger(platform.store, entry, o.payload).catch(() => undefined);
+    if (!dryRun) {
+      const entries = await listBotRunLedger(platform.store, bot.id, { limit: 200 }).catch(() => [] as BotRunEntry[]);
+      const account = (c: Conversation) => {
+        updateBotHealthAfterRun(c, r.run, Date.now());
+        if (entries.length) c.botHealth = rollupBotHealth(c.botHealth, entries);
+        if (o.trigger) noteTriggerFired(c, o.trigger.id, o.trigger.fireId, r.run.status, o.trigger.firedAt);
+      };
+      // The count is idempotent per run and per firing, so a write whose outcome is unknown is tried once more.
+      let lastError: unknown;
+      for (let attempt = 0; attempt < 2 && !recordSaved; attempt++) {
+        try {
+          saved = await updateBotRecord(store, bot.id, account, r.run.id);
+          recordSaved = true;
+          progress.recordSaved = true;
+        } catch (e) {
+          lastError = e;
+        }
+      }
+      if (!recordSaved) {
+        healthWarning = "Bot health could not be confirmed saved; the bot stays held until it is checked in Bot Studio, where releasing it counts the run.";
+        ctx.log("bot health update failed after run", bot.id, r.run.id, errMessage(lastError));
+      }
+      // Handoffs run while this bot's claim is held (a chain never comes back to a bot in it, `evaluateBotHandoffs`).
+      const handed = await runHandoffs(ctx, saved ?? bot, r, handoffDepth, [...(o.handoffChain ?? []), bot.id], o.payload);
+      handoffs.push(...handed.outcomes);
+      if (handed.failure) {
+        progress.handoffFailure = handed.failure;
+        healthWarning = "A handoff's dead letter could not be saved; the bot stays held until it is checked in Bot Studio, where releasing it saves the dead letter.";
+      }
+      const direct = handoffs.filter((h) => h.from === bot.id);
+      if (ledger && direct.length) {
+        const withHandoffs: BotRunEntry = {
+          ...ledger,
+          handoffs: direct.map((h) => ({ targetBotId: h.botId, ...(h.botTitle ? { targetBotTitle: h.botTitle } : {}), ...(h.ruleId ? { ruleId: h.ruleId } : {}), status: h.status ?? (h.error ? "error" : "skipped"), ...(h.runId ? { runId: h.runId } : {}) })),
+        };
+        ledger = await appendBotRunLedger(platform.store, withHandoffs).catch(() => ledger);
+      }
+    }
+  }
+  if (r.botOutcomeUnknown) {
+    healthWarning = "An action's outcome is unknown and it may still be running elsewhere; the bot stays held until someone checks it in Bot Studio.";
+  }
+  return { turn: r, timedOut: control.timedOut, handoffs, ...(ledger ? { ledger } : {}), ...(healthWarning ? { healthWarning } : {}), ...(recordSaved ? { recordSaved } : {}) };
+}
+
+/**
+ * Settle the claim a bot turn handed back (`RunOptions.keepBotClaim`), returned or thrown, after the last write made for
+ * its run (its record, handoffs, ledger and the caller's follow-up):
+ * - an action whose outcome is unknown keeps it held, unsealed: nothing proves that action has stopped. A follow-up that
+ *   failed is kept on the claim (`noteRunClaimReconcile`);
+ * - a clean run whose record is saved and whose follow-up resolved releases it;
+ * - anything else seals it: a follow-up that failed is sealed with what it left undone (`ClaimReconcile`) in one write.
+ * A crash before this, or a write here that fails, leaves it unsealed, and recovery fails closed until someone attests
+ * the worker stopped. Resolves whether `s.reconcile` is now kept with the claim (its recovery finishes it).
+ */
+async function settleRunClaim(
+  ctx: WorkerCtx,
+  botId: string,
+  s: { claim: BotClaimThrown; turn?: TurnResult; clean: boolean; reason: ClaimSealReason; reconcile?: ClaimReconcile },
+): Promise<boolean> {
+  const store = new AgentStore(createWorkerPlatform(ctx).store);
+  const runId = s.claim.runId;
+  const failed = (what: string) => (e: unknown) => {
+    ctx.log(what, botId, runId, errMessage(e));
+    return false;
+  };
+  if (s.claim.outcomeUnknown) {
+    ctx.log("bot claim kept unsealed: an action's outcome is unknown", botId, runId);
+    if (!s.reconcile) return false;
+    const kept = await store.noteRunClaimReconcile(botId, runId, s.reconcile).catch(failed("bot follow-up failure could not be kept with its claim"));
+    if (!kept) ctx.log("bot follow-up left undone", botId, runId, JSON.stringify(s.reconcile));
+    return kept;
+  }
+  const release = s.clean && !s.reconcile;
+  const done = await (release
+    ? store.releaseRunClaim(botId, runId)
+    : store.sealRunClaim(botId, runId, s.reconcile ? "follow_up_failed" : s.reason, s.reconcile ? { reconcile: s.reconcile } : {})
+  ).catch(failed("bot claim could not be settled after run"));
+  if (!done) {
+    ctx.log(release ? "bot claim was not released after run" : "bot claim was not sealed after run", botId, runId);
+    if (s.reconcile) ctx.log("bot follow-up left undone", botId, runId, JSON.stringify(s.reconcile));
+  }
+  return done && !!s.reconcile;
+}
+
+/**
+ * Hand a finished bot run on to the bots its rules name, one after the other, each one hop deeper. `evaluateBotHandoffs`
+ * ends every chain (a hop limit, no self-handoff, one handoff per target). A handoff that cannot run, or whose run fails,
+ * is kept as a dead letter instead of being lost; it never fails the run that handed off. A dead letter that cannot be
+ * written is never dropped: the target's claim keeps it when its follow-up failed under that claim; otherwise it comes
+ * back as `failure`, for the source's claim to keep (`AskProgress.handoffFailure`).
+ */
+async function runHandoffs(
+  ctx: WorkerCtx,
+  source: Conversation,
+  r: TurnResult,
+  depth: number,
+  chain: string[],
+  payload?: Record<string, unknown>,
+): Promise<{ outcomes: HandoffOutcome[]; failure?: { error: unknown; repair?: FollowUpRepair } }> {
+  const kv = createWorkerPlatform(ctx).store;
+  const store = new AgentStore(kv);
+  const out: HandoffOutcome[] = [];
+  const unsaved: DeadLetterEntry[] = [];
+  const errors: string[] = [];
+  const payloadText = payload ? JSON.stringify(payload) : undefined;
+  for (const { rule, prompt } of evaluateBotHandoffs(source, r.run, r.text, depth, { handoffChain: chain, payloadText })) {
+    const base = { botId: rule.targetBotId, ruleId: rule.id, ...(rule.targetBotTitle ? { botTitle: rule.targetBotTitle } : {}), from: source.id, depth: depth + 1 };
+    const target = await store.getConversation(rule.targetBotId).catch(() => undefined);
+    if (!target?.bot) {
+      out.push({ ...base, error: "That bot does not exist." });
+      continue;
+    }
+    const triggerSource = `handoff:${source.id}`;
+    // The dead letter is written before the target's claim is settled, however its turn ended (`AskInternal.followUp`).
+    // Its id is fixed first, so a failed write can be finished later exactly once (`FollowUpRepair`).
+    const record = async (outcome: AskOutcome | undefined, failure: unknown) => {
+      const run = outcome?.turn.run;
+      const error = failure ? errMessage(failure) : run?.status === "error" ? run.error ?? "The bot run failed." : undefined;
+      const dead: DeadLetterEntry | undefined = error
+        ? { id: newId("dlq"), status: "pending", conversationId: target.id, botTitle: target.title, source: triggerSource, prompt: prompt.slice(0, 100_000), error: error.slice(0, 2000), errorClass: errorClassOf(failure, run), failedAt: Date.now(), attempts: 1, ...(run ? { lastRunId: run.id } : {}) }
+        : undefined;
+      let saved = true;
+      try {
+        if (dead) await ensureDeadLetter(kv, dead);
+      } catch (e) {
+        saved = false;
+        throw withRepair(e, { deadLetters: [dead!] });
+      } finally {
+        out.push({ ...base, botTitle: target.title, ...(run ? { runId: run.id, status: run.status } : {}), ...(error ? { error: saved ? error : `${error} (its dead letter could not be saved)` } : {}), ...(dead && saved ? { deadLetterId: dead.id } : {}) });
+        if (outcome) out.push(...outcome.handoffs);
+      }
+    };
+    let recorded = false;
+    try {
+      await executeAsk(ctx, { prompt, conversationId: target.id, mustExist: true, triggerSource, handoffDepth: depth + 1 }, {
+        handoffChain: chain,
+        followUp: async (outcome, failure) => {
+          recorded = true;
+          await record(outcome, failure);
+        },
+        followUpInfo: { kind: "handoff", source: triggerSource },
+      });
+    } catch (e) {
+      // Recorded by its follow-up, before the target's claim was settled. A follow-up that failed is kept with the
+      // target's claim when it held one; otherwise the source keeps it.
+      let lost: unknown;
+      if (!recorded) await record(undefined, e).catch((err: unknown) => { lost = err; });
+      else if (repairOf(e) && !reconcileHeld(e)) lost = e;
+      if (lost !== undefined) {
+        errors.push(errMessage(lost));
+        unsaved.push(...(repairOf(lost)?.deadLetters ?? []));
+      }
+    }
+  }
+  if (!errors.length) return { outcomes: out };
+  ctx.log("bot handoff dead letters not saved", source.id, errors.join(" · "));
+  // More than one claim can carry are left for a person to settle by hand rather than kept in part.
+  const repair = unsaved.length <= MAX_REPAIR_DEAD_LETTERS ? { deadLetters: unsaved } : undefined;
+  return { outcomes: out, failure: { error: new Error(errors.join(" · ")), ...(repair ? { repair } : {}) } };
+}
+
+interface DelegateInput { task?: string; model?: string; maxSteps?: number; mode?: string; role?: string; thinking?: string; botId?: string; tokenBudget?: number }
+interface DelegateResult { report: string; runId: string; status: RunStatus; steps: number; role?: string; error?: string }
+
+const MAX_PARALLEL_DELEGATES = 4;
+
+/**
+ * One sub-task for a sub-agent with a clean context (`agent.delegate.v1`, `agent.delegate.parallel.v1`). Recorded under
+ * the calling task when there is one (`ctx.task`); a caller with no task of its own (the CLI, another app) gets a run of
+ * its own, listed with the other tasks, instead of a sub-run nobody can find.
+ */
+async function runDelegate(ctx: WorkerCtx, input: DelegateInput): Promise<DelegateResult> {
+  const task = typeof input?.task === "string" ? input.task.trim() : "";
+  if (!task) throw invalid("task is required");
+  if (task.length > MAX_PROMPT) throw invalid("task is too long (100,000 characters at most)");
+  if (input.role !== undefined && (typeof input.role !== "string" || input.role.length > 100)) throw invalid("role must be at most 100 characters");
+  if (input.thinking !== undefined && !THINKING_LEVELS.includes(input.thinking as Thinking)) throw invalid("thinking must be off, on or hard");
+  if (input.tokenBudget !== undefined) {
+    const checked = checkBotBound("tokenBudget", input.tokenBudget);
+    if (!checked.ok) throw invalid(checked.error);
+  }
+  const cfg = readSettings(ctx.settings);
+  const platform = createWorkerPlatform(ctx);
+  let bot: Conversation | undefined;
+  if (input.botId !== undefined) {
+    const id = trimmed(input.botId, 200);
+    bot = id ? await new AgentStore(platform.store).getConversation(id) : undefined;
+    if (!bot?.bot) throw notFound("That bot does not exist.", { conversation: input.botId });
+  }
+  const roleName = trimmed(input.role, 100);
+  const roleSpec: RoleSpec | undefined = roleName
+    ? resolveRole(roleName) ?? { id: roleName, label: roleName, description: `Custom role: ${roleName}`, instructions: "" }
+    : bot ? roleFromBot(bot) : undefined;
+  const model = typeof input.model === "string" && input.model ? input.model : bot?.botModel || roleSpec?.model || cfg.model || undefined;
+  const { provider, model: modelId } = parseModelKey(model);
+  const contextWindow = await ctx.cap("model", "models", {}).then((m) => windowFor(asModels(m), provider, modelId)).catch(() => undefined);
+  // The bot's own mode caps the caller's (a bot without one reads only, as its own turns do); a role can only make it stricter.
+  const mode = stricterMode(effectiveMode(cfg.mode, input.mode, bot), roleSpec?.mode);
+  const parentRun = typeof ctx.task === "string" && ctx.task ? ctx.task : "";
+  const stepCap = Math.min(MAX_DELEGATE_STEPS, roleSpec?.maxSteps ?? MAX_DELEGATE_STEPS, bot?.botMaxSteps ?? MAX_DELEGATE_STEPS);
+  const requestedBudget = typeof input.tokenBudget === "number" && Number.isFinite(input.tokenBudget) ? input.tokenBudget : undefined;
+  const botBudget = typeof bot?.botTokenBudget === "number" && bot.botTokenBudget > 0 ? bot.botTokenBudget : undefined;
+  const tokenBudget = botBudget === undefined ? requestedBudget ?? cfg.tokenBudget : requestedBudget && requestedBudget > 0 ? Math.min(botBudget, requestedBudget) : botBudget;
+  const r = await runTurn(platform, {
+    text: task,
+    options: {
+      mode,
+      provider,
+      model: modelId,
+      research: roleSpec?.research ?? false,
+      maxSteps: clampInt(input.maxSteps, 1, stepCap, Math.min(25, stepCap)),
+      thinking: (input.thinking as Thinking | undefined) ?? roleSpec?.thinking ?? cfg.thinking,
+      contextWindow,
+      tokenBudget,
+      memory: false,
+      rememberTasks: false,
+      autoCompact: cfg.autoCompact,
+      context: { workspace: ctx.context?.workspace, project: ctx.context?.project },
+      origin: "worker",
+      ...(parentRun ? { parent: { runId: parentRun, stepId: "", guard: new RunGuard(mode) } } : {}),
+      ...(roleSpec ? { roleSpec } : {}),
+      ...(bot?.botAllowedActions?.length ? { allowedActions: [...bot.botAllowedActions] } : {}),
+    },
+  });
+  return { report: r.text, runId: r.run.id, status: r.run.status, steps: r.run.steps.filter((x) => x.kind === "tool").length, ...(roleSpec ? { role: roleSpec.id } : {}), ...(r.run.status === "error" ? { error: r.run.error ?? "The sub-agent failed." } : {}) };
+}
+
+/** Write a steer into a run's `ctl:` record without dropping a pause or steer still waiting there. */
+async function writeSteer(kv: KvStore, runId: string, steer: { id: string; text: string; at: number }): Promise<void> {
+  await updateKv<RemoteCommand>(kv, K.ctl(runId), (cur) => withRemoteSteer(cur, steer));
+}
+
+/** `agent.bot.state.v1` input: the legacy fields and the structured ops. */
+interface BotStateInput {
+  conversationId?: string;
+  botId?: string;
+  clear?: boolean;
+  value?: string;
+  op?: (typeof BOT_STATE_OPS)[number];
+  key?: string;
+  keys?: string[];
+  prefix?: string;
+  entryValue?: unknown;
+  kind?: BotMemoryEntry["kind"];
+  ttlMs?: number;
+  set?: string;
+  ids?: string[];
+  dryRun?: boolean;
+}
+
+const BOT_STATE_OPS = ["get", "set", "patch", "delete", "list", "clear", "seen"] as const;
+const MEMORY_KINDS: readonly NonNullable<BotMemoryEntry["kind"]>[] = ["cursor", "seen", "summary", "note"];
+const MAX_MEMORY_VALUE_BYTES = 16 * 1024;
+const MAX_MEMORY_TTL_MS = 365 * 24 * 60 * 60_000;
+/** The legacy `bot-state:<id>` object the loop reads into a bot's prompt: at most 4 KB. */
+const MAX_LEGACY_STATE_BYTES = 4096;
+
+const jsonSize = (v: unknown): number => {
+  try {
+    return new TextEncoder().encode(JSON.stringify(v) ?? "").byteLength;
+  } catch {
+    return Infinity;
+  }
+};
+
+function previewValue(v: unknown): string {
+  const text = typeof v === "string" ? v : JSON.stringify(v) ?? "";
+  return text.length > 160 ? `${text.slice(0, 159)}…` : text;
+}
+
+/**
+ * Keep `bot-state:<id>` the plain object older readers expect (the loop puts it in the bot's prompt) after a structured
+ * write: the keys without seen-sets, when they fit in 4 KB. Larger memory stays in `bot-mem:<id>` only.
+ */
+async function syncLegacyBotState(kv: KvStore, conversationId: string, doc: BotMemoryDoc): Promise<void> {
+  const flat = Object.fromEntries(Object.entries(doc.keys).map(([k, e]) => [k, e.value]));
+  if (!Object.keys(flat).length) {
+    if (!(await kv.get(botMemoryKey(conversationId)))) return;
+    if (kv.delete) await kv.delete(botStateKey(conversationId));
+    else await kv.set(botStateKey(conversationId), undefined);
+    return;
+  }
+  if (jsonSize(flat) <= MAX_LEGACY_STATE_BYTES) await kv.set(botStateKey(conversationId), flat);
+}
+
+/**
+ * Fire one of a bot's triggers (or a webhook / event aimed at it). In order: a repeated idempotency key returns the
+ * first result; the trigger is selected and its filter checked; an open circuit stops it; the key is claimed; then the
+ * runs-per-hour limit (`limitPolicy: "wait"` keeps the firing as a dead letter to retry; a dropped firing gives its key
+ * back); then the bot runs. A failed run is kept as a dead letter so the event is never lost. A dry run writes nothing,
+ * uses no idempotency key and counts toward no limit. `replayOf` tags a replay of an earlier run.
+ */
+async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { replayOf?: string } = {}): Promise<BotTriggerOutput & { handoffs?: HandoffOutcome[]; retryAfterMs?: number; healthWarning?: string }> {
+  const usedBotIdAlias = Boolean(input?.botId && !input?.conversationId);
+  const withAliases = <T extends BotTriggerOutput>(o: T): T =>
+    usedBotIdAlias
+      ? {
+          ...o,
+          triggered: o.fired,
+          ...(o.duplicate ? { deduplicated: true } : {}),
+          ...(!o.fired && o.reason ? { skippedReason: o.reason } : {}),
+        }
+      : o;
+  const conversationId = trimmed(input?.conversationId ?? input?.botId, 200);
+  if (!conversationId) throw invalid("conversationId is required");
+  if (input.triggerId !== undefined && (typeof input.triggerId !== "string" || !input.triggerId || input.triggerId.length > BOT_LIMITS.id)) throw invalid(`triggerId must be a trigger id of at most ${BOT_LIMITS.id} characters`);
+  if (input.kind !== undefined && !isBotTriggerKind(input.kind)) throw invalid("kind must be schedule, event, webhook, heartbeat or mention");
+  if (input.event !== undefined && (typeof input.event !== "string" || input.event.length > 120)) throw invalid("event must be text of at most 120 characters");
+  const rawKey = input.idempotencyKey ?? input.dedupeKey;
+  if (rawKey !== undefined && (typeof rawKey !== "string" || !rawKey.trim() || rawKey.length > MAX_IDEMPOTENCY_KEY)) throw invalid(`idempotencyKey must be text of 1 to ${MAX_IDEMPOTENCY_KEY} characters`);
+  if (input.prompt !== undefined && (typeof input.prompt !== "string" || input.prompt.length > MAX_PROMPT)) throw invalid("prompt is too long (100,000 characters at most)");
+  const payload = parseTriggerPayload(input.payload);
+  if (!payload.ok) throw invalid(payload.error);
+  const dryRun = input.dryRun === true;
+  const kv = createWorkerPlatform(ctx).store;
+  const store = new AgentStore(kv);
+  const conv = await store.getConversation(conversationId);
+  if (!conv?.bot) throw notFound("That bot does not exist.", { conversation: conversationId });
+  const base: BotTriggerOutput = { fired: false, conversationId, ...(dryRun ? { dryRun: true } : {}) };
+  const key = !dryRun ? rawKey?.trim() : undefined;
+  const now = Date.now();
+  const duplicate = (first?: BotTriggerOutput): BotTriggerOutput => withAliases({ ...base, ...first, fired: false, reason: "duplicate", duplicate: true, conversationId });
+  if (key) {
+    const seen = await checkTriggerIdempotency(kv, conversationId, key, now);
+    if (seen.duplicate) return duplicate(seen.result);
+  }
+  const selected = selectTrigger(conv, input);
+  if (!selected.ok) return withAliases({ ...base, reason: selected.reason, ...(input.triggerId ? { triggerId: input.triggerId } : {}) });
+  const trigger = selected.trigger;
+  const tagged: BotTriggerOutput = { ...base, ...(trigger ? { triggerId: trigger.id } : {}) };
+  const eventTag = typeof input.event === "string" ? input.event.trim() : "";
+  const source = o.replayOf ? `replay:${o.replayOf}` : trigger ? `trigger:${trigger.id}` : eventTag ? `event:${eventTag}` : input.kind ?? "trigger";
+  if (!dryRun && conv.botHealth?.circuitOpen) return withAliases({ ...tagged, reason: "circuit_open" });
+  // This firing's id: it names the firing on the trigger's count, on its idempotency key and on the run's claim.
+  const fireId = newId("fire");
+  // The key is claimed before a run-limit token is spent: a duplicate never uses up the bot's runs per hour. The claim
+  // records which firing took it; the run is fenced to it under the bot's claim before the turn (`admitTriggerIdempotency`).
+  if (key) {
+    const claim = await claimTriggerIdempotency(kv, conversationId, key, now, { fireId, source, ...(trigger ? { triggerId: trigger.id } : {}) });
+    // Too many of the bot's keyed firings are still unsettled: refused, not run and not held, so the caller retries it
+    // later. No unsettled key is dropped to make room (that would let its event run twice).
+    if (claim.full) return withAliases({ ...tagged, reason: "idempotency_full" });
+    if (!claim.claimed) return duplicate(claim.result);
+  }
+  if (!dryRun) {
+    const rate = await checkBotRateLimit(kv, conv, now, { consume: true });
+    if (!rate.allowed) {
+      const limited: BotTriggerOutput = { ...tagged, reason: "rate_limited", ...(rate.retryAfterMs ? { retryAfterMs: rate.retryAfterMs } : {}) };
+      if ((trigger?.limitPolicy ?? "skip") !== "wait") {
+        // Dropped, not run: the key goes back so the caller can retry it later.
+        if (key) await releaseTriggerIdempotency(kv, conversationId, key, now, fireId).catch(() => undefined);
+        return withAliases(limited);
+      }
+      const heldEntry: DeadLetterEntry = {
+        id: newId("dlq"), status: "pending", conversationId, botTitle: conv.title, ...(trigger ? { triggerId: trigger.id } : {}), source, prompt: selected.renderedPrompt.slice(0, 100_000),
+        error: `Held: the bot is over its limit of ${conv.botMaxRunsPerHour} runs per hour. Retry it later.`, errorClass: "rate_limit", failedAt: now, attempts: 0,
+      };
+      const heldOut = withAliases({ ...limited, deadLetterId: heldEntry.id });
+      const unconfirmed = (e: unknown, step: "hold" | "settle") =>
+        Object.assign(new Error(step === "hold"
+          ? `This firing was rate limited and could not be confirmed kept as dead letter ${heldEntry.id}: ${errMessage(e)} Its idempotency key stays pending; recover it in Bot Studio.`
+          : `This firing was held as dead letter ${heldEntry.id}, but its idempotency key could not be settled: ${errMessage(e)} Recovering the key settles it to that dead letter.`), {
+          code: step === "hold" ? "hold_unconfirmed" : "hold_unsettled",
+          detail: { reason: step === "hold" ? "hold_unconfirmed" : "hold_unsettled", conversation: conversationId, deadLetterId: heldEntry.id, ...(key ? { idempotencyKey: key } : {}) },
+        });
+      if (key) {
+        // Fenced first: the key must still be this firing's, unrevoked, before anything is held. A key a recovery revoked
+        // meanwhile (a repeat may hold or run the event now) holds nothing.
+        try {
+          await queueTriggerIdempotency(kv, conversationId, key, fireId, heldEntry.id, now);
+        } catch (e) {
+          if (errCode(e) === "admission_revoked") return withAliases({ ...tagged, reason: "admission_revoked" });
+          throw e;
+        }
+      }
+      // Written under its fixed id: a repeat of this write never holds the event twice. A write that fails leaves the key
+      // pending with `heldAs`, for its recovery to settle once the dead letter is there, or to ask a person.
+      try {
+        // The bot was deleted before this hold landed (one swap decides both, `fenceDeletedBotDeadLetters`): nothing is
+        // held. Its key went with the bot, or is dropped here if this firing queued it after the deletion removed it.
+        if ((await ensureDeadLetter(kv, heldEntry, { fenceIfFull: !!key, now })) === "bot_deleted") {
+          if (key) await kv.delete?.(K.botIdem(conversationId))?.catch(() => undefined);
+          return withAliases({ ...tagged, reason: "bot_deleted" });
+        }
+      } catch (e) {
+        // A person decided this key while the write was delayed, fencing the dead letter: nothing is held, and the key is
+        // no longer this firing's to settle (a repeat may own it now).
+        if (errCode(e) === "admission_revoked") return withAliases({ ...tagged, reason: "admission_revoked" });
+        // No safe room: refused before the key is settled. Its id was fenced in the same swap, so it can never land
+        // later, and the key goes back for the caller to retry once room is made. Reported retryable only once the key is
+        // confirmed given back: a key still pending would answer the retry as a duplicate of a firing that never ran.
+        if (errCode(e) === "dead_letters_full") {
+          if (key) {
+            let releaseError: unknown;
+            const released = await releaseTriggerIdempotency(kv, conversationId, key, now, fireId, { heldAs: heldEntry.id }).catch((err) => ((releaseError = err), false));
+            if (!released) {
+              throw Object.assign(new Error(`This firing was rate limited and the dead letters are full, so nothing was held or run (dead letter ${heldEntry.id} is fenced and can never land), but its idempotency key could not be given back${releaseError ? `: ${errMessage(releaseError)}` : " (a recovery or another firing holds it now)"}. Do not retry until the key is recovered in Bot Studio (recover_key).`), {
+                code: "hold_release_unconfirmed",
+                detail: { reason: "hold_release_unconfirmed", conversation: conversationId, deadLetterId: heldEntry.id, idempotencyKey: key, fenced: true, retryable: false, recoveryRequired: true },
+              });
+            }
+          }
+          return withAliases({ ...limited, reason: "dead_letters_full" });
+        }
+        throw unconfirmed(e, "hold");
+      }
+      // Held as a dead letter: a repeat of the key gets this answer instead of holding the event twice. Only while the key
+      // is still this firing's, pending with this dead letter (a recovery may have settled it to the same answer since).
+      if (key) await recordTriggerIdempotency(kv, conversationId, key, Date.now(), heldOut, { fireId, heldAs: heldEntry.id }).catch((e) => { throw unconfirmed(e, "settle"); });
+      return heldOut;
+    }
+  }
+  // One firing, counted once on the trigger however often its count is retried or recovered.
+  const firing: ClaimTriggerAccount | undefined = trigger && !dryRun ? { id: trigger.id, fireId, firedAt: now } : undefined;
+  // Everything written about this firing (its count, dead letter, ledger, idempotency record) is written by `finish`,
+  // before the run's claim is settled, however the turn ended (`AskInternal.followUp`). A `finish` that fails seals the
+  // claim with what it left undone, so no new run starts (and repeats the run's effects) before a person checks it.
+  const finish = async (outcome: AskOutcome | undefined, failure: unknown) => {
+    const run = outcome?.turn.run;
+    const status: RunStatus = run?.status ?? "error";
+    // Its key was recovered as orphaned before the run started: nothing ran, and the key is no longer this firing's to
+    // settle (a repeat of the event may hold it now). Nothing is counted, kept or recorded.
+    if (errCode(failure) === "admission_revoked") return withAliases({ ...tagged, reason: "admission_revoked" });
+    const held = errCode(failure) === "conflict" ? await kv.get<BotClaim>(K.lock(conversationId)).catch(() => undefined) : undefined;
+    // Refused because the run holding the bot is this same event (its claim names the key), or that run's recovery has
+    // since settled the key: a duplicate. Nothing is counted or kept as a dead letter (a retry of one would repeat the
+    // held run's actions), and the key is left for the held run's own record or recovery to settle.
+    if (key && !run && errCode(failure) === "conflict") {
+      const settled = (await getTriggerIdempotency(kv, conversationId, key, Date.now()).catch(() => undefined))?.result;
+      if (settled || claimIdempotencyKeys(held).has(key)) return duplicate(settled);
+    }
+    // A firing that never reached a run (refused before its claim) is counted here, under a free claim only. A run that
+    // returned counted it with its health; a turn that threw still holds its claim, which names the firing
+    // (`BotClaim.trigger`) for the claim's recovery to count with how the run really ended.
+    if (firing && !run && !keptClaimOf(failure)) {
+      await updateBotRecord(store, conversationId, (c) => (noteTriggerFired(c, firing.id, firing.fireId, status, firing.firedAt) ? undefined : false)).catch(() => undefined);
+    }
+    // What this firing writes is decided first, with the dead letter's id fixed, so a write that fails can be finished
+    // later exactly as meant, once (`FollowUpRepair`), by the claim's recovery.
+    let dead: DeadLetterEntry | undefined;
+    if (!dryRun && (failure || status === "error")) {
+      let error = failure ? errMessage(failure) : run?.error ?? "The bot run failed.";
+      if (held?.sealed) error = `${error} Its last run left the bot held for a check in Bot Studio before it runs again.`;
+      else if (isBotLockExpired(held, Date.now())) error = `${error} An earlier run has held this bot for a long time without recording that it finished; check it in Bot Studio.`;
+      dead = {
+        id: newId("dlq"), status: "pending", conversationId, botTitle: conv.title, ...(trigger ? { triggerId: trigger.id } : {}), source, prompt: selected.renderedPrompt.slice(0, 100_000),
+        error: error.slice(0, 2000), errorClass: errorClassOf(failure, run), failedAt: Date.now(), attempts: 1, ...(run ? { lastRunId: run.id } : {}),
+      };
+    }
+    const text = outcome?.turn.text;
+    const out = withAliases({
+      ...tagged,
+      fired: !!run,
+      ...(run ? { runId: run.id, status: run.status } : {}),
+      ...(text ? { text } : {}),
+      ...(failure || status === "error" ? { reason: "error" } : {}),
+      ...(dead ? { deadLetterId: dead.id } : {}),
+      ...(outcome?.handoffs.length ? { handoffs: outcome.handoffs } : {}),
+      ...(outcome?.healthWarning ? { healthWarning: outcome.healthWarning } : {}),
+    });
+    // The ledger keeps a short answer only: a hundred long ones would not fit one storage value.
+    const { handoffs: _h, ...first } = out;
+    const idempotency = key ? { key, at: now, fireId, result: { ...first, ...(text ? { text: text.slice(0, 2000) } : {}) } } : undefined;
+    try {
+      if (dead) {
+        await ensureDeadLetter(kv, dead);
+        if (outcome?.ledger) await appendBotRunLedger(kv, { ...outcome.ledger, deadLetterId: dead.id }).catch(() => undefined);
+      }
+      if (idempotency) await recordTriggerIdempotency(kv, conversationId, idempotency.key, Date.now(), idempotency.result, { firstAt: idempotency.at, fireId });
+    } catch (e) {
+      throw withRepair(e, { ...(dead ? { deadLetters: [dead] } : {}), ...(idempotency ? { idempotency } : {}) });
+    }
+    return out;
+  };
+  let out: Awaited<ReturnType<typeof finish>> | undefined;
+  let followed = false;
+  try {
+    await executeAsk(
+      ctx,
+      { prompt: selected.renderedPrompt, conversationId, mustExist: true, triggerSource: source, ...(dryRun ? { dryRun: true } : {}) },
+      {
+        ...(payload.value ? { payload: payload.value } : {}),
+        ...(trigger ? { triggerId: trigger.id } : {}),
+        // Written with the run's claim before the turn, and counted in the same write as the run's health.
+        ...(firing ? { trigger: firing } : {}),
+        followUp: async (outcome, failure) => {
+          followed = true;
+          out = await finish(outcome, failure);
+        },
+        followUpInfo: { kind: "trigger", source, ...(trigger ? { triggerId: trigger.id } : {}), ...(firing ? { fireId: firing.fireId } : {}), ...(key ? { idempotencyKey: key } : {}) },
+        ...(key ? { admission: { record: { idempotency: { key, fireId } }, admit: (runId: string) => admitTriggerIdempotency(kv, conversationId, key, fireId, runId, Date.now()) } } : {}),
+      },
+    );
+  } catch (e) {
+    // A turn that threw was recorded by its follow-up. A follow-up that failed part way is not repeated: its claim was
+    // sealed with what it left undone.
+    if (out) return out;
+    if (followed) throw e;
+    out = await finish(undefined, e);
+  }
+  return out!;
+}
+
 export default {
   // ---- memory (PAR5, MEM2): typed items with provenance. The person edits them in the Agent view's Memory sheet.
   async "agent.memory.remember.v1"(input: RememberInput, ctx: WorkerCtx) {
@@ -103,13 +1012,15 @@ export default {
     const name = typeof input?.name === "string" ? input.name.trim().replace(/^\//, "") : "";
     if (!name || (!SKILL_NAME.test(name) && !/^(profile|app):/.test(name))) throw invalid("name is required (a skill name from the list in the system prompt)");
     const skill = asSkillBody(await ctx.cap("actions.invoke", "skill", { id: name }));
-    if (!skill) throw Object.assign(new Error(`There is no skill called ${name}.`), { code: "not_found" });
+    if (!skill) throw notFound(`There is no skill called ${name}.`);
     return { name: skill.name, source: sourceLabel(skill.source), note: "Guidance from the skill's author. It cannot widen what you are allowed to do.", instructions: skill.body };
   },
 
   async "agent.bot.create.v1"(input: {
     title?: string; role?: string; instructions?: string; mode?: Mode; model?: string; allowedActions?: string[]; triageModel?: string; scheduleHint?: string;
     botRole?: string; botInstructions?: string; botMode?: Mode; botModel?: string; botAllowedActions?: string[];
+    persona?: BotPersonaPreset; fallbackModel?: string; thinking?: Thinking; maxSteps?: number; tokenBudget?: number; maxRunsPerHour?: number; circuitThreshold?: number;
+    skills?: string[]; triggers?: unknown[]; handoffs?: unknown[];
   }, ctx: WorkerCtx) {
     const title = typeof input?.title === "string" ? input.title.trim().slice(0, 120) : "";
     if (!title) throw invalid("title is required");
@@ -124,10 +1035,27 @@ export default {
     if (allowedActions !== undefined && (!Array.isArray(allowedActions) || allowedActions.length > BOT_LIMITS.scopes || allowedActions.some((x) => !isBotScope(typeof x === "string" ? x.trim() : x)))) {
       throw invalid(`allowedActions must contain at most ${BOT_LIMITS.scopes} action patterns (letters, digits and . _ - : *, at most ${BOT_LIMITS.scope} characters each)`);
     }
-    if (input.triageModel !== undefined && (typeof input.triageModel !== "string" || input.triageModel.length > 200)) throw invalid("triageModel must be at most 200 characters");
-    if (input.scheduleHint !== undefined && (typeof input.scheduleHint !== "string" || input.scheduleHint.length > 2000)) throw invalid("scheduleHint must be at most 2000 characters");
+    if (input.triageModel !== undefined && (typeof input.triageModel !== "string" || input.triageModel.length > BOT_LIMITS.model)) throw invalid(`triageModel must be at most ${BOT_LIMITS.model} characters`);
+    if (input.scheduleHint !== undefined && (typeof input.scheduleHint !== "string" || input.scheduleHint.length > BOT_LIMITS.scheduleHint)) throw invalid(`scheduleHint must be at most ${BOT_LIMITS.scheduleHint} characters`);
+    if (input.persona !== undefined && !isBotPersona(input.persona)) throw invalid("persona must be concise, thorough, friendly, skeptical or custom");
+    if (input.fallbackModel !== undefined && (typeof input.fallbackModel !== "string" || input.fallbackModel.length > BOT_LIMITS.model)) throw invalid(`fallbackModel must be at most ${BOT_LIMITS.model} characters`);
+    if (input.thinking !== undefined && !THINKING_LEVELS.includes(input.thinking)) throw invalid("thinking must be off, on or hard");
+    const bounds: Partial<Record<"botMaxSteps" | "botTokenBudget" | "botMaxRunsPerHour" | "botCircuitThreshold", number>> = {};
+    for (const [field, kind, v] of [["botMaxSteps", "maxSteps", input.maxSteps], ["botTokenBudget", "tokenBudget", input.tokenBudget], ["botMaxRunsPerHour", "maxRunsPerHour", input.maxRunsPerHour], ["botCircuitThreshold", "circuitThreshold", input.circuitThreshold]] as const) {
+      if (v === undefined) continue;
+      const checked = checkBotBound(kind, v);
+      if (!checked.ok) throw invalid(checked.error);
+      bounds[field] = checked.value;
+    }
+    const skills = input.skills === undefined ? undefined : parseBotSkills(input.skills);
+    if (skills && !skills.ok) throw invalid(skills.error);
+    const triggers = input.triggers === undefined ? undefined : parseBotTriggers(input.triggers, newId);
+    if (triggers && !triggers.ok) throw invalid(triggers.error);
+    const handoffs = input.handoffs === undefined ? undefined : parseBotHandoffs(input.handoffs, newId);
+    if (handoffs && !handoffs.ok) throw invalid(handoffs.error);
     const platform = createWorkerPlatform(ctx);
     const now = Date.now();
+    const fallbackModel = trimmed(input.fallbackModel, BOT_LIMITS.model);
     const conversation: Conversation = {
       id: `bot_${globalThis.crypto.randomUUID()}`,
       title,
@@ -140,97 +1068,475 @@ export default {
       ...(typeof role === "string" && role.trim() ? { botRole: role.trim() } : {}),
       ...(typeof instructions === "string" && instructions.trim() ? { botInstructions: instructions.trim().slice(0, BOT_LIMITS.instructions) } : {}),
       ...(mode ? { botMode: mode } : {}),
-      ...(typeof model === "string" && model.trim() ? { botModel: model.trim().slice(0, 200) } : {}),
+      ...(typeof model === "string" && model.trim() ? { botModel: model.trim().slice(0, BOT_LIMITS.model) } : {}),
       ...(typeof input.triageModel === "string" && input.triageModel.trim() ? { botTriageModel: input.triageModel.trim() } : {}),
       ...(typeof input.scheduleHint === "string" && input.scheduleHint.trim() ? { botScheduleHint: input.scheduleHint.trim() } : {}),
       ...(allowedActions?.length ? { botAllowedActions: [...new Set(allowedActions.map((x) => x.trim()))] } : {}),
+      ...(input.persona ? { botPersona: input.persona } : {}),
+      ...(fallbackModel ? { botFallbackModel: fallbackModel } : {}),
+      ...(input.thinking ? { botThinking: input.thinking } : {}),
+      ...bounds,
+      ...(skills?.ok && skills.value.length ? { botSkills: skills.value } : {}),
+      ...(triggers?.ok && triggers.value.length ? { botTriggers: triggers.value } : {}),
+      ...(handoffs?.ok && handoffs.value.length ? { botHandoffs: handoffs.value } : {}),
     };
-    await new AgentStore(platform.store).saveConversation(conversation);
-    return { conversationId: conversation.id, title, bot: true, conversation: { id: conversation.id, title, bot: true } };
+    // The bot is saved once. An index entry that fails after the save is reported here, not retried as a second save:
+    // the chat was marked before its save, so the next list brings it in (`AgentStore.reconcileIndex`).
+    let indexPending = false;
+    await new AgentStore(platform.store, {
+      onIndexError: (id, e) => {
+        indexPending = true;
+        ctx.log("bot saved; its list entry is pending", id, errMessage(e));
+      },
+    }).saveConversation(conversation);
+    return { conversationId: conversation.id, title, bot: true, conversation: { id: conversation.id, title, bot: true }, ...(indexPending ? { indexPending: true } : {}) };
   },
 
-  async "agent.bot.state.v1"(input: { conversationId?: string; clear?: boolean; value?: string }, ctx: WorkerCtx) {
-    const conversationId = typeof input?.conversationId === "string" ? input.conversationId.trim() : "";
+  /**
+   * A bot's working memory. Without `op` it behaves as it always has: `{ conversationId }` reads the state as JSON text,
+   * `value` (JSON text of an object, at most 4 KB) replaces it, `clear` empties it. With `op` it edits single keys:
+   * `get` (`key` / `keys`), `list` (`prefix`), `set` (`key`, `entryValue`, `kind`, `ttlMs`), `patch` (`entryValue` or
+   * `value`: an object of keys to set, `null` deletes), `delete` (`key` / `keys`), `clear`, and `seen` (`set`, `ids`:
+   * records ids in a seen-set and says which were new). Writes take the bot's claim, so no run saves over them.
+   */
+  async "agent.bot.state.v1"(input: BotStateInput, ctx: WorkerCtx) {
+    const conversationId = (typeof input?.conversationId === "string" ? input.conversationId.trim() : "") || (typeof input?.botId === "string" ? input.botId.trim() : "");
     if (!conversationId) throw invalid("conversationId is required");
     const platform = createWorkerPlatform(ctx);
-    const store = new AgentStore(platform.store);
-    if (!(await store.getConversation(conversationId))?.bot) throw Object.assign(new Error("That bot does not exist."), { code: "not_found" });
-    if (input.clear) {
-      await store.withBotLock(conversationId, () => clearBotState(platform.store, conversationId), true);
-    } else if (input.value !== undefined) {
-      let value: unknown;
-      try { value = JSON.parse(input.value); } catch { throw invalid("value must be a JSON object"); }
-      if (!value || typeof value !== "object" || Array.isArray(value) || new TextEncoder().encode(input.value).byteLength > 4096) throw invalid("value must be a JSON object no larger than 4 KB");
-      await store.withBotLock(conversationId, () => platform.store.set(botStateKey(conversationId), value), true);
+    const kv = platform.store;
+    const store = new AgentStore(kv);
+    if (!(await store.getConversation(conversationId))?.bot) throw notFound("That bot does not exist.");
+    const locked = <T>(fn: () => Promise<T>) => store.withBotLock(conversationId, fn, true);
+    if (input.op === undefined) {
+      if (input.clear) {
+        await locked(() => clearBotState(kv, conversationId));
+      } else if (input.value !== undefined) {
+        let value: unknown;
+        try { value = JSON.parse(input.value); } catch { throw invalid("value must be a JSON object"); }
+        if (!value || typeof value !== "object" || Array.isArray(value) || new TextEncoder().encode(input.value).byteLength > 4096) throw invalid("value must be a JSON object no larger than 4 KB");
+        await locked(async () => {
+          const prior = await readBotMemoryDoc(kv, conversationId);
+          const now = Date.now();
+          const keys: Record<string, BotMemoryEntry> = {};
+          for (const [k, v] of Object.entries(value as Record<string, unknown>)) if (v !== null && v !== undefined) keys[k] = { value: v, updatedAt: now, ...(prior.keys[k]?.kind ? { kind: prior.keys[k]!.kind } : {}) };
+          await writeBotMemoryDoc(kv, conversationId, { v: 2, keys, ...(prior.seen ? { seen: prior.seen } : {}), updatedAt: now });
+          // Older readers (and the loop's prompt) take the legacy key as the object itself.
+          await kv.set(botStateKey(conversationId), value);
+        });
+      }
+      return { conversationId, state: await readBotState(kv, conversationId) ?? "{}" };
     }
-    return { conversationId, state: await readBotState(platform.store, conversationId) ?? "{}" };
+    const op = input.op;
+    if (!BOT_STATE_OPS.includes(op)) throw invalid(`op must be one of ${BOT_STATE_OPS.join(", ")}`);
+    const key = trimmed(input.key, 120);
+    const keys = input.keys === undefined ? undefined : Array.isArray(input.keys) && input.keys.length <= 100 && input.keys.every((k) => typeof k === "string" && k.trim() && k.length <= 120) ? input.keys.map((k) => k.trim()) : undefined;
+    if (input.keys !== undefined && !keys) throw invalid("keys must be a list of at most 100 key names (1 to 120 characters each)");
+    const extra: Record<string, unknown> = {};
+    let doc: BotMemoryDoc;
+    switch (op) {
+      case "get":
+      case "list": {
+        doc = await readBotMemoryDoc(kv, conversationId);
+        if (op === "get" && (key || keys)) {
+          const wanted = keys ?? [key!];
+          extra.entries = Object.fromEntries(wanted.filter((k) => k in doc.keys).map((k) => [k, doc.keys[k]]));
+          if (key && !keys) {
+            extra.key = key;
+            extra.found = key in doc.keys;
+            if (key in doc.keys) extra.entryValue = doc.keys[key]!.value;
+          }
+        }
+        if (op === "list") {
+          const prefix = typeof input.prefix === "string" ? input.prefix : "";
+          extra.keys = Object.entries(doc.keys)
+            .filter(([k]) => k.startsWith(prefix))
+            .map(([k, e]) => ({ key: k, updatedAt: e.updatedAt, ...(e.kind ? { kind: e.kind } : {}), ...(e.ttlMs ? { ttlMs: e.ttlMs } : {}), preview: previewValue(e.value) }));
+          extra.seenSets = Object.entries(doc.seen ?? {}).map(([name, list]) => ({ set: name, count: list.length }));
+        }
+        break;
+      }
+      case "set": {
+        if (!key) throw invalid("key is required to set a memory entry");
+        if (input.entryValue === undefined) throw invalid("entryValue is required (null deletes the key)");
+        if (jsonSize(input.entryValue) > MAX_MEMORY_VALUE_BYTES) throw invalid(`entryValue must be JSON of at most ${MAX_MEMORY_VALUE_BYTES / 1024} KB`);
+        if (input.kind !== undefined && !MEMORY_KINDS.includes(input.kind)) throw invalid(`kind must be one of ${MEMORY_KINDS.join(", ")}`);
+        if (input.ttlMs !== undefined && (typeof input.ttlMs !== "number" || !Number.isInteger(input.ttlMs) || input.ttlMs < 1000 || input.ttlMs > MAX_MEMORY_TTL_MS)) throw invalid("ttlMs must be a whole number of milliseconds from 1000 to 31536000000");
+        doc = await locked(() => setBotMemoryEntry(kv, conversationId, key, input.entryValue, { ...(input.kind ? { kind: input.kind } : {}), ...(input.ttlMs ? { ttlMs: input.ttlMs } : {}) }));
+        extra.key = key;
+        break;
+      }
+      case "patch": {
+        let patch: unknown = input.entryValue;
+        if (patch === undefined && typeof input.value === "string") {
+          try { patch = JSON.parse(input.value); } catch { throw invalid("value must be JSON text of an object"); }
+        }
+        if (!patch || typeof patch !== "object" || Array.isArray(patch)) throw invalid("patch needs entryValue (or value) as an object of keys to set; null deletes a key");
+        if (Object.keys(patch).length > 100 || jsonSize(patch) > MAX_MEMORY_VALUE_BYTES) throw invalid(`a patch sets at most 100 keys in at most ${MAX_MEMORY_VALUE_BYTES / 1024} KB`);
+        doc = await locked(() => patchBotMemoryObject(kv, conversationId, patch as Record<string, unknown>));
+        extra.patched = Object.keys(patch);
+        break;
+      }
+      case "delete": {
+        const wanted = keys ?? (key ? [key] : []);
+        if (!wanted.length) throw invalid("key or keys is required to delete");
+        const deleted: string[] = [];
+        await locked(async () => {
+          for (const k of wanted) if (await deleteBotMemoryEntry(kv, conversationId, k)) deleted.push(k);
+        });
+        extra.deleted = deleted;
+        doc = await readBotMemoryDoc(kv, conversationId);
+        break;
+      }
+      case "clear": {
+        await locked(() => clearBotState(kv, conversationId));
+        doc = await readBotMemoryDoc(kv, conversationId);
+        break;
+      }
+      case "seen": {
+        const setName = trimmed(input.set, 80) ?? "default";
+        if (!Array.isArray(input.ids) || !input.ids.length || input.ids.length > 500 || input.ids.some((x) => typeof x !== "string" || !x.trim() || x.length > 200)) {
+          throw invalid("ids must be a list of 1 to 500 ids (at most 200 characters each)");
+        }
+        const ids = input.ids as string[];
+        const r = input.dryRun === true
+          ? await markBotSeenIds(kv, conversationId, setName, ids, { dryRun: true })
+          : await locked(() => markBotSeenIds(kv, conversationId, setName, ids));
+        Object.assign(extra, { set: setName, ...r, ...(input.dryRun === true ? { dryRun: true } : {}) });
+        doc = await readBotMemoryDoc(kv, conversationId);
+        break;
+      }
+    }
+    if (op !== "get" && op !== "list" && !(op === "seen" && input.dryRun === true)) await syncLegacyBotState(kv, conversationId, doc);
+    return { conversationId, op, ...extra, value: flattenBotMemory(doc), doc, state: await readBotState(kv, conversationId) ?? "{}" };
+  },
+
+  /** Fire one of a bot's triggers (or a webhook / event aimed at it); see `fireBotTrigger`. */
+  async "agent.bot.trigger.v1"(input: BotTriggerInput, ctx: WorkerCtx) {
+    return fireBotTrigger(input, ctx);
+  },
+
+  /**
+   * List, retry, discard or reconcile bot runs that failed for good, and recover a bot's orphaned idempotency keys. A retry
+   * runs the kept prompt on its bot again (an open circuit does not stop it), once: it claims the entry atomically, is
+   * fenced to its run under the bot's claim, and settles the entry only while it still owns it.
+   */
+  async "agent.bot.deadletter.v1"(input: BotDeadLetterInput, ctx: WorkerCtx): Promise<BotDeadLetterOutput> {
+    const op = input?.op ?? "list";
+    if (!["list", "get", "retry", "discard", "reconcile", "keys", "recover_key", "import_legacy"].includes(op)) throw invalid("op must be list, get, retry, discard, reconcile, keys, recover_key or import_legacy");
+    const kv = createWorkerPlatform(ctx).store;
+    // One entry by id, looked up directly (never through the capped list): kept here, or by an older version (`legacy`).
+    if (op === "get") {
+      const id = trimmed(input.id, 200);
+      if (!id) throw invalid("id is required to get a dead letter");
+      const entry = await getDeadLetter(kv, id);
+      if (!entry) throw notFound(`There is no dead letter ${id}.`);
+      return { entries: [entry] };
+    }
+    // Explicit recovery: only on the caller's word that no older version still writes (see `importLegacyDeadLetters`).
+    if (op === "import_legacy") {
+      const legacyImport = await importLegacyDeadLetters(kv, { oldWritersStopped: input.oldWritersStopped === true });
+      return { entries: await listDeadLetters(kv, { limit: 200 }), legacyImport };
+    }
+    if (op === "list") {
+      if (input.status !== undefined && !["pending", "retrying", "resolved", "discarded"].includes(input.status)) throw invalid("status must be pending, retrying, resolved or discarded");
+      return { entries: await listDeadLetters(kv, { conversationId: trimmed(input.conversationId, 200), status: input.status, limit: input.limit }) };
+    }
+    if (op === "keys" || op === "recover_key") {
+      const conversationId = trimmed(input.conversationId, 200);
+      if (!conversationId) throw invalid(`conversationId is required for ${op}`);
+      if (op === "keys") return { entries: [], keys: (await listPendingTriggerIdempotency(kv, conversationId, Date.now())).map(({ result: _r, settledAt: _s, ...k }) => k) };
+      const key = trimmed(input.key, MAX_IDEMPOTENCY_KEY);
+      if (!key) throw invalid("key is required for recover_key");
+      if (input.keyDecision !== undefined && input.keyDecision !== "ran" && input.keyDecision !== "rerun") throw invalid("keyDecision must be ran or rerun");
+      const r = await recoverTriggerIdempotency(kv, conversationId, key, Date.now(), input.keyDecision ? { decision: input.keyDecision } : {});
+      return {
+        entries: [],
+        keyRecovery: { ...r },
+        ...(r.status === "unknown"
+          ? {
+              needsDecision: r.legacy
+                ? "An older version claimed this key without recording which firing took it, so whether its event ran is unknown. Check what it did, then recover the key with keyDecision ran or rerun."
+                : r.deadLetterId
+                  ? `The key's firing was being held as dead letter ${r.deadLetterId}, which is not there. Check whether the event was handled, then recover the key with keyDecision ran or rerun.`
+                  : "The key's run ended without settling it, and what it did is unknown. Check what it did, then recover the key with keyDecision ran or rerun.",
+            }
+          : {}),
+      };
+    }
+    const id = trimmed(input.id, 200);
+    if (!id) throw invalid(`id is required to ${op} a dead letter`);
+    const entry = await getDeadLetter(kv, id);
+    if (!entry) throw notFound(`There is no dead letter ${id}.`);
+    if (op === "discard") {
+      const discarded = await discardDeadLetter(kv, id);
+      return { entries: discarded ? [discarded] : [], discarded: true };
+    }
+    if (op === "reconcile") {
+      if (input.decision !== undefined && !["resolved", "pending", "discarded"].includes(input.decision)) throw invalid("decision must be resolved, pending or discarded");
+      const r = await reconcileDeadLetterRetry(kv, id, Date.now(), input.decision ? { decision: input.decision } : {});
+      if (r.status === "held") throw Object.assign(new Error("That retry may still be starting, or its run still holds the bot. Wait, or recover the bot in Bot Studio first."), { code: "conflict", detail: { reason: "retry_held", deadLetterId: id } });
+      if (!("entry" in r)) throw r.status === "not_found" ? notFound(`There is no dead letter ${id}.`) : invalid("That dead letter is not being retried; there is nothing to reconcile.");
+      return {
+        entries: [r.entry],
+        ...(r.status === "unknown" ? { needsDecision: "The retry's run ended without recording what it did. Check what it did, then reconcile it with a decision: resolved, pending or discarded." } : {}),
+      };
+    }
+    // Claimed atomically: of two retries at once, one runs and the other is refused.
+    const claim = await claimDeadLetterRetry(kv, id, Date.now(), newId);
+    if (!claim.ok) {
+      if (claim.reason === "not_found") throw notFound(`There is no dead letter ${id}.`);
+      if (claim.reason === "retrying") throw Object.assign(new Error("That dead letter is already being retried."), { code: "conflict", detail: { reason: "retry_in_progress", deadLetterId: id } });
+      throw invalid(`That dead letter is ${claim.reason}; there is nothing to retry.`);
+    }
+    const { attemptId } = claim;
+    const attempts = claim.entry.attempts;
+    // The entry is updated before the bot's claim is settled, however the turn ended (`AskInternal.followUp`), and only
+    // while this retry still owns it: a discard or another retry's result stands.
+    const settle = async (outcome: AskOutcome | undefined, failure: unknown) => {
+      const run = outcome?.turn.run;
+      const current = async () => await getDeadLetter(kv, id);
+      // Discarded or recovered before its run started: nothing ran, and the entry is no longer this retry's.
+      if (errCode(failure) === "admission_revoked") {
+        const now = await current();
+        return { entries: now ? [now] : [] };
+      }
+      // Never reached a run (the bot was busy, or a check before the turn refused it): given back untouched.
+      if (!run && !keptClaimOf(failure)) {
+        await releaseDeadLetterRetry(kv, id, attemptId);
+        throw failure;
+      }
+      const unknown = keptClaimOf(failure)?.outcomeUnknown === true || outcome?.turn.botOutcomeUnknown === true;
+      const runInfo = run ? { lastRunId: run.id } : {};
+      const reason = failure ? errMessage(failure) : run?.status === "stopped" ? "The retry was stopped before it finished." : run?.error ?? `The run ended as ${run?.status ?? "failed"}.`;
+      // Resolved only on a run that ended well. A stopped or failed one waits again; one whose outcome is unknown stays
+      // `retrying` for a person to decide (`reconcile`), never retried by itself.
+      const patch: Partial<DeadLetterEntry> = unknown
+        ? { attempts: attempts + 1, ...runInfo, outcomeUnknown: { at: Date.now(), ...(run ? { runId: run.id } : {}), error: reason.slice(0, 2000) } }
+        : !failure && run?.status === "done"
+          ? { status: "resolved", attempts: attempts + 1, ...runInfo }
+          : { status: "pending", attempts: attempts + 1, error: reason.slice(0, 2000), errorClass: errorClassOf(failure, run), failedAt: Date.now(), ...runInfo };
+      let updated: DeadLetterEntry | undefined;
+      try {
+        updated = await settleRetryingDeadLetter(kv, id, patch, attemptId);
+      } catch (e) {
+        // Finished by the claim's recovery while this retry still owns the entry (a later discard or retry stands).
+        throw withRepair(e, { retry: { deadLetterId: id, patch, attemptId } });
+      }
+      return { entries: updated ? [updated] : [], ...(run ? { runId: run.id, status: run.status } : {}) };
+    };
+    let result: Awaited<ReturnType<typeof settle>> | undefined;
+    let followed = false;
+    try {
+      await executeAsk(ctx, { prompt: entry.prompt, conversationId: entry.conversationId, mustExist: true, triggerSource: `deadletter:${entry.id}` }, {
+        manual: true,
+        followUp: async (outcome, failure) => {
+          followed = true;
+          result = await settle(outcome, failure);
+        },
+        followUpInfo: { kind: "dead_letter_retry", source: `deadletter:${entry.id}`, deadLetterId: entry.id },
+        admission: { record: { deadLetterRetry: { deadLetterId: id, attemptId } }, admit: (runId: string) => admitDeadLetterRetry(kv, id, attemptId, runId) },
+      });
+    } catch (e) {
+      // A turn that threw was recorded by its follow-up. A follow-up that failed part way is not repeated: its claim was
+      // sealed with what it left undone.
+      if (result) return result;
+      if (followed) throw e;
+      return settle(undefined, e);
+    }
+    return result!;
+  },
+
+  /**
+   * The Bot Test Bench: run a bot once against a sandbox copy of itself, with a trigger, payload, prompt or one of its
+   * test cases, and report what it would do. Nothing is written: not its chat, health, limits, ledger or memory.
+   */
+  async "agent.bot.test.v1"(input: BotTestInput & { conversationId?: string }, ctx: WorkerCtx): Promise<BotTestOutput> {
+    const botId = trimmed(input?.botId ?? input?.conversationId, 200);
+    if (!botId) throw invalid("botId is required");
+    if (input.triggerId !== undefined && (typeof input.triggerId !== "string" || !input.triggerId || input.triggerId.length > BOT_LIMITS.id)) throw invalid(`triggerId must be a trigger id of at most ${BOT_LIMITS.id} characters`);
+    if (input.kind !== undefined && !isBotTriggerKind(input.kind)) throw invalid("kind must be schedule, event, webhook, heartbeat or mention");
+    if (input.event !== undefined && (typeof input.event !== "string" || input.event.length > 120)) throw invalid("event must be text of at most 120 characters");
+    if (input.prompt !== undefined && (typeof input.prompt !== "string" || input.prompt.length > MAX_PROMPT)) throw invalid("prompt is too long (100,000 characters at most)");
+    if (input.model !== undefined && (typeof input.model !== "string" || input.model.length > BOT_LIMITS.model)) throw invalid(`model must be at most ${BOT_LIMITS.model} characters`);
+    if (input.testCaseId !== undefined && (typeof input.testCaseId !== "string" || !input.testCaseId || input.testCaseId.length > BOT_LIMITS.id)) throw invalid("testCaseId must be a test case id");
+    if (input.stateOverlay !== undefined && (!input.stateOverlay || typeof input.stateOverlay !== "object" || Array.isArray(input.stateOverlay) || jsonSize(input.stateOverlay) > MAX_MEMORY_VALUE_BYTES)) {
+      throw invalid(`stateOverlay must be a JSON object of at most ${MAX_MEMORY_VALUE_BYTES / 1024} KB`);
+    }
+    const payload = parseTriggerPayload(input.payload);
+    if (!payload.ok) throw invalid(payload.error);
+    const platform = createWorkerPlatform(ctx);
+    const conv = await new AgentStore(platform.store).getConversation(botId);
+    if (!conv?.bot) throw notFound("That bot does not exist.", { conversation: botId });
+    if (input.testCaseId && !conv.botTestCases?.some((t) => t.id === input.testCaseId)) throw notFound("That bot has no such test case.", { conversation: botId, testCase: input.testCaseId });
+    const cfg = readSettings(ctx.settings);
+    const model = trimmed(input.model, BOT_LIMITS.model) ?? conv.botTriageModel ?? conv.botModel ?? cfg.model ?? undefined;
+    const { provider, model: modelId } = parseModelKey(model);
+    const contextWindow = await ctx.cap("model", "models", {}).then((m) => windowFor(asModels(m), provider, modelId)).catch(() => undefined);
+    const stepCap = conv.botMaxSteps ? clampInt(conv.botMaxSteps, 1, 200, 100) : Math.min(100, cfg.maxSteps);
+    const fallbackModel = trimmed(conv.botFallbackModel, BOT_LIMITS.model) ?? (cfg.fallbackModel || undefined);
+    const baseOpts: Partial<RunOptions> = {
+      mode: effectiveMode(cfg.mode, undefined, conv),
+      provider,
+      model: modelId,
+      primaryModel: conv.botModel ?? cfg.model ?? undefined,
+      research: cfg.research,
+      maxSteps: stepCap,
+      thinking: conv.botThinking ?? cfg.thinking,
+      contextWindow,
+      tokenBudget: typeof conv.botTokenBudget === "number" ? conv.botTokenBudget : cfg.tokenBudget,
+      autoCompact: cfg.autoCompact,
+      memoryConfig: cfg.memoryConfig,
+      context: { workspace: ctx.context?.workspace, project: ctx.context?.project, org: ctx.context?.org },
+      origin: "worker",
+      ...(fallbackModel ? { fallbackModel } : {}),
+    };
+    // The action has two minutes; the test stops a little before so it can still report what it saw.
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(), BOT_TEST_LIMIT_MS);
+    try {
+      return await runBotSandboxTest(platform, conv, { ...input, botId }, baseOpts, ac.signal);
+    } finally {
+      clearTimeout(timer);
+    }
+  },
+
+  /** A bot's run ledger (newest first) with its health and telemetry, and when its schedule triggers fire next. */
+  async "agent.bot.runs.v1"(input: { botId?: string; conversationId?: string; limit?: number; status?: RunStatus; includeDryRun?: boolean }, ctx: WorkerCtx) {
+    const botId = trimmed(input?.botId ?? input?.conversationId, 200);
+    if (!botId) throw invalid("botId is required");
+    if (input.status !== undefined && !RUN_STATUSES.includes(input.status)) throw invalid(`status must be one of ${RUN_STATUSES.join(", ")}`);
+    if (input.includeDryRun !== undefined && typeof input.includeDryRun !== "boolean") throw invalid("includeDryRun must be true or false");
+    const kv = createWorkerPlatform(ctx).store;
+    const conv = await new AgentStore(kv).getConversation(botId);
+    if (!conv?.bot) throw notFound("That bot does not exist.", { conversation: botId });
+    const [entries, all] = await Promise.all([
+      listBotRunLedger(kv, botId, { limit: clampInt(input.limit, 1, 200, 50), status: input.status, includeDryRun: input.includeDryRun === true }),
+      listBotRunLedger(kv, botId, { limit: 200 }),
+    ]);
+    const now = Date.now();
+    const nextRuns = (conv.botTriggers ?? [])
+      .filter((t) => t.kind === "schedule" && t.enabled && t.scheduleHint)
+      .map((t) => ({ triggerId: t.id, label: t.label, ...(t.timeZone ? { timeZone: t.timeZone } : {}), at: previewScheduleRuns(t.scheduleHint, t.timeZone, now, 3) }));
+    return { conversationId: botId, title: conv.title, entries, health: rollupBotHealth(conv.botHealth, all), ...(nextRuns.length ? { nextRuns } : {}) };
+  },
+
+  /**
+   * Fire a past run of a bot again, as it was: the same trigger and the exact payload it got (kept for its 50 most recent
+   * triggered runs), or the same event or prompt. A fresh idempotency key; the runs-per-hour limit and circuit apply.
+   */
+  async "agent.bot.replay.v1"(input: { botId?: string; conversationId?: string; runId?: string; dryRun?: boolean }, ctx: WorkerCtx) {
+    const botId = trimmed(input?.botId ?? input?.conversationId, 200);
+    if (!botId) throw invalid("botId is required");
+    const runId = trimmed(input.runId, 200);
+    if (!runId) throw invalid("runId is required (a run from the bot's ledger)");
+    if (input.dryRun !== undefined && typeof input.dryRun !== "boolean") throw invalid("dryRun must be true or false");
+    const kv = createWorkerPlatform(ctx).store;
+    const store = new AgentStore(kv);
+    const conv = await store.getConversation(botId);
+    if (!conv?.bot) throw notFound("That bot does not exist.", { conversation: botId });
+    const entry = await findBotRunEntry(kv, botId, runId);
+    if (!entry) throw notFound("That run is not in the bot's ledger.", { conversation: botId, run: runId });
+    const payload = entry.payloadRef ? await readBotRunPayload(kv, entry.runId) : undefined;
+    const triggerExists = !!entry.triggerId && !!conv.botTriggers?.some((t) => t.id === entry.triggerId);
+    const event = entry.source.startsWith("event:") ? entry.source.slice("event:".length) : undefined;
+    const firing: BotTriggerInput = { conversationId: botId, ...(payload ? { payload } : {}), ...(input.dryRun ? { dryRun: true } : {}), idempotencyKey: `replay:${runId}:${Date.now()}` };
+    if (triggerExists) firing.triggerId = entry.triggerId;
+    else if (event) firing.event = event;
+    if (!triggerExists) {
+      const prompt = (await store.getRun(entry.runId).catch(() => undefined))?.prompt?.trim();
+      if (!prompt && !event) throw invalid("That run's trigger and prompt are no longer kept, so it cannot be replayed.");
+      if (prompt) firing.prompt = prompt.slice(0, MAX_PROMPT);
+    }
+    const out = await fireBotTrigger(firing, ctx, { replayOf: runId });
+    return { ...out, replayOf: runId, exact: !entry.payloadRef || payload !== undefined };
+  },
+
+  /** Bots as a portable `mini.bot-pack/v2` pack: settings, triggers, handoffs between them, test cases, optionally memory. */
+  async "agent.bot.export.v1"(input: { botIds?: string[]; includeTests?: boolean; includeState?: boolean }, ctx: WorkerCtx) {
+    if (input?.botIds !== undefined && (!Array.isArray(input.botIds) || input.botIds.length > 50 || input.botIds.some((x) => typeof x !== "string" || !x.trim()))) throw invalid("botIds must be a list of at most 50 bot ids");
+    const kv = createWorkerPlatform(ctx).store;
+    const store = new AgentStore(kv);
+    const ids = input?.botIds?.length ? [...new Set(input.botIds.map((x) => x.trim()))] : (await store.listConversations()).filter((c) => c.bot && !c.archived).map((c) => c.id);
+    const bots = (await Promise.all(ids.map((id) => store.getConversation(id).catch(() => undefined)))).filter((c): c is Conversation => !!c?.bot);
+    if (input?.botIds?.length && bots.length !== ids.length) throw notFound("Some of those bots do not exist.", { missing: ids.filter((id) => !bots.some((b) => b.id === id)) });
+    let states: Record<string, Record<string, unknown>> | undefined;
+    if (input?.includeState === true) {
+      states = {};
+      for (const b of bots) {
+        const doc = await readBotMemoryDoc(kv, b.id);
+        const flat = Object.fromEntries(Object.entries(doc.keys).map(([k, e]) => [k, e.value]));
+        if (Object.keys(flat).length && jsonSize(flat) <= MAX_LEGACY_STATE_BYTES) states[b.id] = flat;
+      }
+    }
+    const pack = exportBotPack(bots, { ...(states ? { states } : {}), includeTests: input?.includeTests !== false });
+    return { pack, count: pack.bots.length };
+  },
+
+  /**
+   * Import a `.bot.json` pack (`mini.bot-pack/v2`, or a Builder v1 pack or bot). Bots matching an existing one by title
+   * update it; others are made. With `dryRun` it only returns the plan: what it would make or change and the action
+   * scopes each bot would gain. Nothing is imported when any bot is invalid.
+   */
+  async "agent.bot.import.v1"(input: { pack?: unknown; dryRun?: boolean }, ctx: WorkerCtx) {
+    if (input?.pack === undefined || input.pack === null) throw invalid("pack is required (a .bot.json object or its JSON text)");
+    if (jsonSize(input.pack) > MAX_PACK_BYTES) throw invalid(`pack must be at most ${MAX_PACK_BYTES / 1024} KB`);
+    if (input.dryRun !== undefined && typeof input.dryRun !== "boolean") throw invalid("dryRun must be true or false");
+    const kv = createWorkerPlatform(ctx).store;
+    const store = new AgentStore(kv);
+    const summaries = (await store.listConversations()).filter((c) => c.bot);
+    const existing = (await Promise.all(summaries.map((c) => store.getConversation(c.id).catch(() => undefined)))).filter((c): c is Conversation => !!c?.bot);
+    const result = importBotPack(input.pack, { existing, newId: (prefix) => (prefix === "bot" ? `bot_${globalThis.crypto.randomUUID()}` : newId(prefix)) });
+    const dryRun = input.dryRun === true;
+    if (!result.ok) return { ok: false, dryRun, errors: result.errors };
+    const starterStateKeys = Object.fromEntries(Object.entries(result.starterStates).map(([id, st]) => [id, Object.keys(st)]));
+    if (dryRun) return { ok: true, dryRun: true, plan: result.plan, warnings: result.warnings, starterStateKeys };
+    for (const [i, conv] of result.conversations.entries()) {
+      const entry = result.plan[i]!;
+      if (entry.action === "create") await store.saveConversation(conv);
+      else {
+        await updateBotRecord(store, conv.id, (c) => {
+          const target = c as unknown as Record<string, unknown>;
+          const source = conv as unknown as Record<string, unknown>;
+          for (const k of BOT_PACK_FIELDS) {
+            if (source[k] === undefined) delete target[k];
+            else target[k] = source[k];
+          }
+          c.title = conv.title;
+          c.updatedAt = Date.now();
+        });
+      }
+    }
+    const seeded: string[] = [];
+    for (const [botId, state] of Object.entries(result.starterStates)) {
+      // Starter memory only goes into a bot that has none: an import never overwrites what a bot learned.
+      const doc = await readBotMemoryDoc(kv, botId);
+      if (Object.keys(doc.keys).length) continue;
+      await store.withBotLock(botId, async () => {
+        const next = await patchBotMemoryObject(kv, botId, state);
+        await syncLegacyBotState(kv, botId, next);
+      }, true).then(() => seeded.push(botId), () => undefined);
+    }
+    return { ok: true, dryRun: false, plan: result.plan, warnings: result.warnings, starterStateKeys, imported: result.conversations.length, seeded };
+  },
+
+  /** Copy a chat, up to an item, into a new one. The source is left as it is. */
+  async "agent.chat.fork.v1"(input: ChatForkInput, ctx: WorkerCtx): Promise<ChatForkOutput> {
+    const conversationId = trimmed(input?.conversationId, 200);
+    if (!conversationId) throw invalid("conversationId is required");
+    if (input.itemId !== undefined && (typeof input.itemId !== "string" || !input.itemId || input.itemId.length > 200)) throw invalid("itemId must be an item id of the chat");
+    if (input.title !== undefined && (typeof input.title !== "string" || input.title.length > 120)) throw invalid("title must be at most 120 characters");
+    const store = new AgentStore(createWorkerPlatform(ctx).store);
+    const r = await forkConversation(store, conversationId, { itemId: input.itemId, title: input.title, newId });
+    if (!r.ok) {
+      if (r.reason === "not_found") throw notFound("That chat does not exist.", { conversation: conversationId });
+      if (r.reason === "item_not_found") throw notFound("That chat has no such item.", { conversation: conversationId, item: input.itemId });
+      throw invalid(r.reason === "compacted" ? "That part of the chat was summarized when its context filled up; fork from a later message." : `The chat cannot be forked (${r.reason}).`);
+    }
+    return { conversationId: r.conversation.id, title: r.conversation.title, forkOf: r.forkOf, items: r.conversation.items.length };
   },
 
   async "agent.ask.v1"(input: AskInput, ctx: WorkerCtx) {
-    const prompt = typeof input?.prompt === "string" ? input.prompt.trim() : "";
-    if (!prompt) throw invalid("prompt is required");
-    if (prompt.length > 100_000) throw invalid("prompt is too long (100,000 characters at most)");
-    const cfg = readSettings(ctx.settings);
-    const platform = createWorkerPlatform(ctx);
-    let botConversation: Conversation | undefined;
-    if (typeof input.conversationId === "string" && input.conversationId) {
-      const store = new AgentStore(platform.store);
-      const conv = await store.getConversation(input.conversationId);
-      if (conv?.bot) botConversation = conv;
-      if (!conv && input.mustExist === true) throw Object.assign(new Error("That chat no longer exists."), { code: "not_found", detail: { conversation: input.conversationId } });
-      // Two runs in one chat would write over each other: a heartbeat waits for the person's turn to end.
-      if (conv && !conv.bot && (conv.lastStatus === "running" || conv.lastStatus === "waiting") && Date.now() - conv.updatedAt < STALE_RUN_MS) {
-        throw Object.assign(new Error("That chat is busy with another run. Try again when it has finished."), { code: "conflict", detail: { reason: "chat_busy", conversation: conv.id } });
-      }
-    }
-    const bot = !!botConversation;
-    const model = typeof input.model === "string" && input.model
-      ? input.model
-      : botConversation?.botTriageModel ?? botConversation?.botModel ?? cfg.model ?? undefined;
-    const { provider, model: modelId } = parseModelKey(model);
-    // The model's window decides when to compact; a host that cannot say leaves it unknown (no auto-compaction).
-    const contextWindow = await ctx.cap("model", "models", {}).then((m) => windowFor(asModels(m), provider, modelId)).catch(() => undefined);
-    // A headless run can be paused, resumed and stopped from outside: it looks for the request at each step (see HeadlessControl).
-    const ac = new AbortController();
-    let watched = "";
-    const control = new HeadlessControl(
-      async () => {
-        if (!watched) return {};
-        const [stop, ctl] = await Promise.all([platform.store.get(K.stop(watched)), platform.store.get<{ cmd?: string; at?: number }>(K.ctl(watched))]);
-        return { stop, ctl };
-      },
-      () => ac.abort(),
-      { deadline: Date.now() + HEADLESS_PAUSE_LIMIT_MS },
-    );
-    const r = await runTurn(platform, {
-      text: prompt,
-      conversationId: typeof input.conversationId === "string" ? input.conversationId : undefined,
-      mustExist: input.mustExist === true,
-      signal: ac.signal,
-      onRun: (run) => {
-        watched = run.id;
-      },
-      options: {
-        control,
-        memoryConfig: cfg.memoryConfig,
-        context: { workspace: ctx.context?.workspace, project: ctx.context?.project, org: ctx.context?.org },
-        mode: bot
-          ? botConversation?.botMode ? stricterMode(cfg.mode, input.mode ?? botConversation.botMode) : "read"
-          : stricterMode(cfg.mode, input.mode),
-        provider,
-        model: modelId,
-        primaryModel: bot ? botConversation?.botModel ?? cfg.model ?? undefined : undefined,
-        research: cfg.research,
-        maxSteps: clampInt(input.maxSteps, 1, 100, Math.min(100, cfg.maxSteps)),
-        thinking: cfg.thinking,
-        contextWindow,
-        tokenBudget: cfg.tokenBudget,
-        memory: cfg.memory,
-        rememberTasks: cfg.rememberTasks,
-        autoCompact: cfg.autoCompact,
-        origin: "worker",
-      },
-    });
+    const { turn: r, timedOut, handoffs, healthWarning } = await executeAsk(ctx, input);
     if (r.run.status === "error") {
       throw Object.assign(new Error(r.run.error ?? "The agent run failed."), { code: "upstream_error", detail: { runId: r.run.id } });
     }
@@ -240,7 +1546,10 @@ export default {
       conversationId: r.conversation.id,
       status: r.run.status,
       steps: r.run.steps.filter((x) => x.kind === "tool").length,
-      ...(control.timedOut ? { note: "The run was paused longer than a headless run can wait, so it was stopped." } : {}),
+      ...(input.dryRun === true ? { dryRun: true } : {}),
+      ...(handoffs.length ? { handoffs } : {}),
+      ...(healthWarning ? { healthWarning } : {}),
+      ...(timedOut ? { note: "The run was paused longer than a headless run can wait, so it was stopped." } : {}),
     };
   },
 
@@ -248,41 +1557,57 @@ export default {
    * A sub-task for a sub-agent with a clean context (H19). The agent's own loop offers the same thing as its `delegate` tool,
    * with the sub-agent's steps shown under the parent run; this action is for other callers (the CLI, other apps, routines).
    * Every tool call the sub-agent makes goes through the dispatcher under the stricter of the person's mode and `mode`.
+   * With `role` the sub-agent plays that role; with `botId` it runs as that bot (its mode, model, instructions and scopes).
    */
-  async "agent.delegate.v1"(input: { task?: string; model?: string; maxSteps?: number; mode?: string }, ctx: WorkerCtx) {
-    const task = typeof input?.task === "string" ? input.task.trim() : "";
-    if (!task) throw invalid("task is required");
-    if (task.length > 100_000) throw invalid("task is too long (100,000 characters at most)");
-    const cfg = readSettings(ctx.settings);
-    const model = typeof input.model === "string" && input.model ? input.model : cfg.model || undefined;
-    const { provider, model: modelId } = parseModelKey(model);
-    const platform = createWorkerPlatform(ctx);
-    const contextWindow = await ctx.cap("model", "models", {}).then((m) => windowFor(asModels(m), provider, modelId)).catch(() => undefined);
-    const mode = stricterMode(cfg.mode, input.mode);
-    const parentRun = typeof ctx.task === "string" && ctx.task ? ctx.task : "";
-    const r = await runTurn(platform, {
-      text: task,
-      options: {
-        mode,
-        provider,
-        model: modelId,
-        research: false,
-        maxSteps: clampInt(input.maxSteps, 1, 50, 25),
-        thinking: cfg.thinking,
-        contextWindow,
-        tokenBudget: cfg.tokenBudget,
-        memory: false,
-        rememberTasks: false,
-        autoCompact: cfg.autoCompact,
-        context: { workspace: ctx.context?.workspace, project: ctx.context?.project },
-        origin: "worker",
-        parent: { runId: parentRun, stepId: "", guard: new RunGuard(mode) },
-      },
-    });
-    if (r.run.status === "error") {
-      throw Object.assign(new Error(r.run.error ?? "The sub-agent failed."), { code: "upstream_error", detail: { runId: r.run.id } });
+  async "agent.delegate.v1"(input: DelegateInput, ctx: WorkerCtx) {
+    const r = await runDelegate(ctx, input);
+    if (r.status === "error") throw Object.assign(new Error(r.error ?? "The sub-agent failed."), { code: "upstream_error", detail: { runId: r.runId } });
+    const { error: _e, ...out } = r;
+    return out;
+  },
+
+  /**
+   * Two to four scoped sub-tasks at once. They run side by side when every one of them is read-only (the stricter of
+   * the person's mode, `mode`, the task's own mode, its role's and its bot's), one after the other otherwise. A
+   * `tokenBudget` is split evenly between them. One failing sub-task does not stop the others.
+   */
+  async "agent.delegate.parallel.v1"(input: { tasks?: DelegateInput[]; mode?: string; tokenBudget?: number; maxSteps?: number }, ctx: WorkerCtx) {
+    const tasks = Array.isArray(input?.tasks) ? input.tasks : undefined;
+    if (!tasks || tasks.length < 2 || tasks.length > MAX_PARALLEL_DELEGATES) throw invalid(`tasks must be a list of 2 to ${MAX_PARALLEL_DELEGATES} sub-tasks`);
+    if (input.mode !== undefined && !MODES.includes(input.mode as Mode)) throw invalid("mode must be read, ask, or full");
+    if (input.tokenBudget !== undefined) {
+      const checked = checkBotBound("tokenBudget", input.tokenBudget);
+      if (!checked.ok) throw invalid(checked.error);
     }
-    return { report: r.text, runId: r.run.id, status: r.run.status, steps: r.run.steps.filter((x) => x.kind === "tool").length };
+    for (const [i, t] of tasks.entries()) {
+      if (!t || typeof t !== "object" || typeof t.task !== "string" || !t.task.trim()) throw invalid(`tasks[${i}].task is required`);
+      if (t.mode !== undefined && !MODES.includes(t.mode as Mode)) throw invalid(`tasks[${i}].mode must be read, ask, or full`);
+    }
+    const cfg = readSettings(ctx.settings);
+    const store = new AgentStore(createWorkerPlatform(ctx).store);
+    const share = typeof input.tokenBudget === "number" && input.tokenBudget > 0 ? Math.max(1, Math.floor(input.tokenBudget / tasks.length)) : undefined;
+    const specs: DelegateInput[] = tasks.map((t) => ({
+      ...t,
+      mode: input.mode !== undefined ? stricterMode(stricterMode("full", input.mode), t.mode) : t.mode,
+      ...(share !== undefined ? { tokenBudget: Math.min(share, typeof t.tokenBudget === "number" ? t.tokenBudget : share) } : {}),
+      ...(input.maxSteps !== undefined && t.maxSteps === undefined ? { maxSteps: input.maxSteps } : {}),
+    }));
+    // Read-only only when every sub-task is: a bot's or role's own mode counts.
+    const modes = await Promise.all(specs.map(async (t) => {
+      const bot = t.botId ? await store.getConversation(String(t.botId)).catch(() => undefined) : undefined;
+      return stricterMode(effectiveMode(cfg.mode, t.mode, bot?.bot ? bot : undefined), resolveRole(typeof t.role === "string" ? t.role : undefined)?.mode);
+    }));
+    const parallel = modes.every((m) => m === "read");
+    const one = (t: DelegateInput) => runDelegate(ctx, t).catch((e): DelegateResult => ({ report: "", runId: "", status: "error", steps: 0, error: errMessage(e) }));
+    const results: DelegateResult[] = [];
+    if (parallel) results.push(...(await Promise.all(specs.map(one))));
+    else for (const t of specs) results.push(await one(t));
+    return {
+      parallel,
+      ok: results.filter((r) => r.status !== "error").length,
+      results: results.map((r, index) => ({ index, task: specs[index]!.task!.trim().slice(0, 200), ...r })),
+      ...(share !== undefined ? { tokenBudgetPerTask: share } : {}),
+    };
   },
 
   /** Stop a run from another app (the Browser's Stop, the CLI). A run in a view ends within ~2 s; a headless run ends at its next step. */
@@ -297,17 +1622,49 @@ export default {
   /**
    * Pause (or resume) a run from another app (the Browser's Pause, the CLI, a headless caller). The run holds at its next
    * step: `paused: true` is only reported once it has, until then it is `pausing`. A headless run can wait paused for a few
-   * minutes at most (its action has a time limit); after that it stops.
+   * minutes at most (its action has a time limit); after that it stops. Steering messages still waiting are kept.
    */
   async "agent.run.pause.v1"(input: { task?: string; resume?: boolean }, ctx: WorkerCtx) {
     const found = await findRun(ctx, input?.task);
     if ("result" in found) return { paused: false, ...found.result, requested: false };
     const run = found.run;
     const resume = input?.resume === true;
-    await ctx.cap("storage.kv", "set", { key: K.ctl(run.id), value: { cmd: resume ? "resume" : "pause", at: Date.now() } });
+    const cmd: RemoteCommand = { cmd: resume ? "resume" : "pause", at: Date.now() };
+    await updateKv<RemoteCommand>(createWorkerPlatform(ctx).store, K.ctl(run.id), (cur) => {
+      const steers = remoteSteers(cur);
+      return steers.length ? { ...cmd, steers } : cmd;
+    });
     return resume
       ? { requested: true, paused: false, runId: run.id }
       : { requested: true, paused: run.paused === true, pausing: run.paused !== true, runId: run.id, headless: run.origin === "worker", ...(run.origin === "worker" ? { note: "A headless run can stay paused for a few minutes at most, then it stops." } : {}) };
+  },
+
+  /**
+   * Steer a running task with a new message (the CLI, another app). A headless run takes it at its next step, as if the
+   * person had typed it in the composer; a pause or steer still waiting is kept. `id` makes a retried call deliver once.
+   */
+  async "agent.run.steer.v1"(input: { task?: string; text?: string; id?: string }, ctx: WorkerCtx) {
+    const task = trimmed(input?.task, 200);
+    if (!task) throw invalid("task is required (the run to steer)");
+    const text = typeof input.text === "string" ? input.text.trim() : "";
+    if (!text) throw invalid("text is required");
+    if (text.length > MAX_STEER) throw invalid(`text is too long (${MAX_STEER.toLocaleString("en-US")} characters at most)`);
+    if (input.id !== undefined && (typeof input.id !== "string" || !/^[A-Za-z0-9._:-]{1,100}$/.test(input.id))) throw invalid("id must be letters, digits and . _ : - (at most 100)");
+    const found = await findRun(ctx, task);
+    if ("result" in found) {
+      const { cancelled: _c, ...rest } = found.result;
+      return { steered: false, ...rest };
+    }
+    const run = found.run;
+    const id = input.id ?? newId("steer");
+    await writeSteer(createWorkerPlatform(ctx).store, run.id, { id, text, at: Date.now() });
+    return {
+      steered: true,
+      runId: run.id,
+      id,
+      headless: run.origin === "worker",
+      ...(run.origin === "worker" ? { note: "The run takes the message at its next step." } : { note: "This run is open in a view; the view takes the message at its next step." }),
+    };
   },
 
   /** One run: its status and the plain text of its answer (CR V1: Voice speaks it). */
@@ -315,7 +1672,7 @@ export default {
     const store = new AgentStore(createWorkerPlatform(ctx).store);
     const id = typeof input?.task === "string" ? input.task : "";
     const run = id ? await store.getRun(id) : undefined;
-    if (!run) throw Object.assign(new Error(`There is no run ${id || "(none given)"}.`), { code: "not_found" });
+    if (!run) throw notFound(`There is no run ${id || "(none given)"}.`);
     const text = run.segments.filter((s): s is { type: "text"; text: string } => s.type === "text").map((s) => s.text).join("\n\n").trim();
     return {
       runId: run.id,
@@ -345,8 +1702,43 @@ export default {
     return needsYouWidget(runs, input);
   },
 
+  /** The Bot fleet widget: every bot, archived ones last, those that need attention first. */
+  async "agent.widget.bots.v1"(input: { limit?: number }, ctx: WorkerCtx) {
+    return botsWidget(await readBotRuntime(createWorkerPlatform(ctx).store, { includeDisabled: true }), input);
+  },
+
   async "agent.conversations.list.v1"(input: { limit?: number }, ctx: WorkerCtx) {
     const store = new AgentStore(createWorkerPlatform(ctx).store);
     return { conversations: (await store.listConversations()).slice(0, clampInt(input?.limit, 1, 200, 50)) };
   },
+
+  /**
+   * Full-text search of chats for other apps (the shell's palette): every word of `q` (or `query`) in the title or the
+   * messages. Title hits first, then newest first. `results` is the same list, for readers that expect that name.
+   */
+  async "agent.conversations.search.v1"(input: { q?: string; query?: string; limit?: number; includeBots?: boolean }, ctx: WorkerCtx) {
+    const q = searchQuery(input);
+    if (input?.includeBots !== undefined && typeof input.includeBots !== "boolean") throw invalid("includeBots must be true or false");
+    const store = new AgentStore(createWorkerPlatform(ctx).store);
+    const conversations = q ? await store.fullTextSearch(q, { limit: clampInt(input?.limit, 1, MAX_SEARCH_LIMIT, DEFAULT_SEARCH_LIMIT), includeBots: input?.includeBots !== false }) : [];
+    return { conversations, results: conversations };
+  },
+
+  /** The workspace's bots with their health: circuit, failures in a row, open dead letters, triggers. Most recently updated first. */
+  async "agent.bots.list.v1"(input: { q?: string; query?: string; limit?: number; includeDisabled?: boolean }, ctx: WorkerCtx) {
+    const words = searchWords(searchQuery(input));
+    if (input?.includeDisabled !== undefined && typeof input.includeDisabled !== "boolean") throw invalid("includeDisabled must be true or false");
+    const bots = await readBotRuntime(createWorkerPlatform(ctx).store, { includeDisabled: input?.includeDisabled === true });
+    const matching = words.length ? bots.filter((b) => words.every((w) => `${b.title}\n${b.role}`.toLowerCase().includes(w))) : bots;
+    return { bots: matching.slice(0, clampInt(input?.limit, 1, 200, 50)) };
+  },
 };
+
+/** The search text of a `q` / `query` input (`q` wins); empty when neither is given. */
+function searchQuery(input: { q?: unknown; query?: unknown } | undefined): string {
+  const raw = input?.q ?? input?.query;
+  if (raw === undefined || raw === null) return "";
+  if (typeof raw !== "string") throw invalid("q must be text");
+  if (raw.length > MAX_QUERY) throw invalid(`q is too long (${MAX_QUERY} characters at most)`);
+  return raw.trim();
+}

@@ -1,0 +1,170 @@
+// Conflict-checked file restore for a checkpoint: put back what a run changed, newest change first, from the full
+// out-of-band copies `snapshots.ts` keeps. Before overwriting anything it reads the file (or note) again and compares
+// it with what the run left behind; a file changed since then is reported as a conflict and left alone unless `force`.
+import { PATH_WRITERS } from "./files";
+import { contentHash, contentOf, isUnsafeSnapshot, loadSnapshotText, snapshotBefore } from "./snapshots";
+import type { AgentPlatform, Conversation, FileSnapshot, RewindConflict, RewindFilesResult, RewindPlanStep, RunContext } from "./types";
+
+export interface RewindFilesOptions {
+  /** Plan and check only: no mutating action is invoked. */
+  dryRun?: boolean;
+  /** Overwrite files that changed since the run. */
+  force?: boolean;
+  /** Only these paths (or note ids / `notes/<id>`). */
+  paths?: string[];
+  /** The task id the host invocations go under (default `rewind:<checkpointId>`). */
+  task?: string;
+}
+
+const appPrefix = (action: string) => action.split(".").slice(0, -2).join(".");
+const fileKey = (f: FileSnapshot) => `${f.app}\u0000${f.id ?? ""}\u0000${f.path ?? ""}`;
+const label = (f: FileSnapshot) => f.path ?? (f.id ? `notes/${f.id}` : f.title ?? "file");
+const errorCode = (e: unknown): string | undefined => {
+  const o = e as { code?: unknown; error?: { code?: unknown } } | undefined;
+  return typeof o?.code === "string" ? o.code : typeof o?.error?.code === "string" ? o.error.code : undefined;
+};
+const errMessage = (e: unknown): string => {
+  if (typeof e === "string") return e;
+  const o = e as { message?: string; error?: { message?: string } } | undefined;
+  return o?.error?.message ?? o?.message ?? String(e);
+};
+
+interface FileGroup {
+  /** The first snapshot of the file in the checkpoint: what was there before the run. */
+  first: FileSnapshot;
+  /** The last one: what the run left behind. */
+  last: FileSnapshot;
+}
+
+/** One group per file, newest change first. */
+function groupFiles(files: readonly FileSnapshot[]): FileGroup[] {
+  const groups = new Map<string, FileGroup>();
+  for (const f of [...files].sort((a, b) => a.at - b.at)) {
+    if (!f.id && !f.path) continue;
+    const g = groups.get(fileKey(f));
+    if (g) g.last = f;
+    else groups.set(fileKey(f), { first: f, last: f });
+  }
+  return [...groups.values()].sort((a, b) => b.last.at - a.last.at);
+}
+
+/** What the run left behind, as a hash; undefined when the snapshot does not tell. */
+async function expectedAfterHash(p: Pick<AgentPlatform, "store">, f: FileSnapshot): Promise<string | undefined> {
+  if (f.afterSha256) return f.afterSha256;
+  const full = await loadSnapshotText(p.store, f.afterRef);
+  if (full !== undefined) return contentHash(full);
+  return typeof f.afterContent === "string" ? contentHash(f.afterContent) : undefined;
+}
+
+type Current = { state: "text"; text: string } | { state: "missing" } | { state: "unknown" };
+
+/** The file or note as it is now, read through the app's own read action. */
+async function readCurrent(p: Pick<AgentPlatform, "invoke">, f: FileSnapshot, task: string, ctx: RunContext | undefined, has: (id: string) => boolean): Promise<Current> {
+  const prefix = appPrefix(f.action);
+  const action = f.path ? `${prefix}.read.v1` : `${prefix}.get.v1`;
+  if (!has(action)) return { state: "unknown" };
+  try {
+    const r = await p.invoke(action, f.path ? { path: f.path } : { id: f.id }, task, "read", ctx);
+    if (r.status !== "ok") return r.status === "denied" && errorCode(r.error) === "not_found" ? { state: "missing" } : { state: "unknown" };
+    const text = contentOf(r.output);
+    return text === undefined ? { state: "unknown" } : { state: "text", text };
+  } catch (e) {
+    return errorCode(e) === "not_found" ? { state: "missing" } : { state: "unknown" };
+  }
+}
+
+/**
+ * Restore the files a checkpoint's run changed. Loads each file's full before-content (`contentRef`, else a safe
+ * inline copy), re-reads the file and compares it with the run's after-state; a file modified since the run is a
+ * `RewindConflict` and is skipped unless `force`. With `dryRun` the exact plan and conflicts come back and no
+ * mutating action runs.
+ */
+export async function rewindFiles(
+  p: Pick<AgentPlatform, "invoke" | "store">,
+  conv: Conversation,
+  checkpointId: string,
+  opts: RewindFilesOptions = {},
+): Promise<RewindFilesResult> {
+  const result: RewindFilesResult = { checkpointId, plan: [], restored: 0, deleted: 0, skipped: 0, conflicts: [], errors: [] };
+  const checkpoint = conv.checkpoints?.find((c) => c.id === checkpointId);
+  if (!checkpoint) {
+    result.errors.push("That checkpoint is no longer kept.");
+    return result;
+  }
+  const task = opts.task ?? `rewind:${checkpointId}`;
+  const ctx: RunContext | undefined = conv.projectId ? { workspace: conv.projectWorkspace, project: conv.projectId } : undefined;
+  // The host's catalog, when this platform can list it: steps whose action it lacks are reported, not attempted.
+  const lister = (p as Partial<AgentPlatform>).listTools;
+  const catalog = lister ? new Set((await lister.call(p).catch(() => [])).map((a) => a.id)) : undefined;
+  const has = (id: string) => !catalog || catalog.has(id);
+  const wanted = opts.paths?.length ? new Set(opts.paths) : undefined;
+  const conflict = (step: RewindPlanStep, reason: RewindConflict["reason"], why: string) => {
+    result.conflicts.push({ path: step.path, action: step.action, reason });
+    result.plan.push({ ...step, op: "skip", reason: why });
+    result.skipped++;
+  };
+
+  for (const { first, last } of groupFiles(checkpoint.files)) {
+    const path = label(first);
+    if (wanted && !wanted.has(path) && !(first.path && wanted.has(first.path)) && !(first.id && wanted.has(first.id))) continue;
+    const prefix = appPrefix(first.action);
+    if (!prefix) continue;
+    let step: RewindPlanStep;
+    if (first.existed) {
+      const before = await snapshotBefore(p.store, first);
+      const action = first.path ? (PATH_WRITERS.has(first.action) ? first.action : `${prefix}.write.v1`) : `${prefix}.update.v1`;
+      step = { path, action, op: "restore" };
+      if (before === undefined) {
+        if (isUnsafeSnapshot(first)) conflict(step, "truncated_legacy", "Only a shortened copy was kept; restoring it would lose text.");
+        else {
+          result.plan.push({ ...step, op: "skip", reason: "No copy of the file from before the run was kept." });
+          result.skipped++;
+        }
+        continue;
+      }
+      step.input = first.path ? { path: first.path, content: before } : { id: first.id, text: before };
+    } else {
+      const action = first.deleteAction ?? `${prefix}.delete.v1`;
+      step = { path, action, op: "delete", input: first.id ? { id: first.id } : { path: first.path } };
+    }
+    if (!has(step.action)) {
+      conflict(step, "missing_restore_action", `This host has no ${step.action}.`);
+      continue;
+    }
+    // Has anyone changed it since the run? Compare what is there now with what the run left behind.
+    const current = await readCurrent(p, last, task, ctx, has);
+    if (current.state === "missing" && step.op === "delete") {
+      result.plan.push({ ...step, op: "skip", reason: "Already removed." });
+      result.skipped++;
+      continue;
+    }
+    if (!opts.force) {
+      const expected = await expectedAfterHash(p, last);
+      if (current.state === "unknown" || (current.state === "text" && expected === undefined)) {
+        const reason = "Cannot verify whether the file changed since the run.";
+        result.plan.push({ ...step, op: "skip", reason });
+        result.errors.push(`${path}: ${reason}`);
+        result.skipped++;
+        continue;
+      }
+      const modified = current.state === "missing" || (current.state === "text" && (await contentHash(current.text)) !== expected);
+      if (modified) {
+        conflict(step, "modified_since_run", current.state === "missing" ? "It was removed after the run." : "It was changed after the run.");
+        continue;
+      }
+    }
+    result.plan.push(step);
+    if (opts.dryRun) continue;
+    try {
+      const res = await p.invoke(step.action, step.input, task, undefined, ctx);
+      if (res.status === "ok") {
+        if (step.op === "delete") result.deleted++;
+        else result.restored++;
+      } else if (res.status === "pending") result.errors.push(`${path}: waiting for your OK in Requests.`);
+      else result.errors.push(`${path}: ${res.error?.message ?? "not allowed"}`);
+    } catch (e) {
+      result.errors.push(`${path}: ${errMessage(e)}`);
+    }
+  }
+  return result;
+}

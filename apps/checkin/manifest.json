@@ -140,7 +140,7 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Read tasks from Team board"
+      "reason": "Read tasks, Agent runs, Focus sessions and notes to draft check-ins"
     },
     {
       "id": "shell.views",

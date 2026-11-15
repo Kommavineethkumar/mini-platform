@@ -9,7 +9,10 @@ export const api = {
   search: (query: string) => notes.call("notes.search.v1", { query, limit: 100 }).then((r) => r.notes),
   create: (text: string, pinned = false, expectedWorkspace?: string) => notes.call("notes.create.v1", { text, pinned, expectedWorkspace }),
   update: (id: string, patch: { text?: string; pinned?: boolean }, expectedWorkspace?: string) => notes.call("notes.update.v1", { id, ...patch, expectedWorkspace }).then((r) => r.note),
-  remove: (id: string, expectedWorkspace?: string) => notes.call("notes.delete.v1", { id, expectedWorkspace }).then((r) => r.deleted),
+  /** Moves the note to Trash; `permanent` deletes it for good. */
+  remove: (id: string, expectedWorkspace?: string, permanent = false) => notes.call("notes.delete.v1", { id, expectedWorkspace, ...(permanent ? { permanent: true } : {}) }).then((r) => r.deleted),
+  restore: (id: string, expectedWorkspace?: string) => notes.call("notes.restore.v1", { id, expectedWorkspace }).then((r) => r.note),
+  trash: () => notes.call("notes.trash.list.v1", {}).then((r) => r.notes),
   revisions: (id: string) => notes.call("notes.revisions.list.v1", { id }).then((r) => r.revisions),
   restoreRevision: (id: string, revisionId: string, expectedWorkspace?: string) => notes.call("notes.revisions.restore.v1", { id, revisionId, expectedWorkspace }).then((r) => r.note),
 };

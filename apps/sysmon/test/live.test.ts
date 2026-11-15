@@ -69,6 +69,26 @@ describe("the live feed", () => {
     live.stop();
   });
 
+  it("notifies when disk measurement finishes during an in-flight snapshot", async () => {
+    const f = fakeDeps(snaps());
+    let resolve!: (value: ReturnType<typeof snapshot>) => void;
+    const cap = f.deps.cap;
+    f.deps.cap = async <T>(op: string, args?: unknown): Promise<T> => {
+      if (op !== "snapshot") return cap<T>(op, args);
+      return await new Promise<ReturnType<typeof snapshot>>((r) => { resolve = r; }) as T;
+    };
+    const live = new Live(f.deps);
+    const start = live.start();
+    await settle();
+    const states: boolean[] = [];
+    live.subscribe(() => states.push(live.busy));
+    await live.refreshDisk();
+    expect(states).toEqual([true, false]);
+    resolve(snapshot());
+    await start;
+    live.stop();
+  });
+
   it("asks the host to measure the disk again, then looks", async () => {
     const f = fakeDeps(snaps());
     const live = new Live(f.deps);

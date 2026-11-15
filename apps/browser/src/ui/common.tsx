@@ -26,7 +26,7 @@ export function SiteTile({ url, title, size = 16 }: { url: string; title?: strin
  */
 export function Popup({ onClose, children, x, y, width = 244, label }: { onClose: () => void; children: ComponentChildren; x: number; y: number; width?: number; label: string }) {
   useEffect(() => occlude(label), []);
-  return <Popover x={x} y={y} width={width} onClose={onClose} label={label}>{children}</Popover>;
+  return <Popover x={Math.max(8, Math.min(x, innerWidth - Math.min(width, innerWidth - 16) - 8))} y={y} width={Math.min(width, innerWidth - 16)} onClose={onClose} label={label}>{children}</Popover>;
 }
 
 /** Where to open a popover that hangs from `el`, aligned to its right edge. */

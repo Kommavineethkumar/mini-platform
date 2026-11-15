@@ -1,7 +1,8 @@
 // Bot Studio, the UI side: the blueprints a new bot can start from, the routines ("responsibilities") that keep it busy,
 // the schedules a blueprint or the bot suggests, and when its recovery banner shows. Pure, so it is tested without a DOM.
-import { BOT_LIMITS, isBotScope } from "../core/bot-limits";
-import type { ActionInfo, Conversation, ConversationSummary, Mode } from "../core/types";
+import { BOT_LIMITS, clampBotBound, isBotPersona, isBotScope, parseBotHandoffs, parseBotSkills, parseBotTriggers, type BotBound } from "../core/bot-limits";
+import type { ActionInfo, BotHandoffRule, BotPersonaPreset, BotTrigger, Conversation, ConversationSummary, Mode, Thinking } from "../core/types";
+import type { ClaimReconcile, ReconcileLogEntry } from "../core/store";
 import type { UiState } from "./uiState";
 
 /** What a person sets when making or editing a bot. */
@@ -14,12 +15,38 @@ export interface BotConfig {
   /** A fast model for scheduled check-ins (empty: the bot's model); the run escalates to `model` when something needs attention. */
   triageModel?: string;
   scopes: string[];
+  // ---- v2 (each optional: a config without one leaves the bot's saved value alone)
+  persona?: BotPersonaPreset;
+  /** The model a run of the bot switches to when its own keeps failing (empty: the setting's). */
+  fallbackModel?: string;
+  thinking?: Thinking;
+  maxSteps?: number;
+  /** Tokens one run may use; 0: no limit. */
+  tokenBudget?: number;
+  /** 0: no limit. */
+  maxRunsPerHour?: number;
+  /** Failures in a row before the bot stops running by itself. */
+  circuitThreshold?: number;
+  skills?: string[];
+  triggers?: BotTrigger[];
+  handoffs?: BotHandoffRule[];
 }
 
-type BotFields = Pick<Conversation, "botMode" | "botModel" | "botTriageModel" | "botAllowedActions">;
+/** The parts of a config `botExtras` turns into stored bot fields. */
+export type BotExtrasInput = Partial<Omit<BotConfig, "role" | "instructions">>;
 
-/** The persisted bot fields of a Studio config. `clear` also writes empty values (an edit that removes the model or every scope). */
-export function botExtras(x: Partial<Pick<BotConfig, "mode" | "model" | "triageModel" | "scopes">>, clear = false): BotFields {
+type BotFields = Pick<Conversation, "botMode" | "botModel" | "botTriageModel" | "botAllowedActions" | "botPersona" | "botFallbackModel" | "botThinking" | "botMaxSteps" | "botTokenBudget" | "botMaxRunsPerHour" | "botCircuitThreshold" | "botSkills" | "botTriggers" | "botHandoffs">;
+
+const newPartId = (prefix: string) => `${prefix}_${globalThis.crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
+const BOUNDED: readonly [keyof BotExtrasInput & BotBound, "botMaxSteps" | "botTokenBudget" | "botMaxRunsPerHour" | "botCircuitThreshold"][] = [["maxSteps", "botMaxSteps"], ["tokenBudget", "botTokenBudget"], ["maxRunsPerHour", "botMaxRunsPerHour"], ["circuitThreshold", "botCircuitThreshold"]];
+
+/**
+ * The persisted bot fields of a Studio config. `clear` also writes empty values (an edit that removes the model or every
+ * scope; for a v2 field, one that is in the config but empty or undefined). A v2 field that is not in `x` is left out,
+ * so an older sheet saving only role, mode, model and scopes keeps the rest. Throws when triggers, handoffs or skills
+ * are not what a bot may hold (the same checks the worker makes).
+ */
+export function botExtras(x: BotExtrasInput, clear = false): BotFields {
   const out: BotFields = {};
   if (x.mode === "read" || x.mode === "ask" || x.mode === "full") out.botMode = x.mode;
   if (typeof x.model === "string") {
@@ -34,6 +61,45 @@ export function botExtras(x: Partial<Pick<BotConfig, "mode" | "model" | "triageM
     // The same patterns the worker and the Portal accept (`*`, `mcp:…`), so editing a bot made there keeps all of them.
     const scopes = [...new Set(x.scopes.filter(isBotScope))].slice(0, BOT_LIMITS.scopes);
     if (scopes.length || clear) out.botAllowedActions = scopes;
+  }
+  if ("persona" in x) {
+    if (isBotPersona(x.persona)) out.botPersona = x.persona;
+    else if (clear) out.botPersona = undefined;
+  }
+  if ("fallbackModel" in x) {
+    const m = typeof x.fallbackModel === "string" ? x.fallbackModel.trim().slice(0, BOT_LIMITS.model) : "";
+    if (m || clear) out.botFallbackModel = m || undefined;
+  }
+  if ("thinking" in x) {
+    if (x.thinking === "off" || x.thinking === "on" || x.thinking === "hard") out.botThinking = x.thinking;
+    else if (clear) out.botThinking = undefined;
+  }
+  for (const [from, to] of BOUNDED) {
+    if (!(from in x)) continue;
+    const v = x[from];
+    if (typeof v === "number" && Number.isFinite(v)) out[to] = clampBotBound(from, v, v);
+    else if (clear) out[to] = undefined;
+  }
+  if ("skills" in x) {
+    const r = parseBotSkills(x.skills ?? []);
+    if (!r.ok) throw new Error(r.error);
+    if (r.value.length || clear) out.botSkills = r.value.length ? r.value : undefined;
+  }
+  if ("triggers" in x) {
+    const given = x.triggers ?? [];
+    const r = parseBotTriggers(given, newPartId);
+    if (!r.ok) throw new Error(r.error);
+    // What the engine keeps on a trigger (when it last fired, how often) stays with it through an edit.
+    const list = r.value.map((t): BotTrigger => {
+      const was = given.find((g) => g.id === t.id);
+      return { ...t, ...(was?.lastFiredAt !== undefined ? { lastFiredAt: was.lastFiredAt } : {}), ...(was?.lastStatus ? { lastStatus: was.lastStatus } : {}), ...(was?.fireCount !== undefined ? { fireCount: was.fireCount } : {}) };
+    });
+    if (list.length || clear) out.botTriggers = list.length ? list : undefined;
+  }
+  if ("handoffs" in x) {
+    const r = parseBotHandoffs(x.handoffs ?? [], newPartId);
+    if (!r.ok) throw new Error(r.error);
+    if (r.value.length || clear) out.botHandoffs = r.value.length ? r.value : undefined;
   }
   return out;
 }
@@ -122,6 +188,7 @@ export interface BotBlueprint {
   scopes: string[];
   /** A first responsibility to suggest once the bot exists. */
   checkIn?: { when: string; prompt: string };
+  persona?: BotPersonaPreset;
 }
 
 export const BLUEPRINTS: readonly BotBlueprint[] = [
@@ -161,7 +228,35 @@ export const BLUEPRINTS: readonly BotBlueprint[] = [
   },
 ];
 
-export const blueprintById = (id: string): BotBlueprint => BLUEPRINTS.find((b) => b.id === id) ?? BLUEPRINTS[BLUEPRINTS.length - 1]!;
+/** The blueprints Bot Studio v2 adds. Kept apart from `BLUEPRINTS`, whose five the older sheet lists. */
+export const EXTRA_BLUEPRINTS: readonly BotBlueprint[] = [
+  {
+    id: "reviewer", name: "Code Reviewer", title: "Code Reviewer", icon: "edit", mode: "read", scopes: ["files.*", "editor.*"], persona: "skeptical",
+    blurb: "Reviews changed files for bugs, risks and missing tests.",
+    role: "Code reviewer",
+    instructions: "Review the files that changed since your last review. For each finding, say the file and line, how serious it is, why it matters and how to fix it. Lead with bugs and security problems, then risks, then suggestions. Never change a file. If nothing needs attention, say so in one line.",
+    checkIn: { when: "Weekdays at 16:00", prompt: "Review today's changes." },
+  },
+  {
+    id: "watchdog", name: "PR & Test Watchdog", title: "PR & Test Watchdog", icon: "term", mode: "read", scopes: ["files.*", "terminal.*"], persona: "concise",
+    blurb: "Watches test runs and open changes; reports what broke and where.",
+    role: "Test and change watchdog",
+    instructions: "Check the latest test and build output in the terminal and the files that changed since your last check. Report each new failure with the test or command, the error and the change most likely behind it. Never change a file or run a command that changes anything. Stay quiet when everything passes.",
+    checkIn: { when: "Every 30 minutes", prompt: "Check the tests and what changed." },
+  },
+  {
+    id: "docs", name: "Docs Maintainer", title: "Docs Maintainer", icon: "note", mode: "ask", scopes: ["files.*", "notes.*"], persona: "thorough",
+    blurb: "Keeps docs and notes in step with what changed.",
+    role: "Documentation maintainer",
+    instructions: "Compare the docs and notes with the files that changed since your last pass. List what is out of date, missing or wrong, and propose the exact edit for each. Ask before changing any file or note. Keep the wording and structure the docs already use.",
+    checkIn: { when: "Daily at 18:00", prompt: "Check the docs against today's changes." },
+  },
+];
+
+/** Every blueprint Bot Studio v2 offers: the five, then the new ones, Custom last. */
+export const ALL_BLUEPRINTS: readonly BotBlueprint[] = [...BLUEPRINTS.filter((b) => b.id !== "custom"), ...EXTRA_BLUEPRINTS, ...BLUEPRINTS.filter((b) => b.id === "custom")];
+
+export const blueprintById = (id: string): BotBlueprint => ALL_BLUEPRINTS.find((b) => b.id === id) ?? BLUEPRINTS[BLUEPRINTS.length - 1]!;
 
 /** A bot's saved settings as the Studio edits them. */
 export function configOf(c: Conversation | undefined): BotConfig {
@@ -172,6 +267,16 @@ export function configOf(c: Conversation | undefined): BotConfig {
     model: typeof c?.botModel === "string" ? c.botModel : "",
     triageModel: typeof c?.botTriageModel === "string" ? c.botTriageModel : "",
     scopes: Array.isArray(c?.botAllowedActions) ? c.botAllowedActions.filter((s): s is string => typeof s === "string") : [],
+    ...(c?.botPersona ? { persona: c.botPersona } : {}),
+    ...(typeof c?.botFallbackModel === "string" && c.botFallbackModel ? { fallbackModel: c.botFallbackModel } : {}),
+    ...(c?.botThinking ? { thinking: c.botThinking } : {}),
+    ...(typeof c?.botMaxSteps === "number" ? { maxSteps: c.botMaxSteps } : {}),
+    ...(typeof c?.botTokenBudget === "number" ? { tokenBudget: c.botTokenBudget } : {}),
+    ...(typeof c?.botMaxRunsPerHour === "number" ? { maxRunsPerHour: c.botMaxRunsPerHour } : {}),
+    ...(typeof c?.botCircuitThreshold === "number" ? { circuitThreshold: c.botCircuitThreshold } : {}),
+    ...(c?.botSkills?.length ? { skills: [...c.botSkills] } : {}),
+    ...(c?.botTriggers?.length ? { triggers: c.botTriggers.map((t) => ({ ...t })) } : {}),
+    ...(c?.botHandoffs?.length ? { handoffs: c.botHandoffs.map((r) => ({ ...r })) } : {}),
   };
 }
 
@@ -248,13 +353,48 @@ export function scheduleArgsFromHint(when: string | undefined): ScheduleArgs | u
   return days.join(",") === "1,2,3,4,5" ? { daily: at, weekdays: true } : { daily: at, days };
 }
 
+// ---------------------------------------------------------------- schedules built in Bot Studio
+
+/** A schedule as Bot Studio's form holds it. `at` is a time of day ("08:30", "5 pm"); `days` are 0 (Sunday) to 6. */
+export type ScheduleDraft =
+  | { kind: "every"; n: number; unit: "minutes" | "hours" }
+  | { kind: "daily"; at: string }
+  | { kind: "weekdays"; at: string }
+  | { kind: "days"; at: string; days: number[] };
+
+const DAY_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
+const listWords = (xs: string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
+
+/**
+ * A form's schedule as the words to show and the arguments Recipes takes. Undefined when it is not a schedule: a count
+ * that is not a whole number from 1 (at most 1440 minutes or 168 hours), a time that is not one, or no day picked.
+ * The words read back to the same arguments through `scheduleArgsFromHint`.
+ */
+export function scheduleFromDraft(d: ScheduleDraft): { when: string; args: ScheduleArgs } | undefined {
+  if (d.kind === "every") {
+    const max = d.unit === "hours" ? 168 : 1440;
+    if (!Number.isInteger(d.n) || d.n < 1 || d.n > max) return undefined;
+    if (d.unit === "hours") return { when: d.n === 1 ? "Every hour" : `Every ${d.n} hours`, args: { every: `${d.n}h` } };
+    return { when: d.n === 1 ? "Every minute" : `Every ${d.n} minutes`, args: { every: d.n } };
+  }
+  const at = typeof d.at === "string" ? clockOf(d.at.trim().toLowerCase(), true) : undefined;
+  if (!at) return undefined;
+  if (d.kind === "daily") return { when: `Daily at ${at}`, args: { daily: at } };
+  if (d.kind === "weekdays") return { when: `Weekdays at ${at}`, args: { daily: at, weekdays: true } };
+  const days = [...new Set((Array.isArray(d.days) ? d.days : []).filter((x) => Number.isInteger(x) && x >= 0 && x <= 6))].sort((a, b) => a - b);
+  if (!days.length) return undefined;
+  if (days.length === 7) return { when: `Daily at ${at}`, args: { daily: at } };
+  if (days.join(",") === "1,2,3,4,5") return { when: `Weekdays at ${at}`, args: { daily: at, weekdays: true } };
+  return { when: `${listWords(days.map((x) => DAY_SHORT[x]!))} at ${at}`, args: { daily: at, days } };
+}
+
 /** What a scheduled check-in says to the bot when neither a blueprint nor the bot gave a message. */
 export const DEFAULT_CHECKIN_PROMPT = "Do your scheduled check-in and tell me what needs my attention.";
 
 /** The blueprint a bot was made from, when its role and instructions are still the blueprint's. */
 export function blueprintOf(c: Pick<Conversation, "botRole" | "botInstructions"> | undefined): BotBlueprint | undefined {
   if (!c) return undefined;
-  return BLUEPRINTS.find((b) => b.id !== "custom" && b.role === (c.botRole ?? "").trim() && b.instructions === (c.botInstructions ?? "").trim());
+  return ALL_BLUEPRINTS.find((b) => b.id !== "custom" && b.role === (c.botRole ?? "").trim() && b.instructions === (c.botInstructions ?? "").trim());
 }
 
 /**
@@ -360,7 +500,41 @@ export interface BotStatus {
   locked?: unknown;
   /** A deletion claim: `{deleted: true, id, started?}`. */
   deletion?: { deleted?: boolean; started?: boolean };
+  /** Follow-up writes recovered runs left undone, newest first, and how each was settled (`AgentStore.listBotReconcile`). */
+  reconcileLog?: ReconcileLogEntry[];
   checkedAt: number;
+}
+
+/** Reconcile records the recovery banner lists. */
+export const MAX_SHOWN_RECONCILE = 5;
+
+/**
+ * What a held claim asks the person to settle before it is released (see `AgentStore.recoverBotLock`), followed through
+ * a recovery that was interrupted: whether its holder sealed it, the approval requests it left pending on the host (each
+ * one to confirm by id), and the follow-up writes it left undone (finished on release when `repair` is there, otherwise
+ * settled by hand).
+ */
+export function lockChecks(locked: unknown): { sealed: boolean; requests: string[]; reconcile?: ClaimReconcile } {
+  const obj = (v: unknown) => (v && typeof v === "object" ? (v as { sealed?: unknown; unresolvedRequests?: unknown; reconcile?: unknown; recovering?: unknown }) : undefined);
+  const top = obj(locked);
+  const requests = new Set<string>();
+  let reconcile: ClaimReconcile | undefined;
+  let c = top;
+  for (let depth = 0; depth < 21 && c; depth++, c = obj(c.recovering)) {
+    if (Array.isArray(c.unresolvedRequests)) for (const r of c.unresolvedRequests) if (typeof r === "string" && r) requests.add(r);
+    if (c.reconcile && typeof c.reconcile === "object") reconcile = c.reconcile as ClaimReconcile;
+  }
+  return { sealed: !!top?.sealed, requests: [...requests], ...(reconcile ? { reconcile } : {}) };
+}
+
+/** One line on a follow-up a run left undone: which writes, and what releasing does about them. */
+export function reconcileLine(r: ClaimReconcile): string {
+  const what = r.followUp?.kind === "trigger" ? "its trigger's records" : r.followUp?.kind === "handoff" ? "a handoff's dead letter" : r.followUp?.kind === "dead_letter_retry" ? "a dead letter's retry status" : "its follow-up records";
+  const parts: string[] = [];
+  for (const d of r.repair?.deadLetters ?? []) parts.push(`dead letter ${d.id}`);
+  if (r.repair?.idempotency) parts.push(`event key "${r.repair.idempotency.key}"`);
+  if (r.repair?.retry) parts.push(`retry of ${r.repair.retry.deadLetterId}`);
+  return `${what} weren't saved (${r.error})${parts.length ? `: ${parts.join(", ")}` : ""}`;
 }
 
 /** A lock younger than this may be a settings change or a run starting elsewhere: it is not shown unless something is stuck. */

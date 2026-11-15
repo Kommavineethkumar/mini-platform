@@ -2,6 +2,11 @@
 // routines (workers cannot reach it until the contract lists it; see docs/CHANGE_REQUESTS.md).
 import { mini } from "@mini/sdk";
 import {
+  BOTS_LIST,
+  type BotInfo,
+  botsFromConversations,
+  botsFromList,
+  hostSchedule as planHost,
   FIRE_ACTION,
   KEY,
   PAUSE_AFTER_FAILURES,
@@ -12,7 +17,6 @@ import {
   type RunRecord,
   type SideEffect,
   deviceTzOffset,
-  scheduleArgs,
   defaultCatchUp,
 } from "../core";
 
@@ -60,6 +64,8 @@ export const api = {
     if (r.enabled) delete r.pausedReason;
     const before = await mini.kv.get<Routine>(KEY.routine + r.id).catch(() => undefined);
     const res = await mini.cap<{ schedule: HostSchedule }>("schedule", "set", hostSchedule(r));
+    if (typeof res.schedule?.nextAt === "number") r.nextSlot = res.schedule.nextAt;
+    else delete r.nextSlot;
     try {
       await mini.kv.set(KEY.routine + r.id, r);
     } catch (e) {
@@ -69,8 +75,22 @@ export const api = {
     return res.schedule;
   },
 
+  /**
+   * The Bots that can be triggered: `agent.bots.list.v1`, or, for an Agent that does not have it yet, the chats that are
+   * Bots. Throws when the Agent cannot be reached at all ("Agent not available").
+   */
+  bots: async (): Promise<BotInfo[]> => {
+    try {
+      return botsFromList(await mini.call(BOTS_LIST, { limit: 200 }));
+    } catch {
+      return botsFromConversations(await mini.call("agent.conversations.list.v1", { limit: 200 }));
+    }
+  },
+
   removeRoutine: async (id: string) => {
     await mini.cap("schedule", "remove", { id });
+    await mini.cap("schedule", "remove", { id: `${id}:retry` }).catch(() => {}); // a run held back by Focus
+    await mini.kv.delete(KEY.deferral + id).catch(() => {});
     await mini.kv.delete(KEY.routine + id);
     await mini.kv.delete(KEY.history + id);
   },
@@ -78,11 +98,12 @@ export const api = {
 
 /** The host's `schedule/set` input for a routine (the same as the worker's `hostSet`). */
 function hostSchedule(r: Routine) {
+  const plan = planHost(r.schedule, r.tzOffsetMinutes, Date.now());
   return {
     id: r.id,
-    ...scheduleArgs(r.schedule),
+    ...plan.args,
     catchUp: r.catchUp ?? defaultCatchUp(r.schedule),
-    tzOffsetMinutes: r.tzOffsetMinutes,
+    tzOffsetMinutes: plan.tzOffsetMinutes,
     action: FIRE_ACTION,
     input: { routineId: r.id },
     label: r.label,

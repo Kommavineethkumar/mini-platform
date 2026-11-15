@@ -170,3 +170,8 @@ describe("engineFailureText", () => {
     expect(engineFailureText(new Error(""), chromium)).toBe("Chromium could not open this page. Try again, or open this tab in Built-in.");
   });
 });
+
+it("retains download state, footprint, channel, selection and start errors", () => {
+  const row = { ...chr, selected: true, channel: "stable", diskBytes: 400, downloadBytes: 197, download: { phase: "downloading", received: 80, total: 197, error: "offline" }, startError: { message: "blocked", cause: "os", at: 10 } };
+  expect(parseEngines({ engines: [row] })[0]).toMatchObject(row);
+});

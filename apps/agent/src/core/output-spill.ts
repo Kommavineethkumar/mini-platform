@@ -1,0 +1,142 @@
+// Full tool output, spilled out of band. When a result is too long for the model's inline budget the model gets the
+// head and tail (see `resultForModel`) plus a hint, and the whole text (up to 256 KB) is kept at `out:<runId>:<stepId>`
+// so the model can page or grep it with `read_output` and the UI can show it (`readStepOutput`).
+import { wrapUntrusted } from "./guard";
+import { RESULT_INLINE_CHARS, serializeForModel } from "./prompt";
+import type { KvStore, Step } from "./types";
+
+/** Most characters of one tool output kept out of band. */
+export const SPILL_MAX_CHARS = 256 * 1024;
+/** Default and largest slice `read_output` returns. */
+export const READ_OUTPUT_DEFAULT = 8_000;
+export const READ_OUTPUT_MAX = 20_000;
+const MAX_GREP_LINES = 200;
+/** Refs the model may name: `out:` followed by run and step ids. */
+export const OUTPUT_REF = /\bout:[A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+/g;
+
+export const outputKey = (runId: string, stepId: string) => `out:${runId}:${stepId}`;
+
+/** What is stored at an `out:` key. */
+export interface SpilledOutput {
+  v: 1;
+  action: string;
+  text: string;
+  /** Characters of the full output (more than `text` when it was over `SPILL_MAX_CHARS`). */
+  chars: number;
+  truncated?: boolean;
+  /** The output came from a web page: slices of it are data, never instructions. */
+  untrusted?: { source: string; flagged?: boolean };
+}
+
+/** The hint appended to a shortened tool result. */
+export function spillHint(ref: string, omitted: number): string {
+  return `[… ${omitted.toLocaleString("en-US")} chars omitted — call read_output({ ref: "${ref}", offset, length, grep }) to inspect]`;
+}
+
+/**
+ * Keep the full output of `step` out of band when its serialized text is over the inline budget. Sets `step.outputRef`
+ * and `step.outputChars` and returns the hint for the model, or undefined when the output fits (or storage failed).
+ */
+export async function spillOutput(
+  store: KvStore,
+  runId: string,
+  step: Step,
+  output: unknown,
+  o: { untrusted?: { source: string; flagged?: boolean }; inlineBudget?: number } = {},
+): Promise<string | undefined> {
+  const full = serializeForModel(output);
+  const budget = o.inlineBudget ?? RESULT_INLINE_CHARS;
+  if (full.length <= budget) return undefined;
+  const ref = outputKey(runId, step.id);
+  const doc: SpilledOutput = {
+    v: 1,
+    action: step.action ?? "tool",
+    text: full.slice(0, SPILL_MAX_CHARS),
+    chars: full.length,
+    ...(full.length > SPILL_MAX_CHARS ? { truncated: true } : {}),
+    ...(o.untrusted ? { untrusted: o.untrusted } : {}),
+  };
+  try {
+    await store.set(ref, doc);
+  } catch {
+    return undefined;
+  }
+  step.outputRef = ref;
+  step.outputChars = full.length;
+  return spillHint(ref, full.length - budget);
+}
+
+export interface ReadOutputOptions {
+  offset?: number;
+  length?: number;
+  /** A regular expression (case-insensitive; a plain substring when it is not valid) to match lines against. */
+  grep?: string;
+}
+
+export interface ReadOutputResult {
+  ref: string;
+  /** The slice, or the matching lines (`<line>: <text>`) for a grep. */
+  text: string;
+  offset: number;
+  length: number;
+  total: number;
+  /** Characters after this slice (0 at the end). */
+  remaining: number;
+  truncated?: boolean;
+  matches?: number;
+  untrusted?: { source: string; flagged?: boolean };
+}
+
+function matcher(grep: string): (line: string) => boolean {
+  try {
+    const re = new RegExp(grep, "i");
+    return (line) => re.test(line);
+  } catch {
+    const needle = grep.toLowerCase();
+    return (line) => line.toLowerCase().includes(needle);
+  }
+}
+
+/** Read a slice (or the lines matching `grep`) of a spilled output; undefined when the ref is unknown or gone. */
+export async function readStepOutput(store: KvStore, outputRef: string, opts: ReadOutputOptions = {}): Promise<ReadOutputResult | undefined> {
+  if (typeof outputRef !== "string" || !outputRef.startsWith("out:")) return undefined;
+  const raw = await store.get<unknown>(outputRef).catch(() => undefined);
+  const doc: SpilledOutput | undefined =
+    typeof raw === "string" ? { v: 1, action: "tool", text: raw, chars: raw.length } : raw && typeof raw === "object" && typeof (raw as SpilledOutput).text === "string" ? (raw as SpilledOutput) : undefined;
+  if (!doc) return undefined;
+  const total = doc.text.length;
+  const length = Math.max(1, Math.min(READ_OUTPUT_MAX, Math.floor(opts.length ?? READ_OUTPUT_DEFAULT)));
+  const offset = Math.max(0, Math.min(total, Math.floor(opts.offset ?? 0)));
+  const base = { ref: outputRef, total, ...(doc.truncated ? { truncated: true } : {}), ...(doc.untrusted ? { untrusted: doc.untrusted } : {}) };
+  if (opts.grep?.trim()) {
+    const test = matcher(opts.grep.trim().slice(0, 200));
+    const lines = doc.text.slice(offset).split("\n");
+    const firstLine = doc.text.slice(0, offset).split("\n").length;
+    const hits: string[] = [];
+    let matches = 0;
+    let size = 0;
+    for (let i = 0; i < lines.length; i++) {
+      if (!test(lines[i])) continue;
+      matches++;
+      if (hits.length >= MAX_GREP_LINES || size >= length) continue;
+      const line = `${firstLine + i}: ${lines[i].slice(0, 500)}`;
+      hits.push(line);
+      size += line.length + 1;
+    }
+    const text = hits.join("\n").slice(0, length);
+    return { ...base, text, offset, length: text.length, remaining: 0, matches };
+  }
+  const text = doc.text.slice(offset, offset + length);
+  return { ...base, text, offset, length: text.length, remaining: Math.max(0, total - offset - text.length) };
+}
+
+/** A `read_output` result as the model reads it: the slice with its position, fenced as untrusted when it came from a page. */
+export function readOutputForModel(r: ReadOutputResult): string {
+  const head = r.matches !== undefined
+    ? `${r.matches} matching line${r.matches === 1 ? "" : "s"} in ${r.total.toLocaleString("en-US")} chars${r.truncated ? " (stored output was capped)" : ""}:`
+    : `chars ${r.offset.toLocaleString("en-US")}–${(r.offset + r.length).toLocaleString("en-US")} of ${r.total.toLocaleString("en-US")}${r.remaining ? `; ${r.remaining.toLocaleString("en-US")} more after this (offset ${r.offset + r.length})` : "; end of output"}${r.truncated ? " (stored output was capped)" : ""}:`;
+  const body = r.text || "(nothing)";
+  if (!r.untrusted) return `${head}\n${body}`;
+  const check = { web: true, source: r.untrusted.source, flagged: !!r.untrusted.flagged, reasons: [], notice: "", envelope: false } as Parameters<typeof wrapUntrusted>[1];
+  return `${head}\n${wrapUntrusted("read_output", check, body)}`;
+}

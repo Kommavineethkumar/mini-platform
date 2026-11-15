@@ -1,0 +1,387 @@
+//! Presenter and human interaction operations, kept separate from the CDP event pump.
+use super::*;
+
+// Descend through open shadow roots and same-origin frames; retain the document for selection.
+const HIT: &str = r#"(x,y) => {
+  let d=document, e=d.elementFromPoint(x,y);
+  for(let n=0;e && n<32;n++) {
+    const child=e.shadowRoot?.elementFromPoint(x,y);
+    if(child && child!==e){e=child;continue;}
+    if(e.tagName==='IFRAME') { try {
+      const r=e.getBoundingClientRect(), next=e.contentDocument;
+      if(next){x-=r.left+e.clientLeft;y-=r.top+e.clientTop;d=next;e=d.elementFromPoint(x,y);continue;}
+    }catch{}}
+    break;
+  }
+  let a=null, media=null, editable=false;
+  for(let p=e;p;p=p.parentElement||p.getRootNode()?.host){
+    if(!a && p.matches?.('a[href]'))a=p;
+    if(!media && p.matches?.('img,video,audio'))media=p;
+    editable ||= !!p.isContentEditable || (p.matches?.('input,textarea') && !p.disabled && !p.readOnly);
+  }
+  const selection=e?.matches?.('input,textarea') && typeof e.selectionStart==='number'
+    ? e.value.slice(e.selectionStart,e.selectionEnd) : d.getSelection()?.toString()||'';
+  return {linkUrl:a?.href,linkText:a?.textContent||undefined,
+    mediaType:media?({IMG:'image',VIDEO:'video',AUDIO:'audio'}[media.tagName]):null,
+    srcUrl:media?.currentSrc||media?.src||undefined,selectionText:selection,isEditable:editable,
+    tagName:e?.tagName?.toLowerCase(),cursor:e?d.defaultView.getComputedStyle(e).cursor:'default'};
+}"#;
+
+impl Chromium {
+    pub(in crate::engines) fn inspector_title(&self, id: &str, app: &str) -> MiniResult<String> {
+        let t = self.tab_of(id, app)?;
+        Ok(format!("Developer Tools — {}", if t.title.is_empty() { &t.url } else { &t.title }))
+    }
+
+    pub(super) fn resting_frame(self: &Arc<Self>, id: &str) {
+        let mut tabs = self.tabs.lock().unwrap();
+        let Some(t) = tabs.get_mut(id).filter(|t| t.visible && !t.loading && t.streaming.is_some() && !t.restarting) else { return };
+        if let Some(job) = t.resting.take() {
+            job.abort();
+        }
+        let (generation, seq, navigation) = (t.generation, t.seq, t.auto.nav_started());
+        let (me, id) = (Arc::downgrade(self), id.to_owned());
+        let job = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(220)).await;
+            let Some(me) = me.upgrade() else { return };
+            let t = { me.tabs.lock().unwrap().get(&id).cloned() };
+            let Some(t) =
+                t.filter(|t| t.visible && !t.loading && t.auto.nav_started() == navigation && t.generation == generation && t.seq == seq && !t.restarting)
+            else {
+                return;
+            };
+            let Ok(b) = me.browser_of(&t) else { return };
+            let Ok(r) = b.cdp.send("Page.captureScreenshot", json!({"format":"png", "optimizeForSpeed":true}), Some(&t.session)).await else { return };
+            let Some(data) = r["data"].as_str() else { return };
+            let (width, height, scale) = frame_geometry(data, Some(t.width as f64), Some(t.height as f64), t.scale);
+            let mut tabs = me.tabs.lock().unwrap();
+            let Some(t) = tabs.get_mut(&id).filter(|t| {
+                t.visible
+                    && !t.loading
+                    && t.auto.nav_started() == navigation
+                    && t.streaming.is_some()
+                    && !t.restarting
+                    && t.generation == generation
+                    && t.seq == seq
+            }) else {
+                return;
+            };
+            t.seq += 1;
+            me.emit(
+                Event::new(
+                    "webview.frame",
+                    json!({"id":id,"generation":generation,"seq":t.seq,"mime":"image/png","data":data,"width":width,"height":height,"scale":scale}),
+                )
+                .for_app(&t.app_id),
+            );
+        });
+        t.resting = Some(job.abort_handle());
+    }
+
+    /// Bind the page to view `instance`. `fence`: the caller's fencing token (the Browser passes its take's owner-record
+    /// epoch). A fenced adoption goes through only with a token above every token this page was adopted with; the check
+    /// and the rebinding happen under the page's stream lock, which every adoption holds, so a mover whose adoption
+    /// arrives late cannot take the page back from a later winner (`{adopted: false, reason: "fenced", fence}`). The token
+    /// is echoed on success. Tokenless adoptions (older callers) are accepted only while no fenced adoption went
+    /// through for this page, or by the view the page is already bound to: after fencing took part, a tokenless caller
+    /// cannot rebind the page away from the fenced winner (`fenced`; it makes a replacement page instead).
+    ///
+    /// Every adoption that goes through (tokenless re-adoption by the bound view too) starts a new ownership
+    /// generation, which refuses view-scoped ops that arrived before it ([`Tab::check_owner`]).
+    ///
+    /// Once the page is rebound the answer is `adopted: true`, whatever happens after: the rebinding is the commit
+    /// point, and an error after it would tell the caller nothing was bound while the host binds the page to it (the
+    /// Browser would then drop its recovery marker for a page it does hold). A frame stream that could not be restarted
+    /// is reported as `streamError` instead; the caller's next `show` (or `setBounds`) restarts it.
+    ///
+    /// A page change the previous owner issued and that has not settled ([`PageAuto::begin_mutation`]: a `focus`
+    /// paused in an `onfocus` alert) would keep changing the page after the handover, so the adoption waits for it
+    /// under the stream lock (no new view change can be issued meanwhile), and is refused (`conflict`, reason
+    /// `change_in_flight`) while a dialog holds it or when it does not settle in time. The app answers the dialog
+    /// (`answerDialog` is not view-scoped; a dialog also closes by itself after its backstop) and adopts again.
+    ///
+    /// The stream restart and history refresh are issued under the lock, so they are ordered before any command the
+    /// new owner issues after it, and awaited after it is dropped: a stalled engine does not hold the page's lock.
+    pub async fn adopt(self: &Arc<Self>, id: &str, app: &str, instance: &str, fence: Option<u64>) -> MiniResult<Value> {
+        let t = self.tab_of(id, app)?;
+        let guard = t.stream_lock.clone().lock_owned().await;
+        let is_refused = |t: &Tab| match fence {
+            Some(fence) => fence <= t.adopt_fence,
+            None => t.adopt_fence > 0 && t.view_instance != instance,
+        };
+        let t = self.tab_of(id, app)?;
+        if is_refused(&t) {
+            return Ok(json!({"id":id,"adopted":false,"reason":"fenced","fence":t.adopt_fence}));
+        }
+        settle_changes(&t.auto).await?;
+        let (session, quality, size) = {
+            let mut tabs = self.tabs.lock().unwrap();
+            let t = match tabs.get_mut(id) {
+                None => return Err(MiniError::not_found("That page is not open.")),
+                Some(t) if t.app_id != app => return Err(MiniError::forbidden("That page belongs to another app.")),
+                Some(t) => t,
+            };
+            // Under the stream lock since the check above: nothing that could change the answer ran in between.
+            if is_refused(t) {
+                return Ok(json!({"id":id,"adopted":false,"reason":"fenced","fence":t.adopt_fence}));
+            }
+            // Checked and rebound in one critical section (and under the stream lock every adoption holds).
+            t.view_instance = instance.to_owned();
+            t.adopted = true;
+            t.owner_gen += 1;
+            if let Some(fence) = fence { t.adopt_fence = fence; }
+            // A fresh stream with a fresh ack window (as `start_screencast(force)`), or none for a hidden page.
+            t.generation += 1;
+            t.acked = t.seq;
+            t.held_ack.clear();
+            let size = t.visible.then(|| {
+                t.streaming = None;
+                t.restarting = true;
+                ((t.width as f64 * t.scale).round() as u32, (t.height as f64 * t.scale).round() as u32)
+            });
+            (t.session.clone(), t.quality, size)
+        };
+        let restart_gen = self.tabs.lock().unwrap().get(id).map(|t| t.generation);
+        let b = self.browser_of(&t);
+        let issued = b.as_ref().map_err(Clone::clone).and_then(|b| {
+            let stream = match size {
+                None => None,
+                Some((w, h)) => Some((
+                    b.cdp.issue("Page.stopScreencast", json!({}), Some(&session))?,
+                    b.cdp.issue(
+                        "Page.startScreencast",
+                        json!({ "format": "jpeg", "quality": quality, "maxWidth": w.max(1), "maxHeight": h.max(1), "everyNthFrame": 1 }),
+                        Some(&session),
+                    )?,
+                    (w, h),
+                )),
+            };
+            Ok((stream, b.cdp.issue("Page.getNavigationHistory", json!({}), Some(&session)).ok()))
+        });
+        drop(guard);
+
+        let mut stream_error = None;
+        let history = match issued {
+            Ok((stream, history)) => {
+                if let Some((stop, start, (w, h))) = stream {
+                    // A stop with no stream to stop is refused; the start decides.
+                    let _ = stop.wait().await;
+                    let started = start.wait().await;
+                    self.finish_restart(id, restart_gen, started.as_ref().ok().map(|_| (w, h)));
+                    if let Err(e) = started { stream_error = Some(e.message); }
+                }
+                history
+            }
+            Err(e) => {
+                if size.is_some() {
+                    self.finish_restart(id, restart_gen, None);
+                    stream_error = Some(e.message);
+                }
+                None
+            }
+        };
+        if let Some(e) = &stream_error {
+            tracing::warn!(page = %id, "adopted, but the frame stream did not restart: {e}");
+        }
+        if let Some(h) = history {
+            if let Ok(h) = h.wait().await {
+                self.apply_history(id, &h);
+            }
+        }
+        // The page can only have gone (closed by the host, the app stopped) since the rebinding; then there is nothing
+        // left to describe, but the adoption itself still happened.
+        let mut out = match self.tab_of(id, app) {
+            Ok(t) => json!({"id":id,"adopted":true,"engine":t.pack,"kind":"offscreen","url":t.url,"title":t.title,"loading":t.loading,"canGoBack":t.can_go_back,"canGoForward":t.can_go_forward,"generation":t.generation,"muted":t.muted}),
+            Err(_) => json!({"id":id,"adopted":true,"kind":"offscreen"}),
+        };
+        if let Some(fence) = fence { out["fence"] = json!(fence); }
+        if let Some(e) = stream_error { out["streamError"] = json!(e); }
+        Ok(out)
+    }
+
+    /// Bookkeeping once an adoption's stream restart was answered, unless a later restart (a `show`, `setBounds`, or
+    /// another adoption: a newer frame generation) took over since: its own answer decides then.
+    fn finish_restart(self: &Arc<Self>, id: &str, gen: Option<u64>, streaming: Option<(u32, u32)>) {
+        let current = {
+            let mut tabs = self.tabs.lock().unwrap();
+            match tabs.get_mut(id) {
+                Some(tab) if Some(tab.generation) == gen => {
+                    // Messages on the CDP socket are ordered: every frame of the old stream came before this reply.
+                    tab.stream_started_at = Instant::now();
+                    tab.restarting = false;
+                    tab.acked = tab.seq;
+                    tab.streaming = streaming;
+                    true
+                }
+                _ => false,
+            }
+        };
+        if current && streaming.is_some() {
+            self.resting_frame(id);
+        }
+    }
+
+    fn apply_history(&self, id: &str, h: &Value) {
+        let cur = h["currentIndex"].as_i64().unwrap_or(0);
+        let len = h["entries"].as_array().map_or(0, Vec::len) as i64;
+        self.update(id, |t| {
+            t.can_go_back = cur > 0;
+            t.can_go_forward = cur + 1 < len;
+        });
+    }
+
+    pub async fn hit_test(&self, id: &str, app: &str, x: f64, y: f64) -> MiniResult<Value> {
+        self.eval(id, app, &format!("({HIT})({x},{y})")).await
+    }
+
+    pub(super) async fn update_cursor(&self, id: &str, app: &str, x: f64, y: f64) {
+        let Ok(t) = self.tab_of(id, app) else { return };
+        if let Ok(v) = self.hit_test(id, app, x, y).await {
+            let cursor = v["cursor"].as_str().filter(|s| *s != "auto").unwrap_or("default");
+            if cursor != t.cursor {
+                self.update(id, |t| t.cursor = cursor.to_owned());
+                self.page_event(app, id, "cursor", json!({"cursor":cursor}));
+            }
+        }
+    }
+
+    pub async fn edit(&self, id: &str, app: &str, who: Acting<'_>, args: &Value) -> MiniResult<Value> {
+        let command = args["command"].as_str().or_else(|| args["action"].as_str()).unwrap_or("");
+        if !matches!(command, "copy" | "cut" | "paste" | "selectAll" | "undo" | "redo") {
+            return Err(MiniError::invalid("Unknown editing command."));
+        }
+        let paste = if command == "paste" && args.get("text").is_some() {
+            Some(text_of(args, "text", 1024 * 1024)?.ok_or_else(|| MiniError::invalid("text must be a string."))?)
+        } else {
+            None
+        };
+        // Checked before the selection is read, so a former view cannot read what the page's new view selected.
+        let ticket = self.act_ticket(id, app, who)?;
+        let text = if matches!(command, "copy" | "cut") {
+            let (t, b) = self.owned(id, app)?;
+            let expression = r#"(()=>{if(!document.hasFocus())return null;let d=document,e=d.activeElement;for(let n=0;e&&n<32;n++){if(e.shadowRoot?.activeElement){e=e.shadowRoot.activeElement;continue;}if(e.tagName==='IFRAME'){try{if(e.contentDocument){d=e.contentDocument;e=d.activeElement;continue;}}catch{}return null;}break;}return e&&typeof e.selectionStart==='number'?e.value.slice(e.selectionStart,e.selectionEnd):d.getSelection()?.toString()||'';})()"#;
+            let mut selected = json!("");
+            for (session, context) in t.auto.page_contexts() {
+                if let Ok(r) = b.cdp.send("Runtime.evaluate", json!({"expression":expression,"contextId":context,"returnByValue":true}), Some(&session)).await {
+                    if let Some(text) = r["result"]["value"].as_str() {
+                        selected = json!(text);
+                        break;
+                    }
+                }
+            }
+            selected
+        } else {
+            Value::Null
+        };
+        let (method, params) = match paste {
+            Some(text) => ("Input.insertText", json!({"text":text})),
+            None => ("Input.dispatchKeyEvent", json!({"type":"rawKeyDown","commands":[command]})),
+        };
+        // Issued under the ownership check (an adoption since the op arrived refuses it, even A→B→A), awaited after.
+        let (t, b, guard) = self.act_lock(id, app, ticket).await?;
+        let issued = b.cdp.issue(method, params, Some(&t.session))?;
+        drop(guard);
+        wait_guarded(&t, issued).await?;
+        Ok(if text.is_null() { json!({"ok":true}) } else { json!({"ok":true,"text":text}) })
+    }
+
+    pub(super) async fn refresh_history(&self, id: &str) {
+        let t = { self.tabs.lock().unwrap().get(id).cloned() };
+        let Some(t) = t else { return };
+        let Ok(b) = self.browser_of(&t) else { return };
+        if let Ok(h) = b.cdp.send("Page.getNavigationHistory", json!({}), Some(&t.session)).await {
+            self.apply_history(id, &h);
+        }
+    }
+
+    pub(super) fn navigation_event(self: &Arc<Self>, id: &str, loaded: bool) {
+        let previous = { self.tabs.lock().unwrap().get(id).cloned() };
+        let Some(previous) = previous else { return };
+        let navigation = previous.auto.nav_started();
+        let (me, id) = (self.clone(), id.to_owned());
+        tokio::spawn(async move {
+            me.refresh_history(&id).await;
+            let t = { me.tabs.lock().unwrap().get(&id).cloned() };
+            if let Some(t) = t.filter(|t| t.url == previous.url && t.auto.nav_started() == navigation && (!loaded || !t.loading)) {
+                me.page_event(
+                    &t.app_id,
+                    &id,
+                    if loaded { "loaded" } else { "navigated" },
+                    json!({"url":t.url,"title":t.title,"canGoBack":t.can_go_back,"canGoForward":t.can_go_forward}),
+                );
+            }
+        });
+    }
+
+    pub async fn inspect_mode(&self, id: &str, app: &str, args: &Value) -> MiniResult<String> {
+        let t = self.tab_of(id, app)?;
+        let mode = args["mode"].as_str().unwrap_or("open");
+        if !matches!(mode, "open" | "pick" | "point") {
+            return Err(MiniError::invalid("inspect mode must be open, pick or point."));
+        }
+        if mode != "open" || args.get("x").is_some() || args.get("y").is_some() {
+            self.simple(id, app, "DOM.enable", json!({})).await?;
+            self.simple(id, app, "Overlay.enable", json!({})).await?;
+            if mode == "pick" {
+                self.simple(
+                    id,
+                    app,
+                    "Overlay.setInspectMode",
+                    json!({"mode":"searchForNode","highlightConfig":{"showInfo":true,"contentColor":{"r":65,"g":140,"b":245,"a":0.3}}}),
+                )
+                .await?;
+            } else {
+                let (x, y) = (coordinate(args, "x")?, coordinate(args, "y")?);
+                let node =
+                    self.simple(id, app, "DOM.getNodeForLocation", json!({"x":x.round() as i64,"y":y.round() as i64,"includeUserAgentShadowDOM":true})).await?;
+                self.simple(
+                    id,
+                    app,
+                    "Overlay.highlightNode",
+                    json!({"backendNodeId":node["backendNodeId"],"highlightConfig":{"showInfo":true,"contentColor":{"r":65,"g":140,"b":245,"a":0.3}}}),
+                )
+                .await?;
+                let b = self.browser_of(&t)?;
+                if let (Some(broker), Some(node)) = (b.inspector.lock().unwrap().as_ref(), node["backendNodeId"].as_i64()) {
+                    broker.select(&t.target, node);
+                }
+                tokio::spawn(async move {
+                    tokio::time::sleep(Duration::from_secs(2)).await;
+                    b.cdp.post("Overlay.hideHighlight", json!({}), Some(&t.session));
+                });
+            }
+        }
+        self.inspector_title(id, app)
+    }
+}
+
+pub(in crate::engines) fn coordinate(args: &Value, key: &str) -> MiniResult<f64> {
+    args[key]
+        .as_f64()
+        .filter(|n| n.is_finite() && *n >= 0.0 && *n <= 1_000_000.0)
+        .ok_or_else(|| MiniError::invalid(format!("{key} must be a viewport coordinate.")))
+}
+
+/// Wait (holding the page's stream lock) until no view change is in flight on the page; refused while a dialog holds
+/// one, or when one does not settle within [`cdp::CALL_TIMEOUT`]. Every wake-up is rechecked: the signal also fires
+/// for login prompts, which do not hold page scripts.
+async fn settle_changes(auto: &PageAuto) -> MiniResult<()> {
+    let deadline = tokio::time::Instant::now() + cdp::CALL_TIMEOUT;
+    loop {
+        let notified = auto.signal.notified();
+        tokio::pin!(notified);
+        notified.as_mut().enable();
+        if auto.mutations_in_flight() == 0 {
+            return Ok(());
+        }
+        let dialog = auto.dialog_open();
+        if dialog || tokio::time::timeout_at(deadline, &mut notified).await.is_err() {
+            let message = if dialog {
+                "A change on this page is waiting on a dialog. Answer it (answerDialog), then adopt the page again."
+            } else {
+                "A change on this page has not finished. Adopt the page again shortly."
+            };
+            return Err(MiniError::new(ErrorCode::Conflict, message).with_detail(json!({ "code": "conflict", "reason": "change_in_flight", "dialogOpen": dialog })));
+        }
+    }
+}

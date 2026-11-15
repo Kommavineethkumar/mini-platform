@@ -203,7 +203,7 @@ pub fn dashboard_schema() -> Vec<OrgSettingDef> {
         DASHBOARD_LAYOUT_KEY,
         "json",
         "Team layout",
-        "The widgets members see: {\"items\": [{\"widget\": \"builtin:needs-you\", \"size\": \"l\"}, {\"widget\": \"app:dev.mini.notes:pinned\"}]}. Built-in widgets are builtin:greeting, needs-you, activity, links, clock and summary; an app's widget is app:<appId>:<widgetId>; action:<appId>:<actionId> pins an action that each member runs as themselves. An empty list means no team layout.",
+        "The widgets members see: {\"items\": [{\"widget\": \"builtin:needs-you\", \"size\": \"l\"}, {\"widget\": \"app:dev.mini.notes:pinned\"}]}. Built-in widgets are builtin:greeting, needs-you, activity, links, clock, summary and today; an app's widget is app:<appId>:<widgetId>; action:<appId>:<actionId> pins an action that each member runs as themselves. An empty list means no team layout.",
         json!({"items": []}),
     );
     let mut mode = def(

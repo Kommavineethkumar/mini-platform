@@ -2,7 +2,8 @@
 import { Button, Checkbox, Field, Segmented, Select, Sheet, TextArea } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useState } from "preact/hooks";
-import { type Mode, type Routine, type ScheduleForm, describeSchedule, deviceTzOffset, defaultCatchUp, newId, parseSchedulePreset, validateSchedule } from "../core";
+import { type Mode, type Routine, type ScheduleForm, deviceZone, describeSchedule, deviceTzOffset, defaultCatchUp, newId, parseSchedulePreset, validateSchedule, validZone, zoneOffsetAt } from "../core";
+import { tzName } from "./RoutineSheet";
 import { type RoutineRow, api, explain } from "./api";
 import { DayPicker } from "./parts";
 
@@ -24,6 +25,7 @@ export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initial
   const [botRole, setBotRole] = useState("");
   const [botInstructions, setBotInstructions] = useState("");
   const [catchUp, setCatchUp] = useState<boolean | undefined>(routine?.catchUp);
+  const [respectFocus, setRespectFocus] = useState(routine?.respectFocus === true);
   const [trigger, setTrigger] = useState(routine?.triggerOnEvent ?? "");
   const [cooldown, setCooldown] = useState(String(routine?.cooldownSec ?? 30));
   useEffect(() => {
@@ -59,7 +61,10 @@ export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initial
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const form: ScheduleForm = kind === "interval" ? { kind: unit, every: Number(every) } : kind === "cron" ? { kind: "cron", cron } : { kind, at, ...(kind === "days" ? { days } : {}) };
+  // A new routine reads its times in the device's IANA zone; one made before zones keeps its fixed offset.
+  const zone = routine ? (validZone(routine.schedule.timeZone) ? routine.schedule.timeZone : undefined) : deviceZone();
+  const form: ScheduleForm = kind === "interval" ? { kind: unit, every: Number(every) } : kind === "cron" ? { kind: "cron", cron } : { kind, at, ...(kind === "days" ? { days } : {}), ...(zone ? { timeZone: zone } : {}) };
+  const tz = zone && form.timeZone ? zoneOffsetAt(zone, Date.now()) : routine?.tzOffsetMinutes ?? deviceTzOffset();
 
   const save = async () => {
     setError(null);
@@ -80,7 +85,10 @@ export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initial
       inputs: {},
       schedule: form,
       catchUp: catchUp ?? defaultCatchUp(form),
-      tzOffsetMinutes: routine?.tzOffsetMinutes ?? deviceTzOffset(),
+      tzOffsetMinutes: tz,
+      ...(respectFocus ? { respectFocus: true } : {}),
+      ...(routine?.nextSlot !== undefined ? { nextSlot: routine.nextSlot } : {}),
+      ...(routine?.failures ? { failures: routine.failures } : {}),
       triggerOnEvent: trigger || undefined,
       cooldownSec: trigger ? Math.max(0, Number(cooldown) || 0) : undefined,
       notify: routine?.notify ?? ((mini.settings.notify as Routine["notify"]) || "toast"),
@@ -128,8 +136,9 @@ export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initial
           <Select<"minutes" | "hours"> label="Unit" value={unit} onChange={setUnit} options={[{ value: "minutes", label: "Minutes" }, { value: "hours", label: "Hours" }]} />
         </div>
       ) : kind === "cron" ? <Field label="Cron (minute hour day month weekday)" value={cron} onInput={setCron} mono /> : <Field label="At" value={at} onInput={setAt} type="time" />}
-      <div class="rc-sub">Time zone: UTC{(routine?.tzOffsetMinutes ?? deviceTzOffset()) >= 0 ? "+" : ""}{(routine?.tzOffsetMinutes ?? deviceTzOffset()) / 60}</div>
+      <div class="rc-sub" aria-label="Time zone">Time zone: {tzName(tz, form.timeZone)}</div>
       <Checkbox checked={catchUp ?? defaultCatchUp(form)} onChange={setCatchUp} label="Run missed check-in when Mini wakes" sub="Catches up once if Mini or your Mac was asleep at the scheduled time" />
+      <Checkbox checked={respectFocus} onChange={setRespectFocus} label="Wait for Focus to end" sub="If a Focus session is on when it is due, hold this message and try again after the session ends (never past the next scheduled run). Run now always runs." />
       <label>Event trigger (optional)
         <input class="inp" list="routine-events" value={trigger} onInput={(e) => setTrigger((e.target as HTMLInputElement).value)} placeholder="Choose or enter an event" />
         <datalist id="routine-events"><option value="teamboard.task.assigned" /><option value="teamboard.task.moved" /><option value="notes.updated" /><option value="portal.bot.published" /></datalist>

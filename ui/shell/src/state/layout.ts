@@ -41,6 +41,7 @@ export const isMode = (n: unknown): n is Mode => n === 1 || n === 2 || n === 3;
 export interface OpenSpec { appId: string; viewId: string; slot?: Slot; params?: unknown; id?: string; newInstance?: boolean }
 export interface OpenOpts {
   focusedId?: string | null;
+  index?: number;
   /** "replace": fill a free column or replace the focused one. "beside": add a column (growing the mode up to 3). */
   placement?: "replace" | "beside";
 }
@@ -55,7 +56,8 @@ export function openView(l: ShellLayout, spec: OpenSpec, opts: OpenOpts = {}): C
   const target: ItemSlot = slot === "dock" ? "dock" : slot === "sidebar-panel" ? "sidebar-panel" : "pane";
 
   if (!spec.newInstance && slot !== "full-page") {
-    const existing = l.items.find((i) => i.slot === target && same(i, spec));
+    const existing = l.items.find((i) => i.id === opts.focusedId && i.slot === target && same(i, spec))
+      ?? l.items.find((i) => i.slot === target && same(i, spec));
     if (existing) {
       const items = spec.params === undefined ? l.items : l.items.map((i) => (i === existing ? { ...i, params: spec.params } : i));
       return { layout: { ...l, items }, id: existing.id, closed: [] };
@@ -76,6 +78,13 @@ export function openView(l: ShellLayout, spec: OpenSpec, opts: OpenOpts = {}): C
 
   const cols = columns(l);
   let mode = l.mode;
+  if (opts.index !== undefined && cols.length < 3) {
+    const index = Math.max(0, Math.min(cols.length, opts.index));
+    const before = cols[index];
+    const items = [...l.items];
+    items.splice(before ? items.indexOf(before) : items.length, 0, item);
+    return { layout: { mode: Math.max(mode, cols.length + 1) as Mode, items }, id: item.id, closed: [] };
+  }
   if (cols.length < mode) return { layout: { ...l, items: [...l.items, item] }, id: item.id, closed: [] };
   if (opts.placement === "beside" && mode < 3) {
     mode = (mode + 1) as Mode;
@@ -153,13 +162,14 @@ export function weights(cols: ViewItem[]): number[] {
 
 /**
  * Drag the grip between column `i` and `i+1` by `delta` px. `widths` are the current pixel widths of the columns.
- * Returns new pixel widths, each side kept at least `min`. The pair's combined width never changes.
+ * Returns new pixel widths, each side kept at least `min` (or half the available width in a narrow window). The pair's combined width never changes.
  */
 export function resizePair(widths: number[], i: number, delta: number, min = MIN_PANE): number[] {
   if (i < 0 || i >= widths.length - 1) return widths;
   const a = widths[i]!, b = widths[i + 1]!;
   const total = a + b;
-  const na = Math.max(min, Math.min(total - min, a + delta));
+  const lower = Math.min(min, total / 2);
+  const na = Math.max(lower, Math.min(total - lower, a + delta));
   const out = [...widths];
   out[i] = na;
   out[i + 1] = total - na;

@@ -34,6 +34,14 @@ pub struct WindowInfo {
 pub struct Entry {
     pub app_id: String,
     pub view_instance: String,
+    /// After adoption, unscoped legacy lifecycle calls must not affect the new owner.
+    pub adopted: bool,
+    /// The highest fencing token this page was adopted with (0: none yet). See [`Registry::adopt`].
+    pub adopt_fence: u64,
+    /// Ownership generation: bumped by every adoption that goes through (fenced or tokenless, rebinding or not). A
+    /// queued command snapshots it with the instance ([`Registry::owned_instance`]) and is refused when it changed, so
+    /// a command a view queued during an earlier ownership cannot act on the page after A→B→A hands it back.
+    pub owner_gen: u64,
     /// The window the page lives in (`main` or a pop-out's id); fixed when the page is created.
     pub window: String,
     /// The context the creating call ran in (used to probe whether the app is still allowed).
@@ -161,6 +169,66 @@ impl Registry {
         }
     }
 
+    /// Check a lifecycle caller. Legacy calls without an instance work only until the first adoption.
+    pub fn owned_instance(&self, id: &str, app_id: &str, instance: Option<&str>) -> MiniResult<Entry> {
+        let entry = self.owned_by(id, app_id)?;
+        if instance.is_some_and(|i| i != entry.view_instance) || (instance.is_none() && entry.adopted) {
+            return Err(MiniError::forbidden("That page belongs to another view instance."));
+        }
+        Ok(entry)
+    }
+
+    /// [`Registry::owned_instance`] for a command queued earlier: the page must still be bound to `instance` under the
+    /// same ownership generation `gen` that was snapshotted when the command was queued (any adoption since, even one
+    /// that bound the page back to `instance`, refuses it).
+    pub fn owned_generation(&self, id: &str, app_id: &str, instance: &str, gen: u64) -> MiniResult<Entry> {
+        let entry = self.owned_instance(id, app_id, Some(instance))?;
+        if entry.owner_gen != gen {
+            return Err(MiniError::forbidden("That page was handed to another view since this command was sent."));
+        }
+        Ok(entry)
+    }
+
+    /// Called on the UI thread with the live child's window. No native view is moved or rebuilt.
+    ///
+    /// `fence`: the caller's fencing token (the Browser passes its take's owner-record epoch). A fenced adoption goes
+    /// through only with a token above every token this page was adopted with, checked and recorded under the same lock
+    /// as the rebinding, so a mover whose adoption arrives late (paused, slow) cannot take the page back from a later
+    /// winner; it gets `{adopted: false, reason: "fenced", fence: <highest>}`. The token is echoed on success, which is
+    /// how a caller tells a fencing host from an older one.
+    ///
+    /// Tokenless adoptions (older callers) are accepted only while fencing has not taken part for this page: once a
+    /// fenced adoption went through, a tokenless one may not rebind the page to another view (it would let a stale or
+    /// old caller take it from the fenced winner); it gets the same `fenced` refusal, and the caller falls back to a
+    /// replacement page. Re-adopting by the view the page is already bound to rebinds nothing and is still accepted.
+    pub fn adopt(&self, id: &str, app_id: &str, instance: &str, child_window: &str, fence: Option<u64>) -> MiniResult<serde_json::Value> {
+        let window = self.route(app_id, instance)?;
+        let mut entries = self.lock();
+        let entry = entries.get_mut(id).ok_or_else(|| MiniError::not_found("That page is not open."))?;
+        if entry.app_id != app_id {
+            return Err(MiniError::forbidden("That page belongs to another app."));
+        }
+        if window != child_window || window != entry.window {
+            return Ok(serde_json::json!({ "id": id, "adopted": false, "reason": "cross_window" }));
+        }
+        match fence {
+            Some(fence) if fence <= entry.adopt_fence => {
+                return Ok(serde_json::json!({ "id": id, "adopted": false, "reason": "fenced", "fence": entry.adopt_fence }));
+            }
+            Some(fence) => entry.adopt_fence = fence,
+            None if entry.adopt_fence > 0 && entry.view_instance != instance => {
+                return Ok(serde_json::json!({ "id": id, "adopted": false, "reason": "fenced", "fence": entry.adopt_fence }));
+            }
+            None => {}
+        }
+        entry.view_instance = instance.to_string();
+        entry.adopted = true;
+        entry.owner_gen += 1;
+        let mut out = serde_json::json!({ "id": id, "adopted": true, "kind": "native", "url": entry.url, "title": entry.title, "loading": entry.loading });
+        if let Some(fence) = fence { out["fence"] = serde_json::json!(fence); }
+        Ok(out)
+    }
+
     /// Ids of pages owned by `app_id`, optionally only those of one view instance.
     pub fn ids_for(&self, app_id: &str, view_instance: Option<&str>) -> Vec<String> {
         let mut ids: Vec<String> = self
@@ -237,6 +305,9 @@ pub(crate) mod tests {
         Entry {
             app_id: app.into(),
             view_instance: inst.into(),
+            adopted: false,
+            adopt_fence: 0,
+            owner_gen: 0,
             window: MAIN_WINDOW.into(),
             context: Context { workspace: "local:ws_1".into(), ..Default::default() },
             store: Store::Personal,

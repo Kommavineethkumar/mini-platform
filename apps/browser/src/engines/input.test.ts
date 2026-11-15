@@ -98,3 +98,26 @@ describe("input queue", () => {
     expect(q.pending).toBe(0);
   });
 });
+
+describe("native editing and Browser shortcuts", () => {
+  it.each([
+    ["a", "KeyA", false, "selectAll"], ["z", "KeyZ", false, "undo"], ["Z", "KeyZ", true, "redo"], ["y", "KeyY", false, "redo"],
+  ])("maps command editing %s", (key, code, shiftKey, command) => {
+    expect(keyEvent("down", { ...mods({ metaKey: true, shiftKey }), key, code, keyCode: 0 })).toMatchObject({ commands: [command] });
+    expect(keyEvent("up", { ...mods({ metaKey: true, shiftKey }), key, code, keyCode: 0 })).not.toHaveProperty("commands");
+  });
+  it.each([
+    { key: "F12" }, { key: "ˆ", code: "KeyI", metaKey: true, altKey: true }, { key: "I", code: "KeyI", ctrlKey: true, shiftKey: true },
+    { key: "C", code: "KeyC", metaKey: true, shiftKey: true }, { key: "9", ctrlKey: true }, { key: "{", code: "BracketLeft", metaKey: true, shiftKey: true },
+    { key: "ArrowLeft", altKey: true }, { key: "ArrowRight", metaKey: true },
+  ])("keeps $key in the Browser", (event) => expect(isAppShortcut({ ...mods(), ...event })).toBe(true));
+  it("chunks a large burst into requests no larger than 128 events", async () => {
+    const send = vi.fn(async (_events: InputEvent[]) => {});
+    const queue = new InputQueue(send, 600);
+    for (let i = 0; i < 400; i++) queue.push({ type: "text", text: String(i) });
+    await queue.flush();
+    await vi.waitFor(() => expect(queue.sent).toBe(400));
+    expect(send.mock.calls.map(([events]) => events.length)).toEqual([128, 128, 128, 16]);
+    expect(send.mock.calls.flatMap(([events]) => events).map((e) => (e as { text: string }).text)).toEqual(Array.from({ length: 400 }, (_, i) => String(i)));
+  });
+});

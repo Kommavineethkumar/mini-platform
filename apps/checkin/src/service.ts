@@ -1,4 +1,4 @@
-import { bare, draft, markdown, personal, scopeKey, type Context, type Draft, type Health, type Milestone, type Signoff, type Task, type Update } from "./core";
+import { boardCandidates, runCandidates, focusCandidates, noteCandidates, type Candidate, type SourceId, bare, draft, markdown, personal, scopeKey, type Context, type Draft, type Health, type Milestone, type Signoff, type Task, type Update } from "./core";
 export interface Client { get<T>(key: string): Promise<T | null>; set(key: string, value: unknown): Promise<void>; request<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T>; invoke<T>(action: string, input: unknown): Promise<T> }
 const enc = encodeURIComponent;
 export const key = (c: Context, name: string) => `checkin:${scopeKey(c)}:${name}`;
@@ -31,4 +31,20 @@ export async function signs(client: Client, c: Context, id: string): Promise<Sig
 export async function snapshot(client: Client, c: Context, kind: "note" | "board", title: string, body: unknown) {
   if (personal(c) || !c.org) throw new Error("Snapshots need an organisation workspace.");
   return client.request("POST", `orgs/${enc(bare(c.org))}/snapshots`, { kind, title: title.slice(0, 120), body, share: { workspaceId: bare(c.workspace), ...(c.project ? { projectId: bare(c.project) } : {}) } });
+}
+
+export type SourceState = "ok" | "unavailable";
+export interface Gathered { items: Candidate[]; state: Record<SourceId, SourceState> }
+/** Fetch each source independently; a failing source is reported as unavailable, never thrown. */
+export async function gather(client: Client, c: Context): Promise<Gathered> {
+  const attempt = async (fn: () => Promise<Candidate[] | null>): Promise<Candidate[] | null> => { try { return await fn(); } catch { return null; } };
+  const [b, a, f, n] = await Promise.all([
+    attempt(async () => { const r = await board(client, c, true); return boardCandidates(r.tasks, r.doneColumn); }),
+    attempt(async () => runCandidates(await client.invoke("agent.runs.list.v1", { limit: 30 }))),
+    attempt(async () => focusCandidates(await client.invoke("focus.digest.list.v1", { sinceDays: 3, limit: 10 }))),
+    attempt(async () => noteCandidates(await client.invoke("notes.list.v1", { limit: 8 }))),
+  ]);
+  const parts = { board: b, agent: a, focus: f, notes: n } as const;
+  const state = Object.fromEntries((Object.keys(parts) as SourceId[]).map(k => [k, parts[k] ? "ok" : "unavailable"])) as Record<SourceId, SourceState>;
+  return { items: [b, a, f, n].flatMap(x => x ?? []), state };
 }

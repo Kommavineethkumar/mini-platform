@@ -2,7 +2,7 @@ import { createMini } from "./mini";
 import { withLifecycle } from "./lifecycle";
 
 export * from "@mini/types";
-export { createMini } from "./mini";
+export { createMini, mintStandalone, type MintStandaloneOptions, type ViewHandoff, type ViewParamsListener } from "./mini";
 export type { ActionMap, WorkerActions } from "./worker";
 export type { Mini, MiniEnv, MiniEventMap, UiHandlerCtx, InvokeOptions, InvokeOrWaitOptions, ReadyOptions } from "./mini";
 export { MiniApiError, isMiniError, toMiniError } from "./errors";

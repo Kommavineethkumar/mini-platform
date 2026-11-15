@@ -1,0 +1,118 @@
+import { owners, pages, takePageCommitted } from "./pages";
+import { activate, openTab } from "./tabActions";
+import { refreshTabs, tabs } from "./state";
+import { isWebUrl } from "./core/url";
+import { ownerOf } from "./core/ownership";
+import { mini, openBrowserView, viewInstance } from "./mini";
+import { beginTransition, hostKv, storedOwners, type AtomicKv } from "./handoffClaim";
+
+/**
+ * Which delivery this is (the SDK's `ViewHandoff`). `id`: a pop-out window's id for the hand-off; it can arrive again
+ * (a document that went away before answering, a shell that could not save the answer, a failed attempt). A move with
+ * an id runs as a transaction on the tab's owner record (handoffClaim.ts: atomic, fenced, records applied ids); other
+ * hand-offs with an id are skipped when this view's ledger (`appliedHandoffs`) has it.
+ * `resume`: an earlier document of this view already applied these params.
+ */
+export interface HandoffMeta { resume?: boolean; id?: string; redelivered?: boolean }
+
+/**
+ * Initial and warm deliveries use the same path, including adoption of live pages. The promise settles once the
+ * hand-off is applied, which for a move means the page committed in this view (`takePageCommitted`), and rejects when
+ * it was not (the SDK reports `applied: false`; the shell does not count it done and gives it to the next document).
+ * The SDK answers the shell only then (explicit completion), so a pop-out that loses this document mid-move redelivers
+ * the hand-off instead of counting it done.
+ *
+ * `resume`: the shell started a new document of this view from params an earlier document already *completed*. Their
+ * one-time effects (`moveTab`, `adoptFrom`, the `routedTo` take, opening a URL) ran then. Running them again could take
+ * back a tab that has moved on since, so a resume only re-shows a tab this view owns or nobody owns.
+ */
+export function handleViewParams(params: Record<string, unknown>, opts: HandoffMeta = {}): Promise<void> {
+  // One at a time, in arrival order: each reads tabs and owners, then may move a tab. Two overlapping (the init params and
+  // a hand-off right behind them, or two quick moves) could each decide on the same stale snapshot, and a later move
+  // could finish before an earlier one. A failed hand-off does not stop the ones behind it.
+  const run = queue.then(() => applyOnce(params, opts));
+  queue = run.catch(() => {});
+  return run;
+}
+let queue: Promise<void> = Promise.resolve();
+
+// ---------------------------------------------------------------- applied hand-offs (idempotency)
+
+/** How many applied hand-off ids a view remembers (the shell keeps at most 64 unsettled). */
+const LEDGER_MAX = 128;
+const ledgerKey = () => `browser.handoffs.${typeof viewInstance === "function" ? viewInstance() : "main"}`;
+
+/** Ids of hand-offs this view applied, newest last (app KV: it outlives the document and the window's shell). */
+async function appliedHandoffs(): Promise<string[]> {
+  try {
+    const v = await mini.kv.get<unknown>(ledgerKey());
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+  } catch { return []; } // unreadable: a move still runs through the tab's hand-off record (handoffClaim.ts), which fails closed
+}
+async function recordHandoff(id: string) {
+  try {
+    const ids = (await appliedHandoffs()).filter((x) => x !== id);
+    ids.push(id);
+    await mini.kv.set(ledgerKey(), ids.slice(-LEDGER_MAX));
+  } catch (e) { console.warn("[browser] could not record an applied hand-off in this view; a redelivered move is still checked against the tab's hand-off record", e); }
+}
+
+/** Test seam: the KV the move transaction runs on. */
+let atomicKv: AtomicKv = hostKv;
+export function setHandoffKvForTests(kv: AtomicKv) { atomicKv = kv; }
+
+async function applyOnce(params: Record<string, unknown>, opts: HandoffMeta) {
+  if (!opts.id) return applyViewParams(params, opts);
+  // Applied by an earlier document of this view: only re-show it, exactly like a resume.
+  if ((await appliedHandoffs()).includes(opts.id)) return applyViewParams(params, { ...opts, resume: true });
+  await applyViewParams(params, opts);
+  await recordHandoff(opts.id);
+}
+
+async function applyViewParams(params: Record<string, unknown>, opts: HandoffMeta) {
+  await refreshTabs();
+  const tab = typeof params.tabId === "string"
+    ? tabs.value.tabs.find((t) => t.id === params.tabId)
+    : tabs.value.tabs.find((t) => t.url === params.url && !t.private && !t.agent);
+  if (!tab) {
+    if (!opts.resume && typeof params.tabId !== "string" && typeof params.url === "string" && isWebUrl(params.url)) await openTab(params.url);
+    return;
+  }
+  const owner = ownerOf(owners.value, tab.id, Date.now());
+  const me = typeof viewInstance === "function" ? viewInstance() : undefined;
+  if (opts.resume) {
+    if (owner && owner !== me) return;
+    await activate(tab.id);
+    if (!pages.value[tab.id]?.wvId) await takePageCommitted(tab.id);
+    return;
+  }
+  const move = !!(params.moveTab || params.adoptFrom);
+  if (move && opts.id && me) {
+    // A move with a hand-off id may be a replay (an earlier document applied it and the answer was lost) or one the tab
+    // has moved on from. As a transaction on the tab's owner record: take the tab only from the view it was moved from,
+    // from nobody, from ourselves, or from a holder that is not running now (fenced: if it runs again it lets the tab
+    // go). The record's commit makes this view the holder and records the id in one exchange; a commit that finds the
+    // record changed (another view preempted this move while it ran) fails, and the page is given back.
+    const claim = await beginTransition(atomicKv, tab.id, me, {
+      op: opts.id,
+      check: async (rec) => {
+        const live = ownerOf(await storedOwners(atomicKv), tab.id, Date.now());
+        const fine = (who: string | null | undefined) => !who || who === me || who === params.adoptFrom;
+        return fine(live) && (fine(rec?.holder) || rec?.holder !== live);
+      },
+    });
+    if (claim.kind === "superseded") return;
+    if (claim.kind === "replay") return applyViewParams(params, { ...opts, resume: true, id: undefined });
+    try {
+      await activate(tab.id);
+      await takePageCommitted(tab.id, { txn: claim });
+    } finally {
+      await claim.abort(); // a no-op once committed
+    }
+    return;
+  }
+  await activate(tab.id);
+  const fallback = params.routedFallback === true;
+  if (move || (owner && params.routedTo === owner && (owner === me || fallback)) || (!pages.value[tab.id]?.wvId && !owner)) await takePageCommitted(tab.id);
+  else if (owner && owner !== me && !pages.value[tab.id]?.wvId && params.routedTo !== owner) openBrowserView({ view: "main", params: { tabId: tab.id, routedTo: owner }, instance: owner });
+}

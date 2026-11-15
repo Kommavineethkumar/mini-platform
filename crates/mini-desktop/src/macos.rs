@@ -47,6 +47,11 @@ define_class!(
             self.post(UserEvent::Menu(MenuAction::Reload));
         }
 
+        #[unsafe(method(miniInspect:))]
+        fn inspect(&self, _sender: Option<&AnyObject>) {
+            self.post(UserEvent::Menu(MenuAction::Inspect));
+        }
+
         #[unsafe(method(miniQuit:))]
         fn quit(&self, _sender: Option<&AnyObject>) {
             self.post(UserEvent::Quit);
@@ -134,6 +139,7 @@ pub fn install(mtm: MainThreadMarker, proxy: EventLoopProxy<UserEvent>, app_name
         view_items.push(item(mtm, "Reload", Some(sel!(miniReload:)), "r", cmd, Some(t)));
         view_items.push(sep());
     }
+    view_items.push(item(mtm, "Developer Tools", Some(sel!(miniInspect:)), "i", cmd | NSEventModifierFlags::Option, Some(t)));
     view_items.push(item(mtm, "Toggle Sidebar", Some(sel!(miniToggleSidebar:)), "\\", cmd, Some(t)));
     view_items.push(item(mtm, "All Apps…", Some(sel!(miniAllApps:)), "a", cmd | NSEventModifierFlags::Shift, Some(t)));
     view_items.push(item(mtm, "Enter Full Screen", Some(sel!(toggleFullScreen:)), "f", cmd | NSEventModifierFlags::Control, None));
@@ -266,24 +272,72 @@ pub fn no_content_insets(wk: &WKWebView) {
     }
 }
 
-/// Place a page: `b` is a top-left rect in the content view's points (already snapped to device pixels).
-pub fn set_frame(wk: &WKWebView, b: Bounds) {
-    // SAFETY: view-hierarchy getter on the main thread.
-    let Some(parent) = (unsafe { wk.superview() }) else { return };
-    let (x, y, w, h) = appkit_frame(b, parent.bounds().size.height, parent.isFlipped());
-    wk.setFrame(NSRect::new(NSPoint::new(x, y), NSSize::new(w, h)));
+/// Each page owns a clipped sibling space for WebKit's docked inspector.
+pub struct ChildContainer(Retained<NSView>);
+
+impl ChildContainer {
+    pub fn attach(wk: &WKWebView, shown: bool) -> Self {
+        let mtm = MainThreadMarker::from(wk);
+        let container = NSView::initWithFrame(NSView::alloc(mtm), wk.frame());
+        // `setClipsToBounds:` is available on newer AppKit; layer masking covers older systems.
+        unsafe {
+            if container.respondsToSelector(sel!(setClipsToBounds:)) {
+                let _: () = msg_send![&*container, setClipsToBounds: true];
+            }
+            container.setWantsLayer(true);
+            let layer: Option<Retained<AnyObject>> = msg_send![&*container, layer];
+            if let Some(layer) = layer {
+                let _: () = msg_send![&*layer, setMasksToBounds: true];
+            }
+            if let Some(parent) = wk.superview() {
+                parent.addSubview(&container);
+            }
+            wk.removeFromSuperview();
+            container.addSubview(wk);
+        }
+        wk.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable);
+        container.setHidden(!shown);
+        Self(container)
+    }
+
+    /// Resize the parent only while WebKit owns a split layout inside it.
+    pub fn place(&self, wk: &WKWebView, b: Bounds) {
+        let Some(parent) = (unsafe { self.0.superview() }) else { return };
+        let (x, y, w, h) = appkit_frame(b, parent.bounds().size.height, parent.isFlipped());
+        self.0.setFrame(NSRect::new(NSPoint::new(x, y), NSSize::new(w, h)));
+        if self.0.subviews().count() == 1 {
+            wk.setFrame(NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(w, h)));
+        }
+    }
+
+    pub fn set_visible(&self, visible: bool) {
+        self.0.setHidden(!visible);
+    }
 }
 
-/// A page's frame back as a top-left rect, and whether it is shown.
+impl Drop for ChildContainer {
+    fn drop(&mut self) {
+        self.0.removeFromSuperview();
+    }
+}
+
+/// Is the keyboard responder inside this page (including its internal content view)?
+pub fn has_keyboard_focus(wk: &WKWebView) -> bool {
+    let Some(window) = wk.window() else { return false };
+    let Some(responder) = window.firstResponder() else { return false };
+    responder.downcast_ref::<NSView>().is_some_and(|view| view.isDescendantOf(wk))
+}
+
+/// A page's frame back in the window content view, including its container's offset.
 pub fn frame_of(wk: &WKWebView) -> (Bounds, bool) {
-    let f = wk.frame();
+    let root = wk.window().and_then(|w| w.contentView());
+    let f = wk.convertRect_toView(wk.bounds(), root.as_deref());
     let frame = (f.origin.x, f.origin.y, f.size.width, f.size.height);
-    let parent: Option<Retained<NSView>> = unsafe { wk.superview() };
-    let b = match parent {
+    let b = match root {
         Some(p) => from_appkit_frame(frame, p.bounds().size.height, p.isFlipped()),
         None => Bounds { x: frame.0, y: frame.1, w: frame.2, h: frame.3 },
     };
-    (b, !wk.isHidden())
+    (b, !wk.isHiddenOrHasHiddenAncestor())
 }
 
 /// `takeSnapshotWithConfiguration:completionHandler:` → PNG (via the bitmap representation) → base64.

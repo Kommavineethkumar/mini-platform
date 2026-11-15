@@ -217,6 +217,14 @@ describe("click by ref", () => {
 });
 
 describe("stale refs", () => {
+  it.each([{ code: "stale_ref" }, { reason: "stale_ref" }])("recovers a wrapped wire error %j", async (detail) => {
+    await start(); await call("browser.snapshot.v1", {});
+    page = cart("f"); page.documentId = "d2";
+    wv.perform.mockRejectedValueOnce(Object.assign(new Error("stale"), { code: "conflict", detail }));
+    const result = await call("browser.click.v1", { ref: "e2" });
+    expect(result).toMatchObject({ ok: true, remapped: { from: "e2", to: "f2" } });
+    expect(wv.perform).toHaveBeenLastCalledWith("wv1", { action: "click", ref: "f2" });
+  });
   it("re-snapshots, finds the same button by role and name, and retries once", async () => {
     await start();
     await call("browser.snapshot.v1", {}); // refs e1..e6
@@ -297,6 +305,39 @@ describe("fill, press, select, hover, scroll", () => {
     await start();
     await call("browser.fill.v1", { ref: "e3", text: "SAVE10", submit: true });
     expect(wv.perform).toHaveBeenLastCalledWith("wv1", { action: "press", ref: "e3", key: "Enter" });
+  });
+
+  it("a settled result (or one without the field) reports outcome done", async () => {
+    await start();
+    wv.perform.mockResolvedValueOnce({ trusted: true, settled: true });
+    expect(await call("browser.click.v1", { ref: "e2" })).toMatchObject({ ok: true, settled: true, outcome: "done" });
+    const r = await call("browser.select.v1", { ref: "e6", values: ["France"] });
+    expect(r).toMatchObject({ settled: true, outcome: "done" });
+    expect(r.pending).toBeUndefined();
+  });
+
+  it("settled:false from the engine is passed on as an unknown outcome on every action, never as done", async () => {
+    await start();
+    const cases: [string, any][] = [
+      ["browser.click.v1", { ref: "e2" }], ["browser.fill.v1", { ref: "e3", text: "x" }], ["browser.press.v1", { key: "Enter" }],
+      ["browser.select.v1", { ref: "e6", values: ["France"] }], ["browser.hover.v1", { ref: "e2" }], ["browser.scroll.v1", { direction: "down" }],
+    ];
+    for (const [action, input] of cases) {
+      wv.perform.mockResolvedValueOnce({ trusted: false, settled: false });
+      const r = await call(action, input);
+      expect(r, action).toMatchObject({ ok: true, settled: false, outcome: "unknown" });
+      expect(r.pending, action).toContain("Do not retry");
+    }
+  });
+
+  it("an unsettled fill with submit does not press Enter and says it did not submit", async () => {
+    await start();
+    wv.perform.mockClear();
+    wv.perform.mockResolvedValueOnce({ trusted: false, settled: false });
+    const r = await call("browser.fill.v1", { ref: "e3", text: "SAVE10", submit: true });
+    expect(r).toMatchObject({ submitted: false, settled: false, outcome: "unknown" });
+    expect(wv.perform).toHaveBeenCalledTimes(1);
+    expect(wv.perform).not.toHaveBeenCalledWith("wv1", expect.objectContaining({ action: "press" }));
   });
 
   it("never fills a password or payment field, and never asks the engine to", async () => {
@@ -391,7 +432,7 @@ describe("browser.wait_for.v1", () => {
 
   it("waits for the next page load", async () => {
     const t = await start();
-    setTimeout(() => emit({ event: "loaded" }), 40);
+    setTimeout(() => { emit({ event: "loading", loading: true }); emit({ event: "loaded" }); }, 40);
     const r = await call("browser.wait_for.v1", { navigation: true });
     expect(r).toMatchObject({ ok: true, matched: "navigation", tabId: t.id });
   });
@@ -699,7 +740,7 @@ describe("registration", () => {
     const manifest = (await import("../manifest.json")).default as any;
     // The top-bar strip actions (AK17) are answered by the main view itself (ui/Main.tsx), not by the agent registration.
     const strip = (manifest.topbar?.actions ?? []).map((a: any) => a.action);
-    const ui = manifest.actions.filter((a: any) => a.handler === "ui" && !strip.includes(a.id)).map((a: any) => a.id);
+    const ui = manifest.actions.filter((a: any) => a.handler === "ui" && a.id !== "browser.open.v1" && !strip.includes(a.id)).map((a: any) => a.id);
     for (const id of ui) expect(handlers.has(id), id).toBe(true);
     const added = ["snapshot", "fill", "press", "select", "hover", "scroll", "wait_for", "console", "network"].map((x) => `browser.${x}.v1`);
     for (const id of added) expect(ui, id).toContain(id);

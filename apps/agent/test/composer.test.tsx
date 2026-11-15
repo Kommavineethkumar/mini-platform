@@ -9,6 +9,59 @@ document.body.append(root);
 afterEach(() => render(null, root));
 
 describe("composer drafts", () => {
+  it("appends a hand-off to the current draft and saves both", async () => {
+    let draft = "";
+    const consumed: number[] = [];
+    const c = {
+      followUpDefault: () => "queue", todoItems: () => [], attachSources: () => [], contextMeter: () => null,
+      loadSkills: async () => {}, draftOf: async () => draft,
+      saveDraft: (_id: string, text: string) => { draft = text; }, consumePrefill: (n: number) => consumed.push(n),
+    };
+    const state = { conv: { id: "a" }, session: { running: false, queue: [] }, skills: [], models: [], modelsLoaded: false, attachments: [], mode: "ask", thinking: "off" };
+    await act(async () => { render(<Composer c={c as never} s={state as never} />, root); });
+    const input = root.querySelector("textarea")!;
+    await act(() => { input.value = "unfinished"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => { render(<Composer c={c as never} s={{ ...state, prefill: { text: "hand-off", n: 1 } } as never} />, root); });
+    await act(async () => { await Promise.resolve(); });
+    expect(input.value).toBe("unfinished\n\nhand-off");
+    expect(draft).toBe("unfinished\n\nhand-off");
+    expect(consumed).toEqual([1]);
+  });
+
+  it("preserves a stored draft when a hand-off arrives before the draft loads", async () => {
+    let resolveDraft!: (value: string) => void;
+    const pending = new Promise<string>((resolve) => { resolveDraft = resolve; });
+    let saved = "";
+    const c = {
+      followUpDefault: () => "queue", todoItems: () => [], attachSources: () => [], contextMeter: () => null,
+      loadSkills: async () => {}, draftOf: () => pending,
+      saveDraft: (_id: string, text: string) => { saved = text; }, consumePrefill: () => {},
+    };
+    const state = { conv: { id: "a" }, session: { running: false, queue: [] }, skills: [], models: [], modelsLoaded: false, attachments: [], mode: "ask", thinking: "off", prefill: { text: "hand-off", n: 1 } };
+    await act(() => { render(<Composer c={c as never} s={state as never} />, root); });
+    await act(async () => { resolveDraft("stored draft"); await pending; });
+    expect(root.querySelector("textarea")!.value).toBe("stored draft\n\nhand-off");
+    expect(saved).toBe("stored draft\n\nhand-off");
+  });
+
+  it("does not restore a stale draft after the user clears text while it loads", async () => {
+    let resolveDraft!: (value: string) => void;
+    const pending = new Promise<string>((resolve) => { resolveDraft = resolve; });
+    const c = {
+      followUpDefault: () => "queue", todoItems: () => [], attachSources: () => [], contextMeter: () => null,
+      loadSkills: async () => {}, draftOf: () => pending, saveDraft: () => {}, consumePrefill: () => {},
+    };
+    const state = { conv: { id: "a" }, session: { running: false, queue: [] }, skills: [], models: [], modelsLoaded: false, attachments: [], mode: "ask", thinking: "off", prefill: { text: "hand-off", n: 1 } };
+    await act(() => { render(<Composer c={c as never} s={state as never} />, root); });
+    const input = root.querySelector("textarea")!;
+    await act(() => {
+      input.value = "typed"; input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.value = ""; input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => { resolveDraft("stale draft"); await pending; });
+    expect(input.value).toBe("hand-off");
+  });
+
   it("restores an unsent new-chat draft after visiting another chat and clears it on send", async () => {
     const drafts = new Map<string | undefined, string>();
     const c = {

@@ -213,6 +213,19 @@ export function sensitiveCall(actionId: string, input: unknown, refs: ReadonlyMa
 
 // ---------------------------------------------------------------- the shared state of one task
 
+const MODE_RANK: Record<Mode, number> = { read: 0, ask: 1, full: 2 };
+
+/** The stricter of two modes (`b` absent: `a`). */
+export function minMode(a: Mode, b?: Mode): Mode {
+  return b !== undefined && MODE_RANK[b] < MODE_RANK[a] ? b : a;
+}
+
+/** The site state of a whole task: where it began and the sites the person allowed. Every guard of the task shares it. */
+interface Sites {
+  firstSite?: string;
+  approved: Set<string>;
+}
+
 interface Shared {
   mode: Mode;
   startMode: Mode;
@@ -220,9 +233,10 @@ interface Shared {
   reasons: string[];
   flaggedSource?: string;
   downgradedFrom?: Mode;
-  firstSite?: string;
-  approved: Set<string>;
+  sites: Sites;
   listeners: Set<() => void>;
+  /** For a stricter sub-agent: the guard it was forked from. Its mode caps this one and a flag here reaches it too. */
+  parent?: RunGuard;
 }
 
 /**
@@ -241,47 +255,71 @@ export class RunGuard {
   readonly prompts = new Map<string, { tabId: string; kind: string; message: string }>();
 
   constructor(mode: Mode, firstSite?: string, shared?: Shared) {
-    this.s = shared ?? { mode, startMode: mode, flagged: false, reasons: [], firstSite, approved: new Set(), listeners: new Set() };
+    this.s = shared ?? { mode, startMode: mode, flagged: false, reasons: [], sites: { firstSite, approved: new Set() }, listeners: new Set() };
     this.current = firstSite;
   }
 
-  /** A guard for a sub-agent: the same mode, flag and approvals, its own tab. */
-  fork(): RunGuard {
-    return new RunGuard(this.s.mode, undefined, this.s);
+  /**
+   * A guard for a sub-agent, with its own tab. Without a stricter mode it is the same guard state: mode, flag and
+   * approvals are one. With a stricter one (`read` under `full`) it is a linked child: its calls use the stricter mode
+   * (and never one looser than the parent's), it shares the task's first site and approved sites, and a page it reads
+   * that tries to instruct it flags the parent too, so the whole task drops to Ask.
+   */
+  fork(stricterMode?: Mode): RunGuard {
+    const mode = stricterMode === undefined ? this.mode : minMode(this.mode, stricterMode);
+    if (mode === this.mode) return new RunGuard(this.s.mode, undefined, this.s);
+    return new RunGuard(mode, undefined, {
+      mode,
+      startMode: mode,
+      flagged: false,
+      reasons: [],
+      sites: this.s.sites,
+      listeners: new Set(),
+      parent: this,
+    });
   }
 
-  /** The mode sent with every call. Starts as the composer's; only ever gets stricter. */
+  /** The mode sent with every call. Starts as the composer's; only ever gets stricter (and never looser than a parent's). */
   get mode(): Mode {
-    return this.s.mode;
+    return minMode(this.s.mode, this.s.parent?.mode);
   }
   get startMode(): Mode {
     return this.s.startMode;
   }
-  get flagged() {
-    return this.s.flagged;
+  /** Whether this guard was forked with a stricter mode than its parent's. */
+  get linked(): boolean {
+    return !!this.s.parent;
   }
-  get reasons() {
-    return this.s.reasons;
+  get flagged(): boolean {
+    return this.s.flagged || !!this.s.parent?.flagged;
   }
-  get flaggedSource() {
-    return this.s.flaggedSource;
+  get reasons(): string[] {
+    return this.s.reasons.length || !this.s.parent ? this.s.reasons : this.s.parent.reasons;
   }
-  get downgradedFrom() {
+  get flaggedSource(): string | undefined {
+    return this.s.flaggedSource ?? this.s.parent?.flaggedSource;
+  }
+  get downgradedFrom(): Mode | undefined {
     return this.s.downgradedFrom;
   }
-  get firstSite() {
-    return this.s.firstSite;
+  get firstSite(): string | undefined {
+    return this.s.sites.firstSite;
   }
   get approved(): ReadonlySet<string> {
-    return this.s.approved;
+    return this.s.sites.approved;
   }
   approve(host: string) {
-    this.s.approved.add(host);
+    this.s.sites.approved.add(host);
   }
 
+  /** Listen for mode and flag changes; a linked child also hears its parent's (whose mode caps its own). */
   onChange(fn: () => void): () => void {
     this.s.listeners.add(fn);
-    return () => this.s.listeners.delete(fn);
+    const offParent = this.s.parent?.onChange(fn);
+    return () => {
+      this.s.listeners.delete(fn);
+      offParent?.();
+    };
   }
   private changed() {
     for (const l of [...this.s.listeners]) l();
@@ -300,8 +338,10 @@ export class RunGuard {
       s.mode = "ask";
       downgraded = true;
     }
+    // The page reached a sub-agent of the task: the task as a whole is no longer trusted (H7).
+    const up = s.parent?.flag(source, reasons);
     if (first || downgraded) this.changed();
-    return { first, downgraded };
+    return { first: first || !!up?.first, downgraded: downgraded || !!up?.downgraded };
   }
 
   /** Remember where this run's tab is and what its latest snapshot showed. */
@@ -317,7 +357,7 @@ export class RunGuard {
     const h = url ? hostOf(url) : "";
     if (h) {
       this.current = h;
-      this.s.firstSite ??= h;
+      this.s.sites.firstSite ??= h;
     }
     if (typeof output.tabId === "string" && output.tabId && (this.tabId === undefined || actionId === "browser.navigate.v1")) this.tabId = output.tabId;
     if (typeof output.outline === "string") {
@@ -330,7 +370,7 @@ export class RunGuard {
   noteTarget(actionId: string, input: unknown): void {
     if (actionId !== "browser.navigate.v1" || !isRecord(input)) return;
     const h = hostOf(str(input.url));
-    if (h) this.s.firstSite ??= h;
+    if (h) this.s.sites.firstSite ??= h;
   }
 
   /**
@@ -363,7 +403,8 @@ export class RunGuard {
     const sens = sensitiveCall(actionId, input, this.refs);
     if (!sens) return undefined;
     const host = this.current;
-    if (!host || !this.s.firstSite || host === this.s.firstSite || this.s.approved.has(host)) return undefined;
+    const { firstSite, approved } = this.s.sites;
+    if (!host || !firstSite || host === firstSite || approved.has(host)) return undefined;
     return { host, what: sens.what };
   }
 }

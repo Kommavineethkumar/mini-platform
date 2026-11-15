@@ -4,6 +4,7 @@ import "./ui/agent.css";
 import { render } from "preact";
 import { Chat } from "./ui/Chat";
 import { hasLaunch, parseLaunch } from "./core/launch";
+import { installShortcuts } from "./ui/CommandPalette";
 import { Controller } from "./ui/controller";
 import { bindViewLifecycle } from "./ui/lifecycle";
 import { Panel } from "./ui/Panel";
@@ -49,6 +50,8 @@ async function boot() {
     return;
   }
   render(view === "panel" ? <Panel c={c} /> : <Chat c={c} />, root);
+  // ⌘K palette, ⌘/ shortcuts, ⌘I inspector, ⌘⇧B Bot Studio, ⌘⇧M memory, ⌘. stop. All need ⌘ or Ctrl, so typing is never taken.
+  installShortcuts(c);
   // Opened by another view with a prompt or context (Browser "Ask the agent", Terminal hand-off, the palette): start a fresh chat for it.
   await c.load({ conversationId: params.conversationId, openLast: !hasLaunch(launch) || !!params.conversationId });
   c.applyLaunch(launch);

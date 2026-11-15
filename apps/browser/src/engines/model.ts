@@ -19,6 +19,12 @@ export interface EngineInfo {
   downloaded: boolean;
   available: boolean;
   version?: string;
+  channel?: string;
+  selected?: boolean;
+  diskBytes?: number;
+  downloadBytes?: number;
+  startError?: { message: string; cause?: string; at?: number };
+  download?: { phase: string; received?: number; total?: number; error?: string };
   reason?: string;
   /** Set by the host on the engine new pages open in. */
   current?: boolean;
@@ -68,6 +74,15 @@ export function parseEngines(body: unknown): EngineInfo[] {
       downloaded: r.downloaded !== false,
       available: r.available !== false,
       version: typeof r.version === "string" ? r.version : undefined,
+      channel: typeof r.channel === "string" ? r.channel : undefined,
+      selected: typeof r.selected === "boolean" ? r.selected : undefined,
+      diskBytes: typeof r.diskBytes === "number" ? r.diskBytes : undefined,
+      downloadBytes: typeof r.downloadBytes === "number" ? r.downloadBytes : undefined,
+      startError: typeof r.startError?.message === "string" ? { message: r.startError.message, cause: r.startError.cause, at: r.startError.at } : undefined,
+      download: typeof r.download?.phase === "string" ? {
+        phase: r.download.phase, received: typeof r.download.received === "number" ? r.download.received : undefined,
+        total: typeof r.download.total === "number" ? r.download.total : undefined, error: typeof r.download.error === "string" ? r.download.error : undefined,
+      } : undefined,
       reason: typeof r.reason === "string" ? r.reason : undefined,
       current: r.current === true || r.selected === true || (top !== undefined && r.id === top) ? true : undefined,
       kind: r.kind === "native" || r.kind === "offscreen" ? r.kind : undefined,

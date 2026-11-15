@@ -1,0 +1,112 @@
+import { describe, expect, it, vi } from "vitest";
+import { MAX_HITS, MAX_HITS_PER_FILE, MAX_SCAN_FILE_BYTES, findInText, flatten, groupResults, searchWorkspace, snippet, type SearchDeps } from "../src/search";
+
+describe("findInText", () => {
+  const text = "const a = 1;\n  let Foo = foo();\nnone";
+  it("finds matching lines with 1-based line and column and highlight ranges", () => {
+    expect(findInText(text, "foo").hits).toEqual([{ line: 2, col: 7, text: "let Foo = foo();", ranges: [[4, 7], [10, 13]] }]);
+  });
+  it("can match case", () => {
+    expect(findInText(text, "foo", { caseSensitive: true }).hits).toEqual([{ line: 2, col: 13, text: "let Foo = foo();", ranges: [[10, 13]] }]);
+  });
+  it("treats the query as plain text, not a pattern", () => {
+    expect(findInText("a.b\naxb\n(x)", ".").hits.map((h) => h.line)).toEqual([1]);
+    expect(findInText("a.b\naxb\n(x)", "(x)").hits.map((h) => h.line)).toEqual([3]);
+  });
+  it("stops at the per-file limit and says there are more", () => {
+    const r = findInText(Array.from({ length: 80 }, () => "hit").join("\n"), "hit");
+    expect(r.hits).toHaveLength(MAX_HITS_PER_FILE);
+    expect(r.more).toBe(true);
+    expect(findInText("hit\r\nhit", "hit")).toEqual({ hits: [expect.objectContaining({ line: 1 }), expect.objectContaining({ line: 2 })], more: false });
+  });
+});
+
+describe("snippet", () => {
+  it("shortens a long line around the match and moves the ranges with it", () => {
+    const line = "x".repeat(300) + "needle" + "y".repeat(300);
+    const s = snippet(line, [300], 6);
+    expect(s.text.startsWith("…")).toBe(true);
+    expect(s.text.endsWith("…")).toBe(true);
+    expect(s.text.length).toBeLessThan(190);
+    expect(s.ranges).toHaveLength(1);
+    expect(s.text.slice(s.ranges[0]![0], s.ranges[0]![1])).toBe("needle");
+  });
+});
+
+describe("groupResults", () => {
+  const files = [
+    { path: "src/b.ts", text: "x foo\nbar\nfoo again" },
+    { path: "src/a.ts", text: "nothing here" },
+    { path: "docs/foo.md", text: "bar" },
+    { path: "img/foo.png", text: null },
+    { path: "bin/tool", text: "foo\0binary" },
+    { path: "src/b.ts", text: "duplicate foo" },
+  ];
+  it("groups matches by file in path order, with name-only matches", () => {
+    const r = groupResults(files, "foo");
+    expect(r.groups.map((g) => [g.path, g.nameOnly, g.hits.map((h) => h.line)])).toEqual([
+      ["docs/foo.md", true, []],
+      ["img/foo.png", true, []],
+      ["src/b.ts", false, [1, 3]],
+    ]);
+    expect(r.total).toBe(2);
+    expect(r.truncated).toBe(false);
+  });
+  it("flattens to one target per row", () => {
+    expect(flatten(groupResults(files, "foo").groups)).toEqual([
+      { path: "docs/foo.md", line: 1, column: 1 },
+      { path: "img/foo.png", line: 1, column: 1 },
+      { path: "src/b.ts", line: 1, column: 3 },
+      { path: "src/b.ts", line: 3, column: 1 },
+    ]);
+  });
+  it("caps the total and reports that it was cut", () => {
+    const many = Array.from({ length: 30 }, (_, i) => ({ path: `f${String(i).padStart(2, "0")}.txt`, text: Array.from({ length: 40 }, () => "hit").join("\n") }));
+    const r = groupResults(many, "hit");
+    expect(r.total).toBe(MAX_HITS);
+    expect(r.truncated).toBe(true);
+    expect(r.groups).toHaveLength(13);
+    expect(r.groups[12]!.hits).toHaveLength(20);
+  });
+});
+
+describe("searchWorkspace", () => {
+  const deps = (over: Partial<SearchDeps> = {}): SearchDeps => ({
+    remote: async () => ({ paths: ["a.ts", "gone.ts"], truncated: false }),
+    walk: async () => ({ files: [], truncated: false }),
+    read: async (p) => { if (p === "a.ts") return "foo on disk\n"; throw new Error("not_found"); },
+    buffers: new Map(),
+    ...over,
+  });
+
+  it("uses files.search.v1 for candidates, reads them, and prefers unsaved buffers", async () => {
+    const walk = vi.fn(async () => ({ files: [], truncated: false }));
+    const r = await searchWorkspace(" foo ", {}, deps({ walk, buffers: new Map([["a.ts", "edited\nfoo unsaved"], ["b.ts", "foo in a new tab"]]) }));
+    expect(walk).not.toHaveBeenCalled();
+    expect(r).toMatchObject({ source: "files", total: 2, truncated: false });
+    expect(r!.groups.map((g) => [g.path, g.hits[0]!.line, g.hits[0]!.text])).toEqual([["a.ts", 2, "foo unsaved"], ["b.ts", 1, "foo in a new tab"]]);
+  });
+
+  it("falls back to scanning the workspace when the Files app is not available", async () => {
+    const read = vi.fn(async (p: string) => (p === "big.log" ? "foo" : `foo in ${p}`));
+    for (const remote of [async () => null, async () => { throw new Error("capability_not_granted"); }]) {
+      const r = await searchWorkspace("foo", {}, deps({
+        remote, read,
+        walk: async () => ({ files: [{ path: "x.ts", size: 10 }, { path: "big.log", size: MAX_SCAN_FILE_BYTES + 1 }, { path: "y.ts", size: 10 }], truncated: true }),
+      }));
+      expect(r).toMatchObject({ source: "scan", total: 2, truncated: true });
+      expect(r!.groups.map((g) => g.path)).toEqual(["x.ts", "y.ts"]);
+    }
+    expect(read).not.toHaveBeenCalledWith("big.log");
+  });
+
+  it("does not search for a query shorter than two characters", async () => {
+    const remote = vi.fn(async () => null);
+    expect(await searchWorkspace(" f ", {}, deps({ remote }))).toEqual({ groups: [], total: 0, truncated: false, source: "scan" });
+    expect(remote).not.toHaveBeenCalled();
+  });
+
+  it("returns null when it was cancelled", async () => {
+    expect(await searchWorkspace("foo", {}, deps(), () => true)).toBeNull();
+  });
+});

@@ -14,9 +14,10 @@ const SURFACE_INFO: Record<SurfaceId, { icon: string; sub: string }> = {
   command: { icon: "zap", sub: "An action in the command palette" },
   skill: { icon: "wand", sub: "Steps the Mini agent can follow" },
   background: { icon: "clock", sub: "Runs on a schedule and can alert in the top bar" },
+  bot: { icon: "agent", sub: "A persona, triggers and handoff rules your team can set up" },
 };
 
-/** Pick a blueprint: four cards, one radio group, arrow keys move. */
+/** Pick a blueprint: one card each, one radio group, arrow keys move. */
 export function BlueprintPicker({ current, onPick }: { current: string; onPick: (id: string) => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const onKey = (e: KeyboardEvent) => {

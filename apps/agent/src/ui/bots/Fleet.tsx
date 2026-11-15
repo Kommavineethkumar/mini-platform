@@ -1,0 +1,205 @@
+// Fleet Home: every bot's state at a glance, ready-made bots in one click, and packs in and out as `.bot.json`.
+import { Button, Checkbox, Icon, Spinner } from "@mini/kit";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { BOT_ARCHETYPES } from "../../core/bot-pack";
+import type { BotPackV2 } from "../../core/types";
+import { scopeLabel } from "../bot";
+import type { Controller, UiState } from "../controller";
+import { copyText } from "../copy";
+import { MAX_PACK_BYTES, applyBotImport, createBotFromArchetype, downloadPack, errText, exportBots, loadFleet, packFileName, previewBotImport, type BotImportResult, type BotRuntimeState } from "./actions";
+
+const CIRCUIT: Record<string, { tone: string; label: string }> = { open: { tone: "danger", label: "Circuit open" }, half_open: { tone: "warn", label: "Recovering" }, closed: { tone: "ok", label: "Healthy" } };
+const fleetTone = (b: BotRuntimeState) => (b.circuitState === "open" ? CIRCUIT.open! : b.deadLetterCount ? { tone: "danger", label: "Needs attention" } : b.circuitState === "half_open" ? CIRCUIT.half_open! : b.paused && b.triggerCount === 0 ? { tone: "", label: "On demand" } : CIRCUIT.closed!);
+
+/** Bots out as a pack: copy it, or save it as a file. */
+export function PackExport({ c, ids, label = "Export pack" }: { c: Controller; ids: readonly string[]; label?: string }) {
+  const [pack, setPack] = useState<BotPackV2 | undefined>();
+  const [tests, setTests] = useState(true);
+  const [state, setState] = useState(false);
+  const [note, setNote] = useState<{ ok: boolean; text: string } | undefined>();
+  const [busy, setBusy] = useState(false);
+  const make = async () => {
+    setBusy(true);
+    setNote(undefined);
+    try {
+      setPack(await exportBots(c, ids, { includeTests: tests, includeState: state }));
+    } catch (e) {
+      setPack(undefined);
+      setNote({ ok: false, text: errText(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const text = pack ? JSON.stringify(pack, null, 2) : "";
+  return (
+    <div class="bsx-pack-export">
+      <div class="bs-row">
+        <Checkbox checked={tests} onChange={(v) => { setTests(v); setPack(undefined); }} label="Include test cases" />
+        <Checkbox checked={state} onChange={(v) => { setState(v); setPack(undefined); }} label="Include working memory as starter state" />
+      </div>
+      <div class="bs-row">
+        <Button size="sm" icon="upload" disabled={busy || !ids.length} onClick={() => void make()}>{label}</Button>
+        {pack && <Button size="sm" kind="ghost" icon="copy" onClick={() => void copyText(text).then((ok) => setNote({ ok, text: ok ? "Copied the pack." : "Could not copy. Select the text below instead." }))}>Copy pack</Button>}
+        {pack && <Button size="sm" kind="ghost" icon="download" onClick={() => setNote(downloadPack(pack) ? { ok: true, text: `Saved ${packFileName(pack)}.` } : { ok: false, text: "This frame cannot save files. Copy the pack instead." })}>Download {packFileName(pack)}</Button>}
+      </div>
+      {pack && <textarea class="inp bs-payload bsx-pack-json" rows={8} readOnly spellcheck={false} aria-label="Exported pack" value={text} />}
+      {note && <div class={note.ok ? "bs-ok" : "bs-error"} role={note.ok ? "status" : "alert"}>{note.text}</div>}
+    </div>
+  );
+}
+
+/** A pack in: shown as a plan first (what it makes, what it changes, what each bot would be allowed), then applied. */
+export function PackImport({ c, onImported }: { c: Controller; onImported?: (ids: string[]) => void }) {
+  const [text, setText] = useState("");
+  const [result, setResult] = useState<BotImportResult | undefined>();
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<{ ok: boolean; text: string } | undefined>();
+  const file = useRef<HTMLInputElement>(null);
+  const preview = async (raw = text) => {
+    setBusy(true);
+    setNote(undefined);
+    try {
+      setResult(await previewBotImport(c, raw));
+    } catch (e) {
+      setResult({ ok: false, errors: [errText(e)] });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const pick = async (f: File | undefined) => {
+    if (!f) return;
+    if (f.size > MAX_PACK_BYTES) { setResult({ ok: false, errors: [`The pack must be at most ${MAX_PACK_BYTES / 1024} KB.`] }); return; }
+    const raw = await f.text();
+    setText(raw);
+    await preview(raw);
+  };
+  const apply = async () => {
+    if (!result?.ok) return;
+    setBusy(true);
+    try {
+      const done = await applyBotImport(c, result);
+      setNote({ ok: true, text: `Imported ${done.imported} bot${done.imported === 1 ? "" : "s"}: ${done.created.length} new, ${done.updated.length} updated.` });
+      setResult(undefined);
+      setText("");
+      onImported?.([...done.created, ...done.updated]);
+    } catch (e) {
+      const m = errText(e);
+      setNote({ ok: false, text: /active or interrupted run/i.test(m) ? "One of these bots is busy right now. Import again when it is idle." : m });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div class="bsx-pack-import">
+      <textarea class="inp bs-payload" rows={4} spellcheck={false} aria-label="Pack to import" value={text} placeholder={'Paste a .bot.json pack: { "schema": "mini.bot-pack/v2", "bots": [ … ] }'} onInput={(e) => { setText(e.currentTarget.value); setResult(undefined); setNote(undefined); }} />
+      <div class="bs-row">
+        <Button size="sm" icon="eye" disabled={busy || !text.trim()} onClick={() => void preview()}>Preview import</Button>
+        <Button size="sm" kind="ghost" icon="file" onClick={() => file.current?.click()}>Choose a .bot.json file</Button>
+        <input ref={file} class="visually-hidden" type="file" accept=".json,application/json" aria-label="Pack file" tabIndex={-1} onChange={(e) => { const f = e.currentTarget.files?.[0]; e.currentTarget.value = ""; void pick(f); }} />
+        {busy && <Spinner size={12} />}
+      </div>
+      {result && !result.ok && <div class="bs-error" role="alert">{result.errors.slice(0, 6).map((x, i) => <div key={i}>{x}</div>)}</div>}
+      {result?.ok && (
+        <div class="bsx-plan" role="group" aria-label="Import plan">
+          <div class="bs-card-title">Import plan<span class="muted">Nothing is changed until you apply it</span></div>
+          <ul class="bsx-list">
+            {result.plan.map((p) => (
+              <li class="bsx-plan-row" key={p.botId} data-action={p.action} data-slug={p.slug}>
+                <span class={`bs-badge ${p.action === "create" ? "ok" : "warn"}`}>{p.action === "create" ? "New bot" : "Updates"}</span>
+                <b>{p.title}</b>
+                <span class="muted">{p.addedScopes.length ? `gains ${p.addedScopes.map((x) => `${scopeLabel(x)} (${x})`).join(", ")}` : p.action === "create" ? "may use any app the Agent may use" : "gains no new actions"}</span>
+              </li>
+            ))}
+          </ul>
+          {result.warnings.length > 0 && <div class="bs-badge warn" role="status"><Icon name="warn" size={12} /><span>{result.warnings.slice(0, 6).join(" ")}</span></div>}
+          <div class="bs-row"><Button size="sm" kind="primary" icon="download" disabled={busy} onClick={() => void apply()}>{busy ? "Importing…" : `Apply import (${result.plan.length})`}</Button></div>
+        </div>
+      )}
+      {note && <div class={note.ok ? "bs-ok" : "bs-error"} role={note.ok ? "status" : "alert"}>{note.text}</div>}
+    </div>
+  );
+}
+
+export function FleetHome({ c, s, onSelect }: { c: Controller; s: UiState; onSelect: (id: string) => void }) {
+  const [fleet, setFleet] = useState<BotRuntimeState[] | undefined>();
+  const [busy, setBusy] = useState("");
+  const [note, setNote] = useState<{ ok: boolean; text: string } | undefined>();
+  const [rev, setRev] = useState(0);
+  const stampOf = s.convs.filter((x) => x.bot).map((x) => `${x.id}:${x.updatedAt}`).join(",");
+  useEffect(() => {
+    let on = true;
+    void loadFleet(c).then((f) => { if (on) setFleet(f); }, () => { if (on) setFleet([]); });
+    return () => { on = false; };
+  }, [stampOf, rev, s.deadLetters.length]);
+  const create = async (slug: string, title: string) => {
+    setBusy(slug);
+    setNote(undefined);
+    try {
+      const made = await createBotFromArchetype(c, slug);
+      setNote({ ok: true, text: made.action === "create" ? `${title} is ready, with its triggers, test cases and starter memory.` : `${title} already existed, so it took the archetype's settings.` });
+      setRev((n) => n + 1);
+      onSelect(made.id);
+    } catch (e) {
+      setNote({ ok: false, text: errText(e) });
+    } finally {
+      setBusy("");
+    }
+  };
+  const list = fleet ?? [];
+  const count = (f: (b: BotRuntimeState) => boolean) => list.filter(f).length;
+  const stats: [string, number, string?][] = [
+    ["Bots", list.length],
+    ["Running by themselves", count((b) => !b.paused)],
+    ["Paused", count((b) => b.paused), count((b) => b.paused) ? "warn" : undefined],
+    ["Circuits open", count((b) => b.circuitState === "open"), count((b) => b.circuitState === "open") ? "danger" : undefined],
+    ["Dead letters", list.reduce((n, b) => n + b.deadLetterCount, 0), list.some((b) => b.deadLetterCount) ? "danger" : undefined],
+  ];
+  return (
+    <div class="bsx-fleet">
+      <section class="bs-card" aria-label="Fleet health">
+        <div class="bs-card-title">Fleet home<Button size="sm" kind="ghost" icon="refresh" label="Refresh fleet" onClick={() => setRev((n) => n + 1)}>Refresh</Button></div>
+        <dl class="bsx-fleet-strip">
+          {stats.map(([k, v, t]) => <div class={`bs-stat${t ? ` ${t}` : ""}`} key={k} data-stat={k}><dt>{k}</dt><dd>{v}</dd></div>)}
+        </dl>
+        {!fleet ? <div class="muted" role="status"><Spinner size={10} /> Loading the fleet…</div> : list.length ? (
+          <ul class="bsx-list bsx-fleet-list">
+            {list.map((b) => {
+              const t = fleetTone(b);
+              return (
+                <li key={b.id}>
+                  <button type="button" class="bsx-fleet-row" data-bot={b.id} data-circuit={b.circuitState} onClick={() => onSelect(b.id)}>
+                    <span class={`bs-dot ${t.tone}`} aria-hidden="true" />
+                    <span class="bd-text"><span class="bd-t">{b.title}</span><span class="bd-s">{[b.role, `${b.triggerCount} trigger${b.triggerCount === 1 ? "" : "s"} on`, b.consecutiveFailures ? `${b.consecutiveFailures} failure${b.consecutiveFailures === 1 ? "" : "s"} in a row` : "", b.deadLetterCount ? `${b.deadLetterCount} dead letter${b.deadLetterCount === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ")}</span></span>
+                    <span class={`bs-badge ${t.tone}`}>{t.label}</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        ) : <div class="muted">No bots yet. Start with a ready-made one below.</div>}
+      </section>
+      <section class="bs-card" aria-label="Ready-made bots">
+        <div class="bs-card-title">Ready-made bots<span class="muted">One click: triggers, test cases and starter memory included</span></div>
+        <ul class="bsx-archetypes">
+          {BOT_ARCHETYPES.map((a) => (
+            <li class="bsx-archetype" key={a.slug} data-archetype={a.slug}>
+              <div class="bd-text">
+                <span class="bd-t">{a.title}</span>
+                <span class="bd-s">{[a.role, `${a.triggers?.length ?? 0} trigger${a.triggers?.length === 1 ? "" : "s"}`, `${a.testCases?.length ?? 0} test${a.testCases?.length === 1 ? "" : "s"}`, a.mode === "full" ? "full access" : a.mode === "ask" ? "asks before acting" : "read only"].filter(Boolean).join(" · ")}</span>
+              </div>
+              <Button size="sm" icon="plus" label={`Add ${a.title}`} disabled={!!busy} onClick={() => void create(a.slug, a.title)}>{busy === a.slug ? "Adding…" : "Add"}</Button>
+            </li>
+          ))}
+        </ul>
+        {note && <div class={note.ok ? "bs-ok" : "bs-error"} role={note.ok ? "status" : "alert"}>{note.text}</div>}
+      </section>
+      <section class="bs-card" aria-label="Bot packs">
+        <div class="bs-card-title">Bot packs<span class="muted">Portable .bot.json</span></div>
+        <div class="lbl">Import</div>
+        <PackImport c={c} onImported={() => setRev((n) => n + 1)} />
+        <div class="lbl">Export every bot</div>
+        <PackExport c={c} ids={list.map((b) => b.id)} label="Export all bots" />
+      </section>
+    </div>
+  );
+}

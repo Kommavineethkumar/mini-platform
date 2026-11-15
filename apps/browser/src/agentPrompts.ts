@@ -17,6 +17,7 @@ import { isBlocking, type Prompt } from "./core/prompts";
 import { authHost, hostOf } from "./core/url";
 import { assertNotStopped, BlockedByDialog, CALL, mustBeDriving, pickTab, type Call } from "./agentGuard";
 import { holdForPerson, onPromptQueued, promptsOf, settlePrompt } from "./live";
+import { PENDING_NOTE } from "./automation";
 import { mini } from "./mini";
 import { tabs } from "./state";
 import { wv } from "./webview";
@@ -96,7 +97,8 @@ export function withPrompts(name: string, fn: (input: any) => Promise<unknown>):
       if ("dialog" in first) {
         // The page paused on a dialog before the op finished. The op may be stuck behind it; it is left to end by itself.
         const tabId = call.tabId!;
-        return await decorate({ ok: true, ...identity(tabId) }, tabId, {
+        // Same pending-outcome contract as an engine `settled: false` (see PENDING_NOTE in automation.ts).
+        return await decorate({ ok: true, settled: false, outcome: "unknown", pending: PENDING_NOTE, ...identity(tabId) }, tabId, {
           dialogOpened: (await viewsOf(tabId)).find((v) => v.id === first.dialog.requestId),
           note: "The page paused on a dialog while this ran, so the action may not have finished. Answer the dialog (see dialogOpened.howTo), then check the page with browser.snapshot.v1.",
         });
@@ -109,7 +111,13 @@ export function withPrompts(name: string, fn: (input: any) => Promise<unknown>):
       if (call.tabId && ACTS_ON_PAGE.test(name)) {
         const before = new Set(promptsOf(call.tabId).filter(isBlocking).map((p) => p.requestId));
         const late = before.size ? undefined : await dialogWithin(call.tabId, promptTuning.dialogGraceMs);
-        if (late) extra = { dialogOpened: (await viewsOf(call.tabId)).find((v) => v.id === late.requestId), note: "The page paused on a dialog right after this. Answer it (see dialogOpened.howTo) before the next action." };
+        const unknown = (first.value as { settled?: unknown } | null)?.settled === false;
+        if (late) extra = {
+          dialogOpened: (await viewsOf(call.tabId)).find((v) => v.id === late.requestId),
+          note: unknown
+            ? "The page opened a dialog before this action finished, so whether it took effect is unknown. Answer the dialog (see dialogOpened.howTo), then check the page with browser.snapshot.v1. Do not retry the action first."
+            : "The page paused on a dialog right after this. Answer it (see dialogOpened.howTo) before the next action.",
+        };
       }
       return await decorate(first.value, call.tabId ?? (first.value as { tabId?: string } | null)?.tabId, extra);
     } finally {

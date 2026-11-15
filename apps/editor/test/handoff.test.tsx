@@ -8,7 +8,7 @@ import { App } from "../src/App";
 
 vi.mock("../src/lang", () => ({ loadLang: async () => null }));
 vi.mock("@mini/sdk", () => ({ mini: {
-  view: { params: {} }, ui: { setTitle: vi.fn(), toast: vi.fn() },
+  view: { params: {} }, context: { workspace: "ws-handoff" }, ui: { setTitle: vi.fn(), toast: vi.fn() },
   fs: { list: vi.fn(async () => []), stat: vi.fn(), write: vi.fn() },
   cap: vi.fn(async () => ({})), handle: () => () => {}, on: vi.fn(),
 } }));
@@ -32,7 +32,7 @@ const editor = () => EditorView.findFromDOM(root.querySelector(".cm-editor")!)!;
 const click = async (label: string) => act(() => [...document.querySelectorAll("button")].find((b) => b.textContent === label)!.click());
 const assertDraft = (text: string, title: string) => {
   expect(editor().state.doc.toString()).toBe(text);
-  expect(root.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toContain(title);
+  expect(root.querySelector('.tabs [role="tab"][aria-selected="true"]')?.textContent).toContain(title);
   expect(root.textContent).toContain("Unsaved");
   expect(mini.cap).not.toHaveBeenCalled();
   expect(mini.fs.write).not.toHaveBeenCalled();
@@ -43,7 +43,7 @@ it.each(["cold", "warm"])("receives share.text on %s delivery without writing a 
   await open(delivery === "cold" ? intent : {});
   if (delivery === "warm") await emit("intent", intent);
   assertDraft("selected text", "Selection");
-  expect(root.querySelectorAll('[role="tab"]')).toHaveLength(1);
+  expect(root.querySelectorAll('.tabs [role="tab"]')).toHaveLength(1);
 });
 
 it.each(["cold", "warm", "warm-direct"])("receives a %s draft with title, source and language", async (delivery) => {
@@ -58,7 +58,7 @@ it.each(["cold", "warm", "warm-direct"])("receives a %s draft with title, source
 it("keeps existing drafts when another selection arrives and saves edited text only on confirmation", async () => {
   await open({ draft: { text: "first", title: "First" } });
   await emit("intent", { intent: "share.text", data: { text: "second", title: "Second" } });
-  expect(root.querySelectorAll('[role="tab"]')).toHaveLength(2);
+  expect(root.querySelectorAll('.tabs [role="tab"]')).toHaveLength(2);
   await act(() => editor().dispatch({ changes: { from: 0, to: 6, insert: "edited selection" } }));
   await click("Save");
   expect(mini.cap).not.toHaveBeenCalled();
@@ -66,7 +66,7 @@ it("keeps existing drafts when another selection arrives and saves edited text o
   await act(() => { input.value = "snippets/example.txt"; input.dispatchEvent(new Event("input", { bubbles: true })); });
   await click("Save draft");
   expect(mini.cap).toHaveBeenCalledWith("host.fs", "create", { path: "${workspace}/snippets/example.txt", content: "edited selection", createDirs: true });
-  expect(root.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toContain("example.txt");
+  expect(root.querySelector('.tabs [role="tab"][aria-selected="true"]')?.textContent).toContain("example.txt");
   expect(editor().state.doc.toString()).toBe("edited selection");
   expect(root.querySelector('[role="status"]')?.textContent).toContain("Saved");
 });
@@ -74,7 +74,7 @@ it("keeps existing drafts when another selection arrives and saves edited text o
 it("ignores malformed drafts", async () => {
   await open({ draft: { text: 123 } });
   await emit("intent", { intent: "share.text", data: {} });
-  expect(root.querySelectorAll('[role="tab"]')).toHaveLength(0);
+  expect(root.querySelectorAll('.tabs [role="tab"]')).toHaveLength(0);
   expect(mini.cap).not.toHaveBeenCalled();
 });
 

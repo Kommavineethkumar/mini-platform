@@ -1,0 +1,95 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { signal } from "@preact/signals";
+
+// Only the tab strip is real; the page, tab and host plumbing around it is stubbed with signals the tests drive.
+const tabs = signal<any>({ tabs: [], groups: [] });
+const activeTab = signal<any>(undefined);
+const audible = signal<ReadonlySet<string>>(new Set());
+const muteStatus = signal<Record<string, { muted: boolean; state: "pending" | "failed"; error?: string }>>({});
+const owners = signal<Record<string, unknown>>({});
+const setTabMuted = vi.fn(async () => {});
+const retryTabMute = vi.fn(async () => {});
+const activate = vi.fn(async () => {});
+vi.mock("../state", () => ({ tabs, activeTab, instanceId: () => "pane-1" }));
+vi.mock("../pages", () => ({ audible, tabMuteStatus: muteStatus, owners, setTabMuted, retryTabMute, engineOfTab: () => undefined }));
+vi.mock("../sidebar", () => ({ handleSidebarCommand: vi.fn(async () => {}) }));
+vi.mock("../tabDrag", () => ({ allowTabDrop: vi.fn(), dropTab: vi.fn(), endTabDrag: vi.fn(), startTabDrag: vi.fn() }));
+vi.mock("../engines/registry", () => ({ engines: signal([]), menuCtx: vi.fn() }));
+vi.mock("../tabActions", () => ({ activate, closeTab: vi.fn(), newTab: vi.fn() }));
+const { TabStrip } = await import("./TabStrip");
+
+let root: HTMLDivElement;
+const tab = (id: string, extra: Record<string, unknown> = {}) => ({ id, url: `https://${id}.example/`, title: id.toUpperCase(), lastActive: 1, ...extra });
+const chip = (id: string) => [...root.querySelectorAll<HTMLElement>('[role="tab"]')].find((el) => el.textContent?.includes(id.toUpperCase()))!;
+/** The chip's sound control: any button other than Close. */
+const soundOf = (id: string) => [...chip(id).querySelectorAll<HTMLButtonElement>("button")].find((b) => !b.getAttribute("aria-label")?.startsWith("Close"));
+const show = async () => { await act(async () => render(h(TabStrip, {}), root)); };
+
+beforeEach(() => {
+  root = document.createElement("div"); document.body.append(root);
+  tabs.value = { tabs: [], groups: [] }; audible.value = new Set(); muteStatus.value = {};
+  setTabMuted.mockClear(); retryTabMute.mockClear(); activate.mockClear();
+});
+afterEach(() => { render(null, root); root.remove(); });
+
+describe("TabStrip sound control", () => {
+  it("shows nothing for a quiet, unmuted tab and a mute control for an audible one", async () => {
+    tabs.value = { tabs: [tab("a"), tab("b")], groups: [] };
+    audible.value = new Set(["b"]);
+    await show();
+    expect(soundOf("a")).toBeUndefined();
+    const b = soundOf("b")!;
+    expect(b.getAttribute("aria-label")).toBe("Mute Tab");
+    expect(b.getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("presents a pending mute as busy, without claiming the tab is quiet", async () => {
+    tabs.value = { tabs: [tab("a", { muted: true })], groups: [] };
+    audible.value = new Set(["a"]);
+    muteStatus.value = { a: { muted: true, state: "pending" } };
+    await show();
+    const b = soundOf("a")!;
+    expect(b.getAttribute("aria-busy")).toBe("true");
+    expect(b.getAttribute("aria-pressed")).toBe("true");
+    expect(b.title).toBe("Muting…");
+    expect(b.className).toContain("mute-pending");
+    // Confirmation lifts the busy state; the control stays to unmute.
+    await act(async () => { muteStatus.value = {}; audible.value = new Set(); });
+    const settled = soundOf("a")!;
+    expect(settled.getAttribute("aria-busy")).toBe("false");
+    expect(settled.getAttribute("aria-label")).toBe("Unmute Tab");
+    expect(settled.title).toBe("");
+  });
+
+  it("keeps the control for a pending unmute of a quiet tab", async () => {
+    tabs.value = { tabs: [tab("a", { muted: false })], groups: [] };
+    muteStatus.value = { a: { muted: false, state: "pending" } };
+    await show();
+    expect(soundOf("a")!.title).toBe("Unmuting…");
+  });
+
+  it("says a failed mute failed and retries the same state on click, without activating the tab", async () => {
+    tabs.value = { tabs: [tab("a", { muted: true })], groups: [] };
+    audible.value = new Set(["a"]);
+    muteStatus.value = { a: { muted: true, state: "failed", error: "The page hasn't confirmed it" } };
+    await show();
+    const b = soundOf("a")!;
+    expect(b.getAttribute("aria-label")).toBe("Couldn't mute tab. Try again");
+    expect(b.title).toBe("Couldn't mute this tab: The page hasn't confirmed it. Click to try again.");
+    await act(async () => { b.click(); });
+    expect(retryTabMute).toHaveBeenCalledWith("a");
+    expect(setTabMuted).not.toHaveBeenCalled();
+    expect(activate).not.toHaveBeenCalled();
+  });
+
+  it("toggles a settled tab through setTabMuted", async () => {
+    tabs.value = { tabs: [tab("a")], groups: [] };
+    audible.value = new Set(["a"]);
+    await show();
+    await act(async () => { soundOf("a")!.click(); });
+    expect(setTabMuted).toHaveBeenCalledWith("a");
+    expect(retryTabMute).not.toHaveBeenCalled();
+  });
+});

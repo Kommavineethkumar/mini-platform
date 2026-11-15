@@ -44,9 +44,9 @@ function insertions(history: readonly ModelMessage[]): Insertion[] {
 /** `userContent(text, attachments)` is the text itself, or the attached context followed by a blank line and the text. */
 const carries = (content: string, text: string) => content === text || content.endsWith(`\n\n${text}`);
 
-const CONTEXT_RE = /<context kind="(page|terminal|file|text|skill)" label="([^"]*)">\n([\s\S]*?)\n<\/context>/g;
+const CONTEXT_RE = /<context kind="(page|terminal|file|text|skill|memory|run|doc)" label="([^"]*)">\n([\s\S]*?)\n<\/context>/g;
 
-/** The page, file, terminal and text context a message was sent with, read back from what the model was given. */
+/** The page, file, terminal, text and memory context a message was sent with, read back from what the model was given. */
 export function contextsOf(content: string, text: string): { attachments: ContextAttachment[]; skill: boolean } {
   const head = content === text ? "" : content.slice(0, content.length - text.length - 2);
   const attachments: ContextAttachment[] = [];

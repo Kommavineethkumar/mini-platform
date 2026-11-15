@@ -9,7 +9,7 @@
     "build": "vite build",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run --passWithNoTests",
-    "test:browser": "node ../editor/test/run-browser.mjs test/ui-smoke.mjs test/concurrent-save.browser.mjs"
+    "test:browser": "node ../editor/test/run-browser.mjs test/ui-smoke.mjs test/concurrent-save.browser.mjs test/workspace-races.browser.mjs"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.4",

@@ -1833,5 +1833,1012 @@
       "server"
     ],
     "minHost": "0.1.0"
+  },
+  "live/default": {
+    "schema": "mini.app/v1",
+    "id": "com.acme.pulse",
+    "name": "Pulse",
+    "version": "0.1.0",
+    "publisher": {
+      "id": "acme",
+      "name": "Acme"
+    },
+    "description": "A checklist with two Dashboard widgets: what is still open, and how much is done.",
+    "icon": "icon.svg",
+    "category": "developer",
+    "entry": {
+      "ui": "ui/index.html",
+      "worker": "worker.js"
+    },
+    "views": [
+      {
+        "id": "main",
+        "title": "Pulse",
+        "slots": [
+          "full-page",
+          "pane",
+          "sidebar-panel"
+        ],
+        "default": "pane"
+      }
+    ],
+    "actions": [
+      {
+        "id": "pulse.items.list.v1",
+        "title": "List the items",
+        "description": "Every item on the checklist, done or not.",
+        "input": {
+          "type": "object",
+          "properties": {}
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            }
+          },
+          "required": [
+            "items"
+          ]
+        },
+        "sideEffect": "none",
+        "handler": "worker"
+      },
+      {
+        "id": "pulse.items.add.v1",
+        "title": "Add an item",
+        "description": "Adds an item to the checklist.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "title": {
+              "type": "string",
+              "maxLength": 120
+            }
+          },
+          "required": [
+            "title"
+          ]
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "count": {
+              "type": "integer"
+            }
+          }
+        },
+        "sideEffect": "local",
+        "handler": "worker"
+      },
+      {
+        "id": "pulse.items.toggle.v1",
+        "title": "Tick an item",
+        "description": "Marks an item done, or not done again.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id"
+          ]
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "count": {
+              "type": "integer"
+            }
+          }
+        },
+        "sideEffect": "local",
+        "handler": "worker"
+      },
+      {
+        "id": "pulse.widget.open.v1",
+        "title": "Open items (widget data)",
+        "description": "Widget data: the items still open, as a list.",
+        "input": {
+          "type": "object",
+          "properties": {}
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        "sideEffect": "none",
+        "handler": "worker"
+      },
+      {
+        "id": "pulse.widget.done.v1",
+        "title": "Done (widget data)",
+        "description": "Widget data: how many items are done, as one number.",
+        "input": {
+          "type": "object",
+          "properties": {}
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        "sideEffect": "none",
+        "handler": "worker"
+      }
+    ],
+    "widgets": [
+      {
+        "id": "open",
+        "title": "Open items",
+        "description": "The items still open",
+        "action": "pulse.widget.open.v1",
+        "sizes": [
+          "s",
+          "m"
+        ],
+        "defaultSize": "m",
+        "refreshSec": 60,
+        "placements": [
+          "sidebar",
+          "dashboard"
+        ],
+        "preview": {
+          "kind": "list",
+          "title": "Open items",
+          "items": [
+            {
+              "title": "Review open requests"
+            },
+            {
+              "title": "Send the summary"
+            }
+          ],
+          "footer": {
+            "text": "2 open of 3"
+          }
+        }
+      },
+      {
+        "id": "done",
+        "title": "Done",
+        "description": "How many items are done",
+        "action": "pulse.widget.done.v1",
+        "sizes": [
+          "s",
+          "m"
+        ],
+        "defaultSize": "s",
+        "refreshSec": 60,
+        "placements": [
+          "sidebar",
+          "dashboard"
+        ],
+        "preview": {
+          "kind": "metric",
+          "title": "Done",
+          "value": 1,
+          "unit": "of 3",
+          "caption": "2 still open"
+        }
+      }
+    ],
+    "capabilities": [
+      {
+        "id": "storage.kv",
+        "reason": "Keep your checklist."
+      }
+    ],
+    "roles": [
+      "desktop",
+      "server"
+    ],
+    "minHost": "0.1.0"
+  },
+  "live/all-surfaces": {
+    "schema": "mini.app/v1",
+    "id": "com.acme.pulse",
+    "name": "Pulse",
+    "version": "0.1.0",
+    "publisher": {
+      "id": "acme",
+      "name": "Acme"
+    },
+    "description": "A checklist with two Dashboard widgets: what is still open, and how much is done.",
+    "icon": "icon.svg",
+    "category": "developer",
+    "entry": {
+      "ui": "ui/index.html",
+      "worker": "worker.js"
+    },
+    "views": [
+      {
+        "id": "main",
+        "title": "Pulse",
+        "slots": [
+          "full-page",
+          "pane",
+          "sidebar-panel"
+        ],
+        "default": "pane"
+      }
+    ],
+    "actions": [
+      {
+        "id": "pulse.items.list.v1",
+        "title": "List the items",
+        "description": "Every item on the checklist, done or not.",
+        "input": {
+          "type": "object",
+          "properties": {}
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            }
+          },
+          "required": [
+            "items"
+          ]
+        },
+        "sideEffect": "none",
+        "handler": "worker"
+      },
+      {
+        "id": "pulse.items.add.v1",
+        "title": "Add an item",
+        "description": "Adds an item to the checklist.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "title": {
+              "type": "string",
+              "maxLength": 120
+            }
+          },
+          "required": [
+            "title"
+          ]
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "count": {
+              "type": "integer"
+            }
+          }
+        },
+        "sideEffect": "local",
+        "handler": "worker"
+      },
+      {
+        "id": "pulse.items.toggle.v1",
+        "title": "Tick an item",
+        "description": "Marks an item done, or not done again.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id"
+          ]
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "count": {
+              "type": "integer"
+            }
+          }
+        },
+        "sideEffect": "local",
+        "handler": "worker"
+      },
+      {
+        "id": "pulse.widget.open.v1",
+        "title": "Open items (widget data)",
+        "description": "Widget data: the items still open, as a list.",
+        "input": {
+          "type": "object",
+          "properties": {}
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        "sideEffect": "none",
+        "handler": "worker"
+      },
+      {
+        "id": "pulse.widget.done.v1",
+        "title": "Done (widget data)",
+        "description": "Widget data: how many items are done, as one number.",
+        "input": {
+          "type": "object",
+          "properties": {}
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        "sideEffect": "none",
+        "handler": "worker"
+      }
+    ],
+    "widgets": [
+      {
+        "id": "open",
+        "title": "Open items",
+        "description": "The items still open",
+        "action": "pulse.widget.open.v1",
+        "sizes": [
+          "s",
+          "m"
+        ],
+        "defaultSize": "m",
+        "refreshSec": 60,
+        "placements": [
+          "sidebar",
+          "dashboard"
+        ],
+        "preview": {
+          "kind": "list",
+          "title": "Open items",
+          "items": [
+            {
+              "title": "Review open requests"
+            },
+            {
+              "title": "Send the summary"
+            }
+          ],
+          "footer": {
+            "text": "2 open of 3"
+          }
+        }
+      },
+      {
+        "id": "done",
+        "title": "Done",
+        "description": "How many items are done",
+        "action": "pulse.widget.done.v1",
+        "sizes": [
+          "s",
+          "m"
+        ],
+        "defaultSize": "s",
+        "refreshSec": 60,
+        "placements": [
+          "sidebar",
+          "dashboard"
+        ],
+        "preview": {
+          "kind": "metric",
+          "title": "Done",
+          "value": 1,
+          "unit": "of 3",
+          "caption": "2 still open"
+        }
+      }
+    ],
+    "skills": "skills/",
+    "capabilities": [
+      {
+        "id": "storage.kv",
+        "reason": "Keep your checklist."
+      }
+    ],
+    "roles": [
+      "desktop",
+      "server"
+    ],
+    "minHost": "0.1.0"
+  },
+  "live/no-view": {
+    "schema": "mini.app/v1",
+    "id": "com.acme.pulse",
+    "name": "Pulse",
+    "version": "0.1.0",
+    "publisher": {
+      "id": "acme",
+      "name": "Acme"
+    },
+    "description": "A checklist with two Dashboard widgets: what is still open, and how much is done.",
+    "icon": "icon.svg",
+    "category": "developer",
+    "entry": {
+      "worker": "worker.js"
+    },
+    "actions": [
+      {
+        "id": "pulse.items.list.v1",
+        "title": "List the items",
+        "description": "Every item on the checklist, done or not.",
+        "input": {
+          "type": "object",
+          "properties": {}
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            }
+          },
+          "required": [
+            "items"
+          ]
+        },
+        "sideEffect": "none",
+        "handler": "worker"
+      },
+      {
+        "id": "pulse.items.add.v1",
+        "title": "Add an item",
+        "description": "Adds an item to the checklist.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "title": {
+              "type": "string",
+              "maxLength": 120
+            }
+          },
+          "required": [
+            "title"
+          ]
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "count": {
+              "type": "integer"
+            }
+          }
+        },
+        "sideEffect": "local",
+        "handler": "worker"
+      },
+      {
+        "id": "pulse.items.toggle.v1",
+        "title": "Tick an item",
+        "description": "Marks an item done, or not done again.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id"
+          ]
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "count": {
+              "type": "integer"
+            }
+          }
+        },
+        "sideEffect": "local",
+        "handler": "worker"
+      },
+      {
+        "id": "pulse.widget.open.v1",
+        "title": "Open items (widget data)",
+        "description": "Widget data: the items still open, as a list.",
+        "input": {
+          "type": "object",
+          "properties": {}
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        "sideEffect": "none",
+        "handler": "worker"
+      },
+      {
+        "id": "pulse.widget.done.v1",
+        "title": "Done (widget data)",
+        "description": "Widget data: how many items are done, as one number.",
+        "input": {
+          "type": "object",
+          "properties": {}
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        "sideEffect": "none",
+        "handler": "worker"
+      }
+    ],
+    "widgets": [
+      {
+        "id": "open",
+        "title": "Open items",
+        "description": "The items still open",
+        "action": "pulse.widget.open.v1",
+        "sizes": [
+          "s",
+          "m"
+        ],
+        "defaultSize": "m",
+        "refreshSec": 60,
+        "placements": [
+          "sidebar",
+          "dashboard"
+        ],
+        "preview": {
+          "kind": "list",
+          "title": "Open items",
+          "items": [
+            {
+              "title": "Review open requests"
+            },
+            {
+              "title": "Send the summary"
+            }
+          ],
+          "footer": {
+            "text": "2 open of 3"
+          }
+        }
+      },
+      {
+        "id": "done",
+        "title": "Done",
+        "description": "How many items are done",
+        "action": "pulse.widget.done.v1",
+        "sizes": [
+          "s",
+          "m"
+        ],
+        "defaultSize": "s",
+        "refreshSec": 60,
+        "placements": [
+          "sidebar",
+          "dashboard"
+        ],
+        "preview": {
+          "kind": "metric",
+          "title": "Done",
+          "value": 1,
+          "unit": "of 3",
+          "caption": "2 still open"
+        }
+      }
+    ],
+    "skills": "skills/",
+    "capabilities": [
+      {
+        "id": "storage.kv",
+        "reason": "Keep your checklist."
+      }
+    ],
+    "roles": [
+      "desktop",
+      "server"
+    ],
+    "minHost": "0.1.0"
+  },
+  "botpack/default": {
+    "schema": "mini.app/v1",
+    "id": "com.acme.supportdesk",
+    "name": "Support desk",
+    "version": "0.1.0",
+    "publisher": {
+      "id": "acme",
+      "name": "Acme"
+    },
+    "description": "A support-desk skill and bot for your team: saved replies, a case log, and rules for when to hand over.",
+    "icon": "icon.svg",
+    "category": "developer",
+    "entry": {
+      "worker": "worker.js"
+    },
+    "actions": [
+      {
+        "id": "desk.macros.list.v1",
+        "title": "List saved replies",
+        "description": "The team's saved replies.",
+        "input": {
+          "type": "object",
+          "properties": {}
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "macros": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            }
+          },
+          "required": [
+            "macros"
+          ]
+        },
+        "sideEffect": "none",
+        "handler": "worker"
+      },
+      {
+        "id": "desk.cases.list.v1",
+        "title": "List logged cases",
+        "description": "The cases logged so far, oldest first.",
+        "input": {
+          "type": "object",
+          "properties": {}
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "cases": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            }
+          },
+          "required": [
+            "cases"
+          ]
+        },
+        "sideEffect": "none",
+        "handler": "worker"
+      },
+      {
+        "id": "desk.cases.log.v1",
+        "title": "Log a case",
+        "description": "Records how a support case ended.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "summary": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "outcome": {
+              "type": "string",
+              "enum": [
+                "answered",
+                "escalated",
+                "waiting"
+              ]
+            }
+          },
+          "required": [
+            "summary"
+          ]
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "count": {
+              "type": "integer"
+            }
+          }
+        },
+        "sideEffect": "local",
+        "handler": "worker"
+      }
+    ],
+    "skills": "skills/",
+    "capabilities": [
+      {
+        "id": "storage.kv",
+        "reason": "Keep the case log."
+      }
+    ],
+    "roles": [
+      "desktop",
+      "server"
+    ],
+    "minHost": "0.1.0"
+  },
+  "botpack/all-surfaces": {
+    "schema": "mini.app/v1",
+    "id": "com.acme.supportdesk",
+    "name": "Support desk",
+    "version": "0.1.0",
+    "publisher": {
+      "id": "acme",
+      "name": "Acme"
+    },
+    "description": "A support-desk skill and bot for your team: saved replies, a case log, and rules for when to hand over.",
+    "icon": "icon.svg",
+    "category": "developer",
+    "entry": {
+      "ui": "ui/index.html",
+      "worker": "worker.js"
+    },
+    "views": [
+      {
+        "id": "main",
+        "title": "Support desk",
+        "slots": [
+          "full-page",
+          "pane",
+          "sidebar-panel"
+        ],
+        "default": "pane"
+      }
+    ],
+    "actions": [
+      {
+        "id": "desk.macros.list.v1",
+        "title": "List saved replies",
+        "description": "The team's saved replies.",
+        "input": {
+          "type": "object",
+          "properties": {}
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "macros": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            }
+          },
+          "required": [
+            "macros"
+          ]
+        },
+        "sideEffect": "none",
+        "handler": "worker"
+      },
+      {
+        "id": "desk.cases.list.v1",
+        "title": "List logged cases",
+        "description": "The cases logged so far, oldest first.",
+        "input": {
+          "type": "object",
+          "properties": {}
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "cases": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            }
+          },
+          "required": [
+            "cases"
+          ]
+        },
+        "sideEffect": "none",
+        "handler": "worker"
+      },
+      {
+        "id": "desk.cases.log.v1",
+        "title": "Log a case",
+        "description": "Records how a support case ended.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "summary": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "outcome": {
+              "type": "string",
+              "enum": [
+                "answered",
+                "escalated",
+                "waiting"
+              ]
+            }
+          },
+          "required": [
+            "summary"
+          ]
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "count": {
+              "type": "integer"
+            }
+          }
+        },
+        "sideEffect": "local",
+        "handler": "worker"
+      }
+    ],
+    "skills": "skills/",
+    "capabilities": [
+      {
+        "id": "storage.kv",
+        "reason": "Keep the case log."
+      }
+    ],
+    "roles": [
+      "desktop",
+      "server"
+    ],
+    "minHost": "0.1.0"
+  },
+  "botpack/no-view": {
+    "schema": "mini.app/v1",
+    "id": "com.acme.supportdesk",
+    "name": "Support desk",
+    "version": "0.1.0",
+    "publisher": {
+      "id": "acme",
+      "name": "Acme"
+    },
+    "description": "A support-desk skill and bot for your team: saved replies, a case log, and rules for when to hand over.",
+    "icon": "icon.svg",
+    "category": "developer",
+    "entry": {
+      "worker": "worker.js"
+    },
+    "actions": [
+      {
+        "id": "desk.macros.list.v1",
+        "title": "List saved replies",
+        "description": "The team's saved replies.",
+        "input": {
+          "type": "object",
+          "properties": {}
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "macros": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            }
+          },
+          "required": [
+            "macros"
+          ]
+        },
+        "sideEffect": "none",
+        "handler": "worker"
+      },
+      {
+        "id": "desk.cases.list.v1",
+        "title": "List logged cases",
+        "description": "The cases logged so far, oldest first.",
+        "input": {
+          "type": "object",
+          "properties": {}
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "cases": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            }
+          },
+          "required": [
+            "cases"
+          ]
+        },
+        "sideEffect": "none",
+        "handler": "worker"
+      },
+      {
+        "id": "desk.cases.log.v1",
+        "title": "Log a case",
+        "description": "Records how a support case ended.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "summary": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "outcome": {
+              "type": "string",
+              "enum": [
+                "answered",
+                "escalated",
+                "waiting"
+              ]
+            }
+          },
+          "required": [
+            "summary"
+          ]
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "count": {
+              "type": "integer"
+            }
+          }
+        },
+        "sideEffect": "local",
+        "handler": "worker"
+      }
+    ],
+    "skills": "skills/",
+    "capabilities": [
+      {
+        "id": "storage.kv",
+        "reason": "Keep the case log."
+      }
+    ],
+    "roles": [
+      "desktop",
+      "server"
+    ],
+    "minHost": "0.1.0"
   }
 }

@@ -24,7 +24,7 @@ pub fn visible(caller: &Caller, ev: &Event) -> bool {
                 return true;
             }
             match ev.kind.as_str() {
-                "context.changed" => true,
+                "context.changed" | "engine.changed" | "engine.progress" => true,
                 "request.created" | "request.decided" => request_actor
                     .and_then(|a| serde_json::from_value::<Actor>(a.clone()).ok())
                     .map(|a| match a {
@@ -69,6 +69,14 @@ async fn events_loop(s: S, caller: Caller, mut socket: WebSocket) {
                         Ok(ev) => {
                             if !visible(&caller, &ev) {
                                 continue;
+                            }
+                            let mut ev = ev;
+                            if !caller.is_user() && matches!(ev.kind.as_str(), "engine.changed" | "engine.progress") {
+                                let keys: &[&str] = if ev.kind == "engine.changed" { &["from","to"] } else { &["id","phase","received","total"] };
+                                let mut payload = serde_json::Map::new();
+                                for key in keys { if let Some(v)=ev.payload.get(*key) { payload.insert((*key).into(),v.clone()); } }
+                                if ev.payload.get("error").is_some_and(|v|!v.is_null()) { payload.insert("error".into(),serde_json::json!("Engine operation failed.")); }
+                                ev.payload=payload;
                             }
                             let Ok(text) = serde_json::to_string(&ev) else { continue };
                             if socket.send(Message::Text(text.into())).await.is_err() {
@@ -216,6 +224,15 @@ pub async fn pty(State(s): State<S>, caller: Caller, Path(id): Path<String>, ws:
 #[cfg(test)]
 mod pty_tests {
     use super::*;
+
+    #[test]
+    fn engine_lifecycle_is_visible_to_apps_and_agents_but_not_unrelated_private_events() {
+        for actor in [Actor::App {app_id:"browser".into()},Actor::Agent {app_id:"browser".into(),run_id:"run".into()}] {
+            let caller=Caller {actor,kind:TokenKind::App,app_id:Some("browser".into()),token_hash:String::new(),surface:None,read_only:false,relay_session:None,instance:None};
+            for kind in ["engine.changed","engine.progress"] {assert!(visible(&caller,&Event::new(kind,serde_json::json!({}))));}
+            assert!(!visible(&caller,&Event::new("webview.frame",serde_json::json!({})).for_app("other")));
+        }
+    }
 
     #[test]
     fn control_frames_are_recognised_and_typed_text_is_not() {

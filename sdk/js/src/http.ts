@@ -8,7 +8,7 @@ export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>
 export class HostClient {
   readonly hostUrl: string;
   private tok: string;
-  constructor(hostUrl: string, token: string, private f: FetchLike) {
+  constructor(hostUrl: string, token: string, private f: FetchLike, private instance?: string) {
     this.hostUrl = hostUrl.replace(/\/+$/, "");
     this.tok = token;
   }
@@ -32,9 +32,17 @@ export class HostClient {
     return this.url(path, { ...query, token: this.tok }).replace(/^http/, "ws");
   }
 
+  private baseHeaders(extra?: HeadersInit): Record<string, string> {
+    return {
+      Authorization: `Bearer ${this.tok}`,
+      ...(this.instance ? { "X-Mini-Instance": this.instance } : {}),
+      ...(extra as Record<string, string> | undefined),
+    };
+  }
+
   /** Low-level request: returns the Response even for non-2xx (the caller decides). Network failures become MiniApiError. */
   async raw(method: string, path: string, body?: unknown, init: RequestInit = {}): Promise<Response> {
-    const headers: Record<string, string> = { Authorization: `Bearer ${this.tok}`, ...(init.headers as Record<string, string> | undefined) };
+    const headers = this.baseHeaders(init.headers);
     // A `FormData`, `Blob`, bytes or `URLSearchParams` body goes as it is (fetch sets the content type, with the multipart boundary); anything else is JSON.
     const rawBody = isRawBody(body);
     if (body !== undefined && !rawBody) headers["Content-Type"] = "application/json";
@@ -43,7 +51,7 @@ export class HostClient {
 
   /** `fetch` against the host with the app token added: the escape hatch for responses that are not JSON (downloads, streams, multipart). `path` is a host path such as `/api/v1/status`; a full URL is refused, so the token never leaves the host. */
   async fetch(path: string, init: RequestInit = {}): Promise<Response> {
-    const headers: Record<string, string> = { Authorization: `Bearer ${this.tok}`, ...(init.headers as Record<string, string> | undefined) };
+    const headers = this.baseHeaders(init.headers);
     return this.send(path, { ...init, headers });
   }
 

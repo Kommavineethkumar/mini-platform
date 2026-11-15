@@ -1,7 +1,7 @@
 // Review P1: deletion against the production worker storage adapter (a host may refuse compare-and-swap although the
 // adapter defines it), and an indexed run whose payload and index entry land around a deletion before its writer crashes.
 import { describe, expect, it } from "vitest";
-import { AgentStore, ConversationDeletionUnsupportedError, K, MemoryKv, RUN_TOMBSTONE, runRegistryKey } from "../src/core/store";
+import { AgentStore, ConversationDeletionUnsupportedError, K, MemoryKv, RUN_TOMBSTONE, convSummary, runRegistryKey } from "../src/core/store";
 import type { Conversation, Run } from "../src/core/types";
 import { createWorkerPlatform } from "../src/platform/worker";
 
@@ -39,9 +39,17 @@ describe("deletion through the worker adapter on a host that refuses compare-and
     it(`fails closed with nothing written when the host ${name}`, async () => {
       const { data, kv } = workerStore(cas);
       const s = new AgentStore(kv);
-      await s.saveConversation(conv("a1", ["r_a1"]));
-      // Run saves still work there (plain writes; no fence can exist on a host where deletion is refused).
-      await s.saveRun(run("r_a1", "a1"));
+      if (name === "has no compareExchange operation") {
+        await s.saveConversation(conv("a1", ["r_a1"]));
+        // Run saves still work there (plain writes; no fence can exist on a host where deletion is refused).
+        await s.saveRun(run("r_a1", "a1"));
+      } else {
+        // A swap that answers without a result is never taken for a write that landed (saves refuse it: their outcome is
+        // unknown), so the chat is stored as an older version would have stored it.
+        await kv.set(K.conv("a1"), conv("a1", ["r_a1"]));
+        await kv.set(K.convIndex, [convSummary(conv("a1", ["r_a1"]))]);
+        await kv.set(K.run("r_a1"), run("r_a1", "a1"));
+      }
       expect((await s.getRun("r_a1"))?.id).toBe("r_a1");
       const before = snapshot(data);
       await expect(s.deleteConversation("a1")).rejects.toBeInstanceOf(ConversationDeletionUnsupportedError);

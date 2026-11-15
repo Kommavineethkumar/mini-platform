@@ -83,10 +83,23 @@ describe("Settings › Browser engine", () => {
     expect(text()).toContain("409 MB on disk");
   });
 
+  it("opens a Built-in switch confirmation requested by the runtime pack", async () => {
+    mockApi([system(), chromium({ downloaded: true, current: true })]);
+    const switchEngine = vi.spyOn(api, "switchEngine").mockResolvedValue({ cookies: { moved: 0, skipped: 0 }, notMoved: [], warnings: [] });
+    await act(() => { render(h(Engine, { ...page(), params: { switchEngine: "system" } }), root); });
+    await settle();
+    expect(text()).toContain("Switch to Built-in?");
+    expect(switchEngine).not.toHaveBeenCalled();
+    const dialog = document.querySelector('[role="dialog"]')!;
+    await click([...dialog.querySelectorAll("button")].find((b) => b.textContent === "Switch to Built-in"));
+    expect(switchEngine).toHaveBeenCalledWith("system", true);
+  });
+
   it("cancels a download", async () => {
     mockApi([system(), chromium()]);
     vi.spyOn(api, "downloadEngine").mockResolvedValue({});
-    const drop = vi.spyOn(api, "dropEngineDownload").mockResolvedValue({});
+    const drop = vi.spyOn(api, "cancelEngineDownload").mockResolvedValue({});
+    const remove = vi.spyOn(api, "dropEngineDownload").mockResolvedValue({});
     await act(() => { render(h(Engine, page()), root); });
     await settle();
     await click(button(/^Download/));
@@ -94,6 +107,7 @@ describe("Settings › Browser engine", () => {
     await click(button("Cancel"));
     await settle();
     expect(drop).toHaveBeenCalledWith("dev.mini.engine.chromium");
+    expect(remove).not.toHaveBeenCalled();
     expect(root.querySelector('[data-engine="dev.mini.engine.chromium"]')!.getAttribute("data-status")).toBe("not-downloaded");
   });
 
@@ -250,7 +264,7 @@ describe("rows and cards", () => {
   it("shows no actions on the engine in use", async () => {
     await act(() => { render(h(EngineRow, { ...props, e: system(), status: "current" }), root); });
     expect(root.querySelectorAll("button")).toHaveLength(0);
-    expect(text()).toContain("In use");
+    expect(text()).toContain("Default");
   });
   it("renders a first-run card greyed out with its reason and ignores clicks", async () => {
     const [, card] = onboardingCards([system(), chromium({ available: false, reason: "Not offered on this computer." })], "mac");

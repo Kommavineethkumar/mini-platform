@@ -62,6 +62,7 @@ const BASE_OPS: &[&str] = &[
 ];
 /// Ops added by § 3.6.
 const ENGINE_OPS: &[&str] = &[
+    "adopt", "syncCookies", "setMuted", "edit", "hitTest", "cancelDownload",
     "frameAck", "input", "cookies.export", "cookies.import", "cookies.sync",
     // § 3.1.1
     "snapshot", "frames", "console", "network", "answerDialog", "answerPermission", "answerAuth", "answerFileChooser", "holdPrompt", "inspect", "overlay",
@@ -617,10 +618,10 @@ impl Engines {
 
     // ------------------------------------------------------------ downloads
 
-    fn set_progress(&self, id: &str, p: Progress) {
-        if let Some(e) = self.downloads.lock().unwrap().get_mut(id) {
-            e.0 = p.clone();
-        }
+    fn set_progress(&self, id: &str, cancel: &Arc<AtomicBool>, p: Progress) {
+        let mut downloads = self.downloads.lock().unwrap();
+        let Some(e) = downloads.get_mut(id).filter(|e| Arc::ptr_eq(&e.1,cancel) && !cancel.load(Ordering::Relaxed)) else { return };
+        e.0 = p.clone();
         if let Ok(s) = self.state() {
             s.emit(Event::new("engine.progress", json!({ "id": id, "phase": p.phase, "received": p.received, "total": p.total, "error": p.error })));
         }
@@ -640,7 +641,7 @@ impl Engines {
         {
             let mut d = self.downloads.lock().unwrap();
             if let Some((p, _)) = d.get(id) {
-                if !matches!(p.phase, "ready" | "error") {
+                if !matches!(p.phase, "ready" | "error" | "cancelled") {
                     return Ok(json!({ "id": id, "phase": p.phase, "received": p.received, "total": p.total, "alreadyRunning": true }));
                 }
             }
@@ -651,8 +652,25 @@ impl Engines {
         let url = artifact_override(id).unwrap_or_else(|| art.url.clone());
         let total = art.size;
         tokio::task::spawn_blocking(move || {
-            let report = |phase: &'static str, received: u64| me.set_progress(&id2, Progress { phase, received, total: art.size, error: None });
-            match download(&me.profile, &id2, &spec.version, &art, &url, &cancel, &report) {
+            let report = |phase: &'static str, received: u64| me.set_progress(&id2, &cancel, Progress { phase, received, total: art.size, error: None });
+            let work = pack_root(&me.profile,&id2).join(".download").join(mini_contract::new_id("job"));
+            {
+                let downloads=me.downloads.lock().unwrap();
+                if downloads.get(&id2).is_some_and(|e|Arc::ptr_eq(&e.1,&cancel)) {
+                    let _=std::fs::create_dir_all(&work);
+                    let legacy=work.parent().unwrap().join(format!("{}.zip.part",spec.version));
+                    if legacy.is_file() { let _=std::fs::rename(legacy,work.join("artifact.zip.part")); }
+                }
+            }
+            let publish = |tmp: &Path| -> Result<(), String> {
+                // Cancellation and publication are linearized with Retry's generation replacement.
+                let downloads = me.downloads.lock().unwrap();
+                if cancel.load(Ordering::Relaxed) || !downloads.get(&id2).is_some_and(|e|Arc::ptr_eq(&e.1,&cancel)) { return Err("cancelled".into()); }
+                let dest = version_dir(&me.profile,&id2,&spec.version);
+                if dest.exists() { std::fs::remove_dir_all(&dest).map_err(|e|e.to_string())?; }
+                std::fs::rename(tmp,dest).map_err(|e|e.to_string())
+            };
+            match download(&work, &art, &url, &cancel, &report, &publish) {
                 Ok(()) => {
                     tracing::info!(pack = %id2, version = %spec.version, "engine downloaded");
                     report("ready", art.size);
@@ -661,11 +679,47 @@ impl Engines {
                 Err(_) if cancel.load(Ordering::Relaxed) => {}
                 Err(e) => {
                     tracing::warn!(pack = %id2, error = %e, "engine download failed");
-                    me.set_progress(&id2, Progress { phase: "error", received: 0, total: art.size, error: Some(e) });
+                    me.set_progress(&id2, &cancel, Progress { phase: "error", received: 0, total: art.size, error: Some(e) });
                 }
             }
+            let _ = std::fs::remove_dir_all(work);
         });
         Ok(json!({ "id": id, "phase": "downloading", "received": 0, "total": total }))
+    }
+
+    /// Cancel only the current installer. A usable runtime and its browsers remain intact.
+    pub fn cancel_download(&self, state: &HostState, id: &str) -> MiniResult<Value> {
+        find_pack(state,id)?;
+        let mut downloads = self.downloads.lock().unwrap();
+        let mut cancelled = false;
+        if let Some((p,flag)) = downloads.get_mut(id) {
+            if matches!(p.phase,"downloading"|"verifying"|"unpacking") {
+                flag.store(true,Ordering::Relaxed);
+                p.phase = "cancelled";
+                p.error = None;
+                cancelled = true;
+                state.emit(Event::new("engine.progress",json!({"id":id,"phase":"cancelled","received":p.received,"total":p.total,"error":null})));
+            }
+        }
+        Ok(json!({"id":id,"cancelled":cancelled}))
+    }
+
+    pub fn repair(self: &Arc<Self>, state: &HostState, id: &str) -> MiniResult<Value> {
+        let (_,spec) = find_pack(state,id)?;
+        self.cancel_download(state,id)?;
+        // Do not remove a runtime backing live processes. Their mappings and helper executables must stay usable.
+        if !self.chromium.running_pids(id).is_empty() {
+            return Err(MiniError::new(ErrorCode::Conflict,"Close the running engine before repairing its files."));
+        }
+        {
+            let mut downloads=self.downloads.lock().unwrap();
+            if let Some((progress,cancel))=downloads.get_mut(id) {cancel.store(true,Ordering::Relaxed);progress.phase="cancelled";}
+            let staging=pack_root(&self.profile,id).join(".download");
+            if staging.exists() {std::fs::remove_dir_all(staging).map_err(|e|MiniError::internal(e.to_string()))?;}
+            let marker = version_dir(&self.profile,id,&spec.version).join(MARKER);
+            if marker.exists() { std::fs::remove_file(marker).map_err(|e|MiniError::internal(e.to_string()))?; }
+        }
+        self.start_download(state,id)
     }
 
     /// `DELETE /api/v1/engines/{id}/download`: stop its browsers and free the artifact's disk.
@@ -676,7 +730,7 @@ impl Engines {
         if let Some((p, cancel)) = running {
             cancel.store(true, Ordering::Relaxed);
             // EUX3: tell every window at once, so a second Settings window does not wait for a poll.
-            if !matches!(p.phase, "ready" | "error") {
+            if !matches!(p.phase, "ready" | "error" | "cancelled") {
                 state.emit(Event::new("engine.progress", json!({ "id": id, "phase": "error", "received": p.received, "total": p.total, "error": "cancelled" })));
             }
         }
@@ -866,10 +920,11 @@ impl Engines {
     }
 
     /// Bring the window (shell and app views) and the Chromium pack in line with developer mode (D21). Cheap when nothing
-    /// changed; restarts a Chromium browser started the other way.
+    /// changed; revokes or opens the loopback inspector gateways without restarting pages.
     pub async fn sync_developer_mode(self: &Arc<Self>, state: &S) {
-        let want = devmode::effective(state);
         let mut applied = self.dev_sync.lock().await;
+        let want = devmode::effective(state);
+        self.chromium.reconcile_developer_mode(want).await;
         if *applied != Some(want) && self.system_has("devtools.mode") {
             if let (Some(system), Ok(ctx)) = (self.system.clone(), state.current_context()) {
                 let call = CapCall {
@@ -881,15 +936,29 @@ impl Engines {
                     constraints: json!({}),
                     env: crate::env::host_env(state),
                 };
-                let _ = system.call(call).await;
+                if system.call(call).await.is_ok() { *applied = Some(want); }
             }
         }
-        *applied = Some(want);
-        self.chromium.reconcile_developer_mode(want).await;
+        if !self.system_has("devtools.mode") { *applied = Some(want); }
     }
 
     async fn on_event(self: &Arc<Self>, state: &S, ev: &Event) {
         match ev.kind.as_str() {
+            "webview.event" if matches!(ev.payload.get("event").and_then(Value::as_str), Some("title" | "navigated")) && devmode::effective(state) => {
+                if let (Some(system), Some(id), Some(app)) = (self.system.clone(), ev.payload["id"].as_str(), ev.app_id.as_deref()) {
+                    if let (Ok(title), Ok(context)) = (self.chromium.inspector_title(id, app), state.current_context()) {
+                        let call = CapCall { actor: Actor::System, app_id: Some(app.to_owned()), context, op: "devtools.window".into(),
+                            args: json!({ "pageId": id, "title": title, "updateOnly": true }), constraints: json!({}), env: crate::env::host_env(state) };
+                        tokio::spawn(async move { let _ = system.call(call).await; });
+                    }
+                }
+            }
+            "webview.event" if ev.payload.get("event").and_then(Value::as_str) == Some("closed") => {
+                if let (Some(system),Some(id),Ok(context)) = (self.system.clone(),ev.payload.get("id").and_then(Value::as_str),state.current_context()) {
+                    let op = if self.system_has("devtools.close") { "devtools.close" } else { "devtools.window" };
+                    let _ = system.call(CapCall {actor:Actor::System,app_id:ev.app_id.clone(),context,op:op.into(),args:json!({"pageId":id,"closePageId":id}),constraints:json!({}),env:crate::env::host_env(state)}).await;
+                }
+            }
             "settings.changed" => {
                 let hit = ev.payload.get("keys").and_then(Value::as_array).is_some_and(|k| k.iter().any(|k| k.as_str() == Some(devmode::SETTING)));
                 if hit {
@@ -950,14 +1019,11 @@ fn set_engine(state: &HostState, to: &str, from: &str) {
 // ---------------------------------------------------------------- download + unpack
 
 /// Fetch (resuming a partial file), verify size and sha256, unpack to `<root>/<version>/`.
-fn download(profile: &Path, pack: &str, version: &str, art: &Artifact, url: &str, cancel: &AtomicBool, report: &dyn Fn(&'static str, u64)) -> Result<(), String> {
+fn download(work: &Path, art: &Artifact, url: &str, cancel: &AtomicBool, report: &dyn Fn(&'static str, u64), publish: &dyn Fn(&Path) -> Result<(), String>) -> Result<(), String> {
     use sha2::Digest;
-    let root = pack_root(profile, pack);
-    let work = root.join(".download");
-    std::fs::create_dir_all(&work).map_err(|e| format!("could not create {}: {e}", work.display()))?;
-    restrict(&engines_root(profile));
-    restrict(&root);
-    let part = work.join(format!("{version}.zip.part"));
+    std::fs::create_dir_all(work).map_err(|e| e.to_string())?;
+    restrict(work);
+    let part = work.join("artifact.zip.part");
     let mut have = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
     if have > art.size {
         let _ = std::fs::remove_file(&part);
@@ -1026,6 +1092,7 @@ fn download(profile: &Path, pack: &str, version: &str, art: &Artifact, url: &str
         let mut f = std::fs::File::open(&part).map_err(|e| e.to_string())?;
         let mut buf = vec![0u8; 1 << 20];
         loop {
+            check_cancel(cancel)?;
             let n = f.read(&mut buf).map_err(|e| e.to_string())?;
             if n == 0 {
                 break;
@@ -1039,10 +1106,10 @@ fn download(profile: &Path, pack: &str, version: &str, art: &Artifact, url: &str
         return Err(format!("The download does not match the engine pack (sha256 {got}, expected {}). It was deleted.", art.sha256));
     }
     report("unpacking", have);
-    let tmp = work.join(format!("{version}.unpack"));
+    let tmp = work.join("unpack");
     let _ = std::fs::remove_dir_all(&tmp);
     std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
-    if let Err(e) = unzip(&part, &tmp) {
+    if let Err(e) = unzip_cancelled(&part, &tmp, cancel) {
         let _ = std::fs::remove_dir_all(&tmp);
         return Err(e);
     }
@@ -1051,22 +1118,10 @@ fn download(profile: &Path, pack: &str, version: &str, art: &Artifact, url: &str
         return Err(format!("The engine pack's entry {} is not in the download.", art.entry));
     }
     clear_quarantine(&tmp);
-    let dest = version_dir(profile, pack, version);
-    let _ = std::fs::remove_dir_all(&dest);
-    std::fs::rename(&tmp, &dest).map_err(|e| format!("could not move the engine into place: {e}"))?;
+    check_cancel(cancel)?;
     let marker = json!({ "sha256": art.sha256, "size": art.size, "entry": art.entry, "at": now_ms() });
-    std::fs::write(dest.join(MARKER), serde_json::to_vec_pretty(&marker).unwrap_or_default()).map_err(|e| e.to_string())?;
-    let _ = std::fs::remove_file(&part);
-    let _ = std::fs::remove_dir(&work);
-    // Older versions go once the new one is in place.
-    if let Ok(rd) = std::fs::read_dir(&root) {
-        for e in rd.flatten() {
-            let name = e.file_name().to_string_lossy().into_owned();
-            if name != version && !matches!(name.as_str(), "profiles" | "private" | ".download") && e.path().join(MARKER).exists() {
-                let _ = std::fs::remove_dir_all(e.path());
-            }
-        }
-    }
+    std::fs::write(tmp.join(MARKER), serde_json::to_vec_pretty(&marker).unwrap_or_default()).map_err(|e|e.to_string())?;
+    publish(&tmp)?;
     Ok(())
 }
 
@@ -1100,12 +1155,21 @@ fn stays_inside(root: &Path, base: &Path, rel: &Path) -> bool {
 /// executable when its first bytes say it is a program (Mach-O, ELF or `#!`), because a Mac app whose helpers lost their
 /// execute bit does not start.
 pub fn unzip(zip_path: &Path, dest: &Path) -> Result<(), String> {
+    unzip_cancelled(zip_path,dest,&AtomicBool::new(false))
+}
+
+fn check_cancel(cancel: &AtomicBool) -> Result<(),String> {
+    if cancel.load(Ordering::Relaxed) { Err("The download was cancelled.".into()) } else { Ok(()) }
+}
+
+fn unzip_cancelled(zip_path: &Path, dest: &Path, cancel: &AtomicBool) -> Result<(), String> {
     let f = std::fs::File::open(zip_path).map_err(|e| e.to_string())?;
     let mut z = zip::ZipArchive::new(std::io::BufReader::new(f)).map_err(|e| format!("The download is not a zip archive: {e}"))?;
     let mut total: u64 = 0;
     let real_dest = dest.canonicalize().map_err(|e| e.to_string())?;
     let mut links: Vec<PathBuf> = Vec::new();
     for i in 0..z.len() {
+        check_cancel(cancel)?;
         let mut e = z.by_index(i).map_err(|e| format!("bad zip entry: {e}"))?;
         let rel = e.enclosed_name().ok_or_else(|| "The archive has an unsafe path.".to_string())?;
         let out = dest.join(&rel);
@@ -1150,6 +1214,7 @@ pub fn unzip(zip_path: &Path, dest: &Path) -> Result<(), String> {
         {
             let mut buf = vec![0u8; 256 * 1024];
             loop {
+                check_cancel(cancel)?;
                 let n = e.read(&mut buf).map_err(|e| format!("could not unpack {}: {e}", rel.display()))?;
                 if n == 0 {
                     break;
@@ -1211,6 +1276,44 @@ pub struct WebviewRouter(pub Arc<Engines>);
 
 fn arg_str<'a>(a: &'a Value, k: &str) -> MiniResult<&'a str> {
     a.get(k).and_then(Value::as_str).ok_or_else(|| MiniError::invalid(format!("{k} is required.")))
+}
+
+/// The caller's view (`viewInstance`, which the API takes from the request's instance header) for a view-scoped op.
+fn view_of(a: &Value) -> Option<&str> {
+    a.get("viewInstance").and_then(Value::as_str)
+}
+
+/// Who a page-acting op (`input`, `edit`) acts for. An app acts for its view, which the API takes from the app token
+/// (`viewInstance`); an app call without one is refused rather than run unchecked. Everyone else (the person, Mini
+/// itself, agents) is the explicit trusted path and acts on whichever view shows the page.
+fn acting_of<'a>(actor: &Actor, a: &'a Value) -> MiniResult<chromium::Acting<'a>> {
+    match actor {
+        Actor::App { .. } => view_of(a)
+            .map(chromium::Acting::View)
+            .ok_or_else(|| MiniError::forbidden("This call acts for a view: use the token issued for that view.")),
+        _ => Ok(chromium::Acting::Trusted),
+    }
+}
+
+/// An adoption's fencing token (`fence`): a non-negative safe integer, or absent (unfenced, older callers).
+fn opt_fence(a: &Value) -> MiniResult<Option<u64>> {
+    match a.get("fence") {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => match v.as_u64() {
+            Some(n) if n < (1u64 << 53) => Ok(Some(n)),
+            _ => Err(MiniError::invalid("fence must be a non-negative integer.")),
+        },
+    }
+}
+
+/// A caller's correlation id (`requestId`): a string the engine echoes, or absent. Its length and characters are
+/// checked by the op.
+fn opt_request(a: &Value) -> MiniResult<Option<&str>> {
+    match a.get("requestId") {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) => Ok(Some(s.as_str())),
+        Some(_) => Err(MiniError::invalid("requestId must be a string.")),
+    }
 }
 
 fn opt_bool(a: &Value, k: &str) -> MiniResult<Option<bool>> {
@@ -1368,14 +1471,18 @@ impl WebviewRouter {
                 return self.forward(c).await;
             }
             let app = call.app_id.clone().ok_or_else(|| MiniError::forbidden("Only apps can use webviews."))?;
+            eng.sync_developer_mode(&state).await;
+            devmode::gate(&state, &call.actor, &call.context)?;
             let url = eng.chromium.inspect(&id, &app)?;
+            let title = eng.chromium.inspect_mode(&id, &app, &args).await?;
             let Some(system) = eng.system.clone() else {
                 return Err(MiniError::new(ErrorCode::UnsupportedRole, "This Mini has no window to show the inspector in."));
             };
             if !eng.system_has("devtools.window") {
                 return Err(MiniError::new(ErrorCode::UnsupportedRole, "This Mini has no window to show the inspector in."));
             }
-            let open = CapCall { actor: Actor::System, app_id: Some(app), op: "devtools.window".into(), args: json!({ "url": url, "title": "Inspect page" }), ..call.clone() };
+            let origin_window = eng.chromium.origin_window(&id, &app);
+            let open = CapCall { actor: Actor::System, app_id: Some(app), op: "devtools.window".into(), args: json!({ "url": url, "title": title, "pageId": id, "originWindow": origin_window }), ..call.clone() };
             system.call(open).await?;
             return Ok(CapOutput::Json(json!({})));
         }
@@ -1389,6 +1496,14 @@ impl WebviewRouter {
         };
         let cr = eng.chromium.clone();
         match op.as_str() {
+            "syncCookies" => {
+                if app != "dev.mini.browser" || call.actor.is_agentic() {
+                    return Err(MiniError::forbidden("Only Browser can sync cookies between engines."));
+                }
+                let store = Store::parse(args.get("store").and_then(Value::as_str).unwrap_or("personal"))?;
+                let result = eng.sync(arg_str(&args,"fromEngine")?, arg_str(&args,"toEngine")?, store).await?;
+                Ok(CapOutput::Json(json!({"synced":result["moved"]})))
+            }
             "create" => {
                 let state = eng.state()?;
                 let Some(launch) = self.pick(&state, &args)? else { return self.forward(call).await };
@@ -1404,12 +1519,17 @@ impl WebviewRouter {
                 }
                 let visible = opt_bool(&args, "visible")?.unwrap_or(true);
                 let scale = args.get("scale").and_then(Value::as_f64).filter(|s| s.is_finite()).unwrap_or(1.0).clamp(0.5, 3.0);
-                let quality = args.get("quality").and_then(Value::as_u64).unwrap_or(70).clamp(10, 100) as u8;
+                let quality = args.get("quality").and_then(Value::as_u64).unwrap_or(82).clamp(10, 100) as u8;
                 if let Some(p) = args.get("thirdPartyCookies").filter(|v| !v.is_null()) {
                     cr.set_store_policy(store, autoplan::parse_policy(p.as_str().unwrap_or(""))?).await;
                 }
-                let id = cr.create(&launch, &app, &call.context, store, vi, &url, size, scale, visible, quality).await?;
-                Ok(CapOutput::Json(json!({ "id": id, "engine": launch.pack, "offscreen": true })))
+                let (id, navigation_error) = cr.create(&launch, &app, &call.context, store, vi, &url, size, scale, visible, quality).await?;
+                let mut response = json!({ "id": id, "engine": launch.pack, "offscreen": true });
+                if let Some(error) = navigation_error {
+                    response["loading"] = json!(false);
+                    response["navigationError"] = json!(error);
+                }
+                Ok(CapOutput::Json(response))
             }
             "list" => {
                 let mut rows: Vec<Value> = Vec::new();
@@ -1425,8 +1545,10 @@ impl WebviewRouter {
                 let vi = args.get("viewInstance").and_then(Value::as_str);
                 let mut n = 0u64;
                 for id in cr.ids_for(&app, vi) {
-                    if cr.close(&id, &app).await.is_ok() {
-                        n += 1;
+                    match cr.close(&id, &app, vi).await {
+                        Ok(()) => n += 1,
+                        Err(e) if matches!(e.code, ErrorCode::Forbidden | ErrorCode::NotFound) => {}
+                        Err(e) => return Err(e),
                     }
                 }
                 if eng.system.is_some() {
@@ -1448,40 +1570,56 @@ impl WebviewRouter {
             _ => {
                 let id = arg_str(&args, "id")?.to_string();
                 if !Chromium::is_ours(&id) {
+                    if op == "adopt" {
+                        if !eng.system_has("adopt") { return Ok(CapOutput::Json(json!({"id":id,"adopted":false}))); }
+                        let mut forward = call.clone();
+                        forward.args["appId"] = json!(app);
+                        return match self.forward(forward).await {
+                            Err(e) if matches!(e.code, ErrorCode::UnsupportedRole | ErrorCode::NotFound) => Ok(CapOutput::Json(json!({"id":id,"adopted":false}))),
+                            result => result,
+                        };
+                    }
+                    if matches!(op.as_str(),"edit"|"setMuted"|"hitTest"|"cancelDownload") && !eng.system_has(&op) {
+                        return Err(MiniError::new(ErrorCode::UnsupportedRole,format!("The native view handles {op} directly or does not support it.")));
+                    }
                     if matches!(op.as_str(), "frameAck" | "input") && !eng.system_has(&op) {
                         return Err(MiniError::invalid("This page is drawn by the built-in engine and takes input directly."));
                     }
                     return self.forward(call).await;
                 }
                 let out = match op.as_str() {
+                    "adopt" => cr.adopt(&id, &app, arg_str(&args,"instance")?, opt_fence(&args)?).await?,
+                    "setMuted" => cr.set_muted(&id,&app,view_of(&args),opt_bool(&args,"muted")?.ok_or_else(|| MiniError::invalid("muted is required."))?,opt_request(&args)?).await?,
+                    "edit" => cr.edit(&id,&app,acting_of(&call.actor,&args)?,&args).await?,
+                    "hitTest" => cr.hit_test(&id,&app,chromium::coordinate(&args,"x")?,chromium::coordinate(&args,"y")?).await?,
+                    "cancelDownload" => cr.cancel_download(&id,&app,arg_str(&args,"downloadId")?).await?,
                     "navigate" => {
-                        cr.navigate(&id, &app, &validate_nav_url(arg_str(&args, "url")?)?).await?;
+                        cr.navigate(&id, &app, view_of(&args), &validate_nav_url(arg_str(&args, "url")?)?).await?;
                         json!({})
                     }
                     "setBounds" => {
                         let size = chromium::size_of(args.get("bounds").ok_or_else(|| MiniError::invalid("bounds is required."))?)?;
                         let scale = args.get("scale").and_then(Value::as_f64).filter(|s| s.is_finite()).map(|s| s.clamp(0.5, 3.0));
-                        cr.set_bounds(&id, &app, size, scale).await?;
+                        cr.set_bounds(&id, &app, view_of(&args), size, scale).await?;
                         json!({})
                     }
                     "show" | "hide" => {
-                        cr.set_visible(&id, &app, op == "show").await?;
+                        cr.set_visible(&id, &app, view_of(&args), op == "show").await?;
                         json!({})
                     }
                     "back" | "forward" => {
-                        cr.history(&id, &app, if op == "back" { -1 } else { 1 }).await?;
-                        json!({})
+                        cr.history(&id, &app, view_of(&args), if op == "back" { -1 } else { 1 }).await?
                     }
                     "reload" => {
-                        cr.simple(&id, &app, "Page.reload", json!({})).await?;
+                        cr.view_command(&id, &app, view_of(&args), "Page.reload", json!({})).await?;
                         json!({})
                     }
                     "stop" => {
-                        cr.simple(&id, &app, "Page.stopLoading", json!({})).await?;
+                        cr.view_command(&id, &app, view_of(&args), "Page.stopLoading", json!({})).await?;
                         json!({})
                     }
                     "close" => {
-                        cr.close(&id, &app).await?;
+                        cr.close(&id, &app, view_of(&args)).await?;
                         json!({})
                     }
                     "eval" => {
@@ -1529,7 +1667,7 @@ impl WebviewRouter {
                     "inspect" => return Err(MiniError::internal("inspect is routed before this point")),
                     "frameAck" => {
                         let seq = args.get("seq").and_then(Value::as_u64).ok_or_else(|| MiniError::invalid("seq is required."))?;
-                        cr.frame_ack(&id, &app, seq)?;
+                        cr.frame_ack(&id, &app, seq, args.get("generation").and_then(Value::as_u64))?;
                         json!({})
                     }
                     "input" => {
@@ -1538,10 +1676,10 @@ impl WebviewRouter {
                         match (has("events"), has("action")) {
                             (true, true) => return Err(autoplan::err::bad_args("input takes events or an action, not both.")),
                             (false, false) => return Err(autoplan::err::bad_args("input needs events (a list) or an action.")),
-                            (false, true) => cr.input_action(&id, &app, &args).await?,
+                            (false, true) => cr.input_action(&id, &app, acting_of(&call.actor, &args)?, &args).await?,
                             (true, false) => {
                                 let events = args.get("events").and_then(Value::as_array).ok_or_else(|| autoplan::err::bad_args("events must be a list."))?;
-                                json!({ "sent": cr.input(&id, &app, events).await? })
+                                json!({ "sent": cr.input(&id, &app, acting_of(&call.actor, &args)?, events).await? })
                             }
                         }
                     }
@@ -1567,8 +1705,8 @@ impl Capability for WebviewRouter {
         match op {
             "navigate" | "eval" | "fillCredentials" => SideEffect::External,
             // Acting on a page, and answering what a page asks for, is acting on the outside world.
-            "input" | "answerDialog" | "answerPermission" | "answerAuth" | "answerFileChooser" => SideEffect::External,
-            "cookies.import" | "cookies.sync" | "setStorePolicy" => SideEffect::Local,
+            "edit" | "input" | "answerDialog" | "answerPermission" | "answerAuth" | "answerFileChooser" => SideEffect::External,
+            "syncCookies" | "adopt" | "setMuted" | "cancelDownload" | "cookies.import" | "cookies.sync" | "setStorePolicy" => SideEffect::Local,
             _ => SideEffect::None,
         }
     }
@@ -1586,6 +1724,9 @@ pub fn router(state: S, engines: Arc<Engines>) -> Router {
         .route("/api/v1/engines/switch", post(switch_engine))
         .route("/api/v1/engines/{id}/download", post(start_download).delete(delete_download))
         .route("/api/v1/engines/{id}/check", post(check_engine))
+        .route("/api/v1/engines/{id}/cancel", post(cancel_engine))
+        .route("/api/v1/engines/{id}/warm", post(warm_engine))
+        .route("/api/v1/engines/{id}/repair", post(repair_engine))
         .layer(Extension(engines))
         .with_state(state)
 }
@@ -1622,6 +1763,24 @@ async fn delete_download(State(s): State<S>, Extension(e): Extension<Arc<Engines
 async fn check_engine(State(s): State<S>, Extension(e): Extension<Arc<Engines>>, c: Caller, AxPath(id): AxPath<String>) -> R {
     c.need_shell()?;
     Ok(Json(e.check(&s, &id).await?))
+}
+
+async fn cancel_engine(State(s): State<S>, Extension(e): Extension<Arc<Engines>>, c: Caller, AxPath(id): AxPath<String>) -> R {
+    c.need_shell()?;
+    Ok(Json(e.cancel_download(&s,&id)?))
+}
+
+async fn repair_engine(State(s): State<S>, Extension(e): Extension<Arc<Engines>>, c: Caller, AxPath(id): AxPath<String>) -> R {
+    c.need_shell()?;
+    Ok(Json(e.repair(&s,&id)?))
+}
+
+async fn warm_engine(State(s): State<S>, Extension(e): Extension<Arc<Engines>>, c: Caller, AxPath(id): AxPath<String>) -> R {
+    c.need_shell()?;
+    usable(&s,&id)?;
+    let pack = id.clone();
+    tokio::spawn(async move { if let Err(error)=e.check(&s,&pack).await { tracing::warn!(pack,error=%error.message,"engine warm failed"); } });
+    Ok(Json(json!({"id":id,"warming":true})))
 }
 
 async fn switch_engine(State(s): State<S>, Extension(e): Extension<Arc<Engines>>, c: Caller, JsonBody(b): JsonBody<Value>) -> R {
@@ -1879,4 +2038,37 @@ mod tests {
             assert!(safe_rel(&a.entry), "the entry is a confined relative path even with spaces in it");
         }
     }
+    #[test]
+    fn cancelled_hashing_and_unpacking_never_publish_runtime() {
+        use sha2::Digest;
+        let dir=tempfile::tempdir().unwrap();
+        let archive=dir.path().join("source.zip");
+        let mut writer=zip::ZipWriter::new(std::fs::File::create(&archive).unwrap());
+        writer.start_file("engine",zip::write::SimpleFileOptions::default().unix_permissions(0o755)).unwrap();
+        writer.write_all(b"#!/bin/sh\nexit 0").unwrap();
+        writer.finish().unwrap();
+        let bytes=std::fs::read(&archive).unwrap();
+        let art=Artifact {url:String::new(),sha256:hex::encode(sha2::Sha256::digest(&bytes)),size:bytes.len() as u64,entry:"engine".into(),team_id:None,publisher:None};
+        for phase in ["verifying","unpacking"] {
+            let cancel=AtomicBool::new(false);
+            let work=dir.path().join(phase);
+            let result=download(&work,&art,&format!("file://{}",archive.display()),&cancel,&|p,_|{if p==phase {cancel.store(true,Ordering::Relaxed);}},&|_|panic!("cancelled worker must not publish"));
+            assert!(result.unwrap_err().contains("cancelled"));
+        }
+    }
+
+    #[test]
+    fn retry_generation_refuses_old_worker_progress() {
+        let dir=tempfile::tempdir().unwrap();
+        let engines=Engines::new(dir.path(),None);
+        let old=Arc::new(AtomicBool::new(false));
+        let fresh=Arc::new(AtomicBool::new(false));
+        let progress=Progress {phase:"downloading",received:0,total:10,error:None};
+        engines.downloads.lock().unwrap().insert("pack".into(),(progress.clone(),fresh.clone()));
+        engines.set_progress("pack",&old,Progress{phase:"ready",received:10,..progress.clone()});
+        assert_eq!(engines.downloads.lock().unwrap()["pack"].0.phase,"downloading");
+        engines.set_progress("pack",&fresh,Progress{phase:"verifying",received:10,..progress});
+        assert_eq!(engines.downloads.lock().unwrap()["pack"].0.phase,"verifying");
+    }
+
 }

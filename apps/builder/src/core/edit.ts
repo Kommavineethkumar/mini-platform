@@ -1,7 +1,7 @@
 // Small, pure edits to a draft: what each control in the studio does. Kept apart from the UI so they can be tested.
-import { blueprint, draftOf } from "./blueprints";
+import { blueprint, draftOf, tailoredFiles } from "./blueprints";
 import { newCapability } from "./capabilities";
-import type { CapDraft, Draft, FileKey, SurfaceId } from "./types";
+import type { CapDraft, Draft, FileKey, SurfaceId, Tailor } from "./types";
 
 export const hasCapability = (d: Draft, id: string) => d.capabilities.some((c) => c.id === id);
 
@@ -17,19 +17,22 @@ export function patchCapability(d: Draft, id: string, patch: Partial<CapDraft>):
 export function toggleSurface(d: Draft, s: SurfaceId, on: boolean): Draft {
   const has = d.surfaces.includes(s);
   if (on === has) return d;
-  const order: SurfaceId[] = ["main", "widget", "command", "background", "skill"];
+  const order: SurfaceId[] = ["main", "widget", "command", "background", "skill", "bot"];
   const next = on ? [...d.surfaces, s] : d.surfaces.filter((x) => x !== s);
   return { ...d, surfaces: order.filter((x) => next.includes(x)) };
 }
 
 export const setFile = (d: Draft, key: FileKey, text: string): Draft => ({ ...d, files: { ...d.files, [key]: text } });
 
-/** Put one file back to the blueprint's version. */
+/** The file as the draft started with it: the blueprint's, fitted to the draft when it was tailored. */
+const startingFile = (d: Draft, key: FileKey) => tailoredFiles(blueprint(d.blueprint), d.tailor)[key];
+
+/** Put one file back to the version the draft started with. */
 export function resetFile(d: Draft, key: FileKey): Draft {
-  return setFile(d, key, blueprint(d.blueprint).draft.files[key]);
+  return setFile(d, key, startingFile(d, key));
 }
 
-export const isFileChanged = (d: Draft, key: FileKey) => d.files[key] !== blueprint(d.blueprint).draft.files[key];
+export const isFileChanged = (d: Draft, key: FileKey) => d.files[key] !== startingFile(d, key);
 
 /** Split `a.com, b.com` or one host per line into a clean list. */
 export function parseHosts(text: string): string[] {
@@ -47,11 +50,20 @@ export function revive(raw: unknown, fallback: string): Draft {
   const caps = Array.isArray(r.capabilities)
     ? r.capabilities.filter((c): c is CapDraft => !!c && typeof (c as CapDraft).id === "string").map((c) => ({ ...c, reason: str(c.reason, "") }))
     : base.capabilities;
+  const tailor = reviveTailor(r.tailor);
   return {
     blueprint: base.blueprint,
     id: str(r.id, base.id), name: str(r.name, base.name), version: str(r.version, base.version), description: str(r.description, base.description),
     publisherId: str(r.publisherId, base.publisherId), publisherName: str(r.publisherName, base.publisherName),
     surfaces, capabilities: caps,
-    files: { view: str(files.view, base.files.view), styles: str(files.styles, base.files.styles), worker: str(files.worker, base.files.worker), skill: str(files.skill, base.files.skill) },
+    files: { view: str(files.view, base.files.view), styles: str(files.styles, base.files.styles), worker: str(files.worker, base.files.worker), skill: str(files.skill, base.files.skill), bot: str(files.bot, base.files.bot) },
+    ...(tailor ? { tailor } : {}),
   };
+}
+
+function reviveTailor(raw: unknown): Tailor | undefined {
+  const t = (raw && typeof raw === "object" ? raw : {}) as Partial<Tailor>;
+  if (typeof t.ns !== "string" || !/^[a-z][a-z0-9_]{1,23}$/.test(t.ns) || typeof t.title !== "string" || typeof t.slug !== "string" || !/^[a-z0-9-]{1,40}$/.test(t.slug)) return undefined;
+  const titles = t.widgetTitles && typeof t.widgetTitles === "object" ? Object.fromEntries(Object.entries(t.widgetTitles).filter(([, v]) => typeof v === "string")) : undefined;
+  return { ns: t.ns, title: t.title, slug: t.slug, ...(titles ? { widgetTitles: titles } : {}) };
 }

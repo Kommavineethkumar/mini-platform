@@ -3,13 +3,25 @@
 import { Button, Checkbox, Field, Icon, IconButton, Segmented, Select, Sheet, TextArea } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useMemo, useState } from "preact/hooks";
-import { type Category, type InputType, type Mode, type Recipe, type RecipeInput, type RecipeStep, AGENT_APP, MODE_INFO, allowed, appInfo, validateRecipe } from "../core";
+import { type Category, type InputType, type Mode, type Recipe, type RecipeInput, type RecipeStep, AGENT_APP, BOT_TRIGGER, MODE_INFO, STEP_EVENT, allowed, appInfo, validateRecipe } from "../core";
 import { type ActionInfo, api, explain } from "./api";
+import { BotPicker } from "./BotPicker";
 
 const ICONS = ["wand", "note", "globe", "term", "code", "reader", "bookmark", "kanban", "mail", "cal", "chart", "zap", "star", "search"];
 const BLANK: Recipe = { id: "", title: "", description: "", icon: "wand", category: "other", inputs: [], prompt: "", steps: [], apps: [], actions: [], mode: "ask" };
 
-interface StepDraft { action: string; label: string; input: string }
+/** A Bot trigger step as it is edited: the Bot (by id; the title is only shown), the event, and which inputs go in the payload. */
+interface BotDraft { botId: string; botTitle: string; event: string; send: string[]; extra: Record<string, unknown> }
+interface StepDraft { action: string; label: string; input: string; bot?: BotDraft }
+
+const TEMPLATE = /^\{\{\s*([a-zA-Z0-9_]+)\s*\}\}$/;
+function botDraft(input: Record<string, unknown> | undefined): BotDraft {
+  const payload = (input?.payload && typeof input.payload === "object" ? input.payload : {}) as Record<string, unknown>;
+  const send: string[] = [];
+  const extra: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(payload)) (typeof v === "string" && TEMPLATE.exec(v)?.[1] === k ? send.push(k) : (extra[k] = v));
+  return { botId: String(input?.botId ?? ""), botTitle: String(input?.botTitle ?? ""), event: String(input?.event ?? STEP_EVENT), send, extra };
+}
 
 export function Editor({ recipe, actions, onClose, onSaved }: { recipe?: Recipe; actions: ActionInfo[]; onClose: () => void; onSaved: (r: Recipe) => void }) {
   const base = recipe ?? BLANK;
@@ -19,7 +31,7 @@ export function Editor({ recipe, actions, onClose, onSaved }: { recipe?: Recipe;
   const [category, setCategory] = useState<Category>(base.category);
   const [mode, setMode] = useState<Mode>(base.mode);
   const [inputs, setInputs] = useState<(RecipeInput & { optionsText?: string })[]>(base.inputs.map((i) => ({ ...i, optionsText: (i.options ?? []).join(", ") })));
-  const [steps, setSteps] = useState<StepDraft[]>(base.steps.map((s) => ({ action: s.action, label: s.label ?? "", input: JSON.stringify(s.input ?? {}, null, 2) })));
+  const [steps, setSteps] = useState<StepDraft[]>(base.steps.map((s) => ({ action: s.action, label: s.label ?? "", input: JSON.stringify(s.input ?? {}, null, 2), ...(s.action === BOT_TRIGGER ? { bot: botDraft(s.input) } : {}) })));
   const [prompt, setPrompt] = useState(base.prompt);
   const [picked, setPicked] = useState<string[]>(base.actions);
   const [error, setError] = useState<string | null>(null);
@@ -40,7 +52,12 @@ export function Editor({ recipe, actions, onClose, onSaved }: { recipe?: Recipe;
       if (a && a.appId !== "dev.mini.recipes") apps.add(a.appId);
     }
     for (const a of base.apps) if (picked.some((p) => p.startsWith(a.split(".").pop() + "."))) apps.add(a);
+    const hasBotStep = steps.some((s) => s.bot);
     const parsedSteps: RecipeStep[] = steps.map((s, i) => {
+      if (s.bot) {
+        const payload = { ...s.bot.extra, ...Object.fromEntries(s.bot.send.filter((n) => inputs.some((x) => x.name === n)).map((n) => [n, `{{${n}}}`])) };
+        return { action: BOT_TRIGGER, input: { botId: s.bot.botId, ...(s.bot.botTitle ? { botTitle: s.bot.botTitle } : {}), event: s.bot.event.trim() || STEP_EVENT, ...(Object.keys(payload).length ? { payload } : {}) }, ...(s.label.trim() ? { label: s.label.trim() } : {}) };
+      }
       let input: Record<string, unknown> = {};
       if (s.input.trim()) {
         try { input = JSON.parse(s.input); } catch { throw new Error(`Step ${i + 1}: the input is not valid JSON.`); }
@@ -52,7 +69,8 @@ export function Editor({ recipe, actions, onClose, onSaved }: { recipe?: Recipe;
       title, description, icon, category, mode, prompt,
       inputs: inputs.map(({ optionsText, ...i }) => ({ ...i, ...(i.type === "choice" ? { options: (optionsText ?? "").split(",").map((o) => o.trim()).filter(Boolean) } : { options: undefined }) })),
       steps: parsedSteps,
-      actions: picked,
+      // The Bot trigger is allowed because a step uses it (the person does not pick it as an action).
+      actions: [...new Set([...picked.filter((p) => p !== BOT_TRIGGER || base.actions.includes(BOT_TRIGGER)), ...(hasBotStep ? [BOT_TRIGGER] : [])])],
       apps: [...apps],
     });
   };
@@ -67,7 +85,8 @@ export function Editor({ recipe, actions, onClose, onSaved }: { recipe?: Recipe;
 
   const setInput = (i: number, patch: Partial<RecipeInput & { optionsText?: string }>) => setInputs((c) => c.map((x, j) => (j === i ? { ...x, ...patch } : x)));
   const setStep = (i: number, patch: Partial<StepDraft>) => setSteps((c) => c.map((x, j) => (j === i ? { ...x, ...patch } : x)));
-  const stepActions = picked.filter((p) => !p.endsWith(".*"));
+  const stepActions = picked.filter((p) => !p.endsWith(".*") && p !== BOT_TRIGGER);
+  const setBot = (i: number, patch: Partial<BotDraft>) => setSteps((c) => c.map((x, j) => (j === i && x.bot ? { ...x, bot: { ...x.bot, ...patch } } : x)));
 
   return (
     <Sheet title={recipe ? `Edit “${recipe.title}”` : "New recipe"} sub={recipe?.builtin ? "Built-in recipe: your changes apply to this workspace." : "A reusable task for your agent and apps."} width={540} onClose={onClose} label="Recipe editor"
@@ -120,9 +139,20 @@ export function Editor({ recipe, actions, onClose, onSaved }: { recipe?: Recipe;
       </div>
 
       <div class="rc-group">
-        <div style={{ display: "flex", alignItems: "center" }}><span class="cap" style={{ flex: 1 }}>Steps (run first, in order)</span><Button size="sm" icon="plus" onClick={() => setSteps((c) => [...c, { action: stepActions[0] ?? "", label: "", input: "{}" }])} disabled={!stepActions.length || steps.length >= 10}>Add step</Button></div>
+        <div style={{ display: "flex", alignItems: "center" }}><span class="cap" style={{ flex: 1 }}>Steps (run first, in order)</span><Button size="sm" icon="agent" onClick={() => setSteps((c) => [...c, { action: BOT_TRIGGER, label: "", input: "{}", bot: { botId: "", botTitle: "", event: STEP_EVENT, send: [], extra: {} } }])} disabled={steps.length >= 10}>Add Bot trigger</Button><Button size="sm" icon="plus" onClick={() => setSteps((c) => [...c, { action: stepActions[0] ?? "", label: "", input: "{}" }])} disabled={!stepActions.length || steps.length >= 10}>Add step</Button></div>
         {steps.length === 0 && <div class="rc-sub">{stepActions.length ? "No steps: the agent does everything." : "Pick actions above to add steps."}</div>}
-        {steps.map((s, n) => (
+        {steps.map((s, n) => s.bot ? (
+          <div key={n} style={{ display: "flex", flexDirection: "column", gap: 6 }} role="group" aria-label={`Step ${n + 1}: trigger a Bot`}>
+            <div class="rc-step-row">
+              <BotPicker label={`Step ${n + 1}: Bot to trigger`} value={s.bot.botId} savedTitle={s.bot.botTitle} onChange={(id, title) => setBot(n, { botId: id, botTitle: title })} />
+              <div style={{ paddingTop: 20 }}><IconButton icon="trash" label={`Remove step ${n + 1}`} onClick={() => setSteps((c) => c.filter((_, j) => j !== n))} /></div>
+            </div>
+            <Field label="Event" value={s.bot.event} onInput={(v) => setBot(n, { event: v })} placeholder={STEP_EVENT} mono />
+            <Field label="Label" value={s.label} onInput={(v) => setStep(n, { label: v })} placeholder="Optional" />
+            {inputs.length > 0 && <div class="rc-sub">Send these inputs with the event:</div>}
+            {inputs.map((i) => <Checkbox key={i.name} checked={s.bot!.send.includes(i.name)} label={i.label || i.name} sub={`{{${i.name}}}`} onChange={(v) => setBot(n, { send: v ? [...new Set([...s.bot!.send, i.name])] : s.bot!.send.filter((x) => x !== i.name) })} />)}
+          </div>
+        ) : (
           <div key={n} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
             <div class="rc-step-row">
               <Select label={`Step ${n + 1}`} value={s.action} onChange={(v) => setStep(n, { action: v })} options={[...new Set([...stepActions, s.action])].filter(Boolean).map((a) => ({ value: a, label: a }))} />

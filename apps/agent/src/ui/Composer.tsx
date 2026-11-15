@@ -4,12 +4,15 @@
 import { Button, ErrorNote, Icon, IconButton, ModelEffortSelector, Spinner, type EffortLevel, type ModelOption } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { slashMatches, usable } from "../core/skills";
-import type { Mode, ModelInfo } from "../core/types";
+import { expandSlashTemplate, slashMatches, slashSuggestions, usable, type SlashSuggestion } from "../core/skills";
+import { UI_SLASH_COMMANDS, mentionAt, type AtMention, type MentionKind } from "../core/templates";
+import { INTERACTION_MODES, type InteractionMode, type Mode, type ModelInfo, type SkillInfo, type PromptTemplate } from "../core/types";
 import { modelKey } from "../platform/common";
-import { TodoList, attIcon, kTokens, openModelSettings } from "./common";
+import { TodoList, attIcon, kTokens, openModelSettings, openView } from "./common";
 import type { AttachSource, BotCancelState, Controller, UiState } from "./controller";
+import { copyText, replyText } from "./copy";
 import { HeroOrb } from "./DitherBackdrop";
+import { chatMarkdown, copyMarkdown, downloadMarkdown, exportFileName } from "./export";
 import { EFFORT_INFO, effortFor } from "./effort";
 import { IMAGE_ACCEPT, IMAGE_ERRORS, dragHasFiles, imageFiles, imageSrc } from "./images";
 
@@ -187,13 +190,99 @@ export function BudgetCard({ c, s }: { c: Controller; s: UiState }) {
   );
 }
 
-function SlashMenu({ items, onPick }: { items: ReturnType<typeof slashMatches>; onPick: (name: string) => void }) {
+const SLASH_GROUPS: [SlashSuggestion["kind"], string][] = [["command", "Commands"], ["template", "Templates"], ["skill", "Skills"]];
+const SLASH_ICON: Record<SlashSuggestion["kind"], string> = { command: "layers", template: "doc", skill: "wand" };
+
+/** The `/` menu: commands, prompt templates and skills, each under its own heading. `active` is the row Enter and Tab take. */
+function SlashMenu({ items, active, onPick }: { items: SlashSuggestion[]; active: number; onPick: (name: string) => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => { ref.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView?.({ block: "nearest" }); }, [active]);
   return (
-    <div class="slash" role="listbox" aria-label="Skills and commands">
+    <div ref={ref} class="slash" role="listbox" aria-label="Skills and commands" style={{ maxHeight: 300, overflowY: "auto" }}>
+      {SLASH_GROUPS.map(([kind, title]) => {
+        const rows = items.filter((it) => it.kind === kind);
+        if (!rows.length) return null;
+        return (
+          <div class="ag-slash-group" role="group" aria-label={title}>
+            <div class="menu-head" aria-hidden="true">{title}</div>
+            {rows.map((it) => (
+              <button type="button" role="option" aria-selected={items.indexOf(it) === active} class="mrow" onMouseDown={(e) => { e.preventDefault(); onPick(it.name); }}>
+                <span class="l"><Icon name={SLASH_ICON[it.kind]} size={12} />/{it.name}{it.argumentHint && <span class="muted" style={{ fontWeight: 400 }}>{it.argumentHint}</span>}</span>
+                {it.description && <span class="s">{it.description}</span>}
+              </button>
+            ))}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- @ mentions
+
+export interface MentionItem { kind: MentionKind; id: string; label: string; sub?: string; icon: string }
+
+/** What an `@` mention can become: a bot to hand the message to, a skill, a memory note, or a file to attach. */
+export function mentionItems(s: UiState, text: string, m: AtMention, sources: AttachSource[] = []): MentionItem[] {
+  const explicit = text.slice(m.start + 1).toLowerCase().startsWith(`${m.kind}:`);
+  const q = m.query.toLowerCase();
+  const out: MentionItem[] = [];
+  const want = (k: MentionKind) => (explicit ? m.kind === k : true);
+  if (want("bot")) {
+    for (const b of s.convs ?? []) {
+      if (b.bot && !b.archived && b.id !== s.conv?.id && b.title.toLowerCase().includes(q)) out.push({ kind: "bot", id: b.id, label: b.title, sub: b.botRole || "Bot", icon: "agent" });
+    }
+  }
+  if (want("skill")) {
+    for (const k of usable(s.skills ?? [])) if (k.name.toLowerCase().includes(q)) out.push({ kind: "skill", id: k.name, label: k.name, sub: k.description, icon: "wand" });
+  }
+  if (explicit && m.kind === "memory") {
+    for (const it of s.memory?.items ?? []) if (it.text.toLowerCase().includes(q)) out.push({ kind: "memory", id: it.id, label: it.text.length > 60 ? `${it.text.slice(0, 59)}…` : it.text, sub: "Memory", icon: "note" });
+  }
+  if (m.kind === "file" && m.query && sources.some((x) => x.needsPath)) out.push({ kind: "file", id: m.query, label: m.query, sub: "Attach this file", icon: "file" });
+  return out.slice(0, 8);
+}
+
+function MentionMenu({ items, active, onPick }: { items: MentionItem[]; active: number; onPick: (it: MentionItem) => void }) {
+  return (
+    <div class="slash ag-mention-menu" role="listbox" aria-label="Mentions" style={{ maxHeight: 260, overflowY: "auto" }}>
       {items.map((it, i) => (
-        <button type="button" role="option" aria-selected={i === 0} class="mrow" onMouseDown={(e) => { e.preventDefault(); onPick(it.name); }}>
-          <span class="l"><Icon name={it.kind === "command" ? "layers" : "wand"} size={12} />/{it.name}</span>
-          {it.description && <span class="s">{it.description}</span>}
+        <button type="button" role="option" aria-selected={i === active} class="mrow" onMouseDown={(e) => { e.preventDefault(); onPick(it); }}>
+          <span class="l"><Icon name={it.icon} size={12} />@{it.label}</span>
+          {it.sub && <span class="s">{it.sub}</span>}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- interaction mode
+
+export const IMODE_INFO: Record<InteractionMode, { label: string; sub: string; icon: string; placeholder: string }> = {
+  act: { label: "Act", sub: "Carries out the request", icon: "play", placeholder: "Ask the agent to do something" },
+  plan: { label: "Plan", sub: "Investigates read-only and proposes a plan for you to approve", icon: "list", placeholder: "Describe what to plan; nothing changes until you approve" },
+  review: { label: "Review", sub: "Reads and reports findings; changes nothing", icon: "eye", placeholder: "Say what to review; nothing is changed" },
+};
+
+/** Act, Plan or Review for the next message. */
+export function InteractionModeSeg({ c, s }: { c: Controller; s: UiState }) {
+  if (typeof c.setInteractionMode !== "function") return null;
+  const cur = s.interactionMode ?? "act";
+  const move = (e: KeyboardEvent) => {
+    const d = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
+    if (!d) return;
+    e.preventDefault();
+    const next = INTERACTION_MODES[(INTERACTION_MODES.indexOf(cur) + d + INTERACTION_MODES.length) % INTERACTION_MODES.length]!;
+    c.setInteractionMode(next);
+    const box = e.currentTarget as HTMLElement;
+    requestAnimationFrame(() => box.querySelector<HTMLElement>('[aria-checked="true"]')?.focus());
+  };
+  return (
+    <div class="ag-imode-seg" role="radiogroup" aria-label="Interaction mode" onKeyDown={move} style={{ display: "inline-flex", gap: 2, flex: "none" }}>
+      {INTERACTION_MODES.map((m) => (
+        <button type="button" role="radio" aria-checked={cur === m} tabIndex={cur === m ? 0 : -1} class="pick" title={`${IMODE_INFO[m].label}: ${IMODE_INFO[m].sub}`}
+          style={cur === m ? { background: "var(--agent-wash)", color: "var(--agent-ink)" } : undefined} onClick={() => c.setInteractionMode(m)}>
+          <Icon name={IMODE_INFO[m].icon} size={12} />{IMODE_INFO[m].label}
         </button>
       ))}
     </div>
@@ -201,12 +290,12 @@ function SlashMenu({ items, onPick }: { items: ReturnType<typeof slashMatches>; 
 }
 
 /** "+ Add": an image or screenshot from disk, and the context the installed apps can read (this page, the terminal, a file, a Browser screenshot). */
-function AttachPicker({ c, s, sources, onPickImages, hero }: { c: Controller; s: UiState; sources: AttachSource[]; onPickImages: () => void; hero?: boolean }) {
+function AttachPicker({ c, s, sources, onPickImages, onInsert, hero }: { c: Controller; s: UiState; sources: AttachSource[]; onPickImages: () => void; onInsert?: (text: string) => void; hero?: boolean }) {
   const [open, setOpen] = useState(false);
   const [path, setPath] = useState("");
   const [askPath, setAskPath] = useState<AttachSource | null>(null);
   return (
-    <span style={{ position: "relative" }}>
+    <span class="ag-plus-menu" style={{ position: "relative" }}>
       <button type="button" class={`pick${hero ? " hero-ib" : ""}`} aria-haspopup="menu" aria-expanded={open} title={hero ? "Add an image or context" : undefined} onClick={() => setOpen(!open)} disabled={!!s.attaching}>
         {s.attaching ? <Spinner size={hero ? 14 : 10} /> : <Icon name="plus" size={hero ? 20 : 12} stroke={hero ? 1.3 : undefined} />}{hero ? <span class="visually-hidden">Add</span> : "Add"}
       </button>
@@ -230,6 +319,18 @@ function AttachPicker({ c, s, sources, onPickImages, hero }: { c: Controller; s:
                   <span class="s">{src.action}</span>
                 </button>
               ))}
+              {onInsert && (
+                <>
+                  <button type="button" role="menuitem" class="mrow" onClick={() => { setOpen(false); onInsert("@"); }}>
+                    <span class="l"><Icon name="agent" size={13} />Mention a bot or skill</span>
+                    <span class="s">Type @ to hand the message to a bot, or attach a skill or memory</span>
+                  </button>
+                  <button type="button" role="menuitem" class="mrow" onClick={() => { setOpen(false); onInsert("/"); }}>
+                    <span class="l"><Icon name="layers" size={13} />Commands and templates</span>
+                    <span class="s">Type / for commands, prompt templates and skills</span>
+                  </button>
+                </>
+              )}
             </>
           )}
         </Menu>
@@ -290,6 +391,7 @@ const CANCEL_TEXT: Record<BotCancelState, string> = {
   kept: "Not sent from here; still saved as unsent:",
 };
 
+/** What waits behind the run: each message as a chip that can be switched between queueing and steering, or removed. */
 export function Queue({ c, s }: { c: Controller; s: UiState }) {
   const st = s.session;
   const note = st.waiting ? (
@@ -307,6 +409,15 @@ export function Queue({ c, s }: { c: Controller; s: UiState }) {
       <Button size="sm" kind="ghost" onClick={() => st.runId && void (s.runs[st.runId]?.takenOver ? c.handBack(st.runId) : c.requestResume(st.runId))}>{st.runId && s.runs[st.runId]?.takenOver ? "Hand back" : "Resume"}</Button>
     </div>
   ) : null;
+  const canChange = !s.conv?.bot;
+  const canSteer = canChange && st.running && typeof c.updateQueuedMessage === "function";
+  const [editing, setEditing] = useState<{ id: string; text: string } | undefined>(undefined);
+  const saveEdit = () => {
+    if (!editing) return;
+    const text = editing.text.trim();
+    if (text) c.updateQueuedMessage(editing.id, { text });
+    setEditing(undefined);
+  };
   const cancel = s.queueCancel && s.queueCancel.convId === s.conv?.id ? (
     <div class="queue" role="status">
       {s.queueCancel.state === "cancelling" ? <Spinner size={11} /> : <Icon name="clock" size={13} color="var(--muted)" />}
@@ -316,18 +427,54 @@ export function Queue({ c, s }: { c: Controller; s: UiState }) {
   ) : null;
   if (!st.queue.length && !note && !cancel) return null;
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+    <div class="ag-queue-tray" role="group" aria-label={st.queue.length ? `${st.queue.length} queued message${st.queue.length === 1 ? "" : "s"}` : "Run status"} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
       {note}
       {cancel}
-      {s.session.queue.map((q) => (
-        <div class="queue">
-          <Icon name="clock" size={13} color="var(--muted)" />
-          <span class="muted">Queued:</span>
-          <span class="t">{q.text}</span>
-          {!s.session.running && <Button size="sm" kind="ghost" onClick={() => c.session.resume()}>Send now</Button>}
-          <IconButton icon="x" label={`${s.conv?.bot ? "Cancel" : "Remove"} queued message: ${q.text}`} size={13} onClick={() => void c.removeQueued(q.id)} />
-        </div>
-      ))}
+      {st.queue.map((q) => {
+        const steer = q.how === "steer";
+        if (canChange && editing?.id === q.id) {
+          return (
+            <form class="queue ag-queue-chip ag-queue-edit" key={q.id} onSubmit={(e) => { e.preventDefault(); saveEdit(); }}>
+              <Icon name="edit" size={13} color="var(--muted)" />
+              <input
+                class="inp"
+                aria-label="Edit queued message"
+                value={editing.text}
+                style={{ flex: 1, minWidth: 0 }}
+                ref={(el) => { if (el && document.activeElement !== el) el.focus(); }}
+                onInput={(e) => setEditing({ id: q.id, text: (e.target as HTMLInputElement).value })}
+                onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setEditing(undefined); } }}
+              />
+              <Button size="sm" type="submit" disabled={!editing.text.trim()}>Save</Button>
+              <Button size="sm" kind="ghost" onClick={() => setEditing(undefined)}>Cancel</Button>
+            </form>
+          );
+        }
+        return (
+          <div class="queue ag-queue-chip" key={q.id}>
+            <Icon name={steer ? "up" : "clock"} size={13} color="var(--muted)" />
+            <span class="muted">{steer ? "Steers next:" : "Queued:"}</span>
+            <span class="t" title={q.text}>{q.text}</span>
+            {canSteer && (
+              <button type="button" class="pick ag-queue-how" aria-pressed={steer} aria-label={steer ? `Queue “${q.text}” for after this run instead` : `Steer the run with “${q.text}” instead of queueing`}
+                title={steer ? "Steers the run at its next step. Click to wait for the run to finish instead." : "Waits for the run to finish. Click to steer the run with it at its next step."}
+                onClick={() => c.updateQueuedMessage(q.id, { how: steer ? "queue" : "steer" })}>
+                {steer ? "Steer" : "Queue"}
+              </button>
+            )}
+            {canSteer && typeof c.interruptAndSend === "function" && (
+              <IconButton icon="zap" size={13} label={`Interrupt and send now: ${q.text}`} onClick={() => c.interruptAndSend(q.id)} />
+            )}
+            {!st.running && <Button size="sm" kind="ghost" onClick={() => c.session.resume()}>Send now</Button>}
+            {canChange && typeof c.updateQueuedMessage === "function" && (
+              <IconButton icon="edit" size={13} label={`Edit queued message: ${q.text}`} onClick={() => setEditing({ id: q.id, text: q.text })} />
+            )}
+            {canChange && <IconButton icon="x" label={`Remove queued message: ${q.text}`} size={13} onClick={() => c.removeQueuedMessage(q.id)} />}
+            {/* A bot's message is journaled: it is cancelled through the journal (a message a run already took is never "cancelled"). */}
+            {!canChange && typeof c.removeQueued === "function" && <IconButton icon="x" label={`Cancel queued message: ${q.text}`} size={13} onClick={() => void c.removeQueued(q.id)} />}
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -341,13 +488,32 @@ export interface ComposerHero { tagline: string; starters: HeroStarter[] }
 /** How many chips fit under the hero card: skills first, then starters, then the built-in commands. */
 const HERO_CHIPS = 8;
 
-export function Composer({ c, s, compact, placeholder, hero }: { c: Controller; s: UiState; compact?: boolean; placeholder?: string; hero?: ComposerHero }) {
+const UI_COMMANDS = new Set(UI_SLASH_COMMANDS.map((x) => x.name));
+const SLASH_LINE = /^\/([a-z0-9][a-z0-9_-]{0,63})(?:\s+([\s\S]*))?$/i;
+
+/**
+ * The name of a lone `/word` that is no command, template or skill, and is not the start of one either (so nothing is
+ * said while the person is still typing a real name). A path like `/etc/hosts` or a sentence is just text.
+ */
+export function unknownSlash(text: string, skills: SkillInfo[] = [], templates: readonly PromptTemplate[] = []): string | undefined {
+  const t = text.trim();
+  const m = SLASH_LINE.exec(t);
+  if (!m || m[2] !== undefined || /\s/.test(t)) return undefined;
+  const name = m[1]!.toLowerCase();
+  if (slashSuggestions(`/${name}`, skills, templates, 1).length) return undefined;
+  return name;
+}
+
+export function Composer({ c, s, compact, placeholder, onTasks, hero }: { c: Controller; s: UiState; compact?: boolean; placeholder?: string; onTasks?: () => void; hero?: ComposerHero }) {
   const [text, setText] = useState("");
+  const [caret, setCaret] = useState(0);
+  const [sel, setSel] = useState(0);
+  const [mentionOff, setMentionOff] = useState(-1);
+  const [drag, setDrag] = useState(false);
+  const ta = useRef<HTMLTextAreaElement>(null);
   /** Counts every change to the text (typing, a fill, a prefill, a restored draft): a send clears the box only if none
    *  came after it, so the same words typed again while it was going are a new draft, not the message that left. */
   const edits = useRef(0);
-  const [drag, setDrag] = useState(false);
-  const ta = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const dragDepth = useRef(0);
   const running = s.session.running;
@@ -358,20 +524,29 @@ export function Composer({ c, s, compact, placeholder, hero }: { c: Controller; 
     el.style.height = `${Math.min(200, el.scrollHeight)}px`;
   }, [text, !!hero]);
   const pre = s.prefill;
-  useEffect(() => {
-    // Another view (Browser, Terminal, the palette) handed us a prompt: put it in the composer for the person to read and send.
-    if (!pre) return;
-    edits.current++;
-    setText(pre.text);
-    c.saveDraft(s.conv?.id, pre.text);
-    const el = ta.current;
-    if (el) {
-      el.focus();
-      el.setSelectionRange(pre.text.length, pre.text.length);
-    }
-    c.consumePrefill(pre.n);
-  }, [pre?.n]);
   const convId = s.conv?.id;
+  useEffect(() => {
+    let live = true;
+    const editAtLoad = edits.current;
+    void c.draftOf(convId).then((draft) => {
+      if (!live) return;
+      const el = ta.current;
+      const existing = edits.current !== editAtLoad ? el?.value ?? "" : el?.value || draft;
+      if (pre) {
+        // Kept before the hand-off's words, never replaced by them; a draft that already holds them (a restored message) is not doubled.
+        const next = !existing || existing.includes(pre.text) ? existing || pre.text : `${existing}\n\n${pre.text}`;
+        edits.current++;
+        setText(next);
+        c.saveDraft(convId, next);
+        el?.focus();
+        c.consumePrefill(pre.n);
+      } else if (existing && !el?.value) {
+        edits.current++;
+        setText(existing);
+      }
+    });
+    return () => { live = false; };
+  }, [convId, pre?.n]);
   const followUp = c.followUpDefault();
   const noModels = s.modelsLoaded && !s.models.length;
   /** The oldest unsent message kept from a new chat that never became a chat (older views' state may lack the list). */
@@ -385,6 +560,31 @@ export function Composer({ c, s, compact, placeholder, hero }: { c: Controller; 
   const sendText = (value: string, { flip = false, fromBox = false }: { flip?: boolean; fromBox?: boolean } = {}) => {
     if (!value.trim() || s.failedSend || noModels) return;
     const how = running ? (flip ? (followUp === "steer" ? "queue" : "steer") : followUp) : undefined;
+    const submitted = value;
+    const cmd = typeof c.setInteractionMode === "function" ? SLASH_LINE.exec(submitted.trim()) : null;
+    if (cmd) {
+      const name = cmd[1]!.toLowerCase();
+      const arg = (cmd[2] ?? "").trim();
+      // A skill of the same name wins (as it always has), and /compact stays the controller's own.
+      const taken = name === "compact" || usable(s.skills ?? []).some((k) => k.name === name);
+      const done = (keep = "") => {
+        // Only the typed text is the draft: a starter chip never touches it.
+        if (!fromBox) return;
+        c.saveDraft(convId, keep);
+        c.saveDraft(convId, keep);
+        if (ta.current && ta.current.value === submitted) { edits.current++; setText(keep); }
+      };
+      if (!taken && UI_COMMANDS.has(name)) {
+        void uiCommand(name, arg, how).then((r) => { if (r !== false) done(typeof r === "string" ? r : ""); });
+        return;
+      }
+      const tpl = taken ? undefined : expandSlashTemplate(submitted, s.templates ?? []);
+      if (tpl) {
+        if (tpl.template.interactionMode) c.setInteractionMode(tpl.template.interactionMode);
+        void c.send(tpl.text, { literal: true, ...(how ? { how } : {}) }).then((sent) => { if (sent) done(); });
+        return;
+      }
+    }
     // A queued follow-up starts its own turn, so Ensemble applies; a message that steers the running turn stays plain.
     const ensemble = !!s.ensemble && how !== "steer";
     const at = edits.current;
@@ -398,18 +598,6 @@ export function Composer({ c, s, compact, placeholder, hero }: { c: Controller; 
     });
   };
   const submit = (flip = false) => sendText(text, { flip, fromBox: true });
-  // The unsent text of a chat is kept (and thrown away with the chat).
-  useEffect(() => {
-    let live = true;
-    void c.draftOf(convId).then((d) => {
-      if (!live || !d || ta.current?.value) return;
-      edits.current++;
-      setText(d);
-    });
-    return () => {
-      live = false;
-    };
-  }, [convId]);
   // The controller cleared this chat's saved draft because the message typed in it went out, and nothing was typed
   // since (it checks): this composer may not be the one it was sent from (a new chat became this chat meanwhile), so
   // it empties too, unless something was typed between that check and now (the draft's version moved on). A clear from
@@ -423,7 +611,107 @@ export function Composer({ c, s, compact, placeholder, hero }: { c: Controller; 
     edits.current++;
     setText("");
   }, [reset?.n]);
-  const slash = slashMatches(text, s.skills);
+  /** A `/` command the composer carries out itself. False: it could not (the reason is shown); a string: text to leave in the box. */
+  const uiCommand = async (name: string, arg: string, how?: "queue" | "steer"): Promise<boolean | string> => {
+    const fail = (error: string) => { c.set({ error }); return false; };
+    try {
+      switch (name) {
+        case "plan": case "act": case "review":
+          c.setInteractionMode(name);
+          return arg ? !!(await c.send(arg, how ? { how } : {})) : true;
+        case "fork": return !!(await c.forkChat(undefined, arg || undefined));
+        case "branch": {
+          const last = s.conv?.items[s.conv.items.length - 1];
+          if (!last) return fail("Send a first message in this chat before branching it.");
+          return await c.branchChatFromItem(last.id, arg ? { label: arg } : {});
+        }
+        case "clear": c.newChat(); return true;
+        case "model": {
+          const q = arg.toLowerCase();
+          const m = q ? s.models.find((x) => modelKey(x).toLowerCase() === q || x.id.toLowerCase() === q || (x.name ?? "").toLowerCase() === q) ?? s.models.find((x) => `${x.id} ${x.name ?? ""}`.toLowerCase().includes(q)) : undefined;
+          if (!m) return fail(q ? `There is no model called “${arg}”.` : "Say which model: /model <model id>.");
+          c.setModel(modelKey(m));
+          c.set({ info: `Model: ${modelLabel(m)}.` });
+          return true;
+        }
+        case "effort": {
+          const q = arg.toLowerCase();
+          if (q === "off" || q === "on" || q === "hard") c.setThinking(q);
+          else if (q === "low" || q === "medium" || q === "high" || q === "max") c.setEffort(q);
+          else return fail("Effort is off, on or hard: /effort hard.");
+          return true;
+        }
+        case "mode": {
+          const q = arg.toLowerCase();
+          if (q !== "read" && q !== "ask" && q !== "full") return fail("The permission mode is read, ask or full: /mode ask.");
+          c.setMode(q);
+          return true;
+        }
+        case "bot": {
+          const q = arg.toLowerCase();
+          const bots = (s.convs ?? []).filter((x) => x.bot && !x.archived && x.id !== s.conv?.id).sort((a, b) => b.title.length - a.title.length);
+          const whole = bots.find((b) => q.startsWith(b.title.toLowerCase()));
+          const word = q.split(/\s+/)[0] ?? "";
+          const bot = whole ?? (word ? bots.find((b) => b.title.toLowerCase().startsWith(word)) : undefined);
+          if (!bot) return fail(q ? `There is no bot called “${arg.split(/\s+/)[0]}”.` : "Say which bot: /bot <bot> [message].");
+          c.attachBotMention(bot.id);
+          return arg.slice(whole ? bot.title.length : word.length).trim();
+        }
+        case "memory": await c.openMemory(); return true;
+        case "tasks":
+          if (onTasks) onTasks(); else openView(c, { view: "tasks", slot: "full-page" });
+          return true;
+        case "pin":
+          if (!arg) return fail("Say what to pin: /pin <text>.");
+          await c.pinContext({ kind: "text", label: arg.length > 40 ? `${arg.slice(0, 39)}…` : arg, content: arg });
+          c.set({ info: "Pinned: it stays in front of the model across summaries." });
+          return true;
+        case "export": {
+          // `/export` copies the chat; `/export file` saves it (with what each run did) as a .md file.
+          const file = /^(file|save|download)\b/i.test(arg);
+          const r = file
+            ? downloadMarkdown(chatMarkdown(s, { steps: true }), exportFileName(s.conv?.title), "this chat")
+            : await copyMarkdown(chatMarkdown(s), "this chat");
+          if (!r.ok) return fail(r.message);
+          c.set({ info: r.message });
+          return true;
+        }
+      }
+    } catch (e) {
+      return fail(e instanceof Error ? e.message : String(e));
+    }
+    return false;
+  };
+  const sources = c.attachSources();
+  const slash = slashSuggestions(text, s.skills ?? [], s.templates ?? [], 40);
+  const at = slash.length || !text.includes("@") ? undefined : mentionAt(text, caret);
+  const mentions = at && at.start !== mentionOff ? mentionItems(s, text, at, sources) : [];
+  const menuLen = slash.length || mentions.length;
+  const unknown = unknownSlash(text, s.skills ?? [], s.templates ?? []);
+  const active = Math.min(sel, Math.max(0, menuLen - 1));
+  useEffect(() => setSel(0), [text]);
+  const pickMention = (it: MentionItem) => {
+    if (!at) return;
+    const rest = `${text.slice(0, at.start)}${text.slice(at.end)}`.replace(/[ \t]{2,}/g, " ");
+    let next = rest.replace(/^\s+/, "");
+    if (it.kind === "bot") c.attachBotMention(it.id);
+    else if (it.kind === "memory") void c.attachMemory(it.id).catch((e) => c.set({ error: e instanceof Error ? e.message : String(e) }));
+    else if (it.kind === "file") { const src = sources.find((x) => x.needsPath); if (src) void c.attach(src, it.id); }
+    // A skill is invoked by its name at the start of the message.
+    else if (it.kind === "skill") next = `/${it.id} ${next.replace(/^\/\S+\s*/, "")}`;
+    next = it.kind === "skill" ? next.replace(/\s+$/, " ") : next;
+    setText(next);
+    c.saveDraft(convId, next);
+    ta.current?.focus();
+  };
+  const insert = (t: string) => {
+    const next = t === "/" ? "/" : `${text}${text && !/\s$/.test(text) ? " " : ""}${t}`;
+    setText(next);
+    setCaret(next.length);
+    c.saveDraft(convId, next);
+    const el = ta.current;
+    if (el) { el.focus(); requestAnimationFrame(() => el.setSelectionRange(next.length, next.length)); }
+  };
   const wasSlash = useRef(false);
   useEffect(() => {
     // Typing "/" is the cue to refresh the list (an app may have been installed since the view opened).
@@ -446,7 +734,7 @@ export function Composer({ c, s, compact, placeholder, hero }: { c: Controller; 
     if (untouched) fill(prefix);
     else if (!draft.startsWith(prefix.trim())) fill(`${prefix.trimEnd()} ${draft}`);
   };
-  const sources = c.attachSources();
+  const imode: InteractionMode = s.interactionMode ?? "act";
   // Images: pasted, dropped on the composer, or picked from disk. Other files are refused in words.
   const takeImages = (files: File[], label?: string) => { if (files.length) void c.attachImageFiles?.(files, label); };
   const box = useRef<HTMLDivElement>(null);
@@ -556,7 +844,7 @@ export function Composer({ c, s, compact, placeholder, hero }: { c: Controller; 
         {hero ? <div class="hero-notes">{notes}</div> : notes}
         {hero && (
           <div class="hero-tools">
-            <AttachPicker c={c} s={s} sources={sources} onPickImages={pickImages} hero />
+            <AttachPicker c={c} s={s} sources={sources} onPickImages={pickImages} onInsert={insert} hero />
             <button type="button" class="pick hero-ib" aria-pressed={s.research} onClick={() => c.setResearch(!s.research)} title="Research: read more sources, cite them, allow more steps">
               <Icon name="book" size={19} stroke={1.3} /><span class="visually-hidden">Research</span>
             </button>
@@ -569,10 +857,17 @@ export function Composer({ c, s, compact, placeholder, hero }: { c: Controller; 
           {(s.attachments.length > 0 || compact) && (
             <div class="chips">
               <AttachmentChips c={c} s={s} />
-              {compact && <AttachPicker c={c} s={s} sources={sources} onPickImages={pickImages} />}
+              {compact && <AttachPicker c={c} s={s} sources={sources} onPickImages={pickImages} onInsert={insert} />}
             </div>
           )}
-          {slash.length > 0 && <SlashMenu items={slash} onPick={pick} />}
+          {slash.length > 0 && <SlashMenu items={slash} active={active} onPick={pick} />}
+          {mentions.length > 0 && <MentionMenu items={mentions} active={active} onPick={pickMention} />}
+          {unknown && (
+            <div class="ag-slash-unknown" role="status">
+              <Icon name="warn" size={12} color="var(--warn-ink)" />
+              <span>There is no command, template or skill called <b>/{unknown}</b>. Type <kbd>/</kbd> to see the list.</span>
+            </div>
+          )}
           <label class="visually-hidden" for="ag-input">Message the agent</label>
           <textarea
             id="ag-input"
@@ -580,13 +875,19 @@ export function Composer({ c, s, compact, placeholder, hero }: { c: Controller; 
             rows={1}
             value={text}
             disabled={noModels}
-            placeholder={noModels ? "Add a model in Settings › Models to start" : placeholder ?? (running ? (followUp === "steer" ? "Steer the run: it stops what it is saying and takes this in (Alt+Enter queues instead)" : "Reply, or ask something else (sent when this run is done; Alt+Enter steers instead)") : "Ask the agent to do something")}
+            placeholder={noModels ? "Add a model in Settings › Models to start" : placeholder ?? (running ? (followUp === "steer" ? "Steer the run: it stops what it is saying and takes this in (Alt+Enter queues instead)" : "Reply, or ask something else (sent when this run is done; Alt+Enter steers instead)") : IMODE_INFO[imode].placeholder)}
+            aria-expanded={menuLen > 0}
             onInput={(e) => {
-              const v = (e.target as HTMLTextAreaElement).value;
+              const el = e.target as HTMLTextAreaElement;
+              const v = el.value;
               edits.current++;
               setText(v);
+              setCaret(el.selectionStart ?? v.length);
+              setMentionOff(-1);
               c.saveDraft(convId, v);
             }}
+            onKeyUp={(e) => setCaret(e.currentTarget.selectionStart ?? text.length)}
+            onClick={(e) => setCaret(e.currentTarget.selectionStart ?? text.length)}
             onPaste={(e) => {
               const files = imageFiles(e.clipboardData);
               if (!files.length) return;
@@ -595,21 +896,31 @@ export function Composer({ c, s, compact, placeholder, hero }: { c: Controller; 
               takeImages(files, "Pasted image");
             }}
             onKeyDown={(e) => {
-              if (e.key === "Tab" && slash.length && !e.shiftKey) {
+              if (menuLen > 1 && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
                 e.preventDefault();
-                pick(slash[0].name);
+                setSel((active + (e.key === "ArrowDown" ? 1 : -1) + menuLen) % menuLen);
+              } else if (mentions.length && e.key === "Escape") {
+                e.preventDefault();
+                setMentionOff(at!.start);
+              } else if (mentions.length && !e.shiftKey && !e.isComposing && (e.key === "Tab" || e.key === "Enter")) {
+                e.preventDefault();
+                pickMention(mentions[active]!);
+              } else if (e.key === "Tab" && slash.length && !e.shiftKey) {
+                e.preventDefault();
+                pick(slash[active]!.name);
               } else if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
                 e.preventDefault();
                 // "/tri" + Enter completes the name; "/triage" + Enter sends.
-                if (slash.length && text.trim() !== `/${slash[0].name}`) pick(slash[0].name);
+                if (slash.length && text.trim() !== `/${slash[active]!.name}`) pick(slash[active]!.name);
                 else submit(e.altKey);
               }
             }}
           />
           <input ref={picker} type="file" accept={IMAGE_ACCEPT} multiple hidden aria-hidden="true" tabIndex={-1} class="visually-hidden" data-image-picker
             onChange={(e) => { const el = e.currentTarget; takeImages(imageFiles({ files: el.files }), "Image"); el.value = ""; }} />
-          <div class="bar">
-            {!compact && !hero && <AttachPicker c={c} s={s} sources={sources} onPickImages={pickImages} />}
+          <div class="bar" style={{ flexWrap: "wrap", rowGap: 4 }}>
+            {!compact && !hero && <AttachPicker c={c} s={s} sources={sources} onPickImages={pickImages} onInsert={insert} />}
+            {!compact && <InteractionModeSeg c={c} s={s} />}
             <ModePicker c={c} s={s} hero={!!hero} />
             <ModelPicker c={c} s={s} hero={!!hero} />
             {!hero && (

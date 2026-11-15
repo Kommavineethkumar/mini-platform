@@ -170,12 +170,22 @@ describe("Reopen closed tab", () => {
 });
 
 describe("Inspect element", () => {
+  it("passes pick and point options and keeps inspected tabs awake until closed", async () => {
+    stop = P.startPageEffects(); await open("inspect", "https://a.example/");
+    const id = await ready("inspect");
+    await P.inspectTab("inspect", { mode: "pick" });
+    expect(wv.inspect).toHaveBeenLastCalledWith(id, { mode: "pick" });
+    await P.inspectTab("inspect", { mode: "point", x: 20, y: 30 });
+    expect(wv.inspect).toHaveBeenLastCalledWith(id, { mode: "point", x: 20, y: 30 });
+    expect(P.inspectedTabs.has("inspect")).toBe(true);
+    await P.closePage("inspect"); expect(P.inspectedTabs.has("inspect")).toBe(false);
+  });
   it("opens the engine's inspector for the tab's page", async () => {
     stop = P.startPageEffects();
     await open("i1", "https://a.example/");
     const id = await ready("i1");
     await P.inspectTab("i1");
-    expect(wv.inspect).toHaveBeenCalledWith(id);
+    expect(wv.inspect).toHaveBeenCalledWith(id, {});
   });
   it("says so in a sentence when the engine has none, or there is no page", async () => {
     stop = P.startPageEffects();
@@ -197,7 +207,7 @@ describe("Inspect element", () => {
     await P.inspectTab("i3");
     expect(ask).toHaveBeenCalledTimes(1);
     expect(wv.inspect).toHaveBeenCalledTimes(2);
-    expect(wv.inspect).toHaveBeenLastCalledWith(id);
+    expect(wv.inspect).toHaveBeenLastCalledWith(id, {});
     // the person says no: a plain sentence, and the inspector is not tried again
     wv.inspect.mockClear();
     ask.mockResolvedValueOnce({ enabled: false, reason: "declined" });

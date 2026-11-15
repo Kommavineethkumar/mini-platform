@@ -44,3 +44,16 @@ describe("Windows and Linux shortcuts", () => {
     for (const key of ["c", "k", "f", "v", "a", "l", "r", "0"]) expect(shortcutFor(k(key, { ctrlKey: true }), "linux", true), `ctrl+${key}`).toBeNull();
   });
 });
+
+describe("command history shortcut", () => {
+  it("is Ctrl+Alt+R on every OS, and plain Ctrl+R stays with the shell", () => {
+    for (const os of ["mac", "win", "linux"] as const) {
+      expect(shortcutFor(k("r", { ctrlKey: true, altKey: true }), os, false), os).toBe("history");
+      expect(shortcutFor(k("r", { ctrlKey: true }), os, false), os).toBeNull();
+      expect(shortcutFor(k("r", { ctrlKey: true, altKey: true, shiftKey: true }), os, false), os).toBeNull();
+      expect(shortcutFor(k("r", { ctrlKey: true, altKey: true, metaKey: true }), os, false), os).toBeNull();
+      expect(shortcutFor(k("r", { altKey: true }), os, false), os).toBeNull();
+      expect(shortcutFor({ ...k("r", { ctrlKey: true, altKey: true }), type: "keyup" }, os, false), os).toBeNull();
+    }
+  });
+});

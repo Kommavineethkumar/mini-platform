@@ -299,6 +299,25 @@ button.li-main:hover { background: var(--hover); }
 .sum-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; }
 .inbox-selected { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 6px; }
 
+/* Today briefing */
+.td { overflow: auto; }
+.td-head { margin: 0 0 4px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.td-head.is-attn { color: var(--warn-ink); }
+.td-i { flex-direction: column; align-items: stretch; gap: 2px; padding: 2px 0; }
+.td-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.td-i[data-state="missing"] .li-t, .td-i[data-state="hidden"] .li-t { color: var(--muted); }
+.td-sub { list-style: none; margin: 0 0 4px; padding: 0 0 0 24px; display: flex; flex-direction: column; gap: 1px; }
+.td-item { width: 100%; display: flex; align-items: center; gap: 8px; padding: 3px 6px; border: 0; border-radius: 6px; background: transparent; color: inherit; font-size: 12px; text-align: left; }
+.td-item:not(:disabled):hover { background: var(--hover); }
+.td-item-t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.td-item-b { flex: none; font-size: 11px; color: var(--muted); }
+.td-item-b[data-tint="danger"] { color: var(--danger-ink); }
+.td-item-b[data-tint="warn"] { color: var(--warn-ink); }
+.presets .li-s { white-space: normal; }
+.preset { padding: 6px 0; }
+.preset-add { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--hair); }
+.preset-add p { margin: 0; }
+
 @media (pointer: coarse) {
   button, a[href], [role="button"] { min-width: 44px; min-height: 44px; }
 }

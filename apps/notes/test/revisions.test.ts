@@ -117,7 +117,11 @@ describe("notes.revisions.* actions", () => {
     ctx.cap = cap;
     later(); await worker["notes.update.v1"]({ id, text: "Saved again" }, ctx);
     expect(store.has(`rev:${id}`)).toBe(true);
+    // Trash keeps the note and its history so a restore brings both back…
     await worker["notes.delete.v1"]({ id }, ctx);
+    expect([...store.keys()].sort()).toEqual([`note:${id}`, `rev:${id}`]);
+    // …and deleting for good drops both.
+    await worker["notes.delete.v1"]({ id, permanent: true }, ctx);
     expect([...store.keys()]).toEqual([]);
   });
 });

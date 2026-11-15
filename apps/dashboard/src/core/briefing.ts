@@ -1,0 +1,155 @@
+// The "Today" briefing: what is waiting, running and coming up, read from Requests and the other apps' own widgets.
+// Pure: the store gathers the sources (`BriefingInput`), this file turns them into six lines a person can scan.
+// An app that is not installed, is hidden for the audience, or failed to answer becomes a quiet line, never an error card.
+import type { RequestsResult } from "../client";
+import type { OpenTarget, Tint, WidgetData, WidgetItem } from "./types";
+
+/** One other app's widget, as far as the store could read it. */
+export interface AppSource {
+  /** False when the app (or that widget of it) is not installed in this workspace. */
+  installed: boolean;
+  data?: WidgetData;
+  error?: string;
+  /** The widget's declared privacy, for the audience check the view makes. */
+  privacy?: string;
+  /** Set by the view when the audience (Presenting, lock screen) may not see this widget in full. */
+  hidden?: boolean;
+}
+
+export interface BriefingRun { id: string; title?: string; status: string; conversationId?: string; startedAt?: number }
+
+export interface BriefingInput {
+  /** Null when the requests could not be asked for at all. */
+  requests: RequestsResult | null;
+  /** Null when the Agent is not installed (its runs action did not answer). */
+  runs: BriefingRun[] | null;
+  /** The Agent is installed but its runs could not be read. */
+  runsError?: string;
+  bots: AppSource; focus: AppSource; due: AppSource; recipes: AppSource;
+}
+
+export type SectionId = "requests" | "runs" | "bots" | "focus" | "due" | "recipes";
+export type SectionState = "attention" | "ok" | "idle" | "missing" | "hidden" | "error";
+
+export interface BriefItem { id: string; title: string; badge?: string; tint?: Tint; open?: OpenTarget }
+export interface BriefSection {
+  id: SectionId; label: string; icon: string; state: SectionState;
+  /** How many things in this line want the person (0 when it is only informative). */
+  attention: number;
+  headline: string; badge: string;
+  items: BriefItem[];
+  open?: OpenTarget;
+}
+export interface Briefing { sections: BriefSection[]; attention: number; headline: string }
+
+export const AGENT_APP = "dev.mini.agent";
+export const FOCUS_APP = "dev.mini.focus";
+export const TEAMBOARD_APP = "dev.mini.teamboard";
+export const RECIPES_APP = "dev.mini.recipes";
+
+/** The app widgets the briefing reads, and the input each is asked with. */
+export const BRIEFING_SOURCES: Record<"bots" | "focus" | "due" | "recipes", { app: string; widget: string; input?: Record<string, unknown> }> = {
+  bots: { app: AGENT_APP, widget: "bots", input: { limit: 20 } },
+  focus: { app: FOCUS_APP, widget: "active" },
+  due: { app: TEAMBOARD_APP, widget: "due-soon", input: { days: 7, limit: 20 } },
+  recipes: { app: RECIPES_APP, widget: "next-routines", input: { limit: 5 } },
+};
+
+const MAX_ITEMS = 3;
+const LIBRARY: OpenTarget = { app: "core", view: "library" };
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const listOf = (d: WidgetData | undefined): WidgetItem[] => (d && Array.isArray(d.items) ? d.items.filter((i) => i && typeof i.title === "string") : []);
+const alerting = (i: WidgetItem) => i.tint === "danger" || i.tint === "warn";
+const brief = (items: WidgetItem[]): BriefItem[] =>
+  items.slice(0, MAX_ITEMS).map((i, n) => ({ id: i.id ?? String(n), title: i.title, ...(i.badge ? { badge: i.badge } : {}), ...(i.tint ? { tint: i.tint } : {}), ...(i.open ? { open: i.open } : {}) }));
+
+type Base = Pick<BriefSection, "id" | "label" | "icon" | "open">;
+const line = (base: Base, state: SectionState, headline: string, badge: string, attention = 0, items: BriefItem[] = []): BriefSection => ({ ...base, state, attention, headline, badge, items });
+
+/** The lines every app source shares: not installed, hidden for the audience, failed, or nothing sent. Null when there is data to read. */
+function unavailable(base: Base, appName: string, s: AppSource | undefined): BriefSection | null {
+  if (!s || !s.installed) return line({ ...base, open: LIBRARY }, "missing", `${appName} is not installed`, "Not installed");
+  if (s.hidden) return line(base, "hidden", "Hidden while someone else may be looking", "Hidden");
+  if (s.error) return line(base, "error", s.error, "Unavailable");
+  if (!s.data) return line(base, "idle", "Nothing to show yet", "Idle");
+  return null;
+}
+
+function requestsLine(r: RequestsResult | null): BriefSection {
+  const base: Base = { id: "requests", label: "Requests", icon: "bell", open: { app: "core", view: "requests" } };
+  if (!r || !r.ok) return line(base, "idle", !r || r.reason === "forbidden" ? "Open Requests to see what is waiting" : r.message, "Open");
+  const n = r.requests.length;
+  if (!n) return line(base, "ok", "Nothing is waiting for your decision", "Clear");
+  const high = r.requests.filter((q) => q.risk === "high").length;
+  // A request is only ever opened here, never decided: the decision is made in Requests (or Needs you, when the policy allows).
+  const items = [...r.requests].sort((a, b) => rank(b.risk) - rank(a.risk) || b.createdAt - a.createdAt).slice(0, MAX_ITEMS)
+    .map((q): BriefItem => ({ id: q.id, title: q.summary, ...(q.risk !== "low" ? { badge: `${q.risk} risk`, tint: q.risk === "high" ? "danger" : "warn" } : {}), open: { app: "core", view: "requests", params: { request: q.id } } }));
+  return line(base, "attention", `${plural(n, "request")} waiting for your decision${high ? ` · ${high} high risk` : ""}`, `${n} waiting`, n, items);
+}
+const rank = (risk: string) => (risk === "high" ? 2 : risk === "medium" ? 1 : 0);
+
+function runsLine(runs: BriefingRun[] | null, error?: string): BriefSection {
+  const base: Base = { id: "runs", label: "Agent runs", icon: "agent", open: { app: AGENT_APP, view: "main" } };
+  if (!runs) return line({ ...base, open: LIBRARY }, "missing", "Agent is not installed", "Not installed");
+  if (error) return line(base, "error", error, "Unavailable");
+  const valid = runs.filter((r) => r && typeof r.id === "string" && typeof r.status === "string");
+  const waiting = valid.filter((r) => r.status === "waiting"), running = valid.filter((r) => r.status === "running");
+  if (!waiting.length && !running.length) return line(base, "idle", "No runs are active", "Idle");
+  const items = [...waiting, ...running].slice(0, MAX_ITEMS).map((r): BriefItem => ({
+    id: r.id, title: r.title || "Agent run", badge: r.status === "waiting" ? "Waiting for you" : "Running", tint: r.status === "waiting" ? "warn" : "agent",
+    open: { app: AGENT_APP, view: "run", params: { runId: r.id } },
+  }));
+  const headline = [waiting.length ? `${waiting.length} waiting for you` : "", running.length ? `${running.length} running` : ""].filter(Boolean).join(" · ");
+  return waiting.length ? line(base, "attention", headline, `${waiting.length} waiting`, waiting.length, items) : line(base, "ok", headline, `${running.length} running`, 0, items);
+}
+
+function botsLine(s: AppSource): BriefSection {
+  const base: Base = { id: "bots", label: "Bot fleet", icon: "cpu", open: { app: AGENT_APP, view: "main" } };
+  const off = unavailable(base, "Agent", s); if (off) return off;
+  const all = listOf(s.data);
+  if (!all.length) return line(base, "idle", s.data?.empty?.text ?? "No bots yet", "No bots");
+  const alerts = all.filter(alerting);
+  const headline = s.data?.footer?.text ?? plural(all.length, "bot");
+  return alerts.length ? line(base, "attention", headline, plural(alerts.length, "alert"), alerts.length, brief(alerts)) : line(base, "ok", headline, plural(all.length, "bot"), 0, []);
+}
+
+function focusLine(s: AppSource): BriefSection {
+  const base: Base = { id: "focus", label: "Focus", icon: "clock", open: { app: FOCUS_APP, view: "main" } };
+  const off = unavailable(base, "Focus", s); if (off) return off;
+  const text = (s.data?.markdown ?? "").replace(/^\s*Focus\s*·\s*/i, "").trim();
+  if (!text || /^idle$/i.test(text)) return line(base, "idle", "No focus session is running", "Idle");
+  return line(base, "ok", `Session in progress · ${text}`, "In focus");
+}
+
+function dueLine(s: AppSource): BriefSection {
+  const base: Base = { id: "due", label: "Due soon", icon: "kanban", open: { app: TEAMBOARD_APP, view: "main" } };
+  const off = unavailable(base, "Team board", s); if (off) return off;
+  const all = listOf(s.data);
+  if (!all.length) return line(base, "idle", s.data?.empty?.text ?? "Nothing is due soon", "Clear");
+  const overdue = all.filter((i) => i.tint === "danger").length;
+  return line(base, overdue ? "attention" : "ok", s.data?.footer?.text ?? `${plural(all.length, "task")} due soon`, overdue ? `${overdue} overdue` : `${all.length} due`, overdue, brief(all));
+}
+
+function recipesLine(s: AppSource): BriefSection {
+  const base: Base = { id: "recipes", label: "Next routines", icon: "play", open: { app: RECIPES_APP, view: "main", params: { tab: "routines" } } };
+  const off = unavailable(base, "Recipes", s); if (off) return off;
+  const all = listOf(s.data);
+  if (!all.length) return line(base, "idle", s.data?.empty?.text ?? "No routines are scheduled", "None");
+  const failed = all.filter((i) => i.tint === "danger").length;
+  const next = all[0];
+  const headline = `Next: ${next.title}${next.badge ? ` · ${next.badge}` : ""}`;
+  return line(base, failed ? "attention" : "ok", failed ? `${headline} · ${plural(failed, "routine")} failed last time` : headline, failed ? `${failed} failed` : `${all.length} scheduled`, failed, brief(all));
+}
+
+/** The briefing, always the same six lines in the same order, so the card never jumps around. */
+export function buildBriefing(input: Partial<BriefingInput> | null | undefined): Briefing {
+  const none: AppSource = { installed: false };
+  const i = input ?? {};
+  const sections = [
+    requestsLine(i.requests ?? null),
+    runsLine(Array.isArray(i.runs) ? i.runs : null, i.runsError),
+    botsLine(i.bots ?? none), focusLine(i.focus ?? none), dueLine(i.due ?? none), recipesLine(i.recipes ?? none),
+  ];
+  const attention = sections.reduce((n, s) => n + s.attention, 0);
+  return { sections, attention, headline: attention ? `${plural(attention, "thing")} ${attention === 1 ? "needs" : "need"} you` : "You're all caught up" };
+}

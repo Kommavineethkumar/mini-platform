@@ -2,19 +2,19 @@
 import { Button, Checkbox, Field, IconButton, Segmented, Select, Sheet } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useMemo, useState } from "preact/hooks";
-import { type Recipe, type Routine, type ScheduleForm, allowed, deviceTzOffset, defaultCatchUp, formatWhen, newId, nextRuns, resolveInputs, revokeAction, validateSchedule } from "../core";
+import { type BotRef, type Recipe, type Routine, type ScheduleForm, ROUTINE_EVENT, allowed, cleanBotRef, defaultCatchUp, deviceTzOffset, deviceZone, formatWhen, newId, nextRuns, resolveInputs, revokeAction, validateSchedule, validZone, zoneOffsetAt } from "../core";
 import { type ActionInfo, type RoutineRow, api, explain } from "./api";
+import { BotPicker } from "./BotPicker";
 import { InputsForm, initialValues } from "./Detail";
 import { AppTiles, DayPicker, RunResult } from "./parts";
 
 type Kind = "interval" | "daily" | "weekdays" | "days" | "cron";
 
-function tzName(off: number): string {
+/** "Asia/Kolkata (UTC+5:30)": the IANA zone if the schedule has one, else just the fixed offset. */
+export function tzName(off: number, zone?: string): string {
   const sign = off < 0 ? "-" : "+";
   const hh = Math.floor(Math.abs(off) / 60), mm = Math.abs(off) % 60;
-  let zone = "";
-  try { zone = Intl.DateTimeFormat().resolvedOptions().timeZone ?? ""; } catch { /* no Intl */ }
-  return `${zone ? zone + " " : ""}(UTC${sign}${hh}${mm ? ":" + String(mm).padStart(2, "0") : ""})`;
+  return `${validZone(zone) ? zone + " " : ""}(UTC${sign}${hh}${mm ? ":" + String(mm).padStart(2, "0") : ""})`;
 }
 
 export function RoutineSheet({ recipe, routine, presetInputs, actions, installed, onClose, onSaved }: {
@@ -32,6 +32,10 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
   const [trigger, setTrigger] = useState(routine?.triggerOnEvent ?? "");
   const [cooldown, setCooldown] = useState(String(routine?.cooldownSec ?? 30));
   const [notify, setNotify] = useState<Routine["notify"]>(routine?.notify ?? ((mini.settings.notify as Routine["notify"]) || "toast"));
+  const [respectFocus, setRespectFocus] = useState(routine?.respectFocus === true);
+  const [bot, setBot] = useState<{ id: string; title: string }>({ id: routine?.botTrigger?.botId ?? "", title: routine?.botTrigger?.botTitle ?? "" });
+  const [botEvent, setBotEvent] = useState(routine?.botTrigger?.event ?? ROUTINE_EVENT);
+  const [botSend, setBotSend] = useState<string[]>(() => Object.keys(routine?.botTrigger?.payload ?? {}).filter((k) => routine?.botTrigger?.payload?.[k] === `{{${k}}}`));
   const [allow, setAllow] = useState<string[]>(routine?.allow?.length ? routine.allow : recipe.actions);
   const [values, setValues] = useState(() => initialValues(recipe, routine?.inputs ?? presetInputs));
   const [busy, setBusy] = useState(false);
@@ -39,8 +43,11 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
   const [ran, setRan] = useState<RoutineRow["history"][number] | null>(null);
 
   const form: ScheduleForm = kind === "interval" ? { kind: unit, every: Number(every) } : kind === "cron" ? { kind: "cron", cron } : { kind, at, ...(kind === "days" ? { days } : {}) };
+  // A new routine reads its times in the device's IANA zone; one made before zones keeps its fixed offset until it is re-made.
+  const zone = routine ? (validZone(routine.schedule.timeZone) ? routine.schedule.timeZone : undefined) : deviceZone();
+  if (zone && (kind === "daily" || kind === "weekdays" || kind === "days")) form.timeZone = zone;
   const formError = validateSchedule(form);
-  const tz = routine?.tzOffsetMinutes ?? deviceTzOffset();
+  const tz = zone && form.timeZone ? zoneOffsetAt(zone, Date.now()) : routine?.tzOffsetMinutes ?? deviceTzOffset();
   const preview = useMemo(() => nextRuns(form, tz, Date.now(), 3), [JSON.stringify(form), tz]);
 
   // The actions the recipe may use, as concrete installed actions (patterns expand), for "It may, without asking".
@@ -59,6 +66,13 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
     let inputs: Record<string, string>;
     try { inputs = resolveInputs(recipe, values); } catch (e) { setError((e as Error).message); return; }
     const now = Date.now();
+    let botTrigger: BotRef | undefined;
+    if (bot.id) {
+      const payload = Object.fromEntries(botSend.filter((n) => recipe.inputs.some((i) => i.name === n)).map((n) => [n, `{{${n}}}`]));
+      const ref = cleanBotRef({ botId: bot.id, botTitle: bot.title, event: botEvent, payload }, ROUTINE_EVENT);
+      if (typeof ref === "string") { setError(`Bot: ${ref}`); return; }
+      botTrigger = ref;
+    }
     const r: Routine = {
       id: routine?.id ?? newId("rt", now),
       recipeId: recipe.id,
@@ -67,6 +81,10 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
       schedule: form,
       catchUp: catchUp ?? defaultCatchUp(form),
       tzOffsetMinutes: tz,
+      ...(botTrigger ? { botTrigger } : {}),
+      ...(respectFocus ? { respectFocus: true } : {}),
+      ...(routine?.nextSlot !== undefined ? { nextSlot: routine.nextSlot } : {}),
+      ...(routine?.failures ? { failures: routine.failures } : {}),
       triggerOnEvent: trigger || undefined,
       cooldownSec: trigger ? Math.max(0, Number(cooldown) || 0) : undefined,
       notify,
@@ -79,14 +97,14 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
     try {
       await api.saveRoutine(r);
       if (andRun) { setRan(await api.fire(r.id)); onSaved(); return; }
-      mini.ui.toast(`Routine saved · ${preview[0] ? "next " + formatWhen(preview[0], tz, Date.now()) : "scheduled"}`);
+      mini.ui.toast(`Routine saved · ${preview[0] ? "next " + formatWhen(preview[0], tz, Date.now(), form.timeZone) : "scheduled"}`);
       onSaved();
       onClose();
     } catch (e) { setError(explain(e)); } finally { setBusy(false); }
   };
 
   const last = routine?.host?.lastAt ?? routine?.history[0]?.at;
-  const sub = routine ? (last ? `Last ran ${formatWhen(last, tz, Date.now())}${routine.history[0] ? ` · finished in ${Math.max(1, Math.round(routine.history[0].durationMs / 1000))} s` : ""}` : "Not run yet") : `Runs “${recipe.title}” on a schedule while Mini is open`;
+  const sub = routine ? (last ? `Last ran ${formatWhen(last, tz, Date.now(), form.timeZone)}${routine.history[0] ? ` · finished in ${Math.max(1, Math.round(routine.history[0].durationMs / 1000))} s` : ""}` : "Not run yet") : `Runs “${recipe.title}” on a schedule while Mini is open`;
 
   return (
     <Sheet title={routine ? "Edit routine" : "New routine"} sub={sub} width={440} onClose={onClose} label="Routine"
@@ -111,18 +129,22 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
       ) : kind === "cron" ? (
         <Field label="Cron (minute hour day month weekday)" value={cron} onInput={setCron} mono />
       ) : (
-        <div class="rc-two">
-          <Field label="At" value={at} onInput={setAt} type="time" />
-          <Field label="Time zone" value={tzName(tz)} disabled />
-        </div>
+        <Field label="At" value={at} onInput={setAt} type="time" />
       )}
-      {(kind === "interval" || kind === "cron") && <div class="rc-sub">Time zone: {tzName(tz)}</div>}
+      <div class="rc-sub" aria-label="Time zone">Time zone: {tzName(tz, form.timeZone)}</div>
       <Checkbox checked={catchUp ?? defaultCatchUp(form)} onChange={setCatchUp} label="Run missed check-in when Mini wakes" sub="Catches up once if Mini or your Mac was asleep at the scheduled time" />
       <label>Event trigger (optional)
         <input class="inp" list="routine-events" value={trigger} onInput={(e) => setTrigger((e.target as HTMLInputElement).value)} placeholder="Choose or enter an event" />
         <datalist id="routine-events"><option value="teamboard.task.assigned" /><option value="teamboard.task.moved" /><option value="notes.updated" /><option value="portal.bot.published" /></datalist>
       </label>
       {trigger && <Field label="Cooldown (seconds)" value={cooldown} onInput={setCooldown} type="number" />}
+ <Checkbox checked={respectFocus} onChange={setRespectFocus} label="Wait for Focus to end" sub="If a Focus session is on when it is due, hold this run and try again after the session ends (never past the next scheduled run). Run now always runs." />
+      <div class="rc-group">
+        <div class="cap">Trigger a Bot after it runs (optional)</div>
+        <BotPicker label="Bot to trigger" value={bot.id} savedTitle={bot.title} optional onChange={(id, title) => setBot({ id, title })} />
+        {bot.id && <Field label="Event" value={botEvent} onInput={setBotEvent} placeholder={ROUTINE_EVENT} mono />}
+        {bot.id && recipe.inputs.map((i) => <Checkbox key={i.name} checked={botSend.includes(i.name)} label={`Send ${i.label || i.name}`} sub={`{{${i.name}}}`} onChange={(v) => setBotSend((c) => (v ? [...new Set([...c, i.name])] : c.filter((x) => x !== i.name)))} />)}
+      </div>
       <Select label="Where it runs" value="background" onChange={() => {}} options={[{ value: "background", label: "In the background, no window" }]} />
       <Select<Routine["notify"]> label="When done" value={notify} onChange={setNotify} options={[{ value: "island", label: "Notify me and add to the island" }, { value: "toast", label: "Notify me" }, { value: "none", label: "Keep it in the history only" }]} />
 
@@ -141,7 +163,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
       )}
 
       {formError ? <div class="rc-err">{formError}</div> : (
-        <div class="rc-sub">{preview.length ? `Next runs: ${preview.map((p) => formatWhen(p, tz, Date.now())).join(", ")}` : routine?.host?.nextAt ? `Next run: ${formatWhen(routine.host.nextAt, tz, Date.now())}` : "Mini works out the next run when you save."}</div>
+        <div class="rc-sub">{preview.length ? `Next runs: ${preview.map((p) => formatWhen(p, tz, Date.now(), form.timeZone)).join(", ")}` : routine?.host?.nextAt ? `Next run: ${formatWhen(routine.host.nextAt, tz, Date.now(), form.timeZone)}` : "Mini works out the next run when you save."}</div>
       )}
       <div class="rc-sub">Routines run while Mini is open. Each run is recorded in Activity.</div>
       {error && <div class="rc-err" role="alert">{error}</div>}

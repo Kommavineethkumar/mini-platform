@@ -6,6 +6,8 @@ import type { ConversationSummary } from "../core/types";
 import { reviewRequest } from "./askBridge";
 import { botWorking } from "./bot";
 import { BotAvatar } from "./BotStudio";
+import { CommandPalette } from "./CommandPalette";
+import { IMODE_INFO } from "./Composer";
 import type { Controller, UiState } from "./controller";
 import { MemorySheet } from "./MemorySheet";
 import { Markdown } from "./markdown";
@@ -22,19 +24,27 @@ export function PanelSwitcher({ c, s }: { c: Controller; s: UiState }) {
   const active = s.convs.filter((x) => !x.archived);
   const bots = active.filter((x) => x.bot).sort(recent).slice(0, 6);
   const chats = active.filter((x) => !x.bot).sort(recent).slice(0, 8);
+  const imode = s.interactionMode ?? "act";
   useEffect(() => {
     if (!open) return;
     const el = menu.current;
     (el?.querySelector<HTMLButtonElement>('[aria-checked="true"], button') ?? null)?.focus();
+    const items = () => [...(el?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? [])];
     const key = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
+        e.stopPropagation();
         setOpen(false);
         trigger.current?.focus();
-      } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-        const items = [...(el?.querySelectorAll<HTMLButtonElement>("button") ?? [])];
-        const i = items.indexOf(document.activeElement as HTMLButtonElement);
-        items[(i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
+      } else if (e.key === "Tab") {
+        // A menu is one stop: Tab leaves it.
+        setOpen(false);
+      } else if (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Home" || e.key === "End") {
+        const list = items();
+        if (!list.length) return;
+        const i = list.indexOf(document.activeElement as HTMLButtonElement);
+        const n = e.key === "Home" ? 0 : e.key === "End" ? list.length - 1 : (i + (e.key === "ArrowDown" ? 1 : -1) + list.length) % list.length;
+        list[n]?.focus();
         e.preventDefault();
       }
     };
@@ -63,6 +73,7 @@ export function PanelSwitcher({ c, s }: { c: Controller; s: UiState }) {
         <span class="t">{cur?.title ?? "New chat"}</span>
         <Icon name="down" size={11} />
       </button>
+      {imode !== "act" && <Pill kind="agent" icon={IMODE_INFO[imode].icon}>{IMODE_INFO[imode].label}</Pill>}
       {open && (
         <>
           <div class="ag-switch-scrim" onClick={() => setOpen(false)} />
@@ -73,7 +84,7 @@ export function PanelSwitcher({ c, s }: { c: Controller; s: UiState }) {
             {chats.length > 0 && <div class="menu-head">Recent chats</div>}
             {chats.map(row)}
             {!bots.length && !chats.length && <div class="muted ag-switch-empty">No chats yet.</div>}
-            <button type="button" role="menuitem" class="mrow" onClick={() => { setOpen(false); openView(c, { view: "main", slot: "full-page", params: cur ? { conversationId: cur.id } : undefined }); }}><span class="l"><Icon name="popout" size={13} />All chats…</span></button>
+            <button type="button" role="menuitem" class="mrow" onClick={() => { setOpen(false); openView(c, { view: "main", slot: "full-page", params: cur ? { conversationId: cur.id } : undefined }); }}><span class="l"><Icon name="popout" size={13} />Open in full view</span><span class="s">All chats, branches, the inspector and Bot Studio</span></button>
           </div>
         </>
       )}
@@ -135,6 +146,7 @@ export function Panel({ c }: { c: Controller }) {
       </div>
       <Composer key={s.conv?.id ?? `new-${s.newChatKey}`} c={c} s={s} compact placeholder={s.session.running ? (c.followUpDefault() === "steer" ? "Steer the agent" : "Ask a follow-up (queued)") : s.conv?.bot ? `Message ${s.conv.title}` : "Ask the agent"} />
       <MemorySheet c={c} s={s} />
+      {typeof c.togglePalette === "function" && <CommandPalette c={c} s={s} />}
     </div>
   );
 }

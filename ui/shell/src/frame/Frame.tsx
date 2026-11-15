@@ -2,9 +2,8 @@
 import { effect } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button } from "@mini/kit";
-import { columns } from "../state/layout";
 import {
-  closeView, confirmDlg, dragging, finishOnboarding, focusView, focused, appById, itemTitle, layout, moveDialogFor, navigate, newWorkspaceOpen, openCore, paletteOpen, reviewRequestId, incomingReviewId,
+  closeView, confirmDlg, dragging, finishOnboarding, focusView, focused, itemTitle, moveDialogFor, newWorkspaceOpen, openCore, paletteOpen, reviewRequestId, incomingReviewId,
   setMode, shortcutsOpen, sidebarHidden, sidebarHoverReveal, sidebarMode, sidebarSheet, sidebarWidth, sidebarTransparency, soloPane, titles, activeLabel, islandOpen, resolvedTheme,
 } from "../state/store";
 import { installOcclusion, occlude, postDesktop } from "../state/occlusion";
@@ -16,7 +15,7 @@ import { UpdateReview } from "./UpdateReview";
 import { updateReview } from "../state/updates";
 import { AppContextMenu, ConfirmDialog, MoveDialog, NewWorkspaceDialog, OcclusionLayer, RequestReview, ShortcutsSheet, Toasts } from "./Overlays";
 import { AppFrame } from "./AppFrame";
-import { BuilderDialog } from "./BuilderDialog"; // AK10: the stand-in for the Builder until AK15
+import { BuilderDialog } from "./BuilderDialog"; // AK10: the stand-in while dev.mini.builder is not installed
 import { CorePage } from "./CorePage";
 import { Palette } from "./Palette";
 import { Launcher } from "./Launcher";
@@ -173,4 +172,3 @@ export const hasOnboardingPage = () => !!resolvePage("onboarding").def;
 
 /** `?pop=app/view`: a single view in its own window (PopWindow.tsx; native window or browser popup). */
 export { PopWindow } from "./PopWindow";
-void columns; void layout; void moveDialogFor; void navigate;

@@ -3,9 +3,11 @@ import { Icon, IconButton, Segmented, Tabs } from "@mini/kit";
 import { draftToManifest, skillName } from "../core/generate";
 import { previewTabs, type PreviewTab } from "../core/preview";
 import type { Draft } from "../core/types";
+import type { WidgetDef } from "../core/widget";
 import { usePreview, type RunResult } from "./usePreview";
+import { WidgetSimulator } from "./WidgetTile";
 
-const TAB_LABEL: Record<PreviewTab, string> = { view: "View", widget: "Widget", command: "Command", alert: "Alert", skill: "Skill" };
+const TAB_LABEL: Record<PreviewTab, string> = { view: "View", widget: "Widget Preview", command: "Command", alert: "Alert", skill: "Skill" };
 
 export function PreviewPane({ draft, theme, onTheme }: { draft: Draft; theme: "light" | "dark"; onTheme: (t: "light" | "dark") => void }) {
   const [endpointUp, setEndpointUp] = useState(true);
@@ -31,7 +33,7 @@ export function PreviewPane({ draft, theme, onTheme }: { draft: Draft; theme: "l
       </div>
       {tab === "view" && !draft.surfaces.includes("main") && <p class="muted pad">The main view is off.</p>}
 
-      {tab === "widget" && <WidgetStage manifest={manifest} run={p.run} />}
+      {tab === "widget" && <WidgetSimulator widgets={manifest.widgets ?? []} run={p.run} />}
       {tab === "command" && <CommandStage manifest={manifest} run={p.run} view={draft.surfaces.includes("main")} />}
       {tab === "alert" && <AlertStage manifest={manifest} run={p.run} up={endpointUp} setUp={setEndpointUp} draft={draft} />}
       {tab === "skill" && <SkillStage md={draft.files.skill} />}
@@ -66,37 +68,11 @@ export function PreviewPane({ draft, theme, onTheme }: { draft: Draft; theme: "l
 }
 
 interface Manifest {
-  widgets?: { id: string; action: string; title: string; refreshSec?: number }[];
+  widgets?: WidgetDef[];
   actions?: { id: string; handler: string; title: string }[];
   topbar?: { activities?: any[] };
 }
 type Run = (action: string, input?: unknown) => Promise<RunResult>;
-
-function WidgetStage({ manifest, run }: { manifest: Manifest; run: Run }) {
-  const w = manifest.widgets?.[0];
-  const [res, setRes] = useState<RunResult | null>(null);
-  const refresh = () => { if (w) run(w.action).then(setRes); };
-  useEffect(refresh, [w?.action]);
-  if (!w) return <p class="muted pad">No widget yet.</p>;
-  return (
-    <div class="stage pad">
-      <div class="wcard" role="group" aria-label={`${w.title} widget`}>
-        <div class="w-h"><b>{w.title}</b><IconButton icon="refresh" label="Refresh widget" size={13} onClick={refresh} /></div>
-        {!res ? <p class="muted">Loading…</p> : res.ok ? <WidgetBody data={res.output as any} /> : <p class="danger" role="alert">{res.error?.message}</p>}
-      </div>
-      <p class="muted small">This is how the Dashboard draws the data the widget action returns. The Dashboard refreshes it every {w.refreshSec ?? 60} seconds at most.</p>
-    </div>
-  );
-}
-
-export function WidgetBody({ data }: { data: { kind?: string; value?: string | number; unit?: string; caption?: string; items?: { title: string; subtitle?: string; badge?: string }[]; text?: string; progress?: number; label?: string } | null }) {
-  if (!data || typeof data !== "object") return <p class="muted">Empty.</p>;
-  if (data.kind === "metric") return <div class="metric"><span class="mv num">{String(data.value ?? "-")}</span>{data.unit && <span class="mu">{data.unit}</span>}{data.caption && <div class="muted">{data.caption}</div>}</div>;
-  if (data.kind === "list") return <ul class="wl">{(data.items ?? []).map((i, k) => <li key={k}><span class="ell">{i.title}</span>{i.badge && <span class="muted num">{i.badge}</span>}</li>)}</ul>;
-  if (data.kind === "progress") return <div><progress max={1} value={data.progress ?? 0} aria-label={data.label ?? "Progress"} /></div>;
-  if (data.kind === "markdown") return <p>{data.text}</p>;
-  return <pre class="mono small">{JSON.stringify(data, null, 2)}</pre>;
-}
 
 function CommandStage({ manifest, run, view }: { manifest: Manifest; run: Run; view: boolean }) {
   const a = manifest.actions?.find((x) => x.handler === "ui");

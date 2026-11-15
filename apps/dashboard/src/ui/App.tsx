@@ -6,7 +6,7 @@ import { Gallery } from "./Gallery";
 import { Builder } from "./Builder";
 import { Suggested } from "./Suggested";
 import { ConfirmTile } from "./ActionTile";
-import { IODialog, ResetDialog, SettingsDialog } from "./Dialogs";
+import { IODialog, PresetsDialog, ResetDialog, SettingsDialog } from "./Dialogs";
 import { PulseStrip, SetupChecklist, useSetupAndPulse } from "./Setup";
 import type { Store } from "../store";
 
@@ -24,6 +24,7 @@ function Toolbar({ store }: { store: Store }) {
         <div class="bar-btns" role="toolbar" aria-label="Edit dashboard">
           <Button kind="primary" icon="plus" onClick={() => (modal.value = { t: "gallery" })}>Add widget</Button>
           <Button icon="wand" onClick={() => (modal.value = { t: "builder" })}>Build widget</Button>
+          <Button icon="layers" onClick={() => (modal.value = { t: "presets" })}>Layouts</Button>
           <Button kind="ghost" icon="download" onClick={() => (modal.value = { t: "io" })}>Export or import</Button>
           <Button kind="ghost" icon="refresh" onClick={() => (modal.value = { t: "reset" })}>Reset</Button>
           <Button onClick={() => { store.editing.value = false; void store.flush(); }}>Done</Button>
@@ -76,6 +77,7 @@ export function App({ store }: { store: Store }) {
         {m?.t === "builder" && <Builder edit={m.edit} seedAction={m.seed?.decl?.action} />}
         {m?.t === "io" && <IODialog />}
         {m?.t === "reset" && <ResetDialog />}
+        {m?.t === "presets" && <PresetsDialog />}
         {m?.t === "settings" && <SettingsDialog instance={m.instance} />}
       </div>
     </StoreCtx.Provider>

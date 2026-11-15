@@ -136,7 +136,7 @@ export function filterActions(actions: ActionInfo[], f: ToolFilter): ActionInfo[
       if (!ownTool) return false;
     }
     if (f.mode === "read" && a.sideEffect !== "none") return false;
-    if (f.allowedActions?.length && a.sideEffect !== "none" && !matchesAllowedAction(a, f.allowedActions)) return false;
+    if (f.allowedActions !== undefined && a.sideEffect !== "none" && !matchesAllowedAction(a, f.allowedActions)) return false;
     return true;
   });
 }

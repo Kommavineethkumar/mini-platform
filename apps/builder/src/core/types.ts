@@ -1,7 +1,8 @@
 // The shapes Builder works with. A Draft is everything the person edits; the manifest and the exported files are computed from it.
 
 /** Where the app shows up. Each one adds a piece to the manifest (views, widgets, actions, skills, background). */
-export type SurfaceId = "main" | "widget" | "command" | "skill" | "background";
+/** `bot` ships a bot definition (persona, triggers, handoffs) as a file beside the skill; it adds nothing to the manifest. */
+export type SurfaceId = "main" | "widget" | "command" | "skill" | "background" | "bot";
 
 /** One capability the app asks for, as the person edits it. The extra fields exist only for the capabilities that take them. */
 export interface CapDraft {
@@ -15,15 +16,33 @@ export interface CapDraft {
   mode?: "r" | "rw";
 }
 
-/** The four files the person edits in the code editor. */
+/** The files the person edits in the code editor. */
 export interface Files {
   view: string;
   styles: string;
   worker: string;
   skill: string;
+  /** The bot pack (JSON): persona, triggers and handoffs. Empty for a blueprint that ships no bot. */
+  bot: string;
 }
 
 export type FileKey = keyof Files;
+
+/**
+ * How "Draft with Agent" fitted a blueprint to what the person described. The manifest pieces and the starting files are the
+ * blueprint's, with these substitutions (blueprints.ts `partsOf`, `tailoredFiles`), so a tailored draft stays a pure function of
+ * the blueprint and this record.
+ */
+export interface Tailor {
+  /** The action namespace that replaces the blueprint's: `release` gives `release.items.list.v1`. */
+  ns: string;
+  /** The app name when it was tailored: the view's title and the bot's name. */
+  title: string;
+  /** Folder-safe form of the name: the skill's name and the bot's id. */
+  slug: string;
+  /** Widget id → the title it shows on the Dashboard. */
+  widgetTitles?: Record<string, string>;
+}
 
 export interface Draft {
   /** Which blueprint this started from (and which parts the manifest builder adds for each surface). */
@@ -37,6 +56,7 @@ export interface Draft {
   surfaces: SurfaceId[];
   capabilities: CapDraft[];
   files: Files;
+  tailor?: Tailor;
 }
 
 export type Severity = "error" | "warn" | "hint";
@@ -75,6 +95,8 @@ export interface ManifestPart {
 
 export interface Blueprint {
   id: string;
+  /** The first part of every action id (`focus` in `focus.today.v1`). */
+  ns: string;
   title: string;
   /** One line under the title in the picker. */
   tagline: string;

@@ -330,7 +330,9 @@ describe("named bots", () => {
     await restored.load({ conversationId: id });
     await restored.discardFailedSend();
     expect(restored.state.error).toContain("active or interrupted");
-    expect(await restored.recoverBot(id, { id: "busy", at: 1 })).toBe(true);
+    // The claim was never sealed: released only on the person's word that its holder stopped.
+    await expect(restored.recoverBot(id, { id: "busy", at: 1 })).rejects.toMatchObject({ detail: { reason: "holder_unconfirmed" } });
+    expect(await restored.recoverBot(id, { id: "busy", at: 1 }, { holderStopped: true })).toBe(true);
     const found = [];
     for (let n = 0; n < 2; n++) {
       found.push(restored.state.failedSend);

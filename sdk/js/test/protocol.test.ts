@@ -32,9 +32,23 @@ describe("message validation", () => {
     const r = parseInit({ ...good, view: { id: "diagnostics", instance: "i", slot: "settings-page" } } as any);
     expect(r.ok && r.init.view.slot).toBe("settings-page");
   });
+  it("keeps init.view.resume only when it is true (older shells omit it)", () => {
+    const r = parseInit({ ...good, view: { ...good.view, params: { tabId: "t" }, resume: true } } as any);
+    expect(r.ok && r.init.view).toMatchObject({ params: { tabId: "t" }, resume: true });
+    const off = parseInit({ ...good, view: { ...good.view, resume: "yes" } } as any);
+    expect(off.ok && "resume" in off.init.view).toBe(false);
+  });
   it("defaults settings to {}", () => {
     const { settings, ...rest } = good;
     const r = parseInit(rest as any);
     expect(r.ok && r.init.settings).toEqual({});
+  });
+  it("preserves optional boolean init.desktop and rejects non-boolean values", () => {
+    const desk = parseInit({ ...good, desktop: true } as any);
+    const web = parseInit({ ...good, desktop: false } as any);
+    const bad = parseInit({ ...good, desktop: "yes" } as any);
+    expect(desk.ok && desk.init.desktop).toBe(true);
+    expect(web.ok && web.init.desktop).toBe(false);
+    expect(bad.ok).toBe(false);
   });
 });

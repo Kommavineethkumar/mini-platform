@@ -27,7 +27,16 @@ function stubMini() {
       delete: async (k: string) => void kv.delete(k),
     },
     model: { models: async () => [{ id: "m1", provider: "p", default: true }] },
-    cap: async (c: string, op: string) => (c === "actions.invoke" && op === "list" ? { actions: [] } : {}),
+    // Chats and unsent messages are kept with compare-and-swap, like the real storage.kv.
+    cap: async (c: string, op: string, arg?: any) => {
+      if (c === "storage.kv" && op === "compareExchange") {
+        const expected = arg.expected.present ? arg.expected.value : undefined;
+        if (JSON.stringify(kv.get(arg.key)) !== JSON.stringify(expected)) return { swapped: false };
+        if (arg.replacement.present) kv.set(arg.key, structuredClone(arg.replacement.value)); else kv.delete(arg.key);
+        return { swapped: true };
+      }
+      return c === "actions.invoke" && op === "list" ? { actions: [] } : {};
+    },
     capStream: async function* (_c: string, _op: string, req: CompleteRequest) {
       requests.push(structuredClone(req));
       yield { type: "text", text: "Sure." };

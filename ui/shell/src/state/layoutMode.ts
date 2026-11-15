@@ -16,7 +16,7 @@ export function focusSurface(mode: LayoutMode = layoutMode.value): boolean {
   if (!app) { toast(`Install the ${modeInfo(mode).surface} app to use this mode. ${formatShortcut("Mod+K")} still opens everything.`, { icon: "warn" }); return false; }
   const open = layout.value.items.find((i) => i.appId === app.id && i.slot === "pane");
   if (open) focusView(open.id);
-  else openView({ appId: app.id });
+  else openView({ appId: app.id, placement: "beside" }); // beside: nothing the person had open is closed for it (when a column is free)
   return true;
 }
 

@@ -1,15 +1,212 @@
 // Conversations, runs and recipes in storage.kv. Indexes hold summaries; full objects live under their own keys.
 import { KEY as MEM_KEY } from "./memory/engine";
-import { botStateKey } from "./bot-state";
+import { clearBotRunLedger } from "./bot-ledger";
+import { ensureDeadLetter, fenceDeletedBotDeadLetters, noteTriggerFired, recordTriggerIdempotency, settleRetryingDeadLetter, updateBotHealthAfterRun } from "./bot-engine";
+import { botMemoryKey, botStateKey } from "./bot-state";
+import { deleteRefs, snapshotRefs } from "./snapshots";
 import { PRUNED_IMAGE } from "./vision";
-import type { Conversation, ConversationSummary, FileRecord, KvStore, ModelMessage, Recipe, Run, RunSummary } from "./types";
+import type { BotRunAdmission, BotTriggerOutput, BranchInfo, Conversation, ConversationSummary, ConvItem, DeadLetterEntry, FileRecord, KvStore, ModelMessage, Recipe, Run, RunCheckpoint, RunStatus, RunSummary } from "./types";
 
 const MEM_CHAT_KEY = MEM_KEY.chat;
 
+/** Why a holder sealed its claim instead of releasing it (see `BotClaim.sealed`). */
+export type ClaimSealReason =
+  /** The turn threw: its outcome and its last saves are unconfirmed. */
+  | "turn_failed"
+  /** Written by older versions only: an action whose outcome is unknown now leaves the claim unsealed. */
+  | "outcome_unknown"
+  /** The run ended in an error, was stopped, or stopped waiting for a decision. */
+  | "run_unfinished"
+  /** The run's health / trigger count could not be confirmed saved. */
+  | "accounting_failed"
+  /** A settings change failed part way. */
+  | "change_failed"
+  /** The run's own follow-up writes (dead letter, idempotency record, retry status) failed: see `BotClaim.reconcile`. */
+  | "follow_up_failed";
+
+/** The firing a sealed run's claim still has to count on its trigger (see `noteTriggerFired`). */
+export interface ClaimTriggerAccount {
+  id: string;
+  fireId: string;
+  firedAt: number;
+}
+
+/**
+ * What a run's holder could not finish writing after its turn (its caller's follow-up: dead letter, trigger idempotency
+ * record, dead-letter retry status), kept on its claim in the same compare-and-swap that seals it (or, when the run's
+ * outcome is unknown, on its unsealed claim), so the run cannot be released without it. A recovery moves it to the bot's
+ * reconcile log (`K.botReconcile`) before releasing the claim (`AgentStore.recoverBotLock`).
+ */
+export interface ClaimReconcile {
+  at: number;
+  reason: "follow_up_failed";
+  /** The follow-up's error. */
+  error: string;
+  /** The run the follow-up was for (its record holds the prompt, status and result). */
+  runId?: string;
+  /** Whether the turn itself threw (no run result reached the follow-up). */
+  turnFailed?: boolean;
+  /** Which follow-up, and the ids it was writing for. */
+  followUp?: { kind: "trigger" | "handoff" | "dead_letter_retry"; source?: string; triggerId?: string; fireId?: string; idempotencyKey?: string; deadLetterId?: string };
+  /**
+   * The exact writes the follow-up meant to make, each idempotent, so a recovery can finish them before it releases the
+   * claim (`AgentStore.recoverBotLock`). A reconcile without it cannot be repaired by Mini: its release needs the person's
+   * word that they reconciled it by hand (`reconciled`).
+   */
+  repair?: FollowUpRepair;
+}
+
+/**
+ * Follow-up writes a recovery finishes before releasing a claim. Every one is idempotent and never undoes a later change:
+ * a dead letter is written under its own id only if it is not there yet, a trigger's idempotency record keeps its key
+ * (so the event never runs twice), and a dead letter's retry status is settled only while it is still `retrying`.
+ */
+export interface FollowUpRepair {
+  deadLetters?: DeadLetterEntry[];
+  /** `fireId`: the firing that claimed the key; a repair never settles a key another firing has claimed since. */
+  idempotency?: { key: string; at: number; result: BotTriggerOutput; fireId?: string };
+  /** `attemptId`: the retry that owned the entry; a repair settles it only while that retry still owns it. */
+  retry?: { deadLetterId: string; patch: Partial<DeadLetterEntry>; attemptId?: string };
+}
+
+/** How a reconcile record kept in the bot's log was closed when its claim was released. */
+export interface ReconcileLogEntry extends ClaimReconcile {
+  resolution?: { at: number; how: "repaired" | "acknowledged" };
+}
+
+/** Reconcile records kept per bot (newest first). */
+const MAX_RECONCILE_ENTRIES = 100;
+
+/**
+ * The value of a bot's claim (`K.lock`): its owner (a run id `run_…` for a turn, a random id for a settings change).
+ *
+ * Storage has no fence that would stop a holder's later writes and no record of whether a holder is alive, so the only
+ * proof that a held claim is safe to take away is one its holder writes itself: `sealed`, set by compare-and-swap on its
+ * own claim after its last write for this bot (the turn and its memory writes have returned, its record update is done
+ * or abandoned). A sealed claim waits for a person to check what the run did; an unsealed one may still have a live
+ * writer behind it, however old it is.
+ */
+export interface BotClaim {
+  id: string;
+  at: number;
+  /**
+   * The trigger firing this run counts, written with the claim before the turn starts: however the turn ends (it throws,
+   * its holder dies, its own count is unconfirmed), the release of this claim can count the firing exactly once.
+   */
+  trigger?: ClaimTriggerAccount;
+  /**
+   * What admitted this run (a keyed firing, a dead-letter retry), written with the claim before anything runs: whoever
+   * recovers the claim, or a key or retry it left unsettled, can tell which admission it belongs to.
+   */
+  admission?: BotRunAdmission;
+  /** Set by its holder after its last write for this bot. `trigger` is kept for claims sealed by an older version. */
+  sealed?: { at: number; reason: ClaimSealReason; trigger?: ClaimTriggerAccount };
+  /** Follow-up writes this run's holder could not finish (see `ClaimReconcile`). */
+  reconcile?: ClaimReconcile;
+  /**
+   * Side-effect approval requests pending on the host for this run. Each is written here (compare-and-swap on the claim)
+   * before the run waits on it, and taken off once the host answers it, so a holder that dies while waiting still names
+   * it. On the run's end, the requests the host never confirmed withdrawn stay: someone may still approve one and the
+   * host run its action. Such a claim is never sealed; whoever releases it must first make sure each is answered or gone.
+   */
+  unresolvedRequests?: string[];
+  /** A recovery's claim (`recover_…`): the claim it took over, whose run it counts before releasing (`recoverBotLock`). */
+  recovering?: unknown;
+}
+
+const asClaim = (v: unknown): Partial<BotClaim> | undefined => (v && typeof v === "object" ? (v as Partial<BotClaim>) : undefined);
+
+/** The claim an (interrupted) recovery took over, followed through recoveries of recoveries; the claim itself otherwise. */
+function originalClaim(claim: Partial<BotClaim>): Partial<BotClaim> {
+  let c = claim;
+  for (let depth = 0; depth < 20 && asClaim(c.recovering); depth++) c = asClaim(c.recovering)!;
+  return c;
+}
+
+/** Every approval request a claim (or a claim an interrupted recovery took over) names as left pending on the host. */
+function claimRequests(claim: Partial<BotClaim>): string[] {
+  const out = new Set<string>();
+  let c: Partial<BotClaim> | undefined = claim;
+  for (let depth = 0; depth < 21 && c; depth++, c = asClaim(c.recovering)) {
+    for (const r of Array.isArray(c.unresolvedRequests) ? c.unresolvedRequests : []) if (typeof r === "string" && r) out.add(r);
+  }
+  return [...out];
+}
+
+const errText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+/**
+ * A chat whose index entry may be behind its stored copy, and when it was marked (see `AgentStore.reconcileIndex`). Every
+ * chat save writes its own mark, with its own token `v`, before the save commits, and stamps `v` into the stored chat in
+ * the same write (`INDEX_TOKENS`): a mark whose token the stored chat carries belongs to a save that committed.
+ */
+interface IndexMark {
+  id: string;
+  at: number;
+  /** The token of the save that wrote this mark (absent on marks written by older versions). */
+  v?: string;
+}
+
+/**
+ * A mark whose save never committed (it failed, or its writer died before committing), or whose token has left the
+ * stored chat's recent tokens, is dropped after this long.
+ */
+const INDEX_MARK_TTL_MS = 24 * 60 * 60_000;
+/**
+ * Marks kept at most. A mark is never evicted to make room (it may cover a save still on its way): a full list first
+ * drops marks past `INDEX_MARK_TTL_MS`, then reconciles the index, and a save that still finds no room is refused before
+ * it writes anything (`index_marks_full`).
+ */
+export const MAX_INDEX_MARKS = 1000;
+/** The stored chat's field with the tokens of its latest saves (newest first), never part of the chat callers see. */
+const INDEX_TOKENS = "indexTokens";
+/** Save tokens a stored chat keeps. */
+const MAX_INDEX_TOKENS = 16;
+
+const asIndexMarks = (v: unknown): IndexMark[] =>
+  Array.isArray(v) ? v.filter((m): m is IndexMark => !!m && typeof m === "object" && typeof (m as IndexMark).id === "string" && typeof (m as IndexMark).at === "number") : [];
+const sameMark = (a: IndexMark, b: IndexMark) => a.id === b.id && a.at === b.at && a.v === b.v;
+
+/** The save tokens stored with a chat (see `IndexMark`). */
+function storedTokens(stored: unknown): string[] {
+  const v = stored && typeof stored === "object" ? (stored as Record<string, unknown>)[INDEX_TOKENS] : undefined;
+  return Array.isArray(v) ? v.filter((t): t is string => typeof t === "string") : [];
+}
+
+/** A stored chat as callers see it: without its save tokens. */
+function withoutTokens(stored: Conversation): Conversation {
+  if (!(INDEX_TOKENS in stored)) return stored;
+  const { [INDEX_TOKENS]: _tokens, ...rest } = stored as Conversation & Record<string, unknown>;
+  return rest as Conversation;
+}
+
+/** The value to store for a chat saved with token `v`: its storable copy, stamped with `v` before its earlier tokens. */
+function stamped(next: Conversation, previous: unknown, v: string): Conversation {
+  return { ...storableConversation(withoutTokens(next)), [INDEX_TOKENS]: [v, ...storedTokens(previous).filter((t) => t !== v)].slice(0, MAX_INDEX_TOKENS) } as Conversation;
+}
+
+/** Count an ended run in the bot's record: its health and, when given, its trigger's firing. Idempotent; `false` when nothing changed. */
+function accountRun(c: Conversation, run: Run, now: number, trigger?: ClaimTriggerAccount): boolean {
+  if (!c.bot) return false;
+  let changed = false;
+  if (run.origin === "worker" && !run.dryRun && !c.botHealth?.countedRunIds?.includes(run.id)) {
+    updateBotHealthAfterRun(c, run, now);
+    changed = true;
+  }
+  if (trigger && noteTriggerFired(c, trigger.id, trigger.fireId, run.status, trigger.firedAt)) changed = true;
+  return changed;
+}
+
 export const K = {
   convIndex: "conversations",
+  /** Chats that may be missing from `convIndex` (`IndexMark[]`, see `AgentStore.reconcileIndex`). */
+  convIndexPending: "conversations-pending",
   conv: (id: string) => `conv:${id}`,
   botState: botStateKey,
+  /** A bot's structured working memory (`BotMemoryDoc`, see `bot-state.ts`). */
+  botMem: botMemoryKey,
+  /** A bot's run ledger. */
+  botRuns: (convId: string) => `bot-runs:${convId}`,
   lock: (id: string) => `conv-lock:${id}`,
   runIndex: "runs",
   run: (id: string) => `run:${id}`,
@@ -61,6 +258,28 @@ export const K = {
    * (`listConversations`), however long that writer was suspended. Permanent; a full page never changes again.
    */
   tombstoneShard: (shard: string, page: number) => `conversations:tombstones:${shard}:${page}`,
+  /** A bot's recent trigger idempotency keys (see `bot-engine.ts`). */
+  botIdem: (convId: string) => `bot-idem:${convId}`,
+  /** When a bot's recent runs started, for its runs-per-hour limit. */
+  botRate: (convId: string) => `bot-rate:${convId}`,
+  /**
+   * Bot runs that failed for good, for every bot of the workspace: `DeadLetterEntry[]`, newest first, then their fences and
+   * prune count (see `bot-engine.ts`). A key of its own, never written by an older version: an older writer rebuilds its
+   * whole value from the entries alone (dropping every fence and the prune count) and evicts entries still to handle.
+   */
+  botDlq: "bot-dlq:v2",
+  /**
+   * The older version's dead letters (plain `DeadLetterEntry[]`, no fences). Read here as read-only `legacy` entries and
+   * written only to drop a deleted bot's entries or by an explicit import (`importLegacyDeadLetters`).
+   */
+  botDlqLegacy: "bot-dlq",
+  /**
+   * A dead letter id's durable tombstone (`{fenced, at, reason?}`, see `bot-engine.ts`): a fence moved out of `botDlq`.
+   * One per id, never deleted (not even with its bot's chat): a writer paused for any length of time must still see it.
+   */
+  botDlqFence: (id: string) => `bot-dlq-fence:${id}`,
+  /** Follow-up writes recovered runs left unfinished (`ClaimReconcile[]`, newest first, see `AgentStore.recoverBotLock`). */
+  botReconcile: (convId: string) => `bot-reconcile:${convId}`,
 };
 
 /** Shards of the tombstone catalog (one hex digit of the digest), and entries per page: 4096 × ~67 bytes ≈ 275 KB, well under 1 MiB. */
@@ -171,7 +390,7 @@ const isRecord = (v: unknown): v is Conversation & Fenced => !!v && typeof v ===
 function bareRecord(v: unknown): Conversation | undefined {
   if (!isRecord(v)) return undefined;
   const { [WRITE_ID]: _w, [FENCE]: _f, ...rest } = v as Conversation & Fenced;
-  return rest as Conversation;
+  return withoutTokens(rest as Conversation);
 }
 /** JSON with sorted keys: whether two stored values are the same value, as the host's compare-and-swap compares them. */
 function canon(v: unknown): string {
@@ -188,13 +407,29 @@ export const unsupportedAtomic = (e: unknown) => {
 };
 
 /** Keys of one chat's stored data, for deleting it (DC3). */
-export const convKeys = (convId: string) => [K.conv(convId), K.draft(convId), K.failedSend(convId), K.outbox(convId), K.botState(convId), MEM_CHAT_KEY(convId)];
+export const convKeys = (convId: string) => [
+  K.conv(convId), K.draft(convId), K.failedSend(convId), K.outbox(convId), K.botState(convId), K.botMem(convId), K.botRuns(convId), MEM_CHAT_KEY(convId), K.botIdem(convId), K.botRate(convId), K.botReconcile(convId),
+];
+
+/** Out-of-band keys a run's steps hold (`out:<runId>:<stepId>` spilled outputs). */
+export function runRefs(run: Pick<Run, "steps"> | undefined): string[] {
+  return (run?.steps ?? []).map((s) => s.outputRef).filter((r): r is string => typeof r === "string" && r.startsWith("out:"));
+}
+
+/** Out-of-band keys a chat's checkpoints hold (`snap:<runId>:<n>:before|after`). */
+export function checkpointRefs(checkpoints: readonly RunCheckpoint[] | undefined): string[] {
+  return (checkpoints ?? []).flatMap((c) => c.files.flatMap(snapshotRefs));
+}
 
 const MAX_INDEX = 500;
+const TERMINAL: ReadonlySet<RunStatus> = new Set(["done", "stopped", "error"]);
 /** A saved chat is one storage value and the host takes at most 1 MiB: older images give way well below that. */
 export const MAX_CONVERSATION_BYTES = 750_000;
 /** The latest turn keeps its own images while the saved chat still fits under this, close to the host's limit. */
 export const MAX_LATEST_TURN_BYTES = 950_000;
+/** Over this, checkpoints lose their inline file previews (full copies stay out of band), then kept branches their history. */
+export const MAX_COMPACT_STATE_BYTES = 800_000;
+const TRIMMED_ITEM_TEXT = 200;
 
 const PRUNED_BLOCK = { type: "text", text: PRUNED_IMAGE } as const;
 const encoder = new TextEncoder();
@@ -262,15 +497,46 @@ export function storableConversation(c: Conversation): Conversation {
       }
     }
   };
+  // Inline checkpoint previews, oldest checkpoint first: their full copies live out of band (`snap:` keys).
+  let checkpoints: RunCheckpoint[] | undefined;
+  const stripCheckpoints = (limit: number) => {
+    if (!c.checkpoints?.length) return;
+    checkpoints ??= c.checkpoints.slice();
+    for (let i = 0; i < checkpoints.length && size > limit; i++) {
+      const cp = checkpoints[i]!;
+      if (!cp.files.some((f) => f.beforeContent !== undefined || f.afterContent !== undefined)) continue;
+      const files = cp.files.map(({ beforeContent: _b, afterContent: _a, ...meta }) => meta);
+      const next = { ...cp, files };
+      size -= jsonBytes(cp) - jsonBytes(next);
+      checkpoints[i] = next;
+    }
+  };
+  // Kept branches that are not on screen, least recently used first: their model history goes, their thread stays
+  // (each message cut short, attachments dropped) and their summary says what happened.
+  let branches: BranchInfo[] | undefined;
+  const trimBranches = (limit: number) => {
+    if (!c.branches?.length) return;
+    branches ??= c.branches.slice();
+    const order = branches.map((b, i) => ({ b, i })).filter(({ b }) => b.id !== c.activeBranchId && (b.history.length || b.items.length)).sort((x, y) => x.b.updatedAt - y.b.updatedAt);
+    for (const { b, i } of order) {
+      if (size <= limit) break;
+      const items = b.items.map((it): ConvItem => (it.kind === "user" ? { kind: "user", id: it.id, text: it.text.length > TRIMMED_ITEM_TEXT ? `${it.text.slice(0, TRIMMED_ITEM_TEXT - 1)}…` : it.text, at: it.at } : it));
+      const next: BranchInfo = { ...b, items, history: [], summary: b.summary ?? "Older branch: its model history was trimmed to fit storage." };
+      size -= jsonBytes(b) - jsonBytes(next);
+      branches[i] = next;
+    }
+  };
   let lastUser = -1;
   for (let i = items.length - 1; i >= 0 && lastUser < 0; i--) if (items[i]!.kind === "user") lastUser = i;
   const turn = latestTurnStart(history);
   dropThumbnails(0, Math.max(0, lastUser), MAX_CONVERSATION_BYTES);
   dropImages(0, turn, MAX_CONVERSATION_BYTES);
+  stripCheckpoints(MAX_COMPACT_STATE_BYTES);
+  trimBranches(MAX_COMPACT_STATE_BYTES);
   // Only when the latest turn alone is still too big does it give up images too (its thumbnails first).
   dropThumbnails(Math.max(0, lastUser), items.length, MAX_LATEST_TURN_BYTES);
   dropImages(turn, history.length, MAX_LATEST_TURN_BYTES);
-  return { ...c, items, history };
+  return { ...c, items, history, ...(checkpoints ? { checkpoints } : {}), ...(branches ? { branches } : {}) };
 }
 
 /**
@@ -302,6 +568,11 @@ export function adoptListFields(held: Conversation, saved: Conversation): void {
   }
 }
 
+/** The fields of a run's index entry that matter to the Tasks view; the index is rewritten only when they change. */
+function indexSignature(r: Run): string {
+  return JSON.stringify([r.status, r.steps.filter((s) => s.kind === "tool").length, r.endedAt ?? 0, !!r.paused, !!r.takenOver, r.title]);
+}
+
 export function runSummary(r: Run): RunSummary {
   return {
     id: r.id,
@@ -316,10 +587,16 @@ export function runSummary(r: Run): RunSummary {
     ...(r.paused ? { paused: true } : {}),
     ...(r.takenOver ? { takenOver: true } : {}),
     ...(r.parentRunId ? { parentRunId: r.parentRunId } : {}),
+    ...(r.interactionMode && r.interactionMode !== "act" ? { interactionMode: r.interactionMode } : {}),
+    ...(r.model ? { model: r.model } : {}),
+    ...(r.dryRun ? { dryRun: true } : {}),
+    ...(r.triggerSource ? { triggerSource: r.triggerSource } : {}),
+    ...(r.error ? { error: r.error.slice(0, 500) } : {}),
   };
 }
 
 export function convSummary(c: Conversation): ConversationSummary {
+  const triggers = c.botTriggers?.filter((t) => t.enabled).length ?? 0;
   return {
     id: c.id,
     ...(c.bot ? { bot: true } : {}),
@@ -340,7 +617,44 @@ export function convSummary(c: Conversation): ConversationSummary {
     ...(c.projectId ? { projectId: c.projectId } : {}),
     ...(c.memoryOff ? { memoryOff: true } : {}),
     ...(isUnread(c) ? { unread: true } : {}),
+    ...(c.interactionMode && c.interactionMode !== "act" ? { interactionMode: c.interactionMode } : {}),
+    ...(c.forkOf ? { forkOf: { conversationId: c.forkOf.conversationId, title: c.forkOf.title } } : {}),
+    ...(c.branches?.length ? { branchCount: c.branches.length } : {}),
+    ...(c.botPersona ? { botPersona: c.botPersona } : {}),
+    ...(c.botHealth ? { botHealth: withoutCountedRuns(c.botHealth) } : {}),
+    ...(triggers ? { botTriggersCount: triggers } : {}),
   };
+}
+
+/** The names the v2 contracts use for the two summaries. */
+export const summaryOf = convSummary;
+export const runSummaryOf = runSummary;
+
+/** A run whose record names another chat (one a fork copied from its source). A record that names none is the chat's. */
+const ownedElsewhere = (run: Run | undefined, convId: string) => typeof run?.conversationId === "string" && !!run.conversationId && run.conversationId !== convId;
+
+/** The sub-agent runs a run started: delegate and hand-off steps, and every child of a parallel fan-out. */
+function childRunIds(run: Pick<Run, "steps"> | undefined): string[] {
+  const ids: string[] = [];
+  for (const st of run?.steps ?? []) {
+    if (st.subRunId) ids.push(st.subRunId);
+    for (const child of st.children ?? []) if (child.subRunId) ids.push(child.subRunId);
+  }
+  return ids;
+}
+
+/** Run ids a chat's thread lists, on its active branch and on every kept branch. */
+function threadRunIds(c: Conversation | undefined): Set<string> {
+  const ids = new Set<string>();
+  for (const it of c?.items ?? []) if (it.kind === "run") ids.add(it.runId);
+  for (const b of c?.branches ?? []) for (const it of b.items) if (it.kind === "run") ids.add(it.runId);
+  return ids;
+}
+
+/** A bot's health for a summary: the run ids kept to count each run once are bookkeeping, not shown anywhere. */
+function withoutCountedRuns(h: NonNullable<Conversation["botHealth"]>): NonNullable<Conversation["botHealth"]> {
+  const { countedRunIds: _counted, ...rest } = h;
+  return rest;
 }
 
 /** A run ended (or waits for the person) after the chat was last seen. */
@@ -348,6 +662,73 @@ export function isUnread(c: Pick<Conversation, "doneAt" | "seenAt" | "lastStatus
   if (c.lastStatus === "waiting") return true;
   return !!c.doneAt && c.doneAt > (c.seenAt ?? 0);
 }
+
+/**
+ * Read-modify-write of one storage value: compare-and-swap where the host has it (retried on contention), a plain set on
+ * hosts without atomic storage. `update` gets the value as stored now and returns the next one, or `undefined` to leave
+ * it as it is. Resolves with the value now stored. For indexes and logs whose loss is repairable, never for bot claims or
+ * the safety records of `updateKvAtomic`.
+ */
+export async function updateKv<T>(kv: KvStore, key: string, update: (cur: T | undefined) => T | undefined): Promise<T | undefined> {
+  return readModifyWrite(kv, key, update, false);
+}
+
+/**
+ * `updateKv` for records that decide whether something runs (idempotency keys, dead-letter retries, runs per hour): only
+ * by compare-and-swap. A host without atomic storage is refused (`atomic_unavailable`) before anything is written: a plain
+ * write there could let two firings of one event, or two retries of one dead letter, both run.
+ */
+export async function updateKvAtomic<T>(kv: KvStore, key: string, update: (cur: T | undefined) => T | undefined): Promise<T | undefined> {
+  return readModifyWrite(kv, key, update, true);
+}
+
+async function readModifyWrite<T>(kv: KvStore, key: string, update: (cur: T | undefined) => T | undefined, atomic: boolean): Promise<T | undefined> {
+  if (atomic && !kv.compareExchange) throw atomicUnavailable(key);
+  for (let tries = 0; tries < 50; tries++) {
+    const cur = await kv.get<T>(key);
+    const next = update(cur);
+    if (next === undefined) return cur;
+    if (await swapOrSet(kv, key, cur, next, { atomic })) return next;
+  }
+  throw new Error(`Could not update ${key} after concurrent changes.`);
+}
+
+const atomicUnavailable = (key: string) =>
+  Object.assign(new Error(`This host cannot safely change ${key}: atomic storage is unavailable. Nothing was written.`), { code: "atomic_unavailable", detail: { key } });
+
+/**
+ * Write `next` where `expected` is still stored. Resolves `false` when another writer got there first.
+ * - A host without atomic storage (no `compareExchange`, or one whose host has no such operation: `not_found`, raised
+ *   before anything is written) gets a plain write, as before.
+ * - A host that answered a compare-and-swap without saying whether it swapped (`unsupported_atomic_response`) may have
+ *   committed it, and another writer may have committed a swap on top since: a plain write there could undo either. The
+ *   value is read back; when it is `next`, the write stands. Otherwise the outcome is unknown and this throws
+ *   `atomic_outcome_unknown` instead of writing: the caller must not repeat a non-idempotent change on it.
+ * With `atomic`, a host without compare-and-swap is refused (`atomic_unavailable`) instead of getting a plain write.
+ */
+export async function swapOrSet(kv: KvStore, key: string, expected: unknown, next: unknown, o: { atomic?: boolean } = {}): Promise<boolean> {
+  if (!kv.compareExchange) {
+    if (o.atomic) throw atomicUnavailable(key);
+    await kv.set(key, next);
+    return true;
+  }
+  try {
+    return await kv.compareExchange(key, expected, next);
+  } catch (e) {
+    const code = (e as { code?: string })?.code;
+    if (code === "not_found" || (code === "invalid_input" && unsupportedAtomic(e))) {
+      if (o.atomic) throw atomicUnavailable(key);
+      await kv.set(key, next);
+      return true;
+    }
+    if (code !== "unsupported_atomic_response") throw e;
+    if (JSON.stringify(await kv.get<unknown>(key)) === JSON.stringify(next)) return true;
+    throw Object.assign(new Error(`Could not confirm whether ${key} was saved: storage gave no compare-and-swap result. Nothing more was written.`), { code: "atomic_outcome_unknown", detail: { key } });
+  }
+}
+
+const V2_BOT_FIELDS = ["botPersona", "botFallbackModel", "botThinking", "botMaxSteps", "botTokenBudget", "botMaxRunsPerHour", "botCircuitThreshold", "botSkills", "botTriggers", "botHandoffs", "botHealth", "botOutputSchema", "botTestCases"] as const satisfies readonly (keyof Conversation)[];
+type V2BotField = (typeof V2_BOT_FIELDS)[number];
 
 function upsert<T extends { id: string }>(list: T[], item: T, sortKey: (x: T) => number): T[] {
   const next = list.filter((x) => x.id !== item.id);
@@ -411,9 +792,12 @@ export class AgentStore {
   private registered = new Set<string>();
   /** Whether this host's compare-and-swap was seen to answer (`proveCas`); proven once, kept for the instance. */
   private casProven = false;
+  /** The index signature each run was last indexed with (see `indexSignature`). */
+  private indexed = new Map<string, string>();
   private readonly now: () => number;
-  constructor(readonly kv: KvStore, opts: { now?: () => number } = {}) {
-    this.now = opts.now ?? Date.now;
+  /** `onIndexError` hears of a chat whose index entry could not be updated after its save committed (it is marked for `reconcileIndex`). */
+  constructor(readonly kv: KvStore, private readonly o: { now?: () => number; onIndexError?: (id: string, error: unknown) => void } = {}) {
+    this.now = o.now ?? Date.now;
   }
 
   private serial<T>(key: string, fn: () => Promise<T>): Promise<T> {
@@ -433,12 +817,78 @@ export class AgentStore {
     let result: T;
     try { result = await fn(); }
     catch (e) {
-      // Metadata edits cannot dispatch host actions; do not strand a claim if their write fails.
-      if (releaseOnError) await cas(K.lock(id), owner, undefined);
+      // Metadata edits cannot dispatch host actions; do not strand a claim if their write fails. Any other change that
+      // failed part way is sealed: this holder writes nothing more, and a person checks what it changed.
+      const after: BotClaim | undefined = releaseOnError ? undefined : { ...owner, sealed: { at: Date.now(), reason: "change_failed" } };
+      await cas(K.lock(id), owner, after).catch(() => false);
       throw e;
     }
     if (!await cas(K.lock(id), owner, undefined)) throw new Error("Bot claim changed before release.");
     return result;
+  }
+
+  /**
+   * Make an engine-owned change to a bot's record (health, trigger state) while its claim excludes every turn: a turn
+   * saves its whole in-memory chat, so a change made beside a live turn would be written over. A free claim is taken for
+   * the change. A claim still held by `keptRun` (a run of this caller that has returned and handed its claim back,
+   * `RunOptions.keepBotClaim`) is this caller's own, unsealed claim: the change runs under it, and the caller then
+   * releases or seals it. Any other holder, or a sealed claim (its holder promised to write nothing more), refuses.
+   */
+  async withBotRecordClaim<T>(id: string, fn: () => Promise<T>, keptRun?: string): Promise<T> {
+    const held = await this.kv.get<unknown>(K.lock(id));
+    if (held === undefined || held === null) return this.withBotLock(id, fn, true);
+    const claim = asClaim(held);
+    if (!keptRun || claim?.id !== keptRun || claim.sealed) throw new Error("This bot has an active or interrupted run. Check it before recovery.");
+    return fn();
+  }
+
+  /**
+   * Release the claim a clean run handed to its caller (`RunOptions.keepBotClaim`) once the caller's record update is
+   * confirmed saved. Only that run's own unsealed claim is released; resolves `false` when the claim is no longer it.
+   */
+  async releaseRunClaim(id: string, runId: string): Promise<boolean> {
+    const cas = this.kv.compareExchange?.bind(this.kv);
+    if (!cas) throw new Error("Atomic storage is unavailable.");
+    const held = await this.kv.get<unknown>(K.lock(id));
+    const claim = asClaim(held);
+    if (claim?.id !== runId || claim.sealed) return false;
+    return cas(K.lock(id), held, undefined);
+  }
+
+  /**
+   * Seal a run's own claim after its holder's last write for this bot (see `BotClaim`): the claim stays held, now with
+   * the holder's proof that it writes nothing more, for a person to check the run and release it (`recoverBotLock`).
+   * `o.trigger` is a firing the holder could not confirm counted; the release counts it. `o.reconcile` is what the holder
+   * could not finish writing, sealed with the claim in one write (`ClaimReconcile`). Resolves `false` when the claim is
+   * no longer this run's unsealed claim.
+   */
+  async sealRunClaim(id: string, runId: string, reason: ClaimSealReason, o: { trigger?: ClaimTriggerAccount; reconcile?: ClaimReconcile } = {}): Promise<boolean> {
+    const cas = this.kv.compareExchange?.bind(this.kv);
+    if (!cas) throw new Error("Atomic storage is unavailable.");
+    const held = await this.kv.get<unknown>(K.lock(id));
+    const claim = asClaim(held);
+    if (claim?.id !== runId || claim.sealed) return false;
+    const sealed: BotClaim = { ...(held as BotClaim), ...(o.reconcile ? { reconcile: o.reconcile } : {}), sealed: { at: Date.now(), reason, ...(o.trigger ? { trigger: o.trigger } : {}) } };
+    return cas(K.lock(id), held, sealed);
+  }
+
+  /**
+   * Keep what a run's holder could not finish writing on its own claim, left unsealed (its outcome is unknown, so no seal
+   * may promise it has stopped). Resolves `false` when the claim is no longer this run's unsealed claim.
+   */
+  async noteRunClaimReconcile(id: string, runId: string, reconcile: ClaimReconcile): Promise<boolean> {
+    const cas = this.kv.compareExchange?.bind(this.kv);
+    if (!cas) throw new Error("Atomic storage is unavailable.");
+    const held = await this.kv.get<unknown>(K.lock(id));
+    const claim = asClaim(held);
+    if (claim?.id !== runId || claim.sealed) return false;
+    return cas(K.lock(id), held, { ...(held as BotClaim), reconcile });
+  }
+
+  /** Follow-up writes recovered runs left unfinished, newest first (see `ClaimReconcile`). */
+  async listBotReconcile(id: string): Promise<ReconcileLogEntry[]> {
+    const v = await this.kv.get<unknown>(K.botReconcile(id));
+    return Array.isArray(v) ? (v as ReconcileLogEntry[]) : [];
   }
 
   private async updateIndex<T>(key: string, update: (items: T[]) => T[]): Promise<void> {
@@ -446,14 +896,8 @@ export class AgentStore {
       for (let tries = 0; tries < 100; tries++) {
         const current = await this.kv.get<T[]>(key);
         const next = update(Array.isArray(current) ? current : []);
-        if (!this.kv.compareExchange) { await this.kv.set(key, next); return; }
-        try {
-          if (await this.kv.compareExchange(key, current, next)) return;
-        } catch (e) {
-          // Older hosts cannot atomically maintain indexes. Bot claims themselves never fall back.
-          if (!unsupportedAtomic(e)) throw e;
-          await this.kv.set(key, next); return;
-        }
+        // Older hosts cannot atomically maintain indexes (`swapOrSet`). Bot claims themselves never fall back.
+        if (await swapOrSet(this.kv, key, current, next)) return;
       }
       throw new Error(`Could not update ${key} after concurrent changes.`);
     });
@@ -502,9 +946,95 @@ export class AgentStore {
     }, true);
   }
 
-  async recoverBotLock(id: string, observed: unknown): Promise<boolean> {
-    if (!observed || !this.kv.compareExchange) return false;
-    return this.kv.compareExchange(K.lock(id), observed, undefined);
+  /**
+   * Release a stuck claim, comparing the exact value the person saw. Fails closed: storage has no fence that would stop
+   * a stale holder's later writes (chat saves, memory writes, actions on other systems) and no record of whether the
+   * holder is alive, so no age, run record or chat state proves that a holder has stopped. A claim is released only when
+   * - its holder sealed it (`BotClaim.sealed`): the holder's own proof that it writes nothing more; or
+   * - the person attests the holder has stopped (`holderStopped`: they know the window or worker that held it is gone,
+   *   e.g. it crashed or was restarted). That is their judgment, not something Mini can check.
+   * Anything else is refused with `holder_unconfirmed`. Two more checks fail closed whoever holds the claim:
+   * - approval requests the run left pending on the host (`BotClaim.unresolvedRequests`) may still be approved and run
+   *   their action: each one must be named in `resolvedRequests`, the person's word that they answered or withdrew it
+   *   (`unresolved_requests` otherwise). Stopping the holder does not stop the host from running an approved request;
+   * - follow-up writes the run left undone (`BotClaim.reconcile`) are finished first from their recorded repair
+   *   (`FollowUpRepair`). One with no repair Mini can make needs `reconciled`, the person's word that they settled it by
+   *   hand (`reconcile_unrepaired` otherwise). A repair that fails puts the observed claim back and throws
+   *   (`reconcile_failed`): the bot is never released with a follow-up that could let its event run twice.
+   *
+   * Before the release, an ended run is counted in the bot's record (health, and the trigger firing a sealed claim names)
+   * exactly once: the count is idempotent, so a retried or concurrent recovery, or a holder whose own count did land
+   * unconfirmed, never counts it twice. Resolves `false` when the claim is no longer the observed one.
+   */
+  async recoverBotLock(id: string, observed: unknown, o: { holderStopped?: boolean; resolvedRequests?: readonly string[]; reconciled?: boolean } = {}): Promise<boolean> {
+    const cas = this.kv.compareExchange?.bind(this.kv);
+    const claim = asClaim(observed);
+    if (!claim || !cas) return false;
+    if (JSON.stringify(await this.kv.get<unknown>(K.lock(id))) !== JSON.stringify(observed)) return false;
+    // The claim a recovery took over is the one whose run is counted: an interrupted recovery is recovered for it.
+    const original = originalClaim(claim);
+    const runId = typeof original.id === "string" && original.id.startsWith("run_") ? original.id : undefined;
+    const unresolvedRequests = claimRequests(claim);
+    const reconcile = original.reconcile;
+    const detail = {
+      conversation: id,
+      ...(runId ? { runId } : {}),
+      ...(claim.recovering ? { interruptedRecovery: true } : {}),
+      ...(reconcile ? { reconcile } : {}),
+      ...(unresolvedRequests.length ? { unresolvedRequests } : {}),
+      ...(original.admission ? { admission: original.admission } : {}),
+    };
+    if (!claim.sealed && !o.holderStopped) {
+      throw Object.assign(
+        new Error("Mini can't confirm that whatever holds this bot has stopped: it never recorded that it finished. If it is still running, releasing now lets it overwrite newer changes. Release it only if you know the window or worker that ran it has closed, crashed or restarted."),
+        { code: "conflict", detail: { reason: "holder_unconfirmed", ...detail } },
+      );
+    }
+    const resolved = new Set(o.resolvedRequests ?? []);
+    const open = unresolvedRequests.filter((r) => !resolved.has(r));
+    if (open.length) {
+      throw Object.assign(
+        new Error(`The run stopped while ${open.length === 1 ? "an action was" : `${open.length} actions were`} waiting for approval (${open.join(", ")}). Someone may still approve ${open.length === 1 ? "it" : "them"} and the host run the action. Answer or withdraw each request on the host, then confirm each one here.`),
+        { code: "conflict", detail: { reason: "unresolved_requests", ...detail, openRequests: open } },
+      );
+    }
+    if (reconcile && !reconcile.repair && !o.reconciled) {
+      throw Object.assign(
+        new Error("The run left follow-up writes undone that Mini cannot finish by itself (its dead letter, idempotency record or retry status). Check them and settle them by hand, then confirm here."),
+        { code: "conflict", detail: { reason: "reconcile_unrepaired", ...detail } },
+      );
+    }
+    // The recovery takes the claim over first, by compare-and-swap on the exact value seen: of two recoveries of one
+    // claim only one gets it, so only one counts the run, and none writes after another released it. The recovery's
+    // own claim is unsealed: a recovery that dies part way leaves the bot held, and releasing that needs the person's
+    // word that it stopped (`holderStopped`), like any other unsealed claim.
+    const mine: BotClaim = { id: `recover_${globalThis.crypto.randomUUID()}`, at: Date.now(), recovering: observed };
+    if (!await cas(K.lock(id), observed, mine)) return false;
+    try {
+      // Nothing else writes the chat while the recovery holds the claim. An unended run is not counted: how it ended is unknown.
+      const run = runId ? await this.getRun(runId) : undefined;
+      if (run && TERMINAL.has(run.status) && typeof run.endedAt === "number") {
+        const trigger = original.trigger ?? original.sealed?.trigger;
+        await this.modifyConversation(id, (c) => (accountRun(c, run, Date.now(), trigger) ? undefined : false));
+      }
+      // Unfinished follow-up writes are finished (idempotently) and logged before the claim goes, however often an
+      // interrupted recovery is retried, so releasing the claim never loses them or lets the event run twice.
+      if (reconcile) {
+        if (reconcile.repair) await this.applyFollowUpRepair(id, reconcile.repair);
+        const entry: ReconcileLogEntry = { ...reconcile, resolution: { at: Date.now(), how: reconcile.repair ? "repaired" : "acknowledged" } };
+        const same = (e: ClaimReconcile) => e.at === reconcile.at && e.runId === reconcile.runId;
+        await updateKv<ReconcileLogEntry[]>(this.kv, K.botReconcile(id), (cur) => {
+          const list = Array.isArray(cur) ? cur : [];
+          return list.some(same) ? undefined : [entry, ...list].slice(0, MAX_RECONCILE_ENTRIES);
+        });
+      }
+    } catch (e) {
+      // Nothing was released: the claim goes back to what the person saw, for them to try again.
+      await cas(K.lock(id), mine, observed).catch(() => false);
+      throw Object.assign(new Error(`The bot was not released: ${errText(e)}`), { code: "conflict", detail: { reason: "reconcile_failed", ...detail }, cause: e });
+    }
+    if (!await cas(K.lock(id), mine, undefined)) throw new Error("The recovery's claim on this bot changed before release; check the bot.");
+    return true;
   }
 
   /** The chat has a tombstone (`deleteConversation`), finished or not. */
@@ -602,7 +1132,26 @@ export class AgentStore {
     for (const m of markers) await this.removeMarker(m);
   }
 
+  /** Finish a run's follow-up writes from their recorded repair (see `FollowUpRepair`). Every write is idempotent. */
+  private async applyFollowUpRepair(id: string, repair: FollowUpRepair): Promise<void> {
+    for (const entry of repair.deadLetters ?? []) await ensureDeadLetter(this.kv, entry);
+    // Settled now, not when the event first came in: a run held for more than a day still answers repeats of its
+    // event for a full day after its release.
+    if (repair.idempotency) {
+      const { key, at, result, fireId } = repair.idempotency;
+      await recordTriggerIdempotency(this.kv, id, key, Date.now(), result, { firstAt: at, ...(fireId ? { fireId } : {}) });
+    }
+    if (repair.retry) await settleRetryingDeadLetter(this.kv, repair.retry.deadLetterId, repair.retry.patch, repair.retry.attemptId);
+  }
+
+  /**
+   * The chat index, after bringing in any chat whose index entry may be missing (`reconcileIndex`) and any chat with a
+   * durable repair marker (`K.unindexed`). A reconcile that fails leaves the list as it is; the chats stay marked and are
+   * tried again on the next list.
+   */
   async listConversations(): Promise<ConversationSummary[]> {
+    const pending = await this.kv.get<unknown>(K.convIndexPending).catch(() => undefined);
+    if (Array.isArray(pending) && pending.length) await this.reconcileIndex().catch(() => undefined);
     // Reconcile durable repair markers first: a chat saved by any view whose list write failed (or that crashed after
     // its record) is listed again from its record; a deleted one never is.
     const ids = new Set((await this.pendingRepairs().catch(() => [])).map((m) => m.id));
@@ -634,8 +1183,90 @@ export class AgentStore {
     }
     return back;
   }
+
+  /**
+   * Index every chat marked as possibly behind the index (`K.convIndexPending`, see `IndexMark`). Each entry is built from
+   * the chat as stored now, so this never repeats or changes a save. A mark is cleared only when its save is known to have
+   * committed before this index pass (the stored chat carries its token: the entry just built covers it), or once it is
+   * older than `INDEX_MARK_TTL_MS`. A mark whose save may still be on its way (its token is not stored yet) stays: if that
+   * save commits and its writer dies before indexing it, the next list still brings it in. Resolves with the chats
+   * indexed and those that still failed (left marked).
+   */
+  async reconcileIndex(): Promise<{ indexed: string[]; failed: string[] }> {
+    const marks = asIndexMarks(await this.kv.get<unknown>(K.convIndexPending));
+    const indexed: string[] = [];
+    const failed: string[] = [];
+    const drop: IndexMark[] = [];
+    const now = Date.now();
+    for (const id of new Set(marks.map((m) => m.id))) {
+      const mine = marks.filter((m) => m.id === id);
+      try {
+        // Read before indexing: a token seen here belongs to a save the index pass below reads after.
+        const raw = await this.rawRecord(id);
+        // A fence stub (see `FENCE`) is no chat; a deleted chat has nothing to index (its deletion owns its route back).
+        const stored = isRecord(raw) ? raw : undefined;
+        if (!stored && (await this.deletionState(id)) !== "none") {
+          drop.push(...mine);
+          continue;
+        }
+        if (stored) await this.indexConversation(id);
+        const tokens = storedTokens(stored);
+        for (const m of mine) if (now - m.at > INDEX_MARK_TTL_MS || (stored && (m.v === undefined || tokens.includes(m.v)))) drop.push(m);
+        if (stored) indexed.push(id);
+      } catch (e) {
+        failed.push(id);
+        this.reportIndexError(id, e);
+      }
+    }
+    if (drop.length) await this.clearIndexMarks(drop).catch(() => undefined);
+    return { indexed, failed };
+  }
+
+  /**
+   * Mark a chat as possibly behind the index before a save with token `v` (see `IndexMark`). Every save keeps its own
+   * mark beside any other's, and no mark is ever evicted for it (`MAX_INDEX_MARKS`). Throws when the mark is not
+   * confirmed saved, or there is no room for it: the save must not go ahead without it.
+   */
+  private async markIndexPending(id: string, v: string): Promise<IndexMark> {
+    const mark: IndexMark = { id, at: Date.now(), v };
+    for (let attempt = 0; attempt < 2; attempt++) {
+      let full = false;
+      await updateKv<IndexMark[]>(this.kv, K.convIndexPending, (cur) => {
+        const all = asIndexMarks(cur);
+        const live = all.filter((m) => mark.at - m.at <= INDEX_MARK_TTL_MS);
+        full = live.length >= MAX_INDEX_MARKS;
+        if (!full) return [...live, mark];
+        return live.length < all.length ? live : undefined;
+      });
+      if (!full) return mark;
+      // Committed saves' marks are cleared by an index pass; marks of saves still on their way stay.
+      if (attempt === 0) await this.reconcileIndex().catch(() => undefined);
+    }
+    throw Object.assign(new Error("Too many chat saves are waiting for the chat list to catch up, so this save was not made. Try again in a moment."), {
+      code: "index_marks_full",
+      detail: { conversation: id, limit: MAX_INDEX_MARKS },
+    });
+  }
+
+  /** Clear exactly these marks; any other mark (another save's, or a newer one of the same chat) stays. */
+  private async clearIndexMarks(marks: IndexMark[]): Promise<void> {
+    await updateKv<IndexMark[]>(this.kv, K.convIndexPending, (cur) => {
+      const list = asIndexMarks(cur);
+      const next = list.filter((m) => !marks.some((d) => sameMark(d, m)));
+      return next.length === list.length ? undefined : next;
+    });
+  }
+
+  private reportIndexError(id: string, error: unknown): void {
+    try {
+      this.o.onIndexError?.(id, error);
+    } catch {
+      // a listener never changes how a save ended
+    }
+  }
   async getConversation(id: string): Promise<Conversation | undefined> {
-    return bareRecord(await this.rawRecord(id));
+    const stored = bareRecord(await this.rawRecord(id));
+    return stored ? withoutTokens(stored) : undefined;
   }
   /**
    * Save a chat. A run holds its chat in memory for a long time, so the fields the person edits in the list meanwhile
@@ -651,9 +1282,16 @@ export class AgentStore {
     return this.serial(K.conv(c.id), () => this.writeConversation(c, o));
   }
 
+  /**
+   * Compare-and-swap like every other chat write (`casConversation`), so a list-field edit (pin, archive, name, project,
+   * seen) another view or worker lands between the read and the write is merged on the retry instead of written over.
+   */
   private async writeConversation(c: Conversation, o: { raw?: boolean }): Promise<Conversation> {
     const id = c.id;
-    // Not listed yet (a new chat, or one whose earlier list write failed): a durable repair marker goes first, so the
+    // Every save is marked before it commits (`IndexMark`) and stamps its token into the stored chat: if it commits and its
+    // index entry then fails, or the process dies between the two, the next list brings it in. A mark that fails saves nothing.
+    const v = globalThis.crypto.randomUUID();
+    // Not listed yet (a new chat, or one whose earlier list write failed): a durable repair marker goes first too, so the
     // record is never written without a trace that outlives this view (a failure here fails the save, nothing written).
     const index = await this.kv.get<ConversationSummary[]>(K.convIndex);
     const listed = Array.isArray(index) && index.some((x) => x.id === id);
@@ -661,47 +1299,95 @@ export class AgentStore {
     const attempt = globalThis.crypto.randomUUID();
     const marker: RepairMarker | undefined = listed ? undefined : { id, attempt, at: this.now() };
     if (marker) await this.addMarker(marker);
-    let next: Conversation;
+    let mark: IndexMark;
     try {
-      next = await this.commitRecord(c, o, attempt);
+      mark = await this.markIndexPending(id, v);
     } catch (e) {
-      if (e instanceof ConversationWriteUncertainError) {
-        // The record may hold this save (or may still get it): the marker stays, so whichever way it went, a reconciler
-        // lists it, or fences it once stale (and removes a deleted chat's record again).
-        throw e;
-      }
-      // Definitively not written (refused, fenced, or every compare-and-swap lost): its own marker can go.
       if (marker) await this.removeMarker(marker).catch(() => undefined);
       throw e;
     }
-    // The record is the chat: from here the save happened, whatever the list does (the marker stays for repair).
-    let indexError: unknown;
+    let next: Conversation;
     try {
-      await this.updateIndex<ConversationSummary>(K.convIndex, (list) => upsert(list, convSummary(storableConversation(next)), (x) => x.updatedAt));
+      next = await this.commitRecord(c, o, attempt, v);
     } catch (e) {
-      indexError = e;
+      if (e instanceof ConversationWriteUncertainError) {
+        // The record may hold this save (or may still get it): the markers stay, so whichever way it went, a reconciler
+        // lists it, or fences it once stale (and removes a deleted chat's record again).
+        throw e;
+      }
+      // Definitively not written (refused, fenced, or every compare-and-swap lost): its own markers can go.
+      if (marker) await this.removeMarker(marker).catch(() => undefined);
+      await this.clearIndexMarks([mark]).catch(() => undefined);
+      throw e;
     }
+    // The record is the chat: from here the save happened, whatever the list does. A failed index entry is reported to
+    // `onIndexError` and left marked for `reconcileIndex` (reporting the save as failed would have callers save again).
+    const indexed = await this.indexAfterCommit(id, mark);
     // A deletion that landed meanwhile (in any view) is checked whatever the list write did: a list write that failed
     // must not skip it, or the deleted transcript would stay. Its own attempt landed already, so fencing it is moot.
     let deletion: "none" | "pending" | "done";
     try {
       deletion = await this.deletionState(id);
     } catch (e) {
-      // Not known whether a deletion raced this save. The record holds the save, so it is reported saved; the marker (if
-      // any) stays for a reconciler, which settles a deleted chat from it.
-      throw new ConversationIndexError(next, e);
+      // Not known whether a deletion raced this save. The record holds the save, so it is reported saved; the markers stay
+      // for a reconciler, which settles a deleted chat from them.
+      this.reportIndexError(id, e);
+      return next;
     }
     if (deletion !== "none") {
       // The person deleted the chat: what this save put back goes once the deletion is done; while it is under way its
-      // deleter owns the record and route (a failure leaves the marker for a reconciler).
+      // deleter owns the record and route (a failure leaves the markers for a reconciler).
       const markers = marker ? [marker] : [];
       await (deletion === "pending" ? this.keepDeletionRoute(id, markers) : this.settleDeleted(id, markers)).catch(() => undefined);
       throw new ConversationDeletedError(id);
     }
-    if (indexError !== undefined) throw new ConversationIndexError(next, indexError);
-    // A marker left behind (this failing) is harmless: the next list read finds its write landed and clears it.
-    if (marker) await this.removeMarker(marker).catch(() => undefined);
+    // Not listed: the repair marker stays, and the next list read puts the chat in from its record and clears it. A marker
+    // left behind otherwise (this failing) is harmless: the next list read finds its write landed and clears it.
+    if (marker && indexed) await this.removeMarker(marker).catch(() => undefined);
     return next;
+  }
+
+  /** `swapOrSet` on this store's storage. */
+  private swap(key: string, expected: unknown, next: unknown): Promise<boolean> {
+    return swapOrSet(this.kv, key, expected, next);
+  }
+
+  /**
+   * Index a chat whose save has committed. The save stands whether or not its index entry follows: reporting it as failed
+   * would have callers save again (a stale second save, a count made twice). A failed entry keeps the save's mark, made
+   * before it committed, for `reconcileIndex`, and is reported to `onIndexError`; the next list rebuilds it from the
+   * stored chat. Once the entry is in (built from a read made after this save committed), only this save's own mark is
+   * cleared: another save's mark, which may cover a save not indexed yet, stays.
+   */
+  private async indexAfterCommit(id: string, mark: IndexMark): Promise<boolean> {
+    try {
+      await this.indexConversation(id);
+    } catch (e) {
+      this.reportIndexError(id, e);
+      return false;
+    }
+    await this.clearIndexMarks([mark]).catch((e: unknown) => this.reportIndexError(id, e));
+    return true;
+  }
+
+  /**
+   * Bring a chat's index entry in step with the chat as stored now. The summary is built from a read of the chat made
+   * after the index was read and is swapped in only if the index is still that one: a writer that indexes late (after a
+   * newer save of the same chat was indexed) fails its swap and retries from the newer chat, so the index never goes
+   * back to an older summary. A chat that is gone leaves the index.
+   */
+  private indexConversation(id: string): Promise<void> {
+    return this.serial(K.convIndex, async () => {
+      for (let tries = 0; tries < 100; tries++) {
+        const current = await this.kv.get<ConversationSummary[]>(K.convIndex);
+        const list = Array.isArray(current) ? current : [];
+        const stored = bareRecord(await this.rawRecord(id));
+        const next = stored ? upsert(list, convSummary(stored), (x) => x.updatedAt) : list.filter((x) => x.id !== id);
+        if (JSON.stringify(next) === JSON.stringify(list) && Array.isArray(current)) return;
+        if (await this.swap(K.convIndex, current ?? undefined, next)) return;
+      }
+      throw new Error(`Could not update ${K.convIndex} after concurrent changes.`);
+    });
   }
 
   /**
@@ -710,7 +1396,7 @@ export class AgentStore {
    * write identity (`WRITE_ID`), so a storage call that fails ambiguously is resolved by reading back: this write landed,
    * or the value is fenced against it ever landing (a definitive failure, its error thrown), or it stays uncertain.
    */
-  private async commitRecord(c: Conversation, o: { raw?: boolean }, attempt: string): Promise<Conversation> {
+  private async commitRecord(c: Conversation, o: { raw?: boolean }, attempt: string, v: string): Promise<Conversation> {
     const key = K.conv(c.id);
     const cas = this.kv.compareExchange?.bind(this.kv);
     let atomic = !!cas;
@@ -721,7 +1407,7 @@ export class AgentStore {
       const next = o.raw ? c : withStoredListFields(c, bareRecord(observed));
       const writeId = `${attempt}:${tries}`;
       const fences = fencesOf(observed);
-      const stored = { ...storableConversation(next), [WRITE_ID]: writeId, ...(fences.length ? { [FENCE]: fences } : {}) };
+      const stored = { ...stamped(next, observed, v), [WRITE_ID]: writeId, ...(fences.length ? { [FENCE]: fences } : {}) };
       try {
         if (!atomic) { await this.kv.set(key, stored); return next; }
         if (await cas!(key, observed, stored)) return next;
@@ -827,16 +1513,9 @@ export class AgentStore {
 
   /** Everything the chat's runs made (files, from the runs' ledgers), and the ids of those runs, before the chat is deleted. */
   async chatFiles(id: string): Promise<{ files: FileRecord[]; runIds: string[] }> {
-    const c = await this.getConversation(id);
-    const runIds = new Set<string>();
-    for (const it of c?.items ?? []) if (it.kind === "run") runIds.add(it.runId);
-    for (const r of await this.rawRuns()) if (r.conversationId === id) runIds.add(r.id);
+    const { runIds, runs } = await this.ownedRuns(id, await this.getConversation(id));
     const files: FileRecord[] = [];
-    for (const rid of [...runIds]) {
-      const run = await this.getRun(rid);
-      for (const st of run?.steps ?? []) if (st.subRunId) runIds.add(st.subRunId);
-      for (const f of run?.files ?? []) files.push(f);
-    }
+    for (const run of runs) for (const f of run.files ?? []) files.push(f);
     return { files, runIds: [...runIds] };
   }
 
@@ -870,12 +1549,36 @@ export class AgentStore {
     }
     throw new Error("The chat's deletion changed too often to be recorded; nothing of it was removed.");
   }
+  /**
+   * The runs a chat owns, with their sub-agent runs: those its thread (any branch) lists and those the index files under
+   * it. A run a fork copied from its source chat stays the source's: its record names the other chat, so deleting the
+   * fork never deletes it (nor the files it made).
+   */
+  private async ownedRuns(id: string, c: Conversation | undefined): Promise<{ runIds: Set<string>; runs: Run[] }> {
+    const roots = threadRunIds(c);
+    // Runs of this chat that the transcript no longer lists (a crashed start, an older version) are in the index.
+    for (const r of await this.rawRuns()) if (r.conversationId === id) roots.add(r.id);
+    const runIds = new Set<string>();
+    const runs: Run[] = [];
+    const visit = async (rid: string, root: boolean): Promise<void> => {
+      if (runIds.has(rid)) return;
+      const run = await this.getRun(rid);
+      if (root && ownedElsewhere(run, id)) return;
+      runIds.add(rid);
+      if (!run) return;
+      runs.push(run);
+      for (const sub of childRunIds(run)) await visit(sub, false);
+    };
+    for (const rid of roots) await visit(rid, true);
+    return { runIds, runs };
+  }
 
-  /** Every run of chat `id` storage can name now: its transcript's, the run index's and its registry's. */
+  /**
+   * Every run of chat `id` storage can name now: the ones it owns (its transcript's and the run index's, sub-agent runs
+   * included, never a run a fork copied from another chat: `ownedRuns`) and its registry's.
+   */
   private async scanRuns(id: string, c: Conversation | undefined): Promise<Set<string>> {
-    const ids = new Set<string>();
-    for (const it of c?.items ?? []) if (it.kind === "run") ids.add(it.runId);
-    for (const r of await this.rawRuns()) if (r.conversationId === id) ids.add(r.id);
+    const ids = new Set((await this.ownedRuns(id, c)).runIds);
     for (const rid of await this.registeredRuns(id)) ids.add(rid);
     return ids;
   }
@@ -1052,6 +1755,13 @@ export class AgentStore {
     return runs;
   }
 
+  /** The files the runs `runs` and the chat's checkpoints keep (snapshots, images) go, before the run records that name them do. */
+  private async deleteRunRefs(c: Conversation | undefined, runs: Set<string>): Promise<void> {
+    const recs: Run[] = [];
+    for (const rid of runs) { const r = await this.getRun(rid); if (r) recs.push(r); }
+    await deleteRefs(this.kv, [...recs.flatMap(runRefs), ...checkpointRefs(c?.checkpoints)]);
+  }
+
   /** The runs `runs` go (traces, stop and pause flags), and only then the run index entries of them and of chat `id`. */
   private async removeRuns(id: string, runs: Set<string>): Promise<void> {
     // Newest found first: sub-runs before the runs that started them, so even a reader without the manifest (an older
@@ -1194,6 +1904,7 @@ export class AgentStore {
     const runs = await this.beginDeletion(id, c);
     await this.removeQueued(id);
     await this.dropChatKeys(id);
+    await this.deleteRunRefs(c, runs);
     await this.removeRuns(id, runs);
     await o.beforeUnlist?.();
     await this.settleMarkersOf(id);
@@ -1215,9 +1926,14 @@ export class AgentStore {
 
   /** A bot's deletion: as a chat's, except that its outbox (the deletion claim, `withBotDeletion`) stays to the end. */
   private async deleteBotConversation(id: string, c: Conversation, o: { beforeUnlist?: () => Promise<void> }): Promise<void> {
+    // First, and fenced for good: its failed runs go with it (nothing is left to retry them on), and every dead letter
+    // write for it from now on, however delayed (a rate-limit hold, a run's follow-up), is refused by the same swap.
+    await fenceDeletedBotDeadLetters(this.kv, id, Date.now());
     const runs = await this.beginDeletion(id, c);
     await this.removeQueued(id);
     await this.dropChatKeys(id);
+    await clearBotRunLedger(this.kv, id);
+    await this.deleteRunRefs(c, runs);
     await this.removeRuns(id, runs);
     await this.finishBotDeletion(id, o);
   }
@@ -1237,11 +1953,60 @@ export class AgentStore {
     await this.completeDeletion(id);
   }
 
+  /**
+   * Change a stored chat in place: `fn` gets the chat as stored now and edits it (return `false` to leave it unsaved).
+   * For fields that change outside a run (a bot's health and trigger state, its branches), where a patch built from
+   * an older copy would undo edits made meanwhile. Writes the chat as given (no list-field merge).
+   */
+  modifyConversation(id: string, fn: (c: Conversation) => void | false): Promise<Conversation | undefined> {
+    return this.serial(K.conv(id), () => this.casConversation(id, (c) => (fn(c) === false ? false : c)));
+  }
+
+  /**
+   * Compare-and-swap the stored chat: `edit` gets a fresh copy of what is stored now and returns the next chat (or `false`
+   * to leave it). Retried when another process wrote in between, so edits from other views and workers are never lost.
+   * Hosts without atomic storage fall back to a plain write, as `updateKv` does.
+   */
+  private async casConversation(id: string, edit: (c: Conversation) => Conversation | false): Promise<Conversation | undefined> {
+    const key = K.conv(id);
+    // Marked before its first swap, like every save (`IndexMark`); a change that ends up writing nothing clears its mark.
+    let mark: IndexMark | undefined;
+    const v = globalThis.crypto.randomUUID();
+    const unmark = async () => { if (mark) await this.clearIndexMarks([mark]).catch(() => undefined); };
+    for (let tries = 0; tries < 100; tries++) {
+      const observed = await this.rawRecord(id);
+      // A fence stub (see `FENCE`) is no chat, and a deleted chat is never changed.
+      const stored = isRecord(observed) ? bareRecord(observed) : undefined;
+      if (!stored || (await this.isDeleted(id))) {
+        await unmark();
+        return undefined;
+      }
+      const next = edit(JSON.parse(JSON.stringify(stored)) as Conversation);
+      if (next === false) {
+        await unmark();
+        return stored;
+      }
+      mark ??= await this.markIndexPending(id, v);
+      // The save fences of the record are carried forward, so a change never lets a fenced save attempt back in.
+      const fences = fencesOf(observed);
+      const value = { ...stamped(next, observed, v), ...(fences.length ? { [FENCE]: fences } : {}) };
+      if (!await this.swap(key, observed, value)) continue;
+      await this.indexAfterCommit(id, mark);
+      // A deletion that landed meanwhile takes what this change put back.
+      const deletion = await this.deletionState(id).catch(() => "none" as const);
+      if (deletion !== "none") {
+        await (deletion === "pending" ? this.keepDeletionRoute(id, []) : this.settleDeleted(id, [])).catch(() => undefined);
+        return undefined;
+      }
+      return withoutTokens(next);
+    }
+    await unmark();
+    throw new Error(`Could not update ${key} after concurrent changes.`);
+  }
+
   /** Keep a chat's list fields (pin, archive, name, project, seen) in step with its stored object. */
-  async updateConversation(id: string, patch: Partial<Pick<Conversation, "pinned" | "archived" | "title" | "titleSet" | "project" | "projectId" | "projectWorkspace" | "memoryOff" | "seenAt" | "botRole" | "botInstructions" | "botMode" | "botModel" | "botTriageModel" | "botScheduleHint" | "botAllowedActions" | "quietChecks">>): Promise<Conversation | undefined> {
-    return this.serial(K.conv(id), async () => {
-      const c = await this.getConversation(id);
-      if (!c) return undefined;
+  async updateConversation(id: string, patch: Partial<Pick<Conversation, "pinned" | "archived" | "title" | "titleSet" | "project" | "projectId" | "projectWorkspace" | "memoryOff" | "seenAt" | "botRole" | "botInstructions" | "botMode" | "botModel" | "botTriageModel" | "botScheduleHint" | "botAllowedActions" | "quietChecks" | V2BotField>>): Promise<Conversation | undefined> {
+    return this.serial(K.conv(id), () => this.casConversation(id, (c) => {
       const next: Conversation = { ...c, ...patch };
       if (patch.pinned === false) delete next.pinned;
       if (patch.archived === false) delete next.archived;
@@ -1255,9 +2020,10 @@ export class AgentStore {
       if ("botTriageModel" in patch && !patch.botTriageModel) delete next.botTriageModel;
       if ("botScheduleHint" in patch && !patch.botScheduleHint) delete next.botScheduleHint;
       if ("botAllowedActions" in patch && !patch.botAllowedActions?.length) delete next.botAllowedActions;
-      await this.writeConversation(next, { raw: true });
+      // `0` is a real value for the numeric limits (no limit); only an explicit `undefined` clears a v2 field.
+      for (const k of V2_BOT_FIELDS) if (k in patch && patch[k] === undefined) delete next[k];
       return next;
-    });
+    }));
   }
 
   async getDraft(convId: string): Promise<string> {
@@ -1296,6 +2062,38 @@ export class AgentStore {
     return out;
   }
 
+  /**
+   * Full-text search for other apps (`agent.conversations.search.v1`): chats where every word of `query` appears in the
+   * title or anywhere in the messages (what the person typed and the model's text replies), ignoring case. Chats whose
+   * title holds every word come first, then the rest, each newest first. A hit's `preview` holds the words its title
+   * lacks, so a caller that filters on `title + summary + preview` (the shell's palette) keeps every hit.
+   */
+  async fullTextSearch(query: string, o: { limit?: number; includeBots?: boolean } = {}): Promise<ConversationSearchHit[]> {
+    const words = searchWords(query);
+    if (!words.length) return [];
+    const limit = typeof o.limit === "number" && Number.isFinite(o.limit) ? Math.max(1, Math.min(MAX_SEARCH_LIMIT, Math.floor(o.limit))) : DEFAULT_SEARCH_LIMIT;
+    const list = (await this.listConversations()).filter((s) => o.includeBots !== false || !s.bot).sort((a, b) => b.updatedAt - a.updatedAt);
+    const inTitle = (s: ConversationSummary, w: string) => (s.title ?? "").toLowerCase().includes(w);
+    const titled = list.filter((s) => words.every((w) => inTitle(s, w)));
+    const hits: ConversationSearchHit[] = [];
+    for (const s of titled.slice(0, limit)) {
+      const c = await this.getConversation(s.id);
+      hits.push(searchHit(s, c ? conversationTexts(c) : [], []));
+    }
+    const titledIds = new Set(titled.map((s) => s.id));
+    for (const s of list) {
+      if (hits.length >= limit) break;
+      if (titledIds.has(s.id)) continue;
+      const missing = words.filter((w) => !inTitle(s, w));
+      const c = await this.getConversation(s.id);
+      if (!c) continue;
+      const texts = conversationTexts(c);
+      const body = texts.join("\n").toLowerCase();
+      if (missing.every((w) => body.includes(w))) hits.push(searchHit(s, texts, missing));
+    }
+    return hits;
+  }
+
   private async rawRuns(): Promise<RunSummary[]> {
     const v = await this.kv.get<RunSummary[]>(K.runIndex);
     return Array.isArray(v) ? v : [];
@@ -1313,39 +2111,70 @@ export class AgentStore {
     return v === undefined || v === null || isRunTombstone(v) ? undefined : (v as Run);
   }
   /**
-   * Save run `r`. Every run (indexed or not) is first named in its chat's registry (its root chat, for a sub-agent run),
-   * and only then is the chat's tombstone read: a run of a deleted chat is never written, and a deletion that began
-   * before the registration landed re-reads the registry after its tombstone (`beginDeletion`), so whatever this save
-   * writes next, even if it crashes right after, is in that deletion's manifest and goes with it.
+   * Save run `r`. Saves of one run are serialized (each writes the run as it is when its turn comes). Every run (indexed
+   * or not) is first named in its chat's registry (its root chat, for a sub-agent run), and only then is the chat's
+   * tombstone read: a run of a deleted chat is never written, and a deletion that began before the registration landed
+   * re-reads the registry after its tombstone (`beginDeletion`), so whatever this save writes next, even if it crashes
+   * right after, is in that deletion's manifest and goes with it.
    *
    * The record is written by compare-and-swap (`writeRun`): once a deletion fenced it (`RUN_TOMBSTONE`) nothing lands.
    * The run index entry is admitted the same way (`admitIndexEntry`): it is written and the record is read after it, and
    * the deleter fences the record before it clears the index, so an entry that lands after that clearing sees the fence
-   * and is taken out again. After the writes the tombstone is read again: a deletion that began meanwhile gets the run
-   * (manifest, or removal once done) and the save fails. Every failure of these steps fails the save.
+   * and is taken out again. The global index is rewritten only when the run is new to this store or its summary fields
+   * (status, steps, end, paused, taken over, title) changed: never for a token or child-progress update alone.
+   * `index: false` keeps the run out of the index entirely (sub-agents, Test Bench sandboxes). After the writes the
+   * tombstone is read again: a deletion that began meanwhile gets the run (manifest, or removal once done) and the save
+   * fails. Every failure of these steps fails the save.
    */
-  async saveRun(r: Run, index = true): Promise<void> {
-    const owner = runOwner(r);
-    if (owner) {
-      await this.registerRun(owner, r.id);
-      await this.refuseRunOfDeleted(r, owner);
-    }
-    await this.writeRun(r, owner);
-    if (index) await this.admitIndexEntry(r, owner);
-    if (owner) await this.refuseRunOfDeleted(r, owner);
+  saveRun(r: Run, index = true): Promise<void> {
+    return this.serial(K.run(r.id), async () => {
+      const owner = runOwner(r);
+      if (owner) {
+        await this.registerRun(owner, r.id);
+        await this.refuseRunOfDeleted(r, owner);
+      }
+      await this.writeRun(r, owner);
+      if (index) await this.admitIndexEntry(r, owner);
+      if (owner) await this.refuseRunOfDeleted(r, owner);
+    });
   }
 
   /**
    * Write run `r`'s index entry, then read its record: a fenced record means a deletion took the run and may already have
    * cleared the index (it fences first, `removeRuns`), so the entry is taken out again and the save fails. A writer that
    * crashes between the two leaves at most an entry of a deleted top-level chat; the next chat list read deletes that
-   * chat again (`writtenBackByOlderVersions`), clearing it.
+   * chat again (`writtenBackByOlderVersions`), clearing it. The index keeps the newest MAX_INDEX runs; the records of
+   * finished runs that fall out of it go too, so they never pile up unreachable. A run still going is never deleted here.
    */
   private async admitIndexEntry(r: Run, owner: string | undefined): Promise<void> {
-    await this.updateIndex<RunSummary>(K.runIndex, (list) => upsert(list, runSummary(r), (x) => x.startedAt));
-    if (!isRunTombstone(await this.kv.get<unknown>(K.run(r.id)))) return;
-    await this.updateIndex<RunSummary>(K.runIndex, (list) => list.filter((x) => x.id !== r.id));
-    throw new ConversationDeletedError(owner ?? r.conversationId);
+    const signature = indexSignature(r);
+    if (this.indexed.get(r.id) === signature) return;
+    let evicted: RunSummary[] = [];
+    await this.updateIndex<RunSummary>(K.runIndex, (list) => {
+      const next = upsert(list, runSummary(r), (x) => x.startedAt);
+      const kept = new Set(next.map((x) => x.id));
+      evicted = list.filter((x) => x && !kept.has(x.id) && x.id !== r.id && TERMINAL.has(x.status));
+      return next;
+    });
+    if (isRunTombstone(await this.kv.get<unknown>(K.run(r.id)))) {
+      await this.updateIndex<RunSummary>(K.runIndex, (list) => list.filter((x) => x.id !== r.id));
+      throw new ConversationDeletedError(owner ?? r.conversationId);
+    }
+    this.indexed.set(r.id, signature);
+    if (!evicted.length || !this.kv.delete) return;
+    for (const old of evicted) {
+      try {
+        const rec = await this.getRun(old.id);
+        if (!rec) continue; // already gone (or fenced by a deletion): nothing to take out
+        await deleteRefs(this.kv, runRefs(rec));
+        await this.kv.delete(K.run(old.id));
+        await this.kv.delete(K.stop(old.id));
+        await this.kv.delete(K.ctl(old.id));
+        this.indexed.delete(old.id);
+      } catch {
+        // Best effort: a record left behind costs space, never correctness.
+      }
+    }
   }
 
   async listRecipes(): Promise<Recipe[]> {
@@ -1387,4 +2216,100 @@ export function titleFrom(text: string): string {
   const first = t.split(/(?<=[.?!])\s/)[0] ?? t;
   const s = first.length <= 60 ? first : first.slice(0, 57).replace(/\s+\S*$/, "") + "…";
   return s.replace(/[.]$/, "");
+}
+
+// ---------------------------------------------------------------- full-text search (agent.conversations.search.v1)
+
+/** One chat a full-text search found. `preview` is a snippet of its messages, `summary` a one-line description. */
+export interface ConversationSearchHit {
+  id: string;
+  title: string;
+  preview: string;
+  summary: string;
+  bot: boolean;
+  updatedAt: number;
+}
+
+export const DEFAULT_SEARCH_LIMIT = 10;
+export const MAX_SEARCH_LIMIT = 50;
+/** About how long a search preview is; it grows only when the words it must show are far apart. */
+export const SEARCH_PREVIEW_CHARS = 160;
+/** Context kept around each further word a preview has to show, after its first window. */
+const EXTRA_FRAGMENT_CONTEXT = 30;
+
+/** The distinct lower-case words of a query. */
+export function searchWords(query: unknown): string[] {
+  return typeof query === "string" ? [...new Set(query.toLowerCase().split(/\s+/).filter(Boolean))] : [];
+}
+
+/** A chat's message text, whitespace collapsed: what the person typed and the text of the model's history (no tool traffic or reasoning). */
+export function conversationTexts(c: Pick<Conversation, "items" | "history">): string[] {
+  const out = new Set<string>();
+  const add = (t: unknown) => {
+    if (typeof t !== "string") return;
+    const s = t.replace(/\s+/g, " ").trim();
+    if (s) out.add(s);
+  };
+  for (const it of c.items ?? []) if (it.kind === "user") add(it.text);
+  for (const m of c.history ?? []) {
+    if (typeof m.content === "string") add(m.content);
+    else if (Array.isArray(m.content)) for (const b of m.content) if (b?.type === "text") add(b.text);
+  }
+  return [...out];
+}
+
+/** `text[start, end)` with an ellipsis on each side that was cut. */
+function fragment(text: string, start: number, end: number): string {
+  return `${start > 0 ? "…" : ""}${text.slice(start, end).trim()}${end < text.length ? "…" : ""}`;
+}
+
+/**
+ * A snippet of `texts` that contains every word of `words` (each must occur in some text): a first window of about
+ * `max` characters around the spot that shows the most words, then a short fragment for each word still missing.
+ */
+export function searchSnippet(texts: readonly string[], words: readonly string[], max = SEARCH_PREVIEW_CHARS): string {
+  const parts: string[] = [];
+  let left = [...new Set(words.map((w) => w.toLowerCase()).filter(Boolean))];
+  while (left.length) {
+    let best: { text: string; start: number; end: number; covered: string[] } | undefined;
+    for (const original of texts) {
+      const low = original.toLowerCase();
+      // Lower-casing can change a string's length (rare scripts): then the lower-case text is shown, so indexes line up.
+      const text = low.length === original.length ? original : low;
+      for (const w of left) {
+        const at = low.indexOf(w);
+        if (at < 0) continue;
+        const width = parts.length ? Math.min(max, w.length + 2 * EXTRA_FRAGMENT_CONTEXT) : max;
+        const lead = parts.length ? EXTRA_FRAGMENT_CONTEXT : Math.min(40, Math.max(0, Math.floor((max - w.length) / 2)));
+        let start = Math.max(0, at - lead);
+        const end = Math.min(low.length, Math.max(start + width, at + w.length));
+        if (end - start < width) start = Math.max(0, end - width);
+        const window = low.slice(start, end);
+        const covered = left.filter((x) => window.includes(x));
+        if (!best || covered.length > best.covered.length) best = { text, start, end, covered };
+      }
+    }
+    if (!best) break;
+    parts.push(fragment(best.text, best.start, best.end));
+    const covered = new Set(best.covered);
+    left = left.filter((w) => !covered.has(w));
+  }
+  return parts.join(" ");
+}
+
+/** The opening of a chat (its first message), for a hit whose title already holds every word. */
+function leadSnippet(texts: readonly string[], max = SEARCH_PREVIEW_CHARS): string {
+  const first = texts[0] ?? "";
+  return first.length <= max ? first : `${first.slice(0, max - 1).trimEnd()}…`;
+}
+
+function searchHit(s: ConversationSummary, texts: readonly string[], missing: readonly string[]): ConversationSearchHit {
+  return {
+    id: s.id,
+    title: s.title,
+    preview: missing.length ? searchSnippet(texts, missing) : leadSnippet(texts),
+    summary: s.bot ? ["Bot", s.botRole?.slice(0, 80)].filter(Boolean).join(" · ") : s.project ? `Project · ${s.project}` : "Agent conversation",
+    bot: !!s.bot,
+    updatedAt: s.updatedAt,
+  };
 }

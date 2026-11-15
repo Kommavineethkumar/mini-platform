@@ -2,12 +2,12 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.notes",
   "name": "Notes",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
   },
-  "description": "Quick plain-text notes for each workspace. Search, pin, and let the agent read and write them.",
+  "description": "Markdown notes for each workspace, with checklists, #tags and [[links]]. Search, pin, and let the agent read and write them.",
   "icon": "icon.svg",
   "category": "productivity",
   "entry": {
@@ -30,7 +30,7 @@
     {
       "id": "notes.create.v1",
       "title": "Create a note",
-      "description": "Adds a note. The first line becomes its title.",
+      "description": "Adds a note. The first line becomes its title. Give url, sourceTitle or app to keep where a capture came from as a citation under the note.",
       "input": {
         "type": "object",
         "properties": {
@@ -44,6 +44,18 @@
           "expectedWorkspace": {
             "type": "string",
             "description": "Reject the write if the active workspace has changed"
+          },
+          "url": {
+            "type": "string",
+            "description": "Where the captured text came from (http or https)"
+          },
+          "sourceTitle": {
+            "type": "string",
+            "description": "Title of the page or document it came from"
+          },
+          "app": {
+            "type": "string",
+            "description": "App the capture was sent from"
           }
         },
         "required": [
@@ -70,7 +82,7 @@
     {
       "id": "notes.list.v1",
       "title": "List notes",
-      "description": "Lists notes, pinned first, then most recently edited.",
+      "description": "Lists notes, pinned first, then most recently edited. Notes in Trash are left out.",
       "input": {
         "type": "object",
         "properties": {
@@ -105,7 +117,7 @@
     {
       "id": "notes.search.v1",
       "title": "Search notes",
-      "description": "Finds notes whose title or text contains every word of the query.",
+      "description": "Finds notes whose title or text contains every word of the query. Notes in Trash are left out.",
       "input": {
         "type": "object",
         "properties": {
@@ -181,12 +193,16 @@
     {
       "id": "notes.delete.v1",
       "title": "Delete a note",
-      "description": "Permanently deletes a note.",
+      "description": "Moves a note to Trash, where it can be restored. With permanent: true it is deleted for good, along with its earlier versions.",
       "input": {
         "type": "object",
         "properties": {
           "id": {
             "type": "string"
+          },
+          "permanent": {
+            "type": "boolean",
+            "description": "Delete for good instead of moving to Trash"
           },
           "expectedWorkspace": {
             "type": "string",
@@ -209,6 +225,73 @@
         ]
       },
       "sideEffect": "destructive",
+      "handler": "worker"
+    },
+    {
+      "id": "notes.restore.v1",
+      "title": "Restore a note from Trash",
+      "description": "Brings a note back from Trash with its text, pin and earlier versions as they were.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "Reject the write if the active workspace has changed"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "type": "object"
+          },
+          "restored": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "note"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "notes.trash.list.v1",
+      "title": "List notes in Trash",
+      "description": "Lists the notes in Trash, most recently deleted first.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "notes": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        },
+        "required": [
+          "notes"
+        ]
+      },
+      "sideEffect": "none",
       "handler": "worker"
     },
     {
@@ -499,7 +582,10 @@
       "title": "Save to Notes",
       "action": "notes.create.v1",
       "map": {
-        "text": "{$.title}\n{$.url}\n\n{$.excerpt}"
+        "text": "{$.title}\n{$.url}\n\n{$.excerpt}",
+        "url": "$.url",
+        "sourceTitle": "$.title",
+        "app": "$.app"
       }
     },
     {
@@ -507,7 +593,10 @@
       "title": "Save to Notes",
       "action": "notes.create.v1",
       "map": {
-        "text": "{$.title}\n\n{$.text}"
+        "text": "{$.title}\n\n{$.text}",
+        "url": "$.url",
+        "sourceTitle": "$.sourceTitle",
+        "app": "$.app"
       }
     },
     {
@@ -515,12 +604,18 @@
       "title": "New note",
       "action": "notes.create.v1",
       "map": {
-        "text": "{$.title}\n\n{$.text}"
+        "text": "{$.title}\n\n{$.text}",
+        "url": "$.url",
+        "sourceTitle": "$.sourceTitle",
+        "app": "$.app"
       }
     }
   ],
   "capabilities": [
-    { "id": "shell.views", "reason": "Hand action items to the Agent and open Team board" },
+    {
+      "id": "shell.views",
+      "reason": "Hand action items to the Agent and open Team board"
+    },
     {
       "id": "storage.kv",
       "reason": "Keep your notes on this device"

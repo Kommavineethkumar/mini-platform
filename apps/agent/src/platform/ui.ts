@@ -2,7 +2,7 @@
 import type { Mini } from "@mini/sdk";
 import { asSkillBody, asSkills } from "../core/skills";
 import type { AgentEvent, AgentPlatform, BudgetQuestion, CompleteRequest, InvokeResponse, Mode, ModelChunk, RunContext, WaitResult } from "../core/types";
-import { abortable, answerOf, askAndWait, asActions } from "./common";
+import { abortable, answerOf, askAndWait, asActions, asWaitStatus } from "./common";
 
 export interface UiPlatformOptions {
   mini: Mini;
@@ -14,6 +14,21 @@ export interface UiPlatformOptions {
 }
 
 const WAIT_SLICE_MS = 25_000;
+const RETRY_BACKOFF_MS = 1_500;
+
+/** Wait before the next poll after a failed one; a stop cuts it short. */
+function backOff(signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal?.aborted) return resolve();
+    const done = () => {
+      clearTimeout(t);
+      signal?.removeEventListener("abort", done);
+      resolve();
+    };
+    const t = setTimeout(done, RETRY_BACKOFF_MS);
+    signal?.addEventListener("abort", done, { once: true });
+  });
+}
 
 export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
   const { mini } = o;
@@ -72,19 +87,24 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
           signal: ctl.signal,
         });
         if (!r.ok) {
-          if (r.status === 404) return { status: "expired", note: "The request is gone." };
-          // Transient (host restarting, proxy): back off briefly and report still pending.
-          await new Promise((res) => setTimeout(res, 1500));
-          return { status: "pending" };
+          // The host answers 404 both for a request that does not exist and for one this caller may not see
+          // (`may_see_request`), so it proves neither denial nor expiry: someone may still approve it and the action run.
+          // Like any other failure (host restarting, proxy) it stays pending, backed off so the caller does not spin;
+          // only a body that says `denied` or `expired` settles it.
+          await backOff(signal);
+          return r.status === 404 ? { status: "pending", note: "Mini could not see this request on the host; it may still be approved." } : { status: "pending" };
         }
         const body = (await r.json()) as Record<string, unknown>;
         const req = (body.request && typeof body.request === "object" ? body.request : body) as Record<string, unknown>;
-        const status = String(req.status ?? "pending") as WaitResult["status"];
-        const result = (body.result ?? req.result) as InvokeResponse | undefined;
-        return { status, decision: typeof req.decision === "string" ? req.decision : undefined, answer: answerOf(req), result: result && typeof result === "object" && "status" in result ? result : undefined };
-      } catch (e) {
-        if (signal?.aborted) return { status: "pending" };
-        await new Promise((res) => setTimeout(res, 1500));
+        const status = asWaitStatus(req.status);
+        const raw = (body.result ?? req.result) as InvokeResponse | undefined;
+        const result = raw && typeof raw === "object" && "status" in raw ? raw : undefined;
+        // This view invokes with `waitMs: 0`: Mini's host answers `pending` at once and that invocation ends there (it is
+        // never resumed). An approval is only recorded on the request, used up by the next matching invoke, so an
+        // `allowed` answer without a result means the action has not run (`WaitResult.execution`).
+        return { status, decision: typeof req.decision === "string" ? req.decision : undefined, answer: answerOf(req), result, ...(status === "allowed" && !result ? { execution: "not_run" as const } : {}) };
+      } catch {
+        if (!signal?.aborted) await backOff(signal);
         return { status: "pending" };
       } finally {
         signal?.removeEventListener("abort", abort);

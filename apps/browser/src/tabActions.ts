@@ -4,7 +4,7 @@ import { closedEntry, popClosed, pushClosed, readClosed, type ClosedTab } from "
 import type { TabAction } from "./core/tabs";
 import { KV, type Tab } from "./core/types";
 import { INTERNAL_SCHEME, isInternal } from "./core/url";
-import { mini } from "./mini";
+import { mini, openBrowserView, viewInstance } from "./mini";
 import { closePage, navigate, restoreScrollOnLoad, scrollOf, sleepTab } from "./pages";
 import { dispatch, homeUrl, tabs, uid } from "./state";
 import { occlude } from "./shell";
@@ -95,17 +95,14 @@ export function useOcclusion(open: boolean, reason: string) {
   }, [open]);
 }
 
-/** Copy text; falls back to a hidden textarea when the Clipboard API is blocked in the sandbox. */
-export async function copyText(text: string): Promise<boolean> {
-  try { await navigator.clipboard.writeText(text); return true; } catch { /* fall through */ }
-  try {
-    const ta = document.createElement("textarea");
-    ta.value = text; ta.style.cssText = "position:fixed;opacity:0;left:-999px";
-    document.body.appendChild(ta); ta.select();
-    const ok = document.execCommand("copy");
-    ta.remove();
-    return ok;
-  } catch { return false; }
-}
+export { copyText } from "./clipboard";
 
-void mini;
+
+export async function splitTab(id: string) {
+  openBrowserView({ view: "main", slot: "pane", newInstance: true, params: { tabId: id, adoptFrom: viewInstance(), moveTab: true } });
+  const other = tabs.value.tabs.find((t) => t.id !== id && !t.snoozedUntil);
+  if (other) await activate(other.id);
+}
+export function windowTab(id: string) {
+  openBrowserView({ view: "main", slot: "window", newInstance: true, params: { tabId: id, adoptFrom: viewInstance(), moveTab: true } });
+}

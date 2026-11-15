@@ -2,7 +2,7 @@
 import { Button, Card, Empty, ErrorNote, Field, Icon, IconButton, PageHead, Segmented, Skeleton, Tabs, Toggle } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { type Mode, type Recipe, CATEGORIES, KEY, isHeartbeat, MODE_INFO, describeSchedule, deviceTzOffset, formatWhen } from "../core";
+import { type Mode, type Recipe, CATEGORIES, KEY, isHeartbeat, MODE_INFO, describeSchedule, deviceTzOffset, deviceZone, formatWhen, isZoned } from "../core";
 import { type RoutineRow, api, explain } from "./api";
 import { Detail } from "./Detail";
 import { Editor } from "./Editor";
@@ -69,7 +69,7 @@ export function App() {
   }, []);
 
   // The device's time zone is kept so routines made without one (by the agent, the CLI) still fire at local times.
-  useEffect(() => { void mini.kv.set(KEY.device, { tzOffsetMinutes: deviceTzOffset(), at: Date.now() }).catch(() => {}); }, []);
+  useEffect(() => { void mini.kv.set(KEY.device, { tzOffsetMinutes: deviceTzOffset(), ...(deviceZone() ? { timeZone: deviceZone() } : {}), at: Date.now() }).catch(() => {}); }, []);
   useEffect(() => { mini.ui.setTitle("Recipes", d.recipes ? `${plural(d.recipes.length, "recipe")} · ${plural(d.routines?.length ?? 0, "routine")}` : undefined); }, [d.recipes?.length, d.routines?.length]);
 
   const routinesByRecipe = useMemo(() => {
@@ -215,12 +215,13 @@ function Routines({ rows, error, recipes, open, setOpen, tz, refresh, onEdit, on
               <div class="main">
                 <div class="t">{r.label}</div>
                 <div class="s">
-                  <span><Icon name="clock" size={11} />{r.host?.describe ?? describeSchedule(r.schedule)}</span>
-                  <span>{r.enabled ? (r.host?.nextAt ? `Next ${formatWhen(r.host.nextAt, tz, Date.now())}` : "Not scheduled") : paused ? <span class="rc-err">Paused: {paused}</span> : "Paused"}</span>
+                  <span><Icon name="clock" size={11} />{isZoned(r.schedule) ? describeSchedule(r.schedule) : r.host?.describe ?? describeSchedule(r.schedule)}</span>
+                  <span>{r.enabled ? (r.host?.nextAt ? `Next ${formatWhen(r.host.nextAt, tz, Date.now(), r.schedule.timeZone)}` : "Not scheduled") : paused ? <span class="rc-err">Paused: {paused}</span> : "Paused"}</span>
                   {hb ? <span title={r.heartbeat?.prompt}><Icon name="agent" size={11} />{r.heartbeat?.chatTitle ?? r.heartbeat?.conversationId}: {clip(r.heartbeat?.prompt ?? "", 60)}</span>
                     : <span>{recipe ? recipe.title : <span class="rc-err">Recipe deleted</span>}</span>}
                   <span>{plural(r.host?.runs ?? r.history.length, "run")}</span>
                   {r.createdBy === "agent" && <span>Created by the agent</span>}
+                  {last?.note && <span>Last run: {last.note}</span>}
                 </div>
               </div>
               <StatusPill status={last?.status ?? r.host?.lastStatus} />
@@ -234,7 +235,7 @@ function Routines({ rows, error, recipes, open, setOpen, tz, refresh, onEdit, on
                   <div class="h" key={h.id}>
                     <span class="when">{formatWhen(h.at, tz, Date.now())}</span>
                     <StatusPill status={h.status} />
-                    <span class="sum">{h.summary}{h.via === "schedule" ? "" : " · run by hand"}</span>
+                    <span class="sum">{h.note && h.note !== h.summary ? `${h.note}. ` : ""}{h.summary}{h.via === "schedule" ? "" : " · run by hand"}</span>
                   </div>
                 ))}
               </div>

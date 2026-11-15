@@ -56,6 +56,28 @@
       "output": { "type": "object", "properties": { "cleared": { "type": "boolean" } } },
       "sideEffect": "local",
       "handler": "ui"
+    },
+    {
+      "id": "terminal.input.v1",
+      "title": "Type into a terminal session",
+      "description": "Types the given text or keystrokes into the named shell session exactly as if the person typed them. With appendNewline it also presses Enter, so the shell runs what was typed. Get the session id from terminal.sessions.v1. Works without the Terminal view being open.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "sessionId": { "type": "string", "minLength": 1, "maxLength": 200, "description": "Which shell session to type into (an id from terminal.sessions.v1)." },
+          "data": { "type": "string", "minLength": 1, "maxLength": 16384, "description": "The exact text or keystrokes sent to the session, for example a command such as \"npm test\"." },
+          "appendNewline": { "type": "boolean", "description": "Press Enter after the text so the shell runs it. Default false." }
+        },
+        "required": ["sessionId", "data"],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": { "ok": { "type": "boolean" }, "sessionId": { "type": "string" }, "bytes": { "type": "integer" } },
+        "required": ["ok", "sessionId", "bytes"]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
     }
   ],
   "topbar": {

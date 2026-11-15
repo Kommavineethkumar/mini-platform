@@ -3,16 +3,26 @@ import "@mini/kit";
 import "./ui/styles.css";
 import { registerAgentActions } from "./agent";
 import { MiniApiError } from "@mini/sdk";
-import { mini, ready, viewInstance } from "./mini";
+import { mini, onViewParams, ready, viewInstance } from "./mini";
+import { handleViewParams } from "./viewHandoff";
+import { quietToast } from "./live";
 import { boot } from "./state";
 import { ErrorNote } from "@mini/kit";
-import { Main } from "./ui/Main";
+import { Main, mainMounted } from "./ui/Main";
 import { loadEngines, loadRules } from "./engines/registry";
 import { KV } from "./core/types";
 import { loadOrgPolicy, startOrgPolicy } from "./orgPolicy";
 
 async function start() {
   const root = document.getElementById("app")!;
+  // The init params (handed over once the handshake is done) and every later hand-off. Subscribed before the handshake,
+  // so its hello tells the shell this app completes hand-offs: returning the promise is what says one is applied, and a
+  // pop-out gives a hand-off a document did not finish to its next document. They apply once the UI is up; a failure
+  // is shown and reported.
+  onViewParams(async (params, h) => {
+    await mainMounted;
+    return handleViewParams(params, { resume: h.resume, id: h.id, redelivered: h.redelivered }).catch((e) => { quietToast((e as Error).message); throw e; });
+  });
   try {
     await ready();
     await boot({ wipePrivate: !(await hasOtherMain()) });

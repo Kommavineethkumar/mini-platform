@@ -1,0 +1,110 @@
+// Find in Files (pure: the host calls are passed in). `files.search.v1` (the Files app) names the files that contain the
+// text but not the lines, so each candidate is then read here to find them. Without the Files app the workspace is
+// walked through host.fs instead, within the same kind of bounds. Open tabs are searched as they are in the editor,
+// unsaved edits included.
+
+export interface LineHit { /** 1-based. */ line: number; /** 1-based column of the first match. */ col: number; /** The line, trimmed and shortened around the match. */ text: string; /** Matches inside `text`, as [start, end). */ ranges: [number, number][] }
+export interface FileGroup { path: string; hits: LineHit[]; /** The file's name matches but no line does. */ nameOnly: boolean; /** The file has more matches than are listed. */ more: boolean }
+export interface SearchOptions { caseSensitive?: boolean }
+export interface SearchResult { groups: FileGroup[]; /** Matching lines listed. */ total: number; truncated: boolean; source: "files" | "scan" }
+
+export const MIN_QUERY = 2;
+export const MAX_HITS_PER_FILE = 50;
+export const MAX_HITS = 500;
+export const MAX_SCAN_FILE_BYTES = 512 * 1024;
+export const MAX_SCAN_FILES = 1500;
+export const MAX_SCAN_BYTES = 6 * 1024 * 1024;
+const SNIPPET = 180, LEAD = 40;
+
+/** The line shortened to fit a result row, with the match positions moved to fit. */
+export function snippet(lineText: string, starts: number[], len: number): { text: string; ranges: [number, number][] } {
+  const indent = lineText.length - lineText.trimStart().length;
+  let from = indent, lead = "";
+  if (starts[0]! - indent > LEAD && lineText.length - indent > SNIPPET) { from = starts[0]! - LEAD; lead = "…"; }
+  const to = Math.min(lineText.length, from + SNIPPET);
+  const text = lead + lineText.slice(from, to).trimEnd() + (to < lineText.length ? "…" : "");
+  const ranges: [number, number][] = [];
+  for (const s of starts) if (s >= from && s + len <= to) ranges.push([s - from + lead.length, s - from + lead.length + len]);
+  return { text, ranges };
+}
+
+/** The lines of `text` that contain `query` (a plain substring, not a pattern). */
+export function findInText(text: string, query: string, opts: SearchOptions = {}, max = MAX_HITS_PER_FILE): { hits: LineHit[]; more: boolean } {
+  const hits: LineHit[] = [];
+  if (!query) return { hits, more: false };
+  const needle = opts.caseSensitive ? query : query.toLowerCase();
+  const lines = text.split(/\r\n?|\n/);
+  for (let n = 0; n < lines.length; n++) {
+    const line = lines[n]!, hay = opts.caseSensitive ? line : line.toLowerCase();
+    const starts: number[] = [];
+    for (let at = hay.indexOf(needle); at >= 0; at = hay.indexOf(needle, at + needle.length)) starts.push(at);
+    if (!starts.length) continue;
+    if (hits.length >= max) return { hits, more: true };
+    hits.push({ line: n + 1, col: starts[0]! + 1, ...snippet(line, starts, needle.length) });
+  }
+  return { hits, more: false };
+}
+
+const nameMatches = (path: string, query: string): boolean => path.slice(path.lastIndexOf("/") + 1).toLowerCase().includes(query.toLowerCase());
+
+/** Matches grouped by file, files in path order, lines in file order. A file whose name matches is listed even without a matching line. */
+export function groupResults(files: { path: string; text: string | null }[], query: string, opts: SearchOptions = {}): { groups: FileGroup[]; total: number; truncated: boolean } {
+  const groups: FileGroup[] = [];
+  let total = 0, truncated = false;
+  const seen = new Set<string>();
+  for (const f of [...files].sort((x, y) => x.path.localeCompare(y.path))) {
+    if (seen.has(f.path)) continue;
+    seen.add(f.path);
+    const room = MAX_HITS - total;
+    const r = f.text === null || f.text.includes("\0") ? { hits: [], more: false } : findInText(f.text, query, opts, Math.min(MAX_HITS_PER_FILE, Math.max(0, room)));
+    if (r.more && room <= MAX_HITS_PER_FILE) truncated = true;
+    if (r.hits.length) { groups.push({ path: f.path, hits: r.hits, nameOnly: false, more: r.more }); total += r.hits.length; }
+    else if (!r.more && nameMatches(f.path, query)) groups.push({ path: f.path, hits: [], nameOnly: true, more: false });
+  }
+  return { groups, total, truncated };
+}
+
+export interface ResultTarget { path: string; line: number; column: number }
+/** One entry per row a person can move to with the arrow keys: each matching line, or the file itself for a name-only match. */
+export function flatten(groups: FileGroup[]): ResultTarget[] {
+  return groups.flatMap((g) => (g.nameOnly ? [{ path: g.path, line: 1, column: 1 }] : g.hits.map((h) => ({ path: g.path, line: h.line, column: h.col }))));
+}
+
+export interface SearchDeps {
+  /** Paths from `files.search.v1`, or null when the Files app is missing, not allowed, or failed. */
+  remote(query: string): Promise<{ paths: string[]; truncated: boolean } | null>;
+  /** Every workspace file with its size (the fallback). */
+  walk(): Promise<{ files: { path: string; size: number }[]; truncated: boolean }>;
+  read(path: string): Promise<string>;
+  /** Open tabs: path → current editor text. */
+  buffers: Map<string, string>;
+}
+
+export async function searchWorkspace(query: string, opts: SearchOptions, deps: SearchDeps, cancelled: () => boolean = () => false): Promise<SearchResult | null> {
+  const q = query.trim();
+  if (q.length < MIN_QUERY) return { groups: [], total: 0, truncated: false, source: "scan" };
+  let truncated = false, source: SearchResult["source"] = "files";
+  let paths: string[];
+  const remote = await deps.remote(q).catch(() => null);
+  if (remote) { paths = remote.paths; truncated = remote.truncated; }
+  else {
+    source = "scan";
+    const w = await deps.walk();
+    truncated = w.truncated;
+    const ok = w.files.filter((f) => f.size <= MAX_SCAN_FILE_BYTES);
+    if (ok.length > MAX_SCAN_FILES) truncated = true;
+    let bytes = 0;
+    paths = [];
+    for (const f of ok.slice(0, MAX_SCAN_FILES)) { if (bytes + f.size > MAX_SCAN_BYTES) { truncated = true; break; } bytes += f.size; paths.push(f.path); }
+  }
+  if (cancelled()) return null;
+  const todo = [...new Set([...paths, ...deps.buffers.keys()])];
+  const files: { path: string; text: string | null }[] = [];
+  for (let i = 0; i < todo.length; i += 8) {
+    const batch = await Promise.all(todo.slice(i, i + 8).map(async (path) => ({ path, text: deps.buffers.get(path) ?? await deps.read(path).catch(() => null) })));
+    if (cancelled()) return null;
+    files.push(...batch);
+  }
+  const g = groupResults(files, q, opts);
+  return { groups: g.groups, total: g.total, truncated: truncated || g.truncated, source };
+}

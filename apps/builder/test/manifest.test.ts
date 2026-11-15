@@ -10,8 +10,8 @@ describe("Builder's own manifest", () => {
   it("is Mini's own app: dev.mini.builder, publisher mini, category developer", () => {
     expect(manifest).toMatchObject({ schema: "mini.app/v1", id: "dev.mini.builder", name: "Builder", category: "developer", publisher: { id: "mini", name: "Mini" } });
   });
-  it("asks for storage and one workspace folder, and has no worker", () => {
-    expect(manifest.capabilities.map((c) => c.id)).toEqual(["storage.kv", "host.fs"]);
+  it("asks for storage, one workspace folder and other apps' actions (to reach Agent), and has no worker", () => {
+    expect(manifest.capabilities.map((c) => c.id)).toEqual(["storage.kv", "host.fs", "actions.invoke"]);
     expect(manifest.capabilities.every((c) => c.reason.length > 10)).toBe(true);
     expect(manifest.capabilities.every((c) => (CAPABILITY_IDS as readonly string[]).includes(c.id))).toBe(true);
     expect(manifest.capabilities[1]).toMatchObject({ roots: ["${workspace}"], mode: "rw" });

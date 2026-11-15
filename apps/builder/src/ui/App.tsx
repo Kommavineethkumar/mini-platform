@@ -10,6 +10,9 @@ import { CodeEditor } from "./CodeEditor";
 import { CopyButton } from "./CopyButton";
 import { PreviewPane } from "./PreviewPane";
 import { Problems } from "./Problems";
+import { ReadinessCard } from "./Readiness";
+import { DraftBar, type Ask } from "./DraftBar";
+import { readiness } from "../core/readiness";
 import { Ship, type FsApi, type FsState } from "./Ship";
 
 type Pane = "compose" | "code" | "preview" | "ship";
@@ -22,6 +25,8 @@ export interface Host {
   theme: () => "light" | "dark";
   onTheme: (f: (t: "light" | "dark") => void) => void;
   setTitle: (t: string, sub?: string) => void;
+  /** Ask Mini's agent (agent.ask.v1). Absent outside Mini; it rejects when Agent is not installed. */
+  ask?: Ask | null;
 }
 
 /** The studio. It is alive from the first frame: a blueprint is already open, the preview is running, and nothing waits on a permission. */
@@ -33,6 +38,7 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
   const [theme, setTheme] = useState<"light" | "dark">(host.theme());
   const [fsState, setFsState] = useState<FsState>("probing");
   const edited = useRef(false);
+  const currentDraft = useRef<Draft | null>(initial);
 
   useEffect(() => { host.onTheme(setTheme); host.fsState.then(setFsState); }, []);
   useEffect(() => { host.setTitle("Builder", draft.name || undefined); }, [draft.name]);
@@ -44,14 +50,24 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
     return () => clearTimeout(t);
   }, [draft]);
 
-  const update = useCallback((d: Draft) => { edited.current = true; setDraft(d); }, []);
+  const update = useCallback((d: Draft) => { currentDraft.current = d; edited.current = true; setDraft(d); }, []);
   const issues = useMemo(() => validateDraft(draft), [draft]);
+  const ready = useMemo(() => readiness(draft), [draft]);
   const onFix = (f: Fix) => update(applyFix(draft, f));
+  // A drafted project opens as its blueprint's draft. What was open is saved first, under its own blueprint.
+  const applyDrafted = async (next: Draft, base: Draft): Promise<boolean> => {
+    if (currentDraft.current !== base) return false;
+    if (next.blueprint !== base.blueprint) await host.store.save(base);
+    if (currentDraft.current !== base) return false;
+    update(next);
+    setFile(next.surfaces.includes("main") ? "view" : "worker");
+    return true;
+  };
   const pick = async (id: string) => {
     if (id === draft.blueprint) return;
+    currentDraft.current = null;
     await host.store.save(draft);
-    edited.current = true;
-    setDraft(await host.store.load(id));
+    update(await host.store.load(id));
     setFile("view");
   };
   const b = blueprint(draft.blueprint);
@@ -68,6 +84,7 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
           ]} />
         </nav>
       </header>
+      <DraftBar draft={draft} ask={host.ask ?? null} onApply={applyDrafted} />
       {!host.store.durable && <p class="strip" role="status">Drafts are kept for this session only: storage is not available here.</p>}
 
       <div class="cols">
@@ -107,6 +124,7 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
         <div class="col right" data-pane="preview" data-active={pane === "preview" || pane === "ship"}>
           <div class="panel" data-sub="preview" data-on={pane === "preview"}><PreviewPane draft={draft} theme={theme} onTheme={setTheme} /></div>
           <div class="panel" data-sub="ship" data-on={pane === "ship"}>
+            <ReadinessCard result={ready} onFix={onFix} />
             <Problems issues={issues} onFix={onFix} />
             <Ship draft={draft} issues={issues} fs={host.fs} fsState={fsState} />
           </div>

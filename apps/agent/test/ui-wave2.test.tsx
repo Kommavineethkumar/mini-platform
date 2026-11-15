@@ -883,6 +883,7 @@ describe("7a · A bot message a failed run already admitted", () => {
     expect(btn("Not sent: restore to composer")!.disabled).toBe(false);
     await act(async () => { btn("Not sent: restore to composer")!.click(); });
     await settle(5);
+    await settle(20); // the composer reads the chat's saved draft before it puts the hand-off's words after it
     expect(c.state.error).toBeUndefined();
     // The composer took it (and consumed the prefill); nothing was sent.
     expect(document.querySelector<HTMLTextAreaElement>("#ag-input")!.value).toBe("Archive the board");
@@ -1005,6 +1006,7 @@ describe("7b · Bots made elsewhere (Portal, Recipes, other apps) keep what they
     // The journal entry: its images without their data, the rest as sent.
     expect(JSON.stringify(journal).length).toBeLessThan(700_000);
     expect(journal).toMatchObject([{ text: "Compare these", attachments: [{ kind: "image", label: "a.png" }, { kind: "image", label: "b.png" }, { kind: "page", label: "Docs", text: "Spec" }] }]);
+    expect(journal[0]!.interactionMode).toBe(c.state.interactionMode);
     expect(journal[0]!.attachments!.every((a) => a.data === undefined)).toBe(true);
     // The run got both images.
     const conv = data.get("conv:conv_bot") as Conversation;
@@ -1150,6 +1152,7 @@ describe("the hero card of a new chat", () => {
       emit("command", { name: "view.params", args: { params: { prefill: "Why did this fail?", attachments: [handed], source: "terminal" } } });
       await new Promise((r) => setTimeout(r, 10));
     });
+    await settle(20); // the composer reads the chat's saved draft before it puts the hand-off's words after it
     const input = () => root.querySelector<HTMLTextAreaElement>("#ag-input")!;
     expect(input().value).toBe("Why did this fail?");
     expect(c.state.attachments).toMatchObject([handed]);
@@ -1183,6 +1186,7 @@ describe("the hero card of a new chat", () => {
       emit("command", { name: "view.params", args: { params: { prefill: words, source: "terminal" } } });
       await new Promise((r) => setTimeout(r, 10));
     });
+    await settle(20); // the composer reads the chat's saved draft before it puts the hand-off's words after it
     const input = () => root.querySelector<HTMLTextAreaElement>("#ag-input")!;
     expect(input().value).toBe(words);
     await act(async () => { btn("/workspace-brief")!.click(); });

@@ -6,7 +6,7 @@
 // roles keep alternating. Thinking blocks go with the part that is summarised.
 import { addUsage } from "./stream";
 import { PRUNED_IMAGE } from "./vision";
-import type { AgentPlatform, ContentBlock, Conversation, ModelMessage, ToolSpec, Usage } from "./types";
+import type { AgentHooks, AgentPlatform, ContentBlock, ContextBreakdown, ContextUse, Conversation, ModelMessage, ToolSpec, Usage } from "./types";
 
 export const AUTO_COMPACT_AT = 0.75;
 export const AUTO_SHRINK_AT = 0.6;
@@ -64,6 +64,56 @@ export const shouldCompact = (used: number, window: number | undefined) => !!win
 export function contextUsed(estimate: number, last?: Usage): number {
   const reported = last ? last.inputTokens + last.outputTokens : 0;
   return Math.max(estimate, reported);
+}
+
+const charsToTokens = (chars: number) => Math.ceil(chars / CHARS_PER_TOKEN);
+
+/** The parts of a request that are not the message history, as text, for `contextBreakdown`. */
+export interface BreakdownParts {
+  /** The whole system prompt (memory and pinned context included when they are part of it). */
+  system?: string;
+  tools?: ToolSpec[];
+  /** The memory text inside the system prompt or the messages. */
+  memory?: string;
+  /** The pinned-context text inside the system prompt. */
+  pinned?: string;
+  history?: ModelMessage[];
+}
+
+/**
+ * Where the context's tokens go: the system prompt (without memory and pinned context, which are counted on their own),
+ * tool specs, memory, pinned context, the conversation, and tool results within it.
+ */
+export function contextBreakdown(parts: BreakdownParts): ContextBreakdown {
+  const memory = charsToTokens(parts.memory?.length ?? 0);
+  const pinned = charsToTokens(parts.pinned?.length ?? 0);
+  const system = Math.max(0, charsToTokens(parts.system?.length ?? 0) - memory - pinned);
+  let toolChars = 0;
+  for (const t of parts.tools ?? []) toolChars += t.name.length + t.description.length + JSON.stringify(t.inputSchema ?? {}).length;
+  let historyChars = 0;
+  let resultChars = 0;
+  for (const m of parts.history ?? []) {
+    if (typeof m.content === "string") {
+      historyChars += m.content.length;
+      continue;
+    }
+    for (const b of m.content) {
+      if (b.type === "tool_result") resultChars += blockChars(b);
+      else historyChars += blockChars(b);
+    }
+  }
+  return { system, tools: charsToTokens(toolChars), memory, pinned, history: charsToTokens(historyChars), toolResults: charsToTokens(resultChars) };
+}
+
+/** The meter's reading: `used` tokens of `window`, with where they go when the parts are known. */
+export function contextUse(used: number, o: { window?: number; at: number; estimated?: boolean; parts?: BreakdownParts }): ContextUse {
+  return {
+    used,
+    window: o.window,
+    ...(o.estimated ? { estimated: true } : {}),
+    at: o.at,
+    ...(o.parts ? { breakdown: contextBreakdown(o.parts) } : {}),
+  };
 }
 
 const blocksOf = (m: ModelMessage): ContentBlock[] => (typeof m.content === "string" ? [{ type: "text", text: m.content }] : m.content);
@@ -148,6 +198,13 @@ export interface CompactOptions {
   /** Extra emphasis from `/compact <focus>`. */
   focus?: string;
   auto?: boolean;
+  /** Why it compacts, for the `beforeCompact` hook (default: `threshold` when `auto`, else `manual`). */
+  reason?: "manual" | "threshold" | "overflow";
+  hooks?: Pick<AgentHooks, "beforeCompact">;
+  /** Files the current work touched: named in the summary request so they survive it. */
+  files?: string[];
+  /** The non-history parts of the request, for the meter's breakdown after compacting. */
+  parts?: Omit<BreakdownParts, "history">;
   signal?: AbortSignal;
   now: number;
   newId: (prefix: string) => string;
@@ -162,15 +219,43 @@ export interface CompactResult {
   tokens: number;
 }
 
+/**
+ * What the summary must carry over whatever else it drops: the open checklist items, the plan being worked from and the
+ * files the work touched. Empty when there is nothing of the kind.
+ */
+export function preservationHint(conv: Pick<Conversation, "todo" | "activePlan">, files: readonly string[] = []): string {
+  const lines: string[] = [];
+  const open = (conv.todo ?? []).filter((t) => t.status !== "done");
+  if (open.length) {
+    lines.push(
+      "Open checklist items:",
+      ...open.slice(0, 20).map((t) => {
+        const mark = t.status === "in_progress" ? "~" : t.status === "blocked" ? "!" : " ";
+        const blocked = t.status === "blocked" ? ` (blocked${t.blockedReason ? `: ${clip(t.blockedReason, 200)}` : ""})` : "";
+        return `- [${mark}] ${t.id ? `(${t.id}) ` : ""}${clip(t.text, 200)}${blocked}${t.note ? ` — note: ${clip(t.note, 200)}` : ""}`;
+      }),
+    );
+  }
+  const plan = conv.activePlan;
+  if (plan && plan.status !== "completed") {
+    lines.push(`Active plan (${plan.status}): ${clip(plan.title, 200)}`, ...plan.steps.slice(0, 30).map((st, i) => `${i + 1}. [${st.status}] ${clip(st.text, 200)}${st.files?.length ? ` (${st.files.slice(0, 5).join(", ")})` : ""}`));
+  }
+  const touched = [...new Set(files.filter((f) => typeof f === "string" && f.trim()))].slice(0, 30);
+  if (touched.length) lines.push("Files touched:", ...touched.map((f) => `- ${clip(f, 200)}`));
+  if (!lines.length) return "";
+  return `Keep this state in the summary, exactly and completely:\n${lines.join("\n").replace(/<\/?(?:preserve|transcript)>/gi, "")}`;
+}
+
 /** Ask the model for a summary of `messages`. Throws when the call fails; returns "" when it says nothing. */
-async function summarize(p: AgentPlatform, messages: ModelMessage[], o: CompactOptions): Promise<{ text: string; usage: Usage }> {
+async function summarize(p: AgentPlatform, messages: ModelMessage[], o: CompactOptions, preserve = ""): Promise<{ text: string; usage: Usage }> {
   const budgetChars = Math.min(Math.floor((o.window ?? 128_000) * 0.6 * CHARS_PER_TOKEN), 400_000);
   const focus = o.focus ? `\n\nThe person asked you to concentrate on: ${o.focus.replace(/\s+/g, " ").slice(0, 300)}` : "";
+  const keep = preserve ? `\n\n<preserve>\n${preserve}\n</preserve>` : "";
   const req = {
     provider: o.provider,
     model: o.model,
     system: SUMMARY_SYSTEM,
-    messages: [{ role: "user" as const, content: `<transcript>\n${transcript(messages, budgetChars)}\n</transcript>\n\nWrite the summary now.${focus}` }],
+    messages: [{ role: "user" as const, content: `<transcript>\n${transcript(messages, budgetChars)}\n</transcript>${keep}\n\nWrite the summary now.${focus}` }],
     maxTokens: SUMMARY_MAX_TOKENS,
     stream: true as const,
   };
@@ -200,7 +285,14 @@ export function summaryMessage(summary: string): string {
  * Mutates `conv.history`, `conv.items`, `conv.compactions` and `conv.context`; the caller saves. Returns
  * `undefined` when nothing could be done. A failing summary call leaves the history as it was apart from shrinking.
  */
-export async function compactConversation(p: AgentPlatform, conv: Conversation, o: CompactOptions): Promise<CompactResult | undefined> {
+export async function compactConversation(p: AgentPlatform, conv: Conversation, opts: CompactOptions): Promise<CompactResult | undefined> {
+  let o = opts;
+  if (o.hooks?.beforeCompact) {
+    // A hook may skip the compaction or add to its focus; it never sees or changes the history itself.
+    const h = await o.hooks.beforeCompact({ conversation: conv, reason: o.reason ?? (o.auto ? "threshold" : "manual") });
+    if (h?.skip) return undefined;
+    if (h?.focus?.trim()) o = { ...o, focus: [o.focus?.trim(), h.focus.trim()].filter(Boolean).join("; ") };
+  }
   const cut = cutIndex(conv.history);
   let summary = "";
   let usage: Usage = { inputTokens: 0, outputTokens: 0 };
@@ -208,7 +300,7 @@ export async function compactConversation(p: AgentPlatform, conv: Conversation, 
   let failure: unknown;
   if (cut !== undefined) {
     try {
-      const r = await summarize(p, conv.history.slice(0, cut), o);
+      const r = await summarize(p, conv.history.slice(0, cut), o, preservationHint(conv, o.files));
       summary = r.text;
       usage = r.usage;
     } catch (e) {
@@ -234,6 +326,6 @@ export async function compactConversation(p: AgentPlatform, conv: Conversation, 
     return undefined;
   }
   const tokens = estimateTokens(conv.history) + (o.overhead ?? 0);
-  conv.context = { used: tokens, window: o.window, estimated: true, at: o.now };
+  conv.context = contextUse(tokens, { window: o.window, estimated: true, at: o.now, parts: { ...o.parts, history: conv.history } });
   return { summarized: replaced > 0, replaced, shrunk, usage, tokens };
 }

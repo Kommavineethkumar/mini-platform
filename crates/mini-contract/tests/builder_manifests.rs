@@ -34,7 +34,7 @@ fn builders_own_manifest_parses_and_validates() {
 fn every_manifest_builder_can_generate_is_valid_and_belongs_to_the_person() {
     let golden = read("apps/builder/test/fixtures/manifests.golden.json");
     let cases = golden.as_object().unwrap();
-    assert_eq!(cases.len(), 12, "four blueprints x default / all-surfaces / no-view");
+    assert_eq!(cases.len(), 18, "six blueprints x default / all-surfaces / no-view");
     for (name, raw) in cases {
         let m: Manifest = serde_json::from_value(raw.clone()).unwrap_or_else(|e| panic!("{name}: {e}"));
         m.validate().unwrap_or_else(|e| panic!("{name}: {}", e.message));

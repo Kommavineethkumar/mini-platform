@@ -4,10 +4,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Icon, Kbd, Pill, Segmented, Tile, formatShortcut, useFocusScope, textPx } from "@mini/kit";
 import type { ActionInfo } from "@mini/types";
-import { recordAction } from "../state/usage";
+import { loadUsage, recordAction, usageInfo } from "../state/usage";
 import { api, explain } from "../api/client";
 import { framesOf, post } from "./bridge";
-import { KIND_TITLE, groupByKind, rankItems, type PaletteItem, type Scope } from "../state/rank";
+import { KIND_TITLE, groupByKind, rankItems, recentItems, usageCounts, type PaletteItem, type Scope } from "../state/rank";
 import { coerceInput, initialValues, isReady, schemaToFields, type Field, type FormValues } from "../state/schema";
 import { getPages } from "../state/pages";
 import { agentApp, appById, catalogVersion, launchable, navigate, openView, paletteOpen, paletteSeed, refreshRequests, reviewRequestId, toast, apps } from "../state/store";
@@ -16,7 +16,7 @@ import { occlude } from "../state/occlusion";
 import { PALETTE_COMMANDS, runCommand } from "./commands";
 import { calculate, type CalcResult } from "../state/calc";
 import { matchQuicklinks, parseQuicklinks, QUICKLINKS_KEY, type Quicklink, type QuicklinkMatch } from "../state/quicklinks";
-import { CROSS_MIN_CHARS, crossSearch, matches, type CrossHit, type CrossKind } from "../state/crossSearch";
+import { CROSS_MIN_CHARS, botTriggerInput, crossSearch, hitTarget, matches, type CrossHit, type CrossKind } from "../state/crossSearch";
 import { openUrl } from "../state/openUrl";
 import { readSetting } from "../state/store";
 import { entries as sidebarEntries } from "../state/sidebar";
@@ -33,14 +33,19 @@ const SETTINGS_SECTIONS: [string, string, string[]][] = [
   ["accounts", "Accounts and organisations", ["portal", "join", "organisation", "sign in", "org"]],
   ["developer", "Developer", ["dev", "link", "publish", "logs"]],
 ];
-const CROSS_ICON: Record<CrossKind, string> = { tab: "globe", bookmark: "bookmark", history: "history", chat: "agent" };
+const CROSS_ICON: Record<CrossKind, string> = { tab: "globe", bookmark: "bookmark", history: "history", chat: "agent", note: "note", file: "file", task: "kanban", recipe: "wand", bot: "cpu" };
+/** Kinds whose app did the searching (body text, file contents): its answer for the current query is shown as it is. */
+const APP_SEARCHED: ReadonlySet<CrossKind> = new Set<CrossKind>(["note", "file", "task"]);
+const CALC_ICON: Record<CalcResult["kind"], string> = { math: "plus", unit: "move", base: "code", tz: "clock", date: "cal" };
+const OPEN_KINDS: ReadonlySet<string> = new Set(["quicklink", "tab", "bookmark", "history", "chat", "note", "file", "task", "recipe", "bot"]);
+const NOTE_CREATE = "notes.create.v1", TASK_CREATE = "teamboard.task.create.v1", RECIPE_RUN = "recipes.run.v1", BOT_TRIGGER = "agent.bot.trigger.v1";
 /** A DOM id for a result (ids may hold URLs). */
 export const optionId = (id: string) => `pal-${id.replace(/[^\w:.-]/g, "_")}`;
 
 /** Rows that lead the list: the calculation, then matching quicklinks. */
 export function topItems(calc: CalcResult | null, links: readonly QuicklinkMatch[]): PaletteItem[] {
   const out: PaletteItem[] = [];
-  if (calc) out.push({ id: "calc", kind: "calc", title: calc.display, sub: calc.kind === "unit" ? calc.detail : `${calc.detail} =`, icon: calc.kind === "unit" ? "move" : "plus", data: calc });
+  if (calc) out.push({ id: "calc", kind: "calc", title: calc.display, sub: calc.kind === "math" ? `${calc.detail} =` : calc.detail, icon: CALC_ICON[calc.kind], data: calc });
   links.forEach((m, i) => out.push({
     id: `quicklink:${i}`, kind: "quicklink",
     title: m.needsQuery && m.query ? `${m.link.title}: ${m.query}` : m.link.title,
@@ -51,6 +56,19 @@ export function topItems(calc: CalcResult | null, links: readonly QuicklinkMatch
 }
 
 export const crossItems = (hits: readonly CrossHit[]): PaletteItem[] => hits.map((h) => ({ id: h.id, kind: h.kind, title: h.title, sub: h.sub, icon: CROSS_ICON[h.kind], data: h }));
+
+/** Rows that do something with the typed text: save it as a note, add it to the board. Only for apps that are installed. */
+export function verbItems(text: string, actions: readonly ActionInfo[]): PaletteItem[] {
+  const t = text.trim();
+  if (!t) return [];
+  const short = t.length > 40 ? `${t.slice(0, 40)}…` : t;
+  const out: PaletteItem[] = [];
+  const note = actions.find((a) => a.id === NOTE_CREATE);
+  if (note) out.push({ id: "verb:note", kind: "verb", title: `Save as a note: "${short}"`, sub: note.id, icon: "note", data: { action: note, input: { text: t } } });
+  const task = actions.find((a) => a.id === TASK_CREATE);
+  if (task) out.push({ id: "verb:task", kind: "verb", title: `Add a board task: "${short}"`, sub: task.id, icon: "kanban", data: { action: task, input: { title: t.slice(0, 200) } } });
+  return out;
+}
 
 async function copyText(text: string) {
   try { await navigator.clipboard.writeText(text); toast(`Copied ${text}`, { icon: "copy" }); }
@@ -159,12 +177,15 @@ export function Palette() {
   const [links, setLinks] = useState<Quicklink[]>([]);
   useEffect(() => { api.coreSettings().then((cs) => setLinks(parseQuicklinks(readSetting<unknown>(cs as Record<string, unknown>, QUICKLINKS_KEY, [])))).catch(() => {}); }, []);
   // Other apps' things (P6), a moment after typing stops. Older answers stay until the new one lands, filtered to the query.
-  const [cross, setCross] = useState<CrossHit[]>([]);
+  const [cross, setCross] = useState<{ q: string; hits: CrossHit[] }>({ q: "", hits: [] });
+  // What this person uses often rises among similar matches (counts kept on this device).
+  useEffect(() => { void loadUsage(); }, []);
+  const usage = useMemo(() => usageCounts(usageInfo.value), [usageInfo.value]);
   useEffect(() => {
     const query = q.trim();
-    if (scope !== "all" || query.length < CROSS_MIN_CHARS || !actions.length) { setCross([]); return; }
+    if (scope !== "all" || query.length < CROSS_MIN_CHARS || !actions.length) { setCross({ q: "", hits: [] }); return; }
     let live = true;
-    const t = setTimeout(() => { void crossSearch(query, actions, api.invoke).then((hits) => { if (live) setCross(hits); }); }, 180);
+    const t = setTimeout(() => { void crossSearch(query, actions, api.invoke).then((hits) => { if (live) setCross({ q: query, hits }); }); }, 180);
     return () => { live = false; clearTimeout(t); };
   }, [q, scope, actions]);
 
@@ -178,11 +199,15 @@ export function Palette() {
   const linkHits = useMemo(() => (scope === "all" ? matchQuicklinks(links, q) : []), [links, q, scope]);
   const ranked = useMemo(() => {
     const query = q.trim();
-    const shownCross = scope === "all" && query.length >= CROSS_MIN_CHARS ? cross.filter((h) => matches(query, h.title, h.url, h.sub)) : [];
-    const r = [...topItems(calc, linkHits), ...rankItems(all, q, scope), ...crossItems(shownCross)];
+    const shownCross = scope === "all" && query.length >= CROSS_MIN_CHARS ? cross.hits.filter((h) => (APP_SEARCHED.has(h.kind) && cross.q === query) || matches(query, h.title, h.url, h.sub, h.hay)) : [];
+    // Nothing typed yet: the most used items come first inside their groups.
+    let pool = all;
+    if (!query) { const recent = recentItems(all, usage, all.length); const seen = new Set(recent.map((i) => i.id)); pool = [...recent, ...all.filter((i) => !seen.has(i.id))]; }
+    const r = [...topItems(calc, linkHits), ...rankItems(pool, q, scope, 6, usage), ...crossItems(shownCross)];
+    if (scope === "all") r.push(...verbItems(query, actions));
     if (q.trim() && agent && scope === "all") r.push({ id: "agent:ask", kind: "agent", title: `Ask the agent: "${q.length > 40 ? q.slice(0, 40) + "…" : q}"`, sub: "agent.session.create.v1", icon: "agent", data: { text: q } });
     return r;
-  }, [all, q, scope, agent, calc, linkHits, cross]);
+  }, [all, q, scope, agent, calc, linkHits, cross, usage, actions]);
   const groups = useMemo(() => groupByKind(ranked), [ranked]);
   const flat = groups.flatMap((g) => g.items);
   const cur = flat[Math.min(sel, flat.length - 1)];
@@ -191,6 +216,15 @@ export function Palette() {
   useEffect(() => { setValues(initialValues(fields)); setErrors({}); }, [cur?.id]);
   useEffect(() => { setSel(0); }, [q, scope]);
   useEffect(() => { if (cur) document.getElementById(optionId(cur.id))?.scrollIntoView?.({ block: "nearest" }); }, [cur?.id]);
+
+  const installed = (id: string) => appById.value.get(id)?.enabled === true;
+  /** Run a hit's own action (a recipe, a bot) from its detail panel: the person pressed the button, so it is theirs. */
+  const runHit = (actionId: string, input: (a: ActionInfo) => Record<string, unknown>) => {
+    const a = actions.find((x) => x.id === actionId);
+    if (!a) return;
+    close(); void runAction(a, input(a));
+  };
+  const has = (actionId: string) => actions.some((a) => a.id === actionId);
 
   const run = (item: PaletteItem | undefined, opts: { fromList?: boolean } = {}) => {
     if (!item) return;
@@ -224,7 +258,12 @@ export function Palette() {
         return;
       }
       case "bookmark": case "history": { const h = item.data as CrossHit; close(); if (h.url) openUrl(h.url, h.appId); return; }
-      case "chat": { const h = item.data as CrossHit; close(); openView({ appId: h.appId, params: { conversationId: h.ref } }); return; }
+      case "chat": case "note": case "file": case "task": case "recipe": case "bot": {
+        const h = item.data as CrossHit;
+        const t = hitTarget(h, installed);
+        close(); if (t) openView({ appId: t.appId, params: t.params }); return;
+      }
+      case "verb": { const d = item.data as { action: ActionInfo; input: Record<string, unknown> }; close(); void runAction(d.action, d.input); return; }
     }
   };
 
@@ -280,6 +319,36 @@ export function Palette() {
       {cur.kind === "quicklink" && <div class="muted" style={{ fontSize: textPx(12.5) }}>{(cur.data as QuicklinkMatch).needsQuery && !(cur.data as QuicklinkMatch).query ? "Type a search after the name, then press Return." : "Opens this link in the Browser. Edit quicklinks in Settings › General."}</div>}
       {(cur.kind === "tab" || cur.kind === "bookmark" || cur.kind === "history") && <div class="muted mono" style={{ fontSize: textPx(11.5), wordBreak: "break-all" }}>{(cur.data as CrossHit).url}</div>}
       {cur.kind === "chat" && <div class="muted" style={{ fontSize: textPx(12.5) }}>Opens this conversation in the agent.</div>}
+      {cur.kind === "note" && <div class="muted" style={{ fontSize: textPx(12.5) }}>Opens this note in Notes.</div>}
+      {cur.kind === "file" && (() => {
+        const h = cur.data as CrossHit;
+        return (
+          <>
+            <div class="muted mono" style={{ fontSize: textPx(11.5), wordBreak: "break-all" }}>{h.ref}{h.line ? `:${h.line}` : ""}</div>
+            <div class="muted" style={{ fontSize: textPx(12.5) }}>{hitTarget(h, installed)?.appId === h.appId ? "Shows this file in Files." : "Opens this file in the Editor."}</div>
+          </>
+        );
+      })()}
+      {cur.kind === "task" && <div class="muted" style={{ fontSize: textPx(12.5) }}>Opens this task on the board.</div>}
+      {cur.kind === "recipe" && (() => {
+        const h = cur.data as CrossHit;
+        return (
+          <>
+            <div class="muted" style={{ fontSize: textPx(12.5) }}>Opens this recipe. Running it starts its steps now.</div>
+            {has(RECIPE_RUN) && <div><Button size="sm" icon="play" onClick={() => runHit(RECIPE_RUN, () => ({ id: h.ref }))}>Run recipe</Button></div>}
+          </>
+        );
+      })()}
+      {cur.kind === "bot" && (() => {
+        const h = cur.data as CrossHit;
+        return (
+          <>
+            <div class="muted" style={{ fontSize: textPx(12.5) }}>{h.blocked ? "This bot cannot run now. Open it to see why." : "Opens this bot in the agent. Run now starts it once."}</div>
+            {has(BOT_TRIGGER) && !h.blocked && <div><Button size="sm" icon="play" onClick={() => runHit(BOT_TRIGGER, (a) => botTriggerInput(a, h.ref ?? ""))}>Run now</Button></div>}
+          </>
+        );
+      })()}
+      {cur.kind === "verb" && <div class="muted" style={{ fontSize: textPx(12.5) }}>Runs as you, with the text you typed.</div>}
     </div>
   );
 
@@ -317,7 +386,7 @@ export function Palette() {
           {detail}
         </div>
         <div class="pal-foot" id="pal-hints">
-          <span><Kbd>↑↓</Kbd> move</span><span><Kbd>↵</Kbd> {cur?.kind === "calc" ? "copy" : cur?.kind === "quicklink" || cur?.kind === "tab" || cur?.kind === "bookmark" || cur?.kind === "history" || cur?.kind === "chat" ? "open" : "run"}</span><span><Kbd>⇥</Kbd> edit fields</span>
+          <span><Kbd>↑↓</Kbd> move</span><span><Kbd>↵</Kbd> {cur?.kind === "calc" ? "copy" : cur && OPEN_KINDS.has(cur.kind) ? "open" : "run"}</span><span><Kbd>⇥</Kbd> edit fields</span>
           {agent && <span><Kbd>{formatShortcut("Mod+Enter")}</Kbd> ask the agent instead</span>}
           <span style={{ flex: 1 }} /><span><Kbd>esc</Kbd> close</span>
         </div>

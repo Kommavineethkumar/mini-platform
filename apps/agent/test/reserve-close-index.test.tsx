@@ -161,12 +161,12 @@ describe("a chat saved with the message but not listed: the message is in the ch
     const id = [...h.data.keys()].find((k) => k.startsWith("conv:"))!.slice("conv:".length);
     const conv = await new AgentStore(h.mini.kv as never).getConversation(id);
     expect(conv!.items.filter((i) => i.kind === "user").map((u) => (u as { text: string }).text)).toEqual(["Draft the migration plan"]);
-    // Its run never started, but the message is never offered back as unsent (that would invite sending it twice).
-    expect(h.modelCalls()).toBe(0);
+    // The save stands whether or not the list followed (a failed list entry is only marked for repair), so the run goes on
+    // and the message is never offered back as unsent (that would invite sending it twice).
+    expect(h.modelCalls()).toBe(1);
     expect(c.state.failedSend).toBeUndefined();
-    expect(c.session.snapshot.error).toMatch(/saved in the chat/);
+    expect(c.session.snapshot.error).toBeUndefined();
     const kept = stored(h.data).filter((r) => r.text === "Draft the migration plan");
-    expect(kept.map((r) => [r.kind, r.fromConv])).toEqual([["sending", id]]);
     expect(kept.some((r) => r.kind === "failed" || r.kind === "draft")).toBe(false);
     expect(h.data.get(K.convIndex)).toBeUndefined();
     await c.dispose();
@@ -177,25 +177,27 @@ describe("a chat saved with the message but not listed: the message is in the ch
     await tick(10);
     expect(c2.state.convs.map((x) => x.id)).toEqual([id]);
     expect((h.data.get(K.convIndex) as { id: string }[]).map((x) => x.id)).toEqual([id]);
-    // Offered as possibly sent, under its chat, needing the person's word: never as a plain unsent message.
-    expect(c2.state.recovered.map((r) => [r.kind, r.fromConv])).toEqual([["sending", id]]);
-    expect(h.modelCalls()).toBe(0);
+    // Nothing is offered back as unsent: the chat holds the message, and nothing was sent a second time.
+    expect(c2.state.recovered.filter((r) => r.text === "Draft the migration plan")).toEqual([]);
+    expect(h.modelCalls()).toBe(1);
   });
 
   it("the same store lists the chat again on its next read once the list can be written", async () => {
     const h = host();
     let broken = true;
     h.hooks.fail = (arg) => broken && arg.key === K.convIndex;
+    const indexErrors: string[] = [];
     const store = new AgentStore({
       get: h.mini.kv.get, set: h.mini.kv.set, delete: h.mini.kv.delete,
       compareExchange: async (key: string, expected: unknown, replacement: unknown) => (await h.mini.cap("storage.kv", "compareExchange", {
         key, expected: { present: expected !== undefined, value: expected }, replacement: { present: replacement !== undefined, value: replacement },
       }) as { swapped: boolean }).swapped,
-    } as never);
+    } as never, { onIndexError: (id) => indexErrors.push(id) });
     const conv = { id: "c1", title: "T", items: [], history: [], createdAt: 1, updatedAt: 1 } as never;
-    const err = await store.saveConversation(conv).catch((e: unknown) => e);
-    expect((err as Error).name).toBe("ConversationIndexError");
-    expect((err as { committed: { id: string } }).committed.id).toBe("c1");
+    // The record lands and stands as saved; the failed list entry is reported and left marked for the next list read.
+    const saved = await store.saveConversation(conv);
+    expect((saved as { id: string }).id).toBe("c1");
+    expect(indexErrors).toEqual(["c1"]);
     expect(h.data.get(K.conv("c1"))).toBeTruthy();
     broken = false;
     expect((await store.listConversations()).map((x) => x.id)).toEqual(["c1"]);

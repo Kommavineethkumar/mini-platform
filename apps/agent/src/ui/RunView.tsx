@@ -3,11 +3,12 @@ import type { ActivityEvent } from "@mini/types";
 import { Button, Empty, ErrorNote, Icon, IconSwapButton, Pill, Skeleton, StepsBar, Tile } from "@mini/kit";
 import { useEffect, useState } from "preact/hooks";
 import { accessFor } from "../core/access";
-import type { ActionInfo, Run, Step } from "../core/types";
+import type { ActionInfo, ErrorClass, Run, RunAttempt } from "../core/types";
 import { reviewRequest } from "./askBridge";
 import type { Controller, SavedRecipe } from "./controller";
 import { copyText, replyText } from "./copy";
-import { StatusPill, StepIcon, TodoList, dur, kTokens, openView, toast, useCtl } from "./parts";
+import { PlanCard, ReviewCard } from "./PlanReviewCards";
+import { RunClock, StatusPill, StepList, TodoList, dur, kTokens, openView, toast, useCtl } from "./parts";
 
 function fmtTime(ms: number) {
   return new Date(ms).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
@@ -18,46 +19,60 @@ function Trace({ run }: { run: Run }) {
   const end = run.endedAt ?? Math.max(Date.now(), ...run.steps.map((s) => s.endedAt ?? s.startedAt));
   const span = Math.max(1, end - t0);
   const rows = run.steps.filter((s) => s.kind === "tool" || (s.endedAt ?? 0) - s.startedAt > 0 || s.status === "running");
+  if (!rows.length) return <div class="muted" style={{ fontSize: 12.5 }}>Nothing to trace yet.</div>;
+  // A real table for assistive tech: each row wraps its cells (`display: contents` keeps the shared grid), and what the
+  // bar shows (when, how long, how many tokens) is also there as text.
   return (
-    <div class="trace" role="table" aria-label="Trace">
+    <div class="trace" role="table" aria-label="Trace" style={{ gridTemplateColumns: "minmax(110px, 180px) minmax(60px, 1fr) fit-content(45%)" }}>
+      <div role="row" class="visually-hidden">
+        <span role="columnheader">Step</span>
+        <span role="columnheader">When</span>
+        <span role="columnheader">Duration and tokens</span>
+      </div>
       {rows.map((s) => {
         const left = ((s.startedAt - t0) / span) * 100;
         const w = (((s.endedAt ?? end) - s.startedAt) / span) * 100;
         const label = s.kind === "model" ? `model ${s.summary ?? ""}`.trim() : `${(s.action ?? "").replace(/\.v\d+$/, "")}${s.status === "waiting" ? " (waiting)" : ""}`;
         const cls = s.kind === "model" ? "model" : s.status === "waiting" ? "waiting" : s.status === "denied" || s.status === "error" ? s.status : "";
+        const took = dur((s.endedAt ?? end) - s.startedAt);
+        const tokens = s.tokens ? `${kTokens(s.tokens.inputTokens)} in${s.tokens.cachedInputTokens ? ` (${kTokens(s.tokens.cachedInputTokens)} cached)` : ""} / ${kTokens(s.tokens.outputTokens)} out` : "";
         return (
-          <>
-            <span class="lab" role="cell" title={s.title}>{label}</span>
-            <span class="lane" role="cell" aria-label={`${dur((s.endedAt ?? end) - s.startedAt)}`}>
-              <span class={`bar ${cls}`} style={{ left: `${Math.min(99, left)}%`, width: `${Math.max(0.6, Math.min(100 - left, w))}%` }} title={`${s.title} · ${dur((s.endedAt ?? end) - s.startedAt)}${s.tokens ? ` · ${s.tokens.inputTokens} in${s.tokens.cachedInputTokens ? ` (${s.tokens.cachedInputTokens} cached)` : ""} / ${s.tokens.outputTokens} out` : ""}`} />
+          <div role="row" key={s.id} style={{ display: "contents" }}>
+            <span class="lab" role="cell">{label}{s.title && s.title !== label && <span class="visually-hidden"> ({s.title})</span>}</span>
+            <span class="lane" role="cell">
+              <span class={`bar ${cls}`} aria-hidden="true" style={{ left: `${Math.min(99, left)}%`, width: `${Math.max(0.6, Math.min(100 - left, w))}%` }} />
+              <span class="visually-hidden">starts {dur(Math.max(0, s.startedAt - t0))} in{s.status === "error" ? ", failed" : s.status === "denied" ? ", not allowed" : ""}</span>
             </span>
-          </>
+            <span class="num muted" role="cell" style={{ textAlign: "right", fontSize: "var(--fs-meta)" }}>{[took, tokens].filter(Boolean).join(" · ")}</span>
+          </div>
         );
       })}
     </div>
   );
 }
 
-function StepLine({ s, i, c, nested }: { s: Step; i: number; c: Controller; nested?: boolean }) {
-  const sub = s.subRunId ? c.state.runs[s.subRunId] : undefined;
-  useEffect(() => {
-    if (s.subRunId && !sub) void c.loadRun(s.subRunId);
-  }, [s.subRunId, !!sub]);
+const ERROR_CLASS: Record<ErrorClass, string> = { transient: "Temporary error", rate_limit: "Rate limited", context_overflow: "Context too long", auth: "Sign-in problem", invalid: "Invalid request", no_progress: "No progress", unknown: "Error" };
+
+/** Each try of the run: its model, how long it took, why it ended, and whether it compacted or fell back. */
+function Attempts({ attempts }: { attempts: RunAttempt[] }) {
   return (
-    <>
-    <div class={`run-step ${s.status}`} style={nested ? { marginLeft: 22 } : undefined}>
-      <span class="n">{String(i + 1).padStart(2, "0")}</span>
-      <StepIcon s={s.status} />
-      <div style={{ minWidth: 0 }}>
-        <div class="t">{s.title}</div>
-        <div class="muted" style={{ fontSize: 12.5, marginTop: 2 }}>
-          {s.status === "waiting" ? "Waiting for you to allow this" : s.status === "denied" ? `Not allowed: ${s.error ?? ""}` : s.status === "error" ? s.error : s.status === "stopped" ? "Stopped" : s.summary ?? "Working…"}
-        </div>
-      </div>
-      <span class="a">{s.virtual === "delegate" ? "sub-task" : s.virtual === "ask" ? "question" : s.action}</span>
-    </div>
-    {sub && sub.steps.filter((x) => x.kind === "tool").map((x, n) => <StepLine key={x.id} s={x} i={n} c={c} nested />)}
-    </>
+    <section class="run-attempts" aria-label="Attempts" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      <span class="cap">Attempts · {attempts.length}</span>
+      <ol style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 6 }}>
+        {attempts.map((a) => (
+          <li key={a.attempt} style={{ display: "flex", flexDirection: "column", gap: 3, fontSize: 12.5 }}>
+            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
+              <b class="num" style={{ fontWeight: 600 }}>Attempt {a.attempt}</b>
+              <span class="muted num">{[a.model, a.endedAt ? dur(a.endedAt - a.startedAt) : "going"].filter(Boolean).join(" · ")}</span>
+              {a.fallback && <Pill kind="warn">Fallback model</Pill>}
+              {a.compacted && <Pill kind="neutral">Compacted first</Pill>}
+              {a.errorClass ? <Pill kind="danger">{ERROR_CLASS[a.errorClass] ?? "Error"}</Pill> : a.endedAt && !a.error ? <Pill kind="ok">OK</Pill> : null}
+            </div>
+            {a.error && <div style={{ color: "var(--danger-ink)", overflowWrap: "anywhere" }}>{a.error}</div>}
+          </li>
+        ))}
+      </ol>
+    </section>
   );
 }
 
@@ -166,7 +181,7 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
           <div style={{ flex: 1, minWidth: 0 }}>
             <h1 style={{ margin: 0, fontSize: 20, fontWeight: 650, letterSpacing: "-.01em" }}>{run.title}</h1>
             <div class="muted" style={{ fontSize: 12.5, marginTop: 3 }}>
-              {run.origin === "worker" ? "Asked through agent.ask" : "Asked by you"} · {run.mode[0].toUpperCase() + run.mode.slice(1)} mode{run.model ? ` · ${run.model}` : ""} · started {fmtTime(run.startedAt)}
+              {run.origin === "worker" ? "Asked through agent.ask" : "Asked by you"} · {run.mode[0].toUpperCase() + run.mode.slice(1)} mode{run.model ? ` · ${run.model}` : ""} · started {fmtTime(run.startedAt)}{run.triggerSource ? ` · triggered by ${run.triggerSource}` : ""}
             </div>
           </div>
           {live && (run.takenOver
@@ -184,11 +199,16 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
             {done}<span style={{ fontSize: 15, color: "var(--muted)", fontWeight: 500 }}> of {live ? Math.max(tools.length, done + 1) : tools.length}</span>
           </div>
           <div style={{ flex: 1 }}>{tools.length > 0 && <StepsBar done={done} total={Math.max(tools.length, 1)} current={current >= 0 ? current : undefined} />}</div>
+          {live && <span class="muted"><RunClock run={run} /></span>}
+          {run.dryRun && <Pill kind="warn">Dry run</Pill>}
+          {run.escalatedAt && <Pill kind="agent" icon="zap">Escalated</Pill>}
           <StatusPill status={run.status} />
         </div>
+        {run.dryRun && <div class="muted" style={{ fontSize: 12.5 }}>A dry run: actions that change things were recorded, not carried out.</div>}
 
         {pausing && <div class="notice" role="status"><Icon name="clock" size={13} /><span>Pausing. The run holds at its next step; a step that is already going finishes first.</span></div>}
         {run.paused && live && <div class="notice" role="status"><Icon name="pause" size={13} /><span>{run.takenOver ? "You took this run over. It holds until you hand it back." : "Paused. The run holds at its next step until you resume it."}</span></div>}
+        {run.escalatedAt && <div class="notice info" role="note"><Icon name="zap" size={13} /><span>Escalated to the primary model{run.escalationReason ? `: ${run.escalationReason}` : "."}</span></div>}
         {run.guard?.flagged && (
           <div class="notice guard" role="alert">
             <Icon name="shield" size={13} />
@@ -197,17 +217,21 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
             </span>
           </div>
         )}
-        {run.todo && run.todo.length > 0 && <TodoList items={run.todo} />}
+        {run.todo && run.todo.length > 0 && <TodoList items={run.todo} expanded />}
         {run.error && <ErrorNote error={run.error} />}
         {run.reason === "budget" && <div class="muted" style={{ fontSize: 12.5 }}>Stopped at the token budget ({(run.budget ?? 0).toLocaleString("en-US")} tokens).</div>}
         {run.reason === "max_steps" && <div class="muted" style={{ fontSize: 12.5 }}>Stopped at the step limit ({run.maxSteps}).</div>}
 
         <div>
-          {tools.length === 0 ? <div class="muted" style={{ fontSize: 13, padding: "8px 0" }}>No actions used{live ? " yet" : ""}.</div> : tools.map((x, i) => <StepLine s={x} i={i} c={c} />)}
+          {tools.length === 0 ? <div class="muted" style={{ fontSize: 13, padding: "8px 0" }}>No actions used{live ? " yet" : ""}.</div> : <div class="steps run-steps" role="group" aria-label={`${tools.length} steps`}><StepList steps={tools} c={c} trace /></div>}
           {tools.some((x) => x.status === "waiting") && (
             <div style={{ marginTop: 10 }}><Button size="sm" kind="primary" onClick={() => reviewRequest(c, tools.find((x) => x.status === "waiting")?.request)}>Review the request</Button></div>
           )}
         </div>
+
+        {run.plan && <PlanCard plan={run.plan} />}
+        {run.review && <ReviewCard review={run.review} />}
+        {run.attempts && (run.attempts.length > 1 || run.attempts.some((a) => a.error || a.errorClass || a.fallback || a.compacted)) && <Attempts attempts={run.attempts} />}
 
         <section style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           <div style={{ display: "flex", alignItems: "center" }}>

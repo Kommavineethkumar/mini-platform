@@ -1,6 +1,9 @@
 import { Fragment } from "preact";
 import { mini } from "@mini/sdk";
 import { buildTaskPrompt } from "./handoff";
+import { BOT_PREFIX, botKey, botLabel, loadBots, resolveBot, triggerBot } from "./bots";
+import { applyDecisionTemplate, isDecision, parseReviewDate, reviewOverdue, withDecisionLabel } from "./decisions";
+import type { BotInfo } from "./bots";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Avatar, Button, Dialog, ErrorNote, Icon, Pill, Sheet, Skeleton, ago } from "@mini/kit";
 import { assigneeFromValue, assigneeValue, explain, fieldsPatch, labelKind, parseLabels, visibleFields } from "./core";
@@ -30,7 +33,8 @@ export function TaskSheet({ task, data, meId, api, today, agents, milestones = [
   const [notes, setNotes] = useState(task.notes);
   const [column, setColumn] = useState(task.column);
   const [assignee, setAssignee] = useState(assigneeValue(task.assignee));
-  const [bots, setBots] = useState<{ id: string; title: string }[]>([]);
+  const [bots, setBots] = useState<BotInfo[]>([]);
+  const [storedBotId, setStoredBotId] = useState<string | null>(null);
   const [agentName, setAgentName] = useState("");
   const [due, setDue] = useState(task.due ?? "");
   const [labels, setLabels] = useState(task.labels.join(", "));
@@ -53,10 +57,15 @@ export function TaskSheet({ task, data, meId, api, today, agents, milestones = [
 
   useEffect(() => {
     let live = true;
-    Promise.resolve().then(() => mini.call("agent.conversations.list.v1", { limit: 100 })).then((result) => {
-      const list = (result as { conversations?: { id: string; title: string; bot?: boolean }[] })?.conversations ?? [];
-      if (live) setBots(list.filter((c) => c.bot));
-    }).catch(() => {});
+    (async () => {
+      const [list, stored] = await Promise.all([loadBots(), Promise.resolve().then(() => mini.kv.get(botKey(task.id))).catch(() => null)]);
+      if (!live) return;
+      const sid = typeof stored === "string" ? stored : (stored as { botId?: string } | null)?.botId ?? null;
+      setBots(list); setStoredBotId(sid);
+      const hit = task.assignee?.kind === "agent" ? resolveBot(list, task.assignee.name, sid) : null;
+      // show the id-based choice once the list is known, unless the person already picked something else
+      if (hit) setAssignee((cur) => (cur === assigneeValue(task.assignee) ? `${BOT_PREFIX}${hit.id}` : cur));
+    })().catch(() => {});
     return () => { live = false; };
   }, []);
 
@@ -66,16 +75,15 @@ export function TaskSheet({ task, data, meId, api, today, agents, milestones = [
     catch (e) { if ((e as { code?: string })?.code !== "not_found") throw e; }
   };
 
+  const chosenBotId = assignee.startsWith(BOT_PREFIX) ? assignee.slice(BOT_PREFIX.length) : null;
   const dispatch = async (t: Task) => {
     if (t.assignee?.kind !== "agent") throw new Error("Assign this task to a Bot first.");
-    const matches = bots.filter((b) => b.title === t.assignee?.name);
-    if (matches.length !== 1) throw new Error(matches.length ? "Multiple Bots have this name. Give them unique names before dispatching." : "This Bot is unavailable.");
-    const bot = matches[0]!;
-    await fireAssignedEvent(t);
-    const result = await mini.call("agent.ask.v1", { conversationId: bot.id, prompt: buildTaskPrompt(t, data.board), mustExist: true, mode: "ask" });
-    const runId = (result as { runId?: string })?.runId;
-    if (runId) { await mini.kv.set(`bot-run:${t.id}`, { runId, conversationId: bot.id }); notifyBotRun(t.id); }
-    mini.ui.toast("Bot dispatched.");
+    const bot = resolveBot(bots, t.assignee.name, chosenBotId ?? storedBotId);
+    const out = await triggerBot(bot, t);
+    if (out.kind === "unavailable") throw new Error(out.message);
+    if (out.kind === "handed-off" && out.runId) { await mini.kv.set(`bot-run:${t.id}`, { runId: out.runId, conversationId: bot!.id }); notifyBotRun(t.id); }
+    mini.ui.toast(out.message);
+    setNote(out.message);
   };
 
   useEffect(() => {
@@ -91,7 +99,8 @@ export function TaskSheet({ task, data, meId, api, today, agents, milestones = [
     if (notes.trimEnd() !== task.notes) p.notes = notes;
     if (column !== task.column) p.column = column;
     const wantsAgent = assignee === NEW_AGENT;
-    const a = wantsAgent ? (agentName.trim() ? ({ kind: "agent", name: agentName.trim() } as const) : undefined) : assigneeFromValue(assignee);
+    const picked = chosenBotId ? bots.find((b) => b.id === chosenBotId) : undefined;
+    const a = picked ? ({ kind: "agent", name: picked.title } as const) : wantsAgent ? (agentName.trim() ? ({ kind: "agent", name: agentName.trim() } as const) : undefined) : assigneeFromValue(assignee);
     if (!(wantsAgent && !agentName.trim())) {
       const before = assigneeValue(task.assignee);
       const now = a ? (a.kind === "user" ? `user:${a.id}` : `agent:${a.name}`) : "";
@@ -105,7 +114,10 @@ export function TaskSheet({ task, data, meId, api, today, agents, milestones = [
     const f = fieldsPatch(defs, task.fields, values);
     if (Object.keys(f).length) p.fields = f;
     return p;
-  }, [title, notes, column, assignee, agentName, due, labels, milestoneId, risk, values, task]);
+  }, [title, notes, column, assignee, agentName, bots, due, labels, milestoneId, risk, values, task]);
+  const decision = isDecision({ labels: parseLabels(labels) });
+  const toggleDecision = () => setLabels(withDecisionLabel(parseLabels(labels), !decision).join(", "));
+  const reviewDate = decision ? parseReviewDate(notes) : null;
   const dirty = Object.keys(patch).length > 0;
   // a required value can be changed but not cleared (tasks made before the field existed may lack it and still be edited)
   const cleared = shownFields.filter((d) => d.required && d.type !== "checkbox" && patch.fields?.[d.id] === null);
@@ -117,10 +129,11 @@ export function TaskSheet({ task, data, meId, api, today, agents, milestones = [
     try {
       const t = await api.updateTask(task.id, force ? { ...patch, force: true } : patch);
       onSaved(t);
-      if (patch.assignee?.kind === "agent") {
-        const matches = bots.filter((b) => b.title === t.assignee?.name);
-        if (matches.length > 0) {
-          try { await dispatch(t); } catch (e) { setError(`Task saved, but dispatch failed: ${explain(e)}`); setSaving(false); return; }
+      if (chosenBotId) await mini.kv.set(botKey(task.id), chosenBotId).catch(() => {});
+      else if (patch.assignee !== undefined) await mini.kv.set(botKey(task.id), null).catch(() => {});
+      if (patch.assignee?.kind === "agent" || (chosenBotId && t.assignee?.kind === "agent")) {
+        if (chosenBotId) {
+          try { await dispatch(t); } catch (e) { setError(`Task saved, but the hand-off did not happen: ${explain(e)}`); setSaving(false); return; }
         } else {
           await fireAssignedEvent(t).catch(() => {});
         }
@@ -172,13 +185,16 @@ export function TaskSheet({ task, data, meId, api, today, agents, milestones = [
     ...people.map((p) => ({ value: `user:${p.id}`, label: p.id === meId ? `${p.name} (you)` : p.name })),
     // a person who left the board (or is not on it any more) stays selectable so saving does not drop them silently
     ...(task.assignee?.kind === "user" && !knownIds.has(task.assignee.id) ? [{ value: `user:${task.assignee.id}`, label: `${task.assignee.name} (no longer on this board)` }] : []),
-    ...[...new Set([...bots.map((b) => b.title), ...agents])].map((a) => ({ value: `agent:${a}`, label: `${bots.some((b) => b.title === a) ? "Bot" : "Agent"}: ${a}` })),
+    ...bots.map((b) => ({ value: `${BOT_PREFIX}${b.id}`, label: botLabel(b, bots) })),
+    ...agents.filter((a) => !bots.some((b) => b.title === a)).map((a) => ({ value: `agent:${a}`, label: `Agent: ${a}` })),
+    // a task whose Bot is gone keeps its name so saving does not drop it
+    ...(task.assignee?.kind === "agent" && !bots.some((b) => b.title === task.assignee?.name) && !agents.includes(task.assignee.name) ? [{ value: `agent:${task.assignee.name}`, label: `Agent: ${task.assignee.name}` }] : []),
     ...(canEdit ? [{ value: NEW_AGENT, label: "Another agent…" }] : []),
   ];
   const colName = data.board.columns.find((c) => c.id === task.column)?.name ?? task.column;
   const ready = orderMilestones(milestones.filter((m) => m.status === "open" || m.id === task.milestoneId));
   const msProgress = (m: Milestone) => milestoneProgress(m, data.tasks, data.board.columns[data.board.columns.length - 1]?.id);
-  const isLocalBot = task.assignee?.kind === "agent" && bots.some((b) => b.title === task.assignee?.name);
+  const isLocalBot = task.assignee?.kind === "agent" && (!!chosenBotId || !!storedBotId || bots.some((b) => b.title === (task.assignee as { name: string }).name));
   // a high risk task needs an approver's yes before an agent or bot runs it (organisation boards only)
   const run = gate === "open"
     ? (onRunWithAgent ? <Button icon="agent" onClick={() => onRunWithAgent(task)} title={dirty ? "Uses the task as last saved" : undefined}>Run with Agent</Button> : null)
@@ -293,6 +309,13 @@ export function TaskSheet({ task, data, meId, api, today, agents, milestones = [
           </div>
 
           <div>
+            {canEdit && (
+              <div class="t-labels" role="group" aria-label="Decision record">
+                <Button size="sm" icon="check" aria-pressed={decision} onClick={toggleDecision}>{decision ? "Unmark decision" : "Mark as decision"}</Button>
+                <Button size="sm" onClick={() => setNotes((n) => applyDecisionTemplate(n))} disabled={!decision}>Insert decision template</Button>
+              </div>
+            )}
+            {decision && reviewOverdue({ labels: parseLabels(labels), notes }, today) && <div class="approval pending" role="status">Review date {reviewDate} has passed. Revisit this decision.</div>}
             <label class="lbl" for="ts-notes">Notes</label>
             <textarea id="ts-notes" class="inp notes" rows={4} value={notes} readOnly={!canEdit} placeholder={canEdit ? "Add details, links or acceptance criteria" : "No notes"} maxLength={10000} onInput={(e) => setNotes((e.target as HTMLTextAreaElement).value)} />
           </div>
