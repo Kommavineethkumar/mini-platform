@@ -396,9 +396,31 @@ pub fn open_view(state: &S, ctx: &Context, app_id: &str, args: &Value, by: &Acto
     // A cross-context open is checked against the target context: the app must be there, not where the person is now.
     let target = target_context(state, ctx, args)?;
     let ctx = target.as_ref().unwrap_or(ctx);
-    let with_context = |mut payload: Value| {
+    let instance = match args.get("instance") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(s)) => {
+            let trimmed = s.trim();
+            if trimmed.is_empty() || trimmed.len() > 128 || trimmed.chars().any(char::is_control) {
+                return Err(MiniError::invalid("instance must be 1 to 128 printable characters."));
+            }
+            Some(trimmed.to_string())
+        }
+        Some(_) => return Err(MiniError::invalid("instance must be a string.")),
+    };
+    let new_instance = match args.get("newInstance") {
+        None | Some(Value::Null) => None,
+        Some(Value::Bool(b)) => Some(*b),
+        Some(_) => return Err(MiniError::invalid("newInstance must be a boolean.")),
+    };
+    let with_options = |mut payload: Value| {
         if let Some(t) = &target {
             payload["context"] = serde_json::to_value(t).unwrap_or(Value::Null);
+        }
+        if let Some(inst) = &instance {
+            payload["instance"] = json!(inst);
+        }
+        if let Some(ni) = new_instance {
+            payload["newInstance"] = json!(ni);
         }
         payload
     };
@@ -408,12 +430,21 @@ pub fn open_view(state: &S, ctx: &Context, app_id: &str, args: &Value, by: &Acto
         if !CORE_PAGES.contains(&page) {
             return Err(MiniError::not_found(format!("Mini has no page {view_id}.")));
         }
-        let payload = with_context(json!({
+        let core_slot = match args.get("slot") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(s)) if matches!(s.as_str(), "full-page" | "pane" | "dock" | "sidebar-panel" | "window") => Some(s.clone()),
+            Some(Value::String(s)) => return Err(MiniError::invalid(format!("View {view_id} cannot be shown in {s}."))),
+            Some(_) => return Err(MiniError::invalid("slot must be a string.")),
+        };
+        let mut payload = with_options(json!({
             "appId": "core",
             "viewId": view_id,
             "params": args.get("params").cloned().unwrap_or(Value::Null),
             "by": by,
         }));
+        if let Some(slot) = core_slot {
+            payload["slot"] = json!(slot);
+        }
         state.emit(Event::new("view.open", payload.clone()));
         return Ok(payload);
     }
@@ -443,7 +474,7 @@ pub fn open_view(state: &S, ctx: &Context, app_id: &str, args: &Value, by: &Acto
         }
         None => view.default.clone().or_else(|| view.slots.first().cloned()).unwrap_or_else(|| "pane".into()),
     };
-    let payload = with_context(json!({
+    let payload = with_options(json!({
         "appId": app.id,
         "version": app.version,
         "viewId": view_id,
@@ -659,5 +690,30 @@ mod tests {
         let plain = open_view(&h.state, &here(), "core", &json!({ "viewId": "library" }), &Actor::User).unwrap();
         assert!(plain.get("context").is_none());
         assert!(open_view(&h.state, &here(), "dev.mini.teamboard", &json!({ "context": { "workspace": "local:ws_nope" } }), &Actor::User).is_err());
+    }
+
+    #[test]
+    fn view_open_preserves_instance_new_instance_and_core_slot() {
+        let (_d, h) = host();
+        let mut rx = h.state.events.subscribe();
+        let core_open = open_view(
+            &h.state,
+            &here(),
+            "core",
+            &json!({ "viewId": "settings/engine", "slot": "pane", "instance": "pane_2", "newInstance": true }),
+            &Actor::User,
+        )
+        .unwrap();
+        assert_eq!(core_open["slot"], "pane");
+        assert_eq!(core_open["instance"], "pane_2");
+        assert_eq!(core_open["newInstance"], true);
+        let ev = rx.try_recv().unwrap();
+        assert_eq!(ev.payload["instance"], "pane_2");
+        assert_eq!(ev.payload["newInstance"], true);
+        assert_eq!(ev.payload["slot"], "pane");
+
+        assert!(open_view(&h.state, &here(), "core", &json!({ "viewId": "library", "instance": "" }), &Actor::User).is_err());
+        assert!(open_view(&h.state, &here(), "core", &json!({ "viewId": "library", "newInstance": "yes" }), &Actor::User).is_err());
+        assert!(open_view(&h.state, &here(), "core", &json!({ "viewId": "library", "slot": "bogus" }), &Actor::User).is_err());
     }
 }

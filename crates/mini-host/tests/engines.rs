@@ -105,6 +105,7 @@ fn init() {
         // SAFETY: set once, before any host in this test binary starts.
         unsafe {
             std::env::set_var("MINI_ENGINE_IDLE_MS", "1500");
+            std::env::set_var("XDG_DOWNLOAD_DIR",dir.join("downloads"));
             std::env::set_var("MINI_ENGINE_LOCAL_DEV_TEST_CR_A", CHROME);
             std::env::set_var("MINI_ENGINE_LOCAL_DEV_TEST_CR_B", CHROME);
             std::env::set_var("MINI_ENGINE_LOCAL_DEV_TEST_CR_EXITS", dir.join("exits.sh"));
@@ -152,13 +153,17 @@ async fn call(method: &str, url: String, token: String, body: Option<Value>) -> 
     .unwrap()
 }
 
-async fn start() -> T {
+async fn start() -> T { start_with(None).await }
+
+async fn start_with(system:Option<std::sync::Arc<dyn mini_contract::Capability>>) -> T {
     init();
     let dir = tempfile::tempdir().unwrap();
     // Like a Mac's "~/Library/Application Support/Mini": spaces in the profile path, which becomes part of the engine's
     // program path, its profile directory argument and its log lines.
     let profile = dir.path().join("Application Support").join("Mini profile");
-    let host = HostBuilder::new(&profile).memory_keystore().port(0).ui_dir(None).build().unwrap().serve().await.unwrap();
+    let mut builder = HostBuilder::new(&profile).memory_keystore().port(0).ui_dir(None);
+    if let Some(system)=system {builder=builder.capability(system);}
+    let host=builder.build().unwrap().serve().await.unwrap();
     let shell = host.shell_token.clone();
     let pkgs = dir.path().join("pkgs");
     std::fs::create_dir_all(&pkgs).unwrap();
@@ -190,7 +195,12 @@ impl T {
         }
     }
     async fn app_token(&self, id: &str) -> String {
-        let r = self.post(&format!("/api/v1/apps/{id}/token"), &self.shell, json!({ "instance": "i1" })).await;
+        self.view_token(id, Some("i1")).await
+    }
+    /// An app token minted for view `instance` (as the shell mints one per frame), or unbound (`None`).
+    async fn view_token(&self, id: &str, instance: Option<&str>) -> String {
+        let body = instance.map_or_else(|| json!({}), |i| json!({ "instance": i }));
+        let r = self.post(&format!("/api/v1/apps/{id}/token"), &self.shell, body).await;
         assert_eq!(r.status, 200, "{}", r.body);
         r.body["token"].as_str().unwrap().to_string()
     }
@@ -299,6 +309,10 @@ const PAGE: &str = r#"<!doctype html><title>start</title>
 <body style="margin:0"><button id="b" style="position:fixed;left:0;top:0;width:100%;height:100%"
 onclick="window.clicks=(window.clicks||0)+1;document.title='clicked '+window.clicks">click me</button></body>"#;
 
+/// A page with a same-origin (same-process) iframe: its document shares the page's session and is reached only
+/// through its own execution context.
+const MEDIA_HOST: &str = r#"<!doctype html><title>media</title><body><iframe id="f1" src="/media-child"></iframe></body>"#;
+
 const ANIM: &str = r#"<!doctype html><title>anim</title><body style="margin:0">
 <div id="d" style="position:absolute;width:80px;height:80px;background:#36c"></div>
 <script>let t=0;function f(){t++;const d=document.getElementById('d');d.style.left=(t*7%320)+'px';d.style.top=(t*3%220)+'px';d.style.background='hsl('+(t*5%360)+',70%,50%)';requestAnimationFrame(f)}f()</script>"#;
@@ -332,6 +346,8 @@ async fn web_server() -> u16 {
                         "<!doctype html><title>set</title>cookies set".to_string(),
                     ),
                     "/echo" => (String::new(), format!("<!doctype html><title>echo</title><pre id=c>{cookie}</pre>")),
+                    "/media-host" => (String::new(), MEDIA_HOST.to_string()),
+                    "/media-child" => (String::new(), "<!doctype html><title>child</title>same-process child".to_string()),
                     _ => (String::new(), PAGE.to_string()),
                 };
                 let resp = format!(
@@ -899,4 +915,459 @@ async fn frames_report_the_real_size_of_the_picture_at_a_display_scale_of_two() 
     } else {
         assert!(s == 1.0 || s == 2.0, "scale is what the picture is: {s}");
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn app_websocket_receives_runtime_progress_and_settings_engine_changes() {
+    let t=start().await;
+    let (_,sha,size)=artifact();
+    t.install(pack_manifest(PACK_GOOD,&sha,size)).await;
+    t.install(app_manifest(BROWSER)).await;
+    let tok=t.app_token(BROWSER).await;
+    let mut events=t.events(&tok).await;
+    let r=t.post(&format!("/api/v1/engines/{PACK_GOOD}/download"),&t.shell,json!({})).await;
+    assert_eq!(r.status,200,"{}",r.body);
+    let progress=wait_for(&mut events,"app progress",30,|e|e["type"]=="engine.progress"&&e["phase"]=="ready").await;
+    assert_eq!(progress["id"],PACK_GOOD);
+    assert!(progress.get("path").is_none());
+    let r=t.set_engine(PACK_GOOD).await;
+    assert_eq!(r.status,200,"{}",r.body);
+    let changed=wait_for(&mut events,"app engine change",5,|e|e["type"]=="engine.changed").await;
+    assert_eq!(changed["from"],"system");
+    assert_eq!(changed["to"],PACK_GOOD);
+    let r=t.post(&format!("/api/v1/engines/{PACK_GOOD}/cancel"),&t.shell,json!({})).await;
+    assert_eq!(r.body["cancelled"],false);
+    assert_eq!(t.engine(PACK_GOOD).await["downloaded"],true);
+    assert_eq!(t.wv(&tok,"syncCookies",json!({"fromEngine":"system","toEngine":PACK_GOOD,"store":"personal"})).await.status,403);
+    t.host.shutdown.shutdown();
+}
+
+#[derive(Default)]
+struct InspectorSystem(std::sync::Arc<Mutex<Vec<mini_contract::CapCall>>>);
+impl mini_contract::Capability for InspectorSystem {
+    fn id(&self)->&'static str {"host.webview"}
+    fn ops(&self)->&'static [&'static str] {&["devtools.mode","devtools.window","devtools.close"]}
+    fn op_side_effect(&self,_:&str)->mini_contract::SideEffect {mini_contract::SideEffect::Local}
+    fn call(&self,call:mini_contract::CapCall)->mini_contract::BoxFuture<'static,mini_contract::MiniResult<mini_contract::CapOutput>> {
+        self.0.lock().unwrap().push(call);
+        Box::pin(async {Ok(mini_contract::CapOutput::Json(json!({})))})
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn chromium_presenter_edit_hit_test_history_and_live_developer_toggle() {
+    if !have_chrome(){return;}
+    let system=std::sync::Arc::new(InspectorSystem::default());
+    let t=start_with(Some(system.clone())).await;
+    t.install(pack_manifest(PACK_A,&"0".repeat(64),1)).await;
+    t.install(app_manifest(BROWSER)).await;
+    t.install(app_manifest(OTHER)).await;
+    let tok=t.view_token(BROWSER,Some("old")).await;
+    let fresh=t.view_token(BROWSER,Some("new")).await;
+    let other=t.app_token(OTHER).await;
+    let mut events=t.events(&tok).await;
+    let r=t.wv(&tok,"create",json!({"engine":PACK_A,"url":t.page("/"),"bounds":{"x":0,"y":0,"w":400,"h":300},"viewInstance":"forged","visible":true})).await;
+    assert_eq!(r.status,200,"{}",r.body);
+    let id=r.body["id"].as_str().unwrap();
+    wait_loaded(&mut events,id,"/").await;
+    let r=t.wv(&tok,"eval",json!({"id":id,"script":"document.body.innerHTML='<input id=edit value=hello style=\"position:absolute;left:0;top:0;width:200px;height:30px\"><a href=\"https://example.com\" style=\"position:absolute;left:0;top:60px\">link</a>';window.keep=123;edit.focus();edit.select();true"})).await;
+    assert_eq!(r.status,200,"{}",r.body);
+    let copied=t.wv(&tok,"edit",json!({"id":id,"command":"copy"})).await;
+    assert_eq!(copied.body["text"],"hello","{}",copied.body);
+    assert_eq!(t.wv(&tok,"edit",json!({"id":id,"command":"paste","text":"world"})).await.status,200);
+    assert_eq!(t.wv(&tok,"eval",json!({"id":id,"script":"edit.value"})).await.body["result"],"world");
+    let hit=t.wv(&tok,"hitTest",json!({"id":id,"x":10,"y":10})).await;
+    assert_eq!(hit.body["isEditable"],true,"{}",hit.body);
+    assert_eq!(t.wv(&other,"hitTest",json!({"id":id,"x":10,"y":10})).await.status,403);
+    let boundary=t.wv(&tok,"forward",json!({"id":id})).await;
+    assert_eq!(boundary.body["navigated"],false);
+    assert_eq!(boundary.body["canGoForward"],false);
+    let before=t.engine(PACK_A).await["running"][0]["pid"].clone();
+    for enabled in [true,false] {
+        assert_eq!(t.req("PUT","/api/v1/settings",&t.shell,Some(json!({"developer.mode":enabled}))).await.status,200);
+        if enabled {
+            assert_eq!(t.wv(&tok,"inspect",json!({"id":id,"mode":"point","x":10,"y":10})).await.status,200);
+            let call=system.0.lock().unwrap().iter().rev().find(|c|c.op=="devtools.window").unwrap().clone();
+            assert_eq!(call.args["pageId"],id);
+            assert!(call.args["title"].as_str().unwrap().starts_with("Developer Tools — "));
+            let url=call.args["url"].as_str().unwrap().to_string();
+            let status=tokio::task::spawn_blocking(move||ureq::get(url).call().unwrap().status().as_u16()).await.unwrap();
+            assert_eq!(status,200);
+            assert_eq!(t.wv(&tok,"inspect",json!({"id":id,"mode":"pick"})).await.status,200);
+        }
+        assert_eq!(t.engine(PACK_A).await["running"][0]["pid"],before);
+        assert_eq!(t.wv(&tok,"eval",json!({"id":id,"script":"window.keep"})).await.body["result"],123);
+    }
+    // The old view cannot adopt the page for another view by naming it in a header or the body.
+    let spoof=|token:String,header:&'static str| { let (url,id)=(format!("{}/api/v1/cap/host.webview/adopt",t.host.url()),id.to_owned()); async move {
+        tokio::task::spawn_blocking(move||{let a:ureq::Agent=ureq::Agent::config_builder().http_status_as_error(false).build().into();
+            a.post(&url).header("Authorization",&format!("Bearer {token}")).header("instance",header).send_json(json!({"id":id,"instance":"new","viewInstance":"new"})).unwrap().status().as_u16()}).await.unwrap() } };
+    assert_eq!(spoof(tok.clone(),"new").await,403,"a header naming another view than the token's is refused");
+    // A fresh presenter adopts with its own view's token; a forged body field does not change the bound view.
+    let (url,token,body)=(format!("{}/api/v1/cap/host.webview/adopt",t.host.url()),fresh.clone(),json!({"id":id,"instance":"forged"}));
+    let adopted:Value=tokio::task::spawn_blocking(move||ureq::post(url).header("Authorization",&format!("Bearer {token}")).header("instance","new").send_json(body).unwrap().body_mut().read_json().unwrap()).await.unwrap();
+    assert_eq!(adopted["adopted"],true);
+    assert!(adopted["generation"].as_u64().unwrap()>1);
+    assert_eq!(adopted["kind"],"offscreen");
+    assert_eq!(t.wv(&tok,"frameAck",json!({"id":id,"seq":u64::MAX,"generation":0})).await.status,200);
+    let png=wait_for(&mut events,"resting PNG",10,|e|e["type"]=="webview.frame"&&e["id"]==id&&e["mime"]=="image/png"&&e["generation"]==adopted["generation"]).await;
+    assert!(png["width"].as_u64().unwrap()>0);
+    // The page is bound to "new" now: the old view's token is refused; the new view's (as the SDK sends it) goes.
+    assert_eq!(t.wv(&tok,"setMuted",json!({"id":id,"muted":true})).await.status,403);
+    let (url,token,body)=(format!("{}/api/v1/cap/host.webview/setMuted",t.host.url()),fresh.clone(),json!({"id":id,"muted":true}));
+    let muted:Value=tokio::task::spawn_blocking(move||ureq::post(url).header("Authorization",&format!("Bearer {token}")).header("X-Mini-Instance","new").send_json(body).unwrap().body_mut().read_json().unwrap()).await.unwrap();
+    assert_eq!(muted["muted"],true);
+    let muted=t.wv(&tok,"eval",json!({"id":id,"script":"var audio=new Audio();document.body.append(audio);audio.muted=false;audio.muted"})).await;
+    assert_eq!(muted.body["result"],true,"{}",muted.body);
+    assert_eq!(t.wv(&tok,"eval",json!({"id":id,"script":"const link=document.createElement('a');link.href=URL.createObjectURL(new Blob(['download payload']));link.download='mini-host-test.txt';link.click();true"})).await.status,200);
+    let download=wait_for(&mut events,"completed download",10,|e|e["event"]=="download"&&e["state"]=="completed"&&e["id"]==id).await;
+    let path=PathBuf::from(download["path"].as_str().unwrap());
+    assert!(path.starts_with(work_dir().join("downloads")));
+    assert_eq!(std::fs::read_to_string(&path).unwrap(),"download payload");
+    assert_eq!(t.wv(&tok,"eval",json!({"id":id,"script":"var popup=window.open('about:blank');setTimeout(()=>popup.location.href='https://example.com',20);true"})).await.status,200);
+    let popup=wait_for(&mut events,"deferred popup URL",10,|e|e["event"]=="newWindow"&&e["id"]==id).await;
+    assert_eq!(popup["engine"],PACK_A);
+    assert_eq!(popup["store"],"personal");
+    assert_eq!(t.wv(&tok,"close",json!({"id":id,"viewInstance":"new"})).await.status,403,"the old view's token cannot close the adopted page");
+    assert_eq!(t.wv(&fresh,"close",json!({"id":id})).await.status,200);
+    t.host.shutdown.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn create_binds_header_reports_navigation_failure_and_updates_inspector_title() {
+    if !have_chrome() { return; }
+    let system=std::sync::Arc::new(InspectorSystem::default());
+    let t=start_with(Some(system.clone())).await;
+    t.install(pack_manifest(PACK_A,&"0".repeat(64),1)).await;
+    t.install(app_manifest(BROWSER)).await;
+    let tok=t.view_token(BROWSER,Some("pane-1")).await;
+    let forger=t.view_token(BROWSER,Some("forged")).await;
+    let mut events=t.events(&tok).await;
+    // Release a local ephemeral port to exercise connection refusal without an external service.
+    let unused=std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let bad_url=format!("http://127.0.0.1:{}/",unused.local_addr().unwrap().port());
+    drop(unused);
+    let (endpoint,token,body)=(format!("{}/api/v1/cap/host.webview/create",t.host.url()),tok.clone(),json!({"engine":PACK_A,"url":bad_url,"bounds":{"x":0,"y":0,"w":400,"h":300},"visible":false,"viewInstance":"forged"}));
+    let created:Value=tokio::task::spawn_blocking(move||ureq::post(endpoint).header("Authorization",&format!("Bearer {token}")).header("instance","pane-1").send_json(body).unwrap().body_mut().read_json().unwrap()).await.unwrap();
+    let id=created["id"].as_str().unwrap();
+    assert_eq!(created["loading"],false,"{created}");
+    assert!(created["navigationError"].as_str().unwrap().contains("ERR_CONNECTION_REFUSED"));
+    let error=wait_for(&mut events,"initial navigation error",10,|e|e["event"]=="loadError"&&e["id"]==id).await;
+    assert_eq!(error["error"],created["navigationError"]);
+    assert_eq!(error["url"],bad_url);
+    assert_eq!(t.wv(&forger,"hide",json!({"id":id,"viewInstance":"pane-1"})).await.status,403,"another view's token, whatever its body says");
+    assert_eq!(t.wv(&tok,"hide",json!({"id":id,"viewInstance":"forged"})).await.status,200,"the body does not rename the caller's view");
+    assert_eq!(t.req("PUT","/api/v1/settings",&t.shell,Some(json!({"developer.mode":true}))).await.status,200);
+    assert_eq!(t.wv(&tok,"navigate",json!({"id":id,"url":t.page("/")})).await.status,200);
+    wait_loaded(&mut events,id,"/").await;
+    assert_eq!(t.wv(&tok,"inspect",json!({"id":id})).await.status,200);
+    system.0.lock().unwrap().clear();
+    assert_eq!(t.wv(&tok,"eval",json!({"id":id,"script":"document.title='Live inspector title';true"})).await.status,200);
+    tokio::time::timeout(Duration::from_secs(10),async {
+        loop {
+            if system.0.lock().unwrap().iter().any(|c|c.op=="devtools.window"&&c.args["pageId"]==id&&c.args["title"]=="Developer Tools — Live inspector title") {break;}
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }).await.unwrap();
+    let calls=system.0.lock().unwrap().clone();
+    let updates:Vec<_>=calls.iter().filter(|c|c.op=="devtools.window").collect();
+    assert!(!updates.is_empty());
+    for update in updates {
+        assert_eq!(update.args["updateOnly"],true);
+        assert_eq!(update.args["pageId"],id);
+        assert!(update.args.get("url").is_none());
+    }
+    assert_eq!(t.wv(&tok,"close",json!({"id":id,"viewInstance":"pane-1"})).await.status,200);
+    t.host.shutdown.shutdown();
+}
+
+/// Records every forwarded call and answers `{}`: stands in for the desktop's native webview.
+#[derive(Default)]
+struct RecordingSystem(std::sync::Arc<Mutex<Vec<mini_contract::CapCall>>>);
+impl mini_contract::Capability for RecordingSystem {
+    fn id(&self)->&'static str {"host.webview"}
+    fn ops(&self)->&'static [&'static str] {&["navigate","back","forward","reload","stop","setBounds","show","hide","close","setMuted","adopt","input","edit"]}
+    fn op_side_effect(&self,_:&str)->mini_contract::SideEffect {mini_contract::SideEffect::Local}
+    fn call(&self,call:mini_contract::CapCall)->mini_contract::BoxFuture<'static,mini_contract::MiniResult<mini_contract::CapOutput>> {
+        self.0.lock().unwrap().push(call);
+        Box::pin(async {Ok(mini_contract::CapOutput::Json(json!({})))})
+    }
+}
+
+/// The SDK→HTTP boundary: the shell mints each frame's app token for its view instance, and `HostClient` sends that
+/// instance as `X-Mini-Instance` too. Every page-scoped op must reach the engine with the token's view (`viewInstance`):
+/// a header naming another view is refused, a body never renames the caller, and an app token minted for no view cannot
+/// act for one, or one view (or a frame of the same app holding a plain token) could drive another view's page.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn page_ops_carry_the_token_view_to_the_engine() {
+    let system=std::sync::Arc::new(RecordingSystem::default());
+    let t=start_with(Some(system.clone())).await;
+    t.install(app_manifest(BROWSER)).await;
+    let pane=t.view_token(BROWSER,Some("pane-1")).await;
+    let unbound=t.view_token(BROWSER,None).await;
+    let send=|token:&str,op:&str,header:Option<&str>,body:Value| {
+        let (url,token,header)=(format!("{}/api/v1/cap/host.webview/{op}",t.host.url()),token.to_owned(),header.map(str::to_owned));
+        async move {
+            tokio::task::spawn_blocking(move||{
+                let a:ureq::Agent=ureq::Agent::config_builder().http_status_as_error(false).build().into();
+                let mut r=a.post(&url).header("Authorization",&format!("Bearer {token}"));
+                if let Some(h)=header { r=r.header("X-Mini-Instance",&h); }
+                r.send_json(body).unwrap().status().as_u16()
+            }).await.unwrap()
+        }
+    };
+    let recorded=||system.0.lock().unwrap().len();
+    let last=||system.0.lock().unwrap().last().cloned().unwrap();
+    let plain=json!({"id":"wv_native","url":"https://example.org/","bounds":{"x":0,"y":0,"w":10,"h":10},"muted":true});
+    let forged=json!({"id":"wv_native","url":"https://example.org/","bounds":{"x":0,"y":0,"w":10,"h":10},"muted":true,"viewInstance":"pane-2","instance":"pane-2"});
+    for op in ["navigate","back","forward","reload","stop","setBounds","show","hide","close","setMuted","adopt"] {
+        // Exactly what the SDK sends: the view's token and header, no identity in the body.
+        assert_eq!(send(&pane,op,Some("pane-1"),plain.clone()).await,200,"{op}");
+        let call=last();
+        assert_eq!((call.op.as_str(),call.args["viewInstance"].clone()),(op,json!("pane-1")),"{op} carries the token's view");
+        // Body forgery, with or without the header: the token's view still reaches the engine, and nothing else does.
+        for header in [Some("pane-1"),None] {
+            assert_eq!(send(&pane,op,header,forged.clone()).await,200,"{op} {header:?}");
+            let call=last();
+            assert_eq!(call.args["viewInstance"],"pane-1","{op} {header:?}: the body does not rename the caller");
+            if op=="adopt" { assert_eq!(call.args["instance"],"pane-1","adopt binds the token's view"); }
+            else { assert!(call.args.get("instance").is_none(),"{op}: no second identity field reaches the engine"); }
+        }
+        // View spoofing: a header naming another view than the token's is refused before the engine sees it.
+        let before=recorded();
+        assert_eq!(send(&pane,op,Some("pane-2"),plain.clone()).await,403,"{op}: spoofed header");
+        // An app token minted for no view cannot act for one, whatever it names.
+        assert_eq!(send(&unbound,op,Some("pane-1"),forged.clone()).await,403,"{op}: unbound token with a header");
+        assert_eq!(send(&unbound,op,None,forged.clone()).await,403,"{op}: unbound token with a forged body");
+        assert_eq!(recorded(),before,"{op}: nothing refused reached the engine");
+    }
+    // `input` and `edit` act on the page's content: an app's call is bound to its token's view exactly like the ops
+    // above (the listing used to omit them, so a stale view could type into a page adopted away from it).
+    for (op,body) in [("input",json!({"id":"wv_native","action":"click","point":{"x":5,"y":5}})),("edit",json!({"id":"wv_native","command":"selectAll"}))] {
+        let mut forged_body=body.clone();
+        forged_body["viewInstance"]=json!("pane-2");
+        forged_body["instance"]=json!("pane-2");
+        assert_eq!(send(&pane,op,Some("pane-1"),body.clone()).await,200,"{op}");
+        let call=last();
+        assert_eq!((call.op.as_str(),call.args["viewInstance"].clone()),(op,json!("pane-1")),"{op} carries the token's view");
+        for header in [Some("pane-1"),None] {
+            assert_eq!(send(&pane,op,header,forged_body.clone()).await,200,"{op} {header:?}");
+            let call=last();
+            assert_eq!(call.args["viewInstance"],"pane-1","{op} {header:?}: the body does not rename the caller");
+            assert!(call.args.get("instance").is_none(),"{op}: no second identity field reaches the engine");
+        }
+        let before=recorded();
+        assert_eq!(send(&pane,op,Some("pane-2"),body.clone()).await,403,"{op}: spoofed header");
+        assert_eq!(send(&unbound,op,Some("pane-1"),forged_body.clone()).await,403,"{op}: unbound token with a header");
+        assert_eq!(send(&unbound,op,None,forged_body.clone()).await,403,"{op}: unbound token with a forged body");
+        assert_eq!(recorded(),before,"{op}: nothing refused reached the engine");
+    }
+    // A header that is present but invalid is refused, not ignored; so are two headers that disagree.
+    let before=recorded();
+    assert_eq!(send(&pane,"navigate",Some(&"x".repeat(129)),plain.clone()).await,400);
+    let (url,token)=(format!("{}/api/v1/cap/host.webview/navigate",t.host.url()),pane.clone());
+    let two=tokio::task::spawn_blocking(move||{
+        let a:ureq::Agent=ureq::Agent::config_builder().http_status_as_error(false).build().into();
+        a.post(&url).header("Authorization",&format!("Bearer {token}")).header("instance","pane-1").header("X-Mini-Instance","pane-2")
+            .send_json(json!({"id":"wv_native","url":"https://example.org/"})).unwrap().status().as_u16()
+    }).await.unwrap();
+    assert_eq!(two,400);
+    assert_eq!(recorded(),before,"nothing reached the engine");
+    // The claim itself is validated when the shell mints it, instead of being truncated into another view's id.
+    let r=t.post(&format!("/api/v1/apps/{BROWSER}/token"),&t.shell,json!({"instance":"x".repeat(129)})).await;
+    assert_eq!(r.status,400,"{}",r.body);
+    t.host.shutdown.shutdown();
+}
+
+/// Run `body` in the realm of same-origin iframe `frame` of page `id` (its own globals, hook and media prototypes).
+async fn in_frame(t: &T, tok: &str, id: &str, frame: &str, body: &str) -> Value {
+    let script = format!("new Promise(r=>{{const f=document.getElementById({frame:?});const go=()=>r(f.contentWindow.eval({body:?}));f.contentDocument?.readyState==='complete'&&f.contentWindow.location.href!=='about:blank'?go():f.addEventListener('load',go,{{once:true}})}})");
+    let r = t.wv(tok, "eval", json!({ "id": id, "script": script })).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    r.body["result"].clone()
+}
+
+/// Regression (review P1): a same-process iframe got the media hook with the state baked in at setup (`false`), and a
+/// `setMuted` that ran before the iframe's context was tracked reached only known contexts; the setup's reconciliation
+/// then went to the default (main-frame) context only, so the iframe stayed audible. Each newly reported page context
+/// is now set to the latest mute state. The mute is issued while the page is still being set up and loaded (the race
+/// window: it is not forced, so a run may also take the already-ordered path), and an iframe added after the mute is
+/// checked too; WebAudio from the iframe is the audible signal, with an unmuted positive control.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_same_process_iframe_follows_the_page_mute_and_its_audio_is_reported_only_when_unmuted() {
+    if !have_chrome() {
+        return;
+    }
+    let t = start().await;
+    t.install(pack_manifest(PACK_A, &"0".repeat(64), 1)).await;
+    t.install(app_manifest(BROWSER)).await;
+    let tok = t.app_token(BROWSER).await;
+    assert_eq!(t.set_engine(PACK_A).await.status, 200);
+    let mut ev = t.events(&tok).await;
+    let r = t.wv(&tok, "create", json!({ "url": t.page("/media-host"), "bounds": {"x":0,"y":0,"w":400,"h":300}, "viewInstance": "v1" })).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let id = r.body["id"].as_str().unwrap().to_string();
+    let muted = t.wv(&tok, "setMuted", json!({ "id": id, "muted": true })).await;
+    assert_eq!(muted.status, 200, "{}", muted.body);
+    wait_loaded(&mut ev, &id, "/media-host").await;
+    // An iframe created after the mute: a fresh document and context.
+    let added = t.wv(&tok, "eval", json!({ "id": id, "script": "const f=document.createElement('iframe');f.id='f2';f.src='/media-child';document.body.append(f);true" })).await;
+    assert_eq!(added.status, 200, "{}", added.body);
+    // The reconciliation is posted, not awaited: give the frames a bounded moment to receive it.
+    let muted_js = "!!window.__miniAudio && (()=>{const a=new Audio();a.muted=false;return a.muted})()";
+    for frame in ["f1", "f2"] {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let v = in_frame(&t, &tok, &id, frame, muted_js).await;
+            if v == true { break; }
+            assert!(Instant::now() < deadline, "{frame}: a same-process iframe's media is not muted after setMuted: {v}");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+    // WebAudio in the first iframe (quiet: the meter threshold is 1e-4). Muted: never reported audible.
+    let tone = "(()=>{const c=new AudioContext();const o=c.createOscillator();const g=c.createGain();g.gain.value=0.002;o.connect(g);g.connect(c.destination);o.start();window.__tone=c;c.resume();return true})()";
+    assert_eq!(in_frame(&t, &tok, &id, "f1", tone).await, true);
+    let quiet = tokio::time::timeout(Duration::from_millis(1500), async {
+        loop {
+            match ev.recv().await {
+                Some(e) if e["event"] == "audible" && e["id"] == id.as_str() && e["audible"] == true => return e,
+                Some(_) => continue,
+                None => std::future::pending::<()>().await,
+            }
+        }
+    }).await;
+    assert!(quiet.is_err(), "a muted page reported its iframe audible: {quiet:?}");
+    assert_eq!(in_frame(&t, &tok, &id, "f1", "window.__tone.state").await, "running", "the positive control needs running audio");
+    // Positive control: unmuted, the same iframe tone is reported; muted again, it is not.
+    assert_eq!(t.wv(&tok, "setMuted", json!({ "id": id, "muted": false })).await.status, 200);
+    wait_for(&mut ev, "the iframe's tone reported audible", 10, |e| e["event"] == "audible" && e["id"] == id.as_str() && e["audible"] == true).await;
+    assert_eq!(t.wv(&tok, "setMuted", json!({ "id": id, "muted": true })).await.status, 200);
+    wait_for(&mut ev, "muted again", 10, |e| e["event"] == "audible" && e["id"] == id.as_str() && e["audible"] == false).await;
+    assert_eq!(in_frame(&t, &tok, &id, "f2", muted_js).await, true);
+    assert_eq!(t.wv(&tok, "close", json!({ "id": id })).await.status, 200);
+    t.host.shutdown.shutdown();
+}
+
+/// Regression (review P1): an iframe that navigates reports its new document's context before `Page.frameNavigated`,
+/// and the host used to forget it on that navigation, so a later `setMuted` missed the frame while answering success.
+/// `setMuted` now answers `confirmed` only once every document applied the state: right after that answer (no polling),
+/// the frames' real media elements are muted. Under a JavaScript dialog the page cannot answer: the mute says `pending`
+/// promptly and a `muteState` event confirms it once the dialog is answered.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn set_muted_confirms_real_frame_media_after_an_iframe_navigates_and_reports_pending_under_a_dialog() {
+    if !have_chrome() {
+        return;
+    }
+    let t = start().await;
+    t.install(pack_manifest(PACK_A, &"0".repeat(64), 1)).await;
+    t.install(app_manifest(BROWSER)).await;
+    let tok = t.app_token(BROWSER).await;
+    assert_eq!(t.set_engine(PACK_A).await.status, 200);
+    let mut ev = t.events(&tok).await;
+    let r = t.wv(&tok, "create", json!({ "url": t.page("/media-host"), "bounds": {"x":0,"y":0,"w":400,"h":300}, "viewInstance": "v1" })).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let id = r.body["id"].as_str().unwrap().to_string();
+    wait_loaded(&mut ev, &id, "/media-host").await;
+    // The iframe commits a new document (its context is reported before its navigation).
+    assert_eq!(in_frame(&t, &tok, &id, "f1", "location.href.includes('/media-child')").await, true);
+    let navigated = "new Promise(r=>{const f=document.getElementById('f1');f.addEventListener('load',()=>r(f.contentWindow.location.search),{once:true});f.src='/media-child?next'})";
+    let r = t.wv(&tok, "eval", json!({ "id": id, "script": navigated })).await;
+    assert_eq!((r.status, r.body["result"].clone()), (200, json!("?next")), "{}", r.body);
+    // Real media state of the frame's document: an element the page tries to unmute stays muted while the page is muted.
+    let element_muted = "(()=>{const a=document.body.querySelector('audio')||document.body.appendChild(document.createElement('audio'));a.muted=false;return a.muted})()";
+    let muted = t.wv(&tok, "setMuted", json!({ "id": id, "muted": true, "requestId": "real-mute" })).await;
+    assert_eq!(muted.status, 200, "{}", muted.body);
+    assert_eq!((muted.body["state"].clone(), muted.body["ok"].clone(), muted.body["requestId"].clone()), (json!("confirmed"), json!(true), json!("real-mute")), "{}", muted.body);
+    assert!(muted.body["documents"].as_u64().unwrap() >= 2, "the main document and the navigated iframe: {}", muted.body);
+    assert_eq!(in_frame(&t, &tok, &id, "f1", element_muted).await, true, "confirmed, but the navigated iframe's media is not muted");
+    let main = t.wv(&tok, "eval", json!({ "id": id, "script": element_muted })).await;
+    assert_eq!(main.body["result"], true, "{}", main.body);
+    // A dialog withholds the page's answers: the unmute is pending, then confirmed by an event once it is answered.
+    let r = t.wv(&tok, "eval", json!({ "id": id, "script": "setTimeout(()=>alert('hold'),0);true" })).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let d = wait_for(&mut ev, "the dialog", 10, |e| e["event"] == "dialog" && e["id"] == id.as_str()).await;
+    let started = Instant::now();
+    let unmuted = t.wv(&tok, "setMuted", json!({ "id": id, "muted": false, "requestId": "real-unmute" })).await;
+    assert_eq!(unmuted.status, 200, "{}", unmuted.body);
+    assert_eq!((unmuted.body["state"].clone(), unmuted.body["ok"].clone(), unmuted.body["requestId"].clone()), (json!("pending"), json!(false), json!("real-unmute")), "{}", unmuted.body);
+    assert!(started.elapsed() < Duration::from_secs(3), "the mute waited on the dialog: {:?}", started.elapsed());
+    let answered = t.wv(&tok, "answerDialog", json!({ "id": id, "requestId": d["requestId"], "accept": true })).await;
+    assert_eq!(answered.status, 200, "{}", answered.body);
+    let state = wait_for(&mut ev, "the mute's outcome", 10, |e| e["event"] == "muteState" && e["id"] == id.as_str()).await;
+    assert_eq!((state["muted"].clone(), state["state"].clone(), state["requestId"].clone()), (json!(false), json!("confirmed"), json!("real-unmute")), "{state}");
+    assert_eq!(in_frame(&t, &tok, &id, "f1", element_muted).await, false, "unmute confirmed, but the iframe's media is still muted");
+    assert_eq!(t.wv(&tok, "close", json!({ "id": id })).await.status, 200);
+    t.host.shutdown.shutdown();
+}
+
+/// A tiny page server on IPv6 loopback, an origin (`http://[::1]:<port>`) the host's CORS rule does not grant. `None`
+/// where IPv6 loopback is unavailable.
+async fn ipv6_page_server() -> Option<u16> {
+    let l = tokio::net::TcpListener::bind(("::1", 0)).await.ok()?;
+    let port = l.local_addr().ok()?.port();
+    tokio::spawn(async move {
+        while let Ok((mut s, _)) = l.accept().await {
+            tokio::spawn(async move {
+                let mut buf = [0u8; 4096];
+                let _ = s.read(&mut buf).await;
+                let body = "<!doctype html><title>v6</title>v6";
+                let _ = s.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes()).await;
+            });
+        }
+    });
+    Some(port)
+}
+
+/// The CORS layer as a real browser exercises it (not a hand-built `OPTIONS`): a page on another loopback origin calls
+/// the host with `Authorization`, a JSON body and `X-Mini-Instance`, which Chromium must preflight; the preflight and the
+/// real requests succeed, and the page reads the answers. From an origin the host does not grant, the browser blocks it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_real_browser_preflights_and_completes_cross_origin_calls_naming_the_view_instance() {
+    if !have_chrome() {
+        return;
+    }
+    let t = start().await;
+    t.install(pack_manifest(PACK_A, &"0".repeat(64), 1)).await;
+    t.install(app_manifest(BROWSER)).await;
+    let tok = t.app_token(BROWSER).await;
+    assert_eq!(t.set_engine(PACK_A).await.status, 200);
+    let mut ev = t.events(&tok).await;
+    let host = format!("http://127.0.0.1:{}", t.host.addr.port());
+    let calls = format!(
+        r#"(async()=>{{try{{
+            const mint=await fetch({mint:?},{{method:'POST',headers:{{'Authorization':'Bearer '+{shell:?},'Content-Type':'application/json','X-Mini-Instance':'dev'}},body:JSON.stringify({{instance:'dev'}})}});
+            const token=(await mint.json()).token;
+            const status=await fetch({status:?},{{headers:{{'Authorization':'Bearer '+token,'X-Mini-Instance':'dev'}}}});
+            return JSON.stringify({{origin:location.origin,mint:mint.status,token:typeof token,status:status.status,body:await status.text()}});
+        }}catch(e){{return JSON.stringify({{origin:location.origin,error:String(e)}})}}}})()"#,
+        mint = format!("{host}/api/v1/apps/{BROWSER}/token"),
+        shell = t.shell,
+        status = format!("{host}/api/v1/status"),
+    );
+    let r = t.wv(&tok, "create", json!({ "url": t.page("/"), "bounds": {"x":0,"y":0,"w":400,"h":300}, "viewInstance": "v1" })).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let id = r.body["id"].as_str().unwrap().to_string();
+    wait_loaded(&mut ev, &id, "localhost").await;
+    let run = |id: String| { let calls = calls.clone(); let t = &t; let tok = tok.clone(); async move {
+        let r = t.wv(&tok, "eval", json!({ "id": id, "script": calls })).await;
+        assert_eq!(r.status, 200, "{}", r.body);
+        serde_json::from_str::<Value>(r.body["result"].as_str().unwrap()).unwrap()
+    } };
+    let ok = run(id.clone()).await;
+    assert_eq!(ok["origin"], format!("http://localhost:{}", t.web), "the page must be cross-origin to the host: {ok}");
+    assert_eq!((ok["mint"].as_u64(), ok["token"].as_str(), ok["status"].as_u64()), (Some(200), Some("string"), Some(200)), "{ok}");
+    assert!(ok.get("error").is_none(), "{ok}");
+    // A foreign origin: Chromium blocks the preflighted call itself (the page sees only a network error).
+    if let Some(v6) = ipv6_page_server().await {
+        let url = format!("http://[::1]:{v6}/");
+        assert_eq!(t.wv(&tok, "navigate", json!({ "id": id, "url": url })).await.status, 200);
+        wait_loaded(&mut ev, &id, "[::1]").await;
+        let denied = run(id.clone()).await;
+        assert_eq!(denied["origin"], format!("http://[::1]:{v6}"), "{denied}");
+        assert!(denied["error"].as_str().is_some_and(|e| e.contains("TypeError")), "a foreign origin must not pass CORS: {denied}");
+    } else {
+        eprintln!("skipped the foreign-origin half: no IPv6 loopback");
+    }
+    assert_eq!(t.wv(&tok, "close", json!({ "id": id })).await.status, 200);
+    t.host.shutdown.shutdown();
 }

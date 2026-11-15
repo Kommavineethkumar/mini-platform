@@ -137,7 +137,8 @@ describe("switching copy", () => {
     expect(c.mayNot).toHaveLength(1);
     expect(c.mayNot[0]).toMatch(/Site storage/);
     expect(c.warning).toMatch(/Some sites may sign you out/);
-    expect(c.lead).toMatch(/reopen in Chromium/);
+    expect(c.lead).toContain("New tabs will use Chromium");
+    expect(c.lead).toContain("keep their current engine");
   });
   it("words the result toast", () => {
     const r = (moved: number): SwitchResult => ({ cookies: { moved, skipped: 0 }, notMoved: ["localStorage"], warnings: [] });
@@ -314,7 +315,7 @@ describe("engine client", () => {
       "POST /api/v1/engines/switch",
       "POST /api/v1/engines/dev.mini.engine.chromium/check",
     ]);
-    expect(JSON.parse(String(calls[4]!.init.body))).toEqual({ to: "dev.mini.engine.chromium", migrate: true });
+    expect(JSON.parse(String(calls[4]!.init.body))).toEqual({ engine: "dev.mini.engine.chromium", copyCookies: true });
   });
 });
 

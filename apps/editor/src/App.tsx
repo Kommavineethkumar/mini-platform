@@ -13,12 +13,12 @@ import { explain, fsx, indexFiles, isNoWorkspace, walkFiles } from "./files";
 import { FindInFiles } from "./FindInFiles";
 import { loadLang } from "./lang";
 import { isMarkdownPath, renderMarkdown } from "./markdown";
-import { LANG_LABEL, Lang, MAX_OPEN_BYTES, WORKSPACE, basename, dirname, extname, fileUrlPath, join, langOf, looksBinary, relCandidates, relPath } from "./paths";
+import { LANG_LABEL, Lang, MAX_OPEN_BYTES, WORKSPACE, basename, dirname, extname, fileUrlPath, join, langOf, looksBinary, relCandidates, relPath, toHostPath } from "./paths";
 import { QuickOpen } from "./QuickOpen";
 import { searchWorkspace, type ResultTarget, type SearchOptions } from "./search";
 import { DirState, Tree } from "./Tree";
 
-interface Tab { path: string; name: string; lang: Lang; dirty: boolean; mtime: number; kind: "text" | "binary" | "large"; note?: string; external?: boolean; /** When the restored draft was written (ms), while its banner shows. */ restored?: number }
+interface Tab { path: string; name: string; lang: Lang; dirty: boolean; mtime: number; kind: "text" | "binary" | "large"; note?: string; external?: boolean; /** When the restored draft was written (ms), while its banner shows. */ restored?: number; draft?: boolean; sourceUrl?: string }
 type Pos = { line?: number; column?: number };
 type Mode = "edit" | "preview" | "diff";
 type CheckpointDiff = { path: string } & ({ loading: true } | { error: string } | { none: true } | { rows: DiffRow[]; note?: string; label: string });
@@ -42,6 +42,8 @@ export function App() {
   const [find, setFind] = useState<string | null>(null);
   const [index, setIndex] = useState<{ files: string[]; truncated: boolean; loading: boolean }>({ files: [], truncated: false, loading: false });
   const [newFile, setNewFile] = useState<string | null>(null);
+  const [saveAs, setSaveAs] = useState<{ path: string; name: string; closeAfter: boolean } | null>(null);
+  const [creating, setCreating] = useState(false);
   const [confirmClose, setConfirmClose] = useState<string | null>(null);
   const [pos, setPos] = useState({ line: 1, col: 1 });
   const [sel, setSel] = useState<{ from: number; to: number } | null>(null);
@@ -89,7 +91,7 @@ export function App() {
   const cbs = useRef({
     onChange: (v: EditorView) => {
       const p = activeRef.current; if (!p) return;
-      const dirty = !v.state.doc.eq(saved.current.get(p) ?? v.state.doc);
+      const dirty = !saved.current.has(p) || !v.state.doc.eq(saved.current.get(p)!);
       const t = tabsRef.current.find((x) => x.path === p);
       if (t && t.dirty !== dirty) patchTab(p, { dirty });
       const ws = wsRef.current;
@@ -147,6 +149,19 @@ export function App() {
       requestAnimationFrame(() => { if (modeRef.current === "edit") v.focus(); });
     }
   }, []);
+
+  const openDraft = (input: unknown) => {
+    if (!input || typeof input !== "object") return;
+    const d = input as { text?: unknown; title?: unknown; sourceUrl?: unknown; language?: unknown };
+    if (typeof d.text !== "string") return;
+    const path = `draft:${crypto.randomUUID()}`;
+    const name = typeof d.title === "string" && d.title.trim() ? d.title.trim() : "Untitled snippet";
+    const lang = typeof d.language === "string" && Object.hasOwn(LANG_LABEL, d.language) ? d.language as Lang : langOf(name);
+    const tab: Tab = { path, name, lang, dirty: true, mtime: 0, kind: "text", draft: true, sourceUrl: typeof d.sourceUrl === "string" ? d.sourceUrl : undefined };
+    states.current.set(path, newState(d.text, lang, path));
+    tabsRef.current = [...tabsRef.current, tab]; setTabs(tabsRef.current);
+    activate(path); setQuick(false); setError(null);
+  };
 
   // ------------------------------------------------------------------ tree
   const loadDir = useCallback(async (rel: string) => {
@@ -215,10 +230,11 @@ export function App() {
     } catch (e) { if (seq === contextSeq.current) setError(explain(e)); throw e; }
   }, [activate, loadDir, store]);
 
-  const save = useCallback(async () => {
+  const save = useCallback(async (closeAfter = false) => {
     const p = activeRef.current, v = view.current;
     const t = tabsRef.current.find((x) => x.path === p);
     if (!p || !v || !t || t.kind !== "text") return false;
+    if (t.draft) { setSaveAs({ path: p, name: "", closeAfter }); return false; }
     const doc = v.state.doc, ws = wsRef.current, seq = contextSeq.current;
     const previous = saves.current.get(p);
     setError(null);
@@ -284,7 +300,7 @@ export function App() {
   const checkExternal = useCallback(async () => {
     const seq = contextSeq.current;
     for (const t of tabsRef.current) {
-      if (t.kind !== "text") continue;
+      if (t.kind !== "text" || t.draft) continue;
       try {
         const st = await fsx.stat(t.path);
         if (seq !== contextSeq.current) return;
@@ -315,6 +331,31 @@ export function App() {
     } catch (e) { setError(`Could not create the file: ${explain(e)}`); }
   };
 
+  const saveDraft = async () => {
+    if (!saveAs || creating) return;
+    const { path: draftPath, name, closeAfter } = saveAs;
+    const state = activeRef.current === draftPath ? view.current?.state : states.current.get(draftPath);
+    if (!state) { setSaveAs(null); return; }
+    setCreating(true); setError(null);
+    try {
+      const path = relPath(name);
+      if (!path) throw new Error("Give the file a name.");
+      // create refuses existing files, so a snippet never silently overwrites workspace content.
+      await mini.cap("host.fs", "create", { path: toHostPath(path), content: state.doc.toString(), createDirs: true });
+      const current = activeRef.current === draftPath ? view.current?.state : states.current.get(draftPath);
+      if (current && tabsRef.current.some((t) => t.path === draftPath)) {
+        const clean = current.doc.eq(state.doc);
+        states.current.delete(draftPath); states.current.set(path, current); saved.current.set(path, state.doc);
+        tabsRef.current = tabsRef.current.map((t) => t.path === draftPath ? { ...t, path, name: basename(path), draft: false, dirty: !clean } : t);
+        setTabs(tabsRef.current);
+        if (activeRef.current === draftPath) { activeRef.current = path; setActive(path); }
+        if (closeAfter && clean) doClose(path);
+      }
+      setSaveAs(null); refreshTree(); mini.ui.toast(`Saved ${basename(path)}`);
+    } catch (e) { setError(`Could not save the draft: ${explain(e)}`); }
+    finally { setCreating(false); }
+  };
+
   /** A file: URL → the workspace-relative path of the same file (same size and time), then open it. */
   const openFileUrl = async (url: unknown) => {
     const abs = fileUrlPath(url);
@@ -332,7 +373,8 @@ export function App() {
 
   /** `{ path, line, column }` as view params (at open and on later hand-offs): open the file there. */
   const openParams = (params: unknown) => {
-    const p = params as { path?: unknown; line?: unknown; column?: unknown } | null | undefined;
+    const p = params as { path?: unknown; line?: unknown; column?: unknown; draft?: unknown } | null | undefined;
+    if (p?.draft) { openDraft(p.draft); return; }
     if (typeof p?.path === "string" && p.path) void openFile(p.path, { line: wholeNumber(p.line), column: wholeNumber(p.column) }).catch(() => {});
   };
 
@@ -398,12 +440,15 @@ export function App() {
   };
 
   /** What the window-level handlers call: always the functions of the latest render. */
-  const act = useRef({ openFind, ask, openParams, openFileUrl });
-  act.current = { openFind, ask, openParams, openFileUrl };
+  const act = useRef({ openFind, ask, openParams, openFileUrl, openDraft });
+  act.current = { openFind, ask, openParams, openFileUrl, openDraft };
 
   // ------------------------------------------------------------------ lifecycle
   useEffect(() => {
-    void loadDir("").then(() => act.current.openParams(mini.view.params));
+    // A draft (a selection handed over from another app) needs no folder, so it opens at once; a path opens after the tree loads.
+    const launch = mini.view.params;
+    if ((launch as { draft?: unknown } | null | undefined)?.draft) { act.current.openParams(launch); void loadDir(""); }
+    else void loadDir("").then(() => act.current.openParams(launch));
     const offVis = mini.on("visibility", (v) => { if (v) { void checkExternal(); refreshTree(); } else saver.flush(); });
     const onFocus = () => { void checkExternal(); };
     const onHide = () => saver.flush();
@@ -420,9 +465,12 @@ export function App() {
       void loadDir("");
     });
     // open.url with a file: URL (CONTRACT § 3.8): open it here when it is inside the workspace folder.
-    const offIntent = mini.on("intent", (i) => { if (i.intent === "open.url") void act.current.openFileUrl((i.data as { url?: unknown }).url); });
+    const offIntent = mini.on("intent", (i) => {
+      if (i.intent === "open.url") void act.current.openFileUrl((i.data as { url?: unknown }).url);
+      else if (i.intent === "share.text") act.current.openDraft(i.data);
+    });
     // New params for a view that is already open (the shell's search, another app's "open at line").
-    const offCmd = mini.on("command", (c) => { if (c.name === "view.params") act.current.openParams((c.args as { params?: unknown } | undefined)?.params); });
+    const offCmd = mini.on("command", (c) => { if (c.name === "view.params") act.current.openParams((c.args as { params?: unknown } | undefined)?.params ?? c.args); });
     const offOpen = mini.handle("editor.open.v1", async (input: { path: string; line?: number; column?: number }) => {
       const path = await openFile(input.path, { line: wholeNumber(input.line), column: wholeNumber(input.column) });
       return { opened: true, path };
@@ -452,7 +500,7 @@ export function App() {
   const showEditor = isText && shown === "edit";
 
   useEffect(() => {
-    mini.ui.setTitle(tab ? `${tab.name}${tab.dirty ? " •" : ""}` : "Editor", tab ? `Editor · ${tab.path}` : undefined);
+    mini.ui.setTitle(tab ? `${tab.name}${tab.dirty ? " •" : ""}` : "Editor", tab ? `Editor · ${tab.draft ? tab.name : tab.path}` : undefined);
   }, [tab?.path, tab?.name, tab?.dirty]);
   useEffect(() => { const v = view.current; if (v) requestAnimationFrame(() => v.requestMeasure()); }, [showTree, compact, active, shown]);
 
@@ -482,7 +530,8 @@ export function App() {
 
   const dirtyPaths = useMemo(() => new Set(tabs.filter((t) => t.dirty).map((t) => t.path)), [tabs]);
   const dirtyTab = tab?.dirty;
-  const crumbs = tab ? tab.path.split("/") : [];
+  const closingName = tabs.find((t) => t.path === confirmClose)?.name ?? "file";
+  const crumbs = tab ? (tab.draft ? [tab.name] : tab.path.split("/")) : [];
   const cp = checkpoint && tab && checkpoint.path === tab.path ? checkpoint : null;
   const diffRows = diffBase === "saved" ? unsaved : cp && "rows" in cp ? cp.rows : [];
   const stats = diffStats(diffRows);
@@ -490,7 +539,7 @@ export function App() {
 
   return (
     <div ref={rootRef} class={`ed mini-root${compact ? " compact" : ""}`}>
-      {(noWorkspace || fatal) && <div class="center ed-blocker">{noWorkspace ?
+      {(noWorkspace || fatal) && !tab?.draft && <div class="center ed-blocker">{noWorkspace ?
         <Empty icon="folder" title="No workspace folder yet" sub="Editor works on the folder of your current workspace. Set one in Settings › Workspaces, then come back."
           action={<Button kind="primary" onClick={() => mini.ui.openView({ app: "core", view: "settings", params: { section: "workspaces" } })}>Open Workspace settings</Button>} /> :
         <Empty icon="warn" title="Editor can't open your files" sub={fatal!} action={<Button icon="refresh" onClick={() => { setFatal(null); void loadDir(""); }}>Try again</Button>} />}</div>}
@@ -509,7 +558,7 @@ export function App() {
           {compact && <IconButton icon="sidebar" label={showTree ? "Hide files" : "Show files"} onClick={() => setShowTree((s) => !s)} />}
           <Icon name="code" size={14} />
           <span class="crumb">Editor</span>
-          {tab && <><span class="crumb">/</span><span class="path" title={tab.path}><bdi>{crumbs.join(" › ")}</bdi></span></>}
+          {tab && <><span class="crumb">/</span><span class="path" title={tab.draft ? tab.name : tab.path}><bdi>{crumbs.join(" › ")}</bdi></span></>}
           {!tab && <span style={{ flex: 1 }} />}
           {dirtyTab && <Button size="sm" kind="primary" onClick={() => void save()} disabled={saving.has(tab!.path)}>{saving.has(tab!.path) ? "Saving…" : "Save"}</Button>}
           {isText && <Segmented label="View" items={modes} value={shown} onChange={setMode} />}
@@ -522,7 +571,7 @@ export function App() {
         {tabs.length > 0 && (
           <div class="tabs" role="tablist" aria-label="Open files">
             {tabs.map((t) => (
-              <div key={t.path} class="tab" role="tab" aria-selected={t.path === active} title={t.path}>
+              <div key={t.path} class="tab" role="tab" aria-selected={t.path === active} title={t.draft ? t.name : t.path}>
                 <button type="button" class="name" onClick={() => activate(t.path)}>{t.name}{t.dirty && <span class="dirty" aria-label="Unsaved changes" />}</button>
                 <button type="button" class="x" aria-label={`Close ${t.name}`} onClick={() => closeTab(t.path)}><Icon name="x" size={10} /></button>
               </div>
@@ -531,6 +580,7 @@ export function App() {
         )}
 
         {error && <div style={{ padding: "8px 12px 0" }}><ErrorNote error={error} /></div>}
+        {tab?.sourceUrl && <div class="ext"><Icon name="link" size={14} /><span style={{ minWidth: 0, overflowWrap: "anywhere" }}>Source: <bdi>{tab.sourceUrl}</bdi></span></div>}
         {tab?.external && (
           <div class="ext" role="alert"><Icon name="warn" size={14} /><span style={{ flex: 1 }}>{tab.name} changed on disk while you have unsaved edits.</span>
             <Button size="sm" onClick={() => void reload(tab.path)}>Load disk version</Button><Button size="sm" kind="ghost" onClick={() => patchTab(tab.path, { external: false })}>Keep mine</Button></div>
@@ -614,11 +664,18 @@ export function App() {
           <Field label="File name" value={newFile} onInput={setNewFile} placeholder="notes.md or src/lib.rs" onEnter={() => void createFile()} />
         </Dialog>
       )}
+      {saveAs && (
+        <Dialog title="Save draft to workspace" sub="Choose a new file name. Existing files will not be replaced." width={420} onClose={() => { if (!creating) setSaveAs(null); }}
+          footer={<><Button disabled={creating} onClick={() => setSaveAs(null)}>Cancel</Button><Button kind="primary" disabled={creating || !saveAs.name.trim()} onClick={() => void saveDraft()}>{creating ? "Saving…" : "Save draft"}</Button></>}>
+          <Field label="File name" value={saveAs.name} onInput={(name) => setSaveAs({ ...saveAs, name })} placeholder="notes.md or src/snippet.ts" onEnter={() => void saveDraft()} />
+          {error && <ErrorNote error={error} />}
+        </Dialog>
+      )}
       {confirmClose && (
-        <Dialog title={`Save changes to ${basename(confirmClose)}?`} sub="Your edits will be lost if you don't save them." width={420} onClose={() => setConfirmClose(null)}
+        <Dialog title={`Save changes to ${closingName}?`} sub="Your edits will be lost if you don't save them." width={420} onClose={() => setConfirmClose(null)}
           footer={<><Button kind="danger" onClick={() => { const p = confirmClose; setConfirmClose(null); doClose(p); }}>Don't save</Button><Button onClick={() => setConfirmClose(null)}>Cancel</Button>
-            <Button kind="primary" onClick={() => { const p = confirmClose; setConfirmClose(null); void (async () => { if (activeRef.current !== p) activate(p); if (await save()) doClose(p); })(); }}>Save</Button></>}>
-          <span class="muted">{confirmClose}</span>
+            <Button kind="primary" onClick={() => { const p = confirmClose; setConfirmClose(null); void (async () => { if (activeRef.current !== p) activate(p); if (await save(true)) doClose(p); })(); }}>Save</Button></>}>
+          <span class="muted">{closingName}</span>
         </Dialog>
       )}
     </div>

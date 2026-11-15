@@ -3,10 +3,12 @@
 // Which one is not guessed from error codes: the host says what it is (`GET /api/v1/status` → `role`). A desktop
 // window always gets native pages (a refused `create` is shown as an error, never swapped for an iframe); any other
 // host (`mini serve`, a plain browser, headless Chrome) gets the iframe fallback.
-import { effect, signal, untracked } from "@preact/signals";
-import { audibleScript, findCountScript, clearFindScript } from "./core/scripts";
+import { computed, effect, signal, untracked } from "@preact/signals";
+import { audible, forgetPageAudio, handleAudible, handleMuteState, mutePage, muteStatus, pollPageAudio, syncPageAudio, type MuteStatus } from "./pageAudio";
+export { audible, muteStatus } from "./pageAudio";
+import { findCountScript, clearFindScript } from "./core/scripts";
 import { READER_FETCH_SCRIPT, extractFromHtml, type Article } from "./core/reader";
-import { canPlace, claim, heartbeat, lostTabs, ownerOf, type Owners } from "./core/ownership";
+import { canPlace, claim, heartbeat, lostTabs, ownerOf, supersedes, type Owners } from "./core/ownership";
 import { parsePrompt, permissionPhrase, type Prompt } from "./core/prompts";
 import { hostOf, isInternal, isWebUrl } from "./core/url";
 import { KV, type Tab } from "./core/types";
@@ -15,14 +17,17 @@ import { dropThumbs, maybeCapture } from "./thumbs";
 import { fetchIcon } from "./icons";
 import { dropExpiredPrompts, dropTabPrompts, noteDownload, permitFor, queuePrompt, quietToast, rememberedAnswer } from "./live";
 import { forgetNotes, noteForAgent } from "./agentNotes";
+import * as miniEnv from "./mini";
 import { hostRole, iframeRect, isVisible, mini, refreshRect, standalone, viewInstance } from "./mini";
 import { occlusionHolders } from "./shell";
-import { wv, type WebviewEvent } from "./webview";
+import { PageLoads } from "./pageLoads";
+import { wv, type InspectOptions, type NavigationResult, type WebviewEvent } from "./webview";
 import { activeTab, dispatch, noteTitle, noteVisit, settings, tabs, uid } from "./state";
-import { engineFailureText, kindOf, needsAsk, shortName, siteOf, type AskFor, type EngineKind, type Target } from "./engines/model";
-import { currentEngine, decline, declinedFor, engineById, enginesSettled, forgetTab, targetFor } from "./engines/registry";
+import { engineFailureText, needsAsk, shortName, siteOf, type AskFor, type EngineKind, type Target } from "./engines/model";
+import { acceptedSite, acceptSite, currentEngine, decline, declinedFor, engineById, enginesSettled, forgetTab, targetFor } from "./engines/registry";
 import { blockedTabs, downloadVerdict, enforceTab, forgetBlocked, orgPolicy } from "./orgPolicy";
-import { attachCanvas, closeSurface, openSurface, setCursor, startFrames, surfaceOf } from "./engines/offscreen";
+import { closeSurface, openSurface, setCursor, startFrames, surfaceOf } from "./engines/offscreen";
+import { AtomicUnsupportedError, CommitUncertainError, FencedError, HANDOFF_LEASE_MS, beginTransition, claimHolder, hostKv, ownTxn, readRecord, storedOwners, strandedMarker, type Transition } from "./handoffClaim";
 
 export type Mode = "unknown" | "native" | "iframe";
 export interface PageInfo {
@@ -55,15 +60,19 @@ export const iframeSrc = signal<Record<string, string>>({});
 export const visible = signal(isVisible());
 /** True while the app draws over the page area (internal page, reader mode); the native view stays hidden. */
 export const cover = signal(false);
-/** Tabs with a playing, unmuted media element. */
-export const audible = signal<ReadonlySet<string>>(new Set());
 
 let container: HTMLElement | null = null;
 let ro: ResizeObserver | null = null;
 const wvToTab = new Map<string, string>();
 const creating = new Map<string, Promise<void>>();
+const closing = new Map<string, Promise<void>>();
 const frames = new Map<string, HTMLIFrameElement>();
-const loadWaiters = new Map<string, Set<() => void>>();
+const loads = new PageLoads();
+const pageEpoch = new Map<string, number>();
+const earlyEvents = new Map<string, WebviewEvent[]>();
+let pendingCreates = 0;
+export const inspectedTabs = new Set<string>();
+export const owners = signal<Owners>({});
 let lastBounds: Bounds = { x: 0, y: 0, w: 800, h: 600 };
 /** The page box in the view's own pixels: what an off-screen engine renders into (no window offset). */
 let lastLocal: Bounds = { x: 0, y: 0, w: 800, h: 600 };
@@ -77,12 +86,16 @@ const sentBounds = new Map<string, string>();
 const sentVis = new Map<string, boolean>();
 
 const setPage = (tabId: string, patch: Partial<PageInfo>) => {
+  if (patch.loading === true && !pages.value[tabId]?.loading) loads.begin(tabId);
   pages.value = { ...pages.value, [tabId]: { ...pages.value[tabId], loading: pages.value[tabId]?.loading ?? false, ...patch } };
+  if (patch.loading === false) loads.finish(tabId, false);
 };
 
 export const frameRef = (tabId: string) => (el: HTMLIFrameElement | null) => { if (el) frames.set(tabId, el); else frames.delete(tabId); };
 const held = (tabId: string) => !!pages.value[tabId]?.wvId || !!iframeSrc.value[tabId];
 const heldTabs = () => [...new Set([...Object.entries(pages.value).filter(([, p]) => p.wvId).map(([id]) => id), ...Object.keys(iframeSrc.value)])];
+const iframeIsolationError = (tab: Tab) => tab.private || tab.agent ? "Private and agent tabs require an isolated browser engine; they cannot open in a preview frame." : undefined;
+const iframeReplacementError = "The preview frame cannot confirm that the replacement page loaded. The existing page was kept.";
 
 // ---------------------------------------------------------------- geometry
 
@@ -149,13 +162,16 @@ async function applyBounds(fresh = false) {
 
 // ---------------------------------------------------------------- role and ownership
 
+const externalBrowser = () => "isDesktopShell" in miniEnv && typeof miniEnv.isDesktopShell === "function" && miniEnv.isDesktopShell() === false;
+
 let resolving: Promise<void> | null = null;
-/** Settle `mode` from what the host says it is. Leaves it "unknown" when the host did not say (the first create decides). */
+/** Settle `mode` from what the host and enclosing shell window support. Leaves it "unknown" when neither said (the first create decides). */
 export function resolveMode(): Promise<void> {
   if (mode.value !== "unknown") return Promise.resolve();
+  if (externalBrowser()) { mode.value = "iframe"; return Promise.resolve(); }
   resolving ??= hostRole().then((role) => {
     if (mode.value !== "unknown") return;
-    if (role === "desktop") mode.value = "native";
+    if (role === "desktop" && !externalBrowser()) mode.value = "native";
     else if (role) mode.value = "iframe";
   }).finally(() => { resolving = null; });
   return resolving;
@@ -165,6 +181,89 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 let ownerQueue: Promise<unknown> = Promise.resolve();
 const serial = <T>(fn: () => Promise<T>): Promise<T> => { const p = ownerQueue.then(fn, fn); ownerQueue = p.catch(() => {}); return p; };
 const readOwners = async () => ((await mini.kv.get<Owners>(KV.owners).catch(() => undefined)) ?? {}) as Owners;
+/**
+ * Change the shared owners map: `change` gets a copy of the map as stored now and returns the next one (undefined:
+ * write nothing). The write is a compare-exchange against exactly what was read, retried when another view or
+ * document wrote in between, so it never drops an owner (of this tab or any other) that landed meanwhile. `change`
+ * may run more than once: it must be pure. Resolves to the map written, or undefined (nothing to write, storage
+ * unreadable, or every attempt lost; `strict` throws for the last two). Hosts without compareExchange (`legacy`) get a
+ * plain write, where the last writer wins.
+ */
+async function updateOwners(change: (o: Owners) => Owners | undefined, opts: { strict?: boolean } = {}): Promise<Owners | undefined> {
+  for (let attempt = 0; attempt < 8; attempt++) {
+    let raw: unknown;
+    try { raw = await mini.kv.get<unknown>(KV.owners); } catch (e) { if (opts.strict) throw e; return undefined; }
+    const next = change(raw && typeof raw === "object" && !Array.isArray(raw) ? { ...(raw as Owners) } : {});
+    if (!next) return undefined;
+    if (await writeOwnersIf(raw, next)) { owners.value = next; ownersChannel?.postMessage(null); return next; }
+    await sleep(5 + Math.floor(Math.random() * 20 * (attempt + 1))); // lost to another writer: read again
+  }
+  if (opts.strict) throw new Error("The tab list is busy. Try again in a moment.");
+  return undefined;
+}
+/**
+ * Put `prev` back as `tabId`'s owner (refreshed; none: no owner) iff the entry is still the one the rolling-back take
+ * or replacement wrote: this view, stamped with that operation's record epoch `epoch` (`Owner.epoch`; undefined for an
+ * operation without a transaction). Comparing the view alone is not enough: a newer take by this same view (a higher
+ * epoch) may have replaced the entry since, and a delayed rollback of the older one must not put `prev` back over it.
+ * `dropSelf`: a `prev` naming this view is dropped instead of refreshed.
+ */
+const restoreOwner = (tabId: string, prev: Owners[string] | undefined, epoch: number | undefined, opts: { dropSelf?: boolean } = {}) => updateOwners((o) => {
+  if (!wroteEntry(o, tabId, epoch)) return undefined;
+  if (prev && !(opts.dropSelf && prev.instance === viewInstance())) o[tabId] = { ...prev, at: Date.now() }; else delete o[tabId];
+  return o;
+});
+/** Is `tabId`'s entry the one an operation of this view backed by record epoch `epoch` wrote (and nothing newer)? */
+const wroteEntry = (o: Owners, tabId: string, epoch: number | undefined) => o[tabId]?.instance === viewInstance() && o[tabId]?.epoch === epoch;
+
+// ---- the tab's owner record (handoffClaim.ts): every change of holder is an atomic, fenced exchange on it
+/** `legacy`: the host has no `compareExchange`; takes fall back to the owners map alone (unfenced, last writer wins). */
+let fencing: "on" | "legacy" = "on";
+/** Switch to `legacy` when `e` says the host cannot exchange atomically; true when it did. */
+const legacyHost = (e: unknown) => { if (e instanceof AtomicUnsupportedError) { fencing = "legacy"; return true; } return false; };
+/**
+ * Does the host enforce adoption fencing (`wv.adopt` `fence`, handoffClaim.ts) for a family of pages (the id's prefix:
+ * native and off-screen pages are answered by different parts of the host)? Negotiated *before* the first adoption
+ * under a transaction (`wv.probeAdoptFencing`, side-effect free), so a host that would apply the adoption without the
+ * token never gets one: under a transaction, only a host known to fence adopts the live page; otherwise the take makes
+ * a replacement page (the source keeps its page until the replacement commits). Definite answers are kept; an
+ * inconclusive probe counts as "no" for that take and is asked again next time. An adoption that went through without
+ * echoing the token also settles "no".
+ */
+const adoptFencing = new Map<string, Promise<"yes" | "no" | "unknown">>();
+const pageFamily = (wvId: string) => wvId.split("_")[0] ?? "";
+async function fencingOf(wvId: string): Promise<"yes" | "no" | "unknown"> {
+  const family = pageFamily(wvId);
+  let asked = adoptFencing.get(family);
+  if (!asked) { asked = wv.probeAdoptFencing(wvId).catch(() => "unknown" as const); adoptFencing.set(family, asked); }
+  const answer = await asked;
+  if (answer === "unknown" && adoptFencing.get(family) === asked) adoptFencing.delete(family);
+  return answer;
+}
+/** Tests: forget what the host said about fencing. */
+export function resetAdoptFencingForTests() { adoptFencing.clear(); }
+/**
+ * Tabs this document is taking under a transaction that has not committed yet, with the page id the previous holder
+ * had (if any). Until the commit, a replacement page is published as `transferring` (the previous holder keeps its
+ * page), so the owners map never says the move happened before the record does.
+ */
+const uncommitted = new Map<string, string | undefined>();
+/**
+ * The owner-record epoch this view's owners entry for a tab stands for (`Owner.epoch`): a take's transaction epoch
+ * while it moves, the committed epoch after, the record's epoch when a heartbeat finds the record settled on this view.
+ */
+const recordGen = new Map<string, number>();
+/**
+ * Takes whose transaction adopted the live page (the host binds it here) and has not committed yet. Such a take that
+ * ends without its commit leaves a stale marker (`strandedMarker`), so the previous holder takes the page back.
+ */
+const liveAdoptions = new Map<string, Transition>();
+/** End `txn` without its commit; a take that adopted the live page leaves the marker its source recovers from. */
+async function endUncommitted(tabId: string, txn: Transition | undefined) {
+  if (!txn) return;
+  await txn.abort(liveAdoptions.get(tabId) === txn ? { restore: strandedMarker(txn) } : undefined);
+}
+const transferPending = (id: string) => uncommitted.has(id) && pages.value[id]?.wvId !== uncommitted.get(id);
 
 /** Claim the right to place `tabId`'s page. False when another live Browser view already holds it. */
 function acquire(tabId: string): Promise<boolean> {
@@ -172,39 +271,594 @@ function acquire(tabId: string): Promise<boolean> {
     const me = viewInstance();
     const o = await readOwners();
     if (!canPlace(o, tabId, me, Date.now())) return false;
-    await mini.kv.set(KV.owners, claim(o, tabId, me, Date.now())).catch(() => {});
+    if (fencing === "on" && uncommitted.has(tabId)) {
+      // A take of this document is placing a replacement: only its own transaction entitles it. Once another take
+      // preempted it, the placement path must not make this view the holder behind the winner's back.
+      const rec = await readRecord(hostKv, tabId).catch(() => "corrupt" as const);
+      if (!rec || rec === "corrupt" || !ownTxn(rec.txn, me)) return false;
+    } else if (fencing === "on") {
+      // The record decides: a holder that is not live in the owners map may be replaced (fenced: if it runs again, its
+      // heartbeat sees it lost the tab); a live transaction of another view keeps the tab where it is.
+      const ok = await claimHolder(hostKv, tabId, me, { allow: (rec) => !rec?.holder || ownerOf(o, tabId, Date.now()) !== rec.holder })
+        .catch((e) => (legacyHost(e) ? true : false));
+      if (!ok) return false;
+    }
+    // Only this tab's entry changes; owners other views wrote meanwhile (this tab's included, checked below) stay.
+    await updateOwners((cur) => claim(cur, tabId, me, Date.now()));
     await sleep(80);
     return ownerOf(await readOwners(), tabId, Date.now()) === me;
   });
 }
 
+type CreateOutcome = "committed" | "pending" | "rolled_back" | "failed";
+const isLoadFinished = (e: WebviewEvent) =>
+  e.event === "loaded" || ((e.event === "navigated" || e.event === "loading") && e.loading === false);
+
+type PendingCommit =
+  | {
+      kind: "switch";
+      destWvId: string;
+      replacing: PageInfo;
+      nextEngineOpt: string | null | undefined;
+      targetInfo: Target["info"];
+      timer: ReturnType<typeof setTimeout>;
+    }
+  | {
+      kind: "transfer";
+      destWvId: string;
+      prevOwner: Owners[string] | undefined;
+      /** The record epoch the take's owners entry was written with (`restoreOwner` puts `prevOwner` back only over it). */
+      epoch: number | undefined;
+      nextEngineOpt?: string | null;
+      targetInfo?: Target["info"];
+      timer: ReturnType<typeof setTimeout>;
+    };
+const pendingCommits = new Map<string, PendingCommit>();
+const pendingTransferOwners = new Map<string, Owners[string] | undefined>();
+/** Who waits for a tab's deferred commit to end (committed, rolled back, closed or replaced): `pendingSettled`. */
+const commitWaiters = new Map<string, (() => void)[]>();
+/** Every way a deferred commit ends goes through here, so `pendingSettled` never waits on one that is gone. */
+function dropPending(tabId: string) {
+  pendingCommits.delete(tabId);
+  const waiting = commitWaiters.get(tabId);
+  if (!waiting) return;
+  commitWaiters.delete(tabId);
+  for (const wake of waiting) wake();
+}
+/** Resolves once `tabId` has no deferred commit (immediately when it has none). Every one ends: the 30 s timer rolls back. */
+function pendingSettled(tabId: string): Promise<void> {
+  if (!pendingCommits.has(tabId)) return Promise.resolve();
+  return new Promise((wake) => { commitWaiters.set(tabId, [...(commitWaiters.get(tabId) ?? []), wake]); });
+}
+
+function commitPending(tabId: string) {
+  const p = pendingCommits.get(tabId);
+  if (!p) return;
+  dropPending(tabId);
+  clearTimeout(p.timer);
+  if (p.kind === "switch") {
+    const { [tabId]: _src, ...src } = iframeSrc.value; iframeSrc.value = src;
+    const oldId = p.replacing.wvId;
+    if (oldId) {
+      wvToTab.delete(oldId); forgetPageAudio(oldId); sentBounds.delete(oldId); sentVis.delete(oldId); closeSurface(oldId);
+      void wv.close(oldId).catch(() => {});
+      dropTabPrompts(tabId);
+      for (const hook of closedHooks) { try { hook(tabId, oldId); } catch { /* cleanup */ } }
+    }
+  }
+  if (p.nextEngineOpt !== undefined) void dispatch({ type: "update", id: tabId, patch: { engine: p.nextEngineOpt } });
+  void publishOwner(tabId).catch(() => {});
+}
+
+function rollbackPending(tabId: string, reason: string, alreadyClosed = false) {
+  const p = pendingCommits.get(tabId);
+  if (!p) return;
+  dropPending(tabId);
+  clearTimeout(p.timer);
+  const destId = p.destWvId;
+  wvToTab.delete(destId); forgetPageAudio(destId); sentBounds.delete(destId); sentVis.delete(destId); closeSurface(destId);
+  loads.drop(tabId); scrollRestore.delete(tabId);
+  if (!alreadyClosed) void wv.close(destId).catch(() => {});
+  if (p.kind === "switch") {
+    const oldId = p.replacing.wvId;
+    if (oldId) { wvToTab.set(oldId, tabId); sentVis.delete(oldId); }
+    const tab = tabs.value.tabs.find((t) => t.id === tabId);
+    const oldEngine = p.replacing.engine ?? (iframeSrc.value[tabId] ? "system" : undefined);
+    if (tab && !tab.engine && oldEngine && currentEngine.value !== oldEngine) void dispatch({ type: "update", id: tabId, patch: { engine: oldEngine } });
+    if (tab && iframeSrc.value[tabId] && iframeSrc.value[tabId] !== tab.url) iframeSrc.value = { ...iframeSrc.value, [tabId]: tab.url };
+    pages.value = { ...pages.value, [tabId]: { ...p.replacing, failed: undefined, failedEngine: undefined, starting: undefined } };
+    scheduleSync(); scheduleBounds();
+    void publishOwner(tabId).catch(() => {});
+    quietToast(engineFailureText(new Error(reason), p.targetInfo), {
+      label: "Retry",
+      run: () => { void reopenTab(tabId, { engine: p.nextEngineOpt !== undefined ? p.nextEngineOpt : p.targetInfo?.id }); },
+    });
+    return;
+  }
+  const { wvId: _w, ...rest } = pages.value[tabId] ?? { loading: false };
+  pages.value = { ...pages.value, [tabId]: { ...rest, loading: false, elsewhere: !!p.prevOwner, failed: reason, starting: undefined } };
+  if (p.nextEngineOpt !== undefined) {
+    quietToast(engineFailureText(new Error(reason), p.targetInfo), {
+      label: "Retry",
+      run: () => { void reopenTab(tabId, { engine: p.nextEngineOpt }); },
+    });
+  }
+  void serial(() => restoreOwner(tabId, p.prevOwner, p.epoch));
+}
+
 /** Keep this view's claims fresh, give up pages another view took over, and retry the active tab once its holder is gone. */
 export async function ownershipBeat() {
   const me = viewInstance();
-  const now = Date.now();
-  const o = await readOwners();
-  const mine = heldTabs();
-  for (const id of lostTabs(o, mine, me, now)) { await closePage(id, { keepClaim: true }); setPage(id, { elsewhere: true }); }
-  const still = heldTabs();
-  const next = heartbeat(o, still, me, now, new Set(tabs.value.tabs.map((t) => t.id)));
-  await mini.kv.set(KV.owners, next).catch(() => {});
+  let next: Owners | undefined;
+  let stranded: string[] = [];
+  // The owners map is written with compareExchange against exactly what this beat read, after checking the records:
+  // a take that commits (record) and publishes (owners map) while this beat runs either lands before the exchange (it
+  // fails, and the beat looks again and sees the record) or after it (and overwrites this beat). A beat never writes
+  // back a stale map over a newer owner.
+  for (let attempt = 0; attempt < 4 && !next; attempt++) {
+    const now = Date.now();
+    let raw: unknown;
+    try { raw = await mini.kv.get<unknown>(KV.owners); } catch { return; } // unreadable: claim nothing, overwrite nothing
+    const o: Owners = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Owners) : {};
+    const mine = heldTabs();
+    // The record is authoritative where it exists: it names this view (keep the page, whatever the owners map says) or
+    // another holder (a take committed, or this view was presumed gone and replaced while it was not running: final, so
+    // the page goes and this view stops claiming it). Only tabs without a record follow the owners map.
+    const { verdict, settled } = await recordVerdicts(mine.filter((id) => !taking.has(id) && !uncommitted.has(id)), me);
+    const fenced = new Set([...verdict].filter(([, v]) => v === "lost").map(([id]) => id));
+    stranded = [...verdict].filter(([, v]) => v === "stranded").map(([id]) => id);
+    const lost = lostTabs(o, mine, me, now).filter((id) => !verdict.has(id) && !o[id]?.transferring); // the source stays usable until replacement succeeds
+    for (const id of new Set([...fenced, ...lost])) {
+      if (o[id]?.wvId && o[id].wvId === pages.value[id]?.wvId && o[id].instance !== me) detachPage(id);
+      else { await closePage(id, { keepClaim: true }); setPage(id, { elsewhere: true }); }
+    }
+    const still = heldTabs().filter((id) => !fenced.has(id));
+    const inFlightTransfer = (id: string) =>
+      pendingCommits.get(id)?.kind === "transfer" || (pendingTransferOwners.has(id) && !held(id)) || transferPending(id);
+    const draft = heartbeat(
+      o,
+      [...new Set([...still, ...taking.keys(), ...pendingCommits.keys(), ...pendingTransferOwners.keys()])],
+      me,
+      now,
+      new Set(tabs.value.tabs.map((t) => t.id)),
+    );
+    for (const id of still) {
+      if (draft[id]?.instance === me && !pendingCommits.has(id) && !inFlightTransfer(id)) {
+        draft[id] = { ...draft[id], ...ownerSummary(id) };
+      }
+    }
+    // Winner repair: the record names this view as holder with no transaction on it, so an entry naming someone else
+    // (a preempted mover's late claim or restore) is stale; replace it unless it stands for a newer epoch.
+    for (const [id, epoch] of settled) {
+      if (draft[id]?.instance !== me && held(id) && supersedes(draft, id, me, epoch)) draft[id] = { ...o[id], ...ownerSummary(id), instance: me, at: now };
+    }
+    for (const id of new Set([...pendingCommits.keys(), ...pendingTransferOwners.keys(), ...uncommitted.keys()])) {
+      if (inFlightTransfer(id) && draft[id]?.instance === me) {
+        draft[id] = { ...draft[id], transferring: true, wvId: undefined };
+      }
+    }
+    if (await writeOwnersIf(raw, draft)) next = draft;
+  }
+  if (!next) return; // lost every exchange to busier writers: the next beat tries again
+  owners.value = next;
+  for (const id of stranded) void reclaim(id);
   const act = activeTab.value;
-  if (act && pages.value[act.id]?.elsewhere && canPlace(next, act.id, me, now)) { setPage(act.id, { elsewhere: false }); void ensurePage(act); }
+  if (act && pages.value[act.id]?.elsewhere && canPlace(next, act.id, me, Date.now())) { setPage(act.id, { elsewhere: false }); void ensurePage(act); }
+}
+
+/** Replace the stored owners map with `next` iff it is still `expected` (a plain write on hosts without compareExchange). */
+async function writeOwnersIf(expected: unknown, next: Owners): Promise<boolean> {
+  if (fencing === "on") {
+    try { return await hostKv.compareExchange(KV.owners, expected ?? undefined, next); } catch (e) { if (!legacyHost(e)) return false; }
+  }
+  await mini.kv.set(KV.owners, next).catch(() => {});
+  return true;
 }
 
 /** The person (or an agent action) wants this tab's page in this view: take it from the view that has it. */
-export async function takePage(tabId: string) {
+const ownerSummary = (id: string) => ({ transferring: undefined, epoch: recordGen.get(id), wvId: pages.value[id]?.wvId, engine: pages.value[id]?.engine, adapter: pages.value[id]?.adapter, loading: pages.value[id]?.loading ?? false, audible: audible.value.has(id), mute: muteStatus.value[id] });
+async function publishOwner(tabId: string) {
+  if (pendingCommits.has(tabId)) return;
+  // Exchanged against what was read, like the heartbeat: a newer owner published meanwhile is never overwritten.
+  await serial(async () => {
+    const me = viewInstance();
+    let foreign = false;
+    const publish = (repair?: number) => (o: Owners) => {
+      foreign = false;
+      if (pendingCommits.has(tabId)) return undefined;
+      if (o[tabId]?.instance !== me && !(repair !== undefined && supersedes(o, tabId, me, repair))) { foreign = true; return undefined; }
+      // A replacement whose take has not committed in the record yet stays `transferring` (the holder keeps its page).
+      o[tabId] = { ...o[tabId], ...ownerSummary(tabId), ...(transferPending(tabId) ? { transferring: true, wvId: undefined } : {}), instance: me, at: Date.now() };
+      return o;
+    };
+    await updateOwners(publish());
+    // Another view's entry is replaced only when the record is settled on this view (winner repair).
+    if (!foreign || !held(tabId)) return;
+    const repair = await settledEpoch(tabId);
+    if (repair !== undefined) await updateOwners(publish(repair));
+  });
+}
+
+/** The record's epoch iff it names this view as `tabId`'s holder with no transaction on it (it is settled here). */
+async function settledEpoch(tabId: string): Promise<number | undefined> {
+  if (fencing !== "on") return undefined;
+  try {
+    const rec = await readRecord(hostKv, tabId);
+    if (!rec || rec === "corrupt" || rec.holder !== viewInstance() || rec.txn) return undefined;
+    recordGen.set(tabId, rec.epoch);
+    return rec.epoch;
+  } catch { return undefined; }
+}
+
+/**
+ * What the owner records say about `ids` (tabs this view holds): `kept` (this view is the holder), `lost` (another
+ * holder), `stranded` (this view is the holder, but another view's transaction on it went stale: that mover may have
+ * adopted the page and stopped before its commit). Tabs without a readable record are left out (the owners map decides).
+ */
+async function recordVerdicts(ids: string[], me: string): Promise<{ verdict: Map<string, "kept" | "lost" | "stranded">; settled: Map<string, number> }> {
+  const out = new Map<string, "kept" | "lost" | "stranded">();
+  /** Kept tabs whose record has no transaction at all: its epoch (this view's entry stands for it). */
+  const settled = new Map<string, number>();
+  if (fencing !== "on") return { verdict: out, settled };
+  for (const id of ids) {
+    try {
+      const rec = await readRecord(hostKv, id);
+      if (!rec || rec === "corrupt" || !rec.holder) continue;
+      if (rec.holder !== me) { if (!ownTxn(rec.txn, me)) out.set(id, "lost"); continue; }
+      const foreign = rec.txn && !ownTxn(rec.txn, me);
+      out.set(id, foreign && Date.now() - rec.txn!.at >= HANDOFF_LEASE_MS ? "stranded" : "kept");
+      if (!rec.txn) { settled.set(id, rec.epoch); recordGen.set(id, rec.epoch); }
+    } catch { /* storage unreadable: keep the page; nothing new is claimed without the record */ }
+  }
+  return { verdict: out, settled };
+}
+
+/**
+ * Adopt `wvId` with `txn`'s fencing token. A refusal because the host saw a higher token from a wiped record's epochs
+ * is retried once after raising ours (only while the record is still ours). Undefined when the host call failed: then
+ * the outcome is unknown (the host may have rebound the page before the call failed, timed out or lost its answer),
+ * so the caller must treat the page as possibly bound here (`liveAdoptions`, a recoverable marker), never as refused.
+ */
+async function fencedAdopt(wvId: string, txn: Transition): Promise<Awaited<ReturnType<typeof wv.adopt>> | undefined> {
+  let r: Awaited<ReturnType<typeof wv.adopt>> | undefined;
+  try { r = await wv.adopt(wvId, { fence: txn.fence }); } catch { return undefined; }
+  if (r?.adopted !== true && r?.reason === "fenced" && typeof r.fence === "number" && (await txn.raiseFence(r.fence))) {
+    try { r = await wv.adopt(wvId, { fence: txn.fence }); } catch { return undefined; }
+  }
+  afterAdopt(wvId, r);
+  if (r?.adopted === true && r.fence !== txn.fence) {
+    console.warn("[browser] this host does not fence page adoption; later moves make a new page instead");
+    adoptFencing.set(pageFamily(wvId), Promise.resolve("no"));
+  }
+  return r;
+}
+
+/**
+ * Take back a tab this view holds whose page another view's stale transaction may have adopted (that mover stopped
+ * between its adoption and its commit, so the record still names this view while the host binds the page to the
+ * mover). Preempts that transaction, adopts the page back with a higher token, and commits. When the host refuses
+ * (a newer take adopted it), the page goes.
+ */
+const reclaiming = new Set<string>();
+/** Failed reclaims back off (per tab) so a host that keeps failing is not asked on every beat. */
+const reclaimBackoff = new Map<string, { failures: number; until: number }>();
+const RECLAIM_BACKOFF_MAX_MS = 60_000;
+async function reclaim(tabId: string) {
+  const wvId = pages.value[tabId]?.wvId;
+  if (!wvId || reclaiming.has(tabId) || taking.has(tabId)) return;
+  if ((reclaimBackoff.get(tabId)?.until ?? 0) > Date.now()) return;
+  reclaiming.add(tabId);
+  const me = viewInstance();
+  let txn: Transition | undefined;
+  /** The attempt did not settle the page: put the stale marker back so a later beat sees `stranded` and tries again. */
+  let retry = false;
+  try {
+    const fences = await fencingOf(wvId);
+    // Inconclusive: leave the record exactly as it is (still stranded) and ask again later.
+    if (fences === "unknown") { retry = true; return; }
+    const begun = await beginTransition(hostKv, tabId, me, { maxRounds: 2 });
+    if (begun.kind !== "leased") return;
+    txn = begun;
+    // A host that does not fence never had this page adopted under a transaction (takes there make a replacement
+    // page), so there is nothing to take back: ending the transaction clears the stale marker.
+    if (fences === "no") return;
+    const r = await fencedAdopt(wvId, txn);
+    const settled = { then: () => publishOwner(tabId).catch(() => {}), onFenced: async () => { if (pages.value[tabId]?.wvId === wvId) detachPage(tabId); } };
+    if (r?.adopted === true && pages.value[tabId]?.wvId === wvId && (await commitResolved(tabId, txn, settled))) {
+      recordGen.set(tabId, txn.committedEpoch!);
+      await publishOwner(tabId).catch(() => {});
+      return;
+    }
+    if (r?.reason === "fenced") { if (pages.value[tabId]?.wvId === wvId) detachPage(tabId); return; } // a newer take has it
+    retry = r?.adopted !== true; // the host call failed, or refused for another reason
+  } catch (e) {
+    // An unconfirmed commit keeps the page and settles by itself (`commitResolved`); anything else is retried.
+    if (e instanceof CommitUncertainError) return;
+    console.warn(`[browser] could not take back tab ${tabId} from a stopped move`, e);
+    retry = true;
+  } finally {
+    // A no-op once committed or preempted. A failed attempt restores the marker it preempted, so the tab stays
+    // recoverable; that mover stays fenced (its commit compares against a record that is gone).
+    await txn?.abort(retry && txn.preempted ? { restore: txn.preempted } : undefined);
+    if (retry) {
+      const failures = (reclaimBackoff.get(tabId)?.failures ?? 0) + 1;
+      reclaimBackoff.set(tabId, { failures, until: Date.now() + Math.min(RECLAIM_BACKOFF_MAX_MS, 1000 * 2 ** (failures - 1)) });
+    } else reclaimBackoff.delete(tabId);
+    reclaiming.delete(tabId);
+  }
+}
+
+/**
+ * Back-off between the attempts to settle a commit whose outcome storage did not tell (`CommitUncertainError`): the
+ * first ones while the take waits, the rest in the background after it rejected; the last background delay repeats
+ * until the settle is final. It must not give up while storage does not answer: the commit may still land, so the
+ * transaction keeps running and this document starts no overlapping take of the tab. It ends `committed` (published
+ * here), `fenced` (the page goes), or `abandoned` (the record moved on past ours, so nothing of ours can land; the
+ * heartbeat follows the record: it names this view: settled here; another holder: the page goes; still this take's
+ * own marker: the previous holder reclaims it once stale).
+ */
+const SETTLE_DELAYS_MS = { waiting: [100, 400, 1600], background: [5_000, 15_000, 45_000] };
+let settleDelays = SETTLE_DELAYS_MS;
+/** Tests: shorten (or restore, without an argument) the settle back-off. */
+export function setSettleDelaysForTests(d?: { waiting: number[]; background: number[] }) { settleDelays = d ?? SETTLE_DELAYS_MS; }
+/** Uncertain commits being settled in the background, by tab (one per tab: a tab's next take waits for it to end). */
+const settling = new Map<string, Transition>();
+/** Tests: the tabs whose uncertain commit is still being settled in the background. */
+export function settlingTabsForTests(): string[] { return [...settling.keys()]; }
+
+/**
+ * Commit `txn`; an outcome storage did not tell is resolved against the record the commit meant to write
+ * (`Transition.settle`), never taken as a loss. True: committed; false: provably fenced. Not final after the waiting
+ * attempts: this rejects with `CommitUncertainError`, on which the caller must not roll anything back, and (unless the
+ * settle was abandoned) the settling continues in the background until it is final (`then` runs when it proves the
+ * commit, `onFenced` when it proves a loss).
+ */
+async function commitResolved(tabId: string, txn: Transition, after: { then: () => Promise<void>; onFenced: () => Promise<void> }): Promise<boolean> {
+  try { return await txn.commit(); } catch (e) { if (!(e instanceof CommitUncertainError)) throw e; }
+  let outcome: Awaited<ReturnType<Transition["settle"]>> = "uncertain";
+  for (const ms of settleDelays.waiting) {
+    await new Promise((r) => setTimeout(r, ms));
+    outcome = await txn.settle(); // `abandoned` at once (no storage call) when the commit found the record moved on
+    if (outcome !== "uncertain") break;
+  }
+  if (outcome === "committed" || outcome === "fenced") return outcome === "committed";
+  if (outcome === "uncertain") settleInBackground(tabId, txn, after);
+  throw new CommitUncertainError();
+}
+
+function settleInBackground(tabId: string, txn: Transition, after: { then: () => Promise<void>; onFenced: () => Promise<void> }) {
+  const other = settling.get(tabId);
+  // One settling per tab: a later transaction of the tab can only begin once this one's ended (it keeps running while
+  // uncertain), so another entry here is already final and only clearing itself out.
+  if (other && other !== txn) console.warn(`[browser] tab ${tabId} had an earlier move still settling`);
+  settling.set(tabId, txn);
+  const delays = settleDelays.background.length ? settleDelays.background : settleDelays.waiting.slice(-1);
+  const repeat = delays[delays.length - 1] ?? SETTLE_DELAYS_MS.background[SETTLE_DELAYS_MS.background.length - 1];
+  void (async () => {
+    try {
+      let warned = false;
+      for (let attempt = 0; ; attempt++) {
+        await new Promise((r) => setTimeout(r, delays[attempt] ?? repeat));
+        let outcome: Awaited<ReturnType<Transition["settle"]>>;
+        try { outcome = await txn.settle(); } catch (e) { console.warn(`[browser] could not settle the move of tab ${tabId}`, e); continue; }
+        if (outcome === "committed") { recordGen.set(tabId, txn.committedEpoch!); await after.then(); return; }
+        if (outcome === "fenced") { await after.onFenced(); return; }
+        if (outcome === "abandoned") { console.warn(`[browser] the move of tab ${tabId} could not be confirmed; the owner record decides on the next beats`); return; }
+        if (!warned && attempt + 1 >= delays.length) { warned = true; console.warn(`[browser] still settling the move of tab ${tabId}: storage does not answer`); }
+      }
+    } catch (e) { console.warn(`[browser] could not settle the move of tab ${tabId}`, e); }
+    finally { if (settling.get(tabId) === txn) settling.delete(tabId); }
+  })();
+}
+
+/** Relinquish only this pane's binding. The adopted host page must keep running. */
+export function detachPage(tabId: string) {
+  recordGen.delete(tabId);
+  pageEpoch.set(tabId, (pageEpoch.get(tabId) ?? 0) + 1);
+  const id = pages.value[tabId]?.wvId;
+  if (id) { wvToTab.delete(id); forgetPageAudio(id); sentBounds.delete(id); sentVis.delete(id); closeSurface(id); }
+  const { [tabId]: _src, ...src } = iframeSrc.value; iframeSrc.value = src;
+  loads.drop(tabId); dropTabPrompts(tabId); inspectedTabs.delete(tabId);
+  setPage(tabId, { wvId: undefined, loading: false, elsewhere: true, starting: undefined });
+}
+
+/** The adoption step of a take (one per tab at a time). */
+const taking = new Map<string, Promise<void>>();
+function adoptOnce(tabId: string, txn?: Transition): Promise<void> {
+  const existing = taking.get(tabId);
+  if (existing) return existing;
+  const task = adoptPage(tabId, txn).finally(() => taking.delete(tabId));
+  taking.set(tabId, task);
+  return task;
+}
+
+/**
+ * Take `tabId`'s page into this view, as a transaction on the tab's owner record (handoffClaim.ts). Every take goes
+ * through here: a pop-out hand-off's move (which begins the transaction itself, to check and record its hand-off id,
+ * and passes it as `txn`), "Show it here", a dragged tab, an agent taking its tab.
+ *
+ * Resolves only once this view holds the page for good: the page is placed (adopted, or a replacement whose deferred
+ * commit went through) *and* the record's exchange made this view its holder. Rejects when it does not: the page could
+ * not be created, the replacement rolled back or was closed, or another view preempted the transaction meanwhile
+ * (`FencedError`; the page is given back). A tab that is gone, or that the organization's policy blocks, resolves:
+ * there is nothing left to take. Nothing here trusts this view's cached owners map to say the take happened.
+ */
+export function takePageCommitted(tabId: string, opts: { txn?: Transition } = {}): Promise<void> {
+  return take(tabId, opts.txn).done;
+}
+
+/**
+ * `takePageCommitted` for callers that do not wait for the outcome ("Show it here", a drag, an agent): resolves once
+ * the take ended, or once the page is placed and its deferred replacement is loading (that commits, or rolls back, by
+ * itself); never rejects. A take another view preempted is shown as a toast.
+ */
+export async function takePage(tabId: string): Promise<void> {
+  const { placed, done } = take(tabId);
+  const quiet = done.catch((e) => { if (e instanceof FencedError) quietToast(e.message); });
+  await placed;
+  if (!pendingCommits.has(tabId)) await quiet;
+}
+
+function take(tabId: string, given?: Transition): { placed: Promise<void>; done: Promise<void> } {
+  let markPlaced!: () => void;
+  const placed = new Promise<void>((r) => { markPlaced = r; });
+  const done = (async () => {
+    const me = viewInstance();
+    let txn = given;
+    if (!txn && fencing === "on") {
+      try {
+        // A person's (or agent's) explicit take preempts another view's transaction at once; that mover's commit fails.
+        const begun = await beginTransition(hostKv, tabId, me, { preemptAfterMs: 0 });
+        if (begun.kind === "leased") txn = begun;
+      } catch (e) { if (!legacyHost(e)) throw e; }
+    }
+    const prev = (await readOwners())[tabId];
+    if (txn) uncommitted.set(tabId, prev?.instance !== me ? prev?.wvId : undefined);
+    try {
+      try { await adoptOnce(tabId, txn); } finally { markPlaced(); }
+      // A replacement can be replaced again while it loads (reopenTab): wait for the one that ends it, bounded.
+      for (let i = 0; i < 8 && (pendingCommits.has(tabId) || reopening.has(tabId)); i++) {
+        await pendingSettled(tabId);
+        await reopening.get(tabId)?.catch(() => {});
+      }
+      const t = tabs.value.tabs.find((x) => x.id === tabId);
+      if (!t || enforceTab(t)) { await endUncommitted(tabId, txn); return; }
+      if (pendingCommits.has(tabId)) throw new Error("The page is still being replaced. Try again in a moment.");
+      if (!held(tabId)) throw new Error(pages.value[tabId]?.failed || "The tab could not be opened in this window. It stays where it was.");
+      if (txn) {
+        const fence = txn.fence;
+        const won = await commitResolved(tabId, txn, {
+          then: () => publishOwner(tabId).catch(() => {}),
+          onFenced: async () => { if (held(tabId) || pages.value[tabId]?.wvId) await giveBack(tabId, prev, fence); },
+        });
+        uncommitted.delete(tabId);
+        if (!won) { await giveBack(tabId, prev, txn.fence); throw new FencedError(); }
+        recordGen.set(tabId, txn.committedEpoch!);
+        await publishOwner(tabId).catch(() => {});
+        return;
+      }
+      // Unfenced host: the stored owners map (never the cached copy) must name this view.
+      if (ownerOf(await storedOwners(), tabId, Date.now()) !== me) throw new Error("The tab could not be opened in this window. It stays where it was.");
+    } catch (e) {
+      // A no-op once committed or fenced. A take that adopted the live page leaves a stale marker instead of clearing
+      // it: the host binds the page here while the record names the previous holder, which takes it back from that.
+      await endUncommitted(tabId, txn);
+      // A take that ended without its commit must not leave a page (or a replacement still loading) bound here: the
+      // record still names the previous holder, so the owners map must too.
+      // An unconfirmed commit (`CommitUncertainError`) may have made this view the holder: nothing is rolled back on it;
+      // it settles against the record it meant to write (`commitResolved`), or the heartbeat follows the record.
+      if (txn && !(e instanceof FencedError) && !(e instanceof CommitUncertainError) && (pendingCommits.has(tabId) || held(tabId))) {
+        uncommitted.delete(tabId);
+        rollbackPending(tabId, (e as Error)?.message ?? String(e));
+        if (held(tabId)) await giveBack(tabId, prev, txn.fence);
+      }
+      throw e;
+    } finally {
+      uncommitted.delete(tabId);
+      if (liveAdoptions.get(tabId) === txn) liveAdoptions.delete(tabId);
+    }
+  })();
+  done.catch(() => {}).finally(() => markPlaced());
+  return { placed, done };
+}
+
+/** A take that lost its record exchange: let the page go (an adopted live page keeps running) and restore the owner. */
+async function giveBack(tabId: string, prev: Owners[string] | undefined, epoch: number | undefined) {
+  const me = viewInstance();
+  const info = pages.value[tabId];
+  if (info?.wvId && prev?.wvId === info.wvId && prev.instance !== me) detachPage(tabId);
+  else if (held(tabId)) await closePage(tabId, { keepClaim: true });
+  setPage(tabId, { elsewhere: true });
+  await serial(() => restoreOwner(tabId, prev, epoch, { dropSelf: true }));
+}
+/**
+ * The page step of a take: adopt the live page, or make a replacement. Under a transaction (`txn`) the adoption carries
+ * its fencing token, so the host refuses it once a later take adopted the page (`FencedError`, nothing is bound here);
+ * on a host known not to fence, a take under a transaction makes a replacement instead of adopting.
+ */
+async function adoptPage(tabId: string, txn?: Transition) {
   const t = tabs.value.tabs.find((x) => x.id === tabId);
-  if (!t) return;
-  await serial(async () => { const o = await readOwners(); await mini.kv.set(KV.owners, claim(o, tabId, viewInstance(), Date.now())).catch(() => {}); });
-  setPage(tabId, { elsewhere: false });
-  await ensurePage(t);
+  if (!t || held(tabId) || enforceTab(t)) return;
+  // Finish any automatic ownership check before explicitly taking the page.
+  await creating.get(tabId);
+  if (held(tabId)) return;
+  pendingCreates++;
+  try {
+    if (mode.value === "unknown") await resolveMode();
+    const owner = (await readOwners())[tabId];
+    const canAdoptHere = mode.value !== "iframe" || owner?.adapter === "offscreen";
+    let adopted: Awaited<ReturnType<typeof wv.adopt>> | undefined;
+    // Under a transaction only a host known to fence adopts the live page (asked before adopting, never after).
+    if (owner?.wvId && canAdoptHere && (!txn || (await fencingOf(owner.wvId)) === "yes")) {
+      wv.onEvent(onEvent);
+      if (txn) {
+        // Marked before asking: from here until a definite refusal, the host may bind the page to this view.
+        liveAdoptions.set(tabId, txn);
+        adopted = await fencedAdopt(owner.wvId, txn);
+        // No answer: the host may have rebound the page (the call failed after the rebinding, or its answer was lost).
+        // Making a replacement now would strand that page here; end the take instead, leaving the recoverable marker,
+        // and the previous holder adopts its page back with a higher token (`reclaim`), whichever way the host went.
+        if (adopted === undefined) throw new Error("The page could not be moved to this window. It stays where it was.");
+        if (adopted.adopted !== true) liveAdoptions.delete(tabId); // a definite refusal: nothing was bound here
+        if (adopted.adopted !== true && adopted.reason === "fenced") throw new FencedError();
+      } else {
+        try { adopted = await wv.adopt(owner.wvId); afterAdopt(owner.wvId, adopted); } catch { /* older/cross-window hosts need a replacement */ }
+      }
+    }
+    // Preempted while asking the host (a later take won meanwhile): do not publish this view over the winner.
+    if (txn && adopted?.adopted !== true && !(await txn.current())) throw new FencedError();
+    const adoptedKind = adopted?.kind === "offscreen" || adopted?.kind === "native" ? adopted.kind : owner?.adapter;
+    const samePage = adopted?.adopted === true && !!owner?.wvId && (mode.value !== "iframe" || adoptedKind === "offscreen");
+    // Conditional on the record epoch: a take never overwrites the entry of a newer take (or its commit), so a mover
+    // preempted after its adoption cannot publish itself over the winner.
+    let outranked = false;
+    await serial(() => updateOwners((cur) => {
+      outranked = !!txn && !supersedes(cur, tabId, viewInstance(), txn.fence);
+      if (outranked) return undefined;
+      const o = claim(cur, tabId, viewInstance(), Date.now());
+      o[tabId] = { ...o[tabId], wvId: samePage ? owner!.wvId : undefined, transferring: !samePage, epoch: txn?.fence };
+      return o;
+    }, { strict: true }));
+    if (outranked) throw new FencedError();
+    // The entry just written stands for `txn?.fence`; keep `ownerSummary` (heartbeats, publishOwner) stamping the same.
+    if (txn) recordGen.set(tabId, txn.fence); else recordGen.delete(tabId);
+    if (samePage && owner?.wvId) {
+      const id = owner.wvId;
+      wvToTab.set(id, tabId);
+      const adapter = adoptedKind;
+      setPage(tabId, { wvId: id, engine: adopted?.engine ?? owner.engine, adapter, loading: adopted?.loading ?? owner.loading ?? false, elsewhere: false, failed: undefined });
+      if (adapter === "offscreen") { openSurface(id, tabId); startFrames(); } else if (!externalBrowser() && mode.value !== "iframe") mode.value = "native";
+      const muted = t.muted ?? adopted?.muted ?? false;
+      await setTabMuted(tabId, muted);
+      for (const event of earlyEvents.get(id) ?? []) onEvent(event);
+      earlyEvents.delete(id);
+      await applyBounds(); scheduleSync(); await publishOwner(tabId); return;
+    }
+    pendingTransferOwners.set(tabId, owner);
+    setPage(tabId, { elsewhere: false });
+    try { await ensurePage(t); } finally {
+      pendingTransferOwners.delete(tabId);
+      if (pendingCommits.has(tabId)) { /* wait for async initial navigation commit/rollback */ }
+      else if (held(tabId)) await publishOwner(tabId);
+      else await serial(async () => {
+        // Put back the owner this take started from (exactly as it was), iff the entry is still the one it wrote.
+        const written = await updateOwners((o) => {
+          if (!wroteEntry(o, tabId, txn?.fence)) return undefined;
+          if (owner) o[tabId] = owner; else delete o[tabId];
+          return o;
+        });
+        if (written) setPage(tabId, { elsewhere: !!owner });
+      });
+    }
+  } finally { pendingCreates--; if (!pendingCreates) earlyEvents.clear(); }
 }
 
 // ---------------------------------------------------------------- lifecycle
 
 /** Make sure `tab` has a live page (webview or iframe entry). Safe to call repeatedly. */
 export function ensurePage(tab: Tab): Promise<void> {
+  const close = closing.get(tab.id);
+  if (close) return close.then(() => { const fresh = tabs.value.tabs.find((t) => t.id === tab.id); return fresh ? ensurePage(fresh) : undefined; });
   if (isInternal(tab.url) || !isWebUrl(tab.url) || tab.sleeping || tab.snoozedUntil) return Promise.resolve();
   // The organization's policy decides before any page is opened (a new tab, a restored one, a pop-up): a blocked tab gets a card, not a page.
   if (enforceTab(tab)) { if (pages.value[tab.id]?.wvId || iframeSrc.value[tab.id]) void closePage(tab.id); return Promise.resolve(); }
@@ -220,7 +874,7 @@ export function ensurePage(tab: Tab): Promise<void> {
     // A navigation that ran while we waited for ownership has already placed (and maybe loaded) the page.
     if (held(tab.id)) return;
     const target = targetFor(tab);
-    const ask = needsAsk(target, siteOf(tab.url), settings.value.askBeforeEngineSwitch, declinedFor(tab.id));
+    const ask = needsAsk(target, siteOf(tab.url), settings.value.askBeforeEngineSwitch && !acceptedSite(tab.id, siteOf(tab.url)), declinedFor(tab.id));
     if (ask) {
       // A site rule sends this tab to another engine: wait for the person before opening anything.
       const had = pages.value[tab.id]?.askEngine;
@@ -229,6 +883,8 @@ export function ensurePage(tab: Tab): Promise<void> {
     }
     if (pages.value[tab.id]?.askEngine) setPage(tab.id, { askEngine: undefined });
     if (target.kind === "native" && mode.value === "iframe") {
+      const failure = iframeIsolationError(tab) ?? (pendingTransferOwners.get(tab.id)?.wvId ? iframeReplacementError : undefined);
+      if (failure) { setPage(tab.id, { failed: failure, loading: false }); return; }
       iframeSrc.value = { ...iframeSrc.value, [tab.id]: tab.url };
       setPage(tab.id, { loading: true, loadStart: Date.now(), failed: undefined });
       return;
@@ -241,34 +897,100 @@ export function ensurePage(tab: Tab): Promise<void> {
 
 const GRANT_HINT = "Mini hasn't allowed the Browser to show web pages. Open Settings, then Apps, then Browser, and allow “Show web pages”.";
 
-async function createNative(tab: Tab, target: Target = targetFor(tab)) {
+async function createNative(tab: Tab, target: Target = targetFor(tab), replacing?: PageInfo, optsEngine?: string | null): Promise<CreateOutcome> {
+  const epoch = pageEpoch.get(tab.id) ?? 0;
   const off = target.kind === "offscreen";
   let b = off ? (measureBox() ?? lastLocal) : ((await measure()) ?? lastBounds);
   // A hidden view (agent work with no window open) measures ~0: give the page a normal-sized viewport.
   if (b.w < 200 || b.h < 200) b = { x: 0, y: 0, w: 1000, h: 700 };
   // An engine that is a program Mini has to start can take a while the first time: say so, instead of an empty page.
   if (off) setPage(tab.id, { starting: shortName(engineById(target.id)), failed: undefined, failedEngine: undefined });
+  wv.onEvent(onEvent);
+  pendingCreates++;
   try {
     const made = await wv.create({ url: tab.url, bounds: b, private: tab.private, agent: tab.agent, engine: target.id, scale: off ? dpr() : undefined, thirdPartyCookies: cookiePolicy() });
     const { id } = made;
+    if ((pageEpoch.get(tab.id) ?? 0) !== epoch || !tabs.value.tabs.some((t) => t.id === tab.id && !t.sleeping && !t.snoozedUntil)) {
+      await wv.close(id).catch(() => {}); return "failed";
+    }
+    const owner = (await readOwners())[tab.id];
+    if (owner && owner.instance !== viewInstance()) { await wv.close(id).catch(() => {}); if (replacing) detachPage(tab.id); return "failed"; }
+    const early = earlyEvents.get(id) ?? [];
+    if (replacing || owner?.transferring) {
+      await Promise.resolve(); // include queued native load errors without timer/fake-timer hazards
+      const freshEarly = earlyEvents.get(id) ?? early;
+      const failure = freshEarly.find((e) => e.event === "loadError" || e.kind === "loadError" || e.error);
+      if (made.navigationError?.trim() || failure) {
+        await wv.close(id).catch(() => {});
+        throw new Error(made.navigationError || failure?.error || failure?.message || "The destination page could not load.");
+      }
+    }
+    const postMicroEarly = earlyEvents.get(id) ?? [];
+    const settledAlready =
+      made.loading === false ||
+      postMicroEarly.some(isLoadFinished);
+    const deferCommit = !settledAlready && (!!replacing || !!owner?.transferring);
+    if (replacing) {
+      if (deferCommit) {
+        if (replacing.wvId) {
+          wvToTab.delete(replacing.wvId);
+          sentVis.set(replacing.wvId, false);
+          await wv.hide(replacing.wvId).catch(() => {});
+        }
+        const timer = setTimeout(() => rollbackPending(tab.id, "The destination page timed out while loading."), 30_000);
+        (timer as unknown as { unref?: () => void }).unref?.();
+        pendingCommits.set(tab.id, { kind: "switch", destWvId: id, replacing, nextEngineOpt: optsEngine, targetInfo: target.info, timer });
+      } else if (replacing.wvId) {
+        wvToTab.delete(replacing.wvId); forgetPageAudio(replacing.wvId); sentBounds.delete(replacing.wvId); sentVis.delete(replacing.wvId); closeSurface(replacing.wvId);
+        await wv.close(replacing.wvId).catch(() => {});
+        dropTabPrompts(tab.id);
+        for (const hook of closedHooks) { try { hook(tab.id, replacing.wvId); } catch { /* cleanup */ } }
+      }
+    } else if (deferCommit && owner?.transferring) {
+      const timer = setTimeout(() => rollbackPending(tab.id, "The destination page timed out while loading."), 30_000);
+      (timer as unknown as { unref?: () => void }).unref?.();
+      pendingCommits.set(tab.id, {
+        kind: "transfer",
+        destWvId: id,
+        prevOwner: pendingTransferOwners.get(tab.id),
+        epoch: recordGen.get(tab.id),
+        ...(optsEngine !== undefined ? { nextEngineOpt: optsEngine, targetInfo: target.info } : {}),
+        timer,
+      });
+    }
+    if (tab.muted !== undefined) await mutePage(id, tab.muted, tab.id, { ask: tab.muteAsk ?? 0 });
+    loads.resetHost(tab.id);
+    loads.begin(tab.id);
+    if (!deferCommit || !replacing) { const { [tab.id]: _src, ...src } = iframeSrc.value; iframeSrc.value = src; }
     // The host may say how it made the page; believe it over our guess.
     const offscreen = made.kind === "offscreen" || made.offscreen === true || (made.kind !== "native" && off);
-    if (!offscreen) mode.value = "native";
+    if (!offscreen && !externalBrowser() && mode.value !== "iframe") mode.value = "native";
     wvToTab.set(id, tab.id);
     sentBounds.set(id, boundsKey(b, offscreen ? dpr() : undefined));
-    setPage(tab.id, { wvId: id, loading: true, loadStart: Date.now(), failed: undefined, failedEngine: undefined, starting: undefined, adapter: offscreen ? "offscreen" : "native", engine: made.engine ?? target.id });
+    setPage(tab.id, { wvId: id, loading: made.loading ?? true, canBack: made.canGoBack, canForward: made.canGoForward, elsewhere: false, askEngine: undefined, loadStart: Date.now(), failed: undefined, failedEngine: undefined, starting: undefined, adapter: offscreen ? "offscreen" : "native", engine: made.engine ?? target.id });
     if (offscreen) { openSurface(id, tab.id); startFrames(); lastLocal = b; } else lastBounds = b;
-    wv.onEvent(onEvent);
+    loads.accepts(tab.id, made.loadVersion);
+    for (const event of earlyEvents.get(id) ?? []) onEvent(event);
+    earlyEvents.delete(id);
+    if (pages.value[tab.id]?.wvId !== id) return deferCommit ? "rolled_back" : "failed";
+    if (made.loading === false && pages.value[tab.id]?.loading === false) restorePageScroll(tab.id);
+    if (!deferCommit) void publishOwner(tab.id).catch(() => {});
     if (tab.zoom && tab.zoom !== 1) void wv.zoom(id, tab.zoom).catch(() => {});
     scheduleSync();
+    return deferCommit ? "pending" : "committed";
   } catch (e) {
+    if (replacing) { setPage(tab.id, { starting: undefined }); throw e; }
     const code = (e as MiniApiError).code;
     // Only a host that is not a desktop switches to the iframe fallback. In the desktop window a refusal is an error to show.
     if (mode.value === "unknown" && code === "unsupported_role") {
       mode.value = "iframe";
       // This tab's own creation is still in flight, so place its frame here; the others go through ensurePage.
-      iframeSrc.value = { ...iframeSrc.value, [tab.id]: tab.url };
-      setPage(tab.id, { loading: true, loadStart: Date.now(), failed: undefined, starting: undefined });
+      const failure = iframeIsolationError(tab) ?? (pendingTransferOwners.get(tab.id)?.wvId ? iframeReplacementError : undefined);
+      if (failure) setPage(tab.id, { failed: failure, loading: false, starting: undefined });
+      else {
+        iframeSrc.value = { ...iframeSrc.value, [tab.id]: tab.url };
+        setPage(tab.id, { loading: true, loadStart: Date.now(), failed: undefined, starting: undefined });
+      }
       for (const t of tabs.value.tabs) if (t.id !== tab.id && !t.sleeping && !t.snoozedUntil && isWebUrl(t.url)) void ensurePage(t);
     } else {
       const grant = code === "capability_not_granted" || code === "capability_not_declared" || code === "forbidden";
@@ -280,13 +1002,18 @@ async function createNative(tab: Tab, target: Target = targetFor(tab)) {
         starting: undefined, loading: false,
       });
     }
+    return "failed";
+  } finally {
+    pendingCreates--;
+    if (!pendingCreates) earlyEvents.clear();
   }
 }
 
-/** The card's "Open in Built-in": this tab only (Settings › Browser engine changes it for every tab). */
+/** The card's "Open in Built-in": this tab only (Settings › Browser engine changes the default for new tabs). */
 export async function useBuiltIn(tabId: string) {
   const t = tabs.value.tabs.find((x) => x.id === tabId);
   if (!t) return;
+  if (held(tabId)) { await reopenTab(tabId, { engine: "system" }); return; }
   setPage(tabId, { failed: undefined, failedEngine: undefined, starting: undefined });
   await dispatch({ type: "update", id: tabId, patch: { engine: "system" } });
   const fresh = tabs.value.tabs.find((x) => x.id === tabId);
@@ -297,7 +1024,17 @@ export async function useBuiltIn(tabId: string) {
 export function retryPage(tabId: string) {
   const t = tabs.value.tabs.find((x) => x.id === tabId);
   if (!t) return Promise.resolve();
+  const hadWv = !!pages.value[tabId]?.wvId;
   setPage(tabId, { failed: undefined, failedEngine: undefined });
+  if (hadWv) {
+    return navigate(tabId, t.url, { record: false }).catch((e) => {
+      setPage(tabId, { loading: false, failed: (e as Error)?.message || "The page could not load." });
+    });
+  }
+  if (iframeSrc.value[tabId]) {
+    const { [tabId]: _old, ...rest } = iframeSrc.value;
+    iframeSrc.value = rest;
+  }
   return ensurePage(t);
 }
 
@@ -305,13 +1042,36 @@ const closedHooks = new Set<(tabId: string, wvId?: string) => void>();
 /** Run `fn` whenever a tab's page is closed (to drop what was remembered about it). */
 export const onPageClosed = (fn: (tabId: string, wvId?: string) => void) => { closedHooks.add(fn); };
 
-export async function closePage(tabId: string, opts: { keepClaim?: boolean } = {}) {
+export function closePage(tabId: string, opts: { keepClaim?: boolean } = {}): Promise<void> {
+  const existing = closing.get(tabId);
+  if (existing) return existing;
+  const task = closeOwnedPage(tabId, opts).finally(() => closing.delete(tabId));
+  closing.set(tabId, task); return task;
+}
+async function closeOwnedPage(tabId: string, opts: { keepClaim?: boolean }) {
+  pageEpoch.set(tabId, (pageEpoch.get(tabId) ?? 0) + 1);
+  inspectedTabs.delete(tabId);
+  const pending = pendingCommits.get(tabId);
+  if (pending) {
+    dropPending(tabId);
+    clearTimeout(pending.timer);
+    if (pending.kind === "switch" && pending.replacing.wvId) {
+      const oldId = pending.replacing.wvId;
+      wvToTab.delete(oldId); forgetPageAudio(oldId); sentBounds.delete(oldId); sentVis.delete(oldId); closeSurface(oldId);
+      await wv.close(oldId).catch(() => {});
+    }
+  }
   const info = pages.value[tabId];
+  if (info?.wvId) {
+    const owner = (await readOwners())[tabId];
+    if (owner?.wvId === info.wvId && owner.instance !== viewInstance()) { detachPage(tabId); return; }
+  }
   for (const f of closedHooks) { try { f(tabId, info?.wvId); } catch { /* a hook must not stop a close */ } }
-  if (info?.wvId) { wvToTab.delete(info.wvId); sentBounds.delete(info.wvId); sentVis.delete(info.wvId); closeSurface(info.wvId); await wv.close(info.wvId).catch(() => {}); }
+  if (info?.wvId) { wvToTab.delete(info.wvId); forgetPageAudio(info.wvId); sentBounds.delete(info.wvId); sentVis.delete(info.wvId); closeSurface(info.wvId); await wv.close(info.wvId).catch(() => {}); }
   const { [tabId]: _p, ...rest } = pages.value; pages.value = rest;
   const { [tabId]: _s, ...rest2 } = iframeSrc.value; iframeSrc.value = rest2;
-  loadWaiters.delete(tabId);
+  loads.drop(tabId);
+  scrollRestore.delete(tabId);
   forgetTab(tabId);
   forgetNotes(tabId);
   dropTabPrompts(tabId);
@@ -336,12 +1096,13 @@ async function sync() {
       syncAgain = false;
       const act = activeTab.value;
       // Popups the Browser draws over the page do not hide it: the shell swaps it for a snapshot (see shell.ts `occlude`).
-      const showActive = visible.value && !cover.value && !!act && !isInternal(act.url) && !pages.value[act.id]?.failed;
+      const showActive = visible.value && !cover.value && !!act && !isInternal(act.url) && !pages.value[act.id]?.failed && !pages.value[act.id]?.askEngine;
       for (const [tabId, info] of Object.entries(pages.value)) {
         if (!info.wvId) continue;
         const want = showActive && tabId === act!.id;
         if (want) {
           await place(info.wvId, boundsOf(info), scaleOf(info));
+          if (pages.value[tabId]?.wvId !== info.wvId) continue;
           if (sentVis.get(info.wvId) !== true) { sentVis.set(info.wvId, true); await wv.show(info.wvId).catch(() => { sentVis.delete(info.wvId!); }); }
         } else if (sentVis.get(info.wvId) !== false) { sentVis.set(info.wvId, false); await wv.hide(info.wvId).catch(() => { sentVis.delete(info.wvId!); }); }
       }
@@ -349,13 +1110,51 @@ async function sync() {
   } finally { syncing = false; }
 }
 
+/** Back-off between the re-shows of a page whose frame stream did not restart after an adoption (`restartStream`). */
+const STREAM_RETRY_MS = [250, 1_000, 4_000, 15_000];
+
+/** An adoption rebound `wvId` here: a frame stream the host could not restart (`streamError`) is restarted from here. */
+function afterAdopt(wvId: string, r: Awaited<ReturnType<typeof wv.adopt>> | undefined) {
+  if (r?.adopted === true && typeof r.streamError === "string") {
+    console.warn(`[browser] page ${wvId} was moved here but its frames did not restart: ${r.streamError}`);
+    restartStream(wvId);
+  }
+}
+
+/**
+ * The host rebound the page but could not restart its frame stream: without a new `show` the view keeps the frame it
+ * had (or a blank surface), because this view's cache says the page is already shown and sized (a reclaim keeps the
+ * same page id, so nothing else re-sends them). Forget what was sent, so the next sync shows (restarting the stream) and
+ * sizes it again; a failed show forgets itself again (`sync`), and is retried with back-off while the page is still
+ * attached here and the view still wants it shown.
+ */
+function restartStream(wvId: string, attempt = 0) {
+  sentVis.delete(wvId); sentBounds.delete(wvId);
+  scheduleSync();
+  const delay = STREAM_RETRY_MS[attempt];
+  if (delay === undefined) return;
+  setTimeout(() => {
+    if (!wvToTab.has(wvId)) return; // closed, detached or replaced meanwhile
+    if (sentVis.has(wvId)) return; // shown again (the stream restarted with it), or hidden on purpose
+    restartStream(wvId, attempt + 1);
+  }, delay);
+}
+
 /** Hide every native page (the view is going away or hidden). Best effort and synchronous in intent. */
 export function hideAllPages() {
   for (const info of Object.values(pages.value)) if (info.wvId) { sentVis.set(info.wvId, false); void wv.hide(info.wvId).catch(() => {}); }
 }
 
+let ownersChannel: BroadcastChannel | undefined;
+
 /** Wire reactive behaviour: wake/create the active tab's page and keep native views in step with state. */
 export function startPageEffects() {
+  try {
+    if (typeof BroadcastChannel !== "undefined") {
+      ownersChannel = new BroadcastChannel("mini.browser.owners");
+      ownersChannel.onmessage = () => { void ownershipBeat().catch(() => {}); };
+    }
+  } catch { /* opaque-origin sandboxes may disallow BroadcastChannel; the ownership timer remains active */ }
   const timers: ReturnType<typeof setInterval>[] = [];
   // Layout safety net: the shell pushes `rect` on layout changes and the container is observed, but a missed message
   // would leave the page misplaced, so re-ask now and then (only costs a call when something changed).
@@ -366,9 +1165,10 @@ export function startPageEffects() {
   timers.push(setInterval(() => { const t = activeTab.value; if (t) scheduleThumb(t.id, 0); }, 60_000));
   const onHide = () => hideAllPages();
   if (typeof window !== "undefined") window.addEventListener("pagehide", onHide);
-  const timersStop = () => { timers.forEach(clearInterval); if (typeof window !== "undefined") window.removeEventListener("pagehide", onHide); };
+  const timersStop = () => { ownersChannel?.close(); ownersChannel = undefined; timers.forEach(clearInterval); if (typeof window !== "undefined") window.removeEventListener("pagehide", onHide); };
   return [
     timersStop,
+    effect(() => { const p = pages.value, t = tabs.value.tabs; untracked(() => syncPageAudio(p, t)); }),
     // The third-party cookie setting reaches the engine's stores when it is read at boot and whenever the person changes it.
     effect(() => { const v = cookiePolicy(); untracked(() => void applyStorePolicy(v)); }),
     effect(() => {
@@ -381,6 +1181,10 @@ export function startPageEffects() {
       });
     }),
     effect(() => { void [activeTab.value?.id, activeTab.value?.url, visible.value, cover.value, pages.value, mode.value]; scheduleSync(); scheduleBounds(); }),
+    effect(() => {
+      const live = Object.entries(pages.value).filter(([, p]) => p.wvId); void audible.value; void muteStatus.value;
+      untracked(() => { for (const [id] of live) void publishOwner(id).catch(() => {}); });
+    }),
     effect(() => {
       // Pages of tabs that were closed (here or from the sidebar) or snoozed go away.
       const live = new Set(tabs.value.tabs.filter((t) => !t.snoozedUntil).map((t) => t.id));
@@ -418,18 +1222,25 @@ export async function navigate(tabId: string, url: string, opts: { record?: bool
   if (pages.value[tabId]?.failed) setPage(tabId, { failed: undefined });
   // `mini serve` has no native views, so Built-in pages are frames; an engine that streams its pages (Chromium) still runs through the host.
   if (mode.value === "iframe" && !isOff(pages.value[tabId]) && targetFor(t).kind === "native") {
+    const failure = iframeIsolationError(t);
+    if (failure) { setPage(tabId, { failed: failure, loading: false }); return; }
+    if (!held(tabId)) {
+      await ensurePage(t);
+      if (!iframeSrc.value[tabId]) return;
+    }
     iframeSrc.value = { ...iframeSrc.value, [tabId]: url };
     setPage(tabId, { loading: true, loadStart: Date.now() });
     if (opts.record !== false) noteVisit(t, url, hostOf(url));
     return;
   }
   const info = pages.value[tabId];
-  // A site rule names another engine than the one this page runs in: open the address there (asking first when the person wants that).
-  if (info?.wvId && info.engine) {
-    const target = targetFor(t);
-    if (target.why === "site" && target.id && target.id !== info.engine) { await closePage(tabId); await ensurePage(t); return; }
+  if (await followEngineRule(t)) return;
+  if (info?.wvId) {
+    setPage(tabId, { loading: true, loadStart: Date.now() });
+    const version = loads.begin(tabId);
+    try { const result = await wv.navigate(info.wvId, url); reconcileNavigation(tabId, info.wvId, version, result); }
+    catch (e) { if (loads.loadVersion.get(tabId) === version) setPage(tabId, { loading: false }); throw e; }
   }
-  if (info?.wvId) { setPage(tabId, { loading: true, loadStart: Date.now() }); await wv.navigate(info.wvId, url); }
   else await ensurePage(t);
 }
 
@@ -454,11 +1265,11 @@ export async function applyStorePolicy(policy: "allow" | "block" = cookiePolicy(
 export const resetStorePolicy = () => { appliedPolicy = null; };
 
 /** Open the engine's web inspector for the tab's page. Throws a plain sentence when this engine cannot. */
-export async function inspectTab(tabId: string): Promise<void> {
+export async function inspectTab(tabId: string, opts: InspectOptions = {}): Promise<void> {
   const id = pages.value[tabId]?.wvId;
   if (!id) throw new MiniApiError("unsupported_role", "Inspect needs a page open in the Mini desktop app.");
   const reasonOf = (e: unknown) => String((e as { detail?: { reason?: unknown } })?.detail?.reason ?? "");
-  try { await wv.inspect(id); }
+  try { await wv.inspect(id, opts); inspectedTabs.add(tabId); }
   catch (e) {
     if (String((e as { code?: unknown }).code) === "unsupported") throw new MiniApiError("unsupported_role", "This engine has no web inspector.");
     // Developer mode is off: the shell asks "Turn on developer mode?" (never an app-drawn dialog; it respects the organization's
@@ -466,7 +1277,7 @@ export async function inspectTab(tabId: string): Promise<void> {
     if (reasonOf(e) !== "developer_mode_off") throw e;
     const r = await mini.ui.askDeveloperMode();
     if (!r.enabled) throw new MiniApiError("forbidden", r.reason === "locked" ? "Your organization has turned developer mode off, so pages cannot be inspected." : "Developer mode stays off, so the page was not inspected.");
-    try { await wv.inspect(id); }
+    try { await wv.inspect(id, opts); inspectedTabs.add(tabId); }
     catch (e2) {
       if (String((e2 as { code?: unknown }).code) === "unsupported") throw new MiniApiError("unsupported_role", "This engine has no web inspector.");
       throw e2;
@@ -489,30 +1300,133 @@ const readScroll = async (tabId: string, waitMs = 700): Promise<{ x: number; y: 
   } catch { return undefined; }
 };
 
-/**
- * Close this tab's page and open the same address again. `engine` sets the tab's own engine first ("Reopen in Chromium"; null
- * goes back to the usual rules). The tab itself (id, place in the list, group, sidebar entry, history) is untouched; the scroll
- * position is put back once the new page has loaded. Cookies travel with the host (CONTRACT § 3.6).
- */
-export async function reopenTab(tabId: string, opts: { engine?: string | null } = {}): Promise<void> {
+/** Create the destination before releasing the source. Failure leaves the live page intact. */
+const reopening = new Map<string, Promise<void>>();
+export function reopenTab(tabId: string, opts: { engine?: string | null } = {}): Promise<void> {
+  const previous = reopening.get(tabId) ?? Promise.resolve();
+  const next = previous.catch(() => {}).then(() => replacePage(tabId, opts));
+  reopening.set(tabId, next);
+  void next.finally(() => { if (reopening.get(tabId) === next) reopening.delete(tabId); }).catch(() => {});
+  return next;
+}
+async function replacePage(tabId: string, opts: { engine?: string | null }) {
+  await taking.get(tabId);
+  await creating.get(tabId);
+  const inflight = pendingCommits.get(tabId);
+  if (inflight?.kind === "switch") {
+    dropPending(tabId);
+    clearTimeout(inflight.timer);
+    const prevDest = inflight.destWvId;
+    wvToTab.delete(prevDest); forgetPageAudio(prevDest); sentBounds.delete(prevDest); sentVis.delete(prevDest); closeSurface(prevDest);
+    if (inflight.replacing.wvId) wvToTab.set(inflight.replacing.wvId, tabId);
+    pages.value = { ...pages.value, [tabId]: inflight.replacing };
+    await wv.close(prevDest).catch(() => {});
+  } else if (inflight?.kind === "transfer") {
+    pendingTransferOwners.set(tabId, inflight.prevOwner);
+    try {
+      dropPending(tabId);
+      clearTimeout(inflight.timer);
+      const prevDest = inflight.destWvId;
+      wvToTab.delete(prevDest); forgetPageAudio(prevDest); sentBounds.delete(prevDest); sentVis.delete(prevDest); closeSurface(prevDest);
+      const { wvId: _w, ...restPage } = pages.value[tabId] ?? { loading: false };
+      pages.value = { ...pages.value, [tabId]: { ...restPage, loading: false } };
+      await wv.close(prevDest).catch(() => {});
+      const restoreTransferOwner = async () => {
+        await serial(() => restoreOwner(tabId, inflight.prevOwner, inflight.epoch));
+        setPage(tabId, { elsewhere: !!inflight.prevOwner });
+      };
+      const tab = tabs.value.tabs.find((t) => t.id === tabId);
+      if (!tab || tab.sleeping || tab.snoozedUntil || isInternal(tab.url) || !isWebUrl(tab.url) || enforceTab(tab)) {
+        await restoreTransferOwner();
+        if (tab && opts.engine !== undefined) await dispatch({ type: "update", id: tabId, patch: { engine: opts.engine } });
+        return;
+      }
+      const mergedEngine = opts.engine !== undefined ? opts.engine : inflight.nextEngineOpt;
+      const destination = { ...tab, ...(mergedEngine !== undefined ? { engine: mergedEngine } : {}) };
+      const target = targetFor(destination);
+      if (mode.value === "unknown") await resolveMode();
+      if (target.kind === "native" && mode.value === "iframe") {
+        await restoreTransferOwner();
+        setPage(tabId, { failed: iframeIsolationError(tab) ?? iframeReplacementError });
+        return;
+      }
+      const fromEngine = inflight.prevOwner?.engine ?? currentEngine.value;
+      if (!tab.private && fromEngine && target.id && fromEngine !== target.id) {
+        await wv.syncCookies(fromEngine, target.id, tab.agent ? "agent" : "personal").catch(() => {});
+      }
+      const outcome = await createNative(destination, target, undefined, mergedEngine);
+      if (outcome === "committed" && mergedEngine !== undefined) {
+        await dispatch({ type: "update", id: tabId, patch: { engine: mergedEngine } });
+      } else if (outcome === "failed") {
+        await restoreTransferOwner();
+        if (mergedEngine !== undefined) {
+          quietToast(engineFailureText(new Error(pages.value[tabId]?.failed || "The destination page could not load."), target.info), {
+            label: "Retry",
+            run: () => { void reopenTab(tabId, { engine: mergedEngine }); },
+          });
+        }
+      }
+    } finally {
+      pendingTransferOwners.delete(tabId);
+    }
+    return;
+  }
   const tab = tabs.value.tabs.find((t) => t.id === tabId);
   if (!tab) return;
-  const live = held(tabId) || !!pages.value[tabId]?.askEngine;
-  const scroll = pages.value[tabId]?.wvId ? await readScroll(tabId) : undefined;
+  if (mode.value === "unknown") await resolveMode();
+  const original = pages.value[tabId];
+  const destination = { ...tab, ...(opts.engine !== undefined ? { engine: opts.engine } : {}) };
+  const target = targetFor(destination);
+  if ((original?.wvId || iframeSrc.value[tabId]) && !tab.sleeping && !tab.snoozedUntil) {
+    if (!original) return;
+    if (!original.wvId && target.kind === "native") return;
+    if (target.kind === "native" && mode.value === "iframe") {
+      quietToast(iframeIsolationError(tab) ?? iframeReplacementError);
+      return;
+    }
+    const scroll = original.wvId ? await readScroll(tabId) : undefined;
+    const fromEngine = original.engine ?? (iframeSrc.value[tabId] ? "system" : currentEngine.value);
+    try {
+      if (!tab.private && fromEngine && target.id && fromEngine !== target.id) await wv.syncCookies(fromEngine, target.id, tab.agent ? "agent" : "personal").catch(() => {});
+      if (pages.value[tabId]?.wvId !== original.wvId || (!original.wvId && !iframeSrc.value[tabId])) return;
+      if (scroll) scrollRestore.set(tabId, scroll);
+      const outcome = await createNative(destination, target, original, opts.engine);
+      if (outcome === "committed" && opts.engine !== undefined) {
+        await dispatch({ type: "update", id: tabId, patch: { engine: opts.engine } });
+      }
+    } catch (e) {
+      scrollRestore.delete(tabId);
+      if (!tab.engine && fromEngine && currentEngine.value !== fromEngine) await dispatch({ type: "update", id: tabId, patch: { engine: fromEngine } });
+      quietToast(engineFailureText(e, target.info), { label: "Retry", run: () => { void reopenTab(tabId, opts.engine !== undefined ? opts : { engine: target.id }); } });
+    }
+    return;
+  }
   if (opts.engine !== undefined) await dispatch({ type: "update", id: tabId, patch: { engine: opts.engine } });
-  await closePage(tabId);
-  if (scroll) scrollRestore.set(tabId, scroll);
-  const fresh = tabs.value.tabs.find((t) => t.id === tabId);
-  if (live && fresh && !fresh.sleeping && !fresh.snoozedUntil) await ensurePage(fresh);
+  setPage(tabId, { askEngine: undefined, failed: undefined });
+  await ensurePage(destination);
+}
+
+async function followEngineRule(tab: Tab): Promise<boolean> {
+  const info = pages.value[tab.id];
+  const target = targetFor(tab);
+  if (!info?.wvId || !target.id || target.id === info.engine || tab.engine) return false;
+  const ask = needsAsk(target, siteOf(tab.url), settings.value.askBeforeEngineSwitch && !acceptedSite(tab.id, siteOf(tab.url)), declinedFor(tab.id));
+  if (ask) setPage(tab.id, { askEngine: ask });
+  else await reopenTab(tab.id);
+  return true;
 }
 
 /**
- * `engine.changed`: every tab that had a page reopens in the new engine at the same address, the shown one first. Choices made
+ * Explicit reopen-all action: every live tab reopens in the chosen engine, the shown one first. Choices made
  * for single tabs end here (the person just chose an engine for everything). Returns how many pages were reopened.
  */
 export async function reopenAll(to: string | undefined): Promise<number> {
-  if (to) currentEngine.value = to;
   const all = tabs.value.tabs;
+  if (mode.value === "iframe" && all.some((t) => pages.value[t.id]?.wvId && targetFor({ ...t, engine: to }).kind === "native")) {
+    quietToast(iframeReplacementError);
+    return 0;
+  }
+  if (to) currentEngine.value = to;
   const overrides = all.filter((t) => t.engine);
   if (overrides.length) await dispatch(...overrides.map((t) => ({ type: "update" as const, id: t.id, patch: { engine: null } })));
   const act = activeTab.value?.id;
@@ -531,10 +1445,10 @@ export async function reopenAll(to: string | undefined): Promise<number> {
 export async function acceptEngine(tabId: string) {
   const ask = pages.value[tabId]?.askEngine;
   if (!ask) return;
-  await dispatch({ type: "update", id: tabId, patch: { engine: ask.engine } });
+  acceptSite(tabId, ask.host);
   setPage(tabId, { askEngine: undefined });
   const t = tabs.value.tabs.find((x) => x.id === tabId);
-  if (t) await ensurePage(t);
+  if (t) { if (held(tabId)) await reopenTab(tabId); else await ensurePage(t); }
 }
 
 /** The person answered "Open here": keep the tab in the usual engine, and do not ask again for this site in this tab. */
@@ -544,7 +1458,7 @@ export async function declineEngine(tabId: string) {
   decline(tabId, ask.host);
   setPage(tabId, { askEngine: undefined });
   const t = tabs.value.tabs.find((x) => x.id === tabId);
-  if (t) await ensurePage(t);
+  if (t) { if (held(tabId)) await navigate(tabId, t.url); else await ensurePage(t); }
 }
 
 /** The engine this tab's page runs in, or the one it would open in when it has no page yet. */
@@ -559,11 +1473,21 @@ export const engineInfoOfTab = (tabId: string) => engineById(engineOfTab(tabId))
 const frame = (tabId: string) => frames.get(tabId);
 const sameOrigin = (tabId: string): Window | null => { try { const w = frame(tabId)?.contentWindow; if (w && w.document) return w; } catch { /* cross-origin */ } return null; };
 
+function reconcileNavigation(tabId: string, id: string, version: number, result?: NavigationResult) {
+  if (!result || pages.value[tabId]?.wvId !== id || loads.loadVersion.get(tabId) !== version || !loads.accepts(tabId, result.loadVersion)) return;
+  if (typeof result.canGoBack === "boolean") setPage(tabId, { canBack: result.canGoBack });
+  if (typeof result.canGoForward === "boolean") setPage(tabId, { canForward: result.canGoForward });
+  if (result.navigated === false || result.loading === false) setPage(tabId, { loading: false });
+}
+
 export async function control(tabId: string, op: "back" | "forward" | "reload" | "stop") {
   const info = pages.value[tabId];
   if (info?.wvId) {
-    if (op === "reload" || op === "back" || op === "forward") setPage(tabId, { loading: true, loadStart: Date.now() });
-    await wv[op](info.wvId);
+    setPage(tabId, { loading: op !== "stop", loadStart: Date.now() });
+    const version = loads.begin(tabId);
+    if (op === "stop") loads.finish(tabId, false);
+    try { const result = await wv[op](info.wvId); reconcileNavigation(tabId, info.wvId, version, result); }
+    catch (e) { if (loads.loadVersion.get(tabId) === version) setPage(tabId, { loading: false }); throw e; }
     return;
   }
   const w = sameOrigin(tabId);
@@ -617,16 +1541,49 @@ export async function fetchArticle(tabId: string): Promise<Article & { url: stri
 
 // ---------------------------------------------------------------- background chores (icon, thumbnail, sound)
 
-async function pollAudible() {
-  if (!visible.value && !tabs.value.tabs.some((t) => t.agent)) return;
-  const next = new Set<string>();
-  for (const [id, info] of Object.entries(pages.value)) {
-    if (info.loading || (!info.wvId && !iframeSrc.value[id])) continue;
-    try { if (await evalIn<boolean>(id, audibleScript)) next.add(id); } catch { /* not readable */ }
-  }
-  const cur = audible.value;
-  if (next.size !== cur.size || [...next].some((i) => !cur.has(i))) audible.value = next;
+export async function pollAudible() {
+  if (visible.value || tabs.value.tabs.some((t) => t.agent)) await pollPageAudio(() => pages.value, () => tabs.value.tabs, evalIn);
 }
+
+export async function setTabMuted(tabId: string, muted?: boolean) {
+  const tab = tabs.value.tabs.find((t) => t.id === tabId);
+  if (!tab) return;
+  const next = muted ?? !tab.muted;
+  await dispatch({ type: "update", id: tabId, patch: { muted: next } });
+  const id = pages.value[tabId]?.wvId;
+  // Audibility drops when the host confirms the mute (pageAudio), not when it is asked: a pending mute still plays.
+  // The view that runs the page may have sent it already (its sync saw the new state): sent once either way.
+  if (id) await mutePage(id, next, tabId, { ask: tab.muteAsk ?? 0, ifChanged: true });
+  else if (next && audible.value.has(tabId)) { const n = new Set(audible.value); n.delete(tabId); audible.value = n; }
+}
+
+/**
+ * Ask again for the tab's current mute state, after the host refused it or never confirmed it, from any view. The ask is
+ * persisted (`muteAsk`): the view that runs the page sends the request (this one at once, another through its sync of
+ * the tab list), so a retry from a view without the page is not lost.
+ */
+export async function retryTabMute(tabId: string) {
+  const tab = tabs.value.tabs.find((t) => t.id === tabId);
+  if (!tab) return;
+  // Strictly newer than any ask another view may have written meanwhile.
+  const ask = Math.max(Date.now(), (tab.muteAsk ?? 0) + 1);
+  const muted = !!tab.muted;
+  await dispatch({ type: "update", id: tabId, patch: { muteAsk: ask, muted } });
+  const id = pages.value[tabId]?.wvId;
+  if (id) await mutePage(id, muted, tabId, { ask, ifChanged: true });
+}
+
+/**
+ * Each tab's unsettled mute request, wherever its page runs: this view's own for the pages it runs, and the holder's
+ * (published in its owner entry) for a page another live view runs. Only the view that runs a page knows its request;
+ * another view showing nothing would hide a failure (and publish that to the sidebar over the holder's report).
+ */
+export const tabMuteStatus = computed<Readonly<Record<string, MuteStatus>>>(() => {
+  const own = muteStatus.value, o = owners.value, p = pages.value, me = viewInstance(), now = Date.now();
+  const out: Record<string, MuteStatus> = {};
+  for (const [id, e] of Object.entries(o)) if (e.mute && e.instance !== me && !p[id]?.wvId && ownerOf(o, id, now) === e.instance) out[id] = e.mute;
+  return { ...out, ...own };
+});
 
 const thumbTimers = new Map<string, ReturnType<typeof setTimeout>>();
 /** Capture the tab's thumbnail a moment from now, if it is still the one on screen. A host without `capture` makes this a no-op. */
@@ -653,8 +1610,6 @@ function afterLoad(tabId: string) {
 
 // ---------------------------------------------------------------- events
 
-const answerRemembered = (e: WebviewEvent, allow: boolean) => { if (e.requestId) void wv.answerPermission(e.id, e.requestId, allow).catch(() => {}); };
-
 /** True while an agent drives the tab: its prompts are the agent's to answer or hand to the person. */
 const agentDriven = (t: { agent: boolean; control?: string }) => t.agent && t.control !== "person";
 
@@ -663,14 +1618,33 @@ export function sweepPrompts(now = Date.now()) { dropExpiredPrompts(now); }
 
 function onEvent(e: WebviewEvent) {
   const tabId = wvToTab.get(e.id);
-  if (!tabId) return;
+  if (!tabId) {
+    if (e.event === "muteState" && [...pendingCommits.values()].some((p) => p.kind === "switch" && p.replacing.wvId === e.id)) {
+      handleMuteState(e.id, e);
+      return;
+    }
+    if (pendingCreates && earlyEvents.size < 128) earlyEvents.set(e.id, [...(earlyEvents.get(e.id) ?? []).slice(-63), e]);
+    return;
+  }
+  if (["navigated", "loaded", "loading", "progress"].includes(e.event) && !loads.accepts(tabId, e.loadVersion)) return;
   const tab = tabs.value.tabs.find((t) => t.id === tabId);
   if (!tab) return;
+  const pending = pendingCommits.get(tabId);
+  if (pending?.destWvId === e.id) {
+    if (e.event === "loadError" || e.event === "closed") {
+      rollbackPending(tabId, e.error || e.message || e.reason || "The destination page could not load.", e.event === "closed");
+      return;
+    }
+    if (isLoadFinished(e)) {
+      commitPending(tabId);
+    }
+  }
   switch (e.event) {
     case "navigated":
+      if (e.loading === false) { fire(tabId); setPage(tabId, { loading: false }); }
       if (typeof e.canGoBack === "boolean" || typeof e.canGoForward === "boolean") setPage(tabId, { canBack: e.canGoBack, canForward: e.canGoForward });
       if (e.url && e.url !== tab.url) {
-        void dispatch({ type: "update", id: tabId, patch: { url: e.url } });
+        void dispatch({ type: "update", id: tabId, patch: { url: e.url } }).then(() => { const fresh = tabs.value.tabs.find((t) => t.id === tabId); if (fresh && !blockedTabs.value[tabId] && !pendingCommits.has(tabId)) void followEngineRule(fresh); });
         // A redirect or a followed link can land somewhere the organization blocks: the page goes and the card takes its place.
         if (isWebUrl(e.url) && enforceTab({ id: tabId, url: e.url, agent: tab.agent })) { void closePage(tabId); dropTabPrompts(tabId); break; }
         if (isWebUrl(e.url)) noteVisit(tab, e.url);
@@ -682,18 +1656,19 @@ function onEvent(e: WebviewEvent) {
       break;
     case "loading": {
       const on = e.loading ?? true;
+      if (!on) fire(tabId);
       setPage(tabId, on ? { loading: true, loadStart: pages.value[tabId]?.loading ? pages.value[tabId]?.loadStart : Date.now(), progress: undefined } : { loading: false, progress: undefined });
       break;
     }
     case "progress": if (typeof e.progress === "number") setPage(tabId, { progress: Math.max(0, Math.min(1, e.progress)) }); break;
     case "loaded": {
-      setPage(tabId, { loading: false, progress: undefined }); fire(tabId); afterLoad(tabId);
-      const back = scrollRestore.get(tabId);
-      if (back) { scrollRestore.delete(tabId); void evalIn(tabId, `window.scrollTo(${back.x}, ${back.y})`).catch(() => {}); }
+      fire(tabId); setPage(tabId, { loading: false, progress: undefined }); afterLoad(tabId);
+      restorePageScroll(tabId);
       break;
     }
     case "cursor": setCursor(e.id, e.cursor); break;
-    case "audible": { const n = new Set(audible.value); if (e.audible) n.add(tabId); else n.delete(tabId); audible.value = n; break; }
+    case "audible": handleAudible(e.id, tabId, e, tab.muted); break;
+    case "muteState": handleMuteState(e.id, e); break;
     case "newWindow":
       if (e.url && isWebUrl(e.url)) {
         // A pop-up becomes a tab next to the page that opened it, with a quiet note and a way back. It takes the front only
@@ -707,14 +1682,15 @@ function onEvent(e: WebviewEvent) {
       break;
     case "download": {
       const policy = downloadVerdict(orgPolicy.value, hostOf(e.url ?? ""));
-      const row = noteDownload(e, { private: tab.private, tabId, blocked: policy.rule === "block" });
+      const row = noteDownload(e, { private: tab.private, tabId, wvId: e.id, blocked: policy.rule === "block" });
       if (policy.rule === "block") {
-        if (e.state === "started") void wv.stop(e.id).catch(() => {});
+        if (e.downloadId) void wv.cancelDownload(e.id, e.downloadId).catch(() => wv.stop(e.id).catch(() => {}));
+        else if (e.state === "started") void wv.stop(e.id).catch(() => {});
         if (e.state !== "failed") quietToast(`${row.name} was blocked. ${policy.note}`);
       } else if (e.state === "started" && policy.rule === "ask" && policy.note) quietToast(policy.note);
       else if (e.state === "completed") quietToast(`${row.name} downloaded`);
       else if (e.state === "failed") quietToast(`${row.name} didn't download`);
-      else quietToast(`Downloading ${row.name}`);
+      else if (e.state === "started") quietToast(`Downloading ${row.name}`);
       break;
     }
     case "permission": case "authRequest": case "dialog": case "fileChooser": {
@@ -725,12 +1701,15 @@ function onEvent(e: WebviewEvent) {
       queuePrompt(p);
       break;
     }
+    case "loadError": setPage(tabId, { loading: false, failed: e.error || e.message || "The page could not load." }); break;
     case "closed": {
+      forgetPageAudio(e.id);
       closeSurface(e.id);
       wvToTab.delete(e.id);
       sentBounds.delete(e.id); sentVis.delete(e.id);
       const { wvId: _w, ...rest } = pages.value[tabId] ?? { loading: false };
-      pages.value = { ...pages.value, [tabId]: { ...rest, loading: false } };
+      loads.drop(tabId);
+      pages.value = { ...pages.value, [tabId]: { ...rest, loading: false, failed: e.error || e.reason || "The page closed unexpectedly. Try again or open it in Built-in.", failedEngine: rest.engine } };
       break;
     }
   }
@@ -758,7 +1737,9 @@ function autoAnswer(p: Prompt, tab: Tab): boolean {
 
 /** iframe load (preview mode) */
 export function onFrameLoad(tabId: string) {
+  if (pendingCommits.get(tabId)?.kind === "switch") return;
   const tab = tabs.value.tabs.find((t) => t.id === tabId);
+  fire(tabId);
   setPage(tabId, { loading: false });
   let title = "";
   try { title = frame(tabId)?.contentDocument?.title ?? ""; } catch { /* cross-origin */ }
@@ -770,7 +1751,12 @@ export function onFrameLoad(tabId: string) {
   fire(tabId);
 }
 
-function fire(tabId: string) { loadWaiters.get(tabId)?.forEach((f) => f()); loadWaiters.delete(tabId); }
+function restorePageScroll(tabId: string) {
+  const back = scrollRestore.get(tabId);
+  if (back) { scrollRestore.delete(tabId); void evalIn(tabId, `window.scrollTo(${back.x}, ${back.y})`).catch(() => {}); }
+}
+
+function fire(tabId: string) { loads.finish(tabId); }
 
 /**
  * After an action that may start a navigation (click, submit): wait `graceMs` for loading to begin; if it does,
@@ -798,12 +1784,7 @@ export function settled(tabId: string, graceMs = 600, timeoutMs = 15000): Promis
 export function waitLoaded(tabId: string, timeoutMs = 15000): Promise<boolean> {
   const idle = () => { const i = pages.value[tabId]; return !!i && !i.loading && (!!i.wvId || !!iframeSrc.value[tabId]); };
   if (idle()) return Promise.resolve(true);
-  return new Promise((resolve) => {
-    const t = setTimeout(() => { resolve(false); }, timeoutMs);
-    const set = loadWaiters.get(tabId) ?? new Set();
-    set.add(() => { clearTimeout(t); resolve(true); });
-    loadWaiters.set(tabId, set);
-  });
+  return loads.wait(tabId, false, timeoutMs);
 }
 
 /**
@@ -811,16 +1792,7 @@ export function waitLoaded(tabId: string, timeoutMs = 15000): Promise<boolean> {
  * False after timeoutMs, or when `abort()` turns true (the person took over). Never rejects.
  */
 export function waitNextLoad(tabId: string, timeoutMs: number, abort: () => boolean = () => false): Promise<boolean> {
-  return new Promise((resolve) => {
-    let done = false;
-    const finish = (v: boolean) => { if (done) return; done = true; clearTimeout(t); clearInterval(poll); loadWaiters.get(tabId)?.delete(cb); resolve(v); };
-    const cb = () => finish(true);
-    const t = setTimeout(() => finish(false), timeoutMs);
-    const poll = setInterval(() => { if (abort()) finish(false); }, 250);
-    const set = loadWaiters.get(tabId) ?? new Set();
-    set.add(cb);
-    loadWaiters.set(tabId, set);
-  });
+  return loads.wait(tabId, true, timeoutMs, abort);
 }
 
 export const isNative = () => mode.value === "native";

@@ -20,12 +20,23 @@
       "title": "Browser",
       "slots": [
         "full-page",
-        "pane"
+        "pane",
+        "dock",
+        "sidebar-panel"
       ],
       "default": "pane"
     }
   ],
   "actions": [
+    {
+      "id": "browser.open.v1",
+      "title": "Open in Browser",
+      "description": "Open a web URL in a normal personal Browser tab.",
+      "input": { "type": "object", "properties": { "url": { "type": "string" } }, "required": ["url"] },
+      "output": { "type": "object", "properties": { "opened": { "type": "boolean" }, "tabId": { "type": "string" } } },
+      "sideEffect": "local",
+      "handler": "ui"
+    },
     {
       "id": "browser.navigate.v1",
       "title": "Open a page",
@@ -245,6 +256,19 @@
           "trusted": {
             "type": "boolean",
             "description": "True when the click was real operating-system input rather than a script."
+          },
+          "settled": {
+            "type": "boolean",
+            "description": "False when the page opened a dialog before the action finished: it was started but may or may not have taken effect. Never treat it as done and never retry it before answering the dialog and checking with browser.snapshot.v1."
+          },
+          "outcome": {
+            "type": "string",
+            "enum": ["done", "unknown"],
+            "description": "\"done\" when the action finished; \"unknown\" when settled is false."
+          },
+          "pending": {
+            "type": "string",
+            "description": "Only when the outcome is unknown: what to do next."
           },
           "remapped": {
             "type": "object",
@@ -532,6 +556,19 @@
           "trusted": {
             "type": "boolean"
           },
+          "settled": {
+            "type": "boolean",
+            "description": "False when the page opened a dialog before the action finished: it was started but may or may not have taken effect. Never treat it as done and never retry it before answering the dialog and checking with browser.snapshot.v1."
+          },
+          "outcome": {
+            "type": "string",
+            "enum": ["done", "unknown"],
+            "description": "\"done\" when the action finished; \"unknown\" when settled is false."
+          },
+          "pending": {
+            "type": "string",
+            "description": "Only when the outcome is unknown: what to do next."
+          },
           "remapped": {
             "type": "object"
           },
@@ -610,6 +647,19 @@
           },
           "trusted": {
             "type": "boolean"
+          },
+          "settled": {
+            "type": "boolean",
+            "description": "False when the page opened a dialog before the action finished: it was started but may or may not have taken effect. Never treat it as done and never retry it before answering the dialog and checking with browser.snapshot.v1."
+          },
+          "outcome": {
+            "type": "string",
+            "enum": ["done", "unknown"],
+            "description": "\"done\" when the action finished; \"unknown\" when settled is false."
+          },
+          "pending": {
+            "type": "string",
+            "description": "Only when the outcome is unknown: what to do next."
           },
           "notes": {
             "type": "array",
@@ -692,6 +742,19 @@
           "trusted": {
             "type": "boolean"
           },
+          "settled": {
+            "type": "boolean",
+            "description": "False when the page opened a dialog before the action finished: it was started but may or may not have taken effect. Never treat it as done and never retry it before answering the dialog and checking with browser.snapshot.v1."
+          },
+          "outcome": {
+            "type": "string",
+            "enum": ["done", "unknown"],
+            "description": "\"done\" when the action finished; \"unknown\" when settled is false."
+          },
+          "pending": {
+            "type": "string",
+            "description": "Only when the outcome is unknown: what to do next."
+          },
           "remapped": {
             "type": "object"
           },
@@ -752,6 +815,19 @@
           },
           "trusted": {
             "type": "boolean"
+          },
+          "settled": {
+            "type": "boolean",
+            "description": "False when the page opened a dialog before the action finished: it was started but may or may not have taken effect. Never treat it as done and never retry it before answering the dialog and checking with browser.snapshot.v1."
+          },
+          "outcome": {
+            "type": "string",
+            "enum": ["done", "unknown"],
+            "description": "\"done\" when the action finished; \"unknown\" when settled is false."
+          },
+          "pending": {
+            "type": "string",
+            "description": "Only when the outcome is unknown: what to do next."
           },
           "remapped": {
             "type": "object"
@@ -834,6 +910,19 @@
           },
           "trusted": {
             "type": "boolean"
+          },
+          "settled": {
+            "type": "boolean",
+            "description": "False when the page opened a dialog before the action finished: it was started but may or may not have taken effect. Never treat it as done and never retry it before answering the dialog and checking with browser.snapshot.v1."
+          },
+          "outcome": {
+            "type": "string",
+            "enum": ["done", "unknown"],
+            "description": "\"done\" when the action finished; \"unknown\" when settled is false."
+          },
+          "pending": {
+            "type": "string",
+            "description": "Only when the outcome is unknown: what to do next."
           },
           "notes": {
             "type": "array",
@@ -1601,6 +1690,10 @@
     }
   ],
   "capabilities": [
+    {
+      "id": "actions.invoke",
+      "reason": "Read selected page text aloud with Voice when you ask."
+    },
     {
       "id": "host.webview",
       "reason": "Show web pages in tabs"

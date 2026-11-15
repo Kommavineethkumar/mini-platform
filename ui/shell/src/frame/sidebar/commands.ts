@@ -3,7 +3,8 @@
 // `sidebar.action {id, action}`. Frames are tried best-first (state/uiFrames.ts: main view first, sidebar-panel last);
 // a frame that answers `not_found` (or does not answer) passes it on. `activate` opens the app's main view first.
 import { framesOf, frameById, callFrame, waitReady, type FrameCtx } from "../bridge";
-import { appById, focusView, hiddenFrames, layout, openView, toast } from "../../state/store";
+import { appById, focusView, focused, hiddenFrames, layout, openView, toast } from "../../state/store";
+import { columns } from "../../state/layout";
 import { isNoHandler, orderFrames } from "../../state/uiFrames";
 import { hideOptimistically, isSynthetic, snoozeOptimistically } from "../../state/sidebar";
 import type { SbEntry } from "../../state/sidebarModel";
@@ -13,9 +14,9 @@ export type SidebarCmd = "activate" | "close" | "snooze" | "move" | "action";
 function locate(appId: string) {
   return framesOf(appId).map((ctx) => {
     const item = layout.value.items.find((i) => i.id === ctx.itemId);
-    if (item) return { ctx, viewId: item.viewId, slot: item.slot as string, ready: ctx.ready };
+    if (item) return { ctx, instance: ctx.itemId, viewId: item.viewId, slot: item.slot as string, ready: ctx.ready };
     const h = hiddenFrames.value.find((x) => x.id === ctx.itemId);
-    return { ctx, viewId: h?.viewId ?? "", slot: "hidden", ready: ctx.ready };
+    return { ctx, instance: ctx.itemId, viewId: h?.viewId ?? "", slot: "hidden", ready: ctx.ready };
   });
 }
 
@@ -37,9 +38,11 @@ export async function sidebarCommand(e: SbEntry, cmd: SidebarCmd, extra: Record<
   if (cmd === "close") hideOptimistically(e);
   if (cmd === "snooze" && typeof extra.until === "number") snoozeOptimistically(e, extra.until);
 
+  const owner = layout.value.items.find((i) => i.id === e.ownerInstance && i.appId === e.appId
+    && (i.slot === "dock" || columns(layout.value).slice(0, layout.value.mode).some((c) => c.id === i.id)) && frameById(i.id));
   // Activating: show the app's main view (open it if needed, focus it otherwise).
   if (cmd === "activate") {
-    const main = layout.value.items.find((i) => i.appId === e.appId && i.viewId === mainView && i.slot !== "sidebar-panel")
+    const main = owner ?? layout.value.items.find((i) => i.appId === e.appId && i.viewId === mainView && i.slot !== "sidebar-panel")
       ?? layout.value.items.find((i) => i.appId === e.appId && i.slot !== "sidebar-panel");
     if (main) focusView(main.id);
     else {
@@ -53,7 +56,7 @@ export async function sidebarCommand(e: SbEntry, cmd: SidebarCmd, extra: Record<
   const args = { id: e.id, ...extra };
   const tried = new Set<string>();
   for (;;) {
-    const next = orderFrames(locate(e.appId), { mainView }).find((f) => !tried.has(f.ctx.itemId));
+    const next = orderFrames(locate(e.appId), { mainView: owner?.viewId ?? mainView, preferredInstance: owner?.id ?? (focused.value?.appId === e.appId ? focused.value.id : undefined) }).find((f) => !tried.has(f.ctx.itemId));
     if (!next) break;
     tried.add(next.ctx.itemId);
     if (!(await waitReady(next.ctx, 8000))) continue;

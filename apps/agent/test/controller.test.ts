@@ -58,9 +58,10 @@ const lastUser = (r: CompleteRequest) => {
 };
 
 describe("Browser hand-off (B4)", () => {
-  it("prefills the prompt and shows the page as a chip, without sending; the page text goes with the first message", async () => {
+  it.each(["page", "intent"])("prefills the prompt and sends both page URL and text from %s context", async (delivery) => {
     const { c, requests, done } = await make();
-    c.applyLaunch(parseLaunch({ prompt: 'Summarise "Calm"', page: { url: "https://a.example/post", title: "Calm", text: "The body of the article." } }));
+    const page = { url: "https://a.example/post", title: "Calm", text: "The body of the article." };
+    c.applyLaunch(parseLaunch(delivery === "page" ? { prompt: 'Summarise "Calm"', page } : { intent: "ask.agent", data: { prompt: 'Summarise "Calm"', attachments: [{ kind: "page", ...page }] } }));
     expect(c.state.prefill?.text).toBe('Summarise "Calm"');
     expect(c.state.attachments).toHaveLength(1);
     expect(c.state.attachments[0]).toMatchObject({ kind: "page", label: "Calm" });

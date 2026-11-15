@@ -17,24 +17,29 @@ export const MAX_PARAMS_JSON = 6000;
 /** How long the desktop gets to answer a window request. */
 export const ANSWER_MS = 8000;
 
-export interface WindowAsk { appId: string; viewId: string; params?: unknown; title: string }
-export type WindowAnswer = { ok: true; windowId: string; reused: boolean } | { ok: false; error: string };
+export interface WindowAsk { appId: string; viewId: string; params?: unknown; title: string; newInstance?: boolean; instance?: string }
+/**
+ * `unconfirmed`: the outcome is unknown (a reused pop-out's shell was handed the request but its answer was lost, or
+ * the desktop did not answer in time). The window may still apply it; the opener must not treat it as accepted (it
+ * keeps its source view) and should not resend it blindly.
+ */
+export type WindowAnswer = { ok: true; windowId: string; reused: boolean } | { ok: false; error: string; unconfirmed?: true };
 
-type Global = Window & { __MINI__?: { desktop?: boolean; windows?: boolean; windowId?: string }; ipc?: { postMessage(s: string): void } };
-const g = (typeof window !== "undefined" ? window : undefined) as Global | undefined;
+type Global = Window & { __MINI__?: { desktop?: boolean; windows?: boolean; windowId?: string }; ipc?: { postMessage(s: string): void }; __MINI_POP_STATE__?: PopRegistryState };
+const win = () => (typeof window !== "undefined" ? window : undefined) as Global | undefined;
 
 /** True inside a Mini desktop window (the same test as `isDesktop` in occlusion.ts, which the store must not import). */
-export const isDesktop = () => !!g?.__MINI__?.desktop && !!g?.ipc;
+export const isDesktop = () => !!win()?.__MINI__?.desktop && !!win()?.ipc;
 /** Post a message to the desktop (no-op elsewhere). */
 export function postDesktop(msg: Record<string, unknown>): void {
   if (!isDesktop()) return;
-  try { g!.ipc!.postMessage(JSON.stringify(msg)); } catch { /* the window is closing */ }
+  try { win()!.ipc!.postMessage(JSON.stringify(msg)); } catch { /* the window is closing */ }
 }
 
 /** True in a desktop window that can open more windows (older desktop builds cannot and say nothing). */
-export const windowsSupported = () => isDesktop() && g?.__MINI__?.windows === true;
+export const windowsSupported = () => isDesktop() && win()?.__MINI__?.windows === true;
 /** The desktop's id of this window (`main`, `win_2`), when there is one. */
-export const desktopWindowId = () => g?.__MINI__?.windowId;
+export const desktopWindowId = () => win()?.__MINI__?.windowId;
 
 /** Do these params fit in a new window's address? */
 export function paramsFit(params: unknown): boolean {
@@ -44,7 +49,7 @@ export function paramsFit(params: unknown): boolean {
 
 /** The address of a browser popup for `?pop=<app>/<view>` (the shell's `popMode`). */
 export function popUrl(origin: string, v: { appId: string; viewId: string; params?: unknown }): string {
-  const q = new URLSearchParams({ pop: `${encodeURIComponent(v.appId)}/${encodeURIComponent(v.viewId)}` });
+  const q = new URLSearchParams({ pop: `${encodeURIComponent(v.appId)}/${encodeURIComponent(v.viewId)}`, window: `web_${Date.now().toString(36)}_${Math.random().toString(36).slice(2)}` });
   if (v.params !== undefined) q.set("params", JSON.stringify(v.params));
   return `${origin}/?${q}`;
 }
@@ -81,7 +86,7 @@ let seq = 0;
 export function parseWindowResult(raw: unknown): ({ nonce: string } & WindowAnswer) | null {
   if (!isObj(raw) || typeof raw.nonce !== "string") return null;
   if (raw.ok === true && typeof raw.windowId === "string") return { nonce: raw.nonce, ok: true, windowId: raw.windowId, reused: raw.reused === true };
-  if (raw.ok === false) return { nonce: raw.nonce, ok: false, error: typeof raw.error === "string" && raw.error ? raw.error.slice(0, 300) : "Mini could not open the window." };
+  if (raw.ok === false) return { nonce: raw.nonce, ok: false, error: typeof raw.error === "string" && raw.error ? raw.error.slice(0, 300) : "Mini could not open the window.", ...(raw.unconfirmed === true ? { unconfirmed: true as const } : {}) };
   return null;
 }
 
@@ -91,7 +96,7 @@ export function receiveWindowResult(raw: unknown): boolean {
   const done = r && waiting.get(r.nonce);
   if (!r || !done) return false;
   waiting.delete(r.nonce);
-  done(r.ok ? { ok: true, windowId: r.windowId, reused: r.reused } : { ok: false, error: r.error });
+  done(r.ok ? { ok: true, windowId: r.windowId, reused: r.reused } : { ok: false, error: r.error, ...(r.unconfirmed ? { unconfirmed: true as const } : {}) });
   return true;
 }
 
@@ -108,17 +113,303 @@ export function openNativeWindow(
   const nonce = `w${Date.now().toString(36)}${(++seq).toString(36)}`;
   return new Promise<WindowAnswer>((resolve) => {
     const timer = timers.set(() => {
-      if (waiting.delete(nonce)) resolve({ ok: false, error: "Mini did not open the window. Try again, and restart Mini if it keeps happening." });
+      // No answer is not a refusal: the desktop may have opened the window, or handed the request to it.
+      if (waiting.delete(nonce)) resolve({ ok: false, unconfirmed: true, error: "Mini did not confirm the window. It may have opened: check before you try again, and restart Mini if it keeps happening." });
     }, ms);
     waiting.set(nonce, (a) => { timers.clear(timer); resolve(a); });
-    post({ type: "window.open", appId: ask.appId, viewId: ask.viewId, ...(ask.params !== undefined ? { params: ask.params } : {}), title: ask.title.slice(0, 200), nonce });
+    post({
+      type: "window.open",
+      appId: ask.appId,
+      viewId: ask.viewId,
+      ...(ask.params !== undefined ? { params: ask.params } : {}),
+      ...(ask.newInstance ? { newInstance: true } : {}),
+      ...(ask.instance ? { instance: ask.instance } : {}),
+      title: ask.title.slice(0, 200),
+      nonce,
+    });
   });
 }
 
 // ---------------------------------------------------------------- who answers an app's UI actions
 
+export const WEB_POP_PROBE_MS = 250;
 export interface PopInfo { id: string; appId: string; viewId: string }
-let pops: PopInfo[] = [];
+export interface WebPopHandle { closed?: boolean; focus?: () => void; __MINI_SHELL__?: { popParams?: (p: unknown) => boolean } }
+
+interface PopRegistryState {
+  pops: PopInfo[];
+  windowsLoaded: boolean;
+  webPops: Map<string, { appId: string; viewId: string; win: WebPopHandle; direct: boolean }>;
+  closedWebPops: Set<string>;
+}
+
+const DESKTOP_POPS_KEY = "mini.desktop.pops";
+const pendingWebProbes = new Map<string, (ok: boolean) => void>();
+/**
+ * Warm deliveries this window posted, by nonce. Every shell of the origin hears a popup's `delivered` answer on the
+ * channel; only the one that sent that nonce reports a refusal. Forgotten after a while (the popup may never answer).
+ */
+const pendingWebDeliveries = new Map<string, ReturnType<typeof setTimeout>>();
+const WEB_DELIVERY_ANSWER_MS = 30_000;
+function trackWebDelivery(nonce: string) {
+  const t = setTimeout(() => { pendingWebDeliveries.delete(nonce); }, WEB_DELIVERY_ANSWER_MS);
+  (t as unknown as { unref?: () => void }).unref?.();
+  pendingWebDeliveries.set(nonce, t);
+}
+/** Was this nonce ours (and still unanswered)? Consumes it. */
+function takeWebDelivery(nonce: string): boolean {
+  const t = pendingWebDeliveries.get(nonce);
+  if (t === undefined) return false;
+  clearTimeout(t);
+  pendingWebDeliveries.delete(nonce);
+  return true;
+}
+
+/**
+ * A browser pop-out refused a warm handoff (its view's queue is full, state/popHandoff.ts). The popup answers after the
+ * fact over BroadcastChannel, so the opener cannot refuse synchronously; the store shows it here instead (a toast).
+ */
+let onWebPopRefused: (error: string) => void = () => {};
+export function setWebPopRefusalHandler(fn: (error: string) => void) { onWebPopRefused = fn; }
+const refusalText = (e: unknown) => (typeof e === "string" && e.length > 0 && e.length <= 300 ? e : "That window could not take the request. Try again when it is ready.");
+
+function loadCachedDesktopPops(): PopInfo[] {
+  try {
+    if (typeof sessionStorage === "undefined") return [];
+    const raw = sessionStorage.getItem(DESKTOP_POPS_KEY);
+    return (raw && parseWindows(JSON.parse(raw))) || [];
+  } catch { return []; }
+}
+
+function saveCachedDesktopPops(list: PopInfo[]) {
+  try {
+    if (typeof sessionStorage !== "undefined") sessionStorage.setItem(DESKTOP_POPS_KEY, JSON.stringify(list));
+  } catch { /* ignore */ }
+}
+
+let fallbackState: PopRegistryState | undefined;
+function getState(): PopRegistryState {
+  const w = win();
+  if (w) {
+    w.__MINI_POP_STATE__ ??= { pops: loadCachedDesktopPops(), windowsLoaded: false, webPops: new Map(), closedWebPops: new Set() };
+    return w.__MINI_POP_STATE__;
+  }
+  fallbackState ??= { pops: loadCachedDesktopPops(), windowsLoaded: false, webPops: new Map(), closedWebPops: new Set() };
+  return fallbackState;
+}
+
+const validWebKey = (k: unknown): k is string => typeof k === "string" && /^[A-Za-z0-9._-]{1,128}$/.test(k);
+
+let popChannel: BroadcastChannel | undefined;
+function ensurePopChannel(): BroadcastChannel | undefined {
+  if (popChannel) return popChannel;
+  try {
+    if (typeof BroadcastChannel === "undefined") return undefined;
+    const ch = new BroadcastChannel("mini.shell.pops");
+    (ch as unknown as { unref?: () => void }).unref?.();
+    ch.onmessage = (ev: MessageEvent) => {
+      const m = ev?.data;
+      if (!isObj(m)) return;
+      const st = getState();
+      if ((m.type === "alive" || m.type === "ack") && validWebKey(m.windowKey) && id(m.appId) && id(m.viewId)) {
+        st.closedWebPops.delete(m.windowKey);
+        if (!st.webPops.has(m.windowKey)) {
+          const wk = m.windowKey;
+          registerWebPop(wk, m.appId, m.viewId, {
+            closed: false,
+            focus: () => { try { ch.postMessage({ type: "focus", windowKey: wk }); } catch { /* ignore */ } },
+            __MINI_SHELL__: {
+              // `true` means posted, not accepted: a refusal comes back as `delivered {ok:false}`.
+              popParams: (p: unknown) => {
+                const nonce = `d${Date.now().toString(36)}${(++seq).toString(36)}`;
+                trackWebDelivery(nonce);
+                try { ch.postMessage({ type: "deliver", windowKey: wk, nonce, params: p }); return true; } catch { takeWebDelivery(nonce); return false; }
+              },
+            },
+          }, false);
+        }
+        if (m.type === "ack" && typeof m.nonce === "string") {
+          const done = pendingWebProbes.get(m.nonce);
+          if (done) {
+            pendingWebProbes.delete(m.nonce);
+            // The window is alive (no fallback to a new view), but it may have refused the params.
+            if (m.accepted === false) onWebPopRefused(refusalText(m.error));
+            done(true);
+          }
+        }
+      } else if (m.type === "nack" && typeof m.nonce === "string") {
+        const done = pendingWebProbes.get(m.nonce);
+        if (done) { pendingWebProbes.delete(m.nonce); done(false); }
+      } else if (m.type === "delivered" && typeof m.nonce === "string") {
+        if (takeWebDelivery(m.nonce) && m.ok === false) onWebPopRefused(refusalText(m.error));
+      } else if (m.type === "closed" && validWebKey(m.windowKey)) {
+        st.webPops.delete(m.windowKey);
+        st.closedWebPops.add(m.windowKey);
+      }
+    };
+    popChannel = ch;
+    return ch;
+  } catch { return undefined; }
+}
+
+/** Re-discover any live desktop or browser pop-out windows (called on main-shell startup/reload). */
+export function discoverPopWindows() {
+  if (isDesktop()) requestWindows();
+  try { ensurePopChannel()?.postMessage({ type: "discover" }); } catch { /* ignore */ }
+}
+
+/** Inside a browser pop-out (`PopWindow`), answer opener reload discovery and warm param deliveries. */
+export function bindWebPopSelf(windowKey: string | null | undefined, appId: string, viewId: string, onParams: (p: unknown) => boolean): () => void {
+  if (!validWebKey(windowKey) || isDesktop()) return () => {};
+  let ch: BroadcastChannel | undefined;
+  try {
+    if (typeof BroadcastChannel === "undefined") return () => {};
+    ch = new BroadcastChannel("mini.shell.pops");
+    (ch as unknown as { unref?: () => void }).unref?.();
+    const announce = () => { try { ch?.postMessage({ type: "alive", windowKey, appId, viewId }); } catch { /* ignore */ } };
+    ch.onmessage = (ev: MessageEvent) => {
+      const m = ev?.data;
+      if (!isObj(m)) return;
+      if (m.type === "discover") announce();
+      else if (m.type === "probe" && m.windowKey === windowKey && typeof m.nonce === "string") {
+        if (m.appId === appId && m.viewId === viewId) {
+          try { win()?.focus?.(); } catch { /* ignore */ }
+          const accepted = m.hasParams === true ? onParams(m.params) : true;
+          try { ch?.postMessage({ type: "ack", nonce: m.nonce, windowKey, appId, viewId, accepted }); } catch { /* ignore */ }
+        } else {
+          try { ch?.postMessage({ type: "nack", nonce: m.nonce, windowKey }); } catch { /* ignore */ }
+        }
+      } else if (m.type === "focus" && m.windowKey === windowKey) { try { win()?.focus?.(); } catch { /* ignore */ } }
+      else if (m.type === "deliver" && m.windowKey === windowKey) {
+        try { win()?.focus?.(); } catch { /* ignore */ }
+        const ok = onParams(m.params);
+        if (typeof m.nonce === "string") try { ch?.postMessage({ type: "delivered", nonce: m.nonce, windowKey, ok }); } catch { /* ignore */ }
+      }
+    };
+    announce();
+    const onUnload = () => { try { ch?.postMessage({ type: "closed", windowKey }); } catch { /* ignore */ } };
+    win()?.addEventListener?.("pagehide", onUnload);
+    return () => {
+      win()?.removeEventListener?.("pagehide", onUnload);
+      onUnload();
+      ch?.close();
+    };
+  } catch { return () => {}; }
+}
+
+/** Track a browser popup opened via `window.open(popUrl(...))` so warm `instance` opens can focus and message it. */
+export function registerWebPop(windowKey: string, appId: string, viewId: string, w: WebPopHandle, direct = true) {
+  if (!validWebKey(windowKey)) return;
+  ensurePopChannel();
+  const st = getState();
+  st.closedWebPops.delete(windowKey);
+  st.webPops.set(windowKey, { appId, viewId, win: w, direct });
+}
+
+function webKeyFromInstance(instance: string, appId: string, viewId: string): string | null {
+  if (instance === popFrameId(appId, viewId)) return `${appId}_${viewId}`;
+  if (/^(?:pop_)?web_[A-Za-z0-9_-]{1,64}$/.test(instance)) return instance.startsWith("pop_") ? instance.slice(4) : instance;
+  return null;
+}
+
+/** True when `instance` names a browser pop-out that may still be answering async BroadcastChannel discovery after reload. */
+export function canProbeWebPop(instance: string, appId: string, viewId: string): boolean {
+  if (isDesktop() || typeof BroadcastChannel === "undefined") return false;
+  const wk = webKeyFromInstance(instance, appId, viewId);
+  return !!wk && !getState().closedWebPops.has(wk);
+}
+
+/**
+ * Probe and deliver warm `params` to a browser pop-out over `BroadcastChannel("mini.shell.pops")`.
+ * Defers fallback until either the live popup acknowledges delivery or `ms` expires without an answer.
+ */
+export function probeWebPop(
+  ask: { instance: string; appId: string; viewId: string; params?: unknown },
+  opts: { onMissing?: () => void; ms?: number } = {},
+): { frameId: string; done: Promise<boolean> } {
+  const isDefault = ask.instance === popFrameId(ask.appId, ask.viewId);
+  const windowKey = webKeyFromInstance(ask.instance, ask.appId, ask.viewId) ?? ask.instance;
+  const frameId = isDefault ? ask.instance : popFrameId(ask.appId, ask.viewId, windowKey);
+  const ch = ensurePopChannel();
+  if (!ch) {
+    opts.onMissing?.();
+    return { frameId, done: Promise.resolve(false) };
+  }
+  const nonce = `p${Date.now().toString(36)}${(++seq).toString(36)}`;
+  const ms = opts.ms ?? WEB_POP_PROBE_MS;
+  const done = new Promise<boolean>((resolve) => {
+    const finishMissing = () => {
+      const st = getState();
+      st.webPops.delete(windowKey);
+      st.closedWebPops.add(windowKey);
+      opts.onMissing?.();
+      resolve(false);
+    };
+    const timer = setTimeout(() => {
+      if (!pendingWebProbes.delete(nonce)) return;
+      finishMissing();
+    }, ms);
+    (timer as unknown as { unref?: () => void }).unref?.();
+    pendingWebProbes.set(nonce, (ok) => {
+      clearTimeout(timer);
+      if (!ok) finishMissing();
+      else resolve(true);
+    });
+    try {
+      ch.postMessage({
+        type: "probe",
+        nonce,
+        windowKey,
+        appId: ask.appId,
+        viewId: ask.viewId,
+        ...(ask.params !== undefined ? { hasParams: true, params: ask.params } : {}),
+      });
+    } catch {
+      if (pendingWebProbes.delete(nonce)) {
+        clearTimeout(timer);
+        finishMissing();
+      }
+    }
+  });
+  return { frameId, done };
+}
+
+/** Drop a stale desktop pop-out id when the native window table reports `pop_not_found`. */
+export function forgetDesktopPop(windowId: string) {
+  const clean = windowId.startsWith("pop_") ? windowId.slice(4) : windowId;
+  const st = getState();
+  st.pops = st.pops.filter((p) => p.id !== clean);
+  saveCachedDesktopPops(st.pops);
+}
+
+export type LivePop =
+  | { kind: "desktop"; windowId: string; frameId: string }
+  | { kind: "web"; windowId: string; frameId: string; win: WebPopHandle; direct: boolean };
+
+/** Look up a live pop-out window by its view instance (`pop_win_2` or `win_2` or `pop_web_...`). */
+export function findPopInstance(instance: string, appId: string, viewId: string): LivePop | null {
+  const st = getState();
+  for (const p of st.pops) {
+    const frameId = popFrameId(p.appId, p.viewId, p.id);
+    if (p.appId === appId && p.viewId === viewId && (frameId === instance || p.id === instance)) {
+      return { kind: "desktop", windowId: p.id, frameId };
+    }
+  }
+  // If the main desktop shell just reloaded and `windows` IPC has not arrived yet, ask the native window table
+  // directly rather than falsely treating a live `pop_win_*` as missing; `pop_not_found` falls back cleanly.
+  if (isDesktop() && windowsSupported() && !st.windowsLoaded && /^(?:pop_)?win_\d+$/.test(instance)) {
+    const windowId = instance.startsWith("pop_") ? instance.slice(4) : instance;
+    return { kind: "desktop", windowId, frameId: popFrameId(appId, viewId, windowId) };
+  }
+  for (const [key, w] of st.webPops) {
+    if (w.win.closed === true) { st.webPops.delete(key); st.closedWebPops.add(key); continue; }
+    const frameId = popFrameId(w.appId, w.viewId, key);
+    if (w.appId === appId && w.viewId === viewId && (frameId === instance || key === instance)) {
+      return { kind: "web", windowId: key, frameId, win: w.win, direct: w.direct };
+    }
+  }
+  return null;
+}
 
 /** Parse the desktop's list of open pop-outs (`__MINI_SHELL__.windows`). */
 export function parseWindows(raw: unknown): PopInfo[] | null {
@@ -135,7 +426,10 @@ export function parseWindows(raw: unknown): PopInfo[] | null {
 export function receiveWindows(raw: unknown): boolean {
   const l = parseWindows(raw);
   if (!l) return false;
-  pops = l;
+  const st = getState();
+  st.pops = l;
+  st.windowsLoaded = true;
+  saveCachedDesktopPops(l);
   return true;
 }
 
@@ -147,7 +441,7 @@ const order = (a: string, b: string) => (Number(a.replace(/\D+/g, "")) || 0) - (
  * action must run once: in the oldest pop-out that shows the app, else in the main window. `self` is this shell's
  * desktop window id (`main`, `win_2`); a pop-out in a plain browser (no desktop) never answers.
  */
-export function shouldAnswerUi(appId: string | undefined, self: string | undefined, isPop: boolean, list: readonly PopInfo[] = pops): boolean {
+export function shouldAnswerUi(appId: string | undefined, self: string | undefined, isPop: boolean, list: readonly PopInfo[] = getState().pops): boolean {
   if (isPop && (!self || self === "main")) return false; // a browser popup: the opener's shell answers
   const owner = appId ? list.filter((p) => p.appId === appId).map((p) => p.id).sort(order)[0] : undefined;
   if (isPop) return !!owner && owner === self;

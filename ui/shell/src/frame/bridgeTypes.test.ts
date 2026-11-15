@@ -9,7 +9,7 @@ import type { BridgeMessage } from "@mini/types";
 
 /** Every `type` of the union. The `Record` makes the compiler fail when the union gains or loses a member. */
 const KNOWN = {
-  hello: true, init: true, setTitle: true, island: true, openView: true, toast: true, focus: true, requestRect: true,
+  hello: true, init: true, "handoff.done": true, "handoff.mode": true, setTitle: true, island: true, openView: true, toast: true, focus: true, requestRect: true,
   theme: true, context: true, visibility: true, rect: true, settings: true, lifecycle: true, slot: true, token: true,
   sidebar: true, motion: true, audience: true, command: true, commandResult: true, occlude: true, contextMenu: true,
   "intent.send": true, "intent.result": true,

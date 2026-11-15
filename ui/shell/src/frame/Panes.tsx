@@ -9,17 +9,20 @@ import {
   CORE, DEFAULT_DOCK, MIN_PANE, applyWidths, clampDock, columns, dockOf, resetWidths, resizePair, setDockHeight, weights, type ItemSlot, type ViewItem,
 } from "../state/layout";
 import {
-  appById, closeApp, closeView, dragging, focusView, focused, itemTitle, launchable, layout, maxPanes, moveDialogFor, moveItem, openBeside, openCore, openView, popOut, setLayout,
+  appById, closeApp, closeView, dragging, focusView, focused, itemTitle, launchable, layout, moveDialogFor, moveItem, openBeside, openCore, openView, popOut, setLayout,
   slotsOf, titles, winH, islands, apps as appList,
 } from "../state/store";
 import { layoutMode, modeInfo, setLayoutMode } from "../state/layoutMode";
 import { surfaceAppFor, type LayoutMode } from "../state/layoutModeModel";
+import { tabDrag, setTabDrag } from "../state/tabDrag";
+import { tabDropRequest, type TabDropTarget } from "../state/tabDrop";
+import "./tabDrop.css";
 import { CorePage } from "./CorePage";
 import { FrameSlot } from "./layer/FrameLayer";
 
 const dropHover = signal<string | null>(null);
 const resizing = signal(false);
-export const isInteracting = () => dragging.value !== null || resizing.value;
+export const isInteracting = () => dragging.value !== null || tabDrag.value !== null || resizing.value;
 const reducedMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 
 // ---------------------------------------------------------------- body
@@ -211,6 +214,20 @@ function NoSurface({ mode }: { mode: LayoutMode }) {
   );
 }
 
+/** These zones sit above the iframe layer while native pages are occluded. */
+function TabDropZone({ target, label }: { target: TabDropTarget; label: string }) {
+  const [hot, setHot] = useState(false);
+  return <div class={`tab-drop-zone${hot ? " hot" : ""}`} data-tab-drop={label}
+    onDragOver={(e) => { if (!tabDrag.value) return; e.preventDefault(); e.stopPropagation(); setHot(true); if (e.dataTransfer) e.dataTransfer.dropEffect = "move"; }}
+    onDragLeave={() => setHot(false)}
+    onDrop={(e) => {
+      e.preventDefault(); e.stopPropagation();
+      const tab = tabDrag.value;
+      setTabDrag(null); setHot(false);
+      if (tab) { const request = tabDropRequest(layout.value, tab, target); if (request) openView(request); }
+    }}>{label}</div>;
+}
+
 // ---------------------------------------------------------------- the grid
 const NAMES: Record<number, string[]> = { 1: ["Main"], 2: ["Left pane", "Right pane"], 3: ["Left pane", "Middle pane", "Right pane"] };
 
@@ -239,7 +256,7 @@ export function Panes() {
       </div>
     );
   }
-  const n = Math.min(l.mode, maxPanes.value) as 1 | 2 | 3;
+  const n = l.mode;
   const cols = allCols.slice(0, n);
   const dock = dockOf(l);
   const focusId = focused.value?.id ?? null;
@@ -248,7 +265,7 @@ export function Panes() {
   const colW = Array.from({ length: n }, (_, i) => ws[i] ?? avg);
   const dockH = dock ? Math.max(120, dock.size ?? DEFAULT_DOCK) : 0;
 
-  const templateCols = colW.map((w) => `minmax(${MIN_PANE}px, ${w}fr)`).join(" 8px ");
+  const templateCols = colW.map((w) => `minmax(0, ${w}fr)`).join(" 8px ");
   const templateRows = dock ? `minmax(0, 1fr) 8px ${dockH}px` : "minmax(0, 1fr)";
   const place = (i: number) => ({ gridColumn: 2 * i + 1, gridRow: dock && i === 0 ? "1" : "1 / -1" });
   const dockStyle = { gridColumn: 1, gridRow: 3 };
@@ -329,6 +346,16 @@ export function Panes() {
           onDblClick={() => setLayout(setDockHeight(layout.value, DEFAULT_DOCK))} />
       )}
 
+      {tabDrag.value && Array.from({ length: n }, (_, i) => {
+        const item = cols[i];
+        const full = allCols.length >= 3;
+        const canTransfer = item?.appId === tabDrag.value?.appId && item.id !== tabDrag.value.sourceInstance;
+        return <div key={`tab-${i}`} class="tab-drop-panel" style={place(i)}>
+          <TabDropZone target={full ? { window: true } : { index: i }} label={full ? "New Window" : "Left Split"} />
+          {canTransfer ? <TabDropZone target={{ instance: item.id }} label="Move tab here" /> : <div class="tab-drop-spacer" />}
+          <TabDropZone target={full ? { window: true } : { index: i + 1 }} label={full ? "New Window" : "Right Split"} />
+        </div>;
+      })}
       {dragItem && (
         <>
           {Array.from({ length: n }, (_, i) => i).filter((i) => allowed.has("pane") && !(dragItem.slot === "pane" && slotIndex.get(dragItem.id) === i)).map((i) => (

@@ -9,6 +9,9 @@ use crate::engines::autolog::{console_row, flatten_tree, frames_json, match_loca
 use crate::engines::autoplan::{self, err, CaptureArea, LogArgs, Point, SnapshotArgs, Target, PAGE_AGENT_JS, WORLD_NAME};
 use futures_util::future::BoxFuture;
 
+/// An input op's page, app and ownership ticket: what a page-changing agent call is checked against.
+type Act<'a> = (&'a str, &'a str, ActTicket<'a>);
+
 /// How long after an input to look for a navigation it started.
 const NAV_SETTLE: Duration = Duration::from_millis(150);
 const MAX_FULL_PAGE: f64 = 16_384.0;
@@ -29,6 +32,41 @@ pub(super) fn ref_tag(r: &str) -> Result<&str, MiniError> {
         Ok(tag)
     } else {
         Err(err::not_found(format!("No such ref: {}.", r.chars().take(40).collect::<String>())))
+    }
+}
+
+/// `__miniAutomation.<func>(args…)` as an expression.
+fn agent_expr(func: &str, args: &[Value]) -> String {
+    let list: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+    format!("globalThis.__miniAutomation.{func}({})", list.join(","))
+}
+
+/// The `Runtime.evaluate` parameters running `expr` in the page agent's world `ctx`.
+fn agent_eval(expr: &str, ctx: i64) -> Value {
+    json!({ "expression": expr, "contextId": ctx, "returnByValue": true })
+}
+
+/// What one evaluation of the page agent in world `ctx` came to: `Ok` with the call's outcome (a failure the script
+/// reports becomes the matching error), or `Err` with a failure worth one more try in a fresh world (the world threw or
+/// is gone; it is forgotten).
+fn agent_answer(t: &Tab, session: &str, ctx: i64, r: MiniResult<Value>) -> Result<MiniResult<Value>, MiniError> {
+    match r {
+        Ok(r) if r.get("exceptionDetails").is_some() => {
+            t.auto.forget_ctx(session, ctx);
+            Err(upstream("The page script failed in this frame."))
+        }
+        Ok(r) => {
+            let v = r["result"]["value"].clone();
+            if v["ok"].as_bool() == Some(true) {
+                return Ok(Ok(v));
+            }
+            Ok(Err(err::from_agent(v["code"].as_str().unwrap_or(""), v["message"].as_str().unwrap_or("The page script failed."))))
+        }
+        Err(e) if is_gone(&e) => {
+            t.auto.forget_ctx(session, ctx);
+            Err(e)
+        }
+        Err(e) => Ok(Err(e)),
     }
 }
 
@@ -134,8 +172,7 @@ impl Chromium {
         if t.auto.dialog_open() {
             return Err(err::dialog_open());
         }
-        let list: Vec<String> = args.iter().map(|a| a.to_string()).collect();
-        let expr = format!("globalThis.__miniAutomation.{func}({})", list.join(","));
+        let expr = agent_expr(func, args);
         let mut last: Option<MiniError> = None;
         for _ in 0..2 {
             let ctx = match self.ensure_world(t, b, session, frame).await {
@@ -146,23 +183,65 @@ impl Chromium {
                 }
                 Err(e) => return Err(e),
             };
-            match b.cdp.send("Runtime.evaluate", json!({ "expression": expr, "contextId": ctx, "returnByValue": true }), Some(session)).await {
-                Ok(r) if r.get("exceptionDetails").is_some() => {
-                    t.auto.forget_ctx(session, ctx);
-                    last = Some(upstream("The page script failed in this frame."));
-                }
-                Ok(r) => {
-                    let v = r["result"]["value"].clone();
-                    if v["ok"].as_bool() == Some(true) {
-                        return Ok(v);
-                    }
-                    return Err(err::from_agent(v["code"].as_str().unwrap_or(""), v["message"].as_str().unwrap_or("The page script failed.")));
-                }
+            let r = b.cdp.send("Runtime.evaluate", agent_eval(&expr, ctx), Some(session)).await;
+            match agent_answer(t, session, ctx, r) {
+                Ok(done) => return done,
+                Err(retry) => last = Some(retry),
+            }
+        }
+        Err(last.unwrap_or_else(|| upstream("The page script could not run.")))
+    }
+
+    /// [`Chromium::agent_call`] for a call that changes the page (`scrollIntoView`, `scriptInput`, `focus`). The world
+    /// is prepared first; the call is then issued under the ticket's ownership check ([`Chromium::act_lock`]), so it is
+    /// refused when an adoption came in since the op arrived and is ordered before any adoption queued behind it, and
+    /// awaited after the lock is dropped, but not past a dialog (a `change` or `focus` handler that calls `alert()` is
+    /// not answered until the dialog closes).
+    ///
+    /// The call counts as an in-flight change ([`PageAuto::begin_mutation`]) from its issue, under the lock, until its
+    /// answer comes back, even when this wait ends first (a dialog, or the caller went away): a change paused inside a
+    /// page handler resumes once the dialog is answered, so [`Chromium::adopt`] waits for it, or refuses while a dialog
+    /// holds it, instead of handing the page over to a change still being made. `Ok(None)`: a dialog cut the wait
+    /// short; the call was issued, and its outcome is unknown until the page answers.
+    #[allow(clippy::too_many_arguments)]
+    async fn agent_act(&self, id: &str, app: &str, ticket: ActTicket<'_>, session: &str, frame: &str, func: &str, args: &[Value]) -> MiniResult<Option<Value>> {
+        let expr = agent_expr(func, args);
+        let mut last: Option<MiniError> = None;
+        for _ in 0..2 {
+            let (t, b) = self.owned(id, app)?;
+            if t.auto.dialog_open() {
+                return Err(err::dialog_open());
+            }
+            let ctx = match self.ensure_world(&t, &b, session, frame).await {
+                Ok(c) => c,
                 Err(e) if is_gone(&e) => {
-                    t.auto.forget_ctx(session, ctx);
                     last = Some(e);
+                    continue;
                 }
                 Err(e) => return Err(e),
+            };
+            let (t, b, guard) = self.act_lock(id, app, ticket).await?;
+            if t.auto.dialog_open() {
+                return Err(err::dialog_open());
+            }
+            let issued = b.cdp.issue("Runtime.evaluate", agent_eval(&expr, ctx), Some(session))?.detach();
+            // A view's change is counted before its lock is dropped: an adoption that takes the lock next sees it.
+            // Trusted automation acts for whichever view shows the page, so an adoption does not wait for it.
+            let mut change = InFlight { mark: guard.is_some().then(|| t.auto.begin_mutation()), issued: Some(issued) };
+            drop(guard);
+            let r = match wait_guarded_answer(&t, change.issued.as_mut().expect("just set")).await {
+                // Dropping `change` (here, or with this future when the caller goes away) hands the command to a
+                // watcher that keeps it counted until it is answered.
+                Ok(None) => return Ok(None),
+                // Not answered in time: the change may still be running, so it stays counted (the watcher).
+                Err(e) if e.code == ErrorCode::Timeout => return Err(e),
+                Ok(Some(v)) => Ok(v),
+                Err(e) => Err(e),
+            };
+            change.settled();
+            match agent_answer(&t, session, ctx, r) {
+                Ok(done) => return done.map(Some),
+                Err(retry) => last = Some(retry),
             }
         }
         Err(last.unwrap_or_else(|| upstream("The page script could not run.")))
@@ -327,7 +406,7 @@ impl Chromium {
                 Some((lm["cssVisualViewport"]["pageX"].as_f64().unwrap_or(0.0) + x, lm["cssVisualViewport"]["pageY"].as_f64().unwrap_or(0.0) + y, *w, *h))
             }
             CaptureArea::Ref(r) => {
-                let (rect, _) = self.ref_rect(&t, &b, r, false).await?;
+                let (rect, _) = self.ref_rect(&t, &b, r, None).await?;
                 if rect.2 <= 0.0 || rect.3 <= 0.0 {
                     return Err(err::bad_args("That element has no size on the page."));
                 }
@@ -353,10 +432,15 @@ impl Chromium {
 
     // -------------------------------------------------------------------------------------- input
 
-    /// A ref's rectangle in top-viewport CSS pixels (after scrolling it into view when asked) and its center.
-    async fn ref_rect(&self, t: &Tab, b: &Arc<Browser>, r: &str, scroll: bool) -> MiniResult<((f64, f64, f64, f64), Point)> {
+    /// A ref's rectangle in top-viewport CSS pixels and its center. With `scroll` (the op's page and ticket), it is
+    /// scrolled into view first: that changes the page, so it goes through [`Chromium::agent_act`] (refused after an
+    /// adoption, and a dialog the scroll opens fails it: the element's place is then unknown).
+    async fn ref_rect(&self, t: &Tab, b: &Arc<Browser>, r: &str, scroll: Option<Act<'_>>) -> MiniResult<((f64, f64, f64, f64), Point)> {
         let (session, frame) = self.route_of(t, b, r).await?;
-        let v = self.agent_call(t, b, &session, &frame, if scroll { "scrollIntoView" } else { "rect" }, &[json!(r)]).await?;
+        let v = match scroll {
+            None => self.agent_call(t, b, &session, &frame, "rect", &[json!(r)]).await?,
+            Some((id, app, ticket)) => self.agent_act(id, app, ticket, &session, &frame, "scrollIntoView", &[json!(r)]).await?.ok_or_else(err::dialog_open)?,
+        };
         let n = |k: &str| v[k].as_f64().unwrap_or(0.0);
         let (mut dx, mut dy) = (0.0, 0.0);
         if t.main_frame.as_deref() != Some(frame.as_str()) {
@@ -369,11 +453,12 @@ impl Chromium {
         Ok(((n("x") + dx, n("y") + dy, n("w"), n("h")), Point { x: n("cx") + dx, y: n("cy") + dy }))
     }
 
-    async fn point_of(&self, t: &Tab, b: &Arc<Browser>, target: &Target) -> MiniResult<Point> {
+    /// Where an input lands on the page; a ref is scrolled into view first (under `act`'s ownership check).
+    async fn point_of(&self, t: &Tab, b: &Arc<Browser>, act: Act<'_>, target: &Target) -> MiniResult<Point> {
         match target {
             Target::Point(p) => Ok(*p),
             Target::Ref(r) => {
-                let (rect, c) = self.ref_rect(t, b, r, true).await?;
+                let (rect, c) = self.ref_rect(t, b, r, Some(act)).await?;
                 if rect.2 <= 0.0 && rect.3 <= 0.0 {
                     return Err(err::bad_args("That element has no size on the page (is it hidden?)."));
                 }
@@ -382,53 +467,41 @@ impl Chromium {
         }
     }
 
-    /// Send commands in order. The last one is awaited, but not past a dialog: a click that opens `alert()` is not
-    /// answered by the page until the dialog is closed. Returns false when a dialog cut the gesture short.
-    pub(super) async fn run_cmds(&self, t: &Tab, b: &Arc<Browser>, cmds: Vec<autokeys::Cmd>) -> MiniResult<bool> {
-        let n = cmds.len();
-        for (i, (method, params)) in cmds.into_iter().enumerate() {
-            if i + 1 < n {
-                b.cdp.post(method, params, Some(&t.session));
-            } else {
-                return self.send_guarded(t, b, method, params).await;
-            }
-        }
-        Ok(true)
-    }
-
-    pub(super) async fn send_guarded(&self, t: &Tab, b: &Arc<Browser>, method: &str, params: Value) -> MiniResult<bool> {
-        let notified = t.auto.signal.notified();
-        tokio::pin!(notified);
-        notified.as_mut().enable();
-        if t.auto.dialog_open() {
-            b.cdp.post(method, params, Some(&t.session));
-            return Ok(false);
-        }
-        tokio::select! {
-            r = b.cdp.send(method, params, Some(&t.session)) => r.map(|_| true),
-            _ = &mut notified => Ok(false),
+    /// Send commands in order, issued under the ticket's ownership check ([`Chromium::act_lock`]). The last one is
+    /// awaited after the lock is dropped, but not past a dialog: a click that opens `alert()` is not answered by the
+    /// page until the dialog is closed. Returns false when a dialog cut the gesture short.
+    async fn run_cmds(&self, id: &str, app: &str, ticket: ActTicket<'_>, cmds: Vec<autokeys::Cmd>) -> MiniResult<bool> {
+        let (t, b, guard) = self.act_lock(id, app, ticket).await?;
+        let last = issue_cmds(&t, &b, cmds)?;
+        drop(guard);
+        match last {
+            Some(last) => wait_guarded(&t, last).await,
+            None => Ok(true),
         }
     }
 
-    pub async fn input_action(self: &Arc<Self>, id: &str, app: &str, args: &Value) -> MiniResult<Value> {
+    pub async fn input_action(self: &Arc<Self>, id: &str, app: &str, who: Acting<'_>, args: &Value) -> MiniResult<Value> {
         let a = InputArgs::parse(args)?;
-        let (t, b) = self.owned(id, app)?;
+        let ticket = self.act_ticket(id, app, who)?;
         if !a.action.is_native() {
-            return self.script_input(&t, &b, &a).await;
+            // A page-script change is one agent call, issued under the ownership check and awaited after it.
+            return self.script_input(id, app, ticket, &a).await;
         }
+        let (t, b) = self.owned(id, app)?;
+        let act = (id, app, ticket);
         let mac = cfg!(target_os = "macos");
         let nav0 = t.auto.nav_started();
         let m = a.modifiers;
         let cmds = match a.action {
             Action::Click | Action::DblClick | Action::RightClick => {
-                let p = self.point_of(&t, &b, a.target.as_ref().expect("validated")).await?;
+                let p = self.point_of(&t, &b, act, a.target.as_ref().expect("validated")).await?;
                 autokeys::click_cmds(p, if a.action == Action::RightClick { "right" } else { "left" }, a.action == Action::DblClick, m)
             }
-            Action::Hover => autokeys::hover_cmds(self.point_of(&t, &b, a.target.as_ref().expect("validated")).await?, m),
+            Action::Hover => autokeys::hover_cmds(self.point_of(&t, &b, act, a.target.as_ref().expect("validated")).await?, m),
             Action::Type => {
                 let mut c = Vec::new();
                 if let Some(tg) = &a.target {
-                    c.extend(autokeys::click_cmds(self.point_of(&t, &b, tg).await?, "left", false, m));
+                    c.extend(autokeys::click_cmds(self.point_of(&t, &b, act, tg).await?, "left", false, m));
                 }
                 if a.clear == Some(true) {
                     c.extend(autokeys::select_all_cmds(mac));
@@ -442,7 +515,11 @@ impl Chromium {
                 match &a.target {
                     Some(Target::Ref(r)) => {
                         let (s, f) = self.route_of(&t, &b, r).await?;
-                        self.agent_call(&t, &b, &s, &f, "focus", &[json!(r)]).await?;
+                        // Moving focus changes the page: under the ownership check too. A dialog it opens (an
+                        // `onfocus` alert) would swallow the keys.
+                        if self.agent_act(id, app, ticket, &s, &f, "focus", &[json!(r)]).await?.is_none() {
+                            return Err(err::dialog_open());
+                        }
                     }
                     Some(Target::Point(p)) => c.extend(autokeys::click_cmds(*p, "left", false, m)),
                     None => {}
@@ -452,14 +529,14 @@ impl Chromium {
             }
             Action::Scroll => {
                 let at = match &a.target {
-                    Some(tg) => self.point_of(&t, &b, tg).await?,
+                    Some(tg) => self.point_of(&t, &b, act, tg).await?,
                     None => Point { x: t.width as f64 / 2.0, y: t.height as f64 / 2.0 },
                 };
                 autokeys::scroll_cmds(at, a.delta.expect("validated"), m)
             }
             Action::Drag => {
-                let from = self.point_of(&t, &b, a.target.as_ref().expect("validated")).await?;
-                let to = self.point_of(&t, &b, a.to.as_ref().expect("validated")).await?;
+                let from = self.point_of(&t, &b, act, a.target.as_ref().expect("validated")).await?;
+                let to = self.point_of(&t, &b, act, a.to.as_ref().expect("validated")).await?;
                 autokeys::drag_cmds(from, to, m)
             }
             _ => unreachable!("script actions returned above"),
@@ -467,7 +544,7 @@ impl Chromium {
         if t.auto.dialog_open() {
             return Err(err::dialog_open());
         }
-        self.run_cmds(&t, &b, cmds).await?;
+        self.run_cmds(id, app, ticket, cmds).await?;
         let may_navigate = matches!(a.action, Action::Click | Action::DblClick | Action::Press | Action::Type);
         let mut navigated = false;
         if may_navigate {
@@ -485,12 +562,55 @@ impl Chromium {
     }
 
     /// `fill`, `select`, `check`, `uncheck`, `focus`: value changes made by the page script.
-    async fn script_input(&self, t: &Tab, b: &Arc<Browser>, a: &InputArgs) -> MiniResult<Value> {
+    /// Issued under the ticket's ownership check; a dialog the change opens (an `onchange` alert) ends the wait without
+    /// failing it: the change was issued, and the dialog is reported as the page's prompt. Such an answer says
+    /// `settled: false`: the page script is paused inside the dialog and resumes when it is answered, so the change
+    /// is not done, and it stays counted in flight (an adoption is refused until it settles).
+    async fn script_input(&self, id: &str, app: &str, ticket: ActTicket<'_>, a: &InputArgs) -> MiniResult<Value> {
         let Some(Target::Ref(r)) = &a.target else { return Err(err::bad_args(format!("{} needs a ref.", a.action.name()))) };
-        let (session, frame) = self.route_of(t, b, r).await?;
+        let (t, b) = self.owned(id, app)?;
+        let (session, frame) = self.route_of(&t, &b, r).await?;
         let nav0 = t.auto.nav_started();
-        self.agent_call(t, b, &session, &frame, "scriptInput", &[json!(a.action.name()), a.script_args()]).await?;
-        Ok(if t.auto.nav_started() > nav0 { json!({ "trusted": false, "navigated": true }) } else { json!({ "trusted": false }) })
+        let done = self.agent_act(id, app, ticket, &session, &frame, "scriptInput", &[json!(a.action.name()), a.script_args()]).await?;
+        let mut out = json!({ "trusted": false });
+        if t.auto.nav_started() > nav0 {
+            out["navigated"] = json!(true);
+        }
+        if done.is_none() {
+            out["settled"] = json!(false);
+        }
+        Ok(out)
+    }
+}
+
+/// A page change the agent issued ([`Chromium::agent_act`]), counted as in flight. Dropped before it settled (a dialog
+/// cut the wait short, or the waiting caller was cancelled), it leaves a watcher that keeps it counted until the page
+/// answers: no longer than a dialog can be held open ([`MAX_HOLD`](crate::engines::autostate::MAX_HOLD)) plus the
+/// answer's own allowance. An answer, or the engine refusing or closing, settles it; a timeout does not (the page may
+/// still be running the change).
+struct InFlight {
+    mark: Option<crate::engines::autostate::MutationMark>,
+    /// The command whose answer settles it ([`cdp::Issued::detach`]ed so a watcher can own it).
+    issued: Option<cdp::Issued<'static>>,
+}
+
+impl InFlight {
+    fn settled(&mut self) {
+        self.issued = None;
+        self.mark = None;
+    }
+}
+
+impl Drop for InFlight {
+    fn drop(&mut self) {
+        let (Some(mark), Some(mut issued)) = (self.mark.take(), self.issued.take()) else { return };
+        let Ok(rt) = tokio::runtime::Handle::try_current() else { return };
+        rt.spawn(async move {
+            let limit = crate::engines::autostate::MAX_HOLD + cdp::CALL_TIMEOUT;
+            let _ = issued.answer_until(tokio::time::Instant::now() + limit).await;
+            drop(issued);
+            drop(mark);
+        });
     }
 }
 

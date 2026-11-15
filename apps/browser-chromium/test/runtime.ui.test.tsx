@@ -1,0 +1,77 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { mini } from "@mini/sdk";
+import { App } from "../src/Runtime";
+const events = vi.hoisted(() => new Map<string, (e: Record<string, unknown>) => void>());
+const off = vi.hoisted(() => vi.fn());
+vi.mock("@mini/sdk", () => ({ mini: {
+  app: { id: "dev.mini.engine.chromium" }, ready: vi.fn(async () => ({})),
+  hostFetch: vi.fn(), on: vi.fn((name, fn) => { events.set(name, fn); return () => { off(name); events.delete(name); }; }),
+  ui: { setTitle: vi.fn(), engineAction: vi.fn(), openView: vi.fn() },
+} }));
+let root: HTMLElement;
+let engine: Record<string, unknown>;
+const tick = () => act(async () => { await new Promise((r) => setTimeout(r, 15)); });
+const button = (name: string) => [...root.querySelectorAll("button")].find((b) => b.textContent?.includes(name))!;
+const click = (name: string) => act(async () => { button(name).click(); });
+beforeEach(async () => {
+  vi.clearAllMocks(); events.clear();
+  root = document.createElement("div"); document.body.append(root);
+  engine = { id: mini.app.id, label: "Chromium", version: "123", available: true, downloaded: false, selected: false, downloadBytes: 200 * 2 ** 20 };
+  vi.mocked(mini.hostFetch).mockImplementation(async () => new Response(JSON.stringify({ engines: [engine] })));
+  vi.mocked(mini.ui.engineAction).mockResolvedValue({ ok: true });
+});
+afterEach(() => { act(() => render(null, root)); root.remove(); });
+const mount = async () => { await act(async () => render(<App />, root)); await tick(); };
+it("downloads through the broker and allows cancellation before the download request settles", async () => {
+  let finish!: (v: { ok: boolean }) => void;
+  vi.mocked(mini.ui.engineAction).mockImplementation(async (req) => req.action === "download" ? new Promise((resolve) => { finish = resolve; }) : { ok: true });
+  await mount(); expect(button("Download Chromium").textContent).toContain("200 MB");
+  await click("Download Chromium"); await tick();
+  expect(button("Cancel").disabled).toBe(false);
+  await click("Cancel"); await tick();
+  expect(mini.ui.engineAction).toHaveBeenLastCalledWith({ action: "cancel", engineId: mini.app.id });
+  await act(async () => finish({ ok: true }));
+  expect(button("Download Chromium")).toBeDefined();
+});
+it("subscribes to progress, shows phases and percentage, and updates the title", async () => {
+  await mount();
+  await act(async () => { events.get("engine.progress")!({ id: mini.app.id, phase: "downloading", received: 50 * 2 ** 20, total: 200 * 2 ** 20 }); });
+  expect(root.textContent).toContain("25% · 50 MB / 200 MB");
+  expect(root.querySelector("progress")?.value).toBe(.25);
+  await act(async () => { events.get("engine.progress")!({ id: mini.app.id, phase: "warming" }); });
+  expect(root.textContent).toContain("Warming");
+  expect(mini.ui.setTitle).toHaveBeenLastCalledWith("Chromium", expect.stringContaining("Warming"));
+  act(() => render(null, root));
+  expect(off.mock.calls.map(([name]) => name)).toEqual(["engine.progress", "engine.changed"]);
+});
+it("shows startup failures, repairs, and delegates Built-in selection to shell confirmation", async () => {
+  engine = { ...engine, downloaded: true, startError: { message: "Runtime failed to start" } };
+  await mount(); expect(root.textContent).toContain("Runtime failed to start");
+  await click("Use Built-in");
+  expect(mini.ui.openView).toHaveBeenCalledWith({ app: "core", view: "settings", params: { section: "engine", sub: "engine", switchEngine: "system" } });
+  await click("Repair Runtime");
+  expect(mini.ui.engineAction).toHaveBeenCalledWith({ action: "repair", engineId: mini.app.id });
+});
+it("shows both profile telemetry, the selected engine, and removal confirmation", async () => {
+  engine = { ...engine, downloaded: true, selected: true, diskBytes: 400 * 2 ** 20, running: [
+    { store: "personal", pages: 2, stats: { processes: 3, memoryBytes: 100 * 2 ** 20 } },
+    { store: "agent:run1", pages: 1, stats: { processes: 2, memoryBytes: 50 * 2 ** 20 } },
+  ] };
+  await mount();
+  expect(root.textContent).toContain("Active default engine"); expect(root.textContent).toContain("3 processes · 100 MB memory"); expect(root.textContent).toContain("2 processes · 50 MB memory");
+  await click("Open Browser"); expect(mini.ui.openView).toHaveBeenCalledWith({ app: "dev.mini.browser", view: "main" });
+  await click("Remove Runtime"); expect(mini.ui.engineAction).not.toHaveBeenCalled();
+  await click("Confirm Remove"); expect(mini.ui.engineAction).toHaveBeenLastCalledWith({ action: "remove", engineId: mini.app.id });
+});
+it("refreshes selection on engine.changed and exposes action failures", async () => {
+  engine = { ...engine, downloaded: true };
+  await mount();
+  vi.mocked(mini.ui.engineAction).mockResolvedValue({ ok: false, error: "Engine is busy" });
+  await click("Use as Default Browser Engine"); await tick(); expect(root.textContent).toContain("Engine is busy");
+  engine = { ...engine, selected: true };
+  await act(async () => { events.get("engine.changed")!({}); }); await tick();
+  expect(root.textContent).toContain("Active default engine");
+});

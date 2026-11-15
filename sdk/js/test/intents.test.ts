@@ -46,6 +46,61 @@ describe("mini.intents", () => {
     expect(got.slice(1)).toEqual([{ intent: "share.url", data: { url: "https://b.example" }, from: undefined }, ["second", "share.url"]]);
   });
 
+  it("answers a view.params that carries an id once a listener got it (pop-out handoffs)", async () => {
+    const { mini, shell } = await readyMini();
+    const got: unknown[] = [];
+    mini.on("params", (p) => got.push(p));
+    shell.send({ type: "command", name: "view.params", id: "vp1", args: { tabId: "a", params: { tabId: "a" } } });
+    await tick(10);
+    expect(got).toEqual([{ tabId: "a" }]);
+    expect(mini.view.params).toEqual({ tabId: "a" });
+    expect(shell.fromApp.filter((m) => m.type === "commandResult" && m.re === "vp1")).toEqual([expect.objectContaining({ output: { received: true } })]);
+  });
+
+  it("holds view.params that arrive before the app listens, unanswered, then dispatches them in order", async () => {
+    const { mini, shell } = await readyMini();
+    // Right after init, before the app installed its listener (a pop-out posts its queued hand-offs then).
+    shell.send({ type: "command", name: "view.params", id: "h1", args: { tabId: "a", params: { tabId: "a" } } });
+    shell.send({ type: "command", name: "view.params", id: "h2", args: { tabId: "b", params: { tabId: "b" } } });
+    await tick(10);
+    expect(shell.fromApp.filter((m) => m.type === "commandResult")).toEqual([]); // no receipt for what no one got
+    // As with SDKs before the hold: the property is the latest params at once (apps that only read it keep working).
+    expect(mini.view.params).toEqual({ tabId: "b" });
+    const got: unknown[] = [];
+    mini.on("params", (p) => got.push(p));
+    // A hand-off that comes after the listener but before the held ones went out queues behind them.
+    shell.send({ type: "command", name: "view.params", id: "h3", args: { tabId: "c", params: { tabId: "c" } } });
+    await tick(10);
+    expect(got).toEqual([{ tabId: "a" }, { tabId: "b" }, { tabId: "c" }]);
+    expect(shell.fromApp.filter((m) => m.type === "commandResult").map((m) => m.re)).toEqual(["h1", "h2", "h3"]);
+    expect(mini.view.params).toEqual({ tabId: "c" });
+  });
+
+  it("an intent listener consumes a held intent hand-off; a view that never listens never answers", async () => {
+    const { mini, shell } = await readyMini();
+    shell.send({ type: "command", name: "view.params", id: "i1", args: { params: { intent: "share.url", data: { url: "https://x.example" } } } });
+    shell.send({ type: "command", name: "view.params", id: "p1", args: { params: { plain: true } } });
+    await tick(10);
+    const intents: unknown[] = [];
+    mini.on("intent", (i) => intents.push(i.intent));
+    await tick(10);
+    expect(intents).toEqual(["share.url"]);
+    // The plain one is not an intent: it waits for a `params` listener (none comes), so it is never answered.
+    expect(shell.fromApp.filter((m) => m.type === "commandResult").map((m) => m.re)).toEqual(["i1"]);
+  });
+
+  it("keeps at most 64 held hand-offs, dropping the oldest unanswered", async () => {
+    const { mini, shell } = await readyMini();
+    for (let n = 0; n < 66; n++) shell.send({ type: "command", name: "view.params", id: `o${n}`, args: { params: { n } } });
+    await tick(10);
+    const got: number[] = [];
+    mini.on("params", (p) => got.push(p.n as number));
+    await tick(10);
+    expect(got).toHaveLength(64);
+    expect(got[0]).toBe(2);
+    expect(got.at(-1)).toBe(65);
+  });
+
   it("intentOf reads view params", () => {
     expect(intentOf({ intent: "open.url", data: { url: "file:///a" } })?.intent).toBe("open.url");
     expect(intentOf({ intent: "nodot" })).toBeNull();

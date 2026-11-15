@@ -7,8 +7,10 @@ import { api, explain, hostUrl } from "../api/client";
 import type { AppMessage, MenuSpec } from "../state/bridgeMsg";
 import { applyIsland } from "../state/island";
 import type { ViewItem } from "../state/layout";
-import { contexts, dragging, focusView, islands, openView, resolvedTheme, sidebarMode, sidebarShown, sidebarSheet, sidebarWidth, layout, titles, toast } from "../state/store";
-import { occlude } from "../state/occlusion";
+import { contexts, dragging, finishTabDrag, focusView, islands, openView, resolvedTheme, sidebarMode, sidebarShown, sidebarSheet, sidebarWidth, layout, titles, toast } from "../state/store";
+import { engineAction } from "../state/engineActions";
+import { setTabDrag, tabDrag } from "../state/tabDrag";
+import { isDesktop, occlude } from "../state/occlusion";
 import { act as actOnSuggestion, dashboardWatching, postToDashboard, refreshSuggestions, suggestFromApp } from "../state/suggestions";
 import { DASHBOARD_APP } from "../state/widgets";
 import { audienceContext } from "../state/audience";
@@ -19,6 +21,7 @@ import { micBridge, micFrameOf } from "./micRuntime";
 import { onPlaced } from "./layer/placed";
 import { rememberTitle } from "../state/frames";
 import { showAppMenu } from "../state/appMenu";
+import type { FrameHandoff, HandoffInit } from "../state/popHandoff";
 
 /** `lifecycle {state}` (CONTRACT § 5, "Frame lifecycle"); "discarding" is sent by state/frames.ts. */
 const lifecycleOf = (hidden: boolean | undefined) => (hidden ? "hidden" : "active");
@@ -44,9 +47,10 @@ export function frameSrc(app: InstalledApp, viewId: string, instance: string): s
 
 /**
  * One app view's iframe. `layered`: it lives in the frame layer (frame/layer/), which places it over its slot and
- * tells it when it moved; `hidden` then flips without remounting anything (the iframe keeps running).
+ * tells it when it moved; `hidden` then flips without remounting anything (the iframe keeps running). `handoff`: a pop-out
+ * window's view (state/popHandoff.ts) takes its init params from there and gets its queued `view.params` after init.
  */
-export function AppFrame({ item, app, hidden, slotOverride, layered, surface }: { item: ViewItem; app: InstalledApp; hidden?: boolean; slotOverride?: Slot; layered?: boolean; surface?: string }) {
+export function AppFrame({ item, app, hidden, slotOverride, layered, surface, handoff }: { item: ViewItem; app: InstalledApp; hidden?: boolean; slotOverride?: Slot; layered?: boolean; surface?: string; handoff?: FrameHandoff }) {
   const ref = useRef<HTMLIFrameElement>(null);
   const [phase, setPhase] = useState<"loading" | "ready" | "error">("loading");
   const [err, setErr] = useState("");
@@ -56,8 +60,8 @@ export function AppFrame({ item, app, hidden, slotOverride, layered, surface }: 
   const view = app.manifest.views.find((v) => v.id === item.viewId) ?? app.manifest.views[0];
   const src = view ? frameSrc(app, view.id, item.id) : null;
   // Latest props for handlers registered once per frame.
-  const live = useRef({ item, app, hidden });
-  live.current = { item, app, hidden };
+  const live = useRef({ item, app, hidden, handoff });
+  live.current = { item, app, hidden, handoff };
   // The slot the app was last told (init, then `slot` messages). A move keeps the iframe, so it must be told.
   const slotNow = slotFor(item.slot, slotOverride);
   const slotSent = useRef(slotNow);
@@ -132,20 +136,48 @@ export function AppFrame({ item, app, hidden, slotOverride, layered, surface }: 
     let appHold: (() => void) | null = null;
     releaseHold.current = () => { if (appHold) { appHold(); appHold = null; } };
 
+    // The document the handoff controller last started (`hello.doc`), and the init it got (state/popHandoff.ts).
+    let handoffDoc: { doc?: string; start?: HandoffInit } | undefined;
     const handler = async (msg: AppMessage) => {
       const { item: it, app: a, hidden: hid } = live.current;
       switch (msg.type) {
+        case "ui/engineAction": {
+          const result = await engineAction(a.id, msg);
+          post(reg.ctx, { type: "ui/engineAction.result", re: msg.id, ...result });
+          break;
+        }
+        case "ui/tabDrag":
+          if (a.id !== "dev.mini.browser" || hid) break;
+          if (msg.active && msg.tab) setTabDrag({ ...msg.tab, appId: a.id, sourceInstance: it.id });
+          else if (tabDrag.value?.sourceInstance === it.id) {
+            const bounds = ref.current?.getBoundingClientRect();
+            finishTabDrag(msg.end && bounds ? { ...msg.end, x: bounds.left + msg.end.x, y: bounds.top + msg.end.y } : undefined);
+          }
+          break;
         case "hello": {
           // A (re)loaded page in the same window is a new document: whatever the old one was recording ends here.
           micBridge.release(micFrameOf(reg.ctx), "drop");
+          // The SDK repeats its `hello` until it hears `init`, with the same `doc` token. A repeat is the same document:
+          // it must not start a new handoff document (that would post its in-flight events to it a second time).
+          // A `hello` without a token (an older SDK) counts as a new document.
+          const repeat = msg.doc !== undefined && handoffDoc?.doc === msg.doc;
+          if (!repeat) handoffDoc = { doc: msg.doc };
+          const thisDoc = handoffDoc!;
+          // Until this document has its init, a handoff must wait for it (the old document's `ready` no longer holds).
+          if (live.current.handoff && !repeat) reg.ctx.ready = false;
           try {
             const [token, settings] = await Promise.all([tokenP, api.settings(a.id).catch(() => ({}))]);
+            const ho = live.current.handoff;
+            if (ho && thisDoc !== handoffDoc) break; // a newer document said hello meanwhile: this init would be stale
+            // `handoff: 1` with a `doc` token: the SDK completes handoffs explicitly and tells its repeats apart.
+            const start = ho ? (thisDoc.start ??= ho.begin(msg.handoff === 1 && msg.doc !== undefined)) : { params: live.current.item.params };
             post(reg.ctx, {
-              type: "init", hostUrl: hostUrl(), token, app: { id: a.id, version: a.version },
-              view: { id: view.id, instance: it.id, slot: (slotSent.current = slotFor(it.slot, slotOverride)), params: it.params },
+              type: "init", hostUrl: hostUrl(), token, app: { id: a.id, version: a.version }, desktop: isDesktop(),
+              view: { id: view.id, instance: it.id, slot: (slotSent.current = slotFor(it.slot, slotOverride)), params: start.params, ...("resume" in start ? { resume: start.resume } : {}), ...("handoff" in start && start.handoff ? { handoff: start.handoff } : {}) },
               context: contexts.value?.active ?? { workspace: "" }, theme: resolvedTheme.value, settings, ...(msg.id ? { re: msg.id } : {}),
             });
             markReady(reg.ctx);
+            ho?.ready(reg.ctx);
             setPhase("ready");
             reportStarted(a.id, true, undefined, a.version); // AK6: a new version on probation is kept once it says hello
             console.debug(`[mini] frame ready ${it.id} (${a.id})`);
@@ -169,12 +201,12 @@ export function AppFrame({ item, app, hidden, slotOverride, layered, surface }: 
           break;
         case "openView": {
           // `context` (checked by bridgeMsg): open it in that workspace; the store switches there first.
-          const context = msg.context ? { context: msg.context } : {};
-          if (!msg.app || msg.app === a.id) openView({ appId: a.id, viewId: msg.view, slot: msg.slot, params: msg.params, ...context });
+          const routing = { ...(msg.context ? { context: msg.context } : {}), instance: msg.instance, newInstance: msg.newInstance, slot: msg.slot };
+          if (!msg.app || msg.app === a.id) openView({ appId: a.id, viewId: msg.view, params: msg.params, ...routing });
           // Mini's own pages (Settings, Library, Requests …) need no grant: the person sees exactly what opened.
-          else if (msg.app === "core") openView({ appId: "core", viewId: msg.view, params: msg.params, ...context });
+          else if (msg.app === "core") openView({ appId: "core", viewId: msg.view, params: msg.params, ...routing });
           // Another app's view: the host checks the `shell.views` grant and that the app is in the target workspace.
-          else tokenP.then((t) => api.openViewAs(t, { appId: msg.app!, viewId: msg.view, slot: msg.slot, params: msg.params, ...context })).catch((e) => toast(explain(e), { icon: "warn" }));
+          else tokenP.then((t) => api.openViewAs(t, { appId: msg.app!, viewId: msg.view, params: msg.params, ...routing })).catch((e) => toast(explain(e), { icon: "warn" }));
           break;
         }
         case "toast":
@@ -182,6 +214,15 @@ export function AppFrame({ item, app, hidden, slotOverride, layered, surface }: 
           break;
         case "focus":
           if (!hid) focusView(it.id);
+          break;
+        case "handoff.mode":
+          // Only a document that got its init can change what it is judged by.
+          if (handoffDoc?.start) live.current.handoff?.mode(msg.complete);
+          break;
+        case "handoff.done":
+          // Only the document that got this init can name its handoff id; a stale or unknown id changes nothing. A failed
+          // one (`ok: false`) stays uncompleted: the next document gets it again.
+          if (handoffDoc?.start?.handoff === msg.handoff) live.current.handoff?.done(msg.handoff, msg.ok);
           break;
         case "requestRect": {
           rectOn = true;
@@ -252,6 +293,7 @@ export function AppFrame({ item, app, hidden, slotOverride, layered, surface }: 
     const stop = layered ? () => {} : effect(() => { layout.value; sidebarWidth.value; sidebarMode.value; sidebarSheet.value; dragging.value; follow(); });
     return () => {
       gone = true; clearTimeout(renewTimer);
+      if (tabDrag.value?.sourceInstance === item.id) setTabDrag(null);
       micBridge.release(micFrameOf(reg.ctx), "drop"); // the frame is gone: nobody to give audio to
       if (appHold) { appHold(); appHold = null; }
       releaseHold.current = null;

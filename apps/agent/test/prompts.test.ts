@@ -29,6 +29,7 @@ describe("what the model is told", () => {
   it("the system prompt says when to answer, deny or hand over, only when the prompt tools exist", () => {
     const withTools = systemPrompt(opts(), [answer, dismiss, snapshot]);
     expect(withTools).toContain("blocked_by_dialog");
+    expect(withTools).toContain("`settled: false` or `outcome: unknown`");
     expect(withTools).toContain("you may only block it");
     expect(withTools).toContain("ask_user with waitFor");
     expect(withTools).toContain("never ask for a password");

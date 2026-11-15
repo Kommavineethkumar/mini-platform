@@ -109,6 +109,31 @@ for (const engine of ["webkit", "chromium"] as const) {
       expect(ms).toBeLessThan(1000); // the host would hold this op until its 20 s script limit
       expect(r.dialogOpened).toMatchObject({ kind: "confirm", message: "Apply coupon?" });
       expect(r.note).toContain("may not have finished");
+      expect(r).toMatchObject({ ok: true, settled: false, outcome: "unknown" });
+      expect(r.pending).toContain("Do not retry");
+    });
+
+    it("an engine answering settled:false after the dialog opens: outcome unknown, no retry, no submit", async () => {
+      H().st.triggers.set("e2", { dialog: { kind: "confirm", message: "Apply coupon?" }, unsettled: true });
+      wv.perform.mockClear();
+      const { v: r, ms } = await timed(call("browser.fill.v1", { ref: "e2", text: "SAVE10", submit: true }));
+      expect(ms).toBeLessThan(1000);
+      expect(r).toMatchObject({ ok: true, settled: false, outcome: "unknown" });
+      expect(r.submitted).not.toBe(true);
+      expect(r.pending).toContain("Do not retry");
+      expect(r.dialogOpened).toMatchObject({ kind: "confirm", message: "Apply coupon?" });
+      expect(r.note).toMatch(/may not have finished|unknown/);
+      expect(wv.perform).toHaveBeenCalledTimes(1); // neither retried nor followed by Enter
+      expect(wv.answerDialog).not.toHaveBeenCalled();
+    });
+
+    it("a dialog that opens after the action finished keeps settled:true / outcome done", async () => {
+      // A native key press returns at once (no navigation settle wait), so the dialog only arrives after the result.
+      H().st.triggers.set("e1", { dialog: { kind: "alert", message: "Saved" } });
+      const r = await call("browser.press.v1", { ref: "e1", key: "a" });
+      expect(r.dialogOpened).toMatchObject({ kind: "alert", message: "Saved" });
+      expect(r).toMatchObject({ ok: true, settled: true, outcome: "done" });
+      expect(r.pending).toBeUndefined();
     });
 
     it("browser.snapshot while an alert is open: blocked_by_dialog at once, no op issued, no retries", async () => {

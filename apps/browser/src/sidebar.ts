@@ -3,17 +3,19 @@
 import { effect } from "@preact/signals";
 import { MiniApiError } from "@mini/sdk";
 import { buildEntries, CommandError, diffEntries, planCommand, type Effect, type SidebarEntry } from "./core/sidebar";
+import { KV } from "./core/types";
+import type { Owners } from "./core/ownership";
 import { snoozeLabel } from "./core/snooze";
 import { pageTitle } from "./core/url";
-import { audible, inspectTab, pages, reopenTab, engineOfTab } from "./pages";
+import { audible, tabMuteStatus, retryTabMute, setTabMuted, inspectTab, owners, pages, reopenTab, engineOfTab } from "./pages";
 import { reportsUnsupported } from "./core/automation";
 import { automationOf, engineById, menuCtx, saveRule, siteRules, engines as engineList, currentEngine } from "./engines/registry";
 import { shortName, siteOf } from "./engines/model";
 import { siteIcons } from "./icons";
-import { mini, standalone } from "./mini";
+import { mini, standalone, viewInstance } from "./mini";
 import { sidebarCap } from "./shell";
 import { activeTab, dispatch, noteSnoozed, refreshTabs, tabs, uid } from "./state";
-import { closeTab, copyText, duplicateTab, sleepNow } from "./tabActions";
+import { closeTab, copyText, duplicateTab, sleepNow, splitTab, windowTab } from "./tabActions";
 import { thumbs } from "./thumbs";
 import { pauseAgent, resume, takeOver } from "./agent";
 
@@ -33,12 +35,14 @@ export const currentEntries = (): SidebarEntry[] =>
   buildEntries(tabs.value, {
     now: Date.now(),
     activeId: activeTab.value?.id ?? null,
+    owners: { ...owners.value, ...Object.fromEntries(Object.entries(pages.value).filter(([id, p]) => p.wvId && (!owners.value[id] || owners.value[id].instance === viewInstance())).map(([id, p]) => [id, { instance: viewInstance(), engine: p.engine, loading: p.loading, audible: audible.value.has(id) }])) },
     loading: new Set(Object.entries(pages.value).filter(([, p]) => p.loading).map(([id]) => id)),
     audible: audible.value,
     icons: siteIcons.value,
     thumbs: thumbs.value,
     engines: engineList.value.length > 1 ? menuCtx(engineOfTab) : undefined,
     inspect: (id) => !!pages.value[id]?.wvId && !reportsUnsupported(automationOf(engineOfTab(id)), "inspect"),
+    mute: tabMuteStatus.value,
   });
 
 /** Send what changed since the last publish. Safe to call often; calls coalesce. */
@@ -49,6 +53,8 @@ export async function publishNow(): Promise<void> {
   try {
     do {
       again = false;
+      const latestOwners = await mini.kv.get<Owners>(KV.owners).catch(() => undefined);
+      if (latestOwners && JSON.stringify(latestOwners) !== JSON.stringify(owners.value)) owners.value = latestOwners;
       const next = currentEntries();
       if (sent === null) {
         await sidebarCap("set", { entries: next });
@@ -80,7 +86,7 @@ export function startSidebarPublisher(): () => void {
   if (standalone && !hasHost()) return () => {};
   const stop = effect(() => {
     // Read everything an entry is built from so the effect re-runs when any of it changes.
-    void [tabs.value, activeTab.value?.id, pages.value, audible.value, siteIcons.value, thumbs.value, engineList.value, siteRules.value, currentEngine.value];
+    void [tabs.value, activeTab.value?.id, pages.value, owners.value, audible.value, tabMuteStatus.value, siteIcons.value, thumbs.value, engineList.value, siteRules.value, currentEngine.value];
     schedulePublish();
   });
   // The workspace changed: the host keeps entries per workspace, so what it holds for the new one is unknown.
@@ -111,7 +117,11 @@ async function perform(e: Effect): Promise<void> {
   switch (e.kind) {
     case "activate": mini.ui.focus(); break;
     case "close": await closeTab(e.id); break;
+    case "mute": await setTabMuted(e.id, e.muted); break;
+    case "retryMute": await retryTabMute(e.id); break;
     case "duplicate": await duplicateTab(e.id); break;
+    case "splitTab": await splitTab(e.id); break;
+    case "windowTab": windowTab(e.id); break;
     case "copyLink": if (tab) mini.ui.toast((await copyText(tab.url)) ? "Link copied" : "Couldn't copy the link"); break;
     case "sleep": await sleepNow(e.id); break;
     case "takeover": await takeOver(e.id); break;
@@ -127,7 +137,7 @@ async function perform(e: Effect): Promise<void> {
       const host = tab ? siteOf(tab.url) : "";
       if (!host) break;
       await saveRule(host, e.engine);
-      if (e.engine === null) { mini.ui.toast(`${host} opens in the usual engine again`); break; }
+      if (e.engine === null) { await reopenTab(e.id, { engine: null }); mini.ui.toast(`${host} opens in the usual engine again`); break; }
       if (engineOfTab(e.id) !== e.engine) {
         await reopenTab(e.id, { engine: e.engine });
         await dispatch({ type: "update", id: e.id, patch: { engine: null } }); // the rule keeps it there now

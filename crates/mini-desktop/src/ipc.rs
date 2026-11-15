@@ -36,7 +36,21 @@ fn parse_window_request(v: &Value) -> MiniResult<WindowRequest> {
     };
     let title: String = v.get("title").and_then(|x| x.as_str()).unwrap_or("").chars().filter(|c| !c.is_control()).take(MAX_TITLE).collect();
     let title = if title.trim().is_empty() { app_id.to_string() } else { title };
-    Ok(WindowRequest { app_id: app_id.to_string(), view_id: view_id.to_string(), params, title, nonce: nonce.to_string() })
+    let new_instance = match v.get("newInstance") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(b)) => *b,
+        Some(_) => return Err(MiniError::invalid("newInstance must be a boolean.")),
+    };
+    let instance = match v.get("instance") {
+        None | Some(Value::Null) => None,
+        Some(x) => Some(
+            x.as_str()
+                .filter(|s| is_id(s, false))
+                .ok_or_else(|| MiniError::invalid("instance is not a valid view instance."))?
+                .to_string(),
+        ),
+    };
+    Ok(WindowRequest { app_id: app_id.to_string(), view_id: view_id.to_string(), params, title, nonce: nonce.to_string(), new_instance, instance })
 }
 
 /// Percent-encode everything but the RFC 3986 unreserved characters.
@@ -85,7 +99,7 @@ pub enum Appearance {
     Dark,
 }
 
-/// `{type:"window.open", appId, viewId, params, title, nonce}`: open a view in its own native window.
+/// `{type:"window.open", appId, viewId, params, title, nonce, newInstance?, instance?}`: open a view in its own native window.
 #[derive(Debug, Clone, PartialEq)]
 pub struct WindowRequest {
     pub app_id: String,
@@ -94,6 +108,8 @@ pub struct WindowRequest {
     pub title: String,
     /// Chosen by the shell; the desktop's answer (`__MINI_SHELL__.windowResult`) carries it back.
     pub nonce: String,
+    pub new_instance: bool,
+    pub instance: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -378,13 +394,28 @@ mod tests {
                 view_id: "main".into(),
                 params: Some(serde_json::json!({"note": "n_1"})),
                 title: "Notes".into(),
-                nonce: "w-1_a".into()
+                nonce: "w-1_a".into(),
+                new_instance: false,
+                instance: None,
+            })
+        );
+        let targeted = parse(r#"{"type":"window.open","appId":"dev.mini.browser","viewId":"main","params":{"tabId":"t1"},"title":"Browser","nonce":"w-2","newInstance":true,"instance":"pop_win_2"}"#).unwrap();
+        assert_eq!(
+            targeted,
+            ShellIpc::OpenWindow(WindowRequest {
+                app_id: "dev.mini.browser".into(),
+                view_id: "main".into(),
+                params: Some(serde_json::json!({"tabId": "t1"})),
+                title: "Browser".into(),
+                nonce: "w-2".into(),
+                new_instance: true,
+                instance: Some("pop_win_2".into()),
             })
         );
         // params and title are optional; the title falls back to the app id, control characters go
         let min = parse(r#"{"type":"window.open","appId":"core","viewId":"settings","nonce":"n1","title":"  \u0007 "}"#).unwrap();
         let ShellIpc::OpenWindow(r) = min else { panic!("not a window request") };
-        assert_eq!((r.params, r.title.as_str()), (None, "core"));
+        assert_eq!((r.params, r.title.as_str(), r.new_instance, r.instance), (None, "core", false, None));
         let long = format!(r#"{{"type":"window.open","appId":"a","viewId":"v","nonce":"n","title":"{}"}}"#, "x".repeat(500));
         let ShellIpc::OpenWindow(r) = parse(&long).unwrap() else { panic!() };
         assert_eq!(r.title.len(), 200);
@@ -400,6 +431,8 @@ mod tests {
             r#"{"type":"window.open","appId":"a","viewId":"v","nonce":""}"#,
             r#"{"type":"window.open","appId":"-a","viewId":"v","nonce":"n"}"#,
             r#"{"type":"window.open","appId":1,"viewId":"v","nonce":"n"}"#,
+            r#"{"type":"window.open","appId":"a","viewId":"v","nonce":"n","newInstance":"yes"}"#,
+            r#"{"type":"window.open","appId":"a","viewId":"v","nonce":"n","instance":"bad id"}"#,
         ] {
             assert!(parse(bad).is_err(), "{bad}");
         }
@@ -422,7 +455,7 @@ mod tests {
 
     #[test]
     fn pop_urls_hold_the_view_and_params_but_never_a_token() {
-        let req = |params| WindowRequest { app_id: "dev.mini.notes".into(), view_id: "main".into(), params, title: "Notes".into(), nonce: "n".into() };
+        let req = |params| WindowRequest { app_id: "dev.mini.notes".into(), view_id: "main".into(), params, title: "Notes".into(), nonce: "n".into(), new_instance: false, instance: None };
         assert_eq!(pop_url("http://127.0.0.1:7410", &req(None)), "http://127.0.0.1:7410/?pop=dev.mini.notes%2Fmain");
         assert_eq!(pop_url("http://127.0.0.1:7410/", &req(Some(serde_json::json!({"a": "b c&d"})))), "http://127.0.0.1:7410/?pop=dev.mini.notes%2Fmain&params=%7B%22a%22%3A%22b%20c%26d%22%7D");
         assert_eq!(percent_encode("é/?#"), "%C3%A9%2F%3F%23");

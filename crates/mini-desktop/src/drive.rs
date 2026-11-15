@@ -7,7 +7,7 @@ use crate::automation::{
     chord_events, click_events, drag_events, err, hover_events, parse_chord, scroll_events, shape_agent, type_events, unwrap_agent, Action,
     AutoOp, Button, CaptureArea, ImageFormat, InputArgs, Mods, Point, RawEvent, Target,
 };
-use crate::cap::{Core, NativeCmd};
+use crate::cap::{Core, NativeCmd, PageOwner};
 use crate::ops::Bounds;
 use mini_contract::{ErrorCode, MiniError, MiniResult};
 use serde_json::{json, Value};
@@ -16,7 +16,13 @@ use std::time::{Duration, Instant};
 impl Core {
     /// Run `__miniAutomation.<func>(...args)` in page `id` and return its result without the `ok` flag.
     pub(crate) async fn agent(&self, id: &str, func: &str, args: Vec<Value>) -> MiniResult<Value> {
-        let raw = self.send(NativeCmd::Agent { id: id.to_string(), func: func.to_string(), args }, self.timeouts.script).await?;
+        self.agent_as(None, id, func, args).await
+    }
+
+    /// [`Core::agent`] for an op acting as `owner` (checked on the UI thread; `None` is the trusted path).
+    async fn agent_as(&self, owner: Option<&PageOwner>, id: &str, func: &str, args: Vec<Value>) -> MiniResult<Value> {
+        let cmd = NativeCmd::Agent { id: id.to_string(), func: func.to_string(), args };
+        let raw = self.send_page(owner, id, cmd, self.timeouts.script).await?;
         match raw {
             Value::String(text) => unwrap_agent(&text),
             // an engine that hands back the parsed object
@@ -37,10 +43,10 @@ impl Core {
             AutoOp::Network(a) => self.registry.with_logs(&a.id, |l| l.network_result(a.since, a.limit)).ok_or_else(|| MiniError::not_found("That page is not open.")),
             AutoOp::Answer(a) => self.send(NativeCmd::Answer(a), native).await,
             AutoOp::Hold { id, request_id } => self.send(NativeCmd::Hold { id, request_id }, native).await,
-            AutoOp::Inspect { id, developer_mode } => {
+            AutoOp::Inspect { id, developer_mode, mode, point } => {
                 // The capability already checked; this is the last door before a window opens.
                 crate::automation::inspect_gate(&mini_contract::Actor::User, developer_mode)?;
-                self.send(NativeCmd::Inspect { id }, native).await?;
+                self.send(NativeCmd::Inspect { id, mode, point }, native).await?;
                 Ok(json!({}))
             }
             AutoOp::Overlay { id, args } => {
@@ -77,11 +83,11 @@ impl Core {
     }
 
     /// A point from a target: a ref is scrolled into view and measured, a point is used as given.
-    async fn point_of(&self, id: &str, t: &Target) -> MiniResult<Point> {
+    async fn point_of(&self, owner: Option<&PageOwner>, id: &str, t: &Target) -> MiniResult<Point> {
         match t {
             Target::Point(p) => Ok(*p),
             Target::Ref(r) => {
-                let rect = self.agent(id, "scrollIntoView", vec![json!(r)]).await?;
+                let rect = self.agent_as(owner, id, "scrollIntoView", vec![json!(r)]).await?;
                 let (cx, cy) = (rect.get("cx").and_then(|v| v.as_f64()), rect.get("cy").and_then(|v| v.as_f64()));
                 match (cx, cy) {
                     (Some(x), Some(y)) => Ok(Point { x, y }),
@@ -93,7 +99,7 @@ impl Core {
 
     /// Deliver `events` as native input; on an engine or page that cannot, run the page script instead.
     async fn native_or_script(&self, a: &InputArgs, events: Vec<RawEvent>) -> MiniResult<bool> {
-        match self.send(NativeCmd::NativeInput { id: a.id.clone(), events }, self.timeouts.script).await {
+        match self.send_page(a.owner.as_ref(), &a.id, NativeCmd::NativeInput { id: a.id.clone(), events }, self.timeouts.script).await {
             Ok(v) if v.get("trusted").and_then(|t| t.as_bool()) == Some(true) => Ok(true),
             Ok(_) => self.script_input(a).await.map(|_| false),
             Err(e) if e.code == ErrorCode::UnsupportedRole => self.script_input(a).await.map(|_| false),
@@ -102,37 +108,38 @@ impl Core {
     }
 
     async fn script_input(&self, a: &InputArgs) -> MiniResult<Value> {
-        self.agent(&a.id, "scriptInput", vec![json!(a.action.as_str()), a.to_script_args()]).await
+        self.agent_as(a.owner.as_ref(), &a.id, "scriptInput", vec![json!(a.action.as_str()), a.to_script_args()]).await
     }
 
     pub(crate) async fn input(&self, a: InputArgs) -> MiniResult<Value> {
         let id = a.id.clone();
         let before = self.registry.get(&id).map(|e| e.url);
         let mods = Mods::from_list(&a.modifiers);
+        let o = a.owner.as_ref();
         let trusted: bool = match a.action {
             Action::Fill => {
                 let Some(Target::Ref(r)) = &a.target else { return Err(err::bad_args("fill needs a ref.")) };
-                self.agent(&id, "fill", vec![json!(r), json!(a.text.clone().unwrap_or_default()), json!(a.clear != Some(false))]).await?;
+                self.agent_as(o, &id, "fill", vec![json!(r), json!(a.text.clone().unwrap_or_default()), json!(a.clear != Some(false))]).await?;
                 false
             }
             Action::Select => {
                 let Some(Target::Ref(r)) = &a.target else { return Err(err::bad_args("select needs a ref.")) };
-                self.agent(&id, "select", vec![json!(r), json!(a.values)]).await?;
+                self.agent_as(o, &id, "select", vec![json!(r), json!(a.values)]).await?;
                 false
             }
             Action::Check | Action::Uncheck => {
                 let Some(Target::Ref(r)) = &a.target else { return Err(err::bad_args("check needs a ref.")) };
-                self.agent(&id, "setChecked", vec![json!(r), json!(a.action == Action::Check)]).await?;
+                self.agent_as(o, &id, "setChecked", vec![json!(r), json!(a.action == Action::Check)]).await?;
                 false
             }
             Action::Focus => {
                 let Some(Target::Ref(r)) = &a.target else { return Err(err::bad_args("focus needs a ref.")) };
-                self.agent(&id, "focus", vec![json!(r)]).await?;
+                self.agent_as(o, &id, "focus", vec![json!(r)]).await?;
                 false
             }
             Action::Click | Action::DblClick | Action::RightClick | Action::Hover => {
                 let Some(t) = &a.target else { return Err(err::bad_args("This needs a ref or a point.")) };
-                let p = self.point_of(&id, t).await?;
+                let p = self.point_of(o, &id, t).await?;
                 let events = match a.action {
                     Action::Hover => hover_events(p, mods),
                     Action::DblClick => click_events(p, Button::Left, true, mods),
@@ -145,16 +152,16 @@ impl Core {
                 let text = a.text.clone().unwrap_or_default();
                 match &a.target {
                     Some(Target::Ref(r)) => {
-                        self.agent(&id, "focus", vec![json!(r)]).await?;
+                        self.agent_as(o, &id, "focus", vec![json!(r)]).await?;
                         if a.clear == Some(true) {
                             // A field is emptied through its value; something else (a rich editor) is left as it is.
-                            let _ = self.agent(&id, "fill", vec![json!(r), json!(""), json!(true)]).await;
+                            let _ = self.agent_as(o, &id, "fill", vec![json!(r), json!(""), json!(true)]).await;
                         }
                     }
                     Some(Target::Point(p)) => {
                         // click there to focus; a failed native click falls through to the script path below
                         let click = click_events(*p, Button::Left, false, mods);
-                        let _ = self.send(NativeCmd::NativeInput { id: id.clone(), events: click }, self.timeouts.script).await;
+                        let _ = self.send_page(o, &id, NativeCmd::NativeInput { id: id.clone(), events: click }, self.timeouts.script).await;
                     }
                     None => {}
                 }
@@ -162,7 +169,7 @@ impl Core {
             }
             Action::Press => {
                 if let Some(Target::Ref(r)) = &a.target {
-                    self.agent(&id, "focus", vec![json!(r)]).await?;
+                    self.agent_as(o, &id, "focus", vec![json!(r)]).await?;
                 }
                 let (m, key) = parse_chord(a.key.as_deref().unwrap_or_default())?;
                 // Modifiers given separately add to those in the chord.
@@ -176,9 +183,9 @@ impl Core {
             }
             Action::Scroll => {
                 let at = match &a.target {
-                    Some(t) => self.point_of(&id, t).await?,
+                    Some(t) => self.point_of(o, &id, t).await?,
                     None => {
-                        let m = self.agent(&id, "metrics", vec![]).await?;
+                        let m = self.agent_as(o, &id, "metrics", vec![]).await?;
                         Point { x: m.get("innerW").and_then(|v| v.as_f64()).unwrap_or(800.0) / 2.0, y: m.get("innerH").and_then(|v| v.as_f64()).unwrap_or(600.0) / 2.0 }
                     }
                 };
@@ -187,7 +194,7 @@ impl Core {
             }
             Action::Drag => {
                 let (Some(from), Some(to)) = (&a.target, &a.to) else { return Err(err::bad_args("drag needs a start and a `to`.")) };
-                let (p, q) = (self.point_of(&id, from).await?, self.point_of(&id, to).await?);
+                let (p, q) = (self.point_of(o, &id, from).await?, self.point_of(o, &id, to).await?);
                 self.native_or_script(&a, drag_events(p, q, mods)).await?
             }
         };
@@ -295,6 +302,9 @@ mod tests {
             Entry {
                 app_id: "a".into(),
                 view_instance: "v".into(),
+                adopted: false,
+                adopt_fence: 0,
+                owner_gen: 0,
                 window: MAIN_WINDOW.into(),
                 context: Context::default(),
                 store: crate::ops::Store::Personal,

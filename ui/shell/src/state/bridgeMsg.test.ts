@@ -176,3 +176,28 @@ describe("an app's own thread: request.review and question.answer", () => {
     expect(requestFromApp({ actor: { kind: "system" } }, "a")).toBe(false);
   });
 });
+
+describe("engine actions and Browser tab drags", () => {
+  it("requires a request id and a valid action", () => {
+    expect(ok({ mini: 1, type: "ui/engineAction", id: "r1", action: "warm", engineId: "pack" })).toEqual({ type: "ui/engineAction", id: "r1", action: "warm", engineId: "pack" });
+    expect(ok({ mini: 1, type: "ui/engineAction", action: "warm", engineId: "pack" })).toBeNull();
+    expect(ok({ mini: 1, type: "ui/engineAction", id: "r1", action: "execute", engineId: "pack" })).toBeNull();
+  });
+  it("validates a drag payload and finite end coordinates", () => {
+    const tab = { appId: "dev.mini.browser", tabId: "t", url: "", title: "Tab", sourceInstance: "a" };
+    expect(ok({ mini: 1, type: "ui/tabDrag", active: true, tab })).toEqual({ type: "ui/tabDrag", active: true, tab });
+    expect(ok({ mini: 1, type: "ui/tabDrag", active: true })).toBeNull();
+    expect(ok({ mini: 1, type: "ui/tabDrag", active: false, end: { x: Infinity, y: 0 } })).toEqual({ type: "ui/tabDrag", active: false });
+    expect(ok({ mini: 1, type: "ui/tabDrag", active: false, end: { x: -5, y: 0, unhandled: true } })).toMatchObject({ end: { x: -5, y: 0, unhandled: true } });
+  });
+});
+
+
+it("preserves validated pane/window routing", () => {
+  const base = { mini: 1, type: "openView", view: "main" };
+  expect(ok({ ...base, slot: "window", instance: "pane-2", newInstance: true })).toMatchObject({ slot: "window", instance: "pane-2", newInstance: true });
+  expect(ok({ ...base, slot: "pane", popout: true })).toMatchObject({ slot: "window" });
+  for (const instance of ["", "  ", "x".repeat(129), "x\ny", "x\u007fy", 3]) expect(ok({ ...base, instance })).toBeNull();
+  expect(ok({ ...base, newInstance: "true" })).toBeNull();
+  expect(ok({ ...base, popout: 1 })).toBeNull();
+});

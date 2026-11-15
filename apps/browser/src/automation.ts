@@ -21,7 +21,7 @@ import { forgetOverlay, pointAt } from "./overlay";
 import { assertNotBlocked, callOf, ensureLive, assertNotStopped, assertStillAllowed, mustBeDriving, pickTab, type TabInput } from "./agentGuard";
 import { engineOfTab, evalIn, onPageClosed, pages, settled, waitNextLoad, webviewIdOf } from "./pages";
 import { tabs } from "./state";
-import { wv, type InputArgs } from "./webview";
+import { wv, type InputArgs, type Performed } from "./webview";
 
 /** Timings the tests shorten; real values are for a person watching. */
 export const tuning = { overlayLeadMs: 220, graceMs: 600, pollMs: 400, quietMs: 800 };
@@ -31,7 +31,10 @@ export const tuning = { overlayLeadMs: 220, graceMs: 600, pollMs: 400, quietMs: 
 interface Target { tab: Tab; wvId: string; features: Automation | undefined }
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
-const codeOf = (e: unknown) => String((e as { code?: unknown } | null)?.code ?? "");
+const codeOf = (e: unknown) => {
+  const error = e as { code?: unknown; detail?: { code?: unknown; reason?: unknown } } | null;
+  return [error?.code, error?.detail?.code, error?.detail?.reason].includes("stale_ref") ? "stale_ref" : String(error?.code ?? "");
+};
 
 /** An op's error as a sentence the agent can act on, with a code from the contract's list. */
 function agentError(e: unknown, what: string): never {
@@ -164,7 +167,23 @@ export async function snapshotAction(input: TabInput & { frameId?: string; maxNo
 
 // ---------------------------------------------------------------- click / fill / press / select / hover / scroll
 
-interface Acted { trusted: boolean; navigated?: boolean }
+type Acted = Performed;
+
+/**
+ * Pending-outcome contract (CONTRACT § 3.1.1 `input`, `settled`). When the engine reports `settled: false` the
+ * action was issued but a dialog stopped the engine waiting for it: it may still finish (or fail) once the dialog
+ * is answered. Every action result then carries `settled: false` and `outcome: "unknown"` plus `pending` saying
+ * what to do; otherwise `settled: true` and `outcome: "done"`. Callers must not treat an unknown outcome as done,
+ * and must not retry it before answering the dialog and checking the page (snapshot) — a retry can apply it twice.
+ */
+/** True when the engine says the action may still be running in the page. */
+const unsettled = (r: { settled?: boolean } | undefined | null): boolean => r?.settled === false;
+export const PENDING_NOTE = "The action was started but the page opened a dialog before it finished, so whether it took effect is unknown. Do not retry it: answer the dialog first, then take browser.snapshot.v1 and check whether it happened.";
+function outcome(...vals: (Acted | undefined)[]) {
+  return vals.some(unsettled)
+    ? { settled: false as const, outcome: "unknown" as const, pending: PENDING_NOTE }
+    : { settled: true as const, outcome: "done" as const };
+}
 
 /** Perform one `input` on a ref and report it. */
 async function actOnRef(t: Target, ref: string, what: string, verb: string, make: (ref: string) => InputArgs) {
@@ -172,7 +191,7 @@ async function actOnRef(t: Target, ref: string, what: string, verb: string, make
   const r = await withRef<Acted>(t, ref, what, (rf) => wv.perform(t.wvId, make(rf)));
   return { ...r, node: nodeOf(t, r.ref) ?? nodeOf(t, ref) };
 }
-const trace = (r: { value: Acted; remapped?: { from: string; to: string } }) => ({ trusted: !!r.value?.trusted, ...(r.remapped ? { remapped: r.remapped } : {}) });
+const trace = (r: { value: Acted; remapped?: { from: string; to: string } }, ...more: (Acted | undefined)[]) => ({ trusted: !!r.value?.trusted, ...(r.remapped ? { remapped: r.remapped } : {}), ...outcome(r.value, ...more) });
 
 export async function clickByRef(input: TabInput & { ref?: string; doubleClick?: boolean; button?: string; modifiers?: string[] }) {
   const ref = needRef(input.ref);
@@ -199,12 +218,15 @@ export async function fillAction(input: TabInput & { ref?: string; text?: string
     const filled = sensitiveField(r.node);
     if (filled && r.ref !== ref) throw new MiniApiError("denied_by_rule", `Guard is on: the agent doesn't touch ${filled}s.`);
     let navigated = !!r.value.navigated;
-    if (input.submit) {
-      const p = await withRef<Acted>(t, r.ref, "Submit", (rf) => wv.perform(t.wvId, { action: "press", ref: rf, key: "Enter" }));
+    // An unsettled fill is not followed by Enter: submitting a value that may not be in the field yet is a blind retry of the page's state.
+    const submit = !!input.submit && !unsettled(r.value);
+    let p: { value: Acted } | undefined;
+    if (submit) {
+      p = await withRef<Acted>(t, r.ref, "Submit", (rf) => wv.perform(t.wvId, { action: "press", ref: rf, key: "Enter" }));
       navigated = navigated || !!p.value.navigated;
       await settled(t.tab.id, tuning.graceMs);
     }
-    return withNotes(t, { ok: true, filled: { role: r.node?.role ?? "", name: clipText(r.node?.name ?? "", 120) }, submitted: !!input.submit, navigated, ...trace(r), ...pageIdentity(t) });
+    return withNotes(t, { ok: true, filled: { role: r.node?.role ?? "", name: clipText(r.node?.name ?? "", 120) }, submitted: submit, navigated, ...trace(r, p?.value), ...pageIdentity(t) });
   });
 }
 
@@ -262,7 +284,7 @@ export async function scrollAction(input: TabInput & { ref?: string; direction?:
     try { const v = await evalIn<{ w: number; h: number }>(t.tab.id, viewportScript); if (v?.w > 0 && v?.h > 0) size = v; } catch { /* the default is fine */ }
     setAgentStep(t.tab.id, "Scrolling");
     const r = await wv.perform(t.wvId, { action: "scroll", point: { x: Math.round(size.w / 2), y: Math.round(size.h / 2) }, delta }).catch((e) => agentError(e, "Scroll"));
-    return withNotes(t, { ok: true, delta, trusted: !!r?.trusted, ...pageIdentity(t) });
+    return withNotes(t, { ok: true, delta, trusted: !!r?.trusted, ...outcome(r), ...pageIdentity(t) });
   });
 }
 

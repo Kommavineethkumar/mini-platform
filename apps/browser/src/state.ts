@@ -48,7 +48,7 @@ async function pullTabs(): Promise<TabsState> {
   const local = tabs.value;
   const sTabs = (shared?.tabs ?? []).filter((t) => !t.private);
   const pTabs = (priv?.tabs ?? []).filter((t) => t.private);
-  const all = [...sTabs, ...pTabs];
+  const all = [...sTabs, ...pTabs].map((t) => ({ ...t, ...(t.muted !== undefined ? { muted: t.muted === true } : {}) }));
   const keep = local.activeId && all.some((t) => t.id === local.activeId) ? local.activeId : null;
   return { tabs: all, groups: shared?.groups ?? [], activeId: keep, rev: Math.max(shared?.rev ?? 0, priv?.rev ?? 0, local.rev) };
 }
@@ -226,7 +226,8 @@ export async function boot(opts: { wipePrivate: boolean }) {
     try { await mini.kv.delete(KV.private); } catch { /* nothing stored */ }
   }
   const shared = (await mini.kv.get<TabsState>(KV.tabs)) ?? emptyTabs();
-  const all = shared.tabs.filter((t) => !t.private);
+  const priv = opts.wipePrivate ? null : await mini.kv.get<PrivateState>(KV.private);
+  const all = [...shared.tabs.filter((t) => !t.private), ...(priv?.tabs ?? []).filter((t) => t.private)];
   const wanted = viewParams().tabId as string | undefined;
   const focus = await mini.kv.get<{ tabId?: string }>(KV.focus);
   const active = [wanted, shared.activeId, focus?.tabId].find((id) => id && all.some((t) => t.id === id)) ?? null;

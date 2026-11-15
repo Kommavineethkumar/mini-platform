@@ -1,0 +1,126 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import type { InstalledApp } from "@mini/types";
+import * as bridge from "./bridge";
+import { apps, focusedId, layout, winW, openView } from "../state/store";
+import { sidebarEntries, entries } from "../state/sidebar";
+import { sidebarCommand } from "./sidebar/commands";
+import { EntryRow } from "./sidebar/rows";
+import { runUiInvoke } from "./uiInvoke";
+import { api } from "../api/client";
+import { pressTopbarAction } from "../state/topbarActions";
+import { orderFrames } from "../state/uiFrames";
+import type { SbEntry } from "../state/sidebarModel";
+const appId = "dev.mini.browser";
+const app = { id: appId, enabled: true, manifest: { name: "Browser", entry: { ui: "ui/index.html" }, views: [{ id: "main", slots: ["pane"] }], actions: [{ id: "browser.new", handler: "ui", title: "New tab", input: {}, sideEffect: "none" }] } } as unknown as InstalledApp;
+let registrations: ReturnType<typeof bridge.registerFrame>[];
+let root: HTMLElement;
+const row: SbEntry = { appId, id: "tab", kind: "tab", title: "Example", badge: "Chromium", ownerInstance: "b", state: { active: true } };
+beforeEach(() => {
+  apps.value = [app]; winW.value = 1600;
+  layout.value = { mode: 2, items: ["a", "b"].map((id) => ({ id, appId, viewId: "main", slot: "pane" })) };
+  focusedId.value = "a";
+  registrations = ["a", "b"].map((itemId) => {
+    const r = bridge.registerFrame({ itemId, appId, hostOrigin: "http://localhost", win: { postMessage: vi.fn() } as unknown as Window, handler: vi.fn() });
+    bridge.markReady(r.ctx); return r;
+  });
+  root = document.createElement("div"); document.body.append(root);
+});
+afterEach(() => { render(null, root); root.remove(); registrations.forEach((r) => r.unregister()); vi.restoreAllMocks(); sidebarEntries.value = []; });
+describe("multiple Browser panes", () => {
+  it("activates the sidebar row in its visible owner, not the first pane", async () => {
+    const call = vi.spyOn(bridge, "callFrame").mockResolvedValue({ output: { ok: true } });
+    await sidebarCommand(row, "activate");
+    expect(focusedId.value).toBe("b");
+    expect(call).toHaveBeenCalledWith(registrations[1]!.ctx, "sidebar.activate", { id: "tab" }, 5000);
+    expect(call).toHaveBeenCalledTimes(1);
+  });
+  it("falls back for a stale or hidden owner", async () => {
+    const call = vi.spyOn(bridge, "callFrame").mockResolvedValue({ output: {} });
+    layout.value = { ...layout.value, mode: 1 };
+    await sidebarCommand(row, "activate");
+    expect(focusedId.value).toBe("a");
+    expect(call.mock.calls[0]![0].itemId).toBe("a");
+  });
+  it("preserves the badge and selects only the focused owner's active row", () => {
+    sidebarEntries.value = [row];
+    expect(entries.value[0]).toMatchObject({ badge: "Chromium", ownerInstance: "b" });
+    expect(entries.value[0]!.selected).not.toBe(true);
+    focusedId.value = "b";
+    expect(entries.value[0]!.selected).toBe(true);
+    act(() => render(h(EntryRow, { node: { entry: row, children: [] }, onMenu: vi.fn() }), root));
+    expect(root.querySelector(".sb-engine-badge")?.textContent).toBe("Chromium");
+  });
+  it("routes a TopBand action through the host and into focused pane B", async () => {
+    focusedId.value = "b";
+    const call = vi.spyOn(bridge, "callFrame").mockResolvedValue({ output: { tabId: "new" } });
+    const result = vi.spyOn(api, "uiResult").mockResolvedValue({} as never);
+    vi.spyOn(api, "invoke").mockImplementation(async () => {
+      await runUiInvoke({ type: "action.ui_invoke", at: 1, invocation: "invoke1", appId, action: "browser.new", input: {} });
+      return { status: "completed", output: {} } as never;
+    });
+    await pressTopbarAction(appId, { id: "new", title: "New tab", action: "browser.new", icon: "plus" });
+    expect(api.invoke).toHaveBeenCalledWith({ action: "browser.new", input: {} });
+    expect(call.mock.calls[0]![0].itemId).toBe("b");
+    expect(result).toHaveBeenCalledWith("invoke1", { output: { tabId: "new" } });
+  });
+  it("keeps declared handler priority and uses focused instance only to break ties", () => {
+    const a = { instance: "a", viewId: "main", slot: "pane", ready: true };
+    const b = { ...a, instance: "b" };
+    const handler = { ...a, instance: "c", viewId: "reader" };
+    expect(orderFrames([a, b], { preferredInstance: "b" })).toEqual([b, a]);
+    expect(orderFrames([a, b, handler], { preferredInstance: "b", handlerView: "reader" })).toEqual([handler, b, a]);
+  });
+  it("delivers warm parameters only to an explicitly targeted frame", () => {
+    const params = { tabId: "tab", adoptFrom: "a", moveTab: true };
+    openView({ appId, viewId: "main", instance: "b", params });
+    expect(focusedId.value).toBe("b");
+    expect(registrations[0]!.ctx.win.postMessage).not.toHaveBeenCalled();
+    expect(registrations[1]!.ctx.win.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: "command", name: "view.params", args: expect.objectContaining({ params }) }), "*");
+    expect(layout.value.items[1]!.params).toEqual(params);
+    expect(layout.value.items).toHaveLength(2);
+  });
+  it("stores parameters for a target that is still handshaking", () => {
+    registrations[1]!.ctx.ready = false;
+    openView({ appId, viewId: "main", instance: "b", params: { tabId: "pending" } });
+    expect(registrations[1]!.ctx.win.postMessage).not.toHaveBeenCalled();
+    expect(layout.value.items[1]!.params).toEqual({ tabId: "pending" });
+  });
+});
+
+
+it("routes AppFrame openView messages through to split panes, targeted params, and pop-out windows", async () => {
+  Object.assign(window, { __MINI__: { token: "shell-token", hostUrl: "http://localhost" } });
+  vi.stubGlobal("fetch", vi.fn(async () => new Response("{}")));
+  await (await import("../api/client")).bootstrap();
+  const { AppFrame } = await import("./AppFrame");
+  vi.spyOn(api, "appToken").mockResolvedValue({ token: "app-token" });
+  vi.spyOn(api, "settings").mockResolvedValue({} as never);
+  vi.spyOn(api, "started").mockResolvedValue({} as never);
+  const popup = vi.spyOn(window, "open").mockReturnValue({} as Window);
+  const original = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, "contentWindow");
+  const win = { postMessage: vi.fn() } as unknown as Window;
+  Object.defineProperty(HTMLIFrameElement.prototype, "contentWindow", { configurable: true, get: () => win });
+  registrations[0].unregister();
+  try {
+    await act(async () => { render(h(AppFrame, { item: layout.value.items[0], app }), root); });
+    const send = async (options: object) => act(async () => {
+      window.dispatchEvent(new MessageEvent("message", { source: win, origin: "null", data: { mini: 1, type: "openView", view: "main", ...options } }));
+    });
+    await send({ slot: "pane", newInstance: true, params: { tabId: "split" } });
+    expect(layout.value.items).toHaveLength(3);
+    expect(layout.value.items[2].params).toEqual({ tabId: "split" });
+    await send({ instance: "b", params: { tabId: "owned" } });
+    expect(focusedId.value).toBe("b");
+    expect(registrations[1].ctx.win.postMessage).toHaveBeenCalledWith(expect.objectContaining({ name: "view.params", args: expect.objectContaining({ tabId: "owned" }) }), "*");
+    await send({ slot: "window", params: { tabId: "window" } });
+    expect(popup).toHaveBeenCalled();
+    expect(layout.value.items).toHaveLength(3);
+  } finally {
+    vi.unstubAllGlobals();
+    render(null, root);
+    if (original) Object.defineProperty(HTMLIFrameElement.prototype, "contentWindow", original);
+  }
+});

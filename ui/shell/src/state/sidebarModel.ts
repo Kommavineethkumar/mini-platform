@@ -27,6 +27,8 @@ export interface SbEntry {
   kind: EntryKind;
   title: string;
   subtitle?: string;
+  badge?: string;
+  ownerInstance?: string;
   icon?: string;
   /** Resolved by the host for package-path icons. */
   iconUrl?: string;

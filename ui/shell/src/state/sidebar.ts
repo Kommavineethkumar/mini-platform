@@ -100,7 +100,7 @@ export const entries = computed<SbEntry[]>(() => {
     const r = redactSidebarEntry(e, sidebarRowsPrivate(app.manifest), ctx);
     if (r.level !== "hidden" && r.entry) {
       const { selected: _selected, ...row } = r.entry;
-      out.push(row.state?.active && row.appId === focusedAppId ? { ...row, selected: true } : row);
+      out.push(row.state?.active && row.appId === focusedAppId && (!row.ownerInstance || row.ownerInstance === focused.value?.id) ? { ...row, selected: true } : row);
     }
   }
   return out;

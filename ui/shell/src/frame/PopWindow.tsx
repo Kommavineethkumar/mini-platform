@@ -7,8 +7,9 @@ import { AppIcon, Icon, IconButton, MenuItem, MenuSep, Popover, formatShortcut }
 import { api } from "../api/client";
 import { CORE } from "../state/layout";
 import { pageIcon, pageTitle } from "../state/pages";
-import { closeThisWindow, desktopWindowId, moveBackToMain, popFrameId, requestWindows, setNativeTitle, windowTitleText } from "../state/popWindows";
-import { appById, hiddenFrames, titles } from "../state/store";
+import { bindWebPopSelf, closeThisWindow, desktopWindowId, moveBackToMain, popFrameId, requestWindows, setNativeTitle, windowTitleText } from "../state/popWindows";
+import { appById, hiddenFrames, popFrameHandoff, popParamsOverride, receivePopParams, titles } from "../state/store";
+import { urlPopParams } from "../state/popHandoff";
 import { AppFrame } from "./AppFrame";
 import { CorePage } from "./CorePage";
 import { Overlays } from "./Frame";
@@ -18,14 +19,19 @@ const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
 /** The `params` a pop-out was opened with (`?params=<json>`). */
 export function popParams(search = location.search): unknown {
-  try { const p = new URLSearchParams(search).get("params"); return p ? JSON.parse(p) : undefined; } catch { return undefined; }
+  return urlPopParams(search);
 }
 
 export function PopWindow({ appId, viewId }: { appId: string; viewId: string }) {
   const app = appById.value.get(appId);
   const isCore = appId === CORE;
-  const params = popParams();
-  const item = { id: popFrameId(appId, viewId, desktopWindowId()), appId, viewId, slot: "pane" as const, params };
+  const params = popParamsOverride.value ? popParamsOverride.value.params : popParams();
+  const webKey = new URLSearchParams(location.search).get("window");
+  const effectiveWebKey = desktopWindowId() ? undefined : (webKey ?? `${appId}_${viewId}`);
+  const item = { id: popFrameId(appId, viewId, desktopWindowId() ?? webKey ?? undefined), appId, viewId, slot: "pane" as const, params };
+  // Init params for each new document of the view (first load, iframe reload, reloaded shell) come from the handoff
+  // controller, not from `item.params`: it knows whether that state was already handed out (`init.view.resume`).
+  const handoff = isCore ? undefined : popFrameHandoff(item.id);
   const name = isCore ? pageTitle(viewId) : app?.manifest.name ?? appId;
   const live = titles.value[item.id]?.title;
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
@@ -36,6 +42,7 @@ export function PopWindow({ appId, viewId }: { appId: string; viewId: string }) 
   useEffect(() => { document.title = `${nativeTitle} · Mini`; setNativeTitle(nativeTitle); }, [nativeTitle]);
   // The desktop tells every shell which pop-outs exist (it decides which window answers an app's UI actions).
   useEffect(() => { requestWindows(); }, []);
+  useEffect(() => bindWebPopSelf(effectiveWebKey, appId, viewId, receivePopParams), [effectiveWebKey, appId, viewId]);
   // Ctrl/Cmd+W closes this window, like closing a view in the main one.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -69,7 +76,7 @@ export function PopWindow({ appId, viewId }: { appId: string; viewId: string }) 
         )}
       </div>
       <div class="pbody" id="main" role="main">
-        {isCore ? <CorePage pageId={viewId} params={params} /> : gone ? <div class="frame-note"><Icon name="warn" size={20} /><div>{name} is not available any more. This window will close.</div></div> : <AppFrame item={item} app={app!} slotOverride="window" />}
+        {isCore ? <CorePage pageId={viewId} params={params} /> : gone ? <div class="frame-note"><Icon name="warn" size={20} /><div>{name} is not available any more. This window will close.</div></div> : <AppFrame item={item} app={app!} slotOverride="window" handoff={handoff} />}
       </div>
       {/* An action no open frame could answer mounts a hidden instance of the handler view (uiInvoke.ts). */}
       <div aria-hidden="true" style={{ position: "fixed", width: 0, height: 0, overflow: "hidden", visibility: "hidden" }}>

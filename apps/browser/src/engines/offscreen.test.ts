@@ -3,7 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const handlers = new Map<string, (e: any) => void>();
 vi.mock("../mini", () => ({ mini: { app: { id: "dev.mini.browser" }, on: (ev: string, fn: (e: any) => void) => { handlers.set(ev, fn); return () => handlers.delete(ev); } } }));
-vi.mock("../webview", () => ({ wv: { frameAck: vi.fn(async () => ({})), input: vi.fn(async () => ({})) } }));
+vi.mock("../clipboard", () => ({ copyText: vi.fn(async () => true) }));
+vi.mock("../webview", () => ({ wv: { edit: vi.fn(async () => ({ text: "Selected text" })), frameAck: vi.fn(async () => ({})), input: vi.fn(async () => ({})) } }));
 
 const O = await import("./offscreen");
 type FrameEvent = import("./offscreen").FrameEvent;
@@ -82,14 +83,14 @@ describe("surfaces", () => {
     expect(s.scale).toBe(2);
     expect(s.viewport).toEqual({ width: 800, height: 500 }); // CSS pixels: pixels / scale
     expect(c.el.style.cursor).toBe("pointer");
-    expect(ack).toHaveBeenCalledWith("wv1", 1);
+    expect(ack).toHaveBeenCalledWith("wv1", 1, undefined);
   });
 
-  it("acknowledges and drops frames for a page that is not open here", async () => {
+  it("does not acknowledge frames owned by another pane", async () => {
     const stray = vi.fn(async () => ({}));
     expect(O.onFrame(frame(5, { id: "nope" }), { ack: stray })).toBe(false);
     await tick();
-    expect(stray).toHaveBeenCalledWith("nope", 5);
+    expect(stray).not.toHaveBeenCalled();
   });
 
   it("ignores frames with no picture or no size", () => {
@@ -246,5 +247,224 @@ describe("pointer, keyboard, IME and paste", () => {
     ta.dispatchEvent(new KeyboardEvent("keydown", { key: "a", bubbles: true }));
     await new Promise((r) => setTimeout(r, 15));
     expect(sent()).toEqual([]);
+  });
+});
+
+describe("native Chromium input regressions", () => {
+  it.each(["copy", "cut"] as const)("writes %s results to the host clipboard", async (action) => {
+    const { wv } = await import("../webview"), { copyText } = await import("../clipboard");
+    const s = O.openSurface("clipboard", "a", { ack: () => {}, input: () => {} });
+    const c = fakeCanvas(), ta = document.createElement("textarea");
+    const binding = O.bindInput(s, c.el, ta);
+    ta.dispatchEvent(new KeyboardEvent("keydown", { key: action === "copy" ? "c" : "x", code: action === "copy" ? "KeyC" : "KeyX", metaKey: true, cancelable: true }));
+    await tick();
+    expect(wv.edit).toHaveBeenCalledWith("clipboard", action);
+    expect(copyText).toHaveBeenCalledWith("Selected text");
+    binding.unbind(); O.closeSurface("clipboard");
+  });
+  it("releases a drag when the mouse leaves the canvas or the window blurs", async () => {
+    const input = vi.fn(async (_id: string, _events: unknown[]) => {});
+    const s = O.openSurface("drag", "a", { ack: () => {}, input });
+    const c = fakeCanvas(), ta = document.createElement("textarea");
+    const binding = O.bindInput(s, c.el, ta);
+    c.el.dispatchEvent(new MouseEvent("mousedown", { button: 0, buttons: 1 }));
+    window.dispatchEvent(new MouseEvent("mouseup", { button: 0, buttons: 0, clientX: 2000 }));
+    await tick();
+    c.el.dispatchEvent(new MouseEvent("mousedown", { button: 0, buttons: 1 }));
+    window.dispatchEvent(new Event("blur")); await tick(); await tick();
+    expect(input.mock.calls.flatMap(([, events]) => events).filter((e: any) => e.action === "up")).toHaveLength(2);
+    binding.unbind(); O.closeSurface("drag");
+  });
+  it("does not forward user input while the agent controls the tab", async () => {
+    const input = vi.fn(), s = O.openSurface("agent", "a", { ack: () => {}, input });
+    const c = fakeCanvas(), ta = document.createElement("textarea");
+    const binding = O.bindInput(s, c.el, ta, false);
+    c.el.dispatchEvent(new MouseEvent("mousedown", { button: 0, buttons: 1 }));
+    c.el.dispatchEvent(new WheelEvent("wheel", { deltaY: 20, cancelable: true }));
+    ta.dispatchEvent(new KeyboardEvent("keydown", { key: "a", code: "KeyA" }));
+    const paste = new Event("paste") as any; paste.clipboardData = { getData: () => "text" }; ta.dispatchEvent(paste);
+    await tick(); expect(input).not.toHaveBeenCalled();
+    binding.unbind(); O.closeSurface("agent");
+  });
+  it("passes frame generation to acknowledgements and never stretches the bitmap", async () => {
+    const ack = vi.fn(), s = O.openSurface("generation", "a", { ack, input: () => {}, decode: async () => ({ close() {} }) });
+    const c = fakeCanvas(); O.attachCanvas(s.wvId, c.el);
+    O.onFrame(frame(9, { id: s.wvId, mime: "image/png", generation: 4 })); await tick();
+    expect(ack).toHaveBeenCalledWith(s.wvId, 9, 4);
+    expect(c.el.style.width).toBe("800px"); expect(c.el.style.height).toBe("500px");
+    O.closeSurface(s.wvId);
+  });
+  it("never acknowledges a decode that finishes after the pane detached", async () => {
+    let finish!: (image: any) => void;
+    const ack = vi.fn(), close = vi.fn();
+    O.openSurface("detached", "a", { ack, input: () => {}, decode: () => new Promise((r) => { finish = r; }) });
+    O.onFrame(frame(1, { id: "detached" })); O.closeSurface("detached");
+    finish({ close }); await tick();
+    expect(ack).not.toHaveBeenCalled(); expect(close).toHaveBeenCalled();
+  });
+  it.each(["image/png", "image/jpeg"])("decodes %s frames", async (mime) => {
+    const bitmap = vi.fn(async (blob: Blob) => ({ type: blob.type }));
+    vi.stubGlobal("createImageBitmap", bitmap);
+    expect(await O.decodeFrame(frame(1, { mime }))).toEqual({ type: mime });
+    vi.unstubAllGlobals();
+  });
+});
+
+function touchEv(type: string, touches: Array<{ identifier?: number; clientX: number; clientY: number }>, changedTouches = touches) {
+  const e = new Event(type, { bubbles: true, cancelable: true }) as any;
+  e.touches = touches;
+  e.changedTouches = changedTouches;
+  return e as Event;
+}
+
+describe("mobile touch gestures and soft keyboards", () => {
+  const ack = vi.fn(async () => ({}));
+  const input = vi.fn(async (_id: string, _events: unknown[]) => ({}));
+  const decode = vi.fn(async () => ({ close: vi.fn() }));
+  let c: ReturnType<typeof fakeCanvas>;
+  let ta: HTMLTextAreaElement;
+  let off: () => void;
+  const sent = () => input.mock.calls.flatMap((call) => call[1] as any[]);
+
+  beforeEach(async () => {
+    input.mockClear();
+    O.closeSurface("wv1");
+    const s = O.openSurface("wv1", "tab1", { ack, input, decode });
+    c = fakeCanvas();
+    ta = document.createElement("textarea");
+    document.body.append(ta);
+    O.attachCanvas("wv1", c.el);
+    O.onFrame(frame(1)); // 800x500 CSS viewport at left=100, top=50
+    await tick();
+    off = O.bindInput(s, c.el, ta).unbind;
+  });
+
+  it("turns a single-finger tap into move+down+up, focuses the textarea, supports double-tap, and suppresses synthesized mouse events", async () => {
+    c.el.dispatchEvent(touchEv("touchstart", [{ clientX: 300, clientY: 150 }]));
+    c.el.dispatchEvent(touchEv("touchend", [], [{ clientX: 300, clientY: 150 }]));
+    // Compatibility mouse events a mobile browser might synthesize right after touch
+    c.el.dispatchEvent(new MouseEvent("mousedown", { clientX: 300, clientY: 150, button: 0, buttons: 1, bubbles: true }));
+    c.el.dispatchEvent(new MouseEvent("mouseup", { clientX: 300, clientY: 150, button: 0, buttons: 0, bubbles: true }));
+    await tick(); await tick();
+    expect(sent().map((e) => [e.type, e.action, e.x, e.y, e.clickCount])).toEqual([
+      ["mouse", "move", 200, 100, 0],
+      ["mouse", "down", 200, 100, 1],
+      ["mouse", "up", 200, 100, 1],
+    ]);
+    expect(document.activeElement).toBe(ta);
+    expect(ta.style.left).toBe("200px");
+    expect(ta.style.top).toBe("100px");
+
+    // Immediate second tap at the same spot sends clickCount: 2
+    input.mockClear();
+    c.el.dispatchEvent(touchEv("touchstart", [{ clientX: 302, clientY: 151 }]));
+    c.el.dispatchEvent(touchEv("touchend", [], [{ clientX: 302, clientY: 151 }]));
+    await tick(); await tick();
+    expect(sent().filter((e) => e.action === "down")[0]?.clickCount).toBe(2);
+    off(); ta.remove();
+  });
+
+  it("translates single-finger drag into wheel scroll with inertial momentum, and catching the coast stops it without clicking", async () => {
+    vi.useFakeTimers();
+    try {
+      let now = 1000;
+      vi.spyOn(performance, "now").mockImplementation(() => now);
+      c.el.dispatchEvent(touchEv("touchstart", [{ clientX: 300, clientY: 300 }]));
+      now += 16;
+      c.el.dispatchEvent(touchEv("touchmove", [{ clientX: 300, clientY: 260 }])); // drag finger up 40px -> scroll down +40px
+      now += 16;
+      c.el.dispatchEvent(touchEv("touchmove", [{ clientX: 300, clientY: 200 }])); // drag finger up 60px -> scroll down +60px (vy = +3.75 px/ms)
+      await vi.advanceTimersByTimeAsync(10);
+      const dragTotal = sent().reduce((acc, e) => acc + (e.type === "wheel" ? e.deltaY : 0), 0);
+      expect(dragTotal).toBe(100);
+      expect(sent().every((e) => e.type === "wheel" && e.x === 200 && e.y === 250)).toBe(true);
+
+      input.mockClear();
+      now += 8;
+      c.el.dispatchEvent(touchEv("touchend", [], [{ clientX: 300, clientY: 200 }]));
+      await vi.advanceTimersByTimeAsync(64);
+      const coastEvents = sent().filter((e) => e.type === "wheel");
+      expect(coastEvents.length).toBeGreaterThan(0);
+      expect(coastEvents[0]!.deltaY).toBeGreaterThan(0);
+
+      // Touching while coasting stops momentum and releasing immediately does NOT fire a tap click
+      input.mockClear();
+      c.el.dispatchEvent(touchEv("touchstart", [{ clientX: 300, clientY: 200 }]));
+      c.el.dispatchEvent(touchEv("touchend", [], [{ clientX: 300, clientY: 200 }]));
+      await vi.advanceTimersByTimeAsync(64);
+      expect(sent()).toEqual([]);
+    } finally {
+      off(); ta.remove();
+      vi.restoreAllMocks();
+      vi.useRealTimers();
+    }
+  });
+
+  it("dispatches contextmenu on a 500ms stationary touch hold and cancels it when panning", async () => {
+    vi.useFakeTimers();
+    try {
+      const menus: Array<{ x: number; y: number }> = [];
+      c.el.addEventListener("contextmenu", (e) => menus.push({ x: (e as MouseEvent).clientX, y: (e as MouseEvent).clientY }));
+
+      // Stationary hold -> opens contextmenu and suppresses tap on touchend
+      c.el.dispatchEvent(touchEv("touchstart", [{ clientX: 250, clientY: 180 }]));
+      await vi.advanceTimersByTimeAsync(510);
+      expect(menus).toEqual([{ x: 250, y: 180 }]);
+      c.el.dispatchEvent(touchEv("touchend", [], [{ clientX: 250, clientY: 180 }]));
+      await vi.advanceTimersByTimeAsync(20);
+      expect(sent()).toEqual([]);
+
+      // Panning before 500ms cancels long-press
+      menus.length = 0;
+      c.el.dispatchEvent(touchEv("touchstart", [{ clientX: 250, clientY: 180 }]));
+      await vi.advanceTimersByTimeAsync(200);
+      c.el.dispatchEvent(touchEv("touchmove", [{ clientX: 250, clientY: 140 }]));
+      await vi.advanceTimersByTimeAsync(400);
+      expect(menus).toEqual([]);
+      c.el.dispatchEvent(touchEv("touchend", [], [{ clientX: 250, clientY: 140 }]));
+    } finally {
+      off(); ta.remove();
+      vi.useRealTimers();
+    }
+  });
+
+  it("forwards mobile soft-keyboard beforeinput/input (keyCode 229) for text, Return, and Backspace without duplicating", async () => {
+    const softBefore = (inputType: string, data: string | null = null) => {
+      const e = new Event("beforeinput", { bubbles: true, cancelable: true }) as any;
+      e.inputType = inputType; e.data = data; e.isComposing = false;
+      ta.dispatchEvent(e);
+      return e;
+    };
+    const softInput = (inputType: string, data: string | null = null) => {
+      const e = new Event("input", { bubbles: true }) as any;
+      e.inputType = inputType; e.data = data; e.isComposing = false;
+      ta.dispatchEvent(e);
+    };
+
+    // Android/iOS soft key: keydown 229 -> beforeinput insertText -> input insertText (must send once!)
+    ta.dispatchEvent(new KeyboardEvent("keydown", { key: "Unidentified", keyCode: 229, bubbles: true, cancelable: true }));
+    const bi = softBefore("insertText", "hi");
+    ta.value = "hi";
+    softInput("insertText", "hi");
+    expect(bi.defaultPrevented).toBe(true);
+    expect(ta.value).toBe("");
+
+    // Return & Backspace via beforeinput
+    softBefore("insertLineBreak");
+    softBefore("deleteContentBackward");
+
+    // Fallback when a mobile WebView skips beforeinput and only fires input
+    softInput("insertText", "!");
+    await new Promise((r) => setTimeout(r, 20));
+
+    expect(sent()).toEqual([
+      { type: "text", text: "hi" },
+      expect.objectContaining({ type: "key", action: "down", key: "Enter", keyCode: 13, text: "\r" }),
+      expect.objectContaining({ type: "key", action: "up", key: "Enter", keyCode: 13 }),
+      expect.objectContaining({ type: "key", action: "down", key: "Backspace", keyCode: 8 }),
+      expect.objectContaining({ type: "key", action: "up", key: "Backspace", keyCode: 8 }),
+      { type: "text", text: "!" },
+    ]);
+    off(); ta.remove();
   });
 });

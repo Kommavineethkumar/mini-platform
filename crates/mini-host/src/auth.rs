@@ -20,6 +20,15 @@ pub struct Caller {
     /// Restrictions inherited from a remote session, including by derived app credentials.
     pub read_only: bool,
     pub relay_session: Option<String>,
+    /// App tokens minted for one view (`POST /apps/{id}/token {instance}`): that view instance. It is the only identity
+    /// `host.webview` accepts for view-scoped ops (api.rs `webview_caller_view`); request headers and bodies cannot
+    /// replace it.
+    pub instance: Option<String>,
+}
+
+/// A view instance id as tokens carry it and requests name it: 1 to 128 printable characters.
+pub(crate) fn valid_instance(v: &str) -> bool {
+    !v.is_empty() && v.len() <= 128 && !v.chars().any(char::is_control)
 }
 
 impl Caller {
@@ -121,7 +130,12 @@ pub fn resolve(state: &S, token: &str) -> Result<Caller, ApiError> {
     let surface = row.meta.get("surface").and_then(|v| v.as_str()).map(String::from);
     let read_only = restricted(&row);
     let relay_session = row.meta.get("relaySession").and_then(|v| v.as_str()).map(String::from);
-    Ok(Caller { actor, kind: row.kind, app_id: row.app_id, token_hash: hash, surface, read_only, relay_session })
+    // Only app tokens are minted for a view; a claim that is not a valid instance (an older token minted before the
+    // claim was validated) binds nothing, so view-scoped ops refuse it instead of running under a mangled identity.
+    let instance = (row.kind == TokenKind::App)
+        .then(|| row.meta.get("instance").and_then(|v| v.as_str()).filter(|v| valid_instance(v)).map(String::from))
+        .flatten();
+    Ok(Caller { actor, kind: row.kind, app_id: row.app_id, token_hash: hash, surface, read_only, relay_session, instance })
 }
 
 fn restricted(row: &mini_store::TokenRow) -> bool {

@@ -192,3 +192,8 @@ describe("persistence", () => {
     expect(prune(l, () => true)).toBe(l);
   });
 });
+
+it("keeps narrow explicit splits non-negative while resizing", () => {
+  expect(resizePair([100, 100], 0, 400)).toEqual([100, 100]);
+  expect(resizePair([0, 0], 0, 100)).toEqual([0, 0]);
+});

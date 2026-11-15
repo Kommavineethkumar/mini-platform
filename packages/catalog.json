@@ -2,8 +2,8 @@
   {
     "packageId": "dev.mini.agent",
     "version": "1.5.0",
-    "sha256": "98c3c185006ea6e7e02b0c306dade17546dcf85ad78d7985ea95417f75c74c2e",
-    "size": 429612,
+    "sha256": "24d728c6806b677b9b70d8a3854d870471da2b8c1cea038f913cff1e34556270",
+    "size": 465036,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
@@ -940,7 +940,7 @@
         {
           "id": "agent.bot.deadletter.v1",
           "title": "Bot dead letters",
-          "description": "Lists bot runs that failed for good (or were held over a bot's run limit), retries one on its bot, or discards it.",
+          "description": "Lists bot runs that failed for good (or were held over a bot's run limit), retries one on its bot (once, even when asked twice at once), discards it, or reconciles a retry left stuck; lists and recovers a bot's orphaned trigger idempotency keys.",
           "input": {
             "type": "object",
             "properties": {
@@ -948,14 +948,44 @@
                 "type": "string",
                 "enum": [
                   "list",
+                  "get",
                   "retry",
-                  "discard"
+                  "discard",
+                  "reconcile",
+                  "keys",
+                  "recover_key",
+                  "import_legacy"
                 ],
                 "default": "list"
               },
+              "oldWritersStopped": {
+                "type": "boolean",
+                "description": "For import_legacy: the caller's word that no older version of the agent writes dead letters any more. Without it nothing is imported."
+              },
               "id": {
                 "type": "string",
-                "description": "For retry and discard: the entry."
+                "description": "For get, retry, discard and reconcile: the entry, looked up directly by id."
+              },
+              "decision": {
+                "type": "string",
+                "enum": [
+                  "resolved",
+                  "pending",
+                  "discarded"
+                ],
+                "description": "For reconcile of a retry whose outcome is unknown: resolved (it did the work), pending (retry it) or discarded."
+              },
+              "key": {
+                "type": "string",
+                "description": "For recover_key: the idempotency key (with conversationId)."
+              },
+              "keyDecision": {
+                "type": "string",
+                "enum": [
+                  "ran",
+                  "rerun"
+                ],
+                "description": "For recover_key of a key whose run's outcome is unknown: ran keeps it as fired; rerun gives it back."
               },
               "conversationId": {
                 "type": "string",
@@ -1026,6 +1056,38 @@
                     },
                     "lastRunId": {
                       "type": "string"
+                    },
+                    "retryAttempt": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "at": {
+                          "type": "number"
+                        },
+                        "runId": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "outcomeUnknown": {
+                      "type": "object",
+                      "properties": {
+                        "at": {
+                          "type": "number"
+                        },
+                        "runId": {
+                          "type": "string"
+                        },
+                        "error": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "legacy": {
+                      "type": "boolean",
+                      "description": "Kept by an older version and not imported yet: read only until import_legacy."
                     }
                   },
                   "required": [
@@ -1053,8 +1115,109 @@
                   "error"
                 ]
               },
+              "needsDecision": {
+                "type": "string"
+              },
+              "keys": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "key": {
+                      "type": "string"
+                    },
+                    "at": {
+                      "type": "number"
+                    },
+                    "fireId": {
+                      "type": "string"
+                    },
+                    "source": {
+                      "type": "string"
+                    },
+                    "triggerId": {
+                      "type": "string"
+                    },
+                    "runId": {
+                      "type": "string"
+                    },
+                    "unknownSince": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "at"
+                  ]
+                }
+              },
+              "keyRecovery": {
+                "type": "object",
+                "properties": {
+                  "status": {
+                    "type": "string"
+                  },
+                  "reason": {
+                    "type": "string"
+                  },
+                  "runId": {
+                    "type": "string"
+                  },
+                  "decision": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "status"
+                ]
+              },
               "discarded": {
                 "type": "boolean"
+              },
+              "legacyImport": {
+                "type": "object",
+                "properties": {
+                  "imported": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "skipped": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "reason": {
+                          "type": "string",
+                          "enum": [
+                            "present",
+                            "fenced",
+                            "bot_deleted"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "reason"
+                      ]
+                    }
+                  },
+                  "remaining": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "imported",
+                  "skipped",
+                  "remaining"
+                ]
               }
             },
             "required": [
@@ -3139,8 +3302,8 @@
   {
     "packageId": "dev.mini.browser",
     "version": "1.5.0",
-    "sha256": "4c5ed1df29001dd27084b76db9b940ff4aab619d0ea58d817bcbbc3c0aae24af",
-    "size": 134932,
+    "sha256": "1f9764cb52488c2ad4bbab18e1493c4deb13e30e21a57ec25a7e7116c55830b4",
+    "size": 158144,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
@@ -3163,12 +3326,43 @@
           "title": "Browser",
           "slots": [
             "full-page",
-            "pane"
+            "pane",
+            "dock",
+            "sidebar-panel"
           ],
           "default": "pane"
         }
       ],
       "actions": [
+        {
+          "id": "browser.open.v1",
+          "title": "Open in Browser",
+          "description": "Open a web URL in a normal personal Browser tab.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "opened": {
+                "type": "boolean"
+              },
+              "tabId": {
+                "type": "string"
+              }
+            }
+          },
+          "sideEffect": "local",
+          "handler": "ui"
+        },
         {
           "id": "browser.navigate.v1",
           "title": "Open a page",
@@ -3388,6 +3582,22 @@
               "trusted": {
                 "type": "boolean",
                 "description": "True when the click was real operating-system input rather than a script."
+              },
+              "settled": {
+                "type": "boolean",
+                "description": "False when the page opened a dialog before the action finished: it was started but may or may not have taken effect. Never treat it as done and never retry it before answering the dialog and checking with browser.snapshot.v1."
+              },
+              "outcome": {
+                "type": "string",
+                "enum": [
+                  "done",
+                  "unknown"
+                ],
+                "description": "\"done\" when the action finished; \"unknown\" when settled is false."
+              },
+              "pending": {
+                "type": "string",
+                "description": "Only when the outcome is unknown: what to do next."
               },
               "remapped": {
                 "type": "object",
@@ -3675,6 +3885,22 @@
               "trusted": {
                 "type": "boolean"
               },
+              "settled": {
+                "type": "boolean",
+                "description": "False when the page opened a dialog before the action finished: it was started but may or may not have taken effect. Never treat it as done and never retry it before answering the dialog and checking with browser.snapshot.v1."
+              },
+              "outcome": {
+                "type": "string",
+                "enum": [
+                  "done",
+                  "unknown"
+                ],
+                "description": "\"done\" when the action finished; \"unknown\" when settled is false."
+              },
+              "pending": {
+                "type": "string",
+                "description": "Only when the outcome is unknown: what to do next."
+              },
               "remapped": {
                 "type": "object"
               },
@@ -3753,6 +3979,22 @@
               },
               "trusted": {
                 "type": "boolean"
+              },
+              "settled": {
+                "type": "boolean",
+                "description": "False when the page opened a dialog before the action finished: it was started but may or may not have taken effect. Never treat it as done and never retry it before answering the dialog and checking with browser.snapshot.v1."
+              },
+              "outcome": {
+                "type": "string",
+                "enum": [
+                  "done",
+                  "unknown"
+                ],
+                "description": "\"done\" when the action finished; \"unknown\" when settled is false."
+              },
+              "pending": {
+                "type": "string",
+                "description": "Only when the outcome is unknown: what to do next."
               },
               "notes": {
                 "type": "array",
@@ -3835,6 +4077,22 @@
               "trusted": {
                 "type": "boolean"
               },
+              "settled": {
+                "type": "boolean",
+                "description": "False when the page opened a dialog before the action finished: it was started but may or may not have taken effect. Never treat it as done and never retry it before answering the dialog and checking with browser.snapshot.v1."
+              },
+              "outcome": {
+                "type": "string",
+                "enum": [
+                  "done",
+                  "unknown"
+                ],
+                "description": "\"done\" when the action finished; \"unknown\" when settled is false."
+              },
+              "pending": {
+                "type": "string",
+                "description": "Only when the outcome is unknown: what to do next."
+              },
               "remapped": {
                 "type": "object"
               },
@@ -3895,6 +4153,22 @@
               },
               "trusted": {
                 "type": "boolean"
+              },
+              "settled": {
+                "type": "boolean",
+                "description": "False when the page opened a dialog before the action finished: it was started but may or may not have taken effect. Never treat it as done and never retry it before answering the dialog and checking with browser.snapshot.v1."
+              },
+              "outcome": {
+                "type": "string",
+                "enum": [
+                  "done",
+                  "unknown"
+                ],
+                "description": "\"done\" when the action finished; \"unknown\" when settled is false."
+              },
+              "pending": {
+                "type": "string",
+                "description": "Only when the outcome is unknown: what to do next."
               },
               "remapped": {
                 "type": "object"
@@ -3977,6 +4251,22 @@
               },
               "trusted": {
                 "type": "boolean"
+              },
+              "settled": {
+                "type": "boolean",
+                "description": "False when the page opened a dialog before the action finished: it was started but may or may not have taken effect. Never treat it as done and never retry it before answering the dialog and checking with browser.snapshot.v1."
+              },
+              "outcome": {
+                "type": "string",
+                "enum": [
+                  "done",
+                  "unknown"
+                ],
+                "description": "\"done\" when the action finished; \"unknown\" when settled is false."
+              },
+              "pending": {
+                "type": "string",
+                "description": "Only when the outcome is unknown: what to do next."
               },
               "notes": {
                 "type": "array",
@@ -4745,6 +5035,10 @@
       ],
       "capabilities": [
         {
+          "id": "actions.invoke",
+          "reason": "Read selected page text aloud with Voice when you ask."
+        },
+        {
           "id": "host.webview",
           "reason": "Show web pages in tabs"
         },
@@ -4834,8 +5128,8 @@
   {
     "packageId": "dev.mini.builder",
     "version": "1.0.0",
-    "sha256": "c141b14ea69a37197955b458f170bcf800bd1104aada60da62e70e84a0874699",
-    "size": 112103,
+    "sha256": "36916244fdfee1b208ed0ab14db6999afb4173e9875d91835efc3a1cca29c7bf",
+    "size": 113832,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
@@ -4890,8 +5184,8 @@
   {
     "packageId": "dev.mini.capital",
     "version": "0.1.0",
-    "sha256": "611c4337128f137e60ff058da4aa134b1f24ffc42376e1e94aaf8a6b37071083",
-    "size": 48814,
+    "sha256": "18aa2f2957f842534f28078bbc1cc759022e43cbbaeda61984be1a414fda75ef",
+    "size": 50351,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.capital",
@@ -5605,8 +5899,8 @@
   {
     "packageId": "dev.mini.checkin",
     "version": "0.1.0",
-    "sha256": "dc9c5fdc3c5baa4d9db1b113de7da4fd118b7256fe3a5a1d9b45949525f1036a",
-    "size": 52200,
+    "sha256": "96c93832b50fe8629e0b5f0449923cc6900e3d83630d367adfcfd69265150cb1",
+    "size": 53750,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.checkin",
@@ -5766,8 +6060,8 @@
   {
     "packageId": "dev.mini.dashboard",
     "version": "1.2.0",
-    "sha256": "613b89cdc615472e0df54725a58bec05c94ecddf57c744cbcd3fedbaf796c514",
-    "size": 107894,
+    "sha256": "da722bb893725256894646530731b5a49e63b0edc494ae08f3c7d48bfb096da3",
+    "size": 109515,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
@@ -6090,8 +6384,8 @@
   {
     "packageId": "dev.mini.editor",
     "version": "1.0.0",
-    "sha256": "53ad9431dea52452e2daf2542d840ec045c032847a2fa5b152fe6da498e6b467",
-    "size": 316354,
+    "sha256": "d307688c7b0a00d70d02cbc3319376b3535477ae0f30269c94fe8469a26f8942",
+    "size": 318873,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
@@ -6248,6 +6542,11 @@
       ],
       "intents": [
         {
+          "intent": "share.text",
+          "title": "Edit as a draft",
+          "view": "main"
+        },
+        {
           "intent": "open.url",
           "title": "Open in Editor",
           "view": "main",
@@ -6280,8 +6579,8 @@
   {
     "packageId": "dev.mini.engine.chromium",
     "version": "0.2.0",
-    "sha256": "f165ef957a2bd9d287ac4c654b378ccf4ca1e96b73fa936b652434a210203b02",
-    "size": 44366,
+    "sha256": "696575acf8c9ab22f0b1b5fa314fce038894dcf20b430efbeeaba441eb3a086f",
+    "size": 47661,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.engine.chromium",
@@ -6357,7 +6656,12 @@
           ]
         }
       },
-      "capabilities": [],
+      "capabilities": [
+        {
+          "id": "shell.views",
+          "reason": "Open Browser when you choose to use the Chromium runtime"
+        }
+      ],
       "roles": [
         "desktop",
         "server"
@@ -6368,8 +6672,8 @@
   {
     "packageId": "dev.mini.files",
     "version": "1.0.0",
-    "sha256": "6675730ca2daca050d107957db63613ce9c905b0a95b573ae40bb4c96ddbbb8e",
-    "size": 60035,
+    "sha256": "6e6f9f1ebd2bf5ae2b88eb02bfc323d9fa1568eca61436a85ee23608cc25e8a7",
+    "size": 61534,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
@@ -6838,8 +7142,8 @@
   {
     "packageId": "dev.mini.focus",
     "version": "0.1.0",
-    "sha256": "0fa9b4e84ee2d554a0845ea3dbbb9cbbcbe1600e6c420cd85693a6c41b30ddbc",
-    "size": 48642,
+    "sha256": "22266a00d94b1dcfc7adf80a40a923fd0ba1a88688251cbb0ad2e05a0c1900cb",
+    "size": 50173,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.focus",
@@ -7225,8 +7529,8 @@
   {
     "packageId": "dev.mini.island",
     "version": "1.0.0",
-    "sha256": "678d639a15207ffd083c6b0d1deea046bab765029ae53ef528c822c5720b9f98",
-    "size": 59367,
+    "sha256": "7a25afde1b09de9fff93b18ac90361aa858ac853c871bbe10a85f5636e51e7c4",
+    "size": 60883,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.island",
@@ -7310,8 +7614,8 @@
   {
     "packageId": "dev.mini.notes",
     "version": "1.3.0",
-    "sha256": "e21440fd2878033c50248fbf55b7f32f458365e6320eb11e83ecc8ddc1777f79",
-    "size": 91979,
+    "sha256": "2bb40e7513d0b4f0f28518997ef9511b56e1869b7866cb1a7f29d0ddd608e3a9",
+    "size": 93519,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
@@ -7977,8 +8281,8 @@
   {
     "packageId": "dev.mini.portal",
     "version": "0.1.0",
-    "sha256": "086d08307b480df73cb1e97adab7b0115da6ffa52942d9beb96e43bd988b55bd",
-    "size": 136829,
+    "sha256": "2980a7c86ab8c175e1e982c73a9fa1caa270b06ff7e5426519ab637c1c77b95f",
+    "size": 138464,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
@@ -8066,8 +8370,8 @@
   {
     "packageId": "dev.mini.reader",
     "version": "1.0.0",
-    "sha256": "97f35ecb8eef64deb3cde0b13893273be5b94a8327591d165b47529d922030b9",
-    "size": 584386,
+    "sha256": "3f8e83606241a38b4054fe8a6c4827a6babc9c78c681d1f47f37be1b64349c19",
+    "size": 585999,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
@@ -8577,8 +8881,8 @@
   {
     "packageId": "dev.mini.recipes",
     "version": "1.3.1",
-    "sha256": "457357cf575ed7b9875bf3add2b6fdb45bbc948b541f035e826888e455be53eb",
-    "size": 89973,
+    "sha256": "2140656ab40fc6e9a5aa32f0b71cf9e358bdc214cb837e223895467a2e043c7d",
+    "size": 91638,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
@@ -9332,8 +9636,8 @@
   {
     "packageId": "dev.mini.sysmon",
     "version": "1.1.1",
-    "sha256": "7983ea9a057c06f99a07b2c2185d0020ca01e29a7e8f3d7c0eb8d3560b91b477",
-    "size": 97436,
+    "sha256": "ce94be2db002389379bce7b2dd4a7243bd6e58de666776e873dbbd74576e40c3",
+    "size": 99017,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sysmon",
@@ -9695,8 +9999,8 @@
   {
     "packageId": "dev.mini.teamboard",
     "version": "1.0.0",
-    "sha256": "d78d7e0fa224e700232054e6ac85843a7b3adfa22d84d2b3b88ee48c17c5a02a",
-    "size": 110278,
+    "sha256": "dc029e1c946b8e83d0c6a5c7ea7a8b99130cf4a3825b31214b42dea4bc571023",
+    "size": 111788,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
@@ -10314,8 +10618,8 @@
   {
     "packageId": "dev.mini.terminal",
     "version": "1.3.0",
-    "sha256": "a4f1ce5e973ec84b127133228c1ccc3e6aca62b15c1f68efcea8d0d3994cbc0f",
-    "size": 214611,
+    "sha256": "4e2b37bcd737312971761b37f9e30504b0a218f1d7e83933d1b59ebe64e44bda",
+    "size": 216228,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
@@ -10815,8 +11119,8 @@
   {
     "packageId": "dev.mini.vault",
     "version": "1.0.0",
-    "sha256": "369074a4f00c4d81a9df2c65c0909b26a574b8b660efa807f6133beb4ef638f0",
-    "size": 50215,
+    "sha256": "26ab6d64b9810b5433e5d8571dce5349d94fac798bf672b4b1ba190ed18816fb",
+    "size": 51758,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.vault",
@@ -10860,8 +11164,8 @@
   {
     "packageId": "dev.mini.voice",
     "version": "2.0.0",
-    "sha256": "7d5f739fcc734d44b309bbf8f67b2342f140370dfd3944d7f96148d0b371a8d1",
-    "size": 65309,
+    "sha256": "25ee7add4f8de7801e469abd8b0788bb5167ed50af2838191317fc1d24824907",
+    "size": 66858,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.voice",

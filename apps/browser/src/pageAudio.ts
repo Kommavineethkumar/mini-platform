@@ -1,0 +1,292 @@
+import { signal } from "@preact/signals";
+import { audibleScript } from "./core/scripts";
+import type { Tab } from "./core/types";
+import { quietToast } from "./live";
+import type { PageInfo } from "./pages";
+import { wv, type MuteResult } from "./webview";
+
+export const audible = signal<ReadonlySet<string>>(new Set());
+/** Native events (including WebAudio) take precedence over the legacy media-element probe. */
+export const authoritativeAudio = new Set<string>();
+
+/**
+ * Where a tab's last mute request stands, by tab id, when it is not settled: `pending` while the host has not confirmed
+ * it (in flight, or answered `pending` and awaiting `muteState`); `failed` when it refused, with a way to try again.
+ * A confirmed request leaves no entry, so the tab strip shows the persisted `tab.muted` as is.
+ */
+export interface MuteStatus { muted: boolean; state: "pending" | "failed"; error?: string }
+export const muteStatus = signal<Readonly<Record<string, MuteStatus>>>({});
+
+/**
+ * How long a `pending` answer may wait for its `muteState` before the tab says the mute was not confirmed (with a way to
+ * try again). The host may still report later (it waits up to 31 min per document); a late `confirmed` then settles it.
+ */
+export const MUTE_CONFIRM_TIMEOUT = 15_000;
+/** No trailing period: the tab strip quotes it inside its own sentence. */
+export const UNCONFIRMED = "The page hasn't confirmed it";
+
+/**
+ * The latest mute request per page (webview id). An answer or event for an older request is ignored.
+ *
+ * Each request carries a `requestId`, which a current host echoes in its answer and its `muteState` event: an event
+ * settles the request whose id it names, and no other. An older host's event carries no id (`{muted, state, error?}`),
+ * so it is matched by its `muted` value and by order: once a request is answered, the host has superseded every
+ * earlier one and drops their events. Before that, an event with the same value may be the outcome of the earlier
+ * request this one replaced (a retry, or a toggle back and forth); `ambiguous` marks that window, and such an event is
+ * not taken as this request's outcome.
+ */
+interface MuteOp {
+  seq: number; tabId: string; muted: boolean;
+  requestId: string;
+  /** The tab's `muteAsk` this request answers (a retry asked from any view bumps it; see `syncPageAudio`). */
+  ask: number;
+  /** The host answered `pending`: the outcome comes with `muteState`. */
+  awaitingEvent: boolean;
+  /** A same-value request it replaced may still report (without an id) before this one is answered. */
+  ambiguous: boolean;
+  /** Not yet answered by the host. */
+  inFlight: boolean;
+  early?: MuteStateEvent;
+  timer?: ReturnType<typeof setTimeout>;
+}
+interface MuteStateEvent { muted?: boolean; state?: string; error?: string; requestId?: string }
+const ops = new Map<string, MuteOp>();
+let opSeq = 0;
+/** Request ids are unique per Browser view load: the host echoes them, it does not interpret them. */
+const REQUEST_PREFIX = `m${Math.random().toString(36).slice(2, 8)}`;
+
+/**
+ * Mute status is kept per page (webview id), and a tab shows the status of the page that asked for it last. A tab's
+ * page can be replaced (a move, an engine switch, a reload into a new view) while the old one's request is unsettled
+ * or failed: the replacement's request takes over what the tab shows, the old page's late outcome is still recorded
+ * (for the old page) without overwriting it, and when the replacement goes away (a deferred engine switch rolled back)
+ * the tab shows the old page's own status again, a failure included, instead of nothing.
+ */
+const pageStatus = new Map<string, { tabId: string; status?: MuteStatus }>();
+/** Per tab: the live pages that asked for it, the latest last. */
+const tabPages = new Map<string, string[]>();
+
+/** Show `tabId` the status of the latest page that asked for it (none: settled as far as the Browser knows). */
+function showStatus(tabId: string) {
+  const page = tabPages.get(tabId)?.at(-1);
+  const status = page === undefined ? undefined : pageStatus.get(page)?.status;
+  const cur = muteStatus.value[tabId];
+  if (!status && !cur) return;
+  if (status && cur && cur.state === status.state && cur.muted === status.muted && cur.error === status.error) return;
+  const next = { ...muteStatus.value };
+  if (status) next[tabId] = status; else delete next[tabId];
+  muteStatus.value = next;
+}
+function dropTabPage(tabId: string, page: string) {
+  const left = (tabPages.get(tabId) ?? []).filter((p) => p !== page);
+  if (left.length) tabPages.set(tabId, left); else tabPages.delete(tabId);
+}
+
+/**
+ * Record `page`'s status for its request about `tabId`. A new request (`takeOver`) makes `page` the one the tab shows;
+ * an outcome for a page that made no request for the tab (it went away meanwhile) is dropped.
+ */
+function setStatus(page: string, tabId: string, status: MuteStatus | undefined, takeOver = false) {
+  const had = pageStatus.get(page);
+  if (!takeOver && had?.tabId !== tabId) return;
+  if (had && had.tabId !== tabId) { dropTabPage(had.tabId, page); showStatus(had.tabId); }
+  pageStatus.set(page, { tabId, status });
+  if (takeOver) { dropTabPage(tabId, page); tabPages.set(tabId, [...(tabPages.get(tabId) ?? []), page]); }
+  showStatus(tabId);
+}
+function dropAudible(tabId: string) {
+  if (!audible.value.has(tabId)) return;
+  const next = new Set(audible.value); next.delete(tabId); audible.value = next;
+}
+const current = (id: string, op: MuteOp) => ops.get(id)?.seq === op.seq;
+/** Update the page's op (same request) and stop its confirmation timer. */
+function settle(id: string, op: MuteOp, patch: Partial<MuteOp>) {
+  clearTimeout(op.timer);
+  ops.set(id, { ...op, ...patch, timer: undefined });
+}
+
+/** Whether the tab's mute is applied as far as the Browser knows (no request awaiting confirmation or failed). */
+export const muteSettled = (tabId: string) => !muteStatus.value[tabId];
+
+/**
+ * The page `id` went away (closed, replaced, moved to another view): drop its request and its own status. Its tab then
+ * shows the status of the page that asked before it, if that one is still there (a rolled-back replacement).
+ */
+export function forgetPageAudio(id: string) {
+  authoritativeAudio.delete(id);
+  const op = ops.get(id);
+  ops.delete(id);
+  if (op) clearTimeout(op.timer);
+  const had = pageStatus.get(id);
+  pageStatus.delete(id);
+  if (had) { dropTabPage(had.tabId, id); showStatus(had.tabId); }
+}
+
+/**
+ * Bring each page this view runs to its tab's persisted mute state: a new state, or a new `muteAsk` (a retry asked by
+ * any view, including one that does not run the page), sends a request; the same state and ask send nothing again.
+ */
+export function syncPageAudio(pages: Record<string, PageInfo>, tabs: Tab[]) {
+  for (const t of tabs) {
+    const id = pages[t.id]?.wvId;
+    // Without a page there is nothing to hear; with one, audibility drops when its mute is confirmed, not before.
+    if (t.muted && !id) dropAudible(t.id);
+    if (id && t.muted !== undefined) void mutePage(id, t.muted, t.id, { ask: t.muteAsk ?? 0, ifChanged: true });
+  }
+}
+
+function confirm(id: string, op: MuteOp) {
+  settle(id, op, { awaitingEvent: false, inFlight: false, early: undefined });
+  setStatus(id, op.tabId, undefined);
+  if (op.muted) dropAudible(op.tabId);
+}
+
+function fail(id: string, op: MuteOp, error: string) {
+  settle(id, op, { awaitingEvent: false, inFlight: false, early: undefined });
+  showFailure(id, op, error, op.muted ? "This tab couldn't be muted." : "This tab couldn't be unmuted.");
+}
+
+function showFailure(id: string, op: MuteOp, error: string, toast: string) {
+  setStatus(id, op.tabId, { muted: op.muted, state: "failed", error });
+  quietToast(toast, { label: "Try again", run: () => { if (current(id, op)) void mutePage(id, op.muted, op.tabId, { ask: op.ask }); } }, 8000);
+}
+
+/**
+ * No `muteState` arrived in time. Not confirmed is not applied: show it as failed with a retry, but keep listening, so
+ * a late `confirmed` (or `failed`) from the host still settles the request.
+ */
+function unconfirmed(id: string, op: MuteOp) {
+  const now = ops.get(id);
+  if (!now || now.seq !== op.seq || !now.awaitingEvent) return;
+  settle(id, now, {});
+  showFailure(id, now, UNCONFIRMED, now.muted ? "This tab's mute wasn't confirmed." : "This tab's unmute wasn't confirmed.");
+}
+
+const errorText = (e: unknown) => String((e as Error)?.message ?? e ?? "") || "The page did not apply it.";
+
+/**
+ * Whether a `setMuted` rejection says the host has no such operation at all: an older desktop (`not_found` naming the
+ * missing operation), or a host that is not a desktop or whose engine cannot mute (`unsupported_role`). Only then may
+ * the media-element probe stand in. A timeout, a refused grant, a lost connection or a missing page is not that: the
+ * host may have muted some documents or none, so the request reads as failed (with a retry), never as applied.
+ */
+function unsupportedOp(e: unknown): boolean {
+  const code = (e as { code?: unknown })?.code;
+  if (code === "unsupported_role") return true;
+  return code === "not_found" && /no operation|unknown op/i.test(String((e as Error)?.message ?? ""));
+}
+
+export interface MuteOptions {
+  /** The tab's `muteAsk` this request answers. */
+  ask?: number;
+  /** Send nothing when the page's latest request is for the same state and ask (settled or not). */
+  ifChanged?: boolean;
+}
+
+/** Ask the host to (un)mute a page. Resolves when the host has answered; a `pending` answer settles with `muteState`. */
+export async function mutePage(id: string, muted: boolean, tabId: string, opts: MuteOptions = {}) {
+  const prev = ops.get(id);
+  const ask = opts.ask ?? prev?.ask ?? 0;
+  if (opts.ifChanged && prev && prev.muted === muted && prev.ask === ask && prev.tabId === tabId) return;
+  if (prev) clearTimeout(prev.timer);
+  // The replaced request may still report with `muteState` until this one is answered: if it was awaiting one, or not
+  // answered yet (it may answer `pending`), and asked for the same state, an older host's event (no id) for it is
+  // indistinguishable from ours.
+  const ambiguous = !!prev && prev.muted === muted && (prev.awaitingEvent || prev.inFlight);
+  const seq = ++opSeq;
+  const op: MuteOp = { seq, tabId, muted, requestId: `${REQUEST_PREFIX}-${seq}`, ask, awaitingEvent: false, ambiguous, inFlight: true };
+  ops.set(id, op);
+  setStatus(id, tabId, { muted, state: "pending" }, true);
+  let result: MuteResult | undefined;
+  try {
+    result = await wv.setMuted(id, muted, op.requestId);
+  } catch (e) {
+    if (!current(id, op)) return; // superseded or the page went away while the host answered
+    // Older hosts only expose eval. Any other rejection (the documents refused, a timeout, a lost connection, a refused
+    // grant) leaves the outcome unknown or failed: the top-level media-element probe would only hide that.
+    if (unsupportedOp(e)) await evalFallback(id, op);
+    else fail(id, op, errorText(e));
+    return;
+  }
+  if (!current(id, op)) return;
+  // An answer naming another request is not this one's (never expected; a host must echo the id it was given).
+  if (result?.requestId !== undefined && result.requestId !== op.requestId) return;
+  const state = result?.state;
+  if (state === "confirmed") { confirm(id, op); return; }
+  if (state === "pending") {
+    const early = ops.get(id)?.early;
+    const waiting: MuteOp = { ...op, awaitingEvent: true, ambiguous: false, inFlight: false, early: undefined };
+    waiting.timer = setTimeout(() => unconfirmed(id, waiting), MUTE_CONFIRM_TIMEOUT);
+    ops.set(id, waiting);
+    if (early) handleMuteState(id, early); // the event outran the answer
+    return;
+  }
+  if (state === "failed") { fail(id, op, result?.error || "The page did not apply it."); return; }
+  // The host says a later request took over before this one reached every frame. This view sent no later one, so the
+  // state is not known: never shown as applied.
+  if (state === "superseded") { settle(id, op, { awaitingEvent: false, inFlight: false, early: undefined }); showFailure(id, op, UNCONFIRMED, muted ? "This tab's mute wasn't confirmed." : "This tab's unmute wasn't confirmed."); return; }
+  // An older host answers without `state`: `ok`, or echoing the requested state, means it is applied.
+  if (state === undefined && (result?.ok || result?.muted === muted)) { confirm(id, op); return; }
+  // It knows the operation and did not say it applied it: not confirmed (an eval would only reach the top document).
+  settle(id, op, { awaitingEvent: false, inFlight: false, early: undefined });
+  showFailure(id, op, UNCONFIRMED, muted ? "This tab's mute wasn't confirmed." : "This tab's unmute wasn't confirmed.");
+}
+
+/** A host without `setMuted`: mute the top document's media elements (all such a host can reach). */
+async function evalFallback(id: string, op: MuteOp) {
+  try {
+    await wv.eval(id, `document.querySelectorAll("audio,video").forEach(el => { el.muted = ${op.muted}; })`);
+    if (current(id, op)) confirm(id, op);
+  } catch (e) {
+    if (current(id, op)) fail(id, op, errorText(e)); // page inaccessible: say so rather than show a mute that did not happen
+  }
+}
+
+/**
+ * A host `muteState` page event: the outcome of a `setMuted` answered `pending`. An event with a `requestId` settles
+ * only the request it names; one without (an older host) is matched by value and order. Others are ignored.
+ */
+export function handleMuteState(id: string, e: MuteStateEvent) {
+  const op = ops.get(id);
+  if (!op) return;
+  const correlated = typeof e.requestId === "string";
+  if (correlated ? e.requestId !== op.requestId : typeof e.muted === "boolean" && e.muted !== op.muted) return;
+  if (!op.awaitingEvent) {
+    // Settled already (confirmed, or failed by the host): a stray event changes nothing.
+    if (!op.inFlight) return;
+    // In flight: an uncorrelated event that may belong to the request this one replaced is not its outcome. This one
+    // then settles by its own answer, or by its own event, or reads as unconfirmed; never as a confirmation it did not
+    // get. An event naming this request is its outcome, whatever came before.
+    if (!correlated && op.ambiguous) return;
+    // Keep the outcome until the `pending` answer arrives (or drop it if the answer confirms).
+    ops.set(id, { ...op, early: e });
+    return;
+  }
+  if (e.state === "confirmed") confirm(id, op);
+  else if (e.state === "failed") fail(id, op, e.error || "The page did not apply it.");
+}
+
+/** A native `audible` event. A host that sends `muted` with it reports what the documents hear with their mute applied. */
+export function handleAudible(id: string, tabId: string, e: { audible?: boolean; muted?: boolean }, tabMuted: boolean | undefined) {
+  authoritativeAudio.add(id);
+  const hears = typeof e.muted === "boolean" ? !!e.audible : !!e.audible && !(tabMuted && muteSettled(tabId));
+  const has = audible.value.has(tabId);
+  if (hears === has) return;
+  const next = new Set(audible.value);
+  if (hears) next.add(tabId); else next.delete(tabId);
+  audible.value = next;
+}
+
+export async function pollPageAudio(getPages: () => Record<string, PageInfo>, getTabs: () => Tab[], evaluate: <T>(id: string, script: string) => Promise<T>) {
+  for (const [id, info] of Object.entries(getPages())) {
+    if (info.loading || !info.wvId || info.adapter === "offscreen" || authoritativeAudio.has(info.wvId)) continue;
+    try {
+      const playing = await evaluate<boolean>(id, audibleScript);
+      // An event can arrive during eval; merge into the latest state instead of replacing other tabs' reports.
+      if (authoritativeAudio.has(info.wvId) || getPages()[id]?.wvId !== info.wvId) continue;
+      const next = new Set(audible.value);
+      if (playing && !(getTabs().find((t) => t.id === id)?.muted && muteSettled(id))) next.add(id); else next.delete(id);
+      audible.value = next;
+    } catch { /* keep the last known state */ }
+  }
+}

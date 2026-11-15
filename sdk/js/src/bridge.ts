@@ -28,6 +28,13 @@ type Handler = (m: Envelope) => void;
 /** Gaps between the repeats of `hello` while the shell has not answered (250, 750, 1750, 3750 ms after the first). */
 export const HELLO_RETRY_GAPS_MS = [250, 500, 1000, 2000];
 
+/** A random token for one document's handshake (`hello.doc`); not a secret. */
+function documentToken(): string {
+  const c = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto;
+  if (c?.randomUUID) return c.randomUUID().replace(/-/g, "");
+  return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`;
+}
+
 /** postMessage transport between the app iframe and the shell: handshake, fire-and-forget posts, request/reply. */
 export class Bridge {
   private seq = 0;
@@ -46,7 +53,7 @@ export class Bridge {
    * yet, a busy shell), and a `hello` nobody listens for is not queued by the browser. The shell answers every
    * `hello` the same way, so a repeated one is harmless.
    */
-  handshake(timeoutMs = 4000): Promise<InitInfo> {
+  handshake(timeoutMs = 4000, helloExtra: () => Record<string, unknown> = () => ({})): Promise<InitInfo> {
     const { env } = this;
     if (env.isTop || !env.parent) {
       return Promise.reject(new MiniApiError("not_in_mini", "This page is not running inside Mini (it is not framed by the shell). Open it from Mini, or pass `standalone` to mini.ready() when developing outside the shell."));
@@ -73,7 +80,12 @@ export class Bridge {
         }
         this.dispatch(data);
       });
-      const hello = () => env.parent!.postMessage({ mini: PROTOCOL, type: "hello" }, "*");
+      // `doc` names this document: every repeat carries the same token, so the shell can tell a repeat from the
+      // `hello` of a reloaded document in the same frame (a pop-out's handoff must not post its events twice).
+      // `helloExtra` is read once, so every repeat says the same (the shell starts the document from the first).
+      const doc = documentToken();
+      const extra = helloExtra();
+      const hello = () => env.parent!.postMessage({ ...extra, mini: PROTOCOL, type: "hello", doc }, "*");
       let at = 0;
       for (const gap of HELLO_RETRY_GAPS_MS) {
         at += gap;

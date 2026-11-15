@@ -5,7 +5,7 @@
 //  * `?host=<url>&token=<token>` talks to a real or dev host with that token (same convention as the Portal);
 //  * otherwise kv lives in localStorage and every other capability answers `unsupported_role`.
 // Either way the Browser then shows pages in its own <iframe> (see pages.ts).
-import { createMini, mini as sdkMini, windowEnv, type Bounds, type InitInfo, type Mini, type Slot } from "@mini/sdk";
+import { createMini, mini as sdkMini, windowEnv, type Bounds, type InitInfo, type Mini, type Slot, type ViewParamsListener } from "@mini/sdk";
 
 const query = typeof location !== "undefined" ? new URLSearchParams(location.search) : new URLSearchParams();
 const top = typeof window !== "undefined" && window.parent === window;
@@ -42,16 +42,20 @@ export const mini: Mini = top && !(devHost && devToken)
   : sdkMini;
 
 let hostToken = devToken ?? "standalone-dev-token";
+/** True when framed inside a native Mini desktop window, false in an external browser or standalone tab, null when unknown. */
+let shellDesktop: boolean | null = top ? false : null;
+export const isDesktopShell = (): boolean | null => shellDesktop;
+
 /** Handshake with the shell (or set up the standalone preview). Safe to call repeatedly. */
 export function ready(): Promise<InitInfo> {
-  if (!top) return mini.ready().then((i) => { hostToken = i.token; return i; });
+  if (!top) return mini.ready().then((i) => { hostToken = i.token; if (typeof i.desktop === "boolean") shellDesktop = i.desktop; return i; });
   const dark = query.get("theme") ? query.get("theme") === "dark" : !!matchMedia?.("(prefers-color-scheme: dark)").matches;
   return mini.ready({
     standalone: {
       hostUrl: devHost ?? "http://standalone.invalid", token: devToken ?? "standalone-dev-token",
       app: { id: "dev.mini.browser", version: "dev" },
       view: { id: query.get("view") ?? "main", instance: query.get("instance") ?? "standalone", slot: (query.get("slot") as Slot) ?? "pane" },
-      context: { workspace: "local:standalone" }, theme: dark ? "dark" : "light",
+      context: { workspace: "local:standalone" }, theme: dark ? "dark" : "light", desktop: false,
     },
   });
 }
@@ -72,9 +76,10 @@ const slotListeners = new Set<(slot: string) => void>();
 export const onSlot = (fn: (slot: string) => void) => { slotListeners.add(fn); return () => { slotListeners.delete(fn); }; };
 if (!top && typeof window !== "undefined") {
   window.addEventListener("message", (e: MessageEvent) => {
-    const d = e.data as { mini?: number; type?: string; slot?: string; token?: string } | null;
+    const d = e.data as { mini?: number; type?: string; slot?: string; token?: string; desktop?: unknown } | null;
     if (e.source !== window.parent || !d || d.mini !== 1) return;
-    if (d.type === "slot" && typeof d.slot === "string") { lastRect = null; slotListeners.forEach((f) => f(d.slot!)); }
+    if (d.type === "init" && typeof d.desktop === "boolean") shellDesktop = d.desktop;
+    else if (d.type === "slot" && typeof d.slot === "string") { lastRect = null; slotListeners.forEach((f) => f(d.slot!)); }
     else if (d.type === "token" && typeof d.token === "string") hostToken = d.token;
   });
 }
@@ -119,8 +124,42 @@ export async function refreshRect(): Promise<Bounds | null> {
   return lastRect;
 }
 
-/** True when the iframe starts well inside the window, i.e. Mini's own sidebar is drawn to its left. Null when unknown. */
-export const sidebarGuess = (): boolean | null => (lastRect ? lastRect.x >= 100 : null);
+/** Older SDKs may expose this as a getter or a method. Geometry is not sidebar state. */
+let sidebarNow: boolean | null = null;
+mini.on("sidebar", (event: { visible: boolean }) => { sidebarNow = event.visible; });
+export const sidebarGuess = (): boolean | null => {
+  const value = (mini as unknown as { sidebarVisible?: boolean | (() => boolean) }).sidebarVisible;
+  return sidebarNow ?? (typeof value === "function" ? value.call(mini) : value ?? null);
+};
+export const onSidebar = (fn: (visible: boolean) => void) => mini.on("sidebar", (e: { visible: boolean }) => fn(e.visible));
+
+export interface EngineAction { action: "download" | "cancel" | "switch" | "warm" | "repair"; engineId: string; copyCookies?: boolean }
+/** Use the SDK routing contract for Browser handoffs. */
+export function openBrowserView(options: Parameters<typeof mini.ui.openView>[0]) {
+  mini.ui.openView(options);
+}
+export interface DragTab { appId: string; tabId: string; url: string; title: string; sourceInstance: string }
+interface OptionalUI {
+  engineAction?: (args: EngineAction) => Promise<unknown>;
+  setTabDrag?: (args: { active: boolean; tab?: DragTab }) => void;
+}
+export async function engineAction(args: EngineAction): Promise<unknown> {
+  const ui = mini.ui as unknown as OptionalUI;
+  if (!ui.engineAction) throw new Error("This version of Mini cannot manage engines here. Update Mini or use Browser engine settings.");
+  const res = await ui.engineAction(args);
+  if (res && typeof res === "object" && "ok" in res && (res as { ok?: unknown }).ok === false) {
+    const err = (res as { error?: unknown }).error;
+    throw new Error(typeof err === "string" && err ? err : "Engine action failed.");
+  }
+  return res;
+}
+export const setTabDrag = (args: { active: boolean; tab?: DragTab }) => (mini.ui as unknown as OptionalUI).setTabDrag?.(args);
+
+/**
+ * Apply this view's params: the init params once (as the listener subscribes), then every hand-off. The SDK answers the
+ * shell when `fn`'s promise settles, so a pop-out window redelivers a hand-off its document did not finish.
+ */
+export const onViewParams = (fn: ViewParamsListener): (() => void) => mini.onViewParams(fn);
 
 export const viewId = () => (mini.isReady ? mini.view.id : "main");
 export const viewInstance = () => (mini.isReady ? mini.view.instance : "main");

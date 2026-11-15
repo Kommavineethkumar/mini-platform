@@ -35,6 +35,7 @@ const MEMORY_SAMPLE_EVERY: Duration = Duration::from_secs(5);
 pub(crate) enum MenuAction {
     Settings,
     ToggleSidebar,
+    Inspect,
     Reload,
     /// "All apps…" (⇧⌘A): the shell opens its launcher.
     AllApps,
@@ -397,8 +398,8 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                 native.resize_main();
             }
             // The inspector window needs the event loop target to be created.
-            Event::UserEvent(UserEvent::Native(NativeCmd::OpenInspectorWindow { url, title }, reply)) => {
-                let _ = reply.send(native.open_inspector(target, &url, &title));
+            Event::UserEvent(UserEvent::Native(NativeCmd::OpenInspectorWindow { url, title, page_id, origin_window }, reply)) => {
+                let _ = reply.send(native.open_inspector(target, &url, &title, page_id, origin_window));
             }
             Event::UserEvent(UserEvent::Native(cmd, reply)) => native.exec(cmd, reply),
             Event::UserEvent(UserEvent::Shell(win, msg)) => match msg {
@@ -445,13 +446,17 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                         native.push_windows(None);
                     }
                     let reply = match outcome {
-                        Ok(o) => json!({ "nonce": req.nonce, "ok": true, "windowId": o.window_id, "reused": o.reused }),
+                        // A handoff to a live pop-out: native answers once that window's shell accepted or refused it.
+                        Ok(o) if o.answer_later => None,
+                        Ok(o) => Some(json!({ "nonce": req.nonce, "ok": true, "windowId": o.window_id, "reused": o.reused })),
                         Err(error) => {
                             tracing::debug!(app = %req.app_id, view = %req.view_id, "no new window: {error}");
-                            json!({ "nonce": req.nonce, "ok": false, "error": error })
+                            Some(json!({ "nonce": req.nonce, "ok": false, "error": error }))
                         }
                     };
-                    native.run_in_shell_of(&win, &scripts::window_result_script(&reply));
+                    if let Some(reply) = reply {
+                        native.run_in_shell_of(&win, &scripts::window_result_script(&reply));
+                    }
                 }
                 _ => {}
             },
@@ -489,6 +494,7 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                     sink.emit(HostEvent::new("view.open", json!({ "appId": "core", "viewId": "settings", "slot": "pane" })));
                 }
                 MenuAction::ToggleSidebar => native.run_in_shell(&scripts::shell_command_script("toggleSidebar")),
+                MenuAction::Inspect => native.inspect_focused(),
                 MenuAction::Reload => native.reload_main(),
                 MenuAction::AllApps => {
                     // The launcher lives in the main window's shell. `openLauncher` opens (never toggles): the menu item and the
