@@ -927,7 +927,7 @@ async fn app_websocket_receives_runtime_progress_and_settings_engine_changes() {
     let r=t.post(&format!("/api/v1/engines/{PACK_GOOD}/cancel"),&t.shell,json!({})).await;
     assert_eq!(r.body["cancelled"],false);
     assert_eq!(t.engine(PACK_GOOD).await["downloaded"],true);
-    assert_eq!(t.wv(&tok,"syncCookies",json!({"fromEngine":"system","toEngine":PACK_GOOD,"store":"private"})).await.status,400);
+    assert_eq!(t.wv(&tok,"syncCookies",json!({"fromEngine":"system","toEngine":PACK_GOOD,"store":"personal"})).await.status,403);
     t.host.shutdown.shutdown();
 }
 

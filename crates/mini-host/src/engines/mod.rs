@@ -1459,6 +1459,9 @@ impl WebviewRouter {
         let cr = eng.chromium.clone();
         match op.as_str() {
             "syncCookies" => {
+                if app != "dev.mini.browser" || call.actor.is_agentic() {
+                    return Err(MiniError::forbidden("Only Browser can sync cookies between engines."));
+                }
                 let store = Store::parse(args.get("store").and_then(Value::as_str).unwrap_or("personal"))?;
                 let result = eng.sync(arg_str(&args,"fromEngine")?, arg_str(&args,"toEngine")?, store).await?;
                 Ok(CapOutput::Json(json!({"synced":result["moved"]})))
