@@ -456,8 +456,14 @@ impl Chromium {
         let product = cdp.send("Browser.getVersion", json!({}), None).await.ok().and_then(|v| v["product"].as_str().map(String::from)).unwrap_or_default();
         let _ = cdp.send("Target.setDiscoverTargets", json!({ "discover": true }), None).await;
         let downloads_dir = downloads::directory(&launch.root);
-        std::fs::create_dir_all(&downloads_dir).map_err(|e| upstream(format!("Could not create Downloads: {e}")))?;
-        cdp.send("Browser.setDownloadBehavior", json!({ "behavior": "allowAndName", "downloadPath": downloads_dir, "eventsEnabled": true }), None).await?;
+        match std::fs::create_dir_all(&downloads_dir) {
+            Ok(()) => {
+                if let Err(e) = cdp.send("Browser.setDownloadBehavior", json!({ "behavior": "allowAndName", "downloadPath": downloads_dir, "eventsEnabled": true }), None).await {
+                    tracing::warn!(error = %e.message, "could not configure browser downloads");
+                }
+            }
+            Err(e) => tracing::warn!(error = %e, "could not create Downloads directory"),
+        }
         let (kill_tx, kill_rx) = oneshot::channel::<bool>();
         let (done_tx, done_rx) = watch::channel(false);
         let b = Arc::new(Browser {
