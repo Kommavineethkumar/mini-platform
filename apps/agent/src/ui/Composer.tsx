@@ -465,6 +465,7 @@ export function Composer({ c, s, compact, placeholder, onTasks }: { c: Controlle
   const [mentionOff, setMentionOff] = useState(-1);
   const [drag, setDrag] = useState(false);
   const ta = useRef<HTMLTextAreaElement>(null);
+  const edits = useRef(0);
   const picker = useRef<HTMLInputElement>(null);
   const dragDepth = useRef(0);
   const running = s.session.running;
@@ -475,19 +476,26 @@ export function Composer({ c, s, compact, placeholder, onTasks }: { c: Controlle
     el.style.height = `${Math.min(200, el.scrollHeight)}px`;
   }, [text]);
   const pre = s.prefill;
-  useEffect(() => {
-    // Another view (Browser, Terminal, the palette) handed us a prompt: put it in the composer for the person to read and send.
-    if (!pre) return;
-    setText(pre.text);
-    c.saveDraft(s.conv?.id, pre.text);
-    const el = ta.current;
-    if (el) {
-      el.focus();
-      el.setSelectionRange(pre.text.length, pre.text.length);
-    }
-    c.consumePrefill(pre.n);
-  }, [pre?.n]);
   const convId = s.conv?.id;
+  useEffect(() => {
+    let live = true;
+    const editAtLoad = edits.current;
+    void c.draftOf(convId).then((draft) => {
+      if (!live) return;
+      const el = ta.current;
+      const existing = edits.current !== editAtLoad ? el?.value ?? "" : el?.value || draft;
+      if (pre) {
+        const next = existing ? `${existing}\n\n${pre.text}` : pre.text;
+        setText(next);
+        c.saveDraft(convId, next);
+        el?.focus();
+        c.consumePrefill(pre.n);
+      } else if (existing && !el?.value) {
+        setText(existing);
+      }
+    });
+    return () => { live = false; };
+  }, [convId, pre?.n]);
   const followUp = c.followUpDefault();
   // What Enter does while a run is going, and what Alt+Enter does instead.
   const submit = (flip = false) => {
@@ -525,16 +533,6 @@ export function Composer({ c, s, compact, placeholder, onTasks }: { c: Controlle
       if (ensemble) c.setEnsemble?.(false);
     });
   };
-  // The unsent text of a chat is kept (and thrown away with the chat).
-  useEffect(() => {
-    let live = true;
-    void c.draftOf(convId).then((d) => {
-      if (live && d && !ta.current?.value) setText(d);
-    });
-    return () => {
-      live = false;
-    };
-  }, [convId]);
   /** A `/` command the composer carries out itself. False: it could not (the reason is shown); a string: text to leave in the box. */
   const uiCommand = async (name: string, arg: string, how?: "queue" | "steer"): Promise<boolean | string> => {
     const fail = (error: string) => { c.set({ error }); return false; };
@@ -736,6 +734,7 @@ export function Composer({ c, s, compact, placeholder, onTasks }: { c: Controlle
             onInput={(e) => {
               const el = e.target as HTMLTextAreaElement;
               const v = el.value;
+              edits.current++;
               setText(v);
               setCaret(el.selectionStart ?? v.length);
               setMentionOff(-1);

@@ -637,6 +637,7 @@ describe("7 · Navigator: filters, branches and forks", () => {
     expect(root.querySelector(".ag-branch-bar")).toBeNull(); // one thread: no bar
     await click(byLabel("Branch from this message: try it another way and keep this thread", root));
     await settle(40);
+    await settle(); // The composer restores its draft before applying the branch prompt.
     const bar = () => root.querySelector<HTMLElement>(".ag-branch-bar")!;
     const tabs = () => [...bar().querySelectorAll<HTMLButtonElement>("button[aria-pressed]")];
     expect(c.state.conv?.branches?.length).toBe(2);
