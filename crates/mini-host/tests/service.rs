@@ -111,7 +111,7 @@ fn pkg(dir: &Path, id: &str, commands: &[&str]) -> PathBuf {
 
 /// A tiny WebSocket echo server (text frames, client frames are masked), for the WS proxy test.
 const WS_ECHO: &str = r#"
-import socket, sys, base64, hashlib, struct
+import socket, sys, base64, hashlib, struct, threading
 s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
 s.bind(("127.0.0.1", int(sys.argv[1]))); s.listen(4)
 def recv_exact(c, n):
@@ -121,8 +121,7 @@ def recv_exact(c, n):
         if not x: raise EOFError
         b += x
     return b
-while True:
-    c, _ = s.accept()
+def handle(c):
     try:
         req = b""
         while b"\r\n\r\n" not in req:
@@ -131,7 +130,7 @@ while True:
             req += x
         head = req.decode()
         if "upgrade: websocket" not in head.lower():
-            c.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 5\r\n\r\nplain"); c.close(); continue
+            c.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 5\r\n\r\nplain"); c.close(); return
         key = [l.split(":", 1)[1].strip() for l in head.split("\r\n") if l.lower().startswith("sec-websocket-key")][0]
         acc = base64.b64encode(hashlib.sha1((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()).decode()
         path = head.split(" ")[1]
@@ -150,10 +149,59 @@ while True:
     except EOFError:
         pass
     c.close()
+while True:
+    c, _ = s.accept()
+    threading.Thread(target=handle, args=(c,), daemon=True).start()
 "#;
 
 const A: &str = "dev.test.engine";
 const B: &str = "dev.test.other";
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn service_socket_closes_when_its_parent_token_is_revoked_without_stopping_other_clients() {
+    use sha2::{Digest, Sha256};
+    use tokio_tungstenite::tungstenite::Message;
+    let t = start().await;
+    t.install(A, &["python3"]).await;
+    let local_token = t.app_token(A).await;
+    let store = mini_store::Store::open(&t.profile.join("mini.db")).unwrap();
+    let hash = |token: &str| hex::encode(Sha256::digest(token.as_bytes()));
+    let parent = "fixture-relay-device";
+    let mut row = store.token_lookup(&hash(&t.shell)).unwrap().unwrap();
+    row.hash = hash(parent);
+    row.meta = json!({"relay":true,"relaySession":"fixture","relayEpoch":0});
+    row.expires_at = Some(mini_contract::now_ms() + 60_000);
+    store.token_insert(&row).unwrap();
+    let derived = t.post(&format!("/api/v1/apps/{A}/token"), parent, json!({"instance":"remote"})).await;
+    assert_eq!(derived.status, 200, "{}", derived.body);
+    let remote_token = derived.body["token"].as_str().unwrap();
+    let script = t.dir.join("relay_ws_echo.py");
+    std::fs::write(&script, WS_ECHO).unwrap();
+    let service = t.svc(&local_token, "start", json!({"id":"relay-ws","command":"python3","args":[script.to_string_lossy(),"${port}"]})).await;
+    assert_eq!(service.status, 200, "{}", service.body);
+    let socket_url = |token: &str| format!("ws://{}/api/v1/service/{A}/relay-ws/echo?token={token}", t.host.addr);
+    let (mut revoked, _) = tokio_tungstenite::connect_async(socket_url(remote_token)).await.unwrap();
+    let (mut survivor, _) = tokio_tungstenite::connect_async(socket_url(&local_token)).await.unwrap();
+    for socket in [&mut revoked, &mut survivor] {
+        socket.send(Message::Text("before".into())).await.unwrap();
+        assert!(socket.next().await.unwrap().unwrap().into_text().unwrap().ends_with("before"));
+    }
+    // Deletion outside relay management exercises the lifetime timer as well as parent inheritance.
+    store.token_delete(&hash(parent)).unwrap();
+    tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            match revoked.next().await {
+                None | Some(Err(_)) => break,
+                Some(Ok(message)) if message.is_close() => break,
+                _ => {}
+            }
+        }
+    }).await.expect("service socket retained a revoked parent credential");
+    survivor.send(Message::Text("after".into())).await.unwrap();
+    assert!(tokio::time::timeout(Duration::from_secs(2), survivor.next()).await.unwrap().unwrap().unwrap().into_text().unwrap().ends_with("after"));
+    survivor.close(None).await.unwrap();
+    t.host.stop().await.unwrap();
+}
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn start_proxy_stop_and_lifecycle() {

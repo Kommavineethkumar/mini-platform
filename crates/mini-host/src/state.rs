@@ -43,6 +43,7 @@ pub struct HostState {
     pub protection: Arc<crate::protect::DataProtection>,
     pub profile: PathBuf,
     pub local_portal: crate::local_portal::LocalPortal,
+    pub relay: Arc<crate::relay::Relay>,
     pub model_discovery_targets: Vec<crate::model_discovery::Runtime>,
     pub port: AtomicU16,
     pub dev: bool,

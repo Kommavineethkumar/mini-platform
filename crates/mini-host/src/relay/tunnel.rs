@@ -1,0 +1,531 @@
+//! Owned cloudflared connector. Quick tunnels do not support SSE; named tunnels
+//! support HTTP, WebSocket and SSE, subject to the account's ingress settings.
+//! Named-token ingress must target the dedicated, stable localhost origin port.
+//! `--edge` and the local provisioning proxy cover data-plane/provisioning DNS;
+//! cloudflared's ancillary management/feature lookups may still use system DNS.
+
+use anyhow::{bail, Context, Result};
+use serde::Serialize;
+use std::collections::{HashSet, VecDeque};
+use std::io::{Read, Write};
+use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use zeroize::Zeroizing;
+
+#[path = "bootstrap.rs"]
+mod bootstrap;
+pub use bootstrap::ensure_cloudflared;
+
+const MAX_LINE: usize = 8192;
+const LOG_LINES: usize = 64;
+
+#[derive(Clone, Copy, Debug, Default, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum TunnelProtocol {
+    #[default]
+    Auto,
+    Quic,
+    Http2,
+}
+
+impl TunnelProtocol {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Quic => "quic",
+            Self::Http2 => "http2",
+        }
+    }
+}
+
+// Intentionally no Debug/Serialize: credentials are write-only.
+pub enum TunnelMode {
+    Quick,
+    Named { token: String, public_url: String },
+}
+
+pub struct TunnelConfig {
+    pub binary: PathBuf,
+    pub profile_dir: PathBuf,
+    pub origin_port: u16,
+    pub protocol: TunnelProtocol,
+    pub mode: TunnelMode,
+    /// Resolve region1/region2.v2.argotunnel.com with the scoped DNS engine.
+    pub edge_addrs: Vec<SocketAddr>,
+    /// Owned by the parent; keep its provisioning server alive with the tunnel.
+    pub quick_service: Option<SocketAddr>,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum TunnelPhase {
+    Starting,
+    Running,
+    Reconnecting,
+    Stopped,
+    Failed,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TunnelSnapshot {
+    pub phase: TunnelPhase,
+    pub public_url: Option<String>,
+    pub pid: Option<u32>,
+    pub logs: Vec<String>,
+    pub error: Option<String>,
+    pub supports_sse: bool,
+}
+
+struct State {
+    view: TunnelSnapshot,
+    connected: HashSet<u64>,
+    logs: VecDeque<String>,
+    secret: Zeroizing<String>,
+    origin: String,
+}
+
+pub struct TunnelManager {
+    child: Arc<Mutex<Child>>,
+    state: Arc<Mutex<State>>,
+    run_dir: PathBuf,
+}
+
+impl TunnelManager {
+    /// Returns in Starting state. Only a registered edge connection means Running.
+    pub async fn start(config: TunnelConfig) -> Result<Self> {
+        if config.origin_port == 0 {
+            bail!("tunnel origin port must be bound before starting");
+        }
+        if config
+            .quick_service
+            .is_some_and(|a| !a.ip().is_loopback() || a.port() == 0)
+        {
+            bail!("quick provisioning service must be a bound loopback address");
+        }
+        if config
+            .edge_addrs
+            .iter()
+            .any(|a| a.port() != 7844 || a.ip().is_unspecified() || a.ip().is_loopback())
+        {
+            bail!("edge addresses must be resolved public connector endpoints on port 7844");
+        }
+        let (secret, public_url, supports_sse) = match &config.mode {
+            TunnelMode::Quick => (String::new(), None, false),
+            TunnelMode::Named { token, public_url } => {
+                if token.trim().is_empty()
+                    || token.len() > 16 * 1024
+                    || token.contains(['\n', '\r', '\0'])
+                {
+                    bail!("invalid named tunnel token");
+                }
+                (token.clone(), Some(validate_public_url(public_url)?), true)
+            }
+        };
+        let root = config.profile_dir.join("relay");
+        private_dir(&root)?;
+        let run_dir = root.join(format!("connector-{:016x}", rand::random::<u64>()));
+        private_dir(&run_dir)?;
+        let result = (|| -> Result<Self> {
+            let config_path = run_dir.join("config.yml");
+            private_file(&config_path, b"{}\n")?;
+            let origin = format!("http://127.0.0.1:{}", config.origin_port);
+            let mut command = command_for(&config, &config_path, &origin)?;
+            let mut child = command.spawn().context("start cloudflared connector")?;
+            let stdout = child.stdout.take().expect("piped stdout");
+            let stderr = child.stderr.take().expect("piped stderr");
+            let state = Arc::new(Mutex::new(State {
+                view: TunnelSnapshot {
+                    phase: TunnelPhase::Starting,
+                    public_url,
+                    pid: Some(child.id()),
+                    logs: vec![],
+                    error: None,
+                    supports_sse,
+                },
+                connected: HashSet::new(),
+                logs: VecDeque::new(),
+                secret: Zeroizing::new(secret),
+                origin,
+            }));
+            let manager = Self {
+                child: Arc::new(Mutex::new(child)),
+                state: state.clone(),
+                run_dir: run_dir.clone(),
+            };
+            // If a thread cannot start, manager's Drop still kills and reaps the child.
+            for reader in [Box::new(stdout) as Box<dyn Read + Send>, Box::new(stderr)] {
+                let state = state.clone();
+                std::thread::Builder::new()
+                    .name("relay-log".into())
+                    .spawn(move || read_logs(reader, state))?;
+            }
+            let child = Arc::downgrade(&manager.child);
+            let state = Arc::downgrade(&manager.state);
+            std::thread::Builder::new()
+                .name("relay-watch".into())
+                .spawn(move || {
+                    let started = Instant::now();
+                    loop {
+                        let (Some(child), Some(state)) = (child.upgrade(), state.upgrade()) else {
+                            break;
+                        };
+                        let mut child = child.lock().unwrap();
+                        let mut state = state.lock().unwrap();
+                        if matches!(state.view.phase, TunnelPhase::Stopped | TunnelPhase::Failed) {
+                            let _ = kill_wait(&mut child);
+                            state.view.pid = None;
+                            break;
+                        }
+                        match child.try_wait() {
+                            Ok(Some(status)) => {
+                                state.view.phase = TunnelPhase::Failed;
+                                state.view.error = Some(format!("cloudflared exited ({status})"));
+                                state.view.pid = None;
+                                break;
+                            }
+                            Err(_) => {
+                                state.view.phase = TunnelPhase::Failed;
+                                state.view.error =
+                                    Some("could not observe cloudflared process".into());
+                            }
+                            Ok(None) => {}
+                        }
+                        if state.view.phase == TunnelPhase::Starting
+                            && started.elapsed() > Duration::from_secs(90)
+                        {
+                            state.view.phase = TunnelPhase::Failed;
+                            state.view.error =
+                                Some("cloudflared did not connect within 90 seconds".into());
+                        }
+                        drop(state);
+                        drop(child);
+                        std::thread::sleep(Duration::from_millis(50));
+                    }
+                })?;
+            Ok(manager)
+        })();
+        if result.is_err() {
+            let _ = std::fs::remove_dir_all(&run_dir);
+        }
+        result
+    }
+
+    pub fn snapshot(&self) -> TunnelSnapshot {
+        // Observe exit here as well: a dead process must never report Running.
+        let mut child = self.child.lock().unwrap();
+        let mut state = self.state.lock().unwrap();
+        if !matches!(state.view.phase, TunnelPhase::Stopped | TunnelPhase::Failed) {
+            if let Ok(Some(status)) = child.try_wait() {
+                state.view.phase = TunnelPhase::Failed;
+                state.view.pid = None;
+                state.view.error = Some(format!("cloudflared exited ({status})"));
+            }
+        }
+        let mut view = state.view.clone();
+        view.logs = state.logs.iter().cloned().collect();
+        view
+    }
+
+    pub async fn stop(&mut self) -> Result<()> {
+        let child = self.child.clone();
+        let state = self.state.clone();
+        tokio::task::spawn_blocking(move || -> Result<()> {
+            let mut child = child.lock().unwrap();
+            kill_wait(&mut child)?;
+            let mut state = state.lock().unwrap();
+            state.view.phase = TunnelPhase::Stopped;
+            state.view.pid = None;
+            state.connected.clear();
+            Ok(())
+        })
+        .await??;
+        Ok(())
+    }
+}
+
+impl Drop for TunnelManager {
+    fn drop(&mut self) {
+        // std::process::Child does not kill on drop; do both even without a Tokio runtime.
+        let _ = kill_wait(&mut self.child.lock().unwrap());
+        let mut state = self.state.lock().unwrap();
+        state.view.phase = TunnelPhase::Stopped;
+        state.view.pid = None;
+        let _ = std::fs::remove_dir_all(&self.run_dir);
+    }
+}
+
+fn kill_wait(child: &mut Child) -> std::io::Result<()> {
+    if child.try_wait()?.is_none() {
+        child.kill()?;
+    }
+    child.wait()?;
+    Ok(())
+}
+
+fn command_for(config: &TunnelConfig, config_path: &Path, origin: &str) -> Result<Command> {
+    let mut command = super::sandbox::command(config)?;
+    command.env_clear();
+    for name in [
+        "PATH",
+        "SystemRoot",
+        "WINDIR",
+        "TEMP",
+        "TMP",
+        "TMPDIR",
+        "LANG",
+    ] {
+        if let Some(value) = std::env::var_os(name) {
+            command.env(name, value);
+        }
+    }
+    command.env("HOME", config_path.parent().unwrap());
+    // Connectivity prechecks duplicate our scoped probes and flood useful logs.
+    // An environment option is harmless on older connectors without prechecks.
+    command.env("TUNNEL_NO_PRECHECKS", "true");
+    command.args(["tunnel", "--config"]).arg(config_path).args([
+        "--no-autoupdate",
+        "--loglevel",
+        "info",
+        "--output",
+        "json",
+        "--protocol",
+        config.protocol.as_str(),
+        "--retries",
+        "2",
+        // This separate retry budget gates Auto's QUIC -> HTTP/2 fallback.
+        // The default eight edge retries can exhaust our startup deadline.
+        "--max-edge-addr-retries",
+        "1",
+        "--metrics",
+        "127.0.0.1:0",
+    ]);
+    for addr in &config.edge_addrs {
+        command.arg("--edge").arg(addr.to_string());
+    }
+    match &config.mode {
+        TunnelMode::Quick => {
+            if let Some(addr) = config.quick_service {
+                command.arg("--quick-service").arg(format!("http://{addr}"));
+            }
+            command.args(["--url", origin]);
+        }
+        TunnelMode::Named { token, .. } => {
+            command
+                .args(["run", "--url", origin])
+                .env("TUNNEL_TOKEN", token);
+        }
+    }
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    }
+    Ok(command)
+}
+
+fn read_logs(mut reader: impl Read, state: Arc<Mutex<State>>) {
+    let mut chunk = [0; 4096];
+    let mut line = Vec::new();
+    let mut oversized = false;
+    loop {
+        match reader.read(&mut chunk) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => {
+                for byte in &chunk[..n] {
+                    if *byte == b'\n' {
+                        if !oversized {
+                            observe_line(
+                                &mut state.lock().unwrap(),
+                                &String::from_utf8_lossy(&line),
+                            );
+                        }
+                        line.clear();
+                        oversized = false;
+                    } else if line.len() < MAX_LINE {
+                        line.push(*byte);
+                    } else {
+                        oversized = true;
+                    }
+                }
+            }
+        }
+    }
+    if !oversized && !line.is_empty() {
+        observe_line(&mut state.lock().unwrap(), &String::from_utf8_lossy(&line));
+    }
+}
+
+fn observe_line(state: &mut State, line: &str) {
+    let value = serde_json::from_str::<serde_json::Value>(line).ok();
+    let message = value
+        .as_ref()
+        .and_then(|v| v.get("message")?.as_str())
+        .unwrap_or(line);
+    if !matches!(state.view.phase, TunnelPhase::Failed | TunnelPhase::Stopped) {
+        if !state.view.supports_sse && state.view.public_url.is_none() {
+            state.view.public_url = parse_quick_url(message);
+        }
+        if let Some(index) = value.as_ref().and_then(|v| v.get("connIndex")?.as_u64()) {
+            if message == "Registered tunnel connection" {
+                state.connected.insert(index);
+            } else if message == "Connection terminated"
+                || message.starts_with("Retrying connection")
+                || message == "Unregistered tunnel connection"
+            {
+                state.connected.remove(&index);
+            }
+            if !state.connected.is_empty() {
+                state.view.phase = TunnelPhase::Running;
+            } else if state.view.phase == TunnelPhase::Running {
+                state.view.phase = TunnelPhase::Reconnecting;
+            }
+        }
+        // Remote-managed tokens can override --url. Refuse routes to other local services.
+        if message == "Updated to new configuration" {
+            if let Some(config) = value
+                .as_ref()
+                .and_then(|v| v.get("config")?.as_str())
+                .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok())
+            {
+                if config
+                    .get("ingress")
+                    .and_then(|v| v.as_array())
+                    .is_some_and(|rules| {
+                        rules.iter().any(|rule| {
+                            rule.get("service")
+                                .and_then(|s| s.as_str())
+                                .is_some_and(|s| {
+                                    s != state.origin && !s.starts_with("http_status:")
+                                })
+                        })
+                    })
+                {
+                    state.view.phase = TunnelPhase::Failed;
+                    state.view.error =
+                        Some(format!("named tunnel ingress must target {}", state.origin));
+                }
+            }
+        }
+    }
+    let detail = value
+        .as_ref()
+        .and_then(|v| v.get("error"))
+        .and_then(|v| v.as_str());
+    let log = scrub(
+        &detail
+            .map(|e| format!("{message}: {e}"))
+            .unwrap_or_else(|| message.to_string()),
+        &state.secret,
+    );
+    if !log.is_empty() && message != "precheck" {
+        tracing::info!(message = %log, "relay connector");
+        if state.logs.len() == LOG_LINES {
+            state.logs.pop_front();
+        }
+        state.logs.push_back(log);
+    }
+}
+
+pub(super) fn scrub(line: &str, secret: &str) -> String {
+    let mut line = if secret.is_empty() {
+        line.to_string()
+    } else {
+        line.replace(secret, "[redacted]")
+    };
+    let lower = line.to_ascii_lowercase();
+    if [
+        "token",
+        "secret",
+        "authorization",
+        "credential",
+        "cookie",
+        "bearer",
+        "settings:",
+        "environment",
+        "configuration",
+        "password",
+        "?",
+    ]
+    .iter()
+    .any(|word| lower.contains(word))
+    {
+        return "[sensitive connector log omitted]".into();
+    }
+    line.retain(|c| !c.is_control() || c == '\t');
+    line.chars().take(1024).collect()
+}
+
+fn parse_quick_url(message: &str) -> Option<String> {
+    message
+        .split(|c: char| c.is_whitespace() || "|\"'()<>".contains(c))
+        .filter_map(|s| validate_public_url(s).ok())
+        .find(|s| {
+            let host = s.strip_prefix("https://").unwrap();
+            host.strip_suffix(".trycloudflare.com")
+                .is_some_and(|prefix| {
+                    !prefix.is_empty()
+                        && !prefix.starts_with('-')
+                        && !prefix.ends_with('-')
+                        && prefix
+                            .bytes()
+                            .all(|c| c.is_ascii_alphanumeric() || c == b'-')
+                })
+        })
+}
+
+fn validate_public_url(input: &str) -> Result<String> {
+    let url: reqwest::Url = input.parse().context("invalid public tunnel URL")?;
+    if url.scheme() != "https"
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+        || url.path() != "/"
+        || url.port().is_some()
+    {
+        bail!(
+            "public tunnel URL must be an HTTPS hostname without credentials, path, query or port"
+        );
+    }
+    let host = url
+        .host_str()
+        .context("public tunnel URL needs a hostname")?;
+    if host.parse::<std::net::IpAddr>().is_ok() || !host.contains('.') {
+        bail!("public tunnel URL needs a DNS hostname");
+    }
+    Ok(format!("https://{host}"))
+}
+
+fn private_dir(path: &Path) -> Result<()> {
+    std::fs::create_dir_all(path)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(())
+}
+
+fn private_file(path: &Path, contents: &[u8]) -> Result<()> {
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options.open(path)?.write_all(contents)?;
+    Ok(())
+}
+
+#[cfg(test)]
+#[path = "tunnel_tests.rs"]
+mod tests;
