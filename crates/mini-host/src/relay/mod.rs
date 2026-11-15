@@ -1,0 +1,600 @@
+//! Host-owned relay service. UI removal cannot stop or remove this engine.
+mod config;
+pub(crate) mod credentials;
+pub mod dns;
+mod gateway;
+mod power;
+pub mod provisioning;
+mod sandbox;
+mod sessions;
+pub mod tunnel;
+pub mod warp;
+
+use crate::{
+    auth::Caller,
+    error::{err, ApiError, ApiResult},
+    state::S,
+};
+use axum::{
+    extract::{Path, State},
+    routing::{delete, get, post},
+    Json, Router,
+};
+use config::Config;
+use mini_contract::ErrorCode;
+use serde_json::{json, Value};
+use std::{
+    net::SocketAddr,
+    sync::{
+        atomic::{AtomicBool, AtomicU64, Ordering},
+        Arc, Mutex,
+    },
+};
+use tokio::task::JoinHandle;
+use tunnel::{TunnelConfig, TunnelManager, TunnelMode, TunnelPhase, TunnelProtocol};
+use zeroize::Zeroizing;
+
+pub struct Relay {
+    operation: tokio::sync::Mutex<()>,
+    router: Mutex<Option<Router>>,
+    runtime: Mutex<Option<Runtime>>,
+    token: Mutex<Zeroizing<String>>,
+    error: Mutex<Option<String>>,
+    starting: AtomicBool,
+    sessions: Mutex<sessions::Sessions>,
+    cancel: tokio::sync::watch::Sender<()>,
+    credentials: Arc<credentials::Credentials>,
+    awake: Mutex<Option<power::KeepAwake>>,
+    awake_error: Mutex<Option<String>>,
+    session_epoch: AtomicU64,
+}
+
+impl Relay {
+    pub(crate) fn new(
+        profile: &std::path::Path,
+        store: &mini_store::Store,
+        backend: Arc<dyn mini_seal::OsKeyStore>,
+    ) -> anyhow::Result<Self> {
+        let credentials = Arc::new(credentials::Credentials::new(profile, backend)?);
+        let (token, error) = match credentials.load(store) {
+            Ok(token) => (token, None),
+            Err(error) => (Zeroizing::new(String::new()), Some(error.to_string())),
+        };
+        Ok(Self {
+            operation: Default::default(),
+            router: Default::default(),
+            runtime: Default::default(),
+            token: Mutex::new(token),
+            error: Mutex::new(error),
+            starting: AtomicBool::new(false),
+            sessions: Default::default(),
+            cancel: tokio::sync::watch::channel(()).0,
+            credentials,
+            awake: Default::default(),
+            awake_error: Default::default(),
+            session_epoch: AtomicU64::new(0),
+        })
+    }
+}
+
+struct Starting<'a>(&'a AtomicBool);
+impl Drop for Starting<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Relaxed);
+    }
+}
+
+struct Runtime {
+    tunnel: TunnelManager,
+    gateway: JoinHandle<()>,
+    _provisioning: Option<provisioning::ProvisioningProxy>,
+    port: u16,
+}
+
+impl Drop for Runtime {
+    fn drop(&mut self) {
+        self.gateway.abort();
+    }
+}
+
+impl Relay {
+    pub(crate) fn session_epoch(&self) -> u64 {
+        self.session_epoch.load(Ordering::SeqCst)
+    }
+
+    pub(crate) fn set_router(&self, router: Router) {
+        *self.router.lock().unwrap() = Some(router);
+    }
+    pub(crate) fn release_router(&self) {
+        self.router.lock().unwrap().take();
+    }
+
+    fn config(&self, state: &S) -> anyhow::Result<Config> {
+        let v = state
+            .store
+            .setting_get("relay.config")
+            .map_err(|e| anyhow::anyhow!(e.message))?;
+        Ok(v.map(serde_json::from_value)
+            .transpose()?
+            .unwrap_or_default())
+    }
+
+    pub async fn public_url(&self) -> Option<String> {
+        self.runtime.lock().unwrap().as_ref().and_then(|r| {
+            let s = r.tunnel.snapshot();
+            (!matches!(s.phase, TunnelPhase::Failed | TunnelPhase::Stopped))
+                .then_some(s.public_url)
+                .flatten()
+        })
+    }
+
+    fn snapshot(&self, state: &S) -> anyhow::Result<Value> {
+        let config = self.config(state)?;
+        let runtime = self.runtime.lock().unwrap();
+        let tunnel = runtime.as_ref().map(|r| r.tunnel.snapshot());
+        let error = self
+            .error
+            .lock()
+            .unwrap()
+            .clone()
+            .or_else(|| tunnel.as_ref().and_then(|s| s.error.clone()));
+        let phase = if self.starting.load(Ordering::Relaxed) {
+            "starting"
+        } else if error.is_some() {
+            "error"
+        } else {
+            match tunnel.as_ref().map(|s| s.phase) {
+                Some(TunnelPhase::Running) => "running",
+                Some(TunnelPhase::Starting | TunnelPhase::Reconnecting) => "starting",
+                Some(TunnelPhase::Failed) => "error",
+                _ => "stopped",
+            }
+        };
+        Ok(json!({"config":config,"status": {
+            "state":phase,"url":tunnel.as_ref().and_then(|s| s.public_url.clone()),"error":error,
+            "logs":tunnel.as_ref().map(|s| s.logs.clone()).unwrap_or_default(),
+            "tokenConfigured":!self.token.lock().unwrap().is_empty(),
+            "originPort":runtime.as_ref().map(|r| r.port).unwrap_or(config.origin_port),
+            "sessions":self.sessions.lock().unwrap().count(),
+            "keepAwakeActive":self.awake.lock().unwrap().is_some(),
+            "keepAwakeError":self.awake_error.lock().unwrap().clone(),
+            "supportsSse":config.mode == "named"
+        },"capabilities":{
+            "cloudflaredAvailable": true,
+            "keepAwakeSupported":cfg!(target_os = "macos"),
+            "dnsProtocols":["auto","udp","tcp","doh","http3"],"tunnelProtocols":["auto","quic","http2"],
+            "reason":"Cloudflared is bootstrapped privately when needed. Scoped DNS covers relay edge addresses and quick provisioning; ancillary connector diagnostics may use system DNS. This is not WARP or a system VPN. Quick tunnels do not support SSE."
+        }}))
+    }
+
+    async fn start(&self, state: &S) -> anyhow::Result<()> {
+        let cancelled = self.cancel.subscribe();
+        let _operation = self.operation.lock().await;
+        self.start_locked(state, cancelled).await
+    }
+
+    async fn start_locked(
+        &self,
+        state: &S,
+        mut cancelled: tokio::sync::watch::Receiver<()>,
+    ) -> anyhow::Result<()> {
+        if self.runtime.lock().unwrap().as_ref().is_some_and(|r| {
+            matches!(
+                r.tunnel.snapshot().phase,
+                TunnelPhase::Starting | TunnelPhase::Running | TunnelPhase::Reconnecting
+            )
+        }) {
+            return Ok(());
+        }
+        // A named connector can restart at the same public origin without replacing devices.
+        // Quick connectors receive a different hostname and must pair again.
+        self.stop_runtime_locked(state, self.config(state)?.mode != "named")
+            .await;
+        self.starting.store(true, Ordering::Relaxed);
+        let _starting = Starting(&self.starting);
+        let result = tokio::select! {
+            biased;
+            _ = cancelled.changed() => Err(anyhow::anyhow!("Relay startup cancelled.")),
+            result = self.prepare(state) => result,
+        };
+        match result {
+            Ok(runtime) => {
+                *self.runtime.lock().unwrap() = Some(runtime);
+                Ok(())
+            }
+            Err(e) => {
+                let error = tunnel::scrub(&format!("{e:#}"), &self.token.lock().unwrap());
+                tracing::warn!(error = %error, "relay startup failed");
+                *self.error.lock().unwrap() = Some(error.clone());
+                Err(anyhow::anyhow!(error))
+            }
+        }
+    }
+
+    async fn prepare(&self, state: &S) -> anyhow::Result<Runtime> {
+        let config = self.config(state)?;
+        config.validate()?;
+        let mode = if config.mode == "quick" {
+            TunnelMode::Quick
+        } else {
+            let token = self.token.lock().unwrap().to_string();
+            anyhow::ensure!(
+                !token.is_empty(),
+                "Enter your named tunnel token in Mini Relay settings."
+            );
+            TunnelMode::Named {
+                token,
+                public_url: format!("https://{}", config.public_hostname.to_ascii_lowercase()),
+            }
+        };
+        anyhow::ensure!(
+            config.origin_port != state.port(),
+            "Relay gateway must use a separate port from Mini."
+        );
+        let binary = tunnel::ensure_cloudflared(&state.profile, None).await?;
+        let mut edge_addrs = Vec::new();
+        let mut provisioning = None;
+        if config.dns_enabled || config.mode == "named" {
+            let engine = dns_engine(&config)?;
+            for name in ["region1.v2.argotunnel.com", "region2.v2.argotunnel.com"] {
+                if config.dns_enabled {
+                    let result = engine.resolve(name).await?;
+                    edge_addrs.extend(
+                        result
+                            .addresses
+                            .into_iter()
+                            .map(|ip| SocketAddr::new(ip, 7844)),
+                    );
+                } else {
+                    edge_addrs.extend(tokio::net::lookup_host((name, 7844)).await?);
+                }
+            }
+            anyhow::ensure!(
+                !edge_addrs.is_empty(),
+                "Cloudflare DNS returned no tunnel edge addresses."
+            );
+            if config.mode == "quick" {
+                let ips = engine.resolve("api.trycloudflare.com").await?.addresses;
+                provisioning = Some(provisioning::ProvisioningProxy::start(ips).await?);
+            }
+        }
+        let listener =
+            tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, config.origin_port))
+                .await
+                .map_err(|e| {
+                    anyhow::anyhow!("Cannot bind relay gateway port {}: {e}", config.origin_port)
+                })?;
+        let port = listener.local_addr()?.port();
+        let host = self
+            .router
+            .lock()
+            .unwrap()
+            .clone()
+            .ok_or_else(|| anyhow::anyhow!("Mini host is not ready."))?;
+        let app = Router::new()
+            .fallback_service(host)
+            .layer(axum::middleware::from_fn_with_state(
+                state.clone(),
+                gateway::guard,
+            ));
+        let protocol = match config.tunnel_protocol.as_str() {
+            "quic" => TunnelProtocol::Quic,
+            "http2" => TunnelProtocol::Http2,
+            _ => TunnelProtocol::Auto,
+        };
+        let tunnel = TunnelManager::start(TunnelConfig {
+            binary,
+            profile_dir: state.profile.clone(),
+            origin_port: port,
+            protocol,
+            mode,
+            edge_addrs,
+            quick_service: provisioning.as_ref().map(|p| p.addr()),
+        })
+        .await?;
+        let gateway = tokio::spawn(async move {
+            if let Err(e) = axum::serve(
+                listener,
+                app.into_make_service_with_connect_info::<SocketAddr>(),
+            )
+            .await
+            {
+                tracing::warn!(error = %e, "relay gateway stopped");
+            }
+        });
+        Ok(Runtime {
+            tunnel,
+            gateway,
+            _provisioning: provisioning,
+            port,
+        })
+    }
+
+    pub async fn stop(&self, state: &S) {
+        self.cancel.send_replace(());
+        let _operation = self.operation.lock().await;
+        self.stop_locked(state).await;
+    }
+
+    async fn stop_locked(&self, state: &S) {
+        self.stop_runtime_locked(state, true).await;
+    }
+
+    async fn stop_runtime_locked(&self, state: &S, revoke: bool) {
+        self.awake.lock().unwrap().take();
+        let runtime = self.runtime.lock().unwrap().take();
+        if let Some(mut runtime) = runtime {
+            runtime.gateway.abort();
+            let _ = runtime.tunnel.stop().await;
+        }
+        if revoke {
+            self.sessions.lock().unwrap().clear(state);
+        }
+        self.starting.store(false, Ordering::Relaxed);
+        *self.error.lock().unwrap() = None;
+    }
+
+    fn sync_awake(&self, state: &S) {
+        let runtime = self.runtime.lock().unwrap();
+        let active = self.starting.load(Ordering::Relaxed)
+            || runtime.as_ref().is_some_and(|r| {
+                matches!(
+                    r.tunnel.snapshot().phase,
+                    TunnelPhase::Starting | TunnelPhase::Running | TunnelPhase::Reconnecting
+                )
+            });
+        let enabled = self.config(state).is_ok_and(|c| c.prevent_sleep) && active;
+        let mut awake = self.awake.lock().unwrap();
+        if !enabled {
+            awake.take();
+            *self.awake_error.lock().unwrap() = None;
+        } else if awake.as_mut().is_none_or(|a| !a.is_active()) {
+            awake.take();
+            match power::KeepAwake::acquire() {
+                Ok(assertion) => {
+                    *awake = Some(assertion);
+                    *self.awake_error.lock().unwrap() = None;
+                }
+                Err(_) => {
+                    *self.awake_error.lock().unwrap() =
+                        Some("Could not hold the Mac idle-sleep assertion.".into());
+                }
+            }
+        }
+    }
+}
+
+pub(crate) fn spawn(state: S, mut stop: tokio::sync::watch::Receiver<bool>) {
+    let auto_state = state.clone();
+    let mut auto_stop = stop.clone();
+    let cancelled = state.relay.cancel.subscribe();
+    tokio::spawn(async move {
+        if auto_state
+            .relay
+            .config(&auto_state)
+            .is_ok_and(|c| c.auto_start)
+        {
+            tokio::select! {
+                biased;
+                _ = auto_stop.changed() => {},
+                _ = async {
+                    let _operation = auto_state.relay.operation.lock().await;
+                    let _ = auto_state.relay.start_locked(&auto_state, cancelled).await;
+                } => {},
+            }
+        }
+    });
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(std::time::Duration::from_millis(250));
+        loop {
+            tokio::select! {
+                biased;
+                _ = stop.changed() => break,
+                _ = tick.tick() => state.relay.sync_awake(&state),
+            }
+        }
+        state.relay.awake.lock().unwrap().take();
+    });
+}
+
+fn dns_engine(config: &Config) -> anyhow::Result<dns::DnsEngine> {
+    let mut dns = dns::DnsConfig {
+        protocol: serde_json::from_value(json!(config.dns_protocol))?,
+        ..Default::default()
+    };
+    if config.dns_ipv6 {
+        dns.nameservers = vec![
+            "[2606:4700:4700::1111]:53".parse()?,
+            "[2606:4700:4700::1001]:53".parse()?,
+        ];
+    }
+    Ok(dns::DnsEngine::new(dns)?)
+}
+
+fn failure(e: impl std::fmt::Display) -> ApiError {
+    err(ErrorCode::InvalidInput, e.to_string())
+}
+
+pub fn router(state: S) -> Router {
+    Router::new()
+        .route("/api/v1/relay", get(read).put(update))
+        .route("/api/v1/relay/start", post(start))
+        .route("/api/v1/relay/stop", post(stop))
+        .route("/api/v1/relay/test", post(test))
+        .route("/api/v1/relay/warp/test", post(test_warp))
+        .route("/api/v1/relay/pair", post(pair))
+        .route("/api/v1/relay/sessions", get(list_sessions))
+        .route("/api/v1/relay/sessions/{id}", delete(revoke_session))
+        .with_state(state)
+}
+
+async fn read(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
+    c.need_sc()?;
+    Ok(Json(s.relay.snapshot(&s).map_err(failure)?))
+}
+
+async fn update(
+    State(s): State<S>,
+    c: Caller,
+    Json(mut body): Json<Value>,
+) -> ApiResult<Json<Value>> {
+    c.need_sc()?;
+    let cancelled = s.relay.cancel.subscribe();
+    let _operation = s.relay.operation.lock().await;
+    let token = body.as_object_mut().and_then(|o| o.remove("tunnelToken"));
+    let config: Config = serde_json::from_value(body).map_err(failure)?;
+    config.validate().map_err(failure)?;
+    let token = token
+        .map(|v| {
+            v.as_str()
+                .map(String::from)
+                .ok_or_else(|| failure("Tunnel token must be a string."))
+        })
+        .transpose()?;
+    if let Some(t) = &token {
+        if t.len() > 16384 || t.contains(['\0', '\r', '\n']) {
+            return Err(failure("Invalid tunnel token."));
+        }
+    }
+    let changed = s
+        .relay
+        .config(&s)
+        .map_err(failure)?
+        .connection_changed(&config)
+        || token.is_some();
+    let restart = changed
+        && s.relay.runtime.lock().unwrap().as_ref().is_some_and(|r| {
+            matches!(
+                r.tunnel.snapshot().phase,
+                TunnelPhase::Running | TunnelPhase::Starting | TunnelPhase::Reconnecting
+            )
+        });
+    if let Some(t) = token {
+        let credentials = s.relay.credentials.clone();
+        let store = s.store.clone();
+        let t = Zeroizing::new(t);
+        let t = tokio::task::spawn_blocking(move || {
+            credentials.save(&store, &t)?;
+            Ok::<_, anyhow::Error>(t)
+        })
+        .await
+        .map_err(failure)?
+        .map_err(failure)?;
+        *s.relay.token.lock().unwrap() = t;
+    }
+    s.store.setting_set(
+        "relay.config",
+        &serde_json::to_value(config).map_err(failure)?,
+    )?;
+    if changed {
+        s.relay.sessions.lock().unwrap().clear(&s);
+    }
+    if restart {
+        s.relay.stop_locked(&s).await;
+        s.relay.start_locked(&s, cancelled).await.map_err(failure)?;
+    }
+    s.relay.sync_awake(&s);
+    Ok(Json(s.relay.snapshot(&s).map_err(failure)?))
+}
+
+async fn start(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
+    c.need_sc()?;
+    s.relay.start(&s).await.map_err(failure)?;
+    Ok(Json(s.relay.snapshot(&s).map_err(failure)?))
+}
+
+async fn stop(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
+    c.need_sc()?;
+    s.relay.stop(&s).await;
+    Ok(Json(s.relay.snapshot(&s).map_err(failure)?))
+}
+
+#[derive(Default, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PairRequest {
+    #[serde(default)]
+    scope: sessions::Scope,
+}
+
+async fn pair(
+    State(s): State<S>,
+    c: Caller,
+    body: Option<Json<PairRequest>>,
+) -> ApiResult<Json<Value>> {
+    c.need_sc()?;
+    let _operation = s.relay.operation.lock().await;
+    let url = s
+        .relay
+        .public_url()
+        .await
+        .ok_or_else(|| failure("Start the relay before pairing."))?;
+    Ok(Json(
+        s.relay
+            .sessions
+            .lock()
+            .unwrap()
+            .pair(&url, body.map(|b| b.0.scope).unwrap_or_default()),
+    ))
+}
+
+async fn list_sessions(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
+    c.need_sc()?;
+    Ok(Json(
+        json!({"sessions":s.relay.sessions.lock().unwrap().list(&s)}),
+    ))
+}
+
+async fn revoke_session(
+    State(s): State<S>,
+    c: Caller,
+    Path(id): Path<String>,
+) -> ApiResult<Json<Value>> {
+    c.need_sc()?;
+    let revoked = s
+        .relay
+        .sessions
+        .lock()
+        .unwrap()
+        .revoke(&s, &id)
+        .map_err(failure)?;
+    if !revoked {
+        return Err(err(ErrorCode::NotFound, "Relay session not found."));
+    }
+    Ok(Json(json!({"revoked":true})))
+}
+
+async fn test(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
+    c.need_sc()?;
+    let config = s.relay.config(&s).map_err(failure)?;
+    let started = std::time::Instant::now();
+    let engine = dns_engine(&config).map_err(failure)?;
+    let value = match engine.resolve("region1.v2.argotunnel.com").await {
+        Ok(result) => {
+            json!({"ok": !result.addresses.is_empty(), "protocol": result.protocols.first().copied().unwrap_or_default(),
+            "addresses":result.addresses,"elapsedMs":result.elapsed_ms,"systemDnsUntouched":true,"attempts":result.attempts})
+        }
+        Err(e) => {
+            json!({"ok":false,"protocol":config.dns_protocol,"addresses":[],"elapsedMs":started.elapsed().as_millis() as u64,
+            "systemDnsUntouched":true,"error":e.to_string(),"attempts":e.attempts})
+        }
+    };
+    Ok(Json(value))
+}
+
+async fn test_warp(c: Caller) -> ApiResult<Json<warp::WarpTestResult>> {
+    c.need_sc()?;
+    Ok(Json(
+        warp::test(&warp::WarpTestConfig::default())
+            .await
+            .map_err(failure)?,
+    ))
+}
+
+#[cfg(test)]
+mod lifecycle_tests;
+#[cfg(test)]
+mod live_tests;
+#[cfg(test)]
+mod session_tests;
+#[cfg(test)]
+mod tests;
