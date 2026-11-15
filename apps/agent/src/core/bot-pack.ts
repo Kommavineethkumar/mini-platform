@@ -592,4 +592,3 @@ export function archetypePack(slug: string, now = Date.now()): BotPackV2 | undef
 export function allArchetypesPack(now = Date.now()): BotPackV2 {
   return { schema: BOT_PACK_SCHEMA, exportedAt: now, bots: clone(BOT_ARCHETYPES as BotPackBotSpec[]) };
 }
-

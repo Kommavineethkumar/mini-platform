@@ -8,5 +8,3 @@ h1 { font-size: var(--fs-head); margin: 0 0 16px; } h2 { font-size: var(--fs-tit
 @media (max-width: 639px) { .page { padding: 12px; } .actions > * { max-width: 100%; } }
 @media (pointer: coarse) { button, input, select, textarea { min-height: 44px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
-
-
