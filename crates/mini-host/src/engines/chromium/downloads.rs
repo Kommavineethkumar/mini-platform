@@ -29,6 +29,17 @@ fn filename(name: &str) -> String {
     }
 }
 
+fn copy_to_new(source: &std::path::Path, dest: &std::path::Path) -> std::io::Result<()> {
+    let mut source = std::fs::File::open(source)?;
+    let mut target = std::fs::OpenOptions::new().write(true).create_new(true).open(dest)?;
+    if let Err(error) = std::io::copy(&mut source, &mut target) {
+        drop(target);
+        let _ = std::fs::remove_file(dest);
+        return Err(error);
+    }
+    Ok(())
+}
+
 fn finish(dir: &std::path::Path, guid: &str, name: &str) -> std::io::Result<PathBuf> {
     let source = dir.join(guid);
     let name = filename(name);
@@ -37,7 +48,10 @@ fn finish(dir: &std::path::Path, guid: &str, name: &str) -> std::io::Result<Path
     let ext = path.extension().map(|s| format!(".{}", s.to_string_lossy())).unwrap_or_default();
     for i in 0..1000 {
         let dest = dir.join(if i == 0 { name.clone() } else { format!("{stem} ({i}){ext}") });
-        match std::fs::hard_link(&source, &dest) {
+        let result = std::fs::hard_link(&source, &dest).or_else(|error| {
+            if error.kind() == std::io::ErrorKind::AlreadyExists { Err(error) } else { copy_to_new(&source, &dest) }
+        });
+        match result {
             Ok(()) => {
                 std::fs::remove_file(source)?;
                 return Ok(dest);
@@ -120,6 +134,21 @@ impl Chromium {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn fallback_copy_preserves_source_and_never_overwrites() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("guid");
+        let dest = dir.path().join("file.txt");
+        std::fs::write(&source, "new").unwrap();
+        std::fs::write(&dest, "old").unwrap();
+        assert_eq!(copy_to_new(&source, &dest).unwrap_err().kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(std::fs::read_to_string(&dest).unwrap(), "old");
+        let fresh = dir.path().join("file (1).txt");
+        copy_to_new(&source, &fresh).unwrap();
+        assert_eq!(std::fs::read_to_string(&fresh).unwrap(), "new");
+        assert_eq!(std::fs::read_to_string(&source).unwrap(), "new");
+    }
+
     #[test]
     fn completed_downloads_preserve_existing_files_and_confine_names() {
         let dir = tempfile::tempdir().unwrap();
