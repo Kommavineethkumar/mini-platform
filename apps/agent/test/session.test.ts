@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { Control, RunSlots, clampRuns } from "../src/core/control";
 import { AgentSession, runTurn } from "../src/core/loop";
 import { AgentStore } from "../src/core/store";
-import type { ContentBlock, ModelMessage } from "../src/core/types";
+import type { ContentBlock, InteractionMode, ModelMessage } from "../src/core/types";
 import { FakePlatform, action, done, opts, text, tool } from "./fake";
 
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
@@ -37,6 +37,70 @@ describe("bot mentions", () => {
 });
 
 describe("steer and queue (H2)", () => {
+  it("keeps the send-time mode when the selected chat or mode changes before dispatch", async () => {
+    const { p, gates } = held();
+    let selectedMode: InteractionMode = "plan";
+    const s = new AgentSession(p, () => opts({ interactionMode: selectedMode }));
+    s.send("first");
+    await tick();
+    s.send("queued plan");
+    expect(s.queuedItems()[0]).toMatchObject({ text: "queued plan", interactionMode: "plan" });
+    selectedMode = "act";
+    gates[0]();
+    await tick(5);
+    gates[1]();
+    await s.idle();
+    const store = new AgentStore(p.store);
+    const runs = await Promise.all((await store.listRuns()).map((r) => store.getRun(r.id)));
+    expect(runs.find((r) => r?.prompt === "queued plan")).toMatchObject({ interactionMode: "plan", mode: "read" });
+  });
+
+  it("only lets an implicit same-mode message steer, including a queued edit", async () => {
+    const { p, gates } = held();
+    let selectedMode: InteractionMode = "plan";
+    const s = new AgentSession(p, () => opts({ interactionMode: selectedMode }));
+    s.send("first");
+    await tick();
+    const same = s.send("same mode");
+    expect(s.updateQueued(same.id, { how: "steer" })).toBe(true);
+    selectedMode = "act";
+    const other = s.send("different mode", undefined, "steer");
+    const explicit = s.send("explicit mode", undefined, "steer", { interactionMode: "plan" });
+    expect(s.updateQueued(other.id, { how: "steer" })).toBe(true);
+    expect(s.updateQueued(explicit.id, { how: "steer" })).toBe(true);
+    expect(s.snapshot.queue.map((q) => q.text)).toEqual(["different mode", "explicit mode"]);
+    gates[0]();
+    await tick(5);
+    expect(textOf(p.requests[1].messages.at(-1)!)).toContain("same mode");
+    gates[1]();
+    await tick(5);
+    gates[2]();
+    await tick(5);
+    gates[3]();
+    await s.idle();
+    expect((await new AgentStore(p.store).listRuns())).toHaveLength(3);
+  });
+
+  it("passes the captured mode to failed-send recovery", async () => {
+    const { p, gates } = held();
+    let selectedMode: InteractionMode = "plan";
+    const failed: unknown[] = [];
+    const s = new AgentSession(p, () => opts({ interactionMode: selectedMode }), undefined, undefined, undefined, undefined, async (q) => { failed.push(q); });
+    s.send("first");
+    await tick();
+    s.send("queued plan");
+    selectedMode = "act";
+    s.stop();
+    gates[0]();
+    await s.idle();
+    s.resume();
+    await tick(5);
+    s.stop();
+    gates[1]();
+    await s.idle();
+    expect(failed).toContainEqual(expect.objectContaining({ text: "queued plan", interactionMode: "plan" }));
+  });
+
   it("steer stops the current reply at once and continues the same run with the new message", async () => {
     const { p, gates } = held();
     const s = new AgentSession(p, () => opts(), undefined, undefined, undefined, () => "queue");

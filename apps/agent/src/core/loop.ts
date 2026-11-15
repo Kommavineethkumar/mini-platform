@@ -2075,8 +2075,10 @@ export interface Queued {
   attachments?: ContextAttachment[];
   /** How it was sent: waiting its turn, or meant to steer a run that had not started yet. */
   how?: FollowUp;
-  /** The mode this message runs in (absent: the session's). */
+  /** The mode captured when the message was sent, if provided by the session. */
   interactionMode?: InteractionMode;
+  /** Explicitly addressed modes always start a separate turn. */
+  explicitInteractionMode?: boolean;
   /** A bot that answers this message (with its instructions and limits) instead of the chat's own agent. */
   targetBotId?: string;
   queuedAt?: number;
@@ -2120,6 +2122,7 @@ export class AgentSession {
   private seq = 0;
   private halt = false;
   private failed = false;
+  private runningInteractionMode: InteractionMode | undefined;
 
   constructor(
     private p: AgentPlatform,
@@ -2175,17 +2178,19 @@ export class AgentSession {
    */
   send(text: string, attachments?: ContextAttachment[], how: FollowUp = this.followUp(), idOrOptions?: string | SendOptions): Queued {
     const o: SendOptions = typeof idOrOptions === "string" ? { id: idOrOptions } : idOrOptions ?? {};
+    const interactionMode = o.interactionMode ?? this.options().interactionMode;
     const q: Queued = {
       id: o.id ?? `q${++this.seq}`,
       text,
       attachments,
       how,
-      ...(o.interactionMode ? { interactionMode: o.interactionMode } : {}),
+      ...(interactionMode ? { interactionMode } : {}),
+      ...(o.interactionMode ? { explicitInteractionMode: true } : {}),
       ...(o.targetBotId ? { targetBotId: o.targetBotId } : {}),
       queuedAt: this.p.now ? this.p.now() : Date.now(),
     };
     // A message for another mode or another bot is a turn of its own: it never steers the running one.
-    if (how === "steer" && !o.interactionMode && !o.targetBotId && this.ctl && this.state.running && !this.state.waiting && !this.halt) {
+    if (how === "steer" && !o.interactionMode && !o.targetBotId && interactionMode === this.runningInteractionMode && this.ctl && this.state.running && !this.state.waiting && !this.halt) {
       this.ctl.steer({ text, attachments });
       return q;
     }
@@ -2214,7 +2219,7 @@ export class AgentSession {
     if (at < 0) return false;
     const current = this.state.queue[at];
     const next: Queued = { ...current, ...(typeof patch.text === "string" && patch.text.trim() ? { text: patch.text } : {}), ...(patch.how ? { how: patch.how } : {}) };
-    if (next.how === "steer" && !next.interactionMode && !next.targetBotId && this.ctl && this.state.running && !this.state.waiting && !this.halt) {
+    if (next.how === "steer" && !next.explicitInteractionMode && !next.targetBotId && next.interactionMode === this.runningInteractionMode && this.ctl && this.state.running && !this.state.waiting && !this.halt) {
       this.ctl.steer({ text: next.text, attachments: next.attachments });
       this.set({ queue: this.state.queue.filter((q) => q.id !== id) });
       return true;
@@ -2307,6 +2312,7 @@ export class AgentSession {
   private async drain() {
     while (this.state.queue.length) {
       const [next, ...rest] = this.state.queue;
+      this.runningInteractionMode = next.interactionMode;
       this.controller = new AbortController();
       const signal = this.controller.signal;
       this.ctl = undefined;
@@ -2349,7 +2355,7 @@ export class AgentSession {
         release();
       }
       // Steering messages that arrived as the run ended go out as ordinary messages, first in line.
-      const late = ctl.takeSteers().map((st): Queued => ({ id: `q${++this.seq}`, text: st.text, attachments: st.attachments, how: "queue", queuedAt: this.p.now ? this.p.now() : Date.now() }));
+      const late = ctl.takeSteers().map((st): Queued => ({ id: `q${++this.seq}`, text: st.text, attachments: st.attachments, how: "queue", interactionMode: next.interactionMode, queuedAt: this.p.now ? this.p.now() : Date.now() }));
       this.controller = undefined;
       this.ctl = undefined;
       this.set({ running: false, pauseRequested: false, ...(late.length ? { queue: [...late, ...this.state.queue] } : {}) });
