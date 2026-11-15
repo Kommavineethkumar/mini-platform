@@ -2,8 +2,8 @@
   {
     "packageId": "dev.mini.agent",
     "version": "1.4.2",
-    "sha256": "1925e62391624767437fd53b3fd984358031f8fa147973bfb8a3ebb74a49246e",
-    "size": 233116,
+    "sha256": "84eae9154aee74e28db05912d6537d6999dfa092ccafb8d9c72d11b110934186",
+    "size": 234815,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
@@ -1177,8 +1177,8 @@
   {
     "packageId": "dev.mini.browser",
     "version": "1.5.0",
-    "sha256": "4c5ed1df29001dd27084b76db9b940ff4aab619d0ea58d817bcbbc3c0aae24af",
-    "size": 134932,
+    "sha256": "1f9764cb52488c2ad4bbab18e1493c4deb13e30e21a57ec25a7e7116c55830b4",
+    "size": 158144,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
@@ -1201,12 +1201,43 @@
           "title": "Browser",
           "slots": [
             "full-page",
-            "pane"
+            "pane",
+            "dock",
+            "sidebar-panel"
           ],
           "default": "pane"
         }
       ],
       "actions": [
+        {
+          "id": "browser.open.v1",
+          "title": "Open in Browser",
+          "description": "Open a web URL in a normal personal Browser tab.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "opened": {
+                "type": "boolean"
+              },
+              "tabId": {
+                "type": "string"
+              }
+            }
+          },
+          "sideEffect": "local",
+          "handler": "ui"
+        },
         {
           "id": "browser.navigate.v1",
           "title": "Open a page",
@@ -1426,6 +1457,22 @@
               "trusted": {
                 "type": "boolean",
                 "description": "True when the click was real operating-system input rather than a script."
+              },
+              "settled": {
+                "type": "boolean",
+                "description": "False when the page opened a dialog before the action finished: it was started but may or may not have taken effect. Never treat it as done and never retry it before answering the dialog and checking with browser.snapshot.v1."
+              },
+              "outcome": {
+                "type": "string",
+                "enum": [
+                  "done",
+                  "unknown"
+                ],
+                "description": "\"done\" when the action finished; \"unknown\" when settled is false."
+              },
+              "pending": {
+                "type": "string",
+                "description": "Only when the outcome is unknown: what to do next."
               },
               "remapped": {
                 "type": "object",
@@ -1713,6 +1760,22 @@
               "trusted": {
                 "type": "boolean"
               },
+              "settled": {
+                "type": "boolean",
+                "description": "False when the page opened a dialog before the action finished: it was started but may or may not have taken effect. Never treat it as done and never retry it before answering the dialog and checking with browser.snapshot.v1."
+              },
+              "outcome": {
+                "type": "string",
+                "enum": [
+                  "done",
+                  "unknown"
+                ],
+                "description": "\"done\" when the action finished; \"unknown\" when settled is false."
+              },
+              "pending": {
+                "type": "string",
+                "description": "Only when the outcome is unknown: what to do next."
+              },
               "remapped": {
                 "type": "object"
               },
@@ -1791,6 +1854,22 @@
               },
               "trusted": {
                 "type": "boolean"
+              },
+              "settled": {
+                "type": "boolean",
+                "description": "False when the page opened a dialog before the action finished: it was started but may or may not have taken effect. Never treat it as done and never retry it before answering the dialog and checking with browser.snapshot.v1."
+              },
+              "outcome": {
+                "type": "string",
+                "enum": [
+                  "done",
+                  "unknown"
+                ],
+                "description": "\"done\" when the action finished; \"unknown\" when settled is false."
+              },
+              "pending": {
+                "type": "string",
+                "description": "Only when the outcome is unknown: what to do next."
               },
               "notes": {
                 "type": "array",
@@ -1873,6 +1952,22 @@
               "trusted": {
                 "type": "boolean"
               },
+              "settled": {
+                "type": "boolean",
+                "description": "False when the page opened a dialog before the action finished: it was started but may or may not have taken effect. Never treat it as done and never retry it before answering the dialog and checking with browser.snapshot.v1."
+              },
+              "outcome": {
+                "type": "string",
+                "enum": [
+                  "done",
+                  "unknown"
+                ],
+                "description": "\"done\" when the action finished; \"unknown\" when settled is false."
+              },
+              "pending": {
+                "type": "string",
+                "description": "Only when the outcome is unknown: what to do next."
+              },
               "remapped": {
                 "type": "object"
               },
@@ -1933,6 +2028,22 @@
               },
               "trusted": {
                 "type": "boolean"
+              },
+              "settled": {
+                "type": "boolean",
+                "description": "False when the page opened a dialog before the action finished: it was started but may or may not have taken effect. Never treat it as done and never retry it before answering the dialog and checking with browser.snapshot.v1."
+              },
+              "outcome": {
+                "type": "string",
+                "enum": [
+                  "done",
+                  "unknown"
+                ],
+                "description": "\"done\" when the action finished; \"unknown\" when settled is false."
+              },
+              "pending": {
+                "type": "string",
+                "description": "Only when the outcome is unknown: what to do next."
               },
               "remapped": {
                 "type": "object"
@@ -2015,6 +2126,22 @@
               },
               "trusted": {
                 "type": "boolean"
+              },
+              "settled": {
+                "type": "boolean",
+                "description": "False when the page opened a dialog before the action finished: it was started but may or may not have taken effect. Never treat it as done and never retry it before answering the dialog and checking with browser.snapshot.v1."
+              },
+              "outcome": {
+                "type": "string",
+                "enum": [
+                  "done",
+                  "unknown"
+                ],
+                "description": "\"done\" when the action finished; \"unknown\" when settled is false."
+              },
+              "pending": {
+                "type": "string",
+                "description": "Only when the outcome is unknown: what to do next."
               },
               "notes": {
                 "type": "array",
@@ -2783,6 +2910,10 @@
       ],
       "capabilities": [
         {
+          "id": "actions.invoke",
+          "reason": "Read selected page text aloud with Voice when you ask."
+        },
+        {
           "id": "host.webview",
           "reason": "Show web pages in tabs"
         },
@@ -2872,8 +3003,8 @@
   {
     "packageId": "dev.mini.builder",
     "version": "1.0.0",
-    "sha256": "ec4ccca2fa06477ed7da04220805255412e680b2b3fb3811b2090c41cf473f6b",
-    "size": 95665,
+    "sha256": "d7d21e3c871adeb58985c2f0672968161d43322fd05290c228d4cdccd79f7aca",
+    "size": 97217,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
@@ -2924,8 +3055,8 @@
   {
     "packageId": "dev.mini.capital",
     "version": "0.1.0",
-    "sha256": "611c4337128f137e60ff058da4aa134b1f24ffc42376e1e94aaf8a6b37071083",
-    "size": 48814,
+    "sha256": "18aa2f2957f842534f28078bbc1cc759022e43cbbaeda61984be1a414fda75ef",
+    "size": 50351,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.capital",
@@ -3639,8 +3770,8 @@
   {
     "packageId": "dev.mini.checkin",
     "version": "0.1.0",
-    "sha256": "b99a3d2ed5c97642da7945b23ae746a7823586cd8a6517da6e2bde1940f147d9",
-    "size": 50664,
+    "sha256": "866879bc498684214f9e0ab76b9c93e67bf318a9cfc85d9adf1d5dbb5975844c",
+    "size": 52244,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.checkin",
@@ -3800,8 +3931,8 @@
   {
     "packageId": "dev.mini.dashboard",
     "version": "1.2.0",
-    "sha256": "9ef951ca2ee095181451fc30dc2b760475bbb125ee99c5288b97242b030b8956",
-    "size": 104238,
+    "sha256": "4be3dbcf71871ca035abc9bb906e463f73ed16c11f18d141fc28529b0c82c5a7",
+    "size": 105764,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
@@ -4124,8 +4255,8 @@
   {
     "packageId": "dev.mini.editor",
     "version": "1.0.0",
-    "sha256": "3a0820d3ce7b344b782c7bcee6e1e1244184ab53bfe1374d23124634fe277573",
-    "size": 304019,
+    "sha256": "eeac55e88a8310d1f835f9f18fe5385ba9e78b84d33973825947d8b30a71221b",
+    "size": 305527,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
@@ -4315,8 +4446,8 @@
   {
     "packageId": "dev.mini.engine.chromium",
     "version": "0.2.0",
-    "sha256": "f165ef957a2bd9d287ac4c654b378ccf4ca1e96b73fa936b652434a210203b02",
-    "size": 44366,
+    "sha256": "696575acf8c9ab22f0b1b5fa314fce038894dcf20b430efbeeaba441eb3a086f",
+    "size": 47661,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.engine.chromium",
@@ -4392,7 +4523,12 @@
           ]
         }
       },
-      "capabilities": [],
+      "capabilities": [
+        {
+          "id": "shell.views",
+          "reason": "Open Browser when you choose to use the Chromium runtime"
+        }
+      ],
       "roles": [
         "desktop",
         "server"
@@ -4403,8 +4539,8 @@
   {
     "packageId": "dev.mini.files",
     "version": "1.0.0",
-    "sha256": "6675730ca2daca050d107957db63613ce9c905b0a95b573ae40bb4c96ddbbb8e",
-    "size": 60035,
+    "sha256": "6e6f9f1ebd2bf5ae2b88eb02bfc323d9fa1568eca61436a85ee23608cc25e8a7",
+    "size": 61534,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
@@ -4873,8 +5009,8 @@
   {
     "packageId": "dev.mini.focus",
     "version": "0.1.0",
-    "sha256": "0e590888bc1366a7b448293ccac2792623d00b1607476dafb255f745bbf7a0bb",
-    "size": 46359,
+    "sha256": "edd296a5127adc79d3327949fc7f6db3569ac79382f71cb9ac201a5f97cf12d8",
+    "size": 47883,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.focus",
@@ -5166,8 +5302,8 @@
   {
     "packageId": "dev.mini.island",
     "version": "1.0.0",
-    "sha256": "678d639a15207ffd083c6b0d1deea046bab765029ae53ef528c822c5720b9f98",
-    "size": 59367,
+    "sha256": "7a25afde1b09de9fff93b18ac90361aa858ac853c871bbe10a85f5636e51e7c4",
+    "size": 60883,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.island",
@@ -5251,8 +5387,8 @@
   {
     "packageId": "dev.mini.notes",
     "version": "1.2.0",
-    "sha256": "d987cc340877dfe3edcc5dfc64990e84feb756020b928366423730438ef89d60",
-    "size": 84332,
+    "sha256": "f780e0a39928109288e251ed5a749721914b95e083847fa77f9f7d860bf57527",
+    "size": 85829,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
@@ -5826,8 +5962,8 @@
   {
     "packageId": "dev.mini.portal",
     "version": "0.1.0",
-    "sha256": "086d08307b480df73cb1e97adab7b0115da6ffa52942d9beb96e43bd988b55bd",
-    "size": 136829,
+    "sha256": "2980a7c86ab8c175e1e982c73a9fa1caa270b06ff7e5426519ab637c1c77b95f",
+    "size": 138464,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
@@ -5915,8 +6051,8 @@
   {
     "packageId": "dev.mini.reader",
     "version": "1.0.0",
-    "sha256": "97f35ecb8eef64deb3cde0b13893273be5b94a8327591d165b47529d922030b9",
-    "size": 584386,
+    "sha256": "3f8e83606241a38b4054fe8a6c4827a6babc9c78c681d1f47f37be1b64349c19",
+    "size": 585999,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
@@ -6426,8 +6562,8 @@
   {
     "packageId": "dev.mini.recipes",
     "version": "1.3.1",
-    "sha256": "096504b143b970565026e0668dd8339eeafb50d9b01ae5a65bf6fca37724a9ec",
-    "size": 81259,
+    "sha256": "bb7ae94eff39caba2aa8b218cacf65d58a4dc75095e544f8567da44f4f5a4163",
+    "size": 82794,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
@@ -7145,8 +7281,8 @@
   {
     "packageId": "dev.mini.sysmon",
     "version": "1.1.1",
-    "sha256": "7983ea9a057c06f99a07b2c2185d0020ca01e29a7e8f3d7c0eb8d3560b91b477",
-    "size": 97436,
+    "sha256": "ce94be2db002389379bce7b2dd4a7243bd6e58de666776e873dbbd74576e40c3",
+    "size": 99017,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sysmon",
@@ -7508,8 +7644,8 @@
   {
     "packageId": "dev.mini.teamboard",
     "version": "1.0.0",
-    "sha256": "051b4d84159cd125b388d82b8ab5e6ad83347d4af61adc0d77c55de4c65a8034",
-    "size": 108483,
+    "sha256": "93cc6cb03c5cba2680cbdf86794bff074d486a19ec98fa2a8618c9cd031243ec",
+    "size": 110031,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
@@ -8127,8 +8263,8 @@
   {
     "packageId": "dev.mini.terminal",
     "version": "1.3.0",
-    "sha256": "5346e2c6f7387a6206946cfb7842e3ee358bf9edbffee7e6464a5f872c8b939f",
-    "size": 210826,
+    "sha256": "b0ddb2e0343dcd8ae9cc40cb8d42a17e8c7cc5f27d92658b5160764118838399",
+    "size": 212453,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
@@ -8576,8 +8712,8 @@
   {
     "packageId": "dev.mini.vault",
     "version": "1.0.0",
-    "sha256": "369074a4f00c4d81a9df2c65c0909b26a574b8b660efa807f6133beb4ef638f0",
-    "size": 50215,
+    "sha256": "26ab6d64b9810b5433e5d8571dce5349d94fac798bf672b4b1ba190ed18816fb",
+    "size": 51758,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.vault",
@@ -8621,8 +8757,8 @@
   {
     "packageId": "dev.mini.voice",
     "version": "2.0.0",
-    "sha256": "7d5f739fcc734d44b309bbf8f67b2342f140370dfd3944d7f96148d0b371a8d1",
-    "size": 65309,
+    "sha256": "25ee7add4f8de7801e469abd8b0788bb5167ed50af2838191317fc1d24824907",
+    "size": 66858,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.voice",
