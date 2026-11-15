@@ -19,7 +19,7 @@ import { AgentStore, K, MemoryKv, adoptListFields, titleFrom } from "./store";
 import { BudgetPool, MAX_FANOUT_CONCURRENCY, MAX_REPORT_CHARS, Mutex, childProgressLine, fenceReport, runChildTurn, touchesBrowser, type ChildRunHost, type SubAgentSpec } from "./subagents";
 import { teamTurn } from "./team-turn";
 import { ModelStreamError, TurnAssembler, addUsage, type ToolUse } from "./stream";
-import { PROGRESSIVE_TOOL_THRESHOLD, activateToolNamespaces, buildTools, filterActions, initialActiveTools, parseModelKey, progressiveCatalog, resolveTool, type ToolMap } from "./tools";
+import { PROGRESSIVE_TOOL_THRESHOLD, activateToolNamespaces, buildTools, filterActions, initialActiveTools, matchesAllowedAction, parseModelKey, progressiveCatalog, resolveTool, type ToolMap } from "./tools";
 import { AGENT_APP_ID } from "./types";
 import { extractToolImages, imageAttachment, userContent } from "./vision";
 import {
@@ -1026,14 +1026,14 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     const own = target.botAllowedActions?.length ? target.botAllowedActions : undefined;
     if (!own) return allowedActions;
     if (!allowedActions) return own;
-    return own.filter((a) => allowedActions.includes(a) || allowedActions.includes("*"));
+    return actions.filter((action) => matchesAllowedAction(action, own) && matchesAllowedAction(action, allowedActions)).map((action) => action.id);
   };
 
   /** A child's mode, step limit, model and effort: what it asked for, inside what its role and this run allow. */
   const childSettings = (inp: { mode?: unknown; maxSteps?: number; model?: string; thinking?: RunOptions["thinking"] }, roleSpec: RoleSpec | undefined) => {
     // The sub-agent never gets more than this run has: the stricter of the run's mode, the role's and the requested one.
     const mode = stricterMode(stricterMode(guard.mode, roleSpec?.mode), inp.mode);
-    const maxSteps = Math.max(1, Math.min(50, Math.floor(inp.maxSteps ?? roleSpec?.maxSteps ?? (opts.maxSteps || 25))));
+    const maxSteps = Math.max(1, Math.floor(Math.min(50, opts.maxSteps || 25, roleSpec?.maxSteps ?? 50, inp.maxSteps ?? 50)));
     const modelKey = inp.model ?? roleSpec?.model;
     const model = modelKey ? parseModelKey(modelKey) : { provider: activeProvider, model: activeModel };
     const thinking = inp.thinking ?? roleSpec?.thinking ?? opts.thinking;
@@ -1074,7 +1074,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
       childTask = `${inp.task}\n\nFollow this skill guidance (${body.name}):\n${body.body.slice(0, 60_000)}`;
     }
     const { mode: childMode, maxSteps: childMaxSteps, model, thinking } = childSettings(inp, roleSpec);
-    return withBudget(inp.tokenBudget, (tokenBudget) => runSubAgent(tu, {
+    const botBudget = target?.botTokenBudget && target.botTokenBudget > 0 ? target.botTokenBudget : undefined;
+    const requestedBudget = botBudget === undefined ? inp.tokenBudget : inp.tokenBudget && inp.tokenBudget > 0 ? Math.min(botBudget, inp.tokenBudget) : botBudget;
+    return withBudget(requestedBudget, (tokenBudget) => runSubAgent(tu, {
       virtual: "delegate",
       action: "agent.delegate.v1",
       title: `${roleSpec ? `${roleSpec.label} · ` : "Sub-agent · "}${inp.task.replace(/\s+/g, " ").slice(0, 70)}`,

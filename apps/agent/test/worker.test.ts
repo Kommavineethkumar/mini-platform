@@ -331,6 +331,15 @@ describe("a bot's mode caps every caller", () => {
     expect(runMode(kv, out.runId)).toBe("ask");
   });
 
+  it("caps delegated steps and token budgets at the bot's limits", async () => {
+    for (const requested of [0, 5000, 500]) {
+      const { ctx, kv } = fakeCtx([say("Report")]);
+      kv.set("conv:bot", { ...bot("full"), botMaxSteps: 5, botTokenBudget: 1000 });
+      const out = await worker["agent.delegate.v1"]({ task: "Check", botId: "bot", maxSteps: 50, tokenBudget: requested }, ctx as never);
+      expect(kv.get(`run:${out.runId}`)).toMatchObject({ maxSteps: 5, budget: requested === 500 ? 500 : 1000 });
+    }
+  });
+
   it("agent.delegate.v1 as a read bot asked for full runs read", async () => {
     const { ctx, kv } = fakeCtx([say("Report")]);
     kv.set("conv:bot", bot("read"));

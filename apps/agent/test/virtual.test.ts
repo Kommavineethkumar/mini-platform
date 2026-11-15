@@ -178,6 +178,23 @@ describe("ask_user (H32)", () => {
 describe("delegate (H19)", () => {
   const withTools = () => [action("notes.list.v1"), action("notes.create.v1", "local")];
 
+  it("intersects a delegated bot's allowlist with the parent's allowlist", async () => {
+    for (const [own, expected] of [["calendar.*", false], ["notes.create.v1", true]] as const) {
+      const p = new FakePlatform({
+        actions: [action("notes.create.v1", "local"), action("calendar.create.v1", "local"), action("notes.list.v1")],
+        script: [[tool("d1", "delegate", { task: "Check", botId: "bot", maxSteps: 50, tokenBudget: 5000 }), done("tool_use")], [text("Done"), done()], [text("Done"), done()]],
+      });
+      await new AgentStore(p.store).saveConversation({ id: "bot", title: "Bot", bot: true, botMode: "full", botAllowedActions: [own], botMaxSteps: 5, botTokenBudget: 1000, createdAt: 1, updatedAt: 1, items: [], history: [] });
+      const parent = await runTurn(p, { text: "go", options: opts({ mode: "full", allowedActions: ["notes.*"] }) });
+      const childId = parent.run.steps.find((step) => step.virtual === "delegate")?.subRunId;
+      expect(childId).toBeTruthy();
+      expect(await new AgentStore(p.store).getRun(childId!)).toMatchObject({ maxSteps: 5, budget: 1000 });
+      expect(toolNames(p, 1).includes("notes__create__v1")).toBe(expected);
+      expect(toolNames(p, 1)).not.toContain("calendar__create__v1");
+      expect(toolNames(p, 1)).toContain("notes__list__v1");
+    }
+  });
+
   it("runs a sub-agent with a clean context and returns its report", async () => {
     const p = new FakePlatform({
       actions: withTools(),

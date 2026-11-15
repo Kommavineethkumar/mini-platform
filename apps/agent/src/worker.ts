@@ -426,6 +426,10 @@ async function runDelegate(ctx: WorkerCtx, input: DelegateInput): Promise<Delega
   // The bot's own mode caps the caller's (a bot without one reads only, as its own turns do); a role can only make it stricter.
   const mode = stricterMode(effectiveMode(cfg.mode, input.mode, bot), roleSpec?.mode);
   const parentRun = typeof ctx.task === "string" && ctx.task ? ctx.task : "";
+  const stepCap = Math.min(MAX_DELEGATE_STEPS, roleSpec?.maxSteps ?? MAX_DELEGATE_STEPS, bot?.botMaxSteps ?? MAX_DELEGATE_STEPS);
+  const requestedBudget = typeof input.tokenBudget === "number" && Number.isFinite(input.tokenBudget) ? input.tokenBudget : undefined;
+  const botBudget = typeof bot?.botTokenBudget === "number" && bot.botTokenBudget > 0 ? bot.botTokenBudget : undefined;
+  const tokenBudget = botBudget === undefined ? requestedBudget ?? cfg.tokenBudget : requestedBudget && requestedBudget > 0 ? Math.min(botBudget, requestedBudget) : botBudget;
   const r = await runTurn(platform, {
     text: task,
     options: {
@@ -433,10 +437,10 @@ async function runDelegate(ctx: WorkerCtx, input: DelegateInput): Promise<Delega
       provider,
       model: modelId,
       research: roleSpec?.research ?? false,
-      maxSteps: clampInt(input.maxSteps, 1, MAX_DELEGATE_STEPS, roleSpec?.maxSteps ? Math.min(MAX_DELEGATE_STEPS, roleSpec.maxSteps) : 25),
+      maxSteps: clampInt(input.maxSteps, 1, stepCap, Math.min(25, stepCap)),
       thinking: (input.thinking as Thinking | undefined) ?? roleSpec?.thinking ?? cfg.thinking,
       contextWindow,
-      tokenBudget: typeof input.tokenBudget === "number" ? input.tokenBudget : typeof bot?.botTokenBudget === "number" ? bot.botTokenBudget : cfg.tokenBudget,
+      tokenBudget,
       memory: false,
       rememberTasks: false,
       autoCompact: cfg.autoCompact,
