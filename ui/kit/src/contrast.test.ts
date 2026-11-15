@@ -1,4 +1,7 @@
 // contrast.ts: parsing, compositing, WCAG 2.x contrast and the OKLab lightness clamp, as pure functions.
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { blendOver, clampLightness, contrastRatio, oklabLightness, parseColor, relativeLuminance } from "./contrast";
 
@@ -56,5 +59,36 @@ describe("clampLightness", () => {
     expect(oklabLightness([1, 1, 1])).toBeCloseTo(1, 4);
     expect(oklabLightness([0, 0, 0])).toBeCloseTo(0, 4);
     expect(oklabLightness(parseColor("#007aff")!.rgb)).toBeCloseTo(0.6028, 3); // WebKit computes oklch(0.602765 …) for it
+  });
+});
+
+// Non-text contrast (WCAG 1.4.11) for what collaboration and arrangement draw: peer outlines, tags and pointers, and
+// the snap guide. Read from tokens.css, so changing a hue re-measures it.
+describe("peer hues and guides", () => {
+  const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "tokens.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  const themeBlock = (selector: string) => {
+    const at = css.indexOf(`\n${selector} {`);
+    if (at < 0) throw new Error(`tokens.css has no rule "${selector}"`);
+    return css.slice(at, css.indexOf("\n}", at));
+  };
+  const themes = { light: themeBlock(":root, .mini"), dark: themeBlock(".dark, .mini.dark") };
+  const value = (theme: keyof typeof themes, name: string) => {
+    const m = new RegExp(`${name}:\\s*([^;]+);`).exec(themes[theme]);
+    if (!m) throw new Error(`${name} is not set in the ${theme} theme`);
+    return m[1]!.trim();
+  };
+  const marks = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => `--peer-${i}`).concat("--guide");
+
+  it.each(["light", "dark"] as const)("meet 3:1 against every ground in the %s theme", (theme) => {
+    const low: string[] = [];
+    for (const mark of marks) for (const ground of ["--ground", "--side", "--raised"]) {
+      const r = contrastRatio(value(theme, mark), value(theme, ground));
+      if (r < 3) low.push(`${mark} ${value(theme, mark)} on ${ground}: ${r.toFixed(2)}:1`);
+    }
+    expect(low).toEqual([]);
+  });
+
+  it("are opaque colours the measurement can trust", () => {
+    for (const theme of ["light", "dark"] as const) for (const mark of marks) expect(parseColor(value(theme, mark))?.alpha, `${theme} ${mark}`).toBe(1);
   });
 });

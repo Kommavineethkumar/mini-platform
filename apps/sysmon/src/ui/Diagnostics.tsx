@@ -1,6 +1,7 @@
 // The full Diagnostics page: tiles, live charts (processor and memory by part of Mini), disk by folder with the two actions for
 // caches Mini can rebuild, a process table, health numbers, and "Copy diagnostics". Everything here is about Mini only.
 import { useState } from "preact/hooks";
+import { inShell } from "@mini/kit";
 import type { MetricsDiskCategory, MetricsGroup } from "../core/types";
 import { appName, ago, bytes, clock, cpu as pct, duration, plural } from "../core/format";
 import { groupName, seriesFor, type Series } from "../core/model";
@@ -23,7 +24,7 @@ const nameOf = (g: MetricsGroup) => groupName(g, appName);
 function Tile({ label, value, caption, spark }: { label: string; value: string; caption: string; spark?: { values: number[]; max: number } }) {
   return (
     <div class="tile">
-      <div class="cap">{label}</div>
+      <div class="tile-l">{label}</div>
       <div class="tile-v num">{value}</div>
       <div class="t-meta">{caption}</div>
       {spark && <Spark values={spark.values} max={spark.max} width={150} height={30} />}
@@ -109,7 +110,8 @@ export function Diagnostics({ live, actions, appVersion }: { live: Live; actions
     <main class="sm page">
       <header class="page-h">
         <div>
-          <h1>Diagnostics</h1>
+          {/* Inside Mini the shell already names this view; the heading is kept for standalone use only. */}
+          {!inShell() && <h1>Diagnostics</h1>}
           <p class="muted">Mini only, never your other programs. Updated {clock(snap.t)}{live.hidden ? " (paused while hidden)" : ""}. Up for {duration(snap.uptimeMs)}.</p>
         </div>
         <div class="row-gap">

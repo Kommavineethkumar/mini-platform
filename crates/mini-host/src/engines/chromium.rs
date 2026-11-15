@@ -966,14 +966,15 @@ impl Chromium {
         }
     }
 
-    pub async fn history(&self, id: &str, app: &str, delta: i64) -> MiniResult<()> {
+    pub async fn history(&self, id: &str, app: &str, delta: i64) -> MiniResult<bool> {
         let (t, b) = self.owned(id, app)?;
         let h = b.cdp.send("Page.getNavigationHistory", json!({}), Some(&t.session)).await?;
         let cur = h["currentIndex"].as_i64().unwrap_or(0);
         if let Some(e) = h["entries"].as_array().and_then(|a| a.get((cur + delta).max(-1) as usize)).filter(|_| cur + delta >= 0) {
             b.cdp.send("Page.navigateToHistoryEntry", json!({ "entryId": e["id"] }), Some(&t.session)).await?;
+            return Ok(true);
         }
-        Ok(())
+        Ok(false)
     }
 
     pub async fn simple(&self, id: &str, app: &str, method: &str, params: Value) -> MiniResult<Value> {
@@ -1189,14 +1190,9 @@ impl Chromium {
             "Page.loadEventFired" => {
                 let Some((id, t)) = self.tab_by_session(pack, store, ev.session_id.as_deref()) else { return };
                 self.update(&id, |t| t.loading = false);
+                self.page_event(&t.app_id, &id, "loaded", json!({ "url": t.url, "title": t.title }));
                 let me = self.clone();
-                tokio::spawn(async move {
-                    me.refresh_title(&id).await;
-                    let t2 = me.tabs.lock().unwrap().get(&id).cloned();
-                    if let Some(t2) = t2 {
-                        me.page_event(&t.app_id, &id, "loaded", json!({ "url": t2.url, "title": t2.title }));
-                    }
-                });
+                tokio::spawn(async move { me.refresh_title(&id).await });
             }
             "Inspector.targetCrashed" => {
                 let Some((id, t)) = self.tab_by_session(pack, store, ev.session_id.as_deref()) else { return };

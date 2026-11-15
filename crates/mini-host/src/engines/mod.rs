@@ -1469,8 +1469,8 @@ impl WebviewRouter {
                         json!({})
                     }
                     "back" | "forward" => {
-                        cr.history(&id, &app, if op == "back" { -1 } else { 1 }).await?;
-                        json!({})
+                        let navigated = cr.history(&id, &app, if op == "back" { -1 } else { 1 }).await?;
+                        json!({ "navigated": navigated })
                     }
                     "reload" => {
                         cr.simple(&id, &app, "Page.reload", json!({})).await?;

@@ -80,11 +80,14 @@ export function splitFamilies(list: string): string[] {
   return out;
 }
 
-/** The CSS font-family value: the user's families first, then the platform's, then `monospace`. */
+/** Mini's own monospace (`--mono`), self-hosted by the kit, so the terminal matches code everywhere else in Mini. */
+export const KIT_MONO = "Google Sans Code";
+
+/** The CSS font-family value: the user's families first, then Mini's monospace, then the platform's, then `monospace`. */
 export function fontStack(user: string, os: OsKind): string {
   const seen = new Set<string>();
   const fams: string[] = [];
-  for (const f of [...splitFamilies(user), ...platformFonts(os), "monospace"]) {
+  for (const f of [...splitFamilies(user), KIT_MONO, ...platformFonts(os), "monospace"]) {
     const k = f.toLowerCase();
     if (seen.has(k)) continue;
     seen.add(k); fams.push(quoteFamily(f));

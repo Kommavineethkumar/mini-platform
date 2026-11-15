@@ -149,6 +149,7 @@ pub async fn app_asset(State(s): State<S>, Path((id, version, path)): Path<(Stri
     Response::builder()
         .header("content-type", mime(&rel))
         .header("content-security-policy", csp)
+        .header("access-control-allow-origin", "*")
         .header("x-content-type-options", "nosniff")
         .header("cache-control", cache)
         .body(Body::from(bytes))

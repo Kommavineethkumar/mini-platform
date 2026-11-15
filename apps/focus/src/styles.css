@@ -1,1 +1,360 @@
-:root{font-family:system-ui,sans-serif;color:var(--ink);background:var(--ground)}*{box-sizing:border-box}body{margin:0}main{max-width:560px;margin:auto;padding:clamp(16px,4vw,32px)}header p{color:var(--muted)}h1{font-size:2.5rem;margin:.2em 0}section{background:var(--raised);border:1px solid var(--hair);border-radius:14px;padding:20px;margin:24px 0}.time{font-size:3rem;font-variant-numeric:tabular-nums;margin:.4em 0}progress{width:100%;accent-color:var(--ink)}label{display:grid;gap:8px}input,button{font:inherit;color:inherit;background:var(--raised);border:1px solid var(--hair);border-radius:8px;padding:10px}input{width:100%}button{cursor:pointer}.buttons{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0}button:focus-visible,input:focus-visible,section:focus-visible{outline:3px solid var(--focus-ring);outline-offset:2px}.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+/* Focus — calm architectural timer surface (Session / Raycast Focus) */
+:root {
+  font-family: var(--sans);
+  color: var(--ink);
+  background: var(--ground);
+}
+* { box-sizing: border-box; }
+html, body { min-height: 100%; }
+body {
+  margin: 0;
+  background: var(--ground);
+  color: var(--ink);
+  -webkit-font-smoothing: antialiased;
+}
+
+.focus {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  padding: 24px 16px calc(28px + var(--safe-bottom, 0px));
+}
+.focus.in-shell { padding-top: 20px; }
+.focus > * { width: 100%; max-width: 380px; }
+
+.masthead {
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.masthead h1 {
+  font-size: 16px;
+  font-weight: 600;
+  margin: 0;
+  letter-spacing: -0.015em;
+  color: var(--ink);
+}
+.masthead p {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+/* Stage */
+.stage-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  padding: 8px 0;
+}
+.intent {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  text-align: center;
+  color: var(--ink2);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Architectural 204px SVG ring */
+.dial {
+  position: relative;
+  width: 204px;
+  height: 204px;
+}
+.dial svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.dial .ticks line {
+  stroke: var(--hair2);
+  stroke-width: 1.25;
+  stroke-linecap: round;
+}
+.dial .track {
+  fill: none;
+  stroke: var(--hair2);
+  stroke-width: 1.5;
+}
+.dial .arc {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 800ms linear;
+}
+.dial.idle .arc {
+  transition-duration: 200ms;
+  transition-timing-function: ease;
+}
+.dial.paused .arc { opacity: 0.45; }
+
+.dial-face {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+.time {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 48px;
+  font-weight: 400;
+  letter-spacing: -0.03em;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.dial-caption {
+  margin: 0;
+  max-width: 140px;
+  font-size: 11.5px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dial.paused .dial-caption { color: var(--warn-ink); }
+
+/* Compact task input */
+.intention {
+  width: 100%;
+  max-width: 320px;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  padding: 0 11px;
+  border-radius: 8px;
+  background: var(--raised);
+  box-shadow: 0 0 0 1px var(--hair2);
+  cursor: text;
+}
+.intention:focus-within { box-shadow: 0 0 0 1.5px var(--focus-ring); }
+.intention input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font: inherit;
+  font-size: 13px;
+  color: var(--ink);
+  outline: none;
+}
+.intention input::placeholder { color: var(--faint); }
+
+/* Segmented duration selector */
+.durations {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  gap: 2px;
+  border-radius: 8px;
+  background: var(--fill);
+  box-shadow: inset 0 0 0 1px var(--hair);
+}
+.duration {
+  height: 26px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.duration:hover { color: var(--ink); }
+.duration[aria-pressed="true"] {
+  background: var(--raised);
+  color: var(--ink);
+  box-shadow: var(--card-shadow);
+}
+
+/* Primary & secondary controls */
+.cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 34px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--on-ink);
+  background: var(--ink-fill);
+  transition: opacity 120ms ease;
+}
+.cta:hover { opacity: 0.9; }
+.cta:active { transform: translateY(0.5px); }
+
+.sec-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ink);
+  background: var(--fill2);
+  box-shadow: inset 0 0 0 1px var(--hair2);
+}
+.sec-btn:hover { background: var(--hover); }
+.sec-btn.quiet {
+  background: transparent;
+  box-shadow: none;
+  color: var(--muted);
+}
+.sec-btn.quiet:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+}
+.hint {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--faint);
+}
+.hint kbd {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--fill);
+  box-shadow: inset 0 0 0 1px var(--hair2);
+  font-family: var(--mono);
+  font-size: 10.5px;
+}
+
+/* Custom preset disclosure */
+.custom {
+  width: 100%;
+  max-width: 320px;
+  padding-top: 4px;
+  text-align: center;
+}
+.custom summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 12px;
+  list-style: none;
+  border-radius: 6px;
+  padding: 3px 6px;
+}
+.custom summary::-webkit-details-marker { display: none; }
+.custom summary:hover { color: var(--ink); background: var(--hover); }
+.custom-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  margin-top: 10px;
+  text-align: left;
+}
+.custom-row label {
+  flex: 1 1 120px;
+  display: grid;
+  gap: 4px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.custom-row label.mins { flex: 0 1 76px; }
+.custom-row input {
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--ink);
+  width: 100%;
+  height: 32px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--raised);
+  box-shadow: 0 0 0 1px var(--hair2);
+}
+.done { margin: 0; color: var(--ok-ink); font-size: 12.5px; }
+
+/* Quiet inline stats */
+.stats {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+.stat b {
+  font-family: var(--mono);
+  font-weight: 500;
+  color: var(--ink2);
+  font-variant-numeric: tabular-nums;
+}
+.sep { color: var(--faint); }
+
+.error {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  color: var(--danger-ink);
+  background: var(--danger-wash);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger-ink) 25%, transparent);
+}
+
+.stage-card:focus-visible, .cta:focus-visible, .sec-btn:focus-visible, .duration:focus-visible, summary:focus-visible, .custom-row input:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+.sr-only {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+@media (prefers-reduced-motion: reduce) { .dial .arc, .cta { transition: none; } }
+@media (forced-colors: active) {
+  .cta { background: ButtonText; color: ButtonFace; border: 1px solid CanvasText; forced-color-adjust: none; }
+  .dial .arc { stroke: Highlight; }
+  .dial .track, .dial .ticks line { stroke: GrayText; }
+  .duration[aria-pressed="true"] { outline: 2px solid Highlight; }
+}

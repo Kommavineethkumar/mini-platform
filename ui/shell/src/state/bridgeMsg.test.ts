@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ApprovalRequest } from "@mini/types";
-import { ANSWER_LIMITS, parseAppMessage, questionDecision, requestFromApp } from "./bridgeMsg";
+import { ANNOUNCE_MAX, ANSWER_LIMITS, COLLAB_LOCAL_MAX, parseAppMessage, questionDecision, requestFromApp } from "./bridgeMsg";
 
 const win = {};
 const ev = (data: unknown, over: Partial<{ source: unknown; origin: string }> = {}) => ({ data, source: win, origin: "null", ...over });
@@ -174,5 +174,65 @@ describe("an app's own thread: request.review and question.answer", () => {
     expect(questionDecision(question(), msg({}), "dev.mini.agent").ok).toBe(false);
     expect(requestFromApp({ actor: { kind: "agent", runId: "r", appId: "a" } }, "a")).toBe(true);
     expect(requestFromApp({ actor: { kind: "system" } }, "a")).toBe(false);
+  });
+});
+
+describe("collab and announce messages", () => {
+  const m = (type: string, rest: Record<string, unknown> = {}) => ok({ mini: 1, type, ...rest });
+
+  it("collab.scope.get needs an id to answer", () => {
+    expect(m("collab.scope.get", { id: "r1" })).toEqual({ type: "collab.scope.get", id: "r1" });
+    expect(m("collab.scope.get")).toBeNull();
+    expect(m("collab.scope.get", { id: 7 })).toBeNull();
+  });
+
+  it("collab.local carries room, scopeKey and an object payload under the cap", () => {
+    const payload = { k: "ops", head: 3, session: "s1", ops: [{ op: "set", id: "a", value: 1 }] };
+    expect(m("collab.local", { room: "main", scopeKey: "p:home", payload })).toEqual({ type: "collab.local", room: "main", scopeKey: "p:home", payload });
+    expect(m("collab.local", { scopeKey: "p:home", payload })).toBeNull();
+    expect(m("collab.local", { room: "main", payload })).toBeNull();
+    expect(m("collab.local", { room: "r".repeat(65), scopeKey: "p:home", payload })).toBeNull();
+    expect(m("collab.local", { room: "main", scopeKey: "p:home" })).toBeNull();
+    expect(m("collab.local", { room: "main", scopeKey: "p:home", payload: "x" })).toBeNull();
+    expect(m("collab.local", { room: "main", scopeKey: "p:home", payload: [1] })).toBeNull();
+    expect(m("collab.local", { room: "main", scopeKey: "p:home", payload: { k: "ops", blob: "x".repeat(COLLAB_LOCAL_MAX) } })).toBeNull();
+  });
+
+  it("collab.status is the room's report, with clean peers", () => {
+    const peers = [{ id: "u2", name: "Ben", role: "member", hue: 3, editing: "card-1", extra: 1 }, { id: "u3", name: "", role: "viewer", hue: 0 }];
+    expect(m("collab.status", { room: "main", status: "live", readOnly: false, peers })).toEqual({
+      type: "collab.status", room: "main", status: "live", readOnly: false,
+      peers: [{ id: "u2", name: "Ben", role: "member", hue: 3, editing: "card-1" }, { id: "u3", name: "", role: "viewer", hue: 0 }],
+    });
+    const base = { room: "main", status: "offline", readOnly: true, peers: [] };
+    expect(m("collab.status", base)).toMatchObject({ status: "offline", readOnly: true, peers: [] });
+    expect(m("collab.status", { ...base, room: undefined })).toBeNull();
+    expect(m("collab.status", { ...base, status: "busy" })).toBeNull();
+    expect(m("collab.status", { ...base, readOnly: "yes" })).toBeNull();
+    expect(m("collab.status", { ...base, peers: undefined })).toBeNull();
+    expect(m("collab.status", { ...base, peers: [{ id: "u", name: "N", role: "wizard", hue: 1 }] })).toBeNull();
+    expect(m("collab.status", { ...base, peers: [{ id: "u", name: "N", role: "member" }] })).toBeNull();
+    expect(m("collab.status", { ...base, peers: [{ name: "N", role: "member", hue: 1 }] })).toBeNull();
+    expect(m("collab.status", { ...base, peers: [{ id: "u", name: "N", role: "member", hue: 1, editing: 4 }] })).toBeNull();
+    expect(m("collab.status", { ...base, peers: ["u"] })).toBeNull();
+    expect(m("collab.status", { ...base, peers: Array.from({ length: 65 }, (_, i) => ({ id: `u${i}`, name: "N", role: "member", hue: 1 })) })).toBeNull();
+  });
+
+  it("collab.mode is personal or team", () => {
+    expect(m("collab.mode", { mode: "personal" })).toEqual({ type: "collab.mode", mode: "personal" });
+    expect(m("collab.mode", { mode: "team" })).toEqual({ type: "collab.mode", mode: "team" });
+    expect(m("collab.mode", { mode: "solo" })).toBeNull();
+    expect(m("collab.mode")).toBeNull();
+  });
+
+  it("announce takes up to 200 characters and a known priority", () => {
+    expect(m("announce", { text: "Saved." })).toEqual({ type: "announce", text: "Saved.", priority: "polite" });
+    expect(m("announce", { text: " Lost connection. ", priority: "assertive" })).toEqual({ type: "announce", text: "Lost connection.", priority: "assertive" });
+    expect(m("announce", { text: "x".repeat(ANNOUNCE_MAX) })).not.toBeNull();
+    expect(m("announce", { text: "x".repeat(ANNOUNCE_MAX + 1) })).toBeNull();
+    expect(m("announce", { text: "   " })).toBeNull();
+    expect(m("announce", { text: 5 })).toBeNull();
+    expect(m("announce")).toBeNull();
+    expect(m("announce", { text: "Hi", priority: "loud" })).toBeNull();
   });
 });

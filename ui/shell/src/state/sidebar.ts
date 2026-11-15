@@ -43,8 +43,33 @@ async function readDefault() {
     const s = await api.coreSettings();
     const v = readSetting<unknown>(s as Record<string, unknown>, "sidebar.layout", null);
     if (isLayout(v)) { store.set(local, DEFAULT_KEY, v); if (!ownChoice) sidebarLayout.value = v; }
+    hydrateSidebarPrefs(s as Record<string, unknown>);
   } catch { /* offline: keep the cached default */ }
 }
+
+// ---------------------------------------------------------------- a detached window's sidebar
+
+/** What a detached (runtime) window's sidebar lists: only the apps open in that window, or the whole workspace. */
+export type DetachedSidebarScope = "app" | "workspace";
+const DETACHED_KEY = "mini.sidebar.detachedScope";
+const isScope = (v: unknown): v is DetachedSidebarScope => v === "app" || v === "workspace";
+function readDetachedScope(): DetachedSidebarScope { const v = store.get<unknown>(local, DETACHED_KEY, "app"); return isScope(v) ? v : "app"; }
+export const detachedSidebarScope = signal<DetachedSidebarScope>(readDetachedScope());
+export function setDetachedSidebarScope(v: DetachedSidebarScope) {
+  detachedSidebarScope.value = v;
+  store.set(local, DETACHED_KEY, v);
+  void api.saveCoreSettings({ "sidebar.detachedScope": v }).catch((e) => console.warn("[mini] could not save sidebar.detachedScope", e));
+}
+/** Take the sidebar preferences from the core settings (boot, and when they change in another window). */
+export function hydrateSidebarPrefs(core?: Record<string, unknown> | null) {
+  const v = readSetting<unknown>(core, "sidebar.detachedScope", null);
+  if (isScope(v) && v !== detachedSidebarScope.value) { detachedSidebarScope.value = v; store.set(local, DETACHED_KEY, v); }
+}
+/** Is the sidebar open in this detached window. Closed at first: a detached window looks like a standalone app. */
+export const runtimeSidebarOpen = signal(false);
+/** The apps the sidebar is narrowed to (a detached window in "app" scope); null lists the whole workspace. */
+export const sidebarAppScope = signal<readonly string[] | null>(null);
+export function toggleRuntimeSidebar(force?: boolean) { runtimeSidebarOpen.value = force ?? !runtimeSidebarOpen.value; }
 
 // ---------------------------------------------------------------- entries
 
@@ -90,12 +115,13 @@ export const entries = computed<SbEntry[]>(() => {
   const on = appById.value;
   const h = hidden.value, z = snoozed.value;
   const ctx = audienceContext.value;
+  const only = sidebarAppScope.value;
   // App-published active means active within that app, not the focused shell view.
   const focusedAppId = focused.value?.appId;
   const out: SbEntry[] = [];
   for (const e0 of [...sidebarEntries.value, ...ptySessions.value]) {
     const app = on.get(e0.appId);
-    if (!app?.enabled || h.has(keyOf(e0))) continue;
+    if (!app?.enabled || h.has(keyOf(e0)) || (only && !only.includes(e0.appId))) continue;
     const e = z[keyOf(e0)] ? { ...e0, snoozedUntil: z[keyOf(e0)] } : e0;
     const r = redactSidebarEntry(e, sidebarRowsPrivate(app.manifest), ctx);
     if (r.level !== "hidden" && r.entry) {
@@ -152,7 +178,7 @@ export function wireSidebar() {
       if (!ws || ws === activeWorkspaceId.value) soon(80);
     } else if (ev.type === "settings.changed") {
       const keys = Array.isArray(ev.keys) ? (ev.keys as unknown[]) : [];
-      if (!keys.length || keys.includes("sidebar.layout")) void readDefault();
+      if (!keys.length || keys.includes("sidebar.layout") || keys.includes("sidebar.detachedScope")) void readDefault();
     } else if (ev.type === "events.lagged") soon(0);
   });
   // Refetch when the workspace or the set of apps changes (and once the shell is ready).

@@ -2,10 +2,10 @@
 // Team board. Counts come from the server's project summaries (`GET /workspaces/{ws}/projects/summary`) when the portal
 // has them, otherwise from one `GET /orgs/{o}/tasks` and one pass over it (projects.ts). Cards or a roadmap.
 import { useMemo, useState } from "preact/hooks";
-import { Button, PageHead, Pill, Segmented, Select, SegBar, Stat } from "@mini/kit";
+import { Button, Pill, Segmented, Select, SegBar, Stat } from "@mini/kit";
 import * as api from "../portal";
 import { mini } from "../host";
-import { EmptyState, LoadingRows, Note, Page, SearchBox, toast, useResource } from "../kitx";
+import { EmptyState, LoadingRows, Note, Page, SearchBox, toast, useResource, PageHead } from "../kitx";
 import { useLive, useSession, type Session } from "../session";
 import { HEALTH_KIND, HEALTH_LABEL, STATUS_KIND, STATUS_LABEL, boardContext, dueText, filterRows, isoDay, rollupProjects, sortRows, summaryMap, tasksOf, totals, type ProjectRow, type RowScope, type RowSort } from "../projects";
 import { bare, fmtDate, plural } from "../util";

@@ -109,26 +109,33 @@ pub fn parse_fill_reply(raw: &str) -> MiniResult<Value> {
 /// `vibrant`: the window is glass (macOS `NSVisualEffectView` behind a transparent shell); the shell then
 /// keeps its chrome transparent and paints only its cards. Also reported as `window.__MINI__.vibrant`.
 pub fn shell_init_script(token: &str, host_url: &str, platform: &str, dev: bool, ipc_nonce: &str, vibrant: bool) -> String {
-    shell_init_script_for(&WindowInit { window_id: crate::registry::MAIN_WINDOW, pop: false }, token, host_url, platform, dev, ipc_nonce, vibrant)
+    shell_init_script_for(&WindowInit { window_id: crate::registry::MAIN_WINDOW, pop: false, runtime_id: MAIN_RUNTIME_PLACEHOLDER }, token, host_url, platform, dev, ipc_nonce, vibrant)
 }
 
-/// Which window an init script is for: `window.__MINI__.windowId` (a pop-out's shell names its one frame after
-/// it, so the desktop can tell which window a native page belongs in) and the `mini-pop` class.
+/// The runtime id [`shell_init_script`] gives the main window when the caller has none (tests and tools; the desktop
+/// makes a real one per launch and calls [`shell_init_script_for`]).
+pub const MAIN_RUNTIME_PLACEHOLDER: &str = "rt_main";
+
+/// Which window an init script is for: `window.__MINI__.windowId` (a pop-out's shell names its frames after
+/// it, so the desktop can tell which window a native page belongs in), `window.__MINI__.runtimeId` (the window's
+/// runtime, made by the desktop) and the `mini-pop` class.
 pub struct WindowInit<'a> {
     pub window_id: &'a str,
     pub pop: bool,
+    pub runtime_id: &'a str,
 }
 
 /// [`shell_init_script`] for any window (the main window or a pop-out). Every window gets the token the same
 /// way, with its own IPC nonce, and the same top-frame guard on Windows; the token is never in a URL.
 pub fn shell_init_script_for(win: &WindowInit<'_>, token: &str, host_url: &str, platform: &str, dev: bool, ipc_nonce: &str, vibrant: bool) -> String {
     let mut s = format!(
-        "window.__MINI__ = Object.freeze({{ token: {}, hostUrl: {}, desktop: true, platform: {}, vibrant: {}, windowId: {}, windows: true }});",
+        "window.__MINI__ = Object.freeze({{ token: {}, hostUrl: {}, desktop: true, platform: {}, vibrant: {}, windowId: {}, windows: true, stageResize: true, runtimeId: {} }});",
         js_string(token),
         js_string(host_url),
         js_string(platform),
         vibrant,
-        js_string(win.window_id)
+        js_string(win.window_id),
+        js_string(win.runtime_id)
     );
     // Class on <html> before the first paint, so a glass window never flashes an opaque sidebar. At document
     // start the root element may not exist yet (WebView2): then it is added as soon as the parser creates it.
@@ -235,10 +242,35 @@ pub fn window_result_script(msg: &Value) -> String {
     format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.windowResult && window.__MINI_SHELL__.windowResult({})", js_json(msg))
 }
 
-/// The open pop-outs, to a shell: `window.__MINI_SHELL__.windows([{id, appId, viewId}])`. Shells use it to decide which
-/// window answers an app's UI-handled actions (the pop-out that shows the app, else the main window).
-pub fn windows_script(list: &Value) -> String {
-    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.windows && window.__MINI_SHELL__.windows({})", js_json(list))
+/// The open pop-outs, to a shell: `window.__MINI_SHELL__.windows([{id, appId, viewId, runtimeId, title}], {mainVisible, primary})`,
+/// one row per view a window shows. Shells use the list to decide which window answers an app's UI-handled actions (the
+/// pop-out that shows the app, else the main window), and `meta` to know whether the main window is on screen and which
+/// window was focused last. A shell that takes one argument ignores the second.
+pub fn windows_script(list: &Value, meta: &Value) -> String {
+    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.windows && window.__MINI_SHELL__.windows({}, {})", js_json(list), js_json(meta))
+}
+
+/// Proximity to another window: `window.__MINI_SHELL__.magnet({role, peer, peerTitle, side, gap, armed?})`, or `null`
+/// when the windows are no longer near.
+pub fn magnet_script(msg: &Value) -> String {
+    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.magnet && window.__MINI_SHELL__.magnet({})", js_json(msg))
+}
+
+/// Views arriving from another window: `window.__MINI_SHELL__.runtimeAbsorb({from, edge, nonce, views})`. The shell
+/// answers with `runtime.absorbed`.
+pub fn runtime_absorb_script(msg: &Value) -> String {
+    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.runtimeAbsorb && window.__MINI_SHELL__.runtimeAbsorb({})", js_json(msg))
+}
+
+/// What became of a `runtime.send`, to the shell that sent it: `window.__MINI_SHELL__.runtimeSent({nonce, accepted, reason?})`.
+pub fn runtime_sent_script(msg: &Value) -> String {
+    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.runtimeSent && window.__MINI_SHELL__.runtimeSent({})", js_json(msg))
+}
+
+/// Another window asked for everything this one holds (`runtime.pull`): `window.__MINI_SHELL__.runtimeSendAll({to, edge})`.
+/// The shell then sends its views with the normal `runtime.send`.
+pub fn runtime_send_all_script(msg: &Value) -> String {
+    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.runtimeSendAll && window.__MINI_SHELL__.runtimeSendAll({})", js_json(msg))
 }
 
 /// A pop-out asked to go back: the main window's shell opens its view again, `window.__MINI_SHELL__.popBack(msg)`
@@ -348,7 +380,7 @@ mod tests {
     #[test]
     fn shell_init_script_sets_the_global_and_gates_the_context_menu() {
         let prod = shell_init_script("msh_abc", "http://127.0.0.1:7410", "macos", false, "nonce123", true);
-        assert!(prod.contains("window.__MINI__ = Object.freeze({ token: \"msh_abc\", hostUrl: \"http://127.0.0.1:7410\", desktop: true, platform: \"macos\", vibrant: true, windowId: \"main\", windows: true });"));
+        assert!(prod.contains("window.__MINI__ = Object.freeze({ token: \"msh_abc\", hostUrl: \"http://127.0.0.1:7410\", desktop: true, platform: \"macos\", vibrant: true, windowId: \"main\", windows: true, stageResize: true, runtimeId: \"rt_main\" });"));
         assert!(prod.contains("contextmenu"));
         assert!(prod.contains("mini-vibrant") && prod.contains("\"mini-macos\""));
         let dev = shell_init_script("t", "h", "linux", true, "nonce123", false);
@@ -411,18 +443,40 @@ mod tests {
 
     #[test]
     fn pop_out_windows_get_their_own_id_class_and_nonce() {
-        let pop = shell_init_script_for(&WindowInit { window_id: "win_2", pop: true }, "msh_abc", "http://127.0.0.1:7410", "linux", false, "nonce-pop", false);
-        assert!(pop.contains("windowId: \"win_2\", windows: true"));
+        let pop = shell_init_script_for(&WindowInit { window_id: "win_2", pop: true, runtime_id: "rt_0a1b2c3d4e" }, "msh_abc", "http://127.0.0.1:7410", "linux", false, "nonce-pop", false);
+        assert!(pop.contains("windowId: \"win_2\", windows: true, stageResize: true, runtimeId: \"rt_0a1b2c3d4e\" });"));
         assert!(pop.contains("\"mini-desktop\",\"mini-linux\",\"mini-pop\""));
         assert!(pop.contains("\"nonce-pop\"") && pop.contains("msh_abc"));
         let main = shell_init_script("msh_abc", "http://127.0.0.1:7410", "linux", false, "n", false);
         assert!(main.contains("windowId: \"main\"") && !main.contains("mini-pop"));
         // on Windows the pop-out is guarded against app iframes exactly like the main window
-        let win = shell_init_script_for(&WindowInit { window_id: "win_2", pop: true }, "t", "h", "windows", false, "n", true);
+        let win = shell_init_script_for(&WindowInit { window_id: "win_2", pop: true, runtime_id: "rt_0a1b2c3d4e" }, "t", "h", "windows", false, "n", true);
         assert!(win.starts_with("(function(){if(window.top!==window.self)return;") && win.contains("mini-pop"));
         // a window id is data, not code
-        let odd = shell_init_script_for(&WindowInit { window_id: "x\"});alert(1);({\"", pop: true }, "t", "h", "linux", false, "n", false);
-        assert!(!odd.contains("x\"});alert"));
+        let odd = shell_init_script_for(&WindowInit { window_id: "x\"});alert(1);({\"", pop: true, runtime_id: "y\"});alert(2);({\"" }, "t", "h", "linux", false, "n", false);
+        assert!(!odd.contains("x\"});alert") && !odd.contains("y\"});alert"));
+    }
+
+    #[test]
+    fn magnet_and_runtime_scripts_call_the_shell_hooks_with_safe_json() {
+        let odd = "a\u{2028}b\u{2029}c";
+        let m = magnet_script(&json!({"role": "source", "peer": "main", "peerTitle": odd, "side": "right", "gap": 12.5, "armed": true}));
+        assert!(m.starts_with("window.__MINI_SHELL__ && window.__MINI_SHELL__.magnet && window.__MINI_SHELL__.magnet({"), "{m}");
+        assert!(m.contains("\"armed\":true") && m.contains("\"gap\":12.5"));
+        assert_eq!(magnet_script(&Value::Null), "window.__MINI_SHELL__ && window.__MINI_SHELL__.magnet && window.__MINI_SHELL__.magnet(null)");
+        let a = runtime_absorb_script(&json!({"from": "win_2", "edge": "right", "nonce": "s-1", "views": [{"appId": "a", "viewId": "v", "params": {"t": odd}}]}));
+        assert!(a.starts_with("window.__MINI_SHELL__ && window.__MINI_SHELL__.runtimeAbsorb && window.__MINI_SHELL__.runtimeAbsorb({"), "{a}");
+        assert!(a.contains("\"from\":\"win_2\"") && a.contains("\"nonce\":\"s-1\""));
+        let s = runtime_sent_script(&json!({"nonce": "s-1", "accepted": [0, 1], "reason": odd}));
+        assert!(s.starts_with("window.__MINI_SHELL__ && window.__MINI_SHELL__.runtimeSent && window.__MINI_SHELL__.runtimeSent({"), "{s}");
+        assert!(s.contains("\"accepted\":[0,1]"));
+        let p = runtime_send_all_script(&json!({"to": "main", "edge": "auto", "note": odd}));
+        assert!(p.contains("runtimeSendAll({") && p.contains("\"to\":\"main\""));
+        // the separators older engines reject in literals are escaped, exactly as `js_json` does everywhere
+        for script in [m, a, s, p] {
+            assert!(!script.contains('\u{2028}') && !script.contains('\u{2029}'), "{script}");
+            assert!(script.contains("a\\u2028b\\u2029c"), "{script}");
+        }
     }
 
     #[test]
@@ -430,8 +484,10 @@ mod tests {
         let r = window_result_script(&json!({"nonce": "w1", "ok": false, "error": "no\u{2028}pe"}));
         assert!(r.starts_with("window.__MINI_SHELL__ && window.__MINI_SHELL__.windowResult && window.__MINI_SHELL__.windowResult({"));
         assert!(r.contains("\"nonce\":\"w1\"") && !r.contains('\u{2028}'));
-        let w = windows_script(&json!([{"id": "win_1", "appId": "dev.mini.notes", "viewId": "main"}]));
-        assert!(w.contains("windows([{") && w.contains("\"id\":\"win_1\""));
+        let w = windows_script(&json!([{"id": "win_1", "appId": "dev.mini.notes", "viewId": "main", "title": "a\u{2029}b"}]), &json!({"mainVisible": false, "primary": "win_1"}));
+        assert!(w.contains("windows([{") && w.contains("\"id\":\"win_1\"") && !w.contains('\u{2029}'));
+        // the list stays the first argument (a shell that takes one argument still works); the facts follow
+        assert!(w.ends_with("}], {\"mainVisible\":false,\"primary\":\"win_1\"})"), "{w}");
         let b = pop_back_script(&json!({"appId": "dev.mini.notes", "viewId": "main"}));
         assert!(b.contains("popBack({") && b.contains("\"appId\":\"dev.mini.notes\""));
     }

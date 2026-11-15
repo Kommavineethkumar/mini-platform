@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { InstalledApp } from "@mini/types";
-import { appItems, createLauncherState, groupApps, originOf, pinRows, pinSlots, pinnedApps, sidebarApps, togglePinned, touchRecent, RECENT_KEPT, RECENT_SHOWN, type LauncherStorage } from "./launcherModel";
+import { appItems, createLauncherState, groupApps, originOf, pinRows, pinSlots, pinnedApps, sidebarApps, togglePinned, touchRecent, insertPinned, movePinned, RECENT_KEPT, RECENT_SHOWN, type LauncherStorage } from "./launcherModel";
 
 const app = (name: string, o: { scope?: InstalledApp["scope"]; required?: boolean; category?: string; description?: string; id?: string } = {}): InstalledApp => ({
   id: o.id ?? `dev.test.${name.toLowerCase().replace(/\W+/g, "-")}`, version: "1.0.0",
@@ -236,5 +236,42 @@ describe("opening and closing", () => {
     state.show(); expect(state.open.value).toBe(true);
     state.toggle(); expect(state.open.value).toBe(false);
     state.toggle(); state.hide(); expect(state.open.value).toBe(false);
+  });
+});
+
+describe("reordering pins", () => {
+  const order = ["a", "b", "c", "d"];
+  it("moves a pin forwards and backwards", () => {
+    expect(movePinned(order, "a", 2)).toEqual(["b", "c", "a", "d"]);
+    expect(movePinned(order, "d", 0)).toEqual(["d", "a", "b", "c"]);
+    expect(movePinned(order, "b", 3)).toEqual(["a", "c", "d", "b"]);
+    expect(order).toEqual(["a", "b", "c", "d"]);
+  });
+  it("clamps an index out of range", () => {
+    expect(movePinned(order, "b", 99)).toEqual(["a", "c", "d", "b"]);
+    expect(movePinned(order, "c", -5)).toEqual(["c", "a", "b", "d"]);
+  });
+  it("returns the same array for an unknown id or the same place", () => {
+    expect(movePinned(order, "zz", 1)).toBe(order);
+    expect(movePinned(order, "b", 1)).toBe(order);
+    expect(movePinned(order, "d", 99)).toBe(order);
+  });
+  it("pins an unpinned app at a position", () => {
+    expect(insertPinned(order, "x", 1)).toEqual(["a", "x", "b", "c", "d"]);
+    expect(insertPinned(order, "x", 99)).toEqual(["a", "b", "c", "d", "x"]);
+    expect(insertPinned(order, "x", -1)).toEqual(["x", "a", "b", "c", "d"]);
+    expect(insertPinned(order, "c", 0)).toEqual(["c", "a", "b", "d"]);
+  });
+  it("reorderPin saves once, and not at all when nothing moved", () => {
+    const save = vi.fn();
+    const state = createLauncherState({ loadPinned: () => null, savePinned: save, loadRecent: () => [], saveRecent: () => {} });
+    expect(state.reorderPin("a", 2, order)).toEqual(["b", "c", "a", "d"]);
+    expect(state.pinned.value).toEqual(["b", "c", "a", "d"]);
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(save).toHaveBeenCalledWith(["b", "c", "a", "d"]);
+    state.reorderPin("a", 2, state.pinned.value!);
+    state.reorderPin("zz", 0, state.pinned.value!); // not pinned: pinned at the front
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(state.pinned.value).toEqual(["zz", "b", "c", "a", "d"]);
   });
 });

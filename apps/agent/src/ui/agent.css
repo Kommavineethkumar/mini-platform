@@ -29,19 +29,24 @@ body { background: var(--ground); overflow: hidden; }
 .msg-user .att { display: flex; gap: 5px; flex-wrap: wrap; margin-bottom: 6px; }
 .msg-agent { font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; }
 
-.steps { background: var(--wash); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; box-shadow: var(--canvas-shadow); }
+.steps { background: var(--wash); border-radius: 14px; padding: 10px 14px; display: flex; flex-direction: column; gap: 2px; box-shadow: var(--canvas-shadow); }
+/* In the dark theme the timeline is a terminal card: near-black, a hairline rim, results inset in it. */
+.dark .steps { background: rgba(14,16,15,.86); box-shadow: 0 0 0 1px var(--ns-glass-border), inset 0 1px 0 rgba(255,255,255,.04); }
+.dark .steps .result { background: rgba(255,255,255,.035); box-shadow: inset 0 0 0 1px var(--ns-glass-border); }
 .steps-head { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); padding: 0 0 4px; }
 .steps-head b { color: var(--ink); font-weight: 650; }
 .steps-head button.lnk, .lnk { border: 0; background: transparent; color: var(--link); text-decoration: underline; padding: 0; font-size: 12.5px; }
-.step { display: flex; align-items: center; gap: 8px; min-height: 26px; font-size: 13px; border: 0; background: transparent; width: 100%; text-align: left; padding: 0 4px; border-radius: 6px; color: var(--ink); }
+.step { display: flex; align-items: center; gap: 10px; min-height: 28px; font-size: 13px; border: 0; background: transparent; width: 100%; text-align: left; padding: 0 4px; border-radius: 6px; color: var(--ink); }
 .step:hover { background: var(--hover); }
 .step .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.step .a { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 11.5px; color: var(--muted); flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.step .a { font-family: var(--mono); font-feature-settings: var(--mono-features); font-variant-numeric: tabular-nums; letter-spacing: 0; font-size: 11.5px; color: var(--muted); flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .step.waiting .t { color: var(--agent-ink); }
+.step.ok .sicon { color: var(--ok); }
+.step.running .sicon, .step.waiting .sicon { color: var(--agent); }
 .step.denied .t, .step.error .t { color: var(--danger-ink); }
-.step-detail { margin: 2px 0 6px 26px; display: flex; flex-direction: column; gap: 6px; }
+.step-detail { margin: 2px 0 6px 30px; display: flex; flex-direction: column; gap: 6px; }
 .result { background: var(--raised); border-radius: 8px; box-shadow: var(--canvas-shadow); padding: 8px 10px; font-size: 12px; max-height: 220px; overflow: auto; }
-.result pre { margin: 0; font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 11.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.result pre { margin: 0; font-family: var(--mono); font-size: 11.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .result .k { color: var(--muted); }
 .sicon { width: 16px; height: 16px; flex: none; display: inline-flex; align-items: center; justify-content: center; }
 
@@ -64,9 +69,9 @@ a.chip:hover { background: var(--sel); color: var(--ink); }
 .md-h1 { font-size: 17px; } .md-h2 { font-size: 15.5px; } .md-h3, .md-h4 { font-size: 14px; }
 .md-list { margin: 0 0 8px; padding-left: 20px; }
 .md-list li { margin: 2px 0; }
-.md-code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12px; background: var(--fill2); border-radius: 4px; padding: 1px 4px; }
+.md-code { font-family: var(--mono); font-size: 12px; background: var(--fill2); border-radius: 4px; padding: 1px 4px; }
 .md-pre { background: var(--term-bg); color: var(--term-ink); box-shadow: var(--canvas-shadow); border-radius: 8px; padding: 10px 12px; margin: 0 0 8px; overflow: auto; font-size: 12px; }
-.md-pre code { font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+.md-pre code { font-family: var(--mono); }
 .md-pre-wrap { position: relative; }
 .md-pre-wrap .md-pre { padding-right: 40px; }
 .md-copy.mk-swap-ib { position: absolute; top: 4px; right: 4px; min-width: 28px; height: 28px; color: var(--term-ink); opacity: .6; }
@@ -104,20 +109,17 @@ a.chip:hover { background: var(--sel); color: var(--ink); }
 .mrow .s { font-size: 11.5px; color: var(--muted); }
 .mrow .l { display: flex; width: 100%; align-items: center; gap: 6px; font-size: 13px; font-weight: 500; }
 
-.welcome { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 40px 24px; text-align: center; }
-.welcome h2 { margin: 0; font-size: 20px; font-weight: 650; letter-spacing: -.01em; }
-.suggest { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; max-width: 560px; }
 
 /* run inspector */
 .run { flex: 1; min-height: 0; display: flex; }
 .run-main { flex: 1; min-width: 0; overflow: auto; padding: 22px 26px; display: flex; flex-direction: column; gap: 18px; }
 .run-side { width: 340px; flex: none; border-left: 1px solid var(--hair); overflow: auto; padding: 22px 20px; display: flex; flex-direction: column; gap: 14px; }
 .run-step { display: grid; grid-template-columns: 30px 20px 1fr auto; gap: 6px; align-items: start; padding: 10px 0; border-bottom: 1px solid var(--hair); font-size: 13px; }
-.run-step .n { font-family: ui-monospace, "SF Mono", Menlo, monospace; color: var(--muted); font-size: 12px; padding-top: 1px; }
+.run-step .n { font-family: var(--mono); color: var(--muted); font-size: 12px; padding-top: 1px; }
 .run-step .t { font-weight: 600; }
 .run-step.waiting .t { color: var(--agent-ink); }
-.run-step .a { font-family: ui-monospace, "SF Mono", Menlo, monospace; color: var(--muted); font-size: 12px; }
-.trace { display: grid; grid-template-columns: minmax(140px, 200px) 1fr; row-gap: 8px; column-gap: 12px; align-items: center; font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12px; }
+.run-step .a { font-family: var(--mono); color: var(--muted); font-size: 12px; }
+.trace { display: grid; grid-template-columns: minmax(140px, 200px) 1fr; row-gap: 8px; column-gap: 12px; align-items: center; font-family: var(--mono); font-size: 12px; }
 .trace .lab { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .trace .lane { position: relative; height: 8px; }
 .trace .bar { position: absolute; top: 0; height: 8px; border-radius: 4px; background: var(--ink); min-width: 4px; }
@@ -125,7 +127,7 @@ a.chip:hover { background: var(--sel); color: var(--ink); }
 .trace .bar.waiting { background: var(--hair2); }
 .trace .bar.denied, .trace .bar.error { background: var(--danger); }
 .touch { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--hair); }
-.touch .id { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12.5px; }
+.touch .id { font-family: var(--mono); font-size: 12.5px; }
 .touch .s { font-size: 11.5px; color: var(--muted); }
 
 .ag-panel .ag-head { height: 38px; }
@@ -195,6 +197,7 @@ a.chip:hover { background: var(--sel); color: var(--ink); }
 .todo li .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--agent); }
 
 /* Tasks (H3) */
+.tasks-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .trow { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--hair); }
 .trow .t { font-size: 13.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .trow .s { font-size: 12px; margin-top: 1px; }
@@ -322,7 +325,7 @@ a.chip:hover { background: var(--sel); color: var(--ink); }
 .bd-suggest-acts { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .bs-state { display: flex; flex-direction: column; gap: 6px; }
 .bs-state code { font-size: 11px; color: var(--muted); }
-.bs-state-json { margin: 0; max-height: 160px; overflow: auto; padding: 8px 10px; border-radius: 8px; background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 11.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.bs-state-json { margin: 0; max-height: 160px; overflow: auto; padding: 8px 10px; border-radius: 8px; background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); font-family: var(--mono); font-size: 11.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .saved-recipe { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12.5px; color: var(--ok-ink); }
 
 /* ---------------------------------------------------------------- side panel: chat / bot switcher */
@@ -371,3 +374,164 @@ a.chip:hover { background: var(--sel); color: var(--ink); }
 :root[data-motion="reduced"] .msg-user-acts { transition: none; }
 :root[data-motion="reduced"] .bot-avatar-working span { animation: none; }
 :root[data-motion="reduced"] .ag-list-scrim { animation: none; }
+
+/* ---------------------------------------------------------------- backdrop and the hero composer (a new chat)
+   The dithered forest sits behind everything in the main pane. A new chat shows all of it with the composer as a
+   smoked-glass card in the middle; a thread keeps the forest as a frame and sets its text on cushions (below). Text
+   drawn straight on the artwork uses --on-art
+   (the artwork is dark in both themes); text on the glass uses the ordinary inks. */
+.ag-main { isolation: isolate; }
+.ag-dither { position: absolute; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
+.ag-dither canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
+.ag-dither.hero { background: linear-gradient(205deg, #b6be96 0%, #657542 22%, #1f2b14 48%, #0e1409 66%, #2f4710 100%); }
+/* A thread's canvas carries its own mask (threadAlpha in DitherBackdrop.tsx): clear at the canopy, the sunbeam's entry,
+   the undergrowth and the margins, quiet behind the reading lane. Dark shows it as painted: deep moss, sunlit olive.
+   Light lifts the same pixels into pale sage and sunlit cream (a per-pixel filter, so the dither stays crisp) rather
+   than greying the dark scene over white. */
+.ag-dither.thread { opacity: .5; filter: saturate(.9) brightness(1.85) contrast(.6); }
+.dark .ag-dither.thread { opacity: 1; filter: none; }
+
+/* ---------------------------------------------------------------- an open thread over the artwork
+   Everything that carries text sits on a smoked-glass cushion of the ground colour, so the prose reads as on the
+   plain page while the dithered canopy frames it. Where transparency is reduced, contrast raised, colours forced or
+   blur unavailable, the cushions turn solid (end of this file). */
+.ag-art-thread {
+  --cushion: color-mix(in srgb, var(--ground) 78%, transparent);
+  --cushion-raised: color-mix(in srgb, var(--raised) 84%, transparent);
+  --cushion-filter: blur(14px) saturate(1.25);
+  --cushion-rim: var(--ns-glass-border);
+}
+.ag-art-thread .ag-head { background: var(--cushion); -webkit-backdrop-filter: var(--cushion-filter); backdrop-filter: var(--cushion-filter); border-bottom-color: var(--cushion-rim); }
+.ag-art-thread :is(.msg-agent, .msg-user, .steer-note, .think-body, .run-stopped, .run-failed),
+.ag-art-thread .note-line > span,
+.ag-art-thread .think summary {
+  -webkit-backdrop-filter: var(--cushion-filter); backdrop-filter: var(--cushion-filter);
+}
+.ag-art-thread .msg-agent { background: var(--cushion); box-shadow: 0 0 0 1px var(--cushion-rim); border-radius: 14px; padding: 10px 14px; margin-inline: -14px; }
+.ag-art-thread :is(.msg-user, .steer-note) { background: var(--cushion-raised); box-shadow: 0 0 0 1px var(--cushion-rim); }
+.ag-art-thread .note-line > span { padding: 2px 10px; border-radius: 999px; background: var(--cushion); }
+.ag-art-thread .think summary { background: var(--cushion); }
+.ag-art-thread .think summary:hover { background: color-mix(in srgb, var(--ground) 70%, var(--ink) 8%); }
+.ag-art-thread .think-body { background: var(--cushion); border-radius: 0 10px 10px 0; padding-right: 12px; }
+.ag-art-thread :is(.run-stopped, .run-failed) { background: var(--cushion); border-radius: 10px; padding: 4px 10px; }
+.ag-art-thread .run-stopped { align-self: flex-start; }
+/* No blur on the action row: a backdrop filter would become the containing block of any menu it opens. */
+.ag-art-thread .msg-actions { align-self: flex-start; padding: 2px; border-radius: 10px; background: var(--cushion); }
+/* The composer below a thread: Night Shift glass with its hairline rim, the forest showing faintly through. */
+.ag-art-thread .composer:not(.hero) { background: var(--ns-glass); -webkit-backdrop-filter: var(--ns-glass-filter); backdrop-filter: var(--ns-glass-filter); box-shadow: 0 0 0 1px var(--ns-glass-border), var(--pill-shadow); }
+.ag-art-thread .composer:not(.hero):focus-within { box-shadow: 0 0 0 2px var(--progress), var(--pill-shadow); }
+.ag-art-thread .composer:not(.hero).drag { background: var(--agent-wash); box-shadow: 0 0 0 2px var(--agent), var(--pill-shadow); }
+.ag-art-thread :is(.todo, .notice:not(.guard)) { box-shadow: 0 0 0 1px var(--cushion-rim); }
+@media (max-width: 719px) {
+  .ag-art-thread .msg-agent { margin-inline: -8px; padding: 9px 10px; }
+}
+
+.ag-head.hosted { border-bottom: 0; }
+/* The artwork is dark in both themes, so its accent is the dark theme's coral, a step lighter for small glyphs. */
+.ag-hero { --on-art: #f3f4ee; --on-art-2: rgba(243,244,238,.76); --on-art-coral: color-mix(in srgb, #ff7a45 80%, #fff); }
+.ag-hero .ag-scroll { display: none; }
+/* The card and the chips are smoked glass: thin enough in the dark theme that the forest tints them. */
+.ag-hero { --hero-glass: var(--ns-glass); --hero-glass-filter: var(--ns-glass-filter); --hero-chip: var(--ns-glass-pill); --hero-rim: var(--ns-glass-border); --hero-top: var(--highlight); }
+.dark .ag-hero { --hero-glass: rgba(10,12,9,.48); --hero-glass-filter: blur(32px) saturate(1.55); --hero-chip: rgba(10,12,9,.52); --hero-rim: rgba(255,255,255,.09); --hero-top: rgba(255,255,255,.08); }
+/* The header floats over the artwork as its buttons alone, so the forest runs to the top edge. */
+.ag-hero .ag-head { position: absolute; top: 8px; left: 10px; right: 10px; z-index: 4; padding: 0; border-bottom: 0; background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; pointer-events: none; }
+.ag-hero .ag-head > * { pointer-events: auto; }
+.ag-hero .ag-head .ib { background: rgba(8,10,6,.42); -webkit-backdrop-filter: var(--hero-glass-filter); backdrop-filter: var(--hero-glass-filter); }
+.ag-hero .ag-head .ib:hover:not(:disabled) { background: rgba(8,10,6,.62); }
+.ag-hero .ag-head .crumb, .ag-hero .ag-head .crumb-sep, .ag-hero .ag-head .title { color: var(--on-art); text-shadow: 0 1px 2px rgba(0,0,0,.55); }
+.ag-hero .ag-session-error { margin-top: 56px; }
+.composer-wrap.hero { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; padding: 24px 24px calc(24px + var(--safe-bottom)); }
+.composer-wrap.hero .composer-inner { position: relative; width: 100%; max-width: 620px; margin: auto; gap: 0; }
+.hero-notes { display: flex; flex-direction: column; gap: 8px; padding: 10px; margin-bottom: 14px; border-radius: 14px; background: var(--sheet); box-shadow: var(--pop-shadow); }
+.hero-notes:empty { display: none; }
+
+.hero-tools { display: flex; align-items: center; gap: 6px; padding: 0 14px 10px; }
+.pick.hero-ib { width: 36px; height: 36px; padding: 0; justify-content: center; border-radius: 10px; background: transparent; color: var(--on-art); filter: drop-shadow(0 1px 2px rgba(0,0,0,.55)); }
+.pick.hero-ib:hover { background: rgba(255,255,255,.12); }
+.pick.hero-ib[aria-pressed="true"], .pick.hero-ib.ensemble.on { background: rgba(8,10,6,.62); color: var(--on-art-coral); box-shadow: inset 0 0 0 1px color-mix(in srgb, #ff7a45 50%, transparent); filter: none; }
+
+.composer.hero { border-radius: 22px; padding: 20px 24px 14px; gap: 10px; background: var(--hero-glass); -webkit-backdrop-filter: var(--hero-glass-filter); backdrop-filter: var(--hero-glass-filter); box-shadow: 0 0 0 1px var(--hero-rim), inset 0 1px 0 var(--hero-top), 0 32px 80px -24px rgba(0,0,0,.82); }
+.composer.hero:focus-within { box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--ink) 34%, transparent), inset 0 1px 0 var(--hero-top), 0 32px 80px -24px rgba(0,0,0,.82); }
+.composer.hero.drag { background: var(--hero-glass); box-shadow: 0 0 0 2px var(--agent), 0 32px 80px -24px rgba(0,0,0,.82); }
+.composer.hero .drop-hint { border-radius: 22px; }
+.composer-id { display: flex; align-items: center; gap: 11px; font-size: 13.5px; line-height: 1.3; }
+.composer-id b { font-weight: 550; color: var(--ink); }
+.composer-id .k { color: var(--muted); }
+/* The orb is a dithered canvas (DitherBackdrop.tsx); the gradient under it is what shows where a canvas cannot be drawn. */
+.hero-orb { width: 30px; height: 30px; flex: none; display: block; overflow: hidden; border-radius: 50%; background: radial-gradient(circle at 34% 26%, #e6f6fb 0%, #8cc9e0 16%, #2f86ad 42%, #0d4a6c 68%, #062436 100%); box-shadow: 0 0 0 1px rgba(0,0,0,.25); }
+.hero-orb canvas { display: block; width: 100%; height: 100%; border-radius: 50%; image-rendering: pixelated; }
+.composer.hero textarea { font-size: 24px; line-height: 1.25; letter-spacing: -.012em; padding: 8px 0 12px; min-height: 30px; }
+.composer.hero textarea::placeholder { color: var(--ink2); opacity: .92; }
+.composer.hero .bar { gap: 4px; padding-top: 10px; border-top: 1px solid var(--hero-rim); }
+.composer.hero .bar .pick { height: 32px; padding: 0 9px; gap: 7px; border-radius: 9px; background: transparent; font-size: 14.5px; }
+.composer.hero .bar .pick:hover, .composer.hero .bar .pick[aria-expanded="true"] { background: var(--sel); }
+.composer.hero .bar > span:first-child .pick { margin-left: -9px; }
+.pick-k { color: var(--muted); }
+.pick-spark { color: var(--ns-coral); flex: none; }
+.mini .composer.hero .send { width: 32px; height: 32px; border-radius: 50%; background: var(--ink-fill); color: var(--on-ink); transition: opacity var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
+.mini .composer.hero .send:disabled { background: var(--fill2); color: var(--faint); }
+/* With nothing typed there is nothing to send: the button is still there (and disabled) but not drawn. */
+.mini .composer.hero .send.empty:disabled { opacity: 0; pointer-events: none; transform: scale(.85); }
+/* Popovers open upwards from the bar: keep them inside the half of the pane above it. */
+.composer.hero .effort-pop { max-height: min(420px, calc(50vh - 40px)); }
+.composer.hero .bar [role="menu"] { max-height: min(360px, calc(50vh - 40px)) !important; }
+
+.hero-skills { padding: 26px 24px 0; }
+.hero-skills-h { font-size: 15px; color: var(--on-art); text-shadow: 0 1px 2px rgba(0,0,0,.5); margin-bottom: 12px; }
+.hero-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.hero-chip { height: 31px; max-width: 100%; padding: 0 12px 0 10px; border: 0; border-radius: 9px; display: inline-flex; align-items: center; gap: 7px; font-size: 13.5px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: var(--hero-chip); -webkit-backdrop-filter: var(--hero-glass-filter); backdrop-filter: var(--hero-glass-filter); box-shadow: inset 0 0 0 1px var(--hero-rim); transition: box-shadow var(--dur-fast) var(--ease); }
+.hero-chip svg { color: var(--muted); flex: none; }
+.hero-chip:hover { box-shadow: inset 0 0 0 1px var(--hair3); }
+
+@media (max-width: 719px) {
+  .composer-wrap.hero { padding: 16px 12px calc(16px + var(--safe-bottom)); }
+  .composer.hero { border-radius: 18px; padding: 16px 16px 10px; }
+  .composer.hero .drop-hint { border-radius: 18px; }
+  .composer.hero textarea { font-size: 20px; }
+  .hero-tools { padding: 0 6px 8px; }
+  .hero-skills { padding: 20px 16px 0; }
+}
+@media (pointer: coarse) {
+  .pick.hero-ib { width: 40px; height: 40px; }
+  .composer.hero .bar .pick { height: 40px; }
+  .mini .composer.hero .send { width: 40px; height: 40px; }
+  .hero-chip { height: 40px; }
+}
+/* No artwork where contrast is asked for or colours are forced: the lines on it go back to the page inks. */
+@media (prefers-contrast: more), (forced-colors: active) {
+  .ag-dither { display: none; }
+  .ag-hero { --on-art: var(--ink); --on-art-2: var(--muted); }
+  .pick.hero-ib, .hero-skills-h, .ag-hero .ag-head .crumb, .ag-hero .ag-head .crumb-sep, .ag-hero .ag-head .title { filter: none; text-shadow: none; }
+  .ag-hero .ag-head .ib, .ag-hero .ag-head .ib:hover:not(:disabled) { background: transparent; }
+}
+/* Where transparency is reduced or cannot be drawn, the glass is the solid surface the kit's own glass becomes. */
+:root[data-transparency="reduced"] .ag-hero { --hero-glass: var(--sheet); --hero-glass-filter: none; --hero-chip: var(--raised); }
+@media (prefers-reduced-transparency: reduce) {
+  :root.dark:not([data-transparency="reduced"]) .ag-hero { --hero-glass: rgba(12,14,10,.74); --hero-glass-filter: none; --hero-chip: rgba(14,17,12,.72); }
+  :root:not(.dark) .ag-hero { --hero-glass: var(--sheet); --hero-glass-filter: none; --hero-chip: var(--raised); }
+}
+@media (prefers-contrast: more), (forced-colors: active) {
+  :root .ag-hero { --hero-glass: var(--sheet); --hero-glass-filter: none; --hero-chip: var(--raised); }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root .ag-hero { --hero-glass: var(--sheet); --hero-chip: var(--raised); }
+}
+@media (forced-colors: active) {
+  .composer.hero, .hero-chip, .hero-notes { border: 1px solid CanvasText; }
+  .pick.hero-ib[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+}
+
+/* Thread cushions turn solid wherever the hero's glass does. */
+:root[data-transparency="reduced"] .ag-art-thread { --cushion: var(--ground); --cushion-raised: var(--raised); --cushion-filter: none; }
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  :root .ag-art-thread { --cushion: var(--ground); --cushion-raised: var(--raised); --cushion-filter: none; }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root .ag-art-thread { --cushion: var(--ground); --cushion-raised: var(--raised); }
+}
+@supports not (color: color-mix(in srgb, red 50%, transparent)) {
+  :root .ag-art-thread { --cushion: var(--ground); --cushion-raised: var(--raised); }
+}
+@media (forced-colors: active) {
+  .ag-art-thread .msg-agent, .ag-art-thread .composer:not(.hero) { border: 1px solid CanvasText; }
+}

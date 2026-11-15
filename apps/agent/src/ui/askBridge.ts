@@ -1,7 +1,8 @@
 // Answering the agent's questions and reviewing its requests without leaving the chat. The shell decides, not the Agent:
 // only the shell's own session may answer a request (the host refuses apps), so the Agent posts `question.answer` and
 // `request.review` to it. The shell answers only questions this app asked, and never approves anything else.
-import { openRequests } from "./common";
+import { inShell, openRequests } from "./common";
+export { inShell };
 import type { Controller } from "./controller";
 
 export interface QuestionReply {
@@ -21,13 +22,11 @@ export const ANSWER_TEXT_MAX = 2000;
 /** The shell's window: our parent, when this view runs in a Mini frame. */
 function shell(): Window | null {
   try {
-    return typeof window !== "undefined" && window.parent && window.parent !== window ? window.parent : null;
+    return inShell() && window.parent ? window.parent : null;
   } catch {
     return null;
   }
 }
-
-export const inShell = (): boolean => !!shell();
 
 function post(msg: Record<string, unknown>): boolean {
   const w = shell();

@@ -3,21 +3,38 @@
    highlights, long soft shadows, one easing family).
    Light is the default; add class "dark" on <html> (or a container) for dark. */
 
+/* ---------------------------------------------------------------- fonts: Google Sans and Google Sans Code, self-hosted
+   Latin subsets of the two variable fonts, SIL OFL 1.1 (fonts/OFL-*.txt; tools/third-party-notices.mjs lists them).
+   `swap` shows the system fallback at once and exchanges it when the file arrives. The unicode-range is the subset's own
+   coverage, less the two arrows it happens to carry (U+2191, U+2193): every arrow then comes from one system font
+   instead of two designs side by side. Anything outside the range falls through to the stacks in --sans and --mono. */
+@font-face {
+  font-family: "Google Sans"; font-style: normal; font-weight: 400 700; font-display: swap;
+  src: url("./fonts/GoogleSans-Variable-Latin.woff2") format("woff2");
+  unicode-range: U+0020-007E, U+00A0-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0300-0301, U+0303-0304, U+0308-0309, U+0323, U+2002, U+2009, U+200B, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+2032-2033, U+2039-203A, U+2044, U+20AC, U+2122, U+2212, U+2215;
+}
+@font-face {
+  font-family: "Google Sans Code"; font-style: normal; font-weight: 400 600; font-display: swap;
+  src: url("./fonts/GoogleSansCode-Variable-Latin.woff2") format("woff2");
+  unicode-range: U+0020-007E, U+00A0-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0300-0301, U+0303-0304, U+0308-0309, U+0323, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+2032-2033, U+2039-203A, U+2044, U+20AC, U+2122, U+2212, U+2215;
+}
+
 /* ---------------------------------------------------------------- colour: light */
 :root, .mini {
   --desk:#e9e9ea; --side:#f2f2f3; --field:#fbfbfc; --ground:#ffffff; --raised:#ffffff; --raised2:#fbfbfc; --wash:#f6f6f7;
-  --ink:#131418; --ink2:#2b2d34; --muted:#5c5e6b; --faint:#8b8d99;
-  --hair:rgba(0,0,0,.075); --hair2:rgba(0,0,0,.12); --hair3:rgba(0,0,0,.18);
+  --ink:#111216; --ink2:#24262d; --muted:#545663; --faint:#7b7d8a;
+  --hair:rgba(0,0,0,.09); --hair2:rgba(0,0,0,.14); --hair3:rgba(0,0,0,.20);
+  --line:rgba(0,0,0,.09); --line-2:rgba(0,0,0,.14);
   --sel:rgba(0,0,0,.06); --hover:rgba(0,0,0,.035); --press:rgba(0,0,0,.065); --fill:rgba(0,0,0,.035); --fill2:rgba(0,0,0,.055);
   --highlight:rgba(255,255,255,.75);
   --pill:#ffffff;
-  --pill-shadow:0 0 0 .5px rgba(0,0,0,.12),0 1px 1.5px rgba(0,0,0,.06),inset 0 1px 0 var(--highlight);
-  --hover-shadow:0 0 0 .5px rgba(0,0,0,.14),0 2px 6px rgba(0,0,0,.07),inset 0 1px 0 var(--highlight);
-  --card-shadow:0 0 0 .5px rgba(0,0,0,.1),0 1px 2px rgba(0,0,0,.04);
+  --pill-shadow:0 0 0 .5px rgba(0,0,0,.14),0 1px 1.5px rgba(0,0,0,.06),inset 0 1px 0 var(--highlight);
+  --hover-shadow:0 0 0 .5px rgba(0,0,0,.16),0 2px 6px rgba(0,0,0,.07),inset 0 1px 0 var(--highlight);
+  --card-shadow:0 0 0 .5px rgba(0,0,0,.12),0 1px 2px rgba(0,0,0,.04);
   --pop:#ffffff;
-  --pop-shadow:0 0 0 .5px rgba(0,0,0,.14),0 2px 6px rgba(0,0,0,.05),0 22px 56px -16px rgba(0,0,0,.26);
-  --win-shadow:0 0 0 .5px rgba(0,0,0,.14),0 4px 12px rgba(0,0,0,.05),0 30px 70px -20px rgba(0,0,0,.28);
-  --canvas-shadow:0 0 0 .5px rgba(0,0,0,.12),0 1px 3px rgba(0,0,0,.05);
+  --pop-shadow:0 0 0 .5px rgba(0,0,0,.15),0 2px 6px rgba(0,0,0,.05),0 22px 56px -16px rgba(0,0,0,.26);
+  --win-shadow:0 0 0 .5px rgba(0,0,0,.15),0 4px 12px rgba(0,0,0,.05),0 30px 70px -20px rgba(0,0,0,.28);
+  --canvas-shadow:0 0 0 .5px rgba(0,0,0,.13),0 1px 3px rgba(0,0,0,.05);
   /* Materials (NU9): a translucent tint over a blurred, saturated backdrop, with a specular rim. Thin for menus and
      toasts, regular for the palette, the island card and sheets, chrome for toolbars over content. Each tint keeps text
      readable over any page (tokens.test.ts), and all of them turn opaque when transparency is reduced (the end of this
@@ -26,7 +43,7 @@
   --mat-thin-filter:blur(26px) saturate(1.7); --mat-regular-filter:blur(30px) saturate(1.8); --mat-chrome-filter:blur(20px) saturate(1.4);
   --mat-rim:inset 0 1px 0 var(--highlight),inset 0 0 0 .5px rgba(255,255,255,.4);
   --float-bg:var(--mat-thin);
-  --accent:var(--sys-accent); --on-accent:#ffffff; --link:#1f5fd1; --ink-fill:#131418; --on-ink:#ffffff;
+  --accent:var(--sys-accent); --on-accent:#ffffff; --link:#1f5fd1; --ink-fill:#111216; --on-ink:#ffffff;
   --agent:#db660f; --agent-ink:#a84d09; --agent-wash:rgba(219,102,15,.10); --agent-line:rgba(219,102,15,.38);
   --progress:#2f6fe4; --progress-ink:#1d55c4; --progress-wash:rgba(47,111,228,.10);
   --ok:#178542; --ok-ink:#146c37; --ok-wash:rgba(23,133,66,.10);
@@ -35,35 +52,60 @@
   --term-bg:#fbfbfb; --term-ink:#1d1d20; --scrim:rgba(255,255,255,.55); --scrim-dark:rgba(20,20,22,.24); --sheet:#ffffff;
   --mark:#e0306b; --mark-wash:rgba(224,48,107,.08);
   --skel-hi:rgba(255,255,255,.7);
+  /* Nightshift, shared across Mini's shell and every mini-app: smoked glass for cards and pills over imagery/surfaces,
+     the active row card, and two accents (coral for the agent, emerald for live and done). Use: background: var(--ns-glass);
+     backdrop-filter: var(--ns-glass-filter); border: 1px solid var(--ns-glass-border). Turns opaque with the materials. */
+  --ns-glass:rgba(250,250,252,.82); --ns-glass-pill:rgba(255,255,255,.76); --ns-glass-border:rgba(0,0,0,.10);
+  --ns-glass-filter:blur(28px) saturate(1.5);
+  --ns-row-active:#e9e9ec; --ns-coral:#e2531a; --ns-emerald:#12924a;
+  --ns-card-rim:0 0 0 .5px rgba(0,0,0,.11),0 8px 24px -10px rgba(0,0,0,.07),inset 0 1px 0 rgba(255,255,255,.8);
+  --ns-composer-bg:rgba(255,255,255,.88);
+  --ns-composer-shadow:0 0 0 1px rgba(0,0,0,.10),0 12px 32px -12px rgba(0,0,0,.10),inset 0 1px 0 rgba(255,255,255,.85);
+  --ns-pill-shadow:0 0 0 .5px rgba(0,0,0,.12),0 1px 2px rgba(0,0,0,.04),inset 0 1px 0 rgba(255,255,255,.8);
+  --ns-stage-glow:radial-gradient(120% 70% at 50% -12%,var(--app-glow,rgba(219,102,15,.045)),var(--app-glow-2,rgba(47,111,228,.025)) 46%,transparent 75%);
+  /* Presence: eight peer hues, each 3:1 or more on --ground, --side and --raised, and always paired with a shape glyph and the name (collab.tsx). */
+  --peer-0:#c2410c; --peer-1:#1d63d8; --peer-2:#15803d; --peer-3:#a21caf; --peer-4:#96600a; --peer-5:#0e7490; --peer-6:#6d4fd8; --peer-7:#be123c; --on-peer:#ffffff;
+  --guide:#1d63d8;
 }
 
 /* ---------------------------------------------------------------- colour: dark (layered near-blacks, hairlines) */
 .dark, .mini.dark {
-  --desk:#050505; --side:#0a0a0b; --field:#141517; --ground:#0e0f10; --raised:#141517; --raised2:#18191c; --wash:#111214;
-  --ink:#ededef; --ink2:#d6d6db; --muted:#9d9fa9; --faint:#6a6c77;
-  --hair:rgba(255,255,255,.06); --hair2:rgba(255,255,255,.095); --hair3:rgba(255,255,255,.15);
-  --sel:rgba(255,255,255,.07); --hover:rgba(255,255,255,.035); --press:rgba(255,255,255,.065); --fill:rgba(255,255,255,.035); --fill2:rgba(255,255,255,.06);
-  --highlight:rgba(255,255,255,.07);
-  --pill:#17181b;
-  --pill-shadow:0 0 0 1px rgba(255,255,255,.075),0 1px 2px rgba(0,0,0,.5),inset 0 1px 0 var(--highlight);
-  --hover-shadow:0 0 0 1px rgba(255,255,255,.11),0 2px 8px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.09);
-  --card-shadow:0 0 0 1px rgba(255,255,255,.06),inset 0 1px 0 rgba(255,255,255,.045);
-  --pop:#141517;
-  --pop-shadow:0 0 0 1px rgba(255,255,255,.09),0 0 0 1.5px rgba(0,0,0,.55),inset 0 1px 0 var(--highlight),0 22px 56px -16px rgba(0,0,0,.8);
-  --win-shadow:0 0 0 1px rgba(255,255,255,.09),0 0 0 1.5px rgba(0,0,0,.6),inset 0 1px 0 var(--highlight),0 30px 70px -18px rgba(0,0,0,.85);
-  --canvas-shadow:0 0 0 1px rgba(255,255,255,.06),inset 0 1px 0 rgba(255,255,255,.035);
-  --mat-thin:rgba(22,23,26,.72); --mat-regular:rgba(22,23,26,.88); --mat-chrome:rgba(22,23,26,.92);
+  /* Nightshift obsidian: a deep stage, a matte graphite sidebar, cards one step up, crisp 1 px lines. */
+  --desk:#050505; --side:#111112; --field:#18181b; --ground:#0c0c0e; --raised:#18181b; --raised2:#1d1d21; --wash:#121215;
+  --ink:#f5f5f7; --ink2:#e4e4ea; --muted:#b0b0bc; --faint:#868693;
+  --hair:rgba(255,255,255,.095); --hair2:rgba(255,255,255,.145); --hair3:rgba(255,255,255,.21);
+  --line:rgba(255,255,255,.095); --line-2:rgba(255,255,255,.145);
+  --sel:rgba(255,255,255,.085); --hover:rgba(255,255,255,.045); --press:rgba(255,255,255,.075); --fill:rgba(255,255,255,.045); --fill2:rgba(255,255,255,.075);
+  --highlight:rgba(255,255,255,.065);
+  --pill:#1a1a1e;
+  --pill-shadow:0 0 0 1px rgba(255,255,255,.10),0 1px 2px rgba(0,0,0,.5),inset 0 1px 0 var(--highlight);
+  --hover-shadow:0 0 0 1px rgba(255,255,255,.145),0 2px 8px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.08);
+  --card-shadow:0 0 0 1px rgba(255,255,255,.09),inset 0 1px 0 rgba(255,255,255,.045);
+  --pop:#1c1c20;
+  --pop-shadow:0 0 0 1px rgba(255,255,255,.11),0 0 0 1.5px rgba(0,0,0,.55),inset 0 1px 0 var(--highlight),0 22px 56px -16px rgba(0,0,0,.8);
+  --win-shadow:0 0 0 1px rgba(255,255,255,.11),0 0 0 1.5px rgba(0,0,0,.6),inset 0 1px 0 var(--highlight),0 30px 70px -18px rgba(0,0,0,.85);
+  --canvas-shadow:0 0 0 1px rgba(255,255,255,.09),inset 0 1px 0 rgba(255,255,255,.04);
+  --mat-thin:rgba(20,20,23,.72); --mat-regular:rgba(20,20,23,.88); --mat-chrome:rgba(20,20,23,.92);
   --mat-rim:inset 0 1px 0 var(--highlight),inset 0 0 0 .5px rgba(255,255,255,.05);
   --float-bg:var(--mat-thin);
-  --accent:var(--sys-accent); --on-accent:#ffffff; --link:#7aa7ff; --ink-fill:#ededef; --on-ink:#131418;
-  --agent:#fc9e3d; --agent-ink:#fcab57; --agent-wash:rgba(252,158,61,.11); --agent-line:rgba(252,158,61,.40);
+  --accent:var(--sys-accent); --on-accent:#ffffff; --link:#7aa7ff; --ink-fill:#f5f5f7; --on-ink:#111216;
+  --agent:#ff7a45; --agent-ink:#ff9466; --agent-wash:rgba(255,122,69,.12); --agent-line:rgba(255,122,69,.40);
   --progress:#6c98f8; --progress-ink:#8fb0ff; --progress-wash:rgba(108,152,248,.13);
-  --ok:#4ddb85; --ok-ink:#5fe093; --ok-wash:rgba(77,219,133,.11);
+  --ok:#4ade80; --ok-ink:#6ee79a; --ok-wash:rgba(74,222,128,.11);
   --warn-ink:#f2c14e; --warn-wash:rgba(242,193,78,.11); --danger:#ff706b; --danger-ink:#ff8a85; --danger-wash:rgba(255,112,107,.11);
   --private:#a98bff; --private-wash:rgba(169,139,255,.13);
-  --term-bg:#0c0d0e; --term-ink:#e6e6ea; --scrim:rgba(0,0,0,.45); --scrim-dark:rgba(0,0,0,.5); --sheet:#141517;
+  --term-bg:#0a0a0b; --term-ink:#e6e6ea; --scrim:rgba(0,0,0,.45); --scrim-dark:rgba(0,0,0,.5); --sheet:#141417;
   --mark:#ff5c93; --mark-wash:rgba(255,92,147,.10);
   --skel-hi:rgba(255,255,255,.06);
+  --ns-glass:rgba(14,15,13,.78); --ns-glass-pill:rgba(12,14,11,.72); --ns-glass-border:rgba(255,255,255,.105);
+  --ns-row-active:#1f1f24; --ns-coral:#ff7a45; --ns-emerald:#4ade80;
+  --ns-card-rim:0 0 0 1px var(--ns-glass-border),inset 0 1px 0 rgba(255,255,255,.075),0 18px 42px -18px rgba(0,0,0,.68);
+  --ns-composer-bg:rgba(20,21,24,.82);
+  --ns-composer-shadow:0 0 0 1px rgba(255,255,255,.11),inset 0 1px 0 rgba(255,255,255,.08),0 22px 48px -18px rgba(0,0,0,.72);
+  --ns-pill-shadow:0 0 0 1px rgba(255,255,255,.105),inset 0 1px 0 rgba(255,255,255,.06),0 2px 6px rgba(0,0,0,.38);
+  --ns-stage-glow:radial-gradient(110% 68% at 50% -14%,var(--app-glow,rgba(255,122,69,.085)),var(--app-glow-2,rgba(74,222,128,.035)) 45%,transparent 74%);
+  --peer-0:#fb923c; --peer-1:#60a5fa; --peer-2:#4ade80; --peer-3:#e879f9; --peer-4:#fbbf24; --peer-5:#22d3ee; --peer-6:#a78bfa; --peer-7:#fb7185; --on-peer:#0c0c0e;
+  --guide:#60a5fa;
 }
 :root { color-scheme: light dark; }
 :root:not(.dark), .light { color-scheme: light; }
@@ -71,9 +113,15 @@
 
 /* ---------------------------------------------------------------- type: the system font, the rendering recipe, a tight scale */
 :root {
-  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Segoe UI Variable Text", "Segoe UI", "Inter", "Helvetica Neue", Helvetica, Arial, sans-serif;
-  --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", system-ui, "Segoe UI Variable Display", "Segoe UI", "Inter", "Helvetica Neue", sans-serif;
-  --mono: ui-monospace, "SF Mono", SFMono-Regular, "Cascadia Mono", Menlo, Consolas, monospace;
+  /* --sans is the one text face; --font and --font-display are the older names for it and stay for the code that uses them. */
+  --sans: "Google Sans", "Product Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --font: var(--sans);
+  --font-display: var(--sans);
+  --mono: "Google Sans Code", ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+  /* OpenType: kerning, standard ligatures and contextual forms only. Google Sans also carries stylistic sets (ss02, ss09)
+     that swap its round letterforms for alternates; they stay off, and code keeps every character literal. */
+  --font-features: "kern" 1, "liga" 1, "calt" 1;
+  --mono-features: "liga" 0, "calt" 0;
   /* Text size (NU8): every type size is a multiple of --text-scale, which Settings › General › Text size writes on <html>
      (textScale.ts: .9, 1, 1.15 or 1.3; at 1 each size is exactly the design's). Text controls take a min-height, never a
      fixed height, so they grow with their text instead of clipping it. Glyph-like counters in fixed badges keep their size. */
@@ -81,7 +129,9 @@
   --fs-micro: calc(10.5px * var(--text-scale)); --fs-meta: calc(11px * var(--text-scale)); --fs-sm: calc(12px * var(--text-scale));
   --fs-body: calc(13px * var(--text-scale)); --fs-title: calc(14px * var(--text-scale)); --fs-lead: calc(15px * var(--text-scale));
   --fs-head: calc(20px * var(--text-scale));
-  --track-body: -.003em; --track-title: -.008em; --track-head: -.016em;
+  /* Tracking: Google Sans is set wider than the system fonts, so headings close up most and titles a little. */
+  --tracking-tight: -0.022em; --tracking-ui: -0.011em;
+  --track-body: -.004em; --track-title: var(--tracking-ui); --track-head: var(--tracking-tight);
   --lh: 1.45; --lh-tight: 1.25;
   --r-xs: 4px; --r-sm: 6px; --r-md: 8px; --r-lg: 10px; --r-xl: 12px; --r-2xl: 14px;
   --row: 28px;
@@ -110,18 +160,21 @@
   :root:not([data-pointer="fine"]) { --hit: 44px; --hit-sm: 40px; --hit-lg: 48px; --icon-hit: 40px; --row: 40px; --field-h: 44px; --menu-row: 40px; --seg-h: 40px; --field-fs: max(16px, var(--fs-body)); }
 }
 :root[data-pointer="coarse"] { --hit: 44px; --hit-sm: 40px; --hit-lg: 48px; --icon-hit: 40px; --row: 40px; --field-h: 44px; --menu-row: 40px; --seg-h: 40px; --field-fs: max(16px, var(--fs-body)); }
-html, body { margin: 0; height: 100%; }
+html, body { margin: 0; height: 100%; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; text-rendering: optimizeLegibility; font-optical-sizing: auto; }
 body, .mini-root {
   font-family: var(--font); font-size: var(--fs-body); line-height: var(--lh); letter-spacing: var(--track-body);
-  color: var(--ink); -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; text-rendering: optimizeSpeed;
-  font-kerning: normal;
+  color: var(--ink); -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; text-rendering: optimizeLegibility; font-optical-sizing: auto;
+  font-kerning: normal; font-feature-settings: var(--font-features);
 }
 body { background: var(--ground); }
 h1, h2, h3, h4 { font-family: var(--font-display); }
 h1 { letter-spacing: var(--track-head); }
 h2, h3 { letter-spacing: var(--track-title); }
-.mini button,.mini input,.mini select{font:inherit;color:inherit}
-.mono, code, kbd, samp, pre { font-family: var(--mono); letter-spacing: 0; font-variant-numeric: tabular-nums; }
+button, input, textarea, select {
+  font: inherit; color: inherit; letter-spacing: inherit; word-spacing: inherit;
+  text-rendering: inherit; -webkit-font-smoothing: inherit; font-kerning: normal; font-feature-settings: var(--font-features);
+}
+.mono, code, kbd, samp, pre { font-family: var(--mono); letter-spacing: 0; font-variant-numeric: tabular-nums; font-feature-settings: var(--mono-features); }
 .num, time, .tbl td, .kbd, progress, [role="progressbar"] { font-variant-numeric: tabular-nums; }
 .num { letter-spacing: -.01em; }
 .cap{font-size:var(--fs-meta);line-height:calc(14px * var(--text-scale));letter-spacing:.06em;text-transform:uppercase;font-weight:600;color:var(--muted)}
@@ -168,7 +221,7 @@ h2, h3 { letter-spacing: var(--track-title); }
    Text controls take min-height from the density tokens, so the text scale and a finger both grow them. The two that apps
    size down with their own `height` (.chip, .inp) keep a height and take a min-height from their text: an app's smaller
    field still works, and no size of text is clipped. */
-.ib{width:var(--icon-hit);height:var(--icon-hit);flex:none;border:0;background:transparent;border-radius:var(--r-sm);display:inline-flex;align-items:center;justify-content:center;color:var(--muted);padding:0}
+.ib{width:var(--icon-hit);height:var(--icon-hit);flex:none;border:0;background:transparent;border-radius:var(--r-sm);display:inline-flex;align-items:center;justify-content:center;color:var(--ink2);padding:0}
 .row{min-height:var(--row);display:flex;align-items:center;gap:8px;padding:0 8px;border-radius:var(--r-sm);color:var(--ink);font-size:var(--fs-body)}
 .row .t{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sec{font-size:var(--fs-meta);font-weight:600;color:var(--muted);padding:12px 8px 4px;display:flex;align-items:center;gap:6px;letter-spacing:.01em}
@@ -204,7 +257,7 @@ h2, h3 { letter-spacing: var(--track-title); }
 .rl-t{position:absolute;font-size:10.5px;font-weight:600;color:#fff;background:var(--mark);border-radius:4px;padding:1px 5px;white-space:nowrap;font-family:var(--mono);line-height:14px}
 a{color:var(--link)}a:hover{color:color-mix(in srgb,var(--link) 80%,var(--ink))}
 
-button { cursor: default; font: inherit; color: inherit; }
+button { cursor: default; font: inherit; color: inherit; letter-spacing: inherit; text-rendering: inherit; -webkit-font-smoothing: inherit; font-kerning: normal; font-feature-settings: var(--font-features); }
 .btn:hover:not(:disabled) { box-shadow: var(--hover-shadow); }
 .btn.primary:hover:not(:disabled) { filter: brightness(1.07); box-shadow: inset 0 1px 0 rgba(255,255,255,.2),0 0 0 .5px rgba(0,0,0,.14),0 2px 6px rgba(0,0,0,.14); }
 .btn.ghost:hover:not(:disabled) { background: var(--hover); box-shadow: none; }
@@ -320,7 +373,7 @@ button, [role="button"], [role="tab"], [role="menuitem"], [role="switch"], .btn,
 .mini-seg > button:focus-visible { outline-offset: -1px; }
 .mini-seg .thumb { position: absolute; z-index: 0; top: 2px; bottom: 2px; left: 0; border-radius: var(--r-sm); background: var(--raised); box-shadow: var(--pill-shadow);
   transition: transform var(--dur-layout) var(--ease), width var(--dur-layout) var(--ease); will-change: transform; pointer-events: none; }
-.dark .mini-seg .thumb { background: #232428; }
+.dark .mini-seg .thumb { background: #26262b; }
 .mini-seg:not(.ready) .thumb { transition: none; }
 .mini-tabs { position: relative; display: flex; gap: 18px; border-bottom: 1px solid var(--hair); }
 .mini-tabs > button { padding: 8px 1px; font-size: var(--fs-body); border: 0; background: transparent; color: var(--muted); font-weight: 500; transition: color var(--dur-fast) var(--ease); }
@@ -420,13 +473,16 @@ button, [role="button"], [role="tab"], [role="menuitem"], [role="switch"], .btn,
 :root[data-transparency="reduced"], :root[data-transparency="reduced"] :is(.mini, .dark) {
   --mat-thin: var(--pop); --mat-regular: var(--sheet); --mat-chrome: var(--raised); --mat-rim: 0 0 #0000;
   --mat-thin-filter: none; --mat-regular-filter: none; --mat-chrome-filter: none; --blur: none;
+  --ns-glass: var(--sheet); --ns-glass-pill: var(--raised); --ns-composer-bg: var(--raised); --ns-glass-filter: none; --ns-stage-glow: none;
 }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
   :root, .mini, .dark, .mini.dark { --mat-thin: var(--pop); --mat-regular: var(--sheet); --mat-chrome: var(--raised); --mat-rim: 0 0 #0000;
-    --mat-thin-filter: none; --mat-regular-filter: none; --mat-chrome-filter: none; --blur: none; }
+    --mat-thin-filter: none; --mat-regular-filter: none; --mat-chrome-filter: none; --blur: none;
+    --ns-glass: var(--sheet); --ns-glass-pill: var(--raised); --ns-composer-bg: var(--raised); --ns-glass-filter: none; --ns-stage-glow: none; }
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  :root, .mini, .dark, .mini.dark { --mat-thin: var(--pop); --mat-regular: var(--sheet); --mat-chrome: var(--raised); --mat-rim: 0 0 #0000; }
+  :root, .mini, .dark, .mini.dark { --mat-thin: var(--pop); --mat-regular: var(--sheet); --mat-chrome: var(--raised); --mat-rim: 0 0 #0000;
+    --ns-glass: var(--sheet); --ns-glass-pill: var(--raised); --ns-composer-bg: var(--raised); }
 }
 
 /* ---------------------------------------------------------------- focus: every kit control shows where the keyboard is
@@ -505,3 +561,85 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
 }
 /* A sheet's own scrim (Sheet `scrim`): under the sheet, over the page it belongs to. */
 .mini-sheet-scrim { position: absolute; inset: 0; z-index: 29; background: var(--scrim-dark); animation: mini-fade var(--dur-base) var(--ease); }
+
+/* ---------------------------------------------------------------- collaboration (collab.tsx)
+   The status pill, its popover, the presence stack, and the outline, name tag and pointer of a peer. State is carried
+   by icon shape, words and border style (solid: can edit; dashed: view only; double: my copy); colour only reinforces. */
+.sr-only { position: absolute !important; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+[data-peer-hue="0"] { --peer: var(--peer-0); }
+[data-peer-hue="1"] { --peer: var(--peer-1); }
+[data-peer-hue="2"] { --peer: var(--peer-2); }
+[data-peer-hue="3"] { --peer: var(--peer-3); }
+[data-peer-hue="4"] { --peer: var(--peer-4); }
+[data-peer-hue="5"] { --peer: var(--peer-5); }
+[data-peer-hue="6"] { --peer: var(--peer-6); }
+[data-peer-hue="7"] { --peer: var(--peer-7); }
+.collab-pill { display: inline-flex; align-items: center; gap: 6px; box-sizing: border-box; min-height: var(--hit); min-width: var(--hit); max-width: 100%; padding: 0 10px; border: 1px solid var(--faint); border-radius: 999px; background: var(--pill); color: var(--ink); font: inherit; font-size: var(--fs-meta); white-space: nowrap; cursor: pointer; -webkit-app-region: no-drag; transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease); }
+.collab-pill:hover { background: var(--raised2); }
+.collab-pill[aria-expanded="true"] { border-color: var(--ink); }
+.collab-pill[data-readonly] { border-style: dashed; }
+.collab-pill[data-copy] { border-style: double; border-width: 3px; }
+.collab-pill[data-compact] { justify-content: center; padding: 0 6px; }
+.collab-pill[data-compact] .collab-pill-label { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); }
+.collab-pill-label { overflow: hidden; text-overflow: ellipsis; }
+.collab-pill-icon { position: relative; display: inline-flex; flex: none; }
+.collab-pill-badge { position: absolute; right: -5px; bottom: -4px; display: inline-flex; padding: 1px; border-radius: 999px; background: var(--pill); }
+.collab-pop { position: fixed; z-index: 70; box-sizing: border-box; width: min(300px, calc(100vw - 16px)); max-height: calc(var(--vvh) - 16px); overflow-y: auto; padding: 12px; border-radius: var(--r-md); -webkit-app-region: no-drag;
+  background: var(--menu-bg); -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter); box-shadow: var(--mat-rim), var(--menu-shadow);
+  color: var(--ink); font-size: var(--fs-body); animation: mini-menu-in var(--dur-fast) var(--ease); }
+.collab-pop:focus { outline: none; }
+.collab-pop p { margin: 4px 0 0; color: var(--muted); }
+.collab-pop-title { font-weight: 600; }
+.collab-pop-head { margin-top: 12px; font-size: var(--fs-meta); font-weight: 600; color: var(--muted); }
+.collab-pop-people { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.collab-pop-people > li { display: flex; align-items: baseline; gap: 6px; }
+.collab-pop-people .peer-glyph { color: var(--peer, var(--muted)); }
+.collab-pop-actions { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
+.presence-stack { display: inline-flex; align-items: center; list-style: none; margin: 0; padding: 0 0 0 4px; }
+.presence-stack > li { display: inline-flex; margin-left: -4px; }
+.peer-chip { display: inline-flex; align-items: center; justify-content: center; gap: 2px; box-sizing: border-box; min-width: 24px; height: 24px; padding: 0 5px; border-radius: 999px; background: var(--peer, var(--muted)); color: var(--on-peer); font-size: var(--fs-micro); font-weight: 600; line-height: 1; box-shadow: 0 0 0 1.5px var(--ground); cursor: default; }
+.peer-glyph { font-size: .8em; line-height: 1; flex: none; }
+.presence-more { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: var(--hit); min-height: var(--hit); margin-left: 6px; padding: 0 6px; border: 1px solid var(--faint); border-radius: 999px; background: var(--pill); color: var(--ink); font: inherit; font-size: var(--fs-meta); cursor: pointer; }
+/* Dotted, and further out than the focus ring (solid, 1 px off the item), so the two never read alike or overlap. */
+.peer-outline { position: relative; display: inline-block; border-radius: var(--r-sm); outline: 2px dotted var(--peer, var(--muted)); outline-offset: 4px; transition: outline-color var(--dur-fast) var(--ease); }
+.peer-outline[data-block] { display: block; }
+.peer-outline[data-editing] { outline-width: 3px; }
+.peer-tag { display: inline-flex; align-items: center; gap: 3px; height: 18px; padding: 0 6px; border-radius: 4px; background: var(--peer, var(--muted)); color: var(--on-peer); font-size: var(--fs-micro); font-weight: 600; line-height: 1; white-space: nowrap; pointer-events: none; transition: opacity var(--dur-fast) var(--ease); }
+.peer-outline > .peer-tag { position: absolute; z-index: 1; left: -4px; bottom: calc(100% + 8px); }
+.peer-outline > .peer-tag[data-place="bottom"] { bottom: auto; top: calc(100% + 8px); }
+.peer-outline > .peer-tag[data-align="end"] { left: auto; right: -4px; }
+.peer-cursor { position: absolute; left: 0; top: 0; z-index: 5; display: inline-flex; align-items: flex-start; color: var(--peer, var(--muted)); pointer-events: none; will-change: transform; transition: transform var(--dur-fast) var(--ease-linear); }
+.peer-cursor svg { fill: currentColor; }
+.peer-cursor > .peer-tag { margin: 12px 0 0 -2px; }
+.snap-guide { background: var(--guide); }
+@media (forced-colors: active) {
+  .collab-pill, .grip, .snap-guide, .peer-tag, .peer-outline, .peer-chip, .presence-more, .collab-pop { forced-color-adjust: auto; border: 1px solid CanvasText; background: Canvas; color: CanvasText; }
+  .grip:focus-visible, .pane:focus-within > .pane-head { outline: 2px solid Highlight; outline-offset: 1px; }
+  .snap-guide.hot { border: 2px dashed Highlight; }
+  .peer-outline { border: 0; background: none; outline: 2px dotted CanvasText; }
+  .collab-pill[data-readonly] { border-style: dashed; }
+  .collab-pill[data-copy] { border-style: double; border-width: 3px; }
+  .collab-pill svg, .peer-cursor svg { fill: currentColor; }
+  .peer-cursor { color: CanvasText; }
+}
+/* Reduced motion: nothing here tweens or pulses; a peer's pointer jumps (and is updated at most 4 times a second, collab.tsx). */
+:root[data-motion="reduced"] :is(.collab-pill, .collab-pill *, .collab-pop, .grip, .snap-guide, .peer-tag, .peer-outline, .peer-cursor) { transition: none !important; animation: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) :is(.collab-pill, .collab-pill *, .collab-pop, .grip, .snap-guide, .peer-tag, .peer-outline, .peer-cursor) { transition: none !important; animation: none !important; }
+}
+
+/* ---------------------------------------------------------------- shared app surfaces (Linear / Raycast / Agent restraint)
+   Calm neutral planes, crisp 1 px hairlines, zero neon background spotlights, and understated controls. */
+.mini-app-icon { display: block; flex: none; user-select: none; -webkit-user-drag: none; }
+.dark .card { background: var(--raised); box-shadow: var(--card-shadow); }
+.ns-stage, .dark .ns-stage, .dark.ns-stage { background-color: var(--ground); background-image: none; }
+.ns-glass-card { background: var(--raised); border-radius: var(--r-xl); box-shadow: var(--card-shadow); }
+.ns-composer { background: var(--raised); border-radius: var(--r-2xl); box-shadow: var(--pill-shadow); transition: box-shadow var(--dur-fast) var(--ease); }
+.ns-composer:focus-within { box-shadow: 0 0 0 2px var(--progress); }
+.ns-pill { display: inline-flex; align-items: center; gap: 5px; min-height: var(--hit-sm); padding: 0 9px; border-radius: var(--r-sm); border: 0; background: var(--fill2); color: var(--ink2); font-size: var(--fs-sm); font-weight: 500; transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
+.ns-pill:hover:not(:disabled) { background: var(--sel); color: var(--ink); }
+.ns-toolbar { background: var(--ground); border-bottom: 1px solid var(--hair); }
+.ns-orb { width: 36px; height: 36px; border-radius: 9px; background: var(--fill2); box-shadow: inset 0 0 0 1px var(--hair); display: grid; place-items: center; color: var(--muted); flex: none; }
+@media (forced-colors: active) {
+  .ns-glass-card, .ns-composer, .ns-pill, .ns-orb { border: 1px solid ButtonText; box-shadow: none; background: Canvas; color: CanvasText; }
+}

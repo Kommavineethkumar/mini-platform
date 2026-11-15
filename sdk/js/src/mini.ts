@@ -18,6 +18,7 @@ import { makeStatus } from "./status";
 import { makeActivities } from "./activities";
 import { makeLink } from "./link";
 import { makeWidgets } from "./widgets";
+import { makeCollab } from "./collab";
 
 export interface MiniEventMap {
   theme: Theme;
@@ -106,10 +107,15 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
 
   function applyTheme(t: Theme) {
     const root = getEnv().root;
+    root?.classList.toggle("mini", true);
     root?.classList.toggle("dark", t === "dark");
   }
 
+  /** Bridge listeners registered before the bridge exists (`mini.collab`); attached in `wire`. */
+  const bridgeSubs: [string, (m: Envelope) => void][] = [];
+
   function wire(b: Bridge) {
+    for (const [type, cb] of bridgeSubs) b.on(type, cb);
     b.on("theme", (m) => { if (m.theme === "light" || m.theme === "dark") { need().theme = m.theme; applyTheme(m.theme); emit("theme", m.theme); } });
     b.on("context", (m) => { if (isRecord(m.context)) { need().context = m.context as unknown as Context; emit("context", need().context); } });
     b.on("visibility", (m) => emit("visibility", !!m.visible));
@@ -317,6 +323,15 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     return (await b.request(type, payload, timeoutMs)) as Record<string, unknown>;
   }, () => state?.view.params);
 
+  const collab = makeCollab(callerBase, {
+    init: need,
+    onBridge: (type, cb) => { bridgeSubs.push([type, cb]); if (state && bridge) bridge.on(type, cb); },
+    post: (type, payload) => (bridge ?? (() => { throw notReady(); })()).post(type, payload),
+    request: async (type, payload, timeoutMs) => (await (bridge ?? (() => { throw notReady(); })()).request(type, payload, timeoutMs)) as Record<string, unknown>,
+    hostEvent,
+    onVisibility: (cb) => on("visibility", cb),
+  });
+
   const mini = {
     ready,
     /** `true` once `ready()` has resolved. */
@@ -413,6 +428,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     activities,
     /** Provide or consume a versioned interface of another app, through the shell: `mini.link.consume("voice.session", {range: "^1.0.0"})`. docs/INTEGRATION.md. */
     link,
+    /** Collaborative rooms with personal/team isolation and role-based access: `await mini.collab.room("board")`. docs/design/collaborative-sdk-and-accessibility.md. */
+    collab,
     /** Installed apps' widgets and their data. CONTRACT § 3.7. */
     widgets: makeWidgets(callerBase, (action, input) => call(action, input), async (type, payload, timeoutMs) => {
       const b = bridge ?? (() => { throw notReady(); })();

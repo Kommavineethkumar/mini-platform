@@ -20,6 +20,7 @@ pub mod events;
 pub mod geometry;
 pub mod ipc;
 pub mod login;
+pub mod magnet;
 pub mod memory_pressure;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 pub mod notifications; // P3d: native OS notifications

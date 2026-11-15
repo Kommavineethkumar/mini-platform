@@ -20,7 +20,6 @@ mini.ready().then(async () => {
   render(<App store={store} />, root);
   wireAudience();
   wireSuggestions(bridge); // AK10: the Suggested shelf
-  mini.ui.setTitle("Dashboard");
 
   const portalWatch = watchPortal((type, fn) => mini.on(type, fn), () => void store.portalChanged());
   let minuteTimer: ReturnType<typeof setInterval> | undefined;

@@ -21,6 +21,8 @@ export interface PageProps {
 export interface PageSpec { title?: string; icon?: string; keywords?: string[]; group?: string; palette?: boolean; component?: ComponentType<PageProps>; Component?: ComponentType<PageProps>; render?: ComponentType<PageProps>; page?: ComponentType<PageProps> }
 export interface PageDef { id: string; title: string; icon: string; keywords: string[]; group: string; palette: boolean; component: ComponentType<PageProps> | null }
 
+import { LayoutLab } from "../pages/LayoutLab";
+
 const mods = import.meta.glob("../pages/index.ts", { eager: true }) as Record<string, { PAGES?: unknown }>;
 
 const DEFAULT_ICON: Record<string, string> = { settings: "gear", library: "grid", onboarding: "star", requests: "bell", activity: "history", vault: "key", models: "cpu" };
@@ -44,6 +46,11 @@ export function getPages(): PageDef[] {
     } else if (raw && typeof raw === "object") {
       for (const [id, v] of Object.entries(raw)) { const d = normalise(id, v); if (d) out.push(d); }
     }
+  }
+  // The layout lab is registered here rather than in pages/index.ts (magnetic-layout-and-runtimes.md § 3.5).
+  if (!out.some((p) => p.id === "layout-lab")) {
+    const lab = normalise("layout-lab", { component: LayoutLab, title: "Layout & Runtime Lab", icon: "columns", keywords: ["layout", "lab", "tour", "magnet", "detent", "runtime", "windows", "tear off", "merge"] });
+    if (lab) out.push(lab);
   }
   return (cache = out);
 }

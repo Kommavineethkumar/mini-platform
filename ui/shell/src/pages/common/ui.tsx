@@ -56,22 +56,28 @@ function useIconData(url: string | undefined): string | null | undefined {
   return v;
 }
 
-/** App glyph as a tile. Package icons are used as masks (see svg.ts); installed apps use the host icon endpoint. */
+/** App glyph as a rich squircle tile. Package icons are validated as safe SVG data URLs (see svg.ts) and drawn via <img>. */
 export function AppIcon({ icon, appId, name, category, size = 40 }: { icon?: string; appId?: string; name?: string; category?: string; size?: number }) {
   const inline = iconSource(icon);
   const remote = inline?.kind === "url" ? inline.url : !inline && appId ? api.iconUrl(appId) : undefined;
   const fetched = useIconData(remote);
   const src = inline?.kind === "data" ? inline.url : fetched ?? undefined;
-  const inner = Math.round(size * 0.5);
+  const radius = Math.round(size * 0.225);
   if (src) {
-    const mask = `url("${src}") center / contain no-repeat`;
     return (
-      <span aria-hidden="true" style={{ width: size, height: size, flex: "none", borderRadius: Math.round(size * 0.28), background: "var(--raised)", boxShadow: "var(--pill-shadow)", display: "inline-flex", alignItems: "center", justifyContent: "center", color: "var(--ink)" }}>
-        <span style={{ width: inner, height: inner, background: "currentColor", mask, WebkitMask: mask } as JSX.CSSProperties} />
-      </span>
+      <img
+        src={src}
+        alt=""
+        aria-hidden="true"
+        draggable={false}
+        width={size}
+        height={size}
+        class="mini-app-icon"
+        style={{ width: size, height: size, flex: "none", objectFit: "contain", display: "inline-block" } as JSX.CSSProperties}
+      />
     );
   }
-  return <Tile icon={fallbackIcon(name, category)} size={size} radius={Math.round(size * 0.28)} />;
+  return <Tile icon={fallbackIcon(name, category)} size={size} radius={radius} />;
 }
 
 export function CopyButton({ text, label = "Copy", onCopied }: { text: string; label?: string; onCopied?: () => void }) {

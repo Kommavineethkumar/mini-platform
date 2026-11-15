@@ -2,7 +2,7 @@
 // lives in the `session` view, reached through `voice.session`.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, Empty, Icon, IconButton, Kbd, Pill, Select, SettingRow, Spinner, Toggle, ago } from "@mini/kit";
+import { Button, Empty, Icon, IconButton, Kbd, Pill, Select, SettingRow, Spinner, Toggle, ago, inShell } from "@mini/kit";
 import { detectPlatform, isDown, isUp, shortcutLabel } from "@mini/sdk/shortcut";
 import type { VoiceSessionState } from "@mini/sdk/voice-session";
 import { LANGUAGES, RATES, readSettings } from "../core/settings";
@@ -65,7 +65,7 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
     return () => { window.removeEventListener("keydown", down); window.removeEventListener("keyup", up); window.removeEventListener("blur", blur); };
   }, [cfg.shortcut, s.phase]);
 
-  useEffect(() => { mini.ui.setTitle("Voice", section === "settings" ? "Settings" : s.phase === "off" ? undefined : s.status); }, [s.phase, s.status, section]);
+  useEffect(() => { try { mini.ui?.setTitle?.(section === "settings" ? "Settings" : s.phase === "off" ? "Voice" : s.status || "Voice", "Voice"); } catch { /* the title is a nicety */ } }, [s.phase, s.status, section]);
 
   const save = (patch: Partial<VoiceSettings>) => {
     pending.current.push(patch); showSettings(); setSaveErr(null);
@@ -148,7 +148,7 @@ function Live({ v, cfg, platform, agentOk, bots, target, onTarget, onSettings }:
 
   if (down) {
     const why: Record<string, string> = { no_provider: "Voice is starting.", timeout: "Voice is not answering. Trying again.", crashed: "Voice stopped. Trying again.", stopped: "Voice stopped. Trying again.", disabled: "Voice is turned off.", incompatible: "This view needs a newer version of Voice.", refused: "Voice did not accept this view." };
-    return <div class="vbody"><div class="caprow"><div class="cap">Voice</div><IconButton icon="gear" label="Voice settings" onClick={onSettings} /></div><div class="note" role="status"><Spinner size={14} /><span>{why[v.status.reason ?? "no_provider"] ?? "Voice is not available."}</span></div></div>;
+    return <div class="vbody"><div class="caprow">{inShell() ? <span /> : <div class="cap">Voice</div>}<IconButton icon="gear" label="Voice settings" onClick={onSettings} /></div><div class="note" role="status"><Spinner size={14} /><span>{why[v.status.reason ?? "no_provider"] ?? "Voice is not available."}</span></div></div>;
   }
 
   return (
@@ -265,7 +265,7 @@ function SettingsView({ v, host, cfg, save, err, onDone }: { v: VoiceView; host:
 
   return (
     <div class="vbody settings">
-      <div class="caprow"><h2 class="h2">Voice</h2><Button size="sm" kind="ghost" icon="left" onClick={onDone}>Done</Button></div>
+      <div class="caprow"><h2 class="h2">{inShell() ? "Settings" : "Voice"}</h2><Button size="sm" kind="ghost" icon="left" onClick={onDone}>Done</Button></div>
       <p class="muted lead">Talk to Mini and hear confirmations.</p>
       {err && <div class="note warn" role="alert"><Icon name="warn" size={14} /><span>{err}</span></div>}
       <div>

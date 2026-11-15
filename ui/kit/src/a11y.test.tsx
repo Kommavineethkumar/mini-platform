@@ -6,7 +6,7 @@ import { render } from "preact";
 import { useState } from "preact/hooks";
 import { act } from "preact/test-utils";
 import { readFileSync } from "node:fs";
-import { Checkbox, Field, IconButton, Segmented, Sheet, Tabs, Toggle, rovingNext } from "./index";
+import { Checkbox, CollabStatusPill, Field, IconButton, PeerCursor, PeerSelection, PresenceStack, Segmented, Sheet, Tabs, Toggle, rovingNext, type CollabPeerLike, type CollabScopeLike } from "./index";
 
 let root: HTMLElement;
 beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); });
@@ -140,5 +140,38 @@ describe("density, contrast and motion tokens", () => {
   it("dialogs and sheets fit a phone screen", () => {
     expect(tokens).toMatch(/@media \(max-width: 560px\)[\s\S]*\.mini-sheet \{[^}]*bottom: 0[^}]*padding-bottom: var\(--bottom-inset\)/);
     expect(tokens).toMatch(/\.mini-dialog \{ --dlg-top: calc\(12 \* var\(--dvh\)\);[^}]*max-height: min\(calc\(76 \* var\(--dvh\)\), calc\(100 \* var\(--dvh\) - var\(--dlg-top\) - 12px - var\(--bottom-inset\)\)\)/);
+  });
+});
+
+describe("collaboration indicators", () => {
+  const scope: CollabScopeLike = { kind: "workspace", label: { workspace: "Design review" }, role: "guest", capabilities: { canRead: true, canWrite: false, canArrange: false, isPersonal: false } };
+  const peers: CollabPeerLike[] = ["Asha", "Ben", "Chen", "Dee"].map((name, hue) => ({ id: name, name, role: "member", hue }));
+  const INTERACTIVE = 'a[href],button,input,select,textarea,[tabindex]:not([tabindex="-1"]),[role="button"],[role="link"]';
+
+  it("no interactive element is nested in another, in the pill, its popover or the stack", () => {
+    mount(<><CollabStatusPill scope={scope} peers={peers} status="offline" onPersonalCopy={() => {}} onFork={() => {}} /><PresenceStack peers={peers} max={2} onOverflow={() => {}} /></>);
+    act(() => { root.querySelector<HTMLButtonElement>(".collab-pill")!.click(); });
+    const found = [...root.querySelectorAll(INTERACTIVE), ...document.querySelectorAll(`.collab-pop ${INTERACTIVE}`)];
+    expect(found.length).toBeGreaterThanOrEqual(4); // the pill, +N, and the two popover actions
+    for (const el of found) expect(el.querySelector(INTERACTIVE), el.outerHTML.slice(0, 80)).toBeNull();
+    // The popover is a sibling surface in the overlay root, never inside the button that opens it.
+    expect(root.querySelector(".collab-pill .collab-pop")).toBeNull();
+    act(() => { root.querySelector<HTMLButtonElement>(".collab-pill")!.click(); });
+    document.getElementById("mini-overlay-root")?.remove();
+  });
+
+  it("every decorative mark is hidden, every list item is in a list, and peers add no tab stops", () => {
+    mount(<><PresenceStack peers={peers} /><PeerSelection peer={peers[0]!}><button id="card">Card</button></PeerSelection><PeerCursor peer={peers[1]!} x={4} y={4} /></>);
+    for (const svg of root.querySelectorAll("svg")) expect(svg.getAttribute("aria-hidden")).toBe("true");
+    for (const g of root.querySelectorAll(".peer-glyph")) expect(g.closest('[aria-hidden="true"]')).not.toBeNull();
+    for (const li of root.querySelectorAll("li")) expect(li.parentElement!.tagName).toBe("UL");
+    expect([...root.querySelectorAll(INTERACTIVE)].map((e) => e.id)).toEqual(["card"]);
+    expect(root.querySelector('.peer-cursor')!.querySelector(INTERACTIVE)).toBeNull();
+  });
+
+  it("the collaboration styles handle forced colours and reduced motion", () => {
+    expect(tokens).toMatch(/@media \(forced-colors: active\) \{\s*\.collab-pill, \.grip, \.snap-guide, \.peer-tag, \.peer-outline/);
+    expect(tokens).toMatch(/:root\[data-motion="reduced"\] :is\(\.collab-pill[^)]*\.peer-cursor\) \{ transition: none !important; animation: none !important; \}/);
+    expect(tokens).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*:root:not\(\[data-motion="full"\]\) :is\(\.collab-pill/);
   });
 });

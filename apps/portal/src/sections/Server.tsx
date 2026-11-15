@@ -1,6 +1,6 @@
-import { Card, PageHead, Stat, Table } from "@mini/kit";
+import { Card, Stat, Table } from "@mini/kit";
 import * as api from "../portal";
-import { Async, EmptyState, Note, Page, useResource } from "../kitx";
+import { Async, EmptyState, Note, Page, useResource, PageHead } from "../kitx";
 import { useSession } from "../session";
 import { fmtDate } from "../util";
 

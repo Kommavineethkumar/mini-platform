@@ -234,3 +234,82 @@ describe("materials (NU9)", () => {
     expect(code).toMatch(/\.mini-toast \{[^}]*background: var\(--mat-thin\);[^}]*backdrop-filter: var\(--mat-thin-filter\);[^}]*box-shadow: var\(--mat-rim\), var\(--pop-shadow\);/);
   });
 });
+
+// ---------------------------------------------------------------- collaboration and arrangement (collaborative-sdk-and-accessibility § 6.5)
+/** The bodies of every at-rule whose header is exactly `header`. */
+function blocks(header: string): string[] {
+  return [...code.matchAll(new RegExp(`^${esc(header)} \\{`, "gm"))].map((m) => blockAt(m.index!));
+}
+/** The selector lists (split on commas, trimmed) of every rule in `body` that declares something matching `decl`. */
+function selectorsDeclaring(body: string, decl: RegExp): string[] {
+  return [...body.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => decl.test(m[2]!)).flatMap((m) => m[1]!.split(",").map((x) => x.trim()));
+}
+
+describe("collaboration indicators", () => {
+  const PEERS = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => `--peer-${i}`);
+
+  it("has eight distinct peer hues in each theme, each selected by data-peer-hue", () => {
+    for (const theme of ["light", "dark"] as const) expect(new Set(PEERS.map((p) => hex(solid(theme, p)))).size).toBe(8);
+    PEERS.forEach((p, i) => expect(code).toContain(`[data-peer-hue="${i}"] { --peer: var(${p}); }`));
+  });
+
+  it("keeps peer hues and the snap guide at 3:1 or more against --ground, --side and --raised, in light and dark", () => {
+    const low: string[] = [];
+    for (const theme of ["light", "dark"] as const) for (const name of [...PEERS, "--guide"]) low.push(...under3(theme, solid(theme, name), name));
+    expect(low).toEqual([]);
+  });
+
+  it("keeps the name on a peer hue readable: 4.5:1 or more for --on-peer", () => {
+    for (const theme of ["light", "dark"] as const) for (const p of PEERS) {
+      expect(contrastRatio(solid(theme, "--on-peer"), solid(theme, p)), `${theme} --on-peer on ${p}`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("tells the states apart by border style, and a peer's outline from the focus ring", () => {
+    expect(code).toMatch(/^\.collab-pill \{[^}]*border: 1px solid /m);
+    expect(code).toMatch(/^\.collab-pill\[data-readonly\] \{ border-style: dashed; \}/m);
+    expect(code).toMatch(/^\.collab-pill\[data-copy\] \{ border-style: double;/m);
+    expect(code).toMatch(/^\.peer-outline \{[^}]*outline: 2px dotted var\(--peer/m);
+    expect(code).toMatch(/^:focus-visible \{ outline: 2px solid var\(--focus-ring\)/m);
+    // The dotted outline sits further out than the focus ring, so it never covers it.
+    const offset = Number(/^\.peer-outline \{[^}]*outline-offset: (\d+)px/m.exec(code)?.[1]);
+    expect(offset).toBeGreaterThan(2 + 1);
+  });
+
+  it("keeps the pill at the hit size (44 px under a coarse pointer) and its compact text in the accessibility tree", () => {
+    expect(code).toMatch(/^\.collab-pill \{[^}]*min-height: var\(--hit\); min-width: var\(--hit\)/m);
+    expect(code).toMatch(/^\.presence-more \{[^}]*min-width: var\(--hit\); min-height: var\(--hit\)/m);
+    const compact = /^\.collab-pill\[data-compact\] \.collab-pill-label \{([^}]*)\}/m.exec(code)?.[1] ?? "";
+    expect(compact).toContain("clip-path: inset(50%)");
+    expect(compact).not.toMatch(/display:\s*none|visibility:\s*hidden/);
+    const sr = /^\.sr-only \{([^}]*)\}/m.exec(code)?.[1] ?? "";
+    expect(sr).toContain("clip-path: inset(50%)");
+    expect(sr).not.toMatch(/display:\s*none|visibility:\s*hidden/);
+  });
+
+  it("has a forced-colours block for the pill, grips, guides and peer marks: system colours, real borders, dotted outline", () => {
+    const body = blocks("@media (forced-colors: active)").find((b) => b.includes(".collab-pill"));
+    expect(body).toBeDefined();
+    const bordered = selectorsDeclaring(body!, /border: 1px solid CanvasText; background: Canvas; color: CanvasText/);
+    for (const s of [".collab-pill", ".grip", ".snap-guide", ".peer-tag", ".peer-outline"]) expect(bordered, s).toContain(s);
+    expect(body).toMatch(/\.grip:focus-visible, \.pane:focus-within > \.pane-head \{ outline: 2px solid Highlight;/);
+    expect(body).toMatch(/\.snap-guide\.hot \{ border: 2px dashed Highlight; \}/);
+    expect(body).toMatch(/\.peer-outline \{[^}]*outline: 2px dotted CanvasText; \}/);
+    expect(body).toMatch(/\.collab-pill\[data-readonly\] \{ border-style: dashed; \}/);
+    expect(body).toMatch(/\.collab-pill\[data-copy\] \{ border-style: double;/);
+    expect(body).toMatch(/\.collab-pill svg[^{]*\{ fill: currentColor; \}/);
+  });
+
+  it("removes their transitions and animations under reduced motion: the setting, and the system unless Full was picked", () => {
+    const want = [".collab-pill", ".collab-pill *", ".grip", ".snap-guide", ".peer-tag", ".peer-outline", ".peer-cursor"];
+    const listed = (selector: string) => /:is\(([^)]*)\)/.exec(selector)?.[1]?.split(",").map((x) => x.trim()) ?? [];
+    const off = /transition: none !important; animation: none !important;/;
+    const whole = new RegExp(`^:root\\[data-motion="reduced"\\] (:is\\([^)]*\\)) \\{ ${off.source} \\}`, "m").exec(code);
+    expect(whole).toBeTruthy();
+    for (const s of want) expect(listed(whole![1]!), s).toContain(s);
+    const media = blocks("@media (prefers-reduced-motion: reduce)").find((b) => b.includes(".collab-pill"));
+    expect(media).toBeDefined();
+    const sys = new RegExp(`:root:not\\(\\[data-motion="full"\\]\\) (:is\\([^)]*\\)) \\{ ${off.source} \\}`).exec(media!);
+    for (const s of want) expect(listed(sys![1]!), s).toContain(s);
+  });
+});

@@ -5,6 +5,7 @@ pub mod access;
 pub mod access_reviews;
 pub mod admin;
 pub mod bots;
+pub mod collab;
 pub mod gateway;
 pub mod oidc;
 pub mod orgs;

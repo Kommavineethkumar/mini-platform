@@ -146,13 +146,15 @@ try {
 
   const require = createRequire(join(root, "package.json"));
   const { chromium } = require("playwright-core");
-  const browser = await chromium.launch({ executablePath: process.env.CHROME ?? "/usr/bin/google-chrome", args: ["--no-sandbox"] });
+  const browser = await chromium.launch({ executablePath: process.env.CHROME ?? "/usr/bin/google-chrome", args: ["--no-sandbox", "--force-device-scale-factor=2"] });
   try {
     const page = await browser.newPage({ viewport: { width: 1204, height: 844 }, deviceScaleFactor: 2 });
     page.on("console", (m) => m.type() === "error" && log("console:", m.text()));
     await page.goto(`${base}/chat`);
     const f = page.frameLocator("#f-main");
     await f.locator("#ag-input").waitFor({ timeout: 15000 });
+    // hosted in a shell frame the chat list starts closed: open it
+    await f.getByRole("button", { name: "Show chats" }).click();
     // the headless run from above shows in the list
     await f.getByText("Make a note: buy oat milk").first().waitFor({ timeout: 10000 });
     await f.getByRole("button", { name: "New chat" }).first().click();

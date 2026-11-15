@@ -46,8 +46,14 @@ impl OrgRole {
     }
 }
 str_enum!(MemberStatus { Active => "active", Offboarding => "offboarding", Removed => "removed" });
-str_enum!(WsRole { Admin => "admin", Member => "member" });
-str_enum!(ProjectRole { Manager => "manager", Member => "member" });
+str_enum!(
+    /// Workspace role. `viewer` is read-only: sees the workspace, its board, snapshots and collab rooms, changes nothing.
+    WsRole { Admin => "admin", Member => "member", Viewer => "viewer" }
+);
+str_enum!(
+    /// Project role. `viewer` is read-only, like the workspace one.
+    ProjectRole { Manager => "manager", Member => "member", Viewer => "viewer" }
+);
 str_enum!(ProjectStatus { Planned => "planned", Active => "active", AtRisk => "at_risk", Paused => "paused", Completed => "completed", Archived => "archived" });
 str_enum!(MilestoneStatus { Open => "open", Closed => "closed" });
 str_enum!(ProjectHealth { OnTrack => "on_track", AtRisk => "at_risk", OffTrack => "off_track" });
@@ -566,6 +572,31 @@ pub struct BotRow {
     pub created_by: String,
     pub created_at: i64,
     pub updated_at: i64,
+}
+
+/// Identifies one collaborative room: an app's named document inside a workspace or project
+/// (docs/design/collaborative-sdk-and-accessibility.md § 4.2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CollabRoomKey {
+    pub org_id: String,
+    /// `workspace` or `project`.
+    pub scope_kind: String,
+    pub scope_id: String,
+    pub app_id: String,
+    pub room: String,
+}
+
+/// One entry (`ns = "e"`) or arrangement value (`ns = "a"`) of a room. A tombstone keeps `seq`, `by_user` and `at`.
+#[derive(Debug, Clone)]
+pub struct CollabEntryRow {
+    pub ns: String,
+    pub key: String,
+    /// `Null` for a tombstone.
+    pub value: Value,
+    pub seq: i64,
+    pub by_user: String,
+    pub at: i64,
+    pub tomb: bool,
 }
 
 /// How people join an org and whether it has single sign-on: `{joinMode, allowedDomains, ssoProvider}`.

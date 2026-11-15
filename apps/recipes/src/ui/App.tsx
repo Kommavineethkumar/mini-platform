@@ -1,5 +1,5 @@
 // A6 Recipes: gallery with categories, recipe detail (inputs, run), editor, routines with next run and history.
-import { Button, Card, Empty, ErrorNote, Field, Icon, IconButton, PageHead, Segmented, Skeleton, Tabs, Toggle } from "@mini/kit";
+import { Button, Card, Empty, ErrorNote, Field, Icon, IconButton, PageHead, Segmented, Skeleton, Tabs, Toggle, inShell } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type Mode, type Recipe, CATEGORIES, KEY, isHeartbeat, MODE_INFO, describeSchedule, deviceTzOffset, formatWhen } from "../core";
@@ -67,7 +67,6 @@ export function App() {
 
   // The device's time zone is kept so routines made without one (by the agent, the CLI) still fire at local times.
   useEffect(() => { void mini.kv.set(KEY.device, { tzOffsetMinutes: deviceTzOffset(), at: Date.now() }).catch(() => {}); }, []);
-  useEffect(() => { mini.ui.setTitle("Recipes", d.recipes ? `${plural(d.recipes.length, "recipe")} · ${plural(d.routines?.length ?? 0, "routine")}` : undefined); }, [d.recipes?.length, d.routines?.length]);
 
   const routinesByRecipe = useMemo(() => {
     const m = new Map<string, RoutineRow[]>();
@@ -85,20 +84,33 @@ export function App() {
   }, [d.recipes, cat, q]);
 
   const find = (id: string) => d.recipes?.find((r) => r.id === id);
+  // The shell names the app; the title reports what is open: the recipe or routine in a panel, else the tab.
+  const activeTitle = activeContext(panel, tab, d.recipes ?? [], d.routines ?? []);
+  useEffect(() => { try { mini.ui?.setTitle?.(activeTitle, "Recipes"); } catch { /* not hosted */ } }, [activeTitle]);
   const tz = deviceTzOffset();
   const close = () => {
     setPanel(pendingBot ? { kind: "heartbeat", ...pendingBot } : { kind: "none" });
     setPendingBot(null);
   };
 
+  const embedded = inShell();
+  const newButton = <Button kind="primary" icon="plus" onClick={() => setPanel({ kind: "edit" })}>New</Button>;
+  const tabs = <Tabs<Tab> value={tab} onChange={setTab} items={[{ value: "recipes", label: "Recipes" }, { value: "routines", label: <>Routines{d.routines?.length ? <span class="rc-sub"> {d.routines.length}</span> : null}</> }]} />;
+
   return (
-    <div ref={rootRef} class={`rc mini-root${compact ? " compact" : ""}`}>
+    <div ref={rootRef} class={`rc mini-root${embedded ? " embedded" : ""}${compact ? " compact" : ""}`}>
       <div class="rc-scroll">
         <div class="rc-page">
-          <PageHead icon="wand" title="Recipes" count={d.recipes?.length ?? undefined}
-            sub="Reusable tasks for your agent and apps, and routines that run them on a schedule."
-            right={<Button kind="primary" icon="plus" onClick={() => setPanel({ kind: "edit" })}>New</Button>} />
-          <Tabs<Tab> value={tab} onChange={setTab} items={[{ value: "recipes", label: "Recipes" }, { value: "routines", label: <>Routines{d.routines?.length ? <span class="rc-sub"> {d.routines.length}</span> : null}</> }]} />
+          {embedded ? (
+            <div class="rc-head">{tabs}<span class="grow" />{newButton}</div>
+          ) : (
+            <>
+              <PageHead icon="wand" title="Recipes" count={d.recipes?.length ?? undefined}
+                sub="Reusable tasks for your agent and apps, and routines that run them on a schedule."
+                right={newButton} />
+              {tabs}
+            </>
+          )}
 
           {tab === "recipes" ? (
             <>
@@ -157,7 +169,7 @@ function RecipeCard({ r, routines, installed, tz, onOpen }: { r: Recipe; routine
       <div class="top">
         <AppTiles recipe={r} installed={installed} />
         <span style={{ flex: 1 }} />
-        <span class={`rc-kind${active ? " routine" : ""}`}>{active ? "Routine" : r.builtin ? "Recipe" : "Yours"}</span>
+        <span class={`rc-kind${active ? " routine" : ""}`}>{active ? "Routine" : r.builtin ? "Sample" : "Yours"}</span>
       </div>
       <div class="title">{r.title}</div>
       <div class="desc">{r.description || "No description."}</div>
@@ -241,6 +253,18 @@ function Routines({ rows, error, recipes, open, setOpen, tz, refresh, onEdit, on
       })}
     </div>
   );
+}
+
+function activeContext(panel: Panel, tab: Tab, recipes: Recipe[], routines: RoutineRow[]): string {
+  const recipeTitle = (id: string) => recipes.find((r) => r.id === id)?.title;
+  const routineLabel = (id?: string) => (id ? routines.find((r) => r.id === id)?.label : undefined);
+  switch (panel.kind) {
+    case "detail": return recipeTitle(panel.id) ?? "Recipe";
+    case "edit": return panel.id ? recipeTitle(panel.id) ?? "Edit recipe" : "New recipe";
+    case "routine": return routineLabel(panel.routineId) ?? recipeTitle(panel.recipeId) ?? "New routine";
+    case "heartbeat": return routineLabel(panel.routineId) ?? panel.label ?? "Chat routine";
+    default: return tab === "routines" ? "Routines" : "Recipes";
+  }
 }
 
 const clip = (t: string, n: number) => (t.length > n ? t.slice(0, n - 1) + "…" : t);

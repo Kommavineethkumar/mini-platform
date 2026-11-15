@@ -1,0 +1,148 @@
+import { Icon, inShell } from "@mini/kit";
+import { mini } from "@mini/sdk";
+import { useEffect, useRef, useState } from "preact/hooks";
+
+export const APP_NAME = "Focus";
+const WORKSPACE_CHANGED = "Workspace changed; reopen Focus.";
+type Preset = { title: string; minutes: number };
+type Status = { status: string; remainingSeconds: number; progress: number; todayCount: number; session?: { title: string; linkedHourId?: string; status: string; durationMin?: number } };
+
+/** What the shell's title band shows for the current timer state. */
+export function focusTitle(state: Status | undefined): string {
+  if (state?.status === "active") return state.session?.title || "Focus block";
+  if (state?.status === "paused") return `${state.session?.title || "Focus block"} · Paused`;
+  if (state?.session?.status === "completed") return "Block complete";
+  return "Start a block";
+}
+
+/** `m:ss` with tabular minutes; hours fold into minutes so a 90-minute block reads 90:00. */
+export function clock(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+function setTitle(title: string): void {
+  try { mini.ui?.setTitle?.(title, APP_NAME); } catch { /* not hosted */ }
+}
+
+const DIAL = 204, CX = DIAL / 2, R = 88, C = 2 * Math.PI * R;
+const TICKS = Array.from({ length: 12 }, (_, i) => i);
+
+function Dial(props: { fraction: number; time: string; caption: string; state: "idle" | "active" | "paused" }) {
+  const f = Math.min(1, Math.max(0, props.fraction));
+  return <div class={`dial ${props.state}`}>
+    <svg viewBox={`0 0 ${DIAL} ${DIAL}`} aria-hidden="true" focusable="false">
+      <g class="ticks">
+        {TICKS.map(i => {
+          const a = (i / 12) * 2 * Math.PI, r1 = 94, r2 = 99;
+          return <line x1={CX + r1 * Math.sin(a)} y1={CX - r1 * Math.cos(a)} x2={CX + r2 * Math.sin(a)} y2={CX - r2 * Math.cos(a)} />;
+        })}
+      </g>
+      <circle class="track" cx={CX} cy={CX} r={R} />
+      <circle class="arc" cx={CX} cy={CX} r={R} stroke-dasharray={`${C} ${C}`} stroke-dashoffset={C * (1 - f)} transform={`rotate(-90 ${CX} ${CX})`} />
+    </svg>
+    <div class="dial-face">
+      <p class="time">{props.time}</p>
+      <p class="dial-caption">{props.caption}</p>
+    </div>
+  </div>;
+}
+
+export function App() {
+  const [state, setState] = useState<Status>(), [title, setTitleInput] = useState(""), [error, setError] = useState(""), [announcement, setAnnouncement] = useState("");
+  const [presets, setPresets] = useState<Preset[]>([]), [presetTitle, setPresetTitle] = useState(""), [presetMinutes, setPresetMinutes] = useState("25");
+  const [chosen, setChosen] = useState<number>();
+  const workspace = useRef(mini.context?.workspace);
+  const shell = inShell();
+  async function refresh() {
+    try {
+      if (workspace.current !== mini.context?.workspace) throw new Error(WORKSPACE_CHANGED);
+      const s = await mini.call<Status>("focus.session.status.v1", {});
+      setState(previous => { if (previous?.status === "active" && s.session?.status === "completed") setAnnouncement("Your focus block is complete."); return s; });
+    } catch (e) { setError(String(e)); }
+  }
+  async function loadPresets() { try { const result = await mini.call<{ presets: Preset[] }>("focus.presets.list.v1", {}); setPresets(result.presets); } catch (e) { setError(String(e)); } }
+  async function savePreset() {
+    try {
+      const minutes = Number(presetMinutes);
+      if (!presetTitle.trim() || !Number.isInteger(minutes) || minutes < 15 || minutes > 180) throw new Error("Enter a name and 15–180 minutes.");
+      const next = [...presets, { title: presetTitle.trim(), minutes }];
+      await mini.call("focus.presets.save.v1", { presets: next, expectedWorkspace: workspace.current });
+      setPresets(next); setChosen(next.length - 1); setPresetTitle(""); setError("");
+    } catch (e) { setError(String(e)); }
+  }
+  async function act(name: string, input: object = {}) {
+    try {
+      if (workspace.current !== mini.context?.workspace) throw new Error(WORKSPACE_CHANGED);
+      await mini.call(`focus.session.${name}.v1`, { ...input, expectedWorkspace: workspace.current });
+      setError("");
+      setAnnouncement(name === "start" ? "Focus block started." : `Focus block ${name === "complete" ? "complete" : name === "pause" ? "paused" : name === "resume" ? "resumed" : "cancelled"}.`);
+      await refresh();
+    } catch (e) { setError(String(e)); }
+  }
+  useEffect(() => {
+    void refresh(); void loadPresets();
+    const id = setInterval(() => void refresh(), 1000);
+    const off = mini.on("context", () => { if (workspace.current !== mini.context?.workspace) { setState(undefined); setError(WORKSPACE_CHANGED); } });
+    return () => { clearInterval(id); off(); };
+  }, []);
+  const heading = focusTitle(state);
+  useEffect(() => { setTitle(heading); }, [heading]);
+
+  const paused = state?.status === "paused", active = state?.status === "active" || paused, seconds = state?.remainingSeconds ?? 0;
+  const preferred = presets.findIndex(p => p.minutes === 25);
+  const index = chosen !== undefined && chosen < presets.length ? chosen : preferred >= 0 ? preferred : 0;
+  const preset = presets[index];
+  const minutes = preset?.minutes ?? 25;
+  const start = () => void act("start", { title: title.trim() || preset?.title || "", minutes });
+  const toggle = () => void act(paused ? "resume" : "pause");
+  const completed = !active && state?.session?.status === "completed";
+  const today = state?.todayCount ?? 0;
+
+  return <main class={`focus${shell ? " in-shell" : ""}`}>
+    {shell
+      ? <h1 class="sr-only">{heading}</h1>
+      : <header class="masthead"><h1>{APP_NAME}</h1><p>Timed single-task sessions</p></header>}
+    {error && <p role="alert" class="error">{error}</p>}
+    <p class="sr-only" aria-live="polite">{announcement}</p>
+    {active ? <section class="stage-card timer" tabIndex={0} aria-label="Focus timer" onKeyDown={e => { if (e.code === "Space" && e.target === e.currentTarget) { e.preventDefault(); toggle(); } }}>
+      <h2 class="intent">{state?.session?.title || "Focus block"}</h2>
+      <Dial state={paused ? "paused" : "active"} fraction={1 - (state?.progress ?? 0)} time={clock(seconds)} caption={paused ? "Paused" : "Remaining"} />
+      <progress class="sr-only" aria-label="Focus progress" value={state?.progress ?? 0} max={1} />
+      <div class="actions">
+        <button type="button" class="cta" onClick={toggle}><Icon name={paused ? "play" : "pause"} size={14} stroke={1.6} />{paused ? "Resume" : "Pause"}</button>
+        <button type="button" class="sec-btn" onClick={() => void act("complete")}><Icon name="check" size={13} />Finish early</button>
+        <button type="button" class="sec-btn quiet" onClick={() => void act("cancel")}><Icon name="x" size={13} />Cancel</button>
+      </div>
+      <p class="hint" aria-hidden="true">Press <kbd>Space</kbd> to {paused ? "resume" : "pause"}</p>
+    </section> : <section class="stage-card setup" aria-labelledby="focus-setup-h">
+      <h2 id="focus-setup-h" class="sr-only">Start a block</h2>
+      <Dial state="idle" fraction={Math.min(1, minutes / 60)} time={clock(minutes * 60)} caption={completed ? "Block complete" : preset?.title || "Ready"} />
+      <label class="intention">
+        <span class="sr-only">Intention (optional)</span>
+        <input value={title} placeholder="Task or intention (optional)" onInput={e => setTitleInput(e.currentTarget.value)} onKeyDown={e => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); start(); } }} />
+      </label>
+      {presets.length > 0 && <div class="durations" role="group" aria-label="Duration">
+        {presets.map((p, i) => <button type="button" class="duration" aria-pressed={i === index} title={p.title} onClick={() => setChosen(i)}>
+          <span class="num">{p.minutes}m</span>
+        </button>)}
+      </div>}
+      <button type="button" class="cta" onClick={start}><Icon name="play" size={14} stroke={1.6} />Start {minutes}m focus</button>
+      <details class="custom">
+        <summary><Icon name="plus" size={12} />Custom preset</summary>
+        <div class="custom-row">
+          <label>Name<input value={presetTitle} onInput={e => setPresetTitle(e.currentTarget.value)} placeholder="e.g. Writing" /></label>
+          <label class="mins">Minutes<input type="number" min="15" max="180" value={presetMinutes} onInput={e => setPresetMinutes(e.currentTarget.value)} /></label>
+          <button type="button" class="sec-btn" onClick={() => void savePreset()}>Save</button>
+        </div>
+      </details>
+      {completed && <p class="done">Block complete.</p>}
+      {completed && state?.session?.linkedHourId && <button type="button" class="sec-btn" onClick={() => mini.ui.openView({ app: "dev.mini.capital", view: "main", params: { closeHourId: state.session?.linkedHourId } })}><Icon name="chart" size={13} />Close out hour in Capital</button>}
+    </section>}
+    <p class="stats">
+      <span class="stat"><b>{today}</b> {today === 1 ? "block" : "blocks"} completed today</span>
+      <span class="sep" aria-hidden="true">·</span>
+      <span class="stat"><b>{active ? state?.session?.durationMin ?? minutes : minutes}m</b> target</span>
+    </p>
+  </main>;
+}

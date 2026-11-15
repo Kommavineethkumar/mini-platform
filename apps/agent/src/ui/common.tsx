@@ -7,9 +7,18 @@ import type { Controller, UiState } from "./controller";
 
 export function useCtl(c: Controller): UiState {
   const [, force] = useState(0);
-  useEffect(() => c.subscribe(() => force((x) => x + 1)), [c]);
+  const seen = c.state;
+  useEffect(() => {
+    const bump = () => force((x) => x + 1);
+    // A change between this render and the subscription would otherwise never be drawn.
+    if (c.state !== seen) bump();
+    return c.subscribe(bump);
+  }, [c]);
   return c.state;
 }
+
+/** Whether this view runs in a frame of Mini's shell. The shell then shows the app's name, the view's title and the chats itself. */
+export { inShell } from "@mini/kit";
 
 export function openView(c: Controller, spec: { app?: string; view: string; params?: unknown; slot?: "pane" | "full-page" }) {
   try {

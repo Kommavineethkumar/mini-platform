@@ -30,3 +30,14 @@ export function statusLine(e: Status): string {
   if (e.downloaded) return e.local ? "Using an engine already on this computer" : "Downloaded";
   return `Not downloaded (${formatBytes(e.downloadBytes)})`;
 }
+
+export type Tone = "ok" | "progress" | "danger" | "idle";
+/** The status pill: a tone for its colour and a word or two (the "Status" row keeps the full sentence). */
+export function statusTone(e: Status & { running?: unknown[] | null }): { tone: Tone; label: string } {
+  const d = e.download;
+  if (d && !["ready", "error"].includes(d.phase)) return { tone: "progress", label: d.phase === "downloading" ? "Downloading" : d.phase === "verifying" ? "Checking" : "Unpacking" };
+  if (problemOf(e)) return { tone: "danger", label: "Can't start" };
+  if (!e.available) return { tone: "idle", label: "Unavailable" };
+  if (!e.downloaded) return { tone: "idle", label: "Not downloaded" };
+  return e.running?.length ? { tone: "ok", label: "Running" } : { tone: "ok", label: "Ready" };
+}

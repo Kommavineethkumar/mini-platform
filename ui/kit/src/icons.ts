@@ -92,6 +92,8 @@ export const ICONS: Record<string, string> = {
  "keyboard": "<rect x=\"1.6\" y=\"3.8\" width=\"12.8\" height=\"8.4\" rx=\"1.8\"></rect><path d=\"M4.2 6.6h.01M6.8 6.6h.01M9.4 6.6h.01M11.8 6.6h.01M4.8 9.4h6.4\"></path>",
  "dock": "<rect x=\"2\" y=\"3\" width=\"12\" height=\"10\" rx=\"1.6\"></rect><path d=\"M2 9.4h12\"></path>",
  "sidepanel": "<rect x=\"2\" y=\"3\" width=\"12\" height=\"10\" rx=\"1.6\"></rect><path d=\"M6 3v10\"></path>",
- "beside": "<rect x=\"2\" y=\"3\" width=\"12\" height=\"10\" rx=\"1.6\"></rect><path d=\"M8 3v10M10.4 8h2\"></path>"
+ "beside": "<rect x=\"2\" y=\"3\" width=\"12\" height=\"10\" rx=\"1.6\"></rect><path d=\"M8 3v10M10.4 8h2\"></path>",
+ "cloudoff": "<path d=\"M4.6 12.4a3 3 0 0 1-.4-6A4 4 0 0 1 12 6.6a2.9 2.9 0 0 1-.4 5.8z\"></path><path d=\"M2.4 2.2l11.2 11.6\"></path>",
+ "usercopy": "<circle cx=\"8\" cy=\"4.4\" r=\"2.1\"></circle><path d=\"M4.6 9.8c.6-1.6 1.8-2.4 3.4-2.4s2.8.8 3.4 2.4\"></path><circle cx=\"3.8\" cy=\"11.2\" r=\"1.2\"></circle><circle cx=\"12.2\" cy=\"11.2\" r=\"1.2\"></circle><path d=\"M1.6 14.4c.4-.8 1.1-1.2 2.2-1.2M14.4 14.4c-.4-.8-1.1-1.2-2.2-1.2\"></path>"
 };
 export type IconName = keyof typeof ICONS;

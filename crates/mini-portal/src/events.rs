@@ -67,6 +67,43 @@ pub struct Event {
     pub project_id: Option<String>,
     pub data: Value,
     pub audience: Audience,
+    /// Broadcast to live streams only: no sequence number of its own (`seq` is the head when it was sent), not kept
+    /// for replay and never returned by the poll (`collab.presence`).
+    pub ephemeral: bool,
+}
+
+/// A collab room event (docs/design/collaborative-sdk-and-accessibility.md § 4.2). Its audience is whoever can see
+/// the room's workspace or project.
+#[derive(Debug, Clone)]
+pub struct CollabDraft {
+    pub org_id: String,
+    pub actor_id: String,
+    pub workspace_id: String,
+    /// Set for a project room.
+    pub project_id: Option<String>,
+    /// `<appId>/<room>`.
+    pub target_id: String,
+    pub data: Value,
+}
+
+impl CollabDraft {
+    fn into_draft(self, kind: &'static str) -> Draft {
+        Draft {
+            org_id: self.org_id,
+            kind,
+            audience: match &self.project_id {
+                Some(p) => Audience::Project(p.clone()),
+                None => Audience::Workspace(self.workspace_id.clone()),
+            },
+            at: now_ms(),
+            actor_id: Some(self.actor_id),
+            target_kind: "collab".into(),
+            target_id: self.target_id,
+            workspace_id: Some(self.workspace_id),
+            project_id: self.project_id,
+            data: self.data,
+        }
+    }
 }
 
 impl Event {
@@ -89,10 +126,15 @@ impl Event {
     }
 
     fn to_sse(&self) -> SseEvent {
-        SseEvent::default()
-            .id(self.seq.to_string())
+        let ev = SseEvent::default()
             .event(self.kind.clone())
-            .data(self.to_json().to_string())
+            .data(self.to_json().to_string());
+        // An ephemeral event has no place in the sequence, so it must not move the reader's `Last-Event-ID`.
+        if self.ephemeral {
+            ev
+        } else {
+            ev.id(self.seq.to_string())
+        }
     }
 }
 
@@ -215,12 +257,43 @@ impl EventHub {
         }
     }
 
+    /// `collab.ops`: a numbered event like any other (replayed, polled), published by the route after its
+    /// transaction committed. Room changes are not audited, so they do not come through [`Self::publish_audit`].
+    pub fn publish_collab_ops(&self, d: CollabDraft) {
+        self.publish(d.into_draft("collab.ops"));
+    }
+
+    /// `collab.presence`: sent to the open streams only. It gets no sequence number and is not kept, so
+    /// heartbeats cannot flush the replay buffer.
+    pub fn publish_collab_presence(&self, d: CollabDraft) {
+        let d = d.into_draft("collab.presence");
+        let Ok(mut logs) = self.logs.lock() else {
+            return;
+        };
+        let log = logs.entry(d.org_id.clone()).or_insert_with(OrgLog::new);
+        let _ = log.tx.send(Arc::new(Event {
+            seq: log.head(),
+            org_id: d.org_id,
+            kind: d.kind.to_string(),
+            at: d.at,
+            actor_id: d.actor_id,
+            target_kind: d.target_kind,
+            target_id: d.target_id,
+            workspace_id: d.workspace_id,
+            project_id: d.project_id,
+            data: d.data,
+            audience: d.audience,
+            ephemeral: true,
+        }));
+    }
+
     fn publish(&self, d: Draft) {
         let Ok(mut logs) = self.logs.lock() else {
             return;
         };
         let log = logs.entry(d.org_id.clone()).or_insert_with(OrgLog::new);
         let ev = Arc::new(Event {
+            ephemeral: false,
             seq: log.next,
             org_id: d.org_id,
             kind: d.kind.to_string(),
@@ -715,6 +788,14 @@ pub async fn stream(
                 }
                 got = st.rx.recv() => match got {
                     Ok(ev) => {
+                        if ev.ephemeral {
+                            match st.deliverable(&ev).await {
+                                None => return None,
+                                Some(true) => st.out.push_back(ev.to_sse()),
+                                Some(false) => {}
+                            }
+                            continue;
+                        }
                         if ev.seq <= st.last {
                             continue;
                         }
@@ -826,6 +907,41 @@ mod tests {
             row(Some("a"), "task.update", json!({"workspaceId": "ws_1"})),
         ]);
         assert_eq!(hub.head("a"), 1, "only the scoped task.update is announced");
+    }
+
+    #[test]
+    fn collab_ops_are_numbered_and_presence_is_only_broadcast() {
+        let hub = EventHub::new();
+        let draft = |project: Option<&str>, data: Value| CollabDraft {
+            org_id: "o".into(),
+            actor_id: "usr_1".into(),
+            workspace_id: "ws_1".into(),
+            project_id: project.map(String::from),
+            target_id: "dev.app/board".into(),
+            data,
+        };
+        let mut sub = hub.subscribe("o", None);
+        hub.publish_collab_ops(draft(Some("prj_1"), json!({"head": 1})));
+        hub.publish_collab_presence(draft(None, json!({"peer": {"session": "s_1"}})));
+        hub.publish_collab_ops(draft(None, json!({"head": 2})));
+        let ops = sub.rx.try_recv().unwrap();
+        assert_eq!((ops.seq, ops.kind.as_str(), ops.ephemeral), (1, "collab.ops", false));
+        assert_eq!(ops.audience, Audience::Project("prj_1".into()));
+        let j = ops.to_json();
+        assert_eq!(j["scope"], json!({"kind": "project", "projectId": "prj_1", "workspaceId": "ws_1"}));
+        assert_eq!(j["target"], json!({"kind": "collab", "id": "dev.app/board"}));
+        assert_eq!((j["actorId"].as_str(), j["data"]["head"].as_i64()), (Some("usr_1"), Some(1)));
+        let presence = sub.rx.try_recv().unwrap();
+        assert_eq!((presence.seq, presence.kind.as_str(), presence.ephemeral), (1, "collab.presence", true));
+        assert_eq!(presence.audience, Audience::Workspace("ws_1".into()));
+        assert_eq!(presence.to_json()["scope"], json!({"kind": "workspace", "workspaceId": "ws_1"}));
+        assert_eq!(sub.rx.try_recv().unwrap().seq, 2);
+        // presence took no sequence number and is neither replayed nor polled
+        assert_eq!(hub.head("o"), 2);
+        let (page, head, resync, more) = hub.after("o", 0, 10);
+        assert_eq!(page.iter().map(|e| e.kind.as_str()).collect::<Vec<_>>(), vec!["collab.ops", "collab.ops"]);
+        assert_eq!((head, resync, more), (2, false, false));
+        assert_eq!(hub.subscribe("o", Some(0)).replay.len(), 2);
     }
 
     #[test]

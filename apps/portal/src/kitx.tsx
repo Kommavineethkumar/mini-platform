@@ -1,7 +1,7 @@
 // Shared UI plumbing on top of @mini/kit: async data, toasts, confirm dialogs, small widgets.
 import { ComponentChildren } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import { Button, Dialog, Empty, ErrorNote, Icon, Pill, Skeleton, Toast } from "@mini/kit";
+import { Badge, Button, Dialog, Empty, ErrorNote, Icon, PageHead as KitPageHead, Pill, Skeleton, Toast, inShell } from "@mini/kit";
 import { PortalError, toPortalError } from "./host";
 
 // ---------------------------------------------------------------- toasts
@@ -184,6 +184,25 @@ export function RiskPill({ risk }: { risk: string }) {
 
 export function Note({ children, icon = "info" }: { children?: ComponentChildren; icon?: string }) {
   return <div style={{ display: "flex", gap: 8, alignItems: "flex-start", padding: "9px 12px", borderRadius: 10, background: "var(--wash)", color: "var(--muted)", fontSize: 12.5 }}><Icon name={icon} size={14} /><div style={{ flex: 1 }}>{children}</div></div>;
+}
+
+type PageHeadProps = Parameters<typeof KitPageHead>[0];
+
+/** A section's head. Standalone it is the kit's PageHead. In Mini's shell the header already shows the section (Shell
+ *  sets it as the live title next to the Portal's name), so the visible title is dropped and the heading stays for
+ *  screen readers; the summary line, the count and the actions stay on one compact row. */
+export function PageHead(props: PageHeadProps) {
+  if (!inShell()) return <KitPageHead {...props} />;
+  const { title, sub, right, count } = props;
+  if (count === undefined && !sub && !right) return <h1 class="sr-only">{title}</h1>;
+  return (
+    <div class="portal-head embedded">
+      <h1 class="sr-only">{title}</h1>
+      {count !== undefined && <Badge>{count}</Badge>}
+      {sub && <div class="muted portal-head-sub">{sub}</div>}
+      {right && <div class="portal-head-right">{right}</div>}
+    </div>
+  );
 }
 
 /** A section's page: padding shrinks in narrow panes (portal.css). */

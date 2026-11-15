@@ -114,7 +114,8 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
       setRun(r ?? null);
       if (r) {
         try {
-          c.mini.ui.setTitle("Run", `Agent · ${r.title}`);
+          // The shell already shows the app's name beside this: the band reads "Run" and the run's own title, no "Agent ·".
+          c.mini.ui.setTitle("Run", r.title);
         } catch {
           // outside the shell
         }

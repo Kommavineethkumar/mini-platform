@@ -22,6 +22,9 @@ import type { SuggestionCard, SuggestionOp } from "./suggestions";
 export * from "./redaction";
 export * from "./sidebarPrivacy"; // privacy of sidebar rows (AK9 gap, phase 3)
 export * from "./suggestions"; // widget suggestions (AK10)
+// Collaborative rooms: scope, roles, capabilities, document and wire shapes (docs/design/collaborative-sdk-and-accessibility.md).
+export * from "./collab";
+import type { CollabRole, CollabScope, WireLocal } from "./collab";
 export * as topbarActivities from "./topbarActivities"; // proactive top-bar activities (AK18); a namespace because the names are generic
 
 export type ErrorCode =
@@ -436,6 +439,15 @@ export type BridgeMessage =
   | { mini: 1; type: "island.mode"; re?: string; mode: "rest" | "bar" | "stage"; from?: string; phase: "start" | "end" | "refused"; reason?: string; durationMs?: number; reduceMotion?: boolean; bar?: BridgeRect; stage?: BridgeRect; safeLeft?: number; chip?: { right: number; width: number } }
   | { mini: 1; type: "island.state"; v: number; now: number; items: Record<string, unknown>[]; reduceMotion: boolean }
   | { mini: 1; type: "island.act"; op: "action" | "open" | "dismiss"; key: string; action?: string }
+  // Collaborative rooms (`mini.collab`): shell → app `collab.scope` (a push, or the answer to `collab.scope.get` with `re`);
+  // `collab.local` both ways (the shell relays it to the app's other frames and windows); app → shell status and mode.
+  | { mini: 1; type: "collab.scope"; re?: string; scope: CollabScope }
+  | { mini: 1; type: "collab.scope.get"; id: string }
+  | { mini: 1; type: "collab.local"; room: string; scopeKey: string; payload: WireLocal }
+  | { mini: 1; type: "collab.status"; room: string; status: "loading" | "live" | "offline" | "closed"; readOnly: boolean; peers: { id: string; name: string; role: CollabRole; hue: number; editing?: string }[] }
+  | { mini: 1; type: "collab.mode"; mode: "personal" | "team" }
+  // app → shell: speak through the shell's screen-reader live region (at most 200 characters, one per 500 ms per frame).
+  | { mini: 1; type: "announce"; text: string; priority?: "polite" | "assertive" }
   // App links (docs/INTEGRATION.md): provider/consumer handshake, state and signal stream, calls. Always through the shell.
   | { mini: 1; type: "link.hello"; link: string; role: "provider"; version: string; features?: string[] }
   | { mini: 1; type: "link.hello"; link: string; role: "consumer"; range: string; features?: string[] }

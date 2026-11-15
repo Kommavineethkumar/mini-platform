@@ -5,7 +5,7 @@ import type { Instance, WidgetData } from "../core/types";
 import { SIZES } from "../core/types";
 import type { WState } from "../store";
 import { ActionTileView } from "./ActionTile";
-import { BuiltinView } from "./builtins";
+import { BuiltinView, waitingCount } from "./builtins";
 import { modal, pure, useStore } from "./ctx";
 import { GridCtl } from "./gridctl";
 import { AudienceView } from "./Redacted";
@@ -41,6 +41,7 @@ const Card = pure(function Card({ inst, ctl, index, total }: { inst: Instance; c
   const label = `${title}, ${{ s: "small", m: "medium", l: "large", xl: "extra large" }[inst.size]}, ${index + 1} of ${total}${editing ? ". Arrow keys move it, Shift and arrow keys resize it, Delete removes it." : ""}`;
   const act = useMemo<Actions>(() => ({ open: (t) => store.open(t), run: (a) => store.runAction(inst.id, a) }), [store, inst.id]);
 
+  const waiting = inst.ref.t === "builtin" ? waitingCount(inst.ref.id, st.data) : undefined;
   const iconUrl = decl?.icon ? (decl.icon.startsWith("http") ? decl.icon : store.host.appIconUrl(decl.appId)) : custom?.appId ? store.host.appIconUrl(custom.appId) : inst.ref.t === "action" ? store.host.appIconUrl(inst.ref.app) : undefined;
   return (
     <section
@@ -53,6 +54,7 @@ const Card = pure(function Card({ inst, ctl, index, total }: { inst: Instance; c
         <header class="wh">
           {inst.ref.t === "builtin" ? <Icon name={spec?.icon ?? "box"} size={14} /> : iconUrl ? <AppIcon src={iconUrl} size={14} /> : <Icon name="puzzle" size={14} />}
           <h3 class="wh-t">{title}</h3>
+          {!!waiting && <span class="wh-count num">{waiting}<span class="sr"> waiting</span></span>}
           {st.busy && st.data !== undefined && <span class="wh-spin" aria-label="Refreshing"><Spinner size={10} /></span>}
           {!editing && (
             <span class="wh-r">

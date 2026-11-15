@@ -187,12 +187,10 @@ impl Core {
                 Ok(json!({}))
             }
             Op::Back { id } => {
-                self.send(NativeCmd::Back { id }, native).await?;
-                Ok(json!({}))
+                self.send(NativeCmd::Back { id }, native).await
             }
             Op::Forward { id } => {
-                self.send(NativeCmd::Forward { id }, native).await?;
-                Ok(json!({}))
+                self.send(NativeCmd::Forward { id }, native).await
             }
             Op::Reload { id } => {
                 self.send(NativeCmd::Reload { id }, native).await?;
@@ -398,6 +396,8 @@ mod tests {
                 }
                 match cmd {
                     NativeCmd::Create { .. } if *this.fail_create.lock().unwrap() => Err(MiniError::internal("no display")),
+                    NativeCmd::Back { .. } => Ok(json!({ "navigated": false })),
+                    NativeCmd::Forward { .. } => Ok(json!({ "navigated": true })),
                     NativeCmd::Eval { .. } => Ok(json!({ "result": 42 })),
                     NativeCmd::Find { .. } => Ok(json!({ "found": true })),
                     NativeCmd::Fill { .. } => Ok(json!({ "filled": true })),
@@ -495,6 +495,14 @@ mod tests {
         .await
         .unwrap();
         v["id"].as_str().unwrap().to_string()
+    }
+
+    #[tokio::test]
+    async fn history_returns_native_outcome() {
+        let (cap, _, _) = setup();
+        let id = create(&cap, "app", "i1").await;
+        assert_eq!(run(&cap, app_call("app", "back", json!({ "id": id }))).await.unwrap()["navigated"], false);
+        assert_eq!(run(&cap, app_call("app", "forward", json!({ "id": id }))).await.unwrap()["navigated"], true);
     }
 
     #[test]

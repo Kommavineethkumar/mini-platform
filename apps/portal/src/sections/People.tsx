@@ -1,7 +1,7 @@
 import { useState } from "preact/hooks";
-import { PageHead, Select, Table, Who } from "@mini/kit";
+import { Select, Table, Who } from "@mini/kit";
 import * as api from "../portal";
-import { Async, EmptyState, Page, SearchBox, StatusPill, useDebounced, useResource } from "../kitx";
+import { Async, EmptyState, Page, SearchBox, StatusPill, useDebounced, useResource, PageHead } from "../kitx";
 import { ORG_ROLES, ROLE_LABEL } from "../perms";
 import { useSession } from "../session";
 import { bare, fmtDate, plural } from "../util";

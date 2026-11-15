@@ -1,50 +1,32 @@
 // The "All apps" launcher: every installed app, with search, a pin toggle on each, and groups (Pinned, Recent, All apps).
 // Reached from the sidebar's "All apps" button, the palette's "Open app…" and ⌘⇧A. The model is state/launcherModel.ts.
+// The Pinned group is an icon grid whose order the person arranges (drag, or Alt+Shift+Arrow); every tile can also be
+// opened somewhere in particular: its arrange bar (the button, or Alt+Return) or a drag to a zone at the window's edge
+// (state/launcherArrange.ts). A click and Return still just open the app.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { AppIcon, Button, Icon, Kbd, useFocusScope, useOverlayHold } from "@mini/kit";
-import { api } from "../api/client";
+import { Button, Icon, Kbd, formatShortcut, useFocusScope, useOverlayHold } from "@mini/kit";
 import type { LauncherApp } from "../state/launcherModel";
-import { categoryIcon, launcher, launcherApps, launcherGroups, openApp, togglePin, wireLauncher } from "../state/launcher";
-import { openCore } from "../state/store";
-import { UpdateButton } from "./UpdateButton";
+import { arrangeApp, arrangeFor, arrangeOptionsFor, launcher, launcherApps, launcherDrag, launcherGroups, movePin, openApp, reorderPin, wireLauncher, type LauncherGroupId } from "../state/launcher";
+import { DRAG_THRESHOLD, pinIndexAt, zoneAt, type ArrangeOption } from "../state/launcherArrange";
+import { openCore, winH, winW } from "../state/store";
 import { wireUpdates } from "../state/updates";
+import { Tile, launcherOptionId, type TileProps } from "./launcher/Tile";
+import { DropTargets } from "./launcher/DropTargets";
+import { useLocalFlip } from "./launcher/useLocalFlip";
 import "./launcher.css";
 
-/** The DOM id of an app's tile (the combobox points at the one Return opens). */
-export const launcherOptionId = (appId: string) => `lc-opt-${appId.replace(/[^\w.-]/g, "_")}`;
+export { launcherOptionId } from "./launcher/Tile";
 
-function Row({ row, onOpen }: { row: LauncherApp; onOpen: (r: LauncherApp) => void }) {
-  const { app, pinned } = row;
-  const name = app.manifest.name;
-  const what = app.manifest.description ?? app.manifest.category ?? "";
-  return (
-    <div class="lc-row" data-app={app.id}>
-      <button type="button" class="lc-open" id={launcherOptionId(app.id)} onClick={() => onOpen(row)} title={`${name}\n${row.badges.map((b) => b.label).join(" · ")}${row.required ? "\nRequired by your organisation" : ""}`}>
-        <span class="lc-ico" aria-hidden="true"><AppIcon src={api.iconUrl(app.id)} size={20} fallback={categoryIcon(app)} /></span>
-        <span class="lc-t">
-          <span class="lc-n">{name}</span>
-          {what && <span class="lc-s"><span class="d">{what}</span></span>}
-        </span>
-        <span class="lc-badges">
-          {row.badges.slice(0, 2).map((b) => <span key={b.label} class="lc-badge" data-origin={b.origin} data-active={b.active ? "1" : "0"}>{b.label}</span>)}
-          {row.badges.length > 2 && <span class="lc-badge" title={row.badges.slice(2).map((b) => b.label).join(", ")}>+{row.badges.length - 2}</span>}
-          {row.required && <span class="lc-badge" data-required="1">Required</span>}
-        </span>
-      </button>
-      <UpdateButton appId={app.id} class="lc-upd" />
-      <button type="button" class="lc-pin" aria-pressed={pinned} aria-label={pinned ? `Unpin ${name} from the sidebar` : `Pin ${name} to the sidebar`} title={pinned ? "Unpin from the sidebar" : "Pin to the sidebar"} onClick={() => togglePin(app)}>
-        <Icon name="pin" size={15} />
-      </button>
-    </div>
-  );
+interface GroupProps {
+  id: LauncherGroupId; title: string; rows: LauncherApp[]; hint?: string;
+  tile: (r: LauncherApp, group: LauncherGroupId, index: number, count: number) => Omit<TileProps, "row" | "group" | "index">;
 }
-
-function Group({ id, title, rows, onOpen, hint }: { id: string; title: string; rows: LauncherApp[]; onOpen: (r: LauncherApp) => void; hint?: string }) {
+function Group({ id, title, rows, hint, tile }: GroupProps) {
   if (!rows.length) return null;
   return (
     <section aria-labelledby={`lc-${id}`}>
       <h2 class="lc-sec" id={`lc-${id}`}>{title}<span class="n">{rows.length}</span>{hint && <span class="hint">{hint}</span>}</h2>
-      <div class="lc-grid">{rows.map((r) => <Row key={r.app.id} row={r} onOpen={onOpen} />)}</div>
+      <div class="lc-grid" data-group={id}>{rows.map((r, i) => <Tile key={r.app.id} row={r} group={id} index={i} {...tile(r, id, i, rows.length)} />)}</div>
     </section>
   );
 }
@@ -66,31 +48,150 @@ function neighbour(from: HTMLElement, key: string, all: HTMLElement[]): HTMLElem
   return best;
 }
 
+const PINNED_TILES = '.lc-grid[data-group="pinned"] .lc-row';
+
 export function Launcher() {
   const [q, setQ] = useState("");
+  const [arrGroup, setArrGroup] = useState<LauncherGroupId>("pinned");
   const root = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
+  const refocus = useRef<{ id: string; group: LauncherGroupId } | null>(null);
+  const cancelDrag = useRef<() => void>();
+  const dragFrom = useRef({ x: 0, y: 0 });
+  const dragged = useRef(false);
   const close = () => launcher.hide();
-  useFocusScope(root, { onEscape: close, trap: true, autofocus: false });
+  const tileOf = (id: string, group: LauncherGroupId) => root.current?.querySelector<HTMLElement>(`.lc-grid[data-group="${group}"] .lc-row[data-app="${CSS.escape(id)}"] .lc-open`) ?? null;
+  const closeBar = () => {
+    const id = arrangeFor.peek();
+    if (!id) return false;
+    arrangeFor.value = null;
+    refocus.current = { id, group: arrGroupRef.current };
+    return true;
+  };
+  const arrGroupRef = useRef(arrGroup);
+  arrGroupRef.current = arrGroup;
+  // Escape ends a drag, then closes the arrange bar, then the launcher. (Reads signals and refs only: the scope keeps the first closure.)
+  useFocusScope(root, { onEscape: () => { if (cancelDrag.current) cancelDrag.current(); else if (closeBar()) tileOf(refocus.current!.id, refocus.current!.group)?.focus(); else close(); }, trap: true, autofocus: false });
   useOverlayHold("launcher"); // native pages are swapped for pictures while it is open
   useLayoutEffect(() => { input.current?.focus(); }, []);
   useEffect(() => { wireLauncher(); wireUpdates(); }, []);
+  useEffect(() => () => { cancelDrag.current?.(); arrangeFor.value = null; launcherDrag.value = null; }, []);
+  // A reordered tile's node is moved in the document, which drops its focus: give it back.
+  useLayoutEffect(() => {
+    const r = refocus.current;
+    if (!r) return;
+    refocus.current = null;
+    tileOf(r.id, r.group)?.focus();
+  });
 
   const g = launcherGroups(q);
   const installed = launcherApps.value.length;
-  const open = (r: LauncherApp) => { close(); openApp(r.app); };
+  const open = (r: LauncherApp) => { if (dragged.current) return; arrangeFor.value = null; close(); openApp(r.app); };
   // Return in the field opens the first result: point the combobox at it (Z1).
   const first = (g.results ?? g.pinned.concat(g.recent, g.all))[0];
   const shown = g.results ? g.results.length : installed;
+  const arranging = arrangeFor.value;
+  const drag = launcherDrag.value;
+  useLocalFlip(g.pinned.map((r) => r.app.id), root, { selector: PINNED_TILES });
+
+  const toggleArrange = (r: LauncherApp, group: LauncherGroupId) => {
+    if (arrangeFor.peek() === r.app.id && arrGroupRef.current === group) { closeBar(); return; }
+    setArrGroup(group);
+    arrangeFor.value = r.app.id;
+  };
+  const arrange: TileProps["onArrange"] = (r, target) => {
+    if (!arrangeApp(r.app, target)) return; // not available: the reason was said, the bar stays
+    arrangeFor.value = null;
+    close();
+  };
+  const rowOf = (el: Element | null): { row: LauncherApp; group: LauncherGroupId } | null => {
+    const tile = el?.closest<HTMLElement>(".lc-row");
+    const group = tile?.closest<HTMLElement>(".lc-grid")?.dataset.group as LauncherGroupId | undefined;
+    const list = group === "results" ? g.results : group ? g[group] : null;
+    const row = list?.find((r) => r.app.id === tile?.dataset.app);
+    return row && group ? { row, group } : null;
+  };
+
+  // ---- dragging a tile: onto a pin's place (reorder, or pin there) or onto a zone at the window's edge (open it there)
+  const startDrag: TileProps["onDragStart"] = (r, group, e) => {
+    if (e.button) return; // the primary button only
+    cancelDrag.current?.();
+    const el = e.currentTarget as HTMLElement;
+    const options = arrangeOptionsFor(r.app);
+    const sx = e.clientX, sy = e.clientY;
+    let on = false;
+    const over = (x: number, y: number) => {
+      const tiles = [...(root.current?.querySelectorAll<HTMLElement>(PINNED_TILES) ?? [])].map((t) => { const b = t.getBoundingClientRect(); return t.dataset.app === r.app.id ? { left: b.left - (x - sx), top: b.top - (y - sy), width: b.width, height: b.height } : b; });
+      const pinIndex = pinIndexAt(tiles, x, y, r.pinned);
+      if (pinIndex !== null) return { pinIndex };
+      const zone = zoneAt(x, y, winW.peek(), winH.peek());
+      return zone && options.find((o) => o.id === zone)?.enabled ? zone : null;
+    };
+    const move = (ev: PointerEvent) => {
+      if (!on) {
+        if (Math.hypot(ev.clientX - sx, ev.clientY - sy) < DRAG_THRESHOLD) return;
+        on = true;
+        dragFrom.current = { x: sx, y: sy };
+        arrangeFor.value = null;
+        try { el.setPointerCapture(ev.pointerId); } catch { /* ignore */ }
+      }
+      launcherDrag.value = { appId: r.app.id, from: group, x: ev.clientX, y: ev.clientY, over: over(ev.clientX, ev.clientY) };
+    };
+    const cleanup = () => {
+      cancelDrag.current = undefined;
+      el.removeEventListener("pointermove", move); el.removeEventListener("pointerup", up); el.removeEventListener("pointercancel", cancel); el.removeEventListener("lostpointercapture", cancel);
+      launcherDrag.value = null;
+      if (on) { dragged.current = true; setTimeout(() => { dragged.current = false; }, 0); } // the click that ends a drag opens nothing
+    };
+    const up = (ev: PointerEvent) => {
+      if (on) move(ev);
+      const d = launcherDrag.peek();
+      cleanup();
+      if (!on || !d?.over) return;
+      if (typeof d.over === "string") { if (arrangeApp(r.app, d.over)) close(); }
+      else { refocus.current = { id: r.app.id, group: "pinned" }; reorderPin(r.app, d.over.pinIndex); }
+    };
+    const cancel = () => cleanup();
+    cancelDrag.current = cancel;
+    el.addEventListener("pointermove", move); el.addEventListener("pointerup", up); el.addEventListener("pointercancel", cancel); el.addEventListener("lostpointercapture", cancel);
+  };
+
+  const dragOptions: ArrangeOption[] = drag ? arrangeOptionsFor(launcherApps.value.find((a) => a.id === drag.appId) ?? ({ manifest: { name: "", views: [] } } as never)) : [];
+  const pinGap = drag && drag.over && typeof drag.over !== "string" ? drag.over.pinIndex : null;
+  const tile: Parameters<typeof Group>[0]["tile"] = (r, group, index, count) => {
+    const isArranging = arranging === r.app.id && arrGroup === group;
+    const lifted = drag?.appId === r.app.id && drag.from === group;
+    return {
+      arranging: isArranging,
+      options: isArranging ? arrangeOptionsFor(r.app) : undefined,
+      lift: lifted ? { dx: drag!.x - dragFrom.current.x, dy: drag!.y - dragFrom.current.y } : undefined,
+      gap: group === "pinned" && pinGap !== null && !lifted ? (pinGap === index ? "before" : pinGap === count && index === count - 1 ? "after" : undefined) : undefined,
+      onOpen: open, onArrange: arrange, onToggleArrange: toggleArrange, onDragStart: startDrag,
+    };
+  };
 
   const tiles = () => [...(root.current?.querySelectorAll<HTMLElement>(".lc-open") ?? [])];
   const onKey = (e: KeyboardEvent) => {
     const t = tiles();
-    if (e.key === "Enter" && e.target === input.current) {
+    const arrow = e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "ArrowLeft" || e.key === "ArrowRight";
+    if (e.key === "Enter" && e.altKey && !e.metaKey && !e.ctrlKey) {
+      // Alt+Return: the arrange bar of the focused tile (from the field: of the first result).
+      const at = e.target === input.current ? (first ? { row: first, group: (g.results ? "results" : g.pinned.length ? "pinned" : g.recent.length ? "recent" : "all") as LauncherGroupId } : null) : rowOf(document.activeElement);
+      if (!at) return;
+      e.preventDefault();
+      toggleArrange(at.row, at.group);
+    } else if (e.key === "Enter" && e.target === input.current) {
       e.preventDefault();
       const first = (g.results ?? g.pinned.concat(g.recent, g.all))[0];
       if (first) open(first);
-    } else if ((e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "ArrowLeft" || e.key === "ArrowRight") && !e.metaKey && !e.ctrlKey && !e.altKey) {
+    } else if (arrow && e.altKey && e.shiftKey && !e.metaKey && !e.ctrlKey) {
+      // Alt+Shift+Arrow: move the focused pin one place.
+      const at = rowOf(document.activeElement);
+      if (at?.group !== "pinned") return;
+      e.preventDefault();
+      refocus.current = { id: at.row.app.id, group: "pinned" };
+      movePin(at.row.app, e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 1);
+    } else if (arrow && !e.metaKey && !e.ctrlKey && !e.altKey) {
       const cur = document.activeElement as HTMLElement | null;
       if (cur === input.current) {
         if (e.key === "ArrowDown" && t[0]) { e.preventDefault(); t[0].focus(); }
@@ -108,7 +209,7 @@ export function Launcher() {
   return (
     <>
       <div class="lc-scrim" aria-hidden="true" onClick={close} />
-      <div ref={root} class="lc-panel" role="dialog" aria-modal="true" aria-label="All apps" onKeyDown={onKey as any}>
+      <div ref={root} class="lc-panel" role="dialog" aria-modal="true" aria-label="All apps" data-dragging={drag ? "" : undefined} onKeyDown={onKey as any}>
         <div class="lc-head">
           <Icon name="search" size={17} color="var(--muted)" />
           <input ref={input} value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} placeholder="Search apps" aria-label="Search apps" autocomplete="off" spellcheck={false}
@@ -117,25 +218,26 @@ export function Launcher() {
         </div>
         <div class="lc-body" id="lc-body" role="region" aria-label={g.results ? "Matching apps" : "Apps"}>
           {g.results ? (
-            g.results.length ? <Group id="results" title="Results" rows={g.results} onOpen={open} />
+            g.results.length ? <Group id="results" title="Results" rows={g.results} tile={tile} />
               : <div class="lc-empty" role="status">Nothing matches "{q.trim()}".<Button size="sm" onClick={() => { close(); openCore("library"); }}>Find it in the Library</Button></div>
           ) : installed === 0 ? (
             <div class="lc-empty" role="status"><Icon name="grid" size={22} />No apps are installed in this workspace.<Button size="sm" onClick={() => { close(); openCore("library"); }}>Open the Library</Button></div>
           ) : (
             <>
-              <Group id="pinned" title="Pinned" rows={g.pinned} onOpen={open} hint="Shown in the sidebar while there is room" />
-              <Group id="recent" title="Recent" rows={g.recent} onOpen={open} />
-              <Group id="all" title="All apps" rows={g.all} onOpen={open} />
+              <Group id="pinned" title="Pinned" rows={g.pinned} tile={tile} hint="Drag to reorder. Shown in the sidebar while there is room" />
+              <Group id="recent" title="Recent" rows={g.recent} tile={tile} />
+              <Group id="all" title="All apps" rows={g.all} tile={tile} />
             </>
           )}
         </div>
         <div class="lc-foot">
-          <span><Kbd>↑↓←→</Kbd> move</span><span><Kbd>↵</Kbd> open</span><span>Pin an app to keep it in the sidebar</span>
+          <span><Kbd>↑↓←→</Kbd> move</span><span><Kbd>↵</Kbd> open</span><span><Kbd>{formatShortcut("Alt+Enter")}</Kbd> open as…</span><span>Drag a tile to arrange it</span>
           <span style={{ flex: 1 }} />
           <Button size="sm" kind="ghost" onClick={() => { close(); openCore("library"); }}>Library</Button>
           <span><Kbd>esc</Kbd> close</span>
         </div>
       </div>
+      {drag && <DropTargets options={dragOptions} over={typeof drag.over === "string" ? drag.over : null} />}
       <span class="sr-only" role="status" aria-live="polite" aria-atomic="true">{g.results ? `${g.results.length} ${g.results.length === 1 ? "app matches" : "apps match"}` : ""}</span>
     </>
   );

@@ -139,7 +139,8 @@ pub fn install(mtm: MainThreadMarker, proxy: EventLoopProxy<UserEvent>, app_name
     view_items.push(item(mtm, "Enter Full Screen", Some(sel!(toggleFullScreen:)), "f", cmd | NSEventModifierFlags::Control, None));
     let (view_top, _view_menu) = submenu(mtm, "View", &view_items);
 
-    // Window
+    // Window: `setWindowsMenu` below registers every titled window with AppKit; ⌘` and ⌘~ stay untouched so macOS's
+    // native `_cycleWindows:` handles them once per press without racing a menu key equivalent.
     let window_items = [
         item(mtm, "Minimize", Some(sel!(performMiniaturize:)), "m", cmd, None),
         item(mtm, "Zoom", Some(sel!(performZoom:)), "", none, None),
@@ -184,6 +185,20 @@ fn ns_window(window: &Window) -> Option<&NSWindow> {
     let ptr = window.ns_window() as *const NSWindow;
     // SAFETY: tao hands out its live NSWindow; we only use it on the main thread while `window` lives.
     unsafe { ptr.as_ref() }
+}
+
+/// Bring `window` forward as key without queuing tao's async `activateIgnoringOtherApps(true)` when Mini is already
+/// the active application (re-activating `NSApp` mid-Space-transition snaps macOS Full Screen Spaces back and forth).
+pub fn focus_window(window: &Window) {
+    let (Some(mtm), Some(win)) = (MainThreadMarker::new(), ns_window(window)) else { return };
+    let app = NSApplication::sharedApplication(mtm);
+    if !app.isActive() {
+        #[allow(deprecated)]
+        app.activateIgnoringOtherApps(true);
+    }
+    if !win.isKeyWindow() || !win.isVisible() {
+        win.makeKeyAndOrderFront(None);
+    }
 }
 
 /// The window as glass: an `NSVisualEffectView` (sidebar material, behind-window blending, following the

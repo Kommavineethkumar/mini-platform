@@ -1,7 +1,7 @@
 import { useMemo, useState } from "preact/hooks";
-import { Bars, Button, Card, Icon, IconButton, PageHead, Pill, Select, Sheet, Table, Who } from "@mini/kit";
+import { Bars, Button, Card, Icon, IconButton, Pill, Select, Sheet, Table, Who } from "@mini/kit";
 import * as api from "../portal";
-import { Async, CopyButton, EmptyState, Note, Page, SearchBox, copyText, downloadText, toast, useBusy, useDebounced, useResource } from "../kitx";
+import { Async, CopyButton, EmptyState, Note, Page, SearchBox, copyText, downloadText, toast, useBusy, useDebounced, useResource, PageHead } from "../kitx";
 import { AUDIT_EXPORT_MAX, AUDIT_LIMIT } from "../portal";
 import { auditCsv, auditMatchesTarget, auditTargetLabel, csvFileName, csvRecords } from "../csv";
 import { useSession } from "../session";

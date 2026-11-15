@@ -118,3 +118,57 @@ describe("which window answers an app's UI actions", () => {
     for (const bad of [null, {}, [{ id: "w 1", appId: "a", viewId: "v" }], [{ id: "w1", appId: "../a", viewId: "v" }], [{ id: "w1", appId: "a" }], Array.from({ length: 65 }, () => list[0])]) expect(parseWindows(bad)).toBeNull();
   });
 });
+
+// ------------------------------------------------------------- runtime windows (magnetic-layout-and-runtimes.md § 2.2, § 2.6)
+import { isPrimary, onWindows, parseWindowMode, parseWindowsMeta, receiveWindows, runtimeUrl, windowList, windowsMeta } from "./popWindows";
+
+describe("window mode", () => {
+  it("reads the address of the main window and of runtime windows", () => {
+    expect(parseWindowMode("")).toEqual({ kind: "main" });
+    expect(parseWindowMode("?pop=dev.mini.agent%2Fmain")).toEqual({ kind: "runtime", seed: { appId: "dev.mini.agent", viewId: "main" } });
+    expect(parseWindowMode("?pop=a%2Fmain&runtime=rt_abcdefghij")).toEqual({ kind: "runtime", seed: { appId: "a", viewId: "main" }, runtimeId: "rt_abcdefghij" });
+    expect(parseWindowMode("?runtime=rt_abcdefghij")).toEqual({ kind: "runtime", runtimeId: "rt_abcdefghij" });
+  });
+  it("treats a broken address as the main window", () => {
+    expect(parseWindowMode("?runtime=nope")).toEqual({ kind: "main" });
+    expect(parseWindowMode("?pop=onlyapp")).toEqual({ kind: "main" });
+  });
+  it("builds a runtime window's address", () => {
+    expect(runtimeUrl("http://127.0.0.1:7410", "rt_abcdefghij")).toBe("http://127.0.0.1:7410/?runtime=rt_abcdefghij");
+  });
+  it("names each frame of a window with several views", () => {
+    expect(popFrameId("a", "main", "win_2", "v_abc1")).toBe("pop_win_2.v_abc1");
+    expect(popFrameId("a", "main", "win_2", "not an id")).toBe("pop_win_2");
+    expect(popFrameId("a", "main", undefined, "v_abc1")).toBe("v_abc1");
+  });
+});
+
+describe("the windows push", () => {
+  it("keeps a row's runtime id and title, and ignores fields it does not know", () => {
+    expect(parseWindows([{ id: "win_2", appId: "a", viewId: "main", runtimeId: "rt_abcdefghij", title: "Agent", future: 1 }])).toEqual([{ id: "win_2", appId: "a", viewId: "main", runtimeId: "rt_abcdefghij", title: "Agent" }]);
+    expect(parseWindows([{ id: "win_2", appId: "a", viewId: "main", runtimeId: "bad" }])).toEqual([{ id: "win_2", appId: "a", viewId: "main" }]);
+  });
+  it("reads the meta, and anything malformed is 'not said'", () => {
+    expect(parseWindowsMeta({ mainVisible: false, primary: "win_2" })).toEqual({ mainVisible: false, primary: "win_2" });
+    expect(parseWindowsMeta({ mainVisible: "no", primary: "a b" })).toEqual({});
+    expect(parseWindowsMeta(undefined)).toEqual({});
+  });
+  it("one window answers a view.open: the one that had the keyboard, else main", () => {
+    expect(isPrimary("main", {})).toBe(true);
+    expect(isPrimary(undefined, {})).toBe(true);
+    expect(isPrimary("win_2", {})).toBe(false);
+    expect(isPrimary("win_2", { primary: "win_2" })).toBe(true);
+    expect(isPrimary("main", { primary: "win_2" })).toBe(false);
+  });
+  it("tells listeners, and stops when they unsubscribe", () => {
+    const seen: unknown[] = [];
+    const off = onWindows((l, m) => seen.push([l.length, m.mainVisible]));
+    expect(receiveWindows([{ id: "win_2", appId: "a", viewId: "main" }], { mainVisible: false })).toBe(true);
+    expect(windowList()).toHaveLength(1);
+    expect(windowsMeta()).toEqual({ mainVisible: false });
+    expect(receiveWindows("junk")).toBe(false);
+    off();
+    receiveWindows([], {});
+    expect(seen).toEqual([[1, false]]);
+  });
+});

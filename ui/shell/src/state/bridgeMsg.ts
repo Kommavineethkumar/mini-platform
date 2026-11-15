@@ -1,6 +1,6 @@
 // Validation of messages that arrive from app iframes (CONTRACT § 5). Pure: callers pass in the expected source.
 // Anything that fails validation is dropped silently, an app can never crash the shell with a malformed message.
-import { SUGGESTION_OPS, type ApprovalRequest, type Context, type QuestionAnswer, type Slot, type SuggestionOp } from "@mini/types";
+import { COLLAB_ROLES, SUGGESTION_OPS, type ApprovalRequest, type CollabRole, type Context, type QuestionAnswer, type Slot, type SuggestionOp } from "@mini/types";
 import { parseLinkMessage, type LinkIn } from "@mini/sdk/link";
 import { parseModeRequest, type TakeoverMode } from "./island";
 import { parseMicMessage, type MicMessage } from "./mic";
@@ -35,9 +35,26 @@ export type AppMessage =
   // `question.answer.result {re}` when it has an id. Nothing else (permissions, actions, installs, credentials) is decided.
   | { type: "request.review"; requestId: string }
   | QuestionAnswerMsg
+  // Collaborative rooms (docs/design/collaborative-sdk-and-accessibility.md § 4.5): the scope question, the same-device
+  // relay (the payload is not interpreted, only capped), the room's status for the pill, the personal-copy switch.
+  | { type: "collab.scope.get"; id: string }
+  | { type: "collab.local"; room: string; scopeKey: string; payload: Record<string, unknown> }
+  | ({ type: "collab.status" } & CollabStatusReport)
+  | { type: "collab.mode"; mode: "personal" | "team" }
+  // A sandboxed app speaking through the shell's live region (§ 6.3); the shell rate-limits it per frame.
+  | { type: "announce"; text: string; priority: "polite" | "assertive" }
   | MicMessage;
 
 export interface QuestionAnswerMsg { type: "question.answer"; id?: string; requestId: string; decision: "answer" | "deny"; choiceId?: string; text?: string; done?: true }
+
+export interface CollabStatusPeer { id: string; name: string; role: CollabRole; hue: number; editing?: string }
+/** What a room tells the shell about itself (`collab.status`). */
+export interface CollabStatusReport { room: string; status: "loading" | "live" | "offline" | "closed"; readOnly: boolean; peers: CollabStatusPeer[] }
+/** `collab.local`: the serialised payload the shell relays at most; `announce`: the longest sentence; the most peers a pill lists. */
+export const COLLAB_LOCAL_MAX = 64 * 1024;
+export const ANNOUNCE_MAX = 200;
+const COLLAB_PEERS_MAX = 64;
+const COLLAB_STATUSES: readonly string[] = ["loading", "live", "offline", "closed"];
 
 export interface MenuSpec { id: string; label: string; icon?: string; danger?: boolean; separator?: boolean; disabled?: boolean }
 
@@ -202,6 +219,33 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       return { type: "island.start" };
     case "link.hello": case "link.bye": case "link.ping": case "link.publish": case "link.call":
       return parseLinkMessage(d);
+    case "collab.scope.get": // a request: the answer is `collab.scope {re}`
+      return id ? { type: "collab.scope.get", id } : null;
+    case "collab.local": {
+      const room = str(d.room, 64), scopeKey = str(d.scopeKey, LIMITS.id * 4);
+      if (!room || !scopeKey || !isObj(d.payload)) return null;
+      try { if (JSON.stringify(d.payload).length > COLLAB_LOCAL_MAX) return null; } catch { return null; }
+      return { type: "collab.local", room, scopeKey, payload: d.payload };
+    }
+    case "collab.status": {
+      const room = str(d.room, 64), status = str(d.status, 20);
+      if (!room || !status || !COLLAB_STATUSES.includes(status) || typeof d.readOnly !== "boolean" || !Array.isArray(d.peers) || d.peers.length > COLLAB_PEERS_MAX) return null;
+      const peers: CollabStatusPeer[] = [];
+      for (const p of d.peers) {
+        if (!isObj(p)) return null;
+        const pid = str(p.id, LIMITS.id), name = str(p.name, LIMITS.title), role = str(p.role, 20), hue = num(p.hue), editing = optStr(p.editing, LIMITS.id);
+        if (!pid || name === undefined || !role || !(COLLAB_ROLES as readonly string[]).includes(role) || hue === undefined || editing === null) return null;
+        peers.push({ id: pid, name, role: role as CollabRole, hue, ...(editing ? { editing } : {}) });
+      }
+      return { type: "collab.status", room, status: status as CollabStatusReport["status"], readOnly: d.readOnly, peers };
+    }
+    case "collab.mode":
+      return d.mode === "personal" || d.mode === "team" ? { type: "collab.mode", mode: d.mode } : null;
+    case "announce": {
+      const text = str(d.text, ANNOUNCE_MAX)?.trim();
+      if (!text || (d.priority !== undefined && d.priority !== "polite" && d.priority !== "assertive")) return null;
+      return { type: "announce", text, priority: d.priority === "assertive" ? "assertive" : "polite" };
+    }
     default:
       return null; // includes messages meant for the app (init, theme …) bounced back at us
   }

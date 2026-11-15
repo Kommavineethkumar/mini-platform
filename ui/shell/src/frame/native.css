@@ -14,16 +14,25 @@
 
 /* ---------------------------------------------------------------- macOS glass window
    html.mini-vibrant is set by the desktop before the first paint: an NSVisualEffectView (sidebar material)
-   shows through everything the shell does not paint, so only the cards (panes, menus, dialogs) are opaque.
-   The sidebar itself goes transparent through its own `.glass` class (sidebar.css). */
-html.mini-vibrant, html.mini-vibrant body, html.mini-vibrant #root, html.mini-vibrant .shell { background: transparent; }
+   shows through everything the shell does not paint, and .shell paints one unified tint + transparency wash across
+   sidebar, top band and stage gutter so there is never a seam or colour split between them. */
+html.mini-vibrant, html.mini-vibrant body, html.mini-vibrant #root { background: transparent; }
+html.mini-vibrant .shell {
+  --shell-vibrant-base: transparent;
+  background: linear-gradient(var(--shell-tint, transparent), var(--shell-tint, transparent)), var(--shell-vibrant-base);
+}
+html.mini-vibrant.mini-macos[data-sidebar-transparency] .shell {
+  --shell-vibrant-base: color-mix(in srgb, var(--side) calc(100% - var(--sidebar-transparency)), transparent);
+}
 html.mini-vibrant .shell .pane { box-shadow: var(--canvas-shadow); }
 html.mini-vibrant .shell .slot-empty { background: color-mix(in srgb, var(--ground) 35%, transparent); }
 @media (prefers-reduced-transparency: reduce) {
-  html.mini-vibrant body, html.mini-vibrant .shell { background: var(--side); }
-  /* An explicit sidebar choice must reach native material without clearing the other chrome. */
+  html.mini-vibrant body, html.mini-vibrant .shell { background: var(--side); background-image: none; }
   html.mini-vibrant.mini-macos[data-sidebar-transparency] body { background: transparent; }
-  html.mini-vibrant.mini-macos[data-sidebar-transparency] .shell { background: linear-gradient(to right, transparent var(--sbw), var(--side) var(--sbw)); }
+  html.mini-vibrant.mini-macos[data-sidebar-transparency] .shell {
+    background: linear-gradient(var(--shell-tint, transparent), var(--shell-tint, transparent)),
+      color-mix(in srgb, var(--side) calc(100% - var(--sidebar-transparency)), transparent);
+  }
 }
 
 /* ---------------------------------------------------------------- Spotlight-like palette
@@ -36,7 +45,7 @@ html.mini-vibrant .shell .slot-empty { background: color-mix(in srgb, var(--grou
 /* Forced colours remove the shadow that outlines the palette: give it an edge the system can colour. */
 @media (forced-colors: active) { .palette { outline: 1px solid CanvasText; } }
 
-/* Pane headers and grips: quiet hover, the system accent while resizing. */
-.grip:hover::after, .grip:focus-visible::after, .grip.on::after { background: var(--sys-accent); opacity: .45; }
+/* Pane headers. (Grips: styles.css, a hairline that lights up in the system accent.) */
 /* Pane-header buttons: 24 px under a mouse, the finger's 40 under a touch (the header itself grows to 44, tokens.css .phead). */
 .phead .ib { width: var(--hit-sm); height: var(--hit-sm); border-radius: 6px; }
+

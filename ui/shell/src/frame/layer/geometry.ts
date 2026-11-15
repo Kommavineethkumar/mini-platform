@@ -17,6 +17,32 @@ export function placeIn(slot: Box, layer: Box): Rect {
   return { x: x0, y: y0, w: Math.max(0, x1 - x0), h: Math.max(0, y1 - y0) };
 }
 
+/**
+ * The corners of the box a frame sits in (a pane, the sidebar panel, a pop-up window), as computed by CSS. `radius` is
+ * the box's bottom-left radius; `tl`/`tr`/`br`/`bl`, when known, are its four live corners (adjacent panes tighten
+ * their facing corners, styles.css `.pane[data-pos]`). `bare`: the box draws no header, so the frame fills it entirely.
+ */
+export interface FrameCorners { radius: string; bare: boolean; tl?: string; tr?: string; br?: string; bl?: string }
+
+/** A corner's radius, "0" for any spelling of zero. */
+const corner = (v: string | undefined) => (!v || /^0(\.0+)?(px)?$/.test(v.trim()) ? "0" : v.trim());
+/** Four corners as one `border-radius`, collapsed to a single value when they agree. */
+function corners(tl: string, tr: string, br: string, bl: string): string {
+  const all = [tl, tr, br, bl].map(corner);
+  return all.every((v) => v === all[0]) ? all[0]! : all.join(" ");
+}
+
+/**
+ * The frame's `border-radius`. A frame over a lone view (`solo`, the zero-redundancy stage) has no corners whatever its
+ * pane's radius. A bare pane's frame follows all four of the pane's corners; under a header only the bottom two.
+ */
+export function frameRadius(c: FrameCorners | null, solo = false): string {
+  if (!c || solo) return "0";
+  const bl = c.bl ?? c.radius, br = c.br ?? c.radius;
+  if (c.bare) return corners(c.tl ?? c.radius, c.tr ?? c.radius, br, bl);
+  return corners("0", "0", br, bl);
+}
+
 /** A placeholder with no area shows nothing: its frame is hidden. */
 export const hasArea = (r: Rect) => r.w >= 2 && r.h >= 2;
 

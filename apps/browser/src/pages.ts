@@ -61,9 +61,16 @@ export const audible = signal<ReadonlySet<string>>(new Set());
 let container: HTMLElement | null = null;
 let ro: ResizeObserver | null = null;
 const wvToTab = new Map<string, string>();
+const loadVersion = new Map<string, number>();
+const bumpLoad = (id: string) => loadVersion.set(id, (loadVersion.get(id) ?? 0) + 1);
+// Commands awaiting their first load event cannot be settled by an idle host snapshot.
+const pendingLoads = new Map<string, Set<symbol>>();
+const beginLoad = (id: string) => { const token = Symbol(); const pending = pendingLoads.get(id) ?? new Set<symbol>(); pending.add(token); pendingLoads.set(id, pending); return token; };
+const endLoad = (id: string, token: symbol) => { const pending = pendingLoads.get(id); pending?.delete(token); if (!pending?.size) pendingLoads.delete(id); };
 const creating = new Map<string, Promise<void>>();
 const frames = new Map<string, HTMLIFrameElement>();
 const loadWaiters = new Map<string, Set<() => void>>();
+const idleWaiters = new Map<string, Set<() => void>>();
 let lastBounds: Bounds = { x: 0, y: 0, w: 800, h: 600 };
 /** The page box in the view's own pixels: what an off-screen engine renders into (no window offset). */
 let lastLocal: Bounds = { x: 0, y: 0, w: 800, h: 600 };
@@ -78,6 +85,11 @@ const sentVis = new Map<string, boolean>();
 
 const setPage = (tabId: string, patch: Partial<PageInfo>) => {
   pages.value = { ...pages.value, [tabId]: { ...pages.value[tabId], loading: pages.value[tabId]?.loading ?? false, ...patch } };
+  const current = pages.value[tabId];
+  if (current && !current.loading && (current.wvId || iframeSrc.value[tabId])) {
+    idleWaiters.get(tabId)?.forEach((f) => f());
+    idleWaiters.delete(tabId);
+  }
 };
 
 export const frameRef = (tabId: string) => (el: HTMLIFrameElement | null) => { if (el) frames.set(tabId, el); else frames.delete(tabId); };
@@ -249,6 +261,7 @@ async function createNative(tab: Tab, target: Target = targetFor(tab)) {
   // An engine that is a program Mini has to start can take a while the first time: say so, instead of an empty page.
   if (off) setPage(tab.id, { starting: shortName(engineById(target.id)), failed: undefined, failedEngine: undefined });
   try {
+    wv.onEvent(onEvent);
     const made = await wv.create({ url: tab.url, bounds: b, private: tab.private, agent: tab.agent, engine: target.id, scale: off ? dpr() : undefined, thirdPartyCookies: cookiePolicy() });
     const { id } = made;
     // The host may say how it made the page; believe it over our guess.
@@ -258,7 +271,12 @@ async function createNative(tab: Tab, target: Target = targetFor(tab)) {
     sentBounds.set(id, boundsKey(b, offscreen ? dpr() : undefined));
     setPage(tab.id, { wvId: id, loading: true, loadStart: Date.now(), failed: undefined, failedEngine: undefined, starting: undefined, adapter: offscreen ? "offscreen" : "native", engine: made.engine ?? target.id });
     if (offscreen) { openSurface(id, tab.id); startFrames(); lastLocal = b; } else lastBounds = b;
-    wv.onEvent(onEvent);
+    // A fast page can finish before create returns its id or the event socket opens.
+    const initial = loadVersion.get(id);
+    void Promise.resolve().then(() => wv.list()).then(({ webviews }) => {
+      const row = webviews?.find((p) => p.id === id);
+      if (pages.value[tab.id]?.wvId === id && loadVersion.get(id) === initial && row?.loading === false) onEvent({ type: "webview.event", id, event: "loaded" });
+    }).catch(() => {});
     if (tab.zoom && tab.zoom !== 1) void wv.zoom(id, tab.zoom).catch(() => {});
     scheduleSync();
   } catch (e) {
@@ -308,10 +326,11 @@ export const onPageClosed = (fn: (tabId: string, wvId?: string) => void) => { cl
 export async function closePage(tabId: string, opts: { keepClaim?: boolean } = {}) {
   const info = pages.value[tabId];
   for (const f of closedHooks) { try { f(tabId, info?.wvId); } catch { /* a hook must not stop a close */ } }
-  if (info?.wvId) { wvToTab.delete(info.wvId); sentBounds.delete(info.wvId); sentVis.delete(info.wvId); closeSurface(info.wvId); await wv.close(info.wvId).catch(() => {}); }
+  if (info?.wvId) { wvToTab.delete(info.wvId); loadVersion.delete(info.wvId); pendingLoads.delete(info.wvId); sentBounds.delete(info.wvId); sentVis.delete(info.wvId); closeSurface(info.wvId); await wv.close(info.wvId).catch(() => {}); }
   const { [tabId]: _p, ...rest } = pages.value; pages.value = rest;
   const { [tabId]: _s, ...rest2 } = iframeSrc.value; iframeSrc.value = rest2;
   loadWaiters.delete(tabId);
+  idleWaiters.delete(tabId);
   forgetTab(tabId);
   forgetNotes(tabId);
   dropTabPrompts(tabId);
@@ -429,8 +448,18 @@ export async function navigate(tabId: string, url: string, opts: { record?: bool
     const target = targetFor(t);
     if (target.why === "site" && target.id && target.id !== info.engine) { await closePage(tabId); await ensurePage(t); return; }
   }
-  if (info?.wvId) { setPage(tabId, { loading: true, loadStart: Date.now() }); await wv.navigate(info.wvId, url); }
-  else await ensurePage(t);
+  if (info?.wvId) {
+    bumpLoad(info.wvId);
+    const version = loadVersion.get(info.wvId);
+    setPage(tabId, { loading: true, loadStart: Date.now(), progress: undefined });
+    const pending = beginLoad(info.wvId);
+    try { await wv.navigate(info.wvId, url); }
+    catch (e) {
+      endLoad(info.wvId, pending);
+      if (pages.value[tabId]?.wvId === info.wvId && loadVersion.get(info.wvId) === version) setPage(tabId, { loading: info.loading, loadStart: info.loadStart, progress: info.progress });
+      throw e;
+    }
+  } else await ensurePage(t);
 }
 
 // ---------------------------------------------------------------- third-party cookies, inspector, reopen helpers
@@ -562,8 +591,23 @@ const sameOrigin = (tabId: string): Window | null => { try { const w = frame(tab
 export async function control(tabId: string, op: "back" | "forward" | "reload" | "stop") {
   const info = pages.value[tabId];
   if (info?.wvId) {
-    if (op === "reload" || op === "back" || op === "forward") setPage(tabId, { loading: true, loadStart: Date.now() });
-    await wv[op](info.wvId);
+    bumpLoad(info.wvId);
+    const version = loadVersion.get(info.wvId);
+    const pending = op === "stop" ? undefined : beginLoad(info.wvId);
+    if (op !== "stop") setPage(tabId, { loading: true, loadStart: Date.now(), progress: undefined });
+    let result: { navigated?: boolean } | undefined;
+    try { result = await wv[op](info.wvId); }
+    catch (e) {
+      if (pending) endLoad(info.wvId, pending);
+      if (op !== "stop" && pages.value[tabId]?.wvId === info.wvId && loadVersion.get(info.wvId) === version) setPage(tabId, { loading: info.loading, loadStart: info.loadStart, progress: info.progress });
+      throw e;
+    }
+    if ((op === "back" || op === "forward") && result?.navigated === false) {
+      if (pending) endLoad(info.wvId, pending);
+      const { webviews } = await wv.list().catch(() => ({ webviews: [] }));
+      if (pages.value[tabId]?.wvId === info.wvId && loadVersion.get(info.wvId) === version && !pendingLoads.has(info.wvId) && webviews?.find((p) => p.id === info.wvId)?.loading === false) setPage(tabId, { loading: false, progress: undefined });
+    }
+    if (op === "stop" && pages.value[tabId]?.wvId === info.wvId && loadVersion.get(info.wvId) === version) { pendingLoads.delete(info.wvId); setPage(tabId, { loading: false, progress: undefined }); }
     return;
   }
   const w = sameOrigin(tabId);
@@ -681,12 +725,16 @@ function onEvent(e: WebviewEvent) {
       if (e.title != null) { void dispatch({ type: "update", id: tabId, patch: { title: e.title } }); noteTitle(tab, e.url ?? tab.url, e.title); }
       break;
     case "loading": {
+      bumpLoad(e.id);
+      pendingLoads.delete(e.id);
       const on = e.loading ?? true;
       setPage(tabId, on ? { loading: true, loadStart: pages.value[tabId]?.loading ? pages.value[tabId]?.loadStart : Date.now(), progress: undefined } : { loading: false, progress: undefined });
       break;
     }
     case "progress": if (typeof e.progress === "number") setPage(tabId, { progress: Math.max(0, Math.min(1, e.progress)) }); break;
     case "loaded": {
+      bumpLoad(e.id);
+      pendingLoads.delete(e.id);
       setPage(tabId, { loading: false, progress: undefined }); fire(tabId); afterLoad(tabId);
       const back = scrollRestore.get(tabId);
       if (back) { scrollRestore.delete(tabId); void evalIn(tabId, `window.scrollTo(${back.x}, ${back.y})`).catch(() => {}); }
@@ -728,6 +776,8 @@ function onEvent(e: WebviewEvent) {
     case "closed": {
       closeSurface(e.id);
       wvToTab.delete(e.id);
+      loadVersion.delete(e.id);
+      pendingLoads.delete(e.id);
       sentBounds.delete(e.id); sentVis.delete(e.id);
       const { wvId: _w, ...rest } = pages.value[tabId] ?? { loading: false };
       pages.value = { ...pages.value, [tabId]: { ...rest, loading: false } };
@@ -799,10 +849,12 @@ export function waitLoaded(tabId: string, timeoutMs = 15000): Promise<boolean> {
   const idle = () => { const i = pages.value[tabId]; return !!i && !i.loading && (!!i.wvId || !!iframeSrc.value[tabId]); };
   if (idle()) return Promise.resolve(true);
   return new Promise((resolve) => {
-    const t = setTimeout(() => { resolve(false); }, timeoutMs);
-    const set = loadWaiters.get(tabId) ?? new Set();
-    set.add(() => { clearTimeout(t); resolve(true); });
-    loadWaiters.set(tabId, set);
+    const finish = (value: boolean) => { clearTimeout(t); idleWaiters.get(tabId)?.delete(cb); resolve(value); };
+    const cb = () => finish(true);
+    const t = setTimeout(() => finish(false), timeoutMs);
+    const set = idleWaiters.get(tabId) ?? new Set();
+    set.add(cb);
+    idleWaiters.set(tabId, set);
   });
 }
 

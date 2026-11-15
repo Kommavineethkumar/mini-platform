@@ -62,6 +62,25 @@ export function togglePinned(effective: readonly string[], id: string): string[]
   return effective.includes(id) ? effective.filter((x) => x !== id) : [...effective, id];
 }
 
+/** Move `id` to `toIndex` in the pinned order. Unknown id or same place: the same array. */
+export function movePinned(effective: readonly string[], id: string, toIndex: number): string[] {
+  const from = effective.indexOf(id);
+  const to = Math.max(0, Math.min(effective.length - 1, Math.trunc(toIndex)));
+  if (from < 0 || from === to || Number.isNaN(to)) return effective as string[];
+  const out = effective.filter((x) => x !== id);
+  out.splice(to, 0, id);
+  return out;
+}
+
+/** Pin `id` at `toIndex` (used when an unpinned tile is dropped into Pinned). Already pinned: it moves there. */
+export function insertPinned(effective: readonly string[], id: string, toIndex: number): string[] {
+  if (effective.includes(id)) return movePinned(effective, id, toIndex);
+  const to = Math.max(0, Math.min(effective.length, Number.isNaN(toIndex) ? effective.length : Math.trunc(toIndex)));
+  const out = [...effective];
+  out.splice(to, 0, id);
+  return out;
+}
+
 // ---------------------------------------------------------------- the launcher's list
 
 /** One install of an app (state/appList.ts `InstallBadge`, structurally). The host returns one app row with all of them. */
@@ -149,6 +168,8 @@ export interface LauncherState {
   toggle(): void;
   /** Pin or unpin `id`. `current` are the ids pinned now (so the first change starts from what the sidebar shows). */
   togglePin(id: string, current: readonly string[]): boolean;
+  /** Move `id` to `toIndex` among the pins (pinning it there when it is not pinned). Returns the order after the move; nothing is saved when nothing moved. */
+  reorderPin(id: string, toIndex: number, current: readonly string[]): string[];
   /** An app was opened: remember it as recent. */
   touch(id: string): void;
   /** The pins changed elsewhere (another window, the host's settings). */
@@ -169,6 +190,13 @@ export function createLauncherState(storage: LauncherStorage): LauncherState {
       pinned.value = next;
       storage.savePinned(next);
       return next.includes(id);
+    },
+    reorderPin(id, toIndex, current) {
+      const next = insertPinned(current, id, toIndex);
+      if (next === current) return next;
+      pinned.value = next;
+      storage.savePinned(next);
+      return next;
     },
     touch(id) {
       if (recent.peek()[0] === id) return;

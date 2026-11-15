@@ -47,8 +47,17 @@ pub enum Perm {
     Operate,
     /// Read a workspace or project Team board (target is the workspace or project).
     ReadTasks,
-    /// Create, edit, move and comment on tasks: org members except guests.
+    /// Create, edit, move and comment on tasks: org members except guests and viewers.
     WriteTasks,
+    /// Read a collab room of a workspace or project (target is that scope): anyone who can see the scope.
+    ReadCollab,
+    /// Change the shared entries of a collab room: everyone who can see the scope except guests and viewers.
+    WriteCollab,
+    /// Change the shared arrangement of a collab room. Same people as [`Perm::WriteCollab`] today; kept apart so
+    /// a room policy can later narrow one without the other.
+    ArrangeCollab,
+    /// Drop a collab room: owner, admin or manager of the scope.
+    ManageCollab,
 }
 
 #[derive(Debug, Clone)]
@@ -108,6 +117,16 @@ pub fn allowed(r: &Roles, perm: Perm) -> bool {
     let proj_member = r.project.is_some();
     let can_see_ws = org_member && (org_admin || ws_member);
     let can_see_project = org_member && (org_admin || ws_member || proj_member);
+    // Read-only by scoped role: a `viewer` membership with no managing role above it (design § 2.1 rule 5).
+    let viewer = !org_admin
+        && !ws_admin
+        && !pm
+        && (r.workspace == Some(WsRole::Viewer) || r.project == Some(ProjectRole::Viewer));
+    let can_see_target = match r.target {
+        TargetKind::Workspace => can_see_ws,
+        TargetKind::Project => can_see_project,
+        _ => false,
+    };
     let publisher_role = match r.org {
         _ if op => true,
         Some(Guest) | None => false,
@@ -137,12 +156,15 @@ pub fn allowed(r: &Roles, perm: Perm) -> bool {
             TargetKind::Project => can_see_project,
             _ => false,
         },
-        Perm::WriteTasks => {
-            let not_guest = op || r.org.map(|o| o != Guest).unwrap_or(false);
-            not_guest
+        Perm::WriteTasks | Perm::WriteCollab | Perm::ArrangeCollab => {
+            non_guest_member && !viewer && can_see_target
+        }
+        Perm::ReadCollab => can_see_target,
+        Perm::ManageCollab => {
+            non_guest_member
                 && match t {
-                    TargetKind::Workspace => can_see_ws,
-                    TargetKind::Project => can_see_project,
+                    TargetKind::Workspace => org_admin || ws_admin,
+                    TargetKind::Project => org_admin || ws_admin || pm,
                     _ => false,
                 }
         }
@@ -151,8 +173,8 @@ pub fn allowed(r: &Roles, perm: Perm) -> bool {
             TargetKind::User => r.own_user_scope,
             TargetKind::Public => true,
             TargetKind::Org => publisher_role,
-            TargetKind::Workspace => publisher_role && can_see_ws,
-            TargetKind::Project => publisher_role && can_see_project,
+            TargetKind::Workspace => publisher_role && can_see_ws && !viewer,
+            TargetKind::Project => publisher_role && can_see_project && !viewer,
             TargetKind::Portal => false,
         },
         Perm::Approve => match t {
@@ -170,6 +192,35 @@ pub fn allowed(r: &Roles, perm: Perm) -> bool {
             TargetKind::Workspace => org_member && (org_admin || ws_admin),
             _ => false,
         },
+    }
+}
+
+/// The caller's effective collaboration role in a workspace or project (design § 2.1, same order as the SDK's
+/// `effectiveRole`): what peers see in presence and what a room load reports.
+pub fn collab_role(r: &Roles) -> &'static str {
+    let project = r.target == TargetKind::Project;
+    match r.org {
+        _ if r.is_operator => return "owner",
+        Some(OrgRole::Owner) => return "owner",
+        Some(OrgRole::Admin) => return "admin",
+        _ => {}
+    }
+    if r.workspace == Some(WsRole::Admin) {
+        return if project { "manager" } else { "admin" };
+    }
+    if project && r.project == Some(ProjectRole::Manager) {
+        return "manager";
+    }
+    if r.workspace == Some(WsRole::Viewer) || (project && r.project == Some(ProjectRole::Viewer)) {
+        return "viewer";
+    }
+    match r.org {
+        Some(OrgRole::Guest) => "guest",
+        Some(OrgRole::Developer) => "developer",
+        Some(OrgRole::Approver) => "approver",
+        Some(_) => "member",
+        // No active org membership: fail closed.
+        None => "viewer",
     }
 }
 
@@ -477,6 +528,74 @@ mod tests {
             &roles(TargetKind::Org, Some(OrgRole::Owner), None, None),
             Perm::ReadTasks
         ));
+    }
+
+    #[test]
+    fn viewers_read_but_never_write() {
+        let member = Some(OrgRole::Member);
+        let ws = roles(TargetKind::Workspace, member, Some(WsRole::Viewer), None);
+        for p in [Perm::ViewWorkspace, Perm::ReadTasks, Perm::ReadCollab] {
+            assert!(allowed(&ws, p), "{p:?}");
+        }
+        for p in [
+            Perm::WriteTasks,
+            Perm::WriteCollab,
+            Perm::ArrangeCollab,
+            Perm::ManageCollab,
+            Perm::ManageWorkspace,
+            Perm::CreateProject,
+            Perm::Publish,
+            Perm::Approve,
+        ] {
+            assert!(!allowed(&ws, p), "{p:?}");
+        }
+        assert_eq!(collab_role(&ws), "viewer");
+        // a project viewer, and a workspace viewer looking at a project of that workspace
+        for r in [
+            roles(TargetKind::Project, member, None, Some(ProjectRole::Viewer)),
+            roles(TargetKind::Project, member, Some(WsRole::Viewer), None),
+            roles(TargetKind::Project, member, Some(WsRole::Member), Some(ProjectRole::Viewer)),
+            roles(TargetKind::Project, member, Some(WsRole::Viewer), Some(ProjectRole::Member)),
+        ] {
+            assert!(allowed(&r, Perm::ViewProject) && allowed(&r, Perm::ReadCollab) && allowed(&r, Perm::ReadTasks));
+            assert!(!allowed(&r, Perm::WriteCollab) && !allowed(&r, Perm::ArrangeCollab) && !allowed(&r, Perm::WriteTasks));
+            assert!(!allowed(&r, Perm::ManageCollab) && !allowed(&r, Perm::ManageProject));
+            assert_eq!(collab_role(&r), "viewer");
+        }
+        // a managing role above the viewer membership wins
+        let admin = roles(TargetKind::Workspace, Some(OrgRole::Admin), Some(WsRole::Viewer), None);
+        assert!(allowed(&admin, Perm::WriteCollab) && allowed(&admin, Perm::ManageCollab));
+        let pm = roles(TargetKind::Project, member, Some(WsRole::Viewer), Some(ProjectRole::Manager));
+        assert!(allowed(&pm, Perm::WriteCollab) && allowed(&pm, Perm::ManageCollab));
+        assert_eq!(collab_role(&pm), "manager");
+    }
+
+    #[test]
+    fn collab_rooms_follow_the_scope_and_guests_stay_read_only() {
+        let ws = |org, w| roles(TargetKind::Workspace, org, w, None);
+        let member = ws(Some(OrgRole::Member), Some(WsRole::Member));
+        assert!(allowed(&member, Perm::ReadCollab) && allowed(&member, Perm::WriteCollab) && allowed(&member, Perm::ArrangeCollab));
+        assert!(!allowed(&member, Perm::ManageCollab));
+        assert_eq!(collab_role(&member), "member");
+        let guest = ws(Some(OrgRole::Guest), Some(WsRole::Member));
+        assert!(allowed(&guest, Perm::ReadCollab));
+        assert!(!allowed(&guest, Perm::WriteCollab) && !allowed(&guest, Perm::ArrangeCollab) && !allowed(&guest, Perm::ManageCollab));
+        assert_eq!(collab_role(&guest), "guest");
+        // a guest who is workspace admin still cannot drop rooms (guests manage nothing)
+        assert!(!allowed(&ws(Some(OrgRole::Guest), Some(WsRole::Admin)), Perm::ManageCollab));
+        let outsider = ws(Some(OrgRole::Member), None);
+        assert!(!allowed(&outsider, Perm::ReadCollab) && !allowed(&outsider, Perm::WriteCollab));
+        assert!(!allowed(&ws(None, Some(WsRole::Admin)), Perm::ReadCollab), "removed member");
+        let wsadmin = ws(Some(OrgRole::Member), Some(WsRole::Admin));
+        assert!(allowed(&wsadmin, Perm::ManageCollab));
+        assert_eq!(collab_role(&wsadmin), "admin");
+        let in_project = roles(TargetKind::Project, Some(OrgRole::Developer), Some(WsRole::Admin), None);
+        assert!(allowed(&in_project, Perm::ManageCollab));
+        assert_eq!(collab_role(&in_project), "manager");
+        assert_eq!(collab_role(&roles(TargetKind::Project, Some(OrgRole::Developer), None, Some(ProjectRole::Member))), "developer");
+        // rooms exist only in workspaces and projects
+        let org = roles(TargetKind::Org, Some(OrgRole::Owner), None, None);
+        assert!(!allowed(&org, Perm::ReadCollab) && !allowed(&org, Perm::WriteCollab) && !allowed(&org, Perm::ManageCollab));
     }
 
     #[test]

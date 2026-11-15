@@ -784,6 +784,77 @@ impl OrgEvent {
         m["mine"] = json!(me.is_some_and(|u| !u.is_empty() && u == self.actor_id));
         m
     }
+
+    /// The host event of a collab room event: `portal.collab.ops` / `portal.collab.presence`; `None` for anything else.
+    pub fn collab_kind(&self) -> Option<&'static str> {
+        match self.action.as_str() {
+            "collab.ops" => Some("portal.collab.ops"),
+            "collab.presence" => Some("portal.collab.presence"),
+            _ => None,
+        }
+    }
+
+    /// The app a collab event belongs to: its target is `<appId>/<room>`.
+    pub fn collab_app(&self) -> Option<&str> {
+        self.target_id.as_deref().and_then(|t| t.rsplit_once('/')).map(|(app, _)| app).filter(|a| !a.is_empty())
+    }
+
+    /// The payload of `portal.collab.*`: the feed event as the portal sent it (`scope`, `target`, `data`), plus the account.
+    pub fn collab_payload(&self, account: &str, org: &str, me: Option<&str>) -> Value {
+        let mut scope = json!({ "kind": if self.project_id.is_some() { "project" } else { "workspace" } });
+        for (k, v) in [("workspaceId", &self.workspace_id), ("projectId", &self.project_id)] {
+            if let Some(v) = v {
+                scope[k] = json!(v);
+            }
+        }
+        json!({
+            "account": account, "orgId": org, "seq": self.seq, "ts": self.ts, "actorId": self.actor_id,
+            "scope": scope, "target": { "kind": "collab", "id": self.target_id }, "data": self.detail,
+            "mine": me.is_some_and(|u| !u.is_empty() && u == self.actor_id),
+        })
+    }
+}
+
+/// Forwards a collab room event to the shell (untagged) and to the app the room belongs to (an app token only receives events
+/// tagged with its own id, ws.rs `visible`). Anything that is not a collab event is left alone.
+fn emit_collab(state: &S, event: &OrgEvent, account: &str, org: &str, me: Option<&str>) {
+    let Some(kind) = event.collab_kind() else { return };
+    let payload = event.collab_payload(account, org, me);
+    state.emit(Event::new(kind, payload.clone()));
+    if let Some(app) = event.collab_app() {
+        state.emit(Event::new(kind, payload).for_app(app));
+    }
+}
+
+/// Where a collab room lives: the connected account whose cached tree has this workspace or project, its org, and the portal's own
+/// id of the scope. `scope_id` may carry the account prefix of a context workspace (`<account>/<workspace>`).
+pub fn collab_target(state: &S, account: Option<&str>, org: Option<&str>, scope_kind: &str, scope_id: &str) -> MiniResult<(AccountRow, String, String)> {
+    if !matches!(scope_kind, "workspace" | "project") {
+        return Err(MiniError::invalid("A room belongs to a workspace or a project."));
+    }
+    for a in state.store.account_list()? {
+        if account.is_some_and(|x| x != a.id) {
+            continue;
+        }
+        let raw = scope_id.strip_prefix(&format!("{}/", a.id)).unwrap_or(scope_id);
+        let found = a.me["orgs"].as_array().into_iter().flatten().find_map(|o| {
+            let id = o["id"].as_str()?;
+            if org.is_some_and(|x| x != id) {
+                return None;
+            }
+            let mut workspaces = o["workspaces"].as_array().into_iter().flatten();
+            let hit = match scope_kind {
+                "workspace" => workspaces.any(|w| w["id"].as_str() == Some(raw)),
+                _ => workspaces.any(|w| w["projects"].as_array().into_iter().flatten().any(|p| p["id"].as_str() == Some(raw))),
+            };
+            hit.then(|| id.to_string())
+        });
+        if let Some(org) = found {
+            let raw = raw.to_string();
+            return Ok((a, org, raw));
+        }
+    }
+    Err(MiniError::not_found("This workspace or project is not on a connected portal."))
 }
 
 /// One answer of the feed: `{events, nextSeq/cursor, resync}`.
@@ -1042,7 +1113,13 @@ async fn handle_sse_frame(state: &S, acct: &AccountRow, org: &str, frame: SseFra
             }
             let Some(mut event) = OrgEvent::parse(&payload) else { return Ok(()) };
             if let Some(id) = frame.id.as_deref().and_then(|s| s.parse::<u64>().ok()) { event.seq = id; }
+            // Presence is not part of the sequence (no id, never replayed): forward it and leave the cursor alone.
+            if event.action == "collab.presence" {
+                emit_collab(state, &event, &acct.id, org, me_id);
+                return Ok(());
+            }
             if event.seq <= cursor { return Ok(()); }
+            emit_collab(state, &event, &acct.id, org, me_id);
             emit_live(state, &live, "portal.event", event.host_payload(&acct.id, org, me_id));
             let fx = effects_of(std::slice::from_ref(&event));
             if !fx.none() {
@@ -1259,6 +1336,7 @@ pub async fn poll_org_events(state: &S, acct: &AccountRow, org_id: &str) -> Mini
         let top = fresh.last().map(|e| e.seq).unwrap_or(0).max(page.next_seq).max(out.cursor);
         if !baseline {
             for e in &fresh {
+                emit_collab(state, e, &acct.id, org_id, me_id.as_deref());
                 emit_live(state, &live, "portal.event", e.host_payload(&acct.id, org_id, me_id.as_deref()));
             }
             out.delivered += fresh.len();
@@ -1540,6 +1618,62 @@ mod tests {
         drop(g);
         assert!(PollGuard::enter(&key).is_some());
         rt().lock().unwrap().remove(&key);
+    }
+
+    #[test]
+    fn collab_events_go_to_the_shell_and_to_the_app_of_the_room() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None).build().unwrap();
+        let s = &host.state;
+        let ops = OrgEvent::parse(&json!({"seq": 7, "type": "collab.ops", "at": 5, "actorId": "u1", "orgId": "org_1",
+            "scope": {"kind": "project", "workspaceId": "ws_1", "projectId": "prj_1"}, "target": {"kind": "collab", "id": "dev.acme.board/main"},
+            "data": {"head": 3, "session": "s_1", "ops": [{"op": "set", "id": "a", "value": 1, "seq": 3}]}})).unwrap();
+        assert_eq!((ops.collab_kind(), ops.collab_app()), (Some("portal.collab.ops"), Some("dev.acme.board")));
+        let mut rx = s.events.subscribe();
+        emit_collab(s, &ops, "acc_1", "org_1", Some("u1"));
+        let (a, b) = (rx.try_recv().unwrap(), rx.try_recv().unwrap());
+        assert_eq!((a.kind.as_str(), a.app_id.as_deref()), ("portal.collab.ops", None));
+        assert_eq!((b.kind.as_str(), b.app_id.as_deref()), ("portal.collab.ops", Some("dev.acme.board")));
+        assert_eq!(a.payload, b.payload);
+        let p = Value::Object(a.payload);
+        assert_eq!(p["scope"], json!({"kind": "project", "workspaceId": "ws_1", "projectId": "prj_1"}));
+        assert_eq!(p["target"], json!({"kind": "collab", "id": "dev.acme.board/main"}));
+        assert_eq!((p["account"].as_str(), p["orgId"].as_str(), p["seq"].as_u64(), p["mine"].as_bool()), (Some("acc_1"), Some("org_1"), Some(7), Some(true)));
+        assert_eq!((p["data"]["head"].as_u64(), p["data"]["session"].as_str(), p["data"]["ops"][0]["id"].as_str()), (Some(3), Some("s_1"), Some("a")));
+        // the wire form has one `type` and one `at`
+        assert!(p.get("type").is_none() && p.get("at").is_none());
+
+        let presence = OrgEvent::parse(&json!({"seq": 7, "type": "collab.presence", "actorId": "u2",
+            "scope": {"kind": "workspace", "workspaceId": "ws_1"}, "target": {"kind": "collab", "id": "dev.acme.board/main"},
+            "data": {"session": "s_2", "peer": {"session": "s_2", "name": "Bo"}}})).unwrap();
+        emit_collab(s, &presence, "acc_1", "org_1", Some("u1"));
+        let a = rx.try_recv().unwrap();
+        assert_eq!((a.kind.as_str(), a.payload["scope"]["kind"].as_str(), a.payload["mine"].as_bool()), ("portal.collab.presence", Some("workspace"), Some(false)));
+        assert_eq!(rx.try_recv().unwrap().app_id.as_deref(), Some("dev.acme.board"));
+        // anything else is not a collab event
+        emit_collab(s, &ev("task.move", Some("ws_1"), None), "acc_1", "org_1", None);
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn a_collab_room_is_found_in_the_tree_of_a_connected_account() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None).build().unwrap();
+        let s = &host.state;
+        s.store.account_upsert(&AccountRow {
+            id: "acc_1".into(), portal_url: "http://127.0.0.1:1".into(), user: json!({"id": "u1"}),
+            me: json!({"orgs": [{"id": "org_1", "workspaces": [{"id": "ws_1", "projects": [{"id": "prj_1"}]}]}]}),
+            status: "online".into(), token_item: None, created_at: 0, updated_at: 0,
+        }).unwrap();
+        let find = |account: Option<&str>, org: Option<&str>, kind: &str, id: &str| collab_target(s, account, org, kind, id).map(|(a, o, raw)| (a.id, o, raw));
+        let hit = |raw: &str| Ok(("acc_1".to_string(), "org_1".to_string(), raw.to_string()));
+        assert_eq!(find(None, None, "workspace", "acc_1/ws_1").map_err(|e| e.code), hit("ws_1"));
+        assert_eq!(find(Some("acc_1"), Some("org_1"), "workspace", "ws_1").map_err(|e| e.code), hit("ws_1"));
+        assert_eq!(find(None, None, "project", "prj_1").map_err(|e| e.code), hit("prj_1"));
+        for (account, org, kind, id) in [(Some("acc_2"), None, "workspace", "ws_1"), (None, Some("org_2"), "workspace", "ws_1"), (None, None, "workspace", "prj_1"), (None, None, "project", "ws_1"), (None, None, "workspace", "local:ws_1")] {
+            assert_eq!(find(account, org, kind, id).unwrap_err().code, ErrorCode::NotFound, "{kind} {id}");
+        }
+        assert_eq!(find(None, None, "org", "org_1").unwrap_err().code, ErrorCode::InvalidInput);
     }
 
     #[test]

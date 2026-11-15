@@ -2,7 +2,7 @@
 // the shell keeps in the top band.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, Icon, Select, SettingRow, Toggle } from "@mini/kit";
+import { Button, Icon, Select, SettingRow, Toggle, inShell } from "@mini/kit";
 import type { LinkConsumer, LinkStatus } from "@mini/sdk/link";
 import { VOICE_SESSION_LINK } from "@mini/sdk/voice-session";
 import { clampVisible, MAX_VISIBLE_LIMIT } from "../model/present";
@@ -22,13 +22,14 @@ export function Home({ settings }: { settings: { current: Record<string, unknown
     const c = mini.link.consume(VOICE_SESSION_LINK, { range: "^1.0.0" });
     voice.current = c;
     setStatus(c.status);
+    try { mini.ui?.setTitle?.("Island"); } catch { /* the title is a nicety */ }
     const off = c.on("status", setStatus);
     const offS = mini.on("settings", (s: Record<string, unknown>) => { settings.current = s; setMax(clampVisible(s.maxVisible)); setVb(s.voiceButton !== false); });
     return () => { off(); offS(); c.close(); voice.current = null; };
   }, []);
   return (
     <div class="ih mini-root">
-      <h1>Island</h1>
+      {!inShell() && <h1>Island</h1>}
       <p class="lead">The island in the middle of the top bar shows what is happening: runs, timers, downloads, a voice session. Click it to see everything, press an entry's buttons, or dismiss it.</p>
       <div class={`note ${status.state === "up" ? "" : "warn"}`} role="status">
         <Icon name={status.state === "up" ? "check" : "warn"} size={14} />

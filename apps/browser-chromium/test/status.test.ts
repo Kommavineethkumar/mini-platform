@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatBytes, problemOf, statusLine, type Status } from "../src/status";
+import { formatBytes, problemOf, statusLine, statusTone, type Status } from "../src/status";
 
 const base: Status = { downloaded: true, available: true, selected: true, downloadBytes: 196562867 };
 const refusal = "macOS stopped the engine as it started. Download the engine again; if it keeps happening, use Built-in.";
@@ -26,5 +26,13 @@ describe("the pack's status line", () => {
   it("formats sizes", () => {
     expect(formatBytes(0)).toBe("0 MB");
     expect(formatBytes(3 * 2 ** 30)).toBe("3.0 GB");
+  });
+  it("gives the status pill a tone and a short word", () => {
+    expect(statusTone(base)).toEqual({ tone: "ok", label: "Ready" });
+    expect(statusTone({ ...base, running: [{}] })).toEqual({ tone: "ok", label: "Running" });
+    expect(statusTone({ ...base, download: { phase: "verifying", received: 1, total: 2 } })).toEqual({ tone: "progress", label: "Checking" });
+    expect(statusTone({ ...base, startError: { message: refusal } })).toEqual({ tone: "danger", label: "Can't start" });
+    expect(statusTone({ ...base, downloaded: false })).toEqual({ tone: "idle", label: "Not downloaded" });
+    expect(statusTone({ ...base, available: false })).toEqual({ tone: "idle", label: "Unavailable" });
   });
 });

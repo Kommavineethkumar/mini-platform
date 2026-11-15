@@ -188,6 +188,7 @@ pub fn delete_project(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Valu
     perm::require(tx, user, Perm::ManageWorkspace, &Target::Workspace(p.workspace_id.clone()))?;
     withdraw_scope_listings(tx, ScopeKind::Project, &p.id, "Project deleted")?;
     tx.delete_app_config_scope("project", &p.id)?;
+    tx.collab_delete_scope("project", &p.id)?;
     tx.delete_project(&p.id)?;
     audit(tx, Some(&p.org_id), Some(user), "project.delete", "project", &p.id, json!({"name": p.name}))?;
     Ok(json!({ "ok": true }))

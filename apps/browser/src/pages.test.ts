@@ -52,6 +52,7 @@ beforeEach(async () => {
   store.clear(); n = 0; handler = null; roleNow = null;
   Object.values(wv).forEach((f) => (f as any).mockClear?.());
   wv.create.mockImplementation(async () => ({ id: `wv${++n}` }));
+  wv.list.mockReset();
   for (const id of new Set([...Object.keys(P.pages.value), ...Object.keys(P.iframeSrc.value)])) await P.closePage(id);
   S.tabs.value = { tabs: [], groups: [], activeId: null, rev: 0 };
   S.history.value = [];
@@ -137,6 +138,208 @@ describe("native webview placement", () => {
 });
 
 describe("webview events", () => {
+  it.each(["navigate", "back", "forward", "reload"] as const)("waits for the delayed load after idle %s", async (op) => {
+    wv.list.mockResolvedValue({ webviews: [{ id: "wv1", loading: false }] } as never);
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(P.pages.value.a?.loading).toBe(false));
+    if (op === "back" || op === "forward") wv[op].mockResolvedValueOnce({ navigated: true });
+    if (op === "navigate") await P.navigate("a", "https://a.example/next");
+    else await P.control("a", op);
+    let done = false;
+    const idle = P.waitLoaded("a", 500).then((result) => { done = true; return result; });
+    await flush();
+    expect(done).toBe(false);
+    handler!({ type: "webview.event", id: "wv1", event: "loading" });
+    handler!({ type: "webview.event", id: "wv1", event: "loaded" });
+    expect(await idle).toBe(true);
+  });
+
+  it.each(["navigate", "back", "forward", "reload"] as const)("restores idle state if %s fails", async (op) => {
+    wv.list.mockResolvedValue({ webviews: [{ id: "wv1", loading: false }] } as never);
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(P.pages.value.a?.loading).toBe(false));
+    wv[op].mockRejectedValueOnce(new Error("host failed"));
+    const next = P.waitNextLoad("a", 60);
+    const action = op === "navigate" ? P.navigate("a", "https://a.example/next") : P.control("a", op);
+    await expect(action).rejects.toThrow("host failed");
+    expect(await P.waitLoaded("a", 100)).toBe(true);
+    expect(await next).toBe(false);
+  });
+
+  it.each(["back", "forward"] as const)("does not complete a next-load waiter for idle no-op %s", async (op) => {
+    wv.list.mockResolvedValue({ webviews: [{ id: "wv1", loading: false }] } as never);
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(P.pages.value.a?.loading).toBe(false));
+    const next = P.waitNextLoad("a", 60);
+    wv[op].mockResolvedValueOnce({ navigated: false });
+    await P.control("a", op);
+    expect(await P.waitLoaded("a", 100)).toBe(true);
+    expect(await next).toBe(false);
+  });
+
+  it.each(["back", "forward", "reload"] as const)("ignores an initial snapshot after %s starts", async (op) => {
+    let resolve!: (value: any) => void;
+    wv.list.mockImplementation(() => new Promise((r) => { resolve = r; }) as never);
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(resolve).toBeTypeOf("function"));
+    let completed = false;
+    if (op !== "reload") wv[op].mockResolvedValueOnce({ navigated: true });
+    const next = P.waitNextLoad("a", 1000).then((result) => { completed = result; return result; });
+    await P.control("a", op);
+    resolve({ webviews: [{ id: "wv1", loading: false }] });
+    await flush();
+    expect(P.pages.value.a?.loading).toBe(true);
+    expect(completed).toBe(false);
+    handler!({ type: "webview.event", id: "wv1", event: "loaded" });
+    expect(await next).toBe(true);
+  });
+
+  it.each(["back", "forward"] as const)("clears the spinner after a no-op %s without completing a load waiter", async (op) => {
+    let resolve!: (value: any) => void;
+    wv.list.mockImplementationOnce(() => new Promise((r) => { resolve = r; }) as never)
+      .mockResolvedValue({ webviews: [{ id: "wv1", loading: false }] } as never);
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(resolve).toBeTypeOf("function"));
+    const next = P.waitNextLoad("a", 100);
+    wv[op].mockResolvedValueOnce({ navigated: false });
+    await P.control("a", op);
+    resolve({ webviews: [{ id: "wv1", loading: false }] });
+    await flush();
+    expect(P.pages.value.a?.loading).toBe(false);
+    expect(await next).toBe(false);
+  });
+
+  it("notifies idle waiters but not next-load waiters after a confirmed no-op", async () => {
+    wv.list.mockResolvedValue({ webviews: [{ id: "wv1", loading: true }] } as never);
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1"));
+    const idle = P.waitLoaded("a", 100);
+    const next = P.waitNextLoad("a", 100);
+    wv.list.mockResolvedValue({ webviews: [{ id: "wv1", loading: false }] } as never);
+    wv.back.mockResolvedValueOnce({ navigated: false });
+    await P.control("a", "back");
+    expect(await idle).toBe(true);
+    expect(await next).toBe(false);
+  });
+
+  it("does not treat an ambiguous legacy response as a completed load", async () => {
+    let resolve!: (value: any) => void;
+    wv.list.mockImplementationOnce(() => new Promise((r) => { resolve = r; }) as never)
+      .mockResolvedValue({ webviews: [{ id: "wv1", loading: false }] } as never);
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(resolve).toBeTypeOf("function"));
+    await P.control("a", "back");
+    resolve({ webviews: [{ id: "wv1", loading: false }] });
+    await flush();
+    expect(P.pages.value.a?.loading).toBe(true);
+    handler!({ type: "webview.event", id: "wv1", event: "loading" });
+    handler!({ type: "webview.event", id: "wv1", event: "loaded" });
+    expect(P.pages.value.a?.loading).toBe(false);
+  });
+
+  it.each((["navigate", "back", "forward", "reload"] as const).flatMap((start) => (["back", "forward"] as const).map((op) => [start, op] as const)))("does not settle pending %s after no-op %s", async (start, op) => {
+    wv.list.mockResolvedValue({ webviews: [{ id: "wv1", loading: false }] } as never);
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(P.pages.value.a?.loading).toBe(false));
+    if (start === "back" || start === "forward") wv[start].mockResolvedValueOnce({ navigated: true });
+    if (start === "navigate") await P.navigate("a", "https://a.example/next");
+    else await P.control("a", start);
+    let done = false;
+    const idle = P.waitLoaded("a", 1000).then((result) => { done = true; return result; });
+    wv[op].mockResolvedValueOnce({ navigated: false });
+    await P.control("a", op);
+    await flush();
+    expect(done).toBe(false);
+    expect(P.pages.value.a?.loading).toBe(true);
+    handler!({ type: "webview.event", id: "wv1", event: "loading" });
+    handler!({ type: "webview.event", id: "wv1", event: "loaded" });
+    expect(await idle).toBe(true);
+  });
+
+  it.each(["back", "forward"] as const)("keeps an existing load after a no-op %s", async (op) => {
+    wv.list.mockResolvedValue({ webviews: [{ id: "wv1", loading: true }] } as never);
+    wv[op].mockResolvedValueOnce({ navigated: false });
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1"));
+    await P.control("a", op);
+    expect(P.pages.value.a?.loading).toBe(true);
+  });
+
+  it.each(["back", "forward"] as const)("ignores a no-op %s snapshot after a newer load", async (op) => {
+    let resolve!: (value: any) => void;
+    wv.list.mockResolvedValueOnce({ webviews: [{ id: "wv1", loading: true }] } as never)
+      .mockImplementationOnce(() => new Promise((r) => { resolve = r; }) as never);
+    wv[op].mockResolvedValueOnce({ navigated: false });
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1"));
+    const control = P.control("a", op);
+    await vi.waitFor(() => expect(resolve).toBeTypeOf("function"));
+    handler!({ type: "webview.event", id: "wv1", event: "loading" });
+    resolve({ webviews: [{ id: "wv1", loading: false }] });
+    await control;
+    expect(P.pages.value.a?.loading).toBe(true);
+  });
+
+  it("does not report a stopped load as a completed navigation", async () => {
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1"));
+    const next = P.waitNextLoad("a", 50);
+    await P.control("a", "stop");
+    expect(P.pages.value.a?.loading).toBe(false);
+    expect(await next).toBe(false);
+  });
+
+  it("reconciles a page that finished before create returned", async () => {
+    wv.list.mockResolvedValue({ webviews: [{ id: "wv1", loading: false }] } as never);
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(P.pages.value.a?.loading).toBe(false));
+  });
+
+  it("reconciles completion despite an unrelated progress event", async () => {
+    let resolve!: (value: any) => void;
+    wv.list.mockImplementation(() => new Promise((r) => { resolve = r; }) as never);
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(resolve).toBeTypeOf("function"));
+    handler!({ type: "webview.event", id: "wv1", event: "progress", progress: 0.5 });
+    resolve({ webviews: [{ id: "wv1", loading: false }] });
+    await flush();
+    expect(P.pages.value.a?.loading).toBe(false);
+  });
+
+  it("does not let an old stop completion cancel a newer load", async () => {
+    let resolve!: () => void;
+    wv.stop.mockImplementationOnce(() => new Promise((r) => { resolve = () => r({}); }));
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1"));
+    const stopping = P.control("a", "stop");
+    handler!({ type: "webview.event", id: "wv1", event: "loading" });
+    resolve();
+    await stopping;
+    expect(P.pages.value.a?.loading).toBe(true);
+  });
+
+  it("does not show loading when back has no history", async () => {
+    wv.list.mockResolvedValue({ webviews: [{ id: "wv1", loading: false }] } as never);
+    wv.back.mockResolvedValueOnce({ navigated: false });
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(handler).toBeTruthy());
+    handler!({ type: "webview.event", id: "wv1", event: "loaded" });
+    await P.control("a", "back");
+    expect(P.pages.value.a?.loading).toBe(false);
+  });
+  it("ignores an old snapshot after a newer load starts in a hidden private tab", async () => {
+    let resolve!: (value: any) => void;
+    wv.list.mockImplementation(() => new Promise((r) => { resolve = r; }) as never);
+    await open("a", "https://a.example/", { private: true });
+    await vi.waitFor(() => expect(resolve).toBeTypeOf("function"));
+    P.visible.value = false;
+    handler!({ type: "webview.event", id: "wv1", event: "loading" });
+    resolve({ webviews: [{ id: "wv1", loading: false }] });
+    await flush();
+    expect(P.pages.value.a?.loading).toBe(true);
+    handler!({ type: "webview.event", id: "wv1", event: "loaded" });
+    expect(P.pages.value.a?.loading).toBe(false);
+  });
   it("navigated updates the tab and records history; title patches it", async () => {
     await open("a", "https://a.example/");
     await vi.waitFor(() => expect(handler).toBeTruthy());

@@ -9,7 +9,7 @@ cd "$(dirname "$0")/.."
 bin=target/release/mini
 stamp=target/release/.mini-built-from
 # Rebuild when there is no binary yet, or when the code changed since it was built (an update arrived).
-current=$(git rev-parse HEAD 2>/dev/null || echo unknown)$(git status --porcelain --untracked-files=no 2>/dev/null | wc -l | tr -d ' ' || true)
+current=$(git rev-parse HEAD 2>/dev/null || echo unknown)-$( { git status --porcelain 2>/dev/null; git diff HEAD 2>/dev/null; } | shasum -a 256 | cut -c1-12 )
 if [ ! -x "$bin" ] || [ "$(cat "$stamp" 2>/dev/null)" != "$current" ]; then
   if [ -x "$bin" ]; then echo "==> Mini was updated: rebuilding (a minute or two)"; else echo "==> First run: building Mini (a few minutes)"; fi
   scripts/build.sh
@@ -20,7 +20,13 @@ data="$HOME/mini-demo-portal"
 mkdir -p "$data"
 accounts="$data/demo-accounts.txt"
 
-"$bin" portal --data "$data" --listen 127.0.0.1:7420 --seed-demo > "$data/portal.log" 2>&1 &
+# Listen on all interfaces so other devices on the local network can connect.
+# Set MINI_DEMO_LISTEN=127.0.0.1:7420 to keep it local-only.
+listen="${MINI_DEMO_LISTEN:-0.0.0.0:7420}"
+port="${listen##*:}"
+lan_ip=$(ipconfig getifaddr en0 2>/dev/null || hostname -I 2>/dev/null | awk '{print $1}' || true)
+
+"$bin" portal --data "$data" --listen "$listen" --seed-demo > "$data/portal.log" 2>&1 &
 portal_pid=$!
 trap 'kill "$portal_pid" 2>/dev/null || true' EXIT
 
@@ -35,9 +41,13 @@ if grep -q "acme.test" "$data/portal.log" && ! grep -q "unchanged" "$data/portal
   grep -E "acme\.test|demo accounts" "$data/portal.log" > "$accounts"
 fi
 echo
-echo "Demo portal: http://127.0.0.1:7420"
+echo "Demo portal: http://127.0.0.1:$port"
+if [ -n "${lan_ip:-}" ]; then echo "On your local network: http://$lan_ip:$port"; fi
 if [ -f "$accounts" ]; then cat "$accounts"; echo "(saved in $accounts)"; fi
 echo
-echo "In Mini: Settings > Accounts > Connect a portal > http://127.0.0.1:7420, then admin@acme.test and its password."
+echo "In Mini: Settings > Accounts > Connect a portal > http://${lan_ip:-127.0.0.1}:$port, then admin@acme.test and its password."
+if [[ " $* " == *" --dev "* ]]; then
+  echo "Browser UI (shared with desktop): http://127.0.0.1:7410/"
+fi
 echo "==> Opening Mini"
-"$bin"
+"$bin" "$@"

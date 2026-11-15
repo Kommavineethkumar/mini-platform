@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { App, CURRENT_ID, rewindItems } from "../src/App";
+import { App, CURRENT_ID, filesTitle, rewindItems } from "../src/App";
 
 const apiMocks = vi.hoisted(() => ({
   list: vi.fn(async () => ({ path: "", entries: [{ path: "README.md", name: "README.md", kind: "file", size: 11, mtime: 1, hidden: false, blocked: false }] })),
@@ -14,8 +14,8 @@ const apiMocks = vi.hoisted(() => ({
   createCheckpoint: vi.fn(async () => ({})),
 }));
 vi.mock("../src/api", () => ({ api: apiMocks, explain: (e: unknown) => String((e as Error).message) }));
-const sdkMocks = vi.hoisted(() => ({ send: vi.fn(async () => ({ ok: true, handler: "dev.mini.reader" } as { ok: boolean; handler: string | null; status?: string })), toast: vi.fn() }));
-vi.mock("@mini/sdk", () => ({ mini: { view: { params: {}, slot: "full-page" }, on: () => () => {}, handle: () => () => {}, ui: { setTitle: vi.fn(), toast: sdkMocks.toast }, intents: { send: sdkMocks.send } } }));
+const sdkMocks = vi.hoisted(() => ({ setTitle: vi.fn(), send: vi.fn(async () => ({ ok: true, handler: "dev.mini.reader" } as { ok: boolean; handler: string | null; status?: string })), toast: vi.fn() }));
+vi.mock("@mini/sdk", () => ({ mini: { view: { params: {}, slot: "full-page" }, on: () => () => {}, handle: () => () => {}, ui: { setTitle: sdkMocks.setTitle, toast: sdkMocks.toast }, intents: { send: sdkMocks.send } } }));
 const host = document.createElement("div");
 document.body.append(host);
 if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as any;
@@ -142,5 +142,38 @@ describe("Checkpoints rewind", () => {
     await act(async () => { button.click(); for (let i = 0; i < 6; i++) await Promise.resolve(); });
     expect((sdkMocks.send.mock.calls as unknown as { intent: string }[][]).map((c) => c[0]!.intent)).toEqual(["open.file", "open.pdf"]); // the older intent is the fallback
     expect(sdkMocks.toast).toHaveBeenCalledWith("Install Reader to read PDFs in Mini");
+  });
+});
+
+describe("Files chrome in and out of Mini's shell", () => {
+  const realParent = Object.getOwnPropertyDescriptor(window, "parent");
+  const hostInShell = (on: boolean) => Object.defineProperty(window, "parent", { configurable: true, get: () => (on ? ({} as Window) : window) });
+  afterEach(() => { if (realParent) Object.defineProperty(window, "parent", realParent); else hostInShell(false); });
+
+  it("titles the open file, with the app name and folder as the subtitle", () => {
+    expect(filesTitle("", null)).toEqual(["Workspace", "Files"]);
+    expect(filesTitle("docs/specs", null)).toEqual(["specs", "Files · docs/specs"]);
+    expect(filesTitle("docs", "docs/plan.md")).toEqual(["plan.md", "Files · docs"]);
+  });
+
+  it("standalone keeps the folder toolbar and breadcrumb rows", async () => {
+    hostInShell(false);
+    await mount();
+    expect(host.querySelector(".toolbar:not(.unified)")).toBeTruthy();
+    expect(host.querySelector(".location")).toBeTruthy();
+    expect(sdkMocks.setTitle).toHaveBeenLastCalledWith("README.md", "Files");
+  });
+
+  it("hosted merges navigation and actions into one slim bar", async () => {
+    hostInShell(true);
+    await mount();
+    expect(host.querySelectorAll("header").length).toBe(1);
+    const bar = host.querySelector(".toolbar.unified")!;
+    expect(bar).toBeTruthy();
+    expect(host.querySelector(".location")).toBeNull();
+    expect(bar.querySelector('nav[aria-label="Breadcrumbs"]')).toBeTruthy();
+    expect(bar.querySelector('[aria-label="Workspace folder"]')).toBeTruthy();
+    expect(bar.querySelector('[aria-label="Open checkpoints"]')).toBeTruthy();
+    expect(bar.textContent).toContain("1 items");
   });
 });

@@ -81,6 +81,17 @@ export function unifiedDiff(before: string, after: string, maxLines = 600): stri
 export const formatBytes = (bytes: number) => bytes < 1024 ? `${bytes} B` : bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 export const fileIcon = (entry: Pick<FileEntry, "kind" | "name">) => entry.kind === "dir" ? "folder" : imageExt.has(ext(entry.name)) ? "image" : "file";
 
+const toneCodeExt = new Set(["ts", "tsx", "js", "jsx", "mjs", "cjs", "rs", "py", "go", "rb", "java", "kt", "swift", "c", "h", "cpp", "cs", "sh", "css", "scss", "html", "vue", "svelte", "sql"]);
+const dataExt = new Set(["json", "jsonc", "csv", "tsv", "yaml", "yml", "toml", "xml", "ini", "env", "lock"]);
+const docExt = new Set(["md", "mdx", "txt", "rtf", "pdf", "doc", "docx", "org", "rst"]);
+/** The colour family a row's badge is tinted with: folders, code, data, documents, images, everything else. */
+export type FileTone = "folder" | "code" | "data" | "doc" | "image" | "file";
+export const fileTone = (entry: Pick<FileEntry, "kind" | "name">): FileTone => {
+  if (entry.kind === "dir") return "folder";
+  const e = ext(entry.name);
+  return imageExt.has(e) ? "image" : toneCodeExt.has(e) ? "code" : dataExt.has(e) ? "data" : docExt.has(e) ? "doc" : "file";
+};
+
 /** The outcome of `mini.intents.send` that matters here (the SDK's `IntentResult`, narrowed). */
 export interface SendResult { ok: boolean; status?: string }
 

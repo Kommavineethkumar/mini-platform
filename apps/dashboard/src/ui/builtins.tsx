@@ -47,26 +47,34 @@ function Greeting({ inst, preview }: { inst: Instance; preview?: boolean }) {
   return (
     <div class="greet">
       <div class="g-top">
-        <span class="g-orb" aria-hidden="true"><Icon name="agent" size={15} stroke={1.6} /></span>
-        <div>
-          <h2 class="g-hello">Good {c.part}{name ? `, ${name}` : ""}</h2>
-          <div class="g-date num">{c.date} · {c.time}</div>
-        </div>
+        <h2 class="g-hello">Good {c.part}{name ? `, ${name}` : ""}</h2>
+        <span class="g-date num">{c.date} · {c.time}</span>
       </div>
       <form class="composer" onSubmit={(e) => { e.preventDefault(); void send(text); }}>
         <input class="c-in" value={text} placeholder="Ask the agent anything…" aria-label="Ask the agent anything" onInput={(e) => setText((e.target as HTMLInputElement).value)} maxLength={4000} />
-        <button type="submit" class="c-send" aria-label="Send to the agent" disabled={!text.trim()}><Icon name="send" size={15} stroke={1.6} /></button>
+        <div class="c-bar">
+          <div class="chips" role="group" aria-label="Suggestions">
+            {SUGGESTIONS.map((s) => <button key={s} type="button" class="btn-chip" onClick={() => void send(s)}>{s}</button>)}
+          </div>
+          <span class="g-status" role="status" aria-live="polite">{status}</span>
+          <span class="c-spacer" />
+          <button type="submit" class="c-send" aria-label="Send to the agent" disabled={!text.trim()}><Icon name="up" size={14} stroke={1.8} /></button>
+        </div>
       </form>
-      <div class="chips" role="group" aria-label="Suggestions">
-        {SUGGESTIONS.map((s) => <button type="button" class="chip btn-chip" onClick={() => void send(s)}>{s}</button>)}
-        <span class="g-status" role="status" aria-live="polite">{status}</span>
-      </div>
     </div>
   );
 }
 
 interface InboxRun { id: string; conversationId: string; title: string; status: string; startedAt: number }
 interface InboxData { runs?: InboxRun[]; conversations?: { id: string; title: string; bot?: boolean }[] }
+const validRuns = (data: InboxData | undefined) => (data?.runs ?? []).filter((r) => r && typeof r.id === "string" && typeof r.conversationId === "string");
+
+/** How many things a built-in widget has waiting (shown as the count pill in its header), or undefined when it has no count. */
+export function waitingCount(id: string, data: unknown): number | undefined {
+  if (id !== "needs-you" || !data || typeof data !== "object") return undefined;
+  const d = data as RequestsResult & InboxData;
+  return (d.ok && Array.isArray(d.requests) ? d.requests.length : 0) + validRuns(d).length;
+}
 
 function NeedsYou({ state, preview }: { state: WState; preview?: boolean }) {
   const store = useStore();
@@ -74,7 +82,7 @@ function NeedsYou({ state, preview }: { state: WState; preview?: boolean }) {
   const inline = store.inline.value;
   const [selected, setSelected] = useState(0);
   const requests = data?.ok ? data.requests : [];
-  const runs = (data?.runs ?? []).filter((r) => r && typeof r.id === "string" && typeof r.conversationId === "string");
+  const runs = validRuns(data);
   const count = requests.length + runs.length;
   const openRequests = (id?: string, decision?: string) => { store.open({ app: "core", view: "requests", params: id ? { request: id, decision } : undefined }); if (id) store.say("Opening Requests so you can confirm."); };
   const openRun = (r: InboxRun) => store.open({ app: "dev.mini.agent", view: "run", params: { runId: r.id } });
@@ -99,12 +107,12 @@ function NeedsYou({ state, preview }: { state: WState; preview?: boolean }) {
     {!count && data.ok && <div class="empty"><span class="e-ic ok"><Icon name="check" size={16} /></span><div class="e-tx">All clear. Nothing is waiting for you.</div></div>}
     {count > 0 && <ul class="list ny" role="list">
       {requests.map((r, i) => <li class={`li ny-i${selected === i ? " inbox-selected" : ""}`} key={r.id} onClick={() => setSelected(i)}>
-        <span class="li-dot" style={{ background: r.risk === "high" ? "var(--danger)" : r.risk === "medium" ? "var(--warn-ink)" : "var(--accent)" }} aria-hidden="true" />
+        <span class="li-dot" style={{ background: r.risk === "high" ? "var(--danger)" : "var(--agent)" }} aria-hidden="true" />
         <span class="li-tx"><span class="li-t wrap">{r.summary}</span><span class="li-s">{[r.actorName, r.kind.replace("_", " "), ago(r.createdAt)].filter(Boolean).join(" · ")}</span></span>
         {r.risk !== "low" && <Pill kind={r.risk === "high" ? "danger" : "warn"}>{r.risk} risk</Pill>}
         <span class="ny-btns">{inline.on ? <><Button size="sm" kind="danger" label={`Deny: ${r.summary}`} onClick={() => openRequests(r.id, "deny")}>Deny</Button><Button size="sm" kind="primary" label={`Approve: ${r.summary}`} onClick={() => openRequests(r.id, "approve")}>Approve</Button></> : <Button size="sm" label={`Review: ${r.summary}`} onClick={() => openRequests(r.id)}>Review</Button>}</span>
       </li>)}
-      {runs.map((r, i) => { const conversation = data.conversations?.find((c) => c.id === r.conversationId); return <li class={`li ny-i${selected === requests.length + i ? " inbox-selected" : ""}`} key={r.id} onClick={() => setSelected(requests.length + i)}><button type="button" class="li-main" aria-label={`Open run: ${r.title}`} onClick={() => openRun(r)}><span class="li-tx"><span class="li-t">{r.title || "Agent run"}</span><span class="li-s">{conversation?.bot ? "Bot" : "Agent"}{conversation?.title ? ` · ${conversation.title}` : ""} · {r.status}{r.startedAt ? ` · ${ago(r.startedAt)}` : ""}</span></span></button></li>; })}
+      {runs.map((r, i) => { const conversation = data.conversations?.find((c) => c.id === r.conversationId); return <li class={`li ny-i${selected === requests.length + i ? " inbox-selected" : ""}`} key={r.id} onClick={() => setSelected(requests.length + i)}><button type="button" class="li-main" aria-label={`Open run: ${r.title}`} onClick={() => openRun(r)}><span class="li-dot" style={{ background: r.status === "running" ? "var(--agent)" : "var(--ok)" }} aria-hidden="true" /><span class="li-tx"><span class="li-t">{r.title || "Agent run"}</span><span class="li-s">{conversation?.bot ? "Bot" : "Agent"}{conversation?.title ? ` · ${conversation.title}` : ""} · {r.status}{r.startedAt ? ` · ${ago(r.startedAt)}` : ""}</span></span></button></li>; })}
     </ul>}
     {count > 0 && <p class="muted org-note">j/k or ↑/↓ select · a allow · d deny · Enter/o open</p>}
     {!inline.on && requests.length > 0 && <p class="muted org-note ny-note" role="note">{inline.lockedByOrg ? "Your organization asks you to decide requests in Requests, where you see the whole request." : "You chose to decide requests in Requests."}</p>}
@@ -125,7 +133,7 @@ function Activity({ state }: { state: WState }) {
         {rows.map((r) => (
           <li class="li" key={r.id}>
             <button type="button" class="li-main" onClick={() => store.open({ app: "core", view: "activity" })} title="Open Activity">
-              <span class="li-ic" style={{ color: r.result === "denied" || r.result === "error" ? "var(--danger)" : r.result === "pending" ? "var(--warn-ink)" : r.actorKind === "agent" ? "var(--agent)" : undefined }}><Icon name={ACTOR_ICON[r.actorKind] ?? "box"} size={15} /></span>
+              <span class="li-ic" style={{ color: r.result === "denied" || r.result === "error" ? "var(--danger)" : undefined }}><Icon name={ACTOR_ICON[r.actorKind] ?? "box"} size={14} /></span>
               <span class="li-tx"><span class="li-t">{activityTitle(r)}</span><span class="li-s">{r.actorKind === "agent" ? "Agent" : r.actorKind === "user" ? "You" : r.appId?.replace(/^dev\.mini\./, "") ?? r.actorKind}{r.result !== "ok" ? ` · ${r.result}` : ""}</span></span>
               <span class="li-time num">{ago(r.at)}</span>
             </button>

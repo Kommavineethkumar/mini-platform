@@ -1,7 +1,7 @@
 // Shortcuts read the way each platform writes them (⌘K on Apple devices, Ctrl+K elsewhere) and the platform is detected
 // from what the browser reports, iPadOS pretending to be a Mac included.
 import { afterEach, describe, expect, it } from "vitest";
-import { applyPlatform, formatShortcut, isApplePlatform, modKey, modPressed, platformKind, shortcutTitle } from "./platform";
+import { applyPlatform, formatShortcut, inShell, isApplePlatform, modKey, modPressed, platformKind, shortcutTitle } from "./platform";
 
 const g = globalThis as any;
 afterEach(() => { delete g.__stubDoc; });
@@ -66,5 +66,13 @@ describe("applyPlatform", () => {
     expect(["fine", "coarse"]).toContain(attrs.get("data-pointer"));
     expect(() => applyPlatform({ documentElement: {} } as never)).not.toThrow();
     expect(() => applyPlatform(undefined)).not.toThrow();
+  });
+
+  it("detects whether a view runs inside Mini's shell iframe", () => {
+    const selfWin: any = {};
+    selfWin.parent = selfWin;
+    expect(inShell(selfWin)).toBe(false);
+    expect(inShell({ parent: {} } as never)).toBe(true);
+    expect(inShell(undefined)).toBe(false);
   });
 });

@@ -14,15 +14,15 @@ export function Compact({ live, openDiagnostics }: { live: Live; openDiagnostics
   return (
     <main class="sm compact" aria-label="Mini's resource use">
       <div class="c-row">
-        <div><div class="cap">Processor</div><div class="c-v num">{pct(s.totals.cpu)}</div></div>
+        <div><div class="c-l">Processor</div><div class="c-v num">{pct(s.totals.cpu)}</div></div>
         <Spark values={tail.map((p) => p.cpu)} max={Math.max(10, peak((p) => p.cpu) * 1.1)} width={96} height={28} />
       </div>
       <div class="c-row">
-        <div><div class="cap">Memory</div><div class="c-v num">{bytes(s.totals.rssBytes)}</div></div>
+        <div><div class="c-l">Memory</div><div class="c-v num">{bytes(s.totals.rssBytes)}</div></div>
         <Spark values={tail.map((p) => p.rss)} max={Math.max(1, peak((p) => p.rss) * 1.15)} width={96} height={28} />
       </div>
       <div class="c-row">
-        <div><div class="cap">Disk</div><div class="c-v num">{s.disk.scannedAt ? bytes(s.disk.totalBytes) : "Measuring"}</div></div>
+        <div><div class="c-l">Disk</div><div class="c-v num">{s.disk.scannedAt ? bytes(s.disk.totalBytes) : "Measuring"}</div></div>
         <button type="button" class="btn sm ghost" onClick={openDiagnostics}>Details</button>
       </div>
       {live.error && <p class="t-meta banner" role="alert">{live.error}</p>}

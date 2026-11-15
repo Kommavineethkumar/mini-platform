@@ -1,5 +1,5 @@
 // The shell store: Preact signals + actions. Pure logic lives in layout.ts / island.ts / rank.ts / schema.ts.
-import { batch, computed, effect, signal } from "@preact/signals";
+import { batch, computed, effect, signal, type ReadonlySignal } from "@preact/signals";
 import type { ApprovalRequest, Context, ContextsTree, InstalledApp, MiniEvent, Slot } from "@mini/types";
 import { getMotion, onMotion, setMotion, type MotionPref } from "@mini/kit";
 import { api, bootstrap, explain, hostUrl, shellToken, type SessionInfo } from "../api/client";
@@ -8,11 +8,16 @@ import { createEventClient, eventsUrl } from "./events";
 import { recordOpen } from "./usage";
 import { applyIsland, pickIsland, pruneIsland, requestEntry, sortEntries, sweepIsland, type IslandEntry, type IslandMap } from "./island";
 import {
-  CORE, closeView as lClose, columns, dockOf, emptyLayout, findItem, fromLayout, maxPanesFor, moveView, openView as lOpen, prune, setMode as lSetMode, sidePanelOf, toLayout,
+  CORE, absorb, closeView as lClose, columns, dockOf, emptyLayout, findItem, fromLayout, maxPanesFor, moveView, newId, openView as lOpen, prune, release, setMode as lSetMode, sidePanelOf, toLayout,
+  applyPreset, insertView, setDockSpan, swapColumns, type Preset,
   type MoveTarget, type Mode, type ShellLayout, type ViewItem,
 } from "./layout";
 import { pageIcon, pageTitle } from "./pages";
-import { desktopWindowId, isDesktop, openNativeWindow, paramsFit, popUrl, shouldAnswerUi, windowsSupported } from "./popWindows";
+import { closeThisWindow, desktopRuntimeId, desktopWindowId, isDesktop, isPrimary, openNativeWindow, paramsFit, parseWindowMode, popFrameId, popUrl, runtimeUrl, shouldAnswerUi, showMainWindow, windowsMeta, windowsSupported, type WindowMode } from "./popWindows";
+import { MAX_TRANSFER_VIEWS, absorbHandoff, createRuntime, newRuntimeId, releaseHandoff, toTransfer, transferFits, type AbsorbEdge, type RuntimeSession } from "./runtime";
+import { dropRuntimeLayout, loadRuntimeLayout, saveRuntimeLayout, sweepRuntimes } from "./runtimeStore";
+import { runtimeBus, selfWindowId, type AbsorbMsg, type RuntimePeer, type SendResult } from "./runtimeBus";
+import { magneticAttach, setPeerTitles } from "./magnet";
 import { viewParamsCommand } from "./viewParams";
 import { createMotionSync } from "./motion";
 import { CLAIM_GRACE_MS, ReviewTracker, type PendingReview } from "./installReviews";
@@ -20,6 +25,7 @@ import { startTarget } from "./startPage";
 import { sidebarTintFromSettings, type SidebarTint } from "./sidebarTint";
 import { layoutMode } from "./layoutModeModel";
 import { resolveContext, sameContext } from "./contextSwitch";
+import { hydrateSidebarPrefs } from "./sidebar";
 import { parseOpenContext } from "./bridgeMsg";
 
 // ------------------------------------------------------------------ small persistence helpers
@@ -71,12 +77,14 @@ export const route = signal("");
 export const hiddenFrames = signal<{ id: string; appId: string; viewId: string }[]>([]);
 export const recents = signal<{ appId: string; viewId: string; params?: unknown }[]>([]);
 export const onboarded = signal<boolean>(ls.get("mini.onboarded", false));
-export const popMode = (() => {
-  const p = new URLSearchParams(location.search).get("pop");
-  if (!p) return null;
-  const [appId, viewId] = p.split("/").map(decodeURIComponent);
-  return appId && viewId ? { appId, viewId } : null;
-})();
+/** Which shell this is (magnetic-layout-and-runtimes.md § 2.2): the main window, or a runtime window (`?pop=`, `?runtime=`). */
+export const windowMode: WindowMode = parseWindowMode(location.search);
+/** A runtime window: its own panes, no sidebar, its layout kept on this device. */
+export const isRuntimeWindow = windowMode.kind === "runtime";
+/** The view a runtime window was opened with. Kept for callers that still ask "is this a pop-out". */
+export const popMode = windowMode.kind === "runtime" ? (windowMode.seed ?? null) : null;
+/** This window's runtime: the views here share it (workspace, handoff). A torn-off view starts a new one. */
+export const runtime = signal<RuntimeSession>(createRuntime(selfWindowId(), "", { id: desktopRuntimeId() ?? (windowMode.kind === "runtime" ? windowMode.runtimeId : undefined) }));
 
 // ------------------------------------------------------------------ UI signals
 export const paletteOpen = signal(false);
@@ -229,11 +237,39 @@ export const activeLabel = computed(() => {
 
 export const focused = computed<ViewItem | null>(() => findItem(layout.value, focusedId.value) ?? columns(layout.value)[0] ?? null);
 
+/** At or under this window width the top band has no room for a title (styles.css hides `.tb-title` at the same width). */
+export const BAND_TITLE_HIDDEN_AT = 1000;
+/**
+ * Whether the stage is the plain full shell (not the launcher strip, not a skin). The stage mode reads the store, so the
+ * store cannot import it: state/stageMode.ts registers its computed here (`registerSoloStage`). Until it does, the stage
+ * counts as the full shell.
+ */
+const soloStage = signal<ReadonlySignal<boolean> | null>(null);
+export function registerSoloStage(fullShell: ReadonlySignal<boolean>) { soloStage.value = fullShell; }
+/**
+ * The zero-redundancy frame: the one view on screen when it is alone (one column shown, no dock), in a window wide
+ * enough for the band to name it. The top band then carries its name and controls and its pane draws no header. Null
+ * whenever two views share the stage, in a runtime window, or in a single-surface layout mode.
+ */
+export const soloPane = computed<ViewItem | null>(() => {
+  const l = layout.value;
+  if (isRuntimeWindow || layoutMode.value !== "shell" || winW.value <= BAND_TITLE_HIDDEN_AT) return null;
+  if (Math.min(l.mode, maxPanes.value) !== 1 || dockOf(l)) return null;
+  if (soloStage.value && !soloStage.value.value) return null;
+  return columns(l)[0] ?? null;
+});
+
 /** Slots a view may be shown in (its manifest's declaration; core pages: pane, dock, full-page). */
 export function slotsOf(item: ViewItem): Slot[] {
   if (item.appId === CORE) return ["pane", "dock", "full-page"];
   const v = appById.value.get(item.appId)?.manifest.views.find((x) => x.id === item.viewId);
-  return v?.slots ?? ["pane"];
+  const slots = withPane(v?.slots ?? ["pane"]);
+  // A runtime window has no sidebar panel slot, so nothing is offered for it.
+  return isRuntimeWindow ? slots.filter((x) => x !== "sidebar-panel") : slots;
+}
+/** A view that can fill the page can also be a column: every full-page view takes part in 2- and 3-column splits. */
+export function withPane(slots: readonly Slot[]): Slot[] {
+  return slots.includes("full-page") && !slots.includes("pane") ? [...slots, "pane"] : [...slots];
 }
 
 export function itemTitle(item: ViewItem): { app: string; title: string; icon: string } {
@@ -270,16 +306,18 @@ export const dismissToast = (id: number) => { toasts.value = toasts.value.filter
 // ------------------------------------------------------------------ layout actions
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 let saveWs = "";
+let windowClosing = false;
 function scheduleSave() {
-  if (popMode) return; // a pop-out shows one view and has no layout of its own: the main window's layout is never overwritten
   saveWs = activeWorkspaceId.value;
   clearTimeout(saveTimer);
   saveTimer = setTimeout(flushSave, 600);
 }
 export function flushSave() {
-  if (popMode || !saveTimer) return;
+  if (!saveTimer) return;
   clearTimeout(saveTimer);
   saveTimer = undefined;
+  // A runtime window keeps its layout on this device (state/runtimeStore.ts): the main window's is never overwritten.
+  if (isRuntimeWindow) { if (!windowClosing) saveRuntimeLayout(runtime.peek().id, layout.value); return; }
   if (!saveWs || saveWs !== activeWorkspaceId.value) return;
   api.saveLayout(saveWs, toLayout(layout.value)).catch((e) => console.warn("[mini] could not save layout", e));
 }
@@ -316,6 +354,8 @@ const SLOT_PREF: Slot[] = ["pane", "dock", "sidebar-panel", "full-page", "window
 
 export interface OpenRequest {
   appId: string; viewId?: string; slot?: Slot; params?: unknown; placement?: "replace" | "beside"; newInstance?: boolean;
+  /** Preferred column index (`0..2`) when opening into an empty slot of a split. */
+  column?: number;
   /** Open in this workspace (CONTRACT § 5 `openView`): the shell switches to it first when it is not the active one. */
   context?: Context;
 }
@@ -346,10 +386,12 @@ async function openInContext(req: OpenRequest & { context: Context }): Promise<s
 
 /** Open a view of an installed app or a core page (appId "core"). Returns the item id, or null. */
 export function openView(req: OpenRequest): string | null {
-  // A pop-out has no layout: whatever it opens is opened by the main window (the host sends it `view.open`).
-  if (popMode) { forwardOpen(req); return null; }
   if (req.context) {
-    if (!sameContext(resolveContext(contexts.value, req.context), contexts.value?.active)) { void openInContext({ ...req, context: req.context }); return null; }
+    if (!sameContext(resolveContext(contexts.value, req.context), contexts.value?.active)) {
+      // Another workspace is the main window's to open (it switches there); a runtime window asks the host.
+      if (isRuntimeWindow) forwardOpen(req); else void openInContext({ ...req, context: req.context });
+      return null;
+    }
     req = { ...req, context: undefined };
   }
   let viewId = req.viewId;
@@ -361,7 +403,14 @@ export function openView(req: OpenRequest): string | null {
     if (!view) { toast(`${app.manifest.name} has nothing to show.`, { icon: "warn" }); return null; }
     viewId = view.id;
     // `window` (a pop-out) is always allowed when the view exists (CONTRACT § 2 slots).
-    if (slot !== "window" && (!slot || !view.slots.includes(slot))) slot = view.default && view.slots.includes(view.default) ? view.default : (SLOT_PREF.find((s) => view.slots.includes(s)) ?? "pane");
+    const effectiveSlots = withPane(view.slots ?? ["pane"]);
+    if (slot !== "window" && (!slot || !effectiveSlots.includes(slot))) {
+      const def = view.default && effectiveSlots.includes(view.default) ? view.default : (SLOT_PREF.find((s) => effectiveSlots.includes(s)) ?? "pane");
+      // A view whose default is the full page must not collapse a split the person chose: with no slot asked for,
+      // it fills a column when the window is split, when it opens beside, or when a runtime window already holds panes.
+      const inSplit = layout.value.mode > 1 || req.placement === "beside" || (isRuntimeWindow && columns(layout.value).length > 0);
+      slot = !req.slot && def === "full-page" && inSplit ? "pane" : def;
+    }
   } else {
     viewId = viewId ?? "settings";
     slot = slot ?? "pane";
@@ -374,9 +423,10 @@ export function openView(req: OpenRequest): string | null {
     }
   }
   if (slot === "window") { popOut({ appId: req.appId, viewId: viewId!, params: req.params }, { keep: true }); return null; }
+  if (isRuntimeWindow && slot === "sidebar-panel") slot = "pane";
   // A parked (hidden, still running) frame of the same view takes the open instead of a new iframe (state/frames.ts).
   const reuse = req.appId !== CORE && !req.newInstance ? hooks.reuseFrame(req.appId, viewId!) : undefined;
-  const r = lOpen(layout.value, { appId: req.appId, viewId: viewId!, slot, params: req.params, newInstance: req.newInstance, id: reuse }, { focusedId: focusedId.value, placement: req.placement });
+  const r = lOpen(layout.value, { appId: req.appId, viewId: viewId!, slot, params: req.params, newInstance: req.newInstance, id: reuse ?? (isRuntimeWindow ? runtimeItemId() : undefined) }, { focusedId: focusedId.value, placement: req.placement, column: req.column });
   if (!r.id) return null;
   // Opening a view that is already open re-focuses it; its running iframe read `init.view.params` once, so hand it the new ones.
   const reopened = req.appId !== CORE && req.params !== undefined && !req.newInstance && (r.id === reuse || layout.value.items.some((i) => i.id === r.id));
@@ -405,6 +455,8 @@ export function navigate(r: string) { const [p = "", ...rest] = r.split("/"); op
 
 export function closeView(id: string) {
   const r = lClose(layout.value, id);
+  // The last view of a runtime window takes the window with it.
+  if (isRuntimeWindow && r.closed.length && !r.layout.items.length) { closeRuntimeWindow(); return; }
   hooks.framesClosed(r.closed);
   commit(r.layout, r.closed);
 }
@@ -433,6 +485,34 @@ export function setMode(mode: Mode) {
 }
 export function moveItem(id: string, to: MoveTarget) { commit(moveView(layout.value, id, to)); }
 export function setLayout(next: ShellLayout) { commit(next); }
+/**
+ * Replace the whole arrangement in one step (a saved layout, an arrangement preset): the views it drops are closed like
+ * any closed view (recents, frame keep-alive), and `focus` takes the focus.
+ */
+export function replaceLayout(next: ShellLayout, closed: readonly ViewItem[] = [], focus?: string | null) {
+  if (closed.length) hooks.framesClosed([...closed]);
+  commit(next, [...closed], focus);
+}
+/** A new view id for this window (a runtime window's ids name the window). */
+export function newItemId(): string { return isRuntimeWindow ? runtimeItemId() : newId(); }
+/** Reorder: put a view at column `index`, shifting the others (magnetic-layout-and-runtimes.md § 3.2). */
+export function insertItem(id: string, index: number) { commit(insertView(layout.value, id, index, maxPanes.value), [], id); }
+export function swapItems(i: number, j: number) { commit(swapColumns(layout.value, i, j)); }
+/** A layout preset (§ 3.3). `focus` closes the other columns; they reach recents like any closed view. */
+export function presetLayout(p: Preset) {
+  const r = applyPreset(layout.value, p, focusedId.value);
+  if (r.layout === layout.value) return;
+  if (r.closed.length) hooks.framesClosed(r.closed);
+  commit(r.layout, r.closed, r.id);
+}
+export function dockSpan(span: "first" | "all") { commit(setDockSpan(layout.value, span)); }
+/** How many times a grip came to rest on a detent (the layout lab's step 3 watches this). */
+export const detentCaught = signal(0);
+/** How many merges this window took, and the views of the last one (they animate in from that edge). */
+export const absorbCount = signal(0);
+export const lastAbsorbed = signal<{ ids: string[]; from: "left" | "right" | "dock" } | null>(null);
+/** The other windows that hold views (filled once this window joined the bus; empty before). */
+export const peerWindows = signal<RuntimePeer[]>([]);
 export function openBeside(id: string) {
   const it = findItem(layout.value, id);
   if (it) openView({ appId: it.appId, viewId: it.viewId, placement: "beside", newInstance: true, params: it.params });
@@ -464,30 +544,154 @@ function itemToMove(v: { appId: string; viewId: string; params?: unknown }): Vie
   return f && same(f) ? f : layout.value.items.find(same);
 }
 
+/** The id of a new item in a runtime window: `pop_<windowId>.<itemId>` on the desktop, so native pages find the window. */
+function runtimeItemId(): string { return popFrameId("", "", desktopWindowId(), newId()); }
+
+/** Close this runtime window and forget its stored layout. */
+export function closeRuntimeWindow() {
+  if (!isRuntimeWindow) return;
+  windowClosing = true;
+  clearTimeout(saveTimer); saveTimer = undefined;
+  dropRuntimeLayout(runtime.peek().id);
+  closeThisWindow();
+}
+
+/** Views left for another window: not closed (no recents), their frames end here, their handoff goes with them. */
+function letGo(items: readonly ViewItem[]) {
+  const still = items.filter((i) => findItem(layout.value, i.id));
+  if (!still.length) return;
+  hooks.framesClosed(still);
+  batch(() => {
+    const t = { ...titles.value };
+    for (const i of still) delete t[i.id];
+    titles.value = t;
+    runtime.value = releaseHandoff(runtime.value, still);
+    commit(release(layout.value, still.map((i) => i.id)));
+  });
+}
+
 /**
- * Open a view in its own window (desktop: a real native window; `mini serve`: a browser popup). Unless `keep`, this
- * is a *move*: the pane that showed the view closes once the window is up, so the view lives in one place. The view
- * starts again in the new window (its iframe reloads; what it saved in the host is there), and "Move back to main
- * window" in the pop-out's menu does the same in reverse. Failures are shown in plain words.
+ * Take views another window sent (magnetic-layout-and-runtimes.md § 2.5). Returns the indexes accepted: free columns
+ * are filled, then an empty dock; the rest is refused and stays where it was. Nothing here is ever closed for them.
+ */
+export function absorbViews(m: AbsorbMsg): number[] {
+  if (boot.value.state !== "ready") return [];
+  const ok = m.views.map((v, k) => ({ v, k })).filter(({ v }) => v.appId === CORE || (appById.value.get(v.appId)?.enabled ?? false));
+  if (!ok.length) return [];
+  const r = absorb(layout.value, ok.map((x) => x.v), m.edge, maxPanes.value, isRuntimeWindow ? runtimeItemId : newId);
+  if (!r.accepted.length) return [];
+  batch(() => {
+    // The title a view had over there shows until its frame says its own.
+    const t = { ...titles.value };
+    r.accepted.forEach((a, n) => { const h = ok[a]!.v.handoff, id = r.ids[n]!; if (h?.title && !t[id]) t[id] = { title: h.title, ...(h.subtitle ? { subtitle: h.subtitle } : {}) }; });
+    titles.value = t;
+    runtime.value = absorbHandoff(runtime.value, r.accepted.map((a) => ok[a]!.v));
+    commit(r.layout, [], r.ids[r.ids.length - 1]);
+    const first = findItem(r.layout, r.ids[0] ?? "");
+    lastAbsorbed.value = { ids: r.ids, from: first?.slot === "dock" ? "dock" : m.edge === "left" ? "left" : "right" };
+    absorbCount.value++;
+  });
+  return r.accepted.map((a) => ok[a]!.k);
+}
+
+/**
+ * Send views to another window and remove the ones it took. A view is never in zero windows: it leaves here only
+ * after the other window said it has it. `closeSource` (a merge) closes this runtime window once nothing is left.
+ */
+export async function sendViews(ids: readonly string[], to: string, edge: AbsorbEdge = "auto", o: { closeSource?: boolean; quiet?: boolean } = {}): Promise<SendResult> {
+  const items = ids.map((id) => findItem(layout.value, id)).filter((i): i is ViewItem => !!i).slice(0, MAX_TRANSFER_VIEWS);
+  if (!items.length) return { accepted: [] };
+  const views = items.map((i) => toTransfer(i, titles.value[i.id]));
+  if (views.some((v) => !transferFits(v))) {
+    const reason = "This view has too much open in it to move to another window.";
+    if (!o.quiet) toast(reason, { icon: "warn" });
+    return { accepted: [], reason };
+  }
+  const whole = isRuntimeWindow && o.closeSource === true && items.length === layout.value.items.length;
+  const r = await runtimeBus().send({ to, edge, views, closeSource: whole });
+  const moved = r.accepted.map((k) => items[k]).filter((i): i is ViewItem => !!i);
+  letGo(moved);
+  if (!o.quiet) {
+    if (!moved.length) toast(r.reason ?? "The other window has no room. Nothing was moved.", { icon: "warn" });
+    else if (moved.length < items.length) toast("The other window is full. The rest stayed here.", { icon: "warn" });
+  }
+  // The desktop closes a merged window itself; a browser popup closes itself.
+  if (whole && moved.length === items.length && !layout.value.items.length) { if (isDesktop()) { windowClosing = true; dropRuntimeLayout(runtime.peek().id); } else closeRuntimeWindow(); }
+  return r;
+}
+
+/** Merge everything this window shows into another window. */
+export function mergeAllInto(to: string, edge: AbsorbEdge = "auto") {
+  return sendViews(layout.value.items.filter((i) => i.slot !== "sidebar-panel").map((i) => i.id), to, edge, { closeSource: true });
+}
+/** Ask another window to send everything it shows here. */
+export function attachHere(windowId: string, edge: AbsorbEdge = "auto") { runtimeBus().pull(windowId, edge); }
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+/** The rest of a torn-off group follows once the new window's shell is up. */
+async function sendWhenReady(items: readonly ViewItem[], to: string) {
+  for (let k = 0; k < 3; k++) {
+    const left = items.filter((i) => findItem(layout.value, i.id));
+    if (!left.length) return;
+    await sleep(700);
+    await sendViews(left.map((i) => i.id), to, "right", { quiet: true });
+  }
+  if (items.some((i) => findItem(layout.value, i.id))) toast("Some views stayed here: the new window did not take them.", { icon: "warn" });
+}
+
+/**
+ * Tear views off into a new window with a new runtime (desktop: a native window; `mini serve`: a browser popup).
+ * A move: the views leave this window once the new one is up, and start again there (what an app saved in the host
+ * is still there). False when it could not start; failures are said in plain words.
+ */
+export function tearOff(ids: readonly string[]): boolean {
+  const items = ids.map((id) => findItem(layout.value, id)).filter((i): i is ViewItem => !!i).slice(0, MAX_TRANSFER_VIEWS);
+  const first = items[0];
+  if (!first) return false;
+  if (isRuntimeWindow && items.length >= layout.value.items.length) { toast("This view is already in its own window."); return false; }
+  if (items.some((i) => !paramsFit(i.params))) { toast("This view has too much open in it to move into a new window.", { icon: "warn" }); return false; }
+  const rest = items.slice(1);
+  if (isDesktop()) {
+    if (!windowsSupported()) { toast("This version of the Mini window cannot open extra windows. Update Mini and try again.", { icon: "warn" }); return false; }
+    void openNativeWindow({ appId: first.appId, viewId: first.viewId, params: first.params, title: popTitle(first.appId, first.viewId) }).then((r) => {
+      if (!r.ok) { toast(r.error, { icon: "warn" }); return; }
+      letGo([first]);
+      if (rest.length) void sendWhenReady(rest, r.windowId);
+    });
+    return true;
+  }
+  let url = popUrl(location.origin, first), name = `mini-${first.appId}-${first.viewId}`;
+  if (rest.length) {
+    // A group: the new window reads its layout from this device's storage (`/?runtime=<id>`).
+    const id = newRuntimeId();
+    const cols = items.filter((i) => i.slot !== "dock").map((i) => ({ ...i, slot: "pane" as const, size: undefined }));
+    saveRuntimeLayout(id, { mode: Math.max(1, Math.min(3, cols.length)) as Mode, items: [...cols.slice(0, 3), ...items.filter((i) => i.slot === "dock").slice(0, 1)] });
+    url = runtimeUrl(location.origin, id); name = `mini-${id}`;
+  }
+  const w = window.open(url, name, "popup,width=980,height=700");
+  if (!w) { toast("Your browser blocked the new window. Allow pop-ups for this page, then try again.", { icon: "warn" }); return false; }
+  letGo(items);
+  return true;
+}
+
+/**
+ * Open a view in its own window. Unless `keep`, this is a *move* (`tearOff`): the pane that showed the view leaves
+ * once the window is up, so the view lives in one place. With `keep` (an app asked for slot `window`) nothing moves.
  */
 export function popOut(v: { appId: string; viewId: string; params?: unknown }, o: { keep?: boolean } = {}) {
   const from = o.keep ? undefined : itemToMove(v);
-  const moved = () => { if (from && findItem(layout.value, from.id)) closeView(from.id); };
+  if (from) { tearOff([from.id]); return; }
   if (!paramsFit(v.params)) { toast("This view has too much open in it to move into a new window.", { icon: "warn" }); return; }
   if (isDesktop()) {
     if (!windowsSupported()) { toast("This version of the Mini window cannot open extra windows. Update Mini and try again.", { icon: "warn" }); return; }
-    void openNativeWindow({ appId: v.appId, viewId: v.viewId, params: v.params, title: popTitle(v.appId, v.viewId) }).then((r) => {
-      if (r.ok) moved();
-      else toast(r.error, { icon: "warn" });
-    });
+    void openNativeWindow({ appId: v.appId, viewId: v.viewId, params: v.params, title: popTitle(v.appId, v.viewId) }).then((r) => { if (!r.ok) toast(r.error, { icon: "warn" }); });
     return;
   }
   const w = window.open(popUrl(location.origin, v), `mini-${v.appId}-${v.viewId}`, "popup,width=980,height=700");
-  if (!w) { toast("Your browser blocked the new window. Allow pop-ups for this page, then try again.", { icon: "warn" }); return; }
-  moved();
+  if (!w) toast("Your browser blocked the new window. Allow pop-ups for this page, then try again.", { icon: "warn" });
 }
 
-/** A pop-out opens things through the host (the main window handles `view.open`); an app view uses the shell token. */
+/** A runtime window opens another workspace's view through the host (the main window handles `view.open`). */
 function forwardOpen(req: OpenRequest) {
   const viewId = req.viewId ?? (req.appId === CORE ? "settings" : appById.value.get(req.appId)?.manifest.views[0]?.id);
   if (!viewId) return;
@@ -530,12 +734,29 @@ export async function refreshRequests() {
   });
 }
 
+/** What a runtime window shows first: the layout stored for its runtime (a reload, a torn-off group), else its one seed view. */
+function seedRuntimeLayout(): ShellLayout {
+  const own = desktopWindowId();
+  const stored = loadRuntimeLayout(runtime.peek().id);
+  if (stored) {
+    // Items are named after the window they are in (native pages are routed by it).
+    const mine = (id: string) => !own || id === `pop_${own}` || id.startsWith(`pop_${own}.`);
+    const items = stored.items.filter((i) => i.slot !== "sidebar-panel").map((i) => (mine(i.id) ? i : { ...i, id: runtimeItemId() }));
+    if (items.length) return { ...stored, items };
+  }
+  const seed = windowMode.kind === "runtime" ? windowMode.seed : undefined;
+  if (!seed) return emptyLayout();
+  let params: unknown;
+  try { const p = new URLSearchParams(location.search).get("params"); params = p ? JSON.parse(p) : undefined; } catch { params = undefined; }
+  return { mode: 1, items: [{ id: popFrameId(seed.appId, seed.viewId, own), appId: seed.appId, viewId: seed.viewId, slot: "pane", ...(params !== undefined ? { params } : {}) }] };
+}
+
 /** Load everything that depends on the active context. */
 export async function loadContext() {
   const my = ++loadSeq;
   const tree = await api.contexts();
   const ws = tree.active?.workspace ?? "";
-  const [appList, rawLayout, reqs, sess] = await Promise.all([api.apps(), ws ? api.layout(ws).catch(() => null) : Promise.resolve(null), api.requests("pending").catch(() => [] as ApprovalRequest[]), api.sessions().catch(() => [] as SessionInfo[])]);
+  const [appList, rawLayout, reqs, sess] = await Promise.all([api.apps(), ws && !isRuntimeWindow ? api.layout(ws).catch(() => null) : Promise.resolve(null), api.requests("pending").catch(() => [] as ApprovalRequest[]), api.sessions().catch(() => [] as SessionInfo[])]);
   if (my !== loadSeq) return;
   batch(() => {
     contexts.value = tree;
@@ -544,14 +765,16 @@ export async function loadContext() {
     pendingRequests.value = reqs;
     titles.value = {};
     hiddenFrames.value = [];
-    let l = prune(fromLayout(rawLayout), available);
-    if (!columns(l).length && !l.items.length) {
+    // A runtime window keeps what it shows (first load: its stored layout, else the view it was opened with).
+    let l = prune(isRuntimeWindow ? (layout.peek().items.length ? layout.peek() : seedRuntimeLayout()) : fromLayout(rawLayout), available);
+    if (isRuntimeWindow) { if (!runtime.peek().workspace) runtime.value = { ...runtime.peek(), workspace: ws }; }
+    else if (!columns(l).length && !l.items.length) {
       const first = launchable.value[0];
       const v = first?.manifest.views[0];
       if (first && v) l = lOpen(l, { appId: first.id, viewId: v.id, slot: v.slots.includes("pane") ? "pane" : v.default ?? "pane" }).layout;
     }
     layout.value = l;
-    focusedId.value = columns(l)[0]?.id ?? null;
+    focusedId.value = (isRuntimeWindow ? findItem(l, focusedId.peek())?.id : undefined) ?? columns(l)[0]?.id ?? null;
     recents.value = ls.get(recentsKey(), []);
   });
   broadcast({ type: "context", context: tree.active });
@@ -680,10 +903,13 @@ export function handleEvent(ev: MiniEvent) {
       break;
     }
     case "view.open": {
-      if (popMode) break; // the main window opens views; a pop-out would open a second copy
       const appId = s(ev.appId);
       if (!appId) break;
       const context = parseOpenContext(ev.context ?? undefined) ?? undefined;
+      // Every shell hears this; exactly one opens the view (§ 2.6): the app window that had the keyboard last, else
+      // the main window. A view in another workspace is always the main window's.
+      if (context ? isRuntimeWindow : !isPrimary(isRuntimeWindow ? selfWindowId() : "main")) break;
+      if (!isRuntimeWindow && windowsMeta().mainVisible === false) showMainWindow(); // a hidden main shows itself first
       const req: OpenRequest = { appId, viewId: s(ev.viewId) ?? s(ev.view), slot: s(ev.slot) as Slot | undefined, params: ev.params ?? undefined, ...(context ? { context } : {}) };
       // A view in another workspace: openView switches there (and reloads its apps) first.
       if (context) openView(req);
@@ -712,7 +938,7 @@ export function handleEvent(ev: MiniEvent) {
     case "events.lagged": case "data.restored": later("resync", resyncAll, 0); break;
     case "action.ui_invoke":
       // Every window's shell hears this; the action must run once (in the pop-out that shows the app, else the main window).
-      if (shouldAnswerUi(s(ev.appId) ?? s(ev.app), desktopWindowId(), !!popMode)) hooks.uiInvoke(ev);
+      if (shouldAnswerUi(s(ev.appId) ?? s(ev.app), desktopWindowId(), isRuntimeWindow)) hooks.uiInvoke(ev);
       break;
     case "catalog.changed": catalogVersion.value++; break;
     case "activity.appended": activityTick.value++; break;
@@ -730,6 +956,8 @@ async function syncCoreSettings() {
   syncSidebarTint(cs, generation, read);
   syncSidebarTransparency(cs, transparency);
   motionSync.sync(cs);
+  magneticAttach.value = readSetting<boolean>(cs, "layout.magneticAttach", true) !== false;
+  hydrateSidebarPrefs(cs as Record<string, unknown>);
 }
 
 /** Every tick a live page reloads on (Settings pages, Activity, the Library): bumped when events may have been missed. */
@@ -743,6 +971,26 @@ export function bumpLiveTicks() {
 async function resyncAll() {
   await Promise.all([refreshApps(), refreshRequests(), refreshContexts(), refreshSessions(), syncCoreSettings().catch(() => {})]);
   bumpLiveTicks();
+}
+
+// ------------------------------------------------------------------ runtimes (windows that hold views)
+let runtimesWired = false;
+/** Join the window bus: take views other windows send, answer "send me everything", say what this window shows. */
+function wireRuntimes() {
+  if (runtimesWired) return;
+  runtimesWired = true;
+  const bus = runtimeBus();
+  bus.onAbsorb(absorbViews);
+  bus.onSendAll((m) => { void mergeAllInto(m.to, m.edge); });
+  setPeerTitles((id) => bus.peers.value.find((p) => p.windowId === id)?.title ?? (id === "main" ? "Main" : undefined));
+  effect(() => { peerWindows.value = bus.peers.value.filter((p) => p.windowId !== bus.self); });
+  if (!isRuntimeWindow) sweepRuntimes();
+  effect(() => {
+    const items = layout.value.items.filter((i) => i.slot !== "sidebar-panel");
+    const f = focused.value;
+    const title = isRuntimeWindow ? (f ? titles.value[f.id]?.title || itemTitle(f).app : "Window") : "Main";
+    bus.publish({ runtimeId: runtime.value.id, title, views: items.slice(0, MAX_TRANSFER_VIEWS).map((i) => ({ appId: i.appId, viewId: i.viewId })), ...(isRuntimeWindow ? {} : { main: true }) });
+  });
 }
 
 // ------------------------------------------------------------------ startup
@@ -760,12 +1008,15 @@ export async function init() {
     syncSidebarTint(settings, generation, read);
     syncSidebarTransparency(settings, transparency);
     motionSync.sync(settings);
+    magneticAttach.value = readSetting<boolean>(settings, "layout.magneticAttach", true) !== false;
+    hydrateSidebarPrefs(settings as Record<string, unknown> | null);
     trackOwnInstalls(api as never);
     await loadContext();
     boot.value = { state: "ready" };
+    wireRuntimes();
     // Start page (Settings › General): "restore" keeps the saved layout, otherwise open the chosen page once.
     const start = readSetting<string>(settings, "general.startPage", "restore");
-    if (!popMode) {
+    if (!isRuntimeWindow) {
       const target = startTarget(start, (id) => appById.value.has(id));
       if (target?.kind === "library") openCore("library");
       else if (target?.kind === "app") openView({ appId: target.appId });

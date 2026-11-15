@@ -1,0 +1,75 @@
+import { inShell } from "@mini/kit";
+import { mini } from "@mini/sdk";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { AgentQueueView } from "./AgentQueueView";
+import { BacklogView } from "./BacklogView";
+import { BackupView } from "./BackupView";
+import { categories, closeHourFromParams, type Row, type Weekly } from "./core";
+import { PatternsView } from "./PatternsView";
+import { PromoteDialog } from "./PromoteDialog";
+import { TodayView } from "./TodayView";
+
+export const APP_NAME = "Capital";
+export const TABS = ["Today", "7-Day Patterns", "Backlog", "Agent Queue", "History & Backup"] as const;
+const WORKSPACE_CHANGED = "Workspace changed; reopen Capital before continuing.";
+
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+
+/** The shell shows the app's name and this view's title; a stubbed SDK may not implement `setTitle`. */
+function setTitle(title: string): void {
+  try { mini.ui?.setTitle?.(title, APP_NAME); } catch { /* not hosted */ }
+}
+
+export function App() {
+  const [tab, setTab] = useState<string>("Today"), [hours, setHours] = useState<Row[]>([]), [backlog, setBacklog] = useState<Row[]>([]), [tasks, setTasks] = useState<Row[]>([]), [weekly, setWeekly] = useState<Weekly>(), [error, setError] = useState("");
+  const [intention, setIntention] = useState(""), [expectedOutput, setExpected] = useState(""), [category, setCategory] = useState<string>(categories[0]), [energy, setEnergy] = useState("Medium"), [promotion, setPromotion] = useState<Row | null>(null);
+  const [closeHourId, setCloseHourId] = useState<{ id: string } | null>(null);
+  const workspace = useRef(mini.context?.workspace);
+  const shell = inShell();
+  const call = <T,>(action: string, input: object = {}) => mini.call<T>(`capital.${action}.v1`, input);
+  async function refresh() {
+    try {
+      if (workspace.current !== mini.context?.workspace) throw new Error(WORKSPACE_CHANGED);
+      const [h, b, t, w] = await Promise.all([call<{ hours: Row[] }>("hour.list", { limit: 1000 }), call<{ backlog: Row[] }>("backlog.list"), call<{ tasks: Row[] }>("task.list"), call<Weekly>("analytics.weekly", { date: today() })]);
+      if (workspace.current !== mini.context?.workspace) throw new Error(WORKSPACE_CHANGED);
+      setHours(h.hours); setBacklog(b.backlog); setTasks(t.tasks); setWeekly(w); setError("");
+    } catch (e) { setError(String(e)); }
+  }
+  async function act(action: string, input: object) {
+    try {
+      if (workspace.current !== mini.context?.workspace) throw new Error(WORKSPACE_CHANGED);
+      await call(action, { ...input, expectedWorkspace: workspace.current });
+      await refresh();
+      return true;
+    } catch (e) { setError(String(e)); return false; }
+  }
+  useEffect(() => {
+    void refresh();
+    const openCloseOut = (params: unknown) => { const id = closeHourFromParams(params); if (id) { setTab("Today"); setCloseHourId({ id }); } };
+    openCloseOut(mini.view?.params);
+    const offParams = mini.on("command", ({ name, args }) => { if (name === "view.params") openCloseOut(args); });
+    const off = mini.on("context", () => {
+      if (workspace.current !== mini.context?.workspace) { setHours([]); setBacklog([]); setTasks([]); setWeekly(undefined); setError(WORKSPACE_CHANGED); }
+    });
+    const handler = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.code === "KeyK") { e.preventDefault(); setTab("Today"); setTimeout(() => document.getElementById("intention")?.focus(), 0); }
+    };
+    window.addEventListener("keydown", handler);
+    return () => { off(); offParams(); window.removeEventListener("keydown", handler); };
+  }, []);
+  useEffect(() => { setTitle(tab); }, [tab]);
+
+  return <main class={`capital${shell ? " in-shell" : ""}`}>
+    {shell
+      ? <h1 class="sr-only">{tab}</h1>
+      : <header class="masthead"><p class="eyebrow">Your time, intentionally</p><h1>{APP_NAME}</h1><p>Make the next hour count.</p></header>}
+    <nav class="sections" aria-label="Capital sections">{TABS.map(t => <button type="button" aria-current={tab === t ? "page" : undefined} onClick={() => setTab(t)}>{t}</button>)}</nav>
+    {error && <p role="alert" class="error">{error}</p>}
+    <div hidden={tab !== "Today"}><TodayView closeHourId={closeHourId} hours={hours} act={act} intention={intention} setIntention={setIntention} expectedOutput={expectedOutput} setExpected={setExpected} category={category} setCategory={setCategory} energy={energy} setEnergy={setEnergy} /></div>
+    {tab === "7-Day Patterns" && weekly && <PatternsView weekly={weekly} />}
+    <div hidden={tab !== "Backlog"}><BacklogView backlog={backlog} act={act} category={category} setCategory={setCategory} energy={energy} setEnergy={setEnergy} expectedOutput={expectedOutput} setExpected={setExpected} setIntention={setIntention} setTab={setTab} setPromotion={setPromotion} /></div>
+    {tab === "Agent Queue" && <AgentQueueView tasks={tasks} act={act} onError={setError} />}
+    {tab === "History & Backup" && <BackupView hours={hours} call={call} act={act} setError={setError} />}
+    {promotion && <PromoteDialog title={String(promotion.title)} onClose={() => setPromotion(null)} onShare={(title, notes) => act("promote.teamboard", { title, notes })} />}
+  </main>;
+}

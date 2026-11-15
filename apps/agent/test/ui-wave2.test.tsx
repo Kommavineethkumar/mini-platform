@@ -13,7 +13,9 @@ import { looksLikeSecret } from "../src/ui/AskCard";
 import { BLUEPRINTS, DEFAULT_CHECKIN_PROMPT, accessLine, availableBotScopes, botExtras, botWorking, scheduleArgsFromHint, scheduleSuggestion } from "../src/ui/bot";
 import { TRIAGE_HINT } from "../src/ui/BotStudio";
 import { Chat } from "../src/ui/Chat";
+import { displayModelName } from "../src/ui/Composer";
 import { Controller, recipeIdFor } from "../src/ui/controller";
+import { ORB_SIZE, THREAD_ALPHA_LANE, THREAD_ALPHA_OPEN, paintDither, paintOrb, threadAlpha } from "../src/ui/DitherBackdrop";
 import { COMPACT_IMAGE_BYTES, IMAGE_ERRORS, MAX_IMAGES, base64Bytes, imageFromOutput, parseDataUrl, readImage, toBase64 } from "../src/ui/images";
 import { Panel } from "../src/ui/Panel";
 import { RunBody } from "../src/ui/parts";
@@ -1011,5 +1013,317 @@ describe("accessibility of the new pieces", () => {
     const unnamed = [...root.querySelectorAll<HTMLButtonElement>("button")].filter((b) => !(b.getAttribute("aria-label") || b.textContent?.trim()));
     expect(unnamed.map((b) => b.outerHTML.slice(0, 80))).toEqual([]);
     expect([...root.querySelectorAll("img")].every((i) => i.getAttribute("alt"))).toBe(true);
+  });
+});
+
+describe("a view drawn before its controller has loaded", () => {
+  it("draws what loaded between the first render and the subscription", async () => {
+    const s = stub();
+    const c = new Controller(s.mini as never, init);
+    controllers.push(c);
+    // The order main.tsx uses: render, then load. Here the load settles before the view's effects have run.
+    await act(async () => { render(<Chat c={c} />, root); await c.load(); });
+    expect(root.querySelector(".composer.hero")).not.toBeNull();
+    expect(root.querySelector("main")!.className).toContain("ag-hero");
+  });
+});
+
+describe("the hero card of a new chat", () => {
+  const skill = (name: string, shadowed = false) => ({ id: `profile:${name}`, name, description: `Runs ${name}`, source: "profile", shadowed });
+
+  const chipTexts = () => [...root.querySelectorAll<HTMLButtonElement>(".hero-chip")].map((b) => b.textContent);
+
+  it("offers the skills a slash would list, then starters for the workspace, all as /name chips", async () => {
+    const { c } = await setup({ actions: [action("notes.list.v1"), action("notes.create.v1", "local")] });
+    await act(() => c.set({ skills: [skill("standup"), skill("hidden", true), skill("review-pr")] }));
+    await show(c);
+    expect(root.querySelector("main")!.className).toContain("ag-hero");
+    expect(root.querySelector(".ag-dither.hero")).not.toBeNull();
+    expect(root.querySelector(".composer-id")!.textContent).toBe("Agent: works through 1 app");
+    expect(root.querySelector(".composer-id .hero-orb canvas")).not.toBeNull();
+    expect(root.querySelector(".hero-skills-h")!.textContent).toBe("Run a skill or ask anything");
+    expect(chipTexts()).toEqual(["/standup", "/review-pr", "/summarize-notes", "/quick-note", "/workspace-brief", "/draft-plan", "/compact"]);
+    // Every chip carries the skill mark, and nothing is written under them.
+    expect([...root.querySelectorAll(".hero-chip")].every((b) => b.querySelector("svg"))).toBe(true);
+    expect(root.querySelector(".hero-skills")!.textContent).not.toContain("Mini asks you");
+    await act(() => btn("/review-pr")!.click());
+    expect(root.querySelector<HTMLTextAreaElement>("#ag-input")!.value).toBe("/review-pr ");
+    await act(() => btn("/compact")!.click());
+    expect(root.querySelector<HTMLTextAreaElement>("#ag-input")!.value).toBe("/compact ");
+  });
+
+  it("shows starter chips in a workspace with no skills and no apps, and never more than eight", async () => {
+    const { c } = await setup();
+    await show(c);
+    expect(root.querySelector(".hero-skills-h")!.textContent).toBe("Run a skill or ask anything");
+    expect(chipTexts()).toEqual(["/workspace-brief", "/draft-plan", "/compact"]);
+    await act(() => c.set({ skills: Array.from({ length: 12 }, (_, i) => skill(`skill-${i}`)) }));
+    expect(chipTexts()).toHaveLength(8);
+    expect(chipTexts().every((t) => t!.startsWith("/skill-"))).toBe(true);
+  });
+
+  it("puts a starter that needs finishing in the composer, and does not send it", async () => {
+    const { c } = await setup({ actions: [action("notes.create.v1", "local")] });
+    await show(c);
+    const send = vi.spyOn(c, "send");
+    await act(() => btn("/quick-note")!.click());
+    const input = root.querySelector<HTMLTextAreaElement>("#ag-input")!;
+    expect(input.value).toBe("Make a note: ");
+    expect(document.activeElement).toBe(input);
+    expect(send).not.toHaveBeenCalled();
+    expect(root.querySelector("main")!.className).toContain("ag-hero");
+  });
+
+  it("sends a complete starter as it is, and the thread that follows is not a hero", async () => {
+    const { c } = await setup();
+    await show(c);
+    await act(async () => { btn("/workspace-brief")!.click(); });
+    await settle(30);
+    expect(c.state.conv?.items[0]).toMatchObject({ kind: "user", text: "Give me a brief of this workspace and open apps" });
+    expect(root.querySelector("main")!.className).not.toContain("ag-hero");
+    expect(root.querySelector(".composer.hero")).toBeNull();
+    expect(root.querySelector(".ag-dither.thread")).not.toBeNull();
+  });
+
+  it("keeps the send button in place but marks it empty until something is typed", async () => {
+    const { c } = await setup();
+    await show(c);
+    const send = byLabel<HTMLButtonElement>("Send")!;
+    expect(send.disabled).toBe(true);
+    expect(send.className).toContain("empty");
+    await type(root.querySelector<HTMLTextAreaElement>("#ag-input")!, "hello");
+    expect(send.disabled).toBe(false);
+    expect(send.className).not.toContain("empty");
+  });
+
+  it("spells the model the same way on the hero card and in a thread", async () => {
+    const { c, mini } = await setup();
+    mini.model.models = async () => [{ id: "claude-fable-5-2", name: "Fable-5.2", provider: "test", default: true }] as never;
+    await act(async () => { await c.load(); });
+    await show(c);
+    const pick = () => [...root.querySelectorAll<HTMLButtonElement>("button.pick")].find((b) => b.getAttribute("aria-label")?.startsWith("Model:"))!;
+    expect(pick().textContent).toContain("Fable 5.2");
+    expect(pick().getAttribute("aria-label")).toMatch(/^Model: Fable 5\.2, effort /);
+    await seed(c, chat([user("m1", "first"), runItem("i1", "r1")], [{ role: "user", content: "first" }, assistant("A")], { lastRunId: "r1", lastStatus: "done" }), [run("r1", { prompt: "first" })]);
+    expect(root.querySelector(".composer.hero")).toBeNull();
+    expect(pick().textContent).toContain("Fable 5.2");
+    expect(pick().textContent).not.toContain("Fable-5.2");
+  });
+
+  it("gives Tasks and the run inspector different icons where they sit side by side", async () => {
+    const { c } = await setup();
+    await show(c);
+    await seed(c, chat([user("m1", "first"), runItem("i1", "r1")], [{ role: "user", content: "first" }, assistant("A")], { lastRunId: "r1", lastStatus: "done" }), [run("r1", { prompt: "first" })]);
+    await act(() => byLabel<HTMLButtonElement>("Hide chats")!.click());
+    const glyph = (label: string) => root.querySelector(`.ag-head [aria-label="${label}"] svg`)!.innerHTML;
+    expect(glyph("Tasks")).not.toBe(glyph("Open run inspector"));
+  });
+
+  it("reads a hyphenated model name as words and leaves ids alone", () => {
+    expect(displayModelName("Fable-5.2")).toBe("Fable 5.2");
+    expect(displayModelName("Claude-Sonnet-4.5")).toBe("Claude Sonnet 4.5");
+    expect(displayModelName("gpt-4o-mini")).toBe("gpt-4o-mini");
+    expect(displayModelName("claude-fable-5-2")).toBe("claude-fable-5-2");
+    expect(displayModelName("Deep")).toBe("Deep");
+  });
+
+  it("paints the orb as a dithered disc: clear corners, an opaque centre, a handful of ocean tones", () => {
+    const px = new Uint8ClampedArray(ORB_SIZE * ORB_SIZE * 4);
+    paintOrb(px, ORB_SIZE);
+    const at = (x: number, y: number) => (y * ORB_SIZE + x) * 4;
+    expect(px[at(0, 0) + 3]).toBe(0);
+    expect(px[at(ORB_SIZE - 1, ORB_SIZE - 1) + 3]).toBe(0);
+    expect(px[at(ORB_SIZE >> 1, ORB_SIZE >> 1) + 3]).toBe(255);
+    const tones = new Set<string>();
+    for (let o = 0; o < px.length; o += 4) if (px[o + 3]) tones.add(`${px[o]},${px[o + 1]},${px[o + 2]}`);
+    expect(tones.size).toBeGreaterThan(4);
+    expect(tones.size).toBeLessThanOrEqual(11);
+    // Blue throughout: no pixel is redder than it is blue.
+    for (let o = 0; o < px.length; o += 4) if (px[o + 3]) expect(px[o]).toBeLessThanOrEqual(px[o + 2]);
+  });
+
+  it("keeps research and ensemble as pressed buttons with names above the card", async () => {
+    const { c } = await setup();
+    await show(c);
+    const tools = [...root.querySelectorAll<HTMLButtonElement>(".hero-tools button.hero-ib")];
+    expect(tools).toHaveLength(3);
+    for (const b of tools) expect((b.getAttribute("aria-label") ?? b.textContent ?? "").trim()).not.toBe("");
+    const research = tools.find((b) => b.textContent?.includes("Research"))!;
+    expect(research.getAttribute("aria-pressed")).toBe("false");
+    await act(() => research.click());
+    expect(c.state.research).toBe(true);
+    expect(research.getAttribute("aria-pressed")).toBe("true");
+    const ensemble = byLabel<HTMLButtonElement>("Ensemble (2×2 verify)")!;
+    await act(() => ensemble.click());
+    expect(c.state.ensemble).toBe(true);
+    expect(ensemble.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("is not shown without a model", async () => {
+    const s = stub();
+    s.mini.model.models = async () => [];
+    const c = new Controller(s.mini as never, init);
+    controllers.push(c);
+    await c.load();
+    await show(c);
+    expect(root.querySelector(".composer.hero")).toBeNull();
+    expect(root.querySelector(".hero-chip")).toBeNull();
+    expect(root.querySelector<HTMLTextAreaElement>("#ag-input")!.disabled).toBe(true);
+  });
+});
+
+
+describe("the chat hosted in Mini's shell", () => {
+  const hosted = () => Object.defineProperty(window, "parent", { value: { postMessage: vi.fn() }, configurable: true });
+
+  it("standalone: the chat list is open and the header names the app and the view", async () => {
+    const { c } = await setup();
+    await show(c);
+    expect(root.querySelector(".ag-list")).not.toBeNull();
+    expect(root.querySelector(".ag-head .crumb")!.textContent).toBe("Agent");
+    expect(root.querySelector(".ag-head .title")!.textContent).toBe("New chat");
+  });
+
+  it("starts with the chat list closed and no second title; the list still opens on request", async () => {
+    hosted();
+    const { c } = await setup();
+    await show(c);
+    expect(root.querySelector(".ag-list")).toBeNull();
+    expect(root.querySelector(".ag-head .crumb")).toBeNull();
+    expect(root.querySelector(".ag-head .crumb-sep")).toBeNull();
+    expect(root.querySelector(".ag-head .title")).toBeNull();
+    // A new chat is already open: the header does not offer another.
+    expect(root.querySelector('.ag-head [aria-label="New chat"]')).toBeNull();
+    await act(() => byLabel<HTMLButtonElement>("Show chats")!.click());
+    expect(root.querySelector(".ag-list")).not.toBeNull();
+    expect(byLabel("Search chats")).not.toBeNull();
+    await act(() => byLabel<HTMLButtonElement>("Hide chats")!.click());
+    expect(root.querySelector(".ag-list")).toBeNull();
+  });
+
+  it("tells the shell the title of a new chat, of Tasks, and of the chat that is open", async () => {
+    hosted();
+    const { c, mini } = await setup();
+    const titles = vi.spyOn(mini.ui, "setTitle");
+    await show(c);
+    expect(titles).toHaveBeenLastCalledWith("New chat", "Agent");
+    await act(() => byLabel<HTMLButtonElement>("Tasks")!.click());
+    expect(titles).toHaveBeenLastCalledWith("Tasks", "Agent");
+    await seed(c, chat([user("m1", "first"), runItem("i1", "r1")], [{ role: "user", content: "first" }, assistant("A")], { lastRunId: "r1", lastStatus: "done" }), [run("r1", { prompt: "first" })]);
+    expect(titles).toHaveBeenLastCalledWith("Notes", "Agent");
+    expect(root.querySelector(".ag-head .title")).toBeNull();
+    expect(root.querySelector('.ag-head [aria-label="New chat"]')).not.toBeNull();
+  });
+});
+
+describe("the Night Shift backdrop behind a new chat and an open thread", () => {
+  /** Paint a variant and read it back: alpha at a point, the palette colours in use, and the mean painted brightness. */
+  function painted(variant: "hero" | "thread", cols = 360, rows = 300) {
+    const px = new Uint8ClampedArray(cols * rows * 4);
+    paintDither(px, cols, rows, variant);
+    const alpha = (nx: number, ny: number) => px[(Math.floor(ny * rows) * cols + Math.floor(nx * cols)) * 4 + 3];
+    const counts = new Map<string, number>();
+    let lum = 0;
+    for (let o = 0; o < px.length; o += 4) {
+      const k = `${px[o]},${px[o + 1]},${px[o + 2]}`;
+      counts.set(k, (counts.get(k) ?? 0) + 1);
+      lum += (0.2126 * px[o] + 0.7152 * px[o + 1] + 0.0722 * px[o + 2]) / 255;
+    }
+    // Tones that cover a real share of the picture, not a stray pixel or two.
+    const tones = [...counts.values()].filter((n) => n > cols * rows * 0.005).length;
+    return { px, alpha, tones, meanLum: lum / (cols * rows) };
+  }
+
+  it("hero: the full, opaque scene in many dithered moss and olive tones", () => {
+    const hero = painted("hero");
+    for (let o = 3; o < hero.px.length; o += 4) expect(hero.px[o]).toBe(255);
+    expect(hero.tones).toBeGreaterThanOrEqual(12);
+  });
+
+  it("thread: as rich in tone as the hero, not crushed into the darkest moss", () => {
+    const hero = painted("hero"), thread = painted("thread");
+    expect(thread.tones).toBeGreaterThanOrEqual(12);
+    expect(thread.tones).toBeGreaterThanOrEqual(hero.tones - 3);
+    // The old thread scaled brightness by 0.62; the streaks now keep (about) the hero's light.
+    expect(thread.meanLum).toBeGreaterThan(hero.meanLum * 0.85);
+  });
+
+  it("thread: clear at the canopy, the sunbeam's entry, the undergrowth and the margins, quiet behind the reading lane", () => {
+    const { alpha } = painted("thread");
+    const open = [alpha(0.5, 0.08), alpha(0.5, 0.2), alpha(0.75, 0.04), alpha(0.04, 0.96), alpha(0.08, 0.5), alpha(0.92, 0.5), alpha(0.15, 0.7), alpha(0.85, 0.7)];
+    for (const a of open) expect(a).toBeGreaterThan(160);
+    const lane = alpha(0.5, 0.55);
+    // A crisp ambient presence, never a hole: between 0.22 and 0.30 opacity.
+    expect(lane).toBeGreaterThanOrEqual(Math.round(255 * 0.22));
+    expect(lane).toBeLessThanOrEqual(Math.round(255 * 0.3));
+    expect(Math.min(...open)).toBeGreaterThan(lane * 2);
+  });
+
+  it("thread: the mask has no hard edge and stays within its two opacities", () => {
+    let last = threadAlpha(0, 0.6);
+    for (let i = 1; i <= 200; i++) {
+      const a = threadAlpha(i / 200, 0.6);
+      expect(Math.abs(a - last)).toBeLessThan(0.05);
+      last = a;
+    }
+    for (let y = 0; y <= 10; y++) for (let x = 0; x <= 10; x++) {
+      const a = threadAlpha(x / 10, y / 10);
+      expect(a).toBeGreaterThanOrEqual(THREAD_ALPHA_LANE - 1e-9);
+      expect(a).toBeLessThanOrEqual(THREAD_ALPHA_OPEN + 1e-9);
+    }
+  });
+
+  it("marks an open thread for its reading cushions; a new chat stays the hero", async () => {
+    const { c } = await setup();
+    await show(c);
+    expect(root.querySelector(".ag-main.ag-hero")).not.toBeNull();
+    expect(root.querySelector(".ag-main.ag-art-thread")).toBeNull();
+    expect(root.querySelector(".ag-dither.hero")).not.toBeNull();
+    await seed(c, chat([user("m1", "first"), runItem("i1", "r1")], [{ role: "user", content: "first" }, assistant("A")], { lastRunId: "r1", lastStatus: "done" }), [run("r1", { prompt: "first" })]);
+    expect(root.querySelector(".ag-main.ag-art-thread")).not.toBeNull();
+    expect(root.querySelector(".ag-dither.thread")).not.toBeNull();
+    // Tasks has no backdrop, so no cushions either.
+    await act(() => byLabel<HTMLButtonElement>("Tasks")!.click());
+    expect(root.querySelector(".ag-dither")).toBeNull();
+    expect(root.querySelector(".ag-main.ag-art-thread")).toBeNull();
+  });
+});
+
+describe("other views hosted in Mini's shell repeat none of its chrome", () => {
+  const hosted = () => Object.defineProperty(window, "parent", { value: { postMessage: vi.fn() }, configurable: true });
+
+  it("side panel: standalone names the app; hosted leaves that to the shell and titles the pane", async () => {
+    const { c } = await setup();
+    await act(() => render(<Panel c={c} />, root));
+    expect(root.querySelector(".ag-head .crumb")!.textContent).toBe("Agent");
+    await act(() => render(null, root));
+    hosted();
+    const titles = vi.spyOn(c.mini.ui, "setTitle");
+    await act(() => render(<Panel c={c} />, root));
+    expect(root.querySelector(".ag-head .crumb")).toBeNull();
+    expect(root.querySelector(".ag-head .crumb-sep")).toBeNull();
+    expect(root.querySelector(".ag-switch-btn")).not.toBeNull();
+    expect(titles).toHaveBeenLastCalledWith("Agent", "Agent");
+  });
+
+  it("Tasks: hosted, the heading stays for screen readers but is not drawn a second time", async () => {
+    const { c } = await setup();
+    await act(() => render(<Tasks c={c} onOpenChat={() => {}} />, root));
+    expect(root.querySelector("h1")!.className).toBe("t-head");
+    await act(() => render(null, root));
+    hosted();
+    await act(() => render(<Tasks c={c} onOpenChat={() => {}} />, root));
+    const h = root.querySelector("h1")!;
+    expect(h.textContent).toBe("Tasks");
+    expect(h.className).toBe("visually-hidden");
+  });
+
+  it("run inspector: titles the pane with the run, without the app's name", async () => {
+    const { c } = await setup();
+    const titles = vi.spyOn(c.mini.ui, "setTitle");
+    await c.store.saveRun(run("run_1"));
+    await act(() => render(<RunView c={c} runId="run_1" />, root));
+    await settle(10);
+    expect(titles).toHaveBeenLastCalledWith("Run", "Tidy my notes");
   });
 });

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import * as geometry from "./geometry";
 import { fallbackSize, hasArea, hostTransform, overlaps, placeIn, sameGeom, zFor } from "./geometry";
 
 const box = (left: number, top: number, w: number, h: number) => ({ left, top, right: left + w, bottom: top + h });
@@ -84,5 +85,37 @@ describe("stacking and helpers", () => {
     expect(sameGeom(g, { ...g })).toBe(true);
     expect(sameGeom(g, { ...g, z: 7 })).toBe(false);
     expect(sameGeom(g, { ...g, r: { ...g.r, w: 9 } })).toBe(false);
+  });
+});
+
+describe("frameRadius", () => {
+  it("follows a bare pane's four live corners, collapsing to one value when they agree", () => {
+    const { frameRadius } = geometry;
+    expect(frameRadius({ radius: "14px", bare: true, tl: "14px", tr: "14px", br: "14px", bl: "14px" })).toBe("14px");
+    expect(frameRadius({ radius: "14px", bare: true, tl: "14px", tr: "0px", br: "0px", bl: "14px" })).toBe("14px 0 0 14px");
+    expect(frameRadius({ radius: "0px", bare: true, tl: "0px", tr: "0px", br: "0px", bl: "0px" })).toBe("0");
+  });
+  it("keeps only the bottom corners under a header, square where the pane meets a neighbour", () => {
+    const { frameRadius } = geometry;
+    // A first column: rounded outer corners, square on the seam.
+    expect(frameRadius({ radius: "14px", bare: false, tl: "14px", tr: "0px", br: "0px", bl: "14px" })).toBe("0 0 0 14px");
+    // A middle column, or a column over a dock: no corners at all.
+    expect(frameRadius({ radius: "0px", bare: false, br: "0px", bl: "0px" })).toBe("0");
+  });
+  it("draws no corners over a lone view, whatever the pane says", () => {
+    expect(geometry.frameRadius({ radius: "14px", bare: true, tl: "14px", tr: "14px", br: "14px", bl: "14px" }, true)).toBe("0");
+  });
+});
+
+describe("placeIn keeps neighbours flush", () => {
+  it("never leaves a sub-pixel gap or overlap between adjacent boxes on a 1 px seam", () => {
+    const layer = box(0.3, 0, 1440, 900);
+    for (const split of [400.25, 400.5, 400.75, 613.333]) {
+      const a = placeIn(box(10.2, 50, split - 10.2, 600), layer);
+      const seam = placeIn(box(split, 50, 1, 600), layer);
+      const b = placeIn(box(split + 1, 50, 900 - split, 600), layer);
+      expect(a.x + a.w).toBe(seam.x);
+      expect(seam.x + seam.w).toBe(b.x);
+    }
   });
 });

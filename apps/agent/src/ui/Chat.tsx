@@ -1,5 +1,5 @@
 // A1 · Agent chat (full page / pane): conversation list, thread, composer.
-import { Button, Icon, IconButton, Skeleton, Tile, ago } from "@mini/kit";
+import { Button, Icon, IconButton, Skeleton, ago } from "@mini/kit";
 import { createPortal } from "preact/compat";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Conversation, ConversationSummary, ConvItem } from "../core/types";
@@ -7,6 +7,9 @@ import { readSettings } from "../core/settings";
 import type { Controller, DeletePreview, UiState } from "./controller";
 import { botWorking } from "./bot";
 import { BotAvatar, BotPresence, BotSettingsSheet, NewBotSheet, QuietChecks, RecoveryBanner, Responsibilities } from "./BotStudio";
+import { inShell } from "./common";
+import type { HeroStarter } from "./Composer";
+import { DitherBackdrop } from "./DitherBackdrop";
 import { imageSrc } from "./images";
 import { MemorySheet } from "./MemorySheet";
 import { Composer, NoModels, RunBody, StatusPill, attIcon, openRun, useCtl } from "./parts";
@@ -332,37 +335,34 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked }: { c: 
   );
 }
 
-function suggestions(s: UiState): string[] {
-  const ids = new Set(s.actions.map((a) => a.id.replace(/\.v\d+$/, "")));
-  const out: string[] = [];
-  if (ids.has("notes.list") || ids.has("notes.search")) out.push("What's in my notes?");
-  if (ids.has("notes.create")) out.push("Make a note: call the dentist on Friday");
-  if ([...ids].some((i) => i.startsWith("browser."))) out.push("Summarize the page I'm on");
-  if ([...ids].some((i) => i.startsWith("terminal."))) out.push("Explain the last terminal error");
-  out.push("What can you do in this workspace?");
-  return out.slice(0, 4);
+/** The prompts offered under the hero card, for what the installed apps let the agent do. One ending in a space is for the person to finish. */
+function heroStarters(s: UiState): HeroStarter[] {
+  const ids = [...new Set(s.actions.map((a) => a.id.replace(/\.v\d+$/, "")))];
+  const has = (re: RegExp) => ids.some((id) => re.test(id));
+  const out: HeroStarter[] = [];
+  if (has(/^notes\.(list|search)$/)) out.push({ slug: "summarize-notes", prompt: "Summarize what's in my notes" });
+  if (has(/^notes\.create$/)) out.push({ slug: "quick-note", prompt: "Make a note: " });
+  if (has(/^browser\./)) out.push({ slug: "summarize-page", prompt: "Summarize the page I'm viewing in Browser" });
+  if (has(/^terminal\./)) out.push({ slug: "explain-error", prompt: "Explain the last terminal error and suggest a fix" });
+  if (has(/(^|\.)tasks?\./)) out.push({ slug: "triage-tasks", prompt: "Review open tasks and suggest priorities" });
+  out.push({ slug: "workspace-brief", prompt: "Give me a brief of this workspace and open apps" });
+  out.push({ slug: "draft-plan", prompt: "Draft a step-by-step plan for " });
+  return out;
 }
 
-function Welcome({ c, s }: { c: Controller; s: UiState }) {
-  return (
-    <div class="welcome">
-      <Tile icon="agent" size={44} radius={12} color="var(--agent)" />
-      <h2>What should I do?</h2>
-      <div class="muted" style={{ fontSize: 13, maxWidth: 440 }}>
-        I work through your apps' actions{s.actions.length ? ` (${new Set(s.actions.filter((a) => a.appId !== "dev.mini.agent").map((a) => a.appId)).size} apps)` : ""}. Mini asks you before anything external or destructive.
-      </div>
-      <div class="suggest">
-        {suggestions(s).map((t) => <Button size="sm" onClick={() => c.send(t)}>{t}</Button>)}
-      </div>
-    </div>
-  );
+/** What the hero card of a new chat says under the agent's name: how many apps it can work through. */
+function heroTagline(s: UiState): string {
+  const apps = new Set(s.actions.filter((a) => a.appId !== "dev.mini.agent").map((a) => a.appId)).size;
+  return apps ? `works through ${apps} ${apps === 1 ? "app" : "apps"}` : "works through your apps";
 }
 
 export function Chat({ c }: { c: Controller }) {
   const s = useCtl(c);
   const wide = useWide(720);
+  // In Mini's shell the sidebar already lists the chats and the top band names the view: the list here starts closed.
+  const [hosted] = useState(inShell);
   const [showList, setShowList] = useState<boolean | null>(null);
-  const listOpen = showList ?? wide;
+  const listOpen = showList ?? (hosted ? false : wide);
   const [page, setPage] = useState<"chat" | "tasks">("chat");
   // Bot Studio sheets: making a bot, and the open bot's settings.
   const [studio, setStudio] = useState<"new" | "settings" | null>(null);
@@ -378,24 +378,44 @@ export function Chat({ c }: { c: Controller }) {
   // On a narrow screen the chat list is a drawer over the thread: picking a chat closes it.
   const drawer = !wide && listOpen;
   const closeDrawer = () => { if (!wide) setShowList(false); };
+  // A new chat is the hero: the full backdrop with the composer card in the middle of it. A thread keeps the forest as a
+  // frame around the conversation, its text on smoked-glass cushions (`.ag-art-thread` in agent.css).
+  const hero = page === "chat" && s.ready && !conv && !noModels;
+  const title = page === "tasks" ? "Tasks" : conv?.title || "New chat";
+  useEffect(() => {
+    // The shell's top band shows this next to the app's name, for every view and not only a chat that was just opened.
+    if (!s.ready) return;
+    try {
+      c.mini.ui.setTitle(title, "Agent");
+    } catch {
+      // outside the shell
+    }
+  }, [s.ready, title]);
+  // Over the artwork the header is only its buttons, in the ink that reads on it.
+  const onArt = hero ? "var(--on-art-2)" : undefined;
 
   return (
     <div class={`ag-shell${drawer ? " list-drawer" : ""}`}>
       {listOpen && <ConvList c={c} s={s} onTasks={() => { setPage(page === "tasks" ? "chat" : "tasks"); closeDrawer(); }} tasksOpen={page === "tasks"} onNewBot={() => { setStudio("new"); closeDrawer(); }} onPicked={closeDrawer} />}
       {drawer && <div class="ag-list-scrim" aria-hidden="true" onClick={() => setShowList(false)} />}
-      <main class="ag-main">
-        <header class="ag-head">
-          <IconButton icon="sidebar" label={listOpen ? "Hide chats" : "Show chats"} expanded={listOpen} onClick={() => setShowList(!listOpen)} />
-          <span class="crumb"><Icon name="agent" size={14} color="var(--agent)" />Agent</span>
-          <span class="muted crumb-sep">/</span>
-          <span class="title">{page === "tasks" ? "Tasks" : conv?.title ?? "New chat"}</span>
-          {page === "chat" && (liveRun ?? currentRun) && <StatusPill status={(liveRun ?? currentRun)!.status} />}
+      <main class={`ag-main${hero ? " ag-hero" : page === "chat" ? " ag-art-thread" : ""}`}>
+        {page === "chat" && <DitherBackdrop key={hero ? "hero" : "thread"} variant={hero ? "hero" : "thread"} />}
+        <header class={`ag-head${hosted ? " hosted" : ""}`}>
+          <IconButton icon="sidebar" label={listOpen ? "Hide chats" : "Show chats"} expanded={listOpen} color={onArt} onClick={() => setShowList(!listOpen)} />
+          {!hosted && (
+            <>
+              <span class="crumb"><Icon name="agent" size={14} color="var(--agent)" />Agent</span>
+              <span class="muted crumb-sep">/</span>
+              <span class="title">{title}</span>
+            </>
+          )}
+          {page === "chat" && (liveRun ?? currentRun) && (liveRun ?? currentRun)!.status !== "done" && <StatusPill status={(liveRun ?? currentRun)!.status} />}
           <span style={{ flex: 1 }} />
-          {!listOpen && <IconButton icon="list" label="Tasks" active={page === "tasks"} pressed={page === "tasks"} onClick={() => setPage(page === "tasks" ? "chat" : "tasks")} />}
+          {!listOpen && <IconButton icon="list" label="Tasks" active={page === "tasks"} pressed={page === "tasks"} color={onArt} onClick={() => setPage(page === "tasks" ? "chat" : "tasks")} />}
           {page === "chat" && s.session.running && <Button size="sm" icon="stop" onClick={() => c.stop()}>Stop</Button>}
-          {currentRun && <IconButton icon="list" label="Open run inspector" onClick={() => openRun(c, currentRun.id)} />}
-          <IconButton icon="note" label="Memory" onClick={() => void c.openMemory()} active={s.memory.open} pressed={s.memory.open} />
-          <IconButton icon="edit" label="New chat" onClick={() => { c.newChat(); setPage("chat"); }} />
+          {currentRun && <IconButton icon="history" label="Open run inspector" onClick={() => openRun(c, currentRun.id)} />}
+          <IconButton icon="note" label="Memory" color={onArt} onClick={() => void c.openMemory()} active={s.memory.open} pressed={s.memory.open} />
+          {!hero && <IconButton icon="edit" label="New chat" onClick={() => { c.newChat(); setPage("chat"); }} />}
         </header>
         {page === "tasks" ? <Tasks c={c} onOpenChat={() => setPage("chat")} /> : <>
         {conv?.bot && <BotPresence s={s} conv={conv} onTasks={() => setPage("tasks")} onSettings={() => setStudio("settings")} />}
@@ -407,9 +427,7 @@ export function Chat({ c }: { c: Controller }) {
             <div class="ag-thread"><Skeleton width="60%" /><Skeleton width="80%" /><Skeleton width="40%" /></div>
           ) : noModels && !conv ? (
             <NoModels c={c} />
-          ) : !conv ? (
-            <Welcome c={c} s={s} />
-          ) : (
+          ) : !conv ? null : (
             <div class="ag-thread" aria-live="polite">
               {conv.items.map((it) =>
                 it.kind === "user" ? (
@@ -426,7 +444,7 @@ export function Chat({ c }: { c: Controller }) {
           )}
         </div>
         {conv?.bot && <QuietChecks conv={conv} />}
-        <Composer key={convId ?? "new"} c={c} s={s} />
+        <Composer key={convId ?? "new"} c={c} s={s} hero={hero ? { tagline: heroTagline(s), starters: heroStarters(s) } : undefined} />
         </>}
         <MemorySheet c={c} s={s} />
       </main>

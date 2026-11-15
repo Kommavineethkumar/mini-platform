@@ -20,7 +20,7 @@ export const ANSWER_MS = 8000;
 export interface WindowAsk { appId: string; viewId: string; params?: unknown; title: string }
 export type WindowAnswer = { ok: true; windowId: string; reused: boolean } | { ok: false; error: string };
 
-type Global = Window & { __MINI__?: { desktop?: boolean; windows?: boolean; windowId?: string }; ipc?: { postMessage(s: string): void } };
+type Global = Window & { __MINI__?: { desktop?: boolean; windows?: boolean; windowId?: string; runtimeId?: string }; ipc?: { postMessage(s: string): void } };
 const g = (typeof window !== "undefined" ? window : undefined) as Global | undefined;
 
 /** True inside a Mini desktop window (the same test as `isDesktop` in occlusion.ts, which the store must not import). */
@@ -35,6 +35,29 @@ export function postDesktop(msg: Record<string, unknown>): void {
 export const windowsSupported = () => isDesktop() && g?.__MINI__?.windows === true;
 /** The desktop's id of this window (`main`, `win_2`), when there is one. */
 export const desktopWindowId = () => g?.__MINI__?.windowId;
+/** The runtime id the desktop made for this window (`rt_…`), when it did. */
+export const desktopRuntimeId = () => g?.__MINI__?.runtimeId;
+
+/**
+ * Which shell this address is (docs/design/magnetic-layout-and-runtimes.md § 2.2): `/` is the main window;
+ * `/?pop=<app>%2F<view>` is a runtime window seeded with one view; `/?runtime=<rt_id>` one seeded from a stored layout.
+ */
+export type WindowMode = { kind: "main" } | { kind: "runtime"; seed?: { appId: string; viewId: string }; runtimeId?: string };
+export function parseWindowMode(search: string): WindowMode {
+  let q: URLSearchParams;
+  try { q = new URLSearchParams(search); } catch { return { kind: "main" }; }
+  const rt = q.get("runtime");
+  const runtimeId = rt && /^rt_[a-z0-9]{10}$/.test(rt) ? rt : undefined;
+  const p = q.get("pop");
+  if (p) {
+    let appId = "", viewId = "";
+    try { [appId = "", viewId = ""] = p.split("/").map(decodeURIComponent); } catch { /* a broken escape: not a seed */ }
+    if (appId && viewId) return { kind: "runtime", seed: { appId, viewId }, ...(runtimeId ? { runtimeId } : {}) };
+  }
+  return runtimeId ? { kind: "runtime", runtimeId } : { kind: "main" };
+}
+/** The address of a window seeded from a stored runtime layout (state/runtimeStore.ts). */
+export const runtimeUrl = (origin: string, runtimeId: string) => `${origin}/?runtime=${encodeURIComponent(runtimeId)}`;
 
 /** Do these params fit in a new window's address? */
 export function paramsFit(params: unknown): boolean {
@@ -50,11 +73,15 @@ export function popUrl(origin: string, v: { appId: string; viewId: string; param
 }
 
 /**
- * The view instance of the one frame in a pop-out. The desktop routes native pages by it: `pop_<windowId>` means
- * "the page goes into that window" (CONTRACT § 3.1). Without a desktop window id (a browser popup) it names the view.
+ * The view instance of a frame in a runtime window. The desktop routes native pages by it: `pop_<windowId>` means
+ * "the page goes into that window" (CONTRACT § 3.1), and with several frames per window each one is
+ * `pop_<windowId>.<itemId>` (window ids are `win_N`, item ids `v_[a-z0-9]+`, so the `.` is unambiguous). Without a
+ * desktop window id (a browser popup) it names the view, or is the item id itself.
  */
-export function popFrameId(appId: string, viewId: string, windowId?: string): string {
-  return windowId && /^[A-Za-z0-9_-]+$/.test(windowId) ? `pop_${windowId}` : `pop_${appId}_${viewId}`;
+export function popFrameId(appId: string, viewId: string, windowId?: string, itemId?: string): string {
+  const item = itemId && /^v_[a-z0-9]+$/.test(itemId) ? itemId : undefined;
+  if (windowId && /^[A-Za-z0-9_-]+$/.test(windowId)) return item ? `pop_${windowId}.${item}` : `pop_${windowId}`;
+  return item ?? `pop_${appId}_${viewId}`;
 }
 
 /** The native title of a pop-out: the app's name, then the view's own title when it has one that differs. */
@@ -117,8 +144,17 @@ export function openNativeWindow(
 
 // ---------------------------------------------------------------- who answers an app's UI actions
 
-export interface PopInfo { id: string; appId: string; viewId: string }
+export interface PopInfo { id: string; appId: string; viewId: string; runtimeId?: string; title?: string }
+/** What the desktop pushes beside the list: is the main window on screen, and which app window had the keyboard last. */
+export interface WindowsMeta { mainVisible?: boolean; primary?: string | null }
 let pops: PopInfo[] = [];
+let meta: WindowsMeta = {};
+const listeners = new Set<(list: readonly PopInfo[], meta: WindowsMeta) => void>();
+/** The last windows push. */
+export const windowList = (): readonly PopInfo[] => pops;
+export const windowsMeta = (): WindowsMeta => meta;
+/** Hear every windows push (the runtime bus builds its peers from it). Returns the unsubscribe. */
+export function onWindows(fn: (list: readonly PopInfo[], meta: WindowsMeta) => void): () => void { listeners.add(fn); return () => { listeners.delete(fn); }; }
 
 /** Parse the desktop's list of open pop-outs (`__MINI_SHELL__.windows`). */
 export function parseWindows(raw: unknown): PopInfo[] | null {
@@ -126,17 +162,35 @@ export function parseWindows(raw: unknown): PopInfo[] | null {
   const out: PopInfo[] = [];
   for (const r of raw) {
     if (!isObj(r) || typeof r.id !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(r.id) || !id(r.appId) || !id(r.viewId)) return null;
-    out.push({ id: r.id, appId: r.appId, viewId: r.viewId });
+    // Fields this shell does not know are ignored, so a newer desktop can say more.
+    out.push({ id: r.id, appId: r.appId, viewId: r.viewId, ...(typeof r.runtimeId === "string" && /^rt_[a-z0-9]{10}$/.test(r.runtimeId) ? { runtimeId: r.runtimeId } : {}), ...(typeof r.title === "string" && r.title ? { title: r.title.slice(0, 200) } : {}) });
   }
   return out;
 }
 
+/** The second argument of the windows push. Anything malformed reads as "not said". */
+export function parseWindowsMeta(raw: unknown): WindowsMeta {
+  if (!isObj(raw)) return {};
+  return { ...(typeof raw.mainVisible === "boolean" ? { mainVisible: raw.mainVisible } : {}), ...(typeof raw.primary === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(raw.primary) ? { primary: raw.primary } : raw.primary === null ? { primary: null } : {}) };
+}
+
 /** Exposed as `window.__MINI_SHELL__.windows`: the desktop says which pop-outs exist (every shell gets it). */
-export function receiveWindows(raw: unknown): boolean {
+export function receiveWindows(raw: unknown, rawMeta?: unknown): boolean {
   const l = parseWindows(raw);
   if (!l) return false;
   pops = l;
+  meta = parseWindowsMeta(rawMeta);
+  for (const fn of listeners) { try { fn(pops, meta); } catch (e) { console.warn("[mini] windows listener failed", e); } }
   return true;
+}
+
+/**
+ * Does this shell act on a host `view.open`? Every shell hears the event; exactly one opens the view: the app window
+ * that had the keyboard last (`primary`), else the main window (which asks to be shown when it is hidden). `self` is
+ * this shell's window id; a browser popup (`browser:…`) never answers, its opener does.
+ */
+export function isPrimary(self: string | undefined, info: WindowsMeta = meta): boolean {
+  return info.primary ? self === info.primary : !self || self === "main";
 }
 
 /** The pop-out ids in the order they were opened (`win_2` before `win_10`). */
@@ -183,3 +237,16 @@ export function moveBackToMain(v: { appId: string; viewId: string; params?: unkn
   } catch { /* the opener is gone or not ours */ }
   location.href = `${location.origin}/`;
 }
+
+/** "Show main window": un-hide and focus it. In a browser popup: focus the opener, or open the shell when it is gone. */
+export function showMainWindow() {
+  if (isDesktop()) { postDesktop({ type: "window", op: "showMain" }); return; }
+  try {
+    const op = window.opener as Window | null;
+    if (op && !op.closed) { op.focus(); return; }
+  } catch { /* the opener is not ours */ }
+  window.open(`${location.origin}/`, "mini-main");
+}
+
+/** Ask the desktop to make this window wider to the right (clamped to the screen; nothing when maximized). */
+export function growWindow(by = 420) { postDesktop({ type: "window", op: "grow", edge: "right", by }); }

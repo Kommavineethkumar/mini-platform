@@ -8,7 +8,7 @@ import { occlude } from "../shell";
 
 export { tileColor };
 
-/** Icon for a site: the page's own favicon when it gave one, else a letter tile. Private tabs show a plain tile. */
+/** Icon for a site: the page's own favicon when it gave one, else a monochrome letter tile. */
 export function SiteTile({ url, title, size = 16 }: { url: string; title?: string; size?: number }) {
   if (url.startsWith("mini://")) {
     const icon = url.includes("history") ? "history" : url.includes("bookmarks") ? "bookmark" : "globe";
@@ -17,7 +17,20 @@ export function SiteTile({ url, title, size = 16 }: { url: string; title?: strin
   const host = hostOf(url) || title || "?";
   const real = siteIcons.value[host];
   if (real) return <img aria-hidden="true" alt="" src={real} width={size} height={size} style={{ width: size, height: size, flex: "none", borderRadius: 4, objectFit: "contain" }} />;
-  return <span aria-hidden="true" style={{ width: size, height: size, flex: "none", borderRadius: 4, background: tileColor(host), color: "#fff", fontSize: Math.round(size * 0.62), fontWeight: 700, display: "inline-flex", alignItems: "center", justifyContent: "center" }}>{siteLetter(host)}</span>;
+  return <span aria-hidden="true" style={{ width: size, height: size, flex: "none", borderRadius: 4, background: "var(--fill2)", color: "var(--muted)", fontSize: Math.round(size * 0.62), fontWeight: 600, display: "inline-flex", alignItems: "center", justifyContent: "center" }}>{siteLetter(host)}</span>;
+}
+
+/**
+ * Monochrome badge for a site on the start page: holds the page's favicon when cached, else its initial on --fill2.
+ */
+export function SiteBadge({ url, title }: { url: string; title?: string }) {
+  const host = hostOf(url) || title || "?";
+  const real = url.startsWith("mini://") ? undefined : siteIcons.value[host];
+  return (
+    <span class="site-badge" aria-hidden="true">
+      {real ? <img alt="" src={real} width={16} height={16} /> : url.startsWith("mini://") ? <Icon name={url.includes("history") ? "history" : url.includes("bookmarks") ? "bookmark" : "globe"} size={14} /> : siteLetter(host)}
+    </span>
+  );
 }
 
 /**

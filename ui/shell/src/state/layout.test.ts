@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyWidths, clampDock, closeView, columns, DEFAULT_DOCK, dockOf, emptyLayout, fromLayout, maxPanesFor, moveView, openView, prune, resetWidths, resizePair, setMode, sidePanelOf, toLayout, weights, type ShellLayout } from "./layout";
+import { applyWidths, clampDock, closeView, columns, columnSlots, DEFAULT_DOCK, dockOf, emptyLayout, fromLayout, maxPanesFor, moveView, openView, prune, resetWidths, resizePair, setMode, sidePanelOf, toLayout, weights, type ShellLayout } from "./layout";
 
 const open = (l: ShellLayout, appId: string, extra: object = {}, opts = {}) => openView(l, { appId, viewId: "main", id: `${appId}1`, ...extra }, opts);
 const ids = (l: ShellLayout) => columns(l).map((c) => c.appId);
@@ -190,5 +190,218 @@ describe("persistence", () => {
     expect(ids(r)).toEqual(["a"]);
     expect(r.mode).toBe(1);
     expect(prune(l, () => true)).toBe(l);
+  });
+});
+
+// ------------------------------------------------------------- magnetic layout (magnetic-layout-and-runtimes.md § 2.5, § 3)
+import { absorb, applyPreset, columnDetents, DETENT_CATCH, DETENT_RELEASE, DETENTS, detentPositions, insertView, magnetize, parseDrop, release, setDockSpan, swapColumns } from "./layout";
+
+type Item = ShellLayout["items"][number];
+const it_ = (appId: string, slot: Item["slot"] = "pane", extra: Partial<Item> = {}): Item => ({ id: `${appId}1`, appId, viewId: "main", slot, ...extra }) as Item;
+const lay = (mode: 1 | 2 | 3, ...items: Item[]): ShellLayout => ({ mode, items });
+const colIds = (l: ShellLayout) => columns(l).map((c) => c.id);
+
+describe("detents", () => {
+  it("has the five rest points and a release wider than the catch", () => {
+    expect([...DETENTS]).toEqual([0.25, 1 / 3, 0.5, 2 / 3, 0.75]);
+    expect(DETENT_CATCH).toBe(10);
+    expect(DETENT_RELEASE).toBe(18);
+  });
+  it("skips detents that would break the minimum on either side", () => {
+    expect(detentPositions(1000, 280).map((d) => d.f)).toEqual([1 / 3, 0.5, 2 / 3]);
+    expect(detentPositions(2000, 280).map((d) => d.f)).toEqual([...DETENTS]);
+    expect(detentPositions(0, 10)).toEqual([]);
+  });
+  it("catches a free grip within 10px and not at 11", () => {
+    const near = magnetize(495, 1000, 280, { held: null });
+    expect(near).toEqual({ pos: 500, state: { held: 0.5 }, at: 0.5 });
+    const far = magnetize(489, 1000, 280, { held: null });
+    expect(far.pos).toBe(489);
+    expect(far.at).toBeNull();
+  });
+  it("holds a caught grip until the pointer is more than 18px away", () => {
+    const held = { held: 0.5 };
+    expect(magnetize(515, 1000, 280, held).pos).toBe(500);
+    expect(magnetize(482, 1000, 280, held).pos).toBe(500);
+    const out = magnetize(520, 1000, 280, held);
+    expect(out).toEqual({ pos: 520, state: { held: null }, at: null });
+  });
+  it("moves straight from one detent's hold into the next one's catch", () => {
+    const r = magnetize(660, 1000, 280, { held: 0.5 });
+    expect(r.at).toBe(2 / 3);
+    expect(r.pos).toBeCloseTo(666.67, 1);
+  });
+  it("keeps the grip inside the minimums when no detent holds it", () => {
+    expect(magnetize(100, 1000, 280, { held: null }).pos).toBe(280);
+    expect(magnetize(900, 1000, 280, { held: null }).pos).toBe(720);
+  });
+  it("measures two columns against the pair and three against the whole row", () => {
+    expect(columnDetents([400, 400], 0).map((d) => d.f)).toEqual([0.5]);
+    expect(columnDetents([400, 400, 400], 0).map((d) => d.f)).toEqual([0.25, 1 / 3]);
+    expect(columnDetents([400, 400, 400], 1).map((d) => d.f)).toEqual([2 / 3, 0.75]);
+    expect(columnDetents([400, 400], 1)).toEqual([]);
+  });
+});
+
+describe("drop targets and reorder", () => {
+  it("reads zone keys", () => {
+    expect(parseDrop("insert:2")).toEqual({ kind: "insert", index: 2 });
+    expect(parseDrop("swap:1")).toEqual({ kind: "swap", index: 1 });
+    expect(parseDrop("pane:0")).toEqual({ kind: "swap", index: 0 });
+    expect(parseDrop("dock")).toEqual({ kind: "dock" });
+    expect(parseDrop("side")).toEqual({ kind: "side" });
+    expect(parseDrop("tear")).toEqual({ kind: "tear" });
+    expect(parseDrop("insert:x")).toBeNull();
+    expect(parseDrop(null)).toBeNull();
+  });
+  it("inserts a column at an index, shifting the others", () => {
+    const l = lay(3, it_("a"), it_("b"), it_("c"));
+    expect(colIds(insertView(l, "a1", 3, 3))).toEqual(["b1", "c1", "a1"]);
+    expect(colIds(insertView(l, "c1", 0, 3))).toEqual(["c1", "a1", "b1"]);
+    expect(colIds(insertView(l, "b1", 0, 3))).toEqual(["b1", "a1", "c1"]);
+  });
+  it("is a no-op for the insertion points next to the dragged column", () => {
+    const l = lay(3, it_("a"), it_("b"), it_("c"));
+    expect(insertView(l, "a1", 0, 3)).toBe(l);
+    expect(insertView(l, "a1", 1, 3)).toBe(l);
+    expect(insertView(l, "zz", 1, 3)).toBe(l);
+  });
+  it("turns a docked view into a column when one is free", () => {
+    const l = lay(2, it_("a"), it_("b"), it_("d", "dock", { size: 220 }));
+    const r = insertView(l, "d1", 1, 3);
+    expect(colIds(r)).toEqual(["a1", "d1", "b1"]);
+    expect(r.mode).toBe(3);
+    expect(dockOf(r)).toBeUndefined();
+  });
+  it("swaps a docked view with a column when the row is full", () => {
+    const l = lay(2, it_("a"), it_("b"), it_("d", "dock", { size: 220 }));
+    const r = insertView(l, "d1", 1, 2);
+    expect(columns(r)).toHaveLength(2);
+    expect(colIds(r)).toContain("d1");
+    expect(r.items).toHaveLength(3);
+  });
+  it("swaps two columns with their sizes", () => {
+    const l = lay(2, it_("a", "pane", { size: 2 }), it_("b", "pane", { size: 1 }));
+    const r = swapColumns(l, 0, 1);
+    expect(columns(r).map((c) => [c.id, c.size])).toEqual([["b1", 1], ["a1", 2]]);
+    expect(swapColumns(l, 0, 0)).toBe(l);
+    expect(swapColumns(l, 0, 5)).toBe(l);
+  });
+});
+
+describe("presets and dock span", () => {
+  const three = lay(3, it_("a", "pane", { size: 3 }), it_("b"), it_("c"));
+  it("equal unsets every size", () => {
+    expect(columns(applyPreset(three, "equal", null).layout).map((c) => c.size)).toEqual([undefined, undefined, undefined]);
+  });
+  it("main-side gives the first column two thirds, side-main the last", () => {
+    expect(columns(applyPreset(three, "main-side", null).layout).map((c) => c.size)).toEqual([2, 0.5, 0.5]);
+    expect(columns(applyPreset(three, "side-main", null).layout).map((c) => c.size)).toEqual([0.5, 0.5, 2]);
+    const two = lay(2, it_("a"), it_("b"));
+    expect(weights(columns(applyPreset(two, "main-side", null).layout))).toEqual([2, 1]);
+  });
+  it("focus keeps the focused column and reports the others as closed", () => {
+    const r = applyPreset(three, "focus", "b1");
+    expect(colIds(r.layout)).toEqual(["b1"]);
+    expect(r.layout.mode).toBe(1);
+    expect(r.id).toBe("b1");
+    expect(r.closed.map((c) => c.id)).toEqual(["a1", "c1"]);
+  });
+  it("leaves a single column alone", () => {
+    const one = lay(1, it_("a"));
+    expect(applyPreset(one, "main-side", null).layout).toBe(one);
+  });
+  it("dock span is optional and 'first' is the absence of the field", () => {
+    const l = lay(2, it_("a"), it_("b"), it_("d", "dock"));
+    const all = setDockSpan(l, "all");
+    expect(all.dockSpan).toBe("all");
+    expect("dockSpan" in setDockSpan(all, "first")).toBe(false);
+  });
+});
+
+describe("absorb and release", () => {
+  const ids_ = () => { let n = 0; return () => `n${++n}`; };
+  const t = (appId: string, extra: object = {}) => ({ appId, viewId: "main", ...extra });
+  it("appends on the right and grows the mode", () => {
+    const r = absorb(lay(1, it_("a")), [t("b")], "right", 3, ids_());
+    expect(colIds(r.layout)).toEqual(["a1", "n1"]);
+    expect(r.layout.mode).toBe(2);
+    expect(r.accepted).toEqual([0]);
+    expect(r.ids).toEqual(["n1"]);
+  });
+  it("inserts on the left in the order sent", () => {
+    const r = absorb(lay(1, it_("a")), [t("b"), t("c")], "left", 3, ids_());
+    expect(columns(r.layout).map((c) => c.appId)).toEqual(["b", "c", "a"]);
+  });
+  it("fills the dock after the columns and refuses the rest, closing nothing", () => {
+    const full = lay(3, it_("a"), it_("b"), it_("c"));
+    const r = absorb(full, [t("d"), t("e")], "auto", 3, ids_());
+    expect(r.accepted).toEqual([0]);
+    expect(colIds(r.layout)).toEqual(["a1", "b1", "c1"]);
+    expect(dockOf(r.layout)).toMatchObject({ appId: "d", size: DEFAULT_DOCK });
+    expect(absorb(r.layout, [t("e")], "auto", 3, ids_()).accepted).toEqual([]);
+  });
+  it("respects a narrow window's column limit", () => {
+    const r = absorb(lay(1, it_("a")), [t("b")], "right", 1, ids_());
+    expect(colIds(r.layout)).toEqual(["a1"]);
+    expect(dockOf(r.layout)?.appId).toBe("b");
+  });
+  it("accepts a view that is already open without duplicating it", () => {
+    const l = lay(1, it_("a"));
+    const r = absorb(l, [t("a")], "right", 3, ids_());
+    expect(r.accepted).toEqual([0]);
+    expect(r.ids).toEqual(["a1"]);
+    expect(r.layout.items).toHaveLength(1);
+    expect(absorb(l, [t("a", { params: { q: 1 } })], "right", 3, ids_()).layout.items).toHaveLength(2);
+  });
+  it("the dock edge keeps a sensible height", () => {
+    expect(dockOf(absorb(lay(1, it_("a")), [t("b", { size: 300 })], "dock", 3, ids_()).layout)?.size).toBe(300);
+    expect(dockOf(absorb(lay(1, it_("a")), [t("b", { size: 40 })], "dock", 3, ids_()).layout)?.size).toBe(DEFAULT_DOCK);
+  });
+  it("returns the same layout when nothing was taken", () => {
+    const l = lay(1, it_("a"));
+    expect(absorb(l, [], "right", 3).layout).toBe(l);
+    expect(absorb(l, [{ appId: 1 } as never], "right", 3).layout).toBe(l);
+  });
+  it("release removes views, shrinks the mode and reports nothing closed", () => {
+    const l = lay(2, it_("a"), it_("b"));
+    const r = release(l, ["b1"]);
+    expect(colIds(r)).toEqual(["a1"]);
+    expect(r.mode).toBe(1);
+    expect(release(l, ["zz"])).toBe(l);
+  });
+  it("release of the dock drops the dock span", () => {
+    const l = setDockSpan(lay(2, it_("a"), it_("b"), it_("d", "dock")), "all");
+    expect("dockSpan" in release(l, ["d1"])).toBe(false);
+  });
+});
+
+describe("sparse split columns", () => {
+  it("moves a single pane in 2-split mode into column 1 and back without clamping to 0", () => {
+    const start = open(emptyLayout(2), "a").layout;
+    expect(columnSlots(start).map((c) => c?.id ?? null)).toEqual(["a1", null]);
+
+    const moved = moveView(start, "a1", { slot: "pane", index: 1 });
+    expect(moved.mode).toBe(2);
+    expect(columnSlots(moved).map((c) => c?.id ?? null)).toEqual([null, "a1"]);
+
+    const back = moveView(moved, "a1", { slot: "pane", index: 0 });
+    expect(columnSlots(back).map((c) => c?.id ?? null)).toEqual(["a1", null]);
+    expect("col" in columns(back)[0]!).toBe(false);
+  });
+
+  it("fills the empty first slot when a second view opens, and round-trips sparse col through persistence", () => {
+    const sparse = moveView(open(emptyLayout(2), "a").layout, "a1", { slot: "pane", index: 1 });
+    const roundTripped = fromLayout(JSON.parse(JSON.stringify(toLayout(sparse))));
+    expect(columnSlots(roundTripped).map((c) => c?.id ?? null)).toEqual([null, "a1"]);
+
+    const filled = open(roundTripped, "b").layout;
+    expect(columnSlots(filled).map((c) => c?.id ?? null)).toEqual(["b1", "a1"]);
+    expect(columns(filled).every((c) => !("col" in c))).toBe(true);
+  });
+
+  it("opens directly into a requested empty column index", () => {
+    const r = open(emptyLayout(2), "a", {}, { column: 1 });
+    expect(columnSlots(r.layout).map((c) => c?.id ?? null)).toEqual([null, "a1"]);
   });
 });

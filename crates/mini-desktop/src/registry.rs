@@ -14,8 +14,9 @@ pub const MAX_TOTAL: usize = 64;
 
 /// The id of the main window.
 pub const MAIN_WINDOW: &str = "main";
-/// A pop-out window's view instance is its window id behind this prefix (`pop_win_3`): the shell names the
-/// one frame of a pop-out that way, so a page's `viewInstance` says which window the page belongs in.
+/// A pop-out window's frames carry its window id behind this prefix: `pop_win_3` (the one frame of an old, single-view
+/// pop-out) or `pop_win_3.v_lx2k9a1` (one frame among several; the item id follows the first `.`). So a page's
+/// `viewInstance` says which window the page belongs in.
 pub const POP_INSTANCE_PREFIX: &str = "pop_";
 
 /// The view instance of the one frame in pop-out window `window_id`.
@@ -23,8 +24,20 @@ pub fn pop_instance(window_id: &str) -> String {
     format!("{POP_INSTANCE_PREFIX}{window_id}")
 }
 
-/// What the desktop knows about a pop-out window (the main window is not listed).
-#[derive(Debug, Clone, PartialEq)]
+/// The view instance of frame `item_id` in pop-out window `window_id` (a window that holds several views).
+pub fn pop_item_instance(window_id: &str, item_id: &str) -> String {
+    format!("{POP_INSTANCE_PREFIX}{window_id}.{item_id}")
+}
+
+/// The pop-out window a view instance names: the text between `pop_` and the first `.` (or the end). `None` for the
+/// main window's frames. Window ids are `win_N` and never hold a `.`, so the split is unambiguous.
+pub fn window_of_instance(view_instance: &str) -> Option<&str> {
+    let rest = view_instance.strip_prefix(POP_INSTANCE_PREFIX)?;
+    Some(rest.split_once('.').map_or(rest, |(window, _)| window))
+}
+
+/// One view a pop-out window shows (the main window is not listed).
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WindowInfo {
     pub app_id: String,
     pub view_id: String,
@@ -49,7 +62,7 @@ pub struct Entry {
 pub struct Registry {
     inner: Arc<Mutex<HashMap<String, Entry>>>,
     /// The open pop-out windows (written on the main thread, read when a page is created).
-    windows: Arc<Mutex<HashMap<String, WindowInfo>>>,
+    windows: Arc<Mutex<HashMap<String, Vec<WindowInfo>>>>,
     /// Console and network logs of the open pages (written by engine callbacks, read by `console` and `network`).
     logs: Arc<Mutex<HashMap<String, PageLogs>>>,
 }
@@ -64,35 +77,47 @@ impl Registry {
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    fn lock_windows(&self) -> MutexGuard<'_, HashMap<String, WindowInfo>> {
+    fn lock_windows(&self) -> MutexGuard<'_, HashMap<String, Vec<WindowInfo>>> {
         self.windows.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// A pop-out window opened.
+    /// A pop-out window opened, showing `info`.
     pub fn add_window(&self, id: &str, info: WindowInfo) {
-        self.lock_windows().insert(id.to_string(), info);
+        self.lock_windows().insert(id.to_string(), vec![info]);
+    }
+
+    /// A pop-out's shell reported the views it shows now. `false` when the window is not open (nothing is recorded).
+    pub fn set_window_views(&self, id: &str, views: Vec<WindowInfo>) -> bool {
+        match self.lock_windows().get_mut(id) {
+            Some(slot) => {
+                *slot = views;
+                true
+            }
+            None => false,
+        }
     }
 
     /// A pop-out window closed.
-    pub fn remove_window(&self, id: &str) -> Option<WindowInfo> {
+    pub fn remove_window(&self, id: &str) -> Option<Vec<WindowInfo>> {
         self.lock_windows().remove(id)
     }
 
-    pub fn window(&self, id: &str) -> Option<WindowInfo> {
+    /// The views pop-out `id` shows; `None` when it is not open.
+    pub fn window_views(&self, id: &str) -> Option<Vec<WindowInfo>> {
         self.lock_windows().get(id).cloned()
     }
 
     /// The window a page created by `app_id` from the frame `view_instance` goes into. A pop-out's frame (its
-    /// instance is `pop_<window id>`) puts pages in that window, but only for the app the window shows; a
-    /// pop-out that is gone (or never was) is `not_found`, never the main window, so a late page cannot land
-    /// over the wrong view. Every other instance (the main window's frames) is the main window.
+    /// instance is `pop_<window id>` or `pop_<window id>.<item id>`) puts pages in that window, but only for an app the
+    /// window shows; a pop-out that is gone (or never was) is `not_found`, never the main window, so a late page cannot
+    /// land over the wrong view. Every other instance (the main window's frames) is the main window.
     pub fn route(&self, app_id: &str, view_instance: &str) -> MiniResult<String> {
-        let Some(window_id) = view_instance.strip_prefix(POP_INSTANCE_PREFIX) else {
+        let Some(window_id) = window_of_instance(view_instance) else {
             return Ok(MAIN_WINDOW.to_string());
         };
-        match self.window(window_id) {
+        match self.window_views(window_id) {
             None => Err(MiniError::not_found("That window was closed.")),
-            Some(w) if w.app_id == app_id => Ok(window_id.to_string()),
+            Some(views) if views.iter().any(|v| v.app_id == app_id) => Ok(window_id.to_string()),
             Some(_) => Err(MiniError::forbidden("That window belongs to another app.")),
         }
     }
@@ -318,6 +343,40 @@ pub(crate) mod tests {
         assert_eq!(r.route("a", &pop_instance("win_9")).unwrap_err().code, ErrorCode::NotFound);
         r.remove_window("win_1");
         assert_eq!(r.route("a", &pop_instance("win_1")).unwrap_err().code, ErrorCode::NotFound);
+    }
+
+    #[test]
+    fn instances_name_their_window() {
+        assert_eq!(window_of_instance("pop_win_3"), Some("win_3"));
+        assert_eq!(window_of_instance("pop_win_3.v_ab1"), Some("win_3"));
+        assert_eq!(window_of_instance("pop_win_3.v_ab1.x"), Some("win_3"));
+        assert_eq!(window_of_instance(&pop_instance("win_12")), Some("win_12"));
+        assert_eq!(window_of_instance(&pop_item_instance("win_12", "v_lx2k9a1")), Some("win_12"));
+        for main in ["v_1abc", "main", "", "popwin_3", "win_3.v_ab1"] {
+            assert_eq!(window_of_instance(main), None, "{main}");
+        }
+    }
+
+    #[test]
+    fn a_window_with_several_views_takes_pages_of_each_app_it_shows() {
+        let r = Registry::new();
+        r.add_window("win_3", WindowInfo { app_id: "a".into(), view_id: "main".into() });
+        let frame = pop_item_instance("win_3", "v_ab1");
+        assert_eq!(r.route("a", &frame).unwrap(), "win_3");
+        assert_eq!(r.route("b", &frame).unwrap_err().code, ErrorCode::Forbidden);
+        // the shell reports a second view: both apps may put pages there, from either kind of frame id
+        assert!(r.set_window_views("win_3", vec![WindowInfo { app_id: "a".into(), view_id: "main".into() }, WindowInfo { app_id: "b".into(), view_id: "list".into() }]));
+        assert_eq!(r.route("b", &frame).unwrap(), "win_3");
+        assert_eq!(r.route("b", &pop_instance("win_3")).unwrap(), "win_3");
+        assert_eq!(r.route("c", &frame).unwrap_err().code, ErrorCode::Forbidden);
+        // a view that moved away takes its app's right with it
+        assert!(r.set_window_views("win_3", vec![WindowInfo { app_id: "b".into(), view_id: "list".into() }]));
+        assert_eq!(r.route("a", &frame).unwrap_err().code, ErrorCode::Forbidden);
+        // a report for a window that is not open records nothing
+        assert!(!r.set_window_views("win_9", vec![WindowInfo { app_id: "a".into(), view_id: "main".into() }]));
+        assert_eq!(r.route("a", &pop_item_instance("win_9", "v_1")).unwrap_err().code, ErrorCode::NotFound);
+        assert_eq!(r.remove_window("win_3").map(|v| v.len()), Some(1));
+        assert_eq!(r.route("b", &frame).unwrap_err().code, ErrorCode::NotFound);
     }
 
     #[test]

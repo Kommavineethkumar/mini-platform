@@ -1,8 +1,8 @@
 import { useState } from "preact/hooks";
-import { Button, Card, Field, IconButton, PageHead, Pill, Segmented, Select, Sheet, TextArea } from "@mini/kit";
+import { Button, Card, Field, IconButton, Pill, Segmented, Select, Sheet, TextArea } from "@mini/kit";
 import * as api from "../portal";
 import { mini } from "../host";
-import { Async, EmptyState, Note, Page, SearchBox, confirmDialog, copyText, run, toast, useBusy, useResource } from "../kitx";
+import { Async, EmptyState, Note, Page, SearchBox, confirmDialog, copyText, run, toast, useBusy, useResource, PageHead } from "../kitx";
 import { useSession } from "../session";
 import { bare, fmtTime } from "../util";
 import { LIMITS, MODES, addToMyAgent, blankBot, botInput, filterBots, formFromBot, modeLabel, openInAgent, validateBot, type BotForm } from "../bots";
