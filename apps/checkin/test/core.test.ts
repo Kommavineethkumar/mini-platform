@@ -29,3 +29,38 @@ describe("check-in and release calculations", () => {
     expect(readiness([task("high risk", "done", { labels: ["high risk"] })], []).unapproved).toBe(1);
   });
 });
+
+import { composeDraft, focusCandidates, noteCandidates, runCandidates } from "../src/core";
+describe("smart draft", () => {
+  it("parses defensively and composes buckets", () => {
+    expect(runCandidates({ nope: 1 })).toBeNull();
+    expect(focusCandidates(null)).toBeNull();
+    expect(noteCandidates({ notes: [{ id: "n", text: "Plan\nmore" }, 3] })?.[0]?.title).toBe("Plan");
+    const runs = runCandidates({ runs: [{ id: "r", title: "Ship", status: "done", endedAt: 1000 }, { id: "x", title: "Err", status: "error" }] }, 2000)!;
+    expect(runs.map(r => r.title)).toEqual(["Ship"]);
+    expect(composeDraft(runs).done).toBe("- Ship");
+  });
+});
+
+import { boardCandidates, mergeDraft, selectedByDefault } from "../src/core";
+describe("malformed payloads and merging", () => {
+  it("returns null for malformed shapes of every source", () => {
+    for (const bad of [undefined, null, 5, "x", [], { runs: "x" }, { digests: {} }, { notes: 1 }]) {
+      if (!(bad && typeof bad === "object" && !Array.isArray(bad))) { expect(runCandidates(bad)).toBeNull(); expect(focusCandidates(bad)).toBeNull(); expect(noteCandidates(bad)).toBeNull(); }
+    }
+    expect(boardCandidates({})).toBeNull();
+    expect(runCandidates({ runs: "x" })).toBeNull();
+    expect(focusCandidates({ digests: {} })).toBeNull();
+    expect(noteCandidates({ notes: 1 })).toBeNull();
+    expect(boardCandidates([null, 1, { id: 1 }, { id: "a", title: "" }])).toEqual([]);
+    expect(focusCandidates({ digests: [null, { id: "f" }] })).toEqual([]);
+  });
+  it("only board items are selected by default", () => {
+    const b = boardCandidates([{ id: "a", title: "A", column: "todo" }])![0];
+    expect(selectedByDefault(b)).toBe(true);
+    expect(selectedByDefault(noteCandidates({ notes: [{ id: "n", text: "N" }] })![0])).toBe(false);
+  });
+  it("appends without duplicating or removing typed text", () => {
+    expect(mergeDraft({ done: "- Mine\n- A", next: "", blockers: "" }, { done: "- A\n- B", next: "- C", blockers: "" })).toEqual({ done: "- Mine\n- A\n- B", next: "- C", blockers: "" });
+  });
+});

@@ -141,6 +141,10 @@
           "manual": {
             "type": "boolean",
             "description": "Set when you ran it by hand: a failure is recorded but not counted towards auto-pause."
+          },
+          "deferred": {
+            "type": "boolean",
+            "description": "Set on the retry Recipes registers when a run was held back by Focus (the host sends it; do not set it yourself)."
           }
         },
         "required": [
@@ -192,7 +196,8 @@
         "type": "object",
         "properties": {
           "recipe": {
-            "type": "object"
+            "type": "object",
+            "description": "A recipe. A step with action agent.bot.trigger.v1 triggers a Bot: its input is { botId, botTitle?, event?: 'recipes.step', payload? } (botId is used, botTitle is display only; payload strings may use {{input}} templates). Each firing gets a stable dedupeKey, so a repeated wake of the same scheduled slot does not trigger twice."
           }
         },
         "required": [
@@ -390,6 +395,37 @@
           "cooldownSec": {
             "type": "number",
             "minimum": 0
+          },
+          "timeZone": {
+            "type": "string",
+            "description": "IANA time zone for daily/weekday/days schedules (e.g. America/Los_Angeles). Wall-clock times stay right across daylight saving. Wins over tzOffsetMinutes; an unknown name is ignored and the offset applies."
+          },
+          "respectFocus": {
+            "type": "boolean",
+            "description": "Hold scheduled runs while a Focus session is on (recorded as 'Deferred during Focus') and try again after it ends. Default off; Run now always runs."
+          },
+          "botTrigger": {
+            "type": "object",
+            "description": "Also trigger an Agent Bot after each run via agent.bot.trigger.v1. The Bot is named by botId; botTitle is only for display.",
+            "properties": {
+              "botId": {
+                "type": "string"
+              },
+              "botTitle": {
+                "type": "string"
+              },
+              "event": {
+                "type": "string",
+                "description": "Defaults to recipes.routine.fired."
+              },
+              "payload": {
+                "type": "object",
+                "description": "Sent with the event; {{input}} templates fill from the routine's inputs."
+              }
+            },
+            "required": [
+              "botId"
+            ]
           }
         }
       },

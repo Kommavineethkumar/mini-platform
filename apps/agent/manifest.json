@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.agent",
   "name": "Agent",
-  "version": "1.4.2",
+  "version": "1.5.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -58,7 +58,7 @@
     {
       "id": "agent.bot.create.v1",
       "title": "Create an agent bot",
-      "description": "Creates a persistent bot conversation with optional role instructions, mode, models, allowed action patterns, and a schedule hint.",
+      "description": "Creates a persistent bot conversation with optional role instructions, mode, models, allowed action patterns, a schedule hint, a persona, run limits, skills, triggers and handoffs to other bots.",
       "input": {
         "type": "object",
         "properties": {
@@ -74,7 +74,53 @@
           "botInstructions": { "type": "string", "maxLength": 20000 },
           "botMode": { "type": "string", "enum": ["read", "ask", "full"] },
           "botModel": { "type": "string", "maxLength": 200 },
-          "botAllowedActions": { "type": "array", "maxItems": 64, "items": { "type": "string", "minLength": 1, "maxLength": 100, "description": "An action pattern: letters, digits and . _ - : * (notes.*, teamboard.task.create.v1, *)." } }
+          "botAllowedActions": { "type": "array", "maxItems": 64, "items": { "type": "string", "minLength": 1, "maxLength": 100, "description": "An action pattern: letters, digits and . _ - : * (notes.*, teamboard.task.create.v1, *)." } },
+          "persona": { "type": "string", "enum": ["concise", "thorough", "friendly", "skeptical", "custom"], "description": "How the bot writes and how much it checks." },
+          "fallbackModel": { "type": "string", "maxLength": 200, "description": "Model id to switch to when the bot's own model keeps failing." },
+          "thinking": { "type": "string", "enum": ["off", "on", "hard"] },
+          "maxSteps": { "type": "integer", "minimum": 1, "maximum": 200, "description": "Most tool calls in one run of the bot." },
+          "tokenBudget": { "type": "integer", "minimum": 0, "maximum": 10000000, "description": "Tokens one run of the bot may use. 0 turns the limit off." },
+          "maxRunsPerHour": { "type": "integer", "minimum": 0, "maximum": 120, "description": "Most runs a trigger may start in an hour. 0 turns the limit off." },
+          "circuitThreshold": { "type": "integer", "minimum": 1, "maximum": 20, "description": "Failures in a row before the bot stops running by itself (default 3)." },
+          "skills": { "type": "array", "maxItems": 32, "items": { "type": "string", "minLength": 1, "maxLength": 300, "description": "A skill name from the Skills list." } },
+          "triggers": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": { "type": "string", "maxLength": 100 },
+                "kind": { "type": "string", "enum": ["schedule", "event", "webhook", "heartbeat", "mention"] },
+                "label": { "type": "string", "maxLength": 120 },
+                "enabled": { "type": "boolean" },
+                "scheduleHint": { "type": "string", "maxLength": 2000 },
+                "eventTopic": { "type": "string", "maxLength": 200 },
+                "filter": { "type": "object", "additionalProperties": { "type": "string" } },
+                "stopCondition": { "type": "string", "maxLength": 2000 },
+                "missedPolicy": { "type": "string", "enum": ["skip", "run_once"] },
+                "limitPolicy": { "type": "string", "enum": ["wait", "skip"] },
+                "prompt": { "type": "string", "maxLength": 20000 }
+              },
+              "required": ["kind"]
+            }
+          },
+          "handoffs": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": { "type": "string", "maxLength": 100 },
+                "targetBotId": { "type": "string", "minLength": 1 },
+                "targetBotTitle": { "type": "string", "maxLength": 120 },
+                "on": { "type": "string", "enum": ["always", "escalation", "keyword", "explicit"] },
+                "keyword": { "type": "string", "maxLength": 200 },
+                "instruction": { "type": "string", "maxLength": 2000 },
+                "maxHops": { "type": "integer", "minimum": 1, "maximum": 3, "description": "Most handoffs in a row this rule may extend a chain to (at most 3)." }
+              },
+              "required": ["targetBotId"]
+            }
+          }
         },
         "required": ["title"]
       },
@@ -102,23 +148,169 @@
     {
       "id": "agent.bot.state.v1",
       "title": "Read or update bot state",
-      "description": "Inspect, replace, or clear a bot's persistent JSON state.",
+      "description": "Inspect, replace, or clear a bot's persistent working memory. Without op: read it as JSON text, replace it with value, or clear it. With op: get, list, set, patch or delete single keys (with kind and ttlMs), clear it, or record ids in a seen-set and learn which are new.",
       "input": {
         "type": "object",
         "properties": {
-          "conversationId": { "type": "string", "minLength": 1 },
-          "clear": { "type": "boolean" },
-          "value": { "type": "string", "description": "A JSON object to replace the bot state with (at most 4 KB)." }
-        },
-        "required": ["conversationId"]
+          "conversationId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "botId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Alias for conversationId."
+          },
+          "clear": {
+            "type": "boolean"
+          },
+          "value": {
+            "type": "string",
+            "description": "Without op: a JSON object to replace the bot state with (at most 4 KB). With op patch: JSON text of the keys to set."
+          },
+          "op": {
+            "type": "string",
+            "enum": [
+              "get",
+              "set",
+              "patch",
+              "delete",
+              "list",
+              "clear",
+              "seen"
+            ]
+          },
+          "key": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "keys": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "maxItems": 100
+          },
+          "prefix": {
+            "type": "string",
+            "description": "For list: only keys that start with this."
+          },
+          "entryValue": {
+            "description": "For set: the key's value (any JSON; null deletes it). For patch: an object of keys to set (null deletes a key)."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "cursor",
+              "seen",
+              "summary",
+              "note"
+            ]
+          },
+          "ttlMs": {
+            "type": "integer",
+            "minimum": 1000,
+            "maximum": 31536000000
+          },
+          "set": {
+            "type": "string",
+            "maxLength": 80,
+            "description": "For seen: the seen-set's name (default: default)."
+          },
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "minItems": 1,
+            "maxItems": 500
+          },
+          "dryRun": {
+            "type": "boolean",
+            "description": "For seen: report which ids are new without recording them."
+          }
+        }
       },
       "output": {
         "type": "object",
         "properties": {
-          "conversationId": { "type": "string" },
-          "state": { "type": "string" }
+          "conversationId": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "op": {
+            "type": "string"
+          },
+          "value": {
+            "type": "object"
+          },
+          "doc": {
+            "type": "object"
+          },
+          "key": {
+            "type": "string"
+          },
+          "found": {
+            "type": "boolean"
+          },
+          "entryValue": {},
+          "entries": {
+            "type": "object"
+          },
+          "keys": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "seenSets": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "patched": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "deleted": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "set": {
+            "type": "string"
+          },
+          "unseen": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "alreadySeen": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "total": {
+            "type": "integer"
+          },
+          "dryRun": {
+            "type": "boolean"
+          }
         },
-        "required": ["conversationId", "state"]
+        "required": [
+          "conversationId",
+          "state"
+        ]
       },
       "sideEffect": "local",
       "handler": "worker"
@@ -161,6 +353,34 @@
           "mustExist": {
             "type": "boolean",
             "description": "With conversationId: fail with not_found instead of starting a new chat when it was deleted (used by heartbeat routines)."
+          },
+          "interactionMode": {
+            "type": "string",
+            "enum": [
+              "act",
+              "plan",
+              "review"
+            ],
+            "description": "act (default) does the task; plan writes a plan and changes nothing; review reports findings and changes nothing."
+          },
+          "dryRun": {
+            "type": "boolean",
+            "description": "Write and send nothing: the answer says what the run would have done."
+          },
+          "triggerSource": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "What started the run when it was not a person (a trigger id, webhook, heartbeat)."
+          },
+          "fallbackModel": {
+            "type": "string",
+            "description": "Model id to switch to when the run's model keeps failing. Defaults to the app setting."
+          },
+          "handoffDepth": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 8,
+            "description": "How many bot-to-bot handoffs led to this run."
           }
         },
         "required": [
@@ -226,6 +446,28 @@
               "full"
             ],
             "description": "A stricter mode than the person's setting for the sub-task."
+          },
+          "role": {
+            "type": "string",
+            "maxLength": 100,
+            "description": "The sub-agent's role: explore, planner, worker, reviewer, researcher, or a custom role's name."
+          },
+          "thinking": {
+            "type": "string",
+            "enum": [
+              "off",
+              "on",
+              "hard"
+            ]
+          },
+          "botId": {
+            "type": "string",
+            "description": "Run the sub-task as this bot (its conversation id) instead of a fresh agent."
+          },
+          "tokenBudget": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Tokens the sub-task may use. 0 turns the limit off."
           }
         },
         "required": [
@@ -338,6 +580,1325 @@
       "handler": "worker"
     },
     {
+      "id": "agent.bot.trigger.v1",
+      "title": "Fire a bot trigger",
+      "description": "Fires one of a bot's triggers, or a webhook or event aimed at the bot. A repeated idempotency key returns the first result instead of running again; the trigger's payload filter, the bot's circuit breaker and its runs-per-hour limit are checked first. A failed run is kept as a dead letter to retry. The payload is passed to the bot as untrusted data.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "conversationId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The bot's conversation id."
+          },
+          "botId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Alias for conversationId."
+          },
+          "event": {
+            "type": "string",
+            "maxLength": 120,
+            "description": "Event name for cross-app event firings (e.g. teamboard.task.assigned, recipes.step)."
+          },
+          "triggerId": {
+            "type": "string",
+            "maxLength": 100,
+            "description": "The trigger to fire. Absent: the first enabled trigger of kind."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "schedule",
+              "event",
+              "webhook",
+              "heartbeat",
+              "mention"
+            ]
+          },
+          "idempotencyKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "A second call with the same key within 24 hours does not run again."
+          },
+          "dedupeKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "Alias for idempotencyKey."
+          },
+          "payload": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 16384
+              },
+              {
+                "type": "object"
+              }
+            ],
+            "description": "The event or webhook body as JSON text of an object or an object (at most 16 KB), matched against the trigger's filter."
+          },
+          "dryRun": {
+            "type": "boolean",
+            "description": "Write and send nothing; uses no idempotency key and counts toward no limit."
+          },
+          "prompt": {
+            "type": "string",
+            "maxLength": 100000,
+            "description": "Replaces the trigger's own prompt for this firing."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "fired": {
+            "type": "boolean"
+          },
+          "triggered": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why it did not fire (duplicate, disabled, filtered, circuit_open, rate_limited, not_found) or error when its run failed."
+          },
+          "skippedReason": {
+            "type": "string"
+          },
+          "duplicate": {
+            "type": "boolean"
+          },
+          "deduplicated": {
+            "type": "boolean"
+          },
+          "dryRun": {
+            "type": "boolean"
+          },
+          "conversationId": {
+            "type": "string"
+          },
+          "triggerId": {
+            "type": "string"
+          },
+          "runId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "running",
+              "waiting",
+              "done",
+              "stopped",
+              "error"
+            ]
+          },
+          "text": {
+            "type": "string"
+          },
+          "deadLetterId": {
+            "type": "string"
+          },
+          "retryAfterMs": {
+            "type": "number"
+          },
+          "handoffs": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        },
+        "required": [
+          "fired",
+          "conversationId"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "timeoutMs": 600000
+    },
+    {
+      "id": "agent.bot.deadletter.v1",
+      "title": "Bot dead letters",
+      "description": "Lists bot runs that failed for good (or were held over a bot's run limit), retries one on its bot, or discards it.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "op": {
+            "type": "string",
+            "enum": [
+              "list",
+              "retry",
+              "discard"
+            ],
+            "default": "list"
+          },
+          "id": {
+            "type": "string",
+            "description": "For retry and discard: the entry."
+          },
+          "conversationId": {
+            "type": "string",
+            "description": "Only this bot's entries. Absent: every bot's."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "retrying",
+              "resolved",
+              "discarded"
+            ]
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "conversationId": {
+                  "type": "string"
+                },
+                "botTitle": {
+                  "type": "string"
+                },
+                "triggerId": {
+                  "type": "string"
+                },
+                "source": {
+                  "type": "string"
+                },
+                "prompt": {
+                  "type": "string"
+                },
+                "error": {
+                  "type": "string"
+                },
+                "errorClass": {
+                  "type": "string"
+                },
+                "failedAt": {
+                  "type": "number"
+                },
+                "attempts": {
+                  "type": "integer"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "pending",
+                    "retrying",
+                    "resolved",
+                    "discarded"
+                  ]
+                },
+                "lastRunId": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "conversationId",
+                "source",
+                "prompt",
+                "error",
+                "failedAt",
+                "attempts",
+                "status"
+              ]
+            }
+          },
+          "runId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "running",
+              "waiting",
+              "done",
+              "stopped",
+              "error"
+            ]
+          },
+          "discarded": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "entries"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "timeoutMs": 600000
+    },
+    {
+      "id": "agent.bot.test.v1",
+      "title": "Test a bot in a sandbox",
+      "description": "Runs a bot once against a sandbox copy of itself (a trigger, payload, prompt or one of its test cases) and reports what it would do: trigger selection, steps, proposed changes, working-memory diff, handoff preview, triage escalation, assertions and cost. Writes nothing to the bot, its chat, its health, limits or memory.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "botId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "conversationId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Alias for botId."
+          },
+          "triggerId": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "schedule",
+              "event",
+              "webhook",
+              "heartbeat",
+              "mention"
+            ]
+          },
+          "event": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "payload": {
+            "description": "The trigger payload: JSON text of an object or an object, at most 16 KB."
+          },
+          "prompt": {
+            "type": "string",
+            "maxLength": 100000
+          },
+          "stateOverlay": {
+            "type": "object",
+            "description": "Working-memory keys to pretend the bot has for this test."
+          },
+          "model": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "testCaseId": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string"
+          },
+          "botId": {
+            "type": "string"
+          },
+          "dryRun": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "running",
+              "waiting",
+              "done",
+              "stopped",
+              "error"
+            ]
+          },
+          "triggerMatched": {
+            "type": "boolean"
+          },
+          "triggerId": {
+            "type": "string"
+          },
+          "triggerLabel": {
+            "type": "string"
+          },
+          "filterReason": {
+            "type": "string"
+          },
+          "renderedPrompt": {
+            "type": "string"
+          },
+          "triage": {
+            "type": "object",
+            "properties": {
+              "triageModel": {
+                "type": "string"
+              },
+              "finalModel": {
+                "type": "string"
+              },
+              "escalated": {
+                "type": "boolean"
+              },
+              "reason": {
+                "type": "string"
+              }
+            }
+          },
+          "trace": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "stepId": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "action": {
+                  "type": "string"
+                },
+                "risk": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string"
+                },
+                "durationMs": {
+                  "type": "number"
+                },
+                "simulated": {
+                  "type": "boolean"
+                },
+                "summary": {
+                  "type": "string"
+                },
+                "diff": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "proposedMutations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "stepId": {
+                  "type": "string"
+                },
+                "action": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "input": {},
+                "diff": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "stateDiff": {
+            "type": "object",
+            "properties": {
+              "before": {
+                "type": "object"
+              },
+              "after": {
+                "type": "object"
+              },
+              "changedKeys": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "handoffPreview": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "ruleId": {
+                  "type": "string"
+                },
+                "targetBotId": {
+                  "type": "string"
+                },
+                "targetBotTitle": {
+                  "type": "string"
+                },
+                "on": {
+                  "type": "string"
+                },
+                "wouldFire": {
+                  "type": "boolean"
+                },
+                "renderedPrompt": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "assertions": {
+            "type": "object",
+            "properties": {
+              "passed": {
+                "type": "boolean"
+              },
+              "checks": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "label": {
+                      "type": "string"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "detail": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "metrics": {
+            "type": "object",
+            "properties": {
+              "durationMs": {
+                "type": "number"
+              },
+              "steps": {
+                "type": "integer"
+              },
+              "tokens": {
+                "type": "object",
+                "properties": {
+                  "inputTokens": {
+                    "type": "number"
+                  },
+                  "outputTokens": {
+                    "type": "number"
+                  }
+                }
+              }
+            }
+          },
+          "text": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "runId",
+          "botId",
+          "dryRun",
+          "status",
+          "triggerMatched",
+          "renderedPrompt",
+          "trace",
+          "proposedMutations",
+          "stateDiff",
+          "handoffPreview",
+          "metrics",
+          "text"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker",
+      "timeoutMs": 120000
+    },
+    {
+      "id": "agent.bot.runs.v1",
+      "title": "Bot run ledger",
+      "description": "Lists a bot's recent runs (newest first: what fired it, how it ended, steps, tokens, escalation, handoffs) with its health and telemetry (success, average and p95 run time, average tokens, escalations) and when its schedule triggers fire next.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "botId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "conversationId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Alias for botId."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "running",
+              "waiting",
+              "done",
+              "stopped",
+              "error"
+            ]
+          },
+          "includeDryRun": {
+            "type": "boolean"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "conversationId": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "runId": {
+                  "type": "string"
+                },
+                "conversationId": {
+                  "type": "string"
+                },
+                "at": {
+                  "type": "number"
+                },
+                "endedAt": {
+                  "type": "number"
+                },
+                "durationMs": {
+                  "type": "number"
+                },
+                "triggerId": {
+                  "type": "string"
+                },
+                "source": {
+                  "type": "string"
+                },
+                "payloadPreview": {
+                  "type": "string"
+                },
+                "payloadRef": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "running",
+                    "waiting",
+                    "done",
+                    "stopped",
+                    "error"
+                  ]
+                },
+                "reason": {
+                  "type": "string"
+                },
+                "steps": {
+                  "type": "integer"
+                },
+                "tokens": {
+                  "type": "object",
+                  "properties": {
+                    "inputTokens": {
+                      "type": "number"
+                    },
+                    "outputTokens": {
+                      "type": "number"
+                    }
+                  }
+                },
+                "model": {
+                  "type": "string"
+                },
+                "escalated": {
+                  "type": "boolean"
+                },
+                "dryRun": {
+                  "type": "boolean"
+                },
+                "summary": {
+                  "type": "string"
+                },
+                "error": {
+                  "type": "string"
+                },
+                "handoffs": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "targetBotId": {
+                        "type": "string"
+                      },
+                      "targetBotTitle": {
+                        "type": "string"
+                      },
+                      "ruleId": {
+                        "type": "string"
+                      },
+                      "status": {
+                        "type": "string"
+                      },
+                      "runId": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                },
+                "deadLetterId": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "runId",
+                "conversationId",
+                "at",
+                "source",
+                "status",
+                "steps",
+                "tokens"
+              ]
+            }
+          },
+          "health": {
+            "type": "object",
+            "properties": {
+              "consecutiveFailures": {
+                "type": "integer"
+              },
+              "circuitOpen": {
+                "type": "boolean"
+              },
+              "totalRuns": {
+                "type": "integer"
+              },
+              "successRuns": {
+                "type": "integer"
+              },
+              "failedRuns": {
+                "type": "integer"
+              },
+              "lastRunAt": {
+                "type": "number"
+              },
+              "lastSuccessAt": {
+                "type": "number"
+              },
+              "lastError": {
+                "type": "string"
+              },
+              "totalTokens": {
+                "type": "number"
+              },
+              "avgDurationMs": {
+                "type": "number"
+              },
+              "p95DurationMs": {
+                "type": "number"
+              },
+              "avgTokens": {
+                "type": "number"
+              },
+              "escalationCount": {
+                "type": "integer"
+              }
+            }
+          },
+          "nextRuns": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "triggerId": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "timeZone": {
+                  "type": "string"
+                },
+                "at": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "conversationId",
+          "entries",
+          "health"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "agent.bot.replay.v1",
+      "title": "Replay a bot run",
+      "description": "Fires a past run of a bot again from its ledger: the same trigger and the exact payload it got (kept for its 50 most recent triggered runs), or the same event or prompt, with a fresh idempotency key. The bot's circuit and runs-per-hour limit apply.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "botId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "conversationId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Alias for botId."
+          },
+          "runId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "dryRun": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "runId"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "fired": {
+            "type": "boolean"
+          },
+          "triggered": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "duplicate": {
+            "type": "boolean"
+          },
+          "dryRun": {
+            "type": "boolean"
+          },
+          "conversationId": {
+            "type": "string"
+          },
+          "triggerId": {
+            "type": "string"
+          },
+          "runId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "running",
+              "waiting",
+              "done",
+              "stopped",
+              "error"
+            ]
+          },
+          "text": {
+            "type": "string"
+          },
+          "deadLetterId": {
+            "type": "string"
+          },
+          "retryAfterMs": {
+            "type": "number"
+          },
+          "handoffs": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "replayOf": {
+            "type": "string"
+          },
+          "exact": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "fired",
+          "conversationId",
+          "replayOf"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "timeoutMs": 600000
+    },
+    {
+      "id": "agent.bot.export.v1",
+      "title": "Export bots as a pack",
+      "description": "Exports bots as a portable .bot.json pack (mini.bot-pack/v2): settings, triggers, handoffs between them (by slug), test cases and optionally their working memory. Never their chats, health or dead letters.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "botIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "maxItems": 50,
+            "description": "The bots to export. Absent: every bot that is not archived."
+          },
+          "includeTests": {
+            "type": "boolean"
+          },
+          "includeState": {
+            "type": "boolean"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "pack": {
+            "type": "object",
+            "properties": {
+              "schema": {
+                "type": "string"
+              },
+              "exportedAt": {
+                "type": "number"
+              },
+              "bots": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              }
+            },
+            "required": [
+              "schema",
+              "exportedAt",
+              "bots"
+            ]
+          },
+          "count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pack",
+          "count"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "agent.bot.import.v1",
+      "title": "Import a bot pack",
+      "description": "Imports a .bot.json pack (mini.bot-pack/v2, or a Builder v1 pack or bot). Bots matching an existing bot by title update it; others are made. Handoffs between the pack's bots are linked. With dryRun it returns the plan and the action scopes each bot would gain without saving anything.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "pack": {
+            "description": "The pack: a .bot.json object or its JSON text (at most 512 KB)."
+          },
+          "dryRun": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "pack"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "dryRun": {
+            "type": "boolean"
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "plan": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "slug": {
+                  "type": "string"
+                },
+                "action": {
+                  "type": "string",
+                  "enum": [
+                    "create",
+                    "update"
+                  ]
+                },
+                "botId": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "addedScopes": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "slug",
+                "action",
+                "botId",
+                "title",
+                "addedScopes"
+              ]
+            }
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "starterStateKeys": {
+            "type": "object"
+          },
+          "imported": {
+            "type": "integer"
+          },
+          "seeded": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "ok",
+          "dryRun"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "agent.delegate.parallel.v1",
+      "title": "Hand several sub-tasks to fresh agents",
+      "description": "Runs 2 to 4 self-contained sub-tasks, each with a clean context, and returns every report. They run side by side when all are read-only, one after the other otherwise; a token budget is split evenly between them. One failing sub-task does not stop the others.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "tasks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "task": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "model": {
+                  "type": "string"
+                },
+                "maxSteps": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 50
+                },
+                "mode": {
+                  "type": "string",
+                  "enum": [
+                    "read",
+                    "ask",
+                    "full"
+                  ]
+                },
+                "role": {
+                  "type": "string",
+                  "maxLength": 100
+                },
+                "thinking": {
+                  "type": "string",
+                  "enum": [
+                    "off",
+                    "on",
+                    "hard"
+                  ]
+                },
+                "botId": {
+                  "type": "string"
+                },
+                "tokenBudget": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 10000000
+                }
+              },
+              "required": [
+                "task"
+              ]
+            },
+            "minItems": 2,
+            "maxItems": 4
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "read",
+              "ask",
+              "full"
+            ]
+          },
+          "tokenBudget": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000000
+          },
+          "maxSteps": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          }
+        },
+        "required": [
+          "tasks"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "parallel": {
+            "type": "boolean"
+          },
+          "ok": {
+            "type": "integer"
+          },
+          "tokenBudgetPerTask": {
+            "type": "integer"
+          },
+          "results": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "task": {
+                  "type": "string"
+                },
+                "report": {
+                  "type": "string"
+                },
+                "runId": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string"
+                },
+                "steps": {
+                  "type": "integer"
+                },
+                "role": {
+                  "type": "string"
+                },
+                "error": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "index",
+                "report",
+                "status"
+              ]
+            }
+          }
+        },
+        "required": [
+          "parallel",
+          "ok",
+          "results"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "timeoutMs": 600000
+    },
+    {
+      "id": "agent.chat.fork.v1",
+      "title": "Fork an agent chat",
+      "description": "Copies a chat, up to one of its items or whole, into a new chat in the same project. The source chat is left as it is.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "conversationId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "itemId": {
+            "type": "string",
+            "description": "The last item to keep (a message keeps its turn). Absent: the whole chat."
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 120
+          }
+        },
+        "required": [
+          "conversationId"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "conversationId": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "forkOf": {
+            "type": "object",
+            "properties": {
+              "conversationId": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "itemId": {
+                "type": "string"
+              },
+              "at": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "conversationId",
+              "title",
+              "at"
+            ]
+          },
+          "items": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "conversationId",
+          "title",
+          "forkOf",
+          "items"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "agent.run.steer.v1",
+      "title": "Steer the agent's run",
+      "description": "Sends a new message to a running task, which takes it at its next step as if the person had typed it. A pause or steer still waiting is kept. Pass an id to make a retried call deliver once.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "task": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Run id."
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 20000
+          },
+          "id": {
+            "type": "string",
+            "maxLength": 100,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          }
+        },
+        "required": [
+          "task",
+          "text"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "steered": {
+            "type": "boolean"
+          },
+          "runId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "headless": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "running",
+              "waiting",
+              "done",
+              "stopped",
+              "error"
+            ]
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "steered"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
       "id": "agent.run.get.v1",
       "title": "Get one agent run",
       "description": "The status of a run and, once it has finished, the plain text of its answer (so Voice can speak it).",
@@ -428,6 +1989,201 @@
             "type": "array"
           }
         }
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "agent.conversations.search.v1",
+      "title": "Search agent conversations",
+      "description": "Full-text search of conversations with Mini's agent: every word in the title or the messages. Title hits first, then newest first. Each hit has a preview snippet showing the matched words.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "q": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "Words to find (all of them, any case)."
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "Same as q, for callers that use this name."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50,
+            "default": 10
+          },
+          "includeBots": {
+            "type": "boolean",
+            "default": true,
+            "description": "Include bot conversations."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "conversations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "preview": {
+                  "type": "string"
+                },
+                "summary": {
+                  "type": "string"
+                },
+                "bot": {
+                  "type": "boolean"
+                },
+                "updatedAt": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "preview",
+                "summary",
+                "bot",
+                "updatedAt"
+              ]
+            }
+          },
+          "results": {
+            "type": "array",
+            "description": "The same list as conversations."
+          }
+        },
+        "required": [
+          "conversations",
+          "results"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "agent.bots.list.v1",
+      "title": "List bots",
+      "description": "The workspace's bots with their health: mode, circuit state, failures in a row, open dead letters and triggers. Most recently updated first.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "q": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "Words that must all appear in the bot's name or role."
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "Same as q."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200,
+            "default": 50
+          },
+          "includeDisabled": {
+            "type": "boolean",
+            "default": false,
+            "description": "Include archived bots."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "bots": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "role": {
+                  "type": "string"
+                },
+                "mode": {
+                  "type": "string",
+                  "enum": [
+                    "read",
+                    "ask",
+                    "full"
+                  ]
+                },
+                "enabled": {
+                  "type": "boolean"
+                },
+                "paused": {
+                  "type": "boolean"
+                },
+                "circuitState": {
+                  "type": "string",
+                  "enum": [
+                    "closed",
+                    "half_open",
+                    "open"
+                  ]
+                },
+                "consecutiveFailures": {
+                  "type": "integer"
+                },
+                "deadLetterCount": {
+                  "type": "integer"
+                },
+                "triggerCount": {
+                  "type": "integer"
+                },
+                "lastStatus": {
+                  "type": "string",
+                  "enum": [
+                    "running",
+                    "waiting",
+                    "done",
+                    "stopped",
+                    "error"
+                  ]
+                },
+                "updatedAt": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "role",
+                "mode",
+                "enabled",
+                "paused",
+                "circuitState",
+                "consecutiveFailures",
+                "deadLetterCount",
+                "triggerCount",
+                "updatedAt"
+              ]
+            }
+          }
+        },
+        "required": [
+          "bots"
+        ]
       },
       "sideEffect": "none",
       "handler": "worker"
@@ -741,6 +2497,34 @@
       "handler": "worker"
     },
     {
+      "id": "agent.widget.bots.v1",
+      "title": "Bot fleet widget",
+      "description": "Bots that need attention (circuit open, failing, dead letters) first, then active and paused ones, as a Dashboard widget.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "agent.chat.new.v1",
       "title": "Start a new chat",
       "description": "Opens a new, empty chat in the Agent view. Chats that are running keep going. Needs the Agent view to be open.",
@@ -847,6 +2631,54 @@
           }
         ]
       }
+    },
+    {
+      "id": "bots",
+      "title": "Bot fleet",
+      "description": "Active bots, circuit health and dead-letter alerts.",
+      "action": "agent.widget.bots.v1",
+      "sizes": [
+        "s",
+        "m"
+      ],
+      "defaultSize": "m",
+      "refreshSec": 30,
+      "input": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "title": "How many",
+            "minimum": 1,
+            "maximum": 20,
+            "default": 5
+          }
+        }
+      },
+      "placements": [
+        "sidebar",
+        "dashboard"
+      ],
+      "preview": {
+        "kind": "list",
+        "title": "Bot fleet",
+        "items": [
+          {
+            "title": "Inbox triage",
+            "subtitle": "Asks first · 2 triggers",
+            "icon": "agent",
+            "badge": "Circuit open",
+            "tint": "danger"
+          },
+          {
+            "title": "Morning briefing",
+            "subtitle": "Read only · 1 trigger",
+            "icon": "agent",
+            "badge": "Active",
+            "tint": "ok"
+          }
+        ]
+      }
     }
   ],
   "topbar": {
@@ -931,6 +2763,25 @@
       "title": "Default model",
       "description": "A model id from Settings › Models. Empty uses Mini's default.",
       "default": ""
+    },
+    {
+      "key": "fallbackModel",
+      "type": "string",
+      "title": "Fallback model",
+      "description": "A model id from Settings › Models to switch to when the chosen model keeps failing. Empty: no fallback.",
+      "default": ""
+    },
+    {
+      "key": "defaultInteractionMode",
+      "type": "enum",
+      "title": "Act, plan or review",
+      "description": "What the composer starts in. Act does the task; Plan writes a plan for you to approve first; Review reports findings and changes nothing.",
+      "options": [
+        "act",
+        "plan",
+        "review"
+      ],
+      "default": "act"
     },
     {
       "key": "maxSteps",

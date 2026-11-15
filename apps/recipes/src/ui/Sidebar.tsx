@@ -34,7 +34,7 @@ export function Sidebar() {
           <div class="item" key={r.id}>
             <Icon name="clock" size={12} color="var(--muted)" />
             <button type="button" class="t" onClick={() => openMain({ tab: "routines", routineId: r.id })}>{r.label}</button>
-            <span class="w" title={r.history[0] ? `Last run: ${r.history[0].summary}` : undefined}>{r.enabled ? (r.host?.nextAt ? formatWhen(r.host.nextAt, tz, Date.now()).replace(/^Today /, "") : "") : "Paused"}</span>
+            <span class="w" title={r.history[0] ? `Last run: ${r.history[0].note ?? r.history[0].summary}` : undefined}>{r.enabled ? (r.host?.nextAt ? formatWhen(r.host.nextAt, tz, Date.now(), r.schedule.timeZone).replace(/^Today /, "") : "") : "Paused"}</span>
           </div>
         ))}
         <div class="sec">Recipes</div>

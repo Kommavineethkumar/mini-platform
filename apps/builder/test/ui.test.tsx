@@ -37,7 +37,7 @@ describe("first open", () => {
   it("is alive at once: a blueprint, a live manifest, a preview and no empty state", async () => {
     await open();
     expect(root.querySelector('[role="radiogroup"]')).toBeTruthy();
-    expect(root.querySelectorAll('[role="radio"]').length).toBe(4);
+    expect(root.querySelectorAll('[role="radio"]').length).toBe(6);
     expect(root.querySelector('[role="radio"][aria-checked="true"]')!.textContent).toContain("Focus timer and notes");
     expect((root.querySelector("textarea.code") as HTMLTextAreaElement).value).toContain("mini.ready()");
     const frame = root.querySelector("iframe")!;

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Button, Checkbox, ErrorNote, Field, Pill, Segmented, Select, TextArea } from "@mini/kit";
-import { bare, explain, healthLabel, markdown, personal, readiness, type Context, type Draft, type Health, type Milestone, type Signoff, type Task, type Update } from "./core";
-import { board, key, makeDraft, milestones, post, signs, snapshot, updates, type Client } from "./service";
+import { bare, composeDraft, mergeDraft, selectedByDefault, type Bucket, explain, sourceLabel, type Candidate, type SourceId, healthLabel, markdown, personal, readiness, type Context, type Draft, type Health, type Milestone, type Signoff, type Task, type Update } from "./core";
+import { board, gather, key, makeDraft, type Gathered, milestones, post, signs, snapshot, updates, type Client } from "./service";
 
 function clientFor(account?: string): Client {
   return {
@@ -20,6 +20,7 @@ export function App() {
   const [feed, setFeed] = useState<Update[]>([]), [list, setList] = useState<Milestone[]>([]), [selected, setSelected] = useState("");
   const [tasks, setTasks] = useState<Task[]>([]), [doneColumn, setDoneColumn] = useState("done"), [checklist, setChecklist] = useState<Signoff[]>([]);
   const [loadingSigns, setLoadingSigns] = useState(false);
+  const [gathered, setGathered] = useState<Gathered | null>(null), [picked, setPicked] = useState<Set<string>>(new Set()), [moved, setMoved] = useState<Record<string, Bucket>>({}), [healthTouched, setHealthTouched] = useState(false);
   const [newItem, setNewItem] = useState(""), [newMilestone, setNewMilestone] = useState("");
   const [error, setError] = useState<string | null>(null), [notice, setNotice] = useState(""), [busy, setBusy] = useState(false);
   const generation = useRef(0), visible = useRef(true), meCache = useRef<{ account?: string; name: string } | null>(null);
@@ -34,7 +35,7 @@ export function App() {
   }, [client, ctx.org, ctx.workspace, ctx.project]);
   useEffect(() => { mini.ui.setTitle("Check-ins"); void reload(); return () => { generation.current++; }; }, [reload]);
   useEffect(() => {
-    const a = mini.on("context", c => { setForm(empty); setHealth("on_track"); setSelected(""); setChecklist([]); setCtx(c as Context); });
+    const a = mini.on("context", c => { setForm(empty); setHealth("on_track"); setSelected(""); setChecklist([]); setGathered(null); setPicked(new Set()); setMoved({}); setHealthTouched(false); setCtx(c as Context); });
     const b = mini.on("visibility", v => { visible.current = v; if (v) void reload(); });
     const d = mini.on("portal.invalidate", () => { if (visible.current) void reload(); });
     return () => { a(); b(); d(); };
@@ -60,10 +61,22 @@ export function App() {
     {mode === "checkins" ? <section class="stack">
       <div class="actions"><Button disabled={busy} onClick={() => void run(async () => { const d = await makeDraft(client, ctx); setForm(d); setHealth(d.suggestedHealth); })}>Draft from my tasks</Button>
       <Button onClick={() => mini.ui.openView({ app: "dev.mini.agent", view: "panel", slot: "sidebar-panel", params: { prompt: `Refine this check-in while preserving its meaning:\n\n${markdown(form)}`, send: false, source: "checkin" } })}>Ask Agent to refine</Button></div>
+      <div class="actions"><Button disabled={busy} onClick={() => void run(async () => { const g = await gather(client, ctx); setGathered(g); setPicked(new Set(g.items.filter(selectedByDefault).map(i => i.key))); setMoved({}); })}>Pull from sources</Button></div>
+      {gathered ? <section class="stack" aria-label="Draft sources">
+        <p class="muted">Nothing is shared unless you pick it.</p>
+        {(Object.keys(sourceLabel) as SourceId[]).map(id => { const items = gathered.items.filter((i: Candidate) => i.source === id), n = items.filter(i => picked.has(i.key)).length; return <div role="group" aria-label={`${sourceLabel[id]}, ${items.length} ${items.length === 1 ? "item" : "items"}, ${n} selected`} class="stack" key={id}>
+          <h3>{sourceLabel[id]} <span class="muted">({items.length})</span></h3>
+          {gathered.state[id] === "unavailable" ? <p role="status" class="muted">{sourceLabel[id]} is unavailable right now.</p> : items.length ? items.map((i: Candidate) => <div class="entry-head" key={i.key}>
+            <Checkbox checked={picked.has(i.key)} label={i.title} sub={i.detail} onChange={v => setPicked(p => { const nx = new Set(p); if (v) nx.add(i.key); else nx.delete(i.key); return nx; })} />
+            {picked.has(i.key) ? <Select<Bucket> ariaLabel={`Move ${i.title} to`} value={moved[i.key] ?? i.bucket} onChange={v => setMoved(m => ({ ...m, [i.key]: v }))} options={[{ value: "done", label: "Done" }, { value: "today", label: "Today" }, { value: "blockers", label: "Blockers" }]} /> : null}
+          </div>) : <p class="muted">Nothing to include.</p>}
+        </div>; })}
+        <div class="actions"><Button disabled={picked.size === 0} onClick={() => { const chosen = gathered.items.filter((i: Candidate) => picked.has(i.key)).map((i: Candidate) => ({ ...i, bucket: moved[i.key] ?? i.bucket })); const d = composeDraft(chosen); setForm(f => ({ ...f, ...mergeDraft(f, d) })); if (!healthTouched) setHealth(d.suggestedHealth); setNotice("Selected items added to your draft."); }}>Build draft from selection</Button></div>
+      </section> : null}
       <TextArea label="Completed" value={form.done} onInput={v => patch("done", v)} rows={3} />
       <TextArea label="Up next" value={form.next} onInput={v => patch("next", v)} rows={3} />
       <TextArea label="Blockers" value={form.blockers} onInput={v => patch("blockers", v)} rows={3} />
-      <Select<Health> label="Health" value={health} onChange={setHealth} options={(["on_track", "at_risk", "off_track"] as Health[]).map(value => ({ value, label: healthLabel(value) }))} />
+      <Select<Health> label="Health" value={health} onChange={v => { setHealthTouched(true); setHealth(v); }} options={(["on_track", "at_risk", "off_track"] as Health[]).map(value => ({ value, label: healthLabel(value) }))} />
       {!personal(ctx) && ctx.org && <Checkbox checked={share} onChange={setShare} label="Also share as snapshot" />}
       <Button kind="primary" disabled={busy} onClick={() => void run(async () => { const u = await post(client, ctx, { ...form, health }); setFeed(f => [u, ...f]); setForm(empty); if (share) { try { await snapshot(client, ctx, "note", "Project check-in", { health, body: u.body }); } catch (e) { throw new Error(`Check-in posted, but the snapshot was not shared. ${explain(e)}`); } } setNotice("Check-in posted."); })}>Post check-in</Button>
       <h2>Recent check-ins</h2>{!feed.length && <p class="muted">No check-ins yet.</p>}

@@ -1,0 +1,109 @@
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import type { ComponentChild } from "preact";
+import { Button, Icon, Kbd, Spinner } from "@mini/kit";
+import { basename, dirname } from "./paths";
+import { MIN_QUERY, flatten, type ResultTarget, type SearchOptions, type SearchResult } from "./search";
+
+/** `text` with the matched ranges marked. Built from text nodes only. */
+export function Marked({ text, ranges }: { text: string; ranges: [number, number][] }) {
+  const out: ComponentChild[] = [];
+  let at = 0;
+  for (const [s, e] of ranges) { if (s > at) out.push(text.slice(at, s)); out.push(<mark>{text.slice(s, e)}</mark>); at = e; }
+  if (at < text.length) out.push(text.slice(at));
+  return <>{out}</>;
+}
+
+const plural = (n: number, one: string, many: string) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
+
+export function FindInFiles({ initial = "", run, onQuery, onPick, onClose }: {
+  initial?: string;
+  run(query: string, opts: SearchOptions, cancelled: () => boolean): Promise<SearchResult | null>;
+  onQuery?(query: string): void;
+  onPick(target: ResultTarget): void;
+  onClose(): void;
+}) {
+  const [q, setQ] = useState(initial);
+  const [caseSensitive, setCase] = useState(false);
+  const [res, setRes] = useState<SearchResult | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [i, setI] = useState(0);
+  const input = useRef<HTMLInputElement>(null);
+  const seq = useRef(0);
+
+  useEffect(() => { input.current?.focus(); input.current?.select(); return () => { seq.current++; }; }, []);
+
+  useEffect(() => {
+    const mine = ++seq.current;
+    const query = q.trim();
+    onQuery?.(q);
+    if (query.length < MIN_QUERY) { setRes(null); setBusy(false); setErr(null); return; }
+    setBusy(true);
+    const id = setTimeout(() => {
+      run(query, { caseSensitive }, () => seq.current !== mine)
+        .then((r) => { if (seq.current !== mine || !r) return; setRes(r); setI(0); setErr(null); setBusy(false); })
+        .catch((e) => { if (seq.current !== mine) return; setErr(e instanceof Error ? e.message : String(e)); setBusy(false); });
+    }, 250);
+    return () => clearTimeout(id);
+  }, [q, caseSensitive]);
+
+  const targets = useMemo(() => (res ? flatten(res.groups) : []), [res]);
+  useEffect(() => { document.getElementById(`fif-${i}`)?.scrollIntoView({ block: "nearest" }); }, [i, res]);
+
+  const key = (e: KeyboardEvent) => {
+    if (e.key === "Escape") { e.preventDefault(); onClose(); }
+    else if (e.key === "ArrowDown") { e.preventDefault(); setI((x) => Math.min(targets.length - 1, x + 1)); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); setI((x) => Math.max(0, x - 1)); }
+    else if (e.key === "Enter" && (e.target as HTMLElement).tagName === "INPUT") { e.preventDefault(); const t = targets[i]; if (t) onPick(t); }
+  };
+
+  const short = q.trim().length < MIN_QUERY;
+  const status = short ? `Type at least ${MIN_QUERY} characters.`
+    : err ? err
+    : busy && !res ? "Searching…"
+    : !res ? ""
+    : !res.groups.length ? `No results for “${q.trim()}”.`
+    : `${plural(res.total, "matching line", "matching lines")} in ${plural(res.groups.length, "file", "files")}${res.truncated ? " (not everything was searched: narrow the search to see more)" : ""}`;
+
+  let row = 0;
+  return (
+    <>
+      <div class="qo-scrim" onClick={onClose} />
+      <div class="qo fif" role="dialog" aria-label="Find in files" onKeyDown={key}>
+        <div class="qo-in">
+          {busy ? <Spinner /> : <Icon name="search" size={14} />}
+          <input ref={input} role="combobox" aria-expanded="true" aria-controls="fif-list" aria-activedescendant={targets.length ? `fif-${i}` : undefined} aria-label="Find in files" placeholder="Find text in the workspace folder" value={q} spellcheck={false} autocomplete="off" onInput={(e) => setQ((e.target as HTMLInputElement).value)} />
+          <Button size="sm" kind="ghost" pressed={caseSensitive} title="Match case" label="Match case" onClick={() => setCase((c) => !c)}>Aa</Button>
+        </div>
+        <div class={`fif-status${err && !short ? " err" : ""}`} role="status" aria-live="polite">{status}</div>
+        <div class="qo-list" id="fif-list" role="listbox" aria-label="Results">
+          {!short && res?.groups.map((g) => {
+            const name = basename(g.path), dir = dirname(g.path);
+            if (g.nameOnly) {
+              const n = row++;
+              return (
+                <div key={g.path} id={`fif-${n}`} class="fif-file pick" role="option" aria-selected={n === i} onMouseMove={() => setI(n)} onClick={() => onPick({ path: g.path, line: 1, column: 1 })}>
+                  <Icon name="file" size={14} /><span class="n">{name}</span><span class="d">{dir}</span><span class="c">name matches</span>
+                </div>
+              );
+            }
+            return (
+              <div key={g.path} role="group" aria-label={g.path}>
+                <div class="fif-file" aria-hidden="true"><Icon name="file" size={14} /><span class="n">{name}</span><span class="d">{dir}</span><span class="c">{g.hits.length}{g.more ? "+" : ""}</span></div>
+                {g.hits.map((h) => {
+                  const n = row++;
+                  return (
+                    <div key={h.line} id={`fif-${n}`} class="fif-hit" role="option" aria-selected={n === i} aria-label={`${g.path} line ${h.line}: ${h.text}`} onMouseMove={() => setI(n)} onClick={() => onPick({ path: g.path, line: h.line, column: h.col })}>
+                      <span class="ln">{h.line}</span><span class="tx"><Marked text={h.text} ranges={h.ranges} /></span>
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })}
+        </div>
+        <div class="qo-foot"><Kbd>↑↓</Kbd> move <Kbd>↵</Kbd> open at line <Kbd>esc</Kbd> close{res && !short ? ` · ${res.source === "files" ? "Searched by Files, unsaved edits included" : "Scanned the workspace folder, unsaved edits included"}` : ""}</div>
+      </div>
+    </>
+  );
+}

@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { PtySession, mini } from "@mini/sdk";
 import { Button, Checkbox, Dialog, Empty, ErrorNote, Icon, IconButton, MenuItem, Pill, Popover, Spinner } from "@mini/kit";
 import { FIND_CLOSED, FindBar, type FindState } from "./FindBar";
+import { CommandHistory } from "./history";
+import { HistoryPicker } from "./HistoryPicker";
 import { watchDpr } from "./dpr";
 import { fontsReady } from "./fonts";
 import { shortcutFor, type Shortcut } from "./keys";
@@ -40,6 +42,10 @@ export function App() {
   const [findTick, setFindTick] = useState(0);
   const [pasteAsk, setPasteAsk] = useState<{ text: string; done(ok: boolean): void } | null>(null);
   const [neverAsk, setNeverAsk] = useState(false);
+  const [histOpen, setHistOpen] = useState(false);
+  // One history for every session in this view, in memory only (see history.ts for why it is never stored).
+  const history = useRef(new CommandHistory()).current;
+  const searchHistory = useCallback((q: string) => history.search(q), [history]);
   const settingsRef = useRef<TermSettings>(readSettings(mini.settings));
   const findRef = useRef<FindState>(FIND_CLOSED);
   findRef.current = find;
@@ -69,13 +75,15 @@ export function App() {
     onConfirmPaste: (text) => new Promise<boolean>((done) => { setNeverAsk(false); setPasteAsk({ text, done }); }),
     onLink: (uri) => { void mini.intents.send({ intent: "open.url", data: { url: uri } }).then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toast(r.error.message); }).catch(() => {}); },
     onFindResults: (index, count) => setFind((f) => (f.open ? { ...f, index, count } : f)),
+    onHistory: () => openHistory(),
+    onCommand: (line) => history.add(line),
   }), []);
 
   const newLive = useCallback((): LiveSession => new LiveSession(screen.current!, { dark: mini.theme === "dark", settings: settingsRef.current, os: OS, hooks: hooks() }), [hooks]);
   const link = (id: string) => new PtyLink(mini.wsUrl(`/api/v1/ws/pty/${encodeURIComponent(id)}`));
 
   const show = useCallback((id: string | null) => {
-    activeRef.current = id; setActiveId(id); setSelection("");
+    activeRef.current = id; setActiveId(id); setSelection(""); setHistOpen(false);
     for (const [k, s] of live.current) if (k !== id) s.hide();
     if (id) live.current.get(id)?.show();
   }, []);
@@ -168,6 +176,7 @@ export function App() {
       return next;
     });
     setFindTick((n) => n + 1);
+    setHistOpen(false);
   };
   const stepFind = (dir: 1 | -1) => {
     if (!findRef.current.open) { openFind(); return; }
@@ -178,6 +187,19 @@ export function App() {
     const next = { ...findRef.current, ...patch };
     setFind(next);
     runFind(next, 1, "query" in patch);
+  };
+
+  // ---- command history (Ctrl+Alt+R): pick a line typed earlier and type it again, or run it
+  const openHistory = () => {
+    if (!activeRef.current) return;
+    if (findRef.current.open) { activeLive()?.clearFind(); setFind((f) => ({ ...f, open: false, index: -1, count: 0 })); }
+    setHistOpen(true);
+  };
+  const closeHistory = () => { setHistOpen(false); activeLive()?.focus(); };
+  const pickHistory = (command: string, run: boolean) => {
+    setHistOpen(false);
+    // Typed through the terminal, so a run is recorded again by the line tracker and moves to the top of the list.
+    activeLive()?.insert(command, run);
   };
 
   // ---- font zoom (persisted as the fontSize setting)
@@ -200,6 +222,7 @@ export function App() {
       case "zoomOut": zoom(-1); break;
       case "zoomReset": zoom(0); break;
       case "askAgent": askAgent(); break;
+      case "history": openHistory(); break;
       case "copy": void activeLive()?.copy(); break;
       default: break;
     }
@@ -309,6 +332,7 @@ export function App() {
   const actions = (
     <>
       <IconButton icon="agent" label="Ask the agent about the selection" onClick={askAgent} disabled={!selection.trim()} color={selection.trim() ? "var(--agent)" : undefined} />
+      <IconButton icon="history" label="Command history (Ctrl+Alt+R)" onClick={() => (histOpen ? closeHistory() : openHistory())} disabled={!activeId} />
       <IconButton icon="plus" label="New terminal session" onClick={() => void newSession()} disabled={busy} />
       <IconButton icon="x" label="Close this session" onClick={() => activeId && void close(activeId)} disabled={!activeId} />
     </>
@@ -338,8 +362,9 @@ export function App() {
           </div>
         )}
         {error && <div class="banner"><ErrorNote error={error} /></div>}
-        <div class="screen" ref={screen} onClick={() => activeId && !find.open && live.current.get(activeId)?.focus()}>
+        <div class="screen" ref={screen} onClick={() => activeId && !find.open && !histOpen && live.current.get(activeId)?.focus()}>
           {find.open && activeId && <FindBar state={find} focusTick={findTick} onChange={changeFind} onStep={stepFind} onClose={closeFind} />}
+          {histOpen && activeId && <HistoryPicker search={searchHistory} ended={!!active?.ended} mac={OS === "mac"} onPick={pickHistory} onClose={closeHistory} />}
           {sessions === null && !error && <div class="overlay"><Spinner size={16} /></div>}
           {(empty || (sessions !== null && !activeId && !busy)) && (
             <div class="overlay" style={{ zIndex: 2 }}>
@@ -389,6 +414,7 @@ export function App() {
           <MenuItem icon="copy" onClick={doCopy} shortcut={OS === "mac" ? "⌘C" : "Ctrl+Shift+C"}>{selection ? "Copy" : "Copy (nothing selected)"}</MenuItem>
           <MenuItem icon="doc" onClick={doPaste} shortcut={OS === "mac" ? "⌘V" : "Ctrl+Shift+V"}>Paste</MenuItem>
           <MenuItem icon="search" onClick={() => { setMenu(null); openFind(); }} shortcut={`${MOD}F`}>Find…</MenuItem>
+          <MenuItem icon="history" onClick={() => { setMenu(null); openHistory(); }} shortcut="Ctrl+Alt+R">Command history…</MenuItem>
           <MenuItem icon="x" onClick={() => { setMenu(null); activeLive()?.clear(); activeLive()?.focus(); }} shortcut={`${MOD}K`}>Clear scrollback</MenuItem>
           <MenuItem icon="agent" agent onClick={() => { setMenu(null); askAgent(); }} shortcut={OS === "mac" ? "⌘⇧A" : "Ctrl+Shift+A"} sub={agent === false ? "not installed" : undefined}>Explain this error</MenuItem>
         </Popover>

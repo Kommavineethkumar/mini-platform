@@ -1,0 +1,182 @@
+// Composer vocabulary: the `/` commands the UI handles, reusable prompt templates with `$1` / `$@` arguments, and `@`
+// mentions (files, skills, bots, memories, docs, runs). Pure, no I/O; the composer and the controller act on the results.
+import type { InteractionMode, PromptTemplate } from "./types";
+
+export type SlashCategory = "mode" | "context" | "session" | "model" | "workspace";
+
+export interface SlashCommandSpec {
+  name: string;
+  description: string;
+  argumentHint?: string;
+  category: SlashCategory;
+}
+
+/** Commands the composer handles itself (they never reach the model as text). */
+export const UI_SLASH_COMMANDS: readonly SlashCommandSpec[] = [
+  { name: "plan", description: "Plan first: investigate read-only and propose a plan to approve", argumentHint: "[what to plan]", category: "mode" },
+  { name: "act", description: "Act: carry out the request (or the approved plan)", argumentHint: "[request]", category: "mode" },
+  { name: "review", description: "Review read-only and report findings", argumentHint: "[what to review]", category: "mode" },
+  { name: "compact", description: "Summarize earlier messages to free up context", argumentHint: "[focus]", category: "context" },
+  { name: "fork", description: "Copy this chat into a new one", argumentHint: "[title]", category: "session" },
+  { name: "branch", description: "Start a branch of this chat from here", argumentHint: "[label]", category: "session" },
+  { name: "clear", description: "Start a fresh chat", category: "session" },
+  { name: "model", description: "Switch the model for this chat", argumentHint: "<model id>", category: "model" },
+  { name: "effort", description: "Set how hard the model thinks", argumentHint: "off | on | hard", category: "model" },
+  { name: "mode", description: "Set the permission mode", argumentHint: "read | ask | full", category: "mode" },
+  { name: "bot", description: "Hand this message to a bot", argumentHint: "<bot> [message]", category: "workspace" },
+  { name: "memory", description: "Show or search what the agent remembers", argumentHint: "[query]", category: "context" },
+  { name: "tasks", description: "Open the Tasks view", category: "workspace" },
+  { name: "pin", description: "Pin context so it survives compaction", argumentHint: "<text or @mention>", category: "context" },
+  { name: "export", description: "Export this chat as Markdown", argumentHint: "[file name]", category: "session" },
+];
+
+const builtin = (id: string, name: string, description: string, body: string, argumentHint?: string, interactionMode?: InteractionMode): PromptTemplate => ({
+  id: `builtin:${id}`,
+  name,
+  description,
+  ...(argumentHint ? { argumentHint } : {}),
+  body,
+  ...(interactionMode ? { interactionMode } : {}),
+  createdAt: 0,
+  builtin: true,
+});
+
+export const BUILTIN_TEMPLATES: readonly PromptTemplate[] = [
+  builtin(
+    "review-changes",
+    "review-changes",
+    "Review recent changes for bugs, security issues and regressions",
+    "Review ${1:-the recent changes}. Look for correctness bugs, security problems, regressions and missing tests. Report each finding with its severity, location and a concrete fix.\n${@:2}",
+    "[target] [extra notes]",
+    "review",
+  ),
+  builtin(
+    "plan-feature",
+    "plan-feature",
+    "Plan a feature as ordered, verifiable steps",
+    "Plan this feature: $@\nInvestigate the current state first. Give ordered steps with the files or items each touches, its dependencies and how to verify it, then the main risks.",
+    "<feature description>",
+    "plan",
+  ),
+  builtin(
+    "bug-hunt",
+    "bug-hunt",
+    "Track down the root cause of a bug",
+    "Find the root cause of this bug: $@\nReproduce it or trace it through the code, form hypotheses and check each one. Explain the cause before proposing a fix.",
+    "<symptom>",
+  ),
+  builtin(
+    "summarize-thread",
+    "summarize-thread",
+    "Summarize this conversation: decisions, facts and open items",
+    "Summarize this conversation${1:+ with a focus on $1}. List the decisions made, the important facts (names, ids, links, numbers) and what is still open.",
+    "[focus]",
+  ),
+  builtin(
+    "write-tests",
+    "write-tests",
+    "Write tests for a piece of code",
+    "Write tests for ${1:-the code we just changed}. Cover the main behaviour, edge cases and failure paths; follow the project's existing test style, then run them.\n${@:2}",
+    "[target] [notes]",
+  ),
+];
+
+/** `a "b c" 'd e' f` → [a, b c, d e, f]. Backslash escapes a quote inside quotes. */
+export function tokenizeArgs(raw: string): string[] {
+  const out: string[] = [];
+  const re = /"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|(\S+)/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(String(raw ?? "")))) {
+    const v = m[1] ?? m[2];
+    out.push(v !== undefined ? v.replace(/\\(["'\\])/g, "$1") : m[3]);
+  }
+  return out;
+}
+
+const PLACEHOLDER = /\$\$|\$\{(\d+|@)(?::-([^}]*)|:\+([^}]*)|:(\d+)(?::(\d+))?)?\}|\$(ARGUMENTS|[1-9]|@)/g;
+
+/**
+ * Fill a template's placeholders from the arguments typed after its name:
+ * `$1`…`$9`, `$@` (all), `$ARGUMENTS` (the raw text), `${1:-default}`, `${1:+alt}` (alt when set), `${@:2}` and
+ * `${@:2:3}` (a slice of the arguments), `$$` (a dollar sign). A template without placeholders gets the arguments
+ * appended on a new paragraph.
+ */
+export function expandPromptTemplate(body: string, rawArgs: string): string {
+  const raw = String(rawArgs ?? "").trim();
+  const args = tokenizeArgs(raw);
+  let used = false;
+  const out = String(body ?? "").replace(PLACEHOLDER, (all, braced: string | undefined, def: string | undefined, alt: string | undefined, from: string | undefined, len: string | undefined, bare: string | undefined) => {
+    if (all === "$$") return "$";
+    used = true;
+    const key = braced ?? bare!;
+    if (key === "ARGUMENTS") return raw;
+    if (key === "@") {
+      if (from !== undefined) {
+        const start = Math.max(1, Number(from)) - 1;
+        const slice = len !== undefined ? args.slice(start, start + Number(len)) : args.slice(start);
+        return slice.length ? slice.join(" ") : def ?? "";
+      }
+      return args.length ? args.join(" ") : def ?? "";
+    }
+    const value = args[Number(key) - 1];
+    if (alt !== undefined) return value ? alt.replace(new RegExp(`\\$${key}(?!\\d)`, "g"), value) : "";
+    return value !== undefined && value !== "" ? value : def ?? "";
+  });
+  if (!used && raw) return `${out.trimEnd()}\n\n${raw}`;
+  return out.trimEnd();
+}
+
+/** A template by its `/name` (case-insensitive), among the given ones and the built-in ones (given ones win). */
+export function findTemplate(name: string, templates: readonly PromptTemplate[] = []): PromptTemplate | undefined {
+  const n = name.trim().replace(/^\//, "").toLowerCase();
+  return [...templates, ...BUILTIN_TEMPLATES].find((t) => t.name.toLowerCase() === n);
+}
+
+// ---------------------------------------------------------------- @ mentions
+
+export type MentionKind = "file" | "skill" | "bot" | "memory" | "doc" | "run";
+export interface AtMention {
+  kind: MentionKind;
+  query: string;
+  /** Index of the `@`. */
+  start: number;
+  /** Index just past the mention. */
+  end: number;
+}
+
+const MENTION_KINDS: readonly MentionKind[] = ["file", "skill", "bot", "memory", "doc", "run"];
+const MENTION = /(^|[\s([{,;])@(?:(file|skill|bot|memory|doc|run):)?(?:"((?:[^"\\]|\\.)*)"?|([^\s@"]*))/g;
+const PATH_LIKE = /[/\\]|^\.{1,2}$|\.[A-Za-z0-9]{1,8}$/;
+
+/**
+ * `@` mentions in composer text: `@file:src/a.ts`, `@bot:"Inbox triage"`, `@memory:lisbon`, or a bare `@name` (a file
+ * when it looks like a path, else a bot). A lone `@` at the end is an empty mention, for autocomplete. Email addresses
+ * and `@` inside words are not mentions; trailing punctuation is not part of the query.
+ */
+export function parseAtMentions(text: string): AtMention[] {
+  const s = String(text ?? "");
+  const out: AtMention[] = [];
+  MENTION.lastIndex = 0;
+  let m: RegExpExecArray | null;
+  while ((m = MENTION.exec(s))) {
+    const start = m.index + m[1].length;
+    const explicit = m[2] as MentionKind | undefined;
+    const quoted = m[3];
+    let query = quoted !== undefined ? quoted.replace(/\\(["\\])/g, "$1") : m[4] ?? "";
+    let end = m.index + m[0].length;
+    if (quoted === undefined) {
+      const trimmed = query.replace(/[.,;:!?)\]}]+$/, "");
+      end -= query.length - trimmed.length;
+      query = trimmed;
+    }
+    const kind: MentionKind = explicit && MENTION_KINDS.includes(explicit) ? explicit : PATH_LIKE.test(query) ? "file" : "bot";
+    out.push({ kind, query, start, end });
+    if (MENTION.lastIndex === m.index) MENTION.lastIndex++;
+  }
+  return out;
+}
+
+/** The mention the caret is in (for autocomplete), if any. */
+export function mentionAt(text: string, caret: number): AtMention | undefined {
+  return parseAtMentions(text).find((m) => caret > m.start && caret <= m.end);
+}

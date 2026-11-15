@@ -1,0 +1,219 @@
+// The plan a plan-mode run produced (approve it, or send it back with feedback) and the report of a review-mode run
+// (findings by severity, each with a way to ask for the fix). The callbacks are optional: without them the cards only show.
+import { Button, Icon, Pill, StepsBar } from "@mini/kit";
+import type { JSX } from "preact";
+import { useState } from "preact/hooks";
+import type { Mode, PlanArtifact, PlanStep, ReviewFinding, ReviewReport } from "../core/types";
+
+type PillKind = "ok" | "agent" | "warn" | "danger" | "progress" | "neutral";
+
+const card: JSX.CSSProperties = { border: "1px solid var(--agent-line)", borderRadius: 12, background: "var(--raised)", padding: "12px 14px", display: "flex", flexDirection: "column", gap: 10, minWidth: 0 };
+const headRow: JSX.CSSProperties = { display: "flex", alignItems: "flex-start", gap: 8, minWidth: 0 };
+const titleStyle: JSX.CSSProperties = { flex: 1, minWidth: 0, fontWeight: 650, fontSize: "var(--fs-body)", overflowWrap: "anywhere" };
+const meta: JSX.CSSProperties = { fontSize: "var(--fs-meta)", color: "var(--muted)" };
+const filePill: JSX.CSSProperties = { fontFamily: "var(--mono)", fontSize: "var(--fs-micro)", padding: "1px 6px", borderRadius: 999, background: "var(--wash)", color: "var(--muted)", maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" };
+const toggle: JSX.CSSProperties = { display: "inline-flex", alignItems: "center", gap: 5, border: 0, background: "transparent", padding: "2px 0", color: "var(--muted)", fontSize: "var(--fs-meta)", cursor: "pointer" };
+
+// ---------------------------------------------------------------- plan
+
+const PLAN_STATUS: Record<PlanArtifact["status"], { label: string; kind: PillKind }> = {
+  draft: { label: "Draft", kind: "agent" },
+  approved: { label: "Approved", kind: "ok" },
+  executing: { label: "Executing", kind: "progress" },
+  completed: { label: "Completed", kind: "ok" },
+  revised: { label: "Revised", kind: "neutral" },
+};
+const STEP_SPOKEN: Record<PlanStep["status"], string> = { done: "done", in_progress: "in progress", pending: "to do" };
+
+function StepMark({ status }: { status: PlanStep["status"] }) {
+  const done = status === "done";
+  const going = status === "in_progress";
+  return (
+    <span aria-hidden="true" style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 14, height: 14, marginTop: 2, borderRadius: 4, flex: "none", border: `1.5px solid ${done ? "var(--ok-ink)" : going ? "var(--agent)" : "var(--muted)"}`, background: done ? "var(--ok-wash)" : "transparent", color: "var(--ok-ink)" }}>
+      {done ? <Icon name="check" size={9} stroke={2} /> : going ? <span style={{ width: 6, height: 6, borderRadius: "50%", background: "var(--agent)" }} /> : null}
+    </span>
+  );
+}
+
+export interface PlanCardProps {
+  plan: PlanArtifact;
+  /** Approve the draft and run it; `"full"` runs it without asking at each step. */
+  onApprovePlan?: (mode?: Mode) => void;
+  /** Send the draft back with what to change. */
+  onRevisePlan?: (feedback: string) => void;
+  busy?: boolean;
+}
+
+export function PlanCard({ plan, onApprovePlan, onRevisePlan, busy }: PlanCardProps) {
+  const [risksOpen, setRisksOpen] = useState(false);
+  const [revising, setRevising] = useState(false);
+  const [feedback, setFeedback] = useState("");
+  const [sent, setSent] = useState("");
+  const steps = plan.steps ?? [];
+  const done = steps.filter((s) => s.status === "done").length;
+  const current = steps.findIndex((s) => s.status === "in_progress");
+  const st = PLAN_STATUS[plan.status] ?? PLAN_STATUS.draft;
+  const risks = (plan.risks ?? []).filter(Boolean);
+  const canAct = plan.status === "draft" && !sent && (!!onApprovePlan || !!onRevisePlan);
+  const approve = (mode?: Mode) => {
+    if (busy || !onApprovePlan) return;
+    setSent(mode === "full" ? "Approved. Running the plan without asking at each step…" : "Approved. Running the plan…");
+    onApprovePlan(mode);
+  };
+  const revise = () => {
+    const t = feedback.trim();
+    if (!t || busy || !onRevisePlan) return;
+    setSent("Sent back for changes.");
+    setRevising(false);
+    onRevisePlan(t);
+  };
+  return (
+    <section class="plan-card" aria-label={`Plan: ${plan.title}`} style={card}>
+      <div style={headRow}>
+        <Icon name="list" size={14} color="var(--agent)" style={{ marginTop: 2, flex: "none" }} />
+        <div style={titleStyle}>{plan.title || "Plan"}</div>
+        <Pill kind={st.kind} dot={plan.status === "executing"}>{st.label}</Pill>
+      </div>
+      {plan.summary && <div style={{ fontSize: "var(--fs-sm)", lineHeight: 1.5, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{plan.summary}</div>}
+      {steps.length > 0 && (
+        <>
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <div style={{ flex: 1, minWidth: 0 }} aria-hidden="true"><StepsBar done={done} total={steps.length} current={current >= 0 ? current : undefined} /></div>
+            <span class="num" style={meta}>{done} of {steps.length} done</span>
+          </div>
+          <ol class="plan-steps" style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 8 }}>
+            {steps.map((s, i) => (
+              <li key={s.id ?? i} class={`plan-step ${s.status}`} aria-current={s.status === "in_progress" ? "step" : undefined} style={{ display: "flex", gap: 8, alignItems: "flex-start", minWidth: 0 }}>
+                <span class="num" aria-hidden="true" style={{ ...meta, width: 16, textAlign: "right", flex: "none", marginTop: 1 }}>{i + 1}.</span>
+                <StepMark status={s.status} />
+                <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 3 }}>
+                  <div style={{ fontSize: "var(--fs-sm)", overflowWrap: "anywhere", color: s.status === "done" ? "var(--muted)" : "var(--ink)" }}>
+                    {s.text}<span class="visually-hidden"> ({STEP_SPOKEN[s.status] ?? "to do"})</span>
+                  </div>
+                  {s.files && s.files.length > 0 && (
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 4, minWidth: 0 }}>
+                      {s.files.slice(0, 8).map((f) => <span key={f} class="plan-file" title={f} style={filePill}>{f}</span>)}
+                      {s.files.length > 8 && <span style={meta}>+{s.files.length - 8} more</span>}
+                    </div>
+                  )}
+                  {s.verification && <div style={{ ...meta, overflowWrap: "anywhere" }}>Check: {s.verification}</div>}
+                </div>
+              </li>
+            ))}
+          </ol>
+        </>
+      )}
+      {risks.length > 0 && (
+        <div>
+          <button type="button" class="plan-risks-toggle" aria-expanded={risksOpen} onClick={() => setRisksOpen(!risksOpen)} style={toggle}>
+            <Icon name={risksOpen ? "down" : "right"} size={10} />
+            <Icon name="warn" size={12} />
+            {risks.length} risk{risks.length === 1 ? "" : "s"}
+          </button>
+          {risksOpen && (
+            <ul class="plan-risks" style={{ margin: "4px 0 0", paddingLeft: 30, fontSize: "var(--fs-sm)", color: "var(--muted)", display: "flex", flexDirection: "column", gap: 3 }}>
+              {risks.map((r, i) => <li key={i} style={{ overflowWrap: "anywhere" }}>{r}</li>)}
+            </ul>
+          )}
+        </div>
+      )}
+      {canAct && (
+        <div class="plan-acts" style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
+          {onApprovePlan && <Button size="sm" kind="primary" icon="play" disabled={busy} onClick={() => approve()}>Approve & Execute</Button>}
+          {onApprovePlan && <Button size="sm" disabled={busy} onClick={() => approve("full")}>Approve (Full auto)</Button>}
+          {onRevisePlan && <Button size="sm" kind="ghost" icon="edit" disabled={busy} expanded={revising} onClick={() => setRevising(!revising)}>Revise…</Button>}
+        </div>
+      )}
+      {canAct && revising && onRevisePlan && (
+        <form class="plan-revise" style={{ display: "flex", gap: 6, alignItems: "center" }} onSubmit={(e) => { e.preventDefault(); revise(); }}>
+          <input class="inp" style={{ flex: 1, minWidth: 0 }} aria-label="What should change in the plan" placeholder="What should change?" value={feedback} maxLength={2000} disabled={busy}
+            ref={(el) => { if (el && !el.dataset.focused) { el.dataset.focused = "1"; el.focus(); } }}
+            onInput={(e) => setFeedback(e.currentTarget.value)}
+            onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setRevising(false); } }} />
+          <Button type="submit" size="sm" kind="primary" disabled={busy || !feedback.trim()}>Send feedback</Button>
+        </form>
+      )}
+      <div role="status" class={sent ? "muted" : "visually-hidden"} style={sent ? { fontSize: "var(--fs-meta)" } : undefined}>{sent}</div>
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------- review
+
+type Severity = ReviewFinding["severity"];
+const SEVERITY_ORDER: Severity[] = ["critical", "warning", "suggestion", "praise"];
+const SEVERITY: Record<Severity, { label: string; plural: string; kind: PillKind; icon: string }> = {
+  critical: { label: "Critical", plural: "critical", kind: "danger", icon: "warn" },
+  warning: { label: "Warning", plural: "warnings", kind: "warn", icon: "warn" },
+  suggestion: { label: "Suggestion", plural: "suggestions", kind: "agent", icon: "info" },
+  praise: { label: "Praise", plural: "praise", kind: "ok", icon: "check" },
+};
+const VERDICT: Record<ReviewReport["verdict"], { label: string; kind: PillKind }> = {
+  approve: { label: "Approved", kind: "ok" },
+  changes_requested: { label: "Changes Requested", kind: "danger" },
+  comment: { label: "Comment", kind: "neutral" },
+};
+
+/** Findings with the most severe first; the order within a severity is kept. */
+export function sortFindings(findings: ReviewFinding[]): ReviewFinding[] {
+  const rank = (f: ReviewFinding) => {
+    const i = SEVERITY_ORDER.indexOf(f.severity);
+    return i < 0 ? SEVERITY_ORDER.length : i;
+  };
+  return findings.map((f, i) => ({ f, i })).sort((a, b) => rank(a.f) - rank(b.f) || a.i - b.i).map((x) => x.f);
+}
+
+export interface ReviewCardProps {
+  review: ReviewReport;
+  /** Ask the agent to fix a finding, with the finding's own prompt. */
+  onApplyFix?: (prompt: string) => void;
+  busy?: boolean;
+}
+
+export function ReviewCard({ review, onApplyFix, busy }: ReviewCardProps) {
+  const [asked, setAsked] = useState<string[]>([]);
+  const findings = sortFindings(review.findings ?? []);
+  const v = VERDICT[review.verdict] ?? VERDICT.comment;
+  const counts = SEVERITY_ORDER.map((sev) => ({ sev, n: findings.filter((f) => f.severity === sev).length })).filter((x) => x.n > 0);
+  return (
+    <section class="review-card" aria-label={`Review${review.target ? ` of ${review.target}` : ""}: ${v.label}`} style={card}>
+      <div style={headRow}>
+        <Icon name="search" size={14} color="var(--agent)" style={{ marginTop: 2, flex: "none" }} />
+        <div style={titleStyle}>Review{review.target && <span style={{ color: "var(--muted)", fontWeight: 500 }}> · {review.target}</span>}</div>
+        <Pill kind={v.kind}>{v.label}</Pill>
+      </div>
+      {review.summary && <div style={{ fontSize: "var(--fs-sm)", lineHeight: 1.5, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{review.summary}</div>}
+      {counts.length > 0 ? (
+        <div class="review-counts" style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+          {counts.map(({ sev, n }) => <Pill key={sev} kind={SEVERITY[sev].kind}>{n} {n === 1 ? SEVERITY[sev].label.toLowerCase() : SEVERITY[sev].plural}</Pill>)}
+        </div>
+      ) : (
+        <div style={meta}>No findings.</div>
+      )}
+      {findings.length > 0 && (
+        <ul class="review-findings" style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 8 }}>
+          {findings.map((f, i) => {
+            const sev = SEVERITY[f.severity] ?? SEVERITY.suggestion;
+            const key = f.id ?? String(i);
+            const was = asked.includes(key);
+            return (
+              <li key={key} class={`review-finding ${f.severity}`} style={{ border: "1px solid var(--hair)", borderRadius: 8, padding: "8px 10px", display: "flex", flexDirection: "column", gap: 5, minWidth: 0 }}>
+                <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, minWidth: 0 }}>
+                  <Pill kind={sev.kind} icon={sev.icon}>{sev.label}</Pill>
+                  {f.file && <span class="review-loc" title={f.file} style={filePill}>{f.file}{typeof f.line === "number" ? `:${f.line}` : ""}</span>}
+                </div>
+                <div style={{ fontWeight: 600, fontSize: "var(--fs-sm)", overflowWrap: "anywhere" }}>{f.title}</div>
+                {f.body && <div style={{ fontSize: "var(--fs-sm)", lineHeight: 1.5, color: "var(--muted)", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{f.body}</div>}
+                {f.fixPrompt && onApplyFix && (
+                  <div>
+                    <Button size="sm" icon="wand" disabled={busy || was} label={was ? undefined : `Fix this: ${f.title}`} onClick={() => { setAsked([...asked, key]); onApplyFix(f.fixPrompt!); }}>{was ? "Asked for the fix" : "Fix this"}</Button>
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}

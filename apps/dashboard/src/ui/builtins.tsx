@@ -8,9 +8,12 @@ import { clock } from "../core/format";
 import type { Instance } from "../core/types";
 import type { Store, WState } from "../store";
 import { useStore } from "./ctx";
+import { buildBriefing, type AppSource, type BriefingInput, type SectionState } from "../core/briefing";
+import { audience, redact } from "./Redacted";
 
 export function BuiltinView({ inst, state, id, preview }: { inst: Instance; state: WState; id: string; preview?: boolean }) {
   switch (id) {
+    case "today": return <Today state={state} />;
     case "greeting": return <Greeting inst={inst} preview={preview} />;
     case "needs-you": return <NeedsYou state={state} preview={preview} />;
     case "activity": return <Activity state={state} />;
@@ -19,6 +22,55 @@ export function BuiltinView({ inst, state, id, preview }: { inst: Instance; stat
     case "summary": return <Summary state={state} />;
     default: return <div class="empty"><div class="e-tx">This built-in widget is not available in this version.</div></div>;
   }
+}
+
+const BRIEF_PILL: Record<SectionState, "warn" | "ok" | "neutral" | "danger"> = { attention: "warn", ok: "ok", idle: "neutral", missing: "neutral", hidden: "neutral", error: "danger" };
+
+/**
+ * The Today briefing. It only ever opens things: a request is opened in Requests (never approved or denied from here), a run in
+ * the Agent. Other apps' widgets pass the same audience check as their own cards, so nothing private shows while presenting.
+ */
+function Today({ state }: { state: WState }) {
+  const store = useStore();
+  void audience.value; // subscribe: the redaction below reads the current audience
+  const input = state.data as BriefingInput | undefined;
+  if (!input) return null;
+  const veil = (s: AppSource): AppSource => (s?.installed && s.data && redact(s.data, s.privacy).level !== "full" ? { ...s, hidden: true } : s);
+  const guarded = redact({ kind: "list", items: [] }, "private").level !== "full";
+  const b = buildBriefing({ ...input, bots: veil(input.bots), focus: veil(input.focus), due: veil(input.due), recipes: veil(input.recipes) });
+  return (
+    <div class="wv td" aria-label="Today briefing">
+      <p class={`td-head${b.attention ? " is-attn" : ""}`} role="status">{b.headline}</p>
+      <ul class="list" role="list">
+        {b.sections.map((s) => {
+          const items = guarded && (s.id === "requests" || s.id === "runs") ? [] : s.items;
+          return (
+            <li class="li td-i" key={s.id} data-state={s.state}>
+              <div class="td-row">
+                <button type="button" class="li-main" aria-label={`${s.label}: ${s.headline}`} onClick={() => { if (s.open) store.open(s.open); }}>
+                  <span class="li-ic"><Icon name={s.icon as never} size={15} /></span>
+                  <span class="li-tx"><span class="li-t">{s.label}</span><span class="li-s">{s.headline}</span></span>
+                </button>
+                <Pill kind={BRIEF_PILL[s.state]}>{s.badge}</Pill>
+              </div>
+              {items.length > 0 && (
+                <ul class="td-sub" role="list" aria-label={`${s.label} items`}>
+                  {items.map((it) => (
+                    <li key={it.id}>
+                      <button type="button" class="td-item" disabled={!it.open} onClick={() => { if (it.open) store.open(it.open); }}>
+                        <span class="td-item-t">{it.title}</span>
+                        {it.badge && <span class="td-item-b" data-tint={it.tint}>{it.badge}</span>}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
 }
 
 const SUGGESTIONS = ["What needs my attention today?", "Summarise what changed since yesterday", "Plan my day from my notes and tasks"];

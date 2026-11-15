@@ -2,18 +2,30 @@
 // lives in Composer.tsx, the question and request cards in AskCard.tsx, the small helpers in common.tsx; all are
 // re-exported here so older imports keep working.
 import { Button, Empty, ErrorNote, Icon, IconButton, IconSwapButton, Pill, Spinner } from "@mini/kit";
+import type { JSX } from "preact";
 import { useEffect, useState } from "preact/hooks";
-import type { Run, Source, Step } from "../core/types";
-import { AskCard, RequestCard } from "./AskCard";
-import { dur, openModelSettings, openRun } from "./common";
+import type { FanoutChild, Mode, Run, Source, Step } from "../core/types";
+import { AskCard, RequestCard, RiskPill } from "./AskCard";
+import { dur, kTokens, openInEditor, openModelSettings, openRun } from "./common";
 import type { Controller } from "./controller";
 import { copyText, replyText } from "./copy";
+import { DiffView } from "./DiffView";
 import { imageFromOutput } from "./images";
 import { Markdown } from "./markdown";
+import { PlanCard, ReviewCard } from "./PlanReviewCards";
+import { exploreCounts, familySummary, groupSegments, groupSteps, stepFamily, stepsSpan, type StepGroup } from "./run/model";
+import { OutputViewer, truncationLabel } from "./run/OutputViewer";
+import { LiveDur, RunClock, isLiveRun } from "./run/RunClock";
 
-export { TodoList, attIcon, dur, kTokens, openModelSettings, openRequests, openRun, openView, toast, useCtl } from "./common";
-export { AskCard, RequestCard } from "./AskCard";
-export { BudgetCard, Composer, ContextMeter, ENSEMBLE_INFO, Queue, ensembleText } from "./Composer";
+export { TodoList, TodoStrip, attIcon, dur, kTokens, openInEditor, openModelSettings, openRequests, openRun, openView, toast, todoProgress, useCtl } from "./common";
+export { chatMarkdown, runMarkdown } from "./export";
+export { exploreCounts, familySummary, groupSegments, groupSteps, isExplore, stepFamily, type StepFamily, type StepGroup, type TimelineItem } from "./run/model";
+export { OutputViewer, truncationLabel } from "./run/OutputViewer";
+export { LiveDur, RunClock, useNow } from "./run/RunClock";
+export { AskCard, RequestCard, RiskPill } from "./AskCard";
+export { BudgetCard, Composer, ContextMeter, ENSEMBLE_INFO, IMODE_INFO, InteractionModeSeg, Queue, ensembleText, mentionItems, unknownSlash } from "./Composer";
+export { DiffView } from "./DiffView";
+export { PlanCard, ReviewCard } from "./PlanReviewCards";
 
 // ---------------------------------------------------------------- formatting
 
@@ -34,6 +46,20 @@ export function StepIcon({ s }: { s: Step["status"] }) {
 }
 
 const shortAction = (id = "") => id.replace(/\.v\d+$/, "");
+const rec = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+const firstStr = (o: Record<string, unknown>, ...keys: string[]): string | undefined => {
+  for (const k of keys) if (typeof o[k] === "string" && (o[k] as string).trim()) return o[k] as string;
+  return undefined;
+};
+function asText(v: unknown): string {
+  if (v === undefined || v === null) return "";
+  if (typeof v === "string") return v;
+  try {
+    return JSON.stringify(v, null, 2) ?? String(v);
+  } catch {
+    return String(v);
+  }
+}
 
 // ---------------------------------------------------------------- results
 
@@ -42,11 +68,18 @@ function isImage(v: unknown): string | undefined {
   return img ? `data:${img.mediaType};base64,${img.data}` : undefined;
 }
 
+const RESULT_TEXT_CHARS = 2000;
+const RESULT_JSON_CHARS = 3000;
+const truncNote = (shown: number, total: number) => <div class="out-trunc muted" role="note">{truncationLabel(shown, total)}</div>;
+
 export function ResultView({ value }: { value: unknown }) {
   if (value === undefined || value === null) return null;
   const img = isImage(value);
   if (img) return <img src={img} alt="Result" style={{ maxWidth: 240, maxHeight: 140, borderRadius: 8, boxShadow: "var(--canvas-shadow)" }} />;
-  if (typeof value === "string") return <div class="result"><pre>{value.length > 2000 ? value.slice(0, 2000) + "…" : value}</pre></div>;
+  if (typeof value === "string") {
+    const cut = value.length > RESULT_TEXT_CHARS;
+    return <div class="result"><pre>{cut ? value.slice(0, RESULT_TEXT_CHARS) + "…" : value}</pre>{cut && truncNote(RESULT_TEXT_CHARS, value.length)}</div>;
+  }
   const o = value as Record<string, unknown>;
   const url = typeof o.url === "string" && /^https?:/.test(o.url) ? o.url : undefined;
   let json = "";
@@ -55,45 +88,302 @@ export function ResultView({ value }: { value: unknown }) {
   } catch {
     json = String(value);
   }
+  const cut = json.length > RESULT_JSON_CHARS;
   return (
     <div class="result">
       {url && <div style={{ marginBottom: 4 }}><a href={url} target="_blank" rel="noopener noreferrer">{typeof o.title === "string" ? o.title : url}</a></div>}
-      <pre>{json.length > 3000 ? json.slice(0, 3000) + "\n…" : json}</pre>
+      <pre>{cut ? json.slice(0, RESULT_JSON_CHARS) + "\n…" : json}</pre>
+      {cut && truncNote(RESULT_JSON_CHARS, json.length)}
     </div>
   );
 }
 
-// ---------------------------------------------------------------- steps
+const CLIP_CHARS = 20_000;
+const clipBtn: JSX.CSSProperties = { border: 0, background: "transparent", padding: "2px 0", color: "inherit", fontSize: "var(--fs-meta)", textDecoration: "underline", cursor: "pointer", alignSelf: "flex-start" };
 
-function StepRow({ step, compact, c }: { step: Step; compact?: boolean; c?: Controller }) {
+/** Long text cut to a few lines, with a way to see the rest. */
+function Clip({ text, lines, more = "Show more", term }: { text: string; lines: number; more?: string; term?: boolean }) {
+  const [all, setAll] = useState(false);
+  const body = text.length > CLIP_CHARS ? text.slice(0, CLIP_CHARS) + "\n…" : text;
+  const rows = body.split("\n");
+  const cut = rows.length > lines;
+  const pre: JSX.CSSProperties = term
+    ? { margin: 0, whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontFamily: "var(--mono)", fontSize: "var(--fs-meta)", lineHeight: 1.5, maxHeight: all ? 420 : undefined, overflow: "auto" }
+    : { margin: 0, maxHeight: all ? 420 : undefined, overflow: "auto" };
+  return (
+    <>
+      <pre style={pre}>{cut && !all ? rows.slice(0, lines).join("\n") : body}</pre>
+      {cut && <button type="button" class="clip-more" aria-expanded={all} style={clipBtn} onClick={() => setAll(!all)}>{all ? "Show less" : `${more} (${rows.length - lines} more line${rows.length - lines === 1 ? "" : "s"})`}</button>}
+    </>
+  );
+}
+
+/**
+ * Says how much of a step's output is on screen when it was shortened ("Showing first X of Y chars") and, when the
+ * whole output was kept out of band, opens it in full.
+ */
+export function OutputNote({ step, shown, c }: { step: Step; shown: number; c?: Controller }) {
   const [open, setOpen] = useState(false);
-  const hasDetail = !compact && (step.input !== undefined || step.output !== undefined || step.error);
+  const kv = c?.store?.kv;
+  const label = truncationLabel(shown, step.outputChars);
+  const ref = kv ? step.outputRef : undefined;
+  if (!label && !ref) return null;
+  return (
+    <div class="out-note" style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 8, fontSize: "var(--fs-meta)" }}>
+      {label && <span class="out-trunc muted" role="note" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}><Icon name="info" size={11} />{label}</span>}
+      {ref && <button type="button" class="lnk out-full" aria-haspopup="dialog" onClick={() => setOpen(true)}>View full output</button>}
+      {open && ref && kv && <OutputViewer store={kv} outputRef={ref} title={step.title} totalChars={step.outputChars} onClose={() => setOpen(false)} />}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- step views by family
+
+const TERM_LINES = 40;
+const READ_LINES = 12;
+
+const terminalOut = (step: Step): string => {
+  const o = rec(step.output);
+  return typeof step.output === "string" ? step.output : [firstStr(o, "stdout"), firstStr(o, "stderr"), firstStr(o, "output", "text")].filter(Boolean).join("\n") || (step.output !== undefined && step.output !== null ? asText(step.output) : "");
+};
+
+function TerminalView({ step }: { step: Step }) {
+  const i = rec(step.input);
+  const o = rec(step.output);
+  const command = firstStr(i, "command", "cmd", "script", "text") ?? "";
+  const out = terminalOut(step);
+  const code = [o.exitCode, o.exit_code, o.code].find((x) => typeof x === "number") as number | undefined;
+  return (
+    <div class="term-view" style={{ borderRadius: 8, background: "var(--term-bg)", color: "var(--term-ink)", padding: "8px 10px", display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }}>
+      <div style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
+        <code style={{ flex: 1, minWidth: 0, fontSize: "var(--fs-meta)", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}><span aria-hidden="true" style={{ opacity: 0.6 }}>$ </span>{command || shortAction(step.action)}</code>
+        {code !== undefined && <Pill kind={code === 0 ? "ok" : "danger"}>exit {code}</Pill>}
+        {(command || out) && <IconSwapButton icon="copy" activeIcon="check" label={out ? "Copy command and output" : "Copy command"} activeLabel="Copied" size={13} onClick={() => copyText([command && `$ ${command}`, out].filter(Boolean).join("\n"))} />}
+      </div>
+      {out && <Clip text={out} lines={TERM_LINES} more="Show all" term />}
+    </div>
+  );
+}
+
+function countOf(output: unknown): string {
+  if (Array.isArray(output)) return `${output.length} item${output.length === 1 ? "" : "s"}`;
+  if (typeof output === "string") {
+    const n = output.split("\n").length;
+    return n > 1 ? `${n} lines` : "";
+  }
+  const o = rec(output);
+  for (const [k, noun] of [["matches", "match"], ["results", "result"], ["items", "item"], ["notes", "note"], ["files", "file"]] as const) {
+    const v = o[k];
+    if (Array.isArray(v)) return `${v.length} ${noun}${v.length === 1 ? "" : noun === "match" ? "es" : "s"}`;
+  }
+  return "";
+}
+
+function ReadView({ step }: { step: Step }) {
+  const i = rec(step.input);
+  const target = firstStr(i, "path", "url", "query", "q", "id", "title", "name");
+  const count = countOf(step.output);
+  const img = isImage(step.output);
+  return (
+    <div class="read-view" style={{ display: "flex", flexDirection: "column", gap: 4, minWidth: 0 }}>
+      {(target || count) && (
+        <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: "var(--fs-meta)", color: "var(--muted)", minWidth: 0 }}>
+          <Icon name="search" size={12} />
+          {target && <span style={{ fontFamily: "var(--mono)", color: "var(--ink)", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={target}>{target}</span>}
+          {count && <span style={{ flex: "none" }}>{count}</span>}
+        </div>
+      )}
+      {img ? <ResultView value={step.output} /> : step.output !== undefined && step.output !== null && <div class="result" style={{ display: "flex", flexDirection: "column" }}><Clip text={asText(step.output)} lines={READ_LINES} /></div>}
+    </div>
+  );
+}
+
+function McpView({ step }: { step: Step }) {
+  const [, server = "", ...rest] = shortAction(step.action).split(".");
+  const args = Object.entries(rec(step.input)).filter(([, v]) => v !== undefined && v !== null && v !== "");
+  return (
+    <div class="mcp-view" style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+        {server && <Pill kind="agent" icon="server">{server}</Pill>}
+        <span style={{ fontFamily: "var(--mono)", fontSize: "var(--fs-meta)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{rest.join(".") || step.title}</span>
+      </div>
+      {args.length > 0 && (
+        <dl style={{ margin: 0, display: "grid", gridTemplateColumns: "minmax(60px, max-content) 1fr", columnGap: 10, rowGap: 2, fontSize: "var(--fs-meta)" }}>
+          {args.slice(0, 12).map(([k, v]) => {
+            const s = (typeof v === "string" ? v : asText(v)).replace(/\s+/g, " ");
+            return (
+              <>
+                <dt style={{ color: "var(--muted)", fontFamily: "var(--mono)" }}>{k}</dt>
+                <dd style={{ margin: 0, overflowWrap: "anywhere" }}>{s.length > 200 ? s.slice(0, 199) + "…" : s}</dd>
+              </>
+            );
+          })}
+        </dl>
+      )}
+      {step.output !== undefined && step.output !== null && (isImage(step.output) ? <ResultView value={step.output} /> : <div class="result" style={{ display: "flex", flexDirection: "column" }}><Clip text={asText(step.output)} lines={READ_LINES} /></div>)}
+    </div>
+  );
+}
+
+function EditView({ step, c }: { step: Step; c?: Controller }) {
+  const open = c ? (path: string, line?: number) => { openInEditor(c, path, line); } : undefined;
+  if (step.diff) return <DiffView diff={step.diff} onOpenInEditor={open} />;
+  const i = rec(step.input);
+  const content = firstStr(i, "content", "text", "body", "markdown");
+  if (content === undefined) return <GenericView step={step} />;
+  const isNew = /\.create\b/.test(shortAction(step.action));
+  const path = firstStr(i, "path");
+  return <DiffView diff={{ path: path ?? firstStr(i, "title", "name") ?? step.title, afterText: content, ...(isNew ? { isNew: true } : {}) }} onOpenInEditor={path ? open : undefined} />;
+}
+
+function GenericView({ step }: { step: Step }) {
+  return (
+    <>
+      {step.input !== undefined && Object.keys((step.input as object) ?? {}).length > 0 && (
+        <div><div class="cap" style={{ marginBottom: 3 }}>Input</div><ResultView value={step.input} /></div>
+      )}
+      {step.output !== undefined && <div><div class="cap" style={{ marginBottom: 3 }}>Result</div><ResultView value={step.output} /></div>}
+    </>
+  );
+}
+
+/** How many characters of a step's output its view puts on screen. */
+function shownChars(step: Step, family: ReturnType<typeof stepFamily>): number {
+  if (step.output === undefined || step.output === null) return 0;
+  if (family === "command") return Math.min(terminalOut(step).length, CLIP_CHARS);
+  if (family === "read" || family === "mcp") return Math.min(asText(step.output).length, CLIP_CHARS);
+  return Math.min(asText(step.output).length, typeof step.output === "string" ? RESULT_TEXT_CHARS : RESULT_JSON_CHARS);
+}
+
+const SUB_STATUS: Record<Step["status"], string> = { running: "running", waiting: "waiting", ok: "done", error: "error", denied: "stopped", stopped: "stopped" };
+const SUB_SHOWN = 3;
+
+/** A sub-agent (or the bot a task was handed to): who it is, how it is going, its last steps, and a way to its trace. */
+function SubagentCard({ step, sub, c, all }: { step: Step; sub?: Run; c?: Controller; all?: boolean }) {
+  const steps = (sub?.steps ?? []).filter((x) => x.kind === "tool");
+  const shown = all ? steps : steps.slice(-SUB_SHOWN);
+  const status = sub?.status ?? SUB_STATUS[step.status] ?? "stopped";
+  const name = sub?.title ?? step.title;
+  const t = sub?.tokens;
+  return (
+    <div class="sub-card" role="group" aria-label={`${step.virtual === "handoff" ? "Handed to" : "Sub-task"}: ${step.subBotTitle ?? name}`}
+      style={{ margin: "2px 0 6px 26px", padding: "8px 10px", borderRadius: 10, border: "1px solid var(--agent-line)", background: "var(--raised)", display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }}>
+      <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 6, minWidth: 0, fontSize: "var(--fs-meta)" }}>
+        <Icon name={step.virtual === "handoff" ? "agent" : "users"} size={13} color="var(--agent)" />
+        {step.subRole && <Pill kind="agent">{step.subRole}</Pill>}
+        {step.subBotTitle && <b style={{ fontWeight: 600 }}>{step.subBotTitle}</b>}
+        <StatusPill status={status} />
+        <span class="muted"><LiveDur from={sub?.startedAt ?? step.startedAt} to={sub?.endedAt ?? step.endedAt} live={status === "running" || status === "waiting"} /></span>
+        {steps.length > 0 && <span class="muted num">{steps.length} step{steps.length === 1 ? "" : "s"}</span>}
+        {t && t.inputTokens + t.outputTokens > 0 && <span class="muted num">{kTokens(t.inputTokens + t.outputTokens)} tokens</span>}
+        <span style={{ flex: 1 }} />
+        {step.subRunId && c && <button type="button" class="lnk" aria-label={`Open trace of ${name}`} onClick={() => openRun(c, step.subRunId!)}>Open trace</button>}
+      </div>
+      {steps.length > shown.length && <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>{steps.length - shown.length} earlier step{steps.length - shown.length === 1 ? "" : "s"}</div>}
+      {shown.length > 0 && (
+        <div class="sub-steps" role="group" aria-label={`Steps of the sub-task: ${name}`}>
+          {shown.map((x) => <StepRow key={x.id} step={x} compact c={c} />)}
+        </div>
+      )}
+    </div>
+  );
+}
+
+const CHILD_LABEL: Record<FanoutChild["status"], string> = { running: "Running", waiting: "Queued", done: "Done", error: "Failed", stopped: "Stopped" };
+
+/** One child of a parallel fan-out: its role, task, live status, steps, tokens and time, and the way to its trace. */
+function FanoutChildCard({ child, c }: { child: FanoutChild; c?: Controller }) {
+  const sub = child.subRunId ? c?.state.runs[child.subRunId] : undefined;
+  useEffect(() => {
+    if (child.subRunId && c && !sub && typeof c.loadRun === "function") void c.loadRun(child.subRunId);
+  }, [child.subRunId, !!sub]);
+  const live = child.status === "running";
+  const steps = sub ? sub.steps.filter((x) => x.kind === "tool").length : undefined;
+  const t = child.tokens ?? sub?.tokens;
+  const tokens = t ? t.inputTokens + t.outputTokens : 0;
+  return (
+    <li class={`fan-child ${child.status}`} data-status={child.status} aria-label={`${child.role ?? "Sub-agent"}: ${child.task}`}>
+      <div class="fan-head">
+        <span class={`fan-dot ${child.status}`} aria-hidden="true" />
+        {child.role && <Pill kind="agent">{child.role}</Pill>}
+        <span class="fan-status">{CHILD_LABEL[child.status] ?? child.status}</span>
+        <span style={{ flex: 1 }} />
+        {child.subRunId && c && <button type="button" class="lnk" aria-label={`Open trace of sub-agent ${child.id}`} onClick={() => openRun(c, child.subRunId)}>Open trace</button>}
+      </div>
+      <div class="fan-task" title={child.task}>{child.task}</div>
+      <div class="fan-meta muted num">
+        {child.status !== "waiting" && <LiveDur from={child.startedAt} to={child.endedAt} live={live} />}
+        {steps !== undefined && <span>{steps} step{steps === 1 ? "" : "s"}</span>}
+        {tokens > 0 && <span>{kTokens(tokens)} tokens</span>}
+        {child.model && <span>{child.model}</span>}
+      </div>
+      {child.status === "error"
+        ? <div class="fan-report error">{child.summary ?? sub?.error ?? "The sub-agent failed."}</div>
+        : child.summary ? <div class="fan-report">{child.summary}</div>
+        : live && child.lastAction ? <div class="fan-report muted">{child.lastAction}</div> : null}
+    </li>
+  );
+}
+
+/** `delegate_parallel`: every child side by side, each followed live. */
+function FanoutCard({ step, c }: { step: Step; c?: Controller }) {
+  const kids = step.children ?? [];
+  const done = kids.filter((k) => k.status === "done" || k.status === "error" || k.status === "stopped").length;
+  return (
+    <div class="fan-card" role="group" aria-label={`Parallel sub-agents: ${done} of ${kids.length} finished`}>
+      <div class="fan-top">
+        <Icon name="users" size={13} color="var(--agent)" />
+        <b>{kids.length} sub-agents in parallel</b>
+        <span class="muted num">{done} of {kids.length} finished</span>
+      </div>
+      <ul class="fan-grid">{kids.map((k) => <FanoutChildCard key={k.id} child={k} c={c} />)}</ul>
+    </div>
+  );
+}
+
+const VIRTUAL_LABEL: Record<NonNullable<Step["virtual"]>, string> = { delegate: "sub-task", ask: "question", plan: "plan", review: "review", handoff: "hand-off" };
+
+/**
+ * One step, the same wherever it is shown (the thread, the run view, a sub-agent's card): edits with their diff,
+ * commands, MCP calls, reads, the loop's own tools, sub-agents and fan-outs. `trace` shows a sub-agent's every step.
+ */
+export function StepRow({ step, compact, c, trace }: { step: Step; compact?: boolean; c?: Controller; trace?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const family = stepFamily(step);
+  const fanout = step.virtualKind === "fanout" || !!step.children?.length;
+  const hasDetail = !compact && (step.input !== undefined || step.output !== undefined || !!step.error || !!step.diff || !!step.outputRef);
   const asking = step.virtual === "ask";
   const title = step.status === "waiting" ? (asking ? `Asking you: ${step.title}` : `Wants to: ${step.title}`) : step.title;
   const sub = step.subRunId ? c?.state.runs[step.subRunId] : undefined;
   useEffect(() => {
     // The sub-agent's steps are grouped under this one; load them when the run is not in memory.
-    if (step.subRunId && c && !sub) void c.loadRun(step.subRunId);
+    if (step.subRunId && c && !sub && typeof c.loadRun === "function") void c.loadRun(step.subRunId);
   }, [step.subRunId, !!sub]);
+  if (family === "escalate") {
+    return (
+      <div class="step-escalate" role="note" aria-label="Model escalation">
+        <Icon name="zap" size={12} />
+        <span><b>{step.title}</b>{step.summary && <span class="muted"> · {step.summary}</span>}</span>
+      </div>
+    );
+  }
   return (
     <>
-      <button type="button" class={`step ${step.status}`} aria-expanded={hasDetail ? open : undefined} onClick={() => hasDetail && setOpen(!open)}>
+      <button type="button" class={`step ${step.status}`} data-family={family} aria-expanded={hasDetail ? open : undefined} onClick={() => hasDetail && setOpen(!open)}>
         <StepIcon s={step.status} />
         <span class="t">{title}{!compact && step.summary && step.status === "ok" && <span class="muted"> · {step.summary}</span>}</span>
-        <span class="a">{compact ? shortAction(step.action).split(".").pop() : step.virtual === "delegate" ? "sub-task" : step.virtual === "ask" ? "question" : step.action}</span>
+        {!compact && step.simulated && <Pill kind="warn">Simulated</Pill>}
+        {!compact && step.status === "running" && <span class="muted"><LiveDur from={step.startedAt} live /></span>}
+        <span class="a">{compact ? shortAction(step.action).split(".").pop() : fanout ? "parallel" : step.virtual ? VIRTUAL_LABEL[step.virtual] : step.action}</span>
       </button>
-      {sub && sub.steps.length > 0 && (
-        <div class="sub-steps" role="group" aria-label={`Steps of the sub-task: ${sub.title}`}>
-          {sub.steps.map((x) => <StepRow key={x.id} step={x} compact c={c} />)}
-        </div>
-      )}
+      {!compact && fanout && <FanoutCard step={step} c={c} />}
+      {!compact && !fanout && family === "subagent" && <SubagentCard step={step} sub={sub} c={c} all={trace} />}
       {open && (
         <div class="step-detail">
+          {step.risk && <div><RiskPill risk={step.risk} /></div>}
           {step.error && <div style={{ color: "var(--danger-ink)", fontSize: 12.5 }}>{step.error}</div>}
-          {step.input !== undefined && Object.keys((step.input as object) ?? {}).length > 0 && (
-            <div><div class="cap" style={{ marginBottom: 3 }}>Input</div><ResultView value={step.input} /></div>
-          )}
-          {step.output !== undefined && <div><div class="cap" style={{ marginBottom: 3 }}>Result</div><ResultView value={step.output} /></div>}
+          {family === "edit" ? <EditView step={step} c={c} /> : family === "command" ? <TerminalView step={step} /> : family === "read" ? <ReadView step={step} /> : family === "mcp" ? <McpView step={step} /> : <GenericView step={step} />}
+          <OutputNote step={step} shown={shownChars(step, family)} c={c} />
         </div>
       )}
       {!open && !compact && step.status === "ok" && isImage(step.output) && <div class="step-detail"><ResultView value={step.output} /></div>}
@@ -101,21 +391,61 @@ function StepRow({ step, compact, c }: { step: Step; compact?: boolean; c?: Cont
   );
 }
 
-export function StepsBlock({ steps, run, c, compact }: { steps: Step[]; run: Run; c: Controller; compact?: boolean }) {
-  const t0 = Math.min(...steps.map((s) => s.startedAt));
-  const t1 = Math.max(...steps.map((s) => s.endedAt ?? Date.now()));
-  const tools = new Set(steps.map((s) => s.action)).size;
+/** Consecutive reads as one line ("Explored 5 files, 2 searches · 1.8 s") that opens to the reads themselves. */
+export function ExploreBatch({ steps, c, compact }: { steps: Step[]; c?: Controller; compact?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const live = steps.some((s) => s.status === "running");
+  const counts = exploreCounts(steps) || `${steps.length} reads`;
+  return (
+    <div class={`explore${live ? " live" : ""}`} role="group" aria-label={`${live ? "Exploring" : "Explored"} ${counts}`}>
+      <button type="button" class="explore-head" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span class="sicon">{live ? <Spinner size={11} /> : <Icon name="search" size={12} />}</span>
+        <span class="t">{live ? "Exploring" : "Explored"} {counts}</span>
+        <span class="muted num">· {live ? <LiveDur from={Math.min(...steps.map((s) => s.startedAt))} live /> : dur(stepsSpan(steps, Date.now()))}</span>
+        <Icon name={open ? "down" : "right"} size={10} />
+      </button>
+      {open && <div class="explore-body">{steps.map((s) => <StepRow key={s.id} step={s} compact={compact} c={c} />)}</div>}
+    </div>
+  );
+}
+
+/** Steps in order, reads batched; everything else is a row of its own. */
+export function StepList({ steps, groups, c, compact, trace }: { steps: Step[]; groups?: StepGroup[]; c?: Controller; compact?: boolean; trace?: boolean }) {
+  return (
+    <>
+      {(groups ?? groupSteps(steps)).map((g) => g.kind === "explore"
+        ? <ExploreBatch key={`x:${g.steps[0]!.id}`} steps={g.steps} c={c} compact={compact} />
+        : <StepRow key={g.step.id} step={g.step} compact={compact} c={c} trace={trace} />)}
+    </>
+  );
+}
+
+const headToggle: JSX.CSSProperties = { display: "inline-flex", alignItems: "center", gap: 6, border: 0, background: "transparent", padding: 0, font: "inherit", color: "inherit", cursor: "pointer", minWidth: 0, textAlign: "left" };
+
+export function StepsBlock({ steps, groups, run, c, compact }: { steps: Step[]; groups?: StepGroup[]; run: Run; c: Controller; compact?: boolean }) {
+  // Open from the start: reads fold into their own batches, so what is left on show is what matters (edits, commands,
+  // requests, sub-agents). A click folds the whole block away.
+  const [chosen, setChosen] = useState<boolean | undefined>(undefined);
+  const open = compact || (chosen ?? true);
+  const families = familySummary(steps);
+  const live = steps.some((s) => s.status === "running" || s.status === "waiting");
   return (
     <div class="steps" role="group" aria-label={`${steps.length} steps`}>
       {!compact && (
-        <div class="steps-head">
-          <b>{steps.length} step{steps.length === 1 ? "" : "s"}</b>
-          <span>· {dur(t1 - t0)} · {tools} tool{tools === 1 ? "" : "s"}</span>
+        <div class="steps-head" style={open ? undefined : { paddingBottom: 0 }}>
+          <button type="button" class="steps-toggle" aria-expanded={open} style={headToggle} onClick={() => setChosen(!open)}>
+            <Icon name={open ? "down" : "right"} size={10} />
+            <b>{steps.length} action{steps.length === 1 ? "" : "s"}</b>
+            <span>· {families}{families ? " · " : ""}{live ? <LiveDur from={Math.min(...steps.map((s) => s.startedAt))} live /> : dur(stepsSpan(steps, Date.now()))}</span>
+          </button>
           <span style={{ flex: 1 }} />
           <button type="button" class="lnk" onClick={() => openRun(c, run.id)}>Open run</button>
         </div>
       )}
-      {steps.map((s) => <StepRow key={s.id} step={s} compact={compact} c={c} />)}
+      {open
+        ? <StepList steps={steps} groups={groups} c={c} compact={compact} />
+        // Closed, a picture the agent made still shows: it is the result, not a detail.
+        : steps.filter((s) => s.status === "ok" && isImage(s.output)).map((s) => <div key={s.id} class="step-detail"><ResultView value={s.output} /></div>)}
     </div>
   );
 }
@@ -161,13 +491,17 @@ export function Sources({ sources }: { sources: Source[] }) {
   );
 }
 
-/** The model's reasoning, collapsed: a line to open, plain text inside (it is a summary, not an answer). */
-export function Reasoning({ text, live }: { text: string; live?: boolean }) {
+/**
+ * The model's reasoning, collapsed: a line to open, plain text inside (it is a summary, not an answer). `ms` is how long
+ * the model turn it belongs to took, when that is known.
+ */
+export function Reasoning({ text, live, ms }: { text: string; live?: boolean; ms?: number }) {
+  const took = !live && ms !== undefined && ms > 0 ? dur(ms) : "";
   return (
     <details class="think">
       <summary>
         {live ? <Spinner size={10} /> : <Icon name="zap" size={12} />}
-        <span>{live ? "Thinking…" : "Reasoning"}</span>
+        <span class={live ? "mini-shimmer" : undefined}>{live ? "Thinking…" : took ? `Thought for ${took}` : "Reasoning"}</span>
         <span class="muted">{text.length > 400 ? `${Math.round(text.length / 100) / 10}k characters` : "short"}</span>
       </summary>
       <div class="think-body">{text}</div>
@@ -187,30 +521,39 @@ function runActions(run: Run, c: Controller) {
   return { can, latest: can && chat?.lastRunId === run.id };
 }
 
+/** What the thread can do with a run's plan and review, and with the run itself. Each is optional: without it, nothing is offered. */
+export interface RunHooks {
+  onApprovePlan?: (run: Run, mode?: Mode) => void;
+  onRevisePlan?: (run: Run, feedback: string) => void;
+  onApplyFix?: (run: Run, prompt: string) => void;
+  onForkFromRun?: (run: Run) => void;
+}
+
+/** The line under a finished run: how long it took, what it cost, which model, and the way to its trace. */
+function RunFooter({ run, c, onForkFromRun }: { run: Run; c: Controller; onForkFromRun?: (run: Run) => void }) {
+  const t = run.tokens;
+  const tries = run.attempts?.length ?? 0;
+  const meta = [
+    run.endedAt ? dur(run.endedAt - run.startedAt) : "",
+    t && (t.inputTokens || t.outputTokens) ? `${kTokens(t.inputTokens)} in / ${kTokens(t.outputTokens)} out${t.cachedInputTokens ? ` (${kTokens(t.cachedInputTokens)} cached)` : ""}` : "",
+    run.model ?? "",
+  ].filter(Boolean);
+  return (
+    <div class="run-foot" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, fontSize: "var(--fs-meta)", color: "var(--muted)" }}>
+      {meta.length > 0 && <span class="num">{meta.join(" · ")}</span>}
+      {run.dryRun && <Pill kind="warn">Dry run</Pill>}
+      {run.escalatedAt && <span class="run-escalated" title={run.escalationReason ? `Escalated to the primary model: ${run.escalationReason}` : "Escalated to the primary model"}><Pill kind="agent" icon="zap">Escalated</Pill></span>}
+      {tries > 1 && <Pill kind="neutral" icon="refresh">{tries} attempts</Pill>}
+      <button type="button" class="lnk" style={{ fontSize: "inherit" }} onClick={() => openRun(c, run.id)}>Open trace</button>
+      {onForkFromRun && <button type="button" class="lnk" style={{ fontSize: "inherit" }} onClick={() => onForkFromRun(run)}>Fork from here</button>}
+    </div>
+  );
+}
+
 /** One run as it appears in the thread: steps blocks, request card, streamed text, sources, and Retry / Continue when it ended. */
-export function RunBody({ run, c, compact }: { run: Run; c: Controller; compact?: boolean }) {
-  const stepById = new Map(run.steps.map((s) => [s.id, s]));
-  const groups: ({ kind: "text"; text: string } | { kind: "thinking"; text: string } | { kind: "steps"; steps: Step[] } | { kind: "note"; note: "steer" | "guard" | "info"; text: string })[] = [];
-  for (const seg of run.segments) {
-    if (seg.type === "steer") {
-      groups.push({ kind: "note", note: "steer", text: seg.text });
-    } else if (seg.type === "notice") {
-      groups.push({ kind: "note", note: seg.kind, text: seg.text });
-    } else if (seg.type === "text") {
-      if (!seg.text.trim()) continue;
-      groups.push({ kind: "text", text: seg.text.trim() });
-    } else if (seg.type === "thinking") {
-      if (!seg.text.trim()) continue;
-      groups.push({ kind: "thinking", text: seg.text.trim() });
-    } else {
-      const st = stepById.get(seg.stepId);
-      if (!st) continue;
-      const last = groups[groups.length - 1];
-      if (last && last.kind === "steps") last.steps.push(st);
-      else groups.push({ kind: "steps", steps: [st] });
-    }
-  }
-  const live = run.status === "running" || run.status === "waiting";
+export function RunBody({ run, c, compact, onApprovePlan, onRevisePlan, onApplyFix, onForkFromRun }: { run: Run; c: Controller; compact?: boolean } & RunHooks) {
+  const groups = groupSegments(run);
+  const live = isLiveRun(run);
   const lastIsText = groups.length > 0 && groups[groups.length - 1].kind === "text";
   const waiting = run.steps.find((s) => s.status === "waiting");
   const reply = live ? "" : replyText(run);
@@ -223,19 +566,24 @@ export function RunBody({ run, c, compact }: { run: Run; c: Controller; compact?
         g.kind === "note" ? (
           <ThreadNote key={i} kind={g.note} text={g.text} />
         ) : g.kind === "thinking" ? (
-          <Reasoning key={i} text={g.text} live={live && run.status === "running" && i === groups.length - 1} />
+          <Reasoning key={i} text={g.text} ms={g.ms} live={live && run.status === "running" && i === groups.length - 1} />
         ) : g.kind === "text" ? (
           <div class="msg-agent" key={i}><Markdown text={g.text} caret={live && run.status === "running" && i === groups.length - 1} /></div>
         ) : (
           <>
-            <StepsBlock key={i} steps={g.steps} run={run} c={c} compact={compact} />
-            {waiting && g.steps.includes(waiting) && (waiting.virtual === "ask" ? <AskCard key={waiting.id} step={waiting} c={c} /> : <RequestCard key={waiting.id} step={waiting} c={c} />)}
+            <StepsBlock key={i} steps={g.steps} groups={g.groups} run={run} c={c} compact={compact} />
+            {waiting && g.steps.includes(waiting) && (waiting.virtual === "ask" ? <AskCard key={waiting.id} step={waiting} c={c} /> : <RequestCard key={waiting.id} step={waiting} c={c} runId={run.id} />)}
           </>
         ),
       )}
-      {run.status === "running" && !lastIsText && (
-        <div style={{ display: "flex", alignItems: "center", gap: 8, color: "var(--muted)", fontSize: 13 }}><Spinner /> {groups.length ? "Working…" : "Thinking…"}</div>
+      {!compact && run.plan && (
+        <PlanCard key={run.plan.id} plan={run.plan} busy={live} onApprovePlan={onApprovePlan && ((mode) => onApprovePlan(run, mode))} onRevisePlan={onRevisePlan && ((feedback) => onRevisePlan(run, feedback))} />
       )}
+      {!compact && run.review && <ReviewCard review={run.review} busy={live} onApplyFix={onApplyFix && ((prompt) => onApplyFix(run, prompt))} />}
+      {run.status === "running" && !lastIsText && (
+        <div style={{ display: "flex", alignItems: "center", gap: 8, color: "var(--muted)", fontSize: 13 }}><Spinner /> {groups.length ? "Working…" : "Thinking…"}{!compact && <RunClock run={run} />}</div>
+      )}
+      {!compact && run.status === "waiting" && <div class="run-waiting muted" role="status" style={{ display: "flex", alignItems: "center", gap: 8, fontSize: "var(--fs-meta)" }}><Icon name="clock" size={12} />Waiting for you<RunClock run={run} /></div>}
       {maxSteps && !live && (
         <div class="run-limit" role="status">
           <Icon name="clock" size={13} />
@@ -262,6 +610,7 @@ export function RunBody({ run, c, compact }: { run: Run; c: Controller; compact?
           {acts.latest && run.status === "done" && <IconButton icon="refresh" size={14} label="Retry: send this message again" onClick={retry} />}
         </div>
       )}
+      {!compact && !live && <RunFooter run={run} c={c} onForkFromRun={onForkFromRun} />}
       {!compact && <Sources sources={run.sources} />}
     </>
   );

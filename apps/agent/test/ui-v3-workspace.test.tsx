@@ -1,0 +1,466 @@
+// @vitest-environment happy-dom
+// Workspace 2.0 in a real DOM: reads folded into "Explored …" batches, parallel sub-agents, the blocked checklist, the
+// full output viewer, Open in Editor, versions of a turn, rewinding files, per-file revert, project instructions, the
+// unknown-command hint, editing the queue, and Markdown export.
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { MAIN_BRANCH_ID } from "../src/core/branch";
+import type { Conversation, ConvItem, ModelMessage, Run, Step } from "../src/core/types";
+import { Chat } from "../src/ui/Chat";
+import { SHORTCUTS, paletteCommands, shortcutFor } from "../src/ui/CommandPalette";
+import { Controller } from "../src/ui/controller";
+import { exportFileName } from "../src/ui/export";
+import { DiffView, ExploreBatch, Queue, StepList, StepRow, TodoList, chatMarkdown, exploreCounts, groupSegments, groupSteps, openInEditor, runMarkdown, truncationLabel, unknownSlash } from "../src/ui/parts";
+import { turnBranches } from "../src/ui/run/branches";
+
+function stub() {
+  const data = new Map<string, unknown>();
+  const listeners = new Map<string, Set<(v: any) => void>>();
+  const views: any[] = [];
+  const mini = {
+    context: { workspace: "test" }, settings: {},
+    on(ev: string, cb: (v: any) => void) {
+      if (!listeners.has(ev)) listeners.set(ev, new Set());
+      listeners.get(ev)!.add(cb);
+      return () => listeners.get(ev)!.delete(cb);
+    },
+    kv: { get: async (k: string) => data.get(k), set: async (k: string, v: unknown) => void data.set(k, structuredClone(v)), delete: async (k: string) => void data.delete(k) },
+    model: { models: async () => [{ id: "fake", provider: "test", default: true }, { id: "deep", name: "Deep", provider: "test" }] },
+    cap: async (cap: string, op: string, arg: any) => {
+      if (cap === "storage.kv" && op === "compareExchange") {
+        const expected = arg.expected.present ? arg.expected.value : undefined;
+        if (JSON.stringify(data.get(arg.key)) !== JSON.stringify(expected)) return { swapped: false };
+        if (arg.replacement.present) data.set(arg.key, structuredClone(arg.replacement.value)); else data.delete(arg.key);
+        return { swapped: true };
+      }
+      return { actions: [] };
+    },
+    capStream: async function* () { yield { type: "text", text: "On it." }; yield { type: "done", stopReason: "end_turn", usage: { inputTokens: 1, outputTokens: 1 } }; },
+    actions: { list: async () => [] },
+    activity: { list: async () => [] },
+    ui: { setTitle() {}, island() {}, toast() {}, openView(v: unknown) { views.push(v); } },
+    invoke: async () => ({ status: "ok", output: {} }),
+  };
+  return { mini, data, views };
+}
+
+const init = { settings: {}, token: "fake", hostUrl: "http://invalid", app: { id: "dev.mini.agent", version: "1" }, view: { id: "main", instance: "i", slot: "pane" }, context: { workspace: "test" }, theme: "light" } as never;
+
+let root: HTMLElement;
+const controllers: Controller[] = [];
+const cleanups: (() => void)[] = [];
+beforeEach(() => { root = document.createElement("div"); document.body.append(root); });
+afterEach(async () => {
+  await act(() => render(null, root));
+  root.remove();
+  cleanups.splice(0).forEach((f) => f());
+  controllers.splice(0).forEach((c) => c.dispose());
+  vi.restoreAllMocks();
+});
+
+async function setup() {
+  const s = stub();
+  const c = new Controller(s.mini as never, init);
+  controllers.push(c);
+  await c.load();
+  return { c, ...s };
+}
+const show = async (c: Controller) => { await act(() => render(<Chat c={c} />, root)); };
+const settle = async (ms = 10) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
+const type = async (el: HTMLInputElement | HTMLTextAreaElement, v: string) => { await act(() => { el.value = v; el.setSelectionRange?.(v.length, v.length); el.dispatchEvent(new Event("input", { bubbles: true })); }); };
+const key = async (el: Element | Document, k: string, o: KeyboardEventInit = {}) => { await act(async () => { el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...o })); await Promise.resolve(); }); };
+const click = async (el: Element | null | undefined) => { expect(el).toBeTruthy(); await act(async () => { (el as HTMLElement).click(); await Promise.resolve(); }); };
+const btn = (text: string, within: ParentNode = document) => [...within.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
+const byLabel = <T extends Element = HTMLElement>(label: string, within: ParentNode = document) => within.querySelector<T>(`[aria-label="${label}"]`);
+const input = () => root.querySelector<HTMLTextAreaElement>("#ag-input")!;
+const options = (label: string) => [...root.querySelectorAll(`[role="listbox"][aria-label="${label}"] [role="option"]`)].map((o) => o.querySelector(".l")!.textContent!.trim());
+
+const user = (id: string, text: string): ConvItem => ({ kind: "user", id, text, at: 1 });
+const runItem = (id: string, runId: string): ConvItem => ({ kind: "run", id, runId, at: 1 });
+const run = (id: string, o: Partial<Run> = {}): Run => ({
+  id, conversationId: "conv_1", title: "Tidy my notes", prompt: "Tidy my notes and tag them", status: "done", startedAt: 1, endedAt: 2, mode: "ask", research: false, maxSteps: 25,
+  steps: [], segments: [{ type: "text", text: `Reply of ${id}.` }], tokens: { inputTokens: 1, outputTokens: 1 }, grantsUsed: [], sources: [], origin: "ui", ...o,
+});
+const history: ModelMessage[] = [{ role: "user", content: "Tidy my notes" }, { role: "assistant", content: [{ type: "text", text: "Done." }] }];
+const chat = (o: Partial<Conversation> = {}): Conversation => ({ id: "conv_1", title: "Notes", createdAt: 1, updatedAt: 5, items: [user("m1", "Tidy my notes"), runItem("i1", "r1")], history, lastRunId: "r1", lastStatus: "done", ...o });
+
+async function seed(c: Controller, conv: Conversation, runs: Run[] = [], open = true) {
+  for (const r of runs) await c.store.saveRun(r);
+  await c.store.saveConversation(conv, { raw: true });
+  c.set({ convs: await c.store.listConversations() });
+  if (open) await act(async () => { await c.open(conv.id); });
+}
+
+const tool = (id: string, action: string, o: Partial<Step> = {}): Step => ({ id, kind: "tool", action, title: `Step ${id}`, status: "ok", startedAt: 1000, endedAt: 1500, ...o });
+const diffStep = tool("st1", "editor.write.v1", { title: "Edit a.ts", input: { path: "src/a.ts", content: "a\nb\n" }, diff: { path: "src/a.ts", additions: 1, deletions: 0, unified: "@@ -1,1 +10,2 @@\n a\n+b\n" } });
+const snapshot = { action: "editor.write.v1", app: "dev.mini.editor", path: "src/a.ts", existed: true, beforeContent: "before", afterContent: "after", at: 1 };
+const checkpoint = { id: "cp_1", runId: "r1", label: "Before the edit", itemCount: 1, historyLength: 1, createdAt: 1, files: [snapshot] };
+const editRun = () => run("r1", { steps: [diffStep], segments: [{ type: "step", stepId: "st1" }, { type: "text", text: "Edited." }], model: "fake" });
+
+// ===========================================================================================================================
+
+describe("1 · Run timeline: reads fold into one line, everything else stays a row", () => {
+  const steps: Step[] = [
+    tool("r1", "editor.read.v1", { input: { path: "src/a.ts" } }),
+    tool("r2", "notes.search.v1", { input: { query: "tags" } }),
+    diffStep,
+    tool("c1", "terminal.run.v1", { title: "Run tests", input: { command: "pnpm test" } }),
+    tool("w1", "notes.delete.v1", { title: "Delete a note", status: "waiting", endedAt: undefined }),
+    tool("f1", "delegate_parallel", { title: "Research in parallel", virtualKind: "fanout", children: [{ id: "k1", subRunId: "sub1", task: "Look up A", status: "done", startedAt: 1, endedAt: 2 }] }),
+    tool("r3", "editor.read.v1", { input: { path: "src/b.ts" } }),
+  ];
+
+  it("groupSteps batches consecutive reads and keeps edits, commands, approvals and fan-outs prominent", () => {
+    const groups = groupSteps(steps);
+    expect(groups.map((g) => (g.kind === "explore" ? `explore:${g.steps.length}` : g.step.id))).toEqual(["explore:2", "st1", "c1", "w1", "f1", "r3"]);
+    expect(exploreCounts(steps.slice(0, 2))).toBe("1 file, 1 search");
+    // A read that failed or was only simulated is never folded away.
+    expect(groupSteps([steps[0]!, { ...steps[1]!, status: "error", error: "no" }]).map((g) => g.kind)).toEqual(["step", "step"]);
+    expect(groupSteps([steps[0]!, { ...steps[1]!, simulated: true }]).map((g) => g.kind)).toEqual(["step", "step"]);
+  });
+
+  it("groupSegments orders reasoning, steps and text, with the reads of a turn batched", () => {
+    const items = groupSegments({ steps, segments: [{ type: "thinking", text: "Let me look." }, { type: "step", stepId: "r1" }, { type: "step", stepId: "r2" }, { type: "step", stepId: "st1" }, { type: "notice", kind: "info", text: "Heads up" }, { type: "text", text: "Done." }] });
+    expect(items.map((i) => i.kind)).toEqual(["thinking", "steps", "note", "text"]);
+    const block = items[1] as Extract<(typeof items)[number], { kind: "steps" }>;
+    expect(block.groups.map((g) => g.kind)).toEqual(["explore", "step"]);
+  });
+
+  it("ExploreBatch is one line that opens to its reads; the step list keeps the rest as rows", async () => {
+    await act(() => render(<StepList steps={steps} />, root));
+    const head = root.querySelector<HTMLButtonElement>(".explore-head")!;
+    expect(head.textContent).toContain("Explored 1 file, 1 search");
+    expect(head.getAttribute("aria-expanded")).toBe("false");
+    const rows = () => [...root.querySelectorAll<HTMLElement>("button.step")].map((b) => b.querySelector(".t")!.textContent);
+    expect(rows()).toEqual(["Edit a.ts", "Run tests", "Wants to: Delete a note", "Research in parallel", "Step r3"]);
+    expect(root.querySelector(".fan-card")).toBeTruthy();
+    await click(head);
+    expect(rows().slice(0, 2)).toEqual(["Step r1", "Step r2"]);
+    expect(rows().length).toBe(7);
+
+    await act(() => render(<ExploreBatch steps={[steps[0]!, { ...steps[1]!, status: "running", endedAt: undefined }]} />, root));
+    expect(root.querySelector(".explore")!.getAttribute("aria-label")).toBe("Exploring 1 file, 1 search");
+  });
+});
+
+describe("2 · Parallel sub-agents and the checklist", () => {
+  it("a fan-out shows every child's role, status, tokens and time, and opens its trace", async () => {
+    const { c, views } = await setup();
+    const step = tool("f1", "delegate_parallel", { title: "Research in parallel", virtualKind: "fanout", children: [
+      { id: "k1", subRunId: "sub1", task: "Look up A", role: "researcher", model: "deep", status: "done", summary: "A is fine.", tokens: { inputTokens: 1200, outputTokens: 300 }, startedAt: 1000, endedAt: 3500 },
+      { id: "k2", subRunId: "sub2", task: "Look up B", role: "critic", status: "error", startedAt: 1000, endedAt: 2000 },
+      { id: "k3", subRunId: "sub3", task: "Look up C", status: "running", lastAction: "Reading c.ts", startedAt: Date.now() },
+    ] });
+    await act(() => render(<StepRow step={step} c={c} />, root));
+    expect(root.querySelector(".fan-card")!.getAttribute("aria-label")).toBe("Parallel sub-agents: 2 of 3 finished");
+    const kids = [...root.querySelectorAll<HTMLElement>(".fan-child")];
+    expect(kids.map((k) => k.getAttribute("data-status"))).toEqual(["done", "error", "running"]);
+    expect(kids[0]!.getAttribute("aria-label")).toBe("researcher: Look up A");
+    expect(kids[0]!.querySelector(".fan-status")!.textContent).toBeTruthy();
+    expect(kids[0]!.querySelector(".fan-meta")!.textContent).toMatch(/1\.5K tokens/);
+    expect(kids[0]!.querySelector(".fan-meta")!.textContent).toContain("deep");
+    expect(kids[0]!.querySelector('.fan-meta [role="timer"]')).toBeTruthy();
+    expect(kids[0]!.querySelector(".fan-report")!.textContent).toBe("A is fine.");
+    expect(kids[1]!.querySelector(".fan-report.error")!.textContent).toBe("The sub-agent failed.");
+    expect(kids[2]!.getAttribute("aria-label")).toBe("Sub-agent: Look up C");
+    expect(kids[2]!.querySelector(".fan-report")!.textContent).toBe("Reading c.ts");
+    await click(byLabel("Open trace of sub-agent k1", root));
+    expect(views[views.length - 1]).toMatchObject({ view: "run", params: { runId: "sub1" } });
+  });
+
+  it("the checklist shows blocked items with their reason and note", async () => {
+    await act(() => render(<TodoList items={[
+      { id: "a", text: "List the notes", status: "done" },
+      { id: "b", text: "Tag each one", status: "blocked", blockedReason: "Needs the tag list", note: "Asked Priya", owner: "critic" },
+      { id: "c", text: "Write the summary", status: "in_progress" },
+    ]} />, root));
+    expect(root.querySelector(".todo-head")!.textContent).toContain("1 of 3 done");
+    expect(root.querySelector(".todo-blocked-count")!.textContent).toContain("1 blocked");
+    const li = root.querySelector<HTMLElement>('li[data-status="blocked"]')!;
+    expect(li.querySelector(".todo-reason")!.textContent).toBe("BlockedNeeds the tag list");
+    expect(li.querySelector(".todo-note")!.textContent).toBe("Asked Priya");
+    expect(li.querySelector(".todo-owner")!.textContent).toBe("critic");
+  });
+});
+
+describe("3 · Full output viewer", () => {
+  it("loads the spilled output, searches all of it, and says honestly what was cut", async () => {
+    const { c } = await setup();
+    const text = Array.from({ length: 3000 }, (_, i) => (i === 2499 ? "the needle here" : `line ${i + 1}`)).join("\n");
+    await c.store.kv.set("out:r1:c1", { v: 1, action: "terminal.run.v1", text, chars: 400_000, truncated: true });
+    const step = tool("c1", "terminal.run.v1", { title: "Run tests", input: { command: "pnpm test" }, output: { stdout: "line 1\nline 2" }, outputRef: "out:r1:c1", outputChars: 400_000 });
+    expect(truncationLabel(2000, 48213)).toBe("Showing first 2,000 of 48,213 chars");
+    expect(truncationLabel(10, 10)).toBe("");
+    await act(() => render(<StepRow step={step} c={c} />, root));
+    await click(root.querySelector("button.step"));
+    expect(root.querySelector(".out-trunc")!.textContent).toMatch(/^Showing first [\d,]+ of 400,000 chars$/);
+    await click(root.querySelector(".out-full"));
+    await settle(30);
+    const sheet = byLabel("Full output of Run tests")!;
+    expect(sheet).toBeTruthy();
+    expect(sheet.querySelector(".out-text")!.textContent!.startsWith("line 1\nline 2\n")).toBe(true);
+    expect(sheet.querySelector(".out-count")!.textContent).toBe("Showing first 20,000 of 400,000 chars");
+    expect(sheet.querySelector(".notice")!.textContent).toBe(`Only the first ${text.length.toLocaleString("en-US")} of 400,000 chars of this output were kept.`);
+    // The needle is beyond the first page: search still finds it.
+    expect(sheet.querySelector(".out-text")!.textContent).not.toContain("needle");
+    await type(byLabel<HTMLInputElement>("Search the full output", sheet)!, "NEEDLE");
+    await settle(250);
+    const hits = [...sheet.querySelectorAll<HTMLElement>(".out-match")];
+    expect(hits.length).toBe(1);
+    expect(hits[0]!.querySelector(".n")!.textContent).toBe("2500");
+    expect(hits[0]!.querySelector("mark.out-hit")!.textContent).toBe("needle");
+    await click(hits[0]);
+    await settle(30);
+    expect(sheet.querySelector(".out-focus")!.textContent).toBe("the needle here");
+    await type(byLabel<HTMLInputElement>("Search the full output", sheet)!, "nothing-like-this");
+    await settle(250);
+    expect(sheet.querySelector(".out-search")!.textContent).toContain("No matches");
+  });
+});
+
+describe("4 · Diff: Open in Editor", () => {
+  it("opens the file at the changed line, from the header and from a hunk", async () => {
+    const open = vi.fn();
+    await act(() => render(<DiffView diff={diffStep.diff!} onOpenInEditor={open} />, root));
+    await click(byLabel("Open src/a.ts in Editor", root));
+    expect(open).toHaveBeenLastCalledWith("src/a.ts", 10);
+    await click(byLabel("Open src/a.ts in Editor at line 10", root));
+    expect(open).toHaveBeenLastCalledWith("src/a.ts", 10);
+    await act(() => render(<DiffView diff={diffStep.diff!} />, root));
+    expect(byLabel("Open src/a.ts in Editor", root)).toBeNull();
+  });
+
+  it("asks the shell for the Editor's view, and the Editor's own action where there is no shell", async () => {
+    const { c, views } = await setup();
+    expect(openInEditor(c, "src/a.ts", 10)).toBe(true);
+    expect(views[views.length - 1]).toMatchObject({ app: "dev.mini.editor", view: "main", params: { path: "src/a.ts", line: 10 } });
+    const invoke = vi.fn(async () => ({ status: "ok" }));
+    expect(openInEditor({ mini: { ui: { openView() { throw new Error("no shell"); } }, invoke } } as never, "src/a.ts", 10)).toBe(true);
+    expect(invoke).toHaveBeenCalledWith("editor.open.v1", { path: "src/a.ts", line: 10 });
+    expect(openInEditor(c, "")).toBe(false);
+  });
+
+  it("a step's diff in the thread opens the Editor through the controller", async () => {
+    const { c, views } = await setup();
+    await act(() => render(<StepRow step={diffStep} c={c} />, root));
+    await click(root.querySelector("button.step"));
+    await click(byLabel("Open src/a.ts in Editor", root));
+    expect(views[views.length - 1]).toMatchObject({ app: "dev.mini.editor", params: { path: "src/a.ts", line: 10 } });
+  });
+});
+
+describe("5 · Versions of a turn, rewind, per-file revert, project instructions", () => {
+  const branched = (): Conversation => chat({
+    items: [user("m1b", "Tidy my notes, briefly"), runItem("i2", "r2")], lastRunId: "r2", activeBranchId: "b2",
+    branches: [
+      { id: MAIN_BRANCH_ID, label: "Main", createdAt: 1, updatedAt: 1, items: [user("m1", "Tidy my notes"), runItem("i1", "r1")], history },
+      { id: "b2", label: "Branch 2", parentBranchId: MAIN_BRANCH_ID, forkedAtItemId: "m1", createdAt: 2, updatedAt: 2, items: [], history: [] },
+    ],
+  });
+
+  it("turnBranches finds the versions of a message at the point the chat forked", () => {
+    const conv = branched();
+    expect(turnBranches(conv, "m1b", 0)).toEqual({ members: [{ id: MAIN_BRANCH_ID, label: "Main" }, { id: "b2", label: "Branch 2" }], index: 1 });
+    expect(turnBranches(conv, "i2", 1)).toBeUndefined();
+    expect(turnBranches(chat(), "m1", 0)).toBeUndefined();
+  });
+
+  it("the message shows ◀ 2/2 ▶ and steps to the other version", async () => {
+    const { c } = await setup();
+    await seed(c, branched(), [run("r1"), run("r2")]);
+    await show(c);
+    const sw = root.querySelector<HTMLElement>(".turn-branch")!;
+    expect(sw.getAttribute("aria-label")).toBe("Version 2 of 2 of this message");
+    expect(sw.querySelector(".num")!.textContent).toBe("2/2");
+    expect(byLabel<HTMLButtonElement>("Next version", sw)!.disabled).toBe(true);
+    const go = vi.spyOn(c, "switchChatBranch").mockResolvedValue(true as never);
+    await click(byLabel("Previous version", sw));
+    expect(go).toHaveBeenCalledWith(MAIN_BRANCH_ID);
+    const step = vi.spyOn(c, "switchChatBranch");
+    await c.stepChatBranch(-1);
+    expect(step).toHaveBeenLastCalledWith(MAIN_BRANCH_ID);
+  });
+
+  it("Rewind previews what it would do without changing anything, and warns about files changed since", async () => {
+    const { c } = await setup();
+    await seed(c, chat({ checkpoints: [checkpoint] as never }), [editRun()]);
+    const restore = vi.spyOn(c, "restoreCheckpointFiles").mockImplementation(async (id, opts) => (opts?.dryRun
+      ? { checkpointId: id, plan: [], restored: 0, deleted: 0, skipped: 1, errors: [], conflicts: [{ path: "src/b.ts", action: "editor.write.v1", reason: "modified_since_run" }],
+          steps: [{ path: "src/a.ts", action: "editor.write.v1", op: "restore" }, { path: "src/b.ts", action: "editor.write.v1", op: "skip", reason: "It was changed after the run." }] }
+      : { restored: opts?.force ? 2 : 1, errors: [] }));
+    await show(c);
+    await click(byLabel("Rewind the files this run changed: Before the edit", root));
+    await settle();
+    const panel = document.querySelector<HTMLElement>(".ag-rewind")!;
+    expect(restore).toHaveBeenCalledTimes(1);
+    expect(restore).toHaveBeenCalledWith("cp_1", { dryRun: true });
+    const rows = [...byLabel("What rewinding would do", panel)!.querySelectorAll("li")].map((li) => li.textContent);
+    expect(rows).toEqual(["Restoresrc/a.ts", "Skipsrc/b.tsIt was changed after the run."]);
+    expect(panel.querySelector(".ag-rewind-conflict")!.textContent).toContain("1 file was changed after this run and is left alone");
+    await click(btn("Restore files", panel));
+    await settle();
+    expect(restore).toHaveBeenLastCalledWith("cp_1", {});
+    expect(panel.textContent).toContain("Put back 1 file.");
+    await click(panel.querySelector('input[type="checkbox"]'));
+    await click(btn("Restore files", panel));
+    await settle();
+    expect(restore).toHaveBeenLastCalledWith("cp_1", { force: true });
+    expect(panel.textContent).toContain("Put back 2 files.");
+  });
+
+  it("rewindFiles through the controller: a file changed since the run is a conflict unless forced", async () => {
+    const { c, mini } = await setup();
+    const calls: [string, unknown][] = [];
+    const invoke = async (action: string, input: unknown) => {
+      calls.push([action, input]);
+      return action === "editor.read.v1" ? { status: "ok", output: { content: "changed by me" } } : { status: "ok", output: {} };
+    };
+    mini.actions.list = (async () => [{ id: "editor.read.v1", appId: "dev.mini.editor" }, { id: "editor.write.v1", appId: "dev.mini.editor" }]) as never;
+    mini.cap = (async (cap: string, op: string, arg: any) => {
+      if (cap === "storage.kv" && op === "compareExchange") return { swapped: true };
+      // A call that carries a mode (the read-back) goes through the capability, not the SDK's invoke.
+      if (cap === "actions.invoke" && op === "invoke") return invoke(arg.action, arg.input);
+      return { actions: [{ id: "editor.read.v1", appId: "dev.mini.editor" }, { id: "editor.write.v1", appId: "dev.mini.editor" }] };
+    }) as never;
+    mini.invoke = invoke as never;
+    await seed(c, chat({ checkpoints: [checkpoint] as never }), [editRun()]);
+    const dry = await c.restoreCheckpointFiles("cp_1", { dryRun: true });
+    expect(dry.conflicts).toEqual([{ path: "src/a.ts", action: "editor.write.v1", reason: "modified_since_run" }]);
+    expect(dry.steps).toMatchObject([{ path: "src/a.ts", op: "skip" }]);
+    expect(dry.restored).toBe(0);
+    expect(calls.some(([a]) => a === "editor.write.v1")).toBe(false);
+    const forced = await c.restoreCheckpointFiles("cp_1", { force: true });
+    expect(forced.errors).toEqual([]);
+    expect(forced.restored).toBe(1);
+    expect(calls).toContainEqual(["editor.write.v1", { path: "src/a.ts", content: "before" }]);
+    expect((await c.restoreCheckpointFiles("cp_gone")).errors).toEqual(["That checkpoint is no longer kept."]);
+  });
+
+  it("Inspector: a changed file can be reverted on its own, and project instruction files are listed", async () => {
+    const { c, views } = await setup();
+    await seed(c, chat({ checkpoints: [checkpoint] as never, projectContext: { files: [{ path: "AGENTS.md", bytes: 1234, loadedAt: Date.now() }], text: "Be brief." } }), [editRun()]);
+    const restore = vi.spyOn(c, "restoreCheckpointFiles").mockImplementation(async (id, opts) => (opts?.force
+      ? { restored: 1, errors: [] }
+      : { checkpointId: id, plan: [], restored: 0, deleted: 0, skipped: 1, errors: [], conflicts: [{ path: "src/a.ts", action: "editor.write.v1", reason: "modified_since_run" }], steps: [] }));
+    await show(c);
+    await click(byLabel("Inspector", root.querySelector(".ag-head")!));
+    const pane = () => root.querySelector<HTMLElement>("aside.ag-inspector")!;
+    const tab = (name: string) => [...pane().querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((t) => t.textContent === name)!;
+    await click(tab("Files"));
+    expect(pane().querySelector(".ag-inspector-body .cap")!.textContent).toBe("Changes");
+    await click(byLabel("Open src/a.ts in Editor", pane()));
+    expect(views[views.length - 1]).toMatchObject({ app: "dev.mini.editor", params: { path: "src/a.ts", line: 10 } });
+    await click(byLabel("Revert src/a.ts", pane()));
+    await settle();
+    expect(restore).toHaveBeenLastCalledWith("cp_1", { paths: ["src/a.ts"] });
+    expect(pane().querySelector('.ag-change [role="alert"]')!.textContent).toContain("This file was changed after the run");
+    await click(byLabel("Revert src/a.ts anyway", pane()));
+    await settle();
+    expect(restore).toHaveBeenLastCalledWith("cp_1", { paths: ["src/a.ts"], force: true });
+    expect(pane().querySelector('.ag-change .ag-change-note')!.textContent).toBe("Reverted to how it was before the run.");
+
+    await click(tab("Context"));
+    const files = byLabel("Project instruction files", pane())!;
+    expect(files.textContent).toContain("AGENTS.md");
+    expect(files.textContent).toContain("1,234 bytes");
+    await click(byLabel("Open AGENTS.md in Editor", files));
+    expect(views[views.length - 1]).toMatchObject({ app: "dev.mini.editor", params: { path: "AGENTS.md" } });
+  });
+
+  it("Context says so when no project instructions are loaded", async () => {
+    const { c } = await setup();
+    await seed(c, chat(), [run("r1")]);
+    await show(c);
+    await act(() => { c.toggleInspector(true, "context"); });
+    expect(root.querySelector("aside.ag-inspector")!.textContent).toContain("No AGENTS.md or .mini/AGENT.md is loaded for this chat.");
+  });
+});
+
+describe("6 · Composer: unknown commands, the queue, and export", () => {
+  it("says at once when a /word is no command, template or skill", async () => {
+    expect(unknownSlash("/zzz")).toBe("zzz");
+    expect(unknownSlash("/comp")).toBeUndefined();
+    expect(unknownSlash("/compact")).toBeUndefined();
+    expect(unknownSlash("/etc/hosts")).toBeUndefined();
+    expect(unknownSlash("/zzz do it")).toBeUndefined();
+    expect(unknownSlash("hello")).toBeUndefined();
+    const { c } = await setup();
+    await show(c);
+    expect(root.querySelector(".ag-slash-unknown")).toBeNull();
+    await type(input(), "/zzz");
+    expect(root.querySelector(".ag-slash-unknown")!.textContent).toContain("There is no command, template or skill called /zzz.");
+    expect(root.querySelector(".ag-slash-unknown")!.getAttribute("role")).toBe("status");
+    await type(input(), "/comp");
+    expect(root.querySelector(".ag-slash-unknown")).toBeNull();
+  });
+
+  const state = (o: Record<string, unknown> = {}) => ({ conv: { id: "x" }, runs: {}, slots: { limit: 2, running: 1, queued: 0 }, session: { running: true, queue: [{ id: "q1", text: "then tag them", how: "queue" }] }, ...o });
+  const fake = () => ({ updateQueuedMessage: vi.fn(), removeQueuedMessage: vi.fn(), interruptAndSend: vi.fn(), stop: vi.fn(), session: { resume: vi.fn() } });
+
+  it("a queued message is edited in place, or sent now by interrupting the run", async () => {
+    const c = fake();
+    await act(() => render(<Queue c={c as never} s={state() as never} />, root));
+    await click(byLabel("Edit queued message: then tag them", root));
+    const box = byLabel<HTMLInputElement>("Edit queued message", root)!;
+    expect(box.value).toBe("then tag them");
+    await type(box, "then tag all of them");
+    await act(async () => { root.querySelector("form.ag-queue-edit")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    expect(c.updateQueuedMessage).toHaveBeenCalledWith("q1", { text: "then tag all of them" });
+    expect(byLabel("Edit queued message", root)).toBeNull();
+    // Escape leaves the text as it was.
+    await click(byLabel("Edit queued message: then tag them", root));
+    await type(byLabel<HTMLInputElement>("Edit queued message", root)!, "something else");
+    await key(byLabel("Edit queued message", root)!, "Escape");
+    expect(byLabel("Edit queued message", root)).toBeNull();
+    expect(c.updateQueuedMessage).toHaveBeenCalledTimes(1);
+    await click(byLabel("Interrupt and send now: then tag them", root));
+    expect(c.interruptAndSend).toHaveBeenCalledWith("q1");
+  });
+
+  it("a bot's queue is shown but cannot be edited, re-routed, interrupted or removed", async () => {
+    const c = fake();
+    await act(() => render(<Queue c={c as never} s={state({ conv: { id: "x", bot: {} } }) as never} />, root));
+    expect(root.querySelector(".ag-queue-chip .t")!.textContent).toBe("then tag them");
+    expect(root.querySelectorAll(".ag-queue-chip button").length).toBe(0);
+    const real = await setup();
+    await seed(real.c, chat({ bot: {} as never }), [run("r1")]);
+    real.c.interruptAndSend("q1");
+    expect(real.c.state.error).toBe("Queued bot messages cannot be changed while they may be dispatched.");
+  });
+
+  it("exports a chat and a run as Markdown, with what each run did when asked", async () => {
+    const r = editRun();
+    const conv = chat();
+    expect(chatMarkdown(conv, { r1: r })).toBe("# Notes\n\n## You\n\nTidy my notes\n\n## Agent\n\nEdited.\n");
+    const full = chatMarkdown({ conv, runs: { r1: r } }, { steps: true });
+    expect(full).toContain("- [x] Edit a.ts `editor.write`");
+    expect(full).toContain("  - `src/a.ts` +1 −0");
+    expect(full).toContain("Edited.");
+    expect(chatMarkdown(undefined, {})).toBe("");
+    const one = runMarkdown({ ...r, todo: [{ text: "Tag each one", status: "blocked", blockedReason: "Needs the tag list" }] });
+    expect(one).toContain("# Tidy my notes");
+    expect(one).toContain("- Status: done");
+    expect(one).toContain("## Actions\n\n- [x] Edit a.ts");
+    expect(one).toContain("- [ ] Tag each one (blocked: Needs the tag list)");
+    expect(one).toContain("## Reply\n\nEdited.");
+    expect(exportFileName("Tidy my notes!")).toBe("tidy-my-notes.md");
+    expect(exportFileName("")).toBe("chat.md");
+  });
+
+  it("the palette and shortcuts reach export, the mode cycle and branch stepping", async () => {
+    const { c } = await setup();
+    await seed(c, chat(), [run("r1")]);
+    const k = (key: string) => shortcutFor({ key, metaKey: true, ctrlKey: false, shiftKey: true, altKey: false, isComposing: false });
+    expect([k("E"), k("Y"), k("["), k("}")]).toEqual(["export", "mode", "branch-prev", "branch-next"]);
+    for (const keys of ["mod+shift+e", "mod+shift+y", "mod+shift+[", "mod+shift+]"]) expect(SHORTCUTS.some((x) => x.keys === keys)).toBe(true);
+    const ids = paletteCommands(c, c.state).map((x) => x.id);
+    expect(ids).toContain("chat.export.copy");
+    expect(ids).toContain("chat.export.file");
+    c.cycleInteractionMode();
+    expect(c.state.interactionMode).toBe("plan");
+    c.cycleInteractionMode();
+    c.cycleInteractionMode();
+    expect(c.state.interactionMode).toBe("act");
+  });
+});

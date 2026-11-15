@@ -96,3 +96,54 @@ describe("calculate", () => {
     expect(calculate("1/0")).toBeNull();
   });
 });
+
+describe("calculate: bases, time zones and dates", () => {
+  const now = new Date("2026-03-10T15:30:00Z");
+  const at = (q: string) => calculate(q, { now, zone: "America/New_York" });
+
+  it("reads hex, octal and binary literals and shows the other bases", () => {
+    expect(at("0xff")).toMatchObject({ kind: "base", value: 255, display: "255", copy: "255", detail: "0xFF · 0o377 · 0b11111111" });
+    expect(at("0b1010")).toMatchObject({ kind: "base", value: 10, detail: "0xA · 0o12 · 0b1010" });
+    expect(at("0o17")).toMatchObject({ kind: "base", value: 15 });
+    expect(at("0xff + 1")).toMatchObject({ kind: "base", value: 256, detail: "0xff + 1 = 0x100" });
+  });
+  it("converts between bases", () => {
+    expect(at("255 to hex")).toMatchObject({ kind: "base", display: "0xFF", copy: "0xFF", detail: "255 in hex" });
+    expect(at("255 in binary")).toMatchObject({ display: "0b11111111" });
+    expect(at("10 to bin")).toMatchObject({ display: "0b1010" });
+    expect(at("255 to oct")).toMatchObject({ display: "0o377" });
+    expect(at("0xff to dec")).toMatchObject({ kind: "base", display: "255" });
+  });
+  it("refuses digits that are not in the base", () => {
+    expect(at("0b102")).toBeNull();
+    expect(at("ff to dec")).toBeNull();
+  });
+  it("converts a time between zones, saying when the day changes", () => {
+    expect(at("3pm PST in IST")).toMatchObject({ kind: "tz", display: "3:30 AM IST, next day", detail: "3:00 PM PST in IST" });
+    expect(at("15:00 UTC to JST")).toMatchObject({ display: "12:00 AM JST, next day" });
+    expect(at("9am CET to PT")).toMatchObject({ display: "1:00 AM PT" });
+    expect(at("3pm EDT to AEST")).toMatchObject({ display: "6:00 AM AEST, next day" });
+    expect(at("10:30 SGT in MST")).toMatchObject({ display: "8:30 PM MST, previous day" });
+  });
+  it("knows cities, IANA names, noon and now", () => {
+    expect(at("noon EST in Europe/London")).toMatchObject({ kind: "tz", display: "4:00 PM London" });
+    expect(at("now in tokyo")).toMatchObject({ display: "12:30 AM Tokyo, next day", detail: "11:30 AM local in Tokyo" });
+    expect(at("now in UTC")).toMatchObject({ display: "3:30 PM UTC", value: now.getTime() });
+    expect(at("3pm PST in nowhere")).toBeNull();
+  });
+  it("adds to and subtracts from today", () => {
+    expect(at("today + 45d")).toMatchObject({ kind: "date", display: "Fri, Apr 24, 2026", copy: "2026-04-24", detail: "2026-04-24 · in 45 days" });
+    expect(at("today - 2w")).toMatchObject({ copy: "2026-02-24", detail: "2026-02-24 · 14 days ago" });
+    expect(at("today + 3 months")).toMatchObject({ copy: "2026-06-10" });
+  });
+  it("counts the days until and since a date", () => {
+    expect(at("days until 2027-01-01")).toMatchObject({ kind: "date", value: 297, display: "297 days", copy: "297", detail: "until Fri, Jan 1, 2027" });
+    expect(at("days until dec 25")).toMatchObject({ value: 290, detail: "until Fri, Dec 25, 2026" });
+    expect(at("days since 2026-01-01")).toMatchObject({ value: 68, detail: "since Thu, Jan 1, 2026" });
+  });
+  it("leaves ordinary sums and conversions as they were", () => {
+    expect(at("2+2")).toMatchObject({ kind: "math", display: "4" });
+    expect(at("5 km to mi")?.kind).toBe("unit");
+    expect(at("today")).toBeNull();
+  });
+});

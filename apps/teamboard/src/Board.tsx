@@ -28,6 +28,8 @@ import { TableView } from "./TableView";
 import { TimelineView } from "./TimelineView";
 import { MilestoneManager, ProgressMark } from "./Milestones";
 import { BlockedMoveDialog } from "./Blocked";
+import { applyKind, isDecision, reviewOverdue } from "./decisions";
+import type { KindFilter } from "./decisions";
 import { ShareDialog, ShortcutsDialog } from "./Overlays";
 
 /** The view's `storage.kv`, guarded by the workspace the board was opened in: a write never lands in another one. */
@@ -47,6 +49,13 @@ export function runWithAgent(task: Task, board: BoardData["board"] | undefined, 
   return true;
 }
 
+/** A task named in view params: `{ taskId }` (deep link) or `{ task }` (My tasks). */
+export function taskParam(p: unknown): string | undefined {
+  const o = (p && typeof p === "object" ? p : {}) as { taskId?: unknown; task?: unknown };
+  const v = typeof o.taskId === "string" && o.taskId ? o.taskId : typeof o.task === "string" && o.task ? o.task : undefined;
+  return v;
+}
+
 export function Board({ ctx }: { ctx: Ctx }) {
   // in a local workspace there is no portal: the board is the personal one, kept in storage.kv on this device
   const personal = !inOrganisation(ctx);
@@ -56,6 +65,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const [query, setQuery] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>("everyone");
+  const [kind, setKind] = useState<KindFilter>("all");
   const [openId, setOpenId] = useState<string | null>(null);
   const [adding, setAdding] = useState<string | null>(null);
   const [drag, setDrag] = useState<{ id: string } | null>(null);
@@ -135,10 +145,10 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const chooseSort = (key: string) => { const s = nextSort(sort, key); setSort(s); savePrefs(view, s); };
 
   // a task named in the view params (from My tasks) opens its sheet once the board is there
-  const wanted = useRef((mini.view.params as { task?: string } | undefined)?.task);
+  const wanted = useRef(taskParam(mini.view.params));
   useEffect(() => {
     const off = mini.on("command", (c) => {
-      const t = (c as { name?: string; args?: { task?: string } }).args?.task;
+      const t = taskParam((c as { args?: unknown }).args);
       if (t) { wanted.current = t; setWantTick((n) => n + 1); }
     });
     return off;
@@ -150,7 +160,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     const id = wanted.current;
     wanted.current = undefined;
     if (data.tasks.some((t) => t.id === id)) setOpenId(id);
-    else mini.ui.toast("That task is on another board. Switch to its workspace or project to open it.");
+    else mini.ui.toast("That task was not found on this board. It may be on another board, or deleted.");
   }, [data, wantTick]);
 
   useEffect(() => {
@@ -178,8 +188,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const msSel = milestones.find((m) => m.id === msFilter);
   const effMs = msFilter === "none" || msSel ? msFilter : ""; // a milestone that was deleted stops filtering
   const searched = useMemo(
-    () => applyMilestone(searchTasks(applyFieldFilter(applyFilter(tasks, filter, meId), ffDef, fieldFilter?.value ?? "", people), query), effMs),
-    [tasks, filter, meId, ffDef, fieldFilter?.value, people, query, effMs],
+    () => applyMilestone(searchTasks(applyFieldFilter(applyKind(applyFilter(tasks, filter, meId), kind), ffDef, fieldFilter?.value ?? "", people), query), effMs),
+    [tasks, filter, kind, meId, ffDef, fieldFilter?.value, people, query, effMs],
   );
   const counts = useMemo(() => quickCounts(searched, today, doneColumn), [searched, today, doneColumn]);
   const shown = useMemo(() => applyQuick(searched, quick, today, doneColumn), [searched, quick, today, doneColumn]);
@@ -195,7 +205,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     }
     return { groups: g, heads: h };
   }, [columns, shown, groupDef, people]);
-  const filtering = filter !== "everyone" || (!!ffDef && !!fieldFilter?.value) || !!query.trim() || quick.length > 0 || !!effMs;
+  const filtering = filter !== "everyone" || kind !== "all" || (!!ffDef && !!fieldFilter?.value) || !!query.trim() || quick.length > 0 || !!effMs;
   const msTitles = useMemo(() => new Map(milestones.map((m) => [m.id, m.title])), [milestones]);
   const timelineMs = effMs === "none" ? [] : msSel ? [msSel] : milestones;
   const mePerson = people.find((x) => x.id === meId);
@@ -396,6 +406,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
         <div class="tb-bar">
           <Segmented<Filter> label="Show tasks for" value={filter} onChange={setFilter}
             items={[{ value: "everyone", label: <><Icon name="users" size={13} /> Everyone</> }, { value: "me", label: <><Icon name="user" size={13} /> Me</> }, { value: "agents", label: <><Icon name="agent" size={13} /> Agents</> }]} />
+          <Segmented<KindFilter> label="Show tasks or decisions" value={kind} onChange={setKind}
+            items={[{ value: "all", label: "All" }, { value: "tasks", label: "Tasks" }, { value: "decisions", label: "Decisions" }]} />
           {filterDefs.length > 0 && (
             <span class="tb-ctl" role="group" aria-label="Filter by a field">
               <Icon name="filter" size={13} />
@@ -621,14 +633,14 @@ function Card({ task, cardDefs, people, today, milestone, personal, selected, dr
   const titleId = `t-title-${task.id}`;
   const gate: AgentGate = agentGate(task, personal);
   const highRisk = task.risk === "high";
-  const labels = (blockedByServer(task) ? task.labels.filter((l) => l.trim().toLowerCase() !== "blocked") : task.labels).filter((l) => !(highRisk && l.trim().toLowerCase() === "high risk"));
+  const labels = (blockedByServer(task) ? task.labels.filter((l) => l.trim().toLowerCase() !== "blocked") : task.labels).filter((l) => !(highRisk && l.trim().toLowerCase() === "high risk") && l.trim().toLowerCase() !== "decision");
   return (
     <div class={`task-wrap${dragging ? " dragging" : ""}`}>
     <button type="button" class={`task${selected ? " sel" : ""}${dragging ? " dragging" : ""}`} data-task={task.id} draggable={canWrite}
       aria-keyshortcuts={canWrite ? "Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown" : undefined}
       onClick={() => onOpen(task)} onDragStart={(e) => onDragStart(e, task)} onDragEnd={onDragEnd} onKeyDown={(e) => onKey(e, task)}>
       <span class="t-title" id={titleId}>{task.title}</span>
-      {(labels.length > 0 || blockedByServer(task) || highRisk) && <span class="t-labels"><BlockedPill task={task} /><RiskPills task={task} personal={personal} />{labels.map((l) => <Pill key={l} kind={labelKind(l)}>{l}</Pill>)}</span>}
+      {(labels.length > 0 || blockedByServer(task) || highRisk || isDecision(task)) && <span class="t-labels">{isDecision(task) && <Pill kind={reviewOverdue(task, today) ? "warn" : "agent"} icon="check">Decision{reviewOverdue(task, today) ? " · review due" : ""}</Pill>}<BlockedPill task={task} /><RiskPills task={task} personal={personal} />{labels.map((l) => <Pill key={l} kind={labelKind(l)}>{l}</Pill>)}</span>}
       {milestone && <MilestoneBadge title={milestone} />}
       {cardDefs.some((d) => !isEmptyValue(task.fields?.[d.id])) && <span class="t-cf">{cardDefs.map((d) => <CardField key={d.id} def={d} value={task.fields?.[d.id]} people={people} today={today} />)}</span>}
       <span class="t-meta">

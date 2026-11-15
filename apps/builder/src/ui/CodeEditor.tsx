@@ -2,13 +2,14 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Tabs } from "@mini/kit";
 import { byteLength } from "../core/generate";
 import { isFileChanged, resetFile, setFile } from "../core/edit";
-import type { Draft, FileKey, Issue } from "../core/types";
+import type { Draft, FileKey, Issue, SurfaceId } from "../core/types";
 
 const FILES: { key: FileKey; tab: string; path: string; lang: string }[] = [
   { key: "view", tab: "View", path: "src/main.tsx", lang: "TSX" },
   { key: "styles", tab: "Styles", path: "src/styles.css", lang: "CSS" },
   { key: "worker", tab: "Worker", path: "src/worker.ts", lang: "TypeScript" },
   { key: "skill", tab: "Skill", path: "static/skills/…/SKILL.md", lang: "Markdown" },
+  { key: "bot", tab: "Bot", path: "static/bots/….bot.json", lang: "JSON" },
 ];
 
 /** The code of the app. Plain text areas on purpose: they work with the keyboard, the screen reader and the system's own text tools. */
@@ -17,7 +18,8 @@ export function CodeEditor({ draft, set, issues, file, onFile }: { draft: Draft;
   const timer = useRef<number>(0);
   useEffect(() => { setArmed(false); }, [file, draft.blueprint]);
   useEffect(() => () => clearTimeout(timer.current), []);
-  const visible = FILES.filter((f) => f.key !== "skill" || draft.surfaces.includes("skill")).filter((f) => f.key === "styles" || f.key === "view" ? draft.surfaces.includes("main") : true);
+  const on = (s: SurfaceId) => draft.surfaces.includes(s);
+  const visible = FILES.filter((f) => (f.key === "worker" ? true : f.key === "skill" ? on("skill") : f.key === "bot" ? on("bot") : on("main")));
   const cur = visible.find((f) => f.key === file) ?? visible[0]!;
   const text = draft.files[cur.key];
   const mine = issues.filter((i) => i.path === `files.${cur.key}`);

@@ -4,7 +4,8 @@
 //
 // Skill text is guidance, not authority: it reaches the model fenced as data and cannot widen what the agent may do,
 // because every tool call still goes through the dispatcher.
-import type { ContextAttachment, SkillBody, SkillInfo } from "./types";
+import { BUILTIN_TEMPLATES, UI_SLASH_COMMANDS, expandPromptTemplate, findTemplate } from "./templates";
+import type { ContextAttachment, PromptTemplate, SkillBody, SkillInfo } from "./types";
 
 export const SKILL_NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 /** Typed commands the composer handles itself. A skill with one of these names is still reachable by the model. */
@@ -86,4 +87,36 @@ export function slashMatches(text: string, skills: SkillInfo[]): { name: string;
 /** The instructions of a skill the person invoked, as an attachment sent with their message. */
 export function skillAttachment(skill: SkillBody): ContextAttachment {
   return { kind: "skill", label: skill.name, text: skill.body };
+}
+
+export interface SlashSuggestion {
+  name: string;
+  description: string;
+  kind: "command" | "template" | "skill";
+  argumentHint?: string;
+}
+
+/**
+ * The full `/` menu: the composer's commands, prompt templates (the person's first, then built-in ones) and skills whose
+ * name starts with what was typed. A name already taken by an earlier entry is not listed twice.
+ */
+export function slashSuggestions(text: string, skills: SkillInfo[], templates: readonly PromptTemplate[] = [], limit = 12): SlashSuggestion[] {
+  const m = /^\/([a-z0-9_-]*)$/i.exec(text);
+  if (!m) return [];
+  const p = m[1].toLowerCase();
+  const all: SlashSuggestion[] = [
+    ...UI_SLASH_COMMANDS.map((c) => ({ name: c.name, description: c.description, kind: "command" as const, ...(c.argumentHint ? { argumentHint: c.argumentHint } : {}) })),
+    ...[...templates, ...BUILTIN_TEMPLATES].map((t) => ({ name: t.name, description: t.description, kind: "template" as const, ...(t.argumentHint ? { argumentHint: t.argumentHint } : {}) })),
+    ...usable(skills).map((s) => ({ name: s.name, description: s.description, kind: "skill" as const })),
+  ];
+  const seen = new Set<string>();
+  return all.filter((x) => x.name.toLowerCase().startsWith(p) && !seen.has(x.name.toLowerCase()) && seen.add(x.name.toLowerCase())).slice(0, limit);
+}
+
+/** `/review-changes src/a.ts` → the template's text with its arguments filled in; undefined when no template has that name. */
+export function expandSlashTemplate(text: string, templates: readonly PromptTemplate[] = []): { template: PromptTemplate; text: string } | undefined {
+  const m = /^\/([a-z0-9][a-z0-9_-]{0,63})(?:\s+([\s\S]*))?$/i.exec(text.trim());
+  if (!m) return undefined;
+  const template = findTemplate(m[1], templates);
+  return template ? { template, text: expandPromptTemplate(template.body, m[2] ?? "") } : undefined;
 }

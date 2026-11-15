@@ -1,0 +1,179 @@
+// Line diffs for write previews and checkpoints: a Myers diff (shortest edit script) rendered as a unified diff with
+// `@@ -a,b +c,d @@` hunks. Large inputs stay bounded: the common head and tail are trimmed before diffing, the edit
+// search gives up past a fixed distance (the middle is then shown as replaced), and the text is capped. Pure, no I/O.
+import type { StepDiff } from "./types";
+
+export const DEFAULT_CONTEXT_LINES = 3;
+export const DEFAULT_MAX_DIFF_CHARS = 20_000;
+/** What a step or checkpoint keeps of the text before and after, for inspection. */
+export const MAX_SNAPSHOT_CHARS = 16_000;
+/** Past this many edits the search stops and the changed middle is shown as one replacement. */
+const MAX_EDIT_DISTANCE = 1_000;
+const MAX_LINES = 50_000;
+
+export type DiffOp = { kind: "equal" | "delete" | "insert"; line: string; /** 0-based index in before (equal/delete) */ a: number; /** 0-based index in after (equal/insert) */ b: number };
+
+export function splitLines(text: string): string[] {
+  if (!text) return [];
+  const lines = text.replace(/\r\n?/g, "\n").split("\n");
+  if (lines[lines.length - 1] === "") lines.pop();
+  return lines.length > MAX_LINES ? lines.slice(0, MAX_LINES) : lines;
+}
+
+/** Myers' O(ND) diff of `a` and `b` (between `lo` and the ends); undefined when it would exceed `maxD` edits. */
+function myers(a: string[], b: string[], aLo: number, aHi: number, bLo: number, bHi: number, maxD: number): DiffOp[] | undefined {
+  const n = aHi - aLo;
+  const m = bHi - bLo;
+  const max = Math.min(n + m, maxD);
+  const offset = max + 1;
+  let v = new Int32Array(2 * max + 3);
+  const trace: Int32Array[] = [];
+  let found = -1;
+  outer: for (let d = 0; d <= max; d++) {
+    trace.push(v.slice());
+    const next = v.slice();
+    for (let k = -d; k <= d; k += 2) {
+      let x = k === -d || (k !== d && v[offset + k - 1] < v[offset + k + 1]) ? v[offset + k + 1] : v[offset + k - 1] + 1;
+      let y = x - k;
+      while (x < n && y < m && a[aLo + x] === b[bLo + y]) {
+        x++;
+        y++;
+      }
+      next[offset + k] = x;
+      if (x >= n && y >= m) {
+        v = next;
+        found = d;
+        break outer;
+      }
+    }
+    v = next;
+  }
+  if (found < 0) return undefined;
+  // Walk back through the trace from (n, m) to (0, 0).
+  const ops: DiffOp[] = [];
+  let x = n;
+  let y = m;
+  for (let d = found; d > 0; d--) {
+    const pv = trace[d];
+    const k = x - y;
+    const prevK = k === -d || (k !== d && pv[offset + k - 1] < pv[offset + k + 1]) ? k + 1 : k - 1;
+    const prevX = pv[offset + prevK];
+    const prevY = prevX - prevK;
+    while (x > prevX && y > prevY) {
+      x--;
+      y--;
+      ops.push({ kind: "equal", line: a[aLo + x], a: aLo + x, b: bLo + y });
+    }
+    if (x === prevX) {
+      y--;
+      ops.push({ kind: "insert", line: b[bLo + y], a: aLo + x, b: bLo + y });
+    } else {
+      x--;
+      ops.push({ kind: "delete", line: a[aLo + x], a: aLo + x, b: bLo + y });
+    }
+  }
+  while (x > 0 && y > 0) {
+    x--;
+    y--;
+    ops.push({ kind: "equal", line: a[aLo + x], a: aLo + x, b: bLo + y });
+  }
+  return ops.reverse();
+}
+
+/** The edit script turning `a` into `b`, line by line. */
+export function diffLines(a: string[], b: string[]): DiffOp[] {
+  let head = 0;
+  while (head < a.length && head < b.length && a[head] === b[head]) head++;
+  let tail = 0;
+  while (tail < a.length - head && tail < b.length - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;
+  const ops: DiffOp[] = [];
+  for (let i = 0; i < head; i++) ops.push({ kind: "equal", line: a[i], a: i, b: i });
+  const aHi = a.length - tail;
+  const bHi = b.length - tail;
+  const middle = myers(a, b, head, aHi, head, bHi, MAX_EDIT_DISTANCE);
+  if (middle) ops.push(...middle);
+  else {
+    for (let i = head; i < aHi; i++) ops.push({ kind: "delete", line: a[i], a: i, b: head });
+    for (let j = head; j < bHi; j++) ops.push({ kind: "insert", line: b[j], a: aHi, b: j });
+  }
+  for (let t = tail; t > 0; t--) ops.push({ kind: "equal", line: a[a.length - t], a: a.length - t, b: b.length - t });
+  return ops;
+}
+
+/** Group an edit script into hunks with `context` unchanged lines around each change. */
+export function hunks(ops: DiffOp[], context = DEFAULT_CONTEXT_LINES): string[] {
+  const changes: number[] = [];
+  ops.forEach((op, i) => op.kind !== "equal" && changes.push(i));
+  if (!changes.length) return [];
+  const ranges: [number, number][] = [];
+  for (const i of changes) {
+    const lo = Math.max(0, i - context);
+    const hi = Math.min(ops.length - 1, i + context);
+    const last = ranges[ranges.length - 1];
+    if (last && lo <= last[1] + 1) last[1] = Math.max(last[1], hi);
+    else ranges.push([lo, hi]);
+  }
+  return ranges.map(([lo, hi]) => {
+    const slice = ops.slice(lo, hi + 1);
+    const aCount = slice.filter((o) => o.kind !== "insert").length;
+    const bCount = slice.filter((o) => o.kind !== "delete").length;
+    const first = slice[0];
+    // 1-based starts; an empty side starts at the line before it (the unified diff convention).
+    const aStart = aCount ? first.a + 1 : first.a;
+    const bStart = bCount ? first.b + 1 : first.b;
+    const body = slice.map((o) => `${o.kind === "equal" ? " " : o.kind === "delete" ? "-" : "+"}${o.line}`);
+    return [`@@ -${aStart},${aCount} +${bStart},${bCount} @@`, ...body].join("\n");
+  });
+}
+
+/** Text cut to at most `max` characters, ending with a marker saying how much was left out. */
+export function capText(text: string, max = MAX_SNAPSHOT_CHARS): string {
+  if (text.length <= max) return text;
+  const keep = Math.max(0, max - 40);
+  return `${text.slice(0, keep)}\n…[${text.length - keep} more characters]`;
+}
+
+export interface UnifiedDiffOptions {
+  contextLines?: number;
+  maxChars?: number;
+  title?: string;
+  isNew?: boolean;
+}
+
+/** A write's change as a unified diff, with counts, and the text before and after (capped) for checkpoints. */
+export function computeUnifiedDiff(path: string, beforeText: string, afterText: string, opts: UnifiedDiffOptions = {}): StepDiff {
+  const before = String(beforeText ?? "");
+  const after = String(afterText ?? "");
+  const ops = diffLines(splitLines(before), splitLines(after));
+  let additions = 0;
+  let deletions = 0;
+  for (const op of ops) {
+    if (op.kind === "insert") additions++;
+    else if (op.kind === "delete") deletions++;
+  }
+  const context = Math.max(0, Math.floor(opts.contextLines ?? DEFAULT_CONTEXT_LINES));
+  const maxChars = Math.max(200, Math.floor(opts.maxChars ?? DEFAULT_MAX_DIFF_CHARS));
+  const header = [`--- ${opts.isNew ? "/dev/null" : `a/${path}`}`, `+++ b/${path}`];
+  const lines = [...header, ...hunks(ops, context)].join("\n").split("\n");
+  let unified = "";
+  let used = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (used + line.length + 1 > maxChars) {
+      unified += `… diff truncated (${lines.length - i} more line${lines.length - i === 1 ? "" : "s"})`;
+      break;
+    }
+    unified += `${line}\n`;
+    used += line.length + 1;
+  }
+  return {
+    path,
+    ...(opts.title ? { title: opts.title } : {}),
+    additions,
+    deletions,
+    unified: unified.replace(/\n$/, ""),
+    ...(opts.isNew ? { isNew: true } : {}),
+    beforeText: capText(before),
+    afterText: capText(after),
+  };
+}

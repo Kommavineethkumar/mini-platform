@@ -1,0 +1,80 @@
+import { describe, expect, it } from "vitest";
+import { collapse, diffLines, diffStats, parseUnified } from "../src/diff";
+
+const numbered = (n: number) => Array.from({ length: n }, (_, i) => `line ${i + 1}`);
+
+describe("diffLines", () => {
+  it("marks a changed line as removed then added, with line numbers on each side", () => {
+    expect(diffLines("a\nb\nc", "a\nx\nc")).toEqual([
+      { kind: "ctx", a: 1, b: 1, text: "a" },
+      { kind: "del", a: 2, text: "b" },
+      { kind: "add", b: 2, text: "x" },
+      { kind: "ctx", a: 3, b: 3, text: "c" },
+    ]);
+  });
+
+  it("reports no changes for equal text", () => {
+    const rows = diffLines("a\nb", "a\nb");
+    expect(rows.every((r) => r.kind === "ctx")).toBe(true);
+    expect(diffStats(rows)).toEqual({ added: 0, removed: 0 });
+  });
+
+  it("handles insertions, deletions and line-ending differences", () => {
+    expect(diffStats(diffLines("a\nc", "a\nb\nc"))).toEqual({ added: 1, removed: 0 });
+    expect(diffStats(diffLines("a\nb\nc", "a\nc"))).toEqual({ added: 0, removed: 1 });
+    expect(diffStats(diffLines("a\r\nb", "a\nb"))).toEqual({ added: 0, removed: 0 });
+    expect(diffLines("", "x")).toEqual([{ kind: "del", a: 1, text: "" }, { kind: "add", b: 1, text: "x" }]);
+  });
+
+  it("aligns the unchanged lines between two separate edits", () => {
+    const rows = diffLines("a\nb\nc\nd\ne", "a\nB\nc\nD\ne");
+    expect(rows.map((r) => `${r.kind}:${r.text}`)).toEqual(["ctx:a", "del:b", "add:B", "ctx:c", "del:d", "add:D", "ctx:e"]);
+    expect(rows[3]).toEqual({ kind: "ctx", a: 3, b: 3, text: "c" });
+  });
+
+  it("applies cleanly: the new side is the context plus the added lines", () => {
+    const before = "one\ntwo\nthree\nfour\nfive", after = "zero\none\nthree\n4\nfive\nsix";
+    const rows = diffLines(before, after);
+    expect(rows.filter((r) => r.kind !== "del").map((r) => r.text).join("\n")).toBe(after);
+    expect(rows.filter((r) => r.kind !== "add").map((r) => r.text).join("\n")).toBe(before);
+  });
+
+  it("falls back to remove-all, add-all for a very large changed region", () => {
+    const a = Array.from({ length: 2100 }, (_, i) => `a${i}`).join("\n"), b = Array.from({ length: 2100 }, (_, i) => `b${i}`).join("\n");
+    expect(diffStats(diffLines(a, b))).toEqual({ added: 2100, removed: 2100 });
+  });
+});
+
+describe("collapse", () => {
+  it("keeps three lines of context and folds the rest", () => {
+    const before = numbered(20), after = [...before];
+    after[9] = "changed";
+    const rows = collapse(diffLines(before.join("\n"), after.join("\n")));
+    expect(rows.map((r) => (r.kind === "gap" ? `gap ${r.count}` : `${r.kind} ${r.text}`))).toEqual([
+      "gap 6", "ctx line 7", "ctx line 8", "ctx line 9", "del line 10", "add changed", "ctx line 11", "ctx line 12", "ctx line 13", "gap 7",
+    ]);
+    expect(diffStats(rows)).toEqual({ added: 1, removed: 1 });
+  });
+
+  it("is empty when nothing changed", () => {
+    expect(collapse(diffLines("a\nb", "a\nb"))).toEqual([]);
+  });
+});
+
+describe("parseUnified", () => {
+  it("reads a unified diff, skipping the headers and keeping the producer's note", () => {
+    expect(parseUnified("--- checkpoint\n+++ current\n x\n-y\n+z\n… diff truncated\n")).toEqual({
+      rows: [
+        { kind: "ctx", a: 1, b: 1, text: "x" },
+        { kind: "del", a: 2, text: "y" },
+        { kind: "add", b: 2, text: "z" },
+      ],
+      note: "… diff truncated",
+    });
+  });
+
+  it("keeps removed lines that look like headers when they are not the first two lines", () => {
+    const { rows } = parseUnified("--- a\n+++ b\n--- not a header\n+++ nor this");
+    expect(rows).toEqual([{ kind: "del", a: 1, text: "-- not a header" }, { kind: "add", b: 1, text: "++ nor this" }]);
+  });
+});

@@ -82,25 +82,82 @@ export class Control implements RunControl {
   }
 }
 
-/** What a headless run reads from the store at a checkpoint: a stop request, and the last pause or resume command. */
-export interface RemoteState {
-  stop?: unknown;
-  ctl?: { cmd?: string; at?: number } | undefined;
+/** A steering message another app left for a headless run (`agent.run.steer.v1`). */
+export interface RemoteSteer {
+  id?: string;
+  text: string;
+  at?: number;
 }
 
 /**
- * Control for a run with no view (the CLI, external agents, routines): other apps pause, resume and stop it by writing
- * `ctl:<run>` / `stop:<run>`, and the run looks for them at each checkpoint and while it is paused. A headless run is one
- * long action with a time limit, so it can only wait so long paused: past `deadline` it stops instead of being killed.
+ * The `ctl:<run>` record: the last pause / resume / takeover / handback command, and steering messages not yet taken.
+ * A steer is either the command itself (`{cmd: "steer", text, id}`) or queued in `steers` beside another command.
+ */
+export interface RemoteCommand {
+  cmd?: string;
+  at?: number;
+  text?: string;
+  id?: string;
+  steers?: RemoteSteer[];
+}
+
+/** What a headless run reads from the store at a checkpoint: a stop request, and the last pause or resume command. */
+export interface RemoteState {
+  stop?: unknown;
+  ctl?: RemoteCommand | undefined;
+}
+
+/** Most steering messages one `ctl:<run>` record holds; older ones give way. */
+export const MAX_REMOTE_STEERS = 10;
+
+const steerKey = (s: RemoteSteer) => s.id ?? `${s.at ?? 0}:${s.text}`;
+
+/** The steering messages a `ctl:<run>` record carries, oldest first. */
+export function remoteSteers(c: RemoteCommand | undefined): RemoteSteer[] {
+  if (!c || typeof c !== "object") return [];
+  const out: RemoteSteer[] = [];
+  if (Array.isArray(c.steers)) for (const s of c.steers) if (s && typeof s.text === "string" && s.text.trim()) out.push(s);
+  if (c.cmd === "steer" && typeof c.text === "string" && c.text.trim() && !out.some((s) => steerKey(s) === steerKey(c as RemoteSteer))) out.push({ text: c.text, ...(c.id ? { id: c.id } : {}), ...(c.at !== undefined ? { at: c.at } : {}) });
+  return out;
+}
+
+/**
+ * The `ctl:<run>` record with one more steer queued. A pending pause / resume / takeover / handback stays as it is (its
+ * `at` too, so it is applied once); otherwise the record becomes the steer command itself.
+ */
+export function withRemoteSteer(current: RemoteCommand | undefined, s: RemoteSteer): RemoteCommand {
+  const keep = current && typeof current === "object" && current.cmd && current.cmd !== "steer" && current.cmd !== "steered";
+  const head: RemoteCommand = keep ? { cmd: current!.cmd, ...(current!.at !== undefined ? { at: current!.at } : {}) } : { cmd: "steer", ...(s.at !== undefined ? { at: s.at } : {}), text: s.text, ...(s.id ? { id: s.id } : {}) };
+  return { ...head, steers: [...remoteSteers(current), s].slice(-MAX_REMOTE_STEERS) };
+}
+
+/** The `ctl:<run>` record once its steers were taken: the other command (and its `at`) stays, the steers go. */
+export function withoutRemoteSteers(observed: RemoteCommand): RemoteCommand {
+  return { cmd: !observed.cmd || observed.cmd === "steer" ? "steered" : observed.cmd, ...(observed.at !== undefined ? { at: observed.at } : {}) };
+}
+
+/**
+ * Control for a run with no view (the CLI, external agents, routines): other apps pause, resume, steer and stop it by
+ * writing `ctl:<run>` / `stop:<run>`, and the run looks for them at each checkpoint and while it is paused. A headless run
+ * is one long action with a time limit, so it can only wait so long paused: past `deadline` it stops instead of being killed.
  */
 export class HeadlessControl extends Control {
   /** The pause lasted past the action's time limit and the run was stopped. */
   timedOut = false;
   private seen = 0;
+  /** Steers already taken, so a record read twice (or not yet cleared) never steers the run twice. */
+  private consumed = new Set<string>();
   constructor(
     private read: () => Promise<RemoteState>,
     private onStop: () => void,
-    private o: { deadline?: number; pollMs?: number; sleep?: (ms: number) => Promise<void>; now?: () => number } = {},
+    private o: {
+      deadline?: number;
+      pollMs?: number;
+      sleep?: (ms: number) => Promise<void>;
+      now?: () => number;
+      /** Mark the steers of `observed` as taken in storage (only if the record is still `observed`). Best effort. */
+      ackSteers?: (observed: RemoteCommand) => Promise<void>;
+    } = {},
   ) {
     super();
   }
@@ -124,6 +181,17 @@ export class HeadlessControl extends Control {
       else if (c.cmd === "resume") this.resume();
       else if (c.cmd === "takeover") this.takeOver();
       else if (c.cmd === "handback") this.handBack();
+    }
+    const fresh = remoteSteers(c).filter((s) => !this.consumed.has(steerKey(s)));
+    if (!fresh.length) return;
+    for (const s of fresh) {
+      this.consumed.add(steerKey(s));
+      this.steer({ text: s.text });
+    }
+    try {
+      await this.o.ackSteers?.(c!);
+    } catch {
+      // The record keeps them; `consumed` still stops a second delivery.
     }
   }
 

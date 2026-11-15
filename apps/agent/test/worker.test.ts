@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import worker from "../src/worker";
 import { accessFor } from "../src/core/access";
 import { notOwn, action } from "./fake";
+import { convSummary } from "../src/core/store";
+import type { Conversation, DeadLetterEntry } from "../src/core/types";
 
 /** A ctx shaped like the host's QuickJS runtime: model streams arrive collected as one array. */
 function fakeCtx(script: unknown[][], invoke: (args: any) => unknown = () => ({ status: "ok", output: { id: "n_1" }, invocation: "i" })) {
@@ -293,5 +295,223 @@ describe("sub-tasks, modes and questions in the worker", () => {
     expect(out.status).toBe("done");
     const run = JSON.parse(JSON.stringify(base.kv.get(`run:${out.runId}`)));
     expect(run.steps.find((s: any) => s.virtual === "ask").error).toMatch(/cannot ask questions inside a task yet/);
+  });
+});
+
+describe("a bot's mode caps every caller", () => {
+  const say = (t: string) => [{ type: "text", text: t }, { type: "done", stopReason: "end_turn", usage: { inputTokens: 5, outputTokens: 2 } }];
+  const bot = (botMode?: Conversation["botMode"]): Conversation => ({
+    id: "bot", bot: true, title: "Scout", ...(botMode ? { botMode } : {}), botAllowedActions: ["notes.create.v1"], createdAt: 1, updatedAt: 1, items: [], history: [],
+  });
+  const runMode = (kv: Map<string, unknown>, runId: string) => (kv.get(`run:${runId}`) as { mode: string }).mode;
+
+  it("a read bot asked for full by a caller (a recipe, Teamboard, another app) still runs read", async () => {
+    const { ctx, calls, kv } = fakeCtx([say("Checked")]);
+    kv.set("conv:bot", bot("read"));
+    const out = await worker["agent.ask.v1"]({ prompt: "check", conversationId: "bot", mustExist: true, mode: "full" }, ctx as never);
+    expect(runMode(kv, out.runId)).toBe("read");
+    const req = calls.find((c) => c.cap === "model" && c.op === "complete")!.args;
+    expect(req.tools.map((t: any) => t.name)).not.toContain("notes__create__v1");
+  });
+
+  it("an ask bot asked for full runs ask; a full bot asked for read runs read; no mode of its own means read", async () => {
+    for (const [own, asked, want] of [["ask", "full", "ask"], ["ask", undefined, "ask"], ["full", "read", "read"], [undefined, "full", "read"]] as const) {
+      const { ctx, kv } = fakeCtx([say("ok")]);
+      kv.set("conv:bot", bot(own));
+      const out = await worker["agent.ask.v1"]({ prompt: "x", conversationId: "bot", mustExist: true, ...(asked ? { mode: asked } : {}) }, ctx as never);
+      expect([own, asked, runMode(kv, out.runId)]).toEqual([own, asked, want]);
+    }
+  });
+
+  it("the person's setting still caps a full bot", async () => {
+    const { ctx, kv } = fakeCtx([say("ok")]);
+    (ctx as any).settings = { defaultMode: "ask" };
+    kv.set("conv:bot", bot("full"));
+    const out = await worker["agent.ask.v1"]({ prompt: "x", conversationId: "bot", mustExist: true, mode: "full" }, ctx as never);
+    expect(runMode(kv, out.runId)).toBe("ask");
+  });
+
+  it("agent.delegate.v1 as a read bot asked for full runs read", async () => {
+    const { ctx, kv } = fakeCtx([say("Report")]);
+    kv.set("conv:bot", bot("read"));
+    const out = await worker["agent.delegate.v1"]({ task: "Look around", botId: "bot", mode: "full" }, ctx as never);
+    expect(runMode(kv, out.runId)).toBe("read");
+  });
+
+  it("a trigger firing runs in the bot's own mode", async () => {
+    const { ctx, kv } = fakeCtx([say("Fired")]);
+    kv.set("conv:bot", { ...bot("ask"), botTriggers: [{ id: "t1", kind: "webhook", label: "Hook", enabled: true }] });
+    const out = await worker["agent.bot.trigger.v1"]({ conversationId: "bot", triggerId: "t1" }, ctx as never);
+    expect(out.fired).toBe(true);
+    expect(runMode(kv, out.runId!)).toBe("ask");
+  });
+});
+
+/** The shell palette's filter (ui/shell/src/state/crossSearch.ts): every query word somewhere in the given fields. */
+const paletteMatches = (q: string, ...fields: unknown[]) => {
+  const hay = fields.map((f) => (typeof f === "string" ? f.toLowerCase() : "")).join(" ");
+  return q.toLowerCase().split(/\s+/).filter(Boolean).every((w) => hay.includes(w));
+};
+
+function seedChats(kv: Map<string, unknown>, chats: Conversation[]) {
+  for (const c of chats) kv.set(`conv:${c.id}`, c);
+  kv.set("conversations", chats.map(convSummary));
+}
+
+const chat = (id: string, title: string, updatedAt: number, messages: string[], extra: Partial<Conversation> = {}): Conversation => ({
+  id, title, createdAt: 1, updatedAt,
+  items: messages.map((text, i) => ({ kind: "user" as const, id: `${id}_u${i}`, text, at: updatedAt })),
+  history: [...messages.map((text) => ({ role: "user" as const, content: text })), { role: "assistant" as const, content: [{ type: "text" as const, text: `Answer about ${title}.` }] }],
+  ...extra,
+});
+
+describe("agent.conversations.search.v1", () => {
+  const filler = "lorem ipsum dolor sit amet ".repeat(20);
+  const chats = [
+    chat("c_trip", "Trip planning", 300, [`${filler} What is the cheapest train from Oslo to Bergen in winter? ${filler}`]),
+    chat("c_weather", "Bergen weather", 100, ["Will it rain?"]),
+    chat("c_scattered", "Notes", 200, [`The Fjord cruise starts at noon. ${filler}`, `${filler} Bring a raincoat for the glacier walk.`]),
+    chat("c_bot", "Scout", 250, ["Watch Bergen ferry times"], { bot: true, botRole: "Researcher" }),
+  ];
+
+  it("finds a chat by its messages when the title does not match, with a preview the palette keeps", async () => {
+    const { ctx, kv } = fakeCtx([]);
+    seedChats(kv, chats);
+    const out = await worker["agent.conversations.search.v1"]({ q: "oslo WINTER" }, ctx as never);
+    expect(out.conversations.map((c) => c.id)).toEqual(["c_trip"]);
+    const hit = out.conversations[0]!;
+    expect(hit).toMatchObject({ id: "c_trip", title: "Trip planning", bot: false, updatedAt: 300 });
+    expect(hit.preview.toLowerCase()).toContain("oslo");
+    expect(hit.preview.toLowerCase()).toContain("winter");
+    expect(hit.preview.length).toBeLessThanOrEqual(170);
+    expect(paletteMatches("oslo WINTER", hit.title, hit.summary, hit.preview)).toBe(true);
+    expect(out.results).toEqual(out.conversations);
+  });
+
+  it("covers words far apart in different messages, and takes `query` as well as `q`", async () => {
+    const { ctx, kv } = fakeCtx([]);
+    seedChats(kv, chats);
+    const out = await worker["agent.conversations.search.v1"]({ query: "fjord glacier notes" }, ctx as never);
+    expect(out.conversations.map((c) => c.id)).toEqual(["c_scattered"]);
+    const hit = out.conversations[0]!;
+    expect(paletteMatches("fjord glacier notes", hit.title, hit.summary, hit.preview)).toBe(true);
+    expect(hit.preview).toMatch(/Fjord/);
+    expect(hit.preview).toMatch(/glacier/);
+  });
+
+  it("puts title hits first, then the rest newest first; includeBots and limit narrow it", async () => {
+    const { ctx, kv } = fakeCtx([]);
+    seedChats(kv, chats);
+    const all = await worker["agent.conversations.search.v1"]({ q: "bergen" }, ctx as never);
+    expect(all.conversations.map((c) => c.id)).toEqual(["c_weather", "c_trip", "c_bot"]);
+    expect(all.conversations.find((c) => c.id === "c_bot")).toMatchObject({ bot: true, summary: "Bot · Researcher" });
+    for (const c of all.conversations) expect(paletteMatches("bergen", c.title, c.summary, c.preview)).toBe(true);
+    expect((await worker["agent.conversations.search.v1"]({ q: "bergen", includeBots: false }, ctx as never)).conversations.map((c) => c.id)).toEqual(["c_weather", "c_trip"]);
+    expect((await worker["agent.conversations.search.v1"]({ q: "bergen", limit: 1 }, ctx as never)).results.map((c) => c.id)).toEqual(["c_weather"]);
+  });
+
+  it("returns nothing for an empty query or no match, and refuses a bad query", async () => {
+    const { ctx, kv } = fakeCtx([]);
+    seedChats(kv, chats);
+    expect(await worker["agent.conversations.search.v1"]({}, ctx as never)).toEqual({ conversations: [], results: [] });
+    expect(await worker["agent.conversations.search.v1"]({ q: "   " }, ctx as never)).toEqual({ conversations: [], results: [] });
+    expect((await worker["agent.conversations.search.v1"]({ q: "zanzibar" }, ctx as never)).conversations).toEqual([]);
+    await expect(worker["agent.conversations.search.v1"]({ q: 5 as never }, ctx as never)).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(worker["agent.conversations.search.v1"]({ q: "x".repeat(501) }, ctx as never)).rejects.toMatchObject({ code: "invalid_input" });
+  });
+});
+
+describe("agent.bots.list.v1", () => {
+  const dead = (id: string, conversationId: string, status: DeadLetterEntry["status"]): DeadLetterEntry => ({ id, conversationId, source: "webhook", prompt: "p", error: "e", failedAt: 1, attempts: 1, status });
+  const seed = (kv: Map<string, unknown>) => {
+    seedChats(kv, [
+      chat("b_triage", "Inbox triage", 300, [], {
+        bot: true, botRole: "Sorts incoming mail", botMode: "ask", lastStatus: "error",
+        botHealth: { consecutiveFailures: 3, circuitOpen: true, totalRuns: 5, successRuns: 2, failedRuns: 3 },
+        botTriggers: [{ id: "t1", kind: "webhook", label: "Mail", enabled: true }, { id: "t2", kind: "schedule", label: "Hourly", enabled: false }],
+      }),
+      chat("b_brief", "Morning briefing", 200, [], { bot: true, botRole: "Researcher", lastStatus: "done", botTriggers: [{ id: "t3", kind: "schedule", label: "7am", enabled: true }] }),
+      chat("b_flaky", "Release watcher", 250, [], { bot: true, botMode: "full", botHealth: { consecutiveFailures: 1, totalRuns: 2, successRuns: 1, failedRuns: 1 }, botTriggers: [{ id: "t4", kind: "event", label: "Off", enabled: false }] }),
+      chat("b_old", "Old helper", 400, [], { bot: true, archived: true }),
+      chat("c_plain", "Not a bot", 500, ["triage this"]),
+    ]);
+    kv.set("bot-dlq", [dead("d1", "b_triage", "pending"), dead("d2", "b_triage", "retrying"), dead("d3", "b_triage", "resolved"), dead("d4", "b_brief", "discarded")]);
+  };
+
+  it("lists bots with mode, circuit, failures, open dead letters and triggers, newest first", async () => {
+    const { ctx, kv } = fakeCtx([]);
+    seed(kv);
+    const { bots } = await worker["agent.bots.list.v1"]({}, ctx as never);
+    expect(bots.map((b) => b.id)).toEqual(["b_triage", "b_flaky", "b_brief"]);
+    expect(bots[0]).toEqual({
+      id: "b_triage", title: "Inbox triage", role: "Sorts incoming mail", mode: "ask", enabled: true, paused: true,
+      circuitState: "open", consecutiveFailures: 3, deadLetterCount: 2, triggerCount: 1, lastStatus: "error", updatedAt: 300,
+    });
+    expect(bots[1]).toMatchObject({ id: "b_flaky", mode: "full", circuitState: "half_open", consecutiveFailures: 1, paused: true, triggerCount: 0, deadLetterCount: 0 });
+    expect(bots[2]).toMatchObject({ id: "b_brief", role: "Researcher", mode: "read", circuitState: "closed", paused: false, enabled: true, triggerCount: 1, deadLetterCount: 0, lastStatus: "done" });
+  });
+
+  it("filters by q or query on the name or role, and includes archived bots on request", async () => {
+    const { ctx, kv } = fakeCtx([]);
+    seed(kv);
+    expect((await worker["agent.bots.list.v1"]({ q: "TRIAGE" }, ctx as never)).bots.map((b) => b.id)).toEqual(["b_triage"]);
+    expect((await worker["agent.bots.list.v1"]({ query: "researcher" }, ctx as never)).bots.map((b) => b.id)).toEqual(["b_brief"]);
+    expect((await worker["agent.bots.list.v1"]({ q: "incoming mail" }, ctx as never)).bots.map((b) => b.id)).toEqual(["b_triage"]);
+    const withArchived = await worker["agent.bots.list.v1"]({ includeDisabled: true }, ctx as never);
+    expect(withArchived.bots.map((b) => b.id)).toEqual(["b_old", "b_triage", "b_flaky", "b_brief"]);
+    expect(withArchived.bots[0]).toMatchObject({ enabled: false });
+    expect((await worker["agent.bots.list.v1"]({ limit: 1 }, ctx as never)).bots).toHaveLength(1);
+  });
+
+  it("is empty with no bots", async () => {
+    const { ctx } = fakeCtx([]);
+    expect(await worker["agent.bots.list.v1"]({}, ctx as never)).toEqual({ bots: [] });
+  });
+});
+
+describe("agent.bot.trigger.v1 cross-app alias contract", () => {
+  it("accepts botId, event, object payload and dedupeKey on a triggerless bot, clamps mode, and deduplicates repeats", async () => {
+    const { ctx, kv } = fakeCtx([
+      [{ type: "text", text: "Handled task tsk_1." }, { type: "done", stopReason: "end_turn" }],
+    ]);
+    seedChats(kv, [chat("b_assign", "Board helper", 100, [], { bot: true, botMode: "read" })]);
+
+    const first = await worker["agent.bot.trigger.v1"](
+      {
+        botId: "b_assign",
+        event: "teamboard.task.assigned",
+        payload: { taskId: "tsk_1", title: "Ship Wave 2" },
+        dedupeKey: "task:tsk_1:b_assign",
+      },
+      ctx as never,
+    );
+    expect(first).toMatchObject({
+      fired: true,
+      triggered: true,
+      conversationId: "b_assign",
+      status: "done",
+    });
+    expect(first.runId).toMatch(/^run_/);
+    const savedRun = kv.get(`run:${first.runId}`) as { mode?: string } | undefined;
+    expect(savedRun?.mode).toBe("read");
+
+    const second = await worker["agent.bot.trigger.v1"](
+      {
+        botId: "b_assign",
+        event: "teamboard.task.assigned",
+        payload: { taskId: "tsk_1", title: "Ship Wave 2" },
+        dedupeKey: "task:tsk_1:b_assign",
+      },
+      ctx as never,
+    );
+    expect(second).toMatchObject({
+      fired: false,
+      triggered: false,
+      duplicate: true,
+      deduplicated: true,
+      reason: "duplicate",
+      skippedReason: "duplicate",
+      conversationId: "b_assign",
+    });
   });
 });

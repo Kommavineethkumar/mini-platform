@@ -1,0 +1,80 @@
+import type { ComponentChild } from "preact";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { Button, Kbd } from "@mini/kit";
+
+/** The parts of `text` that match any search term, as [start, end) ranges in order, merged where they touch or overlap. */
+export function matchRanges(text: string, query: string): [number, number][] {
+  const hay = text.toLowerCase();
+  const found: [number, number][] = [];
+  for (const term of query.toLowerCase().split(/\s+/).filter(Boolean)) {
+    for (let at = hay.indexOf(term); at >= 0; at = hay.indexOf(term, at + term.length)) found.push([at, at + term.length]);
+  }
+  found.sort((a, b) => a[0] - b[0]);
+  const out: [number, number][] = [];
+  for (const r of found) { const last = out[out.length - 1]; if (last && r[0] <= last[1]) last[1] = Math.max(last[1], r[1]); else out.push([r[0], r[1]]); }
+  return out;
+}
+
+/** "12 commands", "1 command", or why the list is empty. */
+export function historyStatus(count: number, query: string): string {
+  if (count > 0) return `${count} command${count === 1 ? "" : "s"}`;
+  if (query.trim()) return `No commands match “${query.trim()}”.`;
+  return "Nothing recorded yet. Commands you run here are listed for this session; lines that look like secrets are never kept.";
+}
+
+function Marked({ text, query }: { text: string; query: string }) {
+  const out: ComponentChild[] = [];
+  let at = 0;
+  for (const [a, b] of matchRanges(text, query)) { if (a > at) out.push(text.slice(at, a)); out.push(<b>{text.slice(a, b)}</b>); at = b; }
+  if (at < text.length) out.push(text.slice(at));
+  return <>{out}</>;
+}
+
+export function HistoryPicker(props: {
+  /** Past commands for a query, newest first. */
+  search(query: string): string[];
+  /** The active shell has ended: nothing can be typed into it. */
+  ended: boolean;
+  mac: boolean;
+  /** Type the command at the prompt; `run` also presses Enter. */
+  onPick(command: string, run: boolean): void;
+  onClose(): void;
+}) {
+  const [q, setQ] = useState("");
+  const [i, setI] = useState(0);
+  const input = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const results = useMemo(() => props.search(q), [q, props.search]);
+  useEffect(() => { input.current?.focus(); }, []);
+  useEffect(() => setI(0), [q]);
+  useEffect(() => { list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" }); }, [i]);
+
+  const pick = (n: number, run: boolean) => { const c = results[n]; if (c && !props.ended) props.onPick(c, run); };
+  const key = (e: KeyboardEvent) => {
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); props.onClose(); }
+    else if (e.key === "ArrowDown") { e.preventDefault(); setI((x) => Math.min(results.length - 1, x + 1)); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); setI((x) => Math.max(0, x - 1)); }
+    else if (e.key === "Enter") { e.preventDefault(); pick(i, props.mac ? e.metaKey : e.ctrlKey); }
+  };
+  const status = props.ended ? "This session has ended, so nothing can be typed into it." : historyStatus(results.length, q);
+
+  return (
+    <div class="histpick" role="dialog" aria-label="Command history" onKeyDown={key} onClick={(e) => e.stopPropagation()}>
+      <input
+        ref={input} class="inp histq" type="text" role="combobox" aria-expanded="true" aria-controls="hist-list" aria-autocomplete="list"
+        aria-activedescendant={results.length ? `hist-o-${i}` : undefined} aria-label="Search command history" placeholder="Search commands you ran"
+        spellcheck={false} autocomplete="off" value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)}
+      />
+      <div class="histn" aria-live="polite">{status}</div>
+      <div class="histlist" id="hist-list" ref={list} role="listbox" aria-label="Commands, newest first">
+        {results.map((c, n) => (
+          <div key={c} id={`hist-o-${n}`} class="hrow" role="option" aria-selected={n === i} aria-disabled={props.ended} onMouseMove={() => setI(n)} onClick={() => pick(n, false)}>
+            <code class="cmd"><Marked text={c} query={q} /></code>
+            <Button size="sm" kind="ghost" label={`Run ${c}`} tabIndex={-1} disabled={props.ended} onClick={(e: MouseEvent) => { e.stopPropagation(); pick(n, true); }}>Run</Button>
+          </div>
+        ))}
+      </div>
+      <div class="histfoot"><Kbd>↑↓</Kbd> move <Kbd>↵</Kbd> insert <Kbd>{props.mac ? "⌘↵" : "Ctrl+↵"}</Kbd> run <Kbd>esc</Kbd> close</div>
+    </div>
+  );
+}

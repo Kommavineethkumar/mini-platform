@@ -1,7 +1,7 @@
 // Keyboard shortcuts of the Terminal: which key chord means what. Pure, so the mapping is tested without a DOM.
 import type { OsKind } from "./settings";
 
-export type Shortcut = "copy" | "paste" | "find" | "clear" | "zoomIn" | "zoomOut" | "zoomReset" | "askAgent" | "findNext" | "findPrev";
+export type Shortcut = "copy" | "paste" | "find" | "clear" | "zoomIn" | "zoomOut" | "zoomReset" | "askAgent" | "findNext" | "findPrev" | "history";
 
 export interface KeyLike { type?: string; key: string; metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; altKey: boolean }
 
@@ -12,8 +12,11 @@ export interface KeyLike { type?: string; key: string; metaKey: boolean; ctrlKey
  */
 export function shortcutFor(e: KeyLike, os: OsKind, hasSelection: boolean): Shortcut | null {
   if (e.type && e.type !== "keydown") return null;
-  if (e.altKey) return null;
   const k = e.key.toLowerCase();
+  // Command history is Ctrl+Alt+R on every OS: plain Ctrl+R must stay the shell's own reverse search, and ⌘R reloads the view.
+  // (`code` is not in KeyLike, so a layout where Alt changes the letter falls back to the toolbar button.)
+  if (e.ctrlKey && e.altKey && !e.metaKey && !e.shiftKey && k === "r") return "history";
+  if (e.altKey) return null;
   const mod = os === "mac" ? e.metaKey && !e.ctrlKey : e.ctrlKey && e.shiftKey && !e.metaKey;
   if (!mod) return null;
   // On macOS Shift is a separate modifier; on the others Shift is already part of the chord.

@@ -34,21 +34,31 @@ function Usage({ s }: { s: UiState }) {
 function RunRow({ c, r, onOpenChat }: { c: Controller; r: RunSummary; onOpenChat: () => void }) {
   const going = live(r);
   const pausing = going && !r.paused && c.state.tasks.pausing.includes(r.id);
+  const bot = c.state.convs?.find((x) => x.id === r.conversationId && x.bot);
   const open = async () => {
     await c.open(r.conversationId);
     onOpenChat();
   };
   return (
-    <div class="trow">
-      <div style={{ flex: 1, minWidth: 0 }}>
+    <div class="trow" style={{ flexWrap: "wrap", rowGap: 6 }}>
+      <div style={{ flex: "1 1 180px", minWidth: 0 }}>
         <div class="t" title={r.title}>{r.title}</div>
-        <div class="s muted">
+        {(bot || (r.interactionMode && r.interactionMode !== "act") || r.dryRun || r.triggerSource) && (
+          <div class="chips" style={{ margin: "2px 0", alignItems: "center" }}>
+            {bot && <button type="button" class="lnk" aria-label={`Open bot ${bot.title}`} onClick={() => void open()}>{bot.title}</button>}
+            {r.interactionMode && r.interactionMode !== "act" && <Pill kind="agent">{r.interactionMode === "plan" ? "Plan" : "Review"}</Pill>}
+            {r.dryRun && <Pill kind="warn">Dry run</Pill>}
+            {r.triggerSource && <Pill kind="neutral" icon="zap">{r.triggerSource}</Pill>}
+          </div>
+        )}
+        <div class="s muted" style={{ overflowWrap: "anywhere" }}>
           {r.steps} step{r.steps === 1 ? "" : "s"} · {kTokens(r.tokens.inputTokens + r.tokens.outputTokens)} tokens · {going ? `started ${ago(r.startedAt)}` : r.endedAt ? `took ${dur(r.endedAt - r.startedAt)}, ${ago(r.endedAt)}` : ago(r.startedAt)}
           {r.origin === "worker" ? " · started by another app" : ""}
         </div>
+        {r.status === "error" && r.error && <div class="s" style={{ color: "var(--danger-ink)", overflowWrap: "anywhere" }}>{r.error}</div>}
       </div>
       {r.paused ? <Pill kind="neutral" icon="pause">{r.takenOver ? "Taken over" : "Paused"}</Pill> : pausing ? <Pill kind="neutral" icon="clock">{r.takenOver ? "Taking over…" : "Pausing…"}</Pill> : <StatusPill status={r.status} />}
-      <div class="acts">
+      <div class="acts" style={{ flexWrap: "wrap" }}>
         {going && !r.paused && !pausing && <Button size="sm" icon="pause" onClick={() => void c.requestPause(r.id)}>Pause</Button>}
         {going && (r.paused || pausing) && !r.takenOver && <Button size="sm" icon="play" kind="primary" onClick={() => void c.requestResume(r.id)}>{pausing ? "Cancel pause" : "Resume"}</Button>}
         {going && r.takenOver && <Button size="sm" icon="play" kind="primary" onClick={() => void c.handBack(r.id)} title="Give the run back: it carries on from where it paused">Hand back</Button>}
@@ -72,7 +82,7 @@ export function Tasks({ c, onOpenChat }: { c: Controller; onOpenChat: () => void
   return (
     <div class="ag-scroll">
       <div class="ag-thread" style={{ maxWidth: 820 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+        <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
           <Icon name="list" size={18} color="var(--agent)" />
           <h1 class="t-head" style={{ margin: 0 }}>Tasks</h1>
           <span class="muted" style={{ fontSize: 12.5 }}>
@@ -93,7 +103,7 @@ export function Tasks({ c, onOpenChat }: { c: Controller; onOpenChat: () => void
             {t.queued.length > 0 && (
               <Section title="Waiting for a free slot" sub={`${running} of ${limit} slots in use`}>
                 {t.queued.map((q) => (
-                  <div class="trow" key={q.id}>
+                  <div class="trow" key={q.id} style={{ flexWrap: "wrap", rowGap: 6 }}>
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div class="t" title={q.title}>{q.title}</div>
                       <div class="s muted">Starts when a run ends. Queued {ago(q.at)}.</div>

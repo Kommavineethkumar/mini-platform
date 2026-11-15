@@ -106,6 +106,8 @@ function readme(d: Draft): string {
     "* `src/main.tsx`, `src/styles.css`: the view.",
     "* `src/worker.ts`: the actions. They run in the host and are the only code that reaches outside, through `ctx.cap(...)`.",
     ...(d.surfaces.includes("skill") ? ["* `static/skills/*/SKILL.md`: the agent skill. It is guidance only; the agent still asks before every action."] : []),
+    ...(hasBot(d) ? [`* \`${botPath(d)}\`: the bot pack. Each bot has a persona, the skills it uses, triggers and handoff rules.`] : []),
+    ...(hasBot(d) ? ["", "## Set up the bot", "", "The bot pack is a description, not a running bot: Mini does not start it by installing this app.", "", "1. Install the app, so the skill and its actions are there.", "2. In Agent, make a bot and copy in the persona, triggers and handoffs from the bot pack.", "3. Point each handoff at a bot that exists on your team (`targetBotId`), or take the rule out.", "4. Triggers that are `enabled: false` stay off until someone turns them on."] : []),
     "",
   ].join("\n");
 }
@@ -135,8 +137,13 @@ export function scaffoldFiles(d: Draft): Record<string, string> {
     files["src/styles.css"] = d.files.styles;
   }
   if (m.skills) files[`static/skills/${slugify(skillName(d.files.skill) || slug)}/SKILL.md`] = d.files.skill;
+  if (hasBot(d)) files[botPath(d)] = d.files.bot;
   return Object.fromEntries(Object.entries(files).sort(([a], [b]) => (a < b ? -1 : 1)));
 }
+
+/** A draft ships a bot pack when the bot surface is on and there is something in the file. */
+export const hasBot = (d: Draft) => d.surfaces.includes("bot") && !!d.files.bot.trim();
+export const botPath = (d: Draft) => `static/bots/${slugify(d.name)}.bot.json`;
 
 const escapeHtml = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 

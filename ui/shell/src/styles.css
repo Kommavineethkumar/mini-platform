@@ -218,6 +218,7 @@ button { -webkit-tap-highlight-color: transparent; }
 .tb-mode:hover { background: var(--press); }
 .tb-mode:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--focus-ring); }
 .tb-mode .sep { width: 1px; height: 12px; background: var(--hair2); }
+@media (forced-colors: active) { .tb-mode { border: 1px solid ButtonText; } .tb-mode .sep { background: ButtonText; } }
 
 /* ---- palette calculator (P3) ---- */
 .pal-item.calc .tl .a { font-size: var(--fs-lead); font-weight: 600; font-variant-numeric: tabular-nums; }

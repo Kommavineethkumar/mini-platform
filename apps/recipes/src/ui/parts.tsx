@@ -95,7 +95,7 @@ function stepLine(s: StepResult) {
   return (
     <div style={{ display: "flex", gap: 6, alignItems: "baseline" }}>
       <Icon name={icon} size={11} color={s.status === "ok" ? "var(--ok-ink)" : s.status === "skipped" ? "var(--muted)" : "var(--danger-ink)"} />
-      <span style={{ flex: 1, minWidth: 0 }}>{s.label ?? s.action}{s.error ? <span class="rc-sub"> · {s.error}</span> : null}</span>
+      <span style={{ flex: 1, minWidth: 0 }}>{s.label ?? s.action}{s.error ? <span class="rc-sub"> · {s.error}</span> : null}{s.note ? <span class="rc-sub"> · {s.note}</span> : null}</span>
       <span class="rc-mono">{s.ms} ms</span>
     </div>
   );

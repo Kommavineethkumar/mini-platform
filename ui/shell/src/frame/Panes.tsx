@@ -2,7 +2,7 @@
 // lift / tilt / settle motion (M6). Panes hold no iframes: an app view's body is a <FrameSlot/> placeholder and its
 // iframe lives in the frame layer (frame/layer/), placed over the slot, so no pane change can reload an app.
 import { signal } from "@preact/signals";
-import { useRef, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { AppIcon, Button, Icon, IconButton, MenuItem, MenuSep, Popover, formatShortcut, textPx } from "@mini/kit";
 import { api } from "../api/client";
 import {
@@ -10,8 +10,10 @@ import {
 } from "../state/layout";
 import {
   appById, closeApp, closeView, dragging, focusView, focused, itemTitle, launchable, layout, maxPanes, moveDialogFor, moveItem, openBeside, openCore, openView, popOut, setLayout,
-  slotsOf, titles, winH, islands,
+  slotsOf, titles, winH, islands, apps as appList,
 } from "../state/store";
+import { layoutMode, modeInfo, setLayoutMode } from "../state/layoutMode";
+import { surfaceAppFor, type LayoutMode } from "../state/layoutModeModel";
 import { CorePage } from "./CorePage";
 import { FrameSlot } from "./layer/FrameLayer";
 
@@ -183,12 +185,60 @@ function EmptySlot({ index, style }: { index: number; style: Record<string, stri
   );
 }
 
+// ---------------------------------------------------------------- single surface (X8)
+/**
+ * The one pane a focused layout mode shows: the focused column (the mode's app right after a switch, or whatever the
+ * person opened since with the palette), else the mode's app, else the first column. The layout itself is not touched,
+ * so going back to "shell" shows every column and the dock exactly as they were.
+ */
+export function singleSurface(mode: LayoutMode, cols: readonly ViewItem[], focusedItem: ViewItem | null, surfaceAppId: string | null): ViewItem | null {
+  if (mode === "shell") return null;
+  if (focusedItem && cols.some((c) => c.id === focusedItem.id)) return focusedItem;
+  return cols.find((c) => c.appId === surfaceAppId) ?? cols[0] ?? null;
+}
+
+const editable = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
+
+/** A focused mode with nothing to show (its app is not installed, or every pane was closed). */
+function NoSurface({ mode }: { mode: LayoutMode }) {
+  const m = modeInfo(mode);
+  return (
+    <div class="slot-empty" style={{ gridColumn: 1, gridRow: 1 }} role="region" aria-label={`${m.label} mode`}>
+      <Icon name={m.icon} size={20} />
+      <div>Nothing is open in {m.label} mode. Press {formatShortcut("Mod+K")} to open something.</div>
+      <div class="apps"><Button size="sm" onClick={() => setLayoutMode("shell")}><Icon name="grid" size={13} />Show workspace</Button></div>
+    </div>
+  );
+}
+
 // ---------------------------------------------------------------- the grid
 const NAMES: Record<number, string[]> = { 1: ["Main"], 2: ["Left pane", "Right pane"], 3: ["Left pane", "Middle pane", "Right pane"] };
 
 export function Panes() {
   const l = layout.value;
   const allCols = columns(l);
+  const lm = layoutMode.value;
+  // Escape leaves a focused mode, unless something else owns the key (a dialog, a menu, a field, a drag).
+  useEffect(() => {
+    if (lm === "shell") return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.isComposing) return;
+      if (dragging.value !== null || editable(e.target) || document.querySelector("[role='dialog'], [role='menu'], .mini-menu")) return;
+      e.preventDefault();
+      setLayoutMode("shell");
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [lm]);
+  if (lm !== "shell") {
+    const one = singleSurface(lm, allCols, focused.value, surfaceAppFor(lm, appList.value)?.id ?? null);
+    const cell = { gridColumn: 1, gridRow: 1 };
+    return (
+      <div class="panes single" role="group" aria-label={`${modeInfo(lm).label} mode`} data-surface={lm} style={{ gridTemplateColumns: "minmax(0, 1fr)", gridTemplateRows: "minmax(0, 1fr)" }}>
+        {one ? <Pane key={one.id} item={one} focusedPane={false} multi={false} style={cell} /> : <NoSurface mode={lm} />}
+      </div>
+    );
+  }
   const n = Math.min(l.mode, maxPanes.value) as 1 | 2 | 3;
   const cols = allCols.slice(0, n);
   const dock = dockOf(l);

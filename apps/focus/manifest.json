@@ -45,6 +45,10 @@
     {
       "id": "actions.invoke",
       "reason": "Hand off when requested"
+    },
+    {
+      "id": "schedule",
+      "reason": "Finish your focus block on time, even if Focus is closed"
     }
   ],
   "actions": [
@@ -70,6 +74,12 @@
             "type": "string"
           },
           "expectedWorkspace": {
+            "type": "string"
+          },
+          "linkedTaskId": {
+            "type": "string"
+          },
+          "linkedNoteId": {
             "type": "string"
           }
         }
@@ -177,6 +187,90 @@
       "handler": "worker"
     },
     {
+      "id": "focus.session.alarm.v1",
+      "title": "Session Alarm",
+      "description": "Scheduled wake-up that completes a focus block whose time has run out. Safe to run more than once.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "startedAt": {
+            "type": "string"
+          },
+          "endsAt": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "focus.session.digest.v1",
+      "title": "Session Digest",
+      "description": "Summary view: totals, focused minutes per day, categories and streak over the last days, built from the same records as focus.digest.list.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 90
+          },
+          "expectedWorkspace": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "focus.digest.list.v1",
+      "title": "Digest List",
+      "description": "Per-session records of completed focus blocks (title, category, links, planned and focused minutes, one-line summary), newest first. Cancelled sessions are not included.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "sinceDays": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 90,
+            "description": "How many days back to look (default 7)."
+          },
+          "limit": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "Most records to return (default 20)."
+          },
+          "expectedWorkspace": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "digests": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        }
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "focus.presets.list.v1",
       "title": "Presets List",
       "description": "Manage your private focus blocks.",
@@ -279,7 +373,7 @@
       "preview": {
         "kind": "markdown",
         "title": "Focus",
-        "markdown": "Focus \u00b7 Idle"
+        "markdown": "Focus · Idle"
       },
       "privacy": "private"
     }

@@ -1,0 +1,195 @@
+// A unified diff, readable without colour: line numbers for both sides, hunk headers, and a spoken "added" / "removed"
+// in front of every changed line. Takes a `StepDiff`, or only the new text (a new file, or a write with no diff yet).
+import { Icon, IconButton, IconSwapButton, Pill } from "@mini/kit";
+import type { JSX } from "preact";
+import { useState } from "preact/hooks";
+import type { StepDiff } from "../core/types";
+import { copyText } from "./copy";
+
+export type DiffRowKind = "hunk" | "add" | "del" | "ctx" | "meta";
+export interface DiffRow {
+  kind: DiffRowKind;
+  text: string;
+  oldNo?: number;
+  newNo?: number;
+}
+
+/** What the view needs: a path, and either a unified diff or the text after the change. */
+export type DiffInput = Pick<StepDiff, "path"> & Partial<Omit<StepDiff, "path">>;
+
+const HUNK = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
+const lines = (text: string) => text.replace(/\r\n/g, "\n").replace(/\n$/, "").split("\n");
+
+/** Rows of a unified diff. File headers are left out; a diff without hunk headers is numbered from line 1. */
+export function parseUnified(unified: string): DiffRow[] {
+  const rows: DiffRow[] = [];
+  let oldNo = 1;
+  let newNo = 1;
+  let oldLeft = 0;
+  let newLeft = 0;
+  let sawHunk = false;
+  for (const line of lines(unified)) {
+    const inHunk = oldLeft > 0 || newLeft > 0;
+    const h = inHunk ? null : HUNK.exec(line);
+    if (h) {
+      oldNo = Number(h[1]);
+      newNo = Number(h[3]);
+      oldLeft = h[2] === undefined ? 1 : Number(h[2]);
+      newLeft = h[4] === undefined ? 1 : Number(h[4]);
+      sawHunk = true;
+      rows.push({ kind: "hunk", text: line });
+      continue;
+    }
+    if (!inHunk) {
+      // Between hunks only headers are expected. A diff with no hunk headers at all is read line by line.
+      if (/^(diff |index |--- |\+\+\+ |new file mode|deleted file mode|similarity index|rename (from|to) )/.test(line)) continue;
+      if (sawHunk) {
+        if (line.startsWith("\\")) rows.push({ kind: "meta", text: line.slice(1).trim() });
+        continue;
+      }
+    }
+    const mark = line[0];
+    const text = line.slice(1);
+    if (mark === "+") {
+      rows.push({ kind: "add", text, newNo: newNo++ });
+      newLeft--;
+    } else if (mark === "-") {
+      rows.push({ kind: "del", text, oldNo: oldNo++ });
+      oldLeft--;
+    } else if (mark === "\\") {
+      rows.push({ kind: "meta", text: text.trim() });
+    } else {
+      rows.push({ kind: "ctx", text: mark === " " ? text : line, oldNo: oldNo++, newNo: newNo++ });
+      oldLeft--;
+      newLeft--;
+    }
+  }
+  return rows;
+}
+
+const CONTEXT = 3;
+
+/** Rows from the text before and after, when there is no unified diff: what both share at the ends is context. */
+export function rowsFromText(before: string | undefined, after: string): DiffRow[] {
+  const b = before ? lines(before) : [];
+  const a = after === "" ? [] : lines(after);
+  if (!b.length) return a.map((text, i) => ({ kind: "add" as const, text, newNo: i + 1 }));
+  let head = 0;
+  while (head < a.length && head < b.length && a[head] === b[head]) head++;
+  let tail = 0;
+  while (tail < a.length - head && tail < b.length - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;
+  if (head === a.length && head === b.length) return [];
+  const rows: DiffRow[] = [];
+  const from = Math.max(0, head - CONTEXT);
+  const tailShown = Math.min(tail, CONTEXT);
+  rows.push({ kind: "hunk", text: `@@ -${from + 1},${b.length - tail + tailShown - from} +${from + 1},${a.length - tail + tailShown - from} @@` });
+  for (let i = from; i < head; i++) rows.push({ kind: "ctx", text: a[i]!, oldNo: i + 1, newNo: i + 1 });
+  for (let i = head; i < b.length - tail; i++) rows.push({ kind: "del", text: b[i]!, oldNo: i + 1 });
+  for (let i = head; i < a.length - tail; i++) rows.push({ kind: "add", text: a[i]!, newNo: i + 1 });
+  for (let i = 0; i < tailShown; i++) rows.push({ kind: "ctx", text: a[a.length - tail + i]!, oldNo: b.length - tail + i + 1, newNo: a.length - tail + i + 1 });
+  return rows;
+}
+
+export function diffRows(d: DiffInput): DiffRow[] {
+  if (d.unified?.trim()) return parseUnified(d.unified);
+  if (typeof d.afterText === "string") return rowsFromText(d.isNew ? undefined : d.beforeText, d.afterText);
+  return [];
+}
+
+const ROW_STYLE: Record<DiffRowKind, JSX.CSSProperties> = {
+  add: { background: "var(--ok-wash)", color: "var(--ok-ink)" },
+  del: { background: "var(--danger-wash)", color: "var(--danger-ink)" },
+  hunk: { background: "var(--wash)", color: "var(--muted)" },
+  meta: { color: "var(--muted)", fontStyle: "italic" },
+  ctx: { color: "var(--ink)" },
+};
+const SIGN: Record<DiffRowKind, string> = { add: "+", del: "−", hunk: "", meta: "", ctx: "" };
+const SPOKEN: Record<DiffRowKind, string> = { add: "added ", del: "removed ", hunk: "", meta: "", ctx: "" };
+
+const numCell: JSX.CSSProperties = { width: "1%", minWidth: 30, padding: "0 6px", textAlign: "right", color: "var(--muted)", userSelect: "none", whiteSpace: "nowrap", verticalAlign: "top", fontVariantNumeric: "tabular-nums", opacity: 0.8 };
+const stat: JSX.CSSProperties = { fontFamily: "var(--mono)", fontSize: "var(--fs-meta)", fontVariantNumeric: "tabular-nums", fontWeight: 600 };
+
+export const DIFF_COLLAPSED_LINES = 24;
+
+/** The line a hunk starts at in the file as it is now: the `+line` of `@@ -a,b +line,d @@`. */
+export function hunkLine(header: string): number | undefined {
+  const h = HUNK.exec(header);
+  return h ? Math.max(1, Number(h[3])) : undefined;
+}
+
+const hunkOpen: JSX.CSSProperties = { border: 0, background: "transparent", color: "inherit", padding: "0 4px", marginLeft: 8, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 4, font: "inherit", verticalAlign: "middle" };
+
+/**
+ * `onOpenInEditor` (given where there is a controller to open the Editor through) puts "Open in Editor" on the file
+ * header and on every hunk header, which opens the file at that hunk's first line.
+ */
+export function DiffView({ diff, collapsedLines = DIFF_COLLAPSED_LINES, defaultExpanded, onOpenInEditor }: { diff: DiffInput; collapsedLines?: number; defaultExpanded?: boolean; onOpenInEditor?: (path: string, line?: number) => void }) {
+  const [expanded, setExpanded] = useState(!!defaultExpanded);
+  const canOpen = !!onOpenInEditor && !!diff.path;
+  const rows = diffRows(diff);
+  const additions = typeof diff.additions === "number" ? diff.additions : rows.filter((r) => r.kind === "add").length;
+  const deletions = typeof diff.deletions === "number" ? diff.deletions : rows.filter((r) => r.kind === "del").length;
+  const long = rows.length > collapsedLines;
+  const shown = long && !expanded ? rows.slice(0, collapsedLines) : rows;
+  const name = diff.title || diff.path || "Untitled";
+  const copy = diff.unified?.trim() ? diff.unified : diff.afterText ?? "";
+  return (
+    <div class="diff" role="group" aria-label={`Changes to ${name}: ${additions} added, ${deletions} removed`}
+      style={{ border: "1px solid var(--hair)", borderRadius: 8, background: "var(--raised)", overflow: "hidden", minWidth: 0 }}>
+      <div class="diff-head" style={{ display: "flex", alignItems: "center", gap: 8, padding: "5px 6px 5px 10px", borderBottom: rows.length ? "1px solid var(--hair)" : undefined, background: "var(--wash)", minWidth: 0 }}>
+        <Icon name="file" size={13} color="var(--muted)" />
+        <span class="diff-path" title={diff.path} style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontFamily: "var(--mono)", fontSize: "var(--fs-meta)", color: "var(--ink)" }}>
+          {name}{diff.title && diff.path && diff.title !== diff.path && <span style={{ color: "var(--muted)" }}> · {diff.path}</span>}
+        </span>
+        {diff.isNew && <Pill kind="ok">New</Pill>}
+        <span class="diff-add" style={{ ...stat, color: "var(--ok-ink)" }}><span aria-hidden="true">+{additions}</span><span class="visually-hidden">{additions} added</span></span>
+        <span class="diff-del" style={{ ...stat, color: "var(--danger-ink)" }}><span aria-hidden="true">−{deletions}</span><span class="visually-hidden">{deletions} removed</span></span>
+        {canOpen && <IconButton icon="popout" size={13} label={`Open ${name} in Editor`} onClick={() => onOpenInEditor!(diff.path, rows.find((r) => r.kind === "add" || r.kind === "ctx")?.newNo)} />}
+        {copy && <IconSwapButton icon="copy" activeIcon="check" label={diff.unified?.trim() ? "Copy diff" : "Copy new text"} activeLabel="Copied" size={13} onClick={() => copyText(copy)} />}
+      </div>
+      {rows.length === 0 ? (
+        <div class="muted" style={{ padding: "8px 10px", fontSize: "var(--fs-meta)" }}>{diff.isNew ? "An empty file." : "No changes to show."}</div>
+      ) : (
+        <div class="diff-scroll" role="region" tabIndex={0} aria-label={`Diff of ${name}`} style={{ overflowX: "auto", maxHeight: expanded ? "60vh" : undefined, overflowY: expanded ? "auto" : undefined }}>
+          <table class="diff-table" style={{ borderCollapse: "collapse", width: "100%", fontFamily: "var(--mono)", fontSize: "var(--fs-meta)", lineHeight: 1.5 }}>
+            <thead class="visually-hidden">
+              <tr><th scope="col">Old line</th><th scope="col">New line</th><th scope="col">Change</th></tr>
+            </thead>
+            <tbody>
+              {shown.map((r, i) =>
+                r.kind === "hunk" || r.kind === "meta" ? (
+                  <tr key={i} class={`diff-row ${r.kind}`} style={ROW_STYLE[r.kind]}>
+                    <td colSpan={3} style={{ padding: "1px 10px", whiteSpace: "pre" }}>
+                      {r.text}
+                      {canOpen && r.kind === "hunk" && hunkLine(r.text) !== undefined && (
+                        <button type="button" class="diff-hunk-open" style={hunkOpen} aria-label={`Open ${name} in Editor at line ${hunkLine(r.text)}`} title={`Open in Editor at line ${hunkLine(r.text)}`} onClick={() => onOpenInEditor!(diff.path, hunkLine(r.text))}>
+                          <Icon name="popout" size={11} />
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ) : (
+                  <tr key={i} class={`diff-row ${r.kind}`} style={ROW_STYLE[r.kind]}>
+                    <td style={numCell}>{r.oldNo ?? ""}</td>
+                    <td style={numCell}>{r.newNo ?? ""}</td>
+                    <td style={{ padding: "0 10px 0 4px", whiteSpace: "pre" }}>
+                      <span aria-hidden="true" style={{ display: "inline-block", width: "1.6ch", userSelect: "none", fontWeight: 600 }}>{SIGN[r.kind]}</span>
+                      {SPOKEN[r.kind] && <span class="visually-hidden">{SPOKEN[r.kind]}</span>}
+                      {r.text}
+                    </td>
+                  </tr>
+                ),
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {long && (
+        <button type="button" class="lnk diff-more" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}
+          style={{ display: "block", width: "100%", textAlign: "left", padding: "5px 10px", borderTop: "1px solid var(--hair)", fontSize: "var(--fs-meta)" }}>
+          {expanded ? "Show less" : `Show all ${rows.length} lines`}
+        </button>
+      )}
+    </div>
+  );
+}

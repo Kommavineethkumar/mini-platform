@@ -1,11 +1,13 @@
 // What a run waits on, in the thread: a question the agent asked (answered right here) or a request to allow something
 // (reviewed in the shell's dialog over this pane, without losing your place). The shell does the answering: see askBridge.
-import { Button, Icon, Spinner } from "@mini/kit";
+import { Button, Icon, Pill, Spinner } from "@mini/kit";
+import type { JSX } from "preact";
 import { useState } from "preact/hooks";
-import type { Step } from "../core/types";
+import type { AskQuestionPart, RiskClass, Step } from "../core/types";
 import { ANSWER_TEXT_MAX, answerQuestion, inShell, reviewRequest, type QuestionReply } from "./askBridge";
 import { openRequests } from "./common";
 import type { Controller } from "./controller";
+import { DiffView } from "./DiffView";
 
 function expiresIn(at?: number): string {
   if (!at) return "";
@@ -24,18 +26,111 @@ function inputHint(input: unknown): string {
 
 const Dot = () => <span style={{ width: 7, height: 7, borderRadius: "50%", background: "var(--agent)", marginTop: 6, flex: "none" }} />;
 
-export function RequestCard({ step, c }: { step: Step; c: Controller }) {
+// ---------------------------------------------------------------- requests
+
+type PillKind = "ok" | "agent" | "warn" | "danger" | "progress" | "neutral";
+
+/** How a risk class reads to a person, and what it means for them. */
+export const RISK: Record<RiskClass, { label: string; kind: PillKind; effect: string }> = {
+  read: { label: "Reads", kind: "neutral", effect: "Only reads; nothing changes." },
+  write_local: { label: "Changes in Mini", kind: "agent", effect: "Changes something in Mini on this device." },
+  write_external: { label: "Changes outside Mini", kind: "warn", effect: "Changes something outside Mini." },
+  send_publish: { label: "Sends or publishes", kind: "warn", effect: "Sends or publishes something other people can see." },
+  destructive: { label: "Deletes", kind: "danger", effect: "Deletes or overwrites something; it may not be possible to undo." },
+  credential: { label: "Uses credentials", kind: "danger", effect: "Uses a sign-in, key or other credential." },
+};
+
+export function RiskPill({ risk }: { risk?: RiskClass }) {
+  const r = risk ? RISK[risk] : undefined;
+  if (!r) return null;
+  return <Pill kind={r.kind} icon={r.kind === "danger" || r.kind === "warn" ? "warn" : undefined}>{r.label}</Pill>;
+}
+
+const previewBox: JSX.CSSProperties = { margin: 0, padding: "6px 8px", borderRadius: 8, background: "var(--raised)", boxShadow: "inset 0 0 0 1px var(--hair)", fontFamily: "var(--mono)", fontSize: "var(--fs-meta)", lineHeight: 1.45, whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: 132, overflow: "auto" };
+
+function inputPreview(input: unknown): string {
+  if (input === undefined || input === null) return "";
+  if (typeof input === "string") return input.slice(0, 600);
+  if (typeof input !== "object") return String(input);
+  const rows = Object.entries(input as Record<string, unknown>).filter(([, v]) => v !== undefined && v !== null && v !== "");
+  if (!rows.length) return "";
+  return rows.slice(0, 8).map(([k, v]) => {
+    let s: string;
+    try {
+      s = typeof v === "string" ? v : JSON.stringify(v) ?? String(v);
+    } catch {
+      s = String(v);
+    }
+    s = s.replace(/\s+/g, " ").trim();
+    return `${k}: ${s.length > 160 ? s.slice(0, 159) + "…" : s}`;
+  }).join("\n") + (rows.length > 8 ? `\n… ${rows.length - 8} more` : "");
+}
+
+/** A request to allow an action: what it is, how risky, what it would do, and Review (the shell decides, never this pane). */
+export function RequestCard({ step, c, runId }: { step: Step; c: Controller; runId?: string }) {
+  const [steering, setSteering] = useState(false);
+  const [text, setText] = useState("");
+  const [said, setSaid] = useState("");
+  const what = step.title.split(" · ")[0].replace(/^./, (x) => x.toLowerCase());
+  const preview = step.diff ? "" : inputPreview(step.input);
+  const risk = step.risk ? RISK[step.risk] : undefined;
+  // "Deny & steer" stops the run and sends a new direction, so it is offered only for the run this pane's session is on.
+  const session = (c as Partial<Controller>).session;
+  const canSteer = !!runId && typeof (c as Partial<Controller>).send === "function" && typeof session?.stop === "function" && typeof session.idle === "function" && session.snapshot?.running === true && session.snapshot.runId === runId;
+  const steer = async () => {
+    const t = text.trim();
+    if (!t || !canSteer || said) return;
+    setSteering(false);
+    setSaid("Denied. Sending your direction instead…");
+    // A run that waits on a request cannot be steered, and a message sent while it stops would stay queued:
+    // stop it, wait until it has ended, then send the new direction as the next message.
+    session!.stop();
+    try {
+      await session!.idle();
+      const ok = await c.send(`Instead, do: ${t}`, { literal: true });
+      setSaid(ok ? "Denied. Your direction was sent." : "The run was stopped, but your direction could not be sent. Send it from the composer.");
+    } catch {
+      setSaid("The run was stopped, but your direction could not be sent. Send it from the composer.");
+    }
+  };
   return (
-    <div class="req" role="alert">
+    <div class="req req-card" role="group" aria-label={`The agent asks to ${what}`}>
       <Dot />
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <div class="q">Allow {step.title.split(" · ")[0].replace(/^./, (x) => x.toLowerCase())}?</div>
-        <div class="sub">{[inputHint(step.input), `Mini asked you in Requests and the island. ${expiresIn(step.requestExpiresAt)}`].filter(Boolean).join(" ")}</div>
+      <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 8 }}>
+        <div>
+          <div class="q">Allow {what}?</div>
+          <div class="sub">{[inputHint(step.input), `Mini asked you in Requests and the island. ${expiresIn(step.requestExpiresAt)}`].filter(Boolean).join(" ")}</div>
+        </div>
+        {risk && (
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, fontSize: "var(--fs-meta)", color: "var(--muted)" }}>
+            <RiskPill risk={step.risk} />
+            <span>{risk.effect}</span>
+          </div>
+        )}
+        {step.diff && <DiffView diff={step.diff} collapsedLines={12} />}
+        {preview && preview.includes("\n") && <pre class="req-preview" aria-label="What it would send" style={previewBox}>{preview}</pre>}
+        {canSteer && !said && (
+          <div class="ask-acts">
+            <Button size="sm" kind="ghost" expanded={steering} onClick={() => setSteering(!steering)}>Deny & steer…</Button>
+          </div>
+        )}
+        {steering && !said && (
+          <form class="ask-text" onSubmit={(e) => { e.preventDefault(); void steer(); }}>
+            <input class="inp" aria-label="What the agent should do instead" placeholder="Instead, do…" value={text} maxLength={ANSWER_TEXT_MAX}
+              ref={(el) => { if (el && !el.dataset.focused) { el.dataset.focused = "1"; el.focus(); } }}
+              onInput={(e) => setText(e.currentTarget.value)}
+              onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setSteering(false); } }} />
+            <Button type="submit" size="sm" disabled={!text.trim()}>Deny and send</Button>
+          </form>
+        )}
+        <div role="status" class={said ? "muted ask-note" : "visually-hidden"}>{said || `The agent is waiting for you to allow: ${what}.`}</div>
       </div>
-      <Button kind="primary" size="sm" onClick={() => reviewRequest(c, step.request)}>Review</Button>
+      <Button kind="primary" size="sm" label="Review and allow" onClick={() => reviewRequest(c, step.request)}>Review</Button>
     </div>
   );
 }
+
+// ---------------------------------------------------------------- questions
 
 const WAIT_LABEL: Record<string, string> = { "sign-in": "Sign in", mfa: "Finish the second factor", captcha: "Solve the captcha", other: "Do what it asks" };
 
@@ -46,16 +141,106 @@ const WAIT_LABEL: Record<string, string> = { "sign-in": "Sign in", mfa: "Finish 
 const SECRET_RE = /\b(?:sk-[A-Za-z0-9_-]{16,}|sk_(?:live|test)_[A-Za-z0-9]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|xox[abprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{35}|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,})|-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:pass(?:word|code)?|pin|otp|2fa|secret|token|api[ _-]?key)\b\s*[:=]/i;
 export const looksLikeSecret = (text: string): boolean => SECRET_RE.test(text);
 
+type Picks = Record<string, string[]>;
+type Texts = Record<string, string>;
+const MAX_PARTS = 4;
+/** The most one typed answer of a multi-question card may hold, so that all of them fit one reply. */
+const PART_TEXT_MAX = 300;
+
+const partChoices = (q: AskQuestionPart) => (q.choices ?? []).filter((x) => x && typeof x.id === "string" && typeof x.label === "string").slice(0, 12);
+const partAnswered = (q: AskQuestionPart, picks: Picks, texts: Texts) => (picks[q.id]?.length ?? 0) > 0 || !!texts[q.id]?.trim();
+
+/**
+ * The answers to several questions as one typed reply (the shell's channel carries one choice and one text):
+ * a numbered line per question with what was picked and what was written.
+ */
+export function formatAnswers(parts: AskQuestionPart[], picks: Picks, texts: Texts): string {
+  const short = (s: string, n: number) => { const t = s.replace(/\s+/g, " ").trim(); return t.length > n ? t.slice(0, n - 1) + "…" : t; };
+  const lines = (promptMax: number) => parts.map((q, i) => {
+    const labels = partChoices(q).filter((ch) => picks[q.id]?.includes(ch.id)).map((ch) => ch.label);
+    const said = [labels.join(", "), short(texts[q.id] ?? "", PART_TEXT_MAX)].filter(Boolean).join(" — ");
+    return `${i + 1}. ${short(q.prompt, promptMax)}: ${said || "(no answer)"}`;
+  }).join("\n");
+  for (const max of [160, 80, 40]) {
+    const out = lines(max);
+    if (out.length <= ANSWER_TEXT_MAX) return out;
+  }
+  return lines(40).slice(0, ANSWER_TEXT_MAX);
+}
+
+const picked: JSX.CSSProperties = { background: "var(--agent-wash)", color: "var(--agent-ink)", boxShadow: "inset 0 0 0 1.5px var(--agent)" };
+const mark: JSX.CSSProperties = { display: "inline-flex", alignItems: "center", justifyContent: "center", width: 13, height: 13, flex: "none", border: "1.5px solid currentColor" };
+
+function QuestionPart({ q, n, total, picks, texts, busy, onPick, onText }: { q: AskQuestionPart; n: number; total: number; picks: string[]; texts: string; busy: boolean; onPick: (id: string) => void; onText: (t: string) => void }) {
+  const choices = partChoices(q);
+  const multi = q.multiSelect === true && choices.length > 1;
+  const labelId = `askq-${q.id}`;
+  // Radios are one tab stop: the arrows move through them (and pick), as in a native group.
+  const arrows = (e: KeyboardEvent) => {
+    if (multi) return;
+    const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
+    if (!step) return;
+    const all = [...(e.currentTarget as HTMLElement).querySelectorAll<HTMLButtonElement>('[role="radio"]')];
+    const at = all.indexOf(document.activeElement as HTMLButtonElement);
+    const next = all[(at + step + all.length) % all.length];
+    if (!next) return;
+    e.preventDefault();
+    next.focus();
+    next.click();
+  };
+  return (
+    <div class="ask-part" style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }}>
+      <div id={labelId} style={{ fontSize: "var(--fs-sm)", fontWeight: 600, overflowWrap: "anywhere" }}>
+        {total > 1 && <span class="num muted" style={{ fontWeight: 500, marginRight: 6 }}>{n} of {total}</span>}
+        {q.prompt}
+        {multi && <span class="muted" style={{ fontWeight: 400 }}> (pick any)</span>}
+      </div>
+      {choices.length > 0 && (
+        <div class="ask-choices" role={multi ? "group" : "radiogroup"} aria-labelledby={labelId} onKeyDown={arrows}>
+          {choices.map((ch, i) => {
+            const on = picks.includes(ch.id);
+            const tab = multi || on || (!picks.length && i === 0) ? 0 : -1;
+            return (
+              <button key={ch.id} type="button" class="ask-choice ask-option" role={multi ? "checkbox" : "radio"} aria-checked={on} tabIndex={tab} disabled={busy}
+                style={{ ...(on ? picked : {}), ...(ch.description ? { borderRadius: 12, alignItems: "flex-start" } : {}) }} onClick={() => onPick(ch.id)}>
+                <span aria-hidden="true" style={{ ...mark, borderRadius: multi ? 3 : "50%", marginTop: ch.description ? 2 : 0 }}>
+                  {on && (multi ? <Icon name="check" size={9} stroke={2} /> : <span style={{ width: 5, height: 5, borderRadius: "50%", background: "currentColor" }} />)}
+                </span>
+                <span style={{ display: "flex", flexDirection: "column", gap: 1, minWidth: 0 }}>
+                  <span>{ch.label}{ch.recommended && <span class="ask-rec" style={{ marginLeft: 6, fontSize: "var(--fs-micro)", fontWeight: 600, color: "var(--ok-ink)" }}>(Recommended)</span>}</span>
+                  {ch.description && <span class="muted" style={{ fontSize: "var(--fs-meta)", whiteSpace: "normal" }}>{ch.description}</span>}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+      {q.allowText === true && (
+        <div class="ask-text">
+          <input class="inp" aria-label={`${choices.length ? "Or write an answer" : "Your answer"}: ${q.prompt}`} placeholder={choices.length ? "Or write an answer" : "Your answer"} value={texts} maxLength={PART_TEXT_MAX} disabled={busy}
+            onInput={(e) => onText(e.currentTarget.value.slice(0, PART_TEXT_MAX))} />
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** The model asked you something (ask_user): its choices as chips, a short answer box, Cancel. Answered through the shell. */
 export function AskCard({ step, c }: { step: Step; c: Controller }) {
   const ask = step.ask;
   const kind = ask?.waitFor?.kind;
   const choices = (ask?.choices ?? []).filter((x) => x && typeof x.id === "string" && typeof x.label === "string").slice(0, 12);
+  // Several questions travel back as one typed reply, so they are shown only when the question takes text; otherwise the
+  // headline question stands alone, as on hosts that show only one.
+  const parts = ask?.allowText === true ? (ask.questions ?? []).filter((q) => q && typeof q.id === "string" && typeof q.prompt === "string").slice(0, MAX_PARTS) : [];
+  const multi = parts.length > 0;
   // A hand-off (sign in, then Done) has nothing to pick or type. Text only when the question takes it: the shell refuses a
   // typed answer to any other (bridgeMsg's `allowText === true`).
   const handoff = !!kind && !choices.length && ask?.allowText !== true;
   const allowText = !handoff && ask?.allowText === true;
   const [text, setText] = useState("");
+  const [picks, setPicks] = useState<Picks>({});
+  const [texts, setTexts] = useState<Texts>({});
   const [state, setState] = useState<{ busy?: string; error?: string; done?: string }>({});
   const shellHere = inShell() && !!step.request;
   const send = async (decision: "answer" | "deny", reply: QuestionReply = {}, what: string = decision) => {
@@ -73,6 +258,25 @@ export function AskCard({ step, c }: { step: Step; c: Controller }) {
     }
   };
   const busy = !!state.busy || !!state.done;
+  const clearError = () => { if (state.error) setState({}); };
+  const pick = (q: AskQuestionPart, id: string) => {
+    const multiPick = q.multiSelect === true;
+    // From the latest picks, not this render's: two quick clicks must both count.
+    setPicks((prev) => {
+      const had = prev[q.id] ?? [];
+      return { ...prev, [q.id]: had.includes(id) ? had.filter((x) => x !== id) : multiPick ? [...had, id] : [id] };
+    });
+    clearError();
+  };
+  const missing = parts.filter((q) => (partChoices(q).length > 0 || q.allowText === true) && !partAnswered(q, picks, texts));
+  const sendAll = () => {
+    if (missing.length) {
+      setState({ error: parts.length === 1 ? "Pick a choice or write an answer." : `Answer every question first (${parts.length - missing.length} of ${parts.length} answered).` });
+      return;
+    }
+    void send("answer", { text: formatAnswers(parts, picks, texts) }, "all");
+  };
+  const typed = multi ? Object.values(texts).join("\n") : text;
   const sub = [kind ? `${WAIT_LABEL[kind] ?? "Needs you"}${handoff ? ", then press Done." : ", then answer to let it carry on."}` : "", shellHere ? expiresIn(step.requestExpiresAt) : `Answer in Requests. ${expiresIn(step.requestExpiresAt)}`].filter(Boolean).join(" ");
   return (
     <div class="req ask-card" role="group" aria-label={`The agent asks: ${ask?.prompt ?? "a question"}`}>
@@ -82,7 +286,22 @@ export function AskCard({ step, c }: { step: Step; c: Controller }) {
           <div class="q">{ask?.prompt ?? "The agent has a question"}</div>
           {sub.trim() && <div class="sub">{sub}</div>}
         </div>
-        {shellHere && !state.done && (
+        {shellHere && !state.done && multi && (
+          <form class="ask-parts" style={{ display: "flex", flexDirection: "column", gap: 12 }} onSubmit={(e) => { e.preventDefault(); sendAll(); }}>
+            {parts.map((q, i) => (
+              <QuestionPart key={q.id} q={q} n={i + 1} total={parts.length} picks={picks[q.id] ?? []} texts={texts[q.id] ?? ""} busy={busy} onPick={(id) => pick(q, id)}
+                onText={(t) => { setTexts((prev) => ({ ...prev, [q.id]: t })); clearError(); }} />
+            ))}
+            <div class="ask-acts">
+              <Button type="submit" size="sm" kind="primary" disabled={busy}>{state.busy === "all" ? "Sending…" : parts.length === 1 ? "Send answer" : "Send answers"}</Button>
+              <Button size="sm" kind="ghost" disabled={busy} onClick={() => void send("deny", {}, "deny")}>{state.busy === "deny" ? "Cancelling…" : "Cancel"}</Button>
+              {parts.length > 1 && <span class="muted num" style={{ fontSize: "var(--fs-meta)" }}>{parts.length - missing.length} of {parts.length} answered</span>}
+              <span style={{ flex: 1 }} />
+              <button type="button" class="lnk" onClick={() => openRequests(c, step.request)}>Open in Requests</button>
+            </div>
+          </form>
+        )}
+        {shellHere && !state.done && !multi && (
           <>
             {choices.length > 0 && (
               <div class="ask-choices" role="group" aria-label="Choices">
@@ -107,11 +326,11 @@ export function AskCard({ step, c }: { step: Step; c: Controller }) {
               <span style={{ flex: 1 }} />
               <button type="button" class="lnk" onClick={() => openRequests(c, step.request)}>Open in Requests</button>
             </div>
-            {allowText && (looksLikeSecret(text)
-              ? <div class="ask-note ask-warn" role="status"><Icon name="warn" size={12} /> This looks like a key or password. The agent sees it as plain text: send it only if you mean to.</div>
-              : <div class="muted ask-note">Never type passwords here.</div>)}
           </>
         )}
+        {shellHere && !state.done && allowText && (multi ? parts.some((q) => q.allowText === true) : true) && (looksLikeSecret(typed)
+          ? <div class="ask-note ask-warn" role="status"><Icon name="warn" size={12} /> This looks like a key or password. The agent sees it as plain text: send it only if you mean to.</div>
+          : <div class="muted ask-note">Never type passwords here.</div>)}
         {state.done && <div class="muted ask-note" role="status"><Icon name="check" size={12} /> {state.done}</div>}
         {state.error && <div class="ask-error" role="alert">{state.error}</div>}
       </div>

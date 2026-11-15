@@ -1,0 +1,324 @@
+// A chat as a graph of sessions: branches inside one chat (edit a message and branch, or continue from a run), forks into
+// a new chat, and plans to restore what a run changed from its checkpoint. Nothing here ever deletes a turn: branching
+// keeps the thread it leaves in `conv.branches`, and a fork copies. Pure apart from the store `forkConversation` uses.
+import { summaryMessage } from "./compact";
+import { PATH_WRITERS } from "./files";
+import { isUnsafeSnapshot } from "./snapshots";
+import type { AgentStore } from "./store";
+import { PRUNED_IMAGE } from "./vision";
+import type { ActionInfo, BranchInfo, ChatForkOutput, ContentBlock, ContextAttachment, Conversation, ConvItem, FileSnapshot, ModelMessage, RunCheckpoint } from "./types";
+
+export const MAIN_BRANCH_ID = "main";
+/** Most branches one chat keeps; the oldest inactive ones (never the main one) give way. */
+export const MAX_BRANCHES = 12;
+
+type NewId = (prefix: string) => string;
+const defaultId: NewId = (prefix) => `${prefix}_${globalThis.crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
+/** A deep copy through JSON: what storage would keep anyway, and available in every runtime the agent runs in. */
+const clone = <T>(v: T): T => (v === undefined ? v : (JSON.parse(JSON.stringify(v)) as T));
+const blocksOf = (m: ModelMessage): ContentBlock[] => (typeof m.content === "string" ? [{ type: "text", text: m.content }] : m.content);
+const busy = (c: Conversation) => c.lastStatus === "running" || c.lastStatus === "waiting";
+
+// ---------------------------------------------------------------- where a thread can be cut
+
+/** A user message that starts a turn (it carries no tool results). The same rule compaction cuts by. */
+function startsTurn(m: ModelMessage): boolean {
+  return m.role === "user" && !blocksOf(m).some((b) => b.type === "tool_result");
+}
+
+const messageText = (m: ModelMessage) => blocksOf(m).map((b) => (b.type === "text" ? b.text : "")).join("\n");
+
+/**
+ * For each user item of the thread, the history index of the message that started its turn; `undefined` for turns a
+ * compaction summarised away. Paired from the newest back by text, so a steering message (a turn start with no item of
+ * its own) is passed over instead of shifting every turn before it.
+ */
+function turnStarts(items: readonly ConvItem[], history: readonly ModelMessage[]): Map<number, number | undefined> {
+  const starts: number[] = [];
+  history.forEach((m, i) => startsTurn(m) && starts.push(i));
+  const out = new Map<number, number | undefined>();
+  let h = starts.length - 1;
+  for (let i = items.length - 1; i >= 0; i--) {
+    const it = items[i]!;
+    if (it.kind !== "user") continue;
+    const want = it.text.trim();
+    while (h >= 0 && want && !messageText(history[starts[h]!]!).includes(want)) h--;
+    out.set(i, h >= 0 ? starts[h] : undefined);
+    if (h >= 0) h--;
+  }
+  return out;
+}
+
+const SUMMARY_HEAD = summaryMessage("").split("\n")[0]!;
+
+type Cut = { ok: true; items: ConvItem[]; history: ModelMessage[] } | { ok: false; reason: string };
+
+/**
+ * The thread before item `end` (exclusive) and the model history that goes with it: everything before the turn of the
+ * first user item that is dropped. A cut into turns a compaction summarised is refused; a cut right after the summary
+ * keeps the summary, so the branch still knows what came before.
+ */
+function cutThread(conv: Conversation, end: number): Cut {
+  const items = conv.items.slice(0, end);
+  const nextUser = conv.items.findIndex((it, i) => i >= end && it.kind === "user");
+  if (nextUser < 0) return { ok: true, items: clone(items), history: clone(conv.history) };
+  const at = turnStarts(conv.items, conv.history).get(nextUser);
+  if (at === undefined) return { ok: false, reason: "compacted" };
+  const history = clone(conv.history.slice(0, at));
+  if (at === 0) {
+    const summary = blocksOf(conv.history[0]!).find((b): b is { type: "text"; text: string } => b.type === "text" && b.text.startsWith(SUMMARY_HEAD));
+    // The next message is merged into this one (appendUser), the way compaction merged the summary into its turn.
+    if (summary) history.push({ role: "user", content: [{ type: "text", text: summary.text }] });
+  }
+  return { ok: true, items: clone(items), history };
+}
+
+const lastRunId = (items: readonly ConvItem[]) => [...items].reverse().find((it): it is Extract<ConvItem, { kind: "run" }> => it.kind === "run")?.runId;
+
+/** Where a cut for `itemId` ends (exclusive): before a person's message unless `includeItem`, after a run or note. */
+function cutEnd(conv: Conversation, idx: number, includeItem: boolean | undefined): number {
+  const it = conv.items[idx]!;
+  if (it.kind === "user") {
+    if (!includeItem) return idx;
+    // Its whole turn: the message and what followed it up to the next message.
+    const next = conv.items.findIndex((x, i) => i > idx && x.kind === "user");
+    return next < 0 ? conv.items.length : next;
+  }
+  return includeItem === false ? idx : idx + 1;
+}
+
+// ---------------------------------------------------------------- branches
+
+/** Strip image data from a branch that is not on screen, so the chat stays well under one storage value. */
+function stripImages(b: BranchInfo): void {
+  b.items = b.items.map((it) => {
+    if (it.kind !== "user" || !it.attachments?.some((a) => a.data !== undefined)) return it;
+    return { ...it, attachments: it.attachments.map(({ data: _d, mediaType: _m, ...rest }) => rest) };
+  });
+  const pruned = { type: "text" as const, text: PRUNED_IMAGE };
+  b.history = b.history.map((m) => {
+    if (typeof m.content === "string" || !m.content.some((x) => x.type === "image" || (x.type === "tool_result" && Array.isArray(x.content) && x.content.some((y) => y.type === "image")))) return m;
+    return {
+      ...m,
+      content: m.content.map((x) => {
+        if (x.type === "image") return { ...pruned };
+        if (x.type === "tool_result" && Array.isArray(x.content)) return { ...x, content: x.content.map((y) => (y.type === "image" ? { ...pruned } : y)) };
+        return x;
+      }),
+    };
+  });
+}
+
+/** Put the chat's active state into its branch slot (the active slot otherwise holds nothing: the chat itself is it). */
+function saveActive(conv: Conversation, slot: BranchInfo, now: number): void {
+  slot.items = conv.items;
+  slot.history = conv.history;
+  slot.updatedAt = now;
+  for (const k of ["todo", "activePlan", "context", "compactions"] as const) {
+    if (conv[k] === undefined) delete slot[k];
+    else Object.assign(slot, { [k]: conv[k] });
+  }
+  stripImages(slot);
+}
+
+/** Make `slot` the chat's active state, and leave the slot itself empty (its state now lives in the chat). */
+function loadActive(conv: Conversation, slot: BranchInfo): void {
+  conv.items = slot.items;
+  conv.history = slot.history;
+  for (const k of ["todo", "activePlan", "context", "compactions"] as const) {
+    if (slot[k] === undefined) delete conv[k];
+    else Object.assign(conv, { [k]: slot[k] });
+    delete slot[k];
+  }
+  slot.items = [];
+  slot.history = [];
+  conv.activeBranchId = slot.id;
+  const rid = lastRunId(conv.items);
+  if (rid) conv.lastRunId = rid;
+  else delete conv.lastRunId;
+}
+
+/** Drop the oldest branches that are neither active nor main until the chat has at most `MAX_BRANCHES`. */
+function pruneBranches(conv: Conversation): void {
+  const list = conv.branches!;
+  while (list.length > MAX_BRANCHES) {
+    let oldest = -1;
+    for (let i = 0; i < list.length; i++) {
+      const b = list[i]!;
+      if (b.id === conv.activeBranchId || b.id === MAIN_BRANCH_ID) continue;
+      if (oldest < 0 || b.updatedAt < list[oldest]!.updatedAt) oldest = i;
+    }
+    if (oldest < 0) break;
+    list.splice(oldest, 1);
+  }
+}
+
+/**
+ * The chat's main branch, made on first use: a chat that never branched keeps no branch list at all. A chat that has
+ * branches gets its active one back when it has no main (a list from an older version).
+ */
+export function ensureMainBranch(conv: Conversation, now = Date.now()): BranchInfo {
+  if (conv.branches?.length) {
+    const main = conv.branches.find((b) => b.id === MAIN_BRANCH_ID);
+    if (!conv.activeBranchId || !conv.branches.some((b) => b.id === conv.activeBranchId)) conv.activeBranchId = (main ?? conv.branches[0]!).id;
+    return main ?? conv.branches.find((b) => b.id === conv.activeBranchId)!;
+  }
+  const main: BranchInfo = { id: MAIN_BRANCH_ID, label: "Main", createdAt: conv.createdAt, updatedAt: now, items: [], history: [] };
+  conv.branches = [main];
+  conv.activeBranchId = MAIN_BRANCH_ID;
+  return main;
+}
+
+export type BranchResult = { ok: true; branch: BranchInfo; prefillText?: string; prefillAttachments?: ContextAttachment[] } | { ok: false; reason: string };
+
+/**
+ * Start a branch at `itemId`. On a person's message ("Edit & branch") the branch ends before it and its text and
+ * attachments come back to prefill the composer (with `includeItem`, the branch keeps that message's turn instead).
+ * On a run or note ("Continue from here") the branch ends after it. The thread the chat leaves is kept as a branch.
+ * Refused while a run is going, for an unknown item, and for an item inside turns a compaction summarised.
+ */
+export function branchFromItem(conv: Conversation, itemId: string, opts: { label?: string; includeItem?: boolean; branchSummary?: string; now?: number; newId?: NewId } = {}): BranchResult {
+  if (busy(conv)) return { ok: false, reason: "busy" };
+  const idx = conv.items.findIndex((it) => it.id === itemId);
+  if (idx < 0) return { ok: false, reason: "not_found" };
+  const now = opts.now ?? Date.now();
+  const item = conv.items[idx]!;
+  const cut = cutThread(conv, cutEnd(conv, idx, opts.includeItem));
+  if (!cut.ok) return cut;
+  ensureMainBranch(conv, now);
+  const active = conv.branches!.find((b) => b.id === conv.activeBranchId)!;
+  saveActive(conv, active, now);
+  const n = conv.branches!.length;
+  const label = (opts.label ?? "").replace(/\s+/g, " ").trim().slice(0, 80) || `Branch ${n}`;
+  const summary = opts.branchSummary?.trim().slice(0, 2000);
+  const branch: BranchInfo = { id: (opts.newId ?? defaultId)("br"), label, parentBranchId: active.id, forkedAtItemId: itemId, createdAt: now, updatedAt: now, items: cut.items, history: cut.history, ...(summary ? { summary } : {}) };
+  // The branch starts with the parent's plan and compaction count; its checklist and context meter start fresh.
+  if (active.activePlan) branch.activePlan = clone(active.activePlan);
+  if (active.compactions) branch.compactions = active.compactions;
+  conv.branches!.push(branch);
+  loadActive(conv, branch);
+  conv.updatedAt = now;
+  pruneBranches(conv);
+  if (item.kind !== "user" || opts.includeItem) return { ok: true, branch: { ...branch } };
+  const prefillAttachments = item.attachments?.map((a): ContextAttachment => ({
+    kind: a.kind as ContextAttachment["kind"],
+    label: a.label,
+    text: "",
+    ...(a.mediaType ? { mediaType: a.mediaType } : {}),
+    ...(a.data ? { data: a.data } : {}),
+  }));
+  return { ok: true, branch: { ...branch }, prefillText: item.text, ...(prefillAttachments?.length ? { prefillAttachments } : {}) };
+}
+
+/** Make another branch the active one; the one it leaves is kept. `false` for an unknown branch or while a run is going. */
+export function switchBranch(conv: Conversation, branchId: string, now = Date.now()): boolean {
+  if (!conv.branches?.length) return false;
+  if (branchId === conv.activeBranchId) return true;
+  const target = conv.branches.find((b) => b.id === branchId);
+  if (!target || busy(conv)) return false;
+  ensureMainBranch(conv, now);
+  const active = conv.branches.find((b) => b.id === conv.activeBranchId);
+  if (active) saveActive(conv, active, now);
+  loadActive(conv, target);
+  target.updatedAt = now;
+  conv.updatedAt = now;
+  return true;
+}
+
+// ---------------------------------------------------------------- forks
+
+export type ForkResult = { ok: true; conversation: Conversation; forkOf: ChatForkOutput["forkOf"] } | { ok: false; reason: string };
+
+/**
+ * Copy a chat into a new one, up to `itemId` (a person's message keeps its turn; a run or note is the last item kept)
+ * or whole. The fork is an ordinary chat in the same project, with the same pinned context and mode; the source is
+ * left as it is. The fork's thread lists the source's runs: they stay the source's (see `AgentStore.ownedRuns`).
+ */
+export async function forkConversation(store: AgentStore, convId: string, opts: { itemId?: string; title?: string; now?: number; newId?: NewId } = {}): Promise<ForkResult> {
+  const src = await store.getConversation(convId);
+  if (!src) return { ok: false, reason: "not_found" };
+  let end = src.items.length;
+  if (opts.itemId) {
+    const idx = src.items.findIndex((it) => it.id === opts.itemId);
+    if (idx < 0) return { ok: false, reason: "item_not_found" };
+    end = cutEnd(src, idx, true);
+  }
+  const cut = cutThread(src, end);
+  if (!cut.ok) return cut;
+  const now = opts.now ?? Date.now();
+  const forkOf: ChatForkOutput["forkOf"] = { conversationId: src.id, title: src.title, ...(opts.itemId ? { itemId: opts.itemId } : {}), at: now };
+  const title = (opts.title ?? "").replace(/\s+/g, " ").trim().slice(0, 120) || `${src.title} (fork)`.slice(0, 120);
+  const rid = lastRunId(cut.items);
+  const conversation: Conversation = {
+    id: (opts.newId ?? defaultId)("conv"),
+    title,
+    titleSet: true,
+    createdAt: now,
+    updatedAt: now,
+    items: cut.items,
+    history: cut.history,
+    forkOf,
+    ...(rid ? { lastRunId: rid } : {}),
+    ...(src.compactions && cut.history.length ? { compactions: src.compactions } : {}),
+    ...(src.project ? { project: src.project } : {}),
+    ...(src.projectId ? { projectId: src.projectId } : {}),
+    ...(src.projectWorkspace ? { projectWorkspace: src.projectWorkspace } : {}),
+    ...(src.memoryOff ? { memoryOff: true } : {}),
+    ...(src.pinnedContext?.length ? { pinnedContext: clone(src.pinnedContext) } : {}),
+    ...(src.interactionMode ? { interactionMode: src.interactionMode } : {}),
+  };
+  const saved = await store.saveConversation(conversation);
+  return { ok: true, conversation: saved, forkOf };
+}
+
+// ---------------------------------------------------------------- checkpoints
+
+/** The checkpoint taken when a run started (the newest, if there are several). */
+export function findCheckpointForItem(conv: Conversation, runId: string): RunCheckpoint | undefined {
+  const list = conv.checkpoints ?? [];
+  for (let i = list.length - 1; i >= 0; i--) if (list[i]!.runId === runId) return list[i];
+  return undefined;
+}
+
+export interface RestoreStep {
+  action: string;
+  input: Record<string, unknown>;
+  description: string;
+}
+
+const appPrefix = (action: string) => action.split(".").slice(0, -2).join(".");
+
+/**
+ * The host actions that put back what a run changed, newest change first: a file or note it replaced gets its content
+ * from before the run; one it made is deleted. One step per file, from its first snapshot (what was there before the
+ * run). A file it replaced without a saved copy cannot be restored and is left out, and so is one whose only copy was
+ * shortened (`truncated`, or an older inline copy ending in the `…[N more characters]` cut): writing that back would
+ * destroy the rest of the file. A copy kept only out of band (`contentRef`) needs `rewindFiles`, which can load it.
+ * With `actions`, steps whose action the host does not have are left out too.
+ */
+export function checkpointRestorePlan(checkpoint: RunCheckpoint, actions?: readonly Pick<ActionInfo, "id">[]): RestoreStep[] {
+  const first = new Map<string, FileSnapshot>();
+  for (const f of [...checkpoint.files].sort((a, b) => a.at - b.at)) {
+    const key = `${f.app}\u0000${f.id ?? ""}\u0000${f.path ?? ""}`;
+    if ((f.id || f.path) && !first.has(key)) first.set(key, f);
+  }
+  const have = actions ? new Set(actions.map((a) => a.id)) : undefined;
+  const steps: RestoreStep[] = [];
+  for (const f of [...first.values()].reverse()) {
+    const name = f.title ?? f.path ?? f.id!;
+    const prefix = appPrefix(f.action);
+    if (!prefix) continue;
+    let step: RestoreStep | undefined;
+    if (f.existed) {
+      if (f.beforeContent === undefined || isUnsafeSnapshot(f)) continue;
+      step = f.path
+        ? { action: PATH_WRITERS.has(f.action) ? f.action : `${prefix}.write.v1`, input: { path: f.path, content: f.beforeContent }, description: `Restore ${name} to how it was before the run` }
+        : { action: `${prefix}.update.v1`, input: { id: f.id!, text: f.beforeContent }, description: `Restore ${name} to how it was before the run` };
+    } else {
+      step = { action: f.deleteAction ?? `${prefix}.delete.v1`, input: f.id ? { id: f.id } : { path: f.path! }, description: `Delete ${name}, which the run created` };
+    }
+    if (have && !have.has(step.action)) continue;
+    steps.push(step);
+  }
+  return steps;
+}

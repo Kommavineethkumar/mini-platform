@@ -1,0 +1,84 @@
+// A bot's run ledger: what fired it, what it cost and how it ended, newest first. Any run can be replayed (as a dry
+// run, or for real) or put on the Test Bench with the payload it was fired with.
+import { Button, Spinner } from "@mini/kit";
+import { useEffect, useState } from "preact/hooks";
+import type { BotRunEntry, Conversation } from "../../core/types";
+import { dur, kTokens, openRun } from "../common";
+import type { Controller, UiState } from "../controller";
+import { StatusPill } from "../parts";
+import { errText, ledgerTestInput, loadBotLedger, replayBotRun, type BotLedger } from "./actions";
+import type { BenchSeed } from "./TestBench";
+
+const stamp = (ms: number) => new Date(ms).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+
+export function RunLedger({ c, s, conv, onLoad }: { c: Controller; s: UiState; conv: Conversation; onLoad: (seed: Omit<BenchSeed, "n">) => void }) {
+  const [ledger, setLedger] = useState<BotLedger | undefined>();
+  const [busy, setBusy] = useState("");
+  const [note, setNote] = useState<{ ok: boolean; text: string } | undefined>();
+  const [rev, setRev] = useState(0);
+  const running = !!s.sessions[conv.id]?.running;
+  useEffect(() => {
+    let on = true;
+    void loadBotLedger(c, conv).then((l) => { if (on) setLedger(l); }, () => { if (on) setLedger({ entries: [], health: conv.botHealth ?? { consecutiveFailures: 0, totalRuns: 0, successRuns: 0, failedRuns: 0 } }); });
+    return () => { on = false; };
+  }, [conv.id, rev, running, s.tasks.runs.length]);
+  const act = async (e: BotRunEntry, what: string, fn: () => Promise<string>) => {
+    setBusy(`${what}:${e.runId}`);
+    setNote(undefined);
+    try {
+      setNote({ ok: true, text: await fn() });
+      setRev((n) => n + 1);
+    } catch (err) {
+      setNote({ ok: false, text: errText(err) });
+    } finally {
+      setBusy("");
+    }
+  };
+  const load = (e: BotRunEntry) => act(e, "load", async () => {
+    const { input, exact } = await ledgerTestInput(c, conv, e.runId);
+    const text = exact ? `Loaded the run from ${stamp(e.at)}.` : `Loaded the run from ${stamp(e.at)}. Its payload is no longer kept, so only a preview could be shown.`;
+    onLoad({ input, note: text });
+    return text;
+  });
+  const h = ledger?.health;
+  const list = ledger?.entries ?? [];
+  return (
+    <section class="bs-card bs-wide" aria-label="Run ledger">
+      <div class="bs-card-title">Run ledger<span class="muted">{list.length ? `${list.length} most recent` : ""}</span><Button size="sm" kind="ghost" icon="refresh" label="Refresh run ledger" onClick={() => setRev((n) => n + 1)}>Refresh</Button></div>
+      {h && (h.totalRuns > 0 || h.avgTokens !== undefined) && (
+        <dl class="bsx-metrics" aria-label="Ledger health">
+          <div><dt>Avg duration</dt><dd>{h.avgDurationMs !== undefined ? dur(h.avgDurationMs) : "—"}</dd></div>
+          <div><dt>p95 duration</dt><dd>{h.p95DurationMs !== undefined ? dur(h.p95DurationMs) : "—"}</dd></div>
+          <div><dt>Avg tokens</dt><dd>{h.avgTokens !== undefined ? kTokens(h.avgTokens) : "—"}</dd></div>
+          <div><dt>Escalations</dt><dd>{h.escalationCount ?? 0}</dd></div>
+        </dl>
+      )}
+      {!ledger ? <div class="muted" role="status"><Spinner size={10} /> Loading the ledger…</div> : list.length ? (
+        <ul class="bsx-list bsx-ledger">
+          {list.map((e) => (
+            <li class="bsx-ledger-row" key={e.runId} data-run={e.runId}>
+              <div class="bs-row">
+                <StatusPill status={e.status} />
+                <b>{e.source}</b>
+                {e.dryRun && <span class="bs-badge">Dry run</span>}
+                {e.escalated && <span class="bs-badge warn">Escalated</span>}
+                {e.deadLetterId && <span class="bs-badge danger">Dead letter</span>}
+                <span class="muted">{[stamp(e.at), e.durationMs !== undefined ? dur(e.durationMs) : "", `${e.steps} step${e.steps === 1 ? "" : "s"}`, `${kTokens(e.tokens.inputTokens + e.tokens.outputTokens)} tokens`, e.model ?? ""].filter(Boolean).join(" · ")}</span>
+              </div>
+              {(e.error || e.summary) && <div class={e.error ? "bs-dlq-err" : "muted"}>{(e.error ?? e.summary)!.slice(0, 240)}</div>}
+              {e.payloadPreview && <code class="bsx-preview">{e.payloadPreview}</code>}
+              {e.handoffs?.length ? <div class="hint">Handed off to {e.handoffs.map((x) => `${x.targetBotTitle ?? "a bot"} (${x.status})`).join(", ")}.</div> : null}
+              <div class="bs-row">
+                <Button size="sm" icon="play" label={`Dry-run replay: ${e.source} ${stamp(e.at)}`} disabled={!!busy} onClick={() => void act(e, "dry", () => replayBotRun(c, conv.id, e.runId, true))}>{busy === `dry:${e.runId}` ? "Replaying…" : "Replay as dry run"}</Button>
+                <Button size="sm" kind="ghost" label={`Replay live: ${e.source} ${stamp(e.at)}`} disabled={!!busy || running} title={running ? "Wait for the current run to finish" : "The bot really acts, within its mode and scopes"} onClick={() => void act(e, "live", () => replayBotRun(c, conv.id, e.runId, false))}>Replay live</Button>
+                <Button size="sm" kind="ghost" icon="shield" label={`Load into Test Bench: ${e.source} ${stamp(e.at)}`} disabled={!!busy} onClick={() => void load(e)}>Load into Test Bench</Button>
+                <Button size="sm" kind="ghost" label={`Open ledger run: ${e.source} ${stamp(e.at)}`} onClick={() => openRun(c, e.runId)}>Open trace</Button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      ) : <div class="muted">{conv.title} has no ledger entries yet. Every automated run, replay and dry run is recorded here.</div>}
+      {note && <div class={note.ok ? "bs-ok" : "bs-error"} role={note.ok ? "status" : "alert"}>{note.text}</div>}
+    </section>
+  );
+}

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "preact/hooks";
 import { Button, Dialog, Field, Icon, IconButton, Select, TextArea } from "@mini/kit";
 import { builtinSpec, type QuickLink } from "../core/builtins";
 import { exportDoc, parseImport, type Imported } from "../core/doc";
+import { PRESETS } from "../core/presets";
 import { buildInput, fieldsOf, initialValues, type Raw } from "../core/schemaForm";
 import type { Instance } from "../core/types";
 import { modal, useStore } from "./ctx";
@@ -72,6 +73,30 @@ export function ResetDialog() {
     <Dialog title="Start over with the default dashboard?" sub="Your arrangement goes back to how it was at first. Widgets you built are removed from the dashboard." width={460} onClose={() => (modal.value = null)}
       footer={<><Button onClick={() => (modal.value = null)}>Keep my dashboard</Button><Button kind="primary" onClick={() => { store.resetToDefault(); modal.value = null; }}>Use the default</Button></>}>
       <p class="muted">Export it first if you may want it back.</p>
+    </Dialog>
+  );
+}
+
+/** Layout presets: switch the whole dashboard, or keep it and add the Today briefing and the Bot fleet. */
+export function PresetsDialog() {
+  const store = useStore();
+  const close = () => (modal.value = null);
+  return (
+    <Dialog title="Choose a layout" sub="Switching replaces your arrangement, and widgets you built are removed from the dashboard. Export it first if you may want it back." width={520} onClose={close}
+      footer={<Button onClick={close}>Close</Button>}>
+      <ul class="list presets" role="list">
+        {PRESETS.map((p) => (
+          <li class="li preset" key={p.id}>
+            <span class="li-ic"><Icon name={p.icon as never} size={16} /></span>
+            <span class="li-tx"><span class="li-t">{p.title}</span><span class="li-s">{p.description}</span></span>
+            <Button size="sm" label={`Use the ${p.title} layout`} onClick={() => { store.applyPreset(p.id); close(); }}>Use</Button>
+          </li>
+        ))}
+      </ul>
+      <div class="preset-add">
+        <p class="muted">Or keep your dashboard as it is and add the briefing cards to it.</p>
+        <Button kind="primary" icon="plus" onClick={() => { store.addCommandCenter(); close(); }}>Add Today and Bot fleet</Button>
+      </div>
     </Dialog>
   );
 }

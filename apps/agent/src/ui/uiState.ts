@@ -2,7 +2,7 @@
 // memory sheet, the open bot's responsibilities. Types and pure helpers only (the controller re-exports them).
 import type { FollowUp, Queued, SessionState } from "../core/loop";
 import type { MemoryContext, MemoryItem } from "../core/memory";
-import type { ActionInfo, BudgetQuestion, ContextAttachment, Conversation, ConversationSummary, Mode, ModelInfo, Run, RunSummary, SkillInfo, Thinking } from "../core/types";
+import type { ActionInfo, BudgetQuestion, ContextAttachment, ContextBreakdown, Conversation, ConversationSummary, DeadLetterEntry, InteractionMode, Mode, ModelInfo, PromptTemplate, QueuedMessage, Run, RunSummary, SkillInfo, Thinking } from "../core/types";
 import type { EffortLevel } from "@mini/kit";
 import type { BotRoutine, BotStatus } from "./bot";
 
@@ -121,6 +121,13 @@ export interface SearchHit {
   excerpt?: string;
 }
 
+/** Which chats the navigator lists. */
+export type ChatFilter = "all" | "bots" | "running" | "unread";
+/** The inspector's tabs: the open run, the plan, changed files, what is in the context, the open bot. */
+export type InspectorTab = "run" | "plan" | "files" | "context" | "bot";
+/** Bot Studio's tabs. */
+export type BotStudioTab = "overview" | "builder" | "triggers" | "playground" | "runs";
+
 export interface UiState {
   ready: boolean;
   convs: ConversationSummary[];
@@ -171,6 +178,29 @@ export interface UiState {
   botSuggestion?: BotSuggestion;
   /** Bots whose suggested schedule the person put off with "Not now" (this session). */
   suggestionDismissed?: string[];
+  // ---- v2: modes, navigation, the queue behind a run, templates, Bot Studio
+  /** What the next message does: act, plan first, or review (the open chat's, or the setting for a new chat). */
+  interactionMode: InteractionMode;
+  /** The model a run switches to when its own keeps failing (the setting; a bot may have its own). Empty: none. */
+  fallbackModel: string;
+  chatFilter: ChatFilter;
+  paletteOpen: boolean;
+  shortcutsOpen: boolean;
+  inspectorOpen: boolean;
+  inspectorTab: InspectorTab;
+  studioOpen: boolean;
+  /** The bot Bot Studio shows (absent: a new bot). */
+  studioBotId?: string;
+  studioTab: BotStudioTab;
+  /** The messages waiting behind each chat's run, by chat id (from the sessions' `queue` events). */
+  queuedMessages: Record<string, QueuedMessage[]>;
+  /** Prompt templates: the person's saved ones first, then the built-in ones. */
+  templates: PromptTemplate[];
+  /** Failed bot runs kept for a retry, as last loaded (one bot's, or all). */
+  deadLetters: DeadLetterEntry[];
+  /** The run Bot Studio's playground started last, and whether it is still going. */
+  playgroundRunId?: string;
+  playgroundRunning?: boolean;
 }
 
 export interface ContextMeter {
@@ -181,6 +211,8 @@ export interface ContextMeter {
   estimated: boolean;
   /** At or past the point where the next message compacts automatically. */
   near: boolean;
+  /** Where the tokens go, when the last run worked it out. */
+  breakdown?: ContextBreakdown;
 }
 
 

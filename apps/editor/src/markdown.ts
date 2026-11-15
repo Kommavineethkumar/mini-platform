@@ -1,0 +1,271 @@
+// Markdown preview: text → blocks → Preact vnodes. Nothing is ever injected as HTML: raw HTML in the source is shown as
+// text, and a link is only made for http, https and mailto addresses. Covers what READMEs and notes use: headings,
+// emphasis, code, links, lists (nested, task items), quotes, rules, fenced code and pipe tables.
+
+import { h, type ComponentChildren, type VNode } from "preact";
+
+/** `h` for a tag name chosen at run time, with whatever attributes it takes. */
+const el = h as unknown as (type: string, props: Record<string, unknown> | null, ...children: ComponentChildren[]) => VNode;
+
+export type Inline =
+  | string
+  | { t: "code"; text: string }
+  | { t: "strong" | "em" | "del"; children: Inline[] }
+  | { t: "link"; href: string; children: Inline[] };
+
+export interface ListItem { /** Set for a task item (`- [ ]`, `- [x]`). */ checked?: boolean; children: Block[] }
+export type Block =
+  | { t: "heading"; level: number; children: Inline[] }
+  | { t: "para"; children: Inline[] }
+  | { t: "code"; lang: string; text: string }
+  | { t: "quote"; children: Block[] }
+  | { t: "list"; ordered: boolean; start: number; items: ListItem[] }
+  | { t: "rule" }
+  | { t: "table"; head: Inline[][]; rows: Inline[][][] };
+
+/** The address when it is safe to make a link of, else null (`javascript:`, `data:`, relative paths and the rest stay text). */
+export function safeHref(href: string): string | null {
+  const s = href.trim();
+  return /^(https?:\/\/|mailto:)/i.test(s) ? s : null;
+}
+
+const ALNUM = /[A-Za-z0-9]/;
+const SPACE = /\s/;
+const LINK = /^\[((?:[^\[\]\\]|\\.)*)\]\(\s*<?([^\s<>()]*(?:\([^\s<>()]*\)[^\s<>()]*)*)>?(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)/;
+
+/** Where the emphasis opened at `i` with `marker` closes, or -1. */
+function closeOf(src: string, i: number, marker: string): number {
+  const c = marker[0]!, len = marker.length;
+  const after = src[i + len];
+  if (after === undefined || SPACE.test(after)) return -1;
+  if (c === "_" && i > 0 && ALNUM.test(src[i - 1]!)) return -1;
+  let k = src.indexOf(marker, i + len);
+  while (k >= 0) {
+    if (len === 1 && src[k + 1] === c) { k = src.indexOf(marker, k + 2); continue; } // a `**` inside `*…*`
+    if (len === 2 && src[k + 2] === c) k++; // `***` at the end: the last two close
+    const closes = k > i + len && !SPACE.test(src[k - 1]!) && !(c === "_" && src[k + len] !== undefined && ALNUM.test(src[k + len]!));
+    if (closes) return k;
+    k = src.indexOf(marker, k + 1);
+  }
+  return -1;
+}
+
+export function parseInline(src: string): Inline[] {
+  const out: Inline[] = [];
+  let buf = "", i = 0;
+  const flush = () => { if (buf) { out.push(buf); buf = ""; } };
+  const emit = (...nodes: Inline[]) => { flush(); out.push(...nodes); };
+  while (i < src.length) {
+    const c = src[i]!;
+    if (c === "\\" && i + 1 < src.length && /[\\`*_{}[\]()#+\-.!~|<>]/.test(src[i + 1]!)) { buf += src[i + 1]; i += 2; continue; }
+    if (c === "`") {
+      let n = 1;
+      while (src[i + n] === "`") n++;
+      const ticks = "`".repeat(n);
+      let k = src.indexOf(ticks, i + n);
+      while (k >= 0 && (src[k + n] === "`" || src[k - 1] === "`")) { while (src[k] === "`") k++; k = src.indexOf(ticks, k); }
+      if (k < 0) { buf += ticks; i += n; continue; }
+      let text = src.slice(i + n, k).replace(/\n/g, " ");
+      if (text.length > 2 && text.startsWith(" ") && text.endsWith(" ") && text.trim()) text = text.slice(1, -1);
+      emit({ t: "code", text });
+      i = k + n;
+      continue;
+    }
+    if (c === "*" || c === "_" || (c === "~" && src[i + 1] === "~")) {
+      const marker = src[i + 1] === c ? c + c : c;
+      const k = closeOf(src, i, marker);
+      if (k < 0) { buf += marker; i += marker.length; continue; }
+      emit({ t: c === "~" ? "del" : marker.length === 2 ? "strong" : "em", children: parseInline(src.slice(i + marker.length, k)) });
+      i = k + marker.length;
+      continue;
+    }
+    if (c === "[" || (c === "!" && src[i + 1] === "[")) {
+      const at = c === "!" ? i + 1 : i; // an image is shown as a link to it: the preview loads nothing from the network
+      const m = LINK.exec(src.slice(at, at + 2000));
+      if (m) {
+        const children = parseInline(m[1]!), href = safeHref(m[2]!);
+        if (href) emit({ t: "link", href, children }); else emit(...children);
+        i = at + m[0].length;
+        continue;
+      }
+    }
+    if (c === "<") {
+      const m = /^<(https?:\/\/[^\s<>]+)>/.exec(src.slice(i, i + 2000));
+      if (m) { emit({ t: "link", href: m[1]!, children: [m[1]!] }); i += m[0].length; continue; }
+    }
+    if (c === "h" && (i === 0 || /[\s(]/.test(src[i - 1]!)) && (src.startsWith("http://", i) || src.startsWith("https://", i))) {
+      const url = /^https?:\/\/[^\s<>]+/.exec(src.slice(i, i + 2000))![0].replace(/[.,;:!?)\]'"]+$/, "");
+      if (url.length > 8) { emit({ t: "link", href: url, children: [url] }); i += url.length; continue; }
+    }
+    buf += c;
+    i++;
+  }
+  flush();
+  return out;
+}
+
+const FENCE = /^ {0,3}(`{3,}|~{3,})\s*([^\s`]*)[^`]*$/;
+const HEADING = /^ {0,3}(#{1,6})(?:\s+(.*?))?(?:\s+#+)?\s*$/;
+const RULE = /^ {0,3}([-*_])(?:\s*\1){2,}\s*$/;
+const ITEM = /^( *)([-*+]|\d{1,9}[.)])( +)(.*)$/;
+const QUOTE = /^ {0,3}>\s?(.*)$/;
+const SETEXT = /^ {0,3}(=+|-{2,})\s*$/;
+const TABLE_SEP = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/;
+const MAX_DEPTH = 8;
+
+const blank = (l: string | undefined): boolean => l !== undefined && !l.trim();
+const indentOf = (l: string): number => l.length - l.trimStart().length;
+/** A line that ends the paragraph before it. An ordered list only does when it starts at 1, so "…in\n2019. Then" stays a paragraph. */
+function startsBlock(l: string): boolean {
+  if (FENCE.test(l) || HEADING.test(l) || RULE.test(l) || QUOTE.test(l)) return true;
+  const m = ITEM.exec(l);
+  return !!m && (!/\d/.test(m[2]!) || /^1[.)]$/.test(m[2]!));
+}
+
+function cells(line: string): string[] {
+  let s = line.trim();
+  if (s.startsWith("|")) s = s.slice(1);
+  if (s.endsWith("|") && !s.endsWith("\\|")) s = s.slice(0, -1);
+  const out: string[] = [];
+  let cur = "";
+  for (let i = 0; i < s.length; i++) {
+    if (s[i] === "\\" && s[i + 1] === "|") { cur += "|"; i++; }
+    else if (s[i] === "|") { out.push(cur.trim()); cur = ""; }
+    else cur += s[i];
+  }
+  out.push(cur.trim());
+  return out;
+}
+
+function blocks(lines: string[], depth: number): Block[] {
+  const out: Block[] = [];
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i]!;
+    if (!line.trim()) { i++; continue; }
+    let m: RegExpExecArray | null;
+
+    if ((m = FENCE.exec(line))) {
+      const close = new RegExp(`^ {0,3}${m[1]![0] === "`" ? "`" : "~"}{${m[1]!.length},}\\s*$`);
+      const body: string[] = [];
+      for (i++; i < lines.length && !close.test(lines[i]!); i++) body.push(lines[i]!);
+      i++; // the closing fence (or the end of the text: an unclosed fence runs to the end)
+      out.push({ t: "code", lang: m[2]!, text: body.join("\n") });
+      continue;
+    }
+    if ((m = HEADING.exec(line))) { out.push({ t: "heading", level: m[1]!.length, children: parseInline(m[2] ?? "") }); i++; continue; }
+    if (RULE.test(line)) { out.push({ t: "rule" }); i++; continue; }
+
+    if (depth < MAX_DEPTH && QUOTE.test(line)) {
+      const inner: string[] = [];
+      for (; i < lines.length && (m = QUOTE.exec(lines[i]!)); i++) inner.push(m[1]!);
+      out.push({ t: "quote", children: blocks(inner, depth + 1) });
+      continue;
+    }
+
+    if (depth < MAX_DEPTH && (m = ITEM.exec(line)) && m[1]!.length <= 3) {
+      const base = m[1]!.length, ordered = /\d/.test(m[2]!);
+      const list: Block & { t: "list" } = { t: "list", ordered, start: ordered ? parseInt(m[2]!, 10) : 1, items: [] };
+      for (;;) {
+        const content = base + m[2]!.length + (m[3]!.length > 4 ? 1 : m[3]!.length);
+        const body: string[] = [lines[i]!.slice(content)];
+        for (i++; i < lines.length; i++) {
+          const l = lines[i]!;
+          if (!l.trim()) {
+            let k = i;
+            while (blank(lines[k])) k++;
+            if (k < lines.length && indentOf(lines[k]!) >= content) { body.push(""); continue; }
+            break;
+          }
+          const ind = indentOf(l);
+          if (ind >= content) { body.push(l.slice(content)); continue; }
+          if (ITEM.test(l)) { if (ind > base) { body.push(l.slice(ind)); continue; } break; }
+          if (startsBlock(l)) break;
+          body.push(l.trim()); // a paragraph line that was not indented
+        }
+        const item: ListItem = { children: [] };
+        const task = /^\[([ xX])\]\s+(.*)$/.exec(body[0]!);
+        if (task) { item.checked = task[1] !== " "; body[0] = task[2]!; }
+        item.children = blocks(body, depth + 1);
+        list.items.push(item);
+        let k = i;
+        while (blank(lines[k])) k++;
+        const next = k < lines.length ? ITEM.exec(lines[k]!) : null;
+        if (!next || next[1]!.length > base + 1 || /\d/.test(next[2]!) !== ordered || RULE.test(lines[k]!)) break;
+        m = next;
+        i = k;
+      }
+      out.push(list);
+      continue;
+    }
+
+    if (line.includes("|") && lines[i + 1] !== undefined && lines[i + 1]!.includes("-") && TABLE_SEP.test(lines[i + 1]!) && cells(lines[i + 1]!).length === cells(line).length) {
+      const head = cells(line).map(parseInline);
+      const rows: Inline[][][] = [];
+      for (i += 2; i < lines.length && lines[i]!.trim() && lines[i]!.includes("|"); i++) {
+        const row = cells(lines[i]!).slice(0, head.length);
+        while (row.length < head.length) row.push("");
+        rows.push(row.map(parseInline));
+      }
+      out.push({ t: "table", head, rows });
+      continue;
+    }
+
+    const para: string[] = [line.trim()];
+    let heading = 0;
+    for (i++; i < lines.length && lines[i]!.trim(); i++) {
+      const l = lines[i]!;
+      if ((m = SETEXT.exec(l))) { heading = m[1]![0] === "=" ? 1 : 2; i++; break; }
+      if (startsBlock(l)) break;
+      para.push(l.trim());
+    }
+    const children = parseInline(para.join("\n"));
+    out.push(heading ? { t: "heading", level: heading, children } : { t: "para", children });
+  }
+  return out;
+}
+
+export function parseMarkdown(src: string): Block[] {
+  return blocks(src.replace(/\r\n?/g, "\n").split("\n"), 0);
+}
+
+export interface RenderOptions { /** Called instead of following the link (the app opens it outside the webview). */ onLink?: (href: string) => void }
+
+export function renderInline(nodes: Inline[], o: RenderOptions = {}): ComponentChildren[] {
+  return nodes.map((n) => {
+    if (typeof n === "string") return n;
+    if (n.t === "code") return el("code", null, n.text);
+    if (n.t === "link") {
+      const { href } = n, { onLink } = o;
+      return el("a", { href, target: "_blank", rel: "noopener noreferrer", onClick: onLink ? (e: Event) => { e.preventDefault(); onLink(href); } : undefined }, renderInline(n.children, o));
+    }
+    return el(n.t, null, renderInline(n.children, o));
+  });
+}
+
+function renderItem(item: ListItem, o: RenderOptions): VNode {
+  const body = item.children.map((b, i) => (i === 0 && b.t === "para" ? renderInline(b.children, o) : renderBlock(b, o)));
+  const box = item.checked === undefined ? null : el("input", { type: "checkbox", checked: item.checked, disabled: true, "aria-label": item.checked ? "Done" : "Not done" });
+  return el("li", item.checked === undefined ? null : { class: "task" }, box, body);
+}
+
+export function renderBlock(b: Block, o: RenderOptions = {}): VNode {
+  switch (b.t) {
+    case "heading": return el(`h${b.level}`, null, renderInline(b.children, o));
+    case "para": return el("p", null, renderInline(b.children, o));
+    case "code": return el("pre", b.lang ? { "data-lang": b.lang } : null, el("code", null, b.text));
+    case "quote": return el("blockquote", null, b.children.map((c) => renderBlock(c, o)));
+    case "rule": return el("hr", null);
+    case "list": return el(b.ordered ? "ol" : "ul", b.ordered && b.start !== 1 ? { start: b.start } : null, b.items.map((it) => renderItem(it, o)));
+    case "table": return el("table", null,
+      el("thead", null, el("tr", null, b.head.map((c) => el("th", { scope: "col" }, renderInline(c, o))))),
+      el("tbody", null, b.rows.map((r) => el("tr", null, r.map((c) => el("td", null, renderInline(c, o)))))));
+  }
+}
+
+/** The preview as vnodes, ready to place inside an element. */
+export function renderMarkdown(src: string, o: RenderOptions = {}): VNode[] {
+  return parseMarkdown(src).map((b) => renderBlock(b, o));
+}
+
+export const isMarkdownPath = (path: string): boolean => /\.(md|markdown|mdx)$/i.test(path);

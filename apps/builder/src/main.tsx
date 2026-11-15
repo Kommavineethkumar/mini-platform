@@ -35,6 +35,13 @@ async function boot() {
     fsState: inside ? probe() : Promise.resolve<FsState>("standalone"),
     theme: () => themeNow,
     onTheme: (f) => listeners.push(f),
+    // Read-only and dry: the agent only answers with a plan. It rejects when Agent is not installed, and Builder drafts by itself.
+    ask: inside
+      ? (prompt) => Promise.race([
+          mini.call("agent.ask.v1", { prompt, mode: "read", dryRun: true, maxSteps: 1 }).then((r) => String((r as { text?: string } | null)?.text ?? "")),
+          new Promise<string>((_, no) => setTimeout(() => no(new Error("The agent took too long.")), 45000)),
+        ])
+      : null,
     setTitle: (t, s) => { if (inside) mini.ui.setTitle(t, s); else document.title = s ? `${t} · ${s}` : t; },
   };
   render(h(App, { initial: draft, host }), root);

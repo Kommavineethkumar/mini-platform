@@ -4,7 +4,7 @@
   "name": "Builder",
   "version": "1.0.0",
   "publisher": { "id": "mini", "name": "Mini" },
-  "description": "A studio for making a Mini app. Start from a working blueprint, tick what it may use and read exactly what a person will be asked, edit the code beside a live preview, and export a folder that builds.",
+  "description": "A studio for making a Mini app. Start from a working blueprint, tick what it may use and read exactly what a person will be asked, describe what you want and review the draft, edit the code beside a live preview with a widget tile, and export a folder that builds.",
   "icon": "icon.svg",
   "category": "developer",
   "entry": { "ui": "ui/index.html" },
@@ -13,7 +13,8 @@
   ],
   "capabilities": [
     { "id": "storage.kv", "reason": "Keep your drafts and the blueprint you were working on." },
-    { "id": "host.fs", "roots": ["${workspace}"], "mode": "rw", "reason": "Write the app folder you export into your workspace folder. Without it, Builder offers a download instead." }
+    { "id": "host.fs", "roots": ["${workspace}"], "mode": "rw", "reason": "Write the app folder you export into your workspace folder. Without it, Builder offers a download instead." },
+    { "id": "actions.invoke", "reason": "Ask Mini's agent to draft an app from your description, when Agent is installed. Without it, Builder drafts from its own templates." }
   ],
   "roles": ["desktop", "server"],
   "minHost": "0.1.0"

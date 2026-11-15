@@ -5,8 +5,8 @@ import { toggleSurface } from "../src/core/edit";
 import { crc32, unzipStored, zipFiles } from "../src/core/zip";
 
 describe("template generation", () => {
-  it("has four blueprints, each with the code a runnable app needs", () => {
-    expect(BLUEPRINTS.map((b) => b.id)).toEqual(["focus", "quick", "watch", "triage"]);
+  it("has six blueprints, each with the code a runnable app needs", () => {
+    expect(BLUEPRINTS.map((b) => b.id)).toEqual(["focus", "quick", "watch", "triage", "live", "botpack"]);
     for (const b of BLUEPRINTS) {
       const d = draftOf(b.id);
       expect(d.surfaces.length, b.id).toBeGreaterThan(0);

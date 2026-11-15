@@ -31,6 +31,12 @@ export interface ScheduleForm {
   at?: string;
   days?: number[];
   cron?: string;
+  /**
+   * IANA zone ("America/Los_Angeles") the wall-clock `at` and the weekdays are read in, so a daily 09:00 stays 09:00 across
+   * daylight saving. Applies to daily / weekdays / days. Absent or not a real zone: the routine's fixed `tzOffsetMinutes`
+   * decides, exactly as before. When both are there, `timeZone` wins.
+   */
+  timeZone?: string;
 }
 
 export interface Recipe {
@@ -56,6 +62,18 @@ export interface Recipe {
 }
 
 export type RoutineKind = "recipe" | "heartbeat";
+
+/**
+ * A Bot to trigger through `agent.bot.trigger.v1`. As a recipe step this is the step's `input` (the step's action is that
+ * action); on a routine it is `botTrigger`. `botId` is what is used; `botTitle` is only shown (never resolved by title).
+ */
+export interface BotRef {
+  botId: string;
+  botTitle?: string;
+  event: string;
+  /** Sent as the event payload; strings inside may use `{{input}}` templates. Absent: no payload. */
+  payload?: Record<string, unknown>;
+}
 
 /** A heartbeat routine continues a chat on a schedule: each run sends `prompt` into the chat as the next message. */
 export interface Heartbeat {
@@ -85,6 +103,14 @@ export interface Routine {
   triggerOnEvent?: string;
   cooldownSec?: number;
   tzOffsetMinutes: number;
+  /** Also trigger this Bot after each run (event `recipes.routine.fired` unless set). */
+  botTrigger?: BotRef;
+  /** Hold a scheduled run while a Focus session is on and try again after it ends. Off by default; "Run now" ignores it. */
+  respectFocus?: boolean;
+  /** The next scheduled instant the host was given (unix ms): the slot a firing belongs to when it can't be worked out from the schedule. */
+  nextSlot?: number;
+  /** Failed scheduled runs in a row, kept here only for routines whose host entry is re-registered each time (time zones). */
+  failures?: number;
   notify: "toast" | "island" | "none";
   /** Actions it may run without asking (a subset of the recipe's). Empty: all of the recipe's. */
   allow: string[];
@@ -99,6 +125,8 @@ export interface StepResult {
   status: "ok" | "error" | "skipped" | "denied";
   output?: unknown;
   error?: string;
+  /** What happened, when `status` alone does not say (a Bot trigger that was deduplicated or skipped is still "ok"). */
+  note?: string;
   ms: number;
 }
 
@@ -116,15 +144,25 @@ export interface RunRecord {
   prompt?: string;
   text?: string;
   error?: string;
+  /** Why a scheduled run did not happen on purpose (`DEFERRED_NOTE`). */
+  note?: string;
+  /** When a deferred run will be tried again (unix ms). */
+  retryAt?: number;
 }
 
 export const APP_ID = "dev.mini.recipes";
 export const AGENT_APP = "dev.mini.agent";
 export const FIRE_ACTION = "recipes.routine.fire.v1";
+export const BOT_TRIGGER = "agent.bot.trigger.v1";
+export const BOTS_LIST = "agent.bots.list.v1";
+export const STEP_EVENT = "recipes.step";
+export const ROUTINE_EVENT = "recipes.routine.fired";
+/** The note on a scheduled run that was held back because a Focus session was on. */
+export const DEFERRED_NOTE = "Deferred during Focus";
 export const MAX_HISTORY = 20;
 /** A routine that fails this many times in a row is switched off (the host counts, see schedule.rs `pauseAfterFailures`). */
 export const PAUSE_AFTER_FAILURES = 5;
-export const KEY = { recipe: "recipe:", routine: "routine:", history: "history:", hidden: "hidden", recent: "recent", device: "device" } as const;
+export const KEY = { recipe: "recipe:", routine: "routine:", history: "history:", hidden: "hidden", recent: "recent", device: "device", deferral: "deferral:", manual: "manual:" } as const;
 
 export const CATEGORIES: { value: Category | "all" | "mine"; label: string }[] = [
   { value: "all", label: "All" },
@@ -280,6 +318,26 @@ export function revokeAction(patterns: string[], action: string, choices: string
   return [...new Set([...kept, ...choices.filter((id) => id !== action && allowed(patterns, id))])];
 }
 
+/**
+ * A clean Bot reference from a step's input or a routine's `botTrigger`, or a plain-words problem. The Bot is named by
+ * `botId` only; the title is kept for display. The event defaults to `fallbackEvent`.
+ */
+export function cleanBotRef(raw: unknown, fallbackEvent: string): BotRef | string {
+  if (!isRecord(raw)) return "pick a Bot to trigger.";
+  const botId = typeof raw.botId === "string" ? raw.botId.trim() : "";
+  if (!botId) return "pick a Bot to trigger.";
+  if (botId.length > 200) return "the Bot id is too long.";
+  const event = typeof raw.event === "string" && raw.event.trim() ? raw.event.trim() : fallbackEvent;
+  if (event.length > 120) return "the event name is longer than 120 characters.";
+  const ref: BotRef = { botId, event };
+  if (typeof raw.botTitle === "string" && raw.botTitle.trim()) ref.botTitle = raw.botTitle.trim().slice(0, 80);
+  if (raw.payload !== undefined && raw.payload !== null) {
+    if (!isRecord(raw.payload)) return "the payload must be an object.";
+    if (Object.keys(raw.payload).length) ref.payload = raw.payload;
+  }
+  return ref;
+}
+
 /** Throws a plain-words error, or returns a clean copy. */
 export function validateRecipe(raw: unknown): Recipe {
   if (!isRecord(raw)) throw new Error("A recipe must be an object.");
@@ -327,6 +385,12 @@ export function validateRecipe(raw: unknown): Recipe {
     if (!/^[a-z0-9-]+(\.[a-z0-9-]+)*\.v\d+$/.test(s.action)) throw new Error(`"${s.action}" is not an action id.`);
     if (!allowed(actions, s.action)) throw new Error(`Step ${s.action} is not in the recipe's list of actions.`);
     if (s.input !== undefined && !isRecord(s.input)) throw new Error(`The input of ${s.action} must be an object.`);
+    if (s.action === BOT_TRIGGER) {
+      const ref = cleanBotRef(s.input, STEP_EVENT);
+      if (typeof ref === "string") throw new Error(`Step ${steps.length + 1}: ${ref}`);
+      steps.push({ action: s.action, input: { ...ref }, ...(typeof s.label === "string" && s.label ? { label: s.label.slice(0, 60) } : {}) });
+      continue;
+    }
     steps.push({ action: s.action, ...(s.input ? { input: s.input as Record<string, unknown> } : {}), ...(typeof s.label === "string" && s.label ? { label: s.label.slice(0, 60) } : {}) });
   }
   if (steps.length > 10) throw new Error("A recipe can have at most 10 steps.");
@@ -566,6 +630,134 @@ export function validateSchedule(f: ScheduleForm): string | null {
   return null;
 }
 
+// ---------------------------------------------------------------- IANA time zones (Intl only, no dependencies)
+
+const zoneFormats = new Map<string, Intl.DateTimeFormat | null>();
+function zoneFormat(zone: string): Intl.DateTimeFormat | null {
+  if (zoneFormats.has(zone)) return zoneFormats.get(zone)!;
+  let f: Intl.DateTimeFormat | null = null;
+  try {
+    f = new Intl.DateTimeFormat("en-US", { timeZone: zone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric" });
+  } catch {
+    f = null; // not a zone name this runtime knows
+  }
+  zoneFormats.set(zone, f);
+  return f;
+}
+
+/** Is this a zone name the runtime knows ("Asia/Kolkata")? Anything else (undefined, "", "Mars/Base") is not. */
+export function validZone(zone: unknown): zone is string {
+  return typeof zone === "string" && zone.length > 0 && zone.length <= 64 && zoneFormat(zone) !== null;
+}
+
+/** The device's IANA zone from `Intl`, or undefined if it cannot tell. */
+export function deviceZone(): string | undefined {
+  try {
+    const z = new Intl.DateTimeFormat().resolvedOptions().timeZone;
+    return validZone(z) ? z : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Calendar fields of `ms` as the wall clock in `zone` shows them. */
+export function zonedParts(ms: number, zone: string) {
+  const f = zoneFormat(zone);
+  if (!f) return { ...localParts(ms, 0), s: 0 };
+  const v: Record<string, number> = {};
+  for (const part of f.formatToParts(new Date(ms))) if (part.type !== "literal") v[part.type] = Number(part.value);
+  const h = (v.hour ?? 0) % 24;
+  return { y: v.year!, m: v.month!, d: v.day!, h, min: v.minute!, s: v.second ?? 0, wd: new Date(Date.UTC(v.year!, v.month! - 1, v.day!)).getUTCDay() };
+}
+
+/** Minutes east of UTC that `zone` is at, at the instant `ms` (India +330, Los Angeles -420 in summer, -480 in winter). */
+export function zoneOffsetAt(zone: string, ms: number): number {
+  const p = zonedParts(ms, zone);
+  return Math.round((Date.UTC(p.y, p.m - 1, p.d, p.h, p.min, p.s) - Math.floor(ms / 1000) * 1000) / 60_000);
+}
+
+/**
+ * The instant a wall-clock time happens in `zone`. A time that happens twice (clocks went back) is the first one, so a
+ * routine fires once. A time that never happens (clocks went forward) is the first valid instant after the gap.
+ */
+export function wallToInstant(zone: string, y: number, m: number, d: number, h: number, min: number): number {
+  const wall = Date.UTC(y, m - 1, d, h, min);
+  const offs = [...new Set([zoneOffsetAt(zone, wall - 86_400_000), zoneOffsetAt(zone, wall + 86_400_000)])];
+  const hits = offs.map((o) => wall - o * 60_000).filter((t) => {
+    const p = zonedParts(t, zone);
+    return p.y === y && p.m === m && p.d === d && p.h === h && p.min === min;
+  });
+  if (hits.length) return Math.min(...hits);
+  // In the gap: find the minute the offset changes.
+  let lo = wall - 2 * 86_400_000;
+  let hi = wall + 2 * 86_400_000;
+  const base = zoneOffsetAt(zone, lo);
+  while (hi - lo > 60_000) {
+    const mid = Math.floor((lo + hi) / 2 / 60_000) * 60_000;
+    if (mid <= lo) break;
+    if (zoneOffsetAt(zone, mid) === base) lo = mid;
+    else hi = mid;
+  }
+  return hi;
+}
+
+/** The zone a schedule really uses, or undefined (none given, or not a real zone: the fixed offset decides). */
+export const effectiveZone = (f: Pick<ScheduleForm, "timeZone">): string | undefined => (validZone(f.timeZone) ? f.timeZone : undefined);
+/** Does this schedule read its wall-clock time in a real IANA zone (so the host needs a date-exact registration)? */
+export const isZoned = (f: ScheduleForm) => zonedKind(f);
+const zonedKind = (f: ScheduleForm) => !!effectiveZone(f) && (f.kind === "daily" || f.kind === "weekdays" || f.kind === "days");
+
+const civilOf = (ms: number, zone: string | undefined, tz: number) => {
+  const p = zone ? zonedParts(ms, zone) : localParts(ms, tz);
+  return { y: p.y, m: p.m, d: p.d };
+};
+function civilAdd(c: { y: number; m: number; d: number }, n: number) {
+  const t = new Date(Date.UTC(c.y, c.m - 1, c.d + n));
+  return { y: t.getUTCFullYear(), m: t.getUTCMonth() + 1, d: t.getUTCDate(), wd: t.getUTCDay() };
+}
+function slotInstant(f: ScheduleForm, zone: string | undefined, tz: number, c: { y: number; m: number; d: number }): number {
+  const [h, min] = f.at!.split(":").map(Number) as [number, number];
+  return zone ? wallToInstant(zone, c.y, c.m, c.d, h, min) : Date.UTC(c.y, c.m - 1, c.d, h, min) - tz * 60_000;
+}
+
+/** The latest scheduled instant at or before `at` for a daily / weekdays / days schedule, or undefined (intervals and cron have no calendar to read). */
+export function prevRun(f: ScheduleForm, tz: number, at: number): number | undefined {
+  if (validateSchedule(f) || !(f.kind === "daily" || f.kind === "weekdays" || f.kind === "days")) return undefined;
+  const zone = effectiveZone(f);
+  const today = civilOf(at, zone, tz);
+  const days = scheduleDays(f);
+  for (let i = 1; i >= -9; i--) {
+    const c = civilAdd(today, i);
+    if (days.length && !days.includes(c.wd)) continue;
+    const t = slotInstant(f, zone, tz, c);
+    if (t <= at) return t;
+  }
+  return undefined;
+}
+
+/**
+ * What to register with the host for a form. The host only knows a fixed UTC offset, so for a schedule with a real
+ * `timeZone` the next firing is worked out here and given to the host as a one-off date (`m h d mo *`) at the zone's
+ * offset on that day; the worker registers the next one after each firing. Everything else is the plain form.
+ */
+export function hostSchedule(f: ScheduleForm, tzOffsetMinutes: number, from: number): { args: Record<string, unknown>; tzOffsetMinutes: number; zoned: boolean } {
+  if (zonedKind(f) && !validateSchedule(f)) {
+    const t = nextRuns(f, tzOffsetMinutes, from, 1)[0];
+    if (t !== undefined) {
+      const off = zoneOffsetAt(effectiveZone(f)!, t);
+      const p = localParts(t, off);
+      return { args: { cron: `${p.min} ${p.h} ${p.d} ${p.m} *` }, tzOffsetMinutes: off, zoned: true };
+    }
+  }
+  return { args: scheduleArgs(f), tzOffsetMinutes, zoned: false };
+}
+
+/** The offset to use for dates in templates: the zone's at `ms` if the schedule has one, else the fixed offset. */
+export function offsetFor(f: ScheduleForm, tzOffsetMinutes: number, ms: number): number {
+  const z = effectiveZone(f);
+  return z ? zoneOffsetAt(z, ms) : tzOffsetMinutes;
+}
+
 /** The host's `schedule/set` arguments for a form. */
 export function scheduleArgs(f: ScheduleForm): Record<string, unknown> {
   switch (f.kind) {
@@ -596,6 +788,18 @@ export function describeSchedule(f: ScheduleForm): string {
 export function nextRuns(f: ScheduleForm, tz: number, from: number, n = 3): number[] {
   if (validateSchedule(f) || f.kind === "cron") return [];
   const out: number[] = [];
+  if (zonedKind(f)) {
+    const zone = effectiveZone(f)!;
+    const today = civilOf(from, zone, tz);
+    const days = scheduleDays(f);
+    for (let i = 0; out.length < n && i < 400; i++) {
+      const c = civilAdd(today, i);
+      if (days.length && !days.includes(c.wd)) continue;
+      const t = slotInstant(f, zone, tz, c);
+      if (t > from && out[out.length - 1] !== t) out.push(t);
+    }
+    return out;
+  }
   if (f.kind === "minutes" || f.kind === "hours") {
     const step = Number(f.every) * (f.kind === "hours" ? 60 : 1) * 60_000;
     let t = Math.floor(from / 60_000) * 60_000;
@@ -614,12 +818,14 @@ export function nextRuns(f: ScheduleForm, tz: number, from: number, n = 3): numb
   return out;
 }
 
-export function formatWhen(ms: number, tz: number, now: number): string {
-  const p = localParts(ms, tz);
-  const today = localParts(now, tz);
+export function formatWhen(ms: number, tz: number, now: number, zone?: string): string {
+  const z = validZone(zone) ? zone : undefined;
+  const at = (x: number) => (z ? zonedParts(x, z) : localParts(x, tz));
+  const p = at(ms);
+  const today = at(now);
   const hm = `${pad(p.h)}:${pad(p.min)}`;
   if (p.y === today.y && p.m === today.m && p.d === today.d) return `Today ${hm}`;
-  const tm = localParts(now + 86_400_000, tz);
+  const tm = at(now + 86_400_000);
   if (p.y === tm.y && p.m === tm.m && p.d === tm.d) return `Tomorrow ${hm}`;
   return `${DAY_SHORT[p.wd]} ${hm}`;
 }
@@ -683,8 +889,8 @@ export function nextRoutinesWidget(routines: (Routine & { history?: RunRecord[] 
       const failed = last && (last.status === "error" || last.status === "partial");
       return {
         id: r.id, title: r.label || titleOf(r.recipeId) || r.recipeId,
-        subtitle: [describeSchedule(r.schedule), failed ? "last run failed" : ""].filter(Boolean).join(" · "),
-        ...(next !== undefined ? { badge: formatWhen(next, r.tzOffsetMinutes, now), time: next } : { badge: "Custom" }),
+        subtitle: [describeSchedule(r.schedule), failed ? "last run failed" : last?.note ? last.note.toLowerCase() : ""].filter(Boolean).join(" · "),
+        ...(next !== undefined ? { badge: formatWhen(next, r.tzOffsetMinutes, now, r.schedule.timeZone), time: next } : { badge: "Custom" }),
         ...(failed ? { tint: "danger" as const } : {}),
         icon: "clock", open: open({ routineId: r.id }),
       };
@@ -712,6 +918,12 @@ export interface RoutineCreateInput {
   enabled?: boolean;
   triggerOnEvent?: string;
   cooldownSec?: number;
+  /** IANA zone for daily / weekday schedules (wins over `tzOffsetMinutes`). */
+  timeZone?: string;
+  /** Hold scheduled runs while a Focus session is on. */
+  respectFocus?: boolean;
+  /** Also trigger a Bot after each run. */
+  botTrigger?: BotRef;
 }
 
 export type RecipesActions = {
@@ -720,10 +932,10 @@ export type RecipesActions = {
   "recipes.delete.v1": { input: { id: string }; output: { deleted: boolean; reset?: boolean } };
   "recipes.run.v1": { input: RunInput; output: RunOutput };
   "recipes.trigger.event.v1": { input: { event: string; payload?: Record<string, unknown>; conversationId?: string }; output: { records: RunRecord[] } };
-  "recipes.routine.fire.v1": { input: { routineId: string; manual?: boolean }; output: RunRecord };
+  "recipes.routine.fire.v1": { input: { routineId: string; manual?: boolean; deferred?: boolean }; output: RunRecord };
   "recipes.routines.list.v1": { input: Record<string, never>; output: { routines: (Routine & { history: RunRecord[] })[] } };
   "recipes.routine.list.v1": { input: Record<string, never>; output: { routines: (Routine & { history: RunRecord[] })[] } };
-  "recipes.routine.create.v1": { input: RoutineCreateInput; output: { routine: Routine; schedule?: unknown; timeZone: { offsetMinutes: number; source: TzSource }; note?: string } };
+  "recipes.routine.create.v1": { input: RoutineCreateInput; output: { routine: Routine; schedule?: unknown; timeZone: { offsetMinutes: number; source: TzSource; zone?: string }; note?: string } };
   "recipes.routine.pause.v1": { input: { id: string }; output: { routine: Routine } };
   "recipes.routine.resume.v1": { input: { id: string }; output: { routine: Routine } };
   "recipes.routine.run.v1": { input: { id: string; wait?: boolean }; output: { started: boolean; skipped?: boolean; reason?: string; record?: RunRecord } };
@@ -808,4 +1020,66 @@ export function isHeartbeat(r: Pick<Routine, "kind">): boolean {
 /** Did this run fail in a way that should count toward switching the routine off? (Skipped steps and busy chats do not.) */
 export function runFailed(rec: Pick<RunRecord, "status" | "steps" | "error">): boolean {
   return rec.status === "error" || !!rec.error || rec.steps.some((s) => s.status === "error" || s.status === "denied");
+}
+
+// ---------------------------------------------------------------- Bots (agent.bots.list.v1, agent.bot.trigger.v1)
+
+export interface BotInfo { id: string; title: string; role: string; mode: string; enabled: boolean; paused: boolean; circuitState: string }
+
+/** Why a Bot cannot be triggered right now, or null. */
+export function botUnavailable(b: Pick<BotInfo, "enabled" | "paused" | "circuitState">): string | null {
+  if (!b.enabled) return "Disabled";
+  if (b.paused) return "Paused";
+  if (/open|trip/i.test(b.circuitState)) return "Circuit open";
+  return null;
+}
+
+/** `agent.bots.list.v1` output → clean rows (bad rows dropped). */
+export function botsFromList(raw: unknown): BotInfo[] {
+  const rows = isRecord(raw) && Array.isArray(raw.bots) ? raw.bots : [];
+  const out: BotInfo[] = [];
+  for (const r of rows) {
+    if (!isRecord(r) || typeof r.id !== "string" || !r.id) continue;
+    out.push({ id: r.id, title: typeof r.title === "string" && r.title ? r.title : r.id, role: typeof r.role === "string" ? r.role : "", mode: typeof r.mode === "string" ? r.mode : "ask", enabled: r.enabled !== false, paused: r.paused === true, circuitState: typeof r.circuitState === "string" ? r.circuitState : "closed" });
+  }
+  return out;
+}
+
+/** The fallback for an Agent without `agent.bots.list.v1`: the chats that are Bots, with sensible defaults. */
+export function botsFromConversations(raw: unknown): BotInfo[] {
+  const rows = isRecord(raw) && Array.isArray(raw.conversations) ? raw.conversations : [];
+  return botsFromList({ bots: rows.filter((c) => isRecord(c) && c.bot === true).map((c) => ({ ...(c as Record<string, unknown>), role: (c as Record<string, unknown>).role ?? "", mode: (c as Record<string, unknown>).mode ?? "ask" })) });
+}
+
+/** What `agent.bot.trigger.v1` answered, in a fixed shape. */
+export function botResult(raw: unknown): { triggered: boolean; deduplicated?: boolean; runId?: string; skippedReason?: string } {
+  const r = isRecord(raw) ? raw : {};
+  const triggered = r.triggered === true || r.fired === true;
+  const deduplicated = r.deduplicated === true || r.duplicate === true;
+  const skippedReason = typeof r.skippedReason === "string" && r.skippedReason ? r.skippedReason : !triggered && typeof r.reason === "string" && r.reason ? r.reason : undefined;
+  return {
+    triggered,
+    ...(deduplicated ? { deduplicated: true } : {}),
+    ...(typeof r.runId === "string" && r.runId ? { runId: r.runId } : {}),
+    ...(skippedReason ? { skippedReason } : {}),
+  };
+}
+
+/** One honest line for a Bot trigger result: triggered (with its run), deduplicated, or skipped (with why). */
+export function describeBotResult(title: string | undefined, res: ReturnType<typeof botResult>): string {
+  const who = title ? `Bot “${title}”` : "Bot";
+  if (res.deduplicated) return `${who}: already triggered for this run (deduplicated)`;
+  if (res.triggered) return `${who}: triggered${res.runId ? ` (run ${res.runId})` : ""}`;
+  return `${who}: skipped${res.skippedReason ? ` (${res.skippedReason})` : ""}`;
+}
+
+/**
+ * The `dedupeKey` for a Bot trigger. One logical firing always gets the same key and the next one a different key:
+ *   scheduled step:      routine:<routineId>:<slot>:step:<index>     (slot = the scheduled instant, unix ms; not "now")
+ *   scheduled routine:   routine:<routineId>:<slot>
+ *   manual / any other:  run:<runId>:step:<index>  and  run:<runId>
+ */
+export function dedupeKey(o: { routineId?: string; slot?: number; runId: string; step?: number }): string {
+  const base = o.routineId && o.slot !== undefined ? `routine:${o.routineId}:${o.slot}` : `run:${o.runId}`;
+  return o.step === undefined ? base : `${base}:step:${o.step}`;
 }

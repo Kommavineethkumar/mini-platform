@@ -46,4 +46,15 @@ body { overflow: hidden; }
 .term .findbar .fbtn { height: 24px; min-width: 26px; padding: 0 6px; border-radius: 6px; border: 0; background: transparent; color: var(--muted); font: 600 11.5px var(--mono); }
 .term .findbar .fbtn:hover { background: var(--hover); }
 .term .findbar .fbtn[aria-pressed="true"] { background: var(--sel); color: var(--ink); }
+/* Command history */
+.term .histpick { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 4; width: min(520px, calc(100% - 16px)); max-height: calc(100% - 16px); box-sizing: border-box; display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 12px; background: var(--sheet); border: 1px solid var(--hair); box-shadow: var(--pop-shadow); }
+.term .histpick .histq { width: 100%; height: 28px; font-size: 12.5px; flex: none; }
+.term .histpick .histn { font-size: 11.5px; color: var(--muted); padding: 0 4px; flex: none; }
+.term .histpick .histlist { overflow: auto; min-height: 0; }
+.term .histpick .hrow { display: flex; align-items: center; gap: 8px; padding: 3px 4px 3px 8px; border-radius: 8px; cursor: default; }
+.term .histpick .hrow[aria-selected="true"] { background: var(--sel); }
+.term .histpick .hrow[aria-disabled="true"] { color: var(--muted); }
+.term .histpick .hrow .cmd { flex: 1; min-width: 0; font: 12px/1.5 var(--mono); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: transparent; padding: 0; }
+.term .histpick .hrow .cmd b { font-weight: 700; color: var(--agent-ink); }
+.term .histpick .histfoot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 11.5px; color: var(--muted); padding: 2px 4px 0; border-top: 1px solid var(--hair); flex: none; }
 .pastepre { margin: 0; max-height: 240px; overflow: auto; padding: 10px 12px; border-radius: 8px; background: var(--term-bg); color: var(--term-ink); font: 12px/1.45 var(--mono); white-space: pre-wrap; word-break: break-all; }

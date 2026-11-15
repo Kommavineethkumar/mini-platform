@@ -1,0 +1,727 @@
+// @vitest-environment happy-dom
+// The v2 workspace in a real DOM: Act / Plan / Review in the composer, the full `/` menu and `@` mentions, the queue tray,
+// plan and review card actions, the command palette and its shortcuts, the inspector's tabs, and the navigator's
+// filters, branch bar and fork indicator.
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Conversation, ConvItem, ModelMessage, Run } from "../src/core/types";
+import { Chat, matchesFilter } from "../src/ui/Chat";
+import { SHORTCUTS, filterCommands, installShortcuts, keyLabel, paletteCommands, shortcutFor } from "../src/ui/CommandPalette";
+import { Controller } from "../src/ui/controller";
+import { Inspector } from "../src/ui/Inspector";
+import { Panel } from "../src/ui/Panel";
+import { Queue, chatMarkdown, mentionItems } from "../src/ui/parts";
+import { Tasks } from "../src/ui/Tasks";
+
+function stub() {
+  const data = new Map<string, unknown>();
+  const listeners = new Map<string, Set<(v: any) => void>>();
+  const views: any[] = [];
+  const mini = {
+    context: { workspace: "test" }, settings: {},
+    on(ev: string, cb: (v: any) => void) {
+      if (!listeners.has(ev)) listeners.set(ev, new Set());
+      listeners.get(ev)!.add(cb);
+      return () => listeners.get(ev)!.delete(cb);
+    },
+    kv: { get: async (k: string) => data.get(k), set: async (k: string, v: unknown) => void data.set(k, structuredClone(v)), delete: async (k: string) => void data.delete(k) },
+    model: { models: async () => [{ id: "fake", provider: "test", default: true }, { id: "deep", name: "Deep", provider: "test" }] },
+    cap: async (cap: string, op: string, arg: any) => {
+      if (cap === "storage.kv" && op === "compareExchange") {
+        const expected = arg.expected.present ? arg.expected.value : undefined;
+        if (JSON.stringify(data.get(arg.key)) !== JSON.stringify(expected)) return { swapped: false };
+        if (arg.replacement.present) data.set(arg.key, structuredClone(arg.replacement.value)); else data.delete(arg.key);
+        return { swapped: true };
+      }
+      return { actions: [] };
+    },
+    capStream: async function* () { yield { type: "text", text: "On it." }; yield { type: "done", stopReason: "end_turn", usage: { inputTokens: 1, outputTokens: 1 } }; },
+    actions: { list: async () => [] },
+    activity: { list: async () => [] },
+    ui: { setTitle() {}, island() {}, toast() {}, openView(v: unknown) { views.push(v); } },
+    invoke: async () => ({ status: "ok", output: {} }),
+  };
+  return { mini, data, views };
+}
+
+const init = { settings: {}, token: "fake", hostUrl: "http://invalid", app: { id: "dev.mini.agent", version: "1" }, view: { id: "main", instance: "i", slot: "pane" }, context: { workspace: "test" }, theme: "light" } as never;
+
+let root: HTMLElement;
+const controllers: Controller[] = [];
+const cleanups: (() => void)[] = [];
+beforeEach(() => { root = document.createElement("div"); document.body.append(root); });
+afterEach(async () => {
+  await act(() => render(null, root));
+  root.remove();
+  cleanups.splice(0).forEach((f) => f());
+  controllers.splice(0).forEach((c) => c.dispose());
+  vi.restoreAllMocks();
+});
+
+async function setup() {
+  const s = stub();
+  const c = new Controller(s.mini as never, init);
+  controllers.push(c);
+  await c.load();
+  return { c, ...s };
+}
+const show = async (c: Controller) => { await act(() => render(<Chat c={c} />, root)); };
+const settle = async (ms = 10) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
+const type = async (el: HTMLInputElement | HTMLTextAreaElement, v: string) => { await act(() => { el.value = v; el.setSelectionRange?.(v.length, v.length); el.dispatchEvent(new Event("input", { bubbles: true })); }); };
+const key = async (el: Element | Document, k: string, o: KeyboardEventInit = {}) => { await act(async () => { el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...o })); await Promise.resolve(); }); };
+const click = async (el: Element | null | undefined) => { expect(el).toBeTruthy(); await act(async () => { (el as HTMLElement).click(); await Promise.resolve(); }); };
+const btn = (text: string, within: ParentNode = document) => [...within.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
+const byLabel = <T extends Element = HTMLElement>(label: string, within: ParentNode = document) => within.querySelector<T>(`[aria-label="${label}"]`);
+const input = () => root.querySelector<HTMLTextAreaElement>("#ag-input")!;
+const options = (label: string) => [...root.querySelectorAll(`[role="listbox"][aria-label="${label}"] [role="option"]`)].map((o) => o.querySelector(".l")!.textContent!.trim());
+
+const user = (id: string, text: string): ConvItem => ({ kind: "user", id, text, at: 1 });
+const runItem = (id: string, runId: string): ConvItem => ({ kind: "run", id, runId, at: 1 });
+const run = (id: string, o: Partial<Run> = {}): Run => ({
+  id, conversationId: "conv_1", title: "Tidy my notes", prompt: "Tidy my notes and tag them", status: "done", startedAt: 1, endedAt: 2, mode: "ask", research: false, maxSteps: 25,
+  steps: [], segments: [{ type: "text", text: `Reply of ${id}.` }], tokens: { inputTokens: 1, outputTokens: 1 }, grantsUsed: [], sources: [], origin: "ui", ...o,
+});
+const history: ModelMessage[] = [{ role: "user", content: "Tidy my notes" }, { role: "assistant", content: [{ type: "text", text: "Done." }] }];
+const chat = (o: Partial<Conversation> = {}): Conversation => ({ id: "conv_1", title: "Notes", createdAt: 1, updatedAt: 5, items: [user("m1", "Tidy my notes"), runItem("i1", "r1")], history, lastRunId: "r1", lastStatus: "done", ...o });
+
+async function seed(c: Controller, conv: Conversation, runs: Run[] = [], open = true) {
+  for (const r of runs) await c.store.saveRun(r);
+  await c.store.saveConversation(conv, { raw: true });
+  c.set({ convs: await c.store.listConversations() });
+  if (open) await act(async () => { await c.open(conv.id); });
+}
+
+const plan = { id: "plan_1", title: "Tag the notes", summary: "Add tags in two passes.", steps: [{ id: "s1", text: "List the notes", status: "pending" as const }, { id: "s2", text: "Tag each one", status: "pending" as const }], status: "draft" as const, createdAt: 1 };
+const review = { summary: "One thing to fix.", verdict: "changes_requested" as const, createdAt: 1, findings: [{ id: "f1", severity: "warning" as const, title: "Missing null check", body: "`tags` may be undefined.", file: "src/a.ts", line: 3, fixPrompt: "Add the null check in src/a.ts" }] };
+
+// ===========================================================================================================================
+
+describe("1 · Composer: Act / Plan / Review", () => {
+  it("switches the interaction mode with a click and with the arrow keys, and says so in the top bar", async () => {
+    const { c } = await setup();
+    await show(c);
+    const seg = byLabel("Interaction mode", root)!;
+    const radios = () => [...seg.querySelectorAll<HTMLButtonElement>('[role="radio"]')];
+    expect(radios().map((r) => r.textContent?.trim())).toEqual(["Act", "Plan", "Review"]);
+    expect(radios().map((r) => r.getAttribute("aria-checked"))).toEqual(["true", "false", "false"]);
+    expect(root.querySelector(".ag-topbar-badges")).toBeNull();
+    await click(radios()[1]);
+    expect(c.state.interactionMode).toBe("plan");
+    expect(radios()[1]!.getAttribute("aria-checked")).toBe("true");
+    expect(radios().map((r) => r.tabIndex)).toEqual([-1, 0, -1]);
+    expect(root.querySelector(".ag-topbar-badges")!.textContent).toContain("Plan mode");
+    expect(input().placeholder).toContain("plan");
+    await key(radios()[1]!, "ArrowRight");
+    expect(c.state.interactionMode).toBe("review");
+    expect(input().placeholder).toContain("review");
+    await key(radios()[2]!, "ArrowRight");
+    expect(c.state.interactionMode).toBe("act");
+    expect(root.querySelector(".ag-topbar-badges")).toBeNull();
+  });
+
+  it("keeps the composer's existing controls and names every button", async () => {
+    const { c } = await setup();
+    await show(c);
+    expect(root.querySelector(".send")!.getAttribute("aria-label")).toBe("Send");
+    expect(btn("Add", root)).toBeTruthy();
+    expect(root.querySelector('label[for="ag-input"]')!.textContent).toBe("Message the agent");
+    const unnamed = [...root.querySelectorAll<HTMLButtonElement>("button")].filter((b) => !(b.getAttribute("aria-label") || b.textContent?.trim()));
+    expect(unnamed).toEqual([]);
+  });
+});
+
+describe("2 · Composer: slash commands and templates", () => {
+  it("groups commands, templates and skills, and moves through them with the arrow keys", async () => {
+    const { c } = await setup();
+    await show(c);
+    c.loadSkills = async () => {};
+    await act(() => c.set({ skills: [{ id: "profile:triage", name: "triage", description: "Triage the inbox", source: "profile" }] }));
+    await type(input(), "/");
+    const box = byLabel("Skills and commands", root)!;
+    expect([...box.querySelectorAll('[role="group"]')].map((g) => g.getAttribute("aria-label"))).toEqual(["Commands", "Templates", "Skills"]);
+    expect(options("Skills and commands")).toEqual(expect.arrayContaining(["/plan[what to plan]", "/compact[focus]", "/triage"]));
+    expect(options("Skills and commands").some((o) => o.startsWith("/review-changes"))).toBe(true);
+    await type(input(), "/pl");
+    expect(options("Skills and commands").map((o) => o.replace(/[[<].*$/, ""))).toEqual(["/plan", "/plan-feature"]);
+    const selected = () => root.querySelector('[role="option"][aria-selected="true"] .l')!.textContent!;
+    expect(selected()).toContain("/plan");
+    await key(input(), "ArrowDown");
+    expect(selected()).toContain("/plan-feature");
+    await key(input(), "Tab");
+    expect(input().value).toBe("/plan-feature ");
+  });
+
+  it("/plan switches to Plan (and sends what follows); /mode, /model and /clear act without sending", async () => {
+    const { c } = await setup();
+    await show(c);
+    const send = vi.spyOn(c, "send").mockResolvedValue(true);
+    await type(input(), "/plan");
+    await key(input(), "Enter");
+    await settle();
+    expect(c.state.interactionMode).toBe("plan");
+    expect(send).not.toHaveBeenCalled();
+    expect(input().value).toBe("");
+    await type(input(), "/act ship the release notes");
+    await key(input(), "Enter");
+    await settle();
+    expect(c.state.interactionMode).toBe("act");
+    expect(send).toHaveBeenCalledWith("ship the release notes", {});
+    await type(input(), "/mode read");
+    await key(input(), "Enter");
+    await settle();
+    expect(c.state.mode).toBe("read");
+    await type(input(), "/model deep");
+    await key(input(), "Enter");
+    await settle();
+    expect(c.state.model).toContain("deep");
+    await type(input(), "/mode sideways");
+    await key(input(), "Enter");
+    await settle();
+    expect(c.state.error).toContain("read, ask or full");
+    expect(input().value).toBe("/mode sideways"); // kept so it can be corrected
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("/compact still summarizes, and a template is expanded with its arguments and sent as plain text", async () => {
+    const { c } = await setup();
+    await show(c);
+    const compact = vi.spyOn(c, "compact").mockResolvedValue();
+    await type(input(), "/compact the dates");
+    await key(input(), "Enter");
+    await settle();
+    expect(compact).toHaveBeenCalledWith("the dates");
+    const send = vi.spyOn(c, "send").mockResolvedValue(true);
+    await act(async () => { await c.saveTemplate({ name: "standup", description: "Daily standup", body: "Write a standup for $1. Notes: $@" }); });
+    await type(input(), "/stand");
+    expect(options("Skills and commands")).toEqual(["/standup"]);
+    await type(input(), "/standup Friday shipped search");
+    await key(input(), "Enter");
+    await settle();
+    expect(send).toHaveBeenCalledTimes(1);
+    const [text, opts] = send.mock.calls[0]!;
+    expect(text).toContain("Write a standup for Friday.");
+    expect(text).toContain("shipped search");
+    expect(opts).toEqual({ literal: true });
+    expect(input().value).toBe("");
+    // A built-in template with its own mode switches the composer to it.
+    await type(input(), "/plan-feature dark mode");
+    await key(input(), "Enter");
+    await settle();
+    expect(c.state.interactionMode).toBe("plan");
+    expect(send.mock.calls[1]![0]).toContain("dark mode");
+  });
+
+  it("/pin pins text to the chat and /export copies the chat as Markdown", async () => {
+    const { c } = await setup();
+    await seed(c, chat(), [run("r1")]);
+    await show(c);
+    await type(input(), "/pin Ship date is 12 March");
+    await key(input(), "Enter");
+    await settle(30);
+    expect(c.state.conv?.pinnedContext?.map((p) => p.content)).toEqual(["Ship date is 12 March"]);
+    expect(chatMarkdown(c.state)).toBe("# Notes\n\n## You\n\nTidy my notes\n\n## Agent\n\nReply of r1.\n");
+  });
+});
+
+describe("3 · Composer: @ mentions", () => {
+  it("@bot hands the next message to a bot; Escape puts the menu away", async () => {
+    const { c } = await setup();
+    await act(async () => { await c.createBot("Orion"); });
+    const orion = c.state.convs.find((x) => x.title === "Orion")!;
+    await act(() => c.newChat());
+    await show(c);
+    await type(input(), "ask @Or");
+    expect(options("Mentions")).toEqual(["@Orion"]);
+    await key(input(), "Escape");
+    expect(byLabel("Mentions", root)).toBeNull();
+    await type(input(), "ask @Ori");
+    expect(options("Mentions")).toEqual(["@Orion"]);
+    await key(input(), "Enter");
+    expect(c.state.attachments).toEqual([{ kind: "bot", label: "Orion", refId: orion.id, text: "" }]);
+    expect(input().value).toBe("ask ");
+    expect(byLabel("Mentions", root)).toBeNull();
+    expect(byLabel("Remove Orion", root)).not.toBeNull();
+    // An email address is not a mention.
+    await type(input(), "mail me@Orion");
+    expect(byLabel("Mentions", root)).toBeNull();
+  });
+
+  it("@skill: turns the message into that skill's command", async () => {
+    const { c } = await setup();
+    await show(c);
+    await act(() => c.set({ skills: [{ id: "profile:triage", name: "triage", description: "Triage the inbox", source: "profile" }] }));
+    await type(input(), "the inbox @skill:tri");
+    expect(options("Mentions")).toEqual(["@triage"]);
+    await act(() => { root.querySelector('[aria-label="Mentions"] [role="option"]')!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true })); });
+    expect(input().value).toBe("/triage the inbox ");
+  });
+
+  it("offers what fits the mention: bots and skills by name, a file only when a source can read one", async () => {
+    const s = { convs: [{ id: "b1", title: "Orion", bot: true, updatedAt: 1 }, { id: "b2", title: "Old bot", bot: true, archived: true, updatedAt: 1 }, { id: "c1", title: "Orchard", updatedAt: 1 }], skills: [{ id: "p:or", name: "organize", description: "", source: "profile" }], memory: { items: [{ id: "m1", text: "Prefers Orkney oats" }] }, conv: undefined } as never;
+    const at = (text: string) => ({ kind: text.includes("memory:") ? "memory" : text.includes("/") ? "file" : "bot", query: text.replace(/^@(memory:)?/, ""), start: 0, end: text.length }) as never;
+    expect(mentionItems(s, "@or", at("@or")).map((x) => `${x.kind}:${x.label}`)).toEqual(["bot:Orion", "skill:organize"]);
+    expect(mentionItems(s, "@memory:ork", at("@memory:ork")).map((x) => x.kind)).toEqual(["memory"]);
+    expect(mentionItems(s, "@src/a.ts", at("@src/a.ts"))).toEqual([]);
+    expect(mentionItems(s, "@src/a.ts", at("@src/a.ts"), [{ kind: "file", label: "File", icon: "file", action: "files.read.v1", needsPath: true }]).map((x) => x.kind)).toEqual(["file"]);
+  });
+});
+
+describe("4 · Queue tray, and plan and review cards", () => {
+  const state = (o: Record<string, unknown> = {}, how: "queue" | "steer" = "queue") => ({ conv: { id: "x" }, runs: {}, slots: { limit: 2, running: 1, queued: 0 }, session: { running: true, queue: [{ id: "q1", text: "then tag them", how }] }, ...o });
+
+  it("each queued message can be switched between queueing and steering, or removed", async () => {
+    const c = { updateQueuedMessage: vi.fn(), removeQueuedMessage: vi.fn(), stop: vi.fn(), session: { resume: vi.fn() } };
+    await act(() => render(<Queue c={c as never} s={state() as never} />, root));
+    const tray = root.querySelector(".ag-queue-tray")!;
+    expect(tray.getAttribute("aria-label")).toBe("1 queued message");
+    const chip = tray.querySelector(".ag-queue-chip")!;
+    expect(chip.textContent).toContain("Queued:");
+    const how = chip.querySelector<HTMLButtonElement>(".ag-queue-how")!;
+    expect(how.textContent).toBe("Queue");
+    expect(how.getAttribute("aria-pressed")).toBe("false");
+    await click(how);
+    expect(c.updateQueuedMessage).toHaveBeenCalledWith("q1", { how: "steer" });
+    await act(() => render(<Queue c={c as never} s={state({}, "steer") as never} />, root));
+    const steer = root.querySelector<HTMLButtonElement>(".ag-queue-how")!;
+    expect(steer.textContent).toBe("Steer");
+    expect(steer.getAttribute("aria-pressed")).toBe("true");
+    expect(root.querySelector(".ag-queue-chip")!.textContent).toContain("Steers next:");
+    await click(steer);
+    expect(c.updateQueuedMessage).toHaveBeenLastCalledWith("q1", { how: "queue" });
+    await click(byLabel("Remove queued message: then tag them", root));
+    expect(c.removeQueuedMessage).toHaveBeenCalledWith("q1");
+  });
+
+  it("a bot's queue is shown but cannot be changed, and an idle chat offers Send now", async () => {
+    const c = { updateQueuedMessage: vi.fn(), removeQueuedMessage: vi.fn(), stop: vi.fn(), session: { resume: vi.fn() } };
+    await act(() => render(<Queue c={c as never} s={state({ conv: { id: "x", bot: true } }) as never} />, root));
+    expect(root.querySelector(".ag-queue-how")).toBeNull();
+    expect(byLabel("Remove queued message: then tag them", root)).toBeNull();
+    await act(() => render(<Queue c={c as never} s={state({ session: { running: false, queue: [{ id: "q1", text: "then tag them" }] } }) as never} />, root));
+    expect(root.querySelector(".ag-queue-how")).toBeNull();
+    await click(btn("Send now", root));
+    expect(c.session.resume).toHaveBeenCalled();
+  });
+
+  it("Approve & Execute approves the plan of the chat's last run", async () => {
+    const { c } = await setup();
+    await seed(c, chat({ activePlan: plan, interactionMode: "plan" }), [run("r1", { plan, interactionMode: "plan" })]);
+    const approve = vi.spyOn(c, "approvePlan").mockResolvedValue();
+    await show(c);
+    expect(root.querySelector('[aria-label="Plan: Tag the notes"]')).not.toBeNull();
+    await click(btn("Approve & Execute", root));
+    expect(approve).toHaveBeenCalledWith(undefined);
+  });
+
+  it("approving for real marks the plan approved, returns to Act and sends the go-ahead", async () => {
+    const { c } = await setup();
+    await seed(c, chat({ activePlan: plan }), [run("r1", { plan })]);
+    const send = vi.spyOn(c, "send").mockResolvedValue(true);
+    await show(c);
+    await act(() => c.setInteractionMode("plan"));
+    await click(btn("Approve (Full auto)", root));
+    await settle(30);
+    expect(c.state.conv?.activePlan?.status).toBe("approved");
+    expect(c.state.interactionMode).toBe("act");
+    expect(c.state.mode).toBe("full");
+    expect(send).toHaveBeenCalledWith("Execute the approved plan step by step.", { literal: true });
+  });
+
+  it("approving a plan-mode chat's plan carries it out in Act, not Plan, and completes the plan", async () => {
+    const { c } = await setup();
+    await seed(c, chat({ activePlan: plan, interactionMode: "plan" }), [run("r1", { plan, interactionMode: "plan" })]);
+    expect(c.state.interactionMode).toBe("plan");
+    await act(async () => { await c.approvePlan(); });
+    expect(c.state.interactionMode).toBe("act");
+    await vi.waitFor(() => { expect(c.state.conv?.activePlan?.status).toBe("completed"); }, { timeout: 2000 });
+    await settle();
+    const stored = (await c.store.getConversation("conv_1"))!;
+    expect(stored.interactionMode).toBe("act");
+    expect(stored.activePlan?.status).toBe("completed");
+    expect(stored.lastRunId).not.toBe("r1");
+    const turn = (await c.store.getRun(stored.lastRunId!))!;
+    expect(turn.prompt).toBe("Execute the approved plan step by step.");
+    expect(turn.interactionMode).toBe("act");
+    expect(turn.status).toBe("done");
+    expect(turn.plan?.status).toBe("completed");
+    expect(turn.plan?.steps.map((x) => x.status)).toEqual(["done", "done"]);
+  });
+
+  it("Fix this sends the finding's own prompt, in Act", async () => {
+    const { c } = await setup();
+    await seed(c, chat(), [run("r1", { review, interactionMode: "review" })]);
+    const send = vi.spyOn(c, "send").mockResolvedValue(true);
+    await show(c);
+    await act(() => c.setInteractionMode("review"));
+    await click(byLabel("Fix this: Missing null check", root));
+    await settle();
+    expect(c.state.interactionMode).toBe("act");
+    expect(send).toHaveBeenCalledWith("Add the null check in src/a.ts", { literal: true });
+    expect(btn("Asked for the fix", root)).toBeTruthy();
+  });
+});
+
+describe("5 · Command palette and shortcuts", () => {
+  it("⌘K opens it, typing filters, Enter runs the command and closes it", async () => {
+    const { c } = await setup();
+    cleanups.push(installShortcuts(c));
+    await show(c);
+    expect(root.querySelector(".ag-palette")).toBeNull();
+    await key(document, "k", { metaKey: true });
+    expect(c.state.paletteOpen).toBe(true);
+    const dlg = root.querySelector<HTMLElement>('[role="dialog"][aria-label="Command palette"]')!;
+    const box = dlg.querySelector<HTMLInputElement>("input")!;
+    expect(document.activeElement).toBe(box);
+    const labels = () => [...dlg.querySelectorAll('[role="option"]')].map((o) => o.querySelector(".t")!.textContent);
+    expect(labels()).toEqual(expect.arrayContaining(["New chat", "Open Tasks", "Switch to Plan", "Keyboard shortcuts", "Use model: Deep", "Template: /bug-hunt"]));
+    await type(box, "switch plan");
+    expect(labels()).toEqual(["Switch to Plan"]);
+    expect(box.getAttribute("aria-activedescendant")).toBe(dlg.querySelector('[role="option"]')!.id);
+    await type(box, "zzzz");
+    expect(labels()).toEqual([]);
+    expect(dlg.textContent).toContain("Nothing matches “zzzz”.");
+    await type(box, "switch");
+    expect(labels().slice(0, 3)).toEqual(["Switch to Act", "Switch to Plan", "Switch to Review"]);
+    await key(box, "ArrowDown");
+    expect(dlg.querySelector('[aria-selected="true"] .t')!.textContent).toBe("Switch to Plan");
+    await key(box, "Enter");
+    expect(c.state.interactionMode).toBe("plan");
+    expect(c.state.paletteOpen).toBe(false);
+    expect(root.querySelector(".ag-palette")).toBeNull();
+  });
+
+  it("closes on Escape and on a click outside; a click runs a command; chats and templates are a keystroke away", async () => {
+    const { c } = await setup();
+    await seed(c, chat({ id: "conv_2", title: "Launch plan" }), [], false);
+    await show(c);
+    await click(byLabel("Command palette", root.querySelector(".ag-head")!));
+    expect(root.querySelector(".ag-palette")).not.toBeNull();
+    await key(document, "Escape");
+    expect(c.state.paletteOpen).toBe(false);
+    await act(() => c.togglePalette(true));
+    await act(() => { root.querySelector(".ag-palette-backdrop")!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })); });
+    expect(c.state.paletteOpen).toBe(false);
+    await act(() => c.togglePalette(true));
+    await type(root.querySelector<HTMLInputElement>(".ag-palette-input")!, "launch");
+    await click(root.querySelector(".ag-palette-item"));
+    await settle(20);
+    expect(c.state.conv?.id).toBe("conv_2");
+    await act(() => c.togglePalette(true));
+    await type(root.querySelector<HTMLInputElement>(".ag-palette-input")!, "bug-hunt");
+    await click(root.querySelector(".ag-palette-item"));
+    await settle();
+    expect(input().value).toBe("/bug-hunt ");
+  });
+
+  it("lists what applies now: Stop only while a run is going, chat commands only in a chat", async () => {
+    const { c } = await setup();
+    const ids = () => paletteCommands(c, c.state).map((x) => x.id);
+    expect(ids()).not.toContain("run.stop");
+    expect(ids()).not.toContain("chat.fork");
+    expect(ids()).not.toContain("filter.all");
+    expect(ids()).toContain("filter.bots");
+    await seed(c, chat({ branches: [{ id: "main", label: "Main", createdAt: 1, updatedAt: 1, items: [], history: [] }, { id: "b2", label: "Shorter", createdAt: 2, updatedAt: 2, items: [], history: [] }], activeBranchId: "main" }), [run("r1")]);
+    expect(ids()).toEqual(expect.arrayContaining(["chat.fork", "chat.compact", "branch.b2"]));
+    expect(ids()).not.toContain("branch.main");
+    const cmds = paletteCommands(c, { ...c.state, session: { ...c.state.session, running: true } });
+    expect(cmds.map((x) => x.id)).toContain("run.stop");
+    expect(cmds.map((x) => x.id)).not.toContain("chat.compact");
+    expect(filterCommands(cmds, "  ")).toBe(cmds);
+    expect(filterCommands(cmds, "new").slice(0, 2).map((x) => x.label)).toEqual(["New chat", "New bot…"]);
+    // A command that throws shows the reason instead of breaking the palette.
+    vi.spyOn(c, "forkChat").mockRejectedValue(new Error("No room"));
+    paletteCommands(c, c.state).find((x) => x.id === "chat.fork")!.run();
+    await settle();
+    expect(c.state.error).toBe("No room");
+  });
+
+  it("the shortcuts: ⌘/ ⌘I ⌘⇧B ⌘⇧M ⌘. — and plain typing is never taken", async () => {
+    const { c } = await setup();
+    cleanups.push(installShortcuts(c));
+    await show(c);
+    const memory = vi.spyOn(c, "openMemory").mockResolvedValue();
+    const stop = vi.spyOn(c, "stop").mockImplementation(() => {});
+    await key(document, "/", { ctrlKey: true });
+    expect(c.state.shortcutsOpen).toBe(true);
+    const sheet = root.querySelector<HTMLElement>('[role="dialog"][aria-label="Keyboard shortcuts"]')!;
+    expect(sheet.querySelectorAll(".ag-shortcuts-grid dt").length).toBe(SHORTCUTS.length);
+    await click(byLabel("Close keyboard shortcuts", sheet));
+    expect(c.state.shortcutsOpen).toBe(false);
+    await key(document, "i", { metaKey: true });
+    expect(c.state.inspectorOpen).toBe(true);
+    expect(root.querySelector(".ag-inspector")).not.toBeNull();
+    await key(document, "i", { metaKey: true });
+    expect(root.querySelector(".ag-inspector")).toBeNull();
+    await key(document, "B", { metaKey: true, shiftKey: true });
+    expect(c.state.studioOpen).toBe(true);
+    await act(() => c.closeBotStudio());
+    await key(document, "M", { ctrlKey: true, shiftKey: true });
+    expect(memory).toHaveBeenCalled();
+    await key(document, ".", { metaKey: true });
+    expect(stop).not.toHaveBeenCalled(); // nothing is running
+    await act(() => c.set({ session: { ...c.state.session, running: true } }));
+    await key(document, ".", { metaKey: true });
+    expect(stop).toHaveBeenCalledTimes(1);
+    // Typing in the composer, or composing text, is left alone.
+    await key(input(), "k");
+    await key(input(), "/");
+    await key(input(), "k", { metaKey: true, isComposing: true });
+    expect(c.state.paletteOpen).toBe(false);
+    expect(c.state.shortcutsOpen).toBe(false);
+    expect(shortcutFor({ key: "k", metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, isComposing: false })).toBeUndefined();
+    expect(shortcutFor({ key: "k", metaKey: true, ctrlKey: false, shiftKey: false, altKey: true, isComposing: false })).toBeUndefined();
+    expect(shortcutFor({ key: "K", metaKey: false, ctrlKey: true, shiftKey: false, altKey: false, isComposing: false })).toBe("palette");
+    expect(keyLabel("mod+shift+b", true)).toBe("⌘⇧B");
+    expect(keyLabel("mod+shift+b", false)).toBe("Ctrl+Shift+B");
+  });
+});
+
+describe("6 · Inspector", () => {
+  const diffStep = { id: "st1", kind: "tool" as const, action: "editor.write.v1", title: "Edit a.ts", status: "ok" as const, startedAt: 1, endedAt: 2, diff: { path: "src/a.ts", additions: 1, deletions: 0, unified: "@@ -1 +1,2 @@\n a\n+b\n" } };
+  const full = () => chat({
+    activePlan: plan,
+    pinnedContext: [{ id: "pin_1", kind: "text", label: "Ship date", content: "12 March", addedAt: 1 }],
+    permissionRules: [{ id: "rule_1", actionPattern: "mail.send.v1", decision: "deny", scope: "chat", createdAt: 1 }],
+    checkpoints: [{ id: "cp_1", runId: "r1", label: "Before the edit", itemCount: 2, historyLength: 2, createdAt: 1, files: [{ action: "editor.write.v1", app: "dev.mini.editor", path: "src/a.ts", existed: true, beforeContent: "a", afterContent: "a\nb", at: 1 }] }],
+  });
+  const openOn = async () => {
+    const r = await setup();
+    await seed(r.c, full(), [run("r1", { steps: [diffStep], segments: [{ type: "step", stepId: "st1" }, { type: "text", text: "Edited." }], model: "fake", files: [{ action: "notes.create.v1", app: "dev.mini.notes", title: "Summary note", existed: false, at: 1 }] })]);
+    vi.spyOn(r.c, "contextMeter").mockReturnValue({ used: 1000, window: 10000, ratio: 0.1, estimated: false, near: false, breakdown: { system: 100, tools: 200, memory: 50, pinned: 50, history: 500, toolResults: 100 } });
+    await show(r.c);
+    await click(byLabel("Inspector", root.querySelector(".ag-head")!));
+    return r;
+  };
+  const pane = () => root.querySelector<HTMLElement>("aside.ag-inspector")!;
+  const tab = (name: string) => [...pane().querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((t) => t.textContent === name)!;
+
+  it("Run: the run's facts, its trace and its checkpoints", async () => {
+    const { c, views } = await openOn();
+    expect(c.state.inspectorOpen).toBe(true);
+    expect([...pane().querySelectorAll('[role="tab"]')].map((t) => t.textContent)).toEqual(["Run", "Plan", "Files", "Context"]);
+    expect(tab("Run").getAttribute("aria-selected")).toBe("true");
+    const body = pane().querySelector(".ag-inspector-body")!;
+    expect(body.getAttribute("aria-label")).toBe("Run");
+    expect(body.textContent).toContain("Tidy my notes");
+    expect(body.textContent).toContain("1 action of 25 allowed");
+    expect(body.textContent).toContain("Act · ask");
+    await click(btn("Open trace", body));
+    expect(views[views.length - 1]).toMatchObject({ view: "run", params: { runId: "r1" } });
+    expect(body.querySelector(".ag-checkpoint-list")!.textContent).toContain("Before the edit");
+    const restore = vi.spyOn(c, "restoreCheckpointFiles").mockResolvedValue({ restored: 1, errors: [] });
+    await click(byLabel("Restore files of checkpoint Before the edit", body));
+    await settle();
+    expect(restore).toHaveBeenCalledWith("cp_1");
+    expect(body.textContent).toContain("Restored 1 file.");
+    await click(byLabel("Close inspector", pane()));
+    expect(root.querySelector(".ag-inspector")).toBeNull();
+  });
+
+  it("Plan and Files: the chat's plan with its actions, and what the run changed", async () => {
+    const { c } = await openOn();
+    await click(tab("Plan"));
+    expect(c.state.inspectorTab).toBe("plan");
+    const approve = vi.spyOn(c, "approvePlan").mockResolvedValue();
+    expect(pane().querySelector('[aria-label="Plan: Tag the notes"]')!.textContent).toContain("List the notes");
+    await click(btn("Approve & Execute", pane()));
+    expect(approve).toHaveBeenCalled();
+    await click(tab("Files"));
+    expect(pane().querySelector(".ag-inspector-body")!.getAttribute("aria-label")).toBe("Files");
+    expect(pane().textContent).toContain("src/a.ts");
+    const made = byLabel("Files this run made or replaced", pane())!;
+    expect(made.textContent).toContain("Summary note");
+    expect(made.textContent).toContain("New");
+  });
+
+  it("Context: where the tokens go, pinned context and permission rules, each editable", async () => {
+    const { c } = await openOn();
+    await click(tab("Context"));
+    const body = pane().querySelector<HTMLElement>(".ag-inspector-body")!;
+    expect(body.querySelector(".ag-ctx-breakdown")!.textContent).toContain("1.0K of 10K tokens (10%)");
+    expect(body.querySelector(".ag-ctx-bar")!.getAttribute("aria-label")).toBe("Instructions 10%, Tools 20%, Memory 5%, Pinned 5%, Messages 50%, Tool results 10%");
+    expect([...body.querySelectorAll(".ag-ctx-legend li")].map((li) => li.getAttribute("data-part"))).toEqual(["system", "tools", "memory", "pinned", "history", "toolResults"]);
+    expect(body.querySelector(".ag-pin-list")!.textContent).toContain("Ship date");
+    const pin = byLabel<HTMLInputElement>("Context to pin", body)!;
+    expect(btn("Pin", body)!.disabled).toBe(true);
+    await type(pin, "Budget is 40k");
+    await act(async () => { pin.form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); await new Promise((r) => setTimeout(r, 30)); });
+    expect(c.state.conv?.pinnedContext?.map((p) => p.content)).toEqual(["12 March", "Budget is 40k"]);
+    expect(pin.value).toBe("");
+    await click(byLabel("Unpin Ship date", body));
+    await settle(30);
+    expect(c.state.conv?.pinnedContext?.map((p) => p.label)).toEqual(["Budget is 40k"]);
+    expect(body.querySelector(".ag-rule-list")!.textContent).toContain("mail.send.v1");
+    const decision = byLabel<HTMLSelectElement>("Decision", body)!;
+    await act(() => { decision.value = "allow"; decision.dispatchEvent(new Event("change", { bubbles: true })); });
+    const pattern = byLabel<HTMLInputElement>("Action pattern", body)!;
+    await type(pattern, "notes.*");
+    await act(async () => { pattern.form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); await new Promise((r) => setTimeout(r, 30)); });
+    expect(c.state.conv?.permissionRules?.map((r) => `${r.decision} ${r.actionPattern} ${r.scope}`)).toEqual(["deny mail.send.v1 chat", "allow notes.* chat"]);
+    await click(byLabel("Remove rule deny mail.send.v1", body));
+    await settle(30);
+    expect(c.state.conv?.permissionRules?.map((r) => r.actionPattern)).toEqual(["notes.*"]);
+  });
+
+  it("says so when there is nothing to show, and gives a bot its own tab", async () => {
+    const { c } = await setup();
+    await act(() => c.toggleInspector(true, "plan"));
+    await act(() => render(<Inspector c={c} s={c.state} />, root));
+    expect(root.textContent).toContain("No plan in this chat.");
+    await click(btn("Switch to Plan", root));
+    expect(c.state.interactionMode).toBe("plan");
+    await act(() => { c.toggleInspector(true, "files"); render(<Inspector c={c} s={c.state} />, root); });
+    expect(root.textContent).toContain("This run changed no files.");
+    await act(() => { c.toggleInspector(true, "context"); render(<Inspector c={c} s={c.state} />, root); });
+    expect(root.textContent).toContain("Nothing is in the context yet.");
+    expect(root.textContent).toContain("Send a first message to pin context to this chat.");
+    await act(async () => { await c.createBot("Orion"); });
+    await act(() => { c.toggleInspector(true, "bot"); render(<Inspector c={c} s={c.state} sheet />, root); });
+    expect([...root.querySelectorAll('[role="tab"]')].map((t) => t.textContent)).toEqual(["Run", "Plan", "Files", "Context", "Bot"]);
+    expect(root.querySelector(".ag-inspector-sheet")!.textContent).toContain("Orion");
+    await click(btn("Open Bot Studio", root));
+    expect(c.state.studioOpen).toBe(true);
+    expect(c.state.studioBotId).toBe(c.state.conv!.id);
+    await act(() => { c.toggleInspector(false); render(<Inspector c={c} s={c.state} />, root); });
+    expect(root.innerHTML).toBe("");
+  });
+});
+
+describe("7 · Navigator: filters, branches and forks", () => {
+  it("All / Bots / Running / Unread narrow the list, and an empty filter says so", async () => {
+    const { c } = await setup();
+    await act(async () => { await c.createBot("Orion"); });
+    await seed(c, chat({ id: "conv_run", title: "Long task", lastStatus: "running" }), [], false);
+    await seed(c, chat({ id: "conv_plain", title: "Quiet chat" }), [], false);
+    await show(c);
+    const bar = byLabel("Filter chats", root)!;
+    const titles = () => [...root.querySelectorAll(".ag-list .row .t")].map((t) => t.textContent).sort();
+    const pressed = () => [...bar.querySelectorAll("button")].filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.textContent);
+    expect([...bar.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["All", "Bots", "Running", "Unread"]);
+    expect(pressed()).toEqual(["All"]);
+    expect(titles()).toEqual(["Long task", "Orion", "Quiet chat"]);
+    await click(btn("Bots", bar));
+    expect(c.state.chatFilter).toBe("bots");
+    expect(pressed()).toEqual(["Bots"]);
+    expect(titles()).toEqual(["Orion"]);
+    await click(btn("Running", bar));
+    expect(titles()).toEqual(["Long task"]);
+    expect(root.querySelector(".ag-list .row .ag-status-dot.running")).not.toBeNull();
+    await click(btn("Unread", bar));
+    expect(titles()).toEqual([]);
+    expect(root.querySelector(".ag-list")!.textContent).toContain("Nothing unread.");
+    await click(btn("Show all chats", root));
+    expect(c.state.chatFilter).toBe("all");
+    expect(titles().length).toBe(3);
+    // The existing navigator is intact.
+    expect(root.querySelector('nav.ag-list[aria-label="Chats"]')).not.toBeNull();
+    expect(byLabel("Search chats", root)).not.toBeNull();
+    expect(root.querySelectorAll(".ag-list .del").length).toBe(3);
+  });
+
+  it("the filter reads live sessions and unread marks, not only what was stored", () => {
+    const s = { sessions: { a: { running: true } }, conv: { id: "open" } } as never;
+    expect(matchesFilter(s, { id: "a", title: "A", updatedAt: 1 }, "running")).toBe(true);
+    expect(matchesFilter(s, { id: "b", title: "B", updatedAt: 1, lastStatus: "waiting" }, "running")).toBe(true);
+    expect(matchesFilter(s, { id: "b", title: "B", updatedAt: 1, lastStatus: "done" }, "running")).toBe(false);
+    expect(matchesFilter(s, { id: "b", title: "B", updatedAt: 1, unread: true }, "unread")).toBe(true);
+    expect(matchesFilter(s, { id: "open", title: "Open", updatedAt: 1, unread: true }, "unread")).toBe(false);
+    expect(matchesFilter(s, { id: "b", title: "B", updatedAt: 1 }, "bots")).toBe(false);
+    expect(matchesFilter(s, { id: "b", title: "B", updatedAt: 1 }, "all")).toBe(true);
+  });
+
+  it("the branch bar shows the branches and switches between them", async () => {
+    const { c } = await setup();
+    await seed(c, chat(), [run("r1")]);
+    await show(c);
+    expect(root.querySelector(".ag-branch-bar")).toBeNull(); // one thread: no bar
+    await click(byLabel("Branch from this message: try it another way and keep this thread", root));
+    await settle(40);
+    const bar = () => root.querySelector<HTMLElement>(".ag-branch-bar")!;
+    const tabs = () => [...bar().querySelectorAll<HTMLButtonElement>("button[aria-pressed]")];
+    expect(c.state.conv?.branches?.length).toBe(2);
+    expect(tabs().length).toBe(2);
+    const active = c.state.conv!.activeBranchId!;
+    expect(tabs().filter((b) => b.getAttribute("aria-pressed") === "true").length).toBe(1);
+    expect(input().value).toBe("Tidy my notes"); // the message came back to the composer to be changed
+    expect(c.state.conv!.items.length).toBe(0);
+    expect(root.querySelector(".ag-topbar-badges")!.textContent).toContain(c.state.conv!.branches!.find((b) => b.id === active)!.label);
+    const other = tabs().find((b) => b.getAttribute("aria-pressed") === "false")!;
+    const sw = vi.spyOn(c, "switchChatBranch");
+    await click(other);
+    await settle(40);
+    expect(sw).toHaveBeenCalledTimes(1);
+    expect(c.state.conv!.activeBranchId).not.toBe(active);
+    expect(c.state.conv!.items.map((i) => i.id)).toEqual(["m1", "i1"]); // the first thread, as it was
+    expect(root.querySelector(".ag-list .row .ag-fork-badge")!.getAttribute("aria-label")).toBe("2 branches");
+  });
+
+  it("a fork says where it came from, in the list and above the thread, and leads back there", async () => {
+    const { c } = await setup();
+    await seed(c, chat(), [run("r1")]);
+    await show(c);
+    await click(byLabel("Fork into a new chat from this message", root));
+    await settle(40);
+    const fork = c.state.conv!;
+    expect(fork.id).not.toBe("conv_1");
+    expect(fork.forkOf).toMatchObject({ conversationId: "conv_1", title: "Notes" });
+    expect(byLabel("Forked from Notes", root.querySelector(".ag-list")!)).not.toBeNull();
+    expect(root.querySelector(".ag-topbar-badges")!.textContent).toContain("Fork");
+    const back = btn("Forked from Notes", root.querySelector(".ag-branch-bar")!)!;
+    expect(back.disabled).toBe(false);
+    await click(back);
+    await settle(30);
+    expect(c.state.conv?.id).toBe("conv_1");
+    expect(root.querySelector(".ag-branch-bar")).toBeNull();
+    // A finished run offers the same from its footer.
+    const forkChat = vi.spyOn(c, "forkChat").mockResolvedValue(undefined);
+    await click(btn("Fork from here", root));
+    expect(forkChat).toHaveBeenCalledWith("i1");
+  });
+});
+
+describe("8 · Tasks and the side panel", () => {
+  it("a bot's run links to the bot and shows its mode", async () => {
+    const { c } = await setup();
+    await act(async () => { await c.createBot("Orion"); });
+    const bot = c.state.convs.find((x) => x.title === "Orion")!;
+    await c.store.saveRun(run("r_bot", { conversationId: bot.id, title: "Morning check", interactionMode: "review", status: "error", error: "The model refused." }));
+    const open = vi.spyOn(c, "open");
+    const onOpenChat = vi.fn();
+    await act(() => render(<Tasks c={c} onOpenChat={onOpenChat} />, root));
+    await settle(30);
+    const row = [...root.querySelectorAll<HTMLElement>(".trow")].find((r) => r.textContent?.includes("Morning check"))!;
+    expect(row.textContent).toContain("Review");
+    expect(row.textContent).toContain("The model refused.");
+    await click(byLabel("Open bot Orion", row));
+    await settle(20);
+    expect(open).toHaveBeenCalledWith(bot.id);
+    expect(onOpenChat).toHaveBeenCalled();
+    expect(btn("Trace", row)).toBeTruthy();
+  });
+
+  it("the panel's switcher shows the mode, moves with Home and End, and opens the full view", async () => {
+    const { c, views } = await setup();
+    await seed(c, chat(), [run("r1")]);
+    await act(() => render(<Panel c={c} />, root));
+    expect(root.querySelector(".ag-switch")!.textContent).not.toContain("Plan");
+    await act(() => c.setInteractionMode("plan"));
+    expect(root.querySelector(".ag-switch")!.textContent).toContain("Plan");
+    const trigger = root.querySelector<HTMLButtonElement>(".ag-switch-btn")!;
+    await click(trigger);
+    const menu = root.querySelector<HTMLElement>('[role="menu"][aria-label="Chats and bots"]')!;
+    const items = [...menu.querySelectorAll<HTMLButtonElement>("button")];
+    await key(document, "End");
+    expect(document.activeElement).toBe(items[items.length - 1]);
+    expect(items[items.length - 1]!.textContent).toContain("Open in full view");
+    await key(document, "Home");
+    expect(document.activeElement).toBe(items[0]);
+    await key(document, "Escape");
+    expect(root.querySelector('[role="menu"]')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+    await click(trigger);
+    await click([...root.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.includes("Open in full view")));
+    expect(views[views.length - 1]).toMatchObject({ view: "main", slot: "full-page", params: { conversationId: "conv_1" } });
+    expect(root.querySelector('[role="menu"]')).toBeNull();
+  });
+});

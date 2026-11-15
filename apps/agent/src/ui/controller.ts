@@ -4,14 +4,16 @@
 import type { InitInfo, Mini } from "@mini/sdk";
 import { estimateTokens, shouldCompact } from "../core/compact";
 import { RunSlots } from "../core/control";
-import { AgentSession, compactChat, errMessage, type FollowUp, type Queued, type SessionState } from "../core/loop";
+import { MAIN_BRANCH_ID, branchFromItem, forkConversation, switchBranch } from "../core/branch";
+import { rewindFiles, type RewindFilesOptions } from "../core/rewind-files";
+import { AgentSession, compactChat, errMessage, runTurn, type FollowUp, type Queued, type SessionState } from "../core/loop";
 import { hasLaunch, mergeAttachments, parseLaunch, stricterMode, type Launch } from "../core/launch";
 import { splitFiles } from "../core/files";
 import { MemoryEngine, type ChatForget, type MemoryContext, type MemoryType, type SaveResult, type ScopeKind } from "../core/memory";
 import { readSettings } from "../core/settings";
 import { parseSlash, skillAttachment } from "../core/skills";
 import { AgentStore, K, convSummary, titleFrom } from "../core/store";
-import type { ActionInfo, AgentEvent, AgentPlatform, BudgetQuestion, ContextAttachment, Conversation, Mode, Run, RunSummary, Thinking, TodoItem } from "../core/types";
+import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ContextAttachment, type Conversation, type InteractionMode, type Mode, type PermissionRule, type PinnedContextItem, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type Run, type RunSummary, type Thinking, type TodoItem } from "../core/types";
 import { asActions, asModels, modelKey, parseModelKey, windowFor } from "../platform/common";
 import { createUiPlatform } from "../platform/ui";
 import type { EffortLevel } from "@mini/kit";
@@ -20,7 +22,7 @@ import { BotActions } from "./controllerBots";
 import { IMAGE_ERRORS, MAX_IMAGES, blobOf, imageAttachment, imageFromOutput, imageLabel, readImage, uniqueLabel } from "./images";
 import { LIVE_POLL_MS, WAKE_DEBOUNCE_MS, needsLivePoll, nextPollDelay, viewVisible, type LiveInputs } from "./livesync";
 import { rewindTo } from "./rewind";
-import { usageLast7Days, type AttachSource, type ContextMeter, type DeleteChoices, type DeleteOutcome, type DeletePreview, type MemorySheetState, type ProjectChoice, type QueuedTask, type UiState } from "./uiState";
+import { usageLast7Days, type AttachSource, type ContextMeter, type DeleteChoices, type DeleteOutcome, type DeletePreview, type MemorySheetState, type ProjectChoice, type QueuedTask, type UiState, type BotStudioTab, type ChatFilter, type InspectorTab } from "./uiState";
 
 export * from "./uiState";
 export { recipeIdFor } from "./controllerBots";
@@ -36,7 +38,19 @@ const OUTBOX_MAX_CHARS = 700_000;
 const idleSession = (): SessionState => ({ running: false, queue: [] });
 
 /** The settings a bot run never changes (it holds the bot's claim): saved from this view, they win over a run's older copy. */
-const BOT_SETTINGS = ["botRole", "botInstructions", "botMode", "botModel", "botTriageModel", "botScheduleHint", "botAllowedActions"] as const;
+const BOT_SETTINGS = ["botRole", "botInstructions", "botMode", "botModel", "botTriageModel", "botScheduleHint", "botAllowedActions", "botPersona", "botFallbackModel", "botThinking", "botMaxSteps", "botTokenBudget", "botMaxRunsPerHour", "botCircuitThreshold", "botSkills", "botTriggers", "botHandoffs"] as const;
+/** The person's own prompt templates (this app's storage for the person). */
+const TEMPLATES_KEY = "ui:promptTemplates";
+const MAX_TEMPLATES = 50;
+const MAX_PINS = 20;
+const MAX_RULES = 100;
+const BRANCH_REASONS: Record<string, string> = {
+  busy: "Wait for the run to finish before changing branches.",
+  not_found: "That message is no longer in this chat.",
+  item_not_found: "That message is no longer in this chat.",
+  compacted: "That part of the chat was summarised; a branch can only start after the summary.",
+};
+const partId = (prefix: string) => `${prefix}_${globalThis.crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
 type BotSettings = Partial<Pick<Conversation, (typeof BOT_SETTINGS)[number]>>;
 const sameSettings = (c: Conversation, edits: BotSettings) => (Object.keys(edits) as (keyof BotSettings)[]).every((k) => JSON.stringify(c[k] ?? null) === JSON.stringify(edits[k] ?? null));
 
@@ -54,6 +68,12 @@ function openLiveChannel(onMessage: () => void): BroadcastChannel | undefined {
     return undefined;
   }
 }
+
+/** Most characters of a page, file or terminal attachment that go with a message. */
+export const ATTACH_MAX_CHARS = 40_000;
+
+/** What restoring a checkpoint's files did (or, for a dry run, would do). `steps` is the plan, file by file. */
+export type RestoreFilesResult = Pick<RewindFilesResult, "restored" | "errors"> & Partial<Omit<RewindFilesResult, "restored" | "errors">> & { steps?: RewindPlanStep[] };
 
 export class Controller {
   readonly store: AgentStore;
@@ -98,6 +118,8 @@ export class Controller {
   private readonly owner = `v${Math.random().toString(36).slice(2, 8)}`;
   /** The person picked an effort in this view, so the saved one must not overwrite it when it arrives. */
   private effortPicked = false;
+  /** Attachments whose text was cut at `ATTACH_MAX_CHARS`, and how long it really was. */
+  private cutAttachments = new WeakMap<ContextAttachment, number>();
   state: UiState;
 
   constructor(readonly mini: Mini, readonly init: InitInfo) {
@@ -112,6 +134,12 @@ export class Controller {
       open: (id) => this.open(id),
       announce: () => this.announce(),
       patchConv: (id, patch) => this.patchConv(id, patch),
+      runBotTurn: (convId, text, extra, onRun, signal) => runTurn(this.platform, {
+        text, conversationId: convId, mustExist: true,
+        options: { ...this.runOptions(convId), ...extra },
+        ...(signal ? { signal } : {}),
+        ...(onRun ? { onRun: (run: Run) => onRun(run) } : {}),
+      }),
     });
     const cfg = readSettings(init.settings);
     this.memory = new MemoryEngine({ kv: platform.store, person: platform.personStore, config: cfg.memoryConfig });
@@ -140,6 +168,18 @@ export class Controller {
       memory: { open: false, loading: false, items: [], personWide: false, ctx: {} },
       contexts: null,
       ensemble: false,
+      interactionMode: cfg.interactionMode,
+      fallbackModel: cfg.fallbackModel,
+      chatFilter: "all",
+      paletteOpen: false,
+      shortcutsOpen: false,
+      inspectorOpen: false,
+      inspectorTab: "run",
+      studioOpen: false,
+      studioTab: "overview",
+      queuedMessages: {},
+      templates: [],
+      deadLetters: [],
     };
     this.slots.onChange(() => {
       this.set({ slots: { limit: this.slots.limit, running: this.slots.running, queued: this.slots.queued } });
@@ -150,6 +190,7 @@ export class Controller {
       this.slots.pump();
       this.set({ slots: { limit: this.slots.limit, running: this.slots.running, queued: this.slots.queued } });
       if (!this.anyRunning()) this.set({ mode: readSettings(v).mode });
+      if (readSettings(v).fallbackModel !== this.state.fallbackModel) this.set({ fallbackModel: readSettings(v).fallbackModel });
     });
   }
 
@@ -162,6 +203,10 @@ export class Controller {
     const pm = parseModelKey(chosenModel);
     const cfg = readSettings(this.mini.settings);
     const mode = conv?.bot && conv.botMode ? stricterMode(this.state.mode, conv.botMode) : this.state.mode;
+    // The chat's rules, pins and plan come from the open copy; a run in another chat reads its own from storage.
+    const full = this.state.conv && (!conversationId || this.state.conv.id === conversationId) ? this.state.conv : undefined;
+    const fallback = (full?.bot && full.botFallbackModel) || this.state.fallbackModel;
+    const plan = full?.activePlan?.status === "approved" || full?.activePlan?.status === "executing" ? full.activePlan : undefined;
     return {
       mode,
       provider: pm.provider,
@@ -178,6 +223,12 @@ export class Controller {
       tzOffsetMinutes: -new Date().getTimezoneOffset(),
       context: { workspace: this.mini.context?.workspace, project: this.mini.context?.project, workspaceName: this.state.workspaceName, org: this.mini.context?.org },
       origin: "ui" as const,
+      // Always sent, "act" included: an explicit mode overrides a stored `conv.interactionMode` (e.g. "plan" after approving a plan).
+      interactionMode: this.state.interactionMode,
+      ...(fallback ? { fallbackModel: fallback } : {}),
+      ...(full?.permissionRules?.length ? { permissionRules: full.permissionRules } : {}),
+      ...(full?.pinnedContext?.length ? { pinnedContext: full.pinnedContext } : {}),
+      ...(plan ? { activePlan: plan } : {}),
     };
   }
 
@@ -262,7 +313,7 @@ export class Controller {
     const estimated = !rec || rec.estimated === true;
     const used = rec && !rec.estimated ? rec.used : Math.max(rec?.used ?? 0, estimateTokens(conv.history));
     if (!used) return undefined;
-    return { used, window, ratio: used / window, estimated, near: shouldCompact(used, window) };
+    return { used, window, ratio: used / window, estimated, near: shouldCompact(used, window), ...(rec?.breakdown ? { breakdown: rec.breakdown } : {}) };
   }
 
   subscribe(fn: () => void): () => void {
@@ -292,6 +343,7 @@ export class Controller {
   async load(opts: { conversationId?: string; openLast?: boolean } = {}) {
     const [convs] = await Promise.all([this.store.listConversations().catch(() => []), this.loadModels(), this.loadActions(), this.loadSkills(), this.loadEffort()]);
     this.set({ convs, ready: true });
+    void this.loadTemplates();
     let id = opts.conversationId;
     if (!id && opts.openLast) {
       const last = await this.mini.kv.get<string>(LAST_CONV).catch(() => undefined);
@@ -380,13 +432,19 @@ export class Controller {
           : src.kind === "file" && path
             ? path.split("/").pop() || path
             : src.label;
-      const a: ContextAttachment = { kind: src.kind, label, text: text.slice(0, 40_000) };
+      const a: ContextAttachment = { kind: src.kind, label, text: text.slice(0, ATTACH_MAX_CHARS) };
+      if (text.length > ATTACH_MAX_CHARS) this.cutAttachments.set(a, text.length);
       this.set({ attachments: [...this.state.attachments.filter((x) => !(x.kind === a.kind && x.label === a.label)), a] });
     } catch (e) {
       this.set({ error: `Could not attach ${src.label.toLowerCase()}: ${errMessage(e)}` });
     } finally {
       this.set({ attaching: undefined });
     }
+  }
+
+  /** How long an attachment's text was before it was cut to fit, when it was cut. */
+  attachmentCut(a: ContextAttachment): number | undefined {
+    return this.cutAttachments.get(a);
   }
 
   detach(i: number) {
@@ -489,6 +547,7 @@ export class Controller {
     const sameBot = this.state.conv?.id === id;
     this.set({
       conv, runs, failedSend,
+      interactionMode: conv.interactionMode ?? readSettings(this.mini.settings).interactionMode,
       ...(sameBot ? {} : { botStatus: undefined, botSuggestion: this.state.botSuggestion?.convId === id ? this.state.botSuggestion : undefined }),
       ...(this.state.routines?.convId === id ? {} : { routines: undefined }),
     });
@@ -519,6 +578,15 @@ export class Controller {
   botDeletion(id: string) { return this.bots.botDeletion(id); }
   recoverBotDeletion(id: string, observed: unknown) { return this.bots.recoverBotDeletion(id, observed); }
   refreshBotStatus(...a: Parameters<BotActions["refreshBotStatus"]>) { return this.bots.refreshBotStatus(...a); }
+  saveBotTriggers(...a: Parameters<BotActions["saveBotTriggers"]>) { return this.bots.saveBotTriggers(...a); }
+  saveBotHandoffs(...a: Parameters<BotActions["saveBotHandoffs"]>) { return this.bots.saveBotHandoffs(...a); }
+  createCustomSchedule(...a: Parameters<BotActions["createCustomSchedule"]>) { return this.bots.createCustomSchedule(...a); }
+  runBotPlayground(...a: Parameters<BotActions["runBotPlayground"]>) { return this.bots.runBotPlayground(...a); }
+  stopBotPlayground() { this.bots.stopBotPlayground(); }
+  resetBotCircuitBreaker(convId: string) { return this.bots.resetBotCircuitBreaker(convId); }
+  loadDeadLetters(convId?: string) { return this.bots.loadDeadLetters(convId); }
+  retryDeadLetter(id: string) { return this.bots.retryDeadLetter(id); }
+  discardDeadLetter(id: string) { return this.bots.discardDeadLetter(id); }
 
   /** A new, empty chat. Runs in other chats keep going. */
   newChat() {
@@ -787,7 +855,9 @@ export class Controller {
         return;
       }
     }
-    sess.send(t, attachments, journalId ? "queue" : opts.how, journalId);
+    // An `@bot` chip hands this message to that bot (with its instructions and limits).
+    const target = attachments.find((a) => a.kind === "bot" && a.refId && a.refId !== convId)?.refId;
+    sess.send(t, attachments, journalId ? "queue" : opts.how, target ? { ...(journalId ? { id: journalId } : {}), targetBotId: target } : journalId);
     if (!convId && !this.pending.includes(sess)) this.pending.push(sess);
     this.set({ attachments: own ? this.state.attachments : this.state.attachments.filter((a) => !attachments.includes(a)), error: undefined, info: undefined });
     return true;
@@ -1073,8 +1143,341 @@ export class Controller {
     await this.patchConv(id, { memoryOff: off });
   }
 
+  /**
+   * Stop the open chat's run. Messages still waiting behind it come back to the composer (their text joined, their
+   * attachments as chips) unless it already has text on its way; a bot's stay queued, since its journal holds them.
+   */
   stop() {
-    this.session.stop();
+    const giveBack = !this.state.conv?.bot && !this.state.prefill;
+    const returned = this.session.stop(giveBack ? { returnQueued: true } : {});
+    if (!returned.length) return;
+    const text = returned.map((q) => q.text.trim()).filter(Boolean).join("\n\n");
+    const back = returned.flatMap((q) => q.attachments ?? []).filter((a) => !this.state.attachments.includes(a));
+    this.set({
+      ...(text ? { prefill: { text, n: (this.state.prefill?.n ?? 0) + 1 } } : {}),
+      ...(back.length ? { attachments: [...this.state.attachments, ...back] } : {}),
+    });
+  }
+
+  // ---------------------------------------------------------------- v2: modes, plans and reviews
+
+  setInteractionMode(mode: InteractionMode) {
+    this.set({ interactionMode: mode });
+    // Remember the choice on the open chat too, so reopening it comes back in the same mode. A running chat is left alone.
+    const conv = this.state.conv;
+    if (conv && !this.state.session.running && conv.interactionMode !== mode) {
+      void this.editConv((c) => { c.interactionMode = mode; }).catch(() => undefined);
+    }
+  }
+
+  /** Approve the open chat's plan and start carrying it out (in act mode, and in `modeOverride` when given). */
+  async approvePlan(modeOverride?: Mode): Promise<void> {
+    if (!this.state.conv?.activePlan) throw new Error("There is no plan to approve in this chat.");
+    await this.editConv((c) => {
+      if (!c.activePlan) return false;
+      c.activePlan = { ...c.activePlan, status: "approved", approvedAt: Date.now() };
+    });
+    this.set({ interactionMode: "act", ...(modeOverride ? { mode: modeOverride } : {}) });
+    await this.send("Execute the approved plan step by step.", { literal: true });
+  }
+
+  /** Ask for a changed plan: the chat stays in plan mode and the feedback is sent. */
+  async revisePlan(feedback: string): Promise<void> {
+    const text = feedback.trim();
+    if (!text) return;
+    if (this.state.conv?.activePlan && this.state.conv.activePlan.status !== "revised" && !this.state.session.running) {
+      await this.editConv((c) => {
+        if (!c.activePlan) return false;
+        c.activePlan = { ...c.activePlan, status: "revised" };
+      }).catch(() => undefined);
+    }
+    this.set({ interactionMode: "plan" });
+    await this.send(text, { literal: true });
+  }
+
+  /** Have the agent fix a review finding: act mode, and the finding's fix prompt as the message. */
+  async applyReviewFix(fixPrompt: string): Promise<void> {
+    const text = fixPrompt.trim();
+    if (!text) return;
+    this.set({ interactionMode: "act" });
+    await this.send(text, { literal: true });
+  }
+
+  // ---------------------------------------------------------------- v2: the queue behind a run
+
+  removeQueuedMessage(id: string) {
+    if (this.state.conv?.bot) {
+      this.set({ error: "Queued bot messages cannot be removed while they may be dispatched." });
+      return;
+    }
+    this.session.removeQueued(id);
+  }
+
+  updateQueuedMessage(id: string, patch: { text?: string; how?: "queue" | "steer" }) {
+    if (this.state.conv?.bot) {
+      this.set({ error: "Queued bot messages cannot be changed while they may be dispatched." });
+      return;
+    }
+    this.session.updateQueued(id, patch);
+  }
+
+  /**
+   * "Interrupt & send now": the queued message steers the run at once. A message that cannot steer (it is for another
+   * mode or bot, or the run has not started) stops the run instead, and the queue goes out as soon as it has stopped.
+   */
+  interruptAndSend(id: string) {
+    if (this.state.conv?.bot) {
+      this.set({ error: "Queued bot messages cannot be changed while they may be dispatched." });
+      return;
+    }
+    const sess = this.session;
+    if (!sess.snapshot.queue.some((q) => q.id === id)) return;
+    if (!sess.snapshot.running) {
+      sess.resume();
+      return;
+    }
+    sess.updateQueued(id, { how: "steer" });
+    if (!sess.snapshot.queue.some((q) => q.id === id)) return; // it steered the run
+    sess.stop();
+    void sess.idle().then(() => sess.resume());
+  }
+
+  // ---------------------------------------------------------------- v2: branches, forks and checkpoints
+
+  /** Change the open chat's stored object (not while it runs), and show the result. Throws with the reason when it cannot. */
+  private async editConv(fn: (c: Conversation) => void | false): Promise<Conversation> {
+    const id = this.state.conv?.id;
+    if (!id) throw new Error("Send a first message in this chat first.");
+    if (this.state.sessions[id]?.running) throw new Error("Wait for the run to finish first.");
+    const saved = await this.store.withBotLock(id, () => this.store.modifyConversation(id, fn), true);
+    if (!saved) throw new Error("This chat no longer exists.");
+    if (this.state.conv?.id === id) this.set({ conv: this.withListFields(saved) });
+    this.announce();
+    return saved;
+  }
+
+  /**
+   * Start a branch of the open chat at an item; the thread it leaves is kept. With `edit` on a person's message the
+   * branch ends before it and the message (text and attachments) goes to the composer; otherwise the branch keeps the
+   * item. False, with the reason in `error`, when it cannot.
+   */
+  async branchChatFromItem(itemId: string, opts: { edit?: boolean; label?: string } = {}): Promise<boolean> {
+    let res: ReturnType<typeof branchFromItem> | undefined;
+    try {
+      await this.editConv((c) => {
+        res = branchFromItem(c, itemId, { ...(opts.label ? { label: opts.label } : {}), includeItem: !opts.edit });
+        if (!res.ok) return false;
+      });
+    } catch (e) {
+      this.set({ error: errMessage(e) });
+      return false;
+    }
+    const r = res as ReturnType<typeof branchFromItem> | undefined;
+    if (!r?.ok) {
+      this.set({ error: BRANCH_REASONS[r?.reason ?? ""] ?? "Could not start a branch there." });
+      return false;
+    }
+    const id = this.state.conv?.id;
+    if (id) await this.open(id);
+    const add = (r.prefillAttachments ?? []).filter((a) => a.kind !== "image" || !!a.data);
+    this.set({
+      error: undefined,
+      ...(r.prefillText ? { prefill: { text: r.prefillText, n: (this.state.prefill?.n ?? 0) + 1 } } : {}),
+      ...(add.length ? { attachments: [...this.state.attachments, ...add] } : {}),
+    });
+    return true;
+  }
+
+  /** Make another branch of the open chat the active one. */
+  async switchChatBranch(branchId: string): Promise<boolean> {
+    let ok = false;
+    try {
+      await this.editConv((c) => {
+        ok = switchBranch(c, branchId);
+        if (!ok) return false;
+      });
+    } catch (e) {
+      this.set({ error: errMessage(e) });
+      return false;
+    }
+    if (!ok) {
+      this.set({ error: "Could not switch to that branch." });
+      return false;
+    }
+    const id = this.state.conv?.id;
+    if (id) await this.open(id);
+    return true;
+  }
+
+  /** Step to the branch before (-1) or after (1) the open one, in the order they were made. */
+  async stepChatBranch(d: 1 | -1): Promise<boolean> {
+    const conv = this.state.conv;
+    const list = conv?.branches ?? [];
+    if (!conv || list.length < 2) return false;
+    const at = Math.max(0, list.findIndex((b) => b.id === (conv.activeBranchId ?? MAIN_BRANCH_ID)));
+    return this.switchChatBranch(list[(at + d + list.length) % list.length]!.id);
+  }
+
+  /** Act, then Plan, then Review, and round again. */
+  cycleInteractionMode() {
+    const at = INTERACTION_MODES.indexOf(this.state.interactionMode ?? "act");
+    this.setInteractionMode(INTERACTION_MODES[(at + 1) % INTERACTION_MODES.length]!);
+  }
+
+  /** Copy the open chat (whole, or up to an item) into a new chat and open it. Returns the new chat's id. */
+  async forkChat(itemId?: string, title?: string): Promise<string | undefined> {
+    const id = this.state.conv?.id;
+    if (!id) return undefined;
+    try {
+      const r = await forkConversation(this.store, id, { ...(itemId ? { itemId } : {}), ...(title ? { title } : {}) });
+      if (!r.ok) {
+        this.set({ error: BRANCH_REASONS[r.reason] ?? "Could not fork this chat." });
+        return undefined;
+      }
+      await this.refreshList();
+      await this.open(r.conversation.id);
+      this.announce();
+      return r.conversation.id;
+    } catch (e) {
+      this.set({ error: `Could not fork this chat: ${errMessage(e)}` });
+      return undefined;
+    }
+  }
+
+  /**
+   * Put the files and notes a run changed back to how its checkpoint has them, from the full copies kept out of band.
+   * A file changed since the run is a conflict and is left alone unless `force`; `dryRun` only plans and checks;
+   * `paths` narrows it to some files. `restored` counts everything put back (files rewritten and new files removed).
+   */
+  async restoreCheckpointFiles(checkpointId: string, opts: Pick<RewindFilesOptions, "dryRun" | "force" | "paths"> = {}): Promise<RestoreFilesResult> {
+    const none = (error: string): RestoreFilesResult => ({ checkpointId, plan: [], steps: [], restored: 0, deleted: 0, skipped: 0, conflicts: [], errors: [error] });
+    const conv = this.state.conv;
+    if (!conv?.checkpoints?.some((c) => c.id === checkpointId)) return none("That checkpoint is no longer kept.");
+    if (!opts.dryRun && this.state.sessions[conv.id]?.running) return none("Wait for the run to finish first.");
+    try {
+      const r = await rewindFiles(this.platform, conv, checkpointId, opts);
+      return { ...r, restored: r.restored + r.deleted, steps: r.plan };
+    } catch (e) {
+      return none(errMessage(e));
+    }
+  }
+
+  // ---------------------------------------------------------------- v2: pinned context, rules, templates, mentions
+
+  async pinContext(item: Omit<PinnedContextItem, "id" | "addedAt">): Promise<void> {
+    if (!item.content?.trim()) throw new Error("There is nothing to pin.");
+    await this.editConv((c) => {
+      const list = c.pinnedContext ?? [];
+      if (list.length >= MAX_PINS) throw new Error(`A chat can pin at most ${MAX_PINS} items; unpin one first.`);
+      c.pinnedContext = [...list, { ...item, label: item.label.trim().slice(0, 120) || "Pinned", id: partId("pin"), addedAt: Date.now() }];
+    });
+  }
+
+  async unpinContext(id: string): Promise<void> {
+    await this.editConv((c) => {
+      if (!c.pinnedContext?.some((p) => p.id === id)) return false;
+      const rest = c.pinnedContext.filter((p) => p.id !== id);
+      if (rest.length) c.pinnedContext = rest;
+      else delete c.pinnedContext;
+    });
+  }
+
+  async addPermissionRule(rule: Omit<PermissionRule, "id" | "createdAt">): Promise<void> {
+    if (!rule.actionPattern?.trim()) throw new Error("A rule needs an action pattern.");
+    await this.editConv((c) => {
+      const list = c.permissionRules ?? [];
+      if (list.length >= MAX_RULES) throw new Error(`A chat can hold at most ${MAX_RULES} rules; remove one first.`);
+      c.permissionRules = [...list, { ...rule, actionPattern: rule.actionPattern.trim(), id: partId("rule"), createdAt: Date.now() }];
+    });
+  }
+
+  async removePermissionRule(id: string): Promise<void> {
+    await this.editConv((c) => {
+      if (!c.permissionRules?.some((r) => r.id === id)) return false;
+      const rest = c.permissionRules.filter((r) => r.id !== id);
+      if (rest.length) c.permissionRules = rest;
+      else delete c.permissionRules;
+    });
+  }
+
+  private async loadTemplates() {
+    try {
+      const list = await this.mini.kv.get<PromptTemplate[]>(TEMPLATES_KEY);
+      if (Array.isArray(list)) this.set({ templates: list.filter((t) => t && typeof t.name === "string" && typeof t.body === "string") });
+    } catch {
+      // no storage: only the built-in templates
+    }
+  }
+
+  /** Save one of the person's prompt templates; one with the same name is replaced. */
+  async saveTemplate(tpl: Omit<PromptTemplate, "id" | "createdAt">): Promise<void> {
+    const name = tpl.name.trim().replace(/^\//, "").toLowerCase();
+    if (!/^[a-z0-9][a-z0-9_-]{0,39}$/.test(name)) throw new Error("A template's name is 1 to 40 letters, digits, - or _.");
+    if (!tpl.body?.trim()) throw new Error("A template needs a body.");
+    const { builtin: _builtin, ...rest } = tpl;
+    const next: PromptTemplate = { ...rest, name, id: partId("tpl"), createdAt: Date.now() };
+    const others = this.state.templates.filter((t) => t.name !== name);
+    if (others.length >= MAX_TEMPLATES) throw new Error(`You can keep at most ${MAX_TEMPLATES} templates; delete one first.`);
+    const templates = [next, ...others];
+    await this.mini.kv.set(TEMPLATES_KEY, templates);
+    this.set({ templates });
+  }
+
+  async deleteTemplate(id: string): Promise<void> {
+    const templates = this.state.templates.filter((t) => t.id !== id);
+    if (templates.length === this.state.templates.length) return;
+    await this.mini.kv.set(TEMPLATES_KEY, templates);
+    this.set({ templates });
+  }
+
+  /** Attach one memory note to the next message. */
+  async attachMemory(itemId: string): Promise<void> {
+    const item = this.state.memory.items.find((m) => m.id === itemId) ?? (await this.memory.items(this.memoryContext(), { all: true })).find((m) => m.id === itemId);
+    if (!item) throw new Error("That memory is no longer kept.");
+    const label = item.text.length > 40 ? `${item.text.slice(0, 39)}…` : item.text;
+    const text = item.detail ? `${item.text}\n${item.detail}` : item.text;
+    this.set({ attachments: [...this.state.attachments.filter((a) => !(a.kind === "memory" && a.refId === itemId)), { kind: "memory", label, refId: itemId, text }] });
+  }
+
+  /** Hand the next message to a bot: an `@bot` chip, which `send` turns into the message's target. One bot at a time. */
+  attachBotMention(botId: string) {
+    const bot = this.state.convs.find((c) => c.id === botId && c.bot);
+    if (!bot) {
+      this.set({ error: "That bot no longer exists." });
+      return;
+    }
+    if (botId === this.state.conv?.id) return;
+    this.set({ attachments: [...this.state.attachments.filter((a) => a.kind !== "bot"), { kind: "bot", label: bot.title, refId: botId, text: "" }] });
+  }
+
+  // ---------------------------------------------------------------- v2: workspace navigation
+
+  setChatFilter(f: ChatFilter) {
+    this.set({ chatFilter: f });
+  }
+
+  togglePalette(open?: boolean) {
+    this.set({ paletteOpen: open ?? !this.state.paletteOpen });
+  }
+
+  toggleShortcuts(open?: boolean) {
+    this.set({ shortcutsOpen: open ?? !this.state.shortcutsOpen });
+  }
+
+  toggleInspector(open?: boolean, tab?: InspectorTab) {
+    // Asking for another tab of an open inspector shows that tab instead of closing it.
+    const next = open ?? (tab && tab !== this.state.inspectorTab ? true : !this.state.inspectorOpen);
+    this.set({ inspectorOpen: next, ...(tab ? { inspectorTab: tab } : {}) });
+  }
+
+  /** Open Bot Studio on a bot (or, without one, on a new bot's builder). */
+  openBotStudio(botId?: string, tab?: BotStudioTab) {
+    this.set({ studioOpen: true, studioBotId: botId, studioTab: tab ?? (botId ? "overview" : "builder") });
+    void this.bots.loadDeadLetters(botId);
+  }
+
+  closeBotStudio() {
+    this.set({ studioOpen: false });
   }
 
   async restoreFailedSend(currentText = "") {
@@ -1465,6 +1868,18 @@ export class Controller {
         this.tasksChanged();
         break;
       }
+      case "queue": {
+        const queuedMessages = { ...this.state.queuedMessages };
+        if (ev.items.length) queuedMessages[ev.conversationId] = ev.items;
+        else delete queuedMessages[ev.conversationId];
+        this.set({ queuedMessages });
+        break;
+      }
+      case "settled":
+        // Everything after the run (memory, delivery, a bot's health and dead letters) is saved now.
+        this.tasksChanged();
+        if (this.state.studioOpen && (!this.state.studioBotId || this.state.studioBotId === ev.conversationId)) void this.bots.loadDeadLetters(this.state.studioBotId);
+        break;
       case "island":
         break;
     }

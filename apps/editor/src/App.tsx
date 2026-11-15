@@ -3,16 +3,31 @@ import { EditorSelection, EditorState, Text, Transaction } from "@codemirror/sta
 import { gotoLine } from "@codemirror/search";
 import { EditorView } from "@codemirror/view";
 import { mini } from "@mini/sdk";
-import { Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Kbd, Spinner } from "@mini/kit";
+import { Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Kbd, MenuItem, Popover, Segmented, Spinner } from "@mini/kit";
+import { ASK_KINDS, askIntent, askPrompt, lineRange, selectionOf, type AskKind, type CodeSelection } from "./ask";
 import { baseExtensions, langCompartment } from "./cm";
-import { explain, fsx, indexFiles, isNoWorkspace } from "./files";
+import { collapse, diffLines, diffStats, parseUnified, type DiffRow } from "./diff";
+import { DiffView } from "./DiffView";
+import { DraftSaver, DraftStore, browserStorage, shouldRestore } from "./drafts";
+import { explain, fsx, indexFiles, isNoWorkspace, walkFiles } from "./files";
+import { FindInFiles } from "./FindInFiles";
 import { loadLang } from "./lang";
-import { LANG_LABEL, Lang, MAX_OPEN_BYTES, WORKSPACE, basename, dirname, fileUrlPath, join, langOf, looksBinary, relCandidates, relPath } from "./paths";
+import { isMarkdownPath, renderMarkdown } from "./markdown";
+import { LANG_LABEL, Lang, MAX_OPEN_BYTES, WORKSPACE, basename, dirname, extname, fileUrlPath, join, langOf, looksBinary, relCandidates, relPath } from "./paths";
 import { QuickOpen } from "./QuickOpen";
+import { searchWorkspace, type ResultTarget, type SearchOptions } from "./search";
 import { DirState, Tree } from "./Tree";
 
-interface Tab { path: string; name: string; lang: Lang; dirty: boolean; mtime: number; kind: "text" | "binary" | "large"; note?: string; external?: boolean }
+interface Tab { path: string; name: string; lang: Lang; dirty: boolean; mtime: number; kind: "text" | "binary" | "large"; note?: string; external?: boolean; /** When the restored draft was written (ms), while its banner shows. */ restored?: number }
 type Pos = { line?: number; column?: number };
+type Mode = "edit" | "preview" | "diff";
+type CheckpointDiff = { path: string } & ({ loading: true } | { error: string } | { none: true } | { rows: DiffRow[]; note?: string; label: string });
+
+/** host.fs times as milliseconds, whichever unit the host reports. */
+const toMs = (t: number): number => (t > 0 && t < 1e11 ? t * 1000 : t);
+const clock = (at: number): string => new Date(at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+const wholeNumber = (v: unknown): number | undefined => { const n = typeof v === "string" ? Number(v) : v; return typeof n === "number" && Number.isFinite(n) && n >= 1 ? Math.floor(n) : undefined; };
+const WALK_TTL_MS = 30_000;
 
 export function App() {
   const [tabs, setTabs] = useState<Tab[]>([]);
@@ -24,13 +39,21 @@ export function App() {
   const [fatal, setFatal] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [quick, setQuick] = useState(false);
+  const [find, setFind] = useState<string | null>(null);
   const [index, setIndex] = useState<{ files: string[]; truncated: boolean; loading: boolean }>({ files: [], truncated: false, loading: false });
   const [newFile, setNewFile] = useState<string | null>(null);
   const [confirmClose, setConfirmClose] = useState<string | null>(null);
   const [pos, setPos] = useState({ line: 1, col: 1 });
+  const [sel, setSel] = useState<{ from: number; to: number } | null>(null);
   const [saving, setSaving] = useState<Set<string>>(new Set());
   const [width, setWidth] = useState(9999);
   const [showTree, setShowTree] = useState(true);
+  const [mode, setMode] = useState<Mode>("edit");
+  const [diffBase, setDiffBase] = useState<"saved" | "checkpoint">("saved");
+  const [checkpoint, setCheckpoint] = useState<CheckpointDiff | null>(null);
+  const [rev, setRev] = useState(0);
+  const [askMenu, setAskMenu] = useState<{ x: number; y: number } | null>(null);
+  const [answer, setAnswer] = useState<{ title: string; text?: string } | null>(null);
   const compact = width < 640;
 
   const host = useRef<HTMLDivElement>(null);
@@ -40,10 +63,26 @@ export function App() {
   const saved = useRef(new Map<string, Text>());
   const tabsRef = useRef<Tab[]>([]); tabsRef.current = tabs;
   const activeRef = useRef<string | null>(null);
+  const modeRef = useRef<Mode>("edit"); modeRef.current = mode;
   const indexed = useRef(false);
   const saves = useRef(new Map<string, Promise<boolean>>());
+  const wsRef = useRef(mini.context.workspace);
+  const lastQuery = useRef("");
+  const walked = useRef<{ at: number; ws: string; data: Awaited<ReturnType<typeof walkFiles>> } | null>(null);
+  const askSeq = useRef(0);
+
+  const store = useMemo(() => new DraftStore(browserStorage()), []);
+  const saver = useMemo(() => new DraftSaver(store), [store]);
 
   const patchTab = useCallback((path: string, patch: Partial<Tab>) => setTabs((ts) => ts.map((t) => (t.path === path ? { ...t, ...patch } : t))), []);
+  const stateOf = (path: string): EditorState | undefined => (activeRef.current === path && view.current ? view.current.state : states.current.get(path));
+
+  /** What to keep as the draft of `path` right now, or null when it is clean, closed, or belongs to another workspace. */
+  const draftSource = (ws: string, path: string) => {
+    const st = stateOf(path), base = saved.current.get(path), t = tabsRef.current.find((x) => x.path === path);
+    if (!st || !base || !t || wsRef.current !== ws || st.doc.eq(base)) return null;
+    return { text: st.doc.toString(), mtime: t.mtime };
+  };
 
   // ------------------------------------------------------------------ editor view
   const cbs = useRef({
@@ -52,8 +91,15 @@ export function App() {
       const dirty = !v.state.doc.eq(saved.current.get(p) ?? v.state.doc);
       const t = tabsRef.current.find((x) => x.path === p);
       if (t && t.dirty !== dirty) patchTab(p, { dirty });
+      const ws = wsRef.current;
+      saver.schedule(ws, p, () => draftSource(ws, p));
     },
-    onSelection: (v: EditorView) => { const h = v.state.selection.main.head; const l = v.state.doc.lineAt(h); setPos({ line: l.number, col: h - l.from + 1 }); },
+    onSelection: (v: EditorView) => {
+      const m = v.state.selection.main, l = v.state.doc.lineAt(m.head);
+      setPos({ line: l.number, col: m.head - l.from + 1 });
+      const s = m.empty || !activeRef.current ? null : selectionOf(v.state, activeRef.current);
+      setSel((old) => (s ? (old && old.from === s.startLine && old.to === s.endLine ? old : { from: s.startLine, to: s.endLine }) : null));
+    },
     onSave: () => { void save(); },
     onQuickOpen: () => { void openQuick(); },
   });
@@ -78,18 +124,26 @@ export function App() {
 
   const activate = useCallback((path: string | null, at?: Pos) => {
     stash();
-    activeRef.current = path; setActive(path);
+    activeRef.current = path; setActive(path); setSel(null);
     const v = view.current;
     if (!path || !v) return;
     const st = states.current.get(path);
     if (st) {
       v.setState(st);
+      cbs.current.onSelection(v);
       if (at?.line) {
-        const ln = v.state.doc.line(Math.min(Math.max(1, at.line), v.state.doc.lines));
-        const head = Math.min(ln.to, ln.from + Math.max(0, (at.column ?? 1) - 1));
-        v.dispatch({ selection: EditorSelection.cursor(head), effects: EditorView.scrollIntoView(head, { y: "center" }) });
+        const line = at.line, column = at.column;
+        const jump = () => {
+          if (activeRef.current !== path) return;
+          const ln = v.state.doc.line(Math.min(Math.max(1, line), v.state.doc.lines));
+          const head = Math.min(ln.to, ln.from + Math.max(0, (column ?? 1) - 1));
+          v.dispatch({ selection: EditorSelection.cursor(head), effects: EditorView.scrollIntoView(head, { y: "center" }) });
+          v.focus();
+        };
+        // A jump to a line always lands in the editor; when another mode was showing, wait until the editor is laid out again.
+        if (modeRef.current === "edit") jump(); else { setMode("edit"); requestAnimationFrame(jump); }
       }
-      requestAnimationFrame(() => v.focus());
+      requestAnimationFrame(() => { if (modeRef.current === "edit") v.focus(); });
     }
   }, []);
 
@@ -111,14 +165,14 @@ export function App() {
     setDirs((d) => { if (!d[path]?.entries) void loadDir(path); return d; });
   }, [loadDir]);
 
-  const refreshTree = useCallback(() => { void loadDir(""); expandedRef.current.forEach((p) => void loadDir(p)); indexed.current = false; }, [loadDir]);
+  const refreshTree = useCallback(() => { void loadDir(""); expandedRef.current.forEach((p) => void loadDir(p)); indexed.current = false; walked.current = null; }, [loadDir]);
   const expandedRef = useRef(expanded); expandedRef.current = expanded;
 
   // ------------------------------------------------------------------ files
   const openFile = useCallback(async (input: string, at?: Pos): Promise<string> => {
     let path: string;
     try { path = relPath(input); if (!path) throw new Error("That is the workspace folder, not a file."); } catch (e) { setError((e as Error).message); throw e; }
-    setQuick(false);
+    setQuick(false); setFind(null);
     if (tabsRef.current.some((t) => t.path === path)) { activate(path, at); return path; }
     try {
       const name = basename(path), lang = langOf(name);
@@ -128,11 +182,18 @@ export function App() {
       if (st.size > MAX_OPEN_BYTES) tab = { path, name, lang, dirty: false, mtime: st.mtime, kind: "large", note: `${(st.size / 1048576).toFixed(1)} MB is too large to edit here (limit ${MAX_OPEN_BYTES / 1048576} MB).` };
       else {
         const text = await fsx.read(path);
+        if (tabsRef.current.some((t) => t.path === path)) { activate(path, at); return path; } // opened twice at once
         if (looksBinary(text)) tab = { path, name, lang, dirty: false, mtime: st.mtime, kind: "binary", note: "This looks like a binary file, so it is not shown." };
         else {
-          tab = { path, name, lang, dirty: false, mtime: st.mtime, kind: "text" };
-          const s = newState(text, lang, path);
-          states.current.set(path, s); saved.current.set(path, s.doc);
+          // An unsaved draft from an earlier session comes back when it is newer than the file; an older one is dropped.
+          const ws = wsRef.current, draft = store.load(ws, path);
+          const restore = shouldRestore(draft, { text, mtime: toMs(st.mtime) }) ? draft : null;
+          if (draft && !restore) store.clear(ws, path);
+          const s = newState(restore ? restore.text : text, lang, path);
+          const disk = restore ? Text.of(text.split(/\r\n?|\n/)) : s.doc;
+          const dirty = !s.doc.eq(disk);
+          tab = { path, name, lang, dirty, mtime: st.mtime, kind: "text", ...(dirty && restore ? { restored: restore.at } : {}) };
+          states.current.set(path, s); saved.current.set(path, disk);
         }
       }
       setTabs((ts) => [...ts, tab]);
@@ -144,13 +205,13 @@ export function App() {
       for (const p of parts) { acc = join(acc, p); setExpanded((s) => new Set(s).add(acc)); const a = acc; setDirs((d) => { if (!d[a]?.entries) void loadDir(a); return d; }); }
       return path;
     } catch (e) { setError(explain(e)); throw e; }
-  }, [activate, loadDir]);
+  }, [activate, loadDir, store]);
 
   const save = useCallback(async () => {
     const p = activeRef.current, v = view.current;
     const t = tabsRef.current.find((x) => x.path === p);
     if (!p || !v || !t || t.kind !== "text") return false;
-    const doc = v.state.doc;
+    const doc = v.state.doc, ws = wsRef.current;
     const previous = saves.current.get(p);
     setError(null);
     let pending!: Promise<boolean>;
@@ -158,12 +219,14 @@ export function App() {
       if (previous) await previous;
       try {
         await fsx.write(p, doc.toString());
-        if (!tabsRef.current.some((tab) => tab.path === p)) return false;
+        if (wsRef.current !== ws || !tabsRef.current.some((tab) => tab.path === p)) return false;
         saved.current.set(p, doc);
         const st = await fsx.stat(p).catch(() => null);
-        const current = activeRef.current === p ? view.current?.state : states.current.get(p);
+        const current = stateOf(p);
         const clean = (current?.doc.eq(doc) ?? false) && saves.current.get(p) === pending;
-        patchTab(p, { dirty: !clean, mtime: st?.mtime ?? t.mtime, external: false });
+        if (clean) saver.discard(ws, p);
+        patchTab(p, { dirty: !clean, mtime: st?.mtime ?? t.mtime, external: false, restored: undefined });
+        setRev((r) => r + 1);
         mini.ui.toast(`Saved ${t.name}`);
         return clean;
       } catch (e) { setError(`Could not save ${t.name}: ${explain(e)}`); return false; }
@@ -174,20 +237,22 @@ export function App() {
       if (saves.current.get(p) === pending) saves.current.delete(p);
       setSaving(new Set(saves.current.keys()));
     }
-  }, [patchTab]);
+  }, [patchTab, saver]);
 
   const doClose = useCallback((path: string) => {
     const list = tabsRef.current; const i = list.findIndex((t) => t.path === path);
     if (i < 0) return;
     const next = list.filter((t) => t.path !== path);
     states.current.delete(path); saved.current.delete(path);
+    saver.discard(wsRef.current, path); // closed without saving: the edits were given up
     if (activeRef.current === path) { activeRef.current = null; stash(); }
     setTabs(next); tabsRef.current = next;
-    if (activeRef.current === null && next.length) activate((next[i] ?? next[i - 1])!.path); else if (!next.length) { activeRef.current = null; setActive(null); }
-  }, [activate]);
+    if (activeRef.current === null && next.length) activate((next[i] ?? next[i - 1])!.path); else if (!next.length) { activeRef.current = null; setActive(null); setSel(null); }
+  }, [activate, saver]);
 
   const closeTab = (path: string) => { const t = tabsRef.current.find((x) => x.path === path); if (t?.dirty) setConfirmClose(path); else doClose(path); };
 
+  /** Replace the buffer with the file on disk (also how a restored draft is discarded). */
   const reload = useCallback(async (path: string) => {
     try {
       const [text, st] = await Promise.all([fsx.read(path), fsx.stat(path)]);
@@ -195,11 +260,13 @@ export function App() {
       const isActive = activeRef.current === path && view.current;
       const base = isActive ? view.current!.state : cur;
       const tr = base.update({ changes: { from: 0, to: base.doc.length, insert: text }, annotations: Transaction.addToHistory.of(false) });
-      if (isActive) view.current!.dispatch(tr); else states.current.set(path, tr.state);
       saved.current.set(path, tr.state.doc);
-      patchTab(path, { dirty: false, mtime: st.mtime, external: false });
+      if (isActive) view.current!.dispatch(tr); else states.current.set(path, tr.state);
+      saver.discard(wsRef.current, path);
+      patchTab(path, { dirty: false, mtime: st.mtime, external: false, restored: undefined });
+      setRev((r) => r + 1);
     } catch (e) { setError(explain(e)); }
-  }, [patchTab]);
+  }, [patchTab, saver]);
 
   /** Pick up edits made outside the editor (agent, terminal): reload clean tabs, flag dirty ones. */
   const checkExternal = useCallback(async () => {
@@ -214,7 +281,7 @@ export function App() {
   }, [patchTab, reload]);
 
   const openQuick = useCallback(async () => {
-    setQuick(true);
+    setFind(null); setQuick(true);
     if (indexed.current) return;
     indexed.current = true;
     setIndex((i) => ({ ...i, loading: true }));
@@ -249,47 +316,162 @@ export function App() {
     } catch (e) { setError(explain(e)); }
   };
 
+  /** `{ path, line, column }` as view params (at open and on later hand-offs): open the file there. */
+  const openParams = (params: unknown) => {
+    const p = params as { path?: unknown; line?: unknown; column?: unknown } | null | undefined;
+    if (typeof p?.path === "string" && p.path) void openFile(p.path, { line: wholeNumber(p.line), column: wholeNumber(p.column) }).catch(() => {});
+  };
+
+  // ------------------------------------------------------------------ find in files
+  const openFind = () => {
+    const v = view.current, m = v?.state.selection.main;
+    const picked = v && m && !m.empty && activeRef.current && modeRef.current === "edit" ? v.state.sliceDoc(m.from, m.to) : "";
+    setQuick(false);
+    setFind(picked && picked.length <= 100 && !picked.includes("\n") ? picked : lastQuery.current);
+  };
+
+  const runSearch = (query: string, opts: SearchOptions, cancelled: () => boolean) => searchWorkspace(query, opts, {
+    // The Files app narrows the search to the files that contain the text; anything but a plain answer falls back to scanning here.
+    remote: async (q) => {
+      const r = await mini.invoke("files.search.v1", { query: q, maxDepth: 8, byteBudget: 5_000_000 });
+      if (r.status !== "ok") return null;
+      const out = r.output as { results?: { path?: unknown; kind?: unknown }[]; truncated?: unknown } | null;
+      if (!Array.isArray(out?.results)) return null;
+      return { paths: out.results.filter((x) => x.kind === "file" && typeof x.path === "string").map((x) => x.path as string), truncated: !!out.truncated };
+    },
+    walk: async () => {
+      const w = walked.current, ws = wsRef.current;
+      if (w && w.ws === ws && Date.now() - w.at < WALK_TTL_MS) return w.data;
+      const data = await walkFiles();
+      walked.current = { at: Date.now(), ws, data };
+      return data;
+    },
+    read: (path) => fsx.read(path),
+    buffers: new Map(tabsRef.current.filter((t) => t.kind === "text").flatMap((t) => { const st = stateOf(t.path); return st ? [[t.path, st.doc.toString()] as [string, string]] : []; })),
+  }, cancelled);
+
+  const pickResult = (t: ResultTarget) => { void openFile(t.path, { line: t.line, column: t.column }).catch(() => {}); };
+
+  // ------------------------------------------------------------------ ask agent
+  const openLink = (url: string) => { void mini.intents.send({ intent: "open.url", data: { url } }).then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toast(r.error.message); }).catch(() => {}); };
+
+  /** Without an app that takes `ask.agent`: run the agent directly and show its answer here. */
+  const askDirect = async (kind: AskKind, s: CodeSelection, why: string) => {
+    const mine = ++askSeq.current;
+    const title = `${ASK_KINDS.find((k) => k.kind === kind)!.label} ${lineRange(s.startLine, s.endLine)} of ${basename(s.path)}`;
+    setAnswer({ title });
+    try {
+      const out = await mini.call<{ text?: string }>("agent.ask.v1", { prompt: askPrompt(kind, s) });
+      if (askSeq.current === mine) setAnswer({ title, text: out?.text?.trim() || "The agent finished without an answer." });
+    } catch {
+      if (askSeq.current !== mine) return;
+      setAnswer(null);
+      setError(`Could not ask the agent: ${why}`);
+    }
+  };
+
+  const ask = async (kind: AskKind) => {
+    setAskMenu(null);
+    const v = view.current, t = tabsRef.current.find((x) => x.path === activeRef.current);
+    if (!v || !t || t.kind !== "text") return;
+    const s = selectionOf(v.state, t.path, extname(t.name) || undefined);
+    if (!s) { mini.ui.toast("Select the code to ask about first."); return; }
+    try {
+      const r = await mini.intents.send(askIntent(kind, s));
+      if (r.ok || r.status !== "error") { if (r.status === "denied" && r.error) mini.ui.toast(r.error.message); return; }
+      await askDirect(kind, s, r.error?.message ?? "No app took the request.");
+    } catch (e) { await askDirect(kind, s, explain(e)); }
+  };
+
+  /** What the window-level handlers call: always the functions of the latest render. */
+  const act = useRef({ openFind, ask, openParams, openFileUrl });
+  act.current = { openFind, ask, openParams, openFileUrl };
+
   // ------------------------------------------------------------------ lifecycle
   useEffect(() => {
-    void loadDir("").then(() => {
-      const p = (mini.view.params as { path?: string; line?: number } | undefined);
-      if (p?.path) void openFile(p.path, { line: p.line }).catch(() => {});
-    });
-    const offVis = mini.on("visibility", (v) => { if (v) { void checkExternal(); refreshTree(); } });
+    void loadDir("").then(() => act.current.openParams(mini.view.params));
+    const offVis = mini.on("visibility", (v) => { if (v) { void checkExternal(); refreshTree(); } else saver.flush(); });
     const onFocus = () => { void checkExternal(); };
+    const onHide = () => saver.flush();
     window.addEventListener("focus", onFocus);
-    const offCtx = mini.on("context", () => { tabsRef.current.forEach((t) => { states.current.delete(t.path); }); saved.current.clear(); setTabs([]); tabsRef.current = []; activeRef.current = null; setActive(null); setDirs({}); setExpanded(new Set()); indexed.current = false; void loadDir(""); });
+    window.addEventListener("pagehide", onHide);
+    const offCtx = mini.on("context", (ctx) => {
+      saver.flush(); // drafts of the workspace being left, under its own key
+      wsRef.current = ctx?.workspace ?? mini.context.workspace;
+      askSeq.current++;
+      tabsRef.current.forEach((t) => { states.current.delete(t.path); }); saved.current.clear(); setTabs([]); tabsRef.current = []; activeRef.current = null; setActive(null); setSel(null);
+      setDirs({}); setExpanded(new Set()); indexed.current = false; walked.current = null; lastQuery.current = "";
+      setFind(null); setQuick(false); setAskMenu(null); setAnswer(null); setCheckpoint(null); setMode("edit");
+      void loadDir("");
+    });
     // open.url with a file: URL (CONTRACT § 3.8): open it here when it is inside the workspace folder.
-    const offIntent = mini.on("intent", (i) => { if (i.intent === "open.url") void openFileUrl((i.data as { url?: unknown }).url); });
+    const offIntent = mini.on("intent", (i) => { if (i.intent === "open.url") void act.current.openFileUrl((i.data as { url?: unknown }).url); });
+    // New params for a view that is already open (the shell's search, another app's "open at line").
+    const offCmd = mini.on("command", (c) => { if (c.name === "view.params") act.current.openParams((c.args as { params?: unknown } | undefined)?.params); });
     const offOpen = mini.handle("editor.open.v1", async (input: { path: string; line?: number; column?: number }) => {
-      const path = await openFile(input.path, { line: input.line, column: input.column });
+      const path = await openFile(input.path, { line: wholeNumber(input.line), column: wholeNumber(input.column) });
       return { opened: true, path };
     });
     const ro = new ResizeObserver(([e]) => setWidth(e!.contentRect.width));
     if (rootRef.current) ro.observe(rootRef.current);
     const key = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return; // the editor's own keymap already handled it (avoids a double save)
-      const mod = e.metaKey || e.ctrlKey;
-      if (mod && !e.shiftKey && e.key.toLowerCase() === "p") { e.preventDefault(); void openQuick(); }
-      else if (mod && !e.shiftKey && e.key.toLowerCase() === "s") { e.preventDefault(); void save(); }
-      else if (mod && !e.shiftKey && e.key.toLowerCase() === "g" && view.current) { e.preventDefault(); view.current.focus(); gotoLine(view.current); }
+      const mod = e.metaKey || e.ctrlKey, k = e.key.toLowerCase();
+      if (!mod || e.altKey) return;
+      if (!e.shiftKey && k === "p") { e.preventDefault(); void openQuick(); }
+      else if (!e.shiftKey && k === "s") { e.preventDefault(); void save(); }
+      else if (!e.shiftKey && k === "g" && view.current && modeRef.current === "edit") { e.preventDefault(); view.current.focus(); gotoLine(view.current); }
+      else if (e.shiftKey && k === "f") { e.preventDefault(); act.current.openFind(); }
+      else if (e.shiftKey && (k === "e" || k === "r" || k === "x") && modeRef.current === "edit" && view.current?.hasFocus) { e.preventDefault(); void act.current.ask(k === "e" ? "explain" : k === "r" ? "review" : "fix"); }
     };
     window.addEventListener("keydown", key);
-    return () => { offVis(); offCtx(); offOpen(); offIntent(); ro.disconnect(); window.removeEventListener("focus", onFocus); window.removeEventListener("keydown", key); };
+    return () => { saver.flush(); offVis(); offCtx(); offOpen(); offIntent(); offCmd(); ro.disconnect(); window.removeEventListener("focus", onFocus); window.removeEventListener("pagehide", onHide); window.removeEventListener("keydown", key); };
   }, []);
 
   useEffect(() => { if (compact) setShowTree(false); else setShowTree(true); }, [compact]);
 
   const tab = tabs.find((t) => t.path === active);
+  const isText = !!tab && tab.kind === "text";
+  const isMd = isText && isMarkdownPath(tab.name);
+  const shown: Mode = !isText ? "edit" : mode === "preview" && !isMd ? "edit" : mode;
+  const showEditor = isText && shown === "edit";
+
   useEffect(() => {
     mini.ui.setTitle(tab ? `${tab.name}${tab.dirty ? " •" : ""}` : "Editor", tab ? `Editor · ${tab.path}` : undefined);
   }, [tab?.path, tab?.name, tab?.dirty]);
-  useEffect(() => { const v = view.current; if (v) requestAnimationFrame(() => v.requestMeasure()); }, [showTree, compact, active]);
+  useEffect(() => { const v = view.current; if (v) requestAnimationFrame(() => v.requestMeasure()); }, [showTree, compact, active, shown]);
+
+  // The editor is hidden in the other modes, so the buffer cannot change while they show: read it when they open.
+  const bufferText = useMemo(() => (isText && shown !== "edit" ? stateOf(tab.path)?.doc.toString() ?? "" : ""), [shown, active, rev, isText]);
+  const preview = useMemo(() => (shown === "preview" ? renderMarkdown(bufferText, { onLink: openLink }) : []), [shown, bufferText]);
+  const unsaved = useMemo(() => (shown === "diff" && tab ? collapse(diffLines(saved.current.get(tab.path)?.toString() ?? "", bufferText)) : []), [shown, bufferText, active]);
+
+  // "Last checkpoint": the Files app keeps a copy of a file before it is overwritten there; its diff is against the file on disk.
+  useEffect(() => {
+    if (shown !== "diff" || diffBase !== "checkpoint" || !tab) return;
+    const path = tab.path;
+    let live = true;
+    setCheckpoint({ path, loading: true });
+    void (async () => {
+      try {
+        const list = await mini.call<{ checkpoints?: { id: string; label?: string; createdAt?: number }[] }>("files.checkpoint.list.v1", { path, limit: 1 });
+        const cp = list?.checkpoints?.[0];
+        if (!cp) { if (live) setCheckpoint({ path, none: true }); return; }
+        const d = await mini.call<{ diff?: string }>("files.checkpoint.diff.v1", { id: cp.id });
+        const parsed = parseUnified(d?.diff ?? "");
+        if (live) setCheckpoint({ path, rows: collapse(parsed.rows), ...(parsed.note ? { note: parsed.note } : {}), label: `${cp.label || "Checkpoint"}${cp.createdAt ? `, ${clock(cp.createdAt)}` : ""}` });
+      } catch (e) { if (live) setCheckpoint({ path, error: explain(e) }); }
+    })();
+    return () => { live = false; };
+  }, [shown, diffBase, active, tab?.mtime]);
 
   const dirtyPaths = useMemo(() => new Set(tabs.filter((t) => t.dirty).map((t) => t.path)), [tabs]);
   const dirtyTab = tab?.dirty;
-  const showEditor = !!tab && tab.kind === "text";
   const crumbs = tab ? tab.path.split("/") : [];
+  const cp = checkpoint && tab && checkpoint.path === tab.path ? checkpoint : null;
+  const diffRows = diffBase === "saved" ? unsaved : cp && "rows" in cp ? cp.rows : [];
+  const stats = diffStats(diffRows);
+  const modes: { value: Mode; label: string }[] = [{ value: "edit", label: "Edit" }, ...(isMd ? [{ value: "preview" as Mode, label: "Preview" }] : []), { value: "diff", label: "Diff" }];
 
   return (
     <div ref={rootRef} class={`ed mini-root${compact ? " compact" : ""}`}>
@@ -315,6 +497,10 @@ export function App() {
           {tab && <><span class="crumb">/</span><span class="path" title={tab.path}><bdi>{crumbs.join(" › ")}</bdi></span></>}
           {!tab && <span style={{ flex: 1 }} />}
           {dirtyTab && <Button size="sm" kind="primary" onClick={() => void save()} disabled={saving.has(tab!.path)}>{saving.has(tab!.path) ? "Saving…" : "Save"}</Button>}
+          {isText && <Segmented label="View" items={modes} value={shown} onChange={setMode} />}
+          {showEditor && <IconButton icon="agent" label="Ask Agent about the selection" haspopup="menu" expanded={!!askMenu} color="var(--agent-ink)"
+            onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAskMenu((m) => (m ? null : { x: Math.max(8, r.right - 250), y: r.bottom + 6 })); }} />}
+          <IconButton icon="filter" label="Find in files (⇧⌘F)" onClick={openFind} />
           <IconButton icon="search" label="Quick open (⌘P)" onClick={() => void openQuick()} />
         </div>
 
@@ -334,23 +520,79 @@ export function App() {
           <div class="ext" role="alert"><Icon name="warn" size={14} /><span style={{ flex: 1 }}>{tab.name} changed on disk while you have unsaved edits.</span>
             <Button size="sm" onClick={() => void reload(tab.path)}>Load disk version</Button><Button size="sm" kind="ghost" onClick={() => patchTab(tab.path, { external: false })}>Keep mine</Button></div>
         )}
+        {tab?.restored !== undefined && tab.dirty && !tab.external && (
+          <div class="ext draft" role="status"><Icon name="history" size={14} /><span style={{ flex: 1 }}>Restored unsaved draft from {clock(tab.restored)}. The file on disk is unchanged until you save.</span>
+            <Button size="sm" onClick={() => { setDiffBase("saved"); setMode("diff"); }}>See changes</Button>
+            <Button size="sm" onClick={() => void reload(tab.path)}>Discard draft</Button>
+            <Button size="sm" kind="ghost" onClick={() => patchTab(tab.path, { restored: undefined })}>Keep</Button></div>
+        )}
 
         <div class="body">
           <div ref={host} class={`cm-host${showEditor ? "" : " off"}`} />
           {tab && tab.kind !== "text" && <div class="center"><Empty icon="file" title={tab.name} sub={tab.note} /></div>}
           {!tab && (
-            <div class="center"><Empty icon="code" title={tabs.length ? "Pick a tab" : "Open a file"} sub="Choose a file in the tree, or press ⌘P to jump to one by name." action={<Button icon="search" onClick={() => void openQuick()}>Quick open <Kbd>⌘P</Kbd></Button>} /></div>
+            <div class="center"><Empty icon="code" title={tabs.length ? "Pick a tab" : "Open a file"} sub="Choose a file in the tree, press ⌘P to jump to one by name, or ⇧⌘F to find text in any file." action={<Button icon="search" onClick={() => void openQuick()}>Quick open <Kbd>⌘P</Kbd></Button>} /></div>
           )}
+
+          {tab && shown === "preview" && (
+            <div class="pane">
+              <div class="pane-body" role="region" aria-label={`Preview of ${tab.name}`} tabIndex={0}>
+                {bufferText.trim() ? <div class="md">{preview}</div> : <div class="center"><Empty icon="doc" title="Nothing to preview" sub="This file is empty." /></div>}
+              </div>
+            </div>
+          )}
+
+          {tab && shown === "diff" && (
+            <div class="pane">
+              <div class="pane-bar">
+                <Segmented label="Compare with" items={[{ value: "saved", label: "Unsaved changes" }, { value: "checkpoint", label: "Last checkpoint" }]} value={diffBase} onChange={setDiffBase} />
+                <span class="what">{diffBase === "saved" ? "Saved file → your edits" : cp && "rows" in cp ? `${cp.label} → file on disk` : ""}</span>
+                <span class="grow" />
+                {diffRows.length > 0 && <span class="num"><span class="add">+{stats.added}</span> <span class="del">−{stats.removed}</span></span>}
+              </div>
+              <div class="pane-body">
+                {diffBase === "saved" ? (
+                  unsaved.length ? <DiffView rows={unsaved} label={`Unsaved changes in ${tab.name}`} /> : <div class="center"><Empty icon="check" title="No unsaved changes" sub={`${tab.name} matches the saved file.`} /></div>
+                ) : !cp || "loading" in cp ? <div class="center"><Spinner /></div>
+                  : "error" in cp ? <div class="center"><Empty icon="warn" title="Can't compare with a checkpoint" sub={`Checkpoints are kept by the Files app. ${cp.error}`} /></div>
+                  : "none" in cp ? <div class="center"><Empty icon="history" title="No checkpoint yet" sub={`Files keeps a checkpoint of ${tab.name} before it is overwritten there.`} /></div>
+                  : cp.rows.length ? <DiffView rows={cp.rows} note={cp.note} label={`Changes to ${tab.name} since the last checkpoint`} />
+                  : <div class="center"><Empty icon="check" title="No changes since the checkpoint" sub={cp.note ?? `${tab.name} on disk matches ${cp.label}.`} /></div>}
+              </div>
+            </div>
+          )}
+
+          {showEditor && sel && !quick && find === null && (
+            <div class="sel-actions" role="toolbar" aria-label="Ask Agent about the selection">
+              <Icon name="agent" size={13} /><span class="what">{sel.from === sel.to ? `Line ${sel.from}` : `Lines ${sel.from}–${sel.to}`}</span>
+              {ASK_KINDS.map((k) => <Button key={k.kind} size="sm" kind="ghost" title={k.hint} onClick={() => void ask(k.kind)}>{k.label}</Button>)}
+            </div>
+          )}
+
           {quick && <QuickOpen files={index.files} open={tabs.map((t) => t.path)} truncated={index.truncated} loading={index.loading} onPick={(p) => void openFile(p)} onClose={() => { setQuick(false); view.current?.focus(); }} />}
+          {find !== null && <FindInFiles initial={find} run={runSearch} onQuery={(q) => { lastQuery.current = q; }} onPick={pickResult} onClose={() => { setFind(null); view.current?.focus(); }} />}
         </div>
 
         <div class="status" role="status">
-          {showEditor ? <><span class="num">Ln {pos.line}, Col {pos.col}</span><span>{tab.lang ? LANG_LABEL[tab.lang] : "Plain text"}</span></> : <span>{tabs.length} open</span>}
+          {showEditor ? <><span class="num">Ln {pos.line}, Col {pos.col}</span><span>{tab.lang ? LANG_LABEL[tab.lang] : "Plain text"}</span></> : isText ? <span>{shown === "diff" ? "Diff" : "Preview"} · read-only</span> : <span>{tabs.length} open</span>}
           <span class="grow" />
-          {tab && showEditor && (dirtyTab ? <span style={{ color: "var(--agent-ink)" }}>Unsaved · <Kbd>⌘S</Kbd></span> : <span>Saved</span>)}
+          {tab && isText && (dirtyTab ? <span style={{ color: "var(--agent-ink)" }}>Unsaved · draft kept · <Kbd>⌘S</Kbd></span> : <span>Saved</span>)}
         </div>
       </div>
 
+      {askMenu && (
+        <Popover x={askMenu.x} y={askMenu.y} width={250} label="Ask Agent" onClose={() => setAskMenu(null)}>
+          <MenuItem icon="info" agent shortcut="⇧⌘E" sub="What this code does" onClick={() => void ask("explain")}>Explain</MenuItem>
+          <MenuItem icon="eye" agent shortcut="⇧⌘R" sub="Bugs, risks and improvements" onClick={() => void ask("review")}>Review</MenuItem>
+          <MenuItem icon="wand" agent shortcut="⇧⌘X" sub="Find what is wrong and correct it" onClick={() => void ask("fix")}>Fix</MenuItem>
+        </Popover>
+      )}
+      {answer && (
+        <Dialog title={answer.title} sub="Answered by Mini's agent" width={620} onClose={() => { askSeq.current++; setAnswer(null); }}
+          footer={<Button kind="primary" onClick={() => { askSeq.current++; setAnswer(null); }}>{answer.text === undefined ? "Stop waiting" : "Done"}</Button>}>
+          {answer.text === undefined ? <div class="asking" role="status"><Spinner /> Asking the agent…</div> : <div class="md answer">{renderMarkdown(answer.text, { onLink: openLink })}</div>}
+        </Dialog>
+      )}
       {newFile !== null && (
         <Dialog title="New file" sub={selectedDir ? `in ${selectedDir}/` : "in the workspace folder"} width={400} onClose={() => setNewFile(null)}
           footer={<><Button onClick={() => setNewFile(null)}>Cancel</Button><Button kind="primary" onClick={() => void createFile()} disabled={!newFile.trim()}>Create</Button></>}>

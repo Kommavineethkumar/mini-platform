@@ -8,6 +8,10 @@ export const AGENT_APP_ID = "dev.mini.agent";
 
 export type Mode = "ask" | "full" | "read";
 
+/** What the agent is doing with a message, independent of the permission `Mode`: act on it, plan first, or review. */
+export type InteractionMode = "act" | "plan" | "review";
+export const INTERACTION_MODES: InteractionMode[] = ["act", "plan", "review"];
+
 // ---------------------------------------------------------------- model wire format
 // Provider-neutral message format sent to `model/complete` (see docs/CHANGE_REQUESTS.md: agent-app #1).
 
@@ -116,14 +120,63 @@ export interface Step {
   endedAt?: number;
   tokens?: Usage;
   sources?: Source[];
-  /** `ask` is the model asking the person (H32); `delegate` runs a sub-agent (H19). Both are tools of the loop itself. */
-  virtual?: "ask" | "delegate";
+  /**
+   * Tools of the loop itself: `ask` is the model asking the person (H32); `delegate` runs a sub-agent (H19);
+   * `fanout` runs parallel sub-agents under one step; `plan` and `review` record a plan or review artifact;
+   * `handoff` passes the task to another bot; `escalate` switches from triage to primary model.
+   */
+  virtual?: "ask" | "delegate" | "plan" | "review" | "handoff";
+  /** Sub-classification for loop steps (`"fanout"` for `delegate_parallel`, `"escalate"` for `escalate_model`). */
+  virtualKind?: "fanout" | "escalate";
   /** The sub-agent run of a delegate step; its steps are grouped under this one. */
   subRunId?: string;
+  /** Child sub-agent runs of a parallel `fanout` step (`delegate_parallel`). */
+  children?: FanoutChild[];
+  /** Storage key (`out:<runId>:<stepId>`) holding the untruncated tool output when `output` was shortened. */
+  outputRef?: string;
+  /** Total character length of the untruncated tool output when shortened. */
+  outputChars?: number;
+  /** Set when a mutating tool call was simulated rather than executed (`dryRun` / Bot Test Bench). */
+  simulated?: boolean;
   /** The Browser did nothing because a page dialog is open (`blocked_by_dialog`); it does not count against the step limit. */
   blocked?: boolean;
-  /** For an ask step: what it waits for (sign-in, MFA, captcha) and the question. */
-  ask?: { prompt: string; choices?: { id: string; label: string }[]; allowText?: boolean; waitFor?: WaitFor };
+  /** For an ask step: what it waits for (sign-in, MFA, captcha) and the question. `questions` carries several at once. */
+  ask?: { prompt: string; choices?: { id: string; label: string }[]; allowText?: boolean; waitFor?: WaitFor; questions?: AskQuestionPart[] };
+  /** How risky the call is, as classified before it ran. */
+  risk?: RiskClass;
+  /** What a write changes (or changed), for the preview. */
+  diff?: StepDiff;
+  /** For a delegate or handoff step: the role of the sub-agent, and the bot it went to. */
+  subRole?: string;
+  subBotId?: string;
+  subBotTitle?: string;
+  /** The attempt of the run (`Run.attempts`) this step belongs to. */
+  attempt?: number;
+}
+
+/** One child task inside a `delegate_parallel` (`fanout`) parent step. */
+export interface FanoutChild {
+  id: string;
+  subRunId: string;
+  task: string;
+  role?: string;
+  model?: string;
+  mode?: Mode;
+  status: RunStatus;
+  summary?: string;
+  tokens?: Usage;
+  startedAt: number;
+  endedAt?: number;
+  lastAction?: string;
+}
+
+/** One question of a multi-question ask (`AskQuestion.questions`). */
+export interface AskQuestionPart {
+  id: string;
+  prompt: string;
+  choices?: { id: string; label: string; description?: string; recommended?: boolean }[];
+  multiSelect?: boolean;
+  allowText?: boolean;
 }
 
 export type Segment =
@@ -135,10 +188,15 @@ export type Segment =
   /** A line Mini adds to the run, e.g. that a page tried to instruct the agent and the run went to Ask mode (H7). */
   | { type: "notice"; kind: "guard" | "info"; text: string };
 
-export type TodoStatus = "pending" | "in_progress" | "done";
+export type TodoStatus = "pending" | "in_progress" | "done" | "blocked";
 export interface TodoItem {
+  id?: string;
   text: string;
   status: TodoStatus;
+  note?: string;
+  blockedReason?: string;
+  owner?: string;
+  updatedAt?: number;
 }
 
 /** Why a run left its mode: a page it read tried to instruct it (H7). */
@@ -202,6 +260,36 @@ export interface Run {
   files?: FileRecord[];
   /** What memory did for this run: items put in front of the model, and what was saved or proposed. */
   memory?: { used: number; saved: number; proposed: number };
+  /** Act, plan or review (absent: act). */
+  interactionMode?: InteractionMode;
+  /** The plan a plan-mode run produced, or the approved plan an act-mode run executes. */
+  plan?: PlanArtifact;
+  /** The report of a review-mode run. */
+  review?: ReviewReport;
+  /** Each try of the run: the first, and every retry, compaction retry or model fallback after it. */
+  attempts?: RunAttempt[];
+  /** The model the run falls back to when its own keeps failing. */
+  fallbackModel?: string;
+  /** Nothing is written or sent: writes are recorded as what they would have done. */
+  dryRun?: boolean;
+  /** What started the run when it was not a person: `trigger:<id>`, `webhook`, `heartbeat`, `handoff:<botId>`. */
+  triggerSource?: string;
+  /** Reports of sub-agents and whether the parent has taken them in. */
+  deliveries?: SubagentDelivery[];
+  /** How many bot-to-bot handoffs led to this run (0 or absent: none). */
+  handoffDepth?: number;
+  /** Visited bot conversation ids in the current handoff chain, preventing A -> B -> A cycles. */
+  handoffChain?: string[];
+  /** Timestamp when `escalate_model` switched this run from its triage model to its primary model. */
+  escalatedAt?: number;
+  /** Why `escalate_model` switched models. */
+  escalationReason?: string;
+  /** Structured JSON output parsed from a bot run when `botOutputSchema` or `submit_result` is used. */
+  result?: unknown;
+  /** Sandbox / Test Bench run against an ephemeral clone: does not mutate the real chat or global run index. */
+  ephemeral?: boolean;
+  /** The checkpoint taken when the run started (`Conversation.checkpoints`). */
+  checkpointId?: string;
 }
 
 /** A file an action wrote for a run. `existed` is true when it replaced something that was there before: such a file is never deleted. */
@@ -221,8 +309,12 @@ export type WaitFor = { kind: "sign-in" | "mfa" | "captcha" | "other"; appId?: s
 
 export interface ContextAttachment {
   /** `skill` is a `/name` the person invoked; `image` is a base64 image block sent directly to `model/complete`. */
-  kind: "page" | "terminal" | "file" | "text" | "skill" | "image";
+  kind: "page" | "terminal" | "file" | "text" | "skill" | "image" | "memory" | "bot" | "run" | "doc";
   label: string;
+  /** The id of the thing a `memory`, `bot`, `run` or `doc` attachment points at. */
+  refId?: string;
+  /** Roughly how many tokens it adds to the prompt. */
+  tokenEstimate?: number;
   /** Text included in the prompt (optional caption or empty string for `image`). */
   text: string;
   /** MIME type (`image/png`, `image/jpeg`, `image/webp`, `image/gif`) when `kind === "image"`. */
@@ -237,6 +329,12 @@ export type ConvItem =
   /** A line in the thread that is not a message, e.g. "Earlier messages were summarized". */
   | { kind: "note"; id: string; text: string; at: number };
 
+/** Project instruction files (`AGENTS.md`, `.mini/AGENT.md`) auto-discovered for a conversation. */
+export interface ProjectContextInfo {
+  files: { path: string; bytes: number; loadedAt: number }[];
+  text: string;
+}
+
 /** What the model's context holds now, for the meter. Updated after every model call and every compaction. */
 export interface ContextUse {
   /** Tokens in the last request (reported by the provider, or estimated after a compaction). */
@@ -245,6 +343,24 @@ export interface ContextUse {
   window?: number;
   estimated?: boolean;
   at: number;
+  /** Where the tokens go, when it was worked out. */
+  breakdown?: ContextBreakdown;
+  /** Estimated tokens taken by loaded project instruction files (`AGENTS.md`). */
+  projectTokens?: number;
+  /** Loaded project instruction files in front of the model. */
+  projectFiles?: { path: string; bytes: number }[];
+  /** Active skill names loaded into this chat/bot turn. */
+  activeSkills?: string[];
+}
+
+/** Estimated tokens of each part of the model's context. */
+export interface ContextBreakdown {
+  system: number;
+  tools: number;
+  memory: number;
+  pinned: number;
+  history: number;
+  toolResults: number;
 }
 
 export interface Conversation {
@@ -286,6 +402,40 @@ export interface Conversation {
   seenAt?: number;
   /** The model's checklist for this chat (the last run's), shown above the composer. */
   todo?: TodoItem[];
+  /** The mode the composer is in for this chat (absent: act). */
+  interactionMode?: InteractionMode;
+  /** The plan this chat is working from. */
+  activePlan?: PlanArtifact;
+  /** The chat this one was forked from. */
+  forkOf?: { conversationId: string; title: string; itemId?: string; at: number };
+  /** Branches of this chat. The active one's state is the chat's own `items` and `history`; the others are kept here. */
+  branches?: BranchInfo[];
+  activeBranchId?: string;
+  /** Context that stays in front of the model across compactions. */
+  pinnedContext?: PinnedContextItem[];
+  /** Allow / ask / deny rules that apply to this chat or bot. */
+  permissionRules?: PermissionRule[];
+  /** Points the chat can be rolled back to, newest last. */
+  checkpoints?: RunCheckpoint[];
+  /** Cached workspace instruction files (`AGENTS.md`, `.mini/AGENT.md`) discovered for this chat. */
+  projectContext?: ProjectContextInfo;
+  botPersona?: BotPersonaPreset;
+  botFallbackModel?: string;
+  botThinking?: Thinking;
+  botMaxSteps?: number;
+  /** Tokens one run of the bot may use. */
+  botTokenBudget?: number;
+  botMaxRunsPerHour?: number;
+  /** Failures in a row before the bot's circuit opens and it stops running by itself. */
+  botCircuitThreshold?: number;
+  botSkills?: string[];
+  botTriggers?: BotTrigger[];
+  botHandoffs?: BotHandoffRule[];
+  botHealth?: BotHealth;
+  /** Optional JSON Schema describing structured output expected from this bot. */
+  botOutputSchema?: Record<string, unknown>;
+  /** Saved Test Bench cases & assertions for regression-testing this bot in Bot Studio. */
+  botTestCases?: BotTestCase[];
 }
 
 export interface ConversationSummary {
@@ -309,6 +459,12 @@ export interface ConversationSummary {
   memoryOff?: boolean;
   /** A run finished (or needs you) since the chat was last open. */
   unread?: boolean;
+  interactionMode?: InteractionMode;
+  forkOf?: { conversationId: string; title: string };
+  branchCount?: number;
+  botPersona?: BotPersonaPreset;
+  botHealth?: BotHealth;
+  botTriggersCount?: number;
 }
 
 export interface RunSummary {
@@ -324,6 +480,11 @@ export interface RunSummary {
   paused?: boolean;
   takenOver?: boolean;
   parentRunId?: string;
+  interactionMode?: InteractionMode;
+  model?: string;
+  dryRun?: boolean;
+  triggerSource?: string;
+  error?: string;
 }
 
 export interface Recipe {
@@ -335,6 +496,293 @@ export interface Recipe {
   createdAt: number;
   mode: Mode;
   model?: string;
+}
+
+// ---------------------------------------------------------------- plans and reviews
+
+export interface PlanStep {
+  id: string;
+  text: string;
+  status: "pending" | "in_progress" | "done";
+  files?: string[];
+  /** How to tell the step worked. */
+  verification?: string;
+}
+
+export interface PlanArtifact {
+  id: string;
+  title: string;
+  summary: string;
+  steps: PlanStep[];
+  risks?: string[];
+  status: "draft" | "approved" | "executing" | "completed" | "revised";
+  createdAt: number;
+  approvedAt?: number;
+}
+
+export interface ReviewFinding {
+  id: string;
+  severity: "critical" | "warning" | "suggestion" | "praise";
+  title: string;
+  body: string;
+  file?: string;
+  line?: number;
+  /** A prompt that asks the agent to fix this finding. */
+  fixPrompt?: string;
+}
+
+export interface ReviewReport {
+  summary: string;
+  verdict: "approve" | "changes_requested" | "comment";
+  findings: ReviewFinding[];
+  /** What was reviewed (a file, a diff, a run). */
+  target?: string;
+  createdAt: number;
+}
+
+// ---------------------------------------------------------------- resilience, risk and permissions
+
+export type ErrorClass = "transient" | "rate_limit" | "context_overflow" | "auth" | "invalid" | "no_progress" | "unknown";
+
+export interface RunAttempt {
+  /** 1 for the first try. */
+  attempt: number;
+  model?: string;
+  provider?: string;
+  startedAt: number;
+  endedAt?: number;
+  errorClass?: ErrorClass;
+  error?: string;
+  /** The history was compacted before this attempt. */
+  compacted?: boolean;
+  /** This attempt used the fallback model. */
+  fallback?: boolean;
+}
+
+export type RiskClass = "read" | "write_local" | "write_external" | "send_publish" | "destructive" | "credential";
+export type PermissionDecision = "allow" | "ask" | "deny";
+export type PermissionScope = "once" | "run" | "chat" | "bot" | "workspace";
+
+export interface PermissionRule {
+  id: string;
+  /** An action pattern (`notes.*`, `mail.send.v1`, `*`). */
+  actionPattern: string;
+  /** Applies only when the input's main text (a path, a command) starts with this. */
+  inputPrefix?: string;
+  /** Applies only to this site. */
+  host?: string;
+  decision: PermissionDecision;
+  scope: PermissionScope;
+  createdAt: number;
+  note?: string;
+}
+
+export interface StepDiff {
+  path: string;
+  title?: string;
+  additions: number;
+  deletions: number;
+  /** The change as a unified diff. */
+  unified: string;
+  isNew?: boolean;
+  beforeText?: string;
+  afterText?: string;
+}
+
+// ---------------------------------------------------------------- sub-agent roles
+
+export type SubagentRoleId = "explore" | "planner" | "worker" | "reviewer" | "researcher" | "custom";
+
+/** What a sub-agent of a given role runs with. `id` is a `SubagentRoleId` or a name the person gave a custom role. */
+export interface RoleSpec {
+  id: string;
+  label: string;
+  description: string;
+  mode?: Mode;
+  thinking?: Thinking;
+  model?: string;
+  maxSteps?: number;
+  research?: boolean;
+  instructions: string;
+}
+
+/** A sub-agent's report on its way to the parent run. */
+export interface SubagentDelivery {
+  stepId: string;
+  subRunId: string;
+  role?: string;
+  botId?: string;
+  status: RunStatus;
+  state: "delivered" | "acknowledged" | "disposed";
+  summary: string;
+  at: number;
+}
+
+// ---------------------------------------------------------------- branches, checkpoints and pinned context
+
+export interface PinnedContextItem {
+  id: string;
+  kind: "file" | "note" | "text" | "url" | "memory";
+  label: string;
+  content: string;
+  addedAt: number;
+}
+
+/** A file as it was before and after an action of a run, so a checkpoint can put it back. */
+export interface FileSnapshot {
+  action: string;
+  app: string;
+  id?: string;
+  path?: string;
+  title?: string;
+  existed: boolean;
+  beforeContent?: string;
+  afterContent?: string;
+  /** Out-of-band KV ref (`snap:<runId>:<n>:before`) holding untruncated before-content. */
+  contentRef?: string;
+  /** Out-of-band KV ref (`snap:<runId>:<n>:after`) holding untruncated after-content. */
+  afterRef?: string;
+  sha256?: string;
+  afterSha256?: string;
+  size?: number;
+  /** True when inline `beforeContent` was capped at storage time and cannot safely overwrite a larger file. */
+  truncated?: boolean;
+  /** Action id used to delete a newly created item on restore (`notes.delete.v1`). */
+  deleteAction?: string;
+  at: number;
+}
+
+export interface RunCheckpoint {
+  id: string;
+  runId: string;
+  label: string;
+  /** Lengths of `Conversation.items` and `Conversation.history` when it was taken. */
+  itemCount: number;
+  historyLength: number;
+  createdAt: number;
+  files: FileSnapshot[];
+}
+
+/** A branch of a chat: its own thread and model history from the item it forked at. Nothing is deleted to make one. */
+export interface BranchInfo {
+  id: string;
+  label: string;
+  parentBranchId?: string;
+  forkedAtItemId?: string;
+  createdAt: number;
+  updatedAt: number;
+  items: ConvItem[];
+  history: ModelMessage[];
+  summary?: string;
+  context?: ContextUse;
+  compactions?: number;
+  todo?: TodoItem[];
+  activePlan?: PlanArtifact;
+}
+
+// ---------------------------------------------------------------- bots: triggers, handoffs, health
+
+export type BotPersonaPreset = "concise" | "thorough" | "friendly" | "skeptical" | "custom";
+export type BotTriggerKind = "schedule" | "event" | "webhook" | "heartbeat" | "mention";
+
+export interface BotTrigger {
+  id: string;
+  kind: BotTriggerKind;
+  label: string;
+  enabled: boolean;
+  scheduleHint?: string;
+  /** Optional IANA timezone for schedule triggers (e.g. `America/Los_Angeles`, `Asia/Kolkata`). */
+  timeZone?: string;
+  eventTopic?: string;
+  /** Payload fields that must match for an event or webhook to fire it. */
+  filter?: Record<string, string>;
+  /** When the bot should stop firing on this trigger, in words. */
+  stopCondition?: string;
+  /** A firing missed while Mini was off: drop it, or run once on start. */
+  missedPolicy?: "skip" | "run_once";
+  /** A firing over the bot's run limit: hold it, or drop it. */
+  limitPolicy?: "wait" | "skip";
+  prompt?: string;
+  lastFiredAt?: number;
+  lastStatus?: RunStatus;
+  fireCount?: number;
+}
+
+export interface BotHandoffRule {
+  id: string;
+  targetBotId: string;
+  targetBotTitle?: string;
+  on: "always" | "escalation" | "keyword" | "explicit";
+  /** Optional run outcome filter when `on === "always"`: fire only on `"success"` or `"error"`. */
+  whenStatus?: "any" | "success" | "error";
+  keyword?: string;
+  /** Substrings (case-insensitive, all required) that must appear in the bot's output. */
+  whenContains?: string[];
+  /** Substrings (case-insensitive) that prevent the handoff when present in the bot's output. */
+  whenNotContains?: string[];
+  /** Dot-path glob predicates matched against `run.result` JSON output. */
+  whenJson?: Record<string, string>;
+  instruction?: string;
+  /** Optional template (`{{output}}`, `{{bot.title}}`, `{{run.id}}`, `{{run.status}}`, `{{payload}}`). */
+  template?: string;
+  maxHops?: number;
+}
+
+export interface BotHealth {
+  consecutiveFailures: number;
+  /** The bot stopped running by itself after too many failures in a row. */
+  circuitOpen?: boolean;
+  circuitOpenedAt?: number;
+  circuitReason?: string;
+  totalRuns: number;
+  successRuns: number;
+  failedRuns: number;
+  lastRunAt?: number;
+  lastSuccessAt?: number;
+  lastError?: string;
+  totalTokens?: number;
+  avgDurationMs?: number;
+  p95DurationMs?: number;
+  avgTokens?: number;
+  escalationCount?: number;
+}
+
+/** A bot run that failed for good, kept so it can be retried or discarded. */
+export interface DeadLetterEntry {
+  id: string;
+  conversationId: string;
+  botTitle?: string;
+  triggerId?: string;
+  source: string;
+  prompt: string;
+  error: string;
+  errorClass?: ErrorClass;
+  failedAt: number;
+  attempts: number;
+  status: "pending" | "retrying" | "resolved" | "discarded";
+  lastRunId?: string;
+}
+
+export interface PromptTemplate {
+  id: string;
+  name: string;
+  description: string;
+  argumentHint?: string;
+  body: string;
+  interactionMode?: InteractionMode;
+  createdAt: number;
+  builtin?: boolean;
+}
+
+/** A message sent while a run is going, waiting its turn (`queue`) or about to steer the run (`steer`). */
+export interface QueuedMessage {
+  id: string;
+  text: string;
+  how: "queue" | "steer";
+  attachments?: ContextAttachment[];
+  interactionMode?: InteractionMode;
+  targetBotId?: string;
+  queuedAt: number;
 }
 
 // ---------------------------------------------------------------- platform
@@ -362,7 +810,11 @@ export type AgentEvent =
   | { type: "text"; runId: string; delta: string }
   | { type: "thinking"; runId: string; delta: string }
   | { type: "conversation"; conversation: Conversation }
-  | { type: "island"; state: "working" | "needs" | "done" | "rest"; text: string; progress?: { done: number; total: number } };
+  | { type: "island"; state: "working" | "needs" | "done" | "rest"; text: string; progress?: { done: number; total: number } }
+  /** A run ended and everything that follows it (memory, delivery, hooks) is finished. */
+  | { type: "settled"; conversationId: string; runId: string; status: RunStatus }
+  /** The messages waiting behind the chat's current run changed. */
+  | { type: "queue"; conversationId: string; items: QueuedMessage[] };
 
 export type BudgetQuestion = { runId: string; used: number; limit: number };
 
@@ -372,6 +824,8 @@ export interface AskQuestion {
   choices?: { id: string; label: string }[];
   allowText?: boolean;
   waitFor?: WaitFor;
+  /** Several questions asked together. `prompt` stays the headline (and the whole question on hosts that show only one). */
+  questions?: AskQuestionPart[];
 }
 
 export type AskResult =
@@ -462,6 +916,39 @@ export interface RunOptions {
   parent?: ParentLink;
   /** Make the first site of the run a known one (tests, and runs that start from a page). */
   firstSite?: string;
+  /** Act, plan or review (absent: act). */
+  interactionMode?: InteractionMode;
+  /** The model to switch to when the run's own keeps failing. */
+  fallbackModel?: string;
+  /** Write nothing: record what each write would have done. */
+  dryRun?: boolean;
+  /** Run against an ephemeral conversation clone: skip CAS lock, skip saving `conv:<id>`, and omit from global run index. */
+  ephemeral?: boolean;
+  /** Post-edit verification nudge policy (`"off"` | `"remind"` | `"require"`). */
+  verify?: "off" | "remind" | "require";
+  triggerSource?: string;
+  /** The role a sub-agent run plays. */
+  roleSpec?: RoleSpec;
+  handoffDepth?: number;
+  /** Visited bot conversation ids in the current handoff chain. */
+  handoffChain?: string[];
+  /** In-memory overlay for bot working memory during sandbox / dry-run tests. */
+  botStateOverlay?: Record<string, unknown>;
+  permissionRules?: PermissionRule[];
+  pinnedContext?: PinnedContextItem[];
+  /** The approved plan this run executes. */
+  activePlan?: PlanArtifact;
+  hooks?: AgentHooks;
+}
+
+type MaybePromise<T> = Promise<T> | T;
+
+/** Callbacks the loop makes at fixed points. A hook can tighten or redirect a call, never widen what the mode allows. */
+export interface AgentHooks {
+  beforeToolCall?: (ctx: { action: string; input: unknown; risk: RiskClass; run: Run }) => MaybePromise<{ decision?: PermissionDecision; input?: unknown; reason?: string } | void>;
+  afterToolResult?: (ctx: { action: string; input: unknown; result: InvokeResponse; step: Step; run: Run }) => MaybePromise<void>;
+  beforeCompact?: (ctx: { conversation: Conversation; reason: "manual" | "threshold" | "overflow" }) => MaybePromise<{ focus?: string; skip?: boolean } | void>;
+  onSettled?: (ctx: { run: Run; conversation: Conversation }) => MaybePromise<void>;
 }
 
 /** What the loop needs from the object that pauses and steers it. Implemented in `control.ts`. */
@@ -487,3 +974,237 @@ export interface ParentLink {
   /** Shared state of the whole task: effective mode, injection flag, approved sites. */
   guard: import("./guard").RunGuard;
 }
+
+// ---------------------------------------------------------------- worker action contracts (v2 & v3)
+// Input and output of the actions the worker gains with triggers, dead letters, forks, checkpoints, test bench, ledgers and packs.
+
+/** `agent.bot.trigger.v1`: fire one of a bot's triggers (or a webhook / event aimed at it). */
+export interface BotTriggerInput {
+  conversationId?: string;
+  /** Alias for `conversationId` used by cross-app callers (Recipes, Team board, Shell palette). */
+  botId?: string;
+  /** Event name for cross-app event firings (e.g. `teamboard.task.assigned`, `recipes.step`). */
+  event?: string;
+  /** The trigger to fire. Absent: the first enabled trigger of `kind`. */
+  triggerId?: string;
+  kind?: BotTriggerKind;
+  /** A second call with the same key does not run again; it returns the first result with `duplicate: true`. */
+  idempotencyKey?: string;
+  /** Alias for `idempotencyKey` used by cross-app callers. */
+  dedupeKey?: string;
+  /** The event or webhook body as JSON text of an object or a plain object (at most 16 KB), matched against the trigger's `filter`. */
+  payload?: string | Record<string, unknown>;
+  /** Write and send nothing. */
+  dryRun?: boolean;
+  /** Replaces the trigger's own prompt for this firing. */
+  prompt?: string;
+}
+export interface BotTriggerOutput {
+  fired: boolean;
+  triggered?: boolean;
+  /** Why it did not fire: `duplicate`, `disabled`, `filtered`, `circuit_open`, `rate_limited`, `not_found`. */
+  reason?: string;
+  skippedReason?: string;
+  duplicate?: boolean;
+  deduplicated?: boolean;
+  dryRun?: boolean;
+  conversationId: string;
+  triggerId?: string;
+  runId?: string;
+  status?: RunStatus;
+  text?: string;
+  /** The dead-letter entry recorded when the run failed. */
+  deadLetterId?: string;
+}
+
+/** `agent.bot.deadletter.v1`: list, retry or discard failed bot runs. */
+export interface BotDeadLetterInput {
+  op?: "list" | "retry" | "discard";
+  /** For retry and discard: the entry. */
+  id?: string;
+  /** Only this bot's entries. Absent: the whole workspace. */
+  conversationId?: string;
+  status?: DeadLetterEntry["status"];
+  limit?: number;
+}
+export interface BotDeadLetterOutput {
+  entries: DeadLetterEntry[];
+  /** After a retry: the run it started. */
+  runId?: string;
+  status?: RunStatus;
+  discarded?: boolean;
+}
+
+/** `agent.chat.fork.v1`: copy a chat, up to an item, into a new one. The source is left as it is. */
+export interface ChatForkInput {
+  conversationId: string;
+  /** The last item to keep. Absent: the whole chat. */
+  itemId?: string;
+  title?: string;
+}
+export interface ChatForkOutput {
+  conversationId: string;
+  title: string;
+  forkOf: { conversationId: string; title: string; itemId?: string; at: number };
+  items: number;
+}
+
+// ---------------------------------------------------------------- checkpoints, bot working memory, test bench, ledger & packs
+
+export interface RewindConflict {
+  path: string;
+  action: string;
+  reason: "modified_since_run" | "truncated_legacy" | "missing_restore_action";
+}
+
+export interface RewindPlanStep {
+  path: string;
+  action: string;
+  op: "restore" | "delete" | "skip";
+  input?: unknown;
+  reason?: string;
+}
+
+export interface RewindFilesResult {
+  checkpointId: string;
+  plan: RewindPlanStep[];
+  restored: number;
+  deleted: number;
+  skipped: number;
+  conflicts: RewindConflict[];
+  errors: string[];
+}
+
+export interface BotMemoryEntry {
+  value: unknown;
+  updatedAt: number;
+  kind?: "cursor" | "seen" | "summary" | "note";
+  ttlMs?: number;
+}
+
+export interface BotMemoryDoc {
+  v: 2;
+  keys: Record<string, BotMemoryEntry>;
+  seen?: Record<string, string[]>;
+  updatedAt: number;
+}
+
+export interface BotTestCase {
+  id: string;
+  label: string;
+  triggerId?: string;
+  kind?: BotTriggerKind;
+  event?: string;
+  prompt?: string;
+  payload?: Record<string, unknown> | string;
+  expect?: {
+    contains?: string[];
+    notContains?: string[];
+    maxSteps?: number;
+    noMutations?: boolean;
+  };
+}
+
+export interface BotTestInput {
+  botId: string;
+  triggerId?: string;
+  kind?: BotTriggerKind;
+  event?: string;
+  payload?: string | Record<string, unknown>;
+  prompt?: string;
+  stateOverlay?: Record<string, unknown>;
+  model?: string;
+  testCaseId?: string;
+}
+
+export interface BotTestOutput {
+  runId: string;
+  botId: string;
+  dryRun: true;
+  status: RunStatus;
+  triggerMatched: boolean;
+  triggerId?: string;
+  triggerLabel?: string;
+  filterReason?: string;
+  renderedPrompt: string;
+  triage?: { triageModel?: string; finalModel?: string; escalated: boolean; reason?: string };
+  trace: {
+    stepId: string;
+    title: string;
+    action?: string;
+    risk?: RiskClass;
+    status: StepStatus;
+    durationMs: number;
+    simulated?: boolean;
+    summary?: string;
+    diff?: StepDiff;
+  }[];
+  proposedMutations: { stepId: string; action: string; title: string; input: unknown; diff?: StepDiff }[];
+  stateDiff: { before: Record<string, unknown>; after: Record<string, unknown>; changedKeys: string[] };
+  handoffPreview: {
+    ruleId: string;
+    targetBotId: string;
+    targetBotTitle?: string;
+    on: string;
+    wouldFire: boolean;
+    renderedPrompt?: string;
+    reason?: string;
+  }[];
+  assertions?: { passed: boolean; checks: { label: string; ok: boolean; detail?: string }[] };
+  metrics: { durationMs: number; steps: number; tokens: Usage };
+  text: string;
+  error?: string;
+}
+
+export interface BotRunEntry {
+  runId: string;
+  conversationId: string;
+  at: number;
+  endedAt?: number;
+  durationMs?: number;
+  triggerId?: string;
+  source: string;
+  payloadPreview?: string;
+  payloadRef?: string;
+  status: RunStatus;
+  reason?: string;
+  steps: number;
+  tokens: Usage;
+  model?: string;
+  escalated?: boolean;
+  dryRun?: boolean;
+  summary?: string;
+  error?: string;
+  handoffs?: { targetBotId: string; targetBotTitle?: string; ruleId?: string; status: string; runId?: string }[];
+  deadLetterId?: string;
+}
+
+export interface BotPackBotSpec {
+  slug: string;
+  title: string;
+  role?: string;
+  persona?: BotPersonaPreset;
+  instructions?: string;
+  mode?: Mode;
+  model?: string;
+  triageModel?: string;
+  fallbackModel?: string;
+  thinking?: Thinking;
+  limits?: { maxSteps?: number; tokenBudget?: number; maxRunsPerHour?: number; circuitThreshold?: number };
+  allowedActions?: string[];
+  skills?: string[];
+  scheduleHint?: string;
+  triggers?: Omit<BotTrigger, "lastFiredAt" | "lastStatus" | "fireCount">[];
+  handoffs?: (Omit<BotHandoffRule, "targetBotId"> & { targetSlug?: string; targetBotId?: string })[];
+  outputSchema?: Record<string, unknown>;
+  starterState?: Record<string, unknown>;
+  samplePayload?: Record<string, unknown>;
+  testCases?: BotTestCase[];
+}
+
+export interface BotPackV2 {
+  schema: "mini.bot-pack/v2";
+  exportedAt: number;
+  bots: BotPackBotSpec[];
+}
+

@@ -6,7 +6,9 @@ import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal } from "@xterm/xterm";
+import { isSecretPrompt } from "./history";
 import { shortcutFor } from "./keys";
+import { LineTracker } from "./linetrack";
 import { needsPasteConfirm, sanitizePaste } from "./paste";
 import { attachRenderer, probeGl, type GlProbe, type RendererDeps, type RendererHandle, type RendererKind } from "./renderer";
 import { lastLines } from "./sessions";
@@ -32,6 +34,10 @@ export interface LiveHooks {
   onLink(uri: string): void;
   onRenderer?(kind: RendererKind, reason: string): void;
   onFindResults?(index: number, count: number): void;
+  /** Open the command history picker. */
+  onHistory?(): void;
+  /** A line was typed and submitted at this session's prompt (never from a full-screen program or an echo-off prompt). */
+  onCommand?(line: string, id: string): void;
 }
 
 export interface LiveOptions {
@@ -101,6 +107,7 @@ export class LiveSession {
   private settings: TermSettings;
   private visible = false;
   private dark: boolean;
+  private tracker = new LineTracker();
   readonly scheduleFit: ReturnType<typeof debounce>;
 
   constructor(host: HTMLElement, private o: LiveOptions) {
@@ -176,8 +183,34 @@ export class LiveSession {
       case "zoomOut": h.onZoom(-1); break;
       case "zoomReset": h.onZoom(0); break;
       case "askAgent": h.onAskAgent(); break;
+      case "history": h.onHistory?.(); break;
     }
     return false;
+  }
+
+  /**
+   * Follow what is typed so submitted lines can be offered again (the history picker). Nothing is reported from a full-screen
+   * program (vim, less: keys there are not commands) or when the cursor sits on an echo-off prompt such as "Password:".
+   */
+  private track(data: string): void {
+    const lines = this.tracker.feed(data);
+    if (!lines.length || !this.o.hooks.onCommand) return;
+    const buf = this.term.buffer.active;
+    if (buf.type === "alternate") return;
+    const prompt = buf.getLine(buf.baseY + buf.cursorY)?.translateToString(true) ?? "";
+    if (isSecretPrompt(prompt)) return;
+    for (const l of lines) this.o.hooks.onCommand(l, this.id);
+  }
+
+  /**
+   * Type `text` at the prompt as a paste (so a shell with bracketed paste shows it without running it), skipping the
+   * multi-line confirmation: history entries are single lines the person already ran. `run` presses Enter after it.
+   */
+  insert(text: string, run: boolean): void {
+    if (this.ended || !text) return;
+    this.term.paste(text);
+    if (run) this.term.input("\r");
+    this.term.focus();
   }
 
   async copy(quiet = false): Promise<void> {
@@ -193,7 +226,7 @@ export class LiveSession {
   /** Connect the output/input streams. The host replays scrollback to a new connection, so this works for reattach too. */
   bind(id: string, conn: PtyLink): void {
     this.id = id; this.conn = conn;
-    const d = this.term.onData((s) => conn.send(s));
+    const d = this.term.onData((s) => { conn.send(s); this.track(s); });
     const b = this.term.onBinary((s) => conn.send(Uint8Array.from(s, (c) => c.charCodeAt(0))));
     const r = this.term.onResize(({ cols, rows }) => conn.resize(cols, rows));
     this.offs.push(() => d.dispose(), () => b.dispose(), () => r.dispose());

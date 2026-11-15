@@ -1,11 +1,11 @@
 // THE hook the Mini App Builder will use (docs/design/app-kinds.md § 9.2; AK15, phase 6).
 //
-// "Build one" on a widget suggestion (AK10) must open the Builder with the app and the action filled in. The Builder app does not
-// exist yet, so until it does this opens the closest thing that is real: a dialog that explains the command that makes the widget
-// (`mini app new <name> --kind app --surfaces widget`), with the app and the action it would show already named. When the Builder
-// ships, it replaces ONE function, `openBuilder` below: look up `dev.mini.builder`, and when it is installed
-// `openView({appId: BUILDER_APP, params: prefill})` instead of showing the dialog. Nothing else calls the dialog.
+// "Build one" on a widget suggestion (AK10) opens the Builder with the app and the action filled in. When `dev.mini.builder` is
+// installed and on, that is the Builder app itself, opened with the prefill as view params. When it is not, the stand-in is a dialog
+// that explains the command that makes the widget (`mini app new <name> --kind app --surfaces widget`), with the app and the action
+// it would show already named. `openBuilder` is the one entry point; nothing else shows the dialog.
 import { signal } from "@preact/signals";
+import { appById, openView } from "./store";
 
 /** The app and the action a widget should be built for. */
 export interface BuilderPrefill {
@@ -37,8 +37,19 @@ export function builderCommand(p: Pick<BuilderPrefill, "app" | "action">): strin
   return `mini app new ${suggestedName(p)} --kind app --surfaces widget`;
 }
 
-/** The single entry point. Called by the Suggested shelf ("Build one") and nothing else. */
-export function openBuilder(p: BuilderPrefill): void {
+/** Is the Builder app here and switched on? */
+export const builderInstalled = (): boolean => appById.value.get(BUILDER_APP)?.enabled === true;
+
+/**
+ * The single entry point. Called by the Suggested shelf ("Build one") and nothing else. Opens the Builder app with the prefill when
+ * it is installed; otherwise (or when the app could not be opened) shows the stand-in dialog. Says which one it used.
+ */
+export function openBuilder(p: BuilderPrefill): "app" | "dialog" {
+  if (builderInstalled()) {
+    const name = suggestedName(p);
+    if (openView({ appId: BUILDER_APP, params: { ...p, name, kind: "app", surfaces: ["widget"], source: "shell" } }) !== null) { builderRequest.value = null; return "app"; }
+  }
   builderRequest.value = p;
+  return "dialog";
 }
 export const closeBuilder = () => { builderRequest.value = null; };

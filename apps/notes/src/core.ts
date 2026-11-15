@@ -6,6 +6,8 @@ export interface Note {
   pinned: boolean;
   createdAt: number;
   updatedAt: number;
+  /** Set while the note is in Trash: it is kept, but hidden from lists, search, widgets and the sidebar until restored. */
+  trashedAt?: number;
 }
 
 /** A note as returned by the actions: the stored fields plus derived `title`. */
@@ -16,11 +18,13 @@ export const KEY_PREFIX = "note:";
 export const MAX_TEXT = 200_000;
 
 export type NotesActions = {
-  "notes.create.v1": { input: { text: string; pinned?: boolean; expectedWorkspace?: string }; output: { id: string; note: NoteView } };
+  "notes.create.v1": { input: { text: string; pinned?: boolean; expectedWorkspace?: string; url?: string; sourceTitle?: string; app?: string }; output: { id: string; note: NoteView } };
   "notes.list.v1": { input: { pinned?: boolean; limit?: number } | undefined; output: { notes: NoteView[] } };
   "notes.search.v1": { input: { query: string; limit?: number }; output: { notes: SearchHit[] } };
   "notes.update.v1": { input: { id: string; text?: string; pinned?: boolean; expectedWorkspace?: string }; output: { note: NoteView } };
-  "notes.delete.v1": { input: { id: string; expectedWorkspace?: string }; output: { deleted: boolean } };
+  "notes.delete.v1": { input: { id: string; permanent?: boolean; expectedWorkspace?: string }; output: { deleted: boolean } };
+  "notes.restore.v1": { input: { id: string; expectedWorkspace?: string }; output: { note: NoteView; restored: boolean } };
+  "notes.trash.list.v1": { input: { limit?: number } | undefined; output: { notes: NoteView[] } };
   "notes.widget.pinned.v1": { input: { limit?: number } | undefined; output: PinnedWidget };
   "notes.widget.recent.v1": { input: { limit?: number } | undefined; output: PinnedWidget };
   "notes.revisions.list.v1": { input: { id: string }; output: { revisions: RevisionView[] } };
@@ -248,4 +252,143 @@ export function revisionTimeline(revs: Revision[], current: { text: string; upda
 export function requireRevisionId(v: unknown): string {
   if (typeof v !== "string" || !/^r_[a-z0-9]+$/.test(v)) throw new Error('"revisionId" must be a revision id like "r_abc123" from notes.revisions.list.v1');
   return v;
+}
+
+// ---------------------------------------------------------------- trash (soft delete)
+
+export const isTrashed = (n: Pick<Note, "trashedAt">): boolean => typeof n.trashedAt === "number";
+/** The notes a person sees: everything not in Trash. Lists, search, widgets and the sidebar all start from this. */
+export const liveNotes = <T extends Note>(notes: T[]): T[] => notes.filter((n) => !isTrashed(n));
+/** What is in Trash, most recently deleted first. */
+export const trashedNotes = <T extends Note>(notes: T[]): T[] => notes.filter(isTrashed).sort((a, b) => (b.trashedAt ?? 0) - (a.trashedAt ?? 0) || a.id.localeCompare(b.id));
+
+// ---------------------------------------------------------------- markdown structure: fences, checklists, #tags, [[wiki links]]
+
+const FENCE = /^\s*(`{3,}|~{3,})(.*)$/;
+
+/** Each line with whether it is inside (or delimits) a fenced code block: nothing in there is a task, a tag or a link. */
+export function scanLines(markdown: string): { text: string; code: boolean }[] {
+  const out: { text: string; code: boolean }[] = [];
+  let fence: string | null = null;
+  for (const text of markdown.split(/\r?\n/)) {
+    const marker = text.match(FENCE);
+    if (fence) {
+      if (marker && marker[1]![0] === fence[0] && marker[1]!.length >= fence.length && !marker[2]!.trim()) fence = null;
+      out.push({ text, code: true });
+    } else if (marker) { fence = marker[1]!; out.push({ text, code: true }); }
+    else out.push({ text, code: false });
+  }
+  return out;
+}
+
+/** A task-list line: the marker up to the box, the box's mark, and the rest. The renderer and the toggle share this. */
+export const TASK_LINE = /^(\s*(?:[-*+]|\d{1,9}[.)])\s+\[)([ xX])(\](?:\s.*)?)$/;
+
+/**
+ * Tick or untick the task on line `line` (0-based, as the preview reports it). Only that line changes; a line that is not a
+ * task, or sits in a code block, leaves the text exactly as it was. `checked` forces a state instead of flipping.
+ */
+export function toggleTaskLine(markdown: string, line: number, checked?: boolean): string {
+  const lines = markdown.split("\n");
+  const raw = lines[line];
+  if (raw === undefined || scanLines(markdown)[line]?.code) return markdown;
+  const cr = raw.endsWith("\r") ? "\r" : "";
+  const m = (cr ? raw.slice(0, -1) : raw).match(TASK_LINE);
+  if (!m) return markdown;
+  const next = checked ?? m[2] === " ";
+  lines[line] = `${m[1]}${next ? "x" : " "}${m[3]}${cr}`;
+  return lines.join("\n");
+}
+
+const stripCodeSpans = (line: string) => line.replace(/(`+)[\s\S]*?\1/g, " ");
+/** A tag starts a word: `#plan`, `#work/q3`. Not `# Heading` (a space follows), not `a#b`, `&#39;` or a URL's `#fragment`. */
+export const TAG_BODY = "[A-Za-z][\\w/-]*";
+const TAG = new RegExp(`(^|[^\\w&/#])#(${TAG_BODY})`, "g");
+
+/** The `#tags` of a note, lower-cased, each once, in the order they first appear. Code blocks and code spans are skipped. */
+export function extractTags(markdown: string): string[] {
+  const seen = new Set<string>();
+  for (const l of scanLines(markdown)) {
+    if (l.code) continue;
+    for (const m of stripCodeSpans(l.text).matchAll(TAG)) seen.add(m[2]!.replace(/[/-]+$/, "").toLowerCase());
+  }
+  seen.delete("");
+  return [...seen];
+}
+
+/** Every tag across the notes with how many notes carry it: most used first, then A–Z. */
+export function tagCounts(notes: Pick<Note, "text">[]): { tag: string; count: number }[] {
+  const counts = new Map<string, number>();
+  for (const n of notes) for (const t of extractTags(n.text)) counts.set(t, (counts.get(t) ?? 0) + 1);
+  return [...counts].map(([tag, count]) => ({ tag, count })).sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
+}
+
+export const hasTag = (n: Pick<Note, "text">, tag: string): boolean => extractTags(n.text).includes(tag.toLowerCase());
+
+/** `[[Note Title]]` or `[[Note Title|shown text]]`. */
+export const WIKI_LINK = "\\[\\[([^\\[\\]|\\n]+?)(?:\\|([^\\[\\]\\n]+?))?\\]\\]";
+
+/** The titles a note links to with `[[…]]`, trimmed, each once (case-insensitively), in order. Code is skipped. */
+export function extractWikiLinks(markdown: string): string[] {
+  const seen = new Map<string, string>();
+  const re = new RegExp(WIKI_LINK, "g");
+  for (const l of scanLines(markdown)) {
+    if (l.code) continue;
+    for (const m of stripCodeSpans(l.text).matchAll(re)) { const t = m[1]!.trim(); if (t && !seen.has(t.toLowerCase())) seen.set(t.toLowerCase(), t); }
+  }
+  return [...seen.values()];
+}
+
+const sameTitle = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/** The note a `[[Title]]` points at: the one whose title matches (case-insensitively); the most recently edited when several do. */
+export function findNoteByTitle<T extends Note>(notes: T[], title: string): T | undefined {
+  if (!title.trim()) return undefined;
+  return liveNotes(notes).filter((n) => sameTitle(titleOf(n.text), title)).sort((a, b) => b.updatedAt - a.updatedAt)[0];
+}
+
+/** "Linked from": the other notes that mention this note's title in a `[[…]]`, most recently edited first. */
+export function backlinksFor<T extends Note>(note: Pick<Note, "id" | "text">, notes: T[]): T[] {
+  const title = titleOf(note.text);
+  if (title === "Untitled") return [];
+  return liveNotes(notes).filter((n) => n.id !== note.id && extractWikiLinks(n.text).some((l) => sameTitle(l, title))).sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+// ---------------------------------------------------------------- links and capture provenance
+
+/** A link a note may open: http(s) or mailto, nothing else (no `javascript:`, `data:`, `file:` or relative paths). */
+export function safeUrl(v: unknown): string | null {
+  if (typeof v !== "string") return null;
+  const u = v.trim();
+  if (!u || u.length > 2000 || /[\s<>"`\\]/.test(u) || /[\u0000-\u001f\u007f]/.test(u)) return null;
+  return /^(https?:\/\/[^/?#]+|mailto:[^@]+@[^@]+)/i.test(u) ? u : null;
+}
+
+/** Where a captured note came from: the page or document, and the app that sent it. */
+export interface CaptureSource { url?: unknown; title?: unknown; app?: unknown }
+
+const oneLine = (v: unknown, max = 200): string => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
+const hostOf = (url: string) => url.replace(/^[a-z]+:(\/\/)?/i, "").split(/[/?#]/)[0] ?? "";
+
+/** The citation under a capture: `> — Source: [Title](url) · via App`. Empty when nothing usable is known. */
+export function provenanceLine(source: CaptureSource | undefined): string {
+  const url = safeUrl(source?.url);
+  const app = oneLine(source?.app, 80);
+  const label = (oneLine(source?.title) || (url ? hostOf(url) : "")).replace(/\[/g, "(").replace(/\]/g, ")");
+  const what = url ? `[${label}](${url.replace(/\(/g, "%28").replace(/\)/g, "%29")})` : label;
+  const parts = [what, app && (what ? `via ${app}` : app)].filter(Boolean);
+  return parts.length ? `> — Source: ${parts.join(" · ")}` : "";
+}
+
+/**
+ * The text of a captured note with its source kept as a citation footer instead of a bare URL in the body. A line that is only
+ * the source URL (what the older capture template wrote) is dropped; capturing the same thing twice does not cite it twice.
+ */
+export function captureText(text: string, source: CaptureSource | undefined): string {
+  const cite = provenanceLine(source);
+  if (!cite) return text;
+  const url = safeUrl(source?.url);
+  let body = (url ? text.split("\n").filter((l) => l.trim() !== url).join("\n") : text).replace(/\n{3,}/g, "\n\n").trim();
+  if (!body) body = oneLine(source?.title) || (url ? hostOf(url) : "") || "Capture";
+  return body.includes(cite) ? body : `${body}\n\n${cite}`;
 }

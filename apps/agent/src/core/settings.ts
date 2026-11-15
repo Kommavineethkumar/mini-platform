@@ -1,7 +1,7 @@
 // The Agent's saved settings (manifest `settings`), read the same way in the view and in the worker.
 import { clampRuns } from "./control";
 import { readMemoryConfig, type MemoryConfig } from "./memory/config";
-import { THINKING_LEVELS, type Mode, type Thinking } from "./types";
+import { INTERACTION_MODES, THINKING_LEVELS, type InteractionMode, type Mode, type Thinking } from "./types";
 
 export const MODES: Mode[] = ["ask", "full", "read"];
 /** Tokens (input + output over all model calls) one run may use before it asks. */
@@ -23,6 +23,10 @@ export interface AgentSettings {
   followUp: "queue" | "steer";
   /** Memory options (D16-D19): the defaults not yet confirmed by the owner are settings (see `memory/config.ts`). */
   memoryConfig: MemoryConfig;
+  /** What the composer starts in: act, plan first, or review. */
+  interactionMode: InteractionMode;
+  /** The model a run switches to when its own keeps failing; empty: none. */
+  fallbackModel: string;
 }
 
 const num = (v: unknown) => (typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN);
@@ -45,5 +49,7 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): A
     maxRuns: clampRuns(s.maxConcurrentRuns),
     followUp: s.followUp === "steer" ? "steer" : "queue",
     memoryConfig: readMemoryConfig(s),
+    interactionMode: INTERACTION_MODES.includes(s.defaultInteractionMode as InteractionMode) ? (s.defaultInteractionMode as InteractionMode) : "act",
+    fallbackModel: typeof s.fallbackModel === "string" ? s.fallbackModel.trim() : "",
   };
 }

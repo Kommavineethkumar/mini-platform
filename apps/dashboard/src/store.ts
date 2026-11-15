@@ -7,6 +7,8 @@ import { normalizeWidgetData, emptyData } from "./core/data";
 import { DOC_KEY, addInstance, appKey, defaultDoc, dropUnusedCustoms, newCustom, reconcilePristine, removeInstance, sanitizeDoc, setInput, setOrder, setSize, uid, upsertCustom } from "./core/doc";
 import { INBOX_KEY, INBOX_PREFIX, applyInbox } from "./core/inbox";
 import { builtinSpec } from "./core/builtins";
+import { AGENT_APP, BRIEFING_SOURCES, type AppSource, type BriefingInput, type BriefingRun } from "./core/briefing";
+import { addCommandCenter, presetDoc, presetOf, type PresetId } from "./core/presets";
 import { NO_POLICY, chooseDoc, parsePolicy, parseTeamLayout, resolveInline, type DashPolicy, type TeamLayout } from "./core/orgPolicy";
 import { Scheduler, type Clock } from "./core/scheduler";
 import { SETUP_DISMISSED_KEY, SETUP_PROGRESS_KEY, readSetup, type PulseData, type SetupFlags, type SetupProgress } from "./core/setup";
@@ -260,6 +262,25 @@ export class Store {
   setSettings(id: string, input: Record<string, unknown> | undefined): void { this.edit((d) => setInput(d, id, input)); }
   rename(id: string, title: string): void { this.edit((d) => ({ ...d, edited: true, items: d.items.map((i) => (i.id === id ? { ...i, title: title || undefined } : i)) })); }
   replaceDoc(next: Doc): void { if (this.fixed.value) return; this.fromTeam = false; this.doc.value = { ...next, inboxSeen: this.doc.value?.inboxSeen, edited: true }; this.sync(); this.saveSoon(); }
+  /** Switch the whole dashboard to a layout preset. A dashboard the organization fixed never changes. */
+  applyPreset(id: PresetId): void {
+    const preset = presetOf(id);
+    if (!preset || !this.doc.value) return;
+    if (this.fixed.value) { this.say("Your organization sets this dashboard, so it can't be changed here."); return; }
+    if (id === "default") { this.resetToDefault(); this.say("Switched to the Default layout."); return; }
+    const { doc, missing } = presetDoc(id, this.decls.value);
+    this.replaceDoc(doc);
+    this.say(missing.length ? `Switched to ${preset.title}. Left out, because the app is not installed: ${missing.join(", ")}.` : `Switched to ${preset.title}.`);
+  }
+  /** Add the Today briefing and the Bot fleet to this dashboard, keeping everything already on it. */
+  addCommandCenter(): void {
+    const d = this.doc.value; if (!d) return;
+    if (this.fixed.value) { this.say("Your organization sets this dashboard, so it can't be changed here."); return; }
+    const r = addCommandCenter(d, this.decls.value);
+    if (r.doc !== d) this.edit(() => r.doc);
+    const absent = r.missing.length ? ` ${r.missing.join(", ")} was left out: Agent is not installed.` : "";
+    this.say(r.added.length ? `Added ${r.added.join(" and ")}.${absent}` : `Today${r.missing.length ? "" : " and Bot fleet"} ${r.missing.length ? "is" : "are"} already on your dashboard.${absent}`);
+  }
   resetToDefault(): void {
     if (this.fixed.value) return;
     // With a team layout, "default" is the team's; the person's own saved dashboard goes away so it stays that way after a reload.
@@ -430,6 +451,28 @@ export class Store {
         return { ...requests, runs: (runs as { runs?: unknown[] } | null)?.runs ?? [], conversations: (conversations as { conversations?: unknown[] } | null)?.conversations ?? [] };
       }
       case "activity": return this.host.activity(30);
+      case "today": {
+        // Each source is read on its own: one app that is missing or failing never takes the briefing down with it.
+        const source = async (key: keyof typeof BRIEFING_SOURCES): Promise<AppSource> => {
+          const s = BRIEFING_SOURCES[key];
+          const d = this.decls.value.find((w) => w.appId === s.app && w.id === s.widget);
+          if (!d) return { installed: false };
+          try { return { installed: true, privacy: d.privacy, data: (await this.readApp(d, s.input)) as WidgetData }; }
+          catch (e) { return { installed: true, privacy: d.privacy, error: asDashError(e).message }; }
+        };
+        const agentInstalled = this.decls.value.some((w) => w.appId === AGENT_APP);
+        const runs = async (): Promise<Pick<BriefingInput, "runs" | "runsError">> => {
+          try {
+            const out = (await this.host.invokeRead("agent.runs.list.v1", { limit: 20 })) as { runs?: unknown } | null;
+            return { runs: Array.isArray(out?.runs) ? (out.runs as BriefingRun[]) : [] };
+          } catch (e) { return agentInstalled ? { runs: [], runsError: asDashError(e).message } : { runs: null }; }
+        };
+        const [requests, agentRuns, bots, focus, due, recipes] = await Promise.all([
+          this.host.requests().catch(() => null), runs(), source("bots"), source("focus"), source("due"), source("recipes"),
+        ]);
+        const input: BriefingInput = { requests, ...agentRuns, bots, focus, due, recipes };
+        return input;
+      }
       case "summary": {
         const org = this.inOrg();
         const [summary, activity, tasks] = await Promise.all([

@@ -1,88 +1,259 @@
-// Small, safe Markdown subset for model text: paragraphs, headings, lists, code blocks, inline code, bold, italics, links.
+// Safe GitHub-flavoured Markdown for model text: paragraphs, headings, nested and task lists, tables, quotes, rules,
+// code blocks, inline code, bold, italics, strikethrough, links.
 // Builds vnodes directly (never innerHTML), so model output cannot inject markup.
-import { IconSwapButton } from "@mini/kit";
-import type { ComponentChildren } from "preact";
+import { Icon, IconSwapButton } from "@mini/kit";
+import type { ComponentChildren, JSX } from "preact";
 import { copyText } from "./copy";
 
 const SAFE_URL = /^(https?:|mailto:)/i;
+const WORD = /[A-Za-z0-9]/;
 
-function inline(text: string, key = 0): ComponentChildren[] {
+function inline(text: string, key = 0, depth = 0): ComponentChildren[] {
   const out: ComponentChildren[] = [];
-  const re = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\[[^\]\n]+\]\([^)\s]+\))|(https?:\/\/[^\s)<>"']+[^\s)<>"'.,;:!?])|(\*[^*\n]+\*|_[^_\n]+_)/g;
+  const re = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\[[^\]\n]+\]\([^)\s]+\))|(https?:\/\/[^\s)<>"']+[^\s)<>"'.,;:!?])|(\*[^*\n]+\*|_[^_\n]+_)|(~~[^~\n]+~~)/g;
   let last = 0;
   let m: RegExpExecArray | null;
   let k = key;
+  const nest = (s: string) => (depth < 3 ? inline(s, 0, depth + 1) : s);
   while ((m = re.exec(text))) {
-    if (m.index > last) out.push(text.slice(last, m.index));
     const t = m[0];
+    // snake_case_names are not emphasis: an underscore pair counts only when it stands apart from a word.
+    if (m[5] && t[0] === "_" && (WORD.test(text[m.index - 1] ?? "") || WORD.test(text[m.index + t.length] ?? ""))) continue;
+    if (m.index > last) out.push(text.slice(last, m.index));
     if (m[1]) out.push(<code key={k++} class="md-code">{t.slice(1, -1)}</code>);
-    else if (m[2]) out.push(<strong key={k++}>{t.slice(2, -2)}</strong>);
+    else if (m[2]) out.push(<strong key={k++}>{nest(t.slice(2, -2))}</strong>);
     else if (m[3]) {
       const i = t.indexOf("](");
       const label = t.slice(1, i);
       const href = t.slice(i + 2, -1);
       out.push(SAFE_URL.test(href) ? <a key={k++} href={href} target="_blank" rel="noopener noreferrer">{label}</a> : label);
     } else if (m[4]) out.push(<a key={k++} href={t} target="_blank" rel="noopener noreferrer">{t}</a>);
-    else if (m[5]) out.push(<em key={k++}>{t.slice(1, -1)}</em>);
+    else if (m[5]) out.push(<em key={k++}>{nest(t.slice(1, -1))}</em>);
+    else if (m[6]) out.push(<del key={k++}>{nest(t.slice(2, -2))}</del>);
     last = m.index + t.length;
   }
   if (last < text.length) out.push(text.slice(last));
   return out;
 }
 
-export function Markdown({ text, caret }: { text: string; caret?: boolean }) {
-  const lines = text.replace(/\r\n/g, "\n").split("\n");
+// ---------------------------------------------------------------- block patterns
+
+const FENCE = /^```/;
+const HEADING = /^(#{1,6})\s+(.*)$/;
+const LIST = /^(\s*)([-*•+]|\d+[.)])\s+(.*)$/;
+const RULE = /^\s{0,3}([-*_])(?:\s*\1){2,}\s*$/;
+const QUOTE = /^\s{0,3}>\s?/;
+const TABLE_ALIGN = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/;
+const TASK = /^\[([ xX])\]\s+(.*)$/;
+const MAX_DEPTH = 4;
+
+const indentOf = (ws: string) => ws.replace(/\t/g, "    ").length;
+
+/** The cells of a table row: split on `|`, but not inside inline code or after a backslash. */
+function cells(line: string): string[] {
+  let s = line.trim();
+  if (s.startsWith("|")) s = s.slice(1);
+  if (s.endsWith("|") && !s.endsWith("\\|")) s = s.slice(0, -1);
+  const out: string[] = [];
+  let cur = "";
+  let code = false;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (ch === "\\" && s[i + 1] === "|") {
+      cur += "|";
+      i++;
+    } else if (ch === "`") {
+      code = !code;
+      cur += ch;
+    } else if (ch === "|" && !code) {
+      out.push(cur.trim());
+      cur = "";
+    } else cur += ch;
+  }
+  out.push(cur.trim());
+  return out;
+}
+
+type Align = "left" | "center" | "right" | undefined;
+
+function tableAt(lines: string[], i: number): { aligns: Align[]; head: string[] } | undefined {
+  const head = lines[i];
+  const sep = lines[i + 1];
+  if (!head || sep === undefined || !head.includes("|") || !sep.includes("-") || !TABLE_ALIGN.test(sep)) return undefined;
+  if (!sep.includes("|") && !/^\s*:?-+:?\s*$/.test(sep)) return undefined;
+  const h = cells(head);
+  const a = cells(sep);
+  if (h.length !== a.length || !sep.includes("|")) return undefined;
+  return { head: h, aligns: a.map((c) => (c.startsWith(":") && c.endsWith(":") ? "center" : c.endsWith(":") ? "right" : c.startsWith(":") ? "left" : undefined)) };
+}
+
+const startsBlock = (lines: string[], i: number) =>
+  FENCE.test(lines[i]) || HEADING.test(lines[i]) || LIST.test(lines[i]) || RULE.test(lines[i]) || QUOTE.test(lines[i]) || !!tableAt(lines, i);
+
+// ---------------------------------------------------------------- lists
+
+interface Item { text: string; task?: boolean; children: ComponentChildren[] }
+
+const taskBox: JSX.CSSProperties = { display: "inline-flex", alignItems: "center", justifyContent: "center", width: 13, height: 13, marginRight: 7, borderRadius: 4, border: "1.5px solid var(--muted)", verticalAlign: "-2px", flex: "none" };
+
+/** A list from line `i`: items at its indent, deeper ones nested under the item before them. */
+function list(lines: string[], start: number, depth: number, key: number): { node: ComponentChildren; next: number } {
+  const first = LIST.exec(lines[start])!;
+  const base = indentOf(first[1]);
+  const ordered = /\d/.test(first[2]);
+  const from = ordered ? Number.parseInt(first[2], 10) : 1;
+  const items: Item[] = [];
+  let i = start;
+  while (i < lines.length) {
+    const line = lines[i];
+    if (!line.trim()) {
+      // A blank line between items keeps the list (and its numbering) going.
+      let j = i + 1;
+      while (j < lines.length && !lines[j].trim()) j++;
+      const nx = j < lines.length ? LIST.exec(lines[j]) : null;
+      if (nx && items.length && indentOf(nx[1]) >= base) {
+        i = j;
+        continue;
+      }
+      break;
+    }
+    const m = LIST.exec(line);
+    if (m && !RULE.test(line)) {
+      const ind = indentOf(m[1]);
+      if (ind < base) break;
+      if (ind >= base + 2 && items.length && depth < MAX_DEPTH) {
+        const sub = list(lines, i, depth + 1, items[items.length - 1].children.length);
+        items[items.length - 1].children.push(sub.node);
+        i = sub.next;
+        continue;
+      }
+      const t = TASK.exec(m[3]);
+      items.push(t ? { text: t[2], task: t[1] !== " ", children: [] } : { text: m[3], children: [] });
+      i++;
+      continue;
+    }
+    // A continuation line of the item above: indented text that starts no block of its own.
+    if (items.length && /^\s{2,}\S/.test(line) && !FENCE.test(line.trim())) {
+      items[items.length - 1].text += " " + line.trim();
+      i++;
+      continue;
+    }
+    break;
+  }
+  const L = ordered ? "ol" : "ul";
+  const node = (
+    <L key={key} class="md-list" start={ordered && from !== 1 && Number.isFinite(from) ? from : undefined}>
+      {items.map((it, j) =>
+        it.task === undefined ? (
+          <li key={j}>{inline(it.text)}{it.children}</li>
+        ) : (
+          <li key={j} class={`md-task${it.task ? " done" : ""}`} style={{ listStyle: "none", marginLeft: -20 }}>
+            <span aria-hidden="true" style={{ ...taskBox, ...(it.task ? { background: "var(--ok-wash)", borderColor: "var(--ok-ink)", color: "var(--ok-ink)" } : {}) }}>{it.task && <Icon name="check" size={9} stroke={2} />}</span>
+            <span class="visually-hidden">{it.task ? "Done: " : "To do: "}</span>
+            {inline(it.text)}{it.children}
+          </li>
+        ),
+      )}
+    </L>
+  );
+  return { node, next: i };
+}
+
+// ---------------------------------------------------------------- blocks
+
+const cell: JSX.CSSProperties = { padding: "5px 10px", borderBottom: "1px solid var(--hair)", verticalAlign: "top" };
+const badge: JSX.CSSProperties = { position: "absolute", top: 10, right: 40, fontFamily: "var(--mono)", fontSize: "var(--fs-micro)", letterSpacing: ".04em", textTransform: "uppercase", color: "var(--term-ink)", opacity: 0.6, pointerEvents: "none", userSelect: "none" };
+
+function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
   const blocks: ComponentChildren[] = [];
   let i = 0;
   let k = 0;
   while (i < lines.length) {
     const line = lines[i];
-    if (/^```/.test(line)) {
+    if (FENCE.test(line)) {
       const lang = line.slice(3).trim();
       const body: string[] = [];
       i++;
-      while (i < lines.length && !/^```/.test(lines[i])) body.push(lines[i++]);
+      while (i < lines.length && !FENCE.test(lines[i])) body.push(lines[i++]);
       i++;
       const code = body.join("\n");
       blocks.push(
         <div key={k++} class="md-pre-wrap">
           <pre class="md-pre" data-lang={lang || undefined}><code>{code}</code></pre>
+          {lang && <span class="md-lang" style={badge}>{lang.slice(0, 24)}</span>}
           <IconSwapButton class="md-copy" icon="copy" activeIcon="check" label={lang ? `Copy ${lang} code` : "Copy code"} activeLabel="Copied" size={13} onClick={() => copyText(code)} />
         </div>,
       );
       continue;
     }
-    const h = /^(#{1,4})\s+(.*)$/.exec(line);
+    const h = HEADING.exec(line);
     if (h) {
-      blocks.push(<div key={k++} class={`md-h md-h${h[1].length}`}>{inline(h[2])}</div>);
+      // A reply sits under the page's own headings, so `#` starts at h3. The size classes follow the Markdown level.
+      const n = h[1].length;
+      const H = `h${Math.min(6, n + 2)}` as "h3" | "h4" | "h5" | "h6";
+      blocks.push(<H key={k++} class={`md-h md-h${Math.min(4, n)}`}>{inline(h[2].replace(/\s+#+\s*$/, ""))}</H>);
       i++;
       continue;
     }
-    if (/^\s*([-*•]|\d+[.)])\s+/.test(line)) {
-      const ordered = /^\s*\d+[.)]/.test(line);
-      const items: string[] = [];
-      while (i < lines.length && /^\s*([-*•]|\d+[.)])\s+/.test(lines[i])) {
-        let item = lines[i].replace(/^\s*([-*•]|\d+[.)])\s+/, "");
-        i++;
-        while (i < lines.length && /^\s{2,}\S/.test(lines[i]) && !/^\s*([-*•]|\d+[.)])\s+/.test(lines[i])) item += " " + lines[i++].trim();
-        items.push(item);
-      }
-      const L = ordered ? "ol" : "ul";
-      blocks.push(<L key={k++} class="md-list">{items.map((it, j) => <li key={j}>{inline(it)}</li>)}</L>);
+    if (RULE.test(line)) {
+      blocks.push(<hr key={k++} class="md-hr" style={{ border: 0, borderTop: "1px solid var(--hair)", margin: "10px 0" }} />);
+      i++;
+      continue;
+    }
+    if (QUOTE.test(line) && depth < MAX_DEPTH) {
+      const body: string[] = [];
+      while (i < lines.length && QUOTE.test(lines[i])) body.push(lines[i++].replace(QUOTE, ""));
+      blocks.push(
+        <blockquote key={k++} class="md-quote" style={{ margin: "0 0 8px", padding: "2px 0 2px 12px", borderLeft: "3px solid var(--hair)", color: "var(--muted)" }}>
+          {blocksOf(body, depth + 1)}
+        </blockquote>,
+      );
+      continue;
+    }
+    const table = tableAt(lines, i);
+    if (table) {
+      i += 2;
+      const rows: string[][] = [];
+      while (i < lines.length && lines[i].trim() && lines[i].includes("|")) rows.push(cells(lines[i++]));
+      const align = (c: number): JSX.CSSProperties => ({ ...cell, textAlign: table.aligns[c] ?? "left" });
+      blocks.push(
+        <div key={k++} class="md-table-wrap" tabIndex={0} role="region" aria-label="Table" style={{ overflowX: "auto", margin: "0 0 8px", border: "1px solid var(--hair)", borderRadius: 8 }}>
+          <table class="md-table" style={{ borderCollapse: "collapse", width: "100%", fontSize: "var(--fs-meta)" }}>
+            <thead>
+              <tr>{table.head.map((c, j) => <th key={j} scope="col" style={{ ...align(j), fontWeight: 650, background: "var(--wash)", whiteSpace: "nowrap" }}>{inline(c)}</th>)}</tr>
+            </thead>
+            <tbody>
+              {rows.map((r, n) => (
+                <tr key={n}>{table.head.map((_, j) => <td key={j} style={{ ...align(j), ...(n === rows.length - 1 ? { borderBottom: 0 } : {}) }}>{inline(r[j] ?? "")}</td>)}</tr>
+              ))}
+            </tbody>
+          </table>
+        </div>,
+      );
+      continue;
+    }
+    if (LIST.test(line)) {
+      const l = list(lines, i, depth, k++);
+      blocks.push(l.node);
+      i = l.next;
       continue;
     }
     if (!line.trim()) {
       i++;
       continue;
     }
-    const para: string[] = [];
-    while (i < lines.length && lines[i].trim() && !/^```/.test(lines[i]) && !/^#{1,4}\s/.test(lines[i]) && !/^\s*([-*•]|\d+[.)])\s+/.test(lines[i])) para.push(lines[i++]);
+    const para: string[] = [lines[i++]];
+    while (i < lines.length && lines[i].trim() && !startsBlock(lines, i)) para.push(lines[i++]);
     blocks.push(<p key={k++} class="md-p">{inline(para.join("\n"))}</p>);
   }
+  return blocks;
+}
+
+export function Markdown({ text, caret }: { text: string; caret?: boolean }) {
+  const blocks = blocksOf(text.replace(/\r\n/g, "\n").split("\n"));
   if (caret) {
-    const lastB = blocks.length ? blocks.length - 1 : -1;
     const caretEl = <span class="caret" aria-hidden="true" />;
-    if (lastB < 0) blocks.push(<p key="c" class="md-p">{caretEl}</p>);
+    if (!blocks.length) blocks.push(<p key="c" class="md-p">{caretEl}</p>);
     else blocks.push(<span key="c" class="caret-wrap">{caretEl}</span>);
   }
   return <div class="md">{blocks}</div>;

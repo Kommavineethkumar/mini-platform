@@ -1,6 +1,9 @@
 // Command palette ranking. Pure.
-/** `calc` and `quicklink` lead the list; `tab` … `chat` come from other apps (P3, P5, P6) and are never ranked here. */
-export type PaletteKind = "calc" | "quicklink" | "action" | "app" | "view" | "setting" | "tab" | "bookmark" | "history" | "chat" | "agent";
+/**
+ * `calc` and `quicklink` lead the list; `tab` … `bot` come from other apps (P3, P5, P6) and are never ranked here;
+ * `verb` rows do something with the typed text (save it as a note, add a task) and `agent` asks the agent.
+ */
+export type PaletteKind = "calc" | "quicklink" | "action" | "app" | "view" | "setting" | "tab" | "bookmark" | "history" | "chat" | "note" | "file" | "task" | "recipe" | "bot" | "verb" | "agent";
 export type Scope = "all" | "actions" | "apps" | "views" | "settings";
 
 export interface PaletteItem {
@@ -22,9 +25,44 @@ export const SCOPE_KINDS: Record<Scope, PaletteKind[] | null> = {
   views: ["view"],
   settings: ["setting"],
 };
-export const KIND_ORDER: PaletteKind[] = ["calc", "quicklink", "action", "app", "view", "setting", "tab", "bookmark", "history", "chat", "agent"];
-export const KIND_TITLE: Record<PaletteKind, string> = { calc: "Calculator", quicklink: "Quicklinks", action: "Actions", app: "Apps", view: "Views", setting: "Settings", tab: "Open tabs", bookmark: "Bookmarks", history: "History", chat: "Agent chats", agent: "Agent" };
-const KIND_BONUS: Record<PaletteKind, number> = { calc: 0, quicklink: 0, action: 3, app: 2, view: 1, setting: 0, tab: 0, bookmark: 0, history: 0, chat: 0, agent: -1 };
+export const KIND_ORDER: PaletteKind[] = ["calc", "quicklink", "action", "app", "view", "setting", "tab", "bookmark", "history", "chat", "note", "file", "task", "recipe", "bot", "verb", "agent"];
+export const KIND_TITLE: Record<PaletteKind, string> = {
+  calc: "Calculator", quicklink: "Quicklinks", action: "Actions", app: "Apps", view: "Views", setting: "Settings", tab: "Open tabs", bookmark: "Bookmarks", history: "History",
+  chat: "Agent chats", note: "Notes", file: "Files", task: "Board tasks", recipe: "Recipes", bot: "Bots", verb: "Quick actions", agent: "Agent",
+};
+const KIND_BONUS: Record<PaletteKind, number> = { calc: 0, quicklink: 0, action: 3, app: 2, view: 1, setting: 0, tab: 0, bookmark: 0, history: 0, chat: 0, note: 0, file: 0, task: 0, recipe: 0, bot: 0, verb: -1, agent: -1 };
+
+// ---------------------------------------------------------------- frecency (AK10 counts, this device only)
+
+/** How often each item was used lately, by palette item id (`app:<id>`, `action:<id>`). */
+export type UsageCounts = ReadonlyMap<string, number>;
+/** The most a habit can add. Below the gap between match tiers (62 → 80 → 100), so it breaks ties and near-ties but never beats a better match. */
+export const FRECENCY_MAX = 12;
+/** Grows with the logarithm of the count: 1 → 3, 3 → 6, 7 → 9, 15 and up → 12. */
+export function frecencyBoost(count: number | undefined): number {
+  return count && count > 0 ? Math.min(FRECENCY_MAX, Math.round(3 * Math.log2(1 + count))) : 0;
+}
+
+/** The host's usage counters (`api.usage()`) as palette item ids. */
+export function usageCounts(info: { apps?: readonly { app: string; opens?: number; actions?: readonly { action: string; count: number }[] }[] } | null | undefined): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const a of info?.apps ?? []) {
+    if (a.opens && a.opens > 0) out.set(`app:${a.app}`, a.opens);
+    for (const x of a.actions ?? []) if (x.count > 0) out.set(`action:${x.action}`, x.count);
+  }
+  return out;
+}
+
+/** What the palette shows under "Recent" before anything is typed: the most used items, most used first. */
+export function recentItems(items: readonly PaletteItem[], usage: UsageCounts | undefined, limit = 5): PaletteItem[] {
+  if (!usage?.size) return [];
+  return items
+    .map((item, idx) => ({ item, n: usage.get(item.id) ?? 0, idx }))
+    .filter((r) => r.n > 0)
+    .sort((a, b) => b.n - a.n || a.idx - b.idx)
+    .slice(0, limit)
+    .map((r) => r.item);
+}
 
 const norm = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "");
 
@@ -49,7 +87,7 @@ export function tokenScore(token: string, text: string): number {
 }
 
 /** Total score of an item for a query (every token must match somewhere). 0 = no match. */
-export function scoreItem(item: PaletteItem, query: string): number {
+export function scoreItem(item: PaletteItem, query: string, usage?: UsageCounts): number {
   const tokens = norm(query).split(/\s+/).filter(Boolean);
   if (!tokens.length) return 1;
   let total = 0;
@@ -61,15 +99,15 @@ export function scoreItem(item: PaletteItem, query: string): number {
     if (!best) return 0;
     total += best;
   }
-  return total + KIND_BONUS[item.kind];
+  return total + KIND_BONUS[item.kind] + frecencyBoost(usage?.get(item.id));
 }
 
 /**
  * Rank items for a query inside a scope. With an empty query the items keep their given order, grouped by kind
  * (and capped per kind so the list stays short); otherwise the best scores come first, grouped by kind order only
- * through ties.
+ * through ties. `usage` adds the bounded frecency boost, so what a person uses often rises among similar matches.
  */
-export function rankItems(items: PaletteItem[], query: string, scope: Scope = "all", perKindCap = 6): PaletteItem[] {
+export function rankItems(items: PaletteItem[], query: string, scope: Scope = "all", perKindCap = 6, usage?: UsageCounts): PaletteItem[] {
   const kinds = SCOPE_KINDS[scope];
   const pool = kinds ? items.filter((i) => kinds.includes(i.kind)) : items;
   if (!query.trim()) {
@@ -81,7 +119,7 @@ export function rankItems(items: PaletteItem[], query: string, scope: Scope = "a
     return out;
   }
   return pool
-    .map((item, idx) => ({ item, s: scoreItem(item, query), idx }))
+    .map((item, idx) => ({ item, s: scoreItem(item, query, usage), idx }))
     .filter((r) => r.s > 0)
     .sort((a, b) => b.s - a.s || KIND_ORDER.indexOf(a.item.kind) - KIND_ORDER.indexOf(b.item.kind) || a.idx - b.idx)
     .map((r) => r.item);

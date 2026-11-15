@@ -32,3 +32,64 @@ export function explain(e: unknown): string {
   return x?.message ?? String(e);
 }
 export const healthLabel = (h: Health) => h === "on_track" ? "On track" : h === "at_risk" ? "At risk" : "Off track";
+
+export type SourceId = "board" | "agent" | "focus" | "notes";
+export type Bucket = "done" | "today" | "blockers";
+export interface Candidate { key: string; source: SourceId; bucket: Bucket; title: string; detail?: string }
+export const sourceLabel: Record<SourceId, string> = { board: "Team board", agent: "Agent runs", focus: "Focus sessions", notes: "Notes" };
+const rec = (v: unknown): Record<string, unknown> | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
+const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
+const oneLine = (s: string, max = 140) => { const t = s.replace(/\s+/g, " ").trim(); return t.length > max ? `${t.slice(0, max - 1)}…` : t; };
+/** Parsers return null when the payload has an unexpected shape (source unavailable). */
+export function boardCandidates(tasks: unknown, doneColumn = "done", today = new Date().toISOString().slice(0, 10)): Candidate[] | null {
+  if (!Array.isArray(tasks)) return null;
+  return tasks.flatMap((x): Candidate[] => {
+    const t = rec(x); if (!t || !str(t.title) || !str(t.id)) return [];
+    const task = t as unknown as Task;
+    const bucket: Bucket = doneTask(task, doneColumn) ? "done" : isBlocked(task) || overdue(task, today, doneColumn) ? "blockers" : "today";
+    return [{ key: `board:${task.id}`, source: "board", bucket, title: oneLine(task.title), detail: bucket === "blockers" ? (isBlocked(task) ? "Blocked" : "Overdue") : undefined }];
+  });
+}
+export function runCandidates(out: unknown, now = Date.now(), days = 3): Candidate[] | null {
+  const runs = rec(out)?.runs; if (!Array.isArray(runs)) return null;
+  return runs.flatMap((x): Candidate[] => {
+    const r = rec(x); if (!r || r.status !== "done" || !str(r.id) || !str(r.title)) return [];
+    const at = num(r.endedAt) ?? num(r.startedAt);
+    if (at !== undefined && now - at > days * 86_400_000) return [];
+    return [{ key: `agent:${str(r.id)}`, source: "agent", bucket: "done", title: oneLine(str(r.title)), detail: "Agent run" }];
+  }).slice(0, 10);
+}
+export function focusCandidates(out: unknown): Candidate[] | null {
+  const digests = rec(out)?.digests; if (!Array.isArray(digests)) return null;
+  return digests.flatMap((x): Candidate[] => {
+    const d = rec(x); if (!d || !str(d.id) || !str(d.title)) return [];
+    const m = num(d.focusedMin);
+    return [{ key: `focus:${str(d.id)}`, source: "focus", bucket: "done", title: oneLine(str(d.title)), detail: m !== undefined ? `${Math.round(m)} min focused` : "Focus session" }];
+  }).slice(0, 10);
+}
+export function noteCandidates(out: unknown): Candidate[] | null {
+  const notes = rec(out)?.notes; if (!Array.isArray(notes)) return null;
+  return notes.flatMap((x): Candidate[] => {
+    const n = rec(x); if (!n || !str(n.id)) return [];
+    const title = str(n.title) || str(n.text).split("\n")[0]; if (!title) return [];
+    return [{ key: `notes:${str(n.id)}`, source: "notes", bucket: "today", title: oneLine(title), detail: "Note" }];
+  }).slice(0, 8);
+}
+/** Structured Done · Today · Blockers draft from the chosen candidates. */
+export function composeDraft(items: Candidate[]): Draft {
+  const lines = (b: Bucket) => items.filter(i => i.bucket === b).map(i => `- ${i.title}`).join("\n");
+  const blockers = items.filter(i => i.bucket === "blockers");
+  return { done: lines("done"), next: lines("today"), blockers: lines("blockers"), suggestedHealth: blockers.some(i => i.detail === "Blocked") ? "off_track" : blockers.length ? "at_risk" : "on_track" };
+}
+/** Only Team board items start selected; other sources are opt-in. */
+export const selectedByDefault = (c: Candidate) => c.source === "board";
+/** Append composed lines to existing text, skipping lines already present. Never removes typed text. */
+export function mergeDraft(existing: Pick<Draft, "done" | "next" | "blockers">, add: Pick<Draft, "done" | "next" | "blockers">): Pick<Draft, "done" | "next" | "blockers"> {
+  const join = (a: string, b: string) => {
+    const have = new Set(a.split("\n").map(l => l.trim()).filter(Boolean));
+    const fresh = b.split("\n").filter(l => l.trim() && !have.has(l.trim()));
+    return [a.replace(/\s+$/, ""), ...fresh].filter(Boolean).join("\n");
+  };
+  return { done: join(existing.done, add.done), next: join(existing.next, add.next), blockers: join(existing.blockers, add.blockers) };
+}

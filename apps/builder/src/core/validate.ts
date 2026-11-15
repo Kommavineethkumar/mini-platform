@@ -1,7 +1,9 @@
 // The live contract check. It mirrors what the host does at install (crates/mini-contract Manifest::validate, the namespace rule) and
 // what `mini app check` says, in plain words with a repair button where one is safe. Pure: no I/O, so it runs on every keystroke.
 import { blueprint } from "./blueprints";
+import { parseBotPack } from "./bot";
 import { AUTO_GRANTED, CAPABILITY_IDS, LEAST_PRIVILEGE, defaultReason, newCapability, review, usedCapabilities, writesFiles } from "./capabilities";
+import { hardcodedColors } from "./css";
 import { LIMITS, byteLength, draftToManifest, scaffoldFiles, skillName, slugify, totalBytes } from "./generate";
 import type { Draft, Fix, Issue, ManifestPart, Severity } from "./types";
 
@@ -171,6 +173,21 @@ export function validateDraft(d: Draft): Issue[] {
     if (!fm || !skillName(md) || !/^description\s*:\s*\S/m.test(fm[1] ?? "")) add("skill.frontmatter", "error", "SKILL.md starts with a name and a one-line description between --- lines.", "files.skill");
     if (byteLength(md) > LIMITS.skillBytes) add("skill.size", "error", "SKILL.md is over 64 KB. Mini skips files that large.", "files.skill");
   }
+  if (d.surfaces.includes("bot")) {
+    if (!d.surfaces.includes("skill")) add("bot.needs-skill", "error", "The bot follows the agent skill, which is off.", "surfaces", { kind: "addSurface", surface: "skill", label: "Turn on the agent skill" });
+    if (!d.files.bot.trim()) add("bot.empty", "error", "The bot pack is empty.", "files.bot");
+    else {
+      const pack = parseBotPack(d.files.bot);
+      for (const p of pack.problems) add("bot.invalid", "error", p, "files.bot");
+      const sk = skillName(d.files.skill);
+      for (const bot of pack.bots) {
+        if (sk && d.surfaces.includes("skill") && !bot.skills.includes(sk)) add("bot.skill-name", "warn", `The bot ${bot.id || "(no id)"} does not list this pack's skill, ${sk}.`, "files.bot");
+      }
+    }
+  }
+  if (hasView) {
+    for (const c of hardcodedColors(d.files.styles)) add("styles.color", "warn", `src/styles.css line ${c.line} writes the colour ${c.value}. Use a kit token like var(--ink), so it follows light and dark.`, "files.styles");
+  }
 
   // ---- the generated manifest, and size
   // The id, name and version already have friendlier rows above; the contract check adds the rest (and is the safety net for those three).
@@ -194,7 +211,7 @@ function dedupe(list: Issue[]): Issue[] {
 const hostOnly = (h: string) => h.trim().toLowerCase().replace(/^[a-z]+:\/\//, "").replace(/\/.*$/, "");
 
 export function surfaceTitle(s: string): string {
-  return ({ main: "main view", widget: "Dashboard widget", command: "palette command", skill: "agent skill", background: "background check" } as Record<string, string>)[s] ?? s;
+  return ({ main: "main view", widget: "Dashboard widget", command: "palette command", skill: "agent skill", background: "background check", bot: "bot definition" } as Record<string, string>)[s] ?? s;
 }
 
 export const counts = (issues: Issue[]) => ({

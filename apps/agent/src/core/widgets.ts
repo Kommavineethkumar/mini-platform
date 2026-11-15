@@ -1,6 +1,7 @@
-// Dashboard widgets (CONTRACT § 3.7): "Agent runs" (the latest runs) and "Needs you" (steps of runs waiting for a
-// decision in Requests). Pure: the worker reads the run store and hands the runs here.
-import type { Run, RunStatus, RunSummary } from "./types";
+// Dashboard widgets (CONTRACT § 3.7): "Agent runs" (the latest runs), "Needs you" (steps of runs waiting for a decision
+// in Requests) and "Bot fleet" (bot health and dead letters). Pure: the worker reads the stores and hands the data here.
+import type { BotRuntimeState } from "./bot-engine";
+import type { Mode, Run, RunStatus, RunSummary } from "./types";
 
 export const APP_ID = "dev.mini.agent";
 type Tint = "accent" | "agent" | "ok" | "warn" | "danger";
@@ -54,5 +55,53 @@ export function needsYouWidget(waiting: Run[], input: { limit?: number } | undef
       open: { app: "core", view: "requests", params: { id: s.request } },
     })),
     footer: { text: `${plural(asks.length, "request")} waiting`, open: { app: "core", view: "requests" } },
+  };
+}
+
+/** What the Bot fleet widget needs of a bot (see `BotRuntimeState` in `bot-engine.ts`). */
+export type FleetBot = Pick<BotRuntimeState, "id" | "title" | "role" | "mode" | "enabled" | "paused" | "circuitState" | "consecutiveFailures" | "deadLetterCount" | "triggerCount" | "lastStatus" | "updatedAt">;
+
+const MODE_LABEL: Record<Mode, string> = { read: "Read only", ask: "Asks first", full: "Full access" };
+
+/**
+ * Where a bot stands in the fleet, most urgent first: 0 circuit open, 1 holding dead letters or failing (both need
+ * attention), 2 runs by itself, 3 paused or archived.
+ */
+function fleetRank(b: FleetBot): 0 | 1 | 2 | 3 {
+  if (b.circuitState === "open") return 0;
+  if (b.circuitState === "half_open" || b.deadLetterCount > 0) return 1;
+  return b.enabled && !b.paused ? 2 : 3;
+}
+const needsAttention = (b: FleetBot) => fleetRank(b) <= 1;
+
+function fleetLook(b: FleetBot): { badge: string; tint: Tint } {
+  if (b.circuitState === "open") return { badge: "Circuit open", tint: "danger" };
+  if (b.deadLetterCount > 0) return { badge: plural(b.deadLetterCount, "dead letter"), tint: "warn" };
+  if (b.circuitState === "half_open") return { badge: `${plural(b.consecutiveFailures, "failure")} in a row`, tint: "warn" };
+  if (!b.enabled) return { badge: "Archived", tint: "accent" };
+  if (b.paused) return { badge: "Paused", tint: "accent" };
+  if (b.lastStatus === "running" || b.lastStatus === "waiting") return { badge: STATUS[b.lastStatus].label, tint: "agent" };
+  return { badge: "Active", tint: "ok" };
+}
+
+/**
+ * Bots that need attention first (circuit open, then failing or holding dead letters), then those running by
+ * themselves, then paused and archived ones; most recently updated first within each. A click opens the bot.
+ */
+export function botsWidget(bots: readonly FleetBot[], input: { limit?: number } | undefined, now = Date.now()): AgentWidget {
+  const limit = clampInt(input?.limit, 5, 1, 20);
+  if (!bots.length) return { kind: "empty", title: "Bot fleet", updatedAt: now, empty: { text: "No bots yet. Open Bot Studio to create one." } };
+  const list = [...bots].sort((a, b) => fleetRank(a) - fleetRank(b) || b.updatedAt - a.updatedAt);
+  const attention = list.filter(needsAttention).length;
+  const active = list.filter((b) => b.enabled && !b.paused).length;
+  return {
+    kind: "list", title: "Bot fleet", updatedAt: now,
+    items: list.slice(0, limit).map((b) => ({
+      id: b.id, title: b.title || "Untitled bot",
+      subtitle: [b.role.slice(0, 60), MODE_LABEL[b.mode] ?? b.mode, b.triggerCount ? plural(b.triggerCount, "trigger") : ""].filter(Boolean).join(" · "),
+      ...fleetLook(b), time: b.updatedAt, icon: "agent",
+      open: { app: APP_ID, view: "main", params: { conversationId: b.id } },
+    })),
+    footer: { text: attention ? `${active} active · ${attention} need${attention === 1 ? "s" : ""} attention` : `${active} active ${active === 1 ? "bot" : "bots"}`, open: { app: APP_ID, view: "main" } },
   };
 }

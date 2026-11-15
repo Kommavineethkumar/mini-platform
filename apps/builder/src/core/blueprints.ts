@@ -1,6 +1,6 @@
-// The four starter blueprints. Each is a small app that works the moment it is exported: a manifest plan (which pieces each surface
+// The starter blueprints. Each is a small app that works the moment it is exported: a manifest plan (which pieces each surface
 // adds), starting capabilities, and the code files (src/templates/<id>/*.tpl, plain text so the editor shows exactly what ships).
-import type { Blueprint, Draft, Files, ManifestPart } from "./types";
+import type { Blueprint, Draft, Files, ManifestPart, Tailor } from "./types";
 import focusView from "../templates/focus/view.tsx.tpl?raw";
 import focusStyles from "../templates/focus/styles.css.tpl?raw";
 import focusWorker from "../templates/focus/worker.ts.tpl?raw";
@@ -17,6 +17,15 @@ import triageView from "../templates/triage/view.tsx.tpl?raw";
 import triageStyles from "../templates/triage/styles.css.tpl?raw";
 import triageWorker from "../templates/triage/worker.ts.tpl?raw";
 import triageSkill from "../templates/triage/SKILL.md.tpl?raw";
+import liveView from "../templates/live/view.tsx.tpl?raw";
+import liveStyles from "../templates/live/styles.css.tpl?raw";
+import liveWorker from "../templates/live/worker.ts.tpl?raw";
+import liveSkill from "../templates/live/SKILL.md.tpl?raw";
+import botView from "../templates/botpack/view.tsx.tpl?raw";
+import botStyles from "../templates/botpack/styles.css.tpl?raw";
+import botWorker from "../templates/botpack/worker.ts.tpl?raw";
+import botSkill from "../templates/botpack/SKILL.md.tpl?raw";
+import botPack from "../templates/botpack/bot.json.tpl?raw";
 
 const obj = (properties: Record<string, unknown> = {}, required: string[] = []) => ({ type: "object", properties, ...(required.length ? { required } : {}) });
 const SLOTS = ["full-page", "pane", "sidebar-panel"];
@@ -25,6 +34,7 @@ const SLOTS = ["full-page", "pane", "sidebar-panel"];
 
 const focus: Blueprint = {
   id: "focus",
+  ns: "focus",
   title: "Focus timer and notes",
   tagline: "A timer, a notes box and a Dashboard widget",
   icon: "clock",
@@ -39,7 +49,7 @@ const focus: Blueprint = {
       { id: "storage.kv", reason: "Keep your sessions and notes." },
       { id: "notify", reason: "Tell you when a session is done." },
     ],
-    files: { view: focusView, styles: focusStyles, worker: focusWorker, skill: focusSkill },
+    files: { view: focusView, styles: focusStyles, worker: focusWorker, skill: focusSkill, bot: "" },
   },
   core: {
     actions: [
@@ -66,6 +76,7 @@ const focus: Blueprint = {
 
 const quick: Blueprint = {
   id: "quick",
+  ns: "quick",
   title: "Quick command",
   tagline: "A palette action that copies a saved snippet",
   icon: "zap",
@@ -77,7 +88,7 @@ const quick: Blueprint = {
     description: "Save snippets, find one as you type and copy it. “Copy snippet” is also an action in the command palette.",
     publisherId: "acme", publisherName: "Acme", surfaces: [],
     capabilities: [{ id: "storage.kv", reason: "Keep your snippets." }],
-    files: { view: quickView, styles: quickStyles, worker: quickWorker, skill: quickSkill },
+    files: { view: quickView, styles: quickStyles, worker: quickWorker, skill: quickSkill, bot: "" },
   },
   core: {
     actions: [
@@ -101,6 +112,7 @@ const quick: Blueprint = {
 
 const watch: Blueprint = {
   id: "watch",
+  ns: "watch",
   title: "Endpoint watchdog",
   tagline: "Checks your sites on a schedule and alerts you in the top bar",
   icon: "bell",
@@ -116,7 +128,7 @@ const watch: Blueprint = {
       { id: "net.fetch", hosts: ["example.com"], reason: "Check the sites you list." },
       { id: "schedule", reason: "Run the check every few minutes while Mini is open." },
     ],
-    files: { view: watchView, styles: watchStyles, worker: watchWorker, skill: watchSkill },
+    files: { view: watchView, styles: watchStyles, worker: watchWorker, skill: watchSkill, bot: "" },
   },
   core: {
     actions: [
@@ -155,6 +167,7 @@ const watch: Blueprint = {
 
 const triage: Blueprint = {
   id: "triage",
+  ns: "triage",
   title: "Sprint triage",
   tagline: "Ranks tickets, saves them to a workspace file, and ships an agent skill",
   icon: "kanban",
@@ -169,7 +182,7 @@ const triage: Blueprint = {
       { id: "storage.kv", reason: "Keep the last ranking." },
       { id: "host.fs", roots: ["${workspace}"], mode: "rw", reason: "Write triage.md into your workspace folder." },
     ],
-    files: { view: triageView, styles: triageStyles, worker: triageWorker, skill: triageSkill },
+    files: { view: triageView, styles: triageStyles, worker: triageWorker, skill: triageSkill, bot: "" },
   },
   core: {
     actions: [
@@ -184,11 +197,146 @@ const triage: Blueprint = {
   },
 };
 
-export const BLUEPRINTS: readonly Blueprint[] = [focus, quick, watch, triage];
+// ------------------------------------------------------------------ 5. Live widget app
+
+const live: Blueprint = {
+  id: "live",
+  ns: "pulse",
+  title: "Live widget app",
+  tagline: "A checklist with two Dashboard widgets: a list and a number",
+  icon: "chart",
+  surfaces: ["main", "widget"],
+  offers: ["main", "widget", "skill"],
+  highlights: ["Two widgets declared in manifest.json", "Worker handlers return list, metric and empty widget data", "Keeps data with storage.kv"],
+  draft: {
+    id: "com.acme.pulse", name: "Pulse", version: "0.1.0",
+    description: "A checklist with two Dashboard widgets: what is still open, and how much is done.",
+    publisherId: "acme", publisherName: "Acme", surfaces: [],
+    capabilities: [{ id: "storage.kv", reason: "Keep your checklist." }],
+    files: { view: liveView, styles: liveStyles, worker: liveWorker, skill: liveSkill, bot: "" },
+  },
+  core: {
+    actions: [
+      { id: "pulse.items.list.v1", title: "List the items", description: "Every item on the checklist, done or not.", input: obj(), output: obj({ items: { type: "array", items: { type: "object" } } }, ["items"]), sideEffect: "none", handler: "worker" },
+      { id: "pulse.items.add.v1", title: "Add an item", description: "Adds an item to the checklist.", input: obj({ title: { type: "string", maxLength: 120 } }, ["title"]), output: obj({ count: { type: "integer" } }), sideEffect: "local", handler: "worker" },
+      { id: "pulse.items.toggle.v1", title: "Tick an item", description: "Marks an item done, or not done again.", input: obj({ id: { type: "string" } }, ["id"]), output: obj({ count: { type: "integer" } }), sideEffect: "local", handler: "worker" },
+    ],
+    needs: ["storage.kv"],
+  },
+  parts: {
+    main: { views: [{ id: "main", title: "Pulse", slots: SLOTS, default: "pane" }] },
+    widget: {
+      actions: [
+        { id: "pulse.widget.open.v1", title: "Open items (widget data)", description: "Widget data: the items still open, as a list.", input: obj(), output: obj({ kind: { type: "string" } }, ["kind"]), sideEffect: "none", handler: "worker" },
+        { id: "pulse.widget.done.v1", title: "Done (widget data)", description: "Widget data: how many items are done, as one number.", input: obj(), output: obj({ kind: { type: "string" } }, ["kind"]), sideEffect: "none", handler: "worker" },
+      ],
+      widgets: [
+        {
+          id: "open", title: "Open items", description: "The items still open", action: "pulse.widget.open.v1", sizes: ["s", "m"], defaultSize: "m", refreshSec: 60,
+          placements: ["sidebar", "dashboard"],
+          preview: { kind: "list", title: "Open items", items: [{ title: "Review open requests" }, { title: "Send the summary" }], footer: { text: "2 open of 3" } },
+        },
+        {
+          id: "done", title: "Done", description: "How many items are done", action: "pulse.widget.done.v1", sizes: ["s", "m"], defaultSize: "s", refreshSec: 60,
+          placements: ["sidebar", "dashboard"], preview: { kind: "metric", title: "Done", value: 1, unit: "of 3", caption: "2 still open" },
+        },
+      ],
+    },
+    skill: { skills: "skills/" },
+  },
+};
+
+// ------------------------------------------------------------------ 6. Bot and skill pack
+
+const botpack: Blueprint = {
+  id: "botpack",
+  ns: "desk",
+  title: "Bot and skill pack",
+  tagline: "A SKILL.md and a bot with a persona, triggers and handoffs",
+  icon: "agent",
+  surfaces: ["skill", "bot"],
+  offers: ["main", "skill", "bot"],
+  highlights: ["SKILL.md the Mini agent can follow", "Bot persona, triggers and handoff rules as JSON", "Worker actions the skill calls"],
+  draft: {
+    id: "com.acme.supportdesk", name: "Support desk", version: "0.1.0",
+    description: "A support-desk skill and bot for your team: saved replies, a case log, and rules for when to hand over.",
+    publisherId: "acme", publisherName: "Acme", surfaces: [],
+    capabilities: [{ id: "storage.kv", reason: "Keep the case log." }],
+    files: { view: botView, styles: botStyles, worker: botWorker, skill: botSkill, bot: botPack },
+  },
+  core: {
+    actions: [
+      { id: "desk.macros.list.v1", title: "List saved replies", description: "The team's saved replies.", input: obj(), output: obj({ macros: { type: "array", items: { type: "object" } } }, ["macros"]), sideEffect: "none", handler: "worker" },
+      { id: "desk.cases.list.v1", title: "List logged cases", description: "The cases logged so far, oldest first.", input: obj(), output: obj({ cases: { type: "array", items: { type: "object" } } }, ["cases"]), sideEffect: "none", handler: "worker" },
+      { id: "desk.cases.log.v1", title: "Log a case", description: "Records how a support case ended.", input: obj({ summary: { type: "string", maxLength: 300 }, outcome: { type: "string", enum: ["answered", "escalated", "waiting"] } }, ["summary"]), output: obj({ count: { type: "integer" } }), sideEffect: "local", handler: "worker" },
+    ],
+    needs: ["storage.kv"],
+  },
+  parts: {
+    main: { views: [{ id: "main", title: "Support desk", slots: SLOTS, default: "pane" }] },
+    skill: { skills: "skills/" },
+    // The bot is a file in the export (static/bots/), read by the people who set the bot up. The manifest does not change.
+    bot: {},
+  },
+};
+
+export const BLUEPRINTS: readonly Blueprint[] = [focus, quick, watch, triage, live, botpack];
 export const DEFAULT_BLUEPRINT = focus.id;
 
 export function blueprint(id: string): Blueprint {
   return BLUEPRINTS.find((b) => b.id === id) ?? BLUEPRINTS[0]!;
+}
+
+const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** The blueprint's widgets, whichever surface declares them. */
+function widgetsOf(b: Blueprint): { id: string; title: string }[] {
+  return Object.values(b.parts).flatMap((p) => (p?.widgets ?? []) as { id: string; title: string }[]);
+}
+
+/** The blueprint's starting files, fitted to a tailored draft: its action namespace, its name, its widget titles. */
+export function tailoredFiles(b: Blueprint, t: Tailor | undefined): Files {
+  const f = { ...b.draft.files };
+  if (!t) return f;
+  const ns = (s: string) => (t.ns === b.ns ? s : s.replace(new RegExp("([\"'`])" + esc(b.ns) + "\\.", "g"), `$1${t.ns}.`));
+  f.view = ns(f.view).replace(/mini\.ui\.setTitle\("[^"]*"\)/, `mini.ui.setTitle(${JSON.stringify(t.title)})`);
+  f.worker = ns(f.worker);
+  for (const w of widgetsOf(b)) {
+    const next = t.widgetTitles?.[w.id];
+    if (next && next !== w.title) f.worker = f.worker.split(JSON.stringify(w.title)).join(JSON.stringify(next));
+  }
+  f.skill = ns(f.skill).replace(/^name\s*:.*$/m, `name: ${t.slug}`);
+  if (f.bot.trim()) {
+    try {
+      const pack = JSON.parse(f.bot) as { bots?: { id?: string; title?: string; skills?: string[] }[] };
+      const bot = pack.bots?.[0];
+      if (bot) { bot.id = `${t.slug}-bot`; bot.title = `${t.title} bot`; bot.skills = [t.slug]; }
+      f.bot = JSON.stringify(pack, null, 2) + "\n";
+    } catch { /* the template is ours and parses; a broken one is left as it is */ }
+  }
+  return f;
+}
+
+/** A manifest piece with the tailoring applied: action ids move to the new namespace, the view and the widgets take their new titles. */
+function tailorPart(p: ManifestPart, b: Blueprint, d: Draft): ManifestPart {
+  const t = d.tailor!;
+  const walk = (v: unknown): unknown => {
+    if (typeof v === "string") return t.ns !== b.ns && v.startsWith(b.ns + ".") ? t.ns + v.slice(b.ns.length) : v;
+    if (Array.isArray(v)) return v.map(walk);
+    if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]));
+    return v;
+  };
+  const { needs, ...rest } = p;
+  const out = walk(rest) as ManifestPart;
+  if (needs) out.needs = needs;
+  if (out.views) out.views = (out.views as Record<string, unknown>[]).map((v) => ({ ...v, title: d.name.trim() || t.title }));
+  if (out.widgets) {
+    out.widgets = (out.widgets as { id: string; title: string; preview?: Record<string, unknown> }[]).map((w) => {
+      const title = t.widgetTitles?.[w.id];
+      return title ? { ...w, title, ...(w.preview ? { preview: { ...w.preview, ...(w.preview.title !== undefined ? { title } : {}) } } : {}) } : w;
+    });
+  }
+  return out;
 }
 
 const cloneFiles = (f: Files): Files => ({ ...f });
@@ -203,8 +351,9 @@ function structuredCloneJson<T>(v: T): T {
   return JSON.parse(JSON.stringify(v)) as T;
 }
 
-/** The manifest pieces for a draft, in order: the core, then one per switched-on surface. */
+/** The manifest pieces for a draft, in order: the core, then one per switched-on surface. A tailored draft gets its own action ids and titles. */
 export function partsOf(d: Draft): ManifestPart[] {
   const b = blueprint(d.blueprint);
-  return [b.core, ...d.surfaces.map((s) => b.parts[s]).filter((p): p is ManifestPart => !!p)];
+  const parts = [b.core, ...d.surfaces.map((s) => b.parts[s]).filter((p): p is ManifestPart => !!p)];
+  return d.tailor ? parts.map((p) => tailorPart(p, b, d)) : parts;
 }

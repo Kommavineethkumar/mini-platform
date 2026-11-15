@@ -1,0 +1,129 @@
+// The run timeline as data: what kind of work a step is, which steps fold into an "Explored …" batch, and the order a
+// run's text, reasoning, notes and steps are shown in. Pure: the thread (parts.tsx) and the run view both render from it.
+import type { Run, Step } from "../../core/types";
+
+export type StepFamily = "edit" | "command" | "read" | "mcp" | "subagent" | "question" | "plan" | "review" | "escalate" | "other";
+
+const shortAction = (id = "") => id.replace(/\.v\d+$/, "");
+const rec = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+
+const EDIT_ACTION = /^(editor\.write|notes\.(create|update)|files\.write)|\.(write|create|update|edit|delete|remove|rename|move|append|patch|replace)\b/;
+const READ_ACTION = /\.(read|get|list|search|find|open|snapshot|query|fetch|recall)/;
+const SEARCH_ACTION = /\.(search|find|query|list|grep|glob|recall)/;
+
+/** What kind of work a step is, for the group's summary and the step's own view. */
+export function stepFamily(step: Step): StepFamily {
+  if (step.virtualKind === "escalate") return "escalate";
+  if (step.virtualKind === "fanout" || step.children?.length || step.virtual === "delegate" || step.virtual === "handoff" || step.subRunId) return "subagent";
+  if (step.virtual === "ask") return "question";
+  if (step.virtual === "plan") return "plan";
+  if (step.virtual === "review") return "review";
+  const a = shortAction(step.action);
+  if (a.startsWith("terminal.") || typeof rec(step.input).command === "string") return "command";
+  if (a.startsWith("mcp.")) return "mcp";
+  if (step.diff || EDIT_ACTION.test(a)) return "edit";
+  if (READ_ACTION.test(a) || a.startsWith("browser.")) return "read";
+  return "other";
+}
+
+const FAMILY_NOUN: Record<StepFamily, [string, string]> = {
+  read: ["read", "reads"], edit: ["edit", "edits"], command: ["command", "commands"], mcp: ["MCP call", "MCP calls"], subagent: ["sub-task", "sub-tasks"],
+  question: ["question", "questions"], plan: ["plan", "plans"], review: ["review", "reviews"], escalate: ["escalation", "escalations"], other: ["other", "other"],
+};
+const FAMILY_ORDER: StepFamily[] = ["read", "edit", "command", "mcp", "subagent", "question", "plan", "review", "escalate", "other"];
+
+/** "3 reads, 2 edits, 1 command": steps counted by family. */
+export function familySummary(steps: readonly Step[]): string {
+  const n = new Map<StepFamily, number>();
+  for (const s of steps) n.set(stepFamily(s), (n.get(stepFamily(s)) ?? 0) + 1);
+  return FAMILY_ORDER.filter((f) => n.has(f)).map((f) => `${n.get(f)} ${FAMILY_NOUN[f][n.get(f) === 1 ? 0 : 1]}`).join(", ");
+}
+
+/**
+ * A step that may fold into an "Explored …" batch: a read that finished or is still going. Anything that changed
+ * something, waits for the person, failed, was refused, or was only simulated stays a row of its own.
+ */
+export function isExplore(step: Step): boolean {
+  return step.kind === "tool" && (step.status === "ok" || step.status === "running") && !step.error && !step.diff && !step.simulated && stepFamily(step) === "read";
+}
+
+export type StepGroup = { kind: "explore"; steps: Step[] } | { kind: "step"; step: Step };
+
+/** Consecutive reads become one batch (two or more); every other step, and a lone read, is its own row. */
+export function groupSteps(steps: readonly Step[]): StepGroup[] {
+  const out: StepGroup[] = [];
+  for (const step of steps) {
+    const last = out[out.length - 1];
+    if (!isExplore(step)) out.push({ kind: "step", step });
+    else if (last?.kind === "explore") last.steps.push(step);
+    else out.push({ kind: "explore", steps: [step] });
+  }
+  return out.map((g) => (g.kind === "explore" && g.steps.length === 1 ? { kind: "step", step: g.steps[0]! } : g));
+}
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** What a batch of reads looked at: "5 files, 2 searches". */
+export function exploreCounts(steps: readonly Step[]): string {
+  let files = 0;
+  let searches = 0;
+  let pages = 0;
+  for (const s of steps) {
+    const a = shortAction(s.action);
+    if (a.startsWith("browser.") || typeof rec(s.input).url === "string") pages++;
+    else if (SEARCH_ACTION.test(a)) searches++;
+    else files++;
+  }
+  return [files ? plural(files, "file") : "", searches ? plural(searches, "search", "searches") : "", pages ? plural(pages, "page") : ""].filter(Boolean).join(", ");
+}
+
+/** How long a set of steps took, from the first start to the last end (`now` for one still going). */
+export function stepsSpan(steps: readonly Step[], now: number): number {
+  if (!steps.length) return 0;
+  return Math.max(0, Math.max(...steps.map((s) => s.endedAt ?? now)) - Math.min(...steps.map((s) => s.startedAt)));
+}
+
+export type TimelineItem =
+  | { kind: "text"; text: string }
+  | { kind: "thinking"; text: string; ms?: number }
+  | { kind: "note"; note: "steer" | "guard" | "info"; text: string }
+  | { kind: "steps"; steps: Step[]; groups: StepGroup[] };
+
+/**
+ * A run in the order it is read: text, reasoning (with how long its model turn took, when that is known), notes, and
+ * runs of consecutive steps with their reads batched.
+ */
+export function groupSegments(run: Pick<Run, "segments" | "steps" | "attempts">): TimelineItem[] {
+  const stepById = new Map(run.steps.map((s) => [s.id, s]));
+  // A model turn is thinking, text, then its tool calls: the next turn starts at the first text after steps. With one
+  // attempt only, the turns line up with the run's model steps, which say how long each took.
+  const turns = (run.attempts?.length ?? 0) > 1 ? [] : run.steps.filter((s) => s.kind === "model" && s.action !== "compact");
+  let turn = 0;
+  let afterSteps = false;
+  const out: TimelineItem[] = [];
+  for (const seg of run.segments) {
+    if (seg.type === "steer") out.push({ kind: "note", note: "steer", text: seg.text });
+    else if (seg.type === "notice") out.push({ kind: "note", note: seg.kind, text: seg.text });
+    else if (seg.type === "text" || seg.type === "thinking") {
+      if (afterSteps) {
+        turn++;
+        afterSteps = false;
+      }
+      if (!seg.text.trim()) continue;
+      if (seg.type === "text") out.push({ kind: "text", text: seg.text.trim() });
+      else {
+        const m = turns[turn];
+        out.push({ kind: "thinking", text: seg.text.trim(), ...(m?.endedAt ? { ms: m.endedAt - m.startedAt } : {}) });
+      }
+    } else {
+      afterSteps = true;
+      const st = stepById.get(seg.stepId);
+      if (!st) continue;
+      const last = out[out.length - 1];
+      if (last?.kind === "steps") last.steps.push(st);
+      else out.push({ kind: "steps", steps: [st], groups: [] });
+    }
+  }
+  for (const item of out) if (item.kind === "steps") item.groups = groupSteps(item.steps);
+  return out;
+}
