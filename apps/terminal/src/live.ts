@@ -203,13 +203,11 @@ export class LiveSession {
   }
 
   /**
-   * Type `text` at the prompt as a paste (so a shell with bracketed paste shows it without running it), skipping the
-   * multi-line confirmation: history entries are single lines the person already ran. `run` presses Enter after it.
+   * Insert a single-line history entry at the terminal cursor without submitting it.
    */
-  insert(text: string, run: boolean): void {
+  insert(text: string): void {
     if (this.ended || !text) return;
     this.term.paste(text);
-    if (run) this.term.input("\r");
     this.term.focus();
   }
 

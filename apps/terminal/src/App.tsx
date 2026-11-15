@@ -189,17 +189,16 @@ export function App() {
     runFind(next, 1, "query" in patch);
   };
 
-  // ---- command history (Ctrl+Alt+R): pick a line typed earlier and type it again, or run it
+  // ---- command history (Ctrl+Alt+R): insert a line typed earlier
   const openHistory = () => {
     if (!activeRef.current) return;
     if (findRef.current.open) { activeLive()?.clearFind(); setFind((f) => ({ ...f, open: false, index: -1, count: 0 })); }
     setHistOpen(true);
   };
   const closeHistory = () => { setHistOpen(false); activeLive()?.focus(); };
-  const pickHistory = (command: string, run: boolean) => {
+  const pickHistory = (command: string) => {
     setHistOpen(false);
-    // Typed through the terminal, so a run is recorded again by the line tracker and moves to the top of the list.
-    activeLive()?.insert(command, run);
+    activeLive()?.insert(command);
   };
 
   // ---- font zoom (persisted as the fontSize setting)
@@ -364,7 +363,7 @@ export function App() {
         {error && <div class="banner"><ErrorNote error={error} /></div>}
         <div class="screen" ref={screen} onClick={() => activeId && !find.open && !histOpen && live.current.get(activeId)?.focus()}>
           {find.open && activeId && <FindBar state={find} focusTick={findTick} onChange={changeFind} onStep={stepFind} onClose={closeFind} />}
-          {histOpen && activeId && <HistoryPicker search={searchHistory} ended={!!active?.ended} mac={OS === "mac"} onPick={pickHistory} onClose={closeHistory} />}
+          {histOpen && activeId && <HistoryPicker search={searchHistory} ended={!!active?.ended} onPick={pickHistory} onClose={closeHistory} />}
           {sessions === null && !error && <div class="overlay"><Spinner size={16} /></div>}
           {(empty || (sessions !== null && !activeId && !busy)) && (
             <div class="overlay" style={{ zIndex: 2 }}>
