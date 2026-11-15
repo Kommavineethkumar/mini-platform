@@ -61,8 +61,16 @@ fn mock(
                 Err(e) => panic!("mock did not receive a relay request: {e}"),
             }
         };
+        // The listener is non-blocking only so the accept loop above can time out. Whether an accepted socket
+        // inherits that mode is platform-specific (Windows and the BSDs/macOS inherit it, Linux does not); a
+        // non-blocking socket ignores the read timeout and fails `read_line` with `WouldBlock` before the request has
+        // arrived. The connection itself must always be blocking.
+        stream.set_nonblocking(false).unwrap();
         stream
             .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        stream
+            .set_write_timeout(Some(Duration::from_secs(5)))
             .unwrap();
         let mut reader = BufReader::new(&mut stream);
         let mut request_line = String::new();

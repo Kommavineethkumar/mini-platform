@@ -33,9 +33,15 @@ impl Chromium {
         Ok(format!("Developer Tools — {}", if t.title.is_empty() { &t.url } else { &t.title }))
     }
 
+    /// After a frame (or a load) with nothing new for a moment, send one sharp PNG of the page at rest.
+    ///
+    /// It is a frame like any other: it takes a sequence number and the app acks it. It must therefore respect the ack
+    /// window ([`FRAME_WINDOW`]): a page whose stream is stalled because the app is behind on acks (Chrome is held back by
+    /// the withheld acks) is not at rest, and an unsolicited frame would be one more the app has not asked for. It is
+    /// skipped then, and [`Chromium::frame_ack`] schedules it again once the app has caught up.
     pub(super) fn resting_frame(self: &Arc<Self>, id: &str) {
         let mut tabs = self.tabs.lock().unwrap();
-        let Some(t) = tabs.get_mut(id).filter(|t| t.visible && !t.loading && t.streaming.is_some() && !t.restarting) else { return };
+        let Some(t) = tabs.get_mut(id).filter(|t| t.visible && !t.loading && t.streaming.is_some() && !t.restarting && t.seq - t.acked < FRAME_WINDOW) else { return };
         if let Some(job) = t.resting.take() {
             job.abort();
         }
@@ -46,7 +52,7 @@ impl Chromium {
             let Some(me) = me.upgrade() else { return };
             let t = { me.tabs.lock().unwrap().get(&id).cloned() };
             let Some(t) =
-                t.filter(|t| t.visible && !t.loading && t.auto.nav_started() == navigation && t.generation == generation && t.seq == seq && !t.restarting)
+                t.filter(|t| t.visible && !t.loading && t.auto.nav_started() == navigation && t.generation == generation && t.seq == seq && !t.restarting && t.seq - t.acked < FRAME_WINDOW)
             else {
                 return;
             };
@@ -63,6 +69,7 @@ impl Chromium {
                     && !t.restarting
                     && t.generation == generation
                     && t.seq == seq
+                    && t.seq - t.acked < FRAME_WINDOW
             }) else {
                 return;
             };

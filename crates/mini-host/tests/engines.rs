@@ -522,17 +522,22 @@ async fn pages_stream_frames_take_input_and_stay_owned() {
     while ev.try_recv().is_ok() {}
     t.wv(&tok, "show", json!({ "id": id })).await;
     let mut unacked = Vec::new();
+    let mut mimes = Vec::new();
     let t1 = Instant::now();
     while t1.elapsed() < Duration::from_millis(1500) {
         if let Ok(Some(e)) = tokio::time::timeout(Duration::from_millis(200), ev.recv()).await {
             if e["type"] == "webview.frame" && e["id"] == id.as_str() {
                 unacked.push(e["seq"].as_u64().unwrap());
+                mimes.push(e["mime"].as_str().unwrap_or("").to_owned());
             }
         }
     }
     // `show` starts a fresh stream: the host's window (2) plus the frames Chrome itself keeps in
-    // flight (up to 2) bound what arrives before the app acks; then the stream must pause.
-    assert!(!unacked.is_empty() && unacked.len() <= 4, "flow control: {unacked:?}");
+    // flight (up to 3 in current Chrome) bound what arrives before the app acks; then the stream must pause.
+    // The window is already 1500 ms long, far past the host's 220 ms resting-frame delay: the page is stalled by
+    // flow control, not at rest, so the host must not add a resting (PNG) frame of its own to an app that is behind.
+    assert!(!unacked.is_empty() && unacked.len() <= 4, "flow control: {unacked:?} {mimes:?}");
+    assert!(mimes.iter().all(|m| m == "image/jpeg"), "no resting frame while the app is behind: {unacked:?} {mimes:?}");
     t.wv(&tok, "frameAck", json!({ "id": id, "seq": unacked.last().unwrap() })).await;
     let idc = id.clone();
     let last = *unacked.last().unwrap();
@@ -1010,7 +1015,22 @@ async fn chromium_presenter_edit_hit_test_history_and_live_developer_toggle() {
     assert!(adopted["generation"].as_u64().unwrap()>1);
     assert_eq!(adopted["kind"],"offscreen");
     assert_eq!(t.wv(&tok,"frameAck",json!({"id":id,"seq":u64::MAX,"generation":0})).await.status,200);
-    let png=wait_for(&mut events,"resting PNG",10,|e|e["type"]=="webview.frame"&&e["id"]==id&&e["mime"]=="image/png"&&e["generation"]==adopted["generation"]).await;
+    // Like the Browser, the new view acks the frames it draws: only an app that has caught up gets the resting frame
+    // (a page stalled by unacked frames is not at rest, and the host does not add frames to an app that is behind).
+    let png = {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            let e = tokio::time::timeout(left, events.recv()).await.expect("timed out waiting for resting PNG").unwrap();
+            if e["type"] != "webview.frame" || e["id"] != id || e["generation"] != adopted["generation"] {
+                continue;
+            }
+            if e["mime"] == "image/png" {
+                break e;
+            }
+            t.wv(&tok, "frameAck", json!({ "id": id, "seq": e["seq"], "generation": e["generation"] })).await;
+        }
+    };
     assert!(png["width"].as_u64().unwrap()>0);
     // The page is bound to "new" now: the old view's token is refused; the new view's (as the SDK sends it) goes.
     assert_eq!(t.wv(&tok,"setMuted",json!({"id":id,"muted":true})).await.status,403);

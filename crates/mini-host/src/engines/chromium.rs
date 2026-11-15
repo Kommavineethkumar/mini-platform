@@ -1197,7 +1197,7 @@ impl Chromium {
     }
 
     /// The app has drawn frame `seq`: let the engine send more.
-    pub fn frame_ack(&self, id: &str, app: &str, seq: u64, generation: Option<u64>) -> MiniResult<()> {
+    pub fn frame_ack(self: &Arc<Self>, id: &str, app: &str, seq: u64, generation: Option<u64>) -> MiniResult<()> {
         let (t, b) = self.owned(id, app)?;
         let release = {
             let mut tabs = self.tabs.lock().unwrap();
@@ -1212,8 +1212,14 @@ impl Chromium {
                 Vec::new()
             }
         };
+        let resumed = !release.is_empty();
         for sid in release {
             b.cdp.post("Page.screencastFrameAck", json!({ "sessionId": sid }), Some(&t.session));
+        }
+        // While the app was behind, no resting frame was due (see [`Chromium::resting_frame`]): the page was stalled by
+        // flow control, not at rest. Now that it caught up, a page that stays still gets its resting frame after all.
+        if resumed {
+            self.resting_frame(id);
         }
         Ok(())
     }
