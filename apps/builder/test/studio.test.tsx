@@ -31,6 +31,10 @@ async function describeIt(words: string) {
 const button = (word: string) => [...root.querySelectorAll("button")].find((b) => b.textContent === word) as HTMLButtonElement;
 const picked = () => root.querySelector('[role="radio"][aria-checked="true"]')!.textContent ?? "";
 const sheet = () => root.querySelector(".db-sheet");
+const code = () => root.querySelector("textarea.code") as HTMLTextAreaElement;
+async function editCode(value: string) {
+  await act(async () => { code().value = value; code().dispatchEvent(new Event("input", { bubbles: true })); });
+}
 
 describe("Draft with Agent", () => {
   it("has a labelled prompt bar, and Draft is off until something is typed", async () => {
@@ -72,6 +76,52 @@ describe("Draft with Agent", () => {
     expect(root.querySelector('.draftbar [role="status"]')!.textContent).toBe("Applied: Release checklist tracker.");
     expect(input().value).toBe("");
     expect(save.mock.calls[0]![0]).toMatchObject({ blueprint: "focus" }); // what was open is kept first
+  });
+
+  it("rejects a proposal if the editor changes while the agent is responding, then allows a new review", async () => {
+    let answer!: (value: string) => void;
+    const ask = vi.fn().mockImplementationOnce(() => new Promise<string>((resolve) => { answer = resolve; })).mockResolvedValue("not a plan");
+    const store = new Store(null);
+    const save = vi.spyOn(store, "save");
+    await open("focus", { ask, store });
+    await describeIt(PROMPT);
+    await editCode("edited while drafting");
+    await act(async () => { answer("not a plan"); });
+    expect(sheet()!.textContent).toContain("Draft again and review");
+    expect(button("Apply to project").disabled).toBe(true);
+    expect(code().value).toBe("edited while drafting");
+    await describeIt(PROMPT);
+    expect(button("Apply to project").disabled).toBe(false);
+    await act(async () => { button("Apply to project").click(); });
+    await settle();
+    expect(save.mock.calls[0]![0].files.view).toBe("edited while drafting");
+    expect(sheet()).toBeNull();
+  });
+
+  it("rejects a proposal after edits made while it is being reviewed", async () => {
+    await open();
+    await describeIt(PROMPT);
+    await editCode("edited after the proposal");
+    expect(sheet()!.textContent).toContain("Draft again and review");
+    expect(button("Apply to project").disabled).toBe(true);
+    button("Apply to project").click();
+    expect(code().value).toBe("edited after the proposal");
+    expect(picked()).toContain(blueprint("focus").title);
+  });
+
+  it("preserves edits made while Apply waits for the current project to save", async () => {
+    let finishSave!: () => void;
+    const store = new Store(null);
+    vi.spyOn(store, "save").mockImplementationOnce(() => new Promise<void>((resolve) => { finishSave = resolve; }));
+    await open("focus", { store });
+    await describeIt(PROMPT);
+    await act(async () => { button("Apply to project").click(); });
+    await editCode("edited while saving");
+    await act(async () => { finishSave(); });
+    expect(code().value).toBe("edited while saving");
+    expect(picked()).toContain(blueprint("focus").title);
+    expect(button("Apply to project").disabled).toBe(true);
+    expect(sheet()!.textContent).toContain("Draft again and review");
   });
 
   it("Discard and Escape close the sheet, leave the project alone and return focus to the field", async () => {

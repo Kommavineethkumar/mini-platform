@@ -38,6 +38,7 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
   const [theme, setTheme] = useState<"light" | "dark">(host.theme());
   const [fsState, setFsState] = useState<FsState>("probing");
   const edited = useRef(false);
+  const currentDraft = useRef<Draft | null>(initial);
 
   useEffect(() => { host.onTheme(setTheme); host.fsState.then(setFsState); }, []);
   useEffect(() => { host.setTitle("Builder", draft.name || undefined); }, [draft.name]);
@@ -49,21 +50,24 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
     return () => clearTimeout(t);
   }, [draft]);
 
-  const update = useCallback((d: Draft) => { edited.current = true; setDraft(d); }, []);
+  const update = useCallback((d: Draft) => { currentDraft.current = d; edited.current = true; setDraft(d); }, []);
   const issues = useMemo(() => validateDraft(draft), [draft]);
   const ready = useMemo(() => readiness(draft), [draft]);
   const onFix = (f: Fix) => update(applyFix(draft, f));
   // A drafted project opens as its blueprint's draft. What was open is saved first, under its own blueprint.
-  const applyDrafted = async (next: Draft) => {
-    if (next.blueprint !== draft.blueprint) await host.store.save(draft);
+  const applyDrafted = async (next: Draft, base: Draft): Promise<boolean> => {
+    if (currentDraft.current !== base) return false;
+    if (next.blueprint !== base.blueprint) await host.store.save(base);
+    if (currentDraft.current !== base) return false;
     update(next);
     setFile(next.surfaces.includes("main") ? "view" : "worker");
+    return true;
   };
   const pick = async (id: string) => {
     if (id === draft.blueprint) return;
+    currentDraft.current = null;
     await host.store.save(draft);
-    edited.current = true;
-    setDraft(await host.store.load(id));
+    update(await host.store.load(id));
     setFile("view");
   };
   const b = blueprint(draft.blueprint);

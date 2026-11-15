@@ -8,18 +8,20 @@ import type { Draft, FileKey } from "../core/types";
 /** Ask Mini's agent and get its answer as text. Null when Builder is outside Mini. */
 export type Ask = (prompt: string) => Promise<string>;
 
-interface Proposal { plan: Plan; draft: Draft; diff: DraftDiff; note: string; score: number }
+interface Proposal { plan: Plan; base: Draft; draft: Draft; diff: DraftDiff; note: string; score: number }
 const FILE_NAME: Record<FileKey, string> = { view: "src/main.tsx", styles: "src/styles.css", worker: "src/worker.ts", skill: "SKILL.md", bot: "bot pack" };
 
 /**
  * "Describe what to build": one sentence becomes a proposed draft. Mini's agent picks and words it when Agent is installed;
  * otherwise Builder reads the sentence itself. Nothing touches the project until the person presses Apply.
  */
-export function DraftBar({ draft, ask, onApply }: { draft: Draft; ask: Ask | null; onApply: (d: Draft) => void }) {
+export function DraftBar({ draft, ask, onApply }: { draft: Draft; ask: Ask | null; onApply: (d: Draft, base: Draft) => Promise<boolean> }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [p, setP] = useState<Proposal | null>(null);
   const [applied, setApplied] = useState("");
+  const [applying, setApplying] = useState(false);
+  const [rejected, setRejected] = useState(false);
   const sheet = useRef<HTMLElement>(null);
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => { if (p) sheet.current?.focus(); }, [p]);
@@ -27,8 +29,8 @@ export function DraftBar({ draft, ask, onApply }: { draft: Draft; ask: Ask | nul
   const propose = async (e: Event) => {
     e.preventDefault();
     const words = text.trim();
-    if (!words || busy) return;
-    setBusy(true); setApplied("");
+    if (!words || busy || applying) return;
+    setBusy(true); setP(null); setApplied(""); setRejected(false);
     const base = planFromPrompt(words);
     let plan = base;
     let note = "Drafted from Builder's own templates.";
@@ -42,13 +44,21 @@ export function DraftBar({ draft, ask, onApply }: { draft: Draft; ask: Ask | nul
       }
     }
     const next = applyPlan(plan, draft);
-    setP({ plan, draft: next, diff: diffDrafts(draft, next), note, score: readiness(next).score });
+    setP({ plan, base: draft, draft: next, diff: diffDrafts(draft, next), note, score: readiness(next).score });
     setBusy(false);
   };
-  const close = () => { setP(null); input.current?.focus(); };
-  const apply = () => { if (!p) return; onApply(p.draft); setApplied(`Applied: ${p.draft.name}.`); setP(null); setText(""); input.current?.focus(); };
+  const close = () => { if (!applying) { setP(null); input.current?.focus(); } };
+  const apply = async () => {
+    if (!p || applying || p.base !== draft || rejected) return;
+    setApplying(true);
+    const success = await onApply(p.draft, p.base);
+    setApplying(false);
+    if (!success) { setRejected(true); return; }
+    setApplied(`Applied: ${p.draft.name}.`); setP(null); setText(""); input.current?.focus();
+  };
 
   const target = p ? blueprint(p.plan.blueprint).title : "";
+  const stale = p !== null && (p.base !== draft || rejected);
   return (
     <section class="draftbar" aria-label="Draft with Agent">
       <form class="db-form" onSubmit={propose}>
@@ -56,7 +66,7 @@ export function DraftBar({ draft, ask, onApply }: { draft: Draft; ask: Ask | nul
         <label class="sr" for="db-in">Describe what to build</label>
         <input id="db-in" ref={input} class="inp" value={text} maxLength={600} placeholder="Describe what to build…" autocomplete="off" aria-describedby="db-help"
           onInput={(e) => setText((e.target as HTMLInputElement).value)} />
-        <button type="submit" class="btn primary" disabled={!text.trim() || busy}>{busy ? "Drafting…" : "Draft"}</button>
+        <button type="submit" class="btn primary" disabled={!text.trim() || busy || applying}>{busy ? "Drafting…" : "Draft"}</button>
       </form>
       <p id="db-help" class="muted small">
         {ask ? "Mini's agent chooses a blueprint and words the app, when Agent is installed." : "Builder is outside Mini, so it drafts from its own templates."} You review the changes before anything is applied.
@@ -89,9 +99,10 @@ export function DraftBar({ draft, ask, onApply }: { draft: Draft; ask: Ask | nul
               ? `Applying opens ${target} and replaces any earlier draft of it. Your current project stays saved under its own blueprint.`
               : "Applying replaces the code and details of the project you have open."}
           </p>
+          {stale && <p role="status" class="note warn">The project changed since this proposal was requested. Draft again and review the new proposal.</p>}
           <div class="row-gap">
-            <button type="button" class="btn primary" onClick={apply}>Apply to project</button>
-            <button type="button" class="btn" onClick={close}>Discard</button>
+            <button type="button" class="btn primary" disabled={stale || applying} onClick={apply}>Apply to project</button>
+            <button type="button" class="btn" disabled={applying} onClick={close}>Discard</button>
           </div>
         </section>
       )}
