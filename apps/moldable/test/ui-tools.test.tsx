@@ -1,0 +1,94 @@
+// @vitest-environment happy-dom
+import { act } from "preact/test-utils";
+import { afterEach, describe, expect, it } from "vitest";
+import { TOOL_TEMPLATES } from "../src/core/samples";
+import { requestNav } from "../src/ui/nav";
+import { Tools } from "../src/ui/Tools";
+import { makeProps } from "./surface-fixtures";
+import { click, mount, settle } from "./ui-helpers";
+
+let current: ReturnType<typeof mount> | undefined;
+afterEach(() => current?.unmount());
+
+const VIEW = (title: string, when = "Array.isArray(v)") => `defineView({ title: "${title}", priority: 3, when: (v) => ${when}, build: (v) => list(v) });`;
+
+async function open(setup?: (t: ReturnType<typeof makeProps>) => Promise<void>) {
+  const t = makeProps();
+  await setup?.(t);
+  current = mount(<Tools {...t.props} />);
+  await settle();
+  return { ...t, ui: current };
+}
+const titles = (ui: NonNullable<typeof current>) => ui.qa(".sf-tool-title").map((b) => b.textContent);
+
+describe("Tools", () => {
+  it("explains views and offers templates when there are none", async () => {
+    const t = await open();
+    expect(t.ui.host.textContent).toContain("A view is a custom tab for a kind of object.");
+    expect(t.ui.host.textContent).toContain("No views yet. Start from a template.");
+    expect(t.ui.qa("select option").map((o) => o.textContent)).toEqual(TOOL_TEMPLATES.map((x) => x.title));
+  });
+
+  it("creates a view from the chosen template with a unique id, and a second one does not collide", async () => {
+    const t = await open();
+    await click(t.ui.byText("button", "New view"));
+    await click(t.ui.byText("button", "New view"));
+    await settle();
+    expect(t.services.session.listTools().map((x) => x.id)).toEqual([TOOL_TEMPLATES[0].id, `${TOOL_TEMPLATES[0].id}-2`]);
+    expect(t.services.session.views.list().filter((d) => d.origin === "tool")).toHaveLength(2);
+  });
+
+  it("shows why a view was turned off, and turns it back on after a fix is saved", async () => {
+    const t = await open(async ({ services }) => { await services.session.saveTool({ id: "bad", title: "Bad", source: "nope()", enabled: true }); });
+    expect(t.ui.q("li")!.textContent).toMatch(/View turned off after an error: .*\./);
+    expect(t.ui.q('button[role="switch"]')!.getAttribute("aria-checked")).toBe("false");
+    act(() => { const ta = t.ui.q("textarea") as HTMLTextAreaElement; ta.value = VIEW("Fixed"); ta.dispatchEvent(new Event("input", { bubbles: true })); });
+    await click(t.ui.byText("button", "Save"));
+    await settle();
+    expect(t.services.session.listTools()[0]).toMatchObject({ enabled: true, error: undefined });
+  });
+
+  it("switches a view on and off", async () => {
+    const t = await open(async ({ services }) => { await services.session.saveTool({ id: "a", title: "A", source: VIEW("A"), enabled: true }); });
+    await click(t.ui.q('button[role="switch"]')!);
+    await settle();
+    expect(t.services.session.listTools()[0].enabled).toBe(false);
+    expect(t.services.session.views.list().some((d) => d.id === "tool:a")).toBe(false);
+  });
+
+  it("previews the saved view on a playground variable that fits it", async () => {
+    const t = await open(async ({ services }) => {
+      await services.session.run("const letters = ['a', 'b']; const n = 5;");
+      await services.session.saveTool({ id: "l", title: "L", source: VIEW("L"), enabled: true });
+    });
+    const select = t.ui.q('section[aria-label="Preview"] select') as HTMLSelectElement;
+    expect([...select.options].map((o) => o.value)).toEqual(["letters"]);
+    expect(t.ui.q('section[aria-label="Preview"] [role="listbox"]')!.textContent).toContain("a");
+  });
+
+  it("says so when no variable fits", async () => {
+    const t = await open(async ({ services }) => { await services.session.saveTool({ id: "l", title: "L", source: VIEW("L"), enabled: true }); });
+    expect(t.ui.host.textContent).toContain("No variable in Play fits this view.");
+  });
+
+  it("duplicates, and deletes after confirming", async () => {
+    const t = await open(async ({ services }) => { await services.session.saveTool({ id: "a", title: "A", source: VIEW("A"), enabled: true }); });
+    await click(t.ui.byText("button", "Duplicate"));
+    await settle();
+    expect(titles(t.ui)).toEqual(["A", "A copy"]);
+    await click(t.ui.byText("button", "Delete"));
+    expect(document.querySelector('[role="dialog"]')!.textContent).toContain("Delete this view?");
+    await click([...document.querySelectorAll<HTMLElement>('[role="dialog"] button')].find((b) => b.textContent === "Delete view")!);
+    await settle();
+    expect(t.services.session.listTools().map((x) => x.id)).toEqual(["a"]);
+  });
+
+  it("selects the view a navigation request names", async () => {
+    requestNav({ surface: "tools", toolId: "b" });
+    const t = await open(async ({ services }) => {
+      await services.session.saveTool({ id: "a", title: "A", source: VIEW("A"), enabled: true });
+      await services.session.saveTool({ id: "b", title: "B", source: VIEW("B"), enabled: true });
+    });
+    expect(t.ui.q('.sf-tool-title[aria-current="true"]')!.textContent).toBe("B");
+  });
+});

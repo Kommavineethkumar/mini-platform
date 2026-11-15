@@ -1,0 +1,90 @@
+import { useMemo, useRef, useState } from "preact/hooks";
+import { Button, Dialog, Field, MenuItem, TextArea } from "@mini/kit";
+import { backlinks, fromMarkdown, newSnippet, toMarkdown, type Page, type SnippetKind } from "../core/notebook";
+import type { Services, SurfaceProps } from "../services";
+import { ConfirmDialog } from "./ConfirmDialog";
+import { MenuButton } from "./MenuButton";
+import { SnippetView } from "./SnippetView";
+import { useSnippetRuns } from "./snippetRuns";
+import { useExamples } from "./useExamples";
+
+interface Props {
+  page: Page;
+  pages: Page[];
+  services: Services;
+  inspect: SurfaceProps["inspect"];
+  onChange(page: Page): void;
+  onOpenTitle(title: string): void;
+  onOpenPage(id: string): void;
+  onImport(page: Page): void;
+  onDelete(): void;
+}
+
+const ADD: [SnippetKind, string][] = [["text", "Text"], ["script", "Script"], ["example", "Example"]];
+
+export function NotebookPage({ page, pages, services, inspect, onChange, onOpenTitle, onOpenPage, onImport, onDelete }: Props) {
+  const { session, copy } = services;
+  const examples = useExamples(session);
+  const { runs, run, runPage } = useSnippetRuns(session);
+  const [dialog, setDialog] = useState<"delete" | "import">();
+  const [markdown, setMarkdown] = useState("");
+  const [note, setNote] = useState("");
+  const list = useRef<HTMLDivElement>(null);
+  const linked = useMemo(() => backlinks(pages, page.title), [pages, page.title]);
+
+  const setSnippets = (snippets: Page["snippets"]) => onChange({ ...page, snippets });
+  const edit = (id: string, source: string) => setSnippets(page.snippets.map((s) => (s.id === id ? { ...s, source } : s)));
+  const move = (i: number, by: -1 | 1) => {
+    const next = [...page.snippets];
+    [next[i], next[i + by]] = [next[i + by], next[i]];
+    setSnippets(next);
+  };
+  const remove = (i: number) => {
+    setSnippets(page.snippets.filter((_, j) => j !== i));
+    requestAnimationFrame(() => list.current?.querySelectorAll<HTMLElement>(".sf-snip")[Math.min(i, page.snippets.length - 2)]?.focus());
+  };
+  const exportMarkdown = async () => setNote((await copy(toMarkdown(page))) ? "Copied the page as markdown." : "Could not copy to the clipboard.");
+
+  return (
+    <article class="sf-page" aria-label={page.title || "Untitled"}>
+      <div class="sf-toolbar">
+        <div class="sf-grow"><Field label="Page title" value={page.title} onInput={(title) => onChange({ ...page, title })} /></div>
+        <Button icon="play" onClick={() => void runPage(page.snippets)}>Run page</Button>
+        <MenuButton icon="plus" label="Add snippet">
+          {(close) => ADD.map(([kind, label]) => (
+            <MenuItem onClick={() => { close(); setSnippets([...page.snippets, newSnippet(kind)]); }}>{label}</MenuItem>
+          ))}
+        </MenuButton>
+        <MenuButton icon="more" label="Page actions" iconOnly>
+          {(close) => (
+            <>
+              <MenuItem icon="copy" onClick={() => { close(); void exportMarkdown(); }}>Export markdown</MenuItem>
+              <MenuItem icon="download" onClick={() => { close(); setDialog("import"); }}>Import markdown</MenuItem>
+              <MenuItem icon="trash" danger onClick={() => { close(); setDialog("delete"); }}>Delete page</MenuItem>
+            </>
+          )}
+        </MenuButton>
+      </div>
+      <p role="status" class="sf-muted">{note}</p>
+      <div ref={list} class="sf-snips">
+        {page.snippets.map((s, i) => (
+          <SnippetView key={s.id} snippet={s} index={i} count={page.snippets.length} run={runs[s.id]} examples={examples.filter((e) => e.origin === s.id)}
+            onChange={(source) => edit(s.id, source)} onRun={() => void run(s)} onInspect={(v) => inspect(v)}
+            onMove={(by) => move(i, by)} onDelete={() => remove(i)} onOpenTitle={onOpenTitle} />
+        ))}
+      </div>
+      <nav class="sf-back" aria-label="Linked from">
+        <h4>Linked from</h4>
+        {linked.length ? linked.map((b) => <Button size="sm" kind="ghost" onClick={() => onOpenPage(b.id)}>{b.title || "Untitled"}</Button>)
+          : <p class="sf-muted">No page links here yet. Write [[{page.title || "Untitled"}]] on another page.</p>}
+      </nav>
+      {dialog === "delete" && <ConfirmDialog title="Delete this page?" message={`"${page.title || "Untitled"}" and its snippets will be removed.`} confirm="Delete page" onConfirm={onDelete} onCancel={() => setDialog(undefined)} />}
+      {dialog === "import" && (
+        <Dialog title="Import markdown" onClose={() => setDialog(undefined)}
+          footer={<><Button onClick={() => setDialog(undefined)}>Cancel</Button><Button kind="primary" disabled={!markdown.trim()} onClick={() => { onImport(fromMarkdown(markdown)); setDialog(undefined); setMarkdown(""); }}>Import as new page</Button></>}>
+          <TextArea label="Markdown" rows={10} mono value={markdown} onInput={setMarkdown} />
+        </Dialog>
+      )}
+    </article>
+  );
+}

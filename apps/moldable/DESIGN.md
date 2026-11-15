@@ -1,0 +1,122 @@
+# Moldable — UI design spec
+
+## 1. Mental model + first run
+- Everything is an **object**: run a script, get an object, look at it.
+- Every object has **views** (tabs); Raw and Meta always exist.
+- No view answers your question? **Write a small view**. It is saved as a tool and appears wherever it matches.
+
+First run: Play, pre-filled script (orders array), dismissible non-modal coach strip; steps tick themselves:
+1. "Run it" — result opens in Inspector, Raw tab.
+2. "Add a view" — button inserts a ready `defineView` (bars by status).
+3. "Run again" — new tab appears selected; "That tab is your tool. Find it in Tools."
+- Strip footer: `Load sample notebook` (one click: 3 linked pages, 2 examples), `Skip`.
+
+## 2. Information architecture
+- Nav (kit `Tabs`, in order): Play `zap`, Notebook `book`, Examples `check`, Code `folder`, Tools `puzzle`; trailing `IconButton` `search` opens Spotter.
+- **Inspector is not a nav item**: a dock shared by all surfaces, collapsed until first inspect.
+- **Spotter**: modal `Dialog`, top-centred, max 560px.
+- **Debugger**: inline, replaces the failing script's result strip.
+
+Breakpoints (container width):
+
+|Width|Nav|Inspector dock|
+|---|---|---|
+|<640|icons only (`aria-label` + tooltip)|full layer over surface, `Back` button, one pane|
+|640–1023|icon + label|bottom 45%, resizable, 2 panes|
+|≥1024|icon + label|right 56%, resizable, 3+ panes|
+
+## 3. Surfaces
+
+|Surface|Regions|Primary|Secondary|Empty copy|Error copy|
+|---|---|---|---|---|---|
+|Play|editor; result strip|Run|Print, Inspect, Clear|"Write a script, then press Run."|"Script stopped: {message}. Line {n}."|
+|Inspector|breadcrumb; panes|activate item|Pin, Close, Close others|"Run something and inspect it to see it here."|"This view failed. Showing Raw instead."|
+|Notebook|page list + search; page; backlinks|New page|Add text/script/example, Run page|"No pages yet. Create one or load the sample."|"Page '{name}' does not exist. Create it?"|
+|Examples|toolbar; list (status, name, time, depends on); detail|Run all|Run one, Inspect result, Failed only|"No examples yet. Add one from a notebook page."|"{n} failed. First: {name} — {message}."|
+|Code|`Segmented` Files/Outline/Imports/History; symbol search; content|Inspect file|Copy path, Open in Play|"No workspace folder available."|"Could not read {path}."|
+|Tools|list (switch, title, applies to); editor; preview|New view|Duplicate, Delete, From template|"No views yet. Start from a template."|"View turned off after an error: {message}."|
+|Spotter|input; grouped results|open result|Mod+Enter inspects|"Search pages, examples, views, files, actions."|"No matches."|
+|Debugger|message; frames; locals; source with marked line|Inspect local|Run again, Copy error|—|"Stopped after {n} steps. The script may loop forever."|
+
+## 4. Inspector detail
+- Pane min 320px, default 400px, last flexes. One horizontal scroller, scroll-snap; newest pane scrolled into view.
+- Activating an item in pane N replaces all unpinned panes right of N with one new pane. Max 8 panes; oldest unpinned drops.
+- Breadcrumb: one button per pane; overflow collapses the middle into a `Popover` menu.
+- Panes scroll vertically; tab row sticky, scrolls horizontally.
+- Tab order: custom views (priority desc, then title A–Z), Raw, Meta.
+- Default tab: first custom view, else Raw. A manual choice is remembered per object type and wins.
+- Lists: 200 rows, then "Show more".
+- Keyboard: view is one tab stop; arrows move inside; Enter inspects and moves focus to the new pane.
+
+## 5. Keyboard
+
+|Keys|Action|
+|---|---|
+|Mod+K|Spotter (only when focus is inside the app)|
+|Mod+Enter|Run|
+|Mod+Shift+Enter|Run and inspect|
+|Mod+P|Print result inline|
+|Alt+1…5|Switch surface|
+|Alt+Left/Right|Previous/next pane|
+|Alt+W, Alt+P|Close pane, pin pane|
+|F6, Shift+F6|Cycle regions: nav, surface, dock|
+|Esc|Close Spotter/popover; else leave editor|
+|Arrows, Home, End|Move within tabs, lists, trees, tables|
+|Enter, Space|Activate, toggle|
+
+- Focus order = DOM = visual: nav, toolbar, content, breadcrumb, panes.
+- Roving tabindex in composites. No single-letter shortcuts.
+- Editor: Tab indents; Esc then Tab leaves (in `aria-description`).
+
+## 6. Accessibility contract
+- Nav, view tabs: `tablist/tab/tabpanel`.
+- Panes: `region`, label "{name}, pane {i} of {n}".
+- List view, page list, debugger frames: `listbox/option`; current source line `aria-current`.
+- Tree view, file tree: `tree/treeitem` with `aria-expanded`, `aria-level`.
+- Table view, examples: native `table`; sort headers are buttons with `aria-sort`.
+- Raw: `treegrid` (name, value, type).
+- Spotter: `combobox` + grouped `listbox`, `aria-activedescendant`, result count announced.
+- Run result: `role="status"` ("Done in 12 ms."); errors `role="alert"`.
+- Focus restore: overlays return to opener; closed pane → left neighbour; deleted row → next row; Run keeps focus in editor.
+- Reduced motion (kit `data-motion`): no transitions or smooth scroll.
+- Colour never alone: statuses show icon + word; graph nodes have text labels, selection a 2px ring, edge kinds differ by dash.
+- Text ≥4.5:1, marks ≥3:1; `--focus-ring` always visible; targets ≥28px.
+- graph, treemap, bars: `Chart|Table` `Segmented`; Table is the same data, inspectable (graph: from, to, kind; treemap: path, size; bars: label, value). SVG `role="img"` with one-line summary.
+
+## 7. Visual language
+- Compact: rows `--row`, text `--fs-sm`, metadata `--fs-meta`; code and values `--mono`.
+- Focused pane `--raised` + 2px `--accent` top edge; others `--ground`; dividers `--hair`.
+- Selected `--sel`; hover `--hover`.
+- Kit `Pill`: pass `--ok-ink`/`--ok-wash`, fail `--danger-ink`/`--danger-wash`, running `--progress-ink`/`--progress-wash`, not run `--muted`.
+- Graph: node `--fill`, stroke `--hair3`, label `--ink`, edge `--muted`, selected `--accent`. Bars/treemap: `--accent`, values in text.
+- Error line: `--danger-wash` + `warn` icon.
+- Motion: pane entry, dock open only; `--dur-fast` (≤150ms).
+
+## 8. Copy
+Say object, view, tool, example, page; never phlow, gtView.
+- "Run"
+- "Run and inspect" — tooltip "Open the result as an object you can explore"
+- "Print" — tooltip "Show the result under the script"
+- "New view"
+- "A view is a custom tab for a kind of object."
+- "Run all examples"
+- "Keep this pane open" (pin)
+- "Search everything" (Spotter)
+
+## 9. Build order (`apps/moldable/src/ui/`)
+1. `App.tsx` — nav, breakpoints, shortcuts, dock state.
+2. `ViewHost.tsx` — one ViewSpec; `{spec, onInspect(value)}`; Chart/Table switch.
+3. `BasicViews.tsx` — text, code, list, table, tree.
+4. `ChartViews.tsx` — graph, bars, treemap SVG + `toTable(spec)`.
+5. `Pane.tsx` — tabs, default-tab rule, pin/close; `{object, views, pinned, focused}`.
+6. `Inspector.tsx` — pane stack, breadcrumb.
+7. `Editor.tsx` — textarea; `{value, onChange, errorLine}`.
+8. `ResultStrip.tsx` — live region, printed value.
+9. `Debugger.tsx` — `{error, onInspect}`.
+10. `Playground.tsx`
+11. `Coach.tsx`
+12. `Notebook.tsx`
+13. `Examples.tsx`
+14. `Tools.tsx` — preview via `ViewHost`.
+15. `Coder.tsx` — imports reuse graph view.
+16. `Spotter.tsx` — `{sources, onOpen, onInspect}`.

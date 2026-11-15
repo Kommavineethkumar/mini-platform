@@ -1,0 +1,90 @@
+// Headless actions for the Agent and the CLI. The same Session as the UI runs here, in the host's QuickJS runtime.
+import { defineWorker } from "@mini/sdk/worker";
+import type { WorkerCtx } from "@mini/sdk/worker";
+import { Session } from "./core/session";
+import { preview, typeName } from "./core/views";
+import { specToText } from "./core/render";
+import { findPage, fromMarkdown, searchPages, toMarkdown } from "./core/notebook";
+import { listPages, savePage } from "./pages";
+import { kvOver } from "./store";
+import { listTools, syncTools } from "./tools";
+import { hostGlobals, workspaceOver } from "./workspace";
+
+export type Actions = {
+  "moldable.eval.v1": { input: { source: string; view?: string }; output: EvalOutput };
+  "moldable.pages.list.v1": { input: Record<string, never>; output: { pages: { id: string; title: string; updated: number }[] } };
+  "moldable.page.read.v1": { input: { title: string }; output: { title: string; markdown: string } };
+  "moldable.page.write.v1": { input: { title: string; markdown: string }; output: { id: string; created: boolean } };
+  "moldable.examples.run.v1": { input: { page?: string }; output: { pass: number; fail: number; results: { name: string; status: string; ms?: number; error?: string }[] } };
+  "moldable.search.v1": { input: { query: string }; output: { results: { page: string; excerpt: string }[] } };
+};
+
+interface EvalOutput {
+  ok: boolean; type?: string; value?: string; printed?: string[]; views?: string[]; view?: { title: string; text: string };
+  error?: { name: string; message: string; line: number; col: number; frames: { name: string; line: number; locals: Record<string, string> }[] };
+  steps?: number;
+}
+
+async function evalScript(input: { source: string; view?: string }, ctx: WorkerCtx): Promise<EvalOutput> {
+  const store = kvOver(ctx.cap);
+  const session = new Session(hostGlobals(workspaceOver(ctx.cap)));
+  await session.loadTools(await listTools(store));
+  const before = session.listTools();
+  const out = await session.run(String(input?.source ?? ""));
+  await syncTools(store, before, session.listTools());
+
+  if (!out.result.ok) {
+    const e = out.result.error;
+    const frames = e.frames.map((f) => ({ name: f.name, line: f.line, locals: Object.fromEntries(Object.entries(f.locals).map(([k, v]) => [k, preview(v, 120)])) }));
+    return { ok: false, printed: out.printed, error: { name: e.name, message: e.message, line: e.line, col: e.col, frames }, steps: out.result.steps };
+  }
+  const value = out.inspected.length ? out.inspected[out.inspected.length - 1] : out.result.value;
+  const views = session.views.viewsFor(value);
+  const chosen = views.find((v) => v.title === input.view) ?? views.find((v) => v.origin === "tool") ?? views.find((v) => v.title === "Raw");
+  const view = chosen && { title: chosen.title, text: specToText(await chosen.build(value)) };
+  return { ok: true, type: typeName(value), value: preview(value, 500), printed: out.printed, views: views.map((v) => v.title), view, steps: out.result.steps };
+}
+
+async function runExamples(input: { page?: string }, ctx: WorkerCtx): Promise<Actions["moldable.examples.run.v1"]["output"]> {
+  const pages = await listPages(kvOver(ctx.cap));
+  const chosen = input?.page ? [findPage(pages, input.page)].filter((p) => !!p) : pages;
+  if (input?.page && !chosen.length) throw new Error(`No page called "${input.page}"`);
+  const session = new Session(hostGlobals(workspaceOver(ctx.cap)));
+  const failed: { name: string; status: string; error: string }[] = [];
+  for (const page of chosen) for (const s of page!.snippets) {
+    if (s.kind === "text") continue;
+    const { result } = await session.run(s.source, { origin: s.id });
+    if (!result.ok) failed.push({ name: `${page!.title}: script`, status: "fail", error: `${result.error.name}: ${result.error.message} (line ${result.error.line})` });
+  }
+  const { pass, fail } = await session.examples.runAll();
+  const results = session.examples.list().map((e) => ({ name: e.name, status: e.status, ms: e.ms, error: e.error }));
+  return { pass, fail: fail + failed.length, results: [...failed, ...results] };
+}
+
+export default defineWorker<Actions>({
+  "moldable.eval.v1": evalScript,
+  async "moldable.pages.list.v1"(_input, ctx) {
+    return { pages: (await listPages(kvOver(ctx.cap))).map(({ id, title, updated }) => ({ id, title, updated })) };
+  },
+  async "moldable.page.read.v1"({ title }, ctx) {
+    const page = findPage(await listPages(kvOver(ctx.cap)), String(title ?? ""));
+    if (!page) throw new Error(`No page called "${title}"`);
+    return { title: page.title, markdown: toMarkdown(page) };
+  },
+  async "moldable.page.write.v1"({ title, markdown }, ctx) {
+    const store = kvOver(ctx.cap);
+    const name = String(title ?? "").trim();
+    if (!name) throw new Error('"title" is required');
+    const existing = findPage(await listPages(store), name);
+    const parsed = fromMarkdown(String(markdown ?? ""));
+    // The title argument names the page; a leading "# heading" in the markdown does not rename it.
+    const page = { ...parsed, id: existing?.id ?? parsed.id, title: existing?.title ?? name, updated: Date.now() };
+    await savePage(store, page);
+    return { id: page.id, created: !existing };
+  },
+  "moldable.examples.run.v1": runExamples,
+  async "moldable.search.v1"({ query }, ctx) {
+    const hits = searchPages(await listPages(kvOver(ctx.cap)), String(query ?? "")).slice(0, 20);
+    return { results: hits.map((h) => ({ page: h.page.title, excerpt: h.excerpt })) };
+  },
+});

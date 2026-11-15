@@ -1,0 +1,351 @@
+{
+  "schema": "mini.app/v1",
+  "id": "dev.mini.moldable",
+  "name": "Moldable",
+  "version": "0.1.0",
+  "publisher": {
+    "id": "mini",
+    "name": "Mini"
+  },
+  "description": "Make a system explainable: inspect live objects through custom views you write as small scripts, keep findings in linked notebook pages, and check them with examples.",
+  "icon": "icon.svg",
+  "category": "developer",
+  "kind": "app",
+  "entry": {
+    "ui": "ui/index.html",
+    "worker": "worker.js"
+  },
+  "skills": "skills/",
+  "views": [
+    {
+      "id": "main",
+      "title": "Moldable",
+      "slots": [
+        "full-page",
+        "pane"
+      ],
+      "default": "full-page"
+    }
+  ],
+  "actions": [
+    {
+      "id": "moldable.eval.v1",
+      "title": "Run a script and look at the result",
+      "description": "Runs a short MoldScript (JavaScript without classes; await works) in a sandbox and returns the result with the titles of every view that fits it, plus the text of one view. Globals: fs.files(), fs.read(path), git(...args) (read-only), text/code/list/table/tree/graph/bars/treemap, defineView({title, when, build}).",
+      "input": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string"
+          },
+          "view": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "source"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "type": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          },
+          "printed": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "views": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "view": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              }
+            }
+          },
+          "error": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "line": {
+                "type": "integer"
+              },
+              "col": {
+                "type": "integer"
+              },
+              "frames": {
+                "type": "array"
+              }
+            }
+          },
+          "steps": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ok"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "moldable.pages.list.v1",
+      "title": "List notebook pages",
+      "description": "Lists the notebook pages with their titles.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "pages": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "updated": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "id",
+                "title"
+              ]
+            }
+          }
+        },
+        "required": [
+          "pages"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "moldable.page.read.v1",
+      "title": "Read a notebook page",
+      "description": "Returns a page as markdown. Text is prose; ```moldscript fences are scripts and ```moldscript example fences are examples.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "markdown": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "markdown"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "moldable.page.write.v1",
+      "title": "Write a notebook page",
+      "description": "Creates the page, or replaces the page with that title, from markdown.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "markdown": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "markdown"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "created": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "created"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "moldable.examples.run.v1",
+      "title": "Run the examples",
+      "description": "Runs the scripts and examples of one page (or all pages) and reports which examples pass.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "pass": {
+            "type": "integer"
+          },
+          "fail": {
+            "type": "integer"
+          },
+          "results": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string"
+                },
+                "ms": {
+                  "type": "number"
+                },
+                "error": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "status"
+              ]
+            }
+          }
+        },
+        "required": [
+          "pass",
+          "fail",
+          "results"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "moldable.search.v1",
+      "title": "Search the notebook",
+      "description": "Finds pages and snippets that mention the text.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "query"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "results": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "page": {
+                  "type": "string"
+                },
+                "excerpt": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "page",
+                "excerpt"
+              ]
+            }
+          }
+        },
+        "required": [
+          "results"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    }
+  ],
+  "capabilities": [
+    {
+      "id": "storage.kv",
+      "reason": "Keep your notebook pages and saved views"
+    },
+    {
+      "id": "host.fs",
+      "roots": [
+        "${workspace}"
+      ],
+      "mode": "r",
+      "reason": "Let scripts and the Code view read files in your workspace folder"
+    },
+    {
+      "id": "host.process",
+      "commands": [
+        "git"
+      ],
+      "reason": "Show the git history of your workspace folder"
+    }
+  ],
+  "roles": [
+    "desktop",
+    "server"
+  ],
+  "minHost": "0.1.0"
+}

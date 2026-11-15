@@ -1,0 +1,185 @@
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { act } from "preact/test-utils";
+import { SAMPLE_PAGES } from "../src/core/samples";
+import { savePage } from "../src/pages";
+import { Notebook } from "../src/ui/Notebook";
+import { requestNav } from "../src/ui/nav";
+import { makeProps } from "./surface-fixtures";
+import { click, key, mount, settle } from "./ui-helpers";
+
+let current: ReturnType<typeof mount> | undefined;
+afterEach(() => { current?.unmount(); vi.useRealTimers(); });
+
+async function open(withSample = true) {
+  const t = makeProps();
+  if (withSample) await t.services.loadSample();
+  current = mount(<Notebook {...t.props} />);
+  await settle();
+  return { ...t, ui: current };
+}
+const typeInto = (el: HTMLElement | null, value: string) => act(() => { (el as HTMLInputElement).value = value; el!.dispatchEvent(new Event("input", { bubbles: true })); });
+
+describe("Notebook", () => {
+  it("says what to do with no pages and loads the sample on request", async () => {
+    const t = await open(false);
+    expect(t.ui.host.textContent).toContain("No pages yet. Create one or load the sample.");
+    await click(t.ui.byText("button", "Load sample notebook"));
+    await settle();
+    expect(t.ui.qa('[role="listbox"] [role="option"]')).toHaveLength(SAMPLE_PAGES.length);
+  });
+
+  it("lists pages, shows the selected one, and remembers it", async () => {
+    const t = await open();
+    const options = t.ui.qa('nav [role="option"]');
+    expect(options.map((o) => o.textContent)).toEqual(["Orders", "Welcome", "Writing a view"]);
+    await click(options[2]);
+    expect(t.ui.q("article")!.getAttribute("aria-label")).toBe("Writing a view");
+    await settle();
+    expect(t.store.data.get("nb:page")).toBe("p_writing-a-view");
+  });
+
+  it("opens the page a navigation request asks for", async () => {
+    requestNav({ surface: "notebook", pageId: "p_orders" });
+    const t = await open();
+    expect(t.ui.q("article")!.getAttribute("aria-label")).toBe("Orders");
+  });
+
+  it("searches with excerpts after a short pause", async () => {
+    const t = await open();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    typeInto(t.ui.q('input[placeholder="Search pages"]')!, "practise");
+    await act(async () => { vi.advanceTimersByTime(250); });
+    const hits = t.ui.qa('nav [role="option"]');
+    expect(hits.length).toBeGreaterThan(0);
+    expect(hits[0].textContent).toContain("practise");
+  });
+
+  it("renders text safely and turns wiki links into navigation", async () => {
+    const t = await open();
+    await click(t.ui.byText('[role="option"]', "Welcome"));
+    expect(t.ui.q("strong, h3, ol")).not.toBeNull();
+    expect(t.ui.q("ol")!.textContent).toContain("Every object has views");
+    await click(t.ui.byText("button.sf-wiki", "Orders"));
+    expect(t.ui.q("article")!.getAttribute("aria-label")).toBe("Orders");
+  });
+
+  it("offers to create a page that does not exist", async () => {
+    const t = await open(false);
+    await click(t.ui.byText("button", "New page"));
+    await click(t.ui.q('[role="group"][aria-label="Text"], textarea')!);
+    await typeInto(t.ui.q("textarea")!, "see [[Ghost]]");
+    await act(async () => { (t.ui.q("textarea") as HTMLElement).blur(); });
+    await click(t.ui.byText("button.sf-wiki", "Ghost"));
+    expect(t.ui.q('[role="alert"]')!.textContent).toContain("Page 'Ghost' does not exist. Create it?");
+    await click(t.ui.byText("button", "Create page"));
+    await settle();
+    expect(t.ui.q("article")!.getAttribute("aria-label")).toBe("Ghost");
+  });
+
+  it("edits a text snippet with Enter, and saves 400 ms after the last change", async () => {
+    const t = await open();
+    await click(t.ui.byText('[role="option"]', "Welcome"));
+    const prose = t.ui.qa(".sf-prose")[0];
+    await key(prose, "Enter");
+    const area = t.ui.q("textarea.sf-edit");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    typeInto(area, "Changed text");
+    await act(async () => { vi.advanceTimersByTime(300); });
+    expect((t.store.data.get("page:p_welcome") as { snippets: { source: string }[] }).snippets[0].source).not.toBe("Changed text");
+    await act(async () => { vi.advanceTimersByTime(150); });
+    expect((t.store.data.get("page:p_welcome") as { snippets: { source: string }[] }).snippets[0].source).toBe("Changed text");
+  });
+
+  it("runs a script snippet with its id as origin and offers Inspect on the value", async () => {
+    const t = await open();
+    await click(t.ui.byText('[role="option"]', "Orders"));
+    const run = vi.spyOn(t.services.session, "run");
+    const snippet = t.ui.qa("section.sf-snip").find((s) => s.querySelector("textarea")?.value.includes("const orders"))!;
+    await click([...snippet.querySelectorAll<HTMLElement>("button")].find((b) => b.textContent === "Run"));
+    await settle();
+    expect(run).toHaveBeenCalledWith(expect.stringContaining("const orders"), expect.objectContaining({ origin: "s_orders_2" }));
+    expect(snippet.querySelector('[role="status"]')!.textContent).toMatch(/Done in \d+ ms\./);
+    await click([...snippet.querySelectorAll<HTMLElement>("button")].find((b) => b.textContent === "Inspect"));
+    expect(t.inspect).toHaveBeenCalledWith(expect.any(Array));
+  });
+
+  it("shows the line of a script error", async () => {
+    const t = makeProps();
+    await savePage(t.services.store, { id: "p1", title: "Bad", updated: 0, snippets: [{ id: "s1", kind: "script", source: "const a = 1;\nnope()" }] });
+    current = mount(<Notebook {...t.props} />);
+    await settle();
+    await click(current.byText("button", "Run"));
+    await settle();
+    expect(current.q('[role="alert"]')!.textContent).toMatch(/Script stopped: .*Line 2\./);
+  });
+
+  it("runs the whole page, then its examples, and shows their status", async () => {
+    const t = await open();
+    await click(t.ui.byText('[role="option"]', "Orders"));
+    await click(t.ui.byText("button", "Run page"));
+    await settle();
+    const list = t.ui.q('ul[aria-label="Examples in this snippet"]')!;
+    expect(list.textContent).toContain("Passed");
+    expect(list.textContent).toContain("late orders");
+    expect(t.services.session.examples.list().every((e) => e.status === "pass")).toBe(true);
+  });
+
+  it("shows backlinks and navigates through them", async () => {
+    const t = await open();
+    await click(t.ui.byText('[role="option"]', "Orders"));
+    const back = t.ui.q('nav[aria-label="Linked from"]')!;
+    expect(back.textContent).toContain("Welcome");
+    await click(t.ui.byText('nav[aria-label="Linked from"] button', "Welcome"));
+    expect(t.ui.q("article")!.getAttribute("aria-label")).toBe("Welcome");
+  });
+
+  it("adds, moves and deletes snippets from their menus", async () => {
+    const t = await open();
+    await click(t.ui.byText('[role="option"]', "Welcome"));
+    const count = () => t.ui.qa("section.sf-snip").length;
+    expect(count()).toBe(3);
+    await click(t.ui.byText("button", "Add snippet"));
+    await click(document.querySelector<HTMLElement>('[role="menuitem"]:nth-child(2)')!);
+    expect(count()).toBe(4);
+    const second = () => t.ui.qa("section.sf-snip")[1];
+    const before = second().getAttribute("aria-label");
+    await click(second().querySelector<HTMLElement>('button[aria-label="Snippet actions"]')!);
+    await click([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent === "Move up")!);
+    expect(t.ui.qa("section.sf-snip")[0].querySelector("pre, .mo-editor, textarea")).not.toBeNull();
+    expect(before).toContain("snippet 2");
+    await click(t.ui.qa("section.sf-snip")[0].querySelector<HTMLElement>('button[aria-label="Snippet actions"]')!);
+    await click([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent === "Delete snippet")!);
+    expect(count()).toBe(3);
+  });
+
+  it("exports markdown through copy and imports it as a new page", async () => {
+    const t = await open();
+    await click(t.ui.byText('[role="option"]', "Orders"));
+    await click(t.ui.q('button[aria-label="Page actions"]')!);
+    await click([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent === "Export markdown")!);
+    await settle();
+    expect(t.services.copy).toHaveBeenCalledWith(expect.stringContaining("# Orders"));
+    expect(t.ui.host.textContent).toContain("Copied the page as markdown.");
+    await click(t.ui.q('button[aria-label="Page actions"]')!);
+    await click([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent === "Import markdown")!);
+    typeInto(document.querySelector('[role="dialog"] textarea')!, "# Imported\n\nHello");
+    await click([...document.querySelectorAll<HTMLElement>('[role="dialog"] button')].find((b) => b.textContent === "Import as new page")!);
+    await settle();
+    expect(t.ui.q("article")!.getAttribute("aria-label")).toBe("Imported");
+    expect(t.store.data.has("page:p_orders")).toBe(true);
+  });
+
+  it("asks before deleting a page, then selects a neighbour", async () => {
+    const t = await open();
+    await click(t.ui.byText('[role="option"]', "Orders"));
+    await click(t.ui.q('button[aria-label="Page actions"]')!);
+    await click([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent === "Delete page")!);
+    expect(document.querySelector('[role="dialog"]')!.textContent).toContain("Delete this page?");
+    await click([...document.querySelectorAll<HTMLElement>('[role="dialog"] button')].find((b) => b.textContent === "Delete page")!);
+    await settle();
+    expect(t.store.data.has("page:p_orders")).toBe(false);
+    expect(t.ui.qa('nav [role="option"]')).toHaveLength(2);
+    expect(t.ui.q("article")).not.toBeNull();
+  });
+});

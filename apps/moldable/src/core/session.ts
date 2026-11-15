@@ -1,0 +1,146 @@
+// A Session is one live workbench: the playground interpreter and its variables, the views registry, the examples, and the
+// person's tools (saved views). Pure TypeScript with no host imports, so the UI and the worker actions share it.
+//
+// The playground interpreter gets the host's data sources (files, git, ...). A tool never does: each tool runs in an interpreter
+// of its own with only the standard globals and the view builders, so a saved view can reshape the object it is given and
+// cannot reach out to anything else, nor see another tool's variables.
+import { stdlib } from "./lang/builtins";
+import type { RunResult } from "./lang/errors";
+import { Interpreter } from "./lang/interp";
+import { assert, assertEq, Examples } from "./examples";
+import { now } from "./clock";
+import { asSpec, bars, code, graph, list, preview, table, text, tree, treemap, typeName, Views, type ViewDef } from "./views";
+
+export interface Tool { id: string; title: string; source: string; enabled: boolean; error?: string }
+export interface Outcome { result: RunResult; printed: string[]; inspected: unknown[]; ms: number }
+
+const slug = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "view";
+
+const builders = { text, code, list, table, tree, graph, bars, treemap, preview, typeName };
+
+interface ViewArgs { title: string; priority: number; when?: (v: unknown) => unknown; build: (v: unknown) => unknown }
+
+function viewArgs(spec: unknown): ViewArgs {
+  const s = spec as { title?: unknown; when?: unknown; build?: unknown; priority?: unknown };
+  if (typeof s?.title !== "string" || typeof s.build !== "function") throw new TypeError("defineView needs { title, build }, and optionally { when, priority }");
+  if (s.when !== undefined && typeof s.when !== "function") throw new TypeError("defineView: `when` must be a function");
+  return { title: s.title, priority: typeof s.priority === "number" ? s.priority : 0, when: s.when as ViewArgs["when"], build: s.build as ViewArgs["build"] };
+}
+
+export class Session {
+  readonly views = new Views();
+  readonly examples = new Examples();
+  private readonly play: Interpreter;
+  private readonly tools = new Map<string, Tool>();
+  private readonly listeners = new Set<() => void>();
+  private out = { printed: [] as string[], inspected: [] as unknown[] };
+  private origin: string | undefined;
+  private queue: Promise<unknown> = Promise.resolve();
+  /** Tools a playground run asked to save; the run waits for them so its views exist when it reports. */
+  private saving: Promise<unknown>[] = [];
+
+  /** `host`: extra globals for the playground (for example `fs` and `git`). Tools never see them. */
+  constructor(host: Record<string, unknown> = {}) {
+    const print = (...a: unknown[]) => { this.out.printed.push(a.map((x) => (typeof x === "string" ? x : preview(x, 500))).join(" ")); };
+    this.play = new Interpreter({
+      ...stdlib(), ...builders, ...host, print, console: Object.freeze({ log: print, info: print, warn: print, error: print }),
+      defineView: (spec: unknown) => this.saveFromPlay(spec),
+      inspect: (x: unknown) => { this.out.inspected.push(x); return x; },
+      example: (name: string, fn: (...d: unknown[]) => unknown, opts?: { after?: string | string[] }) =>
+        this.examples.register({ name, fn, after: [opts?.after ?? []].flat(), origin: this.origin }),
+      assert, assertEq,
+    });
+  }
+
+  /**
+   * Runs a script in the playground. Runs are queued, so one call never sees another's output.
+   * Examples the script defines are tagged with `origin`, so running a snippet again replaces its own examples.
+   */
+  run(src: string, opts: { signal?: { aborted: boolean }; origin?: string } = {}): Promise<Outcome> {
+    const job = this.queue.then(async () => {
+      this.out = { printed: [], inspected: [] };
+      this.origin = opts.origin;
+      if (opts.origin) this.examples.removeWhere(opts.origin);
+      const t0 = now();
+      const result = await this.play.run(src, opts.signal);
+      await Promise.all(this.saving.splice(0));
+      return { result, printed: this.out.printed, inspected: this.out.inspected, ms: now() - t0 };
+    });
+    this.queue = job.catch(() => undefined);
+    return job;
+  }
+
+  /** The playground's variables, by name. */
+  variables(): Record<string, unknown> { return this.play.bindings(); }
+
+  // --- tools ----------------------------------------------------------------------------------------------------------
+  listTools(): Tool[] { return [...this.tools.values()]; }
+  onToolsChange(cb: () => void): () => void { this.listeners.add(cb); return () => this.listeners.delete(cb); }
+  private emit(): void { for (const cb of this.listeners) cb(); }
+
+  /** Replaces all tools (at start-up) and registers the views of the enabled ones. */
+  async loadTools(tools: Tool[]): Promise<void> {
+    this.views.removeWhere((d) => d.origin === "tool");
+    this.tools.clear();
+    for (const t of tools) this.tools.set(t.id, { ...t, error: t.enabled ? undefined : t.error });
+    await Promise.all(tools.filter((t) => t.enabled).map((t) => this.activate(t.id)));
+    this.emit();
+  }
+
+  /** Adds or updates a tool from its source and runs it. A tool that fails is kept, switched off, with the reason. */
+  async saveTool(tool: Tool): Promise<Tool> {
+    this.views.remove(`tool:${tool.id}`);
+    this.tools.set(tool.id, { ...tool, error: undefined });
+    if (tool.enabled) await this.activate(tool.id);
+    this.emit();
+    return this.tools.get(tool.id)!;
+  }
+
+  removeTool(id: string): void { this.tools.delete(id); this.views.remove(`tool:${id}`); this.emit(); }
+
+  async setToolEnabled(id: string, enabled: boolean): Promise<void> {
+    const t = this.tools.get(id);
+    if (t) await this.saveTool({ ...t, enabled });
+  }
+
+  /** The inspector calls this when a view's `build` throws: the tool is switched off and says why. */
+  reportViewError(viewId: string, message: string): void {
+    const t = this.tools.get(viewId.replace(/^tool:/, ""));
+    if (!t) return;
+    this.views.remove(viewId);
+    this.tools.set(t.id, { ...t, enabled: false, error: message });
+    this.emit();
+  }
+
+  private async activate(id: string): Promise<void> {
+    const t = this.tools.get(id)!;
+    const sandbox = new Interpreter({ ...stdlib(), ...builders, defineView: (spec: unknown) => this.registerView(id, viewArgs(spec)) });
+    const r = await sandbox.run(t.source);
+    if (!r.ok) {
+      this.views.remove(`tool:${id}`);
+      this.tools.set(id, { ...t, enabled: false, error: `${r.error.message} (line ${r.error.line})` });
+    }
+  }
+
+  private registerView(toolId: string, { title, priority, when, build }: ViewArgs): void {
+    const def: ViewDef = {
+      id: `tool:${toolId}`, title, priority, origin: "tool",
+      when: (v) => (when ? !!when(v) : true),
+      build: (v) => { const r = build(v); return r instanceof Promise ? r.then(asSpec) : asSpec(r); },
+    };
+    this.views.add(def);
+  }
+
+  /**
+   * `defineView` in the playground: the view is saved as a tool whose source is rebuilt from the two functions' text and then
+   * loaded in a sandbox like any other tool, so it behaves the same now and after a restart.
+   */
+  private saveFromPlay(spec: unknown): void {
+    const { title, priority, when, build } = viewArgs(spec);
+    const whenSrc = when ? this.play.sourceOf(when) : "() => true";
+    const buildSrc = this.play.sourceOf(build);
+    if (!whenSrc || !buildSrc) throw new TypeError("defineView needs functions written in the script, not built-in ones");
+    const source = `defineView({\n  title: ${JSON.stringify(title)},\n  priority: ${priority},\n  when: ${whenSrc},\n  build: ${buildSrc},\n});`;
+    this.saving.push(this.saveTool({ id: slug(title), title, source, enabled: true }));
+  }
+}

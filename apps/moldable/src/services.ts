@@ -1,0 +1,45 @@
+// What the UI needs from its surroundings. `main.tsx` builds these from the Mini SDK; tests pass in-memory fakes.
+import type { Session } from "./core/session";
+
+/** A capability call: `mini.cap` in the UI, `ctx.cap` in the worker. */
+export type Cap = <T = any>(capability: string, op: string, args?: unknown) => Promise<T>;
+
+/** Persistence (storage.kv). Keys: `page:<id>`, `tool:<id>`, and small UI preferences (`pref:*`, `nb:page`, `play:source`, `coach`). */
+export interface Store {
+  get<T>(key: string): Promise<T | undefined>;
+  set(key: string, value: unknown): Promise<void>;
+  delete(key: string): Promise<void>;
+  list(prefix: string): Promise<string[]>;
+}
+
+export interface DirEntry { name: string; kind: "file" | "dir"; size: number }
+
+/** The person's workspace folder, read only (host.fs) plus `git` (host.process). `available` is false when there is no folder. */
+export interface Workspace {
+  available: boolean;
+  list(path: string): Promise<DirEntry[]>;
+  read(path: string): Promise<string>;
+  git(args: string[]): Promise<{ code: number | null; stdout: string; stderr: string }>;
+}
+
+export interface Services {
+  session: Session;
+  store: Store;
+  workspace: Workspace;
+  /** Copies text to the clipboard; false when the sandbox refuses. */
+  copy(text: string): Promise<boolean>;
+  /** Saves the sample notebook pages (three linked pages with two examples) so the Notebook shows them. */
+  loadSample(): Promise<void>;
+  /** Actions of all installed Mini apps, for search. */
+  listActions(): Promise<{ id: string; title: string; app?: string }[]>;
+}
+
+/** What every surface (Play, Notebook, Examples, Code, Tools) receives from the app shell. */
+export interface SurfaceProps {
+  services: Services;
+  /** Opens a value in the inspector dock. `label` names the pane (defaults to a preview of the value). */
+  inspect(value: unknown, label?: string): void;
+  /** Opens a script in the Play surface (used by "Open in Play"). */
+  openInPlay(source: string): void;
+  openSpotter(): void;
+}

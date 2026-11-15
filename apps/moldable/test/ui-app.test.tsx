@@ -1,0 +1,248 @@
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, it } from "vitest";
+import { act } from "preact/test-utils";
+import { FIRST_SCRIPT } from "../src/core/samples";
+import { App } from "../src/ui/App";
+import { click, fakeServices, key, mount, settle } from "./ui-helpers";
+
+let current: ReturnType<typeof mount> | undefined;
+afterEach(() => current?.unmount());
+
+async function open(script?: string) {
+  const f = fakeServices();
+  if (script !== undefined) await f.store.set("play:source", script);
+  current = mount(<App services={f.services} />);
+  await settle();
+  return { ...f, ...current! };
+}
+const editor = () => current!.q("textarea")!;
+const panes = () => current!.qa("[data-pane]");
+const runKey = (shift = false) => key(editor(), "Enter", { ctrlKey: true, shiftKey: shift });
+
+describe("Play", () => {
+  it("starts with the first script and runs it with Mod+Enter, saying how long it took", async () => {
+    await open();
+    expect((editor() as HTMLTextAreaElement).value).toBe(FIRST_SCRIPT);
+    runKey();
+    await settle();
+    expect(current!.q(".mo-result [role='status']")!.textContent).toMatch(/^\s*Done in \d+ ms\.$/);
+    expect(current!.q(".mo-value")!.textContent).toBe("Array(8)");
+    expect(current!.q(".mo-dock")).toBeNull();
+  });
+
+  it("shows what the script printed", async () => {
+    await open('print("hello"); 1 + 1');
+    runKey();
+    await settle();
+    expect(current!.q(".mo-printed")!.textContent).toBe("hello");
+    expect(current!.q(".mo-value")!.textContent).toBe("2");
+  });
+
+  it("Mod+Shift+Enter opens the result in the inspector; the pane is labelled and tabbed", async () => {
+    await open("[{ a: 1 }, { a: 2 }]");
+    runKey(true);
+    await settle();
+    const pane = panes()[0]!;
+    expect(pane.getAttribute("aria-label")).toBe("Array(2), pane 1 of 1");
+    expect(current!.q('.mo-tabs [role="tab"][aria-selected="true"]')!.textContent).toBe("Raw");
+    expect(current!.qa('.mo-tabs [role="tab"]').map((t) => t.textContent)).toEqual(expect.arrayContaining(["Table", "Items", "Raw", "Meta"]));
+  });
+
+  it("a script that calls inspect() opens it without asking", async () => {
+    await open("inspect({ x: 1 }); 5");
+    runKey();
+    await settle();
+    expect(panes()).toHaveLength(1);
+  });
+
+  it("keeps the text across a visit to another surface", async () => {
+    await open("1");
+    const area = editor() as HTMLTextAreaElement;
+    area.value = "42";
+    act(() => { area.dispatchEvent(new Event("input", { bubbles: true })); });
+    key(area, "2", { altKey: true, code: "Digit2" });
+    await settle();
+    key(current!.q("textarea") ?? current!.host, "1", { altKey: true, code: "Digit1" });
+    await settle();
+    expect((editor() as HTMLTextAreaElement).value).toBe("42");
+  });
+
+});
+
+describe("errors", () => {
+  it("replace the result with the debugger: message, frames, locals and the marked line", async () => {
+    await open("function f(n) {\n  const k = 5;\n  return n.x;\n}\nf(null)");
+    runKey();
+    await settle();
+    expect(current!.q(".mo-result")).toBeNull();
+    expect(current!.q('[role="alert"]')!.textContent).toContain("Script stopped: Cannot read properties of null");
+    expect(current!.q('[role="alert"]')!.textContent).toContain("Line 3.");
+    const frames = current!.qa('[aria-label="Frames"] [role="option"]');
+    expect(frames.map((f) => f.textContent)).toEqual(["fline 3", "(top level)line 5"]);
+    expect(current!.qa(".mo-debugger [role='option']").some((o) => o.textContent?.startsWith("k"))).toBe(true);
+    expect(current!.q(".mo-debugger .mo-line[aria-current]")!.textContent).toContain("return n.x;");
+    expect(current!.q(".mo-editor-gutter .err")!.textContent).toBe("3");
+    click(frames[1]);
+    expect(current!.q(".mo-debugger .mo-line[aria-current]")!.textContent).toContain("f(null)");
+  });
+
+  it("offer Run again and Copy error", async () => {
+    const { services } = await open("null.x");
+    runKey();
+    await settle();
+    click(current!.byText("button", "Copy error"));
+    await settle();
+    expect(services.copy).toHaveBeenCalledWith(expect.stringContaining("Cannot read properties of null"));
+    expect(current!.q('.mo-sr[role="status"]')!.textContent).toBe("Copied.");
+    click(current!.byText("button", "Run again"));
+    await settle();
+    expect(current!.q('[role="alert"]')).not.toBeNull();
+  });
+});
+
+describe("inspector dock", () => {
+  async function openRaw() {
+    await open("[{ a: 1 }, { a: 2 }]");
+    runKey(true);
+    await settle();
+  }
+  const rows = (pane: number) => panes()[pane]!.querySelectorAll<HTMLElement>('[role="row"]');
+
+  it("activating an item opens a new pane to the right and moves focus there", async () => {
+    await openRaw();
+    key(rows(0)[0]!, "Enter");
+    await settle();
+    expect(panes().map((p) => p.getAttribute("aria-label"))).toEqual(["Array(2), pane 1 of 2", "0: { a }, pane 2 of 2"]);
+    expect(document.activeElement).toBe(panes()[1]);
+    expect(current!.q('nav[aria-label="Inspector path"]')!.textContent).toBe("Array(2)0: { a }");
+  });
+
+  it("activating in pane 1 again replaces the pane on its right, unless that pane is pinned", async () => {
+    await openRaw();
+    key(rows(0)[0]!, "Enter");
+    await settle();
+    key(rows(0)[1]!, "Enter");
+    await settle();
+    expect(panes()).toHaveLength(2);
+    expect(panes()[1]!.getAttribute("aria-label")).toContain("1: { a }");
+
+    click(panes()[1]!.querySelector<HTMLElement>('button[aria-label="Keep this pane open"]')!);
+    key(rows(0)[0]!, "Enter");
+    await settle();
+    expect(panes()).toHaveLength(3);
+  });
+
+  it("Alt+W closes the pane and focus goes to its left neighbour; Alt+Left moves between panes", async () => {
+    await openRaw();
+    key(rows(0)[0]!, "Enter");
+    await settle();
+    key(panes()[1]!, "ArrowLeft", { altKey: true, code: "ArrowLeft" });
+    expect(document.activeElement).toBe(panes()[0]);
+    key(panes()[1]!, "w", { altKey: true, code: "KeyW" });
+    await settle();
+    expect(panes()).toHaveLength(1);
+    expect(document.activeElement).toBe(panes()[0]);
+  });
+
+  it("is a full layer with Back on narrow containers, and the surface is hidden behind it", async () => {
+    const original = globalThis.ResizeObserver;
+    let notify: (width: number) => void = () => {};
+    globalThis.ResizeObserver = class { constructor(cb: ResizeObserverCallback) { notify = (w) => cb([{ contentRect: { width: w } } as ResizeObserverEntry], this); } observe() {} disconnect() {} unobserve() {} };
+    try {
+      await open("[1]");
+      act(() => notify(500));
+      runKey(true);
+      await settle();
+      expect(current!.q(".mo")!.getAttribute("data-layout")).toBe("full");
+      expect(current!.q("main")!.hidden).toBe(true);
+      click(current!.byText("button", "Back"));
+      await settle();
+      expect(current!.q("main")!.hidden).toBe(false);
+      act(() => notify(800));
+      expect(current!.q(".mo")!.getAttribute("data-layout")).toBe("bottom");
+    } finally { globalThis.ResizeObserver = original; }
+  });
+});
+
+describe("navigation", () => {
+  it("Alt+2 switches to the Notebook and announces it; Alt+1 returns", async () => {
+    await open();
+    const selected = () => current!.q('header [role="tab"][aria-selected="true"]')!.textContent;
+    expect(selected()).toBe("Play");
+    key(editor(), "2", { altKey: true, code: "Digit2" });
+    await settle();
+    expect(selected()).toBe("Notebook");
+    expect(current!.q("main")!.getAttribute("aria-label")).toBe("Notebook");
+    expect(current!.q('.mo-sr[role="status"]')!.textContent).toBe("Notebook");
+  });
+
+  it("Mod+K opens the spotter while focus is inside the app", async () => {
+    await open();
+    key(editor(), "k", { metaKey: true });
+    await settle();
+    expect(current!.q('[role="dialog"]')).not.toBeNull();
+  });
+
+  it("F6 moves focus from the surface to the navigation and on", async () => {
+    await open("1");
+    runKey(true);
+    await settle();
+    editor().focus();
+    key(editor(), "F6");
+    expect(document.activeElement?.closest("[data-region]")?.getAttribute("data-region")).toBe("dock");
+    key(document.activeElement as HTMLElement, "F6");
+    expect(document.activeElement?.closest("[data-region]")?.getAttribute("data-region")).toBe("nav");
+  });
+});
+
+describe("Coach", () => {
+  const ticks = () => current!.qa(".mo-coach li.done").length;
+  const run = async (mode: "Run" | "Run and inspect" = "Run") => { click(current!.q(".mo-toolbar")!.querySelectorAll<HTMLElement>("button")[mode === "Run" ? 0 : 1]); await settle(); };
+
+  it("ticks its steps as the person runs, adds a view, and runs again", async () => {
+    const { services } = await open();
+    expect(current!.q(".mo-coach")).not.toBeNull();
+    expect(ticks()).toBe(0);
+    await run("Run and inspect");
+    expect(ticks()).toBe(1);
+
+    click(current!.byText(".mo-coach button", "Add a view"));
+    await settle();
+    expect((editor() as HTMLTextAreaElement).value).toContain("defineView");
+    expect(ticks()).toBe(1);
+    await run("Run and inspect");
+    expect(services.session.listTools()).toHaveLength(1);
+    expect(ticks()).toBe(2);
+    expect(current!.q(".mo-coach")!.textContent).not.toContain("Find it in Tools");
+
+    await run("Run and inspect");
+    expect(ticks()).toBe(3);
+    expect(current!.q(".mo-coach")!.textContent).toContain("That tab is your tool. Find it in Tools.");
+    // the new tool's view is the pane's selected tab
+    expect(current!.q('.mo-tabs [role="tab"][aria-selected="true"]')!.textContent).toBe("By status");
+  });
+
+  it("Skip dismisses it for good", async () => {
+    const { store } = await open();
+    click(current!.byText(".mo-coach button", "Skip"));
+    await settle();
+    expect(current!.q(".mo-coach")).toBeNull();
+    expect(store.data.get("coach")).toEqual({ dismissed: true });
+  });
+
+  it("stays away once dismissed in an earlier session", async () => {
+    const f = fakeServices();
+    await f.store.set("coach", { dismissed: true });
+    current = mount(<App services={f.services} />);
+    await settle();
+    expect(current.q(".mo-coach")).toBeNull();
+  });
+
+  it("Load sample notebook loads it and goes to the Notebook", async () => {
+    const { services } = await open();
+    click(current!.byText(".mo-coach button", "Load sample notebook"));
+    await settle();
+    expect(services.loadSample).toHaveBeenCalledOnce();
+    expect(current!.q('header [role="tab"][aria-selected="true"]')!.textContent).toBe("Notebook");
+  });
+});

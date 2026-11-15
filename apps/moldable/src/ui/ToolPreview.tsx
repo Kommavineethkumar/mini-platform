@@ -1,0 +1,41 @@
+import { useEffect, useState } from "preact/hooks";
+import { Select } from "@mini/kit";
+import type { Session, Tool } from "../core/session";
+import type { ViewSpec } from "../core/views";
+import type { SurfaceProps } from "../services";
+import { ViewHost } from "./ViewHost";
+
+/** The saved view applied to one of the playground's variables that it fits. */
+export function ToolPreview({ tool, session, inspect }: { tool: Tool; session: Session; inspect: SurfaceProps["inspect"] }) {
+  const [names, setNames] = useState<string[]>([]);
+  const [name, setName] = useState("");
+  const [shown, setShown] = useState<{ spec: ViewSpec } | { error: string }>();
+  const def = () => session.views.list().find((d) => d.id === `tool:${tool.id}`);
+
+  useEffect(() => {
+    const d = def();
+    const values = session.variables();
+    const fits = d ? Object.keys(values).filter((k) => { try { return d.when(values[k]); } catch { return false; } }) : [];
+    setNames(fits);
+    setName((now) => (fits.includes(now) ? now : fits[0] ?? ""));
+  }, [tool]);
+
+  useEffect(() => {
+    const d = def();
+    let live = true;
+    setShown(undefined);
+    if (!d || !name) return;
+    Promise.resolve().then(() => d.build(session.variables()[name]))
+      .then((spec) => { if (live) setShown({ spec }); }, (e: unknown) => { if (live) setShown({ error: e instanceof Error ? e.message : String(e) }); });
+    return () => { live = false; };
+  }, [tool, name]);
+
+  if (!tool.enabled) return <p class="sf-muted">Turn the view on to preview it.</p>;
+  if (!names.length) return <p class="sf-muted">No variable in Play fits this view. Run a script that creates one, then come back.</p>;
+  return (
+    <section class="sf-preview" aria-label="Preview">
+      <Select label="Preview with" value={name} options={names.map((n) => ({ value: n, label: n }))} onChange={setName} hint="Shows the saved view." />
+      {shown && ("error" in shown ? <p role="alert" class="sf-error">This view failed: {shown.error}.</p> : <ViewHost spec={shown.spec} onInspect={inspect} />)}
+    </section>
+  );
+}

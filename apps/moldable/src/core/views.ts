@@ -1,0 +1,171 @@
+// Views are data. A view builds a `ViewSpec` from a live value; the UI renders specs and never needs to know whether a view came
+// from the app or from a script a person wrote. Items inside specs keep their live `value` so activating one inspects it.
+
+export interface Row { label: string; detail?: string; value: unknown }
+/** `detail` is the muted second column (a value preview) so renderers never parse `label`. */
+export interface TreeNode { label: string; detail?: string; value: unknown; children?: () => TreeNode[] }
+export interface GraphNode { id: string; label: string; value: unknown }
+export interface GraphEdge { from: string; to: string; kind?: string }
+
+export type ViewSpec =
+  | { kind: "text"; text: string }
+  | { kind: "code"; source: string; language?: string; line?: number }
+  | { kind: "list"; rows: Row[] }
+  | { kind: "table"; columns: string[]; rows: { cells: string[]; value: unknown }[] }
+  | { kind: "tree"; roots: TreeNode[] }
+  | { kind: "graph"; nodes: GraphNode[]; edges: GraphEdge[] }
+  | { kind: "bars"; items: { label: string; n: number; value: unknown }[]; unit?: string }
+  | { kind: "treemap"; items: { label: string; size: number; value: unknown; path?: string }[] };
+
+export interface ViewDef {
+  id: string;
+  title: string;
+  /** Higher first. Tools use any number; built-ins sit below 0 so a person's views always come first. */
+  priority: number;
+  origin: "builtin" | "tool";
+  when(v: unknown): boolean;
+  build(v: unknown): ViewSpec | Promise<ViewSpec>;
+}
+
+// --- describing values ---------------------------------------------------------------------------------------------------
+export const typeName = (v: unknown): string =>
+  v === null ? "null" : v === undefined ? "undefined" : typeof v === "object" ? Object.prototype.toString.call(v).slice(8, -1) : typeof v;
+
+const isPlain = (v: unknown): v is Record<string, unknown> => typeName(v) === "Object";
+const isContainer = (v: unknown): boolean => ["Object", "Array", "Map", "Set"].includes(typeName(v));
+
+/** One-line description of any value. Never throws. */
+export function preview(v: unknown, max = 60): string {
+  const t = typeName(v);
+  let s: string;
+  try {
+    if (t === "string") s = JSON.stringify(v);
+    else if (t === "function") s = `ƒ ${(v as Function).name || "(anonymous)"}`;
+    else if (t === "Array") s = `Array(${(v as unknown[]).length})`;
+    else if (t === "Map" || t === "Set") s = `${t}(${(v as Map<unknown, unknown>).size})`;
+    else if (t === "Date") s = Number.isNaN((v as Date).getTime()) ? "Invalid Date" : (v as Date).toISOString();
+    else if (t === "Error" || v instanceof Error) s = `${(v as Error).name}: ${(v as Error).message}`;
+    else if (t === "Object") { const k = Object.keys(v as object); s = `{ ${k.slice(0, 4).join(", ")}${k.length > 4 ? ", …" : ""} }`; }
+    else s = String(v);
+  } catch { s = `[${t}]`; }
+  return s.length > max ? `${s.slice(0, max - 1)}…` : s;
+}
+
+/** The parts of a value the Raw view and tables walk: own entries of objects, arrays, maps and sets. */
+export function entriesOf(v: unknown, limit = Infinity): [string, unknown][] {
+  const t = typeName(v);
+  if (t === "Array") return (v as unknown[]).slice(0, limit).map((x, i) => [String(i), x]);
+  if (t === "Set") return [...(v as Set<unknown>)].slice(0, limit).map((x, i) => [String(i), x]);
+  if (t === "Map") return [...(v as Map<unknown, unknown>)].slice(0, limit).map(([k, x]) => [preview(k, 30), x]);
+  if (t === "Object") return Object.entries(v as object).slice(0, limit);
+  return [];
+}
+
+const sizeOf = (v: unknown): number | undefined =>
+  typeof v === "string" ? v.length : Array.isArray(v) ? v.length : v instanceof Map || v instanceof Set ? v.size : isPlain(v) ? Object.keys(v).length : undefined;
+
+// --- builders (also the functions scripts call) --------------------------------------------------------------------------
+type Fn<T> = (x: any) => T;
+const str = (x: unknown): string => (typeof x === "string" ? x : preview(x, 200));
+
+export const text = (s: unknown): ViewSpec => ({ kind: "text", text: String(s) });
+export const code = (source: unknown, language?: string, line?: number): ViewSpec => ({ kind: "code", source: String(source), language, line });
+export const list = (items: Iterable<unknown>, label?: Fn<unknown>, detail?: Fn<unknown>): ViewSpec => ({
+  kind: "list",
+  rows: [...items].map((v) => ({ label: str(label ? label(v) : v), detail: detail ? str(detail(v)) : undefined, value: v })),
+});
+
+/** `columns`: names of properties, or an object `{ Title: row => cell }`. */
+export function table(rows: Iterable<unknown>, columns?: string[] | Record<string, Fn<unknown>>): ViewSpec {
+  const all = [...rows];
+  const cols: [string, Fn<unknown>][] = Array.isArray(columns)
+    ? columns.map((c) => [c, (r: any) => r?.[c]])
+    : columns ? Object.entries(columns)
+    : [...new Set(all.slice(0, 50).flatMap((r) => (isPlain(r) ? Object.keys(r) : [])))].slice(0, 8).map((c) => [c, (r: any) => r?.[c]]);
+  return { kind: "table", columns: cols.map(([c]) => c), rows: all.map((r) => ({ cells: cols.map(([, f]) => str(f(r))), value: r })) };
+}
+
+export function tree(roots: Iterable<unknown>, children: Fn<Iterable<unknown> | undefined>, label?: Fn<unknown>): ViewSpec {
+  const node = (v: unknown): TreeNode => {
+    const kids = children(v);
+    return { label: str(label ? label(v) : v), value: v, children: kids && [...kids].length ? () => [...children(v)!].map(node) : undefined };
+  };
+  return { kind: "tree", roots: [...roots].map(node) };
+}
+
+/** `links` is a function giving the nodes a node points to (identity decides which node that is), or a list of `[from, to]` pairs. */
+export function graph(nodes: Iterable<unknown>, links: Fn<Iterable<unknown> | undefined> | [unknown, unknown][], label?: Fn<unknown>): ViewSpec {
+  const all = [...nodes];
+  const ids = new Map<unknown, string>(all.map((n, i) => [n, `n${i}`]));
+  const edges: GraphEdge[] = [];
+  const add = (a: unknown, b: unknown) => { const from = ids.get(a); const to = ids.get(b); if (from && to) edges.push({ from, to }); };
+  if (typeof links === "function") for (const n of all) for (const t of links(n) ?? []) add(n, t);
+  else for (const [a, b] of links) add(a, b);
+  return { kind: "graph", nodes: all.map((n) => ({ id: ids.get(n)!, label: str(label ? label(n) : n), value: n })), edges };
+}
+
+export const bars = (items: Iterable<unknown>, value: Fn<number>, label?: Fn<unknown>, unit?: string): ViewSpec =>
+  ({ kind: "bars", unit, items: [...items].map((v) => ({ label: str(label ? label(v) : v), n: Number(value(v)) || 0, value: v })) });
+
+export const treemap = (items: Iterable<unknown>, size: Fn<number>, label?: Fn<unknown>): ViewSpec =>
+  ({ kind: "treemap", items: [...items].map((v) => ({ label: str(label ? label(v) : v), size: Math.max(0, Number(size(v)) || 0), value: v })) });
+
+/** A script may return a spec, a string or a list; anything else is shown as its preview. */
+export function asSpec(x: unknown): ViewSpec {
+  if (x !== null && typeof x === "object" && typeof (x as { kind?: unknown }).kind === "string") return x as ViewSpec;
+  if (typeof x === "string") return text(x);
+  return Array.isArray(x) ? list(x) : text(preview(x, 500));
+}
+
+// --- built-in views ------------------------------------------------------------------------------------------------------
+const builtin = (id: string, title: string, priority: number, when: ViewDef["when"], build: ViewDef["build"]): ViewDef =>
+  ({ id: `builtin:${id}`, title, priority, origin: "builtin", when, build });
+
+const node = (key: string, v: unknown): TreeNode => {
+  const kids = isContainer(v) && sizeOf(v) ? () => entriesOf(v).map(([k, x]) => node(k, x)) : undefined;
+  return { label: key, detail: preview(v), value: v, children: kids };
+};
+
+export const RAW_ID = "builtin:raw";
+
+function builtinViews(viewsFor: (v: unknown) => ViewDef[]): ViewDef[] {
+  const arrayOfObjects = (v: unknown) => Array.isArray(v) && v.length > 0 && v.slice(0, 50).every(isPlain);
+  const numericObject = (v: unknown) => isPlain(v) && Object.keys(v).length > 0 && Object.values(v).every((x) => typeof x === "number");
+  return [
+    builtin("table", "Table", -10, arrayOfObjects, (v) => table(v as unknown[])),
+    builtin("items", "Items", -11, (v) => (Array.isArray(v) || v instanceof Set || v instanceof Map) && sizeOf(v) !== 0, (v) => list(entriesOf(v).map(([, x]) => x))),
+    builtin("chart", "Chart", -12, numericObject, (v) => bars(Object.entries(v as object), (e) => e[1], (e) => e[0])),
+    builtin("text", "Text", -13, (v) => typeof v === "string" && v.includes("\n"), (v) => text(v)),
+    builtin("stack", "Stack", -14, (v) => v instanceof Error && !!v.stack, (v) => code((v as Error).stack!)),
+    builtin("raw", "Raw", -100, () => true, (v) => (isContainer(v)
+      ? { kind: "tree", roots: entriesOf(v).map(([k, x]) => node(k, x)) }
+      : text(preview(v, 2000)))),
+    builtin("meta", "Meta", -101, () => true, (v) => {
+      const n = sizeOf(v);
+      const facts: [string, string][] = [["Type", typeName(v)], ...(n === undefined ? [] : [["Size", String(n)] as [string, string]]),
+        ["Views", viewsFor(v).map((d) => d.title).join(", ")]];
+      return { kind: "table", columns: ["Fact", "Value"], rows: facts.map(([a, b]) => ({ cells: [a, b], value: b })) };
+    }),
+  ];
+}
+
+/** Every view known to the app. Order of `viewsFor` is the tab order: priority (high first), then title. */
+export class Views {
+  private defs = new Map<string, ViewDef>();
+
+  constructor() { for (const d of builtinViews((v) => this.viewsFor(v))) this.defs.set(d.id, d); }
+
+  add(def: ViewDef): void { this.defs.set(def.id, def); }
+  remove(id: string): void { this.defs.delete(id); }
+  removeWhere(pred: (d: ViewDef) => boolean): void { for (const d of [...this.defs.values()]) if (pred(d)) this.defs.delete(d.id); }
+  list(): ViewDef[] { return [...this.defs.values()]; }
+
+  /** A view whose `when` throws is skipped rather than breaking the inspector. */
+  viewsFor(v: unknown): ViewDef[] {
+    const out: ViewDef[] = [];
+    for (const d of this.defs.values()) {
+      try { if (d.when(v)) out.push(d); } catch { /* a broken `when` just does not match */ }
+    }
+    return out.sort((a, b) => b.priority - a.priority || a.title.localeCompare(b.title));
+  }
+}

@@ -1,0 +1,66 @@
+# Moldable
+
+A lightweight take on [Glamorous Toolkit](https://gtoolkit.com) for Mini: make a system explainable by building small
+contextual tools. Everything is an **object**; every object has **views** (tabs); when no view answers your question, **write a
+small one** in a script. It is saved as a tool and appears wherever it fits.
+
+Design and accessibility spec: [DESIGN.md](DESIGN.md). Agent skill: `static/skills/moldable/SKILL.md`.
+
+## Parity with Glamorous Toolkit
+
+| Glamorous Toolkit | Moldable | Status |
+| --- | --- | --- |
+| Inspector with custom views (`gtView`), Miller columns | Inspector dock, panes, pin, `defineView({title, when, build, priority})`, views are data (`text code list table tree graph bars treemap`) | Done |
+| Playground (bindings, do-it / print-it / inspect-it) | Play: persistent variables, Run / Print / Run and inspect, step budget, Stop | Done |
+| Lepiter notebooks (pages, snippets, links, backlinks) | Notebook: text, script and example snippets, `[[links]]`, backlinks, search, markdown import/export | Done (one database, no embedded Wardley maps or slides) |
+| Examples (tests that build objects and document them) | `example(name, fn, {after})`, results reused by dependants, Run all, runnable from notebook pages and by the Agent | Done |
+| Spotter (search everything) | Mod+K: pages, examples, views, files, symbols, actions; fuzzy, grouped | Done |
+| Moldable debugger | Error frames with locals and the marked source line, every local inspectable | Partial: no stepping or edit-and-resume |
+| Coder / code browser | Files, outline, import graph, size map, git history, symbol search (JS/TS, Rust, Python, Go, Markdown) | Partial: regex outlines, read-only, no refactorings |
+| Phlow / Mondrian visualisations | Layered graph, treemap, bars, each with an accessible table twin | Partial: no force, radial or custom shapes |
+| AI harness ("objects, not text") | Six Agent actions: `moldable.eval.v1` returns the object's views; pages read/write/search; examples run | Done |
+| Other-language importers | Mini's own host data sources (`fs`, `git`, `actions()`) instead of importers | Different by design |
+| Live Smalltalk image, Bloc/Brick UI, Pharo refactoring engine | Not applicable: Mini apps are sandboxed web apps | Not applicable |
+
+## Decisions worth knowing
+
+- **No `eval`.** Mini forbids string evaluation (the worker prelude deletes `eval`, the CSP has no `unsafe-eval`), so scripts run
+  in **MoldScript**, a JavaScript subset (no classes, getters, labels, generators, modules) with its own interpreter in
+  `src/core/lang/`. It is generator-based: `await`, a step budget (5 M steps), cancellation and debugger frames come from the same
+  evaluator. Property access to `constructor`, `__proto__` and `prototype` is refused, `Object` is a facade, and scripts see no
+  `Function`, `Reflect`, `Symbol` or timers.
+- **Tools cannot reach anything.** Every saved view runs in an interpreter of its own with only the standard globals and the
+  view builders: no `fs`, `git` or `actions()`, and no variables of other tools. A view defined in Play is saved and loaded the
+  same way, so it behaves the same now and after a restart. `fs` and `git` exist in Play and for the Agent; `actions()` in Play only.
+- **Built-ins are frozen copies.** Scripts run in the host's JS realm, so `Array`, `JSON`, `Error`... are sealed stand-ins:
+  a script cannot change what host code sees.
+- **`git` is read only.** Only history commands run (`log show diff blame status ls-files ...`); `-c`, `--output`, `--ext-diff`
+  and friends are refused, because the host only allow-lists the command name.
+- **One engine, three places.** `src/core` has no DOM or SDK imports. The UI, the Agent worker (QuickJS) and the tests use the
+  same `Session`.
+- **Light.** No dependency beyond Preact and the Mini kit. See "Numbers".
+
+## Numbers
+
+Measured on an M-series Mac: interpreter 14 to 21 M steps/s (a 1 M-iteration loop runs in about 0.5 s; heavy data work happens in
+native array methods). UI bundle: see the build output (JS about 215 kB, 73 kB gzipped, including the shared kit).
+
+## Known limits
+
+- `await` is not allowed inside callbacks run by built-ins (`map`, `forEach`, `sort`); use a `for` loop.
+- Work done inside built-in functions is not counted or stoppable: `"x".repeat(1e9)` or a catastrophic regular expression can
+  freeze the UI tab (the Agent worker has a memory limit and timeout). Shortcut: acceptable for a person's own scripts; upgrade
+  by running the playground in a Worker if scripts from others are run routinely.
+- Frames are exact for synchronous code and best effort after an `await`.
+- A tool is the text of its `defineView` functions, so it cannot use variables of the script that made it; if it does, the
+  Tools surface shows "View turned off after an error: x is not defined" and you inline it.
+- Examples and view builders called after a run use a fresh 5 M-step budget but no Stop button.
+- Tools are loaded when the app opens; one the Agent saved while it is open shows up after a reload.
+
+## Develop
+
+```
+pnpm --filter @mini-app/moldable test
+pnpm --filter @mini-app/moldable build
+node tools/pack-apps.mjs --apps moldable
+```
