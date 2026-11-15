@@ -141,15 +141,10 @@ impl Chromium {
 
     /// The capture window is over: the frame held back during it goes to the app if the page changed meanwhile, as soon as
     /// the app's ack window has room for it.
-    fn close_shot(self: &Arc<Self>, id: &str, generation: u64) {
+    pub(super) fn close_shot(self: &Arc<Self>, id: &str, generation: u64) {
         let held = {
             let mut tabs = self.tabs.lock().unwrap();
             let Some(t) = tabs.get_mut(id).filter(|t| t.shot.as_ref().is_some_and(|s| s.generation == generation) && t.generation == generation) else { return };
-            if let Some(shot) = t.shot.as_ref() {
-                for fingerprint in &shot.seen {
-                    super::note_echo(&mut t.echoes, *fingerprint);
-                }
-            }
             match t.shot.take().and_then(Shot::finish) {
                 Some(frame) if t.seq - t.acked >= FRAME_WINDOW => {
                     t.deferred = Some(frame);

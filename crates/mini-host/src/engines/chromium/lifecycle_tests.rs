@@ -1240,6 +1240,7 @@ async fn resting_page(f: &Fixture, last: &str) -> String {
         t.visible=true; t.loading=false; t.restarting=false; t.streaming=Some((400,300));
         t.stream_started_at=Instant::now()-Duration::from_secs(10);
         t.last_frame=Some(frame_fingerprint(&json!({"data":last}))); t.rested=true;
+        t.frame_size=Some((400.0,300.0));
     });
     id
 }
@@ -1250,35 +1251,96 @@ fn frames_emitted(events: &mut tokio::sync::broadcast::Receiver<Event>) -> Vec<V
     out
 }
 
+/// Frames of the page's session, as Chrome streams them.
+fn frame(f: &Fixture, data: &str, css: (u32, u32)) {
+    f.cr.on_event("test-engine",Store::Personal,screencast_frame_event(data,css));
+}
+
+/// Keep the next resting capture (a delayed task a delivered frame schedules) out of a test that drives the frames by hand.
+fn no_capture_follows(f: &Fixture, id: &str) {
+    f.cr.update(id,|t| { if let Some(job)=t.resting.take() { job.abort(); } });
+}
+
+/// Open a capture window on a page at rest, as `resting_frame` does just before `Page.captureScreenshot`.
+fn open_window(f: &Fixture, id: &str) -> u64 {
+    let generation=f.cr.tab_of(id,"app").unwrap().generation;
+    f.cr.update(id,|t| t.shot=Some(Shot::new(generation,t.last_frame)));
+    generation
+}
+
 #[tokio::test]
 async fn a_frame_trailing_a_resting_capture_by_any_time_is_not_a_change_of_the_page() {
     // Chrome's own frames of a capture (the page again, and a resized transient) can arrive after the capture window closed
-    // when the machine is slow: they must not overdraw the PNG and start the next capture (a PNG/JPEG alternation forever).
+    // when the machine is slow: they must not overdraw the PNG and start the next capture (a PNG/JPEG alternation forever),
+    // however often the capture is repeated and whichever of them comes first.
     let f=Fixture::new().await;
     let mut events=f.host.state.events.subscribe();
     let id=resting_page(&f,"page").await;
     let seq=f.cr.tab_of(&id,"app").unwrap().seq;
-    // The page again, as the app last saw it, long after the window: nothing to send.
-    f.cr.on_event("test-engine",Store::Personal,screencast_frame_event("page",(400,300)));
-    assert!(frames_emitted(&mut events).is_empty(), "a copy of the picture the app has is not news");
-    let t=f.cr.tab_of(&id,"app").unwrap();
-    assert!(t.rested && t.seq==seq, "the page stays at rest");
-    // A picture the page's captures made (seen in a capture window before) is just as little news, however late.
-    f.cr.update(&id,|t| t.echoes.push(frame_fingerprint(&json!({"data":"transient"}))));
-    f.cr.on_event("test-engine",Store::Personal,screencast_frame_event("transient",(200,150)));
-    assert!(frames_emitted(&mut events).is_empty());
-    assert!(f.cr.tab_of(&id,"app").unwrap().rested);
+    for _ in 0..3 {
+        // The transient of a capture, the first time anything of it shows, long after the window closed...
+        frame(&f,"transient",(200,150));
+        // ...and the page again, as the app last saw it.
+        frame(&f,"page",(400,300));
+        frame(&f,"transient",(200,150));
+        assert!(frames_emitted(&mut events).is_empty(), "Chrome's own frames of a capture are not news");
+        let t=f.cr.tab_of(&id,"app").unwrap();
+        assert!(t.rested && t.seq==seq, "the page stays at rest");
+    }
     // A real change of the page is delivered, and the page is no longer at rest.
-    f.cr.on_event("test-engine",Store::Personal,screencast_frame_event("page, changed",(400,300)));
+    frame(&f,"page, changed",(400,300));
     let sent=frames_emitted(&mut events);
     assert_eq!(sent.len(),1, "{sent:?}");
     assert_eq!((sent[0]["mime"].clone(),sent[0]["seq"].clone()),(json!("image/jpeg"),json!(seq+1)));
+    assert!(!f.cr.tab_of(&id,"app").unwrap().rested);
+}
+
+#[tokio::test]
+async fn a_change_during_a_capture_is_delivered_and_so_is_the_return_to_the_old_picture() {
+    // X -> Y while the capture is open, then Y -> X later: neither is Chrome's echo, though X was seen during the capture and
+    // X is what the app had before. Nothing about earlier pictures may hide a change of the page.
+    let f=Fixture::new().await;
+    let mut events=f.host.state.events.subscribe();
+    let id=resting_page(&f,"X").await;
+    let seq=f.cr.tab_of(&id,"app").unwrap().seq;
+    let generation=open_window(&f,&id);
+    frame(&f,"transient",(200,150));
+    frame(&f,"X",(400,300));      // the page again, as Chrome echoes it
+    frame(&f,"Y",(400,300));      // the page really changed
+    assert!(frames_emitted(&mut events).is_empty(), "held until the window closes");
+    f.cr.close_shot(&id,generation);
+    no_capture_follows(&f,&id);
+    let sent=frames_emitted(&mut events);
+    assert_eq!(sent.iter().map(|s| (s["data"].clone(),s["seq"].clone())).collect::<Vec<_>>(),vec![(json!("Y"),json!(seq+1))]);
     let t=f.cr.tab_of(&id,"app").unwrap();
-    assert!(!t.rested && t.echoes.is_empty(), "what the old picture's captures made says nothing about the new one");
-    // ...and once it rests again, a frame equal to what it now shows is an echo again.
+    assert!(!t.rested && t.last_frame==Some(frame_fingerprint(&json!({"data":"Y"}))));
+    // The page rests again (its PNG of Y), then goes back to X: a change like any other, however many windows ago X was seen.
     f.cr.update(&id,|t| t.rested=true);
-    f.cr.on_event("test-engine",Store::Personal,screencast_frame_event("page, changed",(400,300)));
+    frame(&f,"Y",(400,300));      // Chrome's echo of the second capture
+    frame(&f,"transient",(200,150));
     assert!(frames_emitted(&mut events).is_empty());
+    frame(&f,"X",(400,300));
+    let sent=frames_emitted(&mut events);
+    assert_eq!(sent.iter().map(|s| (s["data"].clone(),s["seq"].clone())).collect::<Vec<_>>(),vec![(json!("X"),json!(seq+2))]);
+    no_capture_follows(&f,&id);
+    // And again, X -> Y -> X after yet another rest: the history grows no suppression.
+    f.cr.update(&id,|t| t.rested=true);
+    frame(&f,"Y",(400,300));
+    frame(&f,"X",(400,300));
+    assert_eq!(frames_emitted(&mut events).len(),2);
+}
+
+#[tokio::test]
+async fn a_change_that_comes_back_within_the_capture_window_needs_no_frame() {
+    let f=Fixture::new().await;
+    let mut events=f.host.state.events.subscribe();
+    let id=resting_page(&f,"X").await;
+    let generation=open_window(&f,&id);
+    frame(&f,"Y",(400,300));
+    frame(&f,"X",(400,300));
+    f.cr.close_shot(&id,generation);
+    assert!(frames_emitted(&mut events).is_empty(), "the app already shows X");
+    assert!(f.cr.tab_of(&id,"app").unwrap().shot.is_none());
 }
 
 #[tokio::test]
@@ -1286,23 +1348,37 @@ async fn a_frame_of_another_size_during_a_resting_capture_is_no_part_of_the_page
     let f=Fixture::new().await;
     let mut events=f.host.state.events.subscribe();
     let id=resting_page(&f,"page").await;
-    let generation=f.cr.tab_of(&id,"app").unwrap().generation;
-    f.cr.update(&id,|t| t.shot=Some(Shot::new(generation,t.last_frame)));
+    let generation=open_window(&f,&id);
     // The transient frame of the capture, at the size Chrome gave the page for it: dropped, not even held.
-    f.cr.on_event("test-engine",Store::Personal,screencast_frame_event("transient",(200,150)));
+    frame(&f,"transient",(200,150));
     let t=f.cr.tab_of(&id,"app").unwrap();
-    assert!(t.shot.as_ref().unwrap().latest.is_none() && t.echoes.contains(&frame_fingerprint(&json!({"data":"transient"}))));
+    assert!(t.shot.as_ref().unwrap().latest.is_none());
     // So a capture window that closes with only the transient does not send it as the page.
-    let held=t.shot.clone().unwrap().finish();
-    assert!(held.is_none());
+    assert!(t.shot.clone().unwrap().finish().is_none());
     // The page's own frame is held (and sent after the capture if it differs from what the app has).
-    f.cr.on_event("test-engine",Store::Personal,screencast_frame_event("page, changed",(400,300)));
+    frame(&f,"page, changed",(400,300));
     assert!(frames_emitted(&mut events).is_empty(), "held until the window closes");
     assert_eq!(f.cr.tab_of(&id,"app").unwrap().shot.unwrap().finish().unwrap()["data"],"page, changed");
     // A frame that does not say its size is taken for the page's.
     f.cr.update(&id,|t| t.shot=Some(Shot::new(generation,t.last_frame)));
     f.cr.on_event("test-engine",Store::Personal,CdpEvent{received_at:Instant::now(),method:"Page.screencastFrame".into(),session_id:Some("session".into()),params:json!({"data":"nosize","sessionId":2,"metadata":{}})});
     assert_eq!(f.cr.tab_of(&id,"app").unwrap().shot.unwrap().finish().unwrap()["data"],"nosize");
+}
+
+#[tokio::test]
+async fn the_size_of_a_transient_is_judged_against_the_pages_own_frames() {
+    // Whatever size the page's own frames say they are (the browser's idea of it need not be the emulated one), they are the
+    // page's, and only a frame of another size is Chrome's: a page at rest is never frozen by a size mismatch.
+    let f=Fixture::new().await;
+    let mut events=f.host.state.events.subscribe();
+    let id=resting_page(&f,"page").await;
+    f.cr.update(&id,|t| t.frame_size=Some((410.0,310.0)));
+    frame(&f,"page, changed",(410,310));
+    assert_eq!(frames_emitted(&mut events).len(),1);
+    no_capture_follows(&f,&id);
+    f.cr.update(&id,|t| t.rested=true);
+    frame(&f,"transient",(400,300));
+    assert!(frames_emitted(&mut events).is_empty());
 }
 
 #[tokio::test]
@@ -1322,4 +1398,24 @@ async fn a_title_the_apps_script_sets_reaches_the_app_though_the_browser_did_not
     }}).await.expect("the title reaches the app");
     assert_eq!((title.payload["id"].clone(),title.payload["title"].clone()),(json!(id),json!("Live inspector title")));
     assert_eq!(f.cr.tab_of(&id,"app").unwrap().title,"Live inspector title");
+}
+
+#[tokio::test]
+async fn title_checks_are_one_task_per_page_that_a_shorter_request_does_not_replace() {
+    let f=Fixture::new().await;
+    let (id,_)=f.create("about:blank").await;
+    let job=|f: &Fixture| f.cr.tab_of(&id,"app").unwrap().title_job.map(|(job,due)| (job.id(),due));
+    f.cr.script_may_have_retitled(&id);
+    let first=job(&f).expect("a script asks for the title for a few seconds");
+    // A load asks for less than the running task will: it covers it.
+    f.cr.later_title(&id);
+    assert_eq!(job(&f).unwrap().0,first.0);
+    // Another script asks for a few seconds from now: the one task is replaced by one, not joined by another.
+    f.cr.script_may_have_retitled(&id);
+    let second=job(&f).unwrap();
+    assert!(second.0!=first.0 && second.1>=first.1);
+    // A page that goes away ends its task.
+    let handle=f.cr.tab_of(&id,"app").unwrap().title_job.unwrap().0;
+    f.cr.tabs.lock().unwrap().remove(&id);
+    tokio::time::timeout(Duration::from_secs(2),async { while !handle.is_finished() { tokio::time::sleep(Duration::from_millis(20)).await; } }).await.expect("the task ends with the page");
 }
