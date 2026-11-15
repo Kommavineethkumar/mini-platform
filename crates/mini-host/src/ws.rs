@@ -228,7 +228,7 @@ mod pty_tests {
     #[test]
     fn engine_lifecycle_is_visible_to_apps_and_agents_but_not_unrelated_private_events() {
         for actor in [Actor::App {app_id:"browser".into()},Actor::Agent {app_id:"browser".into(),run_id:"run".into()}] {
-            let caller=Caller {actor,kind:TokenKind::App,app_id:Some("browser".into()),token_hash:String::new(),surface:None,read_only:false,relay_session:None};
+            let caller=Caller {actor,kind:TokenKind::App,app_id:Some("browser".into()),token_hash:String::new(),surface:None,read_only:false,relay_session:None,instance:None};
             for kind in ["engine.changed","engine.progress"] {assert!(visible(&caller,&Event::new(kind,serde_json::json!({}))));}
             assert!(!visible(&caller,&Event::new("webview.frame",serde_json::json!({})).for_app("other")));
         }

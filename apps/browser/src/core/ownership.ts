@@ -1,8 +1,23 @@
 // Which Browser view holds each tab's page. Two views (a pane and a window, two panes) share the tab list through
 // storage.kv, but a page can be placed only once: the view that claimed it keeps it, the other shows a "open
 // elsewhere" card until the person moves it. Pure functions over the kv value; the heartbeat lives in pages.ts.
+import type { TabMuteStatus } from "./sidebar";
 
-export interface Owner { instance: string; at: number; wvId?: string; engine?: string; adapter?: "native" | "offscreen"; loading?: boolean; audible?: boolean; transferring?: boolean }
+/**
+ * `epoch`: the tab owner record's epoch (handoffClaim.ts) this entry stands for: the take's transaction epoch while it
+ * moves, the committed epoch once it holds. A take never overwrites another view's entry with a higher epoch (that
+ * view's take or commit is newer), and the holder the record names repairs an entry that disagrees with it.
+ */
+export interface Owner { instance: string; at: number; wvId?: string; engine?: string; adapter?: "native" | "offscreen"; loading?: boolean; audible?: boolean;
+  /** The holder's unsettled mute request for the page (only the holder knows it): other views show it, not their own guess. */
+  mute?: TabMuteStatus;
+  transferring?: boolean; epoch?: number }
+
+/** May a write backed by record epoch `gen` replace `tabId`'s entry for `instance`? (Its own, unstamped, or older.) */
+export const supersedes = (o: Owners, tabId: string, instance: string, gen: number | undefined): boolean => {
+  const e = o[tabId];
+  return !e || e.instance === instance || e.epoch === undefined || (gen !== undefined && gen > e.epoch);
+};
 export type Owners = Record<string, Owner>;
 /** A holder that has not refreshed for this long is presumed gone (closed, crashed). */
 export const OWNER_TTL = 8000;

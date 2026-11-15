@@ -4,7 +4,7 @@
 //   * an app view opened in the main window (the sidebar's Browser section, the app launcher): the frame layer
 // An app that loads fast says `hello` before the shell's next paint. The frame must already be registered by then, and a
 // hello that still comes first must be answered.
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { InstalledApp } from "@mini/types";
@@ -62,7 +62,7 @@ const mount = (vnode: import("preact").VNode<any>) => { root = document.createEl
 
 /** What the shell sent to a frame, read off its window's postMessage. */
 const spyOn = (win: Window) => (win as unknown as { posted: Record<string, unknown>[] }).posted;
-const hello = (win: Window, id?: string) => window.dispatchEvent(new MessageEvent("message", { data: { mini: 1, type: "hello", ...(id ? { id } : {}) }, source: win as unknown as MessageEventSource, origin: "null" }));
+const hello = (win: Window, id?: string, doc?: string) => window.dispatchEvent(new MessageEvent("message", { data: { mini: 1, type: "hello", ...(id ? { id } : {}), ...(doc ? { doc } : {}) }, source: win as unknown as MessageEventSource, origin: "null" }));
 const settle = async () => { for (let i = 0; i < 6; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
 
 describe("a pop-out window's app frame", () => {
@@ -87,13 +87,253 @@ describe("a pop-out window's app frame", () => {
     expect(m.bridge.frameById("pop_win_2")!.ready).toBe(true);
   });
 
+  describe("warm handoffs (state/popHandoff.ts)", () => {
+    const setURL = (url: string) => (window as unknown as { happyDOM: { setURL(u: string): void } }).happyDOM.setURL(url);
+    const answer = (win: Window, re: unknown, body: Record<string, unknown> = { output: { received: true } }) =>
+      window.dispatchEvent(new MessageEvent("message", { data: { mini: 1, type: "commandResult", re, ...body }, source: win as unknown as MessageEventSource, origin: "null" }));
+    const saved = () => JSON.parse(sessionStorage.getItem("mini.pop.handoff.pop_win_2") ?? "null");
+    const open = (cold?: unknown, extra = "") => {
+      setURL(`${HOST}/?pop=dev.test.app/main${cold === undefined ? "" : `&params=${encodeURIComponent(JSON.stringify(cold))}`}${extra}`);
+      m.store.resetPopHandoffForTests();
+    };
+    const frame = () => {
+      const el = mount(h(m.PopWindow, { appId: "dev.test.app", viewId: "main" }));
+      const win = el.querySelector("iframe")!.contentWindow!;
+      const posted = spyOn(win);
+      return {
+        win, posted,
+        inits: () => posted.filter((p) => p.type === "init").map((p) => p.view as { params?: unknown; resume?: boolean }),
+        commands: () => posted.filter((p) => p.name === "view.params"),
+      };
+    };
+    /** A current SDK's hello: a document token, and `handoff: 1` (it completes handoffs explicitly). */
+    const hello2 = (win: Window, doc: string) => window.dispatchEvent(new MessageEvent("message", { data: { mini: 1, type: "hello", doc, handoff: 1 }, source: win as unknown as MessageEventSource, origin: "null" }));
+    const done = (win: Window, handoff: string) => window.dispatchEvent(new MessageEvent("message", { data: { mini: 1, type: "handoff.done", handoff, ok: true }, source: win as unknown as MessageEventSource, origin: "null" }));
+    const applied = { output: { received: true, applied: true } };
+    const sent = (f: ReturnType<typeof frame>) => f.commands().map((p) => (p.args as { params: unknown }).params);
+    const redelivered = (f: ReturnType<typeof frame>) => f.commands().map((p) => (p.args as { redelivered?: boolean }).redelivered === true);
+    const handoffIds = (f: ReturnType<typeof frame>) => f.commands().map((p) => (p.args as { handoffId: string }).handoffId);
+    beforeEach(() => { sessionStorage.clear(); });
+    afterEach(() => { vi.restoreAllMocks(); vi.spyOn(m.api, "appToken").mockResolvedValue({ token: "app-token", expiresAt: Date.now() + 86_400_000 } as never); vi.spyOn(m.api, "settings").mockResolvedValue({ sort: "recent" } as never); open(); sessionStorage.clear(); });
+
+    it("posts handoffs queued while loading after the cold init, in order, with ids, once per document even when its hello repeats", async () => {
+      const cold = { tabId: "cold", moveTab: true, adoptFrom: "main" };
+      open(cold);
+      const first = { url: "https://first.example" }, second = { tabId: "second" };
+      expect(m.store.receivePopParams(first)).toBe(true);
+      // No document said hello yet: a move cannot be known to be completable, so it is refused, not accepted then lost.
+      expect(m.store.receivePopParams({ tabId: "early", moveTab: true })).toBe(false);
+      expect(m.store.receivePopParams(second)).toBe(true);
+      expect(m.store.receivePopParams(second)).toBe(true); // a second hand-off is a new hand-off
+      const f = frame();
+      hello2(f.win, "doc1"); hello2(f.win, "doc1"); // the SDK repeats its hello (same document token)
+      await settle();
+      expect(f.inits()).toHaveLength(2);
+      expect(f.inits()[1]).toEqual(f.inits()[0]);
+      const coldId = (f.inits()[0] as { handoff?: string }).handoff;
+      expect(f.inits()[0]).toMatchObject({ params: cold, resume: false, handoff: expect.stringMatching(/^h/) });
+      expect(f.commands().map((p) => p.args)).toEqual([first, second, second].map((params) => ({ ...params, params, handoffId: expect.stringMatching(/^h/) })));
+      expect(new Set([coldId, ...handoffIds(f)]).size).toBe(4);
+      expect(f.posted.findIndex((p) => p.type === "init")).toBeLessThan(f.posted.findIndex((p) => p.name === "view.params"));
+      done(f.win, coldId!);
+      for (const c of f.commands()) answer(f.win, c.id, applied);
+      await settle();
+      expect(saved()).toMatchObject({ v: 3, confirmed: 4, state: { seq: 4, params: second, applied: true }, queue: [], inflight: [] });
+    });
+
+    it("does not complete a handoff the app failed (applied:false, handoff.done ok:false): the next document gets both again", async () => {
+      open({ tabId: "cold", moveTab: true });
+      const f = frame();
+      hello2(f.win, "doc1");
+      await settle();
+      const coldId = (f.inits()[0] as { handoff: string }).handoff;
+      window.dispatchEvent(new MessageEvent("message", { data: { mini: 1, type: "handoff.done", handoff: coldId, ok: false }, source: f.win as unknown as MessageEventSource, origin: "null" }));
+      const move = { tabId: "A", moveTab: true };
+      expect(m.store.receivePopParams(move)).toBe(true);
+      const [cmd] = f.commands();
+      answer(f.win, cmd.id, { output: { received: true, applied: false, error: "The page could not be opened." } });
+      await settle();
+      expect(saved()).toMatchObject({ confirmed: 0, state: { seq: 1, applied: false }, inflight: [{ seq: 2, params: move }] });
+      hello2(f.win, "doc2");
+      await settle();
+      expect(f.inits().at(-1)).toMatchObject({ params: { tabId: "cold", moveTab: true }, resume: false, handoff: coldId });
+      expect(f.commands()).toHaveLength(2);
+      expect(f.commands()[1].args).toMatchObject({ handoffId: (cmd.args as { handoffId: string }).handoffId, redelivered: true });
+    });
+
+    it("an iframe reload redelivers (flagged) what its departing document never answered, after a resume init that does not include it", async () => {
+      open({ tabId: "cold" });
+      const f = frame();
+      hello2(f.win, "doc1");
+      await settle();
+      done(f.win, (f.inits()[0] as { handoff: string }).handoff);
+      const move = { tabId: "A", moveTab: true };
+      m.store.receivePopParams(move); // the frame is ready: posted at once, to a document that is already navigating away
+      expect(f.commands()).toHaveLength(1);
+      let resolveSettings!: (value: never) => void;
+      vi.mocked(m.api.settings).mockImplementationOnce(() => new Promise((resolve) => { resolveSettings = resolve; }));
+      hello2(f.win, "doc2");
+      const later = { tabId: "B", moveTab: true };
+      m.store.receivePopParams(later);
+      expect(f.commands()).toHaveLength(1);
+      resolveSettings({} as never);
+      await settle();
+      expect(f.inits().at(-1)).toMatchObject({ params: { tabId: "cold" }, resume: true });
+      expect(f.inits().at(-1)).not.toHaveProperty("handoff");
+      expect(sent(f).slice(1)).toEqual([move, later]);
+      expect(redelivered(f)).toEqual([false, true, false]);
+      expect(handoffIds(f)[1]).toBe(handoffIds(f)[0]); // the same handoff, under the same id: the app can tell
+      answer(f.win, f.commands()[0].id, applied); // a late answer from the departed document settles nothing
+      await settle();
+      expect(saved().inflight.map((e: { seq: number }) => e.seq)).toEqual([2, 3]);
+      for (const c of f.commands().slice(1)) answer(f.win, c.id, applied);
+      await settle();
+      hello2(f.win, "doc3");
+      await settle();
+      expect(f.inits().at(-1)).toMatchObject({ params: later, resume: true });
+      expect(f.commands()).toHaveLength(3);
+    });
+
+    it("keeps an unanswered handoff in flight past its wait, and gives it to the next document instead of skipping it", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        open({ tabId: "cold" });
+        const f = frame();
+        hello2(f.win, "doc1");
+        await vi.advanceTimersByTimeAsync(10);
+        const coldId = (f.inits()[0] as { handoff: string }).handoff;
+        done(f.win, coldId);
+        m.store.receivePopParams({ tabId: "A", moveTab: true });
+        expect(f.commands()).toHaveLength(1);
+        await vi.advanceTimersByTimeAsync(11 * 60_000); // no answer: neither 15 s nor 10 min settles it
+        expect(saved().inflight.map((e: { seq: number }) => e.seq)).toEqual([2]);
+        hello2(f.win, "doc2"); // the document reloads
+        await vi.advanceTimersByTimeAsync(10);
+        expect(f.inits().at(-1)).toMatchObject({ params: { tabId: "cold" }, resume: true });
+        expect(sent(f)).toEqual([{ tabId: "A", moveTab: true }, { tabId: "A", moveTab: true }]);
+        expect(redelivered(f)).toEqual([false, true]);
+      } finally { vi.useRealTimers(); }
+    });
+
+    it("hands an uncompleted cold move to the next document under its id (the app applies it idempotently)", async () => {
+      const cold = { tabId: "cold", moveTab: true, adoptFrom: "main" };
+      open(cold);
+      const f = frame();
+      hello2(f.win, "doc1");
+      await settle();
+      hello2(f.win, "doc2"); // reloaded before its app reported the move done
+      await settle();
+      const [a, b] = f.inits() as { params: unknown; resume: boolean; handoff?: string }[];
+      expect(b).toMatchObject({ params: cold, resume: false, handoff: a.handoff });
+      done(f.win, a.handoff!);
+      hello2(f.win, "doc3");
+      await settle();
+      expect(f.inits().at(-1)).toMatchObject({ params: cold, resume: true });
+    });
+
+    it("gives an older SDK (no handoff support) at-most-once delivery, no repeated move, and refuses a warm move into it", async () => {
+      const cold = { tabId: "cold", moveTab: true, adoptFrom: "main" };
+      open(cold);
+      const f = frame();
+      hello(f.win);
+      await settle();
+      expect(f.inits()[0]).toMatchObject({ params: cold, resume: false });
+      expect(f.inits()[0]).not.toHaveProperty("handoff");
+      hello(f.win); // a tokenless hello: maybe a repeat, maybe a new document
+      await settle();
+      expect(f.inits().at(-1)).toMatchObject({ params: { tabId: "cold" }, resume: true }); // the move keys are gone
+      expect(m.store.receivePopParams({ tabId: "x", moveTab: true })).toBe(false);
+      expect(m.store.toasts.value.at(-1)?.text).toContain("out of date");
+      expect(m.store.receivePopParams({ url: "https://a.example/" })).toBe(true);
+      expect(f.commands()).toHaveLength(1);
+      hello(f.win);
+      await settle();
+      expect(f.inits().at(-1)).toMatchObject({ params: { url: "https://a.example/" }, resume: true }); // handed out, at most once
+      expect(f.commands()).toHaveLength(1); // never posted to a legacy document twice
+    });
+
+    it("resumes from the saved state after the shell reloads instead of replaying the cold open, and redelivers unanswered events", async () => {
+      const cold = { tabId: "cold", moveTab: true, adoptFrom: "main" };
+      sessionStorage.setItem("mini.pop.handoff.pop_win_2", JSON.stringify({ v: 3, last: 3, started: true, confirmed: 2, state: { seq: 2, id: "h2", params: { tabId: "warm" }, applied: true }, queue: [], inflight: [{ seq: 3, id: "h3", params: { tabId: "posted" } }] }));
+      open(cold, "&shell=2");
+      const f = frame();
+      hello2(f.win, "doc1");
+      await settle();
+      expect(f.inits()).toEqual([expect.objectContaining({ params: { tabId: "warm" }, resume: true })]);
+      expect(f.commands().map((p) => p.args)).toEqual([{ tabId: "posted", params: { tabId: "posted" }, handoffId: "h3", redelivered: true }]);
+    });
+
+    it("refuses an overflow (posted but unanswered events count) and takes a retry once one is answered", async () => {
+      open();
+      const accepted = Array.from({ length: 64 }, (_, n) => ({ url: `https://example.com/${n}` }));
+      for (const params of accepted) expect(m.store.receivePopParams(params)).toBe(true);
+      const retry = { tabId: "retry", moveTab: true };
+      expect(m.store.receivePopParams(retry)).toBe(false);
+      expect(m.store.toasts.value.at(-1)?.text).toContain("too many pending requests");
+      expect(m.store.popParamsOverride.value?.params).toEqual(accepted.at(-1));
+      const f = frame();
+      hello2(f.win, "doc1");
+      await settle();
+      expect(sent(f)).toEqual(accepted);
+      expect(m.store.receivePopParams(retry)).toBe(false); // all 64 still unanswered
+      answer(f.win, f.commands()[0].id, applied);
+      await settle();
+      expect(m.store.receivePopParams(retry)).toBe(true);
+      expect(sent(f).at(-1)).toEqual(retry);
+      expect(f.commands()).toHaveLength(65);
+    });
+
+    it("a document that had no completion consumer at hello takes moves once it announces one (handoff.mode)", async () => {
+      open({ tabId: "cold" });
+      const f = frame();
+      const msg = (data: Record<string, unknown>) => window.dispatchEvent(new MessageEvent("message", { data: { mini: 1, ...data }, source: f.win as unknown as MessageEventSource, origin: "null" }));
+      msg({ type: "hello", doc: "doc1" }); // a current SDK whose app has not subscribed `mini.onViewParams` yet
+      await settle();
+      expect(f.inits()[0]).not.toHaveProperty("handoff");
+      const move = { tabId: "moved", moveTab: true };
+      expect(m.store.receivePopParams(move)).toBe(false); // receipt-only: a move could not be completed
+      msg({ type: "handoff.mode", complete: true });
+      await settle();
+      expect(m.store.receivePopParams(move)).toBe(true);
+      await settle();
+      expect(sent(f)).toEqual([move]);
+      answer(f.win, f.commands()[0].id); // a bare receipt: not a completion of the move
+      await settle();
+      expect(m.store.popParamsOverride.value?.params).toEqual(move);
+      msg({ type: "hello", doc: "doc2", handoff: 1 }); // the next document still gets it
+      await settle();
+      expect(sent(f).at(-1)).toEqual(move);
+      expect(redelivered(f).at(-1)).toBe(true);
+    });
+
+    it("refuses a handoff it cannot save, and posts nothing for it", async () => {
+      open({ tabId: "cold" });
+      const f = frame();
+      hello2(f.win, "doc1");
+      await settle();
+      const setItem = vi.spyOn(sessionStorage, "setItem").mockImplementation(() => { throw new DOMException("full", "QuotaExceededError"); });
+      expect(m.store.receivePopParams({ tabId: "unsaved" })).toBe(false);
+      expect(m.store.toasts.value.at(-1)?.text).toContain("cannot save the request");
+      expect(f.commands()).toHaveLength(0);
+      setItem.mockRestore();
+    });
+  });
+
   it("answers a hello the SDK repeats (it asks again while it hears nothing)", async () => {
     const el = mount(h(m.PopWindow, { appId: "dev.test.app", viewId: "main" }));
     const win = el.querySelector("iframe")!.contentWindow!;
     const posted = spyOn(win);
-    hello(win); hello(win); hello(win);
+    hello(win, undefined, "same-doc"); hello(win, undefined, "same-doc"); hello(win, undefined, "same-doc");
     await settle();
-    expect(posted.filter((p) => p.type === "init").length).toBe(3);
+    const inits = posted.filter((p) => p.type === "init");
+    expect(inits.length).toBe(3);
+    expect(new Set(inits.map((p) => JSON.stringify(p.view))).size).toBe(1);
+    expect(m.bridge.frameById("pop_win_2")!.ready).toBe(true);
+    // Without a document token (an older SDK) each hello may be a new document: a pop-out answers the latest one.
+    posted.length = 0;
+    hello(win); hello(win);
+    await settle();
+    expect(posted.filter((p) => p.type === "init").length).toBe(1);
     expect(m.bridge.frameById("pop_win_2")!.ready).toBe(true);
   });
 });

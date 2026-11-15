@@ -9,7 +9,15 @@ import { parseTabDrag } from "./tabDrop";
 import { parseMicMessage, type MicMessage } from "./mic";
 
 export type AppMessage =
-  | { type: "hello"; id?: string }
+  /**
+   * `doc`: the SDK's token for its document, the same in every repeat of its `hello`. `handoff: 1`: the SDK completes
+   * pop-out handoffs explicitly (state/popHandoff.ts). Both absent from older SDKs.
+   */
+  | { type: "hello"; id?: string; doc?: string; handoff?: 1 }
+  /** The document finished applying its init's pop-out handoff `handoff` (`init.view.handoff`). */
+  | { type: "handoff.done"; handoff: string; ok: boolean }
+  /** The document's handoff completion consumer came (`complete: true`) or went after its `hello`. */
+  | { type: "handoff.mode"; complete: boolean }
   | ({ type: "ui/engineAction"; id: string } & EngineActionRequest)
   | ({ type: "ui/tabDrag"; end?: { x: number; y: number; unhandled: boolean } } & TabDragState)
   | { type: "setTitle"; title: string; subtitle?: string }
@@ -110,7 +118,15 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       return d.active === true && tab ? { type: "ui/tabDrag", active: true, tab } : null;
     }
     case "hello":
-      return { type: "hello", id };
+      return {
+        type: "hello", id,
+        ...(typeof d.doc === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(d.doc) ? { doc: d.doc } : {}),
+        ...(d.handoff === 1 ? { handoff: 1 as const } : {}),
+      };
+    case "handoff.done":
+      return typeof d.handoff === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(d.handoff) ? { type: "handoff.done", handoff: d.handoff, ok: d.ok !== false } : null;
+    case "handoff.mode":
+      return typeof d.complete === "boolean" ? { type: "handoff.mode", complete: d.complete } : null;
     case "focus":
       return { type: "focus" };
     case "requestRect":

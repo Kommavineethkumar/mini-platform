@@ -14,7 +14,7 @@
 use crate::app::UserEvent;
 use crate::automation::{self, CaptureArea, CookiePolicy, ImageFormat, RawEvent};
 use crate::autoshared::Shared;
-use crate::cap::NativeCmd;
+use crate::cap::{NativeCmd, OwnerTicket};
 use crate::edge::{Debounce, Edge};
 use crate::events::{Emitter, EventSink};
 use crate::ipc::WindowRequest;
@@ -27,7 +27,7 @@ use crate::registry::Registry;
 use crate::scripts;
 use mini_contract::{ErrorCode, MiniError, MiniResult};
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
 use std::sync::{Arc, Mutex};
@@ -59,7 +59,15 @@ pub enum NativeNote {
     ShellLoading { win: String },
     /// The person pressed the mouse in page `page` (a native view: the shell gets no event for it).
     PagePress { page: String },
-    PageLoaded { page: String },
+    /// Pop-out `win`'s shell answered warm handoff `seq` (`__MINI_SHELL__.popParams` returned `accepted`). `answer_opener`:
+    /// the opener's `window.open` request `nonce` still waits for this answer; false for a *late* answer (the opener was
+    /// already told `unconfirmed`), which still counts for what the window holds (`Pop::params`).
+    PopHandoffAnswered { win: String, nonce: String, params: Value, accepted: bool, seq: u64, answer_opener: bool },
+    /// A handoff waited [`PopHandoff::WAIT`] for pop-out `win`'s shell to load: withdraw it (if still waiting) and refuse.
+    PopHandoffExpired { win: String, nonce: String },
+    /// The shell was handed a handoff but its answer did not come back within [`PopHandoff::ANSWER_DEADLINE`] (a
+    /// callback lost to a reload, a hung evaluation). Whether it was accepted is unknown: the opener is told so.
+    PopHandoffUnconfirmed { win: String, nonce: String },
 }
 
 /// Posts a [`NativeNote`] to the event loop.
@@ -144,7 +152,6 @@ type AutoPage = crate::auto_win::Page;
 type AutoPage = crate::auto_mac::Page;
 
 struct Child {
-    muted: bool,
     view: WebView,
     #[cfg(target_os = "macos")]
     container: crate::macos::ChildContainer,
@@ -161,8 +168,22 @@ struct Child {
 impl Child {
     fn apply_muted(&self, muted: bool) -> MiniResult<()> {
         #[cfg(target_os = "macos")]
-        if crate::auto_mac::set_audio_muted(&self.view, muted) { return Ok(()); }
-        self.view.evaluate_script(&scripts::media_mute_script(muted)).map_err(to_mini)
+        {
+            if crate::auto_mac::set_audio_muted(&self.view, muted) { return Ok(()); }
+            Err(automation::err::unsupported("This webview cannot mute all page audio."))
+        }
+        #[cfg(target_os = "linux")]
+        {
+            webkit2gtk::WebViewExt::set_is_muted(&self.view.webview(), muted);
+            Ok(())
+        }
+        #[cfg(windows)]
+        {
+            use windows::core::Interface;
+            let view = self.view.webview().cast::<webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_8>()
+                .map_err(|_| automation::err::unsupported("This webview cannot mute all page audio."))?;
+            unsafe { view.SetIsMuted(muted) }.map_err(|e| MiniError::internal(format!("Could not mute the page: {e}")))
+        }
     }
 
     fn set_visible(&self, visible: bool) -> MiniResult<()> {
@@ -211,12 +232,151 @@ struct Pop {
     app_id: String,
     view_id: String,
     params: Option<Value>,
+    handoff: PopHandoff,
     title: String,
     /// Geometry is remembered under this key (`<app>/<view>`).
     key: String,
     /// Last geometry while the window was normal (not maximized, full screen or minimized).
     state: WindowState,
     dirty: bool,
+}
+
+/// Warm handoffs (`view.params`) for a pop-out. The pop-out's shell decides admission
+/// (ui/shell/src/state/popHandoff.ts: its queue cap, and whether it could save the handoff), so the opener's
+/// `window.open` answer waits for the shell's: `__MINI_SHELL__.popParams` is evaluated with a callback and its return
+/// value (`true` = accepted) becomes the answer ([`NativeNote::PopHandoffAnswered`]). While the shell cannot take one yet
+/// (still loading, or reloading) native holds it, unanswered, until the shell is ready, or refuses it after [`Self::WAIT`]
+/// ([`NativeNote::PopHandoffExpired`]) so the opener hears before its own timeout. The opener closes its source view only
+/// on `ok:true`, so a refusal anywhere leaves the source owning what it had.
+#[derive(Default)]
+struct PopHandoff {
+    ready: bool,
+    pending: VecDeque<PendingHandoff>,
+    /// Handoffs handed to the shell so far, in order (each post's `seq`; the shell takes them in that order).
+    posted: u64,
+    /// The `seq` of the newest accepted handoff `Pop::params` follows: an older answer that comes later changes nothing.
+    params_seq: u64,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct PendingHandoff {
+    nonce: String,
+    params: Value,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Admit {
+    /// The shell is ready: evaluate it now and answer from its return value.
+    Now,
+    /// Held until the shell is ready (or [`PopHandoff::WAIT`] passes).
+    Held,
+}
+
+impl PopHandoff {
+    /// Same cap as the shell's queue (`MAX_POP_HANDOFFS`): more than the shell could ever take is refused here.
+    const MAX_PENDING: usize = 64;
+    /// How long a handoff waits for a loading shell. With [`Self::ANSWER_DEADLINE`] below the opener's `ANSWER_MS`
+    /// (8 s, ui/shell/src/state/popWindows.ts), so the opener hears native's outcome rather than its own timeout.
+    const WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+    /// How long native waits for the shell's answer once the handoff was handed to it. Past this the outcome is
+    /// *unconfirmed* (answered as such, never as accepted or refused); a later answer is dropped.
+    const ANSWER_DEADLINE: std::time::Duration = std::time::Duration::from_millis(1500);
+
+    fn deliver(&mut self, nonce: &str, params: &Value) -> Result<Admit, String> {
+        if self.ready { return Ok(Admit::Now); }
+        if self.pending.len() >= Self::MAX_PENDING {
+            return Err("The window is still loading and its handoff queue is full. Try again.".into());
+        }
+        self.pending.push_back(PendingHandoff { nonce: nonce.to_string(), params: params.clone() });
+        Ok(Admit::Held)
+    }
+
+    /// The shell (re)loads. Nothing is re-queued: what it accepted is in its own saved state, and replaying it would hand
+    /// the view the same params twice (a tab moved elsewhere since would be taken back). Held handoffs keep waiting.
+    fn loading(&mut self) {
+        self.ready = false;
+    }
+
+    /// The shell is ready: the held handoffs to evaluate now, in order.
+    fn ready(&mut self) -> VecDeque<PendingHandoff> {
+        self.ready = true;
+        std::mem::take(&mut self.pending)
+    }
+
+    /// Take back a handoff that is still held (its wait ran out). `None` once it was handed to the shell.
+    fn withdraw(&mut self, nonce: &str) -> Option<PendingHandoff> {
+        let i = self.pending.iter().position(|h| h.nonce == nonce)?;
+        self.pending.remove(i)
+    }
+
+    /// The `seq` of the next handoff handed to the shell.
+    fn next_post(&mut self) -> u64 {
+        self.posted += 1;
+        self.posted
+    }
+
+    /// The shell accepted handoff `seq` (on time or late): should `Pop::params` follow it? Only when it is newer than
+    /// the one it follows now, so answers that arrive out of order never move it back to older params.
+    fn accepted(&mut self, seq: u64) -> bool {
+        if seq <= self.params_seq { return false; }
+        self.params_seq = seq;
+        true
+    }
+}
+
+/// The shell's `popParams` return value, as the evaluation callback reports it. Anything but `true` (no hook yet, an
+/// exception, a refusal) is a refusal: native never claims a handoff the shell did not accept.
+fn shell_accepted(raw: &str) -> bool {
+    raw.trim() == "true"
+}
+
+/// One outcome per handoff: the first of the shell's answer, a failed evaluation, or the deadline takes it; the others
+/// find it gone. So the opener never hears two answers, and never "refused" after "accepted" (or the reverse).
+type AnswerSlot<T> = Arc<Mutex<Option<T>>>;
+fn take_answer<T>(slot: &AnswerSlot<T>) -> Option<T> {
+    slot.lock().unwrap_or_else(|e| e.into_inner()).take()
+}
+
+/// Hand `params` (the window's handoff `seq`) to pop-out `win`'s shell and answer the opener's request `nonce` from
+/// what the shell returns, or as unconfirmed when nothing comes back within [`PopHandoff::ANSWER_DEADLINE`]. The
+/// shell's answer is always reported, even after the deadline: the opener hears only one outcome (the slot), but an
+/// acceptance that comes late still means the window holds these params.
+fn post_handoff(view: &WebView, notify: &Notify, win: &str, nonce: String, params: Value, seq: u64) {
+    let script = scripts::pop_params_script(&params);
+    // The opener's one answer: taken by the first of the shell's answer, a failed evaluation, or the deadline.
+    let slot: AnswerSlot<()> = Arc::new(Mutex::new(Some(())));
+    let answer = slot.clone();
+    let (late_notify, late_win, late_nonce, late_params) = (notify.clone(), win.to_string(), nonce.clone(), params.clone());
+    let r = view.evaluate_script_with_callback(&script, move |raw| {
+        let answer_opener = take_answer(&answer).is_some();
+        late_notify(NativeNote::PopHandoffAnswered {
+            win: late_win.clone(), nonce: late_nonce.clone(), params: late_params.clone(), accepted: shell_accepted(&raw), seq, answer_opener,
+        });
+    });
+    if let Err(e) = r {
+        tracing::debug!("pop-out handoff script failed: {e}");
+        // The script did not run: the shell was not handed anything, so this is a refusal, not an unknown.
+        if take_answer(&slot).is_some() {
+            notify(NativeNote::PopHandoffAnswered { win: win.to_string(), nonce, params, accepted: false, seq, answer_opener: true });
+        }
+        return;
+    }
+    let (notify, win) = (notify.clone(), win.to_string());
+    std::thread::spawn(move || {
+        std::thread::sleep(PopHandoff::ANSWER_DEADLINE);
+        if take_answer(&slot).is_some() {
+            notify(NativeNote::PopHandoffUnconfirmed { win, nonce });
+        }
+    });
+}
+
+/// Refuse a held handoff that is still waiting after [`PopHandoff::WAIT`].
+fn expire_handoff_later(notify: &Notify, win: &str, nonce: &str) {
+    let (notify, win, nonce) = (notify.clone(), win.to_string(), nonce.to_string());
+    std::thread::spawn(move || {
+        std::thread::sleep(PopHandoff::WAIT);
+        notify(NativeNote::PopHandoffExpired { win, nonce });
+    });
 }
 
 /// One window: its shell webview, the overlay (Linux) holding that and the pages, and the per-window
@@ -242,6 +402,8 @@ pub struct Opened {
     pub window_id: String,
     /// The view already had a window (same app, view and params): it was brought to the front.
     pub reused: bool,
+    /// The answer to the opener waits for the pop-out shell's admission of the handoff ([`PopHandoff`]): native sends it.
+    pub answer_later: bool,
 }
 
 /// A pop-out that was closed (what "move back to the main window" needs).
@@ -714,16 +876,24 @@ impl Native {
         match plan {
             PopOpenPlan::ReuseInstance(win_id) => {
                 if let Some(w) = self.windows.get_mut(&win_id) {
+                    let mut answer_later = false;
                     if let WinKind::Pop(p) = &mut w.kind {
                         if let Some(params) = &req.params {
-                            p.params = Some(params.clone());
-                            let _ = w.main.evaluate_script(&scripts::pop_params_script(params));
+                            // `p.params` (what "move back" carries) follows only what the shell accepts (`PopHandoffAnswered`).
+                            match p.handoff.deliver(&req.nonce, params)? {
+                                Admit::Now => {
+                                    let seq = p.handoff.next_post();
+                                    post_handoff(&w.main, &self.notify, &win_id, req.nonce.clone(), params.clone(), seq);
+                                }
+                                Admit::Held => expire_handoff_later(&self.notify, &win_id, &req.nonce),
+                            }
+                            answer_later = true;
                         }
                     }
                     w.window.set_minimized(false);
                     w.window.set_focus();
                     let _ = w.main.focus();
-                    return Ok(Opened { window_id: win_id, reused: true });
+                    return Ok(Opened { window_id: win_id, reused: true, answer_later });
                 }
             }
             PopOpenPlan::ReuseMatching(id) => {
@@ -731,7 +901,7 @@ impl Native {
                     w.window.set_minimized(false);
                     w.window.set_focus();
                     let _ = w.main.focus();
-                    return Ok(Opened { window_id: id, reused: true });
+                    return Ok(Opened { window_id: id, reused: true, answer_later: false });
                 }
             }
             PopOpenPlan::NotFound => return Err("pop_not_found".to_string()),
@@ -799,10 +969,10 @@ impl Native {
 
         self.by_tao.insert(window.id(), id.clone());
         self.registry.add_window(&id, WindowInfo { app_id: req.app_id.clone(), view_id: req.view_id.clone() });
-        let pop = Pop { app_id: req.app_id.clone(), view_id: req.view_id.clone(), params: req.params.clone(), title: req.title.clone(), key, state: geometry, dirty: false };
+        let pop = Pop { app_id: req.app_id.clone(), view_id: req.view_id.clone(), params: req.params.clone(), handoff: PopHandoff::default(), title: req.title.clone(), key, state: geometry, dirty: false };
         self.windows.insert(id.clone(), WinCtx { main, layer, window, kind: WinKind::Pop(pop), occlusion: Occlusion::new(), viewport: Viewport::default() });
         tracing::debug!(window = %id, app = %req.app_id, view = %req.view_id, "pop-out window opened");
-        Ok(Opened { window_id: id, reused: false })
+        Ok(Opened { window_id: id, reused: false, answer_later: false })
     }
 
     /// Close a pop-out: its pages first (they `closed`-event like any closed page), then its view and window.
@@ -824,6 +994,10 @@ impl Native {
         self.edge.forget(id);
         self.registry.remove_window(id);
         let WinKind::Pop(pop) = &mut ctx.kind else { return None };
+        // Handoffs still waiting for this window's shell will never be taken: the opener hears so now.
+        for held in std::mem::take(&mut pop.handoff.pending) {
+            self.answer_handoff(id, &held.nonce, Err("That window closed before it could take the request."));
+        }
         let state = capture_state(&ctx.window, pop.state);
         self.pop_states.set(&pop.key, state);
         self.pop_states.save(&self.profile);
@@ -872,13 +1046,36 @@ impl Native {
     }
 
     /// Tell every window's shell which pop-outs exist (`only`: just that window).
-    pub fn push_windows(&self, only: Option<&str>) {
+    pub fn push_windows(&mut self, only: Option<&str>) {
         let script = scripts::windows_script(&self.pop_list());
-        for (id, w) in &self.windows {
+        for (id, w) in &mut self.windows {
             if only.is_none_or(|o| o == id) {
                 let _ = w.main.evaluate_script(&script);
+                // A shell asks for the list once its hooks are installed: it is ready for the handoffs that waited.
+                if only.is_some() {
+                    if let WinKind::Pop(p) = &mut w.kind {
+                        for held in p.handoff.ready() {
+                            let seq = p.handoff.next_post();
+                            post_handoff(&w.main, &self.notify, id, held.nonce, held.params, seq);
+                        }
+                    }
+                }
             }
         }
+    }
+
+    /// Answer the opener's (`MAIN_WINDOW`) `window.open` request `nonce` for a handoff to pop-out `win`.
+    fn answer_unconfirmed(&self, win: &str, nonce: &str) {
+        let reply = json!({ "nonce": nonce, "ok": false, "unconfirmed": true, "windowId": win, "error": "That window did not confirm the request. It may still apply it: check the window before you try again." });
+        self.run_in_shell_of(MAIN_WINDOW, &scripts::window_result_script(&reply));
+    }
+
+    fn answer_handoff(&self, win: &str, nonce: &str, outcome: Result<(), &str>) {
+        let reply = match outcome {
+            Ok(()) => json!({ "nonce": nonce, "ok": true, "windowId": win, "reused": true }),
+            Err(error) => json!({ "nonce": nonce, "ok": false, "error": error }),
+        };
+        self.run_in_shell_of(MAIN_WINDOW, &scripts::window_result_script(&reply));
     }
 
     /// The pop-outs that are open: `[{id, appId, viewId, title, x, y, w, h, pages}]` (tests and tools).
@@ -1027,9 +1224,33 @@ impl Native {
                 let fx = w.occlusion.shot(gen, &id, shot, Instant::now());
                 self.apply(&win, fx);
             }
-            NativeNote::PageLoaded { page } => {
-                if let Some(c) = self.children.get(&page) {
-                    let _ = c.apply_muted(c.muted);
+            NativeNote::PopHandoffAnswered { win, nonce, params, accepted, seq, answer_opener } => {
+                if accepted {
+                    // On time or late, the window holds these params now (unless a newer handoff was accepted first).
+                    if let Some(WinCtx { kind: WinKind::Pop(p), .. }) = self.windows.get_mut(&win) {
+                        if p.handoff.accepted(seq) { p.params = Some(params); }
+                    }
+                }
+                if !answer_opener {
+                    tracing::debug!(window = %win, seq, accepted, "late pop-out handoff answer (the opener was told unconfirmed)");
+                } else if accepted {
+                    self.answer_handoff(&win, &nonce, Ok(()));
+                } else {
+                    self.answer_handoff(&win, &nonce, Err("That window could not take the request. Try again when it is ready."));
+                }
+            }
+            NativeNote::PopHandoffUnconfirmed { win, nonce } => {
+                // Unknown, not refused: the shell may hold it (saved) and deliver it. The opener keeps its source view
+                // (it closes it only on `ok:true`), so the worst case is a duplicate, never a lost view.
+                self.answer_unconfirmed(&win, &nonce);
+            }
+            NativeNote::PopHandoffExpired { win, nonce } => {
+                let withdrawn = match self.windows.get_mut(&win) {
+                    Some(WinCtx { kind: WinKind::Pop(p), .. }) => p.handoff.withdraw(&nonce).is_some(),
+                    _ => false,
+                };
+                if withdrawn {
+                    self.answer_handoff(&win, &nonce, Err("That window is still loading. Try again in a moment."));
                 }
             }
             NativeNote::PagePress { page } => {
@@ -1043,6 +1264,7 @@ impl Native {
             NativeNote::ShellLoading { win } => {
                 // A reloaded shell holds nothing: never leave pages hidden behind it.
                 let Some(w) = self.windows.get_mut(&win) else { return };
+                if let WinKind::Pop(p) = &mut w.kind { p.handoff.loading(); }
                 let fx = w.occlusion.off();
                 self.apply(&win, fx);
             }
@@ -1201,6 +1423,7 @@ impl Native {
 
     /// Run one command. Commands that wait for the page (`eval`, `find`, fill) answer from a callback.
     pub fn exec(&mut self, cmd: NativeCmd, reply: Reply) {
+        let ticket = cmd.ticket(&self.registry);
         let cmd = match cmd.check_owner(&self.registry) {
             Ok(cmd) => cmd,
             Err(error) => { let _ = reply.send(Err(error)); return; }
@@ -1259,14 +1482,14 @@ impl Native {
             NativeCmd::Agent { id, func, args } => match self.child(&id) {
                 Ok(c) => {
                     let slot = slot.clone();
-                    eval_agent(c, &automation::agent_script(&func, &args), Box::new(move |r| reply_with(&slot, r.map(Value::String))));
+                    eval_agent(c, &automation::agent_script(&func, &args), ticket, Box::new(move |r| reply_with(&slot, r.map(Value::String))));
                 }
                 Err(e) => answer(&slot, Err(e)),
             },
             NativeCmd::Frames { id } => match self.child(&id) {
                 Ok(c) => {
                     let slot = slot.clone();
-                    eval_agent(c, &automation::agent_script("frames", &[]), Box::new(move |r| reply_with(&slot, r.and_then(|raw| automation::unwrap_agent(&raw)))));
+                    eval_agent(c, &automation::agent_script("frames", &[]), ticket, Box::new(move |r| reply_with(&slot, r.and_then(|raw| automation::unwrap_agent(&raw)))));
                 }
                 Err(e) => answer(&slot, Err(e)),
             },
@@ -1274,7 +1497,7 @@ impl Native {
             NativeCmd::NativeInput { id, events } => match self.child(&id) {
                 Ok(c) => {
                     let slot = slot.clone();
-                    native_input(c, &events, Box::new(move |r| reply_with(&slot, r.map(|()| json!({ "trusted": true })))));
+                    native_input(c, &events, ticket, Box::new(move |r| reply_with(&slot, r.map(|()| json!({ "trusted": true })))));
                 }
                 Err(e) => answer(&slot, Err(e)),
             },
@@ -1434,9 +1657,9 @@ impl Native {
                 self.create(&id, &app_id, &window, &url, bounds, store, visible, third_party)?;
                 Ok(json!({ "id": id }))
             }
-            NativeCmd::Adopt { id, app_id, view_instance } => {
+            NativeCmd::Adopt { id, app_id, view_instance, fence } => {
                 let child = self.child(&id)?;
-                self.registry.adopt(&id, &app_id, &view_instance, &child.window)
+                self.registry.adopt(&id, &app_id, &view_instance, &child.window, fence)
             }
             NativeCmd::Owned { .. } => Err(MiniError::internal("ownership wrapper was not checked")),
             NativeCmd::UpdateInspectorTitle { page_id, title } => {
@@ -1462,7 +1685,6 @@ impl Native {
             NativeCmd::SetMuted { id, muted } => {
                 let c = self.children.get_mut(&id).ok_or_else(|| MiniError::not_found("That page is not open."))?;
                 c.apply_muted(muted)?;
-                c.muted = muted;
                 Ok(json!({ "ok": true, "muted": muted }))
             }
             NativeCmd::SetVisible { id, visible } => {
@@ -1611,7 +1833,7 @@ impl Native {
             .with_back_forward_navigation_gestures(true)
             .with_navigation_handler(|url| allow_child_navigation(&url))
             .with_on_page_load_handler({
-                let (em, reg, active, id, notify) = (em.clone(), reg.clone(), active.clone(), id.to_string(), self.notify.clone());
+                let (em, reg, active, id) = (em.clone(), reg.clone(), active.clone(), id.to_string());
                 move |event, url| match event {
                     PageLoadEvent::Started => {
                         active.lock().unwrap_or_else(|e| e.into_inner()).insert(store, id.clone());
@@ -1622,7 +1844,6 @@ impl Native {
                         em.emit("loading", json!({ "url": url }));
                     }
                     PageLoadEvent::Finished => {
-                        notify(NativeNote::PageLoaded { page: id.clone() });
                         reg.set_loading(&id, false);
                         if reg.set_url(&id, &url) {
                             em.emit("navigated", json!({ "url": url }));
@@ -1660,7 +1881,6 @@ impl Native {
         // every frame; they report through wry's IPC with a nonce only they know.
         let nonce = crate::ipc::new_nonce();
         let builder = builder
-            .with_initialization_script_for_main_only(scripts::media_mute_script(false), false)
             .with_initialization_script_for_main_only(automation::hooks_script(&nonce, !cfg!(windows), !crate::autostate::NETWORK_COMPLETE), false)
             .with_ipc_handler({
                 let (shared, page, notify) = (shared.clone(), id.to_string(), self.notify.clone());
@@ -1690,7 +1910,6 @@ impl Native {
         }
         set_view_devtools(&view, self.developer_mode);
         let child = Child {
-            muted: false,
             view,
             #[cfg(target_os = "macos")]
             container,
@@ -2005,13 +2224,22 @@ fn cookie_manager(view: &WebView) -> Option<webkit2gtk::CookieManager> {
 // ------------------------------------------------------------------------------------------ automation
 
 /// Run an agent expression in the page's isolated world; the callback gets the agent's JSON text.
-fn eval_agent(c: &Child, script: &str, done: Box<dyn FnOnce(MiniResult<String>)>) {
+///
+/// `ticket` was validated by [`Native::exec`] in this turn. GTK and macOS issue the script in this same turn, so only
+/// WebView2 (whose world lookup answers from a later callback) re-validates it before issuing.
+fn eval_agent(c: &Child, script: &str, ticket: OwnerTicket, done: Box<dyn FnOnce(MiniResult<String>)>) {
     #[cfg(target_os = "linux")]
-    crate::auto_gtk::eval_isolated(&c.view, script, done);
+    {
+        drop(ticket);
+        crate::auto_gtk::eval_isolated(&c.view, script, done);
+    }
     #[cfg(windows)]
-    c.auto.eval_isolated(script, done);
+    c.auto.eval_isolated(script, ticket, done);
     #[cfg(target_os = "macos")]
-    c.auto.eval_isolated(script, done);
+    {
+        drop(ticket);
+        c.auto.eval_isolated(script, done);
+    }
 }
 
 /// Connect the engine's prompt, permission, login, file chooser and network feeds for a page.
@@ -2039,13 +2267,22 @@ fn apply_policy(c: &Child, policy: CookiePolicy, done: Box<dyn FnOnce(bool)>) {
 
 /// Native input; the callback runs when the page has taken the events. `unsupported` means the caller
 /// should run the page script instead.
-fn native_input(c: &Child, events: &[RawEvent], done: Box<dyn FnOnce(MiniResult<()>)>) {
+///
+/// `ticket` as for [`eval_agent`]: WebView2 sends each event from the previous one's callback and re-validates it
+/// before every send; GTK and macOS deliver the whole batch in this turn.
+fn native_input(c: &Child, events: &[RawEvent], ticket: OwnerTicket, done: Box<dyn FnOnce(MiniResult<()>)>) {
     #[cfg(target_os = "linux")]
-    done(crate::auto_gtk::send_input(&c.view, events));
+    {
+        drop(ticket);
+        done(crate::auto_gtk::send_input(&c.view, events));
+    }
     #[cfg(windows)]
-    c.auto.native_input(events, done);
+    c.auto.native_input(events, ticket, done);
     #[cfg(target_os = "macos")]
-    c.auto.native_input(events, done);
+    {
+        drop(ticket);
+        c.auto.native_input(events, done);
+    }
 }
 
 /// Allow (or stop allowing) the engine's own Inspect Element on a view: WebKitGTK `enable-developer-extras`, WebView2
@@ -2191,6 +2428,91 @@ fn resolve_pop_open<'a>(pops: impl IntoIterator<Item = (&'a str, &'a str, &'a st
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn held(nonce: &str, params: Value) -> PendingHandoff {
+        PendingHandoff { nonce: nonce.into(), params }
+    }
+
+    #[test]
+    fn pop_handoffs_wait_for_shell_and_are_never_replayed_by_a_reload() {
+        let mut handoff = PopHandoff::default();
+        let first = json!({"tabId": "first"});
+        let second = json!({"tabId": "second"});
+        handoff.loading(); // Initial load: its cold params are in the URL.
+        assert_eq!(handoff.deliver("n1", &first), Ok(Admit::Held));
+        assert_eq!(handoff.deliver("n2", &second), Ok(Admit::Held));
+        handoff.loading(); // A repeated load neither drops nor duplicates what waits.
+        assert_eq!(handoff.ready(), VecDeque::from([held("n1", first.clone()), held("n2", second.clone())]));
+        assert_eq!(handoff.deliver("n3", &first), Ok(Admit::Now)); // Ready: evaluated at once, answered from the shell.
+        assert!(handoff.ready().is_empty());
+        handoff.loading(); // Shell reload: what it accepted is not queued again.
+        assert!(handoff.ready().is_empty());
+        handoff.loading();
+        assert_eq!(handoff.deliver("n4", &second), Ok(Admit::Held));
+        assert_eq!(handoff.ready(), VecDeque::from([held("n4", second)]));
+    }
+
+    #[test]
+    fn a_late_or_out_of_order_acceptance_moves_the_window_params_forward_only() {
+        let mut handoff = PopHandoff::default();
+        let first = handoff.next_post();
+        let second = handoff.next_post();
+        assert!(handoff.accepted(second)); // the newer answer came back first
+        assert!(!handoff.accepted(first)); // the older one, late: `Pop::params` stays on the newer params
+        assert!(!handoff.accepted(second)); // a repeat changes nothing
+        let third = handoff.next_post();
+        assert!(handoff.accepted(third)); // a late acceptance of a newer handoff still counts
+        assert_eq!((first, second, third), (1, 2, 3));
+    }
+
+    #[test]
+    fn pop_handoffs_reject_overflow_without_discarding_accepted_requests() {
+        let mut handoff = PopHandoff::default();
+        for i in 0..PopHandoff::MAX_PENDING {
+            assert_eq!(handoff.deliver(&format!("n{i}"), &json!(i)), Ok(Admit::Held));
+        }
+        assert!(handoff.deliver("over", &json!("overflow")).is_err());
+        let pending = handoff.ready();
+        assert_eq!(pending.len(), PopHandoff::MAX_PENDING);
+        assert_eq!(pending.front(), Some(&held("n0", json!(0))));
+        assert_eq!(pending.back(), Some(&held(&format!("n{}", PopHandoff::MAX_PENDING - 1), json!(PopHandoff::MAX_PENDING - 1))));
+    }
+
+    #[test]
+    fn a_held_pop_handoff_is_withdrawn_when_its_wait_runs_out_but_not_after_the_shell_took_it() {
+        let mut handoff = PopHandoff::default();
+        assert_eq!(handoff.deliver("late", &json!(1)), Ok(Admit::Held));
+        assert_eq!(handoff.deliver("kept", &json!(2)), Ok(Admit::Held));
+        assert_eq!(handoff.withdraw("late"), Some(held("late", json!(1))));
+        assert_eq!(handoff.withdraw("late"), None);
+        assert_eq!(handoff.ready(), VecDeque::from([held("kept", json!(2))]));
+        assert_eq!(handoff.withdraw("kept"), None); // handed to the shell: its answer, not the timer, decides
+        // Held for the wait, then handed over and answered within the deadline: still before the opener's own timeout.
+        assert!(PopHandoff::WAIT + PopHandoff::ANSWER_DEADLINE < std::time::Duration::from_millis(8000));
+    }
+
+    #[test]
+    fn a_pop_handoff_has_one_outcome_whether_the_answer_or_the_deadline_comes_first() {
+        // The deadline fires first (the callback was lost): unconfirmed; the late answer finds nothing to report.
+        let slot: AnswerSlot<&str> = Arc::new(Mutex::new(Some("n1")));
+        let late = slot.clone();
+        assert_eq!(take_answer(&slot), Some("n1"));
+        assert_eq!(take_answer(&late), None);
+        // The answer comes first: the deadline finds nothing.
+        let slot: AnswerSlot<&str> = Arc::new(Mutex::new(Some("n2")));
+        let deadline = slot.clone();
+        assert_eq!(take_answer(&slot), Some("n2"));
+        assert_eq!(take_answer(&deadline), None);
+    }
+
+    #[test]
+    fn only_a_shell_that_returned_true_accepted_a_pop_handoff() {
+        assert!(shell_accepted("true"));
+        assert!(shell_accepted(" true\n"));
+        for raw in ["false", "", "null", "undefined", "\"true\"", "{}"] {
+            assert!(!shell_accepted(raw), "{raw:?} must count as refused");
+        }
+    }
 
     #[test]
     fn resolve_pop_open_handles_targeted_instances_missing_fallbacks_and_new_instances() {

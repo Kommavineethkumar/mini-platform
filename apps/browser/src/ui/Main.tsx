@@ -10,7 +10,7 @@ import { KV } from "../core/types";
 import { displayUrl, hostOf, isInternal, isWebUrl, internalPage, securityOf } from "../core/url";
 import { openAction } from "../agent";
 import { MiniApiError } from "@mini/sdk";
-import { isVisible, iframeRect, mini, onSidebar, onSlot, onViewParams, sidebarGuess, standalone, viewParams } from "../mini";
+import { isVisible, iframeRect, mini, onSidebar, onSlot, sidebarGuess, standalone } from "../mini";
 import { acceptEngine, cover, control, declineEngine, engineInfoOfTab, fetchArticle, findIn, frameRef, iframeSrc, inspectTab, inspectedTabs, owners, mode, onFrameLoad, pages, navigate, retryPage, scheduleBounds, setContainer, setZoom, sleepTab, startPageEffects, takePage, useBuiltIn, visible } from "../pages";
 import { badgeFor, shortName, siteOf, usable } from "../engines/model";
 import { automationOf, engineById, engines as engineList, engineBusy } from "../engines/registry";
@@ -38,7 +38,6 @@ import { PageContextMenu, type PageMenu } from "./PageContextMenu";
 import { pendingSwitches, requestEngine, startPendingSwitches } from "../engines/switch";
 import { focusSurface } from "../engines/offscreen";
 import { inspectShortcut } from "../engines/input";
-import { handleViewParams } from "../viewHandoff";
 import { allowTabDrop, dropTab } from "../tabDrag";
 import { OffscreenPages } from "./Offscreen";
 import { downloadStatus, inProgress } from "../core/downloads";
@@ -55,6 +54,10 @@ const setReader = (id: string, r: ReaderState | null) => {
 const shellSidebar = signal<boolean | null>(null);
 
 type Menu = null | { kind: "more" | "site" | "reader" | "downloads" | "engine"; x: number; y: number };
+
+let markMounted!: () => void;
+/** Resolves once Main's page effects are running: hand-offs wait for it (main.tsx subscribes before the handshake). */
+export const mainMounted = new Promise<void>((resolve) => { markMounted = resolve; });
 
 export function Main() {
   const omni = useRef<OmniApi | null>(null);
@@ -89,7 +92,7 @@ export function Main() {
     const stops = startPageEffects();
     stops.push(startPendingSwitches());
     stops.push(onSidebar((visible) => { shellSidebar.value = visible; }));
-    stops.push(onViewParams((params) => { void handleViewParams(params).catch((e) => quietToast((e as Error).message)); }));
+    markMounted(); // hand-offs (subscribed in main.tsx, before the handshake) apply from here on
     stops.push(startSidebarPublisher());
     registerSidebarCommands();
     stops.push(effect(() => { cover.value = !!(activeTab.value && (isInternal(activeTab.value.url) || readers.value[activeTab.value.id])); }));
@@ -146,7 +149,6 @@ export function Main() {
     addEventListener("resize", onResize);
     mini.kv.get<ReaderPrefs>(KV.readerPrefs).then((p) => { if (p && p.font && p.theme && p.size) setPrefsState({ ...DEFAULT_READER, ...p }); }).catch(() => {});
     void loadClosed().catch(() => {});
-    void handleViewParams(viewParams()).catch((e) => quietToast((e as Error).message));
     if (standalone) demoFromQuery();
 
     const me = instanceId();

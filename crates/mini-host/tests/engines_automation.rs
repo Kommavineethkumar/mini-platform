@@ -868,7 +868,7 @@ async fn file_chooser_pick_runs_through_the_hosts_dialog_and_the_app_never_sees_
         let a = asked.lock().unwrap();
         assert_eq!(a.len(), 1);
         assert!(matches!(a[0].0, Actor::System));
-        assert_eq!((a[0].1["app"].clone(), a[0].1["args"]["viewInstance"].clone(), a[0].1["args"]["multiple"].clone()), (json!(BROWSER), json!("v1"), json!(true)), "{:?}", a[0].1);
+        assert_eq!((a[0].1["app"].clone(), a[0].1["args"]["viewInstance"].clone(), a[0].1["args"]["multiple"].clone()), (json!(BROWSER), json!("i1"), json!(true)), "the token's view, not the create body's: {:?}", a[0].1);
         assert_eq!(a[0].1["args"]["accept"], json!(["image/png", ".txt"]));
     }
     // Neither the reply nor any event carries a path.

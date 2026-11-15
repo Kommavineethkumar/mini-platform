@@ -66,7 +66,7 @@ beforeEach(async () => {
   await new Promise((r) => setTimeout(r, 120)); // let page creations of the last test finish (ownership wait) before resetting
   store.clear(); n = 0; evHandler = null; desktopShell = null;
   Object.values(wv).forEach((f) => (f as any).mockClear?.());
-  wv.create.mockImplementation(async () => ({ id: `wv${++n}` }));
+  wv.create.mockImplementation(async () => ({ id: `wv${++n}`, loading: false }));
   wv.eval.mockImplementation(async () => ({}));
   for (const id of new Set([...Object.keys(P.pages.value), ...Object.keys(P.iframeSrc.value)])) await P.closePage(id);
   S.tabs.value = { tabs: [], groups: [], activeId: null, rev: 0 };
@@ -281,6 +281,7 @@ describe("switching engines reopens the tabs", () => {
     await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1"));
     wv.eval.mockImplementation(async (_id: string, s: string) => (s.includes("scrollX") ? [0, 340] : {}));
     useEngines(chr.id);
+    wv.create.mockResolvedValueOnce({ id: "scroll-destination", loading: true });
     await P.reopenAll(chr.id);
     const fresh = P.pages.value.a!.wvId!;
     expect(wv.eval.mock.calls.some((c) => String(c[1]).includes("scrollTo"))).toBe(false);
@@ -393,7 +394,7 @@ describe("transactional engine switching", () => {
     expect(wv.syncCookies.mock.invocationCallOrder[0]).toBeLessThan(wv.create.mock.invocationCallOrder[0]!);
     expect(wv.close).not.toHaveBeenCalled();
     expect(P.pages.value.a!.wvId).toBe(old);
-    finish({ id: "destination", kind: "offscreen" }); await switched;
+    finish({ id: "destination", kind: "offscreen", loading: false }); await switched;
     expect(wv.close).toHaveBeenCalledWith(old);
     expect(P.pages.value.a!.wvId).toBe("destination");
   });
@@ -482,13 +483,13 @@ it("persists mute, suppresses audibility, and reapplies mute across an engine sw
   const id = P.pages.value.a.wvId!;
   evHandler!({ id, event: "audible", audible: true }); expect(P.audible.value.has("a")).toBe(true);
   await P.setTabMuted("a", true);
-  expect(wv.setMuted).toHaveBeenCalledWith(id, true); expect(P.audible.value.has("a")).toBe(false);
+  expect(wv.setMuted).toHaveBeenCalledWith(id, true, expect.any(String)); expect(P.audible.value.has("a")).toBe(false);
   await S.refreshTabs(); expect(tab("a").muted).toBe(true);
   evHandler!({ id, event: "audible", audible: true }); expect(P.audible.value.has("a")).toBe(false);
   await P.reopenTab("a", { engine: chr.id });
-  expect(wv.setMuted).toHaveBeenCalledWith(P.pages.value.a.wvId, true);
+  expect(wv.setMuted).toHaveBeenCalledWith(P.pages.value.a.wvId, true, expect.any(String));
   await P.setTabMuted("a"); expect(tab("a").muted).toBe(false);
-  expect(wv.setMuted).toHaveBeenLastCalledWith(P.pages.value.a.wvId, false);
+  expect(wv.setMuted).toHaveBeenLastCalledWith(P.pages.value.a.wvId, false, expect.any(String));
 });
 
 it("preserves offscreen and native WebAudio events during legacy audibility polling", async () => {
@@ -507,10 +508,20 @@ it("preserves offscreen and native WebAudio events during legacy audibility poll
 it("falls back to media-element muting on an older host", async () => {
   useEngines("system"); await open("a", "https://a.example/"); await P.ensurePage(tab("a"));
   stop.forEach((s) => s()); stop = [];
-  wv.setMuted.mockRejectedValueOnce(new Error("unsupported"));
+  wv.setMuted.mockRejectedValueOnce(Object.assign(new Error("host.webview has no operation setMuted."), { code: "not_found" }));
   await P.setTabMuted("a", true);
   expect(wv.eval).toHaveBeenCalledWith(P.pages.value.a.wvId, expect.stringContaining("el.muted = true"));
   expect(tab("a").muted).toBe(true);
+});
+
+it("shows a mute whose transport failed as failed, without the partial eval fallback", async () => {
+  useEngines("system"); await open("a", "https://a.example/"); await P.ensurePage(tab("a"));
+  stop.forEach((s) => s()); stop = [];
+  wv.eval.mockClear();
+  wv.setMuted.mockRejectedValueOnce(Object.assign(new Error("The host did not answer in time."), { code: "timeout" }));
+  await P.setTabMuted("a", true);
+  expect(wv.eval).not.toHaveBeenCalledWith(P.pages.value.a.wvId, expect.stringContaining("el.muted"));
+  expect(P.muteStatus.value.a).toEqual({ muted: true, state: "failed", error: "The host did not answer in time." });
 });
 
 it("preserves and restores the live source when async destination navigation fails after create, then commits once loaded", async () => {
@@ -537,6 +548,45 @@ it("preserves and restores the live source when async destination navigation fai
   expect(wv.close).toHaveBeenCalledWith(old);
   expect(P.pages.value.a).toMatchObject({ wvId: "cr_async_good", engine: chr.id, loading: false });
   expect(tab("a").engine).toBe(chr.id);
+});
+
+it.each([
+  { state: "confirmed" as const, expected: undefined },
+  { state: "failed" as const, expected: { muted: true, state: "failed", error: "Frame refused." } },
+])("keeps the retained page's $state muteState that lands during a pending switch, ignores its other events, and shows it after rollback", async ({ state, expected }) => {
+  useEngines("system"); await open("a", "https://a.example/"); await P.ensurePage(tab("a"));
+  await S.dispatch({ type: "update", id: "a", patch: { engine: "system" } });
+  const old = P.pages.value.a.wvId!;
+  evHandler!({ id: old, event: "audible", audible: true });
+  wv.setMuted.mockImplementationOnce(async (_id: string, _m: boolean, requestId?: string) => ({ state: "pending", requestId }) as any);
+  await P.setTabMuted("a", true);
+  const requestId = (wv.setMuted.mock.calls as unknown as [string, boolean, string][]).find(([id]) => id === old)![2];
+  expect(P.muteStatus.value.a).toEqual({ muted: true, state: "pending" });
+
+  wv.close.mockClear();
+  wv.create.mockResolvedValueOnce({ id: "cr_mute_bad", loading: true, kind: "offscreen" });
+  await P.reopenTab("a", { engine: chr.id });
+  await flush();
+  const before = { url: tab("a").url, title: tab("a").title, audible: P.audible.value.has("a") };
+
+  // The old page is unmapped while the switch is pending: everything but its mute outcome is ignored.
+  evHandler!({ id: old, event: "navigated", url: "https://elsewhere.example/", loading: false });
+  evHandler!({ id: old, event: "title", title: "Stray title" });
+  evHandler!({ id: old, event: "audible", audible: !before.audible });
+  evHandler!({ id: old, event: "loadError", error: "net::ERR_ABORTED" });
+  evHandler!({ id: old, event: "muteState", muted: true, state: "confirmed", requestId: "someone-else" });
+  evHandler!({ id: old, event: "muteState", muted: true, state, requestId, ...(state === "failed" ? { error: "Frame refused." } : {}) });
+  await flush();
+  expect(tab("a")).toMatchObject({ url: before.url, title: before.title, engine: "system" });
+  expect(P.audible.value.has("a")).toBe(before.audible);
+  expect(P.pages.value.a.failed).toBeUndefined();
+
+  evHandler!({ id: "cr_mute_bad", event: "loadError", error: "net::ERR_CONNECTION_REFUSED" });
+  await flush();
+  expect(P.pages.value.a).toMatchObject({ wvId: old, engine: "system", failed: undefined });
+  expect(wv.close).not.toHaveBeenCalledWith(old);
+  // The rolled-back tab shows the old page's own outcome (not a pending mute it already settled, not nothing).
+  expect(P.muteStatus.value.a).toEqual(expected);
 });
 
 it("retryPage re-navigates a retained webview after loadError", async () => {
@@ -606,31 +656,70 @@ it("does not persist destination engine when loadError is queued during hide/mut
 });
 
 describe("external browser opened against mini-desktop port", () => {
-  it("uses local iframes for Built-in instead of invisible native desktop views, while Chromium streams offscreen and switches cleanly", async () => {
-    desktopShell = false; // Chrome / Safari / iPhone / Android opening mini-desktop's port (hostRole() is still "desktop")
+  it("keeps the iframe until a Chromium response without loading commits, then navigates Chromium", async () => {
+    desktopShell = false;
     useEngines("system");
     await open("a", "https://a.example/");
     await vi.waitFor(() => expect(P.iframeSrc.value.a).toBe("https://a.example/"));
-    expect(P.mode.value).toBe("iframe");
-    expect(wv.create).not.toHaveBeenCalled();
-
-    // Switching the tab to Chromium opens an offscreen page without flipping mode to native
-    wv.create.mockResolvedValueOnce({ id: "cr_ext", loading: false, kind: "offscreen", engine: chr.id });
-    await P.reopenTab("a", { engine: chr.id });
-    expect(P.mode.value).toBe("iframe");
-    expect(P.iframeSrc.value.a).toBeUndefined();
-    expect(P.pages.value.a).toMatchObject({ wvId: "cr_ext", adapter: "offscreen", engine: chr.id });
-
-    // Switching back to Built-in closes the offscreen page and restores a local iframe (never calling native wv.create)
-    wv.create.mockClear();
-    await P.reopenTab("a", { engine: "system" });
-    expect(wv.close).toHaveBeenCalledWith("cr_ext");
-    expect(wv.create).not.toHaveBeenCalled();
-    expect(P.mode.value).toBe("iframe");
+    wv.create.mockResolvedValueOnce({ id: "chromium", kind: "offscreen" });
+    await P.reopenAll(chr.id);
     expect(P.iframeSrc.value.a).toBe("https://a.example/");
+    expect(P.pages.value.a.wvId).toBe("chromium");
+    expect(store.get("browser.owners")).toMatchObject({ a: { instance: "i1" } });
+    P.onFrameLoad("a");
+    expect(P.pages.value.a.loading).toBe(true);
+    evHandler!({ id: "chromium", event: "navigated", loading: false, url: "https://a.example/" });
+    await vi.waitFor(() => expect(P.iframeSrc.value.a).toBeUndefined());
+    await P.navigate("a", "https://a.example/next");
+    expect(wv.navigate).toHaveBeenCalledWith("chromium", "https://a.example/next");
   });
 
-  it("adopts live offscreen Chromium tabs in-place, but replaces desktop native Built-in tabs with a local iframe", async () => {
+  it("restores a frame after Chromium fails and navigates it without another switch", async () => {
+    desktopShell = false;
+    useEngines("system");
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(P.iframeSrc.value.a).toBe("https://a.example/"));
+    wv.create.mockResolvedValueOnce({ id: "chromium-bad", kind: "offscreen" });
+    await P.reopenAll(chr.id);
+    await P.navigate("a", "https://a.example/pending");
+    expect(wv.navigate).toHaveBeenCalledWith("chromium-bad", "https://a.example/pending");
+    evHandler!({ id: "chromium-bad", event: "loadError", error: "navigation failed" });
+    await vi.waitFor(() => expect(tab("a").engine).toBe("system"));
+    expect(wv.close).toHaveBeenCalledWith("chromium-bad");
+    expect(P.pages.value.a.wvId).toBeUndefined();
+    expect(P.pages.value.a.failed).toBeUndefined();
+    expect(P.iframeSrc.value.a).toBe("https://a.example/pending");
+    await P.navigate("a", "https://a.example/next");
+    expect(P.iframeSrc.value.a).toBe("https://a.example/next");
+    expect(wv.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not select a refused global engine for a live Chromium page", async () => {
+    desktopShell = false;
+    useEngines(chr.id);
+    await open("a", "https://a.example/");
+    await P.ensurePage(tab("a"));
+    expect(await P.reopenAll("system")).toBe(0);
+    expect(R.currentEngine.value).toBe(chr.id);
+    await P.navigate("a", "https://a.example/next");
+    expect(wv.navigate).toHaveBeenCalledWith(P.pages.value.a.wvId, "https://a.example/next");
+  });
+
+  it("retains a live offscreen page when switching to an unconfirmed iframe", async () => {
+    desktopShell = false;
+    useEngines(chr.id);
+    await open("a", "https://a.example/");
+    await P.ensurePage(tab("a"));
+    const id = P.pages.value.a.wvId;
+    wv.create.mockClear(); wv.close.mockClear();
+    await P.reopenTab("a", { engine: "system" });
+    expect(wv.close).not.toHaveBeenCalledWith(id);
+    expect(wv.create).not.toHaveBeenCalled();
+    expect(P.pages.value.a.wvId).toBe(id);
+    expect(P.iframeSrc.value.a).toBeUndefined();
+  });
+
+  it("adopts live offscreen Chromium tabs but retains desktop native ownership", async () => {
     desktopShell = false;
     useEngines("system");
     const now = Date.now();
@@ -646,7 +735,8 @@ describe("external browser opened against mini-desktop port", () => {
     await P.takePage("desk_native");
     expect(wv.adopt).not.toHaveBeenCalledWith("wk_1");
     expect(P.mode.value).toBe("iframe");
-    expect(P.iframeSrc.value.desk_native).toBe("https://native.example/");
+    expect(P.iframeSrc.value.desk_native).toBeUndefined();
+    expect(store.get("browser.owners")).toMatchObject({ desk_native: { instance: "desk_pane", wvId: "wk_1" } });
 
     // Taking the desktop Chromium tab adopts cr_1 live in-place
     wv.adopt.mockResolvedValueOnce({ adopted: true, kind: "offscreen", engine: chr.id, loading: false, muted: false });
@@ -654,5 +744,38 @@ describe("external browser opened against mini-desktop port", () => {
     expect(wv.adopt).toHaveBeenCalledWith("cr_1");
     expect(P.mode.value).toBe("iframe");
     expect(P.pages.value.desk_chr).toMatchObject({ wvId: "cr_1", adapter: "offscreen", engine: chr.id, elsewhere: false });
+  });
+});
+
+describe("mute status across views", () => {
+  it("the holder publishes its unsettled mute in its owner entry, and drops it once confirmed", async () => {
+    useEngines("system"); await open("a", "https://a.example/"); await P.ensurePage(tab("a"));
+    wv.setMuted.mockRejectedValueOnce(Object.assign(new Error("a frame refused"), { code: "upstream_error" }));
+    await P.setTabMuted("a", true);
+    expect(P.tabMuteStatus.value.a).toMatchObject({ muted: true, state: "failed" });
+    await vi.waitFor(() => expect(store.get("browser.owners")).toMatchObject({ a: { instance: "i1", mute: { muted: true, state: "failed" } } }));
+    await P.retryTabMute("a");
+    expect(tab("a").muteAsk).toBeGreaterThan(0);
+    expect(wv.setMuted).toHaveBeenLastCalledWith(P.pages.value.a.wvId, true, expect.any(String));
+    expect(P.tabMuteStatus.value.a).toBeUndefined();
+    await vi.waitFor(() => expect((store.get("browser.owners") as any)?.a?.mute).toBeUndefined());
+  });
+
+  it("a view without the page shows the holder's status and persists its retry for the holder", async () => {
+    useEngines("system"); await open("b", "https://b.example/", { activate: false });
+    await S.dispatch({ type: "update", id: "b", patch: { muted: true } });
+    const holder = { b: { instance: "other", at: Date.now(), wvId: "theirs", mute: { muted: true, state: "failed", error: "a frame refused" } } };
+    store.set("browser.owners", holder); P.owners.value = holder as never;
+    expect(P.pages.value.b?.wvId).toBeUndefined();
+    expect(P.tabMuteStatus.value.b).toEqual({ muted: true, state: "failed", error: "a frame refused" });
+    const calls = wv.setMuted.mock.calls.length;
+    await P.retryTabMute("b");
+    // Not a no-op: the ask is persisted (the holder's sync sends it), and this view sends nothing for a page it lacks.
+    await S.refreshTabs();
+    expect(tab("b")).toMatchObject({ muted: true, muteAsk: expect.any(Number) });
+    expect(wv.setMuted.mock.calls.length).toBe(calls);
+    // A holder that went away (its entry expired) is not believed.
+    P.owners.value = { b: { ...holder.b, at: Date.now() - 60_000 } } as never;
+    expect(P.tabMuteStatus.value.b).toBeUndefined();
   });
 });

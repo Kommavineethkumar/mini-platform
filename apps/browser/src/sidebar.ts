@@ -7,7 +7,7 @@ import { KV } from "./core/types";
 import type { Owners } from "./core/ownership";
 import { snoozeLabel } from "./core/snooze";
 import { pageTitle } from "./core/url";
-import { audible, setTabMuted, inspectTab, owners, pages, reopenTab, engineOfTab } from "./pages";
+import { audible, tabMuteStatus, retryTabMute, setTabMuted, inspectTab, owners, pages, reopenTab, engineOfTab } from "./pages";
 import { reportsUnsupported } from "./core/automation";
 import { automationOf, engineById, menuCtx, saveRule, siteRules, engines as engineList, currentEngine } from "./engines/registry";
 import { shortName, siteOf } from "./engines/model";
@@ -42,6 +42,7 @@ export const currentEntries = (): SidebarEntry[] =>
     thumbs: thumbs.value,
     engines: engineList.value.length > 1 ? menuCtx(engineOfTab) : undefined,
     inspect: (id) => !!pages.value[id]?.wvId && !reportsUnsupported(automationOf(engineOfTab(id)), "inspect"),
+    mute: tabMuteStatus.value,
   });
 
 /** Send what changed since the last publish. Safe to call often; calls coalesce. */
@@ -85,7 +86,7 @@ export function startSidebarPublisher(): () => void {
   if (standalone && !hasHost()) return () => {};
   const stop = effect(() => {
     // Read everything an entry is built from so the effect re-runs when any of it changes.
-    void [tabs.value, activeTab.value?.id, pages.value, owners.value, audible.value, siteIcons.value, thumbs.value, engineList.value, siteRules.value, currentEngine.value];
+    void [tabs.value, activeTab.value?.id, pages.value, owners.value, audible.value, tabMuteStatus.value, siteIcons.value, thumbs.value, engineList.value, siteRules.value, currentEngine.value];
     schedulePublish();
   });
   // The workspace changed: the host keeps entries per workspace, so what it holds for the new one is unknown.
@@ -117,6 +118,7 @@ async function perform(e: Effect): Promise<void> {
     case "activate": mini.ui.focus(); break;
     case "close": await closeTab(e.id); break;
     case "mute": await setTabMuted(e.id, e.muted); break;
+    case "retryMute": await retryTabMute(e.id); break;
     case "duplicate": await duplicateTab(e.id); break;
     case "splitTab": await splitTab(e.id); break;
     case "windowTab": windowTab(e.id); break;

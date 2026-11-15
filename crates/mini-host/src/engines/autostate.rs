@@ -4,7 +4,7 @@
 use super::autolog::{ConsoleEntry, NetEntry, NetTracker, Ring};
 use serde_json::Value;
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -89,13 +89,22 @@ pub struct Child {
 #[derive(Debug, Clone, Copy)]
 pub struct World {
     pub ctx: i64,
+    /// The frame's document epoch when the world was recorded (see [`CtxInfo::epoch`]).
+    epoch: u64,
 }
 
 #[derive(Debug, Clone)]
 pub struct CtxInfo {
     pub origin: String,
     pub frame_id: String,
+    /// The page agent's isolated world.
     pub isolated: bool,
+    /// The frame's main-world context (`auxData.isDefault`): the one the page's own scripts run in.
+    pub default: bool,
+    /// Which document of its frame the context belongs to, set by [`PageAuto::add_ctx`]: each new main-world context
+    /// starts a new epoch. The browser may report a document's contexts *before* the `Page.frameNavigated` that commits
+    /// it, so a navigation forgets only contexts of earlier epochs, never the new document's.
+    pub epoch: u64,
 }
 
 #[derive(Default)]
@@ -106,6 +115,8 @@ struct St {
     /// `(session, frame)` → the isolated world running the page agent.
     worlds: HashMap<(String, String), World>,
     ctxs: HashMap<(String, i64), CtxInfo>,
+    /// Frame id → its current document epoch (bumped by each new main-world context of the frame).
+    epochs: HashMap<String, u64>,
     /// Page-agent document tag → frame id (to route a ref).
     routes: HashMap<String, String>,
     /// Main-frame navigations that started (for `navigated`).
@@ -114,13 +125,27 @@ struct St {
     last_error_event: Option<Instant>,
 }
 
+/// An in-flight page change ([`PageAuto::begin_mutation`]); dropping it settles the change and wakes the waiters.
+pub struct MutationMark(Arc<PageAuto>);
+
+impl Drop for MutationMark {
+    fn drop(&mut self) {
+        self.0.mutations.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+        self.0.signal.notify_waiters();
+    }
+}
+
 pub struct PageAuto {
     st: Mutex<St>,
     console: Mutex<Ring<ConsoleEntry>>,
     network: Mutex<Ring<NetEntry>>,
     tracker: Mutex<NetTracker>,
-    /// Woken when a dialog opens: input waiting for the page must stop waiting (the page is blocked).
+    /// Woken when a prompt opens (a dialog or a login prompt) and when an in-flight page change settles. Waiters
+    /// recheck what they wait for: a wake-up says only that something may have changed.
     pub signal: tokio::sync::Notify,
+    /// Page changes the agent issued (`scriptInput`, `focus`, …) whose answer has not come back yet: one paused inside
+    /// a page handler (an `onfocus` alert) resumes, and keeps changing the page, once the dialog is answered.
+    mutations: std::sync::atomic::AtomicUsize,
     /// Names of the permission hook's binding and answer function in the page.
     pub bind: String,
     pub done: String,
@@ -134,6 +159,7 @@ impl PageAuto {
             network: Mutex::new(Ring::default()),
             tracker: Mutex::new(NetTracker::default()),
             signal: tokio::sync::Notify::new(),
+            mutations: std::sync::atomic::AtomicUsize::new(0),
             bind: format!("__mp_{nonce}"),
             done: format!("__md_{nonce}"),
         }
@@ -214,6 +240,14 @@ impl PageAuto {
     pub fn take_all(&self) -> Vec<(String, Prompt)> {
         self.st.lock().unwrap().prompts.drain().collect()
     }
+    /// Count a page change as in flight until the returned mark is dropped (when its answer came back).
+    pub fn begin_mutation(self: &Arc<Self>) -> MutationMark {
+        self.mutations.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        MutationMark(self.clone())
+    }
+    pub fn mutations_in_flight(&self) -> usize {
+        self.mutations.load(std::sync::atomic::Ordering::SeqCst)
+    }
     pub fn dialog_open(&self) -> bool {
         self.st.lock().unwrap().prompts.values().any(|p| p.kind == PromptKind::Dialog)
     }
@@ -252,13 +286,20 @@ impl PageAuto {
         self.st.lock().unwrap().worlds.get(&(session.to_string(), frame.to_string())).copied()
     }
     pub fn set_world(&self, session: &str, frame: &str, ctx: i64) {
-        self.st.lock().unwrap().worlds.insert((session.to_string(), frame.to_string()), World { ctx });
+        let mut st = self.st.lock().unwrap();
+        let epoch = st.epochs.get(frame).copied().unwrap_or(0);
+        st.worlds.insert((session.to_string(), frame.to_string()), World { ctx, epoch });
     }
-    /// A frame got a new document: its world and contexts are gone.
+    /// A frame committed a new document (`Page.frameNavigated`): the worlds and contexts of its earlier documents are
+    /// gone. The new document's main-world context may already have been reported (Chromium sends
+    /// `Runtime.executionContextCreated` before `Page.frameNavigated`), and it started the current epoch, so it and
+    /// anything recorded since are kept. A navigation reported before its context changes nothing here: the old
+    /// document's contexts go with their `executionContextDestroyed`, or when the new main-world context supersedes them.
     pub fn forget_frame(&self, frame: &str) {
         let mut st = self.st.lock().unwrap();
-        st.worlds.retain(|(_, f), _| f != frame);
-        st.ctxs.retain(|_, c| c.frame_id != frame);
+        let current = st.epochs.get(frame).copied().unwrap_or(0);
+        st.worlds.retain(|(_, f), w| f != frame || w.epoch >= current);
+        st.ctxs.retain(|_, c| c.frame_id != frame || c.epoch >= current);
     }
     pub fn forget_ctx(&self, session: &str, ctx: i64) {
         let mut st = self.st.lock().unwrap();
@@ -270,8 +311,19 @@ impl PageAuto {
         st.worlds.retain(|(s, _), _| s != session);
         st.ctxs.retain(|(s, _), _| s != session);
     }
-    pub fn add_ctx(&self, session: &str, ctx: i64, info: CtxInfo) {
-        self.st.lock().unwrap().ctxs.insert((session.to_string(), ctx), info);
+    /// Track a context the browser reported. A frame has one live main-world context: a new one starts a new document
+    /// epoch and supersedes the frame's earlier main-world contexts (in any session: a frame that changed process
+    /// reports its new context on the new session), whose destruction may be reported late or not at all.
+    pub fn add_ctx(&self, session: &str, ctx: i64, mut info: CtxInfo) {
+        let mut st = self.st.lock().unwrap();
+        let epoch = st.epochs.entry(info.frame_id.clone()).or_insert(0);
+        if info.default && !info.isolated {
+            *epoch += 1;
+            let frame = info.frame_id.clone();
+            st.ctxs.retain(|_, c| !(c.frame_id == frame && c.default && !c.isolated));
+        }
+        info.epoch = st.epochs[&info.frame_id];
+        st.ctxs.insert((session.to_string(), ctx), info);
     }
     pub fn ctx(&self, session: &str, ctx: i64) -> Option<CtxInfo> {
         self.st.lock().unwrap().ctxs.get(&(session.to_string(), ctx)).cloned()
@@ -279,8 +331,19 @@ impl PageAuto {
     pub fn has_frame(&self,frame:&str)->bool {
         self.st.lock().unwrap().ctxs.values().any(|c|c.frame_id==frame)
     }
+    /// The live main-world context of `frame` (in whichever session runs it: a frame that changed process moves), if
+    /// the browser has reported it. The newest document's, should an older one not be forgotten yet.
+    pub fn frame_main_ctx(&self, frame: &str) -> Option<(String, i64)> {
+        self.st.lock().unwrap().ctxs.iter()
+            .filter(|(_, c)| c.frame_id == frame && c.default && !c.isolated)
+            .max_by_key(|((_, id), c)| (c.epoch, *id))
+            .map(|((session, id), _)| (session.clone(), *id))
+    }
+    /// The live main-world contexts (one per frame document), sorted for a stable command order.
     pub fn page_contexts(&self) -> Vec<(String,i64)> {
-        self.st.lock().unwrap().ctxs.iter().filter(|(_,c)|!c.isolated).map(|((session,id),_)|(session.clone(),*id)).collect()
+        let mut v: Vec<(String, i64)> = self.st.lock().unwrap().ctxs.iter().filter(|(_, c)| c.default && !c.isolated).map(|((session, id), _)| (session.clone(), *id)).collect();
+        v.sort();
+        v
     }
     pub fn cached_worlds(&self) -> Vec<(String, String, World)> {
         self.st.lock().unwrap().worlds.iter().map(|((s, f), w)| (s.clone(), f.clone(), *w)).collect()
@@ -468,14 +531,46 @@ mod tests {
         assert_eq!(held_until(t0, t0 + Duration::from_secs(3600), PromptKind::Auth), t0 + MAX_HOLD);
     }
 
+    fn ctx_info(frame: &str, isolated: bool, default: bool) -> CtxInfo {
+        CtxInfo { origin: "http://a".into(), frame_id: frame.into(), isolated, default, epoch: 0 }
+    }
+
+    #[test]
+    fn a_context_created_before_its_frame_navigated_survives_the_navigation() {
+        let a = PageAuto::new("n");
+        a.add_ctx("s", 1, ctx_info("F", false, true));
+        a.add_ctx("s", 2, ctx_info("G", false, true));
+        // Navigation of F: the new document's context (3) is reported, then the old one's destruction, then the commit.
+        a.add_ctx("s", 3, ctx_info("F", false, true));
+        assert!(a.ctx("s", 1).is_none(), "superseded by the frame's new main-world context");
+        a.forget_ctx("s", 1);
+        a.forget_frame("F");
+        assert_eq!(a.page_contexts(), vec![("s".to_string(), 2), ("s".to_string(), 3)]);
+        // A navigation reported before its context leaves the live ones alone; the new context then supersedes.
+        a.forget_frame("G");
+        assert!(a.ctx("s", 2).is_some());
+        a.add_ctx("s", 4, ctx_info("G", false, true));
+        assert_eq!(a.page_contexts(), vec![("s".to_string(), 3), ("s".to_string(), 4)]);
+        // A frame that moved process reports its context on another session: the old session's is superseded too.
+        a.add_ctx("child", 1, ctx_info("G", false, true));
+        assert_eq!(a.page_contexts(), vec![("child".to_string(), 1), ("s".to_string(), 3)]);
+        // Non-default, non-agent worlds (extensions, other tools) are not page contexts.
+        a.add_ctx("s", 9, ctx_info("F", false, false));
+        assert!(!a.page_contexts().contains(&("s".to_string(), 9)));
+        assert!(a.ctx("s", 3).is_some(), "an extra world does not supersede the main world");
+    }
+
     #[test]
     fn worlds_follow_documents() {
         let a = PageAuto::new("n");
         a.set_world("", "F", 4);
-        a.add_ctx("", 4, CtxInfo { origin: "http://a".into(), frame_id: "F".into(), isolated: true });
+        a.add_ctx("", 4, ctx_info("F", true, false));
         assert_eq!(a.world("", "F").unwrap().ctx, 4);
+        // The next document's main-world context is reported before its navigation: the old world goes, it stays.
+        a.add_ctx("", 5, ctx_info("F", false, true));
         a.forget_frame("F");
         assert!(a.world("", "F").is_none() && a.ctx("", 4).is_none());
+        assert_eq!(a.page_contexts(), vec![("".to_string(), 5)]);
         a.set_world("c", "G", 7);
         a.forget_ctx("c", 7);
         assert!(a.world("c", "G").is_none());

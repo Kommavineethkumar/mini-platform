@@ -10,7 +10,7 @@
 //!   input back (`input`). Apps never see CDP.
 
 use super::autostate::PageAuto;
-use super::cdp::{Cdp, CdpEvent};
+use super::cdp::{self, Cdp, CdpEvent};
 use super::cookies;
 use super::launchcheck;
 use super::Store;
@@ -89,6 +89,13 @@ impl Browser {
 #[derive(Clone)]
 struct Tab {
     adopted: bool,
+    /// The highest fencing token this page was adopted with (0: none yet). See [`Chromium::adopt`].
+    adopt_fence: u64,
+    /// Ownership generation: bumped by every adoption that goes through (fenced or tokenless, rebinding or not). A
+    /// view-scoped op snapshots it with its instance check before it waits for the stream lock and is refused when it
+    /// changed meanwhile ([`Tab::check_owner`]), so an op queued behind an adoption cannot act on the page after A→B→A
+    /// handed it back (the instance alone matches again).
+    owner_gen: u64,
     app_id: String,
     view_instance: String,
     context: Context,
@@ -112,7 +119,15 @@ struct Tab {
     cursor: String,
     muted: bool,
     audio: HashMap<(String,i64),bool>,
-    media_scripts: HashMap<String,String>,
+    /// Per session: the mute script registered for new documents, with the [`Tab::mute_seq`] of the `setMuted` that
+    /// registered it. Answers to registrations arrive after the stream lock is released, so the sequence (not the order
+    /// the answers are processed in) decides which registration is current.
+    media_scripts: HashMap<String,(u64,String)>,
+    /// Per session: whether its media hook (the audibility probe and mute controls new documents get) is registered.
+    /// A session without an entry is still being set up. See [`media::MediaHook`].
+    media_hooks: HashMap<String,media::MediaHook>,
+    /// Bumped (under the stream lock) by every `setMuted` that goes through.
+    mute_seq: u64,
     can_go_back: bool,
     can_go_forward: bool,
     acked: u64,
@@ -136,6 +151,40 @@ impl Tab {
         }
         Ok(())
     }
+
+    /// [`Tab::check_instance`], returning the ownership generation the caller's later checks must still see.
+    fn owner_snapshot(&self, instance: Option<&str>) -> MiniResult<u64> {
+        self.check_instance(instance)?;
+        Ok(self.owner_gen)
+    }
+
+    /// The page is still bound to `instance` under the ownership generation `gen` snapshotted when the op arrived: any
+    /// adoption since (even one that bound the page back to `instance`) refuses it.
+    fn check_owner(&self, instance: Option<&str>, gen: u64) -> MiniResult<()> {
+        self.check_instance(instance)?;
+        if self.owner_gen != gen {
+            return Err(MiniError::forbidden("That page was handed to another view since this request was sent."));
+        }
+        Ok(())
+    }
+}
+
+/// Who a page-acting op (`input`, `edit`) acts for. The router picks it explicitly; it is never inferred from a field
+/// an app could leave out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Acting<'a> {
+    /// A view: the instance the caller's app token was minted for. It must be the view the page is bound to, under the
+    /// ownership generation seen when the op arrived, and its commands are issued serialized with adoption.
+    View(&'a str),
+    /// Mini's own or an agent's automation: no view, so it acts on whichever view shows the page.
+    Trusted,
+}
+
+/// What [`Chromium::act_ticket`] snapshotted when an op arrived.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ActTicket<'a> {
+    who: Acting<'a>,
+    gen: u64,
 }
 
 /// Everything a page needs to be opened (again) in a browser.
@@ -694,6 +743,58 @@ impl Chromium {
         Ok((t, b))
     }
 
+    /// [`Chromium::owned`] for a view-scoped page command (navigation, history, reload, stop): the caller's view is
+    /// checked and its ownership generation snapshotted, then the op waits for the stream lock (so an adoption already
+    /// in flight, which holds it, finishes first) and is checked again against the snapshot.
+    ///
+    /// The lock comes back with the page: the caller issues its commands ([`super::cdp::Cdp::issue`]) while holding it
+    /// and drops it before awaiting their answers. The check, the issue and an adoption are thereby serialized (an
+    /// adoption cannot rebind the page between the check and the command reaching the engine, so an op that arrived
+    /// before an adoption never runs after it, even when the page went A→B→A), while an answer a dialog or a login
+    /// prompt holds open never holds the lock (the adoption, and whoever answers the prompt, are not kept waiting).
+    async fn owned_by_view(&self, id: &str, app: &str, instance: Option<&str>) -> MiniResult<(Tab, Arc<Browser>, tokio::sync::OwnedMutexGuard<()>)> {
+        let t = self.tab_of(id, app)?;
+        let gen = t.owner_snapshot(instance)?;
+        let guard = t.stream_lock.clone().lock_owned().await;
+        let t = self.tab_of(id, app)?;
+        t.check_owner(instance, gen)?;
+        let b = self.browser_of(&t)?;
+        Ok((t, b, guard))
+    }
+
+    /// Snapshot who may act on the page now (when an `input`/`edit` op arrives): a view must be the one the page is
+    /// bound to, and its ownership generation is remembered so [`Chromium::act_lock`] refuses the op if any adoption
+    /// came in between (even A→B→A).
+    pub(super) fn act_ticket<'a>(&self, id: &str, app: &str, who: Acting<'a>) -> MiniResult<ActTicket<'a>> {
+        let t = self.tab_of(id, app)?;
+        let gen = match who {
+            Acting::View(instance) => t.owner_snapshot(Some(instance))?,
+            Acting::Trusted => t.owner_gen,
+        };
+        Ok(ActTicket { who, gen })
+    }
+
+    /// Right before an `input`/`edit` op issues its page commands: for a view, waits for the stream lock (an adoption
+    /// in flight finishes first) and checks the ticket again under it, returning the lock, which the caller holds while
+    /// it issues ([`super::cdp::Cdp::issue`]/`post`) and drops before awaiting answers (see [`Chromium::owned_by_view`]).
+    /// Trusted automation acts on whichever view shows the page and takes no lock.
+    async fn act_lock(&self, id: &str, app: &str, ticket: ActTicket<'_>) -> MiniResult<(Tab, Arc<Browser>, Option<tokio::sync::OwnedMutexGuard<()>>)> {
+        match ticket.who {
+            Acting::Trusted => {
+                let (t, b) = self.owned(id, app)?;
+                Ok((t, b, None))
+            }
+            Acting::View(instance) => {
+                let t = self.tab_of(id, app)?;
+                let guard = t.stream_lock.clone().lock_owned().await;
+                let t = self.tab_of(id, app)?;
+                t.check_owner(Some(instance), ticket.gen)?;
+                let b = self.browser_of(&t)?;
+                Ok((t, b, Some(guard)))
+            }
+        }
+    }
+
     pub fn ids_for(&self, app: &str, view_instance: Option<&str>) -> Vec<String> {
         let mut v: Vec<String> = self
             .tabs
@@ -774,6 +875,8 @@ impl Chromium {
             id.clone(),
             Tab {
                 adopted: false,
+                adopt_fence: 0,
+                owner_gen: 0,
                 app_id: app.to_string(),
                 view_instance,
                 context: ctx,
@@ -798,6 +901,8 @@ impl Chromium {
                 muted: false,
                 audio: HashMap::new(),
                 media_scripts: HashMap::new(),
+                media_hooks: HashMap::new(),
+                mute_seq: 0,
                 can_go_back: false,
                 can_go_forward: false,
                 acked: 0,
@@ -832,7 +937,7 @@ impl Chromium {
             self.set_visible(&id, app, None, true).await?;
         }
         if url != "about:blank" {
-            if let Err(e) = self.navigate(&id, app, &url).await {
+            if let Err(e) = self.navigate(&id, app, None, &url).await {
                 self.update(&id, |t| t.loading = false);
                 self.page_event(app, &id, "loadError", json!({ "url": url, "error": e.message }));
                 return Ok((id, Some(e.message)));
@@ -882,8 +987,8 @@ impl Chromium {
         self.tabs.lock().unwrap().len()
     }
 
-    pub async fn navigate(&self, id: &str, app: &str, url: &str) -> MiniResult<()> {
-        let (t, b) = self.owned(id, app)?;
+    pub async fn navigate(&self, id: &str, app: &str, instance: Option<&str>, url: &str) -> MiniResult<()> {
+        let (t, b, guard) = self.owned_by_view(id, app, instance).await?;
         if let Some(t) = self.tabs.lock().unwrap().get_mut(id) {
             t.loading = true;
             t.url = url.to_string();
@@ -893,8 +998,10 @@ impl Chromium {
         let notified = t.auto.signal.notified();
         tokio::pin!(notified);
         notified.as_mut().enable();
+        let issued = b.cdp.issue("Page.navigate", json!({ "url": url }), Some(&t.session))?;
+        drop(guard);
         let r = tokio::select! {
-            r = b.cdp.send("Page.navigate", json!({ "url": url }), Some(&t.session)) => r?,
+            r = issued.wait() => r?,
             _ = &mut notified => return Ok(()),
         };
         if let Some(e) = r["errorText"].as_str().filter(|e| !e.is_empty()) {
@@ -908,17 +1015,17 @@ impl Chromium {
 
     pub async fn set_bounds(self: &Arc<Self>, id: &str, app: &str, instance: Option<&str>, size: (u32, u32), scale: Option<f64>) -> MiniResult<()> {
         let t = self.tab_of(id, app)?;
-        t.check_instance(instance)?;
+        let gen = t.owner_snapshot(instance)?;
         let _guard = t.stream_lock.lock().await;
         let t = self.tab_of(id, app)?;
-        t.check_instance(instance)?;
+        t.check_owner(instance, gen)?;
         let b = self.browser_of(&t)?;
         let scale = scale.unwrap_or(t.scale);
         b.cdp.send("Emulation.setDeviceMetricsOverride", metrics(size, scale), Some(&t.session)).await?;
         let visible = {
             let mut tabs = self.tabs.lock().unwrap();
             let Some(t) = tabs.get_mut(id) else { return Ok(()) };
-            t.check_instance(instance)?;
+            t.check_owner(instance, gen)?;
             t.width = size.0;
             t.height = size.1;
             t.scale = scale;
@@ -978,13 +1085,13 @@ impl Chromium {
     /// `show` streams frames, `hide` stops them (a hidden page costs no frames).
     pub async fn set_visible(self: &Arc<Self>, id: &str, app: &str, instance: Option<&str>, visible: bool) -> MiniResult<()> {
         let t = self.tab_of(id, app)?;
-        t.check_instance(instance)?;
+        let gen = t.owner_snapshot(instance)?;
         let _guard = t.stream_lock.lock().await;
         let t = self.tab_of(id, app)?;
-        t.check_instance(instance)?;
+        t.check_owner(instance, gen)?;
         let b = self.browser_of(&t)?;
         if let Some(t) = self.tabs.lock().unwrap().get_mut(id) {
-            t.check_instance(instance)?;
+            t.check_owner(instance, gen)?;
             t.visible = visible;
             if !visible {
                 t.generation += 1;
@@ -1003,13 +1110,17 @@ impl Chromium {
         }
     }
 
-    pub async fn history(&self, id: &str, app: &str, delta: i64) -> MiniResult<Value> {
-        let (t, b) = self.owned(id, app)?;
+    pub async fn history(&self, id: &str, app: &str, instance: Option<&str>, delta: i64) -> MiniResult<Value> {
+        let (t, b, guard) = self.owned_by_view(id, app, instance).await?;
+        // The history list is the browser's (a dialog does not hold it), so it is read under the lock; the step itself is
+        // issued under it and awaited after it (a `beforeunload` prompt can hold it open).
         let h = b.cdp.send("Page.getNavigationHistory", json!({}), Some(&t.session)).await?;
         let cur = h["currentIndex"].as_i64().unwrap_or(0);
         let mut navigated = false;
         if let Some(e) = h["entries"].as_array().and_then(|a| a.get((cur + delta).max(-1) as usize)).filter(|_| cur + delta >= 0) {
-            b.cdp.send("Page.navigateToHistoryEntry", json!({ "entryId": e["id"] }), Some(&t.session)).await?;
+            let issued = b.cdp.issue("Page.navigateToHistoryEntry", json!({ "entryId": e["id"] }), Some(&t.session))?;
+            drop(guard);
+            issued.wait().await?;
             navigated = true;
         }
         let index = cur + if navigated { delta } else { 0 };
@@ -1023,18 +1134,27 @@ impl Chromium {
         b.cdp.send(method, params, Some(&t.session)).await
     }
 
+    /// [`Chromium::simple`] for a view-scoped page command (`reload`, `stop`): checked against the caller's view and its
+    /// ownership generation ([`Chromium::owned_by_view`]).
+    pub async fn view_command(&self, id: &str, app: &str, instance: Option<&str>, method: &str, params: Value) -> MiniResult<Value> {
+        let (t, b, guard) = self.owned_by_view(id, app, instance).await?;
+        let issued = b.cdp.issue(method, params, Some(&t.session))?;
+        drop(guard);
+        issued.wait().await
+    }
+
     pub async fn close(&self, id: &str, app: &str, instance: Option<&str>) -> MiniResult<()> {
         self.close_page(id, app, instance, false).await
     }
 
     async fn close_page(&self, id: &str, app: &str, instance: Option<&str>, revoke: bool) -> MiniResult<()> {
         let t = self.tab_of(id, app)?;
-        if !revoke { t.check_instance(instance)?; }
+        let gen = if revoke { t.owner_gen } else { t.owner_snapshot(instance)? };
         let _guard = t.stream_lock.lock().await;
         let t = {
             let mut tabs = self.tabs.lock().unwrap();
             let t = tabs.get(id).ok_or_else(|| MiniError::not_found("That page is not open."))?;
-            if !revoke { t.check_instance(instance)?; }
+            if !revoke { t.check_owner(instance, gen)?; }
             tabs.remove(id).unwrap()
         };
         if let Ok(b) = self.browser_of(&t) {
@@ -1098,25 +1218,25 @@ impl Chromium {
         Ok(())
     }
 
-    pub async fn input(self: &Arc<Self>, id: &str, app: &str, events: &[Value]) -> MiniResult<usize> {
+    pub async fn input(self: &Arc<Self>, id: &str, app: &str, who: Acting<'_>, events: &[Value]) -> MiniResult<usize> {
         if events.len() > MAX_INPUT_EVENTS {
             return Err(MiniError::invalid(format!("At most {MAX_INPUT_EVENTS} input events at a time.")));
         }
-        let (t, b) = self.owned(id, app)?;
+        let ticket = self.act_ticket(id, app, who)?;
         let mut cmds = Vec::with_capacity(events.len());
         for e in events {
             cmds.push(input_command(e)?);
         }
         let n = cmds.len();
         let acts = cmds.iter().any(|(m, p)| *m != "Input.dispatchMouseEvent" || p["type"] == "mouseReleased");
-        for (i, (method, params)) in cmds.into_iter().enumerate() {
-            if i + 1 == n {
-                // Wait for the last one, so a following `eval` sees its effect (but not past a dialog the click
-                // opened: the page does not answer until the dialog is closed).
-                self.send_guarded(&t, &b, method, params).await?;
-            } else {
-                b.cdp.post(method, params, Some(&t.session));
-            }
+        // Every event goes out under the ownership check (an adoption cannot slip in between); the last one is awaited
+        // after the lock is dropped, so a following `eval` sees its effect (but not past a dialog the click opened: the
+        // page does not answer until the dialog is closed).
+        let (t, b, guard) = self.act_lock(id, app, ticket).await?;
+        let last = issue_cmds(&t, &b, cmds)?;
+        drop(guard);
+        if let Some(last) = last {
+            wait_guarded(&t, last).await?;
         }
         if let Some(e) = events.iter().rev().find(|e| e["type"] == "mouse" && e["action"] == "move") {
             self.update_cursor(id, app, num(e, "x"), num(e, "y")).await;
@@ -1467,6 +1587,47 @@ fn text_of(e: &Value, k: &str, max: usize) -> MiniResult<Option<String>> {
         Some(Value::String(s)) if s.len() <= max => Ok(Some(s.clone())),
         Some(Value::String(_)) => Err(MiniError::invalid(format!("{k} is too long."))),
         Some(_) => Err(MiniError::invalid(format!("{k} must be a string."))),
+    }
+}
+
+/// Queue page commands in order, all of them now (while the caller still holds its ownership lock); the last one comes
+/// back to be awaited ([`wait_guarded`]) after the lock is dropped.
+fn issue_cmds<'b>(t: &Tab, b: &'b Browser, cmds: Vec<(&'static str, Value)>) -> MiniResult<Option<cdp::Issued<'b>>> {
+    let n = cmds.len();
+    let mut last = None;
+    for (i, (method, params)) in cmds.into_iter().enumerate() {
+        if i + 1 < n {
+            b.cdp.post(method, params, Some(&t.session));
+        } else {
+            last = Some(b.cdp.issue(method, params, Some(&t.session))?);
+        }
+    }
+    Ok(last)
+}
+
+/// Await an issued page command, but not past a dialog: a click that opens `alert()` is not answered by the page until
+/// the dialog is closed. Returns false when a dialog cut the wait short (the command still runs; its answer is dropped
+/// and its pending entry forgotten).
+async fn wait_guarded(t: &Tab, mut issued: cdp::Issued<'_>) -> MiniResult<bool> {
+    Ok(wait_guarded_answer(t, &mut issued).await?.is_some())
+}
+
+/// [`wait_guarded`], keeping the answer: `None` when a JavaScript dialog cut the wait short (the command still runs,
+/// and the caller still holds it). The signal also wakes on a login prompt (which does not block page scripts) and
+/// on settled changes, so every wake-up is rechecked: only a dialog cuts the wait. Cancel-safe.
+async fn wait_guarded_answer(t: &Tab, issued: &mut cdp::Issued<'_>) -> MiniResult<Option<Value>> {
+    let deadline = tokio::time::Instant::now() + cdp::CALL_TIMEOUT;
+    loop {
+        let notified = t.auto.signal.notified();
+        tokio::pin!(notified);
+        notified.as_mut().enable();
+        if t.auto.dialog_open() {
+            return Ok(None);
+        }
+        tokio::select! {
+            r = issued.answer_until(deadline) => return r.map(Some),
+            _ = &mut notified => {}
+        }
     }
 }
 

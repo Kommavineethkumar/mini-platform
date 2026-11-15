@@ -662,7 +662,13 @@ async fn app_token(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBo
     if !app.enabled {
         return Err(forbidden(format!("{} is turned off.", app.manifest.name)));
     }
-    let instance = b.get("instance").and_then(|v| v.as_str()).map(|s| s.chars().take(100).collect::<String>());
+    // The view instance is an authenticated claim (`Caller::instance`): `host.webview` binds pages to it and checks
+    // every view-scoped op against it, so it is refused when malformed rather than truncated into another identity.
+    let instance = match b.get("instance") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(v)) if crate::auth::valid_instance(v) => Some(v.clone()),
+        Some(_) => return Err(err(ErrorCode::InvalidInput, "instance must be 1 to 128 printable characters.")),
+    };
     let surface = crate::surfaces::token_claim(&s, &app, &b)?;
     let parent = crate::auth::live_token(&s, &c.token_hash)?;
     let ttl = parent.expires_at.map(|expires| (expires - now_ms()).max(0)).unwrap_or(24 * 3600 * 1000).min(24 * 3600 * 1000);
@@ -1352,27 +1358,82 @@ async fn activity_stats(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult
 
 // ---------------------------------------------------------------- capabilities
 
+/// `host.webview` ops that create a page in, or act on a page bound to, one view (plus `adopt`, which binds one). Their
+/// caller identity (`viewInstance`) is the view instance the app token was minted for (`Caller::instance`); both
+/// engines refuse an op whose view is not the one the page is bound to, so an op missing here would go unchecked.
+const WEBVIEW_INSTANCE_OPS: &[&str] =
+    &["create", "adopt", "closeAll", "setBounds", "show", "hide", "close", "setMuted", "navigate", "back", "forward", "reload", "stop", "input", "edit"];
+
+/// The view-scoped ops that act on the page's content (typing, clicking, editing). An agent's call to one is Mini's
+/// explicit trusted automation path: it names no view (any view it carries is dropped) and acts on whichever view shows
+/// the page. Every other caller is bound to its token's view like any other view-scoped op.
+const WEBVIEW_ACTING_OPS: &[&str] = &["input", "edit"];
+
+/// The view instance a request's headers name: `instance`, or `X-Mini-Instance` (what the SDK's `HostClient` sends). A
+/// header that is present but malformed is refused rather than ignored, and two headers that disagree are refused.
+fn instance_header(headers: &HeaderMap) -> ApiResult<Option<String>> {
+    let mut named: Option<String> = None;
+    for raw in headers.get_all("instance").iter().chain(headers.get_all("x-mini-instance").iter()) {
+        let v = raw
+            .to_str()
+            .ok()
+            .filter(|v| crate::auth::valid_instance(v))
+            .ok_or_else(|| err(ErrorCode::InvalidInput, "The instance header must be 1 to 128 printable characters."))?;
+        match &named {
+            Some(seen) if seen != v => return Err(err(ErrorCode::InvalidInput, "The request names two different view instances.")),
+            Some(_) => {}
+            None => named = Some(v.to_owned()),
+        }
+    }
+    Ok(named)
+}
+
+/// The view a `host.webview` call acts for. Only the token's own claim counts: the instance header is a hint the SDK
+/// sends, accepted when it agrees with the claim and refused when it does not, and the body never names the view. A
+/// view-scoped op needs a token minted for a view (`POST /apps/{id}/token {instance}`); an unbound app token cannot
+/// stand in for one, whatever header or body it carries.
+fn webview_caller_view(c: &Caller, headers: &HeaderMap, scoped: bool) -> ApiResult<Option<String>> {
+    let header = instance_header(headers)?;
+    match (&c.instance, header) {
+        (Some(claim), Some(h)) if h != *claim => Err(forbidden("The instance header does not match the view this token was issued for.")),
+        (Some(claim), _) => Ok(Some(claim.clone())),
+        (None, _) if scoped => Err(forbidden("This call acts for a view: use the token issued for that view.")),
+        (None, _) => Ok(None),
+    }
+}
+
+/// Puts the authenticated view into a `host.webview` call's arguments, replacing whatever identity the body carried.
+fn bind_webview_view(c: &Caller, headers: &HeaderMap, op: &str, app_id: &str, args: &mut Value) -> ApiResult<()> {
+    if WEBVIEW_ACTING_OPS.contains(&op) && c.actor.is_agentic() {
+        if let Some(obj) = args.as_object_mut() {
+            obj.remove("viewInstance");
+            obj.remove("instance");
+        }
+        return Ok(());
+    }
+    let scoped = WEBVIEW_INSTANCE_OPS.contains(&op);
+    let view = webview_caller_view(c, headers, scoped)?;
+    let Some(obj) = args.as_object_mut() else {
+        return if scoped { Err(err(ErrorCode::InvalidInput, "Arguments must be an object.")) } else { Ok(()) };
+    };
+    // A body field never names the caller's view (a stale or forged one must not stand in for the token's claim).
+    obj.remove("viewInstance");
+    if scoped {
+        obj.remove("instance");
+    }
+    let Some(view) = view else { return Ok(()) };
+    obj.insert("viewInstance".into(), json!(view));
+    if op == "adopt" {
+        obj.insert("instance".into(), json!(view));
+        obj.insert("appId".into(), json!(app_id));
+    }
+    Ok(())
+}
+
 async fn cap_call(State(s): State<S>, c: Caller, Path((capability, op)): Path<(String, String)>, headers: HeaderMap, JsonBody(mut args): JsonBody<Value>) -> ApiResult<Response> {
     let app_id = c.app_id.clone().ok_or_else(|| forbidden("Capabilities are called with an app token."))?;
     if capability == "host.webview" {
-        let caller_instance = headers
-            .get("instance")
-            .or_else(|| headers.get("x-mini-instance"))
-            .and_then(|v| v.to_str().ok())
-            .filter(|v| !v.is_empty() && v.len() <= 128 && !v.chars().any(char::is_control))
-            .map(str::to_owned);
-        if op == "adopt" {
-            let instance = caller_instance.ok_or_else(|| err(ErrorCode::InvalidInput, "adopt requires an instance header."))?;
-            let obj = args.as_object_mut().ok_or_else(|| err(ErrorCode::InvalidInput, "Arguments must be an object."))?;
-            obj.insert("instance".into(), json!(instance));
-            obj.insert("viewInstance".into(), json!(instance));
-            obj.insert("appId".into(), json!(app_id));
-            obj.insert("window".into(), json!(headers.get("window").and_then(|v| v.to_str().ok()).unwrap_or(&instance)));
-        } else if let (Some(instance), Some(obj)) = (caller_instance, args.as_object_mut()) {
-            if matches!(op.as_str(), "create" | "closeAll" | "setBounds" | "show" | "hide" | "close" | "setMuted") {
-                obj.insert("viewInstance".into(), json!(instance));
-            }
-        }
+        bind_webview_view(&c, &headers, &op, &app_id, &mut args)?;
     }
     // `schedule` is the host's own: served here until the contract lists it (then caps::call routes it).
     if capability == crate::schedule::CAPABILITY && !mini_contract::CAPABILITIES.contains(&crate::schedule::CAPABILITY) {

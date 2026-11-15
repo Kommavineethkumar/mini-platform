@@ -446,13 +446,17 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                         native.push_windows(None);
                     }
                     let reply = match outcome {
-                        Ok(o) => json!({ "nonce": req.nonce, "ok": true, "windowId": o.window_id, "reused": o.reused }),
+                        // A handoff to a live pop-out: native answers once that window's shell accepted or refused it.
+                        Ok(o) if o.answer_later => None,
+                        Ok(o) => Some(json!({ "nonce": req.nonce, "ok": true, "windowId": o.window_id, "reused": o.reused })),
                         Err(error) => {
                             tracing::debug!(app = %req.app_id, view = %req.view_id, "no new window: {error}");
-                            json!({ "nonce": req.nonce, "ok": false, "error": error })
+                            Some(json!({ "nonce": req.nonce, "ok": false, "error": error }))
                         }
                     };
-                    native.run_in_shell_of(&win, &scripts::window_result_script(&reply));
+                    if let Some(reply) = reply {
+                        native.run_in_shell_of(&win, &scripts::window_result_script(&reply));
+                    }
                 }
                 _ => {}
             },

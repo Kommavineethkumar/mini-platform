@@ -154,8 +154,17 @@ it("routes parsed split and instance requests to distinct running frames, with s
   expect(s.layout.value.items).toHaveLength(2);
   const channel = globalThis.BroadcastChannel;
   vi.stubGlobal("BroadcastChannel", undefined);
+  // A popup that refuses (its handoff queue is full) is alive: the opener says so and does not hand the request elsewhere.
   popParams.mockReturnValueOnce(false);
+  expect(route({ instance: popInstance, params: { tabId: "refused", routedTo: popInstance } })).toBe(popInstance);
+  expect(fa.posted).toHaveLength(2);
+  expect(s.toasts.value.at(-1)?.text).toContain("could not take the request");
+  // A popup whose shell has not loaded yet (no hook) falls back to the main pane.
+  const hook = popup.mock.results[0]!.value as { __MINI_SHELL__?: unknown };
+  const saved = hook.__MINI_SHELL__;
+  delete hook.__MINI_SHELL__;
   expect(route({ instance: popInstance, params: { tabId: "not-ready", routedTo: popInstance } })).toBe(a);
+  hook.__MINI_SHELL__ = saved;
   expect(fa.posted).toHaveLength(3);
   expect(fa.posted[2]).toEqual([expect.objectContaining({ args: expect.objectContaining({ tabId: "not-ready", routedFallback: true }) }), "*"]);
   vi.stubGlobal("BroadcastChannel", channel);
@@ -180,7 +189,8 @@ it("rediscovers live browser and desktop pop-outs across a main-shell reload wit
 
   const popInit = await import("./popWindows");
   const receivedInPopup: unknown[] = [];
-  const closePopup = popInit.bindWebPopSelf("web_survives", "dev.mini.agent", "main", (p) => receivedInPopup.push(p));
+  let popupRefuses = false;
+  const closePopup = popInit.bindWebPopSelf("web_survives", "dev.mini.agent", "main", (p) => { if (popupRefuses) return false; receivedInPopup.push(p); return true; });
   await vi.advanceTimersByTimeAsync(30);
 
   // Simulate main-shell full reload: wipe window state + module cache, and call `openView` BEFORE discovery settles!
@@ -202,6 +212,15 @@ it("rediscovers live browser and desktop pop-outs across a main-shell reload wit
   expect(receivedInPopup).toEqual([{ tabId: "live", routedTo: "pop_web_survives" }]);
   await vi.advanceTimersByTimeAsync(500);
   expect(fMain.posted).toEqual([]); // main pane STILL never stole the live popup's tab!
+
+  // A live popup that refuses (its handoff queue is full) answers `accepted:false`: the opener says so, and no other view gets it.
+  popupRefuses = true;
+  expect(sWeb.openView({ appId: "dev.mini.agent", viewId: "main", instance: "pop_web_survives", params: { tabId: "full", routedTo: "pop_web_survives" } })).toBe("pop_web_survives");
+  await vi.advanceTimersByTimeAsync(500);
+  expect(sWeb.toasts.value.at(-1)?.text).toContain("could not take the request");
+  expect(fMain.posted).toEqual([]);
+  expect(receivedInPopup).toHaveLength(1);
+  popupRefuses = false;
 
   // Simulate a popup that disappeared without delivering `closed` (e.g., closed while opener was reloading):
   // bounded probe timeout falls back cleanly to main pane with `routedFallback: true`
@@ -261,6 +280,45 @@ it("rediscovers live browser and desktop pop-outs across a main-shell reload wit
     "*",
   ]);
   fDesk.reg.unregister();
+  delete (window as unknown as Record<string, unknown>).__MINI__;
+  delete (window as unknown as Record<string, unknown>).ipc;
+  delete (window as unknown as Record<string, unknown>).__MINI_POP_STATE__;
+});
+
+it("desktop: a lost or late answer is unconfirmed, so a pane move keeps its source and a routed hand-off does not fall back", async () => {
+  const ipcPosted: Record<string, unknown>[] = [];
+  Object.assign(window, {
+    __MINI__: { desktop: true, windows: true, windowId: "main" },
+    ipc: { postMessage: (raw: string) => ipcPosted.push(JSON.parse(raw)) },
+  });
+  delete (window as unknown as Record<string, unknown>).__MINI_POP_STATE__;
+  vi.resetModules();
+  const s = await import("./store");
+  const pop = await import("./popWindows");
+  s.apps.value = [agent()];
+  s.layout.value = { mode: 1, items: [] };
+  const pane = s.openView({ appId: "dev.mini.agent", viewId: "main", slot: "pane", params: { tabId: "t" } })!;
+
+  // Move the pane into a window; the desktop's answer says the outcome is unknown (native deadline).
+  s.popOut({ appId: "dev.mini.agent", viewId: "main", params: { tabId: "t" } });
+  expect(ipcPosted.at(-1)).toMatchObject({ type: "window.open" });
+  pop.receiveWindowResult({ nonce: ipcPosted.at(-1)!.nonce, ok: false, unconfirmed: true, windowId: "win_2", error: "That window did not confirm the request." });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(s.layout.value.items.some((i) => i.id === pane)).toBe(true); // never closed on an unknown outcome
+  expect(s.toasts.value.at(-1)?.text).toContain("did not confirm");
+
+  // No answer at all (the opener's own timeout): the same.
+  s.popOut({ appId: "dev.mini.agent", viewId: "main", params: { tabId: "t" } });
+  await vi.advanceTimersByTimeAsync(pop.ANSWER_MS + 1);
+  expect(s.layout.value.items.some((i) => i.id === pane)).toBe(true);
+
+  // A routed hand-off to a live pop-out whose answer is unconfirmed is not re-routed to a main-window view (no second copy).
+  const before = s.layout.value.items.length;
+  s.openView({ appId: "dev.mini.agent", viewId: "main", instance: "pop_win_2", params: { tabId: "x", routedTo: "pop_win_2" } });
+  pop.receiveWindowResult({ nonce: ipcPosted.at(-1)!.nonce, ok: false, unconfirmed: true, windowId: "win_2", error: "That window did not confirm the request." });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(s.layout.value.items.length).toBe(before);
+
   delete (window as unknown as Record<string, unknown>).__MINI__;
   delete (window as unknown as Record<string, unknown>).ipc;
   delete (window as unknown as Record<string, unknown>).__MINI_POP_STATE__;

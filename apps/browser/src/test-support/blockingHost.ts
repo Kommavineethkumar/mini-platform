@@ -12,7 +12,7 @@
 import { vi } from "vitest";
 
 export type EngineKind = "webkit" | "chromium";
-export interface Trigger { dialog?: { kind: "alert" | "confirm" | "prompt" | "beforeunload"; message: string; defaultText?: string }; after?: number; blocksOp?: boolean }
+export interface Trigger { dialog?: { kind: "alert" | "confirm" | "prompt" | "beforeunload"; message: string; defaultText?: string }; after?: number; blocksOp?: boolean; /** Chromium script path: the engine stops waiting once the dialog opens and answers `settled: false` (the op is still in flight). */ unsettled?: boolean }
 
 const SCRIPT_ACTIONS = new Set(["fill", "select", "check", "uncheck", "focus"]);
 
@@ -55,10 +55,11 @@ export function createHost(engine: EngineKind, opts: { scriptTimeoutMs?: number 
     return requestId;
   };
 
-  const fire = async (ref: string | undefined, script_: boolean) => {
+  const fire = async (ref: string | undefined, script_: boolean): Promise<{ settled?: false }> => {
     const t = ref ? st.triggers.get(ref) : undefined;
-    if (!t?.dialog) return;
+    if (!t?.dialog) return {};
     setTimeout(() => openDialog(t.dialog!), t.after ?? 10);
+    if (script_ && t.unsettled) { await new Promise((r) => setTimeout(r, (t.after ?? 10) + 5)); return { settled: false }; }
     // A script-path action runs the page's handler inside the op: the op cannot finish while the dialog is open.
     if (script_ && t.blocksOp !== false) {
       await new Promise<void>((resolve, reject) => {
@@ -66,6 +67,7 @@ export function createHost(engine: EngineKind, opts: { scriptTimeoutMs?: number 
         st.waiters.push(() => { clearTimeout(timer); resolve(); });
       });
     }
+    return {};
   };
 
   const wv = {
@@ -78,8 +80,8 @@ export function createHost(engine: EngineKind, opts: { scriptTimeoutMs?: number 
     perform: vi.fn(async (_id: string, a: any): Promise<any> => {
       const isScript = SCRIPT_ACTIONS.has(a.action);
       if (isScript) await script("perform");
-      await fire(a.ref, isScript);
-      return { trusted: !isScript };
+      const extra = await fire(a.ref, isScript);
+      return { trusted: !isScript, ...extra };
     }),
     overlay: vi.fn(async (_id: string, _a: any) => { await script("overlay"); return {}; }),
     consoleLog: vi.fn(async (_id: string, _a?: any): Promise<any> => ({ entries: [], next: 0 })),

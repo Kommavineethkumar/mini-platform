@@ -407,6 +407,52 @@ async fn shell_token_and_agent_connect_refuse_foreign_origins() {
     t.host.stop().await.unwrap();
 }
 
+/// A standalone dev page served from another loopback origin (a Vite dev server: `http://localhost:5173`, while the host
+/// is `http://127.0.0.1:<port>`) runs `mintStandalone` and then names its view on every call (`X-Mini-Instance`). The
+/// browser preflights those requests against the real host's CORS layer, so the header must be allowed there; a
+/// foreign origin still gets no CORS grant.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn standalone_dev_origin_preflight_allows_the_view_instance_header() {
+    let t = start().await;
+    t.install(&tools_pkg(&t.pkgs), &[]).await;
+    let dev = "http://localhost:5173";
+    assert_ne!(dev, format!("http://127.0.0.1:{}", t.host.addr.port()), "the page must be cross-origin to the host");
+    let mint = t.url("/api/v1/apps/dev.test.tools/token");
+    let preflight = |origin: &'static str| {
+        let url = mint.clone();
+        tokio::task::spawn_blocking(move || {
+            let a: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
+            let r = a
+                .options(&url)
+                .header("Origin", origin)
+                .header("Access-Control-Request-Method", "POST")
+                .header("Access-Control-Request-Headers", "authorization,content-type,x-mini-instance")
+                .call()
+                .unwrap();
+            let h = |k: &str| r.headers().get(k).and_then(|v| v.to_str().ok()).unwrap_or("").to_ascii_lowercase();
+            (r.status().as_u16(), h("access-control-allow-origin"), h("access-control-allow-headers"))
+        })
+    };
+    let (st, origin, headers) = preflight(dev).await.unwrap();
+    assert!((200..300).contains(&st), "preflight status {st}");
+    assert_eq!(origin, dev);
+    for want in ["authorization", "content-type", "x-mini-instance"] {
+        assert!(headers.split(',').any(|h| h.trim() == want), "{want} missing from allowed headers: {headers}");
+    }
+    // The actual requests the preflight cleared: the mint (shell token) and a view-named call with the minted token.
+    let (st, r) = call_h("POST", mint.clone(), Some(t.shell.clone()), Some(json!({ "instance": "dev" })), vec![("Origin", dev.into()), ("X-Mini-Instance", "dev".into())]).await;
+    assert_eq!(st, 200, "{r}");
+    assert_eq!(r["__headers"]["access-control-allow-origin"], dev);
+    let app = r["token"].as_str().unwrap().to_string();
+    let (st, r) = call_h("GET", t.url("/api/v1/status"), Some(app), None, vec![("Origin", dev.into()), ("X-Mini-Instance", "dev".into())]).await;
+    assert_eq!(st, 200, "the minted token, naming its own view, is accepted cross-origin: {r}");
+    assert_eq!(r["__headers"]["access-control-allow-origin"], dev);
+    // A foreign origin is not granted CORS, header or not.
+    let (_, origin, _) = preflight("https://evil.example").await.unwrap();
+    assert_eq!(origin, "", "a foreign origin gets no CORS grant");
+    t.host.stop().await.unwrap();
+}
+
 // ---------------------------------------------------------------- 4. vault
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

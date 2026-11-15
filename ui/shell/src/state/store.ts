@@ -3,7 +3,7 @@ import { batch, computed, effect, signal } from "@preact/signals";
 import type { ApprovalRequest, Context, ContextsTree, InstalledApp, MiniEvent, Slot } from "@mini/types";
 import { getMotion, onMotion, setMotion, type MotionPref } from "@mini/kit";
 import { api, bootstrap, explain, hostUrl, shellToken, type SessionInfo } from "../api/client";
-import { broadcast, frameById, post } from "../frame/bridge";
+import { broadcast, callFrame, frameById, post, type FrameCtx } from "../frame/bridge";
 import { createEventClient, eventsUrl } from "./events";
 import { recordOpen } from "./usage";
 import { applyIsland, pickIsland, pruneIsland, requestEntry, sortEntries, sweepIsland, type IslandEntry, type IslandMap } from "./island";
@@ -12,11 +12,12 @@ import {
   type MoveTarget, type Mode, type ShellLayout, type ViewItem,
 } from "./layout";
 import { pageIcon, pageTitle } from "./pages";
-import { canProbeWebPop, desktopWindowId, discoverPopWindows, findPopInstance, forgetDesktopPop, isDesktop, openNativeWindow, paramsFit, popFrameId, popUrl, probeWebPop, registerWebPop, requestWindows, shouldAnswerUi, windowsSupported } from "./popWindows";
+import { canProbeWebPop, desktopWindowId, discoverPopWindows, findPopInstance, forgetDesktopPop, isDesktop, openNativeWindow, paramsFit, popFrameId, popUrl, probeWebPop, registerWebPop, requestWindows, setWebPopRefusalHandler, shouldAnswerUi, windowsSupported } from "./popWindows";
 import { tabDrag, setTabDrag } from "./tabDrag";
 export { tabDrag, setTabDrag } from "./tabDrag";
 import { outsideTabDrop, tabDropRequest } from "./tabDrop";
 import { viewParamsCommand } from "./viewParams";
+import { PopHandoff, reloadedNavigation, sessionHandoffStore, urlPopParams, type FrameHandoff } from "./popHandoff";
 import { createMotionSync } from "./motion";
 import { CLAIM_GRACE_MS, ReviewTracker, type PendingReview } from "./installReviews";
 import { startTarget } from "./startPage";
@@ -269,6 +270,8 @@ export function toast(text: string, o: { action?: string; onAction?: () => void;
   return id;
 }
 export const dismissToast = (id: number) => { toasts.value = toasts.value.filter((t) => t.id !== id); };
+// A browser pop-out that refused a warm handoff answers after the fact; the opener says so here.
+setWebPopRefusalHandler((error) => { toast(error, { icon: "warn" }); });
 
 // ------------------------------------------------------------------ layout actions
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
@@ -402,7 +405,14 @@ export function openView(req: OpenRequest): string | null {
       }
       if (pop.direct) {
         pop.win.focus?.();
-        if (req.params === undefined || pop.win.__MINI_SHELL__?.popParams?.(req.params) === true) return pop.frameId;
+        if (req.params === undefined) return pop.frameId;
+        const deliver = pop.win.__MINI_SHELL__?.popParams;
+        // No hook yet: the popup's shell has not loaded, so fall back below. A hook that says false *refused* the params
+        // (its queue is full): the window is alive, so falling back would hand the same request to a second view.
+        if (deliver) {
+          if (deliver(req.params) !== true) toast("That window could not take the request. Try again when it is ready.", { icon: "warn" });
+          return pop.frameId;
+        }
       }
     }
     if (canProbeWebPop(req.instance, req.appId, viewId!)) {
@@ -461,16 +471,96 @@ export function deliverParams(itemId: string, params: unknown) {
 export const popParamsOverride = signal<{ seq: number; params: unknown } | null>(null);
 let popParamsSeq = 0;
 
-/** Exposed as `window.__MINI_SHELL__.popParams` inside pop-out windows: deliver warm `params` to this pop-out's view. */
-export function receivePopParams(params: unknown): boolean {
-  const pop = new URLSearchParams(location.search).get("pop");
-  if (!pop) return false;
-  popParamsOverride.value = { seq: ++popParamsSeq, params };
+/** This pop-out window's view, parsed from `?pop=<app>/<view>` and `?window=` (null in the main window). */
+function popTarget(): { appId: string; viewId: string; itemId: string } | null {
+  const search = new URLSearchParams(location.search);
+  const pop = search.get("pop");
+  if (!pop) return null;
   const cut = pop.indexOf("/");
   const appId = cut > 0 ? decodeURIComponent(pop.slice(0, cut)) : decodeURIComponent(pop);
   const viewId = cut > 0 ? decodeURIComponent(pop.slice(cut + 1)) : "main";
-  const itemId = popFrameId(appId, viewId, desktopWindowId() ?? new URLSearchParams(location.search).get("window") ?? undefined);
-  deliverParams(itemId, params);
+  return { appId, viewId, itemId: popFrameId(appId, viewId, desktopWindowId() ?? search.get("window") ?? undefined) };
+}
+
+// One controller per pop-out view (state/popHandoff.ts). Its state lives in this window's sessionStorage, so a reloaded
+// shell resumes from the latest handoff instead of replaying the cold open in its address as a fresh one.
+// A shell that came from a reload (or cannot read what it saved) resumes rather than replay that cold open (fails closed).
+let popHandoff: { itemId: string; search: string; h: PopHandoff } | undefined;
+function popHandoffFor(itemId: string): PopHandoff {
+  const search = location.search;
+  if (popHandoff?.itemId !== itemId || popHandoff.search !== search) {
+    const h = new PopHandoff(urlPopParams(search), sessionHandoffStore(itemId), {
+      reloaded: reloadedNavigation(),
+      onStoreError: (what) => console.warn(`[mini] pop-out handoff state could not be saved (${what}); this window takes no new requests until it is reloaded`),
+    });
+    popHandoff = { itemId, search, h };
+  }
+  return popHandoff.h;
+}
+
+/**
+ * Post the queued handoff events to the ready document, in order, each with its handoff id (`handoffId`; `redelivered`
+ * when an earlier document may already have had it). The answer settles an event: `output.applied: true` means the
+ * app's handoff listener finished with it, `applied: false` that it failed (not completed: the next document gets it
+ * again), any other answer is a best-effort receipt (or a legacy SDK). No answer
+ * leaves it in flight for a capable document (the next document gets it again) and counts as handed out for a legacy
+ * one (state/popHandoff.ts). A document closed first leaves it in flight as well.
+ */
+function flushPopHandoff(h: PopHandoff, ctx: FrameCtx) {
+  const { doc, entries } = h.drain();
+  const wait = h.capable ? POP_HANDOFF_APPLY_MS : POP_HANDOFF_ACK_MS;
+  for (const e of entries) {
+    const args = { ...viewParamsCommand(e.params).args, handoffId: e.id, ...(e.redelivered ? { redelivered: true } : {}) };
+    void callFrame(ctx, "view.params", args, wait).then((r) => {
+      if (r.error?.code === "internal") return; // the frame was closed (bridge.ts): nothing answered
+      if (r.error?.code === "timeout") {
+        console.warn(`[mini] pop-out handoff ${e.seq} to ${ctx.itemId} is unconfirmed (no SDK reply)`);
+        h.settle(e.seq, doc, "unanswered");
+        return;
+      }
+      const out = r.output as { applied?: unknown; error?: unknown } | null | undefined;
+      const applied = out && typeof out === "object" ? out.applied : undefined;
+      if (applied === false) console.warn(`[mini] pop-out handoff ${e.seq} to ${ctx.itemId} failed in the app; the next document gets it again`, out?.error);
+      h.settle(e.seq, doc, applied === true ? "applied" : applied === false ? "failed" : "received");
+    });
+  }
+}
+/** A legacy document answers on receipt; past this its event counts as handed out (it is never posted to it again). */
+const POP_HANDOFF_ACK_MS = 15_000;
+/** A capable document answers once the app applied the handoff (a move can wait on a page load); a timeout settles nothing. */
+const POP_HANDOFF_APPLY_MS = 10 * 60_000;
+
+/** The handoff hooks of this pop-out's own app frame (`AppFrame` `handoff`), or undefined for any other frame. */
+export function popFrameHandoff(itemId: string): FrameHandoff | undefined {
+  const t = popTarget();
+  if (!t || t.appId === CORE || t.itemId !== itemId) return undefined;
+  const h = popHandoffFor(itemId);
+  let ctx: FrameCtx | undefined;
+  return {
+    begin: (capable) => h.begin(capable),
+    ready: (c) => { ctx = c; flushPopHandoff(h, c); },
+    done: (id, ok) => h.done(id, ok),
+    // A consumer that subscribed after the document's hello: what was held back from it (moves) can go out now.
+    mode: (complete) => { h.mode(complete); if (ctx) flushPopHandoff(h, ctx); },
+  };
+}
+
+/** Test seam: forget this window's controller (a reloaded shell makes a new one from its store). */
+export function resetPopHandoffForTests() { popHandoff = undefined; }
+
+/** Exposed as `window.__MINI_SHELL__.popParams` inside pop-out windows: deliver warm `params` to this pop-out's view. */
+export function receivePopParams(params: unknown): boolean {
+  const t = popTarget();
+  if (!t) return false;
+  if (t.appId !== CORE) {
+    const h = popHandoffFor(t.itemId);
+    const r = h.accept(params);
+    if (!r.ok) { toast(r.error, { icon: "warn" }); return false; }
+    // Not ready (loading, or a new document between its hello and its init): AppFrame drains the queue after init.
+    const ctx = frameById(t.itemId);
+    if (ctx?.ready) flushPopHandoff(h, ctx);
+  }
+  popParamsOverride.value = { seq: ++popParamsSeq, params };
   return true;
 }
 

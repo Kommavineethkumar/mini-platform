@@ -1,5 +1,6 @@
 //! Deterministic CDP fixture: real command/response transport, with no browser process or timing sleeps.
 use super::*;
+use super::media::{mute_script, MediaHook};
 use futures_util::{SinkExt, StreamExt};
 use mini_contract::{Actor, CapCall, CapOutput, Capability};
 use tokio_tungstenite::tungstenite::Message;
@@ -11,6 +12,22 @@ struct Fixture {
     cr: Arc<Chromium>,
     browser: Arc<Browser>,
     commands: Arc<Mutex<Vec<Value>>>,
+    /// CDP methods the fake browser answers with an error (a stream that will not restart, a target that went away).
+    failing: Arc<Mutex<Vec<&'static str>>>,
+    /// CDP methods the fake browser never answers (a navigation a dialog or a login prompt holds open), until
+    /// [`Fixture::release`] answers the ones withheld so far.
+    held: Arc<Mutex<Vec<&'static str>>>,
+    /// CDP methods answered with the error of a context that is gone (a document that navigated away).
+    gone: Arc<Mutex<Vec<&'static str>>>,
+    /// `Runtime.evaluate` contexts (their `contextId`, `null` for the session's default one) answered as gone: a
+    /// document that navigated away while its frame stayed.
+    gone_ctx: Arc<Mutex<Vec<Value>>>,
+    /// The value `Runtime.evaluate` returns (`true`: the mute script applied).
+    eval_value: Arc<Mutex<Value>>,
+    /// Per session, the frame tree `Page.getFrameTree` answers (default: the session's main frame alone, `main` for the
+    /// page's session and `<session>-frame` for a child's).
+    trees: Arc<Mutex<HashMap<String, Value>>>,
+    release: tokio::sync::mpsc::UnboundedSender<&'static str>,
     server: tokio::task::JoinHandle<()>,
 }
 impl Drop for Fixture {
@@ -22,20 +39,67 @@ impl Fixture {
         let port = listener.local_addr().unwrap().port();
         let commands = Arc::new(Mutex::new(Vec::new()));
         let seen = commands.clone();
+        let failing: Arc<Mutex<Vec<&'static str>>> = Arc::new(Mutex::new(Vec::new()));
+        let fail = failing.clone();
+        let held: Arc<Mutex<Vec<&'static str>>> = Arc::new(Mutex::new(Vec::new()));
+        let hold = held.clone();
+        let gone: Arc<Mutex<Vec<&'static str>>> = Arc::new(Mutex::new(Vec::new()));
+        let lost = gone.clone();
+        let gone_ctx: Arc<Mutex<Vec<Value>>> = Arc::new(Mutex::new(Vec::new()));
+        let lost_ctx = gone_ctx.clone();
+        let eval_value = Arc::new(Mutex::new(json!(true)));
+        let evaluates = eval_value.clone();
+        let trees: Arc<Mutex<HashMap<String, Value>>> = Arc::new(Mutex::new(HashMap::new()));
+        let frame_trees = trees.clone();
+        let (release, mut released) = tokio::sync::mpsc::unbounded_channel::<&'static str>();
         let server = tokio::spawn(async move {
             let (socket, _) = listener.accept().await.unwrap();
             let mut ws = tokio_tungstenite::accept_async(socket).await.unwrap();
-            while let Some(Ok(Message::Text(text))) = ws.next().await {
-                let v: Value = serde_json::from_str(&text).unwrap();
-                seen.lock().unwrap().push(v.clone());
+            let answer = |v: &Value| {
                 let result = match v["method"].as_str().unwrap() {
                     "Target.createTarget" => json!({"targetId":"target"}),
                     "Target.attachToTarget" => json!({"sessionId":"session"}),
                     "Page.navigate" => json!({"errorText":"net::ERR_CONNECTION_REFUSED"}),
-                    "Page.getNavigationHistory" => json!({"currentIndex":0,"entries":[{}]}),
+                    "Page.getNavigationHistory" => json!({"currentIndex":1,"entries":[{"id":1},{"id":2},{"id":3}]}),
+                    "Page.addScriptToEvaluateOnNewDocument" => json!({"identifier":format!("script-{}",v["id"])}),
+                    "Runtime.evaluate" => json!({"result":{"type":"boolean","value":evaluates.lock().unwrap().clone()}}),
+                    "Page.createIsolatedWorld" => json!({"executionContextId":7}),
+                    "Page.getFrameTree" => {
+                        let session = v["sessionId"].as_str().unwrap_or("");
+                        frame_trees.lock().unwrap().get(session).cloned().unwrap_or_else(|| {
+                            let root = if session == "session" { "main".to_owned() } else { format!("{session}-frame") };
+                            json!({"frameTree":{"frame":{"id":root}}})
+                        })
+                    }
                     _ => json!({}),
                 };
-                if ws.send(Message::Text(json!({"id":v["id"],"result":result}).to_string().into())).await.is_err() { break; }
+                json!({"id":v["id"],"result":result}).to_string()
+            };
+            let mut parked: Vec<Value> = Vec::new();
+            loop {
+                let v: Value = tokio::select! {
+                    m = ws.next() => match m { Some(Ok(Message::Text(text))) => serde_json::from_str(&text).unwrap(), _ => break },
+                    Some(method) = released.recv() => {
+                        let (now, keep): (Vec<Value>, Vec<Value>) = parked.drain(..).partition(|v| v["method"] == method);
+                        parked = keep;
+                        for v in now { if ws.send(Message::Text(answer(&v).into())).await.is_err() { return; } }
+                        continue;
+                    }
+                };
+                seen.lock().unwrap().push(v.clone());
+                if fail.lock().unwrap().iter().any(|m| v["method"] == *m) {
+                    let reply = json!({"id":v["id"],"error":{"code":-32000,"message":"Target closed"}});
+                    if ws.send(Message::Text(reply.to_string().into())).await.is_err() { break; }
+                    continue;
+                }
+                let ctx_gone = v["method"] == "Runtime.evaluate" && lost_ctx.lock().unwrap().contains(&v["params"].get("contextId").cloned().unwrap_or(Value::Null));
+                if ctx_gone || lost.lock().unwrap().iter().any(|m| v["method"] == *m) {
+                    let reply = json!({"id":v["id"],"error":{"code":-32000,"message":"Cannot find context with specified id"}});
+                    if ws.send(Message::Text(reply.to_string().into())).await.is_err() { break; }
+                    continue;
+                }
+                if hold.lock().unwrap().iter().any(|m| v["method"] == *m) { parked.push(v); continue; }
+                if ws.send(Message::Text(answer(&v).into())).await.is_err() { break; }
             }
         });
         let (cdp, _) = Cdp::connect(&format!("ws://127.0.0.1:{port}/devtools/browser/test")).await.unwrap();
@@ -49,7 +113,12 @@ impl Fixture {
             last_used:Mutex::new(Instant::now()), kill:Mutex::new(None), done:watch::channel(false).1,
         });
         cr.browsers.lock().unwrap().insert((browser.pack.clone(),Store::Personal),browser.clone());
-        Self {_dir:dir,host,cr,browser,commands,server}
+        Self {_dir:dir,host,cr,browser,commands,failing,held,gone,gone_ctx,eval_value,trees,release,server}
+    }
+    /// Stop withholding `method` and answer the commands of it withheld so far.
+    fn release(&self, method: &'static str) {
+        self.held.lock().unwrap().retain(|m| *m != method);
+        self.release.send(method).unwrap();
     }
     async fn create(&self, url: &str) -> (String, Option<String>) {
         self.cr.create(&self.browser.launch,"app",&Context::default(),Store::Personal,"pane-1",url,(400,300),1.0,false,82).await.unwrap()
@@ -62,6 +131,49 @@ impl Fixture {
             CapOutput::Json(v)=>Ok(v), _=>panic!("expected JSON"),
         }
     }
+}
+
+#[tokio::test]
+async fn a_late_fenced_adoption_cannot_take_the_page_back_from_a_later_winner() {
+    let f=Fixture::new().await;
+    let (id,_)=f.create("about:blank").await;
+    // The winner (token 5) gets there first; the paused mover's adoption (token 3) arrives afterwards.
+    let won=f.cr.adopt(&id,"app","winner",Some(5)).await.unwrap();
+    assert_eq!((won["adopted"].clone(),won["fence"].clone()),(json!(true),json!(5)),"the token is echoed");
+    let late=f.cr.adopt(&id,"app","mover",Some(3)).await.unwrap();
+    assert_eq!(late,json!({"id":id,"adopted":false,"reason":"fenced","fence":5}));
+    assert_eq!(f.cr.adopt(&id,"app","mover",Some(5)).await.unwrap()["reason"],"fenced","an equal token is not newer");
+    assert_eq!(f.lifecycle("hide",&id,Some("mover")).await.unwrap_err().code,ErrorCode::Forbidden,"the mover got nothing");
+    f.lifecycle("hide",&id,Some("winner")).await.unwrap();
+    // Through the router too (the Browser's `wv.adopt` path), including the stale holder taking it back with a higher token.
+    let route=|args:Value| {
+        let call=CapCall{actor:Actor::App{app_id:"app".into()},app_id:Some("app".into()),context:Context::default(),op:"adopt".into(),args,constraints:json!({}),env:f.host.env()};
+        super::super::WebviewRouter(f.host.engines.clone()).call(call)
+    };
+    let CapOutput::Json(late)=route(json!({"id":id,"instance":"mover","fence":4})).await.unwrap() else { panic!("expected JSON") };
+    assert_eq!(late["reason"],"fenced");
+    let CapOutput::Json(r)=route(json!({"id":id,"instance":"pane-1","fence":6})).await.unwrap() else { panic!("expected JSON") };
+    assert_eq!((r["adopted"].clone(),r["fence"].clone()),(json!(true),json!(6)));
+    assert!(route(json!({"id":id,"instance":"pane-1","fence":-1})).await.is_err(),"a fence is a non-negative integer");
+    // A tokenless (older or stale) caller cannot rebind the page from the fenced holder; the holder itself still can.
+    let stale=f.cr.adopt(&id,"app","pane-3",None).await.unwrap();
+    assert_eq!(stale,json!({"id":id,"adopted":false,"reason":"fenced","fence":6}));
+    let CapOutput::Json(stale)=route(json!({"id":id,"instance":"pane-3"})).await.unwrap() else { panic!("expected JSON") };
+    assert_eq!(stale["reason"],"fenced","through the router too");
+    f.lifecycle("hide",&id,Some("pane-1")).await.unwrap();
+    let same=f.cr.adopt(&id,"app","pane-1",None).await.unwrap();
+    assert_eq!((same["adopted"].clone(),same.get("fence").cloned()),(json!(true),None));
+    // The capability probe: an unknown id with an invalid token is refused as invalid input, before any lookup.
+    let Err(probe)=route(json!({"id":format!("{id}probe"),"instance":"pane-1","fence":-1})).await else { panic!("the probe must be refused") };
+    assert_eq!(probe.code,ErrorCode::InvalidInput);
+}
+
+#[tokio::test]
+async fn tokenless_adoption_works_until_fencing_takes_part() {
+    let f=Fixture::new().await;
+    let (id,_)=f.create("about:blank").await;
+    let legacy=f.cr.adopt(&id,"app","pane-3",None).await.unwrap();
+    assert_eq!((legacy["adopted"].clone(),legacy.get("fence").cloned()),(json!(true),None),"older callers are not fenced or echoed");
 }
 
 #[tokio::test]
@@ -96,7 +208,7 @@ async fn adoption_fences_scoped_and_unscoped_lifecycle_calls() {
     let (id,_)=f.create("about:blank").await;
     for op in ["setBounds","hide"] {f.lifecycle(op,&id,None).await.unwrap();}
     f.cr.update(&id,|t|t.muted=true);
-    let adopted=f.cr.adopt(&id,"app","pane-2").await.unwrap();
+    let adopted=f.cr.adopt(&id,"app","pane-2",None).await.unwrap();
     assert_eq!(adopted["muted"],true);
     let before=f.commands.lock().unwrap().len();
     for op in ["setBounds","hide","show","close"] {
@@ -117,7 +229,7 @@ async fn adoption_fences_scoped_and_unscoped_lifecycle_calls() {
         .create(&f.browser.launch, "app", &Context::default(), Store::Personal, "pane-1", "about:blank", (400, 300), 1.0, false, 82)
         .await
         .unwrap();
-    host_with_native.engines.chromium.adopt(&mixed_id, "app", "pane-2").await.unwrap();
+    host_with_native.engines.chromium.adopt(&mixed_id, "app", "pane-2", None).await.unwrap();
     let call = CapCall {
         actor: Actor::App { app_id: "app".into() },
         app_id: Some("app".into()),
@@ -139,7 +251,7 @@ async fn adoption_fences_scoped_and_unscoped_lifecycle_calls() {
     f.lifecycle("close",&id,Some("pane-2")).await.unwrap();
     assert_eq!(f.cr.pages_open(),0);
     let (id,_)=f.create("about:blank").await;
-    f.cr.adopt(&id,"app","pane-2").await.unwrap();
+    f.cr.adopt(&id,"app","pane-2",None).await.unwrap();
     assert_eq!(f.lifecycle("closeAll",&id,Some("pane-2")).await.unwrap()["closed"],1);
     let (id,_)=f.create("about:blank").await;
     f.lifecycle("close",&id,None).await.unwrap();
@@ -155,7 +267,7 @@ async fn queued_old_lifecycle_rechecks_after_adoption_owns_stream_lock() {
             let (id,_)=f.create("about:blank").await;
             let tab=f.cr.tab_of(&id,"app").unwrap();
             let guard=tab.stream_lock.lock().await;
-            let adoption=f.cr.adopt(&id,"app","pane-2");
+            let adoption=f.cr.adopt(&id,"app","pane-2",None);
             tokio::pin!(adoption);
             assert!(poll_fn(|cx| Poll::Ready(adoption.as_mut().poll(cx))).await.is_pending());
             let stale=f.lifecycle(op,&id,instance);
@@ -178,6 +290,178 @@ async fn queued_old_lifecycle_rechecks_after_adoption_owns_stream_lock() {
     }
 }
 
+/// Poll `fut` once; it must be waiting (for the stream lock).
+async fn pending<F: Future>(fut: std::pin::Pin<&mut F>) {
+    let mut fut = fut;
+    assert!(poll_fn(|cx| Poll::Ready(fut.as_mut().poll(cx))).await.is_pending());
+}
+
+#[tokio::test]
+async fn a_view_op_blocked_behind_an_aba_handback_is_refused() {
+    // pane-1 sends an op while an adoption holds the stream lock; before the op gets the lock, the page goes to pane-2
+    // and back to pane-1 (or pane-1 re-adopts it, tokenless). The instance matches again when the op runs, but the
+    // ownership generation it snapshotted does not, so it never touches the page.
+    type Step = (&'static str, Option<u64>);
+    let scenarios: [&[Step]; 3] = [
+        &[("pane-2", None), ("pane-1", None)],
+        &[("pane-2", Some(1)), ("pane-1", Some(2))],
+        &[("pane-1", None)],
+    ];
+    let ops: [(&str, Value); 9] = [
+        ("navigate", json!({"url":"https://stale.example/"})),
+        ("back", json!({})), ("forward", json!({})), ("reload", json!({})), ("stop", json!({})),
+        ("setBounds", json!({"bounds":{"x":0,"y":0,"w":640,"h":480}})), ("hide", json!({})),
+        ("setMuted", json!({"muted":true})), ("close", json!({})),
+    ];
+    let f=Fixture::new().await;
+    let route=|op:&str,id:&str,instance:&str,extra:&Value| {
+        let mut args=json!({"id":id,"viewInstance":instance});
+        for (k,v) in extra.as_object().unwrap() { args[k]=v.clone(); }
+        let call=CapCall{actor:Actor::App{app_id:"app".into()},app_id:Some("app".into()),context:Context::default(),op:op.into(),args,constraints:json!({}),env:f.host.env()};
+        super::super::WebviewRouter(f.host.engines.clone()).call(call)
+    };
+    for steps in scenarios {
+        for (op, extra) in &ops {
+            let (id,_)=f.create("about:blank").await;
+            let tab=f.cr.tab_of(&id,"app").unwrap();
+            let guard=tab.stream_lock.lock().await;
+            let mut adoptions=Vec::new();
+            for (instance,fence) in steps {
+                let mut a=Box::pin(f.cr.adopt(&id,"app",instance,*fence));
+                pending(a.as_mut()).await;
+                adoptions.push(a);
+            }
+            let mut stale=Box::pin(route(op,&id,"pane-1",extra));
+            pending(stale.as_mut()).await;
+            drop(guard);
+            for a in adoptions { assert_eq!(a.await.unwrap()["adopted"],true,"{op} {steps:?}"); }
+            let before=f.commands.lock().unwrap().len();
+            let Err(e)=stale.await else { panic!("{op} {steps:?}: a stale op went through") };
+            assert_eq!(e.code,ErrorCode::Forbidden,"{op} {steps:?}");
+            assert_eq!(f.commands.lock().unwrap().len(),before,"{op} {steps:?}: no CDP command was sent");
+            let tab=f.cr.tab_of(&id,"app").unwrap();
+            assert_eq!((tab.view_instance.as_str(),tab.width,tab.muted,tab.url.as_str()),("pane-1",400,false,"about:blank"),"{op} {steps:?}");
+            // The current ownership's own ops go through.
+            let CapOutput::Json(_)=route("hide",&id,"pane-1",&json!({})).await.unwrap() else { panic!() };
+            f.lifecycle("close",&id,Some("pane-1")).await.unwrap();
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_checked_view_command_is_issued_before_a_queued_adoption_rebinds_the_page() {
+    // pane-1's op is queued for the stream lock with an adoption to pane-2 queued right behind it. The op passes its view
+    // check when it gets the lock; its page command must then reach the engine before the adoption rebinds the page (the
+    // adoption's own commands, starting with the stream restart, come after it), whether the op needs one round trip
+    // (navigate, reload, stop) or two (back/forward read the history first). And a command whose answer a dialog holds
+    // open must not hold the lock: the adoption completes while the op is still waiting.
+    let ops: [(&str, Value, &str); 5] = [
+        ("navigate", json!({"url":"https://next.example/"}), "Page.navigate"),
+        ("back", json!({}), "Page.navigateToHistoryEntry"),
+        ("forward", json!({}), "Page.navigateToHistoryEntry"),
+        ("reload", json!({}), "Page.reload"),
+        ("stop", json!({}), "Page.stopLoading"),
+    ];
+    let f=Fixture::new().await;
+    let route=|op:&str,id:&str,extra:&Value| {
+        let mut args=json!({"id":id,"viewInstance":"pane-1"});
+        for (k,v) in extra.as_object().unwrap() { args[k]=v.clone(); }
+        let call=CapCall{actor:Actor::App{app_id:"app".into()},app_id:Some("app".into()),context:Context::default(),op:op.into(),args,constraints:json!({}),env:f.host.env()};
+        super::super::WebviewRouter(f.host.engines.clone()).call(call)
+    };
+    for held in [false,true] {
+        for (op,extra,method) in &ops {
+            let (id,_)=f.create("about:blank").await;
+            f.lifecycle("show",&id,Some("pane-1")).await.unwrap();
+            if held { f.held.lock().unwrap().push(method); }
+            let tab=f.cr.tab_of(&id,"app").unwrap();
+            let guard=tab.stream_lock.lock().await;
+            let mut command=Box::pin(route(op,&id,extra));
+            pending(command.as_mut()).await;
+            let mut adoption=Box::pin(f.cr.adopt(&id,"app","pane-2",Some(1)));
+            pending(adoption.as_mut()).await;
+            let start=f.commands.lock().unwrap().len();
+            drop(guard);
+            // Drive both: the op owns the lock first (the lock is fair), then the adoption.
+            let (adopted,result)=tokio::time::timeout(Duration::from_secs(5),async {
+                match futures_util::future::select(adoption,command.as_mut()).await {
+                    futures_util::future::Either::Left((adopted,_)) => (adopted,None),
+                    futures_util::future::Either::Right((result,adoption)) => (adoption.await,Some(result)),
+                }
+            }).await.unwrap_or_else(|_| panic!("{op} held={held}: the adoption waited for the op's answer"));
+            assert_eq!(adopted.unwrap()["adopted"],true,"{op} held={held}");
+            if held {
+                assert!(result.is_none(),"{op}: its answer is still held");
+                pending(command.as_mut()).await;
+            } else if let Some(Err(e))=&result {
+                // The fake browser answers navigate with a load error; what matters is that the view check passed.
+                assert_ne!(e.code,ErrorCode::Forbidden,"{op}: pane-1 still held the page when it was checked");
+            }
+            let sent:Vec<String>=f.commands.lock().unwrap()[start..].iter().map(|c| c["method"].as_str().unwrap().to_owned()).collect();
+            let issued=sent.iter().position(|m| m==method).unwrap_or_else(|| panic!("{op} held={held}: {method} was never sent: {sent:?}"));
+            let rebound=sent.iter().position(|m| m=="Page.stopScreencast").unwrap_or_else(|| panic!("{op} held={held}: no stream restart: {sent:?}"));
+            assert!(issued<rebound,"{op} held={held}: the command reached the engine after the adoption: {sent:?}");
+            assert_eq!(f.cr.tab_of(&id,"app").unwrap().view_instance,"pane-2");
+            drop(command);
+            f.held.lock().unwrap().clear();
+            f.lifecycle("close",&id,Some("pane-2")).await.unwrap();
+        }
+    }
+}
+
+#[tokio::test]
+async fn view_ops_check_the_callers_view_on_the_offscreen_engine() {
+    // navigate/back/forward/reload/stop/setMuted carry the caller's view (the API takes it from the request's instance
+    // header) and are refused for a view the page is not bound to, like the lifecycle ops.
+    let f=Fixture::new().await;
+    let (id,_)=f.create("about:blank").await;
+    f.cr.adopt(&id,"app","pane-2",Some(1)).await.unwrap();
+    for (op,extra) in [("navigate",json!({"url":"https://x.example/"})),("back",json!({})),("forward",json!({})),("reload",json!({})),("stop",json!({})),("setMuted",json!({"muted":true}))] {
+        for instance in [Some("pane-1"),None] {
+            let mut args=json!({"id":id});
+            if let Some(i)=instance { args["viewInstance"]=json!(i); }
+            for (k,v) in extra.as_object().unwrap() { args[k]=v.clone(); }
+            let call=CapCall{actor:Actor::App{app_id:"app".into()},app_id:Some("app".into()),context:Context::default(),op:op.into(),args:args.clone(),constraints:json!({}),env:f.host.env()};
+            let before=f.commands.lock().unwrap().len();
+            let Err(e)=super::super::WebviewRouter(f.host.engines.clone()).call(call).await else { panic!("{op} {instance:?} went through") };
+            assert_eq!(e.code,ErrorCode::Forbidden,"{op} {instance:?}");
+            assert_eq!(f.commands.lock().unwrap().len(),before);
+        }
+        let mut args=json!({"id":id,"viewInstance":"pane-2"});
+        for (k,v) in extra.as_object().unwrap() { args[k]=v.clone(); }
+        let call=CapCall{actor:Actor::App{app_id:"app".into()},app_id:Some("app".into()),context:Context::default(),op:op.into(),args,constraints:json!({}),env:f.host.env()};
+        let r=super::super::WebviewRouter(f.host.engines.clone()).call(call).await;
+        // navigate reaches the fake browser, which answers with a load error; what matters is the view check passed.
+        assert!(r.as_ref().map(|_|true).unwrap_or_else(|e| e.code!=ErrorCode::Forbidden),"{op}: the bound view may act: {:?}",r.err());
+    }
+}
+
+#[tokio::test]
+async fn an_adoption_whose_stream_restart_fails_still_reports_the_rebinding() {
+    // The rebinding is the commit point: an error after it would make the Browser believe nothing was bound (and drop
+    // the recovery marker) while the host binds the page to the new view.
+    let f=Fixture::new().await;
+    let (id,_)=f.create("about:blank").await;
+    f.lifecycle("show",&id,Some("pane-1")).await.unwrap();
+    f.failing.lock().unwrap().push("Page.startScreencast");
+    let r=f.cr.adopt(&id,"app","pane-2",Some(3)).await.expect("an adoption that rebound the page answers adopted");
+    assert_eq!((r["adopted"].clone(),r["fence"].clone()),(json!(true),json!(3)));
+    assert!(r["streamError"].as_str().is_some_and(|e| e.contains("Target closed")),"{r}");
+    let tab=f.cr.tab_of(&id,"app").unwrap();
+    assert_eq!((tab.view_instance.as_str(),tab.adopt_fence,tab.owner_gen),("pane-2",3,1));
+    assert_eq!(f.lifecycle("hide",&id,Some("pane-1")).await.unwrap_err().code,ErrorCode::Forbidden,"the old view lost it");
+    // The new holder's next show restarts the stream.
+    f.failing.lock().unwrap().clear();
+    f.lifecycle("show",&id,Some("pane-2")).await.unwrap();
+    assert!(f.cr.tab_of(&id,"app").unwrap().streaming.is_some());
+    // Through the router too.
+    f.failing.lock().unwrap().push("Page.startScreencast");
+    let call=CapCall{actor:Actor::App{app_id:"app".into()},app_id:Some("app".into()),context:Context::default(),op:"adopt".into(),args:json!({"id":id,"instance":"pane-3","fence":4}),constraints:json!({}),env:f.host.env()};
+    let CapOutput::Json(r)=super::super::WebviewRouter(f.host.engines.clone()).call(call).await.unwrap() else { panic!() };
+    assert_eq!((r["adopted"].clone(),r["fence"].clone()),(json!(true),json!(4)));
+    assert!(r.get("streamError").is_some());
+}
+
 #[tokio::test]
 async fn initial_navigation_error_keeps_target_and_emits_load_error() {
     let f=Fixture::new().await;
@@ -196,7 +480,744 @@ async fn initial_navigation_error_keeps_target_and_emits_load_error() {
 async fn host_revocation_still_closes_adopted_pages() {
     let f=Fixture::new().await;
     let (id,_)=f.create("about:blank").await;
-    f.cr.adopt(&id,"app","pane-2").await.unwrap();
+    f.cr.adopt(&id,"app","pane-2",None).await.unwrap();
     assert_eq!(f.cr.close_owner("app").await,1);
     assert_eq!(f.cr.pages_open(),0);
+}
+
+#[tokio::test]
+async fn set_muted_issues_under_the_lock_but_does_not_hold_it_while_a_dialog_withholds_the_answer() {
+    // A renderer showing a JavaScript dialog answers no script registration (nor Runtime.evaluate) until it closes. The
+    // mute must still be checked and issued before a queued adoption rebinds the page, but must not keep the stream lock
+    // while it waits, or navigation and adoption of this page would wait on the dialog too.
+    let f=Fixture::new().await;
+    let (id,_)=f.create("about:blank").await;
+    f.lifecycle("show",&id,Some("pane-1")).await.unwrap();
+    f.held.lock().unwrap().push("Page.addScriptToEvaluateOnNewDocument");
+    let tab=f.cr.tab_of(&id,"app").unwrap();
+    let guard=tab.stream_lock.lock().await;
+    let mut mute=Box::pin(f.cr.set_muted(&id,"app",Some("pane-1"),true,None));
+    pending(mute.as_mut()).await;
+    let mut adoption=Box::pin(f.cr.adopt(&id,"app","pane-2",Some(1)));
+    pending(adoption.as_mut()).await;
+    let start=f.commands.lock().unwrap().len();
+    drop(guard);
+    let adopted=tokio::time::timeout(Duration::from_secs(5),async {
+        match futures_util::future::select(adoption,mute.as_mut()).await {
+            futures_util::future::Either::Left((adopted,_)) => adopted,
+            futures_util::future::Either::Right((r,_)) => panic!("the mute finished although its answer is held: {r:?}"),
+        }
+    }).await.expect("the adoption waited for the mute's withheld answer");
+    assert_eq!(adopted.unwrap()["adopted"],true);
+    pending(mute.as_mut()).await;
+    let sent:Vec<String>=f.commands.lock().unwrap()[start..].iter().map(|c| c["method"].as_str().unwrap().to_owned()).collect();
+    let issued=sent.iter().position(|m| m=="Page.addScriptToEvaluateOnNewDocument").unwrap_or_else(|| panic!("never registered: {sent:?}"));
+    let rebound=sent.iter().position(|m| m=="Page.stopScreencast").unwrap_or_else(|| panic!("no stream restart: {sent:?}"));
+    assert!(issued<rebound,"the mute reached the engine after the adoption: {sent:?}");
+    let tab=f.cr.tab_of(&id,"app").unwrap();
+    assert_eq!((tab.muted,tab.view_instance.as_str(),tab.mute_seq),(true,"pane-2",1));
+    // The old view's next mute is refused: the generation it was checked at is gone.
+    assert_eq!(f.cr.set_muted(&id,"app",Some("pane-1"),false,None).await.unwrap_err().code,ErrorCode::Forbidden);
+    drop(mute);
+    f.held.lock().unwrap().clear();
+    f.lifecycle("close",&id,Some("pane-2")).await.unwrap();
+}
+
+#[tokio::test]
+async fn mute_script_bookkeeping_follows_the_mute_order_not_the_answer_order() {
+    let f=Fixture::new().await;
+    let (id,_)=f.create("about:blank").await;
+    let session=f.cr.tab_of(&id,"app").unwrap().session;
+    // Mute #2's answer is processed before mute #1's: #1's registration is stale on arrival and is the one removed.
+    assert_eq!(f.cr.record_media_script(&id,&session,2,"s2"),None);
+    assert_eq!(f.cr.record_media_script(&id,&session,1,"s1").as_deref(),Some("s1"));
+    assert_eq!(f.cr.tab_of(&id,"app").unwrap().media_scripts.get(&session).cloned(),Some((2,"s2".to_owned())));
+    // A later mute replaces it and removes #2's.
+    assert_eq!(f.cr.record_media_script(&id,&session,3,"s3").as_deref(),Some("s2"));
+    f.lifecycle("close",&id,None).await.unwrap();
+    // Sequential mutes through the engine keep exactly one registration per session, and remove the replaced one.
+    let (id,_)=f.create("about:blank").await;
+    let start=f.commands.lock().unwrap().len();
+    f.cr.set_muted(&id,"app",None,true,None).await.unwrap();
+    f.cr.set_muted(&id,"app",None,false,None).await.unwrap();
+    let tab=f.cr.tab_of(&id,"app").unwrap();
+    assert_eq!((tab.muted,tab.mute_seq,tab.media_scripts.len()),(false,2,1));
+    // The removal is posted (nothing waits on it): a round trip first, so it has reached the log.
+    f.browser.cdp.send("Test.flush", json!({}), None).await.unwrap();
+    let removes=f.commands.lock().unwrap()[start..].iter().filter(|c| c["method"]=="Page.removeScriptToEvaluateOnNewDocument").count();
+    assert_eq!(removes,1);
+    f.lifecycle("close",&id,None).await.unwrap();
+}
+
+/// The CDP commands sent since `start` on `session` with `method`, with their position in the whole command log. A
+/// round trip first: commands go out in order, so its answer means every command posted before it reached the log.
+async fn sent_on(f: &Fixture, start: usize, session: &str, method: &str) -> Vec<(usize, Value)> {
+    f.browser.cdp.send("Test.flush", json!({}), None).await.unwrap();
+    f.commands.lock().unwrap().iter().enumerate().skip(start)
+        .filter(|(_, c)| c["sessionId"] == session && c["method"] == method)
+        .map(|(i, c)| (i, c["params"].clone())).collect()
+}
+
+#[tokio::test]
+async fn media_setup_takes_the_mute_state_a_concurrent_set_muted_left_and_keeps_its_script_bookkeeping() {
+    // A `setMuted` that reaches the page while a session's media hook is being set up (the page's own at creation, or
+    // an out-of-process iframe's after auto-attach) must not be overwritten by a hook built from the state before it:
+    // its registration runs first in new documents and finds no hook, so the hook itself must carry the latest state.
+    let f=Fixture::new().await;
+    let (id,_)=f.create("about:blank").await;
+    let tab=f.cr.tab_of(&id,"app").unwrap();
+    let bind=format!("{}_media",tab.auto.bind);
+    tab.auto.add_child("child","child-frame",None);
+    for (seq,(session,muted)) in [("session",true),("child",false)].into_iter().enumerate() {
+        let start=f.commands.lock().unwrap().len();
+        let guard=tab.stream_lock.lock().await;
+        // The mute is queued on the lock first, the setup after it (the lock is fair: they run in that order).
+        let mut mute=Box::pin(f.cr.set_muted(&id,"app",None,muted,None));
+        pending(mute.as_mut()).await;
+        let mut setup=Box::pin(f.cr.media_setup(&f.browser,session));
+        pending(setup.as_mut()).await;
+        drop(guard);
+        let (r,())=tokio::time::timeout(Duration::from_secs(5),futures_util::future::join(mute,setup)).await.unwrap();
+        assert_eq!(r.unwrap()["muted"],muted);
+        let scripts=sent_on(&f,start,session,"Page.addScriptToEvaluateOnNewDocument").await;
+        let hook=scripts.iter().find(|(_,p)| p["runImmediately"]==true).unwrap_or_else(|| panic!("{session}: no hook: {scripts:?}"));
+        let source=hook.1["source"].as_str().unwrap();
+        assert!(source.contains(&format!("let muted={muted},")),"{session}: the hook was built from a stale mute state");
+        let registered=scripts.iter().find(|(_,p)| p["source"]==mute_script(muted,&bind)).unwrap_or_else(|| panic!("{session}: {scripts:?}"));
+        assert!(registered.0<hook.0,"{session}: the mute was issued first");
+        // The mute's registration on this session stays recorded (a later mute removes it), the setup does not drop it.
+        let t=f.cr.tab_of(&id,"app").unwrap();
+        assert_eq!(t.media_scripts.get(session).map(|(s,_)| *s),Some(seq as u64+1),"{session}: {:?}",t.media_scripts);
+        assert_eq!((t.muted,t.mute_seq),(muted,seq as u64+1));
+    }
+    // A later mute replaces (and removes) the child's earlier registration instead of leaking it.
+    let start=f.commands.lock().unwrap().len();
+    let before=f.cr.tab_of(&id,"app").unwrap().media_scripts.get("child").cloned().unwrap();
+    f.cr.set_muted(&id,"app",None,true,None).await.unwrap();
+    let removed:Vec<Value>=sent_on(&f,start,"child","Page.removeScriptToEvaluateOnNewDocument").await.into_iter().map(|(_,p)| p["identifier"].clone()).collect();
+    assert_eq!(removed,vec![json!(before.1)]);
+    f.lifecycle("close",&id,None).await.unwrap();
+}
+
+#[tokio::test]
+async fn media_setup_reconciles_the_running_document_with_a_set_muted_issued_after_its_hook() {
+    // The setup issues its hook first; a mute queued behind it lands after the hook in new documents, and the running
+    // document (whose context the mute may not have known) is set to the latest state once the hook is installed, for
+    // the page's session and a child frame's alike.
+    let f=Fixture::new().await;
+    let (id,_)=f.create("about:blank").await;
+    let tab=f.cr.tab_of(&id,"app").unwrap();
+    let bind=format!("{}_media",tab.auto.bind);
+    tab.auto.add_child("child","child-frame",None);
+    for (session,muted) in [("session",true),("child",false)] {
+        let start=f.commands.lock().unwrap().len();
+        let guard=tab.stream_lock.lock().await;
+        let mut setup=Box::pin(f.cr.media_setup(&f.browser,session));
+        pending(setup.as_mut()).await;
+        let mut mute=Box::pin(f.cr.set_muted(&id,"app",None,muted,None));
+        pending(mute.as_mut()).await;
+        drop(guard);
+        let ((),r)=tokio::time::timeout(Duration::from_secs(5),futures_util::future::join(setup,mute)).await.unwrap();
+        r.unwrap();
+        let scripts=sent_on(&f,start,session,"Page.addScriptToEvaluateOnNewDocument").await;
+        let hook=scripts.iter().find(|(_,p)| p["runImmediately"]==true).unwrap();
+        assert!(hook.1["source"].as_str().unwrap().contains(&format!("let muted={},",!muted)),"built before the mute");
+        assert!(hook.1["source"].as_str().unwrap().starts_with("(()=>{\n if(window.__miniAudio)return;"),"the hook itself, not a mute script");
+        let registered=scripts.iter().find(|(_,p)| p["source"]==mute_script(muted,&bind)).unwrap();
+        assert!(hook.0<registered.0,"new documents run the mute after the hook");
+        let evals=sent_on(&f,start,session,"Runtime.evaluate").await;
+        let fixed=evals.iter().find(|(_,p)| p["expression"]==mute_script(muted,&bind) && p.get("contextId").is_none())
+            .unwrap_or_else(|| panic!("{session}: the running document was not reconciled: {evals:?}"));
+        assert!(fixed.0>hook.0);
+    }
+    // Without a mute in between, the setup sends no reconciling command.
+    let start=f.commands.lock().unwrap().len();
+    f.cr.media_setup(&f.browser,"child").await;
+    assert!(sent_on(&f,start,"child","Runtime.evaluate").await.is_empty());
+    f.lifecycle("close",&id,None).await.unwrap();
+}
+
+fn context_created(session: &str, ctx: i64, frame: &str, name: &str) -> CdpEvent {
+    CdpEvent{received_at:Instant::now(),method:"Runtime.executionContextCreated".into(),session_id:Some(session.into()),
+        params:json!({"context":{"id":ctx,"origin":"http://127.0.0.1","name":name,"auxData":{"frameId":frame,"isDefault":true}}})}
+}
+
+/// The `Runtime.evaluate`s on `session` for context `ctx` since `start`, once the spawned reconciliation has run (it is
+/// polled by yielding, not by sleeping; the bound only turns a missing command into a failure).
+async fn evals_in(f: &Fixture, start: usize, session: &str, ctx: i64, want: usize) -> Vec<String> {
+    let collect=|| async {
+        sent_on(f,start,session,"Runtime.evaluate").await.into_iter().filter(|(_,p)| p["contextId"]==ctx)
+            .map(|(_,p)| p["expression"].as_str().unwrap_or("").to_owned()).collect::<Vec<_>>()
+    };
+    let _=tokio::time::timeout(Duration::from_secs(5),async {
+        loop { if collect().await.len()>=want { break; } tokio::task::yield_now().await; }
+    }).await;
+    collect().await
+}
+
+#[tokio::test]
+async fn a_page_context_reported_after_a_mute_is_set_to_the_latest_mute_state() {
+    // Regression: a same-process iframe whose context the page had not reported when `setMuted` ran kept the hook's
+    // baked-in `false` (the setup's reconciliation reached only the default, main-frame context), so it stayed audible.
+    let f=Fixture::new().await;
+    let (id,_)=f.create("about:blank").await;
+    let session=f.cr.tab_of(&id,"app").unwrap().session;
+    let bind=format!("{}_media",f.cr.tab_of(&id,"app").unwrap().auto.bind);
+    // Before any mute, the hook's state is current: a new context gets no command.
+    let start=f.commands.lock().unwrap().len();
+    assert!(f.cr.auto_event("test-engine",Store::Personal,&context_created(&session,5,"frame-a","")));
+    assert!(evals_in(&f,start,&session,5,1).await.is_empty());
+    f.cr.set_muted(&id,"app",None,true,None).await.unwrap();
+    // A context reported after the mute (the iframe's) gets it; an isolated world does not.
+    let start=f.commands.lock().unwrap().len();
+    f.cr.auto_event("test-engine",Store::Personal,&context_created(&session,7,"iframe",""));
+    f.cr.auto_event("test-engine",Store::Personal,&context_created(&session,8,"iframe",crate::engines::autoplan::WORLD_NAME));
+    assert_eq!(evals_in(&f,start,&session,7,1).await,vec![mute_script(true,&bind)]);
+    assert!(evals_in(&f,start,&session,8,1).await.is_empty());
+    // A context reported while a `setMuted` holds or waits for the lock is set to the state that mute left, after it.
+    let tab=f.cr.tab_of(&id,"app").unwrap();
+    let start=f.commands.lock().unwrap().len();
+    let guard=tab.stream_lock.lock().await;
+    let mut unmute=Box::pin(f.cr.set_muted(&id,"app",None,false,None));
+    pending(unmute.as_mut()).await;
+    f.cr.auto_event("test-engine",Store::Personal,&context_created(&session,9,"iframe-2",""));
+    drop(guard);
+    tokio::time::timeout(Duration::from_secs(5),unmute).await.unwrap().unwrap();
+    let evals=evals_in(&f,start,&session,9,2).await;
+    assert_eq!(evals.last().map(String::as_str),Some(mute_script(false,&bind).as_str()),"{evals:?}");
+    assert!(evals.iter().all(|e| *e==mute_script(false,&bind)),"{evals:?}");
+    f.lifecycle("close",&id,None).await.unwrap();
+}
+
+fn frame_navigated(session: &str, frame: &str) -> CdpEvent {
+    CdpEvent{received_at:Instant::now(),method:"Page.frameNavigated".into(),session_id:Some(session.into()),
+        params:json!({"frame":{"id":frame,"url":"http://127.0.0.1/next","securityOrigin":"http://127.0.0.1"},"type":"Navigation"})}
+}
+
+/// The `Runtime.evaluate`s of the mute script sent since `start`, as (session, contextId).
+async fn mute_evals(f: &Fixture, start: usize, session: &str, bind: &str, muted: bool) -> Vec<Value> {
+    sent_on(f,start,session,"Runtime.evaluate").await.into_iter()
+        .filter(|(_,p)| p["expression"]==mute_script(muted,bind)).map(|(_,p)| p["contextId"].clone()).collect()
+}
+
+#[tokio::test]
+async fn a_context_reported_before_its_frame_navigated_is_still_muted() {
+    // Regression (review P1): Chromium reports a new document's context before the `Page.frameNavigated` that commits
+    // it. Forgetting the frame's contexts on that navigation dropped the live one, and a later mute missed it.
+    let f=Fixture::new().await;
+    let (id,_)=f.create("about:blank").await;
+    let tab=f.cr.tab_of(&id,"app").unwrap();
+    let (session,bind)=(tab.session.clone(),format!("{}_media",tab.auto.bind));
+    for ev in [context_created(&session,3,"main",""),context_created(&session,4,"main",""),frame_navigated(&session,"main")] {
+        f.cr.auto_event("test-engine",Store::Personal,&ev);
+    }
+    // The old document's context (3) is superseded; the new one (4) survives its own navigation.
+    assert_eq!(tab.auto.page_contexts(),vec![(session.clone(),4)]);
+    let start=f.commands.lock().unwrap().len();
+    let r=f.cr.set_muted(&id,"app",None,true,None).await.unwrap();
+    assert_eq!((r["ok"].clone(),r["state"].clone(),r["documents"].clone()),(json!(true),json!("confirmed"),json!(1)),"{r}");
+    // (The context's own reconciliation, spawned when it was reported, may also reach it; never the superseded one.)
+    let evals=mute_evals(&f,start,&session,&bind,true).await;
+    assert!(evals.contains(&json!(4)) && evals.iter().all(|c| *c==json!(4)),"{evals:?}");
+    f.lifecycle("close",&id,None).await.unwrap();
+}
+
+#[tokio::test]
+async fn set_muted_confirms_only_what_the_documents_applied() {
+    let f=Fixture::new().await;
+    let (id,_)=f.create("about:blank").await;
+    let tab=f.cr.tab_of(&id,"app").unwrap();
+    let session=tab.session.clone();
+    f.cr.auto_event("test-engine",Store::Personal,&context_created(&session,4,"main",""));
+    // No context known on a session: its default context is asked, and must answer too.
+    tab.auto.add_child("child","child-frame",None);
+    let r=f.cr.set_muted(&id,"app",None,true,None).await.unwrap();
+    assert_eq!((r["state"].clone(),r["documents"].clone()),(json!("confirmed"),json!(2)),"{r}");
+    // A document that answers without applying it (no `true`) is not a success.
+    *f.eval_value.lock().unwrap()=json!(false);
+    let e=f.cr.set_muted(&id,"app",None,false,None).await.unwrap_err();
+    assert!(e.message.contains("did not apply"),"{e:?}");
+    *f.eval_value.lock().unwrap()=json!(true);
+    // A refused evaluation is an error, not a success.
+    f.failing.lock().unwrap().push("Runtime.evaluate");
+    let e=f.cr.set_muted(&id,"app",None,true,None).await.unwrap_err();
+    assert_eq!(e.code,ErrorCode::UpstreamError);
+    assert!(e.message.contains("did not answer"),"{e:?}");
+    f.failing.lock().unwrap().clear();
+    // A refused registration (new documents would not be muted) is an error too.
+    f.failing.lock().unwrap().push("Page.addScriptToEvaluateOnNewDocument");
+    let e=f.cr.set_muted(&id,"app",None,true,None).await.unwrap_err();
+    assert!(e.message.contains("new documents"),"{e:?}");
+    f.failing.lock().unwrap().clear();
+    // A context that is gone (it navigated away) is forgotten, but its frame is still there: with no successor
+    // document reported that applied it, the mute is not confirmed.
+    f.gone.lock().unwrap().push("Runtime.evaluate");
+    let e=tokio::time::timeout(Duration::from_secs(5),f.cr.set_muted(&id,"app",None,true,None)).await.unwrap().unwrap_err();
+    assert!(e.message.contains("not confirmed"),"{e:?}");
+    assert!(tab.auto.ctx(&session,4).is_none());
+    f.gone.lock().unwrap().clear();
+    f.lifecycle("close",&id,None).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_withheld_answer_makes_the_mute_pending_and_its_outcome_follows_as_an_event() {
+    let f=Fixture::new().await;
+    let mut events=f.host.state.events.subscribe();
+    let (id,_)=f.create("about:blank").await;
+    let tab=f.cr.tab_of(&id,"app").unwrap();
+    f.cr.auto_event("test-engine",Store::Personal,&context_created(&tab.session,4,"main",""));
+    // A busy renderer: the answer is late, past the wait.
+    f.held.lock().unwrap().push("Runtime.evaluate");
+    let r=tokio::time::timeout(Duration::from_secs(10),f.cr.set_muted(&id,"app",None,true,None)).await.unwrap().unwrap();
+    assert_eq!((r["ok"].clone(),r["muted"].clone(),r["state"].clone(),r["pending"].clone()),(json!(false),json!(true),json!("pending"),json!(1)),"{r}");
+    assert!(!std::iter::from_fn(|| events.try_recv().ok()).any(|e| e.payload["event"]=="audible"),"no audible event before the documents answer");
+    f.release("Runtime.evaluate");
+    let state=tokio::time::timeout(Duration::from_secs(5),async {
+        loop { let e=events.recv().await.unwrap(); if e.payload["event"]=="muteState" { break e; } }
+    }).await.expect("the late outcome was not reported");
+    assert_eq!((state.payload["id"].clone(),state.payload["muted"].clone(),state.payload["state"].clone()),(json!(id),json!(true),json!("confirmed")));
+    // A dialog withholds every answer: the mute says `pending` at once, without waiting the full period.
+    f.held.lock().unwrap().push("Runtime.evaluate");
+    tab.auto.add_prompt(crate::engines::autostate::PromptKind::Dialog,&tab.session,json!({}));
+    let started=Instant::now();
+    let r=f.cr.set_muted(&id,"app",None,false,None).await.unwrap();
+    assert_eq!(r["state"],"pending","{r}");
+    assert!(started.elapsed()<Duration::from_millis(1000),"waited on a dialog: {:?}",started.elapsed());
+    // A dialog that opens while the mute waits ends the wait too.
+    tab.auto.take_all();
+    let mut mute=Box::pin(f.cr.set_muted(&id,"app",None,true,None));
+    tokio::time::timeout(Duration::from_millis(300),mute.as_mut()).await.expect_err("answered although withheld");
+    tab.auto.add_prompt(crate::engines::autostate::PromptKind::Dialog,&tab.session,json!({}));
+    tab.auto.signal.notify_waiters();
+    let r=tokio::time::timeout(Duration::from_millis(500),mute).await.expect("kept waiting after the dialog opened").unwrap();
+    assert_eq!(r["state"],"pending");
+    tab.auto.take_all();
+    f.release("Runtime.evaluate");
+    f.lifecycle("close",&id,None).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_failed_media_hook_registration_is_recorded_retried_and_repaired_by_set_muted() {
+    let f=Fixture::new().await;
+    let (id,_)=f.create("about:blank").await;
+    let tab=f.cr.tab_of(&id,"app").unwrap();
+    tab.auto.add_child("child","child-frame",None);
+    // Refused on every attempt: recorded as failed, after retrying.
+    f.failing.lock().unwrap().push("Page.addScriptToEvaluateOnNewDocument");
+    let start=f.commands.lock().unwrap().len();
+    tokio::time::timeout(Duration::from_secs(5),f.cr.media_setup(&f.browser,"child")).await.unwrap();
+    let attempts=sent_on(&f,start,"child","Page.addScriptToEvaluateOnNewDocument").await.len();
+    assert_eq!(attempts,3,"retried");
+    assert!(matches!(f.cr.tab_of(&id,"app").unwrap().media_hooks.get("child"),Some(MediaHook::Failed(e)) if e.contains("Target closed")));
+    // A mute while the registration is still refused is not a success.
+    assert!(f.cr.set_muted(&id,"app",None,true,None).await.is_err());
+    // Once the session accepts it, the mute re-adds the binding and its registration (which carries the hook).
+    f.failing.lock().unwrap().clear();
+    let start=f.commands.lock().unwrap().len();
+    let r=f.cr.set_muted(&id,"app",None,true,None).await.unwrap();
+    assert_eq!(r["state"],"confirmed","{r}");
+    assert_eq!(sent_on(&f,start,"child","Runtime.addBinding").await.len(),1);
+    assert!(sent_on(&f,start,"session","Runtime.addBinding").await.is_empty(),"the page's own hook was registered");
+    assert_eq!(f.cr.tab_of(&id,"app").unwrap().media_hooks.get("child"),Some(&MediaHook::Ready));
+    // Unanswered registrations time out per attempt and are retried; one that finally answers makes the hook ready.
+    tab.auto.add_child("child-2","child-frame-2",None);
+    f.held.lock().unwrap().push("Page.addScriptToEvaluateOnNewDocument");
+    let mut setup=Box::pin(f.cr.media_setup(&f.browser,"child-2"));
+    tokio::time::timeout(Duration::from_millis(450),setup.as_mut()).await.expect_err("still retrying");
+    assert!(matches!(f.cr.tab_of(&id,"app").unwrap().media_hooks.get("child-2"),Some(MediaHook::Failed(e)) if e.contains("too long")));
+    f.release("Page.addScriptToEvaluateOnNewDocument");
+    tokio::time::timeout(Duration::from_secs(5),setup).await.unwrap();
+    assert_eq!(f.cr.tab_of(&id,"app").unwrap().media_hooks.get("child-2"),Some(&MediaHook::Ready));
+    f.lifecycle("close",&id,None).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_new_context_on_a_session_without_a_hook_gets_the_hook_before_any_mute() {
+    let f=Fixture::new().await;
+    let (id,_)=f.create("about:blank").await;
+    let tab=f.cr.tab_of(&id,"app").unwrap();
+    let bind=format!("{}_media",tab.auto.bind);
+    tab.auto.add_child("child","child-frame",None);
+    f.failing.lock().unwrap().push("Page.addScriptToEvaluateOnNewDocument");
+    f.cr.media_setup(&f.browser,"child").await;
+    f.failing.lock().unwrap().clear();
+    let start=f.commands.lock().unwrap().len();
+    f.cr.auto_event("test-engine",Store::Personal,&context_created("child",11,"child-frame",""));
+    assert_eq!(evals_in(&f,start,"child",11,1).await,vec![mute_script(false,&bind)]);
+    f.lifecycle("close",&id,None).await.unwrap();
+}
+
+#[tokio::test]
+async fn set_muted_echoes_the_request_id_in_its_answer_and_its_event() {
+    // Two requests for the same state are told apart by their id, not by their `muted` value.
+    let f=Fixture::new().await;
+    let mut events=f.host.state.events.subscribe();
+    let (id,_)=f.create("about:blank").await;
+    let tab=f.cr.tab_of(&id,"app").unwrap();
+    f.cr.auto_event("test-engine",Store::Personal,&context_created(&tab.session,4,"main",""));
+    let r=f.cr.set_muted(&id,"app",None,true,Some("req-1")).await.unwrap();
+    assert_eq!((r["state"].clone(),r["requestId"].clone()),(json!("confirmed"),json!("req-1")),"{r}");
+    let r=f.cr.set_muted(&id,"app",None,true,None).await.unwrap();
+    assert!(r.get("requestId").is_none(),"{r}");
+    f.held.lock().unwrap().push("Runtime.evaluate");
+    let r=tokio::time::timeout(Duration::from_secs(10),f.cr.set_muted(&id,"app",None,true,Some("req-2"))).await.unwrap().unwrap();
+    assert_eq!((r["state"].clone(),r["requestId"].clone()),(json!("pending"),json!("req-2")),"{r}");
+    f.release("Runtime.evaluate");
+    let state=tokio::time::timeout(Duration::from_secs(5),async {
+        loop { let e=events.recv().await.unwrap(); if e.payload["event"]=="muteState" { break e; } }
+    }).await.expect("the late outcome was not reported");
+    assert_eq!((state.payload["state"].clone(),state.payload["requestId"].clone()),(json!("confirmed"),json!("req-2")));
+    for bad in ["", &"x".repeat(129), "a\nb"] {
+        assert_eq!(f.cr.set_muted(&id,"app",None,true,Some(bad)).await.unwrap_err().code,ErrorCode::InvalidInput,"{bad:?}");
+    }
+    f.lifecycle("close",&id,None).await.unwrap();
+}
+
+#[tokio::test]
+async fn an_accepted_registration_with_a_refused_binding_is_not_a_ready_hook() {
+    // Regression (review P1): the registration's answer marked the hook ready although its binding was refused, so the
+    // next mute skipped the binding and the session's documents could never report audio.
+    let f=Fixture::new().await;
+    let (id,_)=f.create("about:blank").await;
+    let tab=f.cr.tab_of(&id,"app").unwrap();
+    tab.auto.add_child("child","child-frame",None);
+    f.failing.lock().unwrap().push("Runtime.addBinding");
+    f.cr.media_setup(&f.browser,"child").await;
+    assert!(matches!(f.cr.tab_of(&id,"app").unwrap().media_hooks.get("child"),Some(MediaHook::Failed(_))));
+    let e=f.cr.set_muted(&id,"app",None,true,None).await.unwrap_err();
+    assert!(e.message.contains("binding was refused"),"{e:?}");
+    assert!(matches!(f.cr.tab_of(&id,"app").unwrap().media_hooks.get("child"),Some(MediaHook::Failed(m)) if m.contains("binding")),"the registration alone made it ready");
+    // Once the binding is accepted, the next mute re-adds it and the hook is ready.
+    f.failing.lock().unwrap().clear();
+    let start=f.commands.lock().unwrap().len();
+    assert_eq!(f.cr.set_muted(&id,"app",None,true,None).await.unwrap()["state"],"confirmed");
+    assert_eq!(sent_on(&f,start,"child","Runtime.addBinding").await.len(),1);
+    assert_eq!(f.cr.tab_of(&id,"app").unwrap().media_hooks.get("child"),Some(&MediaHook::Ready));
+    f.lifecycle("close",&id,None).await.unwrap();
+}
+
+#[tokio::test]
+async fn set_muted_waits_for_a_listed_frame_whose_context_is_reported_late_and_confirms_its_answer() {
+    // Regression (review P1): a same-process iframe that existed but whose context was not reported yet was not counted,
+    // so the mute was confirmed before that frame's document applied it.
+    let f=Fixture::new().await;
+    let (id,_)=f.create("about:blank").await;
+    let tab=f.cr.tab_of(&id,"app").unwrap();
+    let (session,bind)=(tab.session.clone(),format!("{}_media",tab.auto.bind));
+    f.cr.auto_event("test-engine",Store::Personal,&context_created(&session,4,"main",""));
+    f.trees.lock().unwrap().insert(session.clone(),json!({"frameTree":{"frame":{"id":"main"},"childFrames":[{"frame":{"id":"late"}}]}}));
+    let start=f.commands.lock().unwrap().len();
+    let mut mute=Box::pin(f.cr.set_muted(&id,"app",None,true,Some("r")));
+    tokio::time::timeout(Duration::from_millis(150),mute.as_mut()).await.expect_err("confirmed before the iframe's document was reached");
+    f.cr.auto_event("test-engine",Store::Personal,&context_created(&session,12,"late",""));
+    let r=tokio::time::timeout(Duration::from_secs(5),mute).await.unwrap().unwrap();
+    assert_eq!((r["state"].clone(),r["documents"].clone()),(json!("confirmed"),json!(2)),"{r}");
+    let awaited=sent_on(&f,start,&session,"Runtime.evaluate").await.into_iter()
+        .any(|(_,p)| p["contextId"]==12 && p["returnByValue"]==true && p["expression"]==mute_script(true,&bind));
+    assert!(awaited,"the late frame was not evaluated with an awaited answer");
+    // A frame that refuses the state fails the mute.
+    f.trees.lock().unwrap().insert(session.clone(),json!({"frameTree":{"frame":{"id":"main"},"childFrames":[{"frame":{"id":"later"}}]}}));
+    let mut mute=Box::pin(f.cr.set_muted(&id,"app",None,false,None));
+    tokio::time::timeout(Duration::from_millis(100),mute.as_mut()).await.expect_err("confirmed early");
+    *f.eval_value.lock().unwrap()=json!(false);
+    f.cr.auto_event("test-engine",Store::Personal,&context_created(&session,13,"later",""));
+    let e=tokio::time::timeout(Duration::from_secs(5),mute).await.unwrap().unwrap_err();
+    assert!(e.message.contains("did not apply"),"{e:?}");
+    *f.eval_value.lock().unwrap()=json!(true);
+    f.lifecycle("close",&id,None).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_listed_frame_never_reported_fails_the_mute_unless_it_went_away() {
+    let f=Fixture::new().await;
+    let (id,_)=f.create("about:blank").await;
+    let tab=f.cr.tab_of(&id,"app").unwrap();
+    let session=tab.session.clone();
+    f.cr.auto_event("test-engine",Store::Personal,&context_created(&session,4,"main",""));
+    let with_ghost=json!({"frameTree":{"frame":{"id":"main"},"childFrames":[{"frame":{"id":"ghost"}}]}});
+    f.trees.lock().unwrap().insert(session.clone(),with_ghost.clone());
+    let e=tokio::time::timeout(Duration::from_secs(5),f.cr.set_muted(&id,"app",None,true,None)).await.unwrap().unwrap_err();
+    assert!(e.message.contains("not confirmed"),"{e:?}");
+    // The frame detached while the mute looked for it: nothing left to mute there.
+    let trees=f.trees.clone();
+    let mut mute=Box::pin(f.cr.set_muted(&id,"app",None,true,None));
+    tokio::time::timeout(Duration::from_millis(100),mute.as_mut()).await.expect_err("confirmed early");
+    trees.lock().unwrap().remove(&session);
+    let r=tokio::time::timeout(Duration::from_secs(5),mute).await.unwrap().unwrap();
+    assert_eq!(r["state"],"confirmed","{r}");
+    // A later mute supersedes one still looking: the earlier one says so instead of confirming or failing.
+    trees.lock().unwrap().insert(session.clone(),with_ghost);
+    let mut first=Box::pin(f.cr.set_muted(&id,"app",None,true,Some("first")));
+    tokio::time::timeout(Duration::from_millis(100),first.as_mut()).await.expect_err("confirmed early");
+    let mut second=Box::pin(f.cr.set_muted(&id,"app",None,false,Some("second")));
+    let (r,_)=tokio::time::timeout(Duration::from_secs(5),futures_util::future::join(first,second.as_mut())).await.unwrap();
+    let r=r.unwrap();
+    assert_eq!((r["state"].clone(),r["requestId"].clone()),(json!("superseded"),json!("first")),"{r}");
+    f.lifecycle("close",&id,None).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_document_replaced_under_the_mute_is_confirmed_only_by_its_successor() {
+    // Regression (review P1): an `Execution context was destroyed` answer counted the frame as reached, although the
+    // document that replaced it may have committed before the registration took effect and still play unmuted.
+    let f=Fixture::new().await;
+    let (id,_)=f.create("about:blank").await;
+    let tab=f.cr.tab_of(&id,"app").unwrap();
+    let (session,bind)=(tab.session.clone(),format!("{}_media",tab.auto.bind));
+    f.cr.auto_event("test-engine",Store::Personal,&context_created(&session,4,"main",""));
+    // The known document (4) navigated away; the main frame has no current document to ask yet.
+    f.gone_ctx.lock().unwrap().extend([json!(4),Value::Null]);
+    let start=f.commands.lock().unwrap().len();
+    let mut mute=Box::pin(f.cr.set_muted(&id,"app",None,true,Some("swap")));
+    tokio::time::timeout(Duration::from_millis(150),mute.as_mut()).await.expect_err("confirmed although the frame's current document never applied it");
+    assert!(tab.auto.ctx(&session,4).is_none(),"the replaced context is forgotten");
+    // Its successor is reported: the mute evaluates it with an awaited answer and confirms on that.
+    f.cr.auto_event("test-engine",Store::Personal,&context_created(&session,9,"main",""));
+    let r=tokio::time::timeout(Duration::from_secs(5),mute).await.unwrap().unwrap();
+    assert_eq!((r["state"].clone(),r["documents"].clone(),r["requestId"].clone()),(json!("confirmed"),json!(1),json!("swap")),"{r}");
+    let awaited=sent_on(&f,start,&session,"Runtime.evaluate").await.into_iter()
+        .any(|(_,p)| p["contextId"]==9 && p["returnByValue"]==true && p["expression"]==mute_script(true,&bind));
+    assert!(awaited,"the successor was not evaluated with an awaited answer");
+    // A successor that is itself replaced before it answers is not a confirmation either; with none after it, the
+    // mute says it is not confirmed.
+    f.gone_ctx.lock().unwrap().push(json!(9));
+    let e=tokio::time::timeout(Duration::from_secs(5),f.cr.set_muted(&id,"app",None,false,None)).await.unwrap().unwrap_err();
+    assert!(e.message.contains("not confirmed"),"{e:?}");
+    f.gone_ctx.lock().unwrap().clear();
+    f.lifecycle("close",&id,None).await.unwrap();
+}
+
+/// `input`/`edit` through the router as `actor`, naming `instance` the way the host API does for a view-scoped token.
+async fn page_act(f: &Fixture, actor: Actor, op: &str, id: &str, instance: Option<&str>) -> MiniResult<Value> {
+    let mut args = match op {
+        "input" => json!({"id":id,"action":"click","point":{"x":5,"y":6}}),
+        _ => json!({"id":id,"command":"selectAll"}),
+    };
+    if let Some(instance)=instance {args["viewInstance"]=json!(instance);}
+    route(f, actor, op, args).await
+}
+
+/// One op through the router as `actor`, with `args` as given.
+async fn route(f: &Fixture, actor: Actor, op: &str, args: Value) -> MiniResult<Value> {
+    let call=CapCall{actor,app_id:Some("app".into()),context:Context::default(),op:op.into(),args,constraints:json!({}),env:f.host.env()};
+    match super::super::WebviewRouter(f.host.engines.clone()).call(call).await? {
+        CapOutput::Json(v)=>Ok(v), _=>panic!("expected JSON"),
+    }
+}
+
+/// A view on pane-1 whose main frame already has the page agent's world and knows the ref `abcde-1`; the page agent
+/// answers every call with an element rectangle.
+async fn agent_page(f: &Fixture) -> String {
+    let (id,_)=f.create("about:blank").await;
+    let tab=f.cr.tab_of(&id,"app").unwrap();
+    let main=tab.main_frame.clone().expect("main frame");
+    tab.auto.set_world(&tab.session,&main,7);
+    tab.auto.set_route("abcde",&main);
+    *f.eval_value.lock().unwrap()=json!({"ok":true,"x":10.0,"y":20.0,"w":30.0,"h":40.0});
+    id
+}
+
+/// Wait until an agent call to `func` has been sent to the engine.
+async fn sent_agent_call(f: &Fixture, func: &str) {
+    let needle=format!("__miniAutomation.{func}(");
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while !f.commands.lock().unwrap().iter().any(|c| c["method"]=="Runtime.evaluate" && c["params"]["expression"].as_str().unwrap_or("").contains(&needle)) {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }).await.unwrap_or_else(|_| panic!("{func} was never sent"));
+}
+
+fn mouse_events(f: &Fixture) -> usize {
+    f.commands.lock().unwrap().iter().filter(|c| c["method"]=="Input.dispatchMouseEvent").count()
+}
+
+#[tokio::test]
+async fn an_adoption_waits_for_a_running_ref_scroll_and_then_refuses_the_click() {
+    let f=Fixture::new().await;
+    let id=agent_page(&f).await;
+    f.held.lock().unwrap().push("Runtime.evaluate");
+    let mut click=Box::pin(route(&f,Actor::App{app_id:"app".into()},"input",json!({"id":id,"action":"click","ref":"abcde-1","viewInstance":"pane-1"})));
+    tokio::select! { r=&mut click => panic!("finished before its answer: {r:?}"), _=sent_agent_call(&f,"scrollIntoView") => {} }
+    // The scroll changes the page and is still running: the adoption waits for it to settle (no dialog holds it).
+    let mut adopt=Box::pin(f.cr.adopt(&id,"app","pane-2",None));
+    tokio::select! { r=&mut adopt => panic!("adopted over a running change: {r:?}"), _=tokio::time::sleep(Duration::from_millis(200)) => {} }
+    f.release("Runtime.evaluate");
+    // Both run at once, as with real callers: the click's answer settles the change the adoption waits on.
+    let (adopted,out)=tokio::time::timeout(Duration::from_secs(5), async { tokio::join!(adopt, click) }).await.expect("adoption or click hung after the scroll settled");
+    adopted.unwrap();
+    assert_eq!(out.unwrap_err().code,ErrorCode::Forbidden,"the click must be refused after the adoption");
+    assert_eq!(mouse_events(&f),0,"no input may reach the adopted page");
+}
+
+#[tokio::test]
+async fn a_ref_scroll_is_refused_once_an_adoption_has_come_in() {
+    let f=Fixture::new().await;
+    let id=agent_page(&f).await;
+    f.cr.adopt(&id,"app","pane-2",None).await.unwrap();
+    let before=f.commands.lock().unwrap().len();
+    let out=route(&f,Actor::App{app_id:"app".into()},"input",json!({"id":id,"action":"click","ref":"abcde-1","viewInstance":"pane-1"})).await;
+    assert_eq!(out.unwrap_err().code,ErrorCode::Forbidden);
+    let sent=f.commands.lock().unwrap()[before..].to_vec();
+    assert!(!sent.iter().any(|c| c["params"]["expression"].as_str().unwrap_or("").contains("scrollIntoView")),"the stale view scrolled the page: {sent:?}");
+    assert_eq!(mouse_events(&f),0);
+}
+
+#[tokio::test]
+async fn a_script_input_paused_in_a_dialog_reports_unsettled_and_fences_adoption_until_it_settles() {
+    let f=Fixture::new().await;
+    let id=agent_page(&f).await;
+    let tab=f.cr.tab_of(&id,"app").unwrap();
+    f.held.lock().unwrap().push("Runtime.evaluate");
+    let mut check=Box::pin(route(&f,Actor::App{app_id:"app".into()},"input",json!({"id":id,"action":"check","ref":"abcde-1","viewInstance":"pane-1"})));
+    tokio::select! { r=&mut check => panic!("finished before its answer: {r:?}"), _=sent_agent_call(&f,"scriptInput") => {} }
+    // An `onchange` alert: the page will not answer until the dialog closes.
+    let prompt=tab.auto.add_prompt(crate::engines::autostate::PromptKind::Dialog,&tab.session,json!({}));
+    tab.auto.signal.notify_waiters();
+    let out=tokio::time::timeout(Duration::from_secs(5), check).await.expect("the input waited past the dialog");
+    let out=out.unwrap();
+    assert_eq!(out["trusted"],json!(false));
+    // The script is paused inside the alert: the answer must not read as a finished change.
+    assert_eq!(out["settled"],json!(false),"{out}");
+    assert_eq!(tab.auto.mutations_in_flight(),1,"the paused change stays counted");
+    // An adoption now would let the old owner's change resume and mutate the new owner's page: refused, promptly.
+    let e=tokio::time::timeout(Duration::from_secs(5), f.cr.adopt(&id,"app","pane-2",None)).await.expect("adoption deadlocked").unwrap_err();
+    assert_eq!(e.code,ErrorCode::Conflict);
+    assert_eq!(e.detail.as_ref().unwrap()["reason"],json!("change_in_flight"));
+    // The dialog is answered and the script finishes: the change settles and the page can be adopted.
+    tab.auto.take_any(&prompt).expect("the dialog");
+    f.held.lock().unwrap().clear();
+    f.release("Runtime.evaluate");
+    tokio::time::timeout(Duration::from_secs(5), async { while tab.auto.mutations_in_flight()>0 { tokio::time::sleep(Duration::from_millis(5)).await } }).await.expect("the change settled");
+    tokio::time::timeout(Duration::from_secs(5), f.cr.adopt(&id,"app","pane-2",None)).await.expect("adoption blocked").unwrap();
+}
+
+#[tokio::test]
+async fn a_dialog_opening_while_a_ref_scroll_is_answered_fails_the_click() {
+    let f=Fixture::new().await;
+    let id=agent_page(&f).await;
+    let tab=f.cr.tab_of(&id,"app").unwrap();
+    f.held.lock().unwrap().push("Runtime.evaluate");
+    let mut click=Box::pin(route(&f,Actor::App{app_id:"app".into()},"input",json!({"id":id,"action":"click","ref":"abcde-1","viewInstance":"pane-1"})));
+    tokio::select! { r=&mut click => panic!("finished before its answer: {r:?}"), _=sent_agent_call(&f,"scrollIntoView") => {} }
+    tab.auto.add_prompt(crate::engines::autostate::PromptKind::Dialog,&tab.session,json!({}));
+    tab.auto.signal.notify_waiters();
+    let out=tokio::time::timeout(Duration::from_secs(5), click).await.expect("the click waited past the dialog");
+    let (e,want)=(out.unwrap_err(),crate::engines::autoplan::err::dialog_open());
+    assert_eq!((e.code,e.message),(want.code,want.message),"the click must fail as blocked by the dialog");
+    assert_eq!(mouse_events(&f),0,"the element's place is unknown: nothing may be clicked");
+    f.held.lock().unwrap().clear();
+    f.release("Runtime.evaluate");
+}
+
+#[tokio::test]
+async fn paused_input_and_edit_are_refused_after_an_adoption_even_one_back_aba() {
+    let f=Fixture::new().await;
+    let app=||Actor::App{app_id:"app".into()};
+    for op in ["input","edit"] {
+        for back in [false,true] {
+            let (id,_)=f.create("about:blank").await;
+            let tab=f.cr.tab_of(&id,"app").unwrap();
+            let guard=tab.stream_lock.lock().await;
+            // The adoption (and, for A-B-A, the one back to pane-1) is queued first; the stale view's op arrives while
+            // the page is still its own (the ownership snapshot passes) and waits behind them to issue anything.
+            let adoption=f.cr.adopt(&id,"app","pane-2",None);
+            tokio::pin!(adoption);
+            assert!(poll_fn(|cx| Poll::Ready(adoption.as_mut().poll(cx))).await.is_pending());
+            let mut adopt_back=back.then(|| Box::pin(f.cr.adopt(&id,"app","pane-1",None)));
+            if let Some(a)=adopt_back.as_mut() {
+                assert!(poll_fn(|cx| Poll::Ready(a.as_mut().poll(cx))).await.is_pending());
+            }
+            let stale=page_act(&f,app(),op,&id,Some("pane-1"));
+            tokio::pin!(stale);
+            assert!(poll_fn(|cx| Poll::Ready(stale.as_mut().poll(cx))).await.is_pending());
+            drop(guard);
+            tokio::time::timeout(Duration::from_secs(5),adoption).await.expect("adoption").unwrap();
+            if let Some(a)=adopt_back {
+                tokio::time::timeout(Duration::from_secs(5),a).await.expect("adoption back").unwrap();
+            }
+            let before=f.commands.lock().unwrap().len();
+            let refused=tokio::time::timeout(Duration::from_secs(5),stale).await.expect("stale op").unwrap_err();
+            assert_eq!(refused.code,ErrorCode::Forbidden,"{op} back={back}");
+            let sent=f.commands.lock().unwrap()[before..].to_vec();
+            assert!(sent.iter().all(|c| { let m=c["method"].as_str().unwrap_or(""); !m.starts_with("Input.") && m != "Runtime.evaluate" }),"{op} back={back}: {sent:?}");
+            let owner=if back {"pane-1"} else {"pane-2"};
+            let former=if back {"pane-2"} else {"pane-1"};
+            // A fresh call from the former view (named or unnamed) is refused up front; the current view acts.
+            for instance in [Some(former),None] {
+                assert_eq!(page_act(&f,app(),op,&id,instance).await.unwrap_err().code,ErrorCode::Forbidden,"{op} {instance:?}");
+            }
+            page_act(&f,app(),op,&id,Some(owner)).await.unwrap();
+            f.lifecycle("close",&id,Some(owner)).await.unwrap();
+        }
+    }
+}
+
+#[tokio::test]
+async fn agents_keep_the_trusted_path_on_an_adopted_page() {
+    let f=Fixture::new().await;
+    let (id,_)=f.create("about:blank").await;
+    f.cr.adopt(&id,"app","pane-2",None).await.unwrap();
+    let agent=||Actor::Agent{run_id:"r".into(),app_id:"app".into()};
+    for op in ["input","edit"] {
+        // An agent acts on whichever view shows the page; the view it names (if any) is ignored.
+        page_act(&f,agent(),op,&id,None).await.unwrap();
+        page_act(&f,agent(),op,&id,Some("pane-1")).await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn a_login_prompt_wakes_a_script_input_but_does_not_cut_its_wait_short() {
+    let f=Fixture::new().await;
+    let id=agent_page(&f).await;
+    let tab=f.cr.tab_of(&id,"app").unwrap();
+    f.held.lock().unwrap().push("Runtime.evaluate");
+    let mut check=Box::pin(route(&f,Actor::App{app_id:"app".into()},"input",json!({"id":id,"action":"check","ref":"abcde-1","viewInstance":"pane-1"})));
+    tokio::select! { r=&mut check => panic!("finished before its answer: {r:?}"), _=sent_agent_call(&f,"scriptInput") => {} }
+    // An auth challenge wakes every waiter, but it does not pause page scripts: the input keeps waiting.
+    tab.auto.add_prompt(crate::engines::autostate::PromptKind::Auth,&tab.session,json!({}));
+    tab.auto.signal.notify_waiters();
+    tokio::select! { r=&mut check => panic!("a login prompt ended the wait: {r:?}"), _=tokio::time::sleep(Duration::from_millis(200)) => {} }
+    f.release("Runtime.evaluate");
+    let out=tokio::time::timeout(Duration::from_secs(5), check).await.expect("the input hung").unwrap();
+    assert_eq!(out,json!({"trusted":false}),"settled, and not reported as cut short");
+    assert_eq!(tab.auto.mutations_in_flight(),0);
+}
+
+#[tokio::test]
+async fn a_dropped_or_timed_out_waiter_leaves_no_pending_command() {
+    let f=Fixture::new().await;
+    let cdp=&f.browser.cdp;
+    let base=cdp.pending_len();
+    f.held.lock().unwrap().push("Test.stall");
+    // A waiter cancelled mid-wait (its future dropped) forgets its pending entry.
+    let wait=Box::pin(cdp.send("Test.stall", json!({}), None));
+    assert!(tokio::time::timeout(Duration::from_millis(100), wait).await.is_err(),"the fixture withholds the answer");
+    assert_eq!(cdp.pending_len(),base,"the cancelled send left a sender behind");
+    // So does a timed-out one, and an issued command dropped before it was awaited.
+    assert_eq!(cdp.send_timeout("Test.stall", json!({}), None, Duration::from_millis(50)).await.unwrap_err().code,ErrorCode::Timeout);
+    drop(cdp.issue("Test.stall", json!({}), None).unwrap());
+    assert_eq!(cdp.pending_len(),base,"a timed-out or dropped command left a sender behind");
+    // A detached command is kept until its answer, then forgotten too.
+    let detached=cdp.issue("Test.stall", json!({}), None).unwrap().detach();
+    assert_eq!(cdp.pending_len(),base+1);
+    f.release("Test.stall");
+    tokio::time::timeout(Duration::from_secs(5), detached.wait()).await.expect("answer").unwrap();
+    assert_eq!(cdp.pending_len(),base,"the answered command left a sender behind");
+}
+
+#[tokio::test]
+async fn an_adoption_stalled_on_the_engine_does_not_hold_the_page_lock() {
+    let f=Fixture::new().await;
+    let id=agent_page(&f).await;
+    // The engine withholds the history reply the adoption waits for.
+    f.held.lock().unwrap().push("Page.getNavigationHistory");
+    let mut adopt=Box::pin(f.cr.adopt(&id,"app","pane-2",None));
+    tokio::select! { r=&mut adopt => panic!("finished before the engine answered: {r:?}"), _=tokio::time::sleep(Duration::from_millis(200)) => {} }
+    // The rebinding is committed and its commands issued in order: the new owner's lifecycle calls run meanwhile,
+    // and the old owner is already refused.
+    tokio::time::timeout(Duration::from_secs(5), f.lifecycle("hide",&id,Some("pane-2"))).await.expect("the page lock is held across the engine's reply").unwrap();
+    assert_eq!(f.lifecycle("hide",&id,Some("pane-1")).await.unwrap_err().code,ErrorCode::Forbidden);
+    f.release("Page.getNavigationHistory");
+    let out=tokio::time::timeout(Duration::from_secs(5), adopt).await.expect("adoption hung").unwrap();
+    assert_eq!(out["adopted"],json!(true));
 }

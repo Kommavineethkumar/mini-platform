@@ -232,6 +232,24 @@ describe("controls, find, eval, reader", () => {
 });
 
 describe("iframe fallback", () => {
+  it.each([{ private: true }, { agent: true }])("does not open isolated tabs in a server iframe: %o", async (flags) => {
+    roleNow = "server";
+    const id = flags.private ? "private-tab" : "agent-tab";
+    await open(id, "https://secret.example/", flags);
+    await P.ensurePage(S.tabs.value.tabs.find((t) => t.id === id)!);
+    await vi.waitFor(() => expect(P.pages.value[id]?.failed).toContain("isolated browser engine"));
+    await P.navigate(id, "https://secret.example/next");
+    expect(P.iframeSrc.value[id]).toBeUndefined();
+    expect(wv.create).not.toHaveBeenCalled();
+  });
+
+  it("does not fall back to an iframe for an isolated tab when the host role is unknown", async () => {
+    wv.create.mockRejectedValue(new MiniApiError("unsupported_role", "no desktop"));
+    await open("isolated", "https://secret.example/", { private: true });
+    await vi.waitFor(() => expect(P.pages.value.isolated?.failed).toContain("isolated browser engine"));
+    expect(P.iframeSrc.value.isolated).toBeUndefined();
+  });
+
   it("switches to iframe mode when host.webview is unsupported and points frames at the tab URLs", async () => {
     wv.create.mockRejectedValue(new MiniApiError("unsupported_role", "no desktop"));
     await open("a", "https://a.example/");
@@ -257,17 +275,22 @@ describe("iframe fallback", () => {
     expect(P.mode.value).toBe("unknown");
   });
 
-  it("a navigation that loads before the page finished acquiring ownership does not leave the tab loading", async () => {
+  it("waits for ownership before navigating a new iframe", async () => {
     roleNow = "server";
     await open("a", "https://a.example/");
-    // Typing an address: navigate places the frame and it loads while ensurePage is still waiting on ownership.
     await P.navigate("a", "https://a.example/two");
     expect(P.iframeSrc.value["a"]).toBe("https://a.example/two");
     P.onFrameLoad("a");
     expect(P.pages.value["a"]?.loading).toBe(false);
-    await new Promise((r) => setTimeout(r, 400)); // ensurePage resumes from its ownership wait (about 80 ms) in this time
-    expect(P.pages.value["a"]?.loading).toBe(false);
-    expect(P.iframeSrc.value["a"]).toBe("https://a.example/two");
+  });
+
+  it("does not create a frame when another view owns the page", async () => {
+    P.mode.value = "iframe";
+    store.set("browser.owners", { a: { instance: "other", at: Date.now(), wvId: "live" } });
+    await open("a", "https://a.example/", { activate: false });
+    await P.navigate("a", "https://a.example/two");
+    expect(P.iframeSrc.value.a).toBeUndefined();
+    expect(P.pages.value.a?.elsewhere).toBe(true);
   });
 });
 

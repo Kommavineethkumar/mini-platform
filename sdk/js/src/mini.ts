@@ -38,6 +38,15 @@ export interface MiniEventMap {
   /** Who is looking at widgets changed (CONTRACT § 5 `audience`: locked, presenting, ...); `mini.audience` has the current state. */
   audience: AudienceContext;
 }
+/**
+ * Which hand-off a `mini.onViewParams` listener is applying. `id`: the shell's id for it (pop-out windows; absent in
+ * the main window): the same id may arrive again, so make applying it idempotent by `id`. `initial`: these are
+ * `init.view.params`. `resume`: an earlier document already applied them (skip one-time effects). `redelivered`: an
+ * earlier document may already have had this hand-off (it went away before answering).
+ */
+export interface ViewHandoff { id?: string; initial: boolean; resume: boolean; redelivered: boolean }
+export type ViewParamsListener = (params: Record<string, unknown>, handoff: ViewHandoff) => void | Promise<void>;
+
 const LOCAL_EVENTS = new Set(["theme", "context", "visibility", "rect", "settings", "command", "params", "intent", "slot", "token", "sidebar", "audience"]);
 
 /** Second argument of a `mini.handle` function: who is calling and under which org policy (`policy` is fetched only when the function declares this parameter). */
@@ -56,8 +65,46 @@ export interface InvokeOrWaitOptions extends InvokeOptions { /** Give up waiting
 export interface ReadyOptions {
   /** How long to wait for the shell's `init` (default 4000 ms). */
   timeoutMs?: number;
-  /** Development outside the shell: skip the handshake and use this init info. */
+  /**
+   * Development outside the shell: skip the handshake and use this init info. The host takes the caller's view from
+   * the token alone (a token minted for a view, `POST /api/v1/apps/{id}/token {instance}`), so the SDK names a view to
+   * the host (`X-Mini-Instance`) only when `view.instance` is given here, and it must then be the token's own view.
+   * Without it nothing is claimed: a token minted for a view acts as that view, an unbound token as none (it may not
+   * create pages: `host.webview` view-scoped ops need a view's token). `mintStandalone` makes a matching pair.
+   */
   standalone?: Partial<InitInfo> & Pick<InitInfo, "hostUrl" | "token">;
+}
+
+export interface MintStandaloneOptions {
+  /** The host, such as `http://127.0.0.1:7410`. */
+  hostUrl: string;
+  /**
+   * A shell token (in `mini serve --dev`, `GET /api/v1/dev/shell-token` from the host's own origin or a native client).
+   * Only a shell token may mint app tokens, so an app page cannot make itself a token for another view. Keep it in the
+   * dev tooling (a script, the dev server): never put it into the app's bundle.
+   */
+  shellToken: string;
+  /** The installed (or `mini dev link`ed) app the token is for. */
+  appId: string;
+  /** The view instance the token acts as (default `"dev"`). */
+  instance?: string;
+  /** The view id reported as `mini.view.id` (default `"main"`). */
+  viewId?: string;
+  fetch?: FetchLike;
+}
+
+/**
+ * Mint an app token bound to one view and return it with the matching init info, ready for
+ * `mini.ready({ standalone })`: the view the SDK reports and names to the host is exactly the token's own, so every
+ * `host.webview` op (create, list, dialogs, page ops) passes the host's identity check.
+ */
+export async function mintStandalone(o: MintStandaloneOptions): Promise<NonNullable<ReadyOptions["standalone"]>> {
+  const instance = o.instance ?? "dev";
+  const f = o.fetch ?? ((input: string, init?: RequestInit) => globalThis.fetch(input, init));
+  const host = new HostClient(o.hostUrl, o.shellToken, f);
+  const minted = await host.request<{ token?: unknown }>("POST", `/api/v1/apps/${encodeURIComponent(o.appId)}/token`, { instance });
+  if (typeof minted?.token !== "string" || !minted.token) throw new MiniApiError("internal", "The host did not return an app token.");
+  return { hostUrl: host.hostUrl, token: minted.token, app: { id: o.appId, version: "0.0.0" }, view: { id: o.viewId ?? "main", instance, slot: "full-page" } };
 }
 
 /** Environment seams (replaced in tests; defaults come from `window`). */
@@ -88,6 +135,12 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   let bridge: Bridge | null = null;
   let client: HostClient | null = null;
   let state: InitInfo | null = null;
+  /**
+   * The view this document names to the host (`X-Mini-Instance`, and `viewInstance` on `webview.create`): the shell's
+   * `init.view.instance`, or in standalone mode only an instance the caller gave (the token's own view). Never a
+   * placeholder: the host refuses a header that disagrees with the token's view.
+   */
+  let claimedInstance: string | undefined;
   let readyPromise: Promise<InitInfo> | null = null;
   let events: EventsSocket | null = null;
   let settingsRevision = 0;
@@ -95,6 +148,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   const handlers = new Map<string, (input: unknown, ctx: UiHandlerCtx) => unknown | Promise<unknown>>();
   /** The init params' intent goes to the first `intent` listener only once. */
   let initialIntentSeen = false;
+  /** `init.view.params` as the shell sent them (`mini.view.params` moves on with each hand-off, even a held one). */
+  let initParams: unknown;
 
   const notReady = () => new MiniApiError("not_ready", "mini is not ready yet: `await mini.ready()` before using it.");
   const need = (): InitInfo => { if (!state) throw notReady(); return state; };
@@ -166,13 +221,147 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     return { actor, context, ...(task ? { task } : {}), policy: Object.freeze(policy) as UiHandlerCtx["policy"] };
   }
 
+  // ---- `view.params` waits for its consumer
+  // A hand-off can reach a view between its `init` and the moment the app installs its listener (a pop-out window posts
+  // its queued hand-offs right after `init`). Emitting it then would reach no one, and answering it would tell the shell
+  // it was received. So a `view.params` that no one consumes yet (no `params` listener, no `intent` listener for an
+  // intent, no `mini.handle("view.params")`) is held, unanswered and not applied to `mini.view.params`, and dispatched in
+  // order when a consumer subscribes. A view that never subscribes never answers: the shell calls that unconfirmed.
+  const MAX_HELD_PARAMS = 64;
+  const heldParams: { b: Bridge; m: Envelope; seq: number }[] = [];
+  // `mini.view.params` follows arrival order: each `view.params` gets a number when it arrives, and the property only
+  // ever moves forward. A held one (already on the property) dispatched later must not set it back to older params.
+  let paramsArrived = 0;
+  let paramsShown = 0;
+  const showParams = (params: Record<string, unknown>, seq: number) => {
+    if (seq < paramsShown) return;
+    paramsShown = seq;
+    need().view.params = params;
+  };
+  const paramsOf = (m: Envelope) => (isRecord(m.args) ? m.args.params : undefined);
+  // `mini.onViewParams` listeners: they *apply* a hand-off, and the answer waits for them (explicit completion).
+  const applyListeners = new Set<ViewParamsListener>();
+  const HANDOFF_ID = /^[A-Za-z0-9_-]{1,64}$/;
+  // One hand-off at a time, in arrival order (the init's first): a listener never sees a later hand-off while it is
+  // still applying an earlier one, so it cannot decide on a state the earlier one is about to change.
+  let applyChain: Promise<unknown> = Promise.resolve();
+  function applyHandoff(params: Record<string, unknown>, handoff: ViewHandoff, to: Iterable<ViewParamsListener>): Promise<string | undefined> {
+    const fns = [...to];
+    const run = applyChain.then(async () => {
+      const results = await Promise.allSettled(fns.map(async (fn) => fn(params, handoff)));
+      const failed = results.find((r): r is PromiseRejectedResult => r.status === "rejected");
+      if (!failed) return undefined;
+      console.error("[mini] view.params listener failed", failed.reason);
+      return failed.reason instanceof Error ? failed.reason.message : String(failed.reason);
+    });
+    applyChain = run.catch(() => {});
+    return run;
+  }
+  // `init.view.params` go to every listener that subscribes. Listeners that subscribe in one turn (before `ready`
+  // resolved, or together after it) are applied as one batch, and the init's hand-off is reported done (`handoff.done`)
+  // only once every batch started before that report has settled: one consumer finishing must not complete the
+  // hand-off for another that is still applying it. Any failure makes the report `ok: false`. A listener that
+  // subscribes after the report still gets the params, but cannot hold back a hand-off that is already complete.
+  let initDoneSent = false;
+  let initFailed = false;
+  const initPending = new Set<ViewParamsListener>();
+  const initRuns = new Set<Promise<string | undefined>>();
+  let initFlushQueued = false;
+  function deliverInit(fn: ViewParamsListener) {
+    initPending.add(fn);
+    if (initFlushQueued) return;
+    initFlushQueued = true;
+    queueMicrotask(flushInit);
+  }
+  function flushInit() {
+    initFlushQueued = false;
+    const fns = [...initPending].filter((fn) => applyListeners.has(fn));
+    initPending.clear();
+    const s = state;
+    if (!s || !fns.length) return;
+    const handoff = s.view.handoff;
+    const params = initParams;
+    const run = isRecord(params)
+      ? applyHandoff(params, { ...(handoff ? { id: handoff } : {}), initial: true, resume: s.view.resume === true, redelivered: false }, fns)
+      : Promise.resolve(undefined);
+    initRuns.add(run);
+    void run.then((error) => {
+      initRuns.delete(run);
+      if (error !== undefined) initFailed = true;
+      if (initRuns.size || initDoneSent || !handoff || state !== s) return;
+      initDoneSent = true;
+      bridge?.post("handoff.done", { handoff, ok: !initFailed });
+    });
+  }
+  const awaitingInit: ViewParamsListener[] = [];
+  /**
+   * Whether the shell was told this document completes handoffs (`hello.handoff`, then `handoff.mode`). It must match
+   * whether there is a `mini.onViewParams` listener: an app without one only *receives* a handoff (its answer is a
+   * receipt), and advertising completion for it would make the shell redeliver an init it never completes and count
+   * receipts of moves as applied.
+   */
+  let advertised = false;
+  function announceMode() {
+    const complete = applyListeners.size > 0;
+    if (!state || !bridge || complete === advertised) return;
+    advertised = complete;
+    bridge.post("handoff.mode", { complete });
+  }
+
+  function consumesParams(m: Envelope): boolean {
+    if (handlers.has("view.params") || (local.get("params")?.size ?? 0) > 0 || applyListeners.size > 0) return true;
+    return !!intentOf(paramsOf(m)) && (local.get("intent")?.size ?? 0) > 0;
+  }
+  let heldFlush = false;
+  function flushHeldParams() {
+    if (heldFlush || !heldParams.length) return;
+    heldFlush = true;
+    queueMicrotask(() => {
+      heldFlush = false;
+      while (heldParams.length && consumesParams(heldParams[0].m)) {
+        const { b, m, seq } = heldParams.shift()!;
+        void dispatchCommand(b, m, "view.params", seq);
+      }
+    });
+  }
+
   async function onCommand(b: Bridge, m: Envelope) {
     const name = String(m.name ?? "");
     emit("command", { name, args: m.args });
+    const seq = name === "view.params" ? ++paramsArrived : 0;
+    if (name === "view.params" && (heldParams.length || !consumesParams(m))) {
+      // `mini.view.params` is the latest params at once, as before this hold existed (apps that read the property after
+      // a `command` event); only the events and the answer wait for a consumer.
+      const params = paramsOf(m);
+      if (isRecord(params) && state) showParams(params, seq);
+      // Behind earlier held ones too, so hand-offs keep their order.
+      heldParams.push({ b, m, seq });
+      if (heldParams.length > MAX_HELD_PARAMS) heldParams.shift(); // the oldest goes unanswered (the shell times it out)
+      flushHeldParams();
+      return;
+    }
+    await dispatchCommand(b, m, name, seq);
+  }
+
+  async function dispatchCommand(b: Bridge, m: Envelope, name: string, seq = 0) {
     if (name === "view.params") {
-      if (isRecord(m.args) && isRecord(m.args.params)) { need().view.params = m.args.params; emit("params", m.args.params); }
-      const it = intentOf(isRecord(m.args) ? m.args.params : undefined);
+      const params = paramsOf(m);
+      if (isRecord(params)) { showParams(params, seq); emit("params", params); }
+      const it = intentOf(params);
       if (it) { initialIntentSeen = true; emit("intent", it); }
+      if (!handlers.has(name)) {
+        // With `mini.onViewParams` listeners the answer waits until they finished (`applied`: the shell may then stop
+        // redelivering it). Without, a listener got it: that is all a receipt says, not that the app applied it.
+        if (applyListeners.size && isRecord(params)) {
+          const args = m.args as Record<string, unknown>;
+          const id = typeof args.handoffId === "string" && HANDOFF_ID.test(args.handoffId) ? args.handoffId : undefined;
+          const error = await applyHandoff(params, { ...(id ? { id } : {}), initial: false, resume: false, redelivered: args.redelivered === true }, applyListeners);
+          if (m.id) b.reply(m.id, "commandResult", { output: { received: true, applied: error === undefined, ...(error ? { error: error.slice(0, 300) } : {}) } });
+          return;
+        }
+        if (m.id) b.reply(m.id, "commandResult", { output: { received: true } });
+        return;
+      }
     }
     const h = handlers.get(name);
     if (!h) {
@@ -201,13 +390,23 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
         const s = opts.standalone;
         init = { hostUrl: s.hostUrl.replace(/\/+$/, ""), token: s.token, app: s.app ?? { id: "dev.local", version: "0.0.0" }, view: s.view ?? { id: "main", instance: "dev", slot: "full-page" }, context: s.context ?? { workspace: "local:dev" }, theme: s.theme ?? "light", settings: s.settings ?? {} };
       } else {
-        init = await bridge.handshake(opts.timeoutMs ?? 4000);
+        // `handoff: 1` only when the app has a completion consumer (`mini.onViewParams`) now: the shell then gives the
+        // init's handoff an id and expects `handoff.done`, and treats later answers as completions. A consumer that
+        // subscribes later is announced with `handoff.mode` (`announceMode`).
+        init = await bridge.handshake(opts.timeoutMs ?? 4000, () => {
+          advertised = applyListeners.size > 0;
+          return advertised ? { handoff: 1 } : {};
+        });
       }
       state = init;
-      client = new HostClient(init.hostUrl, init.token, e.fetch, init.view?.instance);
+      initParams = init.view.params;
+      claimedInstance = opts.standalone ? opts.standalone.view?.instance : init.view?.instance;
+      client = new HostClient(init.hostUrl, init.token, e.fetch, claimedInstance);
       events = new EventsSocket(() => http().wsUrl("/api/v1/events"), e.WebSocket);
       applyTheme(init.theme);
       wire(bridge);
+      announceMode(); // a consumer that subscribed or left while the handshake was in flight
+      for (const fn of awaitingInit.splice(0)) if (applyListeners.has(fn)) deliverInit(fn);
       return init;
     })();
     readyPromise = p;
@@ -297,9 +496,10 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       if (!set) local.set(event, (set = new Set()));
       set.add(cb);
       if (event === "intent" && !initialIntentSeen && state) {
-        const it = intentOf(state.view.params);
+        const it = intentOf(initParams);
         if (it) { initialIntentSeen = true; queueMicrotask(() => { try { cb(it); } catch (e) { console.error("[mini] listener failed", e); } }); }
       }
+      if (event === "params" || event === "intent") flushHeldParams();
       return () => { set!.delete(cb); };
     }
     if (!events) throw notReady();
@@ -362,9 +562,27 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       return http().wsUrl(path, query);
     },
 
+    /**
+     * Apply this view's params: `init.view.params` (handed to the listener once it subscribes) and every later hand-off
+     * (`view.params`). Return a promise to say when it is applied: the SDK answers the shell only then, and reports the
+     * init's hand-off done (`handoff.done`), so a pop-out window can redeliver a hand-off whose document went away first
+     * instead of losing it. Hand-offs carry an `id`: apply each id at most once (it can come again). A rejection is
+     * reported (`applied: false`, `handoff.done {ok:false}`) and does not complete the hand-off: a pop-out window gives
+     * it to its next document again. Hand-offs are applied one at a time, in order. Returns an unsubscribe function.
+     */
+    onViewParams(fn: ViewParamsListener): () => void {
+      applyListeners.add(fn);
+      announceMode();
+      if (state) deliverInit(fn);
+      else awaitingInit.push(fn);
+      flushHeldParams();
+      return () => { applyListeners.delete(fn); announceMode(); };
+    },
+
     /** Answer a `handler: "ui"` action. Returns an unsubscribe function. */
     handle<I = any, O = any>(actionId: string, fn: (input: I, ctx: UiHandlerCtx) => O | Promise<O>): () => void {
       handlers.set(actionId, fn as any);
+      if (actionId === "view.params") flushHeldParams();
       return () => { if (handlers.get(actionId) === fn) handlers.delete(actionId); };
     },
 
@@ -400,7 +618,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     portal: makePortal({ ...callerBase }),
     activity: makeActivity({ ...callerBase }),
     pty: makePty({ ...callerBase, wsUrl: (p) => http().wsUrl(p), openSocket: (u) => { const W = getEnv().WebSocket; if (!W) throw new MiniApiError("unsupported_role", "WebSocket is not available in this environment."); return new W(u); } }),
-    webview: makeWebview({ ...callerBase, hostEvent, rect: () => uiProxy.rect(), onRect: (cb) => on("rect", cb), getDocument: () => getEnv().document, viewInstance: () => state?.view.instance }),
+    webview: makeWebview({ ...callerBase, hostEvent, rect: () => uiProxy.rect(), onRect: (cb) => on("rect", cb), getDocument: () => getEnv().document, viewInstance: () => claimedInstance }),
     /** `notify` without writing the call by hand: `mini.notify.toast({ text, undo })`, `island`, `badge`. Status items and activities have `mini.status` and `mini.activities`. */
     notify: makeNotify({ ...callerBase }),
     ui: uiProxy,

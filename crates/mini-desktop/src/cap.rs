@@ -8,6 +8,8 @@ use mini_contract::{
     new_id, Actor, BoxFuture, CapCall, CapOutput, Capability, Context, ErrorCode, HostEnv, MiniError, MiniResult, SideEffect,
 };
 use serde_json::{json, Value};
+use std::collections::VecDeque;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -15,9 +17,10 @@ use std::time::Duration;
 #[derive(Debug)]
 pub enum NativeCmd {
     Create { id: String, app_id: String, view_instance: String, window: String, url: String, bounds: Bounds, store: Store, visible: bool, third_party: Option<CookiePolicy> },
-    Adopt { id: String, app_id: String, view_instance: String },
-    /// Recheck ownership on the UI thread, after any earlier queued adoption has completed.
-    Owned { id: String, app_id: String, view_instance: String, command: Box<NativeCmd> },
+    Adopt { id: String, app_id: String, view_instance: String, fence: Option<u64> },
+    /// Recheck ownership on the UI thread, after any earlier queued adoption has completed. `gen`: the page's ownership
+    /// generation when the command was queued; any adoption since (even one back to `view_instance`) refuses it.
+    Owned { id: String, app_id: String, view_instance: String, gen: u64, command: Box<NativeCmd> },
     Navigate { id: String, url: String },
     SetBounds { id: String, bounds: Bounds },
     SetMuted { id: String, muted: bool },
@@ -68,12 +71,94 @@ impl NativeCmd {
     /// Must be called in the same UI-thread turn that executes the command (adoption is also a UI command).
     pub(crate) fn check_owner(self, registry: &Registry) -> MiniResult<Self> {
         match self {
-            Self::Owned { id, app_id, view_instance, command } => {
-                registry.owned_instance(&id, &app_id, Some(&view_instance))?;
+            Self::Owned { id, app_id, view_instance, gen, command } => {
+                registry.owned_generation(&id, &app_id, &view_instance, gen)?;
                 Ok(*command)
             }
             command => Ok(command),
         }
+    }
+
+    /// The ownership this command acts under, for engines whose work spans later UI turns (WebView2 answers every
+    /// DevTools call from a callback): they re-validate it immediately before each further call they issue, because
+    /// an adoption can run on the UI thread between two of those callbacks. Take it before [`Self::check_owner`].
+    pub(crate) fn ticket(&self, registry: &Registry) -> OwnerTicket {
+        match self {
+            Self::Owned { id, app_id, view_instance, gen, .. } => OwnerTicket {
+                registry: Some(registry.clone()),
+                owner: Some((id.clone(), PageOwner { app_id: app_id.clone(), view_instance: view_instance.clone(), gen: *gen })),
+            },
+            _ => OwnerTicket::unowned(),
+        }
+    }
+}
+
+/// A command's ownership snapshot, re-checkable from a later UI turn. Unowned commands (agents and Mini itself, the
+/// explicit trusted path) always pass. See [`NativeCmd::ticket`].
+#[derive(Clone, Default)]
+pub struct OwnerTicket {
+    registry: Option<Registry>,
+    owner: Option<(String, PageOwner)>,
+}
+
+impl OwnerTicket {
+    pub fn unowned() -> Self {
+        Self::default()
+    }
+
+    /// Must run on the UI thread (which also runs adoptions), in the same turn that issues the guarded call.
+    pub fn validate(&self) -> MiniResult<()> {
+        match (&self.registry, &self.owner) {
+            (Some(registry), Some((id, o))) => registry.owned_generation(id, &o.app_id, &o.view_instance, o.gen).map(|_| ()),
+            _ => Ok(()),
+        }
+    }
+}
+
+/// Why a [`send_in_order`] chain stopped.
+#[derive(Debug)]
+pub enum ChainError {
+    /// The ticket no longer holds (the page was adopted away since the command was checked); nothing more was sent.
+    Ownership(MiniError),
+    /// The engine refused or failed the call; its error text.
+    Engine(String),
+}
+
+/// One engine send: issue `call` now, and report its completion from whichever later UI turn the engine answers in.
+pub type SendFn<C> = Rc<dyn Fn(C, Box<dyn FnOnce(Result<(), String>)>)>;
+
+/// Send `calls` one after the other, each from the previous one's completion, re-validating `ticket` immediately
+/// before every send (in the turn that issues it): an adoption that runs between two completions stops the chain
+/// before the next call reaches the page. `done` gets the first failure.
+pub fn send_in_order<C: 'static>(mut calls: VecDeque<C>, ticket: OwnerTicket, send: SendFn<C>, done: Box<dyn FnOnce(Result<(), ChainError>)>) {
+    let Some(call) = calls.pop_front() else { return done(Ok(())) };
+    if let Err(e) = ticket.validate() {
+        return done(Err(ChainError::Ownership(e)));
+    }
+    let next = send.clone();
+    send(
+        call,
+        Box::new(move |r| match r {
+            Ok(()) => send_in_order(calls, ticket, next, done),
+            Err(e) => done(Err(ChainError::Engine(e))),
+        }),
+    );
+}
+
+/// The view a page-acting op (`input`) acts for, snapshotted when the op arrived: every native command it issues is
+/// wrapped in [`NativeCmd::Owned`] under this generation, so the UI thread (which also runs adoptions) refuses each
+/// one once the page was adopted away, even if it was adopted back since (A-B-A). Agents and Mini itself act with no
+/// owner: the explicit trusted path, on whichever view shows the page.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PageOwner {
+    pub app_id: String,
+    pub view_instance: String,
+    pub gen: u64,
+}
+
+impl PageOwner {
+    pub(crate) fn wrap(&self, id: &str, command: NativeCmd) -> NativeCmd {
+        NativeCmd::Owned { id: id.to_string(), app_id: self.app_id.clone(), view_instance: self.view_instance.clone(), gen: self.gen, command: Box::new(command) }
     }
 }
 
@@ -172,6 +257,8 @@ impl Core {
                         app_id: app.clone(),
                         view_instance: view_instance.clone(),
                         adopted: false,
+                        adopt_fence: 0,
+                        owner_gen: 0,
                         window: window.clone(),
                         context: call.context.clone(),
                         store,
@@ -191,12 +278,12 @@ impl Core {
                     }
                 }
             }
-            Op::Adopt { id } => {
+            Op::Adopt { id, fence } => {
                 let instance = caller_instance(&call.args)?.ok_or_else(|| MiniError::invalid("adopt requires the caller's viewInstance."))?;
-                self.send(NativeCmd::Adopt { id, app_id: app, view_instance: instance.to_string() }, native).await
+                self.send(NativeCmd::Adopt { id, app_id: app, view_instance: instance.to_string(), fence }, native).await
             }
             Op::Navigate { id, url } => {
-                self.send(NativeCmd::Navigate { id, url }, native).await?;
+                self.send_owned(&id, &app, caller_instance(&call.args)?, NativeCmd::Navigate { id: id.clone(), url }).await?;
                 Ok(json!({}))
             }
             Op::SetMuted { id, muted } => {
@@ -216,19 +303,19 @@ impl Core {
                 Ok(json!({}))
             }
             Op::Back { id } => {
-                self.send(NativeCmd::Back { id }, native).await?;
+                self.send_owned(&id, &app, caller_instance(&call.args)?, NativeCmd::Back { id: id.clone() }).await?;
                 Ok(json!({}))
             }
             Op::Forward { id } => {
-                self.send(NativeCmd::Forward { id }, native).await?;
+                self.send_owned(&id, &app, caller_instance(&call.args)?, NativeCmd::Forward { id: id.clone() }).await?;
                 Ok(json!({}))
             }
             Op::Reload { id } => {
-                self.send(NativeCmd::Reload { id }, native).await?;
+                self.send_owned(&id, &app, caller_instance(&call.args)?, NativeCmd::Reload { id: id.clone() }).await?;
                 Ok(json!({}))
             }
             Op::Stop { id } => {
-                self.send(NativeCmd::Stop { id }, native).await?;
+                self.send_owned(&id, &app, caller_instance(&call.args)?, NativeCmd::Stop { id: id.clone() }).await?;
                 Ok(json!({}))
             }
             Op::Close { id } => {
@@ -269,6 +356,14 @@ impl Core {
             }
             Op::List => Ok(json!({ "webviews": self.registry.list_json(&app) })),
             Op::Capture { id, area, format, quality } => self.capture(&id, area, format, quality).await,
+            // An app types and clicks only as its view, under the generation seen now; agents and the person act on
+            // whichever view shows the page (the trusted path).
+            Op::Auto(AutoOp::Input(mut a)) => {
+                if matches!(call.actor, Actor::App { .. }) {
+                    a.owner = Some(self.page_owner(&a.id, &app, caller_instance(&call.args)?)?);
+                }
+                self.input(a).await
+            }
             Op::Auto(a) => self.auto(a).await,
             Op::DevtoolsWindow { url, title, page_id, origin_window } => {
                 self.send(NativeCmd::OpenInspectorWindow { url, title, page_id, origin_window }, native).await?;
@@ -301,8 +396,23 @@ impl Core {
     }
 
     async fn send_owned(&self, id: &str, app: &str, instance: Option<&str>, command: NativeCmd) -> MiniResult<Value> {
+        let owned = self.page_owner(id, app, instance)?.wrap(id, command);
+        self.send(owned, self.timeouts.native).await
+    }
+
+    /// The caller's view must be the one page `id` is bound to now; its ownership generation is snapshotted.
+    fn page_owner(&self, id: &str, app: &str, instance: Option<&str>) -> MiniResult<PageOwner> {
         let entry = self.registry.owned_instance(id, app, instance)?;
-        self.send(NativeCmd::Owned { id: id.to_string(), app_id: app.to_string(), view_instance: entry.view_instance, command: Box::new(command) }, self.timeouts.native).await
+        Ok(PageOwner { app_id: app.to_string(), view_instance: entry.view_instance, gen: entry.owner_gen })
+    }
+
+    /// Send a command for page `id`, checked against `owner` on the UI thread when there is one.
+    pub(crate) async fn send_page(&self, owner: Option<&PageOwner>, id: &str, command: NativeCmd, timeout: Duration) -> MiniResult<Value> {
+        let command = match owner {
+            Some(o) => o.wrap(id, command),
+            None => command,
+        };
+        self.send(command, timeout).await
     }
 
     async fn close_one(&self, id: &str) {
@@ -394,6 +504,7 @@ mod tests {
     use super::*;
     use mini_contract::{ActivityEvent, ApprovalRequest, InvokeRequest, InvokeResponse};
     use std::path::PathBuf;
+    use std::cell::RefCell;
     use std::sync::Mutex;
 
     /// Records native commands and answers like a window would.
@@ -456,14 +567,15 @@ mod tests {
                 }
                 match cmd {
                     NativeCmd::Create { .. } if *this.fail_create.lock().unwrap() => Err(MiniError::internal("no display")),
-                    NativeCmd::Adopt { id, app_id, view_instance } => {
+                    NativeCmd::Adopt { id, app_id, view_instance, fence } => {
                         let window = this.registry.owned_by(&id, &app_id)?.window;
-                        this.registry.adopt(&id, &app_id, &view_instance, &window)
+                        this.registry.adopt(&id, &app_id, &view_instance, &window, fence)
                     }
                     NativeCmd::Close { id } => { this.registry.remove(&id); Ok(json!({})) }
                     NativeCmd::Eval { .. } => Ok(json!({ "result": 42 })),
                     NativeCmd::Find { .. } => Ok(json!({ "found": true })),
                     NativeCmd::Fill { .. } => Ok(json!({ "filled": true })),
+                    NativeCmd::NativeInput { .. } => Ok(json!({ "trusted": true })),
                     NativeCmd::Capture { .. } => Ok(json!({ "mime": "image/png", "data": "iVBORw0KGgo=", "width": 2, "height": 2, "scale": 1.0 })),
                     NativeCmd::CookiesExport { .. } => Ok(json!({ "cookies": [] })),
                     // like an engine that refuses one cookie
@@ -822,11 +934,60 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_late_fenced_adoption_cannot_take_a_page_back_from_a_later_winner() {
+        let (cap, _mock, reg) = setup();
+        let id = create(&cap, "a", "pane_a").await;
+        let adopt = |instance: &str, fence: Option<u64>| {
+            let mut args = json!({"id": id, "instance": instance});
+            if let Some(f) = fence { args["fence"] = json!(f); }
+            app_call("a", "adopt", args)
+        };
+        // The winner (token 5) gets there first; the paused mover's adoption (token 3) arrives afterwards.
+        let won = run(&cap, adopt("winner", Some(5))).await.unwrap();
+        assert_eq!((won["adopted"].clone(), won["fence"].clone()), (json!(true), json!(5)), "the token is echoed");
+        let late = run(&cap, adopt("mover", Some(3))).await.unwrap();
+        assert_eq!(late, json!({"id": id, "adopted": false, "reason": "fenced", "fence": 5}));
+        assert_eq!(run(&cap, adopt("mover", Some(5))).await.unwrap()["reason"], "fenced", "an equal token is not newer");
+        assert_eq!(reg.owned_instance(&id, "a", Some("winner")).unwrap().view_instance, "winner");
+        // The previous holder takes it back after the mover's transaction went stale: a higher token.
+        assert_eq!(run(&cap, adopt("pane_a", Some(6))).await.unwrap()["adopted"], true);
+        assert_eq!(reg.owned_instance(&id, "a", Some("pane_a")).unwrap().adopt_fence, 6);
+        // A tokenless (older or stale) caller cannot rebind the page once fencing took part: the fenced holder keeps it.
+        let stale = run(&cap, adopt("pane_c", None)).await.unwrap();
+        assert_eq!(stale, json!({"id": id, "adopted": false, "reason": "fenced", "fence": 6}));
+        assert_eq!(reg.owned_instance(&id, "a", Some("pane_a")).unwrap().view_instance, "pane_a");
+        // Re-adopting by the view it is bound to rebinds nothing and still works without a token.
+        let same = run(&cap, adopt("pane_a", None)).await.unwrap();
+        assert_eq!((same["adopted"].clone(), same.get("fence").cloned()), (json!(true), None));
+    }
+
+    #[tokio::test]
+    async fn tokenless_adoption_works_until_fencing_takes_part() {
+        let (cap, _mock, reg) = setup();
+        let id = create(&cap, "a", "pane_a").await;
+        // Older callers (no token) keep working on pages no fenced adoption touched, and are not echoed one.
+        let legacy = run(&cap, app_call("a", "adopt", json!({"id": id, "instance": "pane_c"}))).await.unwrap();
+        assert_eq!((legacy["adopted"].clone(), legacy.get("fence").cloned()), (json!(true), None));
+        assert_eq!(reg.owned_instance(&id, "a", Some("pane_c")).unwrap().view_instance, "pane_c");
+    }
+
+    #[tokio::test]
+    async fn an_invalid_fence_is_refused_before_the_page_is_looked_up() {
+        // The Browser's capability probe: an unknown id with an invalid token. A fencing host answers invalid_input
+        // (it validates the token first); an older host answers not_found. Nothing is adopted either way.
+        let (cap, _mock, _reg) = setup();
+        let _id = create(&cap, "a", "pane_a").await;
+        let err = run(&cap, app_call("a", "adopt", json!({"id": "wv_missing", "instance": "pane_b", "fence": -1}))).await.unwrap_err();
+        assert_eq!(err.code, ErrorCode::InvalidInput);
+        assert!(err.message.contains("fence"), "{}", err.message);
+    }
+
+    #[tokio::test]
     async fn adoption_preserves_state_and_fences_previous_instance_cleanup() {
         let (cap, mock, reg) = setup();
         let id = create(&cap, "a", "pane_a").await;
         reg.set_title(&id, "Live session");
-        let queued = |command| NativeCmd::Owned { id: id.clone(), app_id: "a".into(), view_instance: "pane_a".into(), command: Box::new(command) };
+        let queued = |command| NativeCmd::Owned { id: id.clone(), app_id: "a".into(), view_instance: "pane_a".into(), gen: 0, command: Box::new(command) };
         let stale = [
             queued(NativeCmd::Close { id: id.clone() }),
             queued(NativeCmd::SetVisible { id: id.clone(), visible: false }),
@@ -936,12 +1097,173 @@ mod tests {
         assert!(reg.contains(&fine));
     }
     #[tokio::test]
+    async fn a_command_queued_before_an_aba_handback_is_refused() {
+        // A→B→A: pane_a queues close/hide/navigate while it owns the page, B adopts it, then pane_a adopts it back. The
+        // instance matches again, but the ownership generation does not, so the stale commands never touch the page.
+        for fenced in [false, true] {
+            let (cap, mock, reg) = setup();
+            let id = create(&cap, "a", "pane_a").await;
+            let snap = reg.owned_instance(&id, "a", Some("pane_a")).unwrap().owner_gen;
+            let queued = |command| NativeCmd::Owned { id: id.clone(), app_id: "a".into(), view_instance: "pane_a".into(), gen: snap, command: Box::new(command) };
+            let stale = [
+                queued(NativeCmd::Close { id: id.clone() }),
+                queued(NativeCmd::SetVisible { id: id.clone(), visible: false }),
+                queued(NativeCmd::Navigate { id: id.clone(), url: "https://stale.example/".into() }),
+            ];
+            let adopt = |instance: &str, fence: u64| {
+                let mut args = json!({"id": id, "instance": instance});
+                if fenced { args["fence"] = json!(fence); }
+                app_call("a", "adopt", args)
+            };
+            assert_eq!(run(&cap, adopt("pane_b", 1)).await.unwrap()["adopted"], true);
+            assert_eq!(run(&cap, adopt("pane_a", 2)).await.unwrap()["adopted"], true);
+            assert_eq!(reg.owned_instance(&id, "a", Some("pane_a")).unwrap().view_instance, "pane_a");
+            for cmd in stale {
+                assert_eq!(cmd.check_owner(&reg).unwrap_err().code, ErrorCode::Forbidden, "fenced={fenced}");
+            }
+            // The page is untouched, and the current owner's own commands (snapshotted now) still go through.
+            assert!(reg.contains(&id));
+            let before = mock.seen().len();
+            run(&cap, app_call("a", "navigate", json!({"id": id, "url": "https://fresh.example/", "instance": "pane_a"}))).await.unwrap();
+            run(&cap, app_call("a", "hide", json!({"id": id, "instance": "pane_a"}))).await.unwrap();
+            assert_eq!(mock.seen()[before..].len(), 2);
+            // A view that lost the page cannot navigate it either.
+            assert_eq!(run(&cap, app_call("a", "navigate", json!({"id": id, "url": "https://x.example/", "instance": "pane_b"}))).await.unwrap_err().code, ErrorCode::Forbidden);
+        }
+    }
+
+    type Sent = Box<dyn FnOnce(Result<(), String>)>;
+
+    /// A WebView2-style engine: each send is recorded, and its completion is held until the test releases it, as a
+    /// later UI turn would deliver it.
+    #[derive(Default)]
+    struct PausedEngine {
+        sent: RefCell<Vec<u32>>,
+        pending: RefCell<VecDeque<Sent>>,
+    }
+
+    impl PausedEngine {
+        fn sender(self: &Rc<Self>) -> SendFn<u32> {
+            let this = self.clone();
+            Rc::new(move |call, sent| {
+                this.sent.borrow_mut().push(call);
+                this.pending.borrow_mut().push_back(sent);
+            })
+        }
+        /// Deliver the oldest held completion (the next UI turn).
+        fn complete(&self, r: Result<(), String>) {
+            let sent = self.pending.borrow_mut().pop_front().expect("a send is waiting");
+            sent(r);
+        }
+    }
+
+    type Outcome = Rc<RefCell<Option<Result<(), ChainError>>>>;
+    type ChainDone = Box<dyn FnOnce(Result<(), ChainError>)>;
+    fn outcome() -> (Outcome, ChainDone) {
+        let slot: Outcome = Rc::default();
+        let out = slot.clone();
+        (slot, Box::new(move |r| *out.borrow_mut() = Some(r)))
+    }
+
+    #[tokio::test]
+    async fn an_adoption_between_input_callbacks_stops_the_remaining_events() {
+        let (cap, _mock, reg) = setup();
+        let id = create(&cap, "a", "pane_a").await;
+        let gen = reg.owned_instance(&id, "a", Some("pane_a")).unwrap().owner_gen;
+        let cmd = NativeCmd::Owned { id: id.clone(), app_id: "a".into(), view_instance: "pane_a".into(), gen, command: Box::new(NativeCmd::NativeInput { id: id.clone(), events: vec![] }) };
+        let ticket = cmd.ticket(&reg);
+        cmd.check_owner(&reg).unwrap();
+
+        let engine = Rc::new(PausedEngine::default());
+        let (out, done) = outcome();
+        send_in_order(VecDeque::from([1, 2, 3]), ticket, engine.sender(), done);
+        assert_eq!(*engine.sent.borrow(), [1], "the first event goes out in the checking turn");
+
+        engine.complete(Ok(()));
+        assert_eq!(*engine.sent.borrow(), [1, 2]);
+
+        // Between two completions, another view adopts the page (and even hands it back: A→B→A).
+        run(&cap, app_call("a", "adopt", json!({"id": id, "instance": "pane_b"}))).await.unwrap();
+        run(&cap, app_call("a", "adopt", json!({"id": id, "instance": "pane_a"}))).await.unwrap();
+        engine.complete(Ok(()));
+
+        assert_eq!(*engine.sent.borrow(), [1, 2], "no event is issued after the ownership changed");
+        assert!(engine.pending.borrow().is_empty());
+        let result = out.borrow_mut().take();
+        match result {
+            Some(Err(ChainError::Ownership(e))) => assert_eq!(e.code, ErrorCode::Forbidden),
+            other => panic!("expected an ownership refusal, got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn an_input_chain_runs_to_the_end_while_ownership_holds_and_stops_on_engine_errors() {
+        let (cap, _mock, reg) = setup();
+        let id = create(&cap, "a", "pane_a").await;
+        let gen = reg.owned_instance(&id, "a", Some("pane_a")).unwrap().owner_gen;
+        let owned = || NativeCmd::Owned { id: id.clone(), app_id: "a".into(), view_instance: "pane_a".into(), gen, command: Box::new(NativeCmd::NativeInput { id: id.clone(), events: vec![] }) };
+
+        let engine = Rc::new(PausedEngine::default());
+        let (out, done) = outcome();
+        send_in_order(VecDeque::from([1, 2]), owned().ticket(&reg), engine.sender(), done);
+        engine.complete(Ok(()));
+        engine.complete(Ok(()));
+        assert_eq!(*engine.sent.borrow(), [1, 2]);
+        assert!(matches!(out.borrow_mut().take(), Some(Ok(()))));
+
+        let engine = Rc::new(PausedEngine::default());
+        let (out, done) = outcome();
+        send_in_order(VecDeque::from([1, 2]), owned().ticket(&reg), engine.sender(), done);
+        engine.complete(Err("boom".into()));
+        assert_eq!(*engine.sent.borrow(), [1]);
+        assert!(matches!(out.borrow_mut().take(), Some(Err(ChainError::Engine(e))) if e == "boom"));
+
+        // Unowned (agent / trusted) commands carry no ticket constraint, even across adoptions.
+        let engine = Rc::new(PausedEngine::default());
+        let (out, done) = outcome();
+        send_in_order(VecDeque::from([1, 2]), NativeCmd::NativeInput { id: id.clone(), events: vec![] }.ticket(&reg), engine.sender(), done);
+        run(&cap, app_call("a", "adopt", json!({"id": id, "instance": "pane_b"}))).await.unwrap();
+        engine.complete(Ok(()));
+        engine.complete(Ok(()));
+        assert!(matches!(out.borrow_mut().take(), Some(Ok(()))));
+    }
+
+    #[tokio::test]
+    async fn a_ticket_checked_after_a_paused_world_lookup_refuses_the_script_once_adopted() {
+        // WebView2's eval: the world lookup answers in a later turn, then the script is issued only if the ticket
+        // still holds there. Model that turn boundary directly.
+        let (cap, _mock, reg) = setup();
+        let id = create(&cap, "a", "pane_a").await;
+        let gen = reg.owned_instance(&id, "a", Some("pane_a")).unwrap().owner_gen;
+        let cmd = NativeCmd::Owned { id: id.clone(), app_id: "a".into(), view_instance: "pane_a".into(), gen, command: Box::new(NativeCmd::Frames { id: id.clone() }) };
+        let ticket = cmd.ticket(&reg);
+        assert!(ticket.validate().is_ok());
+        run(&cap, app_call("a", "adopt", json!({"id": id, "instance": "pane_b"}))).await.unwrap();
+        assert_eq!(ticket.validate().unwrap_err().code, ErrorCode::Forbidden);
+    }
+
+    #[tokio::test]
+    async fn every_adoption_bumps_the_ownership_generation_even_back_to_the_same_view() {
+        let (cap, _mock, reg) = setup();
+        let id = create(&cap, "a", "pane_a").await;
+        let gen = |reg: &Registry| reg.get(&id).unwrap().owner_gen;
+        assert_eq!(gen(&reg), 0);
+        run(&cap, app_call("a", "adopt", json!({"id": id, "instance": "pane_a"}))).await.unwrap();
+        assert_eq!(gen(&reg), 1, "a tokenless re-adoption by the bound view still starts a new ownership");
+        run(&cap, app_call("a", "adopt", json!({"id": id, "instance": "pane_b", "fence": 4}))).await.unwrap();
+        assert_eq!(gen(&reg), 2);
+        // A refused adoption changes nothing.
+        assert_eq!(run(&cap, app_call("a", "adopt", json!({"id": id, "instance": "pane_c", "fence": 3}))).await.unwrap()["reason"], "fenced");
+        assert_eq!(gen(&reg), 2);
+    }
+
+    #[tokio::test]
     async fn mute_checks_app_and_instance_including_queued_adoption() {
         let (cap, mock, reg) = setup();
         assert!(cap.ops().contains(&"setMuted"));
         let id = create(&cap, "a", "pane_a").await;
         assert_eq!(run(&cap, app_call("a", "setMuted", json!({"id":id,"muted":true}))).await.unwrap(), json!({"ok":true,"muted":true}));
-        let queued = NativeCmd::Owned { id:id.clone(), app_id:"a".into(), view_instance:"pane_a".into(), command:Box::new(NativeCmd::SetMuted{id:id.clone(),muted:false}) };
+        let queued = NativeCmd::Owned { id:id.clone(), app_id:"a".into(), view_instance:"pane_a".into(), gen:0, command:Box::new(NativeCmd::SetMuted{id:id.clone(),muted:false}) };
         run(&cap, app_call("a", "adopt", json!({"id":id,"viewInstance":"pane_b"}))).await.unwrap();
         assert_eq!(queued.check_owner(&reg).unwrap_err().code, ErrorCode::Forbidden);
         let before = mock.seen().len();
@@ -954,6 +1276,38 @@ mod tests {
         }
         assert_eq!(mock.seen().len(),before);
         assert_eq!(run(&cap, app_call("a","setMuted",json!({"id":id,"muted":false,"viewInstance":"pane_b"}))).await.unwrap(),json!({"ok":true,"muted":false}));
+    }
+
+    #[tokio::test]
+    async fn input_acts_only_as_the_bound_view_and_a_paused_input_is_refused_after_adoption() {
+        let (cap, mock, reg) = setup();
+        let id = create(&cap, "a", "pane_a").await;
+        let click = |view: Option<&str>| {
+            let mut a = json!({"id": id, "action": "click", "point": {"x": 5, "y": 6}});
+            if let Some(v) = view {
+                a["viewInstance"] = json!(v);
+            }
+            a
+        };
+        run(&cap, app_call("a", "input", click(Some("pane_a")))).await.unwrap();
+        assert!(mock.seen().iter().any(|l| l.starts_with(&format!("native {id} "))), "{:?}", mock.seen());
+        // A paused input snapshotted the owner before an A-B-A adoption: each of its commands is refused on the UI thread.
+        let paused = PageOwner { app_id: "a".into(), view_instance: "pane_a".into(), gen: reg.get(&id).unwrap().owner_gen };
+        run(&cap, app_call("a", "adopt", json!({"id": id, "viewInstance": "pane_b"}))).await.unwrap();
+        let before = mock.seen().len();
+        for view in [Some("pane_a"), None] {
+            assert_eq!(run(&cap, app_call("a", "input", click(view))).await.unwrap_err().code, ErrorCode::Forbidden);
+        }
+        assert_eq!(run(&cap, app_call("b", "input", click(Some("pane_b")))).await.unwrap_err().code, ErrorCode::Forbidden);
+        assert_eq!(mock.seen().len(), before, "a refused input reaches no window");
+        run(&cap, app_call("a", "adopt", json!({"id": id, "viewInstance": "pane_a"}))).await.unwrap();
+        for cmd in [NativeCmd::NativeInput { id: id.clone(), events: vec![] }, NativeCmd::Agent { id: id.clone(), func: "focus".into(), args: vec![] }] {
+            assert_eq!(paused.wrap(&id, cmd).check_owner(&reg).unwrap_err().code, ErrorCode::Forbidden);
+        }
+        // The current view still types; so does an agent (the trusted path), whatever view it names.
+        run(&cap, app_call("a", "input", click(Some("pane_a")))).await.unwrap();
+        let agent = Actor::Agent { run_id: "r".into(), app_id: "a".into() };
+        run(&cap, call(agent, Some("a"), "input", click(Some("pane_zzz")))).await.unwrap();
     }
 
     #[tokio::test]

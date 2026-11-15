@@ -59,13 +59,16 @@ describe("window requests", () => {
     t.fire();
     const r = await p;
     expect(r.ok).toBe(false);
-    expect(r.ok === false && r.error).toMatch(/did not open the window/);
+    expect(r.ok === false && r.error).toMatch(/did not confirm the window/);
+    expect(r).toMatchObject({ ok: false, unconfirmed: true }); // unknown, not refused: the opener keeps its source
   });
 
   it("ignores answers for requests it did not make, and junk", () => {
     expect(receiveWindowResult({ nonce: "nobody", ok: true, windowId: "win_1" })).toBe(false);
     for (const bad of [null, "x", 3, [], {}, { nonce: 1, ok: true }, { nonce: "n", ok: "yes" }, { nonce: "n", ok: true }]) expect(parseWindowResult(bad)).toBeNull();
     expect(parseWindowResult({ nonce: "n", ok: false })).toEqual({ nonce: "n", ok: false, error: "Mini could not open the window." });
+    // The desktop lost a reused pop-out's answer (native deadline): reported as unconfirmed, never as accepted.
+    expect(parseWindowResult({ nonce: "n", ok: false, unconfirmed: true, windowId: "pop_win_2", error: "That window did not confirm the request." })).toEqual({ nonce: "n", ok: false, unconfirmed: true, error: "That window did not confirm the request." });
     expect(parseWindowResult({ nonce: "n", ok: false, error: "x".repeat(900) })).toMatchObject({ ok: false });
   });
 });

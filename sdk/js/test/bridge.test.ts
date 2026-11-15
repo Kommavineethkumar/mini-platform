@@ -11,7 +11,8 @@ describe("bridge handshake", () => {
   it("posts hello, resolves with the validated init", async () => {
     const s = shellOf();
     const init = await new Bridge(s.bridge).handshake(500);
-    expect(s.fromApp[0]).toEqual({ mini: 1, type: "hello" });
+    // No completion capability unless the caller says so (`mini.ready` does, when the app has a consumer).
+    expect(s.fromApp[0]).toEqual({ mini: 1, type: "hello", doc: expect.stringMatching(/^[A-Za-z0-9]{8,64}$/) });
     expect(init.app).toEqual(INIT.app);
     expect(init.view.params).toEqual({ a: 1 });
   });

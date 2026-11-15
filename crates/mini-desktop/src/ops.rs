@@ -135,7 +135,8 @@ impl Bounds {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Op {
     Create { url: String, bounds: Bounds, store: Store, view_instance: String, visible: bool, third_party: Option<CookiePolicy> },
-    Adopt { id: String },
+    /// `fence`: the caller's fencing token for this adoption (see `Registry::adopt`).
+    Adopt { id: String, fence: Option<u64> },
     SetMuted { id: String, muted: bool },
     Navigate { id: String, url: String },
     SetBounds { id: String, bounds: Bounds },
@@ -204,7 +205,7 @@ impl Op {
                 let third_party = crate::automation::parse_create_policy(args)?;
                 Ok(Op::Create { url, bounds, store, view_instance, visible, third_party })
             }
-            "adopt" => Ok(Op::Adopt { id: id_of(args)? }),
+            "adopt" => Ok(Op::Adopt { id: id_of(args)?, fence: fence_of(args)? }),
             "navigate" => Ok(Op::Navigate { id: id_of(args)?, url: validate_nav_url(req_str(args, "url")?)? }),
             "setBounds" => Ok(Op::SetBounds {
                 id: id_of(args)?,
@@ -307,7 +308,7 @@ impl Op {
     /// The webview this op targets, if it targets one.
     pub fn target_id(&self) -> Option<&str> {
         match self {
-            Op::Adopt { id }
+            Op::Adopt { id, .. }
             | Op::Navigate { id, .. }
             | Op::SetMuted { id, .. }
             | Op::SetBounds { id, .. }
@@ -326,6 +327,17 @@ impl Op {
             Op::Auto(a) => a.target_id(),
             Op::Create { .. } | Op::CloseAll { .. } | Op::List | Op::CookiesExport { .. } | Op::CookiesImport { .. } | Op::DevtoolsWindow { .. } | Op::DevtoolsTitle { .. } | Op::DevtoolsClose { .. } | Op::DevtoolsMode { .. } | Op::PickFiles { .. } => None,
         }
+    }
+}
+
+/// An adoption's fencing token: a non-negative safe integer, or absent (unfenced, older callers).
+fn fence_of(args: &Value) -> MiniResult<Option<u64>> {
+    match args.get("fence") {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => match v.as_u64() {
+            Some(n) if n < (1u64 << 53) => Ok(Some(n)),
+            _ => Err(MiniError::invalid("fence must be a non-negative integer.")),
+        },
     }
 }
 
@@ -500,7 +512,11 @@ mod tests {
         let url = "http://127.0.0.1:43211/devtools/inspector.html?ws=127.0.0.1:43211/devtools/page/AB12";
         assert_eq!(Op::parse("devtools.window", &serde_json::json!({"url": url, "pageId": "tab_1", "originWindow": "win_2", "title": "Inspect tab"})).unwrap(),
             Op::DevtoolsWindow { url: url.into(), title: "Inspect tab".into(), page_id: Some("tab_1".into()), origin_window: Some("win_2".into()) });
-        assert_eq!(Op::parse("adopt", &serde_json::json!({"id": "wv_1"})).unwrap(), Op::Adopt { id: "wv_1".into() });
+        assert_eq!(Op::parse("adopt", &serde_json::json!({"id": "wv_1"})).unwrap(), Op::Adopt { id: "wv_1".into(), fence: None });
+        assert_eq!(Op::parse("adopt", &serde_json::json!({"id": "wv_1", "fence": 7})).unwrap(), Op::Adopt { id: "wv_1".into(), fence: Some(7) });
+        for bad in [serde_json::json!(-1), serde_json::json!(1.5), serde_json::json!("7"), serde_json::json!(1u64 << 53)] {
+            assert!(Op::parse("adopt", &serde_json::json!({"id": "wv_1", "fence": bad})).is_err(), "{bad} is not a fence");
+        }
     }
 
     #[test]

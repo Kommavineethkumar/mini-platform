@@ -16,11 +16,12 @@
 
 use crate::automation::{self, err, normalize_origin, AnswerArgs, Button, CaptureArea, CookiePolicy, ImageFormat, Key, Mods, PromptKind, RawEvent, WORLD_NAME};
 use crate::autoshared::Shared;
+use crate::cap::{send_in_order, ChainError, OwnerTicket, SendFn};
 use crate::autostate::{clip, now_ms, ConsoleEntry, NetEntry};
 use mini_contract::{ErrorCode, MiniError, MiniResult};
 use serde_json::{json, Value};
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use webview2_com::{take_pwstr, BasicAuthenticationRequestedEventHandler, CallDevToolsProtocolMethodCompletedHandler, DevToolsProtocolEventReceivedEventHandler, PermissionRequestedEventHandler, ScriptDialogOpeningEventHandler};
@@ -500,12 +501,18 @@ impl ChallengeText for ICoreWebView2BasicAuthenticationRequestedEventArgs {
 
 impl Page {
     /// Run an agent expression in the main frame's isolated world; `done` gets the agent's JSON text.
-    pub fn eval_isolated(&self, script: &str, done: Box<dyn FnOnce(MiniResult<String>)>) {
+    ///
+    /// The world lookup may answer from a later UI turn, so `ticket` is re-validated in the turn that issues the
+    /// (possibly mutating) script: a page adopted away meanwhile never runs it.
+    pub fn eval_isolated(&self, script: &str, ticket: OwnerTicket, done: Box<dyn FnOnce(MiniResult<String>)>) {
         let this = self.clone();
         let script = script.to_string();
         self.ensure_world(Box::new(move |ctx| match ctx {
             Err(e) => done(Err(e)),
             Ok(ctx) => {
+                if let Err(e) = ticket.validate() {
+                    return done(Err(e));
+                }
                 let st = this.st.clone();
                 cdp(
                     &this.wv,
@@ -563,26 +570,41 @@ impl Page {
     }
 
     /// Native input through `Input.dispatch*`, in order; replies when the last one was handled.
-    pub fn native_input(&self, events: &[RawEvent], done: Box<dyn FnOnce(MiniResult<()>)>) {
-        let mut calls: Vec<(&'static str, Value)> = Vec::new();
+    ///
+    /// Each event is sent from the previous one's completion, a later UI turn, so `ticket` is re-validated before
+    /// every send: once the page is adopted away, no further event of this command reaches it.
+    pub fn native_input(&self, events: &[RawEvent], ticket: OwnerTicket, done: Box<dyn FnOnce(MiniResult<()>)>) {
+        let mut calls: VecDeque<(&'static str, Value)> = VecDeque::new();
         let mut held: u32 = 0;
         for e in events {
             match e {
-                RawEvent::MouseMove { x, y, mods } => calls.push(("Input.dispatchMouseEvent", json!({ "type": "mouseMoved", "x": x, "y": y, "buttons": held, "modifiers": modifiers(*mods) }))),
+                RawEvent::MouseMove { x, y, mods } => calls.push_back(("Input.dispatchMouseEvent", json!({ "type": "mouseMoved", "x": x, "y": y, "buttons": held, "modifiers": modifiers(*mods) }))),
                 RawEvent::MouseDown { x, y, button, count, mods } => {
                     held |= buttons_bit(*button);
-                    calls.push(("Input.dispatchMouseEvent", json!({ "type": "mousePressed", "x": x, "y": y, "button": button_name(*button), "buttons": held, "clickCount": count, "modifiers": modifiers(*mods) })));
+                    calls.push_back(("Input.dispatchMouseEvent", json!({ "type": "mousePressed", "x": x, "y": y, "button": button_name(*button), "buttons": held, "clickCount": count, "modifiers": modifiers(*mods) })));
                 }
                 RawEvent::MouseUp { x, y, button, count, mods } => {
                     held &= !buttons_bit(*button);
-                    calls.push(("Input.dispatchMouseEvent", json!({ "type": "mouseReleased", "x": x, "y": y, "button": button_name(*button), "buttons": held, "clickCount": count, "modifiers": modifiers(*mods) })));
+                    calls.push_back(("Input.dispatchMouseEvent", json!({ "type": "mouseReleased", "x": x, "y": y, "button": button_name(*button), "buttons": held, "clickCount": count, "modifiers": modifiers(*mods) })));
                 }
-                RawEvent::Wheel { x, y, dx, dy, mods } => calls.push(("Input.dispatchMouseEvent", json!({ "type": "mouseWheel", "x": x, "y": y, "deltaX": dx, "deltaY": dy, "modifiers": modifiers(*mods) }))),
-                RawEvent::KeyDown { key, mods } => calls.push(("Input.dispatchKeyEvent", key_event(true, key, *mods))),
-                RawEvent::KeyUp { key, mods } => calls.push(("Input.dispatchKeyEvent", key_event(false, key, *mods))),
+                RawEvent::Wheel { x, y, dx, dy, mods } => calls.push_back(("Input.dispatchMouseEvent", json!({ "type": "mouseWheel", "x": x, "y": y, "deltaX": dx, "deltaY": dy, "modifiers": modifiers(*mods) }))),
+                RawEvent::KeyDown { key, mods } => calls.push_back(("Input.dispatchKeyEvent", key_event(true, key, *mods))),
+                RawEvent::KeyUp { key, mods } => calls.push_back(("Input.dispatchKeyEvent", key_event(false, key, *mods))),
             }
         }
-        run_in_order(self.wv.clone(), calls, Box::new(move |r| done(r.map_err(|e| MiniError::new(ErrorCode::Conflict, format!("The page did not take the input: {}", clip(&e, 200)))))));
+        let wv = self.wv.clone();
+        let send: SendFn<(&'static str, Value)> = Rc::new(move |(method, params), sent| cdp(&wv, method, params, Box::new(move |r| sent(r.map(|_| ())))));
+        send_in_order(
+            calls,
+            ticket,
+            send,
+            Box::new(move |r| {
+                done(r.map_err(|e| match e {
+                    ChainError::Ownership(e) => e,
+                    ChainError::Engine(e) => MiniError::new(ErrorCode::Conflict, format!("The page did not take the input: {}", clip(&e, 200))),
+                }))
+            }),
+        );
     }
 
     /// `capture` with an area and format.
@@ -649,19 +671,6 @@ impl Page {
             Box::new(move |r| done(r.is_ok())),
         );
     }
-}
-
-/// Send CDP calls one after the other (each after the previous completed); `done` gets the first failure.
-fn run_in_order(wv: ICoreWebView2, mut calls: Vec<(&'static str, Value)>, done: Box<dyn FnOnce(Result<(), String>)>) {
-    if calls.is_empty() {
-        return done(Ok(()));
-    }
-    let (method, params) = calls.remove(0);
-    let next = wv.clone();
-    cdp(&wv, method, params, Box::new(move |r| match r {
-        Ok(_) => run_in_order(next, calls, done),
-        Err(e) => done(Err(e)),
-    }));
 }
 
 fn modifiers(m: Mods) -> u32 {

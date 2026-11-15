@@ -5,7 +5,7 @@
 //  * `?host=<url>&token=<token>` talks to a real or dev host with that token (same convention as the Portal);
 //  * otherwise kv lives in localStorage and every other capability answers `unsupported_role`.
 // Either way the Browser then shows pages in its own <iframe> (see pages.ts).
-import { createMini, mini as sdkMini, windowEnv, type Bounds, type InitInfo, type Mini, type Slot } from "@mini/sdk";
+import { createMini, mini as sdkMini, windowEnv, type Bounds, type InitInfo, type Mini, type Slot, type ViewParamsListener } from "@mini/sdk";
 
 const query = typeof location !== "undefined" ? new URLSearchParams(location.search) : new URLSearchParams();
 const top = typeof window !== "undefined" && window.parent === window;
@@ -155,7 +155,11 @@ export async function engineAction(args: EngineAction): Promise<unknown> {
 }
 export const setTabDrag = (args: { active: boolean; tab?: DragTab }) => (mini.ui as unknown as OptionalUI).setTabDrag?.(args);
 
-export const onViewParams = (fn: (params: Record<string, unknown>) => void): (() => void) => mini.on("params", fn);
+/**
+ * Apply this view's params: the init params once (as the listener subscribes), then every hand-off. The SDK answers the
+ * shell when `fn`'s promise settles, so a pop-out window redelivers a hand-off its document did not finish.
+ */
+export const onViewParams = (fn: ViewParamsListener): (() => void) => mini.onViewParams(fn);
 
 export const viewId = () => (mini.isReady ? mini.view.id : "main");
 export const viewInstance = () => (mini.isReady ? mini.view.instance : "main");

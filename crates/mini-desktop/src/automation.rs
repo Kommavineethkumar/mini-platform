@@ -345,6 +345,8 @@ pub struct InputArgs {
     pub modifiers: Vec<Modifier>,
     /// `type`: clear the field first (default no); `fill`: replace the value (default yes), false appends.
     pub clear: Option<bool>,
+    /// Who the input acts for (set by the capability, never parsed): `None` is the trusted path.
+    pub owner: Option<crate::cap::PageOwner>,
 }
 
 impl InputArgs {
@@ -402,7 +404,7 @@ impl InputArgs {
             }
             Some(_) => return Err(bad("modifiers must be a list of strings.")),
         }
-        let a = InputArgs { id: id_of(args)?, action, target, text, key, values, delta, to, modifiers, clear: opt_bool(args, "clear")?, };
+        let a = InputArgs { id: id_of(args)?, action, target, text, key, values, delta, to, modifiers, clear: opt_bool(args, "clear")?, owner: None };
         a.validate()?;
         Ok(a)
     }

@@ -18,6 +18,12 @@ export interface Tab {
   zoom?: number;
   /** Persisted per-tab audio preference, reapplied after a page moves or changes engines. */
   muted?: boolean;
+  /**
+   * Bumped by "try again" on a mute that failed or was never confirmed, from any Browser view: the view that runs the
+   * page sends the same `muted` state again when it sees a new value (a request for an unchanged state is otherwise
+   * sent once). Absent = 0.
+   */
+  muteAsk?: number;
   /** When the tab was opened (ms). Day places tabs on its time spine with it. */
   openedAt?: number;
   /** The tab that opened this one (link, pop-up, agent follow-up), so the sidebar can nest it. */

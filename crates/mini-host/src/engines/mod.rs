@@ -1278,6 +1278,44 @@ fn arg_str<'a>(a: &'a Value, k: &str) -> MiniResult<&'a str> {
     a.get(k).and_then(Value::as_str).ok_or_else(|| MiniError::invalid(format!("{k} is required.")))
 }
 
+/// The caller's view (`viewInstance`, which the API takes from the request's instance header) for a view-scoped op.
+fn view_of(a: &Value) -> Option<&str> {
+    a.get("viewInstance").and_then(Value::as_str)
+}
+
+/// Who a page-acting op (`input`, `edit`) acts for. An app acts for its view, which the API takes from the app token
+/// (`viewInstance`); an app call without one is refused rather than run unchecked. Everyone else (the person, Mini
+/// itself, agents) is the explicit trusted path and acts on whichever view shows the page.
+fn acting_of<'a>(actor: &Actor, a: &'a Value) -> MiniResult<chromium::Acting<'a>> {
+    match actor {
+        Actor::App { .. } => view_of(a)
+            .map(chromium::Acting::View)
+            .ok_or_else(|| MiniError::forbidden("This call acts for a view: use the token issued for that view.")),
+        _ => Ok(chromium::Acting::Trusted),
+    }
+}
+
+/// An adoption's fencing token (`fence`): a non-negative safe integer, or absent (unfenced, older callers).
+fn opt_fence(a: &Value) -> MiniResult<Option<u64>> {
+    match a.get("fence") {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => match v.as_u64() {
+            Some(n) if n < (1u64 << 53) => Ok(Some(n)),
+            _ => Err(MiniError::invalid("fence must be a non-negative integer.")),
+        },
+    }
+}
+
+/// A caller's correlation id (`requestId`): a string the engine echoes, or absent. Its length and characters are
+/// checked by the op.
+fn opt_request(a: &Value) -> MiniResult<Option<&str>> {
+    match a.get("requestId") {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) => Ok(Some(s.as_str())),
+        Some(_) => Err(MiniError::invalid("requestId must be a string.")),
+    }
+}
+
 fn opt_bool(a: &Value, k: &str) -> MiniResult<Option<bool>> {
     match a.get(k) {
         None | Some(Value::Null) => Ok(None),
@@ -1550,38 +1588,38 @@ impl WebviewRouter {
                     return self.forward(call).await;
                 }
                 let out = match op.as_str() {
-                    "adopt" => cr.adopt(&id, &app, arg_str(&args,"instance")?).await?,
-                    "setMuted" => cr.set_muted(&id,&app,opt_bool(&args,"muted")?.ok_or_else(|| MiniError::invalid("muted is required."))?).await?,
-                    "edit" => cr.edit(&id,&app,&args).await?,
+                    "adopt" => cr.adopt(&id, &app, arg_str(&args,"instance")?, opt_fence(&args)?).await?,
+                    "setMuted" => cr.set_muted(&id,&app,view_of(&args),opt_bool(&args,"muted")?.ok_or_else(|| MiniError::invalid("muted is required."))?,opt_request(&args)?).await?,
+                    "edit" => cr.edit(&id,&app,acting_of(&call.actor,&args)?,&args).await?,
                     "hitTest" => cr.hit_test(&id,&app,chromium::coordinate(&args,"x")?,chromium::coordinate(&args,"y")?).await?,
                     "cancelDownload" => cr.cancel_download(&id,&app,arg_str(&args,"downloadId")?).await?,
                     "navigate" => {
-                        cr.navigate(&id, &app, &validate_nav_url(arg_str(&args, "url")?)?).await?;
+                        cr.navigate(&id, &app, view_of(&args), &validate_nav_url(arg_str(&args, "url")?)?).await?;
                         json!({})
                     }
                     "setBounds" => {
                         let size = chromium::size_of(args.get("bounds").ok_or_else(|| MiniError::invalid("bounds is required."))?)?;
                         let scale = args.get("scale").and_then(Value::as_f64).filter(|s| s.is_finite()).map(|s| s.clamp(0.5, 3.0));
-                        cr.set_bounds(&id, &app, args.get("viewInstance").and_then(Value::as_str), size, scale).await?;
+                        cr.set_bounds(&id, &app, view_of(&args), size, scale).await?;
                         json!({})
                     }
                     "show" | "hide" => {
-                        cr.set_visible(&id, &app, args.get("viewInstance").and_then(Value::as_str), op == "show").await?;
+                        cr.set_visible(&id, &app, view_of(&args), op == "show").await?;
                         json!({})
                     }
                     "back" | "forward" => {
-                        cr.history(&id, &app, if op == "back" { -1 } else { 1 }).await?
+                        cr.history(&id, &app, view_of(&args), if op == "back" { -1 } else { 1 }).await?
                     }
                     "reload" => {
-                        cr.simple(&id, &app, "Page.reload", json!({})).await?;
+                        cr.view_command(&id, &app, view_of(&args), "Page.reload", json!({})).await?;
                         json!({})
                     }
                     "stop" => {
-                        cr.simple(&id, &app, "Page.stopLoading", json!({})).await?;
+                        cr.view_command(&id, &app, view_of(&args), "Page.stopLoading", json!({})).await?;
                         json!({})
                     }
                     "close" => {
-                        cr.close(&id, &app, args.get("viewInstance").and_then(Value::as_str)).await?;
+                        cr.close(&id, &app, view_of(&args)).await?;
                         json!({})
                     }
                     "eval" => {
@@ -1638,10 +1676,10 @@ impl WebviewRouter {
                         match (has("events"), has("action")) {
                             (true, true) => return Err(autoplan::err::bad_args("input takes events or an action, not both.")),
                             (false, false) => return Err(autoplan::err::bad_args("input needs events (a list) or an action.")),
-                            (false, true) => cr.input_action(&id, &app, &args).await?,
+                            (false, true) => cr.input_action(&id, &app, acting_of(&call.actor, &args)?, &args).await?,
                             (true, false) => {
                                 let events = args.get("events").and_then(Value::as_array).ok_or_else(|| autoplan::err::bad_args("events must be a list."))?;
-                                json!({ "sent": cr.input(&id, &app, events).await? })
+                                json!({ "sent": cr.input(&id, &app, acting_of(&call.actor, &args)?, events).await? })
                             }
                         }
                     }

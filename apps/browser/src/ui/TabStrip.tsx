@@ -5,7 +5,8 @@ import { tabActions } from "../core/sidebar";
 import { handleSidebarCommand } from "../sidebar";
 import { activeTab, instanceId, tabs } from "../state";
 import { allowTabDrop, dropTab, endTabDrag, startTabDrag } from "../tabDrag";
-import { audible, engineOfTab, owners, setTabMuted } from "../pages";
+import { audible, engineOfTab, owners, retryTabMute, setTabMuted, tabMuteStatus } from "../pages";
+import type { Tab } from "../core/types";
 import { engines, menuCtx } from "../engines/registry";
 import { activate, closeTab, newTab } from "../tabActions";
 import { Popup, SiteTile, titleOf } from "./common";
@@ -28,7 +29,7 @@ export function TabStrip() {
             {g && <span class="br-chip-g" style={{ background: g.color }} title={g.name} />}
             {t.private ? <Icon name="eyeoff" size={12} /> : <SiteTile url={t.url} title={t.title} size={14} />}
             <span class="t" style={{ opacity: t.sleeping ? 0.55 : 1 }}>{t.private ? "Private tab" : titleOf(t)}</span>
-            {(t.muted || audible.value.has(t.id)) && <button type="button" class="x" style={{ opacity: 1, width: 22 }} aria-label={t.muted ? "Unmute Tab" : "Mute Tab"} aria-pressed={!!t.muted} onClick={(e) => { e.stopPropagation(); void setTabMuted(t.id); }}><Icon name="speaker" size={12} />{t.muted && <span aria-hidden="true">×</span>}</button>}
+            <MuteButton tab={t} />
             {t.agent && <span style={{ color: "var(--agent)", display: "flex" }}><Icon name="agent" size={12} /></span>}
             <button type="button" class="x" aria-label={`Close ${titleOf(t)}`} onClick={(e) => { e.stopPropagation(); void closeTab(t.id); }}><Icon name="x" size={10} /></button>
           </div>
@@ -46,5 +47,31 @@ export function TabStrip() {
         </Popup>
       )}
     </div>
+  );
+}
+
+/**
+ * The tab's sound control. While the host has not confirmed a mute it shows the request as pending (the page may still
+ * play); when the host refused it, it says so and a click asks again for the same state instead of toggling.
+ */
+function MuteButton({ tab: t }: { tab: Tab }) {
+  // Wherever the page runs: a view without it shows (and retries through) the holder's request.
+  const status = tabMuteStatus.value[t.id];
+  if (!t.muted && !audible.value.has(t.id) && !status) return null;
+  const verb = (muted: boolean) => (muted ? "mute" : "unmute");
+  if (status?.state === "failed") {
+    return (
+      <button type="button" class="x mute-failed" style={{ opacity: 1, width: 22, color: "var(--danger-ink)" }} title={`Couldn't ${verb(status.muted)} this tab${status.error ? `: ${status.error}` : ""}. Click to try again.`}
+        aria-label={`Couldn't ${verb(status.muted)} tab. Try again`} onClick={(e) => { e.stopPropagation(); void retryTabMute(t.id); }}>
+        <Icon name="speaker" size={12} /><span aria-hidden="true">!</span>
+      </button>
+    );
+  }
+  const pending = status?.state === "pending";
+  return (
+    <button type="button" class={`x${pending ? " mute-pending" : ""}`} style={{ opacity: pending ? 0.55 : 1, width: 22 }} aria-label={t.muted ? "Unmute Tab" : "Mute Tab"} aria-pressed={!!t.muted} aria-busy={pending}
+      title={pending ? (status.muted ? "Muting…" : "Unmuting…") : undefined} onClick={(e) => { e.stopPropagation(); void setTabMuted(t.id); }}>
+      <Icon name="speaker" size={12} />{t.muted && <span aria-hidden="true">×</span>}
+    </button>
   );
 }

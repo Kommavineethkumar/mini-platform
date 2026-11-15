@@ -372,8 +372,15 @@ export interface BridgeRect { x: number; y: number; w: number; h: number }
 
 // Bridge messages (app iframe <-> shell)
 export type BridgeMessage =
-  | { mini: 1; type: "hello"; id?: string }
-  | { mini: 1; type: "init"; hostUrl: string; token: string; app: { id: string; version: string }; view: { id: string; instance: string; slot: Slot; params?: unknown }; context: Context; theme: "light" | "dark"; settings: Record<string, unknown>; re?: string }
+  // `doc`: this document's token (the same in every repeat); `handoff: 1`: the app has a completion consumer, so pop-out
+  // handoffs are completed explicitly (sent only then; a consumer that subscribes later is announced with `handoff.mode`).
+  | { mini: 1; type: "hello"; id?: string; doc?: string; handoff?: 1 }
+  // `view.resume`: the params were already applied by an earlier document of this view; `view.handoff`: the id of a
+  // pop-out handoff in `params` that no document has completed yet (answer it with `handoff.done` once applied).
+  | { mini: 1; type: "init"; hostUrl: string; token: string; app: { id: string; version: string }; view: { id: string; instance: string; slot: Slot; params?: unknown; resume?: boolean; handoff?: string }; context: Context; theme: "light" | "dark"; settings: Record<string, unknown>; re?: string }
+  | { mini: 1; type: "handoff.done"; handoff: string; ok: boolean }
+  // Whether this document now has a handoff completion consumer (`mini.onViewParams`), when that changed after `hello`.
+  | { mini: 1; type: "handoff.mode"; complete: boolean }
   | { mini: 1; type: "setTitle"; title: string; subtitle?: string }
   | { mini: 1; type: "island"; state: string; text: string; progress?: number }
   // `context` opens the view in another workspace the person has (the shell switches to it first; CONTRACT § 5).

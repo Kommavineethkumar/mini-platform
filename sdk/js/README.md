@@ -55,6 +55,16 @@ render(<p>Opened {count + 1} times</p>, document.getElementById("app")!);
 
 `mini.ready()` rejects with `not_in_mini` when the page is not inside the shell. For development without the shell, pass `{ standalone: { hostUrl, token } }`, or use the dev host (below).
 
+In standalone mode the host takes the caller's view from the token alone. A token minted for a view (`POST /api/v1/apps/{id}/token {instance}`, shell token only) acts as that view; an unbound app token acts as none, so `host.webview` refuses its view-scoped ops (`create`, page ops). The SDK names a view to the host (`X-Mini-Instance`) only when you pass `standalone.view.instance`, and the host refuses it unless it is the token's own view. `mintStandalone` makes a matching pair; run it in dev tooling (a script or the dev server), never in the app bundle, because it needs the shell token:
+
+```ts
+// dev script (Node): the shell token comes from `mini serve --dev` (`GET /api/v1/dev/shell-token`)
+import { mintStandalone } from "@mini/sdk";
+const standalone = await mintStandalone({ hostUrl: "http://127.0.0.1:7410", shellToken, appId: "dev.my-app", instance: "dev" });
+// hand `standalone` ({hostUrl, token, app, view}) to the page, then in the page:
+await mini.ready({ standalone });
+```
+
 What you get after `ready()`:
 
 * `mini.context`, `mini.app`, `mini.view` (`{id, slot, params}`), `mini.theme` (`"light" | "dark"`), `mini.settings`, `mini.hostUrl`.

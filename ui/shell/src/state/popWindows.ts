@@ -18,7 +18,12 @@ export const MAX_PARAMS_JSON = 6000;
 export const ANSWER_MS = 8000;
 
 export interface WindowAsk { appId: string; viewId: string; params?: unknown; title: string; newInstance?: boolean; instance?: string }
-export type WindowAnswer = { ok: true; windowId: string; reused: boolean } | { ok: false; error: string };
+/**
+ * `unconfirmed`: the outcome is unknown (a reused pop-out's shell was handed the request but its answer was lost, or
+ * the desktop did not answer in time). The window may still apply it; the opener must not treat it as accepted (it
+ * keeps its source view) and should not resend it blindly.
+ */
+export type WindowAnswer = { ok: true; windowId: string; reused: boolean } | { ok: false; error: string; unconfirmed?: true };
 
 type Global = Window & { __MINI__?: { desktop?: boolean; windows?: boolean; windowId?: string }; ipc?: { postMessage(s: string): void }; __MINI_POP_STATE__?: PopRegistryState };
 const win = () => (typeof window !== "undefined" ? window : undefined) as Global | undefined;
@@ -81,7 +86,7 @@ let seq = 0;
 export function parseWindowResult(raw: unknown): ({ nonce: string } & WindowAnswer) | null {
   if (!isObj(raw) || typeof raw.nonce !== "string") return null;
   if (raw.ok === true && typeof raw.windowId === "string") return { nonce: raw.nonce, ok: true, windowId: raw.windowId, reused: raw.reused === true };
-  if (raw.ok === false) return { nonce: raw.nonce, ok: false, error: typeof raw.error === "string" && raw.error ? raw.error.slice(0, 300) : "Mini could not open the window." };
+  if (raw.ok === false) return { nonce: raw.nonce, ok: false, error: typeof raw.error === "string" && raw.error ? raw.error.slice(0, 300) : "Mini could not open the window.", ...(raw.unconfirmed === true ? { unconfirmed: true as const } : {}) };
   return null;
 }
 
@@ -91,7 +96,7 @@ export function receiveWindowResult(raw: unknown): boolean {
   const done = r && waiting.get(r.nonce);
   if (!r || !done) return false;
   waiting.delete(r.nonce);
-  done(r.ok ? { ok: true, windowId: r.windowId, reused: r.reused } : { ok: false, error: r.error });
+  done(r.ok ? { ok: true, windowId: r.windowId, reused: r.reused } : { ok: false, error: r.error, ...(r.unconfirmed ? { unconfirmed: true as const } : {}) });
   return true;
 }
 
@@ -108,7 +113,8 @@ export function openNativeWindow(
   const nonce = `w${Date.now().toString(36)}${(++seq).toString(36)}`;
   return new Promise<WindowAnswer>((resolve) => {
     const timer = timers.set(() => {
-      if (waiting.delete(nonce)) resolve({ ok: false, error: "Mini did not open the window. Try again, and restart Mini if it keeps happening." });
+      // No answer is not a refusal: the desktop may have opened the window, or handed the request to it.
+      if (waiting.delete(nonce)) resolve({ ok: false, unconfirmed: true, error: "Mini did not confirm the window. It may have opened: check before you try again, and restart Mini if it keeps happening." });
     }, ms);
     waiting.set(nonce, (a) => { timers.clear(timer); resolve(a); });
     post({
@@ -139,6 +145,33 @@ interface PopRegistryState {
 
 const DESKTOP_POPS_KEY = "mini.desktop.pops";
 const pendingWebProbes = new Map<string, (ok: boolean) => void>();
+/**
+ * Warm deliveries this window posted, by nonce. Every shell of the origin hears a popup's `delivered` answer on the
+ * channel; only the one that sent that nonce reports a refusal. Forgotten after a while (the popup may never answer).
+ */
+const pendingWebDeliveries = new Map<string, ReturnType<typeof setTimeout>>();
+const WEB_DELIVERY_ANSWER_MS = 30_000;
+function trackWebDelivery(nonce: string) {
+  const t = setTimeout(() => { pendingWebDeliveries.delete(nonce); }, WEB_DELIVERY_ANSWER_MS);
+  (t as unknown as { unref?: () => void }).unref?.();
+  pendingWebDeliveries.set(nonce, t);
+}
+/** Was this nonce ours (and still unanswered)? Consumes it. */
+function takeWebDelivery(nonce: string): boolean {
+  const t = pendingWebDeliveries.get(nonce);
+  if (t === undefined) return false;
+  clearTimeout(t);
+  pendingWebDeliveries.delete(nonce);
+  return true;
+}
+
+/**
+ * A browser pop-out refused a warm handoff (its view's queue is full, state/popHandoff.ts). The popup answers after the
+ * fact over BroadcastChannel, so the opener cannot refuse synchronously; the store shows it here instead (a toast).
+ */
+let onWebPopRefused: (error: string) => void = () => {};
+export function setWebPopRefusalHandler(fn: (error: string) => void) { onWebPopRefused = fn; }
+const refusalText = (e: unknown) => (typeof e === "string" && e.length > 0 && e.length <= 300 ? e : "That window could not take the request. Try again when it is ready.");
 
 function loadCachedDesktopPops(): PopInfo[] {
   try {
@@ -186,19 +219,29 @@ function ensurePopChannel(): BroadcastChannel | undefined {
             closed: false,
             focus: () => { try { ch.postMessage({ type: "focus", windowKey: wk }); } catch { /* ignore */ } },
             __MINI_SHELL__: {
+              // `true` means posted, not accepted: a refusal comes back as `delivered {ok:false}`.
               popParams: (p: unknown) => {
-                try { ch.postMessage({ type: "deliver", windowKey: wk, params: p }); return true; } catch { return false; }
+                const nonce = `d${Date.now().toString(36)}${(++seq).toString(36)}`;
+                trackWebDelivery(nonce);
+                try { ch.postMessage({ type: "deliver", windowKey: wk, nonce, params: p }); return true; } catch { takeWebDelivery(nonce); return false; }
               },
             },
           }, false);
         }
         if (m.type === "ack" && typeof m.nonce === "string") {
           const done = pendingWebProbes.get(m.nonce);
-          if (done) { pendingWebProbes.delete(m.nonce); done(true); }
+          if (done) {
+            pendingWebProbes.delete(m.nonce);
+            // The window is alive (no fallback to a new view), but it may have refused the params.
+            if (m.accepted === false) onWebPopRefused(refusalText(m.error));
+            done(true);
+          }
         }
       } else if (m.type === "nack" && typeof m.nonce === "string") {
         const done = pendingWebProbes.get(m.nonce);
         if (done) { pendingWebProbes.delete(m.nonce); done(false); }
+      } else if (m.type === "delivered" && typeof m.nonce === "string") {
+        if (takeWebDelivery(m.nonce) && m.ok === false) onWebPopRefused(refusalText(m.error));
       } else if (m.type === "closed" && validWebKey(m.windowKey)) {
         st.webPops.delete(m.windowKey);
         st.closedWebPops.add(m.windowKey);
@@ -216,7 +259,7 @@ export function discoverPopWindows() {
 }
 
 /** Inside a browser pop-out (`PopWindow`), answer opener reload discovery and warm param deliveries. */
-export function bindWebPopSelf(windowKey: string | null | undefined, appId: string, viewId: string, onParams: (p: unknown) => void): () => void {
+export function bindWebPopSelf(windowKey: string | null | undefined, appId: string, viewId: string, onParams: (p: unknown) => boolean): () => void {
   if (!validWebKey(windowKey) || isDesktop()) return () => {};
   let ch: BroadcastChannel | undefined;
   try {
@@ -231,15 +274,16 @@ export function bindWebPopSelf(windowKey: string | null | undefined, appId: stri
       else if (m.type === "probe" && m.windowKey === windowKey && typeof m.nonce === "string") {
         if (m.appId === appId && m.viewId === viewId) {
           try { win()?.focus?.(); } catch { /* ignore */ }
-          if (m.hasParams === true) onParams(m.params);
-          try { ch?.postMessage({ type: "ack", nonce: m.nonce, windowKey, appId, viewId }); } catch { /* ignore */ }
+          const accepted = m.hasParams === true ? onParams(m.params) : true;
+          try { ch?.postMessage({ type: "ack", nonce: m.nonce, windowKey, appId, viewId, accepted }); } catch { /* ignore */ }
         } else {
           try { ch?.postMessage({ type: "nack", nonce: m.nonce, windowKey }); } catch { /* ignore */ }
         }
       } else if (m.type === "focus" && m.windowKey === windowKey) { try { win()?.focus?.(); } catch { /* ignore */ } }
       else if (m.type === "deliver" && m.windowKey === windowKey) {
         try { win()?.focus?.(); } catch { /* ignore */ }
-        onParams(m.params);
+        const ok = onParams(m.params);
+        if (typeof m.nonce === "string") try { ch?.postMessage({ type: "delivered", nonce: m.nonce, windowKey, ok }); } catch { /* ignore */ }
       }
     };
     announce();

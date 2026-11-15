@@ -256,6 +256,25 @@ describe("webview", () => {
     ]);
   });
 
+  it("sends every page op with the view's instance header, never an identity in the body (SDK→HTTP boundary)", async () => {
+    // The host takes the caller's identity from this header (api.rs `WEBVIEW_INSTANCE_OPS`); both engines check it
+    // against the view the page is bound to, so an op that went without it would be refused after an adoption.
+    const { mini, calls } = await readyMini((c) => c.url.endsWith("/host.webview/create") ? { json: { id: "wv_1" } } : { json: {} }, { document: undefined });
+    const wv = await mini.webview.create({ url: "https://example.com", bounds: { x: 0, y: 0, w: 1, h: 1 } });
+    await wv.navigate("https://example.org/");
+    await wv.back(); await wv.forward(); await wv.reload(); await wv.stop();
+    await wv.show(); await wv.hide(); await wv.setBounds({ x: 1, y: 2, w: 3, h: 4 });
+    await wv.close();
+    const ops = calls.slice(1);
+    expect(ops.map((c) => c.url.split("/host.webview/")[1])).toEqual(["navigate", "back", "forward", "reload", "stop", "show", "hide", "setBounds", "close"]);
+    for (const c of ops) {
+      expect(c.headers["X-Mini-Instance"], c.url).toBe("i1");
+      expect(c.headers.Authorization, c.url).toBe(`Bearer ${"tok_0123456789abcdef"}`);
+      expect(c.body).not.toHaveProperty("viewInstance");
+      expect(c.body).not.toHaveProperty("instance");
+    }
+  });
+
   it("falls back to an <iframe> in the container on unsupported_role", async () => {
     const f = fakeDoc();
     const { mini } = await readyMini(() => ({ status: 400, json: { error: { code: "unsupported_role", message: "no desktop" } } }), { document: f.doc });

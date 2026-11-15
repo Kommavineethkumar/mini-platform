@@ -11,7 +11,13 @@ export interface InitInfo {
   hostUrl: string;
   token: string;
   app: { id: string; version: string };
-  view: { id: string; instance: string; slot: Slot; params?: unknown };
+  /**
+   * `resume`: `params` were already applied by an earlier document of this view (a reload). Re-apply them as state, but
+   * skip one-time effects (moving or opening something). `handoff`: the id of a pop-out handoff carried by `params` that
+   * no document has completed yet; apply it idempotently by that id (`mini.onViewParams` reports it done). Both absent
+   * from older shells.
+   */
+  view: { id: string; instance: string; slot: Slot; params?: unknown; resume?: boolean; handoff?: string };
   context: Context;
   theme: Theme;
   settings: Record<string, unknown>;
@@ -49,7 +55,7 @@ export function parseInit(m: Envelope): { ok: true; init: InitInfo } | { ok: fal
       hostUrl: m.hostUrl.replace(/\/+$/, ""),
       token: m.token,
       app: { id: app.id, version: app.version },
-      view: { id: view.id, instance: view.instance, slot: view.slot as Slot, params: view.params },
+      view: { id: view.id, instance: view.instance, slot: view.slot as Slot, params: view.params, ...(view.resume === true ? { resume: true } : {}), ...(typeof view.handoff === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(view.handoff) ? { handoff: view.handoff } : {}) },
       context: m.context as unknown as Context,
       theme: m.theme,
       settings,

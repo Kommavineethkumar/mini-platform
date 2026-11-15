@@ -59,12 +59,12 @@ it("toggles tab-strip audio, persists state, and exposes mute through the shared
   pages.pages.value = { tab: { wvId: "webview", loading: false } }; pages.audible.value = new Set(["tab"]);
   await act(async () => { render(<TabStrip />, root); });
   await act(async () => { document.body.querySelector<HTMLButtonElement>('[aria-label="Mute Tab"]')!.click(); });
-  await vi.waitFor(() => expect(mute).toHaveBeenCalledWith("webview", true));
+  await vi.waitFor(() => expect(mute).toHaveBeenCalledWith("webview", true, expect.any(String)));
   expect(pages.audible.value.has("tab")).toBe(false);
   expect(document.body.querySelector('[aria-label="Unmute Tab"][aria-pressed="true"]')).not.toBeNull();
   expect((storage.get("browser.tabs") as any).tabs[0].muted).toBe(true);
   await act(async () => { document.body.querySelector<HTMLButtonElement>('[aria-label="Unmute Tab"]')!.click(); });
-  await vi.waitFor(() => expect(mute).toHaveBeenLastCalledWith("webview", false));
+  await vi.waitFor(() => expect(mute).toHaveBeenLastCalledWith("webview", false, expect.any(String)));
   expect(document.body.querySelector('[aria-label="Unmute Tab"]')).toBeNull();
   await act(async () => { await handleSidebarCommand("sidebar.action", { id: "tab", action: "mute" }); });
   expect(state.tabs.value.tabs[0].muted).toBe(true);
@@ -73,9 +73,10 @@ it("toggles tab-strip audio, persists state, and exposes mute through the shared
 });
 
 it("calls the host audio and download operations with their exact contracts", async () => {
-  await wv.setMuted("page", true); await wv.cancelDownload("page", "download");
+  await wv.setMuted("page", true); await wv.setMuted("page", false, "req-1"); await wv.cancelDownload("page", "download");
   expect(cap.mock.calls).toEqual([
     ["host.webview", "setMuted", { id: "page", muted: true }],
+    ["host.webview", "setMuted", { id: "page", muted: false, requestId: "req-1" }],
     ["host.webview", "cancelDownload", { id: "page", downloadId: "download" }],
   ]);
 });

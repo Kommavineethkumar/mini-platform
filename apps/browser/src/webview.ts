@@ -10,15 +10,17 @@ import { mini, viewInstance } from "./mini";
 
 export interface WebviewEvent {
   type: "webview.event"; appId?: string; id: string;
-  event: "navigated" | "title" | "loading" | "loaded" | "newWindow" | "download" | "closed" | "permission" | "authRequest" | "dialog" | "fileChooser" | "console" | "audible" | "progress" | "cursor" | "loadError";
+  event: "navigated" | "title" | "loading" | "loaded" | "newWindow" | "download" | "closed" | "permission" | "authRequest" | "dialog" | "fileChooser" | "console" | "audible" | "progress" | "cursor" | "loadError" | "muteState";
   url?: string; title?: string; loading?: boolean; loadVersion?: number; reason?: string; error?: string;
   /** `download`: started | progress | completed | failed (the desktop sends `filename` and `path`; `name` is accepted too). */
   downloadId?: string; suggestedFilename?: string; receivedBytes?: number; totalBytes?: number;
-  state?: "started" | "progress" | "completed" | "failed"; filename?: string | null; name?: string | null; path?: string | null;
+  state?: "started" | "progress" | "completed" | "failed" | "confirmed"; filename?: string | null; name?: string | null; path?: string | null;
   /** `navigated` (CR B3c). */
   canGoBack?: boolean; canGoForward?: boolean;
   /** `progress` (0..1, optional: without it the bar trickles) and `audible`. */
   progress?: number; audible?: boolean;
+  /** `audible` and `muteState` (off-screen engine): the page's mute; `muteState` also carries `state` confirmed | failed and `error`. */
+  muted?: boolean;
   /** `cursor` (off-screen engines): a CSS cursor name. */
   cursor?: string;
   /** `permission`, `authRequest`, `dialog` and `fileChooser` (CONTRACT § 3.1.1). */
@@ -33,6 +35,17 @@ export interface WebviewEvent {
   seq?: number; level?: string;
 }
 
+/**
+ * `setMuted` (CONTRACT, Muting): `confirmed` once every frame's running document applied it; `pending` while some has not
+ * answered, settled by a later `muteState` page event (unless a newer `setMuted` superseded it). A refusal rejects with
+ * `upstream_error`. Older hosts answer `{ok, muted}` without `state`.
+ *
+ * `requestId` is the caller's correlation id: a current host echoes it in the answer and in the `muteState` event, so a
+ * same-value event of an earlier request is never taken as this one's. `superseded`: a later `setMuted` took over before
+ * every frame was reached, so this request's outcome is unknown.
+ */
+export interface MuteResult { ok?: boolean; muted?: boolean; state?: "confirmed" | "pending" | "failed" | "superseded"; documents?: number; pending?: number; error?: string; requestId?: string }
+
 /** Arguments of the `input` op (CONTRACT § 3.1.1). `point` is in viewport CSS pixels. */
 export type InputAction = "click" | "dblclick" | "rightclick" | "hover" | "focus" | "type" | "fill" | "press" | "select" | "check" | "uncheck" | "scroll" | "drag";
 export interface InputArgs {
@@ -40,6 +53,13 @@ export interface InputArgs {
   delta?: { x: number; y: number }; to?: { ref?: string; point?: { x: number; y: number } };
   modifiers?: ("Shift" | "Control" | "Alt" | "Meta")[]; clear?: boolean;
 }
+/**
+ * Result of the `input` op (CONTRACT § 3.1.1). `settled` is only sent by engines that can return before the
+ * page finished the action (Chromium script path: a dialog opened mid-action and the engine stopped waiting).
+ * `settled: false` means the action was issued but its outcome is unknown — it may still complete once the
+ * dialog is answered, so it must not be reported as done nor retried blindly. Absent means `true`.
+ */
+export interface Performed { trusted: boolean; navigated?: boolean; settled?: boolean }
 export interface ConsoleEntry { seq: number; level: string; text: string; source?: string; line?: number; ts: number }
 export interface NetworkEntry { seq: number; method?: string; url: string; status?: number; type?: string; ms?: number; bytes?: number; ts: number; failed?: boolean }
 export interface OverlayArgs { cursor?: { x: number; y: number }; highlight?: string; label?: string; frame?: "agent" | "person" | null; clear?: true }
@@ -62,7 +82,34 @@ export const wv = {
     }),
   navigate: (id: string, url: string) => call<NavigationResult>("navigate", { id, url }),
   syncCookies: (fromEngine: string, toEngine: string, store: "personal" | "agent") => call("syncCookies", { fromEngine, toEngine, store }),
-  adopt: (id: string) => call<{ adopted: boolean; engine?: string; kind?: string; loading?: boolean; muted?: boolean; reason?: string }>("adopt", { id }),
+  /**
+   * Bind a live page to this view. `fence`: the take's fencing token (its owner record's epoch, handoffClaim.ts). A host
+   * that enforces it adopts only with a token above every token it adopted that page with before, and echoes it back
+   * (`fence`); otherwise it answers `{adopted: false, reason: "fenced", fence: <highest so far>}`. A host without fencing
+   * ignores the token and does not echo it. `streamError`: the page was rebound but its frame stream did not restart
+   * (a `show` restarts it; pages.ts `restartStream`).
+   */
+  adopt: (id: string, opts: { fence?: number } = {}) =>
+    call<{ adopted: boolean; engine?: string; kind?: string; loading?: boolean; muted?: boolean; reason?: string; fence?: number; generation?: number; streamError?: string }>("adopt", { id, ...(opts.fence !== undefined ? { fence: opts.fence } : {}) }),
+  /**
+   * Does the host enforce adoption fencing for pages like `likeId`? Asked before the first adoption under a take, so
+   * an older host never sees a live adoption it would apply without the token. Side-effect free: it adopts a page id
+   * that does not exist with an invalid token. A fencing host validates the token before it looks the page up
+   * (`invalid_input` naming `fence`, CONTRACT § 3.1.1); an older host ignores the token and answers that there is no
+   * such page. `unknown`: the call failed some other way (ask again later; until then, do not adopt under a take).
+   */
+  probeAdoptFencing: async (likeId: string): Promise<"yes" | "no" | "unknown"> => {
+    try {
+      await call("adopt", { id: `${likeId}_fenceprobe`, fence: -1 });
+      return "no"; // answered without checking the token
+    } catch (e) {
+      const code = (e as { code?: unknown })?.code;
+      const message = String((e as Error)?.message ?? e);
+      if (code === "invalid_input" && /fence/i.test(message)) return "yes";
+      if (code === "not_found" || code === "invalid_input" || code === "unsupported_role") return "no";
+      return "unknown";
+    }
+  },
   hitTest: (id: string, x: number, y: number) => call<HitTest>("hitTest", { id, x, y }),
   edit: (id: string, action: "copy" | "cut") => call<{ text?: string }>("edit", { id, command: action, action }),
   setBounds: (id: string, b: Bounds, scale?: number) => call("setBounds", { id, bounds: toBounds(b), ...(scale ? { scale } : {}) }),
@@ -73,7 +120,8 @@ export const wv = {
   reload: (id: string) => call("reload", { id }),
   stop: (id: string) => call("stop", { id }),
   cancelDownload: (id: string, downloadId: string) => call<{ ok?: boolean }>("cancelDownload", { id, downloadId }),
-  setMuted: (id: string, muted: boolean) => call<{ ok?: boolean; muted?: boolean }>("setMuted", { id, muted }),
+  /** See {@link MuteResult}. An older host answers without `state`; one without the op rejects it as unknown (`not_found` "no operation", or `unsupported_role`), and only then does the caller fall back to eval. */
+  setMuted: (id: string, muted: boolean, requestId?: string) => call<MuteResult>("setMuted", requestId === undefined ? { id, muted } : { id, muted, requestId }),
   close: (id: string) => call("close", { id }),
   zoom: (id: string, factor: number) => call("zoom", { id, factor }),
   find: (id: string, text: string, backwards?: boolean) => call<{ found: boolean; count?: number; index?: number }>("find", { id, text, backwards }),
@@ -87,7 +135,7 @@ export const wv = {
   /** The page as an accessibility-style tree with refs. */
   snapshot: (id: string, a: { frameId?: string; maxNodes?: number; includeHidden?: boolean; bounds?: boolean } = {}) => call<Snapshot>("snapshot", { id, ...a }),
   /** Click, type, fill, press, select, hover, scroll … on a ref (or a point). Same op name as the off-screen `input` above: this shape has `action`, that one `events`. */
-  perform: (id: string, a: InputArgs) => call<{ trusted: boolean; navigated?: boolean }>("input", { id, ...a }),
+  perform: (id: string, a: InputArgs) => call<Performed>("input", { id, ...a }),
   frames: (id: string) => call<{ frames: { frameId: string; parentId?: string; url: string; origin: string; name?: string; crossOrigin: boolean }[] }>("frames", { id }),
   consoleLog: (id: string, a: { since?: number; levels?: string[]; limit?: number } = {}) => call<{ entries: ConsoleEntry[]; next: number }>("console", { id, ...a }),
   network: (id: string, a: { since?: number; limit?: number } = {}) => call<{ entries: NetworkEntry[]; next: number; complete: boolean }>("network", { id, ...a }),

@@ -347,7 +347,10 @@ impl Host {
                 o == b"null" || o.starts_with(b"http://127.0.0.1:") || o.starts_with(b"http://localhost:")
             }))
             .allow_methods([Method::GET, Method::HEAD, Method::POST, Method::PUT, Method::PATCH, Method::DELETE, Method::OPTIONS])
-            .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE, header::ACCEPT, header::RANGE, header::HeaderName::from_static("x-mini-as-agent")])
+            .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE, header::ACCEPT, header::RANGE,
+                // `x-mini-instance`: the view a page names on every call (the SDK's `HostClient`); a standalone dev page
+                // on another loopback origin is preflighted for it.
+                header::HeaderName::from_static("x-mini-as-agent"), header::HeaderName::from_static("x-mini-instance")])
             .expose_headers([header::ACCEPT_RANGES, header::CONTENT_RANGE, header::CONTENT_LENGTH, header::ETAG])
             .max_age(Duration::from_secs(600));
         let mut app = api::router(state.clone(), self.extra.is_none() && self.routes_with.is_none());

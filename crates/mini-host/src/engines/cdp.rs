@@ -117,6 +117,13 @@ impl Cdp {
     }
 
     pub async fn send_timeout(&self, method: &str, params: Value, session: Option<&str>, limit: Duration) -> MiniResult<Value> {
+        self.issue(method, params, session)?.wait_timeout(limit).await
+    }
+
+    /// Queue a command now, without waiting for its answer. Commands go out on the socket in the order they were
+    /// issued, so a command issued while a lock is held is ordered before anything issued after that lock is released,
+    /// even when its answer comes much later (a navigation a dialog holds open). Await the answer with [`Issued::wait`].
+    pub fn issue(&self, method: &str, params: Value, session: Option<&str>) -> MiniResult<Issued<'_>> {
         if self.is_closed() {
             return Err(MiniError::new(ErrorCode::UpstreamError, "The engine is not running."));
         }
@@ -127,20 +134,78 @@ impl Cdp {
             self.pending.lock().unwrap().remove(&id);
             return Err(MiniError::new(ErrorCode::UpstreamError, "The engine is not running."));
         }
-        match tokio::time::timeout(limit, rx).await {
-            Ok(Ok(Ok(v))) => Ok(v),
-            Ok(Ok(Err(e))) => Err(MiniError::new(ErrorCode::UpstreamError, format!("The engine refused {method}: {e}"))),
-            Ok(Err(_)) => Err(MiniError::new(ErrorCode::UpstreamError, "The engine closed the connection.")),
-            Err(_) => {
-                self.pending.lock().unwrap().remove(&id);
-                Err(MiniError::new(ErrorCode::Timeout, "The page took too long to answer."))
-            }
-        }
+        Ok(Issued { pending: self.pending.clone(), id, method: method.to_owned(), rx, armed: true, _client: std::marker::PhantomData })
+    }
+
+    /// Commands whose answer someone is still waiting for (tests: no sender outlives its waiter).
+    #[cfg(test)]
+    pub(crate) fn pending_len(&self) -> usize {
+        self.pending.lock().unwrap().len()
     }
 
     /// Fire and forget (input, frame acks): the answer is dropped.
     pub fn post(&self, method: &str, params: Value, session: Option<&str>) {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let _ = self.out.send(self.frame(id, method, params, session));
+    }
+}
+
+/// A command already queued for the engine ([`Cdp::issue`]); its answer has not been awaited yet. Dropping it without
+/// waiting leaves the command running and drops its answer, and forgets its pending entry (no sender is left behind
+/// for an answer nobody reads). [`Issued::detach`] keeps waiting past the borrow of the client (a watcher task).
+pub struct Issued<'a> {
+    pending: Arc<Pending>,
+    id: u64,
+    method: String,
+    rx: oneshot::Receiver<Result<Value, String>>,
+    /// Whether dropping this handle forgets the pending entry (false once [`Issued::detach`] handed it on).
+    armed: bool,
+    _client: std::marker::PhantomData<&'a Cdp>,
+}
+
+impl Drop for Issued<'_> {
+    fn drop(&mut self) {
+        if self.armed {
+            self.pending.lock().unwrap().remove(&self.id);
+        }
+    }
+}
+
+impl Issued<'_> {
+    /// Wait (up to [`CALL_TIMEOUT`]) for the command's answer.
+    pub async fn wait(self) -> MiniResult<Value> {
+        self.wait_timeout(CALL_TIMEOUT).await
+    }
+
+    pub async fn wait_timeout(mut self, limit: Duration) -> MiniResult<Value> {
+        self.answer_until(tokio::time::Instant::now() + limit).await
+        // Dropping `self` forgets the pending entry (a timeout leaves no sender behind).
+    }
+
+    /// Wait for the answer until `deadline`, keeping the command: a caller that stops waiting (a dialog cut the wait
+    /// short) still holds it, to drop or [`Issued::detach`]. Cancel-safe; not to be polled again once it returned.
+    pub async fn answer_until(&mut self, deadline: tokio::time::Instant) -> MiniResult<Value> {
+        match tokio::time::timeout_at(deadline, &mut self.rx).await {
+            Ok(Ok(Ok(v))) => Ok(v),
+            Ok(Ok(Err(e))) => Err(MiniError::new(ErrorCode::UpstreamError, format!("The engine refused {}: {e}", self.method))),
+            Ok(Err(_)) => Err(MiniError::new(ErrorCode::UpstreamError, "The engine closed the connection.")),
+            Err(_) => Err(MiniError::new(ErrorCode::Timeout, "The page took too long to answer.")),
+        }
+    }
+
+    /// The same command, no longer tied to the client's borrow: to be awaited by a task that outlives the caller.
+    pub fn detach(mut self) -> Issued<'static> {
+        let (_, closed) = oneshot::channel();
+        let detached = Issued {
+            pending: self.pending.clone(),
+            id: self.id,
+            method: std::mem::take(&mut self.method),
+            rx: std::mem::replace(&mut self.rx, closed),
+            armed: true,
+            _client: std::marker::PhantomData,
+        };
+        // The pending entry now belongs to `detached`; dropping the husk must not forget it.
+        self.armed = false;
+        detached
     }
 }

@@ -29,6 +29,12 @@ export interface SidebarEntry {
   actions?: SidebarAction[];
 }
 
+/**
+ * A tab's mute request the host has not confirmed (`pending`) or refused / never confirmed (`failed`). No entry means
+ * the persisted `tab.muted` is applied. Structural copy of pageAudio's `MuteStatus`, so this module stays pure.
+ */
+export interface TabMuteStatus { muted: boolean; state: "pending" | "failed"; error?: string }
+
 /** The host keeps at most 500 entries per app and workspace. */
 export const MAX_ENTRIES = 500;
 const MAX_THUMBS_BYTES = 900_000;
@@ -50,10 +56,19 @@ export interface EntryEnv {
   owners?: Record<string, { instance: string; engine?: string; loading?: boolean; audible?: boolean }>;
   /** Whether the engine of this tab can open its web inspector; an engine that says it cannot hides "Inspect page". */
   inspect?: (tabId: string) => boolean;
+  /**
+   * tab id -> unsettled mute request, wherever the page runs (this view's own, or the holder's from its owner entry). A
+   * muted tab stays audible until its mute is confirmed.
+   */
+  mute?: Readonly<Record<string, TabMuteStatus>>;
 }
 
+const muteVerb = (muted: boolean) => (muted ? "mute" : "unmute");
+/** What the sidebar says about an unsettled mute, next to any other subtitle. */
+const muteNote = (m: TabMuteStatus) => (m.state === "pending" ? (m.muted ? "Muting…" : "Unmuting…") : `Couldn't ${muteVerb(m.muted)}`);
+
 /** Menu the sidebar shows for a tab (context menu). */
-export function tabActions(t: Tab, s: TabsState, eng?: EngineMenuCtx, inspect = false): SidebarAction[] {
+export function tabActions(t: Tab, s: TabsState, eng?: EngineMenuCtx, inspect = false, mute?: TabMuteStatus): SidebarAction[] {
   const out: SidebarAction[] = [];
   if (t.agent && t.control !== "person") out.push({ id: "pause", label: "Pause agent" });
   if (t.agent) out.push(t.control === "person" ? { id: "resume", label: t.paused ? "Resume agent" : "Hand back to agent" } : { id: "takeover", label: "Take over this tab" });
@@ -69,6 +84,8 @@ export function tabActions(t: Tab, s: TabsState, eng?: EngineMenuCtx, inspect = 
   if (eng && !t.agent) for (const a of engineActions(t, eng)) out.push({ id: a.id, label: a.label });
   if (inspect && !t.sleeping && /^https?:/i.test(t.url)) out.push({ id: "inspect", label: "Inspect page" });
   out.push({ id: "splitTab", label: "Open in Split Pane" }, { id: "windowTab", label: "Open in New Window" });
+  // A refused (or never confirmed) request is offered again for the same state; the toggle stays to change one's mind.
+  if (mute?.state === "failed") out.push({ id: "retryMute", label: mute.muted ? "Try muting again" : "Try unmuting again" });
   out.push({ id: t.muted ? "unmute" : "mute", label: t.muted ? "Unmute Tab" : "Mute Tab" });
   out.push({ id: "duplicate", label: "Duplicate" });
   if (!t.sleeping && t.id !== s.activeId && !t.agent && !t.snoozedUntil) out.push({ id: "sleep", label: "Put to sleep" });
@@ -87,8 +104,9 @@ export function tabToEntry(t: Tab, s: TabsState, index: number, env: EntryEnv): 
     order: index,
     openedAt: t.openedAt ?? t.lastActive,
     lastActiveAt: t.lastActive,
-    actions: tabActions(t, s, env.engines, !!env.inspect?.(t.id)),
+    actions: tabActions(t, s, env.engines, !!env.inspect?.(t.id), env.mute?.[t.id]),
   };
+  const mute = env.mute?.[t.id];
   const owner = env.owners?.[t.id];
   const engine = env.engines?.engines.find((eng) => eng.id === (owner?.engine ?? env.engines?.effective(t.id)));
   if (engine && !engine.builtIn) e.badge = shortName(engine);
@@ -103,6 +121,7 @@ export function tabToEntry(t: Tab, s: TabsState, index: number, env: EntryEnv): 
   if (t.private) e.icon = fallbackIcon(t.url, { private: true });
   if (t.agent && !e.subtitle) e.subtitle = t.control === "person" ? "Agent · you took over" : "Agent";
   else if (t.sleeping && !e.subtitle) e.subtitle = "Sleeping";
+  if (mute) e.subtitle = e.subtitle ? `${e.subtitle} · ${muteNote(mute)}` : muteNote(mute);
   if (g && !t.private) e.group = { id: g.id, title: cut(g.name, 80), color: g.color };
   if (parent) e.parentId = parent;
   if (t.pinned) e.pinned = true;
@@ -110,7 +129,8 @@ export function tabToEntry(t: Tab, s: TabsState, index: number, env: EntryEnv): 
   const state: NonNullable<SidebarEntry["state"]> = {};
   if (env.activeId === t.id && !t.snoozedUntil) state.active = true;
   if (owner?.loading ?? env.loading?.has(t.id)) state.loading = true;
-  if (!t.muted && (owner?.audible ?? env.audible?.has(t.id))) state.audible = true;
+  // Hidden only once the mute is applied: a pending or failed mute still plays, and saying otherwise would mislead.
+  if ((owner?.audible ?? env.audible?.has(t.id)) && !(t.muted && !mute)) state.audible = true;
   if (t.agent) state.agent = true;
   if (Object.keys(state).length) e.state = state;
   return e;
@@ -159,6 +179,8 @@ export type Effect =
   | { kind: "close"; id: string }
   | { kind: "duplicate"; id: string }
   | { kind: "mute"; id: string; muted: boolean }
+  /** Send the tab's current mute state again: routed to the view that runs the page (`muteAsk`), whichever view asks. */
+  | { kind: "retryMute"; id: string }
   | { kind: "splitTab" | "windowTab"; id: string }
   | { kind: "copyLink"; id: string }
   | { kind: "sleep"; id: string }
@@ -264,6 +286,8 @@ export function planAction(s: TabsState, t: Tab, action: string, env: PlanEnv): 
     case "close": return { actions: [], effects: [{ kind: "close", id: t.id }] };
     case "splitTab": case "windowTab": return { actions: [], effects: [{ kind: action, id: t.id }] };
     case "mute": case "unmute": return { actions: [], effects: [{ kind: "mute", id: t.id, muted: action === "mute" }] };
+    // Ask again for the state the tab already holds (the request was refused or never confirmed).
+    case "retryMute": return { actions: [], effects: [{ kind: "retryMute", id: t.id }] };
     case "duplicate": return { actions: [], effects: [{ kind: "duplicate", id: t.id }] };
     case "copyLink": return { actions: [], effects: [{ kind: "copyLink", id: t.id }] };
     case "sleep": return { actions: [], effects: [{ kind: "sleep", id: t.id }] };

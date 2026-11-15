@@ -172,18 +172,26 @@ impl Chromium {
                 true
             }
             "Runtime.executionContextCreated" => {
-                if let (Some((_, t)), Some(s)) = (self.tab_any_session(pack, store, sess), sess) {
+                if let (Some((id, t)), Some(s)) = (self.tab_any_session(pack, store, sess), sess) {
                     let c = &p["context"];
                     if let Some(cid) = c["id"].as_i64() {
+                        let isolated = c["name"].as_str() == Some(WORLD_NAME);
+                        let default = c["auxData"]["isDefault"].as_bool().unwrap_or(false);
+                        // Tracked first, so a `setMuted` ordered after the reconciliation below reaches it too.
                         t.auto.add_ctx(
                             s,
                             cid,
                             CtxInfo {
                                 origin: c["origin"].as_str().unwrap_or("").to_string(),
                                 frame_id: c["auxData"]["frameId"].as_str().unwrap_or("").to_string(),
-                                isolated: c["name"].as_str() == Some(WORLD_NAME),
+                                isolated,
+                                default,
+                                epoch: 0,
                             },
                         );
+                        if let (true, Some(b)) = (default && !isolated, self.browser_for(pack, store)) {
+                            self.media_context_created(b, id, s.to_string(), cid);
+                        }
                     }
                 }
                 true
@@ -232,6 +240,7 @@ impl Chromium {
             "Page.frameNavigated" => {
                 if let Some((_, t)) = self.tab_any_session(pack, store, sess) {
                     if let Some(fid) = p["frame"]["id"].as_str() {
+                        // Only the frame's earlier documents: the new one's contexts may already be tracked.
                         t.auto.forget_frame(fid);
                     }
                     let main = p["frame"].get("parentId").is_none_or(|v| v.is_null()) && sess == Some(t.session.as_str());
