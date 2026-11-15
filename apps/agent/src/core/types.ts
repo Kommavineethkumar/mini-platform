@@ -182,6 +182,11 @@ export interface Run {
   /** A sub-agent run (H19): the run and step that started it. Not listed as a task of its own. */
   parentRunId?: string;
   parentStepId?: string;
+  /**
+   * The chat a sub-agent run belongs to (its root chat; `conversationId` is the sub-task's own). Deleting that chat takes
+   * this run: storage registers it under the root before its first write (`AgentStore.saveRun`).
+   */
+  rootConversationId?: string;
   /** Sites the person allowed sensitive actions on during this run (H6b), after the first one. */
   sites?: string[];
   /** The site the run started on (H6b). */
@@ -484,6 +489,8 @@ export interface RunControl {
 export interface ParentLink {
   runId: string;
   stepId: string;
+  /** The root chat of the task (`Run.rootConversationId` of the child's run). */
+  conversationId?: string;
   /** Shared state of the whole task: effective mode, injection flag, approved sites. */
   guard: import("./guard").RunGuard;
 }

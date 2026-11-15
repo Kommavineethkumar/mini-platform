@@ -443,7 +443,7 @@ export function Chat({ c }: { c: Controller }) {
           )}
         </div>
         {conv?.bot && <QuietChecks conv={conv} />}
-        <Composer key={convId ?? "new"} c={c} s={s} hero={hero ? { tagline: heroTagline(s), starters: heroStarters(s) } : undefined} />
+        <Composer key={convId ?? `new-${s.newChatKey}`} c={c} s={s} hero={hero ? { tagline: heroTagline(s), starters: heroStarters(s) } : undefined} />
         </>}
         <MemorySheet c={c} s={s} />
       </main>

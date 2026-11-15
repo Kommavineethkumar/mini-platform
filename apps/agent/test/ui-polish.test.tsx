@@ -197,8 +197,11 @@ describe("Bot Studio: settings and recovery", () => {
     expect(banner.textContent).toContain("“Summarize the board”");
     expect(root.querySelector(".composer-inner .queue[role=alert]")).toBeNull(); // shown once, in the banner
     await act(async () => { btn("Restore to composer")!.click(); await new Promise((r) => setTimeout(r, 0)); });
+    for (let i = 0; i < 100 && !c.state.prefill; i++) await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
     expect(root.querySelector<HTMLTextAreaElement>("#ag-input")!.value).toBe("Summarize the board");
-    expect(c.state.failedSend?.text).toBe("Summarize the board"); // kept until the person clears it
+    // Taken out of the journal under the bot's claim (no run delivers it now), kept for its chat until sent or cleared.
+    expect(c.state.failedSend).toBeUndefined();
+    expect(data.get(`send-outbox:${id}`)).toEqual([]);
   });
 
   it("recoveryView: what shows when", () => {

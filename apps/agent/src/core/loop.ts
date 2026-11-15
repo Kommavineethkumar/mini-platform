@@ -2,13 +2,13 @@
 // ends its turn, the step limit is reached, or the person stops it. Pure TS with an injected platform.
 import { AUTO_SHRINK_AT, compactConversation, compactable, contextUsed, estimateTokens, shouldCompact, shrinkToolResults } from "./compact";
 import { botStateKey as stateKeyForConversation } from "./bot-state";
-import { Control, RunSlots, anySignal } from "./control";
+import { Control, RunSlots, anySignal, type Steer } from "./control";
 import { addFile, fileRecord, writePath } from "./files";
 import { RunGuard, inspectResult, isBlockedByDialog, stricterMode, withoutEnvelope, wrapUntrusted } from "./guard";
 import { DEFAULT_MEMORY_CONFIG, MemoryEngine, NONE, coreBlock, retrievedBlock, type Injected, type MemoryContext } from "./memory";
 import { extractSources, resultForModel, stepTitle, storable, summarize, systemPrompt } from "./prompt";
 import { skillsBlock } from "./skills";
-import { AgentStore, K, adoptListFields, titleFrom } from "./store";
+import { AgentStore, ConversationIndexError, ConversationWriteUncertainError, K, adoptListFields, titleFrom } from "./store";
 import { teamTurn } from "./team-turn";
 import { ModelStreamError, TurnAssembler, addUsage, type ToolUse } from "./stream";
 import { PROGRESSIVE_TOOL_THRESHOLD, activateToolNamespaces, buildTools, filterActions, initialActiveTools, parseModelKey, progressiveCatalog, resolveTool, type ToolMap } from "./tools";
@@ -23,6 +23,7 @@ import type {
   ContextAttachment,
   Conversation,
   InvokeResponse,
+  KvStore,
   ModelMessage,
   Mode,
   Run,
@@ -49,6 +50,13 @@ export interface TurnInput {
   signal?: AbortSignal;
   /** Called once the run exists (before the first model call). */
   onRun?: (run: Run, conversation: Conversation) => void;
+  /** Called once the chat is saved with this turn's message, before its run is saved (`onRun`): from here on the
+   *  message is in the chat, whatever happens to the run. */
+  onSaved?: (conversation: Conversation) => void;
+  /** Called instead of `onSaved` when it is not known whether the chat was saved with this turn's message (its record
+   *  write failed ambiguously and could not be settled, `ConversationWriteUncertainError`): the message may be in the
+   *  chat, so its sender keeps it as possibly sent, never as unsent. The run does not go on. */
+  onUncertain?: (conversation: Conversation) => void;
 }
 
 export interface TurnResult {
@@ -260,14 +268,72 @@ export async function runTurn(p: AgentPlatform, input: TurnInput): Promise<TurnR
     if (!await cas(key, owner, undefined)) throw new Error("Bot claim changed before release.");
     throw new Error("Bot deletion is pending or the saved message was cleared; it was not sent.");
   }
+  // Admission is durable before anything runs, under the claim every cancel takes too: a cancel in any view or
+  // instance then sees it was admitted (its outcome unknown to it), never reports it cancelled.
+  if (input.journalId) {
+    // Nothing has run yet, so the claim is let go whichever way admission failed.
+    const admitted = await admitJournal(p.store, cas, input.conversationId!, input.journalId, owner.id).catch(async (e: unknown) => {
+      await cas(key, owner, undefined).catch(() => undefined);
+      throw e;
+    });
+    if (!admitted) {
+      if (!await cas(key, owner, undefined)) throw new Error("Bot claim changed before release.");
+      throw new Error("The saved message was cleared or is already another run's; it was not sent.");
+    }
+  }
   const result = await (team ? teamTurn(platform, teamInput({ ...input, runId: owner.id }, claimed), ordinaryTurn) : ordinaryTurn(platform, { ...input, runId: owner.id }));
   if (!uncertain && result.run.status !== "error" && !result.run.steps.some((step) => step.kind === "tool" && (step.status === "stopped" || step.error === "Still waiting for a decision."))) {
+    // Its outcome is durable before the claim goes: delivered, so it leaves the journal under the claim (a cancel that
+    // takes the claim next finds it gone, `unknown` to it, never cancellable). Best effort: left there, it stays
+    // marked admitted, which every reader treats the same way.
+    if (input.journalId) await settleJournal(p.store, cas, input.conversationId!, input.journalId, owner.id).catch(() => undefined);
     if (!await cas(key, owner, undefined)) throw new Error("Bot run claim changed before release; check the run.");
     return { ...result, botAcknowledged: true };
   }
   return { ...result, botAcknowledged: false };
 }
 
+
+type Cas = NonNullable<KvStore["compareExchange"]>;
+
+/**
+ * Mark journaled message `journalId` of bot `convId` admitted by run `runId`, under the bot's claim. True once storage
+ * has it marked by this run (a readback settles an ambiguous write by that identity). False when it is gone, or is
+ * another run's (never run twice). A write whose outcome stays unknown throws: the run does not go, and a mark that
+ * lands later only makes cancels say `unknown` (fail closed).
+ */
+async function admitJournal(store: KvStore, cas: Cas, convId: string, journalId: string, runId: string): Promise<boolean> {
+  const key = K.outbox(convId);
+  for (let n = 0; n < 50; n++) {
+    const journal = await store.get<unknown>(key);
+    if (!Array.isArray(journal)) return false;
+    const entry = (journal as Queued[]).find((q) => q?.id === journalId);
+    if (!entry) return false;
+    // Being moved into the unsent list (a restore): it is that operation's now, never this run's.
+    if (entry.transfer) return false;
+    if (entry.admitted) return entry.admitted === runId;
+    const next = (journal as Queued[]).map((q) => (q?.id === journalId ? { ...q, admitted: runId } : q));
+    try {
+      if (await cas(key, journal, next)) return true;
+    } catch (e) {
+      const back = await store.get<unknown>(key).catch(() => undefined);
+      if (Array.isArray(back) && (back as Queued[]).some((q) => q?.id === journalId && q.admitted === runId)) return true;
+      throw new Error(`Could not record that the saved message was handed to its run (${errMessage(e)}); it was not sent. Check the bot's unsent messages.`);
+    }
+  }
+  throw new Error("The bot's saved messages changed too often; the message was not sent.");
+}
+
+/** Take journaled message `journalId`, delivered by run `runId`, out of the journal, under the bot's claim. */
+async function settleJournal(store: KvStore, cas: Cas, convId: string, journalId: string, runId: string): Promise<void> {
+  const key = K.outbox(convId);
+  for (let n = 0; n < 50; n++) {
+    const journal = await store.get<unknown>(key);
+    if (!Array.isArray(journal)) return;
+    if (!(journal as Queued[]).some((q) => q?.id === journalId && q.admitted === runId)) return;
+    if (await cas(key, journal, (journal as Queued[]).filter((q) => q?.id !== journalId))) return;
+  }
+}
 
 async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnResult> {
   const now = () => (p.now ? p.now() : Date.now());
@@ -312,6 +378,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     origin: opts.origin ?? "ui",
     context: opts.context,
     ...(parent ? { parentRunId: parent.runId, parentStepId: parent.stepId } : {}),
+    ...(parent?.conversationId ? { rootConversationId: parent.conversationId } : {}),
     ...(opts.firstSite ? { firstSite: opts.firstSite } : {}),
   };
   conv.items.push({ kind: "user", id: newId("msg"), text: input.text, at: startedAt, attachments: input.attachments?.map((a) => {
@@ -338,13 +405,35 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     await store.saveRun(run, !isSub);
     p.emit({ type: "run", run: structuredCopy(run) });
   };
+  // A save nobody waits for. One that fails (storage, or a chat deleted meanwhile) is not lost: every later awaited save
+  // checks again and fails the run the same way, so nothing outlives a deletion unnoticed.
+  const saveRunSoon = () => void saveRun().catch(() => undefined);
   const saveConv = async () => {
     if (isSub) return; // a sub-agent's conversation is only its own memory of the sub-task
     // Storage trims its own copy, never `conv`: the model keeps seeing this turn's images. List edits made meanwhile come back.
-    adoptListFields(conv!, await store.saveConversation(conv!));
+    try {
+      adoptListFields(conv!, await store.saveConversation(conv!));
+    } catch (e) {
+      if (!(e instanceof ConversationIndexError)) throw e;
+      // The chat's record holds this save; only its list entry is missing (repaired later). It is shown as saved, and the
+      // error still ends the run, its caller told of the save first.
+      adoptListFields(conv!, e.committed);
+      p.emit({ type: "conversation", conversation: structuredCopy(conv!) });
+      throw e;
+    }
     p.emit({ type: "conversation", conversation: structuredCopy(conv!) });
   };
-  await saveConv();
+  try {
+    await saveConv();
+  } catch (e) {
+    // The record was written with this turn's message: the message is in the chat, whatever happens to the run. Reported
+    // as saved (`onSaved`) before the failure, so its sender never hands it back as unsent (sending it twice).
+    if (e instanceof ConversationIndexError && !isSub) input.onSaved?.(conv);
+    // Not known whether the record holds it: never reported as failed-and-unsent (that invites sending it twice).
+    if (e instanceof ConversationWriteUncertainError && !isSub) input.onUncertain?.(conv);
+    throw e;
+  }
+  if (!isSub) input.onSaved?.(conv);
   await saveRun();
   input.onRun?.(run, conv);
 
@@ -363,7 +452,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
       run.guard.downgradedFrom ??= guard.downgradedFrom;
       run.guard.reasons = [...guard.reasons];
     }
-    void saveRun();
+    saveRunSoon();
   });
 
   let blockedFree = 0;
@@ -508,7 +597,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     try {
       const res = await p.ask!(runId, q, (id) => {
         step.request = id;
-        void saveRun();
+        saveRunSoon();
       }, signal);
       run.status = "running";
       step.endedAt = now();
@@ -651,7 +740,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
       if (event.type === "run" && childRunId && event.run.id === childRunId) {
         const last = [...event.run.steps].reverse().find((x) => x.kind === "tool");
         step.summary = last ? `${last.title}${last.summary ? ` · ${last.summary}` : ""}`.replace(/\s+/g, " ").slice(0, 120) : `${event.run.steps.length} child steps`;
-        void saveRun();
+        saveRunSoon();
       }
       p.emit(event);
     } });
@@ -671,13 +760,13 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
           scope: runContext,
           rememberTasks: false,
           control: opts.control,
-          parent: { runId, stepId: step.id, guard: childGuard },
+          parent: { runId, stepId: step.id, guard: childGuard, conversationId: run.rootConversationId ?? conv.id },
         },
         onRun: (r) => {
           childRunId = r.id;
           step.subRunId = r.id;
           step.summary = "Sub-agent starting";
-          void saveRun();
+          saveRunSoon();
         },
       });
       step.endedAt = now();
@@ -1202,6 +1291,13 @@ export interface Queued {
   id: string;
   text: string;
   attachments?: ContextAttachment[];
+  /** A journaled bot message only: the run that admitted it, written under the bot's claim before that run starts
+   *  (`admitJournal`). Once set it never goes back: its outcome is that run's, so nothing may cancel or send it again. */
+  admitted?: string;
+  /** A journaled bot message only: it is being moved into the shared unsent list (a restore) by operation `transfer`,
+   *  written under the bot's claim. No run admits it and no view cancels or clears it while it is marked: only that
+   *  operation (or its recovery, `Controller.recoverTransfers`) takes it out, or takes the mark off again. */
+  transfer?: string;
 }
 
 export interface SessionState {
@@ -1217,7 +1313,20 @@ export interface SessionState {
   /** The message the current turn answers (for the Tasks view while it waits for a slot). */
   text?: string;
   error?: string;
+  /** Messages sent to steer the current run, by id, until they are known to be saved with the chat (the run ended well):
+   *  being admitted (`Admit`), or handed to the run. Their sender keeps its durable copy of each meanwhile. */
+  steered?: string[];
+  /** Steering messages a run took and then failed without confirming it saved them: they may or may not be in the chat.
+   *  Also the turn's own message when the chat was saved with it but its run could not be (`TurnInput.onSaved`). */
+  uncertain?: string[];
 }
+
+/**
+ * Asked right before a message joins a run (its turn came, or it steers a run going): false means it must not go, and it
+ * is dropped (its sender, who supplied this, already dealt with it). The sender's receiver-side fence: whatever happened
+ * between sending and now (a suspended page, a stale view, any clock), the message goes only if this still holds.
+ */
+export type Admit = () => Promise<boolean>;
 
 export type FollowUp = "queue" | "steer";
 
@@ -1234,6 +1343,15 @@ export class AgentSession {
   private seq = 0;
   private halt = false;
   private failed = false;
+  /** Admission checks of queued messages, by id (`Admit`). */
+  private admits = new Map<string, Admit>();
+  /** Steering messages being admitted, and those handed to the current run (`SessionState.steered`). */
+  private admitting = new Set<string>();
+  private inRun: string[] = [];
+  /** Each steering message handed to a run, to its id (a run hands back the ones it never took, `takeSteers`). */
+  private steerIds = new WeakMap<Steer, string>();
+  /** Counts `stop` calls: an admission answered after a stop it was asked before holds its message, never starts a run. */
+  private stops = 0;
 
   constructor(
     private p: AgentPlatform,
@@ -1243,7 +1361,8 @@ export class AgentSession {
     private slots?: RunSlots,
     private followUp: () => FollowUp = () => "queue",
     private onFailed: (q: Queued, conversationId: string | undefined) => Promise<void> = async () => {},
-    private onDone: (q: Queued, conversationId: string | undefined) => Promise<void> = async () => {},
+    /** A message delivered (its run done and, for a bot, acknowledged), with the id of the run that delivered it. */
+    private onDone: (q: Queued, conversationId: string | undefined, runId: string) => Promise<void> = async () => {},
   ) {
     this.state = { conversationId, running: false, queue: [] };
   }
@@ -1260,28 +1379,74 @@ export class AgentSession {
   /** Switch to another conversation (only while idle). */
   open(conversationId: string | undefined) {
     if (this.state.running) return false;
+    this.admits.clear();
     this.set({ conversationId, queue: [] });
     return true;
   }
 
-  /** `how` defaults to the setting; steering needs a run that has started, otherwise the message queues. */
-  send(text: string, attachments?: ContextAttachment[], how: FollowUp = this.followUp(), id?: string): Queued {
+  /**
+   * `how` defaults to the setting; steering needs a run that has started, otherwise the message queues. `admit` is asked
+   * right before the message joins a run (`Admit`): a steering message waits for it, and queues instead if the run it
+   * was meant for ended meanwhile (already admitted then). A stop made while it waits holds it queued: it never starts a
+   * run on its own (`stops`), only the next send or `resume` does.
+   */
+  send(text: string, attachments?: ContextAttachment[], how: FollowUp = this.followUp(), id?: string, admit?: Admit): Queued {
     const q: Queued = { id: id ?? `q${++this.seq}`, text, attachments };
-    if (how === "steer" && this.ctl && this.state.running && !this.state.waiting && !this.halt) {
-      this.ctl.steer({ text, attachments });
+    if (how === "steer" && this.canSteer()) {
+      if (!admit) {
+        this.steer(q);
+        return q;
+      }
+      const ctl = this.ctl;
+      const stops = this.stops;
+      this.admitting.add(q.id);
+      this.set({ steered: this.steeredIds() });
+      void admit().catch(() => false).then((ok) => {
+        this.admitting.delete(q.id);
+        if (!ok) this.set({ steered: this.steeredIds() });
+        else if (this.stops !== stops) this.enqueue(q, false);
+        else if (this.ctl === ctl && this.canSteer()) this.steer(q);
+        else this.enqueue(q);
+      });
       return q;
     }
-    this.set({ queue: [...this.state.queue, q] });
-    if (!this.drainP && !this.failed) this.drainP = this.drain().finally(() => (this.drainP = undefined));
+    if (admit) this.admits.set(q.id, admit);
+    this.enqueue(q);
     return q;
   }
 
+  private canSteer(): boolean {
+    return !!this.ctl && this.state.running && !this.state.waiting && !this.halt;
+  }
+
+  private steeredIds(): string[] {
+    return [...this.admitting, ...this.inRun];
+  }
+
+  /** Hand an admitted message to the run going, as a steer it keeps the id of. */
+  private steer(q: Queued) {
+    const s: Steer = { text: q.text, attachments: q.attachments };
+    this.steerIds.set(s, q.id);
+    this.inRun.push(q.id);
+    this.set({ steered: this.steeredIds() });
+    this.ctl!.steer(s);
+  }
+
+  /** Add to the queue (and, in the same state change, take it out of the steering ones) and start sending, unless `go`
+   *  is false (a stop came first: it waits for the next send or `resume`). */
+  private enqueue(q: Queued, go = true) {
+    this.set({ queue: [...this.state.queue, q], steered: this.steeredIds() });
+    if (go && !this.drainP && !this.failed) this.drainP = this.drain().finally(() => (this.drainP = undefined));
+  }
+
   remove(id: string) {
+    this.admits.delete(id);
     this.set({ queue: this.state.queue.filter((q) => q.id !== id) });
   }
 
   /** Stop the current run. Queued messages stay queued until the next send (or `resume`). */
   stop() {
+    this.stops++;
     if (!this.controller) return;
     this.halt = true;
     this.ctl?.resume(); // a paused run must wake up to stop
@@ -1333,20 +1498,53 @@ export class AgentSession {
       this.controller = new AbortController();
       const signal = this.controller.signal;
       this.ctl = undefined;
-      this.set({ queue: rest, running: true, runId: undefined, waiting: !!this.slots, pauseRequested: false, text: next.text, error: undefined });
+      this.set({ queue: rest, running: true, runId: undefined, waiting: !!this.slots, pauseRequested: false, text: next.text, error: undefined, uncertain: undefined });
       const release = this.slots ? await this.slots.acquire(next.id, signal) : () => {};
       if (!release) {
-        // Stopped while waiting for a slot: the message is dropped, the rest of the queue is held.
+        // Stopped while waiting for a slot: it never started, so it is held first in line with the rest of the queue
+        // (its sender keeps its durable copy while it is queued) until the next send or `resume`. A bot's journaled
+        // message is its journal's to keep (`onFailed`).
         this.controller = undefined;
         this.halt = false;
-        if (next.id.startsWith("out_")) await this.onFailed(next, this.state.conversationId);
-        this.set({ running: false, waiting: false });
+        if (next.id.startsWith("out_")) {
+          this.admits.delete(next.id);
+          await this.onFailed(next, this.state.conversationId);
+          this.set({ running: false, waiting: false });
+        } else this.set({ running: false, waiting: false, queue: [next, ...this.state.queue] });
         break;
+      }
+      // Its sender's last word, right before it joins a run: refused, it never goes (and the queue goes on).
+      const admit = this.admits.get(next.id);
+      this.admits.delete(next.id);
+      const admitted = !admit || await admit().catch(() => false);
+      if (this.halt || signal.aborted) {
+        // Stopped while its sender was asked: nothing starts. An admitted message is held first in line (asked again
+        // when its turn comes, which its sender answers the same while it still holds it) until the next send or `resume`.
+        release();
+        this.controller = undefined;
+        this.halt = false;
+        if (admitted && admit) this.admits.set(next.id, admit);
+        this.set({ running: false, waiting: false, ...(admitted ? { queue: [next, ...this.state.queue] } : {}) });
+        break;
+      }
+      if (!admitted) {
+        release();
+        this.controller = undefined;
+        this.set({ running: false, waiting: false });
+        continue;
       }
       const ctl = new Control();
       this.ctl = ctl;
       this.set({ waiting: false });
       let started = false;
+      /** The chat was saved with this message (`onSaved`): it is in the chat even if its run is never saved after it. */
+      let inChat = false;
+      /** The run came back and said it saved what it took (steering messages included). */
+      let saved = false;
+      /** It is not known whether the chat was saved with this message (`onUncertain`): possibly in it. */
+      let maybeInChat = false;
+      /** Saved (or possibly saved) in the chat but its run never reported: neither sent nor unsent, only possibly. */
+      let partial = false;
       try {
         const result = await runTurn(this.p, {
           text: next.text,
@@ -1356,26 +1554,49 @@ export class AgentSession {
           journalId: next.id.startsWith("out_") ? next.id : undefined,
           options: { ...this.options(), control: ctl },
           signal,
+          // The chat's identity is known from its first save: a new chat's session is that chat's from here on, so a
+          // run save that fails next never leaves its message looking like one of no chat.
+          onSaved: (conv) => { inChat = true; if (this.state.conversationId !== conv.id) this.set({ conversationId: conv.id }); },
+          // The session is not bound to a chat that may not exist: a chat that did get the record is listed by its
+          // repair marker, and the message is kept as possibly sent (`uncertain`) for the person to check.
+          onUncertain: () => { maybeInChat = true; },
           onRun: (run, conv) => { started = true; this.set({ runId: run.id, conversationId: conv.id }); },
         });
-        if (result.run.status === "done" && result.botAcknowledged !== false) await this.onDone(next, this.state.conversationId);
+        saved = result.run.status !== "error";
+        if (result.run.status === "done" && result.botAcknowledged !== false) await this.onDone(next, this.state.conversationId, result.run.id);
         else await this.onFailed(next, this.state.conversationId);
       } catch (e) {
-        if (!started || next.id.startsWith("out_")) {
+        // In the chat already (its first save landed), though its run was never saved: never handed back as unsent (that
+        // would invite sending it twice). It is reported uncertain, under the chat it is in, for its sender to keep as
+        // possibly sent. A bot's journaled message stays its journal's to settle, as before.
+        partial = !started && (inChat || maybeInChat) && !next.id.startsWith("out_");
+        if (partial && !inChat) this.set({ error: `${errMessage(e)} It is not known whether the message was saved in the chat, so it was kept as possibly sent: check the chat before sending it again.` });
+        else if (partial) this.set({ error: `${errMessage(e)} The message was saved in the chat, but its run could not be recorded, so it may not have been answered.` });
+        else if (!started || next.id.startsWith("out_")) {
           try { await this.onFailed(next, this.state.conversationId); }
           catch (saveError) { this.set({ queue: [next, ...this.state.queue], error: `Could not save unsent message: ${errMessage(saveError)}` }); }
         }
         this.set({ error: this.state.error || errMessage(e) });
         this.halt = true;
-        this.failed = true;
+        // (A message kept as possibly sent leaves nothing to replay: the chat takes new messages unless some are queued.)
+        this.failed = !partial || this.state.queue.length > 0;
       } finally {
         release();
       }
-      // Steering messages that arrived as the run ended go out as ordinary messages, first in line.
-      const late = ctl.takeSteers().map((st): Queued => ({ id: `q${++this.seq}`, text: st.text, attachments: st.attachments }));
+      // Steering messages that arrived as the run ended go out as ordinary messages, first in line, under their own ids
+      // (already admitted). Those it took are saved with the chat if it ended well; otherwise it is not known.
+      const late = ctl.takeSteers().map((st): Queued => ({ id: this.steerIds.get(st) ?? `q${++this.seq}`, text: st.text, attachments: st.attachments }));
+      const back = new Set(late.map((q) => q.id));
+      const taken = this.inRun.filter((id) => !back.has(id));
+      this.inRun = [];
       this.controller = undefined;
       this.ctl = undefined;
-      this.set({ running: false, pauseRequested: false, ...(late.length ? { queue: [...late, ...this.state.queue] } : {}) });
+      const uncertain = [...(partial ? [next.id] : []), ...(!saved ? taken : [])];
+      this.set({
+        running: false, pauseRequested: false, steered: this.steeredIds(),
+        ...(late.length ? { queue: [...late, ...this.state.queue] } : {}),
+        ...(uncertain.length ? { uncertain } : {}),
+      });
       if (this.halt) {
         this.halt = false;
         break;

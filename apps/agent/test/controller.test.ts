@@ -1,8 +1,10 @@
 // Hand-offs into the Agent composer: Browser (B4), Terminal (SA8), the palette. Real Controller and session, stub Mini.
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { parseLaunch } from "../src/core/launch";
 import type { CompleteRequest } from "../src/core/types";
+import { AgentSession } from "../src/core/loop";
 import { Controller } from "../src/ui/controller";
+import { LEASE_MS, UNSENT_KEY, UnsentStore, type UnsentContent } from "../src/ui/unsent";
 
 function stub(opts: { models?: boolean } = {}) {
   const kv = new Map<string, unknown>();
@@ -42,7 +44,7 @@ function stub(opts: { models?: boolean } = {}) {
     invoke: async () => ({ status: "ok", output: {} }),
   };
   const emit = (ev: string, v: unknown) => listeners.get(ev)?.forEach((cb) => cb(v));
-  return { mini, requests, emit };
+  return { mini, requests, emit, data: kv };
 }
 
 async function make(opts?: { models?: boolean }) {
@@ -51,6 +53,11 @@ async function make(opts?: { models?: boolean }) {
   await c.load({ openLast: false });
   return { c, ...s, done: async () => { await c.session.idle(); c.dispose(); } };
 }
+
+/** Wait until `n` model requests went out (sends made without awaiting them reserve in storage first). */
+const dispatched = async (requests: unknown[], n: number) => {
+  for (let i = 0; i < 200 && requests.length < n; i++) await new Promise((r) => setTimeout(r, 5));
+};
 
 const lastUser = (r: CompleteRequest) => {
   const m = r.messages[r.messages.length - 1];
@@ -67,7 +74,7 @@ describe("Browser hand-off (B4)", () => {
     expect(c.state.attachments[0]).toMatchObject({ kind: "page", label: "Calm" });
     expect(requests).toHaveLength(0);
 
-    c.send(c.state.prefill!.text);
+    await c.send(c.state.prefill!.text);
     await c.session.idle();
     expect(requests).toHaveLength(1);
     const sent = lastUser(requests[0]);
@@ -86,7 +93,7 @@ describe("Terminal hand-off (SA8)", () => {
     c.applyLaunch(parseLaunch({ prefill: "Why did this fail?", attachments: [{ kind: "terminal", label: "zsh", text: "$ make\nerror: missing x" }], source: "terminal" }));
     expect(c.state.attachments).toEqual([{ kind: "terminal", label: "zsh", text: "$ make\nerror: missing x" }]);
     expect(c.state.prefill?.text).toBe("Why did this fail?");
-    c.send("Why did this fail?");
+    await c.send("Why did this fail?");
     await c.session.idle();
     expect(lastUser(requests[0])).toContain("error: missing x");
     const conv = c.state.conv ?? (await c.store.listConversations().then((l) => c.store.getConversation(l[0].id)));
@@ -121,6 +128,8 @@ describe("send on request", () => {
   it("send: true sends right away with the context and leaves the composer empty", async () => {
     const { c, requests, done } = await make();
     c.applyLaunch(parseLaunch({ prompt: "Summarise", send: true, page: { url: "https://a.example/", title: "T", text: "page text" } }));
+    // (A new chat's message is saved before it is handed to its session: one storage round trip.)
+    await dispatched(requests, 1);
     await c.session.idle();
     expect(requests).toHaveLength(1);
     expect(lastUser(requests[0])).toContain("page text");
@@ -151,6 +160,7 @@ describe("hand-offs to an open view", () => {
     const { c, requests, emit, done } = await make();
     const off = c.watchHandoffs();
     emit("command", { name: "palette.ask", args: { text: "what is on my calendar?" } });
+    await dispatched(requests, 1);
     await c.session.idle();
     expect(requests).toHaveLength(1);
     expect(lastUser(requests[0])).toContain("what is on my calendar?");
@@ -212,8 +222,15 @@ describe("named bots", () => {
       const restored = new Controller(mini as never, c.init);
       await restored.load({ conversationId: id });
       expect(restored.state.failedSend).toMatchObject({ text: "preserve", attachments: [{ text: "secret" }] });
+      // The interrupted claim still stands: a run may be admitting it, so it is not handed back meanwhile.
+      await restored.restoreFailedSend();
+      expect(restored.state.error).toContain("active or interrupted run");
+      expect(restored.state.prefill).toBeUndefined();
+      expect(restored.state.failedSend).toMatchObject({ text: "preserve" });
+      await mini.kv.delete(`conv-lock:${id}`);
       await restored.restoreFailedSend();
       expect(restored.state.prefill?.text).toBe("preserve");
+      expect(await mini.kv.get(`send-outbox:${id}`)).toEqual([]);
       expect(requests).toHaveLength(0);
       restored.dispose();
     }
@@ -286,12 +303,14 @@ describe("named bots", () => {
     await reloaded.load({ conversationId: id });
     expect(reloaded.state.failedSend).toMatchObject({ text: "keep this", attachments: [{ text: "private output" }] });
     expect(requests).toHaveLength(0);
+    // Restoring needs the bot's claim (no run may be admitting it meanwhile): without it, it stays where it is.
     await reloaded.restoreFailedSend();
-    expect(reloaded.state.prefill?.text).toBe("keep this");
-    expect(reloaded.state.attachments[0].text).toBe("private output");
+    expect(reloaded.state.error).toContain("Could not restore that message");
+    expect(reloaded.state.prefill).toBeUndefined();
     await reloaded.send("another");
     expect(requests).toHaveLength(0);
     expect(reloaded.state.failedSend?.text).toBe("keep this");
+    expect(await mini.kv.get(`send-outbox:${id}`)).toMatchObject([{ text: "keep this" }]);
     reloaded.dispose();
   });
   it("atomically keeps two concurrent failed sends and recovers each without replay", async () => {
@@ -473,43 +492,415 @@ describe("reviewed bot journal hazards", () => {
     mini.kv.get = async (k) => { if (failure === "memory-read" && k === "mem2.ws") throw new Error("injected"); return get(k); };
     mini.cap = (async (service: string, op: string, arg?: any) => {
       if ((failure === "runs" || failure === "conversations") && service === "storage.kv" && op === "compareExchange" && arg.key === key) throw new Error("injected");
+      // A run record is fenced with the permanent run tombstone by compare-and-swap (`fenceRun`), not a plain delete.
+      if (failure.startsWith("run:") && service === "storage.kv" && op === "compareExchange" && arg.key === key) throw new Error("injected");
+      // A chat record is removed with compare-and-swap (fence-aware, `deleteRecord`), not a plain delete.
+      if (failure.startsWith("conv") && failure !== "conversations" && service === "storage.kv" && op === "compareExchange" && arg.key === key && !arg.replacement.present) {
+        if (failure === "conv-after") await cap(service, op, arg);
+        throw new Error("injected");
+      }
       return cap(service, op, arg);
     }) as typeof mini.cap;
     await expect(c.remove(id)).rejects.toThrow("injected");
     expect(await mini.kv.get(`send-outbox:${id}`)).toMatchObject({ deleted: true, started: true });
     expect((await mini.kv.get("conversations") as any[]).some((item) => item.id === id)).toBe(true);
-    if (failure.includes("child")) expect(await mini.kv.get("run:parent")).toBeTruthy();
+    // Sub-runs go before the run that started them: a failure at the child leaves the parent's record live and readable.
+    if (failure.includes("child")) expect(await mini.kv.get("run:parent")).toMatchObject({ id: "parent", steps: [{ subRunId: "child" }] });
+    if (failure === "run:parent") expect(await mini.kv.get("run:parent")).toMatchObject({ id: "parent" });
     mini.kv.delete = del; mini.kv.get = get; mini.cap = cap;
     await c.remove(id);
-    expect(await mini.kv.get("run:parent")).toBeUndefined();
-    expect(await mini.kv.get("run:child")).toBeUndefined();
+    // Removed runs stay as the permanent run tombstone, so a save still in flight can never bring them back.
+    expect(await mini.kv.get("run:parent")).toEqual({ deletedRun: true });
+    expect(await mini.kv.get("run:child")).toEqual({ deletedRun: true });
     expect(await mini.kv.get(`conv:${id}`)).toBeUndefined();
     expect((await mini.kv.get("conversations") as any[]).some((item) => item.id === id)).toBe(false);
     c.dispose();
   });
 
-  it("refuses to remove a queued bot message and retains its durable copy", async () => {
-    const { c, mini } = await make();
-    await c.createBot("Scout");
-    const id = c.state.conv!.id;
+  /** A bot whose first message's model call is held at `gate` until `release`; `entered` once that run started. */
+  async function heldBot() {
+    const m = await make();
+    await m.c.createBot("Scout");
+    const id = m.c.state.conv!.id;
     let release!: () => void;
     const gate = new Promise<void>((r) => { release = r; });
     let entered!: () => void;
     const started = new Promise<void>((r) => { entered = r; });
-    const original = mini.capStream;
-    mini.capStream = async function* (...args) { entered(); await gate; yield* original(...args); };
+    const original = m.mini.capStream;
+    let held = false;
+    m.mini.capStream = async function* (...args) { if (!held) { held = true; entered(); await gate; } yield* original(...args); };
+    const journal = async () => ((await m.mini.kv.get(`send-outbox:${id}`)) as { id: string; text: string; admitted?: string }[] | undefined) ?? [];
+    const userTexts = async () => (((await m.mini.kv.get(`conv:${id}`)) as { items: { kind: string; text?: string }[] }).items).filter((it) => it.kind === "user").map((it) => it.text);
+    return { ...m, id, release, started, journal, userTexts };
+  }
+
+  it("cancels a queued bot message under the bot's claim: it never runs and leaves the journal", async () => {
+    const { c, id, release, started, journal, userTexts, requests } = await heldBot();
     await c.send("first"); await started;
     await c.send("queued");
-    const q = c.state.session.queue[0];
-    expect(q).toBeTruthy();
+    const q = c.state.session.queue[0]!;
+    const cancelling = c.removeQueued(q.id);
+    // Out of this view's queue at once; the run before it holds the claim, so the journal still has it meanwhile.
+    expect(c.state.session.queue.some((item) => item.id === q.id)).toBe(false);
+    expect(c.state.queueCancel).toMatchObject({ convId: id, id: q.id, state: "cancelling" });
+    expect((await journal()).some((item) => item.id === q.id)).toBe(true);
+    release();
+    expect(await cancelling).toBe("cancelled");
+    await c.session.idle();
+    expect(c.state.queueCancel?.state).toBe("cancelled");
+    expect((await journal()).some((item) => item.id === q.id)).toBe(false);
+    expect(await userTexts()).toEqual(["first"]);
+    expect(requests).toHaveLength(1);
+    c.dispose();
+  });
+
+  it("a cancel of a message its run already admitted reports an unknown outcome and keeps its journal entry", async () => {
+    const { c, release, started, journal } = await heldBot();
+    await c.send("first"); await started;
+    const running = (await journal())[0]!;
     try {
-      await c.removeQueued(q.id);
-      expect(c.state.error).toContain("cannot be removed");
-      expect(c.state.session.queue.some((item) => item.id === q.id)).toBe(true);
-      expect((await mini.kv.get(`send-outbox:${id}`) as any[]).some((item) => item.id === q.id)).toBe(true);
+      expect(await c.removeQueued(running.id)).toBe("unknown");
+      expect(c.state.queueCancel?.state).toBe("unknown");
+      expect(c.state.error).toContain("may be delivering");
+      expect((await journal()).some((item) => item.id === running.id)).toBe(true);
     } finally {
       release(); await c.session.idle(); c.dispose();
     }
+  });
+
+  it("another view's cancel of a message this view's run admitted reports unknown, from the durable mark", async () => {
+    const { c, mini, id, release, started, journal } = await heldBot();
+    await c.send("first"); await started;
+    const running = (await journal())[0]!;
+    expect(running.admitted).toMatch(/^run_/);
+    const other = new Controller(mini as never, c.init);
+    await other.load({ conversationId: id });
+    try {
+      expect(await other.cancelBotQueued(id, running.id)).toBe("unknown");
+      expect((await journal()).some((item) => item.id === running.id)).toBe(true);
+    } finally {
+      release(); await c.session.idle();
+    }
+    // Delivered: it left the journal under the claim. A cancel now still says unknown, never cancelled.
+    expect(await journal()).toEqual([]);
+    expect(await other.cancelBotQueued(id, running.id)).toBe("unknown");
+    other.dispose(); c.dispose();
+  });
+
+  it("a message admitted by a failed run is shown as possibly sent: never restored, replayed or cancelled without the person's word", async () => {
+    const { c, mini, requests } = await make();
+    await c.createBot("Scout");
+    const id = c.state.conv!.id;
+    // Every model call of this run fails (retries included), after its message was admitted.
+    mini.capStream = async function* (_c: string, _op: string, req: CompleteRequest) { requests.push(structuredClone(req)); yield* []; throw new Error("connection dropped"); };
+    const journal = async () => ((await mini.kv.get(`send-outbox:${id}`)) as { id: string; text: string; admitted?: string }[] | undefined) ?? [];
+    await c.send("archive the board");
+    await c.session.idle();
+    const [entry] = await journal();
+    expect(entry).toMatchObject({ text: "archive the board", admitted: expect.stringMatching(/^run_/) });
+    // The failed run kept the bot's claim and its message stays marked as handed to it.
+    const lock = await mini.kv.get(`conv-lock:${id}`);
+    expect(lock).toBeTruthy();
+    expect(c.state.failedSend).toMatchObject({ id: entry!.id, admitted: entry!.admitted });
+    const other = new Controller(mini as never, c.init);
+    try {
+      await other.load({ conversationId: id });
+      await other.open(id);
+      expect(other.state.failedSend).toMatchObject({ id: entry!.id, admitted: entry!.admitted });
+      // Restoring as if it were unsent is refused: it may have gone, actions included.
+      await other.restoreFailedSend("");
+      expect(other.state.error).toContain("may have been sent");
+      expect(other.state.prefill).toBeUndefined();
+      // Even "it was not sent" waits while the claim is held: its run may still be delivering it.
+      await other.restoreFailedSend("", { notSent: true });
+      expect(other.state.error).toContain("active or interrupted");
+      expect(other.state.prefill).toBeUndefined();
+      // A cancel from another view never calls it cancelled, and keeps its entry.
+      expect(await other.cancelBotQueued(id, entry!.id)).toBe("unknown");
+      expect(await journal()).toMatchObject([{ id: entry!.id, admitted: entry!.admitted }]);
+      const calls = requests.length;
+      // Once the hold is released after a check, the person's explicit answer settles it, without a run.
+      expect(await other.recoverBot(id, lock)).toBe(true);
+      await other.restoreFailedSend("", { notSent: true });
+      expect(other.state.prefill?.text).toBe("archive the board");
+      expect(other.state.failedSend).toBeUndefined();
+      expect(await journal()).toEqual([]);
+      expect(await mini.kv.get(`conv-lock:${id}`)).toBeUndefined();
+      await other.session.idle();
+      expect(requests).toHaveLength(calls);
+    } finally { other.dispose(); c.dispose(); }
+  });
+
+  it("a possibly-sent message the person says was sent is cleared, and an unadmitted one ahead of it does not hide it", async () => {
+    const { c, mini } = await make();
+    await c.createBot("Scout");
+    const id = c.state.conv!.id;
+    await mini.kv.set(`send-outbox:${id}`, [{ id: "out_a", text: "never handed over" }, { id: "out_b", text: "handed over", admitted: "run_x" }]);
+    const other = new Controller(mini as never, c.init);
+    try {
+      await other.load({ conversationId: id });
+      await other.open(id);
+      expect(other.state.failedSend).toMatchObject({ id: "out_b", admitted: "run_x" });
+      await other.discardFailedSend();
+      expect(await mini.kv.get(`send-outbox:${id}`)).toEqual([{ id: "out_a", text: "never handed over" }]);
+      expect(other.state.failedSend).toMatchObject({ id: "out_a" });
+      expect(other.state.failedSend?.admitted).toBeUndefined();
+      // A view still showing it after another view settled it cannot put it back for sending.
+      const stale = new Controller(mini as never, c.init);
+      try {
+        await mini.kv.set(`send-outbox:${id}`, [{ id: "out_c", text: "handed over too", admitted: "run_y" }]);
+        await stale.load({ conversationId: id });
+        await stale.open(id);
+        await mini.kv.set(`send-outbox:${id}`, []);
+        await stale.restoreFailedSend("", { notSent: true });
+        expect(stale.state.error).toContain("settled elsewhere");
+        expect(stale.state.prefill).toBeUndefined();
+        expect(stale.state.failedSend).toBeUndefined();
+      } finally { stale.dispose(); }
+    } finally { other.dispose(); c.dispose(); }
+  });
+
+  describe("settling the shown unsent message across awaits", () => {
+    /** Hold the next take of bot `id`'s claim until `release`: the controller is parked inside its await there. */
+    const gateLock = (mini: { cap: (...a: any[]) => Promise<any> }, id: string) => {
+      const cap = mini.cap;
+      let open!: () => void;
+      let hit!: () => void;
+      const gate = new Promise<void>((r) => { open = r; });
+      const reached = new Promise<void>((r) => { hit = r; });
+      let armed = true;
+      mini.cap = async (service: string, op: string, arg?: any) => {
+        if (armed && service === "storage.kv" && op === "compareExchange" && arg.key === `conv-lock:${id}` && arg.replacement.present) {
+          armed = false; hit(); await gate;
+        }
+        return cap(service, op, arg);
+      };
+      return { reached, release: () => { mini.cap = cap; open(); } };
+    };
+
+    /** Two bots: `other` has its own unsent copy, `id` (open) shows a journaled message. */
+    const twoBots = async (journal: unknown[]) => {
+      const t = await make();
+      await t.c.createBot("Other");
+      const other = t.c.state.conv!.id;
+      await t.mini.kv.set(`failed-send:${other}`, { id: "q_other", text: "the other chat's own unsent words" });
+      await t.c.createBot("Scout");
+      const id = t.c.state.conv!.id;
+      await t.mini.kv.set(`send-outbox:${id}`, journal);
+      await t.c.open(id);
+      t.c.set({ error: undefined, info: undefined });
+      return { ...t, id, other };
+    };
+
+    it("restoring a possibly-sent message keeps it durably before its journal entry goes, then fills the composer", async () => {
+      const { c, mini, id } = await twoBots([{ id: "out_b", text: "handed over", admitted: "run_x" }]);
+      const cap = mini.cap;
+      let keptWhenRemoved: unknown;
+      mini.cap = (async (service: string, op: string, arg?: any) => {
+        if (service === "storage.kv" && op === "compareExchange" && arg.key === `send-outbox:${id}` && arg.replacement.present && arg.replacement.value.length === 0) {
+          keptWhenRemoved = await mini.kv.get(UNSENT_KEY);
+        }
+        return cap(service, op, arg);
+      }) as typeof mini.cap;
+      try {
+        await c.restoreFailedSend("", { notSent: true });
+        expect(keptWhenRemoved).toEqual([expect.objectContaining({ text: "handed over", fromConv: id })]);
+        expect(await mini.kv.get(`send-outbox:${id}`)).toEqual([]);
+        expect(c.state.error).toBeUndefined();
+        expect(c.state.failedSend).toBeUndefined();
+        expect(c.state.prefill?.text).toBe("handed over");
+        // The kept copy is this chat's composer record now, not offered elsewhere as a second copy.
+        expect(c.state.recovered.some((r) => r.text === "handed over")).toBe(false);
+      } finally { mini.cap = cap; c.dispose(); }
+    });
+
+    it("restoring while another chat is opened loses nothing and never touches the chat on screen", async () => {
+      const { c, mini, id, other } = await twoBots([{ id: "out_b", text: "handed over", admitted: "run_x" }]);
+      const scoutSession = c.session;
+      const scoutClear = vi.spyOn(scoutSession, "clearFailure");
+      const gate = gateLock(mini, id);
+      try {
+        const restoring = c.restoreFailedSend("", { notSent: true });
+        await gate.reached;
+        await c.open(other);
+        const otherClear = vi.spyOn(c.session, "clearFailure");
+        expect(c.state.failedSend).toMatchObject({ id: "q_other" });
+        gate.release();
+        await restoring;
+        // The chat on screen is exactly as it was: its own unsent copy, no words or error from the bot's message.
+        expect(c.state.conv?.id).toBe(other);
+        expect(c.state.failedSend).toMatchObject({ id: "q_other", text: "the other chat's own unsent words" });
+        expect(c.state.prefill).toBeUndefined();
+        expect(c.state.error).toBeUndefined();
+        expect(otherClear).not.toHaveBeenCalled();
+        expect(scoutClear).toHaveBeenCalled();
+        // Settled for its own chat, and kept for it durably: nothing lost.
+        expect(await mini.kv.get(`send-outbox:${id}`)).toEqual([]);
+        expect(await mini.kv.get(UNSENT_KEY)).toEqual([expect.objectContaining({ text: "handed over", fromConv: id })]);
+        const kept = c.state.recovered.find((r) => r.fromConv === id);
+        expect(kept?.text).toBe("handed over");
+        await c.restoreRecovered(kept!.id);
+        expect(c.state.conv?.id).toBe(id);
+        expect(c.state.prefill?.text).toBe("handed over");
+      } finally { gate.release(); c.dispose(); }
+    });
+
+    it("restoring a message another view settled while it waited keeps no copy and says so", async () => {
+      const { c, mini, id } = await twoBots([{ id: "out_b", text: "handed over", admitted: "run_x" }]);
+      const gate = gateLock(mini, id);
+      try {
+        const restoring = c.restoreFailedSend("", { notSent: true });
+        await gate.reached;
+        await mini.kv.set(`send-outbox:${id}`, []);
+        gate.release();
+        await restoring;
+        expect(c.state.error).toContain("settled elsewhere");
+        expect(c.state.prefill).toBeUndefined();
+        expect((await mini.kv.get(UNSENT_KEY)) ?? []).toEqual([]);
+      } finally { gate.release(); c.dispose(); }
+    });
+
+    it("clearing a stale unadmitted view never erases the record a run admitted meanwhile", async () => {
+      const { c, mini, id } = await twoBots([{ id: "out_a", text: "queued words" }]);
+      expect(c.state.failedSend).toMatchObject({ id: "out_a" });
+      expect(c.state.failedSend?.admitted).toBeUndefined();
+      const clear = vi.spyOn(c.session, "clearFailure");
+      const gate = gateLock(mini, id);
+      try {
+        const discarding = c.discardFailedSend();
+        await gate.reached;
+        // A run admits it while the clear waits for the claim.
+        await mini.kv.set(`send-outbox:${id}`, [{ id: "out_a", text: "queued words", admitted: "run_z" }]);
+        gate.release();
+        await discarding;
+        expect(await mini.kv.get(`send-outbox:${id}`)).toEqual([{ id: "out_a", text: "queued words", admitted: "run_z" }]);
+        expect(c.state.failedSend).toMatchObject({ id: "out_a", admitted: "run_z" });
+        expect(c.state.error).toContain("changed in the meantime");
+        expect(clear).not.toHaveBeenCalled();
+      } finally { gate.release(); c.dispose(); }
+    });
+
+    it("a clear that finishes after another chat is opened settles its own chat only", async () => {
+      const { c, mini, id, other } = await twoBots([{ id: "out_b", text: "handed over", admitted: "run_x" }]);
+      const scoutClear = vi.spyOn(c.session, "clearFailure");
+      const gate = gateLock(mini, id);
+      try {
+        const discarding = c.discardFailedSend();
+        await gate.reached;
+        await c.open(other);
+        const otherClear = vi.spyOn(c.session, "clearFailure");
+        gate.release();
+        await discarding;
+        expect(await mini.kv.get(`send-outbox:${id}`)).toEqual([]);
+        expect(scoutClear).toHaveBeenCalled();
+        expect(otherClear).not.toHaveBeenCalled();
+        expect(c.state.conv?.id).toBe(other);
+        expect(c.state.failedSend).toMatchObject({ id: "q_other" });
+        expect(c.state.error).toBeUndefined();
+        await c.open(id);
+        expect(c.state.failedSend).toBeUndefined();
+      } finally { gate.release(); c.dispose(); }
+    });
+  });
+
+  it("a cancel that takes the claim right after the run let it go (before its view cleaned up) never says cancelled", async () => {
+    const { c, mini, id, release, started, journal } = await heldBot();
+    await c.send("first"); await started;
+    const running = (await journal())[0]!;
+    const other = new Controller(mini as never, c.init);
+    await other.load({ conversationId: id });
+    const cap = mini.cap;
+    let verdict: unknown;
+    mini.cap = (async (service: string, op: string, arg?: any) => {
+      const r = await cap(service, op, arg);
+      // The run's claim was just released; its view's own clean-up (onDone) has not run yet.
+      if (verdict === undefined && service === "storage.kv" && op === "compareExchange" && arg.key === `conv-lock:${id}` && !arg.replacement.present && r?.swapped) {
+        verdict = "pending";
+        mini.cap = cap;
+        verdict = await other.cancelBotQueued(id, running.id);
+      }
+      return r;
+    }) as typeof mini.cap;
+    release(); await c.session.idle();
+    expect(verdict).toBe("unknown");
+    other.dispose(); c.dispose();
+  });
+
+  it("a cancel whose journal write fails ambiguously after landing is settled by readback: cancelled", async () => {
+    const { c, mini, id, release, started, journal, userTexts } = await heldBot();
+    await c.send("first"); await started;
+    await c.send("queued");
+    const q = c.state.session.queue[0]!;
+    const cap = mini.cap;
+    let lost = false;
+    mini.cap = (async (service: string, op: string, arg?: any) => {
+      if (!lost && service === "storage.kv" && op === "compareExchange" && arg.key === `send-outbox:${id}` && arg.replacement.present && !JSON.stringify(arg.replacement.value).includes(q.id) && JSON.stringify(arg.expected.value ?? null).includes(q.id) && !JSON.stringify(arg.replacement.value).includes("admitted\":\"run")) {
+        lost = true;
+        await cap(service, op, arg);
+        throw new Error("connection reset");
+      }
+      return cap(service, op, arg);
+    }) as typeof mini.cap;
+    const cancelling = c.removeQueued(q.id);
+    release();
+    expect(await cancelling).toBe("cancelled");
+    expect(lost).toBe(true);
+    mini.cap = cap;
+    await c.session.idle();
+    expect((await journal()).some((item) => item.id === q.id)).toBe(false);
+    expect(await userTexts()).toEqual(["first"]);
+    c.dispose();
+  });
+
+  it("closing the view stops its queued bot messages from draining; the next view offers them as unsent", async () => {
+    const { c, mini, id, release, started, journal, userTexts, requests } = await heldBot();
+    await c.send("first"); await started;
+    await c.send("second");
+    await c.send("third");
+    const sess = c.session;
+    const closed = c.dispose();
+    expect(sess.snapshot.queue).toEqual([]);
+    release();
+    await sess.idle();
+    await closed;
+    // Only the run admitted before the close went: no queued message started a run (or its actions) after it.
+    expect(requests).toHaveLength(1);
+    expect(await userTexts()).toEqual(["first"]);
+    expect((await journal()).map((item) => item.text)).toEqual(["second", "third"]);
+    // Reload: a new view on the same storage shows the bot's journal as its unsent message, sending nothing by itself.
+    const c2 = new Controller(mini as never, { settings: {}, token: "t", hostUrl: "http://h", app: { id: "dev.mini.agent", version: "1" }, view: { id: "main", instance: "i2", slot: "pane" }, context: { workspace: "local:w" }, theme: "light" } as never);
+    await c2.load({ conversationId: id });
+    expect(c2.state.failedSend?.text).toBe("second");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(requests).toHaveLength(1);
+    c2.dispose();
+  });
+
+  it("a message dequeued but not yet admitted when the view closes is refused at admission", async () => {
+    const { c, release, started, journal, requests, userTexts } = await heldBot();
+    await c.send("first"); await started;
+    await c.send("second");
+    const sess = c.session;
+    // "second" is taken off the queue and waits for a run slot (held here); the view closes before its admission.
+    const slots = (c as unknown as { slots: { acquire: (id: string, signal: AbortSignal) => Promise<unknown> } }).slots;
+    const acquire = slots.acquire.bind(slots);
+    let slotGate!: () => void;
+    const slotHeld = new Promise<void>((r) => { slotGate = r; });
+    let waiting!: () => void;
+    const dequeued = new Promise<void>((r) => { waiting = r; });
+    slots.acquire = async (qid, signal) => { if (qid.startsWith("out_") && sess.snapshot.text === "second") { waiting(); await slotHeld; } return acquire(qid, signal); };
+    release();
+    await dequeued;
+    expect(sess.snapshot.queue).toEqual([]);
+    const closed = c.dispose();
+    slotGate();
+    await sess.idle();
+    await closed;
+    // Refused at admission: no run was attempted at all (no claim taken, no error), and nothing was delivered.
+    expect(sess.snapshot.error).toBeUndefined();
+    expect(requests).toHaveLength(1);
+    expect(await userTexts()).toEqual(["first"]);
+    expect((await journal()).map((item) => item.text)).toEqual(["second"]);
   });
 
   it("does not clear a saved copy while another view owns the bot", async () => {
@@ -531,17 +922,1125 @@ describe("reviewed bot journal hazards", () => {
     const id = c.state.conv!.id;
     await mini.kv.set("runs", [{ id: "r1", conversationId: id }]);
     await mini.kv.set("run:r1", { id: "r1", steps: [] });
-    const del = mini.kv.delete;
-    mini.kv.delete = async (key) => { if (key === "run:r1") throw new Error("storage error"); return del(key); };
+    // The run is removed by swapping its record for the permanent run tombstone (compare-and-swap), so it fails there.
+    const cap = mini.cap;
+    mini.cap = (async (service: string, op: string, arg?: any) => {
+      if (service === "storage.kv" && op === "compareExchange" && arg?.key === "run:r1") throw new Error("storage error");
+      return cap(service, op, arg);
+    }) as typeof cap;
     await expect(c.remove(id)).rejects.toThrow("storage error");
     expect(await mini.kv.get(`conv:${id}`)).toBeTruthy();
+    expect(await mini.kv.get("run:r1")).toEqual({ id: "r1", steps: [] });
     expect((await mini.kv.get("conversations") as any[]).some((item) => item.id === id)).toBe(true);
     expect(await c.recoverBotDeletion(id, await c.botDeletion(id))).toBe(false);
-    mini.kv.delete = del;
+    mini.cap = cap;
     await c.remove(id);
-    expect(await mini.kv.get(`run:r1`)).toBeUndefined();
+    expect(await mini.kv.get(`run:r1`)).toEqual({ deletedRun: true });
     expect(await mini.kv.get(`conv:${id}`)).toBeUndefined();
     expect(await mini.kv.get(`send-outbox:${id}`)).toMatchObject({ deleted: true, started: true });
     c.dispose();
+  });
+});
+
+describe("cross-view settling of a bot's journaled message (real controllers, gated storage)", () => {
+  const runHolds = (data: Map<string, unknown>, id: string) => ((data.get(`conv-lock:${id}`) as { id?: string } | undefined)?.id ?? "").startsWith("run_");
+  const deferred = () => { let open!: () => void; const p = new Promise<void>((r) => { open = r; }); return [p, open] as const; };
+  /** Background edits of the bot (its seen mark) take its claim briefly: waited out before a step that needs it. */
+  const unclaimed = async (data: Map<string, unknown>, id: string) => { for (let i = 0; i < 200 && data.has(`conv-lock:${id}`); i++) await new Promise((r) => setTimeout(r, 5)); };
+
+  it("a delivered message its run could not settle never undoes a restore another view kept under the claim", async () => {
+    const { c, mini, data, requests } = await make();
+    await c.createBot("Scout");
+    const id = c.state.conv!.id;
+    const other = new Controller(mini as never, c.init);
+    await other.load({ conversationId: id });
+    const [runAt, runGoing] = deferred();
+    const [runGate, letRun] = deferred();
+    const [restoreAt, restoreHeld] = deferred();
+    const [restoreGate, letRestore] = deferred();
+    let restoring: Promise<void> | undefined;
+    let holdRestore = false;
+    const stream = mini.capStream;
+    mini.capStream = async function* (...args) { runGoing(); await runGate; yield* stream(...args); };
+    const cap = mini.cap;
+    mini.cap = (async (service: string, op: string, arg?: any) => {
+      if (service === "storage.kv" && op === "compareExchange") {
+        const removes = arg.key === `send-outbox:${id}` && Array.isArray(arg.replacement.value) && !arg.replacement.value.length && arg.expected.value?.length === 1;
+        // The run's own settle (under its claim) fails, so the entry is left marked admitted by it.
+        if (removes && runHolds(data, id)) throw new Error("storage hiccup");
+        // The other view's restore, under its claim: held until the delivering view has heard its run was done.
+        if (removes && holdRestore) { holdRestore = false; restoreHeld(); await restoreGate; }
+        // The run lets its claim go; before its view hears it was delivered, the other view takes the claim to restore it.
+        if (arg.key === `conv-lock:${id}` && !arg.replacement.present && arg.expected.value?.id?.startsWith("run_")) {
+          const out = await cap(service, op, arg);
+          holdRestore = true;
+          restoring = other.restoreFailedSend("", { notSent: true });
+          await restoreAt;
+          return out;
+        }
+      }
+      return cap(service, op, arg);
+    }) as typeof mini.cap;
+    try {
+      await c.send("deliver once");
+      await runAt;
+      await other.open(id);
+      expect(other.state.failedSend).toMatchObject({ text: "deliver once", admitted: expect.stringMatching(/^run_/) });
+      letRun();
+      await c.session.idle(); // its onDone ran while the restore held the claim
+      letRestore();
+      await restoring;
+      expect(other.state.prefill?.text).toBe("deliver once");
+      expect(other.state.error ?? "").not.toMatch(/settled elsewhere|Could not restore/);
+      expect(await mini.kv.get(`send-outbox:${id}`)).toEqual([]);
+      expect(requests).toHaveLength(1);
+    } finally { letRun(); letRestore(); await c.session.idle(); c.dispose(); other.dispose(); }
+  });
+
+  it("a delivered message its run could not settle is taken out afterwards, under the claim, as that run's", async () => {
+    const { c, mini, data, requests } = await make();
+    await c.createBot("Scout");
+    const id = c.state.conv!.id;
+    const cap = mini.cap;
+    mini.cap = (async (service: string, op: string, arg?: any) => {
+      const removes = service === "storage.kv" && op === "compareExchange" && arg.key === `send-outbox:${id}` && Array.isArray(arg.replacement.value) && !arg.replacement.value.length;
+      if (removes && runHolds(data, id)) throw new Error("storage hiccup");
+      return cap(service, op, arg);
+    }) as typeof mini.cap;
+    await c.send("once");
+    await c.session.idle();
+    expect(requests).toHaveLength(1);
+    expect(await mini.kv.get(`send-outbox:${id}`)).toEqual([]);
+    await unclaimed(data, id);
+    expect(await mini.kv.get(`conv-lock:${id}`)).toBeUndefined();
+    expect(c.state.failedSend).toBeUndefined();
+    c.dispose();
+  });
+
+  it("a message shown unadmitted and admitted by a run since is never handed back as unsent", async () => {
+    const { c, mini, requests } = await make();
+    await c.createBot("Scout");
+    const id = c.state.conv!.id;
+    const entry = { id: "out_stale", text: "do it once", attachments: [] };
+    await mini.kv.set(`send-outbox:${id}`, [entry]);
+    const other = new Controller(mini as never, c.init);
+    await other.load({ conversationId: id });
+    expect(other.state.failedSend).toMatchObject({ id: "out_stale" });
+    expect(other.state.failedSend?.admitted).toBeUndefined();
+    // A run elsewhere (another instance) admitted it after this view showed it, and let its claim go uncleanly.
+    await mini.kv.set(`send-outbox:${id}`, [{ ...entry, admitted: "run_elsewhere" }]);
+    await other.restoreFailedSend();
+    expect(other.state.prefill).toBeUndefined();
+    expect(other.state.error).toContain("handed to a run after it was shown");
+    expect(other.state.failedSend).toMatchObject({ id: "out_stale", admitted: "run_elsewhere" });
+    expect(await mini.kv.get(`send-outbox:${id}`)).toEqual([{ ...entry, admitted: "run_elsewhere" }]);
+    await other.send("do it once");
+    expect(requests).toHaveLength(0);
+    c.dispose(); other.dispose();
+  });
+
+  it("a message shown unadmitted is not restored while another view's run holds the claim, so it runs once", async () => {
+    const { c, mini, data, requests } = await make();
+    await c.createBot("Scout");
+    const id = c.state.conv!.id;
+    const other = new Controller(mini as never, c.init);
+    await other.load({ conversationId: id });
+    const [claimAt, claiming] = deferred();
+    const [claimGate, letClaim] = deferred();
+    const [runAt, runGoing] = deferred();
+    const [runGate, letRun] = deferred();
+    const stream = mini.capStream;
+    mini.capStream = async function* (...args) { runGoing(); await runGate; yield* stream(...args); };
+    const cap = mini.cap;
+    mini.cap = (async (service: string, op: string, arg?: any) => {
+      if (service === "storage.kv" && op === "compareExchange" && arg.key === `conv-lock:${id}` && arg.replacement.value?.id?.startsWith("run_")) { claiming(); await claimGate; }
+      return cap(service, op, arg);
+    }) as typeof mini.cap;
+    try {
+      await c.send("act once");
+      await claimAt;
+      await other.open(id);
+      expect(other.state.failedSend).toMatchObject({ text: "act once" });
+      expect(other.state.failedSend?.admitted).toBeUndefined();
+      letClaim();
+      await runAt; // admitted now, its run holding the claim
+      await other.restoreFailedSend();
+      expect(other.state.prefill).toBeUndefined();
+      expect(other.state.error).toContain("Could not restore that message");
+      letRun();
+      await c.session.idle();
+      await unclaimed(data, id);
+      await other.restoreFailedSend(); // still the stale unadmitted copy on screen: delivered and settled since
+      expect(other.state.prefill).toBeUndefined();
+      expect(other.state.error).toContain("already settled elsewhere");
+      expect(other.state.failedSend).toBeUndefined();
+      expect(requests).toHaveLength(1);
+    } finally { letClaim(); letRun(); await c.session.idle(); c.dispose(); other.dispose(); }
+  });
+
+  it("a failed run's delayed journal read never shows over a newer state after the chat was left and reopened", async () => {
+    const { c, mini } = await make();
+    await c.createBot("Scout");
+    const id = c.state.conv!.id;
+    let armed = false;
+    const [readAt, reading] = deferred();
+    const [readGate, letRead] = deferred();
+    mini.capStream = async function* () { armed = true; throw new Error("model down"); };
+    const get = mini.kv.get;
+    mini.kv.get = async (k: string) => {
+      const v = await get(k);
+      // The failed run's view reads the journal as it is now (its entry, marked admitted), then is slow to show it.
+      if (armed && k === `send-outbox:${id}`) { armed = false; reading(); await readGate; }
+      return v;
+    };
+    const sess = c.session;
+    try {
+      await c.send("x");
+      await readAt;
+      c.newChat();
+      await mini.kv.set(`send-outbox:${id}`, []); // settled elsewhere meanwhile
+      expect(await c.open(id)).toBe(true);
+      expect(c.state.failedSend).toBeUndefined();
+      letRead();
+      await sess.idle();
+      expect(c.state.conv?.id).toBe(id);
+      expect(c.state.failedSend).toBeUndefined();
+    } finally { letRead(); await sess.idle(); c.dispose(); }
+  });
+
+  it("a failed run's delayed journal read never shows over what this view showed since", async () => {
+    const { c, mini } = await make();
+    await c.createBot("Scout");
+    const id = c.state.conv!.id;
+    let armed = false;
+    const [readAt, reading] = deferred();
+    const [readGate, letRead] = deferred();
+    mini.capStream = async function* () { armed = true; throw new Error("model down"); };
+    const get = mini.kv.get;
+    mini.kv.get = async (k: string) => {
+      const v = await get(k);
+      if (armed && k === `send-outbox:${id}`) { armed = false; reading(); await readGate; }
+      return v;
+    };
+    const sess = c.session;
+    try {
+      await c.send("x");
+      await readAt;
+      // Another view settled it and this one showed that (a cancel, discard or restore here publishes the same way).
+      await mini.kv.set(`send-outbox:${id}`, []);
+      c.set({ failedSend: undefined });
+      letRead();
+      await sess.idle();
+      expect(c.state.failedSend).toBeUndefined();
+    } finally { letRead(); await sess.idle(); c.dispose(); }
+  });
+});
+
+describe("sends are reserved in storage before they go out, and kept unsent messages stay with their chat", () => {
+  const RECOVERED = "ui:recoveredDrafts";
+  type Rec = { id: string; kind?: string; text: string; attachments: unknown[]; owner?: string; leaseUntil?: number; convId?: string; fromConv?: string; dispatch?: number };
+  type Made = Awaited<ReturnType<typeof make>>;
+  const recs = (data: Map<string, unknown>) => (data.get(RECOVERED) ?? []) as Rec[];
+  const me = (c: Controller) => (c as unknown as { unsent: { me: string } }).unsent.me;
+  const flush = (c: Controller) => (c as unknown as { unsent: { flush(): Promise<void> } }).unsent.flush();
+  /** Record `id`'s holder stopped renewing it (crashed or suspended): its lease has lapsed. */
+  const lapse = (data: Map<string, unknown>, id: string) => data.set(RECOVERED, recs(data).map((r) => (r.id === id ? { ...r, leaseUntil: Date.now() - 1 } : r)));
+  const wait = (ms = 10) => new Promise((r) => setTimeout(r, ms));
+  /** Hold compare-and-swaps of the unsent list that `match` picks until released. */
+  const gateUnsent = (m: Made, match: (next: Rec[]) => boolean) => {
+    const cap = m.mini.cap;
+    let entered!: () => void, release!: () => void;
+    const started = new Promise<void>((r) => { entered = r; });
+    const gate = new Promise<void>((r) => { release = r; });
+    let once = false;
+    m.mini.cap = (async (service: string, op: string, arg?: any) => {
+      if (!once && service === "storage.kv" && op === "compareExchange" && arg.key === RECOVERED && match((arg.replacement.value ?? []) as Rec[])) {
+        once = true;
+        entered();
+        await gate;
+      }
+      return cap(service, op, arg);
+    }) as typeof m.mini.cap;
+    return { started, release };
+  };
+  const chip = (label: string) => ({ kind: "terminal" as const, label, text: `${label} output` });
+  /** Poll until `f` gives something truthy (or fail after a while). */
+  const waitFor = async <T,>(f: () => T | Promise<T>): Promise<NonNullable<T>> => {
+    for (let i = 0; i < 200; i++) {
+      const v = await f();
+      if (v) return v as NonNullable<T>;
+      await wait(5);
+    }
+    throw new Error("timed out waiting");
+  };
+  /** Hold the next model request until released (a run going on). */
+  const holdModel = (m: Made) => {
+    const stream = m.mini.capStream;
+    let entered!: () => void, release!: () => void;
+    const started = new Promise<void>((r) => { entered = r; });
+    const gate = new Promise<void>((r) => { release = r; });
+    let first = true;
+    m.mini.capStream = async function* (...a: Parameters<typeof stream>) {
+      if (first) { first = false; entered(); await gate; }
+      yield* stream(...a);
+    } as typeof stream;
+    return { started, release };
+  };
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it("a new chat's message is durably saved before its session gets it: a crash at the hand-off leaves it, as possibly sent, never auto-restored", async () => {
+    const m = await make();
+    const { c, data } = m;
+    let atHandOff: Rec[] | undefined;
+    const send = AgentSession.prototype.send;
+    vi.spyOn(AgentSession.prototype, "send").mockImplementation(function (this: AgentSession, ...a: Parameters<AgentSession["send"]>) {
+      atHandOff ??= structuredClone(recs(data));
+      return send.apply(this, a);
+    });
+    expect(await c.send("Plan the launch")).toBe(true);
+    expect(atHandOff?.map((r) => [r.kind, r.text, r.owner === me(c)])).toEqual([["sending", "Plan the launch", true]]);
+    await c.session.idle();
+    c.dispose();
+    // The view had crashed at the hand-off: what it left, once its lease lapses, is offered as possibly sent.
+    const next = await make();
+    next.data.set(RECOVERED, atHandOff!.map((r) => ({ ...r, leaseUntil: Date.now() - 1 })));
+    await (next.c as unknown as { unsent: { load(): Promise<void> } }).unsent.load();
+    expect(next.c.state.recovered.map((r) => [r.kind, r.text])).toEqual([["sending", "Plan the launch"]]);
+    next.c.newChat();
+    await wait(20);
+    expect(await next.c.draftOf(undefined)).toBe("");
+    expect(next.c.state.recovered).toHaveLength(1);
+    next.c.dispose();
+  });
+
+  it("a new chat's message whose record cannot be saved first is not sent", async () => {
+    const m = await make();
+    const cap = m.mini.cap;
+    m.mini.cap = (async (service: string, op: string, arg?: any) => {
+      if (service === "storage.kv" && op === "compareExchange" && arg.key === RECOVERED) throw new Error("storage offline");
+      return cap(service, op, arg);
+    }) as typeof m.mini.cap;
+    expect(await m.c.send("Plan the launch")).toBeUndefined();
+    expect(m.requests).toHaveLength(0);
+    expect(m.c.state.error).toContain("was not sent");
+    expect(await m.c.store.listConversations()).toEqual([]);
+    m.c.dispose();
+  });
+
+  it("a send from a record this view lost to a take-over, already reconciled away before the reservation, is refused: a missing token is a tombstone", async () => {
+    const d = new Map<string, unknown>();
+    const kv = {
+      get: async <T,>(k: string) => structuredClone(d.get(k)) as T | undefined,
+      set: async (k: string, v: unknown) => void d.set(k, structuredClone(v)),
+      compareExchange: async (k: string, expected: unknown, next: unknown) => {
+        if (JSON.stringify(d.get(k)) !== JSON.stringify(expected)) return false;
+        if (next === undefined) d.delete(k); else d.set(k, structuredClone(next));
+        return true;
+      },
+    };
+    const host = (owned: Map<string, UnsentContent>) => ({ owned: () => owned, changed() {}, failed() {}, lost: vi.fn() });
+    const t = 1_000_000;
+    const hostA = host(new Map([["r1", { kind: "draft", text: "Hi", attachments: [] }]]));
+    const a = new UnsentStore(kv, hostA, () => t);
+    await a.flush();
+    // The send begins (its fence taken), and then waits (a skill being read, a slow journal write)...
+    const fence = a.fence("r1");
+    // ...while another view, whose clock says the lease lapsed, takes the record over, and this view's next write finds
+    // it fenced off and forgets its token.
+    const b = new UnsentStore(kv, host(new Map()), () => t + LEASE_MS + 1);
+    await b.load();
+    expect("rec" in (await b.claim("r1"))).toBe(true);
+    await a.flush();
+    expect(hostA.lost).toHaveBeenCalled();
+    expect(await a.reserve(fence, { text: "Hi", attachments: [], attempt: { id: "att" } })).toEqual({ ok: false, why: "lost" });
+    expect((d.get(UNSENT_KEY) as { id: string }[]).map((r) => r.id)).toEqual(["r1"]);
+    // Sent or discarded there, the record is gone from storage: its absence is not "nothing to fence" either.
+    expect(await b.discard("r1")).toBe("done");
+    expect(await a.reserve(a.fence("r1"), { text: "Hi", attachments: [], attempt: { id: "att" } })).toEqual({ ok: false, why: "lost" });
+    expect(d.get(UNSENT_KEY)).toEqual([]);
+    await a.close(); await b.close();
+  });
+
+  it("a view suspended after its reservation, whose attempt another view took over meanwhile, never sends it: its admission fails", async () => {
+    const m = await make();
+    const { c, mini, data } = m;
+    // The admission (the attempt marked as on its way) is held, as a page suspended between reserving and sending.
+    const g = gateUnsent(m, (next) => next.some((r) => r.kind === "sending" && !!r.dispatch));
+    expect(await c.send("Plan the launch")).toBe(true);
+    await g.started;
+    const attempt = recs(data).find((r) => r.kind === "sending")!;
+    expect(attempt).toMatchObject({ text: "Plan the launch", owner: me(c) });
+    // Its lease lapsed (however long it slept, whatever the clocks say) and another view took the attempt over.
+    lapse(data, attempt.id);
+    const other = new Controller(mini as never, c.init);
+    await other.load({ openLast: false });
+    await other.restoreRecovered(attempt.id);
+    expect(recs(data).find((r) => r.id === attempt.id)?.owner).toBe(me(other));
+    g.release();
+    await c.session.idle();
+    await wait(20);
+    expect(m.requests).toHaveLength(0);
+    expect(c.state.error).toContain("not sent");
+    expect(recs(data).find((r) => r.id === attempt.id)?.owner).toBe(me(other));
+    c.dispose(); other.dispose();
+  });
+
+  it("a send whose attempt nobody took goes out however long the view was suspended: no clock decides it", async () => {
+    const m = await make();
+    const g = gateUnsent(m, (next) => next.some((r) => r.kind === "sending" && !!r.dispatch));
+    expect(await m.c.send("Plan the launch")).toBe(true);
+    await g.started;
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 3_600_000);
+    g.release();
+    await m.c.session.idle();
+    expect(m.requests).toHaveLength(1);
+    m.c.dispose();
+  });
+
+  it("two sends of the same draft from one view, begun together, send it once", async () => {
+    const m = await make();
+    const { c, data } = m;
+    c.saveDraft(undefined, "Ship it");
+    await flush(c);
+    expect(recs(data).map((r) => [r.text, r.owner === me(c)])).toEqual([["Ship it", true]]);
+    const [a, b] = await Promise.all([c.send("Ship it", { fromDraft: true }), c.send("Ship it", { fromDraft: true })]);
+    expect([a, b].filter((x) => x === true)).toHaveLength(1);
+    await c.session.idle();
+    await wait(20);
+    expect(m.requests).toHaveLength(1);
+    c.dispose();
+  });
+
+  it("a steering message stays saved until its run saved it with the chat: a crash before then leaves it for that chat", async () => {
+    const m = await make();
+    const { c, data } = m;
+    expect(await c.send("hello")).toBe(true);
+    await c.session.idle();
+    const id = c.state.conv!.id;
+    const model = holdModel(m);
+    expect(await c.send("Write the report")).toBe(true);
+    await model.started;
+    expect(await c.send("Also cite sources", { how: "steer" })).toBe(true);
+    await waitFor(() => recs(data).some((r) => r.text === "Also cite sources" && !!r.dispatch));
+    // (Every write the steer caused has landed: it is still saved while its run has not saved it.)
+    await flush(c);
+    await wait(20);
+    await flush(c);
+    const atCrash = structuredClone(recs(data));
+    expect(atCrash.find((r) => r.text === "Also cite sources")).toMatchObject({ kind: "sending", fromConv: id, owner: me(c) });
+    model.release();
+    await c.session.idle();
+    await flush(c);
+    expect(m.requests.some((r) => lastUser(r).includes("Also cite sources") || JSON.stringify(r.messages).includes("Also cite sources"))).toBe(true);
+    expect(recs(data).filter((r) => r.kind === "sending")).toEqual([]);
+    c.dispose();
+    // Had the view crashed before its run saved the steer: once its lease lapses it is offered, as possibly sent, for its chat.
+    const next = await make();
+    next.data.set(RECOVERED, atCrash.filter((r) => r.kind === "sending").map((r) => ({ ...r, leaseUntil: Date.now() - 1 })));
+    await next.c.refreshUnsent();
+    expect(next.c.state.recovered.map((r) => [r.kind, r.text, r.fromConv])).toEqual([["sending", "Also cite sources", id]]);
+    next.c.dispose();
+  });
+
+  /** Hold the new chat's first save (the compare-and-swap of its `conv:` record) until released, then fail it or let it through. */
+  const holdFirstSave = (m: Made) => {
+    const cap = m.mini.cap;
+    let entered!: () => void, release!: (fail: boolean) => void;
+    const started = new Promise<void>((r) => { entered = r; });
+    const gate = new Promise<boolean>((r) => { release = r; });
+    let first = true;
+    m.mini.cap = (async (service: string, op: string, arg?: any) => {
+      if (first && service === "storage.kv" && op === "compareExchange" && String(arg?.key).startsWith("conv:") && arg.replacement?.present) {
+        first = false;
+        entered();
+        if (await gate) throw new Error("disk full");
+      }
+      return cap(service, op, arg);
+    }) as typeof cap;
+    return { started, release };
+  };
+
+  /** Hold the admission of the next steering message until released: its run may end before it is answered. */
+  const holdSteerAdmission = () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const send = AgentSession.prototype.send;
+    vi.spyOn(AgentSession.prototype, "send").mockImplementation(function (this: AgentSession, ...a: Parameters<AgentSession["send"]>) {
+      const admit = a[4];
+      if (a[2] === "steer" && admit) a[4] = async () => { await gate; return admit(); };
+      return send.apply(this, a);
+    });
+    return { release };
+  };
+
+  it("a steer still being admitted when a new chat's first save fails is kept, with its chips, as possibly sent: never dropped", async () => {
+    const m = await make();
+    const { c, data } = m;
+    const save = holdFirstSave(m);
+    expect(await c.send("Plan the launch")).toBe(true);
+    await save.started;
+    const admission = holdSteerAdmission();
+    expect(await c.send("Also cite sources", { how: "steer", attachments: [chip("t1")] })).toBe(true);
+    await flush(c);
+    // Had the view crashed here: its attempt is saved, with its chips, and offered once its lease lapses.
+    const atCrash = structuredClone(recs(data));
+    expect(atCrash.find((r) => r.text === "Also cite sources")).toMatchObject({ kind: "sending", attachments: [chip("t1")], owner: me(c) });
+    // The run fails before its chat was ever saved, while the steer's admission is still unanswered.
+    save.release(true);
+    await waitFor(() => !c.state.session.running);
+    await flush(c);
+    admission.release();
+    await waitFor(async () => { await flush(c); return recs(data).some((r) => r.text === "Also cite sources" && !r.owner); });
+    await wait(20);
+    await flush(c);
+    const kept = recs(data).find((r) => r.text === "Also cite sources")!;
+    // Unowned (so any view offers it), possibly sent, with its chips.
+    expect(kept).toMatchObject({ kind: "sending", attachments: [chip("t1")] });
+    expect(kept.owner).toBeUndefined();
+    // The failed first message is back in the composer (the new chat on screen), the steer kept apart from it.
+    expect(await c.draftOf(undefined)).toBe("Plan the launch");
+    expect(await c.store.listConversations()).toEqual([]);
+    expect(c.state.error).toContain("kept under Unsent messages");
+    // It never reached a model, and nothing sends it on its own later.
+    await wait(30);
+    expect(m.requests).toHaveLength(0);
+    c.dispose();
+    const next = await make();
+    next.data.set(RECOVERED, recs(data));
+    await next.c.refreshUnsent();
+    expect(next.c.state.recovered.find((r) => r.text === "Also cite sources")).toMatchObject({ kind: "sending", attachments: [chip("t1")] });
+    next.c.dispose();
+    const crashed = await make();
+    crashed.data.set(RECOVERED, atCrash.map((r) => ({ ...r, leaseUntil: Date.now() - 1 })));
+    await crashed.c.refreshUnsent();
+    expect(crashed.c.state.recovered.find((r) => r.text === "Also cite sources")).toMatchObject({ kind: "sending", attachments: [chip("t1")] });
+    crashed.c.dispose();
+  });
+
+  it("a steer admitted while a new chat's first save is held, which the run never took, is kept with its chips when that save fails", async () => {
+    const m = await make();
+    const { c, data } = m;
+    const save = holdFirstSave(m);
+    expect(await c.send("Plan the launch")).toBe(true);
+    await save.started;
+    expect(await c.send("Also cite sources", { how: "steer", attachments: [chip("t1")] })).toBe(true);
+    await waitFor(() => recs(data).some((r) => r.text === "Also cite sources" && !!r.dispatch));
+    save.release(true);
+    await waitFor(() => !c.state.session.running);
+    await waitFor(async () => { await flush(c); return recs(data).some((r) => r.text === "Also cite sources" && !r.owner); });
+    const kept = recs(data).find((r) => r.text === "Also cite sources")!;
+    // Never taken by the run (it failed before it took any): known not sent, so restored without a resolution.
+    expect(kept).toMatchObject({ kind: "failed", attachments: [chip("t1")] });
+    expect(kept.dispatch).toBeUndefined();
+    expect(m.requests.some((r) => JSON.stringify(r.messages).includes("Also cite sources"))).toBe(false);
+    c.dispose();
+  });
+
+  it("a steer sent into a new chat stopped before its first save is kept with its chips, never sent on its own", async () => {
+    const m = await make();
+    const { c, data } = m;
+    const save = holdFirstSave(m);
+    expect(await c.send("Plan the launch")).toBe(true);
+    await save.started;
+    const admission = holdSteerAdmission();
+    expect(await c.send("Also cite sources", { how: "steer", attachments: [chip("t1")] })).toBe(true);
+    c.stop();
+    save.release(true);
+    await waitFor(() => !c.state.session.running);
+    await flush(c);
+    admission.release();
+    await waitFor(async () => { await flush(c); return recs(data).some((r) => r.text === "Also cite sources" && !r.owner); });
+    expect(recs(data).find((r) => r.text === "Also cite sources")).toMatchObject({ kind: "sending", attachments: [chip("t1")] });
+    await wait(30);
+    expect(m.requests).toHaveLength(0);
+    c.dispose();
+  });
+
+  it("messages queued in a new chat behind its first are saved for that chat once it exists", async () => {
+    const m = await make();
+    const { c, data } = m;
+    const model = holdModel(m);
+    // The new chat's first save is held: its run has not saved the chat yet when the second message is queued.
+    const cap = m.mini.cap;
+    let entered!: () => void, release!: () => void;
+    const saving = new Promise<void>((r) => { entered = r; });
+    const gate = new Promise<void>((r) => { release = r; });
+    let once = false;
+    m.mini.cap = (async (service: string, op: string, arg?: any) => {
+      if (!once && service === "storage.kv" && op === "compareExchange" && String(arg?.key).startsWith("conv:")) { once = true; entered(); await gate; }
+      return cap(service, op, arg);
+    }) as typeof cap;
+    expect(await c.send("First")).toBe(true);
+    await saving;
+    expect(c.session.snapshot.running).toBe(true);
+    expect(await c.send("Second", { how: "queue" })).toBe(true);
+    await flush(c);
+    const before = recs(data).find((r) => r.text === "Second")!;
+    expect(before.fromConv).toBeUndefined();
+    release();
+    await model.started;
+    const chat = await waitFor(async () => (await c.store.listConversations())[0]?.id);
+    await flush(c);
+    await waitFor(() => recs(data).find((r) => r.text === "Second")?.fromConv);
+    expect(recs(data).find((r) => r.text === "Second")).toMatchObject({ kind: "sending", fromConv: chat, owner: me(c) });
+    model.release();
+    await c.session.idle();
+    await flush(c);
+    expect(m.requests).toHaveLength(2);
+    expect(recs(data).filter((r) => r.kind === "sending")).toEqual([]);
+    c.dispose();
+  });
+
+  it("a bot message not sent here is not said to be cleared while another dispatch holds the bot's claim, and stays in the journal", async () => {
+    const m = await make();
+    const { c, mini, data, requests } = m;
+    await c.createBot("Scout");
+    const id = c.state.conv!.id;
+    c.applyLaunch(parseLaunch({ attachments: [chip("ctx")] }));
+    await flush(c);
+    const held = recs(data).find((r) => r.convId === id)!;
+    const cap = mini.cap;
+    let entered!: () => void, release!: () => void;
+    const started = new Promise<void>((r) => { entered = r; });
+    const gate = new Promise<void>((r) => { release = r; });
+    mini.cap = (async (service: string, op: string, arg?: any) => {
+      if (service === "storage.kv" && op === "compareExchange" && arg.key === `send-outbox:${id}` && Array.isArray(arg.replacement.value) && arg.replacement.value.length) { entered(); await gate; }
+      return cap(service, op, arg);
+    }) as typeof mini.cap;
+    const sending = c.send("Go");
+    await started;
+    // Another view takes the draft over, and another dispatch (a worker's run of this bot) claims the bot meanwhile.
+    lapse(data, held.id);
+    const other = new Controller(mini as never, c.init);
+    await other.load({ conversationId: id });
+    data.set(`conv-lock:${id}`, { id: "run_elsewhere", at: Date.now() });
+    release();
+    expect(await sending).toBeUndefined();
+    await wait(20);
+    expect(requests).toHaveLength(0);
+    // Not cleared behind that run's back (it checks the journal under its claim): the entry stays, and the person is told.
+    expect(((await mini.kv.get(`send-outbox:${id}`)) as { text: string }[]).map((q) => q.text)).toEqual(["Go"]);
+    expect(c.state.error).toContain("may still be delivered");
+    expect(data.get(`conv-lock:${id}`)).toMatchObject({ id: "run_elsewhere" });
+    c.dispose(); other.dispose();
+  });
+
+  it("a bot message whose journal write is paused while another view takes its draft over is not sent, and leaves the journal", async () => {
+    const m = await make();
+    const { c, mini, data, requests } = m;
+    await c.createBot("Scout");
+    const id = c.state.conv!.id;
+    c.applyLaunch(parseLaunch({ attachments: [chip("ctx")] }));
+    await flush(c);
+    const held = recs(data).find((r) => r.convId === id)!;
+    expect(held.owner).toBe(me(c));
+    const cap = mini.cap;
+    let entered!: () => void, release!: () => void;
+    const started = new Promise<void>((r) => { entered = r; });
+    const gate = new Promise<void>((r) => { release = r; });
+    mini.cap = (async (service: string, op: string, arg?: any) => {
+      if (service === "storage.kv" && op === "compareExchange" && arg.key === `send-outbox:${id}` && Array.isArray(arg.replacement.value) && arg.replacement.value.length) { entered(); await gate; }
+      return cap(service, op, arg);
+    }) as typeof mini.cap;
+    const sending = c.send("Go");
+    await started;
+    // While the journal write hangs, this view's lease lapses and a second view opens the chat and takes the draft over.
+    lapse(data, held.id);
+    const other = new Controller(mini as never, c.init);
+    await other.load({ conversationId: id });
+    expect(other.state.attachments).toEqual([chip("ctx")]);
+    expect(recs(data).find((r) => r.id === held.id)?.owner).toBe(me(other));
+    release();
+    expect(await sending).toBeUndefined();
+    await wait(20);
+    expect(requests).toHaveLength(0);
+    expect(await mini.kv.get(`send-outbox:${id}`)).toEqual([]);
+    expect(c.state.error).toContain("was not sent");
+    expect(recs(data).find((r) => r.id === held.id)?.owner).toBe(me(other));
+    c.dispose(); other.dispose();
+  });
+
+  it("a send from a draft this view held through atomic writes fails closed once storage stops supporting them", async () => {
+    const m = await make();
+    const { c, data } = m;
+    c.saveDraft(undefined, "Ship it");
+    await flush(c);
+    expect(recs(data).map((r) => [r.text, r.owner === me(c)])).toEqual([["Ship it", true]]);
+    const cap = m.mini.cap;
+    m.mini.cap = (async (service: string, op: string, arg?: any) => {
+      if (service === "storage.kv" && op === "compareExchange" && arg.key === RECOVERED) return {};
+      return cap(service, op, arg);
+    }) as typeof m.mini.cap;
+    expect(await c.send("Ship it", { fromDraft: true })).toBeUndefined();
+    expect(m.requests).toHaveLength(0);
+    expect(c.state.error).toContain("was not sent");
+    expect(await c.draftOf(undefined)).toBe("Ship it");
+    c.dispose();
+  });
+
+  it("words kept for a chat that has a different draft of its own are kept as a message of their own for that chat", async () => {
+    const m = await make();
+    expect(await m.c.send("hello")).toBe(true);
+    await m.c.session.idle();
+    const id = m.c.state.conv!.id;
+    await m.c.store.setDraft(id, "Current words");
+    m.c.dispose();
+    m.data.set(RECOVERED, [{ id: "kept_1", kind: "draft", text: "Recovered words", attachments: [chip("a")], at: 1, convId: id }]);
+    const b = new Controller(m.mini as never, m.c.init);
+    await b.load({ conversationId: id });
+    expect(b.state.attachments).toEqual([chip("a")]);
+    expect(await b.draftOf(id)).toBe("Current words");
+    await flush(b);
+    const stored = recs(m.data);
+    expect(stored.find((r) => r.id === "kept_1")).toMatchObject({ convId: id, text: "", attachments: [chip("a")], owner: me(b) });
+    const words = stored.find((r) => r.id !== "kept_1")!;
+    expect(words).toMatchObject({ text: "Recovered words", attachments: [], fromConv: id });
+    expect(words.convId).toBeUndefined();
+    expect(b.state.recovered.map((r) => [r.text, r.fromConv])).toEqual([["Recovered words", id]]);
+    // A new chat never takes it on its own.
+    b.newChat();
+    await wait(20);
+    expect(await b.draftOf(undefined)).toBe("");
+    b.dispose();
+  });
+
+  it("chips kept for a chat that turned up while it already had chips stay that chat's: never handed to a new chat, restored into the chat", async () => {
+    const m = await make();
+    expect(await m.c.send("hello")).toBe(true);
+    await m.c.session.idle();
+    const id = m.c.state.conv!.id;
+    m.c.dispose();
+    m.data.set(RECOVERED, [{ id: "kept_1", kind: "draft", text: "", attachments: [chip("a")], at: 1, convId: id }]);
+    const b = new Controller(m.mini as never, m.c.init);
+    await b.load({ openLast: false });
+    // While the claim is out, chips for that chat turn up in this view.
+    const g = gateUnsent(m, (next) => next.some((r) => r.id === "kept_1" && !!r.owner));
+    const opening = b.open(id);
+    await g.started;
+    (b as unknown as { chipsOf: Map<string | undefined, unknown[]> }).chipsOf.set(id, [chip("b")]);
+    g.release();
+    expect(await opening).toBe(true);
+    expect(b.state.attachments).toEqual([chip("b")]);
+    await flush(b);
+    const kept = recs(m.data).find((r) => r.id === "kept_1")!;
+    expect(kept).toMatchObject({ fromConv: id, attachments: [chip("a")] });
+    expect(kept.convId).toBeUndefined();
+    expect(kept.owner).toBeUndefined();
+    expect(b.state.recovered.map((r) => [r.id, r.fromConv])).toEqual([["kept_1", id]]);
+    // A new chat does not take another chat's context on its own.
+    b.newChat();
+    await wait(20);
+    expect(b.state.attachments).toEqual([]);
+    expect(b.state.recovered.map((r) => r.id)).toEqual(["kept_1"]);
+    // Restored by hand, it goes back into its chat, once that chat's composer is empty.
+    await b.restoreRecovered("kept_1");
+    expect(b.state.conv?.id).toBe(id);
+    expect(b.state.error).toContain("Empty this chat's composer");
+    b.set({ attachments: [] });
+    await b.restoreRecovered("kept_1");
+    expect(b.state.conv?.id).toBe(id);
+    expect(b.state.attachments).toEqual([chip("a")]);
+    await flush(b);
+    expect(recs(m.data).find((r) => r.id === "kept_1")).toMatchObject({ convId: id, owner: me(b) });
+    b.dispose();
+  });
+
+  it("an attempt admitted into a run is not taken over on a lapsed lease while its stale view runs it, and goes once", async () => {
+    const m = await make();
+    const { c, mini, data } = m;
+    expect(await c.send("hello")).toBe(true);
+    await c.session.idle();
+    const model = holdModel(m);
+    expect(await c.send("Write the report")).toBe(true);
+    await model.started;
+    // A steering message stays admitted (dispatched) until its run saved it with the chat.
+    expect(await c.send("Also cite sources", { how: "steer" })).toBe(true);
+    const attempt = await waitFor(() => recs(data).find((r) => r.text === "Also cite sources" && !!r.dispatch));
+    // (Every write the steer caused has landed.)
+    await flush(c);
+    await wait(20);
+    await flush(c);
+    // The view running it is suspended past its lease, whatever the clocks say.
+    lapse(data, attempt.id);
+    const other = new Controller(mini as never, c.init);
+    await other.load({ openLast: false });
+    expect(other.state.recovered.map((r) => [r.id, !!r.dispatch])).toEqual([[attempt.id, true]]);
+    lapse(data, attempt.id);
+    await other.restoreRecovered(attempt.id);
+    expect(other.state.error).toContain("may have sent it");
+    await other.discardRecovered(attempt.id);
+    expect(recs(data).find((r) => r.id === attempt.id)).toMatchObject({ owner: me(c), dispatch: attempt.dispatch });
+    // Even resolved by the person, it is refused while it still names the view that admitted it (that view never let it
+    // go and is in fact running it): neither choice is taken without the explicit warning being acknowledged.
+    other.set({ error: undefined });
+    await other.restoreRecovered(attempt.id, { resolve: true });
+    expect(other.state.error).toContain("stopped responding without letting it go");
+    other.set({ error: undefined });
+    await other.discardRecovered(attempt.id, { resolve: true });
+    expect(other.state.error).toContain("stopped responding without letting it go");
+    expect(recs(data).find((r) => r.id === attempt.id)).toMatchObject({ owner: me(c), dispatch: attempt.dispatch });
+    expect(await other.draftOf(undefined)).toBe("");
+    expect(await other.draftOf(undefined)).toBe("");
+    // The stale view wakes and runs it: it goes once, and its record goes once its run saved it.
+    model.release();
+    await c.session.idle();
+    await flush(c);
+    expect(m.requests.filter((r) => lastUser(r).includes("Also cite sources"))).toHaveLength(1);
+    expect(recs(data).find((r) => r.id === attempt.id)).toBeUndefined();
+    c.dispose(); other.dispose();
+  });
+
+  it("an admitted attempt left by a view that died is restored or discarded only when the person resolves it", async () => {
+    const m = await make();
+    m.c.dispose();
+    m.data.set(RECOVERED, [{ id: "kept_x", kind: "sending", text: "Ship it", attachments: [], at: 1, gen: 2, dispatch: 5 }]);
+    const b = new Controller(m.mini as never, m.c.init);
+    await b.load({ openLast: false });
+    await b.restoreRecovered("kept_x");
+    expect(b.state.error).toContain("“Not sent: restore”");
+    expect(await b.draftOf(undefined)).toBe("");
+    expect(recs(m.data).map((r) => r.id)).toEqual(["kept_x"]);
+    b.set({ error: undefined });
+    await b.restoreRecovered("kept_x", { resolve: true });
+    expect(await b.draftOf(undefined)).toBe("Ship it");
+    await flush(b);
+    const rec = recs(m.data).find((r) => r.id === "kept_x")!;
+    expect(rec).toMatchObject({ owner: me(b) });
+    expect(rec.dispatch).toBeUndefined();
+    b.dispose();
+    // "It was sent" discards one.
+    m.data.set(RECOVERED, [{ id: "kept_y", kind: "sending", text: "Ship it", attachments: [], at: 1, gen: 2, dispatch: 5 }]);
+    const d = new Controller(m.mini as never, m.c.init);
+    await d.load({ openLast: false });
+    await d.discardRecovered("kept_y");
+    expect(recs(m.data).map((r) => r.id)).toEqual(["kept_y"]);
+    await d.discardRecovered("kept_y", { resolve: true });
+    expect(recs(m.data)).toEqual([]);
+    d.dispose();
+  });
+
+  it("an admitted attempt its view never let go of is resolved only under the explicit warning; one let go of needs no more than the resolution", async () => {
+    const m = await make();
+    m.c.dispose();
+    const held = { id: "kept_z", kind: "sending", text: "Ship it", attachments: [chip("t1")], at: 1, gen: 2, dispatch: 5, owner: "view_gone", leaseUntil: Date.now() - 1 };
+    m.data.set(RECOVERED, [held]);
+    const b = new Controller(m.mini as never, m.c.init);
+    await b.load({ openLast: false });
+    expect(b.state.recovered.map((r) => [r.id, r.owner, !!r.dispatch])).toEqual([["kept_z", "view_gone", true]]);
+    await b.restoreRecovered("kept_z", { resolve: true });
+    expect(b.state.error).toContain("“Restore anyway”");
+    await b.discardRecovered("kept_z", { resolve: true });
+    expect(recs(m.data)).toEqual([held]);
+    expect(await b.draftOf(undefined)).toBe("");
+    b.set({ error: undefined });
+    await b.restoreRecovered("kept_z", { resolve: true, unresponsive: true });
+    expect(await b.draftOf(undefined)).toBe("Ship it");
+    expect(b.state.attachments).toEqual([chip("t1")]);
+    await flush(b);
+    const rec = recs(m.data).find((r) => r.id === "kept_z")!;
+    expect(rec).toMatchObject({ owner: me(b) });
+    expect(rec.dispatch).toBeUndefined();
+    b.dispose();
+    // "It was sent" under the warning discards it.
+    m.data.set(RECOVERED, [{ ...held, id: "kept_w" }]);
+    const d = new Controller(m.mini as never, m.c.init);
+    await d.load({ openLast: false });
+    await d.discardRecovered("kept_w", { resolve: true, unresponsive: true });
+    expect(recs(m.data)).toEqual([]);
+    d.dispose();
+  });
+
+  it("a message stopped while it waits for a run slot keeps its saved copy", async () => {
+    const m = await make();
+    const { c, data } = m;
+    (m.mini.settings as Record<string, unknown>).maxConcurrentRuns = 1;
+    const model = holdModel(m);
+    expect(await c.send("First chat")).toBe(true);
+    await model.started;
+    c.newChat();
+    expect(await c.send("Second chat")).toBe(true);
+    await waitFor(() => c.session.snapshot.waiting);
+    c.stop();
+    await c.session.idle();
+    await flush(c);
+    await wait(20);
+    await flush(c);
+    expect(c.session.snapshot.queue.map((q) => q.text)).toEqual(["Second chat"]);
+    expect(recs(data).find((r) => r.text === "Second chat")).toMatchObject({ kind: "sending", owner: me(c) });
+    model.release();
+    await wait(20);
+    expect(m.requests).toHaveLength(1);
+    c.dispose();
+  });
+
+  it("an open chat's typed words alone, sent twice at once, go once", async () => {
+    const m = await make();
+    const { c } = m;
+    expect(await c.send("hello")).toBe(true);
+    await c.session.idle();
+    const id = c.state.conv!.id;
+    c.saveDraft(id, "Again please");
+    const [a, b] = await Promise.all([c.send("Again please", { fromDraft: true }), c.send("Again please", { fromDraft: true })]);
+    expect([a, b].filter((x) => x === true)).toHaveLength(1);
+    await c.session.idle();
+    await wait(20);
+    expect(m.requests).toHaveLength(2);
+    // A later, newly typed message is its own draft and goes.
+    c.saveDraft(id, "And more");
+    expect(await c.send("And more", { fromDraft: true })).toBe(true);
+    await c.session.idle();
+    expect(m.requests).toHaveLength(3);
+    c.dispose();
+  });
+
+  it("a new chat's typed words, sent twice at once before their first save, go once", async () => {
+    const m = await make();
+    const { c, data } = m;
+    c.saveDraft(undefined, "Ship it");
+    expect(recs(data)).toEqual([]);
+    const [a, b] = await Promise.all([c.send("Ship it", { fromDraft: true }), c.send("Ship it", { fromDraft: true })]);
+    expect([a, b].filter((x) => x === true)).toHaveLength(1);
+    await c.session.idle();
+    await wait(20);
+    expect(m.requests).toHaveLength(1);
+    c.dispose();
+  });
+
+  it("a message kept for a chat is not put into another chat opened while that chat's draft is read", async () => {
+    const m = await make();
+    expect(await m.c.send("in chat one")).toBe(true);
+    await m.c.session.idle();
+    const one = m.c.state.conv!.id;
+    m.c.newChat();
+    expect(await m.c.send("in chat two")).toBe(true);
+    await m.c.session.idle();
+    const two = m.c.state.conv!.id;
+    m.c.dispose();
+    m.data.set(RECOVERED, [{ id: "kept_1", kind: "draft", text: "Kept words", attachments: [chip("a")], at: 1, fromConv: one }]);
+    const b = new Controller(m.mini as never, m.c.init);
+    await b.load({ openLast: false });
+    // Chat one's stored draft is read slowly once the message was claimed for it; chat two is opened meanwhile.
+    const get = m.mini.kv.get;
+    let entered!: () => void, release!: () => void;
+    const reading = new Promise<void>((r) => { entered = r; });
+    const gate = new Promise<void>((r) => { release = r; });
+    let once = false;
+    m.mini.kv.get = async (k: string) => {
+      if (!once && k === `draft:${one}` && recs(m.data).some((r) => r.id === "kept_1" && !!r.owner)) { once = true; entered(); await gate; }
+      return get(k);
+    };
+    const restoring = b.restoreRecovered("kept_1");
+    await reading;
+    expect(await b.open(two)).toBe(true);
+    release();
+    await restoring;
+    expect(b.state.conv?.id).toBe(two);
+    expect(b.state.attachments).toEqual([]);
+    expect(await b.draftOf(two)).toBe("");
+    expect(b.state.error).toContain("Another chat was opened");
+    await flush(b);
+    const kept = recs(m.data).find((r) => r.id === "kept_1")!;
+    expect(kept).toMatchObject({ fromConv: one, text: "Kept words" });
+    expect(kept.owner).toBeUndefined();
+    b.dispose();
+  });
+
+  // ---- P1: execution claims outlive a closed view while its runs go on; a partial first save; the 1 MiB shared value
+
+  it("closing a view while its run goes on keeps the steer that run took as the view's own until the run is done: never offered unowned meanwhile", async () => {
+    const m = await make();
+    const { c, mini, data } = m;
+    expect(await c.send("hello")).toBe(true);
+    await c.session.idle();
+    const model = holdModel(m);
+    expect(await c.send("Write the report")).toBe(true);
+    await model.started;
+    expect(await c.send("Also cite sources", { how: "steer" })).toBe(true);
+    const attempt = await waitFor(() => recs(data).find((r) => r.text === "Also cite sources" && !!r.dispatch));
+    await flush(c);
+    await wait(20);
+    await flush(c);
+    const session = c.session;
+    await c.dispose();
+    // The view is gone, its run is not: the steer stays the view's (same admission mark), not released for others.
+    expect(recs(data).find((r) => r.id === attempt.id)).toMatchObject({ owner: me(c), dispatch: attempt.dispatch });
+    const other = new Controller(mini as never, c.init);
+    await other.load({ openLast: false });
+    expect(other.state.recovered.map((r) => r.id)).not.toContain(attempt.id);
+    // Even past its lease, the person's word alone does not take it: it still names the view running it.
+    lapse(data, attempt.id);
+    await other.refreshUnsent();
+    await other.restoreRecovered(attempt.id, { resolve: true });
+    expect(other.state.error).toContain("stopped responding without letting it go");
+    expect(await other.draftOf(undefined)).toBe("");
+    // The run ends well: the steer went once, and only then is everything let go (nothing left of it to offer).
+    model.release();
+    await session.idle();
+    await c.settled();
+    expect(m.requests.filter((r) => lastUser(r).includes("Also cite sources"))).toHaveLength(1);
+    expect(recs(data).find((r) => r.id === attempt.id)).toBeUndefined();
+    other.dispose();
+  });
+
+  it("a steer still being admitted when its view closes stays that view's: its admission lands, it goes once, and then it is let go", async () => {
+    const m = await make();
+    const { c, data } = m;
+    expect(await c.send("hello")).toBe(true);
+    await c.session.idle();
+    const model = holdModel(m);
+    expect(await c.send("Write the report")).toBe(true);
+    await model.started;
+    const admission = holdSteerAdmission();
+    expect(await c.send("Also cite sources", { how: "steer" })).toBe(true);
+    const attempt = await waitFor(() => recs(data).find((r) => r.text === "Also cite sources"));
+    expect(attempt.dispatch).toBeUndefined();
+    await flush(c);
+    const session = c.session;
+    await c.dispose();
+    expect(recs(data).find((r) => r.id === attempt.id)).toMatchObject({ owner: me(c) });
+    // Its admission, answered after the view closed, still holds: it was never let go of.
+    admission.release();
+    await waitFor(() => recs(data).find((r) => r.id === attempt.id && !!r.dispatch && r.owner === me(c)));
+    model.release();
+    await session.idle();
+    await c.settled();
+    expect(m.requests.filter((r) => lastUser(r).includes("Also cite sources"))).toHaveLength(1);
+    expect(recs(data).find((r) => r.id === attempt.id)).toBeUndefined();
+  });
+
+  it("a view closed while its run goes on releases what is still queued behind it at once: never admitted, it does not go", async () => {
+    const m = await make();
+    const { c, data } = m;
+    expect(await c.send("hello")).toBe(true);
+    await c.session.idle();
+    const model = holdModel(m);
+    expect(await c.send("Write the report")).toBe(true);
+    await model.started;
+    expect(await c.send("Then summarise it", { how: "queue" })).toBe(true);
+    const queued = await waitFor(() => recs(data).find((r) => r.text === "Then summarise it"));
+    await flush(c);
+    const session = c.session;
+    await c.dispose();
+    expect(recs(data).find((r) => r.id === queued.id)?.owner).toBeUndefined();
+    model.release();
+    await session.idle();
+    await c.settled();
+    expect(m.requests.some((r) => lastUser(r).includes("Then summarise it"))).toBe(false);
+    expect(recs(data).find((r) => r.id === queued.id)).toMatchObject({ kind: "sending", text: "Then summarise it" });
+  });
+
+  /**
+   * Fail the first run save (`run:` key) once: the chat was saved with the message just before it. Run records are
+   * written by compare-and-swap (so a deletion's run tombstone can fence them), so the failure is injected there.
+   */
+  const failFirstRunSave = (m: Made) => {
+    const cap = m.mini.cap;
+    let failed = false;
+    m.mini.cap = (async (service: string, op: string, arg?: any) => {
+      if (!failed && service === "storage.kv" && op === "compareExchange" && String(arg?.key).startsWith("run:") && arg.replacement?.present) {
+        failed = true;
+        throw new Error("disk full");
+      }
+      return cap(service, op, arg);
+    }) as typeof cap;
+  };
+
+  it("a new chat saved with its first message whose run could not be saved keeps that chat, and the message as possibly sent: never as unsent", async () => {
+    const m = await make();
+    const { c, data } = m;
+    failFirstRunSave(m);
+    expect(await c.send("Plan the launch")).toBe(true);
+    const session = c.session;
+    await session.idle();
+    await flush(c);
+    // The chat it was saved in is the one shown (its identity was known from that save).
+    const id = await waitFor(() => c.state.conv?.id);
+    expect(data.get(`conv:${id}`)).toBeTruthy();
+    const kept = recs(data).filter((r) => r.text === "Plan the launch");
+    expect(kept).toHaveLength(1);
+    expect(kept[0]).toMatchObject({ kind: "sending", fromConv: id });
+    expect(kept[0]!.dispatch).toBeTruthy();
+    expect(kept[0]!.owner).toBeUndefined();
+    expect(recs(data).some((r) => r.kind === "failed")).toBe(false);
+    expect(c.state.session.error).toContain("saved in the chat");
+    expect(c.state.error ?? "").not.toContain("was not created");
+    expect(c.state.failedSend).toBeUndefined();
+    expect(await c.draftOf(undefined)).toBe("");
+    // Offered for that chat as possibly sent: restoring it takes the person's word that it was not.
+    expect(c.state.recovered.map((r) => [r.kind, r.text, r.fromConv])).toEqual([["sending", "Plan the launch", id]]);
+    await c.restoreRecovered(kept[0]!.id);
+    expect(c.state.error).toContain("may have sent it");
+    // Nothing is left to replay: the chat takes the next message.
+    c.set({ error: undefined });
+    expect(await c.send("Next step")).toBe(true);
+    await c.session.idle();
+    expect(m.requests.some((r) => lastUser(r).includes("Next step"))).toBe(true);
+    c.dispose();
+  });
+
+  it("an open chat's message saved with the chat whose run could not be saved is kept as possibly sent, not as a failed send to retry", async () => {
+    const m = await make();
+    const { c, data } = m;
+    expect(await c.send("hello")).toBe(true);
+    await c.session.idle();
+    const id = c.state.conv!.id;
+    failFirstRunSave(m);
+    expect(await c.send("Second message")).toBe(true);
+    await c.session.idle();
+    await flush(c);
+    expect(c.state.failedSend).toBeUndefined();
+    expect(data.get(`failed-send:${id}`)).toBeUndefined();
+    const kept = recs(data).find((r) => r.text === "Second message")!;
+    expect(kept).toMatchObject({ kind: "sending", fromConv: id });
+    expect(kept.dispatch).toBeTruthy();
+    expect(c.state.session.error).toContain("saved in the chat");
+    c.dispose();
+  });
+
+  it("a message whose images are too large for the shared 1 MiB value still goes whole; its saved copy keeps the chips without the data and says so on restore", async () => {
+    const m = await make();
+    const { c, data } = m;
+    const LIMIT = 1_048_576;
+    const cap = m.mini.cap;
+    m.mini.cap = (async (service: string, op: string, arg?: any) => {
+      if (service === "storage.kv" && op === "compareExchange" && arg.replacement?.present && JSON.stringify(arg.replacement.value).length > LIMIT) {
+        throw Object.assign(new Error("value too large"), { code: "too_large" });
+      }
+      return cap(service, op, arg);
+    }) as typeof cap;
+    const big = "A".repeat(1_100_000);
+    const image = { kind: "image" as const, label: "Big", text: "", mediaType: "image/png", data: big };
+    // (The chat's first save is held, so its run has not reported and the attempt is still its only saved copy.)
+    const save = holdFirstSave(m);
+    c.set({ attachments: [image] });
+    expect(await c.send("Describe this")).toBe(true);
+    await save.started;
+    await flush(c);
+    const rec = recs(data).find((r) => r.text === "Describe this") as Rec & { lostImages?: number };
+    expect(rec).toMatchObject({ kind: "sending", lostImages: 1, attachments: [{ kind: "image", label: "Big" }] });
+    expect((rec.attachments[0] as { data?: string }).data).toBeUndefined();
+    expect(JSON.stringify(data.get(RECOVERED)).length).toBeLessThan(LIMIT);
+    expect(c.state.error).toContain("too large to keep in its saved copy");
+    // Bounded: the copy written while it waits stays that small (every later write of it keeps it slim).
+    await flush(c);
+    expect(JSON.stringify(data.get(RECOVERED)).length).toBeLessThan(LIMIT);
+    const atCrash = structuredClone(recs(data).find((r) => r.id === rec.id)!);
+    save.release(false);
+    await c.session.idle();
+    // The model got the image whole, from memory.
+    expect(m.requests.some((r) => JSON.stringify(r.messages).includes(big))).toBe(true);
+    c.dispose();
+    // Had the view crashed with it, a restore puts back its words, leaves out the image it lost, and says so.
+    const { owner: _o, leaseUntil: _l, ...released } = atCrash;
+    data.set(RECOVERED, [released]);
+    const b = new Controller(m.mini as never, c.init);
+    await b.load({ openLast: false });
+    await b.restoreRecovered(rec.id, { resolve: true });
+    // (Saved before its chat existed, it goes back into a new chat.)
+    expect(b.state.conv).toBeUndefined();
+    expect(await b.draftOf(undefined)).toBe("Describe this");
+    expect(b.state.attachments).toEqual([]);
+    expect(b.state.imageLoss).toBe(1);
+    b.dispose();
   });
 });

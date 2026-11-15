@@ -4,7 +4,7 @@
 import type { InitInfo, Mini } from "@mini/sdk";
 import { estimateTokens, shouldCompact } from "../core/compact";
 import { RunSlots } from "../core/control";
-import { AgentSession, compactChat, errMessage, type FollowUp, type Queued, type SessionState } from "../core/loop";
+import { AgentSession, compactChat, errMessage, type Admit, type FollowUp, type Queued, type SessionState } from "../core/loop";
 import { hasLaunch, mergeAttachments, parseLaunch, stricterMode, type Launch } from "../core/launch";
 import { splitFiles } from "../core/files";
 import { MemoryEngine, type ChatForget, type MemoryContext, type MemoryType, type SaveResult, type ScopeKind } from "../core/memory";
@@ -20,7 +20,8 @@ import { BotActions } from "./controllerBots";
 import { IMAGE_ERRORS, MAX_IMAGES, blobOf, imageAttachment, imageFromOutput, imageLabel, readImage, uniqueLabel } from "./images";
 import { LIVE_POLL_MS, WAKE_DEBOUNCE_MS, needsLivePoll, nextPollDelay, viewVisible, type LiveInputs } from "./livesync";
 import { rewindTo } from "./rewind";
-import { usageLast7Days, type AttachSource, type ContextMeter, type DeleteChoices, type DeleteOutcome, type DeletePreview, type MemorySheetState, type ProjectChoice, type QueuedTask, type UiState } from "./uiState";
+import { UNSENT_EVENT, UnsentStore, bothSignals, broadcastSignal, hostSignal, isEmpty, usable, type Fence, type LostRecord, type Resolve, type UnsentContent } from "./unsent";
+import { usageLast7Days, type AttachSource, type ContextMeter, type DeleteChoices, type DeleteOutcome, type DeletePreview, type MemorySheetState, type ProjectChoice, type QueuedTask, type RecoveredDraft, type UiState, type BotCancelState } from "./uiState";
 
 export * from "./uiState";
 export { recipeIdFor } from "./controllerBots";
@@ -31,18 +32,53 @@ const LAST_CONV = "ui:lastConversation";
 const QUEUED_FRESH_MS = 20_000;
 /** While the Tasks view is open, a burst of run events refreshes it once, this long after the last one. */
 const TASKS_REFRESH_MS = 300;
+/** Said when a kept message was admitted into a run that may have taken it: only the person can say what happened. */
+const UNRESPONSIVE_SEND = "The view that handed that message to a run stopped responding without letting it go: it may still be running it, and would go on when it wakes. Restoring it may send it twice; saying it was sent may lose it if that run fails. Check the chat, then confirm with “Restore anyway” or “It was sent” under its warning.";
+const UNCERTAIN_SEND = "That message was handed to a run that may have sent it (or may still be sending it, in a view that is not responding). Check the chat, then choose “It was sent” or “Not sent: restore”.";
 /** A bot's unsent-message journal keeps its images only while it stays this small (one storage value holds 1 MiB). */
 const OUTBOX_MAX_CHARS = 700_000;
+/** The new chat's typed words are saved this long after the last keystroke (structural changes are saved at once). */
+const SLOT_SAVE_MS = 400;
+/** A new chat that became a chat is read again after these delays if its saved copy cannot be read. */
+const BIND_RETRY_MS = [300, 1_000, 3_000];
 const idleSession = (): SessionState => ({ running: false, queue: [] });
+/** A session whose messages may still go out on their own: a turn going (or waiting for a slot), or a steer admitted. */
+const busySession = (st: SessionState) => st.running || !!st.steered?.length;
+/** How long a cancel of a queued bot message waits before asking for the bot's claim again (`cancelBotQueued`). */
+const BOT_CANCEL_RETRY_MS = 25;
+/** The bot's unsent message to show: one a run already admitted (its outcome unknown) before any never handed to a run. */
+const pendingOf = (outbox: unknown): Queued | undefined => {
+  if (!Array.isArray(outbox)) return undefined;
+  // One being moved into Unsent messages (`transfer`) is no longer the journal's to show: its move settles it.
+  const live = (outbox as Queued[]).filter((q) => !!q && !q.transfer);
+  return live.find((q) => q.admitted) ?? live[0];
+};
+/** The stable operation id of the move of journaled bot message `journalId` into Unsent messages, and its record's id:
+ *  every retry and every recovery of that move finds the same record, so it is never restored twice. */
+const transferOf = (journalId: string) => `xfer_${journalId}`;
+const withoutTransfer = ({ transfer: _t, ...q }: Queued): Queued => q;
+/** Said when restoring a bot message a run already admitted without the person saying it was not sent. */
+/** A chat whose deletion stopped part way: it stays listed (its record names what is left to clean up) until it is finished. */
+const INTERRUPTED_DELETE = "Deleting this chat did not finish. Delete it again to finish removing it.";
+const ADMITTED_SEND = "A run had already started on this message, so it may have been sent and its actions may have run. Check the chat and what the bot changed, then say whether it was sent before restoring it.";
 
 /** The settings a bot run never changes (it holds the bot's claim): saved from this view, they win over a run's older copy. */
 const BOT_SETTINGS = ["botRole", "botInstructions", "botMode", "botModel", "botTriageModel", "botScheduleHint", "botAllowedActions"] as const;
 type BotSettings = Partial<Pick<Conversation, (typeof BOT_SETTINGS)[number]>>;
+/** A new chat's unsent draft taken out of the new-chat slot: its text, the version it was at, and its chips. `recId` is
+ *  its saved copy (`RecoveredDraft`, owned by this view) while it waits for its chat, so a reload or a failed first run
+ *  does not lose it; the same record follows it into its chat (`bind`) or back into the new-chat slot. */
+type HeldDraft = { text: string; rev: number | undefined; chips: ContextAttachment[]; recId?: string };
+type SendOptions = { literal?: boolean; how?: FollowUp; attachments?: ContextAttachment[]; fromDraft?: boolean };
 const sameSettings = (c: Conversation, edits: BotSettings) => (Object.keys(edits) as (keyof BotSettings)[]).every((k) => JSON.stringify(c[k] ?? null) === JSON.stringify(edits[k] ?? null));
 
+/** The name of the app's own host event (`app.event`) by which a pane tells the others a run started, ended or was steered. */
+const LIVE_EVENT = "agent.live";
+
 /**
- * Agent panes of one window share an origin: a run started, stopped or steered in one wakes the others at once. Only
- * inside an app frame (tests and standalone pages run several controllers in one process, which must not wake each other).
+ * Agent panes that share an origin wake each other at once over a BroadcastChannel. App frames are sandboxed with opaque
+ * origins, where it reaches no other frame: there the host's `app.event` (`announce`) is what wakes them. Only inside an
+ * app frame (tests and standalone pages run several controllers in one process, which must not wake each other).
  */
 function openLiveChannel(onMessage: () => void): BroadcastChannel | undefined {
   try {
@@ -64,6 +100,19 @@ export class Controller {
   private draftSession: AgentSession | undefined;
   /** Sessions of new chats that started but whose chat does not exist yet, in the order they started. */
   private pending: AgentSession[] = [];
+  /** A conversation event that may be a waiting new chat's first save: events do not say which session made them, so it
+   *  waits here until a session itself reports that id (`onSession`, `claimFor`). */
+  private unclaimed = new Map<string, Conversation>();
+  /** Opens waiting for one of those chats to be claimed (`whenClaimed`), woken whenever the waiting new chats change. */
+  private claimWaiters: (() => void)[] = [];
+  /** Waiting for sessions to go quiet (`quiesce`), woken on every session state change. */
+  private sessionWaiters: (() => void)[] = [];
+  /** Bumped on every switch of the open chat: an `open` that finishes after a newer switch does not show its chat. */
+  private navSeq = 0;
+  /** Bumped on every publication of `failedSend`: a journal read that finishes after a newer one never shows (`showJournal`). */
+  private failedSendGen = 0;
+  /** The attachment chips of chats that are not open (`undefined` is the new chat): they belong to that chat's draft. */
+  private chipsOf = new Map<string | undefined, ContextAttachment[]>();
   private lastQueued = "";
   private platform: AgentPlatform;
   private budgetResolve: ((a: "continue" | "stop") => void) | undefined;
@@ -89,6 +138,58 @@ export class Controller {
   private draftTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private pendingDrafts = new Map<string, string>();
   private newChatDraft = "";
+  /** Which version of each draft (`undefined` is the open new chat's) was saved last, from one counter: a typed send
+   *  clears the draft it went out from only if it is still that version, so text edited meanwhile stays. */
+  private draftRevs = new Map<string | undefined, number>();
+  private draftRevSeq = 0;
+  /** The unsent draft and chips of a new chat that started and was then left for another new chat before its chat
+   *  existed: they wait for that session's chat (`bind`) instead of turning up in the next new chat. */
+  private heldDrafts = new Map<AgentSession, HeldDraft>();
+  /** New chats' sessions with a first message on its way (a skill being read): started, though not in `pending` yet. */
+  private starting = new Map<AgentSession, number>();
+  /**
+   * Unsent messages that must outlive this view, in storage every view shares (`unsent.ts`). This view owns, by record
+   * id: the new-chat slot's words and chips (`slotRec`), each chat's unsent chips (`chatRecs`), each held draft
+   * (`HeldDraft.recId`) and each failed first message still waiting for its session to end (`failedFirst`). What they
+   * hold is read from here whenever storage is written (`ownedUnsent`), so a record always matches its composer.
+   */
+  private readonly unsent: UnsentStore;
+  private slotRec: string | undefined;
+  private chatRecs = new Map<string, string>();
+  /** Words of a new chat that became chat `id`, until that chat's own draft is stored: its record keeps them meanwhile. */
+  private bindText = new Map<string, { text: string; rev: number }>();
+  /** One chat's draft writes run one after another (`persistDraft`), and the latest version each chat has stored. */
+  private draftChains = new Map<string, Promise<void>>();
+  private storedRevs = new Map<string, number>();
+  /** First messages of new chats whose run failed before their chat was saved, by session, until it ends (`settleUnbound`). */
+  private failedFirst = new Map<AgentSession, RecoveredDraft[]>();
+  /** Attempts this view let go of itself while their admission may still have been unanswered (`settleUnbound`): an
+   *  admission that then fails says the message was kept, not that another view took it. */
+  private letGo = new Set<string>();
+  /** Journaled bot messages a run of this view admitted (they may be delivering), and those the person cancelled
+   *  (never admitted from here on). Both by journal id (`botAdmitter`, `cancelBotQueued`). */
+  private botAdmitted = new Set<string>();
+  private botCancelled = new Set<string>();
+  /**
+   * Messages sent into a session whose chat does not hold them yet (a new chat's first message, and those queued behind
+   * it), in the order they were sent, each with a record of its own (`kind: "sending"`) written in the same atomic write
+   * that empties the composer they left: never a moment with no saved copy. A record goes once its message is in the
+   * saved chat (its run started, `settlePending`), moves to `failedFirst` if it failed first, or is let go with what was
+   * left of an unbound session (`settleUnbound`). A view that crashes meanwhile leaves it to be offered after its lease.
+   */
+  private pendingSends = new Map<AgentSession, { qid: string; rec: RecoveredDraft }[]>();
+  /** A bound chat whose saved copy could not be read yet: retried, and the composer stays that chat's meanwhile. */
+  private bindRetry: ReturnType<typeof setTimeout> | undefined;
+  /** The open new chat's session was just given its chat, which is still being read to be shown: the composer on screen
+   *  is that chat's now, so its edits, chips and sends go to that chat (`openId`, `draftKey`), not to an empty slot. */
+  private binding: { id: string } | undefined;
+  private draftResetSeq = 0;
+  /**
+   * Images an unsent draft lost, by its record id: storage could not keep their data, so their chips were taken out when
+   * it was restored. The count stays with the record (saved with it, `lostImages`) and is shown with its composer
+   * (`imageLoss`) until the person dismisses it or sends the draft: a reload does not make it disappear.
+   */
+  private imageLoss = new Map<string, number>();
   // ---- the Tasks view refreshes on events while it is open (no interval): how many are open, one load at a time
   private tasksWatchers = 0;
   private tasksTimer: ReturnType<typeof setTimeout> | undefined;
@@ -109,13 +210,20 @@ export class Controller {
       mini, store: this.store, kv: platform.store,
       get state() { return ctl.state; },
       set: (patch) => this.set(patch),
-      open: (id) => this.open(id),
+      open: async (id) => { await this.open(id); },
       announce: () => this.announce(),
       patchConv: (id, patch) => this.patchConv(id, patch),
     });
     const cfg = readSettings(init.settings);
     this.memory = new MemoryEngine({ kv: platform.store, person: platform.personStore, config: cfg.memoryConfig });
     this.slots = new RunSlots(() => readSettings(this.mini.settings).maxRuns);
+    this.unsent = new UnsentStore(platform.store, {
+      owned: () => this.ownedUnsent(),
+      changed: () => this.set({ recovered: this.unsent.offered() }),
+      failed: (message) => { if (!this.state.error?.includes(message)) this.note(message); },
+      lost: (records) => this.lostUnsent(records),
+      gone: (convIds) => this.goneUnsent(convIds),
+    }, () => Date.now(), bothSignals(hostSignal({ on: (t, cb) => mini.on(t, cb), request: (m, p, b) => mini.request(m, p, b) }), broadcastSignal()));
     this.state = {
       ready: false,
       convs: [],
@@ -133,6 +241,8 @@ export class Controller {
       model: cfg.model,
       research: cfg.research,
       attachments: [],
+      recovered: [],
+      newChatKey: 0,
       thinking: cfg.thinking,
       effort: effortFor(cfg.thinking),
       skills: [],
@@ -190,33 +300,59 @@ export class Controller {
       this.slots,
       () => readSettings(this.mini.settings).followUp,
       async (q, id) => {
-        if (!id) throw new Error("No conversation for recovery");
-        const outbox = await this.platform.store.get<Queued[]>(K.outbox(id));
-        if (q.id.startsWith("out_")) {
-          if (this.state.conv?.id === id) this.set({ failedSend: outbox?.[0] });
-          return;
-        }
+        // A new chat whose run failed before its chat was saved: there is no chat to keep it in, so it is kept aside.
+        if (!id) { await this.keepFailedFirst(sess, q); return; }
+        // A bot's journaled message is the journal's to settle: what is shown is read from it, never assumed.
+        if (q.id.startsWith("out_")) { await this.showJournal(id); return; }
         if (this.state.conv?.id === id) this.set({ failedSend: q });
         await this.platform.store.set(K.failedSend(id), q);
       },
-      async (q, id) => {
+      async (q, id, runId) => {
         if (!id || !q.id.startsWith("out_")) return;
-        const remaining = await this.store.updateOutbox<Queued>(id, (items) => items.filter((item) => item.id !== q.id));
-        if (this.state.conv?.id === id && this.state.failedSend?.id === q.id) this.set({ failedSend: remaining[0] });
+        // Delivered, it never throws back into its run's outcome: a failure here leaves it marked admitted (fail closed).
+        try {
+          // Its run took it out of the journal under the bot's claim (`runTurn`), best effort. Only if that failed is it
+          // taken out here: under the same claim, and only as admitted by the run that delivered it, never one a restore
+          // kept meanwhile (gone by then) nor another run's. No claim is taken when there is nothing of this run's left.
+          const mine = (item: Queued) => item?.id === q.id && item.admitted === runId && !item.transfer;
+          const left = await this.platform.store.get<unknown>(K.outbox(id));
+          if (Array.isArray(left) && (left as Queued[]).some(mine)) {
+            await this.store.withBotLock(id, () => this.store.updateOutbox<Queued>(id, (items) => items.filter((item) => !mine(item))), true).catch(() => undefined);
+          }
+          if (!this.state.failedSend || this.state.failedSend.id.startsWith("out_")) await this.showJournal(id);
+        } catch { /* shown again on the next open */ }
       },
     );
     return sess;
   }
 
+  /**
+   * Show bot `id`'s journal as it is now, as its unsent message. The read is fenced: shown only if that chat is still
+   * on screen, it was not switched away from and back meanwhile (`navSeq`), and nothing newer was shown since the read
+   * began (`failedSendGen`: a restore, discard, cancel or open in this view, each from a later read or under the claim).
+   */
+  private async showJournal(id: string): Promise<void> {
+    const gen = this.failedSendGen;
+    const nav = this.navSeq;
+    const outbox = await this.platform.store.get<unknown>(K.outbox(id));
+    if (this.disposed || gen !== this.failedSendGen || nav !== this.navSeq || this.state.conv?.id !== id) return;
+    this.set({ failedSend: pendingOf(outbox) });
+  }
+
   /** The session of the open chat (a new one for a chat that has none yet). */
   get session(): AgentSession {
-    const id = this.state.conv?.id;
+    const id = this.openId();
     if (id) {
       let s = this.sessionMap.get(id);
       if (!s) this.sessionMap.set(id, (s = this.makeSession(id)));
       return s;
     }
     return (this.draftSession ??= this.makeSession(undefined));
+  }
+
+  /** The chat on screen: the open one, or the one the open new chat just became while it is read to be shown (`binding`). */
+  private openId(): string | undefined {
+    return this.state.conv?.id ?? this.binding?.id;
   }
 
   private sessionOf(convId: string): AgentSession | undefined {
@@ -233,7 +369,7 @@ export class Controller {
   }
 
   private currentSessionState(): SessionState {
-    const id = this.state.conv?.id;
+    const id = this.openId();
     const s = id ? this.sessionMap.get(id) : this.draftSession;
     return s ? s.snapshot : idleSession();
   }
@@ -271,11 +407,45 @@ export class Controller {
   }
 
   set(patch: Partial<UiState>) {
+    const chips = "attachments" in patch && patch.attachments !== this.state.attachments;
+    if ("failedSend" in patch) this.failedSendGen++;
     this.state = { ...this.state, ...patch };
+    const loss = this.imageLoss.size ? this.imageLoss.get(this.shownRec() ?? "") : undefined;
+    if (loss !== this.state.imageLoss) this.state = { ...this.state, imageLoss: loss };
     for (const l of this.listeners) l();
+    // The chips on screen belong to an unsent draft: its saved copy follows them.
+    if (chips && !this.disposed) void this.unsent.schedule(0);
   }
 
-  dispose() {
+  /**
+   * Closing the view releases what it held unsent, for the next view to restore; resolves once that is written. Closing
+   * does not stop its runs: a message a run is answering, or a steer handed to it or still being admitted into it, may
+   * still go out, so its record stays this view's (an execution claim, `UnsentStore.close`) until those runs are done,
+   * and only then is what is left of it let go. Messages still queued behind them are released now: never admitted,
+   * their turn finds them taken and they do not go. A bot's queued (journaled) messages stop too: taken out of its
+   * session's queue here, and any already dequeued but not yet admitted is refused (`botAdmitter`), so nothing of a
+   * closed view starts a bot run or its actions. Their journal keeps them: the next view shows them as the bot's unsent
+   * messages to send or discard. A bot run already going (its message admitted) is not stopped, as for any chat.
+   */
+  dispose(): Promise<void> {
+    if (this.disposed) return Promise.resolve();
+    for (const sess of this.sessionMap.values()) for (const q of sess.snapshot.queue) if (q.id.startsWith("out_")) sess.remove(q.id);
+    // Drafts still waiting for their debounce are written now, not dropped with the view.
+    const drafts = Promise.all([...this.draftTimers.keys()].map((id) => this.persistDraft(id).catch(() => undefined)));
+    const retain: string[] = [];
+    const going: AgentSession[] = [];
+    for (const [sess, list] of this.pendingSends) {
+      const st = sess.snapshot;
+      if (!busySession(st)) continue;
+      const queued = new Set(st.queue.map((q) => q.id));
+      const live = list.filter((p) => !queued.has(p.qid));
+      if (!live.length) continue;
+      going.push(sess);
+      for (const p of live) retain.push(p.rec.id);
+    }
+    const until = going.length ? this.quiesce(going) : undefined;
+    const released = Promise.all([drafts, this.unsent.close({ retain, until })]).then(() => undefined);
+    clearTimeout(this.bindRetry);
     this.disposed = true;
     this.bots.dispose();
     this.stopPoll();
@@ -285,12 +455,37 @@ export class Controller {
     for (const off of this.liveOffs.splice(0)) { try { off(); } catch { /* already gone */ } }
     try { this.channel?.close(); } catch { /* closed */ }
     this.channel = undefined;
+    return released;
+  }
+
+  /** Settles once everything a closed view held unsent was let go, records of runs it outlived included (`dispose`). */
+  settled(): Promise<void> {
+    return this.unsent.settled();
+  }
+
+  /** Settles once none of `sessions` runs a turn or admits a steer (each state change re-checks, `onSession`). */
+  private async quiesce(sessions: AgentSession[]): Promise<void> {
+    while (sessions.some((s) => busySession(s.snapshot))) await new Promise<void>((r) => this.sessionWaiters.push(r));
   }
 
   // ---------------------------------------------------------------- loading
 
   async load(opts: { conversationId?: string; openLast?: boolean } = {}) {
-    const [convs] = await Promise.all([this.store.listConversations().catch(() => []), this.loadModels(), this.loadActions(), this.loadSkills(), this.loadEffort()]);
+    let [convs] = await Promise.all([this.store.listConversations().catch(() => []), this.loadModels(), this.loadActions(), this.loadSkills(), this.loadEffort(), this.unsent.load()]);
+    // Moves out of a bot's journal that a view left unfinished (it crashed, or lost an answer) are finished or undone.
+    void this.settleAllTransfers();
+    // A kept message names the chat it went to: one whose record was saved while the list was not (its save failed after
+    // the record, `ConversationIndexError`) is put back in the list, so "check your chats" finds the message there.
+    const listed = new Set(convs.map((c) => c.id));
+    // A deleted chat whose kept messages outlived its deletion (it stopped before their purge, whether or not it is still
+    // listed as the way back to finish it): they are purged now, and the chat fenced in the shared list.
+    const named = this.unsent.chatsNamed();
+    await Promise.all(named.map(async (id) => { if (await this.store.isDeleted(id).catch(() => false)) await this.unsent.purgeConv(id).catch(() => undefined); }));
+    const missing = named.filter((id) => !listed.has(id));
+    if (missing.length) {
+      const found = await Promise.all(missing.map((id) => this.store.reindexConversation(id).catch(() => false)));
+      if (found.some(Boolean)) convs = await this.store.listConversations().catch(() => convs);
+    }
     this.set({ convs, ready: true });
     let id = opts.conversationId;
     if (!id && opts.openLast) {
@@ -457,21 +652,32 @@ export class Controller {
       else if (cmd.name === "view.params") {
         const id = (args.params as { conversationId?: unknown } | undefined)?.conversationId;
         const launch = parseLaunch(args.params);
-        if (typeof id === "string" && id) void this.open(id).catch(() => undefined).then(() => this.applyLaunch(launch));
-        else this.applyLaunch(launch);
+        if (typeof id === "string" && id) {
+          void this.open(id).catch(() => false).then((shown) => {
+            // The hand-off is for that chat: if it could not be opened, or the person moved on while it loaded, it is
+            // not put into (or sent from) whichever chat is open instead.
+            if (shown && this.state.conv?.id === id) this.applyLaunch(launch);
+            else if (hasLaunch(launch)) this.set({ error: "The chat this hand-off was for could not be opened, so nothing was added or sent." });
+          });
+        } else this.applyLaunch(launch);
       }
     });
   }
 
   // ---------------------------------------------------------------- conversations
 
-  async open(id: string | undefined) {
+  /** Show a chat. True once it is the open chat; false if it does not exist or another switch came first while it loaded. */
+  async open(id: string | undefined): Promise<boolean> {
     if (!id) {
       this.newChat();
-      return;
+      return true;
     }
+    const seq = ++this.navSeq;
     const conv = await this.store.getConversation(id);
-    if (!conv) return;
+    if (!conv) return false;
+    // A new chat's first save, not yet matched to the session running it: showing it now would give it a second,
+    // idle session (two runs on one chat, and the running one no longer shown), so its own session is waited for.
+    await this.whenClaimed(id);
     // Fresh from storage: settings saved here are in it.
     this.botEdits.delete(id);
     // Made elsewhere since the list was read (a bot from Portal, Recipes or another app's `agent.bot.create.v1`).
@@ -484,17 +690,31 @@ export class Controller {
       const run = await this.store.getRun(r);
       if (run) runs[r] = run;
     }));
+    const gen = this.failedSendGen;
     const outbox = await this.platform.store.get<Queued[]>(K.outbox(id));
-    const failedSend = outbox?.[0] ?? await this.platform.store.get<Queued>(K.failedSend(id));
+    if (Array.isArray(outbox) && outbox.some((q) => q?.transfer)) void this.settleTransfers(id);
+    const failedSend = pendingOf(outbox) ?? await this.platform.store.get<Queued>(K.failedSend(id));
+    // Its unsent chips kept from before a reload (or a view that closed) come back with it.
+    await this.adoptChatUnsent(id);
+    if (seq !== this.navSeq) return false;
     const sameBot = this.state.conv?.id === id;
+    // Reopened while on screen: an unsent message shown for it after this read began is newer than this read.
+    const fresh = !sameBot || gen === this.failedSendGen;
+    // The chips on screen go with the chat they belong to (the one the open new chat became, if it is still being shown).
+    const attachments = sameBot ? undefined : this.swapChips(id);
+    this.binding = undefined;
     this.set({
-      conv, runs, failedSend,
-      ...(sameBot ? {} : { botStatus: undefined, botSuggestion: this.state.botSuggestion?.convId === id ? this.state.botSuggestion : undefined }),
+      conv, runs, ...(fresh ? { failedSend } : {}),
+      ...(attachments ? { attachments, botStatus: undefined, botSuggestion: this.state.botSuggestion?.convId === id ? this.state.botSuggestion : undefined } : {}),
       ...(this.state.routines?.convId === id ? {} : { routines: undefined }),
     });
     this.set({ session: this.currentSessionState() });
     this.mini.kv.set(LAST_CONV, id).catch(() => {});
     void this.markSeen(conv);
+    // Its deletion stopped part way (the deleter crashed or failed): its record is kept as the way back to finish it.
+    void this.store.deletionState(id).then((d) => {
+      if (d === "pending" && this.state.conv?.id === id) this.set({ error: INTERRUPTED_DELETE });
+    }, () => undefined);
     if (conv.bot) {
       void this.refreshBotStatus(id);
       if (!sameBot || !this.state.routines) void this.loadRoutines(id);
@@ -505,6 +725,92 @@ export class Controller {
     } catch {
       // outside the shell
     }
+    return true;
+  }
+
+  /**
+   * A chat's unsent chips (and words its draft could not store) kept in storage by a view that is gone: claimed, so no
+   * other view takes them too, and put with the chat (`chipsOf`, its draft). What cannot go with the chat without
+   * overwriting what it has now (its own chips, or a different draft) stays whole and stays that chat's (`fromConv`):
+   * offered under Unsent messages for that chat, never dropped and never handed to a new chat on its own.
+   */
+  private async adoptChatUnsent(id: string) {
+    const kept = this.chatRecs.has(id) ? undefined : this.unsent.forChat(id);
+    if (!kept) return;
+    const got = await this.unsent.claim(kept.id).catch(() => ({ error: "gone" as const }));
+    if (!("rec" in got)) return;
+    const rec = got.rec;
+    const words = rec.text.trim();
+    // The chat's own draft, read while the claimed record is still whole in storage (nothing below has taken it apart).
+    const rev = this.draftRevs.get(id);
+    const cur = words ? await this.draftOf(id).then((d) => d.trim(), () => undefined) : "";
+    if (this.chatRecs.has(id) || this.chipsFor(id).length) {
+      // Chips for it turned up meanwhile: the kept ones stay whole, and stay this chat's.
+      this.unsent.release(kept.id, { kind: rec.kind, text: rec.text, attachments: rec.attachments, fromConv: id, ...(rec.lostImages ? { lostImages: rec.lostImages } : {}) });
+      this.note("Unsent attachments kept for this chat by another view were not mixed into its current ones: they are kept under Unsent messages.");
+      return;
+    }
+    this.chatRecs.set(id, kept.id);
+    // Image chips whose data storage could not keep are not put back (they would send nothing): the loss is said with
+    // the composer until dismissed or sent, and stays saved with the record.
+    const { attachments, lostImages } = usable(rec);
+    if (lostImages) this.imageLoss.set(kept.id, lostImages);
+    if (attachments.length) {
+      if (this.openId() === id) this.set({ attachments });
+      else this.chipsOf.set(id, attachments);
+    } else if (lostImages) this.set({});
+    if (rec.kind === "sending") this.note("Attachments kept for this chat were on their way in a message that may already have been sent: check the chat before sending them again.");
+    if (words) {
+      // Its words go into the chat's draft only if it has none of its own and nothing was typed there meanwhile. Words
+      // that differ from the chat's draft are kept, whole, as a message of their own for this chat, in the same write
+      // that takes them out of this record: never overwritten, never lost.
+      if (cur === "" && this.draftRevs.get(id) === rev) this.storeBoundText(id, rec.text);
+      else if (cur !== words || this.draftRevs.get(id) !== rev) {
+        this.unsent.release(this.newKeptId(), { kind: rec.kind, text: rec.text, attachments: [], fromConv: id });
+        this.note("Words kept for this chat by another view differ from its current draft: they are kept under Unsent messages.");
+      }
+    }
+    void this.unsent.schedule(0);
+  }
+
+  /** A deleted chat's unsent chips and words go with it, here and in storage (after leaving it, which puts its chips aside). */
+  private forgetChatUnsent(id: string) {
+    this.chipsOf.delete(id);
+    this.bindText.delete(id);
+    const rec = this.chatRecs.get(id);
+    this.chatRecs.delete(id);
+    if (rec) this.dropRec(rec);
+    this.unsent.dropConv(id);
+  }
+
+  /**
+   * Chats deleted (here or in another view) whose unsent records storage fenced off (`UnsentStore.purgeConv`): what this
+   * view still held for them goes, without writing anything (storage no longer has them, and never takes them back).
+   */
+  private goneUnsent(convIds: string[]) {
+    for (const id of convIds) {
+      const rec = this.chatRecs.get(id);
+      if (rec) this.imageLoss.delete(rec);
+      this.chatRecs.delete(id);
+      this.bindText.delete(id);
+      this.chipsOf.delete(id);
+      if (this.openId() === id && this.state.attachments.length) this.set({ attachments: [] });
+    }
+  }
+
+  /** A chat's unsent chips, wherever they are now (on screen if it is the open chat). */
+  private chipsFor(id: string | undefined): ContextAttachment[] {
+    return this.openId() === id ? this.state.attachments : this.chipsOf.get(id) ?? [];
+  }
+
+  /** The open chat is about to become `to`: its chips are kept for it, and `to`'s own come back (none if it has none). */
+  private swapChips(to: string | undefined): ContextAttachment[] {
+    const from = this.openId();
+    if (this.state.attachments.length) this.chipsOf.set(from, this.state.attachments);
+    else this.chipsOf.delete(from);
+    const back = this.chipsOf.get(to) ?? [];
+    this.chipsOf.delete(to);
+    return back;
   }
 
   // ---------------------------------------------------------------- bots: Bot Studio, claims and recovery (controllerBots.ts)
@@ -517,15 +823,59 @@ export class Controller {
   botLock(id: string) { return this.bots.botLock(id); }
   recoverBot(id: string, observed: unknown) { return this.bots.recoverBot(id, observed); }
   botDeletion(id: string) { return this.bots.botDeletion(id); }
-  recoverBotDeletion(id: string, observed: unknown) { return this.bots.recoverBotDeletion(id, observed); }
+  /** Cancel an unstarted deletion: its journal is back (empty), so moves it held hidden are settled at once (`settleTransfers`). */
+  async recoverBotDeletion(id: string, observed: unknown) {
+    const ok = await this.bots.recoverBotDeletion(id, observed);
+    if (ok) await this.settleTransfers(id);
+    return ok;
+  }
   refreshBotStatus(...a: Parameters<BotActions["refreshBotStatus"]>) { return this.bots.refreshBotStatus(...a); }
 
   /** A new, empty chat. Runs in other chats keep going. */
   newChat() {
+    this.enterNewChat(true);
+  }
+
+  /** `restore`: a kept unsent message comes back into it if it is empty (not when one is being restored by hand). */
+  private enterNewChat(restore: boolean) {
     // A draft that already started keeps running (it is in `pending` until its chat exists); an unused one is dropped.
+    const left = this.draftSession;
+    // A new chat that started (or whose first message is on its way) keeps what it had unsent, text and chips, for its
+    // own chat, and the next new chat is another one (`newChatKey`: a fresh composer) that starts empty. Its chips are in
+    // UI state while it is shown, else put aside with its draft (`takeNewChatDraft`).
+    const started = !!left && (this.pending.includes(left) || this.starting.has(left));
+    if (started) {
+      const held = this.takeNewChatDraft();
+      if (!this.state.conv) held.chips = this.state.attachments;
+      this.heldDrafts.set(left, held);
+      void this.unsent.schedule(0);
+    }
+    // Left while it was becoming its chat: what is on screen (its edits are already that chat's draft) is that chat's.
+    const fromChat = !!this.openId();
+    const leftBinding = !!this.binding;
+    const attachments = fromChat ? this.swapChips(undefined) : [];
+    this.binding = undefined;
     this.draftSession = undefined;
+    this.navSeq++;
     this.bots.forgetRecheck();
-    this.set({ conv: undefined, attachments: [], failedSend: undefined, session: idleSession(), botStatus: undefined, routines: undefined, ensemble: false });
+    // Coming from another chat, the new chat's own chips come back (none if they were just held); asked again from an
+    // unused new chat, it starts with none as ever.
+    this.set({
+      conv: undefined, attachments, failedSend: undefined, session: idleSession(), botStatus: undefined, routines: undefined, ensemble: false,
+      ...(started || leftBinding ? { newChatKey: this.state.newChatKey + 1 } : {}),
+    });
+    // A message kept aside (a new chat that never started, or one from before a reload) comes back now that a new chat
+    // is empty: the oldest one, taken from storage first so two views never both restore it.
+    // (Read again first: other views may have kept, released or taken messages since this one last looked.)
+    if (restore) {
+      const nav = this.navSeq;
+      void this.unsent.load().then(() => {
+        // Only a message left unsent comes back on its own: never one kept for a particular chat (its context belongs
+        // there), nor one that may already have been sent (that takes the person's own choice, under Unsent messages).
+        const back = this.state.recovered.find((r) => !r.fromConv && r.kind !== "sending");
+        if (back && nav === this.navSeq && !this.state.conv && this.newChatEmpty()) void this.restoreKept(back.id, true);
+      });
+    }
     try {
       this.mini.ui.setTitle("New chat", "Agent");
     } catch {
@@ -550,13 +900,21 @@ export class Controller {
     const chat = await this.store.getConversation(id);
     if (!chat) {
       const deletion = await this.botDeletion(id) as { started?: boolean } | undefined;
+      // A chat whose deletion stopped part way (its record already gone): its cleanup is finished now.
+      if (!deletion && await this.store.isDeleted(id)) {
+        await this.store.deleteConversation(id, { beforeUnlist: () => this.purgeChatUnsent(id) });
+        this.forgetDeleted(id, []);
+        return { forgotten: 0, filesDeleted: 0, filesAsked: 0, filesKept: 0 };
+      }
       if (!deletion?.started) throw new Error("Conversation no longer exists.");
       return this.store.withBotDeletion(id, (check) => this.store.withBotLock(id, async () => {
         if (await this.store.getConversation(id)) throw new Error("Conversation changed; retry deletion.");
         await check();
-        await this.store.finishBotDeletion(id);
-        this.set({ convs: this.state.convs.filter((c) => c.id !== id) });
-        if (this.state.conv?.id === id) this.newChat();
+        await this.dropBotTransfers(id);
+        // Unsent messages go before the deletion completes: a failure or crash in between leaves it pending and listed,
+        // so this retry route stays (completing first would drop the route with unsent messages still kept).
+        await this.store.finishBotDeletion(id, { beforeUnlist: () => this.purgeChatUnsent(id) });
+        this.forgetDeleted(id, []);
         return { forgotten: 0, filesDeleted: 0, filesAsked: 0, filesKept: 0 };
       }, true, true));
     }
@@ -566,6 +924,7 @@ export class Controller {
     return this.store.withBotDeletion(id, (check) => this.store.withBotLock(id, async () => {
       if (!(await this.store.getConversation(id))?.bot) throw new Error("Bot no longer exists.");
       await check();
+      await this.dropBotTransfers(id);
       return this.removeUnlocked(id, choices);
     }, true));
   }
@@ -580,6 +939,9 @@ export class Controller {
     clearTimeout(this.draftTimers.get(id));
     this.draftTimers.delete(id);
     this.pendingDrafts.delete(id);
+    this.draftRevs.delete(id);
+    this.storedRevs.delete(id);
+    this.chipsOf.delete(id);
     const out: DeleteOutcome = { forgotten: 0, filesDeleted: 0, filesAsked: 0, filesKept: 0 };
     const chat = (await this.store.getConversation(id)) ?? undefined;
     const mctx = this.memoryContext(chat);
@@ -603,17 +965,35 @@ export class Controller {
     const gone = chat?.bot ? await forgetting : await forgetting.catch((): ChatForget => ({ forgotten: [], revived: 0, detached: 0 }));
     out.forgotten = gone.forgotten.length;
     const runIds = Object.values(this.state.runs).filter((r) => r.conversationId === id).map((r) => r.id);
-    await this.store.deleteConversation(id);
-    const convs = this.state.convs.filter((c) => c.id !== id);
+    await this.store.deleteConversation(id, { beforeUnlist: () => this.purgeChatUnsent(id) });
+    this.forgetDeleted(id, runIds);
+    if (this.state.memory.open) void this.loadMemory();
+    void this.publishQueued();
+    return out;
+  }
+
+  /**
+   * Every unsent message kept for deleted chat `id`, in every view, goes before the deletion is reported done, and the
+   * chat is fenced in the shared list so none comes back (`UnsentStore.purgeConv`). Throws when storage cannot confirm
+   * it: the deletion is then not reported as done (a retry, or the next load, finishes it).
+   */
+  private async purgeChatUnsent(id: string): Promise<void> {
+    try {
+      await this.unsent.purgeConv(id);
+    } catch (e) {
+      throw new Error(`The chat was deleted, but messages kept unsent for it could not be removed yet (${errMessage(e)}). Delete it again to finish.`);
+    }
+  }
+
+  /** Deleted chat `id` (and its runs `runIds`) leaves this view: the list, its runs and session, the screen, its unsent. */
+  private forgetDeleted(id: string, runIds: string[]) {
     const runs = { ...this.state.runs };
     for (const r of runIds) delete runs[r];
     const sessions = { ...this.state.sessions };
     delete sessions[id];
-    this.set({ convs, runs, sessions });
+    this.set({ convs: this.state.convs.filter((c) => c.id !== id), runs, sessions });
     if (this.state.conv?.id === id) this.newChat();
-    if (this.state.memory.open) void this.loadMemory();
-    void this.publishQueued();
-    return out;
+    this.forgetChatUnsent(id);
   }
 
   // ---------------------------------------------------------------- the chat list (H1c)
@@ -705,25 +1085,469 @@ export class Controller {
 
   // ---- drafts (DC3: deleted with the chat)
 
+  /** The version of a chat's draft saved last (`undefined` is the new chat's): every `saveDraft` makes a new one. */
+  draftRevision(convId: string | undefined): number | undefined {
+    return this.draftRevs.get(this.draftKey(convId));
+  }
+
+  /** Whose draft a composer's text is: a new chat's composer still on screen after it became a chat is that chat's. */
+  private draftKey(convId: string | undefined): string | undefined {
+    return convId ?? this.binding?.id;
+  }
+
   draftOf(convId: string | undefined): Promise<string> {
+    convId = this.draftKey(convId);
     if (!convId) return Promise.resolve(this.newChatDraft);
     return this.pendingDrafts.has(convId) ? Promise.resolve(this.pendingDrafts.get(convId)!) : this.store.getDraft(convId).catch(() => "");
   }
 
   /** Keep the composer's text for a chat so it is there when you come back (saved a moment after you stop typing). */
   saveDraft(convId: string | undefined, text: string) {
+    this.writeDraft(this.draftKey(convId), text);
+  }
+
+  /** `saveDraft` for exactly that chat (`undefined`: the new-chat slot), whatever composer is on screen. */
+  private writeDraft(convId: string | undefined, text: string) {
+    this.draftRevs.set(convId, ++this.draftRevSeq);
     if (!convId) {
       this.newChatDraft = text;
+      // The new chat's words are kept in storage too (`slotRec`), a moment after typing stops.
+      void this.unsent.schedule(SLOT_SAVE_MS);
       return;
     }
     clearTimeout(this.draftTimers.get(convId));
     this.pendingDrafts.set(convId, text);
     this.draftTimers.set(convId, setTimeout(() => {
       this.draftTimers.delete(convId);
-      void this.store.setDraft(convId, text).then(() => {
-        if (this.pendingDrafts.get(convId) === text) this.pendingDrafts.delete(convId);
-      }).catch(() => {});
+      this.persistDraft(convId).catch(() => {});
     }, 600));
+  }
+
+  /**
+   * Store chat `id`'s draft now. Writes of one chat's draft never overlap, and each stores the newest text there is when
+   * it starts (not the text there was when it was asked for), so an older text never lands after a newer one: a bound
+   * chat's words, an edit and the clear after a send reach storage in the order they were made. Resolves to the version
+   * stored.
+   */
+  private persistDraft(id: string): Promise<number | undefined> {
+    clearTimeout(this.draftTimers.get(id));
+    this.draftTimers.delete(id);
+    const run = async () => {
+      if (!this.pendingDrafts.has(id)) return this.storedRevs.get(id);
+      const text = this.pendingDrafts.get(id)!;
+      const rev = this.draftRevs.get(id) ?? 0;
+      await this.store.setDraft(id, text);
+      if ((this.storedRevs.get(id) ?? -1) < rev) this.storedRevs.set(id, rev);
+      // Typed again while it was written: that newer text is still to be stored.
+      if (this.draftRevs.get(id) === rev && this.pendingDrafts.get(id) === text) this.pendingDrafts.delete(id);
+      return rev;
+    };
+    const next = (this.draftChains.get(id) ?? Promise.resolve()).then(run, run);
+    const tail = next.then(() => undefined, () => undefined);
+    this.draftChains.set(id, tail);
+    void tail.then(() => { if (this.draftChains.get(id) === tail) this.draftChains.delete(id); });
+    return next;
+  }
+
+  /** Read the unsent messages every view shares again (the page came back into sight, or got focus). */
+  refreshUnsent(): Promise<void> {
+    return this.disposed ? Promise.resolve() : this.unsent.load();
+  }
+
+  /** Every chat draft still waiting for its debounce is stored now, and the unsent records with them. */
+  async flushDrafts(): Promise<void> {
+    await Promise.all([...new Set([...this.draftTimers.keys(), ...this.pendingDrafts.keys()])].map((id) => this.persistDraft(id).catch(() => undefined)));
+    await this.unsent.flush();
+  }
+
+  // ---- unsent messages kept in storage (`RecoveredDraft`, `unsent.ts`)
+
+  private newKeptId() {
+    return `kept_${globalThis.crypto.randomUUID()}`;
+  }
+
+  /**
+   * Every unsent record this view owns, with what it holds right now. A non-empty new-chat slot, chat chips or held
+   * draft without a record gets one here, so whatever exists unsent always has a saved copy once storage is written.
+   */
+  private ownedUnsent(): Map<string, UnsentContent> {
+    const out = new Map<string, UnsentContent>();
+    const has = (text: string, chips: ContextAttachment[]) => !!text.trim() || chips.length > 0;
+    const lost = (rec: string) => { const n = this.imageLoss.get(rec); return n ? { lostImages: n } : {}; };
+    const slotChips = this.chipsFor(undefined);
+    if (!this.slotRec && has(this.newChatDraft, slotChips)) this.slotRec = this.newKeptId();
+    if (this.slotRec) out.set(this.slotRec, { kind: "draft", text: this.newChatDraft, attachments: slotChips, ...lost(this.slotRec) });
+    const open = this.openId();
+    const chats = new Set<string>([...this.chatRecs.keys(), ...this.bindText.keys(), ...[...this.chipsOf.keys()].filter((k): k is string => !!k), ...(open ? [open] : [])]);
+    for (const id of chats) {
+      const chips = this.chipsFor(id);
+      // Words not yet in the chat's stored draft: the latest of them (an edit made since is newer than the bound words).
+      const text = this.bindText.has(id) ? this.pendingDrafts.get(id) ?? this.bindText.get(id)!.text : "";
+      let rec = this.chatRecs.get(id);
+      if (!rec && has(text, chips)) this.chatRecs.set(id, (rec = this.newKeptId()));
+      if (rec) out.set(rec, { kind: "draft", text, attachments: chips, convId: id, ...lost(rec) });
+    }
+    for (const held of this.heldDrafts.values()) {
+      if (!held.recId && has(held.text, held.chips)) held.recId = this.newKeptId();
+      if (held.recId) out.set(held.recId, { kind: "draft", text: held.text, attachments: held.chips, ...lost(held.recId) });
+    }
+    for (const list of this.failedFirst.values()) for (const r of list) out.set(r.id, { kind: "failed", text: r.text, attachments: r.attachments });
+    for (const list of this.pendingSends.values()) for (const { rec } of list) out.set(rec.id, { kind: "sending", text: rec.text, attachments: rec.attachments, ...(rec.fromConv ? { fromConv: rec.fromConv } : {}) });
+    return out;
+  }
+
+  /**
+   * Records this view held were taken over, sent or discarded by another view after its lease lapsed (the store fenced
+   * them off: none is written over or brought back). One edited here since it was last saved keeps those newer edits as
+   * a record of its own; one not edited here is that other view's now, so it leaves this view (its words and chips).
+   */
+  private lostUnsent(records: LostRecord[]) {
+    let kept = 0;
+    let gone = 0;
+    for (const { id, changed } of records) {
+      const loss = this.imageLoss.get(id);
+      this.imageLoss.delete(id);
+      const renew = () => {
+        const n = this.newKeptId();
+        if (loss) this.imageLoss.set(n, loss);
+        return n;
+      };
+      if (changed) kept++;
+      else gone++;
+      if (this.slotRec === id) {
+        if (changed) this.slotRec = renew();
+        else {
+          this.slotRec = undefined;
+          this.writeDraft(undefined, "");
+          // Shown, its composer is replaced so the words leave the screen too.
+          if (this.openId()) this.chipsOf.delete(undefined);
+          else this.set({ attachments: [], newChatKey: this.state.newChatKey + 1 });
+        }
+        continue;
+      }
+      const chat = [...this.chatRecs].find(([, r]) => r === id)?.[0];
+      if (chat !== undefined) {
+        if (changed) this.chatRecs.set(chat, renew());
+        else {
+          this.chatRecs.delete(chat);
+          this.bindText.delete(chat);
+          if (this.openId() === chat) this.set({ attachments: [] });
+          else this.chipsOf.delete(chat);
+        }
+        continue;
+      }
+      for (const held of this.heldDrafts.values()) {
+        if (held.recId !== id) continue;
+        if (changed) held.recId = renew();
+        else Object.assign(held, { recId: undefined, text: "", chips: [] });
+      }
+      for (const list of this.failedFirst.values()) {
+        const i = list.findIndex((r) => r.id === id);
+        if (i < 0) continue;
+        if (changed) list[i] = { ...list[i]!, id: renew() };
+        else list.splice(i, 1);
+      }
+      for (const list of this.pendingSends.values()) {
+        const i = list.findIndex((p) => p.rec.id === id);
+        if (i < 0) continue;
+        if (changed) list[i] = { ...list[i]!, rec: { ...list[i]!.rec, id: renew() } };
+        else list.splice(i, 1);
+      }
+    }
+    if (gone) this.note("An unsent message held here was taken over, sent or discarded in another view after this view stopped renewing it, so it was removed here.");
+    if (kept) this.note("An unsent message edited here was taken over by another view meanwhile: the newer edits made here are kept as a separate copy.");
+    void this.unsent.schedule(0);
+  }
+
+  /** The record of the draft on screen: the open chat's unsent chips, or the new chat's words and chips. */
+  private shownRec(): string | undefined {
+    const open = this.openId();
+    return open ? this.chatRecs.get(open) : this.slotRec;
+  }
+
+  /** The person read the notice about images an unsent draft lost: it goes, here and from the saved copy. */
+  dismissImageLoss() {
+    const rec = this.shownRec();
+    if (!rec || !this.imageLoss.delete(rec)) return;
+    this.set({});
+    void this.unsent.schedule(0);
+  }
+
+  /** Words a new chat had when it became chat `id`: its record keeps them until the chat's own draft is stored. */
+  private storeBoundText(id: string, text: string) {
+    if (this.pendingDrafts.get(id) !== text) this.writeDraft(id, text);
+    const rev = this.draftRevs.get(id) ?? 0;
+    this.bindText.set(id, { text, rev });
+    // Through the chat's draft writes, in order: what lands is the newest draft (an edit or a send's clear made after the
+    // words were bound wins over them). Once that version, or a newer one, is stored, the record need not keep them.
+    this.persistDraft(id).then(() => {
+      const b = this.bindText.get(id);
+      if (!b || b.rev !== rev || (this.storedRevs.get(id) ?? -1) < rev) return;
+      this.bindText.delete(id);
+      void this.unsent.schedule(0);
+    }, () => {
+      this.note("The chat's draft could not be saved: its words are kept with its unsent copy for now.");
+    });
+  }
+
+  /** Restore a kept message into an empty new chat (switching to one from a chat), its text and chips together. One kept
+   *  for a particular chat (`fromConv`) goes back into that chat's composer instead, never into a new chat. A message
+   *  admitted into a run that may have taken it (`dispatch`) is restored only with `resolve`: the person said it was not
+   *  sent (`UnsentStore.claim`); one whose admitting view never let it go (it may still run it) also needs
+   *  `unresponsive`, the person's choice made under that warning. */
+  async restoreRecovered(id: string, opts: Resolve = {}) {
+    const chat = this.state.recovered.find((r) => r.id === id)?.fromConv;
+    if (chat) return this.restoreToChat(id, chat, opts);
+    if (this.openId()) this.enterNewChat(false);
+    if (!this.newChatEmpty()) {
+      this.set({ error: "Empty the new chat's composer and remove its attachments before restoring a kept message." });
+      return;
+    }
+    await this.restoreKept(id, false, opts);
+  }
+
+  /**
+   * A message kept for chat `convId`: that chat is opened, and the message (claimed, so no other view takes it too) goes
+   * into its composer, words and chips, as the chat's own unsent draft, only if that composer is entirely empty.
+   */
+  private async restoreToChat(id: string, convId: string, opts: Resolve = {}) {
+    if (!(await this.open(convId).catch(() => false)) || this.openId() !== convId) {
+      this.set({ error: "The chat this message was kept for could not be opened, so it stays under Unsent messages." });
+      return;
+    }
+    await this.fillFromKept(id, convId, opts);
+  }
+
+  /**
+   * Kept message `id` (claimed, so no other view takes it too) goes into chat `convId`'s composer, already on screen,
+   * words and chips, only if that composer is entirely empty and that chat is still the one shown when it is claimed.
+   * Otherwise it stays whole under Unsent messages for that chat.
+   */
+  private async fillFromKept(id: string, convId: string, opts: Resolve = {}) {
+    // The chat's stored draft is read first and what is on screen checked after it, with nothing awaited between that
+    // check and what follows it: a switch to another chat made while the draft was read is seen, so the message is never
+    // put into the composer of a chat it was not kept for.
+    const busy = async () => {
+      const draft = await this.draftOf(convId).catch(() => "x");
+      return this.openId() !== convId || this.state.attachments.length > 0 || draft.trim() !== "";
+    };
+    const refuse = () => this.set({ error: this.openId() !== convId
+      ? "Another chat was opened before the kept message could be restored, so it stays under Unsent messages for its own chat."
+      : "Empty this chat's composer and remove its attachments before restoring the message kept for it." });
+    if (await busy()) {
+      refuse();
+      return;
+    }
+    let got: Awaited<ReturnType<UnsentStore["claim"]>>;
+    try {
+      got = await this.unsent.claim(id, opts);
+    } catch (e) {
+      this.set({ error: `Could not restore the kept message: ${errMessage(e)}` });
+      return;
+    }
+    if (!("rec" in got)) {
+      this.claimRefused(got.error);
+      return;
+    }
+    const rec = got.rec;
+    // Something typed, attached or opened while storage answered wins: the message is let go again, whole, for this chat.
+    const rev = this.draftRevs.get(convId);
+    if (await busy() || this.draftRevs.get(convId) !== rev) {
+      this.unsent.release(rec.id, { kind: rec.kind, text: rec.text, attachments: rec.attachments, fromConv: convId, ...(rec.lostImages ? { lostImages: rec.lostImages } : {}) });
+      refuse();
+      return;
+    }
+    // Its record becomes the chat's (an empty composer's old record, if any, has nothing worth keeping).
+    const old = this.chatRecs.get(convId);
+    if (old && old !== rec.id) this.dropRec(old);
+    this.chatRecs.set(convId, rec.id);
+    const { attachments, lostImages } = usable(rec);
+    if (lostImages) this.imageLoss.set(rec.id, lostImages);
+    if (rec.text.trim()) this.storeBoundText(convId, rec.text);
+    this.set({ attachments, ...(rec.text.trim() ? { prefill: { text: rec.text, n: (this.state.prefill?.n ?? 0) + 1 } } : {}) });
+    if (rec.kind === "sending") this.note("This message may already have been sent: check the chat before sending it again.");
+    void this.unsent.schedule(0);
+  }
+
+  /** Why a kept message could not be claimed to restore it, said to the person. */
+  private claimRefused(why: "gone" | "busy" | "unsafe" | "uncertain" | "unresponsive") {
+    if (why === "uncertain") this.set({ error: UNCERTAIN_SEND });
+    else if (why === "unresponsive") this.set({ error: UNRESPONSIVE_SEND });
+    else if (why === "busy") this.set({ error: "That message is open in another view." });
+    else if (why === "unsafe") this.set({ error: "This host cannot hand kept messages between views safely, so it stays where it is." });
+    else this.set({ info: "That message was already restored or discarded in another view." });
+  }
+
+  /** Throw a kept message away, for good: from storage and from this view, never one another live view is holding.
+   *  One admitted into a run that may have taken it (`dispatch`) goes only with `resolve`: the person said it was sent
+   *  (and `unresponsive` too when its admitting view never let it go, as for `restoreRecovered`). */
+  async discardRecovered(id: string, opts: Resolve = {}) {
+    let out: Awaited<ReturnType<UnsentStore["discard"]>>;
+    try {
+      out = await this.unsent.discard(id, opts);
+    } catch (e) {
+      this.set({ error: `Could not discard the kept message, so it is still kept: ${errMessage(e)}` });
+      return;
+    }
+    if (out === "uncertain") this.set({ error: UNCERTAIN_SEND });
+    else if (out === "unresponsive") this.set({ error: UNRESPONSIVE_SEND });
+    else if (out === "busy") this.set({ error: "That message is open in another view, so it was not discarded." });
+    else if (out === "unsafe") this.set({ error: "This host cannot remove kept messages safely across views, so it is still kept." });
+    else if (out === "gone") this.set({ info: "That message was already restored or discarded in another view." });
+  }
+
+  /**
+   * Claim a kept message for the new chat on screen: it stays in storage, now held by this view as the new chat's own
+   * saved copy (`slotRec`), until what it holds is sent or discarded. No other view can claim it meanwhile.
+   */
+  private async restoreKept(id: string, auto: boolean, opts: Resolve = {}) {
+    let got: Awaited<ReturnType<UnsentStore["claim"]>>;
+    try {
+      got = await this.unsent.claim(id, opts);
+    } catch (e) {
+      if (!auto) this.set({ error: `Could not restore the kept message: ${errMessage(e)}` });
+      return;
+    }
+    if (!("rec" in got)) {
+      if (!auto) this.claimRefused(got.error);
+      return;
+    }
+    const rec = got.rec;
+    // Image chips whose data storage could not keep are not restored (they would look attached and send nothing): the
+    // loss is shown with the composer, and saved with the record, until it is dismissed or the draft is sent.
+    const { attachments, lostImages } = usable(rec);
+    // Something typed, attached or opened while storage answered wins: the message is let go again, whole.
+    if (this.state.conv || !this.putInNewChat({ text: rec.text, chips: attachments, recId: rec.id, lostImages })) {
+      this.unsent.release(rec.id, { kind: rec.kind, text: rec.text, attachments: rec.attachments, ...(rec.lostImages ? { lostImages: rec.lostImages } : {}) });
+      if (!auto) this.set({ error: "Empty the new chat's composer and remove its attachments before restoring a kept message." });
+    } else if (rec.kind === "sending") this.note("This message may already have been sent: check your chats before sending it again.");
+  }
+
+  /** A new chat's first message whose run failed before its chat was saved: kept now, settled when its session ends. */
+  private async keepFailedFirst(sess: AgentSession, q: Queued) {
+    // Its saved copy so far (`pendingSends`) becomes the failed one: the same record, so there is never a moment without.
+    const was = this.takePending(sess, q.id);
+    const rec: RecoveredDraft = { id: was?.id ?? this.newKeptId(), kind: "failed", text: q.text, attachments: q.attachments ?? [], at: was?.at ?? Date.now() };
+    this.failedFirst.set(sess, [...(this.failedFirst.get(sess) ?? []), rec]);
+    await this.unsent.flush();
+  }
+
+  /**
+   * A new chat's session ended after its first run failed, before it reported a chat: it never will. Its failed message,
+   * the messages queued behind it and the draft held for it (if New was pressed meanwhile) each stay whole. The failed
+   * message goes back into the composer if this is the new chat on screen and nothing was typed or attached since (its
+   * record becomes the new chat's); everything else is let go, offered under Unsent messages in every view. The session
+   * itself is let go: a failed session refuses new messages, so the next message in this new chat starts a fresh one.
+   */
+  private settleUnbound(sess: AgentSession, st: SessionState) {
+    const failed = this.failedFirst.get(sess);
+    if (!failed) return;
+    this.failedFirst.delete(sess);
+    const queued = st.queue;
+    for (const q of queued) sess.remove(q.id);
+    // Each queued message is let go under the record it was saved with since it was sent (`pendingSends`).
+    for (const q of queued) this.unsent.release(this.takePending(sess, q.id)?.id ?? this.newKeptId(), { kind: "failed", text: q.text, attachments: q.attachments ?? [] });
+    // What is left was sent to steer it: never taken, it came back queued (released just above); taken by the failed run
+    // (`uncertain`) or still being admitted (`steered`), it may have gone into a turn whose chat was never saved, or its
+    // admission may still land. With no chat to hold it, each is let go of whole as possibly sent (`sending`, which keeps
+    // its admission mark, so only the person resolves it), never dropped. The session is let go, so it never goes on its own.
+    // Its admission, if still unanswered, then fails closed (this view no longer holds the record) and says so (`letGo`).
+    const steers = this.pendingSends.get(sess) ?? [];
+    for (const { rec } of steers) {
+      this.letGo.add(rec.id);
+      this.unsent.release(rec.id, { kind: "sending", text: rec.text, attachments: rec.attachments, ...(rec.fromConv ? { fromConv: rec.fromConv } : {}) });
+    }
+    this.pendingSends.delete(sess);
+    const own = sess === this.draftSession;
+    if (own) this.draftSession = undefined;
+    const held = this.heldDrafts.get(sess);
+    this.heldDrafts.delete(sess);
+    let kept = held ? this.releaseHeld(held) : false;
+    const [first, ...later] = failed;
+    const back = own && !!first && this.putInNewChat({ text: first.text, chips: first.attachments, recId: first.id });
+    for (const r of back ? later : failed) this.unsent.release(r.id, { kind: "failed", text: r.text, attachments: r.attachments });
+    kept ||= !back || later.length > 0 || queued.length > 0;
+    const why = st.error ?? "The message could not be sent.";
+    const what = (kept ? "Its new chat was not created; the unsent message was kept under Unsent messages." : "Its new chat was not created, so the message is back in the composer.")
+      + (steers.length ? ` ${steers.length === 1 ? "A message" : `${steers.length} messages`} sent to steer it ${steers.length === 1 ? "was" : "were"} kept under Unsent messages, as possibly sent: check before sending again.` : "");
+    this.set({ ...(own && !this.state.conv ? { session: idleSession() } : {}), error: `${why} ${what}` });
+    void this.unsent.schedule(0);
+  }
+
+  /** A record this view owns is done with (its message sent, discarded or moved into another record). */
+  private dropRec(id: string) {
+    this.imageLoss.delete(id);
+    this.unsent.drop(id);
+  }
+
+  /**
+   * A message sent into `sess`, until it is saved with its chat: its durable attempt (`UnsentStore.reserve`), kept
+   * (`pendingSends`) from the moment it leaves its composer, with the chat it goes to once there is one (`fromConv`).
+   */
+  private keepPending(sess: AgentSession, q: Queued, id: string, chat: string | undefined) {
+    const rec: RecoveredDraft = { id, kind: "sending", text: q.text, attachments: q.attachments ?? [], at: Date.now(), ...(chat ? { fromConv: chat } : {}) };
+    this.pendingSends.set(sess, [...(this.pendingSends.get(sess) ?? []), { qid: q.id, rec }]);
+  }
+
+  /**
+   * Take a journaled bot message this view did not send out of the journal again, so no run ever delivers it. Under the
+   * bot's claim, as every dispatch is (`runTurn` checks the journal under it): a run that already holds the claim may be
+   * delivering it, so it is never said to be cleared then. True once it is out of the journal.
+   */
+  private async unjournal(convId: string, journalId: string): Promise<boolean> {
+    try {
+      await this.store.withBotLock(convId, () => this.store.updateOutbox<Queued>(convId, (items) => items.filter((item) => item.id !== journalId || !!item.transfer)), true);
+      return true;
+    } catch (e) {
+      this.note(`Its saved copy could not be cleared (${errMessage(e)}): a run of this bot may still deliver it. Check the bot's unsent messages.`);
+      return false;
+    }
+  }
+
+  /** Take message `qid`'s pending record out of `sess`'s (its saved copy moves elsewhere, under the same id). */
+  private takePending(sess: AgentSession, qid: string): RecoveredDraft | undefined {
+    const list = this.pendingSends.get(sess);
+    const i = list?.findIndex((p) => p.qid === qid) ?? -1;
+    if (!list || i < 0) return undefined;
+    const [{ rec }] = list.splice(i, 1) as [{ qid: string; rec: RecoveredDraft }];
+    if (!list.length) this.pendingSends.delete(sess);
+    return rec;
+  }
+
+  /**
+   * `sess` has its chat: a pending message is in it once its run started (the run saves the chat with the message before
+   * it reports itself), so its record goes. Still unsaved: those queued, and the one whose turn has come but whose run
+   * has not reported yet (the first sent that is no longer queued). One that failed there went to the chat's own saved
+   * copy of a failed send (`failedSend`) before the session said it stopped.
+   */
+  private settlePending(sess: AgentSession, st: SessionState) {
+    const list = this.pendingSends.get(sess);
+    if (!list) return;
+    const queued = new Set(st.queue.map((q) => q.id));
+    // Steering messages stay saved until their run said it saved them; one whose run failed may or may not be in the
+    // chat, so it is let go of as possibly sent (offered under Unsent messages for that chat), never dropped.
+    const steered = new Set(st.steered ?? []);
+    const uncertain = new Set(st.uncertain ?? []);
+    let turn = st.running && !st.runId;
+    const keep = list.filter((p) => {
+      if (queued.has(p.qid) || steered.has(p.qid)) return true;
+      if (uncertain.has(p.qid)) {
+        this.unsent.release(p.rec.id, { kind: "sending", text: p.rec.text, attachments: p.rec.attachments, ...(p.rec.fromConv ? { fromConv: p.rec.fromConv } : {}) });
+        return false;
+      }
+      if (turn) { turn = false; return true; }
+      this.dropRec(p.rec.id);
+      return false;
+    });
+    if (keep.length === list.length) return;
+    if (keep.length) this.pendingSends.set(sess, keep);
+    else this.pendingSends.delete(sess);
+    void this.unsent.schedule(0);
+  }
+
+  /** Add a note to the error line without hiding the error already there. */
+  private note(text: string) {
+    this.set({ error: this.state.error ? `${this.state.error} ${text}` : text });
   }
 
   // ---- the checklist the model keeps (H19)
@@ -740,8 +1564,11 @@ export class Controller {
    * Send a message. A message that starts with `/name` runs a skill (its instructions go with the message) and
    * `/compact [focus]` summarises older messages. `literal` skips that (text handed in by other views is never a command).
    * `attachments` sends these instead of the composer's (which then stay where they are): Retry, Edit and Continue.
+   * `fromDraft` says the text is the composer's own draft (typed and sent), not a starter or another view's text: once
+   * it goes out, that saved draft is cleared here, even if its composer is gone by then, unless it was edited after
+   * this call.
    */
-  async send(text: string, opts: { literal?: boolean; how?: FollowUp; attachments?: ContextAttachment[] } = {}): Promise<boolean | void> {
+  async send(text: string, opts: SendOptions = {}): Promise<boolean | void> {
     const t = text.trim();
     if (!t) return;
     if (this.state.failedSend) { this.set({ error: "Resolve the unsent message before sending another." }); return; }
@@ -749,6 +1576,47 @@ export class Controller {
       this.set({ error: "Add a model in Settings › Models first." });
       return;
     }
+    // The chat, its session and its chips are the ones open now: reading a skill or saving to a bot's journal can take a
+    // moment, and a switch made meanwhile must not send this message into the chat the person moved to.
+    const sess = this.session;
+    const conv = this.state.conv;
+    const convId = conv?.id;
+    // Taken before any await: an edit made while a skill is read or the message is saved is newer than what was sent.
+    const draftRev = this.draftRevs.get(this.draftKey(convId));
+    // The saved copy of the draft it is typed from: a notice of images that draft lost is done with once it goes out.
+    const draftRec = opts.fromDraft ? this.shownRec() : undefined;
+    // The record holding what goes out from the composer (its words, or its chips when no others are given): fenced at
+    // send time (`deliver`), so a view that lost it to another view meanwhile does not send it too.
+    // Taken now, before anything is awaited: a second send of the same draft begun meanwhile cannot also go (`reserve`).
+    // A typed draft with no saved record yet (an open chat's words alone, or a new chat's before its first save) is
+    // fenced under an identity of its own, its chat and draft version, fixed here: the same draft sent twice at once
+    // (a double Enter while a skill is read or the chat is saved) still goes only once.
+    const shown = opts.fromDraft || !opts.attachments ? this.shownRec() : undefined;
+    const fenced = this.unsent.fence(shown ?? (opts.fromDraft ? `draft:${this.draftKey(convId) ?? "new"}@${draftRev ?? 0}` : undefined));
+    // A new chat's first message is on its way from here: New pressed meanwhile treats that chat as started (`newChat`).
+    // (Not one sent while the new chat is becoming its chat: that goes to the chat's own session.)
+    const fromSlot = !convId && !this.binding;
+    if (fromSlot) this.starting.set(sess, (this.starting.get(sess) ?? 0) + 1);
+    try {
+      const out = await this.deliver(text, t, opts, sess, conv, draftRev, fenced);
+      if (out && draftRec && this.imageLoss.delete(draftRec)) {
+        this.set({});
+        void this.unsent.schedule(0);
+      }
+      return out;
+    } finally {
+      if (fromSlot) {
+        const n = (this.starting.get(sess) ?? 1) - 1;
+        if (n > 0) this.starting.set(sess, n);
+        else this.starting.delete(sess);
+        this.returnHeld(sess);
+      }
+    }
+  }
+
+  /** The rest of `send`, for the chat, session and draft version it captured before anything was awaited. */
+  private async deliver(text: string, t: string, opts: SendOptions, sess: AgentSession, conv: Conversation | undefined, draftRev: number | undefined, fenced: Fence | undefined): Promise<boolean | void> {
+    const convId = conv?.id;
     const own = opts.attachments;
     let attachments = own ?? this.state.attachments;
     if (!opts.literal) {
@@ -772,10 +1640,10 @@ export class Controller {
         }
       }
     }
-    const sess = this.session;
-    const convId = this.state.conv?.id;
+    // A bot's message is journaled first: its run only ever delivers a message still in the journal (`runTurn`), so one
+    // this view then may not send is taken out of it again and can never run.
     let journalId: string | undefined;
-    if (convId && this.state.conv?.bot) {
+    if (convId && conv?.bot) {
       journalId = `out_${globalThis.crypto.randomUUID()}`;
       const q: Queued = { id: journalId, text, attachments };
       // The run gets every image; the journal (one storage value for all unsent messages) keeps them only while it is small.
@@ -787,9 +1655,157 @@ export class Controller {
         return;
       }
     }
-    sess.send(t, attachments, journalId ? "queue" : opts.how, journalId);
-    if (!convId && !this.pending.includes(sess)) this.pending.push(sess);
-    this.set({ attachments: own ? this.state.attachments : this.state.attachments.filter((a) => !attachments.includes(a)), error: undefined, info: undefined });
+    // Last, after everything above that waited: one atomic write reserves the send (`UnsentStore.reserve`). The composer's
+    // saved copy must still be this view's (what goes out leaves it), and the message gets a durable attempt of its own,
+    // so a crash from here on leaves it to restore. Nothing here trusts a lease or a clock: the session admits the attempt
+    // (`commit`) right before the message joins a run, and a view that lost it meanwhile (suspended, stale) never sends it.
+    // A bot's message needs no attempt: its journal is its durable copy, and its run delivers only what is still there.
+    const attempt = journalId ? undefined : { id: this.newKeptId(), ...(convId ?? this.chatOf(sess) ? { fromConv: convId ?? this.chatOf(sess) } : {}) };
+    const r = await this.unsent.reserve(fenced, { text: t, attachments, attempt });
+    // Closed while it was reserved, or after (before this continuation ran): `dispose` already released the composer's
+    // draft whole, with these words and chips, and the store drops the attempt (`UnsentStore.close`, `reserve`). Sending
+    // it now too would leave the message both kept and sent: it does not go.
+    if (!r.ok || this.disposed) {
+      if (attempt) this.unsent.drop(attempt.id);
+      void this.unsent.schedule(0);
+      const cleared = journalId ? await this.unjournal(convId!, journalId) : true;
+      if (r.ok || r.why === "closed") return;
+      const what = cleared ? "This message was not sent" : "This message may still be delivered by a run of this bot";
+      if (r.why === "lost") this.note(`${what}: another view took it over, sent it or discarded it after this view stopped renewing its hold.`);
+      else if (r.why === "busy") this.note(`${what}: the same message is already being sent from here.`);
+      else this.set({ error: `${what}: storage could not confirm that no other view has taken it over. Try again.` });
+      return;
+    }
+    const admit = r.attempt ? this.admitter(sess, r.attempt) : journalId ? this.botAdmitter(journalId) : undefined;
+    // (Its id is its attempt's, so the session's queue and steering messages name the record that keeps each.)
+    const sent = sess.send(t, attachments, journalId ? "queue" : opts.how, journalId ?? attempt?.id, admit);
+    // Where this went: a new chat's session may have been given its chat while a skill was read (`bind` moved its draft,
+    // chips and draft version there), so it is that chat's now and is not a waiting new chat again.
+    const to = convId ?? this.chatOf(sess);
+    // Its attempt is kept until its run saves it with the chat (queued, steering, or its turn not reported yet).
+    if (attempt) this.keepPending(sess, sent, attempt.id, to);
+    if (!to && !this.pending.includes(sess)) this.pending.push(sess);
+    // A new chat left for another new chat while this was on its way keeps its draft and chips aside (`heldDrafts`).
+    const held = to ? undefined : this.heldDrafts.get(sess);
+    // (A new chat's session stays the draft while another chat is open, so "still here" also needs no chat open.)
+    const shown = to ? this.openId() === to : !this.state.conv && sess === this.draftSession;
+    // The typed text went out: its saved draft goes too, wherever it is now, unless it was edited since.
+    if (opts.fromDraft) {
+      if (held) { if (held.rev === draftRev) held.text = ""; }
+      else if ((to || sess === this.draftSession) && this.draftRevs.get(to) === draftRev) {
+        this.writeDraft(to, "");
+        // Shown, its composer may be a newer one than the one it was typed in (the chat its new chat became), holding
+        // the words that went out: it empties too.
+        // It carries the version the clear made: the composer applies it only if no edit came after (`draftRevision`),
+        // since typing can land between this check and the composer's effect.
+        // (`convId` is the composer's own: a new chat's still on screen while it becomes `to` is `undefined`.)
+        if (shown) this.set({ draftReset: { convId: this.state.conv?.id, n: ++this.draftResetSeq, rev: this.draftRevs.get(to) } });
+      }
+    }
+    // The chips that went out leave the chat they were sent from, whether it is still open or kept for later (`chipsOf`).
+    const left = (list: ContextAttachment[]) => (own ? list : list.filter((a) => !attachments.includes(a)));
+    if (held) held.chips = left(held.chips);
+    else if (shown) this.set({ attachments: left(this.state.attachments), error: undefined, info: undefined });
+    else if (!own) {
+      const kept = left(this.chipsOf.get(to) ?? []);
+      if (kept.length) this.chipsOf.set(to, kept);
+      else this.chipsOf.delete(to);
+    }
+    // What went out is no longer unsent: the saved copies of the draft and chips it left follow at once.
+    void this.unsent.schedule(0);
+    // It went with every image, but its saved copy (kept until its chat holds it) had no room for some of them.
+    if (r.lostImages) this.note(`${r.lostImages === 1 ? "An image" : `${r.lostImages} images`} in this message ${r.lostImages === 1 ? "was" : "were"} too large to keep in its saved copy. The message was sent with ${r.lostImages === 1 ? "it" : "them"}; if this view closes before the chat saves it, ${r.lostImages === 1 ? "it has" : "they have"} to be attached again.`);
+    return true;
+  }
+
+  /**
+   * The session's admission check of attempt `id` (`Admit`): it goes only if storage still has it as this view's. Taken
+   * over or discarded in another view meanwhile, it is theirs and leaves this view; unconfirmed (storage did not answer),
+   * it is not sent and is let go of, kept under Unsent messages.
+   */
+  private admitter(sess: AgentSession, id: string): Admit {
+    return async () => {
+      const r = await this.unsent.commit(id);
+      if (r === "ok") { this.letGo.delete(id); return true; }
+      const rec = this.takePending(sess, id);
+      if (this.letGo.delete(id)) this.note("A message sent to steer a run that had already ended was not sent: it is kept under Unsent messages.");
+      else if (r === "lost") this.note("A message was not sent: another view took it over or discarded it while it waited to go out.");
+      else {
+        if (rec) this.unsent.release(rec.id, { kind: "failed", text: rec.text, attachments: rec.attachments, ...(rec.fromConv ? { fromConv: rec.fromConv } : {}) });
+        this.note("A message was not sent: storage could not confirm that no other view took it over. It is kept under Unsent messages.");
+      }
+      void this.unsent.schedule(0);
+      return false;
+    };
+  }
+
+  /** The chat a session runs, once it has one (a new chat's session gets it when its chat is first saved, `bind`). */
+  private chatOf(sess: AgentSession): string | undefined {
+    for (const [id, s] of this.sessionMap) if (s === sess) return id;
+    return undefined;
+  }
+
+  /**
+   * A new chat whose first message was on its way when New was pressed, and then did not go (the skill could not be
+   * read): it never started, so what was held for it goes back to the new-chat slot if that is empty.
+   */
+  private returnHeld(sess: AgentSession) {
+    const held = this.heldDrafts.get(sess);
+    if (!held || this.starting.has(sess) || this.pending.includes(sess) || this.chatOf(sess)) return;
+    this.heldDrafts.delete(sess);
+    if (this.releaseHeld(held)) this.note("The unsent message and attachments of the earlier new chat were kept: restore them from Unsent messages, or they come back in the next empty new chat.");
+  }
+
+  /**
+   * A held draft whose new chat will never be a chat: back into the new-chat slot if that is entirely empty, else its
+   * saved copy is offered to restore (Unsent messages) whole, never split up or merged into the other draft. True if it
+   * was kept aside.
+   */
+  private releaseHeld(held: HeldDraft): boolean {
+    const id = held.recId ?? this.newKeptId();
+    const loss = held.recId ? this.imageLoss.get(held.recId) : undefined;
+    if (isEmpty({ text: held.text, attachments: held.chips, lostImages: loss })) {
+      if (held.recId) this.dropRec(held.recId);
+      return false;
+    }
+    // Its record goes with it, into the new chat or out to be offered: one copy at every moment, never none.
+    if (this.putInNewChat({ text: held.text, chips: held.chips, recId: held.recId })) return false;
+    if (held.recId) this.imageLoss.delete(held.recId);
+    this.unsent.release(id, { kind: "draft", text: held.text, attachments: held.chips, ...(loss ? { lostImages: loss } : {}) });
+    return true;
+  }
+
+  /** The new-chat slot has no words or chips and its new chat has not started, and no chat is becoming the one shown. */
+  private newChatEmpty(): boolean {
+    const shown = !this.state.conv;
+    const mine = shown ? this.state.attachments : this.chipsOf.get(undefined) ?? [];
+    const cur = this.draftSession;
+    return !this.binding && !this.newChatDraft.trim() && !mine.length && !(cur && (this.pending.includes(cur) || this.starting.has(cur)));
+  }
+
+  /**
+   * Put a held draft, text and chips together, into the new-chat slot, only if that slot is entirely empty and its new
+   * chat has not started (else its words would move into that chat when it is saved). True if it was put there.
+   */
+  private putInNewChat(d: Pick<HeldDraft, "text" | "chips" | "recId"> & { lostImages?: number }): boolean {
+    if (!this.newChatEmpty()) return false;
+    // Its saved copy becomes the new chat's (an empty slot's old record, if any, has nothing worth keeping).
+    if (d.recId && d.recId !== this.slotRec) {
+      if (this.slotRec) this.dropRec(this.slotRec);
+      this.slotRec = d.recId;
+    }
+    if (d.recId && d.lostImages) this.imageLoss.set(d.recId, d.lostImages);
+    const shown = !this.state.conv;
+    const text = d.text.trim() ? d.text : undefined;
+    if (text) this.writeDraft(undefined, text);
+    if (!shown) {
+      if (d.chips.length) this.chipsOf.set(undefined, d.chips);
+      void this.unsent.schedule(0);
+      return true;
+    }
+    // Shown, its composer is replaced so it picks the returned text up.
+    this.set({ attachments: d.chips, ...(text ? { newChatKey: this.state.newChatKey + 1 } : {}) });
+    void this.unsent.schedule(0);
     return true;
   }
 
@@ -1077,7 +2093,20 @@ export class Controller {
     this.session.stop();
   }
 
-  async restoreFailedSend(currentText = "") {
+  /**
+   * Put the saved message back in the composer; it never starts a run. An ordinary one keeps its stored copy until the
+   * person clears it. A bot's journaled one is checked against the journal as it is now, under the bot's claim (none can
+   * be admitting or delivering it meanwhile): one admitted since this view showed it is not restored, but shown as
+   * admitted. One a run already admitted (`admitted`) may have been sent, actions included, so it is never
+   * offered back as unsent: only `notSent` (the person checked and says it did not go) restores it. Under that claim it
+   * moves into Unsent messages for its chat as one operation with a stable id (`transferOf`): its copy is staged hidden
+   * (no view can claim or discard it), its journal entry is marked as the move's (no run admits it, no view clears it)
+   * and taken out, and only once that removal is confirmed is the copy published. A crash or lost answer at any step is
+   * settled from storage by the next try or open (`recoverTransfers`): never two live copies, never none. What the person
+   * sends next is a new message of theirs, never a replay of the admitted one, and nothing is lost if another chat is
+   * opened meanwhile: it then stays under Unsent messages for its own chat, and the chat on screen is left as it is.
+   */
+  async restoreFailedSend(currentText = "", opts: { notSent?: boolean } = {}) {
     if (currentText || this.state.attachments.length) {
       this.set({ error: "Empty the composer and remove its attachments before restoring a saved message." });
       return;
@@ -1085,7 +2114,67 @@ export class Controller {
     const id = this.state.conv?.id;
     const q = this.state.failedSend;
     if (!id || !q) return;
-    // Restoring is explicit; it never starts a run. Keep the stored copy until the user discards it.
+    // A bot's journaled message, admitted or not, comes back only from the journal as it is now, under the bot's claim:
+    // one this view showed unadmitted may since have been admitted by a run (here or in another view), and handing it
+    // back as unsent then would invite sending it, and its actions, twice. Taken out of the journal, no run delivers it.
+    if (q.id.startsWith("out_")) {
+      if (q.admitted && !opts.notSent) { this.set({ error: ADMITTED_SEND }); return; }
+      const sess = this.session;
+      const shown = () => this.state.conv?.id === id && this.session === sess;
+      const op = transferOf(q.id);
+      let settled: "restored" | "gone" | "admitted";
+      let remaining: Queued[];
+      try {
+        // Only while it is still there, as this view saw it: another view may have settled it meanwhile.
+        [settled, remaining] = await this.store.withBotLock(id, async (): Promise<["restored" | "gone" | "admitted", Queued[]]> => {
+          if (!(await this.store.getConversation(id))?.bot) throw new Error("Bot no longer exists.");
+          const read = async () => {
+            const journal = await this.platform.store.get<unknown>(K.outbox(id));
+            return Array.isArray(journal) ? (journal as Queued[]) : [];
+          };
+          // An earlier try of this move (here or in a view that crashed or lost an answer) is settled first, as storage
+          // has it: finished if its journal entry is that move's, undone if not. Never staged a second time.
+          if ((await this.recoverTransfers(id)).get(op) === "published") return ["restored", await read()];
+          // Finished before, though its answer was lost (the claim's release failed after it): already kept, once.
+          const prior = await this.unsent.stored(op);
+          if (prior && !prior.transfer) return ["restored", await read()];
+          const now = await read();
+          const same = (item: Queued) => item?.id === q.id && item.admitted === q.admitted && !item.transfer;
+          // Admitted since it was shown (or by another run than the one shown): its outcome is the person's to say.
+          if (!now.some(same)) return [now.some((item) => item?.id === q.id) ? "admitted" : "gone", now];
+          // 1. Its copy is staged hidden: no view offers, claims or discards it while its journal entry may still be live.
+          const staged = await this.unsent.stageTransfer(op, { kind: "failed", text: q.text, attachments: q.attachments ?? [], fromConv: id }, { convId: id, journalId: q.id });
+          if (staged === "taken") throw new Error("its copy could not be saved first, so it is still where it was");
+          try {
+            // 2. Its journal entry is marked as this move's (no run admits it, no view clears it), 3. taken out, and
+            // 4. only once that is confirmed is its copy published.
+            const mark = await this.markJournal(id, q, op);
+            if (mark !== "marked") {
+              await this.unsent.abortTransfer(op);
+              return [mark, await read()];
+            }
+            await this.completeTransfer(id, op, q.id);
+            return ["restored", await read()];
+          } catch (e) {
+            // Whatever answer was lost, storage says where it stands: finished if its entry was this move's, else undone.
+            const after = await this.recoverTransfers(id).catch(() => undefined);
+            if (after?.get(op) === "published") return ["restored", await read()];
+            throw e;
+          }
+        }, true);
+      } catch (e) {
+        if (shown()) this.set({ error: `Could not restore that message: ${errMessage(e)}` });
+        return;
+      }
+      // Settled for its own chat and session, whichever chat is on screen now.
+      if (settled === "restored") sess.clearFailure();
+      if (!shown()) return;
+      this.set({ failedSend: pendingOf(remaining) });
+      if (settled === "gone") { this.set({ error: "That message was already settled elsewhere, so it was not restored. Check the chat." }); return; }
+      if (settled === "admitted") { this.set({ error: `That message was handed to a run after it was shown here, so it was not restored. ${ADMITTED_SEND}` }); return; }
+      await this.fillFromKept(op, id);
+      return;
+    }
     // A large message was saved without its images (see `send`): those have to be attached again.
     const kept = (q.attachments ?? []).filter((a) => a.kind !== "image" || !!a.data);
     const lost = (q.attachments?.length ?? 0) - kept.length;
@@ -1096,33 +2185,255 @@ export class Controller {
     });
   }
 
-  async discardFailedSend() {
-    const id = this.state.conv?.id;
-    if (!id) return;
+  /**
+   * Mark bot `convId`'s journal entry `q` (still as shown: same admission) as move `op`'s, under the bot's claim (the
+   * caller holds it). `marked` once storage has it so (a lost answer is settled by reading back); `gone` or `admitted`
+   * when it is no longer there as shown. Throws when storage cannot say.
+   */
+  private async markJournal(convId: string, q: Queued, op: string): Promise<"marked" | "gone" | "admitted"> {
+    const verdict = (items: Queued[]): "marked" | "gone" | "admitted" | "free" => {
+      const e = items.find((item) => item?.id === q.id);
+      if (!e) return "gone";
+      if (e.transfer === op) return "marked";
+      return e.transfer || e.admitted !== q.admitted ? "admitted" : "free";
+    };
+    let out: "marked" | "gone" | "admitted" | "free" = "free";
     try {
-      const q = this.state.failedSend;
-      if (!q) return;
-      if (q.id.startsWith("out_")) {
-        const remaining = await this.store.withBotLock(id, async () => {
-          if (!(await this.store.getConversation(id))?.bot) throw new Error("Bot no longer exists.");
-          return this.store.updateOutbox<Queued>(id, (items) => items.filter((item) => item.id !== q.id));
-        }, true);
-        this.set({ failedSend: remaining[0] });
-      } else {
-        await this.platform.store.delete?.(K.failedSend(id));
-        this.set({ failedSend: undefined });
-      }
-      this.session.clearFailure();
-    } catch (e) { this.set({ error: `Could not clear unsent message: ${errMessage(e)}` }); }
+      await this.store.updateOutbox<Queued>(convId, (items) => {
+        out = verdict(items);
+        return out === "free" ? items.map((item) => (item?.id === q.id ? { ...item, transfer: op } : item)) : items;
+      });
+    } catch (e) {
+      const back = await this.platform.store.get<unknown>(K.outbox(convId));
+      out = Array.isArray(back) ? verdict(back as Queued[]) : "gone";
+      if (out === "free") throw e;
+      return out;
+    }
+    return out === "free" ? "marked" : out;
   }
 
-  removeQueued(id: string) {
-    // ponytail: bot queues cannot be removed without coordinating dispatch and journal ownership.
-    if (this.state.conv?.bot) {
-      this.set({ error: "Queued bot messages cannot be removed while they may be dispatched." });
-      return;
+  /**
+   * Finish move `op` of journal entry `journalId`, already marked as its own, under the bot's claim (the caller holds it):
+   * its staged copy records the mark, the entry is taken out (confirmed by reading back if the answer is lost), and only
+   * then is the copy published. Throws at the first step storage refuses or leaves unknown: each is safe to retry.
+   */
+  private async completeTransfer(convId: string, op: string, journalId: string): Promise<void> {
+    const ours = (item: Queued) => item?.id === journalId && item.transfer === op;
+    if (!(await this.unsent.markTransfer(op))) {
+      // Its staged copy is gone: the journal keeps the message, unmarked, as it was.
+      await this.store.updateOutbox<Queued>(convId, (items) => items.map((item) => (ours(item) ? withoutTransfer(item) : item)));
+      throw new Error("its copy could not be saved first, so it is still where it was");
     }
+    try {
+      await this.store.updateOutbox<Queued>(convId, (items) => items.filter((item) => !ours(item)));
+    } catch (e) {
+      const back = await this.platform.store.get<unknown>(K.outbox(convId));
+      if (Array.isArray(back) && (back as Queued[]).some(ours)) throw e;
+    }
+    await this.unsent.publishTransfer(op);
+  }
+
+  /**
+   * Settle every move out of bot `convId`'s journal left unfinished, from what storage holds, under the bot's claim (the
+   * caller holds it; a deleted bot has no runs left to race). A staged copy whose entry is still marked as its move's is
+   * finished; one whose entry is gone after the mark was recorded is published (only that move could have taken it out);
+   * any other is undone (its entry is still the journal's to send or show, or a run delivered it before any mark). A
+   * mark with no staged copy left is taken off. Each move's outcome, by operation id.
+   */
+  private async recoverTransfers(convId: string): Promise<Map<string, "published" | "dropped">> {
+    const out = new Map<string, "published" | "dropped">();
+    const staged = await this.unsent.transfers(convId);
+    const raw = await this.platform.store.get<unknown>(K.outbox(convId));
+    // A deletion claim (or the chat's tombstone) is never an empty journal: publishing a copy then would bring a deleted
+    // bot's message back. A started claim, a tombstone or a bot already gone means the deletion is committed, so every
+    // staged copy goes. A claim not yet started on a bot still there is held as it is (fail closed): neither published nor
+    // dropped until the deletion finishes or is recovered (`recoverBotDeletion` puts the journal back, empty).
+    const claim = raw !== undefined && !Array.isArray(raw) ? (raw as { deleted?: unknown; started?: unknown }) : undefined;
+    if (claim && claim.deleted !== true) throw new Error("Invalid outbox data.");
+    const deleted = await this.store.isDeleted(convId);
+    if (claim || deleted) {
+      if (!deleted && !claim?.started && (await this.store.getConversation(convId))?.bot) return out;
+      for (const rec of staged) { await this.unsent.abortTransfer(rec.id); out.set(rec.id, "dropped"); }
+      return out;
+    }
+    // No bot and no journal is no source: its staged copies could only have come from a chat that is gone (removed without
+    // a tombstone, or its storage lost), so none is published; all go. A bot whose journal is missing (never an empty
+    // list once an entry was staged) cannot confirm a marked entry's removal: those are held hidden (fail closed), and
+    // unmarked ones go (their entry was never this move's, so the journal or a run still has the message).
+    if (!(await this.store.getConversation(convId))?.bot) {
+      for (const rec of staged) { await this.unsent.abortTransfer(rec.id); out.set(rec.id, "dropped"); }
+      return out;
+    }
+    if (raw === undefined) {
+      for (const rec of staged) if (!rec.transfer!.marked) { await this.unsent.abortTransfer(rec.id); out.set(rec.id, "dropped"); }
+      return out;
+    }
+    const journal = raw as Queued[];
+    for (const rec of staged) {
+      const t = rec.transfer!;
+      const entry = journal.find((item) => item?.id === t.journalId);
+      if (entry?.transfer === rec.id) await this.completeTransfer(convId, rec.id, t.journalId);
+      else if (!entry && t.marked) await this.unsent.publishTransfer(rec.id);
+      else { await this.unsent.abortTransfer(rec.id); out.set(rec.id, "dropped"); continue; }
+      out.set(rec.id, "published");
+    }
+    const ops = new Set(staged.map((r) => r.id));
+    if (journal.some((item) => item?.transfer && !ops.has(item.transfer))) {
+      await this.store.updateOutbox<Queued>(convId, (items) => items.map((item) => (item?.transfer && !ops.has(item.transfer) ? withoutTransfer(item) : item)));
+    }
+    return out;
+  }
+
+  /**
+   * A bot being deleted (its claim started, under its lock): every move out of its journal left staged goes before the
+   * deletion goes on, confirmed from storage. Throws (the deletion stops, its started claim kept for a retry) if any is left.
+   */
+  private async dropBotTransfers(id: string): Promise<void> {
+    await this.recoverTransfers(id);
+    if ((await this.unsent.transfers(id)).length) throw new Error("A message being moved out of this bot could not be removed; bot was not deleted.");
+  }
+
+  /**
+   * Settle bot `convId`'s unfinished moves now, if its claim is free (otherwise its holder, or a later open, does). The
+   * claim is taken even when the bot is gone (`force`), so this never races a deletion still cleaning up.
+   */
+  private async settleTransfers(convId: string): Promise<void> {
+    try {
+      await this.store.withBotLock(convId, () => this.recoverTransfers(convId), true, true);
+    } catch { return; }
+    if (this.disposed) return;
+    await this.unsent.load();
+    if (this.state.conv?.id === convId) await this.showJournal(convId).catch(() => undefined);
+  }
+
+  /** Every chat with an unfinished move, settled one by one. */
+  private async settleAllTransfers(): Promise<void> {
+    const staged = await this.unsent.transfers().catch(() => []);
+    for (const convId of new Set(staged.map((r) => r.transfer!.convId))) await this.settleTransfers(convId);
+  }
+
+  /**
+   * Clear the unsent message shown. A bot's journaled one goes only while it is still there exactly as shown (admitted
+   * or not, under the bot's claim): one a run admitted after this view showed it unadmitted may have been sent, so it is
+   * never erased on the strength of the stale view. What follows the clear is for its own chat and session only: the
+   * chat on screen (another one, if the person moved on meanwhile) is never touched.
+   */
+  async discardFailedSend() {
+    const id = this.state.conv?.id;
+    const q = this.state.failedSend;
+    if (!id || !q) return;
+    const sess = this.session;
+    const shown = () => this.state.conv?.id === id && this.session === sess;
+    try {
+      if (q.id.startsWith("out_")) {
+        let found = false;
+        let changed = false;
+        const remaining = await this.store.withBotLock(id, async () => {
+          if (!(await this.store.getConversation(id))?.bot) throw new Error("Bot no longer exists.");
+          return this.store.updateOutbox<Queued>(id, (items) => {
+            // One being moved into Unsent messages is that move's: never cleared from under it.
+            const same = (item: Queued) => item?.id === q.id && item.admitted === q.admitted && !item.transfer;
+            found = items.some(same);
+            changed = !found && items.some((item) => item?.id === q.id);
+            return items.filter((item) => !same(item));
+          });
+        }, true);
+        if (!changed) sess.clearFailure();
+        if (!shown()) return;
+        this.set({ failedSend: pendingOf(remaining) });
+        if (changed) this.set({ error: "That message changed in the meantime (a run may have taken it), so it was not cleared. Check it again." });
+      } else {
+        await this.platform.store.delete?.(K.failedSend(id));
+        sess.clearFailure();
+        if (shown()) this.set({ failedSend: undefined });
+      }
+    } catch (e) { if (shown()) this.set({ error: `Could not clear unsent message: ${errMessage(e)}` }); }
+  }
+
+  removeQueued(id: string): Promise<BotCancelState | void> {
+    const conv = this.state.conv;
+    if (conv?.bot) return this.cancelBotQueued(conv.id, id);
     this.session.remove(id);
+    return Promise.resolve();
+  }
+
+  /**
+   * The last word on a journaled bot message, right before its run: refused once this view closed or the person
+   * cancelled it. Admitted, it is recorded, so a cancel after this point says its outcome is unknown, never cancelled.
+   */
+  private botAdmitter(journalId: string): Admit {
+    return async () => {
+      if (this.disposed || this.botCancelled.has(journalId)) return false;
+      this.botAdmitted.add(journalId);
+      return true;
+    };
+  }
+
+  /**
+   * Cancel queued bot message `journalId` of bot `convId`. Still queued (or dequeued but not admitted), it can never go
+   * from this view (taken out of the queue, and refused at admission). The verdict comes from the journal itself, read
+   * under the bot's claim, the same claim every run admits its message under (`runTurn` marks it `admitted` durably
+   * before it starts, and takes it out of the journal under the claim once delivered): still there and not admitted, it
+   * is taken out (`cancelled`, and no run anywhere delivers it); admitted by any run, in any view or instance, or no
+   * longer there (delivered, or settled elsewhere), its outcome is not this view's to know (`unknown`, never
+   * `cancelled`). A run holding the claim (the message before it) is waited for. The outcome is also `queueCancel`.
+   */
+  async cancelBotQueued(convId: string, journalId: string): Promise<BotCancelState> {
+    const sess = this.sessionOf(convId);
+    const q = sess?.snapshot.queue.find((x) => x.id === journalId);
+    const text = q?.text ?? sess?.snapshot.text ?? "";
+    const show = (state: BotCancelState) => { this.set({ queueCancel: { convId, id: journalId, text, state } }); return state; };
+    const unknown = () => {
+      this.note("This message was already handed to a run: it may be delivering now, actions included. Stop the run to end it, then check what it did.");
+      return show("unknown");
+    };
+    if (q) {
+      sess!.remove(journalId);
+      this.botAdmitted.delete(journalId);
+    } else if (this.botAdmitted.has(journalId)) return unknown();
+    this.botCancelled.add(journalId);
+    show("cancelling");
+    // Admission marks never go back, so one seen without the claim is final: no need to wait for the run holding it.
+    const seen = await this.platform.store.get<Queued[]>(K.outbox(convId)).catch(() => undefined);
+    if (Array.isArray(seen) && seen.some((item) => item?.id === journalId && item.admitted)) return unknown();
+    /** This view's own removal landed (seen by readback), though the claim's release may have failed after it. */
+    let removed = false;
+    for (let tries = 0; tries < 20; tries++) {
+      try {
+        const verdict = await this.store.withBotLock(convId, async (): Promise<"cancelled" | "unknown" | "kept"> => {
+          const journal = await this.platform.store.get<unknown>(K.outbox(convId));
+          const entry = Array.isArray(journal) ? (journal as Queued[]).find((item) => item?.id === journalId) : undefined;
+          if (!entry) return removed ? "cancelled" : "unknown";
+          // Being moved into Unsent messages: no run takes it, and its move (not this cancel) settles it.
+          if (entry.transfer) return "kept";
+          if (entry.admitted) return "unknown";
+          try {
+            await this.store.updateOutbox<Queued>(convId, (items) => items.filter((item) => item.id !== journalId));
+          } catch (e) {
+            // An ambiguous write: settled by reading back under the same claim (no run can admit it meanwhile).
+            const back = await this.platform.store.get<unknown>(K.outbox(convId));
+            if (Array.isArray(back) && (back as Queued[]).some((item) => item?.id === journalId)) throw e;
+          }
+          removed = true;
+          return "cancelled";
+        }, true);
+        if (verdict === "kept") {
+          this.note("It will not be sent: it is being put back under Unsent messages.");
+          return show("kept");
+        }
+        return verdict === "cancelled" ? show("cancelled") : unknown();
+      } catch (e) {
+        if (removed) return show("cancelled");
+        // The claim is held: by this view's run before it (waited for), by a short edit of the bot (retried), or by
+        // another view or an interrupted run (given up on after a while: the message stays the journal's).
+        if (sess && busySession(sess.snapshot)) { await this.quiesce([sess]); continue; }
+        if (tries < 19) { await new Promise((r) => setTimeout(r, BOT_CANCEL_RETRY_MS)); continue; }
+        this.note(`It will not be sent from this view, but its saved copy could not be cleared (${errMessage(e)}). It stays under the bot's unsent messages.`);
+        await this.showJournal(convId).catch(() => undefined);
+        return show("kept");
+      }
+    }
+    return show("kept");
   }
 
   setMode(mode: Mode) {
@@ -1338,11 +2649,14 @@ export class Controller {
   // ---------------------------------------------------------------- events and sync
 
   private isCurrent(sess: AgentSession, id: string | undefined): boolean {
-    return id ? this.state.conv?.id === id : sess === this.draftSession;
+    return id ? this.openId() === id : sess === this.draftSession;
   }
 
   private onSession(sess: AgentSession, st: SessionState) {
     const id = st.conversationId;
+    // A waiting new chat's session reports its chat's id: the only thing that binds a new chat to a chat (`claimFor`).
+    if (id && this.pending.includes(sess) && !this.sessionMap.has(id)) this.claimFor(sess, id);
+    if (id) this.settlePending(sess, st);
     const wasRunning = !!(id ? this.state.sessions[id]?.running : this.state.session.running && this.isCurrent(sess, id));
     const sessions = { ...this.state.sessions };
     if (id) {
@@ -1355,7 +2669,10 @@ export class Controller {
     if (id && st.running && !wasRunning) this.botEdits.delete(id);
     this.set(patch);
     if (!st.running) {
-      if (!id) this.pending = this.pending.filter((x) => x !== sess);
+      if (!id) {
+        this.dropPending(sess);
+        this.settleUnbound(sess, st);
+      }
       void this.refreshList();
       if (id && this.state.conv?.id === id) {
         void this.store.getConversation(id).then((c) => c && this.markSeen(c));
@@ -1369,17 +2686,113 @@ export class Controller {
       this.announce();
       this.schedulePoll(true);
     }
+    // (Last: what this change settled above, `settlePending` and `settleUnbound`, is done before a waiter looks.)
+    for (const wake of this.sessionWaiters.splice(0)) wake();
   }
 
-  /** A new chat's first conversation event belongs to the oldest session that started without one. */
-  private claim(c: Conversation): boolean {
-    if (this.sessionMap.has(c.id)) return false;
-    const sess = this.pending.shift();
-    if (!sess) return false;
-    this.sessionMap.set(c.id, sess);
+  /**
+   * A conversation event that may be a waiting new chat's first save. An event says nothing about which session made it
+   * (another chat's summary, another run, a save from elsewhere look the same), so it never binds a session, even with
+   * only one new chat waiting: it is kept until a session itself reports that id (`claimFor`). A chat already in the
+   * list is not a new chat's first save.
+   */
+  private holdFirstSave(c: Conversation) {
+    if (this.sessionMap.has(c.id) || !this.pending.length || this.state.convs.some((x) => x.id === c.id)) return;
+    this.unclaimed.set(c.id, c);
+  }
+
+  /** A waiting new chat's session reported its chat's id: bind them, and show the chat if it is the open new chat. */
+  private claimFor(sess: AgentSession, id: string) {
+    const held = this.unclaimed.get(id);
+    if (!this.bind(sess, id) || this.state.conv) return;
+    // Until it is shown, the composer on screen is that chat's: what is typed, attached or sent there goes to it.
+    this.binding = { id };
+    const still = () => this.binding?.id === id && !this.state.conv;
+    const show = (c: Conversation) => {
+      // Not if the person moved on meanwhile (`newChat` and `open` end the binding, taking what is on screen with them).
+      if (!still()) return;
+      clearTimeout(this.bindRetry);
+      this.binding = undefined;
+      this.set({ conv: this.withListFields(c) });
+      this.set({ session: this.currentSessionState() });
+      this.mini.kv.set(LAST_CONV, id).catch(() => {});
+    };
+    // Its saved copy cannot be read yet. The binding stays: the composer on screen is still that chat's, so what is typed,
+    // attached or sent there keeps going to it (never to an empty new chat or a fresh session), and the read is retried.
+    const failed = (attempt: number) => {
+      if (!still()) return;
+      if (attempt < BIND_RETRY_MS.length) {
+        this.bindRetry = setTimeout(() => read(attempt + 1), BIND_RETRY_MS[attempt]);
+        return;
+      }
+      this.note("The new chat was saved but could not be shown. What you type and send here still goes to it; open it from the list to see it.");
+    };
+    const read = (attempt: number) => {
+      if (!still()) return;
+      void this.store.getConversation(id).then((c) => (c ? show(c) : failed(attempt)), () => failed(attempt));
+    };
+    if (held) show(held);
+    // Its first save was not held (the list already had it): read it.
+    else read(0);
+  }
+
+  private dropPending(sess: AgentSession) {
+    this.pending = this.pending.filter((x) => x !== sess);
+    if (!this.pending.length) this.unclaimed.clear();
+    const waiters = this.claimWaiters;
+    this.claimWaiters = [];
+    for (const wake of waiters) wake();
+  }
+
+  /** Settles once chat `id` is not a new chat's first save waiting for its session (bound, or no new chat is left). */
+  private async whenClaimed(id: string) {
+    while (this.unclaimed.has(id)) await new Promise<void>((r) => this.claimWaiters.push(r));
+  }
+
+  /** `sess`, a new chat's session, now runs chat `id`. True if it was the open new chat's. */
+  private bind(sess: AgentSession, id: string): boolean {
+    this.unclaimed.delete(id);
+    this.dropPending(sess);
+    this.sessionMap.set(id, sess);
     const wasDraft = this.draftSession === sess;
     if (wasDraft) this.draftSession = undefined;
+    // What is still unsent in that new chat (a hand-off's text left in place while a starter went out, an edit made while
+    // the chat was being created) moves to the chat: from the new-chat slot if it is still that one, else from where it
+    // was held when the person started another new chat. A typed message that went out was already cleared by `send`.
+    const unsent = wasDraft ? this.takeNewChatDraft() : this.heldDrafts.get(sess);
+    this.heldDrafts.delete(sess);
+    if (unsent?.text.trim()) {
+      this.writeDraft(id, unsent.text);
+      // The same text at the same version: a typed send still on its way (a skill being read) clears it there (`send`).
+      if (unsent.rev !== undefined) this.draftRevs.set(id, unsent.rev);
+    }
+    if (unsent?.chips.length) this.chipsOf.set(id, unsent.chips);
+    // Its saved copy becomes the chat's (`chatRecs`) in the same write: its chips stay saved until they are sent or
+    // removed, and its words until the chat's own draft is stored (`storeBoundText`). Never a moment with no copy.
+    const recId = unsent?.recId;
+    if (recId) {
+      if (this.chatRecs.has(id)) this.dropRec(recId);
+      else this.chatRecs.set(id, recId);
+    }
+    if (unsent?.text.trim()) this.storeBoundText(id, unsent.text);
+    // Messages still on their way in it (queued behind its first, or steering) are that chat's: a view that dies before
+    // they are saved leaves them offered for that chat, not as messages of no chat.
+    for (const p of this.pendingSends.get(sess) ?? []) p.rec = { ...p.rec, fromConv: id };
+    void this.unsent.schedule(0);
     return wasDraft;
+  }
+
+  /**
+   * Empty the new-chat slot and return what was in it. Its chips come along only if they were put aside (`chipsOf`)
+   * because another chat is open: while the new chat is shown they are in UI state and stay with what is shown.
+   */
+  private takeNewChatDraft(): HeldDraft {
+    const taken: HeldDraft = { text: this.newChatDraft, rev: this.draftRevs.get(undefined), chips: this.chipsOf.get(undefined) ?? [], recId: this.slotRec };
+    // Its saved copy goes with it (held, or into its chat); the next words in the slot get a record of their own.
+    this.slotRec = undefined;
+    this.chipsOf.delete(undefined);
+    this.writeDraft(undefined, "");
+    return taken;
   }
 
   /**
@@ -1450,16 +2863,16 @@ export class Controller {
         break;
       }
       case "conversation": {
-        const claimedByDraft = this.claim(ev.conversation);
+        // Before the list gets it: whether the list already had it says whether it can be a new chat's first save.
+        this.holdFirstSave(ev.conversation);
         const c = this.withListFields(ev.conversation);
         const convs = [convSummary(c), ...this.state.convs.filter((x) => x.id !== c.id)];
         const patch: Partial<UiState> = { convs };
-        // Show it if it is the open conversation, or if the open new chat just got its first message.
-        if (this.state.conv ? this.state.conv.id === c.id : claimedByDraft) patch.conv = c;
+        // Show it if it is the open conversation. The open new chat becomes its chat when its session says so (`claimFor`).
+        if (this.state.conv?.id === c.id) patch.conv = c;
         this.set(patch);
         if (patch.conv) {
           this.mini.kv.set(LAST_CONV, c.id).catch(() => {});
-          if (claimedByDraft) this.set({ session: this.currentSessionState() });
           if (c.lastStatus !== "running" && c.lastStatus !== "waiting") void this.markSeen(c);
         }
         this.tasksChanged();
@@ -1513,9 +2926,11 @@ export class Controller {
     } catch {
       // outside the shell
     }
+    // (Not for the unsent list's own announcements: `UnsentStore` reads those, and they say nothing about runs.)
+    const runWake = (e: unknown) => { if ((e as { name?: unknown } | undefined)?.name !== UNSENT_EVENT) wake(); };
     for (const type of ["request.created", "request.decided", "schedule.fired", "app.event"]) {
       try {
-        this.liveOffs.push(this.mini.on(type, wake));
+        this.liveOffs.push(this.mini.on(type, runWake));
       } catch {
         // no event socket here (outside Mini)
       }
@@ -1541,6 +2956,12 @@ export class Controller {
       this.channel?.postMessage({ at: Date.now() });
     } catch {
       // closed
+    }
+    // Across sandboxed frames (opaque origins, no shared channel): through the host, to every view of this app.
+    try {
+      void this.mini.request("POST", "/api/v1/app-events", { name: LIVE_EVENT }).catch(() => undefined);
+    } catch {
+      // outside Mini
     }
   }
 

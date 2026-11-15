@@ -231,9 +231,11 @@ export function RecoveryBanner({ c, s, conv }: { c: Controller; s: UiState; conv
   const v = recoveryView({ status: s.botStatus, convId: conv.id, runningHere, pendingSend: !!s.failedSend });
   const [checked, setChecked] = useState(false);
   const [deleteChecked, setDeleteChecked] = useState(false);
+  const [notSentChecked, setNotSentChecked] = useState(false);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   useEffect(() => { setChecked(false); setDeleteChecked(false); }, [JSON.stringify(s.botStatus?.locked ?? null), JSON.stringify(s.botStatus?.deletion ?? null)]);
+  useEffect(() => { setNotSentChecked(false); }, [s.failedSend?.id]);
   if (!v.lock && !v.send && v.deletion === "none") return note ? <div class="bot-recovery ok" role="status"><Icon name="check" size={13} />{note}</div> : null;
   const name = conv.title;
   const act = async (fn: () => Promise<unknown>) => {
@@ -249,15 +251,30 @@ export function RecoveryBanner({ c, s, conv }: { c: Controller; s: UiState; conv
     setNote(ok ? `Deletion cancelled. ${name} stays.` : "The deletion changed in the meantime. Check again.");
   });
   const q = s.failedSend;
+  const composerText = () => document.querySelector<HTMLTextAreaElement>("#ag-input")?.value ?? "";
+  const quote = q && <blockquote class="br-quote">“{q.text}”{q.attachments?.length ? <span class="muted"> · {q.attachments.length} attachment{q.attachments.length === 1 ? "" : "s"}</span> : null}</blockquote>;
   return (
     <section class="bot-recovery" aria-label={`${name} needs a check`}>
-      {v.send && q && (
+      {v.send && q?.admitted && (
+        <div class="br-part" role="alert">
+          <div class="br-title"><Icon name="info" size={14} />A message to {name} may already have been sent</div>
+          <div class="br-body">A run had already started on it when it stopped, so it may have reached {name} and its actions may have run. Mini won't send it again. Check the chat and what {name} changed, then say what happened.</div>
+          {quote}
+          <label class="br-check"><input type="checkbox" checked={notSentChecked} disabled={v.lock} onChange={(e) => setNotSentChecked(e.currentTarget.checked)} /> I checked: it was not sent, and nothing it asked for was done.</label>
+          <div class="br-acts">
+            <Button size="sm" disabled={v.lock || busy} onClick={() => void act(() => c.discardFailedSend())}>It was sent: clear copy</Button>
+            <Button size="sm" kind="ghost" disabled={v.lock || busy || !notSentChecked} onClick={() => void act(() => c.restoreFailedSend(composerText(), { notSent: true }))}>Not sent: restore to composer</Button>
+          </div>
+          {v.lock && <div class="br-hint">{name} may still be working on it. Release {name}'s hold below once you've checked; then say what happened.</div>}
+        </div>
+      )}
+      {v.send && q && !q.admitted && (
         <div class="br-part" role="alert">
           <div class="br-title"><Icon name="info" size={14} />A message to {name} wasn't confirmed</div>
           <div class="br-body">Mini kept a copy and won't send it again by itself, so it may or may not have reached {name}. Look at the chat, then put the message back in the composer or clear it.</div>
-          <blockquote class="br-quote">“{q.text}”{q.attachments?.length ? <span class="muted"> · {q.attachments.length} attachment{q.attachments.length === 1 ? "" : "s"}</span> : null}</blockquote>
+          {quote}
           <div class="br-acts">
-            <Button size="sm" onClick={() => void c.restoreFailedSend(document.querySelector<HTMLTextAreaElement>("#ag-input")?.value ?? "")}>Restore to composer</Button>
+            <Button size="sm" onClick={() => void c.restoreFailedSend(composerText())}>Restore to composer</Button>
             <Button size="sm" kind="ghost" onClick={() => void c.discardFailedSend()} disabled={v.lock}>Clear saved copy</Button>
           </div>
           {v.lock && <div class="br-hint">Release {name}'s hold below first; then you can clear the copy.</div>}

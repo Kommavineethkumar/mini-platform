@@ -8,7 +8,7 @@ import { slashMatches, usable } from "../core/skills";
 import type { Mode, ModelInfo } from "../core/types";
 import { modelKey } from "../platform/common";
 import { TodoList, attIcon, kTokens, openModelSettings } from "./common";
-import type { AttachSource, Controller, UiState } from "./controller";
+import type { AttachSource, BotCancelState, Controller, UiState } from "./controller";
 import { HeroOrb } from "./DitherBackdrop";
 import { EFFORT_INFO, effortFor } from "./effort";
 import { IMAGE_ACCEPT, IMAGE_ERRORS, dragHasFiles, imageFiles, imageSrc } from "./images";
@@ -283,6 +283,13 @@ function EnsembleChip({ c, s, compact, hero }: { c: Controller; s: UiState; comp
 
 // ---------------------------------------------------------------- queue
 
+const CANCEL_TEXT: Record<BotCancelState, string> = {
+  cancelling: "Cancelling…",
+  cancelled: "Cancelled, never sent:",
+  unknown: "Already handed to its run, may be delivering:",
+  kept: "Not sent from here; still saved as unsent:",
+};
+
 export function Queue({ c, s }: { c: Controller; s: UiState }) {
   const st = s.session;
   const note = st.waiting ? (
@@ -300,17 +307,25 @@ export function Queue({ c, s }: { c: Controller; s: UiState }) {
       <Button size="sm" kind="ghost" onClick={() => st.runId && void (s.runs[st.runId]?.takenOver ? c.handBack(st.runId) : c.requestResume(st.runId))}>{st.runId && s.runs[st.runId]?.takenOver ? "Hand back" : "Resume"}</Button>
     </div>
   ) : null;
-  if (!st.queue.length && !note) return null;
+  const cancel = s.queueCancel && s.queueCancel.convId === s.conv?.id ? (
+    <div class="queue" role="status">
+      {s.queueCancel.state === "cancelling" ? <Spinner size={11} /> : <Icon name="clock" size={13} color="var(--muted)" />}
+      <span class="muted">{CANCEL_TEXT[s.queueCancel.state]}</span>
+      <span class="t">{s.queueCancel.text}</span>
+    </div>
+  ) : null;
+  if (!st.queue.length && !note && !cancel) return null;
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
       {note}
+      {cancel}
       {s.session.queue.map((q) => (
         <div class="queue">
           <Icon name="clock" size={13} color="var(--muted)" />
           <span class="muted">Queued:</span>
           <span class="t">{q.text}</span>
           {!s.session.running && <Button size="sm" kind="ghost" onClick={() => c.session.resume()}>Send now</Button>}
-          {!s.conv?.bot && <IconButton icon="x" label={`Remove queued message: ${q.text}`} size={13} onClick={() => c.removeQueued(q.id)} />}
+          <IconButton icon="x" label={`${s.conv?.bot ? "Cancel" : "Remove"} queued message: ${q.text}`} size={13} onClick={() => void c.removeQueued(q.id)} />
         </div>
       ))}
     </div>
@@ -328,6 +343,9 @@ const HERO_CHIPS = 8;
 
 export function Composer({ c, s, compact, placeholder, hero }: { c: Controller; s: UiState; compact?: boolean; placeholder?: string; hero?: ComposerHero }) {
   const [text, setText] = useState("");
+  /** Counts every change to the text (typing, a fill, a prefill, a restored draft): a send clears the box only if none
+   *  came after it, so the same words typed again while it was going are a new draft, not the message that left. */
+  const edits = useRef(0);
   const [drag, setDrag] = useState(false);
   const ta = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
@@ -343,6 +361,7 @@ export function Composer({ c, s, compact, placeholder, hero }: { c: Controller; 
   useEffect(() => {
     // Another view (Browser, Terminal, the palette) handed us a prompt: put it in the composer for the person to read and send.
     if (!pre) return;
+    edits.current++;
     setText(pre.text);
     c.saveDraft(s.conv?.id, pre.text);
     const el = ta.current;
@@ -355,20 +374,25 @@ export function Composer({ c, s, compact, placeholder, hero }: { c: Controller; 
   const convId = s.conv?.id;
   const followUp = c.followUpDefault();
   const noModels = s.modelsLoaded && !s.models.length;
+  /** The oldest unsent message kept from a new chat that never became a chat (older views' state may lack the list). */
+  const kept = s.recovered?.[0];
   /** Every message leaves through here, typed or a starter chip, so each gets the same guards (a saved failed send
    *  blocks new ones; no model, no send), the same steer/queue choice while a run is going, and Ensemble. Only the
-   *  typed text (`fromBox`) is cleared from the composer, and only if it is still what was sent: a starter never
-   *  touches an unsent draft. `flip` is Alt+Enter: steer instead of queue, or the other way round. */
+   *  typed text (`fromBox`) is cleared from the composer, and only if it was not edited since: a starter never
+   *  touches an unsent draft. The attachment chips belong to that draft too (a hand-off from Browser or Terminal puts
+   *  its text and its context there together), so a starter goes out with none of them and leaves them in place.
+   *  `flip` is Alt+Enter: steer instead of queue, or the other way round. */
   const sendText = (value: string, { flip = false, fromBox = false }: { flip?: boolean; fromBox?: boolean } = {}) => {
     if (!value.trim() || s.failedSend || noModels) return;
     const how = running ? (flip ? (followUp === "steer" ? "queue" : "steer") : followUp) : undefined;
     // A queued follow-up starts its own turn, so Ensemble applies; a message that steers the running turn stays plain.
     const ensemble = !!s.ensemble && how !== "steer";
-    void c.send(ensembleText(value, ensemble), how ? { how } : {}).then((sent) => {
+    const at = edits.current;
+    void c.send(ensembleText(value, ensemble), { ...(how ? { how } : {}), ...(fromBox ? { fromDraft: true } : { attachments: [] }) }).then((sent) => {
       if (!sent) return;
       // Ensemble is for one message: the next one is an ordinary turn again unless the chip is pressed again.
       if (ensemble) c.setEnsemble?.(false);
-      if (!fromBox || ta.current?.value !== value) return;
+      if (!fromBox || !ta.current || edits.current !== at) return;
       setText("");
       c.saveDraft(convId, "");
     });
@@ -378,12 +402,27 @@ export function Composer({ c, s, compact, placeholder, hero }: { c: Controller; 
   useEffect(() => {
     let live = true;
     void c.draftOf(convId).then((d) => {
-      if (live && d && !ta.current?.value) setText(d);
+      if (!live || !d || ta.current?.value) return;
+      edits.current++;
+      setText(d);
     });
     return () => {
       live = false;
     };
   }, [convId]);
+  // The controller cleared this chat's saved draft because the message typed in it went out, and nothing was typed
+  // since (it checks): this composer may not be the one it was sent from (a new chat became this chat meanwhile), so
+  // it empties too, unless something was typed between that check and now (the draft's version moved on). A clear from
+  // before this composer was made is not one of its own.
+  const reset = s.draftReset;
+  const resetSeen = useRef(reset?.n);
+  useEffect(() => {
+    if (!reset || reset.n === resetSeen.current) return;
+    resetSeen.current = reset.n;
+    if (reset.convId !== convId || c.draftRevision(convId) !== reset.rev) return;
+    edits.current++;
+    setText("");
+  }, [reset?.n]);
   const slash = slashMatches(text, s.skills);
   const wasSlash = useRef(false);
   useEffect(() => {
@@ -393,6 +432,7 @@ export function Composer({ c, s, compact, placeholder, hero }: { c: Controller; 
   }, [text]);
   /** Put text in the composer for the person to finish and send. */
   const fill = (value: string) => {
+    edits.current++;
     setText(value);
     c.saveDraft(convId, value);
     ta.current?.focus();
@@ -460,6 +500,38 @@ export function Composer({ c, s, compact, placeholder, hero }: { c: Controller; 
         <Button size="sm" onClick={() => void c.restoreFailedSend(text)}>Restore to composer</Button>
         <Button size="sm" onClick={() => void c.discardFailedSend()}>Clear saved copy</Button>
       </div>}
+      {kept && <div class="queue" role="status" aria-label="Unsent messages">
+        <span>
+          {kept.fromConv
+            ? <>Unsent message kept for the chat “{s.convs.find((x) => x.id === kept.fromConv)?.title ?? "an earlier chat"}”{kept.kind === "sending" ? " (it may have been sent)" : ""}</>
+            : <>Unsent message kept from a new chat that {kept.kind === "failed" ? "could not start" : kept.kind === "sending" ? "closed before it was saved (it may have been sent)" : "was left before it was saved"}</>}: {kept.text.length > 80 ? `${kept.text.slice(0, 80)}…` : kept.text || (kept.attachments.length ? "(attachments only)" : "(no words)")}
+          {" "}({kept.attachments.length} attachments{kept.lostImages ? `; ${kept.lostImages} ${kept.lostImages === 1 ? "image" : "images"} to attach again` : ""}{s.recovered.length > 1 ? `; ${s.recovered.length - 1} more kept` : ""})
+        </span>
+        {kept.dispatch && kept.owner
+          // Its view stopped renewing it but never let it go: it may be suspended with the run still going. Both choices
+          // can be wrong then, so they are made only under this warning (`Resolve.unresponsive`).
+          ? <>
+            <span role="alert"> The view that sent it stopped responding without letting it go and may still be running it: restoring it may send it twice, and saying it was sent may lose it if that run fails. Check the chat first.</span>
+            <Button size="sm" onClick={() => void c.discardRecovered(kept.id, { resolve: true, unresponsive: true })}>It was sent</Button>
+            <Button size="sm" onClick={() => void c.restoreRecovered(kept.id, { resolve: true, unresponsive: true })}>Restore anyway</Button>
+          </>
+          : kept.dispatch
+          // Handed to a run that may have sent it: only the person can settle that, so both choices say which they made.
+          ? <>
+            <Button size="sm" onClick={() => void c.discardRecovered(kept.id, { resolve: true })}>It was sent</Button>
+            <Button size="sm" onClick={() => void c.restoreRecovered(kept.id, { resolve: true })}>Not sent: restore</Button>
+          </>
+          : <>
+            <Button size="sm" onClick={() => void c.restoreRecovered(kept.id)}>{kept.fromConv ? "Restore in its chat" : "Restore in new chat"}</Button>
+            <Button size="sm" onClick={() => void c.discardRecovered(kept.id)}>Discard</Button>
+          </>}
+      </div>}
+      {!!s.imageLoss && <div class="queue" role="alert" aria-label="Images not kept">
+        <span>
+          {s.imageLoss === 1 ? "An image" : `${s.imageLoss} images`} of this unsent message could not be kept (too large to save), so {s.imageLoss === 1 ? "it was" : "they were"} taken out. Attach {s.imageLoss === 1 ? "it" : "them"} again before sending.
+        </span>
+        <Button size="sm" onClick={() => c.dismissImageLoss()}>Dismiss</Button>
+      </div>}
       <Queue c={c} s={s} />
       <BudgetCard c={c} s={s} />
       {s.error && <ErrorNote error={s.error} />}
@@ -511,6 +583,7 @@ export function Composer({ c, s, compact, placeholder, hero }: { c: Controller; 
             placeholder={noModels ? "Add a model in Settings › Models to start" : placeholder ?? (running ? (followUp === "steer" ? "Steer the run: it stops what it is saying and takes this in (Alt+Enter queues instead)" : "Reply, or ask something else (sent when this run is done; Alt+Enter steers instead)") : "Ask the agent to do something")}
             onInput={(e) => {
               const v = (e.target as HTMLTextAreaElement).value;
+              edits.current++;
               setText(v);
               c.saveDraft(convId, v);
             }}

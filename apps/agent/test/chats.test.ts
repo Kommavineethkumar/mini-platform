@@ -154,7 +154,16 @@ function stub() {
     },
     kv: { get: async (k: string) => kv.get(k), set: async (k: string, v: unknown) => void kv.set(k, structuredClone(v)), delete: async (k: string) => void kv.delete(k) },
     model: { models: async () => [{ id: "m1", provider: "p", default: true }] },
-    cap: async (c: string, op: string) => (c === "actions.invoke" && op === "list" ? { actions: [] } : {}),
+    // Chat deletion fails closed without compare-and-swap, so the host stub provides it like the real storage.kv does.
+    cap: async (c: string, op: string, arg?: any) => {
+      if (c === "storage.kv" && op === "compareExchange") {
+        const expected = arg.expected.present ? arg.expected.value : undefined;
+        if (JSON.stringify(kv.get(arg.key)) !== JSON.stringify(expected)) return { swapped: false };
+        if (arg.replacement.present) kv.set(arg.key, structuredClone(arg.replacement.value)); else kv.delete(arg.key);
+        return { swapped: true };
+      }
+      return c === "actions.invoke" && op === "list" ? { actions: [] } : {};
+    },
     capStream: async function* () {
       yield { type: "text", text: "Sure." };
       yield { type: "done", stopReason: "end_turn", usage: { inputTokens: 1, outputTokens: 1 } };

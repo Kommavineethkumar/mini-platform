@@ -90,17 +90,52 @@ describe("hero starters go through the composer's own submission", () => {
     await show(t);
     await type("my unfinished thought");
     await click("triage-tasks");
-    expect(t.sent).toEqual([{ text: "team: Review open tasks and suggest priorities", opts: {} }]);
+    expect(t.sent).toEqual([{ text: "team: Review open tasks and suggest priorities", opts: { attachments: [] } }]);
     expect(t.c.setEnsemble).toHaveBeenCalledWith(false);
     expect(root.querySelector("textarea")!.value).toBe("my unfinished thought");
     expect(t.drafts.get(undefined)).toBe("my unfinished thought");
+  });
+
+  it("marks a typed message as the composer's own draft, and a starter as not", async () => {
+    const t = setup();
+    await show(t);
+    await type("Review open tasks and suggest priorities");
+    await act(async () => { root.querySelector("textarea")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); await Promise.resolve(); });
+    await click("triage-tasks");
+    expect(t.sent).toEqual([
+      { text: "Review open tasks and suggest priorities", opts: { fromDraft: true } },
+      { text: "Review open tasks and suggest priorities", opts: { attachments: [] } },
+    ]);
+  });
+
+  it("keeps the same words retyped while the send was still going: only the text that was sent is cleared", async () => {
+    const t = setup();
+    let finish!: (v: boolean) => void;
+    t.c.send.mockImplementationOnce(async (text: string, opts: unknown) => { t.sent.push({ text, opts }); return new Promise<boolean>((r) => { finish = r; }); });
+    await show(t);
+    await type("Tidy my notes");
+    await act(async () => { root.querySelector("textarea")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); await Promise.resolve(); });
+    await type("");
+    await type("Tidy my notes");
+    await act(async () => { finish(true); await Promise.resolve(); await Promise.resolve(); });
+    expect(root.querySelector("textarea")!.value).toBe("Tidy my notes");
+    expect(t.drafts.get(undefined)).toBe("Tidy my notes");
+  });
+
+  it("clears the typed text once its send goes through when nothing was typed meanwhile", async () => {
+    const t = setup();
+    await show(t);
+    await type("Tidy my notes");
+    await act(async () => { root.querySelector("textarea")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); await Promise.resolve(); await Promise.resolve(); });
+    expect(root.querySelector("textarea")!.value).toBe("");
+    expect(t.drafts.get(undefined)).toBe("");
   });
 
   it("queues a starter behind a running turn instead of bypassing the follow-up choice", async () => {
     const t = setup({ ensemble: true, session: { running: true, queue: [] } });
     await show(t);
     await click("triage-tasks");
-    expect(t.sent).toEqual([{ text: "team: Review open tasks and suggest priorities", opts: { how: "queue" } }]);
+    expect(t.sent).toEqual([{ text: "team: Review open tasks and suggest priorities", opts: { how: "queue", attachments: [] } }]);
   });
 
   it("does not send a starter while a failed send is held for the person to resolve", async () => {
@@ -125,5 +160,37 @@ describe("hero starters go through the composer's own submission", () => {
     await click("compact");
     expect(root.querySelector("textarea")!.value).toBe("/compact the vendor about pricing");
     expect(t.c.send).not.toHaveBeenCalled();
+  });
+});
+
+describe("an unsent message whose outcome is unknown", () => {
+  const show = async (rec: Record<string, unknown>) => {
+    const c = {
+      followUpDefault: () => "queue", todoItems: () => [], attachSources: () => [], contextMeter: () => null,
+      loadSkills: async () => {}, draftOf: async () => "", saveDraft: () => {}, send: async () => true,
+      discardRecovered: vi.fn(async () => {}), restoreRecovered: vi.fn(async () => {}),
+    };
+    const s = { session: { running: false, queue: [] }, skills: [], models: [], modelsLoaded: false, attachments: [], mode: "ask", thinking: "off", convs: [], recovered: [rec] };
+    await act(async () => { render(<Composer c={c as never} s={s as never} />, root); });
+    const button = (label: string) => [...root.querySelectorAll("button")].find((b) => b.textContent === label);
+    return { c, button };
+  };
+  const base = { id: "kept_1", kind: "sending", text: "Ship it", attachments: [], at: 1, dispatch: 5 };
+
+  it("left by a view that let it go: the person resolves it with a plain choice", async () => {
+    const { c, button } = await show(base);
+    expect(root.querySelector('[aria-label="Unsent messages"] [role="alert"]')).toBeNull();
+    button("Not sent: restore")!.click();
+    expect(c.restoreRecovered).toHaveBeenCalledWith("kept_1", { resolve: true });
+  });
+
+  it("still held by a view that stopped responding: both choices come only under an explicit warning", async () => {
+    const { c, button } = await show({ ...base, owner: "view_b", leaseUntil: 1 });
+    expect(root.querySelector('[aria-label="Unsent messages"] [role="alert"]')!.textContent).toContain("may still be running it");
+    expect(button("Not sent: restore")).toBeUndefined();
+    button("Restore anyway")!.click();
+    expect(c.restoreRecovered).toHaveBeenCalledWith("kept_1", { resolve: true, unresponsive: true });
+    button("It was sent")!.click();
+    expect(c.discardRecovered).toHaveBeenCalledWith("kept_1", { resolve: true, unresponsive: true });
   });
 });

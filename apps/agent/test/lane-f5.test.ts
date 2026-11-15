@@ -294,7 +294,15 @@ describe("deleting a chat forgets what only it taught and removes what it made (
       context: { workspace: "local:w" }, settings: {}, on: () => () => {},
       kv: { get: async (k: string) => kv.get(k), set: async (k: string, v: unknown) => kv.set(k, v), delete: async (k: string) => kv.delete?.(k) },
       model: { models: async () => [{ id: "m1", provider: "p", default: true }] },
-      cap: async (c: string, op: string) => (c === "actions.invoke" && op === "list" ? { actions: [] } : {}),
+      // Chat deletion fails closed without compare-and-swap, so the host stub provides it like the real storage.kv does.
+      cap: async (c: string, op: string, arg?: any) => {
+        if (c === "storage.kv" && op === "compareExchange") {
+          const expected = arg.expected.present ? arg.expected.value : undefined;
+          const replacement = arg.replacement.present ? arg.replacement.value : undefined;
+          return { swapped: await kv.compareExchange(arg.key, expected, replacement) };
+        }
+        return c === "actions.invoke" && op === "list" ? { actions: [] } : {};
+      },
       capStream: async function* () {},
       actions: { list: async () => [] },
       ui: { setTitle() {}, island() {}, openView() {} },

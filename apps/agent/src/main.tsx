@@ -5,6 +5,7 @@ import { render } from "preact";
 import { Chat } from "./ui/Chat";
 import { hasLaunch, parseLaunch } from "./core/launch";
 import { Controller } from "./ui/controller";
+import { bindViewLifecycle } from "./ui/lifecycle";
 import { Panel } from "./ui/Panel";
 import { RunView } from "./ui/RunView";
 import { Tasks } from "./ui/Tasks";
@@ -24,6 +25,8 @@ async function boot() {
     return;
   }
   const c = new Controller(mini, init);
+  // Every view writes what it has unsent when hidden and lets go of it when the page goes (reload, close, a pane removed).
+  bindViewLifecycle(c);
   const view = init.view?.id ?? viewParam ?? "main";
   const params = (init.view?.params ?? {}) as { runId?: string; conversationId?: string };
   const launch = parseLaunch(init.view?.params);

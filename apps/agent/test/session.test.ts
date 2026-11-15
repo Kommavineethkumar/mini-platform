@@ -234,7 +234,7 @@ describe("runs at once (H3)", () => {
     a!();
   });
 
-  it("stopping a run that waits for a slot drops it without starting", async () => {
+  it("stopping a run that waits for a slot holds it queued without starting", async () => {
     const { p, gates } = held();
     const slots = new RunSlots(() => 1);
     const s1 = new AgentSession(p, () => opts(), undefined, undefined, slots, () => "queue");
@@ -246,6 +246,7 @@ describe("runs at once (H3)", () => {
     s2.stop();
     await s2.idle();
     expect(s2.snapshot.running).toBe(false);
+    expect(s2.snapshot.queue.map((q) => q.text)).toEqual(["two"]);
     gates[0]();
     await s1.idle();
     expect(p.requests).toHaveLength(1);

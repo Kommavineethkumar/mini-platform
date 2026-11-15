@@ -5,10 +5,11 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { runSummary } from "../src/core/store";
+import { AgentStore, convSummary, runSummary } from "../src/core/store";
 import type { Queued } from "../src/core/loop";
 import type { Conversation, ConvItem, ModelMessage, Run } from "../src/core/types";
 import { ANSWER_TIMEOUT_MS } from "../src/ui/askBridge";
+import { bindViewLifecycle } from "../src/ui/lifecycle";
 import { looksLikeSecret } from "../src/ui/AskCard";
 import { BLUEPRINTS, DEFAULT_CHECKIN_PROMPT, accessLine, availableBotScopes, botExtras, botWorking, scheduleArgsFromHint, scheduleSuggestion } from "../src/ui/bot";
 import { TRIAGE_HINT } from "../src/ui/BotStudio";
@@ -22,6 +23,7 @@ import { RunBody } from "../src/ui/parts";
 import { contextsOf, rewindTo } from "../src/ui/rewind";
 import { RunView } from "../src/ui/RunView";
 import { Tasks } from "../src/ui/Tasks";
+import { REFRESH_MIN_MS, UNSENT_EVENT, UnsentStore } from "../src/ui/unsent";
 import { action } from "./fake";
 
 type Invoke = (action: string, input: any) => any;
@@ -854,6 +856,59 @@ describe("7 · Check-in model, app scopes and the bot's working state", () => {
 
 // ===========================================================================================================================
 
+describe("7a · A bot message a failed run already admitted", () => {
+  const admitted: Queued = { id: "out_1", text: "Archive the board", admitted: "run_gone" };
+  async function openBot(o: { held?: boolean } = {}) {
+    const ctx = await setup();
+    ctx.data.set("send-outbox:conv_bot", [admitted]);
+    if (o.held) ctx.data.set("conv-lock:conv_bot", { id: "run_gone", at: 1 });
+    await seed(ctx.c, chat([], [], { id: "conv_bot", title: "Scout", bot: true }));
+    await act(async () => { await ctx.c.refreshBotStatus("conv_bot"); });
+    await show(ctx.c);
+    return ctx;
+  }
+  const notSentBox = () => [...document.querySelectorAll<HTMLLabelElement>(".br-check")].find((l) => l.textContent?.includes("it was not sent"))!.querySelector("input")!;
+
+  it("is shown as possibly sent, never as an ordinary unsent message to restore", async () => {
+    await openBot();
+    expect(document.body.textContent).toContain("may already have been sent");
+    expect(document.body.textContent).not.toContain("wasn't confirmed");
+    expect(btn("Restore to composer")).toBeUndefined();
+    expect(btn("Not sent: restore to composer")!.disabled).toBe(true);
+  });
+
+  it("restores only after the person checks it was not sent, taking it out of the journal", async () => {
+    const { c, data } = await openBot();
+    await act(() => { notSentBox().click(); });
+    expect(btn("Not sent: restore to composer")!.disabled).toBe(false);
+    await act(async () => { btn("Not sent: restore to composer")!.click(); });
+    await settle(5);
+    expect(c.state.error).toBeUndefined();
+    // The composer took it (and consumed the prefill); nothing was sent.
+    expect(document.querySelector<HTMLTextAreaElement>("#ag-input")!.value).toBe("Archive the board");
+    expect(c.state.sessions.conv_bot?.running ?? false).toBe(false);
+    expect(data.get("send-outbox:conv_bot")).toEqual([]);
+    expect(document.body.textContent).not.toContain("may already have been sent");
+  });
+
+  it("clears it when the person says it was sent", async () => {
+    const { c, data } = await openBot();
+    await act(async () => { btn("It was sent: clear copy")!.click(); });
+    await settle(5);
+    expect(data.get("send-outbox:conv_bot")).toEqual([]);
+    expect(c.state.prefill).toBeUndefined();
+  });
+
+  it("offers neither answer while an earlier run still holds the bot", async () => {
+    const { data } = await openBot({ held: true });
+    expect(btn("It was sent: clear copy")!.disabled).toBe(true);
+    expect(btn("Not sent: restore to composer")!.disabled).toBe(true);
+    expect(notSentBox().disabled).toBe(true);
+    expect(document.body.textContent).toContain("may still be working on it");
+    expect(data.get("send-outbox:conv_bot")).toEqual([admitted]);
+  });
+});
+
 describe("7b · Bots made elsewhere (Portal, Recipes, other apps) keep what they were given", () => {
   const portalScopes = ["*", "mcp:github.search", "notes.*", "teamboard.task.create.v1", "a.b-c_d:e*"];
 
@@ -954,11 +1009,12 @@ describe("7b · Bots made elsewhere (Portal, Recipes, other apps) keep what they
     // The run got both images.
     const conv = data.get("conv:conv_bot") as Conversation;
     expect(conv.items.find((i) => i.kind === "user")).toMatchObject({ attachments: [{ label: "a.png" }, { label: "b.png" }, { label: "Docs" }] });
-    // Restoring such a copy says which images have to be attached again.
+    // Restoring such a copy (still in the journal, never admitted) says which images have to be attached again.
+    data.set("send-outbox:conv_bot", journal);
     c.set({ failedSend: journal[0] });
     await c.restoreFailedSend("");
     expect(c.state.attachments.map((a) => a.label)).toEqual(["Docs"]);
-    expect(c.state.info).toContain("2 images were too large");
+    expect(c.state.imageLoss).toBe(2);
   });
 });
 
@@ -1083,6 +1139,95 @@ describe("the hero card of a new chat", () => {
     expect(root.querySelector("main")!.className).not.toContain("ag-hero");
     expect(root.querySelector(".composer.hero")).toBeNull();
     expect(root.querySelector(".ag-dither.thread")).not.toBeNull();
+  });
+
+  it("sends a starter without taking a cross-app hand-off's draft: its text and its attachment stay for the person to send", async () => {
+    const { c, emit } = await setup();
+    c.watchHandoffs();
+    await show(c);
+    const handed = { kind: "terminal", label: "Terminal: npm test", text: "Error: cannot find module 'x'" };
+    await act(async () => {
+      emit("command", { name: "view.params", args: { params: { prefill: "Why did this fail?", attachments: [handed], source: "terminal" } } });
+      await new Promise((r) => setTimeout(r, 10));
+    });
+    const input = () => root.querySelector<HTMLTextAreaElement>("#ag-input")!;
+    expect(input().value).toBe("Why did this fail?");
+    expect(c.state.attachments).toMatchObject([handed]);
+    const send = vi.spyOn(c, "send");
+    await act(async () => { btn("/workspace-brief")!.click(); });
+    await settle(30);
+    const first = c.state.conv!.items[0] as { kind: string; text: string; attachments?: unknown[] };
+    expect(first).toMatchObject({ kind: "user", text: "Give me a brief of this workspace and open apps" });
+    expect(first.attachments ?? []).toEqual([]);
+    // The hand-off is still the person's to send: the chip stays, and the typed message takes it along.
+    expect(c.state.attachments).toMatchObject([handed]);
+    expect(root.querySelector(".composer")!.textContent).toContain("Terminal: npm test");
+    expect(send).toHaveBeenCalledWith("Give me a brief of this workspace and open apps", { attachments: [] });
+    await idle(c);
+    // The starter opened a new chat; the hand-off's words moved into its composer with it.
+    expect(input().value).toBe("Why did this fail?");
+    await act(async () => { input().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+    await settle(30);
+    expect(send).toHaveBeenLastCalledWith("Why did this fail?", { fromDraft: true });
+    const users = c.state.conv!.items.filter((i) => i.kind === "user") as { text: string; attachments?: { label: string }[] }[];
+    expect(users.at(-1)).toMatchObject({ text: "Why did this fail?", attachments: [{ label: "Terminal: npm test" }] });
+    expect(c.state.attachments).toEqual([]);
+  });
+
+  it("keeps a hand-off's draft in the new chat even when its words are exactly the starter that went out", async () => {
+    const { c, emit } = await setup();
+    c.watchHandoffs();
+    await show(c);
+    const words = "Give me a brief of this workspace and open apps";
+    await act(async () => {
+      emit("command", { name: "view.params", args: { params: { prefill: words, source: "terminal" } } });
+      await new Promise((r) => setTimeout(r, 10));
+    });
+    const input = () => root.querySelector<HTMLTextAreaElement>("#ag-input")!;
+    expect(input().value).toBe(words);
+    await act(async () => { btn("/workspace-brief")!.click(); });
+    await settle(30);
+    await idle(c);
+    const id = c.state.conv!.id;
+    expect(c.state.conv!.items.filter((i) => i.kind === "user")).toHaveLength(1);
+    // The starter sent the same words, but the composer's draft never left: it is still there to send.
+    expect(input().value).toBe(words);
+    expect(await c.draftOf(id)).toBe(words);
+  });
+
+  it("does not show a typed first message again once its new chat exists", async () => {
+    const { c } = await setup();
+    await show(c);
+    const input = () => root.querySelector<HTMLTextAreaElement>("#ag-input")!;
+    await type(input(), "Tidy my notes");
+    await act(async () => { input().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+    await settle(30);
+    await idle(c);
+    const id = c.state.conv!.id;
+    expect(c.state.conv!.items[0]).toMatchObject({ kind: "user", text: "Tidy my notes" });
+    expect(input().value).toBe("");
+    expect(await c.draftOf(id)).toBe("");
+  });
+
+  it("drops a typed message the chat claims before its composer clears, but keeps an edit made while the chat was created", async () => {
+    // Sent from the draft, and the chat appears before the composer clears it: the words are that message, not a draft.
+    const a = await setup();
+    a.c.saveDraft(undefined, "Tidy my notes");
+    await act(async () => { await a.c.send("Tidy my notes", { fromDraft: true }); });
+    await idle(a.c);
+    expect(a.c.state.conv!.items[0]).toMatchObject({ kind: "user", text: "Tidy my notes" });
+    expect(await a.c.draftOf(a.c.state.conv!.id)).toBe("");
+    // The same send, but the person retyped the very same words before the chat existed: that is a new, unsent draft.
+    const b = await setup();
+    b.c.saveDraft(undefined, "Tidy my notes");
+    const sending = b.c.send("Tidy my notes", { fromDraft: true });
+    b.c.saveDraft(undefined, "");
+    b.c.saveDraft(undefined, "Tidy my notes");
+    await act(async () => { await sending; });
+    await idle(b.c);
+    expect(b.c.state.conv!.items.filter((i) => i.kind === "user")).toHaveLength(1);
+    expect(await b.c.draftOf(b.c.state.conv!.id)).toBe("Tidy my notes");
+    expect(await b.c.draftOf(undefined)).toBe("");
   });
 
   it("keeps the send button in place but marks it empty until something is typed", async () => {
@@ -1213,5 +1358,1480 @@ describe("the chat hosted in Mini's shell", () => {
     expect(titles).toHaveBeenLastCalledWith("Notes", "Agent");
     expect(root.querySelector(".ag-head .title")).toBeNull();
     expect(root.querySelector('.ag-head [aria-label="New chat"]')).not.toBeNull();
+  });
+});
+
+describe("new chats, hand-offs and chips stay with the chat they belong to", () => {
+  it("gives each new chat its own session when their first saves finish out of order", async () => {
+    const { c } = await setup();
+    const save = AgentStore.prototype.saveConversation;
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    let held = false;
+    vi.spyOn(AgentStore.prototype, "saveConversation").mockImplementation(async function (this: AgentStore, conv: Conversation, o?: { raw?: boolean }) {
+      const first = conv.items.find((i) => i.kind === "user") as { text: string } | undefined;
+      if (!held && first?.text === "Alpha task") { held = true; await gate; }
+      return save.call(this, conv, o);
+    });
+    await act(async () => { await c.send("Alpha task", { literal: true }); });
+    await act(async () => { c.newChat(); });
+    await act(async () => { await c.send("Beta task", { literal: true }); });
+    await settle(30);
+    await act(async () => { release(); });
+    await settle(30);
+    await idle(c);
+    // The open new chat is the one sent from it, not the one whose save happened to be held up.
+    expect((c.state.conv!.items[0] as { text: string }).text).toBe("Beta task");
+    const beta = c.state.conv!.id;
+    const alpha = c.state.convs.find((x) => x.id !== beta && x.title.startsWith("Alpha"))!.id;
+    // A follow-up typed in Beta goes to Beta's chat.
+    await act(async () => { await c.send("Beta follow-up", { literal: true }); });
+    await idle(c);
+    const users = async (id: string) => ((await c.store.getConversation(id))!.items.filter((i) => i.kind === "user") as { text: string }[]).map((i) => i.text);
+    expect(await users(beta)).toEqual(["Beta task", "Beta follow-up"]);
+    expect(await users(alpha)).toEqual(["Alpha task"]);
+  });
+
+  it("does not apply or send a hand-off into another chat when the chat it names cannot be opened", async () => {
+    const { c, emit } = await setup();
+    c.watchHandoffs();
+    await seed(c, chat([user("m1", "Earlier")], []));
+    const send = vi.spyOn(c, "send");
+    await act(async () => {
+      emit("command", { name: "view.params", args: { params: { conversationId: "conv_missing", prefill: "Run the report", send: true, attachments: [{ kind: "terminal", label: "Terminal: x", text: "x" }] } } });
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(send).not.toHaveBeenCalled();
+    expect(c.state.conv!.id).toBe("conv_1");
+    expect(c.state.attachments).toEqual([]);
+    expect(c.state.prefill).toBeUndefined();
+    expect(c.state.error).toBeTruthy();
+  });
+
+  it("does not send a hand-off into the chat the person moved to while its own chat was still opening", async () => {
+    const { c, emit } = await setup();
+    c.watchHandoffs();
+    await seed(c, chat([user("m1", "Earlier")], [], { id: "conv_target", title: "Target" }));
+    await act(async () => { c.newChat(); });
+    const get = AgentStore.prototype.getConversation;
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    vi.spyOn(AgentStore.prototype, "getConversation").mockImplementation(async function (this: AgentStore, id: string) {
+      if (id === "conv_target") await gate;
+      return get.call(this, id);
+    });
+    const send = vi.spyOn(c, "send");
+    await act(async () => {
+      emit("command", { name: "view.params", args: { params: { conversationId: "conv_target", prefill: "Run the report", send: true } } });
+      await new Promise((r) => setTimeout(r, 5));
+    });
+    // The person starts something else before the target chat has loaded.
+    await act(async () => { c.newChat(); });
+    await act(async () => { release(); await new Promise((r) => setTimeout(r, 20)); });
+    expect(send).not.toHaveBeenCalled();
+    expect(c.state.conv).toBeUndefined();
+  });
+
+  it("keeps a hand-off's chips with its chat when the person opens another chat", async () => {
+    const { c, emit } = await setup();
+    c.watchHandoffs();
+    await seed(c, chat([user("m1", "Earlier")], []));
+    await act(async () => { c.newChat(); });
+    const handed = { kind: "terminal", label: "Terminal: npm test", text: "Error" };
+    await act(async () => {
+      emit("command", { name: "view.params", args: { params: { prefill: "Why did this fail?", attachments: [handed] } } });
+      await new Promise((r) => setTimeout(r, 10));
+    });
+    expect(c.state.attachments).toMatchObject([handed]);
+    await act(async () => { await c.open("conv_1"); });
+    expect(c.state.attachments).toEqual([]);
+    await act(async () => { c.newChat(); });
+    expect(c.state.attachments).toMatchObject([handed]);
+  });
+
+  it("leaves a starter's held-back chips with its new chat, not with the next chat opened", async () => {
+    const { c, emit } = await setup();
+    c.watchHandoffs();
+    await seed(c, chat([user("m1", "Earlier")], []));
+    await act(async () => { c.newChat(); });
+    await show(c);
+    const handed = { kind: "terminal", label: "Terminal: npm test", text: "Error" };
+    await act(async () => {
+      emit("command", { name: "view.params", args: { params: { prefill: "Why did this fail?", attachments: [handed] } } });
+      await new Promise((r) => setTimeout(r, 10));
+    });
+    await act(async () => { btn("/workspace-brief")!.click(); });
+    await settle(30);
+    await idle(c);
+    const started = c.state.conv!.id;
+    expect(c.state.attachments).toMatchObject([handed]);
+    await act(async () => { await c.open("conv_1"); });
+    expect(c.state.attachments).toEqual([]);
+    await act(async () => { await c.open(started); });
+    expect(c.state.attachments).toMatchObject([handed]);
+  });
+
+  it("sends to the chat it was sent from when the person opens another while a skill is still being read", async () => {
+    const { c } = await setup();
+    await seed(c, chat([user("m1", "Other")], [], { id: "conv_other", title: "Other" }));
+    await seed(c, chat([user("m1", "Earlier")], []));
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    (c as unknown as { platform: { readSkill(id: string): Promise<unknown> } }).platform.readSkill = async () => { await gate; return { name: "report", body: "Write a report." }; };
+    c.set({ skills: [{ id: "profile:report", name: "report", description: "", source: "profile" }] as never });
+    const chip = { kind: "terminal", label: "Terminal: npm test", text: "Error" } as never;
+    c.set({ attachments: [chip] });
+    const sending = c.send("/report Q3 numbers");
+    // The person moves to another chat while the skill loads.
+    await act(async () => { await c.open("conv_other"); });
+    await act(async () => { release(); await sending; });
+    await idle(c);
+    const users = async (id: string) => (await c.store.getConversation(id))!.items.filter((i) => i.kind === "user") as { text: string; attachments?: { label: string }[] }[];
+    expect((await users("conv_other")).map((u) => u.text)).toEqual(["Other"]);
+    const sent = (await users("conv_1")).at(-1)!;
+    expect(sent.text).toBe("/report Q3 numbers");
+    expect(sent.attachments?.map((a) => a.label)).toEqual(["Terminal: npm test", "report"]);
+    // The chat shown is the one moved to, with its own (no) chips; the sent chip left the chat it went out from.
+    expect(c.state.conv!.id).toBe("conv_other");
+    expect(c.state.attachments).toEqual([]);
+    await act(async () => { await c.open("conv_1"); });
+    expect(c.state.attachments).toEqual([]);
+  });
+
+  it("starts the new chat it was sent from, and its sent chips stay gone, when the person opens another chat meanwhile", async () => {
+    const { c } = await setup();
+    await seed(c, chat([user("m1", "Earlier")], []));
+    await act(async () => { c.newChat(); });
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    (c as unknown as { platform: { readSkill(id: string): Promise<unknown> } }).platform.readSkill = async () => { await gate; return { name: "report", body: "Write a report." }; };
+    c.set({ skills: [{ id: "profile:report", name: "report", description: "", source: "profile" }] as never, attachments: [{ kind: "terminal", label: "Terminal: npm test", text: "Error" } as never] });
+    const sending = c.send("/report Q3 numbers");
+    await act(async () => { await c.open("conv_1"); });
+    await act(async () => { release(); await sending; });
+    await idle(c);
+    expect(c.state.conv!.id).toBe("conv_1");
+    expect((await c.store.getConversation("conv_1"))!.items.filter((i) => i.kind === "user")).toHaveLength(1);
+    const started = c.state.convs.find((x) => x.id !== "conv_1")!;
+    const first = (await c.store.getConversation(started.id))!.items[0] as { text: string; attachments?: { label: string }[] };
+    expect(first.text).toBe("/report Q3 numbers");
+    expect(first.attachments?.map((a) => a.label)).toEqual(["Terminal: npm test", "report"]);
+    // The chip that went out does not come back, neither in the chat it started nor in the next new chat.
+    await act(async () => { await c.open(started.id); });
+    expect(c.state.attachments).toEqual([]);
+    await act(async () => { c.newChat(); });
+    expect(c.state.attachments).toEqual([]);
+  });
+
+  it("opens a new chat's first save from the list without a second session: it waits for the session running it", async () => {
+    const { c } = await setup();
+    const saveConv = AgentStore.prototype.saveConversation;
+    const saveRun = AgentStore.prototype.saveRun;
+    const gates = new Map<string, () => void>();
+    const hold = (key: string) => new Promise<void>((r) => gates.set(key, r));
+    const alphaSaved = hold("alpha-conv");
+    const alphaRun = hold("alpha-run");
+    const betaRun = hold("beta-run");
+    const heldOnce = new Set<string>();
+    const once = (key: string) => !heldOnce.has(key) && !!heldOnce.add(key);
+    vi.spyOn(AgentStore.prototype, "saveConversation").mockImplementation(async function (this: AgentStore, conv: Conversation, o?: { raw?: boolean }) {
+      const first = conv.items.find((i) => i.kind === "user") as { text: string } | undefined;
+      if (first?.text === "Alpha task" && once("alpha-conv")) await alphaSaved;
+      return saveConv.call(this, conv, o);
+    });
+    vi.spyOn(AgentStore.prototype, "saveRun").mockImplementation(async function (this: AgentStore, r: Run, index?: boolean) {
+      // Each new chat's first save is announced, then its run is held: the chat is listed, but no session has said it is theirs.
+      if (r.prompt === "Alpha task" && once("alpha-run")) await alphaRun;
+      if (r.prompt === "Beta task" && once("beta-run")) await betaRun;
+      return saveRun.call(this, r, index);
+    });
+    const made = vi.spyOn(c as unknown as { makeSession(id?: string): unknown }, "makeSession");
+    await act(async () => { await c.send("Alpha task", { literal: true }); });
+    await act(async () => { c.newChat(); });
+    await act(async () => { await c.send("Beta task", { literal: true }); });
+    await settle(20);
+    await act(async () => { gates.get("alpha-conv")!(); });
+    await settle(20);
+    const alpha = c.state.convs.find((x) => x.title.startsWith("Alpha"))!.id;
+    // The person opens Alpha from the list while neither new chat's session has claimed its chat yet.
+    let opened: boolean | undefined;
+    const opening = c.open(alpha).then((v) => { opened = v; });
+    await settle(20);
+    // Its session claimed it from its first save (the chat's identity is known from there, before its run is saved):
+    // opening it waits for nothing more, and goes through that session (checked below).
+    expect(opened).toBe(true);
+    await act(async () => { gates.get("alpha-run")!(); await opening; });
+    expect(opened).toBe(true);
+    expect(c.state.conv!.id).toBe(alpha);
+    // A follow-up goes through the session that ran Alpha's first turn, not a new one made for the chat.
+    await act(async () => { await c.send("Alpha follow-up", { literal: true }); });
+    await act(async () => { gates.get("beta-run")!(); });
+    await idle(c);
+    expect(made.mock.calls.filter(([id]) => id === alpha)).toEqual([]);
+    const users = async (id: string) => ((await c.store.getConversation(id))!.items.filter((i) => i.kind === "user") as { text: string }[]).map((i) => i.text);
+    expect(await users(alpha)).toEqual(["Alpha task", "Alpha follow-up"]);
+    const beta = c.state.convs.find((x) => x.title.startsWith("Beta"))!.id;
+    expect(await users(beta)).toEqual(["Beta task"]);
+  });
+
+  it("keeps a started new chat's unsent draft and chips for its own chat, not for the next new chat started before it saves", async () => {
+    const { c, emit } = await setup();
+    c.watchHandoffs();
+    await seed(c, chat([user("m1", "Earlier")], []));
+    await act(async () => { c.newChat(); });
+    await show(c);
+    const handed = { kind: "terminal", label: "Terminal: npm test", text: "Error" };
+    await act(async () => {
+      emit("command", { name: "view.params", args: { params: { prefill: "Why did this fail?", attachments: [handed] } } });
+      await new Promise((r) => setTimeout(r, 10));
+    });
+    // The starter's chat is slow to save: it is still a pending new chat when the person moves on.
+    const save = AgentStore.prototype.saveConversation;
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    let held = false;
+    vi.spyOn(AgentStore.prototype, "saveConversation").mockImplementation(async function (this: AgentStore, conv: Conversation, o?: { raw?: boolean }) {
+      if (!held && conv.id !== "conv_1") { held = true; await gate; }
+      return save.call(this, conv, o);
+    });
+    await act(async () => { btn("/workspace-brief")!.click(); });
+    await settle(10);
+    expect(c.state.conv).toBeUndefined();
+    await act(async () => { await c.open("conv_1"); });
+    await act(async () => { c.newChat(); });
+    await settle(10);
+    // The second new chat starts empty: the hand-off's text and chip are the first new chat's.
+    const input = () => root.querySelector<HTMLTextAreaElement>("#ag-input")!;
+    expect(input().value).toBe("");
+    expect(await c.draftOf(undefined)).toBe("");
+    expect(c.state.attachments).toEqual([]);
+    await act(async () => { release(); });
+    await idle(c);
+    // The first chat exists now, while the second new chat is still the one shown and still empty.
+    expect(c.state.conv).toBeUndefined();
+    expect(c.state.attachments).toEqual([]);
+    const started = c.state.convs.find((x) => x.id !== "conv_1")!.id;
+    expect(await c.draftOf(started)).toBe("Why did this fail?");
+    await act(async () => { await c.open(started); });
+    expect(c.state.attachments).toMatchObject([handed]);
+    await settle(10);
+    expect(input().value).toBe("Why did this fail?");
+  });
+
+  it("clears a typed message's saved draft once its delayed send goes through after the person left the chat, but keeps a newer edit", async () => {
+    const { c } = await setup();
+    await seed(c, chat([user("m1", "Other")], [], { id: "conv_other", title: "Other" }));
+    await seed(c, chat([user("m1", "Earlier")], []));
+    const gates: (() => void)[] = [];
+    (c as unknown as { platform: { readSkill(id: string): Promise<unknown> } }).platform.readSkill = async () => {
+      await new Promise<void>((r) => gates.push(r));
+      return { name: "report", body: "Write a report." };
+    };
+    c.set({ skills: [{ id: "profile:report", name: "report", description: "", source: "profile" }] as never });
+    await show(c);
+    const input = () => root.querySelector<HTMLTextAreaElement>("#ag-input")!;
+    const enter = async () => { await act(async () => { input().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); }); };
+    // Sent, then the person opens another chat (the composer is a new one there) before the skill has loaded.
+    await type(input(), "/report Q3 numbers");
+    await enter();
+    await act(async () => { await c.open("conv_other"); });
+    await act(async () => { gates.shift()!(); });
+    await idle(c);
+    await act(async () => { await c.open("conv_1"); });
+    await settle(10);
+    expect(((await c.store.getConversation("conv_1"))!.items.filter((i) => i.kind === "user").at(-1) as { text: string }).text).toBe("/report Q3 numbers");
+    expect(await c.draftOf("conv_1")).toBe("");
+    expect(input().value).toBe("");
+    // The same, but the person kept typing before leaving: that newer text is an unsent draft and stays.
+    await type(input(), "/report Q4 numbers");
+    await enter();
+    await type(input(), "/report Q4 numbers, and Q1 next");
+    await act(async () => { await c.open("conv_other"); });
+    await act(async () => { gates.shift()!(); });
+    await idle(c);
+    await act(async () => { await c.open("conv_1"); });
+    await settle(10);
+    expect(((await c.store.getConversation("conv_1"))!.items.filter((i) => i.kind === "user").at(-1) as { text: string }).text).toBe("/report Q4 numbers");
+    expect(await c.draftOf("conv_1")).toBe("/report Q4 numbers, and Q1 next");
+    expect(input().value).toBe("/report Q4 numbers, and Q1 next");
+  });
+
+  it("starts an empty new chat when New is pressed in a started new chat that has not saved yet, and keeps its draft and chips for it", async () => {
+    const { c, emit } = await setup();
+    c.watchHandoffs();
+    await act(async () => { c.newChat(); });
+    await show(c);
+    const handed = { kind: "terminal", label: "Terminal: npm test", text: "Error" };
+    await act(async () => {
+      emit("command", { name: "view.params", args: { params: { prefill: "Why did this fail?", attachments: [handed] } } });
+      await new Promise((r) => setTimeout(r, 10));
+    });
+    const save = AgentStore.prototype.saveConversation;
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    let held = false;
+    vi.spyOn(AgentStore.prototype, "saveConversation").mockImplementation(async function (this: AgentStore, conv: Conversation, o?: { raw?: boolean }) {
+      if (!held) { held = true; await gate; }
+      return save.call(this, conv, o);
+    });
+    await act(async () => { btn("/workspace-brief")!.click(); });
+    await settle(10);
+    expect(c.state.conv).toBeUndefined();
+    // Still in that new chat, the person presses New straight away.
+    await act(async () => { byLabel<HTMLButtonElement>("New chat")!.click(); });
+    await settle(10);
+    const input = () => root.querySelector<HTMLTextAreaElement>("#ag-input")!;
+    expect(input().value).toBe("");
+    expect(await c.draftOf(undefined)).toBe("");
+    expect(c.state.attachments).toEqual([]);
+    await act(async () => { release(); });
+    await idle(c);
+    expect(c.state.conv).toBeUndefined();
+    expect(input().value).toBe("");
+    const started = c.state.convs[0]!.id;
+    expect(await c.draftOf(started)).toBe("Why did this fail?");
+    await act(async () => { await c.open(started); });
+    expect(c.state.attachments).toMatchObject([handed]);
+    await settle(10);
+    expect(input().value).toBe("Why did this fail?");
+  });
+
+  it("clears a /skill follow-up's draft and chips from the chat its new chat became while the skill was read, without re-queueing the session", async () => {
+    const { c } = await setup();
+    await act(async () => { c.newChat(); });
+    await show(c);
+    const save = AgentStore.prototype.saveConversation;
+    let releaseSave!: () => void;
+    const saveGate = new Promise<void>((r) => { releaseSave = r; });
+    let held = false;
+    vi.spyOn(AgentStore.prototype, "saveConversation").mockImplementation(async function (this: AgentStore, conv: Conversation, o?: { raw?: boolean }) {
+      if (!held) { held = true; await saveGate; }
+      return save.call(this, conv, o);
+    });
+    let releaseSkill!: () => void;
+    const skillGate = new Promise<void>((r) => { releaseSkill = r; });
+    (c as unknown as { platform: { readSkill(id: string): Promise<unknown> } }).platform.readSkill = async () => { await skillGate; return { name: "report", body: "Write a report." }; };
+    c.set({ skills: [{ id: "profile:report", name: "report", description: "", source: "profile" }] as never });
+    const input = () => root.querySelector<HTMLTextAreaElement>("#ag-input")!;
+    const enter = async () => { await act(async () => { input().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); }); };
+    await type(input(), "First task");
+    await enter();
+    await settle(10);
+    expect(c.state.conv).toBeUndefined();
+    // A follow-up with a chip, sent while the first run is going and its chat is not saved yet; the skill is slow.
+    c.set({ attachments: [{ kind: "terminal", label: "Terminal: npm test", text: "Error" } as never] });
+    await type(input(), "/report Q3 numbers");
+    await enter();
+    // The chat is created while the skill is still being read: the new chat becomes that chat.
+    await act(async () => { releaseSave(); });
+    await settle(20);
+    const started = c.state.conv?.id;
+    expect(started).toBeTruthy();
+    await act(async () => { releaseSkill(); });
+    await idle(c);
+    expect((c as unknown as { pending: unknown[] }).pending).toEqual([]);
+    expect(c.state.conv!.id).toBe(started);
+    expect(await c.draftOf(started)).toBe("");
+    expect(c.state.attachments).toEqual([]);
+    await settle(10);
+    expect(input().value).toBe("");
+    const texts = ((await c.store.getConversation(started!))!.items.filter((i) => i.kind === "user") as { text: string }[]).map((u) => u.text);
+    expect(texts).toEqual(["First task", "/report Q3 numbers"]);
+  });
+
+  it("treats a new chat whose first /skill message is still loading as started when New is pressed, and gives its draft back if it never goes", async () => {
+    const { c } = await setup();
+    await act(async () => { c.newChat(); });
+    await show(c);
+    const gates: { ok: () => void; fail: () => void }[] = [];
+    (c as unknown as { platform: { readSkill(id: string): Promise<unknown> } }).platform.readSkill = () => new Promise((ok, fail) => {
+      gates.push({ ok: () => ok({ name: "report", body: "Write a report." }), fail: () => fail(new Error("gone")) });
+    });
+    c.set({ skills: [{ id: "profile:report", name: "report", description: "", source: "profile" }] as never });
+    const input = () => root.querySelector<HTMLTextAreaElement>("#ag-input")!;
+    const enter = async () => { await act(async () => { input().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); }); };
+    const chip = { kind: "terminal", label: "Terminal: npm test", text: "Error" } as never;
+    const kept = { kind: "terminal", label: "Terminal: ls", text: "a b" } as never;
+    // It goes: the next new chat is empty, and the started chat has neither the sent words nor the sent chip.
+    c.set({ attachments: [chip] });
+    await type(input(), "/report Q3 numbers");
+    await enter();
+    await act(async () => { c.newChat(); });
+    await settle(10);
+    expect(input().value).toBe("");
+    expect(c.state.attachments).toEqual([]);
+    await act(async () => { gates.shift()!.ok(); });
+    await idle(c);
+    expect(c.state.conv).toBeUndefined();
+    expect(input().value).toBe("");
+    const started = c.state.convs[0]!.id;
+    expect(await c.draftOf(started)).toBe("");
+    await act(async () => { await c.open(started); });
+    expect(c.state.attachments).toEqual([]);
+    // It does not go (the skill cannot be read): its words and its unsent chip come back to the new chat.
+    await act(async () => { c.newChat(); });
+    c.set({ attachments: [chip, kept] });
+    await type(input(), "/report Q4 numbers");
+    await enter();
+    await act(async () => { c.newChat(); });
+    await settle(10);
+    expect(input().value).toBe("");
+    await act(async () => { gates.shift()!.fail(); });
+    await settle(10);
+    expect(c.state.error).toContain("Could not read the skill");
+    expect(await c.draftOf(undefined)).toBe("/report Q4 numbers");
+    expect(input().value).toBe("/report Q4 numbers");
+    expect(c.state.attachments).toEqual([chip, kept]);
+  });
+
+  it("keeps a held draft and its chips together, apart from a newer new chat's draft, when its delayed /skill send fails", async () => {
+    const { c } = await setup();
+    await act(async () => { c.newChat(); });
+    await show(c);
+    const gates: { fail: () => void }[] = [];
+    (c as unknown as { platform: { readSkill(id: string): Promise<unknown> } }).platform.readSkill = () => new Promise((_ok, fail) => {
+      gates.push({ fail: () => fail(new Error("gone")) });
+    });
+    c.set({ skills: [{ id: "profile:report", name: "report", description: "", source: "profile" }] as never });
+    const input = () => root.querySelector<HTMLTextAreaElement>("#ag-input")!;
+    const enter = async () => { await act(async () => { input().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); }); };
+    const secret = { kind: "terminal", label: "Terminal: env", text: "TOKEN=private" } as never;
+    const other = { kind: "terminal", label: "Terminal: ls", text: "a b" } as never;
+    c.set({ attachments: [secret] });
+    await type(input(), "/report Q4 numbers");
+    await enter();
+    await act(async () => { c.newChat(); });
+    // The person starts a different new chat and drafts something else in it, with its own chip.
+    c.set({ attachments: [other] });
+    await type(input(), "Unrelated draft");
+    await act(async () => { gates.shift()!.fail(); });
+    await settle(10);
+    // The newer draft is untouched and the failed chat's private chip does not leak into it.
+    expect(input().value).toBe("Unrelated draft");
+    expect(await c.draftOf(undefined)).toBe("Unrelated draft");
+    expect(c.state.attachments).toEqual([other]);
+    expect(c.state.error).toContain("kept");
+    // The failed draft is not lost: once a new chat is empty again, it comes back with its own chip.
+    await enter();
+    await idle(c);
+    await act(async () => { c.newChat(); });
+    await settle(10);
+    expect(await c.draftOf(undefined)).toBe("/report Q4 numbers");
+    expect(input().value).toBe("/report Q4 numbers");
+    expect(c.state.attachments).toEqual([secret]);
+  });
+
+  it("does not let a draft reset erase what was typed between the controller's check and the composer applying it", async () => {
+    const { c } = await setup();
+    await seed(c, chat([user("i1", "Hi"), runItem("i2", "run_a")], [{ role: "user", content: [{ type: "text", text: "Hi" }] }, assistant("Hello")]), [run("run_a")]);
+    await show(c);
+    let releaseSkill!: () => void;
+    const skillGate = new Promise<void>((r) => { releaseSkill = r; });
+    (c as unknown as { platform: { readSkill(id: string): Promise<unknown> } }).platform.readSkill = async () => { await skillGate; return { name: "report", body: "Write a report." }; };
+    c.set({ skills: [{ id: "profile:report", name: "report", description: "", source: "profile" }] as never });
+    const input = () => root.querySelector<HTMLTextAreaElement>("#ag-input")!;
+    await type(input(), "/report Q3 numbers");
+    await act(async () => { input().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+    const before = c.state.draftReset?.n;
+    // One act: renders and effects are held until it ends, so the typing lands after the reset was issued, before it applies.
+    await act(async () => {
+      releaseSkill();
+      for (let i = 0; i < 50 && c.state.draftReset?.n === before; i++) await new Promise((r) => setTimeout(r, 1));
+      expect(c.state.draftReset?.n).not.toBe(before);
+      input().value = "Newer words";
+      input().dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await settle(10);
+    expect(input().value).toBe("Newer words");
+    expect(await c.draftOf("conv_1")).toBe("Newer words");
+  });
+
+  it("does not bind a pending new chat's session to an existing chat's conversation event", async () => {
+    const { c } = await setup();
+    const existing = chat([user("i1", "Hi"), runItem("i2", "run_a")], [{ role: "user", content: [{ type: "text", text: "Hi" }] }, assistant("Hello")]);
+    await seed(c, existing, [run("run_a")]);
+    await act(async () => { c.newChat(); });
+    await show(c);
+    const save = AgentStore.prototype.saveConversation;
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    let held = false;
+    vi.spyOn(AgentStore.prototype, "saveConversation").mockImplementation(async function (this: AgentStore, conv: Conversation, o?: { raw?: boolean }) {
+      if (!held && conv.id !== "conv_1") { held = true; await gate; }
+      return save.call(this, conv, o);
+    });
+    await act(async () => { await c.send("Gamma task", { literal: true }); });
+    const sess = c.session;
+    // Another source (a summary, another pane's run) saves the existing chat while the new chat's own save is pending.
+    await act(async () => { (c as unknown as { onEvent(e: unknown): void }).onEvent({ type: "conversation", conversation: { ...existing, title: "Notes (summarised)" } }); });
+    expect(c.state.conv).toBeUndefined();
+    expect((c as unknown as { sessionMap: Map<string, unknown> }).sessionMap.get("conv_1")).not.toBe(sess);
+    await act(async () => { release(); });
+    await idle(c);
+    expect(c.state.conv?.id).not.toBe("conv_1");
+    expect((c.state.conv!.items[0] as { text: string }).text).toBe("Gamma task");
+    expect((c as unknown as { sessionMap: Map<string, unknown> }).sessionMap.get(c.state.conv!.id)).toBe(sess);
+    const users = ((await c.store.getConversation("conv_1"))!.items.filter((i) => i.kind === "user") as { text: string }[]).map((u) => u.text);
+    expect(users).toEqual(["Hi"]);
+  });
+});
+
+describe("unsent messages of new chats that never became chats are kept, durably, and stay with what they belong to", () => {
+  const RECOVERED = "ui:recoveredDrafts";
+  type Rec = { id: string; text: string; attachments: unknown[]; owner?: string; leaseUntil?: number; convId?: string };
+  const stored = (data: Map<string, unknown>) => (data.get(RECOVERED) ?? []) as Rec[];
+  const me = (c: Controller) => (c as unknown as { unsent: { me: string } }).unsent.me;
+  const input = () => root.querySelector<HTMLTextAreaElement>("#ag-input")!;
+  const enter = async () => { await act(async () => { input().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); }); };
+  const usersOf = async (c: Controller, id: string) => ((await c.store.getConversation(id))!.items.filter((i) => i.kind === "user") as { text: string }[]).map((u) => u.text);
+  /** The first chat save fails (after `gate`, if given): the run ends before its session ever reports a chat. */
+  const failFirstSave = (gate?: Promise<void>) => {
+    const save = AgentStore.prototype.saveConversation;
+    let failed = false;
+    vi.spyOn(AgentStore.prototype, "saveConversation").mockImplementation(async function (this: AgentStore, conv: Conversation, o?: { raw?: boolean }) {
+      if (!failed) { failed = true; await gate; throw new Error("disk full"); }
+      return save.call(this, conv, o);
+    });
+  };
+
+  it("puts a new chat's failed first message back in its composer with its chip, and the next send starts a fresh session", async () => {
+    const { c, data } = await setup();
+    await act(async () => { c.newChat(); });
+    await show(c);
+    failFirstSave();
+    const chip = { kind: "terminal", label: "Terminal: npm test", text: "Error" } as never;
+    c.set({ attachments: [chip] });
+    await type(input(), "Plan the launch");
+    await enter();
+    await idle(c);
+    await settle(10);
+    expect(c.state.conv).toBeUndefined();
+    expect(c.state.error).toContain("disk full");
+    expect(c.state.error).toContain("back in the composer");
+    expect(input().value).toBe("Plan the launch");
+    expect(c.state.attachments).toEqual([chip]);
+    expect(c.state.recovered).toEqual([]);
+    // Back in the composer, its saved copy is the new chat's own, held by this view (offered to no other).
+    expect(stored(data).map((r) => [r.text, r.attachments, r.owner === me(c)])).toEqual([["Plan the launch", [chip], true]]);
+    expect((c as unknown as { pending: unknown[] }).pending).toEqual([]);
+    // The failed session is let go: sending again is not stuck behind its failure.
+    await enter();
+    await idle(c);
+    await settle(10);
+    expect(c.state.conv).toBeTruthy();
+    expect(await usersOf(c, c.state.conv!.id)).toEqual(["Plan the launch"]);
+    // Sent: nothing of it is kept any more.
+    await settle(10);
+    expect(stored(data)).toEqual([]);
+  });
+
+  it("keeps a held draft and a failed first message, each with its own chips, in storage across a reload, to restore or discard", async () => {
+    const s = await setup();
+    const { c, data } = s;
+    await act(async () => { c.newChat(); });
+    await show(c);
+    let release!: () => void;
+    failFirstSave(new Promise<void>((r) => { release = r; }));
+    const sent = { kind: "terminal", label: "Terminal: env", text: "TOKEN=private" } as never;
+    const held = { kind: "terminal", label: "Terminal: ls", text: "a b" } as never;
+    const other = { kind: "terminal", label: "Terminal: pwd", text: "/tmp" } as never;
+    c.set({ attachments: [sent] });
+    await type(input(), "First ask");
+    await enter();
+    // Unsent words and a chip in that new chat, then New before its chat exists: they are held for it, and saved.
+    c.set({ attachments: [held] });
+    await type(input(), "Follow-up draft");
+    await act(async () => { byLabel<HTMLButtonElement>("New chat")!.click(); });
+    await settle(10);
+    expect(input().value).toBe("");
+    expect(c.state.recovered).toEqual([]);
+    // The message on its way is saved too, held by this view, until its chat holds it (here: its run fails first).
+    expect(stored(data).map((r) => [r.text, r.owner === me(c)]).sort()).toEqual([["First ask", true], ["Follow-up draft", true]]);
+    expect((stored(data).find((r) => r.text === "First ask") as { kind?: string }).kind).toBe("sending");
+    // The newer new chat has words and a chip of its own, so nothing is merged into it when the first run fails.
+    c.set({ attachments: [other] });
+    await type(input(), "Unrelated");
+    await act(async () => { release(); });
+    await idle(c);
+    await settle(10);
+    expect(input().value).toBe("Unrelated");
+    expect(c.state.attachments).toEqual([other]);
+    expect(c.state.error).toContain("Unsent messages");
+    expect(c.state.recovered.map((r) => [r.kind, r.text, r.attachments])).toEqual([["draft", "Follow-up draft", [held]], ["failed", "First ask", [sent]]]);
+    expect(byLabel("Unsent messages")!.textContent).toContain("Follow-up draft");
+    expect(byLabel("Unsent messages")!.textContent).toContain("1 more kept");
+    // Reload: the view and its controller go (letting go of what it held, the open new chat's words too), and a new one
+    // reads what was kept.
+    await act(() => render(null, root));
+    await c.dispose();
+    const c2 = new Controller(s.mini as never, init);
+    controllers.push(c2);
+    await c2.load();
+    await show(c2);
+    // (The failed message keeps the record it was saved under when it was sent, and so its place, oldest first.)
+    expect(c2.state.recovered.map((r) => [r.text, r.attachments])).toEqual([["Follow-up draft", [held]], ["First ask", [sent]], ["Unrelated", [other]]]);
+    await act(async () => { btn("Restore in new chat")!.click(); });
+    await settle(10);
+    expect(input().value).toBe("Follow-up draft");
+    expect(c2.state.attachments).toEqual([held]);
+    // Restored, it is still in storage (held by this view) until it is sent or discarded.
+    expect(stored(data).find((r) => r.text === "Follow-up draft")!.owner).toBe(me(c2));
+    expect(byLabel("Unsent messages")!.textContent).toContain("First ask");
+    await act(async () => { btn("Discard")!.click(); });
+    await settle(10);
+    expect(byLabel("Unsent messages")!.textContent).toContain("Unrelated");
+    await act(async () => { btn("Discard")!.click(); });
+    await settle(10);
+    expect(byLabel("Unsent messages")).toBeNull();
+    expect(stored(data).map((r) => r.text)).toEqual(["Follow-up draft"]);
+    // Restoring needs an empty new chat: it never merges into words already there.
+    expect(c2.state.attachments).toEqual([held]);
+  });
+
+  it("keeps a held draft and its chip, and the first message on its way, when the view is closed before its new chat is saved", async () => {
+    const s = await setup();
+    const { c } = s;
+    await act(async () => { c.newChat(); });
+    await show(c);
+    // The first save never finishes in this view: it is closed (a reload) with the chat still unsaved.
+    vi.spyOn(AgentStore.prototype, "saveConversation").mockImplementation(() => new Promise(() => {}));
+    await type(input(), "Long task");
+    await enter();
+    const chip = { kind: "terminal", label: "Terminal: git status", text: "clean" } as never;
+    c.set({ attachments: [chip] });
+    await type(input(), "Then tidy up");
+    await act(async () => { c.newChat(); });
+    await settle(10);
+    await act(() => render(null, root));
+    await c.dispose();
+    const c2 = new Controller(s.mini as never, init);
+    controllers.push(c2);
+    await c2.load();
+    await show(c2);
+    // The first message left its composer and its turn is still going in the closed view (its chat save never
+    // returns): that view keeps holding it, so it is not offered as if no run had it.
+    expect(c2.state.recovered.map((r) => [r.kind, r.text, r.attachments])).toEqual([["draft", "Then tidy up", [chip]]]);
+    const long = stored(s.data).find((r) => r.text === "Long task")!;
+    expect(long.owner).toBeTruthy();
+    // Once that hold lapses (the page and its run are gone), it is kept too, said as such.
+    s.data.set(RECOVERED, stored(s.data).map((r) => (r.id === long.id ? { ...r, leaseUntil: Date.now() - 1 } : r)));
+    await act(async () => { await c2.refreshUnsent(); });
+    await settle(10);
+    expect(c2.state.recovered.map((r) => [r.kind, r.text, r.attachments])).toEqual([["sending", "Long task", []], ["draft", "Then tidy up", [chip]]]);
+    expect(byLabel("Unsent messages")!.textContent).toContain("closed before it was saved (it may have been sent)");
+    const tidy = c2.state.recovered[1]!.id;
+    await act(async () => { await c2.restoreRecovered(tidy); });
+    await settle(10);
+    expect(input().value).toBe("Then tidy up");
+    expect(c2.state.attachments).toEqual([chip]);
+    expect(c2.state.recovered.map((r) => r.text)).toEqual(["Long task"]);
+    // A reload right now still has it: restoring did not take the only saved copy out of storage.
+    await act(() => render(null, root));
+    await c2.dispose();
+    const c3 = new Controller(s.mini as never, init);
+    controllers.push(c3);
+    await c3.load();
+    expect(c3.state.recovered.map((r) => [r.text, r.attachments])).toEqual([["Long task", []], ["Then tidy up", [chip]]]);
+  });
+
+  it("sends and keeps edits made while a listed new chat is still being read to be shown in that chat, not in an empty new-chat slot", async () => {
+    const { c } = await setup();
+    await act(async () => { c.newChat(); });
+    await show(c);
+    const save = AgentStore.prototype.saveConversation;
+    let created: string | undefined;
+    vi.spyOn(AgentStore.prototype, "saveConversation").mockImplementation(async function (this: AgentStore, conv: Conversation, o?: { raw?: boolean }) {
+      // The chat is already in the list (another view refreshed it) when its first save is announced.
+      const out = await save.call(this, conv, o);
+      if (!created) { created = conv.id; c.set({ convs: [convSummary(conv), ...c.state.convs.filter((x) => x.id !== conv.id)] }); }
+      return out;
+    });
+    const get = c.store.getConversation.bind(c.store);
+    let releaseGet!: () => void;
+    const getGate = new Promise<void>((r) => { releaseGet = r; });
+    vi.spyOn(c.store, "getConversation").mockImplementation(async (id: string) => { if (id === created) await getGate; return get(id); });
+    const made = vi.spyOn(c as unknown as { makeSession(id?: string): unknown }, "makeSession");
+    await type(input(), "Start the report");
+    await enter();
+    await settle(20);
+    // Its session has its chat, which is still being read: the new chat's composer is still the one on screen.
+    expect(created).toBeTruthy();
+    expect(c.state.conv).toBeUndefined();
+    await type(input(), "Also this");
+    await enter();
+    await settle(10);
+    expect(input().value).toBe("");
+    const chip = { kind: "terminal", label: "Terminal: ls", text: "a b" } as never;
+    c.set({ attachments: [chip] });
+    await type(input(), "Next: add charts");
+    expect(await c.draftOf(undefined)).toBe("Next: add charts");
+    await act(async () => { releaseGet(); });
+    await idle(c);
+    await settle(10);
+    expect(c.state.conv!.id).toBe(created);
+    expect(input().value).toBe("Next: add charts");
+    expect(await c.draftOf(created)).toBe("Next: add charts");
+    expect(c.state.attachments).toEqual([chip]);
+    expect(await usersOf(c, created!)).toEqual(["Start the report", "Also this"]);
+    // One session ran both: none was made for the chat, nor a second one for the new chat.
+    expect(made.mock.calls.map(([id]) => id)).toEqual([undefined]);
+    // The new-chat slot did not get the bound chat's words or chip.
+    await act(async () => { c.newChat(); });
+    await settle(10);
+    expect(input().value).toBe("");
+    expect(c.state.attachments).toEqual([]);
+    expect(await c.draftOf(undefined)).toBe("");
+  });
+
+  it("takes the bound chat's edits and chips with it when the person leaves before it is shown", async () => {
+    const { c } = await setup();
+    await act(async () => { c.newChat(); });
+    await show(c);
+    const save = AgentStore.prototype.saveConversation;
+    let created: string | undefined;
+    vi.spyOn(AgentStore.prototype, "saveConversation").mockImplementation(async function (this: AgentStore, conv: Conversation, o?: { raw?: boolean }) {
+      const out = await save.call(this, conv, o);
+      if (!created) { created = conv.id; c.set({ convs: [convSummary(conv), ...c.state.convs.filter((x) => x.id !== conv.id)] }); }
+      return out;
+    });
+    const get = c.store.getConversation.bind(c.store);
+    let releaseGet!: () => void;
+    const getGate = new Promise<void>((r) => { releaseGet = r; });
+    let gated = true;
+    vi.spyOn(c.store, "getConversation").mockImplementation(async (id: string) => { if (id === created && gated) await getGate; return get(id); });
+    await type(input(), "Start the report");
+    await enter();
+    await settle(20);
+    expect(c.state.conv).toBeUndefined();
+    const chip = { kind: "terminal", label: "Terminal: ls", text: "a b" } as never;
+    c.set({ attachments: [chip] });
+    await type(input(), "Draft for the report");
+    await act(async () => { c.newChat(); });
+    await settle(10);
+    expect(input().value).toBe("");
+    expect(c.state.attachments).toEqual([]);
+    await act(async () => { releaseGet(); });
+    await idle(c);
+    // Its late read does not pull the person back into it.
+    expect(c.state.conv).toBeUndefined();
+    gated = false;
+    await act(async () => { await c.open(created!); });
+    await settle(10);
+    expect(input().value).toBe("Draft for the report");
+    expect(c.state.attachments).toEqual([chip]);
+  });
+});
+
+describe("unsent messages: one durable owner at a time, across reloads, competing views and storage failures", () => {
+  const RECOVERED = "ui:recoveredDrafts";
+  type Rec = { id: string; text: string; attachments: unknown[]; owner?: string; leaseUntil?: number; convId?: string };
+  const stored = (data: Map<string, unknown>) => (data.get(RECOVERED) ?? []) as Rec[];
+  const me = (c: Controller) => (c as unknown as { unsent: { me: string } }).unsent.me;
+  const flush = async (c: Controller) => { await act(async () => { await (c as unknown as { unsent: { flush(): Promise<void> } }).unsent.flush(); }); };
+  const input = () => root.querySelector<HTMLTextAreaElement>("#ag-input")!;
+  const enter = async () => { await act(async () => { input().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); }); };
+  const usersOf = async (c: Controller, id: string) => ((await c.store.getConversation(id))!.items.filter((i) => i.kind === "user") as { text: string }[]).map((u) => u.text);
+  const view = async (s: ReturnType<typeof stub>) => {
+    const c = new Controller(s.mini as never, init);
+    controllers.push(c);
+    await c.load();
+    return c;
+  };
+  /** The compare-and-swap of the unsent list behaves as `how` says; every other key is untouched. */
+  const casOfUnsent = (s: ReturnType<typeof stub>, how: () => "ok" | "throw" | "unsupported") => {
+    const cap = s.mini.cap;
+    s.mini.cap = (async (c: string, op: string, arg: any) => {
+      if (c === "storage.kv" && op === "compareExchange" && arg.key === RECOVERED) {
+        const h = how();
+        if (h === "throw") throw new Error("storage offline");
+        if (h === "unsupported") return {};
+      }
+      return cap(c, op, arg);
+    }) as typeof cap;
+  };
+  /** The stored records other than a first message on its way (`kind: "sending"`, held until its chat is saved). */
+  const drafts = (data: Map<string, unknown>) => stored(data).filter((r) => (r as { kind?: string }).kind !== "sending");
+  /** The stored record `id` stops being renewed (its view stopped): its lease lapses; every other record is left alone. */
+  const lapse = (s: ReturnType<typeof stub>, id: string) => s.data.set(RECOVERED, stored(s.data).map((r) => (r.id === id ? { ...r, leaseUntil: Date.now() - 1 } : r)));
+  /** A new chat whose first message never saves its chat, then New with an unsent draft and chip: held for it. */
+  const holdDraft = async (c: Controller, chip: unknown) => {
+    vi.spyOn(AgentStore.prototype, "saveConversation").mockImplementation(() => new Promise(() => {}));
+    await act(async () => { c.newChat(); });
+    c.saveDraft(undefined, "Long task");
+    await act(async () => { await c.send("Long task", { fromDraft: true }); });
+    c.set({ attachments: [chip as never] });
+    c.saveDraft(undefined, "Then tidy up");
+    await act(async () => { c.newChat(); });
+    await flush(c);
+  };
+
+  it("a restored message stays saved, held by its view, until it is sent; a reload before that still has it", async () => {
+    const s = stub();
+    const chip = { kind: "terminal", label: "Terminal: ls", text: "a b" };
+    s.data.set(RECOVERED, [{ id: "kept_1", kind: "draft", text: "Pick this up", attachments: [chip], at: 1 }]);
+    const c = await view(s);
+    await show(c);
+    await act(async () => { btn("Restore in new chat")!.click(); });
+    await settle(10);
+    expect(input().value).toBe("Pick this up");
+    expect(c.state.attachments).toEqual([chip]);
+    expect(stored(s.data).map((r) => [r.id, r.owner])).toEqual([["kept_1", me(c)]]);
+    // Edited and a chip removed: the saved copy follows the composer.
+    await type(input(), "Pick this up, then ship");
+    c.set({ attachments: [] });
+    await settle(450);
+    await flush(c);
+    expect(stored(s.data).map((r) => [r.text, r.attachments])).toEqual([["Pick this up, then ship", []]]);
+    // Sent: gone from storage.
+    await enter();
+    await idle(c);
+    await settle(10);
+    await flush(c);
+    expect(stored(s.data)).toEqual([]);
+  });
+
+  it("a bound chat's chips stay saved after its new chat's record moves to it, and come back with the chat after a reload", async () => {
+    const s = stub();
+    const c = await view(s);
+    await act(async () => { c.newChat(); });
+    await show(c);
+    const chip = { kind: "terminal", label: "Terminal: git log", text: "abc" } as never;
+    c.set({ attachments: [chip] });
+    await type(input(), "Kick off");
+    await flush(c);
+    const recId = stored(s.data)[0]!.id;
+    // A starter goes out without the composer's chip or words: they stay in the new chat, and move with it to its chat.
+    await act(async () => { await c.send("Summarize the repo", { attachments: [] }); });
+    await idle(c);
+    await settle(10);
+    await flush(c);
+    const id = c.state.conv!.id;
+    expect(input().value).toBe("Kick off");
+    expect(c.state.attachments).toEqual([chip]);
+    // The same record now belongs to the chat (never removed and written again): its chip is still saved.
+    expect(stored(s.data).map((r) => [r.id, r.convId, r.attachments])).toEqual([[recId, id, [chip]]]);
+    await act(() => render(null, root));
+    await c.dispose();
+    const c2 = await view(s);
+    await act(async () => { await c2.open(id); });
+    await show(c2);
+    await settle(10);
+    expect(c2.state.attachments).toEqual([chip]);
+    expect(input().value).toBe("Kick off");
+    expect(c2.state.recovered).toEqual([]);
+    expect(stored(s.data).map((r) => r.owner)).toEqual([me(c2)]);
+    // Deleting the chat takes its kept chips with it.
+    await act(async () => { await c2.remove(id); });
+    await flush(c2);
+    // Nothing kept for the deleted chat: only its fence (a digest, never its id) is left in the shared list.
+    expect(stored(s.data).filter((r) => !(r as { tomb?: string }).tomb)).toEqual([]);
+    expect(JSON.stringify(stored(s.data))).not.toContain(id);
+  });
+
+  it("a held draft is neither offered to nor restorable by a second view while the first lives; once its lease lapses it is", async () => {
+    const s = stub();
+    const a = await view(s);
+    const chip = { kind: "terminal", label: "Terminal: git status", text: "clean" };
+    await holdDraft(a, chip);
+    const [rec] = drafts(s.data);
+    expect(rec).toMatchObject({ text: "Then tidy up", attachments: [chip], owner: me(a) });
+    const b = await view(s);
+    expect(b.state.recovered).toEqual([]);
+    await act(async () => { await b.restoreRecovered(rec!.id); });
+    expect(b.state.error).toContain("open in another view");
+    await act(async () => { await b.discardRecovered(rec!.id); });
+    expect(b.state.error).toContain("not discarded");
+    expect(drafts(s.data)).toEqual([rec]);
+    // The first view stops renewing (it crashed): after its lease, the next new chat in the second view takes it over.
+    lapse(s, rec!.id);
+    await act(async () => { b.newChat(); });
+    await settle(10);
+    expect(await b.draftOf(undefined)).toBe("Then tidy up");
+    expect(b.state.attachments).toEqual([chip]);
+    expect(drafts(s.data).map((r) => r.owner)).toEqual([me(b)]);
+    // The first view comes back: fenced off by the newer generation, it neither writes over the record nor keeps a
+    // second copy of a message that is the other view's now.
+    await flush(a);
+    expect(a.state.error).toContain("removed here");
+    expect(drafts(s.data).map((r) => [r.text, r.owner])).toEqual([["Then tidy up", me(b)]]);
+  });
+
+  /** `a` holds a draft whose lease then lapses (it stopped renewing), and `b` takes it over in its next new chat. */
+  const takeOver = async (s: ReturnType<typeof stub>) => {
+    const a = await view(s);
+    await holdDraft(a, { kind: "terminal", label: "Terminal: git status", text: "clean" });
+    const b = await view(s);
+    const [rec] = drafts(s.data);
+    lapse(s, rec!.id);
+    await act(async () => { b.newChat(); });
+    await settle(10);
+    expect(await b.draftOf(undefined)).toBe("Then tidy up");
+    return { a, b, id: rec!.id };
+  };
+
+  it("a stale owner whose message was taken over and sent elsewhere never brings it back", async () => {
+    const s = stub();
+    const { a, b } = await takeOver(s);
+    // (Chats save again: the held chat of the first view never started, and this send makes a chat of its own.)
+    vi.mocked(AgentStore.prototype.saveConversation).mockRestore();
+    await show(b);
+    await enter();
+    await idle(b);
+    await settle(10);
+    await flush(b);
+    expect(drafts(s.data)).toEqual([]);
+    // The first view wakes up and renews: the record it held is gone (sent), so nothing is written again.
+    await flush(a);
+    expect(drafts(s.data)).toEqual([]);
+    expect(a.state.error).toContain("removed here");
+    // Its own renewals stay quiet afterwards: it holds nothing of that message any more.
+    await flush(a);
+    expect(drafts(s.data)).toEqual([]);
+  });
+
+  it("a stale owner never writes over a newer draft the new owner made of its message", async () => {
+    const s = stub();
+    const { a, b } = await takeOver(s);
+    b.saveDraft(undefined, "Then tidy up, and ship it");
+    await flush(b);
+    await flush(a);
+    expect(drafts(s.data).map((r) => [r.text, r.owner])).toEqual([["Then tidy up, and ship it", me(b)]]);
+  });
+
+  it("a stale owner never brings back a message another view discarded once its lease lapsed", async () => {
+    const s = stub();
+    const a = await view(s);
+    await holdDraft(a, { kind: "terminal", label: "Terminal: ls", text: "x" });
+    const [rec] = drafts(s.data);
+    lapse(s, rec!.id);
+    const b = await view(s);
+    expect(b.state.recovered.map((r) => r.id)).toEqual([rec!.id]);
+    await act(async () => { await b.discardRecovered(rec!.id); });
+    expect(drafts(s.data)).toEqual([]);
+    await flush(a);
+    expect(drafts(s.data)).toEqual([]);
+    // Closing the stale view does not let it go "back" into storage either (only its message on its way is let go).
+    await a.dispose();
+    expect(drafts(s.data)).toEqual([]);
+  });
+
+  it("edits a stale owner made after it last saved are kept as a copy of their own, beside the new owner's", async () => {
+    const s = stub();
+    const a = await view(s);
+    await act(async () => { a.newChat(); });
+    a.saveDraft(undefined, "Draft in view A");
+    await flush(a);
+    const [rec] = stored(s.data);
+    s.data.set(RECOVERED, [{ ...rec, leaseUntil: Date.now() - 1 }]);
+    const b = await view(s);
+    await act(async () => { await b.restoreRecovered(rec!.id); });
+    expect(await b.draftOf(undefined)).toBe("Draft in view A");
+    // A keeps typing (it never saw the take-over), then saves: B's record is untouched, A's newer words get their own.
+    a.saveDraft(undefined, "Draft in view A, edited later");
+    await flush(a);
+    await flush(a);
+    expect(a.state.error).toContain("kept as a separate copy");
+    expect(stored(s.data).map((r) => [r.text, r.owner === me(a) ? "a" : r.owner === me(b) ? "b" : "?"]).sort((x, y) => x[1]!.localeCompare(y[1]!))).toEqual([["Draft in view A, edited later", "a"], ["Draft in view A", "b"]]);
+    expect(stored(s.data).find((r) => r.owner === me(a))!.id).not.toBe(rec!.id);
+  });
+
+  it("a claimed or discarded message leaves every other view's Unsent messages at once, and a crashed view's lease is noticed when it lapses", async () => {
+    const s = stub();
+    s.data.set(RECOVERED, [
+      { id: "kept_1", kind: "draft", text: "Private plan", attachments: [], at: 1 },
+      { id: "kept_2", kind: "draft", text: "Other note", attachments: [], at: 2 },
+    ]);
+    const a = await view(s);
+    const b = await view(s);
+    expect(b.state.recovered.map((r) => r.id)).toEqual(["kept_1", "kept_2"]);
+    await act(async () => { await a.restoreRecovered("kept_1"); });
+    await settle(30);
+    expect(b.state.recovered.map((r) => r.id)).toEqual(["kept_2"]);
+    await act(async () => { await a.discardRecovered("kept_2"); });
+    await settle(30);
+    expect(b.state.recovered).toEqual([]);
+    // A view that crashed holding a message: the others offer it as soon as its lease lapses, with nothing else happening.
+    s.data.set(RECOVERED, [{ id: "kept_3", kind: "draft", text: "Crashed view's", attachments: [], at: 3, owner: "view_gone", leaseUntil: Date.now() + 150 }]);
+    const c = await view(s);
+    expect(c.state.recovered).toEqual([]);
+    await settle(500);
+    expect(c.state.recovered.map((r) => r.id)).toEqual(["kept_3"]);
+  });
+
+  it("a stale owner never sends a message another view took over while the send was being prepared: it is fenced at send time", async () => {
+    const s = stub();
+    s.data.set(RECOVERED, [{ id: "kept_1", kind: "draft", text: "/report Q3 numbers", attachments: [], at: 1 }]);
+    const a = await view(s);
+    await act(async () => { await a.restoreRecovered("kept_1"); });
+    expect(await a.draftOf(undefined)).toBe("/report Q3 numbers");
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    (a as unknown as { platform: { readSkill(id: string): Promise<unknown> } }).platform.readSkill = async () => { await gate; return { name: "report", body: "Write a report." }; };
+    a.set({ skills: [{ id: "profile:report", name: "report", description: "", source: "profile" }] as never });
+    const sending = a.send("/report Q3 numbers", { fromDraft: true });
+    // While the skill is read, the first view's lease lapses (it stopped renewing) and a second view takes the message over.
+    lapse(s, "kept_1");
+    const b = await view(s);
+    await act(async () => { await b.restoreRecovered("kept_1"); });
+    expect(await b.draftOf(undefined)).toBe("/report Q3 numbers");
+    await act(async () => { release(); await sending; });
+    await idle(a);
+    await settle(10);
+    // Not sent from the stale view, and not left there either: it is the second view's message now.
+    expect(await a.store.listConversations()).toEqual([]);
+    expect(a.state.error).toContain("was not sent");
+    expect(await a.draftOf(undefined)).toBe("");
+    expect(stored(s.data).map((r) => [r.id, r.owner])).toEqual([["kept_1", me(b)]]);
+    // Its owner sends it, once.
+    await act(async () => { await b.send("/report Q3 numbers", { fromDraft: true, literal: true }); });
+    await idle(b);
+    await settle(10);
+    await flush(b);
+    const convs = await b.store.listConversations();
+    expect(convs).toHaveLength(1);
+    expect(await usersOf(b, convs[0]!.id)).toEqual(["/report Q3 numbers"]);
+    expect(stored(s.data)).toEqual([]);
+  });
+
+  it("a send that cannot confirm its hold (storage unreachable) does not go out, and the draft stays", async () => {
+    const s = stub();
+    let mode: "ok" | "throw" = "ok";
+    casOfUnsent(s, () => mode);
+    s.data.set(RECOVERED, [{ id: "kept_1", kind: "draft", text: "Ship it", attachments: [], at: 1 }]);
+    const c = await view(s);
+    await act(async () => { await c.restoreRecovered("kept_1"); });
+    await flush(c);
+    // (Later than the claim's write, so the renewal at send time is a write, which storage refuses.)
+    await settle(5);
+    mode = "throw";
+    await act(async () => { await c.send("Ship it", { fromDraft: true }); });
+    expect(c.state.error).toContain("could not confirm");
+    expect(await c.store.listConversations()).toEqual([]);
+    expect(await c.draftOf(undefined)).toBe("Ship it");
+    mode = "ok";
+    await act(async () => { await c.send("Ship it", { fromDraft: true }); });
+    await idle(c);
+    expect(await c.store.listConversations()).toHaveLength(1);
+  });
+
+  it("a new chat's first message stays saved from the moment it leaves the composer until its chat is saved with it; a crash meanwhile leaves it to restore", async () => {
+    const s = stub();
+    const a = await view(s);
+    await act(async () => { a.newChat(); });
+    await show(a);
+    const save = AgentStore.prototype.saveConversation;
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    vi.spyOn(AgentStore.prototype, "saveConversation").mockImplementation(async function (this: AgentStore, conv: Conversation, o?: { raw?: boolean }) {
+      await gate;
+      return save.call(this, conv, o);
+    });
+    const chip = { kind: "terminal", label: "Terminal: git log", text: "abc" } as never;
+    a.set({ attachments: [chip] });
+    await type(input(), "Draft the launch plan");
+    await enter();
+    await flush(a);
+    // Out of the composer, but no chat holds it yet: its own record (held by this view) does, in the same write.
+    expect(input().value).toBe("");
+    expect(a.state.attachments).toEqual([]);
+    expect(stored(s.data).map((r) => [(r as { kind?: string }).kind, r.text, r.attachments, r.owner === me(a)])).toEqual([["sending", "Draft the launch plan", [chip], true]]);
+    // The view crashes right now (it never lets go): the storage it leaves, once its lease lapses, offers the message.
+    const after = stub();
+    after.data.set(RECOVERED, stored(s.data).map((r) => ({ ...r, leaseUntil: Date.now() - 1 })));
+    const next = await view(after);
+    expect(next.state.recovered.map((r) => [r.kind, r.text, r.attachments])).toEqual([["sending", "Draft the launch plan", [chip]]]);
+    // Without a crash, its chat is saved with it and the record goes: kept exactly once, never twice.
+    await act(async () => { release(); });
+    await idle(a);
+    await settle(10);
+    await flush(a);
+    expect(stored(s.data)).toEqual([]);
+    expect(await usersOf(a, a.state.conv!.id)).toEqual(["Draft the launch plan"]);
+  });
+
+  it("a message queued behind a new chat's first one stays saved until its own turn saves it with the chat", async () => {
+    const s = stub();
+    const c = await view(s);
+    await act(async () => { c.newChat(); });
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const save = AgentStore.prototype.saveConversation;
+    let first = true;
+    vi.spyOn(AgentStore.prototype, "saveConversation").mockImplementation(async function (this: AgentStore, conv: Conversation, o?: { raw?: boolean }) {
+      if (first) { first = false; await gate; }
+      return save.call(this, conv, o);
+    });
+    await act(async () => { await c.send("First"); });
+    await act(async () => { await c.send("Second", { how: "queue" }); });
+    await flush(c);
+    expect(stored(s.data).map((r) => r.text).sort()).toEqual(["First", "Second"]);
+    await act(async () => { release(); });
+    await idle(c);
+    await settle(10);
+    await flush(c);
+    expect(stored(s.data)).toEqual([]);
+    expect(await usersOf(c, c.state.conv!.id)).toEqual(["First", "Second"]);
+  });
+
+  it("a record left with only its notice of images to attach again is kept, across a reload, until the notice is dismissed", async () => {
+    const s = stub();
+    const stripped = { kind: "image", label: "screenshot.png", text: "", mediaType: "image/png" };
+    s.data.set(RECOVERED, [{ id: "kept_1", kind: "draft", text: "", attachments: [stripped], lostImages: 1, at: 1 }]);
+    const c = await view(s);
+    await show(c);
+    expect(byLabel("Unsent messages")!.textContent).toContain("1 image to attach again");
+    await act(async () => { btn("Restore in new chat")!.click(); });
+    await settle(10);
+    expect(input().value).toBe("");
+    expect(c.state.attachments).toEqual([]);
+    expect(byLabel("Images not kept")).not.toBeNull();
+    // No words and no chips left, but the notice is still something to keep: it is not dropped as empty.
+    await flush(c);
+    expect(stored(s.data).map((r) => [r.id, r.text, r.attachments, (r as { lostImages?: number }).lostImages, r.owner === me(c)])).toEqual([["kept_1", "", [], 1, true]]);
+    await act(() => render(null, root));
+    await c.dispose();
+    expect(stored(s.data).map((r) => [r.id, (r as { lostImages?: number }).lostImages, r.owner])).toEqual([["kept_1", 1, undefined]]);
+    const c2 = await view(s);
+    await show(c2);
+    await act(async () => { btn("Restore in new chat")!.click(); });
+    await settle(10);
+    expect(byLabel("Images not kept")).not.toBeNull();
+    await act(async () => { btn("Dismiss")!.click(); });
+    await flush(c2);
+    expect(stored(s.data)).toEqual([]);
+  });
+
+  it("views in sandboxed frames (no shared BroadcastChannel) still drop a claimed message at once, through the host's app event", async () => {
+    vi.stubGlobal("BroadcastChannel", undefined);
+    const s = stub();
+    const posted: unknown[] = [];
+    // The host: `POST /api/v1/app-events` comes back to every view of the app as `app.event` on its event socket.
+    (s.mini as Record<string, unknown>).request = async (method: string, path: string, body: { name: string }) => {
+      if (method === "POST" && path === "/api/v1/app-events") { posted.push(body); s.emit("app.event", { type: "app.event", at: Date.now(), name: body.name }); }
+      return { sent: true };
+    };
+    s.data.set(RECOVERED, [
+      { id: "kept_1", kind: "draft", text: "Private plan", attachments: [], at: 1 },
+      { id: "kept_2", kind: "draft", text: "Other note", attachments: [], at: 2 },
+    ]);
+    const a = await view(s);
+    const b = await view(s);
+    await act(async () => { await a.restoreRecovered("kept_1"); });
+    await settle(30);
+    expect(posted).toContainEqual({ name: UNSENT_EVENT });
+    expect(b.state.recovered.map((r) => r.id)).toEqual(["kept_2"]);
+    // Without the host's event (and no channel), nothing else tells the other view within that time: the host carried it.
+    (s.mini as Record<string, unknown>).request = async () => ({ sent: true });
+    await act(async () => { await a.discardRecovered("kept_2"); });
+    await settle(30);
+    expect(b.state.recovered.map((r) => r.id)).toEqual(["kept_2"]);
+  });
+
+  it("restores a draft without the image chips storage could not keep, and says so until dismissed, across a reload", async () => {
+    const s = stub();
+    const text = { kind: "terminal", label: "Terminal: ls", text: "a b" };
+    const stripped = { kind: "image", label: "screenshot.png", text: "", mediaType: "image/png" };
+    s.data.set(RECOVERED, [{ id: "kept_1", kind: "draft", text: "See the screenshot", attachments: [text, stripped], lostImages: 1, at: 1 }]);
+    const c = await view(s);
+    await show(c);
+    await act(async () => { btn("Restore in new chat")!.click(); });
+    await settle(10);
+    expect(input().value).toBe("See the screenshot");
+    // The image chip without its data is not put back as if it were attached.
+    expect(c.state.attachments).toEqual([text]);
+    expect(byLabel("Images not kept")!.textContent).toContain("Attach it again");
+    // Other messages and errors do not hide it: it stays until the person dismisses it.
+    c.set({ error: undefined, info: "Something else" });
+    expect(byLabel("Images not kept")).not.toBeNull();
+    await flush(c);
+    expect(stored(s.data).map((r) => [r.attachments, (r as { lostImages?: number }).lostImages])).toEqual([[[text], 1]]);
+    // A reload keeps the notice with the draft.
+    await act(() => render(null, root));
+    await c.dispose();
+    const c2 = await view(s);
+    await show(c2);
+    await act(async () => { btn("Restore in new chat")!.click(); });
+    await settle(10);
+    expect(c2.state.attachments).toEqual([text]);
+    expect(byLabel("Images not kept")).not.toBeNull();
+    await act(async () => { btn("Dismiss")!.click(); });
+    expect(byLabel("Images not kept")).toBeNull();
+    await flush(c2);
+    expect((stored(s.data)[0] as { lostImages?: number }).lostImages).toBeUndefined();
+  });
+
+  it("stores a bound chat's words and the edits after them in order, even when the first write is slow", async () => {
+    const s = stub();
+    const c = await view(s);
+    await act(async () => { c.newChat(); });
+    await show(c);
+    const setDraft = c.store.setDraft.bind(c.store);
+    let open = 0;
+    let most = 0;
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const order: string[] = [];
+    vi.spyOn(c.store, "setDraft").mockImplementation(async (id: string, text: string) => {
+      most = Math.max(most, ++open);
+      if (text === "Kick off") await gate;
+      await setDraft(id, text);
+      order.push(text);
+      open--;
+    });
+    await type(input(), "Kick off");
+    // A starter goes out: the new chat becomes a chat, and its unsent words are stored as that chat's draft (slowly).
+    await act(async () => { await c.send("Summarize the repo", { attachments: [] }); });
+    await idle(c);
+    await settle(10);
+    const id = c.state.conv!.id;
+    // Edited meanwhile, and the debounce passes while the slow write is still going.
+    await type(input(), "Kick off, then deploy");
+    await settle(700);
+    release();
+    await settle(20);
+    await act(async () => { await c.flushDrafts(); });
+    expect(most).toBe(1);
+    expect(order.at(-1)).toBe("Kick off, then deploy");
+    expect(await c.store.getDraft(id)).toBe("Kick off, then deploy");
+    // The chat's record no longer carries the older words.
+    expect(stored(s.data).filter((r) => r.text === "Kick off")).toEqual([]);
+  });
+
+  it("two views restoring the same kept message at once: exactly one gets it", async () => {
+    const s = stub();
+    s.data.set(RECOVERED, [{ id: "kept_1", kind: "draft", text: "Only once", attachments: [], at: 1 }]);
+    const a = await view(s);
+    const b = await view(s);
+    await act(async () => { await Promise.all([a.restoreRecovered("kept_1"), b.restoreRecovered("kept_1")]); });
+    const drafts = [await a.draftOf(undefined), await b.draftOf(undefined)];
+    expect(drafts.filter((d) => d === "Only once")).toHaveLength(1);
+    expect(stored(s.data)).toHaveLength(1);
+    expect([me(a), me(b)]).toContain(stored(s.data)[0]!.owner);
+  });
+
+  it("discarding a message whose newer copy only this view has also removes the older saved copy, and it never comes back", async () => {
+    const s = stub();
+    let mode: "ok" | "throw" = "ok";
+    casOfUnsent(s, () => mode);
+    const c = await view(s);
+    await act(async () => { c.newChat(); });
+    await show(c);
+    const save = AgentStore.prototype.saveConversation;
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    let failed = false;
+    vi.spyOn(AgentStore.prototype, "saveConversation").mockImplementation(async function (this: AgentStore, conv: Conversation, o?: { raw?: boolean }) {
+      if (!failed) { failed = true; await gate; throw new Error("disk full"); }
+      return save.call(this, conv, o);
+    });
+    const held = { kind: "terminal", label: "Terminal: ls", text: "a b" } as never;
+    await type(input(), "First ask");
+    await enter();
+    // Held for that new chat and saved (the older copy), then a newer new chat with words of its own.
+    c.set({ attachments: [held] });
+    await type(input(), "Follow-up draft");
+    await act(async () => { byLabel<HTMLButtonElement>("New chat")!.click(); });
+    await type(input(), "Unrelated");
+    await flush(c);
+    expect(stored(s.data).find((r) => r.text === "Follow-up draft")?.owner).toBe(me(c));
+    // Storage goes away just as the first run fails: what is let go is only in this view now, and the person is told.
+    mode = "throw";
+    await act(async () => { release(); });
+    await idle(c);
+    await settle(10);
+    await flush(c);
+    expect(c.state.error).toContain("kept only while this view is open");
+    expect(c.state.recovered.map((r) => r.text).sort()).toEqual(["First ask", "Follow-up draft"]);
+    // Discard while storage is still down: refused, and still offered (nothing pretends it is gone).
+    const id = c.state.recovered.find((r) => r.text === "Follow-up draft")!.id;
+    await act(async () => { await c.discardRecovered(id); });
+    expect(c.state.error).toContain("Could not discard");
+    expect(c.state.recovered.map((r) => r.text).sort()).toEqual(["First ask", "Follow-up draft"]);
+    mode = "ok";
+    await act(async () => { await c.discardRecovered(id); });
+    await flush(c);
+    expect(c.state.recovered.map((r) => r.text)).toEqual(["First ask"]);
+    expect(stored(s.data).map((r) => r.text)).not.toContain("Follow-up draft");
+    // After a reload it stays gone; what was only in memory reached storage once it could.
+    await act(() => render(null, root));
+    await c.dispose();
+    const c2 = await view(s);
+    expect(c2.state.recovered.map((r) => r.text).sort()).toEqual(["First ask", "Unrelated"]);
+  });
+
+  it("without atomic storage nothing is written to the shared list, the person is told, and kept messages are not handed over", async () => {
+    const s = stub();
+    casOfUnsent(s, () => "unsupported");
+    const set = vi.spyOn(s.mini.kv, "set");
+    s.data.set(RECOVERED, [{ id: "kept_other", kind: "draft", text: "From before", attachments: [], at: 1 }]);
+    const c = await view(s);
+    await holdDraft(c, { kind: "terminal", label: "Terminal: ls", text: "x" });
+    expect(c.state.error).toContain("no atomic writes");
+    expect(set.mock.calls.filter(([k]) => k === RECOVERED)).toEqual([]);
+    expect(stored(s.data).map((r) => r.id)).toEqual(["kept_other"]);
+    await act(async () => { await c.restoreRecovered("kept_other"); });
+    expect(c.state.error).toContain("cannot hand kept messages between views safely");
+    expect(stored(s.data).map((r) => r.id)).toEqual(["kept_other"]);
+    expect(await c.draftOf(undefined)).toBe("");
+  });
+
+  it("a failed read of the chat its new chat became keeps the composer on that chat: edits and sends go to it, then it shows", async () => {
+    const s = stub();
+    const c = await view(s);
+    await act(async () => { c.newChat(); });
+    await show(c);
+    const save = AgentStore.prototype.saveConversation;
+    let created: string | undefined;
+    vi.spyOn(AgentStore.prototype, "saveConversation").mockImplementation(async function (this: AgentStore, conv: Conversation, o?: { raw?: boolean }) {
+      const out = await save.call(this, conv, o);
+      if (!created) { created = conv.id; c.set({ convs: [convSummary(conv), ...c.state.convs.filter((x) => x.id !== conv.id)] }); }
+      return out;
+    });
+    const get = c.store.getConversation.bind(c.store);
+    let failing = true;
+    vi.spyOn(c.store, "getConversation").mockImplementation(async (id: string) => { if (id === created && failing) throw new Error("read failed"); return get(id); });
+    const made = vi.spyOn(c as unknown as { makeSession(id?: string): unknown }, "makeSession");
+    await type(input(), "Start the report");
+    await enter();
+    await settle(20);
+    expect(created).toBeTruthy();
+    expect(c.state.conv).toBeUndefined();
+    // Still that chat's composer: a new edit is its draft, and a send runs in its session.
+    await type(input(), "Also this");
+    expect(await c.draftOf(created)).toBe("Also this");
+    await enter();
+    await idle(c);
+    await settle(10);
+    expect(((await get(created!))!.items.filter((i) => i.kind === "user") as { text: string }[]).map((u) => u.text)).toEqual(["Start the report", "Also this"]);
+    expect(made.mock.calls.map(([id]) => id)).toEqual([undefined]);
+    const chip = { kind: "terminal", label: "Terminal: ls", text: "a b" } as never;
+    c.set({ attachments: [chip] });
+    await type(input(), "Next: charts");
+    expect(await c.draftOf(undefined)).toBe("Next: charts");
+    await flush(c);
+    expect(stored(s.data).map((r) => [r.convId, r.attachments])).toEqual([[created, [chip]]]);
+    // The read works again: the chat shows, with what was typed and attached meanwhile.
+    failing = false;
+    // (Retried on a backoff: shown by the next attempt.)
+    for (let waited = 0; c.state.conv?.id !== created && waited < 5_000; waited += 50) await settle(50);
+    await settle(10);
+    expect(c.state.conv?.id).toBe(created);
+    expect(input().value).toBe("Next: charts");
+    expect(c.state.attachments).toEqual([chip]);
+    expect(await c.draftOf(created)).toBe("Next: charts");
+  });
+});
+
+describe("the production view's lifecycle: unsent work is written when hidden, let go of when the page goes, and read again when it is back", () => {
+  const RECOVERED = "ui:recoveredDrafts";
+  type Rec = { id: string; text: string; owner?: string };
+  const stored = (data: Map<string, unknown>) => (data.get(RECOVERED) ?? []) as Rec[];
+  const pageEvent = (type: string, persisted: boolean) => Object.assign(new Event(type), { persisted });
+  const visibility = (state: DocumentVisibilityState) => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => state });
+    document.dispatchEvent(new Event("visibilitychange"));
+  };
+  afterEach(() => { delete (document as { visibilityState?: unknown }).visibilityState; });
+
+  it("a page going away disposes the controller: pending drafts are stored and its unsent records let go of at once", async () => {
+    const { c, data, mini } = await setup();
+    await seed(c, chat([], []));
+    const off = bindViewLifecycle(c);
+    c.saveDraft("conv_1", "Half a thought");
+    await act(async () => { c.newChat(); });
+    c.saveDraft(undefined, "New chat words");
+    // Gone before either debounce ran (a reload or a closed pane).
+    await act(async () => { window.dispatchEvent(pageEvent("pagehide", false)); });
+    await settle(20);
+    expect((c as unknown as { disposed: boolean }).disposed).toBe(true);
+    expect(await c.store.getDraft("conv_1")).toBe("Half a thought");
+    expect(stored(data).map((r) => [r.text, r.owner])).toEqual([["New chat words", undefined]]);
+    // The next view offers it right away (no lease to wait out).
+    const next = new Controller(mini as never, init);
+    controllers.push(next);
+    await next.load();
+    expect(next.state.recovered.map((r) => r.text)).toEqual(["New chat words"]);
+    off();
+  });
+
+  it("a page kept for back/forward is only flushed, and is read again when it comes back", async () => {
+    const { c, data } = await setup();
+    const off = bindViewLifecycle(c);
+    await act(async () => { c.newChat(); });
+    c.saveDraft(undefined, "Still mine");
+    await act(async () => { window.dispatchEvent(pageEvent("pagehide", true)); });
+    await settle(20);
+    expect((c as unknown as { disposed: boolean }).disposed).toBe(false);
+    expect(stored(data)[0]!.owner).toBe((c as unknown as { unsent: { me: string } }).unsent.me);
+    data.set(RECOVERED, [...stored(data), { id: "kept_other", kind: "draft", text: "Elsewhere", attachments: [], at: 9 }]);
+    await act(async () => { window.dispatchEvent(pageEvent("pageshow", true)); });
+    await settle(20);
+    expect(c.state.recovered.map((r) => r.text)).toEqual(["Elsewhere"]);
+    off();
+  });
+
+  it("hidden, the new chat's words are saved without waiting for the debounce; shown or focused, the shared list is read again", async () => {
+    const { c, data } = await setup();
+    const off = bindViewLifecycle(c);
+    await act(async () => { c.newChat(); });
+    c.saveDraft(undefined, "Typed just now");
+    await act(async () => { visibility("hidden"); });
+    await settle(5);
+    expect(stored(data).map((r) => r.text)).toEqual(["Typed just now"]);
+    // Another browser (no BroadcastChannel reaches it) kept a message meanwhile: seen when this view is back.
+    data.set(RECOVERED, [...stored(data), { id: "kept_far", kind: "draft", text: "From another browser", attachments: [], at: 9 }]);
+    await act(async () => { visibility("visible"); });
+    await settle(5);
+    expect(c.state.recovered.map((r) => r.text)).toEqual(["From another browser"]);
+    data.set(RECOVERED, stored(data).filter((r) => r.id !== "kept_far"));
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
+    await settle(5);
+    expect(c.state.recovered).toEqual([]);
+    // Unwired, it does nothing more.
+    off();
+    await act(async () => { window.dispatchEvent(pageEvent("pagehide", false)); });
+    expect((c as unknown as { disposed: boolean }).disposed).toBe(false);
+  });
+});
+
+describe("the unsent list's bounded refresh (no announcement reaches the view)", () => {
+  const KEY = "ui:recoveredDrafts";
+  const make = (data: Map<string, unknown>) => {
+    const get = vi.fn(async (k: string) => structuredClone(data.get(k)));
+    const host = { owned: () => new Map(), changed: vi.fn(), failed: vi.fn(), lost: vi.fn() };
+    return { store: new UnsentStore({ get, set: async () => undefined } as never, host), get, host };
+  };
+
+  it("reads again while other views' records are listed, soon after a change and backing off while nothing changes; none listed, no timer", async () => {
+    vi.useFakeTimers();
+    const data = new Map<string, unknown>([[KEY, [{ id: "kept_1", kind: "draft", text: "Plan", attachments: [], at: 1 }]]]);
+    const { store, get } = make(data);
+    await store.load();
+    expect(store.offered().map((r) => r.id)).toEqual(["kept_1"]);
+    // Another view claims it, and its announcement never arrives: the next refresh shows it.
+    data.set(KEY, [{ id: "kept_1", kind: "draft", text: "Plan", attachments: [], at: 1, owner: "view_other", leaseUntil: Date.now() + 3_600_000, gen: 1 }]);
+    await vi.advanceTimersByTimeAsync(REFRESH_MIN_MS);
+    expect(store.offered()).toEqual([]);
+    // Nothing changes after that: the wait doubles each time (5 s after the change, then 10 s).
+    const reads = get.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(REFRESH_MIN_MS);
+    expect(get.mock.calls.length).toBe(reads + 1);
+    await vi.advanceTimersByTimeAsync(REFRESH_MIN_MS);
+    expect(get.mock.calls.length).toBe(reads + 1);
+    await vi.advanceTimersByTimeAsync(REFRESH_MIN_MS);
+    expect(get.mock.calls.length).toBe(reads + 2);
+    // Gone from the list: no timer is left running.
+    data.set(KEY, []);
+    await vi.advanceTimersByTimeAsync(4 * REFRESH_MIN_MS);
+    expect(vi.getTimerCount()).toBe(0);
+    await store.close();
+  });
+
+  it("a burst of announcements costs at most two reads", async () => {
+    const data = new Map<string, unknown>([[KEY, []]]);
+    const { store, get } = make(data);
+    await Promise.all([store.load(), store.load(), store.load(), store.load()]);
+    expect(get.mock.calls.length).toBeLessThanOrEqual(2);
+    await store.close();
   });
 });

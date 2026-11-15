@@ -133,7 +133,7 @@ export function Panel({ c }: { c: Controller }) {
           )}
         </div>
       </div>
-      <Composer key={s.conv?.id ?? "new"} c={c} s={s} compact placeholder={s.session.running ? (c.followUpDefault() === "steer" ? "Steer the agent" : "Ask a follow-up (queued)") : s.conv?.bot ? `Message ${s.conv.title}` : "Ask the agent"} />
+      <Composer key={s.conv?.id ?? `new-${s.newChatKey}`} c={c} s={s} compact placeholder={s.session.running ? (c.followUpDefault() === "steer" ? "Steer the agent" : "Ask a follow-up (queued)") : s.conv?.bot ? `Message ${s.conv.title}` : "Ask the agent"} />
       <MemorySheet c={c} s={s} />
     </div>
   );

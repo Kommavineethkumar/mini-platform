@@ -16,6 +16,51 @@ export interface AttachSource {
   needsPath?: boolean;
 }
 
+/**
+ * An unsent message kept in storage (shared by every view, `unsent.ts`) so a reload or a closed view does not lose it:
+ * the open new chat's words and chips, those of a new chat left before its chat existed (`draft`), a message whose new
+ * chat never started because its first run failed before the chat was saved (`failed`), or a chat's unsent chips
+ * (`convId`). It lives until what it holds is sent or discarded. Its text and chips stay together; one no view holds is
+ * restored into an empty new chat (never merged into another draft) or discarded, explicitly.
+ */
+export interface RecoveredDraft {
+  id: string;
+  /** `draft`: left before it was sent; `failed`: its new chat could not start; `sending`: on its way to a new chat whose
+   *  view closed before the chat was saved with it (it may or may not have gone out). */
+  kind: "draft" | "failed" | "sending";
+  text: string;
+  attachments: ContextAttachment[];
+  /** Images left out of the saved copy because storage has no room for them: they must be attached again. */
+  lostImages?: number;
+  at: number;
+  /** The chat whose unsent draft this belongs to (its chips; its words if the chat's own draft could not be saved). Such
+   *  a record comes back when that chat is opened, and is not offered under Unsent messages. */
+  convId?: string;
+  /** The chat an unsent message was kept from when that chat already had a different draft or chips of its own: it is
+   *  offered under Unsent messages (never put into a new chat on its own) and restoring it puts it back in that chat. */
+  fromConv?: string;
+  /** When this attempt's session admitted its message into a run (`UnsentStore.commit`); kept through every later write
+   *  of it. Still there once no view holds it: the message may have gone out, so it is offered as possibly sent. No lease
+   *  or clock lets another view claim or discard it then: only the person resolving its outcome does (`Resolve`), and
+   *  that claim takes it off the stored record (what the claiming view writes from then on is its own draft). */
+  dispatch?: number;
+  /** The view holding it (in its composer, or waiting for its chat) and until when that view's hold lasts unless renewed:
+   *  no other view offers, restores or discards it meanwhile. Absent: no view holds it, so it can be restored. */
+  owner?: string;
+  leaseUntil?: number;
+  /** Bumped on every change of owner (claim, take-over, release): a view writes a record only at the generation it
+   *  holds, so one whose lease lapsed cannot write over, or bring back, what another view did with it since. */
+  gen?: number;
+  /** Staged by a move out of a bot's journal (`UnsentStore.stageTransfer`): no view offers, claims or discards it until
+   *  the move is finished (its journal entry confirmed gone, `publishTransfer`) or undone (`abortTransfer`). `id` is the
+   *  move's stable operation id (the record's own id); `marked` says the journal entry was confirmed marked as this move's,
+   *  so from then on only this move could have taken it out of the journal. */
+  transfer?: { convId: string; journalId: string; marked?: boolean };
+  /** Not a message: a deleted chat's fence (`UnsentStore.purgeConv`), a digest of its id (never the id, DC3). No record
+   *  of that chat is written, offered, claimed or kept by any view from then on, whatever it held or released. */
+  tomb?: string;
+}
+
 export interface QueuedTask {
   id: string;
   conversationId?: string;
@@ -121,6 +166,8 @@ export interface SearchHit {
   excerpt?: string;
 }
 
+export type BotCancelState = "cancelling" | "cancelled" | "unknown" | "kept";
+
 export interface UiState {
   ready: boolean;
   convs: ConversationSummary[];
@@ -147,7 +194,26 @@ export interface UiState {
   attachments: ContextAttachment[];
   /** Text another view asked us to put in the composer; `n` changes on every hand-off so the composer notices. */
   prefill?: { text: string; n: number };
+  /** Which new chat is shown: it changes when New leaves a new chat that already started for an empty one, so that
+   *  one's composer is a fresh one (keyed by it) and nothing typed in the started one carries over. */
+  newChatKey: number;
+  /** A sent message's saved draft was cleared after its composer may have been replaced (its new chat became a chat
+   *  while the message was on its way): the composer of `convId`, if shown, empties too. `n` changes on every clear; `rev`
+   *  is the draft version the clear made, and the composer applies it only while that is still the latest. */
+  draftReset?: { convId: string | undefined; n: number; rev: number | undefined };
   failedSend?: Queued;
+  /**
+   * The person cancelled a queued bot message (`Controller.cancelBotQueued`). `cancelling`: being taken out of the
+   * bot's journal under its claim. `cancelled`: out of the journal, no run ever delivers it. `unknown`: its run had
+   * already admitted it, so it may be delivering (actions included); only stopping the run or checking it settles that.
+   * `kept`: it will not go from this view, but its saved copy stayed in the journal (shown as the bot's unsent message).
+   */
+  queueCancel?: { convId: string; id: string; text: string; state: BotCancelState };
+  /** Unsent messages kept from new chats that never became chats (oldest first), ready to restore or discard. */
+  recovered: RecoveredDraft[];
+  /** Images the draft on screen lost when it was restored (storage could not keep their data, so their chips were taken
+   *  out): said with the composer until dismissed or the draft is sent, across reloads (it is saved with the draft). */
+  imageLoss?: number;
   attaching?: string;
   error?: string;
   /** A short result line ("Summarized 12 earlier messages."), cleared by the next send. */

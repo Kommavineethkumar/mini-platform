@@ -311,7 +311,8 @@ async fn app_events_wake_their_own_app_only() {
         t.install(id, json!([{ "id": "ping", "on": "event:app.event", "action": run }])).await;
         t.act(id, "enable", json!({})).await;
     }
-    let (_, r) = t.post(&format!("/api/v1/apps/{A}/token"), &t.shell, json!({ "instance": "i1" })).await;
+    // A pane view's token, minted with the body the shell's AppFrame sends (`{id, instance}`, no surface).
+    let (_, r) = t.post(&format!("/api/v1/apps/{A}/token"), &t.shell, json!({ "id": "main", "instance": "i1" })).await;
     let tok = r["token"].as_str().unwrap().to_string();
     let (st, r) = t.post("/api/v1/app-events", &tok, json!({ "name": "ping", "data": { "n": 3 } })).await;
     assert_eq!(st, 200, "{r}");

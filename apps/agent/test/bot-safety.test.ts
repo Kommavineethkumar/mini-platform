@@ -40,6 +40,12 @@ it("does not invoke a tool if saving its intent fails", async () => {
     if (key.startsWith("conv:") && JSON.stringify(value).includes('"tool_use"')) throw new Error("disk failed");
     return save(key, value);
   };
+  // Chat records are written with compare-and-swap (a definitive refusal: the readback shows the write did not land).
+  const swap = p.store.compareExchange.bind(p.store);
+  p.store.compareExchange = async (key, expected, value) => {
+    if (key.startsWith("conv:") && JSON.stringify(value ?? null).includes('"tool_use"')) throw new Error("disk failed");
+    return swap(key, expected, value);
+  };
   await expect(runTurn(p, { text: "read", options: opts() })).rejects.toThrow("disk failed");
   expect(p.invocations).toHaveLength(0);
 });
