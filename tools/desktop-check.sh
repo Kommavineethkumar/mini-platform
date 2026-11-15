@@ -86,26 +86,50 @@ echo "HOOK nativeClick after=\$(hc nativeClick)" >> "$work/hooks.log"
 sh=\$(python3 -c "import json;print(json.load(open('$work/home/runtime.json'))['shellToken'])")
 btok=\$(curl -s -X POST -H "authorization: Bearer \$sh" -H 'content-type: application/json' -d '{}' http://127.0.0.1:\$port/api/v1/apps/dev.mini.browser/token | python3 -c "import json,sys;print(json.load(sys.stdin)['token'])")
 pages() { curl -s -X POST -H "authorization: Bearer \$btok" -H 'content-type: application/json' -d '{}' http://127.0.0.1:\$port/api/v1/cap/host.webview/list; }
-npages() { pages | python3 -c "
+pageids() { pages | python3 -c "
 import json,sys
 d=json.load(sys.stdin); d=d.get('output',d)
 rows=d.get('webviews',d) if isinstance(d,dict) else d
-print(len(rows))"; }
+print(','.join(sorted(r['id'] for r in rows)))"; }
+npages() { pageids | python3 -c "import sys;s=sys.stdin.read().strip();print(len(s.split(',')) if s else 0)"; }
 gone() { for _ in \$(seq 1 20); do [ -z "\$(wins \$1)" ] && return; sleep 0.5; done; }
 wins() { xdotool search --onlyvisible --name "^\$1( |\$)" 2>/dev/null | head -1; }
+mainpage=\$(pageids)
 echo "PAGES before=\$(npages)" > "$work/pop.log"
 pages > "$work/pages-main.json"
 open '{"appId":"dev.mini.notes","slot":"window"}'; sleep 4
 echo "WIN notes=\$(wins Notes)" >> "$work/pop.log"
 import -window root "$SHOTS/pop-1-notes.png"
-open '{"appId":"dev.mini.browser","slot":"window"}'; sleep 5
+# The page is shown in the main window's Browser, and a native page can only be shown once, in one window: "Move to new
+# window" (tabActions.windowTab) opens the Browser pop-out with {tabId, moveTab: true}, and the pop-out makes its own page
+# there (a page cannot change window) and lets the main window's go. The same call is made here through the API, not
+# by pressing a button at a pixel offset: the Browser's layout is not part of what this check is about, and a click that
+# misses leaves the page where it was, where "moved" and "closing the window closes its page" both read 1 page.
+tabid=\$("$BIN" call browser.tabs.list.v1 '{}' 2>/dev/null | python3 -c "
+import json,sys
+def walk(v):
+    if isinstance(v,dict):
+        if isinstance(v.get('id'),str) and str(v.get('url','')).startswith('http://127.0.0.1:$SITE_PORT/'): yield v['id']
+        for x in v.values(): yield from walk(x)
+    elif isinstance(v,list):
+        for x in v: yield from walk(x)
+print(next(walk(json.load(sys.stdin)),''))")
+echo "TAB id=\$tabid" >> "$work/pop.log"
+# The move is taken "from" the view that shows the tab now (adoptFrom): the Browser's own record of who holds each tab names it.
+holder=\$(curl -s -X POST -H "authorization: Bearer \$btok" -H 'content-type: application/json' -d '{"key":"browser.owners"}' http://127.0.0.1:\$port/api/v1/cap/storage.kv/get | python3 -c "
+import json,sys
+d=json.load(sys.stdin); d=d.get('output',d)
+print(((d.get('value') or {}).get('\$tabid') or {}).get('instance',''))")
+echo "TAB held by=\$holder" >> "$work/pop.log"
+open "{\\"appId\\":\\"dev.mini.browser\\",\\"slot\\":\\"window\\",\\"newInstance\\":true,\\"params\\":{\\"tabId\\":\\"\$tabid\\",\\"adoptFrom\\":\\"\$holder\\",\\"moveTab\\":true}}"; sleep 5
 echo "WIN browser=\$(wins Browser)" >> "$work/pop.log"
-import -window root "$SHOTS/pop-2-both.png"
-# The page is already shown in the main window's Browser, and a page can only be shown once: the pop-out
-# offers "Show it here". Press it (the button is in the middle of the window, found from the window's origin).
-bw=\$(wins Browser); X=0 Y=0; eval \$(xdotool getwindowgeometry --shell \$bw 2>/dev/null)
-xdotool mousemove \$((X + 490)) \$((Y + 454)) click 1; sleep 4
+# The page must now be one the pop-out made (a new id): the main window's own page is gone, whatever the count says.
+for _ in \$(seq 1 40); do now=\$(pageids); [ -n "\$now" ] && [ "\$now" != "\$mainpage" ] && break; sleep 0.5; done
+echo "PAGE main=\$mainpage" >> "$work/pop.log"
+echo "PAGE in the pop-out=\$now" >> "$work/pop.log"
+sleep 2
 echo "PAGES in the pop-out=\$(npages)" >> "$work/pop.log"
+bw=\$(wins Browser); X=0 Y=0; eval \$(xdotool getwindowgeometry --shell \$bw 2>/dev/null)
 import -window root "$SHOTS/pop-3-page-in-popout.png"
 # Close the Browser's window (click its title bar, then Ctrl+W): its page goes, Notes' window stays.
 xdotool mousemove \$((X + 300)) \$((Y + 19)) click 1; xdotool windowfocus \$bw; sleep 0.5; xdotool key ctrl+w; gone Browser
@@ -144,11 +168,15 @@ if [ -x /usr/bin/google-chrome ]; then
   import -window root "$SHOTS/5-chromium.png"
   # Developer mode: the Chromium page's inspector (Chrome's DevTools frontend) must draw in Mini's inspector window.
   curl -s -X PUT -H "authorization: Bearer \$sh" -H 'content-type: application/json' -d '{"developer.mode":true}' http://127.0.0.1:\$port/api/v1/settings >/dev/null
-  pg=\$(curl -s -m 90 -X POST -H "authorization: Bearer \$btok" -H 'content-type: application/json' -d '{"url":"http://127.0.0.1:$SITE_PORT/","bounds":{"x":300,"y":100,"w":600,"h":500},"viewInstance":"vi_inspect"}' http://127.0.0.1:\$port/api/v1/cap/host.webview/create | tee "$work/create.json" | python3 -c "import json,sys;d=json.load(sys.stdin);print(d.get('id') or (d.get('output') or {}).get('id',''))")
+  # A page is made for a view: the host takes the view from the token (the body's viewInstance is ignored, and a token minted
+  # for no view cannot create one: "This call acts for a view"). The Browser's frames each hold a token minted for their instance.
+  itok=\$(curl -s -X POST -H "authorization: Bearer \$sh" -H 'content-type: application/json' -d '{"instance":"vi_inspect"}' http://127.0.0.1:\$port/api/v1/apps/dev.mini.browser/token | python3 -c "import json,sys;print(json.load(sys.stdin)['token'])")
+  pg=\$(curl -s -m 90 -X POST -H "authorization: Bearer \$itok" -H 'content-type: application/json' -H 'x-mini-instance: vi_inspect' -d '{"url":"http://127.0.0.1:$SITE_PORT/","bounds":{"x":300,"y":100,"w":600,"h":500}}' http://127.0.0.1:\$port/api/v1/cap/host.webview/create | tee "$work/create.json" | python3 -c "import json,sys;d=json.load(sys.stdin);print(d.get('id') or (d.get('output') or {}).get('id',''))")
+  echo "INSPECT page=\$pg" >> "$work/pop.log"
   sleep 3
   # The call answers as soon as the window is open, not when Chrome has loaded its DevTools frontend: it must return {} well inside the desktop's 10 s limit.
-  curl -s -m 60 -w '%{time_total}' -X POST -H "authorization: Bearer \$btok" -H 'content-type: application/json' -d "{\\"id\\":\\"\$pg\\"}" http://127.0.0.1:\$port/api/v1/cap/host.webview/inspect > "$work/inspect.json"; sleep 6
-  echo "WIN inspector=\$(wins 'Inspect page')" >> "$work/pop.log"
+  curl -s -m 60 -w '%{time_total}' -X POST -H "authorization: Bearer \$itok" -H 'content-type: application/json' -d "{\\"id\\":\\"\$pg\\"}" http://127.0.0.1:\$port/api/v1/cap/host.webview/inspect > "$work/inspect.json"; sleep 6
+  echo "WIN inspector=\$(wins 'Developer Tools')" >> "$work/pop.log"
   import -window root "$SHOTS/6-inspector.png"
   sw system > "$work/switch2.json"; sleep 4
   "$BIN" call browser.read.v1 '{}' > "$work/read2.json" 2>&1
@@ -174,7 +202,10 @@ before=$(lg "PAGES before"); inpop=$(lg "PAGES in the pop-out"); afterclose=$(lg
 chk() { if [ "$1" = true ]; then echo "ok    $2"; else echo "FAIL  $2"; fail=1; fi; }
 chk "$([ -n "$(lg "WIN notes")" ] && echo true)" "Notes opened in its own native window"
 chk "$([ -n "$(lg "WIN browser")" ] && echo true)" "the Browser opened in its own native window"
-chk "$([ "$before" = 1 ] && [ "$inpop" = 1 ] && echo true)" "the Browser's native page moved into the pop-out window ($before page before, $inpop in the pop-out)"
+# A native page cannot change window: moving it makes a replacement in the pop-out (a new id) and closes the original.
+pgmain=$(lg "PAGE main"); pgpop=$(lg "PAGE in the pop-out")
+chk "$([ -n "$(lg "TAB id")" ] && [ -n "$(lg "TAB held by")" ] && echo true)" "the Browser's tab and the view that holds it were found (tab $(lg "TAB id"), held by $(lg "TAB held by"))"
+chk "$([ "$before" = 1 ] && [ "$inpop" = 1 ] && [ -n "$pgpop" ] && [ "$pgpop" != "$pgmain" ] && echo true)" "the Browser's native page moved into the pop-out window ($before page before: $pgmain; $inpop in the pop-out: $pgpop)"
 chk "$([ -z "$(lg "WIN browser after close")" ] && [ -n "$(lg "WIN notes after browser close")" ] && echo true)" "closing the Browser window left Notes' window open"
 chk "$([ "$afterclose" = 0 ] && echo true)" "closing the Browser window closed its native page ($inpop -> $afterclose)"
 chk "$([ -z "$(lg "WIN notes after close")" ] && echo true)" "closing the Notes window closed it"
@@ -193,6 +224,9 @@ if [ -x /usr/bin/google-chrome ]; then
 fi
 if [ -x /usr/bin/google-chrome ]; then
   insp=$(cat "$work/inspect.json" 2>/dev/null)
+  # Without a page there is nothing to inspect, and the failure further down only says "id is not valid": say why here.
+  chk "$([ -n "$(lg "INSPECT page")" ] && echo true)" "a Chromium page was created for the inspector check ($(lg "INSPECT page"))"
+  [ -n "$(lg "INSPECT page")" ] || { echo "      create answered: $(cat "$work/create.json" 2>/dev/null)"; }
   chk "$(python3 -c "import sys;b=sys.argv[1];print('true' if b.startswith('{}') and float(b[2:] or 99) < 3 else 'false')" "$insp")" "inspect answered as soon as the window opened (${insp#\{\}} s)"
   chk "$([ -n "$(lg "WIN inspector")" ] && echo true)" "developer mode opened the Chromium page's inspector window (see $SHOTS/6-inspector.png)"
   if [ -f "$SHOTS/6-inspector.png" ] && [ -n "$(lg "WIN inspector")" ]; then

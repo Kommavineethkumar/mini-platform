@@ -366,7 +366,10 @@ function transition(kv: AtomicKv, tabId: string, me: string, begun: TabRecord, o
       if (swapped) mine = next;
       return swapped;
     },
-    current: async () => { if (ended) return false; try { return same(await kv.get(key), mine); } catch { return false; } },
+    // Compared as a record, not as JSON text: the host hands a stored object back with its keys sorted, whatever order they
+    // were written in, so the stored value is never the same text as `mine` (a transaction that asked this was "no longer
+    // current" the moment it began, and every move off a real host was fenced out).
+    current: async () => { if (ended) return false; try { return isRecord(await kv.get(key), mine); } catch { return false; } },
     commit: () => (ended ??= (async () => {
       const next = (intended = record(mine.epoch + 1, op ? withId(mine.applied, op) : mine.applied, me));
       const outcome = await swap(next);

@@ -310,7 +310,7 @@ Environment variables: `MINI_WINDOWS_BACKDROP` (`none` | `mica` | `acrylic`), `M
   and says `supported: false` when the portal or its backend is missing. There is no Hyper key: all four modifiers held together is
   the chord. Windows refuses F12 and the Office chords (Ctrl+Alt+Shift+Win with W, T, Y, O, P, D, L, X, N, Space), and any shortcut
   needs a modifier except F-keys. Test: `xvfb-run -a cargo test -p mini-desktop --test shortcuts_x11` (real X server, `xdotool`).
-* **Inspector.** Checked under Xvfb with developer mode on: Chrome's DevTools frontend draws in Mini's "Inspect page" window for a
+* **Inspector.** Checked under Xvfb with developer mode on: Chrome's DevTools frontend draws in Mini's inspector window ("Developer Tools — <page title>") for a
   Chromium page (Elements panel and a mirror of the page). `tools/desktop-check.sh` takes a screenshot (`6-inspector.png`). Loading the
   frontend can take longer than the 10 s answer limit of the `inspect` call on a loaded machine; the window still opens.
 
@@ -443,8 +443,10 @@ Ctrl+W close the window and its page. Screenshots `1-page.png`, `2-palette.png`,
 `Ready::windows` and `Ready::frames` (with each page's `window` and a `windows` list) exist for this.
 
 `tools/desktop-check.sh` does the same with the real `mini` binary: it pops Notes and the Browser out through
-`POST /views/open` (`slot: "window"`), moves the Browser's native page into its pop-out, closes each window with Ctrl+W
-and asserts that the window, its page and nothing else went away and that WebKit logged no errors.
+`POST /views/open` (`slot: "window"`), moves the Browser's tab into its pop-out the way "Move to new window" does
+(`params: {tabId, adoptFrom, moveTab}`, not a click at a pixel offset), asserts that the pop-out made its own page (a native
+page cannot change window: a new id, the old one gone), closes each window with Ctrl+W and asserts that the window, its page
+and nothing else went away and that WebKit logged no errors.
 
 ## Smoke test (Linux)
 

@@ -8,6 +8,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { signal } from "@preact/signals";
 import { createMini, type BridgeEnv, type ViewHandoff } from "@mini/sdk";
+import { asHostRead } from "./test-support/hostJson";
 import { PopHandoff, type HandoffSnapshot, type HandoffStore } from "../../../ui/shell/src/state/popHandoff";
 
 const ME = "pop_win_2";
@@ -33,7 +34,7 @@ vi.mock("./tabActions", () => ({ activate: vi.fn(async () => {}), openTab: vi.fn
 let kvDown = false;
 const kvGet = async (k: string) => {
   if (kvDown) throw new Error("storage offline");
-  return k === "browser.owners" ? structuredClone(owners.value) : structuredClone(kv.get(k));
+  return asHostRead(k === "browser.owners" ? structuredClone(owners.value) : structuredClone(kv.get(k)));
 };
 vi.mock("./mini", () => ({
   openBrowserView, viewInstance: () => ME,
@@ -43,8 +44,8 @@ vi.mock("./mini", () => ({
     cap: async (cap: string, op: string, a: { key: string; expected: { present: boolean; value?: unknown }; replacement: { present: boolean; value?: unknown } }) => {
       if (cap !== "storage.kv" || op !== "compareExchange") throw new Error(`unexpected ${cap}.${op}`);
       if (kvDown) throw new Error("storage offline");
-      const current = kv.has(a.key) ? JSON.stringify(kv.get(a.key)) : undefined;
-      const expected = a.expected.present ? JSON.stringify(a.expected.value) : undefined;
+      const current = kv.has(a.key) ? JSON.stringify(asHostRead(kv.get(a.key))) : undefined;
+      const expected = a.expected.present ? JSON.stringify(asHostRead(a.expected.value)) : undefined;
       if (current !== expected) return { swapped: false };
       if (a.replacement.present) kv.set(a.key, structuredClone(a.replacement.value)); else kv.delete(a.key);
       return { swapped: true };

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { asHostRead } from "./test-support/hostJson";
 
 const storage = new Map<string, unknown>();
 let onWrite: ((key: string, value: any) => Promise<void>) | undefined;
@@ -41,7 +42,7 @@ async function frame(instance: string, opts: { cas?: boolean } = {}) {
       app: { id: "dev.mini.browser" }, on: () => () => {}, cap: opts.cas === false ? async () => ({}) : (c: string, o: string, a: any) => hostCap(c, o, a, instance),
       ui: { toast: () => {} },
       kv: {
-        get: async (k: string) => { const v = structuredClone(storage.get(k)); await onRead?.(instance, k); return v; },
+        get: async (k: string) => { const v = asHostRead(structuredClone(storage.get(k))); await onRead?.(instance, k); return v; },
         set: async (k: string, v: unknown) => { await beforeWrite?.(instance, k); storage.set(k, structuredClone(v)); await onWrite?.(k, v); },
       },
     },

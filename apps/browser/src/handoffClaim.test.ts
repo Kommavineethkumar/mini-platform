@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("./mini", () => ({ mini: {} }));
 const { APPLIED_PER_TAB, CommitUncertainError, HANDOFF_LEASE_MS, beginTransition, claimHolder, ownTxn, parseRecord, recordKey, strandedMarker } = await import("./handoffClaim");
 import type { AtomicKv, Begin, TabRecord } from "./handoffClaim";
+import { asHostRead } from "./test-support/hostJson";
 
 /** KV with an atomic compare-exchange (structural equality, like serde_json's), and switches for failures. */
 function memoryKv() {
@@ -14,7 +15,7 @@ function memoryKv() {
     readFailures: 0, casFailures: 0,
     async get(key: string) {
       if (kv.readFails || (kv.readFailures > 0 && kv.readFailures--)) throw new Error("storage offline");
-      return structuredClone(data.get(key));
+      return asHostRead(structuredClone(data.get(key))); // as the host returns it: keys sorted
     },
     async compareExchange(key: string, expected: unknown, replacement: unknown) {
       if (kv.casFails || (kv.casFailures > 0 && kv.casFailures--)) throw new Error("disk failed");
@@ -444,5 +445,48 @@ describe("tab owner record: a begin whose exchange went unanswered", () => {
     expect(c.fence).toBe(10);
     expect(await c.commit()).toBe(true);
     expect(stored(kv)).toMatchObject({ epoch: 11, holder: "pop" });
+  });
+});
+
+describe("tab owner record: reading it back from a host that sorts object keys", () => {
+  it("the test host returns keys sorted while the transaction writes them in its own order", async () => {
+    const kv = memoryKv();
+    const c = leased(await beginTransition(kv, "t", "pop", { ...quick, op: "h1", doc: "d1" }));
+    const written = Object.keys(kv.data.get(recordKey("t")) as object);
+    const read = Object.keys((await kv.get(recordKey("t"))) as object);
+    expect(written).not.toEqual([...written].sort());
+    expect(read).toEqual([...read].sort());
+    expect(c.fence).toBe(1);
+  });
+
+  // The real host stores the record as JSON and reads it into serde_json maps (sorted keys): a transaction that compared the
+  // stored text with its own was never current, so `adoptPage` threw FencedError for every move into a pop-out.
+  it("a transaction is current as soon as it begins, and stays current after the fence is raised", async () => {
+    const kv = memoryKv();
+    const c = leased(await beginTransition(kv, "t", "pop", { ...quick, op: "h1", doc: "d1" }));
+    expect(await c.current()).toBe(true);
+    expect(await c.raiseFence(5)).toBe(true);
+    expect(await c.current()).toBe(true);
+    expect(c.fence).toBe(6);
+  });
+
+  it("a transaction is no longer current once another write replaced its record, or it ended", async () => {
+    const kv = memoryKv();
+    let now = 1_000;
+    const mover = leased(await beginTransition(kv, "t", "popA", { ...quick, op: "hA", doc: "dA", now: () => now }));
+    expect(await mover.current()).toBe(true);
+    now += HANDOFF_LEASE_MS + 1;
+    const rival = leased(await beginTransition(kv, "t", "popB", { ...quick, op: "hB", doc: "dB", now: () => now }));
+    expect(await mover.current()).toBe(false);
+    expect(await rival.current()).toBe(true);
+    expect(await rival.commit()).toBe(true);
+    expect(await rival.current()).toBe(false); // ended
+  });
+
+  it("an unreadable store is not current", async () => {
+    const kv = memoryKv();
+    const c = leased(await beginTransition(kv, "t", "pop", { ...quick, doc: "d1" }));
+    kv.readFails = true;
+    expect(await c.current()).toBe(false);
   });
 });
