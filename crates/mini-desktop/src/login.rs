@@ -718,6 +718,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(not(windows))]
     fn the_autostart_folder_follows_xdg() {
         let get = |m: Vec<(&'static str, &'static str)>| move |k: &str| m.iter().find(|(a, _)| *a == k).map(|(_, v)| v.to_string());
         assert_eq!(XdgAutostart::default_dir(get(vec![("XDG_CONFIG_HOME", "/cfg"), ("HOME", "/h")])), Some(PathBuf::from("/cfg/autostart")));

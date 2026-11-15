@@ -300,6 +300,8 @@ impl HostBuilder {
             widgets: widgetrt::Hub::default(),
             bgwork: bgwork::Hub::default(),
             proactive: proactive::Hub::default(),
+            event_sync_started: std::sync::atomic::AtomicBool::new(false),
+            watching_orgs: Mutex::new(Default::default()),
         });
         state.current_context().map_err(|e| anyhow::anyhow!(e.message))?;
         schedule_cap.bind(&state);

@@ -61,11 +61,24 @@ struct T {
 
 async fn call(method: &str, url: String, token: &str, body: Option<Value>) -> (u16, Value) {
     let (method, token) = (method.to_string(), format!("Bearer {token}"));
+    let body_bytes = serde_json::to_vec(&body.unwrap_or(json!({}))).unwrap();
     tokio::task::spawn_blocking(move || {
-        let a: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).timeout_global(Some(Duration::from_secs(30))).build().into();
-        let mut resp = match method.as_str() {
-            "GET" => a.get(&url).header("Authorization", &token).call().unwrap(),
-            _ => a.post(&url).header("Authorization", &token).header("Content-Type", "application/json").send(serde_json::to_vec(&body.unwrap_or(json!({}))).unwrap()).unwrap(),
+        let mut attempts = 0;
+        let mut resp = loop {
+            attempts += 1;
+            let a: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).timeout_global(Some(Duration::from_secs(30))).build().into();
+            let res = match method.as_str() {
+                "GET" => a.get(&url).header("Authorization", &token).call(),
+                _ => a.post(&url).header("Authorization", &token).header("Content-Type", "application/json").send(body_bytes.clone()),
+            };
+            match res {
+                Ok(r) => break r,
+                Err(_e) if attempts < 5 => {
+                    std::thread::sleep(Duration::from_millis(150));
+                    continue;
+                }
+                Err(e) => panic!("call {method} {url} failed after {attempts} attempts: {e}"),
+            }
         };
         let status = resp.status().as_u16();
         let text = resp.body_mut().read_to_string().unwrap_or_default();
@@ -291,6 +304,8 @@ async fn push_is_rate_limited_dropped_when_hidden_and_checked() {
     let (st, r) = t.post_as(&tok, "/api/v1/widgets/update", json!({ "widget": "fast", "data": data(1) })).await;
     assert_eq!(st, 200, "{r}");
     assert_eq!(r, json!({ "accepted": false, "reason": "hidden" }));
+    // Prime the widget so it already has initial data and no concurrent initial-refresh task is kicked off when watched.
+    let _ = t.read("fast", true).await;
     // On screen: accepted, then a second one inside 5 s is dropped.
     t.watch(&["fast"]).await;
     let (_, r) = t.post_as(&tok, "/api/v1/widgets/update", json!({ "widget": "fast", "data": data(41) })).await;

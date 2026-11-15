@@ -1,0 +1,19 @@
+{
+  "migrated_version": "3.0.0",
+  "finalized": false,
+  "appliedAt": "2026-11-11T17:22:54.401Z",
+  "log": [
+    {
+      "action": "skipped:missing",
+      "from": "/Users/vineeth-14679-t/Documents/Vinny/projects/mini-platform/.unipi/config/compactor.json"
+    },
+    {
+      "action": "skipped:missing",
+      "from": "/Users/vineeth-14679-t/Documents/Vinny/projects/mini-platform/.unipi/fusion-preset.json"
+    },
+    {
+      "action": "skipped:missing",
+      "from": "/Users/vineeth-14679-t/Documents/Vinny/projects/mini-platform/.unipi/config/background-tasks.json"
+    }
+  ]
+}

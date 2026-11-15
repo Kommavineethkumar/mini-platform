@@ -17,7 +17,7 @@ def opt(name):
 if opt("--pidfile"):
     open(opt("--pidfile"), "w").write(str(os.getpid()))
 if opt("--child-pidfile"):
-    child = subprocess.Popen(["sleep", "600"])
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"])
     open(opt("--child-pidfile"), "w").write(str(child.pid))
 
 TOOLS = [

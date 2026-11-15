@@ -457,8 +457,15 @@ async fn snapshot_fill_frames_console_and_network() {
     assert_eq!(t.wv("snapshot", json!({ "id": id, "frameId": "nope" })).await.code(), "not_found");
 
     // Network: the cross-origin frame's own document is in the log (its session attaches after the request starts).
-    let net = t.ok("network", json!({ "id": id })).await;
     let inner_url = format!("http://localhost:{}/inner.html", t.web.b);
+    let net_deadline = Instant::now() + Duration::from_secs(10);
+    let net = loop {
+        let net = t.ok("network", json!({ "id": id })).await;
+        if net["entries"].as_array().is_some_and(|arr| arr.iter().any(|e| e["url"].as_str().is_some_and(|u| u.starts_with(&inner_url)))) || Instant::now() > net_deadline {
+            break net;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    };
     let inner_doc = net["entries"].as_array().unwrap().iter().find(|e| e["url"].as_str().is_some_and(|u| u.starts_with(&inner_url))).unwrap_or_else(|| panic!("the cross-origin iframe's document is missing from network: {net}"));
     assert_eq!((inner_doc["type"].clone(), inner_doc["status"].clone(), inner_doc["method"].clone()), (json!("document"), json!(200), json!("GET")), "{inner_doc}");
 

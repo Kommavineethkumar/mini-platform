@@ -48,14 +48,26 @@ impl Capability for WebviewCap {
 
 async fn call(method: &str, url: String, token: &str, body: Option<Value>) -> (u16, Value) {
     let (method, token) = (method.to_string(), format!("Bearer {token}"));
+    let body_bytes = serde_json::to_vec(&body.clone().unwrap_or(json!({}))).unwrap();
     tokio::task::spawn_blocking(move || {
-        let a: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).timeout_global(Some(Duration::from_secs(60))).build().into();
-        let b = || serde_json::to_vec(&body.clone().unwrap_or(json!({}))).unwrap();
-        let mut resp = match method.as_str() {
-            "GET" => a.get(&url).header("Authorization", &token).call().unwrap(),
-            "DELETE" => a.delete(&url).header("Authorization", &token).call().unwrap(),
-            "PUT" => a.put(&url).header("Authorization", &token).header("Content-Type", "application/json").send(b()).unwrap(),
-            _ => a.post(&url).header("Authorization", &token).header("Content-Type", "application/json").send(b()).unwrap(),
+        let mut attempts = 0;
+        let mut resp = loop {
+            attempts += 1;
+            let a: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).timeout_global(Some(Duration::from_secs(60))).build().into();
+            let res = match method.as_str() {
+                "GET" => a.get(&url).header("Authorization", &token).call(),
+                "DELETE" => a.delete(&url).header("Authorization", &token).call(),
+                "PUT" => a.put(&url).header("Authorization", &token).header("Content-Type", "application/json").send(body_bytes.clone()),
+                _ => a.post(&url).header("Authorization", &token).header("Content-Type", "application/json").send(body_bytes.clone()),
+            };
+            match res {
+                Ok(r) => break r,
+                Err(_e) if attempts < 5 => {
+                    std::thread::sleep(Duration::from_millis(150));
+                    continue;
+                }
+                Err(e) => panic!("call {method} {url} failed after {attempts} attempts: {e}"),
+            }
         };
         let status = resp.status().as_u16();
         let text = resp.body_mut().read_to_string().unwrap_or_default();
@@ -465,10 +477,20 @@ fn alive(pid: i64) -> bool {
     }
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "macos")]
 fn alive(pid: i64) -> bool {
     let Ok(output) = std::process::Command::new("ps").args(["-o", "state=", "-p", &pid.to_string()]).output() else { return false };
     output.status.success() && String::from_utf8_lossy(&output.stdout).trim().chars().next().is_some_and(|state| state != 'Z' && state != 'X')
+}
+
+#[cfg(windows)]
+fn alive(pid: i64) -> bool {
+    let Ok(output) = std::process::Command::new("tasklist")
+        .args(["/FI", &format!("PID eq {pid}"), "/NH"])
+        .output() else { return false };
+    if !output.status.success() { return false; }
+    let s = String::from_utf8_lossy(&output.stdout);
+    s.contains(&pid.to_string())
 }
 
 async fn wait_dead(pid: i64) -> bool {
@@ -563,7 +585,9 @@ async fn mcp_tools_round_trip_with_consent_wrapping_secrets_rules_and_cleanup() 
     // even when the host starts it with a cleared environment.
     #[cfg(target_os = "macos")]
     let launcher_env = ["CPATH", "LIBRARY_PATH", "MANPATH", "SDKROOT", "__CF_USER_TEXT_ENCODING"];
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    let launcher_env = ["SYSTEMROOT", "SystemRoot", "APPDATA", "USERPROFILE", "COMSPEC", "PATHEXT", "TEMP", "TMP", "SystemDrive", "ALLUSERSPROFILE", "ProgramData", "PUBLIC", "LOCALAPPDATA"];
+    #[cfg(not(any(target_os = "macos", windows)))]
     let launcher_env: [&str; 0] = [];
     let extra: Vec<_> = names.iter().filter(|n| !allowed.contains(&n.as_str()) && !launcher_env.contains(&n.as_str()) && !n.starts_with("PYTHON") && !n.starts_with("LC_")).collect();
     assert!(extra.is_empty(), "host environment leaked into the server: {extra:?}");

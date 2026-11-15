@@ -28,7 +28,7 @@ log="$out/smoke.log"
 mkdir -p "$out/bin"
 printf '#!/bin/sh\nprintf "%%s\\n" "$1" >> "$XDG_LOG"\n' > "$out/bin/xdg-open"
 chmod +x "$out/bin/xdg-open"
-export XDG_LOG="$out/xdg-open.log"; rm -f "$XDG_LOG"
+export XDG_LOG="$out/xdg-open.log"; touch "$XDG_LOG"
 export PATH="$out/bin:$PATH"
 
 # Software rendering under Xvfb is more reliable without GPU compositing. (The WebKit sandbox stays on.)
@@ -55,13 +55,13 @@ xvfb-run -a -s "-screen 0 1280x860x24" bash -c '
 
 echo "== output"
 cat "$log"
-echo "== window state saved: $(tr -d '\n ' < "$profile/window.json" 2>/dev/null || echo none)"
-echo "== shell IPC: links handed to xdg-open: $(tr '\n' ' ' < "$XDG_LOG" 2>/dev/null || echo none)"
+echo "== window state saved: $([ -f "$profile/window.json" ] && tr -d '\n ' < "$profile/window.json" || echo none)"
+echo "== shell IPC: links handed to xdg-open: $([ -f "$XDG_LOG" ] && tr '\n' ' ' < "$XDG_LOG" || echo none)"
 ok=1
 grep -q "SMOKE RESULT OK" "$log" || ok=0
 # cookie export and import against the real WebKitGTK store: set in the page, export, clear, import, seen again
 grep -q "SMOKE cookies: page sees the imported cookie again -> ok" "$log" || { echo "cookie round trip check missing"; ok=0; }
 if grep "SMOKE cookies:" "$log" | grep -q FAILED; then echo "cookie round trip failed"; ok=0; fi
-[ "$(cat "$XDG_LOG" 2>/dev/null)" = "https://example.com/?from=shell" ] || { echo "IPC check failed: expected exactly the https link"; ok=0; }
+[ -f "$XDG_LOG" ] && [ "$(cat "$XDG_LOG")" = "https://example.com/?from=shell" ] || { echo "IPC check failed: expected exactly the https link"; ok=0; }
 if [ "$ok" = 1 ]; then echo "SMOKE PASSED"; else echo "SMOKE FAILED"; exit 1; fi
 echo "artifacts in: $out"

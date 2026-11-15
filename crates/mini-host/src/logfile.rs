@@ -503,7 +503,12 @@ mod tests {
     }
 
     fn comps(p: &Path) -> Vec<String> {
-        p.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect()
+        p.components()
+            .map(|c| match c {
+                std::path::Component::RootDir => "/".to_string(),
+                _ => c.as_os_str().to_string_lossy().into_owned(),
+            })
+            .collect()
     }
 
     #[test]

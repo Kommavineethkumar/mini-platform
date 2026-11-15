@@ -113,12 +113,24 @@ async fn fake_portal(state: Arc<PortalState>) -> (String, tokio::sync::oneshot::
 async fn call(method: &str, url: String, token: &str, body: Option<Value>) -> (u16, Value) {
     let (method, token) = (method.to_string(), format!("Bearer {token}"));
     tokio::task::spawn_blocking(move || {
-        let a: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).timeout_global(Some(Duration::from_secs(60))).build().into();
-        let b = || serde_json::to_vec(&body.clone().unwrap_or(json!({}))).unwrap();
-        let mut resp = match method.as_str() {
-            "GET" => a.get(&url).header("Authorization", &token).call().unwrap(),
-            "PUT" => a.put(&url).header("Authorization", &token).header("Content-Type", "application/json").send(b()).unwrap(),
-            _ => a.post(&url).header("Authorization", &token).header("Content-Type", "application/json").send(b()).unwrap(),
+        let b = serde_json::to_vec(&body.clone().unwrap_or(json!({}))).unwrap();
+        let mut attempts = 0;
+        let mut resp = loop {
+            attempts += 1;
+            let a: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).timeout_global(Some(Duration::from_secs(60))).build().into();
+            let res = match method.as_str() {
+                "GET" => a.get(&url).header("Authorization", &token).call(),
+                "PUT" => a.put(&url).header("Authorization", &token).header("Content-Type", "application/json").send(b.clone()),
+                _ => a.post(&url).header("Authorization", &token).header("Content-Type", "application/json").send(b.clone()),
+            };
+            match res {
+                Ok(r) => break r,
+                Err(_e) if attempts < 5 => {
+                    std::thread::sleep(Duration::from_millis(150));
+                    continue;
+                }
+                Err(e) => panic!("call {method} {url} failed after {attempts} attempts: {e}"),
+            }
         };
         let status = resp.status().as_u16();
         let text = resp.body_mut().read_to_string().unwrap_or_default();

@@ -555,7 +555,7 @@ async fn fetch(state: &S, app: &InstalledApp, def: &WidgetDef, ctx: &Context, ow
 /// Run a widget now and store the result. Returns whether anything the shell shows changed.
 async fn refresh(state: &S, ek: &str, why: Why) -> Option<Value> {
     let hub = &state.widgets;
-    let (ctx, app_id, widget_id, input) = {
+    let (ctx, app_id, widget_id, input, refresh_started_at) = {
         let mut inner = hub.lock();
         let e = inner.entries.get_mut(ek)?;
         let now = hub.now();
@@ -569,7 +569,7 @@ async fn refresh(state: &S, ek: &str, why: Why) -> Option<Value> {
             e.last_force_at = now;
         }
         e.in_flight = true;
-        (e.ctx.clone(), e.app_id.clone(), e.widget.clone(), e.input.clone())
+        (e.ctx.clone(), e.app_id.clone(), e.widget.clone(), e.input.clone(), now)
     };
     let outcome_app = apps::visible_app(state, &ctx, &app_id).ok().flatten().filter(|a| a.enabled);
     let (outcome, declared) = match outcome_app {
@@ -604,6 +604,10 @@ async fn refresh(state: &S, ek: &str, why: Why) -> Option<Value> {
         let app_ms = Hub::charge_app(&mut inner, &app_id, now, outcome.stats.cpu_micros);
         let vis = Hub::visible(&inner, ek);
         let e = inner.entries.get_mut(ek)?;
+        if e.last_push_at >= refresh_started_at {
+            e.in_flight = false;
+            return None;
+        }
         let was_paused = e.paused.is_some();
         let changed = e.apply(now, declared, outcome, app_ms);
         if e.paused.is_some() && !was_paused {

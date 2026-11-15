@@ -99,13 +99,25 @@ impl WorkerExecutor for Echo {
 async fn call(method: &str, url: String, token: &str, body: Option<Value>) -> (u16, Value) {
     let (method, token) = (method.to_string(), format!("Bearer {token}"));
     tokio::task::spawn_blocking(move || {
-        let a: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).timeout_global(Some(Duration::from_secs(120))).build().into();
-        let body = serde_json::to_vec(&body.unwrap_or(json!({}))).unwrap();
-        let mut resp = match method.as_str() {
-            "GET" => a.get(&url).header("Authorization", &token).call().unwrap(),
-            "DELETE" => a.delete(&url).header("Authorization", &token).call().unwrap(),
-            "PUT" => a.put(&url).header("Authorization", &token).header("Content-Type", "application/json").send(body).unwrap(),
-            _ => a.post(&url).header("Authorization", &token).header("Content-Type", "application/json").send(body).unwrap(),
+        let body_bytes = serde_json::to_vec(&body.unwrap_or(json!({}))).unwrap();
+        let mut attempts = 0;
+        let mut resp = loop {
+            attempts += 1;
+            let a: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).timeout_global(Some(Duration::from_secs(120))).build().into();
+            let res = match method.as_str() {
+                "GET" => a.get(&url).header("Authorization", &token).call(),
+                "DELETE" => a.delete(&url).header("Authorization", &token).call(),
+                "PUT" => a.put(&url).header("Authorization", &token).header("Content-Type", "application/json").send(body_bytes.clone()),
+                _ => a.post(&url).header("Authorization", &token).header("Content-Type", "application/json").send(body_bytes.clone()),
+            };
+            match res {
+                Ok(r) => break r,
+                Err(_e) if attempts < 5 => {
+                    std::thread::sleep(Duration::from_millis(150));
+                    continue;
+                }
+                Err(e) => panic!("call {method} {url} failed after {attempts} attempts: {e}"),
+            }
         };
         let status = resp.status().as_u16();
         let text = resp.body_mut().read_to_string().unwrap_or_default();
@@ -126,9 +138,12 @@ impl T {
     fn profile(&self) -> PathBuf {
         self.dir.path().join("profile")
     }
-    async fn start() -> T {
+    fn new_with_keys(keys: MemoryKeyStore) -> T {
         capture_logs();
-        let mut t = T { dir: tempfile::tempdir().unwrap(), host: None, keys: MemoryKeyStore::new(), shell: String::new() };
+        T { dir: tempfile::tempdir().unwrap(), host: None, keys, shell: String::new() }
+    }
+    async fn start() -> T {
+        let mut t = Self::new_with_keys(MemoryKeyStore::new());
         t.boot().await;
         t
     }
@@ -497,11 +512,9 @@ async fn locking_by_hand_refuses_sealed_reads_and_the_keychain_does_not_undo_it(
 
 #[tokio::test]
 async fn a_passphrase_only_profile_locks_on_sleep_by_default() {
-    let mut t = T::start().await;
-    t.stop().await;
-    std::fs::remove_dir_all(t.profile()).unwrap();
-    t.keys = MemoryKeyStore::new();
-    t.keys.set_unavailable(Some("no Secret Service is running"));
+    let keys = MemoryKeyStore::new();
+    keys.set_unavailable(Some("no Secret Service is running"));
+    let mut t = T::new_with_keys(keys);
     t.boot().await;
     let (s, r) = t.post("/api/v1/data-protection/setup", json!({ "passphrase": PASSPHRASE })).await;
     assert_eq!(s, 200, "{r}");

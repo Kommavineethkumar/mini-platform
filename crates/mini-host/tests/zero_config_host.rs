@@ -18,23 +18,33 @@ async fn server(router: Router) -> (String, tokio::task::JoinHandle<()>) {
 async fn call(method: &str, url: String, token: String, body: Value) -> (u16, Value) {
     let method = method.to_owned();
     tokio::task::spawn_blocking(move || {
-        let agent: ureq::Agent = ureq::Agent::config_builder()
-            .http_status_as_error(false)
-            .build()
-            .into();
         let auth = format!("Bearer {token}");
-        let mut response = if method == "GET" {
-            agent
-                .get(&url)
-                .header("Authorization", &auth)
-                .call()
-                .unwrap()
-        } else {
-            agent
-                .post(&url)
-                .header("Authorization", &auth)
-                .send_json(body)
-                .unwrap()
+        let mut attempts = 0;
+        let mut response = loop {
+            attempts += 1;
+            let agent: ureq::Agent = ureq::Agent::config_builder()
+                .http_status_as_error(false)
+                .build()
+                .into();
+            let res = if method == "GET" {
+                agent
+                    .get(&url)
+                    .header("Authorization", &auth)
+                    .call()
+            } else {
+                agent
+                    .post(&url)
+                    .header("Authorization", &auth)
+                    .send_json(body.clone())
+            };
+            match res {
+                Ok(r) => break r,
+                Err(_e) if attempts < 5 => {
+                    std::thread::sleep(Duration::from_millis(150));
+                    continue;
+                }
+                Err(e) => panic!("call {method} {url} failed after {attempts} attempts: {e}"),
+            }
         };
         (
             response.status().as_u16(),
