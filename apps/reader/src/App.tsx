@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, Icon, Spinner } from "@mini/kit";
+import { Button, Icon, inShell, Spinner } from "@mini/kit";
 import { api, explain } from "./api";
 import { Appearance, Bar, Sidebar } from "./Chrome";
 import { cleanPrefs, DEFAULT_PREFS, effectiveMode, effectiveView, FONT_STEP, nextLineHeight, ZOOM_MAX, ZOOM_MIN, type DocRecord, type Prefs } from "./core";
@@ -118,7 +118,7 @@ export function App() {
   }, []);
 
   // ---- title, announcements, reading position ---------------------------------------------------------------
-  useEffect(() => { mini.ui.setTitle(ready ? s.title : "Reader", ready ? `Page ${s.page} of ${s.pages}` : undefined); }, [ready, s.title, s.page, s.pages]);
+  useEffect(() => { try { mini.ui?.setTitle?.(...readerTitle(ready, s.title, s.page, s.pages)); } catch { /* not hosted */ } }, [ready, s.title, s.page, s.pages]);
   const announceTimer = useRef<ReturnType<typeof setTimeout>>();
   const say = useCallback((text: string) => { clearTimeout(announceTimer.current); announceTimer.current = setTimeout(() => setAnnounce(text), 250); }, []);
   useEffect(() => { if (ready) say(`Page ${s.page} of ${s.pages}`); }, [s.page]);
@@ -261,7 +261,7 @@ export function App() {
   };
 
   return (
-    <div ref={rootRef} class="reader" data-reading={reading} data-view={view} data-hdr={prefs.hdr ? "on" : "off"} data-chrome={barHidden ? "away" : "shown"}
+    <div ref={rootRef} class="reader" data-status={s.status} data-reading={reading} data-view={view} data-hdr={prefs.hdr ? "on" : "off"} data-chrome={barHidden ? "away" : "shown"}
       onPointerMove={(e) => { if (ready && e.clientY - (rootRef.current?.getBoundingClientRect().top ?? 0) < 90) reveal(); }}
       onDragOver={(e) => { e.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)} onDrop={onDrop}>
       <input ref={fileInput} type="file" accept="application/pdf,.pdf" class="sr" tabIndex={-1} aria-hidden="true" onChange={(e) => { const i = e.currentTarget as HTMLInputElement; void openFromInput(i.files?.[0]); i.value = ""; }} />
@@ -313,16 +313,27 @@ export function App() {
   );
 }
 
-function Empty({ recent, notice, onPick, onOpen }: { recent: DocRecord[]; notice: string; onPick: () => void; onOpen: (path: string) => void }) {
+export const APP_NAME = "Reader";
+
+/** The shell title band: the open document, with the app name and reading position as the subtitle. */
+export function readerTitle(ready: boolean, title: string, page: number, pages: number): [title: string, subtitle: string | undefined] {
+  return ready ? [title, `${APP_NAME} · Page ${page} of ${pages}`] : [APP_NAME, undefined];
+}
+
+/** The open-a-PDF screen. Hosted in Mini's shell, which already shows the Reader's icon and name, it drops that banner. */
+export function Empty({ recent, notice, onPick, onOpen }: { recent: DocRecord[]; notice: string; onPick: () => void; onOpen: (path: string) => void }) {
   const [path, setPath] = useState("");
+  const shell = inShell();
   return (
-    <div class="empty-state">
-      <div class="hero"><Icon name="reader" size={30} /></div>
-      <h1>Reader</h1>
-      <p class="lead">Read PDFs in light, dark, sepia or HDR, and switch to a reading view that fits any pane. The Agent can read and cite what you open.</p>
+    <div class={`empty-state${shell ? " in-shell" : ""}`}>
+      {shell
+        ? <><h1 class="sr">Open a PDF</h1><span class="empty-icon" aria-hidden="true"><Icon name="book" size={22} /></span><p class="empty-heading">Open a document</p></>
+        : <><div class="hero" aria-hidden="true"><Icon name="book" size={22} /></div><h1>{APP_NAME}</h1></>}
+      <p class="lead">Read, search, and cite PDFs in page or reflow view.</p>
       <div class="open-row">
-        <Button kind="primary" icon="folder" onClick={onPick}>Open a PDF…</Button>
-        <form onSubmit={(e) => { e.preventDefault(); if (path.trim()) onOpen(path.trim()); }}>
+        <button type="button" class="open-primary" onClick={onPick}><Icon name="folder" size={14} />Open a PDF…</button>
+        <form class="path-field" onSubmit={(e) => { e.preventDefault(); if (path.trim()) onOpen(path.trim()); }}>
+          <Icon name="search" size={14} />
           <input class="inp" value={path} onInput={(e) => setPath((e.currentTarget as HTMLInputElement).value)} placeholder="Workspace path, e.g. papers/attention.pdf" aria-label="Workspace PDF path" spellcheck={false} />
         </form>
       </div>
@@ -330,7 +341,7 @@ function Empty({ recent, notice, onPick, onOpen }: { recent: DocRecord[]; notice
       {recent.length > 0 && (
         <section aria-label="Continue reading">
           <h2>Continue reading</h2>
-          <ul class="recent">{recent.map((d) => <li key={d.path}><button type="button" onClick={() => onOpen(d.path)}><span class="rt">{d.title}</span><span class="rm">{d.path} · page {d.page} of {d.pages}</span><span class="bar" aria-hidden="true"><i style={{ width: `${Math.round(d.progress * 100)}%` }} /></span></button></li>)}</ul>
+          <ul class="recent">{recent.map((d) => <li key={d.path}><button type="button" onClick={() => onOpen(d.path)}><span class="doc-badge" aria-hidden="true"><Icon name="doc" size={15} /></span><span class="rbody"><span class="rt">{d.title}</span><span class="rm">{d.path} · page {d.page} of {d.pages}</span><span class="bar" aria-hidden="true"><i style={{ width: `${Math.round(d.progress * 100)}%` }} /></span></span><span class="pct" aria-hidden="true">{Math.round(d.progress * 100)}%</span></button></li>)}</ul>
         </section>
       )}
       <p class="keys">Shortcuts: <kbd>N</kbd> <kbd>P</kbd> pages · <kbd>R</kbd> reading view · <kbd>T</kbd> mode · <kbd>H</kbd> HDR · <kbd>+</kbd> <kbd>−</kbd> size · <kbd>Ctrl F</kbd> find · <kbd>G</kbd> go to page</p>

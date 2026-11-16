@@ -1,5 +1,5 @@
 import "@mini/kit";
-import { Icon, IconSwapButton, ProgressRing } from "@mini/kit";
+import { Icon, IconSwapButton, ProgressRing, inShell } from "@mini/kit";
 import { mini, type VaultItemMeta } from "@mini/sdk";
 import { render } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -20,9 +20,11 @@ const appItems = (items: VaultItemMeta[]): Item[] => items.map(item => ({
   hasTotp: item.hasTotp ?? false,
 }));
 const filters: [Filter, string][] = [["all", "All"], ["login", "Logins"], ["api_key", "API Keys"], ["note", "Notes"], ["totp", "2FA"]];
-const labels: Record<Group, string> = { upper: "A–Z", lower: "a–z", digits: "0–9", symbols: "Symbols" };
+const labels: Record<Group, string> = { lower: "a–z", upper: "A–Z", digits: "0–9", symbols: "Symbols" };
+const groupOrder: Group[] = ["lower", "upper", "digits", "symbols"];
 
 export function App() {
+  const embedded = inShell();
   const [vault, setVault] = useState<VaultState>({ status: "connecting", items: [] });
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
@@ -100,6 +102,7 @@ export function App() {
     }, 1000);
     return () => { active = false; clearInterval(timer); };
   }, [liveCode?.expiresAt, liveCode?.hideAt, liveCodeItemId, detail?.id]);
+
   async function showCode(id: string) {
     setLiveCode(null); setLiveCodeItemId(id);
     try {
@@ -143,39 +146,210 @@ export function App() {
   }
   function toggle(group: Group) { setSelected(current => current.includes(group) ? (current.length === 1 ? current : current.filter(g => g !== group)) : [...current, group]); }
   function startCreate() { setForm(blankForm()); setFormError(""); setNewKind("login"); setFormOpen(true); }
-  const stateLabel = vault.status === "connecting" ? "Connecting" : vault.status === "unlocked" ? "Vault unlocked" : vault.status === "locked" ? "Vault locked" : "Preview mode";
-  const formattedCode = liveCode?.code.length === 8 ? `${liveCode.code.slice(0, 4)} ${liveCode.code.slice(4)}` : liveCode ? `${liveCode.code.slice(0, 3)} ${liveCode.code.slice(3)}` : "";
 
-  return <main class="shell">
-    <header class="top"><div class="brand"><span class="brand-icon" aria-hidden="true"><Icon name="lock" size={15} /></span><span>MINI <b>/</b> VAULT</span></div><div class="status"><span class={`dot ${vault.status}`} />{stateLabel}</div></header>
-    <div class="intro"><div><p class="eyebrow">YOUR PRIVATE SPACE</p><h1>Keep the important<br /><em>things close.</em></h1><p class="lede">A calmer place for your digital keys, secure notes, passwords, and live 2FA codes.</p></div><div class="intro-mark" aria-hidden="true">✳</div></div>
-    <div class="layout"><section class="library" aria-labelledby="library-title"><div class="section-heading"><div><p class="eyebrow">YOUR COLLECTION</p><h2 id="library-title">The vault <span class="count">{vault.status === "unlocked" ? vault.items.length : "—"}</span></h2></div><div class="heading-actions"><button class="text-button" onClick={() => void refresh()}><Icon name="refresh" size={13} /> Refresh</button><button class="primary-button" onClick={startCreate} disabled={vault.status !== "unlocked"}><Icon name="plus" size={14} /> New item</button></div></div>
-      {vault.status !== "unlocked" && <div class="notice" role="status"><strong>{vault.status === "locked" ? "Your vault is locked" : vault.status === "connecting" ? "Connecting to Mini" : "Running outside the vault"}</strong><p>{vault.status === "locked" ? "Unlock it in Mini Settings → Vault, then refresh here." : vault.status === "connecting" ? "Checking for your saved items…" : "Open this app in Mini to browse and manage saved items."}</p></div>}
-      {message && <div class="notice" role="status">{message}</div>}
-      <label class="search"><Icon name="search" size={15} /><span class="sr-only">Search vault</span><input type="search" placeholder="Search your vault" value={query} onInput={e => setQuery(e.currentTarget.value)} /></label>
-      <div class="filters" aria-label="Filter vault items">{filters.map(([value, label]) => <button class={filter === value ? "active" : ""} aria-pressed={filter === value} onClick={() => setFilter(value)}>{label}</button>)}</div>
-      {vault.status === "unlocked" && (items.length ? <div class="item-list">{items.map(item => <div class={`item-row ${detail?.id === item.id ? "selected" : ""}`}><button class="item" onClick={() => { setDetail(item); setLiveCode(null); setLiveCodeItemId(""); setDeleteId(""); }}><span class="item-icon"><Icon name={item.kind === "login" ? "globe" : item.kind === "api_key" ? "key" : "note"} size={16} /></span><span class="item-text"><strong>{item.name}</strong><small>{item.site || item.username || item.kind.replace("_", " ")}</small></span>{item.hasTotp && <span class="tag">2FA</span>}<Icon name="right" size={13} /></button></div>)}</div> : <div class="empty"><span aria-hidden="true"><Icon name={vault.items.length ? "search" : "lock"} size={22} /></span><strong>{vault.items.length ? "No matches found" : "Your vault is ready for its first item"}</strong><p>{vault.items.length ? "Try another search or filter." : "Add a login, API key, or secure note to get started."}</p>{!vault.items.length && <button class="text-button" onClick={startCreate}><Icon name="plus" size={13} /> Add your first item</button>}</div>)}
-      {detail && <section class="detail" aria-label="Item details"><button class="close" aria-label="Close item details" onClick={() => { setDetail(null); setLiveCode(null); setLiveCodeItemId(""); setDeleteId(""); }}>×</button><p class="eyebrow">ITEM DETAILS</p><h3>{detail.name}</h3><p>{detail.site || detail.kind.replace("_", " ")}{detail.username ? ` · ${detail.username}` : ""}</p><p class="metadata-note">Secrets stay protected in the vault. This app only receives metadata and short-lived 2FA codes.</p>
-        {detail.kind === "login" && detail.hasTotp && <div class="totp-card"><div class="totp-heading"><div><p class="eyebrow">LIVE VERIFICATION CODE</p><strong>Two-factor authentication</strong></div>{liveCode?.code && liveCodeItemId === detail.id && <ProgressRing done={liveCode.secondsRemaining} total={liveCode.period} size={42} label={`${liveCode.secondsRemaining} seconds remaining`} />}</div>{liveCode?.code && liveCodeItemId === detail.id ? <><div class="totp-code" aria-live="polite">{formattedCode}</div><div class="totp-actions"><span>{liveCode.secondsRemaining}s remaining</span><IconSwapButton icon="copy" activeIcon="check" label="Copy 2FA code" activeLabel="Copied" kind="ghost" onClick={() => navigator.clipboard.writeText(liveCode.code).then(() => { setMessage(""); }).catch(() => false)}>Copy code</IconSwapButton></div></> : <button class="secondary-button" onClick={() => void showCode(detail.id)}>Show 2FA code</button>}</div>}
-        <div class="delete-area">{deleteId === detail.id ? <><span>Delete this item permanently?</span><button class="danger-button" onClick={() => void removeItem()}>Confirm delete</button><button class="text-button" onClick={() => setDeleteId("")}>Cancel</button></> : <button class="text-button danger-text" onClick={() => setDeleteId(detail.id)}><Icon name="trash" size={13} /> Delete</button>}</div>
-      </section>}
-      {formOpen && <section class="create-card" aria-labelledby="create-title"><div class="section-heading"><div><p class="eyebrow">ADD TO YOUR VAULT</p><h2 id="create-title">New item</h2></div><button class="close" aria-label="Close new item form" onClick={() => { setFormOpen(false); setForm(blankForm()); }}>×</button></div><div class="segments kind-picker" role="group" aria-label="Item type">{([["login", "Login"], ["api_key", "API Key"], ["note", "Secure Note"]] as [NewKind, string][]).map(([kind, label]) => <button class={newKind === kind ? "active" : ""} aria-pressed={newKind === kind} onClick={() => { setNewKind(kind); setFormError(""); }}>{label}</button>)}</div>
-        <form onSubmit={e => void saveItem(e)}>
-          <label class="field">Name<input required maxLength={500} value={form.name} onInput={e => setForm(current => ({ ...current, name: e.currentTarget.value }))} placeholder="e.g. Work account" /></label>
-          {newKind === "login" && <><label class="field">Site<input required type="url" value={form.site} onInput={e => setForm(current => ({ ...current, site: e.currentTarget.value }))} placeholder="https://example.com" /></label><label class="field">Username<input autoComplete="username" value={form.username} onInput={e => setForm(current => ({ ...current, username: e.currentTarget.value }))} /></label><label class="field">Password<div class="input-action"><input required type="password" autoComplete="new-password" value={form.password} onInput={e => setForm(current => ({ ...current, password: e.currentTarget.value }))} /><button type="button" class="use-generated" disabled={!secret} onClick={() => setForm(current => ({ ...current, password: secret }))}>Use generated · {strength(bits)}</button></div></label><label class="field">2FA TOTP secret <span class="optional">Optional</span><input type="password" autoComplete="off" value={form.totpSecret} onInput={e => setForm(current => ({ ...current, totpSecret: e.currentTarget.value }))} placeholder="Base32 or otpauth://totp/..." /><small>Paste a Base32 secret or a complete otpauth://totp/ URI.</small></label><label class="field">Notes <span class="optional">Optional</span><textarea value={form.notes} onInput={e => setForm(current => ({ ...current, notes: e.currentTarget.value }))} rows={3} /></label></>}
-          {newKind === "api_key" && <><label class="field">Provider<input required value={form.provider} onInput={e => setForm(current => ({ ...current, provider: e.currentTarget.value }))} placeholder="e.g. OpenAI" /></label><label class="field">API key<input required type="password" autoComplete="off" value={form.key} onInput={e => setForm(current => ({ ...current, key: e.currentTarget.value }))} /></label></>}
-          {newKind === "note" && <label class="field">Secure note<textarea required value={form.text} onInput={e => setForm(current => ({ ...current, text: e.currentTarget.value }))} rows={5} /></label>}
-          {formError && <p class="error" role="alert">{formError}</p>}<div class="form-actions"><button type="button" class="text-button" onClick={() => { setFormOpen(false); setForm(blankForm()); }}>Cancel</button><button class="primary-button" type="submit" disabled={saving}>{saving ? "Saving…" : "Save item"}</button></div>
-        </form>
-      </section>}
-    </section>
-    <aside class="studio" aria-labelledby="studio-title"><div class="studio-head"><div><p class="eyebrow">A LITTLE EXTRA SECURITY</p><h2 id="studio-title">Generator studio<span>.</span></h2></div><div class="studio-icon" aria-hidden="true"><Icon name="agent" size={18} /></div></div><p class="studio-copy">Good security starts with a strong secret. Make one that’s yours alone.</p>
-      <div class="segments" aria-label="Generator type"><button class={mode === "password" ? "active" : ""} aria-pressed={mode === "password"} onClick={() => setMode("password")}>Password</button><button class={mode === "phrase" ? "active" : ""} aria-pressed={mode === "phrase"} onClick={() => setMode("phrase")}>Passphrase</button></div>
-      <div class="generated"><div class="generated-label">YOUR {mode === "password" ? "PASSWORD" : "PASSPHRASE"}<span>GENERATED LOCALLY</span></div><div class="secret"><input aria-label="Generated secret" readOnly value={visible ? secret : "••••••••••••"} /><button onClick={() => setVisible(!visible)} aria-label={visible ? "Hide generated secret" : "Reveal generated secret"}>{visible ? "Hide" : "Show"}</button></div><div class="secret-actions"><button onClick={regenerate}><Icon name="refresh" size={13} /> Generate again</button><IconSwapButton icon="copy" activeIcon="check" label="Copy generated secret" activeLabel="Copied" disabled={!secret} onClick={() => navigator.clipboard.writeText(secret).then(() => true).catch(() => false)}>Copy</IconSwapButton></div></div>
-      <div class="control"><label for="length">{mode === "password" ? "Password length" : "Number of words"}</label><output for="length">{mode === "password" ? length : count}</output><input id="length" type="range" min={mode === "password" ? 8 : 3} max={mode === "password" ? 64 : 10} value={mode === "password" ? length : count} onInput={e => mode === "password" ? setLength(Number(e.currentTarget.value)) : setCount(Number(e.currentTarget.value))} /></div>
-      {mode === "password" && <fieldset><legend>Include characters</legend><div class="checks">{(Object.keys(groups) as Group[]).map(group => <label><input type="checkbox" checked={selected.includes(group)} disabled={selected.length === 1 && selected.includes(group)} onChange={() => toggle(group)} /><span>{labels[group]}</span></label>)}</div></fieldset>}
-      <div class="strength"><div><span>ESTIMATED ENTROPY</span><strong>{bits.toFixed(1)} <small>bits</small></strong></div><span class="strength-badge">{strength(bits)}</span></div><p class="fine">Generated on this device using secure randomness. Revealed values hide after 15 seconds.</p>
-    </aside></div><footer>VAULT <span>•</span> A LITTLE MORE PEACE OF MIND</footer>
+  const stateLabel = vault.status === "connecting" ? "Connecting" : vault.status === "unlocked" ? "Vault unlocked" : vault.status === "locked" ? "Vault locked" : "Preview mode";
+  const activeTitle = detail ? detail.name : formOpen ? "New item" : filters.find(([value]) => value === filter)?.[1] ?? "All";
+  useEffect(() => { try { mini.ui?.setTitle?.(activeTitle, "Vault"); } catch { /* not hosted */ } }, [activeTitle]);
+  const formattedCode = liveCode?.code.length === 8 ? `${liveCode.code.slice(0, 4)} ${liveCode.code.slice(4)}` : liveCode ? `${liveCode.code.slice(0, 3)} ${liveCode.code.slice(3)}` : "";
+  const rating = strength(bits);
+
+  const status = <div class="status"><span class={`dot ${vault.status}`} />{stateLabel}</div>;
+
+  return <main class={`shell${embedded ? " embedded" : ""}`}>
+    {!embedded && <header class="top">
+      <div class="brand">
+        <Icon name="lock" size={14} />
+        <span>Vault</span>
+        <span class="sr-only">VAULT</span>
+      </div>
+      {status}
+    </header>}
+    {!embedded && <div class="intro">
+      <p class="lede">Logins, API keys, secure notes, and two-factor verification codes.</p>
+    </div>}
+
+    <div class="layout">
+      <section class="library" aria-labelledby="library-title">
+        <div class="section-heading">
+          <h2 id="library-title">Items <span class="count">{vault.status === "unlocked" ? vault.items.length : "—"}</span></h2>
+          <div class="heading-actions">
+            {embedded && status}
+            <button type="button" class="ghost-button" onClick={() => void refresh()}><Icon name="refresh" size={13} /> Refresh</button>
+            <button type="button" class="primary-button" onClick={startCreate} disabled={vault.status !== "unlocked"}><Icon name="plus" size={13} /> New item</button>
+          </div>
+        </div>
+
+        {vault.status !== "unlocked" && <div class={`notice state-notice ${vault.status}`} role="status">
+          <Icon name={vault.status === "locked" ? "lock" : "shield"} size={18} />
+          <div>
+            <strong>{vault.status === "locked" ? "Your vault is locked" : vault.status === "connecting" ? "Connecting to Mini" : "Running outside the vault"}</strong>
+            <p>{vault.status === "locked" ? "Unlock it in Mini Settings → Vault, then refresh here." : vault.status === "connecting" ? "Checking for your saved items…" : "Open this app in Mini to browse and manage saved items."}</p>
+          </div>
+        </div>}
+
+        {message && <div class="notice" role="status">{message}</div>}
+
+        <div class="find">
+          <label class="search">
+            <Icon name="search" size={14} />
+            <span class="sr-only">Search vault</span>
+            <input type="search" placeholder="Search items…" value={query} onInput={e => setQuery(e.currentTarget.value)} />
+          </label>
+          <div class="filters" role="group" aria-label="Filter vault items">
+            {filters.map(([value, label]) => <button type="button" class={`filter-chip${filter === value ? " active" : ""}`} aria-pressed={filter === value} onClick={() => setFilter(value)}>{label}</button>)}
+          </div>
+        </div>
+
+        {formOpen && <section class="create-card" aria-labelledby="create-title">
+          <div class="card-head">
+            <h2 id="create-title">New item</h2>
+            <button type="button" class="close" aria-label="Close new item form" onClick={() => { setFormOpen(false); setForm(blankForm()); }}>×</button>
+          </div>
+          <div class="segments kind-picker" role="group" aria-label="Item type">
+            {([["login", "Login"], ["api_key", "API Key"], ["note", "Secure Note"]] as [NewKind, string][]).map(([kind, label]) => (
+              <button type="button" class={newKind === kind ? "active" : ""} aria-pressed={newKind === kind} onClick={() => { setNewKind(kind); setFormError(""); }}>{label}</button>
+            ))}
+          </div>
+          <form onSubmit={e => void saveItem(e)}>
+            <label class="field">Name<input required maxLength={500} value={form.name} onInput={e => setForm(current => ({ ...current, name: e.currentTarget.value }))} placeholder="e.g. Work account" /></label>
+            {newKind === "login" && <>
+              <label class="field">Site<input required type="url" value={form.site} onInput={e => setForm(current => ({ ...current, site: e.currentTarget.value }))} placeholder="https://example.com" /></label>
+              <label class="field">Username<input autoComplete="username" value={form.username} onInput={e => setForm(current => ({ ...current, username: e.currentTarget.value }))} /></label>
+              <label class="field">Password
+                <div class="input-action">
+                  <input required type="password" autoComplete="new-password" value={form.password} onInput={e => setForm(current => ({ ...current, password: e.currentTarget.value }))} />
+                  <button type="button" class="use-generated" disabled={!secret} onClick={() => setForm(current => ({ ...current, password: secret }))}>Use generated · {rating}</button>
+                </div>
+              </label>
+              <label class="field">2FA TOTP secret <span class="optional">Optional</span><input type="password" autoComplete="off" value={form.totpSecret} onInput={e => setForm(current => ({ ...current, totpSecret: e.currentTarget.value }))} placeholder="Base32 or otpauth://totp/..." /><small>Paste a Base32 secret or a complete otpauth://totp/ URI.</small></label>
+              <label class="field">Notes <span class="optional">Optional</span><textarea value={form.notes} onInput={e => setForm(current => ({ ...current, notes: e.currentTarget.value }))} rows={3} /></label>
+            </>}
+            {newKind === "api_key" && <>
+              <label class="field">Provider<input required value={form.provider} onInput={e => setForm(current => ({ ...current, provider: e.currentTarget.value }))} placeholder="e.g. OpenAI" /></label>
+              <label class="field">API key<input required type="password" autoComplete="off" value={form.key} onInput={e => setForm(current => ({ ...current, key: e.currentTarget.value }))} /></label>
+            </>}
+            {newKind === "note" && <label class="field">Secure note<textarea required value={form.text} onInput={e => setForm(current => ({ ...current, text: e.currentTarget.value }))} rows={4} /></label>}
+            {formError && <p class="error" role="alert">{formError}</p>}
+            <div class="form-actions">
+              <button type="button" class="ghost-button" onClick={() => { setFormOpen(false); setForm(blankForm()); }}>Cancel</button>
+              <button class="primary-button" type="submit" disabled={saving}>{saving ? "Saving…" : "Save item"}</button>
+            </div>
+          </form>
+        </section>}
+
+        <div class={`browse${detail ? " with-detail" : ""}`}>
+          {vault.status === "unlocked" && (items.length ? <div class="item-list">
+            {items.map(item => <div class={`item-row${detail?.id === item.id ? " selected" : ""}`}>
+              <button type="button" class="item" onClick={() => { setDetail(item); setLiveCode(null); setLiveCodeItemId(""); setDeleteId(""); }}>
+                <span class="item-icon"><Icon name={item.kind === "login" ? "globe" : item.kind === "api_key" ? "key" : "note"} size={15} /></span>
+                <span class="item-text">
+                  <strong>{item.name}</strong>
+                  <small>{item.site || item.username || item.kind.replace("_", " ")}</small>
+                </span>
+                {item.hasTotp && <span class="tag"><Icon name="clock" size={11} />2FA</span>}
+                <Icon name="right" size={13} />
+              </button>
+            </div>)}
+          </div> : <div class="empty">
+            <span class="empty-icon" aria-hidden="true"><Icon name={vault.items.length ? "search" : "lock"} size={18} /></span>
+            <strong>{vault.items.length ? "No matches found" : "Your vault is ready for its first item"}</strong>
+            <p>{vault.items.length ? "Try another search or filter." : "Save logins, API keys, and secure notes in your encrypted vault."}</p>
+            {!vault.items.length && <button type="button" class="secondary-button" onClick={startCreate}><Icon name="plus" size={13} /> Add first item</button>}
+          </div>)}
+
+          {detail && <section class="detail" aria-label="Item details">
+            <span class="sr-only">ITEM DETAILS</span>
+            <button type="button" class="close" aria-label="Close item details" onClick={() => { setDetail(null); setLiveCode(null); setLiveCodeItemId(""); setDeleteId(""); }}>×</button>
+            <div class="detail-head">
+              <span class="item-icon lg" aria-hidden="true"><Icon name={detail.kind === "login" ? "globe" : detail.kind === "api_key" ? "key" : "note"} size={16} /></span>
+              <div class="detail-title">
+                <h3>{detail.name}</h3>
+                <p>{detail.site || detail.kind.replace("_", " ")}{detail.username ? ` · ${detail.username}` : ""}</p>
+              </div>
+            </div>
+            <dl class="fields">
+              {detail.site && <div><dt>Site</dt><dd class="mono">{detail.site}</dd></div>}
+              {detail.username && <div><dt>Username</dt><dd class="mono">{detail.username}</dd></div>}
+              <div>
+                <dt>{detail.kind === "api_key" ? "Key" : detail.kind === "note" ? "Note" : "Password"}</dt>
+                <dd class="mono masked">
+                  <span class="sr-only">Hidden; stored in the vault</span>
+                  <span aria-hidden="true">••••••••••••</span>
+                  <span class="lock-pill"><Icon name="lock" size={11} />Protected</span>
+                </dd>
+              </div>
+              <div>
+                <dt>Type</dt>
+                <dd>{detail.kind === "api_key" ? "API key" : detail.kind === "note" ? "Secure note" : "Login"}{detail.hasTotp && <span class="tag"><Icon name="clock" size={11} />2FA</span>}</dd>
+              </div>
+            </dl>
+            <p class="metadata-note"><Icon name="shield" size={13} /> Secrets stay in the vault; only metadata and short-lived 2FA codes are read here.</p>
+            {detail.kind === "login" && detail.hasTotp && <div class="totp-card">
+              <div class="totp-heading">
+                <strong>Two-factor code</strong>
+                {liveCode?.code && liveCodeItemId === detail.id && <ProgressRing done={liveCode.secondsRemaining} total={liveCode.period} size={34} label={`${liveCode.secondsRemaining} seconds remaining`} />}
+              </div>
+              {liveCode?.code && liveCodeItemId === detail.id ? <>
+                <div class="totp-code" aria-live="polite">{formattedCode}</div>
+                <div class="totp-actions">
+                  <span>{liveCode.secondsRemaining}s remaining</span>
+                  <IconSwapButton icon="copy" activeIcon="check" label="Copy 2FA code" activeLabel="Copied" kind="ghost" onClick={() => navigator.clipboard.writeText(liveCode.code).then(() => { setMessage(""); }).catch(() => false)}>Copy code</IconSwapButton>
+                </div>
+              </> : <button type="button" class="secondary-button" onClick={() => void showCode(detail.id)}>Show 2FA code</button>}
+            </div>}
+            <div class="delete-area">
+              {deleteId === detail.id
+                ? <><span>Delete this item permanently?</span><button type="button" class="danger-button" onClick={() => void removeItem()}>Confirm delete</button><button type="button" class="ghost-button" onClick={() => setDeleteId("")}>Cancel</button></>
+                : <button type="button" class="ghost-button danger-text" onClick={() => setDeleteId(detail.id)}><Icon name="trash" size={13} /> Delete</button>}
+            </div>
+          </section>}
+        </div>
+      </section>
+
+      <aside class="studio" aria-labelledby="studio-title">
+        <div class="studio-head">
+          <h2 id="studio-title">Password generator</h2>
+          <div class="segments" role="group" aria-label="Generator type">
+            <button type="button" class={mode === "password" ? "active" : ""} aria-pressed={mode === "password"} onClick={() => setMode("password")}>Password</button>
+            <button type="button" class={mode === "phrase" ? "active" : ""} aria-pressed={mode === "phrase"} onClick={() => setMode("phrase")}>Passphrase</button>
+          </div>
+        </div>
+
+        <div class="secret-box">
+          <input aria-label="Generated secret" readOnly value={visible ? secret : "••••••••••••"} />
+          <div class="secret-inline-actions">
+            <button type="button" class="inline-btn" onClick={() => setVisible(!visible)} aria-label={visible ? "Hide generated secret" : "Reveal generated secret"}>{visible ? "Hide" : "Show"}</button>
+            <button type="button" class="inline-btn" onClick={regenerate} title="Generate again"><Icon name="refresh" size={12} /> Generate again</button>
+            <IconSwapButton icon="copy" activeIcon="check" label="Copy generated secret" activeLabel="Copied" kind="ghost" disabled={!secret} onClick={() => navigator.clipboard.writeText(secret).then(() => true).catch(() => false)}>Copy</IconSwapButton>
+          </div>
+        </div>
+
+        <div class="studio-controls">
+          <div class="control">
+            <div class="control-head">
+              <label for="length">{mode === "password" ? "Password length" : "Words"}</label>
+              <output for="length">{mode === "password" ? length : count}</output>
+            </div>
+            <input id="length" type="range" min={mode === "password" ? 8 : 3} max={mode === "password" ? 64 : 10} value={mode === "password" ? length : count} onInput={e => mode === "password" ? setLength(Number(e.currentTarget.value)) : setCount(Number(e.currentTarget.value))} />
+          </div>
+
+          {mode === "password" && <fieldset class="char-sets">
+            <legend class="sr-only">Include characters</legend>
+            <div class="checks">
+              {groupOrder.map(group => <label>
+                <input type="checkbox" checked={selected.includes(group)} disabled={selected.length === 1 && selected.includes(group)} onChange={() => toggle(group)} />
+                <span>{labels[group]}</span>
+              </label>)}
+            </div>
+          </fieldset>}
+
+          <div class="strength">
+            <span class="mono">{bits.toFixed(1)} bits</span>
+            <span class={`strength-badge${rating === "Excellent" || rating === "Strong" ? " ok" : ""}`}>{rating}</span>
+          </div>
+        </div>
+      </aside>
+    </div>
   </main>;
 }
 

@@ -30,6 +30,7 @@ const FIXED: Record<string, { holder: string; matches: RegExp } | { why: string 
   "styles.css": { holder: "frame/Palette.tsx", matches: /occlude\("palette"\)/ }, // .palette and .pal-scrim; .isl-scrim is checked below
   "frame/launcher.css": { holder: "frame/Launcher.tsx", matches: /useOverlayHold\("launcher"\)/ },
   "frame/LockScreen.tsx": { holder: "frame/LockScreen.tsx", matches: /useOverlayHold\("lock"\)/ },
+  "frame/magnet.css": { holder: "frame/Panes.tsx", matches: /occlude\("pane-drag"\)/ }, // .sb-drag-ghost and the slots under it
   "frame/native.css": { why: "the occlusion pictures themselves" },
   "frame/pop.css": { why: "the root of a pop-out window, which is the whole window" },
   "frame/voice/voice.css": { holder: "frame/voice/modeController.ts", matches: /occlude\(OCCLUSION_REASON\)/ },

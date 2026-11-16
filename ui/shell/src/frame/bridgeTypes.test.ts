@@ -21,6 +21,7 @@ const KNOWN = {
   "island.mode": true, "island.dock": true, "island.start": true, "island.state": true, "island.act": true,
   "link.hello": true, "link.bye": true, "link.ping": true, "link.publish": true, "link.call": true, "link.result": true,
   "link.status": true, "link.data": true,
+  "collab.scope": true, "collab.scope.get": true, "collab.local": true, "collab.status": true, "collab.mode": true, announce: true,
 } satisfies Record<BridgeMessage["type"], true>;
 
 const here = dirname(fileURLToPath(import.meta.url));

@@ -98,9 +98,10 @@ export function Main() {
     stops.push(effect(() => { cover.value = !!(activeTab.value && (isInternal(activeTab.value.url) || readers.value[activeTab.value.id])); }));
     stops.push(effect(() => {
       const t = activeTab.value;
-      if (!t) { mini.ui.setTitle("Browser", `${tabs.value.tabs.length} tabs`); return; }
+      const title = (a: string, b: string) => { try { mini.ui?.setTitle?.(a, b); } catch { /* the title is a nicety */ } };
+      if (!t) { title("Browser", `${tabs.value.tabs.length} tabs`); return; }
       const g = tabs.value.groups.find((x) => x.id === t.group);
-      mini.ui.setTitle(t.private ? "Private tab" : titleOf(t), `${t.private ? "Private" : g?.name ?? "Browser"} · ${tabs.value.tabs.filter((x) => !x.private && !x.snoozedUntil).length} tabs`);
+      title(t.private ? "Private tab" : titleOf(t), `${t.private ? "Private" : g?.name ?? "Browser"} · ${tabs.value.tabs.filter((x) => !x.private && !x.snoozedUntil).length} tabs`);
     }));
     stops.push(effect(() => {
       // Keep at least one tab, and always a selected one.

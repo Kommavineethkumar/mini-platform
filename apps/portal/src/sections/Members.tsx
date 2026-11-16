@@ -1,7 +1,7 @@
 import { useEffect, useState } from "preact/hooks";
-import { Button, Checkbox, Dialog, Field, IconButton, PageHead, Segmented, Select, Table, TextArea, Who, ago } from "@mini/kit";
+import { Button, Checkbox, Dialog, Field, IconButton, Segmented, Select, Table, TextArea, Who, ago } from "@mini/kit";
 import * as api from "../portal";
-import { Async, CopyButton, EmptyState, Note, Page, SearchBox, StatusPill, confirmDialog, run, toast, useBusy, useDebounced, useResource } from "../kitx";
+import { Async, CopyButton, EmptyState, Note, Page, SearchBox, StatusPill, confirmDialog, run, toast, useBusy, useDebounced, useResource, PageHead } from "../kitx";
 import { ORG_ROLES, ROLE_BLURB, ROLE_LABEL, can, type OrgRole } from "../perms";
 import { useSession } from "../session";
 import { bare, fmtDate, parseEmails, plural } from "../util";

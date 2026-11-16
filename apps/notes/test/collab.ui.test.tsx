@@ -1,0 +1,340 @@
+// @vitest-environment happy-dom
+// Notes over `mini.collab` (design § 10 phase 8): team sync and presence, view-only roles, and personal isolation.
+// The rooms are the SDK's real ones; only the transport (a relay standing in for the portal) and `mini.kv` are faked.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { capabilitiesFor, collabScopeKey, personalCollabScope, type CollabRole, type CollabScope, type WireOp, type WirePresence } from "@mini/types";
+
+const mocks = vi.hoisted(() => ({
+  state: { collab: undefined as unknown, context: { workspace: "ws_1", account: "acc_1" as string | undefined } },
+  toast: vi.fn(),
+  api: {
+    list: vi.fn(async () => [{ id: "n_local", text: "Only mine", title: "Only mine", pinned: false, createdAt: 1, updatedAt: 1 }]),
+    search: vi.fn(async () => []), create: vi.fn(), update: vi.fn(), remove: vi.fn(), revisions: vi.fn(async () => []), restoreRevision: vi.fn(),
+  },
+}));
+vi.mock("../src/api", () => ({ api: mocks.api, explain: (e: unknown) => String((e as Error)?.message ?? e) }));
+vi.mock("@mini/sdk", async (actual) => ({
+  ...(await actual<typeof import("@mini/sdk")>()),
+  mini: {
+    get context() { return mocks.state.context; }, get collab() { return mocks.state.collab; },
+    settings: {}, view: { params: {}, slot: "pane" },
+    on: () => () => {}, handle: () => () => {}, sidebar: { on: () => () => {} },
+    ui: { setTitle: vi.fn(), toast: mocks.toast, openView: vi.fn() },
+  },
+}));
+import { createCollabRoom, type CollabDriver, type CollabDriverContext, type CollabDriverEvent, type CollabHost, type CollabRoomOptions, type MiniCollab } from "@mini/sdk";
+import { App } from "../src/App";
+import type { NotesArrangement, NotesRoom } from "../src/collab";
+import type { Note } from "../src/core";
+
+if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as any;
+const copy = <V,>(v: V): V => JSON.parse(JSON.stringify(v));
+
+function teamScope(role: CollabRole, self = { id: "usr_me", name: "Me" }): CollabScope {
+  const ids = { account: "acc_1", orgId: "org_1", workspaceId: "ws_1" };
+  return { kind: "workspace", key: collabScopeKey("workspace", ids), ...ids, label: { workspace: "Design", org: "Acme" }, role, capabilities: capabilitiesFor(role, "workspace"), self };
+}
+
+/** One "portal" for every team room: numbers ops and passes them, and presence, to the other members. */
+function relay() {
+  let head = 0;
+  const members = new Set<{ deliver: (m: CollabDriverEvent) => void }>();
+  const log: WireOp[] = [];
+  return {
+    log,
+    driver: (ctx: CollabDriverContext): CollabDriver => {
+      const listeners = new Set<(m: CollabDriverEvent) => void>();
+      const me = { deliver: (m: CollabDriverEvent) => [...listeners].forEach((cb) => cb(copy(m))) };
+      members.add(me);
+      const others = (m: CollabDriverEvent) => { for (const x of members) if (x !== me) x.deliver(m); };
+      return {
+        async load() { return { ops: copy(log), head }; },
+        async send(ops) {
+          const numbered = ops.map((op) => ({ ...copy(op), seq: ++head }) as WireOp);
+          log.push(...numbered);
+          others({ k: "ops", head, session: ctx.session, ops: numbered, origin: "remote" });
+          return { head, applied: numbered.map((op, i) => ({ i, seq: op.seq! })), rejected: [] };
+        },
+        presence(p: WirePresence) { others({ k: "presence", peer: p }); },
+        listen(cb) { listeners.add(cb); return () => { listeners.delete(cb); }; },
+        close() { members.delete(me); },
+      };
+    },
+  };
+}
+
+function fakeKv() {
+  const store = new Map<string, unknown>();
+  return {
+    store,
+    async get(key: string) { const v = store.get(key); return v === undefined ? undefined : copy(v); },
+    async set(key: string, value: unknown) { store.set(key, copy(value)); },
+    async delete(key: string) { store.delete(key); },
+    async list(prefix = "") { return [...store.keys()].filter((k) => k.startsWith(prefix)); },
+  };
+}
+
+/** A `mini.collab` whose team rooms go through `net`, with a `mini.kv` of its own (one device). */
+function fakeCollab(scope: CollabScope, net: ReturnType<typeof relay>) {
+  let cur = scope;
+  const subs = new Set<(s: CollabScope) => void>();
+  const kv = fakeKv();
+  const host: CollabHost = { kv: kv as unknown as CollabHost["kv"], scope: () => cur, onScope(cb) { subs.add(cb); return () => { subs.delete(cb); }; }, workspace: () => "ws_1", appId: () => "dev.mini.notes" };
+  const rooms: string[] = [];
+  const collab: MiniCollab = {
+    scope: () => cur,
+    onScope: host.onScope,
+    room: ((name: string, opts: CollabRoomOptions<unknown> = {}) => {
+      rooms.push(name);
+      const personal = cur.kind === "personal" || opts.scope === "personal";
+      return createCollabRoom(host, name, personal ? opts : { ...opts, driver: net.driver });
+    }) as MiniCollab["room"],
+    setMode: vi.fn(),
+  };
+  return { collab, host, kv, rooms, setScope(s: CollabScope) { cur = s; [...subs].forEach((cb) => cb(s)); } };
+}
+
+const host = document.createElement("div");
+document.body.append(host);
+const opened: { close(): void }[] = [];
+let net: ReturnType<typeof relay>;
+beforeEach(() => { net = relay(); mocks.state.context = { workspace: "ws_1", account: "acc_1" }; });
+afterEach(() => { render(null, host); opened.splice(0).forEach((r) => r.close()); mocks.state.collab = undefined; vi.clearAllMocks(); });
+
+const tick = async (ms = 10) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
+const mount = async (scope: CollabScope) => {
+  const c = fakeCollab(scope, net);
+  mocks.state.collab = c.collab;
+  await act(async () => { render(<App />, host); });
+  await tick();
+  return c;
+};
+/** A teammate on another device. */
+const teammate = async (name = "Asha", role: CollabRole = "member") => {
+  const c = fakeCollab(teamScope(role, { id: `usr_${name.toLowerCase()}`, name }), net);
+  const room = await c.collab.room<Note, NotesArrangement>("notes") as NotesRoom;
+  opened.push(room);
+  return room;
+};
+const note = (id: string, text: string, pinned = false, at = 1): Note => ({ id, text, pinned, createdAt: at, updatedAt: at });
+const byLabel = (label: string, root: ParentNode = host) => root.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+const byText = (text: string) => [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === text) as HTMLButtonElement | undefined;
+const titles = () => [...host.querySelectorAll(".item .title")].map((e) => e.textContent);
+const textarea = () => host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Note text"]')!;
+const type = async (text: string) => {
+  const ta = textarea();
+  await act(async () => { ta.dispatchEvent(new Event("focus")); ta.value = text; ta.dispatchEvent(new Event("input", { bubbles: true })); });
+  await act(async () => { ta.dispatchEvent(new Event("blur")); });
+  await tick();
+};
+const click = async (b: Element | null | undefined) => { expect(b).toBeTruthy(); await act(async () => { (b as HTMLElement).click(); }); await tick(); };
+const polite = () => host.querySelector('[role="status"][aria-live="polite"]')?.textContent ?? "";
+
+describe("Notes in a team workspace", () => {
+  it("syncs notes and the pinned order between teammates", async () => {
+    const asha = await teammate();
+    await asha.update("n_a", note("n_a", "Asha's plan"));
+    await mount(teamScope("member"));
+    expect(mocks.api.list).not.toHaveBeenCalled();
+    expect(host.querySelector(".collab-pill")?.textContent).toContain("Design · Can edit");
+    expect(titles()).toEqual(["Asha's plan"]);
+
+    // a teammate's new note shows up without a reload
+    await asha.update("n_b", note("n_b", "Second", false, 2));
+    await tick();
+    expect(titles()).toEqual(["Second", "Asha's plan"]);
+
+    // my new note reaches the teammate
+    await click(byLabel("New note"));
+    await type("Mine\nhello team");
+    const mine = asha.entries().find((e) => e.value.text === "Mine\nhello team");
+    expect(mine).toBeTruthy();
+
+    // pinning is shared: the note's flag and the shared order of pinned notes
+    await click(byLabel("Pin note"));
+    expect(asha.get(mine!.id)?.value.pinned).toBe(true);
+    expect(asha.arrangement().pinned).toEqual([mine!.id]);
+    await asha.batch([{ op: "set", id: "n_a", value: { ...note("n_a", "Asha's plan"), pinned: true } }, { op: "arr", key: "pinned", value: ["n_a", mine!.id] }]);
+    await tick();
+    expect(titles().slice(0, 2)).toEqual(["Asha's plan", "Mine"]);
+
+    // a teammate's edit to the note I have open replaces the text while I have nothing unsaved
+    await asha.update(mine!.id, { ...asha.get(mine!.id)!.value, text: "Mine\nedited by Asha" });
+    await tick();
+    expect(textarea().value).toBe("Mine\nedited by Asha");
+  });
+
+  it("shows who is here and who is editing, and tells teammates what I have open", async () => {
+    const asha = await teammate();
+    await asha.update("n_a", note("n_a", "Plan"));
+    await mount(teamScope("member"));
+    asha.setPresence({ selection: ["n_a"], editing: "n_a" });
+    await tick(150);
+    expect(host.querySelector(".presence-stack")?.textContent).toContain("A");
+    expect(host.querySelector(".collab-pill")?.getAttribute("aria-label")).toContain("1 person here");
+    // on the note in the list
+    expect(host.querySelector(".peer-outline")?.textContent).toContain("Asha is editing");
+    // and in the editor once I open it
+    await click(host.querySelector(".item"));
+    expect(host.querySelector(".peer-editing")?.textContent).toBe("Editing: Asha");
+
+    await act(async () => { textarea().dispatchEvent(new Event("focus")); });
+    await tick(150);
+    const me = asha.presence().find((p) => p.id === "usr_me");
+    expect(me).toMatchObject({ name: "Me", selection: ["n_a"], editing: "n_a" });
+    await act(async () => { textarea().dispatchEvent(new Event("blur")); });
+    await tick(150);
+    expect(asha.presence().find((p) => p.id === "usr_me")?.editing).toBeUndefined();
+  });
+});
+
+describe("Notes for a view-only role", () => {
+  for (const role of ["viewer", "guest"] as const) {
+    it(`${role}: shows the note, marks the editor read-only and sends nothing`, async () => {
+      const asha = await teammate();
+      await asha.batch([{ op: "set", id: "n_a", value: note("n_a", "Beta", false, 2) }, { op: "set", id: "n_b", value: note("n_b", "Alpha", false, 1) }]);
+      const sent = net.log.length;
+      const c = await mount(teamScope(role));
+      expect(host.querySelector(".collab-pill")?.textContent).toContain("View only");
+      expect(host.querySelector('[role="note"]')?.textContent).toContain("View only. You can still arrange your own view.");
+      expect(byLabel("New note")!.disabled).toBe(true);
+
+      await click(host.querySelector(".item"));
+      expect(textarea().getAttribute("aria-readonly")).toBe("true");
+      expect(textarea().readOnly).toBe(true);
+      expect(byLabel("Delete note")).toBeNull();
+      expect(byLabel("Pin note")!.disabled).toBe(true);
+      await type("Beta\nI should not be able to write this");
+      expect(net.log.length).toBe(sent);
+      expect(asha.get("n_a")?.value.text).toBe("Beta");
+      expect(host.querySelector(".foot")?.textContent).not.toContain("Not saved");
+
+      // my own view can still be sorted; it is stored on this device and never sent
+      expect(titles()).toEqual(["Beta", "Alpha"]);
+      await click(byLabel("Sort my view by title"));
+      expect(titles()).toEqual(["Alpha", "Beta"]);
+      expect(polite()).toBe("Sorted by title, for you only.");
+      expect(net.log.length).toBe(sent);
+      expect(asha.arrangement().sort).toBeUndefined();
+      expect([...c.kv.store.keys()].some((k) => k.endsWith("/a/sort"))).toBe(true);
+
+      // the note can be dismissed
+      await click(byLabel("Dismiss the view-only note"));
+      expect(host.querySelector('[role="note"]')).toBeNull();
+    });
+  }
+
+  it("announces a change of access politely and unlocks the editor", async () => {
+    const asha = await teammate();
+    await asha.update("n_a", note("n_a", "Plan"));
+    const c = await mount(teamScope("viewer"));
+    await click(host.querySelector(".item"));
+    expect(textarea().getAttribute("aria-readonly")).toBe("true");
+
+    await act(async () => { c.setScope(teamScope("member")); });
+    await tick();
+    expect(polite()).toBe("Your access changed. You can edit as member.");
+    expect(host.querySelector('[role="note"]')).toBeNull();
+    expect(textarea().getAttribute("aria-readonly")).toBeNull();
+    await type("Plan\nnow I can write");
+    expect(asha.get("n_a")?.value.text).toBe("Plan\nnow I can write");
+
+    await act(async () => { c.setScope(teamScope("guest")); });
+    await tick();
+    expect(polite()).toBe("Your access changed to view only.");
+    expect(host.querySelector('[role="note"]')).toBeTruthy();
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe("");
+  });
+});
+
+describe("Personal isolation", () => {
+  it("my personal copy starts from the team's notes and stays apart from them", async () => {
+    const asha = await teammate();
+    await asha.update("n_a", note("n_a", "Team plan"));
+    const c = await mount(teamScope("member"));
+
+    await click(host.querySelector(".collab-pill"));
+    await click(byText("Switch to my personal copy"));
+    expect(c.collab.setMode).toHaveBeenCalledWith("personal");
+    expect(host.querySelector(".collab-pill")?.textContent).toContain("My copy");
+    expect(polite()).toBe("My personal copy of Design. Only you can see changes here.");
+    expect(titles()).toEqual(["Team plan"]);
+    // the shell answers with a personal scope for the same workspace: the copy stays open
+    await act(async () => { c.setScope(personalCollabScope("ws_1", { workspace: "Design" })); });
+    await tick();
+    expect(titles()).toEqual(["Team plan"]);
+
+    // my changes stay on this device
+    const sent = net.log.length;
+    await click(host.querySelector(".item"));
+    await type("Team plan\nmy private edit");
+    await click(byLabel("New note"));
+    await type("Private idea");
+    expect(net.log.length).toBe(sent);
+    expect(asha.entries().map((e) => e.value.text)).toEqual(["Team plan"]);
+
+    // and the team's changes do not reach the copy
+    await asha.update("n_c", note("n_c", "Team only", false, 9));
+    await tick();
+    expect(titles().sort()).toEqual(["Private idea", "Team plan"]);
+
+    // back to the team: its notes, untouched by the copy
+    await act(async () => { c.setScope(teamScope("member")); });
+    await click(host.querySelector(".collab-pill"));
+    await click(byText("Back to team"));
+    expect(c.collab.setMode).toHaveBeenLastCalledWith("team");
+    expect(titles().sort()).toEqual(["Team only", "Team plan"]);
+    expect(polite()).toBe("Team workspace: Design. You can edit as member.");
+
+    // the copy is kept: switching again shows my edits, not a fresh copy
+    await click(host.querySelector(".collab-pill"));
+    await click(byText("Switch to my personal copy"));
+    expect(titles().sort()).toEqual(["Private idea", "Team plan"]);
+  });
+
+  it("a viewer can write in their personal copy", async () => {
+    const asha = await teammate();
+    await asha.update("n_a", note("n_a", "Team plan"));
+    await mount(teamScope("viewer"));
+    const sent = net.log.length;
+    await click(host.querySelector(".collab-pill"));
+    await click(byText("Switch to my personal copy"));
+    expect(host.querySelector('[role="note"]')).toBeNull();
+    await click(host.querySelector(".item"));
+    expect(textarea().getAttribute("aria-readonly")).toBeNull();
+    await type("Team plan\nmy notes on it");
+    expect(titles()).toEqual(["Team plan"]);
+    expect(host.querySelector(".foot")?.textContent).toContain("Saved");
+    expect(net.log.length).toBe(sent);
+  });
+
+  it("a personal workspace keeps its notes in local storage and opens no room", async () => {
+    mocks.state.context = { workspace: "local:ws_1", account: undefined };
+    const asha = await teammate();
+    await asha.update("n_a", note("n_a", "Team plan"));
+    const c = await mount(personalCollabScope("local:ws_1", { workspace: "My space" }));
+    expect(c.rooms).toEqual([]);
+    expect(mocks.api.list).toHaveBeenCalled();
+    expect(titles()).toEqual(["Only mine"]);
+    expect(host.querySelector(".collab-pill")?.textContent).toContain("Personal");
+    expect(host.querySelector(".presence-stack")).toBeNull();
+    expect(host.querySelector('[role="note"]')).toBeNull();
+    await asha.update("n_b", note("n_b", "More team", false, 5));
+    await tick();
+    expect(titles()).toEqual(["Only mine"]);
+  });
+
+  it("moving from a team workspace to a personal one closes the room and announces it", async () => {
+    const asha = await teammate();
+    await asha.update("n_a", note("n_a", "Team plan"));
+    const c = await mount(teamScope("member"));
+    expect(titles()).toEqual(["Team plan"]);
+    mocks.state.context = { workspace: "local:ws_2", account: undefined };
+    await act(async () => { c.setScope(personalCollabScope("local:ws_2", { workspace: "My space" })); });
+    await tick(30);
+    expect(titles()).toEqual(["Only mine"]);
+    expect(polite()).toBe("Personal space. Only you can see changes here.");
+  });
+});

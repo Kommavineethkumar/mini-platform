@@ -7,5 +7,7 @@ export function windowDrag(event: MouseEvent) {
   const title = target.closest(".tb-title");
   const titleDrag = title?.parentElement === event.currentTarget && !target.closest('button, input, select, textarea, a, [role], [tabindex], [contenteditable], [draggable="true"], .nodrag, .selectable, .mono, .mono-box, pre, code') && getComputedStyle(target).userSelect !== "text";
   if (title?.parentElement === event.currentTarget ? !titleDrag : target !== event.currentTarget && !target.matches(".window-drag-space")) return;
-  w.ipc.postMessage(JSON.stringify({ type: "window", op: "startDrag" }));
+  // A double click on the bar zooms (maximize toggle) like macOS apps; a single press starts the drag.
+  const op = event.detail === 2 ? "zoom" : "startDrag";
+  w.ipc.postMessage(JSON.stringify({ type: "window", op }));
 }

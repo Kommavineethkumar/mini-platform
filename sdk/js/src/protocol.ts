@@ -1,4 +1,5 @@
-import type { Context, Slot } from "@mini/types";
+import type { CollabScope, Context, Slot } from "@mini/types";
+import { parseCollabScope } from "@mini/types";
 
 /** Everything crossing window.postMessage carries `mini: 1`. */
 export const PROTOCOL = 1;
@@ -23,6 +24,8 @@ export interface InitInfo {
   settings: Record<string, unknown>;
   /** True inside a native Mini desktop window; false when the shell runs in an external browser. */
   desktop?: boolean;
+  /** Collab scope and the person's role in it. Absent from shells that predate `mini.collab`. */
+  collab?: CollabScope;
 }
 
 export const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
@@ -49,6 +52,12 @@ export function parseInit(m: Envelope): { ok: true; init: InitInfo } | { ok: fal
   const settings = m.settings === undefined ? {} : m.settings;
   if (!isRecord(settings)) return bad("init.settings must be an object");
   if (m.desktop !== undefined && typeof m.desktop !== "boolean") return bad("init.desktop must be a boolean");
+  let collab: CollabScope | undefined;
+  if (m.collab !== undefined) {
+    const c = parseCollabScope(m.collab);
+    if (!c.ok) return bad(`init.${c.problem}`);
+    collab = c.scope;
+  }
   return {
     ok: true,
     init: {
@@ -60,6 +69,7 @@ export function parseInit(m: Envelope): { ok: true; init: InitInfo } | { ok: fal
       theme: m.theme,
       settings,
       ...(m.desktop !== undefined ? { desktop: m.desktop } : {}),
+      ...(collab ? { collab } : {}),
     },
   };
 }

@@ -5,7 +5,7 @@ export * from "@mini/types";
 export { createMini, mintStandalone, type MintStandaloneOptions, type ViewHandoff, type ViewParamsListener } from "./mini";
 export type { ActionMap, WorkerActions } from "./worker";
 export type { Mini, MiniEnv, MiniEventMap, UiHandlerCtx, InvokeOptions, InvokeOrWaitOptions, ReadyOptions } from "./mini";
-export { MiniApiError, isMiniError, toMiniError } from "./errors";
+export { MiniApiError, isMiniError, toMiniError, CollabError, CollabPermissionError, CollabConflictError, CollabClosedError, isCollabError, isCollabPermissionError } from "./errors";
 export { SSEParser, sseEvents } from "./sse";
 export type { SSEEvent } from "./sse";
 export { Bridge, windowEnv } from "./bridge";
@@ -26,6 +26,9 @@ export * from "./activities";
 export * from "./link";
 export { checkWidgetData, isWidgetData, WIDGET_KINDS, WIDGET_TINTS, type MiniWidgets } from "./widgets";
 export { SIDEBAR_COMMANDS, type MiniSidebar, type SidebarEntry, type SidebarEntryKind, type SidebarCommand, type SidebarCommandArgs } from "./sidebar";
+export { createCollabRoom, makeCollab, personalDriver, teamDriver } from "./collab";
+export type { MiniCollab, CollabHost, CollabAccess, CollabRoom, CollabRoomOptions, CollabOp, CollabResult, CollabEvents, CollabStatus, CollabChangeOrigin, CollabDriver, CollabDriverContext, CollabDriverEvent, CollabSendResult, CollabLoadResult } from "./collab";
+export { bindReadOnly, type CollabUiRoot } from "./collabUi";
 
 /** The singleton for the current page. `await mini.ready()` first. */
 export const mini = withLifecycle(createMini());

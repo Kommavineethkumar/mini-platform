@@ -27,6 +27,8 @@ pub enum CloseDecision {
     HideMain,
     /// Only this window closes (a pop-out).
     CloseWindow,
+    /// The last window on screen was a pop-out and nothing keeps Mini alive: close it, then quit.
+    CloseWindowThenQuit,
 }
 
 /// Everything the close decision needs.
@@ -38,18 +40,29 @@ pub struct Closing {
     pub prefs: Prefs,
     /// An icon is on screen right now. Without one a background process would be invisible, so Mini quits instead.
     pub icon_shown: bool,
+    /// The main window is on screen (not hidden).
+    pub main_visible: bool,
+    /// Pop-out / runtime windows open, not counting the one asking.
+    pub other_pops: usize,
 }
 
-/// Closing a pop-out closes that window. Closing the main window keeps Mini alive only when the person turned on background Mini,
-/// the organization allows it, and the icon is up; otherwise it quits as it always did.
+/// Is background Mini usable: the person turned it on, the organization allows it, and the icon is up?
+pub fn background_usable(prefs: &Prefs, icon_shown: bool) -> bool {
+    prefs.keep_running && prefs.allowed && icon_shown
+}
+
+/// The process lives while an app window (the main window when visible, or a pop-out) is on screen, or background Mini is
+/// usable. Closing the main window hides it while anything else keeps Mini alive, and quits otherwise, as it always did.
+/// Closing a pop-out closes that window; when it was the last thing on screen and nothing keeps Mini alive, Mini quits after it.
 pub fn close_decision(c: &Closing) -> CloseDecision {
-    if !c.is_main {
-        return CloseDecision::CloseWindow;
+    let background = background_usable(&c.prefs, c.icon_shown);
+    if c.is_main {
+        return if c.other_pops > 0 || background { CloseDecision::HideMain } else { CloseDecision::Quit };
     }
-    if c.prefs.keep_running && c.prefs.allowed && c.icon_shown {
-        CloseDecision::HideMain
+    if c.main_visible || c.other_pops > 0 || background {
+        CloseDecision::CloseWindow
     } else {
-        CloseDecision::Quit
+        CloseDecision::CloseWindowThenQuit
     }
 }
 
@@ -211,7 +224,7 @@ mod tests {
 
     #[test]
     fn closing_the_last_window_quits_unless_background_mini_is_on() {
-        let main = |keep, allowed, icon| close_decision(&Closing { is_main: true, prefs: prefs(keep, allowed), icon_shown: icon });
+        let main = |keep, allowed, icon| close_decision(&Closing { is_main: true, prefs: prefs(keep, allowed), icon_shown: icon, main_visible: true, other_pops: 0 });
         assert_eq!(main(false, true, true), CloseDecision::Quit, "off: Mini quits as it always did");
         assert_eq!(main(true, true, true), CloseDecision::HideMain, "on, with an icon: the process stays");
         assert_eq!(main(true, true, false), CloseDecision::Quit, "no icon on screen: never run invisibly");
@@ -220,10 +233,42 @@ mod tests {
     }
 
     #[test]
+    fn closing_main_with_a_pop_out_open_hides_it_whatever_the_setting() {
+        for keep in [false, true] {
+            for allowed in [false, true] {
+                for icon in [false, true] {
+                    for other_pops in [1, 3] {
+                        let c = Closing { is_main: true, prefs: prefs(keep, allowed), icon_shown: icon, main_visible: true, other_pops };
+                        assert_eq!(close_decision(&c), CloseDecision::HideMain, "keep {keep} allowed {allowed} icon {icon}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn a_pop_out_just_closes() {
         for keep in [false, true] {
-            let c = Closing { is_main: false, prefs: prefs(keep, true), icon_shown: true };
+            let c = Closing { is_main: false, prefs: prefs(keep, true), icon_shown: true, main_visible: true, other_pops: 0 };
             assert_eq!(close_decision(&c), CloseDecision::CloseWindow);
+        }
+    }
+
+    #[test]
+    fn the_last_pop_out_quits_when_main_is_hidden_and_nothing_keeps_mini_alive() {
+        for keep in [false, true] {
+            for allowed in [false, true] {
+                for icon in [false, true] {
+                    for main_visible in [false, true] {
+                        for other_pops in [0, 1] {
+                            let c = Closing { is_main: false, prefs: prefs(keep, allowed), icon_shown: icon, main_visible, other_pops };
+                            let background = keep && allowed && icon;
+                            let want = if !main_visible && other_pops == 0 && !background { CloseDecision::CloseWindowThenQuit } else { CloseDecision::CloseWindow };
+                            assert_eq!(close_decision(&c), want, "keep {keep} allowed {allowed} icon {icon} main {main_visible} pops {other_pops}");
+                        }
+                    }
+                }
+            }
         }
     }
 

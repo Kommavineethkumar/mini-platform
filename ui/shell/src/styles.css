@@ -4,7 +4,11 @@ body { overflow: hidden; background: var(--side); }
 button { -webkit-tap-highlight-color: transparent; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
-.shell { position: fixed; inset: 0; background: var(--side); overflow: hidden; --sbw: 252px; }
+/* The continuous plane (docs/design/continuous-sidebar-and-modular-surfaces.md § 2): sidebar, top band and the gutter
+   around the panes are one material; these tokens are shell-level because nothing outside the frame reads them. Their
+   colours come from the kit's themed tokens, so light and dark follow without a second set. */
+.shell { position: fixed; inset: 0; background: var(--side); overflow: hidden; --sbw: 252px;
+  --band-h: 48px; --seam-fade: 24px; --canvas-recess: inset 1px 0 0 var(--hair); --sb-sel-ground: var(--ground); --detent-tick: var(--sys-accent); }
 .shell.rail { --sbw: 68px; }
 .shell.nosb { --sbw: 0px; }
 .skip { position: absolute; left: 8px; top: -40px; z-index: 100; background: var(--accent); color: var(--on-accent); padding: 6px 10px; border-radius: 8px; }
@@ -15,24 +19,28 @@ button { -webkit-tap-highlight-color: transparent; }
 /* ---------------------------------------------------------------- top band
    48 px whatever the pointer: its controls take the density tokens (--hit, --icon-hit), and the island grows from 30 px
    to the finger's 44 (--isl-h) and stays centred. */
-.topband { --isl-h: max(30px, var(--hit)); position: absolute; left: var(--sbw); right: 0; top: 0; height: 48px; box-sizing: border-box; display: flex; align-items: center; gap: 6px; padding: 0 12px 0 8px; background: var(--ground); border-bottom: 1px solid var(--line); z-index: 5; -webkit-app-region: drag; }
+.topband { --isl-h: max(30px, var(--hit)); position: absolute; left: var(--sbw); right: 0; top: 0; height: var(--band-h); display: flex; align-items: center; gap: 6px; padding: 0 10px 0 6px; z-index: 5; -webkit-app-region: drag; }
 .topband button, .topband .nodrag { -webkit-app-region: no-drag; }
 /* Only macOS draws traffic lights over the window (Windows and Linux keep their native title bar). */
 .shell.traffic.rail .topband, .shell.traffic.nosb .topband { padding-left: 80px; }
 .tb-title { min-width: 0; max-width: 300px; margin-left: 4px; }
 .tb-title .a { font-size: var(--fs-body); font-weight: 600; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tb-title .b { font-size: calc(11.5px * var(--text-scale)); color: var(--muted); line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* A single view on screen is named here, as a breadcrumb with its controls, and its pane has no header (store soloPane). */
-.tb-title.solo { max-width: min(440px, 38vw); }
-.tb-crumb { min-height: 0; padding: 0; border-bottom: 0; gap: 7px; font-size: var(--fs-body); }
-.tb-crumb .ttl { font-weight: 500; }
-/* The single view's controls (Pop out, View options) sit at the band's right, before the band's own (Panes PaneBandActions). */
-.tb-view { display: flex; align-items: center; gap: 2px; flex: none; }
-.tb-center { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 6; transition: opacity var(--dur-base) var(--ease); }
-/* With nothing to report the island steps back (TopBand `islandIdle`). It stays in the layout and keeps its pointer
-   events, so pointing at the band's centre or reaching it with the keyboard brings it back. */
+.tb-center { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; z-index: 6; transition: opacity var(--dur-base) var(--ease); }
+.tb-center > * { pointer-events: auto; }
+/* An island with nothing to say steps back until the pointer or the keyboard reaches it (frame/TopBand.tsx islandIdle). */
 .tb-center.idle:not(:focus-within):not(:hover) { opacity: 0; }
-.tb-layouts { display: flex; gap: 1px; padding: 2px; border-radius: 9px; background: var(--fill); }
+/* Zero redundancy: a lone view's name is the band's breadcrumb, its controls sit at the band's right (.tb-view). */
+.tb-title.solo { max-width: min(460px, 40vw); display: flex; align-items: center; }
+.phead.tb-crumb { display: flex; align-items: center; gap: 6px; min-width: 0; height: auto; padding: 0; background: none; border: 0; font-size: var(--fs-body); cursor: inherit; }
+.phead.tb-crumb .app { color: var(--ink); font-weight: 600; }
+.phead.tb-crumb:has(.ttl) .app { color: var(--ink2); font-weight: 500; }
+.phead .sub { color: var(--muted); font-size: calc(11.5px * var(--text-scale)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
+.phead .sub::before { content: "·"; margin-right: 6px; color: var(--faint); }
+.tb-view { display: flex; align-items: center; gap: 2px; }
+.tb-layouts .lp-btn { border-radius: 7px; color: var(--ink2); }
+.tb-layouts .lp-btn[aria-expanded="true"] { background: var(--raised); box-shadow: var(--pill-shadow); color: var(--ink); }
+.tb-layouts { display: flex; gap: 1px; padding: 2px; border-radius: 9px; background: var(--fill); box-shadow: inset 0 0 0 1px var(--hair); }
 .conn { font-size: calc(11.5px * var(--text-scale)); color: var(--warn-ink); background: var(--warn-wash); border-radius: 999px; padding: 3px 8px; display: inline-flex; align-items: center; gap: 5px; }
 @media (max-width: 1000px) { .tb-title { display: none; } }
 
@@ -46,7 +54,7 @@ button { -webkit-tap-highlight-color: transparent; }
 .island-wrap:hover { box-shadow: var(--hover-shadow); }
 .island:focus-visible, .island-wrap .voice:focus-visible, .island-wrap .mic-live:focus-visible { outline-offset: -2px; }
 .island-wrap .island { box-shadow: none; background: transparent; }
-.island-wrap .voice { position: relative; min-height: var(--isl-h, 30px); border: 0; background: transparent; display: flex; align-items: center; gap: 5px; padding: 0 12px 0 10px; color: var(--muted); font-size: var(--fs-sm); border-radius: 0 999px 999px 0; -webkit-app-region: no-drag; }
+.island-wrap .voice { position: relative; min-height: var(--isl-h, 30px); border: 0; background: transparent; display: flex; align-items: center; gap: 5px; padding: 0 12px 0 10px; color: var(--ink2); font-weight: 500; font-size: var(--fs-sm); border-radius: 0 999px 999px 0; -webkit-app-region: no-drag; }
 .island-wrap .voice::before { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 1px; background: var(--hair2); }
 .island-wrap .mic-live { position: relative; min-height: var(--isl-h, 30px); border: 0; background: transparent; display: flex; align-items: center; gap: 6px; padding: 0 10px; color: var(--danger-ink); font-size: var(--fs-sm); font-weight: 600; -webkit-app-region: no-drag; border-radius: 0; }
 .island-wrap .mic-live::before { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 1px; background: var(--hair2); }
@@ -62,31 +70,43 @@ button { -webkit-tap-highlight-color: transparent; }
 .isl-need .s { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ---------------------------------------------------------------- panes */
-.main { position: absolute; left: var(--sbw); right: 10px; top: 48px; bottom: 10px; }
+.main { position: absolute; left: var(--sbw); right: 10px; top: var(--band-h); bottom: 10px; }
 .shell.nosb .main { left: 10px; }
 .panes { position: absolute; inset: 0; display: grid; }
 .pane { position: relative; background: var(--ground); border-radius: 11px; box-shadow: var(--canvas-shadow); display: flex; flex-direction: column; overflow: hidden; min-width: 0; min-height: 0; transition: opacity var(--dur-base) var(--ease), box-shadow var(--dur-base) var(--ease); }
 .pane[data-focus="1"] { box-shadow: 0 0 0 1px var(--hair2), 0 1px 3px rgba(0,0,0,.05); }
 .phead { cursor: default; touch-action: none; user-select: none; -webkit-user-select: none; white-space: nowrap; min-width: 0; }
-.phead .app { color: var(--muted); white-space: nowrap; }
-.phead .sep { color: var(--faint); }
+.phead .app { color: var(--ink2); font-weight: 500; white-space: nowrap; }
+.phead .sep { color: var(--muted); }
 .phead .ttl { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
-.phead .ico { color: var(--muted); display: flex; }
-.phead .sub { color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 2 auto; }
+.phead .ico { color: var(--ink2); display: flex; }
 .pane .pbody { flex: 1; min-height: 0; position: relative; overflow: hidden; }
 .pane .pbody > iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: var(--ground); color-scheme: normal; }
 .pane.lifting { z-index: 50; box-shadow: var(--win-shadow); transition: none; will-change: transform; }
 .shell.is-dragging .pane:not(.lifting) { opacity: .55; }
 .shell.is-dragging iframe, .shell.is-resizing iframe { pointer-events: none; }
 .shell.is-resizing { user-select: none; -webkit-user-select: none; }
-.grip { position: relative; z-index: 3; touch-action: none; }
-.grip.v { cursor: col-resize; }
-.grip.h { cursor: row-resize; }
-.grip::after { content: ""; position: absolute; border-radius: 2px; background: transparent; transition: background var(--t-quick) var(--e-quick); }
-.grip.v::after { left: 2px; right: 2px; top: 0; bottom: 0; }
-.grip.h::after { top: 2px; bottom: 2px; left: 0; right: 0; }
-.grip:hover::after, .grip:focus-visible::after, .grip.on::after { background: var(--progress); opacity: .55; }
-.zone { z-index: 40; border-radius: 11px; display: flex; align-items: center; justify-content: center; font-size: var(--fs-sm); font-weight: 600; color: var(--progress-ink); background: var(--progress-wash); box-shadow: inset 0 0 0 1.5px var(--progress); opacity: .5; animation: mini-fade var(--t-quick) var(--e-quick); }
+/* The seam between panes (and above the dock) is a 1 px grid track (layout.ts PANE_GAP). Its grip sits in that track
+   but reaches 5 px into each neighbour, an 11 px target over the iframes (frame hosts are z 1), and draws the seam
+   itself: a centred hairline that lights up into a 3 px accent bar on hover, focus, drag and while held on a detent. */
+.grip { position: relative; z-index: 6; touch-action: none; outline: none; }
+.grip.v { cursor: col-resize; margin: 0 -5px; }
+.grip.h { cursor: row-resize; margin: -5px 0; }
+.grip::before { content: ""; position: absolute; pointer-events: none; background: var(--line); border-radius: 2px;
+  transition: background-color var(--t-quick) var(--e-quick), transform var(--t-quick) var(--e-quick), box-shadow var(--t-quick) var(--e-quick); }
+.grip.v::before { top: 0; bottom: 0; left: 5px; width: 1px; }
+.grip.h::before { left: 0; right: 0; top: 5px; height: 1px; }
+.grip:hover::before, .grip:focus-visible::before, .grip.on::before { background: var(--sys-accent); }
+.grip[data-snapped]::before { background: var(--progress); box-shadow: 0 0 10px 1px color-mix(in srgb, var(--progress) 45%, transparent); }
+.grip.v:hover::before, .grip.v:focus-visible::before, .grip.v.on::before, .grip.v[data-snapped]::before { transform: scaleX(3); }
+.grip.h:hover::before, .grip.h:focus-visible::before, .grip.h.on::before, .grip.h[data-snapped]::before { transform: scaleY(3); }
+/* Not dragging a grip: preset switches, detent snaps and keyboard resizes glide. Dragging one: the tracks follow the
+   pointer 1:1 (Panes.tsx writes them once per frame). */
+.shell:not(.is-resizing) .panes { transition: grid-template-columns var(--dur-layout) var(--e-glide, var(--ease)), grid-template-rows var(--dur-layout) var(--e-glide, var(--ease)); }
+.shell.is-resizing .panes { transition: none !important; }
+:root[data-motion="reduced"] .shell .panes { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .shell .panes { transition: none; } }
+.zone { z-index: 45; border-radius: 11px; display: flex; align-items: center; justify-content: center; font-size: var(--fs-sm); font-weight: 600; color: var(--progress-ink); background: var(--progress-wash); box-shadow: inset 0 0 0 1.5px var(--progress); opacity: .5; animation: mini-fade var(--t-quick) var(--e-quick); }
 .zone.hot { opacity: 1; background: color-mix(in srgb, var(--progress) 22%, transparent); }
 .slot-empty { border-radius: 11px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; text-align: center; padding: 20px; color: var(--muted); box-shadow: inset 0 0 0 1.5px var(--hair2); background: transparent; min-width: 0; }
 .slot-empty .apps { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; max-width: 320px; }
@@ -282,11 +302,6 @@ body { overscroll-behavior: none; }
 .topband { top: var(--safe-top); right: var(--safe-right); left: calc(var(--sbw) + var(--safe-left)); }
 .main { top: calc(48px + var(--safe-top)); left: calc(var(--sbw) + var(--safe-left)); right: calc(10px + var(--safe-right)); bottom: calc(10px + var(--safe-bottom)); }
 .shell.nosb .main { left: calc(10px + var(--safe-left)); }
-/* A single view (Frame `solo-pane`, store soloPane) fills the stage flush under the band's hairline: no gutter, no card
-   corners, no shadow. Only the safe areas (0 on a desktop) stay clear. */
-.shell.solo-pane .main { right: var(--safe-right); bottom: var(--safe-bottom); }
-.shell.solo-pane.nosb .main { left: var(--safe-left); }
-.shell.solo-pane .pane { border-radius: 0; box-shadow: none; }
 @media (max-width: 720px) {
   .tb-layouts { display: none; }
   .topband { gap: 2px; padding-right: 6px; }
@@ -296,4 +311,95 @@ body { overscroll-behavior: none; }
   .pane { border-radius: 10px; }
   .palette { --pal-top: calc(var(--safe-top) + 8px); width: calc(100vw - 16px - var(--safe-left) - var(--safe-right)); max-height: calc(100 * var(--dvh) - var(--pal-top) - 8px - var(--bottom-inset)); border-radius: 14px; }
   .pal-detail { display: none; }
+}
+
+/* ---------------------------------------------------------------- stage modes (state/stageMode.ts; design § 3)
+   launcher-strip: only the sidebar shows. The band fades out; the stage is taken out of layout rather than faded,
+   because app iframes live in the frame layer over the panes' slots: a slot with no box parks its frame (hidden, inert,
+   still alive), where a transparent .main would leave the frames showing. Nothing is unmounted or re-parented. */
+.shell[data-stage="launcher-strip"] .topband { opacity: 0; pointer-events: none; transform: translateX(-12px); }
+.shell[data-stage="launcher-strip"] .main, .shell[data-stage="launcher-strip"] .sb-edge { display: none; }
+.shell[data-stage="full-shell"]:not(.sb-live) .topband { transition: left var(--dur-layout) var(--e-glide, var(--ease)), opacity var(--dur-layout) var(--ease), transform var(--dur-layout) var(--e-glide, var(--ease)); }
+
+/* full-skin, one view: no band, no gutter, no pane header; the marked pane is the window. */
+.shell[data-stage="full-skin"][data-skin="view"] .topband { transform: translateY(-100%); opacity: 0; pointer-events: none; }
+.shell[data-stage="full-skin"][data-skin="view"] .main { inset: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left); }
+.shell[data-stage="full-skin"][data-skin="view"] .pane { border-radius: 0; box-shadow: none; }
+.shell[data-stage="full-skin"][data-skin="view"] .pane[data-skin-target] { grid-column: 1 / -1 !important; grid-row: 1 / -1 !important; }
+.shell[data-stage="full-skin"][data-skin="view"] .pane:not([data-skin-target]),
+.shell[data-stage="full-skin"][data-skin="view"] .panes > .grip,
+.shell[data-stage="full-skin"][data-skin="view"] .panes > .slot-empty,
+.shell[data-stage="full-skin"][data-skin="view"] .phead { display: none; }
+/* full-skin, sidebar: the sidebar is the window (its width: sidebar.css). */
+.shell[data-stage="full-skin"][data-skin="sidebar"] .topband { opacity: 0; pointer-events: none; }
+.shell[data-stage="full-skin"][data-skin="sidebar"] .main { display: none; }
+/* full-skin, island: the band's island alone, centred on the plane. */
+.shell[data-stage="full-skin"][data-skin="island"] .main { display: none; }
+.shell[data-stage="full-skin"][data-skin="island"] .topband { top: calc(38% - var(--band-h) / 2); left: var(--safe-left); justify-content: center; }
+.shell[data-stage="full-skin"][data-skin="island"] .topband > :not(.tb-center):not(.island-card):not(.isl-scrim) { display: none; }
+
+/* The way out of a skin (frame/SkinExit.tsx): a drag strip along the top edge and a pill that drops in on hover or
+   focus. Only macOS draws traffic lights over the window, so only there is the strip tall enough to clear them. */
+.skin-edge { position: fixed; top: 0; left: 0; right: 0; height: calc(6px + var(--safe-top)); z-index: 29; -webkit-app-region: drag; }
+.shell.traffic .skin-edge { height: calc(28px + var(--safe-top)); }
+.skin-exit { position: fixed; top: calc(8px + var(--safe-top)); left: 50%; transform: translate(-50%, -140%); transition: transform var(--dur-base) var(--ease); z-index: 30; border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--pop-shadow); -webkit-app-region: no-drag; }
+.skin-edge:hover + .skin-exit, .skin-exit:focus-within, .skin-exit:hover { transform: translate(-50%, 0); }
+
+:root[data-motion="reduced"] .shell[data-stage] .topband, :root[data-motion="reduced"] .skin-exit { transition: none; }
+:root[data-motion="reduced"] .shell[data-stage="launcher-strip"] .topband { transform: none; }
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .shell[data-stage] .topband, :root:not([data-motion="full"]) .skin-exit { transition: none; }
+  :root:not([data-motion="full"]) .shell[data-stage="launcher-strip"] .topband { transform: none; }
+}
+@media (forced-colors: active) {
+  .shell { --canvas-recess: inset 1px 0 0 CanvasText; --sb-sel-ground: Canvas; --detent-tick: Highlight; }
+  .skin-exit { outline: 1px solid CanvasText; }
+}
+
+/* The band's window switcher and the focused room's pill (frame/TopBand.tsx). */
+.tb-win { position: relative; display: inline-flex; }
+.tb-collab { display: inline-flex; min-width: 0; }
+@media (max-width: 720px) { .tb-win { display: none; } }
+
+/* ---------------------------------------------------------------- one continuous shell plane
+   The sidebar, the top band and the gutter around the panes are one translucent material: --shell-glass is the plane
+   (the kit's --side, let through a little so a wallpaper or the window's vibrancy reads), and the sidebar's tint washes
+   the whole plane instead of stopping at the sidebar's edge. The stage sits inside that L-shaped plane with soft corners
+   and no dividing border, so the selected sidebar row joins the first pane seamlessly. */
+.shell { --shell-tint: transparent; --shell-glass: color-mix(in srgb, var(--side) 92%, transparent); --stage-r: 16px; --pane-r: 14px;
+  background: linear-gradient(var(--shell-tint), var(--shell-tint)), var(--shell-glass); }
+.shell:has(> .sidebar[data-tint="orange"]) { --shell-tint: rgba(255, 149, 0, .09); }
+.shell:has(> .sidebar[data-tint="green"]) { --shell-tint: rgba(52, 199, 89, .08); }
+.shell:has(> .sidebar[data-tint="blue"]) { --shell-tint: rgba(10, 132, 255, .08); }
+.shell:not(.nosb):not([data-skin="immersive"]) .main { border-radius: var(--stage-r) 12px 12px var(--pane-r); }
+.shell[data-stage="full-skin"] .main { border-radius: 0; box-shadow: none; }
+
+/* Attached panes are one surface: the outer corners keep the stage's curve, the facing edges are square and meet on
+   the 1 px hairline seam the grip draws, over a ground-coloured stage (no dark gutter between views). The pane ground
+   matches `--sb-sel-ground` (`var(--ground)`) so the selected sidebar row joins the first column seamlessly. */
+.pane { background: var(--ground); border-radius: var(--pane-r); }
+.panes:not([data-cols="1"]), .panes[data-dock] { background: var(--ground); border-radius: var(--pane-r); }
+.pane[data-pos="first"] { border-radius: var(--pane-r) 0 0 var(--pane-r); }
+.pane[data-pos="mid"] { border-radius: 0; }
+.pane[data-pos="last"] { border-radius: 0 var(--pane-r) var(--pane-r) 0; }
+.panes[data-dock] > .pane[data-dock] { border-top-left-radius: 0; border-top-right-radius: 0; }
+.panes[data-dock="all"] > .pane:not([data-dock]),
+.panes[data-dock="first"] > .pane[data-pos="first"],
+.panes[data-dock="first"][data-cols="1"] > .pane:not([data-dock]) { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.panes[data-dock="first"]:not([data-cols="1"]) > .pane[data-dock] { border-bottom-right-radius: 0; }
+.panes:not([data-cols="1"]) > .pane:not([data-focus="1"]), .panes[data-dock] > .pane:not([data-focus="1"]) { box-shadow: none; }
+.shell[data-stage="full-skin"] .panes { border-radius: 0; background: none; }
+/* One view on the stage (store soloPane): the band is its title bar and the pane fills the stage to the window's edges. */
+.shell.solo-pane .main { right: var(--safe-right); bottom: var(--safe-bottom); }
+.shell.solo-pane.nosb .main { left: var(--safe-left); }
+.shell.solo-pane .pane { border-radius: 0; box-shadow: none; }
+.shell.solo-pane .topband { background: var(--ground); border-bottom: 1px solid var(--line); }
+.pane[data-pos] > .phead { background: color-mix(in srgb, var(--ground) 88%, transparent); -webkit-backdrop-filter: blur(16px) saturate(1.2); backdrop-filter: blur(16px) saturate(1.2); }
+.slot-empty { border-radius: var(--pane-r); }
+.shell[data-stage="full-skin"][data-skin="view"] .pane[data-pos] { border-radius: 0; }
+@media (forced-colors: active) {
+  .shell { background: Canvas; }
+  .shell:not(.nosb) .main { box-shadow: none; }
+  .pane, .pane[data-pos] > .phead { background: Canvas; color: CanvasText; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .pane { box-shadow: 0 0 0 1px ButtonBorder; }
 }

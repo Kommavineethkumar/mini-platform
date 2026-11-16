@@ -1,0 +1,120 @@
+// @vitest-environment happy-dom
+// A runtime window (magnetic-layout-and-runtimes.md § 2.3): the same panes as the main window under a slim bar, no sidebar.
+import { afterEach, beforeAll, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import type { InstalledApp } from "@mini/types";
+import type { ViewItem } from "../state/layout";
+
+const HOST = "http://127.0.0.1:7410";
+const mk = (id: string, name: string): InstalledApp => ({
+  id, version: "1.0.0", enabled: true, required: false, scope: { kind: "user" }, source: "test", sha256: "", installedAt: 0, dir: "",
+  manifest: { schema: "mini.app/v1", id, name, version: "1.0.0", entry: { ui: "ui/index.html" }, views: [{ id: "main", title: name, slots: ["pane", "dock", "sidebar-panel", "window"], default: "pane" }], capabilities: [] },
+}) as unknown as InstalledApp;
+const item = (appId: string, n: string): ViewItem => ({ id: `v_${n}`, appId, viewId: "main", slot: "pane" }) as ViewItem;
+
+type Mods = { store: typeof import("../state/store"); RuntimeWindow: typeof import("./PopWindow")["RuntimeWindow"]; sw: typeof import("./RuntimeSwitcher") };
+let m: Mods;
+const posted: Record<string, any>[] = [];
+
+beforeAll(async () => {
+  (window as unknown as { happyDOM: { setURL(u: string): void } }).happyDOM.setURL(`${HOST}/?pop=dev.test.app/main`);
+  (window as unknown as Record<string, unknown>).__MINI__ = Object.freeze({ token: "shell-token", hostUrl: HOST, desktop: true, platform: "macos", windowId: "win_2", windows: true, runtimeId: "rt_abcdefghij" });
+  (window as unknown as Record<string, unknown>).ipc = { postMessage: (s: string) => { posted.push(JSON.parse(s)); } };
+  vi.stubGlobal("fetch", async () => new Response("{}", { status: 200, headers: { "content-type": "application/json" } }));
+  const client = await import("../api/client");
+  await client.bootstrap();
+  vi.spyOn(client.api, "appToken").mockResolvedValue({ token: "app-token", expiresAt: Date.now() + 86_400_000 } as never);
+  vi.spyOn(client.api, "settings").mockResolvedValue({ sort: "recent" } as never);
+  const store = await import("../state/store");
+  store.apps.value = [mk("dev.test.app", "Test app"), mk("dev.test.two", "Second")];
+  m = { store, RuntimeWindow: (await import("./PopWindow")).RuntimeWindow, sw: await import("./RuntimeSwitcher") };
+});
+
+let root: HTMLElement | null = null;
+afterEach(() => {
+  act(() => { m.sw.closeRuntimeSwitcher(); });
+  if (root) { act(() => render(null, root!)); root.remove(); root = null; }
+  m.store.peerWindows.value = []; m.store.focusedId.value = null; posted.length = 0;
+});
+
+async function show(items: ViewItem[]) {
+  m.store.layout.value = { mode: Math.max(1, Math.min(3, items.length)) as 1 | 2 | 3, items };
+  m.store.focusedId.value = items[0]?.id ?? null;
+  m.store.winW.value = 1400;
+  root = document.createElement("div");
+  document.body.appendChild(root);
+  await act(async () => { render(h(m.RuntimeWindow, {}), root!); });
+  posted.length = 0;
+  return root.querySelector<HTMLElement>(".pop.shell.rt")!;
+}
+const menuItem = (text: string) => [...document.querySelectorAll<HTMLElement>('[role="menu"][aria-label="Window options"] [role="menuitem"]')].find((e) => e.textContent!.includes(text));
+const isOff = (e: HTMLElement) => (e as HTMLButtonElement).disabled === true || e.getAttribute("aria-disabled") === "true";
+const ctrlW = () => act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "w", ctrlKey: true, metaKey: true, bubbles: true, cancelable: true })); });
+
+it("this shell is a runtime window with the desktop's runtime id and no sidebar panel", () => {
+  expect(m.store.isRuntimeWindow).toBe(true);
+  expect(m.store.runtime.value).toMatchObject({ id: "rt_abcdefghij", windowId: "win_2" });
+  expect(m.store.slotsOf(item("dev.test.app", "a1"))).toEqual(["pane", "dock", "window"]);
+});
+
+it("with one view it looks like a pop-out: the bar carries the title", async () => {
+  const el = await show([item("dev.test.app", "a1")]);
+  expect(el.classList.contains("single")).toBe(true);
+  expect(el.classList.contains("nosb")).toBe(true);
+  expect(el.dataset.views).toBe("1");
+  expect(el.querySelector(".pop-bar .app")!.textContent).toBe("Test app");
+  expect(el.querySelector(".rt-count")).toBeNull();
+  expect(el.querySelectorAll("[data-pane]")).toHaveLength(1);
+  expect(el.querySelector("#main.rt-main .panes")).not.toBeNull();
+  expect(document.title).toBe("Test app · Mini");
+  for (const label of ["Add app to this window", "Windows", "Window options"]) expect(el.querySelector(`.pop-bar [aria-label="${label}"]`), label).not.toBeNull();
+});
+
+it("holds several panes with a grip between them", async () => {
+  const el = await show([item("dev.test.app", "a1"), item("dev.test.two", "b1")]);
+  expect(el.classList.contains("single")).toBe(false);
+  expect(el.dataset.views).toBe("2");
+  expect(el.querySelector(".rt-count")!.textContent).toBe("2 panes");
+  expect(el.querySelectorAll("[data-pane]")).toHaveLength(2);
+  expect(el.querySelectorAll('.grip.v[role="separator"]')).toHaveLength(1);
+});
+
+it("tells the desktop its title", async () => {
+  await show([item("dev.test.app", "a1")]);
+  await act(async () => { m.store.focusedId.value = null; m.store.layout.value = { mode: 1, items: [item("dev.test.two", "b1")] }; });
+  expect(posted).toContainEqual({ type: "window", op: "title", value: "Second" });
+});
+
+it("the window menu shows main, merges into it, attaches and closes", async () => {
+  const el = await show([item("dev.test.app", "a1")]);
+  act(() => el.querySelector<HTMLElement>('[aria-label="Window options"]')!.click());
+  expect(isOff(menuItem("Move all to main window")!)).toBe(true);
+  act(() => menuItem("Show main window")!.click());
+  expect(posted).toContainEqual({ type: "window", op: "showMain" });
+
+  await act(async () => { m.store.peerWindows.value = [{ windowId: "main", title: "Main", views: [], focusedAt: 0, main: true }]; });
+  act(() => el.querySelector<HTMLElement>('[aria-label="Window options"]')!.click());
+  expect(isOff(menuItem("Move all to main window")!)).toBe(false);
+  await act(async () => { menuItem("Move all to main window")!.click(); });
+  expect(posted.find((p) => p.type === "runtime.send")).toMatchObject({ to: "main", edge: "auto", closeSource: true, views: [{ appId: "dev.test.app", viewId: "main" }] });
+
+  act(() => el.querySelector<HTMLElement>('[aria-label="Window options"]')!.click());
+  act(() => menuItem("Attach to window")!.click());
+  expect(m.sw.runtimeSwitcherOpen.value).toBe(true);
+});
+
+it("the Windows button opens the switcher inside this window", async () => {
+  const el = await show([item("dev.test.app", "a1")]);
+  await act(async () => { el.querySelector<HTMLElement>('.pop-bar [aria-label="Windows"]')!.click(); });
+  expect(document.querySelector('[role="dialog"][aria-label="Windows"]')).not.toBeNull();
+});
+
+it("Ctrl/Cmd+W closes the focused view, and the last one takes the window with it", async () => {
+  await show([item("dev.test.app", "a1"), item("dev.test.two", "b1")]);
+  ctrlW();
+  expect(m.store.layout.value.items.map((i) => i.id)).toEqual(["v_b1"]);
+  expect(posted.some((p) => p.type === "window" && p.op === "close")).toBe(false);
+  ctrlW();
+  expect(posted).toContainEqual({ type: "window", op: "close" });
+});

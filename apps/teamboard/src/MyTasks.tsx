@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Badge, Button, Empty, ErrorNote, Icon, IconButton, Skeleton } from "@mini/kit";
+import { Badge, Button, Empty, ErrorNote, Icon, IconButton, Skeleton, inShell } from "@mini/kit";
 import { bare, dayString, dueInfo, explain } from "./core";
 import type { Ctx, MyTask } from "./core";
 import { apiFor, whoAmI } from "./api";
@@ -59,7 +59,7 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
     return g.filter((x) => x.items.length);
   }, [tasks, today]);
 
-  useEffect(() => { if (tasks) mini.ui.setTitle("My tasks", `${open.length} open`); }, [open.length, !!tasks]);
+  useEffect(() => { try { mini.ui?.setTitle?.("My tasks", "Team board"); } catch { /* not hosted */ } }, []);
 
   const add = async () => {
     const title = text.trim();
@@ -80,7 +80,7 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
   return (
     <div class="tb mini-root panel">
       <div class="panel-head">
-        <span class="panel-title">My tasks</span>
+        {inShell() ? <h1 class="sr-only">My tasks</h1> : <span class="panel-title">My tasks</span>}
         {tasks && <Badge>{open.length}</Badge>}
         <span class="grow" />
         <IconButton icon="refresh" label="Refresh my tasks" onClick={() => void load()} />

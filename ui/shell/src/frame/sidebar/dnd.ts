@@ -6,7 +6,10 @@
 import { signal } from "@preact/signals";
 import { BROWSER_TAB_MIME } from "../../state/tabDrop";
 import { setTabDrag } from "../../state/tabDrag";
-import { dragging, finishTabDrag } from "../../state/store";
+import { announce, politeText } from "../../state/announce";
+import { columnSlots, columns } from "../../state/layout";
+import { viewForSlot } from "../../state/launcherArrange";
+import { appById, closeView, dragging, finishTabDrag, focusView, insertItem, layout, moveItem, openView, popOut, setMode } from "../../state/store";
 import { entries } from "../../state/sidebar";
 import { keyOf, type SbEntry } from "../../state/sidebarModel";
 import { sidebarCommand } from "./commands";
@@ -18,8 +21,8 @@ export interface MoveArgs { groupId?: string | null; order?: number }
 /** The row being dragged, and where it would land. */
 export const sbDrag = signal<SbEntry | null>(null);
 export const sbDrop = signal<{ key: string; pos: DropPos } | null>(null);
-/** Polite status text for the sidebar's live region. */
-export const sbAnnounce = signal("");
+/** Polite status text for the sidebar's live region: the shell announcer's polite text (state/announce.ts), under its old name. */
+export const sbAnnounce = politeText;
 
 const groupOf = (e: SbEntry) => e.group?.id ?? null;
 
@@ -59,11 +62,8 @@ export function stepMove(list: readonly SbEntry[], src: SbEntry, dir: -1 | 1): {
   return args ? { target, pos, args } : null;
 }
 
-const say = (text: string) => {
-  // Clear first so the same words twice are still read out.
-  sbAnnounce.value = "";
-  queueMicrotask(() => { sbAnnounce.value = text; });
-};
+// The announcer clears first, so the same words twice are still read out.
+const say = (text: string) => announce(text);
 
 async function send(src: SbEntry, args: MoveArgs, text: string) {
   // sidebarCommand toasts its own failures; the live region says what was asked for.
@@ -87,7 +87,8 @@ export function startDrag(e: SbEntry, ev: DragEvent) {
     if (e.url) ev.dataTransfer?.setData("text/uri-list", e.url);
     if (ev.dataTransfer) ev.dataTransfer.effectAllowed = "move";
   } catch { /* some engines refuse data during tests */ }
-  say(`Picked up ${e.title}. Drop it on another row or a folder.`);
+  watchRowDrag(true);
+  say(`Picked up ${e.title}. Drop it on another row, a folder or a slot of the workspace.`);
 }
 
 export function endDrag(ev?: DragEvent) {
@@ -96,6 +97,9 @@ export function endDrag(ev?: DragEvent) {
 }
 
 function clearSidebarDrag() {
+  watchRowDrag(false);
+  externalPaneDrag.value = null;
+  externalPaneHover.value = null;
   sbDrag.value = null;
   sbDrop.value = null;
   if (dragging.value?.startsWith(SIDEBAR_DRAG)) dragging.value = null;
@@ -168,4 +172,162 @@ export function keyMove(e: SbEntry, ev: KeyboardEvent): boolean {
   if (!step) { say(ev.key === "ArrowUp" ? `${e.title} is already first.` : `${e.title} is already last.`); return true; }
   void send(e, step.args, `Moved ${e.title} ${step.pos === "before" ? "above" : "below"} ${step.target.title}.`);
   return true;
+}
+
+// ---------------------------------------------------------------- out of the sidebar, onto the panes
+//
+// An app icon or a row can be dragged out of the sidebar and dropped on an arrangement slot of the workspace
+// (frame/Panes.tsx draws the slots while `externalPaneDrag` is set). App icons use a pointer drag; rows keep their
+// HTML5 drag (reordering inside the sidebar) and turn into a pane drag once the pointer leaves the sidebar.
+
+export interface ExternalPaneDrag { appId: string; viewId?: string; params?: unknown; title: string; x: number; y: number; entry?: SbEntry }
+/** What is being dragged over the workspace, and where the pointer is. */
+export const externalPaneDrag = signal<ExternalPaneDrag | null>(null);
+/** The slot key under the pointer: `stage`, `slot:<i>`, `insert:<i>`, `swap:<i>`, `dock` or `tear`. */
+export const externalPaneHover = signal<string | null>(null);
+/** The pane a drop just placed (it plays the attach animation once). */
+export const lastAttached = signal<string | null>(null);
+/** A pointer must travel this far before a press on an app icon becomes a drag. */
+export const PANE_DRAG_THRESHOLD = 7;
+const PANE_KEY = /^(?:(?:slot|insert|swap):\d{1,2}|stage|dock|tear)$/;
+const APP_DRAG = `${SIDEBAR_DRAG}app:`;
+
+const sidebarRight = () => document.querySelector(".sidebar:not(.sheet)")?.getBoundingClientRect().right ?? 0;
+const outsideWindow = (x: number, y: number) => x <= 0 || y <= 0 || x >= window.innerWidth - 1 || y >= window.innerHeight - 1;
+function slotUnder(x: number, y: number): string | null {
+  const hit = document.elementsFromPoint?.(x, y).find((n) => PANE_KEY.test((n as HTMLElement).dataset?.drop ?? "")) as HTMLElement | undefined;
+  return hit?.dataset.drop ?? (outsideWindow(x, y) ? "tear" : null);
+}
+
+/** What a slot key means, in words (the ghost's hint and the announcement). */
+export function paneDropHint(key: string | null, cols: readonly string[] = []): string {
+  if (!key) return "Drag onto the workspace";
+  const [kind, n] = key.split(":");
+  const i = Number(n);
+  if (kind === "stage") return "Open in Stage";
+  if (kind === "slot") return `Place in Slot ${i + 1}`;
+  if (kind === "insert") return i === 0 ? "Drop into Left Split" : i >= cols.length ? "Drop into Right Split" : "Drop Between";
+  if (kind === "swap") return `Replace ${cols[i] ?? `Column ${i + 1}`}`;
+  if (kind === "dock") return "Bottom Dock";
+  return "Open in New Window";
+}
+
+/** Put the dragged app or row into the slot `key`. Returns the new pane's id when one was placed in this window. */
+export function placeExternal(d: ExternalPaneDrag, key: string): string | null {
+  if (!PANE_KEY.test(key)) return null;
+  const app = appById.value.get(d.appId);
+  if (!app?.enabled) return null;
+  const [kind, n] = key.split(":");
+  const index = Number(n);
+  const base = { appId: d.appId, viewId: d.viewId, params: d.params };
+  if (kind === "tear") {
+    const viewId = d.viewId ?? app.manifest.views[0]?.id;
+    if (viewId) popOut({ appId: d.appId, viewId, params: d.params }, { keep: true });
+    return null;
+  }
+  let id: string | null;
+  if (kind === "dock") id = openView({ ...base, viewId: d.viewId ?? viewForSlot(app, "dock"), slot: "dock" });
+  else {
+    const l = layout.value;
+    const cols = columns(l);
+    const slots = columnSlots(l, l.mode);
+    const newInstance = cols.some((c) => c.appId === d.appId);
+    const room = cols.length < l.mode;
+    if (kind === "swap") {
+      const victim = slots[index];
+      if (!victim) return null;
+      if (!room) { focusView(victim.id); id = openView({ ...base, slot: "pane", placement: "replace", newInstance }); }
+      else {
+        // With an empty slot left, an open would fill that slot: close the replaced column, keep the split, place in `index`.
+        const mode = l.mode;
+        id = openView({ ...base, slot: "pane", placement: "replace", newInstance });
+        if (id && id !== victim.id) { closeView(victim.id); if (layout.value.mode !== mode) setMode(mode); moveItem(id, { slot: "pane", index }); }
+      }
+    } else if (kind === "slot") {
+      id = openView({ ...base, slot: "pane", placement: room ? "replace" : "beside", column: index, newInstance });
+      if (id && columnSlots(layout.value, layout.value.mode)[index]?.id !== id) moveItem(id, { slot: "pane", index });
+    } else {
+      id = openView({ ...base, slot: "pane", placement: room ? "replace" : "beside", newInstance });
+      if (id && kind !== "stage") insertItem(id, index);
+    }
+    // A row shows itself in the pane it was dropped into, when that pane is the app's only one.
+    if (id && d.entry && !newInstance) void sidebarCommand(d.entry, "activate");
+  }
+  if (id) {
+    const placed = id;
+    lastAttached.value = placed;
+    // Reduced motion plays no animation, so nothing would clear the mark.
+    setTimeout(() => { if (lastAttached.value === placed) lastAttached.value = null; }, 700);
+    say(`${d.title}: ${paneDropHint(key, columnSlots(layout.value, layout.value.mode).map((c, k) => c ? appById.value.get(c.appId)?.manifest.name ?? c.appId : `Column ${k + 1}`)).toLowerCase()}.`);
+  }
+  return id;
+}
+
+function clearPaneDrag() {
+  externalPaneDrag.value = null;
+  externalPaneHover.value = null;
+  if (dragging.value?.startsWith(APP_DRAG)) dragging.value = null;
+}
+
+/**
+ * A press on an app icon: once the pointer has moved `PANE_DRAG_THRESHOLD` px and left the sidebar it is a pane drag;
+ * releasing on a slot places the app there. A plain click is left alone (the button's own `onClick` opens the app).
+ */
+export function beginPaneDrag(e: PointerEvent, src: { appId: string; viewId?: string; params?: unknown; title: string }) {
+  if (e.button !== 0) return;
+  const sx = e.clientX, sy = e.clientY;
+  let moved = false;
+  const move = (ev: PointerEvent) => {
+    if (!moved && Math.hypot(ev.clientX - sx, ev.clientY - sy) < PANE_DRAG_THRESHOLD) return;
+    moved = true;
+    // Still inside the sidebar: nothing to show yet.
+    if (ev.clientX <= sidebarRight() - 12) { if (externalPaneDrag.value) clearPaneDrag(); return; }
+    if (!externalPaneDrag.value) { dragging.value = `${APP_DRAG}${src.appId}`; say(`Picked up ${src.title}. Drop it on a slot of the workspace.`); }
+    externalPaneDrag.value = { ...src, x: ev.clientX, y: ev.clientY };
+    externalPaneHover.value = slotUnder(ev.clientX, ev.clientY);
+  };
+  const finish = (drop: boolean) => {
+    window.removeEventListener("pointermove", move, true);
+    window.removeEventListener("pointerup", up, true);
+    window.removeEventListener("pointercancel", cancel, true);
+    window.removeEventListener("keydown", key, true);
+    const d = externalPaneDrag.value, k = externalPaneHover.value;
+    clearPaneDrag();
+    if (!moved) return;
+    // The click that follows a drag must not also open the app.
+    const eat = (ev: Event) => { ev.stopPropagation(); ev.preventDefault(); };
+    window.addEventListener("click", eat, { capture: true, once: true });
+    setTimeout(() => window.removeEventListener("click", eat, true), 0);
+    if (drop && d && k) placeExternal(d, k);
+  };
+  const up = () => finish(true);
+  const cancel = () => finish(false);
+  const key = (ev: KeyboardEvent) => { if (ev.key === "Escape") { ev.stopPropagation(); finish(false); } };
+  window.addEventListener("pointermove", move, true);
+  window.addEventListener("pointerup", up, true);
+  window.addEventListener("pointercancel", cancel, true);
+  window.addEventListener("keydown", key, true);
+}
+
+// A row's HTML5 drag, once it is over the workspace.
+function rowOver(ev: DragEvent) {
+  const src = sbDrag.value;
+  if (!src) return;
+  if (ev.clientX <= sidebarRight() - 8) { if (externalPaneDrag.value) { externalPaneDrag.value = null; externalPaneHover.value = null; } return; }
+  ev.preventDefault();
+  if (ev.dataTransfer) ev.dataTransfer.dropEffect = "move";
+  externalPaneDrag.value = { appId: src.appId, title: src.title, x: ev.clientX, y: ev.clientY, entry: src };
+  externalPaneHover.value = slotUnder(ev.clientX, ev.clientY);
+}
+function rowDrop(ev: DragEvent) {
+  const d = externalPaneDrag.value, k = externalPaneHover.value;
+  if (!d) return;
+  ev.preventDefault();
+  endDrag();
+  if (k) placeExternal(d, k);
+}
+function watchRowDrag(on: boolean) {
+  const f = on ? "addEventListener" : "removeEventListener";
+  document[f]("dragover", rowOver as EventListener);
+  document[f]("drop", rowDrop as EventListener);
 }

@@ -146,7 +146,7 @@ try {
 
   const require = createRequire(join(root, "package.json"));
   const { chromium } = require("playwright-core");
-  const browser = await chromium.launch({ executablePath: process.env.CHROME ?? "/usr/bin/google-chrome", args: ["--no-sandbox"] });
+  const browser = await chromium.launch({ executablePath: process.env.CHROME ?? "/usr/bin/google-chrome", args: ["--no-sandbox", "--force-device-scale-factor=2"] });
   try {
     const page = await browser.newPage({ viewport: { width: 1204, height: 844 }, deviceScaleFactor: 2 });
     page.on("console", (m) => m.type() === "error" && log("console:", m.text()));

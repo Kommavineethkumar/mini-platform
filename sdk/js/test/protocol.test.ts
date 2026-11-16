@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { isEnvelope, parseInit } from "../src/protocol";
-import { INIT } from "./harness";
+import { INIT, personalScope, teamScope } from "./harness";
 
 describe("message validation", () => {
   it("accepts only {mini:1,type:string} envelopes", () => {
@@ -50,5 +50,45 @@ describe("message validation", () => {
     expect(desk.ok && desk.init.desktop).toBe(true);
     expect(web.ok && web.init.desktop).toBe(false);
     expect(bad.ok).toBe(false);
+  });
+
+  // Design § 8, spec 25.
+  it("accepts a missing collab", () => {
+    const r = parseInit(good as any);
+    expect(r.ok).toBe(true);
+    expect(r.ok && "collab" in r.init).toBe(false);
+  });
+  it("accepts a valid collab scope and returns a clean copy", () => {
+    for (const scope of [teamScope("member"), teamScope("guest", { project: false }), teamScope("viewer", { self: false }), personalScope()]) {
+      const r = parseInit({ ...good, collab: { ...scope, extra: "dropped" } } as any);
+      expect(r.ok && r.init.collab).toEqual(scope);
+    }
+    // Capabilities narrower than the role's table are fine (an org policy); wider are not.
+    const narrowed = { ...teamScope("member"), capabilities: { canRead: true, canWrite: true, canArrange: false, isPersonal: false } };
+    expect(parseInit({ ...good, collab: narrowed } as any).ok).toBe(true);
+  });
+  const t = teamScope("member");
+  it.each([
+    ["not an object", "nope", "collab must be an object"],
+    ["an array", [], "collab must be an object"],
+    ["kind", { ...t, kind: "team" }, "collab.kind"],
+    ["workspaceId", { ...t, workspaceId: "" }, "collab.workspaceId"],
+    ["projectId in a project scope", { ...t, projectId: undefined }, "collab.projectId"],
+    ["account in a team scope", { ...t, account: undefined }, "collab.account"],
+    ["key", { ...t, key: 7 }, "collab.key"],
+    ["key prefix", { ...t, key: "p:ws_1" }, 'must start with "j:"'],
+    ["label", { ...t, label: "Design" }, "collab.label"],
+    ["label.project", { ...t, label: { workspace: "Design", project: 3 } }, "collab.label.project"],
+    ["role", { ...t, role: "superuser" }, 'collab.role "superuser" is not a known role'],
+    ["capabilities", { ...t, capabilities: { canRead: true, canWrite: "yes", canArrange: true, isPersonal: false } }, "collab.capabilities"],
+    ["capabilities missing", { ...t, capabilities: undefined }, "collab.capabilities"],
+    ["isPersonal", { ...t, capabilities: { ...t.capabilities, isPersonal: true } }, "isPersonal"],
+    ["widened capabilities", { ...teamScope("guest"), capabilities: { canRead: true, canWrite: true, canArrange: false, isPersonal: false } }, 'more than the role "guest" allows'],
+    ["personal role", { ...personalScope(), role: "member" }, 'must be "owner" in a personal scope'],
+    ["self", { ...t, self: { id: "", name: "Me" } }, "collab.self"],
+  ])("rejects a malformed collab: %s", (_n, collab, want) => {
+    const r = parseInit({ ...good, collab } as any);
+    expect(r.ok).toBe(false);
+    if (!r.ok) { expect(r.problem).toContain(want); expect(r.problem.startsWith("init.collab")).toBe(true); }
   });
 });

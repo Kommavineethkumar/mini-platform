@@ -1,13 +1,15 @@
 import { useEffect, useState } from "preact/hooks";
 import { Icon, IconButton, MenuItem, MenuSep, Popover, formatShortcut } from "@mini/kit";
-import { setMode, sidebarMode, sidebarSheet, sidebarCollapsed, sidebarHidden, layout, focused, soloPane, activeLabel, toggleAgentPanel, agentApp, connection, maxPanes, paletteOpen, islandEntries, islandOpen } from "../state/store";
+import { setMode, sidebarMode, sidebarSheet, sidebarCollapsed, sidebarHidden, layout, focused, activeLabel, toggleAgentPanel, agentApp, connection, maxPanes, paletteOpen, soloPane, islandEntries, islandOpen, peerWindows, winW } from "../state/store";
+import { hasActivities } from "../state/islandActivities";
+import { micActive } from "./micRuntime";
+import { PaneHeader, startSoloMove } from "./Panes";
+import { PaneBandActions } from "./ViewActions";
+import { LayoutPickerButton } from "./LayoutPicker";
 import { columns } from "../state/layout";
-import { PaneBandActions, PaneHeader, startSoloMove } from "./Panes";
 import { IslandCard, IslandView } from "./Island";
 import { IslandHost } from "./voice/IslandHost";
 import { takeover } from "./voice/hostState";
-import { hasActivities } from "../state/islandActivities";
-import { micActive } from "./micRuntime";
 import { appName } from "../state/sidebar";
 import { statusView, wireStatus, type ShownStatus } from "../state/status";
 import { appCommand } from "./appCommand";
@@ -20,6 +22,10 @@ import { DND_DURATIONS } from "../state/proactiveModel";
 import "./intents.css";
 import { windowDrag } from "./windowDrag";
 import { layoutMode, modeInfo, setLayoutMode } from "../state/layoutMode";
+import { CollabStatusPill } from "@mini/kit";
+import { focusedCollab, inTeamContext, setAppCollabMode } from "../state/collabScope";
+import { shellSkin, shellStageMode } from "../state/stageMode";
+import { openRuntimeSwitcher } from "./RuntimeSwitcher";
 
 // ---------------------------------------------------------------- status items (CONTRACT § 5)
 
@@ -120,10 +126,9 @@ export function toggleSidebar() {
 }
 
 export function TopBand() {
-  // Zero redundancy: nothing is named twice. A single view is named here, on the left, with its controls on the right,
-  // and its pane has no header (store `soloPane`);
-  // several views keep their own headers, so the band then says only what is not on screen already: the workspace
-  // while the full sidebar (which shows it) is away, and the product's name while nothing is open.
+  // Zero redundancy: a view is named once. Alone on the stage (store `soloPane`) the band names it and carries its
+  // controls; among others each pane names itself, so the band only says what nothing else on screen does: the
+  // workspace when the sidebar is not showing it, or the product while nothing is open.
   const solo = soloPane.value;
   const workspace = sidebarMode.value === "full" ? "" : activeLabel.value.workspace;
   const title = focused.value ? workspace : "Mini";
@@ -132,25 +137,28 @@ export function TopBand() {
   const agentOpen = agentApp.value ? columns(layout.value).some((c) => c.appId === agentApp.value!.id) : false;
   void paletteOpen.value;
   // While Voice Island owns the band it covers it: nothing underneath may take focus (it is also hidden from screen readers).
-  const covered = takeover.value !== "rest";
-  // With nothing to report (no app state, no activity, no microphone, its card closed) the island steps back and the
-  // band's centre is empty; it returns under the pointer or on keyboard focus (styles.css `.tb-center.idle`).
-  const islandIdle = !covered && !islandOpen.value && !micActive.value && !hasActivities.value && islandEntries.value.every((e) => e.kind === "rest");
+  // The strip and a view/sidebar skin hide the band (styles.css): it must not take focus or be read there either.
+  const skin = shellSkin.value;
+  const covered = takeover.value !== "rest" || shellStageMode.value === "launcher-strip" || skin === "view" || skin === "sidebar";
+  const collab = focusedCollab.value;
+  const others = peerWindows.value.length;
   // A single-surface layout mode (X8) keeps the band to the essentials and offers the way back.
   const lm = layoutMode.value;
   const focusMode = lm !== "shell";
+  // Nothing for the island to say: it steps back until hovered or focused (styles.css `.tb-center.idle`).
+  const islandIdle = !covered && !islandOpen.value && !micActive.value && !hasActivities.value && islandEntries.value.every((e) => e.kind === "rest");
   return (
     <>
     <header class="topband" onMouseDown={windowDrag} aria-label="Window" aria-hidden={covered ? "true" : undefined} {...({ inert: covered } as object)}>
       <IconButton icon="sidebar" label={sidebarMode.value === "full" ? "Hide sidebar" : "Show sidebar"} onClick={toggleSidebar} />
       {solo ? (
         <div class="tb-title solo" aria-live="off"><PaneHeader item={solo} band onPointerDown={(e) => startSoloMove(e, solo)} /></div>
-      ) : title && (
+      ) : title ? (
         <div class="tb-title" aria-live="off">
           <div class="a">{title}</div>
           {sub && <div class="b">{sub}</div>}
         </div>
-      )}
+      ) : null}
       <div class={`tb-center nodrag${islandIdle ? " idle" : ""}`}><IslandView /></div>
       <span class="window-drag-space" style={{ flex: 1 }} />
       {solo && <PaneBandActions item={solo} />}
@@ -163,6 +171,12 @@ export function TopBand() {
       )}
       {!focusMode && <TopbarWidgets />}
       <RelayIndicator />
+      {collab && (
+        <span class="tb-collab nodrag">
+          <CollabStatusPill scope={collab.scope} peers={collab.report.peers} status={collab.report.status} compact={winW.value < 1100} personalCopy={collab.personalCopy}
+            onPersonalCopy={inTeamContext.value ? (on) => { setAppCollabMode(collab.appId, on ? "personal" : "team"); } : undefined} />
+        </span>
+      )}
       <StatusItems />
       <PresentingSwitch />
       <DndSwitch />
@@ -170,13 +184,20 @@ export function TopBand() {
         {([1, 2, 3] as const).map((m) => (
           <button key={m} type="button" class="ib" aria-label={`${m} pane${m > 1 ? "s" : ""}`} aria-pressed={layout.value.mode === m} title={`${m} pane${m > 1 ? "s" : ""} (${formatShortcut(`Mod+${m}`)})`}
             disabled={m > maxPanes.value} onClick={() => setMode(m)}
-            style={{ background: mode === m ? "var(--raised)" : undefined, boxShadow: mode === m ? "var(--pill-shadow)" : undefined, color: mode === m ? "var(--ink)" : "var(--muted)", opacity: m > maxPanes.value ? 0.35 : undefined, borderRadius: 7 }}>
+            style={{ background: mode === m ? "var(--raised)" : undefined, boxShadow: mode === m ? "var(--pill-shadow)" : undefined, color: mode === m ? "var(--ink)" : "var(--ink2)", opacity: m > maxPanes.value ? 0.35 : undefined, borderRadius: 7 }}>
             <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <rect x="2" y="3" width="12" height="10" rx="1.6" />{m >= 2 && <path d="M8 3v10" />}{m === 3 && <path d="M5 3v10M11 3v10" />}
             </svg>
           </button>
         ))}
+        <LayoutPickerButton />
       </div>}
+      {!focusMode && (
+        <span class="tb-win nodrag">
+          <IconButton icon="columns" label={others ? `Windows and runtimes, ${others} other open` : "Windows and runtimes"} onClick={(e) => openRuntimeSwitcher(e.currentTarget as HTMLElement)} />
+          {others > 0 && <span class="tb-act-n num" aria-hidden="true">{others > 9 ? "9+" : others}</span>}
+        </span>
+      )}
       <IconButton icon="agent" label={agentOpen ? "Close agent panel" : "Open agent panel"} color="var(--agent)" active={agentOpen} onClick={toggleAgentPanel} />
       <IslandCard />
     </header>

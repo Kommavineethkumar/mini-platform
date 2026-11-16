@@ -374,6 +374,36 @@ async fn wait_loaded(rx: &mut mpsc::UnboundedReceiver<Value>, id: &str, url_part
     .await;
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn history_reports_navigation_and_noop() {
+    if !have_chrome() { return; }
+    let t = start().await;
+    t.install(pack_manifest(PACK_A, &"0".repeat(64), 1)).await;
+    t.install(app_manifest(BROWSER)).await;
+    let tok = t.app_token(BROWSER).await;
+    assert_eq!(t.set_engine(PACK_A).await.status, 200);
+    let mut ev = t.events(&tok).await;
+    let r = t.wv(&tok, "create", json!({ "url": t.page("/"), "bounds": {"x":0,"y":0,"w":400,"h":300}, "viewInstance": "v1" })).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let id = r.body["id"].as_str().unwrap().to_string();
+    wait_loaded(&mut ev, &id, "/").await;
+    let r = t.wv(&tok, "forward", json!({ "id": id })).await;
+    assert_eq!(r.body["navigated"], false, "{}", r.body);
+    let r = t.wv(&tok, "navigate", json!({ "id": id, "url": t.page("/second") })).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    wait_loaded(&mut ev, &id, "/second").await;
+    let r = t.wv(&tok, "back", json!({ "id": id })).await;
+    assert_eq!(r.body["navigated"], true, "{}", r.body);
+    wait_loaded(&mut ev, &id, "/").await;
+    let r = t.wv(&tok, "forward", json!({ "id": id })).await;
+    assert_eq!(r.body["navigated"], true, "{}", r.body);
+    wait_loaded(&mut ev, &id, "/second").await;
+    let r = t.wv(&tok, "forward", json!({ "id": id })).await;
+    assert_eq!(r.body["navigated"], false, "{}", r.body);
+    assert_eq!(t.wv(&tok, "close", json!({ "id": id })).await.status, 200);
+    t.host.shutdown.shutdown();
+}
+
 #[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn pages_stream_frames_take_input_and_stay_owned() {

@@ -267,6 +267,24 @@ CREATE TABLE IF NOT EXISTS access_review_items(
   decision TEXT NOT NULL DEFAULT 'pending', reviewer_id TEXT NULL, note TEXT NULL, decided_at INTEGER NULL,
   PRIMARY KEY(review_id, user_id));
 "#,
+    // 12: collab rooms (docs/design/collaborative-sdk-and-accessibility.md § 4.2). One `head` counter per room; an entry row is
+    // the latest value (or tombstone) of one key, so the higher `seq` always wins and `?since=` is an index range.
+    r#"
+CREATE TABLE IF NOT EXISTS collab_rooms(
+  org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+  scope_kind TEXT NOT NULL CHECK(scope_kind IN ('workspace','project')), scope_id TEXT NOT NULL,
+  app_id TEXT NOT NULL, room TEXT NOT NULL, head INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL,
+  PRIMARY KEY(org_id, scope_kind, scope_id, app_id, room));
+CREATE INDEX IF NOT EXISTS collab_rooms_scope ON collab_rooms(scope_kind, scope_id);
+CREATE TABLE IF NOT EXISTS collab_entries(
+  org_id TEXT NOT NULL, scope_kind TEXT NOT NULL, scope_id TEXT NOT NULL, app_id TEXT NOT NULL, room TEXT NOT NULL,
+  ns TEXT NOT NULL CHECK(ns IN ('e','a')), key TEXT NOT NULL, value_json TEXT NOT NULL, seq INTEGER NOT NULL,
+  by_user TEXT NOT NULL, at INTEGER NOT NULL, tomb INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY(org_id, scope_kind, scope_id, app_id, room, ns, key),
+  FOREIGN KEY(org_id, scope_kind, scope_id, app_id, room)
+    REFERENCES collab_rooms(org_id, scope_kind, scope_id, app_id, room) ON DELETE CASCADE);
+CREATE INDEX IF NOT EXISTS collab_entries_seq ON collab_entries(org_id, scope_kind, scope_id, app_id, room, seq);
+"#,
 ];
 
 fn ensure_columns(c: &Connection, specs: &[(&str, &str, &str)]) -> MiniResult<()> {
@@ -935,6 +953,21 @@ fn btpl_row(r: &Row) -> rusqlite::Result<BoardTemplateRow> {
         config: json_col(r, 4)?,
         created_by: r.get(5)?,
         created_at: r.get(6)?,
+    })
+}
+
+const COLLAB_ROOM_WHERE: &str = "org_id = ?1 AND scope_kind = ?2 AND scope_id = ?3 AND app_id = ?4 AND room = ?5";
+const COLLAB_ENTRY_COLS: &str = "ns, key, value_json, seq, by_user, at, tomb";
+
+fn collab_entry_row(r: &Row) -> rusqlite::Result<CollabEntryRow> {
+    Ok(CollabEntryRow {
+        ns: r.get(0)?,
+        key: r.get(1)?,
+        value: json_col(r, 2)?,
+        seq: r.get(3)?,
+        by_user: r.get(4)?,
+        at: r.get(5)?,
+        tomb: r.get::<_, i64>(6)? != 0,
     })
 }
 
@@ -2401,6 +2434,78 @@ impl Tx for SqliteTx<'_> {
                email = excluded.email",
             params![row.org_id, row.provider_issuer, row.subject, row.user_id, row.email, row.created_at],
         )?;
+        Ok(())
+    }
+
+    fn collab_room_head(&mut self, k: &CollabRoomKey) -> MiniResult<Option<i64>> {
+        self.one(
+            &format!("SELECT head FROM collab_rooms WHERE {COLLAB_ROOM_WHERE}"),
+            params![k.org_id, k.scope_kind, k.scope_id, k.app_id, k.room],
+            |r| r.get(0),
+        )
+    }
+    fn collab_room_create(&mut self, k: &CollabRoomKey, created_at: i64) -> MiniResult<()> {
+        self.exec(
+            "INSERT OR IGNORE INTO collab_rooms(org_id, scope_kind, scope_id, app_id, room, head, created_at) VALUES (?1,?2,?3,?4,?5,0,?6)",
+            params![k.org_id, k.scope_kind, k.scope_id, k.app_id, k.room, created_at],
+        )?;
+        Ok(())
+    }
+    fn collab_room_set_head(&mut self, k: &CollabRoomKey, head: i64) -> MiniResult<()> {
+        self.exec(
+            &format!("UPDATE collab_rooms SET head = ?6 WHERE {COLLAB_ROOM_WHERE}"),
+            params![k.org_id, k.scope_kind, k.scope_id, k.app_id, k.room, head],
+        )?;
+        Ok(())
+    }
+    fn collab_entry(&mut self, k: &CollabRoomKey, ns: &str, key: &str) -> MiniResult<Option<CollabEntryRow>> {
+        self.one(
+            &format!("SELECT {COLLAB_ENTRY_COLS} FROM collab_entries WHERE {COLLAB_ROOM_WHERE} AND ns = ?6 AND key = ?7"),
+            params![k.org_id, k.scope_kind, k.scope_id, k.app_id, k.room, ns, key],
+            collab_entry_row,
+        )
+    }
+    fn collab_entries_since(&mut self, k: &CollabRoomKey, since: i64) -> MiniResult<Vec<CollabEntryRow>> {
+        self.many(
+            &format!("SELECT {COLLAB_ENTRY_COLS} FROM collab_entries WHERE {COLLAB_ROOM_WHERE} AND seq > ?6 ORDER BY seq"),
+            params![k.org_id, k.scope_kind, k.scope_id, k.app_id, k.room, since],
+            collab_entry_row,
+        )
+    }
+    fn collab_put_entry(&mut self, k: &CollabRoomKey, e: &CollabEntryRow) -> MiniResult<()> {
+        self.exec(
+            "INSERT INTO collab_entries(org_id, scope_kind, scope_id, app_id, room, ns, key, value_json, seq, by_user, at, tomb) \
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12) \
+             ON CONFLICT(org_id, scope_kind, scope_id, app_id, room, ns, key) DO UPDATE SET \
+             value_json = excluded.value_json, seq = excluded.seq, by_user = excluded.by_user, at = excluded.at, tomb = excluded.tomb",
+            params![k.org_id, k.scope_kind, k.scope_id, k.app_id, k.room, e.ns, e.key, js(&e.value), e.seq, e.by_user, e.at, e.tomb as i64],
+        )?;
+        Ok(())
+    }
+    fn collab_room_usage(&mut self, k: &CollabRoomKey) -> MiniResult<(i64, i64)> {
+        Ok(self
+            .one(
+                &format!("SELECT COUNT(*), COALESCE(SUM(LENGTH(CAST(value_json AS BLOB))), 0) FROM collab_entries WHERE {COLLAB_ROOM_WHERE} AND tomb = 0"),
+                params![k.org_id, k.scope_kind, k.scope_id, k.app_id, k.room],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?
+            .unwrap_or((0, 0)))
+    }
+    fn collab_purge_tombstones(&mut self, k: &CollabRoomKey, before: i64) -> MiniResult<u64> {
+        self.exec(
+            &format!("DELETE FROM collab_entries WHERE {COLLAB_ROOM_WHERE} AND tomb = 1 AND at < ?6"),
+            params![k.org_id, k.scope_kind, k.scope_id, k.app_id, k.room, before],
+        )
+    }
+    fn collab_delete_room(&mut self, k: &CollabRoomKey) -> MiniResult<bool> {
+        // entries go with the room (ON DELETE CASCADE)
+        Ok(self.exec(
+            &format!("DELETE FROM collab_rooms WHERE {COLLAB_ROOM_WHERE}"),
+            params![k.org_id, k.scope_kind, k.scope_id, k.app_id, k.room],
+        )? > 0)
+    }
+    fn collab_delete_scope(&mut self, scope_kind: &str, scope_id: &str) -> MiniResult<()> {
+        self.exec("DELETE FROM collab_rooms WHERE scope_kind = ?1 AND scope_id = ?2", params![scope_kind, scope_id])?;
         Ok(())
     }
 

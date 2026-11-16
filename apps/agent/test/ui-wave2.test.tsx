@@ -16,7 +16,7 @@ import { TRIAGE_HINT } from "../src/ui/BotStudio";
 import { Chat } from "../src/ui/Chat";
 import { displayModelName } from "../src/ui/Composer";
 import { Controller, recipeIdFor } from "../src/ui/controller";
-import { ORB_SIZE, paintOrb } from "../src/ui/DitherBackdrop";
+import { ORB_SIZE, THREAD_ALPHA_LANE, THREAD_ALPHA_OPEN, paintDither, paintOrb, threadAlpha } from "../src/ui/DitherBackdrop";
 import { COMPACT_IMAGE_BYTES, IMAGE_ERRORS, MAX_IMAGES, base64Bytes, imageFromOutput, parseDataUrl, readImage, toBase64 } from "../src/ui/images";
 import { Panel } from "../src/ui/Panel";
 import { RunBody } from "../src/ui/parts";
@@ -2837,5 +2837,117 @@ describe("the unsent list's bounded refresh (no announcement reaches the view)",
     await Promise.all([store.load(), store.load(), store.load(), store.load()]);
     expect(get.mock.calls.length).toBeLessThanOrEqual(2);
     await store.close();
+  });
+});
+
+describe("the Night Shift backdrop behind a new chat and an open thread", () => {
+  /** Paint a variant and read it back: alpha at a point, the palette colours in use, and the mean painted brightness. */
+  function painted(variant: "hero" | "thread", cols = 360, rows = 300) {
+    const px = new Uint8ClampedArray(cols * rows * 4);
+    paintDither(px, cols, rows, variant);
+    const alpha = (nx: number, ny: number) => px[(Math.floor(ny * rows) * cols + Math.floor(nx * cols)) * 4 + 3];
+    const counts = new Map<string, number>();
+    let lum = 0;
+    for (let o = 0; o < px.length; o += 4) {
+      const k = `${px[o]},${px[o + 1]},${px[o + 2]}`;
+      counts.set(k, (counts.get(k) ?? 0) + 1);
+      lum += (0.2126 * px[o] + 0.7152 * px[o + 1] + 0.0722 * px[o + 2]) / 255;
+    }
+    // Tones that cover a real share of the picture, not a stray pixel or two.
+    const tones = [...counts.values()].filter((n) => n > cols * rows * 0.005).length;
+    return { px, alpha, tones, meanLum: lum / (cols * rows) };
+  }
+
+  it("hero: the full, opaque scene in many dithered moss and olive tones", () => {
+    const hero = painted("hero");
+    for (let o = 3; o < hero.px.length; o += 4) expect(hero.px[o]).toBe(255);
+    expect(hero.tones).toBeGreaterThanOrEqual(12);
+  });
+
+  it("thread: as rich in tone as the hero, not crushed into the darkest moss", () => {
+    const hero = painted("hero"), thread = painted("thread");
+    expect(thread.tones).toBeGreaterThanOrEqual(12);
+    expect(thread.tones).toBeGreaterThanOrEqual(hero.tones - 3);
+    // The old thread scaled brightness by 0.62; the streaks now keep (about) the hero's light.
+    expect(thread.meanLum).toBeGreaterThan(hero.meanLum * 0.85);
+  });
+
+  it("thread: clear at the canopy, the sunbeam's entry, the undergrowth and the margins, quiet behind the reading lane", () => {
+    const { alpha } = painted("thread");
+    const open = [alpha(0.5, 0.08), alpha(0.5, 0.2), alpha(0.75, 0.04), alpha(0.04, 0.96), alpha(0.08, 0.5), alpha(0.92, 0.5), alpha(0.15, 0.7), alpha(0.85, 0.7)];
+    for (const a of open) expect(a).toBeGreaterThan(160);
+    const lane = alpha(0.5, 0.55);
+    // A crisp ambient presence, never a hole: between 0.22 and 0.30 opacity.
+    expect(lane).toBeGreaterThanOrEqual(Math.round(255 * 0.22));
+    expect(lane).toBeLessThanOrEqual(Math.round(255 * 0.3));
+    expect(Math.min(...open)).toBeGreaterThan(lane * 2);
+  });
+
+  it("thread: the mask has no hard edge and stays within its two opacities", () => {
+    let last = threadAlpha(0, 0.6);
+    for (let i = 1; i <= 200; i++) {
+      const a = threadAlpha(i / 200, 0.6);
+      expect(Math.abs(a - last)).toBeLessThan(0.05);
+      last = a;
+    }
+    for (let y = 0; y <= 10; y++) for (let x = 0; x <= 10; x++) {
+      const a = threadAlpha(x / 10, y / 10);
+      expect(a).toBeGreaterThanOrEqual(THREAD_ALPHA_LANE - 1e-9);
+      expect(a).toBeLessThanOrEqual(THREAD_ALPHA_OPEN + 1e-9);
+    }
+  });
+
+  it("marks an open thread for its reading cushions; a new chat stays the hero", async () => {
+    const { c } = await setup();
+    await show(c);
+    expect(root.querySelector(".ag-main.ag-hero")).not.toBeNull();
+    expect(root.querySelector(".ag-main.ag-art-thread")).toBeNull();
+    expect(root.querySelector(".ag-dither.hero")).not.toBeNull();
+    await seed(c, chat([user("m1", "first"), runItem("i1", "r1")], [{ role: "user", content: "first" }, assistant("A")], { lastRunId: "r1", lastStatus: "done" }), [run("r1", { prompt: "first" })]);
+    expect(root.querySelector(".ag-main.ag-art-thread")).not.toBeNull();
+    expect(root.querySelector(".ag-dither.thread")).not.toBeNull();
+    // Tasks has no backdrop, so no cushions either.
+    await act(() => byLabel<HTMLButtonElement>("Tasks")!.click());
+    expect(root.querySelector(".ag-dither")).toBeNull();
+    expect(root.querySelector(".ag-main.ag-art-thread")).toBeNull();
+  });
+});
+
+describe("other views hosted in Mini's shell repeat none of its chrome", () => {
+  const hosted = () => Object.defineProperty(window, "parent", { value: { postMessage: vi.fn() }, configurable: true });
+
+  it("side panel: standalone names the app; hosted leaves that to the shell and titles the pane", async () => {
+    const { c } = await setup();
+    await act(() => render(<Panel c={c} />, root));
+    expect(root.querySelector(".ag-head .crumb")!.textContent).toBe("Agent");
+    await act(() => render(null, root));
+    hosted();
+    const titles = vi.spyOn(c.mini.ui, "setTitle");
+    await act(() => render(<Panel c={c} />, root));
+    expect(root.querySelector(".ag-head .crumb")).toBeNull();
+    expect(root.querySelector(".ag-head .crumb-sep")).toBeNull();
+    expect(root.querySelector(".ag-switch-btn")).not.toBeNull();
+    expect(titles).toHaveBeenLastCalledWith("Agent", "Agent");
+  });
+
+  it("Tasks: hosted, the heading stays for screen readers but is not drawn a second time", async () => {
+    const { c } = await setup();
+    await act(() => render(<Tasks c={c} onOpenChat={() => {}} />, root));
+    expect(root.querySelector("h1")!.className).toBe("t-head");
+    await act(() => render(null, root));
+    hosted();
+    await act(() => render(<Tasks c={c} onOpenChat={() => {}} />, root));
+    const h = root.querySelector("h1")!;
+    expect(h.textContent).toBe("Tasks");
+    expect(h.className).toBe("visually-hidden");
+  });
+
+  it("run inspector: titles the pane with the run, without the app's name", async () => {
+    const { c } = await setup();
+    const titles = vi.spyOn(c.mini.ui, "setTitle");
+    await c.store.saveRun(run("run_1"));
+    await act(() => render(<RunView c={c} runId="run_1" />, root));
+    await settle(10);
+    expect(titles).toHaveBeenLastCalledWith("Run", "Tidy my notes");
   });
 });

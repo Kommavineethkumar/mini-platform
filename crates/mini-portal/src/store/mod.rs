@@ -333,6 +333,26 @@ pub trait Tx {
     /// Access rows whose join mode is `domain_auto_join` (every org that auto-admits by email domain).
     fn auto_join_access(&mut self) -> MiniResult<Vec<OrgAccessRow>>;
 
+    // collab rooms (docs/design/collaborative-sdk-and-accessibility.md § 4.2)
+    /// The room's head (highest `seq` handed out), `None` when the room does not exist.
+    fn collab_room_head(&mut self, room: &CollabRoomKey) -> MiniResult<Option<i64>>;
+    /// Creates the room with head 0 unless it exists.
+    fn collab_room_create(&mut self, room: &CollabRoomKey, created_at: i64) -> MiniResult<()>;
+    fn collab_room_set_head(&mut self, room: &CollabRoomKey, head: i64) -> MiniResult<()>;
+    fn collab_entry(&mut self, room: &CollabRoomKey, ns: &str, key: &str) -> MiniResult<Option<CollabEntryRow>>;
+    /// Entries and arrangement values (tombstones included) with `seq > since`, in `seq` order.
+    fn collab_entries_since(&mut self, room: &CollabRoomKey, since: i64) -> MiniResult<Vec<CollabEntryRow>>;
+    /// Inserts or replaces the row of `(room, ns, key)`.
+    fn collab_put_entry(&mut self, room: &CollabRoomKey, e: &CollabEntryRow) -> MiniResult<()>;
+    /// `(live rows, bytes of their JSON)`; tombstones do not count.
+    fn collab_room_usage(&mut self, room: &CollabRoomKey) -> MiniResult<(i64, i64)>;
+    /// Drops tombstones written before `before`; returns how many.
+    fn collab_purge_tombstones(&mut self, room: &CollabRoomKey, before: i64) -> MiniResult<u64>;
+    /// Drops the room and its entries; false when there was none.
+    fn collab_delete_room(&mut self, room: &CollabRoomKey) -> MiniResult<bool>;
+    /// Drops every room of a deleted workspace or project (all apps).
+    fn collab_delete_scope(&mut self, scope_kind: &str, scope_id: &str) -> MiniResult<()>;
+
     /// Audit rows written through this transaction so far, drained. The [`Store`] turns them into
     /// real-time events once the transaction has committed.
     fn take_audit_log(&mut self) -> Vec<AuditRow>;

@@ -5,5 +5,8 @@ fn main() {
         let path = std::env::var(key).unwrap_or_else(|_| format!("{}/{relative}", std::env::var("CARGO_MANIFEST_DIR").unwrap()));
         println!("cargo:rustc-env={key}={path}");
         println!("cargo:rerun-if-changed={path}");
+        if key == "MINI_LOCAL_PACKAGES" {
+            println!("cargo:rerun-if-changed={path}/catalog.json");
+        }
     }
 }

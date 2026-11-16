@@ -100,7 +100,14 @@ export function pointerKind(): "coarse" | "fine" {
   try { return typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches ? "coarse" : "fine"; } catch { return "fine"; }
 }
 
-/** Mark the document with its platform and pointer (`html[data-platform]`, `html[data-pointer]`). Safe to call again. */
+/** Whether this view runs inside a frame of Mini's shell (`window.parent !== window`). When true, the shell already
+ *  renders the app's name, view breadcrumb and window controls, so apps omit redundant duplicate headers. */
+export function inShell(win: Window | undefined = typeof window === "undefined" ? undefined : window): boolean {
+  try { return !!win && win.parent !== win; } catch { return false; }
+}
+
+/** Mark the document with its platform, pointer and shell host state (`html[data-platform]`, `html[data-pointer]`,
+ *  `html[data-in-shell]`). Safe to call again. */
 export function applyPlatform(doc: Document | undefined = typeof document === "undefined" ? undefined : document): void {
   let el: HTMLElement | undefined;
   try { el = doc?.documentElement; } catch { el = undefined; }
@@ -108,6 +115,8 @@ export function applyPlatform(doc: Document | undefined = typeof document === "u
   try {
     el.setAttribute("data-platform", platformKind());
     el.setAttribute("data-pointer", pointerKind());
+    if (inShell()) el.setAttribute("data-in-shell", "true");
+    else el.removeAttribute?.("data-in-shell");
   } catch { /* a stubbed DOM */ }
 }
 

@@ -17,9 +17,10 @@ use crate::autoshared::Shared;
 use crate::cap::{NativeCmd, OwnerTicket};
 use crate::edge::{Debounce, Edge};
 use crate::events::{Emitter, EventSink};
-use crate::ipc::WindowRequest;
+use crate::ipc::{GrowEdge, StageOp, WindowRequest};
+use crate::magnet;
 use crate::registry::{WindowInfo, MAIN_WINDOW};
-use crate::window_state::{place_pop, pop_key, MonitorRect, PopStates, WindowState, MAX_POP_WINDOWS, POP_MIN_HEIGHT, POP_MIN_WIDTH};
+use crate::window_state::{full_stage_width, grown_width, place_pop, pop_key, strip_width, MonitorRect, PopStates, WindowState, MAX_POP_WINDOWS, MIN_HEIGHT, MIN_WIDTH, POP_MIN_HEIGHT, POP_MIN_WIDTH, STRIP_MIN_WIDTH};
 use crate::geometry::{self, Viewport};
 use crate::occlusion::{Effect, Occlusion, Shot};
 use crate::ops::{allow_child_navigation, allow_shell_navigation, host_of, scheme_of, Bounds, Store};
@@ -60,14 +61,14 @@ pub enum NativeNote {
     /// The person pressed the mouse in page `page` (a native view: the shell gets no event for it).
     PagePress { page: String },
     /// Pop-out `win`'s shell answered warm handoff `seq` (`__MINI_SHELL__.popParams` returned `accepted`). `answer_opener`:
-    /// the opener's `window.open` request `nonce` still waits for this answer; false for a *late* answer (the opener was
-    /// already told `unconfirmed`), which still counts for what the window holds (`Pop::params`).
-    PopHandoffAnswered { win: String, nonce: String, params: Value, accepted: bool, seq: u64, answer_opener: bool },
+    /// the `opener` window's `window.open` request `nonce` still waits for this answer; false for a *late* answer (the opener
+    /// was already told `unconfirmed`), which still counts for what the window holds (`Pop::params`).
+    PopHandoffAnswered { opener: String, win: String, nonce: String, params: Value, accepted: bool, seq: u64, answer_opener: bool },
     /// A handoff waited [`PopHandoff::WAIT`] for pop-out `win`'s shell to load: withdraw it (if still waiting) and refuse.
     PopHandoffExpired { win: String, nonce: String },
     /// The shell was handed a handoff but its answer did not come back within [`PopHandoff::ANSWER_DEADLINE`] (a
     /// callback lost to a reload, a hung evaluation). Whether it was accepted is unknown: the opener is told so.
-    PopHandoffUnconfirmed { win: String, nonce: String },
+    PopHandoffUnconfirmed { opener: String, win: String, nonce: String },
 }
 
 /// Posts a [`NativeNote`] to the event loop.
@@ -227,12 +228,17 @@ enum WinKind {
     Pop(Pop),
 }
 
-/// A pop-out window: one app view.
+/// A pop-out (runtime) window: it opens with one app view and may come to hold several.
 struct Pop {
+    /// Made by the desktop when the window opens (`rt_…`); the shell reads it as `__MINI__.runtimeId`.
+    runtime_id: String,
+    /// The view the window was opened with; the geometry key and the reuse lookup still use it.
     app_id: String,
     view_id: String,
     params: Option<Value>,
-    handoff: PopHandoff,
+    handoff: std::cell::RefCell<PopHandoff>,
+    /// What the window shows now, as its shell last reported (`runtime.views`, at most 4).
+    views: Vec<WindowInfo>,
     title: String,
     /// Geometry is remembered under this key (`<app>/<view>`).
     key: String,
@@ -260,6 +266,7 @@ struct PopHandoff {
 
 #[derive(Debug, Clone, PartialEq)]
 struct PendingHandoff {
+    opener: String,
     nonce: String,
     params: Value,
 }
@@ -282,12 +289,17 @@ impl PopHandoff {
     /// *unconfirmed* (answered as such, never as accepted or refused); a later answer is dropped.
     const ANSWER_DEADLINE: std::time::Duration = std::time::Duration::from_millis(1500);
 
+    #[cfg(test)]
     fn deliver(&mut self, nonce: &str, params: &Value) -> Result<Admit, String> {
+        self.deliver_from(MAIN_WINDOW, nonce, params)
+    }
+
+    fn deliver_from(&mut self, opener: &str, nonce: &str, params: &Value) -> Result<Admit, String> {
         if self.ready { return Ok(Admit::Now); }
         if self.pending.len() >= Self::MAX_PENDING {
             return Err("The window is still loading and its handoff queue is full. Try again.".into());
         }
-        self.pending.push_back(PendingHandoff { nonce: nonce.to_string(), params: params.clone() });
+        self.pending.push_back(PendingHandoff { opener: opener.to_string(), nonce: nonce.to_string(), params: params.clone() });
         Ok(Admit::Held)
     }
 
@@ -337,35 +349,36 @@ fn take_answer<T>(slot: &AnswerSlot<T>) -> Option<T> {
     slot.lock().unwrap_or_else(|e| e.into_inner()).take()
 }
 
-/// Hand `params` (the window's handoff `seq`) to pop-out `win`'s shell and answer the opener's request `nonce` from
+/// Hand `params` (the window's handoff `seq`) to pop-out `win`'s shell and answer `opener`'s request `nonce` from
 /// what the shell returns, or as unconfirmed when nothing comes back within [`PopHandoff::ANSWER_DEADLINE`]. The
 /// shell's answer is always reported, even after the deadline: the opener hears only one outcome (the slot), but an
 /// acceptance that comes late still means the window holds these params.
-fn post_handoff(view: &WebView, notify: &Notify, win: &str, nonce: String, params: Value, seq: u64) {
+fn post_handoff(view: &WebView, notify: &Notify, opener: &str, win: &str, nonce: String, params: Value, seq: u64) {
     let script = scripts::pop_params_script(&params);
     // The opener's one answer: taken by the first of the shell's answer, a failed evaluation, or the deadline.
     let slot: AnswerSlot<()> = Arc::new(Mutex::new(Some(())));
     let answer = slot.clone();
-    let (late_notify, late_win, late_nonce, late_params) = (notify.clone(), win.to_string(), nonce.clone(), params.clone());
+    let (late_notify, late_opener, late_win, late_nonce, late_params) =
+        (notify.clone(), opener.to_string(), win.to_string(), nonce.clone(), params.clone());
     let r = view.evaluate_script_with_callback(&script, move |raw| {
         let answer_opener = take_answer(&answer).is_some();
         late_notify(NativeNote::PopHandoffAnswered {
-            win: late_win.clone(), nonce: late_nonce.clone(), params: late_params.clone(), accepted: shell_accepted(&raw), seq, answer_opener,
+            opener: late_opener.clone(), win: late_win.clone(), nonce: late_nonce.clone(), params: late_params.clone(), accepted: shell_accepted(&raw), seq, answer_opener,
         });
     });
     if let Err(e) = r {
         tracing::debug!("pop-out handoff script failed: {e}");
         // The script did not run: the shell was not handed anything, so this is a refusal, not an unknown.
         if take_answer(&slot).is_some() {
-            notify(NativeNote::PopHandoffAnswered { win: win.to_string(), nonce, params, accepted: false, seq, answer_opener: true });
+            notify(NativeNote::PopHandoffAnswered { opener: opener.to_string(), win: win.to_string(), nonce, params, accepted: false, seq, answer_opener: true });
         }
         return;
     }
-    let (notify, win) = (notify.clone(), win.to_string());
+    let (notify, opener, win) = (notify.clone(), opener.to_string(), win.to_string());
     std::thread::spawn(move || {
         std::thread::sleep(PopHandoff::ANSWER_DEADLINE);
         if take_answer(&slot).is_some() {
-            notify(NativeNote::PopHandoffUnconfirmed { win, nonce });
+            notify(NativeNote::PopHandoffUnconfirmed { opener, win, nonce });
         }
     });
 }
@@ -390,6 +403,47 @@ struct WinCtx {
     kind: WinKind,
     occlusion: Occlusion,
     viewport: Viewport,
+    /// Stage mode "strip": the full-stage width to return to (and to remember on disk). `None` on the full stage.
+    full_width: Option<f64>,
+}
+
+impl WinCtx {
+    /// The smallest full-stage size of this kind of window.
+    fn full_min(&self) -> (f64, f64) {
+        match self.kind {
+            WinKind::Main => (MIN_WIDTH, MIN_HEIGHT),
+            WinKind::Pop(_) => (POP_MIN_WIDTH, POP_MIN_HEIGHT),
+        }
+    }
+}
+
+/// A geometry as it is remembered: a window shrunk to the strip is remembered at its full-stage width.
+fn remembered(state: WindowState, full_width: Option<f64>) -> WindowState {
+    match full_width {
+        Some(width) if !state.maximized => WindowState { width, ..state },
+        _ => state,
+    }
+}
+
+/// The logical rectangles of the monitors a window can see.
+fn monitors_of(window: &Window) -> Vec<MonitorRect> {
+    window
+        .available_monitors()
+        .map(|m| {
+            let sf = m.scale_factor();
+            let p = m.position().to_logical::<f64>(sf);
+            let s = m.size().to_logical::<f64>(sf);
+            (p.x, p.y, s.width, s.height)
+        })
+        .collect()
+}
+
+/// The logical rectangle of the monitor a window is on.
+fn monitor_of(window: &Window) -> Option<MonitorRect> {
+    let m = window.current_monitor()?;
+    let sf = m.scale_factor();
+    let (p, s) = (m.position().to_logical::<f64>(sf), m.size().to_logical::<f64>(sf));
+    Some((p.x, p.y, s.width, s.height))
 }
 
 /// Builds the IPC handler of a window: `(window id, the window)`. The handler holds the window weakly (the
@@ -464,6 +518,10 @@ pub struct Native {
     /// Background Mini: the main window is hidden (closed with the process kept). It keeps its shell and pages, so showing it
     /// again restores the state with nothing reloaded.
     main_hidden: std::cell::Cell<bool>,
+    /// The main window's runtime, made once per launch.
+    main_runtime_id: String,
+    /// App windows in the order they last had the keyboard, most recent last.
+    last_focused: Vec<String>,
     contexts: Contexts,
     /// tao's window ids to ours.
     by_tao: HashMap<WindowId, String>,
@@ -589,10 +647,11 @@ impl Native {
 
         // Per-window secret the shell's init script (main frame only) adds to every IPC message.
         let ipc_nonce = crate::ipc::new_nonce();
+        let main_runtime_id = crate::ipc::new_runtime_id();
         let spec = ShellSpec {
             window_id: MAIN_WINDOW.to_string(),
             url: host_url.clone(),
-            init_script: scripts::shell_init_script(&token, &host_url, PLATFORM, dev_tools, &ipc_nonce, vibrant),
+            init_script: scripts::shell_init_script_for(&scripts::WindowInit { window_id: MAIN_WINDOW, pop: false, runtime_id: &main_runtime_id }, &token, &host_url, PLATFORM, dev_tools, &ipc_nonce, vibrant),
             host_url: host_url.clone(),
             dev_tools,
             vibrant,
@@ -613,7 +672,7 @@ impl Native {
         let mut windows = BTreeMap::new();
         windows.insert(
             MAIN_WINDOW.to_string(),
-            WinCtx { main, layer, window, kind: WinKind::Main, occlusion: Occlusion::new(), viewport: Viewport::default() },
+            WinCtx { main, layer, window, kind: WinKind::Main, occlusion: Occlusion::new(), viewport: Viewport::default(), full_width: None },
         );
 
         let shared = Shared::new(profile, registry.clone(), sink.clone());
@@ -625,6 +684,8 @@ impl Native {
             keepers: HashMap::new(),
             windows,
             main_hidden: std::cell::Cell::new(false),
+            main_runtime_id,
+            last_focused: vec![MAIN_WINDOW.to_string()],
             contexts,
             by_tao,
             next_window: 1,
@@ -680,11 +741,6 @@ impl Native {
 
     // ------------------------------------------------------------ windows
 
-    /// The main window.
-    pub fn window(&self) -> &Window {
-        &self.windows[MAIN_WINDOW].window
-    }
-
     fn win(&self, id: &str) -> Option<&WinCtx> {
         self.windows.get(id)
     }
@@ -738,7 +794,7 @@ impl Native {
             }
             if let Some(origin) = origin_window { w.origin_window = origin; }
             w.window.set_minimized(false);
-            w.window.set_focus();
+            focus_os_window(&w.window);
             let _ = w.view.focus();
             return Ok(json!({}));
         }
@@ -767,8 +823,8 @@ impl Native {
             .with_navigation_handler(move |u| inspector_navigation_allowed(&u, navigation_port.load(std::sync::atomic::Ordering::Relaxed)))
             .with_new_window_req_handler(|_, _| NewWindowResponse::Deny);
         let (view, layer) = Native::build_main(builder, &window).map_err(|e| MiniError::internal(format!("Mini could not open the inspector: {e}")))?;
+        focus_os_window(&window);
         let _ = view.focus();
-        window.set_focus();
         let id = format!("insp_{}", self.next_window);
         self.next_window += 1;
         self.by_tao.insert(window.id(), id.clone());
@@ -784,9 +840,12 @@ impl Native {
         w.window.set_visible(false);
         drop(w);
         if restore_focus {
-            if let Some(origin) = self.windows.get(&origin).filter(|w| w.window.is_visible()) {
-                origin.window.set_focus();
-                let _ = origin.main.focus();
+            if let Some(origin) = self.windows.get(&origin).filter(|w| (&origin != MAIN_WINDOW || self.main_visible()) && w.window.is_visible()) {
+                focus_ctx(origin);
+            } else if self.main_visible() {
+                focus_ctx(&self.windows[MAIN_WINDOW]);
+            } else if let Some(next) = self.primary().and_then(|p| self.windows.get(p)) {
+                focus_ctx(next);
             }
         }
         true
@@ -832,21 +891,197 @@ impl Native {
         !self.children.is_empty() || self.pop_states_dirty || self.windows.values().any(|w| matches!(&w.kind, WinKind::Pop(p) if p.dirty))
     }
 
-    /// Bring the main window to the front (a pop-out asked for something in it). A hidden main window (background Mini) is shown.
+    /// Bring the main window to the front (a pop-out asked for something in it). A hidden main window is shown, and every
+    /// shell learns that it is back.
     pub fn focus_main(&self) {
         let w = &self.windows[MAIN_WINDOW];
-        if self.main_hidden.replace(false) {
+        let was_hidden = self.main_hidden.replace(false);
+        if was_hidden {
             w.window.set_visible(true);
         }
-        w.window.set_minimized(false);
-        w.window.set_focus();
-        let _ = w.main.focus();
+        focus_ctx(w);
+        if was_hidden {
+            self.push_windows(None);
+        }
     }
 
-    /// Background Mini: close the main window without ending the process. The window, its shell and its pages stay alive, only hidden.
-    pub fn hide_main(&self) {
-        self.main_hidden.set(true);
+    /// Close the main window without ending the process (background Mini, or other windows are open). The window, its shell
+    /// and its pages stay alive, only hidden. It no longer counts as a window that had the keyboard: the pop-out that had
+    /// it last gets it (as when a pop-out closes), and the shells learn that the main window is off screen and which
+    /// window is the primary one now. [`Native::focus_main`] brings it back.
+    pub fn hide_main(&mut self) {
+        let was_hidden = self.main_hidden.replace(true);
         self.windows[MAIN_WINDOW].window.set_visible(false);
+        let next = front_after_main_hides(&mut self.last_focused, |id| matches!(self.windows.get(id).map(|w| &w.kind), Some(WinKind::Pop(_))));
+        if let Some(w) = next.as_deref().and_then(|id| self.windows.get(id)) {
+            focus_ctx(w);
+        }
+        if !was_hidden {
+            self.push_windows(None);
+        }
+    }
+
+    /// Bring an app window to the front: un-minimized and focused, the main window shown if it was hidden. `false` when
+    /// there is no such window.
+    pub fn focus_window(&self, id: &str) -> bool {
+        if id == MAIN_WINDOW {
+            self.focus_main();
+            return true;
+        }
+        let Some(w) = self.win(id) else { return false };
+        focus_ctx(w);
+        true
+    }
+
+    /// Is `id` an open app window (the main window or a pop-out)?
+    pub fn has_window(&self, id: &str) -> bool {
+        self.windows.contains_key(id)
+    }
+
+    /// An app window got the keyboard: remember the order. `true` when the primary window changed.
+    pub fn focused(&mut self, id: &str) -> bool {
+        if !self.windows.contains_key(id) {
+            return false;
+        }
+        let before = self.primary().map(str::to_string);
+        self.last_focused.retain(|w| w != id);
+        self.last_focused.push(id.to_string());
+        before.as_deref() != self.primary()
+    }
+
+    /// The app window on screen that had the keyboard last: the one that answers a host `view.open`.
+    pub fn primary(&self) -> Option<&str> {
+        self.last_focused.iter().rev().map(String::as_str).find(|id| self.windows.contains_key(*id) && (*id != MAIN_WINDOW || self.main_visible()))
+    }
+
+    /// Make sure the main window is usable after it comes back: when it is smaller than its minimum or off every screen
+    /// it is brought back in; otherwise the size the person set is left alone.
+    pub fn restore_main_size(&self) {
+        let w = &self.windows[MAIN_WINDOW];
+        let window = &w.window;
+        if window.is_maximized() || window.fullscreen().is_some() {
+            return;
+        }
+        let monitors = monitors_of(window);
+        let now = capture_state(window, WindowState::default());
+        // A window shrunk to the strip is narrow on purpose.
+        let min = if w.full_width.is_some() { (STRIP_MIN_WIDTH, MIN_HEIGHT) } else { (MIN_WIDTH, MIN_HEIGHT) };
+        let too_small = now.width < min.0 || now.height < min.1;
+        let off_screen = match (now.x, now.y) {
+            (Some(x), Some(y)) if !monitors.is_empty() => {
+                let (cx, cy) = (x + now.width / 2.0, y + now.height / 2.0);
+                !monitors.iter().any(|&(mx, my, mw, mh)| cx >= mx && cx < mx + mw && cy >= my && cy < my + mh)
+            }
+            _ => false,
+        };
+        if !too_small && !off_screen {
+            return;
+        }
+        let fixed = now.sanitized_with(&monitors, min, (crate::window_state::DEFAULT_WIDTH, crate::window_state::DEFAULT_HEIGHT));
+        window.set_inner_size(LogicalSize::new(fixed.width, fixed.height));
+        if let (Some(x), Some(y)) = (fixed.x, fixed.y) {
+            window.set_outer_position(LogicalPosition::new(x, y));
+        }
+        tracing::debug!(width = fixed.width, height = fixed.height, "the main window was brought back to a usable size");
+    }
+
+    /// The main window's geometry as it is remembered (see [`capture_state`]); in the strip, its full-stage width.
+    pub fn main_state(&self, last: WindowState) -> WindowState {
+        let w = &self.windows[MAIN_WINDOW];
+        remembered(capture_state(&w.window, last), w.full_width)
+    }
+
+    /// Stage mode: shrink the window to the launcher strip, or bring back its full-stage width. The left edge and the
+    /// height stay. Nothing happens in full screen; a maximized window is restored first.
+    pub fn stage(&mut self, id: &str, op: StageOp) {
+        let Some(w) = self.windows.get_mut(id) else { return };
+        let window = &w.window;
+        if window.fullscreen().is_some() {
+            return;
+        }
+        if window.is_maximized() {
+            window.set_maximized(false);
+        }
+        let sf = window.scale_factor();
+        let size = window.inner_size().to_logical::<f64>(sf);
+        let pos = window.outer_position().ok().map(|p| p.to_logical::<f64>(sf));
+        let full_min = w.full_min();
+        let width = match op {
+            StageOp::Strip { width } => {
+                // Only the first step into the strip records the width to come back to.
+                if w.full_width.is_none() {
+                    w.full_width = Some(size.width.max(full_min.0));
+                }
+                window.set_min_inner_size(Some(LogicalSize::new(STRIP_MIN_WIDTH, full_min.1)));
+                strip_width(width, full_min.0)
+            }
+            StageOp::Full => {
+                let width = full_stage_width(w.full_width.take(), size.width, full_min.0, monitor_of(window).map(|m| m.2));
+                window.set_min_inner_size(Some(LogicalSize::new(full_min.0, full_min.1)));
+                width
+            }
+        };
+        if (width - size.width).abs() >= 0.5 {
+            window.set_inner_size(LogicalSize::new(width, size.height));
+            // Keep the left edge (and the top) where they were, whatever the platform anchors a resize on.
+            if let Some(p) = pos {
+                window.set_outer_position(LogicalPosition::new(p.x, p.y));
+            }
+        }
+        tracing::debug!(window = %id, ?op, width, "stage resize");
+    }
+
+    /// Make a window wider at one edge by `by` logical pixels, no further than its screen. Nothing happens while it is
+    /// maximized, full screen or shrunk to the strip. (tao reports whole monitors, not the area free of bars and docks.)
+    pub fn grow(&mut self, id: &str, edge: GrowEdge, by: f64) {
+        let Some(w) = self.windows.get(id) else { return };
+        let window = &w.window;
+        if window.is_maximized() || window.fullscreen().is_some() || window.is_minimized() || w.full_width.is_some() {
+            return;
+        }
+        let GrowEdge::Right = edge;
+        let sf = window.scale_factor();
+        let size = window.inner_size().to_logical::<f64>(sf);
+        let Some(pos) = window.outer_position().ok().map(|p| p.to_logical::<f64>(sf)) else { return };
+        let width = grown_width(pos.x, size.width, by, monitor_of(window));
+        if width - size.width >= 0.5 {
+            window.set_inner_size(LogicalSize::new(width, size.height));
+            window.set_outer_position(LogicalPosition::new(pos.x, pos.y));
+        }
+    }
+
+    /// A pop-out's shell reported the views it shows now. `true` when the list changed.
+    pub fn set_views(&mut self, id: &str, views: Vec<WindowInfo>) -> bool {
+        let Some(WinCtx { kind: WinKind::Pop(p), .. }) = self.windows.get_mut(id) else { return false };
+        if p.views == views {
+            return false;
+        }
+        p.views = views.clone();
+        self.registry.set_window_views(id, views);
+        true
+    }
+
+    /// The title a window goes by in another window's shell (the magnetic banner).
+    pub fn window_title(&self, id: &str) -> String {
+        match self.win(id) {
+            Some(WinCtx { kind: WinKind::Pop(p), .. }) => p.title.clone(),
+            Some(w) => w.window.title(),
+            None => String::new(),
+        }
+    }
+
+    /// Logical outer rectangles of the app windows on screen (not hidden, minimized or full screen), for magnetic proximity.
+    pub fn window_rects(&self) -> Vec<(String, magnet::Rect)> {
+        self.windows
+            .iter()
+            .filter(|(id, w)| (id.as_str() != MAIN_WINDOW || self.main_visible()) && !w.window.is_minimized() && w.window.fullscreen().is_none())
+            .filter_map(|(id, w)| {
+                let sf = w.window.scale_factor();
+                let pos = w.window.outer_position().ok()?.to_logical::<f64>(sf);
+                let size = w.window.outer_size().to_logical::<f64>(sf);
+                Some((id.clone(), magnet::Rect { x: pos.x, y: pos.y, w: size.width, h: size.height }))
+            })
+            .collect()
     }
 
     /// Is the main window on screen (not hidden by background Mini)?
@@ -860,47 +1095,46 @@ impl Native {
     }
 
     /// The start of a login-item launch: the window exists (the shell loads in it) but is not shown.
-    pub fn start_hidden(&self) {
+    pub fn start_hidden(&mut self) {
         self.hide_main();
     }
 
-    /// Open `req` in its own window, or bring the one it already has to the front.
-    pub fn open_window(&mut self, target: &EventLoopWindowTarget<UserEvent>, req: &WindowRequest) -> Result<Opened, String> {
+    /// Open `req` in its own window, or bring the one that already shows it to the front. `from` is the window that asked:
+    /// the new one is placed beside it (else beside the main window when that is on screen, else where the system likes).
+    pub fn open_window(&mut self, target: &EventLoopWindowTarget<UserEvent>, req: &WindowRequest, from: &str) -> Result<Opened, String> {
         let plan = resolve_pop_open(
             self.windows.iter().filter_map(|(id, w)| match &w.kind {
-                WinKind::Pop(p) => Some((id.as_str(), p.app_id.as_str(), p.view_id.as_str(), p.params.as_ref())),
+                WinKind::Pop(p) => Some((id.as_str(), p.app_id.as_str(), p.view_id.as_str(), p.params.as_ref(), p.views.as_slice())),
                 _ => None,
             }),
             req,
         );
         match plan {
             PopOpenPlan::ReuseInstance(win_id) => {
-                if let Some(w) = self.windows.get_mut(&win_id) {
+                if let Some(w) = self.windows.get(&win_id) {
                     let mut answer_later = false;
-                    if let WinKind::Pop(p) = &mut w.kind {
+                    if let WinKind::Pop(p) = &w.kind {
                         if let Some(params) = &req.params {
                             // `p.params` (what "move back" carries) follows only what the shell accepts (`PopHandoffAnswered`).
-                            match p.handoff.deliver(&req.nonce, params)? {
+                            let mut handoff = p.handoff.borrow_mut();
+                            match handoff.deliver_from(from, &req.nonce, params)? {
                                 Admit::Now => {
-                                    let seq = p.handoff.next_post();
-                                    post_handoff(&w.main, &self.notify, &win_id, req.nonce.clone(), params.clone(), seq);
+                                    let seq = handoff.next_post();
+                                    drop(handoff);
+                                    post_handoff(&w.main, &self.notify, from, &win_id, req.nonce.clone(), params.clone(), seq);
                                 }
                                 Admit::Held => expire_handoff_later(&self.notify, &win_id, &req.nonce),
                             }
                             answer_later = true;
                         }
                     }
-                    w.window.set_minimized(false);
-                    w.window.set_focus();
-                    let _ = w.main.focus();
+                    focus_ctx(w);
                     return Ok(Opened { window_id: win_id, reused: true, answer_later });
                 }
             }
             PopOpenPlan::ReuseMatching(id) => {
                 if let Some(w) = self.windows.get(&id) {
-                    w.window.set_minimized(false);
-                    w.window.set_focus();
-                    let _ = w.main.focus();
+                    focus_ctx(w);
                     return Ok(Opened { window_id: id, reused: true, answer_later: false });
                 }
             }
@@ -914,8 +1148,8 @@ impl Native {
         let key = pop_key(&req.app_id, &req.view_id);
         let monitors = monitor_rects(target);
         let anchor = {
-            let m = &self.windows[MAIN_WINDOW].window;
-            m.outer_position().ok().map(|p| p.to_logical::<f64>(m.scale_factor())).map(|p| (p.x, p.y))
+            let on_screen = |id: &str| self.windows.get(id).filter(|w| (id != MAIN_WINDOW || self.main_visible()) && !w.window.is_minimized());
+            on_screen(from).or_else(|| on_screen(MAIN_WINDOW)).and_then(|w| w.window.outer_position().ok().map(|p| p.to_logical::<f64>(w.window.scale_factor()))).map(|p| (p.x, p.y))
         };
         let geometry = place_pop(self.pop_states.get(&key), anchor, open, &monitors);
 
@@ -945,10 +1179,11 @@ impl Native {
         let id = format!("win_{}", self.next_window);
         self.next_window += 1;
         let ipc_nonce = crate::ipc::new_nonce();
+        let runtime_id = crate::ipc::new_runtime_id();
         let spec = ShellSpec {
             window_id: id.clone(),
             url: crate::ipc::pop_url(&self.host_url, req),
-            init_script: scripts::shell_init_script_for(&scripts::WindowInit { window_id: &id, pop: true }, &self.token, &self.host_url, PLATFORM, self.dev_tools, &ipc_nonce, self.vibrant),
+            init_script: scripts::shell_init_script_for(&scripts::WindowInit { window_id: &id, pop: true, runtime_id: &runtime_id }, &self.token, &self.host_url, PLATFORM, self.dev_tools, &ipc_nonce, self.vibrant),
             host_url: self.host_url.clone(),
             dev_tools: self.dev_tools,
             vibrant: self.vibrant,
@@ -965,18 +1200,34 @@ impl Native {
         };
         window_chrome(&window, &main, true);
         set_view_devtools(&main, self.developer_mode);
-        window.set_focus();
+        focus_os_window(&window);
+        let _ = main.focus();
 
         self.by_tao.insert(window.id(), id.clone());
-        self.registry.add_window(&id, WindowInfo { app_id: req.app_id.clone(), view_id: req.view_id.clone() });
-        let pop = Pop { app_id: req.app_id.clone(), view_id: req.view_id.clone(), params: req.params.clone(), handoff: PopHandoff::default(), title: req.title.clone(), key, state: geometry, dirty: false };
-        self.windows.insert(id.clone(), WinCtx { main, layer, window, kind: WinKind::Pop(pop), occlusion: Occlusion::new(), viewport: Viewport::default() });
+        let first = WindowInfo { app_id: req.app_id.clone(), view_id: req.view_id.clone() };
+        self.registry.add_window(&id, first.clone());
+        let pop = Pop {
+            runtime_id,
+            app_id: req.app_id.clone(),
+            view_id: req.view_id.clone(),
+            params: req.params.clone(),
+            handoff: std::cell::RefCell::new(PopHandoff::default()),
+            views: vec![first],
+            title: req.title.clone(),
+            key,
+            state: geometry,
+            dirty: false,
+        };
+        self.windows.insert(id.clone(), WinCtx { main, layer, window, kind: WinKind::Pop(pop), occlusion: Occlusion::new(), viewport: Viewport::default(), full_width: None });
+        // A new window opens in front.
+        self.focused(&id);
         tracing::debug!(window = %id, app = %req.app_id, view = %req.view_id, "pop-out window opened");
         Ok(Opened { window_id: id, reused: false, answer_later: false })
     }
 
     /// Close a pop-out: its pages first (they `closed`-event like any closed page), then its view and window.
-    /// The main window is never closed here. Returns what the window showed.
+    /// The main window is never closed here. Returns what the window opened with. The keyboard goes to the main window
+    /// when it is on screen, else to the pop-out that had it last.
     pub fn close_pop(&mut self, id: &str) -> Option<PopClosed> {
         if !self.is_pop(id) {
             return None;
@@ -993,12 +1244,14 @@ impl Native {
         self.by_tao.remove(&ctx.window.id());
         self.edge.forget(id);
         self.registry.remove_window(id);
+        self.last_focused.retain(|w| w != id);
+        let full_width = ctx.full_width;
         let WinKind::Pop(pop) = &mut ctx.kind else { return None };
         // Handoffs still waiting for this window's shell will never be taken: the opener hears so now.
-        for held in std::mem::take(&mut pop.handoff.pending) {
-            self.answer_handoff(id, &held.nonce, Err("That window closed before it could take the request."));
+        for held in std::mem::take(&mut pop.handoff.get_mut().pending) {
+            self.answer_handoff(&held.opener, id, &held.nonce, Err("That window closed before it could take the request."));
         }
-        let state = capture_state(&ctx.window, pop.state);
+        let state = remembered(capture_state(&ctx.window, pop.state), full_width);
         self.pop_states.set(&pop.key, state);
         self.pop_states.save(&self.profile);
         self.pop_states_dirty = false;
@@ -1007,8 +1260,9 @@ impl Native {
         drop(ctx);
         let main = &self.windows[MAIN_WINDOW];
         if self.main_visible() {
-            main.window.set_focus();
-            let _ = main.main.focus();
+            focus_ctx(main);
+        } else if let Some(next) = self.last_focused.iter().rev().find_map(|w| self.windows.get(w).filter(|c| matches!(c.kind, WinKind::Pop(_)))) {
+            focus_ctx(next);
         }
         tracing::debug!(window = %id, "pop-out window closed");
         Some(closed)
@@ -1019,6 +1273,18 @@ impl Native {
         if let Some(WinCtx { window, kind: WinKind::Pop(p), .. }) = self.windows.get_mut(id) {
             if !title.trim().is_empty() && p.title != title {
                 p.title = title.to_string();
+                #[cfg(target_os = "macos")]
+                {
+                    use tao::platform::macos::WindowExtMacOS;
+                    // Tao queues set_title asynchronously; set it here on the main thread so placement follows it.
+                    let ns = window.ns_window() as *const objc2_app_kit::NSWindow;
+                    // SAFETY: the live Tao window is used on the main thread.
+                    if let Some(ns) = unsafe { ns.as_ref() } {
+                        ns.setTitle(&objc2_foundation::NSString::from_str(title));
+                        crate::macos::place_traffic_lights(window, true);
+                    }
+                }
+                #[cfg(not(target_os = "macos"))]
                 window.set_title(title);
             }
         }
@@ -1026,37 +1292,42 @@ impl Native {
 
     /// The window moved or changed size: pop-outs remember it (written by [`Native::tick`]).
     pub fn window_changed(&mut self, id: &str) {
-        if let Some(WinCtx { window, kind: WinKind::Pop(p), .. }) = self.windows.get_mut(id) {
-            p.state = capture_state(window, p.state);
+        if let Some(WinCtx { window, kind: WinKind::Pop(p), full_width, .. }) = self.windows.get_mut(id) {
+            p.state = remembered(capture_state(window, p.state), *full_width);
             p.dirty = true;
         }
     }
 
-    /// The open pop-outs as the shells want them: `[{id, appId, viewId}]`.
+    /// The open pop-outs as the shells want them, one row per view a window shows: `[{id, appId, viewId, runtimeId, title}]`
+    /// (windows in id order, so the oldest window showing an app comes first).
     fn pop_list(&self) -> Value {
-        Value::Array(
-            self.windows
-                .iter()
-                .filter_map(|(id, w)| match &w.kind {
-                    WinKind::Pop(p) => Some(json!({ "id": id, "appId": p.app_id, "viewId": p.view_id })),
-                    WinKind::Main => None,
-                })
-                .collect(),
-        )
+        let mut rows = Vec::new();
+        for (id, w) in &self.windows {
+            if let WinKind::Pop(p) = &w.kind {
+                rows.extend(p.views.iter().map(|v| json!({ "id": id, "appId": v.app_id, "viewId": v.view_id, "runtimeId": p.runtime_id, "title": p.title })));
+            }
+        }
+        Value::Array(rows)
+    }
+
+    /// What goes with the window list: is the main window on screen, and which window had the keyboard last.
+    fn windows_meta(&self) -> Value {
+        json!({ "mainVisible": self.main_visible(), "primary": self.primary() })
     }
 
     /// Tell every window's shell which pop-outs exist (`only`: just that window).
-    pub fn push_windows(&mut self, only: Option<&str>) {
-        let script = scripts::windows_script(&self.pop_list());
-        for (id, w) in &mut self.windows {
+    pub fn push_windows(&self, only: Option<&str>) {
+        let script = scripts::windows_script(&self.pop_list(), &self.windows_meta());
+        for (id, w) in &self.windows {
             if only.is_none_or(|o| o == id) {
                 let _ = w.main.evaluate_script(&script);
                 // A shell asks for the list once its hooks are installed: it is ready for the handoffs that waited.
                 if only.is_some() {
-                    if let WinKind::Pop(p) = &mut w.kind {
-                        for held in p.handoff.ready() {
-                            let seq = p.handoff.next_post();
-                            post_handoff(&w.main, &self.notify, id, held.nonce, held.params, seq);
+                    if let WinKind::Pop(p) = &w.kind {
+                        let ready = p.handoff.borrow_mut().ready();
+                        for held in ready {
+                            let seq = p.handoff.borrow_mut().next_post();
+                            post_handoff(&w.main, &self.notify, &held.opener, id, held.nonce, held.params, seq);
                         }
                     }
                 }
@@ -1064,21 +1335,21 @@ impl Native {
         }
     }
 
-    /// Answer the opener's (`MAIN_WINDOW`) `window.open` request `nonce` for a handoff to pop-out `win`.
-    fn answer_unconfirmed(&self, win: &str, nonce: &str) {
+    /// Answer `opener`'s `window.open` request `nonce` for a handoff to pop-out `win`.
+    fn answer_unconfirmed(&self, opener: &str, win: &str, nonce: &str) {
         let reply = json!({ "nonce": nonce, "ok": false, "unconfirmed": true, "windowId": win, "error": "That window did not confirm the request. It may still apply it: check the window before you try again." });
-        self.run_in_shell_of(MAIN_WINDOW, &scripts::window_result_script(&reply));
+        self.run_in_shell_of(opener, &scripts::window_result_script(&reply));
     }
 
-    fn answer_handoff(&self, win: &str, nonce: &str, outcome: Result<(), &str>) {
+    fn answer_handoff(&self, opener: &str, win: &str, nonce: &str, outcome: Result<(), &str>) {
         let reply = match outcome {
             Ok(()) => json!({ "nonce": nonce, "ok": true, "windowId": win, "reused": true }),
             Err(error) => json!({ "nonce": nonce, "ok": false, "error": error }),
         };
-        self.run_in_shell_of(MAIN_WINDOW, &scripts::window_result_script(&reply));
+        self.run_in_shell_of(opener, &scripts::window_result_script(&reply));
     }
 
-    /// The pop-outs that are open: `[{id, appId, viewId, title, x, y, w, h, pages}]` (tests and tools).
+    /// The windows that are open: `[{id, kind, appId, viewId, title, runtimeId, views, visible, x, y, w, h, pages}]` (tests and tools).
     pub fn windows_json(&self) -> Value {
         let rows: Vec<Value> = self
             .windows
@@ -1088,11 +1359,12 @@ impl Native {
                 let size = w.window.inner_size().to_logical::<f64>(sf);
                 let pos = w.window.outer_position().ok().map(|p| p.to_logical::<f64>(sf));
                 let pages = self.children.values().filter(|c| &c.window == id).count();
-                let (kind, app, view, title) = match &w.kind {
-                    WinKind::Main => ("main", Value::Null, Value::Null, Value::Null),
-                    WinKind::Pop(p) => ("pop", json!(p.app_id), json!(p.view_id), json!(p.title)),
+                let (kind, app, view, title, runtime, views) = match &w.kind {
+                    WinKind::Main => ("main", Value::Null, Value::Null, Value::Null, self.main_runtime_id.as_str(), Value::Null),
+                    WinKind::Pop(p) => ("pop", json!(p.app_id), json!(p.view_id), json!(p.title), p.runtime_id.as_str(), p.views.iter().map(|v| json!({ "appId": v.app_id, "viewId": v.view_id })).collect()),
                 };
-                json!({ "id": id, "kind": kind, "appId": app, "viewId": view, "title": title, "x": pos.map(|p| p.x), "y": pos.map(|p| p.y), "w": size.width, "h": size.height, "pages": pages })
+                let visible = id != MAIN_WINDOW || self.main_visible();
+                json!({ "id": id, "kind": kind, "appId": app, "viewId": view, "title": title, "runtimeId": runtime, "views": views, "visible": visible, "x": pos.map(|p| p.x), "y": pos.map(|p| p.y), "w": size.width, "h": size.height, "pages": pages })
             })
             .collect();
         Value::Array(rows)
@@ -1224,33 +1496,33 @@ impl Native {
                 let fx = w.occlusion.shot(gen, &id, shot, Instant::now());
                 self.apply(&win, fx);
             }
-            NativeNote::PopHandoffAnswered { win, nonce, params, accepted, seq, answer_opener } => {
+            NativeNote::PopHandoffAnswered { opener, win, nonce, params, accepted, seq, answer_opener } => {
                 if accepted {
                     // On time or late, the window holds these params now (unless a newer handoff was accepted first).
                     if let Some(WinCtx { kind: WinKind::Pop(p), .. }) = self.windows.get_mut(&win) {
-                        if p.handoff.accepted(seq) { p.params = Some(params); }
+                        if p.handoff.get_mut().accepted(seq) { p.params = Some(params); }
                     }
                 }
                 if !answer_opener {
                     tracing::debug!(window = %win, seq, accepted, "late pop-out handoff answer (the opener was told unconfirmed)");
                 } else if accepted {
-                    self.answer_handoff(&win, &nonce, Ok(()));
+                    self.answer_handoff(&opener, &win, &nonce, Ok(()));
                 } else {
-                    self.answer_handoff(&win, &nonce, Err("That window could not take the request. Try again when it is ready."));
+                    self.answer_handoff(&opener, &win, &nonce, Err("That window could not take the request. Try again when it is ready."));
                 }
             }
-            NativeNote::PopHandoffUnconfirmed { win, nonce } => {
+            NativeNote::PopHandoffUnconfirmed { opener, win, nonce } => {
                 // Unknown, not refused: the shell may hold it (saved) and deliver it. The opener keeps its source view
                 // (it closes it only on `ok:true`), so the worst case is a duplicate, never a lost view.
-                self.answer_unconfirmed(&win, &nonce);
+                self.answer_unconfirmed(&opener, &win, &nonce);
             }
             NativeNote::PopHandoffExpired { win, nonce } => {
                 let withdrawn = match self.windows.get_mut(&win) {
-                    Some(WinCtx { kind: WinKind::Pop(p), .. }) => p.handoff.withdraw(&nonce).is_some(),
-                    _ => false,
+                    Some(WinCtx { kind: WinKind::Pop(p), .. }) => p.handoff.get_mut().withdraw(&nonce),
+                    _ => None,
                 };
-                if withdrawn {
-                    self.answer_handoff(&win, &nonce, Err("That window is still loading. Try again in a moment."));
+                if let Some(held) = withdrawn {
+                    self.answer_handoff(&held.opener, &win, &nonce, Err("That window is still loading. Try again in a moment."));
                 }
             }
             NativeNote::PagePress { page } => {
@@ -1264,7 +1536,7 @@ impl Native {
             NativeNote::ShellLoading { win } => {
                 // A reloaded shell holds nothing: never leave pages hidden behind it.
                 let Some(w) = self.windows.get_mut(&win) else { return };
-                if let WinKind::Pop(p) = &mut w.kind { p.handoff.loading(); }
+                if let WinKind::Pop(p) = &mut w.kind { p.handoff.get_mut().loading(); }
                 let fx = w.occlusion.off();
                 self.apply(&win, fx);
             }
@@ -1391,7 +1663,7 @@ impl Native {
             if let WinKind::Pop(p) = &mut w.kind {
                 if p.dirty {
                     p.dirty = false;
-                    p.state = capture_state(&w.window, p.state);
+                    p.state = remembered(capture_state(&w.window, p.state), w.full_width);
                     self.pop_states.set(&p.key, p.state);
                     self.pop_states_dirty = true;
                 }
@@ -1698,12 +1970,16 @@ impl Native {
                 Ok(json!({}))
             }
             NativeCmd::Back { id } => {
-                self.child(&id)?.view.go_back().map_err(to_mini)?;
-                Ok(json!({}))
+                let view = &self.child(&id)?.view;
+                let navigated = view.can_go_back().map_err(to_mini)?;
+                if navigated { view.go_back().map_err(to_mini)?; }
+                Ok(json!({ "navigated": navigated }))
             }
             NativeCmd::Forward { id } => {
-                self.child(&id)?.view.go_forward().map_err(to_mini)?;
-                Ok(json!({}))
+                let view = &self.child(&id)?.view;
+                let navigated = view.can_go_forward().map_err(to_mini)?;
+                if navigated { view.go_forward().map_err(to_mini)?; }
+                Ok(json!({ "navigated": navigated }))
             }
             NativeCmd::Reload { id } => {
                 self.child(&id)?.view.reload().map_err(to_mini)?;
@@ -2408,21 +2684,51 @@ enum PopOpenPlan {
     NotFound,
 }
 
-fn resolve_pop_open<'a>(pops: impl IntoIterator<Item = (&'a str, &'a str, &'a str, Option<&'a Value>)>, req: &WindowRequest) -> PopOpenPlan {
-    let list: Vec<(&str, &str, &str, Option<&Value>)> = pops.into_iter().collect();
+fn resolve_pop_open<'a>(pops: impl IntoIterator<Item = (&'a str, &'a str, &'a str, Option<&'a Value>, &'a [WindowInfo])>, req: &WindowRequest) -> PopOpenPlan {
+    let list: Vec<(&str, &str, &str, Option<&Value>, &[WindowInfo])> = pops.into_iter().collect();
     if let Some(inst) = req.instance.as_deref() {
         let win_id = inst.strip_prefix("pop_").unwrap_or(inst);
-        if list.iter().any(|(id, app_id, view_id, _)| *id == win_id && *app_id == req.app_id && *view_id == req.view_id) {
+        if list.iter().any(|(id, app_id, view_id, _, views)| *id == win_id && ((*app_id == req.app_id && *view_id == req.view_id) || views.iter().any(|v| v.app_id == req.app_id && v.view_id == req.view_id))) {
             return PopOpenPlan::ReuseInstance(win_id.to_string());
         }
         return if req.new_instance { PopOpenPlan::CreateNew } else { PopOpenPlan::NotFound };
     }
     if !req.new_instance {
-        if let Some((id, _, _, _)) = list.iter().find(|(_, app_id, view_id, params)| *app_id == req.app_id && *view_id == req.view_id && *params == req.params.as_ref()) {
+        // The view a window opened with matches with its params; a view that joined it later matches by app and view.
+        if let Some((id, _, _, _, _)) = list.iter().find(|(_, app_id, view_id, params, views)| {
+            let shown = views.iter().any(|v| v.app_id == req.app_id && v.view_id == req.view_id);
+            let opened_with = *app_id == req.app_id && *view_id == req.view_id;
+            shown && (!opened_with || *params == req.params.as_ref())
+        }) {
             return PopOpenPlan::ReuseMatching((*id).to_string());
         }
     }
     PopOpenPlan::CreateNew
+}
+
+/// Bring an OS window forward without queuing tao's async `activateIgnoringOtherApps(true)` on macOS when Mini is
+/// already active (which makes macOS Full Screen Spaces bounce back to the outgoing Space).
+fn focus_os_window(window: &Window) {
+    #[cfg(target_os = "macos")]
+    crate::macos::focus_window(window);
+    #[cfg(not(target_os = "macos"))]
+    window.set_focus();
+}
+
+fn focus_ctx(w: &WinCtx) {
+    w.window.set_minimized(false);
+    focus_os_window(&w.window);
+    let _ = w.main.focus();
+}
+
+/// The main window was hidden: take it out of the focus order (oldest first), and say which window gets the keyboard:
+/// the pop-out that had it last. The order keeps only that pop-out moved to the front; `None` when no pop-out is open.
+fn front_after_main_hides(order: &mut Vec<String>, is_pop: impl Fn(&str) -> bool) -> Option<String> {
+    order.retain(|w| w != MAIN_WINDOW);
+    let at = order.iter().rposition(|w| is_pop(w))?;
+    let next = order.remove(at);
+    order.push(next.clone());
+    Some(next)
 }
 
 #[cfg(test)]
@@ -2430,7 +2736,7 @@ mod tests {
     use super::*;
 
     fn held(nonce: &str, params: Value) -> PendingHandoff {
-        PendingHandoff { nonce: nonce.into(), params }
+        PendingHandoff { opener: MAIN_WINDOW.into(), nonce: nonce.into(), params }
     }
 
     #[test]
@@ -2517,21 +2823,26 @@ mod tests {
     #[test]
     fn resolve_pop_open_handles_targeted_instances_missing_fallbacks_and_new_instances() {
         let p2_params = json!({"tabId": "t1"});
-        let pops = [("win_2", "com.mini.browser", "main", Some(&p2_params))];
-        let mk = |instance: Option<&str>, new_instance: bool, params: Option<Value>| WindowRequest {
-            app_id: "com.mini.browser".into(),
+        let p2_views = [
+            WindowInfo { app_id: "com.mini.browser".into(), view_id: "main".into() },
+            WindowInfo { app_id: "dev.mini.notes".into(), view_id: "main".into() },
+        ];
+        let pops = [("win_2", "com.mini.browser", "main", Some(&p2_params), &p2_views[..])];
+        let mk = |app: &str, instance: Option<&str>, new_instance: bool, params: Option<Value>| WindowRequest {
+            app_id: app.into(),
             view_id: "main".into(),
             params,
-            title: "Browser".into(),
+            title: "Win".into(),
             nonce: "n1".into(),
             new_instance,
             instance: instance.map(str::to_string),
         };
-        assert_eq!(resolve_pop_open(pops, &mk(Some("pop_win_2"), false, Some(json!({"tabId": "t2"})))), PopOpenPlan::ReuseInstance("win_2".into()));
-        assert_eq!(resolve_pop_open(pops, &mk(Some("win_2"), false, None)), PopOpenPlan::ReuseInstance("win_2".into()));
-        assert_eq!(resolve_pop_open(pops, &mk(Some("pop_win_9"), false, Some(json!({"tabId": "t2"})))), PopOpenPlan::NotFound);
-        assert_eq!(resolve_pop_open(pops, &mk(None, false, Some(json!({"tabId": "t1"})))), PopOpenPlan::ReuseMatching("win_2".into()));
-        assert_eq!(resolve_pop_open(pops, &mk(None, true, Some(json!({"tabId": "t1"})))), PopOpenPlan::CreateNew);
+        assert_eq!(resolve_pop_open(pops, &mk("com.mini.browser", Some("pop_win_2"), false, Some(json!({"tabId": "t2"})))), PopOpenPlan::ReuseInstance("win_2".into()));
+        assert_eq!(resolve_pop_open(pops, &mk("com.mini.browser", Some("win_2"), false, None)), PopOpenPlan::ReuseInstance("win_2".into()));
+        assert_eq!(resolve_pop_open(pops, &mk("com.mini.browser", Some("pop_win_9"), false, Some(json!({"tabId": "t2"})))), PopOpenPlan::NotFound);
+        assert_eq!(resolve_pop_open(pops, &mk("com.mini.browser", None, false, Some(json!({"tabId": "t1"})))), PopOpenPlan::ReuseMatching("win_2".into()));
+        assert_eq!(resolve_pop_open(pops, &mk("com.mini.browser", None, true, Some(json!({"tabId": "t1"})))), PopOpenPlan::CreateNew);
+        assert_eq!(resolve_pop_open(pops, &mk("dev.mini.notes", None, false, Some(json!({"note": "n_1"})))), PopOpenPlan::ReuseMatching("win_2".into()));
     }
 
     #[test]
@@ -2548,6 +2859,38 @@ mod tests {
         assert_eq!(windows[1].1,"Other");
         assert!(windows[1].2.is_empty());
         assert_eq!(windows.len(),3);
+    }
+
+    #[test]
+    fn macos_menu_leaves_backquote_and_tilde_window_cycling_to_the_os() {
+        // Binding "`" or "~" in NSMenu races macOS's own `_cycleWindows:` (Symbolic HotKey 27) and bounces focus back and forth.
+        let src = include_str!("macos.rs");
+        for banned in ["miniCycleWindows", "\", \"`\",", "\", \"~\",", "CycleWindows"] {
+            assert!(!src.contains(banned), "macos.rs must not intercept ⌘` / ⌘~: found {banned:?}");
+        }
+    }
+
+    #[test]
+    fn hiding_the_main_window_hands_the_keyboard_to_the_last_pop_out() {
+        let order = |ids: &[&str]| ids.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let open = |id: &str| id.starts_with("win_");
+        // the main window had the keyboard: the pop-out before it is next, and is the primary window from now on
+        let mut o = order(&["win_2", "win_3", MAIN_WINDOW]);
+        assert_eq!(front_after_main_hides(&mut o, open).as_deref(), Some("win_3"));
+        assert_eq!(o, order(&["win_2", "win_3"]));
+        // the main window was behind: the front pop-out stays in front
+        let mut o = order(&[MAIN_WINDOW, "win_3", "win_2"]);
+        assert_eq!(front_after_main_hides(&mut o, open).as_deref(), Some("win_2"));
+        assert_eq!(o, order(&["win_3", "win_2"]));
+        // ids of windows that closed are skipped
+        let mut o = order(&["win_2", "gone", MAIN_WINDOW]);
+        assert_eq!(front_after_main_hides(&mut o, |id| id == "win_2").as_deref(), Some("win_2"));
+        assert_eq!(o, order(&["gone", "win_2"]));
+        // no pop-out (background Mini): nothing to focus; hiding twice changes nothing
+        let mut o = order(&[MAIN_WINDOW]);
+        assert_eq!(front_after_main_hides(&mut o, open), None);
+        assert!(o.is_empty());
+        assert_eq!(front_after_main_hides(&mut o, open), None);
     }
 
     #[test]

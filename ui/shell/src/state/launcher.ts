@@ -1,13 +1,18 @@
 // The "All apps" launcher wired to the shell: pins persisted as the core setting `sidebar.pinnedApps` (a list of app ids, in the
 // order they were pinned; absent until the person pins or unpins something), recents kept on this device, the open state, and
 // what the sidebar should draw. The model and its tests are in launcherModel.ts.
-import { computed, effect } from "@preact/signals";
+import { computed, effect, signal } from "@preact/signals";
 import type { InstalledApp } from "@mini/types";
 import { api } from "../api/client";
 import { CORE } from "./layout";
 import { dedupedApps } from "./appListStore";
 import { createLauncherState, groupApps, pinSlots, sidebarApps, type InstallLike, type LauncherStorage } from "./launcherModel";
-import { contexts, eventTaps, focusView, focused, launchable, layout, openView, paletteOpen, readSetting, toast, winH } from "./store";
+import { contexts, eventTaps, focusView, focused, launchable, layout, maxPanes, openView, paletteOpen, popOut, readSetting, setMode, toast, winH } from "./store";
+import { columns } from "./layout";
+import { isDesktop, windowsSupported } from "./popWindows";
+import { announce } from "./announce";
+import { openOnStage } from "./stageMode";
+import { appSlotsOf, arrangeOptions, viewForSlot, type ArrangeOption, type ArrangeTarget } from "./launcherArrange";
 
 const PIN_KEY = "mini.sidebar.pinnedApps";
 const RECENT_KEY = "mini.apps.recent";
@@ -34,10 +39,64 @@ const CATEGORY_ICON: Record<string, string> = { browser: "globe", agent: "agent"
 /** The icon an app gets before its own icon.svg loads (or when it has none). */
 export const categoryIcon = (a: InstalledApp) => CATEGORY_ICON[a.manifest.category ?? ""] ?? "box";
 
-/** Bring an app's view to the front if it is open, otherwise open it. */
+/** Bring an app's view to the front if it is open, otherwise open it. From the launcher strip this attaches the stage. */
 export function openApp(app: InstalledApp) {
-  const it = layout.value.items.find((i) => i.appId === app.id && i.slot !== "sidebar-panel") ?? layout.value.items.find((i) => i.appId === app.id);
-  if (it) focusView(it.id); else openView({ appId: app.id });
+  openOnStage(() => {
+    const it = layout.value.items.find((i) => i.appId === app.id && i.slot !== "sidebar-panel") ?? layout.value.items.find((i) => i.appId === app.id);
+    if (it) focusView(it.id); else openView({ appId: app.id });
+  });
+}
+
+// ---------------------------------------------------------------- arranging from the launcher (state/launcherArrange.ts)
+
+export type LauncherGroupId = "pinned" | "recent" | "all" | "results";
+export interface LauncherDrag { appId: string; from: LauncherGroupId; x: number; y: number; over: ArrangeTarget | { pinIndex: number } | null }
+/** The tile being dragged, and what it is over. */
+export const launcherDrag = signal<LauncherDrag | null>(null);
+/** The app id whose arrange bar is open. */
+export const arrangeFor = signal<string | null>(null);
+
+/** The four arrange targets for `app` in this window, now. */
+export function arrangeOptionsFor(app: InstalledApp): ArrangeOption[] {
+  return arrangeOptions(app, { paneCount: columns(layout.value).length, maxPanes: maxPanes.value, slots: appSlotsOf(app), windows: !isDesktop() || windowsSupported() });
+}
+
+const ARRANGED: Record<ArrangeTarget, string> = { "attach-right": "opened to the right", split: "opened in a split", "dock-bottom": "docked at the bottom", window: "opened in its own window" };
+/** Open `app` at `target`. False (with the reason said) when the target is not available. */
+export function arrangeApp(app: InstalledApp, target: ArrangeTarget): boolean {
+  const name = app.manifest.name;
+  const opt = arrangeOptionsFor(app).find((o) => o.id === target);
+  if (!opt?.enabled) {
+    const why = opt?.reason ?? `${name} cannot be opened there.`;
+    toast(why, { icon: "warn" });
+    announce(why);
+    return false;
+  }
+  const main = app.manifest.views[0]?.id;
+  openOnStage(() => {
+    if (target === "attach-right") openView({ appId: app.id, placement: "beside" });
+    else if (target === "split") { if (layout.value.mode === 1) setMode(2); openView({ appId: app.id, placement: "beside", newInstance: true }); }
+    else if (target === "dock-bottom") openView({ appId: app.id, viewId: viewForSlot(app, "dock"), slot: "dock" });
+    else if (main) popOut({ appId: app.id, viewId: main }, { keep: true });
+  });
+  announce(`${name} ${opt.label === "Replace focused" ? "replaced the focused pane" : ARRANGED[target]}.`);
+  return true;
+}
+
+/** Move `app` to `toIndex` among the pins (pinning it there when it is not pinned), and say where it went. */
+export function reorderPin(app: InstalledApp, toIndex: number): void {
+  const before = pinnedNow.value;
+  const was = before.includes(app.id);
+  const next = launcher.reorderPin(app.id, toIndex, before);
+  const name = app.manifest.name;
+  const at = next.indexOf(app.id);
+  if (next === before) { announce(`${name} is already ${at <= 0 ? "first" : "last"}.`); return; }
+  announce(`${was ? "" : "Pinned "}${name}, position ${at + 1} of ${next.length}`);
+}
+/** One place earlier or later among the pins (Alt+Shift+Arrow). */
+export function movePin(app: InstalledApp, dir: -1 | 1): void {
+  const at = pinnedNow.value.indexOf(app.id);
+  if (at >= 0) reorderPin(app, at + dir);
 }
 
 /** Open the launcher (closing the palette: one thing at a time). */

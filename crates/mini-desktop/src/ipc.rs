@@ -1,10 +1,22 @@
 //! Small native requests from the shell (`window.ipc.postMessage(JSON.stringify(msg))`).
 
 use crate::ops::validate_external_url;
+use crate::registry::{WindowInfo, MAIN_WINDOW};
 use mini_contract::{MiniError, MiniResult};
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 const MAX_BODY: usize = 8 * 1024;
+/// The largest view transfer (one view, as JSON text) a `runtime.send` may carry, and how many views at once
+/// (three columns and the dock). The shell uses the same limits.
+pub const MAX_TRANSFER_JSON: usize = 8000;
+pub const MAX_TRANSFER_VIEWS: usize = 4;
+/// `runtime.send` alone may be larger than [`MAX_BODY`]: it carries up to [`MAX_TRANSFER_VIEWS`] transfers.
+const MAX_RUNTIME_BODY: usize = MAX_TRANSFER_VIEWS * MAX_TRANSFER_JSON + 1024;
+/// The envelope holds the message as a JSON string, so every quote in it is escaped.
+const MAX_ENVELOPE: usize = 2 * MAX_RUNTIME_BODY + 256;
+const MAX_REASON: usize = 200;
+/// How wide a `stage` strip or a `grow` step may be asked for (the window code clamps further).
+const MAX_STEP: f64 = 16_000.0;
 /// The largest `params` (as JSON text) a window request may carry: they travel in the new window's URL.
 pub const MAX_WINDOW_PARAMS: usize = 6 * 1024;
 const MAX_TITLE: usize = 200;
@@ -20,11 +32,7 @@ fn is_id(s: &str, allow_slash: bool) -> bool {
 fn parse_window_request(v: &Value) -> MiniResult<WindowRequest> {
     let app_id = v.get("appId").and_then(|x| x.as_str()).filter(|x| is_id(x, false)).ok_or_else(|| MiniError::invalid("appId is not a valid app id."))?;
     let view_id = v.get("viewId").and_then(|x| x.as_str()).filter(|x| is_id(x, false)).ok_or_else(|| MiniError::invalid("viewId is not a valid view id."))?;
-    let nonce = v
-        .get("nonce")
-        .and_then(|x| x.as_str())
-        .filter(|x| !x.is_empty() && x.len() <= 64 && x.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-')))
-        .ok_or_else(|| MiniError::invalid("nonce must be 1 to 64 letters, digits, _ or -."))?;
+    let nonce = parse_nonce(v)?;
     let params = match v.get("params") {
         None | Some(Value::Null) => None,
         Some(p) => {
@@ -50,7 +58,140 @@ fn parse_window_request(v: &Value) -> MiniResult<WindowRequest> {
                 .to_string(),
         ),
     };
-    Ok(WindowRequest { app_id: app_id.to_string(), view_id: view_id.to_string(), params, title, nonce: nonce.to_string(), new_instance, instance })
+    Ok(WindowRequest { app_id: app_id.to_string(), view_id: view_id.to_string(), params, title, nonce, new_instance, instance })
+}
+
+fn parse_nonce(v: &Value) -> MiniResult<String> {
+    v.get("nonce")
+        .and_then(|x| x.as_str())
+        .filter(|x| !x.is_empty() && x.len() <= 64 && x.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-')))
+        .map(str::to_string)
+        .ok_or_else(|| MiniError::invalid("nonce must be 1 to 64 letters, digits, _ or -."))
+}
+
+/// `main` or a pop-out's id (`win_N`), as the desktop makes them.
+pub fn is_window_id(s: &str) -> bool {
+    s == MAIN_WINDOW || s.strip_prefix("win_").is_some_and(|n| !n.is_empty() && n.len() <= 12 && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
+fn parse_window_id(v: &Value, key: &str) -> MiniResult<String> {
+    v.get(key).and_then(|x| x.as_str()).filter(|x| is_window_id(x)).map(str::to_string).ok_or_else(|| MiniError::invalid(format!("{key} is not a window id.")))
+}
+
+fn parse_edge(v: &Value, default: Option<AbsorbEdge>) -> MiniResult<AbsorbEdge> {
+    match v.get("edge") {
+        None | Some(Value::Null) => default.ok_or_else(|| MiniError::invalid("edge must be left, right, dock or auto.")),
+        Some(e) => match e.as_str() {
+            Some("left") => Ok(AbsorbEdge::Left),
+            Some("right") => Ok(AbsorbEdge::Right),
+            Some("dock") => Ok(AbsorbEdge::Dock),
+            Some("auto") => Ok(AbsorbEdge::Auto),
+            _ => Err(MiniError::invalid("edge must be left, right, dock or auto.")),
+        },
+    }
+}
+
+fn parse_view_info(v: &Value) -> MiniResult<WindowInfo> {
+    let app_id = v.get("appId").and_then(|x| x.as_str()).filter(|x| is_id(x, false)).ok_or_else(|| MiniError::invalid("appId is not a valid app id."))?;
+    let view_id = v.get("viewId").and_then(|x| x.as_str()).filter(|x| is_id(x, false)).ok_or_else(|| MiniError::invalid("viewId is not a valid view id."))?;
+    Ok(WindowInfo { app_id: app_id.to_string(), view_id: view_id.to_string() })
+}
+
+fn clean_text(s: &str) -> String {
+    s.chars().filter(|c| !c.is_control()).take(MAX_TITLE).collect()
+}
+
+/// One view on its way to another window: `{appId, viewId, params?, size?, handoff?: {title?, subtitle?}}`. Only these
+/// fields cross; anything else in the message is dropped.
+fn parse_view_transfer(v: &Value) -> MiniResult<Value> {
+    if !v.is_object() {
+        return Err(MiniError::invalid("Each view must be an object."));
+    }
+    let info = parse_view_info(v)?;
+    let mut out = Map::new();
+    out.insert("appId".into(), Value::String(info.app_id));
+    out.insert("viewId".into(), Value::String(info.view_id));
+    match v.get("params") {
+        None | Some(Value::Null) => {}
+        Some(p) => {
+            out.insert("params".into(), p.clone());
+        }
+    }
+    match v.get("size") {
+        None | Some(Value::Null) => {}
+        Some(n) => {
+            let n = n.as_f64().filter(|n| n.is_finite() && *n > 0.0 && *n <= MAX_STEP).ok_or_else(|| MiniError::invalid("size must be a positive number."))?;
+            out.insert("size".into(), serde_json::json!(n));
+        }
+    }
+    match v.get("handoff") {
+        None | Some(Value::Null) => {}
+        Some(Value::Object(h)) => {
+            let mut handoff = Map::new();
+            for key in ["title", "subtitle"] {
+                match h.get(key) {
+                    None | Some(Value::Null) => {}
+                    Some(Value::String(t)) => {
+                        handoff.insert(key.into(), Value::String(clean_text(t)));
+                    }
+                    Some(_) => return Err(MiniError::invalid(format!("handoff.{key} must be text."))),
+                }
+            }
+            out.insert("handoff".into(), Value::Object(handoff));
+        }
+        Some(_) => return Err(MiniError::invalid("handoff must be an object.")),
+    }
+    let out = Value::Object(out);
+    if out.to_string().len() > MAX_TRANSFER_JSON {
+        return Err(MiniError::invalid("That view carries too much to move to another window."));
+    }
+    Ok(out)
+}
+
+fn parse_runtime_send(v: &Value) -> MiniResult<RuntimeSend> {
+    let to = parse_window_id(v, "to")?;
+    let edge = parse_edge(v, None)?;
+    let nonce = parse_nonce(v)?;
+    let list = v.get("views").and_then(|x| x.as_array()).filter(|l| !l.is_empty() && l.len() <= MAX_TRANSFER_VIEWS).ok_or_else(|| MiniError::invalid(format!("views must hold 1 to {MAX_TRANSFER_VIEWS} views.")))?;
+    let views = list.iter().map(parse_view_transfer).collect::<MiniResult<Vec<Value>>>()?;
+    let close_source = match v.get("closeSource") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(b)) => *b,
+        Some(_) => return Err(MiniError::invalid("closeSource must be true or false.")),
+    };
+    Ok(RuntimeSend { to, edge, nonce, views, close_source })
+}
+
+fn parse_runtime_absorbed(v: &Value) -> MiniResult<ShellIpc> {
+    let nonce = parse_nonce(v)?;
+    let list = v.get("accepted").and_then(|x| x.as_array()).filter(|l| l.len() <= MAX_TRANSFER_VIEWS).ok_or_else(|| MiniError::invalid("accepted must be a list of view indexes."))?;
+    let mut accepted: Vec<usize> = Vec::with_capacity(list.len());
+    for i in list {
+        let i = i.as_u64().filter(|i| (*i as usize) < MAX_TRANSFER_VIEWS).ok_or_else(|| MiniError::invalid("accepted must be a list of view indexes."))? as usize;
+        if !accepted.contains(&i) {
+            accepted.push(i);
+        }
+    }
+    accepted.sort_unstable();
+    let reason = match v.get("reason") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(t)) => Some(t.chars().filter(|c| !c.is_control()).take(MAX_REASON).collect()),
+        Some(_) => return Err(MiniError::invalid("reason must be text.")),
+    };
+    Ok(ShellIpc::RuntimeAbsorbed { nonce, accepted, reason })
+}
+
+/// A new runtime id: `rt_` and 10 base-36 characters.
+pub fn new_runtime_id() -> String {
+    let hex = new_nonce();
+    let mut n = u64::from_str_radix(&hex[..16], 16).unwrap_or(0);
+    let mut out = [b'0'; 10];
+    for slot in out.iter_mut().rev() {
+        let d = (n % 36) as u8;
+        *slot = if d < 10 { b'0' + d } else { b'a' + d - 10 };
+        n /= 36;
+    }
+    format!("rt_{}", String::from_utf8_lossy(&out))
 }
 
 /// Percent-encode everything but the RFC 3986 unreserved characters.
@@ -77,7 +218,7 @@ pub fn pop_url(host_url: &str, req: &WindowRequest) -> String {
     url
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum WindowOp {
     Minimize,
     Zoom,
@@ -90,6 +231,58 @@ pub enum WindowOp {
     Title(String),
     /// Follow the shell's theme (macOS: the window's `NSAppearance`, so vibrancy and the traffic lights match).
     Appearance(Appearance),
+    /// Any shell window: show the main window (un-hide, un-minimize, focus).
+    ShowMain,
+    /// Shrink the window to the launcher strip, or bring back its full-stage width. The left edge and the height stay.
+    Stage(StageOp),
+    /// Make the window wider at one edge by `by` logical pixels, as far as its screen allows.
+    Grow { edge: GrowEdge, by: f64 },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum StageOp {
+    /// `width`: the strip's width in logical pixels (the window code picks a default and clamps it).
+    Strip { width: Option<f64> },
+    Full,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GrowEdge {
+    Right,
+}
+
+/// Where transferred views land in the window that takes them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AbsorbEdge {
+    Left,
+    Right,
+    Dock,
+    Auto,
+}
+
+impl AbsorbEdge {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            AbsorbEdge::Left => "left",
+            AbsorbEdge::Right => "right",
+            AbsorbEdge::Dock => "dock",
+            AbsorbEdge::Auto => "auto",
+        }
+    }
+}
+
+/// `{type:"runtime.send", to, edge, nonce, views:[ViewTransfer…], closeSource?}`: move views to another window. The
+/// desktop hands them to the target's shell and reports what it took (`__MINI_SHELL__.runtimeSent`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct RuntimeSend {
+    /// `main` or `win_N`.
+    pub to: String,
+    pub edge: AbsorbEdge,
+    pub nonce: String,
+    /// Validated transfers, holding only the fields that may cross a window boundary.
+    pub views: Vec<Value>,
+    /// Close the sending window when every view was accepted (a merge).
+    pub close_source: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -115,8 +308,19 @@ pub struct WindowRequest {
 #[derive(Debug, Clone, PartialEq)]
 pub enum ShellIpc {
     Window(WindowOp),
-    /// Only the main window's shell may ask; see [`WindowRequest`].
+    /// Any shell window may ask (only shell webviews carry the IPC nonce); the new window is placed beside the one
+    /// that asked. See [`WindowRequest`].
     OpenWindow(WindowRequest),
+    /// `{type:"runtime.views", views:[{appId, viewId}…]}`: a pop-out's shell says which views it shows now (at most 4).
+    RuntimeViews(Vec<WindowInfo>),
+    /// See [`RuntimeSend`].
+    RuntimeSend(RuntimeSend),
+    /// `{type:"runtime.absorbed", nonce, accepted:[index…], reason?}`: the target's answer to `runtimeAbsorb`.
+    RuntimeAbsorbed { nonce: String, accepted: Vec<usize>, reason: Option<String> },
+    /// `{type:"runtime.focus", windowId}`: bring a window to the front (the main window is shown if hidden).
+    RuntimeFocus { window_id: String },
+    /// `{type:"runtime.pull", windowId, edge?}`: ask window `windowId` to send every view it holds to the asking window.
+    RuntimePull { window_id: String, edge: AbsorbEdge },
     /// `{type:"windows"}`: send me the list of open pop-outs (`__MINI_SHELL__.windows`). The desktop also pushes it
     /// to every window whenever a pop-out opens or closes.
     Windows,
@@ -144,14 +348,21 @@ pub enum ShortcutIpc {
 /// Parse one message: `{"type":"window","op":"minimize|zoom|close|startDrag|moveBack"}`,
 /// `{"type":"window","op":"title","value":"…"}`, `{"type":"window.open","appId","viewId","params"?,"title"?,"nonce"}`,
 /// `{"type":"window","op":"appearance","value":"system|light|dark"}`, `{"type":"openExternal","url":"https://…"}`,
-/// `{"type":"occlude","on":bool}`, `{"type":"occlusionPainted","seq":n}` or `{"type":"viewport","w":n,"h":n}`.
+/// `{"type":"occlude","on":bool}`, `{"type":"occlusionPainted","seq":n}` or `{"type":"viewport","w":n,"h":n}`;
+/// `{"type":"window","op":"showMain"}`, `{"type":"window","op":"stage","value":"strip"|"full","width"?:n}`,
+/// `{"type":"window","op":"grow","edge":"right","by":n}`; and the runtime messages `runtime.views`, `runtime.send`,
+/// `runtime.absorbed`, `runtime.focus` and `runtime.pull` (see [`ShellIpc`]).
 /// Anything else is an error (and is ignored).
 pub fn parse(body: &str) -> MiniResult<ShellIpc> {
-    if body.len() > MAX_BODY {
+    if body.len() > MAX_RUNTIME_BODY {
         return Err(MiniError::invalid("That message is too large."));
     }
     let v: Value = serde_json::from_str(body).map_err(|_| MiniError::invalid("That message is not JSON."))?;
-    match v.get("type").and_then(|t| t.as_str()) {
+    let kind = v.get("type").and_then(|t| t.as_str());
+    if body.len() > MAX_BODY && kind != Some("runtime.send") {
+        return Err(MiniError::invalid("That message is too large."));
+    }
+    match kind {
         Some("window") => match v.get("op").and_then(|o| o.as_str()) {
             Some("minimize") => Ok(ShellIpc::Window(WindowOp::Minimize)),
             Some("zoom") => Ok(ShellIpc::Window(WindowOp::Zoom)),
@@ -168,6 +379,26 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
                 Some("dark") => Ok(ShellIpc::Window(WindowOp::Appearance(Appearance::Dark))),
                 _ => Err(MiniError::invalid("appearance must be system, light or dark.")),
             },
+            Some("showMain") => Ok(ShellIpc::Window(WindowOp::ShowMain)),
+            Some("stage") => match v.get("value").and_then(|o| o.as_str()) {
+                Some("strip") => {
+                    let width = match v.get("width") {
+                        None | Some(Value::Null) => None,
+                        Some(w) => Some(w.as_f64().filter(|w| w.is_finite() && *w > 0.0 && *w <= MAX_STEP).ok_or_else(|| MiniError::invalid("width must be a positive number."))?),
+                    };
+                    Ok(ShellIpc::Window(WindowOp::Stage(StageOp::Strip { width })))
+                }
+                Some("full") => Ok(ShellIpc::Window(WindowOp::Stage(StageOp::Full))),
+                _ => Err(MiniError::invalid("stage must be strip or full.")),
+            },
+            Some("grow") => {
+                let edge = match v.get("edge").and_then(|o| o.as_str()) {
+                    Some("right") => GrowEdge::Right,
+                    _ => return Err(MiniError::invalid("edge must be right.")),
+                };
+                let by = v.get("by").and_then(|x| x.as_f64()).filter(|x| x.is_finite() && *x > 0.0 && *x <= MAX_STEP).ok_or_else(|| MiniError::invalid("by must be a positive number."))?;
+                Ok(ShellIpc::Window(WindowOp::Grow { edge, by }))
+            }
             _ => Err(MiniError::invalid("Unknown window operation.")),
         },
         Some("log") => {
@@ -181,6 +412,14 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
         }
         Some("windows") => Ok(ShellIpc::Windows),
         Some("window.open") => Ok(ShellIpc::OpenWindow(parse_window_request(&v)?)),
+        Some("runtime.views") => {
+            let list = v.get("views").and_then(|x| x.as_array()).filter(|l| l.len() <= MAX_TRANSFER_VIEWS).ok_or_else(|| MiniError::invalid(format!("views must hold at most {MAX_TRANSFER_VIEWS} views.")))?;
+            Ok(ShellIpc::RuntimeViews(list.iter().map(parse_view_info).collect::<MiniResult<Vec<_>>>()?))
+        }
+        Some("runtime.send") => Ok(ShellIpc::RuntimeSend(parse_runtime_send(&v)?)),
+        Some("runtime.absorbed") => parse_runtime_absorbed(&v),
+        Some("runtime.focus") => Ok(ShellIpc::RuntimeFocus { window_id: parse_window_id(&v, "windowId")? }),
+        Some("runtime.pull") => Ok(ShellIpc::RuntimePull { window_id: parse_window_id(&v, "windowId")?, edge: parse_edge(&v, Some(AbsorbEdge::Auto))? }),
         Some("occlude") => match v.get("on").and_then(|o| o.as_bool()) {
             Some(on) => Ok(ShellIpc::Occlude { on }),
             None => Err(MiniError::invalid("on must be true or false.")),
@@ -237,7 +476,7 @@ pub fn new_nonce() -> String {
 /// Unwrap `{"n": nonce, "m": message}` as sent by the shell's init script (main frame only). Messages
 /// without the right nonce (from app iframes, which can reach WebKit's handler directly) are `None`.
 pub fn open_envelope(body: &str, nonce: &str) -> Option<String> {
-    if body.len() > MAX_BODY + 256 || nonce.is_empty() {
+    if body.len() > MAX_ENVELOPE || nonce.is_empty() {
         return None;
     }
     let v: Value = serde_json::from_str(body).ok()?;
@@ -451,6 +690,182 @@ mod tests {
         assert_eq!(parse(r#"{"type":"window","op":"title","value":"Notes \u0000 two"}"#).unwrap(), ShellIpc::Window(WindowOp::Title("Notes  two".into())));
         assert!(parse(r#"{"type":"window","op":"title"}"#).is_err());
         assert!(parse(r#"{"type":"window","op":"title","value":3}"#).is_err());
+    }
+
+    #[test]
+    fn show_main_stage_and_grow_parse() {
+        assert_eq!(parse(r#"{"type":"window","op":"showMain"}"#).unwrap(), ShellIpc::Window(WindowOp::ShowMain));
+        assert_eq!(parse(r#"{"type":"window","op":"stage","value":"strip","width":300}"#).unwrap(), ShellIpc::Window(WindowOp::Stage(StageOp::Strip { width: Some(300.0) })));
+        assert_eq!(parse(r#"{"type":"window","op":"stage","value":"strip"}"#).unwrap(), ShellIpc::Window(WindowOp::Stage(StageOp::Strip { width: None })));
+        assert_eq!(parse(r#"{"type":"window","op":"stage","value":"full"}"#).unwrap(), ShellIpc::Window(WindowOp::Stage(StageOp::Full)));
+        assert_eq!(parse(r#"{"type":"window","op":"grow","edge":"right","by":420}"#).unwrap(), ShellIpc::Window(WindowOp::Grow { edge: GrowEdge::Right, by: 420.0 }));
+        for bad in [
+            r#"{"type":"window","op":"stage"}"#,
+            r#"{"type":"window","op":"stage","value":"half"}"#,
+            r#"{"type":"window","op":"stage","value":"strip","width":"300"}"#,
+            r#"{"type":"window","op":"stage","value":"strip","width":0}"#,
+            r#"{"type":"window","op":"stage","value":"strip","width":-5}"#,
+            r#"{"type":"window","op":"stage","value":"strip","width":1e9}"#,
+            r#"{"type":"window","op":"grow","by":420}"#,
+            r#"{"type":"window","op":"grow","edge":"up","by":420}"#,
+            r#"{"type":"window","op":"grow","edge":"right"}"#,
+            r#"{"type":"window","op":"grow","edge":"right","by":0}"#,
+            r#"{"type":"window","op":"grow","edge":"right","by":"420"}"#,
+            r#"{"type":"window","op":"grow","edge":"right","by":1e9}"#,
+            r#"{"type":"window","op":"showmain"}"#,
+        ] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn runtime_views_are_validated() {
+        let ok = parse(r#"{"type":"runtime.views","views":[{"appId":"dev.mini.agent","viewId":"main"},{"appId":"dev.mini.notes","viewId":"list","extra":1}]}"#).unwrap();
+        assert_eq!(ok, ShellIpc::RuntimeViews(vec![WindowInfo { app_id: "dev.mini.agent".into(), view_id: "main".into() }, WindowInfo { app_id: "dev.mini.notes".into(), view_id: "list".into() }]));
+        assert_eq!(parse(r#"{"type":"runtime.views","views":[]}"#).unwrap(), ShellIpc::RuntimeViews(vec![]));
+        let v = r#"{"appId":"a","viewId":"v"}"#;
+        assert!(parse(&format!(r#"{{"type":"runtime.views","views":[{v},{v},{v},{v}]}}"#)).is_ok());
+        assert!(parse(&format!(r#"{{"type":"runtime.views","views":[{v},{v},{v},{v},{v}]}}"#)).is_err(), "more than 4");
+        for bad in [
+            r#"{"type":"runtime.views"}"#,
+            r#"{"type":"runtime.views","views":{}}"#,
+            r#"{"type":"runtime.views","views":[{"viewId":"v"}]}"#,
+            r#"{"type":"runtime.views","views":[{"appId":"a"}]}"#,
+            r#"{"type":"runtime.views","views":[{"appId":"a/../b","viewId":"v"}]}"#,
+            r#"{"type":"runtime.views","views":[{"appId":"a","viewId":"x/y"}]}"#,
+            r#"{"type":"runtime.views","views":[{"appId":"a b","viewId":"v"}]}"#,
+            r#"{"type":"runtime.views","views":[{"appId":1,"viewId":"v"}]}"#,
+            r#"{"type":"runtime.views","views":["a/v"]}"#,
+        ] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn runtime_send_is_validated() {
+        let ok = parse(r#"{"type":"runtime.send","to":"main","edge":"right","nonce":"s-1","closeSource":true,"views":[{"appId":"dev.mini.agent","viewId":"main","params":{"t":"x"},"size":1.5,"handoff":{"title":"Agent \u0007","subtitle":"Thread","secret":"no"},"token":"no"}]}"#).unwrap();
+        assert_eq!(
+            ok,
+            ShellIpc::RuntimeSend(RuntimeSend {
+                to: "main".into(),
+                edge: AbsorbEdge::Right,
+                nonce: "s-1".into(),
+                views: vec![serde_json::json!({"appId": "dev.mini.agent", "viewId": "main", "params": {"t": "x"}, "size": 1.5, "handoff": {"title": "Agent ", "subtitle": "Thread"}})],
+                close_source: true,
+            }),
+            "only the transfer's own fields cross"
+        );
+        let min = parse(r#"{"type":"runtime.send","to":"win_12","edge":"auto","nonce":"n","views":[{"appId":"a","viewId":"v"}]}"#).unwrap();
+        let ShellIpc::RuntimeSend(r) = min else { panic!("not a send") };
+        assert_eq!((r.to.as_str(), r.edge, r.close_source, r.views.len()), ("win_12", AbsorbEdge::Auto, false, 1));
+        for edge in ["left", "right", "dock", "auto"] {
+            let ShellIpc::RuntimeSend(r) = parse(&format!(r#"{{"type":"runtime.send","to":"main","edge":"{edge}","nonce":"n","views":[{{"appId":"a","viewId":"v"}}]}}"#)).unwrap() else { panic!() };
+            assert_eq!(r.edge.as_str(), edge);
+        }
+        let v = r#"{"appId":"a","viewId":"v"}"#;
+        for bad in [
+            // bad `to`
+            format!(r#"{{"type":"runtime.send","edge":"auto","nonce":"n","views":[{v}]}}"#),
+            format!(r#"{{"type":"runtime.send","to":"win_","edge":"auto","nonce":"n","views":[{v}]}}"#),
+            format!(r#"{{"type":"runtime.send","to":"win_1x","edge":"auto","nonce":"n","views":[{v}]}}"#),
+            format!(r#"{{"type":"runtime.send","to":"insp_1","edge":"auto","nonce":"n","views":[{v}]}}"#),
+            format!(r#"{{"type":"runtime.send","to":"browser:abc","edge":"auto","nonce":"n","views":[{v}]}}"#),
+            format!(r#"{{"type":"runtime.send","to":3,"edge":"auto","nonce":"n","views":[{v}]}}"#),
+            // bad edge
+            format!(r#"{{"type":"runtime.send","to":"main","nonce":"n","views":[{v}]}}"#),
+            format!(r#"{{"type":"runtime.send","to":"main","edge":"top","nonce":"n","views":[{v}]}}"#),
+            format!(r#"{{"type":"runtime.send","to":"main","edge":1,"nonce":"n","views":[{v}]}}"#),
+            // missing or bad nonce
+            format!(r#"{{"type":"runtime.send","to":"main","edge":"auto","views":[{v}]}}"#),
+            format!(r#"{{"type":"runtime.send","to":"main","edge":"auto","nonce":"bad nonce","views":[{v}]}}"#),
+            format!(r#"{{"type":"runtime.send","to":"main","edge":"auto","nonce":"","views":[{v}]}}"#),
+            // the count cap: none, or more than 4
+            r#"{"type":"runtime.send","to":"main","edge":"auto","nonce":"n"}"#.to_string(),
+            r#"{"type":"runtime.send","to":"main","edge":"auto","nonce":"n","views":[]}"#.to_string(),
+            format!(r#"{{"type":"runtime.send","to":"main","edge":"auto","nonce":"n","views":[{v},{v},{v},{v},{v}]}}"#),
+            // bad views
+            r#"{"type":"runtime.send","to":"main","edge":"auto","nonce":"n","views":["a/v"]}"#.to_string(),
+            r#"{"type":"runtime.send","to":"main","edge":"auto","nonce":"n","views":[{"appId":"a/../b","viewId":"v"}]}"#.to_string(),
+            r#"{"type":"runtime.send","to":"main","edge":"auto","nonce":"n","views":[{"appId":"a","viewId":"x/y"}]}"#.to_string(),
+            r#"{"type":"runtime.send","to":"main","edge":"auto","nonce":"n","views":[{"appId":"a"}]}"#.to_string(),
+            r#"{"type":"runtime.send","to":"main","edge":"auto","nonce":"n","views":[{"appId":"a","viewId":"v","size":"big"}]}"#.to_string(),
+            r#"{"type":"runtime.send","to":"main","edge":"auto","nonce":"n","views":[{"appId":"a","viewId":"v","size":-1}]}"#.to_string(),
+            r#"{"type":"runtime.send","to":"main","edge":"auto","nonce":"n","views":[{"appId":"a","viewId":"v","handoff":"t"}]}"#.to_string(),
+            r#"{"type":"runtime.send","to":"main","edge":"auto","nonce":"n","views":[{"appId":"a","viewId":"v","handoff":{"title":3}}]}"#.to_string(),
+            format!(r#"{{"type":"runtime.send","to":"main","edge":"auto","nonce":"n","closeSource":"yes","views":[{v}]}}"#),
+        ] {
+            assert!(parse(&bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn runtime_send_has_its_own_size_caps() {
+        let send = |views: Vec<Value>| serde_json::json!({"type": "runtime.send", "to": "main", "edge": "auto", "nonce": "n", "views": views}).to_string();
+        let view = |n: usize| serde_json::json!({"appId": "a", "viewId": "v", "params": {"x": "y".repeat(n)}});
+        // four views near the per-view cap are more than any other message may be, and pass
+        let big = send(vec![view(7900), view(7900), view(7900), view(7900)]);
+        assert!(big.len() > MAX_BODY);
+        let ShellIpc::RuntimeSend(r) = parse(&big).unwrap() else { panic!("not a send") };
+        assert_eq!(r.views.len(), 4);
+        assert!(r.views.iter().all(|v| v.to_string().len() <= MAX_TRANSFER_JSON));
+        // one view over the per-view cap does not
+        assert!(parse(&send(vec![view(MAX_TRANSFER_JSON)])).is_err());
+        // and the whole message is bounded
+        assert!(parse(&send(vec![view(MAX_RUNTIME_BODY)])).is_err());
+        // no other message borrows the larger limit
+        let other = serde_json::json!({"type": "runtime.views", "views": [], "pad": "p".repeat(MAX_BODY)}).to_string();
+        assert!(parse(&other).is_err());
+        // the envelope lets the largest send through, with its quotes escaped
+        let nonce = new_nonce();
+        let env = serde_json::json!({"n": nonce, "m": big}).to_string();
+        assert_eq!(open_envelope(&env, &nonce).as_deref(), Some(big.as_str()));
+    }
+
+    #[test]
+    fn runtime_absorbed_focus_and_pull_parse() {
+        assert_eq!(parse(r#"{"type":"runtime.absorbed","nonce":"s-1","accepted":[2,0,2]}"#).unwrap(), ShellIpc::RuntimeAbsorbed { nonce: "s-1".into(), accepted: vec![0, 2], reason: None });
+        assert_eq!(
+            parse(r#"{"type":"runtime.absorbed","nonce":"s-1","accepted":[],"reason":"No room\n here"}"#).unwrap(),
+            ShellIpc::RuntimeAbsorbed { nonce: "s-1".into(), accepted: vec![], reason: Some("No room here".into()) }
+        );
+        for bad in [
+            r#"{"type":"runtime.absorbed","accepted":[0]}"#,
+            r#"{"type":"runtime.absorbed","nonce":"n"}"#,
+            r#"{"type":"runtime.absorbed","nonce":"n","accepted":"all"}"#,
+            r#"{"type":"runtime.absorbed","nonce":"n","accepted":[4]}"#,
+            r#"{"type":"runtime.absorbed","nonce":"n","accepted":[-1]}"#,
+            r#"{"type":"runtime.absorbed","nonce":"n","accepted":[0.5]}"#,
+            r#"{"type":"runtime.absorbed","nonce":"n","accepted":[0,1,2,3,0]}"#,
+            r#"{"type":"runtime.absorbed","nonce":"bad nonce","accepted":[0]}"#,
+            r#"{"type":"runtime.absorbed","nonce":"n","accepted":[0],"reason":7}"#,
+        ] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
+        assert_eq!(parse(r#"{"type":"runtime.focus","windowId":"win_3"}"#).unwrap(), ShellIpc::RuntimeFocus { window_id: "win_3".into() });
+        assert_eq!(parse(r#"{"type":"runtime.focus","windowId":"main"}"#).unwrap(), ShellIpc::RuntimeFocus { window_id: "main".into() });
+        assert_eq!(parse(r#"{"type":"runtime.pull","windowId":"win_3"}"#).unwrap(), ShellIpc::RuntimePull { window_id: "win_3".into(), edge: AbsorbEdge::Auto });
+        assert_eq!(parse(r#"{"type":"runtime.pull","windowId":"main","edge":"left"}"#).unwrap(), ShellIpc::RuntimePull { window_id: "main".into(), edge: AbsorbEdge::Left });
+        for bad in [
+            r#"{"type":"runtime.focus"}"#,
+            r#"{"type":"runtime.focus","windowId":"insp_1"}"#,
+            r#"{"type":"runtime.focus","windowId":"win_3/../main"}"#,
+            r#"{"type":"runtime.focus","windowId":3}"#,
+            r#"{"type":"runtime.pull"}"#,
+            r#"{"type":"runtime.pull","windowId":"win_x"}"#,
+            r#"{"type":"runtime.pull","windowId":"win_3","edge":"top"}"#,
+            r#"{"type":"runtime.nonsense"}"#,
+        ] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn runtime_ids_are_short_and_differ() {
+        let id = new_runtime_id();
+        assert!(id.starts_with("rt_") && id.len() == 13, "{id}");
+        assert!(id[3..].bytes().all(|b| b.is_ascii_digit() || b.is_ascii_lowercase()), "{id}");
+        assert_ne!(id, new_runtime_id());
+        assert!(is_window_id("main") && is_window_id("win_1") && !is_window_id("win_") && !is_window_id("win_-1") && !is_window_id("Main"));
     }
 
     #[test]

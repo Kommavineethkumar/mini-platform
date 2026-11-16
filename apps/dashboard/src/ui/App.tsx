@@ -1,5 +1,6 @@
 import { useEffect } from "preact/hooks";
-import { Button, Icon, Toast } from "@mini/kit";
+import { mini } from "@mini/sdk";
+import { Button, Icon, Toast, inShell } from "@mini/kit";
 import { StoreCtx, modal } from "./ctx";
 import { Grid } from "./Grid";
 import { Gallery } from "./Gallery";
@@ -10,13 +11,13 @@ import { IODialog, PresetsDialog, ResetDialog, SettingsDialog } from "./Dialogs"
 import { PulseStrip, SetupChecklist, useSetupAndPulse } from "./Setup";
 import type { Store } from "../store";
 
-function Toolbar({ store }: { store: Store }) {
+function Toolbar({ store, embedded }: { store: Store; embedded: boolean }) {
   const editing = store.editing.value;
   const fixed = store.fixed.value;
   const startsHere = store.policy.value.startPage === "dashboard";
   return (
     <header class="bar">
-      <h1>Dashboard</h1>
+      {!embedded && <h1>Dashboard</h1>}
       {fixed && <span class="muted org-note" role="note"><Icon name="lock" size={13} /> Your organization sets this dashboard</span>}
       {!fixed && startsHere && <span class="muted org-note" role="note"><Icon name="info" size={13} /> Your organization opens Mini here</span>}
       <span class="grow" />
@@ -49,12 +50,17 @@ export function App({ store }: { store: Store }) {
     return () => window.removeEventListener("keydown", k);
   }, [store]);
   useSetupAndPulse(store);
+  // The shell names the app; the title reports the mode or the open sheet.
+  const embedded = inShell();
+  const activeTitle = m?.t === "gallery" ? "Add widget" : m?.t === "builder" ? (m.edit ? "Edit widget" : "Build widget") : m?.t === "io" ? "Export or import"
+    : m?.t === "reset" ? "Reset" : m?.t === "settings" ? "Widget settings" : store.editing.value ? "Editing" : "Overview";
+  useEffect(() => { try { mini.ui?.setTitle?.(activeTitle, "Dashboard"); } catch { /* not hosted */ } }, [activeTitle]);
   useEffect(() => { const t = store.toastText.value; if (!t) return; const h = setTimeout(() => { if (store.toastText.value === t) store.toastText.value = undefined; }, 4200); return () => clearTimeout(h); }, [store.toastText.value]);
 
   return (
     <StoreCtx.Provider value={store}>
-      <div class={`dash${store.editing.value ? " is-editing" : ""}`}>
-        {doc && <Toolbar store={store} />}
+      <div class={`dash${store.editing.value ? " is-editing" : ""}${embedded ? " embedded" : ""}`}>
+        {doc && <Toolbar store={store} embedded={embedded} />}
         <div class="scroll">
           {store.loadError.value && <div class="blank" role="alert"><p class="bad-t">Couldn't load your dashboard: {store.loadError.value}</p><Button onClick={() => void store.load()}>Try again</Button></div>}
           {doc && <PulseStrip store={store} />}

@@ -1,27 +1,140 @@
-// A view in its own window (CONTRACT § 5, "Windows"): `/?pop=<app>/<view>`. Used by the desktop's native pop-out
-// windows and by the browser popup in `mini serve`. Only that one view, under a slim title bar with a menu
-// ("Move back to main window", "Close window"). The shell store, the event stream, the token push and the bridge
-// run here exactly as in the main window (the iframe's `AppFrame` does the bridge); only the layout is absent.
+// A window of its own (CONTRACT § 5, "Windows"; docs/design/magnetic-layout-and-runtimes.md § 2.3).
+//
+// `RuntimeWindow` is what `/?pop=<app>/<view>` and `/?runtime=<id>` show: the same `Panes` and frame layer as the
+// main window (1-3 columns and a dock), under a slim title bar. Its sidebar is closed until asked for (state/sidebar.ts
+// `runtimeSidebarOpen`) and then lists this window's apps, or the workspace (`sidebar.detachedScope`). With one view the pane header is
+// hidden and the bar carries that view's title, so a one-view window looks like the pop-out it replaces.
+//
+// `PopWindow` is the older single-view window, kept under its name until every import has moved.
 import { useEffect, useState } from "preact/hooks";
 import { AppIcon, Icon, IconButton, MenuItem, MenuSep, Popover, formatShortcut } from "@mini/kit";
 import { api } from "../api/client";
-import { CORE } from "../state/layout";
+import { CORE, columns } from "../state/layout";
+import { openLauncher } from "../state/launcher";
 import { pageIcon, pageTitle } from "../state/pages";
-import { bindWebPopSelf, closeThisWindow, desktopWindowId, moveBackToMain, popFrameId, requestWindows, setNativeTitle, windowTitleText } from "../state/popWindows";
-import { appById, hiddenFrames, popFrameHandoff, popParamsOverride, receivePopParams, titles } from "../state/store";
+import { bindWebPopSelf, closeThisWindow, desktopWindowId, moveBackToMain, popFrameId, requestWindows, setNativeTitle, showMainWindow, windowTitleText } from "../state/popWindows";
+import { appById, closeRuntimeWindow, closeView, dragging, focused, hiddenFrames, itemTitle, layout, mergeAllInto, peerWindows, popFrameHandoff, popParamsOverride, receivePopParams, sidebarResizing, sidebarWidth, titles, windowMode } from "../state/store";
 import { urlPopParams } from "../state/popHandoff";
 import { AppFrame } from "./AppFrame";
 import { CorePage } from "./CorePage";
 import { Overlays } from "./Frame";
+import { FrameLayer } from "./layer/FrameLayer";
+import { MagnetOverlay } from "./MagnetOverlay";
+import { Panes } from "./Panes";
+import { RuntimeSwitcher, openRuntimeSwitcher, toggleRuntimeSwitcher } from "./RuntimeSwitcher";
+import { Sidebar } from "./Sidebar";
+import { detachedSidebarScope, runtimeSidebarOpen, setDetachedSidebarScope, toggleRuntimeSidebar } from "../state/sidebar";
 import "./pop.css";
+import "./magnet.css";
 
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+const MINI = (window as unknown as { __MINI__?: { desktop?: boolean; platform?: string } }).__MINI__;
+const isMacDesktop = !!MINI?.desktop && MINI.platform === "macos";
 
 /** The `params` a pop-out was opened with (`?params=<json>`). */
 export function popParams(search = location.search): unknown {
   return urlPopParams(search);
 }
 
+/** A runtime window: its own panes, and a sidebar on request. */
+export function RuntimeWindow() {
+  const items = layout.value.items.filter((i) => i.slot !== "sidebar-panel");
+  const cols = columns(layout.value);
+  const single = items.length === 1;
+  const shown = focused.value ?? items[0] ?? null;
+  const focusCol = !shown ? "none" : cols[0]?.id === shown.id ? "first" : "other";
+  const t = shown ? itemTitle(shown) : null;
+  const live = shown ? titles.value[shown.id]?.title : undefined;
+  const name = t?.app ?? "Window";
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const mainThere = peerWindows.value.some((p) => p.windowId === "main");
+  const seed = windowMode.kind === "runtime" ? windowMode.seed : undefined;
+  const webKey = new URLSearchParams(location.search).get("window");
+  const effectiveWebKey = !seed || desktopWindowId() ? undefined : (webKey ?? `${seed.appId}_${seed.viewId}`);
+
+  const nativeTitle = windowTitleText(name, live);
+  useEffect(() => { document.title = `${nativeTitle} · Mini`; setNativeTitle(nativeTitle); }, [nativeTitle]);
+  useEffect(() => { requestWindows(); }, []);
+  useEffect(() => (seed ? bindWebPopSelf(effectiveWebKey, seed.appId, seed.viewId, receivePopParams) : undefined), [effectiveWebKey, seed?.appId, seed?.viewId]);
+  // Ctrl/Cmd+W closes the focused view (the last one takes the window); Mod+Shift+W always closes the window;
+  // Mod+Shift+M / Ctrl+Alt+M toggles the runtime switcher symmetrically with the main window.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.repeat || e.isComposing) return;
+      const mod = isMac ? e.metaKey : e.ctrlKey;
+      const k = e.key.toLowerCase();
+      if ((mod && !e.altKey && e.shiftKey && k === "m") || (e.ctrlKey && e.altKey && !e.metaKey && !e.shiftKey && k === "m")) {
+        e.preventDefault(); e.stopPropagation(); toggleRuntimeSwitcher(); return;
+      }
+      if (!mod || e.altKey || k !== "w") return;
+      e.preventDefault(); e.stopPropagation();
+      if (e.shiftKey) { closeRuntimeWindow(); return; }
+      const open = layout.value.items.filter((i) => i.slot !== "sidebar-panel");
+      const f = focused.value;
+      if (open.length > 1 && f) closeView(f.id); else closeRuntimeWindow();
+    };
+    // The sidebar, as in the main window (Frame.tsx): Mod+\ and Ctrl+Alt+S anywhere; Cmd+S on the Mac desktop unless
+    // the key belongs to a field being edited.
+    const onSidebarKey = (e: KeyboardEvent) => {
+      if (e.repeat || e.isComposing || e.defaultPrevented) return;
+      const mod = isMac ? e.metaKey : e.ctrlKey;
+      const k = e.key.toLowerCase();
+      const editing = e.target instanceof Element && !!e.target.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]');
+      const hit = (mod && !e.altKey && !e.shiftKey && e.key === "\\") || (e.ctrlKey && e.altKey && !e.metaKey && k === "s")
+        || (isMacDesktop && e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && k === "s" && !editing);
+      if (!hit) return;
+      e.preventDefault(); e.stopPropagation();
+      toggleRuntimeSidebar();
+    };
+    window.addEventListener("keydown", onSidebarKey);
+    window.addEventListener("keydown", onKey);
+    return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("keydown", onSidebarKey); };
+  }, []);
+
+  const pick = (f: () => void) => () => { setMenu(null); f(); };
+  const sbOpen = runtimeSidebarOpen.value;
+  const scope = detachedSidebarScope.value;
+  const openAppIds = [...new Set(items.filter((i) => i.appId !== CORE).map((i) => i.appId))];
+  return (
+    <div class={`pop shell rt${sbOpen ? " with-sb" : " nosb"}${single ? " single" : ""}${dragging.value ? " is-dragging" : ""}${sidebarResizing.value ? " is-resizing sb-live" : ""}`} data-views={items.length} data-focus-col={focusCol}
+      style={sbOpen ? { "--sbw": `${sidebarWidth.value}px` } : undefined}>
+      {sbOpen && <Sidebar detachedAppIds={openAppIds} />}
+      <div class="pop-bar">
+        <IconButton icon="sidebar" label={sbOpen ? "Hide sidebar" : "Show sidebar"} pressed={sbOpen} onClick={() => toggleRuntimeSidebar()} />
+        <span class="ico" aria-hidden="true">
+          {!shown ? <Icon name="window" size={14} /> : shown.appId === CORE ? <Icon name={pageIcon(shown.viewId)} size={14} /> : <AppIcon src={api.iconUrl(shown.appId)} size={14} fallback="box" />}
+        </span>
+        <span class="app">{name}</span>
+        {live && live !== name && <><span class="sep" aria-hidden="true">/</span><span class="ttl">{live}</span></>}
+        {items.length > 1 && <span class="ttl rt-count">{items.length} panes</span>}
+        <span style={{ flex: 1 }} />
+        <IconButton icon="plus" label="Add app to this window" onClick={() => openLauncher()} />
+        <IconButton icon="columns" label="Windows" onClick={(e) => openRuntimeSwitcher(e.currentTarget as HTMLElement)} />
+        <IconButton icon="more" label="Window options" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.right - 252, y: r.bottom + 4 }); }} />
+        {menu && (
+          <Popover x={menu.x} y={menu.y} width={252} onClose={() => setMenu(null)} label="Window options">
+            <MenuItem icon="window" onClick={pick(showMainWindow)}>Show main window</MenuItem>
+            <MenuItem icon="sidebar" disabled={!items.length || !mainThere} onClick={pick(() => { void mergeAllInto("main"); })}>Move all to main window</MenuItem>
+            <MenuItem icon="columns" onClick={pick(() => openRuntimeSwitcher())}>Attach to window…</MenuItem>
+            <MenuSep />
+            <MenuItem icon="sidebar" shortcut={formatShortcut("Mod+\\")} onClick={pick(() => toggleRuntimeSidebar())}>{sbOpen ? "Hide sidebar" : "Show sidebar"}</MenuItem>
+            <MenuItem icon="window" check={scope === "app"} onClick={pick(() => setDetachedSidebarScope("app"))}>Sidebar: Current app</MenuItem>
+            <MenuItem icon="layers" check={scope === "workspace"} onClick={pick(() => setDetachedSidebarScope("workspace"))}>Sidebar: Full workspace</MenuItem>
+            <MenuSep />
+            <MenuItem icon="x" shortcut={formatShortcut("Mod+W")} onClick={pick(closeRuntimeWindow)}>Close window</MenuItem>
+          </Popover>
+        )}
+      </div>
+      <main id="main" class="rt-main" role="main"><Panes /></main>
+      <FrameLayer />
+      <MagnetOverlay />
+      <RuntimeSwitcher />
+      <Overlays />
+    </div>
+  );
+}
+
+/** The older one-view window. */
 export function PopWindow({ appId, viewId }: { appId: string; viewId: string }) {
   const app = appById.value.get(appId);
   const isCore = appId === CORE;

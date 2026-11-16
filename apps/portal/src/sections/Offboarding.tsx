@@ -1,7 +1,7 @@
 import { useMemo, useState } from "preact/hooks";
-import { Button, PageHead, Pill, Select, Sheet, Table, Who, Icon, KV } from "@mini/kit";
+import { Button, Pill, Select, Sheet, Table, Who, Icon, KV } from "@mini/kit";
 import * as api from "../portal";
-import { Async, EmptyState, Note, Page, confirmDialog, run, useBusy, useResource } from "../kitx";
+import { Async, EmptyState, Note, Page, confirmDialog, run, useBusy, useResource, PageHead } from "../kitx";
 import { ROLE_LABEL, can, type OrgRole } from "../perms";
 import { useSession } from "../session";
 import { bare, fmtTime, whenOptions } from "../util";

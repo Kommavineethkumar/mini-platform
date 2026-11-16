@@ -1,5 +1,5 @@
 // A1 · Agent chat (full page / pane): conversation list, thread, composer.
-import { Button, Checkbox, Icon, IconButton, Pill, Popover, Skeleton, Tile, ago } from "@mini/kit";
+import { Button, Checkbox, Icon, IconButton, Pill, Popover, Skeleton, ago } from "@mini/kit";
 import { Fragment } from "preact";
 import { createPortal } from "preact/compat";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
@@ -534,7 +534,8 @@ export function Chat({ c }: { c: Controller }) {
   // On a narrow screen the chat list is a drawer over the thread: picking a chat closes it.
   const drawer = !wide && listOpen;
   const closeDrawer = () => { if (!wide) setShowList(false); };
-  // A new chat is the hero: the full backdrop with the composer card in the middle of it. A thread keeps only its rim.
+  // A new chat is the hero: the full backdrop with the composer card in the middle of it. A thread keeps the forest as a
+  // frame around the conversation, its text on smoked-glass cushions (`.ag-art-thread` in agent.css).
   const hero = page === "chat" && s.ready && !conv && !noModels;
   const title = page === "tasks" ? "Tasks" : conv?.title || "New chat";
   useEffect(() => {
@@ -558,7 +559,7 @@ export function Chat({ c }: { c: Controller }) {
     <div class={`ag-shell ag-workspace${drawer ? " list-drawer" : ""}`}>
       {listOpen && <ConvList c={c} s={s} onTasks={() => { setPage(page === "tasks" ? "chat" : "tasks"); closeDrawer(); }} tasksOpen={page === "tasks"} onNewBot={() => { setStudio("new"); closeDrawer(); }} onPicked={closeDrawer} />}
       {drawer && <div class="ag-list-scrim" aria-hidden="true" onClick={() => setShowList(false)} />}
-      <main class={`ag-main${hero ? " ag-hero" : ""}`}>
+      <main class={`ag-main${hero ? " ag-hero" : page === "chat" ? " ag-art-thread" : ""}`}>
         {page === "chat" && <DitherBackdrop key={hero ? "hero" : "thread"} variant={hero ? "hero" : "thread"} />}
         <header class={`ag-head ag-topbar${hosted ? " hosted" : ""}`}>
           <IconButton icon="sidebar" label={listOpen ? "Hide chats" : "Show chats"} expanded={listOpen} color={onArt} onClick={() => setShowList(!listOpen)} />

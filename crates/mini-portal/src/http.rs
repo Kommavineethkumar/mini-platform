@@ -453,6 +453,18 @@ pub fn router(state: PortalState) -> Router {
         .route("/orgs/{org}/overview", get(overview))
         .route("/orgs/{org}/events", get(org_events))
         .route(
+            "/orgs/{org}/collab/{scope_kind}/{scope_id}/{app_id}/{room}",
+            get(collab_load).delete(collab_delete),
+        )
+        .route(
+            "/orgs/{org}/collab/{scope_kind}/{scope_id}/{app_id}/{room}/ops",
+            post(collab_ops).layer(DefaultBodyLimit::max(4 * 1024 * 1024)),
+        )
+        .route(
+            "/orgs/{org}/collab/{scope_kind}/{scope_id}/{app_id}/{room}/presence",
+            post(collab_presence),
+        )
+        .route(
             "/orgs/{org}/snapshots",
             get(list_snapshots)
                 .post(create_snapshot)
@@ -2289,6 +2301,76 @@ async fn org_events(
     )
     .await?;
     Ok(Json(v).into_response())
+}
+
+// ---------------------------------------------------------------- collab rooms
+
+use crate::service::collab;
+
+#[derive(Deserialize, Default)]
+struct CollabQ {
+    since: Option<i64>,
+}
+
+/// Over a room limit: `413 too_large`. Everything else keeps its contract status.
+fn collab_error(e: MiniError) -> Result<Response, ApiError> {
+    if !collab::is_too_large(&e) {
+        return Err(ApiError(e));
+    }
+    let body = json!({"error": {"code": "too_large", "message": e.message, "detail": e.detail}});
+    Ok((StatusCode::PAYLOAD_TOO_LARGE, Json(body)).into_response())
+}
+
+async fn collab_load(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(p): Path<collab::RoomPath>,
+    Q(q): Q<CollabQ>,
+) -> ApiResult {
+    read!(s, c, |tx, u| collab::load(tx, u, &p, q.since))
+}
+
+async fn collab_ops(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(p): Path<collab::RoomPath>,
+    JsonIn(b): JsonIn<collab::OpsIn>,
+) -> Result<Response, ApiError> {
+    let user = c.user;
+    match s.store.write(move |tx| collab::send(tx, &user, &p, b)).await {
+        Ok((answer, event)) => {
+            // After the commit, like audit-born events: a rolled-back change is never announced.
+            if let Some(event) = event {
+                s.events().publish_collab_ops(event);
+            }
+            Ok(Json(answer).into_response())
+        }
+        Err(e) => collab_error(e),
+    }
+}
+
+async fn collab_presence(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(p): Path<collab::RoomPath>,
+    JsonIn(b): JsonIn<Value>,
+) -> Result<Response, ApiError> {
+    let user = c.user;
+    match s.store.read(move |tx| collab::presence(tx, &user, &p, b)).await {
+        Ok(event) => {
+            s.events().publish_collab_presence(event);
+            Ok(Json(json!({"ok": true})).into_response())
+        }
+        Err(e) => collab_error(e),
+    }
+}
+
+async fn collab_delete(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(p): Path<collab::RoomPath>,
+) -> ApiResult {
+    write!(s, c, |tx, u| collab::delete(tx, u, &p))
 }
 
 // ---------------------------------------------------------------- shared snapshots

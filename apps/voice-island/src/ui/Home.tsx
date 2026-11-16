@@ -2,6 +2,7 @@
 // The island itself lives in the `bar` view, which the shell keeps in the top band; this view only asks the shell to start it.
 import { useEffect, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
+import { inShell } from "@mini/kit";
 import type { IslandController } from "../controller";
 import { shortcutLabel } from "../core/keys";
 import type { VoiceSettings } from "../core/types";
@@ -26,7 +27,7 @@ export function Home({ ctl, host, settings }: { ctl: IslandController; host: Hos
     const offCtl = ctl.subscribe(() => tick((n) => n + 1));
     const onFocus = () => { void ctl.refreshChoice(); void host.refreshAgent().then(() => setAgentOk(host.agentInstalled() !== false)); };
     window.addEventListener("focus", onFocus);
-    mini.ui.setTitle("Voice Island");
+    try { mini.ui?.setTitle?.("Voice Island"); } catch { /* the title is a nicety */ }
     return () => { offSettings(); offCtl(); window.removeEventListener("focus", onFocus); };
   }, []);
 
@@ -37,8 +38,14 @@ export function Home({ ctl, host, settings }: { ctl: IslandController; host: Hos
   return (
     <div class="vh mini-root">
       <div class="vh-card">
-        <button type="button" class="vh-orb" aria-label="Start a voice session" onClick={startFromHome} />
-        <h1>Voice Island</h1>
+        <button type="button" class="vh-orb" aria-label="Start a voice session" onClick={startFromHome}>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="9" y="3" width="6" height="11" rx="3" />
+            <path d="M5 11a7 7 0 0 0 14 0" />
+            <path d="M12 18v3" />
+          </svg>
+        </button>
+        {!inShell() && <h1>Voice Island</h1>}
         <p>Talk to Mini from anywhere. While you talk, the top bar becomes the island: an orb that moves with your voice, your words across the bar, and Mute and Done. Say what you want and it goes to the Agent.</p>
         <div class="vh-row">
           <button type="button" class="btn primary" onClick={startFromHome}>Start talking</button>

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { PtySession, mini } from "@mini/sdk";
-import { Button, Checkbox, Dialog, Empty, ErrorNote, Icon, IconButton, MenuItem, Pill, Popover, Spinner } from "@mini/kit";
+import { Button, Checkbox, Dialog, ErrorNote, Icon, IconButton, MenuItem, Popover, Spinner, inShell } from "@mini/kit";
 import { FIND_CLOSED, FindBar, type FindState } from "./FindBar";
 import { CommandHistory } from "./history";
 import { HistoryPicker } from "./HistoryPicker";
@@ -316,7 +316,7 @@ export function App() {
   }, [select, close]);
 
   const active = sessions?.find((s) => s.id === activeId);
-  useEffect(() => { mini.ui.setTitle("Terminal", active?.title); }, [active?.title]);
+  useEffect(() => { try { mini.ui?.setTitle?.(active?.title || "Terminal", "Terminal"); } catch { /* the title is a nicety */ } }, [active?.title]);
   useEffect(() => { if (activeId) requestAnimationFrame(() => live.current.get(activeId)?.safeFit()); }, [compact, activeId]);
 
   const doCopy = async () => { setMenu(null); const t = selection || (activeId ? live.current.get(activeId)?.term.getSelection() : "") || ""; if (t) mini.ui.toast((await copyToClipboard(t)) ? "Copied" : "Could not copy"); };
@@ -331,6 +331,7 @@ export function App() {
   const actions = (
     <>
       <IconButton icon="agent" label="Ask the agent about the selection" onClick={askAgent} disabled={!selection.trim()} color={selection.trim() ? "var(--agent)" : undefined} />
+      <IconButton icon="search" label="Find in this session" onClick={openFind} disabled={!activeId} />
       <IconButton icon="history" label="Command history (Ctrl+Alt+R)" onClick={() => (histOpen ? closeHistory() : openHistory())} disabled={!activeId} />
       <IconButton icon="plus" label="New terminal session" onClick={() => void newSession()} disabled={busy} />
       <IconButton icon="x" label="Close this session" onClick={() => activeId && void close(activeId)} disabled={!activeId} />
@@ -344,20 +345,20 @@ export function App() {
           <div class="tabs" role="tablist" aria-label="Terminal sessions">
             {(sessions ?? []).map((s) => (
               <button type="button" role="tab" key={s.id} class={`tab${s.ended ? " ended" : ""}`} aria-selected={s.id === activeId} onClick={() => select(s.id)}>
-                <span class="dot" />{s.title}
+                <span class="dot" aria-hidden="true" />{s.title}
               </button>
             ))}
             <span style={{ flex: 1 }} />
-            {actions}
+            <span class="acts">{actions}</span>
           </div>
         ) : (
           <div class="phead">
-            <Icon name="term" size={14} />
-            <span class="crumb">Terminal</span>
-            {active && <><span class="crumb">/</span><span class="name">{active.title}</span></>}
+            {/* Inside Mini the shell already shows the app's icon and name: only the session is named here. */}
+            {!inShell() && <><Icon name="term" size={14} /><span class="crumb">Terminal</span></>}
+            {active && <>{!inShell() && <span class="crumb">/</span>}<span class={`session${active.ended ? " ended" : ""}`}><span class="dot" aria-hidden="true" /><span class="name">{active.title}</span></span></>}
             {busy && <Spinner />}
             <span class="grow" />
-            {actions}
+            <span class="acts">{actions}</span>
           </div>
         )}
         {error && <div class="banner"><ErrorNote error={error} /></div>}
@@ -367,7 +368,15 @@ export function App() {
           {sessions === null && !error && <div class="overlay"><Spinner size={16} /></div>}
           {(empty || (sessions !== null && !activeId && !busy)) && (
             <div class="overlay" style={{ zIndex: 2 }}>
-              <Empty icon="term" title={error ? "Terminal can't start" : "No terminal sessions"} sub={error ? undefined : "Start a shell in your workspace folder. It keeps running if you close this view."} action={<Button kind="primary" icon="plus" onClick={() => void newSession()} disabled={busy}>New session</Button>} />
+              <div class="studio-empty">
+                <div class="se-icon" aria-hidden="true"><Icon name="term" size={20} /></div>
+                <h2 class="se-title">{error ? "Terminal can't start" : "No terminal sessions"}</h2>
+                {!error && <p class="se-sub">Start a shell in your workspace folder. It keeps running if you close this view.</p>}
+                <div class="se-actions">
+                  <button type="button" class="se-btn primary" onClick={() => void newSession()} disabled={busy}><Icon name="plus" size={14} />New session</button>
+                </div>
+                {!error && <p class="se-keys"><span class="kbd">{MOD}F</span> find <span class="kbd">{MOD}K</span> clear <span class="kbd">{OS === "mac" ? "⌘⇧A" : "Ctrl+Shift+A"}</span> ask the agent</p>}
+              </div>
             </div>
           )}
         </div>
@@ -375,16 +384,16 @@ export function App() {
 
       {!compact && (
         <aside class="side" aria-label="Sessions">
-          <div class="head"><Icon name="term" size={14} /><span style={{ flex: 1 }}>Sessions</span><IconButton icon="plus" label="New terminal session" onClick={() => void newSession()} disabled={busy} /></div>
+          <div class="head"><span>Sessions</span>{!!sessions?.length && <span class="count">{sessions.length}</span>}<span style={{ flex: 1 }} /><IconButton icon="plus" label="New terminal session" onClick={() => void newSession()} disabled={busy} /></div>
           <div class="list">
             {(sessions ?? []).map((s) => (
-              <button type="button" key={s.id} class="srow" aria-current={s.id === activeId} onClick={() => select(s.id)}>
-                <span style={{ color: "var(--muted)", display: "flex" }}><Icon name="term" size={14} /></span>
+              <button type="button" key={s.id} class={`srow${s.ended ? " ended" : ""}`} aria-current={s.id === activeId} onClick={() => select(s.id)}>
+                <span class="dot" aria-hidden="true" />
                 <span class="t"><b>{s.title}</b><span>{subline(s, s.id === activeId)}</span></span>
-                <Pill kind={s.ended ? "neutral" : "ok"} dot={!s.ended}>{s.ended ? "Ended" : "Running"}</Pill>
+                {s.ended && <span class="srow-state">Ended</span>}
               </button>
             ))}
-            {empty && <div style={{ padding: 16 }} class="muted">Sessions you start appear here.</div>}
+            {empty && <div style={{ padding: "12px 8px", fontSize: "12.5px" }} class="muted">Sessions you start appear here.</div>}
           </div>
         </aside>
       )}

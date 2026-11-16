@@ -42,7 +42,7 @@ export const FOCUS_POLL_MS = 400;
 /** After an outside press closed a menu, the click that follows it must not reach what was under the pointer. */
 export const SWALLOW_CLICK_MS = 450;
 
-interface Entry extends PopupSpec { trigger: FocusableLike | null }
+interface Entry extends PopupSpec { trigger: FocusableLike | null; closedBy?: PopupReason }
 
 const INTERACTIVE = 'button,a[href],[role="button"],[role="menuitem"],input,select,textarea,[tabindex]';
 
@@ -62,6 +62,7 @@ export function createPopupManager(env: PopupEnv) {
   function finish(e: Entry, reason: PopupReason) {
     const i = entries.indexOf(e);
     if (i < 0 || closing.has(e)) return;
+    e.closedBy = reason;
     closing.add(e);
     entries.splice(i, 1);
     try { e.close(reason); } finally { closing.delete(e); }
@@ -148,7 +149,7 @@ export function createPopupManager(env: PopupEnv) {
     if (poll !== null) env.clearInterval(poll);
     poll = null;
     // The click listener outlives the menu by one click: it is what swallows the closing press's click.
-    env.setTimeout(() => { if (!attached) env.win.removeEventListener("click", onClick, true); }, SWALLOW_CLICK_MS + 50);
+    env.setTimeout(() => { if (!attached && typeof env.win?.removeEventListener === "function") env.win.removeEventListener("click", onClick, true); }, SWALLOW_CLICK_MS + 50);
   }
 
   // ---- what had focus before (the trigger)
@@ -175,9 +176,12 @@ export function createPopupManager(env: PopupEnv) {
       const entry: Entry = { ...spec, trigger };
       entries.push(entry);
       attach();
-      return () => {
+      return (reason?: PopupReason) => {
         const i = entries.indexOf(entry);
         if (i >= 0) { entries.splice(i, 1); if (!entries.length) detach(); }
+        // Do not pull focus back into a window that is blurring or hiding.
+        const why = reason ?? entry.closedBy;
+        if (why === "blur" || why === "hidden") return;
         // Focus goes back to what opened the menu, unless something else has taken it since.
         const a = env.doc.activeElement;
         const free = !a || a === env.doc.body || entry.el.contains(a);

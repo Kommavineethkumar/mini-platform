@@ -61,12 +61,13 @@ export async function setup() {
   const host = binary ? await startRealHost(binary) : await startDevHost({ port: 0 });
   host.workspaceId ??= "local:dev";
   // The borrowed shell page (real host) is fulfilled by a route, which newer Chrome treats as a public page: let it reach 127.0.0.1.
-  const browser = await chromium.launch({ executablePath: CHROME, args: ["--no-sandbox", ...(binary ? ["--disable-features=LocalNetworkAccessChecks,PrivateNetworkAccessSendPreflights,BlockInsecurePrivateNetworkRequests"] : [])] });
+  const dsf = Number(process.env.MINI_DSF ?? 1);
+  const browser = await chromium.launch({ executablePath: CHROME, args: ["--no-sandbox", ...(dsf > 1 ? [`--force-device-scale-factor=${dsf}`] : []), ...(binary ? ["--disable-features=LocalNetworkAccessChecks,PrivateNetworkAccessSendPreflights,BlockInsecurePrivateNetworkRequests"] : [])] });
   const errors = [];
   /** Open app view `app` in the fake shell. Returns { page, frame }. */
   async function open(app, { theme = "light", slot = "pane", w = 900, h = 580, params, view = "main", onPage } = {}) {
     if (host.install) await host.install(app);
-    const page = await browser.newPage({ viewport: { width: w + 40, height: h + 160 }, deviceScaleFactor: Number(process.env.MINI_DSF ?? 1) });
+    const page = await browser.newPage({ viewport: { width: w + 40, height: h + 160 }, deviceScaleFactor: dsf });
     page.setDefaultTimeout(8000);
     onPage?.(page); // before the first request, so a check can watch everything the view asks the host for
     page.on("console", (m) => { if (m.type() === "error" || m.type() === "warning") errors.push(`[${app}] ${m.type()}: ${m.text()}`); });

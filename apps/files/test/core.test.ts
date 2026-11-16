@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { contentHash, isPdf, parseDelimited, previewOf, unifiedDiff } from "../src/core";
+import { contentHash, fileTone, isPdf, parseDelimited, previewOf, unifiedDiff } from "../src/core";
 
 describe("safe previews", () => {
   it("extracts CSV and TSV rows while honoring quoted delimiters", () => {
@@ -38,5 +38,16 @@ describe("PDF previews", () => {
     expect(p.content).toBeUndefined();
     expect(previewOf("big.pdf", "", 50_000_000).kind).toBe("pdf"); // no "preview limited" dead end
     expect(previewOf(".ssh/id.pdf", "", 10)).toMatchObject({ kind: "binary" }); // credential folders stay blocked
+  });
+});
+
+describe("file tones", () => {
+  it("tints folders, code, data, documents and images by family", () => {
+    expect(fileTone({ kind: "dir", name: "src" })).toBe("folder");
+    expect(fileTone({ kind: "file", name: "App.tsx" })).toBe("code");
+    expect(fileTone({ kind: "file", name: "data.JSON" })).toBe("data");
+    expect(fileTone({ kind: "file", name: "README.md" })).toBe("doc");
+    expect(fileTone({ kind: "file", name: "logo.svg" })).toBe("image");
+    expect(fileTone({ kind: "file", name: "Makefile" })).toBe("file");
   });
 });

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "preact/hooks";
-import { Button, IconButton, PageHead, Section, Sheet, Tile } from "@mini/kit";
+import { Button, IconButton, Section, Sheet, Tile } from "@mini/kit";
 import * as api from "../portal";
-import { Async, EmptyState, Page, confirmDialog, run, useResource } from "../kitx";
+import { Async, EmptyState, Page, confirmDialog, run, useResource, PageHead } from "../kitx";
 import { can } from "../perms";
 import { useSession } from "../session";
 import { bare, plural } from "../util";

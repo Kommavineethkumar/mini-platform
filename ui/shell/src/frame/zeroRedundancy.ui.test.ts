@@ -187,3 +187,12 @@ it("names the product only while nothing is open", () => {
   expect(root.querySelector(".topband .tb-title .a")).toBeNull();
   expect(root.querySelector(".topband .tb-title")!.textContent).toBe("Terminal");
 });
+
+it("opens a lone view's options from the keyboard in the band", () => {
+  show({ mode: 1, items: [term] });
+  const ev = new KeyboardEvent("keydown", { code: "KeyA", key: "a", ctrlKey: true, altKey: true, bubbles: true, cancelable: true });
+  // happy-dom reads Ctrl+Alt as AltGr; a keyboard without AltGr does not.
+  Object.defineProperty(ev, "getModifierState", { value: () => false });
+  act(() => { window.dispatchEvent(ev); });
+  expect(document.querySelector('[role="menu"][aria-label="View options"]')).not.toBeNull();
+});

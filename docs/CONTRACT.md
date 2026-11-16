@@ -195,7 +195,8 @@ Limits: HTTP callers are also bound by the host's JSON body limit (2 MB, about 1
 | `navigate` | `{id, url}` | `{}` |
 | `setBounds` | `{id, bounds}` | `{}` |
 | `show` / `hide` | `{id}` | `{}` |
-| `back` / `forward` / `reload` / `stop` | `{id}` | `{}` |
+| `back` / `forward` | `{id}` | `{navigated}` — boolean; `true` when a history entry exists in that direction and the engine accepts the navigation request, `false` when there is no entry (a no-op). It does not guarantee the page finished loading. Older hosts may return `{}`; treat a missing `navigated` as unknown, not `false`. |
+| `reload` / `stop` | `{id}` | `{}` |
 | `close` | `{id}` | `{}` |
 | `eval` | `{id, script}` (expression; result must be JSON-serializable) | `{result}` |
 | `find` | `{id, text, backwards?}` | `{found}` |
@@ -902,6 +903,13 @@ Shell-mediated messages (app → shell). The shell validates every message (sour
 | `requestRect` | `id?` | sends `rect`, then keeps sending it on layout changes |
 | `contextMenu` | `id?`, `items:[{id?, label?, icon?, danger?, disabled?, separator?}]`, `x?`, `y?` | shows a menu at `x,y` (iframe coordinates, default 24,24). With an `id`, the shell answers `commandResult {re: <id>, output: {selected: <item id> \| null}}` (item id defaults to its index; `null` = dismissed) |
 | `commandResult` | `re`, `output?`, `error?{code, message}` | reply to a shell → app `command` |
+| `collab.scope.get` | `id` | answers `collab.scope {re, scope}`. No answer while there is no workspace; the SDK then stays read-only. |
+| `collab.local` | `room` (≤ 64), `scopeKey`, `payload` (an object, ≤ 64 KB as JSON) | relays it to the same app's other frames, in this window and the other shell windows (`BroadcastChannel("mini.collab.v1")`). Never back to the sender, never to another app. |
+| `collab.status` | `room`, `status: "loading"\|"live"\|"offline"\|"closed"`, `readOnly`, `peers: [{id, name, role, hue, editing?}]` (≤ 64) | the top band's collaboration pill for the focused view |
+| `collab.mode` | `mode: "personal"\|"team"` | switches this app between the person's personal copy and the team scope, then sends `collab.scope` to every frame of the app |
+| `announce` | `text` (≤ 200), `priority?: "polite"\|"assertive"` (default `polite`) | speaks the text in the shell's live region. A hidden view is not spoken; a visible one at most once per 500 ms. |
+
+**Collaboration scope.** `init` carries `collab` (a `CollabScope`: `kind: "personal"|"workspace"|"project"`, `key`, `workspaceId`, `label`, `role`, `capabilities {canRead, canWrite, canArrange, isPersonal}`, `self?`) when a workspace is active. The shell sends `collab.scope {scope}` again whenever the context, the person's role or the app's personal-copy mode changes what the app may do. Roles `guest` and `viewer`, and any role the shell does not know, are read-only. Types: `sdk/types/collab.ts`.
 
 Shell → app: `init` (reply to `hello`), `theme`, `context` (on switch), `visibility {visible}`, `rect {x,y,w,h}` (iframe rect in window coordinates), `settings`, `slot {slot}`, `token {token}`, `lifecycle {state}`, `sidebar {visible}`, `audience {audience}` (who is looking at widgets: `{surface?, locked, presenting, widgetsWhenLocked, policy}`; sent after `init` and on every change, § 3.7), `motion {motion}`, `command {name, args, task?}`. `command` is used for: UI-handled actions (`name` = the action id, `args` = input; the app replies `commandResult {re, output | error}`, see `POST /api/v1/actions/ui-result` for the host side); `toast.action {action}`; `view.params` (see below); and the palette hand-off to the agent app (`name: "palette.ask"`, `args: {text}`, sent only when the agent view is already running; a newly opened agent view instead gets `init.view.params = {prompt, source: "palette"}`).
 
@@ -969,10 +977,46 @@ The shell also reports its viewport to the desktop, `{type:"viewport", w, h}` (C
 - **Opting out:** a view can set `"keepAlive": true` in its manifest ViewDef (Terminal, Voice Island, a running Agent) so it is never discarded.
 - **Hidden frames stay quiet:** they should stop timers and animations. The shell also throttles them by marking the iframe `inert`.
 
-**Windows.** `openView({…, slot: "window"})` or the pane menu's "Open in new window" opens the view in its own native window. The desktop gets IPC `{type: "window.open", appId, viewId, params, title, nonce}` and opens a window whose shell runs in pop mode (`/?pop=<appId>&view=<viewId>`, token injected like the main window).
+**Windows.** `openView({…, slot: "window"})` or the pane menu's "Open in new window" opens the view in its own native window. The desktop gets IPC `{type: "window.open", appId, viewId, params, title, nonce}` and opens a window whose shell runs as a runtime window (`/?pop=<appId>%2F<viewId>`, token injected like the main window).
 - **Pages follow the window:** native pages (`host.webview`) created by a frame in that window are placed in that window.
-- **Closing:** closing the window closes the view; the pane menu can also move it back to the main window.
+- **Closing:** closing the window closes its views; the pane menu can also move a view back to the main window. See "Window lifecycle" below.
 - **Platforms:** macOS, Linux and Windows each get a real window. In `mini serve` it is a browser popup.
+
+**Shell addresses.** Which shell an address is (`ui/shell/src/state/popWindows.ts`, `parseWindowMode`):
+
+| address | window |
+| --- | --- |
+| `/` | the main window |
+| `/?pop=<appId>%2F<viewId>[&params=<json>]` | a runtime window seeded with one view. App and view id are each URI-encoded and joined by an encoded `/`. `params` is JSON, at most 6000 characters; larger params do not fit in an address. |
+| `/?runtime=<rt_id>` | a runtime window seeded from a stored layout. `rt_id` is `rt_` and 10 characters of `a-z0-9`; anything else is ignored. |
+
+Both may be given: `pop` seeds the view and `runtime` names the stored layout. A `pop` with no app or no view, or a broken escape, is not a seed, and the address is the main window unless it has a valid `runtime`. The token is never in an address. On the desktop the window also gets `__MINI__.windowId` (`main` or `win_N`) and `__MINI__.runtimeId`.
+
+**Window lifecycle (desktop; `crates/mini-desktop/src/background.rs`, `close_decision`).** Every window is independent: a runtime window keeps its views and its runtime whatever happens to the main window. "Background mode" means the person turned it on, the organization allows it (`background.allow`) and Mini's icon is on screen.
+
+| the window closing | when | what happens |
+| --- | --- | --- |
+| `main` | a runtime window is open, or background mode is on | `main` hides; the process and every runtime window stay |
+| `main` | nothing else is open and background mode is off | Mini quits |
+| a runtime window | `main` is on screen, another runtime window is open, or background mode is on | only that window closes |
+| a runtime window | it was the last window on screen and background mode is off | it closes, then Mini quits |
+
+A hidden `main` comes back with `{type: "window", op: "showMain"}` from any window, with `runtime.focus {windowId: "main"}`, or from Mini's icon.
+
+**Desktop IPC for stages and runtimes** (shell → desktop over `window.ipc`; only shell webviews carry the IPC nonce, so an app frame cannot send these; `crates/mini-desktop/src/ipc.rs`). Anything malformed is ignored.
+
+| message | fields | desktop does |
+| --- | --- | --- |
+| `window` `op: "stage"` | `value: "strip"\|"full"`, `width?` (logical pixels, strip only; the shell sends 300) | shrinks the window to the launcher strip, or brings back its full-stage width. The left edge and the height stay. Sent only when `__MINI__.stageResize` is true. |
+| `window` `op: "grow"` | `edge: "right"`, `by` (logical pixels, positive) | makes the window wider at that edge, as far as its screen allows |
+| `window` `op: "showMain"` | | shows the main window (un-hide, un-minimize, focus) |
+| `runtime.views` | `views: [{appId, viewId}]` (at most 4) | records which views this window shows now, for the window list |
+| `runtime.send` | `to` (`main` or `win_N`), `edge: "left"\|"right"\|"dock"\|"auto"`, `nonce`, `views` (1 to 4 transfers, each at most 8000 characters of JSON), `closeSource?` | hands the views to the target's shell (`__MINI_SHELL__.runtimeAbsorb({from, edge, nonce, views})`). `closeSource: true` closes the sending window when every view was accepted (a merge). |
+| `runtime.absorbed` | `nonce`, `accepted: [index…]`, `reason?` (at most 200 characters) | the target's answer; the desktop tells the sender (`__MINI_SHELL__.runtimeSent({nonce, accepted, reason?})`). With no answer in 8000 ms the sender is told nothing was taken. |
+| `runtime.focus` | `windowId` | brings that window to the front; the main window is shown if it was hidden |
+| `runtime.pull` | `windowId`, `edge?` (default `auto`) | asks that window to send every view it holds to the asking window (`__MINI_SHELL__.runtimeSendAll({to, edge})`) |
+
+The sender removes a view from its own layout only after the target accepted it, so a refused or unanswered transfer loses nothing. In `mini serve` the same conversation runs between browser windows over `BroadcastChannel("mini.runtimes")`.
 
 ### Microphone (`device.microphone`)
 

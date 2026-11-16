@@ -3,7 +3,7 @@ import { EditorSelection, EditorState, Text, Transaction } from "@codemirror/sta
 import { gotoLine } from "@codemirror/search";
 import { EditorView } from "@codemirror/view";
 import { mini } from "@mini/sdk";
-import { Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Kbd, MenuItem, Popover, Segmented, Spinner } from "@mini/kit";
+import { Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, inShell, Kbd, MenuItem, Popover, Segmented, Spinner } from "@mini/kit";
 import { ASK_KINDS, askIntent, askPrompt, lineRange, selectionOf, type AskKind, type CodeSelection } from "./ask";
 import { baseExtensions, langCompartment } from "./cm";
 import { collapse, diffLines, diffStats, parseUnified, type DiffRow } from "./diff";
@@ -500,7 +500,7 @@ export function App() {
   const showEditor = isText && shown === "edit";
 
   useEffect(() => {
-    mini.ui.setTitle(tab ? `${tab.name}${tab.dirty ? " •" : ""}` : "Editor", tab ? `Editor · ${tab.draft ? tab.name : tab.path}` : undefined);
+    try { mini.ui?.setTitle?.(tab ? `${tab.name}${tab.dirty ? " •" : ""}` : "Editor", tab ? `Editor · ${tab.draft ? tab.name : tab.path}` : undefined); } catch { /* not hosted */ }
   }, [tab?.path, tab?.name, tab?.dirty]);
   useEffect(() => { const v = view.current; if (v) requestAnimationFrame(() => v.requestMeasure()); }, [showTree, compact, active, shown]);
 
@@ -536,9 +536,11 @@ export function App() {
   const diffRows = diffBase === "saved" ? unsaved : cp && "rows" in cp ? cp.rows : [];
   const stats = diffStats(diffRows);
   const modes: { value: Mode; label: string }[] = [{ value: "edit", label: "Edit" }, ...(isMd ? [{ value: "preview" as Mode, label: "Preview" }] : []), { value: "diff", label: "Diff" }];
+  // Hosted, the shell already shows the Editor's icon and name, so the path bar keeps only the file path and actions.
+  const shell = inShell();
 
   return (
-    <div ref={rootRef} class={`ed mini-root${compact ? " compact" : ""}`}>
+    <div ref={rootRef} class={`ed mini-root${compact ? " compact" : ""}${shell ? " in-shell" : ""}`}>
       {(noWorkspace || fatal) && !tab?.draft && <div class="center ed-blocker">{noWorkspace ?
         <Empty icon="folder" title="No workspace folder yet" sub="Editor works on the folder of your current workspace. Set one in Settings › Workspaces, then come back."
           action={<Button kind="primary" onClick={() => mini.ui.openView({ app: "core", view: "settings", params: { section: "workspaces" } })}>Open Workspace settings</Button>} /> :
@@ -556,9 +558,8 @@ export function App() {
       <div class="col">
         <div class="phead">
           {compact && <IconButton icon="sidebar" label={showTree ? "Hide files" : "Show files"} onClick={() => setShowTree((s) => !s)} />}
-          <Icon name="code" size={14} />
-          <span class="crumb">Editor</span>
-          {tab && <><span class="crumb">/</span><span class="path" title={tab.draft ? tab.name : tab.path}><bdi>{crumbs.join(" › ")}</bdi></span></>}
+          {!shell && <><Icon name="code" size={14} /><span class="crumb">Editor</span></>}
+          {tab && <>{!shell && <span class="crumb">/</span>}<span class="path" title={tab.draft ? tab.name : tab.path}><bdi>{crumbs.join(" › ")}</bdi></span></>}
           {!tab && <span style={{ flex: 1 }} />}
           {dirtyTab && <Button size="sm" kind="primary" onClick={() => void save()} disabled={saving.has(tab!.path)}>{saving.has(tab!.path) ? "Saving…" : "Save"}</Button>}
           {isText && <Segmented label="View" items={modes} value={shown} onChange={setMode} />}
@@ -572,7 +573,7 @@ export function App() {
           <div class="tabs" role="tablist" aria-label="Open files">
             {tabs.map((t) => (
               <div key={t.path} class="tab" role="tab" aria-selected={t.path === active} title={t.draft ? t.name : t.path}>
-                <button type="button" class="name" onClick={() => activate(t.path)}>{t.name}{t.dirty && <span class="dirty" aria-label="Unsaved changes" />}</button>
+                <button type="button" class="name" onClick={() => activate(t.path)}><Icon name="file" size={12} />{t.name}{t.dirty && <span class="dirty" aria-label="Unsaved changes" />}</button>
                 <button type="button" class="x" aria-label={`Close ${t.name}`} onClick={() => closeTab(t.path)}><Icon name="x" size={10} /></button>
               </div>
             ))}
@@ -596,7 +597,15 @@ export function App() {
           <div ref={host} class={`cm-host${showEditor ? "" : " off"}`} />
           {tab && tab.kind !== "text" && <div class="center"><Empty icon="file" title={tab.name} sub={tab.note} /></div>}
           {!tab && (
-            <div class="center"><Empty icon="code" title={tabs.length ? "Pick a tab" : "Open a file"} sub="Choose a file in the tree, press ⌘P to jump to one by name, or ⇧⌘F to find text in any file." action={<Button icon="search" onClick={() => void openQuick()}>Quick open <Kbd>⌘P</Kbd></Button>} /></div>
+            <div class="center"><div class="welcome">
+              <span class="welcome-icon" aria-hidden="true"><Icon name="code" size={20} /></span>
+              <h2 class="welcome-t">{tabs.length ? "Select a tab" : "Open a file"}</h2>
+              <p class="welcome-s">Pick a file from the sidebar, press ⌘P to jump by name, or ⇧⌘F to find in files.</p>
+              <div class="welcome-a">
+                <button type="button" class="ed-btn" onClick={() => void openQuick()}><Icon name="search" size={13} />Quick open <Kbd>⌘P</Kbd></button>
+                <button type="button" class="ed-btn" onClick={() => setNewFile("")}><Icon name="plus" size={13} />New file</button>
+              </div>
+            </div></div>
           )}
 
           {tab && shown === "preview" && (
@@ -639,9 +648,9 @@ export function App() {
         </div>
 
         <div class="status" role="status">
-          {showEditor ? <><span class="num">Ln {pos.line}, Col {pos.col}</span><span>{tab.lang ? LANG_LABEL[tab.lang] : "Plain text"}</span></> : isText ? <span>{shown === "diff" ? "Diff" : "Preview"} · read-only</span> : <span>{tabs.length} open</span>}
+          {showEditor ? <><span class="sb num">Ln {pos.line}, Col {pos.col}</span><span class="sb">{tab.lang ? LANG_LABEL[tab.lang] : "Plain text"}</span><span class="sb">UTF-8</span></> : isText ? <span class="sb">{shown === "diff" ? "Diff" : "Preview"} · read-only</span> : <span class="sb">{tabs.length} open</span>}
           <span class="grow" />
-          {tab && isText && (dirtyTab ? <span style={{ color: "var(--agent-ink)" }}>Unsaved · draft kept · <Kbd>⌘S</Kbd></span> : <span>Saved</span>)}
+          {tab && isText && (dirtyTab ? <span class="sb unsaved">Unsaved · draft kept · <Kbd>⌘S</Kbd></span> : <span class="sb saved"><Icon name="check" size={11} />Saved</span>)}
         </div>
       </div>
 

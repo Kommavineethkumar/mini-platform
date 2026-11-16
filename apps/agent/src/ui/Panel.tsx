@@ -11,6 +11,7 @@ import { IMODE_INFO } from "./Composer";
 import type { Controller, UiState } from "./controller";
 import { MemorySheet } from "./MemorySheet";
 import { Markdown } from "./markdown";
+import { inShell } from "./common";
 import { AskCard, Composer, NoModels, RequestCard, StatusPill, StepsBlock, openRun, openView, useCtl } from "./parts";
 
 const recent = (a: ConversationSummary, b: ConversationSummary) => Number(!!b.pinned) - Number(!!a.pinned) || b.updatedAt - a.updatedAt;
@@ -100,12 +101,27 @@ export function Panel({ c }: { c: Controller }) {
   const waiting = tools.find((x) => x.status === "waiting");
   const lastText = run?.segments.filter((x) => x.type === "text").map((x) => (x as { text: string }).text).join("\n\n").trim();
   const noModels = s.modelsLoaded && !s.models.length;
+  // The shell's panel header already names the app: hosted, the switcher alone says which chat or bot this is.
+  const [hosted] = useState(inShell);
+  const title = s.conv?.title || "Agent";
+  useEffect(() => {
+    if (!s.ready) return;
+    try {
+      c.mini.ui.setTitle(title, "Agent");
+    } catch {
+      // outside the shell
+    }
+  }, [s.ready, title]);
 
   return (
     <div class="ag-main ag-panel" style={{ height: "100%" }}>
-      <header class="ag-head">
-        <span class="crumb"><Icon name="agent" size={14} color="var(--agent)" />Agent</span>
-        <span class="muted">/</span>
+      <header class={`ag-head${hosted ? " hosted" : ""}`}>
+        {!hosted && (
+          <>
+            <span class="crumb"><Icon name="agent" size={14} color="var(--agent)" />Agent</span>
+            <span class="muted crumb-sep">/</span>
+          </>
+        )}
         <PanelSwitcher c={c} s={s} />
         <span style={{ flex: 1 }} />
         {run && <IconButton icon="history" label="Open run inspector" onClick={() => openRun(c, run.id)} />}

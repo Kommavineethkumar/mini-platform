@@ -1,4 +1,4 @@
-import "@mini/kit"; // design tokens and base styles; light and dark follow the shell
+import { inShell } from "@mini/kit"; // design tokens and base styles; light and dark follow the shell
 import { h, render } from "preact";
 import { mini } from "@mini/sdk";
 import { DEFAULT_BLUEPRINT, draftOf } from "./core/blueprints";
@@ -6,6 +6,7 @@ import { Store, type KvLike } from "./core/persist";
 import { App, type Host } from "./ui/App";
 import type { FsState } from "./ui/Ship";
 import "./styles.css";
+import "./stage.css";
 
 const root = document.getElementById("app")!;
 
@@ -42,7 +43,8 @@ async function boot() {
           new Promise<string>((_, no) => setTimeout(() => no(new Error("The agent took too long.")), 45000)),
         ])
       : null,
-    setTitle: (t, s) => { if (inside) mini.ui.setTitle(t, s); else document.title = s ? `${t} · ${s}` : t; },
+    setTitle: (t, s) => { if (inside) { try { mini.ui?.setTitle?.(t, s); } catch { /* not hosted */ } } else document.title = s ? `${t} · ${s}` : t; },
+    embedded: inShell(),
   };
   render(h(App, { initial: draft, host }), root);
 }

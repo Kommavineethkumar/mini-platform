@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Badge, Button, Empty, ErrorNote, Icon, IconButton, Kbd, PageHead, Pill, Segmented, Skeleton } from "@mini/kit";
+import { Badge, Button, Empty, ErrorNote, Icon, IconButton, Kbd, PageHead, Pill, Segmented, Skeleton, inShell } from "@mini/kit";
 import { FILTERABLE, GROUPABLE, agentNames, bare, inOrganisation, applyFieldFilter, applyFilter, cardFieldDefs, dayString, dueInfo, explain, fieldChoices, fieldsPatch, groupByColumn, groupTasks, indexFromY, isEmptyValue, labelKind, missingRequired, moveLocal, visibleFields } from "./core";
 import type { BlockedBy, BoardData, Column, Ctx, FieldDef, FieldValues, Filter, Milestone, Person, Task, TaskGroup } from "./core";
 import { apiFor, whoAmI } from "./api";
@@ -31,6 +31,8 @@ import { BlockedMoveDialog } from "./Blocked";
 import { applyKind, isDecision, reviewOverdue } from "./decisions";
 import type { KindFilter } from "./decisions";
 import { ShareDialog, ShortcutsDialog } from "./Overlays";
+
+const VIEW_TITLES: Record<ViewMode, string> = { board: "Board", table: "Table", timeline: "Timeline" };
 
 /** The view's `storage.kv`, guarded by the workspace the board was opened in: a write never lands in another one. */
 export function viewStore(workspace: string): KvStore {
@@ -163,11 +165,9 @@ export function Board({ ctx }: { ctx: Ctx }) {
     else mini.ui.toast("That task was not found on this board. It may be on another board, or deleted.");
   }, [data, wantTick]);
 
-  useEffect(() => {
-    if (!data) return;
-    const where = personal ? "Personal board" : [data.board.workspace?.name, data.board.project?.name].filter(Boolean).join(" · ");
-    mini.ui.setTitle("Team board", where || undefined);
-  }, [data?.board.workspace?.name, data?.board.project?.name]);
+  // The shell shows Team board's icon and name; the live title is the view in use (where the board lives is in the head).
+  const viewTitle = VIEW_TITLES[view];
+  useEffect(() => { try { mini.ui?.setTitle?.(viewTitle, "Team board"); } catch { /* not hosted */ } }, [viewTitle]);
 
   const meId = me?.id ?? "";
   const can = data?.can ?? { write: false, delete: false, columns: false };
@@ -392,17 +392,23 @@ export function Board({ ctx }: { ctx: Ctx }) {
   // ---- render
   const subtitle = [data?.board.workspace?.name, data?.board.project?.name].filter(Boolean).join(" · ");
   const empty = !!data && tasks.length === 0 && adding === null;
+  const embedded = inShell();
+  const headSub = personal ? <span class="tb-personal"><Pill icon="laptop">Personal board · On this device</Pill></span> : subtitle || (error ? undefined : <Skeleton width={150} height={11} />);
+  const headRight = can.write ? <Button kind="primary" icon="plus" onClick={() => setAdding(columns[0]?.id ?? "todo")}>New task</Button> : data ? <Pill icon="lock">View only</Pill> : undefined;
 
   return (
-    <div class="tb mini-root">
+    <div class={`tb mini-root${embedded ? " embedded" : ""}`}>
       <div class="tb-head">
-        <PageHead
-          icon="kanban"
-          title="Team board"
-          count={data ? tasks.length : undefined}
-          sub={personal ? <span class="tb-personal"><Pill icon="laptop">Personal board · On this device</Pill></span> : subtitle || (error ? undefined : <Skeleton width={150} height={11} />)}
-          right={can.write ? <Button kind="primary" icon="plus" onClick={() => setAdding(columns[0]?.id ?? "todo")}>New task</Button> : data ? <Pill icon="lock">View only</Pill> : undefined}
-        />
+        {embedded ? (
+          <div class="tb-head-row">
+            <h1 class="sr-only">Team board</h1>
+            {data && <Badge>{tasks.length}</Badge>}
+            <span class="tb-head-sub muted">{headSub}</span>
+            {headRight}
+          </div>
+        ) : (
+          <PageHead icon="kanban" title="Team board" count={data ? tasks.length : undefined} sub={headSub} right={headRight} />
+        )}
         <div class="tb-bar">
           <Segmented<Filter> label="Show tasks for" value={filter} onChange={setFilter}
             items={[{ value: "everyone", label: <><Icon name="users" size={13} /> Everyone</> }, { value: "me", label: <><Icon name="user" size={13} /> Me</> }, { value: "agents", label: <><Icon name="agent" size={13} /> Agents</> }]} />
@@ -571,8 +577,9 @@ function ColumnView(p: {
   return (
     <section class={`col${p.dropIndex !== null ? " over" : ""}`} role="listitem" aria-label={`${p.column.name}, ${p.total} ${p.total === 1 ? "task" : "tasks"}`} onDragOver={p.onDragOver} onDrop={p.onDrop}>
       <div class="col-head">
+        <span class="col-dot" aria-hidden="true" />
         <span class="name" title={p.column.name}>{p.column.name}</span>
-        <Badge>{p.filtered && p.total !== p.tasks.length ? `${p.tasks.length}/${p.total}` : p.total}</Badge>
+        <span class="col-count num">{p.filtered && p.total !== p.tasks.length ? `${p.tasks.length}/${p.total}` : p.total}</span>
         <span class="grow" />
         {p.canWrite && <IconButton icon="plus" label={`Add a task to ${p.column.name}`} onClick={p.onAdd} />}
       </div>

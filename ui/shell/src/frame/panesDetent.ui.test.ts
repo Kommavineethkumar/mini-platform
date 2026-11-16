@@ -1,0 +1,172 @@
+// @vitest-environment happy-dom
+// Grips rest on detents (magnetic-layout-and-runtimes.md § 3.1) and have a keyboard path (collaborative-sdk-and-accessibility.md § 6.2).
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { Panes, resizing } from "./Panes";
+import { columns, weights, type ShellLayout, type ViewItem } from "../state/layout";
+import { apps, detentCaught, focusedId, layout, winH, winW } from "../state/store";
+
+const ROW = 1200;
+const app = (id: string, name: string) => ({ id, enabled: true, manifest: { name, views: [{ id: "main", title: name, slots: ["pane", "dock", "sidebar-panel"] }] } }) as never;
+const item = (appId: string, slot: ViewItem["slot"] = "pane", size?: number): ViewItem => ({ id: `${appId}1`, appId, viewId: "main", slot, ...(size ? { size } : {}) }) as ViewItem;
+const root = document.createElement("div");
+document.body.appendChild(root);
+
+beforeEach(() => {
+  vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
+  // happy-dom lays nothing out: panes get the width their weight gives them in a 1200 px row.
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    const box = (width: number, height: number) => ({ x: 0, y: 0, left: 0, top: 0, right: width, bottom: height, width, height, toJSON: () => ({}) }) as DOMRect;
+    const id = this.dataset?.pane;
+    if (id) {
+      const cols = columns(layout.value), w = weights(cols), sum = w.reduce((a, b) => a + b, 0) || 1;
+      const k = cols.findIndex((c) => c.id === id);
+      return box(k < 0 ? ROW : (w[k]! / sum) * ROW, 600);
+    }
+    return this.classList?.contains("panes") ? box(ROW, 800) : box(0, 0);
+  });
+  // A grip drag writes the layout once per animation frame (Panes `frameCoalescer`); happy-dom has no frames, so each
+  // frame runs at once and every pointer move lands before the next assertion.
+  vi.spyOn(window, "requestAnimationFrame").mockImplementation((f: FrameRequestCallback) => { f(performance.now()); return 0; });
+  winW.value = 1400; winH.value = 858; // the panes area is 800 px before and after the first render
+  apps.value = [app("a", "Alpha"), app("b", "Beta"), app("d", "Dock")];
+  detentCaught.value = 0;
+});
+afterEach(() => { act(() => render(null, root)); apps.value = []; layout.value = { mode: 1, items: [] }; focusedId.value = null; vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+const show = (l: ShellLayout) => { layout.value = l; act(() => render(h(Panes, {}), root)); };
+const grip = (sel = ".grip.v") => root.querySelector<HTMLElement>(sel)!;
+const ptr = (type: string, x: number, o: PointerEventInit = {}) => act(() => { grip().dispatchEvent(new PointerEvent(type, { bubbles: true, clientX: x, pointerId: 1, ...o })); });
+const key = (k: string, o: KeyboardEventInit = {}, sel?: string) => act(() => { grip(sel).dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...o })); });
+const sizes = () => columns(layout.value).map((c) => c.size);
+const two = (): ShellLayout => ({ mode: 2, items: [item("a"), item("b")] });
+
+describe("dragging a grip", () => {
+  it("shows the detent ticks while dragging and removes them after", () => {
+    show(two());
+    expect(root.querySelector(".snap-ticks")).toBeNull();
+    ptr("pointerdown", 600);
+    expect([...root.querySelectorAll(".snap-tick .lbl")].map((e) => e.textContent)).toEqual(["25%", "33%", "50%", "67%", "75%"]);
+    ptr("pointerup", 600);
+    expect(root.querySelector(".snap-ticks")).toBeNull();
+  });
+  it("catches within 10px, holds to 18px, then lets go", () => {
+    show(two());
+    ptr("pointerdown", 600);
+    ptr("pointermove", 795);
+    expect(sizes()).toEqual([800, 400]);
+    expect(grip().dataset.snapped).toBe("1");
+    expect(root.querySelector(".snap-tick.on .lbl")!.textContent).toBe("67%");
+    ptr("pointermove", 815);
+    expect(sizes()).toEqual([800, 400]);
+    ptr("pointermove", 820);
+    expect(sizes()).toEqual([820, 380]);
+    expect(grip().dataset.snapped).toBeUndefined();
+    expect(root.querySelector(".snap-tick.on")).toBeNull();
+    ptr("pointerup", 820);
+    expect(detentCaught.value).toBe(0);
+  });
+  it("counts a grip that came to rest on a detent", () => {
+    show(two());
+    ptr("pointerdown", 600);
+    ptr("pointermove", 405);
+    expect(sizes()).toEqual([400, 800]);
+    ptr("pointerup", 405);
+    expect(detentCaught.value).toBe(1);
+    expect(grip().dataset.snapped).toBeUndefined();
+  });
+  it("Alt resizes freely", () => {
+    show(two());
+    ptr("pointerdown", 600);
+    ptr("pointermove", 795, { altKey: true });
+    expect(sizes()).toEqual([795, 405]);
+    expect(grip().dataset.snapped).toBeUndefined();
+    ptr("pointerup", 795);
+  });
+  it("never goes below the minimum pane width", () => {
+    show(two());
+    ptr("pointerdown", 600);
+    ptr("pointermove", 20, { altKey: true });
+    expect(sizes()).toEqual([280, 920]);
+    ptr("pointerup", 20);
+  });
+  it("writes the layout once per animation frame, with the latest pointer, and lands the last move on release", () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.mocked(window.requestAnimationFrame).mockImplementation((f) => { frames.push(f); return frames.length; });
+    const writes = vi.fn();
+    const stop = layout.subscribe(writes);
+    writes.mockClear();
+    show(two());
+    writes.mockClear();
+    ptr("pointerdown", 600);
+    expect(resizing.value).toBe(true);
+    ptr("pointermove", 700, { altKey: true });
+    ptr("pointermove", 720, { altKey: true });
+    ptr("pointermove", 730, { altKey: true });
+    expect(writes).not.toHaveBeenCalled();
+    expect(frames).toHaveLength(1);
+    act(() => frames.shift()!(16));
+    expect(writes).toHaveBeenCalledTimes(1);
+    expect(sizes()).toEqual([730, 470]);
+    // The tracks are on the grid in the same frame, before Preact renders again.
+    expect(root.querySelector<HTMLElement>(".panes")!.style.gridTemplateColumns).toBe("minmax(280px, 730fr) 1px minmax(280px, 470fr)");
+    ptr("pointermove", 760, { altKey: true });
+    ptr("pointerup", 760);
+    expect(sizes()).toEqual([760, 440]);
+    expect(resizing.value).toBe(false);
+    stop();
+  });
+});
+
+describe("a grip from the keyboard", () => {
+  it("is a separator that says its value", () => {
+    show(two());
+    const g = grip();
+    expect(g.getAttribute("role")).toBe("separator");
+    expect(g.getAttribute("aria-orientation")).toBe("vertical");
+    expect(g.tabIndex).toBe(0);
+    expect(g.getAttribute("aria-controls")).toBe("pane-a1");
+    expect(g.getAttribute("aria-valuenow")).toBe("50");
+    expect(g.getAttribute("aria-valuetext")).toBe("Alpha 50 percent, Beta 50 percent");
+  });
+  it("Arrow moves 24px, Shift+Arrow goes to the next snap, Home/End to the ends, Escape restores", () => {
+    show(two());
+    act(() => { grip().dispatchEvent(new FocusEvent("focus")); });
+    key("ArrowRight");
+    expect(sizes()).toEqual([624, 576]);
+    key("ArrowRight", { shiftKey: true });
+    expect(sizes()).toEqual([800, 400]);
+    expect(grip().getAttribute("aria-valuenow")).toBe("67");
+    key("ArrowLeft", { shiftKey: true });
+    expect(sizes()).toEqual([600, 600]);
+    key("Home");
+    expect(sizes()).toEqual([280, 920]);
+    key("End");
+    expect(sizes()).toEqual([920, 280]);
+    key("Escape");
+    expect(sizes()).toEqual([600, 600]);
+  });
+  it("Enter lists the snap points and choosing one applies it", () => {
+    show(two());
+    key("Enter");
+    const menu = document.querySelector('[role="menu"][aria-label="Snap points"]')!;
+    const rows = [...menu.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+    expect(rows).toHaveLength(7);
+    expect(rows[2]!.textContent).toContain("One third");
+    act(() => rows[2]!.click());
+    expect(sizes()).toEqual([400, 800]);
+    expect(document.querySelector('[role="menu"][aria-label="Snap points"]')).toBeNull();
+  });
+  it("the dock grip is horizontal and resizes by height", () => {
+    show({ mode: 2, items: [item("a"), item("b"), item("d", "dock", 200)] });
+    const g = grip(".grip.h");
+    expect(g.getAttribute("aria-orientation")).toBe("horizontal");
+    expect(g.getAttribute("aria-label")).toBe("Resize the dock");
+    expect(g.getAttribute("aria-valuetext")).toBe("Dock 25 percent of the height");
+    key("ArrowUp", {}, ".grip.h");
+    expect(layout.value.items.find((i) => i.slot === "dock")!.size).toBe(224);
+    key("ArrowUp", { shiftKey: true }, ".grip.h");
+    expect(layout.value.items.find((i) => i.slot === "dock")!.size).toBe(267);
+  });
+});

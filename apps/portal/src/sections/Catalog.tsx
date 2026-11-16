@@ -1,8 +1,8 @@
 import { useEffect, useState } from "preact/hooks";
-import { Button, Dialog, Field, Icon, PageHead, Pill, Segmented, Select, Sheet, Table, Tabs, TextArea, Tile, Who, ago } from "@mini/kit";
+import { Button, Dialog, Field, Icon, Pill, Segmented, Select, Sheet, Table, Tabs, TextArea, Tile, Who, ago } from "@mini/kit";
 import * as api from "../portal";
 import { publishPackage, uploadPackage } from "../host";
-import { Async, EmptyState, ErrorState, Note, Page, StatusPill, confirmDialog, run, toast, useBusy, useResource } from "../kitx";
+import { Async, EmptyState, ErrorState, Note, Page, StatusPill, confirmDialog, run, toast, useBusy, useResource, PageHead } from "../kitx";
 import { can, mayTry } from "../perms";
 import { useSession } from "../session";
 import { bare, fmtDate, plural } from "../util";

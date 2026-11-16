@@ -1,7 +1,7 @@
 import { useEffect, useState } from "preact/hooks";
-import { Button, Field, KV, PageHead, Section, TextArea } from "@mini/kit";
+import { Button, Field, KV, Section, TextArea } from "@mini/kit";
 import * as api from "../portal";
-import { Note, Page, run, useBusy } from "../kitx";
+import { Note, Page, run, useBusy, PageHead } from "../kitx";
 import { can } from "../perms";
 import { useSession } from "../session";
 import { AccessSettings } from "./AccessSettings";

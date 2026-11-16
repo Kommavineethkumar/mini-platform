@@ -70,3 +70,168 @@ export class FakeWS {
   close() { this.readyState = 3; this.onclose?.(); }
   serverSend(data: unknown) { this.onmessage?.({ data }); }
 }
+
+// ------------------------------------------------------------------ collab fakes (collab-*.test.ts)
+import type { CollabScope, CollabRole, MiniEvent, WireOp, WirePresence } from "@mini/types";
+import { capabilitiesFor, collabScopeKey, personalCollabScope } from "@mini/types";
+import type { Kv } from "../src/caps";
+import type { CollabDriver, CollabDriverContext, CollabDriverEvent, CollabHost, CollabSendResult } from "../src/collab";
+import { MiniApiError } from "../src/errors";
+
+const copy = <V>(v: V): V => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
+
+export const personalScope = (workspace = "local:ws_1"): CollabScope => personalCollabScope(workspace, { workspace: "My space" });
+export function teamScope(role: CollabRole = "member", o: { project?: boolean; projectId?: string; self?: boolean } = {}): CollabScope {
+  const kind = o.project === false ? "workspace" : "project";
+  const ids = { account: "acc_1", orgId: "org_1", workspaceId: "ws_1", ...(kind === "project" ? { projectId: o.projectId ?? "prj_1" } : {}) };
+  return {
+    kind, key: collabScopeKey(kind, ids), ...ids, label: { workspace: "Design", ...(kind === "project" ? { project: "Design review" } : {}), org: "Acme" },
+    role, capabilities: capabilitiesFor(role, kind), ...(o.self === false ? {} : { self: { id: "usr_me", name: "Me" } }),
+  };
+}
+
+/** In-memory `mini.kv`. A guarded call whose `expectedWorkspace` is not `current` fails, as the host does. */
+export function fakeKv(workspace = "local:ws_1") {
+  const store = new Map<string, unknown>();
+  const calls: { op: string; key: string; expectedWorkspace?: string }[] = [];
+  const self = {
+    store, calls, current: workspace,
+    guard(op: string, key: string, expectedWorkspace?: string) {
+      calls.push({ op, key, expectedWorkspace });
+      if (expectedWorkspace !== undefined && expectedWorkspace !== self.current) throw new MiniApiError("conflict", `The workspace changed: expected ${expectedWorkspace}.`, 409);
+    },
+    async get(key: string, ws?: string) { self.guard("get", key, ws); return copy(store.get(key)) as any; },
+    async set(key: string, value: unknown, ws?: string) { self.guard("set", key, ws); store.set(key, copy(value)); },
+    async delete(key: string, ws?: string) { self.guard("delete", key, ws); store.delete(key); },
+    async list(prefix = "", ws?: string) { self.guard("list", prefix, ws); return [...store.keys()].filter((k) => k.startsWith(prefix)); },
+    keys: (prefix = "") => [...store.keys()].filter((k) => k.startsWith(prefix)).sort(),
+  };
+  return self as typeof self & Kv;
+}
+
+/** A `CollabHost` with every seam observable: bridge posts, host requests, the relay, host events, visibility. */
+export function fakeCollabHost(scope: CollabScope, o: { kv?: ReturnType<typeof fakeKv>; request?: (method: string, path: string, body?: unknown) => Promise<unknown>; appId?: string } = {}) {
+  let cur = scope;
+  const kv = o.kv ?? fakeKv(scope.workspaceId);
+  const scopeSubs = new Set<(s: CollabScope) => void>(), visSubs = new Set<(v: boolean) => void>();
+  const localSubs = new Set<(m: { room: string; scopeKey: string; payload: unknown }) => void>();
+  const hostSubs = new Map<string, Set<(e: MiniEvent) => void>>();
+  const posts: { type: string; payload: any }[] = [];
+  const requests: { method: string; path: string; body?: any }[] = [];
+  const workspace = scope.workspaceId;
+  const host: CollabHost = {
+    kv, scope: () => cur, workspace: () => workspace, appId: () => o.appId ?? "dev.test.app",
+    onScope(cb) { scopeSubs.add(cb); return () => { scopeSubs.delete(cb); }; },
+    async request<R>(method: string, path: string, body?: unknown) {
+      requests.push({ method, path, body });
+      if (!o.request) throw new MiniApiError("not_found", "No collab routes on this host.", 404);
+      return (await o.request(method, path, body)) as R;
+    },
+    post(type, payload) { posts.push({ type, payload: copy(payload) }); },
+    onLocal(cb) { localSubs.add(cb); return () => { localSubs.delete(cb); }; },
+    hostEvent(type, cb) { let s = hostSubs.get(type); if (!s) hostSubs.set(type, (s = new Set())); s.add(cb); return () => { s!.delete(cb); }; },
+    onVisibility(cb) { visSubs.add(cb); return () => { visSubs.delete(cb); }; },
+  };
+  return {
+    host, kv, posts, requests,
+    postsOf: (type: string) => posts.filter((p) => p.type === type),
+    setScope(s: CollabScope) { cur = s; [...scopeSubs].forEach((cb) => cb(s)); },
+    local(room: string, scopeKey: string, payload: unknown) { [...localSubs].forEach((cb) => cb({ room, scopeKey, payload })); },
+    hostEmit(type: string, e: Record<string, unknown> = {}) { hostSubs.get(type)?.forEach((cb) => cb({ type, at: 1, ...e } as MiniEvent)); },
+    setVisible(v: boolean) { [...visSubs].forEach((cb) => cb(v)); },
+  };
+}
+
+/** An in-memory driver that numbers ops like the portal. `push` delivers a driver event to the room. */
+export function fakeCollabDriver(seed: Record<string, unknown> = {}) {
+  const doc = { v: 1 as const, room: "", head: 0, entries: {} as Record<string, any>, arrangement: {} as Record<string, any> };
+  for (const [id, value] of Object.entries(seed)) doc.entries[id] = { value, seq: ++doc.head, by: "usr_seed", at: 1 };
+  const listeners = new Set<(m: CollabDriverEvent) => void>();
+  const sends: WireOp[][] = [], presences: WirePresence[] = [];
+  const state = { loads: 0, closed: false, gate: null as Promise<void> | null, fail: null as unknown, reject: null as null | ((op: WireOp) => { code: string; current?: unknown } | null), ctx: null as CollabDriverContext | null };
+  const driver: CollabDriver = {
+    async load() { state.loads++; return { doc: copy(doc), head: doc.head }; },
+    async send(ops) {
+      sends.push(copy(ops));
+      if (state.gate) await state.gate;
+      if (state.fail) throw state.fail;
+      const res: CollabSendResult = { head: doc.head, applied: [], rejected: [] };
+      ops.forEach((op, i) => {
+        const rej = state.reject?.(op);
+        if (rej) { res.rejected.push({ i, ...rej }); return; }
+        const seq = ++doc.head;
+        if (op.op === "arr") doc.arrangement[op.key] = op.value === null ? { tomb: true, seq, by: "srv" } : { value: copy(op.value), seq, by: "srv" };
+        else doc.entries[op.id] = op.op === "set" ? { value: copy(op.value), seq, by: "srv", at: 1 } : { tomb: true, seq, by: "srv", at: 1 };
+        res.applied.push({ i, seq });
+      });
+      res.head = doc.head;
+      return res;
+    },
+    presence(p) { presences.push(copy(p)); },
+    listen(cb) { listeners.add(cb); return () => { listeners.delete(cb); }; },
+    close() { state.closed = true; },
+  };
+  return {
+    driver, doc, sends, presences, state,
+    factory: (ctx: CollabDriverContext) => { state.ctx = ctx; return driver; },
+    get session() { return state.ctx!.session; },
+    push(m: CollabDriverEvent) { [...listeners].forEach((cb) => cb(copy(m))); },
+  };
+}
+
+/** One shared "server" for several rooms: numbers ops and broadcasts them to every other driver. */
+export function fakeCollabRelay() {
+  let head = 0;
+  const members = new Set<{ session: string; deliver: (m: CollabDriverEvent) => void }>();
+  const log: WireOp[] = [];
+  return {
+    log,
+    driver: (ctx: CollabDriverContext): CollabDriver => {
+      const listeners = new Set<(m: CollabDriverEvent) => void>();
+      const me = { session: ctx.session, deliver: (m: CollabDriverEvent) => [...listeners].forEach((cb) => cb(copy(m))) };
+      members.add(me);
+      return {
+        async load() { return { ops: copy(log), head }; },
+        async send(ops) {
+          const numbered = ops.map((op) => ({ ...copy(op), seq: ++head }) as WireOp);
+          log.push(...numbered);
+          for (const m of members) if (m !== me) m.deliver({ k: "ops", head, session: ctx.session, ops: numbered, origin: "remote" });
+          return { head, applied: numbered.map((op, i) => ({ i, seq: op.seq! })), rejected: [] };
+        },
+        listen(cb) { listeners.add(cb); return () => { listeners.delete(cb); }; },
+        close() { members.delete(me); },
+      };
+    },
+  };
+}
+
+/** The portal's collab routes behind `host.request`. `up = false` answers 404 (routes missing / portal unreachable). */
+export function fakePortal() {
+  const p = {
+    up: true, head: 0, entries: {} as Record<string, any>, arrangement: {} as Record<string, any>,
+    calls: [] as { method: string; path: string; body?: any }[],
+    reject: null as null | ((op: any) => { code: string; current?: unknown } | null),
+    /** A change made by somebody else, straight on the server. */
+    set(id: string, value: unknown) { p.entries[id] = { value, seq: ++p.head, by: "usr_other", at: 1 }; return p.entries[id]; },
+    opsPosted: () => p.calls.filter((c) => c.method === "POST" && c.path.includes("/ops")).flatMap((c) => c.body.ops as any[]),
+    gets: () => p.calls.filter((c) => c.method === "GET").length,
+    async request(method: string, path: string, body?: any): Promise<unknown> {
+      p.calls.push({ method, path, body: copy(body) });
+      if (!p.up) throw new MiniApiError("not_found", "No collab routes.", 404);
+      if (method === "GET") return { doc: { v: 1, room: "", head: p.head, entries: copy(p.entries), arrangement: copy(p.arrangement) }, head: p.head };
+      if (path.includes("/presence")) return {};
+      const res: CollabSendResult = { head: p.head, applied: [], rejected: [] };
+      (body.ops as any[]).forEach((op, i) => {
+        const rej = p.reject?.(op);
+        if (rej) { res.rejected.push({ i, ...rej }); return; }
+        const seq = ++p.head;
+        if (op.op === "arr") p.arrangement[op.key] = op.value === null ? { tomb: true, seq, by: "usr_me" } : { value: op.value, seq, by: "usr_me" };
+        else p.entries[op.id] = op.op === "set" ? { value: op.value, seq, by: "usr_me", at: 1 } : { tomb: true, seq, by: "usr_me", at: 1 };
+        res.applied.push({ i, seq });
+      });
+      res.head = p.head;
+      return res;
+    },
+  };
+  return p;
+}

@@ -9,10 +9,11 @@ import { tags as t } from "@lezer/highlight";
 
 export const langCompartment = new Compartment();
 
-const mono = 'ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace';
+/** Google Sans Code from @mini/kit's tokens, so the editor matches every other monospaced surface. */
+const mono = "var(--mono)";
 
 const theme = EditorView.theme({
-  "&": { height: "100%", color: "var(--ink)", backgroundColor: "var(--ground)", fontSize: "12.5px" },
+  "&": { height: "100%", color: "var(--ink)", backgroundColor: "var(--ed-surface, var(--ground))", fontSize: "12.5px" },
   "&.cm-focused": { outline: "none" },
   ".cm-scroller": { fontFamily: mono, lineHeight: "1.7", overflow: "auto" },
   ".cm-content": { caretColor: "var(--ink)", padding: "8px 0" },
@@ -21,7 +22,7 @@ const theme = EditorView.theme({
   ".cm-lineNumbers .cm-gutterElement": { padding: "0 10px 0 4px", minWidth: "30px" },
   ".cm-activeLine": { backgroundColor: "var(--hover)" },
   ".cm-activeLineGutter": { backgroundColor: "transparent", color: "var(--ink)" },
-  ".cm-selectionBackground, &.cm-focused .cm-selectionBackground, .cm-content ::selection": { backgroundColor: "rgba(47,111,228,.22) !important" },
+  ".cm-selectionBackground, &.cm-focused .cm-selectionBackground, .cm-content ::selection": { backgroundColor: "color-mix(in srgb, var(--accent) 22%, transparent) !important" },
   ".cm-selectionMatch": { backgroundColor: "var(--agent-wash)" },
   ".cm-matchingBracket, &.cm-focused .cm-matchingBracket": { backgroundColor: "var(--fill2)", outline: "1px solid var(--hair2)" },
   ".cm-foldPlaceholder": { backgroundColor: "var(--fill2)", border: "none", color: "var(--muted)" },

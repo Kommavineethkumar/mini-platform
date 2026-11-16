@@ -12,7 +12,7 @@ import { useLayoutEffect, useRef } from "preact/hooks";
 import type { ViewItem } from "../../state/layout";
 import { discarding, markShown, mountedFrames, startFrameLifecycle, visibleFrames } from "../../state/frames";
 import { occluded } from "../../state/occlusion";
-import { appById, dragging, layout, maxPanes, sidebarMode, sidebarSheet, sidebarWidth, soloPane, winW } from "../../state/store";
+import { appById, dragging, isRuntimeWindow, layout, maxPanes, popFrameHandoff, sidebarMode, sidebarSheet, sidebarWidth, soloPane, winW } from "../../state/store";
 import { AppFrame } from "../AppFrame";
 import { fallbackSize, frameRadius, hasArea, hostTransform, overlaps, placeIn, sameGeom, zFor, type Lift, type Stack } from "./geometry";
 import { notifyPlaced } from "./placed";
@@ -22,6 +22,13 @@ import "./layer.css";
 const slots = new Map<string, HTMLElement[]>();
 let observer: ResizeObserver | null = null;
 let requestPlace: (followMs?: number) => void = () => {};
+let placeNow: () => void = () => {};
+
+/**
+ * Place every frame now, in this task, instead of on the next animation frame. A grip drag writes the grid's tracks and
+ * calls this right after, so the iframes move in the same frame as the panes around them (no one-frame lag).
+ */
+export function syncFrameLayerNow(): void { placeNow(); }
 
 /** Where a view's frame goes. Rendered by panes, the dock and the sidebar panel instead of the iframe itself. */
 export function FrameSlot({ item }: { item: ViewItem }) {
@@ -62,21 +69,24 @@ function LayerFrame({ id }: { id: string }) {
   const app = m ? appById.value.get(m.item.appId) : undefined;
   if (!m || !app) return null;
   const hidden = !visibleFrames.value.has(id) || discarding.value.has(id);
-  return <AppFrame item={m.item} app={app} hidden={hidden} layered />;
+  const handoff = isRuntimeWindow && m.item.appId !== "core" ? popFrameHandoff(m.item.id) : undefined;
+  return <AppFrame item={m.item} app={app} hidden={hidden} layered handoff={handoff} />;
 }
 
 interface Host { div: HTMLDivElement; geom?: { r: { x: number; y: number; w: number; h: number }; t: string; o: string; z: number }; visible: boolean; radius?: string; covered: boolean; lifted: boolean }
 
-const radiusCache = new WeakMap<Element, string>();
-function radiusOf(slotEl: HTMLElement, flush: boolean): string {
-  // The single view on screen fills the stage edge to edge (styles.css `.shell.solo-pane`): no corners, and its pane's
-  // radius is not read, so the cache only ever holds the radius a pane has among others.
-  const box = flush ? null : slotEl.closest<HTMLElement>(".pane, .sb-panel, .pop");
-  if (!box) return frameRadius(null, flush);
-  let v = radiusCache.get(box);
-  if (v === undefined) { v = getComputedStyle(box).borderBottomLeftRadius || "0px"; radiusCache.set(box, v); }
-  // A pane with no header (its name is in the top band: Panes `data-bare`) starts at the pane's top edge.
-  return frameRadius({ radius: v, bare: "bare" in box.dataset });
+/**
+ * The frame's corners: its box's four live computed corners, read on every placement (never cached) so they follow a
+ * pane becoming bare or solo, moving between first / mid / last, a skin, or a narrow window's smaller radius.
+ */
+function radiusOf(slotEl: HTMLElement): string {
+  const box = slotEl.closest<HTMLElement>(".pane, .sb-panel, .pop");
+  if (!box) return "0";
+  const cs = getComputedStyle(box);
+  const bare = box.hasAttribute("data-bare");
+  const solo = bare && !!box.closest(".shell.solo-pane");
+  const bl = cs.borderBottomLeftRadius || "0px";
+  return frameRadius({ radius: bl, bare, tl: cs.borderTopLeftRadius || "0px", tr: cs.borderTopRightRadius || "0px", br: cs.borderBottomRightRadius || "0px", bl }, solo);
 }
 
 /** The untransformed boxes of a transformed pane and of the slot inside it (layer coordinates). */
@@ -135,7 +145,6 @@ function startLayer(layerEl: HTMLDivElement): () => void {
     raf = 0;
     const layer = layerEl.getBoundingClientRect();
     const drag = dragging.peek();
-    const solo = soloPane.peek()?.id ?? null;
     const vis = new Set<string>();
     let main: { x: number; y: number; w: number; h: number } | null | undefined;
     for (const [id, host] of hosts) {
@@ -160,7 +169,7 @@ function startLayer(layerEl: HTMLDivElement): () => void {
           // Inside the sidebar the frame sits above the sidebar's own stacking context, so step aside for the
           // sidebar's menus and, while something is dragged, for its drop zone.
           if (side) covered = (stack === "sidebar" && drag !== null && drag !== id) || (occluded.peek() && menuOver(side, at, layer));
-          const r = radiusOf(s.el, solo === id);
+          const r = radiusOf(s.el);
           if (r !== host.radius) { host.radius = r; host.div.style.borderRadius = r; }
         }
       }
@@ -195,6 +204,7 @@ function startLayer(layerEl: HTMLDivElement): () => void {
     if (performance.now() < followUntil || busy) raf = requestAnimationFrame(place);
   };
 
+  placeNow = () => { if (raf) cancelAnimationFrame(raf); place(); };
   requestPlace = (followMs = 0) => {
     if (followMs) followUntil = Math.max(followUntil, performance.now() + followMs);
     if (!raf) raf = requestAnimationFrame(place);
@@ -207,7 +217,7 @@ function startLayer(layerEl: HTMLDivElement): () => void {
   const stops = [
     effect(() => { mountedFrames.value; if (!synced) { synced = true; queueMicrotask(sync); } }),
     // Anything that moves slots without resizing them: layout swaps, sidebar width / mode / sheet, breakpoints.
-    effect(() => { layout.value; sidebarWidth.value; sidebarMode.value; sidebarSheet.value; winW.value; maxPanes.value; requestPlace(450); }),
+    effect(() => { layout.value; soloPane.value; sidebarWidth.value; sidebarMode.value; sidebarSheet.value; winW.value; maxPanes.value; requestPlace(450); }),
     effect(() => { if (dragging.value !== null) requestPlace(0); else requestPlace(450); }),
     effect(() => { occluded.value; requestPlace(300); }),
   ];
@@ -235,6 +245,7 @@ function startLayer(layerEl: HTMLDivElement): () => void {
     for (const host of hosts.values()) { render(null, host.div); host.div.remove(); }
     hosts.clear();
     requestPlace = () => {};
+    placeNow = () => {};
   };
 }
 

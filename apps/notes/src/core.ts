@@ -111,6 +111,17 @@ export function previewOf(text: string, max = 110): string {
   return rest.length > max ? `${rest.slice(0, max - 1)}…` : rest;
 }
 
+/** Distinct inline `#tags` in a note (not Markdown headings, which need a space after `#`), lowercased, in order of first use. */
+export function tagsOf(text: string, max = 3): string[] {
+  const out: string[] = [];
+  for (const m of text.matchAll(/(?:^|[\s(])#([\p{L}\p{N}][\p{L}\p{N}_-]{0,23})/gu)) {
+    const tag = m[1]!.toLowerCase();
+    if (!/^\p{N}+$/u.test(tag) && !out.includes(tag)) out.push(tag);
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
 export const view = (n: Note): NoteView => ({ ...n, title: titleOf(n.text) });
 
 /** Pinned first; then by `recent` (updatedAt desc) or `title` (A–Z). */

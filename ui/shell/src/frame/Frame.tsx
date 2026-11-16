@@ -2,11 +2,13 @@
 import { effect } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button } from "@mini/kit";
+import { columns } from "../state/layout";
 import {
-  closeView, confirmDlg, dragging, finishOnboarding, focusView, focused, itemTitle, moveDialogFor, newWorkspaceOpen, openCore, paletteOpen, reviewRequestId, incomingReviewId,
-  setMode, shortcutsOpen, sidebarHidden, sidebarHoverReveal, sidebarMode, sidebarSheet, sidebarWidth, sidebarTransparency, soloPane, titles, activeLabel, islandOpen, resolvedTheme,
+  closeView, confirmDlg, dragging, finishOnboarding, focusView, focused, appById, itemTitle, layout, moveDialogFor, navigate, newWorkspaceOpen, openCore, paletteOpen, reviewRequestId, incomingReviewId,
+  setMode, shortcutsOpen, sidebarHidden, sidebarHoverReveal, sidebarMode, sidebarSheet, sidebarWidth, sidebarTransparency, titles, activeLabel, islandOpen, resolvedTheme, soloPane,
 } from "../state/store";
 import { installOcclusion, occlude, postDesktop } from "../state/occlusion";
+import { closeThisWindow } from "../state/popWindows";
 import { installMenus } from "../state/menus";
 import "./native.css";
 import { resolvePage } from "../state/pages";
@@ -26,6 +28,14 @@ import { Sidebar } from "./Sidebar";
 import { SIDEBAR_DRAG } from "./sidebar/dnd";
 import { TopBand, toggleSidebar } from "./TopBand";
 import { layoutMode, wireLayoutMode } from "../state/layoutMode";
+import { exitSkin, shellSkin, shellStageMode, stageHostResize, stagedSidebarMode, toggleSkin, wireStageMode } from "../state/stageMode";
+import { assertiveText, politeText } from "../state/announce";
+import { sidebarResizing } from "../state/store";
+import { arrange } from "./Panes";
+import { SkinExit } from "./SkinExit";
+import { MagnetOverlay } from "./MagnetOverlay";
+import { RuntimeSwitcher, openRuntimeSwitcher, toggleRuntimeSwitcher } from "./RuntimeSwitcher";
+import type { ArrangeAction } from "../state/arrange";
 import { editableSaveTarget, topbarShortcut } from "../state/topbarActions";
 
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
@@ -38,7 +48,7 @@ installOcclusion();
 installMenus(); // menus end on navigation and on the desktop's native-click report (state/menus.ts)
 effect(() => (islandOpen.value ? occlude("island") : undefined));
 // The sidebar as a floating sheet (rail / hidden modes) sits over the panes too.
-effect(() => (sidebarSheet.value && sidebarMode.value !== "full" ? occlude("sidebar-sheet") : undefined));
+effect(() => (sidebarSheet.value && stagedSidebarMode.value !== "full" ? occlude("sidebar-sheet") : undefined));
 effect(() => {
   const value = sidebarTransparency.value;
   const root = document.documentElement;
@@ -49,6 +59,48 @@ effect(() => {
 // The window's glass and traffic lights follow the shell's theme (macOS appearance).
 effect(() => postDesktop({ type: "window", op: "appearance", value: resolvedTheme.value }));
 
+/** Ctrl+Alt+key on the focused pane. True when the key is one of ours (it is then consumed even if the action is refused, and the refusal is spoken). */
+function arrangeKey(e: KeyboardEvent): boolean {
+  const f = focused.value;
+  const c = e.code;
+  const arrow = c === "ArrowLeft" ? "left" : c === "ArrowRight" ? "right" : c === "ArrowUp" ? "up" : c === "ArrowDown" ? "down" : null;
+  if (c === "KeyM" && !e.shiftKey) { openRuntimeSwitcher(); return true; }
+  if (!f) return false;
+  let a: ArrangeAction | null = null;
+  if (arrow && e.shiftKey) a = { kind: "movePane", dir: arrow };
+  else if (arrow === "left" || arrow === "right") {
+    const cols = columns(layout.value);
+    const i = cols.findIndex((x) => x.id === f.id);
+    const next = cols[(i + (arrow === "left" ? -1 : 1) + cols.length) % (cols.length || 1)];
+    if (next && next.id !== f.id) focusView(next.id);
+    return true;
+  }
+  else if (e.shiftKey) return false;
+  else if (c === "BracketLeft") a = { kind: "attachBeside", side: "left" };
+  else if (c === "BracketRight") a = { kind: "attachBeside", side: "right" };
+  else if (c === "Backslash") a = { kind: "split", axis: "row" };
+  else if (c === "KeyD") a = { kind: "detach" };
+  else if (c === "KeyA") {
+    // A lone view's controls are in the band (zero redundancy), not in its pane.
+    const sel = soloPane.value?.id === f.id ? '.topband .tb-view button[aria-label="View options"]' : `.pane[data-pane="${CSS.escape(f.id)}"] button[aria-label="View options"]`;
+    document.querySelector<HTMLElement>(sel)?.click();
+    return true;
+  }
+  if (!a) return false;
+  arrange(a, f.id);
+  return true;
+}
+
+/** The two always-present live regions `announce()` writes to (state/announce.ts). */
+function LiveRegions() {
+  return (
+    <>
+      <div class="sr-only" data-live="polite" role="status" aria-live="polite" aria-atomic="true">{politeText.value}</div>
+      <div class="sr-only" data-live="assertive" role="alert" aria-live="assertive" aria-atomic="true">{assertiveText.value}</div>
+    </>
+  );
+}
+
 function useGlobalKeys() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -57,17 +109,29 @@ function useGlobalKeys() {
       if (mini?.desktop && mini.platform === "macos" && e.key === "s" && e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.repeat && !e.isComposing && !e.defaultPrevented && document.hasFocus()) {
         if (!editableSaveTarget(e) && !topbarShortcut(e, isMac)) { e.preventDefault(); e.stopPropagation(); toggleSidebar(); return; }
       }
+      // Pane arrangement by keyboard (collaborative-sdk-and-accessibility.md § 6.2): Ctrl+Alt on every platform. AltGr
+      // reports as Ctrl+Alt on Windows and types characters there, so it is left alone.
+      if (e.ctrlKey && e.altKey && !e.metaKey && !e.repeat && !e.isComposing && !e.getModifierState?.("AltGraph")) { if (arrangeKey(e)) { e.preventDefault(); e.stopPropagation(); } return; }
       const mod = isMac ? e.metaKey : e.ctrlKey;
       if (!mod || e.altKey) return;
       const k = e.key;
       const stop = () => { e.preventDefault(); e.stopPropagation(); };
       if (k === "k" || k === "K") { stop(); paletteOpen.value = !paletteOpen.value; }
       else if ((k === "a" || k === "A") && e.shiftKey) { stop(); toggleLauncher(); }
+      else if ((k === "f" || k === "F") && e.shiftKey) { if (layoutMode.value === "shell") { stop(); toggleSkin(); } }
+      // Not Backquote: ⌘` and ⌘~ cycle the app's windows on macOS and must stay the system's.
+      else if ((k === "m" || k === "M") && e.shiftKey) { stop(); toggleRuntimeSwitcher(); }
       else if (k === "\\") { stop(); toggleSidebar(); }
       else if (k === "1" || k === "2" || k === "3") { stop(); setMode(Number(k) as 1 | 2 | 3); }
       else if (k === ",") { stop(); openCore("settings"); }
       else if (k === "/") { stop(); shortcutsOpen.value = !shortcutsOpen.value; }
-      else if (k === "w" || k === "W") { const f = focused.value; if (f) { stop(); closeView(f.id); } }
+      else if ((k === "w" || k === "W") && e.shiftKey) { stop(); closeThisWindow(); }
+      else if (k === "w" || k === "W") {
+        // Close the focused view; with nothing left to close, the window itself.
+        const f = focused.value ?? layout.value.items.find((i) => i.slot !== "sidebar-panel");
+        stop();
+        if (f) closeView(f.id); else closeThisWindow();
+      }
     };
     window.addEventListener("keydown", onKey);
     // Clicking into an app iframe moves focus there: the window blurs and the iframe becomes the active element.
@@ -96,15 +160,21 @@ export function Overlays() {
       <BuilderDialog />
       <AppContextMenu />
       <Toasts />
+      <LiveRegions />
     </>
   );
 }
 
 export function Frame() {
   useGlobalKeys();
-  useEffect(() => { wireLayoutMode(); }, []);
+  useEffect(() => { wireLayoutMode(); wireStageMode(); }, []);
   const lm = layoutMode.value;
-  const mode = sidebarMode.value;
+  const mode = stagedSidebarMode.value;
+  const stage = shellStageMode.value;
+  const cols = columns(layout.value);
+  // A grip drag (Panes `resizing`) or a pane drag: read here, in render, so the class follows both signals.
+  const interacting = isInteracting();
+  const focusCol = !layout.value.items.length || !focused.value ? "none" : cols[0]?.id === focused.value.id ? "first" : "other";
   const [peek, setPeek] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>();
   const peekHovered = useRef(false);
@@ -136,7 +206,7 @@ export function Frame() {
   }, [f?.id, f && titles.value[f.id]?.title, activeLabel.value.workspace]);
 
   return (
-    <div class={`shell ${mode === "rail" ? "rail" : mode === "hidden" ? "nosb" : ""}${desktop ? " desktop" : ""}${traffic ? " traffic" : ""}${dragging.value ? " is-dragging" : ""}${dragging.value?.startsWith(SIDEBAR_DRAG) ? " sb-dragging" : ""}${isInteracting() && !dragging.value ? " is-resizing" : ""}${lm !== "shell" ? " focus-mode" : ""}${soloPane.value ? " solo-pane" : ""}`} data-layout-mode={lm}
+    <div class={`shell ${mode === "rail" ? "rail" : mode === "hidden" ? "nosb" : ""}${desktop ? " desktop" : ""}${traffic ? " traffic" : ""}${dragging.value ? " is-dragging" : ""}${dragging.value?.startsWith(SIDEBAR_DRAG) ? " sb-dragging" : ""}${interacting && !dragging.value ? " is-resizing" : ""}${lm !== "shell" ? " focus-mode" : ""}${sidebarResizing.value ? " sb-live" : ""}${stageHostResize.value ? " host-stage" : ""}${soloPane.value ? " solo-pane" : ""}`} data-layout-mode={lm} data-stage={stage} data-skin={shellSkin.value} data-focus-col={focusCol}
       style={{ "--sbw": mode === "full" ? `${sidebarWidth.value}px` : mode === "rail" ? "68px" : "0px" }}>
       <a class="skip" href="#main" onClick={(e) => { e.preventDefault(); const id = focused.value?.id; (document.querySelector<HTMLElement>(id ? `iframe[data-item="${CSS.escape(id)}"]` : ".pane") ?? document.querySelector<HTMLElement>(".pane"))?.focus(); }}>Skip to content</a>
       {mode !== "hidden" && <Sidebar onPeekEnter={startPeek} onPeekCancel={cancelPeek} onPeekLeave={leavePeek} />}
@@ -151,6 +221,9 @@ export function Frame() {
           <Sidebar sheet peek={peek} onPeekEnter={() => { peekHovered.current = true; }} onPeekLeave={leavePeek} onPeekBlur={blurPeek} />
         </>
       )}
+      {lm === "shell" && stage === "full-skin" && <SkinExit onExit={exitSkin} />}
+      <MagnetOverlay />
+      <RuntimeSwitcher />
       <Overlays />
     </div>
   );

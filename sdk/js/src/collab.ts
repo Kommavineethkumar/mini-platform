@@ -1,0 +1,1228 @@
+// `mini.collab`: collaborative rooms (docs/design/collaborative-sdk-and-accessibility.md).
+//
+//   const room = await mini.collab.room<Card>("board");
+//   room.subscribe("change", () => render(room.view()));
+//   if (!room.readOnly) await room.update("card_7", { title: "Ship it" });
+//   await room.personal.arrange({ order: ["card_7", "card_2"] });   // my own view; works for read-only roles
+//
+// A room is a keyed map of entries plus an arrangement map, merged last-writer-wins per key on a sequence number.
+// The shell resolves the scope: a personal room lives in `mini.kv` and never leaves the device; a team room goes
+// through the host to the portal, with a local cache and an offline queue. Guard order in every shared write:
+// closed → permission → validate → size → I/O, so a read-only client never serializes or sends anything.
+import type {
+  CollabCapabilities, CollabCursor, CollabDoc, CollabDocArrangement, CollabDocEntry, CollabEntry, CollabOrigin, CollabPeer,
+  CollabRole, CollabRoomPolicy, CollabScope, Context, MiniEvent, WireLocal, WireOp, WirePresence,
+} from "@mini/types";
+import { COLLAB_LIMITS, COLLAB_ROLES, COLLAB_ROOM_NAME, capabilitiesFor, collabScopeKey, narrowCapabilities, parseCollabScope, personalCollabScope } from "@mini/types";
+import { makeKv, type CapCaller, type Kv } from "./caps";
+import { CollabClosedError, CollabConflictError, CollabError, CollabPermissionError, MiniApiError } from "./errors";
+import { isRecord, type Envelope, type InitInfo } from "./protocol";
+
+// ------------------------------------------------------------------ public types
+
+export interface CollabRoomOptions<T> {
+  /** Force personal storage even in a team context. Default: follow scope. */
+  scope?: "auto" | "personal";
+  /** Reject a remote or local value; return a reason string to refuse. */
+  validate?: (id: string, value: unknown) => string | null;
+  policy?: CollabRoomPolicy;
+  /** Presence heartbeat. Default 20 s; 0 disables presence. */
+  presenceMs?: number;
+  /** Max serialized entry size. Default 32 KB (hard cap 64 KB). */
+  maxEntryBytes?: number;
+  /** Transport seam (tests, custom backends). Default: `personalDriver` in personal scope, `teamDriver` otherwise. */
+  driver?: CollabDriver | ((ctx: CollabDriverContext) => CollabDriver);
+}
+
+export type CollabOp<T, A> =
+  | { op: "set"; id: string; value: T; ifSeq?: number }
+  | { op: "del"; id: string; ifSeq?: number }
+  | { op: "arr"; key: string; value: A | null };
+
+export type CollabResult<V> = { ok: true; value: V } | { ok: false; error: CollabError };
+export type CollabStatus = "loading" | "live" | "offline" | "closed";
+export type CollabChangeOrigin = "local" | "remote" | "window";
+
+export interface CollabEvents<T, A> {
+  change: { entries: CollabEntry<T>[]; removed: string[]; origin: CollabChangeOrigin; by?: CollabPeer };
+  arrange: { patch: Record<string, A | null>; origin: CollabChangeOrigin; by?: CollabPeer };
+  presence: { peers: CollabPeer[]; joined: CollabPeer[]; left: CollabPeer[] };
+  access: { capabilities: CollabCapabilities; role: CollabRole; readOnly: boolean };
+  status: { status: CollabStatus };
+  conflict: { id: string; mine: T; theirs: CollabEntry<T> };
+}
+
+export interface CollabRoom<T, A> {
+  readonly name: string;
+  readonly scope: CollabScope;
+  readonly capabilities: CollabCapabilities;
+  /** true when !canWrite. Reactive through subscribe("access"). */
+  readonly readOnly: boolean;
+  readonly status: CollabStatus;
+  /** Set on a fork: where it was copied from. */
+  readonly origin: CollabOrigin | undefined;
+
+  get(id: string): CollabEntry<T> | undefined;
+  entries(): CollabEntry<T>[];
+  arrangement(): Record<string, A>;
+  /** Shared doc with the personal overlay applied. */
+  view(): { entries: CollabEntry<T>[]; arrangement: Record<string, A> };
+
+  /** Shared writes. They reject with `CollabPermissionError` before any I/O when the role does not allow them. */
+  update(id: string, value: T, o?: { ifSeq?: number }): Promise<CollabEntry<T>>;
+  remove(id: string, o?: { ifSeq?: number }): Promise<void>;
+  arrange(patch: Record<string, A | null>): Promise<void>;
+  /** Several ops, applied in order, all-or-nothing on permission. */
+  batch(ops: CollabOp<T, A>[]): Promise<void>;
+  /** Non-throwing variants for UI code. */
+  tryUpdate(id: string, value: T): Promise<CollabResult<CollabEntry<T>>>;
+  tryArrange(patch: Record<string, A | null>): Promise<CollabResult<void>>;
+
+  /** My own layer over the shared doc. Stored on this device, never sent, allowed for every role. */
+  readonly personal: {
+    set(id: string, value: T): Promise<void>;
+    clear(id?: string): Promise<void>;
+    arrange(patch: Record<string, A | null>): Promise<void>;
+    has(id: string): boolean;
+  };
+  /** Copy the shared doc into a new personal room. */
+  fork(name?: string): Promise<CollabRoom<T, A>>;
+  /** On a fork: entries changed since it was copied. */
+  diffFromOrigin(): { id: string; value: T }[];
+  /** Bring entries (from a fork) into this room: an ordinary guarded write. */
+  adopt(entries: { id: string; value: T }[]): Promise<void>;
+
+  presence(): CollabPeer[];
+  setPresence(p: { selection?: string[]; cursor?: CollabCursor | null; editing?: string | null }): void;
+
+  subscribe<K extends keyof CollabEvents<T, A>>(type: K, cb: (e: CollabEvents<T, A>[K]) => void): () => void;
+  close(): void;
+}
+
+export interface MiniCollab {
+  /** Current scope; throws not_ready before mini.ready(). */
+  scope(): CollabScope;
+  onScope(cb: (s: CollabScope) => void): () => void;
+  room<T = unknown, A = unknown>(name: string, opts?: CollabRoomOptions<T>): Promise<CollabRoom<T, A>>;
+  /** Ask the shell to show this app's personal copy, or the team's again. The shell answers with a new scope. */
+  setMode(mode: "personal" | "team"): void;
+}
+
+/** What a room needs from its surroundings. `mini.collab` supplies it; tests pass fakes. */
+export interface CollabHost {
+  kv: Kv;
+  scope(): CollabScope;
+  onScope(cb: (s: CollabScope) => void): () => void;
+  /** `context.workspace`, passed as `expectedWorkspace` to every kv call. Default: `scope.workspaceId`. */
+  workspace?(): string;
+  appId?(): string;
+  /** Host API call (team rooms only). */
+  request?<R = unknown>(method: string, path: string, body?: unknown): Promise<R>;
+  /** Fire-and-forget bridge message to the shell (`collab.local`, `collab.status`). */
+  post?(type: string, payload: Record<string, unknown>): void;
+  /** The shell's `collab.local` relay: changes from this app's other windows. */
+  onLocal?(cb: (m: { room: string; scopeKey: string; payload: unknown }) => void): () => void;
+  /** Host events (`portal.collab.ops`, `portal.collab.presence`, `portal.resync`). May throw when the socket is not ready. */
+  hostEvent?(type: string, cb: (e: MiniEvent) => void): () => void;
+  onVisibility?(cb: (visible: boolean) => void): () => void;
+}
+
+// ------------------------------------------------------------------ drivers
+
+export interface CollabDriverContext { room: string; scope: CollabScope; session: string; workspace: string; appId?: string }
+export interface CollabSendResult {
+  head: number;
+  applied: { i: number; seq: number }[];
+  rejected: { i: number; code: string; current?: unknown }[];
+  /** The ops were not sent: they wait in the offline queue and come back in a `flushed` event. */
+  queued?: true;
+}
+export interface CollabLoadResult {
+  doc?: CollabDoc<unknown, unknown>; ops?: WireOp[]; head: number;
+  /** Ops still waiting in the offline queue: the room shows them as pending. */
+  queued?: WireOp[];
+  /** The doc came from the local cache. */
+  offline?: boolean;
+  origin?: CollabOrigin;
+}
+export type CollabDriverEvent =
+  | (WireLocal & { origin?: "remote" | "window" })
+  | { k: "status"; status: "live" | "offline" }
+  | { k: "resync" }
+  | { k: "flushed"; ops: WireOp[]; result: CollabSendResult };
+
+export interface CollabDriver {
+  load(since?: number): Promise<CollabLoadResult>;
+  send(ops: WireOp[]): Promise<CollabSendResult>;
+  presence?(p: WirePresence): void;
+  listen(cb: (m: CollabDriverEvent) => void): () => void;
+  close(): void;
+  setOrigin?(o: CollabOrigin): Promise<void>;
+  /** Try the network again now (flush the queue, then reload). */
+  reconnect?(): Promise<void>;
+  setVisible?(visible: boolean): void;
+}
+
+const emptyDoc = (room: string): CollabDoc<unknown, unknown> => ({ v: 1, room, head: 0, entries: {}, arrangement: {} });
+const clone = <V>(v: V): V => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
+const liveSeq = (r: { seq: number } | undefined): number => (r && !("tomb" in r) ? r.seq : 0);
+const num = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
+const validId = (x: unknown): x is string => typeof x === "string" && x.length > 0 && x.length <= 256;
+
+function validOp(o: unknown): o is WireOp {
+  if (!isRecord(o)) return false;
+  if (o.seq !== undefined && !num(o.seq)) return false;
+  if (o.op === "set") return validId(o.id) && o.value !== undefined;
+  if (o.op === "del") return validId(o.id);
+  return o.op === "arr" && validId(o.key);
+}
+
+function validPresence(p: unknown): p is WirePresence {
+  return isRecord(p) && validId(p.session) && validId(p.id) && typeof p.name === "string" && (COLLAB_ROLES as readonly string[]).includes(String(p.role));
+}
+
+function validLocal(p: unknown): p is WireLocal {
+  if (!isRecord(p)) return false;
+  if (p.k === "ops") return typeof p.session === "string" && Array.isArray(p.ops) && p.ops.every(validOp);
+  if (p.k === "presence") return validPresence(p.peer);
+  return p.k === "bye" && typeof p.session === "string";
+}
+
+/** Apply a numbered op to a doc. Higher seq wins; on an equal seq the later `at` wins. Returns whether the doc changed. */
+function applyOp(doc: CollabDoc<unknown, unknown>, op: WireOp, fallbackBy = ""): boolean {
+  const seq = op.seq;
+  if (!num(seq)) return false;
+  const by = op.by ?? fallbackBy;
+  if (op.op === "arr") {
+    const cur = doc.arrangement[op.key];
+    if (cur && cur.seq >= seq) return false;
+    doc.arrangement[op.key] = op.value === null || op.value === undefined ? { tomb: true, seq, by } : { value: op.value, seq, by };
+  } else {
+    const at = op.at ?? 0;
+    const cur = doc.entries[op.id];
+    if (cur && (cur.seq > seq || (cur.seq === seq && cur.at >= at))) return false;
+    doc.entries[op.id] = op.op === "set" ? { value: op.value, seq, by, at } : { tomb: true, seq, by, at };
+  }
+  if (seq > doc.head) doc.head = seq;
+  return true;
+}
+
+/** A doc kept in kv with one key per entry: `<prefix>/meta`, `<prefix>/e/<id>`, `<prefix>/a/<key>`. Every call is workspace-guarded. */
+function kvDocStore(kv: Kv, prefix: string, ws: string) {
+  return {
+    async load(room: string): Promise<{ doc: CollabDoc<unknown, unknown>; meta?: Record<string, unknown> }> {
+      const keys = await kv.list(`${prefix}/`, ws);
+      const doc = emptyDoc(room);
+      let meta: Record<string, unknown> | undefined;
+      await Promise.all(keys.map(async (k) => {
+        const rest = k.slice(prefix.length + 1);
+        if (rest !== "meta" && !rest.startsWith("e/") && !rest.startsWith("a/")) return;
+        const v = await kv.get(k, ws);
+        if (!isRecord(v)) return;
+        if (rest === "meta") meta = v;
+        else if (!num(v.seq)) return;
+        else if (rest.startsWith("e/")) doc.entries[rest.slice(2)] = v as unknown as CollabDocEntry<unknown>;
+        else doc.arrangement[rest.slice(2)] = v as unknown as CollabDocArrangement<unknown>;
+      }));
+      let head = num(meta?.head) ? (meta!.head as number) : 0;
+      for (const r of [...Object.values(doc.entries), ...Object.values(doc.arrangement)]) if (r.seq > head) head = r.seq;
+      doc.head = head;
+      return { doc, meta };
+    },
+    put: (ns: "e" | "a", key: string, rec: unknown) => kv.set(`${prefix}/${ns}/${key}`, rec, ws),
+    drop: (ns: "e" | "a", key: string) => kv.delete(`${prefix}/${ns}/${key}`, ws),
+    setMeta: (m: Record<string, unknown>) => kv.set(`${prefix}/meta`, m, ws),
+  };
+}
+
+type RelayHost = Pick<CollabHost, "kv" | "post" | "onLocal">;
+
+/**
+ * Personal rooms: kv only, `collab/v1/p/<room>/…`, guarded by the workspace. No network. Changes reach this app's other
+ * windows through the shell's `collab.local` relay under the personal key `p:<workspace>`, never a team key.
+ */
+export function personalDriver(host: RelayHost, ctx: CollabDriverContext): CollabDriver {
+  const store = kvDocStore(host.kv, `collab/v1/p/${ctx.room}`, ctx.workspace);
+  const relayKey = collabScopeKey("personal", { workspaceId: ctx.scope.workspaceId });
+  const by = ctx.scope.self?.id ?? "me";
+  const listeners = new Set<(m: CollabDriverEvent) => void>();
+  let doc: CollabDoc<unknown, unknown> | null = null;
+  let origin: CollabOrigin | undefined;
+  let closed = false;
+
+  const ensure = async () => {
+    if (doc) return doc;
+    const r = await store.load(ctx.room);
+    const cutoff = Date.now() - COLLAB_LIMITS.tombstoneMs;
+    for (const [id, e] of Object.entries(r.doc.entries)) {
+      if ("tomb" in e && e.at < cutoff) { delete r.doc.entries[id]; void store.drop("e", id).catch(() => {}); }
+    }
+    origin = isRecord(r.meta?.origin) ? (r.meta!.origin as unknown as CollabOrigin) : undefined;
+    return (doc = r.doc);
+  };
+  const meta = (d: CollabDoc<unknown, unknown>) => ({ v: 1, head: d.head, ...(origin ? { origin } : {}) });
+  const relay = (payload: WireLocal) => host.post?.("collab.local", { room: ctx.room, scopeKey: relayKey, payload });
+
+  const off = host.onLocal?.((m) => {
+    if (closed || m.room !== ctx.room || m.scopeKey !== relayKey || !validLocal(m.payload)) return;
+    const p = m.payload;
+    if (p.k === "ops") {
+      if (p.session === ctx.session) return;
+      if (doc) for (const op of p.ops) applyOp(doc, op);
+      listeners.forEach((cb) => cb({ ...p, origin: "window" }));
+    } else listeners.forEach((cb) => cb(p));
+  });
+
+  return {
+    async load() { doc = null; const d = await ensure(); return { doc: clone(d), head: d.head, ...(origin ? { origin } : {}) }; },
+    async send(ops) {
+      const d = await ensure();
+      const res: CollabSendResult = { head: d.head, applied: [], rejected: [] };
+      const done: WireOp[] = [];
+      for (let i = 0; i < ops.length; i++) {
+        const op = ops[i]!;
+        if (op.op !== "arr" && op.ifSeq !== undefined && op.ifSeq !== liveSeq(d.entries[op.id])) {
+          const cur = d.entries[op.id];
+          res.rejected.push({ i, code: "conflict", ...(cur ? { current: clone(cur) } : {}) });
+          continue;
+        }
+        const seq = d.head + 1;
+        const numbered: WireOp = op.op === "arr" ? { op: "arr", key: op.key, value: op.value, seq, by: op.by ?? by }
+          : op.op === "set" ? { op: "set", id: op.id, value: op.value, seq, by: op.by ?? by, at: op.at ?? Date.now() }
+          : { op: "del", id: op.id, seq, by: op.by ?? by, at: op.at ?? Date.now() };
+        // Storage first: a guarded failure (the workspace changed under us) must not leave the write half-applied in memory.
+        const scratch = emptyDoc(ctx.room);
+        applyOp(scratch, numbered);
+        if (numbered.op === "arr") await store.put("a", numbered.key, scratch.arrangement[numbered.key]);
+        else await store.put("e", numbered.id, scratch.entries[numbered.id]);
+        applyOp(d, numbered);
+        res.applied.push({ i, seq });
+        done.push(numbered);
+      }
+      res.head = d.head;
+      if (done.length) { await store.setMeta(meta(d)); relay({ k: "ops", head: d.head, session: ctx.session, ops: done }); }
+      return res;
+    },
+    listen(cb) { listeners.add(cb); return () => { listeners.delete(cb); }; },
+    async setOrigin(o) { const d = await ensure(); origin = o; await store.setMeta(meta(d)); },
+    close() { closed = true; off?.(); listeners.clear(); },
+  };
+}
+
+const OFFLINE_STATUS = new Set([404, 502, 503, 504]);
+/** The portal cannot be reached, or its collab routes are not there yet: work from the cache and queue. */
+const isOffline = (e: unknown): boolean => !(e instanceof MiniApiError) || e.code === "network_error" || e.code === "timeout" || e.code === "not_ready" || OFFLINE_STATUS.has(e.status);
+const bareId = (x: unknown): string => { const s = String(x ?? ""); return s.slice(s.lastIndexOf(":") + 1); };
+const sameId = (a: unknown, b: unknown): boolean => a !== undefined && b !== undefined && (a === b || bareId(a) === bareId(b));
+const opKey = (op: WireOp): string => (op.op === "arr" ? `a:${op.key}` : `e:${op.id}`);
+
+/**
+ * Team rooms: `/api/v1/collab/{scopeKind}/{scopeId}/{room}` on the host (which proxies to the portal with the person's
+ * token and takes the app id from the app token), host events `portal.collab.ops` / `portal.collab.presence` /
+ * `portal.resync`, and the shell's `collab.local` relay for same-device echo. A read cache and the pending-op queue
+ * live under `collab/v1/t/<scopeKey>/<room>/…`; when the host answers 404 or cannot be reached the room keeps working
+ * from them and flushes on reconnect.
+ */
+export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDriver {
+  const { room, scope, session } = ctx;
+  const prefix = `collab/v1/t/${scope.key}/${room}`;
+  const store = kvDocStore(host.kv, prefix, ctx.workspace);
+  const enc = encodeURIComponent;
+  const base = `/api/v1/collab/${enc(scope.kind)}/${enc(scope.kind === "project" ? scope.projectId ?? "" : scope.workspaceId)}/${enc(room)}`;
+  const qs = (extra: Record<string, string | number> = {}) => {
+    const all: Record<string, string | number | undefined> = { account: scope.account, org: scope.orgId, ...extra };
+    const parts = Object.entries(all).filter(([, v]) => v !== undefined && v !== "").map(([k, v]) => `${enc(k)}=${enc(String(v))}`);
+    return parts.length ? `?${parts.join("&")}` : "";
+  };
+  const request = <R>(method: string, path: string, body?: unknown): Promise<R> => {
+    if (!host.request) return Promise.reject(new MiniApiError("network_error", "No host connection for team rooms."));
+    return host.request<R>(method, path, body);
+  };
+
+  const listeners = new Set<(m: CollabDriverEvent) => void>();
+  const emit = (m: CollabDriverEvent) => { if (!closed) listeners.forEach((cb) => cb(m)); };
+  /** Highest seq written to the cache per key, so a late lower-seq op cannot overwrite a newer cached value. */
+  const cachedSeq = new Map<string, number>();
+  let online = false, closed = false, visible = true;
+  let queue: WireOp[] | null = null;
+  let head = 0, cacheHead = 0, retries = 0;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let syncing: Promise<void> | null = null;
+
+  const prepare = async (): Promise<WireOp[]> => {
+    if (queue) return queue;
+    let q: unknown, meta: unknown;
+    try { [q, meta] = await Promise.all([host.kv.get(`${prefix}/q`, ctx.workspace), host.kv.get(`${prefix}/meta`, ctx.workspace)]); } catch { /* no cache: start empty */ }
+    if (isRecord(meta) && num(meta.head)) cacheHead = meta.head;
+    return (queue ??= Array.isArray(q) ? q.filter(validOp) : []);
+  };
+  const saveQueue = () => { void host.kv.set(`${prefix}/q`, queue ?? [], ctx.workspace).catch(() => {}); };
+  /** Best-effort cache write of numbered ops. */
+  const cache = (ops: WireOp[]) => {
+    const scratch = emptyDoc(room);
+    for (const op of ops) {
+      const k = opKey(op);
+      if (!num(op.seq) || op.seq <= (cachedSeq.get(k) ?? 0) || !applyOp(scratch, op)) continue;
+      cachedSeq.set(k, op.seq);
+      void (op.op === "arr" ? store.put("a", op.key, scratch.arrangement[op.key]) : store.put("e", op.id, scratch.entries[op.id])).catch(() => {});
+      if (op.seq > head) head = op.seq;
+    }
+    if (head > cacheHead) { cacheHead = head; void store.setMeta({ v: 1, head }).catch(() => {}); }
+  };
+  const goOffline = () => {
+    if (online) { online = false; emit({ k: "status", status: "offline" }); }
+    schedule();
+  };
+  const schedule = () => {
+    if (timer || closed || !visible || online) return;
+    timer = setTimeout(() => { timer = null; void sync(); }, Math.min(60_000, 5_000 * 2 ** retries++));
+  };
+  const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+  async function post(ops: WireOp[]): Promise<CollabSendResult> {
+    const body = { session, ops: ops.map((o) => (o.op === "arr" ? { op: o.op, key: o.key, value: o.value } : o.op === "set" ? { op: o.op, id: o.id, value: o.value, ...(o.ifSeq !== undefined ? { ifSeq: o.ifSeq } : {}) } : { op: o.op, id: o.id, ...(o.ifSeq !== undefined ? { ifSeq: o.ifSeq } : {}) })) };
+    for (let n = 0; ; n++) {
+      try {
+        const r = await request<Record<string, unknown>>("POST", `${base}/ops${qs()}`, body);
+        const applied = (Array.isArray(r?.applied) ? r.applied : []).filter((a): a is { i: number; seq: number } => isRecord(a) && num(a.i) && num(a.seq));
+        const rejected = (Array.isArray(r?.rejected) ? r.rejected : []).filter((a): a is { i: number; code: string; current?: unknown } => isRecord(a) && num(a.i)).map((a) => ({ ...a, code: String(a.code ?? "invalid") }));
+        return { head: num(r?.head) ? r.head : head, applied, rejected };
+      } catch (e) {
+        // 429: the portal's rate limit. Back off and try again a few times.
+        if (e instanceof MiniApiError && e.status === 429 && n < 3) { await sleep(250 * 2 ** n); continue; }
+        throw e;
+      }
+    }
+  }
+  /** After the portal numbered our ops: cache them and echo to this app's other windows ahead of the feed. */
+  function accepted(ops: WireOp[], r: CollabSendResult) {
+    const done: WireOp[] = [];
+    for (const a of r.applied) { const op = ops[a.i]; if (op) done.push({ ...op, seq: a.seq, by: op.by ?? scope.self?.id } as WireOp); }
+    if (r.head > head) head = r.head;
+    if (!done.length) return;
+    cache(done);
+    host.post?.("collab.local", { room, scopeKey: scope.key, payload: { k: "ops", head: r.head, session, ops: done } satisfies WireLocal });
+  }
+
+  /** Flush the queue in order, then, when we were offline, check the portal answers and ask the room to reload. */
+  function sync(): Promise<void> {
+    return (syncing ??= (async () => {
+      try {
+        const q = await prepare();
+        while (q.length && !closed) {
+          const part = q.slice(0, COLLAB_LIMITS.opsPerRequest);
+          let res: CollabSendResult;
+          try { res = await post(part); } catch (e) {
+            if (isOffline(e)) throw e;
+            // The portal refused the whole request (403, 413, …): these ops will never go through.
+            const code = e instanceof MiniApiError && e.status === 403 ? "forbidden" : e instanceof MiniApiError && e.status === 413 ? "too_large" : "invalid";
+            res = { head, applied: [], rejected: part.map((_, i) => ({ i, code })) };
+          }
+          for (const op of part) { const at = q.indexOf(op); if (at >= 0) q.splice(at, 1); }
+          saveQueue();
+          accepted(part, res);
+          emit({ k: "flushed", ops: part, result: res });
+        }
+        if (!online && !closed) {
+          await request("GET", `${base}${qs({ since: head })}`);
+          online = true; retries = 0;
+          emit({ k: "status", status: "live" });
+          emit({ k: "resync" });
+        }
+      } catch (e) {
+        if (!isOffline(e)) console.error("[mini] collab sync failed", e);
+        goOffline();
+      } finally { syncing = null; }
+    })());
+  }
+
+  /** The feed said something changed but did not inline it (frame over 8 KB): fetch what we miss. */
+  async function catchUp() {
+    try {
+      const r = await request<Record<string, unknown>>("GET", `${base}${qs({ since: head })}`);
+      const ops = (Array.isArray(r?.ops) ? r.ops : []).filter(validOp);
+      if (ops.length) { cache(ops); emit({ k: "ops", head: num(r?.head) ? r.head : head, session: "", ops, origin: "remote" }); }
+      else if (isRecord(r?.doc) || isRecord(r?.entries)) emit({ k: "resync" });
+    } catch (e) { if (isOffline(e)) goOffline(); }
+  }
+
+  /** The event's payload when it is about this room in this scope (I3: anything else is dropped here). */
+  function mine(e: MiniEvent): Record<string, unknown> | null {
+    const d = isRecord(e.data) ? e.data : (e as Record<string, unknown>);
+    const target = isRecord(e.target) ? String(e.target.id ?? "") : "";
+    const slash = target.lastIndexOf("/");
+    const name = typeof e.room === "string" ? e.room : typeof d.room === "string" ? d.room : target.slice(slash + 1);
+    if (name !== room) return null;
+    const app = slash > 0 ? target.slice(0, slash) : typeof e.appId === "string" ? e.appId : "";
+    if (app && ctx.appId && app !== ctx.appId) return null;
+    const key = e.scopeKey ?? d.scopeKey;
+    if (key !== undefined) return key === scope.key ? d : null;
+    const s = isRecord(e.scope) ? e.scope : null;
+    if (!s || s.kind !== scope.kind || !sameId(s.workspaceId, scope.workspaceId)) return null;
+    if (scope.kind === "project" && !sameId(s.projectId, scope.projectId)) return null;
+    if (typeof e.orgId === "string" && scope.orgId && !sameId(e.orgId, scope.orgId)) return null;
+    return d;
+  }
+
+  const offs: (() => void)[] = [];
+  const sub = (type: string, cb: (e: MiniEvent) => void) => { try { const off = host.hostEvent?.(type, cb); if (off) offs.push(off); } catch { /* event socket not ready: loads and the relay still work */ } };
+  sub("portal.collab.ops", (e) => {
+    const d = mine(e);
+    if (!d) return;
+    if (!online) { void sync(); return; }
+    if (d.session === session) return;
+    if (!Array.isArray(d.ops)) { void catchUp(); return; }
+    const ops = d.ops.filter(validOp).map((o) => ({ ...o, by: o.by ?? (typeof e.actorId === "string" ? e.actorId : undefined), ...(o.op !== "arr" ? { at: o.at ?? (num(e.at) ? e.at : undefined) } : {}) }) as WireOp);
+    cache(ops);
+    emit({ k: "ops", head: num(d.head) ? d.head : head, session: typeof d.session === "string" ? d.session : "", ops, origin: "remote" });
+  });
+  sub("portal.collab.presence", (e) => {
+    const d = mine(e);
+    if (!d) return;
+    const peer = isRecord(d.peer) ? d.peer : d;
+    if (d.bye === true && typeof peer.session === "string") emit({ k: "bye", session: peer.session });
+    else if (validPresence(peer)) emit({ k: "presence", peer });
+  });
+  sub("portal.resync", (e) => {
+    if (typeof e.orgId === "string" && scope.orgId && !sameId(e.orgId, scope.orgId)) return;
+    if (online) emit({ k: "resync" }); else void sync();
+  });
+  const offLocal = host.onLocal?.((m) => {
+    if (closed || m.room !== room || m.scopeKey !== scope.key || !validLocal(m.payload)) return;
+    const p = m.payload;
+    if (p.k === "ops") { if (p.session !== session) { cache(p.ops); emit({ ...p, origin: "window" }); } }
+    else emit(p);
+  });
+  if (offLocal) offs.push(offLocal);
+
+  return {
+    async load(since = 0) {
+      const q = await prepare();
+      try {
+        const r = await request<Record<string, unknown>>("GET", `${base}${qs(since ? { since } : {})}`);
+        const raw = isRecord(r?.doc) ? r.doc : isRecord(r?.entries) ? r : undefined;
+        const ops = Array.isArray(r?.ops) ? r.ops.filter(validOp) : undefined;
+        const doc = raw ? normalizeDoc(raw, room) : undefined;
+        const was = cacheHead;
+        if (doc) {
+          // Cache only what is newer than the cache already holds: one small kv set per changed entry.
+          const fresh: WireOp[] = [];
+          for (const [id, e] of Object.entries(doc.entries)) if (e.seq > was) fresh.push("tomb" in e ? { op: "del", id, seq: e.seq, by: e.by, at: e.at } : { op: "set", id, value: e.value, seq: e.seq, by: e.by, at: e.at });
+          for (const [key, a] of Object.entries(doc.arrangement)) if (a.seq > was) fresh.push({ op: "arr", key, value: "tomb" in a ? null : a.value, seq: a.seq, by: a.by });
+          if (doc.head > head) head = doc.head;
+          cache(fresh);
+        } else if (ops) cache(ops);
+        if (num(r?.head) && r.head > head) head = r.head;
+        online = true; retries = 0;
+        if (timer) { clearTimeout(timer); timer = null; }
+        if (q.length) setTimeout(() => void sync(), 0);
+        return { ...(doc ? { doc } : {}), ...(ops ? { ops } : {}), head, ...(q.length ? { queued: [...q] } : {}) };
+      } catch (e) {
+        if (!isOffline(e)) throw e;
+        online = false;
+        schedule();
+        const c = await store.load(room);
+        if (c.doc.head > head) head = c.doc.head;
+        return { doc: c.doc, head: c.doc.head, offline: true, ...(q.length ? { queued: [...q] } : {}) };
+      }
+    },
+    async send(ops) {
+      const q = await prepare();
+      if (online && !q.length) {
+        try { const r = await post(ops); accepted(ops, r); return r; }
+        catch (e) { if (!isOffline(e)) throw e; goOffline(); }
+      }
+      // Offline (or a flush is under way): keep order. A later write to the same key replaces the earlier queued one.
+      for (const op of ops) {
+        const k = opKey(op);
+        const at = q.findIndex((o) => opKey(o) === k);
+        if (at >= 0) q.splice(at, 1);
+        q.push(op);
+      }
+      saveQueue();
+      if (online) void sync();
+      return { head, applied: [], rejected: [], queued: true };
+    },
+    presence(p) {
+      host.post?.("collab.local", { room, scopeKey: scope.key, payload: { k: "presence", peer: p } satisfies WireLocal });
+      if (online) void request("POST", `${base}/presence${qs()}`, p).catch(() => {});
+    },
+    listen(cb) { listeners.add(cb); return () => { listeners.delete(cb); }; },
+    reconnect() { if (timer) { clearTimeout(timer); timer = null; } return closed ? Promise.resolve() : sync(); },
+    setVisible(v) {
+      visible = v;
+      if (!v && timer) { clearTimeout(timer); timer = null; }
+      if (v && !online) void sync();
+    },
+    close() {
+      if (closed) return;
+      host.post?.("collab.local", { room, scopeKey: scope.key, payload: { k: "bye", session } satisfies WireLocal });
+      closed = true;
+      if (timer) { clearTimeout(timer); timer = null; }
+      offs.forEach((o) => o());
+      listeners.clear();
+    },
+  };
+}
+
+/** A doc from the network or a cache, with anything malformed dropped. */
+function normalizeDoc(raw: Record<string, unknown>, room: string): CollabDoc<unknown, unknown> {
+  const doc = emptyDoc(room);
+  if (isRecord(raw.entries)) for (const [id, e] of Object.entries(raw.entries)) {
+    if (!validId(id) || !isRecord(e) || !num(e.seq)) continue;
+    const by = String(e.by ?? ""), at = num(e.at) ? e.at : 0;
+    doc.entries[id] = e.tomb === true || e.value === undefined ? { tomb: true, seq: e.seq, by, at } : { value: e.value, seq: e.seq, by, at };
+  }
+  if (isRecord(raw.arrangement)) for (const [key, a] of Object.entries(raw.arrangement)) {
+    if (!validId(key) || !isRecord(a) || !num(a.seq)) continue;
+    const by = String(a.by ?? "");
+    doc.arrangement[key] = a.tomb === true || a.value === undefined || a.value === null ? { tomb: true, seq: a.seq, by } : { value: a.value, seq: a.seq, by };
+  }
+  let head = num(raw.head) ? raw.head : 0;
+  for (const r of [...Object.values(doc.entries), ...Object.values(doc.arrangement)]) if (r.seq > head) head = r.seq;
+  doc.head = head;
+  return doc;
+}
+
+// ------------------------------------------------------------------ the room
+
+const newSession = (): string => {
+  const c = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto;
+  return `s_${c?.randomUUID ? c.randomUUID().replace(/-/g, "").slice(0, 12) : Math.random().toString(36).slice(2, 14)}`;
+};
+const hueOf = (id: string): number => { let h = 0; for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0; return h % 8; };
+const byteLength = (s: string): number => new TextEncoder().encode(s).length;
+
+function permissionError(action: "write" | "arrange", scope: CollabScope): CollabPermissionError {
+  const where = scope.label.project || scope.label.workspace || "this workspace";
+  const who = scope.kind === "project" ? "a project manager" : "a workspace admin";
+  const text = action === "write"
+    ? `You have view-only access to ${where} (${scope.role}). Ask ${who} for edit access.`
+    : `Your role in ${where} (${scope.role}) cannot rearrange the shared layout. Ask ${who} for access, or arrange your personal view instead.`;
+  return new CollabPermissionError(action, scope.role, scope.kind, text);
+}
+
+/** Lets `fork()` record where a fork came from without widening the public room interface. */
+const originSetters = new WeakMap<object, (o: CollabOrigin) => Promise<void>>();
+
+export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHost, name: string, opts: CollabRoomOptions<T> = {}): Promise<CollabRoom<T, A>> {
+  if (typeof name !== "string" || !COLLAB_ROOM_NAME.test(name)) {
+    throw new CollabError("collab_invalid", `"${String(name).slice(0, 80)}" is not a valid room name: use 1 to 64 lower-case letters, digits, ".", "_" or "-", starting with a letter or digit.`);
+  }
+  /** A room forced to personal keeps the person's own copy even while the app shows a team scope. */
+  const roomScope = (s: CollabScope): CollabScope => (opts.scope === "personal" && s.kind !== "personal" ? personalCollabScope(s.workspaceId, s.label) : s);
+  let scope = roomScope(host.scope());
+  let caps = narrowCapabilities(scope.capabilities, scope.role, opts.policy);
+  const session = newSession();
+  const workspace = host.workspace?.() ?? scope.workspaceId;
+  const ctx: CollabDriverContext = { room: name, scope, session, workspace, appId: host.appId?.() };
+  const driver: CollabDriver = opts.driver ? (typeof opts.driver === "function" ? opts.driver(ctx) : opts.driver) : scope.kind === "personal" ? personalDriver(host, ctx) : teamDriver(host, ctx);
+  const me = scope.self?.id ?? "me";
+  const maxBytes = Math.max(1, Math.min(opts.maxEntryBytes ?? COLLAB_LIMITS.entryBytes, COLLAB_LIMITS.entryBytesMax));
+
+  let doc = emptyDoc(name);
+  let origin: CollabOrigin | undefined;
+  let status: CollabStatus = "loading";
+  let closed = false;
+  /** Optimistic local writes not yet numbered, by key ("e:<id>" / "a:<key>"). Shown over `doc` until settled. */
+  const pending = new Map<string, WireOp>();
+  const overlayE = new Map<string, T>(), overlayA = new Map<string, A>();
+  const overlayPrefix = `collab/v1/o/${scope.key}/${name}`;
+  const subs = new Map<string, Set<(e: any) => void>>();
+  let chain: Promise<unknown> = Promise.resolve();
+
+  const emit = <K extends keyof CollabEvents<T, A>>(type: K, e: CollabEvents<T, A>[K]) => {
+    subs.get(type)?.forEach((cb) => { try { cb(e); } catch (err) { console.error("[mini] collab listener failed", err); } });
+  };
+
+  // ---- reads
+  const entryOf = (id: string): CollabEntry<T> | undefined => {
+    const p = pending.get(`e:${id}`);
+    if (p) return p.op === "set" ? { id, value: p.value as T, seq: doc.head + 0.5, by: me, at: p.at ?? 0, pending: true } : undefined;
+    const r = doc.entries[id];
+    return r && !("tomb" in r) ? { id, value: r.value as T, seq: r.seq, by: r.by, at: r.at } : undefined;
+  };
+  const arrOf = (key: string): A | undefined => {
+    const p = pending.get(`a:${key}`);
+    if (p && p.op === "arr") return p.value === null ? undefined : (p.value as A);
+    const r = doc.arrangement[key];
+    return r && !("tomb" in r) ? (r.value as A) : undefined;
+  };
+  const allEntries = (): CollabEntry<T>[] => {
+    const ids = new Set(Object.keys(doc.entries));
+    for (const k of pending.keys()) if (k[0] === "e") ids.add(k.slice(2));
+    const out: CollabEntry<T>[] = [];
+    for (const id of ids) { const e = entryOf(id); if (e) out.push(e); }
+    return out;
+  };
+  const allArrangement = (): Record<string, A> => {
+    const keys = new Set(Object.keys(doc.arrangement));
+    for (const k of pending.keys()) if (k[0] === "a") keys.add(k.slice(2));
+    const out: Record<string, A> = {};
+    for (const key of keys) { const v = arrOf(key); if (v !== undefined) out[key] = v; }
+    return out;
+  };
+  /** What is there now, for a conflict report. `value` is undefined when the entry is gone. */
+  const theirsOf = (id: string): CollabEntry<T> => {
+    const r = doc.entries[id];
+    return { id, value: (r && !("tomb" in r) ? r.value : undefined) as T, seq: r?.seq ?? 0, by: r?.by ?? "", at: r?.at ?? 0 };
+  };
+
+  /** Tell listeners what these keys look like now. */
+  function refresh(keys: Iterable<string>, originOf: CollabChangeOrigin, by?: CollabPeer) {
+    const entries: CollabEntry<T>[] = [], removed: string[] = [], patch: Record<string, A | null> = {};
+    let arranged = false;
+    for (const k of new Set(keys)) {
+      const id = k.slice(2);
+      if (k[0] === "e") { const e = entryOf(id); if (e) entries.push(e); else removed.push(id); }
+      else { arranged = true; patch[id] = arrOf(id) ?? null; }
+    }
+    if (entries.length || removed.length) emit("change", { entries, removed, origin: originOf, ...(by ? { by } : {}) });
+    if (arranged) emit("arrange", { patch, origin: originOf, ...(by ? { by } : {}) });
+  }
+
+  // ---- status, throttled to 2/s towards the shell pill
+  let lastStatusPost = -Infinity;
+  let statusTimer: ReturnType<typeof setTimeout> | null = null;
+  const statusPayload = () => ({ room: name, status, readOnly: !caps.canWrite, peers: [...peers.values()].map((p) => ({ id: p.id, name: p.name, role: p.role, hue: p.hue, ...(p.editing ? { editing: p.editing } : {}) })) });
+  function postStatus() {
+    if (!host.post) return;
+    const wait = lastStatusPost + 500 - Date.now();
+    if (wait <= 0) { lastStatusPost = Date.now(); host.post("collab.status", statusPayload()); }
+    else statusTimer ??= setTimeout(() => { statusTimer = null; lastStatusPost = Date.now(); host.post?.("collab.status", statusPayload()); }, wait);
+  }
+  function setStatus(s: CollabStatus) {
+    if (closed || s === status) return;
+    status = s;
+    emit("status", { status });
+    postStatus();
+  }
+
+  // ---- presence
+  const presenceMs = opts.presenceMs ?? COLLAB_LIMITS.presenceMs;
+  const peers = new Map<string, CollabPeer>();
+  const seenAt = new Map<string, number>();
+  const peerTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  let mine: { selection?: string[]; cursor?: CollabCursor; editing?: string } = {};
+  let visible = true;
+  let beat: ReturnType<typeof setInterval> | null = null;
+  let presenceTimer: ReturnType<typeof setTimeout> | null = null;
+  let lastPresence = -Infinity;
+  const canBeat = () => presenceMs > 0 && !!scope.self && !!driver.presence && !closed && visible;
+  const sendPresence = () => {
+    if (!canBeat()) return;
+    lastPresence = Date.now();
+    driver.presence!({ session, id: scope.self!.id, name: scope.self!.name, role: scope.role, ...mine, at: Date.now() });
+  };
+  const startBeat = () => { if (!canBeat() || beat) return; sendPresence(); beat = setInterval(sendPresence, presenceMs); };
+  const stopBeat = () => {
+    if (beat) { clearInterval(beat); beat = null; }
+    if (presenceTimer) { clearTimeout(presenceTimer); presenceTimer = null; }
+  };
+  const armPeer = (s: string) => {
+    const old = peerTimers.get(s);
+    if (old) clearTimeout(old);
+    if (!visible) return;
+    peerTimers.set(s, setTimeout(() => peerGone(s), Math.max(0, (seenAt.get(s) ?? 0) + COLLAB_LIMITS.peerSilenceMs - Date.now())));
+  };
+  function peerSeen(p: WirePresence) {
+    if (presenceMs <= 0 || p.session === session) return;
+    const isNew = !peers.has(p.session);
+    const peer: CollabPeer = { id: p.id, name: p.name, role: p.role, session: p.session, hue: hueOf(p.id), at: num(p.at) ? p.at : Date.now(), ...(Array.isArray(p.selection) ? { selection: p.selection.map(String) } : {}), ...(isRecord(p.cursor) ? { cursor: p.cursor } : {}), ...(typeof p.editing === "string" ? { editing: p.editing } : {}) };
+    peers.set(p.session, peer);
+    seenAt.set(p.session, Date.now());
+    armPeer(p.session);
+    emit("presence", { peers: [...peers.values()], joined: isNew ? [peer] : [], left: [] });
+    postStatus();
+  }
+  function peerGone(s: string) {
+    const peer = peers.get(s);
+    const t = peerTimers.get(s);
+    if (t) clearTimeout(t);
+    peerTimers.delete(s); seenAt.delete(s);
+    if (!peer || closed) return;
+    peers.delete(s);
+    emit("presence", { peers: [...peers.values()], joined: [], left: [peer] });
+    postStatus();
+  }
+  const peerBySession = (s: string): CollabPeer | undefined => peers.get(s);
+
+  // ---- incoming
+  function remoteOps(ops: WireOp[], originOf: "remote" | "window", by?: CollabPeer) {
+    const touched: string[] = [];
+    for (const op of ops) {
+      if (!validOp(op)) continue;
+      if (op.op === "set" && opts.validate && opts.validate(op.id, op.value) !== null) continue;
+      const k = opKey(op);
+      if (applyOp(doc, op) && !pending.has(k)) touched.push(k);
+    }
+    refresh(touched, originOf, by);
+  }
+
+  /** Take a load result. With `announce`, listeners hear what changed against the doc we had. */
+  function adopt(r: CollabLoadResult, announce: boolean) {
+    const before = new Map<string, number>();
+    if (announce) {
+      for (const [id, e] of Object.entries(doc.entries)) before.set(`e:${id}`, "tomb" in e ? -e.seq : e.seq);
+      for (const [key, a] of Object.entries(doc.arrangement)) before.set(`a:${key}`, "tomb" in a ? -a.seq : a.seq);
+    }
+    if (r.doc) {
+      const next = normalizeDoc(r.doc as unknown as Record<string, unknown>, name);
+      if (opts.validate) for (const [id, e] of Object.entries(next.entries)) if (!("tomb" in e) && opts.validate(id, e.value) !== null) delete next.entries[id];
+      doc = next;
+    } else if (r.ops) for (const op of r.ops) if (validOp(op) && !(op.op === "set" && opts.validate && opts.validate(op.id, op.value) !== null)) applyOp(doc, op);
+    if (num(r.head) && r.head > doc.head) doc.head = r.head;
+    if (r.origin) origin = r.origin;
+    const touched: string[] = [];
+    for (const op of r.queued ?? []) { const k = opKey(op); if (!pending.has(k)) { pending.set(k, op); touched.push(k); } }
+    if (announce) {
+      const after = new Map<string, number>();
+      for (const [id, e] of Object.entries(doc.entries)) after.set(`e:${id}`, "tomb" in e ? -e.seq : e.seq);
+      for (const [key, a] of Object.entries(doc.arrangement)) after.set(`a:${key}`, "tomb" in a ? -a.seq : a.seq);
+      for (const k of new Set([...before.keys(), ...after.keys()])) if (before.get(k) !== after.get(k) && !pending.has(k)) touched.push(k);
+      refresh(touched, "remote");
+    }
+    setStatus(r.offline ? "offline" : "live");
+  }
+
+  let reloading: Promise<void> | null = null;
+  const reload = (): Promise<void> => (reloading ??= (async () => {
+    try { const r = await driver.load(0); if (!closed) adopt(r, true); }
+    catch (e) { if (!closed) { console.error("[mini] collab reload failed", e); setStatus("offline"); } }
+    finally { reloading = null; }
+  })());
+
+  function onDriver(m: CollabDriverEvent) {
+    if (closed) return;
+    switch (m.k) {
+      case "ops": if (m.session !== session) remoteOps(m.ops, m.origin ?? "remote", peerBySession(m.session)); break;
+      case "presence": if (validPresence(m.peer)) peerSeen(m.peer); break;
+      case "bye": peerGone(m.session); break;
+      case "status": setStatus(m.status); break;
+      case "resync": void reload(); break;
+      case "flushed": settle(m.ops, m.result); break;
+    }
+  }
+
+  // ---- shared writes
+  function rejection(op: WireOp, code: string, theirs: CollabEntry<T>): CollabError {
+    if (/conflict/.test(code)) return new CollabConflictError(theirs);
+    if (/forbidden/.test(code)) return permissionError(op.op === "arr" ? "arrange" : "write", scope);
+    if (/too_large/.test(code)) return new CollabError("collab_too_large", "The portal refused this change: it is too large.");
+    return new CollabError("collab_invalid", `The portal refused this change (${code}).`);
+  }
+
+  /** Fold a send result into the doc. Returns one error (or null) per op. */
+  function settle(ops: WireOp[], res: CollabSendResult): (CollabError | null)[] {
+    const errors: (CollabError | null)[] = ops.map(() => null);
+    const applied = new Map(res.applied.map((a) => [a.i, a.seq]));
+    const rejected = new Map(res.rejected.map((r) => [r.i, r]));
+    const stale: string[] = [];
+    ops.forEach((op, i) => {
+      const k = opKey(op);
+      const isMine = pending.get(k) === op;
+      const seq = applied.get(i);
+      if (seq !== undefined) {
+        op.seq = seq;
+        const won = applyOp(doc, op, me);
+        if (isMine) { pending.delete(k); if (!won) stale.push(k); } // someone's later write already landed: show theirs
+        return;
+      }
+      const r = rejected.get(i);
+      if (!r) return; // queued: stays pending
+      if (isMine) { pending.delete(k); stale.push(k); }
+      if (op.op === "arr") { errors[i] = rejection(op, r.code, theirsOf("")); return; }
+      const cur = r.current;
+      if (isRecord(cur) && num(cur.seq)) {
+        const by = String(cur.by ?? ""), at = num(cur.at) ? cur.at : 0;
+        applyOp(doc, cur.tomb === true || cur.value === undefined ? { op: "del", id: op.id, seq: cur.seq, by, at } : { op: "set", id: op.id, value: cur.value, seq: cur.seq, by, at });
+      }
+      const theirs = theirsOf(op.id);
+      errors[i] = rejection(op, r.code, theirs);
+      emit("conflict", { id: op.id, mine: (op.op === "set" ? op.value : undefined) as T, theirs });
+    });
+    if (num(res.head) && res.head > doc.head) doc.head = res.head;
+    refresh(stale, "remote");
+    return errors;
+  }
+
+  function mapSendError(e: unknown, op: WireOp): unknown {
+    // Personal rooms only talk to kv: its failures (a workspace guard, a full disk) are not portal answers.
+    if (e instanceof CollabError || !(e instanceof MiniApiError) || scope.kind === "personal") return e;
+    if (e.status === 403) return permissionError(op.op === "arr" ? "arrange" : "write", scope);
+    if (e.status === 409) return new CollabConflictError(theirsOf(op.op === "arr" ? "" : op.id));
+    if (e.status === 413) return new CollabError("collab_too_large", "This change is too large for the room.", e.detail);
+    return e;
+  }
+
+  /** Show the ops at once, then send them in order behind any earlier write. */
+  function commit(wire: WireOp[]): Promise<(CollabError | null)[]> {
+    const now = Date.now();
+    for (const op of wire) { op.by = me; if (op.op !== "arr") op.at = now; pending.set(opKey(op), op); }
+    refresh(wire.map(opKey), "local");
+    const run = chain.then(async () => {
+      const errors: (CollabError | null)[] = wire.map(() => null);
+      for (let at = 0; at < wire.length; at += COLLAB_LIMITS.opsPerRequest) {
+        const part = wire.slice(at, at + COLLAB_LIMITS.opsPerRequest);
+        let res: CollabSendResult;
+        try {
+          if (closed) throw new CollabClosedError(`The room "${name}" was closed before this change was sent.`);
+          res = await driver.send(part);
+        } catch (e) {
+          // Nothing was stored: take the optimistic values back so the view shows what is really there.
+          const back: string[] = [];
+          for (const op of wire.slice(at)) { const k = opKey(op); if (pending.get(k) === op) { pending.delete(k); back.push(k); } }
+          if (!closed) refresh(back, "local");
+          throw mapSendError(e, part[0]!);
+        }
+        if (closed) continue;
+        settle(part, res).forEach((e, i) => { errors[at + i] = e; });
+      }
+      return errors;
+    });
+    chain = run.catch(() => {});
+    return run;
+  }
+
+  const guardClosed = () => { if (closed) throw new CollabClosedError(`The room "${name}" is closed.`); };
+  function checkValue(id: unknown, value: unknown, what = "Entry") {
+    if (!validId(id)) throw new CollabError("collab_invalid", `${what} ids are strings of 1 to 256 characters.`);
+    const reason = opts.validate ? opts.validate(id, value) : null;
+    if (reason !== null && reason !== undefined) throw new CollabError("collab_invalid", `"${id}" was refused: ${reason}`);
+    let json: string | undefined;
+    try { json = JSON.stringify(value); } catch { json = undefined; }
+    if (json === undefined) throw new CollabError("collab_invalid", `The value of "${id}" cannot be stored: it must be JSON.`);
+    const size = byteLength(json);
+    if (size > maxBytes) throw new CollabError("collab_too_large", `"${id}" is ${size} bytes; the limit for one entry is ${maxBytes}.`, { size, limit: maxBytes });
+    return JSON.parse(json) as unknown;
+  }
+
+  /** Every guard, in order, for every op, before anything is shown or sent: closed → permission → validate → size. */
+  function prepare(ops: CollabOp<T, A>[]): WireOp[] {
+    guardClosed();
+    if (!Array.isArray(ops)) throw new CollabError("collab_invalid", "batch() takes an array of ops.");
+    for (const op of ops) {
+      const action = isRecord(op) && op.op === "arr" ? "arrange" : "write";
+      if (action === "write" ? !caps.canWrite : !caps.canArrange) throw permissionError(action, scope);
+    }
+    const wire: WireOp[] = ops.map((op) => {
+      if (op.op === "arr") {
+        if (!validId(op.key)) throw new CollabError("collab_invalid", "Arrangement keys are strings of 1 to 256 characters.");
+        if (op.value === null || op.value === undefined) return { op: "arr", key: op.key, value: null };
+        let json: string | undefined;
+        try { json = JSON.stringify(op.value); } catch { json = undefined; }
+        if (json === undefined) throw new CollabError("collab_invalid", `The arrangement value of "${op.key}" must be JSON.`);
+        if (byteLength(json) > maxBytes) throw new CollabError("collab_too_large", `The arrangement value of "${op.key}" is over the ${maxBytes} byte limit.`);
+        return { op: "arr", key: op.key, value: JSON.parse(json) };
+      }
+      if (op.ifSeq !== undefined && !num(op.ifSeq)) throw new CollabError("collab_invalid", "ifSeq must be a number.");
+      if (op.op === "set") return { op: "set", id: op.id, value: checkValue(op.id, op.value), ...(op.ifSeq !== undefined ? { ifSeq: op.ifSeq } : {}) };
+      if (op.op !== "del" || !validId(op.id)) throw new CollabError("collab_invalid", 'Each op is {op: "set" | "del" | "arr", …} with a string id or key.');
+      return { op: "del", id: op.id, ...(op.ifSeq !== undefined ? { ifSeq: op.ifSeq } : {}) };
+    });
+    // Compare-and-set against what we know: a stale `ifSeq` never leaves this device.
+    for (const op of wire) {
+      if (op.op === "arr" || op.ifSeq === undefined || op.ifSeq === liveSeq(doc.entries[op.id])) continue;
+      const theirs = theirsOf(op.id);
+      emit("conflict", { id: op.id, mine: (op.op === "set" ? op.value : undefined) as T, theirs });
+      throw new CollabConflictError(theirs);
+    }
+    return wire;
+  }
+
+  async function run(ops: CollabOp<T, A>[]): Promise<WireOp[]> {
+    const wire = prepare(ops);
+    if (!wire.length) return wire;
+    const errors = await commit(wire);
+    const first = errors.find((e) => e !== null);
+    if (first) throw first;
+    return wire;
+  }
+  const asResult = async <V>(p: Promise<V>): Promise<CollabResult<V>> => {
+    try { return { ok: true, value: await p }; }
+    catch (e) {
+      if (e instanceof CollabError) return { ok: false, error: e };
+      const offline = e instanceof MiniApiError && (e.code === "network_error" || e.code === "timeout");
+      return { ok: false, error: new CollabError(offline ? "collab_offline" : "collab_invalid", e instanceof Error ? e.message : String(e), e) };
+    }
+  };
+
+  // ---- personal overlay (never reaches a driver)
+  const overlaySet = (ns: "e" | "a", key: string, value: unknown) => host.kv.set(`${overlayPrefix}/${ns}/${key}`, { value }, workspace);
+  const overlayDrop = (ns: "e" | "a", key: string) => host.kv.delete(`${overlayPrefix}/${ns}/${key}`, workspace);
+  const overlayEntry = (id: string): CollabEntry<T> => { const shared = entryOf(id); return { id, value: overlayE.get(id) as T, seq: shared?.seq ?? 0, by: me, at: shared?.at ?? 0 }; };
+  /** The view changed for this person only: tell listeners with the entry as `view()` now shows it. */
+  function overlayChanged(ids: string[]) {
+    const entries: CollabEntry<T>[] = [], removed: string[] = [];
+    for (const id of ids) { if (overlayE.has(id)) entries.push(overlayEntry(id)); else { const e = entryOf(id); if (e) entries.push(e); else removed.push(id); } }
+    if (entries.length || removed.length) emit("change", { entries, removed, origin: "local" });
+  }
+
+  const room: CollabRoom<T, A> = {
+    name,
+    get scope() { return scope; },
+    get capabilities() { return { ...caps }; },
+    get readOnly() { return !caps.canWrite; },
+    get status() { return status; },
+    get origin() { return origin; },
+
+    get: entryOf,
+    entries: allEntries,
+    arrangement: allArrangement,
+    view() {
+      const entries = allEntries().map((e) => (overlayE.has(e.id) ? overlayEntry(e.id) : e));
+      const shared = new Set(entries.map((e) => e.id));
+      for (const id of overlayE.keys()) if (!shared.has(id)) entries.push(overlayEntry(id));
+      return { entries, arrangement: { ...allArrangement(), ...Object.fromEntries(overlayA) } };
+    },
+
+    async update(id, value, o) {
+      const [w] = await run([{ op: "set", id, value, ...(o?.ifSeq !== undefined ? { ifSeq: o.ifSeq } : {}) }]);
+      const numbered = num(w!.seq);
+      return { id, value: (w as { value: T }).value, seq: numbered ? w!.seq! : doc.head + 0.5, by: me, at: (w as { at?: number }).at ?? Date.now(), ...(numbered ? {} : { pending: true as const }) };
+    },
+    async remove(id, o) { await run([{ op: "del", id, ...(o?.ifSeq !== undefined ? { ifSeq: o.ifSeq } : {}) }]); },
+    async arrange(patch) {
+      guardClosed();
+      if (!caps.canArrange) throw permissionError("arrange", scope);
+      if (!isRecord(patch)) throw new CollabError("collab_invalid", "arrange() takes an object of key → value (null removes a key).");
+      await run(Object.entries(patch).map(([key, value]) => ({ op: "arr" as const, key, value: value as A | null })));
+    },
+    async batch(ops) { await run(ops); },
+    tryUpdate: (id, value) => asResult(room.update(id, value)),
+    tryArrange: (patch) => asResult(room.arrange(patch)),
+
+    personal: {
+      async set(id, value) {
+        guardClosed();
+        const clean = checkValue(id, value) as T;
+        await overlaySet("e", id, clean);
+        overlayE.set(id, clean);
+        overlayChanged([id]);
+      },
+      async clear(id) {
+        guardClosed();
+        if (id !== undefined) {
+          if (!overlayE.has(id)) return;
+          await overlayDrop("e", id);
+          overlayE.delete(id);
+          overlayChanged([id]);
+          return;
+        }
+        const ids = [...overlayE.keys()], keys = [...overlayA.keys()];
+        await Promise.all([...ids.map((k) => overlayDrop("e", k)), ...keys.map((k) => overlayDrop("a", k))]);
+        overlayE.clear(); overlayA.clear();
+        overlayChanged(ids);
+        if (keys.length) emit("arrange", { patch: Object.fromEntries(keys.map((k) => [k, arrOf(k) ?? null])), origin: "local" });
+      },
+      async arrange(patch) {
+        guardClosed();
+        if (!isRecord(patch)) throw new CollabError("collab_invalid", "personal.arrange() takes an object of key → value (null removes a key).");
+        const out: Record<string, A | null> = {};
+        for (const [key, value] of Object.entries(patch)) {
+          if (!validId(key)) throw new CollabError("collab_invalid", "Arrangement keys are strings of 1 to 256 characters.");
+          if (value === null || value === undefined) { await overlayDrop("a", key); overlayA.delete(key); out[key] = arrOf(key) ?? null; }
+          else { const clean = clone(value) as A; await overlaySet("a", key, clean); overlayA.set(key, clean); out[key] = clean; }
+        }
+        if (Object.keys(out).length) emit("arrange", { patch: out, origin: "local" });
+      },
+      has: (id) => overlayE.has(id),
+    },
+
+    async fork(forkName) {
+      guardClosed();
+      const target = forkName ?? `${name.slice(0, 59)}.fork`;
+      const { driver: _driver, policy: _policy, ...rest } = opts;
+      const fork = await createCollabRoom<T, A>(host, target, { ...rest, scope: "personal" });
+      try {
+        const source = allEntries(), keep = new Set(source.map((e) => e.id)), layout = allArrangement();
+        const ops: CollabOp<T, A>[] = [
+          ...fork.entries().filter((e) => !keep.has(e.id)).map((e) => ({ op: "del" as const, id: e.id })),
+          ...source.map((e) => ({ op: "set" as const, id: e.id, value: e.value })),
+          ...Object.keys(fork.arrangement()).filter((k) => !(k in layout)).map((key) => ({ op: "arr" as const, key, value: null })),
+          ...Object.entries(layout).map(([key, value]) => ({ op: "arr" as const, key, value })),
+        ];
+        await fork.batch(ops);
+        const base = fork.entries().reduce((m, e) => Math.max(m, e.seq), 0);
+        await originSetters.get(fork)?.({ scopeKey: scope.key, room: name, head: doc.head, base, at: Date.now() });
+      } catch (e) { fork.close(); throw e; }
+      return fork;
+    },
+    diffFromOrigin() {
+      const o = origin;
+      return o ? allEntries().filter((e) => e.seq > o.base).map((e) => ({ id: e.id, value: e.value })) : [];
+    },
+    async adopt(entries) {
+      guardClosed();
+      if (!caps.canWrite) throw permissionError("write", scope);
+      if (!Array.isArray(entries)) throw new CollabError("collab_invalid", "adopt() takes an array of {id, value}.");
+      await run(entries.map((e) => ({ op: "set" as const, id: e.id, value: e.value })));
+    },
+
+    presence: () => [...peers.values()],
+    setPresence(p) {
+      if (closed || !isRecord(p)) return;
+      const next = { ...mine };
+      if (p.selection !== undefined) next.selection = p.selection.map(String);
+      if (p.cursor === null) delete next.cursor; else if (p.cursor !== undefined) next.cursor = p.cursor;
+      if (p.editing === null) delete next.editing; else if (p.editing !== undefined) next.editing = p.editing;
+      mine = next;
+      if (!canBeat()) return;
+      // At most 10 a second: cursors move far faster than anyone needs to see.
+      const wait = lastPresence + 100 - Date.now();
+      if (wait <= 0) sendPresence();
+      else presenceTimer ??= setTimeout(() => { presenceTimer = null; sendPresence(); }, wait);
+    },
+
+    subscribe(type, cb) {
+      let set = subs.get(type);
+      if (!set) subs.set(type, (set = new Set()));
+      set.add(cb);
+      return () => { set!.delete(cb); };
+    },
+    close() {
+      if (closed) return;
+      stopBeat();
+      peerTimers.forEach(clearTimeout); peerTimers.clear();
+      if (statusTimer) { clearTimeout(statusTimer); statusTimer = null; }
+      offScope(); offVisibility?.(); offDriver();
+      try { driver.close(); } catch (e) { console.error("[mini] collab driver close failed", e); }
+      status = "closed";
+      closed = true;
+      peers.clear(); pending.clear();
+      emit("status", { status });
+      host.post?.("collab.status", statusPayload());
+      subs.clear();
+    },
+  };
+
+  originSetters.set(room, async (o) => { if (!driver.setOrigin) return; await driver.setOrigin(o); origin = o; });
+
+  const offDriver = driver.listen(onDriver);
+  // I4: a different scope key means a different room. Same key: only the access may have changed.
+  const offScope = host.onScope((s) => {
+    if (closed) return;
+    const next = roomScope(s);
+    if (next.key !== scope.key) { room.close(); return; }
+    const nextCaps = narrowCapabilities(next.capabilities, next.role, opts.policy);
+    const changed = next.role !== scope.role || nextCaps.canRead !== caps.canRead || nextCaps.canWrite !== caps.canWrite || nextCaps.canArrange !== caps.canArrange;
+    scope = next; caps = nextCaps;
+    if (changed) { emit("access", { capabilities: { ...caps }, role: scope.role, readOnly: !caps.canWrite }); postStatus(); }
+  });
+  const offVisibility = host.onVisibility?.((v) => {
+    if (closed || v === visible) return;
+    visible = v;
+    driver.setVisible?.(v);
+    if (v) { startBeat(); for (const s of peers.keys()) armPeer(s); }
+    else { stopBeat(); peerTimers.forEach(clearTimeout); peerTimers.clear(); } // idle is free: no timers while hidden
+  });
+
+  try {
+    const [loaded, overlayKeys] = await Promise.all([driver.load(0), host.kv.list(`${overlayPrefix}/`, workspace)]);
+    await Promise.all(overlayKeys.map(async (k) => {
+      const rest = k.slice(overlayPrefix.length + 1);
+      const v = await host.kv.get(k, workspace);
+      if (!isRecord(v) || v.value === undefined) return;
+      if (rest.startsWith("e/")) overlayE.set(rest.slice(2), v.value as T);
+      else if (rest.startsWith("a/")) overlayA.set(rest.slice(2), v.value as A);
+    }));
+    if (closed) throw new CollabClosedError(`The room "${name}" was closed while it was loading.`);
+    adopt(loaded, false);
+  } catch (e) {
+    room.close();
+    throw e;
+  }
+  startBeat();
+  return room;
+}
+
+// ------------------------------------------------------------------ mini.collab
+
+/** What `makeCollab` needs from `createMini` beside the host caller: the init info and the bridge. */
+export interface CollabAccess {
+  /** The init info; throws `not_ready` before `mini.ready()`. */
+  init(): InitInfo;
+  /** Listen for a shell → app bridge message. May be called before the bridge exists. */
+  onBridge(type: string, cb: (m: Envelope) => void): void;
+  post(type: string, payload: Record<string, unknown>): void;
+  request(type: string, payload: Record<string, unknown>, timeoutMs?: number): Promise<Record<string, unknown>>;
+  hostEvent(type: string, cb: (e: MiniEvent) => void): () => void;
+  onVisibility(cb: (visible: boolean) => void): () => void;
+}
+
+/** The scope when the shell sent none (an older shell): personal for a local workspace; in a team context the role is unknown, so read-only. */
+function fallbackScope(c: Context): CollabScope {
+  if (!c.account) return personalCollabScope(c.workspace);
+  const kind = c.project ? "project" : "workspace";
+  const ids = { account: c.account, orgId: c.org, workspaceId: c.workspace, projectId: c.project };
+  return {
+    kind, key: collabScopeKey(kind, ids), account: c.account, ...(c.org ? { orgId: c.org } : {}), workspaceId: c.workspace, ...(c.project ? { projectId: c.project } : {}),
+    label: { workspace: c.workspace, ...(c.project ? { project: c.project } : {}) },
+    role: "viewer", capabilities: capabilitiesFor("viewer", kind),
+  };
+}
+
+export function makeCollab(c: CapCaller, a: CollabAccess): MiniCollab {
+  let current: CollabScope | null = null;
+  /** The shell told us the scope (in `init` or a push), so there is nothing to ask for. */
+  let told = false;
+  let asked: Promise<void> | null = null;
+  const scopeSubs = new Set<(s: CollabScope) => void>();
+  const localSubs = new Set<(m: { room: string; scopeKey: string; payload: unknown }) => void>();
+  const notify = (s: CollabScope) => scopeSubs.forEach((cb) => { try { cb(s); } catch (e) { console.error("[mini] collab scope listener failed", e); } });
+
+  const scope = (): CollabScope => {
+    const init = a.init();
+    if (!current) {
+      if (init.collab) { current = init.collab; told = true; }
+      else current = fallbackScope(init.context);
+    }
+    return current;
+  };
+  const take = (x: unknown) => {
+    const r = parseCollabScope(x);
+    if (!r.ok) { console.error(`[mini] ignored an invalid collab scope: ${r.problem}`); return; }
+    current = r.scope; told = true;
+    notify(r.scope);
+  };
+
+  a.onBridge("collab.scope", (m) => take(m.scope));
+  a.onBridge("collab.local", (m) => {
+    if (typeof m.room !== "string" || typeof m.scopeKey !== "string") return;
+    const msg = { room: m.room, scopeKey: m.scopeKey, payload: m.payload };
+    localSubs.forEach((cb) => { try { cb(msg); } catch (e) { console.error("[mini] collab relay listener failed", e); } });
+  });
+  // A shell that never sends a scope still switches context: follow it, so rooms of the old context close (I4).
+  a.onBridge("context", (m) => {
+    if (told || !isRecord(m.context) || typeof m.context.workspace !== "string") return;
+    current = fallbackScope(m.context as unknown as Context);
+    notify(current);
+  });
+
+  /** `init` carried no scope: ask the shell once (`collab.scope.get`). No answer keeps the fail-closed fallback. */
+  const refine = (): Promise<void> => {
+    scope();
+    if (told) return Promise.resolve();
+    return (asked ??= a.request("collab.scope.get", {}, 1500).then((m) => { if (!told) take(m.scope); }, () => {}));
+  };
+
+  const host: CollabHost = {
+    kv: makeKv(c),
+    scope,
+    onScope(cb) { scopeSubs.add(cb); return () => { scopeSubs.delete(cb); }; },
+    workspace: () => a.init().context.workspace,
+    appId: () => a.init().app.id,
+    request: (method, path, body) => c.request(method, path, body),
+    post: (type, payload) => a.post(type, payload),
+    onLocal(cb) { localSubs.add(cb); return () => { localSubs.delete(cb); }; },
+    hostEvent: (type, cb) => a.hostEvent(type, cb),
+    onVisibility: (cb) => a.onVisibility(cb),
+  };
+
+  return {
+    scope,
+    onScope: host.onScope,
+    async room(name, opts) { a.init(); await refine(); return createCollabRoom(host, name, opts); },
+    setMode(mode) { a.init(); a.post("collab.mode", { mode }); },
+  };
+}

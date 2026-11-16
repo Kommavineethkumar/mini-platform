@@ -27,6 +27,8 @@ export interface Host {
   setTitle: (t: string, sub?: string) => void;
   /** Ask Mini's agent (agent.ask.v1). Absent outside Mini; it rejects when Agent is not installed. */
   ask?: Ask | null;
+  /** Hosted in Mini's shell, whose header already shows the app's icon and name and the title set here. */
+  embedded?: boolean;
 }
 
 /** The studio. It is alive from the first frame: a blueprint is already open, the preview is running, and nothing waits on a permission. */
@@ -41,7 +43,6 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
   const currentDraft = useRef<Draft | null>(initial);
 
   useEffect(() => { host.onTheme(setTheme); host.fsState.then(setFsState); }, []);
-  useEffect(() => { host.setTitle("Builder", draft.name || undefined); }, [draft.name]);
 
   // Keep the draft: after a pause in typing, never on every keystroke.
   useEffect(() => {
@@ -72,11 +73,15 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
   };
   const b = blueprint(draft.blueprint);
   const errors = issues.filter((i) => i.severity === "error").length;
+  const embedded = host.embedded === true;
+  // The live title is the app being built (or its blueprint); the shell pairs it with Builder's own name.
+  const activeTitle = draft.name.trim() || b.title;
+  useEffect(() => { host.setTitle(activeTitle, "Builder"); }, [activeTitle]);
 
   return (
-    <div class="bd">
+    <div class={`bd${embedded ? " embedded" : ""}`}>
       <header class="bd-top">
-        <div class="brand"><span class="logo"><Icon name="box" size={15} /></span><h1>Builder</h1><span class="muted ell">{b.title}</span></div>
+        {!embedded && <div class="brand"><span class="logo"><Icon name="box" size={15} /></span><h1>Builder</h1><span class="muted ell">{b.title}</span></div>}
         <nav class="panes" aria-label="Sections">
           <Segmented<Pane> label="Section" value={pane} onChange={setPane} items={[
             { value: "compose", label: "Compose" }, { value: "code", label: "Code" }, { value: "preview", label: "Preview" },

@@ -197,6 +197,7 @@ a.chip:hover { background: var(--sel); color: var(--ink); }
 .todo li .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--agent); }
 
 /* Tasks (H3) */
+.tasks-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .trow { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--hair); }
 .trow .t { font-size: 13.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .trow .s { font-size: 12px; margin-top: 1px; }
@@ -373,117 +374,6 @@ a.chip:hover { background: var(--sel); color: var(--ink); }
 :root[data-motion="reduced"] .msg-user-acts { transition: none; }
 :root[data-motion="reduced"] .bot-avatar-working span { animation: none; }
 :root[data-motion="reduced"] .ag-list-scrim { animation: none; }
-
-/* ---------------------------------------------------------------- backdrop and the hero composer (a new chat)
-   The dithered forest sits behind everything in the main pane. A new chat shows all of it with the composer as a
-   smoked-glass card in the middle; a thread keeps only a faint rim. Text drawn straight on the artwork uses --on-art
-   (the artwork is dark in both themes); text on the glass uses the ordinary inks. */
-.ag-main { isolation: isolate; }
-/* The artwork's own palette (dark in both themes), the one place literal colours live: everything else draws from these or the kit's tokens. */
-.ag-main {
-  --art-1: #b6be96; --art-2: #657542; --art-3: #1f2b14; --art-4: #0e1409; --art-5: #2f4710;
-  --art-ink: #f3f4ee; --art-hot: #ff9466;
-  --orb-1: #e6f6fb; --orb-2: #8cc9e0; --orb-3: #2f86ad; --orb-4: #0d4a6c; --orb-5: #062436;
-}
-.ag-dither { position: absolute; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
-.ag-dither canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
-.ag-dither.hero { background: linear-gradient(205deg, var(--art-1) 0%, var(--art-2) 22%, var(--art-3) 48%, var(--art-4) 66%, var(--art-5) 100%); }
-.ag-dither.thread { opacity: .2; }
-.dark .ag-dither.thread { opacity: 1; }
-
-.ag-head.hosted { border-bottom: 0; }
-.ag-hero { --on-art: var(--art-ink); --on-art-2: rgba(243,244,238,.76); }
-.ag-hero .ag-scroll { display: none; }
-/* The card and the chips are smoked glass: thin enough in the dark theme that the forest tints them. */
-.ag-hero { --hero-glass: var(--ns-glass); --hero-glass-filter: var(--ns-glass-filter); --hero-chip: var(--ns-glass-pill); --hero-rim: var(--ns-glass-border); --hero-top: var(--highlight); }
-.dark .ag-hero { --hero-glass: rgba(10,12,9,.48); --hero-glass-filter: blur(32px) saturate(1.55); --hero-chip: rgba(10,12,9,.52); --hero-rim: rgba(255,255,255,.09); --hero-top: rgba(255,255,255,.08); }
-/* The header floats over the artwork as its buttons alone, so the forest runs to the top edge. */
-.ag-hero .ag-head { position: absolute; top: 8px; left: 10px; right: 10px; z-index: 4; padding: 0; border-bottom: 0; background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; pointer-events: none; }
-.ag-hero .ag-head > * { pointer-events: auto; }
-.ag-hero .ag-head .ib { background: rgba(8,10,6,.42); -webkit-backdrop-filter: var(--hero-glass-filter); backdrop-filter: var(--hero-glass-filter); }
-.ag-hero .ag-head .ib:hover:not(:disabled) { background: rgba(8,10,6,.62); }
-.ag-hero .ag-head .crumb, .ag-hero .ag-head .crumb-sep, .ag-hero .ag-head .title { color: var(--on-art); text-shadow: 0 1px 2px rgba(0,0,0,.55); }
-.ag-hero .ag-session-error { margin-top: 56px; }
-.composer-wrap.hero { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; padding: 24px 24px calc(24px + var(--safe-bottom)); }
-.composer-wrap.hero .composer-inner { position: relative; width: 100%; max-width: 620px; margin: auto; gap: 0; }
-.hero-notes { display: flex; flex-direction: column; gap: 8px; padding: 10px; margin-bottom: 14px; border-radius: 14px; background: var(--sheet); box-shadow: var(--pop-shadow); }
-.hero-notes:empty { display: none; }
-
-.hero-tools { display: flex; align-items: center; gap: 6px; padding: 0 14px 10px; }
-.pick.hero-ib { width: 36px; height: 36px; padding: 0; justify-content: center; border-radius: 10px; background: transparent; color: var(--on-art); filter: drop-shadow(0 1px 2px rgba(0,0,0,.55)); }
-.pick.hero-ib:hover { background: rgba(255,255,255,.12); }
-.pick.hero-ib[aria-pressed="true"], .pick.hero-ib.ensemble.on { background: rgba(8,10,6,.62); color: var(--art-hot); box-shadow: inset 0 0 0 1px rgba(255,122,69,.5); filter: none; }
-
-.composer.hero { border-radius: 22px; padding: 20px 24px 14px; gap: 10px; background: var(--hero-glass); -webkit-backdrop-filter: var(--hero-glass-filter); backdrop-filter: var(--hero-glass-filter); box-shadow: 0 0 0 1px var(--hero-rim), inset 0 1px 0 var(--hero-top), 0 32px 80px -24px rgba(0,0,0,.82); }
-.composer.hero:focus-within { box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--ink) 34%, transparent), inset 0 1px 0 var(--hero-top), 0 32px 80px -24px rgba(0,0,0,.82); }
-.composer.hero.drag { background: var(--hero-glass); box-shadow: 0 0 0 2px var(--agent), 0 32px 80px -24px rgba(0,0,0,.82); }
-.composer.hero .drop-hint { border-radius: 22px; }
-.composer-id { display: flex; align-items: center; gap: 11px; font-size: 13.5px; line-height: 1.3; }
-.composer-id b { font-weight: 550; color: var(--ink); }
-.composer-id .k { color: var(--muted); }
-/* The orb is a dithered canvas (DitherBackdrop.tsx); the gradient under it is what shows where a canvas cannot be drawn. */
-.hero-orb { width: 30px; height: 30px; flex: none; display: block; overflow: hidden; border-radius: 50%; background: radial-gradient(circle at 34% 26%, var(--orb-1) 0%, var(--orb-2) 16%, var(--orb-3) 42%, var(--orb-4) 68%, var(--orb-5) 100%); box-shadow: 0 0 0 1px rgba(0,0,0,.25); }
-.hero-orb canvas { display: block; width: 100%; height: 100%; border-radius: 50%; image-rendering: pixelated; }
-.composer.hero textarea { font-size: 24px; line-height: 1.25; letter-spacing: -.012em; padding: 8px 0 12px; min-height: 30px; }
-.composer.hero textarea::placeholder { color: var(--ink2); opacity: .92; }
-.composer.hero .bar { gap: 4px; padding-top: 10px; border-top: 1px solid var(--hero-rim); }
-.composer.hero .bar .pick { height: 32px; padding: 0 9px; gap: 7px; border-radius: 9px; background: transparent; font-size: 14.5px; }
-.composer.hero .bar .pick:hover, .composer.hero .bar .pick[aria-expanded="true"] { background: var(--sel); }
-.composer.hero .bar > span:first-child .pick { margin-left: -9px; }
-.pick-k { color: var(--muted); }
-.pick-spark { color: var(--ns-coral); flex: none; }
-.mini .composer.hero .send { width: 32px; height: 32px; border-radius: 50%; background: var(--ink-fill); color: var(--on-ink); transition: opacity var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
-.mini .composer.hero .send:disabled { background: var(--fill2); color: var(--faint); }
-/* With nothing typed there is nothing to send: the button is still there (and disabled) but not drawn. */
-.mini .composer.hero .send.empty:disabled { opacity: 0; pointer-events: none; transform: scale(.85); }
-/* Popovers open upwards from the bar: keep them inside the half of the pane above it. */
-.composer.hero .effort-pop { max-height: min(420px, calc(50vh - 40px)); }
-.composer.hero .bar [role="menu"] { max-height: min(360px, calc(50vh - 40px)) !important; }
-
-.hero-skills { padding: 26px 24px 0; }
-.hero-skills-h { font-size: 15px; color: var(--on-art); text-shadow: 0 1px 2px rgba(0,0,0,.5); margin-bottom: 12px; }
-.hero-chips { display: flex; flex-wrap: wrap; gap: 8px; }
-.hero-chip { height: 31px; max-width: 100%; padding: 0 12px 0 10px; border: 0; border-radius: 9px; display: inline-flex; align-items: center; gap: 7px; font-size: 13.5px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: var(--hero-chip); -webkit-backdrop-filter: var(--hero-glass-filter); backdrop-filter: var(--hero-glass-filter); box-shadow: inset 0 0 0 1px var(--hero-rim); transition: box-shadow var(--dur-fast) var(--ease); }
-.hero-chip svg { color: var(--muted); flex: none; }
-.hero-chip:hover { box-shadow: inset 0 0 0 1px var(--hair3); }
-
-@media (max-width: 719px) {
-  .composer-wrap.hero { padding: 16px 12px calc(16px + var(--safe-bottom)); }
-  .composer.hero { border-radius: 18px; padding: 16px 16px 10px; }
-  .composer.hero .drop-hint { border-radius: 18px; }
-  .composer.hero textarea { font-size: 20px; }
-  .hero-tools { padding: 0 6px 8px; }
-  .hero-skills { padding: 20px 16px 0; }
-}
-@media (pointer: coarse) {
-  .pick.hero-ib { width: 40px; height: 40px; }
-  .composer.hero .bar .pick { height: 40px; }
-  .mini .composer.hero .send { width: 40px; height: 40px; }
-  .hero-chip { height: 40px; }
-}
-/* No artwork where contrast is asked for or colours are forced: the lines on it go back to the page inks. */
-@media (prefers-contrast: more), (forced-colors: active) {
-  .ag-dither { display: none; }
-  .ag-hero { --on-art: var(--ink); --on-art-2: var(--muted); }
-  .pick.hero-ib, .hero-skills-h, .ag-hero .ag-head .crumb, .ag-hero .ag-head .crumb-sep, .ag-hero .ag-head .title { filter: none; text-shadow: none; }
-  .ag-hero .ag-head .ib, .ag-hero .ag-head .ib:hover:not(:disabled) { background: transparent; }
-}
-/* Where transparency is reduced or cannot be drawn, the glass is the solid surface the kit's own glass becomes. */
-:root[data-transparency="reduced"] .ag-hero { --hero-glass: var(--sheet); --hero-glass-filter: none; --hero-chip: var(--raised); }
-@media (prefers-reduced-transparency: reduce) {
-  :root.dark:not([data-transparency="reduced"]) .ag-hero { --hero-glass: rgba(12,14,10,.74); --hero-glass-filter: none; --hero-chip: rgba(14,17,12,.72); }
-  :root:not(.dark) .ag-hero { --hero-glass: var(--sheet); --hero-glass-filter: none; --hero-chip: var(--raised); }
-}
-@media (prefers-contrast: more), (forced-colors: active) {
-  :root .ag-hero { --hero-glass: var(--sheet); --hero-glass-filter: none; --hero-chip: var(--raised); }
-}
-@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  :root .ag-hero { --hero-glass: var(--sheet); --hero-chip: var(--raised); }
-}
-@media (forced-colors: active) {
-  .composer.hero, .hero-chip, .hero-notes { border: 1px solid CanvasText; }
-  .pick.hero-ib[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
-}
 
 /* ================================================================ v2: workspace, navigator, filters, branches, turn actions */
 .ag-workspace { display: flex; flex: 1; min-width: 0; min-height: 0; background: var(--ground); container-type: inline-size; container-name: ag-workspace; }
@@ -824,3 +714,169 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-rewind-conflict { display: flex; align-items: flex-start; gap: 6px; padding: 6px 8px; border-radius: 8px; background: var(--danger-wash); color: var(--danger-ink); }
 .ag-ctx-file { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--fs-sm); }
 .explore-head:focus-visible, .out-match:focus-visible, .turn-branch button:focus-visible, button.todo-strip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+
+/* ---------------------------------------------------------------- backdrop and the hero composer (a new chat)
+   The dithered forest sits behind everything in the main pane. A new chat shows all of it with the composer as a
+   smoked-glass card in the middle; a thread keeps the forest as a frame and sets its text on cushions (below). Text
+   drawn straight on the artwork uses --on-art (the artwork is dark in both themes); text on the glass uses the ordinary inks. */
+.ag-main { isolation: isolate; }
+/* The artwork's own palette (dark in both themes), the one place literal colours live: everything else draws from these or the kit's tokens. */
+.ag-main {
+  --art-1: #b6be96; --art-2: #657542; --art-3: #1f2b14; --art-4: #0e1409; --art-5: #2f4710;
+  --art-ink: #f3f4ee; --art-coral: #ff7a45; --art-white: #ffffff;
+  --orb-1: #e6f6fb; --orb-2: #8cc9e0; --orb-3: #2f86ad; --orb-4: #0d4a6c; --orb-5: #062436;
+}
+.ag-dither { position: absolute; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
+.ag-dither canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
+.ag-dither.hero { background: linear-gradient(205deg, var(--art-1) 0%, var(--art-2) 22%, var(--art-3) 48%, var(--art-4) 66%, var(--art-5) 100%); }
+/* A thread's canvas carries its own mask (threadAlpha in DitherBackdrop.tsx): clear at the canopy, the sunbeam's entry,
+   the undergrowth and the margins, quiet behind the reading lane. Dark shows it as painted: deep moss, sunlit olive.
+   Light lifts the same pixels into pale sage and sunlit cream (a per-pixel filter, so the dither stays crisp) rather
+   than greying the dark scene over white. */
+.ag-dither.thread { opacity: .5; filter: saturate(.9) brightness(1.85) contrast(.6); }
+.dark .ag-dither.thread { opacity: 1; filter: none; }
+
+/* ---------------------------------------------------------------- an open thread over the artwork
+   Everything that carries text sits on a smoked-glass cushion of the ground colour, so the prose reads as on the
+   plain page while the dithered canopy frames it. Where transparency is reduced, contrast raised, colours forced or
+   blur unavailable, the cushions turn solid (end of this file). */
+.ag-art-thread {
+  --cushion: color-mix(in srgb, var(--ground) 78%, transparent);
+  --cushion-raised: color-mix(in srgb, var(--raised) 84%, transparent);
+  --cushion-filter: blur(14px) saturate(1.25);
+  --cushion-rim: var(--ns-glass-border);
+}
+.ag-art-thread .ag-head { background: var(--cushion); -webkit-backdrop-filter: var(--cushion-filter); backdrop-filter: var(--cushion-filter); border-bottom-color: var(--cushion-rim); }
+.ag-art-thread :is(.msg-agent, .msg-user, .steer-note, .think-body, .run-stopped, .run-failed),
+.ag-art-thread .note-line > span,
+.ag-art-thread .think summary {
+  -webkit-backdrop-filter: var(--cushion-filter); backdrop-filter: var(--cushion-filter);
+}
+.ag-art-thread .msg-agent { background: var(--cushion); box-shadow: 0 0 0 1px var(--cushion-rim); border-radius: 14px; padding: 10px 14px; margin-inline: -14px; }
+.ag-art-thread :is(.msg-user, .steer-note) { background: var(--cushion-raised); box-shadow: 0 0 0 1px var(--cushion-rim); }
+.ag-art-thread .note-line > span { padding: 2px 10px; border-radius: 999px; background: var(--cushion); }
+.ag-art-thread .think summary { background: var(--cushion); }
+.ag-art-thread .think summary:hover { background: color-mix(in srgb, var(--ground) 70%, var(--ink) 8%); }
+.ag-art-thread .think-body { background: var(--cushion); border-radius: 0 10px 10px 0; padding-right: 12px; }
+.ag-art-thread :is(.run-stopped, .run-failed) { background: var(--cushion); border-radius: 10px; padding: 4px 10px; }
+.ag-art-thread .run-stopped { align-self: flex-start; }
+/* No blur on the action row: a backdrop filter would become the containing block of any menu it opens. */
+.ag-art-thread .msg-actions { align-self: flex-start; padding: 2px; border-radius: 10px; background: var(--cushion); }
+/* The composer below a thread: Night Shift glass with its hairline rim, the forest showing faintly through. */
+.ag-art-thread .composer:not(.hero) { background: var(--ns-glass); -webkit-backdrop-filter: var(--ns-glass-filter); backdrop-filter: var(--ns-glass-filter); box-shadow: 0 0 0 1px var(--ns-glass-border), var(--pill-shadow); }
+.ag-art-thread .composer:not(.hero):focus-within { box-shadow: 0 0 0 2px var(--progress), var(--pill-shadow); }
+.ag-art-thread .composer:not(.hero).drag { background: var(--agent-wash); box-shadow: 0 0 0 2px var(--agent), var(--pill-shadow); }
+.ag-art-thread :is(.todo, .notice:not(.guard)) { box-shadow: 0 0 0 1px var(--cushion-rim); }
+@media (max-width: 719px) {
+  .ag-art-thread .msg-agent { margin-inline: -8px; padding: 9px 10px; }
+}
+
+.ag-head.hosted { border-bottom: 0; }
+/* The artwork is dark in both themes, so its accent is the dark theme's coral, a step lighter for small glyphs. */
+.ag-hero { --on-art: var(--art-ink); --on-art-2: rgba(243,244,238,.76); --on-art-coral: color-mix(in srgb, var(--art-coral) 80%, var(--art-white)); }
+.ag-hero .ag-scroll { display: none; }
+/* The card and the chips are smoked glass: thin enough in the dark theme that the forest tints them. */
+.ag-hero { --hero-glass: var(--ns-glass); --hero-glass-filter: var(--ns-glass-filter); --hero-chip: var(--ns-glass-pill); --hero-rim: var(--ns-glass-border); --hero-top: var(--highlight); }
+.dark .ag-hero { --hero-glass: rgba(10,12,9,.48); --hero-glass-filter: blur(32px) saturate(1.55); --hero-chip: rgba(10,12,9,.52); --hero-rim: rgba(255,255,255,.09); --hero-top: rgba(255,255,255,.08); }
+/* The header floats over the artwork as its buttons alone, so the forest runs to the top edge. */
+.ag-hero .ag-head { position: absolute; top: 8px; left: 10px; right: 10px; z-index: 4; padding: 0; border-bottom: 0; background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; pointer-events: none; }
+.ag-hero .ag-head > * { pointer-events: auto; }
+.ag-hero .ag-head .ib { background: rgba(8,10,6,.42); -webkit-backdrop-filter: var(--hero-glass-filter); backdrop-filter: var(--hero-glass-filter); }
+.ag-hero .ag-head .ib:hover:not(:disabled) { background: rgba(8,10,6,.62); }
+.ag-hero .ag-head .crumb, .ag-hero .ag-head .crumb-sep, .ag-hero .ag-head .title { color: var(--on-art); text-shadow: 0 1px 2px rgba(0,0,0,.55); }
+.ag-hero .ag-session-error { margin-top: 56px; }
+.composer-wrap.hero { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; padding: 24px 24px calc(24px + var(--safe-bottom)); }
+.composer-wrap.hero .composer-inner { position: relative; width: 100%; max-width: 620px; margin: auto; gap: 0; }
+.hero-notes { display: flex; flex-direction: column; gap: 8px; padding: 10px; margin-bottom: 14px; border-radius: 14px; background: var(--sheet); box-shadow: var(--pop-shadow); }
+.hero-notes:empty { display: none; }
+
+.hero-tools { display: flex; align-items: center; gap: 6px; padding: 0 14px 10px; }
+.pick.hero-ib { width: 36px; height: 36px; padding: 0; justify-content: center; border-radius: 10px; background: transparent; color: var(--on-art); filter: drop-shadow(0 1px 2px rgba(0,0,0,.55)); }
+.pick.hero-ib:hover { background: rgba(255,255,255,.12); }
+.pick.hero-ib[aria-pressed="true"], .pick.hero-ib.ensemble.on { background: rgba(8,10,6,.62); color: var(--on-art-coral); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--art-coral) 50%, transparent); filter: none; }
+
+.composer.hero { border-radius: 22px; padding: 20px 24px 14px; gap: 10px; background: var(--hero-glass); -webkit-backdrop-filter: var(--hero-glass-filter); backdrop-filter: var(--hero-glass-filter); box-shadow: 0 0 0 1px var(--hero-rim), inset 0 1px 0 var(--hero-top), 0 32px 80px -24px rgba(0,0,0,.82); }
+.composer.hero:focus-within { box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--ink) 34%, transparent), inset 0 1px 0 var(--hero-top), 0 32px 80px -24px rgba(0,0,0,.82); }
+.composer.hero.drag { background: var(--hero-glass); box-shadow: 0 0 0 2px var(--agent), 0 32px 80px -24px rgba(0,0,0,.82); }
+.composer.hero .drop-hint { border-radius: 22px; }
+.composer-id { display: flex; align-items: center; gap: 11px; font-size: 13.5px; line-height: 1.3; }
+.composer-id b { font-weight: 550; color: var(--ink); }
+.composer-id .k { color: var(--muted); }
+/* The orb is a dithered canvas (DitherBackdrop.tsx); the gradient under it is what shows where a canvas cannot be drawn. */
+.hero-orb { width: 30px; height: 30px; flex: none; display: block; overflow: hidden; border-radius: 50%; background: radial-gradient(circle at 34% 26%, var(--orb-1) 0%, var(--orb-2) 16%, var(--orb-3) 42%, var(--orb-4) 68%, var(--orb-5) 100%); box-shadow: 0 0 0 1px rgba(0,0,0,.25); }
+.hero-orb canvas { display: block; width: 100%; height: 100%; border-radius: 50%; image-rendering: pixelated; }
+.composer.hero textarea { font-size: 24px; line-height: 1.25; letter-spacing: -.012em; padding: 8px 0 12px; min-height: 30px; }
+.composer.hero textarea::placeholder { color: var(--ink2); opacity: .92; }
+.composer.hero .bar { gap: 4px; padding-top: 10px; border-top: 1px solid var(--hero-rim); }
+.composer.hero .bar .pick { height: 32px; padding: 0 9px; gap: 7px; border-radius: 9px; background: transparent; font-size: 14.5px; }
+.composer.hero .bar .pick:hover, .composer.hero .bar .pick[aria-expanded="true"] { background: var(--sel); }
+.composer.hero .bar > span:first-child .pick { margin-left: -9px; }
+.pick-k { color: var(--muted); }
+.pick-spark { color: var(--ns-coral); flex: none; }
+.mini .composer.hero .send { width: 32px; height: 32px; border-radius: 50%; background: var(--ink-fill); color: var(--on-ink); transition: opacity var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
+.mini .composer.hero .send:disabled { background: var(--fill2); color: var(--faint); }
+/* With nothing typed there is nothing to send: the button is still there (and disabled) but not drawn. */
+.mini .composer.hero .send.empty:disabled { opacity: 0; pointer-events: none; transform: scale(.85); }
+/* Popovers open upwards from the bar: keep them inside the half of the pane above it. */
+.composer.hero .effort-pop { max-height: min(420px, calc(50vh - 40px)); }
+.composer.hero .bar [role="menu"] { max-height: min(360px, calc(50vh - 40px)) !important; }
+
+.hero-skills { padding: 26px 24px 0; }
+.hero-skills-h { font-size: 15px; color: var(--on-art); text-shadow: 0 1px 2px rgba(0,0,0,.5); margin-bottom: 12px; }
+.hero-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.hero-chip { height: 31px; max-width: 100%; padding: 0 12px 0 10px; border: 0; border-radius: 9px; display: inline-flex; align-items: center; gap: 7px; font-size: 13.5px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: var(--hero-chip); -webkit-backdrop-filter: var(--hero-glass-filter); backdrop-filter: var(--hero-glass-filter); box-shadow: inset 0 0 0 1px var(--hero-rim); transition: box-shadow var(--dur-fast) var(--ease); }
+.hero-chip svg { color: var(--muted); flex: none; }
+.hero-chip:hover { box-shadow: inset 0 0 0 1px var(--hair3); }
+
+@media (max-width: 719px) {
+  .composer-wrap.hero { padding: 16px 12px calc(16px + var(--safe-bottom)); }
+  .composer.hero { border-radius: 18px; padding: 16px 16px 10px; }
+  .composer.hero .drop-hint { border-radius: 18px; }
+  .composer.hero textarea { font-size: 20px; }
+  .hero-tools { padding: 0 6px 8px; }
+  .hero-skills { padding: 20px 16px 0; }
+}
+@media (pointer: coarse) {
+  .pick.hero-ib { width: 40px; height: 40px; }
+  .composer.hero .bar .pick { height: 40px; }
+  .mini .composer.hero .send { width: 40px; height: 40px; }
+  .hero-chip { height: 40px; }
+}
+/* No artwork where contrast is asked for or colours are forced: the lines on it go back to the page inks. */
+@media (prefers-contrast: more), (forced-colors: active) {
+  .ag-dither { display: none; }
+  .ag-hero { --on-art: var(--ink); --on-art-2: var(--muted); }
+  .pick.hero-ib, .hero-skills-h, .ag-hero .ag-head .crumb, .ag-hero .ag-head .crumb-sep, .ag-hero .ag-head .title { filter: none; text-shadow: none; }
+  .ag-hero .ag-head .ib, .ag-hero .ag-head .ib:hover:not(:disabled) { background: transparent; }
+}
+/* Where transparency is reduced or cannot be drawn, the glass is the solid surface the kit's own glass becomes. */
+:root[data-transparency="reduced"] .ag-hero { --hero-glass: var(--sheet); --hero-glass-filter: none; --hero-chip: var(--raised); }
+@media (prefers-reduced-transparency: reduce) {
+  :root.dark:not([data-transparency="reduced"]) .ag-hero { --hero-glass: rgba(12,14,10,.74); --hero-glass-filter: none; --hero-chip: rgba(14,17,12,.72); }
+  :root:not(.dark) .ag-hero { --hero-glass: var(--sheet); --hero-glass-filter: none; --hero-chip: var(--raised); }
+}
+@media (prefers-contrast: more), (forced-colors: active) {
+  :root .ag-hero { --hero-glass: var(--sheet); --hero-glass-filter: none; --hero-chip: var(--raised); }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root .ag-hero { --hero-glass: var(--sheet); --hero-chip: var(--raised); }
+}
+@media (forced-colors: active) {
+  .composer.hero, .hero-chip, .hero-notes { border: 1px solid CanvasText; }
+  .pick.hero-ib[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+}
+
+/* Thread cushions turn solid wherever the hero's glass does. */
+:root[data-transparency="reduced"] .ag-art-thread { --cushion: var(--ground); --cushion-raised: var(--raised); --cushion-filter: none; }
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  :root .ag-art-thread { --cushion: var(--ground); --cushion-raised: var(--raised); --cushion-filter: none; }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root .ag-art-thread { --cushion: var(--ground); --cushion-raised: var(--raised); }
+}
+@supports not (color: color-mix(in srgb, red 50%, transparent)) {
+  :root .ag-art-thread { --cushion: var(--ground); --cushion-raised: var(--raised); }
+}
+@media (forced-colors: active) {
+  .ag-art-thread .msg-agent, .ag-art-thread .composer:not(.hero) { border: 1px solid CanvasText; }
+}

@@ -156,14 +156,28 @@ impl BgRuntime {
         }
     }
 
-    /// The main window asked to close (its close button, Cmd-W, the shell's own close, Alt-F4).
-    pub fn close_main(&mut self, native: &Native) -> CloseDecision {
-        let d = background::close_decision(&Closing { is_main: true, prefs: self.snap.prefs, icon_shown: self.icon_shown() });
+    /// The main window asked to close (its close button, Cmd-W, the shell's own close, Alt-F4). It hides while a pop-out is
+    /// open (whatever the background setting) or background Mini is usable; otherwise Mini quits.
+    pub fn close_main(&mut self, native: &mut Native) -> CloseDecision {
+        let other_pops = native.pop_count();
+        let d = background::close_decision(&Closing { is_main: true, prefs: self.snap.prefs, icon_shown: self.icon_shown(), main_visible: native.main_visible(), other_pops });
         if d == CloseDecision::HideMain {
             native.hide_main();
-            tracing::info!(windows = native.pop_count(), "background Mini: the main window is hidden and Mini keeps running");
+            let why = if background::background_usable(&self.snap.prefs, self.icon_shown()) { "background" } else { "other windows" };
+            tracing::info!(windows = other_pops, why, "the main window is hidden and Mini keeps running");
         }
         d
+    }
+
+    /// A pop-out asked to close (its button, Cmd-W, the shell's close). Decide before the window is removed.
+    pub fn close_pop(&mut self, native: &Native) -> CloseDecision {
+        background::close_decision(&Closing {
+            is_main: false,
+            prefs: self.snap.prefs,
+            icon_shown: self.icon_shown(),
+            main_visible: native.main_visible(),
+            other_pops: native.pop_count().saturating_sub(1),
+        })
     }
 
     /// Show the main window (the icon, a second launch, macOS reopen).

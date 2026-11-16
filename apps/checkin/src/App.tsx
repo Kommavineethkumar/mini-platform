@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, Checkbox, ErrorNote, Field, Pill, Segmented, Select, TextArea } from "@mini/kit";
+import { Button, Checkbox, ErrorNote, Field, inShell, Pill, Segmented, Select, TextArea } from "@mini/kit";
 import { bare, composeDraft, mergeDraft, selectedByDefault, type Bucket, explain, sourceLabel, type Candidate, type SourceId, healthLabel, markdown, personal, readiness, type Context, type Draft, type Health, type Milestone, type Signoff, type Task, type Update } from "./core";
 import { board, gather, key, makeDraft, type Gathered, milestones, post, signs, snapshot, updates, type Client } from "./service";
 
@@ -13,6 +13,12 @@ function clientFor(account?: string): Client {
   };
 }
 const empty: Draft = { done: "", next: "", blockers: "", suggestedHealth: "on_track" };
+export const APP_NAME = "Check-ins";
+const MODES = [{ value: "checkins", label: "Check-ins" }, { value: "gates", label: "Release gates" }] as const;
+/** Name the active view for the shell's title band; the app name rides along unless it would just repeat the title. */
+function setTitle(title: string): void {
+  try { mini.ui?.setTitle?.(title, title === APP_NAME ? undefined : APP_NAME); } catch { /* not hosted */ }
+}
 export function App() {
   const [ctx, setCtx] = useState<Context>(mini.context as Context);
   const [mode, setMode] = useState<"checkins" | "gates">("checkins");
@@ -33,7 +39,7 @@ export function App() {
       setFeed(u); setList(m); setTasks(b.tasks); setDoneColumn(b.doneColumn); setSelected(s => m.some(x => x.id === s) ? s : m[0]?.id ?? ""); setError(null);
     } catch (e) { if (generation.current === seq) setError(explain(e)); }
   }, [client, ctx.org, ctx.workspace, ctx.project]);
-  useEffect(() => { mini.ui.setTitle("Check-ins"); void reload(); return () => { generation.current++; }; }, [reload]);
+  useEffect(() => { void reload(); return () => { generation.current++; }; }, [reload]);
   useEffect(() => {
     const a = mini.on("context", c => { setForm(empty); setHealth("on_track"); setSelected(""); setChecklist([]); setGathered(null); setPicked(new Set()); setMoved({}); setHealthTouched(false); setCtx(c as Context); });
     const b = mini.on("visibility", v => { visible.current = v; if (v) void reload(); });
@@ -54,11 +60,15 @@ export function App() {
   const milestoneTasks = personal(ctx) ? tasks : tasks.filter(t => t.milestoneId === selected);
   const ready = readiness(milestoneTasks, checklist, doneColumn);
   const patch = (field: "done" | "next" | "blockers", value: string) => setForm(f => ({ ...f, [field]: value }));
-  return <main class="mini-root page">
-    <h1>Check-ins</h1>
-    <Segmented label="Collaboration mode" value={mode} onChange={setMode} items={[{ value: "checkins", label: "Check-ins" }, { value: "gates", label: "Release gates" }]} />
+  const shell = inShell();
+  const viewTitle = mode === "gates" ? (chosen ? `Release gates · ${chosen.title}` : "Release gates") : APP_NAME;
+  useEffect(() => { setTitle(viewTitle); }, [viewTitle]);
+  return <main class={`mini-root page${shell ? " in-shell" : ""}`}>
+    {shell ? <h1 class="sr-only">{viewTitle}</h1> : <h1>{APP_NAME}</h1>}
+    <div class="viewbar"><Segmented label="Collaboration mode" value={mode} onChange={setMode} items={[...MODES]} /></div>
     <ErrorNote error={error} /><p aria-live="polite" class="muted">{notice}</p>
     {mode === "checkins" ? <section class="stack">
+      <div class="composer stack">
       <div class="actions"><Button disabled={busy} onClick={() => void run(async () => { const d = await makeDraft(client, ctx); setForm(d); setHealth(d.suggestedHealth); })}>Draft from my tasks</Button>
       <Button onClick={() => mini.ui.openView({ app: "dev.mini.agent", view: "panel", slot: "sidebar-panel", params: { prompt: `Refine this check-in while preserving its meaning:\n\n${markdown(form)}`, send: false, source: "checkin" } })}>Ask Agent to refine</Button></div>
       <div class="actions"><Button disabled={busy} onClick={() => void run(async () => { const g = await gather(client, ctx); setGathered(g); setPicked(new Set(g.items.filter(selectedByDefault).map(i => i.key))); setMoved({}); })}>Pull from sources</Button></div>
@@ -79,6 +89,7 @@ export function App() {
       <Select<Health> label="Health" value={health} onChange={v => { setHealthTouched(true); setHealth(v); }} options={(["on_track", "at_risk", "off_track"] as Health[]).map(value => ({ value, label: healthLabel(value) }))} />
       {!personal(ctx) && ctx.org && <Checkbox checked={share} onChange={setShare} label="Also share as snapshot" />}
       <Button kind="primary" disabled={busy} onClick={() => void run(async () => { const u = await post(client, ctx, { ...form, health }); setFeed(f => [u, ...f]); setForm(empty); if (share) { try { await snapshot(client, ctx, "note", "Project check-in", { health, body: u.body }); } catch (e) { throw new Error(`Check-in posted, but the snapshot was not shared. ${explain(e)}`); } } setNotice("Check-in posted."); })}>Post check-in</Button>
+      </div>
       <h2>Recent check-ins</h2>{!feed.length && <p class="muted">No check-ins yet.</p>}
       {feed.map(u => <article class="entry" key={u.id}><div class="entry-head"><strong>{u.author?.name ?? u.title ?? "Check-in"}</strong><Pill kind={u.health === "on_track" ? "ok" : u.health === "at_risk" ? "warn" : "danger"}>{healthLabel(u.health)}</Pill></div><time class="muted num">{new Date(u.createdAt).toLocaleString()}</time><p class="body">{u.body}</p></article>)}
     </section> : <section class="stack">

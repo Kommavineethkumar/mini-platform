@@ -1,9 +1,9 @@
 // Admin > App settings: the settings an app declares in its manifest (`orgSettings`), set for the whole organisation and
 // overridden per workspace or project. Every value shows where it comes from; "Reset to inherited" removes an override.
 import { useEffect, useMemo, useState } from "preact/hooks";
-import { Button, Checkbox, Dialog, Empty, ErrorNote, Icon, PageHead, Pill, Segmented, Select, TextArea, Toggle } from "@mini/kit";
+import { Button, Checkbox, Dialog, Empty, ErrorNote, Icon, Pill, Segmented, Select, TextArea, Toggle } from "@mini/kit";
 import * as api from "../portal";
-import { Async, Note, Page, confirmDialog, run, toast, useBusy, useResource } from "../kitx";
+import { Async, Note, Page, confirmDialog, run, toast, useBusy, useResource, PageHead } from "../kitx";
 import { useSession } from "../session";
 import { bare } from "../util";
 import { toPortalError } from "../host";

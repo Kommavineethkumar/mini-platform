@@ -7,7 +7,7 @@ export interface SearchableSection { value: string; label: string; icon: string;
 
 /** The settings inside each built-in section, in the words their rows use. */
 export const SECTION_KEYWORDS: Record<string, string[]> = {
-  general: ["Theme", "Appearance", "Dark mode", "Light mode", "Motion", "Reduce motion", "Text size", "Font size", "Larger text", "Start page", "Sidebar", "Sidebar color", "Sidebar transparency", "Sidebar layout", "Layout mode", "Focus mode", "Single surface", "Quicklinks", "Palette", "Top-bar island", "Welcome tour", "Background"],
+  general: ["Theme", "Appearance", "Dark mode", "Light mode", "Motion", "Reduce motion", "Text size", "Font size", "Larger text", "Start page", "Sidebar", "Sidebar color", "Sidebar transparency", "Sidebar layout", "Detached window sidebar", "detached sidebar", "window sidebar context", "app context", "Layout mode", "Focus mode", "Single surface", "Quicklinks", "Palette", "Top-bar island", "Welcome tour", "Background"],
   notifications: ["Show notifications", "Show details", "Do Not Disturb", "Alerts", "Banners"],
   workspaces: ["Local workspaces", "New workspace", "Folders", "On this Mac"],
   engine: ["Browser engine", "WebKit", "Chromium", "CEF", "Engine packs", "Download engine"],

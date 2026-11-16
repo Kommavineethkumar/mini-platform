@@ -63,6 +63,8 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/accounts/{id}", delete(delete_account))
         .route("/accounts/{id}/refresh", post(refresh_account))
         .route("/portal/{account}/{*path}", any(portal_proxy))
+        .route("/collab/{scope_kind}/{scope_id}/{room}", get(collab_room).delete(collab_room))
+        .route("/collab/{scope_kind}/{scope_id}/{room}/{action}", post(collab_action))
         .route("/apps", get(list_apps))
         .route("/apps/install", post(install))
         .route("/apps/install/confirm", post(install_confirm))
@@ -391,6 +393,90 @@ async fn portal_proxy(
     let ct = headers.get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("application/json").to_string();
     let body = if body.is_empty() { None } else { Some((body.to_vec(), ct)) };
     let r = portal::proxy(&s, &account, method.as_str(), &path, query.as_deref(), body).await?;
+    Ok(Response::builder()
+        .status(StatusCode::from_u16(r.status).unwrap_or(StatusCode::BAD_GATEWAY))
+        .header("content-type", r.content_type)
+        .body(Body::from(r.body))
+        .unwrap())
+}
+
+// ---------------------------------------------------------------- collab rooms
+
+/// Largest body of `POST /api/v1/collab/…/ops` (the portal accepts 50 entries of 64 KB).
+const COLLAB_BODY_LIMIT: usize = 4 * 1024 * 1024;
+
+/// Whose room this is. An app (or an agent run of it) only ever reaches its own rooms: the id comes from its token and whatever
+/// it passes is ignored. The person (shell, CLI) names the app with `?app_id=`.
+fn collab_app_id(c: &Caller, q: &HashMap<String, String>) -> Result<String, ApiError> {
+    if c.is_user() {
+        return q
+            .get("app_id")
+            .or_else(|| q.get("appId"))
+            .filter(|s| !s.is_empty())
+            .cloned()
+            .ok_or_else(|| err(ErrorCode::InvalidInput, "app_id is required."));
+    }
+    match (c.kind, &c.app_id) {
+        (TokenKind::App | TokenKind::AgentRun, Some(id)) => Ok(id.clone()),
+        _ => Err(forbidden("Only the shell and apps can use team rooms.")),
+    }
+}
+
+/// `GET|DELETE /api/v1/collab/{scopeKind}/{scopeId}/{room}?account=&org=&since=`
+async fn collab_room(
+    State(s): State<S>,
+    c: Caller,
+    method: Method,
+    Path((kind, scope, room)): Path<(String, String, String)>,
+    Query(q): Q,
+    req: Request,
+) -> ApiResult<Response> {
+    collab_forward(&s, &c, method, (kind, scope, room, None), q, req).await
+}
+
+/// `POST /api/v1/collab/{scopeKind}/{scopeId}/{room}/ops|presence`
+async fn collab_action(
+    State(s): State<S>,
+    c: Caller,
+    method: Method,
+    Path((kind, scope, room, action)): Path<(String, String, String, String)>,
+    Query(q): Q,
+    req: Request,
+) -> ApiResult<Response> {
+    if !matches!(action.as_str(), "ops" | "presence") {
+        return Err(err(ErrorCode::NotFound, "No such endpoint."));
+    }
+    collab_forward(&s, &c, method, (kind, scope, room, Some(action)), q, req).await
+}
+
+/// Sends a room request to the portal of the scope with the person's portal token. The portal decides what the person may do
+/// (viewers and guests get its `403`); its answer is passed through as it is.
+async fn collab_forward(
+    s: &S,
+    c: &Caller,
+    method: Method,
+    (kind, scope, room, action): (String, String, String, Option<String>),
+    q: HashMap<String, String>,
+    req: Request,
+) -> ApiResult<Response> {
+    let app_id = collab_app_id(c, &q)?;
+    let text = |k: &str| q.get(k).map(String::as_str).filter(|v| !v.is_empty());
+    let (acct, org, raw) = portal::collab_target(s, text("account"), text("org"), &kind, &scope)?;
+    let enc = portal::enc;
+    let mut path = format!("orgs/{}/collab/{}/{}/{}/{}", enc(&org), enc(&kind), enc(&raw), enc(&app_id), enc(&room));
+    match &action {
+        Some(a) => path.push_str(&format!("/{a}")),
+        None => {
+            if let Some(since) = text("since").and_then(|v| v.parse::<u64>().ok()).filter(|_| method == Method::GET) {
+                path.push_str(&format!("?since={since}"));
+            }
+        }
+    }
+    let body = axum::body::to_bytes(req.into_body(), COLLAB_BODY_LIMIT)
+        .await
+        .map_err(|_| err(ErrorCode::InvalidInput, "Request body too large."))?;
+    let body = if body.is_empty() { None } else { Some((body.to_vec(), "application/json".to_string())) };
+    let r = portal::call(s, &acct, method.as_str(), &path, body).await?;
     Ok(Response::builder()
         .status(StatusCode::from_u16(r.status).unwrap_or(StatusCode::BAD_GATEWAY))
         .header("content-type", r.content_type)
@@ -1995,9 +2081,95 @@ async fn revoke_agent(State(s): State<S>, c: Caller, Path(id): Path<String>) -> 
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     #[test]
     fn civil_dates() {
         assert_eq!(super::civil(0), (1970, 1, 1));
         assert_eq!(super::civil(20_399), (2025, 11, 7));
+    }
+
+    /// A portal that signs anyone in, has one workspace with one project, and echoes what reaches its collab routes.
+    async fn echo_portal() -> String {
+        use axum::http::Uri;
+        let me = || async {
+            Json(json!({"user": {"id": "u1", "email": "ada@acme.test", "name": "Ada"},
+                "orgs": [{"id": "org_1", "name": "Acme", "role": "member", "workspaces": [{"id": "ws_1", "name": "Eng", "role": "member", "projects": [{"id": "prj_1", "name": "P"}]}]}]}))
+        };
+        let app = Router::new()
+            .route("/portal/v1/auth/login", post(|| async { Json(json!({"token": "ptok", "user": {"id": "u1", "email": "ada@acme.test", "name": "Ada"}, "device": {"id": "dev_1"}})) }))
+            .route("/portal/v1/me", get(me))
+            .fallback(|method: Method, uri: Uri, headers: HeaderMap, body: Bytes| async move {
+                let path = uri.path_and_query().map(|p| p.to_string()).unwrap_or_default();
+                if !path.contains("/collab/") {
+                    return StatusCode::NOT_FOUND.into_response();
+                }
+                if path.contains("/readonly/") {
+                    return (StatusCode::FORBIDDEN, Json(json!({"error": {"code": "forbidden", "message": "You have read-only access to this room."}}))).into_response();
+                }
+                let auth = headers.get("authorization").and_then(|v| v.to_str().ok()).unwrap_or_default().to_string();
+                let body: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+                Json(json!({"method": method.as_str(), "path": path, "auth": auth, "body": body})).into_response()
+            });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        format!("http://{addr}")
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn collab_is_proxied_with_the_app_id_of_the_token() {
+        let dir = tempfile::tempdir().unwrap();
+        let portal_url = echo_portal().await;
+        let host = crate::HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None).build().unwrap().serve().await.unwrap();
+        let base = format!("{}/api/v1", host.url());
+        let call = |method: &'static str, path: String, token: String, body: Option<Value>| {
+            let url = format!("{base}{path}");
+            async move {
+                let body = body.map(|b| (serde_json::to_vec(&b).unwrap(), "application/json".to_string()));
+                let r = portal::request(method, url, Some(token), body).await.unwrap();
+                (r.status, serde_json::from_slice::<Value>(&r.body).unwrap_or(Value::Null))
+            }
+        };
+        let shell = host.shell_token.clone();
+        let (status, account) = call("POST", "/accounts".into(), shell.clone(), Some(json!({"portalUrl": portal_url, "email": "ada@acme.test", "password": "x"}))).await;
+        assert_eq!(status, 200, "{account}");
+        let account = account["id"].as_str().unwrap().to_string();
+        let (app, _) = host.state.mint_token(TokenKind::App, Some("dev.acme.board"), None, json!({}), None).unwrap();
+        host.state.store.agent_insert(&ExternalAgent { id: "ext_1".into(), name: "Ext".into(), kind: "api".into(), status: "active".into(), created_at: 0, last_seen_at: None }).unwrap();
+        let (ext, _) = host.state.mint_token(TokenKind::External, None, Some("ext_1"), json!({}), None).unwrap();
+
+        // an app reaches its own room; the workspace id may carry the account prefix; `since` is passed on
+        let (status, v) = call("GET", format!("/collab/workspace/{account}%2Fws_1/main?account={account}&org=org_1&since=4"), app.clone(), None).await;
+        assert_eq!(status, 200, "{v}");
+        assert_eq!((v["method"].as_str(), v["path"].as_str(), v["auth"].as_str()), (Some("GET"), Some("/portal/v1/orgs/org_1/collab/workspace/ws_1/dev.acme.board/main?since=4"), Some("Bearer ptok")));
+        // it cannot name another app
+        let (_, v) = call("GET", "/collab/workspace/ws_1/main?app_id=dev.other.app&appId=dev.other.app".into(), app.clone(), None).await;
+        assert_eq!(v["path"], "/portal/v1/orgs/org_1/collab/workspace/ws_1/dev.acme.board/main");
+        // ops and presence, in a project, with the body as sent
+        let ops = json!({"session": "s_1", "ops": [{"op": "set", "id": "a", "value": 1}]});
+        let (status, v) = call("POST", "/collab/project/prj_1/main/ops".into(), app.clone(), Some(ops.clone())).await;
+        assert_eq!((status, v["method"].as_str(), v["path"].as_str()), (200, Some("POST"), Some("/portal/v1/orgs/org_1/collab/project/prj_1/dev.acme.board/main/ops")));
+        assert_eq!(v["body"], ops);
+        let (_, v) = call("POST", "/collab/project/prj_1/main/presence".into(), app.clone(), Some(json!({"session": "s_1"}))).await;
+        assert_eq!(v["path"], "/portal/v1/orgs/org_1/collab/project/prj_1/dev.acme.board/main/presence");
+        let (_, v) = call("DELETE", "/collab/workspace/ws_1/main".into(), app.clone(), None).await;
+        assert_eq!((v["method"].as_str(), v["path"].as_str()), (Some("DELETE"), Some("/portal/v1/orgs/org_1/collab/workspace/ws_1/dev.acme.board/main")));
+        // the portal's refusal (a viewer, a guest) comes back as it is
+        let (status, v) = call("POST", "/collab/workspace/ws_1/readonly/ops".into(), app.clone(), Some(ops.clone())).await;
+        assert_eq!((status, v["error"]["code"].as_str()), (403, Some("forbidden")));
+
+        // the shell names the app
+        let (_, v) = call("GET", "/collab/workspace/ws_1/main?app_id=dev.other.app".into(), shell.clone(), None).await;
+        assert_eq!(v["path"], "/portal/v1/orgs/org_1/collab/workspace/ws_1/dev.other.app/main");
+        assert_eq!(call("GET", "/collab/workspace/ws_1/main".into(), shell.clone(), None).await.0, 400);
+        // refused before the portal is asked
+        assert_eq!(call("GET", "/collab/workspace/ws_1/main?app_id=x".into(), ext, None).await.0, 403);
+        assert_eq!(call("GET", "/collab/workspace/ws_1/main".into(), "nope".into(), None).await.0, 401);
+        assert_eq!(call("GET", "/collab/workspace/ws_9/main".into(), app.clone(), None).await.0, 404);
+        assert_eq!(call("GET", "/collab/workspace/ws_1/main?org=org_2".into(), app.clone(), None).await.0, 404);
+        assert_eq!(call("GET", "/collab/org/org_1/main".into(), app.clone(), None).await.0, 400);
+        assert_eq!(call("POST", "/collab/workspace/ws_1/main/nope".into(), app, Some(json!({}))).await.0, 404);
+        host.shutdown.shutdown();
     }
 }

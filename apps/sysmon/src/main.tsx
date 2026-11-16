@@ -36,7 +36,7 @@ mini.ready().then(() => {
     const mode = modeFor(mini.view.id, mini.view.slot);
     document.body.classList.toggle("compact-view", mode === "compact");
     render(<App mode={mode} live={live} actions={actions} appVersion={mini.app.version} openDiagnostics={openDiagnostics} />, root);
-    mini.ui.setTitle(mode === "compact" ? "System status" : "Diagnostics");
+    try { mini.ui?.setTitle?.(mode === "compact" ? "System status" : "Diagnostics", "System Monitor"); } catch { /* the title is a nicety */ }
   };
   renderView();
   mini.on("slot", renderView);

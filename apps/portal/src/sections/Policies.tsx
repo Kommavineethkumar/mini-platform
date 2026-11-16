@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "preact/hooks";
-import { Button, Checkbox, Dialog, IconButton, PageHead, Pill, Select, SettingRow, Tabs, TextArea, Toggle } from "@mini/kit";
+import { Button, Checkbox, Dialog, IconButton, Pill, Select, SettingRow, Tabs, TextArea, Toggle } from "@mini/kit";
 import * as api from "../portal";
-import { Async, ErrorState, Note, Page, confirmDialog, run, toast, useBusy, useResource } from "../kitx";
+import { Async, ErrorState, Note, Page, confirmDialog, run, toast, useBusy, useResource, PageHead } from "../kitx";
 import { AREAS, DEFAULT_RULE, FIELDS, enforcementNote, enforcerOf, RULE_DECISIONS, diffPolicy, formToJson, jsonToForm, splitPolicyRows, validate, type FieldSpec, type PolicyArea, type PolicyRow, type RiskRule, type Values } from "../policy";
 import { can } from "../perms";
 import { useSession } from "../session";

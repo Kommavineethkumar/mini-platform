@@ -6,7 +6,7 @@ import { chooseIsland } from "../../state/islandChoice";
 import { presenter } from "../../state/islandWire";
 import { sidebarCollapsed, sidebarHidden, sidebarHoverReveal, sidebarTint, setSidebarTint, sidebarTransparency, setSidebarTransparency } from "../../state/store";
 import { startOptions } from "../../state/startPage";
-import { setSidebarLayout, sidebarLayout } from "../../state/sidebar";
+import { detachedSidebarScope, setDetachedSidebarScope, setSidebarLayout, sidebarLayout, type DetachedSidebarScope } from "../../state/sidebar";
 import { LAYOUTS, type SidebarLayout } from "../../state/sidebarModel";
 import { useAction } from "../common/hooks";
 import { Loading } from "../common/ui";
@@ -86,6 +86,8 @@ export function General(props: PageProps) {
             control={<div style={{ display: "flex", alignItems: "center", gap: 8 }}><input type="range" min="0" max="100" step="1" aria-label="Sidebar transparency" value={transparency} onInput={(e) => setSidebarTransparency(Number(e.currentTarget.value))} /><span>{transparency}%</span></div>} />}
           <SettingRow title="Sidebar layout" sub="Browser lists favourites, tabs and your apps' sections; Day puts today on a timeline; Stacks keeps one pile on screen. Each window remembers its own."
             control={<Segmented<SidebarLayout> label="Sidebar layout" value={sidebarLayout.value} onChange={(v) => setSidebarLayout(v, "default")} items={LAYOUTS.map((l) => ({ value: l.id, label: l.label }))} />} />
+          <SettingRow title="Detached window sidebar" sub="Choose whether opening the sidebar in a detached window shows only that window's open app context or the full workspace."
+            control={<Segmented<DetachedSidebarScope> label="Detached window sidebar" value={detachedSidebarScope.value} onChange={setDetachedSidebarScope} items={[{ value: "app", label: "Current app only" }, { value: "workspace", label: "Full workspace" }]} />} />
           <SettingRow title="Layout mode" sub={layoutMode.value === "shell" ? `Workspace shows the sidebar, panes and every app. The others give one app the whole window; ${formatShortcut("Mod+K")} and ${formatShortcut("Mod+\\")} still reach everything.` : `${LAYOUT_MODES.find((m) => m.id === layoutMode.value)?.hint}. ${formatShortcut("Mod+K")} and ${formatShortcut("Mod+\\")} still reach everything.`}
             control={<Select<LayoutMode> label="Layout mode" width={180} value={layoutMode.value} onChange={setLayoutMode}
               options={LAYOUT_MODES.filter((m) => m.id === "shell" || m.id === layoutMode.value || surfaceAppFor(m.id, installedApps.value)).map((m) => ({ value: m.id, label: m.label }))} />} />

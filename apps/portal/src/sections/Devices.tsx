@@ -1,7 +1,7 @@
 import { useState } from "preact/hooks";
-import { Button, Card, Icon, PageHead, Segmented, Table, ago } from "@mini/kit";
+import { Button, Card, Icon, Segmented, Table, ago } from "@mini/kit";
 import * as api from "../portal";
-import { Async, EmptyState, Note, Page, StatusPill, confirmDialog, run, useResource } from "../kitx";
+import { Async, EmptyState, Note, Page, StatusPill, confirmDialog, run, useResource, PageHead } from "../kitx";
 import { can } from "../perms";
 import { useSession } from "../session";
 import { bare, plural } from "../util";

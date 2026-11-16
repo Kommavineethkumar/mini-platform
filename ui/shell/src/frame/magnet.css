@@ -1,0 +1,126 @@
+/* Magnetic layout (docs/design/magnetic-layout-and-runtimes.md § 3.6): detent ticks, insertion and tear zones, the
+   window-to-window magnet, the runtime switcher and the layout lab. Imported by Panes.tsx. */
+
+/* detent ticks */
+.snap-ticks { position: absolute; inset: 0; pointer-events: none; z-index: 4; }
+.snap-tick { position: absolute; background: var(--progress); opacity: .28; border-radius: 1px; transition: opacity var(--t-quick) var(--e-quick), transform var(--t-quick) var(--ease-pop); }
+.snap-tick.x { top: 6px; height: 10px; width: 2px; margin-left: -1px; }
+.snap-tick.y { left: 6px; width: 10px; height: 2px; margin-top: -1px; }
+.snap-tick.on { opacity: 1; transform: scale(1.6); }
+.snap-tick .lbl { position: absolute; top: 14px; left: 50%; translate: -50% 0; font-size: var(--fs-xs); color: var(--progress-ink); opacity: 0; white-space: nowrap; }
+.snap-tick.on .lbl { opacity: 1; }
+
+/* insertion + tear zones */
+.zone.ins { width: 6px; min-width: 0; padding: 0; margin: 0; border: 0; border-radius: 3px; font-size: 0; background: var(--progress); box-shadow: 0 0 0 4px var(--progress-wash); opacity: 0; transition: opacity var(--t-quick); z-index: 46; }
+.zone.ins.hot { opacity: 1; animation: ins-pulse 900ms var(--ease) infinite alternate; }
+/* The bar is 6 px; what the pointer hits is the 26% strip around it. */
+.zone-hit { position: relative; z-index: 47; background: transparent; }
+.zone.tear { border: 1.5px dashed var(--progress); background: transparent; }
+.tear-rim { position: absolute; inset: 0; z-index: 44; pointer-events: none; }
+.tear-rim > i { position: absolute; pointer-events: auto; }
+.tear-rim > i[data-rim="top"] { left: -10px; right: -10px; top: -48px; height: 44px; }
+.tear-rim > i[data-rim="bottom"] { left: -10px; right: -10px; bottom: -10px; height: 14px; }
+.tear-rim > i[data-rim="left"] { left: -10px; top: -48px; bottom: -10px; width: 14px; }
+.tear-rim > i[data-rim="right"] { right: -10px; top: -48px; bottom: -10px; width: 14px; }
+.tear-rim.hot { box-shadow: inset 0 0 0 2px var(--progress); }
+.tear-chip { position: absolute; z-index: 96; pointer-events: none; translate: -50% -50%; display: flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; background: var(--raised); box-shadow: var(--win-shadow); font-size: var(--fs-xs); color: var(--progress-ink); white-space: nowrap; }
+@keyframes ins-pulse { to { box-shadow: 0 0 0 7px var(--progress-wash); } }
+
+/* window-to-window magnet */
+.magnet-edge { position: absolute; z-index: 90; pointer-events: none; background: var(--progress); opacity: var(--pull, .4); transition: opacity var(--t-quick); }
+.magnet-edge[data-side="left"]  { left: 0;  top: 0; bottom: 0; width: 3px;  box-shadow:  10px 0 28px 2px var(--progress); }
+.magnet-edge[data-side="right"] { right: 0; top: 0; bottom: 0; width: 3px;  box-shadow: -10px 0 28px 2px var(--progress); }
+.magnet-edge[data-side="bottom"]{ bottom: 0; left: 0; right: 0; height: 3px; box-shadow: 0 -10px 28px 2px var(--progress); }
+.magnet-preview { position: absolute; z-index: 45; border-radius: 11px; border: 1.5px dashed var(--progress); background: var(--progress-wash); animation: magnet-in var(--t-settle) var(--ease-pop); pointer-events: none; display: flex; align-items: center; justify-content: center; font-size: var(--fs-xs); color: var(--progress-ink); }
+.magnet-preview-host { position: absolute; z-index: 89; pointer-events: none; }
+.magnet-banner { position: absolute; z-index: 95; display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 12px; border-radius: 999px; background: var(--raised); box-shadow: var(--win-shadow); animation: magnet-in var(--t-settle) var(--ease-pop); font-size: calc(12.5px * var(--text-scale, 1)); color: var(--ink); white-space: nowrap; }
+.magnet-banner[data-side="left"] { left: 18px; top: 50%; translate: 0 -50%; }
+.magnet-banner[data-side="right"] { right: 18px; top: 50%; translate: 0 -50%; }
+.magnet-banner[data-side="bottom"] { bottom: 18px; left: 50%; translate: -50% 0; }
+.magnet-banner .ring { --p: 0; width: 16px; height: 16px; flex: none; border-radius: 50%; background: conic-gradient(var(--progress) calc(var(--p) * 1turn), var(--progress-wash) 0); }
+.magnet-banner.armed .ring { animation: ring-fill 1200ms linear forwards; }
+@property --p { syntax: "<number>"; inherits: false; initial-value: 0; }
+@keyframes ring-fill { to { --p: 1; } }
+@keyframes magnet-in { from { opacity: 0; transform: scale(.96); } }
+
+/* absorbed panes arrive from the edge they were attached at */
+.pane.absorbing { animation: absorb-in var(--t-move) var(--e-move); }
+.pane.absorbing[data-from="right"] { --dx: 28px; } .pane.absorbing[data-from="left"] { --dx: -28px; }
+@keyframes absorb-in { from { opacity: 0; transform: translateX(var(--dx, 0)); } }
+
+/* runtime window (PopWindow.tsx → RuntimeWindow) */
+.rt .rt-main { flex: 1; min-height: 0; position: relative; margin: 0 10px 10px; }
+.rt .rt-main > .panes { position: absolute; inset: 0; }
+.rt.single .phead { display: none; }
+
+/* runtime switcher */
+.rsw { display: flex; flex-direction: column; gap: 6px; }
+.rsw-list { display: flex; flex-direction: column; gap: 4px; outline: none; }
+.rsw-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 9px; border: 1px solid transparent; }
+.rsw-row[aria-selected="true"] { background: var(--progress-wash); border-color: var(--progress); }
+.rsw-row .who { flex: 1; min-width: 0; }
+.rsw-row .who b { display: block; font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rsw-row .who small { color: var(--muted); font-size: var(--fs-xs); }
+.rsw-row .here { color: var(--progress-ink); font-size: var(--fs-xs); white-space: nowrap; }
+.rsw-thumb { flex: none; width: 76px; height: 46px; display: flex; gap: 2px; padding: 3px; border-radius: 6px; background: var(--hair2); }
+.rsw-thumb > span { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; border-radius: 4px; background: var(--ground); color: var(--muted); }
+.rsw-thumb.empty > span { background: transparent; }
+.rsw-foot { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 8px; border-top: 1px solid var(--hair2); }
+.rsw-note { color: var(--muted); font-size: var(--fs-xs); }
+
+/* layout lab */
+.lab { height: 100%; overflow: auto; padding: 22px 26px 40px; box-sizing: border-box; }
+.lab h1 { font-size: var(--fs-lead); margin: 0 0 4px; color: var(--ink); }
+.lab > p { color: var(--muted); margin: 0 0 16px; max-width: 640px; }
+.lab-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; max-width: 720px; }
+.lab-step { display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; border-radius: 11px; border: 1px solid var(--hair2); background: var(--ground); }
+.lab-step[data-state="current"] { border-color: var(--progress); box-shadow: 0 0 0 3px var(--progress-wash); }
+.lab-step[data-state="done"] { opacity: .78; }
+.lab-step .n { flex: none; width: 24px; height: 24px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: var(--fs-xs); font-weight: 600; background: var(--hair2); color: var(--muted); }
+.lab-step[data-state="done"] .n { background: var(--progress); color: var(--ground); }
+.lab-step .body { flex: 1; min-width: 0; }
+.lab-step .body b { display: block; color: var(--ink); }
+.lab-step .body span { color: var(--muted); font-size: calc(12.5px * var(--text-scale, 1)); }
+.lab-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 16px 0 0; }
+.lab-demo { position: relative; max-width: 720px; height: 54px; margin: 0 0 18px; border-radius: 9px; background: var(--hair2); overflow: hidden; }
+.lab-demo > .a { position: absolute; left: 0; top: 0; bottom: 0; background: var(--progress-wash); border-right: 3px solid var(--progress); }
+
+:root[data-motion="reduced"] .zone.ins.hot, :root[data-motion="reduced"] .pane.absorbing,
+:root[data-motion="reduced"] .magnet-preview, :root[data-motion="reduced"] .magnet-banner { animation: none; }
+:root[data-motion="reduced"] .magnet-banner.armed .ring { animation: none; --p: 1; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .zone.ins.hot, :root:not([data-motion="full"]) .pane.absorbing { animation: none; } }
+
+/* ---------------------------------------------------------------- magnetic attach
+   A pane placed by a drop snaps in towards its neighbour and the shared seam flashes once. (The seam itself, the
+   grip's hairline, is drawn by styles.css.) */
+.pane.attaching { --snap-dx: 0px; animation: pane-magnet-snap 260ms cubic-bezier(0.22, 1.28, 0.36, 1), seam-magnet-flash 420ms ease-out; }
+.pane.attaching[data-pos="first"] { --snap-dx: -14px; }
+.pane.attaching[data-pos="mid"], .pane.attaching[data-pos="last"] { --snap-dx: 14px; }
+@keyframes pane-magnet-snap { 0% { opacity: .6; transform: translateX(var(--snap-dx)) scale(.975); } 70% { opacity: 1; transform: translateX(0) scale(1.003); } 100% { transform: none; } }
+@keyframes seam-magnet-flash { 0% { box-shadow: 0 0 0 1.5px var(--progress), 0 0 22px 2px color-mix(in srgb, var(--progress) 50%, transparent); } 100% { box-shadow: var(--canvas-shadow); } }
+/* The workspace attaching to the launcher strip arrives the same way. */
+.shell[data-stage]:not([data-stage="launcher-strip"]) > .main { animation: stage-magnet-in 260ms cubic-bezier(0.22, 1.28, 0.36, 1); }
+@keyframes stage-magnet-in { from { opacity: .7; transform: translateX(14px) scale(.985); } }
+
+/* Slots for an app or a row dragged out of the sidebar (frame/sidebar/dnd.ts): always visible, labelled. */
+.zone.xz { opacity: .82; margin: 0; -webkit-backdrop-filter: blur(10px) saturate(1.2); backdrop-filter: blur(10px) saturate(1.2); pointer-events: auto; transition: opacity var(--t-quick) var(--e-quick), background var(--t-quick) var(--e-quick), box-shadow var(--t-quick) var(--e-quick); }
+.zone.xz.ins-x { z-index: 46; border-radius: 999px; margin: 10px 4px; writing-mode: vertical-rl; letter-spacing: .04em; background: color-mix(in srgb, var(--progress) 14%, var(--raised)); }
+.zone.xz.hot { opacity: 1; background: color-mix(in srgb, var(--progress) 26%, var(--raised)); box-shadow: inset 0 0 0 2px var(--progress), 0 0 18px color-mix(in srgb, var(--progress) 40%, transparent); }
+.sb-drag-ghost { position: fixed; z-index: 96; pointer-events: none; translate: 12px 14px; display: flex; align-items: center; gap: 7px; padding: 5px 11px 5px 8px; border-radius: 999px; background: color-mix(in srgb, var(--raised) 86%, transparent); -webkit-backdrop-filter: blur(20px) saturate(1.3); backdrop-filter: blur(20px) saturate(1.3); border: 1px solid var(--hair); box-shadow: var(--win-shadow); font-size: calc(12.5px * var(--text-scale, 1)); color: var(--ink); white-space: nowrap; }
+.sb-drag-ghost b { font-weight: 600; }
+.sb-drag-ghost .hint { color: var(--progress-ink); font-weight: 600; }
+
+/* The banner carries action buttons: one line, glass, clickable. */
+.magnet-banner { flex-wrap: nowrap; max-width: calc(100% - 36px); box-sizing: border-box; pointer-events: auto; background: color-mix(in srgb, var(--raised) 84%, transparent); -webkit-backdrop-filter: blur(20px) saturate(1.3); backdrop-filter: blur(20px) saturate(1.3); border: 1px solid var(--hair); }
+.magnet-banner .magnet-label { min-width: 0; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+.magnet-banner button { flex: none; }
+
+:root[data-motion="reduced"] .pane.attaching, :root[data-motion="reduced"] .shell[data-stage] > .main { animation: none; }
+:root[data-motion="reduced"] .zone.xz { transition: none; }
+@media (prefers-reduced-motion: reduce) { .pane.attaching, .shell[data-stage] > .main { animation: none; } }
+@media (forced-colors: active) {
+  .zone.xz, .sb-drag-ghost, .magnet-banner { background: Canvas; color: CanvasText; border: 1px solid ButtonBorder; -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; }
+  .zone.xz.hot { outline: 2px solid Highlight; }
+  .sb-drag-ghost .hint { color: CanvasText; }
+  .pane.attaching { animation: none; }
+}

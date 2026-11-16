@@ -852,8 +852,10 @@ pub fn delete_workspace(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Va
     tx.delete_templates_for_scope(ScopeKind::Workspace, &w.id)?;
     for p in tx.projects_for_workspace(&w.id)? {
         tx.delete_app_config_scope("project", &p.id)?;
+        tx.collab_delete_scope("project", &p.id)?;
     }
     tx.delete_app_config_scope("workspace", &w.id)?;
+    tx.collab_delete_scope("workspace", &w.id)?;
     tx.delete_workspace(&w.id)?;
     audit(
         tx,

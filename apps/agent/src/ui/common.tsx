@@ -18,13 +18,7 @@ export function useCtl(c: Controller): UiState {
 }
 
 /** Whether this view runs in a frame of Mini's shell. The shell then shows the app's name, the view's title and the chats itself. */
-export function inShell(): boolean {
-  try {
-    return typeof window !== "undefined" && window.parent !== window;
-  } catch {
-    return false;
-  }
-}
+export { inShell } from "@mini/kit";
 
 export function openView(c: Controller, spec: { app?: string; view: string; params?: unknown; slot?: "pane" | "full-page" }) {
   try {

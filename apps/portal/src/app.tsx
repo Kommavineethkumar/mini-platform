@@ -96,15 +96,15 @@ function Connected({ account, orgHint, workspaceHint, initialSection }: { accoun
   return <SessionProvider key={boot.session.org.id} session={boot.session}><Shell session={boot.session} pendingSection={pending} clearPending={() => setPending(null)} /></SessionProvider>;
 }
 
-const NAV_TITLES: Partial<Record<SectionId, string>> = {};
-
 function Shell({ session: s, pendingSection, clearPending }: { session: Session; pendingSection: string | null; clearPending: () => void }) {
   const allowed = useMemo(() => sectionsFor(s.role, s.isOperator), [s.role, s.isOperator]);
   useEffect(() => { if (pendingSection && isSectionId(pendingSection) && canOpenSection(pendingSection, s.role, s.isOperator)) s.go(pendingSection); if (pendingSection) clearPending(); }, [pendingSection]);
 
   const section: SectionId = canOpenSection(s.nav.section, s.role, s.isOperator) ? s.nav.section : "home";
   const def = allowed.find((x) => x.id === section);
-  useEffect(() => { try { mini.ui.setTitle(s.org.name, `Portal · ${NAV_TITLES[section] ?? def?.label ?? ""}`); } catch { /* not ready */ } }, [s.org.name, section]);
+  // The shell already shows the Portal's icon and name: the live title is the open section.
+  const sectionLabel = def?.label ?? "Home";
+  useEffect(() => { try { mini.ui?.setTitle?.(sectionLabel, "Portal"); } catch { /* not ready */ } }, [sectionLabel]);
 
   const badge = (id: SectionId): string | number | undefined => {
     const n = id === "members" ? s.badges.members : id === "catalog" ? s.badges.catalog : id === "approvals" ? s.badges.approvals : id === "devices" ? s.badges.devices : 0;
@@ -128,7 +128,7 @@ function Shell({ session: s, pendingSection, clearPending }: { session: Session;
   ].filter((g) => g.items.length);
 
   return (
-    <div ref={rootRef} style={{ height: "100%", display: "flex", flexDirection: narrow ? "column" : "row", minWidth: 0 }}>
+    <div ref={rootRef} class="portal-shell" style={{ height: "100%", display: "flex", flexDirection: narrow ? "column" : "row", minWidth: 0 }}>
       {narrow ? (
         <header class="portal-topbar">
           <OrgMark s={s} size={26} />

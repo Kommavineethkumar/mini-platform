@@ -58,7 +58,7 @@ impl TitleBar {
 #[cfg(target_os = "macos")]
 fn overlay(wb: WindowBuilder) -> WindowBuilder {
     use tao::platform::macos::WindowBuilderExtMacOS;
-    wb.with_titlebar_transparent(true).with_fullsize_content_view(true).with_title_hidden(true)
+    wb.with_titlebar_transparent(true).with_fullsize_content_view(true).with_title_hidden(true).with_automatic_window_tabbing(false)
 }
 
 /// Only macOS can draw an overlay title bar; elsewhere the window keeps the native one.

@@ -1,14 +1,14 @@
 // In-app sections: start page, history, bookmarks manager.
 import { signal } from "@preact/signals";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Badge, Button, Empty, Field, Icon, IconButton, PageHead, Pill, Segmented, Select } from "@mini/kit";
+import { Badge, Button, Empty, Field, Icon, IconButton, PageHead, Pill, Segmented, Select, inShell } from "@mini/kit";
 import { IMPORT_MAX, mergeBookmarkImport, parseBookmarkHtml } from "../core/bookmarkImport";
 import { groupByDay, searchHistory } from "../core/history";
 import type { SearchEngine } from "../core/types";
 import { hostOf, parseInput, urlKey } from "../core/url";
 import { mini } from "../mini";
 import { allHistory, bm, bookmarks, clearHistory, history, loadHostHistory, mutateBookmarks, settings, uid } from "../state";
-import { SiteTile } from "./common";
+import { SiteBadge, SiteTile } from "./common";
 
 // ---------------------------------------------------------------- start page
 
@@ -77,10 +77,11 @@ function StartSearch({ onOpen, privateTab }: { onOpen(url: string): void; privat
   return (
     <div class="start-search-wrap">
       <form role="search" aria-label="Search or enter address" class={`start-search${privateTab ? " private" : ""}`} onSubmit={submit}>
-        <Icon name={privateTab ? "eyeoff" : "search"} size={16} />
+        <span class="start-search-ic" aria-hidden="true"><Icon name={privateTab ? "eyeoff" : "search"} size={16} /></span>
         <input type="text" name="q" value={text} aria-label="Search or enter address" autoComplete="off" spellcheck={false}
           placeholder={scope === "web" ? "Search or enter address" : `Search ${label} or enter address`}
           onInput={(e) => setText((e.target as HTMLInputElement).value)} />
+        {text.trim() && <span class="start-kbd" aria-hidden="true">↵</span>}
         <button type="submit" class="start-go" aria-label={scope === "web" ? "Go" : `Search ${label}`} disabled={!text.trim()}><Icon name="right" size={14} /></button>
       </form>
       <div ref={pills} role="radiogroup" aria-label="Search with" class="start-scopes" onKeyDown={stepScope}>
@@ -159,7 +160,7 @@ function StarterTile({ s, onOpen }: { s: (typeof STARTERS)[number]; onOpen(url: 
   return (
     <div class="qtile starter">
       <button type="button" class="starter-open" onClick={() => onOpen(s.url)} title={s.url} aria-label={`Open ${s.title}`}>
-        <SiteTile url={s.url} title={s.title} size={28} /><span class="n">{s.title}</span><span class="d">{s.sub}</span>
+        <SiteBadge url={s.url} title={s.title} /><span class="tx"><span class="n">{s.title}</span><span class="d">{hostOf(s.url)}</span></span>
       </button>
       <button type="button" class={`starter-pin${saved ? " on" : ""}`} aria-pressed={!!saved} aria-label={saved ? `Remove ${s.title} from bookmarks` : `Add ${s.title} to bookmarks`} title={saved ? "In bookmarks" : "Add to bookmarks"} onClick={toggle}>
         <span class="starter-pin-ic" data-on={saved ? "0" : "1"}><Icon name="plus" size={12} /></span>
@@ -183,26 +184,27 @@ export function StartPage({ onOpen, privateTab }: { onOpen(url: string): void; p
   const starterKeys = new Set(STARTERS.map((x) => urlKey(x.url)));
   const quick = (showStarters ? marks.filter((b) => !starterKeys.has(urlKey(b.url))) : marks).slice(0, 8);
   return (
-    <div class="int"><div class={`int-in start${privateTab ? " private" : ""}`}>
+    <div class="int int-start"><div class={`int-in start${privateTab ? " private" : ""}`}>
       <div class="start-hero">
-        <h1 class="start-title">{privateTab ? "Private tab" : "New tab"}</h1>
+        {/* Inside Mini the shell already titles this tab; the heading is kept for standalone use only. */}
+        {!inShell() && <h1 class="start-title">{privateTab ? "Private tab" : "New tab"}</h1>}
         <StartSearch onOpen={onOpen} privateTab={privateTab} />
       </div>
       {privateTab && <PrivateShield />}
       {quick.length > 0 && (
-        <section aria-label="Bookmarks"><div class="cap" style={{ marginBottom: 8 }}>Bookmarks</div>
-          <div class="qgrid">{quick.map((b) => <button type="button" class="qtile" onClick={() => onOpen(b.url)} title={b.url}><SiteTile url={b.url} title={b.title} size={28} /><span class="n">{b.title}</span></button>)}</div>
+        <section aria-label="Bookmarks"><div class="start-sec" style={{ marginBottom: 8 }}>Bookmarks</div>
+          <div class="qgrid">{quick.map((b) => <button type="button" class="qtile" onClick={() => onOpen(b.url)} title={b.url}><SiteBadge url={b.url} title={b.title} /><span class="tx"><span class="n">{b.title || hostOf(b.url)}</span><span class="d">{hostOf(b.url) || b.url}</span></span></button>)}</div>
         </section>
       )}
       {!privateTab && recent.length > 0 && (
-        <section aria-label="Recently visited"><div class="cap" style={{ marginBottom: 8 }}>Recently visited</div>
-          <div class="qgrid">{recent.map((h) => <button type="button" class="qtile" onClick={() => onOpen(h.url)} title={h.url}><SiteTile url={h.url} title={h.title} size={28} /><span class="n">{h.title || hostOf(h.url)}</span></button>)}</div>
+        <section aria-label="Recently visited"><div class="start-sec" style={{ marginBottom: 8 }}>Recently visited</div>
+          <div class="qgrid">{recent.map((h) => <button type="button" class="qtile" onClick={() => onOpen(h.url)} title={h.url}><SiteBadge url={h.url} title={h.title} /><span class="tx"><span class="n">{h.title || hostOf(h.url)}</span><span class="d">{hostOf(h.url) || h.url}</span></span></button>)}</div>
         </section>
       )}
       {showStarters && (
         <section aria-labelledby="starter-cap" class="starters">
           <div class="start-row">
-            <div class="cap" id="starter-cap">Starter essentials</div>
+            <div class="start-sec" id="starter-cap">Suggested sites</div>
             <span style={{ flex: 1 }} />
             <Button size="sm" kind="ghost" onClick={() => setStartersHidden(true)}>Hide suggestions</Button>
           </div>
@@ -211,7 +213,7 @@ export function StartPage({ onOpen, privateTab }: { onOpen(url: string): void; p
       )}
       {fresh && (
         <section class="start-import" aria-label="Bring your bookmarks">
-          <span class="start-import-ic" aria-hidden="true"><Icon name="bookmark" size={16} /></span>
+          <span class="start-import-ic" aria-hidden="true"><Icon name="bookmark" size={15} /></span>
           <div class="start-import-t">
             <div class="t">{marks.length ? "Bring the rest of your bookmarks" : "Bring your bookmarks"}</div>
             <div class="muted">Export them from Safari, Chrome, Arc, Edge or Firefox as an HTML file, then import it here.</div>
@@ -247,7 +249,7 @@ export function HistoryPage({ onOpen }: { onOpen(url: string): void }) {
       {!rows.length && <Empty icon="history" title={q || by !== "all" ? "No matching pages" : "No history yet"} sub={q ? "Try fewer words." : "Pages you visit are listed here. Private tabs never appear."} />}
       {groups.map((g) => (
         <section key={g.label} aria-label={g.label}>
-          <div class="cap" style={{ margin: "6px 0" }}>{g.label}</div>
+          <div class="start-sec" style={{ margin: "6px 0" }}>{g.label}</div>
           {g.entries.map((h) => (
             <div class="hist-row" key={h.id ?? h.url + h.visitedAt}>
               <span class="time num">{time(h.visitedAt)}</span>

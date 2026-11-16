@@ -303,12 +303,10 @@ impl Core {
                 Ok(json!({}))
             }
             Op::Back { id } => {
-                self.send_owned(&id, &app, caller_instance(&call.args)?, NativeCmd::Back { id: id.clone() }).await?;
-                Ok(json!({}))
+                self.send_owned(&id, &app, caller_instance(&call.args)?, NativeCmd::Back { id: id.clone() }).await
             }
             Op::Forward { id } => {
-                self.send_owned(&id, &app, caller_instance(&call.args)?, NativeCmd::Forward { id: id.clone() }).await?;
-                Ok(json!({}))
+                self.send_owned(&id, &app, caller_instance(&call.args)?, NativeCmd::Forward { id: id.clone() }).await
             }
             Op::Reload { id } => {
                 self.send_owned(&id, &app, caller_instance(&call.args)?, NativeCmd::Reload { id: id.clone() }).await?;
@@ -572,6 +570,8 @@ mod tests {
                         this.registry.adopt(&id, &app_id, &view_instance, &window, fence)
                     }
                     NativeCmd::Close { id } => { this.registry.remove(&id); Ok(json!({})) }
+                    NativeCmd::Back { .. } => Ok(json!({ "navigated": false })),
+                    NativeCmd::Forward { .. } => Ok(json!({ "navigated": true })),
                     NativeCmd::Eval { .. } => Ok(json!({ "result": 42 })),
                     NativeCmd::Find { .. } => Ok(json!({ "found": true })),
                     NativeCmd::Fill { .. } => Ok(json!({ "filled": true })),
@@ -670,6 +670,14 @@ mod tests {
         .await
         .unwrap();
         v["id"].as_str().unwrap().to_string()
+    }
+
+    #[tokio::test]
+    async fn history_returns_native_outcome() {
+        let (cap, _, _) = setup();
+        let id = create(&cap, "app", "i1").await;
+        assert_eq!(run(&cap, app_call("app", "back", json!({ "id": id }))).await.unwrap()["navigated"], false);
+        assert_eq!(run(&cap, app_call("app", "forward", json!({ "id": id }))).await.unwrap()["navigated"], true);
     }
 
     #[test]

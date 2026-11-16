@@ -10,7 +10,6 @@ import { INTERACTION_MODES, type InteractionMode, type Mode, type ModelInfo, typ
 import { modelKey } from "../platform/common";
 import { TodoList, attIcon, kTokens, openModelSettings, openView } from "./common";
 import type { AttachSource, BotCancelState, Controller, UiState } from "./controller";
-import { copyText, replyText } from "./copy";
 import { HeroOrb } from "./DitherBackdrop";
 import { chatMarkdown, copyMarkdown, downloadMarkdown, exportFileName } from "./export";
 import { EFFORT_INFO, effortFor } from "./effort";
@@ -295,7 +294,7 @@ function AttachPicker({ c, s, sources, onPickImages, onInsert, hero }: { c: Cont
   const [path, setPath] = useState("");
   const [askPath, setAskPath] = useState<AttachSource | null>(null);
   return (
-    <span class="ag-plus-menu" style={{ position: "relative" }}>
+    <span style={{ position: "relative" }}>
       <button type="button" class={`pick${hero ? " hero-ib" : ""}`} aria-haspopup="menu" aria-expanded={open} title={hero ? "Add an image or context" : undefined} onClick={() => setOpen(!open)} disabled={!!s.attaching}>
         {s.attaching ? <Spinner size={hero ? 14 : 10} /> : <Icon name="plus" size={hero ? 20 : 12} stroke={hero ? 1.3 : undefined} />}{hero ? <span class="visually-hidden">Add</span> : "Add"}
       </button>
@@ -570,7 +569,6 @@ export function Composer({ c, s, compact, placeholder, onTasks, hero }: { c: Con
       const done = (keep = "") => {
         // Only the typed text is the draft: a starter chip never touches it.
         if (!fromBox) return;
-        c.saveDraft(convId, keep);
         c.saveDraft(convId, keep);
         if (ta.current && ta.current.value === submitted) { edits.current++; setText(keep); }
       };

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "preact/hooks";
-import { Icon, PageHead, Section, Segmented, Select } from "@mini/kit";
+import { Icon, Section, Segmented, Select } from "@mini/kit";
 import * as api from "../portal";
-import { Async, Note, Page, useResource } from "../kitx";
+import { Async, Note, Page, useResource, PageHead } from "../kitx";
 import { ORG_ROLES, ROLE_BLURB, ROLE_LABEL, can, permissionGroups, type Cell } from "../perms";
 import { useSession } from "../session";
 import { bare } from "../util";

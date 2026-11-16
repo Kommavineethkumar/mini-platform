@@ -13,7 +13,7 @@ import { getPages } from "../state/pages";
 import { agentApp, appById, catalogVersion, launchable, navigate, openView, paletteOpen, paletteSeed, refreshRequests, reviewRequestId, toast, apps } from "../state/store";
 import { isPinned, launcherApps, togglePin } from "../state/launcher";
 import { occlude } from "../state/occlusion";
-import { PALETTE_COMMANDS, runCommand } from "./commands";
+import { paletteCommands, runCommand } from "./commands";
 import { calculate, type CalcResult } from "../state/calc";
 import { matchQuicklinks, parseQuicklinks, QUICKLINKS_KEY, type Quicklink, type QuicklinkMatch } from "../state/quicklinks";
 import { CROSS_MIN_CHARS, botTriggerInput, crossSearch, hitTarget, matches, type CrossHit, type CrossKind } from "../state/crossSearch";
@@ -89,7 +89,7 @@ export function buildItems(actions: ActionInfo[]): PaletteItem[] {
       out.push({ id: `view:${a.id}/${v.id}`, kind: "view", title: `${a.manifest.name} · ${v.title}`, sub: `${a.id}/${v.id}`, data: { appId: a.id, viewId: v.id } });
     }
   }
-  for (const c of PALETTE_COMMANDS) if (c.available()) out.push({ id: `command:${c.name}`, kind: "view", title: c.title, sub: c.sub, keywords: c.keywords, icon: c.icon, data: { command: c.name } });
+  for (const c of paletteCommands()) if (c.available()) out.push({ id: `command:${c.name}`, kind: "view", title: c.title, sub: c.sub, keywords: c.keywords, icon: c.icon, data: { command: c.name } });
   const pages = getPages().filter((p) => p.palette);
   const have = new Set(pages.map((p) => p.id));
   for (const p of pages) {

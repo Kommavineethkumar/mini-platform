@@ -216,3 +216,17 @@ describe("Copy and Copied", () => {
     expect(root.querySelector(".sr")!.textContent).toBe("Could not copy");
   });
 });
+
+describe("in Mini's shell", () => {
+  it("drops the Builder brand the shell already shows and reports the app being built as the title", async () => {
+    const setTitle = vi.fn();
+    await open({ embedded: true, setTitle });
+    expect(root.querySelector(".brand")).toBeNull();
+    expect(root.querySelector(".bd.embedded")).toBeTruthy();
+    expect(setTitle).toHaveBeenLastCalledWith(draftOf("focus").name || expect.any(String), "Builder");
+  });
+  it("keeps the brand in a standalone tab", async () => {
+    await open();
+    expect(root.querySelector(".brand h1")?.textContent).toBe("Builder");
+  });
+});

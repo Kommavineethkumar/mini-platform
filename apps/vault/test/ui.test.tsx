@@ -11,10 +11,12 @@ const mock = vi.hoisted(() => ({
   remove: vi.fn(),
   totp: vi.fn(),
   listStatus: vi.fn(),
+  setTitle: vi.fn(),
 }));
 vi.mock("@mini/sdk", () => ({ mini: {
   ready: () => Promise.resolve(),
   on: () => () => {},
+  ui: { setTitle: (...args: unknown[]) => mock.setTitle(...args) },
   vault: {
     listStatus: (...args: unknown[]) => mock.listStatus(...args),
     create: (...args: unknown[]) => mock.create(...args),
@@ -140,4 +142,26 @@ it("masks the generated secret again after 15 seconds", async () => {
   expect(generated.value).not.toBe("••••••••••••");
   await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
   expect(generated.value).toBe("••••••••••••");
+});
+
+it("drops the Vault brand, hero and footer inside Mini's shell and titles the view by its filter or item", async () => {
+  const parent = vi.spyOn(window, "parent", "get").mockReturnValue({} as Window);
+  try {
+    mock.items = [{ id: "v1", name: "Work", kind: "login", site: "example.com", hasTotp: false }];
+    await act(async () => render(<App />, host)); await flush();
+    expect(host.querySelector(".top")).toBeNull();
+    expect(host.querySelector(".intro")).toBeNull();
+    expect(host.querySelector("footer")).toBeNull();
+    expect(host.querySelector("#library-title")?.textContent).toContain("Items");
+    expect(host.querySelector(".heading-actions .status")).toBeTruthy();
+    expect(mock.setTitle).toHaveBeenLastCalledWith("All", "Vault");
+    await act(async () => host.querySelector<HTMLButtonElement>(".item")!.click());
+    expect(mock.setTitle).toHaveBeenLastCalledWith("Work", "Vault");
+  } finally { parent.mockRestore(); }
+});
+
+it("keeps the standalone brand header outside the shell", async () => {
+  await act(async () => render(<App />, host)); await flush();
+  expect(host.querySelector(".top .brand")?.textContent).toContain("VAULT");
+  expect(host.querySelector(".intro")).toBeTruthy();
 });

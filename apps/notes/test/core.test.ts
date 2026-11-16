@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Note, buildAgentActionPrompt, extractActionItems, clampLimit, newId, previewOf, requireId, searchNotes, snippetFor, sortNotes, titleOf } from "../src/core";
+import { Note, buildAgentActionPrompt, extractActionItems, clampLimit, newId, previewOf, requireId, searchNotes, snippetFor, sortNotes, tagsOf, titleOf } from "../src/core";
 
 const n = (id: string, text: string, over: Partial<Note> = {}): Note => ({ id, text, pinned: false, createdAt: 1, updatedAt: 1, ...over });
 
@@ -14,6 +14,14 @@ describe("titles and previews", () => {
     expect(previewOf("Title\nline one\n\nline two")).toBe("line one line two");
     expect(previewOf("Only a title")).toBe("");
     expect(previewOf("T\n" + "word ".repeat(100), 20).endsWith("…")).toBe(true);
+  });
+});
+
+describe("tags", () => {
+  it("finds distinct inline #tags but not headings or bare numbers", () => {
+    expect(tagsOf("# Heading\nShip it #launch and #Q4 (#launch again) #42 #design-review", 5)).toEqual(["launch", "q4", "design-review"]);
+    expect(tagsOf("a#b ## two #one #two #three #four")).toEqual(["one", "two", "three"]);
+    expect(tagsOf("nothing here")).toEqual([]);
   });
 });
 

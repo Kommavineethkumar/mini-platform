@@ -1,0 +1,3 @@
+/* Builder stage: pure flat neutral ground with zero coloured spotlight tint. */
+body, .bd { background-color: var(--ground); background-image: none; }
+

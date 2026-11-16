@@ -3,6 +3,7 @@ import { Bars, Button, Card, Empty, Icon, Pill, Section, Skeleton, ago } from "@
 import { useEffect } from "preact/hooks";
 import type { RunSummary } from "../core/types";
 import type { Controller, UiState } from "./controller";
+import { inShell } from "./common";
 import { StatusPill, dur, kTokens, openRun, useCtl } from "./parts";
 
 const live = (r: RunSummary) => r.status === "running" || r.status === "waiting";
@@ -79,12 +80,14 @@ export function Tasks({ c, onOpenChat }: { c: Controller; onOpenChat: () => void
   const going = t.runs.filter(live);
   const recent = t.runs.filter((r) => !live(r)).slice(0, 20);
   const { limit, running, queued } = s.slots;
+  // Hosted, the shell's top band already reads "Tasks" (Chat sets the title): the heading stays for screen readers only.
+  const hosted = inShell();
   return (
     <div class="ag-scroll">
       <div class="ag-thread" style={{ maxWidth: 820 }}>
-        <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
-          <Icon name="list" size={18} color="var(--agent)" />
-          <h1 class="t-head" style={{ margin: 0 }}>Tasks</h1>
+        <div class="tasks-head">
+          {!hosted && <Icon name="list" size={18} color="var(--agent)" />}
+          <h1 class={hosted ? "visually-hidden" : "t-head"} style={{ margin: 0 }}>Tasks</h1>
           <span class="muted" style={{ fontSize: 12.5 }}>
             {going.length} running · up to {limit} at once{queued + t.queued.length > 0 ? ` · ${queued + t.queued.length} waiting for a slot` : ""}
           </span>

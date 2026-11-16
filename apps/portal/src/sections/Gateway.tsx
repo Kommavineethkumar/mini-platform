@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "preact/hooks";
-import { Button, Card, IconButton, PageHead, Pill, Section, Select, SettingRow, Table, TextArea, Toggle, Field } from "@mini/kit";
+import { Button, Card, IconButton, Pill, Section, Select, SettingRow, Table, TextArea, Toggle, Field } from "@mini/kit";
 import * as api from "../portal";
-import { Async, EmptyState, Note, Page, run, useBusy, useResource } from "../kitx";
+import { Async, EmptyState, Note, Page, run, useBusy, useResource, PageHead } from "../kitx";
 import { can } from "../perms";
 import { useSession } from "../session";
 import { bare, fmtTime, plural } from "../util";

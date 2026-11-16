@@ -11,26 +11,63 @@ import { LAYOUT_MODES, surfaceAppFor, type LayoutMode } from "../state/layoutMod
 import { questionDecision, requestFromApp, type QuestionAnswerMsg } from "../state/bridgeMsg";
 import { api, explain } from "../api/client";
 import { handleCentrally, post, type FrameCtx } from "./bridge";
+import { focused, isRuntimeWindow, layout, maxPanes, openCore, tearOff } from "../state/store";
+import { attachStage, enterStrip, openOnStage, shellStageMode, toggleSkin } from "../state/stageMode";
+import { ARRANGEMENT_PRESETS, applyArrangement, applySavedLayout, layoutHint, saveCurrentLayout, savedLayouts } from "../state/savedLayouts";
+import { toggleRuntimeSidebar } from "../state/sidebar";
+import { openRuntimeSwitcher } from "./RuntimeSwitcher";
+import { closeThisWindow } from "../state/popWindows";
 
 const modeCommand = (m: LayoutMode) => `layout.${m}`;
+const arrangeCommand = (id: string) => `arrange.${id}`;
+/** A saved layout's command: `savedLayout:<id>` (resolved by `runCommand`, since saved layouts come and go). */
+const SAVED = "savedLayout:";
+
+/** "Save current layout…": the band's picker when it is on screen (name, apps, pin), otherwise saved at once. */
+function saveLayoutCommand() {
+  const btn = document.querySelector<HTMLButtonElement>('.tb-layouts [aria-label="Arrange and saved layouts"]');
+  if (btn && btn.offsetParent !== null) { btn.click(); return; }
+  const s = saveCurrentLayout();
+  toast(`Saved layout “${s.name}”.`, { icon: "check" });
+}
 
 export const COMMANDS: Record<string, () => void> = {
-  toggleSidebar,
+  toggleSidebar: () => { if (isRuntimeWindow) toggleRuntimeSidebar(); else toggleSidebar(); },
   toggleAgent: toggleAgentPanel,
   openPalette: () => { paletteOpen.value = true; },
   /** The "All apps" launcher (⇧⌘A). */
   openLauncher,
   /** Start a voice session (or open Voice; a toast says so when it is not installed). */
   voice: () => startVoice("native"),
+  // Stage modes (state/stageMode.ts), windows and runtimes.
+  stageStrip: enterStrip,
+  stageFull: attachStage,
+  toggleSkin,
+  openWindows: () => openRuntimeSwitcher(),
+  /** Close (the main window: hide) this window (⇧⌘W). */
+  closeWindow: () => closeThisWindow(),
+  detachPane: () => { const f = focused.value; if (f) tearOff([f.id]); },
+  layoutLab: () => openCore("layout-lab"),
   // Single-surface layout modes (X8): `layout.shell`, `layout.browser`, `layout.harness`, `layout.ide`, `layout.terminal`.
   ...Object.fromEntries(LAYOUT_MODES.map((m) => [modeCommand(m.id), () => setLayoutMode(m.id)])),
+  // Split & pane arrangements (state/savedLayouts.ts): `arrange.solo`, `arrange.split-even`, …
+  ...Object.fromEntries(ARRANGEMENT_PRESETS.map((p) => [arrangeCommand(p.id), () => openOnStage(() => { applyArrangement(p.id); })])),
+  saveLayout: saveLayoutCommand,
 };
 
 /** Commands the palette lists (title, keywords), when they can work now. */
-export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywords: string[]; icon: string; available: () => boolean }[] = [
+export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywords: string[]; icon: string; available: () => boolean; /** The key that runs it, as the shortcuts sheet writes them. */ shortcut?: string }[] = [
   // Handled by the palette itself (it switches to the Apps scope and stays open), not a window command.
   { name: "openApps", title: "Open app…", sub: "Every installed app, with search", keywords: ["apps", "app", "launch", "open", "launcher", "all apps", "application", "switch"], icon: "grid", available: () => launcherApps.value.length > 0 },
   { name: "voice", title: "Start voice", sub: "Talk to Mini", keywords: ["voice", "talk", "speak", "dictate", "microphone", "listen"], icon: "mic", available: voiceAvailable },
+  { name: "stageStrip", title: "Sidebar only (Launcher strip)", sub: "Opening an app attaches the workspace", keywords: ["strip", "launcher", "sidebar only", "compact", "stage"], icon: "sidebar", available: () => layoutMode.value === "shell" && shellStageMode.value === "full-shell" },
+  { name: "stageFull", title: "Show full workspace", sub: "Leave the launcher strip", keywords: ["workspace", "attach", "stage", "strip", "expand"], icon: "lay1", available: () => shellStageMode.value === "launcher-strip" },
+  { name: "toggleSkin", title: "Fill window (Full skin)", sub: "The focused view takes the whole window", keywords: ["full", "skin", "fill", "fullscreen", "zoom", "maximize"], icon: "window", available: () => layoutMode.value === "shell" && shellStageMode.value !== "full-skin" && !!focused.value },
+  { name: "toggleSkin", title: "Exit full window", sub: "Bring the sidebar and panes back", keywords: ["exit", "full", "skin", "restore"], icon: "window", available: () => layoutMode.value === "shell" && shellStageMode.value === "full-skin" },
+  { name: "openWindows", title: "Windows & runtimes…", sub: "Switch, merge or detach windows", keywords: ["windows", "runtime", "switcher", "merge", "attach"], icon: "columns", available: () => true, shortcut: "Mod+Shift+M" },
+  { name: "closeWindow", title: "Close window", sub: "Close or hide this window", keywords: ["close", "hide", "main", "runtime", "window"], icon: "x", available: () => true, shortcut: "Mod+Shift+W" },
+  { name: "detachPane", title: "Detach focused pane to new window", sub: "Its own window and runtime", keywords: ["detach", "tear off", "pop out", "new window"], icon: "window", available: () => !!focused.value && !(isRuntimeWindow && layout.value.items.length <= 1) },
+  { name: "layoutLab", title: "Layout & Runtime Lab", sub: "Try magnetic layout and runtimes", keywords: ["layout", "lab", "magnet", "runtime", "tour"], icon: "columns", available: () => true },
   ...LAYOUT_MODES.map((m) => ({
     name: modeCommand(m.id),
     title: m.id === "shell" ? "Show the full workspace" : `Switch to ${m.label} mode`,
@@ -39,10 +76,37 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
     icon: m.icon,
     available: () => layoutMode.value !== m.id && (m.id === "shell" || !!surfaceAppFor(m.id, apps.value)),
   })),
+  ...ARRANGEMENT_PRESETS.map((p) => ({
+    name: arrangeCommand(p.id),
+    title: `Arrange: ${p.label}`,
+    sub: p.dock ? "Columns with a dock under them" : p.mode === 1 ? "One view on the stage" : `${p.mode} columns at ${p.short}`,
+    keywords: ["layout", "arrange", "split", "pane", "columns", p.short.toLowerCase(), ...(p.dock ? ["dock", "bottom"] : []), ...p.label.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)],
+    icon: p.dock ? "dock" : p.mode === 1 ? "lay1" : "columns",
+    available: () => layoutMode.value === "shell" && p.mode <= maxPanes.value,
+  })),
+  { name: "saveLayout", title: "Save current layout…", sub: "Keep this arrangement, with or without its apps", keywords: ["save", "layout", "arrangement", "workspace", "scene", "pin", "preset"], icon: "plus", available: () => layoutMode.value === "shell" },
 ];
+
+/** Everything the palette lists: the fixed commands, then the person's saved layouts. */
+export function paletteCommands(): typeof PALETTE_COMMANDS {
+  return [
+    ...PALETTE_COMMANDS,
+    ...savedLayouts.value.map((s) => ({
+      name: `${SAVED}${s.id}`, title: `Apply layout: ${s.name}`, sub: layoutHint(s), icon: s.kind === "bundle" ? "layers" : "columns",
+      keywords: ["layout", "saved", "apply", "arrangement", ...(s.pinned ? ["pinned"] : []), ...s.name.toLowerCase().split(/\s+/)],
+      available: () => layoutMode.value === "shell",
+    })),
+  ];
+}
 
 /** Run a command by name. Returns false for a name that is not one. */
 export function runCommand(name: string): boolean {
+  if (name.startsWith(SAVED)) {
+    const id = name.slice(SAVED.length);
+    if (!savedLayouts.value.some((s) => s.id === id)) return false;
+    openOnStage(() => { applySavedLayout(id); });
+    return true;
+  }
   const run = Object.prototype.hasOwnProperty.call(COMMANDS, name) ? COMMANDS[name] : undefined;
   if (run) run();
   return Boolean(run);

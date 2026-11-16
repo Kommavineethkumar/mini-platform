@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { mini } from "@mini/sdk";
-import { Badge, Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, IconSwapButton, RewindScrubber, Segmented, Skeleton, Spinner, Kbd, ago } from "@mini/kit";
+import { mini, type MiniCollab } from "@mini/sdk";
+import type { CollabScope } from "@mini/types";
+import { Badge, CollabStatusPill, PeerSelection, PresenceStack, Segmented, useCollabRoom, Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, IconSwapButton, RewindScrubber, Skeleton, Spinner, Kbd, ago, inShell } from "@mini/kit";
 import { api, explain } from "./api";
-import { CURRENT_REVISION, NoteView, RevisionView, SearchHit, backlinksFor, buildAgentActionPrompt, extractActionItems, findNoteByTitle, hasTag, previewOf, revisionTimeline, sortNotes, tagCounts, titleOf, toggleTaskLine, words } from "./core";
+import { COPY_ROOM, NOTES_ROOM, NOTE_ENTRY_BYTES, arrangeNotes, askWhom, deniedSentence, modeSentence, roomStore, scopeName, validNote, type NotesArrangement, type NotesRoom, type NotesStore } from "./collab";
+import { CURRENT_REVISION, Note, NoteView, RevisionView, SearchHit, backlinksFor, buildAgentActionPrompt, extractActionItems, findNoteByTitle, hasTag, previewOf, revisionTimeline, sortNotes, tagCounts, titleOf, toggleTaskLine, words } from "./core";
 import { Markdown } from "./markdown";
 
 /** `trash` is a note in Trash, shown read-only until it is restored. */
@@ -14,7 +16,23 @@ const WS_CHANGED = "Workspace changed; return to the original workspace to save.
 type SaveState = "idle" | "saving" | "saved" | "error";
 
 const sortSetting = (): "recent" | "title" => (mini.settings.sort === "title" ? "title" : "recent");
+/** `mini.collab`, when this Mini has it (an older shell, a headless test and a mock may not). */
+const collabApi = (): MiniCollab | undefined => (mini as { collab?: MiniCollab }).collab;
+const ROOM_OPTS = { validate: validNote, maxEntryBytes: NOTE_ENTRY_BYTES };
 const wordCount = (t: string) => (t.trim() ? t.trim().split(/\s+/).length : 0);
+export const APP_NAME = "Notes";
+/** Starters offered by the empty editor: each opens a new note already holding the template (saved like any typing). */
+const STARTERS = [
+  { label: "Meeting notes", icon: "users", text: "# Meeting notes\n\nAttendees: \n\n## Agenda\n- \n\n## Action items\n- [ ] " },
+  { label: "To-do list", icon: "check", text: "# To-do\n\n- [ ] \n- [ ] \n- [ ] " },
+  { label: "Daily journal", icon: "edit", text: `# Journal · ${new Date().toLocaleDateString(undefined, { month: "short", day: "numeric" })}\n\n` },
+] as const;
+
+/** The shell title band: the open note (the app name as its subtitle), or the app and its note count when nothing is open. */
+export function notesTitle(sel: Sel["kind"], draft: string, count: number | undefined): [title: string, subtitle: string | undefined] {
+  if (sel === "none") return [APP_NAME, count === undefined ? undefined : `${count} ${count === 1 ? "note" : "notes"}`];
+  return [sel === "new" && !draft.trim() ? "New note" : titleOf(draft), APP_NAME];
+}
 
 function copyText(text: string, ta: HTMLTextAreaElement | null): Promise<void> {
   if (navigator.clipboard?.writeText) return navigator.clipboard.writeText(text).catch(() => legacyCopy(ta));
@@ -52,7 +70,7 @@ export function App() {
   const [restoring, setRestoring] = useState(false);
   const [mode, setMode] = useState<Mode>("write");
   const [tag, setTag] = useState<string | null>(null);
-  const [scope, setScope] = useState<"notes" | "trash">("notes");
+  const [viewScope, setViewScope] = useState<"notes" | "trash">("notes");
   const [trash, setTrash] = useState<NoteView[] | null>(null);
   const [confirmPurge, setConfirmPurge] = useState<{ id: string; title: string } | "all" | null>(null);
   const [purging, setPurging] = useState(false);
@@ -76,29 +94,100 @@ export function App() {
   /** The note the "Undo" in the last delete toast brings back. */
   const lastTrashed = useRef<{ id: string; ws: string | undefined } | null>(null);
 
-  const upsert = useCallback((n: NoteView) => { listVersion.current++; setNotes((cur) => sortNotes([...(cur ?? []).filter((x) => x.id !== n.id), n], sortSetting())); }, []);
+  // ---- collaboration: in a team workspace or project the notes live in the room "notes"; a personal workspace keeps the worker actions
+  const [scope, setScope] = useState<CollabScope | null>(null);
+  const [room, setRoom] = useState<NotesRoom | null>(null);
+  const [personalCopy, setPersonalCopy] = useState(false);
+  const [noteHidden, setNoteHidden] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const [pillOpen, setPillOpen] = useState(false);
+  const [switching, setSwitching] = useState(false);
+  const [said, setSaid] = useState({ polite: "", assertive: "" });
+  const store = useRef<NotesStore>(api);
+  const roomRef = useRef<NotesRoom | null>(null);
+  const teamRoom = useRef<NotesRoom | null>(null);
+  const scopeRef = useRef<CollabScope | null>(null);
+  const copyRef = useRef(false);
+  const connecting = useRef(false);
+  const connectGen = useRef(0);
+  const deniedAt = useRef(0);
+  const rs = useCollabRoom<Note, NotesArrangement, NotesRoom>(room);
+  const team = !!scope && scope.kind !== "personal";
+  const readOnly = team && !personalCopy && (room ? rs.readOnly : !scope!.capabilities.canWrite);
+  const readOnlyRef = useRef(readOnly); readOnlyRef.current = readOnly;
+
+  const announce = useCallback((text: string, assertive = false) => setSaid((c) => (assertive ? { ...c, assertive: text } : { ...c, polite: text })), []);
+  /** A blocked write says why once, and nothing else; the same sentence is not repeated for 10 s (design § 7.2). */
+  const denied = () => {
+    const s = scopeRef.current;
+    if (!s || Date.now() - deniedAt.current < 10_000) return;
+    deniedAt.current = Date.now();
+    announce(deniedSentence(s));
+  };
+  const sortBy = (): "recent" | "title" => { const s = roomRef.current?.view().arrangement.sort; return s === "title" || s === "recent" ? s : sortSetting(); };
+  const order = <T extends Note>(list: T[]): T[] => arrangeNotes(list, roomRef.current?.view().arrangement.pinned, sortBy());
+  const use = (r: NotesRoom | null) => { roomRef.current = r; store.current = r ? roomStore(r) : api; setRoom(r); };
+  const resetView = () => {
+    navigation.current++; listVersion.current++;
+    window.clearTimeout(timer.current); pending.current = null;
+    setNotes(null); setError(null); setSave("idle"); setSaveErr(null);
+    setTrash(null); setViewScope("notes"); setTag(null); setConfirmPurge(null); setCreateLink(null); lastTrashed.current = null;
+    selRef.current = { kind: "none" }; setSel({ kind: "none" }); setDraft(""); setQuery(""); setHits(null); setConfirmDelete(false);
+  };
+
+  const upsert = useCallback((n: NoteView) => { listVersion.current++; setNotes((cur) => order([...(cur ?? []).filter((x) => x.id !== n.id), n])); }, []);
 
   const load = useCallback(async function reload() {
+    // A room that is still opening, or one that closed because the scope changed, has nothing to show yet.
+    if (connecting.current || roomRef.current?.status === "closed") return;
     const ws = mini.context?.workspace;
     const request = ++listRequest.current, version = listVersion.current;
     try {
-      const result = await api.list();
+      const result = await store.current.list();
       if (request !== listRequest.current || ws !== mini.context?.workspace || ws !== workspace.current) return;
       if (version !== listVersion.current) { void reload(); return; }
-      listVersion.current++; setNotes(sortNotes(result, sortSetting())); setError(null);
+      listVersion.current++; setNotes(order(result)); setError(null);
     } catch (e) { if (request === listRequest.current && ws === mini.context?.workspace && ws === workspace.current) { setError(explain(e)); setNotes((c) => c ?? []); } }
   }, []);
 
   /** What is in Trash. Quiet in the background (the count is a nicety); `loud` when the person opened Trash and is waiting. */
   const loadTrash = useCallback(async (loud = false) => {
+    if (roomRef.current || connecting.current || typeof api.trash !== "function") return;
     const ws = workspace.current;
     try {
       const list = await api.trash();
-      if (ws !== workspace.current || ws !== mini.context?.workspace) return;
+      if (ws !== workspace.current || ws !== mini.context?.workspace || roomRef.current) return;
       if (!Array.isArray(list)) throw new Error("Trash could not be read.");
       setTrash(list);
     } catch (e) { if (ws === workspace.current && ws === mini.context?.workspace) { if (loud) setError(explain(e)); setTrash((c) => c ?? (loud ? [] : c)); } }
   }, []);
+
+  /** Open the room for the current scope (or go back to the worker actions), then list. */
+  const connect = useCallback(async () => {
+    const c = collabApi();
+    if (!c) return load();
+    const gen = ++connectGen.current;
+    teamRoom.current?.close(); teamRoom.current = null;
+    if (copyRef.current) { roomRef.current?.close(); copyRef.current = false; setPersonalCopy(false); }
+    use(null);
+    let s: CollabScope;
+    try { s = c.scope(); } catch { connecting.current = false; return load(); }
+    scopeRef.current = s; setScope(s);
+    if (s.kind === "personal") { connecting.current = false; void loadTrash(); return load(); }
+    connecting.current = true;
+    try {
+      const r = await c.room<Note, NotesArrangement>(NOTES_ROOM, ROOM_OPTS);
+      if (gen !== connectGen.current) { r.close(); return; }
+      scopeRef.current = r.scope; setScope(r.scope);
+      if (r.scope.kind === "personal") { r.close(); void loadTrash(); }
+      else { teamRoom.current = r; use(r); }
+    } catch (e) {
+      if (gen !== connectGen.current) return;
+      setError(explain(e));
+    }
+    connecting.current = false;
+    await load();
+  }, [load, loadTrash]);
 
   // ---- saving: one serialized queue; the first keystroke of a new note creates it
   const runSave = useCallback(() => {
@@ -111,10 +200,10 @@ export function App() {
       setSave("saving");
       try {
         const s = selRef.current;
-        if (s.kind === "note") upsert(await api.update(s.id, { text }, workspace.current));
+        if (s.kind === "note") upsert(await store.current.update(s.id, { text }, workspace.current));
         else if (s.kind === "new") {
           if (!text.trim()) { setSave("idle"); return true; }
-          const r = await api.create(text, false, workspace.current);
+          const r = await store.current.create(text, false, workspace.current);
           upsert(r.note);
           const next: Sel = { kind: "note", id: r.id };
           selRef.current = next; setSel(next);
@@ -141,8 +230,12 @@ export function App() {
 
   // ---- boot + external changes
   useEffect(() => {
-    void load(); void loadTrash();
-    applyParams(mini.view.params);
+    if (collabApi()) {
+      void connect().then(() => { void loadTrash(); applyParams(mini.view.params); });
+    } else {
+      void load(); void loadTrash();
+      applyParams(mini.view.params);
+    }
     const offCtx = mini.on("context", (context) => {
       setCtx(context);
       if (workspace.current === mini.context?.workspace) return;
@@ -150,14 +243,14 @@ export function App() {
       window.clearTimeout(timer.current);
       if (pending.current !== null || saving.current) { setSave("error"); setSaveErr(WS_CHANGED); return; }
       workspace.current = mini.context?.workspace;
-      setNotes(null); setError(null); setTrash(null); setScope("notes"); setTag(null); setConfirmPurge(null); setCreateLink(null); lastTrashed.current = null;
+      setNotes(null); setError(null); setTrash(null); setViewScope("notes"); setTag(null); setConfirmPurge(null); setCreateLink(null); lastTrashed.current = null;
       selRef.current = { kind: "none" }; setSel({ kind: "none" }); setDraft(""); setQuery(""); setHits(null); setConfirmDelete(false); void load(); void loadTrash();
     });
     const offVis = mini.on("visibility", (v) => { if (v) { void load(); void loadTrash(); } else void flush(); });
     const onFocus = () => { void load(); void loadTrash(); };
     const onHide = () => { void flush(); };
     window.addEventListener("focus", onFocus); window.addEventListener("pagehide", onHide);
-    const offSet = mini.on("settings", () => setNotes((c) => (c ? sortNotes(c, sortSetting()) : c)));
+    const offSet = mini.on("settings", () => setNotes((c) => (c ? order(c) : c)));
     // A later hand-off (a Dashboard widget, the sidebar) to the open view: `command view.params {noteId}`.
     // The "Undo" on the toast shown after a delete comes back the same way, as `command toast.action`.
     const offParams = mini.on("command", ({ name, args }) => {
@@ -168,7 +261,8 @@ export function App() {
     const offSbOpen = mini.sidebar?.on("activate", async ({ id }) => ({ opened: await openNote(id) })) ?? (() => {});
     const offSbAct = mini.sidebar?.on("action", async ({ id, action }) => {
       if (action !== "unpin") return { done: false };
-      try { upsert(await api.update(id, { pinned: false }, mini.context?.workspace)); } catch (e) { setError(explain(e)); return { done: false }; }
+      if (readOnlyRef.current) { denied(); return { done: false }; }
+      try { upsert(await store.current.update(id, { pinned: false }, mini.context?.workspace)); } catch (e) { setError(explain(e)); return { done: false }; }
       return { done: true };
     }) ?? (() => {});
     const ro = new ResizeObserver(([e]) => setWidth(e!.contentRect.width));
@@ -181,13 +275,15 @@ export function App() {
     if (!p || typeof p !== "object") return;
     const a = p as { noteId?: unknown; tag?: unknown; query?: unknown; trash?: unknown; mode?: unknown };
     if (a.mode === "write" || a.mode === "split" || a.mode === "preview") setMode(a.mode);
-    if (typeof a.tag === "string") { setScope("notes"); setTag(a.tag.replace(/^#/, "").trim().toLowerCase().slice(0, 80) || null); }
-    if (typeof a.query === "string") { setScope("notes"); setQuery(a.query.slice(0, 200)); }
+    if (typeof a.tag === "string") { setViewScope("notes"); setTag(a.tag.replace(/^#/, "").trim().toLowerCase().slice(0, 80) || null); }
+    if (typeof a.query === "string") { setViewScope("notes"); setQuery(a.query.slice(0, 200)); }
     if (a.trash === true) void acts.current.openTrash();
     if (typeof a.noteId === "string") void openNote(a.noteId);
   }
 
-  useEffect(() => { mini.ui.setTitle("Notes", notes ? `${notes.length} ${notes.length === 1 ? "note" : "notes"}` : undefined); }, [notes?.length]);
+  const trashedForTitle = sel.kind === "trash" ? trash?.find((n) => n.id === sel.id) : undefined;
+  const [docTitle, docSubtitle] = notesTitle(sel.kind, sel.kind === "trash" ? (trashedForTitle?.text ?? "Deleted note") : draft, notes?.length);
+  useEffect(() => { try { mini.ui?.setTitle?.(docTitle, docSubtitle); } catch { /* not hosted */ } }, [docTitle, docSubtitle]);
 
   // ---- search (through notes.search.v1)
   useEffect(() => {
@@ -195,7 +291,7 @@ export function App() {
     setHits(null);
     let live = true;
     setHits(null);
-    const t = setTimeout(() => { api.search(query).then((h) => live && setHits(h)).catch((e) => { if (live) { setHits([]); setError(explain(e)); } }); }, 160);
+    const t = setTimeout(() => { store.current.search(query).then((h) => live && setHits(h)).catch((e) => { if (live) { setHits([]); setError(explain(e)); } }); }, 160);
     return () => { live = false; clearTimeout(t); };
   }, [query, notes]);
 
@@ -210,7 +306,7 @@ export function App() {
     let version: number;
     do {
       version = listVersion.current;
-      try { n = (await api.list()).find((x) => x.id === id); }
+      try { n = (await store.current.list()).find((x) => x.id === id); }
       catch (e) {
         if (nav === navigation.current && ws === workspace.current && ws === mini.context?.workspace) setError(explain(e));
         return false;
@@ -220,6 +316,7 @@ export function App() {
     if (!n) { setError("That note no longer exists."); return false; }
     upsert(n);
     pending.current = null; setSave("idle"); setSaveErr(null);
+    setViewScope("notes");
     setDraft(n.text); const s: Sel = { kind: "note", id }; selRef.current = s; setSel(s); return true;
   }, [flush, upsert]);
 
@@ -231,26 +328,33 @@ export function App() {
     await openNote(n.id);
   };
   const startNew = async () => {
+    if (readOnlyRef.current) { denied(); return false; }
     const ws = workspace.current;
     const nav = ++navigation.current;
     if (!await flush()) return false;
     if (nav !== navigation.current || ws !== workspace.current || ws !== mini.context?.workspace) return false;
     pending.current = null; setSave("idle"); setSaveErr(null); setQuery(""); setHits(null);
     setDraft(""); const s: Sel = { kind: "new" }; selRef.current = s; setSel(s);
-    setScope("notes"); setMode((m) => (m === "preview" ? "write" : m));
+    setViewScope("notes"); setMode((m) => (m === "preview" ? "write" : m));
     setTimeout(() => taRef.current?.focus(), 0);
     return true;
   };
+  const startFrom = async (text: string) => {
+    if (!await startNew()) return;
+    onInput(text);
+    setTimeout(() => { const ta = taRef.current; if (ta) { ta.focus(); ta.setSelectionRange(text.length, text.length); } }, 0);
+  };
+  const focusSearch = () => { const f = rootRef.current?.querySelector<HTMLInputElement>(".list-head input"); f?.focus(); f?.select(); };
   const back = async () => { const ws = workspace.current; const nav = ++navigation.current; if (!await flush() || nav !== navigation.current || ws !== workspace.current || ws !== mini.context?.workspace) return false; setSel({ kind: "none" }); selRef.current = { kind: "none" }; return true; };
 
   // Top-bar actions (AK17): "New note" and "Search" in the strip run these through the UI-handled actions below.
-  const acts = useRef({ startNew, back, openTrash: async () => {}, undoDelete: async () => {} });
+  const acts = useRef({ startNew, back, focusSearch, openTrash: async () => {}, undoDelete: async () => {} });
   useEffect(() => {
     const offNew = mini.handle("notes.new.v1", async () => ({ started: await acts.current.startNew() }));
     const offFind = mini.handle("notes.search.open.v1", async () => {
       if (selRef.current.kind !== "none" && !await acts.current.back()) return { focused: false };
-      setScope("notes");
-      setTimeout(() => { const f = rootRef.current?.querySelector<HTMLInputElement>(".list-head input"); f?.focus(); f?.select(); }, 0);
+      setViewScope("notes");
+      setTimeout(() => acts.current.focusSearch(), 0);
       return { focused: true };
     });
     return () => { offNew(); offFind(); };
@@ -260,43 +364,47 @@ export function App() {
   const current = sel.kind === "note" ? notes?.find((n) => n.id === sel.id) : undefined;
   const togglePin = async () => {
     if (!current) return;
+    if (readOnlyRef.current) { denied(); return; }
     const ws = workspace.current;
     if (!await flush()) return;
     if (ws !== workspace.current || ws !== mini.context?.workspace) return;
-    try { const note = await api.update(current.id, { pinned: !current.pinned }, ws); if (ws === workspace.current && ws === mini.context?.workspace) upsert(note); } catch (e) { setError(explain(e)); }
+    try { const note = await store.current.update(current.id, { pinned: !current.pinned }, ws); if (ws === workspace.current && ws === mini.context?.workspace) upsert(note); } catch (e) { setError(explain(e)); }
   };
   const remove = async () => {
     if (sel.kind !== "note" || deletingRef.current) return;
+    if (readOnlyRef.current) { setConfirmDelete(false); denied(); return; }
     if (workspace.current !== mini.context?.workspace) { setSave("error"); setSaveErr(WS_CHANGED); return; }
     const ws = workspace.current;
     const id = sel.id;
+    const inRoom = !!roomRef.current;
     deletingRef.current = { id, ws }; setDeleting(id);
     navigation.current++;
     setConfirmDelete(false);
-    if (!await flush()) return;
     try {
       if (!await flush()) return;
-      const gone = notesRef.current?.find((n) => n.id === id);
-      await api.remove(id, ws);
+      const gone = !inRoom ? notesRef.current?.find((n) => n.id === id) : undefined;
+      await store.current.remove(id, ws);
       if (ws !== workspace.current || ws !== mini.context?.workspace) return;
       listVersion.current++;
       setNotes((c) => (c ?? []).filter((n) => n.id !== id));
-      // It is in Trash now, not gone: show it there and let the toast take the delete back.
-      if (gone) setTrash((c) => [{ ...gone, trashedAt: Date.now() }, ...(c ?? []).filter((n) => n.id !== id)]);
-      lastTrashed.current = { id, ws };
+      if (!inRoom) {
+        // It is in Trash now, not gone: show it there and let the toast take the delete back.
+        if (gone) setTrash((c) => [{ ...gone, trashedAt: Date.now() }, ...(c ?? []).filter((n) => n.id !== id)]);
+        lastTrashed.current = { id, ws };
+      }
       if (selRef.current.kind === "note" && selRef.current.id === id) {
         pending.current = null;
         setSel({ kind: "none" }); selRef.current = { kind: "none" }; setDraft("");
       }
-      mini.ui.toast("Note moved to Trash", UNDO);
+      mini.ui.toast(inRoom ? "Note deleted" : "Note moved to Trash", inRoom ? undefined : UNDO);
     } catch (e) { setError(explain(e)); if (selRef.current.kind === "note" && selRef.current.id === id && pending.current !== null) { setSave("error"); setSaveErr(explain(e)); } }
     finally { deletingRef.current = null; setDeleting(null); }
   };
 
   // ---- trash: deleted notes wait here until they are restored or deleted for good
-  const openTrash = useCallback(async () => { setScope("trash"); setTag(null); await loadTrash(true); }, [loadTrash]);
+  const openTrash = useCallback(async () => { if (roomRef.current) return; setViewScope("trash"); setTag(null); await loadTrash(true); }, [loadTrash]);
   const closeTrash = () => {
-    setScope("notes");
+    setViewScope("notes");
     if (selRef.current.kind === "trash") { selRef.current = { kind: "none" }; setSel({ kind: "none" }); setDraft(""); }
   };
   const openTrashed = async (n: NoteView) => {
@@ -320,7 +428,7 @@ export function App() {
       if (s.kind === "none" || (s.kind === "trash" && s.id === id)) {
         navigation.current++;
         pending.current = null; setSave("idle"); setSaveErr(null); setDraft(note.text);
-        const next: Sel = { kind: "note", id }; selRef.current = next; setSel(next); setScope("notes");
+        const next: Sel = { kind: "note", id }; selRef.current = next; setSel(next); setViewScope("notes");
       }
       mini.ui.toast("Note restored");
     } catch (e) { setError(explain(e)); }
@@ -353,10 +461,11 @@ export function App() {
       }
     }
   };
-  acts.current = { startNew, back, openTrash, undoDelete };
+  acts.current = { startNew, back, focusSearch, openTrash, undoDelete };
 
   // ---- preview: ticking a box rewrites exactly that line and saves; [[links]] open (or offer to create) a note
   const toggleTask = (line: number, checked: boolean) => {
+    if (readOnlyRef.current) { denied(); return; }
     const next = toggleTaskLine(draftRef.current, line, checked);
     if (next === draftRef.current) return;
     draftRef.current = next;
@@ -366,17 +475,18 @@ export function App() {
   const hasNote = useCallback((title: string) => !!findNoteByTitle(notesRef.current ?? [], title), []);
   const followLink = (title: string) => {
     const target = findNoteByTitle(notesRef.current ?? [], title);
-    if (target) void openNote(target.id); else setCreateLink(title);
+    if (target) void openNote(target.id); else if (!readOnlyRef.current) setCreateLink(title); else denied();
   };
   const createLinked = async () => {
     const title = createLink;
     setCreateLink(null);
     if (!title) return;
+    if (readOnlyRef.current) { denied(); return; }
     const ws = workspace.current;
     const nav = ++navigation.current;
     if (!await flush() || nav !== navigation.current || ws !== workspace.current || ws !== mini.context?.workspace) return;
     try {
-      const r = await api.create(`${title}\n\n`, false, ws);
+      const r = await store.current.create(`${title}\n\n`, false, ws);
       if (ws !== workspace.current || ws !== mini.context?.workspace) return;
       upsert(r.note);
       if (nav !== navigation.current) return;
@@ -386,7 +496,7 @@ export function App() {
       setTimeout(() => { const ta = taRef.current; if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); } }, 0);
     } catch (e) { setError(explain(e)); }
   };
-  const pickTag = (t: string) => { setScope("notes"); setTag((cur) => (cur === t ? null : t)); if (compact && selRef.current.kind !== "none") void back(); };
+  const pickTag = (t: string) => { setViewScope("notes"); setTag((cur) => (cur === t ? null : t)); if (compact && selRef.current.kind !== "none") void back(); };
 
   const copy = async () => {
     try { await copyText(draft, taRef.current); return true; } catch { mini.ui.toast("Could not copy"); return false; }
@@ -394,6 +504,129 @@ export function App() {
 
   // ---- history: earlier versions of the open note (kept by the worker on save), stepped through with the RewindScrubber
   const selId = sel.kind === "note" ? sel.id : null;
+
+  // ---- collaboration: follow the scope, the room and the people in it
+  useEffect(() => {
+    const c = collabApi();
+    if (!c) return;
+    return c.onScope((s) => {
+      const cur = scopeRef.current;
+      // My personal copy stays open while the shell shows this workspace as personal; only the team's access may change under it.
+      if (copyRef.current && cur && s.workspaceId === cur.workspaceId && (s.kind === "personal" || s.key === cur.key)) {
+        if (s.kind !== "personal") { scopeRef.current = s; setScope(s); }
+        return;
+      }
+      // Same scope: only the access changed, and the room says so itself.
+      if (cur && s.key === cur.key) {
+        scopeRef.current = s; setScope(s);
+        // Back in the scope whose room closed while typing was held: open it again so the held text can be saved.
+        if (s.kind !== "personal" && (!teamRoom.current || teamRoom.current.status === "closed")) void connect();
+        return;
+      }
+      // Unsaved typing is being held for the workspace it belongs to (see the context listener).
+      if (workspace.current !== mini.context?.workspace && (pending.current !== null || saving.current)) return;
+      const go = () => {
+        // The scope and the context change together; whichever arrives first, the list follows the new workspace.
+        workspace.current = mini.context?.workspace;
+        resetView();
+        void connect().then(() => { if (scopeRef.current) announce(modeSentence(scopeRef.current)); });
+      };
+      // Another workspace with nothing unsaved: there is nothing to flush (a save there would be refused anyway).
+      if (workspace.current !== mini.context?.workspace) go();
+      else void flush().then((ok) => { if (ok) go(); });
+    });
+  }, [connect]);
+
+  useEffect(() => {
+    if (!room) return;
+    let wasOffline = room.status === "offline";
+    const offs = [
+      room.subscribe("change", (e) => {
+        if (e.origin === "local") return;
+        void load();
+        const s = selRef.current;
+        const open = s.kind === "note" ? s.id : null;
+        if (open && e.removed.includes(open)) {
+          pending.current = null; window.clearTimeout(timer.current);
+          selRef.current = { kind: "none" }; setSel({ kind: "none" }); setDraft(""); setSave("idle"); setSaveErr(null);
+          announce(e.by ? `${e.by.name} deleted the note you had open.` : "The note you had open was deleted.");
+          return;
+        }
+        const mine = open ? e.entries.find((x) => x.id === open) : undefined;
+        // What a teammate typed replaces the text only while nothing of mine is waiting to be saved.
+        if (mine) { if (pending.current === null && !saving.current) setDraft(mine.value.text); return; }
+        const n = e.entries.length + e.removed.length;
+        if (e.by && n) announce(`${e.by.name} changed ${n} ${n === 1 ? "note" : "notes"}.`);
+      }),
+      room.subscribe("arrange", () => { listVersion.current++; setNotes((c) => (c ? order(c) : c)); }),
+      room.subscribe("access", (e) => {
+        if (copyRef.current) return;
+        scopeRef.current = room.scope; setScope(room.scope);
+        if (e.readOnly) setNoteHidden(false);
+        // Assertive only when edit access is lost while the editor has focus (design § 6.3).
+        announce(e.readOnly ? "Your access changed to view only." : `Your access changed. You can edit as ${e.role}.`, e.readOnly && !!taRef.current && document.activeElement === taRef.current);
+      }),
+      room.subscribe("status", (e) => {
+        if (e.status === "offline") { wasOffline = true; announce("Offline. Changes will sync when you reconnect."); }
+        else if (e.status === "live" && wasOffline) { wasOffline = false; announce("Back online."); }
+      }),
+    ];
+    return () => { for (const off of offs) off(); };
+  }, [room, load]);
+
+  // Which note I have open, and whether I am typing in it, for teammates to see.
+  useEffect(() => {
+    if (!room || room.status === "closed") return;
+    room.setPresence({ selection: selId ? [selId] : [], editing: focused && selId && !readOnly ? selId : null });
+  }, [room, selId, focused, readOnly]);
+
+  useEffect(() => () => { connectGen.current++; teamRoom.current?.close(); if (roomRef.current !== teamRoom.current) roomRef.current?.close(); }, []);
+
+  /** Work in my personal copy of the team's notes: the one kept from last time, or (`fresh`) a new copy of what the team has now. */
+  const openCopy = async (fresh: boolean) => {
+    const c = collabApi(), from = teamRoom.current, s = scopeRef.current;
+    if (!c || !from || !s || switching) return;
+    setSwitching(true);
+    try {
+      if (!await flush()) return;
+      let copy: NotesRoom | null = null;
+      if (!fresh) {
+        const kept = await c.room<Note, NotesArrangement>(COPY_ROOM, { ...ROOM_OPTS, scope: "personal" });
+        if (kept.origin?.scopeKey === s.key && kept.origin.room === NOTES_ROOM) copy = kept; else kept.close();
+      }
+      copy ??= await from.fork(COPY_ROOM);
+      copyRef.current = true; setPersonalCopy(true);
+      resetView(); use(copy);
+      try { c.setMode("personal"); } catch { /* an older shell: the copy still works */ }
+      await load();
+      announce(modeSentence(s, true));
+    } catch (e) { setError(explain(e)); }
+    finally { setSwitching(false); }
+  };
+  const backToTeam = async () => {
+    const c = collabApi();
+    if (!c || !copyRef.current || switching) return;
+    setSwitching(true);
+    try {
+      if (!await flush()) return;
+      roomRef.current?.close();
+      copyRef.current = false; setPersonalCopy(false);
+      resetView();
+      try { c.setMode("team"); } catch { /* an older shell */ }
+      const t = teamRoom.current;
+      if (t && t.status !== "closed") { use(t); await load(); } else await connect();
+      if (scopeRef.current) announce(modeSentence(scopeRef.current));
+    } finally { setSwitching(false); }
+  };
+  /** My own sort of the list: kept in `room.personal`, so it works for every role and is never shared. */
+  const toggleSort = async () => {
+    const r = roomRef.current;
+    if (!r) return;
+    const next = sortBy() === "title" ? "recent" : "title";
+    try { await r.personal.arrange({ sort: next }); announce(next === "title" ? "Sorted by title, for you only." : "Sorted by most recent, for you only."); } catch (e) { setError(explain(e)); }
+  };
+  const peerOn = (id: string) => (team && !personalCopy ? rs.peers.find((p) => p.editing === id) ?? rs.peers.find((p) => p.selection?.includes(id)) : undefined);
+  const peerEditing = selId && team && !personalCopy ? rs.peers.find((p) => p.editing === selId) : undefined;
   const loadRevisions = useCallback(async (id: string) => {
     const ws = workspace.current;
     try {
@@ -447,7 +680,7 @@ export function App() {
     return () => window.removeEventListener("keydown", h);
   });
 
-  const inTrash = scope === "trash";
+  const inTrash = !room && viewScope === "trash";
   const tags = useMemo(() => {
     const all = tagCounts(notes ?? []);
     return tag && !all.some((t) => t.tag === tag) ? [{ tag, count: 0 }, ...all] : all;
@@ -476,6 +709,8 @@ export function App() {
   };
 
   const editing = sel.kind !== "none";
+  // Hosted, the shell's title band already names the open note, so the editor bar keeps only its actions.
+  const shell = inShell();
   const showList = !compact || !editing;
   const showEditor = !compact || editing;
   const writable = sel.kind === "note" || sel.kind === "new";
@@ -484,7 +719,28 @@ export function App() {
   const trashCount = trash?.length ?? 0;
 
   return (
-    <div ref={rootRef} class={`notes mini-root${compact ? " compact" : ""}`}>
+    <div ref={rootRef} class={`notes mini-root${compact ? " compact" : ""}${shell ? " in-shell" : ""}`} data-collab-readonly={readOnly ? "" : undefined}>
+      {scope && (
+        <header class="notes-head">
+          <CollabStatusPill scope={scope} peers={rs.peers} status={room ? rs.status : undefined} compact={width < 360} personalCopy={personalCopy}
+            onPersonalCopy={team && (personalCopy || teamRoom.current) ? (on) => void (on ? openCopy(false) : backToTeam()) : undefined}
+            onFork={team && !personalCopy && teamRoom.current ? () => void openCopy(true) : undefined}
+            askWhom={readOnly ? askWhom(scope) : undefined}
+            editingLabel={(id) => notes?.find((n) => n.id === id)?.title}
+            open={pillOpen} onOpenChange={setPillOpen} />
+          {team && !personalCopy && rs.peers.length > 0 && <PresenceStack peers={rs.peers} onOverflow={() => setPillOpen(true)} />}
+          <div class="sr-only" role="status" aria-live="polite">{said.polite}</div>
+          <div class="sr-only" role="alert" aria-live="assertive">{said.assertive}</div>
+        </header>
+      )}
+      {readOnly && !noteHidden && (
+        <div class="view-only" role="note">
+          <Icon name="lock" size={12} />
+          <span class="grow">View only. You can still arrange your own view.</span>
+          <button type="button" class="btn sm ghost" aria-label="Dismiss the view-only note" onClick={() => setNoteHidden(true)}>Dismiss</button>
+        </div>
+      )}
+      <div class="notes-main">
       {showList && (
         <section class="list" aria-label="Notes list">
           {inTrash ? (
@@ -498,7 +754,8 @@ export function App() {
               <div class="grow">
                 <Field value={query} onInput={setQuery} placeholder="Search notes" icon="search" />
               </div>
-              <IconButton icon="plus" label="New note" onClick={startNew} />
+              {room && <IconButton icon="filter" label={sortBy() === "title" ? "Sort my view by most recent" : "Sort my view by title"} onClick={() => void toggleSort()} />}
+              <IconButton icon={readOnly ? "lock" : "plus"} label="New note" title={readOnly ? "View only: you can't add notes here" : undefined} onClick={startNew} disabled={readOnly} />
             </div>
           )}
           {!inTrash && tags.length > 0 && (
@@ -518,7 +775,7 @@ export function App() {
             ) : inTrash && shown.length === 0 ? (
               <Empty icon="trash" title="Trash is empty" sub="Deleted notes wait here until you restore them or delete them for good." />
             ) : !inTrash && notes.length === 0 && !error ? (
-              <Empty icon="note" title="No notes yet" sub="Capture a thought, a link or a to-do. Notes stay on this device, and your agent can read them." action={<Button kind="primary" icon="plus" onClick={startNew}>New note</Button>} />
+              <Empty icon="note" title="No notes yet" sub={team && !personalCopy ? `Notes here are shared with everyone in ${scopeName(scope!)}.` : "Capture a thought, a link or a to-do. Notes stay on this device, and your agent can read them."} action={readOnly || !compact ? undefined : <Button kind="primary" icon="plus" onClick={startNew}>New note</Button>} />
             ) : shown.length === 0 && query.trim() && !error ? (
               <Empty icon="search" title="No matches" sub={tag ? `Nothing tagged #${tag} has “${query.trim()}”.` : `Nothing in your notes has “${query.trim()}”.`} />
             ) : shown.length === 0 && tag && !error ? (
@@ -527,21 +784,25 @@ export function App() {
               sections.map((s) => (
                 <div key={s.label || "all"}>
                   {s.label && <div class="sec">{s.label}</div>}
-                  {s.items.map((n) => (
-                    <button key={n.id} type="button" class="item" aria-current={(sel.kind === "note" || sel.kind === "trash") && sel.id === n.id} onClick={() => (inTrash ? openTrashed(n) : select(n))}>
-                      <div class="top">
-                        <span class="title"><Highlight text={n.title} query={inTrash ? "" : query} /></span>
-                        {n.pinned && <span aria-label="Pinned" style={{ color: "var(--agent)", display: "flex" }}><Icon name="pin" size={11} /></span>}
-                        <span class="when">{inTrash ? `deleted ${ago(n.trashedAt ?? n.updatedAt)}` : ago(n.updatedAt)}</span>
-                      </div>
-                      <div class="sub"><Highlight text={("snippet" in n && n.snippet ? n.snippet : previewOf(n.text)) || "No additional text"} query={inTrash ? "" : query} /></div>
-                    </button>
-                  ))}
+                  {s.items.map((n) => {
+                    const peer = !inTrash ? peerOn(n.id) : undefined;
+                    const item = (
+                      <button key={n.id} type="button" class="item" aria-current={(sel.kind === "note" || sel.kind === "trash") && sel.id === n.id} onClick={() => (inTrash ? openTrashed(n) : select(n))}>
+                        <div class="top">
+                          <span class="title"><Highlight text={n.title} query={inTrash ? "" : query} /></span>
+                          {n.pinned && <span class="pin" aria-label="Pinned"><Icon name="pin" size={11} /></span>}
+                          <span class="when">{inTrash ? `deleted ${ago(n.trashedAt ?? n.updatedAt)}` : ago(n.updatedAt)}</span>
+                        </div>
+                        <div class="sub"><Highlight text={("snippet" in n && n.snippet ? n.snippet : previewOf(n.text)) || "No additional text"} query={inTrash ? "" : query} /></div>
+                      </button>
+                    );
+                    return peer ? <PeerSelection key={n.id} peer={peer} editing={peer.editing === n.id} block>{item}</PeerSelection> : item;
+                  })}
                 </div>
               ))
             )}
           </div>
-          {!inTrash && (
+          {!inTrash && !room && (
             <div class="list-foot">
               <button type="button" class="btn sm ghost trash-open" onClick={() => void openTrash()}>
                 <Icon name="trash" size={13} />Trash{trashCount > 0 && <Badge>{trashCount}</Badge>}
@@ -567,20 +828,38 @@ export function App() {
               <div class="foot" role="status"><Icon name="trash" size={11} /> In Trash{trashed?.trashedAt ? ` · deleted ${ago(trashed.trashedAt)}` : ""} · read only</div>
             </>
           ) : !editing ? (
-            <div class="center">{inTrash ? <span class="muted">Pick a deleted note to look at it, restore it, or delete it for good.</span> : notes && notes.length > 0 ? <Empty icon="note" title="Select a note" sub="Pick a note on the left, or start a new one." action={<Button icon="plus" onClick={startNew}>New note <Kbd>⌘N</Kbd></Button>} /> : <span class="muted">Press <Kbd>⌘N</Kbd> to start a note</span>}</div>
+            <div class="center">
+              {inTrash ? (
+                <span class="muted">Pick a deleted note to look at it, restore it, or delete it for good.</span>
+              ) : (
+                <div class="studio-empty">
+                  <span class="se-icon" aria-hidden="true"><Icon name="note" size={20} /></span>
+                  <h2 class="se-title">{readOnly ? (notes?.length ? "Pick a note to read" : "No notes here yet") : "Capture a thought"}</h2>
+                  <p class="se-sub">{readOnly ? "Notes in this space are view only." : notes?.length ? "Open a note from the sidebar, or start from a template." : "Write in Markdown, or start from a template."}</p>
+                  {!readOnly && (
+                    <div class="se-actions">
+                      <button type="button" class="se-btn primary" onClick={() => void startNew()}><Icon name="plus" size={13} />New note<Kbd>⌘N</Kbd></button>
+                      {STARTERS.map((t) => <button key={t.label} type="button" class="se-btn" onClick={() => void startFrom(t.text)}><Icon name={t.icon} size={13} />{t.label}</button>)}
+                    </div>
+                  )}
+                  {!!notes?.length && <button type="button" class="se-link" onClick={focusSearch}><Icon name="search" size={12} />Search {notes.length} {notes.length === 1 ? "note" : "notes"}</button>}
+                </div>
+              )}
+            </div>
           ) : (
             <>
               {compact && error && <div class="pad"><ErrorNote error={error} /><Button size="sm" onClick={() => setError(null)}>Dismiss</Button></div>}
               <div class="bar">
                 {compact && <IconButton icon="left" label="Back to notes" onClick={back} />}
-                <span class="grow">{draftTitle}</span>
+                <span class="grow">{!shell && draftTitle}</span>
+                {peerEditing && <span class="peer-editing">Editing: {peerEditing.name}</span>}
                 <Segmented items={MODES} value={mode} onChange={setMode} label="Editor mode" />
-                <IconButton icon="pin" label={current?.pinned ? "Unpin note" : "Pin note"} active={!!current?.pinned} color={current?.pinned ? "var(--agent)" : undefined} onClick={togglePin} disabled={!current || (deleting === current.id && deletingRef.current?.ws === workspace.current)} />
-                <button type="button" class={`btn sm ghost hist-toggle${historyOpen ? " on" : ""}`} aria-pressed={historyOpen} aria-controls="note-history" onClick={() => void toggleHistory()} disabled={!current}>
+                <IconButton icon="pin" label={current?.pinned ? "Unpin note" : "Pin note"} title={readOnly ? "View only: you can't pin notes here" : undefined} active={!!current?.pinned} color={current?.pinned ? "var(--ink)" : undefined} onClick={togglePin} disabled={!current || readOnly || (deleting === current.id && deletingRef.current?.ws === workspace.current)} />
+                <button type="button" class={`btn sm ghost hist-toggle${historyOpen ? " on" : ""}`} aria-pressed={historyOpen} aria-controls="note-history" onClick={() => void toggleHistory()} disabled={!current || !!room} title={room ? "History is kept for notes in a personal workspace" : undefined}>
                   <Icon name="history" size={13} />History
                 </button>
                 <IconSwapButton icon="copy" activeIcon="check" label="Copy note Markdown" activeLabel="Copied note Markdown" onClick={copy} disabled={!draft} />
-                <IconButton icon="trash" label="Delete note" onClick={() => setConfirmDelete(true)} disabled={!current || deleting !== null} />
+                {!readOnly && <IconButton icon="trash" label="Delete note" onClick={() => setConfirmDelete(true)} disabled={!current || deleting !== null} />}
               </div>
               {(actionItems.length > 0 || ctx?.account) && (
                 <div class="collaboration">
@@ -599,10 +878,10 @@ export function App() {
                 <div class="body rev-preview" role="document" aria-label={`Earlier version: ${previewing.title}`} tabIndex={0}>{previewing.text}</div>
               ) : (
                 <div class={`panes mode-${mode}`}>
-                  {showWrite && <textarea ref={taRef} class="body" aria-label="Note text" value={draft} disabled={locked} placeholder="Start writing. The first line becomes the title." spellcheck onInput={(e) => onInput((e.target as HTMLTextAreaElement).value)} onBlur={() => void flush()} />}
+                  {showWrite && <textarea ref={taRef} class="body" aria-label="Note text" value={draft} disabled={locked} readOnly={readOnly} aria-readonly={readOnly ? "true" : undefined} placeholder="Start writing. The first line becomes the title." spellcheck onInput={(e) => { if (!readOnlyRef.current) onInput((e.target as HTMLTextAreaElement).value); }} onFocus={() => setFocused(true)} onBlur={() => { setFocused(false); void flush(); }} />}
                   {showPreview && (
                     <div class={`preview${showWrite ? "" : " solo"}`} role="document" aria-label="Note preview" tabIndex={0}>
-                      <Markdown text={draft} onToggleTask={writable && !locked ? toggleTask : undefined} onWikiLink={followLink} onTag={pickTag} hasNote={hasNote} readOnly={locked} />
+                      <Markdown text={draft} onToggleTask={writable && !locked && !readOnly ? toggleTask : undefined} onWikiLink={followLink} onTag={pickTag} hasNote={hasNote} readOnly={locked || readOnly} />
                     </div>
                   )}
                 </div>
@@ -627,10 +906,12 @@ export function App() {
         </section>
       )}
 
-      {confirmDelete && current && (
+      </div>
+
+      {confirmDelete && current && !readOnly && (
         <Dialog title="Delete this note?" sub={current.title} width={380} onClose={() => setConfirmDelete(false)}
           footer={<><Button onClick={() => setConfirmDelete(false)}>Cancel</Button><Button kind="danger" icon="trash" onClick={remove}>Delete</Button></>}>
-          <span class="muted">It moves to Trash, where you can restore it or delete it for good.</span>
+          <span class="muted">{room ? (team && !personalCopy ? `It will be removed for everyone in ${scopeName(scope!)} and cannot be recovered.` : "It will be removed from this device and cannot be recovered.") : "It moves to Trash, where you can restore it or delete it for good."}</span>
         </Dialog>
       )}
       {confirmPurge && (

@@ -1,29 +1,91 @@
 // The layout engine: 1/2/3 columns + optional bottom dock on a CSS grid, resizable grips, drag-to-move with
 // lift / tilt / settle motion (M6). Panes hold no iframes: an app view's body is a <FrameSlot/> placeholder and its
 // iframe lives in the frame layer (frame/layer/), placed over the slot, so no pane change can reload an app.
+//
+// Magnetic layout (docs/design/magnetic-layout-and-runtimes.md § 3): grips rest on detents (25 / 33 / 50 / 67 / 75 %)
+// with catch/release hysteresis (Alt bypasses), a dragged pane can be inserted between columns, swapped, docked or
+// torn off into its own window, and every one of those has a keyboard/menu path through `state/arrange.ts`.
 import { signal } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { AppIcon, Button, Icon, IconButton, MenuItem, MenuSep, Popover, formatShortcut, textPx } from "@mini/kit";
+import { AppIcon, Button, Icon, MenuItem, Popover, formatShortcut, textPx } from "@mini/kit";
 import { api } from "../api/client";
+import { announce } from "../state/announce";
+import { createArrangeOps, type ArrangeAction } from "../state/arrange";
 import {
-  CORE, DEFAULT_DOCK, MIN_PANE, applyWidths, clampDock, columns, dockOf, resetWidths, resizePair, setDockHeight, weights, type ItemSlot, type ViewItem,
+  CORE, DEFAULT_DOCK, MIN_DOCK, MIN_PANE, PANE_GAP, applyWidths, clampDock, columnDetents, columnSlots, columns, detentPositions, dockOf, magnetizePoints, parseDrop, resetWidths, resizePair,
+  setDockHeight, weights, type DetentPoint, type DetentState, type ItemSlot, type Mode, type ShellLayout, type ViewItem,
 } from "../state/layout";
 import {
-  appById, closeApp, closeView, dragging, focusView, focused, itemTitle, launchable, layout, moveDialogFor, moveItem, openBeside, openCore, openView, popOut, setLayout,
-  slotsOf, soloPane, titles, winH, islands, apps as appList,
+  appById, apps as appList, detentCaught, dragging, focusView, focused, insertItem, isRuntimeWindow, itemTitle, lastAbsorbed, launchable, layout, maxPanes,
+  moveItem, openBeside, openCore, openView, peerWindows, sendViews, setLayout, sidebarShown, slotsOf, soloPane, tearOff, titles, winH, islands,
 } from "../state/store";
 import { layoutMode, modeInfo, setLayoutMode } from "../state/layoutMode";
 import { surfaceAppFor, type LayoutMode } from "../state/layoutModeModel";
 import { tabDrag, setTabDrag } from "../state/tabDrag";
 import { tabDropRequest, type TabDropTarget } from "../state/tabDrop";
-import "./tabDrop.css";
+import { skinTarget } from "../state/stageModeModel";
+import { appSlotsOf } from "../state/launcherArrange";
+import { occlude } from "../state/occlusion";
+import { externalPaneDrag, externalPaneHover, lastAttached, paneDropHint } from "./sidebar/dnd";
 import { CorePage } from "./CorePage";
-import { FrameSlot } from "./layer/FrameLayer";
+import { FrameSlot, syncFrameLayerNow } from "./layer/FrameLayer";
+import { ViewActions } from "./ViewActions";
+import "./magnet.css";
+import "./tabDrop.css";
+
+export { PaneBandActions, ViewActions } from "./ViewActions";
 
 const dropHover = signal<string | null>(null);
-const resizing = signal(false);
+/** A grip is being dragged: the shell drops its layout transitions so the panes track the pointer 1:1. */
+export const resizing = signal(false);
+/** Where the "New window" chip sits while the pointer is on the tear rim. */
+const tearChip = signal<{ x: number; y: number } | null>(null);
+/** The detent ticks shown while a grip is dragged: positions in px inside `.panes`. */
+interface Ticks { axis: "x" | "y"; at: { f: number; pos: number }[]; on: number | null }
+const ticks = signal<Ticks | null>(null);
 export const isInteracting = () => dragging.value !== null || tabDrag.value !== null || resizing.value;
 const reducedMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+
+// ---------------------------------------------------------------- arrange (keyboard + menu paths)
+const paneEl = (id: string) => document.querySelector(`[data-pane="${id}"]`) as HTMLElement | null;
+const slotEl = (i: number) => document.querySelector(`.slot-empty[data-slot="${i}"]`) as HTMLElement | null;
+const visibleSlots = () => { const l = layout.value; return columnSlots(l, l.mode); };
+const measureCols = () => visibleSlots().map((c, i) => (c ? paneEl(c.id) : slotEl(i))?.getBoundingClientRect().width || MIN_PANE);
+const areaHeight = () => (document.querySelector(".panes") as HTMLElement | null)?.getBoundingClientRect().height || Math.max(0, winH.value - 58);
+
+/** Every arrangement a pointer can make, for keys and menus (collaborative-sdk-and-accessibility.md § 6.1). */
+export const arrangeOps = createArrangeOps({
+  layout: () => layout.value,
+  commit: (next, focus) => { setLayout(next); if (focus) focusView(focus); },
+  maxCols: () => maxPanes.value,
+  widths: measureCols,
+  areaHeight,
+  title: (i) => itemTitle(i).app,
+  slots: (i) => slotsOf(i),
+  openBeside: (item, side) => {
+    const before = new Set(layout.value.items.map((i) => i.id));
+    openBeside(item.id);
+    const made = layout.value.items.find((i) => !before.has(i.id));
+    if (!made) return null;
+    if (side === "left") insertItem(made.id, columns(layout.value).findIndex((c) => c.id === item.id));
+    return made.id;
+  },
+  detach: (item) => tearOff([item.id]),
+  merge: (item, into) => { void sendViews([item.id], into); return true; },
+  windowTitle: (id) => peerWindows.value.find((p) => p.windowId === id)?.title,
+});
+
+/** Run an arrangement and say what happened. Plain resizes are silent (the separator announces its value); snaps speak. */
+export function arrange(a: ArrangeAction, itemId: string) {
+  const r = arrangeOps.run(a, itemId);
+  const quiet = r.ok && (a.kind === "resize" || a.kind === "resizeTo" || a.kind === "restore") && !r.announce.startsWith("Snapped") && a.kind !== "restore";
+  if (!quiet) announce(r.announce, r.ok ? { key: "arrange", coalesceMs: 200 } : { priority: "assertive" });
+  return r;
+}
+
+const SNAP_NAMES: [number, string][] = [[0.25, "one quarter"], [1 / 3, "one third"], [0.5, "half"], [2 / 3, "two thirds"], [0.75, "three quarters"]];
+const snapName = (f: number) => SNAP_NAMES.find(([v]) => Math.abs(v - f) < 1e-6)?.[1] ?? `${Math.round(f * 100)} percent`;
+const pct = (n: number) => Math.max(0, Math.min(100, Math.round(n * 100)));
 
 // ---------------------------------------------------------------- body
 /** A view's body: a core page inline, an app view as the placeholder its frame-layer iframe is placed over. */
@@ -34,67 +96,31 @@ export function ViewBody({ item }: { item: ViewItem }) {
   return <FrameSlot item={item} />;
 }
 
-// ---------------------------------------------------------------- pane header + menu
-function PaneMenu({ item, x, y, onClose }: { item: ViewItem; x: number; y: number; onClose: () => void }) {
-  const slots = slotsOf(item);
-  const run = (f: () => void) => () => { onClose(); f(); };
-  const isApp = item.appId !== CORE;
-  return (
-    <Popover x={x} y={y} width={252} onClose={onClose} label="View options">
-      {slots.includes("full-page") && <MenuItem icon="window" onClick={run(() => openView({ appId: item.appId, viewId: item.viewId, slot: "full-page", params: item.params }))}>Open as full page</MenuItem>}
-      <MenuItem icon="beside" onClick={run(() => openBeside(item.id))}>Open beside</MenuItem>
-      {item.slot !== "pane" && slots.includes("pane") && <MenuItem icon="columns" onClick={run(() => moveItem(item.id, { slot: "pane", index: columns(layout.value).length }))}>Move to a pane</MenuItem>}
-      {item.slot !== "dock" && slots.includes("dock") && <MenuItem icon="dock" onClick={run(() => moveItem(item.id, { slot: "dock" }))}>Dock at the bottom</MenuItem>}
-      {item.slot !== "sidebar-panel" && slots.includes("sidebar-panel") && <MenuItem icon="sidepanel" onClick={run(() => moveItem(item.id, { slot: "sidebar-panel" }))}>Show in sidebar panel</MenuItem>}
-      <MenuItem icon="popout" onClick={run(() => popOut({ appId: item.appId, viewId: item.viewId, params: item.params }))}>Open in new window</MenuItem>
-      <MenuSep />
-      <MenuItem icon="move" onClick={run(() => { moveDialogFor.value = item.id; })}>Move to workspace…</MenuItem>
-      <MenuSep />
-      <MenuItem icon="x" shortcut={formatShortcut("Mod+W")} onClick={run(() => closeView(item.id))}>Close view</MenuItem>
-      {isApp && <MenuItem icon="trash" danger onClick={run(() => closeApp(item.appId))}>Close and stop the app</MenuItem>}
-    </Popover>
-  );
-}
+// ---------------------------------------------------------------- pane header
+const STATE_WORD: Record<string, string> = { working: "Working", needs: "Needs you", listening: "Listening" };
 
-
-/** A view's two controls, wherever its name is shown: pop it out, and the menu of everything else. */
-function ViewActions({ item }: { item: ViewItem }) {
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
-  return (
-    <>
-      <IconButton icon="popout" label="Pop out" onClick={() => popOut({ appId: item.appId, viewId: item.viewId, params: item.params })} />
-      <IconButton icon="more" label="View options" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: Math.max(8, r.right - 252), y: r.bottom + 4 }); }} />
-      {menu && <PaneMenu item={item} x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
-    </>
-  );
-}
-
-/** The controls of the single view on screen, for the right side of the top band: its breadcrumb on the left is the
- *  name alone (`PaneHeader band`). */
-export function PaneBandActions({ item }: { item: ViewItem }) {
-  return <div class="tb-view nodrag" role="group" aria-label={`${itemTitle(item).app} view`}><ViewActions item={item} /></div>;
-}
-
-/** A view's name and its controls: the header of its pane, or (`band`) the breadcrumb in the top band while it is the
- *  only view on screen, in which case its pane draws no header at all (state/store `soloPane`) and the controls sit at
- *  the band's right (`PaneBandActions`). The band already shows what the app is doing in the island, so the breadcrumb
- *  leaves the state word out. */
+/**
+ * A view's name: icon, app, its live title, and the app's live subtitle. In a pane it also carries the view's state word
+ * and controls; as the top band's breadcrumb (`band`, a lone view) it is the name alone, since the band shows the
+ * controls on its right (`PaneBandActions`) and the island the state.
+ */
 export function PaneHeader({ item, onPointerDown, compact, band }: { item: ViewItem; onPointerDown?: (e: PointerEvent) => void; compact?: boolean; band?: boolean }) {
   const t = itemTitle(item);
   const state = islands.value[item.appId];
-  const rawSub = compact ? undefined : titles.value[item.id]?.subtitle;
-  const sub = rawSub && rawSub !== t.app ? rawSub : undefined;
+  const live = titles.value[item.id]?.subtitle;
+  const sub = !compact && live && live !== t.app && live !== t.title ? live : "";
+  const word = !band && !compact && state ? STATE_WORD[state.kind] : undefined;
   return (
     // The band's breadcrumb is a move handle, not window chrome: `nodrag` keeps a press on it from dragging the window.
     <div class={band ? "phead tb-crumb nodrag" : "phead"} onPointerDown={onPointerDown as any}
       title={band && onPointerDown ? "Drag to move this view" : undefined} style={band && onPointerDown ? { cursor: "grab" } : undefined}>
       <span class="ico" aria-hidden="true">
-        {item.appId === CORE ? <Icon name={t.icon} size={14} /> : <AppIcon src={api.iconUrl(item.appId)} size={14} fallback={t.icon} />}
+        {item.appId === CORE ? <Icon name={t.icon} size={14} /> : <AppIcon src={api.iconUrl(item.appId)} size={16} fallback={t.icon} />}
       </span>
       <span class="app">{t.app}</span>
       {t.title && t.title !== t.app && <><span class="sep" aria-hidden="true">/</span><span class="ttl">{t.title}</span></>}
       {sub && <span class="sub">{sub}</span>}
-      {state && state.kind !== "rest" && !compact && !band && <span style={{ fontSize: textPx(11.5), color: state.kind === "needs" ? "var(--agent-ink)" : "var(--muted)", whiteSpace: "nowrap" }}>{state.kind === "working" ? "Working" : state.kind === "needs" ? "Needs you" : state.kind === "listening" ? "Listening" : ""}</span>}
+      {word && <span style={{ fontSize: textPx(11.5), color: state!.kind === "needs" ? "var(--agent-ink)" : "var(--muted)", whiteSpace: "nowrap" }}>{word}</span>}
       {!band && <><span style={{ flex: 1 }} /><ViewActions item={item} /></>}
     </div>
   );
@@ -121,15 +147,8 @@ function runSettle(el: HTMLElement, id: string) {
   setTimeout(done, 400);
 }
 
-function parseDrop(key: string): { slot: "pane"; index: number } | { slot: "dock" } | { slot: "sidebar-panel" } | null {
-  if (key.startsWith("pane:")) return { slot: "pane", index: Number(key.slice(5)) };
-  if (key === "dock") return { slot: "dock" };
-  if (key === "side") return { slot: "sidebar-panel" };
-  return null;
-}
-
 /** Drag a view by its handle (`head`): its pane header, or the band's breadcrumb while it is the only view on screen.
- *  The pane (`el`) lifts and follows the pointer; a drop zone moves it, leaving the window pops it out, Escape cancels. */
+ *  The pane (`el`) lifts and follows the pointer; a drop zone moves it, leaving the window tears it off, Escape cancels. */
 function startPaneMove(e: PointerEvent, item: ViewItem, el: HTMLElement | null | undefined) {
   if (e.button !== 0 || (e.target as HTMLElement).closest("button,a,input,select")) return;
   focusView(item.id);
@@ -139,6 +158,7 @@ function startPaneMove(e: PointerEvent, item: ViewItem, el: HTMLElement | null |
   let active = false;
   try { head.setPointerCapture(e.pointerId); } catch { /* synthetic events */ }
   const tilt = reducedMotion() ? "" : " rotate(-2deg) scale(1.02)";
+  const isOutside = (ev: PointerEvent) => ev.clientX <= 0 || ev.clientY <= 0 || ev.clientX >= window.innerWidth - 1 || ev.clientY >= window.innerHeight - 1;
   const move = (ev: PointerEvent) => {
     const dx = ev.clientX - sx, dy = ev.clientY - sy;
     if (!active) {
@@ -148,8 +168,10 @@ function startPaneMove(e: PointerEvent, item: ViewItem, el: HTMLElement | null |
       el.classList.add("lifting");
     }
     el.style.transform = `translate(${dx}px,${dy}px)${tilt}`;
-    const hit = document.elementsFromPoint(ev.clientX, ev.clientY).find((n) => (n as HTMLElement).dataset?.drop) as HTMLElement | undefined;
-    dropHover.value = hit?.dataset.drop ?? null;
+    const hit = document.elementsFromPoint?.(ev.clientX, ev.clientY).find((n) => (n as HTMLElement).dataset?.drop) as HTMLElement | undefined;
+    const key = hit?.dataset.drop ?? (isOutside(ev) ? "tear" : null);
+    dropHover.value = key;
+    tearChip.value = key === "tear" ? { x: Math.max(64, Math.min(window.innerWidth - 64, ev.clientX)), y: Math.max(18, Math.min(window.innerHeight - 18, ev.clientY)) } : null;
   };
   const finish = (ev: PointerEvent | null, cancel: boolean) => {
     head.removeEventListener("pointermove", move);
@@ -158,17 +180,21 @@ function startPaneMove(e: PointerEvent, item: ViewItem, el: HTMLElement | null |
     window.removeEventListener("keydown", key, true);
     try { head.releasePointerCapture(e.pointerId); } catch { /* already released */ }
     if (!active) return;
-    const target = cancel ? null : dropHover.value;
-    const outside = !cancel && ev && (ev.clientX <= 0 || ev.clientY <= 0 || ev.clientX >= window.innerWidth - 1 || ev.clientY >= window.innerHeight - 1);
+    const drop = cancel ? null : parseDrop(dropHover.value) ?? (ev && isOutside(ev) ? { kind: "tear" as const } : null);
     const vis = el.getBoundingClientRect();
     settleInfo = { id: item.id, x: vis.left, y: vis.top };
     el.classList.remove("lifting");
     el.style.transform = "";
     dragging.value = null;
     dropHover.value = null;
-    const drop = target ? parseDrop(target) : null;
-    if (drop) moveItem(item.id, drop);
-    else if (outside) popOut({ appId: item.appId, viewId: item.viewId, params: item.params });
+    tearChip.value = null;
+    if (drop) {
+      if (drop.kind === "insert") insertItem(item.id, drop.index);
+      else if (drop.kind === "swap") moveItem(item.id, { slot: "pane", index: drop.index });
+      else if (drop.kind === "dock") moveItem(item.id, { slot: "dock" });
+      else if (drop.kind === "side") moveItem(item.id, { slot: "sidebar-panel" });
+      else tearOff([item.id]);
+    }
     requestAnimationFrame(() => requestAnimationFrame(() => runSettle(el, item.id)));
   };
   const up = (ev: PointerEvent) => finish(ev, false);
@@ -182,16 +208,24 @@ function startPaneMove(e: PointerEvent, item: ViewItem, el: HTMLElement | null |
 
 /** The band breadcrumb's handle for the single view on screen: its pane has no header, so the move starts here. */
 export function startSoloMove(e: PointerEvent, item: ViewItem) {
-  startPaneMove(e, item, document.querySelector<HTMLElement>(`.panes [data-pane="${CSS.escape(item.id)}"]`));
+  const esc = typeof CSS !== "undefined" && CSS.escape ? CSS.escape(item.id) : item.id;
+  startPaneMove(e, item, document.querySelector<HTMLElement>(`.panes [data-pane="${esc}"]`));
 }
 
-export function Pane({ item, style, focusedPane, multi, bare }: { item: ViewItem; style: Record<string, string | number>; focusedPane: boolean; multi: boolean; /** The top band names this view, so the pane draws no header. */ bare?: boolean }) {
+export function Pane({ item, style, focusedPane, multi, pos, bare }: { item: ViewItem; style: Record<string, string | number>; focusedPane: boolean; multi: boolean; pos?: "first" | "mid" | "last"; /** Alone on the stage: the band names it, so it draws no header. */ bare?: boolean }) {
   const ref = useRef<HTMLElement>(null);
   const onDown = (e: PointerEvent) => startPaneMove(e, item, ref.current);
 
+  const lifting = dragging.value === item.id;
+  const came = lastAbsorbed.value;
+  const absorbing = !!came && came.ids.includes(item.id);
+  const skin = skinTarget.value;
+  // A pane a sidebar drop just placed snaps in once (magnet.css `pane-magnet-snap`).
+  const attaching = !absorbing && lastAttached.value === item.id;
   return (
-    <section ref={ref} class="pane" data-pane={item.id} data-focus={focusedPane && multi ? "1" : undefined} data-bare={bare ? "" : undefined} style={style}
+    <section ref={ref} id={`pane-${item.id}`} class={`pane${lifting ? " lifting" : ""}${absorbing ? " absorbing" : ""}${attaching ? " attaching" : ""}`} data-pane={item.id} data-pos={pos} data-dock={item.slot === "dock" ? "" : undefined} data-bare={bare ? "" : undefined} data-skin-target={skin?.kind === "view" && skin.id === item.id ? "true" : undefined} data-from={absorbing ? came!.from : undefined} data-focus={focusedPane && multi ? "1" : undefined} style={style}
       aria-label={`${itemTitle(item).app}${titles.value[item.id]?.title ? ` · ${titles.value[item.id]!.title}` : ""}`}
+      onAnimationEnd={absorbing || attaching ? (e) => { if (e.target !== e.currentTarget) return; if (absorbing) lastAbsorbed.value = null; else if ((e as AnimationEvent).animationName === "seam-magnet-flash") lastAttached.value = null; } : undefined}
       onPointerDownCapture={() => focusView(item.id)}>
       {!bare && <PaneHeader item={item} onPointerDown={onDown} />}
       <div class="pbody"><ViewBody item={item} /></div>
@@ -202,13 +236,15 @@ export function Pane({ item, style, focusedPane, multi, bare }: { item: ViewItem
 // ---------------------------------------------------------------- empty slot
 function EmptySlot({ index, style }: { index: number; style: Record<string, string | number> }) {
   const apps = launchable.value.slice(0, 8);
+  // Always this column of the split, never the full page; an app already open in another column gets a second pane here.
+  const open = (appId: string) => openView({ appId, slot: "pane", placement: "replace", column: index, newInstance: columns(layout.value).some((c) => c.appId === appId) });
   return (
-    <div class="slot-empty" style={style} role="region" aria-label={`Empty pane ${index + 1}`}>
+    <div class="slot-empty" data-slot={index} style={style} role="region" aria-label={`Empty pane ${index + 1}`}>
       <Icon name="lay1" size={20} />
       <div>Open something here</div>
       <div class="apps">
         {apps.map((a) => (
-          <Button key={a.id} size="sm" onClick={() => openView({ appId: a.id, placement: "replace" })}>
+          <Button key={a.id} size="sm" onClick={() => open(a.id)}>
             <AppIcon src={api.iconUrl(a.id)} size={13} fallback="box" />{a.manifest.name}
           </Button>
         ))}
@@ -259,7 +295,60 @@ function TabDropZone({ target, label }: { target: TabDropTarget; label: string }
 }
 
 // ---------------------------------------------------------------- the grid
+/**
+ * The grid's tracks for `l` showing `n` columns: one `fr` track per column slot (empty slots take the average weight)
+ * with a PANE_GAP hairline track between them, and the dock's row under them. Panes() renders these, and a grip drag
+ * writes them straight onto `.panes` in the frame it measured, so the frame layer can follow in that same frame.
+ */
+export function gridTracks(l: ShellLayout, n: Mode): { cols: string; rows: string; colW: number[]; dockH: number } {
+  const allCols = columns(l);
+  const slots = columnSlots(l, n);
+  const ws = weights(allCols);
+  const avg = ws.length ? ws.reduce((a, b) => a + b, 0) / ws.length : 1;
+  const weightById = new Map(allCols.map((c, k) => [c.id, ws[k] ?? avg]));
+  const colW = slots.map((c) => (c ? weightById.get(c.id) ?? avg : avg));
+  const dock = dockOf(l);
+  const dockH = dock ? Math.max(MIN_DOCK, dock.size ?? DEFAULT_DOCK) : 0;
+  return {
+    cols: colW.map((w) => `minmax(${MIN_PANE}px, ${w}fr)`).join(` ${PANE_GAP}px `),
+    rows: dock ? `minmax(0, 1fr) ${PANE_GAP}px ${dockH}px` : "minmax(0, 1fr)",
+    colW, dockH,
+  };
+}
+
+/**
+ * Pointer moves coalesced to one layout write per animation frame: `push` keeps the latest event, the frame applies it,
+ * and `flush` (pointer up) applies a pending one at once. Each write lays the grid out and places the frames in the same
+ * frame (`syncFrameLayerNow`), so iframes move in lockstep with their panes.
+ */
+function frameCoalescer(apply: (ev: PointerEvent) => void) {
+  let latest: PointerEvent | null = null;
+  let frame = 0;
+  const run = () => { frame = 0; const ev = latest; latest = null; if (ev) apply(ev); };
+  return {
+    push(ev: PointerEvent) {
+      latest = ev;
+      if (frame) return;
+      frame = -1;
+      const id = requestAnimationFrame(run);
+      if (frame === -1) frame = id; // a synchronous frame (tests) already ran
+    },
+    flush() { if (frame > 0) cancelAnimationFrame(frame); run(); },
+  };
+}
+
+/** Write the grid's tracks now (Preact writes the same values on its next render) and place the frames over them. */
+function layOutNow(host: HTMLElement, n: Mode) {
+  const t = gridTracks(layout.value, n);
+  host.style.gridTemplateColumns = t.cols;
+  host.style.gridTemplateRows = t.rows;
+  syncFrameLayerNow();
+}
+
+/** Where a 6 px insertion bar sits so it is centred on the seam between two columns (magnet.css `.zone.ins`). */
+const SEAM_BAR = -(PANE_GAP / 2) - 3;
 const NAMES: Record<number, string[]> = { 1: ["Main"], 2: ["Left pane", "Right pane"], 3: ["Left pane", "Middle pane", "Right pane"] };
+type Grip = number | "dock";
 
 export function Panes() {
   const l = layout.value;
@@ -287,49 +376,81 @@ export function Panes() {
     );
   }
   const n = l.mode;
-  const cols = allCols.slice(0, n);
+  const slots = columnSlots(l, n);
+  const cols = slots.filter((c): c is ViewItem => c !== null);
   const dock = dockOf(l);
+  const spanAll = !!dock && l.dockSpan === "all";
   const focusId = focused.value?.id ?? null;
   const soloId = soloPane.value?.id ?? null;
   const ws = weights(allCols);
-  const avg = ws.length ? ws.reduce((a, b) => a + b, 0) / ws.length : 1;
-  const colW = Array.from({ length: n }, (_, i) => ws[i] ?? avg);
-  const dockH = dock ? Math.max(120, dock.size ?? DEFAULT_DOCK) : 0;
+  const { cols: templateCols, rows: templateRows, colW, dockH } = gridTracks(l, n);
+  /** Sizes each grip had when it got focus (Escape puts them back). */
+  const atFocus = useRef<Record<string, number[]>>({});
+  const [snapMenu, setSnapMenu] = useState<{ grip: Grip; x: number; y: number } | null>(null);
 
-  const templateCols = colW.map((w) => `minmax(0, ${w}fr)`).join(" 8px ");
-  const templateRows = dock ? `minmax(0, 1fr) 8px ${dockH}px` : "minmax(0, 1fr)";
-  const place = (i: number) => ({ gridColumn: 2 * i + 1, gridRow: dock && i === 0 ? "1" : "1 / -1" });
-  const dockStyle = { gridColumn: 1, gridRow: 3 };
+  const place = (i: number) => ({ gridColumn: 2 * i + 1, gridRow: dock && (spanAll || i === 0) ? "1" : "1 / -1" });
+  const dockStyle = { gridColumn: spanAll ? "1 / -1" : 1, gridRow: 3 };
 
   const dragId = dragging.value;
   const dragItem = dragId ? l.items.find((i) => i.id === dragId) : undefined;
   const allowed = new Set<ItemSlot | "full-page">((dragItem ? slotsOf(dragItem) : []).filter((s): s is ItemSlot => s === "pane" || s === "dock" || s === "sidebar-panel"));
 
+  /** One place a grip's detent state changes: the grip's own mark, the ticks, the lab's counter and the announcer. */
+  const snapper = (grip: HTMLElement) => {
+    let at: number | null = null;
+    return {
+      set(next: number | null) {
+        if (next === at) return;
+        at = next;
+        if (next === null) delete grip.dataset.snapped; else grip.dataset.snapped = "1";
+        if (ticks.value) ticks.value = { ...ticks.value, on: next };
+        if (next !== null) announce(`Snapped to ${snapName(next)}.`, { key: "snap", coalesceMs: 250 });
+      },
+      end() {
+        if (at !== null) detentCaught.value++;
+        delete grip.dataset.snapped;
+        ticks.value = null;
+      },
+    };
+  };
+
   // ---- column grip
   const startColResize = (e: PointerEvent, i: number) => {
     e.preventDefault();
     const grip = e.currentTarget as HTMLElement;
-    const measure = () => cols.map((c) => (document.querySelector(`[data-pane="${c.id}"]`) as HTMLElement | null)?.getBoundingClientRect().width ?? MIN_PANE);
-    const widths = measure();
+    const widths = measureCols();
     const sx = e.clientX;
+    const base = widths[i] ?? 0, pair = base + (widths[i + 1] ?? 0);
+    const points: DetentPoint[] = columnDetents(widths, i);
+    const before = widths.slice(0, i).reduce((a, b) => a + b, 0) + PANE_GAP * i;
+    let st: DetentState = { held: null };
+    const snap = snapper(grip);
     resizing.value = true;
     grip.classList.add("on");
+    ticks.value = points.length ? { axis: "x", at: points.map((p) => ({ f: p.f, pos: before + p.px + PANE_GAP / 2 })), on: null } : null;
     try { grip.setPointerCapture(e.pointerId); } catch { /* ignore */ }
-    const apply = (w: number[]) => setLayout(applyWidths(layout.value, allCols.map((_, k) => (k < w.length ? w[k]! : ws[k]!))));
-    const move = (ev: PointerEvent) => apply(resizePair(widths, i, ev.clientX - sx));
+    const apply = (w: number[]) => {
+      const slotW = new Map<string, number>();
+      slots.forEach((c, k) => { if (c && k < w.length) slotW.set(c.id, w[k]!); });
+      setLayout(applyWidths(layout.value, allCols.map((c, k) => slotW.get(c.id) ?? ws[k]!)));
+    };
+    const host = grip.parentElement as HTMLElement;
+    const frames = frameCoalescer((ev) => {
+      const raw = base + (ev.clientX - sx);
+      let pos = raw;
+      // Alt: free resize, no detents.
+      if (ev.altKey || !points.length) { st = { held: null }; snap.set(null); }
+      else { const r = magnetizePoints(raw, points, MIN_PANE, pair - MIN_PANE, st); st = r.state; pos = r.pos; snap.set(r.at); }
+      apply(resizePair(widths, i, pos - base));
+      layOutNow(host, n);
+    });
+    const move = (ev: PointerEvent) => frames.push(ev);
     const up = () => {
+      frames.flush();
       grip.removeEventListener("pointermove", move); grip.removeEventListener("pointerup", up); grip.removeEventListener("pointercancel", up);
-      grip.classList.remove("on"); resizing.value = false;
+      grip.classList.remove("on"); resizing.value = false; snap.end();
     };
     grip.addEventListener("pointermove", move); grip.addEventListener("pointerup", up); grip.addEventListener("pointercancel", up);
-  };
-  const keyColResize = (e: KeyboardEvent, i: number) => {
-    const d = e.key === "ArrowLeft" ? -24 : e.key === "ArrowRight" ? 24 : 0;
-    if (!d) return;
-    e.preventDefault();
-    const widths = cols.map((c) => (document.querySelector(`[data-pane="${c.id}"]`) as HTMLElement | null)?.getBoundingClientRect().width ?? MIN_PANE);
-    const w = resizePair(widths, i, d);
-    setLayout(applyWidths(layout.value, allCols.map((_, k) => (k < w.length ? w[k]! : ws[k]!))));
   };
 
   // ---- dock grip
@@ -337,65 +458,214 @@ export function Panes() {
     e.preventDefault();
     const grip = e.currentTarget as HTMLElement;
     const host = grip.parentElement!;
-    const total = host.getBoundingClientRect().height;
+    const total = host.getBoundingClientRect().height || areaHeight();
     const sy = e.clientY, h0 = dockH;
+    const lo = MIN_DOCK, hi = clampDock(total, total);
+    const points = detentPositions(total, MIN_DOCK).filter((p) => p.px >= lo && p.px <= hi);
+    let st: DetentState = { held: null };
+    const snap = snapper(grip);
     resizing.value = true; grip.classList.add("on");
+    ticks.value = points.length ? { axis: "y", at: points.map((p) => ({ f: p.f, pos: total - p.px - PANE_GAP / 2 })), on: null } : null;
     try { grip.setPointerCapture(e.pointerId); } catch { /* ignore */ }
-    const move = (ev: PointerEvent) => setLayout(setDockHeight(layout.value, clampDock(h0 - (ev.clientY - sy), total)));
-    const up = () => { grip.removeEventListener("pointermove", move); grip.removeEventListener("pointerup", up); grip.removeEventListener("pointercancel", up); grip.classList.remove("on"); resizing.value = false; };
+    const frames = frameCoalescer((ev) => {
+      const raw = h0 - (ev.clientY - sy);
+      let pos = raw;
+      if (ev.altKey || !points.length) { st = { held: null }; snap.set(null); }
+      else { const r = magnetizePoints(raw, points, lo, hi, st); st = r.state; pos = r.pos; snap.set(r.at); }
+      setLayout(setDockHeight(layout.value, clampDock(pos, total)));
+      layOutNow(host, n);
+    });
+    const move = (ev: PointerEvent) => frames.push(ev);
+    const up = () => { frames.flush(); grip.removeEventListener("pointermove", move); grip.removeEventListener("pointerup", up); grip.removeEventListener("pointercancel", up); grip.classList.remove("on"); resizing.value = false; snap.end(); };
     grip.addEventListener("pointermove", move); grip.addEventListener("pointerup", up); grip.addEventListener("pointercancel", up);
   };
-  const keyDockResize = (e: KeyboardEvent) => {
-    const d = e.key === "ArrowUp" ? 24 : e.key === "ArrowDown" ? -24 : 0;
-    if (!d) return;
+
+  // ---- grips from the keyboard: Arrow 24 px, Shift+Arrow next snap, Home/End, Enter lists the snaps, Escape restores
+  const keyGrip = (e: KeyboardEvent, g: Grip) => {
+    const fwd = g === "dock" ? "ArrowUp" : "ArrowRight", back = g === "dock" ? "ArrowDown" : "ArrowLeft";
+    let a: ArrangeAction | null = null;
+    if (e.key === fwd || e.key === back) a = { kind: "resize", grip: g, step: e.shiftKey ? "snap" : "fine", dir: e.key === fwd ? 1 : -1 };
+    else if (e.key === "Home" || e.key === "End") {
+      const pts = arrangeOps.snapPoints(g);
+      const p = e.key === "Home" ? pts[0] : pts[pts.length - 1];
+      if (p) a = { kind: "resizeTo", grip: g, snap: p.px };
+    } else if (e.key === "Escape") {
+      const s = atFocus.current[String(g)];
+      if (s) a = { kind: "restore", grip: g, sizes: s };
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+      setSnapMenu({ grip: g, x: Math.max(8, r.left - 100), y: g === "dock" ? Math.max(8, r.top - 8) : r.top + 24 });
+      return;
+    }
+    if (!a) return;
     e.preventDefault();
-    setLayout(setDockHeight(layout.value, clampDock(dockH + d, winH.value - 58)));
+    if (a.kind === "restore") e.stopPropagation();
+    arrange(a, focusId ?? "");
   };
+  const gripFocus = (g: Grip) => { atFocus.current[String(g)] = arrangeOps.sizes(g); };
 
   // Stable DOM order: sorted by id; placement is purely style.
   const rendered = [...cols, ...(dock ? [dock] : [])].sort((a, b) => (a.id < b.id ? -1 : 1));
-  const slotIndex = new Map(cols.map((c, i) => [c.id, i]));
+  const slotIndex = new Map<string, number>();
+  slots.forEach((c, i) => { if (c) slotIndex.set(c.id, i); });
   const names = NAMES[n]!;
+  const nameOf = (i: number) => (slots[i] ? itemTitle(slots[i]!).app : names[i]!);
+
+  /** `aria-value*` of a column grip: the leading pane's share of the pair. */
+  const colValue = (i: number) => {
+    const a = colW[i] ?? 1, b = colW[i + 1] ?? 1, now = pct(a / (a + b || 1));
+    const w = measureCols(), total = (w[i] ?? 0) + (w[i + 1] ?? 0);
+    const min = total > 2 * MIN_PANE ? pct(MIN_PANE / total) : 0;
+    return { now, min, max: 100 - min, text: `${nameOf(i)} ${now} percent, ${nameOf(i + 1)} ${100 - now} percent` };
+  };
+  const dockValue = () => {
+    const total = areaHeight() || 1;
+    return { now: pct(dockH / total), min: pct(MIN_DOCK / total), max: pct(clampDock(total, total) / total), text: `${dock ? itemTitle(dock).app : "Dock"} ${pct(dockH / total)} percent of the height` };
+  };
+
+  // ---- drop zones (§ 3.2): per column, left 26% inserts before, right 26% inserts after, the rest swaps
+  const hot = (key: string) => (dropHover.value === key ? " hot" : "");
+  const canPane = allowed.has("pane");
+  const self = dragItem?.slot === "pane" ? slotIndex.get(dragItem.id) ?? -1 : -1;
+  const sparse = slots.some((s) => s === null);
+  // Inserting right next to where the pane already is (or inside a split that still has empty slots) would change nothing.
+  const insertOk = (index: number) => canPane && cols.length > 0 && !(self >= 0 && sparse) && (self < 0 || (index !== self && index !== self + 1));
+  const canTear = !!dragItem && !(isRuntimeWindow && l.items.length <= 1);
+  const rims = ["top", "bottom", "right", ...(isRuntimeWindow || !sidebarShown.value ? ["left"] : [])];
+  const t = ticks.value;
+  const dv = dock ? dockValue() : null;
+
+  // ---- an app or a row dragged out of the sidebar (frame/sidebar/dnd.ts): every slot is drawn and named
+  const ext = externalPaneDrag.value;
+  const extApp = ext ? appById.value.get(ext.appId) : undefined;
+  const extOn = !!ext && !!extApp;
+  // Native pages step aside while the slots are up (for both internal pane drags and sidebar drags).
+  const slotsUp = extOn || dragId !== null;
+  useEffect(() => (slotsUp ? occlude("pane-drag") : undefined), [slotsUp]);
+  const xh = (key: string) => (externalPaneHover.value === key ? " hot" : "");
+  const extInsert = !sparse && cols.length > 0 && cols.length < Math.min(3, maxPanes.value);
+  const extDock = !!extApp && appSlotsOf(extApp).includes("dock");
+  const colPos = (i: number) => (n < 2 ? undefined : i === 0 ? "first" as const : i === n - 1 ? "last" as const : "mid" as const);
 
   return (
-    <div class="panes" role="group" aria-label="Workspace" style={{ gridTemplateColumns: templateCols, gridTemplateRows: templateRows }}>
+    <div class={`panes${extOn ? " ext-drag" : ""}`} role="group" aria-label="Workspace" data-cols={n} data-dock={dock ? (spanAll ? "all" : "first") : undefined} style={{ gridTemplateColumns: templateCols, gridTemplateRows: templateRows }}>
       {rendered.map((it) => (
-        <Pane key={it.id} item={it} focusedPane={it.id === focusId} multi={cols.length + (dock ? 1 : 0) > 1} bare={it.id === soloId}
+        <Pane key={it.id} item={it} focusedPane={it.id === focusId} multi={cols.length + (dock ? 1 : 0) > 1} pos={it.slot === "pane" ? colPos(slotIndex.get(it.id)!) : undefined} bare={it.id === soloId}
           style={it.slot === "dock" ? dockStyle : place(slotIndex.get(it.id)!)} />
       ))}
-      {Array.from({ length: n }, (_, i) => i).filter((i) => i >= cols.length).map((i) => <EmptySlot key={`e${i}`} index={i} style={place(i)} />)}
+      {Array.from({ length: n }, (_, i) => i).filter((i) => !slots[i]).map((i) => <EmptySlot key={`e${i}`} index={i} style={place(i)} />)}
 
-      {Array.from({ length: n - 1 }, (_, i) => (
-        <div key={`g${i}`} class="grip v" role="separator" aria-orientation="vertical" aria-label={`Resize ${names[i]} and ${names[i + 1]}`} tabIndex={0}
-          style={{ gridColumn: 2 * i + 2, gridRow: "1 / -1" }}
-          onPointerDown={(e) => startColResize(e as PointerEvent, i)} onKeyDown={(e) => keyColResize(e as KeyboardEvent, i)}
-          onDblClick={() => setLayout(resetWidths(layout.value))} />
-      ))}
-      {dock && (
-        <div class="grip h" role="separator" aria-orientation="horizontal" aria-label="Resize the dock" tabIndex={0} style={{ gridColumn: 1, gridRow: 2 }}
-          onPointerDown={(e) => startDockResize(e as PointerEvent)} onKeyDown={(e) => keyDockResize(e as KeyboardEvent)}
+      {Array.from({ length: n - 1 }, (_, i) => {
+        const v = colValue(i);
+        return (
+          <div key={`g${i}`} class="grip v" role="separator" aria-orientation="vertical" aria-label={`Resize ${names[i]} and ${names[i + 1]}`} tabIndex={0}
+            aria-valuemin={v.min} aria-valuemax={v.max} aria-valuenow={v.now} aria-valuetext={v.text} aria-controls={slots[i] ? `pane-${slots[i]!.id}` : undefined}
+            style={{ gridColumn: 2 * i + 2, gridRow: spanAll ? "1" : "1 / -1" }}
+            onPointerDown={(e) => startColResize(e as PointerEvent, i)} onKeyDown={(e) => keyGrip(e as KeyboardEvent, i)} onFocus={() => gripFocus(i)}
+            onDblClick={() => setLayout(resetWidths(layout.value))} />
+        );
+      })}
+      {dock && dv && (
+        <div class="grip h" role="separator" aria-orientation="horizontal" aria-label="Resize the dock" tabIndex={0} style={{ gridColumn: spanAll ? "1 / -1" : 1, gridRow: 2 }}
+          aria-valuemin={dv.min} aria-valuemax={dv.max} aria-valuenow={dv.now} aria-valuetext={dv.text} aria-controls={`pane-${dock.id}`}
+          onPointerDown={(e) => startDockResize(e as PointerEvent)} onKeyDown={(e) => keyGrip(e as KeyboardEvent, "dock")} onFocus={() => gripFocus("dock")}
           onDblClick={() => setLayout(setDockHeight(layout.value, DEFAULT_DOCK))} />
       )}
 
       {tabDrag.value && Array.from({ length: n }, (_, i) => {
-        const item = cols[i];
+        const drag = tabDrag.value;
+        const item = slots[i];
         const full = allCols.length >= 3;
-        const canTransfer = item?.appId === tabDrag.value?.appId && item.id !== tabDrag.value.sourceInstance;
+        const canTransfer = Boolean(drag && item && item.appId === drag.appId && item.id !== drag.sourceInstance);
         return <div key={`tab-${i}`} class="tab-drop-panel" style={place(i)}>
           <TabDropZone target={full ? { window: true } : { index: i }} label={full ? "New Window" : "Left Split"} />
-          {canTransfer ? <TabDropZone target={{ instance: item.id }} label="Move tab here" /> : <div class="tab-drop-spacer" />}
+          {canTransfer && item ? <TabDropZone target={{ instance: item.id }} label="Move tab here" /> : <div class="tab-drop-spacer" />}
           <TabDropZone target={full ? { window: true } : { index: i + 1 }} label={full ? "New Window" : "Right Split"} />
         </div>;
       })}
+
+      {t && (
+        <div class="snap-ticks" aria-hidden="true">
+          {t.at.map((p) => (
+            <span key={p.f} class={`snap-tick ${t.axis}${t.on === p.f ? " on" : ""}`} style={t.axis === "x" ? { left: `${p.pos}px` } : { top: `${p.pos}px` }}>
+              <span class="lbl">{Math.round(p.f * 100)}%</span>
+            </span>
+          ))}
+        </div>
+      )}
+
+      {snapMenu && (
+        <Popover x={snapMenu.x} y={snapMenu.y} width={220} onClose={() => setSnapMenu(null)} label="Snap points">
+          {arrangeOps.snapPoints(snapMenu.grip).map((p) => (
+            <MenuItem key={p.px} shortcut={`${Math.round(p.ratio * 100)}%`} onClick={() => { const g = snapMenu.grip; setSnapMenu(null); arrange({ kind: "resizeTo", grip: g, snap: p.px }, focusId ?? ""); }}>
+              {p.label.charAt(0).toUpperCase() + p.label.slice(1)}
+            </MenuItem>
+          ))}
+        </Popover>
+      )}
+
       {dragItem && (
         <>
-          {Array.from({ length: n }, (_, i) => i).filter((i) => allowed.has("pane") && !(dragItem.slot === "pane" && slotIndex.get(dragItem.id) === i)).map((i) => (
-            <div key={`z${i}`} class={`zone${dropHover.value === `pane:${i}` ? " hot" : ""}`} data-drop={`pane:${i}`} style={place(i)} aria-hidden="true">{names[i]}</div>
-          ))}
+          {canPane && Array.from({ length: n }, (_, i) => i).flatMap((i) => {
+            const filled = slots[i] !== null;
+            const before = filled && insertOk(i), after = filled && insertOk(i + 1);
+            const out = [];
+            if (self !== i) out.push(
+              <div key={`z${i}`} class={`zone${hot(`swap:${i}`)}`} data-drop={`swap:${i}`} style={{ ...place(i), marginLeft: before ? "26%" : 0, marginRight: after ? "26%" : 0 }} aria-hidden="true">{names[i]}</div>,
+            );
+            if (before) out.push(
+              <div key={`il${i}`} class="zone-hit" data-drop={`insert:${i}`} style={{ ...place(i), justifySelf: "start", width: "26%" }} aria-hidden="true">
+                <i class={`zone ins${hot(`insert:${i}`)}`} style={{ position: "absolute", top: 0, bottom: 0, left: i === 0 ? 0 : SEAM_BAR }} />
+              </div>,
+            );
+            if (after) out.push(
+              <div key={`ir${i}`} class="zone-hit" data-drop={`insert:${i + 1}`} style={{ ...place(i), justifySelf: "end", width: "26%" }} aria-hidden="true">
+                <i class={`zone ins${hot(`insert:${i + 1}`)}`} style={{ position: "absolute", top: 0, bottom: 0, right: i === n - 1 ? 0 : SEAM_BAR }} />
+              </div>,
+            );
+            return out;
+          })}
           {allowed.has("dock") && dragItem.slot !== "dock" && (
-            <div class={`zone${dropHover.value === "dock" ? " hot" : ""}`} data-drop="dock" aria-hidden="true"
-              style={dock ? dockStyle : { gridColumn: 1, gridRow: 1, alignSelf: "end", height: "34%", margin: 0 }}>Bottom dock</div>
+            <div class={`zone${hot("dock")}`} data-drop="dock" aria-hidden="true"
+              style={dock ? { ...dockStyle, zIndex: 48 } : { gridColumn: "1 / -1", gridRow: 1, alignSelf: "end", height: "30%", margin: 0, zIndex: 48 }}>Bottom dock</div>
           )}
+          {canTear && (
+            <div class={`tear-rim${hot("tear")}`} aria-hidden="true">
+              {rims.map((r) => <i key={r} data-rim={r} data-drop="tear" />)}
+            </div>
+          )}
+          {canTear && dropHover.value === "tear" && tearChip.value && (
+            <div class="tear-chip" aria-hidden="true" style={{ left: `${tearChip.value.x}px`, top: `${tearChip.value.y}px` }}><Icon name="popout" size={12} />New window</div>
+          )}
+        </>
+      )}
+
+      {ext && extApp && (
+        <>
+          {cols.length === 0 && n === 1 && <div class={`zone xz${xh("stage")}`} data-drop="stage" style={{ gridColumn: "1 / -1", gridRow: "1 / -1" }} aria-hidden="true">Open in Stage</div>}
+          {Array.from({ length: n }, (_, i) => i).flatMap((i) => {
+            if (!slots[i]) return cols.length === 0 && n === 1 ? [] : [<div key={`xs${i}`} class={`zone xz${xh(`slot:${i}`)}`} data-drop={`slot:${i}`} style={place(i)} aria-hidden="true">Place in Slot {i + 1}</div>];
+            const last = i === n - 1;
+            const out = [
+              <div key={`xw${i}`} class={`zone xz${xh(`swap:${i}`)}`} data-drop={`swap:${i}`} style={{ ...place(i), marginLeft: extInsert && i === 0 ? "26%" : 0, marginRight: extInsert ? "26%" : 0 }} aria-hidden="true">Replace {nameOf(i)}</div>,
+            ];
+            if (extInsert && i === 0) out.push(<div key="xi0" class={`zone xz ins-x${xh("insert:0")}`} data-drop="insert:0" style={{ ...place(i), justifySelf: "start", width: "24%" }} aria-hidden="true">Left</div>);
+            if (extInsert) out.push(<div key={`xi${i + 1}`} class={`zone xz ins-x${xh(`insert:${i + 1}`)}`} data-drop={`insert:${i + 1}`} style={{ ...place(i), justifySelf: "end", width: "24%" }} aria-hidden="true">{last ? "Right" : "Between"}</div>);
+            return out;
+          })}
+          {extDock && (
+            <div class={`zone xz${xh("dock")}`} data-drop="dock" aria-hidden="true"
+              style={dock ? { ...dockStyle, zIndex: 48 } : { gridColumn: "1 / -1", gridRow: 1, alignSelf: "end", height: "24%", margin: 0, zIndex: 48 }}>Bottom dock</div>
+          )}
+          <div class={`tear-rim${xh("tear")}`} aria-hidden="true">
+            {rims.map((r) => <i key={r} data-rim={r} data-drop="tear" />)}
+          </div>
+          <div class="sb-drag-ghost" role="presentation" style={{ left: `${ext.x}px`, top: `${ext.y}px` }}>
+            <AppIcon src={api.iconUrl(ext.appId)} size={14} fallback="box" />
+            <b>{ext.title}</b>
+            <span class="hint">{paneDropHint(externalPaneHover.value, Array.from({ length: n }, (_, i) => nameOf(i)))}</span>
+          </div>
         </>
       )}
     </div>

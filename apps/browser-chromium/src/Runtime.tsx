@@ -1,8 +1,8 @@
 import "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { mini, type EngineActionRequest } from "@mini/sdk";
-import { Button, ErrorNote, Spinner } from "@mini/kit";
-import { formatBytes, problemOf, statusLine, phaseLabel, downloadActive, type Status } from "./status";
+import { Button, ErrorNote, Spinner, inShell } from "@mini/kit";
+import { formatBytes, problemOf, statusLine, statusTone, phaseLabel, downloadActive, type Status } from "./status";
 import "./runtime.css";
 
 interface Running { store: string; pid: number | null; pages: number; product: string; stats?: { processes: number; memoryBytes: number } | null }
@@ -70,18 +70,20 @@ export function App() {
   };
   // The pack may manage only its own engine. Built-in switching stays in the shell's confirmation UI.
   const builtIn = () => mini.ui.openView({ app: "core", view: "settings", params: { section: "engine", sub: "engine", switchEngine: "system" } });
-  if (engine === undefined) return <main class="runtime"><h1>Chromium Engine Runtime</h1>{(error || loadError) ? <><ErrorNote error={error || loadError} /><Button onClick={refresh}>Try Again</Button></> : <Spinner />}</main>;
-  if (!engine) return <main class="runtime"><h1>Chromium Engine Runtime</h1><p>This engine is not installed.</p><Button onClick={refresh}>Refresh</Button></main>;
+  const hosted = inShell();
+  if (engine === undefined) return <main class="runtime">{!hosted && <h1>Chromium Engine Runtime</h1>}{(error || loadError) ? <><ErrorNote error={error || loadError} /><Button onClick={refresh}>Try Again</Button></> : <Spinner />}</main>;
+  if (!engine) return <main class="runtime">{!hosted && <h1>Chromium Engine Runtime</h1>}<p>This engine is not installed.</p><Button onClick={refresh}>Refresh</Button></main>;
   const d = engine.download;
   const active = downloadActive(d) || busy === "download" || busy === "repair";
   const fraction = d?.total ? Math.max(0, Math.min(1, d.received / d.total)) : undefined;
   const problem = problemOf(engine) ?? (d?.phase === "error" ? d.error || "The download did not finish." : undefined);
   const running = engine.running ?? [];
+  const tone = statusTone(engine);
   const disabled = !!busy;
   return <main class="runtime">
-    <header class="runtime-header"><div class="runtime-mark" aria-hidden="true">C</div><div><div class="runtime-eyebrow">BROWSER ENGINE</div><h1>Chromium Engine Runtime</h1><p>Chromium compatibility, managed by Mini.</p></div></header>
+    {!hosted && <header class="runtime-header"><div class="runtime-mark" aria-hidden="true">C</div><div><div class="runtime-eyebrow">BROWSER ENGINE</div><h1>Chromium Engine Runtime</h1><p>Chromium compatibility, managed by Mini.</p></div></header>}
     <section class="runtime-card" aria-label="Runtime controls">
-      <div class="runtime-heading"><h2>{active ? phaseLabel(d?.phase ?? "downloading") : engine.downloaded ? "Your runtime" : "Ready when you are"}</h2>{engine.selected && <span class="runtime-badge">Active default engine</span>}</div>
+      <div class="runtime-heading"><h2>{active ? phaseLabel(d?.phase ?? "downloading") : engine.downloaded ? "Your runtime" : "Ready when you are"}</h2><div class="runtime-pills"><span class={`runtime-pill ${tone.tone}`}><span class="dot" aria-hidden="true" />{tone.label}</span>{engine.selected && <span class="runtime-badge">Active default engine</span>}</div></div>
       <p class="runtime-status" aria-live="polite">{statusLine(engine)}</p>
       {(error || loadError) && <ErrorNote error={error || loadError} />}
       {problem && <ErrorNote error={problem} />}

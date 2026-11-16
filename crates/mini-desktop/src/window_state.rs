@@ -11,6 +11,11 @@ pub const DEFAULT_WIDTH: f64 = 1280.0;
 pub const DEFAULT_HEIGHT: f64 = 820.0;
 const MAX_SIZE: f64 = 16_000.0;
 
+/// The launcher strip (stage mode "strip"): [`MIN_WIDTH`] applies to the full stage only; a window shrunk to the strip
+/// may be this narrow, and is this wide when the shell names no width.
+pub const STRIP_MIN_WIDTH: f64 = 200.0;
+pub const STRIP_DEFAULT_WIDTH: f64 = 300.0;
+
 /// Pop-out windows (a single app view) may be much smaller than the main window.
 pub const POP_MIN_WIDTH: f64 = 420.0;
 pub const POP_MIN_HEIGHT: f64 = 280.0;
@@ -96,6 +101,37 @@ impl WindowState {
             self.y = None;
         }
         self
+    }
+}
+
+/// The width of a window shrunk to the strip: what the shell asked for (else the default), at least
+/// [`STRIP_MIN_WIDTH`] and never wider than the window's full-stage minimum `full_min` (then it would not be a strip).
+pub fn strip_width(requested: Option<f64>, full_min: f64) -> f64 {
+    let w = requested.filter(|w| w.is_finite()).unwrap_or(STRIP_DEFAULT_WIDTH);
+    w.clamp(STRIP_MIN_WIDTH, full_min.max(STRIP_MIN_WIDTH))
+}
+
+/// The width a window returns to from the strip: the full-stage width `saved` when it went into the strip (else the
+/// current width), at least the full-stage minimum, and no wider than its screen (`monitor_width`, when known).
+pub fn full_stage_width(saved: Option<f64>, current: f64, full_min: f64, monitor_width: Option<f64>) -> f64 {
+    let w = saved.filter(|w| w.is_finite()).unwrap_or(current);
+    let w = if w.is_finite() { w.clamp(full_min, MAX_SIZE) } else { full_min };
+    match monitor_width.filter(|m| m.is_finite() && *m > 0.0) {
+        Some(m) => w.min(m).max(full_min.min(m)),
+        None => w,
+    }
+}
+
+/// The width of a window at `x`, `width` wide, grown to the right by `by`: never past the right edge of its screen
+/// (`monitor`), and never narrower than it is.
+pub fn grown_width(x: f64, width: f64, by: f64, monitor: Option<MonitorRect>) -> f64 {
+    if !(x.is_finite() && width.is_finite() && by.is_finite()) || by <= 0.0 {
+        return width;
+    }
+    let wanted = (width + by).min(MAX_SIZE);
+    match monitor.filter(|&(mx, _, mw, _)| mx.is_finite() && mw.is_finite() && mw > 0.0) {
+        Some((mx, _, mw, _)) => wanted.min(mx + mw - x).max(width),
+        None => wanted,
     }
 }
 
@@ -242,6 +278,36 @@ mod tests {
         assert_eq!((s.width, s.height, s.x, s.y), (800.0, 600.0, Some(0.0), Some(0.0)));
         let no_screens = saved.sanitized(&[(0.0, 0.0, 0.0, 100.0)]);
         assert_eq!((no_screens.x, no_screens.y), (None, None));
+    }
+
+    #[test]
+    fn the_strip_has_its_own_minimum_and_the_full_stage_comes_back() {
+        assert_eq!(strip_width(Some(300.0), MIN_WIDTH), 300.0);
+        assert_eq!(strip_width(None, MIN_WIDTH), STRIP_DEFAULT_WIDTH);
+        assert_eq!(strip_width(Some(50.0), MIN_WIDTH), STRIP_MIN_WIDTH, "the strip minimum is 200, not 960");
+        assert_eq!(strip_width(Some(5000.0), MIN_WIDTH), MIN_WIDTH, "wider than the full-stage minimum is no strip");
+        assert_eq!(strip_width(Some(f64::NAN), MIN_WIDTH), STRIP_DEFAULT_WIDTH);
+        assert_eq!(strip_width(Some(600.0), POP_MIN_WIDTH), POP_MIN_WIDTH);
+        // back to the full stage: the width saved on the way in, never under the full-stage minimum
+        assert_eq!(full_stage_width(Some(1400.0), 300.0, MIN_WIDTH, Some(1920.0)), 1400.0);
+        assert_eq!(full_stage_width(None, 300.0, MIN_WIDTH, Some(1920.0)), MIN_WIDTH, "nothing saved: at least usable");
+        assert_eq!(full_stage_width(None, 1200.0, MIN_WIDTH, None), 1200.0, "already full: unchanged");
+        assert_eq!(full_stage_width(Some(700.0), 300.0, MIN_WIDTH, None), MIN_WIDTH);
+        assert_eq!(full_stage_width(Some(3000.0), 300.0, MIN_WIDTH, Some(1920.0)), 1920.0, "the screen got smaller");
+        assert_eq!(full_stage_width(Some(1400.0), 300.0, MIN_WIDTH, Some(800.0)), 800.0, "a screen narrower than the minimum");
+        assert_eq!(full_stage_width(Some(f64::NAN), f64::NAN, MIN_WIDTH, None), MIN_WIDTH);
+    }
+
+    #[test]
+    fn growing_stops_at_the_edge_of_the_screen() {
+        assert_eq!(grown_width(100.0, 500.0, 420.0, Some(SCREEN)), 920.0);
+        assert_eq!(grown_width(1200.0, 500.0, 420.0, Some(SCREEN)), 720.0, "clamped to the screen's right edge");
+        assert_eq!(grown_width(1500.0, 500.0, 420.0, Some(SCREEN)), 500.0, "already past the edge: never shrinks");
+        assert_eq!(grown_width(-1800.0, 500.0, 420.0, Some((-1920.0, 0.0, 1920.0, 1080.0))), 920.0, "a screen to the left");
+        assert_eq!(grown_width(100.0, 500.0, 420.0, None), 920.0, "no monitor information");
+        assert_eq!(grown_width(100.0, 500.0, 0.0, Some(SCREEN)), 500.0);
+        assert_eq!(grown_width(100.0, 500.0, f64::NAN, Some(SCREEN)), 500.0);
+        assert_eq!(grown_width(100.0, 500.0, -50.0, Some(SCREEN)), 500.0);
     }
 
     #[test]

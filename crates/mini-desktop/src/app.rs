@@ -5,15 +5,18 @@ use crate::bgrun::{self, BgRuntime};
 use crate::cap::{janitor, Core, MainThread, NativeCmd, Timeouts, WebviewCap};
 use crate::events::{EventSink, HostSink};
 use crate::ipc::{self, ShellIpc, WindowOp};
-use crate::native::{capture_state, MainView, MakeIpc, Native, NativeNote, Notify, Reply};
+use crate::magnet;
+use crate::native::{MainView, MakeIpc, Native, NativeNote, Notify, PopClosed, Reply};
 use crate::registry::{Registry, MAIN_WINDOW};
 use crate::window_state::{MonitorRect, WindowState, MIN_HEIGHT, MIN_WIDTH};
 use crate::{scripts, DesktopOptions};
 use anyhow::Context as _;
 use mini_contract::{BoxFuture, Capability, Event as HostEvent, HostEnv, MiniError, MiniResult};
 use mini_host::background::{Background, Snapshot};
+use mini_host::delivery::Delivery;
 use mini_host::{HostBuilder, RunningHost};
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::rc::{Rc, Weak};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -28,6 +31,140 @@ const TICK: Duration = Duration::from_millis(500);
 /// How often the host is asked whether apps that own pages are still allowed to.
 const JANITOR_EVERY: Duration = Duration::from_secs(5);
 const MEMORY_SAMPLE_EVERY: Duration = Duration::from_secs(5);
+
+/// How long a window has to answer `runtimeAbsorb` before the sender is told nothing was taken.
+pub(crate) const ANSWER_MS: u64 = 8000;
+/// At most this many transfers wait for an answer at once.
+const MAX_PENDING_SENDS: usize = 32;
+
+/// A `runtime.send` the target has not answered yet.
+#[derive(Debug, Clone, PartialEq)]
+struct PendingSend {
+    from: String,
+    to: String,
+    close_source: bool,
+    /// How many views were sent.
+    views: usize,
+    at: Instant,
+}
+
+/// What a target's answer means.
+#[derive(Debug, Clone, PartialEq)]
+struct SendOutcome {
+    from: String,
+    to: String,
+    /// Indexes of the views the target took (each below the number sent, ascending).
+    accepted: Vec<usize>,
+    /// The source asked to close, and every view was taken.
+    close_source: bool,
+}
+
+/// The transfers in flight, by nonce. Pure bookkeeping, so it is tested without an event loop.
+#[derive(Default)]
+struct PendingSends(HashMap<String, PendingSend>);
+
+impl PendingSends {
+    /// Remember a send. `false` when the nonce is already in use or too many are waiting (nothing is recorded).
+    fn add(&mut self, nonce: &str, from: &str, to: &str, close_source: bool, views: usize, now: Instant) -> bool {
+        if self.0.contains_key(nonce) || self.0.len() >= MAX_PENDING_SENDS {
+            return false;
+        }
+        self.0.insert(nonce.to_string(), PendingSend { from: from.to_string(), to: to.to_string(), close_source, views, at: now });
+        true
+    }
+
+    fn expired(p: &PendingSend, now: Instant) -> bool {
+        now.saturating_duration_since(p.at) >= Duration::from_millis(ANSWER_MS)
+    }
+
+    /// Window `by` answered `nonce`. Only the window the views were sent to may answer, and only in time; anything else
+    /// is ignored (a late answer leaves the entry for [`PendingSends::expire`], which tells the source).
+    fn answer(&mut self, nonce: &str, by: &str, accepted: &[usize], now: Instant) -> Option<SendOutcome> {
+        let p = self.0.get(nonce)?;
+        if p.to != by || Self::expired(p, now) {
+            return None;
+        }
+        let p = self.0.remove(nonce)?;
+        let mut accepted: Vec<usize> = accepted.iter().copied().filter(|i| *i < p.views).collect();
+        accepted.sort_unstable();
+        accepted.dedup();
+        let close_source = p.close_source && accepted.len() == p.views;
+        Some(SendOutcome { from: p.from, to: p.to, accepted, close_source })
+    }
+
+    /// Sends nobody answered in time: `(nonce, source window)`. The source is told nothing was taken; nothing closes.
+    fn expire(&mut self, now: Instant) -> Vec<(String, String)> {
+        let mut gone: Vec<(String, String)> = self.0.iter().filter(|(_, p)| Self::expired(p, now)).map(|(n, p)| (n.clone(), p.from.clone())).collect();
+        gone.sort();
+        for (nonce, _) in &gone {
+            self.0.remove(nonce);
+        }
+        gone
+    }
+
+    /// A window closed. Sends it was the target of fail (`(nonce, source window)`, for the source to be told); sends it
+    /// made are forgotten.
+    fn window_closed(&mut self, win: &str) -> Vec<(String, String)> {
+        let mut failed: Vec<(String, String)> = self.0.iter().filter(|(_, p)| p.to == win && p.from != win).map(|(n, p)| (n.clone(), p.from.clone())).collect();
+        failed.sort();
+        self.0.retain(|_, p| p.to != win && p.from != win);
+        failed
+    }
+
+    fn next_deadline(&self) -> Option<Instant> {
+        self.0.values().map(|p| p.at + Duration::from_millis(ANSWER_MS)).min()
+    }
+}
+
+/// Tell a shell that its `runtime.send` moved nothing.
+fn send_failed(native: &Native, from: &str, nonce: &str, reason: &str) {
+    native.run_in_shell_of(from, &scripts::runtime_sent_script(&json!({ "nonce": nonce, "accepted": [], "reason": reason })));
+}
+
+/// Make the `__MINI_SHELL__.magnet(...)` calls the tracker asked for; each offer carries the peer's title for the banner.
+fn push_magnet(native: &Native, pushes: impl IntoIterator<Item = magnet::Push>) {
+    for mut p in pushes {
+        if let Some(peer) = p.msg.get("peer").and_then(|v| v.as_str()).map(str::to_string) {
+            p.msg["peerTitle"] = json!(native.window_title(&peer));
+        }
+        native.run_in_shell_of(&p.window, &scripts::magnet_script(&p.msg));
+    }
+}
+
+/// A window is gone (closed, or the main window hidden): end a magnetic offer it was part of, and fail the transfers
+/// that were on their way to it.
+fn window_gone(native: &Native, magnet: &mut magnet::Tracker, pending: &mut PendingSends, id: &str) {
+    push_magnet(native, magnet.forget(id));
+    for (nonce, from) in pending.window_closed(id) {
+        send_failed(native, &from, &nonce, "That window was closed.");
+    }
+}
+
+/// Close a pop-out the way its close button does: the window goes, every shell and the host learn it, and Mini quits
+/// when it was the last thing on screen and nothing keeps Mini alive. Decided before the window is removed.
+fn close_pop_window(native: &mut Native, bgrt: &mut BgRuntime, proxy: &EventLoopProxy<UserEvent>, delivery: &Delivery, id: &str) -> Option<PopClosed> {
+    let decision = bgrt.close_pop(native);
+    let closed = native.close_pop(id)?;
+    native.push_windows(None);
+    crate::notifications::report_windows(delivery, native.main_visible(), native.pop_count(), false);
+    if decision == CloseDecision::CloseWindowThenQuit {
+        tracing::info!(window = %id, "the last window closed and nothing keeps Mini running: quitting");
+        let _ = proxy.send_event(UserEvent::Quit);
+    }
+    Some(closed)
+}
+
+/// Are all mouse buttons up? `None` where the OS is not asked (the tracker then waits for the window to settle).
+fn mouse_released() -> Option<bool> {
+    #[cfg(target_os = "macos")]
+    {
+        Some(objc2_app_kit::NSEvent::pressedMouseButtons() == 0)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        None
+    }
+}
 
 /// Menu commands that the shell handles (only the macOS menu bar sends them).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -372,6 +509,8 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
     let mut finisher = Finisher { running: Some(running), rt: rt.handle().clone(), profile: profile.clone(), done: false };
     let mut last_normal = saved;
     let mut dirty = false;
+    let mut magnet_state = magnet::Tracker::default();
+    let mut pending_sends = PendingSends::default();
     let mut shortcuts: Option<crate::shortcuts::Shortcuts> = None;
     let mut next_tick = Instant::now() + TICK;
     let mut next_memory_sample = Instant::now();
@@ -409,15 +548,94 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                 ShellIpc::Window(WindowOp::Appearance(a)) => native.set_appearance(&win, a),
                 // A pop-out closes alone, with its view and its pages (the main window's close is handled where the message arrives).
                 ShellIpc::Window(WindowOp::Close) => {
-                    if native.close_pop(&win).is_some() {
+                    if close_pop_window(&mut native, &mut bgrt, &proxy, &delivery, &win).is_some() {
+                        window_gone(&native, &mut magnet_state, &mut pending_sends, &win);
+                    }
+                }
+                // Never quits between closing the pop-out and showing the main window: the main window comes first.
+                ShellIpc::Window(WindowOp::MoveBack) => {
+                    if let Some(closed) = native.close_pop(&win) {
+                        window_gone(&native, &mut magnet_state, &mut pending_sends, &win);
+                        magnet_state.note_programmatic(MAIN_WINDOW, Instant::now());
+                        native.focus_main();
+                        native.restore_main_size();
+                        native.run_in_shell(&scripts::pop_back_script(&json!({ "appId": closed.app_id, "viewId": closed.view_id, "params": closed.params })));
+                        native.push_windows(None);
+                        crate::notifications::report_windows(&delivery, true, native.pop_count(), true);
+                    }
+                }
+                ShellIpc::Window(WindowOp::ShowMain) => {
+                    native.focus_main();
+                    crate::notifications::report_windows(&delivery, true, native.pop_count(), true);
+                }
+                ShellIpc::Window(WindowOp::Stage(op)) => {
+                    magnet_state.note_programmatic(&win, Instant::now());
+                    native.stage(&win, op);
+                    if win == MAIN_WINDOW {
+                        dirty = true;
+                    } else {
+                        native.window_changed(&win);
+                    }
+                }
+                ShellIpc::Window(WindowOp::Grow { edge, by }) => {
+                    magnet_state.note_programmatic(&win, Instant::now());
+                    native.grow(&win, edge, by);
+                }
+                ShellIpc::RuntimeViews(views) => {
+                    if native.set_views(&win, views) {
                         native.push_windows(None);
                     }
                 }
-                ShellIpc::Window(WindowOp::MoveBack) => {
-                    if let Some(closed) = native.close_pop(&win) {
-                        native.push_windows(None);
-                        native.run_in_shell(&scripts::pop_back_script(&json!({ "appId": closed.app_id, "viewId": closed.view_id, "params": closed.params })));
-                        native.focus_main();
+                ShellIpc::RuntimeSend(send) => {
+                    if send.to == win {
+                        send_failed(&native, &win, &send.nonce, "Those views are already in this window.");
+                    } else if !native.has_window(&send.to) {
+                        send_failed(&native, &win, &send.nonce, "That window was closed.");
+                    } else if !pending_sends.add(&send.nonce, &win, &send.to, send.close_source, send.views.len(), Instant::now()) {
+                        send_failed(&native, &win, &send.nonce, "Mini is still moving other views. Try again in a moment.");
+                    } else {
+                        // A hidden main window is shown before it is asked to take anything.
+                        if send.to == MAIN_WINDOW && !native.main_visible() {
+                            magnet_state.note_programmatic(MAIN_WINDOW, Instant::now());
+                            native.focus_main();
+                            native.restore_main_size();
+                            crate::notifications::report_windows(&delivery, true, native.pop_count(), true);
+                        }
+                        native.run_in_shell_of(&send.to, &scripts::runtime_absorb_script(&json!({ "from": win, "edge": send.edge.as_str(), "nonce": send.nonce, "views": send.views })));
+                    }
+                }
+                ShellIpc::RuntimeAbsorbed { nonce, accepted, reason } => {
+                    // Only the window the views went to may answer; a late or stray answer is ignored.
+                    if let Some(done) = pending_sends.answer(&nonce, &win, &accepted, Instant::now()) {
+                        let mut msg = json!({ "nonce": nonce, "accepted": done.accepted });
+                        if let Some(reason) = reason {
+                            msg["reason"] = json!(reason);
+                        }
+                        native.run_in_shell_of(&done.from, &scripts::runtime_sent_script(&msg));
+                        // A merge: the source closes once everything arrived. The target is on screen, so this never quits.
+                        if done.close_source && native.close_pop(&done.from).is_some() {
+                            window_gone(&native, &mut magnet_state, &mut pending_sends, &done.from);
+                            native.push_windows(None);
+                        }
+                        if !done.accepted.is_empty() {
+                            native.focus_window(&done.to);
+                            if done.to == MAIN_WINDOW {
+                                magnet_state.note_programmatic(MAIN_WINDOW, Instant::now());
+                                native.restore_main_size();
+                            }
+                        }
+                        crate::notifications::report_windows(&delivery, native.main_visible(), native.pop_count(), !done.accepted.is_empty());
+                    }
+                }
+                ShellIpc::RuntimeFocus { window_id } => {
+                    if native.focus_window(&window_id) {
+                        crate::notifications::report_windows(&delivery, native.main_visible(), native.pop_count(), true);
+                    }
+                }
+                // "Attach here": the other window sends everything it holds with the normal send protocol.
+                ShellIpc::RuntimePull { window_id, edge } => {
+                    if window_id != win && native.has_window(&window_id) {
+                        native.run_in_shell_of(&window_id, &scripts::runtime_send_all_script(&json!({ "to": win, "edge": edge.as_str() })));
                     }
                 }
                 ShellIpc::Window(WindowOp::Title(t)) => native.set_pop_title(&win, &t),
@@ -441,7 +659,12 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                     }
                 }
                 ShellIpc::OpenWindow(req) => {
-                    let outcome = if win == MAIN_WINDOW { native.open_window(target, &req) } else { Err("Only the main Mini window opens new windows.".to_string()) };
+                    // Any shell window may ask; the new window is placed beside the one that did.
+                    let outcome = native.open_window(target, &req, &win);
+                    // Placed beside the window that asked: near it, but nobody dragged it there.
+                    if let Ok(o) = &outcome {
+                        magnet_state.note_programmatic(&o.window_id, Instant::now());
+                    }
                     if outcome.as_ref().is_ok_and(|o| !o.reused) {
                         native.push_windows(None);
                     }
@@ -493,7 +716,10 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                     native.focus_main();
                     sink.emit(HostEvent::new("view.open", json!({ "appId": "core", "viewId": "settings", "slot": "pane" })));
                 }
-                MenuAction::ToggleSidebar => native.run_in_shell(&scripts::shell_command_script("toggleSidebar")),
+                MenuAction::ToggleSidebar => {
+                    let win = native.primary().unwrap_or(MAIN_WINDOW).to_string();
+                    native.run_in_shell_of(&win, &scripts::shell_command_script("toggleSidebar"));
+                }
                 MenuAction::Inspect => native.inspect_focused(),
                 MenuAction::Reload => native.reload_main(),
                 MenuAction::AllApps => {
@@ -508,29 +734,41 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                 if let Some(id) = native.window_id_of(window_id).map(str::to_string) {
                     if native.is_inspector(&id) {
                         native.close_inspector(&id);
-                    } else if native.close_pop(&id).is_some() {
-                        native.push_windows(None);
+                    } else if close_pop_window(&mut native, &mut bgrt, &proxy, &delivery, &id).is_some() {
+                        window_gone(&native, &mut magnet_state, &mut pending_sends, &id);
                     }
                 }
             }
             // The main window's close: quit, or (background Mini on, icon up) hide it and keep running.
             Event::UserEvent(UserEvent::CloseMain) => {
-                if bgrt.close_main(&native) == CloseDecision::Quit {
-                    let _ = proxy.send_event(UserEvent::Quit);
+                match bgrt.close_main(&mut native) {
+                    CloseDecision::Quit => {
+                        let _ = proxy.send_event(UserEvent::Quit);
+                    }
+                    // Hidden: it can no longer be attached to, or take views.
+                    _ => window_gone(&native, &mut magnet_state, &mut pending_sends, MAIN_WINDOW),
                 }
                 crate::notifications::report_windows(&delivery, native.main_visible(), native.pop_count(), false);
             }
             Event::WindowEvent { window_id, event: WindowEvent::CloseRequested, .. } if native.window_id_of(window_id) == Some(MAIN_WINDOW) => {
-                if bgrt.close_main(&native) == CloseDecision::Quit {
-                    let _ = proxy.send_event(UserEvent::Quit);
+                match bgrt.close_main(&mut native) {
+                    CloseDecision::Quit => {
+                        let _ = proxy.send_event(UserEvent::Quit);
+                    }
+                    // Hidden: it can no longer be attached to, or take views.
+                    _ => window_gone(&native, &mut magnet_state, &mut pending_sends, MAIN_WINDOW),
                 }
                 crate::notifications::report_windows(&delivery, native.main_visible(), native.pop_count(), false);
             }
             Event::UserEvent(UserEvent::Background(snap)) => bgrt.apply(snap),
             Event::UserEvent(UserEvent::OpenRequest) => bgrt.open(&native, target),
-            // macOS: the app was opened again (Spotlight, Launchpad, the Dock) while it had no window.
+            // macOS: the app was opened again (Spotlight, Launchpad, the Dock) while it had no window on screen.
             #[cfg(target_os = "macos")]
-            Event::Reopen { .. } => bgrt.open(&native, target),
+            Event::Reopen { has_visible_windows, .. } => {
+                if !has_visible_windows || (!native.main_visible() && native.pop_count() == 0) {
+                    bgrt.open(&native, target);
+                }
+            }
             Event::UserEvent(UserEvent::Tray(cmd)) => match cmd {
                 TrayCommand::Open => bgrt.open(&native, target),
                 TrayCommand::Settings => {
@@ -555,7 +793,7 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                 }
             },
             Event::UserEvent(UserEvent::Quit) | Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
-                last_normal = capture_state(native.window(), last_normal);
+                last_normal = native.main_state(last_normal);
                 finisher.finish(&mut native, last_normal);
                 exit = true;
             }
@@ -566,7 +804,15 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                 }
                 crate::notifications::report_windows(&delivery, native.main_visible(), native.pop_count(), false);
             }
-            Event::WindowEvent { event: WindowEvent::Focused(true), .. } => {
+            Event::WindowEvent { window_id, event: WindowEvent::Focused(true), .. } => {
+                // The window that had the keyboard last answers a host `view.open`: the shells learn when that changes.
+                if let Some(id) = native.window_id_of(window_id).map(str::to_string) {
+                    // The OS may nudge a window while it activates: that is not a drag towards another window.
+                    magnet_state.note_focused(&id, Instant::now());
+                    if native.focused(&id) {
+                        native.push_windows(None);
+                    }
+                }
                 crate::notifications::report_windows(&delivery, native.main_visible(), native.pop_count(), true);
             }
             Event::WindowEvent { window_id, event: WindowEvent::Resized(_), .. } => {
@@ -590,11 +836,18 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                     } else if !native.is_inspector(&id) {
                         native.window_changed(&id);
                     }
+                    // Magnetic proximity: the window being moved is the source, whichever it is.
+                    if !native.is_inspector(&id) {
+                        // Only a drag starts an offer: windows also report moves when they get the keyboard (Cmd-`).
+                        let mouse_down = mouse_released().map(|released| !released);
+                        let pushes = magnet_state.moved(&id, &native.window_rects(), mouse_down, Instant::now());
+                        push_magnet(&native, pushes);
+                    }
                 }
             }
             // The Dock's Quit (macOS) ends the loop without a Quit message from us.
             Event::LoopDestroyed => {
-                last_normal = capture_state(native.window(), last_normal);
+                last_normal = native.main_state(last_normal);
                 finisher.finish(&mut native, last_normal);
             }
             _ => {}
@@ -607,12 +860,19 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
         bgrt.sync_dock(&native, target);
         native.tick_occlusion();
         let now = Instant::now();
+        // The person let go of a window near another one: its shell starts the attach countdown.
+        if magnet_state.waiting_for_release() {
+            push_magnet(&native, magnet_state.tick(mouse_released(), now));
+        }
+        for (nonce, from) in pending_sends.expire(now) {
+            send_failed(&native, &from, &nonce, "The other window did not answer.");
+        }
         if now >= next_tick {
             next_tick = now + TICK;
             native.tick();
             if dirty {
                 dirty = false;
-                last_normal = capture_state(native.window(), last_normal);
+                last_normal = native.main_state(last_normal);
                 last_normal.save(&profile);
             }
         }
@@ -638,6 +898,9 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                 ControlFlow::WaitUntil(u) => u.min(next_memory_sample),
                 _ => next_memory_sample,
             };
+            // Finer than the tick: the release of a window dragged near another, and unanswered transfers.
+            let until = if magnet_state.waiting_for_release() { until.min(now + magnet::POLL) } else { until };
+            let until = pending_sends.next_deadline().map_or(until, |t| until.min(t));
             *control_flow = ControlFlow::WaitUntil(until);
         }
     });
@@ -688,4 +951,79 @@ async fn wait_for_signal() {
         }
     }
     let _ = tokio::signal::ctrl_c().await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ms(n: u64) -> Duration {
+        Duration::from_millis(n)
+    }
+
+    #[test]
+    fn pending_send_resolves_for_the_right_nonce_and_window() {
+        let mut p = PendingSends::default();
+        let t0 = Instant::now();
+        assert!(p.add("s-1", "win_2", "main", false, 3, t0));
+        assert!(!p.add("s-1", "win_3", "main", false, 1, t0), "a nonce in use is refused");
+        // an unknown nonce, and an answer from a window the views did not go to (even the source itself), are ignored
+        assert_eq!(p.answer("s-9", "main", &[0], t0 + ms(10)), None);
+        assert_eq!(p.answer("s-1", "win_3", &[0, 1, 2], t0 + ms(10)), None);
+        assert_eq!(p.answer("s-1", "win_2", &[0, 1, 2], t0 + ms(10)), None);
+        // the target's answer resolves it, once; indexes beyond what was sent are dropped
+        let done = p.answer("s-1", "main", &[2, 0, 7, 2], t0 + ms(20)).unwrap();
+        assert_eq!(done, SendOutcome { from: "win_2".into(), to: "main".into(), accepted: vec![0, 2], close_source: false });
+        assert_eq!(p.answer("s-1", "main", &[0], t0 + ms(30)), None);
+        assert_eq!(p.next_deadline(), None);
+    }
+
+    #[test]
+    fn pending_send_closes_the_source_only_when_every_view_was_accepted() {
+        let mut p = PendingSends::default();
+        let t0 = Instant::now();
+        let mut outcome = |nonce: &str, close: bool, accepted: &[usize]| {
+            assert!(p.add(nonce, "win_2", "win_3", close, 2, t0));
+            p.answer(nonce, "win_3", accepted, t0).unwrap().close_source
+        };
+        assert!(outcome("a", true, &[0, 1]));
+        assert!(outcome("b", true, &[1, 0, 1]), "order and repeats do not matter");
+        assert!(!outcome("c", true, &[0]), "one view stayed behind: the window stays");
+        assert!(!outcome("d", true, &[]));
+        assert!(!outcome("e", true, &[0, 5]), "an index that was never sent is not a view");
+        assert!(!outcome("f", false, &[0, 1]), "not asked to close");
+    }
+
+    #[test]
+    fn pending_send_expires_after_answer_ms() {
+        let mut p = PendingSends::default();
+        let t0 = Instant::now();
+        assert!(p.add("s-1", "win_2", "main", true, 1, t0));
+        assert!(p.add("s-2", "win_3", "main", true, 1, t0 + ms(500)));
+        assert_eq!(p.next_deadline(), Some(t0 + ms(ANSWER_MS)));
+        assert!(p.expire(t0 + ms(ANSWER_MS - 1)).is_empty());
+        // an answer that comes too late moves nothing and closes nothing; the source hears from the expiry
+        assert_eq!(p.answer("s-1", "main", &[0], t0 + ms(ANSWER_MS)), None);
+        assert_eq!(p.expire(t0 + ms(ANSWER_MS)), vec![("s-1".to_string(), "win_2".to_string())]);
+        assert!(p.expire(t0 + ms(ANSWER_MS)).is_empty(), "told once");
+        // the other is still in time
+        assert!(p.answer("s-2", "main", &[0], t0 + ms(ANSWER_MS)).unwrap().close_source);
+    }
+
+    #[test]
+    fn pending_send_fails_when_a_window_closes_and_stays_bounded() {
+        let mut p = PendingSends::default();
+        let t0 = Instant::now();
+        assert!(p.add("a", "win_2", "win_3", true, 1, t0));
+        assert!(p.add("b", "win_3", "main", true, 1, t0));
+        assert!(p.add("c", "main", "win_4", false, 1, t0));
+        // win_3 closes: what was on its way there failed (the source is told); what it sent is forgotten
+        assert_eq!(p.window_closed("win_3"), vec![("a".to_string(), "win_2".to_string())]);
+        assert_eq!(p.answer("b", "main", &[0], t0), None);
+        assert!(p.answer("c", "win_4", &[0], t0).is_some());
+        for i in 0..MAX_PENDING_SENDS {
+            assert!(p.add(&format!("n{i}"), "win_2", "main", false, 1, t0));
+        }
+        assert!(!p.add("one-too-many", "win_2", "main", false, 1, t0));
+    }
 }

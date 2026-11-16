@@ -1,6 +1,6 @@
-import { Bars, Button, Card, PageHead, Pill, Section, SegBar, Stat, Who, ago } from "@mini/kit";
+import { Bars, Button, Card, Pill, Section, SegBar, Stat, Who, ago } from "@mini/kit";
 import * as api from "../portal";
-import { Async, EmptyState, Page, RiskPill, useResource } from "../kitx";
+import { Async, EmptyState, Page, RiskPill, useResource, PageHead } from "../kitx";
 import { isAdminRole } from "../perms";
 import { useSession } from "../session";
 import { bare, plural } from "../util";

@@ -4,7 +4,10 @@
 // canvases (agent.css, `.ag-dither` and `.hero-orb`) stand in.
 import { useEffect, useRef } from "preact/hooks";
 
-/** `hero`: the full artwork behind a new chat. `thread`: only a faint rim of it, the middle left to the ground colour. */
+/**
+ * `hero`: the full artwork behind a new chat. `thread`: the same forest behind an open chat, clear at the canopy, the
+ * sunbeam's entry, the lit undergrowth and the margins, and a quiet dithered presence behind the reading lane.
+ */
 export type DitherVariant = "hero" | "thread";
 
 /** One art pixel covers this many CSS pixels; the canvas is scaled up with `image-rendering: pixelated`. */
@@ -65,11 +68,24 @@ function fbm(x: number, y: number, octaves: number): number {
 const FALL_X = -0.62, FALL_Y = 0.785;
 const blob = (nx: number, ny: number, cx: number, cy: number, rx: number, ry: number) => Math.exp(-(((nx - cx) / rx) ** 2 + ((ny - cy) / ry) ** 2));
 
+/** The scene at one point: the final brightness and warmth, and the light sources behind them (each in 0..1). */
+export interface ForestLight {
+  /** Brightness. */
+  lum: number;
+  /** How far the colour leans from grey-green moss to sunlit olive. */
+  warm: number;
+  /** The diagonal sunbeam, strongest where it enters at the top. */
+  beam: number;
+  /** The bright sky the beam falls from, upper right. */
+  sky: number;
+  /** The lit undergrowth, bottom left. */
+  glow: number;
+}
+
 /**
- * The scene at a point (`nx`, `ny` in 0..1; `aspect` is width / height so the beam keeps its angle at any size):
- * `lum` is brightness, `warm` how far the colour leans from moss to sunlit olive. Pure.
+ * The scene at a point (`nx`, `ny` in 0..1; `aspect` is width / height so the beam keeps its angle at any size). Pure.
  */
-export function forestLight(nx: number, ny: number, aspect: number): { lum: number; warm: number } {
+export function forestLight(nx: number, ny: number, aspect: number): ForestLight {
   const x = nx * aspect;
   const along = x * FALL_X + ny * FALL_Y;
   const across = x * FALL_Y - ny * FALL_X;
@@ -87,7 +103,39 @@ export function forestLight(nx: number, ny: number, aspect: number): { lum: numb
   const shade = 0.05 * blob(nx, ny, 0.5, 0.52, 0.4, 0.26) + 0.14 * blob(nx, ny, 0.1, 0.46, 0.3, 0.2) + 0.18 * blob(nx, ny, 0.97, 0.66, 0.34, 0.3);
   const lit = 0.3 + 0.7 * streak;
   const lum = 0.15 + 0.62 * beam * lit + 0.5 * sky * lit + 0.4 * glow * lit + 0.42 * (streak - 0.5) + 0.12 * (grain - 0.5) + 0.14 * (canopy - 0.5) - shade;
-  return { lum: clamp01(lum), warm: clamp01(glow * 1.15 + 0.3 * (canopy - 0.5) + 0.12 - (beam + sky) * 0.55) };
+  return { lum: clamp01(lum), warm: clamp01(glow * 1.15 + 0.3 * (canopy - 0.5) + 0.12 - (beam + sky) * 0.55), beam, sky, glow };
+}
+
+/** A thread holds the scene slightly below the hero, and lifts the midtones under the beam and the sky by up to this. */
+const THREAD_SCALE = 0.9;
+const THREAD_LIFT = 0.12;
+
+/**
+ * The brightness a thread paints at a point: the scene held a touch below the hero's (so the lit tones never glare
+ * beside text) with the midtones lifted where the beam and the sky fall, so the streaks still step across the ramp
+ * instead of sinking into its two darkest colours. Pure.
+ */
+export function threadTone({ lum, beam, sky }: Pick<ForestLight, "lum" | "beam" | "sky">): number {
+  const mid = 4 * lum * (1 - lum); // 1 at mid-grey, 0 at either end: the lift never washes out shadows or highlights
+  return clamp01(lum * THREAD_SCALE + THREAD_LIFT * clamp01(beam + sky) * mid);
+}
+
+/** Opacity of a thread's backdrop behind the reading lane, and where the artwork is meant to be seen. */
+export const THREAD_ALPHA_LANE = 0.26;
+export const THREAD_ALPHA_OPEN = 0.84;
+
+/**
+ * How much of the artwork a thread shows at a point (`nx`, `ny` in 0..1), from `THREAD_ALPHA_LANE` behind the reading
+ * lane to `THREAD_ALPHA_OPEN` across the upper canopy, the sunbeam's entry (upper right), the lit undergrowth (bottom
+ * left) and the margins. Every region is a smooth ramp, so the mask itself never draws an edge. Pure.
+ */
+export function threadAlpha(nx: number, ny: number): number {
+  const canopy = smoothstep(0.42, 0.24, ny);
+  const margins = smoothstep(0.18, 0.32, Math.abs(nx - 0.5));
+  const entry = blob(nx, ny, 0.74, 0.02, 0.3, 0.3);
+  const undergrowth = blob(nx, ny, 0.05, 1, 0.36, 0.3);
+  const open = Math.max(canopy, margins, entry, undergrowth);
+  return THREAD_ALPHA_LANE + (THREAD_ALPHA_OPEN - THREAD_ALPHA_LANE) * open;
 }
 
 /**
@@ -101,17 +149,17 @@ export function paintDither(px: Uint8ClampedArray, cols: number, rows: number, v
     const ny = (y + 0.5) / rows;
     for (let x = 0; x < cols; x++, o += 4) {
       const nx = (x + 0.5) / cols;
-      const { lum, warm } = forestLight(nx, ny, aspect);
-      const level = (thread ? lum * 0.62 : lum) * TOP;
+      const light = forestLight(nx, ny, aspect);
+      const level = (thread ? threadTone(light) : light.lum) * TOP;
       const floor = Math.floor(level);
       const step = Math.min(TOP, floor + (level - floor > BAYER8[((y & 7) << 3) | (x & 7)] ? 1 : 0));
       // The same matrix, shifted, decides the ramp: the two never line up into bands.
-      const c = (warm > BAYER8[(((y + 3) & 7) << 3) | ((x + 5) & 7)] ? OLIVE : MOSS)[step];
+      const c = (light.warm > BAYER8[(((y + 3) & 7) << 3) | ((x + 5) & 7)] ? OLIVE : MOSS)[step];
       px[o] = c[0];
       px[o + 1] = c[1];
       px[o + 2] = c[2];
-      // Behind a thread only the sides and corners show, and faintly: reading stays on the plain ground colour.
-      px[o + 3] = thread ? Math.round(255 * 0.5 * smoothstep(0.55, 1.25, Math.hypot((nx - 0.5) * 2, (ny - 0.5) * 1.2))) : 255;
+      // Behind a thread the forest frames the conversation; the text itself sits on cushions (agent.css, `.ag-art-thread`).
+      px[o + 3] = thread ? Math.round(255 * threadAlpha(nx, ny)) : 255;
     }
   }
 }

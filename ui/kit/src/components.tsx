@@ -506,7 +506,7 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
   }, []);
 }
 
-/** Icon from a package's icon.svg, drawn as a CSS mask so it takes `currentColor` and can never run script. */
+/** Icon from a package's icon.svg, drawn as an <img> so rich fills/gradients render faithfully while scripts can never run. */
 export function AppIcon({ src, size = 16, fallback = "box" }: { src: string; size?: number; fallback?: IconName | string }) {
   const [ok, setOk] = useState<boolean | null>(null);
   useEffect(() => {
@@ -518,8 +518,18 @@ export function AppIcon({ src, size = 16, fallback = "box" }: { src: string; siz
     return () => { live = false; };
   }, [src]);
   if (ok !== true) return <Icon name={fallback} size={size} />;
-  const m = `url("${src}") center / contain no-repeat`;
-  return <span aria-hidden="true" style={{ width: size, height: size, flex: "none", display: "inline-block", background: "currentColor", WebkitMask: m, mask: m }} />;
+  return (
+    <img
+      src={src}
+      alt=""
+      aria-hidden="true"
+      draggable={false}
+      width={size}
+      height={size}
+      class="mini-app-icon"
+      style={{ width: size, height: size, flex: "none", display: "block", objectFit: "contain", userSelect: "none" }}
+    />
+  );
 }
 
 /** Segmented progress ticks (the island and run card). `frac` 0..1 or explicit done/total. */

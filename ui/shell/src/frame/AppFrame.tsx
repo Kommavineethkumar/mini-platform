@@ -22,6 +22,8 @@ import { onPlaced } from "./layer/placed";
 import { rememberTitle } from "../state/frames";
 import { showAppMenu } from "../state/appMenu";
 import type { FrameHandoff, HandoffInit } from "../state/popHandoff";
+import { announce, announceFromFrame, forgetFrameAnnouncer } from "../state/announce";
+import { forgetCollabStatus, inTeamContext, recordCollabStatus, relayCollabLocal, resolveCollabScope, setAppCollabMode, wireCollabRelay } from "../state/collabScope";
 
 /** `lifecycle {state}` (CONTRACT § 5, "Frame lifecycle"); "discarding" is sent by state/frames.ts. */
 const lifecycleOf = (hidden: boolean | undefined) => (hidden ? "hidden" : "active");
@@ -138,6 +140,8 @@ export function AppFrame({ item, app, hidden, slotOverride, layered, surface, ha
 
     // The document the handoff controller last started (`hello.doc`), and the init it got (state/popHandoff.ts).
     let handoffDoc: { doc?: string; start?: HandoffInit } | undefined;
+    /** The scope this frame was last told (serialised), so an unchanged one is not sent twice. */
+    let scopeSent = "";
     const handler = async (msg: AppMessage) => {
       const { item: it, app: a, hidden: hid } = live.current;
       switch (msg.type) {
@@ -171,10 +175,12 @@ export function AppFrame({ item, app, hidden, slotOverride, layered, surface, ha
             if (ho && thisDoc !== handoffDoc) break; // a newer document said hello meanwhile: this init would be stale
             // `handoff: 1` with a `doc` token: the SDK completes handoffs explicitly and tells its repeats apart.
             const start = ho ? (thisDoc.start ??= ho.begin(msg.handoff === 1 && msg.doc !== undefined)) : { params: live.current.item.params };
+            const collab = resolveCollabScope(a.id);
+            scopeSent = collab ? JSON.stringify(collab) : "";
             post(reg.ctx, {
               type: "init", hostUrl: hostUrl(), token, app: { id: a.id, version: a.version }, desktop: isDesktop(),
               view: { id: view.id, instance: it.id, slot: (slotSent.current = slotFor(it.slot, slotOverride)), params: start.params, ...("resume" in start ? { resume: start.resume } : {}), ...("handoff" in start && start.handoff ? { handoff: start.handoff } : {}) },
-              context: contexts.value?.active ?? { workspace: "" }, theme: resolvedTheme.value, settings, ...(msg.id ? { re: msg.id } : {}),
+              context: contexts.value?.active ?? { workspace: "" }, theme: resolvedTheme.value, settings, ...(collab ? { collab } : {}), ...(msg.id ? { re: msg.id } : {}),
             });
             markReady(reg.ctx);
             ho?.ready(reg.ctx);
@@ -255,6 +261,29 @@ export function AppFrame({ item, app, hidden, slotOverride, layered, surface, ha
         case "mic.stop": case "mic.cancel":
           void micBridge.handle(micFrameOf(reg.ctx), msg);
           break;
+        // Collaborative rooms (docs/design/collaborative-sdk-and-accessibility.md § 4.5).
+        case "collab.scope.get": {
+          const scope = resolveCollabScope(a.id);
+          // No workspace yet: no answer, and the SDK keeps its fail-closed (read-only) fallback.
+          if (scope) { scopeSent = JSON.stringify(scope); post(reg.ctx, { type: "collab.scope", re: msg.id, scope }); }
+          break;
+        }
+        case "collab.local": // to this app's other frames here and in the other windows; never back to the sender
+          relayCollabLocal(reg.ctx, { room: msg.room, scopeKey: msg.scopeKey, payload: msg.payload });
+          break;
+        case "collab.mode": {
+          // The override is per app: every frame of the app hears the new scope from its own `pushScope` effect.
+          const changed = setAppCollabMode(a.id, msg.mode);
+          if (!changed) pushScope(true); // the asker always gets an answer
+          else if (inTeamContext.value) announce(msg.mode === "personal" ? `${a.manifest.name}: working in your personal copy.` : `${a.manifest.name}: back to the team workspace.`, { key: `collab-mode:${a.id}` });
+          break;
+        }
+        case "collab.status":
+          recordCollabStatus(it.id, { room: msg.room, status: msg.status, readOnly: msg.readOnly, peers: msg.peers });
+          break;
+        case "announce": // a hidden view does not speak; a visible one at most once per 500 ms
+          if (!hid) announceFromFrame(it.id, msg.text, msg.priority);
+          break;
         case "contextMenu": {
           const r = ref.current?.getBoundingClientRect();
           if (hid) break;
@@ -265,6 +294,17 @@ export function AppFrame({ item, app, hidden, slotOverride, layered, surface, ha
     };
 
     const reg = registerFrame({ itemId: item.id, appId: app.id, win, hostOrigin: new URL(hostUrl()).origin, handler });
+    // `collab.scope`: pushed when the context, the person's role or this app's personal-copy mode changes what the app may do.
+    wireCollabRelay();
+    function pushScope(force = false) {
+      const scope = resolveCollabScope(app.id);
+      if (!scope || !reg.ctx.ready) return;
+      const wire = JSON.stringify(scope);
+      if (!force && wire === scopeSent) return;
+      scopeSent = wire;
+      post(reg.ctx, { type: "collab.scope", scope });
+    }
+    const stopScope = effect(() => pushScope());
     const ro = new ResizeObserver(schedule);
     if (ref.current) ro.observe(ref.current);
     const onResize = () => follow(250);
@@ -297,7 +337,8 @@ export function AppFrame({ item, app, hidden, slotOverride, layered, surface, ha
       micBridge.release(micFrameOf(reg.ctx), "drop"); // the frame is gone: nobody to give audio to
       if (appHold) { appHold(); appHold = null; }
       releaseHold.current = null;
-      stop(); offPlaced?.(); ro.disconnect(); cancelAnimationFrame(raf);
+      stop(); stopScope(); offPlaced?.(); ro.disconnect(); cancelAnimationFrame(raf);
+      forgetCollabStatus(item.id); forgetFrameAnnouncer(item.id);
       if (!layered) {
         window.removeEventListener("resize", onResize); window.removeEventListener("scroll", schedule, true);
         for (const ev of motionEvents) document.removeEventListener(ev, onMotion, true);

@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { JSX } from "preact";
 import { mini } from "@mini/sdk";
-import { Badge, Button, Dialog, Icon, IconButton, IconSwapButton, Pill, RewindScrubber, Sheet, Spinner } from "@mini/kit";
+import { Badge, Button, Dialog, Icon, IconButton, IconSwapButton, inShell, Pill, RewindScrubber, Sheet, Spinner } from "@mini/kit";
 import type { RewindItem } from "@mini/kit";
 import { api, explain } from "./api";
-import { fileIcon, formatBytes, handOffPdf, type Checkpoint, type FileEntry, type Preview } from "./core";
+import { fileIcon, fileTone, formatBytes, handOffPdf, type Checkpoint, type FileEntry, type Preview } from "./core";
 import { normalizePath, WORKSPACE } from "./policy";
 
 // Keep path labels and actions in one small local helper set.
@@ -12,6 +12,14 @@ const parent = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf("/")
 const basename = (path: string) => path.slice(path.lastIndexOf("/") + 1) || "Workspace";
 
 type Filter = "all" | "files" | "folders" | "recent" | "blocked";
+
+export const APP_NAME = "Files";
+
+/** The shell title band names the open file (or folder); the app name and folder path ride along as the subtitle. */
+export function filesTitle(path: string, selection: string | null): [title: string, subtitle: string] {
+  const title = selection ? basename(selection) : path ? basename(path) : "Workspace";
+  return [title, path ? `${APP_NAME} · ${path}` : APP_NAME];
+}
 
 /** The rewind timeline ends at the file as it is now; that end is never a checkpoint. */
 export const CURRENT_ID = "current";
@@ -127,7 +135,7 @@ export function App() {
     });
     return () => { ro.disconnect(); offFind(); offNewCheckpoint(); offCheckpoints(); offParams(); };
   }, []);
-  useEffect(() => { mini.ui.setTitle("Files", path || "Active workspace"); }, [path]);
+  useEffect(() => { try { mini.ui?.setTitle?.(...filesTitle(path, selection)); } catch { /* not hosted */ } }, [path, selection]);
   useEffect(() => {
     if (!query.trim()) { setResults(null); return; }
     let live = true;
@@ -204,29 +212,31 @@ export function App() {
   };
 
   const renderPreview = () => {
-    if (!selection) return <div class="preview-empty"><Icon name="reader" size={28} /><strong>Choose a file to preview</strong><span>Your workspace files are ready in the list.</span></div>;
+    if (!selection) return <div class="preview-empty"><span class="empty-icon" aria-hidden="true"><Icon name="reader" size={20} /></span><strong>Choose a file to preview</strong><span>Select any file from the workspace list.</span></div>;
     if (!preview) return <div class="preview-empty"><Spinner /> <span>Reading {basename(selection)}</span></div>;
-    if (preview.kind === "pdf") return <div class="preview-empty" role="group" aria-label="PDF document"><Icon name="file" size={28} /><strong>{basename(selection)}</strong><span>{preview.summary}</span><Button kind="primary" icon="reader" onClick={() => void openInReader(selection)}>Open in Reader</Button><span>Reading view, search and page citations for you and the Agent.</span></div>;
-    if (["image", "binary", "oversize"].includes(preview.kind)) return <div class="preview-empty"><Icon name={preview.kind === "image" ? "image" : "file"} size={28} /><strong>{basename(selection)}</strong><span>{preview.summary}</span>{preview.kind === "image" && <span>Image previews are metadata only.</span>}</div>;
-    if (preview.kind === "csv") return <div class="csv-wrap"><table><tbody>{(preview.rows ?? []).map((row, ri) => <tr>{row.map((cell, ci) => ri === 0 ? <th scope="col">{cell}</th> : <td>{cell}</td>)}</tr>)}</tbody></table></div>;
+    if (preview.kind === "pdf") return <div class="preview-empty" role="group" aria-label="PDF document"><span class="empty-icon" aria-hidden="true"><Icon name="file" size={20} /></span><strong>{basename(selection)}</strong><span>{preview.summary}</span><Button kind="primary" icon="reader" onClick={() => void openInReader(selection)}>Open in Reader</Button><span>Open in Reader for page view, reflow, search, and citations.</span></div>;
+    if (["image", "binary", "oversize"].includes(preview.kind)) return <div class="preview-empty"><span class="empty-icon" aria-hidden="true"><Icon name={preview.kind === "image" ? "image" : "file"} size={20} /></span><strong>{basename(selection)}</strong><span>{preview.summary}</span>{preview.kind === "image" && <span>Image previews are metadata only.</span>}</div>;
+    if (preview.kind === "csv") return <div class="csv-wrap"><table><tbody>{(preview.rows ?? []).map((row, ri) => <tr>{row.map((cell) => ri === 0 ? <th scope="col">{cell}</th> : <td>{cell}</td>)}</tr>)}</tbody></table></div>;
     const content = edit ? draft : preview.kind === "html" ? preview.content ?? "" : preview.content ?? "";
     if (preview.kind === "json" && !edit && preview.tree !== undefined) return <div class="json-tree" role="tree" aria-label="JSON preview">{jsonNode(preview.tree, "root", 0, { nodes: 0, truncated: false })}</div>;
     return <div class="text-preview">{preview.outline?.length ? <nav aria-label="Markdown outline" class="outline">{preview.outline.map((item) => <span>{item}</span>)}</nav> : null}{edit ? <textarea aria-label={`Edit ${basename(selection)}`} value={draft} onInput={(e) => setDraft((e.currentTarget as HTMLTextAreaElement).value)} /> : preview.kind === "markdown" ? <pre class="markdown">{content}</pre> : <div class="numbered-code" role="group" aria-label="Code preview with line numbers"><pre class="line-numbers" aria-hidden="true">{content.split("\n").map((_, index) => index + 1).join("\n")}</pre><pre class="code">{content}</pre></div>}</div>;
   };
 
-  return <main class={`files ${narrow ? "narrow" : ""}`} ref={rootRef}>
-    <header class="toolbar">
-      <label class="root-switch"><Icon name="folder" size={14} /><select aria-label="Workspace folder" value={bookmarks.includes(path) ? path : ""} onChange={(e) => { const next = e.currentTarget.value; void loadFolder(next); }}><option value="">Active workspace</option>{bookmarks.map((b) => <option value={b}>{b || "Workspace root"}</option>)}</select></label>
-      <div class="toolbar-grow" />
-      {selection && <IconButton icon="history" label="Create checkpoint" onClick={() => void createCheckpoint()} />}
-      <IconButton icon="clock" label="Open checkpoints" onClick={openCheckpoints} />
-      <IconButton icon="star" label={bookmarks.includes(path) ? "Remove folder bookmark" : "Bookmark this folder"} active={bookmarks.includes(path)} onClick={() => void toggleBookmark()} />
-    </header>
-    <div class="location"><Button icon="chevron-left" label="Go to parent folder" size="sm" onClick={goBack} disabled={!path} /><nav aria-label="Breadcrumbs"> <button onClick={() => void loadFolder("")}>Workspace</button>{path.split("/").filter(Boolean).map((part, index, all) => { const to = all.slice(0, index + 1).join("/"); return <span class="crumb"><span aria-hidden="true">/</span><button onClick={() => void loadFolder(to)}>{part}</button></span>; })}</nav><span class="location-spacer" /><span class="location-count">{shown.length} items</span></div>
+  const shell = inShell();
+  const rootSwitch = <label class="root-switch"><Icon name="folder" size={14} /><select aria-label="Workspace folder" value={bookmarks.includes(path) ? path : ""} onChange={(e) => { const next = e.currentTarget.value; void loadFolder(next); }}><option value="">Active workspace</option>{bookmarks.map((b) => <option value={b}>{b || "Workspace root"}</option>)}</select></label>;
+  const folderActions = <>{selection && <IconButton icon="history" label="Create checkpoint" onClick={() => void createCheckpoint()} />}<IconButton icon="clock" label="Open checkpoints" onClick={openCheckpoints} /><IconButton icon="star" label={bookmarks.includes(path) ? "Remove folder bookmark" : "Bookmark this folder"} active={bookmarks.includes(path)} onClick={() => void toggleBookmark()} /></>;
+  const crumbs = <><Button icon="chevron-left" label="Go to parent folder" size="sm" onClick={goBack} disabled={!path} /><nav aria-label="Breadcrumbs"> <button onClick={() => void loadFolder("")}>Workspace</button>{path.split("/").filter(Boolean).map((part, index, all) => { const to = all.slice(0, index + 1).join("/"); return <span class="crumb"><span aria-hidden="true">/</span><button onClick={() => void loadFolder(to)}>{part}</button></span>; })}</nav></>;
+  const count = <span class="location-count">{shown.length} items</span>;
+  return <main class={`files${narrow ? " narrow" : ""}${shell ? " in-shell" : ""}`} ref={rootRef}>
+    {shell
+      // Hosted: one slim bar. The shell already shows the app's name and the open file, so only navigation and actions remain.
+      ? <header class="toolbar unified">{crumbs}<span class="toolbar-grow" />{count}{rootSwitch}{folderActions}</header>
+      : <><header class="toolbar">{rootSwitch}<div class="toolbar-grow" />{folderActions}</header>
+        <div class="location">{crumbs}<span class="location-spacer" />{count}</div></>}
     <div class="browser-body">
       <section class={`file-column ${narrow && showPreview ? "hidden-narrow" : ""}`} aria-label="Workspace files">
-        <div class="search-row"><Icon name="search" size={14}/><input ref={filterRef} value={query} onInput={(e) => setQuery(e.currentTarget.value)} onKeyDown={onListKey} placeholder="Filter files…" aria-label="Filter and search workspace files"/><kbd>⌘ P</kbd></div>
-        <div class="quick-filters" role="group" aria-label="Quick filters">{(["all", "files", "folders", "recent", "blocked"] as Filter[]).map((f) => <button class={filter === f ? "active" : ""} aria-pressed={filter === f} onClick={() => { setFilter(f); setQuery(""); }}>{f === "all" ? "All" : f[0]!.toUpperCase() + f.slice(1)}</button>)}</div>
+        <div class="search-row"><Icon name="search" size={14}/><input ref={filterRef} value={query} onInput={(e) => setQuery(e.currentTarget.value)} onKeyDown={onListKey} placeholder="Filter files…" aria-label="Filter and search workspace files"/><kbd>⌘P</kbd></div>
+        <div class="quick-filters" role="group" aria-label="Quick filters">{(["all", "files", "folders", "recent", "blocked"] as Filter[]).map((f) => <button type="button" class={`filter-chip${filter === f ? " active" : ""}`} aria-pressed={filter === f} onClick={() => { setFilter(f); setQuery(""); }}>{f === "all" ? "All" : f[0]!.toUpperCase() + f.slice(1)}</button>)}</div>
         {error && <div class="error-note" role="alert"><Icon name="warn" size={13}/>{error}<IconButton icon="x" label="Dismiss message" onClick={() => setError("")} /></div>}
         {busy && !entries.length ? <div class="loading"><Spinner/> Loading workspace</div> : <div class="file-list" role="listbox" aria-label="Files and folders" tabIndex={0} onKeyDown={onListKey}>
           {shown.map((entry) => {
@@ -234,22 +244,22 @@ export function App() {
             const blocked = "blocked" in entry && entry.blocked;
             const selected = selection === entry.path;
             return <button role="option" aria-selected={selected} class={`file-row ${selected ? "selected" : ""} ${blocked ? "blocked" : ""}`} onClick={() => selectEntry(entry)} title={blocked ? (entry as FileEntry).blockReason : entry.path}>
-              <Icon name={blocked ? "lock" : fileIcon({ kind: entry.kind, name })} size={15}/><span class="file-name">{name}</span>{blocked ? <Badge kind="warn">Blocked</Badge> : entry.kind === "dir" ? <span class="row-meta">Folder</span> : <span class="row-meta">{formatBytes(entry.size)}</span>}
+              <span class={`ficon tone-${blocked ? "blocked" : fileTone({ kind: entry.kind, name })}`} aria-hidden="true"><Icon name={blocked ? "lock" : fileIcon({ kind: entry.kind, name })} size={14}/></span><span class="file-name">{name}</span>{blocked ? <Badge kind="warn">Blocked</Badge> : entry.kind === "dir" ? <span class="row-meta">Folder</span> : <span class="row-meta mono">{formatBytes(entry.size)}</span>}
             </button>;
           })}
-          {!shown.length && <div class="empty-list"><Icon name="folder"/><strong>{query ? "No matches" : filter === "blocked" ? "No blocked paths here" : "This folder is empty"}</strong><span>{query ? "Try a shorter name or phrase." : "Create a file in your workspace and it will appear here."}</span></div>}
+          {!shown.length && <div class="empty-list"><span class="empty-icon" aria-hidden="true"><Icon name="folder" size={20}/></span><strong>{query ? "No matches" : filter === "blocked" ? "No blocked paths here" : "Folder is empty"}</strong><span>{query ? "Try a shorter name or phrase." : "Files in this workspace directory will appear here."}</span></div>}
         </div>}
       </section>
       <section class={`preview-column ${narrow && !showPreview ? "hidden-narrow" : ""}`} aria-label="File preview">
-        <div class="preview-head">{narrow && <IconButton icon="chevron-left" label="Back to files" onClick={() => setShowPreview(false)} />}<div class="preview-title"><Icon name={selection ? "file" : "reader"}/><strong>{selection ? basename(selection) : "Preview"}</strong>{selection && <span class="preview-path">{selection}</span>}{selection && <IconSwapButton icon="copy" activeIcon="check" label="Copy path" activeLabel="Copied path" size={14} onClick={copyPath} />}</div><span class="toolbar-grow" />{selection && preview?.content !== undefined && <>{edit ? <><Button size="sm" onClick={() => { setEdit(false); setDraft(preview.content ?? ""); }}>Cancel</Button><Button size="sm" kind="primary" onClick={() => void saveEdit()}>Save file</Button></> : <Button size="sm" onClick={() => setEdit(true)}>Edit</Button>}</>}</div>
-        {preview?.size !== undefined && <div class="preview-meta"><Pill icon={preview.kind === "markdown" ? "note" : preview.kind === "csv" ? "grid" : preview.kind === "pdf" ? "doc" : "code"}>{preview.kind}</Pill><span>{formatBytes(preview.size)}</span>{preview.language && <span>{preview.language}</span>}</div>}
+        <div class="preview-head">{narrow && <IconButton icon="chevron-left" label="Back to files" onClick={() => setShowPreview(false)} />}<div class="preview-title"><span class="ficon" aria-hidden="true"><Icon name={selection ? "file" : "reader"} size={14}/></span><strong>{selection ? basename(selection) : "Preview"}</strong>{selection && <span class="preview-path">{selection}</span>}{selection && <IconSwapButton icon="copy" activeIcon="check" label="Copy path" activeLabel="Copied path" size={14} onClick={copyPath} />}</div><span class="toolbar-grow" />{selection && preview?.content !== undefined && <>{edit ? <><Button size="sm" onClick={() => { setEdit(false); setDraft(preview.content ?? ""); }}>Cancel</Button><Button size="sm" kind="primary" onClick={() => void saveEdit()}>Save file</Button></> : <Button size="sm" onClick={() => setEdit(true)}>Edit</Button>}</>}</div>
+        {preview?.size !== undefined && <div class="preview-meta"><Pill icon={preview.kind === "markdown" ? "note" : preview.kind === "csv" ? "grid" : preview.kind === "pdf" ? "doc" : "code"}>{preview.kind}</Pill><span class="mono">{formatBytes(preview.size)}</span>{preview.language && <span class="mono">{preview.language}</span>}</div>}
         <div class="preview-content">{renderPreview()}</div>
-        {selection && <footer class="preview-footer"><span>Protected workspace preview</span><Button size="sm" icon="history" onClick={openCheckpoints}>Checkpoints</Button></footer>}
+        {selection && <footer class="preview-footer"><span>Workspace preview</span><Button size="sm" icon="history" onClick={openCheckpoints}>Checkpoints</Button></footer>}
       </section>
     </div>
     {checkpointOpen && <Sheet title="Checkpoints / Rewind" sub={selection ? basename(selection) : "Workspace snapshots"} onClose={() => setCheckpointOpen(false)} footer={selection ? <Button kind="primary" icon="plus" onClick={() => void createCheckpoint()}>Create checkpoint</Button> : undefined}>
       {timeline.length > 0 && <div class="rewind-wrap"><RewindScrubber items={timeline} value={inspectId} onChange={(id) => void inspectCheckpoint(id)} onRestore={askRestore} label={selection ? `Checkpoints of ${basename(selection)}` : "Workspace checkpoints"} restoreLabel="Restore" /></div>}
-      <div class="checkpoint-list">{checkpointRows.map((cp) => <article class={`checkpoint-card${inspectId === cp.id ? " inspected" : ""}`}><button class="checkpoint-main" aria-pressed={inspectId === cp.id} onClick={() => void inspectCheckpoint(cp.id)}><Icon name="history"/><span><strong>{cp.label}</strong><small>{cp.path} · {formatBytes(cp.size)} · {new Date(cp.createdAt).toLocaleString()}</small></span></button><Button size="sm" onClick={() => setRestoreTarget(cp)}>Restore</Button></article>)}{!checkpointRows.length && <div class="empty-list"><Icon name="history"/><strong>No checkpoints yet</strong><span>Create one before changing a file. Files also checkpoints automatically before writes.</span></div>}</div>
+      <div class="checkpoint-list">{checkpointRows.map((cp) => <article class={`checkpoint-card${inspectId === cp.id ? " inspected" : ""}`}><button class="checkpoint-main" aria-pressed={inspectId === cp.id} onClick={() => void inspectCheckpoint(cp.id)}><Icon name="history"/><span><strong>{cp.label}</strong><small>{cp.path} · {formatBytes(cp.size)} · {new Date(cp.createdAt).toLocaleString()}</small></span></button><Button size="sm" onClick={() => setRestoreTarget(cp)}>Restore</Button></article>)}{!checkpointRows.length && <div class="empty-list"><span class="empty-icon" aria-hidden="true"><Icon name="history" size={20}/></span><strong>No checkpoints yet</strong><span>Create one before changing a file. Files also checkpoints automatically before writes.</span></div>}</div>
       {diffText && <section class="diff-panel" aria-label="Checkpoint difference"><strong>Checkpoint comparison</strong><pre>{diffText}</pre></section>}
     </Sheet>}
     {restoreTarget && <Dialog title="Restore this checkpoint?" sub={`${restoreTarget.path} will be replaced with the saved version. The current file will be checkpointed first.`} onClose={() => setRestoreTarget(null)} footer={<><Button onClick={() => setRestoreTarget(null)}>Cancel</Button><Button kind="danger" onClick={async () => { try { await api.restore(restoreTarget.id); setRestoreTarget(null); await openFile(restoreTarget.path); await loadCheckpointList(restoreTarget.path); mini.ui.toast("Checkpoint restored"); } catch (e) { setError(explain(e)); } }}>Restore file</Button></>}><p class="restore-copy">You can compare or restore this file snapshot from the Checkpoints panel.</p></Dialog>}
