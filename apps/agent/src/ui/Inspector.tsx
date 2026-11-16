@@ -5,7 +5,9 @@ import { useState } from "preact/hooks";
 import type { ContextBreakdown, Conversation, PermissionDecision, Run } from "../core/types";
 import { TodoList, dur, kTokens, openInEditor, openRun } from "./common";
 import type { Controller, InspectorTab, UiState } from "./controller";
+import { ChangesPane } from "./ChangesPane";
 import { DiffView } from "./DiffView";
+import { TimelinePane } from "./TimelinePane";
 import { PlanCard } from "./PlanReviewCards";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -129,7 +131,7 @@ function FilesTab({ c, s, run, conv }: { c: Controller; s: UiState; run?: Run; c
   if (!diffs.length && !others.length) return empty(cpFiles ? `This run changed no files. Earlier runs changed ${cpFiles}; see Checkpoints under Run.` : "This run changed no files.");
   return (
     <>
-      {head("Changes")}
+      {head("This run's edits")}
       {diffs.map((st) => {
         const path = st.diff!.path;
         const note = notes[path];
@@ -320,7 +322,7 @@ export function Inspector({ c, s, sheet }: { c: Controller; s: UiState; sheet?: 
   const conv = s.conv;
   const runId = (s.session.conversationId === conv?.id ? s.session.runId : undefined) ?? conv?.lastRunId;
   const run = runId ? s.runs[runId] : undefined;
-  const tabs: { value: InspectorTab; label: string }[] = [{ value: "run", label: "Run" }, { value: "plan", label: "Plan" }, { value: "files", label: "Files" }, { value: "context", label: "Context" }, ...(conv?.bot ? [{ value: "bot" as const, label: "Bot" }] : [])];
+  const tabs: { value: InspectorTab; label: string }[] = [{ value: "run", label: "Run" }, { value: "plan", label: "Plan" }, { value: "files", label: "Changes" }, { value: "timeline", label: "Timeline" }, { value: "context", label: "Context" }, ...(conv?.bot ? [{ value: "bot" as const, label: "Bot" }] : [])];
   const tab = tabs.some((t) => t.value === s.inspectorTab) ? s.inspectorTab : "run";
   return (
     <>
@@ -333,7 +335,14 @@ export function Inspector({ c, s, sheet }: { c: Controller; s: UiState; sheet?: 
           <IconButton icon="x" size={13} label="Close inspector" onClick={() => c.toggleInspector(false)} />
         </div>
         <div class="ag-inspector-body" role="tabpanel" aria-label={tabs.find((t) => t.value === tab)!.label}>
-          {tab === "run" ? <RunTab c={c} s={s} run={run} conv={conv} /> : tab === "plan" ? <PlanTab c={c} s={s} conv={conv} /> : tab === "files" ? <FilesTab c={c} s={s} run={run} conv={conv} /> : tab === "context" ? <ContextTab c={c} s={s} conv={conv} /> : conv ? <BotTab c={c} s={s} conv={conv} /> : null}
+          {tab === "run" ? <RunTab c={c} s={s} run={run} conv={conv} /> : tab === "plan" ? <PlanTab c={c} s={s} conv={conv} /> : tab === "files" ? (
+            // One place for what changed: the repository as git sees it (staged, unstaged, against the base), then the edits of this run.
+            <>
+              {c.mini.git ? <ChangesPane c={c} s={s} /> : null}
+              {c.mini.git && <div class="ag-changes-sep" aria-hidden="true" />}
+              <FilesTab c={c} s={s} run={run} conv={conv} />
+            </>
+          ) : tab === "timeline" ? <TimelinePane c={c} s={s} /> : tab === "context" ? <ContextTab c={c} s={s} conv={conv} /> : conv ? <BotTab c={c} s={s} conv={conv} /> : null}
         </div>
       </aside>
     </>

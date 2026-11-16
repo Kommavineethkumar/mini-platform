@@ -2672,6 +2672,22 @@ export class AgentSession {
   }
 
   /**
+   * Reorder the queue: put a waiting message at index `to` (clamped). The queue goes out from the front, so this decides
+   * which follow-up runs next. False when the message is not queued or nothing moved.
+   */
+  moveQueued(id: string, to: number): boolean {
+    const at = this.state.queue.findIndex((q) => q.id === id);
+    if (at < 0) return false;
+    const dest = Math.max(0, Math.min(this.state.queue.length - 1, Math.trunc(to)));
+    if (dest === at) return false;
+    const queue = [...this.state.queue];
+    const [q] = queue.splice(at, 1);
+    queue.splice(dest, 0, q!);
+    this.set({ queue });
+    return true;
+  }
+
+  /**
    * Stop the current run. Queued messages stay queued until the next send (or `resume`), unless `returnQueued`: then they
    * leave the queue and are returned (for the composer to put back).
    */

@@ -499,7 +499,7 @@ describe("6 · Inspector", () => {
   it("Run: the run's facts, its trace and its checkpoints", async () => {
     const { c, views } = await openOn();
     expect(c.state.inspectorOpen).toBe(true);
-    expect([...pane().querySelectorAll('[role="tab"]')].map((t) => t.textContent)).toEqual(["Run", "Plan", "Files", "Context"]);
+    expect([...pane().querySelectorAll('[role="tab"]')].map((t) => t.textContent)).toEqual(["Run", "Plan", "Changes", "Timeline", "Context"]);
     expect(tab("Run").getAttribute("aria-selected")).toBe("true");
     const body = pane().querySelector(".ag-inspector-body")!;
     expect(body.getAttribute("aria-label")).toBe("Run");
@@ -526,8 +526,8 @@ describe("6 · Inspector", () => {
     expect(pane().querySelector('[aria-label="Plan: Tag the notes"]')!.textContent).toContain("List the notes");
     await click(btn("Approve & Execute", pane()));
     expect(approve).toHaveBeenCalled();
-    await click(tab("Files"));
-    expect(pane().querySelector(".ag-inspector-body")!.getAttribute("aria-label")).toBe("Files");
+    await click(tab("Changes"));
+    expect(pane().querySelector(".ag-inspector-body")!.getAttribute("aria-label")).toBe("Changes");
     expect(pane().textContent).toContain("src/a.ts");
     const made = byLabel("Files this run made or replaced", pane())!;
     expect(made.textContent).toContain("Summary note");
@@ -577,7 +577,7 @@ describe("6 · Inspector", () => {
     expect(root.textContent).toContain("Send a first message to pin context to this chat.");
     await act(async () => { await c.createBot("Orion"); });
     await act(() => { c.toggleInspector(true, "bot"); render(<Inspector c={c} s={c.state} sheet />, root); });
-    expect([...root.querySelectorAll('[role="tab"]')].map((t) => t.textContent)).toEqual(["Run", "Plan", "Files", "Context", "Bot"]);
+    expect([...root.querySelectorAll('[role="tab"]')].map((t) => t.textContent)).toEqual(["Run", "Plan", "Changes", "Timeline", "Context", "Bot"]);
     expect(root.querySelector(".ag-inspector-sheet")!.textContent).toContain("Orion");
     await click(btn("Open Bot Studio", root));
     expect(c.state.studioOpen).toBe(true);

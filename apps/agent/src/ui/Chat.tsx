@@ -1,6 +1,5 @@
 // A1 · Agent chat (full page / pane): conversation list, thread, composer.
 import { Button, Checkbox, Icon, IconButton, Pill, Popover, Skeleton, ago } from "@mini/kit";
-import { Fragment } from "preact";
 import { createPortal } from "preact/compat";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Conversation, ConversationSummary, ConvItem, RunCheckpoint } from "../core/types";
@@ -19,6 +18,7 @@ import { MemorySheet } from "./MemorySheet";
 import { Composer, NoModels, RunBody, StatusPill, attIcon, openRun, useCtl } from "./parts";
 import { turnBranches, type TurnBranches } from "./run/branches";
 import { Tasks } from "./Tasks";
+import { WorktreeDialog } from "./WorktreeDialog";
 
 /** "◀ 1/2 ▶" on a message that exists in more than one version: step between the branches that start here. */
 function TurnVersions({ c, v, busy }: { c: Controller; v: TurnBranches; busy: boolean }) {
@@ -353,6 +353,7 @@ function ConvRow({ c, s, cv, onPicked }: { c: Controller; s: UiState; cv: Conver
           <span class="t">{cv.title}</span>
           {cv.forkOf && <span class="ag-fork-badge" role="img" aria-label={`Forked from ${cv.forkOf.title}`} title={`Forked from ${cv.forkOf.title}`}><Icon name="split" size={10} /></span>}
           {branchCount > 1 && <span class="ag-fork-badge" role="img" aria-label={`${branchCount} branches`} title={`${branchCount} branches`}><Icon name="branch" size={10} />{branchCount}</span>}
+          {cv.worktree && <span class="ag-fork-badge ag-wt-badge" role="img" aria-label={`Worktree on ${cv.worktree.branch}`} title={`Works in ${cv.worktree.path} on ${cv.worktree.branch}`}><Icon name="folder" size={10} />{cv.worktree.branch.replace(/^mini\//, "")}</span>}
           {(cls || live === "error") && <span class={`ag-status-dot ${live === "error" ? "failed" : cls === "needs" ? "waiting" : "running"}`} aria-hidden="true" />}
           {unread && <span class="ubadge" role="img" aria-label="Unread: finished or needs you since you last looked" />}
           <span class={`status ${cls}`}>{cls ? label : ago(cv.updatedAt)}</span>
@@ -374,7 +375,7 @@ export function matchesFilter(s: Pick<UiState, "sessions" | "conv">, x: Conversa
   return true;
 }
 
-export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked }: { c: Controller; s: UiState; onTasks?: () => void; tasksOpen?: boolean; onNewBot?: () => void; onPicked?: () => void }) {
+export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWorktree }: { c: Controller; s: UiState; onTasks?: () => void; tasksOpen?: boolean; onNewBot?: () => void; onPicked?: () => void; onNewWorktree?: () => void }) {
   const [q, setQ] = useState("");
   const timer = useRef<ReturnType<typeof setTimeout>>();
   const [project, setProject] = useState("");
@@ -410,6 +411,7 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked }: { c: 
         <span style={{ flex: 1 }} />
         {onTasks && <IconButton icon="list" label={running > 1 ? `Tasks (${running} running)` : "Tasks"} active={tasksOpen} pressed={!!tasksOpen} onClick={onTasks} />}
         {onNewBot && <Button size="sm" icon="agent" haspopup="dialog" onClick={onNewBot}>New bot</Button>}
+        {onNewWorktree && c.mini.git && <IconButton icon="branch" label="New worktree thread: its own branch and folder" haspopup="dialog" onClick={onNewWorktree} />}
         <IconButton icon="plus" label="New chat" onClick={() => { c.newChat(); onPicked?.(); }} />
       </div>
       <div style={{ padding: "0 8px 6px" }}>
@@ -522,6 +524,9 @@ export function Chat({ c }: { c: Controller }) {
   const [page, setPage] = useState<"chat" | "tasks">("chat");
   // Bot Studio sheets: making a bot, and the open bot's settings.
   const [studio, setStudio] = useState<"new" | "settings" | null>(null);
+  const [worktreeOpen, setWorktreeOpen] = useState(false);
+  // The palette and ⌘⇧W ask for this dialog through the controller.
+  useEffect(() => { if (s.worktreeDialog) { setWorktreeOpen(true); c.set({ worktreeDialog: false }); } }, [s.worktreeDialog]);
   const convId = s.conv?.id;
   useEffect(() => setPage("chat"), [convId]);
   useEffect(() => { if (studio === "settings") setStudio(null); }, [convId]);
@@ -557,7 +562,7 @@ export function Chat({ c }: { c: Controller }) {
 
   return (
     <div class={`ag-shell ag-workspace${drawer ? " list-drawer" : ""}`}>
-      {listOpen && <ConvList c={c} s={s} onTasks={() => { setPage(page === "tasks" ? "chat" : "tasks"); closeDrawer(); }} tasksOpen={page === "tasks"} onNewBot={() => { setStudio("new"); closeDrawer(); }} onPicked={closeDrawer} />}
+      {listOpen && <ConvList c={c} s={s} onTasks={() => { setPage(page === "tasks" ? "chat" : "tasks"); closeDrawer(); }} tasksOpen={page === "tasks"} onNewBot={() => { setStudio("new"); closeDrawer(); }} onPicked={closeDrawer} onNewWorktree={() => { setWorktreeOpen(true); closeDrawer(); }} />}
       {drawer && <div class="ag-list-scrim" aria-hidden="true" onClick={() => setShowList(false)} />}
       <main class={`ag-main${hero ? " ag-hero" : page === "chat" ? " ag-art-thread" : ""}`}>
         {page === "chat" && <DitherBackdrop key={hero ? "hero" : "thread"} variant={hero ? "hero" : "thread"} />}
@@ -571,11 +576,16 @@ export function Chat({ c }: { c: Controller }) {
             </>
           )}
           {page === "chat" && (liveRun ?? currentRun) && (liveRun ?? currentRun)!.status !== "done" && <StatusPill status={(liveRun ?? currentRun)!.status} />}
-          {page === "chat" && (imode !== "act" || activeBranch || conv?.forkOf) && (
+          {page === "chat" && (imode !== "act" || activeBranch || conv?.forkOf || conv?.worktree) && (
             <span class="ag-topbar-badges">
               {imode !== "act" && <Pill kind="agent" icon={IMODE_INFO[imode].icon}>{IMODE_INFO[imode].label} mode</Pill>}
               {activeBranch && <Pill kind="neutral" icon="branch">{activeBranch.label}</Pill>}
               {conv?.forkOf && <Pill kind="neutral" icon="split">Fork</Pill>}
+              {conv?.worktree && (
+                <button type="button" class="ag-wt-pill" title={`Works in ${conv.worktree.path}. Show the changes`} onClick={() => c.toggleInspector(true, "files")}>
+                  <Pill kind="neutral" icon="branch">{conv.worktree.branch}</Pill>
+                </button>
+              )}
             </span>
           )}
           <span style={{ flex: 1 }} />
@@ -602,11 +612,11 @@ export function Chat({ c }: { c: Controller }) {
             <div class="ag-thread" aria-live="polite">
               {conv.items.map((it, i) =>
                 it.kind === "user" ? (
-                  <UserMessage key={it.id} c={c} it={it} canEdit={editable(c, s, conv)} versions={v2 ? turnBranches(conv, it.id, i) : undefined} busy={!!s.sessions[conv.id]?.running} />
+                  <div key={it.id} data-item={it.id} style={{ display: "contents" }}><UserMessage c={c} it={it} canEdit={editable(c, s, conv)} versions={v2 ? turnBranches(conv, it.id, i) : undefined} busy={!!s.sessions[conv.id]?.running} /></div>
                 ) : it.kind === "note" ? (
-                  <div class="note-line" key={it.id} role="status"><span>{it.text}</span></div>
+                  <div class="note-line" key={it.id} data-item={it.id} role="status"><span>{it.text}</span></div>
                 ) : s.runs[it.runId] ? (
-                  <Fragment key={it.id}><RunBody run={s.runs[it.runId]} c={c}
+                  <div key={it.id} data-item={it.id} style={{ display: "contents" }}><RunBody run={s.runs[it.runId]} c={c}
                     {...(v2 && it.runId === conv.lastRunId && !s.session.running ? {
                       onApprovePlan: (_r, mode) => void c.approvePlan(mode).catch(fail),
                       onRevisePlan: (_r, feedback) => void c.revisePlan(feedback).catch(fail),
@@ -614,7 +624,7 @@ export function Chat({ c }: { c: Controller }) {
                     } : {})}
                     {...(v2 && editable(c, s, conv) ? { onForkFromRun: () => void c.forkChat(it.id) } : {})} />
                     {v2 && rewindable(conv, it.runId) && <Rewind c={c} cp={rewindable(conv, it.runId)!} locked={!!s.sessions[conv.id]?.running} />}
-                  </Fragment>
+                  </div>
                 ) : (
                   <Skeleton key={it.id} width="50%" />
                 ),
@@ -631,6 +641,7 @@ export function Chat({ c }: { c: Controller }) {
       {v2 && <CommandPalette c={c} s={s} onTasks={() => setPage("tasks")} />}
       {v2 && <BotStudioModal c={c} s={s} />}
       {studio === "new" && <NewBotSheet c={c} s={s} onClose={() => setStudio(null)} />}
+      {worktreeOpen && <WorktreeDialog c={c} onClose={() => setWorktreeOpen(false)} />}
       {studio === "settings" && conv?.bot && <BotSettingsSheet key={conv.id} c={c} s={s} conv={conv} onClose={() => setStudio(null)} />}
     </div>
   );

@@ -1,4 +1,5 @@
 // System prompt and result shaping.
+import { worktreePrompt } from "./worktree";
 import { AGENT_APP_ID, type ActionInfo, type BotPersonaPreset, type InteractionMode, type Mode, type PinnedContextItem, type PlanArtifact, type RunOptions, type Source } from "./types";
 
 const MODE_TEXT: Record<Mode, string> = {
@@ -85,6 +86,7 @@ export function systemPrompt(opts: RunOptions, actions: ActionInfo[], now = Date
       "Research mode is on: gather several independent sources before answering, compare them, note disagreements, and end with a short list of the sources you used.",
     );
   }
+  if (opts.worktree?.path && opts.worktree.branch) lines.push("", worktreePrompt(opts.worktree));
   if (extras.project) lines.push("", extras.project);
   if (extras.skills) lines.push("", extras.skills);
   if (extras.botSkills) lines.push("", extras.botSkills);

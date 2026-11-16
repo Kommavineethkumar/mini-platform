@@ -880,3 +880,65 @@ button.todo-strip:hover { background: var(--hover); }
 @media (forced-colors: active) {
   .ag-art-thread .msg-agent, .ag-art-thread .composer:not(.hero) { border: 1px solid CanvasText; }
 }
+
+/* ---- Changes pane (git status + diff), worktree threads, timeline, queue order */
+.ag-changes { display: flex; flex-direction: column; gap: 8px; font-size: var(--fs-sm); }
+.ag-changes-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.ag-changes-where { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ag-changes-scope button { font-variant-numeric: tabular-nums; }
+.ag-changes-sum { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ag-changes .add, .ag-change-stat .add { color: var(--ok-ink, var(--ok)); font-family: var(--mono); font-size: var(--fs-meta); }
+.ag-changes .del, .ag-change-stat .del { color: var(--danger-ink); font-family: var(--mono); font-size: var(--fs-meta); }
+.ag-changes-warn { display: flex; gap: 6px; align-items: center; color: var(--warn-ink); }
+.ag-change-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.ag-change-row { display: flex; align-items: center; gap: 6px; min-width: 0; border-radius: 6px; padding: 1px 2px; }
+.ag-change-row:hover { background: var(--hover); }
+.ag-change-name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; border: 0; background: transparent; padding: 3px 2px; text-align: left; color: var(--ink); cursor: pointer; font: inherit; }
+.ag-change-name .p { font-family: var(--mono); font-size: var(--fs-meta); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ag-change-letter { flex: none; width: 15px; height: 15px; border-radius: 4px; display: inline-flex; align-items: center; justify-content: center; font: 600 10px/1 var(--mono); background: var(--fill2); color: var(--muted); }
+.ag-change-letter.k-ok { color: var(--ok-ink, var(--ok)); }
+.ag-change-letter.k-danger { color: var(--danger-ink); }
+.ag-change-letter.k-warn { color: var(--warn-ink); }
+.ag-change-letter.k-agent { color: var(--agent); }
+.ag-change-stat { flex: none; white-space: nowrap; }
+.ag-change-acts { flex: none; display: inline-flex; gap: 1px; opacity: 0; }
+.ag-change-row:hover .ag-change-acts, .ag-change-row:focus-within .ag-change-acts, .ag-change.open .ag-change-acts { opacity: 1; }
+@media (hover: none) { .ag-change-acts { opacity: 1; } }
+.ag-change.open { padding-bottom: 6px; }
+.ag-change-none { font-size: var(--fs-meta); padding: 2px 4px 6px 24px; }
+.ag-changes-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px; border-radius: 8px; background: var(--fill2); }
+.ag-commit { display: flex; flex-direction: column; gap: 6px; }
+.ag-commit textarea { width: 100%; box-sizing: border-box; resize: vertical; min-height: 44px; font: inherit; }
+.ag-commit-acts { display: flex; align-items: center; gap: 6px; }
+.ag-worktree-box { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px solid var(--hair); }
+.ag-changes-sep { height: 1px; background: var(--hair); margin: 6px 0; }
+.ag-wt-badge { max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ag-wt-pill { border: 0; background: transparent; padding: 0; cursor: pointer; }
+.ag-wt-form { display: flex; flex-direction: column; gap: 10px; }
+.ag-wt-form label { display: flex; flex-direction: column; gap: 4px; font-size: var(--fs-meta); color: var(--muted); }
+.ag-wt-form .inp { font-size: var(--fs-sm); }
+
+.ag-timeline { display: flex; flex-direction: column; gap: 8px; font-size: var(--fs-sm); }
+.ag-timeline-needs { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 8px; background: var(--fill2); color: var(--agent); }
+.ag-timeline-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.ag-timeline-day { font-size: var(--fs-meta); font-weight: 600; color: var(--muted); padding: 8px 0 2px; }
+.ag-timeline-ev { position: relative; display: flex; align-items: flex-start; gap: 8px; padding: 3px 0; }
+.ag-timeline-ev::before { content: ""; position: absolute; left: 9px; top: 0; bottom: 0; width: 1px; background: var(--hair); }
+.ag-timeline-dot { position: relative; z-index: 1; flex: none; width: 19px; height: 19px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: var(--side, var(--fill2)); color: var(--muted); border: 1px solid var(--hair); }
+.ag-timeline-ev.k-error .ag-timeline-dot { color: var(--danger-ink); }
+.ag-timeline-ev.k-approval .ag-timeline-dot, .ag-timeline-ev.k-question .ag-timeline-dot, .ag-timeline-ev.k-run .ag-timeline-dot { color: var(--agent); }
+.ag-timeline-ev.live .ag-timeline-dot { border-color: var(--agent); }
+.ag-timeline-body { flex: 1; min-width: 0; display: flex; flex-direction: column; border: 0; background: transparent; padding: 1px 4px; border-radius: 6px; text-align: left; font: inherit; color: var(--ink); cursor: pointer; }
+.ag-timeline-body:hover:not(:disabled) { background: var(--hover); }
+.ag-timeline-body:disabled { cursor: default; }
+.ag-timeline-body .l { overflow-wrap: anywhere; }
+.ag-timeline-body .d { font-size: var(--fs-meta); overflow-wrap: anywhere; }
+.ag-timeline-ev time { flex: none; font-size: var(--fs-meta); font-variant-numeric: tabular-nums; padding-top: 2px; }
+.ag-flash { animation: ag-flash 1.2s ease-out; }
+@keyframes ag-flash { from { box-shadow: 0 0 0 3px var(--focus-ring); } to { box-shadow: 0 0 0 3px transparent; } }
+@media (prefers-reduced-motion: reduce) { .ag-flash { animation: none; outline: 2px solid var(--focus-ring); } }
+
+.ag-queue-chip[draggable="true"] { cursor: grab; }
+.ag-queue-chip.dragging { opacity: .5; }
+.ag-queue-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.ag-queue-pos { flex: none; min-width: 16px; height: 16px; border-radius: 4px; display: inline-flex; align-items: center; justify-content: center; font: 600 10px/1 var(--mono); color: var(--muted); background: var(--fill2); }

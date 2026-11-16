@@ -170,7 +170,7 @@ export type BotCancelState = "cancelling" | "cancelled" | "unknown" | "kept";
 /** Which chats the navigator lists. */
 export type ChatFilter = "all" | "bots" | "running" | "unread";
 /** The inspector's tabs: the open run, the plan, changed files, what is in the context, the open bot. */
-export type InspectorTab = "run" | "plan" | "files" | "context" | "bot";
+export type InspectorTab = "run" | "plan" | "files" | "timeline" | "context" | "bot";
 /** Bot Studio's tabs. */
 export type BotStudioTab = "overview" | "builder" | "triggers" | "playground" | "runs";
 
@@ -253,6 +253,8 @@ export interface UiState {
   shortcutsOpen: boolean;
   inspectorOpen: boolean;
   inspectorTab: InspectorTab;
+  /** Ask the chat view to open the "New worktree thread" dialog (the palette and its shortcut set it). */
+  worktreeDialog?: boolean;
   studioOpen: boolean;
   /** The bot Bot Studio shows (absent: a new bot). */
   studioBotId?: string;

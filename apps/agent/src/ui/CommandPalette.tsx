@@ -36,10 +36,18 @@ export const SHORTCUTS: readonly { keys: string; label: string; group: string }[
   { keys: "mod+shift+e", label: "Copy this chat as Markdown", group: "Workspace" },
   { keys: "mod+shift+[", label: "Previous branch of this chat", group: "Workspace" },
   { keys: "mod+shift+]", label: "Next branch of this chat", group: "Workspace" },
+  { keys: "mod+alt+up", label: "Previous chat", group: "Chats" },
+  { keys: "mod+alt+down", label: "Next chat", group: "Chats" },
+  { keys: "mod+shift+o", label: "New chat", group: "Chats" },
+  { keys: "mod+shift+w", label: "New worktree thread (own branch and folder)", group: "Chats" },
+  { keys: "mod+shift+d", label: "Show the changes (git status and diff)", group: "Workspace" },
+  { keys: "mod+shift+l", label: "Show this chat's timeline", group: "Workspace" },
+  { keys: "mod+shift+enter", label: "Review the request the run is waiting on", group: "Run" },
   { keys: "mod+.", label: "Stop the run", group: "Run" },
   { keys: "enter", label: "Send (queues or steers while a run is going)", group: "Composer" },
   { keys: "alt+enter", label: "Send the other way (steer instead of queue, or queue instead of steer)", group: "Composer" },
   { keys: "shift+enter", label: "New line", group: "Composer" },
+  { keys: "alt+up", label: "Move a focused queued message up (alt+down: down)", group: "Composer" },
   { keys: "/", label: "Commands, templates and skills", group: "Composer" },
   { keys: "@", label: "Mention a bot, skill, memory or file", group: "Composer" },
 ];
@@ -68,6 +76,11 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
   out.push({ id: "tasks", label: "Open Tasks", group: "Workspace", icon: "list", words: "runs usage", run: () => (o.onTasks ? o.onTasks() : openView(c, { view: "tasks", slot: "full-page" })) });
   out.push({ id: "memory", label: "Open memory", group: "Workspace", icon: "note", keys: "mod+shift+m", run: () => c.openMemory() });
   out.push({ id: "inspector", label: s.inspectorOpen ? "Hide the inspector" : "Show the inspector", group: "Workspace", icon: "sidebar", keys: "mod+i", words: "run plan files context", run: () => c.toggleInspector() });
+  out.push({ id: "inspector.changes", label: "Show the changes", group: "Workspace", icon: "branch", keys: "mod+shift+d", words: "git diff status stage commit files", run: () => c.toggleInspector(true, "files") });
+  out.push({ id: "inspector.timeline", label: "Show this chat's timeline", group: "Workspace", icon: "clock", keys: "mod+shift+l", words: "history events approvals", run: () => c.toggleInspector(true, "timeline") });
+  if (c.mini.git) out.push({ id: "chat.worktree", label: "New worktree thread…", group: "Chats", icon: "branch", keys: "mod+shift+w", words: "git branch isolated parallel", run: () => c.set({ worktreeDialog: true }) });
+  if (conv?.worktree || c.mini.git) out.push({ id: "terminal.here", label: conv?.worktree ? `Open a terminal in ${conv.worktree.branch}` : "Open a terminal in the workspace", group: "This chat", icon: "term", words: "shell worktree", run: () => c.openTerminalHere() });
+  if (c.waitingRequest()) out.push({ id: "run.review", label: "Review the request the run is waiting on", group: "Run", icon: "shield", keys: "mod+shift+enter", words: "approve allow permission", run: () => c.reviewWaitingRequest() });
   out.push({ id: "inspector.context", label: "Inspect context, pins and rules", group: "Workspace", icon: "layers", words: "tokens breakdown permission", run: () => c.toggleInspector(true, "context") });
   out.push({ id: "shortcuts", label: "Keyboard shortcuts", group: "Workspace", icon: "keyboard", keys: "mod+/", run: () => c.toggleShortcuts(true) });
   for (const m of INTERACTION_MODES) {
@@ -214,10 +227,19 @@ export function CommandPalette({ c, s, onTasks }: { c: Controller; s: UiState; o
 }
 
 /** What a key press asks of the workspace, if anything (all need ⌘ or Ctrl, so typing is never taken). */
-export function shortcutFor(e: Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "shiftKey" | "altKey" | "isComposing">): "palette" | "shortcuts" | "inspector" | "studio" | "memory" | "stop" | "mode" | "export" | "branch-prev" | "branch-next" | undefined {
-  if (e.isComposing || e.altKey || !(e.metaKey || e.ctrlKey)) return undefined;
+export type WorkspaceShortcut =
+  | "palette" | "shortcuts" | "inspector" | "studio" | "memory" | "stop" | "mode" | "export" | "branch-prev" | "branch-next"
+  | "chat-prev" | "chat-next" | "chat-new" | "worktree" | "changes" | "timeline" | "review";
+
+export function shortcutFor(e: Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "shiftKey" | "altKey" | "isComposing">): WorkspaceShortcut | undefined {
+  if (e.isComposing || !(e.metaKey || e.ctrlKey)) return undefined;
   const k = e.key.toLowerCase();
-  if (e.shiftKey) return k === "b" ? "studio" : k === "m" ? "memory" : k === "y" ? "mode" : k === "e" ? "export" : k === "[" || k === "{" ? "branch-prev" : k === "]" || k === "}" ? "branch-next" : undefined;
+  // ⌘⌥↑ / ⌘⌥↓ (Ctrl+Alt elsewhere) walk the chat list; no other chord uses Alt, so typing with AltGr is never taken.
+  if (e.altKey) return !e.shiftKey && k === "arrowup" ? "chat-prev" : !e.shiftKey && k === "arrowdown" ? "chat-next" : undefined;
+  if (e.shiftKey) {
+    return k === "b" ? "studio" : k === "m" ? "memory" : k === "y" ? "mode" : k === "e" ? "export" : k === "[" || k === "{" ? "branch-prev" : k === "]" || k === "}" ? "branch-next"
+      : k === "o" ? "chat-new" : k === "w" ? "worktree" : k === "d" ? "changes" : k === "l" ? "timeline" : k === "enter" ? "review" : undefined;
+  }
   return k === "k" ? "palette" : k === "/" ? "shortcuts" : k === "i" ? "inspector" : k === "." ? "stop" : undefined;
 }
 
@@ -229,6 +251,8 @@ export function installShortcuts(c: Controller, target: Pick<Document, "addEvent
     if (!what) return;
     if (what === "stop" && !c.state.session.running) return;
     if ((what === "export" || what === "branch-prev" || what === "branch-next") && !c.state.conv) return;
+    if (what === "review" && !c.waitingRequest()) return;
+    if (what === "worktree" && !c.mini.git) return;
     e.preventDefault();
     if (what === "palette") c.togglePalette();
     else if (what === "shortcuts") c.toggleShortcuts();
@@ -238,6 +262,12 @@ export function installShortcuts(c: Controller, target: Pick<Document, "addEvent
     else if (what === "mode") c.cycleInteractionMode();
     else if (what === "export") void exportChat(c, "copy");
     else if (what === "branch-prev" || what === "branch-next") void c.stepChatBranch(what === "branch-next" ? 1 : -1);
+    else if (what === "chat-prev" || what === "chat-next") void c.stepChat(what === "chat-next" ? 1 : -1);
+    else if (what === "chat-new") c.newChat();
+    else if (what === "worktree") c.set({ worktreeDialog: true });
+    else if (what === "changes") c.toggleInspector(true, "files");
+    else if (what === "timeline") c.toggleInspector(true, "timeline");
+    else if (what === "review") c.reviewWaitingRequest();
     else c.stop();
   };
   target.addEventListener("keydown", on);
