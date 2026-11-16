@@ -21,20 +21,20 @@
 
 /* ---------------------------------------------------------------- colour: light */
 :root, .mini {
-  --desk:#e9e9ea; --side:#f2f2f3; --field:#fbfbfc; --ground:#ffffff; --raised:#ffffff; --raised2:#fbfbfc; --wash:#f6f6f7;
-  --ink:#111216; --ink2:#24262d; --muted:#545663; --faint:#7b7d8a;
-  --hair:rgba(0,0,0,.09); --hair2:rgba(0,0,0,.14); --hair3:rgba(0,0,0,.20);
-  --line:rgba(0,0,0,.09); --line-2:rgba(0,0,0,.14);
+  --desk:#e9e9ea; --side:#f2f2f3; --field:#ffffff; --ground:#fafafb; --raised:#ffffff; --raised2:#fbfbfc; --wash:#f4f4f6;
+  --ink:#111216; --ink2:#24262d; --muted:#545663; --faint:#636572;
+  --hair:rgba(0,0,0,.10); --hair2:rgba(0,0,0,.16); --hair3:rgba(0,0,0,.24);
+  --line:rgba(0,0,0,.10); --line-2:rgba(0,0,0,.16);
   --sel:rgba(0,0,0,.06); --hover:rgba(0,0,0,.035); --press:rgba(0,0,0,.065); --fill:rgba(0,0,0,.035); --fill2:rgba(0,0,0,.055);
   --highlight:rgba(255,255,255,.75);
   --pill:#ffffff;
-  --pill-shadow:0 0 0 .5px rgba(0,0,0,.14),0 1px 1.5px rgba(0,0,0,.06),inset 0 1px 0 var(--highlight);
+  --pill-shadow:0 0 0 .5px rgba(0,0,0,.18),0 1px 1.5px rgba(0,0,0,.07),inset 0 1px 0 var(--highlight);
   --hover-shadow:0 0 0 .5px rgba(0,0,0,.16),0 2px 6px rgba(0,0,0,.07),inset 0 1px 0 var(--highlight);
-  --card-shadow:0 0 0 .5px rgba(0,0,0,.12),0 1px 2px rgba(0,0,0,.04);
+  --card-shadow:0 0 0 .5px rgba(0,0,0,.16),0 1px 2px rgba(0,0,0,.06);
   --pop:#ffffff;
   --pop-shadow:0 0 0 .5px rgba(0,0,0,.15),0 2px 6px rgba(0,0,0,.05),0 22px 56px -16px rgba(0,0,0,.26);
   --win-shadow:0 0 0 .5px rgba(0,0,0,.15),0 4px 12px rgba(0,0,0,.05),0 30px 70px -20px rgba(0,0,0,.28);
-  --canvas-shadow:0 0 0 .5px rgba(0,0,0,.13),0 1px 3px rgba(0,0,0,.05);
+  --canvas-shadow:0 0 0 .5px rgba(0,0,0,.16),0 1px 3px rgba(0,0,0,.06);
   /* Materials (NU9): a translucent tint over a blurred, saturated backdrop, with a specular rim. Thin for menus and
      toasts, regular for the palette, the island card and sheets, chrome for toolbars over content. Each tint keeps text
      readable over any page (tokens.test.ts), and all of them turn opaque when transparency is reduced (the end of this
@@ -44,6 +44,8 @@
   --mat-rim:inset 0 1px 0 var(--highlight),inset 0 0 0 .5px rgba(255,255,255,.4);
   --float-bg:var(--mat-thin);
   --accent:var(--sys-accent); --on-accent:#ffffff; --link:#1f5fd1; --ink-fill:#111216; --on-ink:#ffffff;
+  /* Strong selection pill and its rim, a quiet focus/keyline, and the update tooltip (sidebar.css, native.css read these). */
+  --sel-strong:rgba(0,0,0,.08); --sel-strong-line:rgba(0,0,0,.11); --focus-line:rgba(0,0,0,.14); --upd-tip:#1d1e24; --on-upd-tip:#ffffff; --on-badge:#ffffff; --badge-red:#d92d20;
   --agent:#db660f; --agent-ink:#a84d09; --agent-wash:rgba(219,102,15,.10); --agent-line:rgba(219,102,15,.38);
   --progress:#2f6fe4; --progress-ink:#1d55c4; --progress-wash:rgba(47,111,228,.10);
   --ok:#178542; --ok-ink:#146c37; --ok-wash:rgba(23,133,66,.10);
@@ -89,6 +91,7 @@
   --mat-rim:inset 0 1px 0 var(--highlight),inset 0 0 0 .5px rgba(255,255,255,.05);
   --float-bg:var(--mat-thin);
   --accent:var(--sys-accent); --on-accent:#ffffff; --link:#7aa7ff; --ink-fill:#f5f5f7; --on-ink:#111216;
+  --sel-strong:rgba(255,255,255,.115); --sel-strong-line:rgba(255,255,255,.135); --focus-line:rgba(255,255,255,.2); --upd-tip:#f5f5f7; --on-upd-tip:#111216; --on-badge:#ffffff; --badge-red:#ff453a;
   --agent:#ff7a45; --agent-ink:#ff9466; --agent-wash:rgba(255,122,69,.12); --agent-line:rgba(255,122,69,.40);
   --progress:#6c98f8; --progress-ink:#8fb0ff; --progress-wash:rgba(108,152,248,.13);
   --ok:#4ade80; --ok-ink:#6ee79a; --ok-wash:rgba(74,222,128,.11);
@@ -312,7 +315,7 @@ button, [role="button"], [role="tab"], [role="menuitem"], [role="switch"], selec
 button, [role="button"], [role="tab"], [role="menuitem"], [role="switch"], .btn, .ib, .chip, .kbd, .cap, .sec, .phead, [role="menu"], [role="tablist"] { -webkit-user-select: none; user-select: none; }
 .btn, .ib, [role="tab"], [role="switch"] { transition: transform var(--t-release) var(--e-press), background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), filter var(--dur-fast) var(--ease); }
 .btn:active:not(:disabled), .ib:active:not(:disabled), [role="tab"]:active { transition-duration: var(--t-press); }
-.btn.primary { background: var(--sys-accent); color: #fff; }
+.btn.primary { background: var(--sys-accent); color: var(--on-accent); }
 .btn.primary:active:not(:disabled) { filter: brightness(.92); }
 .btn.danger:active:not(:disabled) { filter: brightness(.96); }
 .ib:hover:not(:disabled) { background: var(--fill2); }
@@ -631,7 +634,6 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
 /* ---------------------------------------------------------------- shared app surfaces (Linear / Raycast / Agent restraint)
    Calm neutral planes, crisp 1 px hairlines, zero neon background spotlights, and understated controls. */
 .mini-app-icon { display: block; flex: none; user-select: none; -webkit-user-drag: none; }
-.dark .card { background: var(--raised); box-shadow: var(--card-shadow); }
 .ns-stage, .dark .ns-stage, .dark.ns-stage { background-color: var(--ground); background-image: none; }
 .ns-glass-card { background: var(--raised); border-radius: var(--r-xl); box-shadow: var(--card-shadow); }
 .ns-composer { background: var(--raised); border-radius: var(--r-2xl); box-shadow: var(--pill-shadow); transition: box-shadow var(--dur-fast) var(--ease); }

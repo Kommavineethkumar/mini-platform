@@ -9,6 +9,8 @@ import { chooseEngine, type Choice, type SpeechProvider } from "./core/providers
 import { face, initial, isOpen, reduce, type Event } from "./core/session";
 import { effectiveLanguage } from "./core/settings";
 import { toSpeakable } from "./core/speechText";
+import { NoiseGate } from "./core/gate";
+import { acknowledgement, echoesSpoken, isNonSpeech, type Spoken } from "./core/narration";
 import type { Face, Session, VoiceError, VoiceSettings } from "./core/types";
 import type { Clip, Meter, Recording } from "./platform/recorder";
 import type { Tts } from "./platform/tts";
@@ -24,8 +26,9 @@ export interface Platform {
   speechProviders(): Promise<SpeechProvider[]>;
   webSpeech: RecognitionCtor | null;
   canRecord(): boolean;
-  startRecording(o: { deviceId: string; onLevel: (v: number) => void; maxMs: number; onAutoStop: () => void }): Promise<Recording>;
-  startMeter(deviceId: string, onLevel: (v: number) => void): Promise<Meter | null>;
+  /** `onRaw` gets the unsmoothed RMS (0..1) of every reading, for the noise gate. */
+  startRecording(o: { deviceId: string; onLevel: (v: number) => void; onRaw?: (v: number) => void; maxMs: number; onAutoStop: () => void }): Promise<Recording>;
+  startMeter(deviceId: string, onLevel: (v: number) => void, onRaw?: (v: number) => void): Promise<Meter | null>;
   startWebSpeech(ctor: RecognitionCtor, o: { lang: string; onInterim: (t: string) => void }): WebSession;
   transcribe(clip: Clip, o: { language?: string; provider?: string }): Promise<string>;
   /** The Agent's recent runs (`agent.runs.list.v1`). Throws when that is not available. */
@@ -40,6 +43,8 @@ export interface Platform {
   handOff(launch: AgentLaunch): void;
   /** A short message to the person. */
   notify(text: string): void;
+  /** Open where the person grants Voice the microphone (the Library). */
+  allowMic?(): void;
   tts: Tts | null;
 }
 
@@ -57,6 +62,10 @@ const RUN_WAIT_MS = 8000;
 export const CLOSE_AFTER_SPOKEN_MS = 1200;
 export const CLOSE_AFTER_SILENT_MS = 2600;
 export const LEVELS = 96;
+/** An open session that nobody talks to closes after this long (the original Mini's `idleStop`). */
+export const IDLE_STOP_MS = 90_000;
+/** After Mini stops speaking its echo is still in the room: the gate stays raised this long. */
+export const ECHO_TAIL_MS = 1500;
 
 class Failure extends Error {
   constructor(readonly error: VoiceError) { super(error.message); }
@@ -85,6 +94,14 @@ export class VoiceController {
   private cancelClose: (() => void) | null = null;
   private disposed = false;
   private cancelWait: (() => void) | null = null;
+  private cancelIdle: (() => void) | null = null;
+  private grantOpened = false;
+  private gate = new NoiseGate(true);
+  private rawSeen = false;
+  private spoken: Spoken[] = [];
+  private lastSpokeAt = -Infinity;
+  /** The line Mini says while the agent works, for presenters that want to show it too. */
+  narrationSink: ((line: string) => void) | null = null;
 
   /** Called with every smoothed input level (0..1) as it arrives, for the live meter. */
   levelSink: ((v: number) => void) | null = null;
@@ -116,6 +133,7 @@ export class VoiceController {
     if (this.open && this.s.phase !== "error") { this.orbClick(); return; }
     this.touch();
     this.dispatch({ type: "open", source });
+    this.armIdle();
     if (this.p.settings().wake === "tap") this.dispatch({ type: "ready" });
     else await this.begin("toggle");
   }
@@ -129,6 +147,7 @@ export class VoiceController {
     if (s.phase === "thinking") this.interruptThinking();
     this.pressedAt = this.p.now();
     if (!this.open || s.phase === "error") this.dispatch({ type: "open", source });
+    this.armIdle();
     if (this.s.muted) this.dispatch({ type: "unmute" }); // pressing to talk is asking to be heard
     await this.begin("hold");
   }
@@ -194,6 +213,13 @@ export class VoiceController {
   retry() {
     this.touch();
     if (this.s.phase !== "error") return;
+    // A missing grant: open where it is given (the Library), then listen again on the next press.
+    if (this.s.error?.kind === "mic_grant" && !this.grantOpened && this.p.allowMic) {
+      this.grantOpened = true;
+      this.p.allowMic();
+      return;
+    }
+    this.grantOpened = false;
     this.dispatch({ type: "ready" });
     this.pressedAt = this.p.now();
     void this.begin("toggle");
@@ -216,21 +242,26 @@ export class VoiceController {
       this.stopSpeechOutput();
       this.heardSpeech = false;
       this.lastLoud = p.now();
+      this.rawSeen = false;
+      this.gate.enabled = settings.noiseGate;
+      this.gate.newTurn(p.now());
       this.levels.fill(0);
       const onLevel = (v: number) => this.onLevel(v, mine);
+      const onRaw = (v: number) => this.onRaw(v, mine);
       if (this.choice.engine === "server") {
         if (!p.canRecord()) throw Object.assign(new Error("recording unsupported"), { name: "unsupported" });
-        const rec = await p.startRecording({ deviceId: settings.inputDevice, onLevel, maxMs: MAX_RECORD_MS, onAutoStop: () => { if (mine === this.session) void this.stop(); } });
+        const rec = await p.startRecording({ deviceId: settings.inputDevice, onLevel, onRaw, maxMs: MAX_RECORD_MS, onAutoStop: () => { if (mine === this.session) void this.stop(); } });
         if (mine !== this.session) { rec.cancel(); return; }
         this.rec = rec;
       } else {
-        this.meter = await p.startMeter(settings.inputDevice, onLevel);
+        this.meter = await p.startMeter(settings.inputDevice, onLevel, onRaw);
         if (mine !== this.session) { this.meter?.stop(); this.meter = null; return; }
         const web = p.startWebSpeech(p.webSpeech!, { lang: effectiveLanguage(settings, p.navigatorLanguage()), onInterim: (t) => { if (mine === this.session) { this.lastLoud = p.now(); this.heardSpeech = true; this.dispatch({ type: "interim", text: t }); } } });
         this.web = web;
         void web.done.then((r) => this.onWebDone(mine, r));
       }
       this.dispatch({ type: "listening", engine: this.choice.engine, mode });
+      this.armIdle();
       if (this.releasedWhileStarting) this.applyRelease();
     } catch (e) {
       if (mine === this.session) this.fail(explainMic(e));
@@ -248,9 +279,44 @@ export class VoiceController {
     const s = this.s;
     if (s.phase !== "listening" || s.mode !== "toggle" || !this.p.settings().autoSend) return;
     const t = this.p.now();
-    if (v > SPEECH_ON) this.heardSpeech = true;
-    if (v > SPEECH_OFF) this.lastLoud = t;
+    // With the gate listening, it decides what is speech (onRaw); until it knows the room, the meter's own thresholds do.
+    if (!this.gated) {
+      if (v > SPEECH_ON) this.heardSpeech = true;
+      if (v > SPEECH_OFF) this.lastLoud = t;
+    }
     if (this.heardSpeech && t - this.lastLoud >= SILENCE_MS) { this.heardSpeech = false; void this.stop(); }
+  }
+
+  /** The noise gate is on, getting raw levels and has learned the room. */
+  private get gated() { return this.gate.enabled && this.rawSeen && !this.gate.state.calibrating; }
+
+  /** Mini's own voice is playing, or its echo still hangs in the room. */
+  private get playing() { return this.speaking || this.p.now() - this.lastSpokeAt < ECHO_TAIL_MS; }
+
+  private onRaw(raw: number, mine: number) {
+    if (mine !== this.session) return;
+    this.rawSeen = true;
+    if (!this.gate.enabled) return;
+    const t = this.p.now();
+    const st = this.gate.feed(raw, t, this.playing);
+    if (st.calibrating) return;
+    if (this.gate.onset) { this.heardSpeech = true; this.armIdle(); }
+    if (st.speaking) this.lastLoud = t;
+  }
+
+  /** Re-arm the 90 s idle stop. */
+  private armIdle() {
+    this.cancelIdle?.(); this.cancelIdle = null;
+    if (!this.open || this.disposed) return;
+    this.cancelIdle = this.p.after(IDLE_STOP_MS, () => { this.cancelIdle = null; this.onIdle(); });
+  }
+  private onIdle() {
+    if (!this.open) return;
+    const ph = this.s.phase;
+    // Busy or mid-sentence: not idle, look again later.
+    if (ph === "thinking" || ph === "answering" || this.speaking || this.starting || (ph === "listening" && this.heardSpeech)) { this.armIdle(); return; }
+    this.p.notify("Voice stopped listening after 90 seconds of silence.");
+    this.end();
   }
 
   /** Stop recording and carry on to transcription (Done, key release, silence, the recording's own limit). */
@@ -261,19 +327,21 @@ export class VoiceController {
     this.dispatch({ type: "stopped" });
     this.stopMeter();
     this.level = 0;
+    const rec = this.rec;
+    this.rec = undefined;
     try {
       if (s.engine === "browser") { this.web?.stop(); return; } // the words arrive through onWebDone
-      const rec = this.rec;
-      this.rec = undefined;
       if (!rec) return;
       const clip = await rec.stop();
       if (mine !== this.session) return;
       if (clip.durationMs < MIN_SPEECH_MS) throw new Failure(TOO_SHORT);
-      if (clip.peak < SILENCE_RMS) throw new Failure(NO_SPEECH);
+      // Nothing rose above the room: no point asking a model, which would invent words for silence.
+      if (clip.peak < SILENCE_RMS || (this.gated && clip.peak < Math.max(SILENCE_RMS, this.gate.state.floor * 1.5))) throw new Failure(NO_SPEECH);
       const text = await this.p.transcribe(clip, { language: this.p.settings().language || undefined, provider: this.choice.provider });
       if (mine !== this.session) return;
       await this.deliver(text, mine);
     } catch (e) {
+      try { rec?.cancel(); } catch { /* already released */ } // a recording that would not stop must not keep the microphone
       if (mine === this.session) this.fail(e instanceof Failure ? e.error : explainTranscribe(e));
     }
   }
@@ -290,8 +358,11 @@ export class VoiceController {
   // ---------------------------------------------------------------- hand-off to the Agent
   private async deliver(raw: string, mine: number) {
     const text = cleanTranscript(raw);
-    if (!text) return this.fail(NO_SPEECH);
+    if (!text || isNonSpeech(text)) return this.fail(NO_SPEECH);
+    // Mini's own voice, heard back through the speakers, is not a request (it would become a loop of Mini talking to itself).
+    if (this.p.settings().noiseGate && echoesSpoken(text, this.spoken, this.p.now())) { this.dispatch({ type: "ready" }); this.level = 0; return; }
     this.dispatch({ type: "heard", text });
+    this.narrate(text);
     if (this.p.ask && this.p.bots && this.p.getRun && this.p.target) return this.deliverAnswer(text, mine);
     let before: Set<string> | null = null;
     try { before = new Set((await this.p.listRuns()).map((r) => r.id)); } catch { before = null; }
@@ -439,14 +510,41 @@ export class VoiceController {
       return { spoken: false, reason: !tts ? "unsupported" : !settings.speakReplies ? "replies_off" : "empty" };
     }
     this.speaking = true;
+    this.rememberSpoken(say);
     this.notifyListeners();
     tts.speak(say, { voice: settings.voice, rate: settings.rate, lang: settings.language || undefined }, () => {
       if (token !== this.speakToken || this.disposed) return;
       this.speaking = false;
+      this.lastSpokeAt = this.p.now();
       this.notifyListeners();
       this.afterAnswer(true);
     });
     return { spoken: true };
+  }
+
+  private rememberSpoken(text: string) {
+    const now = this.p.now();
+    this.spoken = [...this.spoken.filter((e) => now - e.at < 60_000), { text, at: now }].slice(-6);
+  }
+
+  /** One short line while the agent works ("On it."), if the person wants it and Mini can speak. Cut short by the reply. */
+  private narrate(text: string) {
+    const settings = this.p.settings();
+    const tts = this.p.tts;
+    if (!settings.narrate || !settings.speakReplies || !tts) return;
+    const line = acknowledgement(text);
+    if (!line) return;
+    this.narrationSink?.(line);
+    this.rememberSpoken(line);
+    const token = ++this.speakToken;
+    this.speaking = true;
+    this.notifyListeners();
+    tts.speak(line, { voice: settings.voice, rate: settings.rate, lang: settings.language || undefined }, () => {
+      if (token !== this.speakToken || this.disposed) return;
+      this.speaking = false;
+      this.lastSpokeAt = this.p.now();
+      this.notifyListeners();
+    });
   }
 
   /** Mini has finished: listen for a follow-up, or fold the island away after a moment. */
@@ -465,16 +563,19 @@ export class VoiceController {
   private stopSpeechOutput() {
     this.speakToken++;
     this.p.tts?.cancel();
-    if (this.speaking) { this.speaking = false; this.notifyListeners(); }
+    if (this.speaking) { this.speaking = false; this.lastSpokeAt = this.p.now(); this.notifyListeners(); }
   }
 
   // ---------------------------------------------------------------- housekeeping
   /** Anything the person does keeps the island open: the fold-away timer starts over only when Mini next finishes. */
-  private touch() { this.cancelClose?.(); this.cancelClose = null; }
+  private touch() { this.cancelClose?.(); this.cancelClose = null; if (this.open) this.armIdle(); }
   private notifyListeners() { for (const l of [...this.listeners]) l(); }
   private stopMeter() { this.meter?.stop(); this.meter = null; }
 
   private cancelAll() {
+    this.cancelIdle?.(); this.cancelIdle = null;
+    this.gate.discard();
+    this.rawSeen = false;
     this.session++;
     this.cancelWait?.(); this.cancelWait = null;
     this.starting = false;

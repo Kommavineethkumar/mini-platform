@@ -58,11 +58,11 @@ function ask(type: string, id: string, payload: Record<string, unknown>, ackMs: 
   });
 }
 
-export async function startShellRecording(o: { deviceId: string; onLevel: (v: number) => void; maxMs: number; onAutoStop: () => void }): Promise<Recording> {
+export async function startShellRecording(o: { deviceId: string; onLevel: (v: number) => void; onRaw?: (v: number) => void; maxMs: number; onAutoStop: () => void }): Promise<Recording> {
   const id = `mic${++seq}`;
   let peak = 0;
   let shown = 0;
-  onLevel = (raw) => { if (raw > peak) peak = raw; shown = smooth(shown, toMeter(raw)); o.onLevel(shown); };
+  onLevel = (raw) => { if (raw > peak) peak = raw; o.onRaw?.(raw); shown = smooth(shown, toMeter(raw)); o.onLevel(shown); };
   // After `mic.started` the same id carries exactly one `mic.clip` (or `mic.error`), asked for or at maxMs.
   const started = await ask("mic.start", id, { deviceId: o.deviceId || undefined, maxMs: o.maxMs, levelHz: LEVEL_HZ }, 1500, 60_000, ["mic.started"]).catch((e) => { onLevel = null; throw e; });
   let clipMsg: Msg | undefined;

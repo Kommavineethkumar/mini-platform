@@ -11,6 +11,7 @@ import { chooseEngine, type Choice, type SpeechProvider } from "./core/providers
 import { face, initial, isOpen, reduce, type Event } from "./core/session";
 import { effectiveLanguage } from "./core/settings";
 import { toSpeakable } from "./core/speechText";
+import { echoesSpoken, isNonSpeech, type Spoken } from "./core/narration";
 import type { Face, Session, VoiceError, VoiceSettings } from "./core/types";
 import type { Clip, Meter, Recording } from "./platform/recorder";
 import type { Tts } from "./platform/tts";
@@ -61,6 +62,8 @@ const RUN_WAIT_MS = 8000;
 export const CLOSE_AFTER_SPOKEN_MS = 1200;
 export const CLOSE_AFTER_SILENT_MS = 2600;
 export const LEVELS = 96;
+/** An open session that nobody talks to closes after this long (as in the Voice app, apps/voice/src/controller.ts). */
+export const IDLE_STOP_MS = 90_000;
 
 class Failure extends Error {
   constructor(readonly error: VoiceError) { super(error.message); }
@@ -277,10 +280,10 @@ export class IslandController {
     this.dispatch({ type: "stopped" });
     this.stopMeter();
     this.level = 0;
+    const rec = this.rec;
+    this.rec = undefined;
     try {
       if (s.engine === "browser") { this.web?.stop(); return; } // the words arrive through onWebDone
-      const rec = this.rec;
-      this.rec = undefined;
       if (!rec) return;
       const clip = await rec.stop();
       if (mine !== this.session) return;
@@ -290,6 +293,7 @@ export class IslandController {
       if (mine !== this.session) return;
       await this.deliver(text, mine);
     } catch (e) {
+      try { rec?.cancel(); } catch { /* already released */ } // a recording that would not stop must not keep the microphone
       if (mine === this.session) this.fail(e instanceof Failure ? e.error : explainTranscribe(e));
     }
   }
@@ -306,7 +310,9 @@ export class IslandController {
   // ---------------------------------------------------------------- hand-off to the Agent
   private async deliver(raw: string, mine: number) {
     const text = cleanTranscript(raw);
-    if (!text) return this.fail(NO_SPEECH);
+    if (!text || isNonSpeech(text)) return this.fail(NO_SPEECH);
+    // Mini's own voice heard back through the speakers is not a request.
+    if (echoesSpoken(text, this.spoken, this.p.now())) { this.dispatch({ type: "ready" }); return; }
     this.dispatch({ type: "heard", text });
     let before: Set<string> | null = null;
     try { before = new Set((await this.p.listRuns()).map((r) => r.id)); } catch { before = null; }
@@ -357,6 +363,7 @@ export class IslandController {
       return { spoken: false, reason: !tts ? "unsupported" : !settings.speakReplies ? "replies_off" : "empty" };
     }
     this.speaking = true;
+    this.spoken = [...this.spoken.filter((e) => this.p.now() - e.at < 60_000), { text: say, at: this.p.now() }].slice(-6);
     this.notifyListeners();
     tts.speak(say, { voice: settings.voice, rate: settings.rate, lang: settings.language || undefined }, () => {
       if (token !== this.speakToken || this.disposed) return;
@@ -388,11 +395,25 @@ export class IslandController {
 
   // ---------------------------------------------------------------- housekeeping
   /** Anything the person does keeps the island open: the fold-away timer starts over only when Mini next finishes. */
-  private touch() { this.cancelClose?.(); this.cancelClose = null; }
+  private spoken: Spoken[] = [];
+  private cancelIdle: (() => void) | null = null;
+  private touch() {
+    this.cancelClose?.(); this.cancelClose = null;
+    this.cancelIdle?.(); this.cancelIdle = null;
+    if (this.open && !this.disposed) this.cancelIdle = this.p.after(IDLE_STOP_MS, () => {
+      this.cancelIdle = null;
+      const ph = this.s.phase;
+      if (!this.open) return;
+      if (ph === "thinking" || ph === "answering" || (ph === "listening" && this.heardSpeech) || this.speaking || this.starting) { this.touch(); return; }
+      this.p.notify("Voice stopped listening after 90 seconds of silence.");
+      this.end();
+    });
+  }
   private notifyListeners() { for (const l of [...this.listeners]) l(); }
   private stopMeter() { this.meter?.stop(); this.meter = null; }
 
   private cancelAll() {
+    this.cancelIdle?.(); this.cancelIdle = null;
     this.session++;
     this.starting = false;
     this.rec?.cancel(); this.rec = undefined;

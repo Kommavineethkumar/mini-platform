@@ -313,3 +313,72 @@ describe("collaboration indicators", () => {
     for (const s of want) expect(listed(sys![1]!), s).toContain(s);
   });
 });
+
+// ---------------------------------------------------------------- text contrast (WCAG 2.x AA, 4.5:1) and surface elevation
+const TEXT_ON = ["--ground", "--side", "--desk"] as const;
+const TEXT_TOKENS = ["--faint", "--muted", "--ok-ink", "--agent-ink", "--warn-ink", "--danger-ink"] as const;
+
+describe("text contrast on the grounds (WCAG AA)", () => {
+  it("keeps --faint, --muted and the status inks at 4.5:1 or more on --ground, --side and --desk, in light and dark", () => {
+    const low: string[] = [];
+    for (const theme of ["light", "dark"] as const) {
+      for (const t of TEXT_TOKENS) {
+        for (const g of TEXT_ON) {
+          const r = contrastRatio(solid(theme, t), solid(theme, g));
+          if (r < 4.5) low.push(`${theme} ${t} on ${g}: ${round(r)}:1`);
+        }
+      }
+    }
+    expect(low).toEqual([]);
+  });
+
+  it("keeps the ink and ink2 at 7:1 or more on the grounds (body text is AAA)", () => {
+    const low: string[] = [];
+    for (const theme of ["light", "dark"] as const) for (const t of ["--ink", "--ink2"]) for (const g of TEXT_ON) {
+      const r = contrastRatio(solid(theme, t), solid(theme, g));
+      if (r < 7) low.push(`${theme} ${t} on ${g}: ${round(r)}:1`);
+    }
+    expect(low).toEqual([]);
+  });
+
+  it("keeps --on-accent at 3:1 or more on the default accent (UI components and large text), in light and dark", () => {
+    for (const theme of ["light", "dark"] as const) {
+      expect(contrastRatio(solid(theme, "--on-accent"), (theme === "light" ? accent.light : accent.dark)), `${theme} --on-accent on the default accent`).toBeGreaterThanOrEqual(3);
+    }
+  });
+});
+
+describe("light surfaces and hairlines", () => {
+  it("lifts --raised off --ground with a visible but gentle step, and keeps the field at least as light as --ground", () => {
+    const lum = (c: Rgb) => c[0] * 0.2126 + c[1] * 0.7152 + c[2] * 0.0722;
+    const ground = solid("light", "--ground"), raised = solid("light", "--raised"), field = solid("light", "--field");
+    expect(lum(raised)).toBeGreaterThan(lum(ground)); // a card is lighter than the plane it sits on
+    expect(lum(raised) - lum(ground)).toBeLessThan(0.04); // ...but only slightly: no heavy banding
+    expect(lum(field)).toBeGreaterThanOrEqual(lum(ground));
+  });
+
+  it("draws light hairlines and the card ring heavy enough to read on white without looking heavy", () => {
+    const alpha = (name: string) => parseColor(token("light", name))!.alpha;
+    expect(alpha("--hair")).toBeGreaterThanOrEqual(0.1);
+    expect(alpha("--hair2")).toBeGreaterThanOrEqual(0.16);
+    expect(alpha("--hair3")).toBeGreaterThanOrEqual(0.22);
+    expect(alpha("--hair3")).toBeLessThanOrEqual(0.3);
+    const ring = /0 0 0 \.5px rgba\(0,0,0,([\d.]+)\)/.exec(token("light", "--card-shadow"));
+    expect(Number(ring?.[1])).toBeGreaterThanOrEqual(0.14);
+  });
+
+  it("keeps the shell's selection, keyline, badge and update-tip colours as tokens in both themes", () => {
+    for (const theme of ["light", "dark"] as const) for (const t of ["--sel-strong", "--sel-strong-line", "--focus-line", "--upd-tip", "--on-upd-tip", "--on-badge", "--badge-red"]) {
+      expect(themes[theme].get(t), `${theme} ${t}`).toBeTruthy();
+    }
+    for (const theme of ["light", "dark"] as const) {
+      expect(contrastRatio(solid(theme, "--on-upd-tip"), solid(theme, "--upd-tip")), `${theme} update tip`).toBeGreaterThanOrEqual(7);
+      expect(contrastRatio(solid(theme, "--on-badge"), solid(theme, "--badge-red")), `${theme} badge`).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it("states .card once: the dark theme needs no copy of it", () => {
+    expect(code).not.toMatch(/^\.dark \.card \{/m);
+    expect(code).toMatch(/^\.card\{background:var\(--raised\);[^}]*box-shadow:var\(--card-shadow\)/m);
+  });
+});

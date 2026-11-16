@@ -258,6 +258,20 @@
       "title": "Speaking rate",
       "description": "1 is normal speed.",
       "default": 1
+    },
+    {
+      "key": "narrate",
+      "type": "boolean",
+      "title": "Say what it is doing",
+      "description": "A short line such as \"On it.\" while the agent works. Needs spoken replies.",
+      "default": true
+    },
+    {
+      "key": "noiseGate",
+      "type": "boolean",
+      "title": "Ignore noise and echo",
+      "description": "Learn the room's noise and skip Mini's own voice when deciding whether you are talking.",
+      "default": true
     }
   ],
   "roles": [

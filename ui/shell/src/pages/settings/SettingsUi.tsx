@@ -1,6 +1,7 @@
 import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import { IconButton, MenuItem, Popover, textPx } from "@mini/kit";
+import "./settingsUi.css";
 
 /** Page head used by every settings section: title, one line of help, optional actions. */
 export function SectionHead({ title, sub, right }: { title: string; sub?: string; right?: ComponentChildren }) {
@@ -43,4 +44,63 @@ export function Choice({ selected, onClick, title, sub, lead, name }: { selected
       <span aria-hidden="true" style={{ width: 16, height: 16, flex: "none", borderRadius: "50%", marginTop: 2, boxShadow: `inset 0 0 0 ${selected ? "5px var(--accent)" : "1.5px var(--hair3)"}`, transition: "box-shadow var(--dur-base) var(--ease)" }} />
     </button>
   );
+}
+
+// ---------------------------------------------------------------- groups and rows (the settings revamp)
+
+/** A card of related settings, with an optional title and one line under it. Replaces the inline card styles each section repeated. */
+export function SettingGroup({ title, sub, id, flush, children, ...rest }: { title?: ComponentChildren; sub?: ComponentChildren; id?: string; flush?: boolean; children?: ComponentChildren; "data-testid"?: string }) {
+  return (
+    <div class="set-group" data-setting={id} data-flush={flush ? "" : undefined} data-testid={rest["data-testid"]}>
+      {(title || sub) && <div class="set-group-head">{title && <div class="t">{title}</div>}{sub && <div class="s">{sub}</div>}</div>}
+      {children}
+    </div>
+  );
+}
+
+/**
+ * One setting: a title, ONE line of explanation, the control. Anything longer (a caveat, how it works) goes in `help`, which opens
+ * from a "?" next to the title. `id` is what search jumps to (`focusSetting`).
+ */
+export function Setting({ id, title, sub, help, control }: { id?: string; title: ComponentChildren; sub?: ComponentChildren; help?: ComponentChildren; control?: ComponentChildren }) {
+  const [open, setOpen] = useState(false);
+  const label = typeof title === "string" ? title : "this setting";
+  return (
+    <>
+      <div class="set-row" data-setting={id}>
+        <div class="tx">
+          <div class="ti">{title}{help && <button type="button" class="set-help-btn" aria-label={`About ${label}`} aria-expanded={open} title="More about this" onClick={() => setOpen((v) => !v)}>?</button>}</div>
+          {sub && <div class="su">{sub}</div>}
+        </div>
+        {control}
+      </div>
+      {help && open && <div class="set-help" role="note">{help}</div>}
+    </>
+  );
+}
+
+/** The element of a setting (or group) by its id, inside `root`. */
+export function settingEl(id: string, root: ParentNode = document): HTMLElement | null {
+  return root.querySelector<HTMLElement>(`[data-setting="${id.replace(/["\\]/g, "")}"]`);
+}
+
+/** Scroll a setting into view and flash it, so the eye finds it. Returns false when this section has no such row. */
+export function focusSetting(id: string, root: ParentNode = document, ms = 1800): boolean {
+  const el = settingEl(id, root);
+  if (!el) return false;
+  el.scrollIntoView?.({ block: "center", behavior: "smooth" });
+  el.classList.remove("set-flash");
+  void el.offsetWidth; // restart the animation when the same row is found twice
+  el.classList.add("set-flash");
+  setTimeout(() => el.classList.remove("set-flash"), ms);
+  return true;
+}
+
+/** `focusSetting` for a row that is not on the page yet (the section is still loading): look again every `every` ms, up to `tries` times. Returns the cancel. */
+export function focusSettingSoon(id: string, root: ParentNode = document, tries = 30, every = 100): () => void {
+  let n = 0;
+  let t: ReturnType<typeof setTimeout> | undefined;
+  const look = () => { if (focusSetting(id, root) || ++n >= tries) return; t = setTimeout(look, every); };
+  t = setTimeout(look, 0);
+  return () => clearTimeout(t);
 }

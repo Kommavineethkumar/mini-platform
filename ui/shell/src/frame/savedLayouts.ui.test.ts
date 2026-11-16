@@ -187,12 +187,12 @@ describe("the palette", () => {
 });
 
 describe("band and sidebar details", () => {
-  it("lets an idle island step back until reached, and brings it back when it has something", () => {
+  it("lets an idle island rest quietly until reached, and brings it back when it has something", () => {
     expect($(".tb-center").classList.contains("idle")).toBe(true);
     act(() => { islandOpen.value = true; });
     expect($(".tb-center").classList.contains("idle")).toBe(false);
     const css = readFileSync(join(src, "styles.css"), "utf8");
-    expect(css).toMatch(/\.tb-center\.idle:not\(:focus-within\):not\(:hover\)\s*\{\s*opacity:\s*0;/);
+    expect(css).toMatch(/\.tb-center\.idle:not\(:focus-within\):not\(:hover\)\s*\{\s*opacity:\s*\.\d+;/); // a quiet resting pill, never gone
   });
 
   it("badges the workspace with its mosaic and names the person, not a second 'Personal'", () => {

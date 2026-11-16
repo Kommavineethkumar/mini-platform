@@ -29,7 +29,7 @@ export function EntryIcon({ e, size = 16 }: { e: SbEntry; size?: number }) {
       {src ? <img src={src} alt="" width={size} height={size} draggable={false} />
         : e.kind === "tab" ? <Icon name="globe" size={size} color="var(--sb-label2)" />
         : <AppIcon src={api.iconUrl(e.appId)} size={size} fallback={glyph} />}
-      {e.state?.agent && <i class="sb-fb" aria-hidden="true"><Icon name="zap" size={7} color="#fff" stroke={2} /></i>}
+      {e.state?.agent && <i class="sb-fb" aria-hidden="true"><Icon name="zap" size={7} color="var(--on-badge)" stroke={2} /></i>}
     </span>
   );
 }

@@ -22,7 +22,7 @@ function toBase64(bytes: Uint8Array): string {
 export async function openCapture(deviceId: string): Promise<MicCapture> {
   if (!navigator.mediaDevices?.getUserMedia) throw Object.assign(new Error("This browser cannot record audio."), { name: "NotSupportedError" });
   const stream = await openStream(deviceId);
-  const release = (ctx?: AudioContext) => { try { void ctx?.close(); } catch { /* closed */ } stream.getTracks().forEach((t) => t.stop()); };
+  const release = (ctx?: AudioContext) => { try { void ctx?.close(); } catch { /* closed */ } stream.getTracks().forEach((t) => { t.enabled = false; t.stop(); }); };
   let ctx: AudioContext | undefined;
   try {
     ctx = new AudioContext();

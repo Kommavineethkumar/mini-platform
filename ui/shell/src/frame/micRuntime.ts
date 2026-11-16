@@ -25,6 +25,9 @@ export function micFrameOf(ctx: FrameCtx): MicFrame {
   return f;
 }
 
+// The window went to the background: let go of the microphone (what was said so far is delivered), so nothing listens unseen.
+if (typeof document !== "undefined") document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") micBridge.stopByUser(); });
+
 // An app that is stopped, turned off or removed loses the microphone straight away.
 hooks.appChanged = (appId, change) => {
   if (change === "stopped" || change === "disabled" || change === "uninstalled") micBridge.releaseApp(appId, "error");

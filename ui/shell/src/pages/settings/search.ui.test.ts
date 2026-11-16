@@ -2,7 +2,8 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { SettingsPage } from "./index";
+import { api } from "../../api/client";
+import { GROUPS, SettingsPage, sectionOf } from "./index";
 
 let root: HTMLElement;
 const navigate = vi.fn();
@@ -23,7 +24,8 @@ afterEach(() => { act(() => render(null, root)); root.remove(); vi.unstubAllGlob
 
 it("keeps navigation selected and navigable", () => {
   const rows = [...root.querySelectorAll<HTMLButtonElement>(".set-layout nav button.row")];
-  expect(rows).toHaveLength(16);
+  // Eight groups; the four single sections stand alone and the others sit under a heading.
+  expect(rows).toHaveLength(18);
   expect(rows.find((row) => row.textContent === "Mini Relay")).toBeDefined();
   expect(rows.find((row) => row.textContent === "General")?.getAttribute("aria-current")).toBe("page");
   act(() => rows.find((row) => row.textContent === "Notifications")!.click());
@@ -65,4 +67,35 @@ it("moves through results with the arrow keys", async () => {
   expect(field().getAttribute("aria-activedescendant")).toBe(opts()[1]!.id);
   key("ArrowUp"); key("ArrowUp");
   expect(field().getAttribute("aria-activedescendant")).toBe(opts()[opts().length - 1]!.id);
+});
+
+it("groups the sections into eight, each section id still reachable", () => {
+  expect(GROUPS.map((g) => g.label)).toEqual(["Appearance", "General", "Notifications", "Voice", "Agent", "Workspace", "Privacy and security", "System"]);
+  const ids = GROUPS.flatMap((g) => g.items.map((i) => i.value)).sort();
+  expect(ids).toEqual(["about", "accounts", "agent", "agents", "appearance", "developer", "diagnostics", "engine", "general", "mcp-servers", "models", "notifications", "privacy", "relay", "running", "vault", "voice", "workspaces"]);
+  // Old links keep landing somewhere sensible.
+  for (const old of ["notification", "alerts", "agent-access", "mcp", "mcp-client", "providers", "browser", "diagnose", "services", "background", "privacy-and-data", "organisation", "dev"]) expect(ids).toContain(sectionOf(old));
+  expect(sectionOf("text-size")).toBe("appearance");
+  expect(sectionOf("nonsense")).toBe("general");
+});
+
+it("jumps to the row a result names and lights it up", async () => {
+  vi.spyOn(api, "coreSettings").mockResolvedValue({});
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    await type("text size");
+    const first = root.querySelector<HTMLElement>('#set-hits [role="option"]')!;
+    expect(first.textContent).toContain("Appearance");
+    expect(first.textContent).toContain("Text size");
+    key("Enter");
+    expect(navigate).toHaveBeenCalledWith("settings", { section: "appearance", row: "text-size" });
+    // The section loads first (its own act), then the page looks for the row on its next tick.
+    await act(async () => { await Promise.resolve(); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+    const row = root.querySelector<HTMLElement>('[data-setting="text-size"]');
+    expect(row).not.toBeNull();
+    expect(row!.classList.contains("set-flash")).toBe(true);
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    expect(row!.classList.contains("set-flash")).toBe(false);
+  } finally { vi.useRealTimers(); }
 });

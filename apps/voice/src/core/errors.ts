@@ -22,9 +22,13 @@ export function explainTranscribe(e: unknown): VoiceError {
   }
 }
 
+export const MIC_GRANT: VoiceError = { kind: "mic_grant", message: "Voice is not allowed to use your microphone yet. Allow it, then talk." };
+
 /** A failed getUserMedia / MediaRecorder start. */
 export function explainMic(e: unknown): VoiceError {
   const name = (e as { name?: string })?.name;
+  // The shell refuses an app that has no microphone grant with its own words: that is fixed in the Library, not in System Settings.
+  if (/have not allowed this app|did not ask to use the microphone/i.test(msg(e))) return MIC_GRANT;
   if (name === "NotAllowedError" || name === "SecurityError") {
     return { kind: "mic_denied", message: "Mini can't use the microphone. Allow it in your system's privacy settings (on a Mac: System Settings › Privacy & Security › Microphone), then try again." };
   }

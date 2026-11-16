@@ -208,7 +208,7 @@ function Live({ v, cfg, platform, agentOk, bots, target, onTarget, onSettings }:
               <div class="grow"><div class="title">{s.status}</div><div class="sub">{s.error.message}</div></div>
             </div>
             <div class="btns">
-              <Button size="sm" kind="primary" icon="refresh" onClick={() => void v.call("retry")}>Try again</Button>
+              <Button size="sm" kind="primary" icon={s.error.kind === "mic_grant" ? "mic" : "refresh"} onClick={() => void v.call("retry")}>{s.error.kind === "mic_grant" ? "Allow Microphone" : "Try again"}</Button>
               {s.error.kind === "mic_missing" && <Button size="sm" icon="gear" onClick={() => { void v.call("end"); onSettings(); }}>Choose input device</Button>}
               {s.error.kind === "transcribe" && <Button size="sm" icon="gear" onClick={openModels}>Models</Button>}
               <Button size="sm" kind="ghost" onClick={() => void v.call("end")}>Dismiss</Button>
@@ -280,12 +280,14 @@ function SettingsView({ v, host, cfg, save, err, onDone }: { v: VoiceView; host:
           sub={providers.length === 0 ? <>No voice model yet. <button type="button" class="lnk" onClick={openModels}>Set one up in Settings › Models</button></> : <>Currently using {v.state.engineLabel || "automatic"}. Audio goes only to the provider you pick.</>}
           control={<Select label="Recognition" width={210} value={cfg.provider} options={providerOptions} onChange={(x) => save({ provider: x })} />} />
         <SettingRow title="Language" sub="Used for recognition and replies. Automatic lets the model detect it." control={<Select label="Language" width={210} value={cfg.language} options={LANGUAGES} onChange={(x) => save({ language: x })} />} />
+        <SettingRow title="Ignore noise and echo" sub="Learn the room's noise and skip Mini's own voice, so a fan or the speakers do not count as you talking." control={<Toggle on={cfg.noiseGate} label="Ignore noise and echo" onChange={(x) => save({ noiseGate: x })} />} />
+        <SettingRow title="Say what it is doing" sub="A short “On it.” while the agent works." control={<Toggle on={cfg.narrate} label="Say what it is doing" disabled={!canSpeak || !cfg.speakReplies} onChange={(x) => save({ narrate: x })} />} />
         <SettingRow title="Spoken replies" sub={canSpeak ? "Read confirmations aloud." : "This browser has no speech synthesis."} control={<Toggle on={cfg.speakReplies} label="Spoken replies" disabled={!canSpeak} onChange={(x) => save({ speakReplies: x })} />} />
         <SettingRow title="Voice" sub="Used for spoken replies." control={<Select label="Voice" width={190} value={cfg.voice} options={voiceOptions} disabled={!canSpeak} onChange={(x) => save({ voice: x })} />} />
         <SettingRow title="Speaking rate" sub="1× is normal speed." control={
           <div class="rate">
             <Select label="Speaking rate" width={110} value={String(RATES.includes(cfg.rate) ? cfg.rate : 1)} options={RATES.map((r) => ({ value: String(r), label: `${r}×` }))} disabled={!canSpeak} onChange={(x) => save({ rate: Number(x) })} />
-            <Button size="sm" icon="play" disabled={!canSpeak} onClick={() => void v.call("say", { text: "This is how Mini will sound." })}>Hear it</Button>
+            <Button size="sm" icon="play" disabled={!canSpeak} onClick={() => tts?.speak("This is how Mini will sound.", { voice: cfg.voice, rate: cfg.rate, lang: cfg.language || undefined }, () => {})}>Hear it</Button>
           </div>} />
       </div>
     </div>

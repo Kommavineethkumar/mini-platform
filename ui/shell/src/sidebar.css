@@ -14,10 +14,10 @@
   --sb-fill3: color-mix(in srgb, var(--ink, #000) 11%, transparent);
   --sb-sep: var(--hair, rgba(0, 0, 0, .09));
   /* Translucent frosted-glass selection pill: lifts gently above the sidebar plane instead of painting pitch black. */
-  --sb-sel: rgba(0, 0, 0, .072);
-  --sb-selshadow: inset 0 0 0 1px rgba(0, 0, 0, .085), 0 1px 2px rgba(0, 0, 0, .04);
+  --sb-sel: var(--sel-strong, rgba(0, 0, 0, .08));
+  --sb-selshadow: inset 0 0 0 1px var(--sel-strong-line, rgba(0, 0, 0, .11)), 0 1px 2px color-mix(in srgb, var(--ink, #000) 5%, transparent);
   --sb-accent: var(--sys-accent, #007aff);
-  --sb-red: #ff3b30;
+  --sb-red: var(--badge-red, #d92d20);
   --sb-ring: var(--side, #e9ebf0);
   --sb-bg: color-mix(in srgb, var(--side, #eaecf2) 78%, transparent);
   position: absolute; left: 0; top: 0; bottom: 0;
@@ -50,10 +50,10 @@
   --sb-sep: var(--hair, rgba(255, 255, 255, .095));
   --sb-ring: var(--side, #2a2a2f);
   --sb-bg: color-mix(in srgb, var(--side, #202025) 78%, transparent);
-  --sb-sel: rgba(255, 255, 255, .115);
-  --sb-selshadow: inset 0 0 0 1px rgba(255, 255, 255, .135), inset 0 1px 0 rgba(255, 255, 255, .05);
+  --sb-sel: var(--sel-strong, rgba(255, 255, 255, .115));
+  --sb-selshadow: inset 0 0 0 1px var(--sel-strong-line, rgba(255, 255, 255, .135)), inset 0 1px 0 var(--highlight, rgba(255, 255, 255, .05));
   --sb-accent: var(--sys-accent, #0a84ff);
-  --sb-red: #ff453a;
+  --sb-red: var(--badge-red, #ff453a);
 }
 .sidebar, .sidebar *, .sidebar *::before, .sidebar *::after { box-sizing: border-box; }
 /* The desktop window provides vibrancy on macOS; docked tint washes the entire continuous .shell plane (styles.css),
@@ -97,7 +97,7 @@
 .sb-pin:hover { background: var(--sb-fill2); }
 .sb-pin:active { transform: scale(.97); }
 .sb-pin.sel, .sb-pin[aria-pressed="true"], .sb-pin[aria-current="true"] { background: var(--sb-sel); box-shadow: var(--sb-selshadow); }
-.sb-badge { position: absolute; top: -2px; right: 2px; min-width: 16px; height: 16px; padding: 0 4.5px; box-sizing: border-box; border-radius: 8px; background: var(--sb-red); color: #fff; font-size: 10px; font-weight: 600; display: grid; place-items: center; box-shadow: 0 0 0 1.5px var(--sb-ring); line-height: 1; }
+.sb-badge { position: absolute; top: -2px; right: 2px; min-width: 16px; height: 16px; padding: 0 4.5px; box-sizing: border-box; border-radius: 8px; background: var(--sb-red); color: var(--on-badge, #fff); font-size: 10px; font-weight: 600; display: grid; place-items: center; box-shadow: 0 0 0 1.5px var(--sb-ring); line-height: 1; }
 
 /* small app buttons (rail, Day and Stacks) */
 .app-row { display: flex; gap: 3px; justify-content: space-between; }
@@ -179,7 +179,7 @@
 .sb-pilerow .nm { font-size: calc(13px * var(--text-scale, 1)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--sb-label); }
 .sb-pilerow .sub { font-size: calc(11px * var(--text-scale, 1)); color: var(--sb-label2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sb-pile { position: relative; width: 46px; height: 38px; flex: none; perspective: 120px; }
-.sb-th { --i: 0; position: absolute; width: 34px; height: 26px; border-radius: 4px; background: var(--ground); box-shadow: 0 0 0 .5px rgba(0, 0, 0, .14), 0 2px 5px rgba(0, 0, 0, .1); overflow: hidden; top: 6px; left: calc(var(--i) * 5px); transform: rotateY(22deg) scale(calc(.86 + var(--i) * .07)); transform-origin: left center; transition: transform var(--dur-layout) var(--ease), left var(--dur-layout) var(--ease); }
+.sb-th { --i: 0; position: absolute; width: 34px; height: 26px; border-radius: 4px; background: var(--ground); box-shadow: 0 0 0 .5px var(--hair3), 0 2px 5px color-mix(in srgb, var(--ink, #000) 10%, transparent); overflow: hidden; top: 6px; left: calc(var(--i) * 5px); transform: rotateY(22deg) scale(calc(.86 + var(--i) * .07)); transform-origin: left center; transition: transform var(--dur-layout) var(--ease), left var(--dur-layout) var(--ease); }
 .dark .sb-th { box-shadow: 0 0 0 .5px rgba(255, 255, 255, .12), 0 2px 5px rgba(0, 0, 0, .4); background: #2a2a2e; }
 .sb-th:not(.img)::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 6px; background: var(--c); }
 .sb-th:not(.img)::after { content: ""; position: absolute; left: 5px; right: 7px; top: 11px; height: 9px; background: repeating-linear-gradient(var(--sb-fill3) 0 1.5px, transparent 1.5px 4px); }
@@ -275,7 +275,7 @@
 .app-wrap { position: relative; display: flex; flex: none; }
 .sb-pins .app-wrap { min-width: 0; }
 .sb-pins .app-wrap > .app-btn { flex: 1; min-width: 0; }
-.upd-btn { position: relative; width: 16px; height: 16px; padding: 0; border: 0; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; flex: none; background: var(--progress, #2f6fed); color: #fff; cursor: default; transition: transform var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
+.upd-btn { position: relative; width: 16px; height: 16px; padding: 0; border: 0; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; flex: none; background: var(--progress, #2f6fed); color: var(--on-accent, #fff); cursor: default; transition: transform var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
 /* The 16 px badge takes a 24 px press (WCAG 2.5.8), a ring that reaches little into its neighbours. Under a finger it stays
    24 px rather than cover the app button it sits on: the same update is a full-size button in the Library and the app's settings. */
 .upd-btn::before { content: ""; position: absolute; inset: -4px; border-radius: 50%; }
@@ -285,8 +285,8 @@
 .upd-btn[data-state="busy"] { opacity: .6; cursor: progress; }
 .upd-btn[data-state="busy"] svg { animation: upd-spin 1s linear infinite; }
 .upd-corner { position: absolute; right: -3px; top: -3px; box-shadow: 0 0 0 1.5px var(--sb-ring, var(--bg)); }
-.upd-tip { position: fixed; z-index: 2000; transform: translateX(-50%); max-width: 260px; padding: 5px 9px; border-radius: 7px; background: var(--ink, #111); color: var(--bg, #fff); font-size: calc(12px * var(--text-scale, 1)); line-height: 1.35; pointer-events: none; box-shadow: 0 4px 14px rgba(0,0,0,.25); }
-.upd-tip[data-state="error"] { background: var(--danger-ink, #7a1d16); color: #fff; }
+.upd-tip { position: fixed; z-index: 2000; transform: translateX(-50%); max-width: 260px; padding: 5px 9px; border-radius: 7px; background: var(--upd-tip, #1d1e24); color: var(--on-upd-tip, #fff); font-size: calc(12px * var(--text-scale, 1)); line-height: 1.35; pointer-events: none; box-shadow: 0 4px 14px rgba(0,0,0,.25); }
+.upd-tip[data-state="error"] { background: var(--danger-ink, #7a1d16); color: var(--on-ink, #fff); }
 :root[data-motion="reduced"] .upd-btn[data-state="busy"] svg { animation: none; }
 @keyframes upd-spin { to { transform: rotate(360deg); } }
 

@@ -1,12 +1,13 @@
 // Settings > General > Background (AK20, D27): keep Mini running with no window, and start Mini at login. Both default off; the
 // organization's `background.allow` locks both off. The words come from state/backgroundLogic.ts; the host decides what is true.
 import { useEffect } from "preact/hooks";
-import { Button, ErrorNote, Locked, Section, SettingRow, Toggle, textPx } from "@mini/kit";
+import { Button, ErrorNote, Locked, Section, Toggle } from "@mini/kit";
 import { api } from "../../api/client";
 import { eventTaps } from "../../state/store";
 import { backgroundOf, blocker, DOCK_HELP, keepView, KEEP_KEY, loginView, LOGIN_KEY, pauseLine, patchFor, WHAT_KEEPS_RUNNING } from "../../state/backgroundLogic";
 import { useAction, useLoad } from "../common/hooks";
 import type { PageProps } from "../common/shell";
+import { Setting, SettingGroup } from "./SettingsUi";
 
 export function Background(props: { toast: PageProps["toast"] }) {
   const load = useLoad(async () => backgroundOf(await api.background()), []);
@@ -39,24 +40,18 @@ export function Background(props: { toast: PageProps["toast"] }) {
 
   return (
     <Section title="Background" sub="Keep Mini working when its window is closed">
-      <div class="card" style={{ padding: "2px 16px" }}>
-        <SettingRow first title="Keep Mini running in the background" sub={keep?.sub ?? "Loading..."}
+      <SettingGroup id="background">
+        <Setting id="keep-running" title="Keep Mini running in the background" sub={keep?.on ? "On: Mini stays up with no window." : "Off: Mini quits with its last window."} help={<>{keep?.sub}{info?.keepRunning && !lock && <><br />{WHAT_KEEPS_RUNNING}{info.dock && <><br />{DOCK_HELP}</>}</>}</>}
           control={control(keep, "Keep Mini running in the background", KEEP_KEY, "Mini keeps running when you close its window.", "Mini quits with its last window.")} />
-        <SettingRow title="Start Mini at login" sub={login?.sub ?? "Loading..."}
+        <Setting id="login-start" title="Start Mini at login" sub={login?.on ? "On: Mini starts when you sign in." : "Off: Mini starts when you open it."} help={login?.sub}
           control={control(login, "Start Mini at login", LOGIN_KEY, "Mini starts when you sign in.", "Mini no longer starts at login.")} />
-        {info?.keepRunning && !lock && (
-          <div class="muted" style={{ padding: "10px 0 14px", fontSize: textPx(12.5), display: "flex", flexDirection: "column", gap: 6 }}>
-            <div>{WHAT_KEEPS_RUNNING}</div>
-            {info.dock && <div>{DOCK_HELP}</div>}
-          </div>
-        )}
         {paused && (
-          <div style={{ padding: "10px 0 14px", display: "flex", gap: 10, alignItems: "center", fontSize: textPx(12.5) }}>
+          <div class="set-row" style={{ gap: 10, fontSize: "var(--fs-sm)" }}>
             <span style={{ flex: 1 }}>{paused}</span>
             <Button onClick={() => void act.run(() => api.backgroundResume()).then(() => load.reload())}>Resume</Button>
           </div>
         )}
-      </div>
+      </SettingGroup>
       <ErrorNote error={act.error ?? load.error} />
     </Section>
   );

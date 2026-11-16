@@ -84,6 +84,7 @@ export function createHost(mini: Mini, getSettings: () => VoiceSettings): Host {
       mini.ui.openView({ app: launch.app, view: launch.view, slot: launch.slot, params: launch.params });
     },
     notify: (text) => mini.ui.toast(text),
+    allowMic: () => mini.ui.openView({ app: "core", view: "library", params: { app: "dev.mini.voice", section: "permissions" } }),
     tts: createTts(),
   };
   return { platform, agentInstalled: () => agent, refreshAgent };

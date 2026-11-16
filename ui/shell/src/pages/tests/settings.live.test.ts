@@ -10,6 +10,7 @@ import { McpServers } from "../settings/McpServers";
 import { Vault } from "../settings/Vault";
 import { AgentAccess } from "../settings/AgentAccess";
 import { General } from "../settings/General";
+import { Appearance } from "../settings/Appearance";
 import { accountStatus } from "../settings/accountsLogic";
 import type { PageProps } from "../common/shell";
 
@@ -96,11 +97,11 @@ describe("General: the start page", () => {
   });
 });
 
-describe("General: sidebar color", () => {
+describe("Appearance: sidebar color", () => {
   it("persists a selected tint without replacing the existing theme", async () => {
     vi.spyOn(api, "coreSettings").mockResolvedValue({ appearance: "dark" });
     const save = vi.spyOn(api, "saveCoreSettings").mockResolvedValue({} as never);
-    await mount(General);
+    await mount(Appearance);
     const label = [...root.querySelectorAll("label")].find((l) => l.textContent === "Sidebar color")!;
     const select = root.querySelector(`#${label.htmlFor}`) as HTMLSelectElement;
     expect([...select.options].map((o) => o.value)).toEqual(["clear", "orange", "green", "blue"]);
@@ -111,18 +112,20 @@ describe("General: sidebar color", () => {
 });
 
 
-describe("General: sidebar transparency", () => {
+describe("Appearance: sidebar transparency", () => {
   it("hides the slider without native Mac glass", async () => {
     vi.spyOn(api, "coreSettings").mockResolvedValue({});
-    await mount(General);
+    await mount(Appearance);
     expect(root.querySelector('input[aria-label="Sidebar transparency"]')).toBeNull();
   });
   it("exposes a 0–100 slider and saves only its setting", async () => {
     vi.spyOn(api, "coreSettings").mockResolvedValue({ "appearance.sidebarTransparency": 60 });
     const save = vi.spyOn(api, "saveCoreSettings").mockResolvedValue({} as never);
     document.documentElement.classList.add("mini-vibrant", "mini-macos");
-    await mount(General);
+    await mount(Appearance);
     expect(text()).toContain("100% removes the overlay");
+    // The caveat sits behind the row's "?" tip, one line shorter in the row itself.
+    await act(async () => { (root.querySelector('button[aria-label="About Sidebar transparency"]') as HTMLButtonElement).click(); });
     expect(text()).toContain("native material may remain opaque");
     const slider = root.querySelector('input[aria-label="Sidebar transparency"]') as HTMLInputElement;
     expect([slider.min, slider.max, slider.step]).toEqual(["0", "100", "1"]);
