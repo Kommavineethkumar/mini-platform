@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { formatShortcut, isApplePlatform } from "@mini/kit";
 import { api } from "../../api/client";
 import { activityTick, catalogVersion, handleEvent, mcpTick, modelsTick, motionPref, rulesTick, runningTick, scheduleTick, vaultTick } from "../../state/store";
-import { General } from "../settings/General";
+import { Appearance } from "../settings/Appearance";
 import { ShortcutsSheet } from "../../frame/Overlays";
 import { shortcutLabel } from "../../frame/TopbarActions";
 
@@ -25,9 +25,9 @@ const settle = async (ms = 20) => { await act(async () => { await new Promise((r
 const ev = (type: string, extra: Record<string, unknown> = {}) => ({ type, at: Date.now(), ...extra }) as never;
 
 describe("motion follows the profile (PL-20)", () => {
-  it("a choice saved elsewhere arrives with settings.changed and Settings › General shows it without a reload", async () => {
+  it("a choice saved elsewhere arrives with settings.changed and Settings › Appearance shows it without a reload", async () => {
     vi.spyOn(api, "coreSettings").mockResolvedValue({});
-    await act(() => { render(h(General as never, props as never), root); });
+    await act(() => { render(h(Appearance as never, props as never), root); });
     await settle();
     const selected = () => root.querySelector('[role="tablist"][aria-label="Motion"] [aria-selected="true"]')?.textContent;
     expect(selected()).toBe("Full");

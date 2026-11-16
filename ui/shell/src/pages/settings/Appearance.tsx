@@ -1,0 +1,78 @@
+// Appearance: theme, motion, text size, the sidebar (layout, colour, transparency, hover, detached windows) and the top bar's island.
+// Split out of General so each page holds one kind of thing; every row has an id that Settings search jumps to.
+import { useEffect, useState } from "preact/hooks";
+import { Button, ErrorNote, getTextSize, onMotion, onTextSize, reducedMotion, Segmented, Select, setMotion, setTextSize, TEXT_SIZES, type TextSize } from "@mini/kit";
+import { apps as installedApps, motionPref, setTheme, themePref, type ThemePref } from "../../state";
+import { chooseIsland } from "../../state/islandChoice";
+import { presenter } from "../../state/islandWire";
+import { sidebarCollapsed, sidebarHidden, sidebarHoverReveal, sidebarTint, setSidebarTint, sidebarTransparency, setSidebarTransparency } from "../../state/store";
+import { detachedSidebarScope, setDetachedSidebarScope, setSidebarLayout, sidebarLayout, type DetachedSidebarScope } from "../../state/sidebar";
+import { LAYOUTS, type SidebarLayout } from "../../state/sidebarModel";
+import type { PageProps } from "../common/shell";
+import { useCoreSettings } from "./core";
+import { Loading } from "../common/ui";
+import { Setting, SettingGroup, SectionHead } from "./SettingsUi";
+
+export function Appearance(props: PageProps) {
+  const cs = useCoreSettings();
+  const collapsed = sidebarCollapsed.value;
+  // The applied preference, live: a choice saved on another device arrives through `settings.changed`, and "system" shows what the OS asks for.
+  const [osReduced, setOsReduced] = useState(() => reducedMotion());
+  useEffect(() => {
+    const media = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+    const change = () => setOsReduced(reducedMotion());
+    media?.addEventListener?.("change", change);
+    const off = onMotion(change);
+    return () => { media?.removeEventListener?.("change", change); off(); };
+  }, []);
+  const pref = motionPref.value;
+  const motion: "full" | "reduced" = pref === "system" ? (osReduced ? "reduced" : "full") : pref;
+  const [reduceTransparency, setReduceTransparency] = useState(() => !!window.matchMedia?.("(prefers-reduced-transparency: reduce)").matches);
+  useEffect(() => {
+    const media = window.matchMedia?.("(prefers-reduced-transparency: reduce)");
+    const change = (e: MediaQueryListEvent) => setReduceTransparency(e.matches);
+    media?.addEventListener?.("change", change);
+    return () => media?.removeEventListener?.("change", change);
+  }, []);
+  const transparency = sidebarTransparency.value ?? (reduceTransparency ? 0 : 100);
+  // Text size (NU8): kept on this device; live, so another window's choice shows here too.
+  const [textSize, setTextSizeShown] = useState<TextSize>(() => getTextSize());
+  useEffect(() => { const off = onTextSize(setTextSizeShown); return () => { off(); }; }, []);
+  const pickMotion = (v: "full" | "reduced") => { setMotion(v); void cs.save("general.motion", v).catch(() => {}); };
+  const island = chooseIsland(installedApps.value, presenter.value === "app");
+  const vibrantMac = document.documentElement.classList.contains("mini-vibrant") && document.documentElement.classList.contains("mini-macos");
+
+  if (cs.loading && !cs.data) return <><SectionHead title="Appearance" sub="How Mini looks" /><Loading rows={3} /></>;
+  return (
+    <>
+      <SectionHead title="Appearance" sub="How Mini looks" />
+      <SettingGroup title="Look">
+        <Setting id="theme" title="Theme" sub="Light, dark, or follow your Mac."
+          control={<Segmented<ThemePref> label="Theme" value={themePref.value} onChange={setTheme} items={[{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }, { value: "system", label: "System" }]} />} />
+        <Setting id="motion" title="Motion" sub="Reduced keeps fades, drops movement." help="Reduced keeps fades and drops movement, pulses and shimmer. Mini starts from your system's Reduce motion setting."
+          control={<Segmented<"full" | "reduced"> label="Motion" value={motion} onChange={pickMotion} items={[{ value: "full", label: "Full" }, { value: "reduced", label: "Reduced" }]} />} />
+        <Setting id="text-size" title="Text size" sub="Scales Mini's text on this device." help="Small is 90 %, Large 115 % and Larger 130 % of Mini's text; rows and buttons grow with it. It is kept on this device."
+          control={<Segmented<TextSize> label="Text size" value={textSize} onChange={setTextSize} items={TEXT_SIZES.map((s) => ({ value: s.id, label: s.label }))} />} />
+      </SettingGroup>
+      <SettingGroup title="Sidebar">
+        <Setting id="sidebar-layout" title="Sidebar layout" sub="Browser, Day or Stacks." help="Browser lists favourites, tabs and your apps' sections; Day puts today on a timeline; Stacks keeps one pile on screen. Each window remembers its own."
+          control={<Segmented<SidebarLayout> label="Sidebar layout" value={sidebarLayout.value} onChange={(v) => setSidebarLayout(v, "default")} items={LAYOUTS.map((l) => ({ value: l.id, label: l.label }))} />} />
+        <Setting id="sidebar" title="Sidebar" sub="Collapse it to a rail for more room."
+          control={<Segmented<"full" | "rail"> label="Sidebar" value={collapsed || sidebarHidden.value ? "rail" : "full"} onChange={(v) => { sidebarHidden.value = false; sidebarCollapsed.value = v === "rail"; }} items={[{ value: "full", label: "Expanded" }, { value: "rail", label: "Collapsed" }]} />} />
+        <Setting id="sidebar-hover" title="Sidebar hover reveal" sub="Show it when the pointer rests at the edge."
+          control={<Segmented<"on" | "off"> label="Sidebar hover reveal" value={sidebarHoverReveal.value ? "on" : "off"} onChange={(v) => { sidebarHoverReveal.value = v === "on"; }} items={[{ value: "on", label: "On" }, { value: "off", label: "Off" }]} />} />
+        <Setting id="sidebar-color" title="Sidebar color" sub="Tint the glass."
+          control={<Select label="Sidebar color" width={180} value={sidebarTint.value} onChange={setSidebarTint} options={[{ value: "clear", label: "Clear" }, { value: "orange", label: "Orange" }, { value: "green", label: "Green" }, { value: "blue", label: "Blue" }]} />} />
+        {vibrantMac && <Setting id="sidebar-transparency" title="Sidebar transparency" sub="0% is opaque; 100% removes the overlay." help="The native material may remain opaque, especially with Reduce Transparency turned on in macOS."
+          control={<div style={{ display: "flex", alignItems: "center", gap: 8 }}><input type="range" min="0" max="100" step="1" aria-label="Sidebar transparency" value={transparency} onInput={(e) => setSidebarTransparency(Number(e.currentTarget.value))} /><span>{transparency}%</span></div>} />}
+        <Setting id="detached-sidebar" title="Detached window sidebar" sub="What a detached window's sidebar shows."
+          control={<Segmented<DetachedSidebarScope> label="Detached window sidebar" value={detachedSidebarScope.value} onChange={setDetachedSidebarScope} items={[{ value: "app", label: "Current app only" }, { value: "workspace", label: "Full workspace" }]} />} />
+      </SettingGroup>
+      <SettingGroup title="Top bar">
+        <Setting id="island" title="Top-bar island" sub={island.text}
+          control={<Button onClick={() => props.navigate("library", { tab: island.kind === "island" ? "installed" : "apps", sub: "" })}>{island.kind === "island" ? "Manage" : "Get Island"}</Button>} />
+      </SettingGroup>
+      <ErrorNote error={cs.error} />
+    </>
+  );
+}

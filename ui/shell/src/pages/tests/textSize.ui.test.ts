@@ -6,7 +6,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { applyTextSize } from "@mini/kit";
 import { api } from "../../api/client";
-import { General } from "../settings/General";
+import { Appearance } from "../settings/Appearance";
 import { sectionOf } from "../settings";
 import { searchSettings } from "../settings/search";
 
@@ -26,19 +26,19 @@ const control = () => root.querySelector<HTMLElement>('[role="tablist"][aria-lab
 const selected = () => control()?.querySelector('[aria-selected="true"]')?.textContent;
 const pick = (label: string) => act(() => [...control()!.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((b) => b.textContent === label)!.click());
 
-describe("Settings › General › Text size", () => {
+describe("Settings › Appearance › Text size", () => {
   it("offers Small, Default, Large and Larger next to Theme and Motion, Default first time", async () => {
-    await act(() => { render(h(General as never, props as never), root); });
+    await act(() => { render(h(Appearance as never, props as never), root); });
     await settle();
     expect([...control()!.querySelectorAll('[role="tab"]')].map((b) => b.textContent)).toEqual(["Small", "Default", "Large", "Larger"]);
     expect(selected()).toBe("Default");
-    // A SettingRow is a row of [title and sub] and the control: the title is the first line of the first block.
-    const rows = [...root.querySelectorAll(".card > div")].map((r) => r.firstElementChild?.firstElementChild?.textContent);
+    // A Setting is a row of [title and sub] and the control: the title is the first line of the first block.
+    const rows = [...root.querySelectorAll(".set-row")].map((r) => r.querySelector(".ti")?.textContent?.replace(/\?$/, ""));
     expect(rows.slice(0, 3)).toEqual(["Theme", "Motion", "Text size"]);
   });
 
   it("scales Mini's text at once and keeps the choice on this device", async () => {
-    await act(() => { render(h(General as never, props as never), root); });
+    await act(() => { render(h(Appearance as never, props as never), root); });
     await settle();
     pick("Larger");
     expect(document.documentElement.style.getPropertyValue("--text-scale")).toBe("1.3");
@@ -52,17 +52,17 @@ describe("Settings › General › Text size", () => {
   });
 
   it("shows a size chosen in another window", async () => {
-    await act(() => { render(h(General as never, props as never), root); });
+    await act(() => { render(h(Appearance as never, props as never), root); });
     await settle();
     act(() => applyTextSize("large"));
     expect(selected()).toBe("Large");
   });
 
   it("is where Appearance and a search for text size lead", () => {
-    expect(sectionOf("appearance")).toBe("general");
-    expect(sectionOf("text-size")).toBe("general");
-    const [hit] = searchSettings([{ value: "general", label: "General", icon: "gear" }, { value: "privacy", label: "Privacy and data", icon: "lock" }], "text size");
-    expect(hit).toMatchObject({ value: "general", match: "Text size" });
-    expect(searchSettings([{ value: "general", label: "General", icon: "gear" }], "font size")[0]?.match).toBe("Font size");
+    expect(sectionOf("appearance")).toBe("appearance");
+    expect(sectionOf("text-size")).toBe("appearance");
+    const [hit] = searchSettings([{ value: "appearance", label: "Appearance", icon: "eye" }, { value: "privacy", label: "Privacy and data", icon: "lock" }], "text size");
+    expect(hit).toMatchObject({ value: "appearance", match: "Text size", row: "text-size" });
+    expect(searchSettings([{ value: "appearance", label: "Appearance", icon: "eye" }], "font size")[0]).toMatchObject({ match: "Font size", row: "text-size" });
   });
 });

@@ -1,0 +1,131 @@
+// Voice: talk to Mini. These are the Voice app's own settings (apps/voice), shown here so every setting lives in one place; the app
+// hears a change at once (the host pushes saved settings to it), and Voice's own view shows the same values.
+import { useEffect, useState } from "preact/hooks";
+import { Button, ErrorNote, Kbd, Select, Toggle } from "@mini/kit";
+import { DEFAULT_SHORTCUT, detectPlatform, judge, recordKey, serialize, shortcutLabel } from "@mini/sdk/shortcut";
+import { api } from "../../api/client";
+import { launchable } from "../../state/store";
+import { listInputs } from "../../frame/micCapture";
+import { useAction, useLoad } from "../common/hooks";
+import { Loading } from "../common/ui";
+import type { PageProps } from "../common/shell";
+import { Setting, SettingGroup, SectionHead } from "./SettingsUi";
+import { engineOptions, mergeVoiceSettings, readVoicePrefs, VOICE_APP_ID, VOICE_RATES, type VoicePrefs } from "./voiceModel";
+
+const SAMPLE = "This is how Mini will sound.";
+
+/** Records a shortcut: press the keys you want, then the key itself (the physical key, so it does not move with the layout). */
+function ShortcutField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const platform = detectPlatform();
+  const [rec, setRec] = useState(false);
+  const [note, setNote] = useState("");
+  useEffect(() => {
+    if (!rec) return;
+    const down = (e: KeyboardEvent) => {
+      e.preventDefault(); e.stopPropagation();
+      if (e.key === "Escape" && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) { setRec(false); setNote(""); return; }
+      const p = recordKey(e);
+      if (!p) return;
+      const v = judge(p, platform);
+      if (!v.ok) { setNote(v.reason); return; }
+      setNote(v.warn ?? "");
+      setRec(false);
+      onChange(serialize(p));
+    };
+    window.addEventListener("keydown", down, true);
+    return () => window.removeEventListener("keydown", down, true);
+  }, [rec]);
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
+      {rec ? <span class="muted" role="status" aria-live="polite">Press the keys… Esc cancels</span> : <Kbd>{shortcutLabel(value, platform)}</Kbd>}
+      <Button size="sm" onClick={() => { setNote(""); setRec((r) => !r); }}>{rec ? "Cancel" : "Change"}</Button>
+      {value !== DEFAULT_SHORTCUT && !rec && <Button size="sm" kind="ghost" onClick={() => { setNote(""); onChange(DEFAULT_SHORTCUT); }}>Reset</Button>}
+      {note && <span class="muted" role="status" style={{ flexBasis: "100%", textAlign: "right", fontSize: "var(--fs-sm)" }}>{note}</span>}
+    </div>
+  );
+}
+
+export function VoiceSettings(props: PageProps) {
+  const installed = launchable.value.some((a) => a.id === VOICE_APP_ID);
+  const load = useLoad(() => (installed ? api.settings(VOICE_APP_ID) : Promise.resolve({} as Record<string, unknown>)), [installed]);
+  const providers = useLoad(() => api.providers().catch(() => []), []);
+  const act = useAction();
+  const [inputs, setInputs] = useState<{ id: string; label: string }[]>([]);
+  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
+  const synth = typeof window !== "undefined" ? window.speechSynthesis : undefined;
+  useEffect(() => {
+    void listInputs().then((l) => setInputs(l.map((d, i) => ({ id: d.id, label: d.label || `Microphone ${i + 1}` })))).catch(() => {});
+    if (!synth) return;
+    const read = () => setVoices(synth.getVoices());
+    read();
+    synth.addEventListener?.("voiceschanged", read);
+    return () => synth.removeEventListener?.("voiceschanged", read);
+  }, []);
+  const prefs = readVoicePrefs(load.data);
+  const save = (patch: Partial<VoicePrefs>) => void act.run(async () => {
+    // Read the app's latest settings first, so a change made in Voice's own view meanwhile is not lost.
+    const cur = await api.settings(VOICE_APP_ID).catch(() => load.data ?? {});
+    const next = mergeVoiceSettings(cur, patch);
+    await api.saveSettings(VOICE_APP_ID, next);
+    load.set(next);
+  });
+  const preview = () => {
+    if (!synth) return;
+    synth.cancel();
+    const u = new SpeechSynthesisUtterance(SAMPLE);
+    const v = voices.find((x) => x.name === prefs.voice);
+    if (v) { u.voice = v; u.lang = v.lang; }
+    u.rate = prefs.rate;
+    synth.speak(u);
+  };
+  const canSpeak = !!synth;
+  const inputOptions = [{ value: "", label: "System default" }, ...inputs.map((d) => ({ value: d.id, label: d.label })), ...(prefs.inputDevice && !inputs.some((d) => d.id === prefs.inputDevice) ? [{ value: prefs.inputDevice, label: "Unplugged device" }] : [])];
+  const voiceOptions = [{ value: "", label: "Default voice" }, ...voices.map((v) => ({ value: v.name, label: `${v.name} · ${v.lang}` })), ...(prefs.voice && !voices.some((v) => v.name === prefs.voice) ? [{ value: prefs.voice, label: `${prefs.voice} (not installed)` }] : [])];
+
+  if (!installed) {
+    return (
+      <>
+        <SectionHead title="Voice" sub="Talk to Mini and hear it answer" />
+        <SettingGroup>
+          <Setting id="voice-install" title="Voice is not installed" sub="Install it from the Library to talk to Mini." control={<Button kind="primary" onClick={() => props.navigate("library", { tab: "apps", sub: "" })}>Open Library</Button>} />
+        </SettingGroup>
+      </>
+    );
+  }
+  if (load.loading && !load.data) return <><SectionHead title="Voice" sub="Talk to Mini and hear it answer" /><Loading rows={3} /></>;
+  return (
+    <>
+      <SectionHead title="Voice" sub="Talk to Mini and hear it answer" />
+      <SettingGroup title="Listening">
+        <Setting id="voice-shortcut" title="Talk shortcut" sub="Hold to talk, let go to send." help="A quick press keeps listening. It works wherever Mini has the keyboard; on the desktop it works from other apps too."
+          control={<ShortcutField value={prefs.shortcut} onChange={(shortcut) => save({ shortcut })} />} />
+        <Setting id="voice-input" title="Input device" sub="The microphone to record from."
+          control={<Select label="Input device" width={220} value={prefs.inputDevice} options={inputOptions} onChange={(inputDevice) => save({ inputDevice })} />} />
+        <Setting id="voice-engine" title="Speech engine" sub="Who turns your voice into words." help="Automatic picks a speech model from Settings › Models, else the browser's own recognition. Audio goes only to the provider you pick."
+          control={<Select label="Speech engine" width={220} value={prefs.provider} options={engineOptions(providers.data ?? [], prefs.provider)} onChange={(provider) => save({ provider })} />} />
+        <Setting id="voice-noise" title="Ignore noise and echo" sub="A fan or Mini's own voice does not count as you." help="Voice learns the room's noise and raises its threshold while Mini speaks, so only you can start or interrupt a turn."
+          control={<Toggle label="Ignore noise and echo" on={prefs.noiseGate} onChange={(noiseGate) => save({ noiseGate })} />} />
+        <Setting id="voice-autosend" title="Send after I stop talking" sub="Sends after two seconds of silence."
+          control={<Toggle label="Send after I stop talking" on={prefs.autoSend} onChange={(autoSend) => save({ autoSend })} />} />
+        <Setting id="voice-wake" title="When a session starts" sub="Listen at once, or wait for a tap."
+          control={<Select label="When a session starts" width={160} value={prefs.wake} options={[{ value: "listen", label: "Listen at once" }, { value: "tap", label: "Wait for a tap" }]} onChange={(wake) => save({ wake: wake as VoicePrefs["wake"] })} />} />
+      </SettingGroup>
+      <SettingGroup title="Speaking">
+        <Setting id="voice-speak" title="Speak replies" sub={canSpeak ? "Read confirmations and answers aloud." : "This window has no speech synthesis."}
+          control={<Toggle label="Speak replies" on={prefs.speakReplies} disabled={!canSpeak} onChange={(speakReplies) => save({ speakReplies })} />} />
+        <Setting id="voice-voice" title="Voice" sub="The voice Mini speaks with."
+          control={<Select label="Voice" width={220} value={prefs.voice} options={voiceOptions} disabled={!canSpeak} onChange={(voice) => save({ voice })} />} />
+        <Setting id="voice-rate" title="Speaking rate" sub="1× is normal speed."
+          control={<div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+            <Select label="Speaking rate" width={100} value={String(VOICE_RATES.includes(prefs.rate) ? prefs.rate : 1)} options={VOICE_RATES.map((r) => ({ value: String(r), label: `${r}×` }))} disabled={!canSpeak} onChange={(r) => save({ rate: Number(r) })} />
+            <Button size="sm" icon="play" disabled={!canSpeak} onClick={preview}>Preview</Button>
+          </div>} />
+        <Setting id="voice-narrate" title="Say what it is doing" sub="A short “On it.” while the agent works."
+          control={<Toggle label="Say what it is doing" on={prefs.narrate} disabled={!canSpeak || !prefs.speakReplies} onChange={(narrate) => save({ narrate })} />} />
+        <Setting id="voice-after" title="After Mini answers" sub="Close, or keep listening."
+          control={<Select label="After Mini answers" width={160} value={prefs.afterReply} options={[{ value: "close", label: "Close" }, { value: "listen", label: "Keep listening" }]} onChange={(afterReply) => save({ afterReply: afterReply as VoicePrefs["afterReply"] })} />} />
+      </SettingGroup>
+      <ErrorNote error={act.error ?? load.error} />
+    </>
+  );
+}

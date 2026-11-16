@@ -2,13 +2,14 @@
 // attention (a request waiting, an app's alert, a long task that finished). Off by default; the first time it is turned on the
 // system may ask for permission. The words and decisions are in state/notificationsLogic.ts; the host decides what is true.
 import { useEffect } from "preact/hooks";
-import { Button, ErrorNote, Locked, Section, SettingRow, Toggle, textPx } from "@mini/kit";
+import { Button, ErrorNote, Locked, Section, Toggle, textPx } from "@mini/kit";
 import { api } from "../../api/client";
 import { apps, eventTaps } from "../../state/store";
 import { APPS_KEY, DETAILS_KEY, DND_MIRROR_KEY, ENABLED_KEY, NOT_DESKTOP, ORG_DETAILS_LOCKED, WHAT_IS_SENT, appRows, appsPatch, notificationsOf, patchFor, platformLine } from "../../state/notificationsLogic";
 import { useAction, useLoad } from "../common/hooks";
 import type { PageProps } from "../common/shell";
 import { TopbarAlerts } from "./TopbarAlerts";
+import { Setting, SettingGroup } from "./SettingsUi";
 
 export function Notifications(props: PageProps) {
   const load = useLoad(async () => notificationsOf(await api.notifications()), []);
@@ -40,27 +41,29 @@ export function Notifications(props: PageProps) {
 
   return (
     <Section title="Notifications" sub="Hear about what needs you when Mini is not in front of you">
-      <div class="card" style={{ padding: "2px 16px" }}>
-        <SettingRow first title="Show notifications on this computer"
-          sub={off && info ? NOT_DESKTOP : info?.enabled ? "On. Mini tells you when a request is waiting, an app needs you, or a long task finishes, and only when no Mini window has your attention." : "Off. Nothing is shown outside Mini's own window."}
+      <SettingGroup id="notifications">
+        <Setting id="show-notifications" title="Show notifications on this computer"
+          sub={off && info ? NOT_DESKTOP : info?.enabled ? "On: requests and finished tasks reach you outside Mini." : "Off: nothing shows outside Mini's window."}
+          help="Mini tells you when a request is waiting, an app needs you, or a long task finishes, and only when no Mini window has your attention."
           control={<Toggle label="Show notifications on this computer" on={!!info?.enabled} disabled={!info || off || act.busy} onChange={(on) => void save(patchFor(ENABLED_KEY, on), on ? "Notifications are on." : "Notifications are off.")} />} />
-        <SettingRow title="Show details"
-          sub={info?.detailsLocked ? ORG_DETAILS_LOCKED : info?.details ? "On. A notification may include the request or the message text. Anyone who can see your screen can read it." : "Off. A notification shows the app and a short line, for example \"1 approval waiting\"."}
+        <Setting id="notification-details" title="Show details"
+          sub={info?.detailsLocked ? ORG_DETAILS_LOCKED : info?.details ? "On: notifications may include message text." : "Off: only the app and a short line."}
+          help={info?.details ? "A notification may include the request or the message text. Anyone who can see your screen can read it." : "A notification shows the app and a short line, for example \"1 approval waiting\"."}
           control={info?.detailsLocked ? <Locked text="Set by your organization" /> : <Toggle label="Show details" on={!!info?.details} disabled={!info || off || act.busy} onChange={(on) => void save(patchFor(DETAILS_KEY, on))} />} />
-        <SettingRow title="Follow Do Not Disturb"
-          sub={info?.dndMirror ? `On. While Mini's Do Not Disturb is on${info.miniDnd ? " (it is on now)" : ""}, only urgent things come through. Your computer's own Do Not Disturb is always respected.` : "Off. Mini's Do Not Disturb does not hold back notifications. Your computer's own Do Not Disturb still does."}
+        <Setting id="follow-dnd" title="Follow Do Not Disturb"
+          sub={info?.dndMirror ? `On: only urgent things come through${info.miniDnd ? " (Do Not Disturb is on now)" : ""}.` : "Off: Mini's Do Not Disturb leaves notifications alone."}
+          help={info?.dndMirror ? "While Mini's Do Not Disturb is on, only urgent things come through. Your computer's own Do Not Disturb is always respected." : "Mini's Do Not Disturb does not hold back notifications. Your computer's own Do Not Disturb still does."}
           control={<Toggle label="Follow Do Not Disturb" on={!!info?.dndMirror} disabled={!info || off || act.busy} onChange={(on) => void save(patchFor(DND_MIRROR_KEY, on))} />} />
         {line && <div style={{ padding: "10px 0 6px", fontSize: textPx(12.5), color: line.tone === "warn" ? "var(--danger, #c0392b)" : undefined }} class={line.tone === "muted" ? "muted" : undefined}>{line.text}</div>}
         <div class="muted" style={{ padding: "6px 0 14px", fontSize: textPx(12.5) }}>{WHAT_IS_SENT}</div>
         {info?.supported && info.enabled && (
           <div style={{ padding: "0 0 14px" }}><Button onClick={() => void test()} disabled={act.busy}>Send a test notification</Button></div>
         )}
-      </div>
+      </SettingGroup>
       {info?.supported && rows.length > 0 && (
-        <div class="card" style={{ padding: "2px 16px", marginTop: 14 }}>
-          <div class="muted" style={{ padding: "12px 0 4px", fontSize: textPx(12.5) }}>Per app. Mini's own apps are on; other apps stay off until you allow them. Requests from any app are always included.</div>
-          {rows.map((r, i) => (
-            <SettingRow key={r.appId} first={i === 0} title={r.name}
+        <SettingGroup id="notification-apps" title="Per app" sub="Mini's own apps are on; others stay off until you allow them. Requests are always included.">
+          {rows.map((r) => (
+            <Setting key={r.appId} title={r.name}
               sub={r.enabled ? (r.details ? "Notifies, with details" : "Notifies, short line only") : "Off"}
               control={
                 <div style={{ display: "flex", gap: 14, alignItems: "center" }}>
@@ -69,7 +72,7 @@ export function Notifications(props: PageProps) {
                 </div>
               } />
           ))}
-        </div>
+        </SettingGroup>
       )}
       <TopbarAlerts />
       <ErrorNote error={act.error ?? load.error} />
