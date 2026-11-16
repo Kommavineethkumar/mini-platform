@@ -2,7 +2,7 @@
 import { Button, Checkbox, Field, IconButton, Segmented, Select, Sheet } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useMemo, useState } from "preact/hooks";
-import { type BotRef, type Recipe, type Routine, type ScheduleForm, ROUTINE_EVENT, allowed, cleanBotRef, defaultCatchUp, deviceTzOffset, deviceZone, formatWhen, newId, nextRuns, resolveInputs, revokeAction, validateSchedule, validZone, zoneOffsetAt } from "../core";
+import { type BotRef, type Recipe, type Routine, type ScheduleForm, ROUTINE_EVENT, allowed, cleanBotRef, defaultCatchUp, deviceTzOffset, deviceZone, formatWhen, newId, nextRuns, resolveInputs, setAllowedAction, validateSchedule, validZone, zoneOffsetAt } from "../core";
 import { type ActionInfo, type RoutineRow, api, explain } from "./api";
 import { BotPicker } from "./BotPicker";
 import { InputsForm, initialValues } from "./Detail";
@@ -40,6 +40,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
   const [values, setValues] = useState(() => initialValues(recipe, routine?.inputs ?? presetInputs));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState<Routine | undefined>(routine);
   const [ran, setRan] = useState<RoutineRow["history"][number] | null>(null);
 
   const form: ScheduleForm = kind === "interval" ? { kind: unit, every: Number(every) } : kind === "cron" ? { kind: "cron", cron } : { kind, at, ...(kind === "days" ? { days } : {}) };
@@ -74,7 +75,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
       botTrigger = ref;
     }
     const r: Routine = {
-      id: routine?.id ?? newId("rt", now),
+      id: saved?.id ?? newId("rt", now),
       recipeId: recipe.id,
       label: label.trim().slice(0, 80),
       inputs,
@@ -90,12 +91,13 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
       notify,
       allow: recipe.actions.every((a) => allow.includes(a)) ? [] : allow.length ? allow : ["-"], // "-": nothing
       enabled: routine?.enabled ?? true,
-      createdAt: routine?.createdAt ?? now,
+      createdAt: saved?.createdAt ?? now,
       updatedAt: now,
     };
     setBusy(true);
     try {
       await api.saveRoutine(r);
+      setSaved(r);
       if (andRun) { setRan(await api.fire(r.id)); onSaved(); return; }
       mini.ui.toast(`Routine saved · ${preview[0] ? "next " + formatWhen(preview[0], tz, Date.now(), form.timeZone) : "scheduled"}`);
       onSaved();
@@ -152,12 +154,12 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
 
       {choices.length > 0 && (
         <div class="rc-group">
-          <div class="cap">Allowed recipe steps</div>
-          <div class="rc-sub">These choices restrict recipe steps, not actions the agent may take from a prompt. Changing a wildcard limits it to the selected actions shown here.</div>
+          <div class="cap">Recipe steps allowed to run</div>
+          <div class="rc-sub">These choices restrict recipe steps, not the agent’s own actions. Deselecting an action narrows matching patterns to known actions. Agent permissions still apply.</div>
           {choices.map((c) => (
-            <Checkbox key={c.id} checked={allowed(allow, c.id)} label={c.title}
-              sub={c.side === "external" || c.side === "destructive" ? `${c.id} · asks each time` : c.id}
-              onChange={(v) => setAllow((cur) => (v ? [...new Set([...cur, c.id])] : revokeAction(cur, c.id, choices.map((choice) => choice.id))))} />
+            <Checkbox key={c.id} checked={allow.includes(c.id) || allow.some((a) => a.endsWith(".*") && allowed([a], c.id))} label={c.title}
+              sub={c.side === "external" || c.side === "destructive" ? `${c.id} · subject to recipe mode and approvals` : c.id}
+              onChange={(v) => setAllow((cur) => setAllowedAction(cur, c.id, v, [...choices.map((x) => x.id), ...recipe.steps.map((x) => x.action)]))} />
           ))}
         </div>
       )}

@@ -124,6 +124,12 @@ export function sortNotes<T extends Note>(notes: T[], by: "recent" | "title" = "
 
 export const words = (q: string) => q.toLowerCase().split(/\s+/).filter(Boolean);
 
+/** Drain edits made while a save was in flight; stop on failure. */
+export async function flushPending(save: () => Promise<boolean>, hasPending: () => boolean): Promise<boolean> {
+  do { if (!await save()) return false; } while (hasPending());
+  return true;
+}
+
 /** A short excerpt around the first matching word. */
 export function snippetFor(text: string, ws: string[], radius = 48): string {
   const flat = text.replace(/\s+/g, " ").trim();

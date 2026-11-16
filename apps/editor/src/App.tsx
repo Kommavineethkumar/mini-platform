@@ -276,7 +276,7 @@ export function App() {
     if (activeRef.current === null && next.length) activate((next[i] ?? next[i - 1])!.path); else if (!next.length) { activeRef.current = null; setActive(null); setSel(null); }
   }, [activate, saver]);
 
-  const closeTab = (path: string) => { const t = tabsRef.current.find((x) => x.path === path); if (t?.dirty) setConfirmClose(path); else doClose(path); };
+  const closeTab = (path: string) => { if (saves.current.size > 0) return; const t = tabsRef.current.find((x) => x.path === path); if (t?.dirty) setConfirmClose(path); else doClose(path); };
 
   /** Replace the buffer with the file on disk (also how a restored draft is discarded). */
   const reload = useCallback(async (path: string) => {

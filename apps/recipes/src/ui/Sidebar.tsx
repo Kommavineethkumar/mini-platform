@@ -1,5 +1,5 @@
 // Sidebar panel: routines with their next run, and one-click recipes. Anything that needs inputs opens the main view.
-import { Empty, Icon, IconButton, Skeleton } from "@mini/kit";
+import { Empty, ErrorNote, Icon, IconButton, Skeleton } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useState } from "preact/hooks";
 import { type Recipe, appInfo, deviceTzOffset, formatWhen } from "../core";

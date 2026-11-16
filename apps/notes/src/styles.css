@@ -8,6 +8,7 @@ body { overflow: hidden; }
 .notes .list-head { display: flex; align-items: center; gap: 6px; padding: 10px 10px 8px; flex: none; }
 .notes .list-head .grow { flex: 1; min-width: 0; }
 .notes .scroll { flex: 1; min-height: 0; overflow: auto; padding: 0 6px 8px; }
+.notes .sec { padding-left: 10px; }
 .notes .item { display: block; width: 100%; text-align: left; border: 0; background: transparent; border-radius: 8px; padding: 8px 10px; margin: 1px 0; }
 .notes .item:hover { background: var(--hover); }
 .notes .item[aria-current="true"] { background: var(--sel); }

@@ -15,6 +15,7 @@ import {
   renderDeep,
   resolveInputs,
   scheduleArgs,
+  setAllowedAction,
   validateRecipe,
   validateSchedule,
 } from "../src/core";
@@ -56,6 +57,14 @@ describe("validateRecipe", () => {
     expect(() => validateRecipe({ ...ok, actions: ["rm -rf"] })).toThrow(/not an action id/);
     expect(() => validateRecipe({ title: "Empty" })).toThrow(/prompt.*steps/);
     expect(() => validateRecipe({ ...ok, id: "Bad Id" })).toThrow(/id/);
+  });
+  it("deselects actions covered by wildcards without re-enabling them", () => {
+    const known = ["notes.read.v1", "notes.create.v1", "notes.delete.v1"];
+    const result = setAllowedAction(["notes.*", "browser.*"], "notes.delete.v1", false, known);
+    expect(allowed(result, "notes.delete.v1")).toBe(false);
+    expect(allowed(result, "notes.read.v1")).toBe(true);
+    expect(allowed(result, "browser.open.v1")).toBe(true);
+    expect(setAllowedAction(["-"], "notes.read.v1", true, known)).toEqual(["notes.read.v1"]);
   });
   it("accepts patterns", () => {
     expect(validateRecipe({ title: "t", prompt: "p", actions: ["teamboard.*"] }).actions).toEqual(["teamboard.*"]);

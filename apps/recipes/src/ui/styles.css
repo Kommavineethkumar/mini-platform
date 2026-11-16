@@ -83,3 +83,10 @@ body { overflow: hidden; background: var(--ground); }
 .rc-side .item .w { color: var(--muted); font-size: 11.5px; flex: none; }
 
 @media (prefers-reduced-motion: reduce) { .rc-card { transition: none; } }
+
+@media (max-width: 640px) {
+  .rc-row { flex-wrap: wrap; gap: 8px; }
+  .rc-row .main { flex-basis: calc(100% - 50px); }
+  .rc-edit-row { grid-template-columns: 1fr 1fr; }
+  .rc-card .meta { flex-wrap: wrap; }
+}

@@ -3,7 +3,7 @@
 import { Button, Checkbox, Field, Icon, IconButton, Segmented, Select, Sheet, TextArea } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useMemo, useState } from "preact/hooks";
-import { type Category, type InputType, type Mode, type Recipe, type RecipeInput, type RecipeStep, AGENT_APP, BOT_TRIGGER, MODE_INFO, STEP_EVENT, allowed, appInfo, validateRecipe } from "../core";
+import { type Category, type InputType, type Mode, type Recipe, type RecipeInput, type RecipeStep, AGENT_APP, BOT_TRIGGER, MODE_INFO, STEP_EVENT, allowed, appInfo, setAllowedAction, validateRecipe } from "../core";
 import { type ActionInfo, api, explain } from "./api";
 import { BotPicker } from "./BotPicker";
 
@@ -127,11 +127,12 @@ export function Editor({ recipe, actions, onClose, onSaved }: { recipe?: Recipe;
 
       <div class="rc-group">
         <span class="cap">Actions it may use</span>
+        <div class="rc-sub">Deselecting an action covered by a pattern limits that pattern to the currently known actions.</div>
         <div class="rc-checks">
           {byApp.map(([app, list]) => (
             <div key={app} style={{ display: "flex", flexDirection: "column", gap: 4 }}>
               <div class="rc-sub" style={{ display: "flex", gap: 6, alignItems: "center" }}><Icon name={appInfo(app).icon} size={12} />{list[0]?.appName ?? appInfo(app).name}</div>
-              {list.map((a) => <Checkbox key={a.id} checked={allowed(picked, a.id)} label={a.title} sub={`${a.id} · ${a.sideEffect}`} onChange={(v) => setPicked((c) => (v ? [...new Set([...c, a.id])] : c.filter((x) => x !== a.id)))} />)}
+              {list.map((a) => <Checkbox key={a.id} checked={allowed(picked, a.id)} label={a.title} sub={`${a.id} · ${a.sideEffect}`} onChange={(v) => setPicked((c) => setAllowedAction(c, a.id, v, [...actions.map((x) => x.id), own.id, ...steps.map((x) => x.action)]))} />)}
             </div>
           ))}
           {patterns.map((p) => <Checkbox key={p} checked label={p} sub="Pattern or an app that is not installed" onChange={() => setPicked((c) => c.filter((x) => x !== p))} />)}
