@@ -116,6 +116,37 @@ describe("palette", () => {
     expect(root.textContent).toContain("Mini launch plan");
   });
 
+  it("finds and copies symbols by their aliases", async () => {
+    const writeText = vi.fn(async () => {});
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+    await type(":smile");
+    const smile = options().find((o) => o.textContent?.includes("😄 Smile"));
+    expect(smile).toBeDefined();
+    act(() => smile!.click());
+    await flush();
+    expect(writeText).toHaveBeenCalledWith("😄");
+  });
+
+  it("creates a snippet and expands the clipboard placeholder", async () => {
+    const writeText = vi.fn(async () => {});
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { readText: async () => "world", writeText } });
+    const chip = [...root.querySelectorAll("button")].find((b) => b.textContent === "Snippets")!;
+    act(() => chip.click());
+    act(() => [...root.querySelectorAll("button")].find((b) => b.textContent === "New snippet")!.click());
+    const name = root.querySelector<HTMLInputElement>('[aria-label="Snippet name"]')!;
+    const text = root.querySelector<HTMLTextAreaElement>('[aria-label="Snippet text"]')!;
+    await act(async () => {
+      name.value = "Greeting"; name.dispatchEvent(new Event("input", { bubbles: true }));
+      text.value = "Hello {clipboard}"; text.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    act(() => { root.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    await type("Greeting");
+    act(() => options().find((o) => o.textContent?.includes("Greeting"))!.click());
+    await flush();
+    expect(writeText).toHaveBeenCalledWith("Hello world");
+    localStorage.removeItem("mini.palette.snippets.v1");
+  });
+
   it("does not search other apps for one character", async () => {
     await type("m");
     await flush(250);

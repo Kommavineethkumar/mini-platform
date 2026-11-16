@@ -21,8 +21,11 @@ import { openUrl } from "../state/openUrl";
 import { readSetting } from "../state/store";
 import { entries as sidebarEntries } from "../state/sidebar";
 import { sidebarCommand } from "./sidebar/commands";
+import { BUILTIN_SNIPPETS, SYMBOLS, expandSnippet, readSnippets, saveSnippets, type Snippet } from "./palette/content";
+import "./palette.css";
 
-const SCOPES: { value: Scope; label: string }[] = [{ value: "all", label: "All" }, { value: "actions", label: "Actions" }, { value: "apps", label: "Apps" }, { value: "views", label: "Views" }, { value: "settings", label: "Settings" }];
+type PaletteScope = Scope | "snippets" | "emoji";
+const SCOPES: { value: PaletteScope; label: string }[] = [{ value: "all", label: "All" }, { value: "actions", label: "Actions" }, { value: "apps", label: "Apps" }, { value: "views", label: "Views" }, { value: "settings", label: "Settings" }, { value: "snippets", label: "Snippets" }, { value: "emoji", label: "Emoji" }];
 const SETTINGS_SECTIONS: [string, string, string[]][] = [
   ["general", "General", ["theme", "appearance", "dark", "light", "sidebar", "start page"]],
   ["workspaces", "Workspaces", ["folders", "local"]],
@@ -160,7 +163,11 @@ function FieldInput({ f, value, error, onChange, onEnter, inputRef }: { f: Field
 
 export function Palette() {
   const [q, setQ] = useState(paletteSeed.value);
-  const [scope, setScope] = useState<Scope>("all");
+  const [scope, setScope] = useState<PaletteScope>("all");
+  const [snippets, setSnippets] = useState<Snippet[]>(readSnippets);
+  const [editingSnippet, setEditingSnippet] = useState(false);
+  const [snippetTitle, setSnippetTitle] = useState("");
+  const [snippetText, setSnippetText] = useState("");
   const [sel, setSel] = useState(0);
   const [actions, setActions] = useState<ActionInfo[]>([]);
   const [values, setValues] = useState<FormValues>({});
@@ -203,11 +210,19 @@ export function Palette() {
     // Nothing typed yet: the most used items come first inside their groups.
     let pool = all;
     if (!query) { const recent = recentItems(all, usage, all.length); const seen = new Set(recent.map((i) => i.id)); pool = [...recent, ...all.filter((i) => !seen.has(i.id))]; }
-    const r = [...topItems(calc, linkHits), ...rankItems(pool, q, scope, 6, usage), ...crossItems(shownCross)];
+    const extra: PaletteItem[] = [];
+    if (scope === "all" || scope === "snippets") for (const snippet of [...BUILTIN_SNIPPETS, ...snippets]) {
+      extra.push({ id: `snippet:${snippet.id}`, kind: "view", title: snippet.title, sub: snippet.text, keywords: ["snippet"], data: { snippet } });
+    }
+    if (scope === "all" || scope === "emoji") for (const symbol of SYMBOLS) {
+      extra.push({ id: `symbol:${symbol.name}`, kind: "view", title: `${symbol.value} ${symbol.name}`, sub: "Emoji & symbols", keywords: symbol.aliases, data: { symbol: symbol.value } });
+    }
+    const standard = scope === "snippets" || scope === "emoji" ? [] : rankItems(pool, q, scope, 6, usage);
+    const r = [...topItems(calc, linkHits), ...standard, ...rankItems(extra, q, "all", query || scope !== "all" ? extra.length : 3), ...crossItems(shownCross)];
     if (scope === "all") r.push(...verbItems(query, actions));
     if (q.trim() && agent && scope === "all") r.push({ id: "agent:ask", kind: "agent", title: `Ask the agent: "${q.length > 40 ? q.slice(0, 40) + "…" : q}"`, sub: "agent.session.create.v1", icon: "agent", data: { text: q } });
     return r;
-  }, [all, q, scope, agent, calc, linkHits, cross, usage, actions]);
+  }, [all, q, scope, agent, calc, linkHits, cross, usage, actions, snippets]);
   const groups = useMemo(() => groupByKind(ranked), [ranked]);
   const flat = groups.flatMap((g) => g.items);
   const cur = flat[Math.min(sel, flat.length - 1)];
@@ -237,7 +252,20 @@ export function Palette() {
       }
       case "app": close(); openView({ appId: (item.data as any).appId }); return;
       case "view": {
-        const d = item.data as { appId?: string; viewId?: string; route?: string; command?: string };
+        const d = item.data as { appId?: string; viewId?: string; route?: string; command?: string; snippet?: Snippet; symbol?: string };
+        if (d.symbol) { close(); void copyText(d.symbol); return; }
+        if (d.snippet) {
+          const snippet = d.snippet;
+          void (async () => {
+            try {
+              const clipboard = snippet.text.includes("{clipboard}") ? await navigator.clipboard.readText() : "";
+              const text = expandSnippet(snippet.text, new Date(), clipboard);
+              await navigator.clipboard.writeText(text);
+              close(); toast("Snippet copied.", { icon: "copy" });
+            } catch { toast("Mini could not access the clipboard.", { icon: "warn" }); }
+          })();
+          return;
+        }
         // "Open app…": stay in the palette, show every app (fuzzy search over all of them).
         if (d.command === "openApps") { setScope("apps"); setQ(""); input.current?.focus(); return; }
         close(); if (d.command) runCommand(d.command); else if (d.route) navigate(d.route); else openView({ appId: d.appId!, viewId: d.viewId }); return; }
@@ -362,6 +390,18 @@ export function Palette() {
             role="combobox" aria-haspopup="listbox" aria-expanded={flat.length > 0} aria-controls="pal-list" aria-activedescendant={cur ? optionId(cur.id) : undefined} aria-autocomplete="list" aria-describedby="pal-hints" autocomplete="off" spellcheck={false} />
           <div class="scopes"><Segmented items={SCOPES} value={scope} onChange={setScope} label="Scope" /></div>
         </div>
+        {scope === "snippets" && <div class="pal-extra-actions"><Button size="sm" onClick={() => setEditingSnippet(!editingSnippet)}>New snippet</Button></div>}
+        {scope === "snippets" && editingSnippet && <form class="pal-snippet-editor" onSubmit={(e) => {
+          e.preventDefault();
+          if (!snippetTitle.trim() || !snippetText) return;
+          const next = [...snippets, { id: crypto.randomUUID(), title: snippetTitle.trim(), text: snippetText }];
+          try { saveSnippets(next); setSnippets(next); setSnippetTitle(""); setSnippetText(""); setEditingSnippet(false); }
+          catch { toast("Mini could not save that snippet.", { icon: "warn" }); }
+        }}>
+          <input class="inp" aria-label="Snippet name" placeholder="Snippet name" value={snippetTitle} onInput={(e) => setSnippetTitle(e.currentTarget.value)} />
+          <textarea class="inp" aria-label="Snippet text" placeholder="Text; use {date}, {time}, {datetime}, or {clipboard}" value={snippetText} onInput={(e) => setSnippetText(e.currentTarget.value)} />
+          <Button type="submit" size="sm">Save snippet</Button>
+        </form>}
         <div class="pal-body">
           <div class="pal-list" id="pal-list" role="listbox" aria-label="Results">
             {groups.map((g) => (
@@ -386,7 +426,7 @@ export function Palette() {
           {detail}
         </div>
         <div class="pal-foot" id="pal-hints">
-          <span><Kbd>↑↓</Kbd> move</span><span><Kbd>↵</Kbd> {cur?.kind === "calc" ? "copy" : cur && OPEN_KINDS.has(cur.kind) ? "open" : "run"}</span><span><Kbd>⇥</Kbd> edit fields</span>
+          <span><Kbd>↑↓</Kbd> move</span><span><Kbd>↵</Kbd> {cur?.kind === "calc" || cur?.id.startsWith("snippet:") || cur?.id.startsWith("symbol:") ? "copy" : cur && OPEN_KINDS.has(cur.kind) ? "open" : "run"}</span><span><Kbd>⇥</Kbd> edit fields</span>
           {agent && <span><Kbd>{formatShortcut("Mod+Enter")}</Kbd> ask the agent instead</span>}
           <span style={{ flex: 1 }} /><span><Kbd>esc</Kbd> close</span>
         </div>
