@@ -6,7 +6,7 @@ export type Phase = "off" | "starting" | "ready" | "listening" | "thinking" | "a
 /** What the person sees: the phase, or `muted` while the microphone is switched off in an open session. */
 export type Face = Exclude<Phase, "off"> | "muted" | "off";
 
-export type ErrorKind = "setup" | "mic_denied" | "mic_missing" | "no_speech" | "too_short" | "transcribe" | "send" | "other";
+export type ErrorKind = "setup" | "mic_denied" | "mic_grant" | "mic_missing" | "no_speech" | "too_short" | "transcribe" | "send" | "other";
 export interface VoiceError { kind: ErrorKind; message: string }
 
 /** `server`: record, then `model/transcribe`. `browser`: the Web Speech API. */
@@ -36,6 +36,10 @@ export interface VoiceSettings {
   /** Voice name; "" is the device default. */
   voice: string;
   rate: number;
+  /** Say a short line ("On it.") while the agent works. */
+  narrate: boolean;
+  /** Ignore the room's noise and Mini's own voice when deciding whether you are talking (core/gate.ts). */
+  noiseGate: boolean;
 }
 
 /** `unknown`: sent, but the Agent's runs cannot be listed so nothing can be confirmed. `unconfirmed`: runs can be listed and none started. */

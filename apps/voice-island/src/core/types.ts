@@ -36,6 +36,9 @@ export interface VoiceSettings {
   /** Voice name; "" is the device default. */
   voice: string;
   rate: number;
+  /** Kept in step with apps/voice (the settings are shared); this app does not use them. */
+  narrate: boolean;
+  noiseGate: boolean;
 }
 
 /** `unknown`: sent, but the Agent's runs cannot be listed so nothing can be confirmed. `unconfirmed`: runs can be listed and none started. */

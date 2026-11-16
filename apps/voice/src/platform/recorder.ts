@@ -44,7 +44,7 @@ export async function listInputs(): Promise<InputDevice[]> {
 }
 
 /** Level meter over a stream. Calls `onLevel` (0..1, smoothed) about 25 times a second until stopped. */
-export function startMeter(stream: MediaStream, onLevel: (v: number) => void): Meter {
+export function startMeter(stream: MediaStream, onLevel: (v: number) => void, onRaw?: (v: number) => void): Meter {
   const Ctx = (window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext) as typeof AudioContext | undefined;
   let peak = 0;
   if (!Ctx) return { stop() {}, peak: () => peak };
@@ -59,6 +59,7 @@ export function startMeter(stream: MediaStream, onLevel: (v: number) => void): M
     analyser.getByteTimeDomainData(buf);
     const raw = rms(buf);
     if (raw > peak) peak = raw;
+    onRaw?.(raw);
     shown = smooth(shown, toMeter(raw));
     onLevel(shown);
   }, 40);
@@ -66,15 +67,15 @@ export function startMeter(stream: MediaStream, onLevel: (v: number) => void): M
 }
 
 /** Meter without a recording (the Web Speech engine owns its own capture). Null when the microphone cannot be opened a second time. */
-export async function startMeterOnly(deviceId: string, onLevel: (v: number) => void): Promise<Meter | null> {
+export async function startMeterOnly(deviceId: string, onLevel: (v: number) => void, onRaw?: (v: number) => void): Promise<Meter | null> {
   try {
     const stream = await openMic(deviceId);
-    const m = startMeter(stream, onLevel);
+    const m = startMeter(stream, onLevel, onRaw);
     return { stop() { m.stop(); stream.getTracks().forEach((t) => t.stop()); }, peak: m.peak };
   } catch { return null; }
 }
 
-export async function startRecording(o: { deviceId: string; onLevel: (v: number) => void; maxMs: number; onAutoStop: () => void }): Promise<Recording> {
+export async function startRecording(o: { deviceId: string; onLevel: (v: number) => void; onRaw?: (v: number) => void; maxMs: number; onAutoStop: () => void }): Promise<Recording> {
   const stream = await openMic(o.deviceId);
   let meter: Meter | undefined;
   try {
@@ -82,7 +83,7 @@ export async function startRecording(o: { deviceId: string; onLevel: (v: number)
     const rec = new MediaRecorder(stream, { ...(mime ? { mimeType: mime } : {}), audioBitsPerSecond: 32_000 });
     const chunks: Blob[] = [];
     rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
-    meter = startMeter(stream, o.onLevel);
+    meter = startMeter(stream, o.onLevel, o.onRaw);
     const startedAt = Date.now();
     rec.start(250);
     const release = () => { window.clearTimeout(auto); meter?.stop(); stream.getTracks().forEach((t) => t.stop()); };

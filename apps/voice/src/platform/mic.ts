@@ -3,7 +3,7 @@ import type { Meter, Recording, InputDevice } from "./recorder";
 import { canRecordDirect, listInputs as listDirect, startMeterOnly as meterDirect, startRecording as recordDirect } from "./recorder";
 import { listShellInputs, startShellRecording } from "./shellmic";
 
-type Opts = { deviceId: string; onLevel: (v: number) => void; maxMs: number; onAutoStop: () => void };
+type Opts = { deviceId: string; onLevel: (v: number) => void; onRaw?: (v: number) => void; maxMs: number; onAutoStop: () => void };
 
 /** A sandboxed app frame has an opaque origin (`window.origin === "null"`), where getUserMedia always fails. */
 export const sandboxed = () => typeof window !== "undefined" && window.origin === "null";
@@ -13,4 +13,4 @@ export const canRecord = () => (sandboxed() ? framed() : canRecordDirect());
 export const startRecording = (o: Opts): Promise<Recording> => (sandboxed() ? startShellRecording(o) : recordDirect(o));
 export const listInputs = (): Promise<InputDevice[]> => (sandboxed() ? listShellInputs() : listDirect());
 /** Level meter for the Web Speech engine. Only possible where the frame can open the microphone itself. */
-export const startMeterOnly = (deviceId: string, onLevel: (v: number) => void): Promise<Meter | null> => (sandboxed() ? Promise.resolve(null) : meterDirect(deviceId, onLevel));
+export const startMeterOnly = (deviceId: string, onLevel: (v: number) => void, onRaw?: (v: number) => void): Promise<Meter | null> => (sandboxed() ? Promise.resolve(null) : meterDirect(deviceId, onLevel, onRaw));
