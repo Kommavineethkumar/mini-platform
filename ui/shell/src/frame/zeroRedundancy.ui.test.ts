@@ -110,23 +110,31 @@ it("keeps a lone view movable: its band breadcrumb is the drag handle its missin
   expect(soloPane.value).toBeNull();
 });
 
-it("lays a lone view flush on the stage, and gives panes their corners back among others", () => {
+it("keeps the continuous shell plane and rounded pane corners for both lone and split views", () => {
   const shell = () => root.querySelector<HTMLElement>(".shell")!;
   show({ mode: 1, items: [term] });
   expect(shell().classList.contains("solo-pane")).toBe(true);
-  // The frame over a lone view has no corners, whatever its pane's radius; among others it follows its pane.
-  expect(frameRadius({ radius: "11px", bare: true }, true)).toBe("0");
-  expect(frameRadius({ radius: "11px", bare: true })).toBe("11px");
-  expect(frameRadius({ radius: "11px", bare: false })).toBe("0 0 11px 11px");
+  expect(frameRadius({ radius: "14px", bare: true })).toBe("14px");
+  expect(frameRadius({ radius: "14px", bare: false })).toBe("0 0 14px 14px");
   expect(frameRadius(null)).toBe("0");
 
   show({ mode: 2, items: [term, notes] });
   expect(shell().classList.contains("solo-pane")).toBe(false);
   expect(root.querySelector(".topband .tb-view")).toBeNull();
 
+  expect(shell().hasAttribute("data-tint")).toBe(true);
+
   const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../styles.css"), "utf8");
-  expect(css).toMatch(/\.shell\.solo-pane \.main\s*\{[^}]*right:\s*var\(--safe-right\);[^}]*bottom:\s*var\(--safe-bottom\)/);
-  expect(css).toMatch(/\.shell\.solo-pane \.pane\s*\{[^}]*border-radius:\s*0;[^}]*box-shadow:\s*none/);
+  const nativeCss = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "native.css"), "utf8");
+  expect(css).not.toMatch(/\.shell\.solo-pane \.topband/);
+  expect(css).not.toMatch(/\.shell\.solo-pane \.pane/);
+  expect(css).toMatch(/\.panes:not\(\[data-cols="1"\]\), \.panes\[data-dock\]\s*\{\s*background:\s*transparent/);
+  expect(css).toMatch(/\.shell\[data-tint="green"\]/);
+  expect(nativeCss).not.toMatch(/html\.mini-vibrant \.topband/);
+  expect(nativeCss).toMatch(/--shell-vibrant-base:\s*transparent/);
+  expect(nativeCss).toMatch(/calc\(100% - var\(--sidebar-transparency\)\)/);
+  expect(nativeCss).not.toContain("* 0.34");
+  expect(css).toMatch(/\.kind-chip\s*\{[^}]*gap:\s*6px/);
 });
 
 it("gives each pane its header back when a second view is on screen", () => {

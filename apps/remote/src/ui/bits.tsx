@@ -9,7 +9,8 @@ import type { Feedback } from "./state";
 /** An app's icon: its inline SVG as an image (never as markup), else its icon URL inside Mini, else a kit icon. */
 export function AppGlyph({ app, size = 16, via }: { app: Pick<RemoteAppDescriptor, "iconSvg" | "iconUrl" | "name"> | null | undefined; size?: number; via?: Via }) {
   const src = iconDataUrl(app?.iconSvg);
-  if (src) return <img class="app-glyph" src={src} width={size} height={size} alt="" aria-hidden="true" draggable={false} />;
+  const mono = !!app?.iconSvg && app.iconSvg.includes("currentColor") && !/Gradient/i.test(app.iconSvg);
+  if (src) return <img class="app-glyph" data-mono={mono ? "true" : undefined} src={src} width={size} height={size} alt="" aria-hidden="true" draggable={false} />;
   if (app?.iconUrl && via === "mini" && /^(https?:)?\/\//.test(app.iconUrl)) return <AppIcon src={app.iconUrl} size={size} fallback="box" />;
   return <Icon name="box" size={size} />;
 }

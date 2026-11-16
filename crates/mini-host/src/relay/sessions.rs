@@ -119,6 +119,7 @@ impl Sessions {
         state.store.token_delete(&hash).map_err(|e| anyhow::anyhow!(e.message))?;
         self.sessions.remove(&hash);
         self.assets.retain(|_, (owner, _)| owner != &hash);
+        state.remote.remove_relay_session(id);
         // No token/hash in the event. Existing socket listeners recheck their own credential.
         state.emit(Event::new("relay.sessions.changed", json!({})));
         Ok(true)
@@ -168,6 +169,7 @@ impl Sessions {
         self.sessions.clear();
         self.pairs.clear();
         self.assets.clear();
+        state.remote.clear_relay_sessions();
         state.emit(Event::new("relay.sessions.changed", json!({})));
     }
 }

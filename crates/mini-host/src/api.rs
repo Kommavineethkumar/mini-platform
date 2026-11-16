@@ -175,7 +175,7 @@ fn ctx_from_query(state: &S, q: &HashMap<String, String>) -> Result<Context, Api
 
 // ---------------------------------------------------------------- status and context
 
-async fn status(State(s): State<S>, _c: Caller) -> ApiResult<Json<Value>> {
+async fn status(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
     let portals: Vec<Value> = s
         .store
         .account_list()?
@@ -195,6 +195,7 @@ async fn status(State(s): State<S>, _c: Caller) -> ApiResult<Json<Value>> {
         "capabilityAvailability": capability_availability(&s),
         "portals": portals,
         "vaultUnlocked": s.vault.as_ref().and_then(|v| v.status().ok()).and_then(|v| v["locked"].as_bool()).map(|locked| !locked).unwrap_or(false),
+        "relaySession": c.relay_session,
     }))
 }
 
@@ -718,11 +719,16 @@ async fn put_settings(State(s): State<S>, c: Caller, Path(id): Path<String>, Jso
     ok(apps::put_app_settings(&s, &app, &b)?)
 }
 
-const DEFAULT_ICON: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2.5" y="2.5" width="11" height="11" rx="2.5"/></svg>"#;
+const DEFAULT_ICON: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none"><rect x="4" y="4" width="56" height="56" rx="14" fill="#232329" stroke="#3c3c46" stroke-width="2"/><rect x="19" y="19" width="26" height="26" rx="7" stroke="#d4d4dc" stroke-width="3"/></svg>"##;
 
 async fn app_icon(State(s): State<S>, Path(id): Path<String>) -> Response {
     let svg = (|| {
         let app = apps::find_app(&s, &id).ok()??;
+        if apps::is_first_party(&app) {
+            if let Some(bundled) = apps::local_icon(&app.id) {
+                return Some(bundled);
+            }
+        }
         let name = app.manifest.icon.clone().unwrap_or_else(|| "icon.svg".into());
         if name.contains("..") || name.starts_with('/') {
             return None;
@@ -731,10 +737,12 @@ async fn app_icon(State(s): State<S>, Path(id): Path<String>) -> Response {
     })()
     .or_else(|| apps::local_icon(&id))
     .unwrap_or_else(|| DEFAULT_ICON.to_string());
+    let etag = format!("\"{}\"", &crate::state::sha256_hex(svg.as_bytes())[..16]);
     (
         [
             ("content-type", "image/svg+xml"),
-            ("cache-control", "max-age=300"),
+            ("cache-control", "no-cache"),
+            ("etag", etag.as_str()),
             ("content-security-policy", "default-src 'none'; style-src 'unsafe-inline'"),
         ],
         svg,
@@ -1109,7 +1117,7 @@ async fn deliver_intent(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Val
     let (from, intent, handler) = (field("from")?, field("intent")?, field("handler")?);
     let data = b.get("data").cloned().unwrap_or_else(|| json!({}));
     let ctx = s.current_context()?;
-    ok(crate::intents::deliver(&s, &ctx, crate::intents::Delivery { from, intent, data: &data, handler }).await?)
+    ok(crate::intents::deliver(&s, &ctx, crate::intents::Delivery { from, intent, data: &data, handler, relay_session: c.relay_session.as_deref() }).await?)
 }
 
 async fn views_open(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
@@ -1118,14 +1126,14 @@ async fn views_open(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>)
     if let Some(own) = &c.app_id {
         if own != &app_id {
             let app = apps::find_app(&s, own)?.ok_or_else(|| forbidden("App not installed."))?;
-            let out = caps::call(&s, c.actor.clone(), app.id, Some(ctx), "shell.views", "open", b).await?;
+            let out = caps::call_in(&s, c.actor.clone(), app.id, Some(ctx), "shell.views", "open", b, c.relay_session.as_deref()).await?;
             return match out {
                 CapOutput::Json(v) => ok(v),
                 CapOutput::Stream(_) => Err(err(ErrorCode::Internal, "unexpected stream")),
             };
         }
     }
-    ok(caps::open_view(&s, &ctx, &app_id, &b, &c.actor)?)
+    ok(caps::open_view_in(&s, &ctx, &app_id, &b, &c.actor, c.relay_session.as_deref())?)
 }
 
 // ---------------------------------------------------------------- actions
@@ -1526,7 +1534,7 @@ async fn cap_call(State(s): State<S>, c: Caller, Path((capability, op)): Path<(S
         return Ok(Json(crate::schedule::app_call(&s, &c.actor, &op, &args)?).into_response());
     }
     crate::surfaces::check_call(&s, &c, &capability, &op, &args)?; // a surface token gets only what its surface lists (AK7)
-    let out = caps::call(&s, c.actor.clone(), app_id, None, &capability, &op, args).await?;
+    let out = caps::call_in(&s, c.actor.clone(), app_id, None, &capability, &op, args, c.relay_session.as_deref()).await?;
     Ok(match out {
         CapOutput::Json(v) => Json(v).into_response(),
         CapOutput::Stream(stream) => {

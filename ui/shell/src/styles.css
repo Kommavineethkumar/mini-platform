@@ -222,7 +222,8 @@ button { -webkit-tap-highlight-color: transparent; }
 
 /* Library: kind chips, screenshots and lightbox (AK5) */
 .kind-chips { display: flex; gap: 6px; flex-wrap: wrap; }
-.kind-chip { display: inline-flex; align-items: center; min-height: var(--hit-sm); box-sizing: border-box; border: 1px solid var(--hair); background: transparent; color: var(--muted); border-radius: 999px; padding: 3px 11px; font-size: calc(12.5px * var(--text-scale)); cursor: pointer; }
+.kind-chip { display: inline-flex; align-items: center; gap: 6px; min-height: var(--hit-sm); box-sizing: border-box; border: 1px solid var(--hair); background: transparent; color: var(--muted); border-radius: 999px; padding: 3px 11px; font-size: calc(12.5px * var(--text-scale)); cursor: pointer; }
+.kind-chip .num { font-variant-numeric: tabular-nums; }
 .kind-chip:hover { background: var(--hover); color: var(--ink); }
 .kind-chip[aria-pressed="true"] { background: var(--fill2, #e8e8ec); color: var(--ink); border-color: var(--ink); font-weight: 600; }
 .kind-chip:focus-visible { outline: 2px solid var(--sys-accent); outline-offset: 2px; }
@@ -368,17 +369,17 @@ body { overscroll-behavior: none; }
    and no dividing border, so the selected sidebar row joins the first pane seamlessly. */
 .shell { --shell-tint: transparent; --shell-glass: color-mix(in srgb, var(--side) 92%, transparent); --stage-r: 16px; --pane-r: 14px;
   background: linear-gradient(var(--shell-tint), var(--shell-tint)), var(--shell-glass); }
-.shell:has(> .sidebar[data-tint="orange"]) { --shell-tint: rgba(255, 149, 0, .09); }
-.shell:has(> .sidebar[data-tint="green"]) { --shell-tint: rgba(52, 199, 89, .08); }
-.shell:has(> .sidebar[data-tint="blue"]) { --shell-tint: rgba(10, 132, 255, .08); }
+.shell[data-tint="orange"], .shell:has(> .sidebar[data-tint="orange"]) { --shell-tint: rgba(255, 149, 0, .09); }
+.shell[data-tint="green"], .shell:has(> .sidebar[data-tint="green"]) { --shell-tint: rgba(52, 199, 89, .08); }
+.shell[data-tint="blue"], .shell:has(> .sidebar[data-tint="blue"]) { --shell-tint: rgba(10, 132, 255, .08); }
 .shell:not(.nosb):not([data-skin="immersive"]) .main { border-radius: var(--stage-r) 12px 12px var(--pane-r); }
 .shell[data-stage="full-skin"] .main { border-radius: 0; box-shadow: none; }
 
-/* Attached panes are one surface: the outer corners keep the stage's curve, the facing edges are square and meet on
-   the 1 px hairline seam the grip draws, over a ground-coloured stage (no dark gutter between views). The pane ground
-   matches `--sb-sel-ground` (`var(--ground)`) so the selected sidebar row joins the first column seamlessly. */
+/* Attached panes share the stage's outer curve while facing edges meet on the 1 px hairline seam the grip draws.
+   `.panes` itself stays transparent so empty split slots and pane headers let the continuous shell plane shine through. */
 .pane { background: var(--ground); border-radius: var(--pane-r); }
-.panes:not([data-cols="1"]), .panes[data-dock] { background: var(--ground); border-radius: var(--pane-r); }
+.pane > .pbody { background: var(--ground); }
+.panes:not([data-cols="1"]), .panes[data-dock] { background: transparent; border-radius: var(--pane-r); }
 .pane[data-pos="first"] { border-radius: var(--pane-r) 0 0 var(--pane-r); }
 .pane[data-pos="mid"] { border-radius: 0; }
 .pane[data-pos="last"] { border-radius: 0 var(--pane-r) var(--pane-r) 0; }
@@ -389,17 +390,18 @@ body { overscroll-behavior: none; }
 .panes[data-dock="first"]:not([data-cols="1"]) > .pane[data-dock] { border-bottom-right-radius: 0; }
 .panes:not([data-cols="1"]) > .pane:not([data-focus="1"]), .panes[data-dock] > .pane:not([data-focus="1"]) { box-shadow: none; }
 .shell[data-stage="full-skin"] .panes { border-radius: 0; background: none; }
-/* One view on the stage (store soloPane): the band is its title bar and the pane fills the stage to the window's edges. */
-.shell.solo-pane .main { right: var(--safe-right); bottom: var(--safe-bottom); }
-.shell.solo-pane.nosb .main { left: var(--safe-left); }
-.shell.solo-pane .pane { border-radius: 0; box-shadow: none; }
-.shell.solo-pane .topband { background: var(--ground); border-bottom: 1px solid var(--line); }
-.pane[data-pos] > .phead { background: color-mix(in srgb, var(--ground) 88%, transparent); -webkit-backdrop-filter: blur(16px) saturate(1.2); backdrop-filter: blur(16px) saturate(1.2); }
+/* One view on the stage (store soloPane): the band names it and carries its controls while keeping the continuous shell
+   plane (sidebar, top band and 10 px stage border) unified around the rounded inset pane card. */
+.pane:not([data-bare]) > .phead { background: color-mix(in srgb, var(--side) 78%, var(--raised)); }
 .slot-empty { border-radius: var(--pane-r); }
+.panes:not([data-cols="1"]) > .slot-empty[data-slot="0"] { border-radius: var(--pane-r) 0 0 var(--pane-r); }
+.panes[data-cols="2"] > .slot-empty[data-slot="1"],
+.panes[data-cols="3"] > .slot-empty[data-slot="2"] { border-radius: 0 var(--pane-r) var(--pane-r) 0; }
+.panes[data-cols="3"] > .slot-empty[data-slot="1"] { border-radius: 0; }
 .shell[data-stage="full-skin"][data-skin="view"] .pane[data-pos] { border-radius: 0; }
 @media (forced-colors: active) {
   .shell { background: Canvas; }
   .shell:not(.nosb) .main { box-shadow: none; }
-  .pane, .pane[data-pos] > .phead { background: Canvas; color: CanvasText; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .pane, .pane > .pbody, .pane:not([data-bare]) > .phead { background: Canvas; color: CanvasText; -webkit-backdrop-filter: none; backdrop-filter: none; }
   .pane { box-shadow: 0 0 0 1px ButtonBorder; }
 }

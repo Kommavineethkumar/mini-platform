@@ -14,7 +14,8 @@ type Tab = "controls" | "needs" | "topbar" | "apps";
 export function Mobile({ ctl, onPair }: { ctl: RemoteCtl; onPair?: () => void }) {
   const [tab, setTab] = useState<Tab>("controls");
   const s = ctl.snapshot;
-  const desktopApp = s.apps.find((a) => a.id === s.shell.activeAppId) ?? null;
+  const activeShell = ctl.target.source === "relay" && s.relayShell ? s.relayShell : s.shell;
+  const desktopApp = s.apps.find((a) => a.id === activeShell.activeAppId) ?? null;
   const needs = s.requests.length;
   const alerts = ctl.settings.showTopbarActivities ? alertCount(s) : 0;
   const pick = (t: Tab) => { ctl.haptic(); setTab(t); };
@@ -34,7 +35,7 @@ export function Mobile({ ctl, onPair }: { ctl: RemoteCtl; onPair?: () => void })
     <div class="mobile">
       <header class="m-top">
         <ConnPill via={ctl.via} conn={ctl.conn} />
-        <span class="m-desk" title="Active on your desktop">
+        <span class="m-desk" title={ctl.target.source === "relay" && s.relayShell ? "Active in Mini Relay" : "Active on your desktop"}>
           {desktopApp ? <><AppGlyph app={desktopApp} size={14} via={ctl.via} /><span>{desktopApp.name}</span></> : <span class="muted">{s.context.workspaceName ?? "Mini"}</span>}
         </span>
         <button type="button" class={`tb-btn icon${s.shell.dnd.enabled ? " on" : ""}`} aria-pressed={s.shell.dnd.enabled} aria-label="Do Not Disturb" onClick={() => sys("set_dnd")}><Icon name="bell" size={15} /></button>

@@ -13,7 +13,7 @@ import { CORE, columns } from "../state/layout";
 import { openLauncher } from "../state/launcher";
 import { pageIcon, pageTitle } from "../state/pages";
 import { bindWebPopSelf, closeThisWindow, desktopWindowId, moveBackToMain, popFrameId, requestWindows, setNativeTitle, showMainWindow, windowTitleText } from "../state/popWindows";
-import { appById, closeRuntimeWindow, closeView, dragging, focused, hiddenFrames, itemTitle, layout, mergeAllInto, peerWindows, popFrameHandoff, popParamsOverride, receivePopParams, sidebarResizing, sidebarWidth, titles, windowMode } from "../state/store";
+import { appById, closeRuntimeWindow, closeView, dragging, focused, hiddenFrames, itemTitle, layout, mergeAllInto, peerWindows, popFrameHandoff, popParamsOverride, receivePopParams, sidebarResizing, sidebarTint, sidebarWidth, titles, windowMode } from "../state/store";
 import { urlPopParams } from "../state/popHandoff";
 import { AppFrame } from "./AppFrame";
 import { CorePage } from "./CorePage";
@@ -96,7 +96,7 @@ export function RuntimeWindow() {
   const scope = detachedSidebarScope.value;
   const openAppIds = [...new Set(items.filter((i) => i.appId !== CORE).map((i) => i.appId))];
   return (
-    <div class={`pop shell rt${sbOpen ? " with-sb" : " nosb"}${single ? " single" : ""}${dragging.value ? " is-dragging" : ""}${sidebarResizing.value ? " is-resizing sb-live" : ""}`} data-views={items.length} data-focus-col={focusCol}
+    <div class={`pop shell rt${sbOpen ? " with-sb" : " nosb"}${single ? " single" : ""}${dragging.value ? " is-dragging" : ""}${sidebarResizing.value ? " is-resizing sb-live" : ""}`} data-tint={sidebarTint.value} data-views={items.length} data-focus-col={focusCol}
       style={sbOpen ? { "--sbw": `${sidebarWidth.value}px` } : undefined}>
       {sbOpen && <Sidebar detachedAppIds={openAppIds} />}
       <div class="pop-bar">
@@ -173,7 +173,7 @@ export function PopWindow({ appId, viewId }: { appId: string; viewId: string }) 
 
   const back = () => { setMenu(null); moveBackToMain({ appId, viewId, params }); };
   return (
-    <div class="pop shell nosb">
+    <div class="pop shell nosb" data-tint={sidebarTint.value}>
       <div class="pop-bar">
         <span class="ico" aria-hidden="true">{isCore ? <Icon name={pageIcon(viewId)} size={14} /> : <AppIcon src={api.iconUrl(appId)} size={14} fallback="box" />}</span>
         <span class="app">{name}</span>

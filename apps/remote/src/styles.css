@@ -8,8 +8,14 @@
   --tb-pill: var(--pill);
   --tb-radius: 10px;
   --touch: 30px;
+  --app-glow: rgba(14, 165, 233, .055);
+  --app-glow-2: rgba(99, 102, 241, .03);
 }
-.dark { --tb-bg: var(--mat-chrome); }
+.dark {
+  --tb-bg: var(--mat-chrome);
+  --app-glow: rgba(56, 189, 248, .09);
+  --app-glow-2: rgba(99, 102, 241, .045);
+}
 
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font: var(--fs-body) / var(--lh) var(--font); letter-spacing: var(--track-body); -webkit-font-smoothing: antialiased; }
@@ -20,10 +26,10 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .muted { color: var(--muted); }
 .num { font-variant-numeric: tabular-nums; }
 .app-glyph { display: inline-block; flex: none; object-fit: contain; }
-.dark .app-glyph { filter: invert(1) hue-rotate(180deg); }
+.dark .app-glyph[data-mono="true"] { filter: invert(1) hue-rotate(180deg); }
 
-.remote { position: relative; display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--bg); }
-.remote.layout-strip { background: transparent; justify-content: center; padding: 4px 6px; }
+.remote { position: relative; display: flex; flex-direction: column; height: 100%; min-height: 0; background-color: var(--bg); background-image: var(--ns-stage-glow); }
+.remote.layout-strip { background: transparent; background-image: none; justify-content: center; padding: 4px 6px; }
 .loading-line { padding: 6px 12px; color: var(--muted); font-size: var(--fs-sm); }
 
 /* ---------------------------------------------------------------- Touch Bar */
@@ -63,7 +69,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .tb-btn.pair.live { color: var(--ok-ink); }
 .live-dot { position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 2px var(--tb-bg); }
 
-.app-pill { max-width: 220px; padding-left: 8px; }
+.app-pill { max-width: 256px; padding-left: 8px; }
 .app-pill .app-name { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .tag { display: inline-flex; align-items: center; gap: 3px; font-size: var(--fs-micro); font-weight: 600; padding: 2px 6px; border-radius: 6px; letter-spacing: .02em; }
 .tag.auto { background: var(--ok-wash); color: var(--ok-ink); }
@@ -98,6 +104,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .chip { display: inline-flex; align-items: center; gap: 6px; min-height: var(--touch); padding: 0 10px; border: 0; border-radius: 999px; background: var(--tb-pill); box-shadow: var(--pill-shadow); font-size: var(--fs-sm); white-space: nowrap; flex: none; }
 .chip.on { background: var(--accent); color: var(--on-accent); }
 .chip.follow.on { background: var(--ok-wash); color: var(--ok-ink); box-shadow: inset 0 0 0 1px var(--ok-wash); }
+.chip.sync-follow.on { background: var(--progress-wash); color: var(--progress-ink); box-shadow: inset 0 0 0 1px var(--progress-wash); }
 
 .req-row { display: inline-flex; align-items: center; gap: 6px; flex: none; padding: 2px 4px 2px 8px; border-radius: 12px; background: var(--warn-wash); }
 .req-sum { display: inline-flex; align-items: center; gap: 5px; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); }

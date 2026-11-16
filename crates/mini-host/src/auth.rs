@@ -190,7 +190,7 @@ pub(crate) fn read_only_route_allowed(method: &axum::http::Method, path: &str) -
     matches!(path,
         "status" | "contexts" | "apps" | "layout" | "sessions" | "sidebar" | "widgets"
         | "settings" | "settings/core" | "policy" | "actions" | "grants" | "rules"
-        | "requests" | "activity" | "activity/stats" | "events" | "surfaces"
+        | "requests" | "activity" | "activity/stats" | "events" | "surfaces" | "remote/state"
     ) || matches!(parts.as_slice(),
         ["apps", id] | ["apps", id, "settings" | "icon" | "org-config" | "update-policy"]
         | ["requests", id] | ["requests", id, "wait"] if !id.is_empty()

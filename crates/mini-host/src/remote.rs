@@ -89,7 +89,14 @@ pub struct ShellMirror {
     pub status_items: Vec<Value>,
     #[serde(default)]
     pub presenting: bool,
+    pub follow_host_apps: Option<bool>,
     pub updated_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct RelayShellEntry {
+    pub mirror: ShellMirror,
+    pub follow_host_apps: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -135,6 +142,7 @@ struct ActivePairing {
 
 pub struct Hub {
     shell: Mutex<Option<ShellMirror>>,
+    relay_shells: Mutex<HashMap<String, RelayShellEntry>>,
     pairing: Mutex<Option<ActivePairing>>,
     change_notify: Arc<Notify>,
     sse_tx: broadcast::Sender<String>,
@@ -145,6 +153,7 @@ impl Default for Hub {
         let (sse_tx, _) = broadcast::channel(64);
         Self {
             shell: Mutex::new(None),
+            relay_shells: Mutex::new(HashMap::new()),
             pairing: Mutex::new(None),
             change_notify: Arc::new(Notify::new()),
             sse_tx,
@@ -155,6 +164,21 @@ impl Default for Hub {
 impl Hub {
     pub fn notify_changed(&self) {
         self.change_notify.notify_waiters();
+    }
+
+    pub fn remove_relay_session(&self, id: &str) {
+        if self.relay_shells.lock().unwrap_or_else(|e| e.into_inner()).remove(id).is_some() {
+            self.notify_changed();
+        }
+    }
+
+    pub fn clear_relay_sessions(&self) {
+        let mut guard = self.relay_shells.lock().unwrap_or_else(|e| e.into_inner());
+        if !guard.is_empty() {
+            guard.clear();
+            drop(guard);
+            self.notify_changed();
+        }
     }
 }
 
@@ -244,15 +268,20 @@ fn fallback_open_views(state: &HostState, workspace: &str) -> (Option<String>, V
 }
 
 fn read_app_icon_svg(app: &InstalledApp) -> Option<String> {
+    if apps::is_first_party(app) {
+        if let Some(svg) = apps::local_icon(&app.id).filter(|s| s.len() <= 16_384) {
+            return Some(svg);
+        }
+    }
     let icon_rel = app.manifest.icon.as_deref().unwrap_or("icon.svg");
     if !icon_rel.contains("..") && !icon_rel.starts_with('/') {
         if let Ok(svg) = std::fs::read_to_string(app.dir.join(icon_rel)) {
-            if svg.len() <= 8192 {
+            if svg.len() <= 16_384 {
                 return Some(svg);
             }
         }
     }
-    apps::local_icon(&app.id).filter(|s| s.len() <= 8192)
+    apps::local_icon(&app.id).filter(|s| s.len() <= 16_384)
 }
 
 fn build_topbar_actions(state: &HostState, app: &InstalledApp) -> Vec<Value> {
@@ -530,12 +559,45 @@ fn build_routines(state: &HostState, ctx: &Context, visible: &[InstalledApp]) ->
     out
 }
 
+fn latest_relay_entry(state: &S) -> Option<(String, RelayShellEntry)> {
+    let guard = state.remote.relay_shells.lock().unwrap_or_else(|e| e.into_inner());
+    guard
+        .iter()
+        .max_by(|(id_a, a), (id_b, b)| {
+            a.mirror
+                .updated_at
+                .unwrap_or(0)
+                .cmp(&b.mirror.updated_at.unwrap_or(0))
+                .then_with(|| id_a.cmp(id_b))
+        })
+        .map(|(k, v)| (k.clone(), v.clone()))
+}
+
 pub fn build_snapshot(state: &S) -> Result<Value, ApiError> {
+    build_snapshot_for(state, None)
+}
+
+pub fn build_snapshot_for(state: &S, caller_relay_session: Option<&str>) -> Result<Value, ApiError> {
     let now = now_ms();
     let ctx = state.current_context()?;
     let visible = apps::visible_apps(state, &ctx)?;
 
     let mirror = state.remote.shell.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let relay_entry: Option<(String, RelayShellEntry)> = match caller_relay_session {
+        Some(sid) => {
+            let entry = state
+                .remote
+                .relay_shells
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .get(sid)
+                .cloned()
+                .unwrap_or_default();
+            Some((sid.to_string(), entry))
+        }
+        None => latest_relay_entry(state),
+    };
+
     let (active_app_id, focused_item_id, open_views, activities, status_items, presenting) =
         if let Some(m) = mirror {
             (
@@ -548,8 +610,28 @@ pub fn build_snapshot(state: &S) -> Result<Value, ApiError> {
             )
         } else {
             let (fallback_active, fallback_views) = fallback_open_views(state, &ctx.workspace);
-            (fallback_active, None, fallback_views, Vec::new(), Vec::new(), false)
+            let (fb_act, fb_stat, fb_pres) = relay_entry
+                .as_ref()
+                .map(|(_, r)| {
+                    (
+                        r.mirror.activities.clone(),
+                        r.mirror.status_items.clone(),
+                        r.mirror.presenting,
+                    )
+                })
+                .unwrap_or_else(|| (Vec::new(), Vec::new(), false));
+            (fallback_active, None, fallback_views, fb_act, fb_stat, fb_pres)
         };
+
+    let relay_shell = relay_entry.map(|(sid, r)| {
+        json!({
+            "relaySession": sid,
+            "activeAppId": r.mirror.active_app_id,
+            "focusedItemId": r.mirror.focused_item_id,
+            "openViews": r.mirror.open_views,
+            "followHostApps": r.follow_host_apps,
+        })
+    });
 
     let dnd_enabled = proactive::dnd_active(state, now);
     let dnd_until = state
@@ -654,6 +736,10 @@ pub fn build_snapshot(state: &S) -> Result<Value, ApiError> {
     Ok(json!({
         "version": 1,
         "at": now,
+        "viewer": {
+            "scope": if caller_relay_session.is_some() { "relay" } else { "host" },
+            "relaySession": caller_relay_session,
+        },
         "host": {
             "version": env!("CARGO_PKG_VERSION"),
             "role": state.role,
@@ -676,6 +762,7 @@ pub fn build_snapshot(state: &S) -> Result<Value, ApiError> {
             "presenting": presenting,
             "agentMode": agent_mode,
         },
+        "relayShell": relay_shell,
         "apps": app_rows,
         "requests": requests,
         "sessions": sessions,
@@ -687,10 +774,41 @@ pub fn build_snapshot(state: &S) -> Result<Value, ApiError> {
 
 // ------------------------------------------------------------------ Command Execution
 
+fn resolve_command_target_relay(
+    state: &S,
+    cmd: &Value,
+    caller_relay_session: Option<&str>,
+) -> Result<Option<String>, ApiError> {
+    match cmd.get("target").and_then(Value::as_str) {
+        None | Some("host") => Ok(None),
+        Some("relay") => {
+            let sid = cmd
+                .get("relaySession")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(String::from)
+                .or_else(|| caller_relay_session.map(String::from))
+                .or_else(|| latest_relay_entry(state).map(|(id, _)| id))
+                .ok_or_else(|| err(ErrorCode::NotFound, "No active Relay session."))?;
+            Ok(Some(sid))
+        }
+        Some(_) => Err(err(ErrorCode::InvalidInput, "target must be 'host' or 'relay'.")),
+    }
+}
+
 pub async fn execute_remote_command(
     state: &S,
     cmd: Value,
     via_paired: bool,
+) -> Result<Value, ApiError> {
+    execute_remote_command_for(state, cmd, via_paired, None).await
+}
+
+pub async fn execute_remote_command_for(
+    state: &S,
+    cmd: Value,
+    via_paired: bool,
+    caller_relay_session: Option<&str>,
 ) -> Result<Value, ApiError> {
     let op = cmd
         .get("op")
@@ -765,20 +883,36 @@ pub async fn execute_remote_command(
                 .get("openIfClosed")
                 .and_then(Value::as_bool)
                 .unwrap_or(true);
+            let target_relay = resolve_command_target_relay(state, &cmd, caller_relay_session)?;
 
-            let already_open = state
-                .remote
-                .shell
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .as_ref()
-                .is_some_and(|m| {
-                    m.open_views
-                        .iter()
-                        .any(|v| v.get("appId").and_then(Value::as_str) == Some(app_id))
-                });
+            let already_open = if let Some(ref sid) = target_relay {
+                state
+                    .remote
+                    .relay_shells
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .get(sid)
+                    .is_some_and(|r| {
+                        r.mirror
+                            .open_views
+                            .iter()
+                            .any(|v| v.get("appId").and_then(Value::as_str) == Some(app_id))
+                    })
+            } else {
+                state
+                    .remote
+                    .shell
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .as_ref()
+                    .is_some_and(|m| {
+                        m.open_views
+                            .iter()
+                            .any(|v| v.get("appId").and_then(Value::as_str) == Some(app_id))
+                    })
+            };
             if open_if_closed && !already_open && app_id != "core" {
-                let _ = caps::open_view(
+                let _ = caps::open_view_in(
                     state,
                     &ctx,
                     app_id,
@@ -789,9 +923,17 @@ pub async fn execute_remote_command(
                         "params": params,
                     }),
                     &Actor::User,
+                    target_relay.as_deref(),
                 );
             }
-            {
+            if let Some(ref sid) = target_relay {
+                let mut guard = state.remote.relay_shells.lock().unwrap_or_else(|e| e.into_inner());
+                if let Some(r) = guard.get_mut(sid) {
+                    if app_id != "core" && app_id != REMOTE_APP_ID {
+                        r.mirror.active_app_id = Some(app_id.to_string());
+                    }
+                }
+            } else {
                 let mut guard = state.remote.shell.lock().unwrap_or_else(|e| e.into_inner());
                 if let Some(m) = guard.as_mut() {
                     if app_id != "core" && app_id != REMOTE_APP_ID {
@@ -799,18 +941,19 @@ pub async fn execute_remote_command(
                     }
                 }
             }
-            state.emit(Event::new(
-                "remote.command",
-                json!({
-                    "op": "focus_app",
-                    "appId": app_id,
-                    "viewId": view_id,
-                    "slot": slot,
-                    "params": params,
-                    "openIfClosed": open_if_closed,
-                }),
-            ));
-            state.remote.notify_changed();
+            let mut ev_payload = json!({
+                "op": "focus_app",
+                "appId": app_id,
+                "viewId": view_id,
+                "slot": slot,
+                "params": params,
+                "openIfClosed": open_if_closed,
+            });
+            if let Some(ref sid) = target_relay {
+                ev_payload["targetRelaySession"] = json!(sid);
+            }
+            state.emit(Event::new("remote.command", ev_payload));
+            broadcast_remote_update(state, "shell");
             Ok(json!({ "ok": true, "status": "ok" }))
         }
         "open_view" => {
@@ -822,7 +965,8 @@ pub async fn execute_remote_command(
             let view_id = cmd.get("viewId").and_then(Value::as_str);
             let slot = cmd.get("slot").and_then(Value::as_str);
             let params = cmd.get("params").cloned();
-            let out = caps::open_view(
+            let target_relay = resolve_command_target_relay(state, &cmd, caller_relay_session)?;
+            let out = caps::open_view_in(
                 state,
                 &ctx,
                 app_id,
@@ -833,18 +977,60 @@ pub async fn execute_remote_command(
                     "params": params,
                 }),
                 &Actor::User,
+                target_relay.as_deref(),
             )?;
+            let mut ev_payload = json!({
+                "op": "open_view",
+                "appId": app_id,
+                "viewId": view_id,
+                "slot": slot,
+                "params": params,
+            });
+            if let Some(ref sid) = target_relay {
+                ev_payload["targetRelaySession"] = json!(sid);
+            }
+            state.emit(Event::new("remote.command", ev_payload));
+            Ok(json!({ "ok": true, "status": "ok", "output": out }))
+        }
+        "set_relay_follow" => {
+            let enabled = cmd
+                .get("enabled")
+                .and_then(Value::as_bool)
+                .ok_or_else(|| err(ErrorCode::InvalidInput, "enabled must be a boolean."))?;
+            let sid = cmd
+                .get("relaySession")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(String::from)
+                .or_else(|| caller_relay_session.map(String::from))
+                .or_else(|| latest_relay_entry(state).map(|(id, _)| id))
+                .ok_or_else(|| err(ErrorCode::NotFound, "No active Relay session."))?;
+            {
+                let mut guard = state.remote.relay_shells.lock().unwrap_or_else(|e| e.into_inner());
+                let entry = guard.entry(sid.clone()).or_default();
+                entry.follow_host_apps = enabled;
+                if entry.mirror.updated_at.is_none() {
+                    entry.mirror.updated_at = Some(now_ms());
+                }
+            }
+            let host_active = state
+                .remote
+                .shell
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .as_ref()
+                .and_then(|m| m.active_app_id.clone());
             state.emit(Event::new(
                 "remote.command",
                 json!({
-                    "op": "open_view",
-                    "appId": app_id,
-                    "viewId": view_id,
-                    "slot": slot,
-                    "params": params,
+                    "op": "set_relay_follow",
+                    "relaySession": sid,
+                    "enabled": enabled,
+                    "activeAppId": host_active,
                 }),
             ));
-            Ok(json!({ "ok": true, "status": "ok", "output": out }))
+            broadcast_remote_update(state, "shell");
+            Ok(json!({ "ok": true, "status": "ok", "followHostApps": enabled, "relaySession": sid }))
         }
         "activity_action" => {
             let key = cmd
@@ -1466,15 +1652,78 @@ async fn http_put_shell_state(
     JsonBody(mut payload): JsonBody<ShellMirror>,
 ) -> ApiResult<Json<Value>> {
     c.need_shell()?;
-    payload.updated_at = Some(now_ms());
-    *s.remote.shell.lock().unwrap_or_else(|e| e.into_inner()) = Some(payload);
+    let now = now_ms();
+    payload.updated_at = Some(now);
+    if let Some(sid) = c.relay_session {
+        let mut guard = s.remote.relay_shells.lock().unwrap_or_else(|e| e.into_inner());
+        if guard.len() >= 32 && !guard.contains_key(&sid) {
+            if let Some(oldest) = guard
+                .iter()
+                .min_by_key(|(_, v)| v.mirror.updated_at.unwrap_or(0))
+                .map(|(k, _)| k.clone())
+            {
+                guard.remove(&oldest);
+            }
+        }
+        match guard.get_mut(&sid) {
+            Some(entry) => {
+                if let Some(f) = payload.follow_host_apps {
+                    entry.follow_host_apps = f;
+                }
+                entry.mirror = payload;
+            }
+            None => {
+                let follow = payload.follow_host_apps.unwrap_or(false);
+                guard.insert(
+                    sid,
+                    RelayShellEntry {
+                        mirror: payload,
+                        follow_host_apps: follow,
+                    },
+                );
+            }
+        }
+    } else {
+        let new_active = payload.active_app_id.clone();
+        let prev_active = {
+            let mut guard = s.remote.shell.lock().unwrap_or_else(|e| e.into_inner());
+            let prev = guard.as_ref().and_then(|m| m.active_app_id.clone());
+            *guard = Some(payload);
+            prev
+        };
+        if let Some(app_id) = new_active
+            .filter(|a| !a.is_empty() && a != "core" && a != REMOTE_APP_ID)
+            .filter(|a| prev_active.as_deref() != Some(a.as_str()))
+        {
+            let followers: Vec<String> = s
+                .remote
+                .relay_shells
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .iter()
+                .filter(|(_, r)| r.follow_host_apps)
+                .map(|(k, _)| k.clone())
+                .collect();
+            for sid in followers {
+                s.emit(Event::new(
+                    "remote.command",
+                    json!({
+                        "op": "focus_app",
+                        "appId": app_id,
+                        "openIfClosed": true,
+                        "targetRelaySession": sid,
+                    }),
+                ));
+            }
+        }
+    }
     broadcast_remote_update(&s, "shell");
     Ok(Json(json!({ "ok": true })))
 }
 
 async fn http_get_state(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
     require_remote_caller(&s, &c)?;
-    Ok(Json(build_snapshot(&s)?))
+    Ok(Json(build_snapshot_for(&s, c.relay_session.as_deref())?))
 }
 
 async fn http_post_act(
@@ -1483,7 +1732,7 @@ async fn http_post_act(
     JsonBody(cmd): JsonBody<Value>,
 ) -> ApiResult<Json<Value>> {
     require_remote_caller(&s, &c)?;
-    let out = execute_remote_command(&s, cmd, false).await?;
+    let out = execute_remote_command_for(&s, cmd, false, c.relay_session.as_deref()).await?;
     Ok(Json(out))
 }
 
@@ -2183,3 +2432,356 @@ pub fn router(state: S) -> Router {
         .route("/remote/{session}/{*path}", get(http_direct_ui_path))
         .with_state(state)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn link_fixture_app(dir: &std::path::Path, state: &S, id: &str, name: &str, caps: Vec<Value>) {
+        let app = dir.join(id);
+        std::fs::create_dir_all(&app).unwrap();
+        std::fs::write(
+            app.join("manifest.json"),
+            json!({
+                "schema": "mini.app/v1",
+                "id": id,
+                "name": name,
+                "version": "1.0.0",
+                "publisher": { "id": "mini", "name": "Mini" },
+                "entry": { "ui": "index.html" },
+                "views": [{ "id": "main", "title": name, "slots": ["pane", "dock"], "default": "pane" }],
+                "capabilities": caps,
+            })
+            .to_string(),
+        )
+        .unwrap();
+        std::fs::write(app.join("index.html"), "fixture").unwrap();
+        crate::apps::dev_link(state, &app).unwrap();
+    }
+
+    #[tokio::test]
+    async fn host_and_relay_shell_views_stay_isolated_unless_follow_enabled() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path().join("host"))
+            .memory_keystore()
+            .write_runtime_file(false)
+            .dev(true)
+            .port(0)
+            .capabilities(crate::default_capabilities())
+            .build()
+            .unwrap()
+            .serve()
+            .await
+            .unwrap();
+
+        link_fixture_app(dir.path(), &host.state, "dev.mini.notes", "Notes", vec![]);
+        link_fixture_app(dir.path(), &host.state, "dev.mini.terminal", "Terminal", vec![]);
+        link_fixture_app(
+            dir.path(),
+            &host.state,
+            "dev.mini.remote",
+            "Remote",
+            vec![
+                json!({ "id": "actions.invoke", "reason": "test" }),
+                json!({ "id": "activity.read", "reason": "test" }),
+                json!({ "id": "shell.views", "reason": "test" }),
+            ],
+        );
+
+        let host_tok = &host.shell_token;
+        let (relay_tok, _) = host
+            .state
+            .mint_token(
+                mini_store::TokenKind::Shell,
+                None,
+                None,
+                json!({ "relay": true, "relaySession": "mrs_full", "scope": "full" }),
+                Some(60_000),
+            )
+            .unwrap();
+        let (ro_relay_tok, _) = host
+            .state
+            .mint_token(
+                mini_store::TokenKind::Shell,
+                None,
+                None,
+                json!({ "relay": true, "relaySession": "mrs_ro", "scope": "read_only" }),
+                Some(60_000),
+            )
+            .unwrap();
+
+        let client = reqwest::Client::new();
+
+        // 1. Status exposes relaySession only for Relay tokens.
+        let st_host: Value = client
+            .get(format!("{}/api/v1/status", host.url()))
+            .bearer_auth(host_tok)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert!(st_host["relaySession"].is_null());
+
+        let st_relay: Value = client
+            .get(format!("{}/api/v1/status", host.url()))
+            .bearer_auth(&relay_tok)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(st_relay["relaySession"], "mrs_full");
+
+        // 2. Host and Relay shell-state mirrors stay isolated by default.
+        let mut events_rx = host.state.events.subscribe();
+
+        assert_eq!(
+            client
+                .put(format!("{}/api/v1/remote/shell-state", host.url()))
+                .bearer_auth(host_tok)
+                .json(&json!({
+                    "activeAppId": "dev.mini.notes",
+                    "focusedItemId": "p_host",
+                    "openViews": [{ "id": "p_host", "appId": "dev.mini.notes", "viewId": "main", "slot": "pane", "focused": true }]
+                }))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            200
+        );
+        assert_eq!(
+            client
+                .put(format!("{}/api/v1/remote/shell-state", host.url()))
+                .bearer_auth(&relay_tok)
+                .json(&json!({
+                    "activeAppId": "dev.mini.terminal",
+                    "focusedItemId": "p_relay",
+                    "openViews": [{ "id": "p_relay", "appId": "dev.mini.terminal", "viewId": "main", "slot": "pane", "focused": true }]
+                }))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            200
+        );
+
+        let snap_host: Value = client
+            .get(format!("{}/api/v1/remote/state", host.url()))
+            .bearer_auth(host_tok)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(snap_host["viewer"]["scope"], "host");
+        assert!(snap_host["viewer"]["relaySession"].is_null());
+        assert_eq!(snap_host["shell"]["activeAppId"], "dev.mini.notes");
+        assert_eq!(snap_host["relayShell"]["relaySession"], "mrs_full");
+        assert_eq!(snap_host["relayShell"]["activeAppId"], "dev.mini.terminal");
+        assert_eq!(snap_host["relayShell"]["followHostApps"], false);
+
+        // Read-only Relay viewers can read /api/v1/remote/state with viewer.scope == "relay".
+        let ro_resp = client
+            .get(format!("{}/api/v1/remote/state", host.url()))
+            .bearer_auth(&ro_relay_tok)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(ro_resp.status(), 200);
+        let snap_ro: Value = ro_resp.json().await.unwrap();
+        assert_eq!(snap_ro["viewer"]["scope"], "relay");
+        assert_eq!(snap_ro["viewer"]["relaySession"], "mrs_ro");
+
+        // Drain initial events.
+        while events_rx.try_recv().is_ok() {}
+
+        // 3. Changing Host activeAppId while followHostApps == false emits NO remote.command.
+        assert_eq!(
+            client
+                .put(format!("{}/api/v1/remote/shell-state", host.url()))
+                .bearer_auth(host_tok)
+                .json(&json!({
+                    "activeAppId": "dev.mini.terminal",
+                    "focusedItemId": "p_host_2",
+                    "openViews": [{ "id": "p_host_2", "appId": "dev.mini.terminal", "viewId": "main", "slot": "pane", "focused": true }]
+                }))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            200
+        );
+        while let Ok(ev) = events_rx.try_recv() {
+            assert_ne!(ev.kind, "remote.command", "unexpected remote.command while follow is off");
+        }
+
+        // 4. Enabling set_relay_follow causes Host app switches to emit targeted remote.command for mrs_full.
+        let follow_res: Value = client
+            .post(format!("{}/api/v1/remote/act", host.url()))
+            .bearer_auth(&relay_tok)
+            .json(&json!({ "op": "set_relay_follow", "enabled": true, "relaySession": "mrs_full" }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(follow_res["ok"], true);
+        assert_eq!(follow_res["followHostApps"], true);
+
+        let mut saw_follow_toggle = false;
+        while let Ok(ev) = events_rx.try_recv() {
+            if ev.kind == "remote.command" && ev.payload.get("op") == Some(&json!("set_relay_follow")) {
+                assert_eq!(ev.payload.get("enabled"), Some(&json!(true)));
+                assert_eq!(ev.payload.get("relaySession"), Some(&json!("mrs_full")));
+                assert_eq!(ev.payload.get("activeAppId"), Some(&json!("dev.mini.terminal")));
+                saw_follow_toggle = true;
+            }
+        }
+        assert!(saw_follow_toggle, "expected set_relay_follow remote.command");
+
+        assert_eq!(
+            client
+                .put(format!("{}/api/v1/remote/shell-state", host.url()))
+                .bearer_auth(host_tok)
+                .json(&json!({
+                    "activeAppId": "dev.mini.notes",
+                    "focusedItemId": "p_host",
+                    "openViews": [{ "id": "p_host", "appId": "dev.mini.notes", "viewId": "main", "slot": "pane", "focused": true }]
+                }))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            200
+        );
+
+        let mut saw_follow_focus = false;
+        while let Ok(ev) = events_rx.try_recv() {
+            if ev.kind == "remote.command" && ev.payload.get("op") == Some(&json!("focus_app")) {
+                assert_eq!(ev.payload.get("appId"), Some(&json!("dev.mini.notes")));
+                assert_eq!(ev.payload.get("openIfClosed"), Some(&json!(true)));
+                assert_eq!(ev.payload.get("targetRelaySession"), Some(&json!("mrs_full")));
+                saw_follow_focus = true;
+            }
+        }
+        assert!(saw_follow_focus, "expected targeted focus_app remote.command when followHostApps is true");
+
+        // 5. Explicit target routing in /api/v1/remote/act (target: "relay" vs "host").
+        client
+            .post(format!("{}/api/v1/remote/act", host.url()))
+            .bearer_auth(host_tok)
+            .json(&json!({ "op": "focus_app", "appId": "dev.mini.terminal", "target": "relay" }))
+            .send()
+            .await
+            .unwrap();
+        let mut saw_relay_target = false;
+        while let Ok(ev) = events_rx.try_recv() {
+            if ev.kind == "remote.command" && ev.payload.get("op") == Some(&json!("focus_app")) {
+                assert_eq!(ev.payload.get("targetRelaySession"), Some(&json!("mrs_full")));
+                saw_relay_target = true;
+            }
+        }
+        assert!(saw_relay_target);
+
+        client
+            .post(format!("{}/api/v1/remote/act", host.url()))
+            .bearer_auth(&relay_tok)
+            .json(&json!({ "op": "focus_app", "appId": "dev.mini.notes", "target": "host" }))
+            .send()
+            .await
+            .unwrap();
+        let mut saw_host_target = false;
+        while let Ok(ev) = events_rx.try_recv() {
+            if ev.kind == "remote.command" && ev.payload.get("op") == Some(&json!("focus_app")) {
+                assert!(ev.payload.get("targetRelaySession").is_none());
+                saw_host_target = true;
+            }
+        }
+        assert!(saw_host_target);
+
+        // 6. Derived app tokens propagate relaySession onto view.open events only for Relay callers.
+        let host_app_tok: Value = client
+            .post(format!("{}/api/v1/apps/dev.mini.remote/token", host.url()))
+            .bearer_auth(host_tok)
+            .json(&json!({}))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let relay_app_tok: Value = client
+            .post(format!("{}/api/v1/apps/dev.mini.remote/token", host.url()))
+            .bearer_auth(&relay_tok)
+            .json(&json!({}))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+
+        while events_rx.try_recv().is_ok() {}
+        assert_eq!(
+            client
+                .post(format!("{}/api/v1/views/open", host.url()))
+                .bearer_auth(host_app_tok["token"].as_str().unwrap())
+                .json(&json!({ "appId": "dev.mini.notes", "viewId": "main" }))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            200
+        );
+        let mut saw_host_open = false;
+        while let Ok(ev) = events_rx.try_recv() {
+            if ev.kind == "view.open" {
+                assert!(ev.payload.get("relaySession").is_none());
+                saw_host_open = true;
+            }
+        }
+        assert!(saw_host_open);
+
+        assert_eq!(
+            client
+                .post(format!("{}/api/v1/views/open", host.url()))
+                .bearer_auth(relay_app_tok["token"].as_str().unwrap())
+                .json(&json!({ "appId": "dev.mini.terminal", "viewId": "main" }))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            200
+        );
+        let mut saw_relay_open = false;
+        while let Ok(ev) = events_rx.try_recv() {
+            if ev.kind == "view.open" {
+                assert_eq!(ev.payload["relaySession"], "mrs_full");
+                saw_relay_open = true;
+            }
+        }
+        assert!(saw_relay_open);
+
+        // 7. Removing the relay session clears relayShell from the snapshot.
+        host.state.remote.remove_relay_session("mrs_full");
+        let snap_after: Value = client
+            .get(format!("{}/api/v1/remote/state", host.url()))
+            .bearer_auth(host_tok)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert!(snap_after["relayShell"].is_null());
+
+        host.stop().await.unwrap();
+    }
+}
+

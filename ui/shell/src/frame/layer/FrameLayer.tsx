@@ -83,10 +83,10 @@ function radiusOf(slotEl: HTMLElement): string {
   const box = slotEl.closest<HTMLElement>(".pane, .sb-panel, .pop");
   if (!box) return "0";
   const cs = getComputedStyle(box);
-  const bare = box.hasAttribute("data-bare");
-  const solo = bare && !!box.closest(".shell.solo-pane");
+  const head = box.querySelector<HTMLElement>(":scope > .phead");
+  const bare = box.hasAttribute("data-bare") || !head || getComputedStyle(head).display === "none";
   const bl = cs.borderBottomLeftRadius || "0px";
-  return frameRadius({ radius: bl, bare, tl: cs.borderTopLeftRadius || "0px", tr: cs.borderTopRightRadius || "0px", br: cs.borderBottomRightRadius || "0px", bl }, solo);
+  return frameRadius({ radius: bl, bare, tl: cs.borderTopLeftRadius || "0px", tr: cs.borderTopRightRadius || "0px", br: cs.borderBottomRightRadius || "0px", bl });
 }
 
 /** The untransformed boxes of a transformed pane and of the slot inside it (layer coordinates). */

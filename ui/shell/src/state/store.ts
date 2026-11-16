@@ -41,6 +41,18 @@ const ls = {
 // ------------------------------------------------------------------ core signals
 export const boot = signal<{ state: "loading" | "ready" | "error"; error?: string }>({ state: "loading" });
 export const status = signal<Awaited<ReturnType<typeof api.status>> | null>(null);
+/** Non-null when this shell is running inside a Mini Relay browser session (`GET /api/v1/status` -> `relaySession`). */
+export const relaySessionId = computed<string | null>(() => {
+  const sid = status.value?.relaySession;
+  return typeof sid === "string" && sid.length > 0 ? sid : null;
+});
+/** Whether this Mini Relay session automatically opens/switches apps when the host machine changes apps (off by default). */
+export const relayFollowHostApps = signal<boolean>(false);
+export function setRelayFollowHostApps(sid: string, enabled: boolean) {
+  relayFollowHostApps.value = enabled;
+  ls.set(`mini.relay.follow.${sid}`, enabled);
+}
+const relayLayoutKey = (sid: string, ws: string) => `mini.relay.layout.${sid}.${ws}`;
 export const contexts = signal<ContextsTree | null>(null);
 export const apps = signal<InstalledApp[]>([]);
 export const layout = signal<ShellLayout>(emptyLayout());
@@ -325,6 +337,11 @@ export function flushSave() {
   // A runtime window keeps its layout on this device (state/runtimeStore.ts): the main window's is never overwritten.
   if (isRuntimeWindow) { if (!windowClosing) saveRuntimeLayout(runtime.peek().id, layout.value); return; }
   if (!saveWs || saveWs !== activeWorkspaceId.value) return;
+  const rsid = relaySessionId.value;
+  if (rsid) {
+    ls.set(relayLayoutKey(rsid, saveWs), toLayout(layout.value));
+    return;
+  }
   api.saveLayout(saveWs, toLayout(layout.value)).catch((e) => console.warn("[mini] could not save layout", e));
 }
 
@@ -884,9 +901,14 @@ export async function moveToWorkspace(id: string, targetWorkspace: string, name:
   const it = findItem(layout.value, id);
   if (!it) return;
   try {
-    const target = fromLayout(await api.layout(targetWorkspace).catch(() => null));
+    const rsid = relaySessionId.value;
+    const rawTarget = rsid
+      ? ls.get<any>(relayLayoutKey(rsid, targetWorkspace), null) ?? (await api.layout(targetWorkspace).catch(() => null))
+      : await api.layout(targetWorkspace).catch(() => null);
+    const target = fromLayout(rawTarget);
     const r = lOpen(target, { appId: it.appId, viewId: it.viewId, slot: it.slot === "pane" ? "pane" : it.slot, params: it.params }, { placement: "beside" });
-    await api.saveLayout(targetWorkspace, toLayout(r.layout));
+    if (rsid) ls.set(relayLayoutKey(rsid, targetWorkspace), toLayout(r.layout));
+    else await api.saveLayout(targetWorkspace, toLayout(r.layout));
     closeView(id);
     toast(`Moved to ${name}.`, { icon: "move" });
   } catch (e) { toast(explain(e), { icon: "warn" }); }
@@ -947,8 +969,11 @@ export async function loadContext() {
     pendingRequests.value = reqs;
     titles.value = {};
     hiddenFrames.value = [];
+    const rsid = relaySessionId.value;
+    const localRelayLayout = rsid && ws ? ls.get<any>(relayLayoutKey(rsid, ws), null) : null;
+    const chosenRawLayout = rsid ? (localRelayLayout ?? rawLayout) : rawLayout;
     // A runtime window keeps what it shows (first load: its stored layout, else the view it was opened with).
-    let l = prune(isRuntimeWindow ? (layout.peek().items.length ? layout.peek() : seedRuntimeLayout()) : fromLayout(rawLayout), available);
+    let l = prune(isRuntimeWindow ? (layout.peek().items.length ? layout.peek() : seedRuntimeLayout()) : fromLayout(chosenRawLayout), available);
     if (isRuntimeWindow) { if (!runtime.peek().workspace) runtime.value = { ...runtime.peek(), workspace: ws }; }
     else if (!columns(l).length && !l.items.length) {
       const first = launchable.value[0];
@@ -1087,6 +1112,13 @@ export function handleEvent(ev: MiniEvent) {
     case "view.open": {
       const appId = s(ev.appId);
       if (!appId) break;
+      const evRelay = s(ev.relaySession) ?? null;
+      const myRelay = relaySessionId.value;
+      if (myRelay === null) {
+        if (evRelay !== null) break;
+      } else if (evRelay !== null ? evRelay !== myRelay : !relayFollowHostApps.value) {
+        break;
+      }
       const context = parseOpenContext(ev.context ?? undefined) ?? undefined;
       // Every shell hears this; exactly one opens the view (§ 2.6): the app window that had the keyboard last, else
       // the main window. A view in another workspace is always the main window's.
@@ -1194,6 +1226,11 @@ export async function init() {
     const generation = tintGeneration, read = ++tintRead, transparency = transparencySnapshot();
     const [st, settings] = await Promise.all([api.status(), api.coreSettings().catch(() => null)]);
     status.value = st;
+    if (typeof st.relaySession === "string" && st.relaySession.length > 0) {
+      relayFollowHostApps.value = ls.get<boolean>(`mini.relay.follow.${st.relaySession}`, false);
+    } else {
+      relayFollowHostApps.value = false;
+    }
     const t = themeFromSettings(settings);
     if (t) { themePref.value = t; ls.set("mini.theme", t); }
     syncSidebarTint(settings, generation, read);

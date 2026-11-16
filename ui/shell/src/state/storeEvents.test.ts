@@ -245,4 +245,49 @@ describe("host events in the shell store", () => {
     expect(s.sidebarWidth.value).toBe(252);
     expect(s.sidebarShown.value).toBe(s.sidebarMode.value === "full" || s.sidebarSheet.value);
   });
+
+  it("decouples view.open and layout saves between Host and Mini Relay unless Follow App Opens is enabled", async () => {
+    const s = await import("./store");
+    const app = (id: string, name: string) => ({
+      id,
+      version: "1.0.0",
+      enabled: true,
+      manifest: { id, name, version: "1.0.0", views: [{ id: "main", title: name, slots: ["pane"] }], entry: { ui: "index.html" } },
+    });
+    s.apps.value = [app("dev.mini.notes", "Notes"), app("dev.mini.terminal", "Terminal"), app("dev.mini.editor", "Editor")] as never;
+    s.contexts.value = { active: { workspace: "ws_1" }, local: [{ id: "ws_1", name: "Main" }], accounts: [] } as never;
+    s.layout.value = { mode: 1, items: [{ id: "v_notes", appId: "dev.mini.notes", viewId: "main", slot: "pane" }] };
+
+    // On Host (relaySession = null): Relay-originated view.open is ignored; Host-originated view.open opens.
+    s.status.value = { version: "1.0.0", role: "desktop", profile: "default", uptimeMs: 1, relaySession: null, portals: [] };
+    s.handleEvent(ev("view.open", { appId: "dev.mini.terminal", relaySession: "mrs_1" }));
+    expect(s.layout.value.items.map((i) => i.appId)).toEqual(["dev.mini.notes"]);
+    s.handleEvent(ev("view.open", { appId: "dev.mini.terminal" }));
+    expect(s.layout.value.items.map((i) => i.appId)).toContain("dev.mini.terminal");
+
+    // In Mini Relay (relaySession = "mrs_1", relayFollowHostApps = false):
+    // Host-originated view.open does NOT change Relay's open apps, and layout edits never PUT /api/v1/layout.
+    calls.length = 0;
+    s.status.value = { version: "1.0.0", role: "desktop", profile: "default", uptimeMs: 1, relaySession: "mrs_1", portals: [] };
+    s.setRelayFollowHostApps("mrs_1", false);
+    s.layout.value = { mode: 1, items: [{ id: "v_notes", appId: "dev.mini.notes", viewId: "main", slot: "pane" }] };
+    s.handleEvent(ev("view.open", { appId: "dev.mini.editor" }));
+    expect(s.layout.value.items.map((i) => i.appId)).toEqual(["dev.mini.notes"]);
+
+    // Relay's own view.open opens locally and saves only to localStorage, never PUT /api/v1/layout.
+    s.handleEvent(ev("view.open", { appId: "dev.mini.terminal", relaySession: "mrs_1" }));
+    expect(s.layout.value.items.map((i) => i.appId)).toContain("dev.mini.terminal");
+    await vi.advanceTimersByTimeAsync(800);
+    expect(calls.some((c) => c.startsWith("PUT /api/v1/layout"))).toBe(false);
+    expect(localStorage.getItem("mini.relay.layout.mrs_1.ws_1")).toContain("dev.mini.terminal");
+
+    // Opt-in Follow App Opens: Host-originated view.open now opens in Relay too.
+    s.setRelayFollowHostApps("mrs_1", true);
+    s.handleEvent(ev("view.open", { appId: "dev.mini.editor" }));
+    expect(s.layout.value.items.map((i) => i.appId)).toContain("dev.mini.editor");
+
+    // Reset back to host state for subsequent tests.
+    s.status.value = null;
+    s.setRelayFollowHostApps("mrs_1", false);
+  });
 });

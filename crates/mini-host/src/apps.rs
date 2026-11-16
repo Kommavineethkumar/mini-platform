@@ -650,6 +650,63 @@ pub fn quarantine_namespace_violations(state: &HostState) -> MiniResult<Vec<Stri
     Ok(off)
 }
 
+/// At startup: refresh any installed first-party (`local`) app whose bundled `.minipkg` changed at the same
+/// version without adding permissions (for example when Mini ships refreshed icons or UI bundles under the same
+/// semver). Preserves scope, enabled/required flags, grants, settings, and KV data.
+pub fn refresh_bundled_installs(state: &HostState) -> Vec<String> {
+    let Ok(installed) = state.store.app_list() else { return Vec::new() };
+    if installed.is_empty() {
+        return Vec::new();
+    }
+    let mut refreshed = Vec::new();
+    for prev in installed {
+        if !is_first_party(&prev) {
+            continue;
+        }
+        let Ok(bytes) = local_package_bytes(&prev.id) else { continue };
+        let bundled_sha = sha256_hex(&bytes);
+        let marker_ok = std::fs::read_to_string(prev.dir.join(".sha256"))
+            .map(|s| s.trim().eq_ignore_ascii_case(&bundled_sha))
+            .unwrap_or(false);
+        if prev.sha256.eq_ignore_ascii_case(&bundled_sha) && marker_ok {
+            continue;
+        }
+        let Ok(pkg) = parse_package(bytes) else { continue };
+        if pkg.manifest.version != prev.version || pkg.manifest.publisher.id != prev.manifest.publisher.id {
+            continue;
+        }
+        if !crate::updates::added_for(&prev, &serde_json::to_value(&pkg.manifest).unwrap_or(Value::Null)).is_empty() {
+            continue;
+        }
+        if check_action_ids(state, &pkg.manifest).is_err() {
+            continue;
+        }
+        let Ok(dir) = unpack(state, &pkg) else { continue };
+        let app = InstalledApp {
+            id: prev.id.clone(),
+            version: pkg.manifest.version.clone(),
+            manifest: pkg.manifest,
+            scope: prev.scope.clone(),
+            enabled: prev.enabled,
+            required: prev.required,
+            source: prev.source.clone(),
+            sha256: pkg.sha256,
+            installed_at: prev.installed_at,
+            dir,
+        };
+        if crate::updates::start_check(&app).is_err() {
+            continue;
+        }
+        if state.store.app_upsert(&app).is_ok() {
+            if prev.dir != app.dir {
+                remove_dir_if_unused(state, &prev.dir);
+            }
+            refreshed.push(app.id);
+        }
+    }
+    refreshed
+}
+
 /// A catalogue entry of a portal (or any other non-first-party source) may not claim Mini's namespace: it is left out of the
 /// merged catalogue, so it is never offered as an install or as an update to a first-party app.
 pub fn catalog_entry_allowed(entry: &Value) -> bool {
@@ -1377,5 +1434,34 @@ mod express_install_tests {
         assert_eq!(event.payload["request"]["kind"], "credential");
         assert_eq!(event.payload["request"]["action"], "cap:vault.totpCode");
         task.abort();
+    }
+
+    #[test]
+    fn refresh_bundled_installs_updates_stale_same_version_local_app() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path()).memory_keystore().port(0).ui_dir(None).build().unwrap();
+        let state = &host.state;
+        let scope = Scope { kind: ScopeKind::User, id: None };
+        let InstallOutcome::Installed(mut app) =
+            begin_install(state, local_package_bytes("dev.mini.notes").unwrap(), scope.clone(), "local", false, true).unwrap()
+        else {
+            panic!("install")
+        };
+        let real_sha = app.sha256.clone();
+        let real_icon = std::fs::read_to_string(app.dir.join("icon.svg")).unwrap();
+
+        // Simulate an older same-semver unpack sitting in the profile from a previous Mini build.
+        std::fs::write(app.dir.join("icon.svg"), "<svg stroke=\"currentColor\"/>").unwrap();
+        std::fs::write(app.dir.join(".sha256"), "0".repeat(64)).unwrap();
+        app.sha256 = "0".repeat(64);
+        state.store.app_upsert(&app).unwrap();
+
+        let refreshed = refresh_bundled_installs(state);
+        assert_eq!(refreshed, vec!["dev.mini.notes".to_string()]);
+        let after = state.store.app_get("dev.mini.notes", &scope).unwrap().unwrap();
+        assert_eq!(after.sha256, real_sha);
+        assert_eq!(after.installed_at, app.installed_at);
+        assert_eq!(std::fs::read_to_string(after.dir.join("icon.svg")).unwrap(), real_icon);
+        assert!(refresh_bundled_installs(state).is_empty());
     }
 }

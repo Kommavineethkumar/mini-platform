@@ -9636,8 +9636,8 @@
   {
     "packageId": "dev.mini.remote",
     "version": "1.0.0",
-    "sha256": "579108d0d23929cdbd2d1f04046a25e165f0e595a22a66c4b854b1ba7a13d498",
-    "size": 164203,
+    "sha256": "0ba6325e9f777617ef6daa14827d8ed2434e8ed6b47f49244ef56678ca3442e8",
+    "size": 166393,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.remote",
@@ -9687,6 +9687,14 @@
               "followActive": {
                 "type": "boolean",
                 "description": "Follow the active app instead of a fixed one"
+              },
+              "followSource": {
+                "type": "string",
+                "enum": [
+                  "host",
+                  "relay"
+                ],
+                "description": "Which active app to follow: the host machine (host) or Mini Relay app views (relay)"
               }
             }
           },

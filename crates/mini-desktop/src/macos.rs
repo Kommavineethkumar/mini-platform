@@ -207,16 +207,17 @@ pub fn focus_window(window: &Window) {
     }
 }
 
-/// The window as glass: an `NSVisualEffectView` (sidebar material, behind-window blending, following the
-/// window's active state and appearance) under the transparent shell webview. Reduce Transparency is
-/// honoured by AppKit itself (the material turns opaque).
+/// The window as glass: an `NSVisualEffectView` (`UnderWindowBackground` material, behind-window blending, active
+/// state following the window's appearance) under the transparent shell webview. `UnderWindowBackground` lets genuine
+/// behind-window colour diffuse through in both light and dark modes (unlike `Sidebar`'s heavy charcoal fill), and
+/// `Active` keeps the glass live when another window has focus; System Reduce Transparency is still honoured by AppKit.
 pub fn install_vibrancy(window: &Window) {
     let (Some(mtm), Some(win)) = (MainThreadMarker::new(), ns_window(window)) else { return };
     let Some(content) = win.contentView() else { return };
     let effect = NSVisualEffectView::initWithFrame(NSVisualEffectView::alloc(mtm), content.bounds());
-    effect.setMaterial(NSVisualEffectMaterial::Sidebar);
+    effect.setMaterial(NSVisualEffectMaterial::UnderWindowBackground);
     effect.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
-    effect.setState(NSVisualEffectState::FollowsWindowActiveState);
+    effect.setState(NSVisualEffectState::Active);
     effect.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable);
     // Below every other subview (the shell webview and the pages).
     content.addSubview_positioned_relativeTo(&effect, NSWindowOrderingMode::Below, None);

@@ -6,16 +6,17 @@ import type { ConnState, RemoteSource } from "../client";
 import type { PairingStatus, RemoteActionSchema, RemoteCommand, RemoteCommandResult, RemoteSnapshot } from "../protocol";
 import { REMOTE_APP_ID } from "../protocol";
 import {
-  PINS_KEY, PREFS_KEY, SUMMARY_KEY, applyFocusInput, categorizeActions, emptySnapshot, normalizePins, normalizePref, resolveTarget,
+  PINS_KEY, PREFS_KEY, RELAY_PREFS_KEY, SUMMARY_KEY, applyFocusInput, categorizeActions, emptySnapshot, normalizePins, normalizePref, resolveTarget,
   summarize, togglePin as togglePinModel,
-  type ActionLayout, type FocusPref, type Pins, type RemoteSummary, type Target,
+  type ActionLayout, type FocusPref, type FollowSource, type Pins, type RemoteSummary, type Target,
 } from "../model";
 
 // ---------------------------------------------------------------- stores
 
 export interface PrefStore {
   load(): Promise<{ pref?: unknown; pins?: unknown }>;
-  savePref(p: FocusPref): Promise<void>;
+  loadScopePref?(scope: FollowSource): Promise<unknown>;
+  savePref(p: FocusPref, scope?: FollowSource): Promise<void>;
   savePins(p: Pins): Promise<void>;
   saveSummary?(s: RemoteSummary): Promise<void>;
 }
@@ -37,7 +38,11 @@ export function miniStore(mini: MiniKv): PrefStore {
       const [pref, pins] = await Promise.all([get(PREFS_KEY), get(PINS_KEY)]);
       return { pref: pref ?? readLocal(`mini.remote.${PREFS_KEY}`), pins: pins ?? readLocal(`mini.remote.${PINS_KEY}`) };
     },
-    savePref: (p) => set(PREFS_KEY, p),
+    async loadScopePref(scope) {
+      const key = scope === "relay" ? RELAY_PREFS_KEY : PREFS_KEY;
+      return (await get(key)) ?? readLocal(`mini.remote.${key}`);
+    },
+    savePref: (p, scope = "host") => set(scope === "relay" ? RELAY_PREFS_KEY : PREFS_KEY, p),
     savePins: (p) => set(PINS_KEY, p),
     saveSummary: async (s) => { try { await mini.kv.set(SUMMARY_KEY, s); } catch { /* best effort */ } },
   };
@@ -104,6 +109,10 @@ export interface RemoteCtl {
   setPref(p: FocusPref): void;
   /** Lock onto an app (`null` follows the active app again). */
   focusOn(appId: string | null): FocusPref;
+  /** Follow either the host machine's active app ("host") or Mini Relay's active app ("relay"). */
+  setFollowSource(source: FollowSource): FocusPref;
+  /** Toggle whether Mini Relay automatically opens/switches apps when the host machine changes apps. */
+  setRelayFollowHostApps(enabled: boolean): Promise<RemoteCommandResult>;
   applyFocus(input: unknown): FocusPref;
   togglePin(appId: string, actionId: string, pinned?: boolean): void;
   isPinned(appId: string, actionId: string): boolean;
@@ -139,18 +148,38 @@ export function useRemote({ source, store, slot: initialSlot = null, settings: i
   prefRef.current = pref;
   const pinsRef = useRef(pins);
   pinsRef.current = pins;
+  const viewerScope: FollowSource = snapshot.viewer?.scope === "relay" ? "relay" : "host";
+  const scopeRef = useRef<FollowSource>(viewerScope);
+  scopeRef.current = viewerScope;
+  const userTouchedPref = useRef(false);
+  const relayPrefHydrated = useRef(false);
   const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
 
   useEffect(() => {
     let live = true;
+    userTouchedPref.current = false;
+    relayPrefHydrated.current = false;
     void store.load().then(({ pref: p, pins: q }) => {
       if (!live) return;
-      if (p !== undefined) setPrefState(normalizePref(p, settings.followActiveByDefault));
+      if (!userTouchedPref.current && scopeRef.current === "host" && p !== undefined) {
+        setPrefState(normalizePref(p, settings.followActiveByDefault));
+      }
       setPins(normalizePins(q));
     });
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [store]);
+
+  useEffect(() => {
+    if (viewerScope !== "relay" || relayPrefHydrated.current || !store.loadScopePref) return;
+    relayPrefHydrated.current = true;
+    let live = true;
+    void store.loadScopePref("relay").then((rp) => {
+      if (!live || userTouchedPref.current) return;
+      setPrefState(normalizePref(rp, settings.followActiveByDefault));
+    });
+    return () => { live = false; };
+  }, [store, viewerScope, settings.followActiveByDefault]);
 
   useEffect(() => source.start({
     snapshot: (s) => { setSnapshot(s); setLoaded(true); },
@@ -202,8 +231,9 @@ export function useRemote({ source, store, slot: initialSlot = null, settings: i
   }, [send, haptic]);
 
   const setPref = useCallback((p: FocusPref) => {
+    userTouchedPref.current = true;
     setPrefState(p);
-    void store.savePref(p);
+    void store.savePref(p, scopeRef.current);
   }, [store]);
 
   const applyFocus = useCallback((input: unknown) => {
@@ -213,6 +243,25 @@ export function useRemote({ source, store, slot: initialSlot = null, settings: i
   }, [setPref]);
 
   const focusOn = useCallback((appId: string | null) => applyFocus(appId ? { appId } : { followActive: true }), [applyFocus]);
+
+  const setFollowSource = useCallback((followSource: FollowSource) => applyFocus({ followActive: true, followSource }), [applyFocus]);
+
+  const setRelayFollowHostApps = useCallback(async (enabled: boolean) => {
+    haptic();
+    const relaySession = snapshot.relayShell?.relaySession;
+    const prev = snapshot.relayShell?.followHostApps ?? false;
+    if (snapshot.relayShell) {
+      setSnapshot((s) => (s.relayShell ? { ...s, relayShell: { ...s.relayShell, followHostApps: enabled } } : s));
+    }
+    const r = await send(
+      { op: "set_relay_follow", enabled, ...(relaySession ? { relaySession } : {}) },
+      "relay:follow",
+    );
+    if (!r.ok && snapshot.relayShell) {
+      setSnapshot((s) => (s.relayShell ? { ...s, relayShell: { ...s.relayShell, followHostApps: prev } } : s));
+    }
+    return r;
+  }, [haptic, send, snapshot.relayShell]);
 
   const togglePin = useCallback((appId: string, actionId: string, pinned?: boolean) => {
     try {
@@ -227,20 +276,20 @@ export function useRemote({ source, store, slot: initialSlot = null, settings: i
   const target = useMemo(() => resolveTarget(snapshot, pref), [snapshot, pref]);
   const layout = useMemo(() => categorizeActions(target.app, pins), [target.app, pins]);
 
-  // Tell the worker what to say in the status line and widget (inside Mini only; skipped when unchanged).
+  // Tell the worker what to say in the status line and widget (inside host Mini only; skipped on Relay or when unchanged).
   const lastSummary = useRef("");
   useEffect(() => {
-    if (!store.saveSummary || !loaded) return;
+    if (!store.saveSummary || !loaded || viewerScope === "relay") return;
     const s = summarize(snapshot, target, pins, pairing);
     const sig = JSON.stringify({ ...s, at: 0 });
     if (sig === lastSummary.current) return;
     const t = setTimeout(() => { lastSummary.current = sig; void store.saveSummary!(s); }, 800);
     return () => clearTimeout(t);
-  }, [store, loaded, snapshot, target, pins, pairing]);
+  }, [store, loaded, viewerScope, snapshot, target, pins, pairing]);
 
   return {
     via: source.via, source, snapshot, loaded, conn, connError, pairing, pref, target, pins, layout, settings, slot, visible, feedback, notice,
-    sheet, setSheet, say, send, run, setPref, focusOn, applyFocus, togglePin,
+    sheet, setSheet, say, send, run, setPref, focusOn, setFollowSource, setRelayFollowHostApps, applyFocus, togglePin,
     isPinned: (appId, actionId) => (pins[appId] ?? []).includes(actionId),
     patchSnapshot: (fn) => setSnapshot((s) => fn(s)),
     haptic,

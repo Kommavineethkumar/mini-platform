@@ -33,6 +33,19 @@ pub fn side_effect_of(state: &S, cap: &str, op: &str) -> SideEffect {
 
 /// The checked capability path, shared by the HTTP route and `HostEnv::cap` (workers).
 pub async fn call(state: &S, actor: Actor, app_id: String, ctx: Option<Context>, cap: &str, op: &str, args: Value) -> MiniResult<CapOutput> {
+    call_in(state, actor, app_id, ctx, cap, op, args, None).await
+}
+
+pub async fn call_in(
+    state: &S,
+    actor: Actor,
+    app_id: String,
+    ctx: Option<Context>,
+    cap: &str,
+    op: &str,
+    args: Value,
+    relay_session: Option<&str>,
+) -> MiniResult<CapOutput> {
     let ctx = dispatch::effective_context(state, &actor, ctx.as_ref())?;
     if !mini_contract::CAPABILITIES.contains(&cap) {
         return Err(MiniError::not_found(format!("Unknown capability {cap}.")));
@@ -110,7 +123,7 @@ pub async fn call(state: &S, actor: Actor, app_id: String, ctx: Option<Context>,
     };
     let result = match cap {
         "actions.invoke" => actions_invoke(state, call).await,
-        "shell.views" => shell_views(state, &app, call),
+        "shell.views" => shell_views(state, &app, call, relay_session),
         "activity.read" => activity_read(state, call),
         "portal.api" => portal::cap_request(state, call).await,
         "vault" if call.op == "fill" && call.args.get("requestId").is_some() => vault_answer_auth(state, &app, call).await,
@@ -323,7 +336,12 @@ async fn actions_invoke(state: &S, call: CapCall) -> MiniResult<CapOutput> {
     }
 }
 
-fn shell_views(state: &S, app: &mini_contract::InstalledApp, call: CapCall) -> MiniResult<CapOutput> {
+fn shell_views(
+    state: &S,
+    app: &mini_contract::InstalledApp,
+    call: CapCall,
+    relay_session: Option<&str>,
+) -> MiniResult<CapOutput> {
     let target = call.args.get("appId").and_then(|v| v.as_str()).unwrap_or(&app.id).to_string();
     if target != app.id {
         // Other apps' views need an explicit (non-automatic) grant.
@@ -334,15 +352,16 @@ fn shell_views(state: &S, app: &mini_contract::InstalledApp, call: CapCall) -> M
     }
     match call.op.as_str() {
         "open" => {
-            let view = open_view(state, &call.context, &target, &call.args, &call.actor)?;
+            let view = open_view_in(state, &call.context, &target, &call.args, &call.actor, relay_session)?;
             Ok(CapOutput::Json(view))
         }
         "move" | "close" => {
             let instance = call.args.get("instance").and_then(|v| v.as_str()).ok_or_else(|| MiniError::invalid("instance is required"))?;
-            state.emit(Event::new(
-                &format!("view.{}", call.op),
-                json!({ "appId": target, "instance": instance, "slot": call.args.get("slot") }),
-            ));
+            let mut payload = json!({ "appId": target, "instance": instance, "slot": call.args.get("slot") });
+            if let Some(sid) = relay_session.filter(|s| !s.is_empty()) {
+                payload["relaySession"] = json!(sid);
+            }
+            state.emit(Event::new(&format!("view.{}", call.op), payload));
             Ok(CapOutput::Json(json!({})))
         }
         other => Err(MiniError::not_found(format!("shell.views has no operation {other}."))),
@@ -393,6 +412,17 @@ pub fn target_context(state: &S, ctx: &Context, args: &Value) -> MiniResult<Opti
 }
 
 pub fn open_view(state: &S, ctx: &Context, app_id: &str, args: &Value, by: &Actor) -> MiniResult<Value> {
+    open_view_in(state, ctx, app_id, args, by, None)
+}
+
+pub fn open_view_in(
+    state: &S,
+    ctx: &Context,
+    app_id: &str,
+    args: &Value,
+    by: &Actor,
+    relay_session: Option<&str>,
+) -> MiniResult<Value> {
     // A cross-context open is checked against the target context: the app must be there, not where the person is now.
     let target = target_context(state, ctx, args)?;
     let ctx = target.as_ref().unwrap_or(ctx);
@@ -421,6 +451,9 @@ pub fn open_view(state: &S, ctx: &Context, app_id: &str, args: &Value, by: &Acto
         }
         if let Some(ni) = new_instance {
             payload["newInstance"] = json!(ni);
+        }
+        if let Some(sid) = relay_session.filter(|s| !s.is_empty()) {
+            payload["relaySession"] = json!(sid);
         }
         payload
     };

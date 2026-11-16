@@ -312,6 +312,10 @@ impl HostBuilder {
         engines.bind(&state);
         sidebar_cap.bind(&state);
         metrics_cap.bind(&state);
+        let refreshed = apps::refresh_bundled_installs(&state);
+        if !refreshed.is_empty() {
+            tracing::info!(apps = ?refreshed, "refreshed bundled first-party app packages");
+        }
         Ok(Host { state, port: self.port, extra: self.extra_routes, routes_with: self.routes_with.take(), write_runtime: self.write_runtime_file, services, engines })
     }
 }

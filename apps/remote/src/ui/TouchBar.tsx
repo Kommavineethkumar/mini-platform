@@ -41,18 +41,24 @@ export function askAgent(ctl: RemoteCtl, prompt: string) {
   ctl.haptic();
   return ctl.send({ op: "focus_app", appId: AGENT_APP_ID, viewId: "main", openIfClosed: true, params: { prompt, send: true, source: "remote" } }, "agent:ask");
 }
-export function focusOnDesktop(ctl: RemoteCtl, appId: string, viewId?: string) {
+export function focusOnDesktop(ctl: RemoteCtl, appId: string, viewId?: string, target?: "host" | "relay") {
   ctl.haptic();
-  return ctl.send({ op: "focus_app", appId, ...(viewId ? { viewId } : {}), openIfClosed: true }, `focus:${appId}`);
+  return ctl.send(
+    { op: "focus_app", appId, ...(viewId ? { viewId } : {}), ...(target ? { target } : {}), openIfClosed: true },
+    target === "relay" ? `focus:relay:${appId}` : `focus:${appId}`,
+  );
 }
 
 // ---------------------------------------------------------------- app switcher
 
 export function AppSwitcher({ ctl, onPick, compact }: { ctl: RemoteCtl; onPick?: () => void; compact?: boolean }) {
   const apps = controllableApps(ctl.snapshot);
-  const openIds = [...new Set(ctl.snapshot.shell.openViews.map((v) => v.appId))].filter((id) => apps.some((a) => a.id === id));
+  const relay = ctl.snapshot.relayShell ?? null;
+  const sourceViews = ctl.target.source === "relay" && relay ? relay.openViews : ctl.snapshot.shell.openViews;
+  const openIds = [...new Set(sourceViews.map((v) => v.appId))].filter((id) => apps.some((a) => a.id === id));
   const current = ctl.target.app?.id;
   const pick = (id: string | null) => { ctl.haptic(); ctl.focusOn(id); onPick?.(); };
+  const pickSource = (source: "host" | "relay") => { ctl.haptic(); ctl.setFollowSource(source); onPick?.(); };
   const chip = (a: RemoteAppDescriptor) => (
     <button type="button" role="option" aria-selected={a.id === current && !ctl.target.following} class={`chip app-chip${a.id === current ? " on" : ""}`} onClick={() => pick(a.id)}>
       <AppGlyph app={a} size={14} via={ctl.via} />{a.name}
@@ -60,10 +66,30 @@ export function AppSwitcher({ ctl, onPick, compact }: { ctl: RemoteCtl; onPick?:
   );
   return (
     <div class={`switcher${compact ? " compact" : ""}`} role="listbox" aria-label="Apps to control">
-      <button type="button" role="option" aria-selected={ctl.target.following} class={`chip follow${ctl.target.following ? " on" : ""}`} onClick={() => pick(null)}>
-        <Icon name="cursor" size={14} />Follow Active App
-      </button>
-      {openIds.length > 0 && <span class="group-label">Open</span>}
+      {relay ? (
+        <>
+          <button type="button" role="option" aria-selected={ctl.target.following && ctl.target.source === "host"} class={`chip follow${ctl.target.following && ctl.target.source === "host" ? " on" : ""}`} onClick={() => pickSource("host")}>
+            <Icon name="laptop" size={14} />Follow Host
+          </button>
+          <button type="button" role="option" aria-selected={ctl.target.following && ctl.target.source === "relay"} class={`chip follow${ctl.target.following && ctl.target.source === "relay" ? " on" : ""}`} onClick={() => pickSource("relay")}>
+            <Icon name="globe" size={14} />Follow Relay
+          </button>
+          <button
+            type="button"
+            aria-pressed={relay.followHostApps}
+            class={`chip sync-follow${relay.followHostApps ? " on" : ""}`}
+            title="When on, Mini Relay opens or switches apps whenever the host machine changes apps"
+            onClick={() => { void ctl.setRelayFollowHostApps(!relay.followHostApps); }}
+          >
+            <FeedbackIcon state={ctl.feedback["relay:follow"]} icon="sync" size={14} />Follow App Opens
+          </button>
+        </>
+      ) : (
+        <button type="button" role="option" aria-selected={ctl.target.following} class={`chip follow${ctl.target.following ? " on" : ""}`} onClick={() => pick(null)}>
+          <Icon name="cursor" size={14} />Follow Active App
+        </button>
+      )}
+      {openIds.length > 0 && <span class="group-label">{relay && ctl.target.source === "relay" ? "Open in Relay" : "Open"}</span>}
       {openIds.map((id) => chip(apps.find((a) => a.id === id)!))}
       <span class="group-label">All apps</span>
       {apps.filter((a) => !openIds.includes(a.id)).map(chip)}
@@ -119,6 +145,7 @@ export function TouchBar({ ctl, layout, onPair, onExpand, expandLabel, onDetach 
   }
 
   const first = reqs[0];
+  const autoLabel = ctl.snapshot.relayShell ? (ctl.target.source === "relay" ? "Auto · Relay" : "Auto · Host") : "Auto";
   return (
     <div class={`tb-wrap tb-${layout}`}>
       <div class="tb" role="toolbar" aria-label="Remote Touch Bar">
@@ -126,7 +153,7 @@ export function TouchBar({ ctl, layout, onPair, onExpand, expandLabel, onDetach 
           <button type="button" class="tb-pill app-pill" data-panel-toggle aria-haspopup="dialog" aria-expanded={open === "apps"} aria-label={`Focused app: ${app?.name ?? "none"}. Change`} onClick={() => toggle("apps")}>
             <AppGlyph app={app} size={16} via={ctl.via} />
             <span class="app-name">{app?.name ?? "No app"}</span>
-            {ctl.target.following ? <span class="tag auto">Auto</span> : <span class="tag pinned"><Icon name="pin" size={10} />Pinned</span>}
+            {ctl.target.following ? <span class="tag auto">{autoLabel}</span> : <span class="tag pinned"><Icon name="pin" size={10} />Pinned</span>}
             <Icon name="down" size={11} />
           </button>
           {reqs.length > 0 && (
@@ -177,7 +204,7 @@ export function TouchBar({ ctl, layout, onPair, onExpand, expandLabel, onDetach 
 
 /** The middle of the strip: live status, then top-bar, pinned, one-tap and input actions. */
 export function Scrubber({ ctl, app }: { ctl: RemoteCtl; app: RemoteAppDescriptor | null }) {
-  const live = liveStatus(ctl.snapshot, app);
+  const live = liveStatus(ctl.snapshot, app, ctl.target.source);
   const now = useNow(!!live?.endsAt, 1000);
   const { topbar, pinned, quick, inputs } = ctl.layout;
   const fb = (k: string) => ctl.feedback[k];
@@ -192,7 +219,7 @@ export function Scrubber({ ctl, app }: { ctl: RemoteCtl; app: RemoteAppDescripto
     <div class="tb-scrub" role="group" aria-label={`${app.name} actions`} onKeyDown={stripKeys}>
       {live && (
         <span class={`live live-${live.kind}`} style={{ "--tint": live.tint ? `var(--${live.tint === "warn" ? "warn-ink" : live.tint})` : undefined } as never}>
-          <button type="button" class="tb-btn live-main" onClick={() => (live.activity ? void ctl.send({ op: "activity_open", key: live.activity.key }, "live") : void focusOnDesktop(ctl, app.id))}>
+          <button type="button" class="tb-btn live-main" onClick={() => (live.activity ? void ctl.send({ op: "activity_open", key: live.activity.key }, "live") : void focusOnDesktop(ctl, app.id, undefined, ctl.target.source === "relay" ? "relay" : undefined))}>
             <Icon name={live.icon} size={13} /><span>{live.text}</span>
             {live.endsAt && <span class="num">{fmtCountdown(live.endsAt - now)}</span>}
             {typeof live.progress === "number" && <span class="mini-bar"><span style={{ width: `${Math.round(live.progress * 100)}%` }} /></span>}

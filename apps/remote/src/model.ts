@@ -15,6 +15,7 @@ export const AGENT_APP_ID = "dev.mini.agent";
 export const TERMINAL_APP_ID = "dev.mini.terminal";
 
 export const PREFS_KEY = "remote.prefs";
+export const RELAY_PREFS_KEY = "remote.prefs.relay";
 export const PINS_KEY = "remote.pins";
 export const SUMMARY_KEY = "remote.summary";
 
@@ -62,9 +63,11 @@ export function iconDataUrl(svg: string | undefined | null): string | null {
 export function emptySnapshot(): RemoteSnapshot {
   return {
     version: 1, at: 0,
+    viewer: { scope: "host", relaySession: null },
     host: { version: "", role: "", port: 0 },
     context: { workspace: "" },
     shell: { activeAppId: null, focusedItemId: null, openViews: [], activities: [], statusItems: [], dnd: { enabled: false }, presenting: false, agentMode: "ask" },
+    relayShell: null,
     apps: [], requests: [], sessions: [], agentRuns: [], routines: [], recentActivity: [],
   };
 }
@@ -76,10 +79,28 @@ export function normalizeSnapshot(v: unknown): RemoteSnapshot {
   const s = v as Partial<RemoteSnapshot>;
   const shell: Partial<RemoteSnapshot["shell"]> = isObj(s.shell) ? s.shell : {};
   const list = <T,>(x: unknown): T[] => (Array.isArray(x) ? (x as T[]) : []);
+  const viewerRaw = isObj(s.viewer) ? s.viewer : null;
+  const viewer = viewerRaw
+    ? {
+        scope: viewerRaw.scope === "relay" ? ("relay" as const) : ("host" as const),
+        relaySession: typeof viewerRaw.relaySession === "string" && viewerRaw.relaySession ? viewerRaw.relaySession : null,
+      }
+    : base.viewer;
+  const relayRaw = isObj(s.relayShell) ? s.relayShell : null;
+  const relayShell = relayRaw && typeof relayRaw.relaySession === "string" && relayRaw.relaySession
+    ? {
+        relaySession: relayRaw.relaySession,
+        activeAppId: typeof relayRaw.activeAppId === "string" && relayRaw.activeAppId ? relayRaw.activeAppId : null,
+        focusedItemId: typeof relayRaw.focusedItemId === "string" && relayRaw.focusedItemId ? relayRaw.focusedItemId : null,
+        openViews: list<RemoteSnapshot["shell"]["openViews"][number]>(relayRaw.openViews),
+        followHostApps: relayRaw.followHostApps === true,
+      }
+    : null;
   return {
     ...base, ...s,
     version: 1,
     at: typeof s.at === "number" ? s.at : Date.now(),
+    viewer,
     host: { ...base.host, ...(isObj(s.host) ? s.host : {}) },
     context: { ...base.context, ...(isObj(s.context) ? s.context : {}) },
     shell: {
@@ -89,6 +110,7 @@ export function normalizeSnapshot(v: unknown): RemoteSnapshot {
       agentMode: shell.agentMode === "read" || shell.agentMode === "full" || shell.agentMode === "ask" ? shell.agentMode : "ask",
       presenting: !!shell.presenting,
     },
+    relayShell,
     apps: list<RemoteAppDescriptor>(s.apps).filter((a) => isObj(a) && typeof a.id === "string").map((a) => ({
       ...a,
       name: a.name || a.id,
@@ -101,25 +123,39 @@ export function normalizeSnapshot(v: unknown): RemoteSnapshot {
 
 // ---------------------------------------------------------------- focus target
 
+export type FollowSource = "host" | "relay";
+
 export interface FocusPref {
   /** The app Remote is locked onto when not following. */
   appId: string | null;
   followActive: boolean;
+  /** Which shell's active app to follow when `followActive` is true: the host machine ("host", default) or Mini Relay ("relay"). */
+  followSource?: FollowSource;
 }
 
-export function normalizePref(v: unknown, followByDefault = true): FocusPref {
-  if (!isObj(v)) return { appId: null, followActive: followByDefault };
+const withSource = (base: { appId: string | null; followActive: boolean }, source?: FollowSource): FocusPref =>
+  source === "relay" ? { ...base, followSource: "relay" } : base;
+
+export function normalizePref(v: unknown, followByDefault = true, defaultSource: FollowSource = "host"): FocusPref {
+  if (!isObj(v)) return withSource({ appId: null, followActive: followByDefault }, defaultSource);
   const appId = typeof v.appId === "string" && v.appId && v.appId !== REMOTE_APP_ID ? v.appId : null;
   const followActive = typeof v.followActive === "boolean" ? v.followActive : followByDefault;
-  return { appId, followActive: followActive || !appId };
+  const followSource: FollowSource = v.followSource === "relay" || v.followSource === "host" ? v.followSource : defaultSource;
+  return withSource({ appId, followActive: followActive || !appId }, followSource);
 }
 
 /** Apply the `remote.focus.v1` input to a preference. */
 export function applyFocusInput(pref: FocusPref, input: unknown): FocusPref {
   const i = isObj(input) ? input : {};
-  if (i.followActive === true) return { appId: pref.appId, followActive: true };
-  if (typeof i.appId === "string" && i.appId && i.appId !== REMOTE_APP_ID) return { appId: i.appId, followActive: i.followActive === true };
-  if (i.appId === null || i.followActive === false) return i.followActive === false && pref.appId ? { appId: pref.appId, followActive: false } : { appId: null, followActive: true };
+  const followSource: FollowSource = i.followSource === "relay" || i.followSource === "host" ? i.followSource : (pref.followSource ?? "host");
+  if (i.followActive === true) return withSource({ appId: pref.appId, followActive: true }, followSource);
+  if (typeof i.appId === "string" && i.appId && i.appId !== REMOTE_APP_ID) return withSource({ appId: i.appId, followActive: i.followActive === true }, followSource);
+  if (i.appId === null || i.followActive === false) {
+    return i.followActive === false && pref.appId
+      ? withSource({ appId: pref.appId, followActive: false }, followSource)
+      : withSource({ appId: null, followActive: true }, followSource);
+  }
+  if (i.followSource === "relay" || i.followSource === "host") return withSource({ appId: pref.appId, followActive: true }, followSource);
   return pref;
 }
 
@@ -127,30 +163,39 @@ export interface Target {
   app: RemoteAppDescriptor | null;
   /** true while following the active app (the "Auto" badge); false when locked onto a chosen app ("Pinned"). */
   following: boolean;
+  /** Which shell Touch Bar / Remote follows while `following` is true. */
+  source: FollowSource;
 }
 
 /** Controllable apps: everything except Remote itself. */
 export const controllableApps = (s: RemoteSnapshot) => s.apps.filter((a) => a.id !== REMOTE_APP_ID);
 
 /**
- * Which app the Touch Bar controls. A locked app wins while it is installed. Otherwise the shell's active app, then
- * the focused open view, then any open view, then the first installed app. Remote never targets itself.
+ * Which app the Touch Bar controls. A locked app wins while it is installed. Otherwise the chosen shell's
+ * (`host` or `relay`) active app, then its focused open view, then any open view, falling back to the other shell
+ * if empty, then the first installed app. Remote never targets itself.
  */
 export function resolveTarget(s: RemoteSnapshot, pref: FocusPref): Target {
   const apps = controllableApps(s);
   const byId = (id: string | null | undefined) => (id && id !== REMOTE_APP_ID ? apps.find((a) => a.id === id) ?? null : null);
+  const source: FollowSource = pref.followSource === "relay" && s.relayShell ? "relay" : "host";
   if (!pref.followActive) {
     const locked = byId(pref.appId);
-    if (locked) return { app: locked, following: false };
+    if (locked) return { app: locked, following: false, source };
   }
-  const views = s.shell.openViews.filter((v) => v.appId !== REMOTE_APP_ID);
-  const active = byId(s.shell.activeAppId)
-    ?? byId(views.find((v) => v.focused)?.appId)
-    ?? byId(views[0]?.appId)
+  const primary = source === "relay" && s.relayShell ? s.relayShell : s.shell;
+  const secondary = source === "relay" ? s.shell : s.relayShell;
+  const pickFrom = (sh: { activeAppId: string | null; openViews: RemoteSnapshot["shell"]["openViews"] } | null | undefined) => {
+    if (!sh) return null;
+    const views = sh.openViews.filter((v) => v.appId !== REMOTE_APP_ID);
+    return byId(sh.activeAppId) ?? byId(views.find((v) => v.focused)?.appId) ?? byId(views[0]?.appId) ?? null;
+  };
+  const active = pickFrom(primary)
+    ?? pickFrom(secondary)
     ?? apps.find((a) => a.id === AGENT_APP_ID)
     ?? apps[0]
     ?? null;
-  return { app: active, following: true };
+  return { app: active, following: true, source };
 }
 
 // ---------------------------------------------------------------- actions
@@ -382,7 +427,7 @@ export function appActivities(s: RemoteSnapshot, appId: string): RemoteLiveActiv
 }
 
 /** The one-line live status the Touch Bar shows for the focused app, or null when there is nothing live. */
-export function liveStatus(s: RemoteSnapshot, app: RemoteAppDescriptor | null): LiveStatus | null {
+export function liveStatus(s: RemoteSnapshot, app: RemoteAppDescriptor | null, source: FollowSource = "host"): LiveStatus | null {
   if (!app) return null;
   if (app.id === AGENT_APP_ID) {
     const run = activeRuns(s)[0];
@@ -404,7 +449,10 @@ export function liveStatus(s: RemoteSnapshot, app: RemoteAppDescriptor | null): 
     const noun = app.id === TERMINAL_APP_ID || running.every((x) => x.kind === "pty" || x.kind === "shell") ? "shell" : "session";
     return { kind: "sessions", text: `${plural(running.length, noun)} running`, icon: noun === "shell" ? "term" : "server", tint: "ok" };
   }
-  const view = s.shell.openViews.find((v) => v.appId === app.id && v.focused) ?? s.shell.openViews.find((v) => v.appId === app.id);
+  const views = source === "relay" && s.relayShell
+    ? [...s.relayShell.openViews, ...s.shell.openViews]
+    : [...s.shell.openViews, ...(s.relayShell?.openViews ?? [])];
+  const view = views.find((v) => v.appId === app.id && v.focused) ?? views.find((v) => v.appId === app.id);
   if (view && (view.subtitle || view.title)) return { kind: "view", text: view.subtitle || view.title || "", icon: "window" };
   return null;
 }

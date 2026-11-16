@@ -283,7 +283,7 @@ export function normalizeDiscovery(raw: unknown): ProviderDiscovery {
 export interface LocalPortalStatus { running: boolean; listenUrl?: string | null; dataDir: string; pid?: number | null; lastError?: string | null; setupCode?: string | null }
 
 export const api = {
-  status: () => req<{ version: string; role: string; profile: string; uptimeMs: number; portals: { id: string; url: string; status: string }[] }>("GET", "/api/v1/status"),
+  status: () => req<{ version: string; role: string; profile: string; uptimeMs: number; relaySession?: string | null; portals: { id: string; url: string; status: string }[] }>("GET", "/api/v1/status"),
 
   // context
   contexts: () => req<ContextsTree>("GET", "/api/v1/contexts"),

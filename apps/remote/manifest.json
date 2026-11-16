@@ -20,7 +20,8 @@
         "type": "object",
         "properties": {
           "appId": { "type": ["string", "null"], "description": "Id of the app to control, e.g. dev.mini.notes" },
-          "followActive": { "type": "boolean", "description": "Follow the active app instead of a fixed one" }
+          "followActive": { "type": "boolean", "description": "Follow the active app instead of a fixed one" },
+          "followSource": { "type": "string", "enum": ["host", "relay"], "description": "Which active app to follow: the host machine (host) or Mini Relay app views (relay)" }
         }
       },
       "output": {

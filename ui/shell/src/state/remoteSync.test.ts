@@ -127,7 +127,11 @@ describe("wire snapshots", () => {
 describe("command parser", () => {
   const commands: ShellRemoteCommand[] = [
     { op: "focus_app", appId: "editor", viewId: "main", slot: "dock", params: null, openIfClosed: false },
+    { op: "focus_app", appId: "editor", targetRelaySession: "mrs_1" },
     { op: "focus_app", appId: "editor" }, { op: "open_view", appId: "editor", params: { file: "main.ts" } },
+    { op: "open_view", appId: "editor", targetRelaySession: "mrs_1" },
+    { op: "set_relay_follow", relaySession: "mrs_1", enabled: true, activeAppId: "editor" },
+    { op: "set_relay_follow", relaySession: "mrs_1", enabled: false },
     { op: "activity_action", key: "editor/job", action: "stop" }, { op: "activity_open", key: "editor/job" },
     { op: "activity_dismiss", key: "editor/job" }, { op: "status_act", appId: "editor", menuId: "stop" },
     { op: "set_presenting", presenting: false }, { op: "set_presenting", presenting: true },
@@ -141,7 +145,11 @@ describe("command parser", () => {
     ...[
       { op: "unknown" }, { op: "focus_app", appId: "" }, { op: "open_view", appId: 1 },
       { op: "open_view", appId: "editor", viewId: null }, { op: "open_view", appId: "editor", slot: 2 },
-      { op: "focus_app", appId: "editor", openIfClosed: "false" }, { op: "activity_action", key: "job" },
+      { op: "open_view", appId: "editor", targetRelaySession: "" },
+      { op: "focus_app", appId: "editor", openIfClosed: "false" },
+      { op: "set_relay_follow", relaySession: "", enabled: true },
+      { op: "set_relay_follow", relaySession: "mrs_1", enabled: "yes" },
+      { op: "activity_action", key: "job" },
       { op: "activity_open", key: "" }, { op: "activity_dismiss", key: false },
       { op: "status_act", appId: "editor", menuId: 1 }, { op: "set_presenting", presenting: "true" },
     ].map((cmd) => ({ type: "remote.command", ...cmd })),
@@ -154,9 +162,13 @@ vi.mock("./store", async () => {
   const { signal, computed } = await import("@preact/signals");
   const layout = signal({ mode: 1, items: [view("editor"), view(REMOTE_APP_ID, "remote", "dock")] });
   const focusedId = signal<string | null>("editor");
+  const relaySessionId = signal<string | null>(null);
+  const relayFollowHostApps = signal<boolean>(false);
   return {
     layout, focusedId, focused: computed(() => layout.value.items.find((v) => v.id === focusedId.value) ?? null),
     titles: signal({}), islands: signal({}), appById: signal(new Map()),
+    relaySessionId, relayFollowHostApps,
+    setRelayFollowHostApps: vi.fn((_sid: string, enabled: boolean) => { relayFollowHostApps.value = enabled; }),
     eventTaps: new Set(), get isRuntimeWindow() { return windowFlags.isRuntimeWindow; }, get popMode() { return windowFlags.popMode; },
     openView: vi.fn(), focusView: vi.fn(),
   };
@@ -187,6 +199,8 @@ describe("reactive bridge", () => {
     store.focusedId.value = "editor";
     store.layout.value = { mode: 1, items: [view("editor"), view(REMOTE_APP_ID, "remote", "dock")] };
     store.titles.value = {};
+    (store.relaySessionId as unknown as { value: string | null }).value = null;
+    store.relayFollowHostApps.value = false;
     const { wireRemoteSync } = await import("./remoteSync");
     wireRemoteSync();
     const send = (cmd: ShellRemoteCommand) => {
@@ -250,6 +264,38 @@ describe("reactive bridge", () => {
     expect(store.openView).toHaveBeenLastCalledWith({ appId: "editor", viewId: "second" });
     send({ op: "open_view", appId: "files", viewId: "list", params: null });
     expect(store.openView).toHaveBeenLastCalledWith({ appId: "files", viewId: "list", params: null });
+  });
+  it("isolates host and Mini Relay view commands unless Follow App Opens is enabled", async () => {
+    const { store, send } = await setup();
+    // Host shell ignores commands targeted at a Relay session.
+    send({ op: "focus_app", appId: "terminal", targetRelaySession: "mrs_1" });
+    send({ op: "open_view", appId: "terminal", targetRelaySession: "mrs_1" });
+    expect(store.openView).not.toHaveBeenCalled();
+
+    // Switch this shell into Mini Relay session mrs_1 (followHostApps defaults to false).
+    (store.relaySessionId as unknown as { value: string | null }).value = "mrs_1";
+    await vi.advanceTimersByTimeAsync(60);
+    expect(JSON.parse(String(vi.mocked(fetch).mock.calls.at(-1)?.[1]?.body))).toMatchObject({ followHostApps: false });
+
+    // Host-targeted commands are ignored by Relay when followHostApps is false.
+    send({ op: "focus_app", appId: "terminal" });
+    send({ op: "open_view", appId: "files" });
+    send({ op: "focus_app", appId: "terminal", targetRelaySession: "mrs_other" });
+    expect(store.openView).not.toHaveBeenCalled();
+
+    // Commands targeted at mrs_1 execute in mrs_1.
+    send({ op: "focus_app", appId: "terminal", targetRelaySession: "mrs_1" });
+    expect(store.openView).toHaveBeenLastCalledWith({ appId: "terminal", viewId: undefined, slot: undefined, params: undefined });
+
+    // Enabling Follow App Opens via set_relay_follow syncs to the host's active app and allows host focus_app.
+    send({ op: "set_relay_follow", relaySession: "mrs_1", enabled: true, activeAppId: "notes" });
+    expect(store.setRelayFollowHostApps).toHaveBeenCalledWith("mrs_1", true);
+    expect(store.openView).toHaveBeenLastCalledWith({ appId: "notes" });
+    await vi.advanceTimersByTimeAsync(60);
+    expect(JSON.parse(String(vi.mocked(fetch).mock.calls.at(-1)?.[1]?.body))).toMatchObject({ followHostApps: true });
+
+    send({ op: "focus_app", appId: "calendar" });
+    expect(store.openView).toHaveBeenLastCalledWith({ appId: "calendar", viewId: undefined, slot: undefined, params: undefined });
   });
   it("routes live activity actions, opens and dismissals through the Island environment", async () => {
     const { send } = await setup();

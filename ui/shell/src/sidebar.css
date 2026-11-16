@@ -13,9 +13,9 @@
   --sb-fill2: color-mix(in srgb, var(--ink, #000) 7.5%, transparent);
   --sb-fill3: color-mix(in srgb, var(--ink, #000) 11%, transparent);
   --sb-sep: var(--hair, rgba(0, 0, 0, .09));
-  /* Night Shift: the active row is an opaque card (--ns-row-active) edged by the glass border. */
-  --sb-sel: var(--ns-row-active, var(--sel, rgba(0, 0, 0, .085)));
-  --sb-selshadow: none;
+  /* Translucent frosted-glass selection pill: lifts gently above the sidebar plane instead of painting pitch black. */
+  --sb-sel: rgba(0, 0, 0, .072);
+  --sb-selshadow: inset 0 0 0 1px rgba(0, 0, 0, .085), 0 1px 2px rgba(0, 0, 0, .04);
   --sb-accent: var(--sys-accent, #007aff);
   --sb-red: #ff3b30;
   --sb-ring: var(--side, #e9ebf0);
@@ -50,7 +50,8 @@
   --sb-sep: var(--hair, rgba(255, 255, 255, .095));
   --sb-ring: var(--side, #2a2a2f);
   --sb-bg: color-mix(in srgb, var(--side, #202025) 78%, transparent);
-  --sb-sel: var(--ns-row-active, var(--sel, rgba(255, 255, 255, .12)));
+  --sb-sel: rgba(255, 255, 255, .115);
+  --sb-selshadow: inset 0 0 0 1px rgba(255, 255, 255, .135), inset 0 1px 0 rgba(255, 255, 255, .05);
   --sb-accent: var(--sys-accent, #0a84ff);
   --sb-red: #ff453a;
 }
@@ -95,17 +96,17 @@
 .sb-pin { position: relative; min-height: max(40px, var(--hit, 28px)); border: 0; padding: 0; border-radius: 10px; background: var(--sb-fill); display: grid; place-items: center; color: var(--sb-label); width: auto; transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
 .sb-pin:hover { background: var(--sb-fill2); }
 .sb-pin:active { transform: scale(.97); }
-.sb-pin.sel, .sb-pin[aria-pressed="true"], .sb-pin[aria-current="true"] { background: var(--sb-sel); box-shadow: inset 0 0 0 1px var(--ns-glass-border, transparent); }
+.sb-pin.sel, .sb-pin[aria-pressed="true"], .sb-pin[aria-current="true"] { background: var(--sb-sel); box-shadow: var(--sb-selshadow); }
 .sb-badge { position: absolute; top: -2px; right: 2px; min-width: 16px; height: 16px; padding: 0 4.5px; box-sizing: border-box; border-radius: 8px; background: var(--sb-red); color: #fff; font-size: 10px; font-weight: 600; display: grid; place-items: center; box-shadow: 0 0 0 1.5px var(--sb-ring); line-height: 1; }
 
 /* small app buttons (rail, Day and Stacks) */
 .app-row { display: flex; gap: 3px; justify-content: space-between; }
 .app-btn { position: relative; width: var(--hit, 28px); height: var(--hit, 28px); border: 0; padding: 0; border-radius: 8px; display: flex; align-items: center; justify-content: center; background: transparent; color: var(--sb-label2); flex: none; transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
 .app-btn:hover { background: var(--sb-fill2); color: var(--sb-label); }
-.app-btn[aria-pressed="true"] { background: var(--sb-sel); box-shadow: inset 0 0 0 1px var(--ns-glass-border, transparent); color: var(--sb-label); }
-.app-btn.sb-pin { width: auto; height: max(40px, var(--hit, 28px)); border-radius: 10px; background: transparent; box-shadow: none; color: var(--sb-label); }
-.app-btn.sb-pin:hover { background: var(--sb-fill); }
-.app-btn.sb-pin[aria-pressed="true"] { background: var(--sb-sel); box-shadow: inset 0 0 0 1px var(--ns-glass-border, transparent); }
+.app-btn[aria-pressed="true"] { background: var(--sb-sel); box-shadow: var(--sb-selshadow); color: var(--sb-label); }
+.app-btn.sb-pin { width: auto; height: max(40px, var(--hit, 28px)); border-radius: 10px; background: var(--sb-fill); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sb-sep) 55%, transparent); color: var(--sb-label); }
+.app-btn.sb-pin:hover { background: var(--sb-fill2); }
+.app-btn.sb-pin[aria-pressed="true"] { background: var(--sb-sel); box-shadow: var(--sb-selshadow); }
 .app-btn .dot { position: absolute; right: 4px; top: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--agent); box-shadow: 0 0 0 1.5px var(--sb-ring); }
 .sb-apps { display: flex; gap: 2px; padding: 4px 10px 0; flex: none; flex-wrap: wrap; }
 
@@ -113,16 +114,7 @@
 .sb-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 2px 0 8px; scrollbar-width: thin; }
 .sb-item { --l: 0; position: relative; display: flex; align-items: center; min-height: max(32px, var(--row, 28px)); margin: 0 8px 1px; border-radius: 7px; color: var(--sb-label); white-space: nowrap; flex: none; transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
 .sb-item:hover { background: var(--sb-fill); }
-.sb-item.sel { background: var(--sb-sel); box-shadow: inset 0 0 0 1px var(--ns-glass-border, transparent); }
-/* The selected row connects to the focused pane when that pane is the first column: it takes the pane's colour and
-   reaches the sidebar's edge, so row and pane read as one shape. Visual only: selection is still aria-current. */
-.shell[data-focus-col="first"] .sidebar:not(.sheet):not(.rail) .sb-item.sel {
-  background: var(--sb-sel-ground, var(--ground)); box-shadow: var(--canvas-shadow);
-  margin-right: 0; border-top-right-radius: 0; border-bottom-right-radius: 0;
-}
-.shell[data-focus-col="other"] .sb-item.sel { background: var(--sb-sel); }
-/* Pinned apps are a grid and cannot reach the edge: the pane's fill and shadow, their own radius. */
-.shell[data-focus-col="first"] .sidebar:not(.sheet):not(.rail) .sb-pin[aria-pressed="true"] { background: var(--sb-sel-ground, var(--ground)); box-shadow: var(--canvas-shadow); }
+.sb-item.sel { background: var(--sb-sel); box-shadow: var(--sb-selshadow); }
 .sb-item:has(.sb-r:active):not([data-drop]) { background: var(--sb-fill3); }
 .sb-r { flex: 1; min-width: 0; align-self: stretch; border: 0; background: transparent; padding: 0 4px 0 calc(8px + var(--l) * 16px); display: flex; align-items: center; gap: 8px; text-align: left; border-radius: 7px; color: inherit; }
 .sb-r .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 450; }

@@ -23,15 +23,37 @@ export function Section({ title, icon, right, children, id }: { title: string; i
 // ---------------------------------------------------------------- app rail
 
 export function AppRail({ ctl }: { ctl: RemoteCtl }) {
-  const views = ctl.snapshot.shell.openViews.filter((v) => v.appId !== "dev.mini.remote");
+  const relay = ctl.snapshot.relayShell ?? null;
+  const inRelayMode = ctl.target.source === "relay" && !!relay;
+  const views = (inRelayMode ? relay.openViews : ctl.snapshot.shell.openViews).filter((v) => v.appId !== "dev.mini.remote");
   const apps = ctl.snapshot.apps.filter((a) => a.id !== "dev.mini.remote");
   const current = ctl.target.app?.id;
   return (
     <div class="rail">
       <div class="chips" role="listbox" aria-label="Apps to control">
-        <button type="button" role="option" aria-selected={ctl.target.following} class={`chip follow${ctl.target.following ? " on" : ""}`} onClick={() => { ctl.haptic(); ctl.focusOn(null); }}>
-          <Icon name="cursor" size={14} />Follow Active
-        </button>
+        {relay ? (
+          <>
+            <button type="button" role="option" aria-selected={ctl.target.following && ctl.target.source === "host"} class={`chip follow${ctl.target.following && ctl.target.source === "host" ? " on" : ""}`} onClick={() => { ctl.haptic(); ctl.setFollowSource("host"); }}>
+              <Icon name="laptop" size={14} />Follow Host
+            </button>
+            <button type="button" role="option" aria-selected={ctl.target.following && ctl.target.source === "relay"} class={`chip follow${ctl.target.following && ctl.target.source === "relay" ? " on" : ""}`} onClick={() => { ctl.haptic(); ctl.setFollowSource("relay"); }}>
+              <Icon name="globe" size={14} />Follow Relay
+            </button>
+            <button
+              type="button"
+              aria-pressed={relay.followHostApps}
+              class={`chip sync-follow${relay.followHostApps ? " on" : ""}`}
+              title="When on, Mini Relay opens or switches apps whenever the host machine changes apps"
+              onClick={() => { void ctl.setRelayFollowHostApps(!relay.followHostApps); }}
+            >
+              <FeedbackIcon state={ctl.feedback["relay:follow"]} icon="sync" size={14} />Follow App Opens
+            </button>
+          </>
+        ) : (
+          <button type="button" role="option" aria-selected={ctl.target.following} class={`chip follow${ctl.target.following ? " on" : ""}`} onClick={() => { ctl.haptic(); ctl.focusOn(null); }}>
+            <Icon name="cursor" size={14} />Follow Active
+          </button>
+        )}
         {apps.map((a) => (
           <button type="button" role="option" aria-selected={!ctl.target.following && a.id === current} class={`chip app-chip${a.id === current ? " on" : ""}`} onClick={() => { ctl.haptic(); ctl.focusOn(a.id); }}>
             <AppGlyph app={a} size={14} via={ctl.via} />{a.name}
@@ -39,7 +61,7 @@ export function AppRail({ ctl }: { ctl: RemoteCtl }) {
         ))}
       </div>
       {views.length > 0 && (
-        <ul class="views" aria-label="Open in Mini">
+        <ul class="views" aria-label={inRelayMode ? "Open in Relay" : "Open in Mini"}>
           {views.map((v) => {
             const app = apps.find((a) => a.id === v.appId);
             return (
@@ -48,8 +70,8 @@ export function AppRail({ ctl }: { ctl: RemoteCtl }) {
                   <AppGlyph app={app} size={16} via={ctl.via} />
                   <span class="view-text"><strong>{v.title || app?.name || v.appId}</strong><span class="muted">{v.subtitle ?? `${app?.name ?? v.appId} · ${v.slot}`}</span></span>
                 </button>
-                <button type="button" class="tb-btn sm" onClick={() => void ctl.send({ op: "focus_app", appId: v.appId, viewId: v.viewId, slot: v.slot }, `focus:${v.id}`)}>
-                  <FeedbackIcon state={ctl.feedback[`focus:${v.id}`]} icon="popout" size={12} />Focus on Desktop
+                <button type="button" class="tb-btn sm" onClick={() => void ctl.send({ op: "focus_app", appId: v.appId, viewId: v.viewId, slot: v.slot, ...(inRelayMode ? { target: "relay" as const } : {}) }, `focus:${v.id}`)}>
+                  <FeedbackIcon state={ctl.feedback[`focus:${v.id}`]} icon="popout" size={12} />{inRelayMode ? "Focus in Relay" : "Focus on Desktop"}
                 </button>
               </li>
             );
@@ -67,12 +89,15 @@ export function FocusedApp({ ctl, askOpen: askOpenInit = false }: { ctl: RemoteC
   const [askOpen, setAskOpen] = useState(askOpenInit);
   if (!app) return <p class="muted empty-line">No app to control yet. Open one in Mini.</p>;
   const s = ctl.snapshot;
-  const views = s.shell.openViews.filter((v) => v.appId === app.id);
+  const relay = s.relayShell ?? null;
+  const inRelayMode = ctl.target.source === "relay" && !!relay;
+  const views = (inRelayMode ? relay.openViews : s.shell.openViews).filter((v) => v.appId === app.id);
   const sessions = s.sessions.filter((x) => x.appId === app.id);
   const routines = s.routines.filter((r) => r.appId === app.id);
   const isAgent = app.id === AGENT_APP_ID;
   const runs = isAgent ? activeRuns(s) : [];
   const fb = (k: string) => ctl.feedback[k];
+  const autoBadge = relay ? (ctl.target.source === "relay" ? "Auto · Relay" : "Auto · Host") : "Auto";
   return (
     <div class="focused">
       <div class="focused-head">
@@ -81,11 +106,12 @@ export function FocusedApp({ ctl, askOpen: askOpenInit = false }: { ctl: RemoteC
           <strong>{app.name}</strong>
           <span class="muted">{[views.length ? plural(views.length, "open view") : "Not open", sessions.length ? plural(sessions.filter((x) => x.status === "running").length, "running session") : ""].filter(Boolean).join(" · ")}</span>
         </div>
-        {ctl.target.following ? <Badge kind="ok">Auto</Badge> : (
+        {ctl.target.following ? <Badge kind="ok">{autoBadge}</Badge> : (
           <button type="button" class="tb-btn sm" onClick={() => ctl.focusOn(null)} title="Follow the active app again"><Icon name="pin" size={12} />Pinned · Unpin</button>
         )}
         {ctl.target.following && <button type="button" class="tb-btn sm" onClick={() => ctl.focusOn(app.id)} title="Keep Remote on this app"><Icon name="pin" size={12} />Pin</button>}
         <button type="button" class="tb-btn sm" onClick={() => void focusOnDesktop(ctl, app.id)}><FeedbackIcon state={fb(`focus:${app.id}`)} icon="popout" size={12} />Focus on Desktop</button>
+        {relay && <button type="button" class="tb-btn sm" onClick={() => void focusOnDesktop(ctl, app.id, undefined, "relay")}><FeedbackIcon state={fb(`focus:relay:${app.id}`)} icon="globe" size={12} />Open in Relay</button>}
         {!isAgent && <button type="button" class={`tb-btn sm${askOpen ? " on" : ""}`} aria-pressed={askOpen} onClick={() => setAskOpen(!askOpen)}><Icon name="agent" size={12} />Ask Agent</button>}
       </div>
 

@@ -141,7 +141,7 @@ fn caps_of(manifest: &Value) -> Vec<(String, Map<String, Value>, Option<String>)
 /// [`permissions_added`] for an installed app. Mini's own apps never ask for the "alerts in the top bar" line (AK18) and are
 /// trusted with background work (AK11). For any other app, alerts or background work that CHANGED since the installed version are
 /// asked about again (new ones already are: the alerts line is a capability line, see `caps_of`); unchanged ones keep the answer.
-fn added_for(prev: &InstalledApp, next: &Value) -> Vec<Value> {
+pub(crate) fn added_for(prev: &InstalledApp, next: &Value) -> Vec<Value> {
     let mut added = permissions_added(&serde_json::to_value(&prev.manifest).unwrap_or(Value::Null), next);
     if crate::apps::is_first_party(prev) {
         added.retain(|a| a["id"] != mini_contract::topbar_activities::CONSENT_ID);

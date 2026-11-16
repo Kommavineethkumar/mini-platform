@@ -15,6 +15,7 @@ export interface RemoteSyncInput {
   locked: boolean;
   widgetsWhenLocked: AudienceContext["widgetsWhenLocked"];
   presenting: boolean;
+  followHostApps?: boolean;
 }
 
 const realApp = (id: string) => id !== CORE && id !== REMOTE_APP_ID;
@@ -59,6 +60,7 @@ export function buildRemoteState(input: RemoteSyncInput, lastActiveAppId: string
       menu: s.menu?.map(({ id, label }) => ({ id, label })),
     })),
     presenting: input.presenting,
+    ...(typeof input.followHostApps === "boolean" ? { followHostApps: input.followHostApps } : {}),
   };
 }
 
@@ -78,10 +80,27 @@ export function parseShellRemoteCommand(ev: unknown): ShellRemoteCommand | null 
     case "focus_app":
     case "open_view": {
       if (!nonempty(ev.appId) || !optionalString(ev.viewId) || !optionalString(ev.slot)) return null;
-      const common = { appId: ev.appId, viewId: ev.viewId, slot: ev.slot, params: ev.params };
+      if (ev.targetRelaySession !== undefined && !nonempty(ev.targetRelaySession)) return null;
+      const common = {
+        appId: ev.appId,
+        viewId: ev.viewId,
+        slot: ev.slot,
+        params: ev.params,
+        ...(ev.targetRelaySession !== undefined ? { targetRelaySession: ev.targetRelaySession } : {}),
+      };
       if (ev.op === "open_view") return { op: ev.op, ...common };
       if (ev.openIfClosed !== undefined && typeof ev.openIfClosed !== "boolean") return null;
       return { op: ev.op, ...common, openIfClosed: ev.openIfClosed };
+    }
+    case "set_relay_follow": {
+      if (!nonempty(ev.relaySession) || typeof ev.enabled !== "boolean") return null;
+      if (ev.activeAppId !== undefined && ev.activeAppId !== null && typeof ev.activeAppId !== "string") return null;
+      return {
+        op: ev.op,
+        relaySession: ev.relaySession,
+        enabled: ev.enabled,
+        ...(ev.activeAppId !== undefined ? { activeAppId: ev.activeAppId } : {}),
+      };
     }
     case "activity_action":
       return nonempty(ev.key) && nonempty(ev.action) ? { op: ev.op, key: ev.key, action: ev.action } : null;

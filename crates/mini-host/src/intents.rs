@@ -289,6 +289,7 @@ pub struct Delivery<'a> {
     pub intent: &'a str,
     pub data: &'a Value,
     pub handler: &'a str,
+    pub relay_session: Option<&'a str>,
 }
 
 /// Deliver an intent to the handler the person picked. Returns `{ok, handler, status, output?, error?, request?}`.
@@ -311,7 +312,7 @@ pub async fn deliver(state: &S, ctx: &Context, d: Delivery<'_>) -> MiniResult<Va
 
     if let Some(view_id) = &def.view {
         let params = json!({ "intent": d.intent, "data": d.data, "from": sender.id });
-        let opened = caps::open_view(state, ctx, &app.id, &json!({ "viewId": view_id, "params": params }), &actor)?;
+        let opened = caps::open_view_in(state, ctx, &app.id, &json!({ "viewId": view_id, "params": params }), &actor, d.relay_session)?;
         state.log(&actor, Some(&app.id), "intent.delivered", None, summary, "ok", base.clone(), None, Some(ctx));
         return Ok(json!({ "ok": true, "status": "opened", "handler": d.handler, "appId": app.id, "view": opened }));
     }

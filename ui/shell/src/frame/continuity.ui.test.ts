@@ -57,17 +57,16 @@ describe("tokens", () => {
   });
 });
 
-describe("the selected row and the first column", () => {
-  it("joins the row to the pane only in the full sidebar, and only for the first column", () => {
-    const joined = rule(sidebar, '.shell[data-focus-col="first"] .sidebar:not(.sheet):not(.rail) .sb-item.sel');
-    expect(joined).toContain("background: var(--sb-sel-ground, var(--ground))");
-    expect(joined).toContain("box-shadow: var(--canvas-shadow)");
-    expect(joined).toContain("margin-right: 0");
-    expect(joined).toContain("border-top-right-radius: 0");
-    expect(joined).toContain("border-bottom-right-radius: 0");
-    expect(rule(sidebar, '.shell[data-focus-col="other"] .sb-item.sel')).toContain("background: var(--sb-sel)");
-    // Never the sheet or the rail: they float over the panes, so there is nothing to join.
-    expect(sidebar).not.toMatch(/data-focus-col="first"\]\s+\.sidebar\s+\.sb-item\.sel/);
+describe("sidebar selection pills", () => {
+  it("uses translucent glass selection pills on rows and pins without pitch-black ground fills", () => {
+    const rowSel = rule(sidebar, ".sb-item.sel");
+    expect(rowSel).toContain("background: var(--sb-sel)");
+    expect(rowSel).toContain("box-shadow: var(--sb-selshadow)");
+    const pinSel = rule(sidebar, '.app-btn.sb-pin[aria-pressed="true"]');
+    expect(pinSel).toContain("background: var(--sb-sel)");
+    expect(pinSel).toContain("box-shadow: var(--sb-selshadow)");
+    expect(sidebar).not.toContain("--sb-sel-ground");
+    expect(sidebar).not.toMatch(/data-focus-col="first"/);
   });
 });
 

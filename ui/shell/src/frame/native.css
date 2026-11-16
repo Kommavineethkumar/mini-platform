@@ -13,7 +13,7 @@
 .shell input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), .shell textarea { cursor: text; }
 
 /* ---------------------------------------------------------------- macOS glass window
-   html.mini-vibrant is set by the desktop before the first paint: an NSVisualEffectView (sidebar material)
+   html.mini-vibrant is set by the desktop before the first paint: an NSVisualEffectView (UnderWindowBackground)
    shows through everything the shell does not paint, and .shell paints one unified tint + transparency wash across
    sidebar, top band and stage gutter so there is never a seam or colour split between them. */
 html.mini-vibrant, html.mini-vibrant body, html.mini-vibrant #root { background: transparent; }
@@ -25,14 +25,25 @@ html.mini-vibrant.mini-macos[data-sidebar-transparency] .shell {
   --shell-vibrant-base: color-mix(in srgb, var(--side) calc(100% - var(--sidebar-transparency)), transparent);
 }
 html.mini-vibrant .shell .pane { box-shadow: var(--canvas-shadow); }
-html.mini-vibrant .topband { background: color-mix(in srgb, var(--ground) 62%, transparent); border-bottom-color: transparent; }
-html.mini-vibrant .shell .slot-empty { background: color-mix(in srgb, var(--ground) 35%, transparent); }
+html.mini-vibrant .shell .pane:not([data-bare]) { background: transparent; }
+html.mini-vibrant .shell .pane:not([data-bare]) > .phead {
+  background: color-mix(in srgb, var(--raised) 38%, transparent);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+html.mini-vibrant .shell .slot-empty { background: var(--fill); }
 @media (prefers-reduced-transparency: reduce) {
   html.mini-vibrant body, html.mini-vibrant .shell { background: var(--side); background-image: none; }
+  html.mini-vibrant .shell .pane:not([data-bare]) { background: var(--ground); }
+  html.mini-vibrant .shell .pane:not([data-bare]) > .phead { background: color-mix(in srgb, var(--side) 78%, var(--raised)); }
   html.mini-vibrant.mini-macos[data-sidebar-transparency] body { background: transparent; }
   html.mini-vibrant.mini-macos[data-sidebar-transparency] .shell {
     background: linear-gradient(var(--shell-tint, transparent), var(--shell-tint, transparent)),
       color-mix(in srgb, var(--side) calc(100% - var(--sidebar-transparency)), transparent);
+  }
+  html.mini-vibrant.mini-macos[data-sidebar-transparency] .shell .pane:not([data-bare]) { background: transparent; }
+  html.mini-vibrant.mini-macos[data-sidebar-transparency] .shell .pane:not([data-bare]) > .phead {
+    background: color-mix(in srgb, var(--raised) 38%, transparent);
   }
 }
 

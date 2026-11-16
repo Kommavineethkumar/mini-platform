@@ -290,6 +290,43 @@ describe("desktop Touch Bar and Control Deck", () => {
     expect(m.state.calls.some((c) => c.method === "POST" && c.path === "/api/v1/requests/rq9/decide" && (c.body as any).decision === "deny")).toBe(true);
     expect(byLabel("Pair a phone")).toBeTruthy();
   });
+
+  it("lets Touch Bar switch between Follow Host and Follow Relay and toggle Follow App Opens without overwriting host prefs", async () => {
+    m.state.kv.set(PREFS_KEY, { appId: "dev.mini.agent", followActive: false });
+    m.state.snap = snapshot({
+      viewer: { scope: "relay", relaySession: "mrs_1" },
+      relayShell: {
+        relaySession: "mrs_1",
+        activeAppId: "dev.mini.terminal",
+        focusedItemId: "rv1",
+        openViews: [{ id: "rv1", appId: "dev.mini.terminal", viewId: "main", slot: "pane", title: "Terminal", subtitle: "relay-shell", focused: true }],
+        followHostApps: false,
+      },
+    });
+    await mountDesktop();
+
+    // Relay does not inherit Host's pinned app; defaults to Auto · Host (Notes on desktop).
+    expect(host.querySelector(".app-pill")?.textContent).toContain("Notes");
+    expect(host.querySelector(".app-pill")?.textContent).toContain("Auto · Host");
+
+    // Switch Touch Bar to Follow Relay -> follows Relay's active app (Terminal) and saves under remote.prefs.relay.
+    await click(host.querySelector(".app-pill")!);
+    const panel = byLabel("Choose an app");
+    await click([...panel.querySelectorAll("button")].find((b) => b.textContent?.includes("Follow Relay"))!);
+    expect(host.querySelector(".app-pill")?.textContent).toContain("Terminal");
+    expect(host.querySelector(".app-pill")?.textContent).toContain("Auto · Relay");
+    expect(byLabel("Terminal actions").textContent).toContain("New tab");
+    expect(m.state.kv.get("remote.prefs.relay")).toEqual({ appId: null, followActive: true, followSource: "relay" });
+    expect(m.state.kv.get(PREFS_KEY)).toEqual({ appId: "dev.mini.agent", followActive: false });
+
+    // Toggle Follow App Opens -> sends set_relay_follow command.
+    await click(btn("Follow App Opens"));
+    expect(acts("set_relay_follow")).toEqual([{ op: "set_relay_follow", enabled: true, relaySession: "mrs_1" }]);
+
+    // Open in Relay sends focus_app scoped to target: "relay".
+    await click(btn("Open in Relay"));
+    expect(acts("focus_app").at(-1)).toEqual({ op: "focus_app", appId: "dev.mini.terminal", target: "relay", openIfClosed: true });
+  });
 });
 
 // ================================================================ phone: relay pairing link

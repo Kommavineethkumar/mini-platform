@@ -8,7 +8,7 @@ import { audienceContext as audience, lockedNow, presenting, setPresenting } fro
 import { activityNow, activityState, buildPresented, routeAct } from "./islandActivities";
 import { buildRemoteState, parseShellRemoteCommand, remoteStateSignature } from "./remoteSyncModel";
 import { statusView, wireStatus } from "./status";
-import { appById, eventTaps, focused, focusedId, focusView, islands, isRuntimeWindow, layout, openView, popMode, titles } from "./store";
+import { appById, eventTaps, focused, focusedId, focusView, islands, isRuntimeWindow, layout, openView, popMode, relayFollowHostApps, relaySessionId, setRelayFollowHostApps, titles } from "./store";
 
 let wired = false;
 
@@ -48,6 +48,7 @@ export function wireRemoteSync(): void {
   effect(() => {
     const names = appById.value;
     const nameOf = (id: string) => names.get(id)?.manifest.name ?? id;
+    const myRelay = relaySessionId.value;
     const payload = buildRemoteState({
       items: layout.value.items, focused: focused.value, focusedItemId: focusedId.value,
       titles: titles.value,
@@ -55,6 +56,7 @@ export function wireRemoteSync(): void {
       statusItems: [...statusView.value.shown, ...statusView.value.more],
       nameOf, locked: lockedNow.value, widgetsWhenLocked: audience.value.widgetsWhenLocked,
       presenting: presenting.value,
+      ...(myRelay ? { followHostApps: relayFollowHostApps.value } : {}),
     }, lastActiveAppId);
     lastActiveAppId = payload.activeAppId;
     pending = payload;
@@ -65,16 +67,33 @@ export function wireRemoteSync(): void {
   eventTaps.add((ev) => {
     const cmd = parseShellRemoteCommand(ev);
     if (!cmd) return;
+    const myRelay = relaySessionId.value;
+    const shouldHandleViewCmd = (targetRelay?: string) => {
+      if (myRelay === null) return !targetRelay;
+      return targetRelay ? targetRelay === myRelay : relayFollowHostApps.value;
+    };
     switch (cmd.op) {
       case "focus_app": {
+        if (!shouldHandleViewCmd(cmd.targetRelaySession)) break;
         const existing = layout.value.items.find((item) => item.appId === cmd.appId && (!cmd.viewId || item.viewId === cmd.viewId));
         if (existing && !cmd.slot && cmd.params === undefined) focusView(existing.id);
         else if (cmd.openIfClosed !== false) openView({ appId: cmd.appId, viewId: cmd.viewId, slot: cmd.slot as Slot | undefined, params: cmd.params });
         break;
       }
       case "open_view":
+        if (!shouldHandleViewCmd(cmd.targetRelaySession)) break;
         openView({ appId: cmd.appId, viewId: cmd.viewId, slot: cmd.slot as Slot | undefined, params: cmd.params });
         break;
+      case "set_relay_follow": {
+        if (myRelay !== cmd.relaySession) break;
+        setRelayFollowHostApps(myRelay, cmd.enabled);
+        if (cmd.enabled && cmd.activeAppId) {
+          const existing = layout.value.items.find((item) => item.appId === cmd.activeAppId);
+          if (existing) focusView(existing.id);
+          else openView({ appId: cmd.activeAppId });
+        }
+        break;
+      }
       case "activity_action":
       case "activity_open":
       case "activity_dismiss":

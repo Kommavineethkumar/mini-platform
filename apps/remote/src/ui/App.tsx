@@ -57,7 +57,11 @@ export function RemoteApp({ source, store, mini, slot, settings }: RemoteAppProp
     if (!mini) return;
     return mini.handle("remote.focus.v1", (input: unknown) => {
       const p = applyRef.current(input);
-      return { focusedAppId: resolveTarget(snapRef.current, p).app?.id ?? null, followActive: p.followActive };
+      return {
+        focusedAppId: resolveTarget(snapRef.current, p).app?.id ?? null,
+        followActive: p.followActive,
+        ...(p.followSource === "relay" ? { followSource: "relay" as const } : {}),
+      };
     });
   }, [mini]);
 

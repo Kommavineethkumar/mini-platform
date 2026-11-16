@@ -70,6 +70,36 @@ describe("Touch Bar target", () => {
     expect(applyFocusInput(locked, { appId: null })).toEqual({ appId: null, followActive: true });
     expect(applyFocusInput(p, { appId: "dev.mini.remote" })).toEqual(p);
     expect(normalizePref({ appId: "dev.mini.remote", followActive: false })).toEqual({ appId: null, followActive: true });
+    expect(applyFocusInput(p, { followSource: "relay" })).toEqual({ appId: null, followActive: true, followSource: "relay" });
+    expect(applyFocusInput({ appId: null, followActive: true, followSource: "relay" }, { followSource: "host" })).toEqual({ appId: null, followActive: true });
+  });
+
+  it("lets Touch Bar choose between following the host machine or Mini Relay app views", () => {
+    const s = snapshot({
+      relayShell: {
+        relaySession: "mrs_1",
+        activeAppId: "dev.mini.terminal",
+        focusedItemId: "rv1",
+        openViews: [{ id: "rv1", appId: "dev.mini.terminal", viewId: "main", slot: "pane", title: "Relay zsh", focused: true }],
+        followHostApps: false,
+      },
+    });
+    expect(resolveTarget(s, { appId: null, followActive: true })).toMatchObject({
+      app: { id: "dev.mini.notes" },
+      following: true,
+      source: "host",
+    });
+    expect(resolveTarget(s, { appId: null, followActive: true, followSource: "relay" })).toMatchObject({
+      app: { id: "dev.mini.terminal" },
+      following: true,
+      source: "relay",
+    });
+    // Falls back to host source when no Relay session is active.
+    expect(resolveTarget(snapshot(), { appId: null, followActive: true, followSource: "relay" })).toMatchObject({
+      app: { id: "dev.mini.notes" },
+      following: true,
+      source: "host",
+    });
   });
 });
 
@@ -220,7 +250,7 @@ describe("worker", () => {
     const empty = await worker["remote.status.v1"]({}, c);
     expect(empty).toMatchObject({ text: "Remote ready", icon: "keyboard" });
     check(empty);
-    const long = summarize(snapshot({ apps: [{ ...NOTES, name: "A Remarkably Long Application Name Indeed" }] }), { app: { ...NOTES, name: "A Remarkably Long Application Name Indeed" }, following: true }, {});
+    const long = summarize(snapshot({ apps: [{ ...NOTES, name: "A Remarkably Long Application Name Indeed" }] }), { app: { ...NOTES, name: "A Remarkably Long Application Name Indeed" }, following: true, source: "host" }, {});
     c.store.set(SUMMARY_KEY, long);
     const named = await worker["remote.status.v1"]({}, c);
     check(named);
@@ -244,7 +274,7 @@ describe("worker", () => {
     expect(checkWidgetData(empty)).toBeNull();
     expect(empty.kind).toBe("empty");
     c.store.set(PINS_KEY, { "dev.mini.notes": ["notes.sync.v1", "notes.create.v1"] });
-    c.store.set(SUMMARY_KEY, summarize(snapshot({ requests: [{ id: "q", kind: "action", summary: "Send mail", risk: "medium", actor: { kind: "agent" }, createdAt: 1, expiresAt: 2 }] }), { app: NOTES, following: true }, { "dev.mini.notes": ["notes.sync.v1", "notes.create.v1"] }));
+    c.store.set(SUMMARY_KEY, summarize(snapshot({ requests: [{ id: "q", kind: "action", summary: "Send mail", risk: "medium", actor: { kind: "agent" }, createdAt: 1, expiresAt: 2 }] }), { app: NOTES, following: true, source: "host" }, { "dev.mini.notes": ["notes.sync.v1", "notes.create.v1"] }));
     const w = await worker["remote.widget.status.v1"]({}, c);
     expect(checkWidgetData(w)).toBeNull();
     expect(w).toMatchObject({ kind: "list", items: [{ title: "1 needs you", tint: "warn" }, { title: "Sync notes", subtitle: "Notes", action: { id: "notes.sync.v1" } }, { title: "Create a note" }] });

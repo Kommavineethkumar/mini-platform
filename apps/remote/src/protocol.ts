@@ -60,7 +60,7 @@ export interface RemoteStatusItem {
   menu?: { id: string; label: string }[];
 }
 
-/** Sent by the desktop shell (`PUT /api/v1/remote/shell-state`) whenever focus, open views, activities, status items, or Presenting changes. */
+/** Sent by the desktop or Relay shell (`PUT /api/v1/remote/shell-state`) whenever focus, open views, activities, status items, or Presenting changes. */
 export interface ShellRemoteStatePayload {
   /** Most recently focused non-Remote app open in the shell (Touch Bar follow target). */
   activeAppId: string | null;
@@ -69,13 +69,16 @@ export interface ShellRemoteStatePayload {
   activities: RemoteLiveActivity[];
   statusItems: RemoteStatusItem[];
   presenting: boolean;
+  /** Relay shells only: whether this Relay session mirrors host app opens/changes. */
+  followHostApps?: boolean;
   updatedAt?: number;
 }
 
-/** Emitted by `mini-host` as `Event { type: "remote.command", ... }` for the desktop shell to execute. */
+/** Emitted by `mini-host` as `Event { type: "remote.command", ... }` for the desktop or Relay shell to execute. */
 export type ShellRemoteCommand =
-  | { op: "focus_app"; appId: string; viewId?: string; slot?: string; params?: unknown; openIfClosed?: boolean }
-  | { op: "open_view"; appId: string; viewId?: string; slot?: string; params?: unknown }
+  | { op: "focus_app"; appId: string; viewId?: string; slot?: string; params?: unknown; openIfClosed?: boolean; targetRelaySession?: string }
+  | { op: "open_view"; appId: string; viewId?: string; slot?: string; params?: unknown; targetRelaySession?: string }
+  | { op: "set_relay_follow"; relaySession: string; enabled: boolean; activeAppId?: string | null }
   | { op: "activity_action"; key: string; action: string }
   | { op: "activity_open"; key: string }
   | { op: "activity_dismiss"; key: string }
@@ -200,9 +203,21 @@ export interface RemoteActivityRow {
   actorKind: string;
 }
 
+export interface RemoteRelayShell {
+  relaySession: string;
+  activeAppId: string | null;
+  focusedItemId: string | null;
+  openViews: RemoteOpenView[];
+  followHostApps: boolean;
+}
+
 export interface RemoteSnapshot {
   version: 1;
   at: number;
+  viewer?: {
+    scope: "host" | "relay";
+    relaySession: string | null;
+  };
   host: {
     version: string;
     role: string;
@@ -225,6 +240,7 @@ export interface RemoteSnapshot {
     presenting: boolean;
     agentMode: "read" | "ask" | "full";
   };
+  relayShell?: RemoteRelayShell | null;
   apps: RemoteAppDescriptor[];
   requests: RemotePendingRequest[];
   sessions: RemoteSessionInfo[];
@@ -252,8 +268,9 @@ export type RemoteCommand =
       answer?: { choiceId?: string; text?: string; done?: boolean };
       note?: string;
     }
-  | { op: "focus_app"; appId: string; viewId?: string; slot?: string; params?: unknown; openIfClosed?: boolean }
-  | { op: "open_view"; appId: string; viewId?: string; slot?: string; params?: unknown }
+  | { op: "focus_app"; appId: string; viewId?: string; slot?: string; params?: unknown; openIfClosed?: boolean; target?: "host" | "relay"; relaySession?: string }
+  | { op: "open_view"; appId: string; viewId?: string; slot?: string; params?: unknown; target?: "host" | "relay"; relaySession?: string }
+  | { op: "set_relay_follow"; enabled: boolean; relaySession?: string }
   | { op: "activity_action"; key: string; action: string }
   | { op: "activity_open"; key: string }
   | { op: "activity_dismiss"; key: string }
