@@ -1,0 +1,558 @@
+// Pure logic shared by the Remote UI and its worker: which app the Touch Bar follows, how an app's actions are laid
+// out, the forms generated from action schemas, pins, and the status line / widget the worker returns.
+// No SDK imports here: the worker bundle must stay dependency-free.
+import {
+  REMOTE_APP_ID,
+  type RemoteActionSchema,
+  type RemoteAgentRun,
+  type RemoteAppDescriptor,
+  type RemoteLiveActivity,
+  type RemoteSnapshot,
+  type RemoteTopbarAction,
+} from "./protocol";
+
+export const AGENT_APP_ID = "dev.mini.agent";
+export const TERMINAL_APP_ID = "dev.mini.terminal";
+
+export const PREFS_KEY = "remote.prefs";
+export const PINS_KEY = "remote.pins";
+export const SUMMARY_KEY = "remote.summary";
+
+/** At most this many pins per app, and this many apps with pins. */
+export const MAX_PINS_PER_APP = 12;
+export const MAX_PINNED_APPS = 60;
+export const STATUS_MAX_CHARS = 24;
+
+// ---------------------------------------------------------------- small helpers
+
+export const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+
+/** Cut to `n` characters (by code point), ending with an ellipsis when cut. */
+export function clip(text: string, n: number): string {
+  const chars = [...text];
+  return chars.length <= n ? text : chars.slice(0, Math.max(1, n - 1)).join("").trimEnd() + "…";
+}
+
+/** "notes.create.v1" -> "Notes create". */
+export function prettyAction(id: string): string {
+  const parts = id.replace(/\.v\d+$/i, "").split(/[._-]+/).filter(Boolean);
+  const s = parts.join(" ");
+  return s ? s[0]!.toUpperCase() + s.slice(1) : id;
+}
+
+export function plural(n: number, one: string, many = `${one}s`): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+/** "4:05" / "1:02:03" for a countdown. */
+export function fmtCountdown(ms: number): string {
+  const s = Math.max(0, Math.round(ms / 1000));
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
+  return h ? `${h}:${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}` : `${m}:${String(r).padStart(2, "0")}`;
+}
+
+/** Inline SVG as an `<img>` source. Never inserted as markup, so it cannot run script; null when it is not plausibly an SVG. */
+export function iconDataUrl(svg: string | undefined | null): string | null {
+  if (typeof svg !== "string") return null;
+  const t = svg.trim();
+  if (!/^(<\?xml[^>]*>\s*)?<svg[\s>]/i.test(t) || t.length > 8192) return null;
+  return `data:image/svg+xml;utf8,${encodeURIComponent(t)}`;
+}
+
+export function emptySnapshot(): RemoteSnapshot {
+  return {
+    version: 1, at: 0,
+    host: { version: "", role: "", port: 0 },
+    context: { workspace: "" },
+    shell: { activeAppId: null, focusedItemId: null, openViews: [], activities: [], statusItems: [], dnd: { enabled: false }, presenting: false, agentMode: "ask" },
+    apps: [], requests: [], sessions: [], agentRuns: [], routines: [], recentActivity: [],
+  };
+}
+
+/** Fill in what an older or partial snapshot leaves out, so the UI never trips over a missing list. */
+export function normalizeSnapshot(v: unknown): RemoteSnapshot {
+  const base = emptySnapshot();
+  if (!isObj(v)) return base;
+  const s = v as Partial<RemoteSnapshot>;
+  const shell: Partial<RemoteSnapshot["shell"]> = isObj(s.shell) ? s.shell : {};
+  const list = <T,>(x: unknown): T[] => (Array.isArray(x) ? (x as T[]) : []);
+  return {
+    ...base, ...s,
+    version: 1,
+    at: typeof s.at === "number" ? s.at : Date.now(),
+    host: { ...base.host, ...(isObj(s.host) ? s.host : {}) },
+    context: { ...base.context, ...(isObj(s.context) ? s.context : {}) },
+    shell: {
+      ...base.shell, ...shell,
+      openViews: list(shell.openViews), activities: list(shell.activities), statusItems: list(shell.statusItems),
+      dnd: isObj(shell.dnd) ? { enabled: !!shell.dnd.enabled, until: shell.dnd.until ?? null } : base.shell.dnd,
+      agentMode: shell.agentMode === "read" || shell.agentMode === "full" || shell.agentMode === "ask" ? shell.agentMode : "ask",
+      presenting: !!shell.presenting,
+    },
+    apps: list<RemoteAppDescriptor>(s.apps).filter((a) => isObj(a) && typeof a.id === "string").map((a) => ({
+      ...a,
+      name: a.name || a.id,
+      views: list(a.views), topbarActions: list(a.topbarActions), proactiveAlerts: list(a.proactiveAlerts), actions: list(a.actions),
+      widgets: list(a.widgets), settingsSchema: list(a.settingsSchema), settingsValues: isObj(a.settingsValues) ? a.settingsValues : {},
+    })),
+    requests: list(s.requests), sessions: list(s.sessions), agentRuns: list(s.agentRuns), routines: list(s.routines), recentActivity: list(s.recentActivity),
+  };
+}
+
+// ---------------------------------------------------------------- focus target
+
+export interface FocusPref {
+  /** The app Remote is locked onto when not following. */
+  appId: string | null;
+  followActive: boolean;
+}
+
+export function normalizePref(v: unknown, followByDefault = true): FocusPref {
+  if (!isObj(v)) return { appId: null, followActive: followByDefault };
+  const appId = typeof v.appId === "string" && v.appId && v.appId !== REMOTE_APP_ID ? v.appId : null;
+  const followActive = typeof v.followActive === "boolean" ? v.followActive : followByDefault;
+  return { appId, followActive: followActive || !appId };
+}
+
+/** Apply the `remote.focus.v1` input to a preference. */
+export function applyFocusInput(pref: FocusPref, input: unknown): FocusPref {
+  const i = isObj(input) ? input : {};
+  if (i.followActive === true) return { appId: pref.appId, followActive: true };
+  if (typeof i.appId === "string" && i.appId && i.appId !== REMOTE_APP_ID) return { appId: i.appId, followActive: i.followActive === true };
+  if (i.appId === null || i.followActive === false) return i.followActive === false && pref.appId ? { appId: pref.appId, followActive: false } : { appId: null, followActive: true };
+  return pref;
+}
+
+export interface Target {
+  app: RemoteAppDescriptor | null;
+  /** true while following the active app (the "Auto" badge); false when locked onto a chosen app ("Pinned"). */
+  following: boolean;
+}
+
+/** Controllable apps: everything except Remote itself. */
+export const controllableApps = (s: RemoteSnapshot) => s.apps.filter((a) => a.id !== REMOTE_APP_ID);
+
+/**
+ * Which app the Touch Bar controls. A locked app wins while it is installed. Otherwise the shell's active app, then
+ * the focused open view, then any open view, then the first installed app. Remote never targets itself.
+ */
+export function resolveTarget(s: RemoteSnapshot, pref: FocusPref): Target {
+  const apps = controllableApps(s);
+  const byId = (id: string | null | undefined) => (id && id !== REMOTE_APP_ID ? apps.find((a) => a.id === id) ?? null : null);
+  if (!pref.followActive) {
+    const locked = byId(pref.appId);
+    if (locked) return { app: locked, following: false };
+  }
+  const views = s.shell.openViews.filter((v) => v.appId !== REMOTE_APP_ID);
+  const active = byId(s.shell.activeAppId)
+    ?? byId(views.find((v) => v.focused)?.appId)
+    ?? byId(views[0]?.appId)
+    ?? apps.find((a) => a.id === AGENT_APP_ID)
+    ?? apps[0]
+    ?? null;
+  return { app: active, following: true };
+}
+
+// ---------------------------------------------------------------- actions
+
+/** Required input keys of a JSON schema (an action's `input`). */
+export function requiredKeys(schema: unknown): string[] {
+  if (!isObj(schema) || !Array.isArray(schema.required)) return [];
+  return schema.required.filter((k): k is string => typeof k === "string");
+}
+
+export function hasInputs(schema: unknown): boolean {
+  return isObj(schema) && isObj(schema.properties) && Object.keys(schema.properties).length > 0;
+}
+
+/** One tap runs it: nothing is required. */
+export const isZeroInput = (a: Pick<RemoteActionSchema, "input">) => requiredKeys(a.input).length === 0;
+
+/** Actions Remote does not offer as buttons: widget feeds and status lines are read by the shell, not pressed. */
+export function isFeedAction(app: RemoteAppDescriptor, a: RemoteActionSchema): boolean {
+  if (app.widgets.some((w) => w.action === a.id)) return true;
+  return a.sideEffect === "none" && (/\.widget\./i.test(a.id) || /\.status\.v\d+$/i.test(a.id));
+}
+
+export interface TopbarEntry { topbar: RemoteTopbarAction; action?: RemoteActionSchema }
+
+export interface ActionLayout {
+  /** The app's top-bar actions, shown ones first. */
+  topbar: TopbarEntry[];
+  /** The person's pinned actions for this app, in pin order. */
+  pinned: RemoteActionSchema[];
+  /** Other actions that need nothing: one tap. */
+  quick: RemoteActionSchema[];
+  /** Actions that need input: a form first. */
+  inputs: RemoteActionSchema[];
+  /** Every pressable action (pinned, quick and input ones), for the deck's full list. */
+  all: RemoteActionSchema[];
+}
+
+export type Pins = Record<string, string[]>;
+
+export function normalizePins(v: unknown): Pins {
+  const out: Pins = {};
+  if (!isObj(v)) return out;
+  for (const [app, ids] of Object.entries(v)) {
+    if (!Array.isArray(ids)) continue;
+    const clean = [...new Set(ids.filter((x): x is string => typeof x === "string" && !!x))].slice(0, MAX_PINS_PER_APP);
+    if (clean.length) out[app] = clean;
+  }
+  return out;
+}
+
+/** Pin (or unpin) one action. Returns a new map; the newest pin goes last. */
+export function togglePin(pins: Pins, appId: string, actionId: string, pinned?: boolean): Pins {
+  const cur = pins[appId] ?? [];
+  const has = cur.includes(actionId);
+  const want = pinned ?? !has;
+  const next: Pins = { ...pins };
+  if (want && !has) {
+    if (cur.length >= MAX_PINS_PER_APP) throw new Error(`At most ${MAX_PINS_PER_APP} pins per app. Unpin one first.`);
+    if (!pins[appId] && Object.keys(pins).length >= MAX_PINNED_APPS) throw new Error("Too many apps have pins. Unpin some first.");
+    next[appId] = [...cur, actionId];
+  } else if (!want && has) {
+    const left = cur.filter((x) => x !== actionId);
+    if (left.length) next[appId] = left;
+    else delete next[appId];
+  }
+  return next;
+}
+
+export function categorizeActions(app: RemoteAppDescriptor | null, pins: Pins = {}): ActionLayout {
+  if (!app) return { topbar: [], pinned: [], quick: [], inputs: [], all: [] };
+  const byId = new Map(app.actions.map((a) => [a.id, a]));
+  const topbar = [...app.topbarActions.filter((t) => !t.hidden), ...app.topbarActions.filter((t) => t.hidden)].map((t) => ({ topbar: t, action: byId.get(t.action) }));
+  const pinIds = pins[app.id] ?? [];
+  const pinned = pinIds.map((id) => byId.get(id)).filter((a): a is RemoteActionSchema => !!a);
+  const pressable = app.actions.filter((a) => !isFeedAction(app, a));
+  const onBar = new Set(topbar.filter((t) => !t.topbar.input || Object.keys(t.topbar.input).length === 0).map((t) => t.topbar.action));
+  const pinnedSet = new Set(pinned.map((a) => a.id));
+  const rest = pressable.filter((a) => !pinnedSet.has(a.id));
+  const quick = rest.filter((a) => isZeroInput(a) && !onBar.has(a.id));
+  const inputs = rest.filter((a) => !isZeroInput(a));
+  return { topbar, pinned, quick, inputs, all: [...pinned, ...rest] };
+}
+
+/** Should pressing it ask first? Destructive and external actions always do, and a top-bar action that says so. */
+export function needsConfirm(a: Pick<RemoteActionSchema, "sideEffect"> | undefined, topbar?: Pick<RemoteTopbarAction, "confirm">): string | null {
+  if (topbar?.confirm) return topbar.confirm;
+  if (a?.sideEffect === "destructive") return "This can't be undone. Run it?";
+  if (a?.sideEffect === "external") return "This reaches outside Mini. Run it?";
+  return null;
+}
+
+// ---------------------------------------------------------------- schema forms
+
+export type FieldType = "string" | "text" | "number" | "integer" | "boolean" | "enum" | "json";
+
+export interface FormField {
+  key: string;
+  type: FieldType;
+  title: string;
+  description?: string;
+  required: boolean;
+  default?: unknown;
+  options?: string[];
+  min?: number;
+  max?: number;
+  minLength?: number;
+  maxLength?: number;
+}
+
+export type FormValues = Record<string, string | boolean>;
+
+function typeOf(p: Record<string, unknown>): string | undefined {
+  const t = p.type;
+  if (typeof t === "string") return t;
+  if (Array.isArray(t)) return t.find((x) => typeof x === "string" && x !== "null") as string | undefined;
+  return undefined;
+}
+
+/** The form for an action's input schema: strings, numbers, integers, booleans and enums; objects and arrays as JSON. */
+export function schemaFields(schema: unknown): FormField[] {
+  if (!isObj(schema) || !isObj(schema.properties)) return [];
+  const req = new Set(requiredKeys(schema));
+  const out: FormField[] = [];
+  for (const [key, raw] of Object.entries(schema.properties)) {
+    if (!isObj(raw)) continue;
+    const t = typeOf(raw);
+    const base = {
+      key, required: req.has(key),
+      title: typeof raw.title === "string" && raw.title ? raw.title : prettyAction(key).replace(/([a-z])([A-Z])/g, "$1 $2"),
+      ...(typeof raw.description === "string" ? { description: raw.description } : {}),
+      ...(raw.default !== undefined ? { default: raw.default } : {}),
+    };
+    if (Array.isArray(raw.enum) && raw.enum.every((x) => typeof x === "string" || typeof x === "number")) {
+      out.push({ ...base, type: "enum", options: raw.enum.map(String) });
+    } else if (t === "boolean") {
+      out.push({ ...base, type: "boolean" });
+    } else if (t === "number" || t === "integer") {
+      out.push({ ...base, type: t, ...(typeof raw.minimum === "number" ? { min: raw.minimum } : {}), ...(typeof raw.maximum === "number" ? { max: raw.maximum } : {}) });
+    } else if (t === "string" || t === undefined) {
+      const long = typeof raw.maxLength === "number" ? raw.maxLength > 200 : /prompt|text|body|content|message|instructions|notes?$/i.test(key);
+      out.push({ ...base, type: long ? "text" : "string", ...(typeof raw.minLength === "number" ? { minLength: raw.minLength } : {}), ...(typeof raw.maxLength === "number" ? { maxLength: raw.maxLength } : {}) });
+    } else if (t === "object" || t === "array") {
+      out.push({ ...base, type: "json" });
+    }
+  }
+  // Required first, in schema order.
+  return [...out.filter((f) => f.required), ...out.filter((f) => !f.required)];
+}
+
+/** Starting values: each field's default, or empty. */
+export function initialValues(fields: FormField[], seed: Record<string, unknown> = {}): FormValues {
+  const v: FormValues = {};
+  for (const f of fields) {
+    const d = seed[f.key] ?? f.default;
+    if (f.type === "boolean") v[f.key] = d === true;
+    else if (f.type === "json") v[f.key] = d === undefined ? "" : JSON.stringify(d);
+    else v[f.key] = d === undefined || d === null ? "" : String(d);
+  }
+  return v;
+}
+
+export type CoerceResult = { ok: true; input: Record<string, unknown> } | { ok: false; errors: Record<string, string> };
+
+/** Check the form against the schema and turn it into the action's input. Empty optional fields are left out. */
+export function coerceForm(fields: FormField[], values: FormValues): CoerceResult {
+  const input: Record<string, unknown> = {};
+  const errors: Record<string, string> = {};
+  for (const f of fields) {
+    const raw = values[f.key];
+    if (f.type === "boolean") {
+      if (raw === true || raw === "true") input[f.key] = true;
+      else if (raw === false || raw === "false") { if (f.required || f.default !== undefined) input[f.key] = false; }
+      continue;
+    }
+    const s = typeof raw === "string" ? raw : raw === undefined ? "" : String(raw);
+    const text = f.type === "text" ? s : s.trim();
+    if (!text.trim()) {
+      if (f.required) errors[f.key] = `${f.title} is required`;
+      continue;
+    }
+    switch (f.type) {
+      case "number":
+      case "integer": {
+        const n = Number(text);
+        if (!Number.isFinite(n)) { errors[f.key] = `${f.title} must be a number`; break; }
+        if (f.type === "integer" && !Number.isInteger(n)) { errors[f.key] = `${f.title} must be a whole number`; break; }
+        if (f.min !== undefined && n < f.min) { errors[f.key] = `${f.title} must be at least ${f.min}`; break; }
+        if (f.max !== undefined && n > f.max) { errors[f.key] = `${f.title} must be at most ${f.max}`; break; }
+        input[f.key] = n;
+        break;
+      }
+      case "enum":
+        if (f.options && !f.options.includes(text)) { errors[f.key] = `${f.title} must be one of ${f.options.join(", ")}`; break; }
+        input[f.key] = text;
+        break;
+      case "json":
+        try { input[f.key] = JSON.parse(text); } catch { errors[f.key] = `${f.title} must be valid JSON`; }
+        break;
+      default:
+        if (f.minLength !== undefined && [...text].length < f.minLength) { errors[f.key] = `${f.title} is too short`; break; }
+        if (f.maxLength !== undefined && [...text].length > f.maxLength) { errors[f.key] = `${f.title} must be at most ${f.maxLength} characters`; break; }
+        input[f.key] = text;
+    }
+  }
+  return Object.keys(errors).length ? { ok: false, errors } : { ok: true, input };
+}
+
+// ---------------------------------------------------------------- live status of the focused app
+
+export interface LiveStatus {
+  kind: "agent" | "activity" | "sessions" | "view";
+  text: string;
+  icon: string;
+  tint?: string;
+  progress?: number | null;
+  endsAt?: number;
+  run?: RemoteAgentRun;
+  activity?: RemoteLiveActivity;
+}
+
+const ACTIVE_RUN = new Set(["running", "paused", "waiting"]);
+export const activeRuns = (s: RemoteSnapshot) => s.agentRuns.filter((r) => ACTIVE_RUN.has(r.status) || r.paused);
+
+const PRIORITY: Record<string, number> = { urgent: 3, high: 2, normal: 1, low: 0 };
+
+export function appActivities(s: RemoteSnapshot, appId: string): RemoteLiveActivity[] {
+  return s.shell.activities.filter((a) => a.appId === appId).sort((a, b) => (PRIORITY[b.priority ?? "normal"] ?? 1) - (PRIORITY[a.priority ?? "normal"] ?? 1));
+}
+
+/** The one-line live status the Touch Bar shows for the focused app, or null when there is nothing live. */
+export function liveStatus(s: RemoteSnapshot, app: RemoteAppDescriptor | null): LiveStatus | null {
+  if (!app) return null;
+  if (app.id === AGENT_APP_ID) {
+    const run = activeRuns(s)[0];
+    if (run) {
+      const paused = run.paused || run.status === "paused";
+      const step = run.steps ? `Step ${run.steps}` : paused ? "Paused" : run.status === "waiting" ? "Waiting" : "Running";
+      return { kind: "agent", text: paused && run.steps ? `${step} · Paused` : step, icon: "agent", tint: paused ? "warn" : "agent", run };
+    }
+  }
+  const act = appActivities(s, app.id)[0];
+  if (act) {
+    return {
+      kind: "activity", text: act.compact?.text || act.title, icon: act.compact?.icon || act.icon || "zap", tint: act.compact?.tint || act.tint,
+      progress: act.progress ?? null, ...(act.endsAt ? { endsAt: act.endsAt } : {}), activity: act,
+    };
+  }
+  const running = s.sessions.filter((x) => x.appId === app.id && x.status === "running");
+  if (running.length) {
+    const noun = app.id === TERMINAL_APP_ID || running.every((x) => x.kind === "pty" || x.kind === "shell") ? "shell" : "session";
+    return { kind: "sessions", text: `${plural(running.length, noun)} running`, icon: noun === "shell" ? "term" : "server", tint: "ok" };
+  }
+  const view = s.shell.openViews.find((v) => v.appId === app.id && v.focused) ?? s.shell.openViews.find((v) => v.appId === app.id);
+  if (view && (view.subtitle || view.title)) return { kind: "view", text: view.subtitle || view.title || "", icon: "window" };
+  return null;
+}
+
+// ---------------------------------------------------------------- layout
+
+export type Layout = "strip" | "deck" | "mobile";
+
+export function layoutFor(o: { slot?: string | null; width: number; height: number; stripPref?: boolean; link?: boolean }): Layout {
+  if (o.link) return "mobile";
+  if (o.slot === "dock" || o.height <= 200 || o.stripPref) return "strip";
+  if (o.width < 640 && o.slot !== "sidebar-panel") return "mobile";
+  return "deck";
+}
+
+// ---------------------------------------------------------------- summary, status line, widget (worker)
+
+/** What the UI saves for the worker, so the status line and widget can say something useful without the host. */
+export interface RemoteSummary {
+  at: number;
+  focusedAppId: string | null;
+  focusedAppName: string | null;
+  followActive: boolean;
+  needs: number;
+  activities: number;
+  devices: number;
+  relayConnected: boolean;
+  /** "appId/actionId" -> action title, for pinned actions. */
+  titles: Record<string, string>;
+  /** appId -> app name, for apps with pins. */
+  appNames: Record<string, string>;
+}
+
+export function summarize(s: RemoteSnapshot, target: Target, pins: Pins, pairing?: { devices?: unknown[]; relayConnected?: boolean } | null, now = Date.now()): RemoteSummary {
+  const titles: Record<string, string> = {};
+  const appNames: Record<string, string> = {};
+  for (const [appId, ids] of Object.entries(pins)) {
+    const app = s.apps.find((a) => a.id === appId);
+    if (!app) continue;
+    appNames[appId] = app.name;
+    for (const id of ids) {
+      const a = app.actions.find((x) => x.id === id);
+      if (a) titles[`${appId}/${id}`] = a.title;
+    }
+  }
+  return {
+    at: now, focusedAppId: target.app?.id ?? null, focusedAppName: target.app?.name ?? null, followActive: target.following,
+    needs: s.requests.length, activities: s.shell.activities.length, devices: pairing?.devices?.length ?? 0, relayConnected: !!pairing?.relayConnected,
+    titles, appNames,
+  };
+}
+
+export function normalizeSummary(v: unknown): RemoteSummary | null {
+  if (!isObj(v)) return null;
+  const num = (x: unknown) => (typeof x === "number" && Number.isFinite(x) && x >= 0 ? Math.floor(x) : 0);
+  const strMap = (x: unknown) => (isObj(x) ? Object.fromEntries(Object.entries(x).filter(([, y]) => typeof y === "string")) as Record<string, string> : {});
+  return {
+    at: num(v.at), focusedAppId: typeof v.focusedAppId === "string" ? v.focusedAppId : null, focusedAppName: typeof v.focusedAppName === "string" ? v.focusedAppName : null,
+    followActive: v.followActive !== false, needs: num(v.needs), activities: num(v.activities), devices: num(v.devices), relayConnected: v.relayConnected === true,
+    titles: strMap(v.titles), appNames: strMap(v.appNames),
+  };
+}
+
+export interface StatusLine { text: string; icon: string; tint?: "accent" | "ok" | "warn" | "danger"; tooltip?: string }
+
+/** The `remote.status.v1` answer: at most 24 characters, a kit icon, an allowed tint. */
+export function statusLine(summary: RemoteSummary | null, pins: Pins = {}, pref?: FocusPref): StatusLine {
+  const pinCount = Object.values(pins).reduce((n, ids) => n + ids.length, 0);
+  if (summary && summary.needs > 0) {
+    const n = summary.needs;
+    return { text: clip(`${n} need${n === 1 ? "s" : ""} you`, STATUS_MAX_CHARS), icon: "bell", tint: "warn", tooltip: `${plural(n, "request")} waiting for you. Open Remote to decide.` };
+  }
+  const name = summary?.focusedAppName;
+  const following = summary ? summary.followActive : pref?.followActive ?? true;
+  const devices = summary?.devices ?? 0;
+  const tooltipBits = [
+    name ? `${following ? "Following" : "Pinned to"} ${name}` : "Remote is ready",
+    pinCount ? plural(pinCount, "pinned shortcut") : "",
+    devices ? `${plural(devices, "phone")} paired` : "",
+  ].filter(Boolean);
+  if (devices > 0 || summary?.relayConnected) {
+    return { text: clip(name ? `Remote · ${name}` : "Remote · Live", STATUS_MAX_CHARS), icon: "qr", tint: "ok", tooltip: tooltipBits.join(" · ") };
+  }
+  if (name) return { text: clip(`Remote · ${name}`, STATUS_MAX_CHARS), icon: "keyboard", tooltip: tooltipBits.join(" · ") };
+  return { text: pinCount ? clip(`Remote · ${plural(pinCount, "pin")}`, STATUS_MAX_CHARS) : "Remote ready", icon: "keyboard", tooltip: tooltipBits.join(" · ") };
+}
+
+/** The `remote.widget.status.v1` answer: pinned shortcuts (one tap each) and what needs you. Valid `WidgetData`. */
+export function shortcutsWidget(pins: Pins, summary: RemoteSummary | null, now = Date.now()) {
+  type Item = { id?: string; title: string; subtitle?: string; icon?: string; badge?: string; tint?: "warn"; open?: { app: string; view?: string }; action?: { id: string; label: string } };
+  const items: Item[] = [];
+  const needs = summary?.needs ?? 0;
+  if (needs > 0) items.push({ id: "needs", title: `${needs} need${needs === 1 ? "s" : ""} you`, subtitle: "Decide in Remote", icon: "bell", tint: "warn", open: { app: REMOTE_APP_ID, view: "main" } });
+  for (const [appId, ids] of Object.entries(pins)) {
+    for (const id of ids) {
+      if (items.length >= 12) break;
+      items.push({
+        id: `${appId}/${id}`, title: clip(summary?.titles[`${appId}/${id}`] ?? prettyAction(id), 60), subtitle: summary?.appNames[appId] ?? appId,
+        icon: "star", action: { id, label: "Run" },
+      });
+    }
+  }
+  const glance = needs > 0 ? { text: clip(`${needs} need${needs === 1 ? "s" : ""} you`, STATUS_MAX_CHARS), icon: "bell", tint: "warn" as const } : { text: "Remote", icon: "keyboard" };
+  if (!items.length) {
+    return {
+      kind: "empty" as const, title: "Remote shortcuts", updatedAt: now, glance,
+      empty: { text: "Pin quick actions in Remote to keep them one tap away.", action: { id: "remote.focus.v1", label: "Follow active app", input: { followActive: true } } },
+    };
+  }
+  return {
+    kind: "list" as const, title: "Remote shortcuts",
+    subtitle: summary?.focusedAppName ? `${summary.followActive ? "Following" : "Pinned to"} ${summary.focusedAppName}` : undefined,
+    items, updatedAt: now, glance,
+  };
+}
+
+// ---------------------------------------------------------------- pairing links (mobile)
+
+/** The pairing code in a link: `#pair=…`, `#code=…` or `?pair=…`. */
+export function pairCodeFrom(loc: { hash?: string; search?: string }): string | null {
+  const read = (s: string | undefined) => {
+    if (!s) return null;
+    const p = new URLSearchParams(s.replace(/^[#?]/, ""));
+    const v = p.get("pair") ?? p.get("code");
+    return v && v.trim() ? v.trim() : null;
+  };
+  return read(loc.hash) ?? read(loc.search);
+}
+
+/** The URL with the pairing code removed (hash and query), so a reload or a screenshot does not leak it. */
+export function stripPairCode(loc: { pathname: string; search?: string; hash?: string }): string {
+  const q = new URLSearchParams((loc.search ?? "").replace(/^\?/, ""));
+  q.delete("pair"); q.delete("code");
+  const h = new URLSearchParams((loc.hash ?? "").replace(/^#/, ""));
+  h.delete("pair"); h.delete("code");
+  const qs = q.toString(), hs = h.toString();
+  return `${loc.pathname}${qs ? `?${qs}` : ""}${hs ? `#${hs}` : ""}`;
+}
+
+/** A friendly default name for a paired phone: "Mobile Safari", "Android Chrome", … */
+export function deviceName(ua: string, platform = ""): string {
+  const ios = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && /Mobile/i.test(ua));
+  const android = /Android/i.test(ua);
+  const browser = /EdgA?\//i.test(ua) ? "Edge" : /CriOS|Chrome\//i.test(ua) ? "Chrome" : /FxiOS|Firefox\//i.test(ua) ? "Firefox" : /Safari\//i.test(ua) ? "Safari" : "";
+  if (ios) return browser && browser !== "Safari" ? `Mobile ${browser}` : "Mobile Safari";
+  if (android) return browser ? `Android ${browser}` : "Android Remote";
+  if (/Mobi/i.test(ua)) return browser ? `Mobile ${browser}` : "Mobile Remote";
+  if (/Mac/i.test(platform) || /Macintosh/i.test(ua)) return browser ? `Mac ${browser}` : "Mobile Remote";
+  if (/Win/i.test(platform) || /Windows/i.test(ua)) return browser ? `Windows ${browser}` : "Mobile Remote";
+  return "Mobile Remote";
+}

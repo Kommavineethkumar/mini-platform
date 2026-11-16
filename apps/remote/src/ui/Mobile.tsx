@@ -1,0 +1,78 @@
+// The phone remote: a status bar, the selected tab, the Touch Bar strip at thumb reach, and a tab bar.
+import { useState } from "preact/hooks";
+import { Icon } from "@mini/kit";
+import type { LinkSource } from "../client";
+import { AppGlyph, ConnPill } from "./bits";
+import { ActionsList, AppOptions, AppRail, FocusedApp } from "./Deck";
+import { NeedsList } from "./Requests";
+import type { RemoteCtl } from "./state";
+import { TopbarList, alertCount } from "./Topbar";
+import { TouchBar } from "./TouchBar";
+
+type Tab = "controls" | "needs" | "topbar" | "apps";
+
+export function Mobile({ ctl, onPair }: { ctl: RemoteCtl; onPair?: () => void }) {
+  const [tab, setTab] = useState<Tab>("controls");
+  const s = ctl.snapshot;
+  const desktopApp = s.apps.find((a) => a.id === s.shell.activeAppId) ?? null;
+  const needs = s.requests.length;
+  const alerts = ctl.settings.showTopbarActivities ? alertCount(s) : 0;
+  const pick = (t: Tab) => { ctl.haptic(); setTab(t); };
+  const sys = (op: "set_dnd" | "set_presenting") => {
+    ctl.haptic();
+    const on = op === "set_dnd" ? !s.shell.dnd.enabled : !s.shell.presenting;
+    ctl.patchSnapshot((x) => ({ ...x, shell: { ...x.shell, ...(op === "set_dnd" ? { dnd: { enabled: on } } : { presenting: on }) } }));
+    void ctl.send(op === "set_dnd" ? { op, enabled: on } : { op, presenting: on }, op);
+  };
+  const tabs: { id: Tab; label: string; icon: string; badge?: number }[] = [
+    { id: "controls", label: "Controls", icon: "keyboard" },
+    { id: "needs", label: "Needs You", icon: "bell", badge: needs },
+    { id: "topbar", label: "Topbar", icon: "zap", badge: alerts },
+    { id: "apps", label: "Apps", icon: "grid" },
+  ];
+  return (
+    <div class="mobile">
+      <header class="m-top">
+        <ConnPill via={ctl.via} conn={ctl.conn} />
+        <span class="m-desk" title="Active on your desktop">
+          {desktopApp ? <><AppGlyph app={desktopApp} size={14} via={ctl.via} /><span>{desktopApp.name}</span></> : <span class="muted">{s.context.workspaceName ?? "Mini"}</span>}
+        </span>
+        <button type="button" class={`tb-btn icon${s.shell.dnd.enabled ? " on" : ""}`} aria-pressed={s.shell.dnd.enabled} aria-label="Do Not Disturb" onClick={() => sys("set_dnd")}><Icon name="bell" size={15} /></button>
+        <button type="button" class={`tb-btn icon${s.shell.presenting ? " on" : ""}`} aria-pressed={s.shell.presenting} aria-label="Presenting" onClick={() => sys("set_presenting")}><Icon name="eyeoff" size={15} /></button>
+        {onPair && <button type="button" class="tb-btn icon" aria-label="Pair a phone" onClick={onPair}><Icon name="qr" size={15} /></button>}
+      </header>
+
+      <main class="m-body" role="tabpanel" aria-label={tabs.find((t) => t.id === tab)!.label}>
+        {tab === "controls" && (
+          <>
+            <FocusedApp ctl={ctl} />
+            <h2 class="m-h">Actions</h2>
+            <ActionsList ctl={ctl} />
+            {(ctl.target.app?.settingsSchema.length ?? 0) > 0 && <><h2 class="m-h">Options</h2><AppOptions ctl={ctl} /></>}
+          </>
+        )}
+        {tab === "needs" && <NeedsList ctl={ctl} />}
+        {tab === "topbar" && <TopbarList ctl={ctl} />}
+        {tab === "apps" && (
+          <>
+            <AppRail ctl={ctl} />
+            {ctl.via !== "mini" && (
+              <button type="button" class="tb-btn danger m-forget" onClick={() => (ctl.source as LinkSource).forget?.()}><Icon name="logout" size={14} />Disconnect this phone</button>
+            )}
+          </>
+        )}
+      </main>
+
+      <div class="m-strip"><TouchBar ctl={ctl} layout="mobile" /></div>
+
+      <nav class="m-tabs" role="tablist" aria-label="Remote">
+        {tabs.map((t) => (
+          <button type="button" role="tab" aria-selected={tab === t.id} class={tab === t.id ? "on" : ""} onClick={() => pick(t.id)}>
+            <span class="m-tab-ic"><Icon name={t.icon} size={18} />{t.badge ? <span class="m-badge num">{t.badge}</span> : null}</span>
+            <span>{t.label}</span>
+          </button>
+        ))}
+      </nav>
+    </div>
+  );
+}

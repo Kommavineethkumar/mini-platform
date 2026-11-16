@@ -1,0 +1,98 @@
+import type { AudienceContext } from "@mini/types";
+import type { PresentedActivity } from "@mini/sdk/island";
+import { REMOTE_APP_ID, type RemoteLiveActivity, type ShellRemoteCommand, type ShellRemoteStatePayload } from "../../../../apps/remote/src/protocol";
+import { CORE, type ViewItem } from "./layout";
+import type { ShownStatus } from "./statusModel";
+
+export interface RemoteSyncInput {
+  items: readonly ViewItem[];
+  focused: Pick<ViewItem, "appId"> | null;
+  focusedItemId: string | null;
+  titles: Readonly<Record<string, { title: string; subtitle?: string }>>;
+  activities: readonly PresentedActivity[];
+  statusItems: readonly ShownStatus[];
+  nameOf: (appId: string) => string;
+  locked: boolean;
+  widgetsWhenLocked: AudienceContext["widgetsWhenLocked"];
+  presenting: boolean;
+}
+
+const realApp = (id: string) => id !== CORE && id !== REMOTE_APP_ID;
+
+export function lastActiveNonRemoteAppId(
+  lastActiveAppId: string | null,
+  focused: Pick<ViewItem, "appId"> | null,
+  openViews: readonly Pick<ViewItem, "appId">[],
+): string | null {
+  const candidate = focused && realApp(focused.appId) ? focused.appId : lastActiveAppId;
+  if (candidate && realApp(candidate) && openViews.some((v) => v.appId === candidate)) return candidate;
+  return openViews.find((v) => realApp(v.appId))?.appId ?? null;
+}
+
+function remoteActivity(a: PresentedActivity): RemoteLiveActivity {
+  return {
+    key: a.key, appId: a.appId, appName: a.appName, id: a.id, kind: a.kind,
+    title: a.title, subtitle: a.subtitle, progress: a.progress, startedAt: a.startedAt,
+    endsAt: a.endsAt, stale: a.stale, priority: a.priority, icon: a.icon, tint: a.tint,
+    compact: a.compact && { icon: a.compact.icon, text: a.compact.text, tint: a.compact.tint },
+    expanded: a.expanded && { body: a.expanded.body, rows: a.expanded.rows?.map(({ label, value }) => ({ label, value })) },
+    actions: a.actions?.map(({ id, label }) => ({ id, label })),
+    proactive: !!a.proactive,
+    interactive: "interactive" in a && typeof a.interactive === "boolean" ? a.interactive : undefined,
+  };
+}
+
+/** Activities must already have passed through buildPresented with the current audience. */
+export function buildRemoteState(input: RemoteSyncInput, lastActiveAppId: string | null): ShellRemoteStatePayload {
+  const openViews = input.items.filter((v) => v.appId !== CORE).map(({ id, appId, viewId, slot }) => ({
+    id, appId, viewId, slot, title: input.titles[id]?.title, subtitle: input.titles[id]?.subtitle,
+    focused: id === input.focusedItemId,
+  }));
+  return {
+    activeAppId: lastActiveNonRemoteAppId(lastActiveAppId, input.focused, openViews),
+    focusedItemId: input.focusedItemId,
+    openViews,
+    activities: input.locked && input.widgetsWhenLocked === "hide" ? [] : input.activities.map(remoteActivity),
+    statusItems: input.locked ? [] : input.statusItems.map((s) => ({
+      appId: s.appId, appName: input.nameOf(s.appId), icon: s.icon, text: s.text,
+      tooltip: s.tooltip, progress: s.progress, tint: s.tint,
+      menu: s.menu?.map(({ id, label }) => ({ id, label })),
+    })),
+    presenting: input.presenting,
+  };
+}
+
+export function remoteStateSignature({ updatedAt: _updatedAt, ...state }: ShellRemoteStatePayload): string {
+  return JSON.stringify(state);
+}
+
+function record(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+const nonempty = (value: unknown): value is string => typeof value === "string" && value.length > 0;
+const optionalString = (value: unknown): value is string | undefined => value === undefined || typeof value === "string";
+
+export function parseShellRemoteCommand(ev: unknown): ShellRemoteCommand | null {
+  if (!record(ev) || ev.type !== "remote.command") return null;
+  switch (ev.op) {
+    case "focus_app":
+    case "open_view": {
+      if (!nonempty(ev.appId) || !optionalString(ev.viewId) || !optionalString(ev.slot)) return null;
+      const common = { appId: ev.appId, viewId: ev.viewId, slot: ev.slot, params: ev.params };
+      if (ev.op === "open_view") return { op: ev.op, ...common };
+      if (ev.openIfClosed !== undefined && typeof ev.openIfClosed !== "boolean") return null;
+      return { op: ev.op, ...common, openIfClosed: ev.openIfClosed };
+    }
+    case "activity_action":
+      return nonempty(ev.key) && nonempty(ev.action) ? { op: ev.op, key: ev.key, action: ev.action } : null;
+    case "activity_open":
+    case "activity_dismiss":
+      return nonempty(ev.key) ? { op: ev.op, key: ev.key } : null;
+    case "status_act":
+      return nonempty(ev.appId) && optionalString(ev.menuId) ? { op: ev.op, appId: ev.appId, menuId: ev.menuId } : null;
+    case "set_presenting":
+      return typeof ev.presenting === "boolean" ? { op: ev.op, presenting: ev.presenting } : null;
+    default:
+      return null;
+  }
+}

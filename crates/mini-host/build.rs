@@ -6,4 +6,5 @@ fn main() {
         println!("cargo:rustc-env={key}={path}");
         println!("cargo:rerun-if-changed={path}");
     }
+    println!("cargo:rerun-if-changed=../../packages/catalog.json");
 }
