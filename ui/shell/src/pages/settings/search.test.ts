@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { ROW_IDS, SECTION_KEYWORDS, searchSettings, stepIndex } from "./search";
 
 const SECTIONS = [
@@ -6,6 +8,7 @@ const SECTIONS = [
   { value: "general", label: "General", icon: "gear" },
   { value: "voice", label: "Voice", icon: "mic" },
   { value: "models", label: "Models", icon: "cpu" },
+  { value: "vault", label: "Vault", icon: "key" },
   { value: "privacy", label: "Privacy and data", icon: "lock" },
   { value: "page:dev.mini.notes/prefs", label: "Notes preferences", icon: "grid", keywords: ["Sync folder"] },
 ];
@@ -27,11 +30,18 @@ describe("searchSettings", () => {
     expect(searchSettings(SECTIONS, "dark mode")[0]).toMatchObject({ value: "appearance", row: "theme" });
     expect(searchSettings(SECTIONS, "start page")[0]).toMatchObject({ value: "general", row: "start-page" });
     expect(searchSettings(SECTIONS, "speaking rate")[0]).toMatchObject({ value: "voice", row: "voice-rate" });
-    expect(searchSettings(SECTIONS, "recovery")[0]?.row).toBeUndefined();
+    expect(searchSettings(SECTIONS, "data")[0]).toMatchObject({ value: "privacy", match: "Data" });
+    expect(searchSettings(SECTIONS, "data")[0]?.row).toBeUndefined();
     expect(searchSettings(SECTIONS, "priv")[0]?.row).toBeUndefined();
   });
   it("only names rows that exist: every ROW_IDS key is one of its section's keywords", () => {
     for (const [section, rows] of Object.entries(ROW_IDS)) for (const k of Object.keys(rows)) expect(SECTION_KEYWORDS[section]!.map((x) => x.toLowerCase()), `${section}: ${k}`).toContain(k);
+  });
+  it("jumps to the row in the sections that were converted last", () => {
+    expect(searchSettings(SECTIONS, "recovery")[0]).toMatchObject({ value: "privacy", match: "Recovery key", row: "recovery-key" });
+    expect(searchSettings(SECTIONS, "api key")[0]).toMatchObject({ value: "models", row: "add-provider" });
+    expect(searchSettings(SECTIONS, "routing")[0]).toMatchObject({ value: "models", row: "routing" });
+    expect(searchSettings(SECTIONS, "passwords")[0]).toMatchObject({ value: "vault", row: "vault-items" });
   });
   it("searches app pages by their own keywords", () => {
     expect(searchSettings(SECTIONS, "sync")[0]).toMatchObject({ value: "page:dev.mini.notes/prefs", match: "Sync folder" });
@@ -41,6 +51,44 @@ describe("searchSettings", () => {
     expect(searchSettings(SECTIONS, "qqqzzz")).toEqual([]);
   });
 });
+
+// Every section's rows are indexed: each literal row id in a section's files is reachable from search, and every id search names
+// exists in those files. Rows whose ids are built from data (`release-${key}`) are listed by hand.
+const FILES: Record<string, string[]> = {
+  appearance: ["Appearance"], general: ["General", "Background"], notifications: ["Notifications", "TopbarAlerts"], voice: ["Voice"],
+  workspaces: ["Workspaces"], engine: ["engine"], diagnostics: ["Diagnostics"], running: ["Running"], about: ["About"], agent: ["AgentAccess"],
+  models: ["Models"], agents: ["Agents"], "mcp-servers": ["McpServers"], vault: ["Vault"], accounts: ["Accounts"], developer: ["Developer"],
+  privacy: ["Privacy", "PrivacyLock", "PrivacyWidgets", "PrivacyBackup"],
+};
+const BUILT: Record<string, string[]> = {
+  models: ["routing-chat", "routing-agent", "routing-code", "routing-private"],
+  privacy: ["release-cli", "release-mcp", "release-integration", "retention-transcripts", "retention-audit", "retention-history"],
+  accounts: ["account", "account-status", "org-rules", "org-apps", "org-activity"],
+};
+describe("the row index matches the section files", () => {
+  const read = (names: string[]) => names.map((n) => readFileSync(join(import.meta.dirname, `${n}.tsx`), "utf8")).join("\n");
+  for (const [section, names] of Object.entries(FILES)) {
+    const src = read(names);
+    const ids = new Set([...src.matchAll(/(?:<Setting|<SettingGroup|data-setting=)[^>]*?\bid="([^"]+)"/g)].map((m) => m[1]!).concat([...src.matchAll(/data-setting="([^"]+)"/g)].map((m) => m[1]!), BUILT[section] ?? []));
+    it(`${section}: every row search names exists`, () => {
+      for (const [k, id] of Object.entries(ROW_IDS[section] ?? {})) expect(ids.has(id), `${section} › "${k}" → ${id}`).toBe(true);
+    });
+    it(`${section}: every Setting row can be found by search`, () => {
+      const named = new Set(Object.values(ROW_IDS[section] ?? {}));
+      const rows = [...src.matchAll(/<Setting\b[^>]*?\bid="([^"]+)"/g)].map((m) => m[1]!);
+      const missing = rows.filter((id) => !named.has(id) && !(ROW_ALIASES[section] ?? []).includes(id));
+      expect(missing, `${section}: rows with no search keyword`).toEqual([]);
+    });
+  }
+});
+// Rows a person reaches through their section's other rows (a toggle's pair, a repeated row), not by a keyword of their own.
+const ROW_ALIASES: Record<string, string[]> = {
+  voice: ["voice-install", "voice-wake", "voice-after"],
+  engine: [],
+  diagnostics: [],
+  agents: [],
+  about: [],
+};
 
 describe("stepIndex", () => {
   it("wraps and starts at the ends", () => {

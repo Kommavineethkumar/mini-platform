@@ -1,6 +1,6 @@
 // Settings › Browser engine: which engine the Browser uses, downloads, and a seamless switch (CONTRACT § 3.6).
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Dialog, ErrorNote, Icon, Pill, Section, SettingRow, Tile, Toggle, textPx } from "@mini/kit";
+import { Button, Dialog, ErrorNote, Icon, Pill, Tile, Toggle, textPx } from "@mini/kit";
 import { api, type EngineInfo, type EngineProgress } from "../../api/client";
 import { bytes } from "../common/format";
 import { useAction, useLoad } from "../common/hooks";
@@ -12,7 +12,7 @@ import {
   ASK_KEY, BROWSER_APP, SYSTEM, applyProgress, currentEngineId, engineStatus, engineTitle, featureRows, platformOf, previewNote, progressFraction, progressText, ramNote, shortName,
   sizeText, startProblem, switchCopy, switchToast, switchWarnings, type EngineStatus, type ProgressMap,
 } from "./engineLogic";
-import { RowMenu, SectionHead } from "./SettingsUi";
+import { RowMenu, SectionHead, Setting, SettingGroup } from "./SettingsUi";
 
 const platform = () => platformOf(typeof navigator !== "undefined" ? navigator.userAgent : "");
 
@@ -89,19 +89,16 @@ export function Engine(props: PageProps) {
 
   return (
     <>
-      <SectionHead title="Browser engine" sub="Choose the default engine for new tabs. Running tabs keep their current engine." />
+      <SectionHead title="Browser engine" sub="Which engine new tabs use. Running tabs keep theirs." />
       {list.error && !list.data ? <ErrorState error={list.error} onRetry={list.reload} title="Mini cannot list the engines" />
         : list.loading && !list.data ? <Loading rows={3} />
         : (
           <>
-            <div class="card" data-testid="engine-current" style={{ padding: "12px 16px", display: "flex", alignItems: "center", gap: 12 }}>
-              <Tile icon="globe" size={34} radius={10} />
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Default engine for new tabs</div>
-                <div style={{ fontSize: "var(--fs-title)", fontWeight: 600 }}>{now ? engineTitle(now, platform()) : "Built-in"}</div>
-              </div>
-              {now && startProblem(now) ? <Pill kind="warn">Cannot start</Pill> : <Pill kind="ok" dot>Active</Pill>}
-            </div>
+            <SettingGroup id="engine-default" data-testid="engine-current">
+              <Setting id="default-engine" title="Default engine for new tabs" sub={now ? engineTitle(now, platform()) : "Built-in"}
+                help="One profile is shared by every engine: tabs, history, bookmarks and passwords stay in Mini, and cookies are carried across when you switch."
+                control={now && startProblem(now) ? <Pill kind="warn">Cannot start</Pill> : <Pill kind="ok" dot>Active</Pill>} />
+            </SettingGroup>
             {now && startProblem(now) && (
               <div class="card" role="alert" data-testid="engine-current-problem" style={{ padding: "12px 16px", display: "flex", flexDirection: "column", gap: 8, borderColor: "var(--warn-ink)" }}>
                 <div style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: "var(--fs-body)" }}><Icon name="warn" size={14} /><span>{shortName(now)} is selected, but it cannot start. {startProblem(now)}</span></div>
@@ -112,8 +109,8 @@ export function Engine(props: PageProps) {
               </div>
             )}
 
-            <Section title="Engines on this computer" sub="Only engines this computer can run are listed">
-              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <SettingGroup id="engines-list" title="Engines on this computer" sub="Only engines this computer can run are listed">
+              <div style={{ display: "flex", flexDirection: "column", gap: 10, padding: "8px 0 14px" }}>
                 {ordered.map((e) => {
                   const pr = progress[e.id] ?? (e.download?.phase ? ({ id: e.id, ...e.download } as EngineProgress) : undefined);
                   return (
@@ -125,14 +122,14 @@ export function Engine(props: PageProps) {
                 })}
                 {ordered.length === 0 && <div class="muted" style={{ fontSize: "var(--fs-body)" }}>This version of Mini did not list any engines.</div>}
               </div>
-            </Section>
+            </SettingGroup>
 
-            <div class="card" style={{ padding: "2px 16px" }}>
-              <SettingRow first title="Ask before opening a tab in another engine"
-                sub={browser.data?.ok === false ? "Install the Browser app to use this." : "When a site you set to always open in another engine is visited, the Browser asks first."}
+            <SettingGroup id="engine-ask-group">
+              <Setting id="engine-ask" title="Ask before opening a tab in another engine"
+                sub={browser.data?.ok === false ? "Install the Browser app to use this." : "Asks first when a site you set to another engine is visited."}
+                help="When a site you set to always open in another engine is visited, the Browser asks first."
                 control={<Toggle on={ask} label="Ask before opening a tab in another engine" disabled={browser.data?.ok === false || act.busy} onChange={(v) => void saveAsk(v)} />} />
-            </div>
-            <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>One profile is shared by every engine: tabs, history, bookmarks and passwords stay in Mini, and cookies are carried across when you switch.</div>
+            </SettingGroup>
           </>
         )}
       <ErrorNote error={act.error ?? cancel.error} />

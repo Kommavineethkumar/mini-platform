@@ -9,7 +9,7 @@ import { ConfirmDialog, ErrorState, Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { LockedPanel, PassphraseSetup, RecoveryKeyBox, downloadText } from "../onboarding/Recovery";
 import { daysLabel, parseDays, passphraseProblem } from "../onboarding/recoveryModel";
-import { SectionHead } from "./SettingsUi";
+import { SectionHead, Setting, SettingGroup } from "./SettingsUi";
 import { LockSection } from "./PrivacyLock";
 import { BackupSection } from "./PrivacyBackup";
 import { WidgetsSection } from "./PrivacyWidgets";
@@ -33,22 +33,13 @@ export function Privacy(_props: PageProps) {
   const s = st.data;
   return (
     <>
-      <SectionHead title="Privacy and data" sub="Chats, terminal text, history and activity are encrypted on this computer. Only Mini can open them." />
+      <SectionHead title="Privacy and data" sub="Encrypted on this computer. Only Mini can open it." />
       {st.error && !s ? <ErrorState error={st.error} onRetry={st.reload} title="Mini cannot read its protection status" />
         : !s ? <Loading rows={4} />
-        : s.state === "needs_setup" ? <Card title="Choose a passphrase"><PassphraseSetup why={s.why} onDone={() => void st.reload()} /></Card>
-        : s.state === "locked" ? <Card title="Locked"><LockedPanel st={s} onUnlocked={() => void st.reload()} /></Card>
+        : s.state === "needs_setup" ? <SettingGroup id="passphrase-setup" title="Choose a passphrase"><div style={{ padding: "8px 0 14px" }}><PassphraseSetup why={s.why} onDone={() => void st.reload()} /></div></SettingGroup>
+        : s.state === "locked" ? <SettingGroup id="locked" title="Locked"><div style={{ padding: "8px 0 14px" }}><LockedPanel st={s} onUnlocked={() => void st.reload()} /></div></SettingGroup>
         : <Ready s={s} reload={() => void st.reload()} />}
     </>
-  );
-}
-
-function Card({ title, sub, children }: { title: string; sub?: string; children?: any }) {
-  return (
-    <section class="card" style={{ padding: 16, display: "flex", flexDirection: "column", gap: 10, marginTop: 14 }}>
-      <div><b style={{ fontSize: "var(--fs-title)" }}>{title}</b>{sub && <div class="muted" style={{ fontSize: textPx(12.5), marginTop: 2 }}>{sub}</div>}</div>
-      {children}
-    </section>
   );
 }
 
@@ -58,12 +49,12 @@ function Ready({ s, reload }: { s: DataProtectionStatus; reload: () => void }) {
       <Status s={s} />
       <RecoverySection s={s} reload={reload} />
       <PassphraseSection s={s} reload={reload} />
-      <LockSection s={s} reload={reload} Card={Card} />
-      <WidgetsSection Card={Card} />
+      <LockSection s={s} reload={reload} />
+      <WidgetsSection />
       <ReleaseSection />
       <RetentionSection />
       <SealedSection />
-      <BackupSection Card={Card} />
+      <BackupSection />
       <ExportSection />
     </>
   );
@@ -73,19 +64,17 @@ function Status({ s }: { s: DataProtectionStatus }) {
   const m = s.migration;
   const level = s.protection ?? s.keystore.level;
   return (
-    <Card title="Status">
-      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-        <Pill kind={level === "Weak" ? "warn" : "ok"} dot>{level}</Pill>
-        <span style={{ fontSize: "var(--fs-body)" }}>{unlockText(s)}</span>
-      </div>
-      <div class="muted" style={{ fontSize: textPx(12.5) }}>{levelNote(level, s.keystore)}{s.keystore.available ? "" : " The keystore is not available now."}</div>
+    <SettingGroup id="privacy-status">
+      <Setting id="protection" title="Protection" sub={unlockText(s)}
+        control={<Pill kind={level === "Weak" ? "warn" : "ok"} dot>{level}</Pill>} />
+      <div class="muted" style={{ fontSize: "var(--fs-sm)", padding: "0 0 12px" }}>{levelNote(level, s.keystore)}{s.keystore.available ? "" : " The keystore is not available now."}</div>
       {m.running || (m.needed && m.state) ? (
-        <div>
-          <div style={{ fontSize: textPx(12.5), marginBottom: 4 }}>{m.running ? "Sealing existing data..." : "Sealing existing data is paused."} {m.state ? `${m.state.sealed} of ${m.state.total} values` : ""}</div>
+        <div style={{ padding: "0 0 12px" }}>
+          <div style={{ fontSize: "var(--fs-sm)", marginBottom: 4 }}>{m.running ? "Sealing existing data..." : "Sealing existing data is paused."} {m.state ? `${m.state.sealed} of ${m.state.total} values` : ""}</div>
           <ProgressLine value={m.state?.fraction ?? 0} />
         </div>
-      ) : m.needed ? <div class="muted" style={{ fontSize: textPx(12.5) }}>{m.unsealed} older values are still plain. They are sealed once you have saved your recovery key.</div> : null}
-    </Card>
+      ) : m.needed ? <div class="muted" style={{ fontSize: "var(--fs-sm)", padding: "0 0 12px" }}>{m.unsealed} older values are still plain. They are sealed once you have saved your recovery key.</div> : null}
+    </SettingGroup>
   );
 }
 
@@ -97,9 +86,10 @@ function RecoverySection({ s, reload }: { s: DataProtectionStatus; reload: () =>
   const regen = async () => { const r = await act.run(() => api.dpRegenerate(true)); if (r) { setDoc(r.recovery); setConfirm(false); setSaved(false); } };
   const done = async () => { await act.run(() => api.dpAcknowledge()); setDoc(undefined); reload(); };
   return (
-    <Card title="Recovery key" sub={s.recovery?.acknowledged ? `Saved. Key check ${s.recovery.fingerprint ?? ""}` : "Not confirmed as saved yet."}>
-      <div class="muted" style={{ fontSize: textPx(12.5), lineHeight: 1.5 }}>A new key makes the old sheet useless and replaces the keys that seal your data. Mini re-seals everything in the background, then forgets the old keys. Do this if you think the old key leaked.</div>
-      <div><Button onClick={() => setConfirm(true)}>Make a new recovery key</Button></div>
+    <SettingGroup id="recovery">
+      <Setting id="recovery-key" title="Recovery key" sub={s.recovery?.acknowledged ? `Saved. Key check ${s.recovery.fingerprint ?? ""}` : "Not confirmed as saved yet."}
+        help="A new key makes the old sheet useless and replaces the keys that seal your data. Mini re-seals everything in the background, then forgets the old keys. Do this if you think the old key leaked."
+        control={<Button onClick={() => setConfirm(true)}>Make a new recovery key</Button>} />
       {confirm && <ConfirmDialog title="Make a new recovery key?" sub="The old key stops working at once." confirm="Make new key" busy={act.busy} error={act.error} onConfirm={() => void regen()} onClose={() => setConfirm(false)}>
         <div style={{ fontSize: "var(--fs-body)", lineHeight: 1.5 }}>Mini will show the new key once. Save it before you close the window. Re-sealing runs in the background and can take a minute on a large profile.</div>
       </ConfirmDialog>}
@@ -111,7 +101,7 @@ function RecoverySection({ s, reload }: { s: DataProtectionStatus; reload: () =>
           <ErrorNote error={act.error} />
         </Dialog>
       )}
-    </Card>
+    </SettingGroup>
   );
 }
 
@@ -121,24 +111,25 @@ function PassphraseSection({ s, reload }: { s: DataProtectionStatus; reload: () 
   const act = useAction();
   const save = async () => { if (passphraseProblem(p, p2)) return; const r = await act.run(() => api.dpSetPassphrase(p)); setP(""); setP2(""); if (r) { setOpen(false); reload(); } };
   return (
-    <Card title="Passphrase" sub={s.hasPassphrase ? "A passphrase also opens your data." : "Optional. Adds a passphrase as another way to open your data."}>
+    <SettingGroup id="passphrase-group">
+      <Setting id="passphrase" title="Passphrase" sub={s.hasPassphrase ? "A passphrase also opens your data." : "Optional. Adds a passphrase as another way to open your data."}
+        help={s.hasPassphrase && !s.hasOsSlot ? "This computer has no keychain Mini can use, so the passphrase cannot be removed." : "With a passphrase, Mini asks for it (or your recovery key) when your computer cannot unlock Mini by itself."}
+        control={!open ? (
+          <div style={{ display: "flex", gap: 8 }}>
+            <Button onClick={() => setOpen(true)}>{s.hasPassphrase ? "Change passphrase" : "Add passphrase"}</Button>
+            {s.hasPassphrase && <Button kind="ghost" disabled={act.busy || !s.hasOsSlot} onClick={async () => { if (await act.run(() => api.dpRemovePassphrase())) reload(); }}>Remove passphrase</Button>}
+          </div>
+        ) : undefined} />
       {open && (
-        <div style={{ display: "flex", flexDirection: "column", gap: 8, maxWidth: 360 }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 8, maxWidth: 360, padding: "0 0 14px" }}>
           <Field label="New passphrase" type="password" value={p} onInput={setP} autoFocus />
           <Field label="Repeat passphrase" type="password" value={p2} onInput={setP2} onEnter={() => void save()} error={p2 ? passphraseProblem(p, p2) : undefined} />
           <ErrorNote error={act.error} />
           <div style={{ display: "flex", gap: 8 }}><Button kind="primary" disabled={act.busy || !!passphraseProblem(p, p2)} onClick={() => void save()}>{act.busy ? "Working..." : "Save passphrase"}</Button><Button kind="ghost" onClick={() => setOpen(false)}>Cancel</Button></div>
         </div>
       )}
-      {!open && (
-        <div style={{ display: "flex", gap: 8 }}>
-          <Button onClick={() => setOpen(true)}>{s.hasPassphrase ? "Change passphrase" : "Add passphrase"}</Button>
-          {s.hasPassphrase && <Button kind="ghost" disabled={act.busy || !s.hasOsSlot} onClick={async () => { if (await act.run(() => api.dpRemovePassphrase())) reload(); }}>Remove passphrase</Button>}
-        </div>
-      )}
-      {s.hasPassphrase && !s.hasOsSlot && <div class="muted" style={{ fontSize: textPx(12.5) }}>This computer has no keychain Mini can use, so the passphrase cannot be removed.</div>}
       {!open && <ErrorNote error={act.error} />}
-    </Card>
+    </SettingGroup>
   );
 }
 
@@ -148,15 +139,13 @@ function ReleaseSection() {
   const val = (k: string): Release => { const v = (cfg.data as any)?.[`privacy.release.${k}`]; return v === "allow" || v === "deny" ? v : "ask"; };
   const set = async (k: string, v: Release) => { await act.run(() => api.saveCoreSettings({ [`privacy.release.${k}`]: v })); void cfg.reload(); };
   return (
-    <Card title="Who can receive private content" sub="Titles, counts and ids are always available. Content waits for your approval by default.">
+    <SettingGroup id="release" title="Who can receive private content" sub="Titles, counts and ids are always available. Content waits for your approval by default.">
       {RELEASE.map((r) => (
-        <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
-          <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontSize: "var(--fs-body)", fontWeight: 600 }}>{r.title}</div><div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{r.sub}</div></div>
-          <Segmented<Release> label={r.title} value={val(r.key)} onChange={(v) => void set(r.key, v)} items={[{ value: "ask", label: "Ask" }, { value: "allow", label: "Allow" }, { value: "deny", label: "Never" }]} />
-        </div>
+        <Setting id={`release-${r.key}`} title={r.title} sub={r.sub}
+          control={<Segmented<Release> label={r.title} value={val(r.key)} onChange={(v) => void set(r.key, v)} items={[{ value: "ask", label: "Ask" }, { value: "allow", label: "Allow" }, { value: "deny", label: "Never" }]} />} />
       ))}
       <ErrorNote error={act.error} />
-    </Card>
+    </SettingGroup>
   );
 }
 
@@ -165,7 +154,7 @@ function RetentionSection() {
   const [draft, setDraft] = useState<Partial<Record<RetentionClass, string>>>({});
   const act = useAction();
   const d = r.data;
-  if (!d) return <Card title="How long Mini keeps things">{r.error ? <ErrorNote error={r.error} /> : <Loading rows={2} />}</Card>;
+  if (!d) return <SettingGroup id="retention" title="How long Mini keeps things">{r.error ? <ErrorNote error={r.error} /> : <Loading rows={2} />}</SettingGroup>;
   const shown = (c: RetentionClass) => draft[c] ?? String(d.classes[c].personDays);
   const changed = CLASSES.filter((c) => draft[c.id] !== undefined && parseDays(draft[c.id]!) !== d.classes[c.id].personDays);
   const bad = CLASSES.some((c) => draft[c.id] !== undefined && parseDays(draft[c.id]!) === undefined);
@@ -176,9 +165,9 @@ function RetentionSection() {
     if (v) { r.set(v); setDraft({}); }
   };
   return (
-    <Card title="How long Mini keeps things" sub="Older items are deleted once a day. 0 keeps them until you delete them.">
+    <SettingGroup id="retention" title="How long Mini keeps things" sub="Older items are deleted once a day. 0 keeps them until you delete them.">
       {d.preview.count > 0 && d.preview.answered === null && (
-        <div class="card" style={{ padding: 12 }}>
+        <div style={{ padding: "4px 0 12px" }}>
           <div style={{ fontSize: "var(--fs-body)" }}>{d.preview.count} conversations and saved terminal texts are older than {d.classes.transcripts.days} days and will be deleted soon.</div>
           <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
             <Button size="sm" onClick={async () => { const v = await act.run(() => api.dpRetentionAnswer("keep")); if (v) r.set(v); }}>Keep them</Button>
@@ -189,19 +178,14 @@ function RetentionSection() {
       {CLASSES.map((c) => {
         const info = d.classes[c.id];
         return (
-          <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ fontSize: "var(--fs-body)", fontWeight: 600 }}>{c.title}</div>
-              <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{c.sub} Now: {daysLabel(info.days)}.{SOURCE[info.source] ? ` ${SOURCE[info.source]}` : ""}</div>
-            </div>
-            <Field label={undefined} placeholder="days" width={90} value={shown(c.id)} onInput={(v) => setDraft({ ...draft, [c.id]: v })} error={draft[c.id] !== undefined && parseDays(draft[c.id]!) === undefined ? "0 to 3650" : undefined} />
-          </div>
+          <Setting id={`retention-${c.id}`} title={c.title} help={c.sub} sub={`Now: ${daysLabel(info.days)}.${SOURCE[info.source] ? ` ${SOURCE[info.source]}` : ""}`}
+            control={<Field label={undefined} placeholder="days" width={90} value={shown(c.id)} onInput={(v) => setDraft({ ...draft, [c.id]: v })} error={draft[c.id] !== undefined && parseDays(draft[c.id]!) === undefined ? "0 to 3650" : undefined} />} />
         );
       })}
       <ErrorNote error={act.error} />
-      <div><Button kind="primary" disabled={!changed.length || bad || act.busy} onClick={() => void save()}>{act.busy ? "Saving..." : "Save"}</Button></div>
+      <div style={{ padding: "4px 0 12px" }}><Button kind="primary" disabled={!changed.length || bad || act.busy} onClick={() => void save()}>{act.busy ? "Saving..." : "Save"}</Button></div>
       <ClearHistory />
-    </Card>
+    </SettingGroup>
   );
 }
 
@@ -210,37 +194,37 @@ function ClearHistory() {
   const [done, setDone] = useState<number | undefined>();
   const act = useAction();
   return (
-    <div style={{ borderTop: "1px solid var(--hair)", paddingTop: 10 }}>
-      <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
-        <div style={{ flex: 1, fontSize: "var(--fs-body)" }}><b>Delete browsing data</b><div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Clears your browsing history everywhere Mini keeps it.{done !== undefined ? ` Cleared ${done} visits.` : ""}</div></div>
-        <Button kind="danger" onClick={() => setOpen(true)}>Delete history</Button>
-      </div>
+    <>
+      <Setting id="delete-history" title="Delete browsing data" sub={`Clears your browsing history everywhere Mini keeps it.${done !== undefined ? ` Cleared ${done} visits.` : ""}`}
+        control={<Button kind="danger" onClick={() => setOpen(true)}>Delete history</Button>} />
       {open && <ConfirmDialog title="Delete all browsing history?" sub="Visits by you and by the agent are deleted. This cannot be undone." confirm="Delete history" danger busy={act.busy} error={act.error}
         onConfirm={async () => { const r = await act.run(() => api.clearBrowsingHistory({})); if (r) { setDone(r.cleared); setOpen(false); } }} onClose={() => setOpen(false)} />}
-    </div>
+    </>
   );
 }
 
 function SealedSection() {
   const d = useLoad(() => api.dpSealed(), []);
   return (
-    <Card title="What is sealed" sub="Sealed means encrypted on disk and opened only inside Mini.">
+    <SettingGroup id="sealed" title="What is sealed" sub="Sealed means encrypted on disk and opened only inside Mini.">
       {d.data ? (
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 16 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 16, padding: "8px 0 14px" }}>
           <div><b style={{ fontSize: textPx(12.5) }}>Sealed</b><ul style={{ margin: "4px 0 0", paddingLeft: 18, fontSize: textPx(12.5), lineHeight: 1.6 }}>{d.data.sealed.map((x) => <li>{x.label}</li>)}</ul></div>
           <div><b style={{ fontSize: textPx(12.5) }}>Not sealed</b><ul style={{ margin: "4px 0 0", paddingLeft: 18, fontSize: textPx(12.5), lineHeight: 1.6 }}>{d.data.visible.map((x) => <li>{x}</li>)}</ul></div>
         </div>
       ) : d.error ? <ErrorNote error={d.error} /> : <Loading rows={2} />}
-    </Card>
+    </SettingGroup>
   );
 }
 
 function ExportSection() {
   const act = useAction();
   return (
-    <Card title="Export my data" sub="Saves your chats, memory, terminal text, history and activity as one file, decrypted. Keep the file as private as the data in it.">
-      <div><Button onClick={async () => { const doc = await act.run(() => api.dpExport()); if (doc) downloadText(`mini-export-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(doc, null, 2), "application/json"); }} disabled={act.busy}>{act.busy ? "Preparing..." : "Export my data"}</Button></div>
+    <SettingGroup id="export">
+      <Setting id="export-data" title="Export my data" sub="Saves your chats, memory, terminal text, history and activity as one decrypted file."
+        help="The file is not encrypted, so keep it as private as the data in it."
+        control={<Button onClick={async () => { const doc = await act.run(() => api.dpExport()); if (doc) downloadText(`mini-export-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(doc, null, 2), "application/json"); }} disabled={act.busy}>{act.busy ? "Preparing..." : "Export my data"}</Button>} />
       <ErrorNote error={act.error} />
-    </Card>
+    </SettingGroup>
   );
 }

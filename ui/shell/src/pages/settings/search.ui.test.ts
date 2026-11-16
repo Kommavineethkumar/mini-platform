@@ -47,7 +47,7 @@ it("filters sections as you type and opens one with the keyboard", async () => {
   expect(root.querySelector("nav button.row")).toBeNull();
   expect(root.querySelector('[role="status"][aria-live="polite"]')!.textContent).toMatch(/sections? match/);
   key("Enter");
-  expect(navigate).toHaveBeenCalledWith("settings", { section: "privacy" });
+  expect(navigate).toHaveBeenCalledWith("settings", { section: "privacy", row: "recovery-key" });
   expect(field().value).toBe("");
 });
 
@@ -97,5 +97,21 @@ it("jumps to the row a result names and lights it up", async () => {
     expect(row!.classList.contains("set-flash")).toBe(true);
     await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
     expect(row!.classList.contains("set-flash")).toBe(false);
+  } finally { vi.useRealTimers(); }
+});
+
+it("jumps to a row in a section that loads late, whichever of the eighteen sections it is in", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    await type("add rule");
+    const first = root.querySelector<HTMLElement>('#set-hits [role="option"]')!;
+    expect(first.textContent).toContain("Agent and access");
+    expect(first.textContent).toContain("Add rule");
+    key("Enter");
+    expect(navigate).toHaveBeenCalledWith("settings", { section: "agent", row: "add-rule" });
+    await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+    const row = root.querySelector<HTMLElement>('[data-setting="add-rule"]');
+    expect(row).not.toBeNull();
+    expect(row!.classList.contains("set-flash")).toBe(true);
   } finally { vi.useRealTimers(); }
 });

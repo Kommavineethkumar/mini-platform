@@ -1,14 +1,12 @@
 // About: version and Licences (docs/LICENSING.md "About > Licences", PL-36, PL-37).
 // The notices are embedded in the host binary and served at /licenses/*, so this works in the desktop window and in `mini serve`.
-// Not yet registered in settings/index.tsx (the developer-mode lane owns that file for now): add `about` to Section, SECTIONS,
-// NAV (group "Mini") and the View map there.
 import { useState } from "preact/hooks";
-import { Button, ErrorNote, Field, Section, textPx } from "@mini/kit";
+import { Button, ErrorNote, Field, textPx } from "@mini/kit";
 import { hostUrl } from "../../api/client";
 import { status as statusSignal } from "../../state";
 import { useLoad } from "../common/hooks";
 import { Loading } from "../common/ui";
-import { SectionHead } from "./SettingsUi";
+import { SectionHead, Setting, SettingGroup } from "./SettingsUi";
 
 export interface LicenseComponent {
   kind: string; name: string; version: string; declaredLicense: string; licenseRelied?: string[]; repository?: string; homepage?: string;
@@ -79,23 +77,29 @@ export function Licences({ data }: { data: Licenses }) {
   const hits = filterComponents(data.components, q);
   return (
     <>
-      <Section title="Third-party software" sub={`${data.components.length} packages ship inside Mini. Select one for its copyright and licence text.`}>
-        <Field value={q} onInput={(v) => { setQ(v); setShown(PAGE); }} placeholder="Search by name or licence" icon="search" name="licence-search" />
-        <div class="muted" style={{ fontSize: "var(--fs-sm)" }} role="status">{hits.length === data.components.length ? `${hits.length} packages` : `${hits.length} of ${data.components.length} packages`}</div>
-        <div>{hits.slice(0, shown).map((c) => <Row key={`${c.kind}:${c.name}@${c.version}`} c={c} texts={data.texts} />)}</div>
-        {hits.length > shown && <div><Button onClick={() => setShown(shown + PAGE)}>Show more</Button></div>}
-        {!hits.length && <div class="muted">No package matches "{q}".</div>}
-      </Section>
-      <Section title="Engine packs">
-        <div style={{ fontSize: "var(--fs-body)" }}>{CHROMIUM_NOTICE}</div>
-        <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>H.264 and AAC in Chrome for Testing are covered by Google's personal-use notice, which Mini cannot pass on.</div>
-      </Section>
-      <Section title="System components">
-        <div style={{ fontSize: "var(--fs-body)" }}>{SYSTEM_NOTE}</div>
-        {data.notBundled.map((n) => (
-          <div style={{ fontSize: textPx(12.5) }}><b>{n.name}</b> <span class="muted">({n.license}, {n.where})</span><div class="muted">{n.how}</div></div>
-        ))}
-      </Section>
+      <SettingGroup id="third-party" title="Third-party software" sub={`${data.components.length} packages ship inside Mini. Select one for its copyright and licence text.`}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: "8px 0 14px" }}>
+          <Field value={q} onInput={(v) => { setQ(v); setShown(PAGE); }} placeholder="Search by name or licence" icon="search" name="licence-search" />
+          <div class="muted" style={{ fontSize: "var(--fs-sm)" }} role="status">{hits.length === data.components.length ? `${hits.length} packages` : `${hits.length} of ${data.components.length} packages`}</div>
+          <div>{hits.slice(0, shown).map((c) => <Row key={`${c.kind}:${c.name}@${c.version}`} c={c} texts={data.texts} />)}</div>
+          {hits.length > shown && <div><Button onClick={() => setShown(shown + PAGE)}>Show more</Button></div>}
+          {!hits.length && <div class="muted">No package matches "{q}".</div>}
+        </div>
+      </SettingGroup>
+      <SettingGroup id="engine-packs" title="Engine packs">
+        <div style={{ padding: "8px 0 14px", display: "flex", flexDirection: "column", gap: 6 }}>
+          <div style={{ fontSize: "var(--fs-body)" }}>{CHROMIUM_NOTICE}</div>
+          <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>H.264 and AAC in Chrome for Testing are covered by Google's personal-use notice, which Mini cannot pass on.</div>
+        </div>
+      </SettingGroup>
+      <SettingGroup id="system-components" title="System components">
+        <div style={{ padding: "8px 0 14px", display: "flex", flexDirection: "column", gap: 8 }}>
+          <div style={{ fontSize: "var(--fs-body)" }}>{SYSTEM_NOTE}</div>
+          {data.notBundled.map((n) => (
+            <div style={{ fontSize: textPx(12.5) }}><b>{n.name}</b> <span class="muted">({n.license}, {n.where})</span><div class="muted">{n.how}</div></div>
+          ))}
+        </div>
+      </SettingGroup>
     </>
   );
 }
@@ -111,13 +115,13 @@ export function About() {
   return (
     <>
       <SectionHead title="About" sub={st?.version ? `Mini ${st.version}` : "Mini"} />
-      <Section title="Licence" sub="Mini is open software under the Apache License 2.0.">
-        <div style={{ display: "flex", gap: 8 }}>
-          <Button onClick={() => setShow(show === "license" ? undefined : "license")}>{show === "license" ? "Hide licence" : "Show licence"}</Button>
-          <Button onClick={() => setShow(show === "notice" ? undefined : "notice")}>{show === "notice" ? "Hide notice" : "Show notice"}</Button>
-        </div>
-        {d && show && <pre style={{ whiteSpace: "pre-wrap", fontSize: textPx(11.5), margin: 0, maxHeight: 360, overflow: "auto" }} data-name={show}>{show === "license" ? d.license : d.notice}</pre>}
-      </Section>
+      <SettingGroup id="licence-group" title="Licence">
+        <Setting id="licence" title="Mini licence" sub="Mini is open software under the Apache License 2.0."
+          control={<Button onClick={() => setShow(show === "license" ? undefined : "license")}>{show === "license" ? "Hide licence" : "Show licence"}</Button>} />
+        <Setting id="notice" title="Notice" sub="Credits and attributions that ship with Mini."
+          control={<Button onClick={() => setShow(show === "notice" ? undefined : "notice")}>{show === "notice" ? "Hide notice" : "Show notice"}</Button>} />
+        {d && show && <pre style={{ whiteSpace: "pre-wrap", fontSize: textPx(11.5), margin: "0 0 14px", maxHeight: 360, overflow: "auto" }} data-name={show}>{show === "license" ? d.license : d.notice}</pre>}
+      </SettingGroup>
       {notices.loading && !d ? <Loading rows={4} /> : null}
       <ErrorNote error={notices.error} />
       {d && <Licences data={d.third} />}

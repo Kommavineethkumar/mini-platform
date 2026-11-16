@@ -10,7 +10,7 @@ import { plural } from "../common/format";
 import { ConfirmDialog, Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { accountStatus, connectBody, connectDoneText, connectLabel, normalisePortalUrl, parseInvite, validateConnect, type ConnectForm } from "./accountsLogic";
-import { SectionHead } from "./SettingsUi";
+import { SectionHead, Setting, SettingGroup } from "./SettingsUi";
 
 export function Accounts(props: PageProps) {
   const tree = useContexts();
@@ -23,12 +23,17 @@ export function Accounts(props: PageProps) {
 
   return (
     <>
-      <SectionHead title="Accounts and organisations" sub="Portals this Mac is connected to" right={<Button icon="plus" onClick={() => setConnect(true)}>Connect a portal</Button>} />
+      <SectionHead title="Accounts and organisations" sub="Portals this Mac is connected to" />
+      <SettingGroup id="connect-portal-group">
+        <Setting id="connect-portal" title="Connect a portal" sub="Sign in or join an organisation."
+          help="A portal is where your organisation's workspaces and apps live. You get its shared workspaces and apps, and it can manage settings like agent rules."
+          control={<Button icon="plus" onClick={() => setConnect(true)}>Connect a portal</Button>} />
+      </SettingGroup>
       {!t ? <Loading rows={3} /> : t.accounts.length === 0 ? (
-        <div class="card" style={{ padding: 28 }}>
-          <Empty icon="org" title="Just you, on this Mac" sub="Connect a portal to join an organisation. You get its shared workspaces and apps, and it can manage settings like agent rules." action={<Button kind="primary" onClick={() => setConnect(true)}>Connect a portal</Button>} />
-        </div>
-      ) : t.accounts.map((a) => <AccountCard acct={a} tree={t} orgRules={(rules.data ?? []).filter((r) => r.source !== "local")} onLeave={() => { act.setError(undefined); setLeaving(a); }} onOpen={(ws) => void switchContext(ws)} />)}
+        <SettingGroup id="no-accounts">
+          <div style={{ padding: "14px 0" }}><Empty icon="org" title="Just you, on this Mac" sub="Connect a portal to join an organisation. You get its shared workspaces and apps, and it can manage settings like agent rules." action={<Button kind="primary" onClick={() => setConnect(true)}>Connect a portal</Button>} /></div>
+        </SettingGroup>
+      ) : t.accounts.map((a, i) => <AccountCard first={i === 0} acct={a} tree={t} orgRules={(rules.data ?? []).filter((r) => r.source !== "local")} onLeave={() => { act.setError(undefined); setLeaving(a); }} onOpen={(ws) => void switchContext(ws)} />)}
 
       {connect && <ConnectDialog onClose={() => setConnect(false)} onDone={(label) => { setConnect(false); props.toast(label); void refreshContexts(); void refreshApps(); void rules.reload(); }} />}
       {leaving && (
@@ -41,25 +46,17 @@ export function Accounts(props: PageProps) {
   );
 }
 
-function AccountCard({ acct, tree, orgRules, onLeave, onOpen }: { acct: AccountNode; tree: ContextsTree; orgRules: { source: string }[]; onLeave: () => void; onOpen: (c: { account: string; org: string; workspace: string }) => void }) {
+function AccountCard({ first, acct, tree, orgRules, onLeave, onOpen }: { first: boolean; acct: AccountNode; tree: ContextsTree; orgRules: { source: string }[]; onLeave: () => void; onOpen: (c: { account: string; org: string; workspace: string }) => void }) {
   const required = appsSignal.value.filter((a) => a.required);
   const status = acct.status ?? "connected";
   const shown = accountStatus(status);
+  const who = acct.orgs.length === 1 ? acct.orgs[0]!.name : "your organisation";
   return (
-    <div class="card" style={{ padding: 16, display: "flex", flexDirection: "column", gap: 14 }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-        <Avatar name={acct.user.name || acct.user.email} size={36} />
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontWeight: 600, fontSize: "var(--fs-title)" }}>{acct.user.name || acct.user.email}</div>
-          <div class="muted" style={{ fontSize: textPx(12.5) }}>{acct.user.email} · {acct.portalUrl.replace(/^https?:\/\//, "")}</div>
-        </div>
-        <Pill kind={shown.kind} dot>{shown.label}</Pill>
-        <Button kind="danger" onClick={onLeave}>Leave...</Button>
-      </div>
-      {shown.hint && <div class="muted" role="status" style={{ fontSize: textPx(12.5) }}>{shown.hint}</div>}
-      {acct.orgs.length === 0 && !shown.hint && <div class="muted" style={{ fontSize: textPx(12.5) }}>This account is not in an organisation yet.</div>}
+    <SettingGroup id={first ? "account" : `account-${acct.id}`} title={acct.user.name || acct.user.email} sub={`${acct.user.email} · ${acct.portalUrl.replace(/^https?:\/\//, "")}`}>
+      <Setting id={first ? "account-status" : `account-status-${acct.id}`} title="Signed in" sub={shown.hint ?? (acct.orgs.length === 0 ? "This account is not in an organisation yet." : "Leaving removes this organisation's data from this Mac.")}
+        control={<div style={{ display: "flex", alignItems: "center", gap: 10 }}><Pill kind={shown.kind} dot>{shown.label}</Pill><Button kind="danger" onClick={onLeave}>Leave...</Button></div>} />
       {acct.orgs.map((o) => (
-        <div>
+        <div style={{ padding: "4px 0 8px" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
             <Avatar name={o.name} size={22} /><b style={{ fontWeight: 600 }}>{o.name}</b><span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{o.role} · {plural(o.workspaces.length, "workspace")}</span>
           </div>
@@ -72,23 +69,14 @@ function AccountCard({ acct, tree, orgRules, onLeave, onOpen }: { acct: AccountN
           ))}
         </div>
       ))}
-      {acct.orgs.length > 0 && (
-        <div>
-          <div class="cap" style={{ marginBottom: 4 }}>What {acct.orgs.length === 1 ? acct.orgs[0]!.name : "your organisations"} manage{acct.orgs.length === 1 ? "s" : ""}</div>
-          {[
-            { icon: "shield", title: "Agent rules", sub: orgRules.length ? `${plural(orgRules.length, "rule")} set by your organisation` : "No organisation rules yet" },
-            { icon: "grid", title: "Required apps", sub: required.length ? required.map((a) => a.manifest.name).join(", ") : "None required here" },
-            { icon: "history", title: "Activity", sub: "Events in organisation workspaces are shared with its audit log" },
-          ].map((r, i) => (
-            <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 0", borderTop: "1px solid var(--hair)" }}>
-              <span style={{ color: "var(--muted)", display: "flex" }}><Icon name={r.icon} size={14} /></span>
-              <div style={{ flex: 1 }}><div style={{ fontSize: "var(--fs-body)", fontWeight: 550 }}>{r.title}</div><div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{r.sub}</div></div>
-              <Locked text={`Set by ${acct.orgs.length === 1 ? acct.orgs[0]!.name : "your organisation"}`} />
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
+      {acct.orgs.length > 0 && [
+        { id: "org-rules", icon: "shield", title: "Agent rules", sub: orgRules.length ? `${plural(orgRules.length, "rule")} set by your organisation` : "No organisation rules yet" },
+        { id: "org-apps", icon: "grid", title: "Required apps", sub: required.length ? required.map((a) => a.manifest.name).join(", ") : "None required here" },
+        { id: "org-activity", icon: "history", title: "Activity", sub: "Shared with the organisation's audit log", help: "Events in organisation workspaces are shared with its audit log." },
+      ].map((r) => (
+        <Setting id={first ? r.id : `${r.id}-${acct.id}`} title={r.title} sub={r.sub} help={r.help} control={<Locked text={`Set by ${who}`} />} />
+      ))}
+    </SettingGroup>
   );
 }
 

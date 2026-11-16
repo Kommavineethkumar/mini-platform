@@ -2,13 +2,13 @@
 // what it uses, plus Pause, Resume, Run now and Turn off. A third-party service stays off until it is turned on here. The page
 // follows `running.changed` and checks again every few seconds so "next run" stays honest.
 import { useEffect, useState } from "preact/hooks";
-import { Button, ErrorNote, Pill, Section, textPx } from "@mini/kit";
+import { Button, ErrorNote, Pill, textPx } from "@mini/kit";
 import type { RunningRow } from "@mini/types";
 import { api } from "../../api/client";
 import { eventTaps, runningTick, scheduleTick } from "../../state/store";
 import { useAction, useLoad, useWatch } from "../common/hooks";
 import type { PageProps } from "../common/shell";
-import { SectionHead } from "./SettingsUi";
+import { SectionHead, Setting, SettingGroup } from "./SettingsUi";
 import { agoText, nextText, offNote, pauseBanner, resultText, rowButtons, sortRows, STATE_LABEL, stateKind, summaryLine, usageText } from "./runningModel";
 
 export function Running(props: { toast: PageProps["toast"] }) {
@@ -43,16 +43,18 @@ export function Running(props: { toast: PageProps["toast"] }) {
 
   return (
     <>
-      <SectionHead title="Running" sub="Services and background tasks. They run while Mini is running, even with no window open when you keep Mini in the background, and stop when you quit Mini. Apps from outside Mini stay off until you turn them on." />
+      <SectionHead title="Running" sub="Services and background tasks, and what they use." />
       {banner && <div role="status" data-testid="running-paused" style={{ borderRadius: 10, background: "var(--warn-wash)", padding: "10px 12px", fontSize: textPx(12.5) }}>{banner}</div>}
       {list && !list.policy.allowThirdParty && <div role="status" data-testid="running-blocked" style={{ borderRadius: 10, background: "var(--warn-wash)", padding: "10px 12px", fontSize: textPx(12.5) }}>Your organization does not allow services from outside Mini.</div>}
-      <Section title="Services and tasks" sub={summaryLine(list)}>
-        {rows.length === 0 && <span class="muted" style={{ fontSize: textPx(12.5) }}>{list ? "Nothing here works in the background yet. An app that does shows up here after you install it." : "Loading..."}</span>}
-        <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+      <SettingGroup id="running-list" title="Services and tasks" sub={summaryLine(list)}>
+        <Setting id="running-how" title="When they run" sub="While Mini is running. Apps from outside Mini stay off until you turn them on."
+          help="They run while Mini is running, even with no window open when you keep Mini in the background, and stop when you quit Mini." />
+        {rows.length === 0 && <div class="muted" style={{ fontSize: "var(--fs-sm)", padding: "4px 0 14px" }}>{list ? "Nothing here works in the background yet. An app that does shows up here after you install it." : "Loading..."}</div>}
+        <div style={{ display: "flex", flexDirection: "column", gap: 10, padding: "4px 0 14px" }}>
           {rows.map((r) => <Row key={r.appId} r={r} now={now} paused={paused} busy={act.busy} onPress={(id) => void press(r, id)} />)}
         </div>
         <ErrorNote error={act.error} />
-      </Section>
+      </SettingGroup>
     </>
   );
 }
@@ -63,7 +65,7 @@ function Row(props: { r: RunningRow; now: number; paused: boolean; busy: boolean
   const note = offNote(r);
   const buttons = rowButtons(r, props.paused);
   return (
-    <div data-testid={`running-${r.appId}`} style={{ border: "1px solid var(--line)", borderRadius: 12, padding: "12px 14px", display: "flex", flexDirection: "column", gap: 8 }}>
+    <div data-testid={`running-${r.appId}`} style={{ background: "var(--wash)", boxShadow: "inset 0 0 0 1px var(--hair)", borderRadius: "var(--r-md)", padding: "12px 14px", display: "flex", flexDirection: "column", gap: 8 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
         <div style={{ flex: 1, minWidth: 0 }}>
           <b style={{ fontWeight: 600 }}>{r.name}</b>

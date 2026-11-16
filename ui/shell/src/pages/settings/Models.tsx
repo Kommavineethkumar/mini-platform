@@ -1,13 +1,13 @@
 // Models (V2): providers (keys go to the host's vault), routing per task type.
 import { useState } from "preact/hooks";
-import { Button, Dialog, Empty, ErrorNote, Field, Icon, Locked, Pill, Section, Select, Table } from "@mini/kit";
+import { Button, Dialog, Empty, ErrorNote, Field, Icon, Locked, Pill, Select, Table } from "@mini/kit";
 import { api, type ModelProvider } from "../../api/client";
 import { modelsTick } from "../../state";
 import { useAction, useLoad, useWatch } from "../common/hooks";
 import { ErrorState, Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { PROVIDER_KINDS, ROUTING_TASKS, kindLabel, modelOptions, providerBody, validateProvider, type ProviderForm, type ProviderKind } from "./modelsLogic";
-import { Choice, SectionHead } from "./SettingsUi";
+import { Choice, SectionHead, Setting, SettingGroup } from "./SettingsUi";
 
 export function Models(props: PageProps) {
   const providers = useLoad(() => api.providers(), []);
@@ -30,39 +30,37 @@ export function Models(props: PageProps) {
   return (
     <>
       <SectionHead title="Models" sub="Providers and which model handles what" />
-      <Section title="Providers" sub="Keys are stored in the vault. The agent never sees them." right={<Button size="sm" icon="plus" onClick={() => setAdding(true)}>Add provider</Button>}>
-        {providers.error && !providers.data ? <ErrorState error={providers.error} onRetry={providers.reload} title="Mini cannot load providers" />
-          : providers.loading && !providers.data ? <Loading rows={3} />
-          : (
-            <Table<ModelProvider> rows={providers.data ?? []}
-              empty={<Empty icon="cpu" title="No model connected" sub="Add a provider so the agent can think. You can use several and route tasks between them." action={<Button kind="primary" onClick={() => setAdding(true)}>Add provider</Button>} />}
-              columns={[
-                { key: "p", title: "Provider", render: (p) => <b style={{ fontWeight: 600 }}>{kindLabel(p.kind)}</b> },
-                { key: "s", title: "Sign-in", render: (p) => p.kind === "ollama" ? <span>Local <span class="muted">{p.baseUrl?.replace(/^https?:\/\//, "")}</span></span>
-                  : p.apiKeyItem ? <span>API key <Pill kind="ok" dot>Connected</Pill></span>
-                  : <span>{p.baseUrl?.replace(/^https?:\/\//, "") ?? "No key"} {p.kind === "openai_compatible" ? <Pill>No key</Pill> : <Pill kind="warn">Key missing</Pill>}</span> },
-                { key: "m", title: "Models", render: (p) => <span title={p.models.join(", ")}>{p.models.join(", ")}</span> },
-                { key: "d", title: "Default", render: (p) => p.default ?? <span class="muted">None</span> },
-                { key: "x", title: "", align: "right", width: 90, render: (p) => <Button size="sm" kind="ghost" onClick={() => { rm.setError(undefined); setRemoving(p); }}>Remove</Button> },
-              ]} />
-          )}
-        <div class="muted" style={{ fontSize: "var(--fs-sm)", display: "flex", gap: 6, alignItems: "center" }}><Locked text="Gateways set by an organisation appear here, locked, when you join one." /></div>
-      </Section>
+      <SettingGroup id="providers" title="Providers" sub="Keys are stored in the vault. The agent never sees them.">
+        <Setting id="add-provider" title="Add provider" sub="Connect a model so the agent can think."
+          help="You can use several providers and route tasks between them. Gateways set by an organisation appear here, locked, when you join one."
+          control={<Button size="sm" icon="plus" onClick={() => setAdding(true)}>Add provider</Button>} />
+        <div style={{ padding: "4px 0 14px" }}>
+          {providers.error && !providers.data ? <ErrorState error={providers.error} onRetry={providers.reload} title="Mini cannot load providers" />
+            : providers.loading && !providers.data ? <Loading rows={3} />
+            : (
+              <Table<ModelProvider> rows={providers.data ?? []}
+                empty={<Empty icon="cpu" title="No model connected" sub="Add a provider so the agent can think. You can use several and route tasks between them." action={<Button kind="primary" onClick={() => setAdding(true)}>Add provider</Button>} />}
+                columns={[
+                  { key: "p", title: "Provider", render: (p) => <b style={{ fontWeight: 600 }}>{kindLabel(p.kind)}</b> },
+                  { key: "s", title: "Sign-in", render: (p) => p.kind === "ollama" ? <span>Local <span class="muted">{p.baseUrl?.replace(/^https?:\/\//, "")}</span></span>
+                    : p.apiKeyItem ? <span>API key <Pill kind="ok" dot>Connected</Pill></span>
+                    : <span>{p.baseUrl?.replace(/^https?:\/\//, "") ?? "No key"} {p.kind === "openai_compatible" ? <Pill>No key</Pill> : <Pill kind="warn">Key missing</Pill>}</span> },
+                  { key: "m", title: "Models", render: (p) => <span title={p.models.join(", ")}>{p.models.join(", ")}</span> },
+                  { key: "d", title: "Default", render: (p) => p.default ?? <span class="muted">None</span> },
+                  { key: "x", title: "", align: "right", width: 90, render: (p) => <Button size="sm" kind="ghost" onClick={() => { rm.setError(undefined); setRemoving(p); }}>Remove</Button> },
+                ]} />
+            )}
+        </div>
+      </SettingGroup>
 
-      <Section title="Routing" sub="Which model handles what. A chat can override it.">
-        {routing.loading && !routing.data ? <Loading rows={3} /> : (
-          <div>
-            {ROUTING_TASKS.map((t, i) => (
-              <div style={{ display: "flex", alignItems: "center", gap: 16, padding: "10px 0", borderTop: i ? "1px solid var(--hair)" : "1px solid var(--hair)" }}>
-                <div style={{ flex: 1, minWidth: 0, fontSize: "var(--fs-body)" }}>{t.title}<div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{t.sub}</div></div>
-                <Select width={280} value={routing.data?.[t.key] ?? ""} disabled={!opts.length} onChange={(v) => void setRoute(t.key, v)}
-                  options={[{ value: "", label: opts.length ? "Provider default" : "Add a provider first" }, ...opts]} />
-              </div>
-            ))}
-          </div>
-        )}
+      <SettingGroup id="routing" title="Routing" sub="Which model handles what. A chat can override it.">
+        {routing.loading && !routing.data ? <Loading rows={3} /> : ROUTING_TASKS.map((t) => (
+          <Setting id={`routing-${t.key}`} title={t.title} sub={t.sub}
+            control={<Select label={t.title} width={280} value={routing.data?.[t.key] ?? ""} disabled={!opts.length} onChange={(v) => void setRoute(t.key, v)}
+              options={[{ value: "", label: opts.length ? "Provider default" : "Add a provider first" }, ...opts]} />} />
+        ))}
         <ErrorNote error={route.error ?? routing.error} />
-      </Section>
+      </SettingGroup>
 
       {adding && <ProviderDialog onClose={() => setAdding(false)} onSaved={() => { setAdding(false); props.toast("Provider added. Its key is in the vault."); void providers.reload(); }} />}
       {removing && (
