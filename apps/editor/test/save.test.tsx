@@ -6,7 +6,7 @@ import { EditorView } from "@codemirror/view";
 import { App } from "../src/App";
 
 const mocks = vi.hoisted(() => ({ write: vi.fn(), stat: vi.fn(), read: vi.fn(), list: vi.fn() }));
-vi.mock("@mini/sdk", () => ({ mini: { fs: mocks, on: () => () => {}, handle: () => () => {}, view: {}, ui: { setTitle: () => {}, toast: () => {} } } }));
+vi.mock("@mini/sdk", () => ({ mini: { fs: mocks, context: { workspace: "ws-save" }, on: () => () => {}, handle: () => () => {}, view: {}, ui: { setTitle: () => {}, toast: () => {} } } }));
 
 let root: HTMLDivElement;
 const flush = async () => { await act(async () => { await new Promise((r) => setTimeout(r, 10)); }); };
