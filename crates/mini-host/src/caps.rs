@@ -57,6 +57,11 @@ pub async fn call_in(
     if !app.enabled {
         return Err(MiniError::forbidden(format!("{} is turned off.", app.manifest.name)));
     }
+    // `host.git` runs this computer's git in the app's granted folders: like the terminals, it only exists where Mini
+    // runs on a computer (a phone has no work trees to inspect).
+    if cap == "host.git" && state.role == "mobile" {
+        return Err(MiniError::new(ErrorCode::UnsupportedRole, "Git is only available where Mini runs on a computer."));
+    }
     let rule_id = format!("cap:{cap}.{op}");
     // Vault use by an app or agent is asked per use (CONTRACT § 3): accepting `vault` at install
     // only lets the app ask. It is silent only under an explicit allow rule or an "always allow"

@@ -15,6 +15,7 @@
     {"name": "apps/notes", "file": "apps/notes/manifest.json", "kind": "app"},
     {"name": "apps/portal", "file": "apps/portal/manifest.json", "kind": "app"},
     {"name": "apps/reader", "file": "apps/reader/manifest.json", "kind": "app"},
+    {"name": "apps/remote", "file": "apps/remote/manifest.json", "kind": "app"},
     {"name": "apps/recipes", "file": "apps/recipes/manifest.json", "kind": "app"},
     {"name": "apps/sysmon", "file": "apps/sysmon/manifest.json", "kind": "app"},
     {"name": "apps/teamboard", "file": "apps/teamboard/manifest.json", "kind": "app"},

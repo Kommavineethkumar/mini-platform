@@ -7,6 +7,7 @@ mod roots;
 mod util;
 
 pub mod fs;
+pub mod git;
 pub mod kv;
 pub mod model;
 pub mod net;
@@ -21,12 +22,13 @@ mod vault_cap;
 use mini_contract::Capability;
 use std::sync::Arc;
 
-/// All capabilities implemented here: `storage.kv`, `host.fs`, `host.pty`, `host.process`, `net.fetch`,
+/// All capabilities implemented here: `storage.kv`, `host.fs`, `host.git`, `host.pty`, `host.process`, `net.fetch`,
 /// `vault`, `model` and `notify`. (`host.webview` lives in `mini-desktop`.)
 pub fn default_capabilities() -> Vec<Arc<dyn Capability>> {
     vec![
         Arc::new(kv::KvCap),
         Arc::new(fs::FsCap),
+        Arc::new(git::GitCap),
         Arc::new(pty::PtyCap),
         Arc::new(process::ProcessCap),
         Arc::new(net::NetCap),

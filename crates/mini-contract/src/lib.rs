@@ -504,6 +504,7 @@ pub const CAPABILITIES: &[&str] = &[
     "storage.kv",
     "storage.person",
     "host.fs",
+    "host.git",
     "host.pty",
     "host.process",
     "net.fetch",
