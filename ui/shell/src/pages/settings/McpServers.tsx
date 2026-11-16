@@ -1,12 +1,12 @@
 // Settings > MCP servers (PAR7/H25): the servers Mini connects to as a client. Consent is once per server.
 import { useState } from "preact/hooks";
-import { Button, Dialog, Empty, ErrorNote, Field, Pill, Section, Select, Table, textPx } from "@mini/kit";
+import { Button, Dialog, Empty, ErrorNote, Field, Pill, Select, Table, textPx } from "@mini/kit";
 import { api } from "../../api/client";
 import { mcpTick } from "../../state";
 import { useAction, useLoad, useWatch } from "../common/hooks";
 import { ErrorState, Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
-import { RowMenu, SectionHead } from "./SettingsUi";
+import { RowMenu, SectionHead, Setting, SettingGroup } from "./SettingsUi";
 import { EFFECT_TEXT, STATUS_META, bodyOf, consentText, draftOfServer, emptyMcpDraft, primaryAction, validateMcp, type McpDraft, type McpServer } from "./mcpServersModel";
 
 export function McpServers(props: PageProps) {
@@ -31,9 +31,11 @@ export function McpServers(props: PageProps) {
 
   return (
     <>
-      <SectionHead title="MCP servers" sub="Tools from other programs that the agent can use. Each one needs your OK once."
-        right={<Button size="sm" icon="plus" onClick={() => setEditing({ editing: false, draft: emptyMcpDraft() })}>Add server</Button>} />
-      <Section title="Servers" sub={list.data?.path ? <>Saved in <span class="mono">{list.data.path}</span></> : undefined}>
+      <SectionHead title="MCP servers" sub="Tools from other programs that the agent can use." />
+      <SettingGroup id="mcp-servers-list" title="Servers" sub={list.data?.path ? <>Saved in <span class="mono">{list.data.path}</span></> : undefined}>
+        <Setting id="add-server" title="Add server" sub="Each server needs your OK once." help="Mini starts a server only when it is needed. If you later change what it runs, Mini asks again."
+          control={<Button size="sm" icon="plus" onClick={() => setEditing({ editing: false, draft: emptyMcpDraft() })}>Add server</Button>} />
+        <div style={{ padding: "4px 0 14px" }}>
         {list.error && !list.data ? <ErrorState error={list.error} onRetry={list.reload} title="Mini cannot load the servers" />
           : list.loading && !list.data ? <Loading rows={2} />
           : (
@@ -53,9 +55,12 @@ export function McpServers(props: PageProps) {
                   ]} />) },
               ]} />
           )}
+        </div>
         <ErrorNote error={act.error} />
-        <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Keys and tokens belong in the Vault: write <span class="mono">vault:&lt;item id&gt;</span> as the value and Mini fills it in when the server starts. The agent never sees it.</div>
-      </Section>
+        <Setting id="mcp-secrets" title="Keys and tokens" sub="Keep them in the Vault, not in a server's settings."
+          help={<>Write <span class="mono">vault:&lt;item id&gt;</span> as the value and Mini fills it in when the server starts. The agent never sees it.</>}
+          control={<Button size="sm" onClick={() => props.navigate("settings", { section: "vault" })}>Open Vault</Button>} />
+      </SettingGroup>
 
       {consent && (
         <Dialog title={`Allow ${consent.name}?`} sub="You are asked once for each server." width={480} onClose={() => setConsent(undefined)}

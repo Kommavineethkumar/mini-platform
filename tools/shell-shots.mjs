@@ -24,6 +24,27 @@ mkdirSync(SHOTS, { recursive: true });
 
 const freePort = () => new Promise((ok) => { const s = createServer(); s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => ok(p)); }); });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// Presenting and Do Not Disturb live in the top band's Controls menu while they are off; once on, a chip in the band turns them off.
+// These open Controls first, so a script never clicks a button that is not on screen.
+const controlsMenu = async (page) => {
+  await page.click('[data-testid="topbar-controls"]');
+  await page.getByRole("menu", { name: "Controls" }).waitFor({ timeout: 4000 }).catch(() => {});
+};
+const setPresentingUi = async (page, on) => {
+  const chip = page.locator(".tb-pres-chip");
+  if ((await chip.count()) > 0 === on) return;
+  if (!on) { await chip.first().click(); return; }
+  await controlsMenu(page);
+  await page.getByRole("menuitem", { name: /^Presenting/ }).click();
+};
+const setDndUi = async (page, on, durationLabel = "Until I turn it off") => {
+  const chip = page.locator('[data-testid="dnd-switch"]');
+  if ((await chip.count()) > 0 === on) return;
+  if (!on) { await chip.first().click(); return; }
+  await controlsMenu(page);
+  await page.getByRole("menuitem", { name: /^Do Not Disturb/ }).click();
+  await page.getByRole("menuitem", { name: durationLabel }).click();
+};
 let failures = 0;
 const check = (cond, what, detail) => { console.log(`${cond ? "ok  " : "FAIL"}  ${what}`); if (!cond) { failures++; if (detail) console.log("      " + JSON.stringify(detail).slice(0, 600)); } };
 
@@ -606,10 +627,10 @@ try {
     check((await page.getByRole("menuitem", { name: "Remove from top bar" }).count()) === 1, "the keyboard opens the chip's menu with Remove from top bar");
     await page.keyboard.press("Escape");
     // Presenting: still only the glance (a widget with no privacy is private; the chip never shows more than a glance anyway).
-    await page.click("button.tb-pres");
+    await setPresentingUi(page, true);
     await sleep(500);
     check(/^CPU \d/.test((await chip.first().innerText().catch(() => "")).trim()) && !/memory|MB/.test(await page.locator('[data-testid="topbar-widgets"]').innerText()), "while presenting the chip is still the glance and nothing more");
-    await page.click("button.tb-pres");
+    await setPresentingUi(page, false);
     await sleep(400);
   }
 
@@ -639,7 +660,7 @@ try {
       }
       check(notes.test(await body()), "the Dashboard shows a Notes widget to the person", (await body()).slice(0, 300));
       await snap("32-dashboard-full");
-      await page.click("button.tb-pres");
+      await setPresentingUi(page, true);
       await sleep(900);
       const shown = await body();
       check(!notes.test(shown), "Presenting mode: no note text is left in the Dashboard", shown.slice(0, 300));
@@ -648,7 +669,7 @@ try {
       check(await page.locator(".tb-pres-chip").count() === 1, "the top band says Presenting");
       await dp.locator(".rd").first().scrollIntoViewIfNeeded().catch(() => {});
       await snap("33-dashboard-presenting");
-      await page.click("button.tb-pres");
+      await setPresentingUi(page, false);
       await sleep(900);
       check(notes.test(await body()), "switching Presenting off shows the notes again");
     }
@@ -715,7 +736,7 @@ try {
 
     // Presenting: the shelf goes away, and so do the words in the sidebar rows.
     const side = () => page.locator("aside.sidebar").innerText();
-    await page.click("button.tb-pres");
+    await setPresentingUi(page, true);
     await sleep(900);
     check((await page.locator('[data-testid="suggested-shelf"]').count()) === 0, "no suggestion shows while Presenting");
     const sp = await side();
@@ -723,7 +744,7 @@ try {
     const red = await page.locator('aside.sidebar [data-redacted="true"]').count();
     check(red >= 1 && /Private item/.test(sp), "a private row shows a neutral placeholder instead", { red, sp: sp.slice(0, 300) });
     await snap("41-sidebar-presenting");
-    await page.click("button.tb-pres");
+    await setPresentingUi(page, false);
     await sleep(900);
     check(NOTE.test(await side()) || /Launch checklist/.test(await side()), "switching Presenting off shows the pinned note again", (await side()).slice(0, 300));
     check((await page.locator('[data-testid="suggested-shelf"]').count()) === 1, "and the shelf comes back");
@@ -772,9 +793,8 @@ try {
 
     // Do Not Disturb: the bell in the top band; while on, a high alert is held back and counted; off again, nothing is stuck.
     const dnd = page.locator('[data-testid="dnd-switch"]');
-    check((await dnd.getAttribute("aria-pressed")) === "false", "the Do Not Disturb button is in the top band and off");
-    await dnd.click();
-    await page.getByRole("menuitem", { name: "Until I turn it off" }).click();
+    check((await dnd.count()) === 0 && (await page.locator('[data-testid="topbar-controls"]').count()) === 1, "Do Not Disturb is in the top band's Controls menu and off");
+    await setDndUi(page, true);
     await page.waitForFunction(() => document.querySelector('[data-testid="dnd-switch"]')?.getAttribute("aria-pressed") === "true", null, { timeout: 5000 }).catch(() => {});
     check((await dnd.getAttribute("aria-pressed")) === "true" && (await page.locator(".tb-dnd-chip").count()) === 1, "Do Not Disturb turns on and the top band says so");
     const before = (await terminalRow())?.dropped?.dnd ?? 0;
@@ -784,9 +804,9 @@ try {
     check(after?.dropped?.dnd === before + 1, "while Do Not Disturb is on a high alert is held back and counted", after?.dropped);
     check((await overview())?.dnd === true, "the host reports Do Not Disturb on");
     await snap("52-proactive-dnd");
-    await dnd.click();
-    await page.waitForFunction(() => document.querySelector('[data-testid="dnd-switch"]')?.getAttribute("aria-pressed") === "false", null, { timeout: 5000 }).catch(() => {});
-    check((await overview())?.dnd === false, "turning it off from the same button clears it");
+    await setDndUi(page, false);
+    await page.waitForFunction(() => !document.querySelector('[data-testid="dnd-switch"]'), null, { timeout: 5000 }).catch(() => {});
+    check((await overview())?.dnd === false, "turning it off from the band chip clears it");
 
     // Mute from Settings > Notifications: the person's choice is written as a setting the host reads at every event.
     await api("PUT", "/api/v1/settings", { "topbar.alerts": { "dev.mini.terminal": { muted: true } } });

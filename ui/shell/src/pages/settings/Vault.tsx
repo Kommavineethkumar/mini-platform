@@ -6,7 +6,7 @@ import { vaultLocked, vaultTick } from "../../state";
 import { useAction, useLoad, useWatch } from "../common/hooks";
 import { ConfirmDialog, ErrorState, Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
-import { SectionHead } from "./SettingsUi";
+import { SectionHead, Setting, SettingGroup } from "./SettingsUi";
 import { KINDS, emptyItem, filterItems, itemBody, mask, revealedFields, validateItem, type ItemForm, type VaultKind } from "./vaultLogic";
 
 export function Vault(props: PageProps) {
@@ -30,12 +30,14 @@ function Unlock({ initialized, onDone }: { initialized: boolean; onDone: () => v
   const act = useAction();
   const go = async () => { const ok = await act.run(() => api.vaultUnlock(pass || undefined)); setPass(""); if (ok !== undefined) onDone(); };
   return (
-    <div class="card" style={{ padding: 22, display: "flex", flexDirection: "column", gap: 12, maxWidth: 440 }}>
-      <Empty icon="lock" title={initialized ? "The vault is locked" : "Set up your vault"} sub={initialized ? "Enter your passphrase to see and use your items." : "Choose a passphrase, or leave it empty to use this Mac's own key."} />
-      <Field label="Passphrase" type="password" value={pass} onInput={setPass} onEnter={go} placeholder={initialized ? "Passphrase" : "Optional"} autoFocus />
-      <ErrorNote error={act.error} />
-      <Button kind="primary" onClick={go} disabled={act.busy}>{act.busy ? "Working..." : initialized ? "Unlock" : "Create vault"}</Button>
-    </div>
+    <SettingGroup id="vault-items">
+      <div style={{ padding: "14px 0", display: "flex", flexDirection: "column", gap: 12, maxWidth: 440 }}>
+        <Empty icon="lock" title={initialized ? "The vault is locked" : "Set up your vault"} sub={initialized ? "Enter your passphrase to see and use your items." : "Choose a passphrase, or leave it empty to use this Mac's own key."} />
+        <Field label="Passphrase" type="password" value={pass} onInput={setPass} onEnter={go} placeholder={initialized ? "Passphrase" : "Optional"} autoFocus />
+        <ErrorNote error={act.error} />
+        <Button kind="primary" onClick={go} disabled={act.busy}>{act.busy ? "Working..." : initialized ? "Unlock" : "Create vault"}</Button>
+      </div>
+    </SettingGroup>
   );
 }
 
@@ -54,7 +56,8 @@ function Items(props: PageProps & { count: number; onChanged: () => void }) {
   const changed = () => { void items.reload(); props.onChanged(); };
 
   return (
-    <div style={{ display: "flex", gap: 16, alignItems: "flex-start", flexWrap: "wrap" }}>
+    <SettingGroup id="vault-items" title="Your items" sub="Hidden until you ask to see them.">
+    <div style={{ display: "flex", gap: 16, alignItems: "flex-start", flexWrap: "wrap", padding: "10px 0 14px" }}>
       <div style={{ width: 300, flex: "none", display: "flex", flexDirection: "column", gap: 10 }}>
         <div style={{ display: "flex", gap: 8 }}>
           <Field value={q} onInput={setQ} icon="search" placeholder="Search vault" width="100%" />
@@ -77,7 +80,7 @@ function Items(props: PageProps & { count: number; onChanged: () => void }) {
       </div>
       <div style={{ flex: 1, minWidth: 320 }}>
         {current ? <Detail key={current.id} item={current} onEdit={() => setForm({ id: current.id, init: { kind: current.kind === "portal_token" ? "api_key" : current.kind, title: current.title, site: current.site ?? "", username: current.username ?? "", provider: current.provider ?? "", secret: "" } })} onDelete={() => { delAct.setError(undefined); setDel(current); }} />
-          : <div class="card" style={{ padding: 28 }}><Empty icon="key" title="Nothing selected" sub="Pick an item to see its details." /></div>}
+          : <div style={{ padding: 28 }}><Empty icon="key" title="Nothing selected" sub="Pick an item to see its details." /></div>}
       </div>
       {form && <ItemDialog id={form.id} init={form.init} onClose={() => setForm(undefined)} onSaved={(m) => { setForm(undefined); setSel(m?.id); props.toast(form.id ? "Item saved" : "Item added"); changed(); }} />}
       {del && (
@@ -87,6 +90,7 @@ function Items(props: PageProps & { count: number; onChanged: () => void }) {
         </ConfirmDialog>
       )}
     </div>
+    </SettingGroup>
   );
 }
 
@@ -116,7 +120,7 @@ function Detail({ item, onEdit, onDelete }: { item: VaultItemMeta; onEdit: () =>
         </div>
         {item.kind === "portal_token" ? <Pill>Managed by Mini</Pill> : <><Button icon="edit" onClick={onEdit}>Edit</Button><Button kind="danger" onClick={onDelete}>Delete</Button></>}
       </div>
-      <div class="card" style={{ padding: 16, display: "flex", flexDirection: "column", gap: 14 }}>
+      <div style={{ padding: "4px 0", display: "flex", flexDirection: "column", gap: 14 }}>
         <KV keyWidth={120} rows={[
           ...(item.site ? [["Site", item.site] as [string, string]] : []),
           ...(item.username ? [["Username", <span style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>{item.username}<IconButton icon="copy" label="Copy username" size={14} onClick={() => void copy(item.username!)} /></span>] as [string, any]] : []),

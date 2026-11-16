@@ -1,6 +1,6 @@
 // Developer: install from file, link a dev app folder, host status and versions.
 import { useState } from "preact/hooks";
-import { Button, ErrorNote, Field, KV, Pill, Section, SettingRow, Table, Toggle, textPx } from "@mini/kit";
+import { Button, ErrorNote, Field, KV, Pill, Table, Toggle, textPx } from "@mini/kit";
 import type { InstalledApp } from "@mini/types";
 import { api } from "../../api/client";
 import { apps as appsSignal, status as statusSignal } from "../../state";
@@ -11,7 +11,7 @@ import { useContexts } from "../common/data";
 import { useAction, useLoad } from "../common/hooks";
 import { Code, Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
-import { SectionHead } from "./SettingsUi";
+import { SectionHead, Setting, SettingGroup } from "./SettingsUi";
 import { readDevMode, setDevMode } from "../../state/developerMode";
 import { askConfirmDevOn } from "./developerModeSection";
 import { RISKS, statusLine, TURNS_ON } from "../../state/developerModeLogic";
@@ -31,19 +31,17 @@ export function DeveloperMode(props: { toast: PageProps["toast"] }) {
     props.toast("Developer mode is off.");
   };
   return (
-    <Section title="Developer mode" sub="Inspect Element for web pages and for Mini's own app views">
-      <div class="card" style={{ padding: "2px 16px" }}>
-        <SettingRow first title="Developer mode" sub={info ? statusLine(info) : "Loading..."}
-          control={<Toggle label="Developer mode" on={!!info?.enabled} disabled={!info || !info.allowed || act.busy} onChange={(v) => void toggle(v)} />} />
-        <div style={{ padding: "10px 0 14px", fontSize: textPx(12.5), display: "flex", flexDirection: "column", gap: 8 }}>
+    <SettingGroup id="developer-mode-group" title="Developer mode" sub="Inspect Element for web pages and for Mini's own app views">
+      <Setting id="developer-mode" title="Developer mode" sub={info ? statusLine(info) : "Loading..."}
+        help={<div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           <div><b style={{ fontWeight: 600 }}>What it turns on</b></div>
           <ul style={{ margin: 0, paddingLeft: 18 }}>{TURNS_ON.map((t) => <li>{t}</li>)}</ul>
-          <div><b style={{ fontWeight: 600 }}>What it risks.</b> <span class="muted">{RISKS}</span></div>
-          <div class="muted">Turning it on restarts the Chromium engine, if it is running. Its open pages reload and its sign-ins are kept. Turning it off restarts it again, without the inspector connection. Your organization can lock this off.</div>
-        </div>
-      </div>
+          <div><b style={{ fontWeight: 600 }}>What it risks.</b> {RISKS}</div>
+          <div>Turning it on restarts the Chromium engine, if it is running. Its open pages reload and its sign-ins are kept. Turning it off restarts it again, without the inspector connection. Your organization can lock this off.</div>
+        </div>}
+        control={<Toggle label="Developer mode" on={!!info?.enabled} disabled={!info || !info.allowed || act.busy} onChange={(v) => void toggle(v)} />} />
       <ErrorNote error={act.error ?? mode.error} />
-    </Section>
+    </SettingGroup>
   );
 }
 
@@ -79,25 +77,26 @@ export function Developer(props: PageProps) {
     <>
       <SectionHead title="Developer" sub="Build, link and publish your own apps" />
       <DeveloperMode toast={props.toast} />
-      <Section title="Install from file" sub="A .minipkg you built. Mini shows its permissions before it installs.">
-        <div style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
+      <SettingGroup id="install-group" title="Install from file">
+        <Setting id="install-file" title="Install from file" sub="A .minipkg you built." help="Mini shows its permissions before it installs." />
+        <div style={{ display: "flex", gap: 8, alignItems: "flex-start", padding: "0 0 14px" }}>
           <div style={{ flex: 1 }}><Field value={file} onInput={(v) => { setFile(v); setFileErr(undefined); }} placeholder="/Users/you/builds/notes-1.0.0.minipkg" mono error={fileErr} onEnter={doFile} /></div>
           <Button icon="upload" onClick={doFile}>Install</Button>
           <Button icon="send" onClick={() => setPublish(true)}>Publish...</Button>
         </div>
-      </Section>
-      <Section title="Link a dev app" sub="Point Mini at an app folder. It hot-reloads and shows a Dev build pill.">
-        <div style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
+      </SettingGroup>
+      <SettingGroup id="link-group" title="Link a dev app">
+        <Setting id="link-dev-app" title="Link a dev app" sub="Point Mini at an app folder." help={<>It hot-reloads and shows a Dev build pill. From a terminal: <span class="mono">mini app new my-app</span>, then <span class="mono">mini app dev</span> inside the folder.</>} />
+        <div style={{ display: "flex", gap: 8, alignItems: "flex-start", padding: "0 0 14px" }}>
           <div style={{ flex: 1 }}><Field value={dir} onInput={(v) => { setDir(v); setDirErr(undefined); }} placeholder="~/projects/my-app" mono error={dirErr} onEnter={doLink} /></div>
           <Button kind="primary" icon="link" onClick={doLink} disabled={link.busy}>{link.busy ? "Linking..." : "Link folder"}</Button>
         </div>
-        {linked && <div style={{ fontSize: textPx(12.5) }}><Pill kind="warn">Dev build</Pill> <span class="muted">Linked {linked}.</span></div>}
+        {linked && <div style={{ fontSize: textPx(12.5), padding: "0 0 12px" }}><Pill kind="warn">Dev build</Pill> <span class="muted">Linked {linked}.</span></div>}
         <ErrorNote error={link.error} />
-        <div class="muted" style={{ fontSize: textPx(12.5) }}>From a terminal: <span class="mono">mini app new my-app</span>, then <span class="mono">mini app dev</span> inside the folder.</div>
-      </Section>
-      <Section title="Host" sub="The Mini process on this Mac">
+      </SettingGroup>
+      <SettingGroup id="host-status" title="Host" sub="The Mini process on this Mac">
         {!st ? <Loading rows={2} /> : (
-          <div class="card" style={{ padding: 16 }}>
+          <div style={{ padding: "8px 0 14px" }}>
             <KV keyWidth={130} rows={[
               ["Version", <span class="num">{st.version}</span>],
               ["Role", st.role],
@@ -107,22 +106,24 @@ export function Developer(props: PageProps) {
             ]} />
           </div>
         )}
-      </Section>
-      <Section title="Installed versions" sub="What is installed in this context">
-        <Table<InstalledApp> rows={apps} compact
-          empty={<div class="muted" style={{ fontSize: textPx(12.5) }}>No apps installed.</div>}
-          onRowClick={(a) => props.navigate("library", { appId: a.id })}
-          columns={[
-            { key: "n", title: "App", render: (a) => <b style={{ fontWeight: 600 }}>{a.manifest.name}</b> },
-            { key: "i", title: "Id", render: (a) => <span class="mono" style={{ fontSize: "var(--fs-sm)" }}>{a.id}</span> },
-            { key: "v", title: "Version", render: (a) => <span class="num">{a.version}</span> },
-            { key: "s", title: "Source", render: (a) => (a.source === "dev" ? <Pill kind="warn">Dev build</Pill> : a.source) },
-            { key: "h", title: "sha256", render: (a) => <span class="mono muted" style={{ fontSize: textPx(11.5) }}>{a.sha256.slice(0, 10)}</span> },
-          ]} />
-      </Section>
-      <Section title="Call an action from a terminal" sub="Every action has a CLI form. The same API serves people, agents and the CLI.">
-        <Code copy>{"mini call notes.create.v1 '{\"text\": \"hello\"}'"}</Code>
-      </Section>
+      </SettingGroup>
+      <SettingGroup id="installed-versions" title="Installed versions" sub="What is installed in this context">
+        <div style={{ padding: "4px 0 14px" }}>
+          <Table<InstalledApp> rows={apps} compact
+            empty={<div class="muted" style={{ fontSize: textPx(12.5) }}>No apps installed.</div>}
+            onRowClick={(a) => props.navigate("library", { appId: a.id })}
+            columns={[
+              { key: "n", title: "App", render: (a) => <b style={{ fontWeight: 600 }}>{a.manifest.name}</b> },
+              { key: "i", title: "Id", render: (a) => <span class="mono" style={{ fontSize: "var(--fs-sm)" }}>{a.id}</span> },
+              { key: "v", title: "Version", render: (a) => <span class="num">{a.version}</span> },
+              { key: "s", title: "Source", render: (a) => (a.source === "dev" ? <Pill kind="warn">Dev build</Pill> : a.source) },
+              { key: "h", title: "sha256", render: (a) => <span class="mono muted" style={{ fontSize: textPx(11.5) }}>{a.sha256.slice(0, 10)}</span> },
+            ]} />
+        </div>
+      </SettingGroup>
+      <SettingGroup id="call-action" title="Call an action from a terminal" sub="Every action has a CLI form, served by the same API as people and agents.">
+        <div style={{ padding: "8px 0 14px" }}><Code copy>{"mini call notes.create.v1 '{\"text\": \"hello\"}'"}</Code></div>
+      </SettingGroup>
       {flow && <InstallFlow target={flow} tree={tree.data} toast={props.toast} onClose={() => setFlow(undefined)} onDone={() => { setFlow(undefined); setFile(""); }} />}
       {publish && <PublishDialog tree={tree.data} initialPath={file} onClose={() => setPublish(false)} goAccounts={() => props.navigate("settings", { section: "accounts" })} />}
     </>

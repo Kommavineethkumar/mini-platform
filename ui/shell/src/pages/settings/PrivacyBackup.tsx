@@ -4,6 +4,7 @@ import { useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, ErrorNote, Field, Segmented, textPx } from "@mini/kit";
 import { api, type BackupInfo, type RestoreReport } from "../../api/client";
 import { useAction } from "../common/hooks";
+import { Setting, SettingGroup } from "./SettingsUi";
 import { backupFileName, backupNeeds, backupSecretProblem, base64ToBytes, bytesToBase64, restoreSummary, sizeLabel, BACKUP_EXT } from "./privacyModel";
 
 export function downloadBytes(name: string, bytes: Uint8Array, mime = "application/octet-stream") {
@@ -16,21 +17,21 @@ export function downloadBytes(name: string, bytes: Uint8Array, mime = "applicati
 
 type SecretKind = "passphrase" | "recovery";
 
-export function BackupSection({ Card }: { Card: (p: { title: string; sub?: string; children?: any }) => any }) {
+export function BackupSection() {
   const [open, setOpen] = useState(false);
   const [done, setDone] = useState<string | undefined>();
   const [restoring, setRestoring] = useState(false);
   return (
-    <Card title="Backup and restore" sub="Saves your chats, memory, terminal text, history, activity and vault as one encrypted file you can keep anywhere, and brings it back on this or another computer.">
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-        <Button onClick={() => { setDone(undefined); setOpen(true); }}>Make a backup</Button>
-        <Button onClick={() => { setDone(undefined); setRestoring(true); }}>Restore from a backup</Button>
-      </div>
-      {done && <div role="status" style={{ fontSize: textPx(12.5) }}>{done}</div>}
-      <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>You can also run <code>mini backup</code> and <code>mini restore</code> in a terminal. Mini asks you to approve them here.</div>
+    <SettingGroup id="backup" title="Backup and restore" sub="One encrypted file you can keep anywhere and bring back on this or another computer.">
+      <Setting id="backup-make" title="Make a backup" sub="Saves your chats, memory, terminal text, history, activity and vault."
+        help={<>You can also run <code>mini backup</code> and <code>mini restore</code> in a terminal. Mini asks you to approve them here.</>}
+        control={<Button onClick={() => { setDone(undefined); setOpen(true); }}>Make a backup</Button>} />
+      <Setting id="backup-restore" title="Restore from a backup" sub="Adds a backup's data to this computer without overwriting anything."
+        control={<Button onClick={() => { setDone(undefined); setRestoring(true); }}>Restore from a backup</Button>} />
+      {done && <div role="status" style={{ fontSize: textPx(12.5), padding: "0 0 12px" }}>{done}</div>}
       {open && <MakeBackup onClose={() => setOpen(false)} onDone={(m) => { setOpen(false); setDone(m); }} />}
       {restoring && <RestoreBackup onClose={() => setRestoring(false)} onDone={(m) => { setRestoring(false); setDone(m); }} />}
-    </Card>
+    </SettingGroup>
   );
 }
 

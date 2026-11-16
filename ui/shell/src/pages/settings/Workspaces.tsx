@@ -1,13 +1,13 @@
 // Local workspaces: create, rename, set folder, delete. They never leave this Mac.
 import { useState } from "preact/hooks";
-import { Button, Dialog, Empty, ErrorNote, Field, Icon, Pill, Section, textPx } from "@mini/kit";
+import { Button, Dialog, Empty, ErrorNote, Field, Icon, Pill, textPx } from "@mini/kit";
 import { api } from "../../api/client";
 import { refreshContexts, switchContext } from "../../state";
 import { useContexts } from "../common/data";
 import { useAction } from "../common/hooks";
 import { ConfirmDialog, Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
-import { SectionHead, RowMenu } from "./SettingsUi";
+import { SectionHead, RowMenu, Setting, SettingGroup } from "./SettingsUi";
 import { validateWorkspace, type WsForm } from "./workspacesLogic";
 
 type Local = { id: string; name: string; folder?: string };
@@ -18,33 +18,33 @@ export function Workspaces(props: PageProps) {
   const [del, setDel] = useState<Local | undefined>();
   const act = useAction();
   const t = tree.data;
-  if (!t) return <><SectionHead title="Workspaces" /><Loading rows={3} /></>;
+  if (!t) return <><SectionHead title="Workspaces" sub="Your own workspaces. They never leave this Mac." /><Loading rows={3} /></>;
   const names = t.local.map((w) => w.name);
 
   return (
     <>
-      <SectionHead title="Workspaces" sub="Your own workspaces. They never leave this Mac." right={<Button icon="plus" onClick={() => setEdit({})}>New workspace</Button>} />
-      <Section title="On this Mac">
-        {t.local.length === 0 ? <Empty icon="layers" title="No local workspaces" sub="Create one to keep a set of apps and layout together." action={<Button kind="primary" onClick={() => setEdit({})}>New workspace</Button>} /> : (
-          <div>
-            {t.local.map((w, i) => (
-              <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "11px 2px", borderTop: i ? "1px solid var(--hair)" : "1px solid var(--hair)" }}>
-                <span style={{ color: "var(--muted)", display: "flex" }}><Icon name="layers" size={16} /></span>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontWeight: 600, fontSize: "var(--fs-body)" }}>{w.name}</div>
-                  <div class="muted mono" style={{ fontSize: textPx(11.5) }}>{w.folder ?? "No folder"}</div>
-                </div>
-                {t.active.workspace === w.id ? <Pill kind="ok" dot>Open</Pill> : <Button size="sm" onClick={() => void switchContext({ workspace: w.id })}>Open</Button>}
-                <RowMenu label={`Workspace ${w.name}`} items={[
-                  { text: "Rename or set folder", icon: "edit", run: () => setEdit({ ws: w }) },
-                  { text: "Delete", icon: "trash", danger: true, run: () => { act.setError(undefined); setDel(w); } },
-                ]} />
+      <SectionHead title="Workspaces" sub="Your own workspaces. They never leave this Mac." />
+      <SettingGroup id="local-workspaces" title="On this Mac">
+        <Setting id="new-workspace" title="New workspace" sub="Keep a set of apps and layout together."
+          help="A folder lets apps like the Editor and Terminal start there. Organisation workspaces are managed in Accounts and organisations."
+          control={<Button icon="plus" onClick={() => setEdit({})}>New workspace</Button>} />
+        {t.local.length === 0 ? <div style={{ padding: "8px 0 14px" }}><Empty icon="layers" title="No local workspaces" sub="Create one to keep a set of apps and layout together." action={<Button kind="primary" onClick={() => setEdit({})}>New workspace</Button>} /></div> : (
+          t.local.map((w) => (
+            <div class="set-row" data-setting={`workspace-${w.id}`}>
+              <span style={{ color: "var(--muted)", display: "flex" }}><Icon name="layers" size={16} /></span>
+              <div class="tx">
+                <div class="ti">{w.name}</div>
+                <div class="su mono">{w.folder ?? "No folder"}</div>
               </div>
-            ))}
-          </div>
+              {t.active.workspace === w.id ? <Pill kind="ok" dot>Open</Pill> : <Button size="sm" onClick={() => void switchContext({ workspace: w.id })}>Open</Button>}
+              <RowMenu label={`Workspace ${w.name}`} items={[
+                { text: "Rename or set folder", icon: "edit", run: () => setEdit({ ws: w }) },
+                { text: "Delete", icon: "trash", danger: true, run: () => { act.setError(undefined); setDel(w); } },
+              ]} />
+            </div>
+          ))
         )}
-      </Section>
-      <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>A folder lets apps like the Editor and Terminal start there. Organisation workspaces are managed in Accounts and organisations.</div>
+      </SettingGroup>
 
       {edit && <WorkspaceDialog ws={edit.ws} names={names} onClose={() => setEdit(undefined)} onSaved={(msg) => { setEdit(undefined); props.toast(msg); void refreshContexts(); }} />}
       {del && (
