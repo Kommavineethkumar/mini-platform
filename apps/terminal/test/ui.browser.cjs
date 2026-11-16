@@ -53,7 +53,7 @@ const assert = require('node:assert/strict');
     const dark = await page.locator('.side').evaluate(e => getComputedStyle(e).backgroundColor);
     assert.notEqual(light, dark, 'sidebar follows theme');
     await page.setViewportSize({ width: 600, height: 700 });
-    await page.getByRole('tablist', { name: 'Terminal sessions' }).waitFor();
+    await page.getByRole('tablist', { name: 'Terminal tabs' }).waitFor();
     await page.getByRole('tab', { name: /bash/ }).click();
     assert.equal(await page.locator('.pane-term:not(.hidden)').count(), 1);
     await page.setViewportSize({ width: 900, height: 700 });

@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.agent",
   "name": "Agent",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2785,6 +2785,12 @@
     {
       "id": "storage.person",
       "reason": "Keep what you tell the agent about yourself across your personal workspaces. Never shared with an organization."
+    },
+    {
+      "id": "host.git",
+      "roots": ["${workspace}"],
+      "mode": "rw",
+      "reason": "Show what changed in your workspace's git repository (status and diffs), stage and commit when you ask, and give a chat its own branch and worktree."
     },
     {
       "id": "shell.sidebar",

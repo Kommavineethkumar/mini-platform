@@ -373,6 +373,16 @@ pub(crate) fn capability_label(c: &mini_contract::CapabilityRequest) -> String {
             let roots = c.constraints.get("roots").map(|v| v.to_string()).unwrap_or_else(|| "[]".into());
             format!("{} files in {roots}", if mode == "rw" { "Read and change" } else { "Read" })
         }
+        "host.git" => {
+            let mode = c.constraints.get("mode").and_then(|v| v.as_str()).unwrap_or("r");
+            let roots = c.constraints.get("roots").map(|v| v.to_string()).unwrap_or_else(|| "[]".into());
+            // The same words as the shell's install review (ui/shell/src/pages/common/capabilities.ts).
+            if mode == "rw" {
+                format!("See and change (stage, commit, worktrees) git repositories in {roots}")
+            } else {
+                format!("See (status, diffs, history) git repositories in {roots}")
+            }
+        }
         "host.pty" => "Open terminals on this computer".into(),
         "host.process" => "Run programs on this computer".into(),
         "host.service" => {

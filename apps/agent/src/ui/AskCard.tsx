@@ -93,8 +93,24 @@ export function RequestCard({ step, c, runId }: { step: Step; c: Controller; run
       setSaid("The run was stopped, but your direction could not be sent. Send it from the composer.");
     }
   };
+  // "Block in this chat": a deny rule for this action in this chat (it only ever narrows what the agent may do), then the run
+  // stops; allowing stays with the shell's review.
+  const canBlock = canSteer && !!step.action && typeof (c as Partial<Controller>).addPermissionRule === "function";
+  const block = async () => {
+    if (!canBlock || said) return;
+    setSaid("Blocked in this chat. Stopping the run…");
+    try {
+      session!.stop();
+      await session!.idle();
+      await c.addPermissionRule({ actionPattern: step.action!, decision: "deny", scope: c.state.conv?.bot ? "bot" : "chat", note: "Blocked from the request card" });
+      setSaid(`Blocked: the agent will not ${what} in this chat. Remove the rule under Inspector › Context.`);
+    } catch (e) {
+      setSaid(`The run was stopped, but the rule could not be saved: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  };
   return (
-    <div class="req req-card" role="group" aria-label={`The agent asks to ${what}`}>
+    <div class="req req-card" role="group" aria-label={`The agent asks to ${what}`}
+      onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && e.target === e.currentTarget) { e.preventDefault(); reviewRequest(c, step.request); } }} tabIndex={-1}>
       <Dot />
       <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 8 }}>
         <div>
@@ -112,6 +128,7 @@ export function RequestCard({ step, c, runId }: { step: Step; c: Controller; run
         {canSteer && !said && (
           <div class="ask-acts">
             <Button size="sm" kind="ghost" expanded={steering} onClick={() => setSteering(!steering)}>Deny & steer…</Button>
+            {canBlock && <Button size="sm" kind="ghost" label={`Block ${what} for the rest of this chat`} onClick={() => void block()}>Block in this chat</Button>}
           </div>
         )}
         {steering && !said && (

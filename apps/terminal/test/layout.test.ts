@@ -1,0 +1,77 @@
+import { describe, expect, it } from "vitest";
+import {
+  closePane, cycle, dividers, equalize, moveTab, neighbor, pane, panes, readTabs, reconcile, rects, remove, replace, setRatio, split, tabOf, type Tab,
+} from "../src/layout";
+
+describe("split panes", () => {
+  it("splits right and down, in reading order", () => {
+    let l = split(pane("a"), "a", "b", "row");
+    l = split(l, "b", "c", "col");
+    expect(panes(l)).toEqual(["a", "b", "c"]);
+    const r = rects(l);
+    expect(r.get("a")).toEqual({ x: 0, y: 0, w: 0.5, h: 1 });
+    expect(r.get("b")).toEqual({ x: 0.5, y: 0, w: 0.5, h: 0.5 });
+    expect(r.get("c")).toEqual({ x: 0.5, y: 0.5, w: 0.5, h: 0.5 });
+  });
+  it("leaves the tree alone when the target is missing", () => {
+    const l = pane("a");
+    expect(split(l, "zz", "b", "row")).toBe(l);
+  });
+  it("removing a pane gives its space to the sibling; the last pane leaves nothing", () => {
+    const l = split(split(pane("a"), "a", "b", "row"), "b", "c", "col");
+    expect(panes(remove(l, "b")!)).toEqual(["a", "c"]);
+    expect(rects(remove(l, "b")!).get("c")).toEqual({ x: 0.5, y: 0, w: 0.5, h: 1 });
+    expect(remove(pane("a"), "a")).toBeNull();
+    expect(panes(replace(l, "b", "z"))).toEqual(["a", "z", "c"]);
+  });
+  it("dividers sit between panes and resize with clamped ratios", () => {
+    const l = split(split(pane("a"), "a", "b", "row"), "b", "c", "col");
+    const d = dividers(l);
+    expect(d.map((x) => [x.path, x.dir, x.at])).toEqual([["", "row", 0.5], ["b", "col", 0.5]]);
+    const wide = setRatio(l, "", 0.99);
+    expect(rects(wide).get("a")!.w).toBeCloseTo(0.88);
+    const lower = setRatio(l, "b", 0.25);
+    expect(rects(lower).get("b")!.h).toBeCloseTo(0.25);
+    expect(rects(equalize(lower)).get("b")!.h).toBeCloseTo(0.5);
+  });
+  it("finds neighbours by geometry and cycles in reading order", () => {
+    const l = split(split(pane("a"), "a", "b", "row"), "b", "c", "col");
+    expect(neighbor(l, "a", "right")).toBe("b");
+    expect(neighbor(l, "c", "left")).toBe("a");
+    expect(neighbor(l, "b", "down")).toBe("c");
+    expect(neighbor(l, "c", "up")).toBe("b");
+    expect(neighbor(l, "a", "left")).toBeNull();
+    expect(cycle(l, "c", 1)).toBe("a");
+    expect(cycle(l, "a", -1)).toBe("c");
+  });
+});
+
+describe("tabs", () => {
+  const t = (key: string, ...ids: string[]): Tab => ({ key, name: "", layout: ids.slice(1).reduce((l, id, i) => split(l, ids[i]!, id, "row"), pane(ids[0]!)), focus: ids[0]! });
+
+  it("reorders by drag", () => {
+    const tabs = [t("1", "a"), t("2", "b"), t("3", "c")];
+    expect(moveTab(tabs, 0, 2).map((x) => x.key)).toEqual(["2", "3", "1"]);
+    expect(moveTab(tabs, 2, 0).map((x) => x.key)).toEqual(["3", "1", "2"]);
+    expect(moveTab(tabs, 1, 1)).toBe(tabs);
+  });
+  it("closing a pane moves focus; closing the last pane closes the tab", () => {
+    const tabs = [t("1", "a", "b"), t("2", "c")];
+    const after = closePane(tabs, "a");
+    expect(after[0]!.focus).toBe("b");
+    expect(closePane(after, "c").map((x) => x.key)).toEqual(["1"]);
+    expect(tabOf(tabs, "b")?.key).toBe("1");
+  });
+  it("reconciles a saved arrangement with the host's sessions", () => {
+    const saved = [t("1", "a", "gone"), t("2", "gone2"), t("3", "a")];
+    const next = reconcile(saved, ["a", "new"]);
+    expect(next.map((x) => [x.key.length > 0, panes(x.layout)])).toEqual([[true, ["a"]], [true, ["new"]]]);
+    expect(next[0]!.focus).toBe("a");
+  });
+  it("drops malformed stored tabs", () => {
+    const ok = t("1", "a", "b");
+    const out = readTabs([ok, { key: "x" }, { key: "y", layout: { kind: "split", dir: "diag", ratio: 0.5, a: pane("a"), b: pane("b") } }, null, "junk"]);
+    expect(out).toEqual([ok]);
+    expect(readTabs("nope")).toEqual([]);
+  });
+});

@@ -22,6 +22,10 @@ import { BotActions, type RecoverBotOptions } from "./controllerBots";
 import { IMAGE_ERRORS, MAX_IMAGES, blobOf, imageAttachment, imageFromOutput, imageLabel, readImage, uniqueLabel } from "./images";
 import { LIVE_POLL_MS, WAKE_DEBOUNCE_MS, needsLivePoll, nextPollDelay, viewVisible, type LiveInputs } from "./livesync";
 import { rewindTo } from "./rewind";
+import type { GitDiff, GitStatus } from "@mini/types";
+import { reviewRequest } from "./askBridge";
+import type { ChangeScope } from "./changes";
+import { validBranch, worktreeBranchName, worktreeConversation } from "../core/worktree";
 import { UNSENT_EVENT, UnsentStore, bothSignals, broadcastSignal, hostSignal, isEmpty, usable, type Fence, type LostRecord, type Resolve, type UnsentContent } from "./unsent";
 import { usageLast7Days, type AttachSource, type ContextMeter, type DeleteChoices, type DeleteOutcome, type DeletePreview, type MemorySheetState, type ProjectChoice, type QueuedTask, type RecoveredDraft, type UiState, type BotCancelState, type BotStudioTab, type ChatFilter, type InspectorTab } from "./uiState";
 
@@ -339,6 +343,7 @@ export class Controller {
       ...(full?.permissionRules?.length ? { permissionRules: full.permissionRules } : {}),
       ...(full?.pinnedContext?.length ? { pinnedContext: full.pinnedContext } : {}),
       ...(plan ? { activePlan: plan } : {}),
+      ...(conv?.worktree ? { worktree: { path: conv.worktree.path, branch: conv.worktree.branch, ...(conv.worktree.base ? { base: conv.worktree.base } : {}) } } : {}),
     };
   }
 
@@ -2480,6 +2485,136 @@ export class Controller {
 
   toggleShortcuts(open?: boolean) {
     this.set({ shortcutsOpen: open ?? !this.state.shortcutsOpen });
+  }
+
+  // ---------------------------------------------------------------- git: the Changes pane and worktree threads
+
+  /** `mini.git` (host.git), or an error that says why there is none. */
+  private git() {
+    const g = (this.mini as Partial<Mini>).git;
+    if (!g) throw Object.assign(new Error("Git is not available in this version of Mini."), { code: "unsupported_role" });
+    return g;
+  }
+
+  /** The repository a chat works in: its worktree, else the workspace folder (host.git's default when `repo` is absent). */
+  gitRepo(conv: Pick<Conversation, "worktree"> | undefined = this.state.conv): { repo?: string } {
+    return conv?.worktree?.path ? { repo: conv.worktree.path } : {};
+  }
+
+  /** Status and the diff for one scope of the open chat's repository. `base` compares a worktree branch with where it started. */
+  async gitChanges(scope: ChangeScope): Promise<{ status: GitStatus; diff: GitDiff }> {
+    const g = this.git();
+    const r = this.gitRepo();
+    const base = scope === "base" ? this.state.conv?.worktree?.base : undefined;
+    if (scope === "base" && !base) throw new Error("This chat has no base branch to compare with.");
+    const [status, diff] = await Promise.all([
+      g.status(r),
+      g.diff({ ...r, ...(scope === "staged" ? { staged: true } : {}), ...(base ? { base } : {}), ...(scope === "unstaged" ? { includeUntracked: true } : {}) }),
+    ]);
+    return { status, diff };
+  }
+
+  async gitStage(paths: string[], stage: boolean): Promise<GitStatus> {
+    const g = this.git();
+    const r = this.gitRepo();
+    return stage ? g.stage({ ...r, ...(paths.length ? { paths } : { all: true }) }) : g.unstage({ ...r, ...(paths.length ? { paths } : { all: true }) });
+  }
+
+  /** Throw away work-tree changes (and, with `untracked`, new files) at these paths. The host asks the person first. */
+  async gitDiscard(paths: string[], untracked: boolean): Promise<GitStatus> {
+    return this.git().discard({ ...this.gitRepo(), paths, untracked });
+  }
+
+  async gitCommit(message: string, opts: { all?: boolean } = {}) {
+    const text = message.trim();
+    if (!text) throw new Error("Write a commit message first.");
+    return this.git().commit({ ...this.gitRepo(), message: text, ...(opts.all ? { all: true } : {}) });
+  }
+
+  /**
+   * A worktree thread: make a branch and a worktree for it (under `.mini/worktrees/` of the repository), then a new chat
+   * whose runs work there. The branch starts from the current branch unless `base` names another.
+   */
+  async newWorktreeThread(opts: { title?: string; branch?: string; base?: string } = {}): Promise<string | undefined> {
+    try {
+      const g = this.git();
+      const listed = await g.branches({}).catch(() => ({ branches: [], current: null }));
+      const branch = opts.branch?.trim() || worktreeBranchName(opts.title || "task", listed.branches.map((b) => b.name));
+      if (!validBranch(branch)) throw new Error(`“${branch}” is not a valid branch name.`);
+      if (listed.branches.some((b) => b.name === branch)) throw new Error(`A branch named ${branch} already exists.`);
+      const base = opts.base?.trim() || listed.current || undefined;
+      const added = await g.worktreeAdd({ branch, ...(base ? { base } : {}) });
+      const cur = this.state.conv;
+      const conv = worktreeConversation(
+        { path: added.path, branch: added.branch, ...(base ? { base } : {}), repo: added.repo, createdAt: Date.now() },
+        { id: partId("conv"), ...(opts.title ? { title: opts.title } : {}), ...(cur?.projectId ? { project: { project: cur.project, projectId: cur.projectId, projectWorkspace: cur.projectWorkspace } } : {}) },
+      );
+      await this.store.saveConversation(conv);
+      await this.refreshList();
+      await this.open(conv.id);
+      this.announce();
+      return conv.id;
+    } catch (e) {
+      this.set({ error: `Could not make a worktree thread: ${errMessage(e)}` });
+      return undefined;
+    }
+  }
+
+  /** Remove a chat's worktree folder (and, if asked, its branch); the chat stays, as an ordinary chat. */
+  async removeWorktree(convId: string, opts: { deleteBranch?: boolean; force?: boolean } = {}): Promise<boolean> {
+    const conv = this.state.conv?.id === convId ? this.state.conv : this.state.convs.find((x) => x.id === convId);
+    const wt = conv?.worktree;
+    if (!wt) return false;
+    if (this.state.sessions[convId]?.running) { this.set({ error: "Wait for the run to finish first." }); return false; }
+    try {
+      await this.git().worktreeRemove({ repo: wt.repo, path: wt.path, ...(opts.deleteBranch ? { deleteBranch: true } : {}), ...(opts.force ? { force: true } : {}) });
+    } catch (e) {
+      this.set({ error: `Could not remove the worktree: ${errMessage(e)}` });
+      return false;
+    }
+    await this.patchConv(convId, { worktree: undefined });
+    return true;
+  }
+
+  /** Open Terminal in the open chat's worktree (or workspace) folder. */
+  openTerminalHere() {
+    const wt = this.state.conv?.worktree;
+    try { this.mini.ui.openView({ app: "dev.mini.terminal", view: "main" } as never); } catch { /* outside the shell */ }
+    void Promise.resolve(this.mini.invoke("terminal.start.v1", { ...(wt ? { cwd: wt.path, name: wt.branch } : {}) })).catch((e: unknown) => this.set({ error: `Could not open a terminal: ${errMessage(e)}` }));
+  }
+
+  /** Move a queued message up (-1) or down (1): the queue goes out from the top. */
+  moveQueuedMessage(id: string, delta: number) {
+    if (this.state.conv?.bot) {
+      this.set({ error: "Queued bot messages cannot be changed while they may be dispatched." });
+      return;
+    }
+    const at = this.session.snapshot.queue.findIndex((q) => q.id === id);
+    if (at >= 0) this.session.moveQueued(id, at + delta);
+  }
+
+  /** Open the previous (-1) or next (1) chat in the list's order (archived chats are skipped). */
+  async stepChat(delta: 1 | -1) {
+    const list = this.state.convs.filter((x) => !x.archived);
+    if (!list.length) return;
+    const at = list.findIndex((x) => x.id === this.state.conv?.id);
+    const next = list[at < 0 ? (delta > 0 ? 0 : list.length - 1) : (at + delta + list.length) % list.length];
+    if (next && next.id !== this.state.conv?.id) await this.open(next.id);
+  }
+
+  /** The step of the open chat's run that waits on the person's OK, if any. */
+  waitingRequest() {
+    const conv = this.state.conv;
+    const run = conv?.lastRunId ? this.state.runs[conv.lastRunId] : undefined;
+    return run?.steps.find((st) => st.status === "waiting" && st.request && st.virtual !== "ask");
+  }
+
+  /** Open the shell's review of the request the open chat's run waits on (the shell decides; this never approves). */
+  reviewWaitingRequest(): boolean {
+    const st = this.waitingRequest();
+    if (!st?.request) return false;
+    reviewRequest(this, st.request);
+    return true;
   }
 
   toggleInspector(open?: boolean, tab?: InspectorTab) {

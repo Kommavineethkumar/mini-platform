@@ -143,7 +143,8 @@ Each capability has an id, optional constraints, and ops. Apps call `POST /api/v
 | --- | --- | --- | --- |
 | `storage.kv` | — (namespaced per app × scope) | get, set, delete, list | automatically |
 | `host.fs` | `roots` (paths, `${workspace}` for the workspace folder), `mode` r/rw | read, write, list, stat, mkdir, remove, rename, watch, unwatch (§ 3.12) | install review |
-| `host.pty` | — | spawn, write, resize, kill, list (data over WS `/api/v1/ws/pty/{id}`) | install review |
+| `host.git` | `roots`, `mode` r/rw (as `host.fs`; the repository's top level must be inside the roots) | status, diff, branches, worktrees, log; with rw: stage, unstage, discard, commit, worktreeAdd, worktreeRemove | install review; computers only |
+| `host.pty` | — | spawn, write, resize, kill, list, info, rename, update, snapshot (data over WS `/api/v1/ws/pty/{id}`) | install review |
 | `host.process` | `commands` allowlist | run (bounded output, timeout) | install review |
 | `net.fetch` | `hosts` allowlist (`*.example.com`) | request (method, url, headers, body) | install review |
 | `host.webview` | — | create, navigate, setBounds, show, hide, back, forward, reload, close, eval (own pages only), find, events | install review; desktop only |

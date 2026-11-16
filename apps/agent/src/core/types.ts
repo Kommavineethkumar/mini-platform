@@ -368,6 +368,18 @@ export interface ContextBreakdown {
   toolResults: number;
 }
 
+/** The git worktree a chat works in (a "worktree thread"): its own folder and branch, made with `host.git worktreeAdd`. */
+export interface WorktreeInfo {
+  /** The worktree's folder (absolute). */
+  path: string;
+  branch: string;
+  /** What the branch started from (a branch name or commit), for "changes against base". */
+  base?: string;
+  /** The main checkout it belongs to. */
+  repo: string;
+  createdAt: number;
+}
+
 export interface Conversation {
   bot?: boolean;
   botRole?: string;
@@ -413,6 +425,8 @@ export interface Conversation {
   activePlan?: PlanArtifact;
   /** The chat this one was forked from. */
   forkOf?: { conversationId: string; title: string; itemId?: string; at: number };
+  /** A worktree thread: the chat's runs work in this git worktree. */
+  worktree?: WorktreeInfo;
   /** Branches of this chat. The active one's state is the chat's own `items` and `history`; the others are kept here. */
   branches?: BranchInfo[];
   activeBranchId?: string;
@@ -467,6 +481,7 @@ export interface ConversationSummary {
   interactionMode?: InteractionMode;
   forkOf?: { conversationId: string; title: string };
   branchCount?: number;
+  worktree?: WorktreeInfo;
   botPersona?: BotPersonaPreset;
   botHealth?: BotHealth;
   botTriggersCount?: number;
@@ -972,6 +987,8 @@ export interface RunOptions {
   firstSite?: string;
   /** Act, plan or review (absent: act). */
   interactionMode?: InteractionMode;
+  /** The chat is a worktree thread: work in this folder and branch (the system prompt says so). */
+  worktree?: Pick<WorktreeInfo, "path" | "branch" | "base">;
   /** The model to switch to when the run's own keeps failing. */
   fallbackModel?: string;
   /** Write nothing: record what each write would have done. */

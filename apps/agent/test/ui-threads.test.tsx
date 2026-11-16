@@ -1,0 +1,175 @@
+// @vitest-environment happy-dom
+// Worktree threads, the Changes pane (git status and diff, stage, commit) and the Timeline tab in a real DOM, against a
+// mock `mini.git`.
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { Chat } from "../src/ui/Chat";
+import { Controller } from "../src/ui/controller";
+import { paletteCommands } from "../src/ui/CommandPalette";
+
+const WT = "/w/repo/.mini/worktrees/mini-fix-login";
+
+function stub() {
+  const data = new Map<string, unknown>();
+  const listeners = new Map<string, Set<(v: any) => void>>();
+  const calls: [string, any][] = [];
+  const invoked: [string, any][] = [];
+  const views: any[] = [];
+  let staged = false;
+  const status = () => ({
+    repo: WT, branch: "mini/fix-login", head: "abc", upstream: null, ahead: 0, behind: 0, clean: false,
+    files: [
+      { path: "src/a.ts", index: staged ? "M" : ".", worktree: staged ? "." : "M", staged, unstaged: !staged, untracked: false, conflicted: false },
+      { path: "notes.md", index: "?", worktree: "?", staged: false, unstaged: false, untracked: true, conflicted: false },
+    ],
+  });
+  const git = {
+    branches: async (a: any) => { calls.push(["branches", a]); return { branches: [{ name: "main", current: true }], current: "main" }; },
+    worktreeAdd: async (a: any) => { calls.push(["worktreeAdd", a]); return { path: WT, branch: a.branch, head: "abc", base: a.base ?? null, repo: "/w/repo" }; },
+    worktreeRemove: async (a: any) => { calls.push(["worktreeRemove", a]); return { removed: true, path: a.path, branchDeleted: !!a.deleteBranch }; },
+    status: async (a: any) => { calls.push(["status", a]); return status(); },
+    diff: async (a: any) => {
+      calls.push(["diff", a]);
+      const a1 = { path: "src/a.ts", additions: 1, deletions: 0, binary: false };
+      const files = a.staged ? (staged ? [a1] : []) : [...(staged ? [] : [a1]), { path: "notes.md", additions: 1, deletions: 0, binary: false, untracked: true }];
+      const patch = files.map((f) => `diff --git a/${f.path} b/${f.path}\n--- a/${f.path}\n+++ b/${f.path}\n@@ -1 +1,2 @@\n x\n+y\n`).join("");
+      return { files, patch, truncated: false, additions: files.length, deletions: 0, staged: !!a.staged, base: a.base ?? null };
+    },
+    stage: async (a: any) => { calls.push(["stage", a]); staged = true; return status(); },
+    unstage: async (a: any) => { calls.push(["unstage", a]); staged = false; return status(); },
+    discard: async (a: any) => { calls.push(["discard", a]); return { ...status(), discarded: { tracked: 1, untracked: 0 } }; },
+    commit: async (a: any) => { calls.push(["commit", a]); staged = false; return { sha: "def", short: "def1234", author: "a", email: "e", at: 1, parents: [], subject: a.message }; },
+    log: async () => [],
+  };
+  const mini = {
+    context: { workspace: "test" }, settings: {},
+    on(ev: string, cb: (v: any) => void) {
+      if (!listeners.has(ev)) listeners.set(ev, new Set());
+      listeners.get(ev)!.add(cb);
+      return () => listeners.get(ev)!.delete(cb);
+    },
+    kv: { get: async (k: string) => data.get(k), set: async (k: string, v: unknown) => void data.set(k, structuredClone(v)), delete: async (k: string) => void data.delete(k) },
+    model: { models: async () => [{ id: "fake", provider: "test", default: true }] },
+    cap: async (cap: string, op: string, arg: any) => {
+      if (cap === "storage.kv" && op === "compareExchange") {
+        const expected = arg.expected.present ? arg.expected.value : undefined;
+        if (JSON.stringify(data.get(arg.key)) !== JSON.stringify(expected)) return { swapped: false };
+        if (arg.replacement.present) data.set(arg.key, structuredClone(arg.replacement.value)); else data.delete(arg.key);
+        return { swapped: true };
+      }
+      return { actions: [] };
+    },
+    capStream: async function* () { yield { type: "text", text: "On it." }; yield { type: "done", stopReason: "end_turn", usage: { inputTokens: 1, outputTokens: 1 } }; },
+    actions: { list: async () => [] },
+    activity: { list: async () => [] },
+    ui: { setTitle() {}, island() {}, toast() {}, openView(v: unknown) { views.push(v); } },
+    invoke: async (action: string, input: unknown) => { invoked.push([action, input]); return { status: "ok", output: {} }; },
+    git,
+  };
+  return { mini, calls, invoked, views };
+}
+
+const init = { settings: {}, token: "fake", hostUrl: "http://invalid", app: { id: "dev.mini.agent", version: "1" }, view: { id: "main", instance: "i", slot: "pane" }, context: { workspace: "test" }, theme: "light" };
+
+let root: HTMLElement;
+const controllers: Controller[] = [];
+beforeEach(() => { root = document.createElement("div"); document.body.append(root); });
+afterEach(async () => {
+  await act(() => render(null, root));
+  root.remove();
+  controllers.splice(0).forEach((c) => c.dispose());
+});
+
+async function setup() {
+  const s = stub();
+  const c = new Controller(s.mini as never, init as never);
+  controllers.push(c);
+  await c.load();
+  await act(() => render(<Chat c={c} />, root));
+  return { c, ...s };
+}
+const settle = async (ms = 20) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
+const click = async (el: Element | null | undefined) => { expect(el).toBeTruthy(); await act(async () => { (el as HTMLElement).click(); await Promise.resolve(); }); };
+const byLabel = (label: string) => document.querySelector<HTMLElement>(`[aria-label="${label}"]`);
+const tab = (name: string) => [...root.querySelectorAll('[role="tab"]')].find((t) => t.textContent === name);
+
+describe("worktree threads and the Changes pane", () => {
+  it("makes a worktree thread, shows its branch, and its runs are told where to work", async () => {
+    const { c, calls } = await setup();
+    let id: string | undefined;
+    await act(async () => { id = await c.newWorktreeThread({ title: "Fix login" }); });
+    expect(id).toBeTruthy();
+    expect(calls.find(([op]) => op === "worktreeAdd")![1]).toEqual({ branch: "mini/fix-login", base: "main" });
+    expect(c.state.conv?.worktree).toMatchObject({ path: WT, branch: "mini/fix-login", base: "main", repo: "/w/repo" });
+    expect(c.state.convs.find((x) => x.id === id)?.worktree?.branch).toBe("mini/fix-login");
+    await settle();
+    expect(root.textContent).toContain("mini/fix-login");
+    // A branch that already exists is refused before anything is made.
+    await act(async () => { await c.newWorktreeThread({ branch: "main" }); });
+    expect(c.state.error).toMatch(/already exists/);
+    expect(calls.filter(([op]) => op === "worktreeAdd")).toHaveLength(1);
+    // The palette offers the dialog and a terminal in the worktree.
+    const cmds = paletteCommands(c, c.state);
+    expect(cmds.some((x) => x.id === "chat.worktree")).toBe(true);
+    const term = cmds.find((x) => x.id === "terminal.here")!;
+    expect(term.label).toBe("Open a terminal in mini/fix-login");
+  });
+
+  it("lists changed files with their diff, stages one and commits", async () => {
+    const { c, calls, invoked } = await setup();
+    await act(async () => { await c.newWorktreeThread({ title: "Fix login" }); });
+    await act(async () => { c.toggleInspector(true, "files"); });
+    await settle();
+    const pane = byLabel("Changes in the repository")!;
+    expect(pane).toBeTruthy();
+    expect(calls.find(([op]) => op === "status")![1]).toEqual({ repo: WT });
+    expect(calls.find(([op]) => op === "diff")![1]).toEqual({ repo: WT, includeUntracked: true });
+    const rows = [...pane.querySelectorAll(".ag-change-name .p")].map((e) => e.textContent);
+    expect(rows).toEqual(["notes.md", "src/a.ts"]);
+    expect(pane.textContent).toContain("2 files");
+    // Open a file's diff.
+    await click([...pane.querySelectorAll<HTMLElement>(".ag-change-name")].find((b) => b.textContent?.includes("src/a.ts")));
+    expect(pane.querySelector(".ag-change.open")).toBeTruthy();
+    // Stage it.
+    await click(byLabel("Stage src/a.ts"));
+    await settle();
+    expect(calls.find(([op]) => op === "stage")![1]).toEqual({ repo: WT, paths: ["src/a.ts"] });
+    // Staged scope, then commit with a message.
+    await click([...pane.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Staged")));
+    await settle();
+    expect([...pane.querySelectorAll(".ag-change-name .p")].map((e) => e.textContent)).toEqual(["src/a.ts"]);
+    const ta = pane.querySelector<HTMLTextAreaElement>('textarea[aria-label="Commit message"]')!;
+    await act(() => { ta.value = "Fix the login redirect"; ta.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => { ta.closest("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); await Promise.resolve(); });
+    await settle();
+    expect(calls.find(([op]) => op === "commit")![1]).toEqual({ repo: WT, message: "Fix the login redirect" });
+    expect(pane.textContent).toContain("Committed def1234");
+    // Open a terminal in the worktree.
+    await click(byLabel("Open a terminal here"));
+    await settle();
+    expect(invoked).toContainEqual(["terminal.start.v1", { cwd: WT, name: "mini/fix-login" }]);
+  });
+
+  it("removes the worktree and keeps the chat", async () => {
+    const { c, calls } = await setup();
+    let id: string | undefined;
+    await act(async () => { id = await c.newWorktreeThread({ title: "Fix login" }); });
+    let ok = false;
+    await act(async () => { ok = await c.removeWorktree(id!, { deleteBranch: true, force: true }); });
+    expect(ok).toBe(true);
+    expect(calls.find(([op]) => op === "worktreeRemove")![1]).toEqual({ repo: "/w/repo", path: WT, deleteBranch: true, force: true });
+    expect(c.state.conv?.worktree).toBeUndefined();
+    expect(c.state.convs.find((x) => x.id === id)).toBeTruthy();
+  });
+
+  it("shows the timeline of a chat", async () => {
+    const { c } = await setup();
+    await act(async () => { await c.newWorktreeThread({ title: "Fix login" }); });
+    await act(async () => { c.toggleInspector(true, "timeline"); });
+    await settle();
+    expect(tab("Timeline")?.getAttribute("aria-selected")).toBe("true");
+    const list = byLabel("What happened in this chat")!;
+    expect(list.textContent).toContain("Worktree on mini/fix-login");
+  });
+});

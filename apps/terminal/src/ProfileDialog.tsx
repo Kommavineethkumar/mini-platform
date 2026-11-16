@@ -1,0 +1,70 @@
+// Manage profiles: what a new terminal runs, where it starts, extra environment and its colour scheme.
+import { useState } from "preact/hooks";
+import { Button, Dialog } from "@mini/kit";
+import { DEFAULT_PROFILE, readProfile, splitArgs, type Profile } from "./profiles";
+import { SCHEME_IDS, SCHEME_NAMES } from "./theme";
+
+const envText = (env: Record<string, string>) => Object.entries(env).map(([k, v]) => `${k}=${v}`).join("\n");
+const parseEnv = (t: string) => Object.fromEntries(t.split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#") && l.includes("=")).map((l) => [l.slice(0, l.indexOf("=")).trim(), l.slice(l.indexOf("=") + 1)]));
+
+interface Draft { id: string; name: string; shell: string; args: string; cwd: string; env: string; scheme: string }
+const toDraft = (p: Profile): Draft => ({ id: p.id, name: p.name, shell: p.shell, args: p.args.map((a) => (/\s/.test(a) ? `"${a.replace(/"/g, '\\"')}"` : a)).join(" "), cwd: p.cwd, env: envText(p.env), scheme: p.scheme });
+
+export function ProfileDialog(props: { profiles: Profile[]; onSave(next: Profile[]): void; onClose(): void }) {
+  const custom = props.profiles.filter((p) => p.id !== DEFAULT_PROFILE.id);
+  const [list, setList] = useState<Profile[]>(custom);
+  const [edit, setEdit] = useState<Draft | null>(null);
+
+  const commit = () => {
+    if (!edit) return;
+    const p = readProfile({ ...edit, id: edit.id || `p${Date.now().toString(36)}`, args: splitArgs(edit.args), env: parseEnv(edit.env) });
+    if (!p) return;
+    setList((l) => (l.some((x) => x.id === p.id) ? l.map((x) => (x.id === p.id ? p : x)) : [...l, p]));
+    setEdit(null);
+  };
+  const field = (k: keyof Draft, label: string, hint: string, multi = false) => (
+    <label class="pfield"><span>{label}</span>
+      {multi
+        ? <textarea class="inp" rows={3} spellcheck={false} value={edit![k]} onInput={(e) => setEdit({ ...edit!, [k]: (e.target as HTMLTextAreaElement).value })} placeholder={hint} />
+        : <input class="inp" spellcheck={false} value={edit![k]} onInput={(e) => setEdit({ ...edit!, [k]: (e.target as HTMLInputElement).value })} placeholder={hint} />}
+    </label>
+  );
+
+  return (
+    <Dialog title="Terminal profiles" sub="New tabs and splits can start from a profile. Values here are stored on this computer; don't put passwords in them." width={560}
+      onClose={props.onClose}
+      footer={edit
+        ? <><span style={{ flex: 1 }} /><Button onClick={() => setEdit(null)}>Back</Button><Button kind="primary" onClick={commit} disabled={!edit.name.trim()}>Keep</Button></>
+        : <><Button onClick={() => setEdit(toDraft({ ...DEFAULT_PROFILE, id: "", name: "" }))}>New profile</Button><span style={{ flex: 1 }} /><Button onClick={props.onClose}>Cancel</Button><Button kind="primary" onClick={() => { props.onSave(list); props.onClose(); }}>Save</Button></>}
+    >
+      {edit ? (
+        <div class="pform">
+          {field("name", "Name", "Node REPL")}
+          {field("shell", "Program", "Empty for your login shell, or e.g. fish, /usr/local/bin/bash, node")}
+          {field("args", "Arguments", "-l")}
+          {field("cwd", "Start in", "Empty for the workspace folder, or e.g. ~/projects/api")}
+          {field("env", "Environment", "NODE_ENV=development (one per line)", true)}
+          <label class="pfield"><span>Colours</span>
+            <select class="inp" value={edit.scheme} onChange={(e) => setEdit({ ...edit, scheme: (e.target as HTMLSelectElement).value })}>
+              <option value="">Use the Terminal setting</option>
+              {SCHEME_IDS.map((s) => <option key={s} value={s}>{SCHEME_NAMES[s]}</option>)}
+            </select>
+          </label>
+        </div>
+      ) : (
+        <div class="plist">
+          <div class="prow"><b>{DEFAULT_PROFILE.name}</b><span class="muted">Your login shell in the workspace folder</span></div>
+          {list.map((p) => (
+            <div class="prow" key={p.id}>
+              <b>{p.name}</b><span class="muted">{[p.shell || "login shell", p.args.join(" "), p.cwd && `in ${p.cwd}`, p.scheme && SCHEME_NAMES[p.scheme]].filter(Boolean).join(" · ")}</span>
+              <span style={{ flex: 1 }} />
+              <button type="button" class="linkbtn" onClick={() => setEdit(toDraft(p))}>Edit</button>
+              <button type="button" class="linkbtn" onClick={() => setList((l) => l.filter((x) => x.id !== p.id))}>Delete</button>
+            </div>
+          ))}
+          {!list.length && <p class="muted" style={{ fontSize: "12.5px" }}>No custom profiles yet.</p>}
+        </div>
+      )}
+    </Dialog>
+  );
+}

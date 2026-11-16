@@ -411,6 +411,10 @@ export function Queue({ c, s }: { c: Controller; s: UiState }) {
   const canChange = !s.conv?.bot;
   const canSteer = canChange && st.running && typeof c.updateQueuedMessage === "function";
   const [editing, setEditing] = useState<{ id: string; text: string } | undefined>(undefined);
+  const [dragging, setDragging] = useState<string | null>(null);
+  // Reorder: the queue goes out from the top. Buttons, Alt+↑/↓ on a chip, or drag a chip onto another.
+  const canMove = canChange && st.queue.length > 1 && typeof c.moveQueuedMessage === "function";
+  const move = (id: string, delta: number) => c.moveQueuedMessage(id, delta);
   const saveEdit = () => {
     if (!editing) return;
     const text = editing.text.trim();
@@ -429,7 +433,7 @@ export function Queue({ c, s }: { c: Controller; s: UiState }) {
     <div class="ag-queue-tray" role="group" aria-label={st.queue.length ? `${st.queue.length} queued message${st.queue.length === 1 ? "" : "s"}` : "Run status"} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
       {note}
       {cancel}
-      {st.queue.map((q) => {
+      {st.queue.map((q, i) => {
         const steer = q.how === "steer";
         if (canChange && editing?.id === q.id) {
           return (
@@ -450,7 +454,17 @@ export function Queue({ c, s }: { c: Controller; s: UiState }) {
           );
         }
         return (
-          <div class="queue ag-queue-chip" key={q.id}>
+          <div class={`queue ag-queue-chip${dragging === q.id ? " dragging" : ""}`} key={q.id}
+            {...(canMove ? {
+              draggable: true, tabIndex: 0, "aria-roledescription": "Reorderable queued message",
+              "aria-label": `Queued message ${i + 1} of ${st.queue.length}: ${q.text}. Alt+Up or Alt+Down moves it.`,
+              onDragStart: (e: DragEvent) => { setDragging(q.id); e.dataTransfer?.setData("text/x-mini-queue", q.id); },
+              onDragEnd: () => setDragging(null),
+              onDragOver: (e: DragEvent) => { if (dragging) e.preventDefault(); },
+              onDrop: (e: DragEvent) => { e.preventDefault(); const from = st.queue.findIndex((x) => x.id === dragging); if (dragging && from >= 0) move(dragging, i - from); setDragging(null); },
+              onKeyDown: (e: KeyboardEvent) => { if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && e.target === e.currentTarget) { e.preventDefault(); move(q.id, e.key === "ArrowUp" ? -1 : 1); } },
+            } : {})}>
+            {canMove && <span class="ag-queue-pos" aria-hidden="true">{i + 1}</span>}
             <Icon name={steer ? "up" : "clock"} size={13} color="var(--muted)" />
             <span class="muted">{steer ? "Steers next:" : "Queued:"}</span>
             <span class="t" title={q.text}>{q.text}</span>
@@ -468,6 +482,8 @@ export function Queue({ c, s }: { c: Controller; s: UiState }) {
             {canChange && typeof c.updateQueuedMessage === "function" && (
               <IconButton icon="edit" size={13} label={`Edit queued message: ${q.text}`} onClick={() => setEditing({ id: q.id, text: q.text })} />
             )}
+            {canMove && <IconButton icon="up" size={12} label={`Move up: ${q.text}`} disabled={i === 0} onClick={() => move(q.id, -1)} />}
+            {canMove && <IconButton icon="down" size={12} label={`Move down: ${q.text}`} disabled={i === st.queue.length - 1} onClick={() => move(q.id, 1)} />}
             {canChange && <IconButton icon="x" label={`Remove queued message: ${q.text}`} size={13} onClick={() => c.removeQueuedMessage(q.id)} />}
             {/* A bot's message is journaled: it is cancelled through the journal (a message a run already took is never "cancelled"). */}
             {!canChange && typeof c.removeQueued === "function" && <IconButton icon="x" label={`Cancel queued message: ${q.text}`} size={13} onClick={() => void c.removeQueued(q.id)} />}

@@ -6,6 +6,7 @@ import { EventsSocket, WSCtor } from "./events";
 import { MiniApiError, toMiniError } from "./errors";
 import { FetchLike, HostClient, errorFrom, isHostPath, readJson } from "./http";
 import { makePty } from "./pty";
+import { makeGit } from "./git";
 import { Envelope, InitInfo, SLOTS, Theme, isRecord } from "./protocol";
 import type { ActionMap } from "./worker";
 import { sseEvents } from "./sse";
@@ -627,6 +628,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
 
     kv: makeKv({ ...callerBase }),
     fs: makeFs({ ...callerBase }),
+    /** `host.git`: status, diffs, branches, worktrees, staging and commits inside the granted folders. */
+    git: makeGit({ ...callerBase }),
     net: makeNet({ ...callerBase }),
     model: makeModel({ ...callerBase }),
     vault: makeVault({ ...callerBase }),

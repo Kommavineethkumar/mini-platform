@@ -2,9 +2,9 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.terminal",
   "name": "Terminal",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "publisher": { "id": "mini", "name": "Mini" },
-  "description": "Real shells in Mini. Sessions keep running when you close the view, and you can hand a selection to the agent.",
+  "description": "Real shells in Mini with tabs, split panes, profiles, snippets and shell integration. Sessions keep running when you close the view, and you can hand a selection to the agent.",
   "icon": "icon.svg",
   "category": "developer",
   "entry": { "ui": "ui/index.html", "worker": "worker.js" },
@@ -15,8 +15,13 @@
     {
       "id": "terminal.start.v1",
       "title": "Open a terminal session",
-      "description": "Starts a shell session and shows it in the Terminal view (open the view first). Returns the session id.",
-      "input": { "type": "object", "properties": { "cwd": { "type": "string", "description": "Folder to start in. Defaults to the workspace folder." } } },
+      "description": "Starts a shell session and shows it in the Terminal view (open the view first), in a new tab or split beside the focused pane. Returns the session id.",
+      "input": { "type": "object", "properties": {
+        "cwd": { "type": "string", "description": "Folder to start in. Defaults to the profile's folder, else the workspace folder." },
+        "profile": { "type": "string", "description": "Id of a saved Terminal profile (program, arguments, environment, colours). Defaults to the login shell." },
+        "split": { "type": "string", "enum": ["right", "down"], "description": "Split the focused pane instead of opening a new tab." },
+        "name": { "type": "string", "maxLength": 80, "description": "A name for the session, shown on its tab and in the sidebar." }
+      } },
       "output": { "type": "object", "properties": { "sessionId": { "type": "string" } }, "required": ["sessionId"] },
       "sideEffect": "local",
       "handler": "ui"
@@ -111,6 +116,7 @@
   ],
   "capabilities": [
     { "id": "host.pty", "reason": "Run shell sessions" },
+    { "id": "storage.kv", "reason": "Remember your tabs and splits, profiles, snippets and (if you turn it on) command history" },
     { "id": "shell.views", "reason": "Send a selection or an error to the Agent." },
     { "id": "shell.sidebar", "reason": "List your running shells in Mini's sidebar", "privacy": "private" }
   ],
@@ -124,7 +130,11 @@
     {"key": "copyOnSelect", "type": "boolean", "title": "Copy on select", "description": "Copy the selection to the clipboard as soon as you release the mouse.", "default": false},
     {"key": "pasteGuard", "type": "boolean", "title": "Confirm multi-line paste", "description": "Ask before pasting several lines into a shell that would run them at once.", "default": true},
     {"key": "minContrast", "type": "number", "title": "Minimum text contrast", "description": "Lightens or darkens text colours that are hard to read on the background. 4.5 is the accessibility minimum; 1 turns it off.", "default": 4.5},
-    {"key": "renderer", "type": "enum", "title": "Renderer", "description": "auto uses the GPU (WebGL) when the webview supports it and falls back to the page renderer; dom always uses the page renderer.", "options": ["auto", "webgl", "dom"], "default": "auto"}
+    {"key": "renderer", "type": "enum", "title": "Renderer", "description": "auto uses the GPU (WebGL) when the webview supports it and falls back to the page renderer; dom always uses the page renderer.", "options": ["auto", "webgl", "dom"], "default": "auto"},
+    {"key": "scheme", "type": "enum", "title": "Colour scheme", "description": "mini follows Mini's light or dark theme; midnight and paper are always dark or light; contrast is a high-contrast palette. A profile can pick its own.", "options": ["mini", "midnight", "paper", "contrast"], "default": "mini"},
+    {"key": "persistHistory", "type": "boolean", "title": "Remember command history", "description": "Keep the commands you type across restarts, in Terminal's own storage on this computer. Lines that look like passwords, tokens or keys are never kept. Off: history is forgotten when Terminal closes.", "default": false},
+    {"key": "fileLinks", "type": "boolean", "title": "Clickable file links", "description": "Cmd-click (Ctrl-click on Windows and Linux) a path like src/app.ts:12:4 in the output to open the file.", "default": true},
+    {"key": "commandMarks", "type": "boolean", "title": "Command marks", "description": "With shell integration (OSC 133), mark each prompt so Cmd+Up and Cmd+Down jump between commands, and flag commands that failed.", "default": true}
   ],
   "roles": ["desktop", "server"],
   "minHost": "0.1.0"

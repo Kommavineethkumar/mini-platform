@@ -77,9 +77,21 @@ async "captour.process.v1"(input, ctx) {
 
 Name commands exactly; `["git"]` allows `git`, not `/usr/bin/git`. Prefer a specific command over a shell: a `sh` entry lets the app run anything. The review reads "Run programs on this Mac".
 
+## host.git
+
+Look at and change git repositories inside folders you name, without a shell. It takes the same `roots` and `mode` as `host.fs`; the repository's top level must be inside the roots too, so granting one sub-folder of a big repository does not open the rest of it.
+
+```json
+{ "id": "host.git", "roots": ["${workspace}"], "mode": "rw", "reason": "Show what the agent changed and keep each task on its own branch" }
+```
+
+Every call takes `repo` (a folder in the repository; default: the first root). Reading ops: `status` (branch, upstream, ahead/behind, files with their index and work-tree state), `diff` (unstaged by default, `staged: true`, or against `base`; `includeUntracked`, `paths`, `context`, `stat`), `branches` (`remote: true` adds remote branches), `worktrees`, `log` (`limit`, `ref`, `since` for "what this branch added"). Writing ops need `mode: "rw"`: `stage`, `unstage` (`paths` or `all`), `discard` (`paths`, and `untracked: true` to delete new files), `commit` (`message`, `all`, `paths`), `worktreeAdd` (`branch`, `base`, `newBranch`, `path`; default under `.mini/worktrees/`, which is kept out of the main checkout's status) and `worktreeRemove` (`path`, `force`, `deleteBranch`; never the main checkout). Paths are relative pathspecs checked against the roots and refs are checked against a strict character set, so nothing an app sends is read as a git option; git runs with no prompts, pager, external diff drivers or hooks that read the environment. Mobile hosts refuse it with `unsupported_role`.
+
 ## host.pty
 
-Interactive terminals for people (the Terminal app uses this). Ops: `spawn`, `write`, `resize`, `kill`, `list`; data flows over a WebSocket, which `mini.pty.connect` wraps. Use `host.process` for anything that is not a person typing.
+Interactive terminals for people (the Terminal app uses this). Ops: `spawn`, `write`, `resize`, `kill`, `list`, `info`, `rename`, `update`, `snapshot`; data flows over a WebSocket, which `mini.pty.connect` wraps. Use `host.process` for anything that is not a person typing.
+
+Sessions follow shell integration: `info` and `list` report the folder the shell last announced (OSC 7, else `startCwd`), the title it set (`oscTitle`), the name a person gave (`customName`, set with `rename`; `null` clears it), `lastExitCode` and `commandRunning` (OSC 133), and a `bells` count. `spawn` takes `name`, and a bare `command` is looked up on `PATH` (for custom profiles). `update` lets a view report `cwd` or `title` itself, and `snapshot` returns the recent scrollback as plain text (`maxBytes`).
 
 ```ts file=examples/cap-tour/src/views.ts region=pty
 // host.pty: a real terminal. Spawn it, then connect the data socket.

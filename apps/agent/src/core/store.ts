@@ -620,6 +620,7 @@ export function convSummary(c: Conversation): ConversationSummary {
     ...(c.interactionMode && c.interactionMode !== "act" ? { interactionMode: c.interactionMode } : {}),
     ...(c.forkOf ? { forkOf: { conversationId: c.forkOf.conversationId, title: c.forkOf.title } } : {}),
     ...(c.branches?.length ? { branchCount: c.branches.length } : {}),
+    ...(c.worktree ? { worktree: { ...c.worktree } } : {}),
     ...(c.botPersona ? { botPersona: c.botPersona } : {}),
     ...(c.botHealth ? { botHealth: withoutCountedRuns(c.botHealth) } : {}),
     ...(triggers ? { botTriggersCount: triggers } : {}),
@@ -2005,7 +2006,7 @@ export class AgentStore {
   }
 
   /** Keep a chat's list fields (pin, archive, name, project, seen) in step with its stored object. */
-  async updateConversation(id: string, patch: Partial<Pick<Conversation, "pinned" | "archived" | "title" | "titleSet" | "project" | "projectId" | "projectWorkspace" | "memoryOff" | "seenAt" | "botRole" | "botInstructions" | "botMode" | "botModel" | "botTriageModel" | "botScheduleHint" | "botAllowedActions" | "quietChecks" | V2BotField>>): Promise<Conversation | undefined> {
+  async updateConversation(id: string, patch: Partial<Pick<Conversation, "pinned" | "archived" | "title" | "titleSet" | "project" | "projectId" | "projectWorkspace" | "memoryOff" | "seenAt" | "worktree" | "botRole" | "botInstructions" | "botMode" | "botModel" | "botTriageModel" | "botScheduleHint" | "botAllowedActions" | "quietChecks" | V2BotField>>): Promise<Conversation | undefined> {
     return this.serial(K.conv(id), () => this.casConversation(id, (c) => {
       const next: Conversation = { ...c, ...patch };
       if (patch.pinned === false) delete next.pinned;
@@ -2016,6 +2017,7 @@ export class AgentStore {
         delete next.projectWorkspace;
       }
       if (patch.memoryOff === false) delete next.memoryOff;
+      if ("worktree" in patch && !patch.worktree) delete next.worktree;
       if ("botModel" in patch && !patch.botModel) delete next.botModel;
       if ("botTriageModel" in patch && !patch.botTriageModel) delete next.botTriageModel;
       if ("botScheduleHint" in patch && !patch.botScheduleHint) delete next.botScheduleHint;

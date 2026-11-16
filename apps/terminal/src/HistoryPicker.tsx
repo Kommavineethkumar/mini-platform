@@ -1,5 +1,5 @@
 import type { ComponentChild } from "preact";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Kbd } from "@mini/kit";
 
 /** The parts of `text` that match any search term, as [start, end) ranges in order, merged where they touch or overlap. */
@@ -44,7 +44,8 @@ export function HistoryPicker(props: {
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const results = useMemo(() => props.search(q), [q, props.search]);
-  useEffect(() => { input.current?.focus(); }, []);
+  // Focus while committing, not after paint: an Enter pressed right after opening must reach the search box.
+  useLayoutEffect(() => { input.current?.focus(); }, []);
   useEffect(() => setI(0), [q]);
   useEffect(() => { list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" }); }, [i]);
 

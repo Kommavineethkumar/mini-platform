@@ -4,7 +4,7 @@
 import type { CapDraft } from "./types";
 
 export const CAPABILITY_IDS = [
-  "storage.kv", "storage.person", "host.fs", "host.pty", "host.process", "net.fetch", "host.webview", "vault", "model",
+  "storage.kv", "storage.person", "host.fs", "host.git", "host.pty", "host.process", "net.fetch", "host.webview", "vault", "model",
   "actions.invoke", "notify", "portal.api", "shell.views", "activity.read", "browser.data", "schedule", "device.microphone",
   "shell.sidebar", "host.service", "host.metrics", "system.read",
 ] as const;
@@ -36,6 +36,7 @@ export function review(c: Pick<CapDraft, "id" | "hosts" | "roots" | "mode">): Re
   switch (id) {
     case "storage.kv": return { id, title: "Its own storage", sentence: "Keep its own data on this Mac", sensitive: false };
     case "host.fs": return { id, title: rw ? "Files (read and change)" : "Files (read)", sentence: `${rw ? "Read and change" : "Read"} files in ${roots.length ? join(roots) : "folders you pick"}`, sensitive: rw };
+    case "host.git": return { id, title: rw ? "Git (read and change)" : "Git (read)", sentence: `${rw ? "See and change (stage, commit, worktrees)" : "See (status, diffs, history)"} git repositories in ${roots.length ? join(roots) : "folders you pick"}`, sensitive: rw };
     case "host.pty": return { id, title: "Terminal", sentence: "Open terminal sessions on this Mac", sensitive: true };
     case "host.process": return { id, title: "Run programs", sentence: "Run programs on this Mac", sensitive: true };
     case "net.fetch": {
@@ -64,6 +65,7 @@ export const LEAST_PRIVILEGE: Record<string, string> = {
   "storage.kv": "Needed for anything the app should remember.",
   "host.fs": "Prefer read-only, and name one folder instead of the whole home folder.",
   "net.fetch": "List only the hosts the app talks to. Never `*`.",
+  "host.git": "Prefer read-only (status and diffs); ask for rw only if the app commits or makes worktrees.",
   "host.pty": "A terminal can do anything you can: ask only if the app is a terminal.",
   "host.process": "Name the exact programs, not a shell.",
   "vault": "Secrets are never shown to the app; ask only if it signs in for you.",
@@ -91,20 +93,20 @@ export function defaultReason(id: string): string {
 /** A request with the constraint fields its capability needs, ready to edit. */
 export function newCapability(id: string): CapDraft {
   const c: CapDraft = { id, reason: defaultReason(id) };
-  if (id === "host.fs") { c.roots = ["${workspace}"]; c.mode = "r"; }
+  if (id === "host.fs" || id === "host.git") { c.roots = ["${workspace}"]; c.mode = "r"; }
   if (id === "net.fetch") c.hosts = [];
   return c;
 }
 
 /** Does this capability take extra fields that the manifest must carry (hosts, roots)? */
 export const takesHosts = (id: string) => id === "net.fetch";
-export const takesFolders = (id: string) => id === "host.fs";
+export const takesFolders = (id: string) => id === "host.fs" || id === "host.git";
 
 /** The capability request as it is written in manifest.json. */
 export function toManifestCapability(c: CapDraft): Record<string, unknown> {
   const out: Record<string, unknown> = { id: c.id };
   if (c.id === "net.fetch") out.hosts = c.hosts ?? [];
-  if (c.id === "host.fs") { out.roots = c.roots?.length ? c.roots : ["${workspace}"]; out.mode = c.mode ?? "r"; }
+  if (c.id === "host.fs" || c.id === "host.git") { out.roots = c.roots?.length ? c.roots : ["${workspace}"]; out.mode = c.mode ?? "r"; }
   if (c.reason.trim()) out.reason = c.reason.trim();
   return out;
 }
@@ -115,6 +117,7 @@ const USES: Record<string, RegExp> = {
   "storage.kv": /["']storage\.kv["']|\bmini\.kv\b/,
   "storage.person": /["']storage\.person["']/,
   "host.fs": /["']host\.fs["']|\bmini\.fs\b/,
+  "host.git": /["']host\.git["']|\bmini\.git\b/,
   "host.pty": /["']host\.pty["']|\bmini\.pty\b/,
   "host.process": /["']host\.process["']/,
   "net.fetch": /["']net\.fetch["']|\bmini\.net\b/,

@@ -349,8 +349,8 @@ describe("5 · Versions of a turn, rewind, per-file revert, project instructions
     await click(byLabel("Inspector", root.querySelector(".ag-head")!));
     const pane = () => root.querySelector<HTMLElement>("aside.ag-inspector")!;
     const tab = (name: string) => [...pane().querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((t) => t.textContent === name)!;
-    await click(tab("Files"));
-    expect(pane().querySelector(".ag-inspector-body .cap")!.textContent).toBe("Changes");
+    await click(tab("Changes"));
+    expect(pane().querySelector(".ag-inspector-body .cap")!.textContent).toBe("This run's edits");
     await click(byLabel("Open src/a.ts in Editor", pane()));
     expect(views[views.length - 1]).toMatchObject({ app: "dev.mini.editor", params: { path: "src/a.ts", line: 10 } });
     await click(byLabel("Revert src/a.ts", pane()));

@@ -29,6 +29,194 @@ pub enum PtyInput {
     Resize { cols: u16, rows: u16 },
 }
 
+/// Live metadata of a session, read from its output (OSC 0/2 titles, OSC 7 folders, OSC 133 command marks) or set
+/// explicitly (`rename`, `update`). Kept apart from [`State`] so the flusher never holds the exit lock.
+#[derive(Default, Clone, Debug, PartialEq)]
+pub struct Meta {
+    /// The title the shell or program set (OSC 0 / OSC 2).
+    pub title: Option<String>,
+    /// The folder the shell reported last (OSC 7), or the one it started in.
+    pub cwd: String,
+    /// Exit code of the last command the shell reported (OSC 133;D).
+    pub last_exit_code: Option<i32>,
+    /// A command is running (between OSC 133;C and 133;D).
+    pub command_running: bool,
+    /// A name the person gave the session (overrides any title).
+    pub custom_name: Option<String>,
+    /// BEL characters seen outside escape sequences.
+    pub bells: u64,
+    /// When output last arrived (ms since the epoch).
+    pub last_output_at: i64,
+}
+
+/// Most bytes of an unfinished escape sequence carried over to the next chunk.
+const OSC_MAX: usize = 4096;
+const NAME_MAX: usize = 200;
+
+/// Scans pty output for the OSC sequences [`Meta`] follows. Sequences split across chunks are carried over (up to
+/// [`OSC_MAX`] bytes); everything else passes through untouched (the scanner only reads).
+#[derive(Default)]
+pub struct OscScanner {
+    pending: Vec<u8>,
+    in_osc: bool,
+}
+
+/// What one chunk of output changed.
+#[derive(Debug, Default, PartialEq)]
+pub struct OscEvents {
+    pub title: Option<String>,
+    pub cwd: Option<String>,
+    pub prompt: bool,
+    pub command_start: bool,
+    pub command_end: Option<Option<i32>>,
+    pub bells: u64,
+}
+
+impl OscScanner {
+    pub fn feed(&mut self, data: &[u8]) -> OscEvents {
+        let mut ev = OscEvents::default();
+        let mut i = 0;
+        while i < data.len() {
+            let b = data[i];
+            if self.in_osc {
+                // Terminated by BEL or ST (ESC \).
+                if b == 0x07 || (b == b'\\' && self.pending.last() == Some(&0x1b)) {
+                    if b == b'\\' { self.pending.pop(); }
+                    let body = std::mem::take(&mut self.pending);
+                    self.in_osc = false;
+                    apply_osc(&body, &mut ev);
+                } else if b == 0x18 || b == 0x1a {
+                    self.in_osc = false; // CAN / SUB abort the sequence
+                    self.pending.clear();
+                } else if self.pending.len() < OSC_MAX {
+                    self.pending.push(b);
+                } else {
+                    // Too long to be anything we follow: drop it, keep scanning for its end.
+                    if b == 0x1b { self.pending.clear(); self.pending.push(b); }
+                }
+                i += 1;
+                continue;
+            }
+            if b == 0x1b {
+                if i + 1 < data.len() {
+                    if data[i + 1] == b']' { self.in_osc = true; self.pending.clear(); i += 2; continue; }
+                } else {
+                    // ESC at the very end: the next chunk decides.
+                    self.pending = vec![0x1b];
+                    i += 1;
+                    continue;
+                }
+            } else if b == b']' && self.pending == [0x1b] {
+                self.in_osc = true;
+                self.pending.clear();
+                i += 1;
+                continue;
+            } else if b == 0x07 {
+                ev.bells += 1;
+            }
+            if !self.in_osc { self.pending.clear(); }
+            i += 1;
+        }
+        ev
+    }
+}
+
+/// Percent-decode the path of an OSC 7 `file://host/path` URL.
+pub fn osc7_path(url: &str) -> Option<String> {
+    let rest = url.strip_prefix("file://")?;
+    let path = &rest[rest.find('/')?..];
+    let bytes = path.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let Ok(v) = u8::from_str_radix(std::str::from_utf8(&bytes[i + 1..i + 3]).ok()?, 16) {
+                out.push(v);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    let p = String::from_utf8(out).ok()?;
+    (p.starts_with('/') && !p.contains('\0')).then_some(p)
+}
+
+fn clean_text(s: &str) -> String {
+    s.chars().filter(|c| !c.is_control()).take(NAME_MAX).collect::<String>().trim().to_string()
+}
+
+fn apply_osc(body: &[u8], ev: &mut OscEvents) {
+    let text = String::from_utf8_lossy(body);
+    let (code, rest) = text.split_once(';').unwrap_or((&text, ""));
+    match code {
+        "0" | "2" => ev.title = Some(clean_text(rest)),
+        "7" => { if let Some(p) = osc7_path(rest) { ev.cwd = Some(p); } }
+        "133" => {
+            let mut parts = rest.split(';');
+            match parts.next() {
+                Some("A") => ev.prompt = true,
+                Some("C") => ev.command_start = true,
+                Some("D") => ev.command_end = Some(parts.next().and_then(|c| c.trim().parse().ok())),
+                _ => {}
+            }
+        }
+        _ => {}
+    }
+}
+
+impl Meta {
+    /// Fold what a chunk of output reported into the session's metadata. True when something a list shows changed.
+    pub fn apply(&mut self, ev: &OscEvents, now: i64) -> bool {
+        let before = (self.title.clone(), self.cwd.clone(), self.last_exit_code, self.command_running);
+        self.last_output_at = now;
+        if let Some(t) = &ev.title { self.title = (!t.is_empty()).then(|| t.clone()); }
+        if let Some(c) = &ev.cwd { self.cwd = c.clone(); }
+        if ev.command_start { self.command_running = true; }
+        if let Some(code) = ev.command_end { self.command_running = false; self.last_exit_code = code; }
+        if ev.prompt { self.command_running = false; }
+        self.bells += ev.bells;
+        before != (self.title.clone(), self.cwd.clone(), self.last_exit_code, self.command_running)
+    }
+}
+
+/// Plain text of terminal output: escape sequences (CSI, OSC, other ESC pairs) and control characters other than
+/// newlines and tabs removed, carriage-return overwrites resolved per line. For exporting a scrollback snapshot.
+pub fn strip_ansi(data: &[u8]) -> String {
+    let s = String::from_utf8_lossy(data);
+    let mut out = String::with_capacity(s.len());
+    let mut it = s.chars().peekable();
+    let mut line = String::new();
+    while let Some(c) = it.next() {
+        match c {
+            '\u{1b}' => match it.peek().copied() {
+                Some('[') => {
+                    it.next();
+                    while let Some(&n) = it.peek() { it.next(); if ('@'..='~').contains(&n) { break; } }
+                }
+                Some(']') | Some('P') | Some('_') | Some('^') => {
+                    it.next();
+                    while let Some(n) = it.next() {
+                        if n == '\u{7}' { break; }
+                        if n == '\u{1b}' && it.peek() == Some(&'\\') { it.next(); break; }
+                    }
+                }
+                Some(_) => { it.next(); }
+                None => {}
+            },
+            '\n' => { out.push_str(line.trim_end()); out.push('\n'); line.clear(); }
+            '\r' => { if it.peek() != Some(&'\n') { line.clear(); } }
+            '\t' => line.push('\t'),
+            '\u{8}' => { line.pop(); }
+            c if c.is_control() => {}
+            c => line.push(c),
+        }
+    }
+    out.push_str(line.trim_end());
+    out
+}
+
 #[derive(Default)]
 struct State {
     exited: bool,
@@ -49,6 +237,7 @@ struct Session {
     input: mpsc::UnboundedSender<PtyInput>,
     out: broadcast::Sender<Vec<u8>>,
     scrollback: Mutex<VecDeque<u8>>,
+    meta: Mutex<Meta>,
     flow: Arc<FlowGate>,
     killer: Mutex<Box<dyn ChildKiller + Send + Sync>>,
 }
@@ -57,9 +246,20 @@ impl Session {
     fn info(&self) -> Value {
         let (cols, rows) = *lock(&self.size);
         let st = lock(&self.state);
+        let m = lock(&self.meta).clone();
         json!({
             "id": self.id,
-            "cwd": self.cwd,
+            // The folder the shell reports now (OSC 7), else where it started; `startCwd` is always the latter.
+            "cwd": if m.cwd.is_empty() { self.cwd.clone() } else { m.cwd.clone() },
+            "startCwd": self.cwd,
+            // `title` is only a name the person gave; what the shell set is `oscTitle` (a list decides which to show).
+            "title": m.custom_name,
+            "customName": m.custom_name,
+            "oscTitle": m.title,
+            "lastExitCode": m.last_exit_code,
+            "commandRunning": m.command_running,
+            "bells": m.bells,
+            "lastOutputAt": if m.last_output_at > 0 { Some(m.last_output_at) } else { None },
             "shell": self.shell,
             "pid": self.pid,
             "cols": cols,
@@ -172,6 +372,47 @@ impl PtyManager {
 
     pub fn info(&self, id: &str) -> Option<Value> {
         lock(&self.reg).sessions.get(id).map(|s| s.info())
+    }
+
+    /// The session's live metadata (title, folder, last exit code, name).
+    pub fn meta(&self, id: &str) -> Option<Meta> {
+        lock(&self.reg).sessions.get(id).map(|s| lock(&s.meta).clone())
+    }
+
+    /// Give the session a name (`None` or blank clears it). Works for finished sessions too.
+    pub fn rename(&self, id: &str, name: Option<&str>) -> MiniResult<Value> {
+        let s = self.get(id)?;
+        let name = name.map(clean_text).filter(|n| !n.is_empty());
+        lock(&s.meta).custom_name = name;
+        Ok(s.info())
+    }
+
+    /// Explicit metadata updates from a client that parsed the output itself: `cwd` (absolute) and/or `title`.
+    pub fn update_meta(&self, id: &str, cwd: Option<&str>, title: Option<&str>) -> MiniResult<Value> {
+        let s = self.get(id)?;
+        if let Some(c) = cwd {
+            if !c.starts_with('/') || c.contains('\0') || c.len() > 4096 {
+                return Err(MiniError::invalid("`cwd` must be an absolute path"));
+            }
+        }
+        {
+            let mut m = lock(&s.meta);
+            if let Some(c) = cwd { m.cwd = c.to_string(); }
+            if let Some(t) = title { let t = clean_text(t); m.title = (!t.is_empty()).then_some(t); }
+        }
+        Ok(s.info())
+    }
+
+    /// The raw bytes kept in the session's scrollback (what a reattaching client replays).
+    pub fn scrollback_snapshot(&self, id: &str) -> Option<Vec<u8>> {
+        let s = lock(&self.reg).sessions.get(id).cloned()?;
+        let sb = lock(&s.scrollback);
+        Some(snapshot_of(&sb))
+    }
+
+    /// The scrollback as plain text (escape sequences removed), for export or saving.
+    pub fn scrollback_text(&self, id: &str) -> Option<String> {
+        self.scrollback_snapshot(id).map(|b| strip_ansi(&b))
     }
 
     pub fn write(&self, id: &str, data: Vec<u8>) -> MiniResult<()> {
@@ -338,6 +579,7 @@ impl PtyManager {
             input: in_tx,
             out: out_tx,
             scrollback: Mutex::new(VecDeque::new()),
+            meta: Mutex::new(Meta { cwd: opts.cwd.to_string_lossy().into_owned(), ..Meta::default() }),
             flow: Arc::new(FlowGate::default()),
             killer: Mutex::new(killer),
         });
@@ -365,7 +607,10 @@ impl PtyManager {
         {
             let s = session.clone();
             spawn_thread("pty-flusher", move || {
+                let mut osc = OscScanner::default();
                 while let Some(chunk) = pipe.next() {
+                    let ev = osc.feed(&chunk);
+                    lock(&s.meta).apply(&ev, now_ms());
                     // Pause here (not in the reader) so the pipe fills and the child blocks on its write.
                     s.flow.wait(FLOW_HIGH, FLOW_LOW, FLOW_STALL, &s.exited);
                     let n = chunk.len();
@@ -469,6 +714,27 @@ pub(crate) fn signal_group(pid: u32, sig: i32) {
     // The child is a session leader (portable-pty calls setsid), so its pid is its process group id.
     unsafe {
         libc::kill(-(pid as i32), sig);
+    }
+}
+
+/// The first executable named `name` on PATH (a bare name only: no slashes).
+pub fn find_on_path(name: &str) -> Option<String> {
+    if name.is_empty() || name.contains('/') || name.contains('\0') {
+        return None;
+    }
+    let path = std::env::var_os("PATH")?;
+    std::env::split_paths(&path).map(|d| d.join(name)).find(|p| is_executable(p)).map(|p| p.to_string_lossy().into_owned())
+}
+
+fn is_executable(p: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        p.metadata().map(|m| m.is_file() && m.permissions().mode() & 0o111 != 0).unwrap_or(false)
+    }
+    #[cfg(not(unix))]
+    {
+        p.is_file()
     }
 }
 
@@ -589,12 +855,12 @@ impl Capability for PtyCap {
         "host.pty"
     }
     fn ops(&self) -> &'static [&'static str] {
-        &["spawn", "write", "resize", "kill", "list"]
+        &["spawn", "write", "resize", "kill", "list", "info", "rename", "update", "snapshot"]
     }
     fn op_side_effect(&self, op: &str) -> SideEffect {
         match op {
             "spawn" | "write" => SideEffect::External,
-            "kill" => SideEffect::Local,
+            "kill" | "rename" | "update" => SideEffect::Local,
             _ => SideEffect::None,
         }
     }
@@ -604,14 +870,20 @@ impl Capability for PtyCap {
             match call.op.as_str() {
                 "spawn" => {
                     let cwd = spawn_cwd(&call)?;
-                    let shell = opt_str(&call.args, "shell").map(String::from);
+                    // A profile's command may be a bare name (`htop`, `fish`): it is looked up on PATH like a shell would.
+                    let shell = match opt_str(&call.args, "shell") {
+                        Some(s) if Path::new(s).is_absolute() => Some(s.to_string()),
+                        Some(s) => Some(find_on_path(s).ok_or_else(|| MiniError::invalid(format!("`{s}` was not found on PATH")))?),
+                        None => None,
+                    };
                     if let Some(s) = &shell {
-                        if !Path::new(s).is_absolute() || !Path::new(s).is_file() {
+                        if !Path::new(s).is_file() {
                             return Err(MiniError::invalid(
                                 "`shell` must be the absolute path of an installed shell",
                             ));
                         }
                     }
+                    let name = opt_str(&call.args, "name").map(String::from);
                     let args = match call.args.get("args") {
                         None | Some(Value::Null) => None,
                         Some(Value::Array(a)) => Some(
@@ -635,7 +907,11 @@ impl Capability for PtyCap {
                         owner: call.app_id.clone(),
                     };
                     let env = call.env.clone();
-                    json(blocking(move || PtyManager::global().spawn(opts, env)).await?)
+                    let info = blocking(move || PtyManager::global().spawn(opts, env)).await?;
+                    match (name, info["id"].as_str()) {
+                        (Some(n), Some(id)) => json(mgr.rename(id, Some(&n))?),
+                        _ => json(info),
+                    }
                 }
                 "write" => {
                     let id = id_arg(&call.args)?;
@@ -681,8 +957,131 @@ impl Capability for PtyCap {
                         .collect();
                     json(json!({ "sessions": sessions }))
                 }
+                "info" => {
+                    let id = id_arg(&call.args)?;
+                    check_owner(mgr, &call, id)?;
+                    json(mgr.info(id).ok_or_else(|| MiniError::not_found("no such terminal session"))?)
+                }
+                "rename" => {
+                    let id = id_arg(&call.args)?;
+                    check_owner(mgr, &call, id)?;
+                    let name = match call.args.get("name") {
+                        None | Some(Value::Null) => None,
+                        Some(Value::String(s)) => Some(s.as_str()),
+                        Some(_) => return Err(MiniError::invalid("`name` must be a string or null")),
+                    };
+                    json(mgr.rename(id, name)?)
+                }
+                "update" => {
+                    let id = id_arg(&call.args)?;
+                    check_owner(mgr, &call, id)?;
+                    json(mgr.update_meta(id, opt_str(&call.args, "cwd"), opt_str(&call.args, "title"))?)
+                }
+                "snapshot" => {
+                    let id = id_arg(&call.args)?;
+                    check_owner(mgr, &call, id)?;
+                    let raw = mgr.scrollback_snapshot(id).ok_or_else(|| MiniError::not_found("no such terminal session"))?;
+                    let max = opt_u64(&call.args, "maxBytes")?.unwrap_or(SCROLLBACK_BYTES as u64).clamp(1, SCROLLBACK_BYTES as u64) as usize;
+                    let truncated = raw.len() > max;
+                    let tail = &raw[raw.len().saturating_sub(max)..];
+                    json(json!({ "id": id, "text": strip_ansi(tail), "bytes": raw.len(), "truncated": truncated }))
+                }
                 other => Err(unknown_op("host.pty", other)),
             }
         })
+    }
+}
+
+#[cfg(test)]
+mod meta_tests {
+    use super::*;
+    use crate::testutil::*;
+
+    #[test]
+    fn osc_titles_folders_and_command_marks() {
+        let mut sc = OscScanner::default();
+        let ev = sc.feed(b"hi\x1b]0;vim main.rs\x07 \x1b]7;file://mac.local/Users/me/My%20Code\x1b\\\x07");
+        assert_eq!(ev.title.as_deref(), Some("vim main.rs"));
+        assert_eq!(ev.cwd.as_deref(), Some("/Users/me/My Code"));
+        assert_eq!(ev.bells, 1);
+        let ev = sc.feed(b"\x1b]133;A\x07$ \x1b]133;C\x07");
+        assert!(ev.prompt && ev.command_start);
+        let ev = sc.feed(b"\x1b]133;D;2\x07");
+        assert_eq!(ev.command_end, Some(Some(2)));
+        // Split across chunks, including right after the ESC.
+        assert_eq!(sc.feed(b"out\x1b").title, None);
+        assert_eq!(sc.feed(b"]2;par").title, None);
+        assert_eq!(sc.feed(b"tial\x07").title.as_deref(), Some("partial"));
+        // An over-long sequence is dropped without eating what follows.
+        let mut long = b"\x1b]2;".to_vec();
+        long.extend(std::iter::repeat(b'x').take(OSC_MAX * 2));
+        long.extend(b"\x07\x1b]2;ok\x07");
+        assert_eq!(sc.feed(&long).title.as_deref(), Some("ok"));
+    }
+
+    #[test]
+    fn meta_folds_events() {
+        let mut m = Meta { cwd: "/start".into(), ..Meta::default() };
+        assert!(m.apply(&OscEvents { command_start: true, ..Default::default() }, 1));
+        assert!(m.command_running);
+        assert!(m.apply(&OscEvents { command_end: Some(Some(1)), cwd: Some("/x".into()), ..Default::default() }, 2));
+        assert_eq!((m.last_exit_code, m.command_running, m.cwd.as_str()), (Some(1), false, "/x"));
+        assert!(!m.apply(&OscEvents { bells: 2, ..Default::default() }, 3));
+        assert_eq!(m.bells, 2);
+        assert_eq!(osc7_path("file:///tmp/a%2Fb"), Some("/tmp/a/b".into()));
+        assert_eq!(osc7_path("http://x/y"), None);
+    }
+
+    #[test]
+    fn strip_ansi_keeps_text() {
+        let t = strip_ansi(b"\x1b[1;32mok\x1b[0m done\r\nprogress 10%\rprogress 100%\n\x1b]0;t\x07end\x08D");
+        assert_eq!(t, "ok done\nprogress 100%\nenD");
+    }
+
+    #[test]
+    fn find_on_path_only_takes_bare_names() {
+        assert!(find_on_path("sh").is_some());
+        assert_eq!(find_on_path("/bin/sh"), None);
+        assert_eq!(find_on_path("no-such-command-here-123"), None);
+    }
+
+    #[tokio::test]
+    async fn live_metadata_rename_and_snapshot() {
+        let env = FakeEnv::temp();
+        let mgr = PtyManager::new();
+        let info = mgr
+            .spawn(
+                SpawnOptions {
+                    cwd: std::env::temp_dir(),
+                    shell: Some("/bin/sh".into()),
+                    args: Some(vec!["-c".into(), "printf '\\033]2;build\\007\\033]7;file://h/opt/x\\007\\033]133;D;3\\007\\033[31mred\\033[0m\\n'; sleep 0.3".into()]),
+                    cols: 80,
+                    rows: 24,
+                    env: vec![],
+                    owner: None,
+                },
+                env,
+            )
+            .unwrap();
+        let id = info["id"].as_str().unwrap().to_string();
+        assert!(info["title"].is_null());
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while mgr.meta(&id).unwrap().last_exit_code.is_none() {
+            assert!(std::time::Instant::now() < end, "no metadata");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let i = mgr.info(&id).unwrap();
+        assert_eq!(i["oscTitle"], "build");
+        assert_eq!(i["cwd"], "/opt/x");
+        assert_eq!(i["lastExitCode"], 3);
+        assert!(i["startCwd"].as_str().is_some());
+        let r = mgr.rename(&id, Some("  my\u{7} shell ")).unwrap();
+        assert_eq!(r["title"], "my shell");
+        assert_eq!(mgr.rename(&id, Some("")).unwrap()["customName"], Value::Null);
+        assert!(mgr.update_meta(&id, Some("relative"), None).is_err());
+        assert_eq!(mgr.update_meta(&id, Some("/srv"), Some("t2")).unwrap()["cwd"], "/srv");
+        assert!(mgr.scrollback_text(&id).unwrap().contains("red"));
+        assert!(!mgr.scrollback_text(&id).unwrap().contains("\x1b"));
+        let _ = mgr.kill(&id);
     }
 }

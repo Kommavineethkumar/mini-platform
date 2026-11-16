@@ -5,15 +5,17 @@ import { SearchAddon, type ISearchOptions } from "@xterm/addon-search";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { WebglAddon } from "@xterm/addon-webgl";
-import { Terminal } from "@xterm/xterm";
+import { Terminal, type IMarker } from "@xterm/xterm";
 import { isSecretPrompt } from "./history";
-import { shortcutFor } from "./keys";
+import { shortcutFor, type Shortcut } from "./keys";
 import { LineTracker } from "./linetrack";
 import { needsPasteConfirm, sanitizePaste } from "./paste";
 import { attachRenderer, probeGl, type GlProbe, type RendererDeps, type RendererHandle, type RendererKind } from "./renderer";
 import { lastLines } from "./sessions";
 import { xtermOptions, type OsKind, type TermSettings } from "./settings";
-import { findColors, termTheme } from "./theme";
+import type { Rect } from "./layout";
+import { CommandMarks, findFileLinks, jumpTarget, parseOsc133, parseOsc7, type FileLink } from "./shellint";
+import { findColors, schemeIsDark, schemeTheme, type SchemeId } from "./theme";
 import type { PtyLink } from "./ptylink";
 
 export interface LiveHooks {
@@ -38,6 +40,19 @@ export interface LiveHooks {
   onHistory?(): void;
   /** A line was typed and submitted at this session's prompt (never from a full-screen program or an echo-off prompt). */
   onCommand?(line: string, id: string): void;
+  /** Any other app shortcut pressed inside the terminal (tabs, splits, prompt jumps, ...). */
+  onShortcut?(sc: Shortcut): void;
+  /** Keystrokes typed into this session (for broadcast input to the other panes of the tab). */
+  onInput?(data: string, id: string): void;
+  /** The pane was clicked or focused (it becomes the tab's focused pane). */
+  onFocus?(id: string): void;
+  /** Shell integration: the folder (OSC 7), the title (OSC 0/2), a finished command (OSC 133 D), a bell. */
+  onCwd?(cwd: string, id: string): void;
+  onTitle?(title: string, id: string): void;
+  onCommandDone?(exitCode: number | null, id: string): void;
+  onBell?(id: string): void;
+  /** A `path:line` link was activated (Cmd/Ctrl-click); `cwd` is the folder the shell was in. */
+  onFileLink?(link: FileLink, cwd: string, id: string): void;
 }
 
 export interface LiveOptions {
@@ -45,6 +60,10 @@ export interface LiveOptions {
   settings: TermSettings;
   os: OsKind;
   hooks: LiveHooks;
+  /** Colour scheme of this session (its profile's, else the setting). */
+  scheme?: SchemeId;
+  /** The folder the session started in, until the shell reports one (OSC 7). */
+  cwd?: string;
 }
 
 export async function copyToClipboard(text: string): Promise<boolean> {
@@ -108,18 +127,25 @@ export class LiveSession {
   private visible = false;
   private dark: boolean;
   private tracker = new LineTracker();
+  private scheme: SchemeId;
+  /** Shell integration state: prompt marks (lines follow scrollback trimming), exit codes, the folder. */
+  readonly marks = new CommandMarks();
+  private prompts: IMarker[] = [];
+  cwd: string;
   readonly scheduleFit: ReturnType<typeof debounce>;
 
   constructor(host: HTMLElement, private o: LiveOptions) {
     this.settings = o.settings;
     this.dark = o.dark;
+    this.scheme = o.scheme ?? o.settings.scheme;
+    this.cwd = o.cwd ?? "";
     this.el = document.createElement("div");
     // Laid out but invisible while xterm measures its cells; `hide()` later takes it out of rendering altogether.
     this.el.className = "pane-term boot";
     host.appendChild(this.el);
     this.term = new Terminal({
       ...xtermOptions(o.settings, o.os),
-      theme: termTheme(o.dark),
+      theme: schemeTheme(this.scheme, o.dark),
       allowProposedApi: true,
       rightClickSelectsWord: false,
       allowTransparency: false,
@@ -130,6 +156,7 @@ export class LiveSession {
     this.term.unicode.activeVersion = "11";
     this.term.loadAddon(new WebLinksAddon((e, uri) => { if (o.os === "mac" ? e.metaKey : e.ctrlKey) o.hooks.onLink(uri); }));
     this.term.open(this.el);
+    this.shellIntegration();
     this.renderer = attachRenderer(this.term, o.settings.renderer, realDeps, { suspended: true }); // the GL context is taken in show()
     this.renderer.onChange((k, why) => { this.el.dataset.renderer = k; o.hooks.onRenderer?.(k, why); });
     this.term.attachCustomKeyEventHandler((e) => this.key(e));
@@ -140,9 +167,99 @@ export class LiveSession {
     this.el.addEventListener("contextmenu", this.ctx);
     this.el.addEventListener("paste", this.onPaste, true);
     this.el.addEventListener("mouseup", this.onMouseUp);
+    this.el.addEventListener("mousedown", this.onDown);
     this.el.classList.remove("boot");
     this.el.classList.add("hidden");
   }
+
+  private onDown = () => { if (this.id) this.o.hooks.onFocus?.(this.id); };
+
+  /** OSC 133 marks, OSC 7 folders, titles, bells and `path:line` links. */
+  private shellIntegration(): void {
+    const t = this.term, h = this.o.hooks;
+    const osc133 = t.parser.registerOscHandler(133, (data) => {
+      const m = parseOsc133(data);
+      if (!m) return false;
+      const buf = t.buffer.active;
+      const line = buf.baseY + buf.cursorY;
+      if (m.kind === "promptStart" && this.settings.commandMarks) {
+        const mk = t.registerMarker(0);
+        if (mk) { this.prompts.push(mk); mk.onDispose(() => { this.prompts = this.prompts.filter((x) => x !== mk); }); }
+        if (this.prompts.length > 1000) this.prompts.shift()?.dispose();
+      }
+      const done = this.marks.feed(m, line);
+      if (done) {
+        h.onCommandDone?.(done.exitCode, this.id);
+        if (this.settings.commandMarks && done.exitCode !== null && done.exitCode !== 0) this.flagFailure();
+      }
+      return true;
+    });
+    const osc7 = t.parser.registerOscHandler(7, (data) => {
+      const cwd = parseOsc7(data);
+      if (cwd) { this.cwd = cwd; h.onCwd?.(cwd, this.id); }
+      return false; // the host tracks it too
+    });
+    const title = t.onTitleChange((x) => h.onTitle?.(x, this.id));
+    const bell = t.onBell(() => { h.onBell?.(this.id); this.el.classList.add("bell"); setTimeout(() => this.el.classList.remove("bell"), 400); });
+    const links = t.registerLinkProvider({
+      provideLinks: (y, cb) => {
+        if (!this.settings.fileLinks) { cb(undefined); return; }
+        const line = t.buffer.active.getLine(y - 1)?.translateToString(true) ?? "";
+        const found = findFileLinks(line);
+        if (!found.length) { cb(undefined); return; }
+        cb(found.map((f) => ({
+          range: { start: { x: f.start + 1, y }, end: { x: f.end, y } },
+          text: line.slice(f.start, f.end),
+          decorations: { pointerCursor: true, underline: true },
+          activate: (e: MouseEvent) => { if (this.o.os === "mac" ? e.metaKey : e.ctrlKey) h.onFileLink?.(f, this.cwd, this.id); },
+        })));
+      },
+    });
+    this.offs.push(() => osc133.dispose(), () => osc7.dispose(), () => title.dispose(), () => bell.dispose(), () => links.dispose());
+  }
+
+  /** A red mark in the overview ruler and the left margin at the prompt of the command that just failed. */
+  private flagFailure(): void {
+    const mk = this.prompts[this.prompts.length - 1];
+    if (!mk || mk.isDisposed) return;
+    const d = this.term.registerDecoration({ marker: mk, width: 1, overviewRulerOptions: { color: "#ff5f57", position: "left" } });
+    d?.onRender((el) => el.classList.add("cmd-fail"));
+  }
+
+  /** Scroll to the previous (-1) or next (1) prompt. False when there is none that way. */
+  jumpPrompt(dir: 1 | -1): boolean {
+    const buf = this.term.buffer.active;
+    const target = jumpTarget(this.prompts.filter((m) => !m.isDisposed).map((m) => m.line), buf.viewportY, dir);
+    if (target === null) { if (dir === 1) this.term.scrollToBottom(); return false; }
+    this.term.scrollToLine(target);
+    return true;
+  }
+
+  /** Has the shell sent OSC 133 marks (so prompt jumps work)? */
+  get integrated(): boolean { return this.prompts.length > 0; }
+
+  /** Position the pane inside the screen (fractions of it) and show whether it has the keyboard. */
+  place(r: Rect | null, focused: boolean, gap = 0): void {
+    const st = this.el.style;
+    if (!r) { st.left = st.top = st.width = st.height = ""; this.el.classList.remove("split", "focused"); return; }
+    const whole = r.x === 0 && r.y === 0 && r.w === 1 && r.h === 1;
+    this.el.classList.toggle("split", !whole);
+    this.el.classList.toggle("focused", focused && !whole);
+    st.left = `calc(${r.x * 100}% + ${r.x > 0 ? gap : 0}px)`;
+    st.top = `calc(${r.y * 100}% + ${r.y > 0 ? gap : 0}px)`;
+    st.width = `calc(${r.w * 100}% - ${r.x > 0 ? gap : 0}px)`;
+    st.height = `calc(${r.h * 100}% - ${r.y > 0 ? gap : 0}px)`;
+    st.right = st.bottom = "auto";
+  }
+
+  /** Change this session's colour scheme (a profile's choice, or the setting). */
+  setScheme(id: SchemeId): void { this.scheme = id; this.setTheme(this.dark); }
+
+  /** Write raw input as if typed (broadcast from another pane, snippets). */
+  type(data: string): void { if (!this.ended && data) this.conn?.send(data); }
+
+  /** All of the scrollback as plain text (for export). */
+  fullText(): string { return bufferTail(this.term.buffer.active, this.term.buffer.active.length); }
 
   private ctx = (e: MouseEvent) => { e.preventDefault(); this.o.hooks.onContextMenu(e.clientX, e.clientY); };
 
@@ -184,6 +301,7 @@ export class LiveSession {
       case "zoomReset": h.onZoom(0); break;
       case "askAgent": h.onAskAgent(); break;
       case "history": h.onHistory?.(); break;
+      default: h.onShortcut?.(sc); break;
     }
     return false;
   }
@@ -224,7 +342,7 @@ export class LiveSession {
   /** Connect the output/input streams. The host replays scrollback to a new connection, so this works for reattach too. */
   bind(id: string, conn: PtyLink): void {
     this.id = id; this.conn = conn;
-    const d = this.term.onData((s) => { conn.send(s); this.track(s); });
+    const d = this.term.onData((s) => { conn.send(s); this.track(s); this.o.hooks.onInput?.(s, this.id); });
     const b = this.term.onBinary((s) => conn.send(Uint8Array.from(s, (c) => c.charCodeAt(0))));
     const r = this.term.onResize(({ cols, rows }) => conn.resize(cols, rows));
     this.offs.push(() => d.dispose(), () => b.dispose(), () => r.dispose());
@@ -244,21 +362,23 @@ export class LiveSession {
     try { this.fit.fit(); } catch { /* not laid out yet */ }
   }
 
-  show(): void {
+  show(focus = true): void {
+    const was = this.visible;
     this.visible = true;
     this.el.classList.remove("hidden");
-    this.renderer.resume();
-    this.el.dataset.renderer = this.renderer.kind;
-    requestAnimationFrame(() => { if (!this.visible) return; this.safeFit(); this.term.refresh(0, this.term.rows - 1); this.term.focus(); });
+    if (!was) { this.renderer.resume(); this.el.dataset.renderer = this.renderer.kind; }
+    requestAnimationFrame(() => { if (!this.visible) return; this.safeFit(); this.term.refresh(0, this.term.rows - 1); if (focus) this.term.focus(); });
   }
+  get shown(): boolean { return this.visible; }
   hide(): void {
+    if (!this.visible && this.el.classList.contains("hidden")) return;
     this.visible = false;
     this.scheduleFit.cancel();
     this.el.classList.add("hidden");
     this.renderer.suspend();
   }
   focus(): void { this.term.focus(); }
-  setTheme(dark: boolean): void { this.dark = dark; this.term.options.theme = termTheme(dark); this.renderer.refresh(); }
+  setTheme(dark: boolean): void { this.dark = dark; this.term.options.theme = schemeTheme(this.scheme, dark); this.renderer.refresh(); }
 
   /** Apply changed settings to the live terminal. */
   apply(s: TermSettings, os: OsKind = this.o.os): void {
@@ -271,6 +391,7 @@ export class LiveSession {
       if (k === "fontFamily" || k === "fontSize" || k === "lineHeight" || k === "letterSpacing") metrics = true;
     }
     this.settings = s;
+    if (!this.o.scheme && s.scheme !== this.scheme) this.setScheme(s.scheme);
     this.renderer.prefer(s.renderer);
     if (metrics) { this.renderer.refresh(); this.scheduleFit(); }
   }
@@ -285,7 +406,7 @@ export class LiveSession {
   // ---- find
   find(term: string, opts: { caseSensitive: boolean; regex: boolean }, dir: 1 | -1 = 1, incremental = false): boolean {
     if (!term) { this.search.clearDecorations(); return false; }
-    const so: ISearchOptions = { caseSensitive: opts.caseSensitive, regex: opts.regex, incremental, decorations: findColors(this.dark) };
+    const so: ISearchOptions = { caseSensitive: opts.caseSensitive, regex: opts.regex, incremental, decorations: findColors(schemeIsDark(this.scheme, this.dark)) };
     try { return dir === 1 ? this.search.findNext(term, so) : this.search.findPrevious(term, so); } catch { return false; }
   }
   clearFind(): void { this.search.clearDecorations(); this.term.clearSelection(); }
@@ -298,6 +419,7 @@ export class LiveSession {
     this.el.removeEventListener("contextmenu", this.ctx);
     this.el.removeEventListener("paste", this.onPaste, true);
     this.el.removeEventListener("mouseup", this.onMouseUp);
+    this.el.removeEventListener("mousedown", this.onDown);
     this.scheduleFit.cancel();
     this.offs.forEach((f) => { try { f(); } catch { /* ignore */ } });
     this.offs = [];
