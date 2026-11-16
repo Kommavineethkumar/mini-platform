@@ -24,6 +24,8 @@ export * from "./sidebarPrivacy"; // privacy of sidebar rows (AK9 gap, phase 3)
 export * from "./suggestions"; // widget suggestions (AK10)
 // Collaborative rooms: scope, roles, capabilities, document and wire shapes (docs/design/collaborative-sdk-and-accessibility.md).
 export * from "./collab";
+// `host.git` result shapes and a unified-patch parser (crates/mini-caps/src/git.rs).
+export * from "./git";
 import type { CollabRole, CollabScope, WireLocal } from "./collab";
 export * as topbarActivities from "./topbarActivities"; // proactive top-bar activities (AK18); a namespace because the names are generic
 
@@ -56,7 +58,7 @@ export interface FsByteRange { start: number; end: number }
 export interface SettingDef { key: string; type: "string" | "number" | "boolean" | "enum" | "secret"; title: string; description?: string; options?: string[]; default?: unknown }
 
 export type CapabilityId =
-  | "storage.kv" | "host.fs" | "host.pty" | "host.process" | "net.fetch" | "host.webview" | "vault" | "model"
+  | "storage.kv" | "host.fs" | "host.git" | "host.pty" | "host.process" | "net.fetch" | "host.webview" | "vault" | "model"
   | "actions.invoke" | "notify" | "portal.api" | "shell.views" | "activity.read" | "browser.data"
   | "schedule" | "device.microphone" | "shell.sidebar" | "host.service" | "host.metrics" | "system.read";
 

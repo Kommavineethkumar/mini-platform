@@ -1,10 +1,28 @@
 import type { CapCaller } from "./caps";
 
-export interface PtySpawnOptions { cwd?: string; shell?: string; cols?: number; rows?: number; env?: Record<string, string> }
+export interface PtySpawnOptions {
+  cwd?: string; cols?: number; rows?: number; env?: Record<string, string>;
+  /** The program to run instead of the login shell: an absolute path, or a bare name looked up on PATH (custom profiles). */
+  shell?: string;
+  /** Arguments for `shell`. */
+  args?: string[];
+  /** A name the person gave this terminal (shown instead of the shell's title). */
+  name?: string;
+}
 export interface PtySession {
   id: string; pid?: number; cwd?: string; shell?: string; title?: string; cols?: number; rows?: number;
-  status?: "running" | "exited" | string; exitCode?: number | null; createdAt?: number; startedAt?: number; [k: string]: unknown;
+  status?: "running" | "exited" | string; exitCode?: number | null; createdAt?: number; startedAt?: number;
+  /** Where the shell started; `cwd` is the folder it last announced (OSC 7), else this. */
+  startCwd?: string;
+  /** The name a person gave (`rename`); `title` mirrors it. `oscTitle` is what the shell set. */
+  customName?: string | null; oscTitle?: string | null;
+  /** Shell integration (OSC 133): the last command's exit code and whether one is running now. */
+  lastExitCode?: number | null; commandRunning?: boolean;
+  bells?: number; lastOutputAt?: number | null;
+  [k: string]: unknown;
 }
+
+export interface PtySnapshot { id: string; text: string; bytes: number; truncated: boolean }
 
 export interface PtyConnection {
   /** Send keyboard input (text is UTF-8 encoded into a binary frame). */
@@ -25,6 +43,14 @@ export interface PtyApi {
   kill(id: string): Promise<void>;
   resize(id: string, cols: number, rows: number): Promise<void>;
   write(id: string, data: string): Promise<void>;
+  /** One session's live metadata. */
+  info(id: string): Promise<PtySession>;
+  /** Name a session (`null` or "" clears it). */
+  rename(id: string, name: string | null): Promise<PtySession>;
+  /** Report the folder or title from the view's own shell-integration parsing. */
+  update(id: string, meta: { cwd?: string; title?: string }): Promise<PtySession>;
+  /** Recent scrollback as plain text (ANSI stripped), for export or search. */
+  snapshot(id: string, maxBytes?: number): Promise<PtySnapshot>;
   connect(id: string): PtyConnection;
 }
 
@@ -46,6 +72,10 @@ export function makePty(d: PtyDeps): PtyApi {
     async kill(id) { await d.cap("host.pty", "kill", { id }); },
     async resize(id, cols, rows) { await d.cap("host.pty", "resize", { id, cols, rows }); },
     async write(id, data) { await d.cap("host.pty", "write", { id, data }); },
+    info: (id) => d.cap<PtySession>("host.pty", "info", { id }),
+    rename: (id, name) => d.cap<PtySession>("host.pty", "rename", { id, name: name || null }),
+    update: (id, meta) => d.cap<PtySession>("host.pty", "update", { id, ...meta }),
+    snapshot: (id, maxBytes) => d.cap<PtySnapshot>("host.pty", "snapshot", maxBytes ? { id, maxBytes } : { id }),
     connect(id) { return connectPty(d.wsUrl(`/api/v1/ws/pty/${encodeURIComponent(id)}`), (u) => d.openSocket(u)); },
   };
 }

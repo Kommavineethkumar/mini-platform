@@ -17,6 +17,7 @@ export function capabilityInfo(id: string, c: Partial<CapabilityRequest> & { con
     case "storage.kv": return { id, title: "Its own storage", sentence: "Keep its own data on this Mac", sensitive: false };
     case "host.fs":
       return { id, title: rw ? "Files (read and change)" : "Files (read)", sentence: `${rw ? "Read and change" : "Read"} files in ${roots.length ? join(roots) : "folders you pick"}`, sensitive: rw };
+    case "host.git": return { id, title: rw ? "Git (read and change)" : "Git (read)", sentence: `${rw ? "See and change (stage, commit, worktrees)" : "See (status, diffs, history)"} git repositories in ${roots.length ? join(roots) : "folders you pick"}`, sensitive: rw };
     case "host.pty": return { id, title: "Terminal", sentence: "Open terminal sessions on this Mac", sensitive: true };
     case "host.process": return { id, title: "Run programs", sentence: cmds.length ? `Run programs on this Mac: ${join(cmds)}` : "Run programs on this Mac", sensitive: true };
     case "net.fetch": {

@@ -28,7 +28,7 @@ describe("the install review preview", () => {
     const fallback: string[] = [];
     for (const id of CAPABILITY_IDS) {
       const r = review({ id, hosts: ["a.example.com"], roots: ["${workspace}"], mode: "r" });
-      if (id === "net.fetch" || id === "host.fs" || id === "system.read") continue; // built from the request, checked below
+      if (id === "net.fetch" || id === "host.fs" || id === "host.git" || id === "system.read") continue; // built from the request, checked below
       if (r.sentence === "Use a Mini capability") { fallback.push(id); continue; } // the shell has no sentence of its own for these either
       expect(shell, `${id}: ${r.sentence}`).toContain(r.sentence);
       expect(shell).toContain(r.title);
@@ -44,6 +44,9 @@ describe("the install review preview", () => {
     expect(review({ id: "host.fs", roots: ["${workspace}"], mode: "r" })).toMatchObject({ title: "Files (read)", sentence: "Read files in ${workspace}", sensitive: false });
     expect(review({ id: "host.fs", roots: ["${workspace}"], mode: "rw" })).toMatchObject({ title: "Files (read and change)", sentence: "Read and change files in ${workspace}", sensitive: true });
     expect(review({ id: "host.fs" }).sentence).toBe("Read files in folders you pick");
+    expect(review({ id: "host.git", roots: ["${workspace}"], mode: "r" })).toMatchObject({ title: "Git (read)", sentence: "See (status, diffs, history) git repositories in ${workspace}", sensitive: false });
+    expect(review({ id: "host.git", roots: ["${workspace}"], mode: "rw" })).toMatchObject({ title: "Git (read and change)", sensitive: true });
+    expect(shell).toContain('case "host.git": return { id, title: rw ? "Git (read and change)" : "Git (read)"');
     expect(shell).toContain("folders you pick");
     expect(shell).toContain("Send and receive data with");
     expect(shell).toContain("Read and change");
