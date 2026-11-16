@@ -18,7 +18,7 @@ import { activityNow, activityState, buildPresented, routeAct } from "../../stat
 import { audienceContext } from "../../state/audience";
 import { presenter, wireIsland } from "../../state/islandWire";
 import { criticallyDamped, sampleCurve } from "./curve";
-import { clipPath, geometry, type Geometry } from "./geometry";
+import { barClip, clipPath, dockRect, geometry, type Geometry } from "./geometry";
 import { ModeController, type Box, type ModeEnv, type PlayHandle } from "./modeController";
 import { isDown, isUp, nativeAccelerator, readShortcut, shortcutLabel } from "./shortcut";
 import { dock, globalShortcut, ISLAND_ITEM_ID, markRegistered, pillW, SESSION_ITEM_ID, shortcut, takeover, watchShortcut } from "./hostState";
@@ -37,9 +37,20 @@ const frames = (n: number) => new Promise<void>((resolve) => {
   requestAnimationFrame(step);
 });
 
+/** The band's left corner the shell keeps while Voice is up: the sidebar button and the title (px from the band's left edge; 0 when they are not on screen). */
+function bandKeep(barX: number): number {
+  if (typeof document === "undefined") return 0;
+  const ends = [document.querySelector<HTMLElement>(".topband > button"), document.querySelector<HTMLElement>(".topband .tb-title")]
+    .map((el) => (el ? el.getBoundingClientRect() : null))
+    .filter((r): r is DOMRect => !!r && r.width > 0)
+    .map((r) => r.right);
+  return ends.length ? Math.min(360, Math.max(0, Math.ceil(Math.max(...ends) + 8 - barX))) : 0;
+}
+
 export function currentGeometry(): Geometry {
   const m = sidebarMode.value;
-  return geometry({ winW: winW.value, winH: winH.value, sbw: m === "full" ? sidebarWidth.value : m === "rail" ? 68 : 0, desktop, sidebarFull: m === "full" });
+  const sbw = m === "full" ? sidebarWidth.value : m === "rail" ? 68 : 0;
+  return geometry({ winW: winW.value, winH: winH.value, sbw, desktop, sidebarFull: m === "full", keep: bandKeep(sbw) });
 }
 
 /** The DOM half of the mode change: place the wrapper, run the animation, report where it got to. */
@@ -59,7 +70,7 @@ function domEnv(wrap: () => HTMLDivElement | null, post: (msg: Record<string, un
       if (box === "none") { w.style.clipPath = ""; atRest(); return; }
       const r = box === "stage" ? g.stage : g.bar;
       w.style.left = `${r.x}px`; w.style.top = `${r.y}px`; w.style.width = `${r.w}px`; w.style.height = `${r.h}px`;
-      w.style.clipPath = box === "stage" && amount < 1 ? clipPath(amount, g) : "";
+      w.style.clipPath = box === "stage" && amount < 1 ? clipPath(amount, g) : box === "band" ? barClip(g) : "";
     },
     play({ plan, from, to }, done): PlayHandle {
       const w = wrap();
@@ -105,14 +116,10 @@ function domEnv(wrap: () => HTMLDivElement | null, post: (msg: Record<string, un
 /** The most the Island app may ask for in the band (px). */
 const DOCK_MAX = { w: 560, h: 440 };
 
-/** Where the docked pill / card sits: centred on the band's middle slot; the 30 px pill is centred in the 48 px band. */
-export function dockRect(slot: { left: number; width: number } | null, want: { w: number; h: number }, winWidth: number, g: Geometry): { x: number; y: number; w: number; h: number } {
-  const w = Math.max(0, Math.min(want.w, winWidth - 16));
-  const centre = slot ? slot.left + slot.width / 2 : g.bar.x + g.bar.w / 2;
-  const x = Math.max(8, Math.min(centre - w / 2, winWidth - 8 - w));
-  return { x: Math.round(x), y: 9, w, h: want.h };
-}
+export { dockRect };
 
+/** The microphone is on for Voice (or the retired Voice Island): the shell's own indicator says so. */
+const voiceMicLive = () => { const m = micActive.peek(); return !!m && (m.appId === VOICE_ID || m.appId === VOICE_ISLAND_ID); };
 const editable = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
 const nameOf = (id: string) => (id.startsWith("core") ? "Mini" : appById.value.get(id)?.manifest.name ?? id);
 
@@ -142,8 +149,9 @@ export function IslandHost() {
         w.style.left = "0px"; w.style.top = "0px"; w.style.width = `${DOCK_MAX.w}px`; w.style.height = `${DOCK_MAX.h}px`;
         return;
       }
-      const slot = (document.querySelector(".island-slot") ?? document.querySelector(".tb-center"))?.getBoundingClientRect() ?? null;
-      const r = dockRect(slot, dock.value, winW.value, currentGeometry());
+      const slotEl = document.querySelector(".island-slot");
+      const slot = (slotEl ?? document.querySelector(".tb-center"))?.getBoundingClientRect() ?? null;
+      const r = dockRect(slot && { left: slot.left, width: slot.width, height: slotEl ? slot.height : undefined }, dock.value, winW.value, currentGeometry());
       w.dataset.box = "dock";
       w.style.clipPath = "";
       w.style.left = `${r.x}px`; w.style.top = `${r.y}px`; w.style.width = `${r.w}px`; w.style.height = `${r.h}px`;
@@ -225,7 +233,9 @@ export function IslandHost() {
         if (up) { const c = frameById(ISLAND_ITEM_ID) ?? voiceFrame(); if (c?.ready) post(c, { type: "command", name: "voice.escape", args: {} }); return true; }
         return false;
       }
-      if (!up) return false;
+      // Mute and stop work whenever Voice is live, docked pill or not: the microphone being on is enough (a session that
+      // is open without it, in the island at rest, is the card: it also takes them). They do nothing when Voice is idle.
+      if (!up && !card && !voiceMicLive()) return false;
       if (mod && e.shiftKey && !e.altKey && e.key.toLowerCase() === "m") { voiceCommand("voice.mute"); return true; }
       if (mod && !e.shiftKey && !e.altKey && e.key === ".") { voiceCommand("voice.end"); return true; }
       return false;

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { criticallyDamped as sdkCurve } from "../../../../../sdk/js/src/island";
 import { MIC_CHIP } from "../../state/island";
 import { criticallyDamped, sampleCurve } from "./curve";
-import { clipInsets, clipPath, geometry } from "./geometry";
+import { barClip, clipInsets, clipPath, dockRect, geometry } from "./geometry";
 import { ModeController, type Box, type ModeEnv } from "./modeController";
 import { globalShortcut, markRegistered, shortcut, watchShortcut } from "./hostState";
 import { DEFAULT_SHORTCUT } from "./shortcut";
@@ -25,6 +25,21 @@ describe("geometry", () => {
     expect(clipPath(0.5, full)).toBe("inset(0px 0px 426px 0px)");
     expect(clipInsets(2, full).bottom).toBe(0);
     expect(clipInsets(-1, full).bottom).toBe(852);
+  });
+  it("keeps the shell's corner of the band (sidebar button, title) out of the clip, and never more than a third of it", () => {
+    const g = geometry({ winW: 1440, winH: 900, sbw: 238, desktop: true, sidebarFull: true, keep: 120 });
+    expect(g.keep).toBe(120);
+    expect(barClip(g)).toBe("inset(0px 0px 0px 120px)");
+    expect(clipInsets(0, g).left).toBe(120);
+    expect(clipInsets(1, g).left).toBe(0);
+    expect(geometry({ winW: 300, winH: 400, sbw: 0, desktop: false, sidebarFull: false, keep: 500 }).keep).toBe(100);
+    expect(barClip(full)).toBe("");
+  });
+  it("centres the docked pill in the band from its own height, not a fixed 9 px", () => {
+    const g = geometry({ winW: 1440, winH: 900, sbw: 238, desktop: false, sidebarFull: true });
+    expect(dockRect({ left: 600, width: 200, height: 30 }, { w: 200, h: 30 }, 1440, g).y).toBe(9);
+    expect(dockRect({ left: 600, width: 200, height: 44 }, { w: 200, h: 44 }, 1440, g).y).toBe(2);
+    expect(dockRect(null, { w: 200, h: 30 }, 1440, g).y).toBe(9);
   });
   it("survives a tiny window", () => {
     const g = geometry({ winW: 300, winH: 20, sbw: 400, desktop: false, sidebarFull: false });

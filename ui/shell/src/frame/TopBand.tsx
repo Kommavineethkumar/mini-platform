@@ -1,4 +1,4 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { Icon, IconButton, MenuItem, MenuSep, Popover, formatShortcut } from "@mini/kit";
 import { setMode, sidebarMode, sidebarSheet, sidebarCollapsed, sidebarHidden, layout, focused, activeLabel, toggleAgentPanel, agentApp, connection, maxPanes, paletteOpen, soloPane, islandEntries, islandOpen, peerWindows, winW } from "../state/store";
 import { hasActivities } from "../state/islandActivities";
@@ -10,13 +10,15 @@ import { columns } from "../state/layout";
 import { IslandCard, IslandView } from "./Island";
 import { IslandHost } from "./voice/IslandHost";
 import { takeover } from "./voice/hostState";
+import { startVoice, voiceAvailable } from "./voice/start";
+import { presenter } from "../state/islandWire";
 import { appName } from "../state/sidebar";
 import { statusView, wireStatus, type ShownStatus } from "../state/status";
 import { appCommand } from "./appCommand";
 import { TopbarActions } from "./TopbarActions";
 import { TopbarWidgets } from "./TopbarWidgets";
 import { RelayIndicator } from "./RelayIndicator";
-import { presenting, setPresenting } from "../state/audience";
+import { lockedNow, presenting, setPresenting } from "../state/audience";
 import { dnd, dndEnds, setDnd, wireProactive } from "../state/proactive";
 import { DND_DURATIONS } from "../state/proactiveModel";
 import "./intents.css";
@@ -26,6 +28,8 @@ import { CollabStatusPill } from "@mini/kit";
 import { focusedCollab, inTeamContext, setAppCollabMode } from "../state/collabScope";
 import { shellSkin, shellStageMode } from "../state/stageMode";
 import { openRuntimeSwitcher } from "./RuntimeSwitcher";
+import { useRelayStatus } from "../pages/relay/useRelayStatus";
+import { navigate } from "../state/store";
 
 // ---------------------------------------------------------------- status items (CONTRACT § 5)
 
@@ -77,45 +81,80 @@ function StatusItems() {
   );
 }
 
-/** The Presenting switch (AK9): screen sharing mode. While it is on, private details of widgets are hidden everywhere. */
-function PresentingSwitch() {
-  const on = presenting.value;
+/**
+ * Active-state chips (AK9, AK18). A secondary switch lives in the Controls menu while it is off; the moment it is on, the band
+ * says so with a chip that also turns it off, so Presenting or Do Not Disturb can never be forgotten.
+ */
+function ActiveChips() {
+  useEffect(() => { wireProactive(); }, []);
+  const presentingOn = presenting.value;
+  const dndOn = dnd.value;
+  const until = dndEnds.value;
+  const hm = until ? new Date(until).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "";
+  if (!presentingOn && !dndOn) return null;
   return (
     <>
-      {on && <span class="tb-pres-chip nodrag" role="status"><Icon name="eyeoff" size={12} />Presenting</span>}
-      <button type="button" class="ib tb-pres" aria-pressed={on} aria-label={on ? "Stop presenting: show private details again" : "Presenting: hide private details"}
-        title={on ? "Presenting: private details are hidden. Press to show them again." : "Presenting: hide private details while you share your screen"} onClick={() => setPresenting(!on)}>
-        <Icon name={on ? "eyeoff" : "eye"} size={15} />
-      </button>
+      {presentingOn && (
+        <button type="button" class="tb-chip tb-pres-chip nodrag" aria-pressed="true" title="Presenting: private details are hidden. Press to show them again." aria-label="Stop presenting: show private details again" onClick={() => setPresenting(false)}>
+          <Icon name="eyeoff" size={12} />Presenting
+        </button>
+      )}
+      {dndOn && (
+        <button type="button" class="tb-chip tb-dnd-chip nodrag" data-testid="dnd-switch" aria-pressed="true" title={`Do Not Disturb is on${hm ? ` until ${hm}` : ""}. Only urgent alerts come through. Press to turn it off.`} aria-label="Turn off Do Not Disturb" onClick={() => void setDnd(false)}>
+          <Icon name="bell" size={12} />Do Not Disturb{hm ? ` · ${hm}` : ""}
+        </button>
+      )}
     </>
   );
 }
 
 /**
- * Do Not Disturb (AK18): while it is on, apps' proactive alerts in the top bar stay quiet, except the urgent ones, and native
- * notifications follow if the person chose so. Off: a press asks for how long. On: a press turns it off.
+ * One calm Controls button for the band's secondary switches: Presenting, Do Not Disturb, windows and runtimes, the relay when it
+ * is idle. Each shows its state inside the menu; the ones that are on also show as a chip in the band (ActiveChips), and a dot on
+ * the button says something inside is on.
  */
-function DndSwitch() {
-  useEffect(() => { wireProactive(); }, []);
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
-  const on = dnd.value;
-  const until = dndEnds.value;
-  const hm = until ? new Date(until).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "";
-  const tip = on ? `Do Not Disturb is on${hm ? ` until ${hm}` : ""}. Only urgent alerts come through. Press to turn it off.` : "Do Not Disturb: hold back alerts from apps";
+function TopbarControls({ focusMode, others, relayIdle }: { focusMode: boolean; others: number; relayIdle: boolean }) {
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  const [dndPick, setDndPick] = useState(false);
+  const presentingOn = presenting.value;
+  const dndOn = dnd.value;
+  const live = presentingOn || dndOn;
+  const close = () => { setAt(null); setDndPick(false); };
+  const open = (e: MouseEvent) => {
+    if (at) { close(); return; }
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    setAt({ x: r.right - 248, y: r.bottom + 6 });
+  };
   return (
-    <>
-      {on && <span class="tb-dnd-chip nodrag" role="status"><Icon name="bell" size={12} />Do Not Disturb{hm ? ` · ${hm}` : ""}</span>}
-      <button type="button" class="ib tb-dnd nodrag" data-testid="dnd-switch" aria-pressed={on} aria-haspopup={on ? undefined : "menu"} aria-label={on ? "Turn off Do Not Disturb" : "Do Not Disturb"} title={tip}
-        onClick={(e) => { if (on) void setDnd(false); else { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.right - 220, y: r.bottom + 6 }); } }}>
-        <Icon name="bell" size={15} />
+    <span class="tb-ctl nodrag">
+      <button type="button" class="ib tb-controls" data-testid="topbar-controls" aria-label="Controls" aria-haspopup="menu" aria-expanded={!!at} title="Controls: presenting, Do Not Disturb, windows" onClick={(e) => open(e as unknown as MouseEvent)}>
+        <Icon name="more" size={15} />
+        {live && <span class="tb-ctl-dot" aria-hidden="true" />}
+        {others > 0 && !live && <span class="tb-act-n num" aria-hidden="true">{others > 9 ? "9+" : others}</span>}
       </button>
-      {menu && (
-        <Popover x={menu.x} y={menu.y} width={220} label="Do Not Disturb" onClose={() => setMenu(null)}>
-          {DND_DURATIONS.map((d) => <MenuItem key={d.id} icon="bell" onClick={() => { setMenu(null); void setDnd(true, d.ms); }}>{d.label}</MenuItem>)}
+      {at && (
+        <Popover x={at.x} y={at.y} width={248} label="Controls" onClose={close}>
+          <MenuItem icon={presentingOn ? "eyeoff" : "eye"} check={presentingOn} sub={presentingOn ? "On: private details are hidden" : "Hide private details while you share your screen"} onClick={() => { close(); setPresenting(!presentingOn); }}>Presenting</MenuItem>
+          {dndOn
+            ? <MenuItem icon="bell" check sub="On: only urgent alerts come through" onClick={() => { close(); void setDnd(false); }}>Do Not Disturb</MenuItem>
+            : dndPick
+              ? DND_DURATIONS.map((d) => <MenuItem key={d.id} icon="bell" indent={12} onClick={() => { close(); void setDnd(true, d.ms); }}>{d.label}</MenuItem>)
+              : <MenuItem icon="bell" sub="Hold back alerts from apps" onClick={() => setDndPick(true)}>Do Not Disturb…</MenuItem>}
+          {!focusMode && <MenuSep />}
+          {!focusMode && <MenuItem icon="columns" sub={others ? `${others} other open` : undefined} onClick={() => { close(); openRuntimeSwitcher(); }}>Windows and runtimes</MenuItem>}
+          {relayIdle && <MenuItem icon="link" onClick={() => { close(); navigate("relay"); }}>Mini Relay</MenuItem>}
         </Popover>
       )}
-    </>
+    </span>
   );
+}
+
+/** The band's Relay chip: only while it has something to say (an error, or a paired session). Idle, it moves into Controls. */
+function useRelayIdle(): boolean {
+  const load = useRelayStatus(lockedNow.value);
+  const status = load.data?.status;
+  if (lockedNow.value || load.unavailable || load.error || !status || status.state === "stopped") return false;
+  return status.state === "running" && !(status.sessions && status.sessions > 0);
 }
 
 export function toggleSidebar() {
@@ -139,14 +178,31 @@ export function TopBand() {
   // While Voice Island owns the band it covers it: nothing underneath may take focus (it is also hidden from screen readers).
   // The strip and a view/sidebar skin hide the band (styles.css): it must not take focus or be read there either.
   const skin = shellSkin.value;
-  const covered = takeover.value !== "rest" || shellStageMode.value === "launcher-strip" || skin === "view" || skin === "sidebar";
+  // Voice up (the island app covers the middle of the band): the sidebar button and the title stay live (the host leaves their
+  // corner uncovered, voice/geometry.ts), the controls under the app's frame cannot take focus or be read (`inert` below).
+  const voiceUp = takeover.value !== "rest";
+  const covered = shellStageMode.value === "launcher-strip" || skin === "view" || skin === "sidebar";
   const collab = focusedCollab.value;
   const others = peerWindows.value.length;
   // A single-surface layout mode (X8) keeps the band to the essentials and offers the way back.
   const lm = layoutMode.value;
   const focusMode = lm !== "shell";
   // Nothing for the island to say: it steps back until hovered or focused (styles.css `.tb-center.idle`).
-  const islandIdle = !covered && !islandOpen.value && !micActive.value && !hasActivities.value && islandEntries.value.every((e) => e.kind === "rest");
+  const islandIdle = !covered && !voiceUp && !islandOpen.value && !micActive.value && !hasActivities.value && islandEntries.value.every((e) => e.kind === "rest");
+  const relayIdle = useRelayIdle();
+  const rightRef = useRef<HTMLDivElement>(null);
+  // The shell's microphone chip sits left of the band's right-hand controls, wherever they end up (voice/voice.css `.vi-mic`).
+  useEffect(() => {
+    const el = rightRef.current;
+    if (!el) return;
+    const write = () => document.documentElement.style.setProperty("--tb-right-w", `${Math.round(el.getBoundingClientRect().width)}px`);
+    write();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(write);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const voiceButton = !focusMode && presenter.value === "app" && voiceAvailable();
   return (
     <>
     <header class="topband" onMouseDown={windowDrag} aria-label="Window" aria-hidden={covered ? "true" : undefined} {...({ inert: covered } as object)}>
@@ -159,8 +215,9 @@ export function TopBand() {
           {sub && <div class="b">{sub}</div>}
         </div>
       ) : null}
-      <div class={`tb-center nodrag${islandIdle ? " idle" : ""}`}><IslandView /></div>
+      <div class={`tb-center nodrag${islandIdle ? " idle" : ""}`} aria-hidden={voiceUp ? "true" : undefined} {...({ inert: voiceUp } as object)}><IslandView /></div>
       <span class="window-drag-space" style={{ flex: 1 }} />
+      <div ref={rightRef} class="tb-right" aria-hidden={voiceUp ? "true" : undefined} {...({ inert: voiceUp } as object)}>
       {solo && <PaneBandActions item={solo} />}
       {connection.value === "reconnecting" && <span class="conn" role="status">Reconnecting…</span>}
       <TopbarActions />
@@ -170,7 +227,7 @@ export function TopBand() {
         </button>
       )}
       {!focusMode && <TopbarWidgets />}
-      <RelayIndicator />
+      {!relayIdle && <RelayIndicator />}
       {collab && (
         <span class="tb-collab nodrag">
           <CollabStatusPill scope={collab.scope} peers={collab.report.peers} status={collab.report.status} compact={winW.value < 1100} personalCopy={collab.personalCopy}
@@ -178,13 +235,11 @@ export function TopBand() {
         </span>
       )}
       <StatusItems />
-      <PresentingSwitch />
-      <DndSwitch />
+      <ActiveChips />
       {!focusMode && <div class="tb-layouts" role="group" aria-label="Layout">
         {([1, 2, 3] as const).map((m) => (
           <button key={m} type="button" class="ib" aria-label={`${m} pane${m > 1 ? "s" : ""}`} aria-pressed={layout.value.mode === m} title={`${m} pane${m > 1 ? "s" : ""} (${formatShortcut(`Mod+${m}`)})`}
-            disabled={m > maxPanes.value} onClick={() => setMode(m)}
-            style={{ background: mode === m ? "var(--raised)" : undefined, boxShadow: mode === m ? "var(--pill-shadow)" : undefined, color: mode === m ? "var(--ink)" : "var(--ink2)", opacity: m > maxPanes.value ? 0.35 : undefined, borderRadius: 7 }}>
+            disabled={m > maxPanes.value} onClick={() => setMode(m)} data-on={mode === m ? "1" : undefined}>
             <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <rect x="2" y="3" width="12" height="10" rx="1.6" />{m >= 2 && <path d="M8 3v10" />}{m === 3 && <path d="M5 3v10M11 3v10" />}
             </svg>
@@ -192,13 +247,10 @@ export function TopBand() {
         ))}
         <LayoutPickerButton />
       </div>}
-      {!focusMode && (
-        <span class="tb-win nodrag">
-          <IconButton icon="columns" label={others ? `Windows and runtimes, ${others} other open` : "Windows and runtimes"} onClick={(e) => openRuntimeSwitcher(e.currentTarget as HTMLElement)} />
-          {others > 0 && <span class="tb-act-n num" aria-hidden="true">{others > 9 ? "9+" : others}</span>}
-        </span>
-      )}
+      {voiceButton && <IconButton icon="mic" label="Start voice" title="Start voice" onClick={() => startVoice("button")} />}
+      <TopbarControls focusMode={focusMode} others={others} relayIdle={relayIdle} />
       <IconButton icon="agent" label={agentOpen ? "Close agent panel" : "Open agent panel"} color="var(--agent)" active={agentOpen} onClick={toggleAgentPanel} />
+      </div>
       <IslandCard />
     </header>
     <IslandHost />
