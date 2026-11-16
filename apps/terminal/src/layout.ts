@@ -1,0 +1,201 @@
+// Tabs and split panes. Pure (no DOM): a tab holds a binary tree of panes, each pane shows one host session.
+// The view keeps this in storage.kv so reopening Terminal restores the same tabs and splits around sessions that kept running.
+
+export type SplitDir = "row" | "col"; // row: side by side (split right); col: stacked (split down)
+
+export type Layout =
+  | { kind: "pane"; id: string }
+  | { kind: "split"; dir: SplitDir; ratio: number; a: Layout; b: Layout };
+
+export interface Tab {
+  /** Stable id of the tab (not a session id: the first pane can close while the tab stays). */
+  key: string;
+  /** A name the person gave the tab; empty = follow the focused pane's title. */
+  name: string;
+  layout: Layout;
+  /** The pane that has the keyboard. */
+  focus: string;
+  /** Type into every pane of this tab at once. */
+  broadcast?: boolean;
+}
+
+export interface Rect { x: number; y: number; w: number; h: number }
+
+export const RATIO_MIN = 0.12;
+export const MAX_PANES = 8;
+
+const clampRatio = (r: number) => (Number.isFinite(r) ? Math.min(1 - RATIO_MIN, Math.max(RATIO_MIN, r)) : 0.5);
+
+export const pane = (id: string): Layout => ({ kind: "pane", id });
+
+/** Pane ids in reading order (left to right, top to bottom). */
+export function panes(l: Layout): string[] {
+  return l.kind === "pane" ? [l.id] : [...panes(l.a), ...panes(l.b)];
+}
+
+/** Split `target` and put `id` after it (right of it for "row", below it for "col"). Unchanged when `target` is not in the tree. */
+export function split(l: Layout, target: string, id: string, dir: SplitDir): Layout {
+  if (l.kind === "pane") return l.id === target ? { kind: "split", dir, ratio: 0.5, a: l, b: pane(id) } : l;
+  const a = split(l.a, target, id, dir);
+  if (a !== l.a) return { ...l, a };
+  const b = split(l.b, target, id, dir);
+  return b !== l.b ? { ...l, b } : l;
+}
+
+/** Remove a pane; its sibling takes the space. `null` when the last pane goes. */
+export function remove(l: Layout, id: string): Layout | null {
+  if (l.kind === "pane") return l.id === id ? null : l;
+  const a = remove(l.a, id);
+  const b = remove(l.b, id);
+  if (!a) return b;
+  if (!b) return a;
+  return a === l.a && b === l.b ? l : { ...l, a, b };
+}
+
+/** Swap one pane's session for another (a pane whose shell ended can start a new one in place). */
+export function replace(l: Layout, from: string, to: string): Layout {
+  if (l.kind === "pane") return l.id === from ? pane(to) : l;
+  const a = replace(l.a, from, to), b = replace(l.b, from, to);
+  return a === l.a && b === l.b ? l : { ...l, a, b };
+}
+
+/** Where each pane goes, as fractions (0..1) of the screen. */
+export function rects(l: Layout, r: Rect = { x: 0, y: 0, w: 1, h: 1 }, out = new Map<string, Rect>()): Map<string, Rect> {
+  if (l.kind === "pane") { out.set(l.id, r); return out; }
+  const k = clampRatio(l.ratio);
+  if (l.dir === "row") {
+    rects(l.a, { x: r.x, y: r.y, w: r.w * k, h: r.h }, out);
+    rects(l.b, { x: r.x + r.w * k, y: r.y, w: r.w * (1 - k), h: r.h }, out);
+  } else {
+    rects(l.a, { x: r.x, y: r.y, w: r.w, h: r.h * k }, out);
+    rects(l.b, { x: r.x, y: r.y + r.h * k, w: r.w, h: r.h * (1 - k) }, out);
+  }
+  return out;
+}
+
+/** A draggable divider: `path` names the split it resizes ("" = the root, then "a"/"b" per level). */
+export interface Divider { path: string; dir: SplitDir; at: number; span: Rect; ratio: number }
+
+export function dividers(l: Layout, r: Rect = { x: 0, y: 0, w: 1, h: 1 }, path = "", out: Divider[] = []): Divider[] {
+  if (l.kind === "pane") return out;
+  const k = clampRatio(l.ratio);
+  if (l.dir === "row") {
+    out.push({ path, dir: "row", at: r.x + r.w * k, span: r, ratio: k });
+    dividers(l.a, { x: r.x, y: r.y, w: r.w * k, h: r.h }, path + "a", out);
+    dividers(l.b, { x: r.x + r.w * k, y: r.y, w: r.w * (1 - k), h: r.h }, path + "b", out);
+  } else {
+    out.push({ path, dir: "col", at: r.y + r.h * k, span: r, ratio: k });
+    dividers(l.a, { x: r.x, y: r.y, w: r.w, h: r.h * k }, path + "a", out);
+    dividers(l.b, { x: r.x, y: r.y + r.h * k, w: r.w, h: r.h * (1 - k) }, path + "b", out);
+  }
+  return out;
+}
+
+/** Set the ratio of the split at `path`. */
+export function setRatio(l: Layout, path: string, ratio: number): Layout {
+  if (l.kind === "pane") return l;
+  if (!path) return { ...l, ratio: clampRatio(ratio) };
+  const [h, rest] = [path[0], path.slice(1)];
+  return h === "a" ? { ...l, a: setRatio(l.a, rest, ratio) } : { ...l, b: setRatio(l.b, rest, ratio) };
+}
+
+/** Make every split even again. */
+export function equalize(l: Layout): Layout {
+  return l.kind === "pane" ? l : { ...l, ratio: 0.5, a: equalize(l.a), b: equalize(l.b) };
+}
+
+/** The pane next to `from` in a direction, by geometry (the nearest pane whose edge touches and overlaps). */
+export function neighbor(l: Layout, from: string, dir: "left" | "right" | "up" | "down"): string | null {
+  const all = rects(l);
+  const r = all.get(from);
+  if (!r) return null;
+  const eps = 1e-6;
+  let best: { id: string; d: number } | null = null;
+  for (const [id, o] of all) {
+    if (id === from) continue;
+    let touches = false, overlap = 0, d = 0;
+    if (dir === "right") { touches = Math.abs(o.x - (r.x + r.w)) < eps; overlap = Math.min(r.y + r.h, o.y + o.h) - Math.max(r.y, o.y); d = Math.abs(o.y + o.h / 2 - (r.y + r.h / 2)); }
+    if (dir === "left") { touches = Math.abs(o.x + o.w - r.x) < eps; overlap = Math.min(r.y + r.h, o.y + o.h) - Math.max(r.y, o.y); d = Math.abs(o.y + o.h / 2 - (r.y + r.h / 2)); }
+    if (dir === "down") { touches = Math.abs(o.y - (r.y + r.h)) < eps; overlap = Math.min(r.x + r.w, o.x + o.w) - Math.max(r.x, o.x); d = Math.abs(o.x + o.w / 2 - (r.x + r.w / 2)); }
+    if (dir === "up") { touches = Math.abs(o.y + o.h - r.y) < eps; overlap = Math.min(r.x + r.w, o.x + o.w) - Math.max(r.x, o.x); d = Math.abs(o.x + o.w / 2 - (r.x + r.w / 2)); }
+    if (touches && overlap > eps && (!best || d < best.d)) best = { id, d };
+  }
+  return best?.id ?? null;
+}
+
+/** The next or previous pane in reading order, wrapping around. */
+export function cycle(l: Layout, from: string, step: 1 | -1): string {
+  const ids = panes(l);
+  const i = ids.indexOf(from);
+  if (i < 0) return ids[0]!;
+  return ids[(i + step + ids.length) % ids.length]!;
+}
+
+// ------------------------------------------------------------------ tabs
+
+let seq = 0;
+export const newTabKey = (now = Date.now()) => `t${now.toString(36)}${(seq++).toString(36)}`;
+
+export const tabOf = (tabs: Tab[], id: string) => tabs.find((t) => panes(t.layout).includes(id));
+
+/** Move the tab at `from` to index `to` (drag to reorder). */
+export function moveTab(tabs: Tab[], from: number, to: number): Tab[] {
+  if (from === to || from < 0 || from >= tabs.length) return tabs;
+  const next = [...tabs];
+  const [t] = next.splice(from, 1);
+  next.splice(Math.max(0, Math.min(next.length, to)), 0, t!);
+  return next;
+}
+
+/** Close one pane; a tab whose last pane closes goes away. Focus moves to the pane that took its place. */
+export function closePane(tabs: Tab[], id: string): Tab[] {
+  const out: Tab[] = [];
+  for (const t of tabs) {
+    if (!panes(t.layout).includes(id)) { out.push(t); continue; }
+    const layout = remove(t.layout, id);
+    if (!layout) continue;
+    const focus = t.focus === id ? (panes(layout)[0] ?? "") : t.focus;
+    out.push({ ...t, layout, focus });
+  }
+  return out;
+}
+
+/**
+ * Bring a saved arrangement in line with the sessions the host has now: panes whose session is gone are removed, sessions not in
+ * any tab get a tab of their own (in host order), and a focus that points nowhere moves to the first pane.
+ */
+export function reconcile(saved: Tab[], sessionIds: string[]): Tab[] {
+  const live = new Set(sessionIds);
+  const seen = new Set<string>();
+  const out: Tab[] = [];
+  for (const t of saved) {
+    let layout: Layout | null = t.layout;
+    for (const id of panes(t.layout)) if (!live.has(id) || seen.has(id)) layout = layout && remove(layout, id);
+    if (!layout) continue;
+    const ids = panes(layout);
+    ids.forEach((x) => seen.add(x));
+    out.push({ ...t, layout, focus: ids.includes(t.focus) ? t.focus : ids[0]! });
+  }
+  for (const id of sessionIds) if (!seen.has(id)) out.push({ key: newTabKey(), name: "", layout: pane(id), focus: id });
+  return out;
+}
+
+const isLayout = (v: unknown, depth = 0): v is Layout => {
+  if (!v || typeof v !== "object" || depth > 12) return false;
+  const o = v as Record<string, unknown>;
+  if (o.kind === "pane") return typeof o.id === "string" && o.id.length > 0 && o.id.length < 200;
+  return o.kind === "split" && (o.dir === "row" || o.dir === "col") && typeof o.ratio === "number" && isLayout(o.a, depth + 1) && isLayout(o.b, depth + 1);
+};
+
+/** Validate a stored arrangement; anything malformed is dropped (the sessions then get tabs of their own). */
+export function readTabs(raw: unknown): Tab[] {
+  if (!Array.isArray(raw)) return [];
+  const out: Tab[] = [];
+  for (const t of raw.slice(0, 64)) {
+    if (!t || typeof t !== "object") continue;
+    const o = t as Record<string, unknown>;
+    if (typeof o.key !== "string" || !isLayout(o.layout)) continue;
+    out.push({ key: o.key, name: typeof o.name === "string" ? o.name.slice(0, 80) : "", layout: o.layout, focus: typeof o.focus === "string" ? o.focus : panes(o.layout)[0]!, ...(o.broadcast === true ? { broadcast: true } : {}) });
+  }
+  return out;
+}

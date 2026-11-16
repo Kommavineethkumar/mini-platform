@@ -1,24 +1,40 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { PtySession, mini } from "@mini/sdk";
-import { Button, Checkbox, Dialog, ErrorNote, Icon, IconButton, MenuItem, Popover, Spinner, inShell } from "@mini/kit";
+import { Button, Checkbox, Dialog, ErrorNote, Icon, IconButton, MenuItem, MenuSep, Popover, Spinner } from "@mini/kit";
 import { FIND_CLOSED, FindBar, type FindState } from "./FindBar";
-import { CommandHistory } from "./history";
+import { CommandHistory, HISTORY_KEY } from "./history";
 import { HistoryPicker } from "./HistoryPicker";
 import { watchDpr } from "./dpr";
 import { fontsReady } from "./fonts";
-import { shortcutFor, type Shortcut } from "./keys";
+import { shortcutFor, shortcutLabel, type Shortcut } from "./keys";
+import {
+  MAX_PANES, closePane, cycle, dividers, equalize, moveTab, neighbor, newTabKey, pane, panes, readTabs, reconcile, rects, setRatio, split,
+  tabOf, type Divider, type SplitDir, type Tab,
+} from "./layout";
 import { LiveSession, copyToClipboard, debounce, type LiveHooks } from "./live";
 import { lineCount, pastePreview } from "./paste";
+import { DEFAULT_PROFILE, exportName, exportText, readProfiles, readSnippets, snippetInput, spawnArgs, type Profile, type Snippet } from "./profiles";
+import { ProfileDialog } from "./ProfileDialog";
 import { PtyLink } from "./ptylink";
-import { SessionView, endedAlert, explainIntent, orderSessions, sidebarEntries, subline } from "./sessions";
+import { SessionView, dotState, endedAlert, explainIntent, orderSessions, sidebarEntries, subline } from "./sessions";
 import { fontStack, osOf, readSettings, zoomFont, type TermSettings } from "./settings";
+import { resolvePath, type FileLink } from "./shellint";
+import { SnippetPicker } from "./SnippetPicker";
+import { SCHEME_IDS, type SchemeId } from "./theme";
 
 const AGENT_APP = "dev.mini.agent";
 const OS = osOf(typeof navigator === "undefined" ? "" : navigator.platform, typeof navigator === "undefined" ? "" : navigator.userAgent);
 const MOD = OS === "mac" ? "⌘" : "Ctrl+Shift+";
+const LAYOUT_KEY = "layout/v1";
+const PROFILES_KEY = "profiles/v1";
+const SNIPPETS_KEY = "snippets/v1";
+const GAP = 2;
 
 const sameSessions = (a: SessionView[], b: SessionView[]) =>
-  a.length === b.length && a.every((x, i) => x.id === b[i]!.id && x.ended === b[i]!.ended && x.exitCode === b[i]!.exitCode && x.title === b[i]!.title && x.pid === b[i]!.pid && x.cwd === b[i]!.cwd);
+  a.length === b.length && a.every((x, i) => {
+    const y = b[i]!;
+    return x.id === y.id && x.ended === y.ended && x.exitCode === y.exitCode && x.title === y.title && x.pid === y.pid && x.cwd === y.cwd && x.lastExit === y.lastExit && x.running === y.running;
+  });
 
 function explain(e: unknown): string {
   const code = (e as { code?: string })?.code;
@@ -29,13 +45,36 @@ function explain(e: unknown): string {
   return msg;
 }
 
+/** Save a text file through the browser; false when the webview refuses downloads. */
+function download(name: string, text: string): boolean {
+  try {
+    const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
+    const a = document.createElement("a");
+    a.href = url; a.download = name; a.style.display = "none";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+    return true;
+  } catch { return false; }
+}
+
+const kvGet = async <T,>(key: string): Promise<T | undefined> => { try { return await mini.kv.get<T>(key); } catch { return undefined; } };
+// Storage is a convenience here: without it (no grant, an old host) Terminal still works, it just does not remember.
+const kvSet = async (key: string, v: unknown) => { try { await mini.kv.set(key, v); } catch { /* not remembered */ } };
+const kvDelete = async (key: string) => { try { await mini.kv.delete(key); } catch { /* nothing kept */ } };
+
 export function App() {
   const [sessions, setSessions] = useState<SessionView[] | null>(null);
+  const [tabs, setTabsState] = useState<Tab[]>([]);
+  const [activeTab, setActiveTab] = useState<string | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [selection, setSelection] = useState("");
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const [tabMenu, setTabMenu] = useState<{ x: number; y: number; key: string } | null>(null);
+  const [newMenu, setNewMenu] = useState<{ x: number; y: number } | null>(null);
+  const [renaming, setRenaming] = useState<{ key: string; value: string } | null>(null);
+  const [bells, setBells] = useState<Set<string>>(new Set());
   const [agent, setAgent] = useState<boolean | null>(null);
   const [width, setWidth] = useState(9999);
   const [find, setFind] = useState<FindState>(FIND_CLOSED);
@@ -43,7 +82,11 @@ export function App() {
   const [pasteAsk, setPasteAsk] = useState<{ text: string; done(ok: boolean): void } | null>(null);
   const [neverAsk, setNeverAsk] = useState(false);
   const [histOpen, setHistOpen] = useState(false);
-  // One history for every session in this view, in memory only (see history.ts for why it is never stored).
+  const [snipOpen, setSnipOpen] = useState<{ draft?: string } | null>(null);
+  const [profilesOpen, setProfilesOpen] = useState(false);
+  const [profiles, setProfiles] = useState<Profile[]>([DEFAULT_PROFILE]);
+  const [snippets, setSnippets] = useState<Snippet[]>([]);
+  const dragTab = useRef<number | null>(null);
   const history = useRef(new CommandHistory()).current;
   const searchHistory = useCallback((q: string) => history.search(q), [history]);
   const settingsRef = useRef<TermSettings>(readSettings(mini.settings));
@@ -53,10 +96,34 @@ export function App() {
   const rootRef = useRef<HTMLDivElement>(null);
   const live = useRef(new Map<string, LiveSession>());
   const activeRef = useRef<string | null>(null);
+  const tabsRef = useRef<Tab[]>([]);
+  const activeTabRef = useRef<string | null>(null);
+  const schemes = useRef<Record<string, SchemeId>>({});
+  const profilesRef = useRef<Profile[]>([DEFAULT_PROFILE]);
+  profilesRef.current = profiles;
   const lookingRef = useRef(true);
   const sessionsRef = useRef<SessionView[]>([]);
   const compact = width < 700 || mini.view.slot === "dock";
   sessionsRef.current = sessions ?? [];
+
+  // ---- persistence of the arrangement (tabs, splits, per-session colours)
+  const saveLayout = useRef(debounce(() => {
+    const keep = new Set(tabsRef.current.flatMap((t) => panes(t.layout)));
+    const sch = Object.fromEntries(Object.entries(schemes.current).filter(([id]) => keep.has(id)));
+    void kvSet(LAYOUT_KEY, { tabs: tabsRef.current, active: activeTabRef.current, schemes: sch });
+  }, 300, 1200)).current;
+  const saveHistory = useRef(debounce(() => { if (settingsRef.current.persistHistory) void kvSet(HISTORY_KEY, history.toJSON()); }, 1000, 5000)).current;
+
+  const setTabs = useCallback((next: Tab[], active?: string | null) => {
+    tabsRef.current = next;
+    if (active !== undefined) activeTabRef.current = active;
+    if (!next.some((t) => t.key === activeTabRef.current)) activeTabRef.current = next[0]?.key ?? null;
+    setTabsState(next);
+    setActiveTab(activeTabRef.current);
+    saveLayout();
+  }, []);
+
+  const metaRefresh = useRef(debounce(() => { void refresh(); }, 250, 1000)).current;
 
   const hooks = useCallback((): LiveHooks => ({
     onSelection: (t) => setSelection(t),
@@ -65,7 +132,6 @@ export function App() {
     onCopied: (ok) => mini.ui.toast(ok ? "Copied" : "Could not copy"),
     onExit: (code, id) => {
       void refresh();
-      // Ended while Terminal was not on screen (AK18): the host may show an alert in the top bar, if the manifest's trigger allows it.
       const alert = endedAlert(sessionsRef.current.find((s) => s.id === id), code, Date.now(), lookingRef.current);
       if (alert) void mini.activities.trigger(alert.name, alert.data, alert.fallback).catch(() => {});
     },
@@ -76,77 +142,136 @@ export function App() {
     onLink: (uri) => { void mini.intents.send({ intent: "open.url", data: { url: uri } }).then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toast(r.error.message); }).catch(() => {}); },
     onFindResults: (index, count) => setFind((f) => (f.open ? { ...f, index, count } : f)),
     onHistory: () => openHistory(),
-    onCommand: (line) => history.add(line),
+    onCommand: (line) => { history.add(line); saveHistory(); },
+    onShortcut: (sc) => shortcut(sc),
+    onFocus: (id) => focusPane(id),
+    onInput: (data, id) => {
+      const t = tabOf(tabsRef.current, id);
+      if (!t?.broadcast) return;
+      for (const p of panes(t.layout)) if (p !== id) live.current.get(p)?.type(data);
+    },
+    onCwd: () => metaRefresh(),
+    onTitle: () => metaRefresh(),
+    onCommandDone: () => metaRefresh(),
+    onBell: (id) => { if (id !== activeRef.current || !lookingRef.current) setBells((b) => new Set(b).add(id)); },
+    onFileLink: (l, cwd, id) => openFileLink(l, cwd || sessionsRef.current.find((s) => s.id === id)?.cwd || ""),
   }), []);
 
-  const newLive = useCallback((): LiveSession => new LiveSession(screen.current!, { dark: mini.theme === "dark", settings: settingsRef.current, os: OS, hooks: hooks() }), [hooks]);
+  const newLive = useCallback((scheme?: SchemeId, cwd?: string): LiveSession =>
+    new LiveSession(screen.current!, { dark: mini.theme === "dark", settings: settingsRef.current, os: OS, hooks: hooks(), ...(scheme ? { scheme } : {}), ...(cwd ? { cwd } : {}) }), [hooks]);
   const link = (id: string) => new PtyLink(mini.wsUrl(`/api/v1/ws/pty/${encodeURIComponent(id)}`));
-
-  const show = useCallback((id: string | null) => {
-    activeRef.current = id; setActiveId(id); setSelection(""); setHistOpen(false);
-    for (const [k, s] of live.current) if (k !== id) s.hide();
-    if (id) live.current.get(id)?.show();
-  }, []);
 
   /** Attach (or reattach) to a host session: the host replays its scrollback on connect. */
   const attach = useCallback((id: string) => {
     if (live.current.has(id) || !screen.current) return live.current.get(id);
-    const s = newLive();
+    const s = newLive(schemes.current[id], sessionsRef.current.find((x) => x.id === id)?.cwd);
     s.bind(id, link(id));
     live.current.set(id, s);
     return s;
   }, [newLive]);
 
+  /** Show the active tab's panes where its layout puts them; hide every other session. */
+  const arrange = useCallback(() => {
+    const t = tabsRef.current.find((x) => x.key === activeTabRef.current);
+    const where = t ? rects(t.layout) : new Map();
+    const focus = t?.focus ?? null;
+    activeRef.current = focus;
+    setActiveId(focus);
+    for (const id of where.keys()) attach(id);
+    for (const [id, s] of live.current) {
+      const r = where.get(id);
+      if (!r) { s.hide(); continue; }
+      s.place(r, id === focus, GAP);
+      if (!s.shown) s.show(id === focus); else s.scheduleFit();
+      if (id === focus) s.focus();
+    }
+    if (focus) setBells((b) => { if (!b.has(focus)) return b; const n = new Set(b); n.delete(focus); return n; });
+    setSelection("");
+  }, [attach]);
+  useEffect(() => { arrange(); }, [tabs, activeTab, arrange]);
+
   const refresh = useCallback(async () => {
     try {
       const list = await mini.pty.list();
       const ordered = orderSessions(list as PtySession[]);
-      // The 8 s poll usually finds nothing new: keep the same array so the view does not re-render for nothing.
       setSessions((cur) => (cur && sameSessions(cur, ordered) ? cur : ordered));
-      const ids = new Set(ordered.map((s) => s.id));
-      const activeRemoved = activeRef.current !== null && !ids.has(activeRef.current);
-      for (const [id, s] of live.current) if (!ids.has(id)) { s.dispose(); live.current.delete(id); }
-      if (activeRemoved) {
-        const next = ordered.find((s) => !s.ended) ?? ordered[0];
-        if (next) attach(next.id);
-        show(next?.id ?? null);
+      sessionsRef.current = ordered;
+      const ids = ordered.map((s) => s.id);
+      for (const [id, s] of live.current) if (!ids.includes(id)) { s.dispose(); live.current.delete(id); }
+      const next = reconcile(tabsRef.current, ids);
+      if (JSON.stringify(next) !== JSON.stringify(tabsRef.current)) {
+        const stillActive = next.some((t) => t.key === activeTabRef.current);
+        const fallback = next.find((t) => panes(t.layout).some((p) => !ordered.find((s) => s.id === p)?.ended)) ?? next[0];
+        setTabs(next, stillActive ? activeTabRef.current : fallback?.key ?? null);
       }
-      for (const v of ordered) { const s = live.current.get(v.id); if (s && v.ended && !s.ended) { s.ended = true; } }
+      for (const v of ordered) { const s = live.current.get(v.id); if (s && v.ended && !s.ended) s.ended = true; }
       setError(null);
       return ordered;
     } catch (e) { setError(explain(e)); setSessions((c) => c ?? []); return null; }
-  }, [attach, show]);
+  }, [setTabs]);
 
-  const newSession = useCallback(async (opts: { cwd?: string } = {}): Promise<string | null> => {
+  const newSession = useCallback(async (opts: { cwd?: string; profile?: string; split?: SplitDir; name?: string } = {}): Promise<string | null> => {
     if (!screen.current) return null;
+    const prof = profilesRef.current.find((p) => p.id === opts.profile) ?? DEFAULT_PROFILE;
     setBusy(true);
-    const s = newLive();
+    const s = newLive(prof.scheme || undefined, opts.cwd || prof.cwd || undefined);
     try {
       s.show();
       await new Promise((r) => requestAnimationFrame(() => r(null)));
       s.safeFit();
-      const created = await mini.pty.spawn({ cols: s.term.cols, rows: s.term.rows, ...(opts.cwd ? { cwd: opts.cwd } : {}) });
-      s.bind(created.id, link(created.id));
-      live.current.set(created.id, s);
+      const created = await mini.pty.spawn(spawnArgs(prof, { cwd: opts.cwd, cols: s.term.cols, rows: s.term.rows, name: opts.name }));
+      const id = String(created.id);
+      s.bind(id, link(id));
+      live.current.set(id, s);
+      if (prof.scheme) schemes.current[id] = prof.scheme;
+      let next = closePane(tabsRef.current, id);
+      const cur = next.find((t) => t.key === activeTabRef.current);
+      let active = activeTabRef.current;
+      if (opts.split && cur && panes(cur.layout).length < MAX_PANES) {
+        next = next.map((t) => (t.key === cur.key ? { ...t, layout: split(t.layout, t.focus, id, opts.split!), focus: id } : t));
+      } else {
+        if (opts.split) mini.ui.toast(`A tab holds at most ${MAX_PANES} panes: opened a new tab`);
+        const t: Tab = { key: newTabKey(), name: "", layout: pane(id), focus: id };
+        const at = cur ? next.indexOf(cur) + 1 : next.length;
+        next = [...next.slice(0, at), t, ...next.slice(at)];
+        active = t.key;
+      }
+      setTabs(next, active);
       await refresh();
-      show(created.id);
-      return created.id;
+      return id;
     } catch (e) {
       s.dispose();
       setError(explain(e));
       return null;
     } finally { setBusy(false); }
-  }, [newLive, refresh, show]);
+  }, [newLive, refresh, setTabs]);
 
-  const select = useCallback((id: string) => { if (!live.current.has(id)) attach(id); show(id); }, [attach, show]);
+  const focusPane = useCallback((id: string) => {
+    const t = tabOf(tabsRef.current, id);
+    if (!t) return;
+    if (t.focus === id && activeTabRef.current === t.key) return;
+    setTabs(tabsRef.current.map((x) => (x.key === t.key ? { ...x, focus: id } : x)), t.key);
+  }, [setTabs]);
+  const select = focusPane;
 
   const close = useCallback(async (id: string) => {
     try { await mini.pty.kill(id); } catch (e) { setError(explain(e)); return false; }
     live.current.get(id)?.dispose(); live.current.delete(id);
-    const rest = await refresh();
-    if (activeRef.current === id) { const next = rest?.find((s) => s.id !== id)?.id ?? null; if (next) select(next); else show(null); }
+    delete schemes.current[id];
+    const tabsBefore = tabsRef.current;
+    const at = tabsBefore.findIndex((t) => panes(t.layout).includes(id));
+    const next = closePane(tabsBefore, id);
+    const gone = at >= 0 && !next.some((t) => t.key === tabsBefore[at]!.key);
+    setTabs(next, gone && tabsBefore[at]!.key === activeTabRef.current ? (next[Math.min(at, next.length - 1)]?.key ?? null) : undefined);
+    await refresh();
     return true;
-  }, [refresh, select, show]);
+  }, [refresh, setTabs]);
+
+  const closeTab = async (key: string) => {
+    const t = tabsRef.current.find((x) => x.key === key);
+    if (!t) return;
+    for (const id of panes(t.layout)) await close(id);
+  };
 
   const askAgent = useCallback(() => {
     const id = activeRef.current;
@@ -154,9 +279,16 @@ export function App() {
     const text = s?.term.getSelection() ?? "";
     if (!text.trim()) { mini.ui.toast("Select some terminal output first"); return; }
     const title = sessionsRef.current.find((x) => x.id === id)?.title ?? "terminal";
-    // Through intents: the shell picks the handler (the Agent, or another app that answers ask.agent).
     void mini.intents.send(explainIntent(text, title)).then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toast(r.error.message); }).catch((e) => mini.ui.toast(explain(e)));
   }, []);
+
+  const openFileLink = (l: FileLink, cwd: string) => {
+    const path = resolvePath(l.path, cwd);
+    const page = l.line ? { line: l.line, ...(l.col ? { column: l.col } : {}) } : undefined;
+    void mini.intents.send({ intent: "open.file", data: { path, ...(page ? { page } : {}) } })
+      .then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toast(r.error.message); })
+      .catch((e) => mini.ui.toast(explain(e)));
+  };
 
   // ---- find in output (xterm search addon)
   const activeLive = () => (activeRef.current ? live.current.get(activeRef.current) : undefined);
@@ -176,7 +308,7 @@ export function App() {
       return next;
     });
     setFindTick((n) => n + 1);
-    setHistOpen(false);
+    setHistOpen(false); setSnipOpen(null);
   };
   const stepFind = (dir: 1 | -1) => {
     if (!findRef.current.open) { openFind(); return; }
@@ -189,17 +321,29 @@ export function App() {
     runFind(next, 1, "query" in patch);
   };
 
-  // ---- command history (Ctrl+Alt+R): insert a line typed earlier
+  // ---- command history (Ctrl+Alt+R) and snippets: insert a line
   const openHistory = () => {
     if (!activeRef.current) return;
     if (findRef.current.open) { activeLive()?.clearFind(); setFind((f) => ({ ...f, open: false, index: -1, count: 0 })); }
+    setSnipOpen(null);
     setHistOpen(true);
   };
   const closeHistory = () => { setHistOpen(false); activeLive()?.focus(); };
-  const pickHistory = (command: string) => {
+  const pickHistory = (command: string) => { setHistOpen(false); activeLive()?.insert(command); };
+  const openSnippets = (draft?: string) => {
+    if (!activeRef.current) return;
     setHistOpen(false);
-    activeLive()?.insert(command);
+    setSnipOpen(draft ? { draft } : {});
   };
+  const pickSnippet = (text: string, run: boolean) => {
+    setSnipOpen(null);
+    const s = activeLive();
+    if (!s) return;
+    // A multi-line or running snippet goes in as typed input; a single line to edit first goes in like a paste.
+    if (!run && !text.includes("\n")) s.insert(text); else { s.type(snippetInput(text, run)); s.focus(); }
+  };
+  const saveSnippets = (next: Snippet[]) => { setSnippets(next); void kvSet(SNIPPETS_KEY, next); };
+  const saveProfiles = (next: Profile[]) => { setProfiles(readProfiles(next)); void kvSet(PROFILES_KEY, next); };
 
   // ---- font zoom (persisted as the fontSize setting)
   const saveFont = useRef(debounce(() => { void mini.updateSettings({ fontSize: settingsRef.current.fontSize }).catch(() => {}); }, 400, 1500)).current;
@@ -211,7 +355,53 @@ export function App() {
     saveFont();
   };
 
-  const shortcut = (sc: Shortcut) => {
+  // ---- tabs and panes
+  const activeTabObj = () => tabsRef.current.find((t) => t.key === activeTabRef.current);
+  const stepTab = (d: 1 | -1) => {
+    const list = tabsRef.current;
+    const i = list.findIndex((t) => t.key === activeTabRef.current);
+    if (list.length > 1) setTabs(list, list[(i + d + list.length) % list.length]!.key);
+  };
+  const toggleBroadcast = (key = activeTabRef.current) => {
+    const t = tabsRef.current.find((x) => x.key === key);
+    if (!t) return;
+    if (panes(t.layout).length < 2 && !t.broadcast) { mini.ui.toast("Split this tab first: broadcast types into every pane of a tab"); return; }
+    setTabs(tabsRef.current.map((x) => (x.key === t.key ? { ...x, broadcast: !x.broadcast } : x)));
+    mini.ui.toast(t.broadcast ? "Broadcast off" : `Typing goes to all ${panes(t.layout).length} panes of this tab`);
+  };
+  const exportSession = async (id = activeRef.current) => {
+    const s = id ? live.current.get(id) : undefined;
+    const v = sessionsRef.current.find((x) => x.id === id);
+    if (!s || !id) return;
+    const now = new Date();
+    let text = s.fullText();
+    // The host keeps scrollback too (for a session this view attached late, it has more than xterm replayed).
+    if (!text.trim()) { try { text = (await mini.pty.snapshot(id)).text; } catch { /* keep the view's text */ } }
+    const name = exportName(v?.title ?? "session", now);
+    const body = exportText(v?.title ?? "session", s.cwd || v?.cwd || "", text, now);
+    if (download(name, body)) mini.ui.toast(`Saved ${name}`);
+    else mini.ui.toast((await copyToClipboard(body)) ? "Downloads are blocked here: copied the output instead" : "Could not export the output");
+  };
+  const commitRename = async () => {
+    const r = renaming;
+    setRenaming(null);
+    if (!r) return;
+    const t = tabsRef.current.find((x) => x.key === r.key);
+    if (!t) return;
+    const name = r.value.trim().slice(0, 80);
+    const ids = panes(t.layout);
+    if (ids.length === 1) {
+      // One pane: the name belongs to the session, so the host keeps it (and the sidebar shows it) after Terminal closes.
+      try { await mini.pty.rename(ids[0]!, name || null); } catch (e) { mini.ui.toast(explain(e)); }
+      setTabs(tabsRef.current.map((x) => (x.key === t.key ? { ...x, name: "" } : x)));
+      void refresh();
+    } else setTabs(tabsRef.current.map((x) => (x.key === t.key ? { ...x, name } : x)));
+    activeLive()?.focus();
+  };
+  const tabLabel = (t: Tab) => t.name || sessionsRef.current.find((s) => s.id === t.focus)?.title || "shell";
+
+  function shortcut(sc: Shortcut) {
+    const t = activeTabObj();
     switch (sc) {
       case "find": openFind(); break;
       case "findNext": stepFind(1); break;
@@ -223,8 +413,50 @@ export function App() {
       case "askAgent": askAgent(); break;
       case "history": openHistory(); break;
       case "copy": void activeLive()?.copy(); break;
-      default: break;
+      case "newTab": void newSession(); break;
+      case "splitRight": void newSession({ split: "row" }); break;
+      case "splitDown": void newSession({ split: "col" }); break;
+      case "closePane": if (activeRef.current) void close(activeRef.current); break;
+      case "nextPane": case "prevPane": if (t) focusPane(cycle(t.layout, t.focus, sc === "nextPane" ? 1 : -1)); break;
+      case "focusLeft": case "focusRight": case "focusUp": case "focusDown": {
+        const dir = ({ focusLeft: "left", focusRight: "right", focusUp: "up", focusDown: "down" } as const)[sc];
+        const n = t ? neighbor(t.layout, t.focus, dir) : null;
+        if (n) focusPane(n);
+        break;
+      }
+      case "nextTab": stepTab(1); break;
+      case "prevTab": stepTab(-1); break;
+      case "prevPrompt": case "nextPrompt": {
+        const s = activeLive();
+        if (s && !s.integrated) mini.ui.toast("Prompt jumps need shell integration (OSC 133) in your shell's prompt");
+        else s?.jumpPrompt(sc === "nextPrompt" ? 1 : -1);
+        break;
+      }
+      case "broadcast": toggleBroadcast(); break;
+      case "export": void exportSession(); break;
+      case "snippets": openSnippets(); break;
+      default:
+        if (sc.startsWith("tab")) { const k = tabsRef.current[Number(sc.slice(3)) - 1]; if (k) setTabs(tabsRef.current, k.key); }
+        break;
     }
+  }
+
+  // ---- split dividers
+  const startDrag = (d: Divider) => (e: PointerEvent) => {
+    const el = screen.current;
+    const t = activeTabObj();
+    if (!el || !t) return;
+    e.preventDefault();
+    const box = el.getBoundingClientRect();
+    const key = t.key;
+    const move = (ev: PointerEvent) => {
+      const g = d.dir === "row" ? (ev.clientX - box.left) / box.width : (ev.clientY - box.top) / box.height;
+      const ratio = d.dir === "row" ? (g - d.span.x) / d.span.w : (g - d.span.y) / d.span.h;
+      setTabs(tabsRef.current.map((x) => (x.key === key ? { ...x, layout: setRatio(x.layout, d.path, ratio) } : x)));
+    };
+    const up = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
   };
 
   // ---- boot
@@ -239,13 +471,28 @@ export function App() {
         const list = await refresh();
         if (dead || !list) return;
         initialized = true;
-        if (activeRef.current) return;
         const want = (mini.view.params as { sessionId?: string } | undefined)?.sessionId;
-        const first = list.find((s) => s.id === want) ?? list.find((s) => !s.ended) ?? list[0];
-        if (first) select(first.id); else await newSession();
+        if (want && list.some((s) => s.id === want)) { select(want); return; }
+        if (!list.length) await newSession();
       } finally { initializing = false; }
     };
     void (async () => {
+      // Saved tabs, profiles, snippets and (opt-in) history first: the first refresh fits the sessions into the saved tabs.
+      const [saved, prof, snip, hist] = await Promise.all([
+        kvGet<{ tabs?: unknown; active?: unknown; schemes?: Record<string, unknown> }>(LAYOUT_KEY), kvGet<unknown>(PROFILES_KEY), kvGet<unknown>(SNIPPETS_KEY),
+        settingsRef.current.persistHistory ? kvGet<unknown>(HISTORY_KEY) : Promise.resolve(undefined),
+      ]);
+      if (saved) {
+        tabsRef.current = readTabs(saved.tabs);
+        activeTabRef.current = typeof saved.active === "string" ? saved.active : null;
+        for (const [id, v] of Object.entries(saved.schemes ?? {})) if ((SCHEME_IDS as readonly unknown[]).includes(v)) schemes.current[id] = v as SchemeId;
+        // Into the rendered state too: the first refresh only calls setTabs when reconciling changes something.
+        setTabsState(tabsRef.current);
+        setActiveTab(activeTabRef.current);
+      }
+      setProfiles(readProfiles(prof));
+      setSnippets(readSnippets(snip));
+      history.restore(hist);
       // Fonts first: xterm measures its cells when it opens, and a late font changes the grid under a running shell.
       await fontsReady(fontStack(settingsRef.current.fontFamily, OS), settingsRef.current.fontSize);
       ready = true;
@@ -259,21 +506,24 @@ export function App() {
       settingsRef.current = next;
       live.current.forEach((s) => s.apply(next));
       if (next.fontFamily !== prev.fontFamily) void fontsReady(fontStack(next.fontFamily, OS), next.fontSize).then(() => live.current.forEach((s) => s.apply(next)));
+      if (prev.persistHistory && !next.persistHistory) void kvDelete(HISTORY_KEY);
+      if (!prev.persistHistory && next.persistHistory) void kvSet(HISTORY_KEY, history.toJSON());
     });
     const offDpr = watchDpr(window, () => live.current.forEach((s) => s.dprChanged()));
     // A view that is not on screen stops painting (and gives its GL context back); output keeps being parsed.
-    const offVis = mini.on("visibility", (v) => { lookingRef.current = !!v; const s = live.current.get(activeRef.current ?? ""); if (v) { void update(); s?.show(); } else s?.hide(); });
+    const offVis = mini.on("visibility", (v) => { lookingRef.current = !!v; if (v) { void update(); arrange(); } else live.current.forEach((s) => s.hide()); });
     const poll = setInterval(() => { void update(); }, 8000);
-    // Refit after the size settles (a drag fires this every frame); xterm keeps its canvas until then, so nothing stretches.
-    const ro = new ResizeObserver((entries) => { for (const e of entries) if (e.target === rootRef.current) setWidth(e.contentRect.width); live.current.get(activeRef.current ?? "")?.scheduleFit(); });
+    const ro = new ResizeObserver((entries) => {
+      for (const e of entries) if (e.target === rootRef.current) setWidth(e.contentRect.width);
+      live.current.forEach((s) => { if (s.shown) s.scheduleFit(); });
+    });
     if (rootRef.current) ro.observe(rootRef.current);
     if (screen.current) ro.observe(screen.current);
-    const offStart = mini.handle("terminal.start.v1", async (input: { cwd?: string } | undefined) => {
-      const id = await newSession({ cwd: input?.cwd });
+    const offStart = mini.handle("terminal.start.v1", async (input: { cwd?: string; profile?: string; split?: "right" | "down"; name?: string } | undefined) => {
+      const id = await newSession({ cwd: input?.cwd, profile: input?.profile, name: input?.name, ...(input?.split ? { split: input.split === "down" ? "col" : "row" } : {}) });
       if (!id) throw new Error(error ?? "Could not start a session");
       return { sessionId: id };
     });
-    // Top-bar action "Clear" (AK17): clears the visible screen of the active session.
     const offClear = mini.handle("terminal.clear.v1", async () => {
       const s = activeRef.current ? live.current.get(activeRef.current) : undefined;
       if (!s) throw new Error("No terminal session is open");
@@ -286,14 +536,16 @@ export function App() {
       if (!id || !s) throw new Error(id ? `Session ${id} is not open in this view` : "No terminal session is open");
       return { sessionId: id, title: sessionsRef.current.find((x) => x.id === id)?.title ?? id, text: s.text(Math.min(2000, Math.max(1, input?.lines ?? 200))) };
     });
-    // Shortcuts pressed outside the terminal (the terminal's own key handler already took the others and marked them handled).
     const key = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
       const sc = shortcutFor(e, OS, false);
       if (sc && sc !== "copy" && sc !== "paste") { e.preventDefault(); shortcut(sc); }
     };
     window.addEventListener("keydown", key);
-    return () => { dead = true; offTheme(); offSettings(); offDpr(); saveFont.flush(); offVis(); offStart(); offClear(); offOut(); clearInterval(poll); ro.disconnect(); window.removeEventListener("keydown", key); live.current.forEach((s) => s.dispose()); live.current.clear(); };
+    return () => {
+      dead = true; offTheme(); offSettings(); offDpr(); saveFont.flush(); saveLayout.flush(); saveHistory.flush(); offVis(); offStart(); offClear(); offOut();
+      clearInterval(poll); ro.disconnect(); window.removeEventListener("keydown", key); live.current.forEach((s) => s.dispose()); live.current.clear();
+    };
   }, []);
 
   // Mini's sidebar lists the running sessions (shell.sidebar); clicking one shows it here, × ends it.
@@ -316,8 +568,9 @@ export function App() {
   }, [select, close]);
 
   const active = sessions?.find((s) => s.id === activeId);
+  const tab = tabs.find((t) => t.key === activeTab);
   useEffect(() => { try { mini.ui?.setTitle?.(active?.title || "Terminal", "Terminal"); } catch { /* the title is a nicety */ } }, [active?.title]);
-  useEffect(() => { if (activeId) requestAnimationFrame(() => live.current.get(activeId)?.safeFit()); }, [compact, activeId]);
+  useEffect(() => { if (activeId) requestAnimationFrame(() => live.current.forEach((s) => { if (s.shown) s.safeFit(); })); }, [compact, activeId]);
 
   const doCopy = async () => { setMenu(null); const t = selection || (activeId ? live.current.get(activeId)?.term.getSelection() : "") || ""; if (t) mini.ui.toast((await copyToClipboard(t)) ? "Copied" : "Could not copy"); };
   const doPaste = async () => {
@@ -326,45 +579,79 @@ export function App() {
     catch { mini.ui.toast(OS === "mac" ? "Press ⌘V to paste" : "Press Ctrl+Shift+V to paste"); }
     if (activeId) live.current.get(activeId)?.focus();
   };
+  const sk = (sc: Shortcut) => shortcutLabel(sc, OS);
 
   const empty = sessions !== null && sessions.length === 0;
   const actions = (
     <>
+      {tab?.broadcast && <span class="bcast" title="Typing goes to every pane of this tab">Broadcast</span>}
       <IconButton icon="agent" label="Ask the agent about the selection" onClick={askAgent} disabled={!selection.trim()} color={selection.trim() ? "var(--agent)" : undefined} />
-      <IconButton icon="search" label="Find in this session" onClick={openFind} disabled={!activeId} />
+      <IconButton icon="search" label={`Find in this session (${sk("find")})`} onClick={openFind} disabled={!activeId} />
       <IconButton icon="history" label="Command history (Ctrl+Alt+R)" onClick={() => (histOpen ? closeHistory() : openHistory())} disabled={!activeId} />
-      <IconButton icon="plus" label="New terminal session" onClick={() => void newSession()} disabled={busy} />
-      <IconButton icon="x" label="Close this session" onClick={() => activeId && void close(activeId)} disabled={!activeId} />
+      <IconButton icon="zap" label={`Snippets (${sk("snippets")})`} onClick={() => (snipOpen ? setSnipOpen(null) : openSnippets())} disabled={!activeId} />
+      <IconButton icon="columns" label={`Split right (${sk("splitRight")})`} onClick={() => void newSession({ split: "row" })} disabled={busy || !activeId} />
     </>
   );
+
+  const tabBar = (
+    <div class="tabs" role="tablist" aria-label="Terminal tabs">
+      {tabs.map((t, i) => {
+        const ids = panes(t.layout);
+        const views = ids.map((id) => sessions?.find((s) => s.id === id));
+        const state = views.some((v) => dotState(v) === "failed") ? "failed" : views.some((v) => dotState(v) === "busy") ? "busy" : views.every((v) => dotState(v) === "ended") ? "ended" : "idle";
+        const bell = ids.some((id) => bells.has(id));
+        return (
+          <div key={t.key} role="tab" tabIndex={0} aria-selected={t.key === activeTab} class={`tab ${state}${bell ? " bell" : ""}${t.broadcast ? " bc" : ""}`}
+            draggable onDragStart={() => { dragTab.current = i; }} onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => { e.preventDefault(); if (dragTab.current !== null) setTabs(moveTab(tabsRef.current, dragTab.current, i)); dragTab.current = null; }}
+            onClick={() => setTabs(tabsRef.current, t.key)}
+            onDblClick={() => setRenaming({ key: t.key, value: tabLabel(t) })}
+            onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); void closeTab(t.key); } }}
+            onContextMenu={(e) => { e.preventDefault(); setTabMenu({ x: e.clientX, y: e.clientY, key: t.key }); }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") setTabs(tabsRef.current, t.key);
+              if (e.key === "F2") setRenaming({ key: t.key, value: tabLabel(t) });
+              if (e.altKey && e.shiftKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { e.preventDefault(); setTabs(moveTab(tabsRef.current, i, i + (e.key === "ArrowLeft" ? -1 : 1))); }
+            }}
+            title={`${tabLabel(t)}${ids.length > 1 ? ` · ${ids.length} panes` : ""}`}>
+            <span class="dot" aria-hidden="true" />
+            {renaming?.key === t.key ? (
+              <input class="tabname" autoFocus value={renaming.value} aria-label="Tab name" onClick={(e) => e.stopPropagation()}
+                onInput={(e) => setRenaming({ key: t.key, value: (e.target as HTMLInputElement).value })}
+                onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter") void commitRename(); if (e.key === "Escape") { setRenaming(null); activeLive()?.focus(); } }}
+                onBlur={() => void commitRename()} />
+            ) : <span class="tlabel">{tabLabel(t)}</span>}
+            {ids.length > 1 && <span class="tcount">{ids.length}</span>}
+            <button type="button" class="tclose" aria-label={`Close ${tabLabel(t)}`} onClick={(e) => { e.stopPropagation(); void closeTab(t.key); }}><Icon name="x" size={11} /></button>
+          </div>
+        );
+      })}
+      <IconButton icon="plus" label={`New tab (${sk("newTab")})`} onClick={() => void newSession()} disabled={busy} />
+      <IconButton icon="down" label="New tab from a profile" onClick={(e: MouseEvent) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setNewMenu({ x: r.left, y: r.bottom + 4 }); }} disabled={busy} />
+      {busy && <Spinner />}
+      <span style={{ flex: 1 }} />
+      <span class="acts">{actions}</span>
+    </div>
+  );
+
+  const menuTab = tabMenu ? tabs.find((t) => t.key === tabMenu.key) : undefined;
 
   return (
     <div ref={rootRef} class="term mini-root" style={{ gap: 0 }}>
       <div class="main">
-        {compact ? (
-          <div class="tabs" role="tablist" aria-label="Terminal sessions">
-            {(sessions ?? []).map((s) => (
-              <button type="button" role="tab" key={s.id} class={`tab${s.ended ? " ended" : ""}`} aria-selected={s.id === activeId} onClick={() => select(s.id)}>
-                <span class="dot" aria-hidden="true" />{s.title}
-              </button>
-            ))}
-            <span style={{ flex: 1 }} />
-            <span class="acts">{actions}</span>
-          </div>
-        ) : (
-          <div class="phead">
-            {/* Inside Mini the shell already shows the app's icon and name: only the session is named here. */}
-            {!inShell() && <><Icon name="term" size={14} /><span class="crumb">Terminal</span></>}
-            {active && <>{!inShell() && <span class="crumb">/</span>}<span class={`session${active.ended ? " ended" : ""}`}><span class="dot" aria-hidden="true" /><span class="name">{active.title}</span></span></>}
-            {busy && <Spinner />}
-            <span class="grow" />
-            <span class="acts">{actions}</span>
-          </div>
-        )}
+        {tabBar}
         {error && <div class="banner"><ErrorNote error={error} /></div>}
-        <div class="screen" ref={screen} onClick={() => activeId && !find.open && !histOpen && live.current.get(activeId)?.focus()}>
+        <div class={`screen${tab?.broadcast ? " broadcasting" : ""}`} ref={screen} onClick={() => activeId && !find.open && !histOpen && !snipOpen && live.current.get(activeId)?.focus()}>
+          {tab && dividers(tab.layout).map((d) => (
+            <div key={d.path} class={`divider ${d.dir}`} role="separator" aria-orientation={d.dir === "row" ? "vertical" : "horizontal"} aria-valuenow={Math.round(d.ratio * 100)}
+              style={d.dir === "row"
+                ? { left: `calc(${d.at * 100}% - 2px)`, top: `${d.span.y * 100}%`, height: `${d.span.h * 100}%` }
+                : { top: `calc(${d.at * 100}% - 2px)`, left: `${d.span.x * 100}%`, width: `${d.span.w * 100}%` }}
+              onPointerDown={startDrag(d)} onDblClick={() => setTabs(tabsRef.current.map((x) => (x.key === tab.key ? { ...x, layout: equalize(x.layout) } : x)))} />
+          ))}
           {find.open && activeId && <FindBar state={find} focusTick={findTick} onChange={changeFind} onStep={stepFind} onClose={closeFind} />}
           {histOpen && activeId && <HistoryPicker search={searchHistory} ended={!!active?.ended} onPick={pickHistory} onClose={closeHistory} />}
+          {snipOpen && activeId && <SnippetPicker snippets={snippets} ended={!!active?.ended} draft={snipOpen.draft} onPick={pickSnippet} onSave={saveSnippets} onClose={() => { setSnipOpen(null); activeLive()?.focus(); }} />}
           {sessions === null && !error && <div class="overlay"><Spinner size={16} /></div>}
           {(empty || (sessions !== null && !activeId && !busy)) && (
             <div class="overlay" style={{ zIndex: 2 }}>
@@ -375,7 +662,7 @@ export function App() {
                 <div class="se-actions">
                   <button type="button" class="se-btn primary" onClick={() => void newSession()} disabled={busy}><Icon name="plus" size={14} />New session</button>
                 </div>
-                {!error && <p class="se-keys"><span class="kbd">{MOD}F</span> find <span class="kbd">{MOD}K</span> clear <span class="kbd">{OS === "mac" ? "⌘⇧A" : "Ctrl+Shift+A"}</span> ask the agent</p>}
+                {!error && <p class="se-keys"><span class="kbd">{sk("newTab")}</span> tab <span class="kbd">{sk("splitRight")}</span> split <span class="kbd">{MOD}F</span> find <span class="kbd">{sk("snippets")}</span> snippets <span class="kbd">{sk("askAgent")}</span> ask the agent</p>}
               </div>
             </div>
           )}
@@ -387,7 +674,7 @@ export function App() {
           <div class="head"><span>Sessions</span>{!!sessions?.length && <span class="count">{sessions.length}</span>}<span style={{ flex: 1 }} /><IconButton icon="plus" label="New terminal session" onClick={() => void newSession()} disabled={busy} /></div>
           <div class="list">
             {(sessions ?? []).map((s) => (
-              <button type="button" key={s.id} class={`srow${s.ended ? " ended" : ""}`} aria-current={s.id === activeId} onClick={() => select(s.id)}>
+              <button type="button" key={s.id} class={`srow ${dotState(s)}`} aria-current={s.id === activeId} onClick={() => select(s.id)}>
                 <span class="dot" aria-hidden="true" />
                 <span class="t"><b>{s.title}</b><span>{subline(s, s.id === activeId)}</span></span>
                 {s.ended && <span class="srow-state">Ended</span>}
@@ -417,17 +704,48 @@ export function App() {
         </Dialog>
       )}
 
+      {profilesOpen && <ProfileDialog profiles={profiles} onSave={saveProfiles} onClose={() => setProfilesOpen(false)} />}
+
+      {newMenu && (
+        <Popover x={newMenu.x} y={newMenu.y} width={260} onClose={() => setNewMenu(null)} label="New tab from a profile">
+          {profiles.map((p) => <MenuItem key={p.id} icon="term" onClick={() => { setNewMenu(null); void newSession({ profile: p.id }); }}>{p.name}</MenuItem>)}
+          {profiles.length > 1 && <MenuSep />}
+          {profiles.map((p) => p.id !== DEFAULT_PROFILE.id && <MenuItem key={`s-${p.id}`} icon="columns" onClick={() => { setNewMenu(null); void newSession({ profile: p.id, split: "row" }); }}>Split right: {p.name}</MenuItem>)}
+          <MenuSep />
+          <MenuItem icon="gear" onClick={() => { setNewMenu(null); setProfilesOpen(true); }}>Manage profiles…</MenuItem>
+        </Popover>
+      )}
+
+      {tabMenu && menuTab && (
+        <Popover x={tabMenu.x} y={tabMenu.y} width={260} onClose={() => setTabMenu(null)} label="Tab menu">
+          <MenuItem icon="edit" onClick={() => { setTabMenu(null); setRenaming({ key: menuTab.key, value: tabLabel(menuTab) }); }} shortcut="F2">Rename…</MenuItem>
+          <MenuItem icon="columns" onClick={() => { setTabMenu(null); setTabs(tabsRef.current, menuTab.key); void newSession({ split: "row" }); }} shortcut={sk("splitRight")}>Split right</MenuItem>
+          <MenuItem icon="split" onClick={() => { setTabMenu(null); setTabs(tabsRef.current, menuTab.key); void newSession({ split: "col" }); }} shortcut={sk("splitDown")}>Split down</MenuItem>
+          {panes(menuTab.layout).length > 1 && <MenuItem icon="grid" onClick={() => { setTabMenu(null); setTabs(tabsRef.current.map((x) => (x.key === menuTab.key ? { ...x, layout: equalize(x.layout) } : x))); }}>Even out panes</MenuItem>}
+          <MenuItem icon="speaker" onClick={() => { setTabMenu(null); toggleBroadcast(menuTab.key); }} shortcut={sk("broadcast")}>{menuTab.broadcast ? "Stop broadcasting input" : "Broadcast input to all panes"}</MenuItem>
+          <MenuItem icon="download" onClick={() => { setTabMenu(null); void exportSession(menuTab.focus); }} shortcut={sk("export")}>Export output…</MenuItem>
+          <MenuSep />
+          <MenuItem icon="x" onClick={() => { setTabMenu(null); void closeTab(menuTab.key); }}>{panes(menuTab.layout).length > 1 ? `Close tab (${panes(menuTab.layout).length} sessions)` : "Close tab"}</MenuItem>
+        </Popover>
+      )}
+
       {menu && (
-        <Popover x={menu.x} y={menu.y} width={Math.min(284, Math.max(0, window.innerWidth - 16))} onClose={() => setMenu(null)} label="Terminal menu">
+        <Popover x={menu.x} y={menu.y} width={Math.min(300, Math.max(0, window.innerWidth - 16))} onClose={() => setMenu(null)} label="Terminal menu">
           <MenuItem icon="copy" onClick={doCopy} shortcut={OS === "mac" ? "⌘C" : "Ctrl+Shift+C"}>{selection ? "Copy" : "Copy (nothing selected)"}</MenuItem>
           <MenuItem icon="doc" onClick={doPaste} shortcut={OS === "mac" ? "⌘V" : "Ctrl+Shift+V"}>Paste</MenuItem>
           <MenuItem icon="search" onClick={() => { setMenu(null); openFind(); }} shortcut={`${MOD}F`}>Find…</MenuItem>
           <MenuItem icon="history" onClick={() => { setMenu(null); openHistory(); }} shortcut="Ctrl+Alt+R">Command history…</MenuItem>
+          <MenuItem icon="zap" onClick={() => { setMenu(null); openSnippets(); }} shortcut={sk("snippets")}>Snippets…</MenuItem>
+          {selection.trim() && <MenuItem icon="plus" onClick={() => { setMenu(null); openSnippets(selection.trim()); }}>Save selection as snippet…</MenuItem>}
+          <MenuSep />
+          <MenuItem icon="columns" onClick={() => { setMenu(null); void newSession({ split: "row" }); }} shortcut={sk("splitRight")}>Split right</MenuItem>
+          <MenuItem icon="split" onClick={() => { setMenu(null); void newSession({ split: "col" }); }} shortcut={sk("splitDown")}>Split down</MenuItem>
+          <MenuItem icon="download" onClick={() => { setMenu(null); void exportSession(); }} shortcut={sk("export")}>Export output…</MenuItem>
           <MenuItem icon="x" onClick={() => { setMenu(null); activeLive()?.clear(); activeLive()?.focus(); }} shortcut={`${MOD}K`}>Clear scrollback</MenuItem>
-          <MenuItem icon="agent" agent onClick={() => { setMenu(null); askAgent(); }} shortcut={OS === "mac" ? "⌘⇧A" : "Ctrl+Shift+A"} sub={agent === false ? "not installed" : undefined}>Explain this error</MenuItem>
+          <MenuItem icon="agent" agent onClick={() => { setMenu(null); askAgent(); }} shortcut={sk("askAgent")} sub={agent === false ? "not installed" : undefined}>Explain this error</MenuItem>
+          {activeId && <><MenuSep /><MenuItem icon="x" onClick={() => { setMenu(null); void close(activeId); }} shortcut={sk("closePane")}>Close this pane</MenuItem></>}
         </Popover>
       )}
     </div>
   );
 }
-

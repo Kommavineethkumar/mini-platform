@@ -37,6 +37,35 @@ export function termTheme(dark: boolean, read: TokenReader = readToken): ITheme 
   };
 }
 
+// ---- colour schemes: "mini" follows Mini's tokens and theme; the others are fixed palettes a profile or the setting can pick.
+
+export const SCHEME_IDS = ["mini", "midnight", "paper", "contrast"] as const;
+export type SchemeId = (typeof SCHEME_IDS)[number];
+export const SCHEME_NAMES: Record<SchemeId, string> = { mini: "Mini (follows the theme)", midnight: "Midnight", paper: "Paper", contrast: "High contrast" };
+
+/** Fixed schemes. `contrast` has a dark and a light form and follows Mini's theme; the others are always dark or light. */
+export const SCHEMES = {
+  midnight: { dark: true, bg: "#0b1020", fg: "#dfe5f0", ansi: ANSI.dark },
+  paper: { dark: false, bg: "#f8f5ec", fg: "#24231f", ansi: { ...ANSI.light, brightRed: "#c42a2f", brightGreen: "#13763a" } },
+  contrastDark: { dark: true, bg: "#000000", fg: "#ffffff", ansi: { ...ANSI.dark, black: "#4a4a52", brightBlack: "#a0a0aa", white: "#e8e8ee" } },
+  contrastLight: { dark: false, bg: "#ffffff", fg: "#000000", ansi: { ...ANSI.light, brightBlack: "#5a5a63", white: "#55555e" } },
+} as const;
+
+/** Is this scheme dark (for the find colours and the selection)? */
+export const schemeIsDark = (id: SchemeId, miniDark: boolean) => (id === "midnight" ? true : id === "paper" ? false : miniDark);
+
+/** xterm colours for a scheme. */
+export function schemeTheme(id: SchemeId, miniDark: boolean, read: TokenReader = readToken): ITheme {
+  if (id === "mini") return termTheme(miniDark, read);
+  const s = id === "contrast" ? (miniDark ? SCHEMES.contrastDark : SCHEMES.contrastLight) : SCHEMES[id];
+  return {
+    background: s.bg, foreground: s.fg, cursor: s.fg, cursorAccent: s.bg,
+    selectionBackground: s.dark ? "rgba(108,152,248,.42)" : "rgba(47,111,228,.26)",
+    selectionInactiveBackground: s.dark ? "rgba(255,255,255,.16)" : "rgba(0,0,0,.12)",
+    ...s.ansi,
+  };
+}
+
 /** Find-in-output highlight colours. The search addon only accepts #RRGGBB, so these are opaque and chosen to keep text readable. */
 export function findColors(dark: boolean) {
   return dark

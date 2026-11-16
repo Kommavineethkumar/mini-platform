@@ -3,6 +3,8 @@ import type { PtySession, SidebarEntry } from "@mini/sdk";
 
 export interface SessionView {
   id: string; title: string; cwd: string; pid?: number; ended: boolean; exitCode: number | null; startedAt?: number;
+  /** Shell integration (host-tracked): the last command's exit code, whether one runs now, and the name a person gave. */
+  lastExit?: number | null; running?: boolean; customName?: string;
 }
 
 export const basename = (p: string) => p.replace(/\/+$/, "").split("/").pop() || "/";
@@ -15,7 +17,10 @@ export function shortCwd(cwd: string | undefined, home?: string): string {
 }
 
 export function titleFor(s: PtySession): string {
+  // A name the person gave wins; then what the shell set (OSC 0/2); then shell · folder.
+  if (typeof s.customName === "string" && s.customName.trim()) return s.customName.trim();
   if (typeof s.title === "string" && s.title.trim()) return s.title.trim();
+  if (typeof s.oscTitle === "string" && s.oscTitle.trim()) return s.oscTitle.trim().slice(0, 80);
   const shell = s.shell ? basename(String(s.shell)) : "shell";
   return s.cwd ? `${shell} · ${basename(String(s.cwd))}` : shell;
 }
@@ -23,7 +28,12 @@ export function titleFor(s: PtySession): string {
 export function toView(s: PtySession): SessionView {
   const ended = s.status === "exited" || s.status === "ended" || (s.exitCode !== undefined && s.exitCode !== null && s.status !== "running");
   const at = Number(s.startedAt ?? s.createdAt ?? 0);
-  return { id: s.id, title: titleFor(s), cwd: String(s.cwd ?? ""), pid: typeof s.pid === "number" ? s.pid : undefined, ended, exitCode: typeof s.exitCode === "number" ? s.exitCode : null, ...(at > 0 ? { startedAt: at } : {}) };
+  return {
+    id: s.id, title: titleFor(s), cwd: String(s.cwd ?? ""), pid: typeof s.pid === "number" ? s.pid : undefined, ended, exitCode: typeof s.exitCode === "number" ? s.exitCode : null, ...(at > 0 ? { startedAt: at } : {}),
+    ...(typeof s.lastExitCode === "number" ? { lastExit: s.lastExitCode } : {}),
+    ...(s.commandRunning === true ? { running: true } : {}),
+    ...(typeof s.customName === "string" && s.customName ? { customName: s.customName } : {}),
+  };
 }
 
 /** A session that ran at least this long (ms) and ended while you were looking elsewhere is worth an alert in the top bar (AK18). */
@@ -63,7 +73,16 @@ export function orderSessions(list: PtySession[]): SessionView[] {
 
 export function subline(v: SessionView, active: boolean): string {
   if (v.ended) return `Ended${v.exitCode !== null ? ` · exit ${v.exitCode}` : ""}`;
-  return `${active ? "In view" : "Background"}${v.pid ? ` · pid ${v.pid}` : ""}`;
+  const state = v.running ? "Running a command" : typeof v.lastExit === "number" && v.lastExit !== 0 ? `Last command failed (${v.lastExit})` : active ? "In view" : "Background";
+  return `${state}${v.pid ? ` · pid ${v.pid}` : ""}`;
+}
+
+/** The dot's state: ended, failed last command, running a command, or idle. */
+export function dotState(v: SessionView | undefined): "ended" | "failed" | "busy" | "idle" {
+  if (!v || v.ended) return "ended";
+  if (v.running) return "busy";
+  if (typeof v.lastExit === "number" && v.lastExit !== 0) return "failed";
+  return "idle";
 }
 
 /** Last `n` lines of a text block, trailing blank lines removed. */

@@ -57,3 +57,34 @@ describe("command history shortcut", () => {
     }
   });
 });
+
+describe("tab, split and integration shortcuts", () => {
+  it("macOS: Cmd+T/D/W, Cmd+Shift+D, Cmd+[ ], Cmd+Shift+[ ], Cmd+arrows, Cmd+1..9", () => {
+    expect(shortcutFor(k("t", { metaKey: true }), "mac", false)).toBe("newTab");
+    expect(shortcutFor(k("d", { metaKey: true }), "mac", false)).toBe("splitRight");
+    expect(shortcutFor(k("D", { metaKey: true, shiftKey: true }), "mac", false)).toBe("splitDown");
+    expect(shortcutFor(k("w", { metaKey: true }), "mac", false)).toBe("closePane");
+    expect(shortcutFor(k("]", { metaKey: true }), "mac", false)).toBe("nextPane");
+    expect(shortcutFor(k("}", { metaKey: true, shiftKey: true }), "mac", false)).toBe("nextTab");
+    expect(shortcutFor(k("{", { metaKey: true, shiftKey: true }), "mac", false)).toBe("prevTab");
+    expect(shortcutFor(k("ArrowUp", { metaKey: true }), "mac", false)).toBe("prevPrompt");
+    expect(shortcutFor(k("ArrowDown", { metaKey: true }), "mac", false)).toBe("nextPrompt");
+    expect(shortcutFor(k("3", { metaKey: true }), "mac", false)).toBe("tab3");
+    expect(shortcutFor(k("B", { metaKey: true, shiftKey: true }), "mac", false)).toBe("broadcast");
+    expect(shortcutFor(k("S", { metaKey: true, shiftKey: true }), "mac", false)).toBe("export");
+    expect(shortcutFor(k("P", { metaKey: true, shiftKey: true }), "mac", false)).toBe("snippets");
+    expect(shortcutFor(k("ArrowLeft", { metaKey: true, altKey: true }), "mac", false)).toBe("focusLeft");
+  });
+  it("Windows and Linux: Ctrl+Shift chords, Ctrl+PageUp/PageDown, Alt+Shift+arrows", () => {
+    expect(shortcutFor(k("T", { ctrlKey: true, shiftKey: true }), "linux", false)).toBe("newTab");
+    expect(shortcutFor(k("E", { ctrlKey: true, shiftKey: true }), "win", false)).toBe("splitDown");
+    expect(shortcutFor(k("PageDown", { ctrlKey: true }), "linux", false)).toBe("nextTab");
+    expect(shortcutFor(k("PageUp", { ctrlKey: true }), "win", false)).toBe("prevTab");
+    expect(shortcutFor(k("ArrowRight", { altKey: true, shiftKey: true }), "linux", false)).toBe("focusRight");
+    expect(shortcutFor(k("B", { ctrlKey: true, shiftKey: true }), "linux", false)).toBe("broadcast");
+    // Plain Ctrl+letters still belong to the shell.
+    for (const key of ["t", "d", "w", "e", "b", "s", "p"]) expect(shortcutFor(k(key, { ctrlKey: true }), "linux", false)).toBeNull();
+    // Cmd+1 is a Mac-only chord.
+    expect(shortcutFor(k("1", { ctrlKey: true, shiftKey: true }), "linux", false)).toBeNull();
+  });
+});

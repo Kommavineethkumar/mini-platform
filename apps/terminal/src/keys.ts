@@ -1,9 +1,27 @@
 // Keyboard shortcuts of the Terminal: which key chord means what. Pure, so the mapping is tested without a DOM.
 import type { OsKind } from "./settings";
 
-export type Shortcut = "copy" | "paste" | "find" | "clear" | "zoomIn" | "zoomOut" | "zoomReset" | "askAgent" | "findNext" | "findPrev" | "history";
+export type Shortcut =
+  | "copy" | "paste" | "find" | "clear" | "zoomIn" | "zoomOut" | "zoomReset" | "askAgent" | "findNext" | "findPrev" | "history"
+  | "newTab" | "splitRight" | "splitDown" | "closePane" | "nextPane" | "prevPane" | "nextTab" | "prevTab"
+  | "prevPrompt" | "nextPrompt" | "broadcast" | "export" | "snippets" | "focusLeft" | "focusRight" | "focusUp" | "focusDown"
+  | `tab${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9}`;
 
 export interface KeyLike { type?: string; key: string; metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; altKey: boolean }
+
+/** Human labels for the shortcuts shown in menus and the help line. */
+export function shortcutLabel(sc: Shortcut, os: OsKind): string {
+  const m = os === "mac";
+  const L: Partial<Record<Shortcut, [string, string]>> = {
+    newTab: ["⌘T", "Ctrl+Shift+T"], splitRight: ["⌘D", "Ctrl+Shift+D"], splitDown: ["⌘⇧D", "Ctrl+Shift+E"], closePane: ["⌘W", "Ctrl+Shift+W"],
+    nextPane: ["⌘]", "Ctrl+Shift+]"], prevPane: ["⌘[", "Ctrl+Shift+["], nextTab: ["⌘⇧]", "Ctrl+PgDn"], prevTab: ["⌘⇧[", "Ctrl+PgUp"],
+    prevPrompt: ["⌘↑", "Ctrl+Shift+↑"], nextPrompt: ["⌘↓", "Ctrl+Shift+↓"], broadcast: ["⌘⇧B", "Ctrl+Shift+B"], export: ["⌘⇧S", "Ctrl+Shift+S"],
+    snippets: ["⌘⇧P", "Ctrl+Shift+P"], history: ["Ctrl+Alt+R", "Ctrl+Alt+R"], find: ["⌘F", "Ctrl+Shift+F"], clear: ["⌘K", "Ctrl+Shift+K"],
+    askAgent: ["⌘⇧A", "Ctrl+Shift+A"],
+  };
+  const v = L[sc];
+  return v ? v[m ? 0 : 1] : "";
+}
 
 /**
  * macOS uses Command for app shortcuts (Control stays with the shell). Elsewhere Ctrl+Shift is used, because plain Ctrl+letter
@@ -16,7 +34,12 @@ export function shortcutFor(e: KeyLike, os: OsKind, hasSelection: boolean): Shor
   // Command history is Ctrl+Alt+R on every OS: plain Ctrl+R must stay the shell's own reverse search, and ⌘R reloads the view.
   // (`code` is not in KeyLike, so a layout where Alt changes the letter falls back to the toolbar button.)
   if (e.ctrlKey && e.altKey && !e.metaKey && !e.shiftKey && k === "r") return "history";
+  // Move between split panes by direction: Cmd+Option+arrows on macOS, Alt+Shift+arrows elsewhere.
+  const arrows: Record<string, Shortcut> = { arrowleft: "focusLeft", arrowright: "focusRight", arrowup: "focusUp", arrowdown: "focusDown" };
+  if (arrows[k] && (os === "mac" ? e.metaKey && e.altKey && !e.ctrlKey && !e.shiftKey : e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey)) return arrows[k]!;
   if (e.altKey) return null;
+  // Ctrl+PageDown / Ctrl+PageUp switch tabs off macOS (as in browsers and most terminals); the shell has no use for them.
+  if (os !== "mac" && e.ctrlKey && !e.shiftKey && !e.metaKey && (k === "pagedown" || k === "pageup")) return k === "pagedown" ? "nextTab" : "prevTab";
   const mod = os === "mac" ? e.metaKey && !e.ctrlKey : e.ctrlKey && e.shiftKey && !e.metaKey;
   if (!mod) return null;
   // On macOS Shift is a separate modifier; on the others Shift is already part of the chord.
@@ -25,9 +48,27 @@ export function shortcutFor(e: KeyLike, os: OsKind, hasSelection: boolean): Shor
     if (k === "a") return "askAgent";
     if (k === "g") return "findPrev";
     if (k === "+") return "zoomIn"; // Cmd+Shift+= is how a US keyboard types Cmd+plus
+    if (k === "d") return "splitDown";
+    if (k === "]" || k === "}") return "nextTab";
+    if (k === "[" || k === "{") return "prevTab";
+    if (k === "b") return "broadcast";
+    if (k === "s") return "export";
+    if (k === "p") return "snippets";
     return null;
   }
+  if (k === "arrowup") return "prevPrompt";
+  if (k === "arrowdown") return "nextPrompt";
+  if (os === "mac" && /^[1-9]$/.test(k)) return `tab${Number(k) as 1}`;
   switch (k) {
+    case "t": return "newTab";
+    case "d": return "splitRight";
+    case "w": return "closePane";
+    case "]": case "}": return "nextPane";
+    case "[": case "{": return "prevPane";
+    case "e": return os === "mac" ? null : "splitDown";
+    case "b": return os === "mac" ? null : "broadcast";
+    case "s": return os === "mac" ? null : "export";
+    case "p": return os === "mac" ? null : "snippets";
     case "c": return hasSelection ? "copy" : null;
     case "v": return os === "mac" ? null : "paste"; // on a Mac the browser's own paste event handles Cmd+V
     case "f": return "find";
