@@ -1,0 +1,292 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { applyActivityEvent, emptyActivities } from "@mini/sdk/activities";
+import type { PresentedActivity } from "@mini/sdk/island";
+import type { MiniEvent, AudienceContext } from "@mini/types";
+import { REMOTE_APP_ID, type ShellRemoteCommand } from "../../../../apps/remote/src/protocol";
+import { CORE, type ViewItem } from "./layout";
+import { buildRemoteState, lastActiveNonRemoteAppId, parseShellRemoteCommand, remoteStateSignature, type RemoteSyncInput } from "./remoteSyncModel";
+import { buildPresented } from "./islandActivities";
+
+const effectDisposers = vi.hoisted(() => new Set<() => void>());
+vi.mock("@preact/signals", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@preact/signals")>();
+  return { ...actual, effect: (fn: Parameters<typeof actual.effect>[0]) => {
+    const dispose = actual.effect(fn);
+    effectDisposers.add(dispose);
+    return dispose;
+  } };
+});
+
+const view = (appId: string, id = appId, slot: ViewItem["slot"] = "pane"): ViewItem => ({ id, appId, viewId: "main", slot });
+const calm: AudienceContext = { locked: false, presenting: false, widgetsWhenLocked: "redact", policy: {} };
+const input = (patch: Partial<RemoteSyncInput> = {}): RemoteSyncInput => ({
+  items: [view("editor"), view(REMOTE_APP_ID, "remote", "dock")],
+  focused: view("editor"), focusedItemId: "editor", titles: {},
+  activities: [], statusItems: [], nameOf: (id) => id.toUpperCase(),
+  locked: false, widgetsWhenLocked: "redact", presenting: false, ...patch,
+});
+
+describe("Touch Bar follow target", () => {
+  it("remembers the real app while Remote or core takes focus", () => {
+    const views = [view(CORE), view("editor"), view(REMOTE_APP_ID), view("terminal")];
+    let active = lastActiveNonRemoteAppId(null, view("terminal"), views);
+    expect(active).toBe("terminal");
+    active = lastActiveNonRemoteAppId(active, view(REMOTE_APP_ID), views);
+    expect(active).toBe("terminal");
+    expect(lastActiveNonRemoteAppId(active, view(CORE), views)).toBe("terminal");
+    expect(lastActiveNonRemoteAppId(active, null, views)).toBe("terminal");
+    expect(lastActiveNonRemoteAppId(active, view("editor"), views)).toBe("editor");
+  });
+  it("falls back in layout order after closure, including dock and sidebar views", () => {
+    const views = [view(CORE), view(REMOTE_APP_ID), view("dock", "d", "dock"), view("side", "s", "sidebar-panel")];
+    expect(lastActiveNonRemoteAppId("closed", view(REMOTE_APP_ID), views)).toBe("dock");
+    expect(lastActiveNonRemoteAppId("dock", null, views.slice(3))).toBe("side");
+    expect(lastActiveNonRemoteAppId("side", null, views.slice(0, 2))).toBeNull();
+    expect(lastActiveNonRemoteAppId(null, null, [])).toBeNull();
+  });
+  it("retains an app while another instance is still open", () => {
+    expect(lastActiveNonRemoteAppId("editor", view(REMOTE_APP_ID), [view("editor", "second")])).toBe("editor");
+  });
+});
+
+describe("wire snapshots", () => {
+  it("exports all app slots with live titles and actual focus, omitting core", () => {
+    const state = buildRemoteState(input({
+      items: [view(CORE), view("editor"), view(REMOTE_APP_ID, "remote", "dock"), view("files", "side", "sidebar-panel")],
+      focused: view(REMOTE_APP_ID), focusedItemId: "remote",
+      titles: { editor: { title: "main.ts", subtitle: "Project" } },
+    }), "editor");
+    expect(state.activeAppId).toBe("editor");
+    expect(state.focusedItemId).toBe("remote");
+    expect(state.openViews).toEqual([
+      { ...view("editor"), title: "main.ts", subtitle: "Project", focused: false },
+      { ...view(REMOTE_APP_ID, "remote", "dock"), focused: true },
+      { ...view("files", "side", "sidebar-panel"), focused: false },
+    ]);
+  });
+  it("maps every activity field and strips routing metadata", () => {
+    const activity: PresentedActivity & { interactive: boolean } = {
+      key: "editor/job", appId: "editor", appName: "Editor", id: "job", kind: "download",
+      title: "Downloading", subtitle: "Package", progress: 0.5, startedAt: 10, endsAt: 100,
+      stale: true, priority: "urgent", icon: "download", tint: "accent",
+      compact: { icon: "box", text: "50%", tint: "ok" },
+      expanded: { body: "Details", rows: [{ label: "Size", value: "10MB" }] },
+      actions: [{ id: "stop", label: "Stop", action: "secret.action", input: { secret: true } }],
+      proactive: { activity: "job", trigger: "host", privacy: "private" }, interactive: false,
+    };
+    const result = buildRemoteState(input({ activities: [activity] }), null).activities[0];
+    expect(result).toEqual({ ...activity, proactive: true, actions: [{ id: "stop", label: "Stop" }] });
+    expect(JSON.stringify(result)).not.toContain("secret");
+  });
+  it("includes status metadata and menus without internal timestamps", () => {
+    const state = buildRemoteState(input({ statusItems: [{
+      appId: "editor", at: 123, icon: "box", text: "Ready", tooltip: "Open", progress: 0.2, tint: "ok",
+      menu: [{ id: "stop", label: "Stop" }],
+    }] }), null);
+    expect(state.statusItems).toEqual([{
+      appId: "editor", appName: "EDITOR", icon: "box", text: "Ready", tooltip: "Open", progress: 0.2,
+      tint: "ok", menu: [{ id: "stop", label: "Stop" }],
+    }]);
+  });
+  it.each(["locked", "presenting"] as const)("uses audience-redacted proactive activities when %s", (mode) => {
+    let st = emptyActivities();
+    for (const privacy of ["private", "secret"] as const) st = applyActivityEvent(st, "editor", {
+      v: 1, op: "start", id: privacy,
+      activity: { id: privacy, kind: "generic", title: "Confidential", subtitle: "Hidden subtitle", priority: "normal",
+        expanded: { body: "Sensitive body" }, proactive: { activity: privacy, trigger: "host", privacy },
+        actions: [{ id: "go", label: "Go", action: "editor.go" }] },
+    }, 1);
+    const audience = { ...calm, [mode]: true };
+    const state = buildRemoteState(input({
+      activities: buildPresented(st, [], (id) => id, 2, audience),
+      locked: audience.locked, presenting: audience.presenting,
+    }), null);
+    expect(state.activities).toHaveLength(2);
+    for (const activity of state.activities) expect(activity).toMatchObject({ title: "Details hidden", proactive: true, interactive: false });
+    expect(JSON.stringify(state)).not.toMatch(/Confidential|Hidden subtitle|Sensitive body/);
+  });
+  it("hides activities under lock/hide and all status items while locked", () => {
+    const activities = buildPresented(emptyActivities(), [{ appId: "editor", kind: "working", at: 1, text: "Work" }], (id) => id, 2);
+    const base = input({ activities, locked: true, statusItems: [{ appId: "editor", at: 1, icon: "box" }] });
+    expect(buildRemoteState(base, null).activities).toHaveLength(1);
+    expect(buildRemoteState(base, null).statusItems).toEqual([]);
+    const hidden = buildRemoteState({ ...base, widgetsWhenLocked: "hide" }, null);
+    expect(hidden.activities).toEqual([]);
+    expect(hidden.statusItems).toEqual([]);
+  });
+  it("ignores updatedAt for equality but detects content changes", () => {
+    const state = buildRemoteState(input(), null);
+    expect(remoteStateSignature({ ...state, updatedAt: 1 })).toBe(remoteStateSignature({ ...state, updatedAt: 2 }));
+    for (const changed of [
+      { ...state, activeAppId: null }, { ...state, presenting: true }, { ...state, focusedItemId: null },
+      { ...state, openViews: [] },
+    ]) expect(remoteStateSignature(changed)).not.toBe(remoteStateSignature(state));
+  });
+});
+
+describe("command parser", () => {
+  const commands: ShellRemoteCommand[] = [
+    { op: "focus_app", appId: "editor", viewId: "main", slot: "dock", params: null, openIfClosed: false },
+    { op: "focus_app", appId: "editor" }, { op: "open_view", appId: "editor", params: { file: "main.ts" } },
+    { op: "activity_action", key: "editor/job", action: "stop" }, { op: "activity_open", key: "editor/job" },
+    { op: "activity_dismiss", key: "editor/job" }, { op: "status_act", appId: "editor", menuId: "stop" },
+    { op: "set_presenting", presenting: false }, { op: "set_presenting", presenting: true },
+  ];
+  it.each(commands)("accepts $op", (cmd) => {
+    expect(parseShellRemoteCommand({ type: "remote.command", at: 1, ...cmd })).toEqual(cmd);
+  });
+  it.each([
+    null, [], "bad", {}, { op: "open_view", appId: "editor" },
+    { type: "other", op: "open_view", appId: "editor" },
+    ...[
+      { op: "unknown" }, { op: "focus_app", appId: "" }, { op: "open_view", appId: 1 },
+      { op: "open_view", appId: "editor", viewId: null }, { op: "open_view", appId: "editor", slot: 2 },
+      { op: "focus_app", appId: "editor", openIfClosed: "false" }, { op: "activity_action", key: "job" },
+      { op: "activity_open", key: "" }, { op: "activity_dismiss", key: false },
+      { op: "status_act", appId: "editor", menuId: 1 }, { op: "set_presenting", presenting: "true" },
+    ].map((cmd) => ({ type: "remote.command", ...cmd })),
+  ])("rejects malformed input %#", (ev) => { expect(parseShellRemoteCommand(ev)).toBeNull(); });
+});
+
+const windowFlags = vi.hoisted(() => ({ isRuntimeWindow: false, popMode: null as null | { appId: string; viewId: string } }));
+
+vi.mock("./store", async () => {
+  const { signal, computed } = await import("@preact/signals");
+  const layout = signal({ mode: 1, items: [view("editor"), view(REMOTE_APP_ID, "remote", "dock")] });
+  const focusedId = signal<string | null>("editor");
+  return {
+    layout, focusedId, focused: computed(() => layout.value.items.find((v) => v.id === focusedId.value) ?? null),
+    titles: signal({}), islands: signal({}), appById: signal(new Map()),
+    eventTaps: new Set(), get isRuntimeWindow() { return windowFlags.isRuntimeWindow; }, get popMode() { return windowFlags.popMode; },
+    openView: vi.fn(), focusView: vi.fn(),
+  };
+});
+vi.mock("./audience", async () => {
+  const { signal, computed } = await import("@preact/signals");
+  const presenting = signal(false), lockedNow = signal(false);
+  return { presenting, lockedNow, setPresenting: vi.fn(),
+    audienceContext: computed(() => ({ ...calm, presenting: presenting.value, locked: lockedNow.value })) };
+});
+vi.mock("./status", async () => {
+  const { signal } = await import("@preact/signals");
+  return { wireStatus: vi.fn(), statusView: signal({ shown: [], more: [] }) };
+});
+vi.mock("../api/client", () => ({ hostUrl: () => "http://host", shellToken: () => "token" }));
+vi.mock("../frame/appCommand", () => ({ appCommand: vi.fn(async () => null) }));
+vi.mock("../frame/voice/routeEnv", () => ({ routeEnv: {
+  command: vi.fn(async () => null), openRequest: vi.fn(), openRequests: vi.fn(), openApp: vi.fn(),
+  dropLegacy: vi.fn(), toast: vi.fn(),
+} }));
+
+describe("reactive bridge", () => {
+  beforeEach(() => { vi.resetModules(); vi.useFakeTimers(); vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true }))); });
+  afterEach(() => { windowFlags.isRuntimeWindow = false; windowFlags.popMode = null; effectDisposers.forEach((dispose) => dispose()); effectDisposers.clear(); vi.clearAllTimers(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
+  async function setup() {
+    const store = await import("./store");
+    store.eventTaps.clear();
+    store.focusedId.value = "editor";
+    store.layout.value = { mode: 1, items: [view("editor"), view(REMOTE_APP_ID, "remote", "dock")] };
+    store.titles.value = {};
+    const { wireRemoteSync } = await import("./remoteSync");
+    wireRemoteSync();
+    const send = (cmd: ShellRemoteCommand) => {
+      const event: MiniEvent = { type: "remote.command", at: Date.now(), ...cmd };
+      store.eventTaps.forEach((tap) => tap(event));
+    };
+    return { store, wireRemoteSync, send };
+  }
+  it("wires once, debounces updates, retains focus and skips unchanged time ticks", async () => {
+    const { store, wireRemoteSync } = await setup();
+    wireRemoteSync();
+    expect((await import("./status")).wireStatus).toHaveBeenCalledTimes(1);
+    expect(store.eventTaps.size).toBe(1);
+    store.focusedId.value = "remote";
+    store.titles.value = { editor: { title: "Updated" } };
+    await vi.advanceTimersByTimeAsync(59);
+    expect(fetch).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const [url, init] = vi.mocked(fetch).mock.calls[0];
+    expect(url).toBe("http://host/api/v1/remote/shell-state");
+    expect(init).toMatchObject({ method: "PUT", headers: { Authorization: "Bearer token", "Content-Type": "application/json" } });
+    expect(JSON.parse(String(init?.body))).toMatchObject({ activeAppId: "editor", focusedItemId: "remote", updatedAt: expect.any(Number) });
+    (await import("./islandActivities")).activityNow.value++;
+    await vi.advanceTimersByTimeAsync(60);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+  it("serializes writes and sends the latest state after an in-flight request", async () => {
+    let finish: (value: Response) => void = () => {};
+    vi.mocked(fetch).mockImplementationOnce(() => new Promise<Response>((resolve) => { finish = resolve; }));
+    const { store } = await setup();
+    await vi.advanceTimersByTimeAsync(60);
+    store.titles.value = { editor: { title: "Second" } };
+    await vi.advanceTimersByTimeAsync(60);
+    store.titles.value = { editor: { title: "Latest" } };
+    await vi.advanceTimersByTimeAsync(60);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    finish(new Response(null, { status: 200 }));
+    await vi.advanceTimersByTimeAsync(60);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(String(vi.mocked(fetch).mock.calls[1][1]?.body)).openViews[0].title).toBe("Latest");
+  });
+  it.each(["404", "network"])("silently tolerates %s and retries on the next state update", async (failure) => {
+    if (failure === "404") vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 404 }));
+    else vi.mocked(fetch).mockRejectedValueOnce(new Error("offline"));
+    await setup();
+    await vi.advanceTimersByTimeAsync(60);
+    (await import("./islandActivities")).activityNow.value++;
+    await vi.advanceTimersByTimeAsync(60);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+  it("focuses existing views and opens only as requested", async () => {
+    const { store, send } = await setup();
+    send({ op: "focus_app", appId: "editor", openIfClosed: false });
+    expect(store.focusView).toHaveBeenCalledWith("editor");
+    send({ op: "focus_app", appId: "closed", openIfClosed: false });
+    expect(store.openView).not.toHaveBeenCalled();
+    send({ op: "focus_app", appId: "editor", slot: "dock", params: { x: 1 } });
+    expect(store.openView).toHaveBeenLastCalledWith({ appId: "editor", slot: "dock", params: { x: 1 } });
+    send({ op: "focus_app", appId: "editor", viewId: "second" });
+    expect(store.openView).toHaveBeenLastCalledWith({ appId: "editor", viewId: "second" });
+    send({ op: "open_view", appId: "files", viewId: "list", params: null });
+    expect(store.openView).toHaveBeenLastCalledWith({ appId: "files", viewId: "list", params: null });
+  });
+  it("routes live activity actions, opens and dismissals through the Island environment", async () => {
+    const { send } = await setup();
+    const { activityState } = await import("./islandActivities");
+    activityState.value = applyActivityEvent(emptyActivities(), "editor", { v: 1, op: "start", id: "job",
+      activity: { id: "job", title: "Working", kind: "generic", priority: "normal", actions: [{ id: "stop", label: "Stop" }] } }, 1);
+    const { routeEnv } = await import("../frame/voice/routeEnv");
+    send({ op: "activity_action", key: "editor/job", action: "invented" });
+    expect(routeEnv.command).not.toHaveBeenCalled();
+    send({ op: "activity_action", key: "editor/job", action: "stop" });
+    expect(routeEnv.command).toHaveBeenLastCalledWith("editor", "activity.action", { id: "job", action: "stop" }, { open: false });
+    send({ op: "activity_open", key: "editor/job" });
+    expect(routeEnv.command).toHaveBeenLastCalledWith("editor", "activity.open", { id: "job" }, { open: true });
+    send({ op: "activity_dismiss", key: "editor/job" });
+    expect(routeEnv.command).toHaveBeenLastCalledWith("editor", "activity.dismissed", { id: "job" }, { open: false });
+  });
+  it("routes status presses and the Presenting switch", async () => {
+    const { send } = await setup();
+    const { appCommand } = await import("../frame/appCommand");
+    send({ op: "status_act", appId: "editor" });
+    expect(appCommand).toHaveBeenLastCalledWith("editor", "status.click", {});
+    send({ op: "status_act", appId: "editor", menuId: "stop" });
+    expect(appCommand).toHaveBeenLastCalledWith("editor", "status.menu", { id: "stop" });
+    send({ op: "set_presenting", presenting: true });
+    expect((await import("./audience")).setPresenting).toHaveBeenCalledWith(true);
+  });
+  it.each(["pop-out", "runtime"] as const)("does not wire a %s window", async (mode) => {
+    const store = await import("./store");
+    store.eventTaps.clear();
+    windowFlags.isRuntimeWindow = mode === "runtime";
+    windowFlags.popMode = mode === "pop-out" ? { appId: "editor", viewId: "main" } : null;
+    const { wireRemoteSync } = await import("./remoteSync");
+    wireRemoteSync();
+    await vi.advanceTimersByTimeAsync(60);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(store.eventTaps.size).toBe(0);
+    expect((await import("./status")).wireStatus).not.toHaveBeenCalled();
+  });
+
+});

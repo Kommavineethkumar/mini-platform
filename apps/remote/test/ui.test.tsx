@@ -1,0 +1,428 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import type { PairingStatus, RemoteCommand, RemoteSnapshot } from "../src/protocol";
+import { REMOTE_BOOTSTRAP_META } from "../src/protocol";
+import { PINS_KEY, PREFS_KEY } from "../src/model";
+import { snapshot } from "./fixtures";
+
+// ---------------------------------------------------------------- a fake Mini
+
+const m = vi.hoisted(() => {
+  const state = {
+    snap: null as unknown as RemoteSnapshot,
+    pairing: null as unknown as PairingStatus,
+    acts: [] as RemoteCommand[],
+    calls: [] as { method: string; path: string; body?: unknown }[],
+    listeners: new Map<string, Set<(v: unknown) => void>>(),
+    kv: new Map<string, unknown>(),
+    missingRemote: false,
+  };
+  const emit = (event: string, v: unknown) => state.listeners.get(event)?.forEach((cb) => cb(v));
+  const mini = {
+    ready: vi.fn(async () => ({})),
+    view: { id: "main", instance: "i1", slot: "pane" },
+    settings: {} as Record<string, unknown>,
+    context: { workspace: "local:one" },
+    hostUrl: "http://127.0.0.1:41733",
+    on: vi.fn((event: string, cb: (v: unknown) => void) => {
+      if (!state.listeners.has(event)) state.listeners.set(event, new Set());
+      state.listeners.get(event)!.add(cb);
+      return () => state.listeners.get(event)?.delete(cb);
+    }),
+    request: vi.fn(async (method: string, path: string, body?: any) => {
+      state.calls.push({ method, path, body });
+      const notFound = () => Object.assign(new Error("not found"), { status: 404, code: "not_found" });
+      if (path.startsWith("/api/v1/remote/") && state.missingRemote) throw notFound();
+      if (method === "GET" && path === "/api/v1/remote/state") return structuredClone(state.snap);
+      if (method === "GET" && path === "/api/v1/remote/pairing") return structuredClone(state.pairing);
+      if (method === "POST" && path === "/api/v1/remote/act") {
+        state.acts.push(body);
+        if (body.op === "read_widget") return { ok: true, widget: { status: "ok", data: { kind: "metric", title: "Pinned notes", value: 7, unit: "notes", caption: "Pinned this week" } } };
+        return { ok: true, status: "ok", output: {} };
+      }
+      if (method === "POST" && path === "/api/v1/remote/pairing/start") {
+        state.pairing = {
+          ...state.pairing, active: true, mode: "relay", sessionId: "rs_8f2b", pairCode: "K7QX29MF", pairExpiresAt: Date.now() + 600_000,
+          pairingUrl: "https://relay.mini.dev/remote/rs_8f2b#pair=K7QX29MF", directPairingUrl: null, relayUrl: "https://relay.mini.dev", relayConnected: true, localPortalRunning: true,
+          devices: [{ id: "d1", name: "Mobile Safari", pairedAt: 1, lastSeenAt: Date.now(), via: "relay" }],
+        };
+        return structuredClone(state.pairing);
+      }
+      if (method === "DELETE" && path.startsWith("/api/v1/remote/pairing/devices/")) {
+        state.pairing = { ...state.pairing, devices: state.pairing.devices.filter((d) => !path.endsWith(d.id)) };
+        return structuredClone(state.pairing);
+      }
+      // Fallback host APIs.
+      if (path === "/api/v1/apps") return [{ id: "dev.mini.notes", version: "1.0.0", enabled: true, manifest: { name: "Notes", views: [{ id: "main", title: "Notes", slots: ["pane"] }], topbar: { actions: [{ id: "new", title: "New note", icon: "plus", action: "notes.create.v1" }] }, actions: [] } }];
+      if (path.startsWith("/api/v1/actions")) return [{ appId: "dev.mini.notes", appName: "Notes", id: "notes.sync.v1", title: "Sync notes", sideEffect: "local", handler: "worker", input: { type: "object", properties: {} } }];
+      if (path.startsWith("/api/v1/requests?")) return [{ id: "rq9", kind: "action", summary: "Delete 3 notes", risk: "high", status: "pending", actor: { kind: "agent", runId: "r", appId: "dev.mini.agent" }, createdAt: Date.now(), expiresAt: Date.now() + 60_000, detail: {} }];
+      if (path.startsWith("/api/v1/requests/")) return {};
+      if (path === "/api/v1/sessions") return [];
+      throw notFound();
+    }),
+    invoke: vi.fn(async () => ({ status: "ok", output: {}, invocation: "i" })),
+    activity: { list: vi.fn(async () => []) },
+    ui: { openView: vi.fn(), toast: vi.fn() },
+    kv: { get: vi.fn(async (k: string) => state.kv.get(k)), set: vi.fn(async (k: string, v: unknown) => { state.kv.set(k, v); }) },
+    handle: vi.fn(() => () => {}),
+    status: { set: vi.fn(async () => {}), clear: vi.fn(async () => {}) },
+  };
+  return { state, mini, emit };
+});
+vi.mock("@mini/sdk", () => ({ mini: m.mini }));
+
+import { mount } from "../src/ui/App";
+
+if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as unknown as typeof ResizeObserver;
+
+const host = document.createElement("div");
+document.body.append(host);
+const flush = async (n = 6) => { for (let i = 0; i < n; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
+const buttons = () => [...document.querySelectorAll<HTMLButtonElement>("button")];
+const btn = (text: string) => {
+  const b = buttons().find((x) => x.textContent?.replace(/\s+/g, " ").trim() === text) ?? buttons().find((x) => x.textContent?.includes(text));
+  if (!b) throw new Error(`no button "${text}" in: ${buttons().map((x) => x.textContent?.trim() || x.getAttribute("aria-label")).join(" | ")}`);
+  return b;
+};
+const byLabel = <T extends Element = HTMLElement>(label: string) => {
+  const el = document.querySelector<T & Element>(`[aria-label="${label}"]`);
+  if (!el) throw new Error(`no element labelled "${label}"`);
+  return el as unknown as T;
+};
+const click = async (el: Element) => { await act(async () => { (el as HTMLElement).click(); }); await flush(); };
+const type = async (el: HTMLInputElement, v: string) => { await act(async () => { el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); }); };
+const submit = async (form: Element) => { await act(async () => { form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); }); await flush(); };
+const acts = (op: string) => m.state.acts.filter((a) => a.op === op);
+
+function basePairing(): PairingStatus {
+  return { active: false, mode: "off", sessionId: null, pairCode: null, pairExpiresAt: null, pairingUrl: null, directPairingUrl: null, relayUrl: null, relayConnected: false, localPortalRunning: false, availablePortals: [], devices: [] };
+}
+
+beforeEach(() => {
+  m.state.snap = snapshot();
+  m.state.pairing = basePairing();
+  m.state.acts = [];
+  m.state.calls = [];
+  m.state.kv.clear();
+  m.state.listeners.clear();
+  m.state.missingRemote = false;
+  m.mini.view.slot = "pane";
+  try { localStorage.clear(); } catch { /* ignore */ }
+});
+afterEach(async () => {
+  await act(async () => { render(null, host); });
+  document.body.querySelectorAll(".modal-wrap").forEach((x) => x.remove());
+  vi.clearAllMocks();
+});
+
+async function mountDesktop() {
+  await act(async () => { await mount(host, { miniOptions: { debounceMs: 1, pollMs: 50 } }); });
+  await flush();
+}
+
+// ================================================================ desktop: Touch Bar + Control Deck
+
+describe("desktop Touch Bar and Control Deck", () => {
+  it("shows the focused app, its live status and actions, and the deck sections", async () => {
+    await mountDesktop();
+    expect(host.querySelector(".remote")?.getAttribute("data-layout")).toBe("deck");
+    const pill = host.querySelector(".app-pill")!;
+    expect(pill.textContent).toContain("Notes");
+    expect(pill.textContent).toContain("Auto");
+    const img = pill.querySelector<HTMLImageElement>("img.app-glyph");
+    expect(img?.getAttribute("src")).toMatch(/^data:image\/svg\+xml;utf8,/);
+    expect(pill.innerHTML).not.toContain("<path d=\"M4 2h8v12H4z\""); // the app's SVG is never inlined as markup
+    const scrub = byLabel("Notes actions");
+    expect(scrub.textContent).toContain("Groceries"); // live view subtitle
+    expect(scrub.textContent).toContain("New note");
+    expect(scrub.textContent).toContain("Sync notes");
+    expect(scrub.querySelector(".act.input")?.textContent).toContain("…");
+    expect(scrub.textContent).not.toContain("Pinned widget");
+    for (const h of ["Apps", "Quick Actions", "App Options", "Top Bar & System"]) expect(host.textContent).toContain(h);
+    // The focused app's widget is read live.
+    expect(acts("read_widget")).toEqual([{ op: "read_widget", appId: "dev.mini.notes", widgetId: "pinned" }]);
+    expect(host.querySelector(".w-value")?.textContent).toContain("7");
+    expect(m.mini.handle).toHaveBeenCalledWith("remote.focus.v1", expect.any(Function));
+  });
+
+  it("switches the focused app from the App Switcher and back to Follow Active", async () => {
+    await mountDesktop();
+    await click(host.querySelector(".app-pill")!);
+    const panel = byLabel("Choose an app");
+    const term = [...panel.querySelectorAll("button")].find((b) => b.textContent?.includes("Terminal"))!;
+    await click(term);
+    expect(host.querySelector(".app-pill")?.textContent).toContain("Terminal");
+    expect(host.querySelector(".app-pill")?.textContent).toContain("Pinned");
+    expect(byLabel("Terminal actions").textContent).toContain("New tab");
+    await flush();
+    expect(m.state.kv.get(PREFS_KEY)).toEqual({ appId: "dev.mini.terminal", followActive: false });
+    // remote.focus.v1 (handler "ui") answers with the resolved target.
+    const handler = (m.mini.handle.mock.calls as unknown as [string, (i: unknown) => unknown][]).find((c) => c[0] === "remote.focus.v1")![1];
+    let out: unknown;
+    await act(async () => { out = handler({ followActive: true }); });
+    expect(out).toEqual({ focusedAppId: "dev.mini.notes", followActive: true });
+    await flush();
+    expect(host.querySelector(".app-pill")?.textContent).toContain("Notes");
+  });
+
+  it("runs a one-tap quick action with feedback, and a parameterized one through the input sheet", async () => {
+    await mountDesktop();
+    await click(btn("Sync notes"));
+    expect(acts("invoke_action")).toEqual([{ op: "invoke_action", action: "notes.sync.v1", input: {} }]);
+    expect(host.querySelector(".fb-ok")).toBeTruthy();
+
+    await click(btn("Search notes…"));
+    const sheet = byLabel<HTMLFormElement>("Action: Search notes");
+    await submit(sheet);
+    expect(sheet.textContent).toContain("Query is required");
+    await type(sheet.querySelector<HTMLInputElement>("#f-query")!, "milk");
+    await type(sheet.querySelector<HTMLInputElement>("#f-limit")!, "5");
+    await submit(sheet);
+    expect(acts("invoke_action").at(-1)).toEqual({ op: "invoke_action", action: "notes.search.v1", input: { query: "milk", limit: 5 } });
+  });
+
+  it("asks before a destructive action and pins actions to the strip", async () => {
+    await mountDesktop();
+    await click(byLabel("Run Empty trash"));
+    const sheet = byLabel<HTMLFormElement>("Action: Empty trash");
+    await submit(sheet);
+    expect(sheet.textContent).toContain("can't be undone");
+    expect(acts("invoke_action")).toEqual([]);
+    await click(btn("Yes, run it"));
+    expect(acts("invoke_action")).toEqual([{ op: "invoke_action", action: "notes.purge.v1", input: {} }]);
+
+    await click(byLabel("Pin Sync notes"));
+    await flush();
+    expect(m.state.kv.get(PINS_KEY)).toEqual({ "dev.mini.notes": ["notes.sync.v1"] });
+    expect(byLabel("Notes actions").querySelector(".act.pin")?.textContent).toContain("Sync notes");
+  });
+
+  it("approves a pending request from Needs You", async () => {
+    m.state.snap = snapshot({ requests: [{ id: "rq1", kind: "action", appId: "dev.mini.notes", action: "notes.purge.v1", summary: "Agent wants to empty the trash", risk: "high", actor: { kind: "agent", appId: "dev.mini.agent", runId: "r1" }, createdAt: Date.now(), expiresAt: Date.now() + 120_000 }] });
+    await mountDesktop();
+    expect(btn("1 Need You")).toBeTruthy();
+    expect(host.textContent).toContain("Needs You");
+    expect(host.textContent).toContain("high risk");
+    await click(btn("Approve Once"));
+    expect(acts("decide_request")).toEqual([{ op: "decide_request", requestId: "rq1", decision: "allow_once" }]);
+    expect(host.textContent).not.toContain("Agent wants to empty the trash");
+  });
+
+  it("answers an agent question with a choice or text", async () => {
+    m.state.snap = snapshot({ requests: [{ id: "q1", kind: "question", appId: "dev.mini.agent", summary: "Which branch?", prompt: "Which branch should I deploy?", choices: [{ id: "main", label: "main" }, { id: "dev", label: "dev" }], allowText: true, risk: "low", actor: { kind: "agent", appId: "dev.mini.agent" }, createdAt: Date.now(), expiresAt: Date.now() + 60_000 }] });
+    await mountDesktop();
+    expect(host.textContent).toContain("Which branch should I deploy?");
+    const card = host.querySelector(".deck .req")!;
+    await click([...card.querySelectorAll("button")].find((b) => b.textContent === "dev")!);
+    expect(acts("decide_request")).toEqual([{ op: "decide_request", requestId: "q1", decision: "answer", answer: { choiceId: "dev" } }]);
+  });
+
+  it("controls the agent run and sends a quick ask", async () => {
+    m.state.snap = snapshot({ agentRuns: [{ id: "run1", title: "Fix the tests", status: "running", steps: 3 }] }, { activeAppId: "dev.mini.agent" });
+    await mountDesktop();
+    expect(byLabel("Agent actions").textContent).toContain("Step 3");
+    await click(byLabel("Agent actions").querySelector<HTMLButtonElement>(".live button:nth-of-type(2)")!);
+    expect(acts("invoke_action")).toEqual([{ op: "invoke_action", action: "agent.run.pause.v1", input: { task: "run1" } }]);
+    await type(byLabel<HTMLInputElement>("Ask the Agent"), "Summarize my day");
+    await submit(byLabel<HTMLFormElement>("Quick Ask Agent"));
+    expect(acts("focus_app").at(-1)).toMatchObject({ op: "focus_app", appId: "dev.mini.agent", params: { prompt: "Summarize my day", send: true } });
+  });
+
+  it("updates in real time from remote.state events and toggles system controls", async () => {
+    await mountDesktop();
+    const next = snapshot({}, { activeAppId: "dev.mini.terminal", activities: [{ key: "dev.mini.terminal/p.failed", appId: "dev.mini.terminal", appName: "Terminal", id: "failed", kind: "generic", title: "zsh ended", compact: { text: "Shell ended: 1" }, actions: [{ id: "tab", label: "New tab" }] }] });
+    await act(async () => { m.emit("remote.state", { type: "remote.state", snapshot: next }); });
+    await flush();
+    expect(host.querySelector(".app-pill")?.textContent).toContain("Terminal");
+    expect(byLabel("Terminal actions").textContent).toContain("Shell ended: 1");
+    await click(byLabel("Top bar: 1 live"));
+    await click(byLabel("Top bar").querySelector<HTMLButtonElement>('[aria-pressed="false"]')!);
+    expect(acts("set_dnd")).toEqual([{ op: "set_dnd", enabled: true }]);
+  });
+
+  it("opens the pairing modal, starts the built-in relay and shows a scannable QR code", async () => {
+    await mountDesktop();
+    await click(byLabel("Pair a phone"));
+    const modal = document.querySelector('[role="dialog"][aria-label="Pair a phone"]')!;
+    expect(modal).toBeTruthy();
+    await click(btn("Start Built-in Relay"));
+    expect(m.state.calls.find((c) => c.path === "/api/v1/remote/pairing/start")?.body).toEqual({ ttlMinutes: 10, mode: "relay", startLocalRelay: true });
+    const qr = byLabel<SVGSVGElement>("Pairing QR code");
+    expect(qr.tagName.toLowerCase()).toBe("svg");
+    expect(qr.querySelector("path")?.getAttribute("d")).toMatch(/^M4 4h7v1h-7z/);
+    expect(byLabel<HTMLInputElement>("Pairing link").value).toBe("https://relay.mini.dev/remote/rs_8f2b#pair=K7QX29MF");
+    expect(modal.textContent).toContain("K7QX29MF");
+    expect(modal.textContent).toContain("Relay connected");
+    expect(modal.textContent).toContain("Mobile Safari");
+    expect(btn("Rotate Code")).toBeTruthy();
+    expect(m.mini.status.set).toHaveBeenCalledWith(expect.objectContaining({ icon: "qr", text: "1" }));
+    await click(byLabel("Revoke Mobile Safari"));
+    expect(m.state.calls.some((c) => c.method === "DELETE" && c.path === "/api/v1/remote/pairing/devices/d1")).toBe(true);
+    expect(modal.textContent).toContain("No phones paired yet.");
+  });
+
+  it("works as a compact strip in the dock and opens the deck in a window", async () => {
+    m.mini.view.slot = "dock";
+    m.state.snap = snapshot({ requests: [{ id: "rq2", kind: "action", summary: "Send 2 emails", risk: "medium", actor: { kind: "agent" }, createdAt: Date.now(), expiresAt: Date.now() + 60_000 }] });
+    await mountDesktop();
+    expect(host.querySelector(".remote")?.getAttribute("data-layout")).toBe("strip");
+    expect(host.querySelector(".deck")).toBeNull();
+    await click(byLabel("Approve: Send 2 emails"));
+    expect(acts("decide_request")).toEqual([{ op: "decide_request", requestId: "rq2", decision: "allow_once" }]);
+    await click(byLabel("Open control deck"));
+    expect(m.mini.ui.openView).toHaveBeenCalledWith({ view: "main", slot: "window" });
+    // A control's details replace the strip, Touch Bar style.
+    await click(btn("Search notes…"));
+    expect(host.querySelector(".tb.sub form.sheet.compact")).toBeTruthy();
+  });
+
+  it("falls back to the ordinary host APIs on a Mini without the Remote Control Plane", async () => {
+    m.state.missingRemote = true;
+    m.state.snap = snapshot();
+    await mountDesktop();
+    expect(host.querySelector(".app-pill")?.textContent).toContain("Notes");
+    expect(host.textContent).toContain("Delete 3 notes");
+    await click(btn("Sync notes"));
+    expect(m.mini.invoke).toHaveBeenCalledWith("notes.sync.v1", {});
+    await click(btn("Deny"));
+    expect(m.state.calls.some((c) => c.method === "POST" && c.path === "/api/v1/requests/rq9/decide" && (c.body as any).decision === "deny")).toBe(true);
+    expect(byLabel("Pair a phone")).toBeTruthy();
+  });
+});
+
+// ================================================================ phone: relay pairing link
+
+class FakeES {
+  static all: FakeES[] = [];
+  readyState = 0;
+  onopen: ((e: unknown) => void) | null = null;
+  onmessage: ((e: { data: string }) => void) | null = null;
+  onerror: ((e: unknown) => void) | null = null;
+  listeners = new Map<string, ((e: { data: string }) => void)[]>();
+  closed = false;
+  constructor(readonly url: string) { FakeES.all.push(this); }
+  addEventListener(t: string, cb: (e: { data: string }) => void) { this.listeners.set(t, [...(this.listeners.get(t) ?? []), cb]); }
+  close() { this.closed = true; this.readyState = 2; }
+  open() { this.readyState = 1; this.onopen?.({}); }
+  emit(t: string, data: unknown) { (this.listeners.get(t) ?? []).forEach((cb) => cb({ data: JSON.stringify(data) })); }
+  fail() { this.onerror?.({}); }
+}
+
+function linkEnv(hash: string) {
+  const loc = { pathname: "/remote/rs_8f2b", search: "", hash };
+  const store = new Map<string, string>();
+  const requests: { url: string; method: string; headers: Record<string, string>; body?: any }[] = [];
+  let phoneSnap = snapshot();
+  const env = {
+    location: loc,
+    history: { replaceState: vi.fn((_d: unknown, _u: string, url?: string) => { const [p, h = ""] = (url ?? "").split("#"); loc.pathname = p!; loc.hash = h ? `#${h}` : ""; }) },
+    storage: [{ getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) }],
+    userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
+    platform: "iPhone",
+    document,
+    EventSource: FakeES as never,
+    fetch: vi.fn(async (url: string, init: RequestInit = {}) => {
+      const headers = (init.headers ?? {}) as Record<string, string>;
+      const body = init.body ? JSON.parse(String(init.body)) : undefined;
+      requests.push({ url, method: init.method ?? "GET", headers, body });
+      const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { status, headers: { "Content-Type": "application/json" } });
+      const base = "/portal/v1/relay/sessions/rs_8f2b";
+      if (url === `${base}/pair`) return body.code === "K7QX29MF" ? json({ clientToken: "tok_1", deviceId: "dev_1", sessionId: "rs_8f2b", expiresAt: Date.now() + 1e9, snapshot: phoneSnap }) : json({ error: { code: "invalid_code", message: "That code is not valid." } }, 400);
+      if (headers.Authorization !== "Bearer tok_1") return json({ error: { code: "unauthorized", message: "Not paired" } }, 401);
+      if (url === `${base}/state`) return json(phoneSnap);
+      if (url === `${base}/command`) return json({ ok: true, status: "ok" });
+      return json({}, 404);
+    }),
+  };
+  return { env, loc, store, requests, setSnap: (s: RemoteSnapshot) => { phoneSnap = s; } };
+}
+
+describe("phone remote over a relay pairing link", () => {
+  let meta: HTMLMetaElement;
+  beforeEach(() => {
+    FakeES.all = [];
+    meta = document.createElement("meta");
+    meta.name = REMOTE_BOOTSTRAP_META;
+    meta.content = JSON.stringify({ sessionId: "rs_8f2b", apiBase: "/portal/v1/relay/sessions/rs_8f2b", via: "relay" });
+    document.head.append(meta);
+  });
+  afterEach(() => { meta.remove(); });
+
+  it("exchanges #pair=CODE, strips it from the URL, streams snapshots and sends commands", async () => {
+    const { env, loc, store, requests, setSnap } = linkEnv("#pair=K7QX29MF");
+    await act(async () => { await mount(host, { linkEnv: env as never, linkOptions: { backoffMs: 5 } }); });
+    await flush();
+    const pair = requests.find((r) => r.url.endsWith("/pair"))!;
+    expect(pair.body).toEqual({ code: "K7QX29MF", deviceName: "Mobile Safari" });
+    expect(env.history.replaceState).toHaveBeenCalledWith(null, "", "/remote/rs_8f2b");
+    expect(loc.hash).toBe("");
+    expect(JSON.parse(store.get("mini.remote.client.rs_8f2b")!)).toEqual({ clientToken: "tok_1", deviceId: "dev_1" });
+    expect(m.mini.ready).not.toHaveBeenCalled();
+
+    expect(host.querySelector(".remote")?.getAttribute("data-layout")).toBe("mobile");
+    const es = FakeES.all.at(-1)!;
+    expect(es.url).toBe("/portal/v1/relay/sessions/rs_8f2b/events?token=tok_1");
+    await act(async () => { es.open(); });
+    expect(host.querySelector(".conn")?.textContent).toBe("Relay · Live");
+    expect(host.querySelector(".m-desk")?.textContent).toContain("Notes");
+
+    // A live snapshot moves the desktop to Terminal and brings a request.
+    const next = snapshot({ requests: [{ id: "rq5", kind: "action", summary: "Run deploy script", risk: "medium", actor: { kind: "agent" }, createdAt: Date.now(), expiresAt: Date.now() + 60_000 }] }, { activeAppId: "dev.mini.terminal" });
+    await act(async () => { es.emit("snapshot", next); });
+    await flush();
+    expect(host.querySelector(".m-desk")?.textContent).toContain("Terminal");
+    expect(host.querySelector(".m-tabs .m-badge")?.textContent).toBe("1");
+    // message fallback
+    await act(async () => { es.onmessage?.({ data: JSON.stringify({ type: "snapshot", snapshot: { ...next, requests: [] } }) }); });
+    await flush();
+    expect(host.querySelector(".m-tabs .m-badge")).toBeNull();
+
+    // A command goes to {apiBase}/command with the client token.
+    await click(btn("New tab"));
+    const cmd = requests.find((r) => r.url.endsWith("/command") && r.body.op === "invoke_action")!;
+    expect(cmd.headers.Authorization).toBe("Bearer tok_1");
+    expect(cmd.body).toEqual({ op: "invoke_action", action: "terminal.start.v1", input: {} });
+
+    // Dropped stream: reconnecting, resync /state, then a new stream.
+    setSnap(snapshot({}, { activeAppId: "dev.mini.agent" }));
+    await act(async () => { es.fail(); });
+    expect(host.querySelector(".conn")?.textContent).toBe("Reconnecting…");
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    await flush();
+    expect(es.closed).toBe(true);
+    expect(FakeES.all.length).toBe(2);
+    expect(host.querySelector(".m-desk")?.textContent).toContain("Agent");
+    await act(async () => { FakeES.all[1]!.open(); });
+    expect(host.querySelector(".conn")?.textContent).toBe("Relay · Live");
+  });
+
+  it("reuses a saved token, and shows the Pair Remote card when there is none or it was revoked", async () => {
+    const saved = linkEnv("");
+    saved.store.set("mini.remote.client.rs_8f2b", JSON.stringify({ clientToken: "tok_1", deviceId: "dev_1" }));
+    await act(async () => { await mount(host, { linkEnv: saved.env as never }); });
+    await flush();
+    expect(saved.requests.some((r) => r.url.endsWith("/pair"))).toBe(false);
+    expect(saved.requests.find((r) => r.url.endsWith("/state"))?.headers.Authorization).toBe("Bearer tok_1");
+    expect(host.querySelector(".mobile")).toBeTruthy();
+    await act(async () => { FakeES.all.at(-1)!.emit("revoked", {}); });
+    await flush();
+    expect(host.textContent).toContain("Pair Remote");
+    expect(saved.store.has("mini.remote.client.rs_8f2b")).toBe(false);
+    await act(async () => { render(null, host); });
+
+    const fresh = linkEnv("");
+    await act(async () => { await mount(host, { linkEnv: fresh.env as never }); });
+    await flush();
+    const card = byLabel<HTMLFormElement>("Pair Remote");
+    await type(byLabel<HTMLInputElement>("Pairing code"), "nope");
+    await submit(card);
+    expect(card.textContent).toContain("That code is not valid.");
+    await type(byLabel<HTMLInputElement>("Pairing code"), "k7qx29mf");
+    await submit(byLabel<HTMLFormElement>("Pair Remote"));
+    expect(fresh.requests.filter((r) => r.url.endsWith("/pair")).at(-1)?.body.code).toBe("K7QX29MF");
+    expect(host.querySelector(".mobile")).toBeTruthy();
+    expect(host.textContent).not.toContain("Pair Remote");
+  });
+});

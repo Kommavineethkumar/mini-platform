@@ -1,0 +1,97 @@
+import { effect } from "@preact/signals";
+import type { Slot } from "@mini/types";
+import type { ShellRemoteStatePayload } from "../../../../apps/remote/src/protocol";
+import { hostUrl, shellToken } from "../api/client";
+import { appCommand } from "../frame/appCommand";
+import { routeEnv } from "../frame/voice/routeEnv";
+import { audienceContext as audience, lockedNow, presenting, setPresenting } from "./audience";
+import { activityNow, activityState, buildPresented, routeAct } from "./islandActivities";
+import { buildRemoteState, parseShellRemoteCommand, remoteStateSignature } from "./remoteSyncModel";
+import { statusView, wireStatus } from "./status";
+import { appById, eventTaps, focused, focusedId, focusView, islands, isRuntimeWindow, layout, openView, popMode, titles } from "./store";
+
+let wired = false;
+
+export function wireRemoteSync(): void {
+  if (isRuntimeWindow || popMode || wired) return;
+  wired = true;
+  wireStatus();
+  let lastActiveAppId: string | null = null;
+  let lastPushed: string | undefined;
+  let pending: ShellRemoteStatePayload | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let pushing = false;
+
+  // Serialize writes so a slow older PUT cannot overwrite a newer snapshot.
+  async function push() {
+    timer = undefined;
+    if (pushing || !pending) return;
+    const payload = pending;
+    pending = undefined;
+    const signature = remoteStateSignature(payload);
+    if (signature === lastPushed) return;
+    pushing = true;
+    try {
+      const response = await fetch(`${hostUrl()}/api/v1/remote/shell-state`, {
+        method: "PUT",
+        headers: { Authorization: `Bearer ${shellToken()}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ ...payload, updatedAt: Date.now() }),
+      });
+      if (response.ok) lastPushed = signature;
+    } catch { /* Older or offline hosts need no notification. */ }
+    finally {
+      pushing = false;
+      if (pending && timer === undefined) timer = setTimeout(() => { void push(); }, 60);
+    }
+  }
+
+  effect(() => {
+    const names = appById.value;
+    const nameOf = (id: string) => names.get(id)?.manifest.name ?? id;
+    const payload = buildRemoteState({
+      items: layout.value.items, focused: focused.value, focusedItemId: focusedId.value,
+      titles: titles.value,
+      activities: buildPresented(activityState.value, Object.values(islands.value), nameOf, activityNow.value, audience.value),
+      statusItems: [...statusView.value.shown, ...statusView.value.more],
+      nameOf, locked: lockedNow.value, widgetsWhenLocked: audience.value.widgetsWhenLocked,
+      presenting: presenting.value,
+    }, lastActiveAppId);
+    lastActiveAppId = payload.activeAppId;
+    pending = payload;
+    clearTimeout(timer);
+    timer = setTimeout(() => { void push(); }, 60);
+  });
+
+  eventTaps.add((ev) => {
+    const cmd = parseShellRemoteCommand(ev);
+    if (!cmd) return;
+    switch (cmd.op) {
+      case "focus_app": {
+        const existing = layout.value.items.find((item) => item.appId === cmd.appId && (!cmd.viewId || item.viewId === cmd.viewId));
+        if (existing && !cmd.slot && cmd.params === undefined) focusView(existing.id);
+        else if (cmd.openIfClosed !== false) openView({ appId: cmd.appId, viewId: cmd.viewId, slot: cmd.slot as Slot | undefined, params: cmd.params });
+        break;
+      }
+      case "open_view":
+        openView({ appId: cmd.appId, viewId: cmd.viewId, slot: cmd.slot as Slot | undefined, params: cmd.params });
+        break;
+      case "activity_action":
+      case "activity_open":
+      case "activity_dismiss":
+        routeAct(routeEnv, cmd.op === "activity_action" ? "action" : cmd.op === "activity_open" ? "open" : "dismiss",
+          cmd.key, cmd.op === "activity_action" ? cmd.action : undefined,
+          activityState.value, Object.values(islands.value), audience.value);
+        break;
+      case "status_act":
+        void appCommand(cmd.appId, cmd.menuId ? "status.menu" : "status.click", cmd.menuId ? { id: cmd.menuId } : {});
+        break;
+      case "set_presenting":
+        setPresenting(cmd.presenting);
+        break;
+      default: {
+        const exhaustive: never = cmd;
+        return exhaustive;
+      }
+    }
+  });
+}

@@ -49,6 +49,7 @@ pub mod proactive; // AK18: proactive top-bar activities, the trigger engine
 pub mod protect;
 pub mod release;
 pub mod relay;
+pub mod remote;
 pub mod retention;
 pub mod schedule;
 pub mod service;
@@ -300,6 +301,7 @@ impl HostBuilder {
             widgets: widgetrt::Hub::default(),
             bgwork: bgwork::Hub::default(),
             proactive: proactive::Hub::default(),
+            remote: remote::Hub::default(),
             event_sync_started: std::sync::atomic::AtomicBool::new(false),
             watching_orgs: Mutex::new(Default::default()),
         });
@@ -342,15 +344,24 @@ impl Host {
         state.set_port(addr.port());
 
         let cors = CorsLayer::new()
-            .allow_origin(AllowOrigin::predicate(move |origin: &HeaderValue, _| {
+            .allow_origin(AllowOrigin::predicate(move |origin: &HeaderValue, parts: &axum::http::request::Parts| {
+                let path = parts.uri.path();
+                if path.starts_with("/remote/") || path.starts_with("/api/v1/remote/client/") {
+                    return true;
+                }
                 let o = origin.as_bytes();
                 o == b"null" || o.starts_with(b"http://127.0.0.1:") || o.starts_with(b"http://localhost:")
             }))
             .allow_methods([Method::GET, Method::HEAD, Method::POST, Method::PUT, Method::PATCH, Method::DELETE, Method::OPTIONS])
-            .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE, header::ACCEPT, header::RANGE,
-                // `x-mini-instance`: the view a page names on every call (the SDK's `HostClient`); a standalone dev page
-                // on another loopback origin is preflighted for it.
-                header::HeaderName::from_static("x-mini-as-agent"), header::HeaderName::from_static("x-mini-instance")])
+            .allow_headers([
+                header::AUTHORIZATION,
+                header::CONTENT_TYPE,
+                header::ACCEPT,
+                header::RANGE,
+                header::HeaderName::from_static("x-mini-as-agent"),
+                header::HeaderName::from_static("x-mini-instance"),
+                header::HeaderName::from_static("last-event-id"),
+            ])
             .expose_headers([header::ACCEPT_RANGES, header::CONTENT_RANGE, header::CONTENT_LENGTH, header::ETAG])
             .max_age(Duration::from_secs(600));
         let mut app = api::router(state.clone(), self.extra.is_none() && self.routes_with.is_none());
@@ -383,6 +394,7 @@ impl Host {
             .merge(bgwork::router(state.clone()))
             .merge(usage::router(state.clone()))
             .merge(relay::router(state.clone()))
+            .merge(remote::router(state.clone()))
             .layer(axum::middleware::from_fn(metrics::track_http))
             .layer(cors);
 
@@ -460,6 +472,8 @@ impl Host {
         proactive::spawn(state.clone(), stop_rx.clone());
         // Services and background tasks (AK11): triggers, within their budgets, while Mini is alive.
         bgwork::spawn(state.clone(), stop_rx.clone());
+        // Remote control plane (`dev.mini.remote`): coalesced live updates for docked, pop-out and paired remotes.
+        remote::spawn(state.clone(), stop_rx.clone());
         // Native notifications (P3d): follows host events, decides, hands the result to the desktop's sink.
         delivery.spawn(stop_rx.clone());
         // Helpers die with their app (stop/disable/uninstall) and with the host.

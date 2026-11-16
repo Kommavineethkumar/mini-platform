@@ -9634,6 +9634,315 @@
     }
   },
   {
+    "packageId": "dev.mini.remote",
+    "version": "1.0.0",
+    "sha256": "579108d0d23929cdbd2d1f04046a25e165f0e595a22a66c4b854b1ba7a13d498",
+    "size": 164203,
+    "manifest": {
+      "schema": "mini.app/v1",
+      "id": "dev.mini.remote",
+      "name": "Remote",
+      "version": "1.0.0",
+      "publisher": {
+        "id": "mini",
+        "name": "Mini"
+      },
+      "description": "A Touch Bar and control deck for the app you are using: run its quick actions, answer what needs you, follow live activity, and pair a phone to control Mini from anywhere.",
+      "icon": "icon.svg",
+      "category": "productivity",
+      "entry": {
+        "ui": "ui/index.html",
+        "worker": "worker.js"
+      },
+      "views": [
+        {
+          "id": "main",
+          "title": "Remote",
+          "keepAlive": true,
+          "slots": [
+            "dock",
+            "pane",
+            "full-page",
+            "sidebar-panel",
+            "window"
+          ],
+          "default": "dock"
+        }
+      ],
+      "actions": [
+        {
+          "id": "remote.focus.v1",
+          "title": "Focus Remote on an app",
+          "description": "Points Remote's Touch Bar at one app, or back to following whichever app is active. Give appId to lock onto that app, or followActive true to follow the active app again.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "appId": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Id of the app to control, e.g. dev.mini.notes"
+              },
+              "followActive": {
+                "type": "boolean",
+                "description": "Follow the active app instead of a fixed one"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "focusedAppId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "followActive": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "focusedAppId",
+              "followActive"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "ui"
+        },
+        {
+          "id": "remote.pin.v1",
+          "title": "Pin a Remote quick action",
+          "description": "Pins (or with pinned false, unpins) one of an app's actions so it stays at the front of Remote's Touch Bar for that app.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "appId": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Id of the app the action belongs to"
+              },
+              "actionId": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Id of the action, e.g. notes.create.v1"
+              },
+              "pinned": {
+                "type": "boolean",
+                "description": "false unpins it. Defaults to true."
+              }
+            },
+            "required": [
+              "appId",
+              "actionId"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "pinnedActions": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "pinnedActions"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "remote.status.v1",
+          "title": "Remote status line",
+          "description": "The short line Remote shows in the top bar or sidebar footer: what needs you, or which app Remote is following.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "icon": {
+                "type": "string"
+              },
+              "tint": {
+                "type": "string"
+              },
+              "tooltip": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "text",
+              "icon"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "remote.widget.status.v1",
+          "title": "Remote shortcuts widget",
+          "description": "Your pinned Remote shortcuts and what needs you, as a widget.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        }
+      ],
+      "capabilities": [
+        {
+          "id": "storage.kv",
+          "reason": "Remember your pinned remote actions and focus preferences"
+        },
+        {
+          "id": "actions.invoke",
+          "reason": "Run quick actions and read status from your focused apps"
+        },
+        {
+          "id": "activity.read",
+          "reason": "Show pending approval requests and recent app activity"
+        },
+        {
+          "id": "shell.views",
+          "reason": "Focus or open apps on your desktop from Remote"
+        },
+        {
+          "id": "notify",
+          "reason": "Show status notifications and standing remote indicator"
+        }
+      ],
+      "topbar": {
+        "actions": [
+          {
+            "id": "follow",
+            "title": "Follow active app",
+            "icon": "cursor",
+            "action": "remote.focus.v1",
+            "input": {
+              "followActive": true
+            }
+          }
+        ]
+      },
+      "widgets": [
+        {
+          "id": "quick",
+          "title": "Remote shortcuts",
+          "description": "Your pinned Remote shortcuts, one tap each",
+          "action": "remote.widget.status.v1",
+          "sizes": [
+            "s",
+            "m"
+          ],
+          "defaultSize": "s",
+          "refreshSec": 60,
+          "preview": {
+            "kind": "list",
+            "title": "Remote shortcuts",
+            "items": [
+              {
+                "title": "New note",
+                "subtitle": "Notes",
+                "icon": "star"
+              },
+              {
+                "title": "New tab",
+                "subtitle": "Terminal",
+                "icon": "star"
+              },
+              {
+                "title": "1 needs you",
+                "subtitle": "Approve in Remote",
+                "icon": "bell",
+                "tint": "warn"
+              }
+            ]
+          }
+        }
+      ],
+      "surfaces": [
+        {
+          "id": "status",
+          "type": "status",
+          "title": "Remote in the bar",
+          "action": "remote.status.v1",
+          "placement": [
+            "topbar",
+            "sidebar-footer"
+          ],
+          "defaultOn": false,
+          "refreshSec": 10,
+          "needs": [
+            "storage.kv"
+          ]
+        }
+      ],
+      "settings": [
+        {
+          "key": "followActiveByDefault",
+          "type": "boolean",
+          "title": "Follow active app automatically",
+          "description": "Remote's Touch Bar shows the app you are using. Turn off to keep it on the app you chose last.",
+          "default": true
+        },
+        {
+          "key": "showTopbarActivities",
+          "type": "boolean",
+          "title": "Show top-bar alerts & activities",
+          "description": "Show live activities and status items from the top bar in Remote.",
+          "default": true
+        },
+        {
+          "key": "hapticFeedback",
+          "type": "boolean",
+          "title": "Haptic feedback on mobile",
+          "description": "Vibrate briefly when you tap a control on a paired phone.",
+          "default": true
+        }
+      ],
+      "roles": [
+        "desktop",
+        "server"
+      ],
+      "minHost": "0.1.0"
+    },
+    "listing": {
+      "summary": "Touch Bar strip, detached control deck, and mobile relay remote for your open apps, approvals, and live activities.",
+      "keywords": [
+        "remote",
+        "touch bar",
+        "control",
+        "mobile",
+        "relay",
+        "pairing",
+        "approvals",
+        "dock"
+      ],
+      "screenshots": []
+    }
+  },
+  {
     "packageId": "dev.mini.sysmon",
     "version": "1.1.1",
     "sha256": "b9824496b3ebe3dc4e828ce75a2b2787bb503a03ff8c52f760f9173cba91e859",

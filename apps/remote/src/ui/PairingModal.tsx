@@ -1,0 +1,152 @@
+// Pair a phone: start a relay (a connected portal, the built-in one, or a custom URL) or a direct link, then show
+// the QR code, link and code, rotate or stop sharing, and revoke paired phones.
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { Button, Icon, Spinner, ago } from "@mini/kit";
+import type { PairingStatus, StartPairingRequest } from "../protocol";
+import { fmtCountdown } from "../model";
+import { encodeQr, qrPath } from "../qr";
+import { useNow } from "./bits";
+import type { RemoteCtl } from "./state";
+
+export function QrCodeSvg({ text, size = 200 }: { text: string; size?: number }) {
+  const code = useMemo(() => { try { return encodeQr(text); } catch { return null; } }, [text]);
+  if (!code) return <p class="muted">This link is too long for a QR code. Copy it instead.</p>;
+  const border = 4;
+  const dim = code.size + border * 2;
+  return (
+    <svg class="qr" width={size} height={size} viewBox={`0 0 ${dim} ${dim}`} shape-rendering="crispEdges" role="img" aria-label="Pairing QR code" data-version={code.version}>
+      <rect width={dim} height={dim} fill="#fff" />
+      <path d={qrPath(code, border)} fill="#000" />
+    </svg>
+  );
+}
+
+const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+export function PairingModal({ ctl, onClose }: { ctl: RemoteCtl; onClose: () => void }) {
+  const api = ctl.source.pairing;
+  const p = ctl.pairing;
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [portal, setPortal] = useState<string>("");
+  const [custom, setCustom] = useState("");
+  const [copied, setCopied] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const now = useNow(!!p?.pairExpiresAt, 1000);
+
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    document.addEventListener("keydown", key);
+    ref.current?.querySelector<HTMLElement>("button, select, input")?.focus({ preventScroll: true });
+    void api?.status().catch(() => null);
+    // While open, pick up phones as they connect (the host may also push them with remote.state).
+    const poll = setInterval(() => void api?.status().catch(() => null), 4000);
+    return () => { document.removeEventListener("keydown", key); clearInterval(poll); };
+  }, []);
+  useEffect(() => { if (!portal && p?.availablePortals[0]) setPortal(p.availablePortals[0].url); }, [p?.availablePortals.length]);
+
+  async function act(label: string, fn: () => Promise<PairingStatus>) {
+    setBusy(label); setError(null);
+    try { await fn(); } catch (e) { setError(errText(e)); } finally { setBusy(null); }
+  }
+  const start = (req: StartPairingRequest, label: string) => act(label, () => api!.start({ ttlMinutes: 10, ...req }));
+
+  const link = p?.pairingUrl ?? p?.directPairingUrl ?? null;
+  const left = p?.pairExpiresAt ? p.pairExpiresAt - now : null;
+  const copy = async () => {
+    if (!link) return;
+    try { await navigator.clipboard.writeText(link); setCopied(true); setTimeout(() => setCopied(false), 1600); }
+    catch { setError("Could not copy. Select the link and copy it yourself."); }
+  };
+
+  return (
+    <div class="modal-wrap">
+      <div class="scrim" aria-hidden="true" onClick={onClose} />
+      <div ref={ref} class="modal pairing" role="dialog" aria-modal="true" aria-label="Pair a phone">
+        <header class="modal-head">
+          <Icon name="qr" size={16} />
+          <div><strong>Pair a phone</strong><span class="muted">Control Mini from your phone, here or away.</span></div>
+          <button type="button" class="tb-btn icon" aria-label="Close" onClick={onClose}><Icon name="x" size={14} /></button>
+        </header>
+        <div class="modal-body">
+          {!api && <p class="muted">This Mini does not support phone pairing yet.</p>}
+          {error && <p class="field-err" role="alert">{error}</p>}
+
+          {api && p?.active && link ? (
+            <div class="pair-live">
+              <div class="qr-box"><QrCodeSvg text={link} /></div>
+              <div class="pair-info">
+                <span class={`conn ${p.mode === "relay" ? (p.relayConnected ? "conn-live" : "conn-reconnecting") : "conn-live"}`}>
+                  <span class="conn-dot" aria-hidden="true" />
+                  {p.mode === "relay" ? (p.relayConnected ? "Relay connected" : p.relayError ? `Relay: ${p.relayError}` : "Connecting to relay…") : "Direct link"}
+                </span>
+                <label class="field">
+                  <span class="field-label">Pairing link</span>
+                  <span class="copy-row">
+                    <input type="text" readOnly value={link} aria-label="Pairing link" onFocus={(e) => e.currentTarget.select()} />
+                    <Button size="sm" icon={copied ? "check" : "copy"} onClick={() => void copy()}>{copied ? "Copied" : "Copy"}</Button>
+                  </span>
+                </label>
+                {p.pairCode && (
+                  <div class="pair-code" aria-label="Pairing code">
+                    <span class="field-label">Code</span>
+                    <span class="code num">{p.pairCode}</span>
+                    {left !== null && <span class={`muted${left < 60_000 ? " soon" : ""}`}>{left > 0 ? `Expires in ${fmtCountdown(left)}` : "Expired — rotate for a new code"}</span>}
+                  </div>
+                )}
+                <div class="row-btns">
+                  <Button size="sm" icon="refresh" onClick={() => void act("rotate", () => api.rotate())} disabled={!!busy}>{busy === "rotate" ? "Rotating…" : "Rotate Code"}</Button>
+                  <Button size="sm" kind="danger" icon="stop" onClick={() => void act("stop", () => api.stop())} disabled={!!busy}>{busy === "stop" ? "Stopping…" : "Stop Sharing"}</Button>
+                </div>
+              </div>
+            </div>
+          ) : api ? (
+            <div class="pair-start">
+              <h3>Relay pairing <span class="muted">works from anywhere</span></h3>
+              {p?.availablePortals.length ? (
+                <div class="copy-row">
+                  <select aria-label="Relay portal" value={portal} onChange={(e) => setPortal(e.currentTarget.value)}>
+                    {p.availablePortals.map((x) => <option value={x.url}>{x.url} · {x.status}</option>)}
+                  </select>
+                  <Button kind="primary" size="sm" onClick={() => void start({ mode: "relay", relayUrl: portal }, "portal")} disabled={!!busy || !portal}>Start Relay Pairing</Button>
+                </div>
+              ) : null}
+              <Button kind={p?.availablePortals.length ? "" : "primary"} size="sm" icon="server" onClick={() => void start({ mode: "relay", startLocalRelay: true }, "local")} disabled={!!busy}>
+                {busy === "local" ? "Starting…" : p?.localPortalRunning ? "Use Built-in Relay" : "Start Built-in Relay"}
+              </Button>
+              <form class="copy-row" onSubmit={(e) => {
+                e.preventDefault();
+                const u = custom.trim();
+                if (!/^https:\/\/[^\s/]+/i.test(u)) { setError("A relay URL starts with https://"); return; }
+                void start({ mode: "relay", relayUrl: u }, "custom");
+              }}>
+                <input type="url" aria-label="Custom relay URL" placeholder="https://relay.example.com" value={custom} onInput={(e) => setCustom(e.currentTarget.value)} />
+                <Button size="sm" type="submit" disabled={!!busy || !custom.trim()}>Use Relay</Button>
+              </form>
+              <h3>Direct link <span class="muted">same network</span></h3>
+              <Button size="sm" icon="link" onClick={() => void start({ mode: "direct" }, "direct")} disabled={!!busy}>{busy === "direct" ? "Starting…" : "Start Direct Link Pairing"}</Button>
+              {busy && <Spinner />}
+            </div>
+          ) : null}
+
+          {api && (
+            <section class="devices" aria-label="Connected mobile devices">
+              <h3>Connected Mobile Devices</h3>
+              {p?.devices.length ? (
+                <ul>
+                  {p.devices.map((d) => (
+                    <li class="dev-row">
+                      <Icon name="laptop" size={14} />
+                      <span class="dev-text"><strong>{d.name}</strong><span class="muted">{d.via === "relay" ? "Relay" : "Direct"} · seen {ago(d.lastSeenAt)}</span></span>
+                      <Button size="sm" kind="danger" label={`Revoke ${d.name}`} onClick={() => void act(`revoke:${d.id}`, () => api.revoke(d.id))} disabled={!!busy}>Revoke</Button>
+                    </li>
+                  ))}
+                </ul>
+              ) : <p class="muted">No phones paired yet.</p>}
+            </section>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

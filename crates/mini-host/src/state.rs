@@ -79,6 +79,8 @@ pub struct HostState {
     pub bgwork: crate::bgwork::Hub,
     /// Proactive top-bar activities: rate limits and what is live (proactive.rs, AK18).
     pub proactive: crate::proactive::Hub,
+    /// Remote control plane, shell mirror and mobile/relay pairing (`dev.mini.remote`, remote.rs).
+    pub remote: crate::remote::Hub,
     pub event_sync_started: std::sync::atomic::AtomicBool,
     pub watching_orgs: Mutex<HashSet<(String, String)>>,
 }

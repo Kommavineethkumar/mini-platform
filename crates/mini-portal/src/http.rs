@@ -45,6 +45,8 @@ pub(crate) struct Inner {
     pub dummy_hash: std::sync::OnceLock<String>,
     /// Brute-force brake for login, register and invite preview.
     pub limiter: RateLimiter,
+    /// In-memory real-time remote relay hub (`/portal/v1/relay/*`, `/remote/*`).
+    pub relay: crate::relay::RelayHub,
 }
 
 impl PortalState {
@@ -242,7 +244,11 @@ pub fn router(state: PortalState) -> Router {
             .ok()
     });
     let cors = CorsLayer::new()
-        .allow_origin(AllowOrigin::predicate(move |origin: &HeaderValue, _| {
+        .allow_origin(AllowOrigin::predicate(move |origin: &HeaderValue, parts: &Parts| {
+            let path = parts.uri.path();
+            if path.starts_with("/remote/") || path.starts_with("/portal/v1/relay/") {
+                return true;
+            }
             let o = origin.as_bytes();
             let local = [
                 &b"http://127.0.0.1"[..],
@@ -256,6 +262,7 @@ pub fn router(state: PortalState) -> Router {
         }))
         .allow_methods([
             Method::GET,
+            Method::HEAD,
             Method::POST,
             Method::PUT,
             Method::PATCH,
@@ -265,12 +272,14 @@ pub fn router(state: PortalState) -> Router {
         .allow_headers([
             header::AUTHORIZATION,
             header::CONTENT_TYPE,
+            header::ACCEPT,
             HeaderName::from_static("x-api-key"),
             HeaderName::from_static("anthropic-version"),
             HeaderName::from_static("anthropic-beta"),
             HeaderName::from_static("x-mini-workspace"),
             HeaderName::from_static("x-mini-provider-kind"),
             HeaderName::from_static("last-event-id"),
+            HeaderName::from_static("x-relay-host-secret"),
         ]);
 
     let api = Router::new()
@@ -535,10 +544,12 @@ pub fn router(state: PortalState) -> Router {
             "/admin/packages/{id}/versions/{v}/unblock",
             post(admin_unblock_version),
         )
+        .merge(crate::relay::api_routes())
         .fallback(not_found);
 
     Router::new()
         .nest("/portal/v1", api)
+        .merge(crate::relay::ui_routes())
         .fallback(not_found)
         .layer(cors)
         .with_state(state)

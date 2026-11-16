@@ -8,6 +8,7 @@ import { pushAllSettings, pushSettingsNow } from "./frame/settingsPush";
 import { boot, firstRun, hooks, init, isRuntimeWindow } from "./state/store";
 import { RuntimeWindow } from "./frame/PopWindow";
 import { useLockScreen } from "./frame/LockScreen";
+import { wireRemoteSync } from "./state/remoteSync";
 import { wireAudience } from "./state/audience";
 import { wireSuggestions } from "./state/suggestions"; // widget suggestions (AK10)
 
@@ -20,7 +21,7 @@ export function App() {
     void init();
   }, []);
   const b = boot.value;
-  useEffect(() => { if (b.state === "ready") { wireAudience(); wireSuggestions(); } }, [b.state]); // who is looking at widgets: locked, presenting, org ceilings (AK9)
+  useEffect(() => { if (b.state === "ready") { wireAudience(); wireSuggestions(); if (!isRuntimeWindow) wireRemoteSync(); } }, [b.state]); // who is looking at widgets: locked, presenting, org ceilings (AK9)
   useLockScreen(b.state === "ready" && !firstRun.value, !isRuntimeWindow); // the lock screen and auto-lock (data-protection.md DP9)
   if (b.state === "loading") return <div class="boot" role="status"><Icon name="agent" size={22} />Connecting to Mini…</div>;
   if (b.state === "error") {

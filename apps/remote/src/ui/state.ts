@@ -1,0 +1,248 @@
+// The Remote controller: one hook that owns the snapshot, the focus preference, pins, pairing and per-control
+// feedback, and the stores that persist the person's choices (app storage inside Mini, the browser on a phone).
+import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import type { Mini } from "@mini/sdk";
+import type { ConnState, RemoteSource } from "../client";
+import type { PairingStatus, RemoteActionSchema, RemoteCommand, RemoteCommandResult, RemoteSnapshot } from "../protocol";
+import { REMOTE_APP_ID } from "../protocol";
+import {
+  PINS_KEY, PREFS_KEY, SUMMARY_KEY, applyFocusInput, categorizeActions, emptySnapshot, normalizePins, normalizePref, resolveTarget,
+  summarize, togglePin as togglePinModel,
+  type ActionLayout, type FocusPref, type Pins, type RemoteSummary, type Target,
+} from "../model";
+
+// ---------------------------------------------------------------- stores
+
+export interface PrefStore {
+  load(): Promise<{ pref?: unknown; pins?: unknown }>;
+  savePref(p: FocusPref): Promise<void>;
+  savePins(p: Pins): Promise<void>;
+  saveSummary?(s: RemoteSummary): Promise<void>;
+}
+
+function local(): Storage | null {
+  try { return (globalThis as { localStorage?: Storage }).localStorage ?? null; } catch { return null; }
+}
+const readLocal = (k: string): unknown => { try { const v = local()?.getItem(k); return v ? JSON.parse(v) : undefined; } catch { return undefined; } };
+const writeLocal = (k: string, v: unknown) => { try { local()?.setItem(k, JSON.stringify(v)); } catch { /* blocked */ } };
+
+export type MiniKv = Pick<Mini, "kv">;
+
+/** Inside Mini: the app's `storage.kv` (what the worker reads), mirrored to the browser for a fast start. */
+export function miniStore(mini: MiniKv): PrefStore {
+  const get = async (k: string) => { try { return await mini.kv.get(k); } catch { return undefined; } };
+  const set = async (k: string, v: unknown) => { writeLocal(`mini.remote.${k}`, v); try { await mini.kv.set(k, v); } catch { /* kept locally */ } };
+  return {
+    async load() {
+      const [pref, pins] = await Promise.all([get(PREFS_KEY), get(PINS_KEY)]);
+      return { pref: pref ?? readLocal(`mini.remote.${PREFS_KEY}`), pins: pins ?? readLocal(`mini.remote.${PINS_KEY}`) };
+    },
+    savePref: (p) => set(PREFS_KEY, p),
+    savePins: (p) => set(PINS_KEY, p),
+    saveSummary: async (s) => { try { await mini.kv.set(SUMMARY_KEY, s); } catch { /* best effort */ } },
+  };
+}
+
+/** On a phone: this browser only, per paired session. */
+export function linkStore(sessionId: string): PrefStore {
+  const k = (name: string) => `mini.remote.${sessionId}.${name}`;
+  return {
+    async load() { return { pref: readLocal(k("prefs")), pins: readLocal(k("pins")) }; },
+    async savePref(p) { writeLocal(k("prefs"), p); },
+    async savePins(p) { writeLocal(k("pins"), p); },
+  };
+}
+
+// ---------------------------------------------------------------- controller
+
+export type Feedback = "run" | "ok" | "err";
+
+export interface RemoteSettings { followActiveByDefault: boolean; showTopbarActivities: boolean; hapticFeedback: boolean }
+
+export function readSettings(v: Record<string, unknown> | null | undefined): RemoteSettings {
+  const s = v ?? {};
+  return { followActiveByDefault: s.followActiveByDefault !== false, showTopbarActivities: s.showTopbarActivities !== false, hapticFeedback: s.hapticFeedback !== false };
+}
+
+/** Something the action sheet asks before running: a form for inputs, or a confirmation. */
+export interface SheetRequest {
+  appId: string;
+  actionId: string;
+  title: string;
+  action?: RemoteActionSchema;
+  preset?: Record<string, unknown>;
+  confirm?: string | null;
+  key: string;
+}
+
+export interface Notice { text: string; kind: "ok" | "err" | "info" }
+
+export interface RemoteCtl {
+  via: RemoteSource["via"];
+  source: RemoteSource;
+  snapshot: RemoteSnapshot;
+  loaded: boolean;
+  conn: ConnState;
+  connError?: string;
+  pairing: PairingStatus | null;
+  pref: FocusPref;
+  target: Target;
+  pins: Pins;
+  layout: ActionLayout;
+  settings: RemoteSettings;
+  slot: string | null;
+  visible: boolean;
+  feedback: Record<string, Feedback>;
+  notice: Notice | null;
+  sheet: SheetRequest | null;
+  setSheet(s: SheetRequest | null): void;
+  say(text: string, kind?: Notice["kind"]): void;
+  /** Send a command; `key` drives the spinner / check on the control that sent it. */
+  send(cmd: RemoteCommand, key?: string): Promise<RemoteCommandResult>;
+  /** Run an action of an app with feedback, as a person pressing it. */
+  run(appId: string, actionId: string, input?: unknown, key?: string): Promise<RemoteCommandResult>;
+  setPref(p: FocusPref): void;
+  /** Lock onto an app (`null` follows the active app again). */
+  focusOn(appId: string | null): FocusPref;
+  applyFocus(input: unknown): FocusPref;
+  togglePin(appId: string, actionId: string, pinned?: boolean): void;
+  isPinned(appId: string, actionId: string): boolean;
+  patchSnapshot(fn: (s: RemoteSnapshot) => RemoteSnapshot): void;
+  haptic(): void;
+}
+
+export interface ControllerInit {
+  source: RemoteSource;
+  store: PrefStore;
+  slot?: string | null;
+  settings?: Record<string, unknown> | null;
+}
+
+export function useRemote({ source, store, slot: initialSlot = null, settings: initialSettings = null }: ControllerInit): RemoteCtl {
+  const [snapshot, setSnapshot] = useState<RemoteSnapshot>(emptySnapshot);
+  const [loaded, setLoaded] = useState(false);
+  const [conn, setConn] = useState<ConnState>("connecting");
+  const [connError, setConnError] = useState<string | undefined>();
+  const [pairing, setPairing] = useState<PairingStatus | null>(null);
+  const [rawSettings, setRawSettings] = useState<Record<string, unknown> | null>(initialSettings);
+  const [slot, setSlot] = useState<string | null>(initialSlot);
+  const [visible, setVisible] = useState(true);
+  const [feedback, setFeedback] = useState<Record<string, Feedback>>({});
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const [sheet, setSheet] = useState<SheetRequest | null>(null);
+
+  // In Mini the settings come from the shell; on a phone, from Remote's own entry in the snapshot.
+  const settings = useMemo(() => readSettings(rawSettings ?? snapshot.apps.find((a) => a.id === REMOTE_APP_ID)?.settingsValues), [rawSettings, snapshot]);
+  const [pref, setPrefState] = useState<FocusPref>(() => normalizePref(undefined, settings.followActiveByDefault));
+  const [pins, setPins] = useState<Pins>({});
+  const prefRef = useRef(pref);
+  prefRef.current = pref;
+  const pinsRef = useRef(pins);
+  pinsRef.current = pins;
+  const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+
+  useEffect(() => {
+    let live = true;
+    void store.load().then(({ pref: p, pins: q }) => {
+      if (!live) return;
+      if (p !== undefined) setPrefState(normalizePref(p, settings.followActiveByDefault));
+      setPins(normalizePins(q));
+    });
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [store]);
+
+  useEffect(() => source.start({
+    snapshot: (s) => { setSnapshot(s); setLoaded(true); },
+    pairing: (p) => setPairing(p),
+    state: (c, e) => { setConn(c); setConnError(e); if (c === "unpaired") setLoaded(false); },
+    slot: (s) => setSlot(s),
+    settings: (s) => setRawSettings(s),
+    visibility: (v) => setVisible(v),
+  }), [source]);
+
+  useEffect(() => () => { timers.current.forEach((t) => clearTimeout(t)); }, []);
+
+  const say = useCallback((text: string, kind: Notice["kind"] = "info") => {
+    setNotice({ text, kind });
+    const t = timers.current.get("notice");
+    if (t) clearTimeout(t);
+    timers.current.set("notice", setTimeout(() => setNotice(null), 3500));
+  }, []);
+
+  const mark = useCallback((key: string | undefined, f: Feedback | null) => {
+    if (!key) return;
+    setFeedback((m) => { const n = { ...m }; if (f) n[key] = f; else delete n[key]; return n; });
+    const t = timers.current.get(key);
+    if (t) clearTimeout(t);
+    if (f === "ok" || f === "err") timers.current.set(key, setTimeout(() => mark(key, null), f === "ok" ? 1400 : 2600));
+  }, []);
+
+  const haptic = useCallback(() => {
+    if (!settings.hapticFeedback) return;
+    try { (globalThis.navigator as Navigator & { vibrate?: (n: number) => boolean })?.vibrate?.(10); } catch { /* unsupported */ }
+  }, [settings.hapticFeedback]);
+
+  const send = useCallback(async (cmd: RemoteCommand, key?: string) => {
+    mark(key, "run");
+    const r = await source.send(cmd);
+    if (r.ok) {
+      mark(key, "ok");
+      if (r.status === "pending") say("Waiting for approval — it is in Needs You.", "info");
+    } else {
+      mark(key, "err");
+      say(r.error?.message ?? "That did not work.", "err");
+    }
+    return r;
+  }, [source, mark, say]);
+
+  const run = useCallback((_appId: string, actionId: string, input?: unknown, key?: string) => {
+    haptic();
+    return send({ op: "invoke_action", action: actionId, input: input ?? {} }, key ?? `act:${actionId}`);
+  }, [send, haptic]);
+
+  const setPref = useCallback((p: FocusPref) => {
+    setPrefState(p);
+    void store.savePref(p);
+  }, [store]);
+
+  const applyFocus = useCallback((input: unknown) => {
+    const next = applyFocusInput(prefRef.current, input);
+    setPref(next);
+    return next;
+  }, [setPref]);
+
+  const focusOn = useCallback((appId: string | null) => applyFocus(appId ? { appId } : { followActive: true }), [applyFocus]);
+
+  const togglePin = useCallback((appId: string, actionId: string, pinned?: boolean) => {
+    try {
+      const next = togglePinModel(pinsRef.current, appId, actionId, pinned);
+      setPins(next);
+      void store.savePins(next);
+    } catch (e) {
+      say(e instanceof Error ? e.message : String(e), "err");
+    }
+  }, [store, say]);
+
+  const target = useMemo(() => resolveTarget(snapshot, pref), [snapshot, pref]);
+  const layout = useMemo(() => categorizeActions(target.app, pins), [target.app, pins]);
+
+  // Tell the worker what to say in the status line and widget (inside Mini only; skipped when unchanged).
+  const lastSummary = useRef("");
+  useEffect(() => {
+    if (!store.saveSummary || !loaded) return;
+    const s = summarize(snapshot, target, pins, pairing);
+    const sig = JSON.stringify({ ...s, at: 0 });
+    if (sig === lastSummary.current) return;
+    const t = setTimeout(() => { lastSummary.current = sig; void store.saveSummary!(s); }, 800);
+    return () => clearTimeout(t);
+  }, [store, loaded, snapshot, target, pins, pairing]);
+
+  return {
+    via: source.via, source, snapshot, loaded, conn, connError, pairing, pref, target, pins, layout, settings, slot, visible, feedback, notice,
+    sheet, setSheet, say, send, run, setPref, focusOn, applyFocus, togglePin,
+    isPinned: (appId, actionId) => (pins[appId] ?? []).includes(actionId),
+    patchSnapshot: (fn) => setSnapshot((s) => fn(s)),
+    haptic,
+  };
+}
