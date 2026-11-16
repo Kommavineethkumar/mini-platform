@@ -85,6 +85,18 @@ const PERSONAL_STORE_ID: [u8; 16] = *b"mini.store.perso";
 #[cfg(target_os = "macos")]
 const AGENT_STORE_ID: [u8; 16] = *b"mini.store.agent";
 
+// WKWebView's default UA omits Safari's Version token, causing some sites to serve
+// a reduced WebKit experience. Restrict this to Browser's page views, not the shell.
+#[cfg(target_os = "macos")]
+const SAFARI_USER_AGENT: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.3 Safari/605.1.15";
+#[cfg(target_os = "macos")]
+const SAFARI_NAVIGATOR: &str = r#"(() => {
+  const properties = { vendor: 'Apple Computer, Inc.', platform: 'MacIntel', userAgentData: undefined };
+  for (const [key, value] of Object.entries(properties)) {
+    try { Object.defineProperty(Navigator.prototype, key, { configurable: true, get: () => value }); } catch (_) {}
+  }
+})();"#;
+
 /// WebView2 profiles (Windows): one user data folder, one profile per store, so one browser process tree.
 #[cfg(windows)]
 const SHELL_PROFILE: &str = "mini-shell";
@@ -2148,6 +2160,13 @@ impl Native {
                 }
             });
 
+        #[cfg(target_os = "macos")]
+        let builder = if app_id == "dev.mini.browser" {
+            builder.with_user_agent(SAFARI_USER_AGENT).with_initialization_script_for_main_only(SAFARI_NAVIGATOR, false)
+        } else {
+            builder
+        };
+
         let builder = match downloads {
             Some(dir) => with_download_hooks(builder, store, &em, dir, &mut self.download_hook_stores, &reg, &self.sink, &active),
             None => builder,
@@ -2174,6 +2193,10 @@ impl Native {
         #[cfg(target_os = "linux")]
         let _ = &window;
         let view = view.map_err(|e| MiniError::internal(format!("Could not open the page: {e}")))?;
+        #[cfg(target_os = "macos")]
+        if app_id == "dev.mini.browser" {
+            crate::macos::configure_browser_page(&view.webview(), SAFARI_USER_AGENT);
+        }
         #[cfg(target_os = "macos")]
         let container = crate::macos::ChildContainer::attach(&view.webview(), shown);
         // Prompts, permissions, logins, file choosers and the network log; then the cookie policy.

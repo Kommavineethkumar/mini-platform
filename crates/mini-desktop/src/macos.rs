@@ -174,7 +174,7 @@ use objc2_app_kit::{
     NSWindowButton, NSWindowOrderingMode, NSWindowStyleMask,
 };
 use objc2_foundation::{NSDictionary, NSError, NSPoint, NSRect, NSSize};
-use objc2_web_kit::WKWebView;
+use objc2_web_kit::{WKContentMode, WKWebView};
 use tao::platform::macos::WindowExtMacOS;
 use tao::window::Window;
 
@@ -285,6 +285,14 @@ pub fn no_content_insets(wk: &WKWebView) {
         if wk.respondsToSelector(sel!(_setTopContentInset:)) {
             let _: () = msg_send![wk, _setTopContentInset: 0.0f64];
         }
+    }
+}
+
+/// Apply Safari's desktop identity only to Browser page views.
+pub fn configure_browser_page(wk: &WKWebView, user_agent: &str) {
+    unsafe {
+        wk.setCustomUserAgent(Some(&NSString::from_str(user_agent)));
+        wk.configuration().defaultWebpagePreferences().setPreferredContentMode(WKContentMode::Desktop);
     }
 }
 
