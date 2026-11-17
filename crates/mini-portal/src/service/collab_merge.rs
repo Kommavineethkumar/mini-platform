@@ -1,0 +1,92 @@
+//! Conservative three-way field/text merge. Ambiguous overlapping edits remain conflicts.
+use serde_json::{Map, Value};
+use std::collections::BTreeSet;
+
+fn text(base: &str, mine: &str, theirs: &str) -> Option<String> {
+    let lines: Vec<_> = base.split('\n').collect();
+    fn edit<'a>(base: &[&str], next: &'a str) -> (usize, usize, Vec<&'a str>) {
+        let lines: Vec<_> = next.split('\n').collect();
+        let (mut start, mut end, mut finish) = (0, base.len(), lines.len());
+        while start < end && start < finish && base[start] == lines[start] {
+            start += 1;
+        }
+        while end > start && finish > start && base[end - 1] == lines[finish - 1] {
+            end -= 1;
+            finish -= 1;
+        }
+        (start, end, lines[start..finish].to_vec())
+    }
+    let a = edit(&lines, mine);
+    let b = edit(&lines, theirs);
+    if (a.1 > b.0 && b.1 > a.0) || a.0 == b.0 {
+        return None;
+    }
+    let mut result = lines;
+    let mut edits = [a, b];
+    edits.sort_by_key(|e| std::cmp::Reverse(e.0));
+    for (start, end, next) in edits {
+        result.splice(start..end, next);
+    }
+    Some(result.join("\n"))
+}
+pub fn merge(base: &Value, mine: &Value, theirs: &Value) -> Option<Value> {
+    if mine == theirs || theirs == base {
+        return Some(mine.clone());
+    }
+    if mine == base {
+        return Some(theirs.clone());
+    }
+    if let (Some(b), Some(m), Some(t)) = (base.as_str(), mine.as_str(), theirs.as_str()) {
+        return text(b, m, t).map(Value::String);
+    }
+    let (b, m, t) = (base.as_object()?, mine.as_object()?, theirs.as_object()?);
+    let keys: BTreeSet<_> = b.keys().chain(m.keys()).chain(t.keys()).collect();
+    let mut out = Map::new();
+    for key in keys {
+        let bv = b.get(key).unwrap_or(&Value::Null);
+        let mv = m.get(key).unwrap_or(&Value::Null);
+        let tv = t.get(key).unwrap_or(&Value::Null);
+        out.insert(key.clone(), merge(bv, mv, tv)?);
+    }
+    Some(Value::Object(out))
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    #[test]
+    fn independent_fields_and_lines_merge_but_overlaps_do_not() {
+        assert_eq!(
+            merge(
+                &json!({"title":"a","body":"one\ntwo\nthree"}),
+                &json!({"title":"a","body":"ONE\ntwo\nthree"}),
+                &json!({"title":"b","body":"one\ntwo\nTHREE"})
+            ),
+            Some(json!({"title":"b","body":"ONE\ntwo\nTHREE"}))
+        );
+        assert_eq!(merge(&json!("a"), &json!("b"), &json!("c")), None);
+    }
+}
+
+pub fn versions(previous: Option<&crate::model::CollabEntryRow>, value: &Value, seq: i64) -> Value {
+    let mut versions = previous
+        .and_then(|p| p.field_versions.as_object())
+        .cloned()
+        .unwrap_or_default();
+    let old = previous
+        .filter(|p| !p.tomb)
+        .and_then(|p| p.value.as_object());
+    if let (Some(previous),Some(old))=(previous,old){for key in old.keys(){versions.entry(key.clone()).or_insert_with(||Value::from(previous.seq));}}
+    let next = value.as_object();
+    let keys: BTreeSet<_> = old
+        .into_iter()
+        .flat_map(|o| o.keys())
+        .chain(next.into_iter().flat_map(|o| o.keys()))
+        .collect();
+    for key in keys {
+        if old.and_then(|o| o.get(key)) != next.and_then(|o| o.get(key)) {
+            versions.insert(key.clone(), Value::from(seq));
+        }
+    }
+    Value::Object(versions)
+}

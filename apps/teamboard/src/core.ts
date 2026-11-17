@@ -105,7 +105,7 @@ export interface Board {
 }
 export interface BoardCan { write: boolean; delete: boolean; columns: boolean; levels?: Record<SettingsLevel, boolean> }
 export interface BoardData { board: Board; tasks: Task[]; people: Person[]; can: BoardCan }
-export interface Comment { id: string; taskId: string; author: { id: string; name: string }; via: string | null; body: string; createdAt: number }
+export interface Comment { id: string; taskId: string; author: { id: string; name: string }; via: string | null; body: string; createdAt: number; thread?: {parentId: string | null; reactions: {emoji:string;userId:string}[]} }
 export type Filter = "everyone" | "me" | "agents";
 
 export interface Ctx { account?: string; org?: string; workspace: string; project?: string }

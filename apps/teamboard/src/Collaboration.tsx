@@ -1,0 +1,214 @@
+import { useEffect, useState } from "preact/hooks";
+import { mini, type CollabRoom } from "@mini/sdk";
+import { CollabAvatarStack, CollabStatusPill, useCollabRoom } from "@mini/kit";
+
+export function useBoardPresence(enabled: boolean, selected: string | null) {
+  const [room, setRoom] = useState<CollabRoom<unknown, unknown> | null>(null);
+  useEffect(() => {
+    if (!enabled || !mini.collab) return;
+    let generation = 0;
+    let opened: CollabRoom<unknown, unknown> | null = null;
+    const open = async () => {
+      const current = ++generation;
+      try {
+        const next = await mini.collab.room("board");
+        if (current !== generation) {
+          next.close();
+          return;
+        }
+        opened?.close();
+        opened = next;
+        setRoom(next);
+      } catch {
+        /* Presence does not prevent the board from loading. */
+      }
+    };
+    const off = mini.collab.onScope(() => void open());
+    void open();
+    return () => {
+      generation++;
+      off();
+      opened?.close();
+      setRoom(null);
+    };
+  }, [enabled]);
+  useEffect(() => {
+    room?.setPresence({ selection: selected ? [selected] : [], editing: null });
+  }, [room, selected]);
+  return room;
+}
+export function BoardCollaboration({
+  room,
+  onOpen,
+}: {
+  room: CollabRoom<unknown, unknown> | null;
+  onOpen(id: string): void;
+}) {
+  const state = useCollabRoom(room);
+  const [following, follow] = useState("");
+  const [activity, setActivity] = useState<string[]>([]);
+  useEffect(
+    () =>
+      room?.subscribe("presence", (e) => {
+        setActivity((current) =>
+          [
+            ...e.joined.map((p) => `${p.name} joined the board`),
+            ...e.left.map((p) => `${p.name} left the board`),
+            ...current,
+          ].slice(0, 20),
+        );
+        const peer = e.peers.find((p) => p.session === following);
+        const id = peer?.selection?.[0];
+        if (id) onOpen(id);
+      }),
+    [room, following],
+  );
+  useEffect(
+    () =>
+      room?.subscribe("change", (e) =>
+        setActivity((current) =>
+          [
+            `${e.by?.name ?? "A teammate"} updated shared content`,
+            ...current,
+          ].slice(0, 20),
+        ),
+      ),
+    [room],
+  );
+  useEffect(() => {
+    if (!room) return;
+    return mini.on("portal.event", (event) => {
+      if (typeof event.action !== "string" || !event.action.startsWith("task."))
+        return;
+      if (
+        event.workspaceId &&
+        room.scope.workspaceId &&
+        event.workspaceId !== room.scope.workspaceId
+      )
+        return;
+      const action = event.action;
+      const detail =
+        event.detail && typeof event.detail === "object" ? event.detail : {};
+      const title = "title" in detail ? String(detail.title) : "A task";
+      setActivity((items) =>
+        [
+          `${title}: ${action.replace(/^task\./, "").replaceAll(".", " ")}`,
+          ...items,
+        ].slice(0, 20),
+      );
+    });
+  }, [room]);
+  if (!room) return null;
+  return (
+    <div
+      style={{
+        display: "flex",
+        gap: 10,
+        alignItems: "center",
+        flexWrap: "wrap",
+      }}
+    >
+      <CollabStatusPill
+        scope={room.scope}
+        status={state.status}
+        peers={state.peers}
+      />
+      <CollabAvatarStack peers={state.peers} />
+      <select
+        aria-label="Follow teammate"
+        value={following}
+        onChange={(e) => {
+          const id = e.currentTarget.value;
+          follow(id);
+          const peer = state.peers.find((p) => p.session === id);
+          if (peer?.selection?.[0]) onOpen(peer.selection[0]);
+        }}
+      >
+        <option value="">Follow / watch teammate</option>
+        {state.peers.map((p) => (
+          <option key={p.session} value={p.session}>
+            {p.name}
+            {p.editing ? " · editing" : " · viewing"}
+          </option>
+        ))}
+      </select>
+      <details>
+        <summary>Activity stream</summary>
+        {activity.length ? (
+          <ul>
+            {activity.map((text, i) => (
+              <li key={i}>{text}</li>
+            ))}
+          </ul>
+        ) : (
+          <p>Live board activity will appear here.</p>
+        )}
+      </details>
+    </div>
+  );
+}
+
+export function BoardMentions({
+  account,
+  org,
+  onOpen,
+}: {
+  account: string;
+  org: string;
+  onOpen(id: string): void;
+}) {
+  const [items, setItems] = useState<
+    {
+      id: string;
+      taskId: string;
+      body: string;
+      sender: string;
+      readAt: number | null;
+    }[]
+  >([]);
+  const [error, setError] = useState("");
+  const [open, setOpen] = useState(false);
+  const refresh = () =>
+    mini.portal
+      .request<{ notifications: typeof items }>(
+        account,
+        "GET",
+        `orgs/${encodeURIComponent(org)}/notifications`,
+      )
+      .then((r) => setItems(r.notifications))
+      .catch((e) => setError(String(e)));
+  useEffect(() => {
+    if (!open) return;
+    void refresh();
+    return mini.on("portal.invalidate", () => void refresh());
+  }, [open, account, org]);
+  return (
+    <details onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary>Mentions inbox</summary>
+      {error && <p role="alert">{error}</p>}
+      {!items.length && <p>No mentions yet.</p>}
+      {items.map((item) => (
+        <p key={item.id}>
+          <b>{item.sender}</b>: {item.body}{" "}
+          <button
+            class="btn sm"
+            onClick={() => {
+              onOpen(item.taskId);
+              void mini.portal
+                .request(
+                  account,
+                  "POST",
+                  `orgs/${encodeURIComponent(org)}/notifications/${encodeURIComponent(item.id)}/read`,
+                  {},
+                )
+                .then(refresh);
+            }}
+          >
+            Open task
+          </button>
+          {!item.readAt && " · Unread"}
+        </p>
+      ))}
+    </details>
+  );
+}

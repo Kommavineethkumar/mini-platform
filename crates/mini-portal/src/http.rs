@@ -509,6 +509,9 @@ pub fn router(state: PortalState) -> Router {
             "/tasks/{id}/comments",
             get(list_task_comments).post(add_task_comment),
         )
+        .route("/tasks/{id}/comments/{comment}/reactions", post(task_reaction))
+        .route("/orgs/{org}/notifications", get(org_notifications))
+        .route("/orgs/{org}/notifications/{id}/read", post(read_notification))
         .route("/orgs/{org}/apps", get(list_org_apps))
         .route(
             "/orgs/{org}/apps/{app}/config",
@@ -548,6 +551,7 @@ pub fn router(state: PortalState) -> Router {
         .fallback(not_found);
 
     Router::new()
+        .route("/", get(crate::relay::landing))
         .nest("/portal/v1", api)
         .merge(crate::relay::ui_routes())
         .fallback(not_found)
@@ -2100,9 +2104,19 @@ async fn add_task_comment(
     State(s): State<PortalState>,
     Auth(c): Auth,
     Path(id): Path<String>,
-    JsonIn(b): JsonIn<tasks::CommentIn>,
+    JsonIn(b): JsonIn<tasks::discussion::CommentInput>,
 ) -> ApiResult {
-    write!(s, c, |tx, u| tasks::add_comment(tx, u, &id, b))
+    write!(s, c, |tx, u| tasks::discussion::add(tx, u, &id, b))
+}
+
+async fn task_reaction(State(s): State<PortalState>, Auth(c): Auth, Path((id,comment)): Path<(String,String)>, JsonIn(b): JsonIn<tasks::discussion::ReactionInput>) -> ApiResult {
+    write!(s,c,|tx,u| tasks::discussion::react(tx,u,&id,&comment,b))
+}
+async fn org_notifications(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {
+    read!(s,c,|tx,u| tasks::discussion::inbox(tx,u,&org))
+}
+async fn read_notification(State(s): State<PortalState>, Auth(c): Auth, Path((org,id)): Path<(String,String)>) -> ApiResult {
+    write!(s,c,|tx,u| tasks::discussion::mark_read(tx,u,&org,&id))
 }
 
 // ---------------------------------------------------------------- app configuration and board templates

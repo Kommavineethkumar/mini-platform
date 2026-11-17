@@ -1,5 +1,6 @@
 // The Control Deck: what the strip shows, with room — app switcher and open views, Needs You, the focused app's live
 // status (views, sessions, agent runs, routines, its widget), all its actions, its options, and the top bar.
+import { LiveOutput } from "./LiveOutput";
 import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { Badge, Icon, Toggle, ago } from "@mini/kit";
@@ -371,7 +372,8 @@ export function Deck({ ctl }: { ctl: RemoteCtl }) {
   return (
     <div class="deck">
       {needs > 0 && <Section id="needs" title="Needs You" icon="bell" right={<Badge kind="warn">{needs}</Badge>}><NeedsList ctl={ctl} /></Section>}
-      <Section id="apps" title="Apps" icon="grid"><AppRail ctl={ctl} /></Section>
+      <Section id="apps" title="Apps" icon="grid"><AppRail ctl={ctl} />
+      <LiveOutput ctl={ctl} /></Section>
       <Section id="focused" title={app ? app.name : "Focused app"} icon="cursor"><FocusedApp ctl={ctl} /></Section>
       {app && <Section id="actions" title="Quick Actions" icon="zap" right={<span class="muted">Star to pin to the Touch Bar</span>}><ActionsList ctl={ctl} /></Section>}
       {app && app.settingsSchema.length > 0 && <Section id="options" title="App Options" icon="gear"><AppOptions ctl={ctl} /></Section>}

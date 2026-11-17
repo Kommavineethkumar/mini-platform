@@ -5,6 +5,9 @@
 //! one real-time control plane for `dev.mini.remote` (dock Touch Bar, detached window, and paired
 //! mobile clients over direct links or a Portal Relay).
 
+#[path = "relay/remote_access.rs"]
+mod remote_access;
+
 use crate::api::JsonBody;
 use crate::auth::Caller;
 use crate::error::{err, forbidden, ApiError, ApiResult};
@@ -113,6 +116,7 @@ pub struct PairedDeviceInfo {
 struct DirectDevice {
     info: PairedDeviceInfo,
     token_hash: String,
+    expires_at: i64,
 }
 
 #[derive(Debug, Clone)]
@@ -128,6 +132,10 @@ struct ActivePairing {
     pair_code_hash: String,
     pair_expires_at: i64,
     failed_direct_pairs: u32,
+    scope: String,
+    selected_apps: Vec<String>,
+    device_ttl_ms: i64,
+    direct_port: u16,
     public_host_url: Option<String>,
     relay_url: Option<String>,
     relay_session_id: Option<String>,
@@ -500,6 +508,7 @@ fn build_agent_runs(state: &HostState, ctx: &Context) -> Vec<Value> {
                 "steps": r.get("steps"),
                 "startedAt": r.get("startedAt"),
                 "updatedAt": r.get("updatedAt"),
+                "preview": r.get("output").or_else(||r.get("summary")).and_then(Value::as_str).map(|text|text.chars().take(4096).collect::<String>()),
             }))
         })
         .collect()
@@ -700,6 +709,9 @@ pub fn build_snapshot_for(state: &S, caller_relay_session: Option<&str>) -> Resu
                 "kind": s["kind"],
                 "status": s["status"],
                 "startedAt": s["startedAt"],
+                "preview": if s["kind"] == "terminal" {
+                    s["id"].as_str().and_then(|id| state.pty.as_ref()?.attach(id)).map(|(_,_,bytes)| String::from_utf8_lossy(&bytes[bytes.len().saturating_sub(4096)..]).into_owned())
+                } else { s.get("preview").and_then(Value::as_str).map(|text| text.chars().take(4096).collect::<String>()) },
             })
         })
         .collect();
@@ -814,6 +826,16 @@ pub async fn execute_remote_command_for(
         .get("op")
         .and_then(Value::as_str)
         .ok_or_else(|| err(ErrorCode::InvalidInput, "Command op is required."))?;
+    if via_paired {
+        let policy = state.remote.pairing.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|p| (p.scope.clone(), p.selected_apps.clone()));
+        let (scope, apps) = policy.ok_or_else(|| forbidden("This pairing session has ended."))?;
+        if !remote_access::allows(&scope, &apps, &build_snapshot(state)?, &cmd) {
+            return Err(forbidden("This command is outside your paired access scope."));
+        }
+    }
+    if cmd.get("deadline").and_then(Value::as_i64).is_some_and(|d| d <= now_ms()) {
+        return Err(err(ErrorCode::RequestExpired, "Command deadline elapsed."));
+    }
     let ctx = state.current_context()?;
 
     match op {
@@ -840,7 +862,7 @@ pub async fn execute_remote_command_for(
                     json!({ "ok": true, "status": "ok", "output": output })
                 }
                 InvokeResponse::Pending { request, .. } => {
-                    json!({ "ok": false, "status": "pending", "request": request })
+                    json!({ "ok": true, "status": "pending", "request": request })
                 }
                 InvokeResponse::Denied { error, .. } => {
                     json!({
@@ -1311,7 +1333,7 @@ fn load_remote_ui_assets(state: &HostState) -> HashMap<String, AssetEntry> {
             "index.html".into(),
             AssetEntry {
                 content_type: "text/html".into(),
-                bytes: b"<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Mini Remote</title></head><body><div id=\"app\"></div></body></html>".to_vec(),
+                bytes: b"<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Mini Remote</title></head><body style=\"font:16px system-ui;background:#131722;color:#edf0f7;padding:12vh 8vw;max-width:640px;margin:auto\"><p>MINI / REMOTE CONTROL</p><h1>Your computer is ready. Remote needs an update.</h1><p>Install or update Remote in Mini on your computer, then generate a fresh pairing link. Keep Mini open while connecting.</p><button onclick=\"location.reload()\" style=\"font:inherit;padding:12px 24px;border-radius:12px\">Try again</button></body></html>".to_vec(),
             },
         );
     }
@@ -1351,6 +1373,10 @@ pub struct StartPairingBody {
     pub start_local_relay: Option<bool>,
     pub public_host_url: Option<String>,
     pub ttl_minutes: Option<i64>,
+    pub scope: Option<String>,
+    #[serde(default)]
+    pub selected_apps: Vec<String>,
+    pub device_ttl_minutes: Option<i64>,
 }
 
 async fn build_pairing_status(state: &S) -> Value {
@@ -1389,7 +1415,7 @@ async fn build_pairing_status(state: &S) -> Value {
     let host_base = p
         .public_host_url
         .clone()
-        .unwrap_or_else(|| format!("http://127.0.0.1:{}", state.port()));
+        .unwrap_or_else(|| format!("http://{}:{}", remote_access::lan_ipv4().first().map(ToString::to_string).unwrap_or_else(|| "127.0.0.1".into()), p.direct_port));
     let direct_url = format!(
         "{}/remote/{}#pair={}",
         host_base.trim_end_matches('/'),
@@ -1419,6 +1445,10 @@ async fn build_pairing_status(state: &S) -> Value {
         "active": true,
         "mode": p.mode,
         "sessionId": p.relay_session_id.as_ref().unwrap_or(&p.session_id),
+        "scope": p.scope,
+        "selectedApps": p.selected_apps,
+        "deviceTtlMinutes": p.device_ttl_ms / 60_000,
+        "directAddresses": remote_access::lan_ipv4(),
         "pairCode": p.pair_code,
         "pairExpiresAt": p.pair_expires_at,
         "pairingUrl": pairing_url,
@@ -1603,7 +1633,8 @@ fn spawn_relay_pump(
                     let Some(cmd_id) = item.get("commandId").and_then(Value::as_str).map(String::from) else {
                         continue;
                     };
-                    let cmd = item.get("command").cloned().unwrap_or_else(|| json!({}));
+                    let mut cmd = item.get("command").cloned().unwrap_or_else(|| json!({}));
+                    cmd["deadline"] = item["deadline"].clone();
                     let response = match execute_remote_command(&state, cmd, true).await {
                         Ok(val) => val,
                         Err(api_err) => json!({
@@ -1774,12 +1805,67 @@ async fn stop_existing_pairing(state: &S) {
     }
 }
 
+// Only token-protected phone routes are exposed on the LAN; shell and management APIs remain loopback-only.
+async fn start_direct_listener(state: S, mut stop: watch::Receiver<bool>) -> Result<u16, ApiError> {
+    let listener = tokio::net::TcpListener::bind(("0.0.0.0", 0))
+        .await
+        .map_err(|e| {
+            err(
+                ErrorCode::Internal,
+                format!("Could not open the direct pairing listener: {e}"),
+            )
+        })?;
+    let port = listener
+        .local_addr()
+        .map_err(|e| err(ErrorCode::Internal, e.to_string()))?
+        .port();
+    let app = Router::new()
+        .route(
+            "/api/v1/remote/client/{session}/pair",
+            post(http_direct_pair),
+        )
+        .route(
+            "/api/v1/remote/client/{session}/state",
+            get(http_direct_state),
+        )
+        .route(
+            "/api/v1/remote/client/{session}/command",
+            post(http_direct_command),
+        )
+        .route(
+            "/api/v1/remote/client/{session}/events",
+            get(http_direct_events),
+        )
+        .route("/remote/{session}", get(http_direct_ui_index))
+        .route("/remote/{session}/", get(http_direct_ui_index))
+        .route("/remote/{session}/{*path}", get(http_direct_ui_path))
+        .with_state(state);
+    tokio::spawn(async move {
+        let result = axum::serve(listener, app)
+            .with_graceful_shutdown(async move {
+                let _ = stop.changed().await;
+            })
+            .await;
+        if let Err(error) = result {
+            tracing::warn!(%error,"Direct remote listener stopped");
+        }
+    });
+    Ok(port)
+}
 async fn http_start_pairing(
     State(s): State<S>,
     c: Caller,
     JsonBody(req): JsonBody<StartPairingBody>,
 ) -> ApiResult<Json<Value>> {
     require_remote_caller(&s, &c)?;
+    let scope = req.scope.clone().unwrap_or_else(|| "full".into());
+    if !matches!(scope.as_str(), "full" | "read_only" | "approvals_only" | "selected_apps") {
+        return Err(err(ErrorCode::InvalidInput, "Choose a valid access scope."));
+    }
+    if scope == "selected_apps" && req.selected_apps.is_empty() {
+        return Err(err(ErrorCode::InvalidInput, "Select at least one app."));
+    }
+    let device_ttl_ms = req.device_ttl_minutes.unwrap_or(240).clamp(5, 1440) * 60_000;
     stop_existing_pairing(&s).await;
 
     let mode = match req.mode.as_deref().unwrap_or("relay") {
@@ -1795,6 +1881,7 @@ async fn http_start_pairing(
     let assets = load_remote_ui_assets(&s);
     let snapshot = build_snapshot(&s)?;
     let (stop_tx, stop_rx) = watch::channel(false);
+    let direct_port=start_direct_listener(s.clone(),stop_rx.clone()).await?;
 
     if mode == "direct" {
         let session_id = random_hex("rs", 16);
@@ -1805,6 +1892,10 @@ async fn http_start_pairing(
             pair_code_hash,
             pair_expires_at,
             failed_direct_pairs: 0,
+            scope,
+            selected_apps: req.selected_apps,
+            device_ttl_ms,
+            direct_port,
             public_host_url: req.public_host_url.filter(|u| !u.trim().is_empty()),
             relay_url: None,
             relay_session_id: None,
@@ -1871,6 +1962,9 @@ async fn http_start_pairing(
     let create_url = format!("{resolved_relay_url}/portal/v1/relay/sessions");
     let bearer = portal_bearer_for_url(&s, &resolved_relay_url);
     let payload = json!({
+        "scope": scope,
+        "selectedApps": req.selected_apps,
+        "ttlMs": device_ttl_ms,
         "assets": relay_assets,
         "snapshot": snapshot,
         "pairCodeHash": pair_code_hash,
@@ -1925,6 +2019,10 @@ async fn http_start_pairing(
         pair_code_hash,
         pair_expires_at,
         failed_direct_pairs: 0,
+        scope,
+        selected_apps: req.selected_apps,
+        device_ttl_ms,
+        direct_port,
         public_host_url: req.public_host_url.filter(|u| !u.trim().is_empty()),
         relay_url: Some(resolved_relay_url.clone()),
         relay_session_id: Some(relay_sid.clone()),
@@ -2091,6 +2189,7 @@ fn verify_direct_client(
         .as_mut()
         .filter(|p| p.session_id == session_id)
         .ok_or_else(|| err(ErrorCode::NotFound, "This remote session is not active."))?;
+    p.direct_devices.retain(|d| d.expires_at > now);
     for dev in &mut p.direct_devices {
         if ct_eq(dev.token_hash.as_bytes(), token_hash.as_bytes()) {
             dev.info.last_seen_at = now;
@@ -2143,7 +2242,7 @@ async fn http_direct_pair(
                 "Too many failed pairing attempts. Rotate the pairing code on your desktop.",
             ));
         }
-        if now > p.pair_expires_at {
+        if now >= p.pair_expires_at {
             return Err(err(
                 ErrorCode::RequestExpired,
                 "This pairing code has expired. Rotate the code on your desktop.",
@@ -2153,12 +2252,15 @@ async fn http_direct_pair(
             p.failed_direct_pairs += 1;
             return Err(forbidden("That pairing code is not right."));
         }
+        p.direct_devices.retain(|d|d.expires_at>now);
         if p.direct_devices.len() >= 16 {
-            p.direct_devices.remove(0);
+            return Err(err(ErrorCode::Conflict, "Device limit reached. Disconnect a device first."));
         }
         let client_token = random_hex("rct", 24);
         let device_id = random_hex("rd", 12);
+        let expires_at = now + p.device_ttl_ms;
         p.direct_devices.push(DirectDevice {
+            expires_at,
             info: PairedDeviceInfo {
                 id: device_id.clone(),
                 name: device_name,
@@ -2168,10 +2270,10 @@ async fn http_direct_pair(
             },
             token_hash: sha256_hex(client_token.as_bytes()),
         });
-        (client_token, device_id, now + 24 * 3600 * 1000)
+        (client_token, device_id, expires_at)
     };
 
-    let snapshot = build_snapshot(&s)?;
+    let snapshot = direct_snapshot(&s)?;
     broadcast_remote_update(&s, "device_paired");
     Ok(Json(json!({
         "clientToken": client_token,
@@ -2182,13 +2284,29 @@ async fn http_direct_pair(
     })))
 }
 
+fn direct_snapshot(state: &S) -> Result<Value, ApiError> {
+    let snapshot = build_snapshot(state)?;
+    let guard = state
+        .remote
+        .pairing
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let Some(p) = guard.as_ref() else {
+        return Err(forbidden("This pairing has ended."));
+    };
+    Ok(remote_access::snapshot(
+        snapshot,
+        &p.scope,
+        &p.selected_apps,
+    ))
+}
 async fn http_direct_state(
     State(s): State<S>,
     Path(session_id): Path<String>,
     headers: HeaderMap,
 ) -> ApiResult<Json<Value>> {
     let (device_id, _) = verify_direct_client(&s, &session_id, &headers, None)?;
-    let snapshot = build_snapshot(&s)?;
+    let snapshot = direct_snapshot(&s)?;
     Ok(Json(json!({
         "snapshot": snapshot,
         "deviceId": device_id,
@@ -2215,7 +2333,7 @@ async fn http_direct_events(
     Query(query): Query<HashMap<String, String>>,
 ) -> ApiResult<Response> {
     let (device_id, token_hash) = verify_direct_client(&s, &session_id, &headers, Some(&query))?;
-    let initial = serde_json::to_string(&build_snapshot(&s)?).unwrap_or_else(|_| "{}".into());
+    let initial = serde_json::to_string(&direct_snapshot(&s)?).unwrap_or_else(|_| "{}".into());
     let mut rx = s.remote.sse_tx.subscribe();
     let s2 = s.clone();
     let sid2 = session_id.clone();
@@ -2236,7 +2354,7 @@ async fn http_direct_events(
                 _ = tx.closed() => break,
                 _ = keepalive.tick() => {
                     let valid = s2.remote.pairing.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|p| {
-                        p.session_id == sid2 && p.direct_devices.iter().any(|d| ct_eq(d.token_hash.as_bytes(), token_hash.as_bytes()))
+                        p.session_id == sid2 && p.direct_devices.iter().any(|d| d.expires_at > now_ms() && ct_eq(d.token_hash.as_bytes(), token_hash.as_bytes()))
                     });
                     if !valid {
                         let _ = tx.send(axum::body::Bytes::from_static(b"event: revoked\ndata: {\"type\":\"revoked\",\"reason\":\"expired\"}\n\n")).await;
@@ -2258,20 +2376,21 @@ async fn http_direct_events(
                                 break;
                             }
                         }
-                        Ok(m) => {
+                        Ok(_m) => {
                             let valid = s2.remote.pairing.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|p| {
-                                p.session_id == sid2 && p.direct_devices.iter().any(|d| ct_eq(d.token_hash.as_bytes(), token_hash.as_bytes()))
+                                p.session_id == sid2 && p.direct_devices.iter().any(|d| d.expires_at > now_ms() && ct_eq(d.token_hash.as_bytes(), token_hash.as_bytes()))
                             });
                             if !valid {
                                 let _ = tx.send(axum::body::Bytes::from_static(b"event: revoked\ndata: {\"type\":\"revoked\",\"reason\":\"revoked\"}\n\n")).await;
                                 break;
                             }
+                            let m=match direct_snapshot(&s2){Ok(snapshot)=>snapshot.to_string(),Err(_)=>break};
                             if tx.send(axum::body::Bytes::from(format!("event: snapshot\ndata: {m}\n\n"))).await.is_err() {
                                 break;
                             }
                         }
                         Err(broadcast::error::RecvError::Lagged(_)) => {
-                            if let Ok(snap) = build_snapshot(&s2) {
+                            if let Ok(snap) = direct_snapshot(&s2) {
                                 let text = serde_json::to_string(&snap).unwrap_or_else(|_| "{}".into());
                                 if tx.send(axum::body::Bytes::from(format!("event: snapshot\ndata: {text}\n\n"))).await.is_err() {
                                     break;
@@ -2404,6 +2523,7 @@ pub fn spawn(state: S, mut stop_rx: watch::Receiver<bool>) {
             while let Ok(_) = rx.try_recv() {}
             broadcast_remote_update(&state, "host_event");
         }
+        stop_existing_pairing(&state).await;
     });
 }
 
@@ -2457,6 +2577,115 @@ mod tests {
         .unwrap();
         std::fs::write(app.join("index.html"), "fixture").unwrap();
         crate::apps::dev_link(state, &app).unwrap();
+    }
+
+    #[tokio::test]
+    async fn direct_devices_expire_and_restricted_pairing_rejects_writes() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path().join("host"))
+            .memory_keystore()
+            .write_runtime_file(false)
+            .dev(true)
+            .port(0)
+            .capabilities(crate::default_capabilities())
+            .build()
+            .unwrap()
+            .serve()
+            .await
+            .unwrap();
+        let caller = crate::auth::resolve(&host.state, &host.shell_token)
+            .unwrap_or_else(|e| panic!("{}", e.0.message));
+        let status = http_start_pairing(
+            State(host.state.clone()),
+            caller,
+            JsonBody(StartPairingBody {
+                mode: Some("direct".into()),
+                scope: Some("read_only".into()),
+                device_ttl_minutes: Some(5),
+                ..Default::default()
+            }),
+        )
+        .await
+        .unwrap_or_else(|e| panic!("{}", e.0.message))
+        .0;
+        let sid = status["sessionId"].as_str().unwrap().to_string();
+        let pair = http_direct_pair(
+            State(host.state.clone()),
+            Path(sid.clone()),
+            JsonBody(DirectPairBody {
+                code: status["pairCode"].as_str().unwrap().into(),
+                device_name: Some("Phone".into()),
+            }),
+        )
+        .await
+        .unwrap_or_else(|e| panic!("{}", e.0.message))
+        .0;
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            header::AUTHORIZATION,
+            format!("Bearer {}", pair["clientToken"].as_str().unwrap())
+                .parse()
+                .unwrap(),
+        );
+        assert!(verify_direct_client(&host.state, &sid, &headers, None).is_ok());
+        let direct_port = host
+            .state
+            .remote
+            .pairing
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .direct_port;
+        let client = reqwest::Client::new();
+        assert_eq!(
+            client
+                .get(format!("http://127.0.0.1:{direct_port}/api/v1/apps"))
+                .send()
+                .await
+                .unwrap()
+                .status()
+                .as_u16(),
+            404
+        );
+        assert_eq!(
+            client
+                .get(format!(
+                    "http://127.0.0.1:{direct_port}/api/v1/remote/client/{sid}/state"
+                ))
+                .headers(headers.clone())
+                .send()
+                .await
+                .unwrap()
+                .status()
+                .as_u16(),
+            200
+        );
+        let error = execute_remote_command(&host.state, json!({"op":"set_dnd","enabled":true}), true)
+            .await
+            .err()
+            .unwrap();
+        assert_eq!(error.0.code, ErrorCode::Forbidden);
+        {
+            let mut guard = host.state.remote.pairing.lock().unwrap();
+            let active = guard.as_mut().unwrap();
+            active.direct_devices[0].expires_at = now_ms();
+            active.pair_expires_at = now_ms();
+        }
+        assert!(verify_direct_client(&host.state, &sid, &headers, None).is_err());
+        let expired = http_direct_pair(
+            State(host.state.clone()),
+            Path(sid),
+            JsonBody(DirectPairBody {
+                code: status["pairCode"].as_str().unwrap().into(),
+                device_name: None,
+            }),
+        )
+        .await
+        .err()
+        .unwrap();
+        assert_eq!(expired.0.code, ErrorCode::RequestExpired);
+        host.stop().await.unwrap();
     }
 
     #[tokio::test]

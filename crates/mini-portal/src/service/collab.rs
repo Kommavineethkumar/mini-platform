@@ -6,6 +6,9 @@
 //! for [`TOMBSTONE_MS`] so a late write cannot bring it back unnoticed. Who may do what follows the scope:
 //! anyone who can see it reads, guests and viewers never write (design § 2, D1 and D3).
 
+#[path = "collab_merge.rs"]
+mod collab_merge;
+
 use super::orgs::{find_project, find_ws};
 use super::{audit, find_org};
 use crate::events::CollabDraft;
@@ -15,6 +18,8 @@ use crate::store::Tx;
 use mini_contract::{now_ms, MiniError, MiniResult};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
+
+pub(crate) fn merge_value(base:&Value,mine:&Value,theirs:&Value)->Option<Value>{collab_merge::merge(base,mine,theirs)}
 
 /// Most bytes of one entry or arrangement value (as JSON).
 pub const MAX_ENTRY_BYTES: usize = 64 * 1024;
@@ -148,6 +153,7 @@ fn entry_json(e: &CollabEntryRow) -> Value {
         m.insert("value".into(), e.value.clone());
     }
     m.insert("seq".into(), json!(e.seq));
+    m.insert("fieldVersions".into(), e.field_versions.clone());
     m.insert("by".into(), json!(e.by_user));
     if e.ns == "e" {
         m.insert("at".into(), json!(e.at));
@@ -191,7 +197,7 @@ pub fn load(tx: &mut dyn Tx, user: &User, p: &RoomPath, since: Option<i64>) -> M
 }
 
 enum Op {
-    Set { id: String, value: Value, if_seq: Option<Value> },
+    Set { id: String, value: Value, if_seq: Option<Value>, base: Option<Value> },
     Del { id: String, if_seq: Option<Value> },
     Arr { key: String, value: Value },
 }
@@ -200,7 +206,7 @@ fn parse_op(v: &Value) -> Option<Op> {
     let text = |k: &str| v.get(k).and_then(Value::as_str).filter(|s| valid_id(s)).map(String::from);
     let if_seq = v.get("ifSeq").filter(|x| !x.is_null()).cloned();
     match v.get("op").and_then(Value::as_str)? {
-        "set" => Some(Op::Set { id: text("id")?, value: v.get("value")?.clone(), if_seq }),
+        "set" => Some(Op::Set { id: text("id")?, value: v.get("value")?.clone(), if_seq, base:v.get("base").cloned() }),
         "del" => Some(Op::Del { id: text("id")?, if_seq }),
         "arr" => Some(Op::Arr { key: text("key")?, value: v.get("value").cloned().unwrap_or(Value::Null) }),
         _ => None,
@@ -247,25 +253,32 @@ pub fn send(tx: &mut dyn Tx, user: &User, p: &RoomPath, input: OpsIn) -> MiniRes
             rejected.push(json!({"i": i, "code": "invalid"}));
             continue;
         };
-        let (ns, key, value, tomb, if_seq) = match op {
-            Op::Set { id, value, if_seq } => ("e", id, value, false, if_seq),
-            Op::Del { id, if_seq } => ("e", id, Value::Null, true, if_seq),
+        let (ns, key, mut value, tomb, if_seq, base) = match op {
+            Op::Set { id, value, if_seq, base } => ("e", id, value, false, if_seq, base),
+            Op::Del { id, if_seq } => ("e", id, Value::Null, true, if_seq, None),
             Op::Arr { key, value } => {
                 let tomb = value.is_null();
-                ("a", key, value, tomb, None)
+                ("a", key, value, tomb, None, None)
             }
         };
+        let original_value = value.clone();
         if let Some(expected) = if_seq {
             // Compare-and-set against the live entry: 0 means "there is none" (never written, or deleted).
             let current = tx.collab_entry(&room.key, ns, &key)?;
             let live = current.as_ref().filter(|c| !c.tomb).map(|c| c.seq).unwrap_or(0);
             if expected.as_i64() != Some(live) {
+                let merged = base.as_ref().and_then(|base| current.as_ref().filter(|c| !c.tomb).and_then(|c| collab_merge::merge(base, &value, &c.value)));
+                if let Some(merged) = merged {
+                    if merged.to_string().len() > MAX_ENTRY_BYTES { return Err(too_large("Merged entry is too large.", json!({"i":i}))); }
+                    value = merged;
+                } else {
                 let mut r = json!({"i": i, "code": "conflict"});
                 if let Some(c) = &current {
                     r["current"] = entry_json(c);
                 }
                 rejected.push(r);
                 continue;
+                }
             }
         }
         let seq = match head {
@@ -276,9 +289,13 @@ pub fn send(tx: &mut dyn Tx, user: &User, p: &RoomPath, input: OpsIn) -> MiniRes
             }
         };
         head = Some(seq);
-        let row = CollabEntryRow { ns: ns.into(), key, value, seq, by_user: user.id.clone(), at: now, tomb };
+        let previous=tx.collab_entry(&room.key,ns,&key)?;
+        let field_versions=collab_merge::versions(previous.as_ref(),&value,seq);
+        let row = CollabEntryRow { ns: ns.into(), key, value, seq, by_user: user.id.clone(), at: now, tomb, field_versions };
         tx.collab_put_entry(&room.key, &row)?;
-        applied.push(json!({"i": i, "seq": seq}));
+        let mut receipt=json!({"i":i,"seq":seq});
+        if row.value!=original_value {receipt["value"]=row.value.clone();}
+        applied.push(receipt);
         numbered.push(wire_op(&row));
     }
     let head = head.unwrap_or(0);

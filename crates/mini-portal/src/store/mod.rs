@@ -207,6 +207,12 @@ pub trait Tx {
     /// Moves a task to `(column, position)` without touching its other fields.
     fn set_task_position(&mut self, id: &str, column: &str, position: i64) -> MiniResult<()>;
     fn delete_task(&mut self, id: &str) -> MiniResult<()>;
+    fn discussion_meta(&mut self, comment: &str) -> MiniResult<serde_json::Value>;
+    fn discussion_thread(&mut self, comment: &str, parent: &str) -> MiniResult<()>;
+    fn discussion_react(&mut self, comment: &str, user: &str, emoji: &str) -> MiniResult<()>;
+    fn notification_put(&mut self, org: &str, task: &str, comment: &str, recipient: &str, sender: &str, body: &str) -> MiniResult<()>;
+    fn notifications(&mut self, org: &str, recipient: &str) -> MiniResult<Vec<serde_json::Value>>;
+    fn notification_read(&mut self, org: &str, recipient: &str, id: &str) -> MiniResult<()>;
     fn task_comments(&mut self, task_id: &str) -> MiniResult<Vec<TaskComment>>;
     fn insert_task_comment(&mut self, c: &TaskComment) -> MiniResult<()>;
     /// `(task id, comment count)` for the tasks of a board and/or an org.

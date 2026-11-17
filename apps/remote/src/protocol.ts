@@ -160,6 +160,7 @@ export interface RemotePendingRequest {
 }
 
 export interface RemoteSessionInfo {
+  preview?: string;
   id: string;
   appId: string;
   title: string;
@@ -169,6 +170,7 @@ export interface RemoteSessionInfo {
 }
 
 export interface RemoteAgentRun {
+  preview?: string;
   id: string;
   conversationId?: string;
   title: string;
@@ -212,6 +214,8 @@ export interface RemoteRelayShell {
 }
 
 export interface RemoteSnapshot {
+  hostOnline?: boolean;
+  snapshotAgeMs?: number;
   version: 1;
   at: number;
   viewer?: {
@@ -323,6 +327,9 @@ export interface StartPairingRequest {
   startLocalRelay?: boolean;
   publicHostUrl?: string;
   ttlMinutes?: number;
+  scope?: "full" | "read_only" | "approvals_only" | "selected_apps";
+  selectedApps?: string[];
+  deviceTtlMinutes?: number;
 }
 
 export interface PairExchangeRequest {

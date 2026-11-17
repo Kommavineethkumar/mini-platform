@@ -31,6 +31,7 @@ export function previewConfig(d: Draft, o: PreviewOptions): PreviewConfig {
     fsMode: fs?.mode === "rw" ? "rw" : "r",
     kv: o.kv ?? {},
     endpointUp: o.endpointUp,
+    externalActions: d.visual?.blocks.flatMap(b => b.action ? [b.action] : []) ?? [],
     handlers: Object.fromEntries((m.actions ?? []).map((a) => [a.id, a.handler])),
     viewCode: d.surfaces.includes("main") ? d.files.view : "",
     workerCode: d.files.worker,
@@ -64,7 +65,7 @@ export function buildPreviewDoc(d: Draft, o: PreviewOptions): string {
 }
 
 /** What the preview tabs offer for this draft, in order. */
-export type PreviewTab = "view" | "widget" | "command" | "alert" | "skill";
+export type PreviewTab = "view" | "widget" | "command" | "alert" | "skill" | "simulator";
 export function previewTabs(d: Draft): PreviewTab[] {
   const parts = partsOf(d);
   const tabs: PreviewTab[] = [];
@@ -73,6 +74,7 @@ export function previewTabs(d: Draft): PreviewTab[] {
   if (parts.some((p) => (p.actions as { handler?: string }[] | undefined)?.some((a) => a.handler === "ui"))) tabs.push("command");
   if (parts.some((p) => p.topbar)) tabs.push("alert");
   if (d.surfaces.includes("skill")) tabs.push("skill");
+  if (d.surfaces.includes("bot")) tabs.push("simulator");
   return tabs;
 }
 

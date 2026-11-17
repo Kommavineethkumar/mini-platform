@@ -11,6 +11,7 @@ import type { AuditRow } from "../types";
 import { scopeLabel } from "./common";
 import { dueText, isOverdue, isoDay, myWork } from "../projects";
 import { memberNews, snapshotIcon, snapshotLabel, snapshotWhere } from "../collab";
+import { CollaborationInbox } from "./CollaborationInbox";
 import { openBoard } from "./Projects";
 
 type News = { id: string; at: number; who?: string; title: string; body: string; kind: string; go?: () => void };
@@ -87,6 +88,7 @@ export function Home() {
         </ul>
       )}
 
+      <CollaborationInbox />
       <Section title="Your work" sub={tasks.data ? `${work.open} open` : undefined} right={<Button size="sm" icon="kanban" onClick={() => s.go("projects")}>All projects</Button>}>
         <Async res={tasks} rows={3}>
           {() => (

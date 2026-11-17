@@ -87,6 +87,7 @@ export interface RemoteCtl {
   source: RemoteSource;
   snapshot: RemoteSnapshot;
   loaded: boolean;
+  commandLifecycle: string;
   conn: ConnState;
   connError?: string;
   pairing: PairingStatus | null;
@@ -129,6 +130,7 @@ export interface ControllerInit {
 
 export function useRemote({ source, store, slot: initialSlot = null, settings: initialSettings = null }: ControllerInit): RemoteCtl {
   const [snapshot, setSnapshot] = useState<RemoteSnapshot>(emptySnapshot);
+  const [commandLifecycle,setCommandLifecycle] = useState("");
   const [loaded, setLoaded] = useState(false);
   const [conn, setConn] = useState<ConnState>("connecting");
   const [connError, setConnError] = useState<string | undefined>();
@@ -182,6 +184,7 @@ export function useRemote({ source, store, slot: initialSlot = null, settings: i
   }, [store, viewerScope, settings.followActiveByDefault]);
 
   useEffect(() => source.start({
+    command:setCommandLifecycle,
     snapshot: (s) => { setSnapshot(s); setLoaded(true); },
     pairing: (p) => setPairing(p),
     state: (c, e) => { setConn(c); setConnError(e); if (c === "unpaired") setLoaded(false); },
@@ -213,8 +216,10 @@ export function useRemote({ source, store, slot: initialSlot = null, settings: i
   }, [settings.hapticFeedback]);
 
   const send = useCallback(async (cmd: RemoteCommand, key?: string) => {
+    setCommandLifecycle("sending");
     mark(key, "run");
     const r = await source.send(cmd);
+    setCommandLifecycle(r.ok ? "completed" : "failed");
     if (r.ok) {
       mark(key, "ok");
       if (r.status === "pending") say("Waiting for approval — it is in Needs You.", "info");
@@ -288,7 +293,7 @@ export function useRemote({ source, store, slot: initialSlot = null, settings: i
   }, [store, loaded, viewerScope, snapshot, target, pins, pairing]);
 
   return {
-    via: source.via, source, snapshot, loaded, conn, connError, pairing, pref, target, pins, layout, settings, slot, visible, feedback, notice,
+    via: source.via, source, snapshot, loaded, commandLifecycle, conn, connError, pairing, pref, target, pins, layout, settings, slot, visible, feedback, notice,
     sheet, setSheet, say, send, run, setPref, focusOn, setFollowSource, setRelayFollowHostApps, applyFocus, togglePin,
     isPinned: (appId, actionId) => (pins[appId] ?? []).includes(actionId),
     patchSnapshot: (fn) => setSnapshot((s) => fn(s)),

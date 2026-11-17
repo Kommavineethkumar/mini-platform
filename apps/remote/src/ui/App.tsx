@@ -109,6 +109,7 @@ export function RemoteApp({ source, store, mini, slot, settings }: RemoteAppProp
         </>
       )}
       {!ctl.loaded && ctl.conn !== "unpaired" && <div class="loading-line" role="status">{ctl.conn === "offline" ? ctl.connError ?? "Remote could not reach Mini." : "Connecting…"}</div>}
+      {ctl.loaded && ctl.conn !== "live" && ctl.connError && <p class="loading-line" role="status">{ctl.connError}</p>}
       {sheetModal}
       {pairOpen && <PairingModal ctl={ctl} onClose={() => setPairOpen(false)} />}
       <div class={`notice${ctl.notice ? ` show ${ctl.notice.kind}` : ""}`} role="status" aria-live="polite">{ctl.notice?.text}</div>

@@ -26,6 +26,7 @@ export type ConnState = "connecting" | "live" | "reconnecting" | "offline" | "un
 
 export interface SourceListener {
   snapshot(s: RemoteSnapshot): void;
+  command?(lifecycle:string):void;
   pairing?(p: PairingStatus | null): void;
   state(c: ConnState, error?: string): void;
   slot?(slot: string): void;
@@ -47,6 +48,8 @@ export interface RemoteSource {
   send(cmd: RemoteCommand): Promise<RemoteCommandResult>;
   refresh(): Promise<void>;
   pairing?: PairingApi;
+  /** Cancel this source's most recently submitted relay command before it starts. */
+  cancel?():Promise<RemoteCommandResult>;
 }
 
 const errMessage = (e: unknown) => (e instanceof Error ? e.message : isObj(e) && typeof e.message === "string" ? e.message : String(e));
@@ -412,19 +415,28 @@ export function createLinkSource(boot: RemoteBootstrapMeta, env: LinkEnv = defau
   let listener: SourceListener | null = null;
   let es: EventSourceLike | null = null;
   let retry: ReturnType<typeof setTimeout> | undefined;
+  const activeCommands = new Set<string>();
+  let dataVersion = 0;
+  let poll: ReturnType<typeof setTimeout> | undefined;
   let backoff = minBackoff;
   let stopped = false;
 
   const authed = async (method: string, path: string, body?: unknown): Promise<unknown> => {
     if (!saved) throw new HttpError(401, "This phone is not paired yet.", "unauthorized");
+    const controller=new AbortController();
+    const timeout=setTimeout(()=>controller.abort(),35_000);
+    try {
     const r = await env.fetch(`${base}${path}`, {
       method,
+      signal:controller.signal,
       headers: { Accept: "application/json", Authorization: `Bearer ${saved.clientToken}`, ...(body !== undefined ? { "Content-Type": "application/json" } : {}) },
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
     });
     const data = await readBody(r);
     if (!r.ok) throw httpError(r, data);
     return data;
+    } finally {clearTimeout(timeout);}
+
   };
 
   const unpaired = (why?: string) => {
@@ -435,6 +447,7 @@ export function createLinkSource(boot: RemoteBootstrapMeta, env: LinkEnv = defau
   };
 
   function closeStream() {
+    if (poll !== undefined) { clearTimeout(poll); poll = undefined; }
     if (retry !== undefined) { clearTimeout(retry); retry = undefined; }
     if (es) { es.onopen = es.onmessage = es.onerror = null; es.close(); es = null; }
   }
@@ -445,16 +458,36 @@ export function createLinkSource(boot: RemoteBootstrapMeta, env: LinkEnv = defau
     if (!isObj(v)) return;
     if (v.type === "revoked" || v.type === "unpaired") { unpaired("This phone was disconnected from Mini."); return; }
     const snap = isObj(v.snapshot) ? v.snapshot : v.version === 1 && isObj(v.shell) ? v : null;
-    if (snap) { listener?.snapshot(normalizeSnapshot(snap)); listener?.state("live"); backoff = minBackoff; }
+    if (snap) { publish(snap); backoff = minBackoff; }
   };
 
+  function publish(value: unknown) {
+    dataVersion++;
+    const snapshot = normalizeSnapshot(value);
+    listener?.snapshot(snapshot);
+    listener?.state(snapshot.hostOnline === false ? "offline" : (snapshot.snapshotAgeMs ?? 0) > 30_000 ? "reconnecting" : "live",
+      snapshot.hostOnline === false ? "Your desktop is offline. Keep Mini open and reconnect it to the network." : (snapshot.snapshotAgeMs ?? 0) > 30_000 ? "Waiting for a fresh desktop snapshot." : undefined);
+  }
+
+  function pollState() {
+    if (stopped || !saved || !listener || poll !== undefined) return;
+    poll = setTimeout(() => {
+      poll = undefined;
+      void resync().then((ok) => { if (ok) pollState(); });
+    }, 3000 + Math.random() * 1000);
+  }
+
   async function resync(): Promise<boolean> {
+    const version = dataVersion;
+    const client = saved;
     try {
       const s = await authed("GET", "/state");
-      listener?.snapshot(normalizeSnapshot(isObj(s) && isObj(s.snapshot) ? s.snapshot : s));
+      if (stopped || !saved || saved !== client) return false;
+      if (version !== dataVersion) return true;
+      publish(isObj(s) && isObj(s.snapshot) ? s.snapshot : s);
       return true;
     } catch (e) {
-      if (e instanceof HttpError && (e.status === 401 || e.status === 403)) { unpaired(e.message); return false; }
+      if (e instanceof HttpError && (e.status === 401 || e.status === 403 || e.status === 404 || e.status === 410)) { unpaired(e.message); return false; }
       listener?.state("reconnecting", errMessage(e));
       return true;
     }
@@ -464,12 +497,14 @@ export function createLinkSource(boot: RemoteBootstrapMeta, env: LinkEnv = defau
     closeStream();
     if (stopped || !saved || !listener) return;
     const ES = env.EventSource;
-    if (!ES) { listener.state("live"); return; } // no SSE: commands still work, the snapshot refreshes after each one
+    pollState(); // Also detects a quiet or stalled SSE connection.
+    if (!ES) { void resync(); return; }
     const url = `${base}/events?token=${encodeURIComponent(saved.clientToken)}`;
     const src = new ES(url);
     es = src;
-    src.onopen = () => { if (es !== src) return; backoff = minBackoff; listener?.state("live"); };
+    src.onopen = () => { if (es !== src) return; backoff = minBackoff; void resync(); };
     src.addEventListener("snapshot", (e) => { if (es === src) onData(e.data); });
+    src.addEventListener("command", e=>{if(es!==src)return;try{const value:unknown=JSON.parse(e.data);if(isObj(value)&&typeof value.lifecycle==="string")listener?.command?.(value.lifecycle);}catch{/* Ignore malformed events. */}});
     src.addEventListener("revoked", () => { if (es === src) unpaired("This phone was disconnected from Mini."); });
     src.onmessage = (e) => { if (es === src) onData(e.data); };
     src.onerror = () => {
@@ -477,7 +512,7 @@ export function createLinkSource(boot: RemoteBootstrapMeta, env: LinkEnv = defau
       src.close();
       es = null;
       listener?.state("reconnecting");
-      const wait = backoff;
+      const wait = backoff * (0.8 + Math.random() * 0.4);
       backoff = Math.min(maxBackoff, backoff * 2);
       retry = setTimeout(() => {
         retry = undefined;
@@ -512,8 +547,8 @@ export function createLinkSource(boot: RemoteBootstrapMeta, env: LinkEnv = defau
     if (!isObj(res) || typeof res.clientToken !== "string") throw new Error("The pairing answer was not understood.");
     saved = { clientToken: res.clientToken, deviceId: String(res.deviceId ?? "") };
     saveClient(env, boot.sessionId, saved);
-    if (isObj(res.snapshot)) listener?.snapshot(normalizeSnapshot(res.snapshot));
-    listener?.state("connecting");
+    if (isObj(res.snapshot)) publish(res.snapshot);
+    else listener?.state("connecting");
     connect();
   }
 
@@ -534,15 +569,22 @@ export function createLinkSource(boot: RemoteBootstrapMeta, env: LinkEnv = defau
       await exchange(code);
     },
     forget() { unpaired(); },
+    async cancel() {
+      const id=[...activeCommands].at(-1);
+      if(!id)return {ok:false,error:{code:"not_found",message:"No command is waiting."}};
+      try {return await authed("DELETE",`/command/${encodeURIComponent(id)}`) as RemoteCommandResult;}catch(e){return failure(e);}
+    },
     async send(cmd) {
+      const commandId=globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      activeCommands.add(commandId);
       try {
-        const r = (await authed("POST", "/command", cmd)) as RemoteCommandResult | null;
+        const r = (await authed("POST", "/command", { ...cmd, commandId, deadline: Date.now() + 30_000 })) as RemoteCommandResult | null;
         if (!es) void resync(); // no live stream: pick up the result
         return isObj(r) && typeof r.ok === "boolean" ? r : { ok: true, output: r };
       } catch (e) {
         if (e instanceof HttpError && e.status === 401) unpaired(e.message);
         return failure(e);
-      }
+      } finally {activeCommands.delete(commandId);}
     },
   };
 }

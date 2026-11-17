@@ -195,12 +195,12 @@ async fn stop_and_drop_reap_only_the_owned_child() {
 
 #[cfg(unix)]
 #[tokio::test]
-async fn unexpected_exit_is_failed_not_running() {
+async fn unexpected_exit_retries_then_reports_failed() {
     let temp = tempfile::tempdir().unwrap();
     let manager = TunnelManager::start(config(temp.path(), PathBuf::from("/usr/bin/true")))
         .await
         .unwrap();
-    tokio::time::timeout(Duration::from_secs(3), async {
+    tokio::time::timeout(Duration::from_secs(12), async {
         while manager.snapshot().phase != TunnelPhase::Failed {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }

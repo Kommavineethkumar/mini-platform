@@ -126,9 +126,9 @@ pub async fn guard(State(state): State<S>, mut req: Request, next: Next) -> Resp
                 response.headers_mut().insert(header::SET_COOKIE, HeaderValue::from_str(&format!("__Host-mini-relay={}; Path=/; Secure; HttpOnly; SameSite=None; Max-Age=43200",s.token)).unwrap());
                 private(response)
             }
-            Err(_) => (
+            Err(error) => (
                 StatusCode::UNAUTHORIZED,
-                Json(json!({"error":{"message":"Pairing code expired or already used."}})),
+                Json(json!({"error":{"message":error.to_string()}})),
             )
                 .into_response(),
         };
@@ -170,7 +170,7 @@ pub async fn guard(State(state): State<S>, mut req: Request, next: Next) -> Resp
     }
     if session.is_none() && caller.is_none() && asset_prefix.is_none() {
         return if method == Method::GET && path == "/" {
-            private(Html(PAIR_PAGE).into_response())
+            private(Html(PAIR_PAGE.replace("__COMPUTER__", &sysinfo::System::host_name().unwrap_or_else(|_| "Your Mini computer".into()).replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;"))).into_response())
         } else {
             StatusCode::UNAUTHORIZED.into_response()
         };
@@ -224,4 +224,4 @@ fn private(mut response: Response) -> Response {
     response
 }
 
-const PAIR_PAGE: &str = r#"<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Connect to Mini</title><style>body{font:16px system-ui;max-width:420px;margin:15vh auto;padding:24px;color:#20242b}input,button{font:inherit;padding:12px;box-sizing:border-box;width:100%;margin-top:12px}p{line-height:1.6}</style><h1>Connect to Mini</h1><p>Generate a pairing link in Mini Relay on your computer. Pairing gives this device access to your Mini account for 12 hours.</p><form><label for="code">Pairing code</label><input id="code" autocomplete="off" required><button>Connect</button></form><p id="status" role="status"></p><script>const field=document.querySelector('input'),status=document.querySelector('#status');const pair=new URLSearchParams(location.hash.slice(1)).get('pair');history.replaceState(null,'','/');async function connect(){status.textContent='Connecting…';try{const r=await fetch('/_relay/session',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:field.value})});if(!r.ok)throw new Error('Code expired or already used. Generate a new pairing link.');location.replace('/')}catch(e){status.textContent=e.message}}document.querySelector('form').onsubmit=e=>{e.preventDefault();connect()};if(pair){field.value=pair;connect()}</script></html>"#;
+const PAIR_PAGE: &str = include_str!("pair.html");

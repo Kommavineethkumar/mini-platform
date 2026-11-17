@@ -165,10 +165,13 @@ impl TunnelManager {
             }
             let child = Arc::downgrade(&manager.child);
             let state = Arc::downgrade(&manager.state);
+            let log_state = Arc::downgrade(&manager.state);
             std::thread::Builder::new()
                 .name("relay-watch".into())
                 .spawn(move || {
-                    let started = Instant::now();
+                    let mut started = Instant::now();
+                    let mut restarts = 0u32;
+                    let mut retry_at: Option<Instant> = None;
                     loop {
                         let (Some(child), Some(state)) = (child.upgrade(), state.upgrade()) else {
                             break;
@@ -182,10 +185,35 @@ impl TunnelManager {
                         }
                         match child.try_wait() {
                             Ok(Some(status)) => {
-                                state.view.phase = TunnelPhase::Failed;
-                                state.view.error = Some(format!("cloudflared exited ({status})"));
                                 state.view.pid = None;
-                                break;
+                                if restarts >= 3 {
+                                    state.view.phase = TunnelPhase::Failed;
+                                    state.view.error = Some(format!("cloudflared exited ({status}); restart limit reached. Start Relay again."));
+                                    break;
+                                }
+                                state.view.phase = TunnelPhase::Reconnecting;
+                                state.connected.clear();
+                                let due = retry_at.get_or_insert_with(|| Instant::now() + Duration::from_secs(1 << restarts));
+                                if Instant::now() >= *due {
+                                    restarts += 1;
+                                    retry_at = None;
+                                    match command.spawn() {
+                                        Ok(mut next) => {
+                                            if let Some(shared) = log_state.upgrade() {
+                                                for reader in [next.stdout.take().map(|r| Box::new(r) as Box<dyn Read + Send>), next.stderr.take().map(|r| Box::new(r) as Box<dyn Read + Send>)].into_iter().flatten() {
+                                                    let shared = shared.clone();
+                                                    let _ = std::thread::Builder::new().name("relay-log".into()).spawn(move || read_logs(reader, shared));
+                                                }
+                                            }
+                                            state.view.pid = Some(next.id());
+                                            state.view.phase = TunnelPhase::Starting;
+                                            state.view.error = Some(format!("Reconnecting, attempt {restarts} of 3"));
+                                            *child = next;
+                                            started = Instant::now();
+                                        }
+                                        Err(error) => { state.view.error = Some(format!("Could not restart cloudflared: {error}")); }
+                                    }
+                                }
                             }
                             Err(_) => {
                                 state.view.phase = TunnelPhase::Failed;
@@ -220,9 +248,9 @@ impl TunnelManager {
         let mut state = self.state.lock().unwrap();
         if !matches!(state.view.phase, TunnelPhase::Stopped | TunnelPhase::Failed) {
             if let Ok(Some(status)) = child.try_wait() {
-                state.view.phase = TunnelPhase::Failed;
+                state.view.phase = TunnelPhase::Reconnecting;
                 state.view.pid = None;
-                state.view.error = Some(format!("cloudflared exited ({status})"));
+                state.view.error = Some(format!("cloudflared exited ({status}); reconnecting"));
             }
         }
         let mut view = state.view.clone();

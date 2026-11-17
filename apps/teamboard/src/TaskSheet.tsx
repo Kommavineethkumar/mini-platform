@@ -1,11 +1,12 @@
 import { Fragment } from "preact";
-import { mini } from "@mini/sdk";
+import { mini, type CollabRoom } from "@mini/sdk";
+import { viewClient } from "./api";
 import { buildTaskPrompt } from "./handoff";
 import { BOT_PREFIX, botKey, botLabel, loadBots, resolveBot, triggerBot } from "./bots";
 import { applyDecisionTemplate, isDecision, parseReviewDate, reviewOverdue, withDecisionLabel } from "./decisions";
 import type { BotInfo } from "./bots";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Avatar, Button, Dialog, ErrorNote, Icon, Pill, Sheet, Skeleton, ago } from "@mini/kit";
+import { CollabAvatarStack, CollabFieldLock, useCollabRoom, Avatar, Button, Dialog, ErrorNote, Icon, Pill, Sheet, Skeleton, ago } from "@mini/kit";
 import { assigneeFromValue, assigneeValue, explain, fieldsPatch, labelKind, parseLabels, visibleFields } from "./core";
 import type { BlockedBy, BoardData, Comment, FieldValues, Milestone, Risk, Task } from "./core";
 import type { BoardApi, TaskPatch } from "./portal";
@@ -17,7 +18,8 @@ import { RISKS, agentGate, approvalError, approverName, blockedGate, milestoneOp
 
 const NEW_AGENT = "agent:+new";
 
-export function TaskSheet({ task, data, meId, api, today, agents, milestones = [], canApprove = false, onClose, onSaved, onCommented, onDeleted, onRunWithAgent }: {
+export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, agents, milestones = [], canApprove = false, onClose, onSaved, onCommented, onDeleted, onRunWithAgent }: {
+  presenceRoom?: CollabRoom<unknown, unknown> | null;
   task: Task; data: BoardData; meId: string; api: BoardApi; today: string; agents: string[];
   /** The board's milestones, for the picker. */
   milestones?: Milestone[];
@@ -27,6 +29,9 @@ export function TaskSheet({ task, data, meId, api, today, agents, milestones = [
   /** "Run with Agent": hands the task as it is saved to the Agent. */
   onRunWithAgent?: (t: Task) => void;
 }) {
+  const baseTask=useRef(task).current;
+  const presence = useCollabRoom(presenceRoom);
+  useEffect(() => () => presenceRoom?.setPresence({editing:null}), [presenceRoom]);
   const canEdit = data.can.write;
   const canDelete = canEdit && (task.createdBy.id === meId || data.can.delete);
   const [title, setTitle] = useState(task.title);
@@ -51,6 +56,7 @@ export function TaskSheet({ task, data, meId, api, today, agents, milestones = [
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [discard, setDiscard] = useState(false);
   const [comments, setComments] = useState<Comment[] | null>(null);
+  const [replyTo,setReplyTo] = useState<string | null>(null);
   const [text, setText] = useState("");
   const [posting, setPosting] = useState(false);
   const listEnd = useRef<HTMLDivElement>(null);
@@ -88,30 +94,32 @@ export function TaskSheet({ task, data, meId, api, today, agents, milestones = [
 
   useEffect(() => {
     let live = true;
-    api.comments(task.id).then((c) => live && setComments(c)).catch((e) => live && (setComments([]), setError(explain(e))));
-    return () => { live = false; };
-  }, [task.id]);
+    const refresh=()=>api.comments(task.id).then(c=>{if(live)setComments(c);}).catch(e=>{if(live){setComments([]);setError(explain(e));}});
+    void refresh();
+    const off=mini.on("portal.invalidate",()=>{if(!data.board.personal)void refresh();});
+    return () => { live = false; off(); };
+  }, [task.id,task.commentCount]);
 
   // everything that is not "unchanged" goes into one patch
   const patch = useMemo(() => {
     const p: TaskPatch = {};
-    if (title.trim() !== task.title) p.title = title.trim();
-    if (notes.trimEnd() !== task.notes) p.notes = notes;
-    if (column !== task.column) p.column = column;
+    if (title.trim() !== baseTask.title) p.title = title.trim();
+    if (notes.trimEnd() !== baseTask.notes) p.notes = notes;
+    if (column !== baseTask.column) p.column = column;
     const wantsAgent = assignee === NEW_AGENT;
     const picked = chosenBotId ? bots.find((b) => b.id === chosenBotId) : undefined;
     const a = picked ? ({ kind: "agent", name: picked.title } as const) : wantsAgent ? (agentName.trim() ? ({ kind: "agent", name: agentName.trim() } as const) : undefined) : assigneeFromValue(assignee);
     if (!(wantsAgent && !agentName.trim())) {
-      const before = assigneeValue(task.assignee);
+      const before = assigneeValue(baseTask.assignee);
       const now = a ? (a.kind === "user" ? `user:${a.id}` : `agent:${a.name}`) : "";
       if (now !== before) p.assignee = a ?? null;
     }
-    if ((due || null) !== task.due) p.due = due || null;
-    if ((milestoneId || null) !== (task.milestoneId ?? null)) p.milestoneId = milestoneId || null;
-    if ((risk || null) !== (task.risk ?? null)) p.risk = risk || null;
+    if ((due || null) !== baseTask.due) p.due = due || null;
+    if ((milestoneId || null) !== (baseTask.milestoneId ?? null)) p.milestoneId = milestoneId || null;
+    if ((risk || null) !== (baseTask.risk ?? null)) p.risk = risk || null;
     const l = parseLabels(labels);
-    if (l.join("\u0000") !== task.labels.join("\u0000")) p.labels = l;
-    const f = fieldsPatch(defs, task.fields, values);
+    if (l.join("\u0000") !== baseTask.labels.join("\u0000")) p.labels = l;
+    const f = fieldsPatch(defs, baseTask.fields, values);
     if (Object.keys(f).length) p.fields = f;
     return p;
   }, [title, notes, column, assignee, agentName, bots, due, labels, milestoneId, risk, values, task]);
@@ -127,7 +135,7 @@ export function TaskSheet({ task, data, meId, api, today, agents, milestones = [
     if (!dirty || invalid || saving) return;
     setSaving(true); setError(null); setHeld(null);
     try {
-      const t = await api.updateTask(task.id, force ? { ...patch, force: true } : patch);
+      const t = await api.updateTask(task.id, { ...patch, ...(!data.board.personal ? {base:baseTask}:{}), ...(force?{force:true}:{}) });
       onSaved(t);
       if (chosenBotId) await mini.kv.set(botKey(task.id), chosenBotId).catch(() => {});
       else if (patch.assignee !== undefined) await mini.kv.set(botKey(task.id), null).catch(() => {});
@@ -170,9 +178,9 @@ export function TaskSheet({ task, data, meId, api, today, agents, milestones = [
     if (!body || posting) return;
     setPosting(true);
     try {
-      const c = await api.addComment(task.id, body);
+      const c = await api.addComment(task.id, body, undefined, replyTo ?? undefined);
       setComments((cur) => [...(cur ?? []), c]);
-      setText(""); onCommented(task.id);
+      setText(""); setReplyTo(null); onCommented(task.id);
       requestAnimationFrame(() => listEnd.current?.scrollIntoView({ block: "nearest" }));
     } catch (e) { setError(explain(e)); }
     finally { setPosting(false); }
@@ -232,7 +240,9 @@ export function TaskSheet({ task, data, meId, api, today, agents, milestones = [
             <><span class="grow muted"><Icon name="lock" size={12} /> You can read this task but not change it.</span>{run}<Button onClick={onClose}>Close</Button></>
           )
         }>
-        <div class="sheet-body">
+        <div class="sheet-body" onFocusCapture={e => { const el=e.target; if(el instanceof HTMLElement)presenceRoom?.setPresence({editing:`${task.id}:${el.getAttribute("aria-label")??el.id}`,selection:[task.id]}); }} onBlurCapture={()=>presenceRoom?.setPresence({editing:null})}>
+          <CollabAvatarStack peers={presence.peers.filter(p=>p.selection?.includes(task.id))}/>
+          <CollabFieldLock peers={presence.peers} field={`${task.id}:ts-notes`} />
           {(task.labels.length > 0 || blockedByServer(task)) && (
             <div class="t-labels">
               <BlockedPill task={task} />
@@ -331,17 +341,19 @@ export function TaskSheet({ task, data, meId, api, today, agents, milestones = [
                 <Avatar name={c.author.name} size={22} />
                 <div class="cm-main">
                   <div class="cm-head"><b>{c.author.name}</b>{c.via && <Pill kind="agent" icon="agent">via {c.via}</Pill>}<span class="muted">{ago(c.createdAt)}</span></div>
-                  <div class="cm-body">{c.body}</div>
+                  {c.thread?.parentId && <small class="muted">Reply to {comments?.find(parent=>parent.id===c.thread?.parentId)?.author.name ?? "a comment"}</small>}
+                  <div class="cm-body">{c.body.replace(/@\{([^}]+)\}/g,(_,id)=>`@${data.people.find(p=>p.id===id)?.name??id}`)}</div>
+                  {!personal && canEdit && <div style={{display:"flex",gap:4}}><button class="btn ghost sm" onClick={()=>setReplyTo(c.id)}>Reply</button>{["👍","❤️","🎉","👀","✅"].map(emoji=><button class="btn ghost sm" aria-label={`React ${emoji}`} aria-pressed={c.thread?.reactions.some(r=>r.emoji===emoji&&r.userId===meId)} onClick={()=>{void viewClient(mini.context.account??"").request("POST",`/tasks/${encodeURIComponent(task.id)}/comments/${encodeURIComponent(c.id)}/reactions`,{emoji}).then(()=>api.comments(task.id)).then(setComments).catch(e=>setError(explain(e)));}}>{emoji} {c.thread?.reactions.filter(r=>r.emoji===emoji).length||""}</button>)}</div>}
                 </div>
               </div>
             ))}
             <div ref={listEnd} />
             {canEdit && (
-              <div class="cm-new">
+              <div><div class="cm-new">
                 <input class="inp" aria-label="Write a comment" placeholder="Write a comment" value={text} maxLength={4000} disabled={posting}
                   onInput={(e) => setText((e.target as HTMLInputElement).value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void post(); } }} />
                 <Button size="sm" icon="send" label="Post comment" onClick={() => void post()} disabled={!text.trim() || posting} />
-              </div>
+              </div>{replyTo&&<p role="status">Replying to a comment <button class="btn ghost sm" onClick={()=>setReplyTo(null)}>Cancel reply</button></p>}{!personal&&<label class="muted">Mention a teammate <select aria-label="Mention teammate" value="" onChange={e=>{if(e.currentTarget.value)setText(value=>`${value} @{${e.currentTarget.value}} `);}}><option value="">Choose a person…</option>{data.people.map(person=><option value={person.id}>{person.name}</option>)}</select></label>}</div>
             )}
           </div>
         </div>

@@ -7,6 +7,9 @@ import { App, type Host } from "./ui/App";
 import type { FsState } from "./ui/Ship";
 import "./styles.css";
 import "./stage.css";
+import "./studio.css";
+import { applyVisual, visualOf } from "./core/visual";
+import type { InstalledAction } from "./core/visual";
 
 const root = document.getElementById("app")!;
 
@@ -27,11 +30,29 @@ async function boot() {
   const store = new Store(inside ? (mini.kv as unknown as KvLike) : null);
   let draft = draftOf(DEFAULT_BLUEPRINT);
   try { draft = await store.open(); } catch { /* the studio opens on the first blueprint */ }
+  if (inside) {
+    const p = mini.view.params;
+    if (p && typeof p === "object" && "source" in p && p.source === "shell") {
+      const title = "appName" in p && typeof p.appName === "string" ? p.appName : "My widget";
+      draft = await store.create(`${title} widget`, "live");
+      draft = applyVisual({ ...draft, surfaces: ["main", "widget"] }, { ...visualOf(draft), blocks: [{ id: "widget", kind: "Metric", text: title, color: "#7770d9", padding: 20, align: "left", ...("action" in p && typeof p.action === "string" ? { action: p.action } : {}) }] });
+      await store.save(draft);
+    }
+  }
+  let actions: InstalledAction[] = [];
+  if (inside) {
+    try {
+      const result: unknown = await mini.request("GET", "/api/v1/actions?context=current");
+      const rows = Array.isArray(result) ? result : result && typeof result === "object" && "actions" in result && Array.isArray(result.actions) ? result.actions : [];
+      actions = rows.filter(a => a && typeof a.id === "string").map(a => ({ id: a.id, title: String(a.title ?? a.id), appName: String(a.appName ?? a.appId ?? "Mini"), sideEffect:String(a.sideEffect??"local"), ...(a.input && typeof a.input === "object" ? { input: a.input } : {}) }));
+    } catch { /* The visual studio works without connected actions. */ }
+  }
   let themeNow: "light" | "dark" = inside && mini.theme === "dark" ? "dark" : document.documentElement.classList.contains("dark") ? "dark" : "light";
   const listeners: Array<(t: "light" | "dark") => void> = [];
   if (inside) mini.on("theme", (t) => { themeNow = t === "dark" ? "dark" : "light"; listeners.forEach((f) => f(themeNow)); });
   const host: Host = {
     store,
+    actions,
     fs: inside ? mini.fs : null,
     fsState: inside ? probe() : Promise.resolve<FsState>("standalone"),
     theme: () => themeNow,

@@ -16,6 +16,11 @@
 //! # Ok(()) }
 //! ```
 
+#[cfg(test)]
+extern crate self as mini_portal;
+#[cfg(test)]
+mod collaboration_tests;
+
 pub mod appconfig;
 pub mod boardcfg;
 pub mod boardtpl;

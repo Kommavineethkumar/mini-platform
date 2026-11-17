@@ -1,11 +1,6 @@
-// THE hook the Mini App Builder will use (docs/design/app-kinds.md § 9.2; AK15, phase 6).
-//
-// "Build one" on a widget suggestion (AK10) opens the Builder with the app and the action filled in. When `dev.mini.builder` is
-// installed and on, that is the Builder app itself, opened with the prefill as view params. When it is not, the stand-in is a dialog
-// that explains the command that makes the widget (`mini app new <name> --kind app --surfaces widget`), with the app and the action
-// it would show already named. `openBuilder` is the one entry point; nothing else shows the dialog.
+// Opens Builder with a widget prefill and receives requests for the normal install review.
 import { signal } from "@preact/signals";
-import { appById, openView } from "./store";
+import { appById, layout, openView } from "./store";
 
 /** The app and the action a widget should be built for. */
 export interface BuilderPrefill {
@@ -53,3 +48,14 @@ export function openBuilder(p: BuilderPrefill): "app" | "dialog" {
   return "dialog";
 }
 export const closeBuilder = () => { builderRequest.value = null; };
+
+
+/** The Builder can request the shell's normal install review, never grant itself permissions. */
+export const builderInstallRequest = signal<{name:string;base64:string}|null>(null);
+if (typeof window !== "undefined") window.addEventListener("message", (event:MessageEvent) => {
+  const value:unknown=event.data;
+  if (!value || typeof value!=="object" || !("type" in value) || value.type!=="mini.builder.install" || !("base64" in value) || typeof value.base64!=="string" || value.base64.length>8*1024*1024) return;
+  const frame=[...document.querySelectorAll<HTMLIFrameElement>("iframe[data-item]")].find(frame=>frame.contentWindow===event.source);
+  if (!frame || !layout.peek().items.some(item=>item.id===frame.dataset.item&&item.appId===BUILDER_APP) || !builderInstalled()) return;
+  builderInstallRequest.value={name:"name" in value&&typeof value.name==="string"?value.name.slice(0,80):"Your project",base64:value.base64};
+});
