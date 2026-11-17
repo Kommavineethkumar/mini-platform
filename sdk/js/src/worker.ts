@@ -7,6 +7,8 @@ export interface WorkerCtx {
   context: Context;
   /** Agent/run id when called by an agent. */
   task?: string;
+  /** Absolute wall-clock deadline of this invocation, in milliseconds since epoch. */
+  deadlineAt?: number;
   /** Call a capability you declared in the manifest: `ctx.cap("storage.kv", "get", { key })`. */
   cap<T = any>(capability: string, op: string, args?: unknown): Promise<T>;
   /**

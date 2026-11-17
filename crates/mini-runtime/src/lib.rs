@@ -699,6 +699,7 @@ async fn run_job(job: Job, limits: &Limits) {
         "actor": actor,
         "context": context,
         "task": task,
+        "deadlineAt": now_ms() + bridge.remaining().as_millis() as i64,
         // The org's published policy for this context (CONTRACT § 4), `{}` outside an org.
         "policy": env.org_policy(&context),
         "settings": settings_for(&app, env.as_ref(), &context),

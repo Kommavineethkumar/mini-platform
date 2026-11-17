@@ -74,6 +74,7 @@ import {
 import { SKILL_NAME, asSkillBody, sourceLabel } from "./core/skills";
 import { AgentStore, DEFAULT_SEARCH_LIMIT, K, MAX_SEARCH_LIMIT, searchWords, updateKv, type BotClaim, type ClaimReconcile, type ClaimSealReason, type ClaimTriggerAccount, type FollowUpRepair } from "./core/store";
 import { asModels, parseModelKey, windowFor } from "./platform/common";
+import { isolatedChildPlatform } from "./core/child-worktree";
 import { createWorkerPlatform } from "./platform/worker";
 import { botsWidget, needsYouWidget, runsWidget } from "./core/widgets";
 
@@ -664,8 +665,7 @@ const MAX_PARALLEL_DELEGATES = 4;
  * its own, listed with the other tasks, instead of a sub-run nobody can find.
  */
 async function runDelegate(ctx: WorkerCtx, input: DelegateInput): Promise<DelegateResult> {
-  if (input?.mode === "async") throw invalid("async delegation unavailable here, use mode wait");
-  if (input?.isolation === "worktree") throw invalid("Worktree delegation unavailable here; use the UI runtime.");
+  if (input?.isolation !== undefined && input.isolation !== "shared" && input.isolation !== "worktree") throw invalid("isolation must be shared or worktree");
   const task = typeof input?.task === "string" ? input.task.trim() : "";
   if (!task) throw invalid("task is required");
   if (task.length > MAX_PROMPT) throw invalid("task is too long (100,000 characters at most)");
@@ -697,8 +697,10 @@ async function runDelegate(ctx: WorkerCtx, input: DelegateInput): Promise<Delega
   const requestedBudget = typeof input.tokenBudget === "number" && Number.isFinite(input.tokenBudget) ? input.tokenBudget : undefined;
   const botBudget = typeof bot?.botTokenBudget === "number" && bot.botTokenBudget > 0 ? bot.botTokenBudget : undefined;
   const tokenBudget = botBudget === undefined ? requestedBudget ?? cfg.tokenBudget : requestedBudget && requestedBudget > 0 ? Math.min(botBudget, requestedBudget) : botBudget;
+  const isolated = await isolatedChildPlatform(platform, { isolation: input.isolation === "worktree" ? "worktree" : "shared", base: input.base });
   const control = new ChildControl(platform.store, undefined, undefined, parentRun || undefined);
-  const r = await runTurn(platform, {
+  let retained = "";
+  const r = await runTurn(isolated.platform, {
     signal: control.signal,
     onRun: (run) => control.bind(run.id),
     text: task,
@@ -706,6 +708,7 @@ async function runDelegate(ctx: WorkerCtx, input: DelegateInput): Promise<Delega
       control,
       childDepth: parentRun ? 1 : 0,
       childRootRunId: parentRun || undefined,
+      ...(isolated.worktree ? { worktree: isolated.worktree } : {}),
       mode,
       provider,
       model: modelId,
@@ -724,8 +727,8 @@ async function runDelegate(ctx: WorkerCtx, input: DelegateInput): Promise<Delega
       ...(roleSpec ? { roleSpec } : {}),
       ...(bot?.botAllowedActions?.length ? { allowedActions: [...bot.botAllowedActions] } : {}),
     },
-  }).finally(() => control.dispose());
-  return { report: r.text, runId: r.run.id, status: r.run.status, steps: r.run.steps.filter((x) => x.kind === "tool").length, ...(roleSpec ? { role: roleSpec.id } : {}), ...(r.run.status === "error" ? { error: r.run.error ?? "The sub-agent failed." } : {}) };
+  }).finally(async () => { control.dispose(); retained = await isolated.finish(); });
+  return { report: r.text + retained, runId: r.run.id, status: r.run.status, steps: r.run.steps.filter((x) => x.kind === "tool").length, ...(roleSpec ? { role: roleSpec.id } : {}), ...(r.run.status === "error" ? { error: r.run.error ?? "The sub-agent failed." } : {}) };
 }
 
 /** Write a steer into a run's `ctl:` record without dropping a pause or steer still waiting there. */

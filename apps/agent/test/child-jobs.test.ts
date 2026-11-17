@@ -62,7 +62,7 @@ describe("async mailbox", () => {
     expect(() => b.jobs.start(async () => report())).toThrow("At most 4");
     gate.resolve(report()); await a.jobs.wait(); b.jobs.start(async () => report()); await b.jobs.wait();
   });
-  it("rejects async on worker platforms and depth two", () => {
+  it("rejects async on platforms without support and depth two", () => {
     const h = jobs(2); expect(() => h.jobs.start(async () => report())).toThrow("depth limit");
     h.p.asyncChildren = false; expect(() => h.jobs.start(async () => report())).toThrow("async delegation unavailable here, use mode wait");
   });

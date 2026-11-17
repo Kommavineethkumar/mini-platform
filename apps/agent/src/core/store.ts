@@ -2131,7 +2131,21 @@ export class AgentStore {
   }
   async getRun(id: string): Promise<Run | undefined> {
     const v = await this.kv.get<unknown>(K.run(id));
-    return v === undefined || v === null || isRunTombstone(v) ? undefined : (v as Run);
+    if (v === undefined || v === null || isRunTombstone(v)) return undefined;
+    const original = v as Run;
+    const now = Date.now();
+    const ownerGone = !["running", "waiting"].includes(original.status)
+      || (original.resume !== undefined && now - original.resume.heartbeatAt > 30_000);
+    const orphaned = (job: NonNullable<Run["childJobs"]>[number]) => job.state === "running"
+      && job.ownerDeadlineAt !== undefined && (ownerGone || now >= job.ownerDeadlineAt);
+    if (!original.childJobs?.some(orphaned)) return original;
+    // The resume heartbeat expires after 30s; the host deadline also bounds
+    // owners that crashed before their first heartbeat. Persist atomically so
+    // resume's ownership CAS sees this same record.
+    const run = { ...original, childJobs: original.childJobs.map((job) => orphaned(job)
+      ? { ...job, state: "stopped" as const, endedAt: Math.min(now, job.ownerDeadlineAt ?? now) } : job) };
+    if (this.kv.compareExchange && !await this.kv.compareExchange(K.run(id), original, run)) return this.getRun(id);
+    return run;
   }
   /** Repair an index entry without rewriting a run a live owner may be changing. */
   async refreshRunIndex(id: string): Promise<void> {
