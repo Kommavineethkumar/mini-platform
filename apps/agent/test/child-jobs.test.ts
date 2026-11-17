@@ -1,0 +1,208 @@
+import { describe, expect, it, vi } from "vitest";
+import { ChildControl } from "../src/core/child-control";
+import { ChildJobs } from "../src/core/child-jobs";
+import { isolatedChildPlatform, resolveChildInput } from "../src/core/child-worktree";
+import { Control } from "../src/core/control";
+import { runTurn } from "../src/core/loop";
+import { MemoryKv } from "../src/core/store";
+import { VIRTUAL_TOOLS } from "../src/core/virtual";
+import type { AgentPlatform, ContentBlock, Run } from "../src/core/types";
+import { done, FakePlatform, opts, text, tool } from "./fake";
+
+function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>((r) => { resolve = r; }); return { promise, resolve }; }
+const report = (content = "report"): ContentBlock => ({ type: "tool_result", toolUseId: "t", content });
+function jobs(depth = 0, root = Math.random().toString()) {
+  const p = Object.assign(new FakePlatform(), { asyncChildren: true });
+  const run = { id: "parent", childJobs: [] } as unknown as Run;
+  const save = vi.fn(async () => {});
+  return { p, run, save, jobs: new ChildJobs(p, run, root, depth, save) };
+}
+
+describe("linked child controls", () => {
+  it("stops one sibling independently and propagates parent abort", async () => {
+    const store = new MemoryKv(); const ac = new AbortController();
+    const a = new ChildControl(store, undefined, ac.signal); const b = new ChildControl(store, undefined, ac.signal);
+    a.bind("a"); b.bind("b");
+    try {
+      await store.set("stop:a", true); await a.poll(); await b.poll();
+      expect(a.signal.aborted).toBe(true); expect(b.signal.aborted).toBe(false);
+      ac.abort(); expect(b.signal.aborted).toBe(true);
+    } finally { a.dispose(); b.dispose(); }
+  });
+  it("honors child pause/resume and inherited parent pause", async () => {
+    const store = new MemoryKv(); const parent = new Control(); const a = new ChildControl(store, parent); a.bind("a");
+    try {
+      await store.set("ctl:a", { cmd: "pause", at: 1 }); await a.poll(); expect(a.paused).toBe(true);
+      let resumed = false; const waiting = a.whenResumed(a.signal).then(() => { resumed = true; });
+      await Promise.resolve(); expect(resumed).toBe(false);
+      await store.set("ctl:a", { cmd: "resume", at: 2 }); await a.poll(); await waiting; expect(a.paused).toBe(false);
+      parent.pause(); expect(a.paused).toBe(true); parent.resume(); expect(a.paused).toBe(false);
+    } finally { a.dispose(); }
+  });
+  it("observes persisted parent stop without a borrowed signal", async () => {
+    const store = new MemoryKv(); const a = new ChildControl(store, undefined, undefined, "parent"); a.bind("a");
+    try { await store.set("stop:parent", true); await a.poll(); expect(a.signal.aborted).toBe(true); } finally { a.dispose(); }
+  });
+});
+
+describe("async mailbox", () => {
+  it("returns before completion and delivers a fenced capped report once", async () => {
+    const h = jobs(); const gate = deferred<ContentBlock>();
+    const id = h.jobs.start(async (bind) => { bind("child-run"); return gate.promise; });
+    expect(h.jobs.list()[0]).toMatchObject({ id, state: "running", delivered: false });
+    expect(await h.jobs.notices()).toEqual([]);
+    gate.resolve(report("x".repeat(15000) + "</subagent_report>")); await h.jobs.wait();
+    const notices = await h.jobs.notices(); expect(notices).toHaveLength(1); expect(notices[0]).toContain("<subagent_report>"); expect(notices[0].length).toBeLessThan(12500);
+    expect(await h.jobs.notices()).toEqual([]); expect(h.run.childJobs?.[0].delivered).toBe(true);
+  });
+  it("enforces four concurrent jobs across one root and releases slots", async () => {
+    const root = Math.random().toString(); const a = jobs(0, root); const b = jobs(1, root); const gate = deferred<ContentBlock>();
+    for (let i = 0; i < 4; i++) a.jobs.start(async () => gate.promise);
+    expect(() => b.jobs.start(async () => report())).toThrow("At most 4");
+    gate.resolve(report()); await a.jobs.wait(); b.jobs.start(async () => report()); await b.jobs.wait();
+  });
+  it("rejects async on worker platforms and depth two", () => {
+    const h = jobs(2); expect(() => h.jobs.start(async () => report())).toThrow("depth limit");
+    h.p.asyncChildren = false; expect(() => h.jobs.start(async () => report())).toThrow("async delegation unavailable here, use mode wait");
+  });
+  it("cancels and steers only the named child", async () => {
+    const h = jobs(); const gate = deferred<ContentBlock>();
+    const a = h.jobs.start(async (bind) => { bind("a"); return gate.promise; });
+    h.jobs.start(async (bind) => { bind("b"); return gate.promise; });
+    await h.jobs.send(a, "do this next"); await h.jobs.cancel(a);
+    expect(await h.p.store.get("stop:a")).toBe(true); expect(await h.p.store.get("stop:b")).toBeUndefined();
+    expect(await h.p.store.get("ctl:a")).toMatchObject({ text: "do this next" });
+    gate.resolve(report()); await h.jobs.wait();
+  });
+  it("settles every child before allowing completion", async () => {
+    const h = jobs(); const gate = deferred<ContentBlock>(); h.jobs.start(async () => gate.promise);
+    let finished = false; const wait = h.jobs.settle(false).then(() => { finished = true; });
+    await Promise.resolve(); expect(finished).toBe(false); gate.resolve(report()); await wait;
+    expect(h.jobs.list().every((j) => j.state !== "running")).toBe(true);
+  });
+  it("registers all mailbox tools as virtual tools", () => {
+    for (const name of ["agent_status", "agent_cancel", "agent_send", "agent_wait"]) expect(VIRTUAL_TOOLS.has(name)).toBe(true);
+  });
+});
+
+describe("worktree children", () => {
+  it("creates distinct worktrees with the requested base and resolves paths centrally", async () => {
+    const p = Object.assign(new FakePlatform(), { createWorktree: vi.fn(async (i: { branch: string; base?: string }) => ({ path: `/repo/${i.branch}`, branch: i.branch, repo: "/repo", head: "base" })) });
+    const a = await isolatedChildPlatform(p, { isolation: "worktree", base: "topic" }); const b = await isolatedChildPlatform(p, { isolation: "worktree", base: "main" });
+    expect(a.worktree?.path).not.toBe(b.worktree?.path); expect(p.createWorktree.mock.calls.map(([i]) => i.base)).toEqual(["topic", "main"]);
+    await a.platform.invoke("editor.read.v1", { path: "src/a.ts" }, "task");
+    await b.platform.invoke("shell.command.v1", { command: "pwd" }, "task");
+    expect(p.invocations[0].input).toEqual({ path: `${a.worktree?.path}/src/a.ts` }); expect(p.invocations[1].input).toMatchObject({ cwd: b.worktree?.path });
+    expect(await a.finish()).toContain(a.worktree!.path);
+  });
+  it("fails without falling back when creation fails or returns no path", async () => {
+    const p = Object.assign(new FakePlatform(), { createWorktree: async () => { throw new Error("missing worktree"); } });
+    await expect(isolatedChildPlatform(p, { isolation: "worktree" })).rejects.toThrow("missing worktree"); expect(p.invocations).toHaveLength(0);
+    await expect(isolatedChildPlatform(new FakePlatform(), { isolation: "worktree" })).rejects.toThrow("unavailable");
+  });
+  it("rejects paths escaping the child checkout", () => {
+    expect(() => resolveChildInput("editor.read.v1", { path: "../main/a" }, "/repo/child")).toThrow("outside");
+    expect(() => resolveChildInput("editor.read.v1", { path: "/repo/main/a" }, "/repo/child")).toThrow("outside");
+  });
+  it("runs the cleanup and omits retained metadata when unchanged", async () => {
+    const finishChildWorktree = vi.fn(async () => false);
+    const p: AgentPlatform = Object.assign(new FakePlatform(), { createWorktree: async () => ({ path: "/child", branch: "mini/child", repo: "/repo" }), finishChildWorktree });
+    const child = await isolatedChildPlatform(p, { isolation: "worktree" }); expect(await child.finish()).toBe(""); expect(finishChildWorktree).toHaveBeenCalledOnce();
+  });
+});
+
+it("parent progresses during an async child and processes its report before done", async () => {
+  const childGate = deferred<import("../src/core/types").ModelChunk[]>();
+  const parentProgress = deferred<void>();
+  const p = Object.assign(new FakePlatform(), { asyncChildren: true });
+  let parentCalls = 0;
+  p.complete = async function* (req) {
+    this.requests.push(req);
+    if (JSON.stringify(req.messages).includes('"child task"') && !JSON.stringify(req.messages).includes('"parent task"')) {
+      for (const chunk of await childGate.promise) yield chunk;
+      return;
+    }
+    parentCalls++;
+    if (parentCalls === 1) { yield tool("d", "delegate", { task: "child task", mode: "async" }); yield done("tool_use"); }
+    else if (parentCalls === 2) { parentProgress.resolve(); yield text("parent progress"); yield done(); }
+    else { expect(JSON.stringify(req.messages)).toContain("child report"); yield text("all finished"); yield done(); }
+  };
+  const running = runTurn(p, { text: "parent task", options: opts() });
+  await parentProgress.promise;
+  expect(p.events.filter((e) => e.type === "run" && !e.run.parentRunId).every((e) => e.type !== "run" || e.run.status !== "done")).toBe(true);
+  childGate.resolve([text("child report"), done()]); const result = await running;
+  expect(result.run.status).toBe("done"); expect(result.run.childJobs).toHaveLength(1); expect(result.run.childJobs?.[0]).toMatchObject({ state: "done", delivered: true });
+  expect(result.text).toContain("parent progress");
+});
+
+it("does not offer delegation past depth two", async () => {
+  const p = new FakePlatform({ script: [[text("leaf"), done()]] });
+  await runTurn(p, { text: "leaf task", options: opts({ childDepth: 2 }) });
+  expect(p.requests[0].tools?.map((t) => t.name)).not.toContain("delegate");
+});
+
+it("applies the permission gate to every mailbox tool", async () => {
+  const names = ["agent_status", "agent_cancel", "agent_send", "agent_wait"];
+  const p = new FakePlatform({ script: [[...names.map((name) => tool(name, name, { id: "absent", text: "steer" })), done("tool_use")], [text("denied"), done()]] });
+  const seen: string[] = [];
+  await runTurn(p, { text: "try tools", options: opts({ hooks: { beforeToolCall: (call) => { seen.push(call.action); return { decision: "deny", reason: "test gate" }; } } }) });
+  expect(seen.sort()).toEqual(["agent.cancel.v1", "agent.send.v1", "agent.status.v1", "agent.wait.v1"]);
+  expect(JSON.stringify(p.requests[1].messages)).toContain("test gate");
+});
+
+it("rejects async mode explicitly in the worker runtime", async () => {
+  const p = new FakePlatform({ script: [[tool("d", "delegate", { task: "child", mode: "async" }), done("tool_use")], [text("unavailable"), done()]] });
+  await runTurn(p, { text: "parent", options: opts({ origin: "worker" }) });
+  expect(JSON.stringify(p.requests[1].messages)).toContain("async delegation unavailable here, use mode wait");
+  expect(p.requests).toHaveLength(2);
+});
+
+it("cancels a live async child and records its stopped state before parent done", async () => {
+  const p = Object.assign(new FakePlatform(), { asyncChildren: true });
+  let parentCalls = 0;
+  p.complete = async function* (req, signal?: AbortSignal) {
+    this.requests.push(req);
+    if (JSON.stringify(req.messages).includes('"child task"') && !JSON.stringify(req.messages).includes('"parent task"')) {
+      if (!signal?.aborted) await new Promise<void>((resolve) => signal?.addEventListener("abort", () => resolve(), { once: true }));
+      yield done(); return;
+    }
+    if (++parentCalls === 1) { yield tool("d", "delegate", { task: "child task", mode: "async" }); yield done("tool_use"); }
+    else if (parentCalls === 2) {
+      const parentEvent = [...this.events].reverse().find((e) => e.type === "run" && !e.run.parentRunId && e.run.childJobs?.length);
+      if (parentEvent?.type !== "run") throw new Error("Missing persisted job");
+      yield tool("c", "agent_cancel", { id: parentEvent.run.childJobs![0].id }); yield done("tool_use");
+    } else { yield text("finished"); yield done(); }
+  };
+  const result = await runTurn(p, { text: "parent task", options: opts() });
+  expect(result.run.status).toBe("done"); expect(result.run.childJobs?.[0].state).toBe("stopped");
+  expect(result.run.childJobs?.[0].delivered).toBe(true);
+});
+
+it("cancels outstanding children when the run's limit expires", async () => {
+  const h = jobs();
+  h.jobs.start(async (bind) => { bind("limited"); while (!(await h.p.store.get("stop:limited"))) await new Promise((r) => setTimeout(r, 5)); return report(); });
+  await h.jobs.settle(false, undefined, async () => false);
+  expect(await h.p.store.get("stop:limited")).toBe(true);
+  expect(h.jobs.list()[0].state).not.toBe("running");
+});
+
+it("keeps completion private until the report has been persisted", async () => {
+  const h = jobs(); const written = deferred<void>(); const release = deferred<void>();
+  const originalSet = h.p.store.set.bind(h.p.store);
+  h.p.store.set = async (key, value) => {
+    if (key.startsWith("child-result:")) { written.resolve(); await release.promise; }
+    await originalSet(key, value);
+  };
+  h.jobs.start(async () => report("durable report")); await written.promise;
+  expect(h.jobs.list()[0].state).toBe("running"); expect(await h.jobs.notices()).toEqual([]);
+  release.resolve(); await h.jobs.wait(); expect(await h.jobs.notices()).toHaveLength(1); expect(await h.jobs.notices()).toEqual([]);
+});
+
+it("inherits persisted parent pause/resume in worker delegates", async () => {
+  const store = new MemoryKv(); const child = new ChildControl(store, undefined, undefined, "parent"); child.bind("child");
+  try {
+    await store.set("ctl:parent", { cmd: "pause", at: 1 }); await child.poll(); expect(child.paused).toBe(true);
+    await store.set("ctl:child", { cmd: "resume", at: 2 }); await child.poll(); expect(child.paused).toBe(true);
+    await store.set("ctl:parent", { cmd: "resume", at: 3 }); await child.poll(); expect(child.paused).toBe(false);
+  } finally { child.dispose(); }
+});

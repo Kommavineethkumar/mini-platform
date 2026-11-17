@@ -241,8 +241,8 @@ describe("delegate (H19)", () => {
     expect(p.requests[1].messages).toHaveLength(1);
     expect(JSON.stringify(p.requests[1].messages)).not.toContain("long background");
     expect(JSON.stringify(p.requests[1].messages)).toContain("List the notes about Mars");
-    // a sub-agent cannot hand work on again
-    expect(toolNames(p, 1)).not.toContain("delegate");
+    // a depth-one child can delegate once more
+    expect(toolNames(p, 1)).toContain("delegate");
     expect(toolNames(p, 0)).toContain("delegate");
     // the report reaches the parent as information, marked
     const rep = result(p.requests[3].messages.at(-1)!).content;

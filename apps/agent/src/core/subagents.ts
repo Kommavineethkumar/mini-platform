@@ -2,6 +2,8 @@
 // children that run at once, serializing children that must not overlap, and fencing their reports as information.
 // The loop owns the steps that show them (`delegate`, `delegate_parallel`, `handoff_to_bot`); this module owns how a
 // child runs.
+import { ChildControl } from "./child-control";
+import { isolatedChildPlatform } from "./child-worktree";
 import { boundedHook } from "./hooks";
 import type { RunGuard } from "./guard";
 import type { TurnInput, TurnResult } from "./loop";
@@ -71,6 +73,8 @@ export class Mutex {
 
 /** What a child run is told and runs with. */
 export interface SubAgentSpec {
+  isolation?: "shared" | "worktree";
+  base?: string;
   virtual: "delegate" | "handoff";
   action: string;
   title: string;
@@ -124,10 +128,12 @@ export interface ChildRunHooks {
  * recorder, no memory, a budget that is a hard stop (a child never asks the person to go on) and the parent's rules.
  */
 export async function runChildTurn(host: ChildRunHost, spec: SubAgentSpec, parentStepId: string, hooks: ChildRunHooks = {}): Promise<TurnResult> {
+  const isolation = await isolatedChildPlatform(host.platform, spec);
   const childGuard = host.guard.fork(spec.mode);
   if (host.recorder) SNAPSHOT_SINKS.set(childGuard, host.recorder);
   let childRunId = "";
-  const p = host.platform;
+  const p = isolation.platform;
+  const control = new ChildControl(p.store, host.options.control, host.signal, host.parentRunId);
   const childPlatform: AgentPlatform = Object.assign(Object.create(p), {
     emit: (event: Parameters<AgentPlatform["emit"]>[0]) => {
       if (event.type === "run" && childRunId && event.run.id === childRunId) hooks.onProgress?.(event.run);
@@ -138,12 +144,13 @@ export async function runChildTurn(host: ChildRunHost, spec: SubAgentSpec, paren
     ...(p.newId ? { newId: p.newId.bind(p) } : {}),
     ...(p.now ? { now: p.now.bind(p) } : {}),
   });
+  let finalizedWorktree = false;
   // A sub-agent's budget is a hard stop: it never asks the person to go on.
   Object.defineProperty(childPlatform, "askBudget", { value: undefined, configurable: true });
   try {
     const result = await host.runTurn(childPlatform, {
       text: spec.text,
-      signal: host.signal,
+      signal: control.signal,
       options: {
         ...host.options,
         ...spec.model,
@@ -156,7 +163,10 @@ export async function runChildTurn(host: ChildRunHost, spec: SubAgentSpec, paren
         memory: false,
         scope: host.scope,
         rememberTasks: false,
-        control: host.options.control,
+        control,
+        childDepth: (host.options.childDepth ?? 0) + 1,
+        childRootRunId: host.options.childRootRunId ?? host.parentRunId,
+        ...(isolation.worktree ? { worktree: isolation.worktree } : {}),
         parent: { runId: host.parentRunId, stepId: parentStepId, guard: childGuard, ...(host.rootConversationId ? { conversationId: host.rootConversationId } : {}) },
         interactionMode: undefined,
         activePlan: undefined,
@@ -169,15 +179,21 @@ export async function runChildTurn(host: ChildRunHost, spec: SubAgentSpec, paren
       },
       onRun: (r) => {
         childRunId = r.id;
+        control.bind(r.id);
         hooks.onStart?.(r);
       },
     });
     // An observer that fails or times out never costs the parent the child's report or its token accounting.
     const stopped = await boundedHook(() => host.options.hooks?.onEvent?.("SubagentStop", { mode: host.guard.mode, run: result.run, report: result.text }), host.signal, 30000).catch(() => undefined);
     if (stopped?.decision === "deny" || stopped?.decision === "ask") result.text = stopped.reason || "Child report blocked by a hook.";
+    finalizedWorktree = true;
+    const worktreeReport = await isolation.finish();
+    if (worktreeReport) result.text = `${worktreeReport.trim()}\n\n${result.text}`;
     return result;
   } finally {
+    control.dispose();
     SNAPSHOT_SINKS.delete(childGuard);
+    if (!finalizedWorktree) await isolation.finish();
   }
 }
 

@@ -199,8 +199,8 @@ describe("sub-tasks, modes and questions in the worker", () => {
     expect(req.messages[0]).toMatchObject({ role: "user" });
     expect(JSON.stringify(req.messages[0])).toContain("Find Mars notes");
     expect(req.messages.filter((m: any) => m.role === "user")).toHaveLength(1);
-    // not offered to itself
-    expect(req.tools.map((t: any) => t.name)).not.toContain("delegate");
+    // a depth-one worker child can delegate once more
+    expect(req.tools.map((t: any) => t.name)).toContain("delegate");
     const stored = JSON.parse(JSON.stringify(kv.get(`run:${out.runId}`)));
     expect(stored).toMatchObject({ parentRunId: "run_parent", origin: "worker" });
     // sub-runs are not tasks of their own
@@ -591,4 +591,11 @@ describe("agent.bot.trigger.v1 cross-app alias contract", () => {
       conversationId: "b_assign",
     });
   });
+});
+
+it("rejects unsupported worker delegation modes before starting a child", async () => {
+  const { ctx, calls } = fakeCtx([]);
+  await expect(worker["agent.delegate.v1"]({ task: "child", mode: "async" }, ctx as never)).rejects.toThrow("async delegation unavailable here, use mode wait");
+  await expect(worker["agent.delegate.v1"]({ task: "child", isolation: "worktree" }, ctx as never)).rejects.toThrow("Worktree delegation unavailable here");
+  expect(calls).toHaveLength(0);
 });

@@ -1,3 +1,4 @@
+import { ChildJobs } from "./child-jobs";
 // The agent loop: model turn → tool calls through Mini's dispatcher → results back to the model, until the model
 // ends its turn, the step limit is reached, or the person stops it. Pure TS with an injected platform.
 import { loadHooks, loadHooksForRun } from "./hook-config";
@@ -999,7 +1000,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     && (!!conv.bot || (await store.listConversations().then((list) => list.some((c) => c.bot && c.id !== conv!.id), () => false)));
   // Parallel sub-agents pay off when there is more than one source to read.
   const fanout = !isSub && offered.filter((a) => a.sideEffect === "none" && a.appId !== AGENT_APP_ID).length >= 2;
-  const virtualBase = { ask: !!p.ask, delegate: !isSub, activate: progressive, bot: !!conv.bot, plan: interaction === "plan" && !isSub, review: interaction === "review" && !isSub, handoff: handoffAllowed, fanout };
+  const virtualBase = { ask: !!p.ask, delegate: (opts.childDepth ?? (isSub ? 1 : 0)) < 2, activate: progressive, bot: !!conv.bot, plan: interaction === "plan" && !isSub, review: interaction === "review" && !isSub, handoff: handoffAllowed, fanout };
   const permissionRules = opts.permissionRules ?? conv.permissionRules;
   let escalationAvailable = canEscalate;
   // Spilled outputs the model may read back: this run's, and the ones earlier turns of the chat showed it.
@@ -1118,11 +1119,18 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     p.emit({ type: "thinking", runId, delta });
   };
 
+  const childJobs = new ChildJobs(p, run, opts.childRootRunId ?? runId, opts.childDepth ?? (isSub ? 1 : 0), saveRun);
+  const settleChildren = (stop: boolean) => childJobs.settle(stop, signal, async () => {
+    const limit = await accountGoal("check");
+    return !(limit && !limit.continue) && !(run.budget && tokensUsed() >= run.budget);
+  });
+
   // `finish` runs once. A failure inside it (its saves) propagates instead of finishing again as an error: a second
   // finish would save the run and chat again over the first one's partial writes and repeat its memory writes.
   let finishing = false;
   const finish = async (status: RunStatus, reason: string, error?: string): Promise<TurnResult> => {
     finishing = true;
+    await settleChildren(status !== "done");
     run.status = status;
     run.reason = reason;
     run.endedAt = now();
@@ -1375,7 +1383,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
       await saveRun();
       return res(`Review saved (${reviewLine(parsed.review)}). Stop here with a short recap for the person.`);
     }
-    if (tu.name === DELEGATE_TOOL && !isSub) return execDelegate(tu);
+    const childTool = await childJobs.execute(tu);
+    if (childTool) return childTool;
+    if (tu.name === DELEGATE_TOOL) return execDelegate(tu);
     if (tu.name === DELEGATE_PARALLEL_TOOL && !isSub && virtualBase.fanout) return execDelegateParallel(tu);
     if (tu.name === HANDOFF_TOOL && virtualBase.handoff) return execHandoff(tu);
     return undefined;
@@ -1422,7 +1432,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
   };
 
   /** Run a sub-agent under a linked guard, group its run under a step of this one, and return its fenced report. */
-  const runSubAgent = async (tu: ToolUse, spec: SubAgentSpec): Promise<ContentBlock> => {
+  const runSubAgent = async (tu: ToolUse, spec: SubAgentSpec, bind?: (id: string) => void): Promise<ContentBlock> => {
     const step: Step = {
       id: newId("step"),
       kind: "tool",
@@ -1452,6 +1462,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
       const sub = await runChildTurn(childHost(), spec, step.id, {
         onStart: (r) => {
           step.subRunId = r.id;
+          bind?.(r.id);
           step.summary = spec.virtual === "handoff" ? `${spec.botTitle ?? "Bot"} starting` : "Sub-agent starting";
           saveRunSoon();
         },
@@ -1551,7 +1562,10 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     const { mode: childMode, maxSteps: childMaxSteps, model, thinking } = childSettings(inp, roleSpec);
     const botBudget = target?.botTokenBudget && target.botTokenBudget > 0 ? target.botTokenBudget : undefined;
     const requestedBudget = botBudget === undefined ? inp.tokenBudget : inp.tokenBudget && inp.tokenBudget > 0 ? Math.min(botBudget, inp.tokenBudget) : botBudget;
-    return withBudget(tu, requestedBudget, (tokenBudget) => runSubAgent(tu, {
+    if ((opts.childDepth ?? (isSub ? 1 : 0)) >= 2) return err("Child delegation depth limit is 2.");
+    const start = (bind?: (id: string) => void) => withBudget(tu, requestedBudget, (tokenBudget) => runSubAgent(tu, {
+      isolation: inp.isolation,
+      base: inp.base,
       virtual: "delegate",
       action: "agent.delegate.v1",
       title: `${roleSpec ? `${roleSpec.label} · ` : "Sub-agent · "}${inp.task.replace(/\s+/g, " ").slice(0, 70)}`,
@@ -1579,7 +1593,12 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
       tag: "subagent_report",
       intro: "The sub-agent's report.",
       failure: "The sub-agent failed",
-    }));
+    }, bind));
+    if (inp.mode === "async") {
+      try { return { type: "tool_result", toolUseId: tu.id, content: JSON.stringify({ id: childJobs.start(start) }) }; }
+      catch (e) { return err(errMessage(e)); }
+    }
+    return start();
   };
 
   const execHandoff = async (tu: ToolUse): Promise<ContentBlock> => {
@@ -2224,6 +2243,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
       await checkpoint();
       if (signal?.aborted) return await finish("stopped", "stopped");
       await applySteers();
+      for (const notice of await childJobs.notices()) appendUser(conv.history, notice);
       const goalLimit = await accountGoal("check");
       if (goalLimit && !goalLimit.continue) return await finish("stopped", goalLimit.reason);
       if (!(await withinBudget())) return await finish("stopped", signal?.aborted ? "stopped" : "budget");
@@ -2371,6 +2391,12 @@ ${progress.correctiveNote}` : goalSystem))(promptWithGoal(system, isSub ? undefi
         const stopResult = isSub ? undefined : await eventHook("Stop", { run, conversationId: conv.id });
         const continueReason = stopHookRetries.accept(stopResult);
         if (continueReason) { appendUser(conv.history, continueReason); continue; }
+        if (childJobs.list().some((j) => j.state === "running" || !j.delivered)) {
+          await settleChildren(false);
+          for (const notice of await childJobs.notices()) appendUser(conv.history, notice);
+          if (signal?.aborted) return await finish("stopped", "stopped");
+          continue;
+        }
         return await finish("done", turn.stopReason ?? "end_turn");
       }
 

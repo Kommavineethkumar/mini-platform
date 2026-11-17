@@ -44,6 +44,19 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
   const host = o.hostUrl.replace(/\/+$/, "");
   const runs = new Map<string, Run>();
   return {
+    asyncChildren: true,
+    async createWorktree(input) {
+      if (!mini.git) throw new Error("Git worktrees unavailable here.");
+      const wt = await mini.git.worktreeAdd(input);
+      return { path: wt.path, branch: wt.branch, repo: wt.repo, ...(wt.head ? { head: wt.head } : {}) };
+    },
+    async finishChildWorktree(wt) {
+      if (!mini.git) return true;
+      const status = await mini.git.status({ repo: wt.path });
+      if (!status.clean || status.head !== (wt.head ?? null)) return true;
+      await mini.git.worktreeRemove({ repo: wt.repo, path: wt.path, deleteBranch: true });
+      return false;
+    },
     hookSettings: async () => mini.settings?.hooks,
     runHookCommand: async (input, scope) => {
       if (!sameContext(workspace, scope)) throw new Error("Hook commands cannot run for a chat scoped to another workspace or project yet.");

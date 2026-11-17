@@ -1,3 +1,4 @@
+import { ChildControl } from "./core/child-control";
 // Headless actions: external agents and the CLI delegate to Mini's agent through these.
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { forkConversation } from "./core/branch";
@@ -648,7 +649,7 @@ async function runHandoffs(
   return { outcomes: out, failure: { error: new Error(errors.join(" · ")), ...(repair ? { repair } : {}) } };
 }
 
-interface DelegateInput { task?: string; model?: string; maxSteps?: number; mode?: string; role?: string; thinking?: string; botId?: string; tokenBudget?: number }
+interface DelegateInput { isolation?: string; base?: string; task?: string; model?: string; maxSteps?: number; mode?: string; role?: string; thinking?: string; botId?: string; tokenBudget?: number }
 interface DelegateResult { report: string; runId: string; status: RunStatus; steps: number; role?: string; error?: string }
 
 const MAX_PARALLEL_DELEGATES = 4;
@@ -659,6 +660,8 @@ const MAX_PARALLEL_DELEGATES = 4;
  * its own, listed with the other tasks, instead of a sub-run nobody can find.
  */
 async function runDelegate(ctx: WorkerCtx, input: DelegateInput): Promise<DelegateResult> {
+  if (input?.mode === "async") throw invalid("async delegation unavailable here, use mode wait");
+  if (input?.isolation === "worktree") throw invalid("Worktree delegation unavailable here; use the UI runtime.");
   const task = typeof input?.task === "string" ? input.task.trim() : "";
   if (!task) throw invalid("task is required");
   if (task.length > MAX_PROMPT) throw invalid("task is too long (100,000 characters at most)");
@@ -690,9 +693,15 @@ async function runDelegate(ctx: WorkerCtx, input: DelegateInput): Promise<Delega
   const requestedBudget = typeof input.tokenBudget === "number" && Number.isFinite(input.tokenBudget) ? input.tokenBudget : undefined;
   const botBudget = typeof bot?.botTokenBudget === "number" && bot.botTokenBudget > 0 ? bot.botTokenBudget : undefined;
   const tokenBudget = botBudget === undefined ? requestedBudget ?? cfg.tokenBudget : requestedBudget && requestedBudget > 0 ? Math.min(botBudget, requestedBudget) : botBudget;
+  const control = new ChildControl(platform.store, undefined, undefined, parentRun || undefined);
   const r = await runTurn(platform, {
+    signal: control.signal,
+    onRun: (run) => control.bind(run.id),
     text: task,
     options: {
+      control,
+      childDepth: parentRun ? 1 : 0,
+      childRootRunId: parentRun || undefined,
       mode,
       provider,
       model: modelId,
@@ -710,7 +719,7 @@ async function runDelegate(ctx: WorkerCtx, input: DelegateInput): Promise<Delega
       ...(roleSpec ? { roleSpec } : {}),
       ...(bot?.botAllowedActions?.length ? { allowedActions: [...bot.botAllowedActions] } : {}),
     },
-  });
+  }).finally(() => control.dispose());
   return { report: r.text, runId: r.run.id, status: r.run.status, steps: r.run.steps.filter((x) => x.kind === "tool").length, ...(roleSpec ? { role: roleSpec.id } : {}), ...(r.run.status === "error" ? { error: r.run.error ?? "The sub-agent failed." } : {}) };
 }
 
