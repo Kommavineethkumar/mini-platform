@@ -16,6 +16,7 @@ export interface LifecycleControl {
   dispose(): Promise<void>;
   flushDrafts(): Promise<void>;
   refreshUnsent(): Promise<void>;
+  refreshInterrupted?(): Promise<void>;
 }
 
 type Listen = Pick<EventTarget, "addEventListener" | "removeEventListener">;
@@ -26,7 +27,7 @@ export function bindViewLifecycle(c: LifecycleControl, win: Listen = window, doc
   const visibility = () => {
     if (gone) return;
     if (doc.visibilityState === "hidden") void c.flushDrafts().catch(() => undefined);
-    else void c.refreshUnsent().catch(() => undefined);
+    else { void c.refreshUnsent().catch(() => undefined); void c.refreshInterrupted?.().catch(() => undefined); }
   };
   const pagehide = (e: Event) => {
     if (gone) return;
@@ -39,10 +40,10 @@ export function bindViewLifecycle(c: LifecycleControl, win: Listen = window, doc
     void c.dispose().catch(() => undefined);
   };
   const pageshow = (e: Event) => {
-    if (!gone && (e as PageTransitionEvent).persisted === true) void c.refreshUnsent().catch(() => undefined);
+    if (!gone && (e as PageTransitionEvent).persisted === true) { void c.refreshUnsent().catch(() => undefined); void c.refreshInterrupted?.().catch(() => undefined); }
   };
   const focus = () => {
-    if (!gone) void c.refreshUnsent().catch(() => undefined);
+    if (!gone) { void c.refreshUnsent().catch(() => undefined); void c.refreshInterrupted?.().catch(() => undefined); }
   };
   doc.addEventListener("visibilitychange", visibility);
   win.addEventListener("pagehide", pagehide);

@@ -43,9 +43,12 @@ export function costPlatform(p: AgentPlatform, run: Run, opts: RunOptions, goal?
   const table = prices(opts.modelPrices);
   const goalLeft = goal?.status === "active" && goal.limits.maxCostUsd !== undefined ? Math.max(0, goal.limits.maxCostUsd - (goal.usage.usd ?? 0)) : Infinity;
   const runLimit = opts.costBudgetUsd ?? Infinity;
-  const ledger = opts.costLedger ?? { spent: 0, reserved: 0, limit: Math.min(runLimit, goalLeft), reason: goalLeft <= runLimit ? "max_cost" : "cost_budget" };
+  // A resumed run keeps what it already spent: its own budget shrinks by that (the goal's usage already includes it).
+  const prior = run.cost;
+  const runLeft = runLimit - (prior?.usd ?? 0);
+  const ledger = opts.costLedger ?? { spent: 0, reserved: 0, limit: Math.min(runLeft, goalLeft), reason: goalLeft <= runLeft ? "max_cost" : "cost_budget" };
   opts.costLedger = ledger;
-  run.cost = { usd: 0, unpriced: false };
+  run.cost = prior ?? { usd: 0, unpriced: false };
   run.costBudgetUsd = opts.costBudgetUsd;
   const wrapped = Object.create(p) as AgentPlatform;
   wrapped.complete = async function* (request, signal) {

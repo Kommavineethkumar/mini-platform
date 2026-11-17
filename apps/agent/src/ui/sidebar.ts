@@ -17,26 +17,27 @@ export function chatEntries(convs: readonly ConversationSummary[], openId?: stri
   const order = [...convs].filter((c) => !c.archived).sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.updatedAt - a.updatedAt);
   for (const c of order.slice(0, MAX_CHATS)) {
     const going = live(c.lastStatus) || isRunning(c.id);
+    const interrupted = c.lastStatus === "interrupted" && !going;
     out.push({
       id: c.id,
       kind: "chat",
       title: c.title || "New chat",
       lastActiveAt: c.updatedAt,
-      state: { active: c.id === openId, agent: going, unread: c.lastStatus === "waiting" || (!!c.unread && c.id !== openId) },
+      state: { active: c.id === openId, agent: going, unread: interrupted || c.lastStatus === "waiting" || (!!c.unread && c.id !== openId) },
       actions: [
         { id: "pin", label: c.pinned ? "Unpin" : "Pin to top" },
         { id: "archive", label: "Archive" },
       ],
     });
-    if (going && c.lastRunId) {
+    if ((going || interrupted) && c.lastRunId) {
       out.push({
         id: `run:${c.lastRunId}`,
         kind: "run",
-        title: c.lastStatus === "waiting" ? "Needs your approval" : "Working…",
+        title: interrupted ? "Interrupted" : c.lastStatus === "waiting" ? "Needs your approval" : "Working…",
         parentId: c.id,
         lastActiveAt: c.updatedAt,
-        state: { agent: true, loading: c.lastStatus !== "waiting" },
-        actions: [{ id: "stop", label: "Stop run", destructive: true }],
+        state: { agent: going, loading: going && c.lastStatus !== "waiting", ...(interrupted ? { unread: true } : {}) },
+        actions: interrupted ? [{ id: "resume", label: "Resume" }, { id: "discard", label: "Discard", destructive: true }] : [{ id: "stop", label: "Stop run", destructive: true }],
       });
     }
   }
@@ -67,6 +68,8 @@ export function publishSidebar(mini: Mini, c: Controller): () => void {
       if (action === "pin" && !id.startsWith("run:")) await c.pin(id, !c.state.convs.find((x) => x.id === id)?.pinned);
       else if (action === "archive" && !id.startsWith("run:")) await c.archive(id, true);
       else if (action === "stop" && id.startsWith("run:")) await c.requestStop(id.slice(4));
+      else if (action === "resume" && id.startsWith("run:")) void c.resumeInterrupted(id.slice(4));
+      else if (action === "discard" && id.startsWith("run:")) await c.discardInterrupted(id.slice(4));
       else return { done: false };
       return { done: true };
     }),

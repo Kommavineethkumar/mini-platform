@@ -50,9 +50,11 @@ export class ChildJobs {
   }
   async notices() {
     const notices: string[] = [];
-    for (const job of this.list()) if (job.state !== "running" && !job.delivered && job.resultRef) {
-      const report = await this.p.store.get<string>(job.resultRef);
-      if (report) { notices.push(report); job.delivered = true; }
+    for (const job of this.list()) if (job.state !== "running" && !job.delivered) {
+      const report = job.resultRef ? await this.p.store.get<string>(job.resultRef) : undefined;
+      // A child stopped before it reported (after a crash, or cut off at the grace period) still settles exactly once.
+      notices.push(report ?? fenceReport("subagent_report", `Async child ${job.id} (${job.state}).`, "It ended without a report."));
+      job.delivered = true;
     }
     if (notices.length) await this.save();
     return notices;

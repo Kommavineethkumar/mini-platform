@@ -208,3 +208,14 @@ describe("cost limits on unpriced models (integration review)", () => {
     expect(r.run.status).toBe("done");
   });
 });
+
+describe("cost on resume", () => {
+  it("keeps a resumed run's earlier spend against its budget", async () => {
+    const { costPlatform } = await import("../src/core/pricing");
+    const run = { id: "r", cost: { usd: 0.9, unpriced: false } } as never;
+    const opts = { costBudgetUsd: 1, modelPrices: { m: { input: 1_000_000, output: 1_000_000, cachedInput: 0 } } } as never;
+    costPlatform(new FakePlatform() as never, run, opts);
+    expect((run as { cost: { usd: number } }).cost.usd).toBe(0.9);
+    expect((opts as { costLedger: { limit: number } }).costLedger.limit).toBeCloseTo(0.1);
+  });
+});

@@ -30,8 +30,8 @@ export { PlanCard, ReviewCard } from "./PlanReviewCards";
 
 // ---------------------------------------------------------------- formatting
 
-export const STATUS_LABEL: Record<string, string> = { running: "Working", waiting: "Waiting for you", done: "Done", stopped: "Stopped", error: "Failed" };
-export const STATUS_KIND: Record<string, "agent" | "ok" | "neutral" | "danger"> = { running: "agent", waiting: "agent", done: "ok", stopped: "neutral", error: "danger" };
+export const STATUS_LABEL: Record<string, string> = { running: "Working", waiting: "Waiting for you", interrupted: "Interrupted", done: "Done", stopped: "Stopped", error: "Failed" };
+export const STATUS_KIND: Record<string, "agent" | "ok" | "neutral" | "danger"> = { running: "agent", waiting: "agent", interrupted: "danger", done: "ok", stopped: "neutral", error: "danger" };
 
 export function StatusPill({ status }: { status: string }) {
   return <Pill kind={STATUS_KIND[status] ?? "neutral"} dot={status === "running" || status === "waiting"}>{STATUS_LABEL[status] ?? status}</Pill>;
@@ -291,7 +291,7 @@ function SubagentCard({ step, sub, c, all }: { step: Step; sub?: Run; c?: Contro
   );
 }
 
-const CHILD_LABEL: Record<FanoutChild["status"], string> = { running: "Running", waiting: "Queued", done: "Done", error: "Failed", stopped: "Stopped" };
+const CHILD_LABEL: Record<FanoutChild["status"], string> = { running: "Running", waiting: "Queued", interrupted: "Interrupted", done: "Done", error: "Failed", stopped: "Stopped" };
 
 /** One child of a parallel fan-out: its role, task, live status, steps, tokens and time, and the way to its trace. */
 function FanoutChildCard({ child, c }: { child: FanoutChild; c?: Controller }) {
@@ -519,7 +519,7 @@ function runActions(run: Run, c: Controller) {
   const st = c.state as Controller["state"] | undefined;
   const chat = st?.conv && st.conv.id === run.conversationId ? st.conv : undefined;
   const busy = !!st?.sessions?.[run.conversationId]?.running || chat?.lastStatus === "running" || chat?.lastStatus === "waiting";
-  const can = typeof c.retryRun === "function" && !!chat && !busy && !run.parentRunId && !!run.prompt;
+  const can = run.status !== "interrupted" && typeof c.retryRun === "function" && !!chat && !busy && !run.parentRunId && !!run.prompt;
   return { can, latest: can && chat?.lastRunId === run.id };
 }
 
@@ -587,6 +587,13 @@ export function RunBody({ run, c, compact, onApprovePlan, onRevisePlan, onApplyF
         <div style={{ display: "flex", alignItems: "center", gap: 8, color: "var(--muted)", fontSize: 13 }}><Spinner /> {groups.length ? "Working…" : "Thinking…"}{!compact && <RunClock run={run} />}</div>
       )}
       {!compact && run.status === "waiting" && <div class="run-waiting muted" role="status" style={{ display: "flex", alignItems: "center", gap: 8, fontSize: "var(--fs-meta)" }}><Icon name="clock" size={12} />Waiting for you<RunClock run={run} /></div>}
+      {run.status === "interrupted" && (
+        <div class="run-stopped" role="status">
+          <span>Interrupted. Resume from the last saved step?</span>
+          <Button size="sm" kind="primary" icon="play" onClick={() => void c.resumeInterrupted(run.id)}>Resume</Button>
+          <Button size="sm" kind="ghost" onClick={() => void c.discardInterrupted(run.id)}>Discard</Button>
+        </div>
+      )}
       {maxSteps && !live && (
         <div class="run-limit" role="status">
           <Icon name="clock" size={13} />

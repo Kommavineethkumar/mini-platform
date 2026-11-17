@@ -15,6 +15,7 @@ export interface SlashCommandSpec {
 export const UI_SLASH_COMMANDS: readonly SlashCommandSpec[] = [
   { name: "schedule", description: "Schedule a recurring prompt", argumentHint: "<cron|every 30m> <prompt> | list | delete <id>", category: "session" },
   { name: "goal", description: "Set a goal; add success criteria on following lines starting with - ", argumentHint: "<objective> | pause | resume | clear", category: "session" },
+  { name: "resume", description: "Resume an interrupted run", argumentHint: "[run id]", category: "session" },
   { name: "plan", description: "Plan first: investigate read-only and propose a plan to approve", argumentHint: "[what to plan]", category: "mode" },
   { name: "act", description: "Act: carry out the request (or the approved plan)", argumentHint: "[request]", category: "mode" },
   { name: "review", description: "Review read-only and report findings", argumentHint: "[what to review]", category: "mode" },

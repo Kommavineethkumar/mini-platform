@@ -245,3 +245,17 @@ describe("ChildJobs.settle (integration review)", () => {
     } finally { vi.useRealTimers(); }
   });
 });
+
+describe("children without a report", () => {
+  it("delivers a child stopped without a report once, so the parent does not loop", async () => {
+    const { ChildJobs } = await import("../src/core/child-jobs");
+    const store = new Map<string, unknown>();
+    const p = { asyncChildren: true, store: { get: async (k: string) => store.get(k), set: async (k: string, v: unknown) => { store.set(k, v); } } } as never;
+    const run = { id: "parent", childJobs: [{ id: "c1", parentRunId: "parent", runId: "r1", state: "stopped", startedAt: 1, endedAt: 2, delivered: false }] } as never;
+    const jobs = new ChildJobs(p, run, "root-noreport", 0, async () => {});
+    const first = await jobs.notices();
+    expect(first).toHaveLength(1);
+    expect(first[0]).toContain("without a report");
+    expect(await jobs.notices()).toHaveLength(0);
+  });
+});

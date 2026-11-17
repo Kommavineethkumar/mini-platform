@@ -92,7 +92,7 @@ export interface ModelInfo {
 
 // ---------------------------------------------------------------- persisted state
 
-export type RunStatus = "running" | "waiting" | "done" | "stopped" | "error";
+export type RunStatus = "running" | "waiting" | "interrupted" | "done" | "stopped" | "error";
 export type StepStatus = "running" | "ok" | "waiting" | "denied" | "error" | "stopped";
 
 export interface Source {
@@ -1426,3 +1426,63 @@ export interface ChatSchedule {
 export interface Step { cause?: import("./observability").StepCause }
 export interface Run { cost?: import("./pricing").Cost; costBudgetUsd?: number }
 export interface RunOptions { costBudgetUsd?: number; modelPrices?: unknown; costLedger?: import("./pricing").CostLedger; cause?: import("./observability").StepCause }
+
+/** A tool call remains here until its result is durably recorded. */
+export interface ResumeTool {
+  toolUseId: string;
+  action: string;
+  name: string;
+  input: unknown;
+  readOnly?: boolean;
+  state: "intent" | "dispatched";
+  dispatchedAt?: number;
+  result?: Extract<ContentBlock, { type: "tool_result" }>;
+}
+
+export interface ResumePoint {
+  runId: string;
+  conversationId: string;
+  ownerId: string;
+  generation: number;
+  heartbeatAt: number;
+  historyLength: number;
+  stepIndex: number;
+  segmentIndex: number;
+  tokens: Usage;
+  goalUsage?: Goal["usage"];
+  goalState?: { id: string; driven: boolean; previousFinal?: string; mutations: number };
+  guardState?: { current?: string; tabId?: string; refs: [string, { role: string; name: string }][]; prompts: [string, { tabId: string; kind: string; message: string }][] };
+  pendingTool?: ResumeTool;
+  /** Parallel model calls can have more than one outstanding tool. */
+  pendingTools?: ResumeTool[];
+  turn?: { text: string; stopReason?: string };
+  options?: Omit<RunOptions, "control" | "parent" | "hooks" | "admission">;
+  admission?: BotRunAdmission;
+}
+
+export interface Run {
+  resume?: ResumePoint;
+}
+
+export interface Conversation {
+  /** Generation of the run allowed to write this conversation's execution history. */
+  executionOwner?: { runId: string; ownerId: string; generation: number };
+}
+
+export interface Step {
+  /** Recovery bookkeeping is visible in the trace but does not consume another model tool step. */
+  countsTowardLimit?: boolean;
+}
+
+export interface Goal {
+  /** Token watermark per run, saved atomically with the goal's usage. */
+  resumeTokens?: Record<string, number>;
+  resumeFinals?: Record<string, { stepId: string; text?: string; driven: boolean; decision: { continue: true; message: string } | { continue: false; reason: string } }>;
+}
+
+export interface RunOptions {
+  /** Trigger data needed when a resumed bot renders an automatic handoff. */
+  triggerPayload?: Record<string, unknown>;
+  /** Preserve the worker's post-run obligations on a resumed bot claim. */
+  resumeFollowupGuard?: boolean;
+}
