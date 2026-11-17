@@ -2,63 +2,90 @@
 // back, or stop it. It drives the tab's control state (Tab.control / Tab.paused), which the agent actions check before every
 // step (agentGuard.ts). The page itself carries the agent's cursor, highlight and frame (overlay.ts).
 import { useEffect, useState } from "preact/hooks";
-import { Button, Icon, Spinner } from "@mini/kit";
+import { Button, Icon } from "@mini/kit";
 import { accessGranted, accessRequests, answerAccess, grants, revokeAccess, type AccessRequest } from "../access";
 import type { Tab } from "../core/types";
-import { agentSteps } from "../live";
+import { agentSteps, type AgentStep } from "../live";
 import { mini } from "../mini";
 import { pauseAgent, resume, stopAgent, takeOver } from "../agent";
 
 /** How long after its last step the agent counts as "working" on one of the person's own tabs. */
 const RECENT_MS = 15_000;
+/** A step older than this is no longer what the agent is doing: it is deciding what comes next. */
+const QUIET_MS = 6_000;
 
 const stop = (id: string) => { void stopAgent(id); mini.ui.toast("Agent stopped. The tab is yours now."); };
 
+/** Re-render every few seconds so "now" and "a moment ago" stay true without a new step. */
+function useTick(ms = 2000) {
+  const [, tick] = useState(0);
+  useEffect(() => { const t = setInterval(() => tick((n) => n + 1), ms); return () => clearInterval(t); }, [ms]);
+}
+
+/** What the agent is doing right now, in a short line: its current step, or that it is deciding the next one. */
+export function stepLine(step: AgentStep | undefined, now = Date.now(), idle = "Working…"): string {
+  if (!step?.text) return idle;
+  return now - step.at > QUIET_MS ? `Deciding what to do next · last: ${step.text}` : step.text;
+}
+
 /** The bar for an agent tab, in whichever hands the page is. */
 export function ControlBar({ tab }: { tab: Tab }) {
+  useTick();
   const step = agentSteps.value[tab.id];
   const driving = tab.control !== "person";
   const err = step?.error && Date.now() - step.at < 30_000 ? step.error : null;
   if (driving) {
+    const line = stepLine(step, Date.now(), "Starting…");
     return (
-      <div class="agent-bar" role="region" aria-label="Agent controls">
-        <Spinner />
-        <b>The agent is using this tab</b>
-        <span class="sub" title={step?.text}>{step?.text || "Your typing and clicks are paused here. Other tabs are yours."}</span>
-        {err && <span class="err" role="status" title={err}>{err}</span>}
-        <Button size="sm" icon="pause" onClick={() => void pauseAgent(tab.id)}>Pause</Button>
-        <Button size="sm" icon="hand" onClick={() => void takeOver(tab.id)}>Take over</Button>
-        <Button size="sm" icon="stop" onClick={() => stop(tab.id)}>Stop</Button>
+      <div class="agent-bar" data-state="driving" role="region" aria-label="Agent controls">
+        <span class="ab-mark" aria-hidden="true"><span class="ab-pulse" /><Icon name="agent" size={13} /></span>
+        <div class="ab-text">
+          <b>The agent is using this tab</b>
+          <span class="sub" title={step?.text} aria-live="polite">{line}</span>
+        </div>
+        {err && <span class="err" role="status" title={err}><Icon name="warn" size={12} />{err}</span>}
+        <div class="ab-actions">
+          <Button size="sm" kind="ghost" icon="pause" onClick={() => void pauseAgent(tab.id)}>Pause</Button>
+          <Button size="sm" icon="hand" onClick={() => void takeOver(tab.id)}>Take over</Button>
+          <Button size="sm" kind="ghost" icon="stop" class="ab-stop" onClick={() => stop(tab.id)}>Stop</Button>
+        </div>
       </div>
     );
   }
   const paused = !!tab.paused;
   return (
-    <div class="agent-bar quiet" role="region" aria-label="Agent controls">
-      <Icon name={paused ? "pause" : "hand"} size={14} />
-      <b>{paused ? "The agent is paused" : "You have control of this tab"}</b>
-      <span class="sub">{paused ? "It waits here until you resume it." : "The agent is paused here until you hand it back."}</span>
-      <Button size="sm" kind="primary" icon="play" onClick={() => void resume(tab.id)}>{paused ? "Resume" : "Hand back"}</Button>
-      {paused && <Button size="sm" icon="hand" onClick={() => void takeOver(tab.id)}>Take over</Button>}
-      <Button size="sm" icon="stop" onClick={() => stop(tab.id)}>Stop</Button>
+    <div class="agent-bar quiet" data-state={paused ? "paused" : "person"} role="region" aria-label="Agent controls">
+      <span class="ab-mark" aria-hidden="true"><Icon name={paused ? "pause" : "hand"} size={13} /></span>
+      <div class="ab-text">
+        <b>{paused ? "The agent is paused" : "You have control of this tab"}</b>
+        <span class="sub">{paused ? "It waits here until you resume it." : "The agent waits until you hand the tab back."}</span>
+      </div>
+      <div class="ab-actions">
+        <Button size="sm" kind="primary" icon="play" onClick={() => void resume(tab.id)}>{paused ? "Resume" : "Hand back"}</Button>
+        {paused && <Button size="sm" icon="hand" onClick={() => void takeOver(tab.id)}>Take over</Button>}
+        <Button size="sm" kind="ghost" icon="stop" class="ab-stop" onClick={() => stop(tab.id)}>Stop</Button>
+      </div>
     </div>
   );
 }
 
 /** One of the person's own tabs while the agent works in it (they said yes for this run): a way to take that back. */
 export function PersonalTabBar({ tab }: { tab: Tab }) {
-  const [, tick] = useState(0);
-  useEffect(() => { const t = setInterval(() => tick((n) => n + 1), 3000); return () => clearInterval(t); }, []);
+  useTick(3000);
   void grants.value;
   const step = agentSteps.value[tab.id];
   if (tab.agent || !step || Date.now() - step.at > RECENT_MS || !accessGranted()) return null;
   return (
-    <div class="agent-bar" role="region" aria-label="Agent controls">
-      <Spinner />
-      <b>The agent is using this tab</b>
-      <span class="sub" title={step.text}>{step.text || "You said it could use your tabs for this task."}</span>
-      <Button size="sm" onClick={() => { revokeAccess(); mini.ui.toast("The agent can't use your tabs now."); }}>Take back access</Button>
-      <Button size="sm" icon="stop" onClick={() => stop(tab.id)}>Stop</Button>
+    <div class="agent-bar" data-state="driving" role="region" aria-label="Agent controls">
+      <span class="ab-mark" aria-hidden="true"><span class="ab-pulse" /><Icon name="agent" size={13} /></span>
+      <div class="ab-text">
+        <b>The agent is using this tab</b>
+        <span class="sub" title={step.text}>{step.text || "You said it could use your tabs for this task."}</span>
+      </div>
+      <div class="ab-actions">
+        <Button size="sm" onClick={() => { revokeAccess(); mini.ui.toast("The agent can't use your tabs now."); }}>Take back access</Button>
+        <Button size="sm" kind="ghost" icon="stop" class="ab-stop" onClick={() => stop(tab.id)}>Stop</Button>
+      </div>
     </div>
   );
 }

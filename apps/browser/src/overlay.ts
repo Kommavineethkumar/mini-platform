@@ -7,7 +7,9 @@ import { wv } from "./webview";
 /** Pages whose engine said it cannot draw the overlay: not asked again. */
 const unsupported = new Set<string>();
 const idle = new Map<string, ReturnType<typeof setTimeout>>();
-export const overlayTuning = { idleClearMs: 12_000 };
+/** The frame each page should carry ("agent" while the agent drives, "person" while the person has it). */
+const frames = new Map<string, "agent" | "person">();
+export const overlayTuning = { idleClearMs: 12_000, labelMax: 64 };
 
 async function send(wvId: string, a: OverlayArgs): Promise<boolean> {
   if (unsupported.has(wvId)) return false;
@@ -18,19 +20,42 @@ async function send(wvId: string, a: OverlayArgs): Promise<boolean> {
   }
 }
 
+/** A short, single-line label: whitespace collapsed, cut on a word with an ellipsis. */
+export function tidyLabel(label: string, max = overlayTuning.labelMax): string {
+  const s = label.replace(/\s+/g, " ").trim();
+  if (s.length <= max) return s;
+  const cut = s.slice(0, max - 1);
+  const sp = cut.lastIndexOf(" ");
+  return `${(sp > max * 0.6 ? cut.slice(0, sp) : cut).replace(/[\s,.:;–-]+$/, "")}…`;
+}
+
 /** Show where the agent is about to act: cursor on the target, its outline and a short label, inside the agent's frame. */
 export async function pointAt(wvId: string, a: { ref?: string; label?: string; cursor?: { x: number; y: number } }): Promise<void> {
-  await send(wvId, { frame: "agent", ...(a.cursor ? { cursor: a.cursor } : {}), ...(a.ref ? { highlight: a.ref } : {}), ...(a.label ? { label: a.label.slice(0, 80) } : {}) });
+  frames.set(wvId, "agent");
+  const label = a.label ? tidyLabel(a.label) : "";
+  await send(wvId, { frame: "agent", ...(a.cursor ? { cursor: a.cursor } : {}), ...(a.ref ? { highlight: a.ref } : {}), ...(label ? { label } : {}) });
   clearTimeout(idle.get(wvId));
-  idle.set(wvId, setTimeout(() => { idle.delete(wvId); void send(wvId, { clear: true }); }, overlayTuning.idleClearMs));
+  // When the agent goes quiet (thinking, waiting) the cursor and highlight go, but the frame stays while it still drives:
+  // a frame that blinks off and on between steps reads as the agent letting go.
+  idle.set(wvId, setTimeout(() => {
+    idle.delete(wvId);
+    void send(wvId, { clear: true }).then(() => { const f = frames.get(wvId); if (f) void send(wvId, { frame: f }); });
+  }, overlayTuning.idleClearMs));
 }
 
 /** The frame alone: "agent" while the agent drives, "person" while the person has the page, null for none. */
 export async function setFrame(wvId: string | undefined, frame: "agent" | "person" | null): Promise<void> {
   if (!wvId) return;
-  if (frame === null) { clearTimeout(idle.get(wvId)); idle.delete(wvId); await send(wvId, { clear: true }); return; }
+  if (frame === null) { frames.delete(wvId); clearTimeout(idle.get(wvId)); idle.delete(wvId); await send(wvId, { clear: true }); return; }
+  frames.set(wvId, frame);
   await send(wvId, { frame });
   if (frame === "person") { clearTimeout(idle.get(wvId)); idle.delete(wvId); }
 }
 
-export const forgetOverlay = (wvId: string) => { unsupported.delete(wvId); clearTimeout(idle.get(wvId)); idle.delete(wvId); };
+/** A navigation removed the layer: draw the page's frame again (nothing when it has none). */
+export function refreshFrame(wvId: string): void {
+  const f = frames.get(wvId);
+  if (f) void send(wvId, { frame: f });
+}
+
+export const forgetOverlay = (wvId: string) => { unsupported.delete(wvId); frames.delete(wvId); clearTimeout(idle.get(wvId)); idle.delete(wvId); };

@@ -5,7 +5,7 @@ import type { TabAction } from "./core/tabs";
 import { KV, type Tab } from "./core/types";
 import { INTERNAL_SCHEME, isInternal } from "./core/url";
 import { mini, openBrowserView, viewInstance } from "./mini";
-import { closePage, navigate, restoreScrollOnLoad, scrollOf, sleepTab } from "./pages";
+import { closePage, hidePageNow, navigate, restoreScrollOnLoad, scrollOf, sleepTab } from "./pages";
 import { dispatch, homeUrl, tabs, uid } from "./state";
 import { occlude } from "./shell";
 import { useEffect } from "preact/hooks";
@@ -43,7 +43,8 @@ async function closing(t: Tab): Promise<ClosedTab | null> {
 export async function closeTab(id: string) {
   const t = tabs.value.tabs.find((x) => x.id === id);
   if (!t) return;
-  // Read the scroll position while the page is still there, but let the tab go at once.
+  // Off the screen at once: the scroll position is read from the hidden page, and the close finishes after it.
+  hidePageNow(id);
   const entry = await closing(t);
   if (entry) void closedSerial(async () => {
     const next = pushClosed(await readStored(), entry);

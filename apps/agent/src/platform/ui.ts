@@ -1,7 +1,7 @@
 // The platform for the agent loop running in the app's UI (iframe): SDK calls with the app token.
 import type { Mini } from "@mini/sdk";
 import { asSkillBody, asSkills } from "../core/skills";
-import type { AgentEvent, AgentPlatform, BudgetQuestion, CompleteRequest, InvokeResponse, Mode, ModelChunk, RunContext, WaitResult } from "../core/types";
+import type { AgentEvent, AgentPlatform, BudgetQuestion, CompleteRequest, InvokeResponse, Mode, ModelChunk, Run, RunContext, WaitResult } from "../core/types";
 import { abortable, answerOf, askAndWait, asActions, asWaitStatus } from "./common";
 
 export interface UiPlatformOptions {
@@ -11,6 +11,30 @@ export interface UiPlatformOptions {
   onEvent: (ev: AgentEvent) => void;
   /** Ask the person whether a run over its token budget may go on. */
   onBudget: (q: BudgetQuestion, signal?: AbortSignal) => Promise<"continue" | "stop">;
+}
+
+// ---------------------------------------------------------------- what the topbar and the sidebar say about a run
+
+/** The loop's "<title> · 3 of 25": a step count against the run's step *budget* (default `maxSteps: 25`), not a plan. */
+const STEP_BUDGET = / · (\d+) of (\d+)$/;
+const clip = (s: string, n = 60) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
+
+/**
+ * The activity line shown for a run in Mini's island (topbar) and on its sidebar row. The loop reports progress as
+ * "N of maxSteps", which read as "always something out of 25" although nobody planned 25 steps: say what the run is
+ * doing instead (the step it is running, or that it is working out the next one), from the latest copy of the run.
+ */
+export function islandText(text: string, runs: Iterable<Run>): string {
+  const m = STEP_BUDGET.exec(text);
+  if (!m) return text;
+  const title = text.slice(0, m.index);
+  let run: Run | undefined;
+  for (const r of runs) if (r.title === title) run = r;
+  const steps = run?.steps ?? [];
+  let last: Run["steps"][number] | undefined;
+  for (let i = steps.length - 1; i >= 0 && !last; i--) if (steps[i]!.kind === "tool") last = steps[i];
+  if (!last) return `${title} · working`;
+  return last.status === "running" ? `${title} · ${clip(last.title)}` : `${title} · deciding the next step`;
 }
 
 const WAIT_SLICE_MS = 25_000;
@@ -34,6 +58,7 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
   const { mini } = o;
   const workspace = mini.context?.workspace;
   const host = o.hostUrl.replace(/\/+$/, "");
+  const runs = new Map<string, Run>();
   return {
     complete(req: CompleteRequest, signal?: AbortSignal): AsyncIterable<ModelChunk> {
       return abortable(mini.capStream<ModelChunk>("model", "complete", req), signal);
@@ -134,10 +159,17 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
       },
     },
     emit(ev) {
+      if (ev.type === "run") {
+        // The latest copy of each run, so the island can say which step is running (a few runs at most are live).
+        runs.delete(ev.run.id);
+        runs.set(ev.run.id, ev.run);
+        while (runs.size > 16) runs.delete(runs.keys().next().value!);
+      }
       if (ev.type === "island") {
-        const p = ev.progress && ev.progress.total ? ev.progress.done / ev.progress.total : undefined;
+        // No progress fraction: `progress` is steps taken against the step budget, which says nothing about how far the
+        // task is, so it is not drawn as a progress bar either.
         try {
-          mini.ui.island(ev.state, ev.text, p);
+          mini.ui.island(ev.state, islandText(ev.text, runs.values()), undefined);
         } catch {
           // outside the shell
         }
