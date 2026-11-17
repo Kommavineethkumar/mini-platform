@@ -1,5 +1,6 @@
 // The platform for the agent loop running headless in the host's worker runtime (QuickJS).
 // Model streams arrive as one array of chunks (the runtime collects them); invocations wait on the host side.
+import type { GitStatus, GitWorktreeAdded } from "@mini/types";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { asSkillBody, asSkills } from "../core/skills";
 import type { AgentPlatform, CompleteRequest, InvokeResponse, Mode, ModelChunk, Run, WaitResult, RunContext } from "../core/types";
@@ -11,18 +12,49 @@ const INVOKE_WAIT_MS = 120_000;
 
 export function createWorkerPlatform(ctx: WorkerCtx): AgentPlatform {
   const runs = new Map<string, Run>();
+  // Older hosts expose no deadline; use their conservative default call limit.
+  const deadlineAt = ctx.deadlineAt ?? Date.now() + 30_000;
+  async function bounded<T>(call: Promise<T>): Promise<T> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([call, new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => reject(new Error("Worker action deadline reached.")), Math.max(0, deadlineAt - Date.now() - 5_000));
+      })]);
+    } finally { clearTimeout(timer); }
+  }
   return {
+    asyncChildren: true,
+    deadlineAt,
+    async createWorktree(input) {
+      const wt = await ctx.cap<GitWorktreeAdded>("host.git", "worktreeAdd", input);
+      return { path: wt.path, branch: wt.branch, repo: wt.repo, ...(wt.head ? { head: wt.head } : {}), ...(wt.workspaceFolder ? { workspaceFolder: wt.workspaceFolder } : {}) };
+    },
+    async finishChildWorktree(wt) {
+      const status = await ctx.cap<GitStatus>("host.git", "status", { repo: wt.path });
+      if (!status.clean || status.head !== (wt.head ?? null)) return true;
+      await ctx.cap("host.git", "worktreeRemove", { repo: wt.repo, path: wt.path, deleteBranch: true });
+      return false;
+    },
     statPath: (path) => ctx.cap("host.fs", "stat", { path }),
     hookSettings: async () => ctx.settings?.hooks,
     fileAgentSettings: async () => ctx.settings?.agents,
     fileCommandSettings: async () => ctx.settings?.commands,
-    runHookCommand: async (input, scope) => ctx.cap("host.process", "run", { ...input, context: scope }),
+    runHookCommand: async (input, scope) => bounded(ctx.cap("host.process", "run", { ...input, context: scope })),
     bgStart: (input, scope) => ctx.cap("host.process", "start", { ...input, context: scope }),
     bgStatus: (taskId) => ctx.cap("host.process", "status", { taskId }),
     bgRead: (taskId, cursor) => ctx.cap("host.process", "read", { taskId, cursor, maxBytes: 1048576 }),
     bgKill: (taskId) => ctx.cap("host.process", "kill", { taskId }),
-    async *complete(req: CompleteRequest): AsyncIterable<ModelChunk> {
-      const out = await ctx.cap<unknown>("model", "complete", req);
+    async *complete(req: CompleteRequest, signal?: AbortSignal): AsyncIterable<ModelChunk> {
+      if (signal?.aborted) return;
+      let abort: (() => void) | undefined;
+      const stopped = new Promise<undefined>((resolve) => {
+        abort = () => resolve(undefined);
+        signal?.addEventListener("abort", abort, { once: true });
+      });
+      let out: unknown;
+      try { out = await Promise.race([ctx.cap<unknown>("model", "complete", req), stopped]); }
+      finally { if (abort) signal?.removeEventListener("abort", abort); }
+      if (signal?.aborted) return;
       const chunks = Array.isArray(out) ? out : out && typeof out === "object" && Array.isArray((out as { chunks?: unknown }).chunks) ? (out as { chunks: unknown[] }).chunks : [out];
       for (const c of chunks) yield c as ModelChunk;
     },
@@ -42,14 +74,14 @@ export function createWorkerPlatform(ctx: WorkerCtx): AgentPlatform {
     },
     async invoke(action, input, task, mode?: Mode): Promise<InvokeResponse> {
       // waitMs: the host holds the call until someone decides, then runs it, so headless runs need no polling.
-      return ctx.cap<InvokeResponse>("actions.invoke", "invoke", { action, input, task, waitMs: INVOKE_WAIT_MS, ...(mode ? { mode } : {}) });
+      return bounded(ctx.cap<InvokeResponse>("actions.invoke", "invoke", { action, input, task, waitMs: INVOKE_WAIT_MS, ...(mode ? { mode } : {}) }));
     },
     ask(task, q, onRequest, signal) {
-      return askAndWait((args) => ctx.cap("actions.invoke", "ask", args), (id, s) => this.waitRequest(id, s), task, q, onRequest, signal);
+      return askAndWait((args) => bounded(ctx.cap("actions.invoke", "ask", args)), (id, s) => this.waitRequest(id, s), task, q, onRequest, signal);
     },
     async waitRequest(id): Promise<WaitResult> {
       try {
-        const r = await ctx.cap<Record<string, unknown>>("actions.invoke", "wait", { request: id, timeoutMs: INVOKE_WAIT_MS });
+        const r = await bounded(ctx.cap<Record<string, unknown>>("actions.invoke", "wait", { request: id, timeoutMs: INVOKE_WAIT_MS }));
         const req = (r?.request && typeof r.request === "object" ? r.request : r) as Record<string, unknown>;
         const status = asWaitStatus(req?.status);
         const raw = (r?.result ?? req?.result) as InvokeResponse | undefined;

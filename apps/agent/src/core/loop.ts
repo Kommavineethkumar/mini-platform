@@ -365,7 +365,12 @@ export function repairHistory(history: ModelMessage[]): void {
  * everything that follows the run (memory, the bot claim) is done.
  */
 export async function runTurn(p: AgentPlatform, input: TurnInput): Promise<TurnResult> {
-  const result = await dispatchTurn(p, input);
+  const deadline = new AbortController();
+  const link = anySignal(input.signal, deadline.signal);
+  const timer = p.deadlineAt === undefined ? undefined : setTimeout(() => deadline.abort(), Math.max(0, p.deadlineAt - Date.now() - 5_000));
+  let result: TurnResult;
+  try { result = await dispatchTurn(p, { ...input, signal: link.signal }); }
+  finally { clearTimeout(timer); link.dispose(); }
   if (!input.options.parent) {
     p.emit({ type: "settled", conversationId: result.conversation.id, runId: result.run.id, status: result.run.status });
     try {

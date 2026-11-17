@@ -1395,6 +1395,8 @@ export interface ChildJob {
   id: string;
   parentRunId: string;
   runId: string;
+  /** A bounded worker cannot own a job beyond its invocation deadline. */
+  ownerDeadlineAt?: number;
   state: "running" | "done" | "stopped" | "error";
   startedAt: number;
   endedAt?: number;
@@ -1406,6 +1408,8 @@ export interface RunOptions { childDepth?: number; childRootRunId?: string }
 export interface AgentPlatform {
   statPath?(path: string): Promise<{ kind?: string }>;
   asyncChildren?: boolean;
+  /** Host invocation deadline. Leave time for cancellation and durable saves before it. */
+  deadlineAt?: number;
   createWorktree?(input: { branch: string; base?: string }): Promise<{ path: string; branch: string; head?: string; repo: string; workspaceFolder?: string }>;
   finishChildWorktree?(worktree: { path: string; branch: string; head?: string; repo: string }): Promise<boolean>;
 }
