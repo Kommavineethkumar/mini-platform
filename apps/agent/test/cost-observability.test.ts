@@ -65,7 +65,7 @@ const conversation = (g = goal()): Conversation => ({ id: "c", title: "Chat", cr
   it("reserves money across concurrent requests", async () => {
     const p = new FakePlatform({ script: [[done()], [done()]] });
     const r = (await runTurn(p, { text: "seed", options: options() })).run;
-    const o = options({ costBudgetUsd: 0.001 });
+    const o = options({ costBudgetUsd: 0.003 });
     const wrapped = costPlatform(p, r, o);
     const request = { system: "", messages: [], model: "test", maxTokens: 900, stream: true as const };
     const first = wrapped.complete(request)[Symbol.asyncIterator]();
@@ -217,5 +217,26 @@ describe("cost on resume", () => {
     costPlatform(new FakePlatform() as never, run, opts);
     expect((run as { cost: { usd: number } }).cost.usd).toBe(0.9);
     expect((opts as { costLedger: { limit: number } }).costLedger.limit).toBeCloseTo(0.1);
+  });
+});
+
+describe("cost enforcement (review fixes)", () => {
+  it("charges the whole reservation when a stream ends without reporting usage", async () => {
+    const p = new FakePlatform();
+    (p as unknown as { complete: unknown }).complete = async function* () { yield { type: "text", text: "partial" }; throw new Error("network"); };
+    const o = options({ costBudgetUsd: 1 });
+    const run = { id: "r" } as never;
+    const wrapped = costPlatform(p as never, run, o);
+    await expect(async () => { for await (const _ of wrapped.complete({ system: "", messages: [], model: "test", maxTokens: 100, stream: true })) { /* consume */ } }).rejects.toThrow("network");
+    expect(o.costLedger!.reserved).toBeCloseTo(0);
+    expect(o.costLedger!.spent).toBeGreaterThan(0);
+    expect((run as { cost: { usd: number } }).cost.usd).toBeCloseTo(o.costLedger!.spent);
+  });
+  it("bounds input by UTF-8 bytes, so dense text cannot slip under the limit", async () => {
+    const p = new FakePlatform();
+    const o = options({ costBudgetUsd: 0.002 });
+    const wrapped = costPlatform(p as never, { id: "r" } as never, o);
+    // 400 CJK characters are 1,200 UTF-8 bytes: with the overhead that is over 2,000 tokens at $1/M.
+    await expect(async () => { for await (const _ of wrapped.complete({ system: "漢".repeat(400), messages: [], model: "test", maxTokens: 10, stream: true })) { /* consume */ } }).rejects.toBeInstanceOf(CostLimit);
   });
 });

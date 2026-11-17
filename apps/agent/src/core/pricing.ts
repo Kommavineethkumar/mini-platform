@@ -54,8 +54,9 @@ export function costPlatform(p: AgentPlatform, run: Run, opts: RunOptions, goal?
   wrapped.complete = async function* (request, signal) {
     const req: CompleteRequest = { ...request };
     const price = req.model && Object.hasOwn(table, req.model) ? table[req.model] : undefined;
-    // Include system and tool schemas as well as history; reserve at the more expensive input rate.
-    const input = Math.ceil(JSON.stringify({ system: req.system, messages: req.messages, tools: req.tools }).length / 3);
+    // An upper bound, not an estimate: byte-level tokenizers never produce more tokens than UTF-8 bytes, plus a fixed
+    // allowance for provider-added prompt overhead. Reserved at the more expensive input rate; actual usage settles it.
+    const input = utf8Bytes(JSON.stringify({ system: req.system, messages: req.messages, tools: req.tools })) + PROMPT_OVERHEAD_TOKENS;
     const left = ledger.limit - ledger.spent - ledger.reserved;
     if (left <= 0) throw new CostLimit(ledger.reason);
     // A dollar limit cannot be enforced on a model with no price: refuse rather than spend without a limit.
@@ -68,12 +69,17 @@ export function costPlatform(p: AgentPlatform, run: Run, opts: RunOptions, goal?
     const reserved = inputUsd + req.maxTokens * (price?.output ?? 0) / 1e6;
     ledger.reserved += reserved;
     const asm = new TurnAssembler();
+    let settled = false;
     try { for await (const chunk of p.complete(req, signal)) {
       if (["usage", "done", "message_stop"].includes(chunk.type)) asm.push(chunk);
       yield chunk;
-    } }
+    }
+    settled = true; }
     finally {
-      const cost = usageCost(req.model, asm.usage, table);
+      const reported = asm.usage.inputTokens + asm.usage.outputTokens > 0;
+      // A call that failed or was cancelled before reporting usage may still be billed: charge the whole reservation
+      // rather than release it, so the next call cannot spend the same budget again.
+      const cost = reported || settled ? usageCost(req.model, asm.usage, table) : { usd: reserved, unpriced: !price };
       ledger.reserved -= reserved;
       ledger.spent += cost.usd;
       run.cost = addCost(run.cost, cost);
@@ -81,6 +87,8 @@ export function costPlatform(p: AgentPlatform, run: Run, opts: RunOptions, goal?
   };
   return wrapped;
 }
+const PROMPT_OVERHEAD_TOKENS = 1024;
+function utf8Bytes(text: string): number { return new TextEncoder().encode(text).length; }
 export function costLabel(cost?: Cost, limit?: number): string {
   return `$${(cost?.usd ?? 0).toFixed(4)} / ${limit === undefined ? "unlimited" : `$${limit.toFixed(2)}`}${cost?.unpriced ? " · unpriced model" : ""}`;
 }
