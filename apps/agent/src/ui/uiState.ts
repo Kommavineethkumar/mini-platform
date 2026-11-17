@@ -203,6 +203,8 @@ export interface UiState {
   /** Which new chat is shown: it changes when New leaves a new chat that already started for an empty one, so that
    *  one's composer is a fresh one (keyed by it) and nothing typed in the started one carries over. */
   newChatKey: number;
+  /** Switch to the chat a prompt from Remote is for (a new chat as soon as it appears). The top bar's Follow toggle. */
+  followRemote?: boolean;
   /** A sent message's saved draft was cleared after its composer may have been replaced (its new chat became a chat
    *  while the message was on its way): the composer of `convId`, if shown, empties too. `n` changes on every clear; `rev`
    *  is the draft version the clear made, and the composer applies it only while that is still the latest. */

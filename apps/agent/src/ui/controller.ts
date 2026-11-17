@@ -92,6 +92,31 @@ const sameSettings = (c: Conversation, edits: BotSettings) => (Object.keys(edits
 
 /** The name of the app's own host event (`app.event`) by which a pane tells the others a run started, ended or was steered. */
 const LIVE_EVENT = "agent.live";
+/** The `app.event` the host sends this app's views when Remote sends the agent a prompt (crates/mini-host/src/remote.rs). */
+export const REMOTE_PROMPT_EVENT = "agent.remote.prompt";
+/** How long after a Remote prompt the view keeps looking for its chat, before the chat itself says it is live. */
+export const REMOTE_EXPECT_MS = 20_000;
+/** Where the view keeps whether it follows chats Remote prompts (a per-device convenience). */
+const FOLLOW_REMOTE_KEY = "mini.agent.followRemote";
+
+function readFollowRemote(): boolean {
+  try {
+    return typeof localStorage === "undefined" || localStorage.getItem(FOLLOW_REMOTE_KEY) !== "0";
+  } catch {
+    return true;
+  }
+}
+
+/** A prompt Remote sent: which chat it is for (unknown for a new chat until it appears) and what the view did about it. */
+interface RemotePrompt {
+  since: number;
+  until: number;
+  known: Set<string>;
+  target?: string;
+  opened?: string;
+  /** Remote's own Follow toggle: false asks this view not to switch chats for this prompt. */
+  follow: boolean;
+}
 
 /**
  * Agent panes that share an origin wake each other at once over a BroadcastChannel. App frames are sandboxed with opaque
@@ -158,6 +183,8 @@ export class Controller {
   private syncAgain = false;
   private shellVisible = true;
   private liveOffs: (() => void)[] = [];
+  /** The latest prompt Remote sent this app, while the view still follows it (see `onRemotePrompt`). */
+  private remote: RemotePrompt | undefined;
   private channel: BroadcastChannel | undefined;
   private draftTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private pendingDrafts = new Map<string, string>();
@@ -294,6 +321,7 @@ export class Controller {
       queuedMessages: {},
       templates: [],
       deadLetters: [],
+      followRemote: readFollowRemote(),
     };
     this.slots.onChange(() => {
       this.set({ slots: { limit: this.slots.limit, running: this.slots.running, queued: this.slots.queued } });
@@ -3490,8 +3518,88 @@ export class Controller {
         // no event socket here (outside Mini)
       }
     }
+    try {
+      this.liveOffs.push(this.mini.on("app.event", (e) => this.onRemotePrompt(e)));
+    } catch {
+      // no event socket here (outside Mini)
+    }
     this.channel = openLiveChannel(wake);
     this.schedulePoll(true);
+  }
+
+  // ---------------------------------------------------------------- follow Remote
+
+  /** Does this view switch to the chat a Remote prompt is for? The quick toggle in the top bar. */
+  followingRemote(): boolean {
+    return this.state.followRemote !== false;
+  }
+
+  setFollowRemote(on: boolean) {
+    try {
+      localStorage.setItem(FOLLOW_REMOTE_KEY, on ? "1" : "0");
+    } catch {
+      // storage blocked: the choice lasts for this view only
+    }
+    this.set({ followRemote: on });
+    if (on && this.remote) {
+      this.remote.opened = undefined;
+      void this.followRemotePrompt();
+    }
+  }
+
+  toggleFollowRemote() {
+    this.setFollowRemote(!this.followingRemote());
+  }
+
+  /**
+   * Remote sent the agent a prompt (`agent.ask.v1` runs headless in the worker, so no session of this view hears it). Look
+   * now and keep polling until its chat says it is live, so the person's message and the streaming reply show at once;
+   * while following, switch to that chat (a new one as soon as it appears).
+   */
+  onRemotePrompt(e: unknown) {
+    const ev = e as { name?: unknown; data?: Record<string, unknown> } | undefined;
+    if (ev?.name !== REMOTE_PROMPT_EVENT || this.disposed) return;
+    const d = ev.data && typeof ev.data === "object" ? ev.data : {};
+    const id = typeof d.conversationId === "string" && d.conversationId ? d.conversationId : undefined;
+    const now = Date.now();
+    if (d.phase !== "done" || !this.remote) {
+      this.remote = {
+        since: typeof d.at === "number" ? Math.min(d.at, now) : now,
+        until: now + REMOTE_EXPECT_MS,
+        known: new Set(this.state.convs.map((c) => c.id)),
+        ...(id ? { target: id } : {}),
+        follow: d.follow !== false,
+      };
+    } else {
+      // The turn ended: one more look shows the final reply, then the chat's own status decides on polling.
+      this.remote.until = Math.min(this.remote.until, now + LIVE_POLL_MS);
+      if (id && !this.remote.target) this.remote.target = id;
+    }
+    void this.followRemotePrompt();
+    if (this.liveStarted) void this.runSync().then(() => this.schedulePoll(true));
+  }
+
+  /** Switch to the chat of the latest Remote prompt, once, while following (the person can then move on freely). */
+  private async followRemotePrompt(): Promise<void> {
+    const r = this.remote;
+    if (!r || !r.follow || !this.followingRemote()) return;
+    if (!r.target) {
+      // A new chat: the first one that was not there before the prompt and was saved since.
+      const fresh = this.state.convs
+        .filter((c) => !r.known.has(c.id) && !c.bot && c.updatedAt >= r.since - 2000)
+        .sort((a, b) => b.updatedAt - a.updatedAt)[0];
+      if (!fresh) return;
+      r.target = fresh.id;
+    }
+    const id = r.target;
+    if (r.opened === id) return;
+    r.opened = id;
+    if (this.state.conv?.id === id) return;
+    await this.open(id).catch(() => false);
+  }
+
+  private expectingRemote(): boolean {
+    return !!this.remote && Date.now() < this.remote.until;
   }
 
   /** Something may have changed elsewhere: look now (a burst of reasons is read as one), then poll only if a run is live. */
@@ -3529,7 +3637,13 @@ export class Controller {
     return {
       ownRunning: this.ownRunning(),
       publishedQueue: !!this.lastQueued,
-      statuses: [this.state.conv?.lastStatus, ...this.state.convs.map((c) => c.lastStatus), ...(t.loaded ? t.runs.map((r) => r.status) : [])],
+      statuses: [
+        this.state.conv?.lastStatus,
+        ...this.state.convs.map((c) => c.lastStatus),
+        ...(t.loaded ? t.runs.map((r) => r.status) : []),
+        // A prompt Remote just sent: its chat may not be saved yet, so keep looking for a while.
+        ...(this.expectingRemote() ? ["running"] : []),
+      ],
     };
   }
 
@@ -3635,6 +3749,11 @@ export class Controller {
     const cur = this.state.conv;
     if (cur && this.state.sessions[cur.id]?.running) {
       this.tasksChanged(); // an open Tasks view still follows the other chats' runs
+      // A chat Remote just started still shows up in the list (the open chat is not switched away from a run of this view).
+      if (this.expectingRemote()) {
+        const convs = await this.store.listConversations().catch(() => undefined);
+        if (convs && JSON.stringify(convs) !== JSON.stringify(this.state.convs)) this.set({ convs });
+      }
       return true; // the open chat streams in through events
     }
     const convs = await this.store.listConversations().catch(() => undefined);
@@ -3642,6 +3761,10 @@ export class Controller {
     const listChanged = JSON.stringify(convs) !== JSON.stringify(this.state.convs);
     if (listChanged) this.set({ convs });
     changed ||= listChanged;
+    if (this.remote) {
+      await this.followRemotePrompt();
+      if (this.state.conv?.id !== cur?.id) return true; // just switched to Remote's chat: that open read it fresh
+    }
     if (cur) {
       const s = convs.find((c) => c.id === cur.id);
       if (s && (s.updatedAt !== cur.updatedAt || s.lastStatus === "running" || s.lastStatus === "waiting")) {

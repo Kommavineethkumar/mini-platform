@@ -264,7 +264,11 @@ export type RemoteRequestDecision =
   | "deny";
 
 export type RemoteCommand =
-  | { op: "invoke_action"; action: string; input?: unknown; mode?: "read" | "ask" | "full" }
+  | {
+      op: "invoke_action"; action: string; input?: unknown; mode?: "read" | "ask" | "full";
+      /** For an agent prompt: whether the desktop's Agent view should switch to its chat (Remote's Follow toggle). */
+      follow?: boolean;
+    }
   | {
       op: "decide_request";
       requestId: string;

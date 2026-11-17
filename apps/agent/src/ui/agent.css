@@ -379,6 +379,8 @@ a.chip:hover { background: var(--sel); color: var(--ink); }
 .ag-workspace { display: flex; flex: 1; min-width: 0; min-height: 0; background: var(--ground); container-type: inline-size; container-name: ag-workspace; }
 .ag-topbar { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 12px; border-bottom: 1px solid var(--hair); background: var(--ground); font-size: var(--fs-sm); color: var(--ink2); }
 .ag-topbar-badges { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.ag-topbar .ag-follow { color: var(--muted); }
+.ag-topbar .ag-follow.on { color: var(--agent); background: var(--sel); }
 .ag-filter-bar { display: flex; align-items: center; gap: 4px; padding: 6px 8px; overflow-x: auto; scrollbar-width: none; }
 .ag-filter-bar button { flex: none; height: 24px; padding: 0 9px; border: 0; border-radius: 999px; background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-meta); }
 .ag-filter-bar button:hover { background: var(--hover); color: var(--ink); }

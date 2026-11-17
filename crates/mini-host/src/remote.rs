@@ -856,7 +856,24 @@ pub async fn execute_remote_command_for(
                 wait_ms: 15_000,
             };
             let via = if via_paired { Some("remote") } else { None };
-            let resp = dispatch::invoke_via(state, Actor::User, req, mode, via).await?;
+            let agent_prompt = is_agent_prompt_action(&req.action);
+            let follow = cmd.get("follow").and_then(Value::as_bool);
+            if agent_prompt {
+                // Tell an already open Agent view at once, before the headless turn has even started: it begins to
+                // follow the chat (and, when it follows Remote, switches to it) instead of waiting for focus or a poll.
+                notify_agent_remote_prompt(state, "start", &req.action, req.input.get("conversationId"), None, follow);
+            }
+            let action_name = req.action.clone();
+            let resp = dispatch::invoke_via(state, Actor::User, req, mode, via).await;
+            if agent_prompt {
+                let (conv, run) = match &resp {
+                    Ok(InvokeResponse::Ok { output, .. }) => (output.get("conversationId").cloned(), output.get("runId").cloned()),
+                    _ => (cmd.get("input").and_then(|i| i.get("conversationId")).cloned(), None),
+                };
+                notify_agent_remote_prompt(state, "done", &action_name, conv.as_ref(), run.as_ref(), follow);
+                broadcast_remote_update(state, "agent");
+            }
+            let resp = resp?;
             Ok(match resp {
                 InvokeResponse::Ok { output, .. } => {
                     json!({ "ok": true, "status": "ok", "output": output })
@@ -2472,6 +2489,45 @@ async fn http_direct_ui_path(
 
 // ------------------------------------------------------------------ Event Watcher & Router
 
+pub const AGENT_APP_ID: &str = "dev.mini.agent";
+/// The `app.event` name Remote uses to tell open Agent views about a prompt it sent (see `apps/agent` controller).
+pub const AGENT_REMOTE_PROMPT_EVENT: &str = "agent.remote.prompt";
+
+/// Agent actions that start or continue a chat from Remote: an open Agent view should follow them live.
+fn is_agent_prompt_action(action: &str) -> bool {
+    matches!(action, "agent.ask.v1" | "agent.chat.new.v1")
+}
+
+/// Emit `app.event {name: "agent.remote.prompt", data}` to the Agent app's views only (the same event an app may send
+/// itself), so an open Agent view syncs immediately instead of on its next focus or poll.
+fn notify_agent_remote_prompt(
+    state: &S,
+    phase: &str,
+    action: &str,
+    conversation: Option<&Value>,
+    run: Option<&Value>,
+    follow: Option<bool>,
+) {
+    let mut data = Map::new();
+    data.insert("phase".into(), json!(phase));
+    data.insert("action".into(), json!(action));
+    data.insert("source".into(), json!("remote"));
+    data.insert("at".into(), json!(now_ms()));
+    if let Some(f) = follow {
+        data.insert("follow".into(), json!(f));
+    }
+    if let Some(c) = conversation.filter(|c| c.as_str().is_some_and(|s| !s.is_empty())) {
+        data.insert("conversationId".into(), c.clone());
+    }
+    if let Some(r) = run.filter(|r| r.as_str().is_some_and(|s| !s.is_empty())) {
+        data.insert("runId".into(), r.clone());
+    }
+    state.emit(
+        Event::new("app.event", json!({ "name": AGENT_REMOTE_PROMPT_EVENT, "data": Value::Object(data) }))
+            .for_app(AGENT_APP_ID),
+    );
+}
+
 fn broadcast_remote_update(state: &S, reason: &str) {
     state.emit(
         Event::new("remote.state", json!({ "reason": reason, "at": now_ms() }))
@@ -2686,6 +2742,51 @@ mod tests {
         .unwrap();
         assert_eq!(expired.0.code, ErrorCode::RequestExpired);
         host.stop().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn remote_agent_prompt_tells_open_agent_views_at_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path().join("host"))
+            .memory_keystore()
+            .write_runtime_file(false)
+            .dev(true)
+            .port(0)
+            .capabilities(crate::default_capabilities())
+            .build()
+            .unwrap()
+            .serve()
+            .await
+            .unwrap();
+        let mut events_rx = host.state.events.subscribe();
+        // The agent app is not installed here: the turn fails, but the open Agent views still hear start and done.
+        let _ = execute_remote_command(
+            &host.state,
+            json!({
+                "op": "invoke_action",
+                "action": "agent.ask.v1",
+                "input": { "prompt": "hi", "conversationId": "conv_1" },
+                "follow": false
+            }),
+            false,
+        )
+        .await;
+        let mut phases = Vec::new();
+        while let Ok(ev) = events_rx.try_recv() {
+            if ev.kind == "app.event" && ev.payload["name"] == json!(AGENT_REMOTE_PROMPT_EVENT) {
+                assert_eq!(ev.app_id.as_deref(), Some(AGENT_APP_ID), "only the Agent app's views hear it");
+                assert_eq!(ev.payload["data"]["conversationId"], json!("conv_1"));
+                assert_eq!(ev.payload["data"]["follow"], json!(false));
+                assert_eq!(ev.payload["data"]["source"], json!("remote"));
+                phases.push(ev.payload["data"]["phase"].as_str().unwrap().to_string());
+            }
+        }
+        assert_eq!(phases, vec!["start", "done"]);
+        // Other actions say nothing to the Agent app.
+        let _ = execute_remote_command(&host.state, json!({ "op": "invoke_action", "action": "notes.create.v1", "input": {} }), false).await;
+        while let Ok(ev) = events_rx.try_recv() {
+            assert!(!(ev.kind == "app.event" && ev.payload["name"] == json!(AGENT_REMOTE_PROMPT_EVENT)));
+        }
     }
 
     #[tokio::test]

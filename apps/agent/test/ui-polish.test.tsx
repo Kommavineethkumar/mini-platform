@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Chat } from "../src/ui/Chat";
 import { Composer, ensembleText } from "../src/ui/parts";
-import { Controller } from "../src/ui/controller";
+import { Controller, REMOTE_PROMPT_EVENT } from "../src/ui/controller";
 import { BLUEPRINTS, LOCK_QUIET_MS, accessLine, configOf, quietLine, recoveryView, routinesFor, whenText } from "../src/ui/bot";
 import { LIVE_POLL_MAX_MS, LIVE_POLL_MS, WAKE_DEBOUNCE_MS, needsLivePoll, nextPollDelay, viewVisible } from "../src/ui/livesync";
 
@@ -453,6 +453,65 @@ describe("zero idle work", () => {
     expect(c.livePoll()).toEqual({ polling: false, delay: 0 });
     expect(vi.getTimerCount()).toBe(0);
     expect(interval).not.toHaveBeenCalled();
+  });
+
+  it("a prompt sent from Remote shows at once: the view looks for its new chat, follows it live, then goes quiet", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
+    const s = stub();
+    const c = new Controller(s.mini as never, init);
+    controllers.push(c);
+    await c.load();
+    expect(c.followingRemote()).toBe(true);
+    expect(c.livePoll().polling).toBe(false);
+    // The host tells the Agent app's views before the headless turn has saved anything: the view keeps looking.
+    s.emit("app.event", { name: REMOTE_PROMPT_EVENT, data: { phase: "start", action: "agent.ask.v1", source: "remote", at: Date.now() } });
+    await vi.advanceTimersByTimeAsync(WAKE_DEBOUNCE_MS + 5);
+    expect(c.livePoll()).toEqual({ polling: true, delay: LIVE_POLL_MS });
+    expect(c.state.conv).toBeUndefined();
+    // The worker saves the new chat with the person's message: the next look shows it and, following, opens it.
+    const remoteConv = { id: "conv_remote", title: "From Remote", createdAt: Date.now(), updatedAt: Date.now(), lastStatus: "running", items: [{ kind: "user", id: "u1", text: "Summarize my notes" }], history: [] };
+    s.data.set("conv:conv_remote", remoteConv);
+    s.data.set("conversations", [{ id: "conv_remote", title: "From Remote", updatedAt: remoteConv.updatedAt, lastStatus: "running" }]);
+    await vi.advanceTimersByTimeAsync(LIVE_POLL_MS + 5);
+    expect(c.state.conv?.id).toBe("conv_remote");
+    expect(c.state.conv?.items.map((x) => x.kind)).toEqual(["user"]);
+    // The reply streams in from the store while the chat is live.
+    const later = remoteConv.updatedAt + 1;
+    s.data.set("conv:conv_remote", { ...remoteConv, updatedAt: later, lastStatus: "done", items: [...remoteConv.items, { kind: "note", id: "n1", text: "Done." }] });
+    s.data.set("conversations", [{ id: "conv_remote", title: "From Remote", updatedAt: later, lastStatus: "done" }]);
+    s.emit("app.event", { name: REMOTE_PROMPT_EVENT, data: { phase: "done", conversationId: "conv_remote", runId: "r1", source: "remote" } });
+    await vi.advanceTimersByTimeAsync(WAKE_DEBOUNCE_MS + 5);
+    expect(c.state.conv?.items).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(LIVE_POLL_MS * 2 + 5);
+    expect(c.livePoll().polling).toBe(false);
+  });
+
+  it("not following (the top bar toggle, or Remote's own), a Remote prompt updates the list but keeps the open chat", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
+    const s = stub();
+    const c = new Controller(s.mini as never, init);
+    controllers.push(c);
+    await c.load();
+    c.toggleFollowRemote();
+    expect(c.followingRemote()).toBe(false);
+    expect(c.state.followRemote).toBe(false);
+    s.data.set("conv:conv_mine", { id: "conv_mine", title: "Mine", createdAt: 1, updatedAt: 1, items: [], history: [] });
+    await c.open("conv_mine");
+    s.emit("app.event", { name: REMOTE_PROMPT_EVENT, data: { phase: "start", conversationId: "conv_other", source: "remote" } });
+    s.data.set("conv:conv_other", { id: "conv_other", title: "Other", createdAt: 2, updatedAt: Date.now(), lastStatus: "running", items: [], history: [] });
+    s.data.set("conversations", [{ id: "conv_other", title: "Other", updatedAt: Date.now(), lastStatus: "running" }, { id: "conv_mine", title: "Mine", updatedAt: 1 }]);
+    await vi.advanceTimersByTimeAsync(LIVE_POLL_MS + 5);
+    expect(c.state.convs.map((x) => x.id)).toContain("conv_other");
+    expect(c.state.conv?.id).toBe("conv_mine");
+    // Turning follow back on goes to the chat Remote is talking to.
+    c.setFollowRemote(true);
+    await vi.advanceTimersByTimeAsync(5);
+    expect(c.state.conv?.id).toBe("conv_other");
+    // Remote's own toggle off: the view does not switch even while it follows.
+    await c.open("conv_mine");
+    s.emit("app.event", { name: REMOTE_PROMPT_EVENT, data: { phase: "start", conversationId: "conv_other", source: "remote", follow: false } });
+    await vi.advanceTimersByTimeAsync(LIVE_POLL_MS + 5);
+    expect(c.state.conv?.id).toBe("conv_mine");
   });
 
   it("pauses while the view cannot be seen and catches up when it comes back", async () => {
