@@ -266,6 +266,18 @@ impl Registry {
         ids
     }
 
+    /// Every page currently owned by shell view instance `view_instance` (regardless of app id).
+    pub fn ids_for_instance(&self, view_instance: &str) -> Vec<String> {
+        let mut ids: Vec<String> = self
+            .lock()
+            .iter()
+            .filter(|(_, e)| e.view_instance == view_instance)
+            .map(|(id, _)| id.clone())
+            .collect();
+        ids.sort();
+        ids
+    }
+
     /// `(app id, context of one of its pages)` for every app that has pages open.
     pub fn owners(&self) -> Vec<(String, Context)> {
         let mut seen: HashMap<String, Context> = HashMap::new();

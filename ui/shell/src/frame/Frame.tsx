@@ -14,6 +14,7 @@ import { setAppMenuHandler } from "../state/desktopBridge";
 import { installOcclusion, occlude, postDesktop } from "../state/occlusion";
 import { closeThisWindow } from "../state/popWindows";
 import { installMenus } from "../state/menus";
+import { appCommand } from "./appCommand";
 import "./native.css";
 import { resolvePage } from "../state/pages";
 import { IncomingReview } from "./IncomingReview";
@@ -131,10 +132,12 @@ function useGlobalKeys() {
       else if (k === "/") { stop(); shortcutsOpen.value = !shortcutsOpen.value; }
       else if ((k === "w" || k === "W") && e.shiftKey) { stop(); closeThisWindow(); }
       else if (k === "w" || k === "W") {
-        // Close the focused view; with nothing left to close, the window itself.
+        // In Browser, ⌘W closes the active tab rather than the whole Browser pane; elsewhere it closes the view.
         const f = focused.value ?? layout.value.items.find((i) => i.slot !== "sidebar-panel");
         stop();
-        if (f) closeView(f.id); else closeThisWindow();
+        if (f?.appId === "dev.mini.browser") appCommand(f.appId, "browser.closeTab", {});
+        else if (f) closeView(f.id);
+        else closeThisWindow();
       }
     };
     window.addEventListener("keydown", onKey);

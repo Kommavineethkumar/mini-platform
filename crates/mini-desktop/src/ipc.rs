@@ -340,6 +340,8 @@ pub enum ShellIpc {
     RuntimeFocus { window_id: String },
     /// `{type:"runtime.pull", windowId, edge?}`: ask window `windowId` to send every view it holds to the asking window.
     RuntimePull { window_id: String, edge: AbsorbEdge },
+    /// `{type:"view.closed", viewInstance}`: a shell view closed, so any native pages it still owns must close now.
+    ViewClosed { view_instance: String },
     /// `{type:"windows"}`: send me the list of open pop-outs (`__MINI_SHELL__.windows`). The desktop also pushes it
     /// to every window whenever a pop-out opens or closes.
     Windows,
@@ -494,6 +496,7 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
         Some("runtime.absorbed") => parse_runtime_absorbed(&v),
         Some("runtime.focus") => Ok(ShellIpc::RuntimeFocus { window_id: parse_window_id(&v, "windowId")? }),
         Some("runtime.pull") => Ok(ShellIpc::RuntimePull { window_id: parse_window_id(&v, "windowId")?, edge: parse_edge(&v, Some(AbsorbEdge::Auto))? }),
+        Some("view.closed") => Ok(ShellIpc::ViewClosed { view_instance: parse_window_id(&v, "viewInstance")? }),
         Some("occlude") => match v.get("on").and_then(|o| o.as_bool()) {
             Some(on) => Ok(ShellIpc::Occlude { on }),
             None => Err(MiniError::invalid("on must be true or false.")),

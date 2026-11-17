@@ -2504,6 +2504,13 @@ impl Native {
         Ok(())
     }
 
+    /// Close every native page owned by a shell view instance that just closed.
+    pub fn close_pages_for_instance(&mut self, view_instance: &str) {
+        for id in self.registry.ids_for_instance(view_instance) {
+            let _ = self.close(&id);
+        }
+    }
+
     fn close(&mut self, id: &str) -> MiniResult<()> {
         self.close_inspectors_for_page(id);
         // Whatever the page was waiting for is answered (dismissed, denied, cancelled) before it goes.

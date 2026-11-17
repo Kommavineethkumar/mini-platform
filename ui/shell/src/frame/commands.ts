@@ -16,6 +16,7 @@ import { focused, isRuntimeWindow, layout, maxPanes, openCore, tearOff } from ".
 import { attachStage, enterStrip, openOnStage, shellStageMode, toggleSkin } from "../state/stageMode";
 import { ARRANGEMENT_PRESETS, applyArrangement, applySavedLayout, layoutHint, saveCurrentLayout, savedLayouts } from "../state/savedLayouts";
 import { toggleRuntimeSidebar } from "../state/sidebar";
+import { appCommand } from "./appCommand";
 import { openRuntimeSwitcher } from "./RuntimeSwitcher";
 import { closeThisWindow } from "../state/popWindows";
 import { openUrl } from "../state/openUrl";
@@ -47,10 +48,12 @@ export const COMMANDS: Record<string, () => void> = {
   stageFull: attachStage,
   toggleSkin,
   openWindows: () => openRuntimeSwitcher(),
-  /** Close the focused view, or the window if none remain (⌘W). */
+  /** Close the focused view (or active Browser tab on ⌘W), or the window if none remain. */
   closeView: () => {
     const f = focused.value ?? layout.value.items.find((i) => i.slot !== "sidebar-panel");
-    if (f) closeView(f.id); else closeThisWindow();
+    if (f?.appId === "dev.mini.browser") appCommand(f.appId, "browser.closeTab", {});
+    else if (f) closeView(f.id);
+    else closeThisWindow();
   },
   /** Close (the main window: hide) this window (⇧⌘W). */
   closeWindow: () => closeThisWindow(),

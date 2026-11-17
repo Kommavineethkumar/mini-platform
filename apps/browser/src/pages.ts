@@ -1202,7 +1202,7 @@ async function occludeOwnPage(on: boolean): Promise<void> {
   const id = info?.wvId;
   // Frames and streamed (offscreen) pages are part of this document already: the pop-up is drawn over them as it is.
   if (!act || !id || isOff(info) || sentVis.get(id) !== true) return;
-  const shot = await Promise.race([wv.capture(id).catch(() => undefined), sleep(300).then(() => undefined)]);
+  const shot = await Promise.race([wv.capture(id).catch(() => undefined), sleep(220).then(() => undefined)]);
   if (seq !== occSeq) return;
   const src = shot?.dataUrl ?? (shot?.png ? `data:image/png;base64,${shot.png}` : null);
   if (src) { pageStill.value = { tabId: act.id, src }; await nextFrame(); if (seq !== occSeq) return; }

@@ -7,6 +7,7 @@ import { frameById, post } from "../frame/bridge";
 import { CORE, type ViewItem } from "./layout";
 import { DISCARD_GRACE_MS, DEFAULT_KEEP_ALIVE, clampLimit, park, planDiscard, removedItems, reusable, touch, type Parked } from "./frameLru";
 import { appById, eventTaps, hiddenFrames, hooks, layout, readSetting, titles } from "./store";
+import { postDesktop } from "./occlusion";
 
 /** Views that left the layout but whose frames stay alive, hidden. */
 export const parked = signal<Parked[]>([]);
@@ -77,11 +78,17 @@ export function startFrameLifecycle() {
   if (started) return;
   started = true;
   hooks.framesClosed = (items, appId) => {
-    for (const i of items) closing.add(i.id);
+    for (const i of items) {
+      closing.add(i.id);
+      postDesktop({ type: "view.closed", viewInstance: i.id });
+    }
     if (appId) {
       closingApps.add(appId);
       // Parked frames of a stopped app go now, even when no view of it is in the layout.
-      if (parked.peek().some((p) => p.item.appId === appId)) parked.value = parked.peek().filter((p) => p.item.appId !== appId);
+      if (parked.peek().some((p) => p.item.appId === appId)) {
+        for (const p of parked.peek()) if (p.item.appId === appId) postDesktop({ type: "view.closed", viewInstance: p.item.id });
+        parked.value = parked.peek().filter((p) => p.item.appId !== appId);
+      }
     }
   };
   hooks.reuseFrame = (appId, viewId) => reusable(parked.value, appId, viewId, discarding.value);
