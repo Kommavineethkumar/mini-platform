@@ -13,23 +13,23 @@ const vitest = fileURLToPath(new URL("../../node_modules/vitest/vitest.mjs", imp
 const preload = fileURLToPath(new URL("fake-anthropic.cjs", import.meta.url));
 
 async function runLive(env: Record<string, string | undefined>, marker: string) {
-  const childEnv = { ...process.env, ...env, HARNESS_FETCH_MARKER: marker, NODE_OPTIONS: `--require=${JSON.stringify(preload)}` };
+  const childEnv = { ...process.env, HARNESS_EVAL_BACKEND: undefined, ...env, HARNESS_FETCH_MARKER: marker, NODE_OPTIONS: `--require=${JSON.stringify(preload)}` };
   const { stdout } = await exec(process.execPath, [vitest, "run", "test/harness-eval/live.test.ts", "--reporter=json"], { cwd: appDir, env: childEnv, timeout: 30_000 });
   return JSON.parse(stdout) as { numTotalTests: number; numPendingTests: number; numPassedTests: number; numFailedTests: number };
 }
 
 describe("live eval opt-in", () => {
-  it("skips both scenarios without both environment variables and never calls fetch", async () => {
+  it("skips without live opt-in and never calls fetch or spawns Codex", async () => {
     const dir = await mkdtemp(join(tmpdir(), "mini-live-gating-"));
     try {
       for (const [index, env] of [
         { HARNESS_EVAL_LIVE: undefined, ANTHROPIC_API_KEY: undefined },
-        { HARNESS_EVAL_LIVE: "1", ANTHROPIC_API_KEY: undefined },
+        { HARNESS_EVAL_LIVE: undefined, HARNESS_EVAL_BACKEND: "codex", ANTHROPIC_API_KEY: undefined },
         { HARNESS_EVAL_LIVE: undefined, ANTHROPIC_API_KEY: "fake-key" },
       ].entries()) {
         const marker = join(dir, `calls-${index}`);
         const result = await runLive({ ...env, EVAL_REPORT: undefined, HARNESS_FAKE_MODE: "deny" }, marker);
-        expect(result).toMatchObject({ numTotalTests: 2, numPendingTests: 2, numPassedTests: 0, numFailedTests: 0 });
+        expect(result).toMatchObject({ numTotalTests: 4, numPendingTests: 4, numPassedTests: 0, numFailedTests: 0 });
         await expect(readFile(marker)).rejects.toMatchObject({ code: "ENOENT" });
       }
     } finally {
@@ -44,7 +44,7 @@ describe("live eval opt-in", () => {
     try {
       await writeFile(report, "# Agent harness eval\n\nExisting offline results\n");
       const result = await runLive({ HARNESS_EVAL_LIVE: "1", ANTHROPIC_API_KEY: "fake-key", HARNESS_EVAL_MODEL: "fake-model", HARNESS_EVAL_REPORT_PATH: report, EVAL_REPORT: "1", HARNESS_FAKE_MODE: "scripted" }, marker);
-      expect(result).toMatchObject({ numTotalTests: 2, numPendingTests: 0, numPassedTests: 2, numFailedTests: 0 });
+      expect(result).toMatchObject({ numTotalTests: 4, numPendingTests: 2, numPassedTests: 2, numFailedTests: 0 });
       expect((await readFile(marker, "utf8")).trim().split("\n").length).toBeGreaterThanOrEqual(4);
       const contents = await readFile(report, "utf8");
       expect(contents).toContain("Existing offline results");
