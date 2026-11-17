@@ -88,7 +88,7 @@ describe("async mailbox", () => {
 
 describe("worktree children", () => {
   it("creates distinct worktrees with the requested base and resolves paths centrally", async () => {
-    const p = Object.assign(new FakePlatform(), { createWorktree: vi.fn(async (i: { branch: string; base?: string }) => ({ path: `/repo/${i.branch}`, branch: i.branch, repo: "/repo", head: "base" })) });
+    const p = Object.assign(new FakePlatform(), { createWorktree: vi.fn(async (i: { branch: string; base?: string }) => ({ path: `/repo/${i.branch}`, branch: i.branch, repo: "/repo", workspaceFolder: "/repo", head: "base" })) });
     const a = await isolatedChildPlatform(p, { isolation: "worktree", base: "topic" }); const b = await isolatedChildPlatform(p, { isolation: "worktree", base: "main" });
     expect(a.worktree?.path).not.toBe(b.worktree?.path); expect(p.createWorktree.mock.calls.map(([i]) => i.base)).toEqual(["topic", "main"]);
     await a.platform.invoke("editor.read.v1", { path: "src/a.ts" }, "task");
