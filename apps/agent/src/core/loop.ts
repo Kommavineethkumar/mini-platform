@@ -2353,7 +2353,7 @@ ${progress.correctiveNote}` : goalSystem))(promptWithGoal(system, isSub ? undefi
           offSteer();
           link.dispose();
         }
-        if (failure instanceof CostLimit) { mStep.status = "stopped"; mStep.endedAt = now(); return await finish("stopped", failure.reason); }
+        if (failure instanceof CostLimit) { mStep.status = "stopped"; mStep.endedAt = now(); return await finish("stopped", failure.reason, failure.detail); }
         if (failure === undefined) break;
         const remedy = !streamed && attempt < MAX_MODEL_ATTEMPTS && !signal?.aborted ? await recoverModelCall(failure, sameModel) : undefined;
         if (!remedy) {
@@ -2532,7 +2532,7 @@ ${progress.correctiveNote}` : goalSystem))(promptWithGoal(system, isSub ? undefi
   } catch (e) {
     if (finishing) throw e;
     if (signal?.aborted) return await finish("stopped", "stopped");
-    if (e instanceof CostLimit) return await finish("stopped", e.reason);
+    if (e instanceof CostLimit) return await finish("stopped", e.reason, e.detail);
     const msg = e instanceof ModelStreamError ? e.message : errMessage(e);
     return await finish("error", "error", msg);
   }

@@ -193,3 +193,18 @@ it("includes denials, compactions, continuations and task records in the redacte
   expect(rows.some(row => row.action === "compact")).toBe(true);
   expect(rows.some(row => row.cause?.kind === "continuation")).toBe(true);
 });
+
+describe("cost limits on unpriced models (integration review)", () => {
+  it("refuses to call a model it cannot price when a dollar limit is set", async () => {
+    const p = new FakePlatform({ script: [[text("hi"), done()]] });
+    const r = await runTurn(p, { text: "go", options: opts({ costBudgetUsd: 1 }) });
+    expect(p.requests).toHaveLength(0);
+    expect(r.run).toMatchObject({ status: "stopped", reason: "cost_budget" });
+    expect(r.run.error).toMatch(/No price is set/);
+  });
+  it("still runs unpriced models when no dollar limit is set", async () => {
+    const p = new FakePlatform({ script: [[text("hi"), done()]] });
+    const r = await runTurn(p, { text: "go", options: opts() });
+    expect(r.run.status).toBe("done");
+  });
+});

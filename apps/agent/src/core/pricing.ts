@@ -32,7 +32,7 @@ export function usageCost(model: string | undefined, usage: Usage, table = DEFAU
   return { usd: ((usage.inputTokens - cached) * p.input + cached * p.cachedInput + usage.outputTokens * p.output) / 1e6, unpriced: false };
 }
 export function addCost(a?: Cost, b?: Cost): Cost { return { usd: (a?.usd ?? 0) + (b?.usd ?? 0), unpriced: !!(a?.unpriced || b?.unpriced) }; }
-export class CostLimit extends Error { constructor(public reason: "cost_budget" | "max_cost") { super(reason); } }
+export class CostLimit extends Error { constructor(public reason: "cost_budget" | "max_cost", public detail?: string) { super(detail ?? reason); } }
 export interface CostLedger { spent: number; reserved: number; limit: number; reason: "cost_budget" | "max_cost" }
 export function validateCostOptions(opts: RunOptions): void {
   if (opts.costBudgetUsd !== undefined && (!Number.isFinite(opts.costBudgetUsd) || opts.costBudgetUsd < 0)) throw new Error("Cost budget must be a non-negative finite number");
@@ -55,6 +55,8 @@ export function costPlatform(p: AgentPlatform, run: Run, opts: RunOptions, goal?
     const input = Math.ceil(JSON.stringify({ system: req.system, messages: req.messages, tools: req.tools }).length / 3);
     const left = ledger.limit - ledger.spent - ledger.reserved;
     if (left <= 0) throw new CostLimit(ledger.reason);
+    // A dollar limit cannot be enforced on a model with no price: refuse rather than spend without a limit.
+    if (!price && Number.isFinite(ledger.limit)) throw new CostLimit(ledger.reason, `No price is set for ${req.model ?? "this model"}, so the cost limit cannot be enforced. Add it under the agent's model prices setting, or remove the cost limit.`);
     const inputUsd = input * (price ? Math.max(price.input, price.cachedInput) : 0) / 1e6;
     if (inputUsd > left) throw new CostLimit(ledger.reason);
     const max = price?.output ? Math.floor((left - inputUsd) * 1e6 / price.output) : Infinity;
