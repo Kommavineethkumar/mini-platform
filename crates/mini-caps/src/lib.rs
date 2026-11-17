@@ -30,7 +30,7 @@ pub fn default_capabilities() -> Vec<Arc<dyn Capability>> {
         Arc::new(fs::FsCap),
         Arc::new(git::GitCap),
         Arc::new(pty::PtyCap),
-        Arc::new(process::ProcessCap),
+        Arc::new(process::ProcessCap::default()),
         Arc::new(net::NetCap),
         Arc::new(vault_cap::VaultCap),
         Arc::new(model::ModelCap::default()),

@@ -1,3 +1,4 @@
+import { BG_NAMES, BG_SPECS } from "./bg-tasks";
 // The loop's own tools: a checklist the model keeps (H19), questions to the person (H32), sub-agents (H19), the plan and
 // review artifacts of plan and review mode, and hand-offs to bots. They are not Mini actions: the loop handles them.
 // Everything a sub-agent or an answer leads to still goes through the dispatcher, so mode, rules and approvals are the host's.
@@ -30,6 +31,7 @@ export const SUBMIT_PLAN = "submit_plan";
 export const SUBMIT_REVIEW = "submit_review";
 export const HANDOFF_TOOL = "handoff_to_bot";
 export const VIRTUAL_TOOLS = new Set([
+  ...BG_NAMES,
   TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, GOAL_GET, GOAL_UPDATE, GOAL_COMPLETE, ASK_TOOL, DELEGATE_TOOL, DELEGATE_PARALLEL_TOOL, READ_OUTPUT_TOOL, ACTIVATE_TOOLS, ESCALATE_MODEL,
   ...BOT_MEMORY_TOOLS, FINISH_QUIET_CHECK, SUBMIT_PLAN, SUBMIT_REVIEW, HANDOFF_TOOL,
 ]);
@@ -105,6 +107,7 @@ const QUESTION_SCHEMA = {
 
 export function virtualSpecs(o: VirtualSpecOptions): ToolSpec[] {
   const specs: ToolSpec[] = [
+    ...BG_SPECS,
     {
       name: TODO_TOOL,
       description:

@@ -21,6 +21,7 @@ function fakeCtx(script: unknown[][], invoke: (args: any) => unknown = () => ({ 
     },
     async cap(cap: string, op: string, args: any = {}) {
       calls.push({ cap, op, args });
+      if (cap === "host.process") return op === "start" ? { taskId: "bg-test" } : {};
       if (cap === "storage.kv" && op === "compareExchange") {
         const old = kv.get(args.key), expected = args.expected.present ? args.expected.value : undefined;
         if (JSON.stringify(old) !== JSON.stringify(expected)) return { swapped: false };
@@ -591,4 +592,15 @@ describe("agent.bot.trigger.v1 cross-app alias contract", () => {
       conversationId: "b_assign",
     });
   });
+});
+
+it("passes project scope through hook and background process calls", async () => {
+  const { ctx, calls } = fakeCtx([]);
+  const platform = createWorkerPlatform(ctx as never);
+  const scope = { workspace: "acct/team", project: "project-1" };
+  await platform.runHookCommand!({ command: "sh", stdin: "", timeoutMs: 10 }, scope);
+  await platform.bgStart!({ command: "sh", args: ["-c", "echo hi"] }, scope);
+  expect(calls.filter(c => c.cap === "host.process").map(c => ({ op: c.op, context: c.args.context }))).toEqual([
+    { op: "run", context: scope }, { op: "start", context: scope },
+  ]);
 });

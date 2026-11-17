@@ -1,3 +1,4 @@
+import { BG_NAMES, execBg, pollBg } from "./bg-tasks";
 // The agent loop: model turn → tool calls through Mini's dispatcher → results back to the model, until the model
 // ends its turn, the step limit is reached, or the person stops it. Pure TS with an injected platform.
 import { loadHooks, loadHooksForRun } from "./hook-config";
@@ -185,6 +186,7 @@ const REQUEST_WITHDRAWN = new Set<string | undefined>(["cancelled", "denied", "e
 const MAX_CLAIM_REQUESTS = 50;
 /** The loop's own tools that change state or wait for the person: never part of a parallel wave. */
 const SEQUENTIAL_TOOLS = new Set([
+  ...BG_NAMES,
   TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, ASK_TOOL, ACTIVATE_TOOLS, ESCALATE_MODEL, FINISH_QUIET_CHECK, SUBMIT_PLAN, SUBMIT_REVIEW, HANDOFF_TOOL, DELEGATE_PARALLEL_TOOL,
   ...[...BOT_MEMORY_TOOLS].filter((name) => !READ_ONLY_VIRTUAL.has(name)),
 ]);
@@ -1240,6 +1242,11 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
   /** The loop's own tools. Returns undefined for a name that is not one of them. */
   const execVirtual = async (tu: ToolUse): Promise<ContentBlock | undefined> => {
     const res = (content: string, isError = false): ContentBlock => ({ type: "tool_result", toolUseId: tu.id, content, ...(isError ? { isError } : {}) });
+    if (BG_NAMES.has(tu.name)) {
+      if (dryRun && (tu.name === "bash_background" || tu.name === "task_kill")) return res("Dry run: background process mutation skipped.");
+      try { const output = await execBg(p, run, tu.name, tu.input, runContext, signal); await saveRun(); return res(JSON.stringify(output)); }
+      catch (e) { return res(e instanceof Error ? e.message : String(e), true); }
+    }
     if (tu.name === GOAL_GET || tu.name === GOAL_UPDATE || tu.name === GOAL_COMPLETE) {
       if (isSub || !goalId) return res("There is no goal for this run.", true);
       let reply = "The goal was cleared or replaced.";
@@ -2228,6 +2235,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
       await checkpoint();
       if (signal?.aborted) return await finish("stopped", "stopped");
       await applySteers();
+      const bgNotices = await pollBg(p, run).catch(() => []);
+      if (bgNotices.length) { conv.history.push({ role: "user", content: bgNotices.join("\n") }); await saveRun(); }
+
       const goalLimit = await accountGoal("check");
       if (goalLimit && !goalLimit.continue) return await finish("stopped", goalLimit.reason);
       if (!(await withinBudget())) return await finish("stopped", signal?.aborted ? "stopped" : "budget");

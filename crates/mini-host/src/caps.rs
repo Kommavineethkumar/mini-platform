@@ -31,6 +31,27 @@ pub fn side_effect_of(state: &S, cap: &str, op: &str) -> SideEffect {
     state.caps.get(cap).map(|c| c.op_side_effect(op)).unwrap_or(SideEffect::External)
 }
 
+fn process_context(state: &S, ctx: &Context, app_id: &str, args: &Value) -> MiniResult<Context> {
+    Ok({
+        if let Some(raw) = args.get("context").filter(|v| !v.is_null()) {
+            if !raw.is_object() { return Err(MiniError::invalid("context must be an object")); }
+            let mut requested = ctx.clone();
+            if let Some(w) = raw.get("workspace") {
+                requested.workspace = w.as_str().filter(|s| !s.is_empty()).ok_or_else(|| MiniError::invalid("Invalid workspace"))?.into();
+                requested.project = None;
+                requested.account = None;
+                requested.org = None;
+            }
+            if let Some(p) = raw.get("project") {
+                requested.project = Some(p.as_str().filter(|s| !s.is_empty()).ok_or_else(|| MiniError::invalid("Invalid project"))?.into());
+            }
+            let resolved = dispatch::known_context(state, &requested)?.ok_or_else(|| MiniError::forbidden("Unknown process context"))?;
+            if apps::visible_app(state, &resolved, app_id)?.is_none() { return Err(MiniError::forbidden("App is unavailable in process context")); }
+            resolved
+        } else { ctx.clone() }
+    })
+}
+
 /// The checked capability path, shared by the HTTP route and `HostEnv::cap` (workers).
 pub async fn call(state: &S, actor: Actor, app_id: String, ctx: Option<Context>, cap: &str, op: &str, args: Value) -> MiniResult<CapOutput> {
     call_in(state, actor, app_id, ctx, cap, op, args, None).await
@@ -47,6 +68,9 @@ pub async fn call_in(
     relay_session: Option<&str>,
 ) -> MiniResult<CapOutput> {
     let ctx = dispatch::effective_context(state, &actor, ctx.as_ref())?;
+    let ctx = if cap == "host.process" && matches!(op, "run" | "start") {
+        process_context(state, &ctx, &app_id, &args)?
+    } else { ctx };
     if !mini_contract::CAPABILITIES.contains(&cap) {
         return Err(MiniError::not_found(format!("Unknown capability {cap}.")));
     }
@@ -669,6 +693,31 @@ mod tests {
 
     fn here() -> Context {
         Context { workspace: "local:ws_home".into(), ..Default::default() }
+    }
+
+    #[test]
+    fn process_context_requires_known_context_and_visible_app() {
+        let (_d, h) = host();
+        assert_eq!(process_context(&h.state, &here(), "missing", &json!({})).unwrap(), here());
+        for target in [
+            json!({"workspace":"local:unknown"}),
+            json!({"workspace":"acct_1/ws_b", "project":"unknown"}),
+            json!({"workspace":"acct_1/ws_b", "project":"prj_1"}),
+        ] {
+            assert_eq!(process_context(&h.state, &here(), "missing", &json!({"context":target})).unwrap_err().code, ErrorCode::Forbidden);
+        }
+        assert_eq!(process_context(&h.state, &here(), "missing", &json!({"context":{"workspace":3}})).unwrap_err().code, ErrorCode::InvalidInput);
+        let app = mini_contract::InstalledApp {
+            id: "dev.test.process".into(), version: "1.0.0".into(), manifest: crate::dispatch::blank_manifest(),
+            scope: mini_contract::Scope { kind: mini_contract::ScopeKind::User, id: None },
+            enabled: true, required: false, source: "local".into(), sha256: String::new(), installed_at: 0, dir: Default::default(),
+        };
+        h.state.store.app_upsert(&app).unwrap();
+        let got = process_context(&h.state, &here(), &app.id, &json!({"context":{"workspace":"acct_1/ws_b","project":"prj_1"}})).unwrap();
+        assert_eq!(got.project.as_deref(), Some("prj_1"));
+        assert_eq!(got.account.as_deref(), Some("acct_1"));
+        assert_eq!(got.org.as_deref(), Some("org_b"));
+
     }
 
     #[test]

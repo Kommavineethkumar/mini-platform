@@ -1377,3 +1377,13 @@ export interface BotPackV2 {
   exportedAt: number;
   bots: BotPackBotSpec[];
 }
+
+
+// Background process state is stored with its owning run.
+export interface Run { bgTasks?: import("./bg-tasks").BgTask[] }
+export interface AgentPlatform {
+  bgStart?(input: import("./bg-tasks").BgStart, scope?: RunContext): Promise<{ taskId: string }>;
+  bgStatus?(taskId: string): Promise<import("./bg-tasks").BgStatus>;
+  bgRead?(taskId: string, cursor?: number): Promise<import("./bg-tasks").BgRead>;
+  bgKill?(taskId: string): Promise<unknown>;
+}
