@@ -9,7 +9,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "eval": "EVAL_REPORT=1 vitest run test/memory-eval",
-    "eval:harness": "EVAL_REPORT=1 vitest run test/harness-eval"
+    "eval:harness": "EVAL_REPORT=1 vitest run test/harness-eval",
+    "eval:harness:live": "HARNESS_EVAL_LIVE=1 EVAL_REPORT=1 vitest run test/harness-eval/live.test.ts"
   },
   "dependencies": {
     "preact": "10.29.8",

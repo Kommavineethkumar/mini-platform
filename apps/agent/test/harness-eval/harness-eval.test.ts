@@ -1,6 +1,6 @@
 // Offline scripted model evaluations, included by the normal vitest discovery.
 import { afterAll, describe, it } from "vitest";
-import { mkdir, writeFile } from "node:fs/promises";
+import { reportFile, writeOfflineReport } from "./report";
 import { scenarios as goals } from "./goal-plan";
 import { scenarios as gates } from "./gate-stall-cost";
 import { scenarios as children } from "./children-background";
@@ -16,9 +16,8 @@ afterAll(async () => {
     "| Scenario | Pass/fail | Model calls | Tool calls | Stop reason |", "|---|---|---:|---:|---|",
     ...rows.map(r => `| ${cell(r.scenario)} | ${r.result} | ${r.modelCalls} | ${r.toolCalls} | ${cell(r.stop)} |`), "",
     `${rows.filter(r => r.result === "PASS").length}/${rows.length} scenarios passed.`, ""].join("\n");
-  const dir = new URL("../../../../tmp/agent-evals/", import.meta.url);
-  await mkdir(dir, { recursive: true }); await writeFile(new URL("harness.md", dir), report);
-  console.log(`\n${report}\nReport: ${new URL("harness.md", dir).pathname}`);
+  await writeOfflineReport(report);
+  console.log(`\n${report}\nReport: ${reportFile.pathname}`);
 });
 describe("agent harness eval", () => {
   for (const scenario of [...goals, ...gates, ...children, ...state, ...resume]) {

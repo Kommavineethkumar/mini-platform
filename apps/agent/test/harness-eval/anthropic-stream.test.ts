@@ -89,6 +89,42 @@ describe("Anthropic harness adapter", () => {
     expect(turn).toMatchObject({ text: "Reading. ", toolUses: [{ id: "toolu_1", name: "read_file", input: { path: "notes/plan.txt" } }], stopReason: "tool_use", usage: { inputTokens: 27, outputTokens: 12, cachedInputTokens: 7 } });
   });
 
+  it("preserves signed thinking blocks for the next tool request", async () => {
+    const thinkingReply = `event: message_start
+ data: {"type":"message_start","message":{"usage":{"input_tokens":10,"output_tokens":1}}}
+
+event: content_block_start
+ data: {"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"","signature":""}}
+
+event: content_block_delta
+ data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"First"}}
+
+event: content_block_delta
+ data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":" think"}}
+
+event: content_block_delta
+ data: {"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"signed-value"}}
+
+event: content_block_stop
+ data: {"type":"content_block_stop","index":0}
+
+event: content_block_start
+ data: {"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"toolu_1","name":"read_file","input":{}}}
+
+event: message_delta
+ data: {"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":5}}
+
+event: message_stop
+ data: {"type":"message_stop"}
+
+`.replaceAll("\n data:", "\ndata:");
+    const turn = await assemble(parseAnthropicSSE(lines(thinkingReply)));
+    expect(turn.thinking).toBe("First think");
+    expect(turn.thinkingBlocks).toEqual([{ type: "thinking", thinking: "First think", signature: "signed-value" }]);
+    const mapped = toAnthropicRequest({ ...request, messages: [{ role: "assistant", content: [...turn.thinkingBlocks, { type: "tool_use", id: "toolu_1", name: "read_file", input: {} }] }] });
+    expect(mapped.messages[0].content).toEqual([{ type: "thinking", thinking: "First think", signature: "signed-value" }, { type: "tool_use", id: "toolu_1", name: "read_file", input: {} }]);
+  });
+
   it("maps the request and tool results to Anthropic content blocks", () => {
     expect(toAnthropicRequest(request)).toEqual({
       model: "claude-test", max_tokens: 1234, system: "Be helpful.", stream: true,
@@ -104,19 +140,21 @@ describe("Anthropic harness adapter", () => {
   it("posts the request and decodes SSE across arbitrary byte boundaries", async () => {
     const bytes = new TextEncoder().encode(textReply.replaceAll("\n", "\r\n"));
     const stream = new ReadableStream<Uint8Array>({ start(controller) { for (const byte of bytes) controller.enqueue(Uint8Array.of(byte)); controller.close(); } });
-    const fetchMock = vi.fn(async () => new Response(stream));
+    const fetchMock = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => new Response(stream));
     vi.stubGlobal("fetch", fetchMock);
     const signal = new AbortController().signal;
     expect((await assemble(anthropicComplete("secret", request, signal))).text).toBe("Hi, café!");
     expect(fetchMock).toHaveBeenCalledOnce();
-    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe("https://api.anthropic.com/v1/messages");
     expect(init).toMatchObject({ method: "POST", signal, headers: { "x-api-key": "secret", "anthropic-version": "2023-06-01", "content-type": "application/json" } });
-    expect(JSON.parse(String(init.body))).toEqual(toAnthropicRequest(request));
+    expect(JSON.parse(String(init?.body))).toEqual(toAnthropicRequest(request));
   });
 
   it("fails on a truncated stream and an API error", async () => {
     await expect(assemble(parseAnthropicSSE(lines(textReply.split("event: message_stop")[0])))).rejects.toThrow("before message_stop");
+    const streamError = 'event: error\ndata: {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}\n\n';
+    await expect(assemble(parseAnthropicSSE(lines(streamError)))).rejects.toThrow("overloaded_error");
     vi.stubGlobal("fetch", vi.fn(async () => new Response("secret", { status: 401 })));
     await expect(assemble(anthropicComplete("secret", request))).rejects.toThrow("HTTP 401");
   });

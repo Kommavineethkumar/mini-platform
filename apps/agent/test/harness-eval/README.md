@@ -10,4 +10,8 @@ Async scenarios use explicit release promises. The scheduler scenario advances a
 
 Add scenarios to the topic files and register new topic files in `harness-eval.test.ts`. If a scenario reveals a harness bug, register it with `it.fails`, retain assertions for the desired behavior, and describe the bug beside the scenario. Do not repair production code as part of eval work.
 
-There is no existing live-model eval configuration in this app, so this suite provides no live mode.
+## Live Anthropic evals
+
+Set `ANTHROPIC_API_KEY` in your environment, then run `pnpm -C apps/agent eval:harness:live` from the repository root. This command sets `HARNESS_EVAL_LIVE=1` and `EVAL_REPORT=1`, runs two bounded live scenarios, and appends their model, call counts, token usage, and outcomes to `tmp/agent-evals/harness.md`. Live API calls incur usage charges. Set `HARNESS_EVAL_MODEL` to choose a model; the default is `claude-sonnet-5-5`. Set `HARNESS_EVAL_REPORT_PATH` to write the report to a different file.
+
+The live scenarios are skipped unless both `HARNESS_EVAL_LIVE=1` and `ANTHROPIC_API_KEY` are set. Normal tests remain offline when live mode is not explicitly enabled. To run the live test without writing a report, set the two opt-in variables and run `pnpm -C apps/agent exec vitest run test/harness-eval/live.test.ts` without `EVAL_REPORT=1`.

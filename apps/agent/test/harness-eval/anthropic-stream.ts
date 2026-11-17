@@ -59,6 +59,7 @@ export async function* parseAnthropicSSE(lines: AsyncIterable<string>): AsyncIte
   let stopReason: string | undefined;
   let stopped = false;
   const usage = { input: 0, output: 0, read: 0, write: 0 };
+  const thinking = new Map<number, { text: string; signature: string }>();
 
   function usageChunk(value: unknown): ModelChunk {
     const u = record(value);
@@ -84,12 +85,36 @@ export async function* parseAnthropicSSE(lines: AsyncIterable<string>): AsyncIte
         const block = record(event.content_block);
         if (block.type === "text") yield { type: "text", text: stringField(block.text) };
         else if (block.type === "tool_use") yield { type: "tool_use", index: indexField(event.index), id: stringField(block.id), name: stringField(block.name), input: block.input };
+        else if (block.type === "thinking") {
+          const text = stringField(block.thinking);
+          thinking.set(indexField(event.index), { text, signature: stringField(block.signature) });
+          if (text) yield { type: "thinking", text };
+        } else if (block.type === "redacted_thinking") yield { type: "redacted_thinking", data: stringField(block.data) };
         break;
       }
       case "content_block_delta": {
         const delta = record(event.delta);
         if (delta.type === "text_delta") yield { type: "text", text: stringField(delta.text) };
         else if (delta.type === "input_json_delta") yield { type: "tool_use_delta", index: indexField(event.index), partialJson: stringField(delta.partial_json) };
+        else if (delta.type === "thinking_delta" || delta.type === "signature_delta") {
+          const block = thinking.get(indexField(event.index));
+          if (!block) throw new Error("Anthropic sent a thinking delta without a block");
+          if (delta.type === "thinking_delta") {
+            const text = stringField(delta.thinking);
+            block.text += text;
+            if (text) yield { type: "thinking", text };
+          } else block.signature += stringField(delta.signature);
+        }
+        break;
+      }
+      case "content_block_stop": {
+        const index = indexField(event.index);
+        const block = thinking.get(index);
+        if (block) {
+          if (!block.signature) throw new Error("Anthropic thinking block is missing its signature");
+          yield { type: "thinking_block", thinking: block.text, signature: block.signature };
+          thinking.delete(index);
+        }
         break;
       }
       case "message_delta": {
