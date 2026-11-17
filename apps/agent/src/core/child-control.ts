@@ -1,0 +1,40 @@
+import { HeadlessControl, anySignal, withoutRemoteSteers, type RemoteCommand } from "./control";
+import { K, updateKv } from "./store";
+import type { KvStore, RunControl } from "./types";
+
+/** A child owns its remote keys and cancellation, while inheriting parent pause and stop. */
+export class ChildControl extends HeadlessControl {
+  private id = "";
+  private aborter = new AbortController();
+  private linked: ReturnType<typeof anySignal>;
+  private timer?: ReturnType<typeof setInterval>;
+  private polling = false;
+  readonly signal: AbortSignal;
+  constructor(store: KvStore, private parent?: RunControl, parentSignal?: AbortSignal, parentRunId?: string) {
+    let stop = () => {};
+    super(async () => {
+      if (parentRunId && await store.get(K.stop(parentRunId))) stop();
+      return this.id ? { stop: await store.get(K.stop(this.id)), ctl: await store.get<RemoteCommand>(K.ctl(this.id)) } : {};
+    }, () => stop(), { pollMs: 500, ackSteers: async (observed) => {
+      await updateKv<RemoteCommand>(store, K.ctl(this.id), (current) => JSON.stringify(current) === JSON.stringify(observed) ? withoutRemoteSteers(observed) : current);
+    } });
+    stop = () => this.aborter.abort();
+    this.parent = parent ?? (parentRunId ? new HeadlessControl(async () => ({
+      stop: await store.get(K.stop(parentRunId)), ctl: await store.get<RemoteCommand>(K.ctl(parentRunId)),
+    }), () => stop()) : undefined);
+    this.linked = anySignal(parentSignal, this.aborter.signal);
+    this.signal = this.linked.signal;
+  }
+  bind(id: string) {
+    this.id = id;
+    this.timer = setInterval(() => { void this.poll().catch(() => undefined); }, 500);
+  }
+  override get paused() { return super.paused || !!this.parent?.paused; }
+  override get takenOver() { return super.takenOver || !!this.parent?.takenOver; }
+  override async poll() {
+    if (this.polling) return;
+    this.polling = true;
+    try { await this.parent?.poll?.(); await super.poll(); } finally { this.polling = false; }
+  }
+  dispose() { clearInterval(this.timer); this.linked.dispose(); }
+}

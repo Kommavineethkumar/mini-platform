@@ -1,3 +1,4 @@
+import { ChildJobCards } from "./parts";
 // The inspector beside the thread: the open run, the plan, changed files, what is in the model's context (with pinned
 // context and permission rules), and the open bot's health.
 import { Button, Icon, IconButton, Pill, Tabs, ago } from "@mini/kit";
@@ -406,7 +407,7 @@ export function Inspector({ c, s, sheet }: { c: Controller; s: UiState; sheet?: 
         </div>
         <div class="ag-inspector-body" role="tabpanel" aria-label={tabs.find((t) => t.value === tab)!.label}>
           {run?.bgTasks?.length ? <BackgroundTasks c={c} run={run} /> : null}
-          {tab === "run" ? <RunTab c={c} s={s} run={run} conv={conv} /> : tab === "plan" ? <PlanTab c={c} s={s} conv={conv} /> : tab === "files" ? (
+          {tab === "run" ? <><RunTab c={c} s={s} run={run} conv={conv} /><ChildJobCards run={run} c={c} /></> : tab === "plan" ? <PlanTab c={c} s={s} conv={conv} /> : tab === "files" ? (
             // One place for what changed: the repository as git sees it (staged, unstaged, against the base), then the edits of this run.
             <>
               {c.mini.git ? <ChangesPane c={c} s={s} /> : null}

@@ -277,6 +277,7 @@ function SubagentCard({ step, sub, c, all }: { step: Step; sub?: Run; c?: Contro
         {steps.length > 0 && <span class="muted num">{steps.length} step{steps.length === 1 ? "" : "s"}</span>}
         {t && t.inputTokens + t.outputTokens > 0 && <span class="muted num">{kTokens(t.inputTokens + t.outputTokens)} tokens</span>}
         <span style={{ flex: 1 }} />
+        {step.subRunId && c && (status === "running" || status === "waiting") && <button type="button" class="lnk" onClick={() => void c.requestStop(step.subRunId!)}>Cancel child</button>}
         {step.subRunId && c && <button type="button" class="lnk" aria-label={`Open trace of ${name}`} onClick={() => openRun(c, step.subRunId!)}>Open trace</button>}
       </div>
       {steps.length > shown.length && <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>{steps.length - shown.length} earlier step{steps.length - shown.length === 1 ? "" : "s"}</div>}
@@ -625,4 +626,12 @@ export function NoModels({ c }: { c: Controller }) {
       action={<Button kind="primary" icon="gear" onClick={() => openModelSettings(c)}>Open Settings › Models</Button>}
     />
   );
+}
+
+export function ChildJobCards({ run, c }: { run?: Run; c: Controller }) {
+  return <div aria-label="Child jobs">{run?.childJobs?.map((job) => <div class="sub-card" key={job.id}>
+    <span>{job.id} · {job.state}</span>
+    {job.runId && <button type="button" class="lnk" onClick={() => openRun(c, job.runId)}>Open trace</button>}
+    {job.runId && job.state === "running" && <button type="button" class="lnk" onClick={() => void c.requestStop(job.runId)}>Cancel child</button>}
+  </div>)}</div>;
 }

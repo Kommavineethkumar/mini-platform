@@ -32,6 +32,7 @@ export const SUBMIT_REVIEW = "submit_review";
 export const HANDOFF_TOOL = "handoff_to_bot";
 export const VIRTUAL_TOOLS = new Set([
   ...BG_NAMES,
+  "agent_status", "agent_cancel", "agent_send", "agent_wait",
   TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, GOAL_GET, GOAL_UPDATE, GOAL_COMPLETE, ASK_TOOL, DELEGATE_TOOL, DELEGATE_PARALLEL_TOOL, READ_OUTPUT_TOOL, ACTIVATE_TOOLS, ESCALATE_MODEL,
   ...BOT_MEMORY_TOOLS, FINISH_QUIET_CHECK, SUBMIT_PLAN, SUBMIT_REVIEW, HANDOFF_TOOL,
 ]);
@@ -184,6 +185,7 @@ export function virtualSpecs(o: VirtualSpecOptions): ToolSpec[] {
       },
     });
   }
+  for (const name of ["agent_status", "agent_cancel", "agent_send", "agent_wait"]) specs.push({ name, description: "Inspect, cancel, steer or wait for this run's async children.", inputSchema: { type: "object", properties: { id: { type: "string" }, text: { type: "string" }, ids: { type: "array", items: { type: "string" } }, timeoutMs: { type: "integer", minimum: 0, maximum: 60000 } }, ...(name === "agent_cancel" ? { required: ["id"] } : name === "agent_send" ? { required: ["id", "text"] } : {}) } });
   if (o.delegate) {
     specs.push({
       name: DELEGATE_TOOL,
@@ -194,7 +196,9 @@ export function virtualSpecs(o: VirtualSpecOptions): ToolSpec[] {
         properties: {
           task: { type: "string", minLength: 1, maxLength: 8000, description: "What to do and what the report should contain." },
           model: { type: "string", description: "Another model id to use for the sub-task (optional)." },
-          mode: { type: "string", enum: ["read", "ask", "full"], description: "Permission mode for the sub-agent; it cannot be looser than yours." },
+          mode: { type: "string", enum: ["wait", "async", "read", "ask", "full"], description: "wait (default) returns the report; async returns an id immediately. Legacy permission modes are also accepted." },
+          isolation: { type: "string", enum: ["shared", "worktree"] },
+          base: { type: "string" },
           maxSteps: { type: "integer", minimum: 1, maximum: 50 },
           skill: { type: "string", description: "Optional /skill name whose instructions should be included for the sub-agent." },
           role: { type: "string", description: "A built-in or file-defined role name. Built-ins: explore (fast read-only scout), planner, worker (implements), reviewer (read-only audit), researcher (multi-source, cited)." },
@@ -627,6 +631,8 @@ export function reviewLine(review: ReviewReport): string {
 // ---------------------------------------------------------------- delegate input
 
 export interface DelegateInput {
+  isolation?: "shared" | "worktree";
+  base?: string;
   task: string;
   model?: string;
   mode?: unknown;
@@ -645,9 +651,12 @@ export function parseDelegate(input: unknown): DelegateInput | { error: string }
   if (!task) return { error: "task is required." };
   const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
   const int = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 1 ? Math.floor(v) : undefined);
+  if (i.isolation !== undefined && i.isolation !== "shared" && i.isolation !== "worktree") return { error: "isolation must be shared or worktree." };
   const thinking = i.thinking === "off" || i.thinking === "on" || i.thinking === "hard" ? i.thinking : undefined;
   return {
     task,
+    ...(i.isolation === "worktree" || i.isolation === "shared" ? { isolation: i.isolation } : {}),
+    ...(str(i.base) ? { base: str(i.base) } : {}),
     ...(str(i.model) ? { model: str(i.model) } : {}),
     ...(i.mode !== undefined ? { mode: i.mode } : {}),
     ...(int(i.maxSteps) ? { maxSteps: int(i.maxSteps) } : {}),

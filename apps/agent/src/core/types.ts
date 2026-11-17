@@ -1387,3 +1387,21 @@ export interface AgentPlatform {
   bgRead?(taskId: string, cursor?: number): Promise<import("./bg-tasks").BgRead>;
   bgKill?(taskId: string): Promise<unknown>;
 }
+
+export interface ChildJob {
+  id: string;
+  parentRunId: string;
+  runId: string;
+  state: "running" | "done" | "stopped" | "error";
+  startedAt: number;
+  endedAt?: number;
+  resultRef?: string;
+  delivered: boolean;
+}
+export interface Run { childJobs?: ChildJob[] }
+export interface RunOptions { childDepth?: number; childRootRunId?: string }
+export interface AgentPlatform {
+  asyncChildren?: boolean;
+  createWorktree?(input: { branch: string; base?: string }): Promise<{ path: string; branch: string; head?: string; repo: string }>;
+  finishChildWorktree?(worktree: { path: string; branch: string; head?: string; repo: string }): Promise<boolean>;
+}
