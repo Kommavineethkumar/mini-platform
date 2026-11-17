@@ -1,3 +1,4 @@
+import { nextRun, scheduleExpression } from "../core/scheduler";
 // The Agent view's bot actions: making and configuring bots (Bot Studio), their recovery claims, their responsibilities
 // (Recipes routines) and schedule suggestion, their working state, and Save as recipe. The controller owns the chat and
 // run state these share and exposes each action under the same name (controller.ts).
@@ -12,7 +13,7 @@ import {
 import { errMessage, type TurnResult } from "../core/loop";
 import { type AgentStore, K, convSummary, titleFrom } from "../core/store";
 import type { BotHandoffRule, BotTrigger, Conversation, DeadLetterEntry, KvStore, Recipe, Run, RunOptions } from "../core/types";
-import { DEFAULT_CHECKIN_PROMPT, LOCK_QUIET_MS, MAX_SHOWN_RECONCILE, botExtras, lockAt, routinesFor, scheduleSuggestion, type BotConfig, type BotExtrasInput, type BotStatus } from "./bot";
+import { DEFAULT_CHECKIN_PROMPT, LOCK_QUIET_MS, MAX_SHOWN_RECONCILE, botExtras, lockAt, routinesFor, scheduleSuggestion, scheduleArgsFromHint, type BotConfig, type BotExtrasInput, type BotStatus } from "./bot";
 import { toast } from "./common";
 import type { RoutinesState, SavedRecipe, UiState } from "./uiState";
 
@@ -41,6 +42,7 @@ export interface BotHost {
   open(id: string): Promise<void>;
   /** Tell the other Agent panes to look. */
   announce(): void;
+  schedulesChanged?(): Promise<void>;
   /** Change a chat's stored fields (under its bot claim) and the list with them. */
   patchConv(id: string, patch: Parameters<AgentStore["updateConversation"]>[1]): Promise<void>;
   /** Run one turn in a bot's chat with the view's run options (and `extra` over them), outside the chat's session. */
@@ -124,6 +126,18 @@ export class BotActions {
 
   async saveBotTriggers(convId: string, triggers: BotTrigger[]): Promise<void> {
     await this.h.patchConv(convId, botExtras({ triggers }, true));
+    const stored = await this.h.store.listSchedules();
+    for (const schedule of stored.filter(s => s.chatId === convId && s.bot && s.id.startsWith("trg_"))) {
+      if (!triggers.some(t => t.id === schedule.id)) await this.h.store.deleteSchedule(schedule.id);
+    }
+    for (const trigger of triggers.filter(t => t.kind === "schedule")) {
+      const previous = stored.find(s => s.id === trigger.id);
+      const args = scheduleArgsFromHint(trigger.scheduleHint ?? trigger.label);
+      if (!args) continue;
+      const expression = scheduleExpression(args);
+      await this.h.store.saveSchedule({ ...previous, id: trigger.id, chatId: convId, bot: true, expression, prompt: trigger.prompt ?? DEFAULT_CHECKIN_PROMPT, enabled: trigger.enabled, timeZone: trigger.timeZone, nextRunAt: previous?.nextRunAt ?? nextRun(expression, Date.now(), trigger.timeZone) });
+    }
+    await this.h.schedulesChanged?.();
     this.h.announce();
   }
 
@@ -317,7 +331,7 @@ export class BotActions {
 
   /**
    * Give a bot a schedule made in Bot Studio (`scheduleFromDraft`): a Recipes routine that messages it. Without Recipes
-   * the schedule is kept on the bot as a trigger, which does not fire by itself. False (with the reason in the
+   * the schedule is kept on the bot as a trigger and runs through the in-app scheduler. False (with the reason in the
    * responsibilities' error when the bot is open) when neither worked.
    */
   async createCustomSchedule(convId: string, args: Record<string, unknown>, whenLabel: string, prompt: string, timeZone?: string): Promise<boolean> {
@@ -355,7 +369,10 @@ export class BotActions {
         const stored = await h.store.getConversation(convId);
         const trigger: BotTrigger = { id: `trg_${globalThis.crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`, kind: "schedule", label: when, enabled: true, scheduleHint: when, prompt: text, ...(tz ? { timeZone: tz } : {}) };
         await this.saveBotTriggers(convId, [...(stored?.botTriggers ?? []), trigger]);
-        notice = `Saved “${when}” as a trigger on ${conv.title}. Install Recipes for it to run on its own.`;
+        const expression = scheduleExpression(args);
+        await h.store.saveSchedule({ id: trigger.id, chatId: convId, bot: true, expression, prompt: text, enabled: true, timeZone: tz, nextRunAt: nextRun(expression, Date.now(), tz) });
+        await h.schedulesChanged?.();
+        notice = `Schedule on: ${when}. Runs while Agent is open.`;
       } catch (e) {
         error = errMessage(e);
       }
