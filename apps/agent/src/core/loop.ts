@@ -1,3 +1,6 @@
+import { loadHooks } from "./hook-config";
+import { prepareToolCall, virtualActionId } from "./gate";
+import { boundedHook, StopHookRetries } from "./hooks";
 // The agent loop: model turn → tool calls through Mini's dispatcher → results back to the model, until the model
 // ends its turn, the step limit is reached, or the person stops it. Pure TS with an injected platform.
 import { AUTO_SHRINK_AT, compactConversation, compactable, contextUse, contextUsed, cutIndex, estimateTokens, shouldCompact, shrinkToolResults, type BreakdownParts } from "./compact";
@@ -7,7 +10,7 @@ import { capText, computeUnifiedDiff } from "./diff";
 import { addFile, fileRecord, writePath } from "./files";
 import { RunGuard, inspectResult, isBlockedByDialog, stricterMode, withoutEnvelope, wrapUntrusted } from "./guard";
 import { DEFAULT_MEMORY_CONFIG, MemoryEngine, NONE, coreBlock, retrievedBlock, type Injected, type MemoryContext } from "./memory";
-import { classifyActionRisk, evaluatePermissionRules, simulateDryRunTool } from "./permissions";
+import { simulateDryRunTool } from "./permissions";
 import { OUTPUT_REF, readOutputForModel, readStepOutput, spillOutput } from "./output-spill";
 import { isProjectInstructionPath, loadProjectInstructions, projectTokens } from "./project-context";
 import { botSkillsBlock, extractSources, interactionPrompt, personaPrompt, pinnedContextBlock, projectInstructionsBlock, resultForModel, stepTitle, storable, summarize, systemPrompt } from "./prompt";
@@ -38,6 +41,7 @@ import {
   SUBMIT_PLAN,
   SUBMIT_REVIEW,
   TODO_TOOL,
+  VIRTUAL_TOOLS,
   TODO_UPDATE_TOOL,
   answerText,
   applyTodoOps,
@@ -267,7 +271,7 @@ async function teamInput(p: AgentPlatform, input: TurnInput, conv: Conversation 
   const own = scopeAllowed(conv, input.options);
   const caller = input.options.allowedActions;
   const actions = own !== undefined && caller !== undefined ? await p.listTools().catch(() => []) : [];
-  return { ...input, options: { ...input.options, scope: chatScope(conv, input.options), allowedActions: intersectActions(actions, own, caller) } };
+  return { ...input, options: { ...input.options, permissionRules: input.options.permissionRules ?? conv?.permissionRules, scope: chatScope(conv, input.options), allowedActions: intersectActions(actions, own, caller) } };
 }
 
 export function effectiveMaxSteps(o: RunOptions): number {
@@ -349,7 +353,7 @@ export async function runTurn(p: AgentPlatform, input: TurnInput): Promise<TurnR
   if (!input.options.parent) {
     p.emit({ type: "settled", conversationId: result.conversation.id, runId: result.run.id, status: result.run.status });
     try {
-      await input.options.hooks?.onSettled?.({ run: result.run, conversation: result.conversation });
+      await boundedHook(() => input.options.hooks?.onSettled?.({ run: result.run, conversation: result.conversation }), input.signal);
     } catch {
       // a hook never changes how the run ended
     }
@@ -676,7 +680,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
   const now = () => (p.now ? p.now() : Date.now());
   const newId = (x: string) => (p.newId ? p.newId(x) : defaultId(x));
   const store = new AgentStore(p.store);
-  const opts = input.options;
+  const opts = { ...input.options };
   const maxSteps = effectiveMaxSteps(opts);
   const signal = input.signal;
 
@@ -739,6 +743,12 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     ...(opts.handoffChain?.length ? { handoffChain: [...opts.handoffChain] } : {}),
     ...(ephemeral ? { ephemeral: true } : {}),
   };
+  if (!isSub) opts.hooks = await loadHooks(p, { mode: guard.mode, rules: opts.permissionRules ?? conv.permissionRules, task: runId, scope: chatScope(conv, opts) ?? opts.context, signal }, opts.hooks);
+  const eventHook = (event: import("./types").HookEvent, payload: Record<string, unknown>) => boundedHook(() => opts.hooks?.onEvent?.(event, { ...payload, mode: guard.mode }), signal, 30000);
+  if (!isSub && !conv.items.length) await eventHook("SessionStart", { runId, conversationId: conv.id });
+  const submitted = await eventHook("UserPromptSubmit", { text: input.text, runId });
+  if (submitted?.decision === "deny" || submitted?.decision === "ask") throw new Error(submitted.reason || "Prompt blocked by a hook");
+  if (submitted?.additionalContext) input = { ...input, text: `${input.text}\n\n${submitted.additionalContext}` };
   conv.items.push({ kind: "user", id: newId("msg"), text: input.text, at: startedAt, attachments: input.attachments?.map((a) => {
     // The thread shows every image the turn carries; a saved copy keeps them while the chat has room (storableConversation).
     const image = a.kind === "image" ? imageAttachment(a) : undefined;
@@ -947,9 +957,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
   }
   // Workspace instruction files (`AGENTS.md`, `.mini/AGENT.md`) of a chat in a workspace or project, cached on the chat.
   const projectScoped = !!(conv.projectId || opts.context?.project || opts.context?.workspace);
-  const projectInfo = !isSub && projectScoped
+  const projectInfo = opts.hooks?.inheritedProjectInstructions ?? (!isSub && projectScoped
     ? await loadProjectInstructions(p, { conversation: conv, actions, task: runId, mode: guard.mode, scope: runContext, now: now() }).catch(() => undefined)
-    : undefined;
+    : undefined);
   /** What the context meter reports beyond tokens: the loaded instruction files and the bot's skills. */
   const contextExtras = (): Partial<ContextUse> => ({
     ...(projectInfo?.files.length ? { projectTokens: projectTokens(projectInfo), projectFiles: projectInfo.files.map((f) => ({ path: f.path, bytes: f.bytes })) } : {}),
@@ -1095,6 +1105,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     await saveRun();
     island("needs", q.waitFor ? `${run.title} · waiting for you` : `${run.title} · has a question`);
     try {
+      await eventHook("Notification", { kind: "approval", action: "agent.ask_user.v1", question: q });
       const res = await p.ask!(runId, q, (id) => {
         step.request = id;
         saveRunSoon();
@@ -1282,7 +1293,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
   /** This run's token budget, shared by the sub-agents it runs at once (see `BudgetPool`). */
   const budgetPool = new BudgetPool(() => run.budget ?? 0, () => tokensUsed());
   /** What a child borrows from this run: platform, options, guard, snapshot recorder, signal and rules. */
-  const childHost = (): ChildRunHost => ({ platform: p, runTurn, options: opts, parentRunId: runId, guard, recorder, signal, scope: runContext, permissionRules, rootConversationId: run.rootConversationId ?? conv?.id });
+  const childHost = (): ChildRunHost => ({ platform: p, runTurn, options: { ...opts, hooks: { ...opts.hooks, inheritedProjectInstructions: projectInfo } }, parentRunId: runId, guard, recorder, signal, scope: runContext, permissionRules, rootConversationId: run.rootConversationId ?? conv?.id });
   /** Record a sub-agent's report as delivered to this run. */
   const deliver = (stepId: string, subRunId: string, spec: Pick<SubAgentSpec, "roleSpec" | "botId">, status: RunStatus, summary: string) => {
     const d: SubagentDelivery = { stepId, subRunId, ...(spec.roleSpec ? { role: spec.roleSpec.id } : {}), ...(spec.botId ? { botId: spec.botId } : {}), status, state: "delivered", summary: summary.replace(/\s+/g, " ").slice(0, 300), at: now() };
@@ -1388,8 +1399,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
   };
 
   /** Run a sub-agent with a reservation from the shared budget, given back (less what it used) when it ends. */
-  const withBudget = async (requested: number | undefined, start: (tokenBudget: number) => Promise<ContentBlock>): Promise<ContentBlock> => {
+  const withBudget = async (tu: ToolUse, requested: number | undefined, start: (tokenBudget: number) => Promise<ContentBlock>): Promise<ContentBlock> => {
     const grant = budgetPool.reserve(requested);
+    if (grant === -1) return { type: "tool_result", toolUseId: tu.id, content: "Sub-agent budget exhausted.", isError: true };
     try {
       return await start(grant);
     } finally {
@@ -1423,7 +1435,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     const { mode: childMode, maxSteps: childMaxSteps, model, thinking } = childSettings(inp, roleSpec);
     const botBudget = target?.botTokenBudget && target.botTokenBudget > 0 ? target.botTokenBudget : undefined;
     const requestedBudget = botBudget === undefined ? inp.tokenBudget : inp.tokenBudget && inp.tokenBudget > 0 ? Math.min(botBudget, inp.tokenBudget) : botBudget;
-    return withBudget(requestedBudget, (tokenBudget) => runSubAgent(tu, {
+    return withBudget(tu, requestedBudget, (tokenBudget) => runSubAgent(tu, {
       virtual: "delegate",
       action: "agent.delegate.v1",
       title: `${roleSpec ? `${roleSpec.label} · ` : "Sub-agent · "}${inp.task.replace(/\s+/g, " ").slice(0, 70)}`,
@@ -1468,7 +1480,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     const contextSummary = typeof i.contextSummary === "string" ? i.contextSummary.trim().slice(0, 4000) : "";
     const mode = stricterMode(guard.mode, bot.botMode ?? "read");
     const maxSteps = Math.max(1, Math.min(50, Math.floor(roleSpec.maxSteps ?? (opts.maxSteps || 25))));
-    return withBudget(bot.botTokenBudget, (tokenBudget) => runSubAgent(tu, {
+    return withBudget(tu, bot.botTokenBudget, (tokenBudget) => runSubAgent(tu, {
       virtual: "handoff",
       action: "agent.handoff.v1",
       title: `Handed to ${bot.title} · ${task.replace(/\s+/g, " ").slice(0, 60)}`,
@@ -1564,6 +1576,11 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     const runOne = async (spec: (typeof prepared)[number], index: number): Promise<void> => {
       const child = children[index];
       const grant = budgetPool.reserve(spec.requested);
+      if (grant === -1) {
+        child.status = "error"; child.endedAt = now(); child.summary = "Sub-agent budget exhausted.";
+        reports[index] = { id: spec.id, status: "error", report: child.summary };
+        return;
+      }
       child.status = "running";
       child.startedAt = now();
       saveRunThrottled();
@@ -1680,7 +1697,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
   const afterResult = async (actionId: string, callInput: unknown, result: InvokeResponse, step: Step) => {
     if (!opts.hooks?.afterToolResult) return;
     try {
-      await opts.hooks.afterToolResult({ action: actionId, input: callInput, result, step, run });
+      await boundedHook(() => opts.hooks?.afterToolResult?.({ mode: guard.mode, action: actionId, input: callInput, result, step, run }), signal, opts.hooks?.callbackTimeoutMs);
     } catch {
       // an observer's failure never changes the run
     }
@@ -1714,31 +1731,28 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
       await saveRun();
       return { type: "tool_result", toolUseId: tu.id, content, isError: true };
     }
-    const v = await execVirtual(tu);
-    if (v) return v;
+    const virtual = VIRTUAL_TOOLS.has(tu.name);
     const action = resolveTool(tools, tu.name);
-    if (!action) {
-      return { type: "tool_result", toolUseId: tu.id, content: `Unknown tool "${tu.name}". Use only the tools listed.`, isError: true };
-    }
-    const risk = classifyActionRisk(action.id, action, tu.input);
-    // The person's rules, then the caller's hook: either can deny the call here or make it ask; neither can widen the mode.
-    let input: unknown = tu.input;
-    let callMode: Mode = guard.mode;
-    const rule = evaluatePermissionRules(permissionRules, { action: action.id, input, host: /^browser\./.test(action.id) ? guard.current : undefined });
-    let denial: string | undefined = rule.decision === "deny" ? `A permission rule${rule.rule?.note ? ` (${rule.rule.note})` : ` for ${rule.rule?.actionPattern ?? action.id}`} blocks ${action.id}.` : undefined;
-    if (rule.decision === "ask") callMode = stricterMode(callMode, "ask");
-    if (!denial && opts.hooks?.beforeToolCall) {
-      try {
-        const h = await opts.hooks.beforeToolCall({ action: action.id, input, risk, run });
-        if (h?.decision === "deny") denial = h.reason ? `Blocked by a hook: ${h.reason}` : `A hook blocked ${action.id}.`;
-        else {
-          if (h?.decision === "ask") callMode = stricterMode(callMode, "ask");
-          if (h && "input" in h && h.input !== undefined) input = h.input;
-        }
-      } catch (e) {
-        denial = `A hook failed before ${action.id}, so it was not run: ${errMessage(e)}`;
+    const virtualSpec = virtual ? specs.find((s) => s.name === tu.name) : undefined;
+    if (!action && !virtualSpec) return { type: "tool_result", toolUseId: tu.id, content: `Unknown tool "${tu.name}". Use only the tools listed.`, isError: true };
+    const gated = await prepareToolCall({ action: virtual ? virtualActionId(tu.name) : action?.id ?? virtualActionId(tu.name), info: action, schema: virtualSpec?.inputSchema ?? action?.input, input: tu.input, mode: guard.mode, rules: permissionRules, host: guard.current, hooks: opts.hooks, run, signal });
+    const { input, risk, mode: callMode } = gated.call;
+    const denial = gated.kind === "denied" ? gated.reason : undefined;
+    if (virtual) {
+      if (denial) return { type: "tool_result", toolUseId: tu.id, content: `Denied (policy): ${denial}`, isError: true };
+      if (gated.call.requiresApproval) {
+        if (!p.ask) return { type: "tool_result", toolUseId: tu.id, content: "This virtual action requires approval and was not run.", isError: true };
+        const approval = await askPerson({ prompt: `Allow ${gated.call.action}?`, choices: [{ id: "allow", label: "Allow" }, { id: "deny", label: "Deny" }], allowText: false }, `Allow ${gated.call.action}?`);
+        if (approval.res?.status !== "answered" || approval.res.choiceId !== "allow") return { type: "tool_result", toolUseId: tu.id, content: "Virtual action was not approved.", isError: true };
+      }
+      const v = await execVirtual({ ...tu, input });
+      if (v) {
+        const step = run.steps.find((s) => s.toolUseId === tu.id) ?? { id: tu.id, kind: "tool" as const, title: tu.name, status: "ok" as const, startedAt: now() };
+        await afterResult(gated.call.action, input, { status: "ok", invocation: tu.id, output: v }, step);
+        return v;
       }
     }
+    if (!action) return { type: "tool_result", toolUseId: tu.id, content: "Tool unavailable.", isError: true };
     if (denial) {
       const t = now();
       const step: Step = { id: newId("step"), kind: "tool", action: action.id, toolUseId: tu.id, title: stepTitle(action, action.id, input), input: storable(input, 4000), status: "denied", error: denial, risk, startedAt: t, endedAt: t };
@@ -1811,6 +1825,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
         run.status = "waiting";
         await saveRun();
         island("needs", `Allow ${action.title || action.id}?`);
+        await eventHook("Notification", { kind: "approval", action: action.id, request: res.request });
         const w = await p.waitRequest(res.request, signal);
         approval = w.status === "allowed" && !w.result ? (w.execution === "not_run" ? "not_run" : "unknown") : undefined;
         // A stop ends the wait unless the host already settled the request: an action it ran (`allowed` with its
@@ -1960,6 +1975,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
 
   // ---- context and budget checks, before each model call
   const tokensUsed = () => run.tokens.inputTokens + run.tokens.outputTokens;
+  const stopHookRetries = new StopHookRetries();
   const compactNow = async (focus?: string, reason: "threshold" | "overflow" = "threshold"): Promise<boolean> => {
     const mStep: Step = { id: newId("step"), kind: "model", action: "compact", title: "Summarize earlier messages", status: "running", startedAt: now() };
     run.steps.push(mStep);
@@ -1968,6 +1984,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     try {
       const files = [...new Set([...(run.files ?? []).map((f) => f.path ?? f.title ?? f.id ?? ""), ...recorder.list.map((f) => f.path ?? f.title ?? f.id ?? "")].filter(Boolean))];
       // The summary is written by the model the run uses now (after an escalation or a fallback, not the one it began with).
+      await eventHook("PreCompact", { reason, conversationId: conv!.id });
       const r = await compactConversation(p, conv!, { provider: activeProvider, model: activeModel, window: opts.contextWindow, overhead, focus, auto: true, reason, hooks: opts.hooks, files, parts: breakdownParts(), signal, now: now(), newId });
       changed = !!r;
       mStep.status = "ok";
@@ -2128,7 +2145,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
           system,
           messages,
           tools: specs.length ? specs : undefined,
-          maxTokens: opts.maxTokens ?? ((opts.contextWindow ?? 0) >= 64_000 ? 8192 : 4096),
+          maxTokens: Math.min(opts.maxTokens ?? ((opts.contextWindow ?? 0) >= 64_000 ? 8192 : 4096), isSub && (run.budget ?? 0) > 0 ? Math.max(1, run.budget! - tokensUsed()) : Infinity),
           thinking: opts.thinking && opts.thinking !== "off" ? opts.thinking : undefined,
           promptCacheKey: cacheKey,
           stream: true as const,
@@ -2206,6 +2223,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
           await saveRun();
           continue;
         }
+        const stopResult = await eventHook("Stop", { run, conversationId: conv.id });
+        const continueReason = stopHookRetries.accept(stopResult);
+        if (continueReason) { appendUser(conv.history, continueReason); continue; }
         return await finish("done", turn.stopReason ?? "end_turn");
       }
 
@@ -2398,7 +2418,7 @@ export interface CompactChatInput {
   focus?: string;
   signal?: AbortSignal;
   /** `beforeCompact` may skip the compaction or add to its focus. */
-  hooks?: Pick<AgentHooks, "beforeCompact">;
+  hooks?: Pick<AgentHooks, "beforeCompact" | "onEvent">;
 }
 
 /** `/compact`: summarise a conversation's older messages now (not while it is running). Returns what changed. */
@@ -2407,6 +2427,8 @@ export async function compactChat(p: AgentPlatform, input: CompactChatInput): Pr
   const conv = await store.getConversation(input.conversationId);
   if (!conv) return undefined;
   const t = p.now ? p.now() : Date.now();
+  const hooks = await loadHooks(p, { task: `compact-${conv.id}`, mode: "ask", scope: { project: conv.projectId }, signal: input.signal }, input.hooks);
+  await boundedHook(() => hooks?.onEvent?.("PreCompact", { reason: "manual", conversationId: conv.id }), input.signal, 30000);
   const r = await compactConversation(p, conv, {
     provider: input.provider,
     model: input.model,

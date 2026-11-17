@@ -2769,6 +2769,7 @@
     }
   ],
   "capabilities": [
+    { "id": "host.process", "commands": ["sh", "bash", "node", "python3"], "roots": ["${workspace}"], "reason": "Run configured hooks through the host command allowlist, bounded output and timeout." },
     {
       "id": "model",
       "reason": "Talk to the model you chose in Settings › Models. Keys stay in Mini."
@@ -2811,6 +2812,7 @@
     }
   ],
   "settings": [
+    { "key": "hooks", "type": "string", "title": "Hooks", "description": "Version 1 hook configuration as JSON. User hooks run before .mini/hooks.json project hooks.", "default": "" },
     {
       "key": "defaultMode",
       "type": "enum",

@@ -11,6 +11,8 @@ const INVOKE_WAIT_MS = 120_000;
 export function createWorkerPlatform(ctx: WorkerCtx): AgentPlatform {
   const runs = new Map<string, Run>();
   return {
+    hookSettings: async () => ctx.settings?.hooks,
+    runHookCommand: (input) => ctx.cap("host.process", "run", input),
     async *complete(req: CompleteRequest): AsyncIterable<ModelChunk> {
       const out = await ctx.cap<unknown>("model", "complete", req);
       const chunks = Array.isArray(out) ? out : out && typeof out === "object" && Array.isArray((out as { chunks?: unknown }).chunks) ? (out as { chunks: unknown[] }).chunks : [out];

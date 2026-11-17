@@ -1044,11 +1044,24 @@ type MaybePromise<T> = Promise<T> | T;
 
 /** Callbacks the loop makes at fixed points. A hook can tighten or redirect a call, never widen what the mode allows. */
 export interface AgentHooks {
-  beforeToolCall?: (ctx: { action: string; input: unknown; risk: RiskClass; run: Run }) => MaybePromise<{ decision?: PermissionDecision; input?: unknown; reason?: string } | void>;
-  afterToolResult?: (ctx: { action: string; input: unknown; result: InvokeResponse; step: Step; run: Run }) => MaybePromise<void>;
+  callbackTimeoutMs?: number;
+  inheritedProjectInstructions?: ProjectContextInfo;
+  onEvent?: (event: HookEvent, payload: Record<string, unknown>) => MaybePromise<HookOutput | void>;
+  beforeToolCall?: (ctx: { mode?: Mode; action: string; input: unknown; risk: RiskClass; run: Run }) => MaybePromise<{ decision?: PermissionDecision; input?: unknown; reason?: string } | void>;
+  afterToolResult?: (ctx: { mode?: Mode; action: string; input: unknown; result: InvokeResponse; step: Step; run: Run }) => MaybePromise<void>;
   beforeCompact?: (ctx: { conversation: Conversation; reason: "manual" | "threshold" | "overflow" }) => MaybePromise<{ focus?: string; skip?: boolean } | void>;
   onSettled?: (ctx: { run: Run; conversation: Conversation }) => MaybePromise<void>;
 }
+
+export interface AgentPlatform {
+  hookSettings?: () => Promise<unknown>;
+  runHookCommand?: (input: { command: string; args?: string[]; stdin: string; timeoutMs: number }, scope?: RunContext) => Promise<unknown>;
+}
+
+export type HookEvent = "SessionStart" | "UserPromptSubmit" | "PreToolUse" | "PostToolUse" | "Stop" | "SubagentStop" | "PreCompact" | "Notification";
+export type HookSpec = { id: string; actionPattern?: string; timeoutMs?: number; handler: { kind: "command"; command: string; args?: string[] } | { kind: "builtin"; name: string } };
+export type HookConfig = { version: 1; events: Partial<Record<HookEvent, HookSpec[]>> };
+export type HookOutput = { decision?: PermissionDecision | "continue"; reason?: string; updatedInput?: unknown; additionalContext?: string };
 
 /** What the loop needs from the object that pauses and steers it. Implemented in `control.ts`. */
 export interface RunControl {

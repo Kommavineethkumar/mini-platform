@@ -37,6 +37,8 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
   const host = o.hostUrl.replace(/\/+$/, "");
   const runs = new Map<string, Run>();
   return {
+    hookSettings: async () => mini.settings?.hooks,
+    runHookCommand: (input) => mini.cap("host.process", "run", input),
     complete(req: CompleteRequest, signal?: AbortSignal): AsyncIterable<ModelChunk> {
       return abortable(mini.capStream<ModelChunk>("model", "complete", req), signal);
     },

@@ -1,0 +1,93 @@
+import { boundedHook } from "./hooks";
+import { evaluatePermissionRules, matchActionPattern } from "./permissions";
+import { contentOf } from "./snapshots";
+import type { AgentHooks, AgentPlatform, HookConfig, HookEvent, HookOutput, HookSpec, Mode, PermissionRule, RunContext } from "./types";
+
+export const HOOK_EVENTS: HookEvent[] = ["SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "SubagentStop", "PreCompact", "Notification"];
+const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+export function parseHookConfig(raw: unknown): HookConfig {
+  if (typeof raw === "string" && new TextEncoder().encode(raw).length > 262144) throw new Error("Hooks config exceeds 256 KiB");
+  const v: unknown = typeof raw === "string" ? JSON.parse(raw) : raw;
+  if (!record(v) || v.version !== 1 || !record(v.events)) throw new Error("Invalid hooks config version or events");
+  const events: HookConfig["events"] = {};
+  for (const [event, specs] of Object.entries(v.events)) {
+    if (!HOOK_EVENTS.includes(event as HookEvent) || !Array.isArray(specs) || specs.length > 100) throw new Error("Invalid hook event");
+    events[event as HookEvent] = specs.map((s: unknown): HookSpec => {
+      if (!record(s) || typeof s.id !== "string" || !s.id || !record(s.handler)) throw new Error("Invalid hook spec");
+      if (s.actionPattern !== undefined && typeof s.actionPattern !== "string") throw new Error("Invalid hook pattern");
+      if (s.timeoutMs !== undefined && (typeof s.timeoutMs !== "number" || !Number.isFinite(s.timeoutMs) || s.timeoutMs <= 0 || s.timeoutMs > 30000)) throw new Error("Invalid hook timeout");
+      const h = s.handler;
+      if (h.kind === "builtin" && typeof h.name === "string" && h.name) return { id: s.id, actionPattern: s.actionPattern, timeoutMs: s.timeoutMs, handler: { kind: "builtin", name: h.name } };
+      if (h.kind !== "command" || typeof h.command !== "string" || !h.command || h.command.includes("\0") || (h.args !== undefined && (!Array.isArray(h.args) || !h.args.every((a) => typeof a === "string")))) throw new Error("Invalid command hook");
+      return { id: s.id, actionPattern: s.actionPattern, timeoutMs: s.timeoutMs, handler: { kind: "command", command: h.command, args: h.args } };
+    });
+  }
+  return { version: 1, events };
+}
+export type SourcedHook = { event: HookEvent; spec: HookSpec; source: "user" | "project" };
+export function mergeHookConfigs(user?: HookConfig, project?: HookConfig): SourcedHook[] {
+  return ([{ config: user, source: "user" }, { config: project, source: "project" }] as const).flatMap(({ config, source }) => HOOK_EVENTS.flatMap((event) => (config?.events[event] ?? []).map((spec) => ({ event, spec, source }))));
+}
+export function parseHookOutput(raw: unknown): HookOutput {
+  if (typeof raw !== "string" || new TextEncoder().encode(raw).length > 65536) throw new Error("Hook output exceeds 64 KiB or is not text");
+  const v: unknown = JSON.parse(raw);
+  if (!record(v) || (v.decision !== undefined && !["allow", "ask", "deny", "continue"].includes(String(v.decision))) || (v.reason !== undefined && typeof v.reason !== "string") || (v.additionalContext !== undefined && typeof v.additionalContext !== "string")) throw new Error("Malformed hook output");
+  return v as HookOutput;
+}
+/** Builtins are compiled here, never imported from project files. */
+export const BUILTIN_HOOKS: Readonly<Record<string, (payload: Record<string, unknown>) => HookOutput>> = Object.freeze({
+  "deny": (): HookOutput => ({ decision: "deny", reason: "Blocked by the deny builtin" }),
+});
+export function configuredHooks(entries: SourcedHook[], p: AgentPlatform, context: { mode: Mode; rules?: PermissionRule[]; task: string; scope?: RunContext; signal?: AbortSignal }, existing?: AgentHooks): AgentHooks {
+  const dispatch = async (event: HookEvent, payload: Record<string, unknown>): Promise<HookOutput> => {
+    let result: HookOutput = {};
+    for (const { event: wanted, spec, source } of entries) {
+      if (wanted !== event || (spec.actionPattern && (typeof payload.action !== "string" || !matchActionPattern(spec.actionPattern, payload.action)))) continue;
+      const out = await boundedHook(async () => {
+        if (spec.handler.kind === "builtin") {
+          const handler = BUILTIN_HOOKS[spec.handler.name];
+          if (!handler) throw new Error(`Unknown builtin hook ${spec.handler.name}`);
+          return handler({ ...payload, event, source, hookId: spec.id });
+        }
+        const input = { command: spec.handler.command, args: spec.handler.args, stdin: JSON.stringify({ ...payload, event, source, hookId: spec.id }), timeoutMs: spec.timeoutMs ?? 5000 };
+        const rule = evaluatePermissionRules(context.rules, { action: "host.process.run", input });
+        if (rule.decision === "deny" || rule.decision === "ask" || (payload.mode !== undefined ? payload.mode !== "full" : record(payload.run) && payload.run.mode !== "full") || context.mode !== "full") throw new Error("Hook command blocked by permission policy");
+        if (!p.runHookCommand) throw new Error("Host process capability unavailable");
+        const output = await p.runHookCommand(input, context.scope);
+        if (!record(output) || output.code !== 0 || output.truncated === true || (record(output.truncated) && (output.truncated.stdout === true || output.truncated.stderr === true)) || output.timedOut === true) throw new Error("Hook command failed or output was truncated");
+        return parseHookOutput(output.stdout);
+      }, context.signal, spec.timeoutMs);
+      result = { ...result, ...out, additionalContext: [result.additionalContext, out.additionalContext].filter(Boolean).join("\n") || undefined, decision: result.decision === "deny" || out.decision === "deny" ? "deny" : result.decision === "ask" || out.decision === "ask" ? "ask" : out.decision ?? result.decision };
+      if (out.updatedInput !== undefined) payload = { ...payload, input: out.updatedInput };
+      if (result.decision === "deny") break;
+    }
+    return result;
+  };
+  return {
+    ...existing,
+    callbackTimeoutMs: 30000,
+    onEvent: async (event, payload) => { const first = await boundedHook(() => existing?.onEvent?.(event, payload), context.signal); if (first?.decision === "deny") return first; const next = await dispatch(event, payload); return { ...first, ...next, decision: first?.decision === "ask" && next.decision !== "deny" ? "ask" : next.decision ?? first?.decision, additionalContext: [first?.additionalContext, next.additionalContext].filter(Boolean).join("\n") || undefined }; },
+    beforeToolCall: async (ctx) => {
+      const first = await boundedHook(() => existing?.beforeToolCall?.(ctx), context.signal);
+      if (first?.decision === "deny") return first;
+      const result = await dispatch("PreToolUse", { ...ctx, input: first?.input ?? ctx.input });
+      return { decision: result.decision === "continue" ? "deny" : result.decision === "allow" && first?.decision === "ask" ? "ask" : result.decision ?? first?.decision, reason: result.reason, input: result.updatedInput ?? first?.input };
+    },
+    afterToolResult: async (ctx) => { await boundedHook(() => existing?.afterToolResult?.(ctx), context.signal); await dispatch("PostToolUse", ctx); },
+  };
+}
+export async function loadHooks(p: AgentPlatform, context: Parameters<typeof configuredHooks>[2], existing?: AgentHooks): Promise<AgentHooks | undefined> {
+  const userRaw = await p.hookSettings?.();
+  const user = userRaw === undefined || userRaw === null || userRaw === "" ? undefined : parseHookConfig(userRaw);
+  let project: HookConfig | undefined;
+  if (context.scope?.project || context.scope?.workspace) {
+    const reader = (await p.listTools()).find((a) => ["editor.read.v1", "files.read.v1"].includes(a.id));
+    const decision = reader ? evaluatePermissionRules(context.rules, { action: reader.id, input: { path: ".mini/hooks.json" } }).decision : undefined;
+    if (reader && decision !== "deny") {
+      const res = await p.invoke(reader.id, { path: ".mini/hooks.json" }, context.task, decision === "ask" && context.mode === "full" ? "ask" : context.mode, context.scope).catch(() => undefined);
+      if (res?.status === "ok") { const text = contentOf(res.output); if (text?.trim()) project = parseHookConfig(text); }
+    }
+  }
+  const entries = mergeHookConfigs(user, project);
+  return entries.length ? configuredHooks(entries, p, context, existing) : existing;
+}
