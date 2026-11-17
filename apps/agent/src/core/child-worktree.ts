@@ -4,6 +4,9 @@ import type { AgentPlatform } from "./types";
 export function resolveChildInput(action: string, input: unknown, root: string, workspace = root.slice(0, root.lastIndexOf("/")) || "/"): unknown {
   const out: Record<string, unknown> = input && typeof input === "object" && !Array.isArray(input) ? { ...input } : {};
   const relative = /^(editor|files)\./.test(action);
+  if (relative && !(workspace === "/" || root === workspace || root.startsWith(`${workspace}/`))) {
+    throw new Error("Child worktree is outside the workspace folder; editor/files actions cannot reach it. Use process commands in the child worktree.");
+  }
   const path = (value: string) => {
     if (value.includes("\0") || value.includes("\\") || value.split("/").includes("..")) throw new Error("Child path is outside its worktree.");
     const prefix = root.slice(workspace.length).replace(/^\//, "");
@@ -35,8 +38,10 @@ export async function isolatedChildPlatform(p: AgentPlatform, spec: { isolation?
   };
   const check = async (path: string) => {
     if (!p.statPath) return;
-    const parts = path.slice(wt.repo.length).split("/").filter(Boolean);
-    let current = wt.repo;
+    const boundary = wt.path.startsWith(`${wt.repo}/`) ? wt.repo : wt.path;
+    const parts = path.slice(boundary.length).split("/").filter(Boolean);
+    let current = boundary;
+    if ((await p.statPath(current)).kind === "symlink") throw new Error("Child path follows a symlink outside its worktree boundary.");
     for (const part of parts) {
       current += `/${part}`;
       if ((await p.statPath(current)).kind === "symlink") throw new Error("Child path follows a symlink outside its worktree boundary.");
@@ -48,10 +53,13 @@ export async function isolatedChildPlatform(p: AgentPlatform, spec: { isolation?
     invoke: async (action: string, input: unknown, ...args: Parameters<AgentPlatform["invoke"]> extends [string, unknown, ...infer R] ? R : never) => {
       if (action === "terminal.input.v1") throw new Error("Writing to shared terminal sessions is unavailable in an isolated child.");
       if (action === "files.checkpoint.restore.v1") throw new Error("Checkpoint restore by id is unavailable in an isolated child.");
-      const resolved = resolveChildInput(action, input, wt.path, wt.repo);
+      if (/^(editor|files)\./.test(action) && !wt.workspaceFolder) {
+        throw new Error("Workspace folder is unknown; cannot verify that it equals the repository. Editor/files actions are unavailable in this child. Update the host to expose workspaceFolder or use process commands.");
+      }
+      const resolved = resolveChildInput(action, input, wt.path, wt.workspaceFolder ?? wt.repo);
       if (resolved && typeof resolved === "object") for (const [key, value] of Object.entries(resolved)) {
         if (["path", "cwd", "directory", "source", "destination", "from", "to", "paths"].includes(key)) {
-          for (const path of Array.isArray(value) ? value : [value]) if (typeof path === "string") await check(path.startsWith("/") ? path : `${wt.repo}/${path}`);
+          for (const path of Array.isArray(value) ? value : [value]) if (typeof path === "string") await check(path.startsWith("/") ? path : `${wt.workspaceFolder === "/" ? "" : wt.workspaceFolder}/${path}`);
         }
       }
       return p.invoke(action, resolved, ...args);

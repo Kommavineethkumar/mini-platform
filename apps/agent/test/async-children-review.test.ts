@@ -15,7 +15,7 @@ function fixture() {
 }
 function platform() {
   return Object.assign(new FakePlatform(), {
-    createWorktree: vi.fn(async () => ({ path: "/repo/.mini/worktrees/child", repo: "/repo", branch: "child" })),
+    createWorktree: vi.fn(async () => ({ path: "/repo/.mini/worktrees/child", repo: "/repo", workspaceFolder: "/repo", branch: "child" })),
     bgStart: vi.fn(async (_input: { command: string; cwd?: string }) => ({ taskId: "bg" })),
     runHookCommand: vi.fn(async (_input: { command: string; stdin: string; timeoutMs: number; cwd?: string }) => ({})),
   });
@@ -114,4 +114,42 @@ it("rejects symlinks, traversal and absolute escapes before dispatch", async () 
   }
   expect(p.invocations).toHaveLength(0);
   expect(p.bgStart).not.toHaveBeenCalled();
+});
+
+it.each([
+  { repo: "/w/proj", workspaceFolder: "/w", path: "/w/proj/.mini/worktrees/child", prefix: "proj/.mini/worktrees/child" },
+  { repo: "/w", workspaceFolder: "/w/sub", path: "/w/sub/child", prefix: "child" },
+  { repo: "/w", workspaceFolder: "/", path: "/w/child", prefix: "w/child" },
+])("uses the workspace folder for editor/files paths: $workspaceFolder, $repo", async (wt) => {
+  const p = Object.assign(platform(), {
+    createWorktree: async () => ({ ...wt, branch: "child" }),
+    statPath: vi.fn(async (_path: string) => ({ kind: "dir" })),
+  });
+  const { platform: child } = await isolatedChildPlatform(p, { isolation: "worktree" });
+  await child.invoke("editor.write.v1", { path: "src/a.ts", content: "x" }, "task");
+  await child.invoke("files.move.v1", { source: `${wt.path}/a`, destination: `${wt.prefix}/b` }, "task");
+  expect(p.invocations[0].input).toEqual({ path: `${wt.prefix}/src/a.ts`, content: "x" });
+  expect(p.invocations[1].input).toMatchObject({ source: `${wt.prefix}/a`, destination: `${wt.prefix}/b` });
+  expect(p.statPath).toHaveBeenCalledWith(`${wt.path}/src/a.ts`);
+});
+
+it.each([
+  { repo: "/w", workspaceFolder: "/w/sub", path: "/w/.mini/worktrees/child", error: "outside the workspace" },
+  { repo: "/w", workspaceFolder: "/w/sub", path: "/w/submarine/child", error: "outside the workspace" },
+  { repo: "/w", path: "/w/.mini/worktrees/child", error: "Workspace folder is unknown" },
+])("refuses unreachable editor/files actions and confines processes: $path", async (wt) => {
+  const p = Object.assign(new FakePlatform(), {
+    createWorktree: async () => ({ ...wt, branch: "child" }),
+    bgStart: vi.fn(async (_input: { command: string; cwd?: string }) => ({ taskId: "bg" })),
+  });
+  const { platform: child } = await isolatedChildPlatform(p, { isolation: "worktree" });
+  for (const action of ["editor.write.v1", "files.write.v1", "files.list.v1"]) {
+    await expect(child.invoke(action, { path: "a" }, "task")).rejects.toThrow(wt.error);
+  }
+  expect(p.invocations).toHaveLength(0);
+  await child.invoke("shell.command.v1", { command: "pwd" }, "task");
+  expect(p.invocations[0].input).toEqual({ command: "pwd", cwd: wt.path });
+  await child.bgStart!({ command: "pwd" });
+  expect(p.bgStart.mock.calls[0][0].cwd).toBe(wt.path);
+  await expect(child.bgStart!({ command: "pwd", cwd: wt.repo })).rejects.toThrow("outside");
 });

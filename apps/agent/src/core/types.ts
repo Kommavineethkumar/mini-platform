@@ -1406,7 +1406,7 @@ export interface RunOptions { childDepth?: number; childRootRunId?: string }
 export interface AgentPlatform {
   statPath?(path: string): Promise<{ kind?: string }>;
   asyncChildren?: boolean;
-  createWorktree?(input: { branch: string; base?: string }): Promise<{ path: string; branch: string; head?: string; repo: string }>;
+  createWorktree?(input: { branch: string; base?: string }): Promise<{ path: string; branch: string; head?: string; repo: string; workspaceFolder?: string }>;
   finishChildWorktree?(worktree: { path: string; branch: string; head?: string; repo: string }): Promise<boolean>;
 }
 

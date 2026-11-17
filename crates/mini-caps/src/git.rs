@@ -613,7 +613,8 @@ fn op_worktree_add(repo: &Repo, call: &CapCall) -> MiniResult<Value> {
     git_ok(&repo.top, &a)?;
     let path = target.canonicalize().unwrap_or(target);
     let head = run_git(&path, &[s("rev-parse"), s("HEAD")]).ok().filter(|o| o.code == Some(0)).map(|o| o.stdout.trim().to_string());
-    Ok(json!({ "path": path.to_string_lossy(), "branch": branch, "head": head, "base": base, "repo": repo.top.to_string_lossy() }))
+    let workspace_folder = call.env.workspace_folder(&call.context).and_then(|w| w.canonicalize().ok());
+    Ok(json!({ "path": path.to_string_lossy(), "branch": branch, "head": head, "base": base, "repo": repo.top.to_string_lossy(), "workspaceFolder": workspace_folder }))
 }
 
 fn op_worktree_remove(repo: &Repo, call: &CapCall) -> MiniResult<Value> {
@@ -971,9 +972,20 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn worktree_reports_workspace_independently_of_repository() {
+        let (env, dir, _tmp) = repo();
+        let workspace = dir.parent().unwrap();
+        *env.workspace.lock().unwrap() = Some(workspace.to_path_buf());
+        let w = git(&env, "worktreeAdd", json!({"repo": dir, "branch": "child"})).await.unwrap();
+        assert_eq!(w["repo"], dir.to_string_lossy().as_ref());
+        assert_eq!(w["workspaceFolder"], workspace.to_string_lossy().as_ref());
+    }
+
+    #[tokio::test]
     async fn worktrees_are_created_listed_and_removed() {
         let (env, dir, _t) = repo();
         let w = git(&env, "worktreeAdd", json!({"branch": "mini/thread-1", "base": "main"})).await.unwrap();
+        assert_eq!(w["workspaceFolder"], dir.to_string_lossy().as_ref());
         let path = PathBuf::from(w["path"].as_str().unwrap());
         assert!(path.starts_with(dir.join(WORKTREE_DIR)));
         assert!(path.join("a.txt").exists());

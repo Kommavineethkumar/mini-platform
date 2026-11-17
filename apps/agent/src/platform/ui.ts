@@ -43,7 +43,7 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
     async createWorktree(input) {
       if (!mini.git) throw new Error("Git worktrees unavailable here.");
       const wt = await mini.git.worktreeAdd(input);
-      return { path: wt.path, branch: wt.branch, repo: wt.repo, ...(wt.head ? { head: wt.head } : {}) };
+      return { path: wt.path, branch: wt.branch, repo: wt.repo, ...(wt.workspaceFolder ? { workspaceFolder: wt.workspaceFolder } : {}), ...(wt.head ? { head: wt.head } : {}) };
     },
     async finishChildWorktree(wt) {
       if (!mini.git) return true;
