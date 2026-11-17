@@ -843,6 +843,8 @@ export interface BotRunAdmission {
 }
 
 export interface PromptTemplate {
+  model?: string;
+  mode?: Mode;
   id: string;
   name: string;
   description: string;
@@ -1082,6 +1084,7 @@ export interface AgentHooks {
 export interface AgentPlatform {
   hookSettings?: () => Promise<unknown>;
   fileAgentSettings?: () => Promise<unknown>;
+  fileCommandSettings?: () => Promise<unknown>;
   runHookCommand?: (input: { command: string; args?: string[]; stdin: string; timeoutMs: number }, scope?: RunContext) => Promise<unknown>;
 }
 
@@ -1404,4 +1407,18 @@ export interface AgentPlatform {
   asyncChildren?: boolean;
   createWorktree?(input: { branch: string; base?: string }): Promise<{ path: string; branch: string; head?: string; repo: string }>;
   finishChildWorktree?(worktree: { path: string; branch: string; head?: string; repo: string }): Promise<boolean>;
+}
+
+/** App-owned recurring prompt, kept separately from Recipes routines. */
+export interface ChatSchedule {
+  id: string;
+  chatId: string;
+  expression: string;
+  prompt: string;
+  enabled: boolean;
+  bot: boolean;
+  timeZone?: string;
+  nextRunAt: number;
+  lastRunAt?: number;
+  lastStatus?: "started" | "skipped" | "deferred";
 }

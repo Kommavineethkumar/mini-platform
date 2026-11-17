@@ -175,6 +175,7 @@ export type InspectorTab = "run" | "plan" | "files" | "timeline" | "context" | "
 export type BotStudioTab = "overview" | "builder" | "triggers" | "playground" | "runs";
 
 export interface UiState {
+  schedules?: import("../core/types").ChatSchedule[];
   ready: boolean;
   convs: ConversationSummary[];
   conv?: Conversation;

@@ -14,6 +14,7 @@ export function createWorkerPlatform(ctx: WorkerCtx): AgentPlatform {
   return {
     hookSettings: async () => ctx.settings?.hooks,
     fileAgentSettings: async () => ctx.settings?.agents,
+    fileCommandSettings: async () => ctx.settings?.commands,
     runHookCommand: async (input, scope) => ctx.cap("host.process", "run", { ...input, context: scope }),
     bgStart: (input, scope) => ctx.cap("host.process", "start", { ...input, context: scope }),
     bgStatus: (taskId) => ctx.cap("host.process", "status", { taskId }),

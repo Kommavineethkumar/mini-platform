@@ -1,3 +1,7 @@
+import { Scheduler, nextRun, parseScheduleCommand } from "../core/scheduler";
+import { startControllerScheduler } from "./controllerSchedules";
+import { expandSlashTemplate } from "../core/skills";
+import { loadFileCommands } from "../core/file-commands";
 import { netSnapshotDiffs } from "../core/snapshots";
 import { refreshBg } from "../core/bg-tasks";
 // UI-side state for the Agent app: conversations, runs, the session (with its follow-up queue), composer options.
@@ -185,6 +189,7 @@ export class Controller {
   private botEdits = new Map<string, BotSettings>();
   // ---- live sync (zero idle work): events wake the view; a timer runs only while a run is live and the view is seen
   private liveStarted = false;
+  private scheduler?: Scheduler;
   private disposed = false;
   private pollTimer: ReturnType<typeof setTimeout> | undefined;
   private pollDelay = LIVE_POLL_MS;
@@ -275,6 +280,7 @@ export class Controller {
       set: (patch) => this.set(patch),
       open: async (id) => { await this.open(id); },
       announce: () => this.announce(),
+      schedulesChanged: async () => { await this.refreshSchedules(); await this.scheduler?.tick(); },
       patchConv: (id, patch) => this.patchConv(id, patch),
       runBotTurn: (convId, text, extra, onRun, signal) => runTurn(this.platform, {
         text, conversationId: convId, mustExist: true,
@@ -542,6 +548,7 @@ export class Controller {
     clearTimeout(this.bindRetry);
     this.disposed = true;
     this.bots.dispose();
+    this.scheduler?.stop();
     this.stopPoll();
     clearTimeout(this.wakeTimer);
     clearTimeout(this.tasksTimer);
@@ -581,7 +588,8 @@ export class Controller {
       if (found.some(Boolean)) convs = await this.store.listConversations().catch(() => convs);
     }
     this.set({ convs, ready: true });
-    void this.loadTemplates();
+    await this.loadTemplates();
+    await this.startSchedules();
     let id = opts.conversationId;
     if (!id && opts.openLast) {
       const last = await this.mini.kv.get<string>(LAST_CONV).catch(() => undefined);
@@ -771,6 +779,7 @@ export class Controller {
   async open(id: string | undefined): Promise<boolean> {
     if (!id) {
       this.newChat();
+      await this.loadTemplates();
       return true;
     }
     const seq = ++this.navSeq;
@@ -831,6 +840,7 @@ export class Controller {
     } catch {
       // outside the shell
     }
+    await this.loadTemplates();
     return true;
   }
 
@@ -953,6 +963,7 @@ export class Controller {
   /** A new, empty chat. Runs in other chats keep going. */
   newChat() {
     this.enterNewChat(true);
+    void this.loadTemplates();
   }
 
   /** `restore`: a kept unsent message comes back into it if it is empty (not when one is being restored by hand). */
@@ -1691,7 +1702,14 @@ export class Controller {
   async send(text: string, opts: SendOptions = {}): Promise<boolean | void> {
     const t = text.trim();
     if (!t) return;
+    if (!opts.literal && /^\/schedule(?:\s|$)/i.test(t)) {
+      try { return await this.scheduleCommand(t); } catch (e) { this.note(errMessage(e)); return false; }
+    }
     if (!opts.literal && parseGoalCommand(t)) return this.goalCommand(t.replace(/^\/goal\b/i, "").trim());
+    if (!opts.literal) {
+      const expanded = expandSlashTemplate(text, this.state.templates);
+      if (expanded) { this.applyCommandOptions(expanded.template); return this.send(expanded.text, { ...opts, literal: true }); }
+    }
     const sendMode = this.state.interactionMode;
     if (this.state.failedSend) { this.set({ error: "Resolve the unsent message before sending another." }); return; }
     if (!this.state.models.length) {
@@ -2534,13 +2552,71 @@ export class Controller {
     });
   }
 
+  async refreshSchedules() {
+    this.set({ schedules: await this.store.listSchedules() });
+  }
+
+  async changeSchedule(id: string, enabled?: boolean) {
+    const schedule = (await this.store.listSchedules()).find(s => s.id === id);
+    if (!schedule) return;
+    if (enabled === undefined) {
+      await this.store.deleteSchedule(id);
+      if (schedule.bot) await this.store.modifyConversation(schedule.chatId, chat => { chat.botTriggers = chat.botTriggers?.filter(t => t.id !== id); });
+    }
+    else await this.store.saveSchedule({ ...schedule, enabled, nextRunAt: enabled ? nextRun(schedule.expression, Date.now(), schedule.timeZone) : schedule.nextRunAt });
+    await this.refreshSchedules();
+    await this.scheduler?.tick();
+    this.announce();
+  }
+
+  private async scheduleCommand(text: string): Promise<boolean> {
+    const command = parseScheduleCommand(text);
+    if (!command) return false;
+    if (command.kind === "list") { await this.refreshSchedules(); return true; }
+    if (command.kind === "delete") { await this.changeSchedule(command.id); return true; }
+    if (!this.state.conv) {
+      const at = Date.now();
+      const chat: Conversation = { id: partId("conv"), title: titleFrom(command.prompt), createdAt: at, updatedAt: at, items: [], history: [] };
+      await this.store.saveConversation(chat);
+      await this.open(chat.id);
+    }
+    const chat = this.state.conv;
+    if (!chat) throw new Error("Open a chat before creating a schedule.");
+    await this.store.saveSchedule({ id: partId("schedule"), chatId: chat.id, bot: !!chat.bot, expression: command.expression, prompt: command.prompt, enabled: true, nextRunAt: nextRun(command.expression, Date.now()) });
+    await this.refreshSchedules();
+    await this.scheduler?.tick();
+    this.announce();
+    return true;
+  }
+
+  private async startSchedules() {
+    if (this.scheduler || this.disposed) return;
+    const ctl = this;
+    this.scheduler = await startControllerScheduler({
+      get state() { return ctl.state; }, get disposed() { return ctl.disposed; },
+      store: this.store, mini: this.mini, platform: this.platform,
+      note: text => this.note(text), runOptions: id => this.runOptions(id),
+      refreshSchedules: () => this.refreshSchedules(), reload: id => this.open(id),
+    });
+  }
+
+  applyCommandOptions(template: PromptTemplate) {
+    if (template.mode) this.setMode(stricterMode(this.state.mode, template.mode));
+    if (template.model) this.setModel(template.model);
+  }
+
+  private templateLoad = 0;
   private async loadTemplates() {
+    const generation = ++this.templateLoad;
+    const context = this.memoryContext();
     try {
       const list = await this.mini.kv.get<PromptTemplate[]>(TEMPLATES_KEY);
       if (Array.isArray(list)) this.set({ templates: list.filter((t) => t && typeof t.name === "string" && typeof t.body === "string") });
-    } catch {
-      // no storage: only the built-in templates
-    }
+    } catch { /* Built-ins remain available. */ }
+    const result = await loadFileCommands(this.platform, { mode: this.state.mode, task: "Load slash commands", scope: context, rules: this.state.conv?.permissionRules });
+    if (generation !== this.templateLoad || this.disposed) return;
+    this.set({ templates: [...result.commands, ...this.state.templates.filter(t => !t.id.startsWith("file:") && !result.commands.some(c => c.name === t.name))] });
+    if (result.warnings.length) this.note(result.warnings.join("\n"));
   }
 
   /** Save one of the person's prompt templates; one with the same name is replaced. */
@@ -2553,14 +2629,14 @@ export class Controller {
     const others = this.state.templates.filter((t) => t.name !== name);
     if (others.length >= MAX_TEMPLATES) throw new Error(`You can keep at most ${MAX_TEMPLATES} templates; delete one first.`);
     const templates = [next, ...others];
-    await this.mini.kv.set(TEMPLATES_KEY, templates);
+    await this.mini.kv.set(TEMPLATES_KEY, templates.filter(t => !t.id.startsWith("file:")));
     this.set({ templates });
   }
 
   async deleteTemplate(id: string): Promise<void> {
     const templates = this.state.templates.filter((t) => t.id !== id);
     if (templates.length === this.state.templates.length) return;
-    await this.mini.kv.set(TEMPLATES_KEY, templates);
+    await this.mini.kv.set(TEMPLATES_KEY, templates.filter(t => !t.id.startsWith("file:")));
     this.set({ templates });
   }
 
@@ -3786,6 +3862,7 @@ export class Controller {
 
   /** One sync at a time; a reason that arrives meanwhile runs it once more. */
   private runSync(): Promise<boolean> {
+    void this.scheduler?.tick();
     if (this.inflight) {
       this.syncAgain = true;
       return this.inflight;

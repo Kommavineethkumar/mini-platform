@@ -1,0 +1,120 @@
+import type { ChatSchedule } from "./types";
+
+function field(raw: string, min: number, max: number): Set<number> {
+  const values = new Set<number>();
+  for (const part of raw.split(",")) {
+    const match = /^(\*|\d+(?:-\d+)?)(?:\/(\d+))?$/.exec(part);
+    if (!match) throw new Error(`Invalid cron field: ${raw}`);
+    const step = Number(match[2] ?? 1);
+    const bounds = match[1] === "*" ? [min, max] : match[1].split("-").map(Number);
+    const start = bounds[0]; const end = bounds[1] ?? (match[2] ? max : start);
+    if (step < 1 || start < min || end > max || start > end) throw new Error(`Invalid cron range: ${raw}`);
+    for (let n = start; n <= end; n += step) values.add(n);
+  }
+  return values;
+}
+
+/** Strictly after `after`, in the device's local calendar (or an explicit bot IANA zone). */
+export function nextRun(expression: string, after: number, timeZone?: string): number {
+  const interval = /^every\s+(\d+)\s*([mhd])$/i.exec(expression.trim());
+  if (interval) {
+    const ms = Number(interval[1]) * ({ m: 60000, h: 3600000, d: 86400000 }[interval[2].toLowerCase()] ?? 0);
+    if (!Number.isSafeInteger(ms) || ms < 60000) throw new Error("Invalid schedule interval");
+    return after + ms;
+  }
+  const parts = expression.trim().split(/\s+/);
+  if (parts.length !== 5) throw new Error("Expected five cron fields or every 30m, 2h, 1d");
+  const [minute, hour, dom, month, dow] = [field(parts[0], 0, 59), field(parts[1], 0, 23), field(parts[2], 1, 31), field(parts[3], 1, 12), field(parts[4], 0, 7)];
+  if (dow.has(7)) dow.add(0);
+  const formatter = timeZone ? new Intl.DateTimeFormat("en-US", { timeZone, minute: "numeric", hour: "numeric", hourCycle: "h23", day: "numeric", month: "numeric", weekday: "short" }) : undefined;
+  const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  let at = Math.floor(after / 60000) * 60000 + 60000;
+  const limit = at + 366 * 24 * 60 * 60000 * 8;
+  while (at < limit) {
+    const date = new Date(at);
+    const formatted = formatter?.formatToParts(date);
+    const value = (key: string, fallback: number) => formatted ? Number(formatted.find(p => p.type === key)?.value) : fallback;
+    const m = value("minute", date.getMinutes()), h = value("hour", date.getHours());
+    const d = dom.has(value("day", date.getDate()));
+    const w = dow.has(formatted ? days.indexOf(formatted.find(p => p.type === "weekday")?.value ?? "") : date.getDay());
+    // Cron uses OR when both day fields are restricted.
+    const dayOk = month.has(value("month", date.getMonth() + 1)) && (parts[2] === "*" ? w : parts[4] === "*" ? d : d || w);
+    // A wrong day or hour skips to the next hour boundary (never past a whole hour, so DST shifts cannot jump a match):
+    // a sparse cron then costs hours, not minutes, to search, and the UI thread does not stall.
+    if (!dayOk || !hour.has(h)) { at += (60 - m) * 60000; continue; }
+    if (minute.has(m)) return at;
+    at += 60000;
+  }
+  throw new Error("Cron has no occurrence in the next eight years");
+}
+
+export type ScheduleCommand = { kind: "list" } | { kind: "delete"; id: string } | { kind: "create"; expression: string; prompt: string };
+export function parseScheduleCommand(text: string): ScheduleCommand | undefined {
+  const match = /^\/schedule(?:\s+([\s\S]*))?$/i.exec(text.trim());
+  if (!match) return undefined;
+  const arg = (match[1] ?? "").trim();
+  if (arg === "list" || !arg) return { kind: "list" };
+  const del = /^delete\s+(\S+)$/.exec(arg);
+  if (del) return { kind: "delete", id: del[1] };
+  const create = /^(every\s+\d+\s*[mhd]|\S+\s+\S+\s+\S+\s+\S+\s+\S+)\s+([\s\S]+)$/i.exec(arg);
+  if (!create) throw new Error("Use /schedule <five cron fields|every 30m> <prompt>, list, or delete <id>");
+  nextRun(create[1], Date.now());
+  return { kind: "create", expression: create[1], prompt: create[2] };
+}
+
+export interface SchedulerHost {
+  list(): Promise<ChatSchedule[]>;
+  save(schedule: ChatSchedule, expectedNextRunAt?: number): Promise<void | boolean>;
+  busy(chatId: string): boolean | Promise<boolean>;
+  recipesAvailable(): Promise<boolean>;
+  run(schedule: ChatSchedule): Promise<void>;
+  error(error: unknown): void;
+}
+
+/** Persist the next fire before starting work, so restart catches up once. */
+export class Scheduler {
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  private stopped = true;
+  private ticking = false;
+  private active = new Set<string>();
+  constructor(private readonly host: SchedulerHost) {}
+  start() { this.stopped = false; void this.tick(); }
+  stop() { this.stopped = true; clearTimeout(this.timer); }
+  async tick() {
+    if (this.stopped || this.ticking) return;
+    clearTimeout(this.timer);
+    this.ticking = true;
+    let delay = Infinity;
+    try {
+      const schedules = await this.host.list();
+      const now = Date.now();
+      const recipes = schedules.some(s => s.bot && s.enabled) ? await this.host.recipesAvailable() : false;
+      for (const s of schedules) {
+        if (!s.enabled) continue;
+        if (s.nextRunAt <= now) {
+          const status = s.bot && recipes ? "deferred" : this.active.has(s.chatId) || await this.host.busy(s.chatId) ? "skipped" : "started";
+          const next = { ...s, nextRunAt: nextRun(s.expression, now, s.timeZone), lastRunAt: now, lastStatus: status } satisfies ChatSchedule;
+          if (await this.host.save(next, s.nextRunAt) === false) { delay = Math.min(delay, 60000); continue; }
+          if (status === "started" && !this.stopped) {
+            this.active.add(s.chatId);
+            void this.host.run(s).catch(e => this.host.error(e)).finally(() => this.active.delete(s.chatId));
+          }
+          delay = Math.min(delay, next.nextRunAt - now);
+        } else delay = Math.min(delay, s.nextRunAt - now);
+      }
+    } catch (e) { this.host.error(e); }
+    finally { this.ticking = false; if (!this.stopped && Number.isFinite(delay)) this.timer = setTimeout(() => void this.tick(), Math.min(60000, Math.max(1, delay))); }
+  }
+}
+
+export function scheduleExpression(args: Record<string, unknown>): string {
+  if (typeof args.every === "number") return `every ${args.every}m`;
+  if (typeof args.every === "string") return `every ${args.every}`;
+  if (typeof args.daily === "string") {
+    const [hour, minute] = args.daily.split(":").map(Number);
+    const days = Array.isArray(args.days) && args.days.every(d => typeof d === "number") ? args.days.join(",") : args.weekdays ? "1-5" : "*";
+    return `${minute} ${hour} * * ${days}`;
+  }
+  if (typeof args.cron === "string") return args.cron;
+  throw new Error("Unsupported bot schedule");
+}

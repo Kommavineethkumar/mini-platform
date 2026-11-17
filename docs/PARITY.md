@@ -1,5 +1,34 @@
 # Feature parity: original Mini (Swift/AppKit) vs mini-platform (Rust + apps)
 
+## Agent harness update, 2026-11-17
+
+The Agent app now supports rewind with file restoration, conversation forks, real project context and worktree tasks, and synchronous delegation with per-role permissions. Async children, background tasks, and crash resume are **in progress** in parallel work.
+
+### Configurable hooks
+
+`src/core/hook-config.ts` loads user settings before `.mini/hooks.json`. The JSON schema is `{ "version": 1, "events": { "PreToolUse": [{ "id": "check", "actionPattern": "files.*", "timeoutMs": 5000, "handler": { "kind": "builtin", "name": "deny" } }] } }`. Events are SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, Stop, SubagentStop, PreCompact, and Notification. Handlers are compiled builtins or commands with `command` and optional `args`. Output can contain `decision`, `reason`, and `additionalContext`. User command hooks are trusted configuration. Project command hooks require full access and permission policy approval; cloning a project does not silently run its hooks in read or ask mode. Execution and output sizes are bounded.
+
+### Goals, plans, and stalls
+
+`/goal <objective>` persists an objective, success criteria, evidence, limits, and usage on the conversation. `/goal pause`, `resume`, and `clear` control it. Model updates use `goal_update` and `goal_complete`; completion requires evidence for every criterion. `plan_step_update` changes approved plan steps during execution. Stall detection tracks repeated calls and results, repeated errors, and progress to stop unproductive continuation.
+
+### File agents and commands
+
+`.mini/agents/*.md` and the profile `agents` setting define delegate roles. Frontmatter sets name, description, model, mode, step limits, allowed actions, and skills. Project roles override profile roles; role permissions only narrow the parent. See `apps/agent/FILE_AGENTS.md`.
+
+`.mini/commands/*.md` and the profile `commands` setting define slash prompt templates. The profile setting uses the same JSON `{filename, content}` list as file agents. Frontmatter accepts `name`, `description`, `argument-hint`, optional `model`, and optional `mode`. The body expands `$ARGUMENTS` and `$1` through `$9`, including quoted arguments. Project commands override profile commands, appear in Composer autocomplete with descriptions, and cannot replace built-ins. Loading allows 64 commands and 32 KiB per file; unknown fields and invalid files produce warnings. A command mode can only narrow the chat mode.
+
+### In-app schedules
+
+`/schedule every 30m <prompt>` and `/schedule <minute hour dom month dow> <prompt>` persist recurring prompts without Recipes. Intervals support `m`, `h`, and `d`; cron supports stars, lists, ranges, and steps, using the local calendar. Restricted day-of-month and day-of-week fields use cron OR semantics. The prompt can invoke a file command or `/goal`. `/schedule list` shows the schedules and `/schedule delete <id>` removes one. Composer shows pause, resume, delete, next run time, and the last firing status.
+
+The UI controller owns a timeout runner with at most 60 seconds between checks. It runs while Agent is open, catches up once after downtime, and records `skipped` while the chat's scheduled run is still active. Stored bot schedule triggers use the same runner without Recipes. When Recipes is available, bot schedules defer to Recipes; ordinary-chat schedules continue locally. Bot schedules can preserve an IANA timezone.
+
+### Diff review
+
+The diff review loop supports hunk staging, line comments, and creating a pull request from reviewed changes. Rewind, forks, projects/worktrees, delegation, hooks, and diff review are implemented in the current Agent app; older wave estimates below describe historical planning.
+
+
 Audit date 2026-11-07. Author: parity agent. The original is read from `/home/claude/orig-mini` (README, ASIDE_PARITY, docs/, specs/, `Sources/Mini` 297 files / 133k lines plus 27 smaller modules). mini-platform is read from this checkout (`crates/`, `ui/shell`, `apps/*/manifest.json` and `src`). Every "done/partial/missing" below was checked by opening the code on both sides, not inferred from file names. Where the original's own docs say a feature is only fixture-tested, disabled or a prototype, the **Original** column says so: parity is measured against what the original actually has, not against its marketing.
 
 How to read the status column:
@@ -241,12 +270,12 @@ Owner names: an app (`browser app`, `agent app`, `terminal app`, `recipes app`, 
 | H12 Routines | shipped | partial | `apps/recipes` (`recipes.routine.fire.v1`, RoutineSheet) on host `schedule` cap (`crates/mini-host/src/schedule.rs`, minutes/hours/daily/weekdays/cron) | Runs only while Mini is open (same as original); no heartbeat (continue one chat), no suggestions from repeated prompts, agent cannot create routines (no action) | S | P1 | recipes app |
 | H13 Watchers | shipped | missing | – | No page-change watcher (a recipe could, but no diff/selector action exists) | M | P2 | browser app + recipes app |
 | H14 Run inspector, traces, replays | shipped | partial | `apps/agent/src/ui/RunView.tsx` (steps, time axis, access, receipt, tokens), shell Activity with filters and JSON export (`pages/activity`) | No saved traces, replay without model, tests | M | P2 | agent app |
-| H15 Rewind and fork | shipped | missing | – | No rewind/fork, no file checkpoints | M | P2 | agent app |
-| H16 Projects and task folders | shipped | partial | Context = workspace/project (`docs/ARCHITECTURE.md` § Context), passed to the agent prompt (`core/prompt.ts`) | No per-project folder + instructions + AGENTS.md injection, no per-chat folder | M | P1 | agent app + core: mini-host |
+| H15 Rewind and fork | shipped | done | `apps/agent/src/core/rewind-files.ts`, `ui/rewind.ts`, conversation branching in `ui/controller.ts` | File restoration and conversation forks implemented | M | P2 | agent app |
+| H16 Projects and task folders | shipped | done | `apps/agent/src/core/project-context.ts`, real project picker and worktree tasks | Project context, instructions, and worktrees implemented | M | P1 | agent app |
 | H17 Compaction, budgets, retries | shipped | done | `crates/mini-caps/src/model/retry.rs` (429/5xx/overloaded after 2, 6, 15 s, Retry-After, cancellable), `contextWindow` in `model/models`; `apps/agent` `core/compact.ts` (context meter, auto-compact at 75%, `/compact`), `tokenBudget` setting with a pause-and-ask card | No fast side model for summaries (the chosen model summarises) | – | – | agent app + core: mini-caps |
 | H18 Thinking, prompt caching | shipped | done | `model/complete` `thinking: off\|on\|hard` (Anthropic adaptive with budget fallback, OpenAI `reasoning_effort`, Ollama `think`), reasoning blocks streamed and sent back signed, Anthropic `cache_control`, OpenAI `prompt_cache_key`, cached tokens in usage (`crates/mini-caps/src/model/wire.rs`); Agent thinking picker and collapsed reasoning | `docs/CONTRACT.md` has no `model/complete` paragraph for the new fields yet (documented in `model/mod.rs`) | S | P2 | integrator |
-| H19 Sub-agents and plan | shipped | missing | – | No delegate, no todo checklist | M | P1 | agent app |
-| H20 Hooks | shipped | missing | – | No hooks | M | P2 | agent app |
+| H19 Sub-agents and plan | shipped | done | `core/subagents.ts`, `core/virtual.ts`, `plan_step_update` | Synchronous delegation implemented; async children in progress | M | P1 | agent app |
+| H20 Hooks | shipped | done | `core/hook-config.ts`, `core/hooks.ts` | User and project config with trust boundaries | M | P2 | agent app |
 | H21 Research mode | shipped | partial | Setting `research` + prompt text (`core/prompt.ts`) | Prompt-only; no isolated research store, no extra steps budget by default, no saved report | M | P2 | agent app |
 | H22 Site playbooks | shipped | missing | – | – | S | P2 | agent app |
 | H23 Computer use | shipped (optional, permission gated) | missing | – | No desktop control on any platform | L | P2 (decision) | new app + core: mini-caps |

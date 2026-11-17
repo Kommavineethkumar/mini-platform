@@ -1155,6 +1155,33 @@ export class AgentStore {
    * durable repair marker (`K.unindexed`). A reconcile that fails leaves the list as it is; the chats stay marked and are
    * tried again on the next list.
    */
+  async listSchedules(): Promise<import("./types").ChatSchedule[]> {
+    return await this.kv.get<import("./types").ChatSchedule[]>("agent:schedules:v1") ?? [];
+  }
+
+  private async mutateSchedules(change: (list: import("./types").ChatSchedule[]) => import("./types").ChatSchedule[] | false): Promise<boolean> {
+    const key = "agent:schedules:v1";
+    for (let attempt = 0; attempt < 20; attempt++) {
+      const previous = await this.kv.get<import("./types").ChatSchedule[]>(key);
+      const next = change(previous ?? []);
+      if (next === false) return false;
+      if (!this.kv.compareExchange) { await this.kv.set(key, next); return true; }
+      if (await this.kv.compareExchange(key, previous, next)) return true;
+    }
+    throw new Error("Schedules changed concurrently; try again.");
+  }
+
+  async saveSchedule(schedule: import("./types").ChatSchedule, expectedNextRunAt?: number): Promise<boolean> {
+    return this.mutateSchedules(list => {
+      if (expectedNextRunAt !== undefined && !list.some(s => s.id === schedule.id && s.enabled && s.nextRunAt === expectedNextRunAt)) return false;
+      return [...list.filter(s => s.id !== schedule.id), schedule];
+    });
+  }
+
+  async deleteSchedule(id: string): Promise<void> {
+    await this.mutateSchedules(list => list.filter(s => s.id !== id));
+  }
+
   async listConversations(): Promise<ConversationSummary[]> {
     const pending = await this.kv.get<unknown>(K.convIndexPending).catch(() => undefined);
     if (Array.isArray(pending) && pending.length) await this.reconcileIndex().catch(() => undefined);

@@ -588,12 +588,14 @@ export function Composer({ c, s, compact, placeholder, onTasks, hero }: { c: Con
         c.saveDraft(convId, keep);
         if (ta.current && ta.current.value === submitted) { edits.current++; setText(keep); }
       };
+      if (name === "schedule") { void c.send(submitted).then(sent => { if (sent) done(); }); return; }
       if (!taken && UI_COMMANDS.has(name)) {
         void uiCommand(name, arg, how).then((r) => { if (r !== false) done(typeof r === "string" ? r : ""); });
         return;
       }
       const tpl = taken ? undefined : expandSlashTemplate(submitted, s.templates ?? []);
       if (tpl) {
+        c.applyCommandOptions(tpl.template);
         if (tpl.template.interactionMode) c.setInteractionMode(tpl.template.interactionMode);
         void c.send(tpl.text, { literal: true, ...(how ? { how } : {}) }).then((sent) => { if (sent) done(); });
         return;
@@ -854,6 +856,14 @@ export function Composer({ c, s, compact, placeholder, onTasks, hero }: { c: Con
   }
   return (
     <div class={`composer-wrap${hero ? " hero" : ""}`}>
+      {(s.schedules ?? []).some(schedule => schedule.chatId === convId) && <section aria-label="Schedules" style={{ padding: 8 }}>
+        <small>Schedules</small>
+        {(s.schedules ?? []).filter(schedule => schedule.chatId === convId).map(schedule => <div key={schedule.id}>
+          <span title={schedule.id}>{schedule.id} · {schedule.expression} · {schedule.prompt} · {schedule.enabled ? new Date(schedule.nextRunAt).toLocaleString() : "Paused"} {schedule.lastStatus ? `· ${schedule.lastStatus}` : ""}</span>
+          <button type="button" onClick={() => void c.changeSchedule(schedule.id, !schedule.enabled)}>{schedule.enabled ? "Pause" : "Resume"}</button>
+          <button type="button" onClick={() => void c.changeSchedule(schedule.id)}>Delete</button>
+        </div>)}
+      </section>}
       <div class="composer-inner">
         {/* Over the backdrop the notices sit on one solid panel, so their washes read as they do on the page. */}
         {hero ? <div class="hero-notes">{notes}</div> : notes}
