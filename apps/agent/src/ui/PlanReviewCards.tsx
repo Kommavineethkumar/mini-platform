@@ -23,7 +23,7 @@ const PLAN_STATUS: Record<PlanArtifact["status"], { label: string; kind: PillKin
   completed: { label: "Completed", kind: "ok" },
   revised: { label: "Revised", kind: "neutral" },
 };
-const STEP_SPOKEN: Record<PlanStep["status"], string> = { done: "done", in_progress: "in progress", pending: "to do" };
+const STEP_SPOKEN: Record<PlanStep["status"], string> = { done: "done", in_progress: "in progress", pending: "to do", blocked: "blocked" };
 
 function StepMark({ status }: { status: PlanStep["status"] }) {
   const done = status === "done";

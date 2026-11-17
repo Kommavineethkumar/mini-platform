@@ -39,6 +39,7 @@ import {
   SUBMIT_REVIEW,
   TODO_TOOL,
   TODO_UPDATE_TOOL,
+  PLAN_STEP_UPDATE,
   answerText,
   applyTodoOps,
   execBotMemoryTool,
@@ -174,7 +175,7 @@ const REQUEST_WITHDRAWN = new Set<string | undefined>(["cancelled", "denied", "e
 const MAX_CLAIM_REQUESTS = 50;
 /** The loop's own tools that change state or wait for the person: never part of a parallel wave. */
 const SEQUENTIAL_TOOLS = new Set([
-  TODO_TOOL, TODO_UPDATE_TOOL, ASK_TOOL, ACTIVATE_TOOLS, ESCALATE_MODEL, FINISH_QUIET_CHECK, SUBMIT_PLAN, SUBMIT_REVIEW, HANDOFF_TOOL, DELEGATE_PARALLEL_TOOL,
+  TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, ASK_TOOL, ACTIVATE_TOOLS, ESCALATE_MODEL, FINISH_QUIET_CHECK, SUBMIT_PLAN, SUBMIT_REVIEW, HANDOFF_TOOL, DELEGATE_PARALLEL_TOOL,
   ...[...BOT_MEMORY_TOOLS].filter((name) => !READ_ONLY_VIRTUAL.has(name)),
 ]);
 /** Checkpoints kept per chat, files per checkpoint, and characters of inline file previews over all of a chat's checkpoints. */
@@ -980,7 +981,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
   // Spilled outputs the model may read back: this run's, and the ones earlier turns of the chat showed it.
   const knownOutputRefs = new Set<string>(outputRefsIn(conv.history));
   const makeSpecs = () =>
-    [...tools.specs, ...virtualSpecs({ ...virtualBase, escalate: escalationAvailable, todoUpdate: !!conv!.todo?.length, readOutput: knownOutputRefs.size > 0 })].sort((a, b) => a.name.localeCompare(b.name));
+    [...tools.specs, ...virtualSpecs({ ...virtualBase, executingPlan: !!executingPlan && !isSub && executingPlan.status === "executing", escalate: escalationAvailable, todoUpdate: !!conv!.todo?.length, readOutput: knownOutputRefs.size > 0 })].sort((a, b) => a.name.localeCompare(b.name));
   let specs = makeSpecs();
   const pinnedText = isSub ? "" : pinnedContextBlock(opts.pinnedContext ?? conv.pinnedContext);
   const system = systemPrompt({ ...opts, mode: guard.mode }, offered, now(), {
@@ -1037,15 +1038,6 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     conv!.updatedAt = run.endedAt;
     conv!.doneAt = run.endedAt;
     if (run.todo) conv!.todo = run.todo;
-    if (!isSub && executingPlan && status === "done") {
-      const completedPlan: PlanArtifact = {
-        ...executingPlan,
-        status: "completed",
-        steps: executingPlan.steps.map((s) => ({ ...s, status: "done" })),
-      };
-      run.plan = completedPlan;
-      if (conv!.activePlan?.id === completedPlan.id) conv!.activePlan = completedPlan;
-    }
     if (checkpointId) {
       // The chat can be put back to how it was before this run: its thread, its history, and the files the run wrote.
       syncCheckpoint();
@@ -1213,6 +1205,22 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
       const t = applyTodoOps(run.todo ?? conv!.todo, tu.input, now());
       if ("error" in t) return res(t.error, true);
       return saveTodo(tu, t.items);
+    }
+    if (tu.name === PLAN_STEP_UPDATE) {
+      const plan = conv!.activePlan;
+      if (isSub || !executingPlan || !plan || plan.id !== executingPlan.id || plan.status !== "executing") return res("There is no executing plan to update.", true);
+      const input = tu.input;
+      if (!isPlain(input) || typeof input.id !== "string" || !["pending", "in_progress", "done", "blocked"].some((status) => status === input.status)) return res("Provide a step id and status: pending, in_progress, done or blocked.", true);
+      const step = plan.steps.find((item) => item.id === input.id);
+      if (!step) return res("Unknown plan step id.", true);
+      const status = input.status;
+      if (status !== "pending" && status !== "in_progress" && status !== "done" && status !== "blocked") return res("Invalid step status.", true);
+      step.status = status;
+      if (plan.steps.every((item) => item.status === "done")) plan.status = "completed";
+      run.plan = plan;
+      await saveRun();
+      await saveConv();
+      return res(`Plan step ${step.id} marked ${status}.`);
     }
     if (tu.name === ASK_TOOL) {
       if (!p.ask) return res("This version of Mini cannot ask the person inside a task. Put the question in your reply and stop.", true);

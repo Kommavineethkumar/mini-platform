@@ -116,10 +116,10 @@ export function interactionPrompt(mode?: InteractionMode, activePlan?: PlanArtif
     ].join("\n");
   }
   if (activePlan && activePlan.steps.length && activePlan.status !== "completed" && activePlan.status !== "draft") {
-    const steps = activePlan.steps.slice(0, 30).map((st, i) => `${i + 1}. [${st.status}] ${clipLine(st.text, 200)}${st.verification ? ` (verify: ${clipLine(st.verification, 120)})` : ""}`);
+    const steps = activePlan.steps.slice(0, 30).map((st, i) => `${i + 1}. (${st.id}) [${st.status}] ${clipLine(st.text, 200)}${st.verification ? ` (verify: ${clipLine(st.verification, 120)})` : ""}`);
     return [
       `You are executing the approved plan "${clipLine(activePlan.title, 120)}". Work through its steps in order and verify each one.`,
-      "Keep the todo checklist in step with the plan: one item per step, marking each in_progress and done as you go. If a step turns out wrong, say so and explain the change instead of silently deviating.",
+      "Use plan_step_update with the step id to record in_progress, done, or blocked as work progresses; mark done only after verification. If a step turns out wrong, say so and explain the change instead of silently deviating.",
       ...steps,
     ].join("\n");
   }
