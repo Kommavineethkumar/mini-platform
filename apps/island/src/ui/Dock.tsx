@@ -77,19 +77,23 @@ export function Dock(p: DockProps) {
       <div ref={inner} class="dock-in">
         <div class="pill-wrap">
           {top ? (
-            <button type="button" class="pill" aria-haspopup="dialog" aria-expanded={open} aria-label={`${describe(top, now)}. ${open ? "Close" : "Open"} activity`} data-urgent={top.priority === "urgent" ? "1" : undefined} onClick={() => setOpen((o) => !o)}>
-              <Face a={top} now={now} />
-              {(rest.length > 0 || more > 0) && (
-                <span class="d-more" aria-hidden="true">
-                  {rest.map((x) => <span key={x.key} class="d-dot" title={x.title}><Icon name={iconFor(x)} size={11} /></span>)}
-                  {more > 0 && <span class="d-n">+{more}</span>}
-                </span>
-              )}
-            </button>
+            <>
+              <button type="button" class="pill" aria-haspopup="dialog" aria-expanded={open} aria-label={`${describe(top, now)}. ${open ? "Close" : "Open"} activity`} data-urgent={top.priority === "urgent" ? "1" : undefined} onClick={() => setOpen((o) => !o)}>
+                <Face a={top} now={now} />
+                {(rest.length > 0 || more > 0) && (
+                  <span class="d-more" aria-hidden="true">
+                    {rest.map((x) => <span key={x.key} class="d-dot" title={x.title}><Icon name={iconFor(x)} size={11} /></span>)}
+                    {more > 0 && <span class="d-n">+{more}</span>}
+                  </span>
+                )}
+              </button>
+              {p.voiceButton && p.voiceUp && <button type="button" class="vbtn" aria-label="Start voice" onClick={p.onStartVoice}><Icon name="mic" size={13} />Voice</button>}
+            </>
+          ) : p.voiceButton && p.voiceUp ? (
+            <button type="button" class="pill idle" aria-label="Start voice" onClick={p.onStartVoice}><Icon name="mic" size={13} /><span class="d-title">Voice</span></button>
           ) : (
-            <span class="pill idle" aria-label="Mini is idle"><Icon name="agent" size={13} /><span class="d-title muted">Mini</span></span>
+            <span class="pill idle" aria-label="Mini is idle"><Icon name="agent" size={13} /><span class="d-title">Mini</span></span>
           )}
-          {p.voiceButton && p.voiceUp && <button type="button" class="vbtn" aria-label="Start voice" onClick={p.onStartVoice}><Icon name="mic" size={13} />Voice</button>}
         </div>
         {open && all.length > 0 && (
           <div class="card" role="dialog" aria-label="Activity">
