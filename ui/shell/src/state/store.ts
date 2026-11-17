@@ -14,6 +14,7 @@ import {
 } from "./layout";
 import { pageIcon, pageTitle } from "./pages";
 import { canProbeWebPop, closeThisWindow, desktopRuntimeId, desktopWindowId, discoverPopWindows, findPopInstance, forgetDesktopPop, isDesktop, isPrimary, openNativeWindow, paramsFit, parseWindowMode, popFrameId, popUrl, probeWebPop, registerWebPop, requestWindows, runtimeUrl, setWebPopRefusalHandler, shouldAnswerUi, showMainWindow, windowsMeta, windowsSupported, type WindowMode } from "./popWindows";
+import { postDesktop } from "./occlusion";
 import { tabDrag, setTabDrag } from "./tabDrag";
 export { tabDrag, setTabDrag } from "./tabDrag";
 import { outsideTabDrop, tabDropRequest } from "./tabDrop";
@@ -666,9 +667,12 @@ export function closeApp(appId: string) {
   });
   // The views are gone; now the host ends what the app is still doing (worker calls, terminals) and revokes its tokens.
   const name = appById.value.get(appId)?.manifest.name ?? "App";
+  // Native pages (the Browser's) draw above the shell, so one left behind would cover the window with nothing to close it: once the app can
+  // no longer make new ones (its tokens are revoked), the desktop closes every page it still has, whichever view owned it.
+  const closePages = () => postDesktop({ type: "app.stopped", appId });
   api.stopApp(appId)
-    .then(() => { toast(`${name} stopped.`); void refreshSessions(); })
-    .catch((e) => toast(`${name} closed, but it could not be stopped: ${explain(e)}`, { icon: "warn" }));
+    .then(() => { closePages(); toast(`${name} stopped.`); void refreshSessions(); })
+    .catch((e) => { closePages(); toast(`${name} closed, but it could not be stopped: ${explain(e)}`, { icon: "warn" }); });
 }
 export async function refreshSessions() {
   try { sessions.value = await api.sessions(); } catch { /* older host or offline: no sessions */ }

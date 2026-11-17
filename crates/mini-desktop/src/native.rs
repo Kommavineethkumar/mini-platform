@@ -2520,6 +2520,13 @@ impl Native {
         }
     }
 
+    /// Close every native page of an app the person stopped, whatever view instance owns it.
+    pub fn close_pages_for_app(&mut self, app_id: &str) {
+        for id in self.registry.ids_for(app_id, None) {
+            let _ = self.close(&id);
+        }
+    }
+
     fn close(&mut self, id: &str) -> MiniResult<()> {
         self.close_inspectors_for_page(id);
         // Whatever the page was waiting for is answered (dismissed, denied, cancelled) before it goes.

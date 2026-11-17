@@ -74,6 +74,21 @@ pub fn is_window_id(s: &str) -> bool {
     s == MAIN_WINDOW || s.strip_prefix("win_").is_some_and(|n| !n.is_empty() && n.len() <= 12 && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
+/// A view instance as the shell names it (`v_lz3k9a1x2b`, `pop_win_2.v_abc`): the same rule the webview capability applies to `viewInstance`.
+fn parse_instance_id(v: &Value, key: &str) -> MiniResult<String> {
+    match v.get(key).and_then(|x| x.as_str()) {
+        Some(s) if !s.is_empty() && s.len() <= 128 && !s.chars().any(char::is_control) => Ok(s.to_string()),
+        _ => Err(MiniError::invalid(format!("{key} must be 1 to 128 printable characters."))),
+    }
+}
+
+fn parse_app_id(v: &Value, key: &str) -> MiniResult<String> {
+    match v.get(key).and_then(|x| x.as_str()) {
+        Some(s) if (1..=128).contains(&s.len()) && s.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'_' | b'-')) => Ok(s.to_string()),
+        _ => Err(MiniError::invalid(format!("{key} is not an app id."))),
+    }
+}
+
 fn parse_window_id(v: &Value, key: &str) -> MiniResult<String> {
     v.get(key).and_then(|x| x.as_str()).filter(|x| is_window_id(x)).map(str::to_string).ok_or_else(|| MiniError::invalid(format!("{key} is not a window id.")))
 }
@@ -342,6 +357,9 @@ pub enum ShellIpc {
     RuntimePull { window_id: String, edge: AbsorbEdge },
     /// `{type:"view.closed", viewInstance}`: a shell view closed, so any native pages it still owns must close now.
     ViewClosed { view_instance: String },
+    /// `{type:"app.stopped", appId}`: the person closed and stopped an app, so every native page it still has must close now (whichever
+    /// view instance owns it: a parked or hidden frame, a page adopted by a view that is gone).
+    AppStopped { app_id: String },
     /// `{type:"windows"}`: send me the list of open pop-outs (`__MINI_SHELL__.windows`). The desktop also pushes it
     /// to every window whenever a pop-out opens or closes.
     Windows,
@@ -496,7 +514,8 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
         Some("runtime.absorbed") => parse_runtime_absorbed(&v),
         Some("runtime.focus") => Ok(ShellIpc::RuntimeFocus { window_id: parse_window_id(&v, "windowId")? }),
         Some("runtime.pull") => Ok(ShellIpc::RuntimePull { window_id: parse_window_id(&v, "windowId")?, edge: parse_edge(&v, Some(AbsorbEdge::Auto))? }),
-        Some("view.closed") => Ok(ShellIpc::ViewClosed { view_instance: parse_window_id(&v, "viewInstance")? }),
+        Some("view.closed") => Ok(ShellIpc::ViewClosed { view_instance: parse_instance_id(&v, "viewInstance")? }),
+        Some("app.stopped") => Ok(ShellIpc::AppStopped { app_id: parse_app_id(&v, "appId")? }),
         Some("occlude") => match v.get("on").and_then(|o| o.as_bool()) {
             Some(on) => Ok(ShellIpc::Occlude { on }),
             None => Err(MiniError::invalid("on must be true or false.")),
@@ -634,6 +653,27 @@ fn open_with_command(url: &str) -> MiniResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_closed_view_is_named_by_its_instance_id_not_a_window_id() {
+        // The shell's view ids look like `v_lz3k9a1x2b`, a pop-out's like `pop_win_1.v_abc`: both are instances of pages.
+        for id in ["v_lz3k9a1x2b", "pop_win_1", "pop_win_2.v_abc12", "main", "win_3"] {
+            assert_eq!(parse(&format!(r#"{{"type":"view.closed","viewInstance":"{id}"}}"#)).unwrap(), ShellIpc::ViewClosed { view_instance: id.into() }, "{id}");
+        }
+        for bad in [r#"{"type":"view.closed"}"#, r#"{"type":"view.closed","viewInstance":""}"#, r#"{"type":"view.closed","viewInstance":7}"#, r#"{"type":"view.closed","viewInstance":"a\nb"}"#] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
+        let long = format!(r#"{{"type":"view.closed","viewInstance":"{}"}}"#, "v".repeat(129));
+        assert!(parse(&long).is_err());
+    }
+
+    #[test]
+    fn a_stopped_app_is_named_by_its_id() {
+        assert_eq!(parse(r#"{"type":"app.stopped","appId":"dev.mini.browser"}"#).unwrap(), ShellIpc::AppStopped { app_id: "dev.mini.browser".into() });
+        for bad in [r#"{"type":"app.stopped"}"#, r#"{"type":"app.stopped","appId":""}"#, r#"{"type":"app.stopped","appId":"a b"}"#, r#"{"type":"app.stopped","appId":3}"#] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
+    }
 
     #[test]
     fn window_ops_parse() {

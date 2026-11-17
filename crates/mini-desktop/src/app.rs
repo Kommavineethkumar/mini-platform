@@ -665,6 +665,7 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                     }
                 }
                 ShellIpc::ViewClosed { view_instance } => native.close_pages_for_instance(&view_instance),
+                ShellIpc::AppStopped { app_id } => native.close_pages_for_app(&app_id),
                 ShellIpc::Window(WindowOp::Title(t)) => native.set_pop_title(&win, &t),
                 ShellIpc::Windows => native.push_windows(Some(&win)),
                 // System-wide shortcuts belong to the main window's shell (the voice island lives there).

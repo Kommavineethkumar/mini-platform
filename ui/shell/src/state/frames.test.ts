@@ -127,3 +127,34 @@ describe("frame lifecycle", () => {
     expect(f.parked.value).toHaveLength(0);
   });
 });
+
+describe("native pages when a view or an app is closed", () => {
+  const withDesktop = () => {
+    const sent: Record<string, unknown>[] = [];
+    const w = window as unknown as { __MINI__?: unknown; ipc?: unknown };
+    w.__MINI__ = { desktop: true };
+    w.ipc = { postMessage: (m: string) => void sent.push(JSON.parse(m)) };
+    return { sent, done: () => { delete w.__MINI__; delete w.ipc; } };
+  };
+
+  it("tells the desktop which view closed by its own id (v_…), so the pages that view owns close with it", async () => {
+    const { s } = await setup(["d.1"]);
+    const d = withDesktop();
+    const id = s.openView({ appId: "d.1" })!;
+    s.closeView(id);
+    expect(d.sent.filter((m) => m.type === "view.closed")).toEqual([{ type: "view.closed", viewInstance: id }]);
+    expect(id).toMatch(/^v_/); // the desktop must accept this shape: it once only took `main` and `win_N`
+    d.done();
+  });
+
+  it("'Close and stop the app' also has the desktop close every native page the app still has, once it can make no more", async () => {
+    const { s } = await setup(["d.1"]);
+    const d = withDesktop();
+    s.openView({ appId: "d.1" });
+    s.closeApp("d.1");
+    expect(d.sent.some((m) => m.type === "app.stopped")).toBe(false); // not before the host has stopped the app (its tokens revoked)
+    await vi.advanceTimersByTimeAsync(0);
+    expect(d.sent.filter((m) => m.type === "app.stopped")).toEqual([{ type: "app.stopped", appId: "d.1" }]);
+    d.done();
+  });
+});
