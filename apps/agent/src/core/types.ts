@@ -1085,7 +1085,7 @@ export interface AgentPlatform {
   hookSettings?: () => Promise<unknown>;
   fileAgentSettings?: () => Promise<unknown>;
   fileCommandSettings?: () => Promise<unknown>;
-  runHookCommand?: (input: { command: string; args?: string[]; stdin: string; timeoutMs: number }, scope?: RunContext) => Promise<unknown>;
+  runHookCommand?: (input: { command: string; args?: string[]; stdin: string; timeoutMs: number; cwd?: string }, scope?: RunContext) => Promise<unknown>;
 }
 
 export type HookEvent = "SessionStart" | "UserPromptSubmit" | "PreToolUse" | "PostToolUse" | "Stop" | "SubagentStop" | "PreCompact" | "Notification";
@@ -1404,6 +1404,7 @@ export interface ChildJob {
 export interface Run { childJobs?: ChildJob[] }
 export interface RunOptions { childDepth?: number; childRootRunId?: string }
 export interface AgentPlatform {
+  statPath?(path: string): Promise<{ kind?: string }>;
   asyncChildren?: boolean;
   createWorktree?(input: { branch: string; base?: string }): Promise<{ path: string; branch: string; head?: string; repo: string }>;
   finishChildWorktree?(worktree: { path: string; branch: string; head?: string; repo: string }): Promise<boolean>;

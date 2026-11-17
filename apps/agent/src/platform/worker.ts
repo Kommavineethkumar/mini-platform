@@ -12,6 +12,7 @@ const INVOKE_WAIT_MS = 120_000;
 export function createWorkerPlatform(ctx: WorkerCtx): AgentPlatform {
   const runs = new Map<string, Run>();
   return {
+    statPath: (path) => ctx.cap("host.fs", "stat", { path }),
     hookSettings: async () => ctx.settings?.hooks,
     fileAgentSettings: async () => ctx.settings?.agents,
     fileCommandSettings: async () => ctx.settings?.commands,

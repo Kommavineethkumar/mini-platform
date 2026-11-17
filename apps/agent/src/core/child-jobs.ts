@@ -2,14 +2,17 @@ import { withRemoteSteer, type RemoteCommand } from "./control";
 import { K, updateKv } from "./store";
 import { fenceReport, MAX_REPORT_CHARS } from "./subagents";
 import type { ToolUse } from "./stream";
-import type { AgentPlatform, ChildJob, ContentBlock, Run } from "./types";
+import type { AgentPlatform, ChildJob, ContentBlock, ModelMessage, Run } from "./types";
+
+export interface ChildLifetime { signal: AbortSignal; own: (dispose: () => void) => void }
 
 const roots = new Map<string, number>();
 export class ChildJobs {
   private tasks = new Map<string, Promise<void>>();
+  private settlements = new Map<string, () => void>();
   constructor(private p: AgentPlatform, private run: Run, private root: string, private depth: number, private save: () => Promise<void>) {}
   list(ids?: string[]) { return (this.run.childJobs ?? []).filter((j) => !ids || ids.includes(j.id)); }
-  start(start: (bind: (id: string) => void) => Promise<ContentBlock>): string {
+  start(start: (bind: (id: string) => void, lifetime: ChildLifetime) => Promise<ContentBlock>): string {
     if (!this.p.asyncChildren) throw new Error("async delegation unavailable here, use mode wait");
     if (this.depth >= 2) throw new Error("Child delegation depth limit is 2.");
     if ((roots.get(this.root) ?? 0) >= 4) throw new Error("At most 4 async children may run per root run.");
@@ -17,28 +20,52 @@ export class ChildJobs {
     const id = this.p.newId?.("child") ?? `child_${Date.now()}_${Math.random().toString(36).slice(2)}`;
     const job: ChildJob = { id, parentRunId: this.run.id, runId: "", state: "running", startedAt: Date.now(), delivered: false };
     (this.run.childJobs ??= []).push(job);
+    const aborter = new AbortController();
+    const disposers: (() => void)[] = [];
+    let settled = false;
+    const finalize = () => {
+      if (settled) return;
+      settled = true;
+      aborter.abort();
+      for (const dispose of disposers) dispose();
+      const remaining = Math.max(0, (roots.get(this.root) ?? 1) - 1);
+      if (remaining) roots.set(this.root, remaining); else roots.delete(this.root);
+      job.endedAt = Date.now();
+      this.tasks.delete(id);
+      this.settlements.delete(id);
+    };
+    this.settlements.set(id, () => { job.state = "stopped"; finalize(); });
     const task = (async () => {
       try {
         await this.save();
-        const result = await start((runId) => { job.runId = runId; });
+        if (settled) return;
+        const result = await start((runId) => { if (!settled) job.runId = runId; }, {
+          signal: aborter.signal,
+          own: (dispose) => { if (settled) dispose(); else disposers.push(dispose); },
+        });
+        if (settled) return;
         const report = result.type === "tool_result" ? result.content : "Child ended.";
         let state: ChildJob["state"] = result.type === "tool_result" && result.isError ? "error" : "done";
         if (job.runId && (await this.p.store.get<Run>(`run:${job.runId}`))?.status === "stopped") state = "stopped";
+        if (settled) return;
         const ref = `child-result:${id}`;
         await this.p.store.set(ref, fenceReport("subagent_report", `Async child ${id} (${state}).`, String(report).slice(0, MAX_REPORT_CHARS)));
+        if (settled) return;
         job.resultRef = ref;
         job.state = state;
       } catch (e) {
+        if (settled) return;
         const ref = `child-result:${id}`;
         await this.p.store.set(ref, fenceReport("subagent_report", `Async child ${id} failed.`, String(e).slice(0, MAX_REPORT_CHARS)));
+        if (settled) return;
         job.resultRef = ref;
         job.state = "error";
       } finally {
-        if (job.state === "running") job.state = "error";
-        const remaining = Math.max(0, (roots.get(this.root) ?? 1) - 1);
-        if (remaining) roots.set(this.root, remaining); else roots.delete(this.root);
-        job.endedAt = Date.now();
-        await this.save();
+        if (!settled) {
+          if (job.state === "running") job.state = "error";
+          finalize();
+          await this.save();
+        }
       }
     })();
     this.tasks.set(id, task);
@@ -48,17 +75,24 @@ export class ChildJobs {
   private async boundRun(job: ChildJob) {
     for (const end = Date.now() + 30_000; !job.runId && job.state === "running" && Date.now() < end;) await new Promise((r) => setTimeout(r, 25));
   }
-  async notices() {
+  async notices(history: ModelMessage[] = []) {
     const notices: string[] = [];
     for (const job of this.list()) if (job.state !== "running" && !job.delivered) {
+      const marker = `[async-child:${job.id}]`;
+      if (history.some((message) => message.role === "user" && (typeof message.content === "string"
+        ? message.content.startsWith(`${marker}\n`)
+        : message.content.some((block) => block.type === "text" && block.text.startsWith(`${marker}\n`))))) {
+        job.delivered = true;
+        await this.save();
+        continue;
+      }
       const report = job.resultRef ? await this.p.store.get<string>(job.resultRef) : undefined;
       // A child stopped before it reported (after a crash, or cut off at the grace period) still settles exactly once.
-      notices.push(report ?? fenceReport("subagent_report", `Async child ${job.id} (${job.state}).`, "It ended without a report."));
-      job.delivered = true;
+      notices.push(`${marker}\n${report ?? fenceReport("subagent_report", `Async child ${job.id} (${job.state}).`, "It ended without a report.")}`);
     }
-    if (notices.length) await this.save();
     return notices;
   }
+  async acknowledge(history: ModelMessage[]) { await this.notices(history); }
   async cancel(id: string) {
     const job = this.list([id])[0];
     if (!job) throw new Error(`Unknown child ${id}.`);
@@ -109,7 +143,7 @@ export class ChildJobs {
     await Promise.all(running().map((j) => this.cancel(j.id).catch(() => undefined)));
     const grace = Date.now() + 30_000;
     while (running().length && Date.now() < grace) await this.wait(undefined, 500);
-    for (const job of running()) { job.state = "stopped"; job.endedAt = Date.now(); }
+    for (const job of running()) this.settlements.get(job.id)?.();
     await this.save();
   }
 }

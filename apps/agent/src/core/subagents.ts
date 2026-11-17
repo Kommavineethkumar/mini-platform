@@ -117,6 +117,7 @@ export interface ChildRunHost {
 }
 
 export interface ChildRunHooks {
+  onControl?: (control: ChildControl) => void;
   /** The child run exists. */
   onStart?: (run: Run) => void;
   /** The child run changed (a step started or ended). */
@@ -134,6 +135,7 @@ export async function runChildTurn(host: ChildRunHost, spec: SubAgentSpec, paren
   let childRunId = "";
   const p = isolation.platform;
   const control = new ChildControl(p.store, host.options.control, host.signal, host.parentRunId);
+  hooks.onControl?.(control);
   const childPlatform: AgentPlatform = Object.assign(Object.create(p), {
     emit: (event: Parameters<AgentPlatform["emit"]>[0]) => {
       if (event.type === "run" && childRunId && event.run.id === childRunId) hooks.onProgress?.(event.run);

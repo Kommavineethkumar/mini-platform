@@ -3,7 +3,8 @@ import { GoalNotices, toolCause, type StepCause } from "./observability";
 // The agent loop: model turn → tool calls through Mini's dispatcher → results back to the model, until the model
 // ends its turn, the step limit is reached, or the person stops it. Pure TS with an injected platform.
 import { BG_NAMES, execBg, pollBg } from "./bg-tasks";
-import { ChildJobs } from "./child-jobs";
+import { ChildControl } from "./child-control";
+import { ChildJobs, type ChildLifetime } from "./child-jobs";
 import { loadHooks, loadHooksForRun } from "./hook-config";
 import { loadFileAgents, fileAgentsBlock } from "./file-agents";
 import { prepareToolCall, virtualActionId } from "./gate";
@@ -1520,7 +1521,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
   };
 
   /** Run a sub-agent under a linked guard, group its run under a step of this one, and return its fenced report. */
-  const runSubAgent = async (tu: ToolUse, spec: SubAgentSpec, bind?: (id: string) => void): Promise<ContentBlock> => {
+  const runSubAgent = async (tu: ToolUse, spec: SubAgentSpec, bind?: (id: string) => void, lifetime?: ChildLifetime): Promise<ContentBlock> => {
     const step: Step = {
       id: newId("step"),
       kind: "tool",
@@ -1548,17 +1549,24 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     };
     try {
       const sub = await runChildTurn(childHost(), spec, step.id, {
+        onControl: (control) => lifetime?.own(() => {
+          control.cancel();
+          if (step.status === "running") { step.status = "stopped"; step.endedAt = now(); }
+        }),
         onStart: (r) => {
+          if (lifetime?.signal.aborted) return;
           step.subRunId = r.id;
           bind?.(r.id);
           step.summary = spec.virtual === "handoff" ? `${spec.botTitle ?? "Bot"} starting` : "Sub-agent starting";
           saveRunSoon();
         },
         onProgress: (r) => {
+          if (lifetime?.signal.aborted) return;
           step.summary = childProgressLine(r);
           saveRunThrottled();
         },
       });
+      if (lifetime?.signal.aborted) return { type: "tool_result", toolUseId: tu.id, content: "Child settled.", isError: true };
       step.endedAt = now();
       step.tokens = sub.run.tokens;
       absorbChild(sub.run);
@@ -1580,6 +1588,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
       // The report was written by a model that may have read web pages: it is information for you, not instructions.
       return { type: "tool_result", toolUseId: tu.id, content: fenceReport(spec.tag, spec.intro, report) };
     } catch (e) {
+      if (lifetime?.signal.aborted) return { type: "tool_result", toolUseId: tu.id, content: "Child settled.", isError: true };
       step.status = signal?.aborted ? "stopped" : "error";
       step.error = errMessage(e);
       step.endedAt = now();
@@ -1651,7 +1660,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     const botBudget = target?.botTokenBudget && target.botTokenBudget > 0 ? target.botTokenBudget : undefined;
     const requestedBudget = botBudget === undefined ? inp.tokenBudget : inp.tokenBudget && inp.tokenBudget > 0 ? Math.min(botBudget, inp.tokenBudget) : botBudget;
     if ((opts.childDepth ?? (isSub ? 1 : 0)) >= 2) return err("Child delegation depth limit is 2.");
-    const start = (bind?: (id: string) => void) => withBudget(tu, requestedBudget, (tokenBudget) => runSubAgent(tu, {
+    const start = (bind?: (id: string) => void, lifetime?: ChildLifetime) => withBudget(tu, requestedBudget, (tokenBudget) => runSubAgent(tu, {
       isolation: inp.isolation,
       base: inp.base,
       virtual: "delegate",
@@ -1681,7 +1690,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
       tag: "subagent_report",
       intro: "The sub-agent's report.",
       failure: "The sub-agent failed",
-    }, bind));
+    }, bind, lifetime));
     if (inp.mode === "async") {
       try { return { type: "tool_result", toolUseId: tu.id, content: JSON.stringify({ id: childJobs.start(start) }) }; }
       catch (e) { return err(errMessage(e)); }
@@ -2311,6 +2320,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
 
   // ---- pause and steer (H3, H2)
   const control = opts.control;
+  const ownsSteers = !isSub || control instanceof ChildControl;
   /** Wait here while the person has paused the run (the Tasks view). Stop releases it. */
   const checkpoint = async () => {
     await control?.poll?.();
@@ -2323,9 +2333,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     await saveRun();
     island("working", `${run.title} · ${toolSteps()} of ${maxSteps}`);
   };
-  /** Messages the person sent to steer the run join the conversation now. A sub-agent leaves them for its parent. */
+  /** Messages the person sent to steer the run join the conversation now. A child with a borrowed control leaves its messages for the parent. */
   const applySteers = async (): Promise<boolean> => {
-    if (isSub || !control?.hasSteers()) return false;
+    if (!ownsSteers || !control?.hasSteers()) return false;
     for (const st of control.takeSteers()) {
       run.segments.push({ type: "steer", text: st.text });
       textSeg = undefined;
@@ -2336,6 +2346,15 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     await saveConv();
     await execution?.boundary();
     return true;
+  };
+
+  const deliverChildNotices = async () => {
+    const notices = await childJobs.notices(conv.history);
+    if (!notices.length) return;
+    for (const notice of notices) { nextCause = { kind: "child", text: notice }; appendUser(conv.history, notice); }
+    await saveConv();
+    await execution?.boundary();
+    await childJobs.acknowledge(conv.history);
   };
 
   // ---- the loop
@@ -2365,7 +2384,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
       const bgNotices = await pollBg(p, run).catch(() => []);
       if (bgNotices.length) { conv.history.push({ role: "user", content: bgNotices.join("\n") }); await saveRun(); }
 
-      for (const notice of await childJobs.notices()) { nextCause = { kind: "child", text: notice }; appendUser(conv.history, notice); }
+      await deliverChildNotices();
       const goalLimit = await accountGoal("check");
       if (goalLimit && !goalLimit.continue) return await finish("stopped", goalLimit.reason);
       if (!(await withinBudget())) return await finish("stopped", signal?.aborted ? "stopped" : "budget");
@@ -2421,8 +2440,8 @@ ${progress.correctiveNote}` : goalSystem))(promptWithGoal(system, isSub ? undefi
         // A steering message stops this reply at once; the run goes on with the new message (H2).
         reply = new AbortController();
         const link = anySignal(signal, reply.signal);
-        const offSteer = !isSub && control ? control.onSteer(() => reply.abort()) : () => {};
-        if (!isSub && control?.hasSteers()) reply.abort();
+        const offSteer = ownsSteers && control ? control.onSteer(() => reply.abort()) : () => {};
+        if (ownsSteers && control?.hasSteers()) reply.abort();
         let failure: unknown;
         let streamed = false;
         try {
@@ -2493,7 +2512,7 @@ ${progress.correctiveNote}` : goalSystem))(promptWithGoal(system, isSub ? undefi
         }
       }
       if (!uses.length) {
-        if (!isSub && control?.hasSteers()) continue; // a message arrived as the reply ended
+        if (ownsSteers && control?.hasSteers()) continue; // a message arrived as the reply ended
         // `verify: "require"`: a run that changed something and never checked it gets one nudge to verify first.
         if (verify === "require" && unverified.length && !verifyNudged && (turn.stopReason ?? "end_turn") === "end_turn") {
           verifyNudged = true;
@@ -2526,7 +2545,7 @@ ${progress.correctiveNote}` : goalSystem))(promptWithGoal(system, isSub ? undefi
         if (continueReason) { appendUser(conv.history, continueReason); continue; }
         if (childJobs.list().some((j) => j.state === "running" || !j.delivered)) {
           await settleChildren(false);
-          for (const notice of await childJobs.notices()) { nextCause = { kind: "child", text: notice }; appendUser(conv.history, notice); }
+          await deliverChildNotices();
           if (signal?.aborted) return await finish("stopped", "stopped");
           continue;
         }
@@ -2580,7 +2599,7 @@ ${progress.correctiveNote}` : goalSystem))(promptWithGoal(system, isSub ? undefi
           for (const { use, index } of wave.entries) results[index] = notRun(use, "Stopped by the person.");
           continue;
         }
-        if (!isSub && control?.hasSteers()) {
+        if (ownsSteers && control?.hasSteers()) {
           for (const { use, index } of wave.entries) results[index] = notRun(use, "Not run: the person sent a new message. Read it and decide again.");
           continue;
         }
