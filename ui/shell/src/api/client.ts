@@ -5,7 +5,8 @@ import type {
   InvokeRequest, InvokeResponse, Layout, MiniError, Rule, AppSurfaces, StatusData, SurfaceInfo, WidgetInfo, WidgetState, WidgetUsage, RunningList, RunningRow,
 } from "@mini/types";
 import type { McpServer, McpServersResponse } from "../pages/settings/mcpServersModel";
-import type { RelayConfig, RelayPair, RelayScope, RelaySession, RelaySnapshot, RelayTest, RelayWarpTest } from "../pages/relay/model";
+import { RelayRpc } from "@mini/sdk";
+import type { RelayConfig, RelayDevice, RelayLink, RelayPair, RelayScope, RelaySession, RelaySnapshot, RelayTest, RelayWarpTest } from "../pages/relay/model";
 
 /** `GET /usage`: Mini's own suggestion counters, and whether suggestions are allowed at all (`proactive`: the organization's `dashboard.proactive`). */
 export interface UsageInfo { enabled: boolean; proactive: boolean; /** Mini's Do Not Disturb is on (the host's `proactive::dnd_active`). */ focus?: boolean; windowDays: number; apps: { app: string; opens: number; actions: { action: string; count: number }[] }[] }
@@ -44,6 +45,7 @@ export const SEALED_LOCKED_EVENT = "mini:sealed-locked";
 
 let base = "";
 let token = "";
+let relay: RelayRpc | undefined;
 
 /** Resolve host URL + shell token: desktop injects window.__MINI__; `mini serve --dev` exposes /api/v1/dev/shell-token. */
 export async function bootstrap(): Promise<{ hostUrl: string; token: string }> {
@@ -56,6 +58,8 @@ export async function bootstrap(): Promise<{ hostUrl: string; token: string }> {
     if (!r.ok) throw new Error("No shell token. Start the host with `mini serve --dev` or open Mini from the desktop app.");
     token = (await r.json()).token;
   }
+  relay?.dispose();
+  relay = new RelayRpc(base, token);
   return { hostUrl: base, token };
 }
 
@@ -63,12 +67,13 @@ export const hostUrl = () => base;
 export const shellToken = () => token;
 
 export async function req<T>(method: string, path: string, body?: unknown, init?: RequestInit): Promise<T> {
-  const r = await fetch(`${base}${path}`, {
+  const http = () => fetch(`${base}${path}`, {
     method,
     headers: { Authorization: `Bearer ${token}`, ...(body !== undefined ? { "Content-Type": "application/json" } : {}) },
     body: body !== undefined ? JSON.stringify(body) : undefined,
     ...init,
   });
+  const r = await (relay ? relay.request(method, path, body, init, http) : http());
   const text = await r.text();
   let data;
   try { data = text ? JSON.parse(text) : null; }
@@ -311,9 +316,13 @@ export const api = {
   stopRelay: () => req("POST", "/api/v1/relay/stop", {}),
   testRelay: () => req<RelayTest>("POST", "/api/v1/relay/test", {}),
   testRelayWarp: () => req<RelayWarpTest>("POST", "/api/v1/relay/warp/test", {}),
-  pairRelay: (scope: RelayScope) => req<RelayPair>("POST", "/api/v1/relay/pair", { scope }),
+  pairRelay: (scope: RelayScope, remember?: boolean) => req<RelayPair>("POST", "/api/v1/relay/pair", remember ? { scope, remember: true } : { scope }),
   relaySessions: () => req<{ sessions: RelaySession[] }>("GET", "/api/v1/relay/sessions"),
   revokeRelaySession: (id: string) => req<{ revoked: true }>("DELETE", `/api/v1/relay/sessions/${encodeURIComponent(id)}`),
+  relayDevices: () => req<{ devices: RelayDevice[] }>("GET", "/api/v1/relay/devices"),
+  forgetRelayDevice: (id: string) => req<{ forgotten: true }>("DELETE", `/api/v1/relay/devices/${encodeURIComponent(id)}`),
+  relayLink: () => req<RelayLink>("GET", "/api/v1/relay/link"),
+  setRelayLink: (body: { enabled: boolean; rotate?: boolean }) => req<RelayLink>("PUT", "/api/v1/relay/link", body),
 
   // apps and catalog
   apps: () => req<InstalledApp[]>("GET", "/api/v1/apps?context=current"),

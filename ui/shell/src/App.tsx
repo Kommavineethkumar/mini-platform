@@ -22,7 +22,7 @@ export function App() {
     if (!isAuxiliaryWindow) {
       installUiInvoke();
       installIntents();
-      hooks.afterApps = () => { void pushAllSettings(); };
+      hooks.afterApps = (ids) => { void pushAllSettings(ids); };
       hooks.pushSettings = pushSettingsNow;
     }
     void init();

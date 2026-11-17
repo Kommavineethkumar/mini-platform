@@ -56,65 +56,120 @@ export function App() {
   const [chosen, setChosen] = useState<number>();
   const workspace = useRef(mini.context?.workspace);
   const shell = inShell();
+  const [now, setNow] = useState(Date.now());
+  const [deadline, setDeadline] = useState<number>();
+  const invalidate = useRef<() => void>(() => {});
+  const alive = useRef(true);
+  const generation = useRef(0);
   async function loadDigest() {
+    const version = generation.current;
     try {
+      const at = workspace.current;
       const r = await mini.call<{ digests?: Digest[] }>("focus.digest.list.v1", { sinceDays: 7, limit: 5 });
-      setRecent(Array.isArray(r?.digests) ? r.digests : []);
-    } catch (e) { setError(String(e)); }
+      if (alive.current && version === generation.current && at === workspace.current && at === mini.context?.workspace) setRecent(Array.isArray(r?.digests) ? r.digests : []);
+    } catch (e) { if (alive.current && version === generation.current) setError(String(e)); }
   }
   async function refresh() {
+    const version = generation.current;
     try {
       if (workspace.current !== mini.context?.workspace) throw new Error(WORKSPACE_CHANGED);
+      const at = workspace.current;
       const s = await mini.call<Status>("focus.session.status.v1", {});
+      if (!alive.current || version !== generation.current || at !== workspace.current || at !== mini.context?.workspace) return;
+      const received = Date.now();
+      setDeadline(s.status === "active" && s.remainingSeconds > 0 ? received + s.remainingSeconds * 1000 : undefined);
+      setNow(received);
       setState(previous => {
         if (previous?.status === "active" && s.session?.status === "completed") {
           const line = s.lastDigest?.summary ?? "Your focus block is complete.";
           setAnnouncement(line);
           setCelebration(line);
-          void loadDigest();
         }
         return s;
       });
-    } catch (e) { setError(String(e)); }
+    } catch (e) { if (alive.current && version === generation.current) setError(String(e)); }
   }
-  async function loadPresets() { try { const result = await mini.call<{ presets: Preset[] }>("focus.presets.list.v1", {}); setPresets(result.presets); } catch (e) { setError(String(e)); } }
+  async function loadPresets() { const version = generation.current; try { const at = workspace.current; const result = await mini.call<{ presets: Preset[] }>("focus.presets.list.v1", {}); if (alive.current && version === generation.current && at === workspace.current && at === mini.context?.workspace) setPresets(result.presets); } catch (e) { if (alive.current && version === generation.current) setError(String(e)); } }
   async function savePreset() {
+    const version = generation.current;
     try {
       const minutes = Number(presetMinutes);
       if (!presetTitle.trim() || !Number.isInteger(minutes) || minutes < 15 || minutes > 180) throw new Error("Enter a name and 15–180 minutes.");
       const next = [...presets, { title: presetTitle.trim(), minutes }];
       await mini.call("focus.presets.save.v1", { presets: next, expectedWorkspace: workspace.current });
+      if (!alive.current || version !== generation.current) return;
       setPresets(next); setChosen(next.length - 1); setPresetTitle(""); setError("");
-    } catch (e) { setError(String(e)); }
+    } catch (e) { if (alive.current && version === generation.current) setError(String(e)); }
   }
   async function act(name: string, input: object = {}) {
+    const version = generation.current;
     try {
       if (workspace.current !== mini.context?.workspace) throw new Error(WORKSPACE_CHANGED);
       await mini.call(`focus.session.${name}.v1`, { ...input, expectedWorkspace: workspace.current });
+      if (!alive.current || version !== generation.current) return;
       setError("");
       if (name === "start") setCelebration("");
       setAnnouncement(name === "start" ? "Focus block started." : `Focus block ${name === "complete" ? "complete" : name === "pause" ? "paused" : name === "resume" ? "resumed" : "cancelled"}.`);
-      await refresh();
-      await loadDigest();
+      invalidate.current();
     } catch (e) {
+      if (!alive.current || version !== generation.current) return;
       if (/No active focus block/.test(String(e))) {
         setError("");
-        await refresh();
-        await loadDigest();
+        invalidate.current();
         setAnnouncement("Your focus block already finished.");
       } else setError(String(e));
     }
   }
   useEffect(() => {
-    void refresh(); void loadPresets(); void loadDigest();
-    const id = setInterval(() => void refresh(), 1000);
-    const off = mini.on("context", () => { if (workspace.current !== mini.context?.workspace) { setState(undefined); setError(WORKSPACE_CHANGED); } });
-    return () => { clearInterval(id); off(); };
+    alive.current = true;
+    let running = false, pending = false, visible = true;
+    const request = () => {
+      pending = true;
+      if (running) return;
+      running = true;
+      queueMicrotask(async () => {
+        while (pending && alive.current) {
+          pending = false;
+          await Promise.all([refresh(), loadPresets(), loadDigest()]);
+        }
+        running = false;
+      });
+    };
+    invalidate.current = request;
+    const offStorage = mini.on("storage.changed", event => {
+      if (event.appId === "dev.mini.focus" && event.workspace === workspace.current && typeof event.key === "string" && (event.key === "focus.session" || event.key === "focus.digests" || event.key === "focus.presets" || event.key.startsWith("focus.count."))) request();
+    });
+    const offHello = mini.on("hello", request);
+    const offLag = mini.on("events.lagged", request);
+    const offVis = mini.on("visibility", (v: boolean) => { visible = v; if (v) request(); });
+    const offContext = mini.on("context", () => {
+      if (workspace.current !== mini.context?.workspace) {
+        workspace.current = mini.context?.workspace; generation.current++;
+        setState(undefined); setDeadline(undefined); setRecent([]); setPresets([]); setError(""); request();
+      }
+    });
+    const onVisibility = () => { if (!document.hidden) request(); };
+    document.addEventListener("visibilitychange", onVisibility);
+    const fallback = setInterval(() => { if (visible && !document.hidden) request(); }, 60_000);
+    let midnight: ReturnType<typeof setTimeout>;
+    const armMidnight = () => {
+      const next = new Date(); next.setHours(24, 0, 0, 0);
+      midnight = setTimeout(() => { request(); armMidnight(); }, next.getTime() - Date.now());
+    };
+    armMidnight(); request();
+    return () => { alive.current = false; invalidate.current = () => {}; offStorage(); offHello(); offLag(); offVis(); offContext(); document.removeEventListener("visibilitychange", onVisibility); clearInterval(fallback); clearTimeout(midnight); };
   }, []);
+  useEffect(() => {
+    if (state?.status !== "active" || deadline === undefined) return;
+    const tick = setInterval(() => setNow(Date.now()), 1000);
+    const settlement = setTimeout(() => { setNow(Date.now()); invalidate.current(); }, Math.max(0, deadline - Date.now()));
+    return () => { clearInterval(tick); clearTimeout(settlement); };
+  }, [state?.status, deadline]);
   const heading = focusTitle(state);
   useEffect(() => { setTitle(heading); }, [heading]);
 
-  const paused = state?.status === "paused", active = state?.status === "active" || paused, seconds = state?.remainingSeconds ?? 0;
+  const paused = state?.status === "paused", active = state?.status === "active" || paused, seconds = state?.status === "active" && deadline !== undefined ? Math.max(0, Math.ceil((deadline - now) / 1000)) : state?.remainingSeconds ?? 0;
+  const progress = state?.status === "active" && state.session?.durationMin ? Math.min(1, Math.max(0, 1 - seconds / (state.session.durationMin * 60))) : state?.progress ?? 0;
   const preferred = presets.findIndex(p => p.minutes === 25);
   const index = chosen !== undefined && chosen < presets.length ? chosen : preferred >= 0 ? preferred : 0;
   const preset = presets[index];
@@ -132,8 +187,8 @@ export function App() {
     <p class="sr-only" aria-live="polite">{announcement}</p>
     {active ? <section class="stage-card timer" tabIndex={0} aria-label="Focus timer" onKeyDown={e => { if (e.code === "Space" && e.target === e.currentTarget) { e.preventDefault(); toggle(); } }}>
       <h2 class="intent">{state?.session?.title || "Focus block"}</h2>
-      <Dial state={paused ? "paused" : "active"} fraction={1 - (state?.progress ?? 0)} time={clock(seconds)} caption={paused ? "Paused" : "Remaining"} />
-      <progress class="sr-only" aria-label="Focus progress" value={state?.progress ?? 0} max={1} />
+      <Dial state={paused ? "paused" : "active"} fraction={1 - progress} time={clock(seconds)} caption={paused ? "Paused" : "Remaining"} />
+      <progress class="sr-only" aria-label="Focus progress" value={progress} max={1} />
       <div class="actions">
         <button type="button" class="cta" onClick={toggle}><Icon name={paused ? "play" : "pause"} size={14} stroke={1.6} />{paused ? "Resume" : "Pause"}</button>
         <button type="button" class="sec-btn" onClick={() => void act("complete")}><Icon name="check" size={13} />Finish early</button>

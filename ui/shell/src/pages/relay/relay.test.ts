@@ -33,6 +33,8 @@ beforeEach(() => {
     if (tunnelToken) current.status.tokenConfigured = true;
     return {};
   });
+  vi.spyOn(api, "relayDevices").mockResolvedValue({ devices: [] });
+  vi.spyOn(api, "relayLink").mockResolvedValue({ enabled: false, link: null, state: "off", error: null });
   vi.spyOn(api, "relaySessions").mockImplementation(async () => ({ sessions: structuredClone(sessions) }));
   vi.spyOn(api, "revokeRelaySession").mockImplementation(async (id) => { sessions = sessions.filter((s) => s.id !== id); current.status.sessions = sessions.length; return { revoked: true }; });
   vi.spyOn(api, "startRelay").mockImplementation(async () => { current.status.state = "starting"; return {}; });

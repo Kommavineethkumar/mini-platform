@@ -1,0 +1,210 @@
+use super::*;
+use sessions::Scope;
+
+async fn host() -> (tempfile::TempDir, crate::RunningHost) {
+    let dir = tempfile::tempdir().unwrap();
+    let host = crate::HostBuilder::new(dir.path()).memory_keystore().port(0).build().unwrap().serve().await.unwrap();
+    (dir, host)
+}
+
+fn pair(host: &crate::RunningHost, scope: Scope, remember: bool) -> String {
+    let grant = host.state.relay.sessions.lock().unwrap().pair_with("https://relay.test", scope, remember);
+    assert_eq!(grant["remember"], remember);
+    grant["token"].as_str().unwrap().to_owned()
+}
+
+#[tokio::test]
+async fn a_code_without_remember_never_issues_a_device() {
+    let (_dir, host) = host().await;
+    let code = pair(&host, Scope::Full, false);
+    let (session, issued) = host.state.relay.sessions.lock().unwrap().exchange_remembering(&host.state, &code, Some("Phone"), None).unwrap();
+    assert!(issued.is_none() && !session.metadata.remembered && session.device.is_none());
+    assert!(devices::list(&host.state).unwrap().is_empty());
+    // The plain pair() every older caller uses stays off by default.
+    let grant = host.state.relay.sessions.lock().unwrap().pair("https://relay.test", Scope::Full);
+    assert_eq!(grant["remember"], false);
+}
+
+#[tokio::test]
+async fn remembered_device_reconnects_without_a_code_and_keeps_its_scope() {
+    let (_dir, host) = host().await;
+    let code = pair(&host, Scope::ReadOnly, true);
+    let (first, issued) = host.state.relay.sessions.lock().unwrap().exchange_remembering(&host.state, &code, Some("My iPhone"), None).unwrap();
+    let issued = issued.expect("grant allowed remembering");
+    assert!(issued.secret.starts_with("mdev_") && first.metadata.remembered);
+
+    // Only a hash is stored: the secret must not be recoverable from the database.
+    let raw = host.state.store.setting_get("relay.devices").unwrap().unwrap().to_string();
+    assert!(!raw.contains(&issued.secret), "secret must not be stored");
+    assert!(raw.contains(&crate::state::hash_token(&issued.secret)));
+    assert!(!serde_json::to_string(&devices::list(&host.state).unwrap()).unwrap().contains("hash"), "management API never exposes the hash");
+
+    // The relay "restarts": all sessions are gone, the device is not.
+    host.state.relay.sessions.lock().unwrap().clear(&host.state);
+    let again = host.state.relay.sessions.lock().unwrap().exchange_device(&host.state, &issued.secret).unwrap();
+    assert_eq!((again.metadata.scope, again.metadata.label.as_str(), again.metadata.remembered), (Scope::ReadOnly, "My iPhone", true));
+    assert_ne!(again.token, first.token);
+
+    // Wrong, empty, truncated and code-shaped secrets are refused; a pairing code is not a device secret.
+    for bad in ["", "mdev_", "mdev_00", "mpair_x", &code, "nonsense"] {
+        assert!(host.state.relay.sessions.lock().unwrap().exchange_device(&host.state, bad).is_err(), "{bad}");
+    }
+}
+
+#[tokio::test]
+async fn revoking_the_session_or_the_device_ends_reconnection() {
+    let (_dir, host) = host().await;
+    let code = pair(&host, Scope::Full, true);
+    let (session, issued) = host.state.relay.sessions.lock().unwrap().exchange_remembering(&host.state, &code, None, None).unwrap();
+    let secret = issued.unwrap().secret;
+    // Signing the device out in Paired devices also forgets it.
+    assert!(host.state.relay.sessions.lock().unwrap().revoke(&host.state, &session.metadata.id).unwrap());
+    assert!(host.state.relay.sessions.lock().unwrap().exchange_device(&host.state, &secret).is_err());
+    assert!(devices::list(&host.state).unwrap().is_empty());
+
+    // Forgetting from the Remembered devices list.
+    let code = pair(&host, Scope::Full, true);
+    let (_, issued) = host.state.relay.sessions.lock().unwrap().exchange_remembering(&host.state, &code, None, None).unwrap();
+    let issued = issued.unwrap();
+    assert!(devices::revoke(&host.state, &issued.id).unwrap());
+    assert!(!devices::revoke(&host.state, &issued.id).unwrap());
+    assert!(host.state.relay.sessions.lock().unwrap().exchange_device(&host.state, &issued.secret).is_err());
+}
+
+#[tokio::test]
+async fn expiry_slides_with_use_and_lapsed_devices_are_dropped() {
+    let (_dir, host) = host().await;
+    let code = pair(&host, Scope::Full, true);
+    let (_, issued) = host.state.relay.sessions.lock().unwrap().exchange_remembering(&host.state, &code, None, None).unwrap();
+    let issued = issued.unwrap();
+    // Age it: 29 days since last use is still fine, and using it renews the 30 days.
+    let mut stored: Vec<devices::Device> = serde_json::from_value(host.state.store.setting_get("relay.devices").unwrap().unwrap()).unwrap();
+    stored[0].expires_at = mini_contract::now_ms() + 24 * 60 * 60 * 1000;
+    host.state.store.setting_set("relay.devices", &serde_json::to_value(&stored).unwrap()).unwrap();
+    let device = devices::redeem(&host.state, &issued.secret).unwrap().unwrap();
+    assert!(device.expires_at > mini_contract::now_ms() + 29 * 24 * 60 * 60 * 1000);
+    // Past expiry it is gone.
+    stored[0].expires_at = mini_contract::now_ms() - 1;
+    host.state.store.setting_set("relay.devices", &serde_json::to_value(&stored).unwrap()).unwrap();
+    assert!(devices::redeem(&host.state, &issued.secret).unwrap().is_none());
+    assert!(devices::list(&host.state).unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn at_most_eight_devices_and_a_full_list_fails_the_whole_exchange() {
+    let (_dir, host) = host().await;
+    for _ in 0..8 {
+        let code = pair(&host, Scope::Full, true);
+        host.state.relay.sessions.lock().unwrap().exchange_remembering(&host.state, &code, None, None).unwrap();
+    }
+    assert!(!devices::has_room(&host.state).unwrap());
+    let code = pair(&host, Scope::Full, true);
+    let sessions_before = host.state.relay.sessions.lock().unwrap().count();
+    let error = host.state.relay.sessions.lock().unwrap().exchange_remembering(&host.state, &code, None, None).err().expect("must fail");
+    assert!(error.to_string().contains("Too many remembered devices"), "{error}");
+    assert_eq!(host.state.relay.sessions.lock().unwrap().count(), sessions_before, "no half-signed-in device");
+    devices::clear(&host.state);
+    assert!(devices::has_room(&host.state).unwrap() && devices::list(&host.state).unwrap().is_empty());
+}
+
+#[test]
+fn pair_page_colours_are_mini_tokens_and_assets_are_wired() {
+    let page = include_str!("pair.html");
+    for placeholder in ["__COMPUTER__", "__PAGE__"] {
+        assert!(page.contains(placeholder), "{placeholder}");
+    }
+    assert!(!page.contains("__TOKENS__") && page.contains("/_relay/font/sans.woff2") && page.contains("/_relay/font/mono.woff2"));
+    // Every colour variable on the page must be copied, value for value, from the kit's tokens.
+    let squash = |s: &str| s.chars().filter(|c| !c.is_whitespace()).collect::<String>();
+    let kit = squash(include_str!("../../../../ui/kit/src/tokens.css"));
+    let region = page.split("/*tokens:start*/").nth(1).unwrap().split("/*tokens:end*/").next().unwrap();
+    let mut checked = 0;
+    for piece in region.split(';') {
+        let Some(at) = piece.find("--") else { continue };
+        let decl = squash(&piece[at..]);
+        if decl.starts_with("--sys-accent:") {
+            continue; // the kit derives it from the system accent; the page pins the default blues
+        }
+        assert!(kit.contains(&format!("{decl};")), "pair.html token drifted from ui/kit/src/tokens.css: {decl}");
+        checked += 1;
+    }
+    assert!(checked >= 40, "expected both themes' tokens, found {checked}");
+    assert!(&gateway::font_for("/_relay/font/sans.woff2").unwrap()[..4] == b"wOF2" && &gateway::font_for("/_relay/font/mono.woff2").unwrap()[..4] == b"wOF2");
+    assert!(gateway::font_for("/_relay/font/../../etc/passwd").is_none());
+}
+
+/// The real gateway guard, over HTTP, as a phone would hit it through the tunnel (Host = the public hostname).
+#[tokio::test]
+async fn gateway_serves_the_pair_page_and_issues_then_redeems_a_device() {
+    let (_dir, host) = host().await;
+    *host.state.relay.url_override.lock().unwrap() = Some("https://relay.test".into());
+    let app = axum::Router::new()
+        .fallback(|| async { "app" })
+        .layer(axum::middleware::from_fn_with_state(host.state.clone(), gateway::guard));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).await.unwrap() });
+    let http = reqwest::Client::new();
+    let get = |path: &str, host_header: &str| http.get(format!("{base}{path}")).header("host", host_header.to_owned());
+    let session = |body: Value| http.post(format!("{base}/_relay/session")).header("host", "relay.test").json(&body);
+
+    // Before pairing: the Mini-styled page and its typeface are public; everything else is closed; the Host must match.
+    let page = get("/", "relay.test").send().await.unwrap();
+    assert_eq!(page.status(), 200);
+    let html = page.text().await.unwrap();
+    assert!(html.contains("Connect to Mini") && html.contains("https://mini-relay.web.app") && !html.contains("__PAGE__") && !html.contains("__COMPUTER__") && !html.contains("__TOKENS__"));
+    let font = get("/_relay/font/sans.woff2", "relay.test").send().await.unwrap();
+    assert_eq!(font.status(), 200);
+    assert_eq!(font.headers()["content-type"], "font/woff2");
+    assert!(font.headers()["cache-control"].to_str().unwrap().contains("immutable"));
+    assert_eq!(&font.bytes().await.unwrap()[..4], b"wOF2");
+    assert_eq!(get("/_relay/font/sans.woff2", "evil.test").send().await.unwrap().status(), 403);
+    for closed in ["/_relay/font/other.woff2", "/api/v1/status"] {
+        assert_eq!(get(closed, "relay.test").send().await.unwrap().status(), 401, "{closed}");
+    }
+    // The relay management API is not reachable through the tunnel at all, signed in or not.
+    assert_eq!(get("/api/v1/relay/devices", "relay.test").send().await.unwrap().status(), 403);
+
+    // A code that does not allow remembering never yields a device key.
+    let plain = pair(&host, Scope::Full, false);
+    let body: Value = session(json!({"token": plain, "deviceName": "Phone"})).send().await.unwrap().json().await.unwrap();
+    assert!(body.get("device").is_none() && body["session"]["remembered"] == false);
+
+    // A code that does: the key is returned once, with the session, and only its hash is kept.
+    let code = pair(&host, Scope::ReadOnly, true);
+    let response = session(json!({"token": code, "deviceName": "My iPhone"})).send().await.unwrap();
+    assert_eq!(response.status(), 200);
+    assert!(response.headers()["set-cookie"].to_str().unwrap().starts_with("__Host-mini-relay="));
+    let body: Value = response.json().await.unwrap();
+    let secret = body["device"]["secret"].as_str().unwrap().to_owned();
+    assert!(secret.starts_with("mdev_") && body["session"]["remembered"] == true && body["session"]["scope"] == "read-only");
+    assert!(!host.state.store.setting_get("relay.devices").unwrap().unwrap().to_string().contains(&secret));
+
+    // Relay restarts (every session is revoked). The device signs itself back in, with the same access and no new key.
+    host.state.relay.sessions.lock().unwrap().clear(&host.state);
+    let response = session(json!({"device": secret})).send().await.unwrap();
+    assert_eq!(response.status(), 200);
+    let cookie = response.headers()["set-cookie"].to_str().unwrap().split(';').next().unwrap().to_owned();
+    let again: Value = response.json().await.unwrap();
+    assert!(again.get("device").is_none());
+    assert_eq!((again["session"]["scope"].as_str(), again["session"]["label"].as_str(), again["session"]["remembered"].as_bool()), (Some("read-only"), Some("My iPhone"), Some(true)));
+
+    // That session may use the app, but never the management API (which would let it mint more access).
+    assert_eq!(get("/anything", "relay.test").header("cookie", &cookie).send().await.unwrap().status(), 200);
+    for management in ["/api/v1/relay/devices", "/api/v1/relay"] {
+        assert_eq!(get(management, "relay.test").header("cookie", &cookie).send().await.unwrap().status(), 403, "{management}");
+    }
+
+    // Unknown keys and a code smuggled into the device field are refused with the plain-language message.
+    for bad in [json!({"device": "mdev_nope"}), json!({"device": ""}), json!({"device": body["session"]["id"]})] {
+        let response = session(bad).send().await.unwrap();
+        assert_eq!(response.status(), 401);
+    }
+    let refused: Value = session(json!({"device": "mdev_nope"})).send().await.unwrap().json().await.unwrap();
+    assert!(refused["error"]["message"].as_str().unwrap().contains("no longer remembered"));
+
+    // Forgetting it here ends reconnection at once.
+    let id = devices::list(&host.state).unwrap()[0]["id"].as_str().unwrap().to_owned();
+    assert!(devices::revoke(&host.state, &id).unwrap());
+    assert_eq!(session(json!({"device": secret})).send().await.unwrap().status(), 401);
+}

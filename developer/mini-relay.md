@@ -53,6 +53,15 @@ serves the same Axum router as the local host, without buffering or rewriting
 API bodies or WebSocket frames. Cloudflare limits and account policies still
 apply. See [Quick Tunnel limitations](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/#limitations).
 
+The shell and JavaScript SDK reuse `wss://<relay>/_relay/rpc` for small JSON API
+calls once its connection is ready. Each operation runs through the same gateway,
+authentication and capability checks as HTTP. Initial calls, unsupported URL or
+fetch options, streams, files, and long model/process operations use HTTP.
+Unavailable sockets fall back to HTTP before sending; a write already sent over
+WSS is never automatically replayed after a disconnect or deadline. Browser tabs
+and Focus follow app-scoped storage invalidations, with slow reconciliation for
+missed events and older hosts. See [transport and verification details](mini-relay-efficiency.md).
+
 ## Daily operation and reconnects
 
 The shell top bar shows **Relay** while starting, running or in error, with the

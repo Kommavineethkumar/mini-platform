@@ -1,4 +1,5 @@
 //! One-use pairing grants and bounded, expiring remote sessions. No credential is persisted.
+use super::devices;
 use crate::state::{hash_token, random_token, S};
 use mini_contract::{now_ms, Event};
 use mini_store::TokenKind;
@@ -26,6 +27,9 @@ pub struct SessionMetadata {
     pub last_seen_at: i64,
     pub expires_at: i64,
     pub scope: Scope,
+    /// This session was opened by a remembered device, which revoking the session also forgets.
+    #[serde(default)]
+    pub remembered: bool,
 }
 
 // Deliberately not Serialize: management responses must never expose credentials.
@@ -33,30 +37,67 @@ pub struct SessionMetadata {
 pub struct Session {
     pub token: String,
     pub metadata: SessionMetadata,
+    /// Id of the remembered device this session came from (never serialised).
+    pub device: Option<String>,
 }
 
 #[derive(Default)]
 pub struct Sessions {
-    pairs: HashMap<String, (i64, Scope)>,
+    pairs: HashMap<String, (i64, Scope, bool)>,
     sessions: HashMap<String, Session>,
     assets: HashMap<String, (String, String)>,
 }
 
 impl Sessions {
+    #[cfg(test)]
     pub fn pair(&mut self, url: &str, scope: Scope) -> Value {
+        self.pair_with(url, scope, false)
+    }
+
+    /// `remember`: the device that redeems this code may be remembered (see devices.rs). Decided here, never by the device.
+    pub fn pair_with(&mut self, url: &str, scope: Scope, remember: bool) -> Value {
         // One outstanding code: generating a replacement invalidates the previous invitation.
         self.pairs.clear();
         let token = random_token("mpair");
         let expires_at = now_ms() + PAIR_TTL;
-        self.pairs.insert(hash_token(&token), (expires_at, scope));
-        json!({"token": token, "url": format!("{url}/#pair={token}"), "expiresAt": expires_at, "scope": scope})
+        self.pairs.insert(hash_token(&token), (expires_at, scope, remember));
+        json!({"token": token, "url": format!("{url}/#pair={token}"), "expiresAt": expires_at, "scope": scope, "remember": remember})
     }
 
+    #[cfg(test)]
     pub fn exchange(&mut self, state: &S, pair: &str, device_name: Option<&str>, user_agent: Option<&str>) -> anyhow::Result<Session> {
+        Ok(self.exchange_remembering(state, pair, device_name, user_agent)?.0)
+    }
+
+    /// Like `exchange`, plus a remembered-device secret when the grant allowed it.
+    pub fn exchange_remembering(
+        &mut self,
+        state: &S,
+        pair: &str,
+        device_name: Option<&str>,
+        user_agent: Option<&str>,
+    ) -> anyhow::Result<(Session, Option<devices::Issued>)> {
         self.prune(state);
         anyhow::ensure!(self.sessions.len() < 32, "Too many remote sessions. Revoke a device before pairing another.");
-        let (expires, scope) = self.pairs.remove(&hash_token(pair)).unwrap_or_default();
+        let (expires, scope, remember) = self.pairs.remove(&hash_token(pair)).unwrap_or((0, Scope::default(), false));
         anyhow::ensure!(expires > now_ms(), "Pairing code expired or already used.");
+        let label = device_label(device_name, user_agent);
+        // The code is spent either way. If remembering fails (limit, storage) the whole exchange fails, so a device never
+        // ends up signed in without the credential the person at this computer chose to give it, or the reverse.
+        let issued = if remember { Some(devices::issue(state, &label, scope)?) } else { None };
+        let session = self.mint(state, scope, label, issued.as_ref().map(|d| d.id.clone()))?;
+        Ok((session, issued))
+    }
+
+    /// A remembered device opens a new session without a pairing code.
+    pub fn exchange_device(&mut self, state: &S, secret: &str) -> anyhow::Result<Session> {
+        self.prune(state);
+        anyhow::ensure!(self.sessions.len() < 32, "Too many remote sessions. Revoke a device before pairing another.");
+        let device = devices::redeem(state, secret)?.ok_or_else(|| anyhow::anyhow!("This device is no longer remembered. Pair again with a new code."))?;
+        self.mint(state, device.scope, device.label, Some(device.id))
+    }
+
+    fn mint(&mut self, state: &S, scope: Scope, label: String, device: Option<String>) -> anyhow::Result<Session> {
         let id = random_token("mrs");
         let created_at = now_ms();
         let (token, expires_at) = state
@@ -72,12 +113,14 @@ impl Sessions {
             token,
             metadata: SessionMetadata {
                 id,
-                label: device_label(device_name, user_agent),
+                label,
                 created_at,
                 last_seen_at: created_at,
                 expires_at: expires_at.expect("session tokens always have a TTL"),
                 scope,
+                remembered: device.is_some(),
             },
+            device,
         };
         self.sessions.insert(hash_token(&session.token), session.clone());
         Ok(session)
@@ -116,6 +159,10 @@ impl Sessions {
         let Some(hash) = self.sessions.iter().find(|(_, s)| s.metadata.id == id).map(|(hash, _)| hash.clone()) else {
             return Ok(false);
         };
+        // Signing a device out must also end its ability to sign itself back in.
+        if let Some(device) = self.sessions.get(&hash).and_then(|s| s.device.clone()) {
+            devices::revoke(state, &device)?;
+        }
         state.store.token_delete(&hash).map_err(|e| anyhow::anyhow!(e.message))?;
         self.sessions.remove(&hash);
         self.assets.retain(|_, (owner, _)| owner != &hash);

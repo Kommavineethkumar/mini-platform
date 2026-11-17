@@ -5,6 +5,7 @@ import { isReadable, type Article } from "../core/reader";
 import { findBookmark } from "../core/bookmarks";
 
 import { snoozeLabel } from "../core/snooze";
+import { liveTabs } from "../liveTabs";
 import { tabsToSleep } from "../core/tabs";
 import { KV } from "../core/types";
 import { displayUrl, hostOf, isInternal, isWebUrl, internalPage, securityOf } from "../core/url";
@@ -167,7 +168,7 @@ export function Main() {
     if (standalone) demoFromQuery();
 
     const me = instanceId();
-    let lastInteract = Date.now(), tick = 0;
+    let lastInteract = Date.now();
     const touch = () => { lastInteract = Date.now(); };
     for (const ev of ["pointerdown", "keydown", "focus"]) addEventListener(ev, touch, true);
     // Tell other views which tab this one shows.
@@ -175,21 +176,28 @@ export function Main() {
       const id = activeTab.value?.id ?? null;
       untracked(() => { if (ready.value && visible.value) void mini.kv.set(KV.focus, { instance: me, tabId: id, at: Date.now() }).catch(() => {}); });
     }));
-    const poll = async () => {
-      if (!visible.value && !tabs.value.tabs.some((t) => t.snoozedUntil)) return;
-      tick++;
+    const live = liveTabs(async () => {
+      await refreshTabs();
+      for (const back of await wakeSnoozed()) mini.ui.toast(`${titleOf(back)} is back`);
+      void dropWakeScheduleIfIdle();
+    }, () => tabs.value.tabs.map((t) => t.snoozedUntil));
+    const offStorage = mini.on("storage.changed", (event) => {
+      if (event.appId === mini.app.id && event.workspace === mini.context.workspace && (event.key === KV.tabs || event.key === KV.private)) live.invalidate();
+    });
+    const offHello = mini.on("hello", () => live.invalidate());
+    const offLag = mini.on("events.lagged", () => live.invalidate());
+    const offReturn = mini.on("visibility", (v: boolean) => { if (v) live.invalidate(); });
+    stops.push(effect(() => { tabs.value.tabs.map((t) => t.snoozedUntil); live.schedule(); }));
+    live.invalidate();
+    const fallback = setInterval(() => { if (visible.value || tabs.value.tabs.some((t) => t.snoozedUntil)) live.invalidate(); }, 60_000);
+    // Presence has a separate freshness contract from tab storage.
+    const pt = setInterval(async () => {
+      if (!visible.value) return;
       try {
-        await refreshTabs();
-        for (const back of await wakeSnoozed()) mini.ui.toast(`${titleOf(back)} is back`);
-        if (tick % 5 === 0) void dropWakeScheduleIfIdle();
-        if (visible.value && tick % 2 === 0) {
-          const f = await mini.kv.get<{ instance: string; at: number }>(KV.focus);
-          if (!f || f.instance === me || Date.now() - f.at > 6000 || Date.now() - lastInteract < 2500) await mini.kv.set(KV.focus, { instance: me, tabId: activeTab.value?.id ?? null, at: Date.now() });
-        }
-      } catch { /* host busy: next tick */ }
-    };
-    const pt = setInterval(poll, 1200);
-    void poll();
+        const f = await mini.kv.get<{ instance: string; at: number }>(KV.focus);
+        if (!f || f.instance === me || Date.now() - f.at > 6000 || Date.now() - lastInteract < 2500) await mini.kv.set(KV.focus, { instance: me, tabId: activeTab.value?.id ?? null, at: Date.now() });
+      } catch { /* host busy: next heartbeat */ }
+    }, 2400);
     const sleepT = setInterval(() => {
       const mins = settings.value.sleepAfterMinutes;
       for (const id of tabsToSleep(tabs.value, Date.now(), mins)) {
@@ -200,7 +208,7 @@ export function Main() {
     const onKey = (e: KeyboardEvent) => shortcutRef.current(e);
     addEventListener("keydown", onKey);
     return () => {
-      stops.forEach((s) => s()); offVis(); offRect(); offSlot(); offCmd(); offNewTab(); offHosted(); offTbItem(); offTbSuggest(); offTbCommit(); offReader(); offIntent(); offStatus(); clearInterval(pt); clearInterval(sleepT);
+      stops.forEach((s) => s()); offVis(); offRect(); offSlot(); offCmd(); offNewTab(); offHosted(); offTbItem(); offTbSuggest(); offTbCommit(); offReader(); offIntent(); offStatus(); offStorage(); offHello(); offLag(); offReturn(); live.stop(); clearInterval(fallback); clearInterval(pt); clearInterval(sleepT);
       removeEventListener("resize", onResize); removeEventListener("keydown", onKey);
       for (const ev of ["pointerdown", "keydown", "focus"]) removeEventListener(ev, touch, true);
     };

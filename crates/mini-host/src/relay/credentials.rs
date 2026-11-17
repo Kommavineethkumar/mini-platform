@@ -114,4 +114,57 @@ impl Credentials {
         }
         Ok(())
     }
+    /// A second, independent secret in the same keystore (the persistent link's secret and Firebase refresh token).
+    /// `setting` holds only a non-secret reference, exactly like `relay.credential`.
+    pub fn load_blob(&self, store: &Store, setting: &str) -> anyhow::Result<Option<Zeroizing<Vec<u8>>>> {
+        let reference = store
+            .setting_get(setting)
+            .map_err(|e| anyhow::anyhow!(e.message))?
+            .and_then(|v| v.as_str().map(str::to_owned));
+        let Some(account) = reference else {
+            return Ok(None);
+        };
+        anyhow::ensure!(self.owns(&account), "The persistent link belongs to another profile.");
+        anyhow::ensure!(
+            self.backend.level() >= ProtectionLevel::Standard,
+            "The persistent link requires a secure platform credential store."
+        );
+        let bytes = self
+            .backend
+            .read(&account)
+            .map_err(|_| anyhow::anyhow!("Cannot read the persistent link from the platform credential store."))?;
+        Ok(Some(bytes))
+    }
+
+    /// Replace (Some) or remove (None) the blob. Create, publish the reference, then retire the old entry,
+    /// so a failure never loses the secret that is still referenced.
+    pub fn save_blob(&self, store: &Store, setting: &str, bytes: Option<&[u8]>) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            bytes.is_none() || self.backend.level() >= ProtectionLevel::Standard,
+            "The persistent link requires a secure platform credential store."
+        );
+        let old = store
+            .setting_get(setting)
+            .map_err(|e| anyhow::anyhow!(e.message))?
+            .and_then(|v| v.as_str().map(str::to_owned))
+            .filter(|account| self.owns(account));
+        let new = bytes.map(|_| format!("{}{:032x}", self.prefix, rand::random::<u128>()));
+        if let (Some(account), Some(bytes)) = (&new, bytes) {
+            self.backend
+                .create(account, bytes)
+                .map_err(|_| anyhow::anyhow!("Cannot save the persistent link in the platform credential store."))?;
+        }
+        if let Err(e) = store.setting_set(setting, &serde_json::json!(new)) {
+            if let Some(account) = &new {
+                let _ = self.backend.delete(account);
+            }
+            anyhow::bail!("Cannot save the persistent link reference: {}", e.message);
+        }
+        if let Some(account) = old {
+            if self.backend.delete(&account).is_err() {
+                tracing::warn!("could not retire an unused persistent-link credential from the platform store");
+            }
+        }
+        Ok(())
+    }
 }

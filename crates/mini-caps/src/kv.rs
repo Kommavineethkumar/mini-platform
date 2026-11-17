@@ -8,17 +8,20 @@ const MAX_KEY_BYTES: usize = 512;
 
 pub struct KvCap;
 
-pub(crate) fn namespace(call: &CapCall) -> MiniResult<String> {
-    let app = match (&call.app_id, &call.actor) {
-        (Some(a), _) => a.clone(),
-        (None, Actor::App { app_id }) | (None, Actor::Agent { app_id, .. }) => app_id.clone(),
+fn app_id(call: &CapCall) -> MiniResult<&str> {
+    match (&call.app_id, &call.actor) {
+        (Some(a), _) => Ok(a),
+        (None, Actor::App { app_id }) | (None, Actor::Agent { app_id, .. }) => Ok(app_id),
         _ => {
-            return Err(MiniError::invalid(
+            Err(MiniError::invalid(
                 "storage.kv needs an app to store data for",
             ))
         }
-    };
-    Ok(format!("app:{}:{}", app, call.context.workspace))
+    }
+}
+
+pub(crate) fn namespace(call: &CapCall) -> MiniResult<String> {
+    Ok(format!("app:{}:{}", app_id(call)?, call.context.workspace))
 }
 
 fn key_of(args: &Value) -> MiniResult<&str> {
@@ -57,6 +60,10 @@ impl Capability for KvCap {
             }
             let ns = namespace(&call)?;
             let env = &call.env;
+            let app = app_id(&call)?;
+            let changed = |key: &str| env.emit(Event::new("storage.changed", json!({
+                "workspace": call.context.workspace, "key": key,
+            })).for_app(app));
             match call.op.as_str() {
                 "get" | "getGuarded" => {
                     let v = env.kv_get(&ns, key_of(&call.args)?)?;
@@ -73,6 +80,7 @@ impl Capability for KvCap {
                             .with_detail(json!({ "size": size })));
                     }
                     env.kv_set(&ns, key, &value)?;
+                    changed(key);
                     json(json!({ "ok": true }))
                 }
                 "compareExchange" => {
@@ -92,11 +100,15 @@ impl Capability for KvCap {
                             return Err(MiniError::invalid("value is larger than 1 MB"));
                         }
                     }
-                    let swapped = env.kv_compare_exchange(&ns, key_of(&call.args)?, expected.as_ref(), value.as_ref())?;
+                    let key = key_of(&call.args)?;
+                    let swapped = env.kv_compare_exchange(&ns, key, expected.as_ref(), value.as_ref())?;
+                    if swapped { changed(key); }
                     json(json!({ "swapped": swapped }))
                 }
                 "delete" | "deleteGuarded" => {
-                    env.kv_delete(&ns, key_of(&call.args)?)?;
+                    let key = key_of(&call.args)?;
+                    env.kv_delete(&ns, key)?;
+                    changed(key);
                     json(json!({ "ok": true }))
                 }
                 "list" | "listGuarded" => {

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, ErrorNote, Section, Select } from "@mini/kit";
+import { Button, ErrorNote, Section, Select, Toggle } from "@mini/kit";
 import { api } from "../../api/client";
 import { useAction, useNow } from "../common/hooks";
 import { Code } from "../common/ui";
@@ -9,6 +9,7 @@ import { PairQr } from "./PairQr";
 export function RelayPairing({ enabled, toast }: { enabled: boolean; toast: (message: string) => void }) {
   const action = useAction();
   const [scope, setScope] = useState<RelayScope>("full");
+  const [remember, setRemember] = useState(false);
   const [pair, setPair] = useState<RelayPair>();
   const request = useRef(0);
   const now = useNow(1000, !!pair);
@@ -21,7 +22,7 @@ export function RelayPairing({ enabled, toast }: { enabled: boolean; toast: (mes
   const create = () => action.run(async () => {
     const id = ++request.current;
     setPair(undefined);
-    const grant = await api.pairRelay(scope);
+    const grant = remember ? await api.pairRelay(scope, true) : await api.pairRelay(scope);
     if (id === request.current && grant.expiresAt > Date.now()) setPair(grant);
   });
   const copy = (format: "browser" | "native" | "json") => action.run(async () => {
@@ -35,6 +36,10 @@ export function RelayPairing({ enabled, toast }: { enabled: boolean; toast: (mes
       options={[{ value: "full", label: "Full access" }, { value: "read-only", label: "Read-only access" }]}
       onChange={(value) => { request.current++; setPair(undefined); setScope(value); }} />
     <div class="hint">{scope === "full" ? "This pairing link grants full user access to this Mini." : "Read-only access allows viewing supported data, but cannot change settings or run actions."}</div>
+    <label style={{ display: "flex", gap: 10, alignItems: "center" }}>
+      <Toggle label="Remember this device" on={remember} disabled={!enabled || action.busy} onChange={(on) => { request.current++; setPair(undefined); setRemember(on); }} />Let this device reconnect without a new code
+    </label>
+    <div class="hint">{remember ? "After Relay restarts, the device can sign itself back in for 30 days since it was last used, with the same access. It appears under Remembered devices, where you can forget it. Off by default." : "Each device needs a fresh pairing code after Relay restarts."}</div>
     <div class="hint">The link contains a one-time code that expires after five minutes. The public URL alone does not sign a device in.</div>
     <div><Button disabled={!enabled || action.busy} onClick={() => void create()}>Create pairing link</Button></div>
     <ErrorNote error={action.error} />

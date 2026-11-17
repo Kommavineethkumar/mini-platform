@@ -437,3 +437,35 @@ async fn guarded_kv_requires_workspace_and_accepts_matching_workspace() {
     }
     assert!(call_cap(&env, &KvCap, Some("x"), "a", "setGuarded", json!({"key":"k", "value":1, "expectedWorkspace":"a"}), json!({})).await.is_ok());
 }
+
+#[tokio::test]
+async fn kv_invalidates_only_successful_writes_without_disclosing_values() {
+    let env = FakeEnv::temp();
+    for (app, workspace, op) in [
+        ("dev.a", "one", "set"), ("dev.b", "one", "setGuarded"),
+        ("dev.a", "two", "delete"), ("dev.a", "one", "deleteGuarded"),
+    ] {
+        call_cap(&env, &KvCap, Some(app), workspace, op,
+            json!({"key":"secret", "value":"never-in-an-event", "expectedWorkspace":workspace}), json!({})).await.unwrap();
+        let events = env.events_of("storage.changed");
+        let event = events.last().unwrap();
+        assert_eq!(event.app_id.as_deref(), Some(app));
+        assert_eq!(event.payload, serde_json::from_value(json!({"key":"secret", "workspace":workspace})).unwrap());
+    }
+    let before = env.events_of("storage.changed").len();
+    for op in ["get", "list", "getGuarded", "listGuarded"] {
+        call_cap(&env, &KvCap, Some("dev.a"), "one", op,
+            json!({"key":"secret", "expectedWorkspace":"one"}), json!({})).await.unwrap();
+    }
+    assert!(call_cap(&env, &KvCap, Some("dev.a"), "one", "setGuarded",
+        json!({"key":"secret", "value":1, "expectedWorkspace":"two"}), json!({})).await.is_err());
+    assert!(call_cap(&env, &KvCap, Some("dev.a"), "one", "set",
+        json!({"key":"secret", "value":"x".repeat(1024*1024)}), json!({})).await.is_err());
+    assert_eq!(env.events_of("storage.changed").len(), before);
+
+    let args = json!({"key":"claim", "expected":{"present":false}, "replacement":{"present":true,"value":"holder"}});
+    assert_eq!(call_cap(&env, &KvCap, Some("dev.a"), "one", "compareExchange", args.clone(), json!({})).await.unwrap()["swapped"], true);
+    assert_eq!(env.events_of("storage.changed").len(), before + 1);
+    assert_eq!(call_cap(&env, &KvCap, Some("dev.a"), "one", "compareExchange", args, json!({})).await.unwrap()["swapped"], false);
+    assert_eq!(env.events_of("storage.changed").len(), before + 1);
+}

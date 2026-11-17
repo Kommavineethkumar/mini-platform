@@ -58,7 +58,9 @@ fn metadata_is_non_secret_labels_are_bounded_and_scope_is_strict() {
         .unwrap();
     let metadata = serde_json::to_value(sessions.list(&state)).unwrap();
     for row in metadata.as_array().unwrap() {
-        assert_eq!(row.as_object().unwrap().len(), 6);
+        assert_eq!(row.as_object().unwrap().len(), 7);
+        // `remembered` is a plain flag; the device id and its key are never part of session metadata.
+        assert!(row["remembered"].is_boolean() && row.get("device").is_none());
         for key in [
             "id",
             "label",
@@ -66,6 +68,7 @@ fn metadata_is_non_secret_labels_are_bounded_and_scope_is_strict() {
             "lastSeenAt",
             "expiresAt",
             "scope",
+            "remembered",
         ] {
             assert!(row.get(key).is_some());
         }

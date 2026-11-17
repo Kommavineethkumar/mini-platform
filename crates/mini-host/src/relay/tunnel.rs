@@ -25,9 +25,9 @@ const LOG_LINES: usize = 64;
 #[derive(Clone, Copy, Debug, Default, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum TunnelProtocol {
-    #[default]
     Auto,
     Quic,
+    #[default]
     Http2,
 }
 

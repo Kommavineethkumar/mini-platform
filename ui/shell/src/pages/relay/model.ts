@@ -56,7 +56,7 @@ export interface RelayWarpTest {
 }
 
 export type RelayScope = "full" | "read-only";
-export interface RelayPair { token: string; url: string; expiresAt: number; scope: RelayScope }
+export interface RelayPair { token: string; url: string; expiresAt: number; scope: RelayScope; remember?: boolean }
 export interface RelaySession {
   id: string;
   label: string;
@@ -64,6 +64,18 @@ export interface RelaySession {
   lastSeenAt: number;
   expiresAt: number;
   scope: RelayScope;
+  /** Opened by a remembered device: signing it out also forgets the device. */
+  remembered?: boolean;
+}
+
+/** A device allowed to reconnect without a new pairing code. The host keeps only a hash of its key. */
+export interface RelayDevice {
+  id: string;
+  label: string;
+  scope: RelayScope;
+  createdAt: number;
+  lastUsedAt: number;
+  expiresAt: number;
 }
 
 /** Keep the browser's fragment intact; native clients receive the same one-time grant. */
@@ -95,4 +107,23 @@ export function validateRelay(config: RelayConfig, token: string, tokenConfigure
     return "Enter a public hostname, such as mini.example.com, without https:// or a path.";
   }
   if (!token.trim() && !tokenConfigured) return "Enter the Cloudflare tunnel token for this named tunnel.";
+}
+
+/** The persistent link: one bookmark that finds this computer after a Quick Tunnel changes address. */
+export interface RelayLink {
+  enabled: boolean;
+  /** Present only while enabled. It is the decryption key for the registry record, so it is shown only in this trusted shell. */
+  link: string | null;
+  state: "off" | "idle" | "publishing" | "published" | "error";
+  error: string | null;
+}
+
+export function linkStatus(link: Pick<RelayLink, "state">, relayRunning: boolean): { label: string; kind: "ok" | "danger" | "neutral" } {
+  switch (link.state) {
+    case "published": return { label: "Live", kind: "ok" };
+    case "publishing": return { label: "Updating…", kind: "neutral" };
+    case "error": return { label: "Not reachable", kind: "danger" };
+    case "idle": return { label: relayRunning ? "Waiting for the tunnel" : "Starts with Relay", kind: "neutral" };
+    default: return { label: "Off", kind: "neutral" };
+  }
 }

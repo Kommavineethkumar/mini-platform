@@ -7,6 +7,7 @@ export type { ActionMap, WorkerActions } from "./worker";
 export type { Mini, MiniEnv, MiniEventMap, UiHandlerCtx, InvokeOptions, InvokeOrWaitOptions, ReadyOptions } from "./mini";
 export { MiniApiError, isMiniError, toMiniError, CollabError, CollabPermissionError, CollabConflictError, CollabClosedError, isCollabError, isCollabPermissionError } from "./errors";
 export { SSEParser, sseEvents } from "./sse";
+export { RelayRpc } from "./relayRpc";
 export type { SSEEvent } from "./sse";
 export { Bridge, windowEnv } from "./bridge";
 export type { BridgeEnv } from "./bridge";

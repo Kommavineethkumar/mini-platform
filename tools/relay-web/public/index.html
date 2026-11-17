@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta name="description" content="Reconnect to your Mini from anywhere.">
+<title>Mini Relay</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/vendor/mini-tokens.css">
+<link rel="stylesheet" href="/relay.css">
+<script src="/theme.js"></script>
+</head>
+<body>
+<div class="app" id="app" data-view="home">
+  <header class="band">
+    <a class="brand" href="#/" aria-label="Mini Relay home"><span class="mark" aria-hidden="true">m</span><span class="brand-t">Mini</span><span class="brand-s">Relay</span></a>
+  </header>
+  <nav class="side" id="side" aria-label="Your computers"></nav>
+  <main class="pane" id="pane" tabindex="-1"></main>
+</div>
+<noscript><p class="nojs">Mini Relay needs JavaScript to look up your computer.</p></noscript>
+<script src="/config.js"></script>
+<script src="/vendor/icons.js"></script>
+<script type="module" src="/app.js"></script>
+</body>
+</html>

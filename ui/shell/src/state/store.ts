@@ -1075,10 +1075,11 @@ export function closeIncomingReview(id: string, forget = false) {
 }
 
 // ------------------------------------------------------------------ events
-export const hooks: { uiInvoke: (ev: MiniEvent) => void; afterApps: () => void; pushSettings: (appId: string | undefined, settings: unknown) => void; appChanged: (appId: string, change: string) => void;
+export const hooks: { uiInvoke: (ev: MiniEvent) => void; afterApps: (appIds?: readonly string[]) => void; pushSettings: (appId: string | undefined, settings: unknown) => void; appChanged: (appId: string, change: string) => void;
   /** Frame lifecycle (state/frames.ts): the person closed these views; a parked frame that can take an open. */
   framesClosed: (items: ViewItem[], appId?: string) => void; reuseFrame: (appId: string, viewId: string) => string | undefined } = { uiInvoke: () => {}, afterApps: () => {}, pushSettings: () => {}, appChanged: () => {}, framesClosed: () => {}, reuseFrame: () => undefined };
 let debounced: Record<string, ReturnType<typeof setTimeout>> = {};
+let changedAppSettings: Set<string> | null = new Set();
 function later(key: string, fn: () => Promise<unknown>, ms = 120) {
   clearTimeout(debounced[key]);
   debounced[key] = setTimeout(() => { fn().catch((e) => console.warn(`[mini] ${key} failed`, e)); }, ms);
@@ -1096,7 +1097,14 @@ export function handleEvent(ev: MiniEvent) {
       const appId = s(ev.appId), change = s(ev.change);
       if (appId && change) hooks.appChanged(appId, change);
       if (appId && change === "installed") settleReviews(appId); // somebody confirmed the install: the review is answered
-      later("apps", async () => { await refreshApps(); hooks.afterApps(); });
+      if (appId) changedAppSettings?.add(appId);
+      else changedAppSettings = null;
+      later("apps", async () => {
+        const ids = changedAppSettings ? [...changedAppSettings] : undefined;
+        changedAppSettings = new Set();
+        await refreshApps();
+        hooks.afterApps(ids);
+      });
       break;
     }
     case "context.changed": later("context", loadContext); break;

@@ -1,6 +1,7 @@
 import type { MiniError } from "@mini/types";
 import { MiniApiError } from "./errors";
 import { isRecord } from "./protocol";
+import { RelayRpc } from "./relayRpc";
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -8,15 +9,17 @@ export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>
 export class HostClient {
   readonly hostUrl: string;
   private tok: string;
+  private relay: RelayRpc;
   constructor(hostUrl: string, token: string, private f: FetchLike, private instance?: string) {
     this.hostUrl = hostUrl.replace(/\/+$/, "");
     this.tok = token;
+    this.relay = new RelayRpc(this.hostUrl, token, instance);
   }
 
   /** The current app token. The shell renews it before the 24 h lifetime ends (`token` message); every later call and new WebSocket uses the new one. */
   get token(): string { return this.tok; }
   /** Replace the token (the shell's `token` message, CONTRACT § 5). */
-  setToken(token: string): void { this.tok = token; }
+  setToken(token: string): void { this.tok = token; this.relay.setToken(token); }
 
   url(path: string, query?: Record<string, string | number | boolean | undefined>): string {
     let q = "";
@@ -67,7 +70,7 @@ export class HostClient {
 
   /** JSON request. Throws MiniApiError for any non-2xx response. */
   async request<T = unknown>(method: string, path: string, body?: unknown, init?: RequestInit): Promise<T> {
-    const r = await this.raw(method, path, body, init);
+    const r = await this.relay.request(method, path, body, init, () => this.raw(method, path, body, init));
     return (await readJson(r)) as T;
   }
 }

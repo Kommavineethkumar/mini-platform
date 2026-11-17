@@ -8,6 +8,7 @@ import { buildRemoteState, lastActiveNonRemoteAppId, parseShellRemoteCommand, re
 import { buildPresented } from "./islandActivities";
 
 const effectDisposers = vi.hoisted(() => new Set<() => void>());
+const transport = vi.hoisted(() => ({ req: vi.fn<typeof import("../api/client").req>() }));
 vi.mock("@preact/signals", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@preact/signals")>();
   return { ...actual, effect: (fn: Parameters<typeof actual.effect>[0]) => {
@@ -183,7 +184,7 @@ vi.mock("./status", async () => {
   const { signal } = await import("@preact/signals");
   return { wireStatus: vi.fn(), statusView: signal({ shown: [], more: [] }) };
 });
-vi.mock("../api/client", () => ({ hostUrl: () => "http://host", shellToken: () => "token" }));
+vi.mock("../api/client", () => ({ req: transport.req }));
 vi.mock("../frame/appCommand", () => ({ appCommand: vi.fn(async () => null) }));
 vi.mock("../frame/voice/routeEnv", () => ({ routeEnv: {
   command: vi.fn(async () => null), openRequest: vi.fn(), openRequests: vi.fn(), openApp: vi.fn(),
@@ -191,7 +192,7 @@ vi.mock("../frame/voice/routeEnv", () => ({ routeEnv: {
 } }));
 
 describe("reactive bridge", () => {
-  beforeEach(() => { vi.resetModules(); vi.useFakeTimers(); vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true }))); });
+  beforeEach(() => { vi.resetModules(); vi.useFakeTimers(); vi.stubGlobal("fetch", vi.fn()); transport.req.mockResolvedValue({}); });
   afterEach(() => { windowFlags.isRuntimeWindow = false; windowFlags.popMode = null; effectDisposers.forEach((dispose) => dispose()); effectDisposers.clear(); vi.clearAllTimers(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
   async function setup() {
     const store = await import("./store");
@@ -217,40 +218,39 @@ describe("reactive bridge", () => {
     store.focusedId.value = "remote";
     store.titles.value = { editor: { title: "Updated" } };
     await vi.advanceTimersByTimeAsync(59);
-    expect(fetch).not.toHaveBeenCalled();
+    expect(transport.req).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
-    expect(fetch).toHaveBeenCalledTimes(1);
-    const [url, init] = vi.mocked(fetch).mock.calls[0];
-    expect(url).toBe("http://host/api/v1/remote/shell-state");
-    expect(init).toMatchObject({ method: "PUT", headers: { Authorization: "Bearer token", "Content-Type": "application/json" } });
-    expect(JSON.parse(String(init?.body))).toMatchObject({ activeAppId: "editor", focusedItemId: "remote", updatedAt: expect.any(Number) });
+    expect(transport.req).toHaveBeenCalledTimes(1);
+    const [method, path, body] = transport.req.mock.calls[0];
+    expect([method, path]).toEqual(["PUT", "/api/v1/remote/shell-state"]);
+    expect(body).toMatchObject({ activeAppId: "editor", focusedItemId: "remote", updatedAt: expect.any(Number) });
+    expect(fetch).not.toHaveBeenCalled();
     (await import("./islandActivities")).activityNow.value++;
     await vi.advanceTimersByTimeAsync(60);
-    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(transport.req).toHaveBeenCalledTimes(1);
   });
   it("serializes writes and sends the latest state after an in-flight request", async () => {
-    let finish: (value: Response) => void = () => {};
-    vi.mocked(fetch).mockImplementationOnce(() => new Promise<Response>((resolve) => { finish = resolve; }));
+    let finish: (value: unknown) => void = () => {};
+    transport.req.mockImplementationOnce(() => new Promise<unknown>((resolve) => { finish = resolve; }));
     const { store } = await setup();
     await vi.advanceTimersByTimeAsync(60);
     store.titles.value = { editor: { title: "Second" } };
     await vi.advanceTimersByTimeAsync(60);
     store.titles.value = { editor: { title: "Latest" } };
     await vi.advanceTimersByTimeAsync(60);
-    expect(fetch).toHaveBeenCalledTimes(1);
-    finish(new Response(null, { status: 200 }));
+    expect(transport.req).toHaveBeenCalledTimes(1);
+    finish({});
     await vi.advanceTimersByTimeAsync(60);
-    expect(fetch).toHaveBeenCalledTimes(2);
-    expect(JSON.parse(String(vi.mocked(fetch).mock.calls[1][1]?.body)).openViews[0].title).toBe("Latest");
+    expect(transport.req).toHaveBeenCalledTimes(2);
+    expect(transport.req.mock.calls[1][2]).toMatchObject({ openViews: expect.arrayContaining([expect.objectContaining({ title: "Latest" })]) });
   });
   it.each(["404", "network"])("silently tolerates %s and retries on the next state update", async (failure) => {
-    if (failure === "404") vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 404 }));
-    else vi.mocked(fetch).mockRejectedValueOnce(new Error("offline"));
+    transport.req.mockRejectedValueOnce(new Error(failure === "404" ? "HTTP 404" : "offline"));
     await setup();
     await vi.advanceTimersByTimeAsync(60);
     (await import("./islandActivities")).activityNow.value++;
     await vi.advanceTimersByTimeAsync(60);
-    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(transport.req).toHaveBeenCalledTimes(2);
   });
   it("focuses existing views and opens only as requested", async () => {
     const { store, send } = await setup();
@@ -275,7 +275,7 @@ describe("reactive bridge", () => {
     // Switch this shell into Mini Relay session mrs_1 (followHostApps defaults to false).
     (store.relaySessionId as unknown as { value: string | null }).value = "mrs_1";
     await vi.advanceTimersByTimeAsync(60);
-    expect(JSON.parse(String(vi.mocked(fetch).mock.calls.at(-1)?.[1]?.body))).toMatchObject({ followHostApps: false });
+    expect(transport.req.mock.calls.at(-1)?.[2]).toMatchObject({ followHostApps: false });
 
     // Host-targeted commands are ignored by Relay when followHostApps is false.
     send({ op: "focus_app", appId: "terminal" });
@@ -292,7 +292,7 @@ describe("reactive bridge", () => {
     expect(store.setRelayFollowHostApps).toHaveBeenCalledWith("mrs_1", true);
     expect(store.openView).toHaveBeenLastCalledWith({ appId: "notes" });
     await vi.advanceTimersByTimeAsync(60);
-    expect(JSON.parse(String(vi.mocked(fetch).mock.calls.at(-1)?.[1]?.body))).toMatchObject({ followHostApps: true });
+    expect(transport.req.mock.calls.at(-1)?.[2]).toMatchObject({ followHostApps: true });
 
     send({ op: "focus_app", appId: "calendar" });
     expect(store.openView).toHaveBeenLastCalledWith({ appId: "calendar", viewId: undefined, slot: undefined, params: undefined });
@@ -330,7 +330,7 @@ describe("reactive bridge", () => {
     const { wireRemoteSync } = await import("./remoteSync");
     wireRemoteSync();
     await vi.advanceTimersByTimeAsync(60);
-    expect(fetch).not.toHaveBeenCalled();
+    expect(transport.req).not.toHaveBeenCalled();
     expect(store.eventTaps.size).toBe(0);
     expect((await import("./status")).wireStatus).not.toHaveBeenCalled();
   });

@@ -1,7 +1,7 @@
 import { effect } from "@preact/signals";
 import type { Slot } from "@mini/types";
 import type { ShellRemoteStatePayload } from "../../../../apps/remote/src/protocol";
-import { hostUrl, shellToken } from "../api/client";
+import { req } from "../api/client";
 import { appCommand } from "../frame/appCommand";
 import { routeEnv } from "../frame/voice/routeEnv";
 import { audienceContext as audience, lockedNow, presenting, setPresenting } from "./audience";
@@ -32,12 +32,8 @@ export function wireRemoteSync(): void {
     if (signature === lastPushed) return;
     pushing = true;
     try {
-      const response = await fetch(`${hostUrl()}/api/v1/remote/shell-state`, {
-        method: "PUT",
-        headers: { Authorization: `Bearer ${shellToken()}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ ...payload, updatedAt: Date.now() }),
-      });
-      if (response.ok) lastPushed = signature;
+      await req("PUT", "/api/v1/remote/shell-state", { ...payload, updatedAt: Date.now() });
+      lastPushed = signature;
     } catch { /* Older or offline hosts need no notification. */ }
     finally {
       pushing = false;

@@ -9,6 +9,8 @@ import type { DataProtectionStatus } from "../api/client";
 import { LockedPanel } from "../pages/onboarding/Recovery";
 import { protection, showsLock, startLockWatch } from "../state/lock";
 import { LockWidgets } from "./LockWidgets";
+import { connection, eventTaps } from "../state/store";
+import type { MiniEvent } from "@mini/types";
 
 export function LockScreen({ st, onUnlocked }: { st: DataProtectionStatus; onUnlocked: (st: DataProtectionStatus) => void }) {
   // Native pages (Browser tabs) are taken off the screen while it is up.
@@ -35,7 +37,16 @@ const HOST_ID = "mini-lock-screen";
  * recovery-key step.
  */
 export function useLockScreen(active: boolean, autoLock = true): void {
-  useEffect(() => (active ? startLockWatch({ autoLock }) : undefined), [active, autoLock]);
+  useEffect(() => (active ? startLockWatch({ autoLock }, {
+    online: () => connection.value === "online",
+    subscribe: (refresh) => {
+      const tap = (ev: MiniEvent) => {
+        if (["dataProtection.changed", "hello", "events.lagged"].includes(ev.type)) refresh();
+      };
+      eventTaps.add(tap);
+      return () => { eventTaps.delete(tap); };
+    },
+  }) : undefined), [active, autoLock]);
   // Only the yes/no reaches Preact state: the status object changes on every poll and App must not re-render for that.
   const [locked, setLocked] = useState(false);
   useEffect(() => effect(() => { setLocked(active && showsLock(protection.value)); }), [active]);

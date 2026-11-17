@@ -220,7 +220,7 @@ async fn preferences_preserve_sessions_and_generic_settings_cannot_bypass_manage
     let response = client
         .put(&url)
         .bearer_auth(&host.shell_token)
-        .json(&json!({"tunnelProtocol":"http2"}))
+        .json(&json!({"tunnelProtocol":"quic"}))
         .send()
         .await
         .unwrap();

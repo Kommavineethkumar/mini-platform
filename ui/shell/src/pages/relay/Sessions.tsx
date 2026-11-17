@@ -22,14 +22,14 @@ export function RelaySessions({ count, onRevoke }: { count: number; onRevoke: ()
     await load.reload();
     await onRevoke();
   });
-  return <Section title="Paired devices" sub="Revoking a session signs that device out. It must pair again to reconnect.">
+  return <Section title="Paired devices" sub="Revoking a session signs that device out, and forgets it if it was remembered. It must pair again to reconnect.">
     <ErrorNote error={load.error} />
     <ErrorNote error={action.error} />
     {!load.data && !load.error && <div class="muted">Loading paired devices…</div>}
     {load.data?.sessions.length === 0 && <div class="muted">No paired devices.</div>}
     {load.data?.sessions.map((session) => <div key={session.id} style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
       <div style={{ flex: 1, minWidth: 180 }}>
-        <div>{session.label || "Unnamed device"} <Pill>{session.scope === "full" ? "Full access" : "Read-only"}</Pill></div>
+        <div>{session.label || "Unnamed device"} <Pill>{session.scope === "full" ? "Full access" : "Read-only"}</Pill>{session.remembered && <> <Pill kind="ok">Remembered</Pill></>}</div>
         <div class="hint">Paired {new Date(session.createdAt).toLocaleString()} · Last seen {new Date(session.lastSeenAt).toLocaleString()}</div>
         <div class="hint">Expires {new Date(session.expiresAt).toLocaleString()}</div>
       </div>

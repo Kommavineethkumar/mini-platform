@@ -1,10 +1,13 @@
 //! Host-owned relay service. UI removal cannot stop or remove this engine.
 mod config;
 pub(crate) mod credentials;
+mod devices;
 pub mod dns;
 mod gateway;
 mod power;
 pub mod provisioning;
+mod registry;
+mod rpc;
 mod sandbox;
 mod sessions;
 pub mod tunnel;
@@ -47,6 +50,10 @@ pub struct Relay {
     awake: Mutex<Option<power::KeepAwake>>,
     awake_error: Mutex<Option<String>>,
     session_epoch: AtomicU64,
+    registry: Arc<registry::Registry>,
+    /// Tests only: pretend a tunnel is running at this origin so the real gateway guard can be driven over HTTP.
+    #[cfg(test)]
+    url_override: Mutex<Option<String>>,
 }
 
 impl Relay {
@@ -69,10 +76,13 @@ impl Relay {
             starting: AtomicBool::new(false),
             sessions: Default::default(),
             cancel: tokio::sync::watch::channel(()).0,
+            registry: Arc::new(registry::Registry::new(credentials.clone(), store)),
             credentials,
             awake: Default::default(),
             awake_error: Default::default(),
             session_epoch: AtomicU64::new(0),
+            #[cfg(test)]
+            url_override: Default::default(),
         })
     }
 }
@@ -120,6 +130,10 @@ impl Relay {
     }
 
     pub async fn public_url(&self) -> Option<String> {
+        #[cfg(test)]
+        if let Some(url) = self.url_override.lock().unwrap().clone() {
+            return Some(url);
+        }
         self.runtime.lock().unwrap().as_ref().and_then(|r| {
             let s = r.tunnel.snapshot();
             (!matches!(s.phase, TunnelPhase::Failed | TunnelPhase::Stopped))
@@ -271,12 +285,8 @@ impl Relay {
             .unwrap()
             .clone()
             .ok_or_else(|| anyhow::anyhow!("Mini host is not ready."))?;
-        let app = Router::new()
-            .fallback_service(host)
-            .layer(axum::middleware::from_fn_with_state(
-                state.clone(),
-                gateway::guard,
-            ));
+        // Everything behind gateway::guard, plus the JSON RPC socket that dispatches into the same guarded router.
+        let app = rpc::router(state.clone(), host);
         let protocol = match config.tunnel_protocol.as_str() {
             "quic" => TunnelProtocol::Quic,
             "http2" => TunnelProtocol::Http2,
@@ -332,6 +342,19 @@ impl Relay {
         }
         self.starting.store(false, Ordering::Relaxed);
         *self.error.lock().unwrap() = None;
+    }
+
+    /// Publish the tunnel's address to the persistent-link registry when it changes (no-op while the link is off).
+    fn sync_registry(&self, state: &S) {
+        if !self.registry.enabled() {
+            return;
+        }
+        let snapshot = self.runtime.lock().unwrap().as_ref().map(|r| r.tunnel.snapshot());
+        let settling = self.starting.load(Ordering::Relaxed)
+            || snapshot.as_ref().is_some_and(|s| matches!(s.phase, TunnelPhase::Starting | TunnelPhase::Reconnecting));
+        let online = snapshot.and_then(|s| (s.phase == TunnelPhase::Running).then_some(s.public_url).flatten());
+        let mode = self.config(state).map(|c| c.mode).unwrap_or_else(|_| "quick".into());
+        self.registry.sync(state.store.clone(), online, settling, &mode);
     }
 
     fn sync_awake(&self, state: &S) {
@@ -390,10 +413,11 @@ pub(crate) fn spawn(state: S, mut stop: tokio::sync::watch::Receiver<bool>) {
             tokio::select! {
                 biased;
                 _ = stop.changed() => break,
-                _ = tick.tick() => state.relay.sync_awake(&state),
+                _ = tick.tick() => { state.relay.sync_awake(&state); state.relay.sync_registry(&state); },
             }
         }
         state.relay.awake.lock().unwrap().take();
+        state.relay.registry.shutdown(&state.store).await;
     });
 }
 
@@ -425,6 +449,9 @@ pub fn router(state: S) -> Router {
         .route("/api/v1/relay/pair", post(pair))
         .route("/api/v1/relay/sessions", get(list_sessions))
         .route("/api/v1/relay/sessions/{id}", delete(revoke_session))
+        .route("/api/v1/relay/devices", get(list_devices))
+        .route("/api/v1/relay/devices/{id}", delete(forget_device))
+        .route("/api/v1/relay/link", get(registry::read_link).put(registry::update_link))
         .with_state(state)
 }
 
@@ -488,6 +515,8 @@ async fn update(
     )?;
     if changed {
         s.relay.sessions.lock().unwrap().clear(&s);
+        // A different connection is a different computer address; nothing remembered about the old one carries over.
+        devices::clear(&s);
     }
     if restart {
         s.relay.stop_locked(&s).await;
@@ -514,6 +543,9 @@ async fn stop(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
 struct PairRequest {
     #[serde(default)]
     scope: sessions::Scope,
+    /// Let the device that redeems this code reconnect without a new one for 30 days (see devices.rs).
+    #[serde(default)]
+    remember: bool,
 }
 
 async fn pair(
@@ -528,12 +560,16 @@ async fn pair(
         .public_url()
         .await
         .ok_or_else(|| failure("Start the relay before pairing."))?;
+    let request = body.map(|b| b.0).unwrap_or_default();
+    if request.remember && !devices::has_room(&s).map_err(failure)? {
+        return Err(failure("Too many remembered devices. Forget one before remembering another."));
+    }
     Ok(Json(
         s.relay
             .sessions
             .lock()
             .unwrap()
-            .pair(&url, body.map(|b| b.0.scope).unwrap_or_default()),
+            .pair_with(&url, request.scope, request.remember),
     ))
 }
 
@@ -563,6 +599,19 @@ async fn revoke_session(
     Ok(Json(json!({"revoked":true})))
 }
 
+async fn list_devices(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
+    c.need_sc()?;
+    Ok(Json(json!({"devices": devices::list(&s).map_err(failure)?})))
+}
+
+async fn forget_device(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    c.need_sc()?;
+    if !devices::revoke(&s, &id).map_err(failure)? {
+        return Err(err(ErrorCode::NotFound, "Remembered device not found."));
+    }
+    Ok(Json(json!({"forgotten": true})))
+}
+
 async fn test(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
     c.need_sc()?;
     let config = s.relay.config(&s).map_err(failure)?;
@@ -590,6 +639,8 @@ async fn test_warp(c: Caller) -> ApiResult<Json<warp::WarpTestResult>> {
     ))
 }
 
+#[cfg(test)]
+mod device_tests;
 #[cfg(test)]
 mod lifecycle_tests;
 #[cfg(test)]

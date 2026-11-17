@@ -1,0 +1,13 @@
+{
+  "name": "@mini/relay-web",
+  "private": true,
+  "type": "module",
+  "description": "Static launcher for Mini Relay (Firebase Hosting). Not a pnpm workspace member: no dependencies, no build.",
+  "scripts": {
+    "sync": "node scripts/sync-kit.mjs",
+    "test": "node --test test/model.test.mjs",
+    "test:rules": "firebase emulators:exec --only database --project demo-mini-relay \"node test/rules.test.mjs\"",
+    "serve": "firebase emulators:start --only hosting --project demo-mini-relay",
+    "deploy": "firebase deploy --only hosting,database"
+  }
+}

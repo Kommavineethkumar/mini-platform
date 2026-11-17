@@ -1,10 +1,11 @@
 // The sidebar while Presenting or locked (CONTRACT § 3.4 "Privacy of rows"): what the layouts are handed.
 // @vitest-environment happy-dom
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { InstalledApp } from "@mini/types";
 import { presenting, widgetsWhenLocked } from "./audience";
 import { protection } from "./lock";
-import { entries, sidebarEntries } from "./sidebar";
+import { entries, refreshSidebar, sidebarEntries, sidebarLoaded } from "./sidebar";
+import * as client from "../api/client";
 import { apps } from "./store";
 import type { SbEntry } from "./sidebarModel";
 
@@ -14,6 +15,7 @@ const app = (id: string, privacy?: string): InstalledApp => ({
     capabilities: [{ id: "shell.sidebar", ...(privacy ? { privacy } : {}) }] },
 } as unknown as InstalledApp);
 const row = (appId: string, over: Partial<SbEntry> = {}): SbEntry => ({ appId, id: "n1", kind: "item", title: "Salary review", subtitle: "pinned note", ...over });
+afterEach(() => vi.restoreAllMocks());
 
 beforeEach(() => {
   presenting.value = false;
@@ -61,5 +63,38 @@ describe("the sidebar's rows while Presenting", () => {
     widgetsWhenLocked.value = "show";
     expect(entries.value.map((e) => e.title)).toEqual(["Salary review", "Shopping list", "Docs", "Bank"]);
     protection.value = null;
+  });
+});
+
+describe("sidebar transport", () => {
+  it("reads entries through the shared Relay-aware client", async () => {
+    const expected = row("dev.mini.notes");
+    const read = vi.spyOn(client, "req").mockResolvedValue({ entries: [expected] });
+    const direct = vi.spyOn(globalThis, "fetch");
+    await refreshSidebar();
+    expect(read).toHaveBeenCalledWith("GET", "/api/v1/sidebar?context=current");
+    expect(direct).not.toHaveBeenCalled();
+    expect(sidebarEntries.value).toEqual([expected]);
+    expect(sidebarLoaded.value).toBe(true);
+  });
+
+  it("keeps the latest entries when an older read completes later", async () => {
+    let finish!: (value: { entries: SbEntry[] }) => void;
+    vi.spyOn(client, "req").mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }))
+      .mockResolvedValueOnce({ entries: [row("dev.mini.notes", { title: "Latest" })] });
+    const older = refreshSidebar();
+    await refreshSidebar();
+    finish({ entries: [row("dev.mini.notes", { title: "Old" })] });
+    await older;
+    expect(sidebarEntries.value[0]?.title).toBe("Latest");
+  });
+
+  it("keeps visible entries if the transport fails", async () => {
+    const before = sidebarEntries.value;
+    vi.spyOn(client, "req").mockRejectedValue(new Error("offline"));
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    await refreshSidebar();
+    expect(sidebarEntries.value).toBe(before);
+    expect(sidebarLoaded.value).toBe(true);
   });
 });

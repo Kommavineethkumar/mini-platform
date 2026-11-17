@@ -1,0 +1,19 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "i": {
+      "$id": {
+        ".read": "$id.matches(/^[a-z2-7]{26}$/)",
+        ".write": "auth != null && $id.matches(/^[a-z2-7]{26}$/) && (!data.exists() || data.child('owner').val() === auth.uid) && (!newData.exists() || newData.child('owner').val() === auth.uid)",
+        ".validate": "newData.hasChildren(['owner', 'v', 'iv', 'ct', 'updatedAt'])",
+        "owner": { ".validate": "newData.isString() && newData.val().length <= 128" },
+        "v": { ".validate": "newData.val() === 1" },
+        "iv": { ".validate": "newData.isString() && newData.val().matches(/^[A-Za-z0-9_-]{16}$/)" },
+        "ct": { ".validate": "newData.isString() && newData.val().length >= 24 && newData.val().length <= 1024 && newData.val().matches(/^[A-Za-z0-9_-]+$/)" },
+        "updatedAt": { ".validate": "newData.val() === now" },
+        "$other": { ".validate": false }
+      }
+    }
+  }
+}

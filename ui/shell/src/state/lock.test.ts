@@ -21,12 +21,14 @@ class Target {
   count() { return [...this.handlers.values()].reduce((n, s) => n + s.size, 0); }
 }
 
-function rig(status: DataProtectionStatus, opts: { autoLock?: boolean } = {}) {
+function rig(status: DataProtectionStatus, opts: { autoLock?: boolean; online?: boolean } = {}) {
   const target = new Target();
   const doc = new Target();
   let now = 1_000_000;
   let tick: () => void = () => {};
   const stopTimer = vi.fn();
+  const unsubscribe = vi.fn();
+  let changed = () => {};
   const calls = { status: 0, lock: [] as string[] };
   let current = status;
   const deps: Partial<WatchDeps> = {
@@ -36,10 +38,12 @@ function rig(status: DataProtectionStatus, opts: { autoLock?: boolean } = {}) {
     target: target as never,
     doc: doc as never,
     every: (fn) => { tick = fn; return stopTimer; },
+    online: () => opts.online ?? false,
+    subscribe: (refresh) => { changed = refresh; return unsubscribe; },
   };
   const stop = startLockWatch({ autoLock: opts.autoLock ?? true }, deps);
   const flush = () => new Promise((r) => setTimeout(r, 0));
-  return { target, doc, calls, stop, stopTimer, flush, advance: (ms: number) => { now += ms; }, tick: async () => { tick(); await flush(); }, set: (s: DataProtectionStatus) => { current = s; } };
+  return { target, doc, calls, stop, stopTimer, unsubscribe, changed: () => changed(), flush, advance: (ms: number) => { now += ms; }, tick: async () => { tick(); await flush(); }, set: (s: DataProtectionStatus) => { current = s; } };
 }
 
 beforeEach(() => { protection.value = null; });
@@ -145,5 +149,36 @@ describe("the lock watcher", () => {
     r.stop();
     expect(r.target.count() + r.doc.count()).toBe(0);
     expect(r.stopTimer).toHaveBeenCalled();
+    expect(r.unsubscribe).toHaveBeenCalled();
+  });
+
+  it("uses live changes with a slow safety check while retaining local lock ticks", async () => {
+    const r = rig(st(), { online: true });
+    await r.flush();
+    for (let i = 0; i < 5; i++) { r.advance(TICK_MS); await r.tick(); }
+    expect(r.calls.status).toBe(1);
+    r.set(st({ state: "locked", reason: "user_locked" }));
+    r.changed();
+    await r.flush();
+    expect(showsLock(protection.value)).toBe(true);
+    expect(r.calls.status).toBe(2);
+    r.advance(60_000);
+    await r.tick();
+    expect(r.calls.status).toBe(3);
+    r.stop();
+  });
+
+  it("skips background polling and reconciles immediately on return", async () => {
+    const r = rig(st());
+    await r.flush();
+    r.doc.visibilityState = "hidden";
+    r.advance(60_000);
+    await r.tick();
+    expect(r.calls.status).toBe(1);
+    r.doc.visibilityState = "visible";
+    r.doc.fire("visibilitychange");
+    await r.flush();
+    expect(r.calls.status).toBe(2);
+    r.stop();
   });
 });

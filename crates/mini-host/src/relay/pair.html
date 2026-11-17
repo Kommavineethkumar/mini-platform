@@ -1,9 +1,106 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><title>Connect to Mini</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="color-scheme" content="light dark"><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex"><title>Connect to Mini</title>
 <style>
-:root{font:16px/1.6 system-ui,sans-serif;color:#202838;background:#f3f5f9;--card:#fff;--line:#dce1ea;--muted:#657089;--accent:#6055d8}*{box-sizing:border-box}body{margin:0;min-height:100svh;display:grid;place-items:center;padding:28px;background:radial-gradient(ellipse at top,#8581d922,transparent 65%)}main{width:min(100%,500px);background:var(--card);border:1px solid var(--line);border-radius:28px;padding:clamp(24px,6vw,44px);box-shadow:0 28px 100px #12172b12}.logo{display:grid;place-items:center;width:48px;height:48px;background:var(--accent);color:white;border-radius:15px;font-size:25px;font-weight:700}.eyebrow{font-size:11px;letter-spacing:.15em;color:var(--muted);margin:28px 0 10px}h1{font-size:32px;line-height:1.2;letter-spacing:-.04em;margin:0 0 16px}p{color:var(--muted)}.identity{border:1px solid var(--line);border-radius:16px;padding:16px;margin:24px 0;display:flex;gap:12px;align-items:center}.identity span{display:block;color:var(--muted);font-size:12px}.badge{display:inline-block;padding:4px 10px;border-radius:20px;background:#8581d91a;font-size:12px;margin:0 4px 12px 0}label{font-weight:600;font-size:13px;display:block}input,button,a.primary{font:inherit;width:100%;padding:14px;border-radius:12px;border:1px solid var(--line);margin:8px 0;background:var(--card);color:inherit}input{letter-spacing:.12em;text-align:center}input:focus-visible,button:focus-visible,a:focus-visible{outline:3px solid #8d85ed;outline-offset:3px}button,a.primary{background:var(--accent);color:white;border:0;cursor:pointer;font-weight:600;text-align:center;text-decoration:none;display:block}button:disabled{opacity:.6;cursor:wait}.secondary{color:var(--accent);display:block;text-align:center;margin:12px}#status{min-height:3em;font-size:14px}footer{border-top:1px solid var(--line);padding-top:18px;font-size:12px;color:var(--muted)}[hidden]{display:none!important}@media(prefers-color-scheme:dark){:root{color:#edf0f7;background:#10131c;--card:#191e2a;--line:#303749;--muted:#a4aec4;--accent:#8b80ef}main{box-shadow:0 28px 100px #0005}}
-</style></head><body><main><div class="logo" aria-hidden="true">m</div><p class="eyebrow">MINI / CONNECT</p><h1>Your Mini.<br>Wherever you are.</h1><p>Securely connect this device to your computer. Keep Mini running on your desktop.</p><div class="identity"><span aria-hidden="true" style="font-size:28px">▣</span><div><b id="computer">__COMPUTER__</b><span id="hostname"></span></div></div><div id="details"><span class="badge" id="scope">Access set by your computer</span><span class="badge" id="duration">Up to 12 hours</span></div><form><label for="code">Pairing code</label><input id="code" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" required placeholder="Paste your pairing code" aria-describedby="help"><button id="connect">Connect securely</button></form><p id="help">In Mini, open Relay and create a pairing link. Only connect to a computer you trust.</p><p id="status" role="status" aria-live="polite"></p><div id="connected" hidden><a class="primary" href="/">Open Full Mini</a><a class="secondary" href="/?pop=dev.mini.remote%2Fmain">Open Remote Control</a></div><footer>Encrypted connection · You can revoke this device from Relay at any time.</footer></main><script>
-const field=document.querySelector('#code'),status=document.querySelector('#status'),button=document.querySelector('#connect');document.querySelector('#hostname').textContent=location.host;const pair=new URLSearchParams(location.hash.slice(1)).get('pair');history.replaceState(null,'',location.pathname);let busy=false;
-async function connect(){if(busy)return;busy=true;button.disabled=true;button.textContent='Connecting…';status.textContent='Checking your pairing code and reaching your computer…';try{const response=await fetch('/_relay/session',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:field.value.trim(),deviceName:navigator.platform||'Remote device'})});const data=await response.json();if(!response.ok){const message=data.error?.message||'';throw Error(/too many|limit/i.test(message)?'Session limit reached. Revoke an old device in Mini → Relay, then try again.':/expired|used/i.test(message)?'This code expired or was already used. Create a fresh pairing link in Mini → Relay.':message||'Your computer could not accept this code. Check that Mini Relay is running.')}field.value='';document.querySelector('form').hidden=true;document.querySelector('#help').hidden=true;document.querySelector('#scope').textContent=data.session?.scope==='read-only'?'Read Only':data.session?.scope==='approvals-only'?'Approvals Only':'Full Access';document.querySelector('#duration').textContent='Until '+new Date(data.expiresAt).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});status.textContent='Connected. Choose how you want to use Mini.';document.querySelector('#connected').hidden=false;}catch(error){status.textContent=error instanceof TypeError?'Network unavailable. Check your connection and make sure Mini is awake, then try again.':error.message;}finally{busy=false;button.disabled=false;button.textContent='Try connecting again';}}
-document.querySelector('form').onsubmit=event=>{event.preventDefault();connect()};if(pair){field.value=pair;connect()}
+@font-face{font-family:"Google Sans";font-weight:400 700;font-display:swap;src:url(/_relay/font/sans.woff2) format("woff2")}
+@font-face{font-family:"Google Sans Code";font-weight:400 600;font-display:swap;src:url(/_relay/font/mono.woff2) format("woff2")}
+/* Mini's own colours: every value below is copied from ui/kit/src/tokens.css, and a host test fails if one drifts. */
+/*tokens:start*/
+:root{--side:#f2f2f3;--ground:#fafafb;--raised:#ffffff;--wash:#f4f4f6;--field:#ffffff;--ink:#111216;--ink2:#24262d;--muted:#545663;--faint:#636572;--hair:rgba(0,0,0,.10);--hair2:rgba(0,0,0,.16);--hair3:rgba(0,0,0,.24);--fill:rgba(0,0,0,.035);--fill2:rgba(0,0,0,.055);--highlight:rgba(255,255,255,.75);--pill:#ffffff;--pill-shadow:0 0 0 .5px rgba(0,0,0,.18),0 1px 1.5px rgba(0,0,0,.07),inset 0 1px 0 var(--highlight);--canvas-shadow:0 0 0 .5px rgba(0,0,0,.16),0 1px 3px rgba(0,0,0,.06);--ok:#178542;--ok-ink:#146c37;--ok-wash:rgba(23,133,66,.10);--warn-ink:#7f5300;--warn-wash:rgba(196,140,0,.14);--danger-ink:#b4232a;--danger-wash:rgba(204,41,46,.09);--on-accent:#ffffff;--sys-accent:#007aff;}
+@media (prefers-color-scheme: dark){:root{--side:#111112;--ground:#0c0c0e;--raised:#18181b;--wash:#121215;--field:#18181b;--ink:#f5f5f7;--ink2:#e4e4ea;--muted:#b0b0bc;--faint:#868693;--hair:rgba(255,255,255,.095);--hair2:rgba(255,255,255,.145);--hair3:rgba(255,255,255,.21);--fill:rgba(255,255,255,.045);--fill2:rgba(255,255,255,.075);--highlight:rgba(255,255,255,.065);--pill:#1a1a1e;--pill-shadow:0 0 0 1px rgba(255,255,255,.10),0 1px 2px rgba(0,0,0,.5),inset 0 1px 0 var(--highlight);--canvas-shadow:0 0 0 1px rgba(255,255,255,.09),inset 0 1px 0 rgba(255,255,255,.04);--ok:#4ade80;--ok-ink:#6ee79a;--ok-wash:rgba(74,222,128,.11);--warn-ink:#f2c14e;--warn-wash:rgba(242,193,78,.11);--danger-ink:#ff8a85;--danger-wash:rgba(255,112,107,.11);--on-accent:#ffffff;--sys-accent:#0a84ff;}}
+/*tokens:end*/
+:root{--sans:"Google Sans","Product Sans",-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;--mono:"Google Sans Code",ui-monospace,"SF Mono",Menlo,Consolas,monospace}
+*,*::before,*::after{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--side);color:var(--ink);font:13px/1.45 var(--sans);letter-spacing:-.003em;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;font-feature-settings:"kern" 1,"liga" 1,"calt" 1}
+button,input{font:inherit;color:inherit;letter-spacing:inherit}
+.app{min-height:100%;display:grid;grid-template-rows:48px minmax(0,1fr);padding-bottom:env(safe-area-inset-bottom)}
+.band{display:flex;align-items:center;gap:8px;padding:env(safe-area-inset-top) 12px 0 14px}
+.mark{width:24px;height:24px;border-radius:7px;display:inline-flex;align-items:center;justify-content:center;font-size:15px;font-weight:700;letter-spacing:-.04em;padding-bottom:1px;color:var(--on-accent);background:linear-gradient(160deg,color-mix(in srgb,var(--sys-accent) 82%,var(--on-accent)),var(--sys-accent));box-shadow:inset 0 1px 0 rgba(255,255,255,.3),0 2px 6px -2px color-mix(in srgb,var(--sys-accent) 60%,transparent)}
+.band b{font-size:14px;font-weight:650;letter-spacing:-.01em}.band span.s{color:var(--muted);font-size:14px}.band span.s::before{content:"/";margin-right:8px;color:var(--faint)}
+.pane{background:var(--ground);border-radius:11px;box-shadow:var(--canvas-shadow);display:flex;flex-direction:column;overflow:hidden;min-width:0;margin:0 8px 8px}
+.phead{min-height:40px;display:flex;align-items:center;gap:8px;padding:0 14px;border-bottom:1px solid var(--hair);font-size:12.5px}
+.phead .ttl{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.phead .sub{color:var(--muted);font-family:var(--mono);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:0}.phead .sub::before{content:"·";margin-right:8px;color:var(--faint);font-family:var(--sans)}
+.pbody{flex:1;overflow:auto}
+.stack{width:min(100%,520px);margin:0 auto;padding:36px 24px 40px;display:flex;flex-direction:column;gap:20px}
+.hero{display:flex;gap:14px;align-items:center;min-width:0}
+.glyph{width:52px;height:52px;border-radius:14px;background:var(--wash);box-shadow:inset 0 0 0 1px var(--hair);display:inline-flex;align-items:center;justify-content:center;color:var(--ink2);flex:none}
+h1{margin:0;font-size:20px;font-weight:650;letter-spacing:-.02em;line-height:1.2;overflow-wrap:anywhere}
+.meta{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;margin-top:7px;color:var(--muted);font-size:12px}
+.pill{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;line-height:1;padding:4px 8px;border-radius:999px;background:var(--fill2);color:var(--ink2);white-space:nowrap}.pill i{width:6px;height:6px;border-radius:50%;background:currentColor}
+.pill.ok{background:var(--ok-wash);color:var(--ok-ink)}
+.card{background:var(--raised);border-radius:12px;box-shadow:inset 0 0 0 1px var(--hair),0 1px 2px rgba(0,0,0,.04);padding:16px;display:flex;flex-direction:column;gap:12px}
+.card h2{margin:0;font-size:15px;font-weight:600;letter-spacing:-.01em}
+label{display:block;font-size:12px;font-weight:600;margin-bottom:5px}
+.inp{width:100%;min-height:36px;border:0;border-radius:8px;background:var(--field);box-shadow:0 0 0 .5px var(--hair3),inset 0 1px 1px rgba(0,0,0,.03);padding:0 10px;font-family:var(--mono);font-size:max(16px,13px);letter-spacing:0;color:var(--ink)}
+.inp::placeholder{color:var(--faint)}.inp:focus{outline:2px solid var(--sys-accent);outline-offset:0}
+.hint{margin:4px 0 0;color:var(--muted);font-size:12px}
+.btn{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;min-height:40px;padding:0 16px;border:0;border-radius:8px;background:var(--pill);box-shadow:var(--pill-shadow);font-size:13.5px;font-weight:500;color:var(--ink);text-decoration:none;cursor:default}
+.btn.primary{background:var(--sys-accent);color:var(--on-accent);box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 0 0 .5px rgba(0,0,0,.12),0 1px 2px rgba(0,0,0,.12)}
+.btn.primary:hover:not(:disabled){filter:brightness(1.07)}.btn:disabled{opacity:.6;cursor:wait}
+.btn:focus-visible,a:focus-visible{outline:2px solid var(--sys-accent);outline-offset:2px}
+.ghost{background:transparent;box-shadow:none;color:var(--ink2)}
+.actions{display:flex;flex-direction:column;gap:8px}
+.note{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-radius:10px;background:var(--fill);box-shadow:inset 0 0 0 1px var(--hair);line-height:1.5}
+.note.ok{background:var(--ok-wash);box-shadow:none}.note.err{background:var(--danger-wash);box-shadow:none;color:var(--danger-ink)}.note.warn{background:var(--warn-wash);box-shadow:none}
+.note p{margin:2px 0 0;color:var(--muted);font-size:12px}
+.fine{display:flex;gap:8px;align-items:flex-start;color:var(--muted);font-size:12px;line-height:1.5;margin:0}.fine svg,.note svg{flex:none;margin-top:2px}
+#status{min-height:1.4em;margin:0;font-size:12.5px;color:var(--muted)}
+[hidden]{display:none!important}
+@media(max-width:600px){.stack{padding:24px 16px 32px}.hero{align-items:flex-start}.glyph{width:44px;height:44px;border-radius:12px}}
+@media(forced-colors:active){.pane,.card,.note{outline:1px solid CanvasText}}
+</style></head><body><div class="app">
+<header class="band"><span class="mark" aria-hidden="true">m</span><b>Mini</b><span class="s">Connect</span></header>
+<main class="pane"><div class="phead"><span class="ttl" id="computer">__COMPUTER__</span><span class="sub" id="hostname"></span></div>
+<div class="pbody"><div class="stack">
+<div class="hero"><span class="glyph" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="10" height="7.4" rx="1.2"/><path d="M1.4 12.8h13.2"/></svg></span>
+<div style="min-width:0"><h1 id="title">Connect to your Mini</h1><div class="meta"><span class="pill ok"><i></i>Encrypted connection</span><span id="scope">Access is set by your computer</span></div></div></div>
+<form class="card" id="form"><h2>Pair this device</h2>
+<div><label for="code">Pairing code</label><input class="inp" id="code" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" required placeholder="Paste your pairing code" aria-describedby="help"><p class="hint" id="help">In Mini on your computer, open Relay → Pair another device. Only connect to a computer you trust.</p></div>
+<p id="status" role="status" aria-live="polite"></p>
+<button class="btn primary" id="connect">Connect securely</button></form>
+<div id="connected" hidden><div class="card"><div class="note ok" role="status"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.2 8.4l3 3 6.6-6.8"/></svg><div><b>Connected</b><p id="until"></p></div></div>
+<div class="actions"><a class="btn primary" href="/">Open Full Mini</a><a class="btn" href="/?pop=dev.mini.remote%2Fmain">Open Remote Control</a><a class="btn ghost" id="remember" href="#" hidden>Remember this device on Mini Relay</a></div>
+<p class="fine" id="remember-note" hidden>This computer allows this device to reconnect without a new code for 30 days. Saving it keeps a key in this browser only.</p></div></div>
+<p class="fine"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.4" y="7" width="9.2" height="6.8" rx="1.6"/><path d="M5.4 7V5.2a2.6 2.6 0 0 1 5.2 0V7"/></svg>Encrypted connection. You can revoke this device from Relay on your computer at any time.</p>
+</div></div></main></div>
+<script>
+const $=s=>document.querySelector(s),field=$('#code'),status=$('#status'),button=$('#connect'),form=$('#form'),PAGE='__PAGE__',KEY='mini-relay.device';
+$('#hostname').textContent=location.host;
+const frag=new URLSearchParams(location.hash.slice(1)),pair=frag.get('pair'),device=frag.get('device');
+// Where "remember" can hand the device key back to: only the Mini Relay launcher, only a persistent-link route.
+let back=null;try{const u=new URL(frag.get('return')||'');if(u.origin===PAGE&&/^#\/k\/[A-Za-z0-9_-]{43}$/.test(u.hash))back=u.origin+'/'+u.hash}catch{}
+history.replaceState(null,'',location.pathname);
+let busy=false;
+const stored=()=>{try{return localStorage.getItem(KEY)||''}catch{return ''}};
+const store=v=>{try{v?localStorage.setItem(KEY,v):localStorage.removeItem(KEY)}catch{}};
+async function post(body){
+  const r=await fetch('/_relay/session',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,deviceName:navigator.platform||'Remote device'})});
+  let d={};try{d=await r.json()}catch{}
+  if(!r.ok)throw Object.assign(Error(d.error?.message||''),{api:true});
+  return d;
+}
+function explain(e){
+  const m=e.message||'';
+  if(!e.api)return'Network unavailable. Check your connection and make sure Mini is awake, then try again.';
+  return/too many remembered/i.test(m)?'This computer has too many remembered devices. Forget one in Mini → Relay, then try again.':/too many|limit/i.test(m)?'Session limit reached. Revoke an old device in Mini → Relay, then try again.':/no longer remembered/i.test(m)?'This device is no longer remembered. Create a pairing code in Mini → Relay.':/expired|used/i.test(m)?'This code expired or was already used. Create a fresh pairing link in Mini → Relay.':m||'Your computer could not accept this code. Check that Mini Relay is running.';
+}
+function done(d){
+  field.value='';form.hidden=true;$('#connected').hidden=false;
+  const s=d.session?.scope;$('#scope').textContent=s==='read-only'?'Read only':s==='approvals-only'?'Approvals only':'Full access';
+  $('#until').textContent='Until '+new Date(d.expiresAt).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})+'. Choose how you want to use Mini.';
+  if(d.device?.secret){
+    store(d.device.secret); // same-origin reconnects (a named tunnel keeps its address)
+    if(back){const a=$('#remember');a.href=back+'?d='+encodeURIComponent(d.device.secret);a.hidden=false;$('#remember-note').hidden=false}
+  }
+}
+async function connect(body){
+  if(busy)return;busy=true;button.disabled=true;button.textContent='Connecting…';status.textContent=body.device?'Reconnecting to your computer…':'Checking your pairing code and reaching your computer…';
+  try{const d=await post(body);if(body.device&&!d.device){location.replace('/');return}done(d)}
+  catch(e){if(body.device&&e.api)store(''); // a rejected key is dead; a network error is not
+    status.textContent=explain(e);button.textContent='Try connecting again'}
+  finally{busy=false;button.disabled=false}
+}
+form.onsubmit=e=>{e.preventDefault();connect({token:field.value.trim()})};
+if(pair){field.value=pair;connect({token:pair})}
+else{const d=device||stored();if(d)connect({device:d})}
 </script></body></html>

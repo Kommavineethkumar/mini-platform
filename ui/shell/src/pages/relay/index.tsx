@@ -1,13 +1,16 @@
 import { useRef, useState } from "preact/hooks";
-import { Button, ErrorNote, Field, Pill, Section, Select, Toggle } from "@mini/kit";
+import { Button, ErrorNote, Field, Icon, Pill, Section, Segmented, Select, Toggle } from "@mini/kit";
 import { api } from "../../api/client";
 import { useAction } from "../common/hooks";
 import type { PageProps } from "../common/shell";
 import { Body, Code, ErrorState, Loading, Page } from "../common/ui";
 import { SectionHead } from "../settings/SettingsUi";
 import { DNS_OPTIONS, TUNNEL_OPTIONS, relayBody, validateRelay, type RelayConfig, type RelayTest, type RelayWarpTest } from "./model";
+import { deriveRelayProgress } from "./progressModel";
 import { RelayPairing } from "./Pairing";
+import { RelayPersistentLink } from "./PersistentLink";
 import { RelaySessions } from "./Sessions";
+import { RelayDevices } from "./Devices";
 import { openView } from "../../state/store";
 import { useRelayStatus } from "./useRelayStatus";
 
@@ -76,10 +79,51 @@ export function RelayPanel(props: PageProps & { dedicated?: boolean }) {
         <div class="lbl">Public URL</div><Code>{status.url}</Code>
         <div><Button icon="copy" disabled={blocked} onClick={() => void copy(status.url!, "Public URL copied")}>Copy public URL</Button></div>
       </> : <div class="muted">{status.state === "starting" ? "Waiting for Cloudflare to connect and report the public URL…" : "Start a tunnel to make Mini available remotely."}</div>}
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-        {active ? <Button disabled={stopAction.busy} onClick={() => void stop()}>Stop tunnel</Button>
-          : <Button kind="primary" disabled={blocked || unsupported || !capabilities.cloudflaredAvailable} onClick={() => void save(true)}>Start tunnel</Button>}
-        <Button icon="refresh" disabled={load.loading || stopAction.busy} onClick={() => void load.reload()}>Refresh status</Button>
+      {(() => {
+        const prog = deriveRelayProgress(status, config, capabilities);
+        if (!prog.visible) return null;
+        return (
+          <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: "10px 12px", borderRadius: 10, background: "var(--fill)", border: "1px solid var(--hair)" }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, fontSize: "var(--fs-sm)" }}>
+              <span style={{ fontWeight: 500 }}>{prog.summary}</span>
+              <span class="num muted">{prog.percent}%</span>
+            </div>
+            <div role="progressbar" aria-valuenow={prog.percent} aria-valuemin={0} aria-valuemax={100} aria-label="Relay startup progress" style={{ height: 5, borderRadius: 999, background: "var(--hair2)", overflow: "hidden" }}>
+              <div style={{ width: `${prog.percent}%`, height: "100%", borderRadius: 999, background: status.state === "error" ? "var(--danger)" : status.state === "running" ? "var(--ok)" : "var(--accent)", transition: "width 240ms ease" }} />
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 6 }}>
+              {prog.steps.map((step) => {
+                const color = step.state === "done" ? "var(--ok)" : step.state === "error" ? "var(--danger)" : step.state === "active" ? "var(--accent)" : "var(--muted)";
+                const icon = step.state === "done" ? "check" : step.state === "error" ? "x" : step.state === "active" ? "refresh" : "dot";
+                return (
+                  <div key={step.id} style={{ display: "flex", alignItems: "flex-start", gap: 6, minWidth: 0 }}>
+                    <span style={{ color, marginTop: 2, flex: "none" }}><Icon name={icon} size={12} /></span>
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontSize: "var(--fs-xs)", fontWeight: 600, color: step.state === "pending" ? "var(--muted)" : "var(--ink)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{step.label}</div>
+                      <div style={{ fontSize: "var(--fs-xs)", color: "var(--muted)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{step.detail}</div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })()}
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          {active ? <Button disabled={stopAction.busy} onClick={() => void stop()}>Stop tunnel</Button>
+            : <Button kind="primary" disabled={blocked || unsupported || !capabilities.cloudflaredAvailable} onClick={() => void save(true)}>Start tunnel</Button>}
+          <Button icon="refresh" disabled={load.loading || stopAction.busy} onClick={() => void load.reload()}>Refresh status</Button>
+        </div>
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>Protocol</span>
+          <Segmented
+            label="Tunnel protocol"
+            value={config.tunnelProtocol}
+            items={tunnelOptions.map((o) => ({ value: o.value, label: o.label }))}
+            onChange={(tunnelProtocol) => change({ tunnelProtocol })}
+          />
+        </div>
       </div>
       {active && <div class="hint">Saving connection settings restarts the tunnel and disconnects remote devices. Startup and keep-awake preferences preserve paired sessions.</div>}
       <div class="hint">{status.sessions ?? 0} paired remote sessions. Stopping the relay revokes all remote sessions.</div>
@@ -141,7 +185,9 @@ export function RelayPanel(props: PageProps & { dedicated?: boolean }) {
       <details><summary>Recent tunnel logs</summary><Code>{status.logs.join("\n") || "No tunnel logs yet."}</Code></details>
     </Section>
     </details>
+    <RelayPersistentLink relayRunning={status.state === "running"} disabled={blocked} toast={props.toast} />
     <RelayPairing key={`${status.state}:${status.url}:${pairEpoch}:${!!load.error}`} enabled={!blocked && status.state === "running" && !!status.url} toast={props.toast} />
     {(status.state === "running" || (status.sessions ?? 0) > 0) && !load.error && <RelaySessions count={status.sessions ?? 0} onRevoke={load.reload} />}
+    <RelayDevices sessions={status.sessions ?? 0} />
   </>;
 }

@@ -23,6 +23,7 @@ import { rememberTitle } from "../state/frames";
 import { showAppMenu } from "../state/appMenu";
 import type { FrameHandoff, HandoffInit } from "../state/popHandoff";
 import { announce, announceFromFrame, forgetFrameAnnouncer } from "../state/announce";
+import { readSettings } from "./settingsPush";
 import { forgetCollabStatus, inTeamContext, recordCollabStatus, relayCollabLocal, resolveCollabScope, setAppCollabMode, wireCollabRelay } from "../state/collabScope";
 
 /** `lifecycle {state}` (CONTRACT § 5, "Frame lifecycle"); "discarding" is sent by state/frames.ts. */
@@ -139,7 +140,7 @@ export function AppFrame({ item, app, hidden, slotOverride, layered, surface, ha
     releaseHold.current = () => { if (appHold) { appHold(); appHold = null; } };
 
     // The document the handoff controller last started (`hello.doc`), and the init it got (state/popHandoff.ts).
-    let handoffDoc: { doc?: string; start?: HandoffInit } | undefined;
+    let handoffDoc: { doc?: string; start?: HandoffInit; settings?: ReturnType<typeof readSettings> } | undefined;
     /** The scope this frame was last told (serialised), so an unchanged one is not sent twice. */
     let scopeSent = "";
     const handler = async (msg: AppMessage) => {
@@ -170,7 +171,7 @@ export function AppFrame({ item, app, hidden, slotOverride, layered, surface, ha
           // Until this document has its init, a handoff must wait for it (the old document's `ready` no longer holds).
           if (live.current.handoff && !repeat) reg.ctx.ready = false;
           try {
-            const [token, settings] = await Promise.all([tokenP, api.settings(a.id).catch(() => ({}))]);
+            const [token, settings] = await Promise.all([tokenP, thisDoc.settings ??= readSettings(a.id).catch(() => ({}))]);
             const ho = live.current.handoff;
             if (ho && thisDoc !== handoffDoc) break; // a newer document said hello meanwhile: this init would be stale
             // `handoff: 1` with a `doc` token: the SDK completes handoffs explicitly and tells its repeats apart.

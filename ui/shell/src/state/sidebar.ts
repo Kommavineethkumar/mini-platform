@@ -3,7 +3,7 @@
 // Pure layout logic lives in sidebarModel.ts.
 import { computed, effect, signal } from "@preact/signals";
 import { redactSidebarEntry, sidebarRowsPrivate, type MiniEvent } from "@mini/types";
-import { api, hostUrl, shellToken } from "../api/client";
+import { api, req } from "../api/client";
 import { audienceContext } from "./audience";
 import { activeWorkspaceId, appById, apps, boot, eventTaps, focused, readSetting, sessions } from "./store";
 import { isLayout, keyOf, type SbEntry, type SidebarLayout } from "./sidebarModel";
@@ -83,9 +83,7 @@ let seq = 0;
 export async function refreshSidebar() {
   const my = ++seq;
   try {
-    const r = await fetch(`${hostUrl().replace(/\/$/, "")}/api/v1/sidebar?context=current`, { headers: { Authorization: `Bearer ${shellToken()}` } });
-    if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    const body = (await r.json()) as { entries?: SbEntry[] };
+    const body = await req<{ entries?: SbEntry[] }>("GET", "/api/v1/sidebar?context=current");
     if (my !== seq) return;
     sidebarEntries.value = Array.isArray(body.entries) ? body.entries : [];
     hidden.value = new Set();

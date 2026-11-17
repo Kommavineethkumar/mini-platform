@@ -119,10 +119,23 @@ pub async fn guard(State(state): State<S>, mut req: Request, next: Next) -> Resp
             .and_then(|t| t.as_str())
             .unwrap_or_default();
         let device_name = value.get("deviceName").and_then(|v| v.as_str());
-        let session = state.relay.sessions.lock().unwrap().exchange(&state, token, device_name, user_agent.as_deref());
-        return match session {
-            Ok(s) => {
-                let mut response = Json(json!({"token":s.token,"expiresAt":s.metadata.expires_at,"session":s.metadata,"api":"/api/v1","events":"/api/v1/events"})).into_response();
+        let device = value.get("device").and_then(|v| v.as_str()).filter(|d| !d.is_empty());
+        let result = {
+            let mut sessions = state.relay.sessions.lock().unwrap();
+            match device {
+                // A remembered device reconnects without a code; a code never carries a device secret.
+                Some(secret) if token.is_empty() => sessions.exchange_device(&state, secret).map(|s| (s, None)),
+                _ => sessions.exchange_remembering(&state, token, device_name, user_agent.as_deref()),
+            }
+        };
+        return match result {
+            Ok((s, issued)) => {
+                let mut body = json!({"token":s.token,"expiresAt":s.metadata.expires_at,"session":s.metadata,"api":"/api/v1","events":"/api/v1/events"});
+                if let Some(d) = issued {
+                    // Shown once, here, to the device that redeemed the code. Only its hash is kept.
+                    body["device"] = json!({"secret": d.secret, "expiresAt": d.expires_at});
+                }
+                let mut response = Json(body).into_response();
                 response.headers_mut().insert(header::SET_COOKIE, HeaderValue::from_str(&format!("__Host-mini-relay={}; Path=/; Secure; HttpOnly; SameSite=None; Max-Age=43200",s.token)).unwrap());
                 private(response)
             }
@@ -169,8 +182,14 @@ pub async fn guard(State(state): State<S>, mut req: Request, next: Next) -> Resp
         }
     }
     if session.is_none() && caller.is_none() && asset_prefix.is_none() {
+        // The pairing page's own typeface. Public, immutable, and the only other thing served before pairing.
+        if method == Method::GET {
+            if let Some(font) = font_for(&path) {
+                return ([(header::CONTENT_TYPE, "font/woff2"), (header::CACHE_CONTROL, "public, max-age=31536000, immutable")], font).into_response();
+            }
+        }
         return if method == Method::GET && path == "/" {
-            private(Html(PAIR_PAGE.replace("__COMPUTER__", &sysinfo::System::host_name().unwrap_or_else(|_| "Your Mini computer".into()).replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;"))).into_response())
+            private(Html(PAIR_PAGE.replace("__PAGE__", super::registry::PAGE).replace("__COMPUTER__", &sysinfo::System::host_name().unwrap_or_else(|_| "Your Mini computer".into()).replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;"))).into_response())
         } else {
             StatusCode::UNAUTHORIZED.into_response()
         };
@@ -210,7 +229,22 @@ pub async fn guard(State(state): State<S>, mut req: Request, next: Next) -> Resp
                 .insert(header::CONTENT_SECURITY_POLICY, value);
         }
     }
-    private(response)
+    let static_asset = matches!(method, Method::GET | Method::HEAD)
+        && (path.starts_with("/assets/") || asset_prefix.is_some());
+    finish(response, static_asset)
+}
+
+fn finish(response: Response, static_asset: bool) -> Response {
+    let cache = if static_asset && response.status() == StatusCode::OK {
+        let html = response.headers().get(header::CONTENT_TYPE)
+            .is_some_and(|v| v.as_bytes().starts_with(b"text/html"));
+        response.headers().get(header::CACHE_CONTROL).and_then(|v| v.to_str().ok())
+            .filter(|v| !html && v.contains("max-age=") && !v.contains("no-cache") && !v.contains("no-store"))
+            .and_then(|v| HeaderValue::from_str(&format!("private, {v}")).ok())
+    } else { None };
+    let mut response = private(response);
+    if let Some(cache) = cache { response.headers_mut().insert(header::CACHE_CONTROL, cache); }
+    response
 }
 
 fn private(mut response: Response) -> Response {
@@ -225,3 +259,45 @@ fn private(mut response: Response) -> Response {
 }
 
 const PAIR_PAGE: &str = include_str!("pair.html");
+// Same files as @mini/kit ships, so the pairing page and the app share one face. woff2 is compressed already.
+static FONT_SANS: &[u8] = include_bytes!("../../../../ui/kit/src/fonts/GoogleSans-Variable-Latin.woff2");
+static FONT_MONO: &[u8] = include_bytes!("../../../../ui/kit/src/fonts/GoogleSansCode-Variable-Latin.woff2");
+
+pub(super) fn font_for(path: &str) -> Option<&'static [u8]> {
+    match path {
+        "/_relay/font/sans.woff2" => Some(FONT_SANS),
+        "/_relay/font/mono.woff2" => Some(FONT_MONO),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod cache_tests {
+    use super::*;
+
+    fn asset(status: StatusCode, mime: &str, cache: &str, static_asset: bool) -> Response {
+        finish(Response::builder().status(status)
+            .header(header::CONTENT_TYPE, mime).header(header::CACHE_CONTROL, cache)
+            .body(axum::body::Body::empty()).unwrap(), static_asset)
+    }
+
+    #[test]
+    fn static_code_keeps_its_cache_lifetime_in_the_private_browser_cache() {
+        let response = asset(StatusCode::OK, "application/javascript", "max-age=3600", true);
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "private, max-age=3600");
+        assert_eq!(response.headers()[header::REFERRER_POLICY], "no-referrer");
+    }
+
+    #[test]
+    fn dynamic_credentials_html_errors_and_development_assets_are_never_cached() {
+        for (status, mime, cache, is_static) in [
+            (StatusCode::OK, "application/json", "max-age=3600", false),
+            (StatusCode::OK, "text/html; charset=utf-8", "max-age=600", true),
+            (StatusCode::UNAUTHORIZED, "application/javascript", "max-age=600", true),
+            (StatusCode::OK, "application/javascript", "no-cache", true),
+            (StatusCode::OK, "application/javascript", "no-store", true),
+        ] {
+            assert_eq!(asset(status, mime, cache, is_static).headers()[header::CACHE_CONTROL], "no-store");
+        }
+    }
+}

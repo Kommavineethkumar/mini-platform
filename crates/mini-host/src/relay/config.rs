@@ -22,7 +22,7 @@ impl Default for Config {
             dns_enabled: false,
             dns_protocol: "auto".into(),
             dns_ipv6: false,
-            tunnel_protocol: "auto".into(),
+            tunnel_protocol: "http2".into(),
             origin_port: 17411,
             auto_start: false,
             prevent_sleep: false,
