@@ -1,4 +1,5 @@
 import { HeadlessControl, anySignal, withoutRemoteSteers, type RemoteCommand } from "./control";
+import { stableStringify } from "./stall";
 import { K, updateKv } from "./store";
 import type { KvStore, RunControl } from "./types";
 
@@ -16,7 +17,7 @@ export class ChildControl extends HeadlessControl {
       if (parentRunId && await store.get(K.stop(parentRunId))) stop();
       return this.id ? { stop: await store.get(K.stop(this.id)), ctl: await store.get<RemoteCommand>(K.ctl(this.id)) } : {};
     }, () => stop(), { pollMs: 500, ackSteers: async (observed) => {
-      await updateKv<RemoteCommand>(store, K.ctl(this.id), (current) => JSON.stringify(current) === JSON.stringify(observed) ? withoutRemoteSteers(observed) : current);
+      await updateKv<RemoteCommand>(store, K.ctl(this.id), (current) => stableStringify(current) === stableStringify(observed) ? withoutRemoteSteers(observed) : current);
     } });
     stop = () => this.aborter.abort();
     this.parent = parent ?? (parentRunId ? new HeadlessControl(async () => ({

@@ -1438,7 +1438,9 @@ export class AgentStore {
       if (fencesOf(observed).includes(attempt)) throw new ConversationFencedError(c.id);
       if (await this.isDeleted(c.id)) throw new ConversationDeletedError(c.id);
       const current = bareRecord(observed);
-      if (o.expectedExecution && (current?.lastRunId !== o.expectedExecution.runId || JSON.stringify(current.executionOwner) !== JSON.stringify(o.expectedExecution))) throw new ConversationFencedError(c.id);
+      // Field by field: the host hands JSON back with its keys sorted, so a whole-object string compare never matches.
+      const owner = current?.executionOwner;
+      if (o.expectedExecution && (current?.lastRunId !== o.expectedExecution.runId || owner?.runId !== o.expectedExecution.runId || owner.ownerId !== o.expectedExecution.ownerId || owner.generation !== o.expectedExecution.generation)) throw new ConversationFencedError(c.id);
       if (!o.expectedExecution && c.executionOwner && current?.executionOwner && (current.lastStatus === "running" || current.lastStatus === "waiting") && current.executionOwner.runId !== c.executionOwner.runId) throw new Error("This chat already has a running task.");
       const next = o.raw ? c : withStoredListFields(c, bareRecord(observed));
       const writeId = `${attempt}:${tries}`;
@@ -2234,12 +2236,17 @@ export class AgentStore {
 }
 
 /** In-memory KvStore (tests, previews). */
+/** Object keys sorted, recursively: how Mini's host hands back stored JSON (serde_json without preserve_order). */
+const sortKeys = (v: unknown): unknown => Array.isArray(v) ? v.map(sortKeys) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sortKeys((v as Record<string, unknown>)[k])])) : v;
 export class MemoryKv implements KvStore {
   data = new Map<string, unknown>();
+  /** `sortKeys`: store values the way the real host does, keys sorted, so key-order assumptions show up in tests. */
+  constructor(private readonly o: { sortKeys?: boolean } = {}) {}
+  private sorted = (v: unknown) => (this.o.sortKeys ? sortKeys(structuredClone(v)) : structuredClone(v));
   async compareExchange(key: string, expected: unknown | undefined, replacement: unknown | undefined): Promise<boolean> {
-    if (JSON.stringify(this.data.get(key)) !== JSON.stringify(expected)) return false;
+    if (JSON.stringify(this.data.get(key)) !== JSON.stringify(this.o.sortKeys ? sortKeys(expected) : expected)) return false;
     if (replacement === undefined) this.data.delete(key);
-    else this.data.set(key, structuredClone(replacement));
+    else this.data.set(key, this.sorted(replacement));
     return true;
   }
   async get<T>(key: string): Promise<T | undefined> {
@@ -2247,7 +2254,7 @@ export class MemoryKv implements KvStore {
     return v === undefined ? undefined : (structuredClone(v) as T);
   }
   async set(key: string, value: unknown): Promise<void> {
-    this.data.set(key, structuredClone(value));
+    this.data.set(key, this.sorted(value));
   }
   async delete(key: string): Promise<void> {
     this.data.delete(key);
