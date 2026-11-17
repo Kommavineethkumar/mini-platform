@@ -1,7 +1,7 @@
 // The Changes pane: what changed in the chat's repository (its worktree, else the workspace folder), from git, in one
 // place with the diff of each file: unstaged, staged or against the branch's base; stage, unstage, discard and commit.
 import { Button, Checkbox, Icon, IconButton, Pill } from "@mini/kit";
-import { useEffect, useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { GitDiff, GitStatus } from "@mini/types";
 import { shortPath } from "../core/worktree";
 import { changeFiles, changeTotals, gitError, scopeCounts, suggestCommitMessage, type ChangeFile, type ChangeScope } from "./changes";
@@ -41,6 +41,11 @@ function FileRow({ f, scope, open, busy, onToggle, onStage, onDiscard, onOpen }:
 }
 
 export function ChangesPane({ c, s }: { c: Controller; s: UiState }) {
+  const identity = JSON.stringify([s.conv?.id, s.conv?.projectWorkspace, s.conv?.projectId, c.gitRepo().repo, s.conv?.worktree?.baseCommit, s.conv?.worktree?.base]);
+  return <CheckoutChanges key={identity} c={c} s={s} />;
+}
+
+function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
   const conv = s.conv;
   const wt = conv?.worktree;
   const [scope, setScope] = useState<ChangeScope>("unstaged");
@@ -56,14 +61,22 @@ export function ChangesPane({ c, s }: { c: Controller; s: UiState }) {
   const running = !!(conv && s.sessions[conv.id]?.running);
   const lastStatus = conv?.lastRunId ? s.runs[conv.lastRunId]?.status : undefined;
 
+  const target = { ...c.gitRepo(conv), base: wt?.baseCommit ?? wt?.base };
+  const generation = useRef(0);
+  const mounted = useRef(true);
+  useEffect(() => () => { mounted.current = false; generation.current++; }, []);
   const load = async () => {
+    const request = ++generation.current;
     setBusy(true);
-    try { setData(await c.gitChanges(scope)); setError(""); }
-    catch (e) { setError(gitError(e)); setData(null); }
+    try {
+      const result = await c.gitChanges(scope, target);
+      if (request !== generation.current) return;
+      setData(result); setError("");
+    } catch (e) { if (request !== generation.current) return; setError(gitError(e)); setData(null); }
     setBusy(false);
   };
   // Again when the scope or the chat changes, and when a run in it ends (it may have changed files).
-  useEffect(() => { void load(); }, [scope, conv?.id, wt?.path, running, lastStatus]);
+  useEffect(() => { setData(null); setDiscard(null); setRemoving(null); void load(); return () => { generation.current++; }; }, [scope, conv?.id, wt?.path, running, lastStatus]);
   useEffect(() => { setScope("unstaged"); setOpen(new Set()); setMessage(""); setNote(""); }, [conv?.id]);
 
   const files = useMemo(() => (data ? changeFiles(scope, data.status, data.diff) : []), [data, scope]);
@@ -71,13 +84,19 @@ export function ChangesPane({ c, s }: { c: Controller; s: UiState }) {
   const counts = scopeCounts(data?.status);
   const st = data?.status;
   const act = async (fn: () => Promise<unknown>, done?: string) => {
+    const request = generation.current;
     setBusy(true);
-    try { await fn(); if (done) setNote(done); } catch (e) { setNote(gitError(e)); }
+    try {
+      await fn();
+      if (request !== generation.current) return;
+      if (done) setNote(done);
+    } catch (e) { if (request !== generation.current) return; setNote(gitError(e)); }
     setBusy(false);
     await load();
   };
   const commit = () => act(async () => {
-    const r = await c.gitCommit(message || suggestCommitMessage(files, ""), { all: commitAll });
+    const r = await c.gitCommit(message || suggestCommitMessage(files, ""), { all: commitAll }, { repo: st!.repo });
+    if (!mounted.current) return;
     setMessage("");
     setNote(`Committed ${r.short}: ${r.subject}`);
   });
@@ -108,8 +127,8 @@ export function ChangesPane({ c, s }: { c: Controller; s: UiState }) {
           <div class="ag-changes-sum" role="status">
             {files.length ? <><b>{totals.files} file{totals.files === 1 ? "" : "s"}</b> <span class="add">+{totals.additions}</span> <span class="del">−{totals.deletions}</span></> : <span class="muted">{scope === "staged" ? "Nothing staged." : scope === "base" ? "No changes against the base." : "No changes. The work tree is clean."}</span>}
             <span style={{ flex: 1 }} />
-            {scope === "unstaged" && files.length > 0 && <Button size="sm" kind="ghost" disabled={busy || running} onClick={() => void act(() => c.gitStage([], true))}>Stage all</Button>}
-            {scope === "staged" && files.length > 0 && <Button size="sm" kind="ghost" disabled={busy || running} onClick={() => void act(() => c.gitStage([], false))}>Unstage all</Button>}
+            {scope === "unstaged" && files.length > 0 && <Button size="sm" kind="ghost" disabled={busy || running} onClick={() => void act(() => c.gitStage([], true, { repo: st!.repo }))}>Stage all</Button>}
+            {scope === "staged" && files.length > 0 && <Button size="sm" kind="ghost" disabled={busy || running} onClick={() => void act(() => c.gitStage([], false, { repo: st!.repo }))}>Unstage all</Button>}
             {files.length > 1 && <Button size="sm" kind="ghost" onClick={() => setOpen(open.size ? new Set() : new Set(files.map((f) => f.path)))}>{open.size ? "Collapse" : "Expand all"}</Button>}
           </div>
           {data.diff.truncated && <div class="muted ag-change-none">The diff is long; some of it is not shown. Open the files to see all of it.</div>}
@@ -117,7 +136,7 @@ export function ChangesPane({ c, s }: { c: Controller; s: UiState }) {
             {files.map((f) => (
               <FileRow key={f.path} f={f} scope={scope} open={open.has(f.path)} busy={busy || running}
                 onToggle={() => toggle(f.path)}
-                onStage={(on) => void act(() => c.gitStage([f.path], on))}
+                onStage={(on) => void act(() => c.gitStage([f.path], on, { repo: st!.repo }))}
                 onDiscard={() => setDiscard(f)}
                 onOpen={() => openInEditor(c, `${(wt?.path ?? st?.repo ?? "").replace(/\/+$/, "")}/${f.path}`)} />
             ))}
@@ -127,7 +146,7 @@ export function ChangesPane({ c, s }: { c: Controller; s: UiState }) {
               <span>{discard.state === "untracked" ? `Delete the new file ${discard.path}?` : `Throw away the changes to ${discard.path}?`} This cannot be undone.</span>
               <span style={{ flex: 1 }} />
               <Button size="sm" onClick={() => setDiscard(null)}>Cancel</Button>
-              <Button size="sm" kind="danger" onClick={() => { const f = discard; setDiscard(null); void act(() => c.gitDiscard([f.path], f.state === "untracked"), `Discarded ${f.path}.`); }}>Discard</Button>
+              <Button size="sm" kind="danger" onClick={() => { const f = discard; setDiscard(null); void act(() => c.gitDiscard([f.path], f.state === "untracked", { repo: st!.repo }), `Discarded ${f.path}.`); }}>Discard</Button>
             </div>
           )}
           {scope !== "base" && (counts.staged > 0 || counts.unstaged > 0) && (

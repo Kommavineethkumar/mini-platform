@@ -1176,16 +1176,17 @@ export class Controller {
     await this.patchConv(conv.id, { seenAt: Date.now() }).catch(() => {});
   }
 
-  /** Search titles and what you wrote. An empty query clears the search. */
-  async runSearch(query: string) {
+  /** Search titles and user/assistant messages. An empty query clears the search. */
+  async runSearch(query: string, conversationIds?: readonly string[]) {
     const q = query.trim();
     if (!q) {
       this.set({ search: { query: "", hits: null } });
       return;
     }
-    this.set({ search: { query: q, hits: this.state.search.hits } });
-    const hits = await this.store.searchConversations(q).catch(() => []);
-    if (this.state.search.query === q) this.set({ search: { query: q, hits } });
+    const search = { query: q, hits: null };
+    this.set({ search });
+    const hits = await this.store.searchConversations(q, 30, conversationIds).catch(() => []);
+    if (this.state.search === search) this.set({ search: { query: q, hits } });
   }
 
   // ---- drafts (DC3: deleted with the chat)
@@ -2530,10 +2531,10 @@ export class Controller {
   }
 
   /** Status and the diff for one scope of the open chat's repository. `base` compares a worktree branch with where it started. */
-  async gitChanges(scope: ChangeScope): Promise<{ status: GitStatus; diff: GitDiff }> {
+  async gitChanges(scope: ChangeScope, target = { ...this.gitRepo(), base: this.state.conv?.worktree?.baseCommit ?? this.state.conv?.worktree?.base }): Promise<{ status: GitStatus; diff: GitDiff }> {
     const g = this.git();
-    const r = this.gitRepo();
-    const base = scope === "base" ? this.state.conv?.worktree?.base : undefined;
+    const r = { repo: target.repo };
+    const base = scope === "base" ? target.base : undefined;
     if (scope === "base" && !base) throw new Error("This chat has no base branch to compare with.");
     const [status, diff] = await Promise.all([
       g.status(r),
@@ -2542,22 +2543,24 @@ export class Controller {
     return { status, diff };
   }
 
-  async gitStage(paths: string[], stage: boolean): Promise<GitStatus> {
+  async gitStage(paths: string[], stage: boolean, target = this.gitRepo()): Promise<GitStatus> {
     const g = this.git();
-    const r = this.gitRepo();
+    const r = target;
     return stage ? g.stage({ ...r, ...(paths.length ? { paths } : { all: true }) }) : g.unstage({ ...r, ...(paths.length ? { paths } : { all: true }) });
   }
 
   /** Throw away work-tree changes (and, with `untracked`, new files) at these paths. The host asks the person first. */
-  async gitDiscard(paths: string[], untracked: boolean): Promise<GitStatus> {
-    return this.git().discard({ ...this.gitRepo(), paths, untracked });
+  async gitDiscard(paths: string[], untracked: boolean, target: { repo: string }): Promise<GitStatus> {
+    return this.git().discard({ ...target, paths, untracked });
   }
 
-  async gitCommit(message: string, opts: { all?: boolean } = {}) {
+  async gitCommit(message: string, opts: { all?: boolean } = {}, target = this.gitRepo()) {
     const text = message.trim();
     if (!text) throw new Error("Write a commit message first.");
-    return this.git().commit({ ...this.gitRepo(), message: text, ...(opts.all ? { all: true } : {}) });
+    return this.git().commit({ ...target, message: text, ...(opts.all ? { all: true } : {}) });
   }
+
+  gitBranches() { return this.git().branches(this.gitRepo()); }
 
   /**
    * A worktree thread: make a branch and a worktree for it (under `.mini/worktrees/` of the repository), then a new chat
@@ -2574,7 +2577,7 @@ export class Controller {
       const added = await g.worktreeAdd({ branch, ...(base ? { base } : {}) });
       const cur = this.state.conv;
       const conv = worktreeConversation(
-        { path: added.path, branch: added.branch, ...(base ? { base } : {}), repo: added.repo, createdAt: Date.now() },
+        { path: added.path, branch: added.branch, ...(added.head ? { baseCommit: added.head } : {}), ...(base ? { base } : {}), repo: added.repo, createdAt: Date.now() },
         { id: partId("conv"), ...(opts.title ? { title: opts.title } : {}), ...(cur?.projectId ? { project: { project: cur.project, projectId: cur.projectId, projectWorkspace: cur.projectWorkspace } } : {}) },
       );
       await this.store.saveConversation(conv);

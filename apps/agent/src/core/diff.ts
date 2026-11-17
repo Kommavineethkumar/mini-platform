@@ -15,9 +15,7 @@ export type DiffOp = { kind: "equal" | "delete" | "insert"; line: string; /** 0-
 
 export function splitLines(text: string): string[] {
   if (!text) return [];
-  const lines = text.replace(/\r\n?/g, "\n").split("\n");
-  if (lines[lines.length - 1] === "") lines.pop();
-  return lines.length > MAX_LINES ? lines.slice(0, MAX_LINES) : lines;
+  return text.replace(/\r\n?/g, "\n").split("\n");
 }
 
 /** Myers' O(ND) diff of `a` and `b` (between `lo` and the ends); undefined when it would exceed `maxD` edits. */
@@ -144,7 +142,16 @@ export interface UnifiedDiffOptions {
 export function computeUnifiedDiff(path: string, beforeText: string, afterText: string, opts: UnifiedDiffOptions = {}): StepDiff {
   const before = String(beforeText ?? "");
   const after = String(afterText ?? "");
-  const ops = diffLines(splitLines(before), splitLines(after));
+  const fileLines = (text: string) => {
+    const lines = splitLines(text);
+    if (lines.at(-1) === "") lines.pop();
+    else if (lines.length) lines[lines.length - 1] += "\n\\ No newline at end of file";
+    return lines;
+  };
+  const beforeLines = fileLines(before);
+  const afterLines = fileLines(after);
+  let complete = beforeLines.length <= MAX_LINES && afterLines.length <= MAX_LINES;
+  const ops = diffLines(beforeLines.slice(0, MAX_LINES), afterLines.slice(0, MAX_LINES));
   let additions = 0;
   let deletions = 0;
   for (const op of ops) {
@@ -160,6 +167,7 @@ export function computeUnifiedDiff(path: string, beforeText: string, afterText: 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     if (used + line.length + 1 > maxChars) {
+      complete = false;
       unified += `… diff truncated (${lines.length - i} more line${lines.length - i === 1 ? "" : "s"})`;
       break;
     }
@@ -171,6 +179,7 @@ export function computeUnifiedDiff(path: string, beforeText: string, afterText: 
     ...(opts.title ? { title: opts.title } : {}),
     additions,
     deletions,
+    complete,
     unified: unified.replace(/\n$/, ""),
     ...(opts.isNew ? { isNew: true } : {}),
     beforeText: capText(before),

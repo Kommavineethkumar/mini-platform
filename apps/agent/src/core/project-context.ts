@@ -5,7 +5,7 @@ import { estimateTokens } from "./compact";
 import { contentOf } from "./snapshots";
 import type { ActionInfo, AgentPlatform, Conversation, Mode, ProjectContextInfo, RunContext } from "./types";
 
-export const PROJECT_INSTRUCTION_FILES = ["AGENTS.md", ".mini/AGENT.md"] as const;
+export const PROJECT_INSTRUCTION_FILES = ["AGENTS.md", ".mini/AGENT.md", "CLAUDE.md"] as const;
 /** Most UTF-8 bytes of instruction text loaded over all files. */
 export const PROJECT_INSTRUCTIONS_MAX_BYTES = 12 * 1024;
 /** Read actions tried, in order, when the host offers them. */
@@ -22,7 +22,7 @@ export function isProjectInstructionPath(path: unknown): boolean {
 }
 
 export interface ProjectContextLoad {
-  conversation: Pick<Conversation, "projectContext">;
+  conversation: Pick<Conversation, "projectContext" | "worktree" | "projectId" | "projectWorkspace">;
   /** The host's actions (`listTools()`); read when absent. */
   actions?: readonly Pick<ActionInfo, "id">[];
   task: string;
@@ -46,8 +46,12 @@ function clipBytes(text: string, max: number): string {
  * files are not looked up again on every turn.
  */
 export async function loadProjectInstructions(p: Pick<AgentPlatform, "invoke" | "listTools">, context: ProjectContextLoad): Promise<ProjectContextInfo | undefined> {
-  const cached = context.conversation.projectContext;
-  if (cached && !context.refresh) return cached;
+  const conv = context.conversation;
+  const root = conv.worktree?.path;
+  const scope = { workspace: conv.projectWorkspace ?? context.scope?.workspace, project: conv.projectId ?? context.scope?.project };
+  const source = JSON.stringify([scope.workspace, scope.project, root]);
+  const cached = conv.projectContext;
+  if (cached?.source === source && !context.refresh) return cached;
   const actions = context.actions ?? (await p.listTools().catch(() => [] as ActionInfo[]));
   const reader = READERS.find((id) => actions.some((a) => a.id === id));
   if (!reader) return undefined;
@@ -59,7 +63,7 @@ export async function loadProjectInstructions(p: Pick<AgentPlatform, "invoke" | 
     if (room <= 0) break;
     let text: string | undefined;
     try {
-      const r = await p.invoke(reader, { path }, context.task, context.mode, context.scope);
+      const r = await p.invoke(reader, { path: root ? `${root.replace(/\/+$/, "")}/${path}` : path }, context.task, context.mode, scope);
       if (r.status === "ok") text = contentOf(r.output);
     } catch {
       // a missing or unreadable file is simply not loaded
@@ -71,7 +75,7 @@ export async function loadProjectInstructions(p: Pick<AgentPlatform, "invoke" | 
     files.push({ path, bytes, loadedAt: now });
     parts.push(`## ${path}\n${body}`);
   }
-  const info: ProjectContextInfo = { files, text: parts.join("\n\n") };
+  const info: ProjectContextInfo = { source, files, text: parts.join("\n\n") };
   context.conversation.projectContext = info;
   return info;
 }

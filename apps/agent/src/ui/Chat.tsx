@@ -351,7 +351,7 @@ function ConvRow({ c, s, cv, onPicked }: { c: Controller; s: UiState; cv: Conver
         <button type="button" class="conv-open" onClick={() => { void c.open(cv.id); onPicked?.(); }} style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 8, border: 0, background: "transparent", padding: "0 0 0 8px", textAlign: "left" }}>
           {cv.bot ? <BotAvatar name={cv.title} working={botWorking(s, cv)} /> : cv.pinned ? <Icon name="pin" size={12} color="var(--muted)" /> : <Icon name="agent" size={13} color="var(--agent)" />}
           <span class="t">{cv.title}</span>
-          {cv.forkOf && <span class="ag-fork-badge" role="img" aria-label={`Forked from ${cv.forkOf.title}`} title={`Forked from ${cv.forkOf.title}`}><Icon name="split" size={10} /></span>}
+          {cv.forkOf && <span class="ag-fork-badge" role="img" aria-label={`Forked from ${cv.forkOf.title}${cv.worktree ? " · shares worktree" : ""}`} title={`Forked from ${cv.forkOf.title}${cv.worktree ? " · shares worktree" : ""}`}><Icon name="split" size={10} /></span>}
           {branchCount > 1 && <span class="ag-fork-badge" role="img" aria-label={`${branchCount} branches`} title={`${branchCount} branches`}><Icon name="branch" size={10} />{branchCount}</span>}
           {cv.worktree && <span class="ag-fork-badge ag-wt-badge" role="img" aria-label={`Worktree on ${cv.worktree.branch}`} title={`Works in ${cv.worktree.path} on ${cv.worktree.branch}`}><Icon name="folder" size={10} />{cv.worktree.branch.replace(/^mini\//, "")}</span>}
           {(cls || live === "error") && <span class={`ag-status-dot ${live === "error" ? "failed" : cls === "needs" ? "waiting" : "running"}`} aria-hidden="true" />}
@@ -379,13 +379,10 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
   const [q, setQ] = useState("");
   const timer = useRef<ReturnType<typeof setTimeout>>();
   const [project, setProject] = useState("");
-  const onSearch = (v: string) => {
-    setQ(v);
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => void c.runSearch(v), 200);
-  };
-  const projects = c.projects();
-  const inProject = (x: ConversationSummary) => !project || x.project === project;
+  const onSearch = (v: string) => { setQ(v); clearTimeout(timer.current); };
+  const projectKey = (x: ConversationSummary) => x.projectId && x.projectWorkspace ? JSON.stringify([x.projectWorkspace, x.projectId]) : x.project || x.projectId || "";
+  const projects = [...new Map(s.convs.filter((x) => x.project || x.projectId).map((x) => [projectKey(x), x.project || x.projectId!])).entries()];
+  const inProject = (x: ConversationSummary) => !project || projectKey(x) === project;
   const filter: ChatFilter = s.chatFilter ?? "all";
   const canFilter = typeof c.setChatFilter === "function";
   const inFilter = (x: ConversationSummary) => matchesFilter(s, x, filter);
@@ -395,6 +392,13 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
   const rest = active.filter((x) => !x.pinned && !x.bot);
   const archived = s.convs.filter((x) => x.archived && inProject(x) && inFilter(x));
   const running = Object.values(s.sessions).filter((x) => x.running).length;
+  const eligible = s.convs.filter((x) => inProject(x) && inFilter(x) && (!x.archived || s.showArchived)).map((x) => x.id);
+  const eligibleKey = JSON.stringify(eligible);
+  useEffect(() => {
+    timer.current = setTimeout(() => void c.runSearch(q, eligible), 200);
+    return () => clearTimeout(timer.current);
+  }, [q, eligibleKey]);
+  const groups = [...new Set(rest.map(projectKey))].map((key) => ({ key, list: rest.filter((x) => projectKey(x) === key) }));
   const searching = !!s.search.query;
   const byId = new Map(s.convs.map((x) => [x.id, x]));
   const section = (title: string, list: ConversationSummary[]) =>
@@ -419,7 +423,7 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
         {projects.length > 0 && (
           <select class="inp" aria-label="Project" value={project} onChange={(e) => setProject((e.target as HTMLSelectElement).value)} style={{ width: "100%", height: 26, marginTop: 4 }}>
             <option value="">All projects</option>
-            {projects.map((p) => <option value={p}>{p}</option>)}
+            {projects.map(([key, label]) => <option value={key}>{label}</option>)}
           </select>
         )}
         {canFilter && (
@@ -435,7 +439,7 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
           ) : s.search.hits.length === 0 ? (
             <div class="muted" style={{ fontSize: 12.5, padding: "6px 14px" }}>No chat matches “{s.search.query}”.</div>
           ) : (
-            s.search.hits.map((h) => (
+            s.search.hits.filter((h) => eligible.includes(h.id)).map((h) => (
               <button type="button" class="hit" onClick={() => { void c.open(h.id); onPicked?.(); }}>
                 <span class="t">{byId.get(h.id)?.title ?? h.title}</span>
                 {h.excerpt && <span class="s">{h.excerpt}</span>}
@@ -451,9 +455,9 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
                 <button type="button" class="lnk" onClick={() => c.setChatFilter("all")}>Show all chats</button>
               </div>
             )}
-            {section("Bots", bots)}
             {section("Pinned", pinned)}
-            {section(pinned.length ? "Chats" : "", rest)}
+            {section("Bots", bots)}
+            {groups.map((g) => section(g.list[0]?.project || g.list[0]?.projectId || "Chats", g.list))}
             {archived.length > 0 && (
               <button type="button" class="list-head toggle" aria-expanded={s.showArchived} onClick={() => c.setShowArchived(!s.showArchived)}>
                 <Icon name={s.showArchived ? "down" : "right"} size={10} />Archived ({archived.length})
@@ -499,7 +503,7 @@ export function BranchBar({ c, s, conv }: { c: Controller; s: UiState; conv: Con
     <div class="ag-branch-bar" role="group" aria-label="Branches of this chat">
       {origin && (
         <button type="button" class="ag-fork-badge" title={`Open the chat this was forked from: ${origin.title}`} disabled={!s.convs.some((x) => x.id === origin.conversationId)} onClick={() => void c.open(origin.conversationId)}>
-          <Icon name="split" size={11} />Forked from {origin.title}
+          <Icon name="split" size={11} />Forked from {origin.title}{conv.worktree && " · shares worktree"}
         </button>
       )}
       {branches.length > 1 && <Icon name="branch" size={12} color="var(--muted)" />}

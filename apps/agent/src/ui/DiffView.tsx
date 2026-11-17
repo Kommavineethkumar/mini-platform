@@ -141,6 +141,7 @@ export function DiffView({ diff, collapsedLines = DIFF_COLLAPSED_LINES, defaultE
         <span class="diff-path" title={diff.path} style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontFamily: "var(--mono)", fontSize: "var(--fs-meta)", color: "var(--ink)" }}>
           {name}{diff.title && diff.path && diff.title !== diff.path && <span style={{ color: "var(--muted)" }}> · {diff.path}</span>}
         </span>
+        {diff.complete === false && <Pill kind="warn">Partial diff</Pill>}
         {diff.isNew && <Pill kind="ok">New</Pill>}
         <span class="diff-add" style={{ ...stat, color: "var(--ok-ink)" }}><span aria-hidden="true">+{additions}</span><span class="visually-hidden">{additions} added</span></span>
         <span class="diff-del" style={{ ...stat, color: "var(--danger-ink)" }}><span aria-hidden="true">−{deletions}</span><span class="visually-hidden">{deletions} removed</span></span>
@@ -148,7 +149,7 @@ export function DiffView({ diff, collapsedLines = DIFF_COLLAPSED_LINES, defaultE
         {copy && <IconSwapButton icon="copy" activeIcon="check" label={diff.unified?.trim() ? "Copy diff" : "Copy new text"} activeLabel="Copied" size={13} onClick={() => copyText(copy)} />}
       </div>
       {rows.length === 0 ? (
-        <div class="muted" style={{ padding: "8px 10px", fontSize: "var(--fs-meta)" }}>{diff.isNew ? "An empty file." : "No changes to show."}</div>
+        <div class="muted" style={{ padding: "8px 10px", fontSize: "var(--fs-meta)" }}>{diff.complete === false ? "Partial diff: changes may exist beyond the displayed portion." : diff.isNew ? "An empty file." : "No changes to show."}</div>
       ) : (
         <div class="diff-scroll" role="region" tabIndex={0} aria-label={`Diff of ${name}`} style={{ overflowX: "auto", maxHeight: expanded ? "60vh" : undefined, overflowY: expanded ? "auto" : undefined }}>
           <table class="diff-table" style={{ borderCollapse: "collapse", width: "100%", fontFamily: "var(--mono)", fontSize: "var(--fs-meta)", lineHeight: 1.5 }}>

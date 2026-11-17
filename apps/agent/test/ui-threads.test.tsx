@@ -4,8 +4,11 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { Chat } from "../src/ui/Chat";
+import { BranchBar, Chat, ConvList } from "../src/ui/Chat";
 import { Controller } from "../src/ui/controller";
+import { DiffView } from "../src/ui/DiffView";
+import { WorktreeDialog } from "../src/ui/WorktreeDialog";
+import { computeUnifiedDiff } from "../src/core/diff";
 import { paletteCommands } from "../src/ui/CommandPalette";
 
 const WT = "/w/repo/.mini/worktrees/mini-fix-login";
@@ -172,4 +175,93 @@ describe("worktree threads and the Changes pane", () => {
     const list = byLabel("What happened in this chat")!;
     expect(list.textContent).toContain("Worktree on mini/fix-login");
   });
+});
+
+it("clears discard and remove confirmations on switching chats", async () => {
+  const { c, calls } = await setup();
+  await act(async () => { await c.newWorktreeThread({ title: "A" }); c.toggleInspector(true, "files"); });
+  await settle();
+  await click(byLabel("Discard changes to src/a.ts"));
+  await click([...root.querySelectorAll("button")].find((b) => b.textContent === "Remove worktree…"));
+  expect(root.querySelectorAll('[role="alertdialog"]')).toHaveLength(2);
+  await act(async () => { await c.newWorktreeThread({ title: "B" }); });
+  await settle();
+  expect(root.querySelectorAll('[role="alertdialog"]')).toHaveLength(0);
+  expect(calls.filter(([op]) => op === "discard" || op === "worktreeRemove")).toHaveLength(0);
+});
+
+it("ignores a deferred checkout A response after checkout B loads", async () => {
+  const { c, mini } = await setup();
+  await act(async () => { await c.newWorktreeThread({ title: "A" }); });
+  const original = mini.git.diff;
+  let release!: () => void;
+  const waiting = new Promise<void>((resolve) => { release = resolve; });
+  mini.git.diff = async (args) => { const result = await original(args); await waiting; return { ...result, files: [{ path: "stale-a", additions: 1, deletions: 0, binary: false }], base: "a" }; };
+  await act(() => { c.toggleInspector(true, "files"); });
+  await settle();
+  mini.git.diff = original;
+  await act(async () => { await c.newWorktreeThread({ title: "B" }); });
+  await settle();
+  await act(async () => { release(); await waiting; });
+  await settle();
+  expect(byLabel("Changes in the repository")?.textContent).not.toContain("stale-a");
+  expect(byLabel("Changes in the repository")?.textContent).toContain("src/a.ts");
+});
+
+it("keeps an explicit discard target and compares immutable or legacy bases", async () => {
+  const { c, calls } = await setup();
+  await act(async () => { await c.newWorktreeThread({ title: "A" }); });
+  expect(c.state.conv?.worktree?.baseCommit).toBe("abc");
+  await c.gitChanges("base");
+  expect(calls.filter(([op]) => op === "diff").at(-1)?.[1].base).toBe("abc");
+  const conv = c.state.conv!;
+  await c.store.updateConversation(conv.id, { worktree: { ...conv.worktree!, baseCommit: undefined } });
+  await act(async () => { await c.open(conv.id); });
+  await c.gitChanges("base");
+  expect(calls.filter(([op]) => op === "diff").at(-1)?.[1].base).toBe("main");
+  await act(async () => { await c.newWorktreeThread({ title: "B" }); });
+  await c.gitDiscard(["a"], false, { repo: "/checkout-a" });
+  expect(calls.filter(([op]) => op === "discard").at(-1)?.[1].repo).toBe("/checkout-a");
+});
+
+it("groups equal project names by workspace identity and keeps pinned first", async () => {
+  const { c } = await setup();
+  const s = { ...c.state, convs: [
+    { id: "a", title: "A", updatedAt: 1, project: "Same", projectId: "p", projectWorkspace: "w1" },
+    { id: "b", title: "B", updatedAt: 1, project: "Same", projectId: "p", projectWorkspace: "w2" },
+    { id: "pin", title: "Pinned chat", updatedAt: 1, pinned: true },
+  ] };
+  await act(() => render(<ConvList c={c} s={s} />, root));
+  expect([...root.querySelectorAll(".list-head")].map((n) => n.textContent)).toEqual(["Pinned", "Same", "Same"]);
+  const select = byLabel("Project") as HTMLSelectElement;
+  expect(select.options[1].value).not.toBe(select.options[2].value);
+  await act(() => { select.value = select.options[1].value; select.dispatchEvent(new Event("change", { bubbles: true })); });
+  expect(root.textContent).toContain("A");
+  expect([...root.querySelectorAll(".conv-open .t")].map((n) => n.textContent)).toEqual(["A"]);
+  expect([...root.querySelectorAll(".list-head")].map((n) => n.textContent)).toEqual(["Same"]);
+  await act(() => render(<ConvList c={c} s={{ ...s, chatFilter: "running", search: { query: "match", hits: s.convs.map((x) => ({ id: x.id, title: x.title })) } }} />, root));
+  expect(root.querySelectorAll(".hit")).toHaveLength(0);
+});
+
+it("labels shared fork checkout and renders partial diffs honestly", async () => {
+  const { c } = await setup();
+  await act(async () => { await c.newWorktreeThread({ title: "A" }); });
+  const conv = { ...c.state.conv!, forkOf: { conversationId: "source", title: "Source", at: 1 } };
+  await act(() => render(<BranchBar c={c} s={c.state} conv={conv} />, root));
+  expect(root.textContent).toContain("shares worktree");
+  const prefix = "x\n".repeat(50_000);
+  await act(() => render(<DiffView diff={computeUnifiedDiff("a", prefix + "old", prefix + "new")} />, root));
+  expect(root.textContent).toContain("Partial diff");
+  expect(root.textContent).not.toContain("No changes to show");
+});
+
+it("offers branches and preserves a custom base revision", async () => {
+  const { c, calls } = await setup();
+  await act(() => render(<WorktreeDialog c={c} onClose={() => {}} />, root));
+  await settle();
+  expect(byLabel("Base branch")?.textContent).toContain("main");
+  const input = [...root.querySelectorAll("label")].find((n) => n.textContent?.startsWith("Start from"))!.querySelector("input")!;
+  await act(() => { input.value = "abc~2"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  await click([...document.querySelectorAll("button")].find((n) => n.textContent === "Make thread"));
+  expect(calls.find(([op]) => op === "worktreeAdd")?.[1].base).toBe("abc~2");
 });

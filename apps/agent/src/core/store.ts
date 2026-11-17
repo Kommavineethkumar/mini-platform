@@ -615,6 +615,7 @@ export function convSummary(c: Conversation): ConversationSummary {
     ...(c.archived ? { archived: true } : {}),
     ...(c.project ? { project: c.project } : {}),
     ...(c.projectId ? { projectId: c.projectId } : {}),
+    ...(c.projectWorkspace ? { projectWorkspace: c.projectWorkspace } : {}),
     ...(c.memoryOff ? { memoryOff: true } : {}),
     ...(isUnread(c) ? { unread: true } : {}),
     ...(c.interactionMode && c.interactionMode !== "act" ? { interactionMode: c.interactionMode } : {}),
@@ -2016,6 +2017,7 @@ export class AgentStore {
         delete next.projectId;
         delete next.projectWorkspace;
       }
+      if (next.projectId !== c.projectId || next.projectWorkspace !== c.projectWorkspace || next.worktree?.path !== c.worktree?.path) delete next.projectContext;
       if (patch.memoryOff === false) delete next.memoryOff;
       if ("worktree" in patch && !patch.worktree) delete next.worktree;
       if ("botModel" in patch && !patch.botModel) delete next.botModel;
@@ -2041,27 +2043,8 @@ export class AgentStore {
   }
 
   /** Chats whose title or messages contain every word of `query` (newest first), with a short excerpt. */
-  async searchConversations(query: string, limit = 30): Promise<{ id: string; title: string; excerpt?: string }[]> {
-    const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-    if (!words.length) return [];
-    const out: { id: string; title: string; excerpt?: string }[] = [];
-    for (const sum of (await this.listConversations()).slice(0, 200)) {
-      if (out.length >= limit) break;
-      const title = sum.title.toLowerCase();
-      if (words.every((w) => title.includes(w))) {
-        out.push({ id: sum.id, title: sum.title });
-        continue;
-      }
-      const c = await this.getConversation(sum.id);
-      if (!c) continue;
-      const texts = c.items.filter((i): i is Extract<typeof i, { kind: "user" }> => i.kind === "user").map((i) => i.text);
-      const hit = texts.find((t) => words.every((w) => t.toLowerCase().includes(w)));
-      if (hit) {
-        const at = hit.toLowerCase().indexOf(words[0]);
-        out.push({ id: sum.id, title: sum.title, excerpt: (at > 30 ? "…" : "") + hit.slice(Math.max(0, at - 30), at + 90).replace(/\s+/g, " ").trim() });
-      }
-    }
-    return out;
+  async searchConversations(query: string, limit = 30, conversationIds?: readonly string[]): Promise<{ id: string; title: string; excerpt?: string }[]> {
+    return (await this.fullTextSearch(query, { limit, conversationIds })).map((h) => ({ id: h.id, title: h.title, excerpt: h.preview }));
   }
 
   /**
@@ -2070,11 +2053,11 @@ export class AgentStore {
    * title holds every word come first, then the rest, each newest first. A hit's `preview` holds the words its title
    * lacks, so a caller that filters on `title + summary + preview` (the shell's palette) keeps every hit.
    */
-  async fullTextSearch(query: string, o: { limit?: number; includeBots?: boolean } = {}): Promise<ConversationSearchHit[]> {
+  async fullTextSearch(query: string, o: { limit?: number; includeBots?: boolean; conversationIds?: readonly string[] } = {}): Promise<ConversationSearchHit[]> {
     const words = searchWords(query);
     if (!words.length) return [];
     const limit = typeof o.limit === "number" && Number.isFinite(o.limit) ? Math.max(1, Math.min(MAX_SEARCH_LIMIT, Math.floor(o.limit))) : DEFAULT_SEARCH_LIMIT;
-    const list = (await this.listConversations()).filter((s) => o.includeBots !== false || !s.bot).sort((a, b) => b.updatedAt - a.updatedAt);
+    const list = (await this.listConversations()).filter((s) => (o.includeBots !== false || !s.bot) && (!o.conversationIds || o.conversationIds.includes(s.id))).sort((a, b) => b.updatedAt - a.updatedAt);
     const inTitle = (s: ConversationSummary, w: string) => (s.title ?? "").toLowerCase().includes(w);
     const titled = list.filter((s) => words.every((w) => inTitle(s, w)));
     const hits: ConversationSearchHit[] = [];

@@ -336,6 +336,7 @@ export type ConvItem =
 
 /** Project instruction files (`AGENTS.md`, `.mini/AGENT.md`) auto-discovered for a conversation. */
 export interface ProjectContextInfo {
+  source?: string;
   files: { path: string; bytes: number; loadedAt: number }[];
   text: string;
 }
@@ -375,6 +376,8 @@ export interface WorktreeInfo {
   branch: string;
   /** What the branch started from (a branch name or commit), for "changes against base". */
   base?: string;
+  /** Immutable commit at creation; base remains the display label. */
+  baseCommit?: string;
   /** The main checkout it belongs to. */
   repo: string;
   createdAt: number;
@@ -475,6 +478,7 @@ export interface ConversationSummary {
   archived?: boolean;
   project?: string;
   projectId?: string;
+  projectWorkspace?: string;
   memoryOff?: boolean;
   /** A run finished (or needs you) since the chat was last open. */
   unread?: boolean;
@@ -598,6 +602,8 @@ export interface PermissionRule {
 }
 
 export interface StepDiff {
+  /** False when input or rendered output was capped. */
+  complete?: boolean;
   path: string;
   title?: string;
   additions: number;
