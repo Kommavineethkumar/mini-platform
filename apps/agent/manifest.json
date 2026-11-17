@@ -2905,6 +2905,20 @@
       "default": 1000000
     },
     {
+      "key": "costBudgetUsd",
+      "type": "string",
+      "title": "Cost budget per run (USD)",
+      "description": "Empty means unlimited; 0 prevents model calls. Estimated cost uses the model price table.",
+      "default": ""
+    },
+    {
+      "key": "modelPrices",
+      "type": "string",
+      "title": "Model prices (JSON)",
+      "description": "Overrides merged over defaults: {\"model-id\":{\"input\":2,\"output\":8,\"cachedInput\":0.5}}. USD per million tokens. Unknown models cost zero and are flagged unpriced.",
+      "default": ""
+    },
+    {
       "key": "autoCompact",
       "type": "boolean",
       "title": "Summarize long chats automatically",

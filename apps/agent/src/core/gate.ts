@@ -4,7 +4,7 @@ import { minMode } from "./guard";
 import { boundedHook } from "./hooks";
 import type { ActionInfo, AgentHooks, Mode, PermissionRule, RiskClass, Run } from "./types";
 
-export interface PreparedToolCall { action: string; input: unknown; risk: RiskClass; mode: Mode; requiresApproval: boolean }
+export interface PreparedToolCall { cause?: import("./observability").StepCause; action: string; input: unknown; risk: RiskClass; mode: Mode; requiresApproval: boolean }
 export type GateResult = { kind: "ready"; call: PreparedToolCall } | { kind: "denied"; call: PreparedToolCall; reason: string };
 
 /** Validate the JSON schema subset used by action and virtual-tool contracts. */
@@ -48,6 +48,7 @@ export async function prepareToolCall(ctx: { action: string; info?: Pick<ActionI
   try {
     const h = await boundedHook(() => ctx.hooks?.beforeToolCall?.({ mode: call.mode, action: call.action, input: call.input, risk: call.risk, run: ctx.run }), ctx.signal, ctx.hooks?.callbackTimeoutMs);
     if (ctx.signal?.aborted) return deny("The task was stopped.");
+    if (h && (h.input !== undefined || h.decision === "deny")) call.cause = { kind: "hook", ref: h.hookId, text: h.reason };
     if (h?.decision === "deny") return deny(h.reason ? `Blocked by a hook: ${h.reason}` : `A hook blocked ${call.action}.`);
     if (h?.decision === "ask") { call.mode = minMode(call.mode, "ask"); call.requiresApproval = true; }
     if (h?.input !== undefined) call.input = h.input;

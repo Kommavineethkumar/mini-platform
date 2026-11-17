@@ -56,7 +56,7 @@ export async function startControllerScheduler(h: ScheduleHost): Promise<Schedul
       const goal = parseGoalCommand(text);
       if (goal) {
         if (goal.kind === "create") {
-          const created = createGoal({ objective: goal.objective, now: Date.now(), newId: partId });
+          const created = createGoal({ objective: goal.objective, criteria: goal.criteria, now: Date.now(), newId: partId });
           if ("error" in created) throw new Error(created.error);
           await h.store.modifyConversation(chat.id, c => { c.goal = created.goal; c.goalRevision = globalThis.crypto.randomUUID(); });
           text = goal.objective;
@@ -70,6 +70,7 @@ export async function startControllerScheduler(h: ScheduleHost): Promise<Schedul
         }
       }
       const options = h.runOptions(chat.id);
+      options.cause = { kind: "schedule", ref: schedule.id, text: schedule.expression };
       if (expanded?.template.mode) options.mode = stricterMode(options.mode, expanded.template.mode);
       if (expanded?.template.model) Object.assign(options, parseModelKey(expanded.template.model));
       await runTurn(h.platform, { text, conversationId: chat.id, mustExist: true, options });

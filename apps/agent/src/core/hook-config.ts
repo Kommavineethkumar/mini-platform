@@ -68,7 +68,7 @@ export function configuredHooks(entries: SourcedHook[], p: AgentPlatform, contex
         if (!record(output) || output.code !== 0 || output.truncated === true || (record(output.truncated) && (output.truncated.stdout === true || output.truncated.stderr === true)) || output.timedOut === true) throw new Error("Hook command failed or output was truncated");
         return parseHookOutput(output.stdout);
       }, context.signal, budget);
-      result = { ...result, ...out, additionalContext: [result.additionalContext, out.additionalContext].filter(Boolean).join("\n") || undefined, decision: result.decision === "deny" || out.decision === "deny" ? "deny" : result.decision === "ask" || out.decision === "ask" ? "ask" : out.decision ?? result.decision };
+      result = { ...result, ...out, ...((out.updatedInput !== undefined || out.decision === "deny") ? { hookId: spec.id } : {}), additionalContext: [result.additionalContext, out.additionalContext].filter(Boolean).join("\n") || undefined, decision: result.decision === "deny" || out.decision === "deny" ? "deny" : result.decision === "ask" || out.decision === "ask" ? "ask" : out.decision ?? result.decision };
       if (out.updatedInput !== undefined) payload = { ...payload, input: out.updatedInput };
       if (result.decision === "deny") break;
     }
@@ -82,7 +82,7 @@ export function configuredHooks(entries: SourcedHook[], p: AgentPlatform, contex
       const first = await boundedHook(() => existing?.beforeToolCall?.(ctx), context.signal);
       if (first?.decision === "deny") return first;
       const result = await dispatch("PreToolUse", { ...ctx, input: first?.input ?? ctx.input });
-      return { decision: result.decision === "continue" ? "deny" : result.decision === "allow" && first?.decision === "ask" ? "ask" : result.decision ?? first?.decision, reason: result.reason, input: result.updatedInput ?? first?.input };
+      return { hookId: result.hookId ?? first?.hookId, decision: result.decision === "continue" ? "deny" : result.decision === "allow" && first?.decision === "ask" ? "ask" : result.decision ?? first?.decision, reason: result.reason, input: result.updatedInput ?? first?.input };
     },
     afterToolResult: async (ctx) => { await boundedHook(() => existing?.afterToolResult?.(ctx), context.signal); await dispatch("PostToolUse", ctx); },
   };

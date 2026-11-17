@@ -7,14 +7,15 @@ const nonempty = (value: unknown): value is string => typeof value === "string" 
 type GoalResult = { goal: Goal } | { error: string };
 type GoalClock = { now: number; newId: (prefix: string) => string };
 
-export function createGoal({ objective, limits, now, newId }: GoalClock & { objective: string; limits?: Partial<Goal["limits"]> }): GoalResult {
+export function createGoal({ objective, limits, criteria = [], now, newId }: GoalClock & { objective: string; criteria?: string[]; limits?: Partial<Goal["limits"]> }): GoalResult {
   if (!nonempty(objective)) return { error: "A goal needs a non-empty objective." };
+  if (criteria.length > MAX_CRITERIA || criteria.some((text) => !nonempty(text))) return { error: "Provide up to 30 non-empty criteria." };
   const maxContinuations = limits?.maxContinuations ?? 20;
   if (!Number.isInteger(maxContinuations) || maxContinuations < 0) return { error: "maxContinuations must be a non-negative integer." };
-  for (const value of [limits?.maxTokens, limits?.maxMinutes]) {
+  for (const value of [limits?.maxCostUsd, limits?.maxTokens, limits?.maxMinutes]) {
     if (value !== undefined && (!Number.isFinite(value) || value < 0)) return { error: "Goal limits must be non-negative numbers." };
   }
-  return { goal: { id: newId("goal"), objective: objective.trim(), successCriteria: [], status: "active", createdAt: now, updatedAt: now,
+  return { goal: { id: newId("goal"), objective: objective.trim(), successCriteria: criteria.map((text) => ({ id: newId("criterion"), text: text.trim(), met: false })), status: "active", createdAt: now, updatedAt: now,
     limits: { ...limits, maxContinuations }, usage: { tokens: 0, ms: 0, continuations: 0 } } };
 }
 
@@ -88,6 +89,7 @@ export interface GoalRunState {
 export function shouldContinue(goal: Goal, state: GoalRunState): { continue: true; message: string } | { continue: false; reason: string } {
   if (state.cancelled) return { continue: false, reason: "cancelled" };
   if (goal.status !== "active") return { continue: false, reason: goal.status };
+  if (goal.limits.maxCostUsd !== undefined && (goal.usage.usd ?? 0) >= goal.limits.maxCostUsd) return { continue: false, reason: "max_cost" };
   if (goal.limits.maxTokens !== undefined && goal.usage.tokens >= goal.limits.maxTokens) return { continue: false, reason: "max_tokens" };
   if (goal.limits.maxMinutes !== undefined && goal.usage.ms >= goal.limits.maxMinutes * 60_000) return { continue: false, reason: "max_minutes" };
   if (goal.usage.continuations >= goal.limits.maxContinuations) return { continue: false, reason: "max_continuations" };

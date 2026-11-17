@@ -1,3 +1,4 @@
+import { costLabel } from "../core/pricing";
 // A4 · Run inspector: big step count, step list, trace on a shared time axis, what it can touch, receipt.
 import type { ActivityEvent } from "@mini/types";
 import { Button, Empty, ErrorNote, Icon, IconSwapButton, Pill, Skeleton, StepsBar, Tile } from "@mini/kit";
@@ -180,6 +181,7 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
         <div style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
           <Tile icon="agent" size={36} radius={10} color="var(--agent)" />
           <div style={{ flex: 1, minWidth: 0 }}>
+            <span class="muted num">{costLabel(run.cost, run.costBudgetUsd)}</span>
             <h1 style={{ margin: 0, fontSize: 20, fontWeight: 650, letterSpacing: "-.01em" }}>{run.title}</h1>
             <div class="muted" style={{ fontSize: 12.5, marginTop: 3 }}>
               {run.origin === "worker" ? "Asked through agent.ask" : "Asked by you"} · {run.mode[0].toUpperCase() + run.mode.slice(1)} mode{run.model ? ` · ${run.model}` : ""} · started {fmtTime(run.startedAt)}{run.triggerSource ? ` · triggered by ${run.triggerSource}` : ""}

@@ -213,8 +213,8 @@ export interface Goal {
   status: "active" | "paused" | "complete" | "blocked";
   createdAt: number;
   updatedAt: number;
-  limits: { maxTokens?: number; maxMinutes?: number; maxContinuations: number };
-  usage: { tokens: number; ms: number; continuations: number };
+  limits: { maxCostUsd?: number; maxTokens?: number; maxMinutes?: number; maxContinuations: number };
+  usage: { unpriced?: boolean; usd?: number; tokens: number; ms: number; continuations: number };
   blockedReason?: string;
   stopReason?: string;
 }
@@ -1075,7 +1075,7 @@ export interface AgentHooks {
   callbackTimeoutMs?: number;
   inheritedProjectInstructions?: ProjectContextInfo;
   onEvent?: (event: HookEvent, payload: Record<string, unknown>) => MaybePromise<HookOutput | void>;
-  beforeToolCall?: (ctx: { mode?: Mode; action: string; input: unknown; risk: RiskClass; run: Run }) => MaybePromise<{ decision?: PermissionDecision; input?: unknown; reason?: string } | void>;
+  beforeToolCall?: (ctx: { mode?: Mode; action: string; input: unknown; risk: RiskClass; run: Run }) => MaybePromise<{ decision?: PermissionDecision; input?: unknown; reason?: string; hookId?: string } | void>;
   afterToolResult?: (ctx: { mode?: Mode; action: string; input: unknown; result: InvokeResponse; step: Step; run: Run }) => MaybePromise<void>;
   beforeCompact?: (ctx: { conversation: Conversation; reason: "manual" | "threshold" | "overflow" }) => MaybePromise<{ focus?: string; skip?: boolean } | void>;
   onSettled?: (ctx: { run: Run; conversation: Conversation }) => MaybePromise<void>;
@@ -1091,7 +1091,7 @@ export interface AgentPlatform {
 export type HookEvent = "SessionStart" | "UserPromptSubmit" | "PreToolUse" | "PostToolUse" | "Stop" | "SubagentStop" | "PreCompact" | "Notification";
 export type HookSpec = { id: string; actionPattern?: string; timeoutMs?: number; handler: { kind: "command"; command: string; args?: string[] } | { kind: "builtin"; name: string } };
 export type HookConfig = { version: 1; events: Partial<Record<HookEvent, HookSpec[]>> };
-export type HookOutput = { decision?: PermissionDecision | "continue"; reason?: string; updatedInput?: unknown; additionalContext?: string };
+export type HookOutput = { hookId?: string; decision?: PermissionDecision | "continue"; reason?: string; updatedInput?: unknown; additionalContext?: string };
 
 /** What the loop needs from the object that pauses and steers it. Implemented in `control.ts`. */
 export interface RunControl {
@@ -1422,3 +1422,7 @@ export interface ChatSchedule {
   lastRunAt?: number;
   lastStatus?: "started" | "skipped" | "deferred";
 }
+
+export interface Step { cause?: import("./observability").StepCause }
+export interface Run { cost?: import("./pricing").Cost; costBudgetUsd?: number }
+export interface RunOptions { costBudgetUsd?: number; modelPrices?: unknown; costLedger?: import("./pricing").CostLedger; cause?: import("./observability").StepCause }

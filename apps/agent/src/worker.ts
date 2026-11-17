@@ -124,6 +124,7 @@ interface AskOutcome {
 
 /** What a caller inside the worker adds to a headless turn: never taken from an action's input. */
 interface AskInternal {
+  cause?: RunOptions["cause"];
   /** An operator's retry: an open circuit does not stop it. */
   manual?: boolean;
   /** Bots already visited in this handoff chain (no `A -> B -> A`). */
@@ -447,6 +448,7 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
     },
     options: {
       control,
+      cause: o.cause,
       memoryConfig: cfg.memoryConfig,
       context: { workspace: ctx.context?.workspace, project: ctx.context?.project, org: ctx.context?.org },
       mode: effectiveMode(cfg.mode, input.mode, bot),
@@ -458,6 +460,7 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
       thinking: bot?.botThinking ?? cfg.thinking,
       contextWindow,
       tokenBudget: typeof bot?.botTokenBudget === "number" ? bot.botTokenBudget : cfg.tokenBudget,
+      costBudgetUsd: cfg.costBudgetUsd, modelPrices: cfg.modelPrices,
       memory: cfg.memory,
       rememberTasks: cfg.rememberTasks,
       autoCompact: cfg.autoCompact,
@@ -710,6 +713,7 @@ async function runDelegate(ctx: WorkerCtx, input: DelegateInput): Promise<Delega
       thinking: (input.thinking as Thinking | undefined) ?? roleSpec?.thinking ?? cfg.thinking,
       contextWindow,
       tokenBudget,
+      costBudgetUsd: cfg.costBudgetUsd, modelPrices: cfg.modelPrices,
       memory: false,
       rememberTasks: false,
       autoCompact: cfg.autoCompact,
@@ -978,6 +982,7 @@ async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { repla
       { prompt: selected.renderedPrompt, conversationId, mustExist: true, triggerSource: source, ...(dryRun ? { dryRun: true } : {}) },
       {
         ...(payload.value ? { payload: payload.value } : {}),
+        ...((trigger?.kind ?? input.kind) === "schedule" ? { cause: { kind: "schedule" as const, ref: trigger?.id, text: trigger?.label } } : {}),
         ...(trigger ? { triggerId: trigger.id } : {}),
         // Written with the run's claim before the turn, and counted in the same write as the run's health.
         ...(firing ? { trigger: firing } : {}),
@@ -1393,6 +1398,7 @@ export default {
       thinking: conv.botThinking ?? cfg.thinking,
       contextWindow,
       tokenBudget: typeof conv.botTokenBudget === "number" ? conv.botTokenBudget : cfg.tokenBudget,
+      costBudgetUsd: cfg.costBudgetUsd, modelPrices: cfg.modelPrices,
       autoCompact: cfg.autoCompact,
       memoryConfig: cfg.memoryConfig,
       context: { workspace: ctx.context?.workspace, project: ctx.context?.project, org: ctx.context?.org },

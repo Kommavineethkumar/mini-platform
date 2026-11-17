@@ -373,6 +373,8 @@ export class Controller {
       maxSteps: this.maxSteps(),
       thinking: this.state.thinking,
       contextWindow: windowFor(this.state.models, pm.provider, pm.model),
+      costBudgetUsd: cfg.costBudgetUsd,
+      modelPrices: cfg.modelPrices,
       tokenBudget: cfg.tokenBudget,
       memory: cfg.memory,
       memoryConfig: cfg.memoryConfig,
@@ -2262,7 +2264,7 @@ export class Controller {
       let id = this.state.conv?.id;
       if (command.kind === "create") {
         if (this.state.session.running) throw new Error("Wait for the current run to finish before setting a new goal.");
-        const created = createGoal({ objective: command.objective, now: Date.now(), newId: partId });
+        const created = createGoal({ objective: command.objective, criteria: command.criteria, now: Date.now(), newId: partId });
         if ("error" in created) throw new Error(created.error);
         if (!id) {
           const navigation = this.navSeq;

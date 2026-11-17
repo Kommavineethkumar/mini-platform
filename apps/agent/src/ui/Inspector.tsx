@@ -1,3 +1,6 @@
+import { costLabel } from "../core/pricing";
+import { runTrace } from "./trace-export";
+import { downloadText } from "./export";
 import { ChildJobCards } from "./parts";
 // The inspector beside the thread: the open run, the plan, changed files, what is in the model's context (with pinned
 // context and permission rules), and the open bot's health.
@@ -30,6 +33,7 @@ function RunTab({ c, s, run, conv }: { c: Controller; s: UiState; run?: Run; con
     ["Model", run.model ?? "—"],
     ["Steps", `${tools.length} action${tools.length === 1 ? "" : "s"} of ${run.maxSteps} allowed`],
     ["Tokens", `${kTokens(t.inputTokens)} in / ${kTokens(t.outputTokens)} out`],
+    ["Cost", costLabel(run.cost, run.costBudgetUsd)],
     ["Time", run.endedAt ? dur(run.endedAt - run.startedAt) : `started ${ago(run.startedAt)}`],
   ];
   const cps = (conv?.checkpoints ?? []).slice().reverse();
@@ -62,6 +66,7 @@ function RunTab({ c, s, run, conv }: { c: Controller; s: UiState; run?: Run; con
       )}
       {run.error && <div style={{ color: "var(--danger-ink)", fontSize: "var(--fs-sm)", overflowWrap: "anywhere" }}>{run.error}</div>}
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+        <Button size="sm" onClick={() => { if (!downloadText(`${run.id}.jsonl`, runTrace(run), "application/x-ndjson")) setNote("Could not export trace."); }}>Export trace</Button>
         <Button size="sm" icon="popout" onClick={() => openRun(c, run.id)}>Open trace</Button>
         {s.session.running && s.session.runId === run.id && <Button size="sm" icon="stop" onClick={() => c.stop()}>Stop run</Button>}
       </div>
@@ -89,6 +94,7 @@ function GoalCard({ goal, c }: { goal: Goal; c: Controller }) {
   const reasons: Record<string, string> = { max_tokens: "Token limit reached", max_minutes: "Time limit reached", max_continuations: "Continuation limit reached", cancelled: "Run cancelled", stalled: "Repeated answer" };
   const reason = goal.blockedReason || (goal.stopReason && !["complete", "paused", "blocked"].includes(goal.stopReason) ? reasons[goal.stopReason] ?? goal.stopReason : "");
   const usage = [
+    `Cost: ${costLabel({ usd: goal.usage.usd ?? 0, unpriced: !!goal.usage.unpriced }, goal.limits.maxCostUsd)}`,
     `Tokens: ${kTokens(goal.usage.tokens)} / ${goal.limits.maxTokens === undefined ? "unlimited" : kTokens(goal.limits.maxTokens)}`,
     `Time: ${dur(goal.usage.ms)} / ${goal.limits.maxMinutes === undefined ? "unlimited" : `${goal.limits.maxMinutes} min`}`,
     `Continuations: ${goal.usage.continuations} / ${goal.limits.maxContinuations}`,

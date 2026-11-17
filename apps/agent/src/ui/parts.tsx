@@ -1,3 +1,4 @@
+import { costLabel } from "../core/pricing";
 // Shared pieces of the Agent UI: run bodies (steps, requests, streaming text, sources, retry and continue). The composer
 // lives in Composer.tsx, the question and request cards in AskCard.tsx, the small helpers in common.tsx; all are
 // re-exported here so older imports keep working.
@@ -563,6 +564,7 @@ export function RunBody({ run, c, compact, onApprovePlan, onRevisePlan, onApplyF
   const maxSteps = run.reason === "max_steps";
   return (
     <>
+      {run.cost && <div class="muted num" aria-label="Run cost" style={{ fontSize: "var(--fs-meta)" }}>{costLabel(run.cost, run.costBudgetUsd)}</div>}
       {groups.map((g, i) =>
         g.kind === "note" ? (
           <ThreadNote key={i} kind={g.note} text={g.text} />
@@ -600,7 +602,7 @@ export function RunBody({ run, c, compact, onApprovePlan, onRevisePlan, onApplyF
         </div>
       )}
       {run.status === "stopped" && !maxSteps && run.reason !== "budget" && (
-        <div class="run-stopped"><span class="muted">Stopped.</span>{acts.can && <Button size="sm" kind="ghost" icon="refresh" onClick={retry}>Retry</Button>}</div>
+        <div class="run-stopped"><span class="muted">{run.reason === "cost_budget" || run.reason === "max_cost" ? "Stopped at the cost budget." : "Stopped."}</span>{acts.can && <Button size="sm" kind="ghost" icon="refresh" onClick={retry}>Retry</Button>}</div>
       )}
       {run.status === "stopped" && run.reason === "budget" && (
         <div class="run-stopped"><span class="muted">Stopped at the token budget.</span>{acts.can && <Button size="sm" kind="ghost" icon="refresh" onClick={retry}>Retry</Button>}</div>

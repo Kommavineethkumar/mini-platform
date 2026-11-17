@@ -191,6 +191,7 @@ export async function runSandbox(c: Controller, conv: Conversation, input: Omit<
     thinking: fresh.botThinking ?? s.thinking,
     contextWindow: windowFor(s.models, provider, model),
     tokenBudget: typeof fresh.botTokenBudget === "number" ? fresh.botTokenBudget : cfg.tokenBudget,
+    costBudgetUsd: cfg.costBudgetUsd, modelPrices: cfg.modelPrices,
     autoCompact: cfg.autoCompact,
     memoryConfig: cfg.memoryConfig,
     context: { workspace: c.mini.context?.workspace, project: c.mini.context?.project, org: c.mini.context?.org },

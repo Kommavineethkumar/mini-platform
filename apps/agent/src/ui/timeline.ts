@@ -17,6 +17,7 @@ export interface TimelineEvent {
   runId?: string;
   /** Still going or waiting on the person. */
   live?: boolean;
+  cause?: import("../core/observability").StepCause;
 }
 
 const clip = (s: string, n = 90) => { const t = s.replace(/\s+/g, " ").trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
@@ -40,6 +41,10 @@ export function chatTimeline(conv: Conversation, runs: Record<string, Run | unde
       detail: [`${tools.length} step${tools.length === 1 ? "" : "s"}`, r.endedAt ? dur(Math.max(0, r.endedAt - r.startedAt)) : ""].filter(Boolean).join(" · "),
     });
     for (const s of r.steps) {
+      if (s.cause) {
+        out.push({ id: `${r.id}:${s.id}`, kind: s.virtual === "ask" ? "question" : s.request || s.status === "waiting" || s.status === "denied" ? "approval" : s.status === "error" ? "error" : "run", live: s.status === "waiting", at: s.startedAt, itemId: it.id, runId: r.id, label: s.title, cause: s.cause, detail: s.summary ?? s.error });
+        continue;
+      }
       if (s.kind !== "tool") continue;
       if (s.request || (s.status === "waiting" && s.virtual !== "ask")) {
         out.push({ id: `${r.id}:${s.id}`, kind: "approval", at: s.startedAt, itemId: it.id, runId: r.id, live: s.status === "waiting", label: `${s.status === "waiting" ? "Needs your OK" : s.status === "denied" ? "Denied" : "Allowed"}: ${clip(s.title, 70)}` });

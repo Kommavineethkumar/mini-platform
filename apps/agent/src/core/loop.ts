@@ -1,3 +1,5 @@
+import { costPlatform, CostLimit, addCost, validateCostOptions } from "./pricing";
+import { GoalNotices, toolCause, type StepCause } from "./observability";
 // The agent loop: model turn → tool calls through Mini's dispatcher → results back to the model, until the model
 // ends its turn, the step limit is reached, or the person stops it. Pure TS with an injected platform.
 import { BG_NAMES, execBg, pollBg } from "./bg-tasks";
@@ -691,6 +693,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
   const newId = (x: string) => (p.newId ? p.newId(x) : defaultId(x));
   const store = new AgentStore(p.store);
   const opts = { ...input.options };
+  validateCostOptions(opts);
   const maxSteps = effectiveMaxSteps(opts);
   const signal = input.signal;
 
@@ -1046,13 +1049,17 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
       conv!.goalRevision = saved.goalRevision;
     }
   };
+  const pricedPlatform = costPlatform(p, run, opts, isSub ? undefined : conv.goal);
+  let goalAccountedUsd = 0;
+  let nextCause: StepCause | undefined = opts.cause ?? (opts.triggerSource?.startsWith("schedule") ? { kind: "schedule", ref: opts.triggerSource } : { kind: "user" });
+  const goalNotices = new GoalNotices(conv.goal);
   const accountGoal = async (phase: "check" | "final" | "finish", detail: { text?: string; reason?: string } = {}) => {
     if (!goalId) return undefined;
     const at = now();
     const tokens = run.tokens.inputTokens + run.tokens.outputTokens;
     let decision: ReturnType<typeof shouldContinue> | undefined;
     await editRunGoal((goal) => {
-      const next: Goal = { ...goal, updatedAt: at, usage: { ...goal.usage, tokens: goal.usage.tokens + Math.max(0, tokens - goalAccountedTokens), ms: goal.usage.ms + Math.max(0, at - goalAccountedAt) } };
+      const next: Goal = { ...goal, updatedAt: at, usage: { ...goal.usage, unpriced: goal.usage.unpriced || run.cost?.unpriced, usd: (goal.usage.usd ?? 0) + Math.max(0, (run.cost?.usd ?? 0) - goalAccountedUsd), tokens: goal.usage.tokens + Math.max(0, tokens - goalAccountedTokens), ms: goal.usage.ms + Math.max(0, at - goalAccountedAt) } };
       if (phase === "final") {
         decision = shouldContinue(next, { cancelled: signal?.aborted, finalText: detail.text, previousFinal: previousGoalFinal, todos: conv!.todo });
         if (decision.continue) {
@@ -1065,7 +1072,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
           decision = { continue: false, reason: next.status };
           return next;
         }
-        const limit = next.limits.maxTokens !== undefined && next.usage.tokens >= next.limits.maxTokens ? "max_tokens"
+        const limit = next.limits.maxCostUsd !== undefined && (next.usage.usd ?? 0) >= next.limits.maxCostUsd ? "max_cost"
+          : next.limits.maxTokens !== undefined && next.usage.tokens >= next.limits.maxTokens ? "max_tokens"
           : next.limits.maxMinutes !== undefined && next.usage.ms >= next.limits.maxMinutes * 60_000 ? "max_minutes" : undefined;
         if (limit && next.status === "active") {
           next.stopReason = limit;
@@ -1076,6 +1084,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
       else if (!next.stopReason && detail.reason && detail.reason !== "end_turn") next.stopReason = detail.reason;
       return next;
     });
+    goalAccountedUsd = run.cost?.usd ?? 0;
+    const notice = goalNotices.next(conv!.goal);
+    if (notice) { await eventHook("Notification", notice); island("needs", `Goal ${notice.stopReason ?? notice.status}: ${notice.objective}`); }
     goalAccountedAt = at;
     goalAccountedTokens = tokens;
     if (phase === "final") previousGoalFinal = detail.text;
@@ -1438,6 +1449,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
   };
   /** A finished child's usage and sources join this run's. */
   const absorbChild = (child: Run) => {
+    run.cost = addCost(run.cost, child.cost);
     run.tokens = addUsage(run.tokens, child.tokens);
     for (const src of child.sources) if (!run.sources.some((x) => x.url === src.url)) run.sources.push(src);
   };
@@ -1882,11 +1894,17 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     const action = resolveTool(tools, tu.name);
     const virtualSpec = virtual ? specs.find((s) => s.name === tu.name) : undefined;
     if (!action && !virtualSpec) return { type: "tool_result", toolUseId: tu.id, content: `Unknown tool "${tu.name}". Use only the tools listed.`, isError: true };
+    const cause = toolCause(conv!);
     const gated = await prepareToolCall({ action: virtual ? virtualActionId(tu.name) : action?.id ?? virtualActionId(tu.name), info: action, schema: virtualSpec?.inputSchema ?? action?.input, input: tu.input, mode: guard.mode, rules: permissionRules, host: guard.current, hooks: opts.hooks, run, signal });
     const { input, risk, mode: callMode } = gated.call;
+    const stepCause = gated.call.cause ?? cause;
     const denial = gated.kind === "denied" ? gated.reason : undefined;
     if (virtual) {
-      if (denial) return { type: "tool_result", toolUseId: tu.id, content: `Denied (policy): ${denial}`, isError: true };
+      if (denial) {
+        const step: Step = { id: newId("step"), kind: "tool", action: gated.call.action, toolUseId: tu.id, title: tu.name, status: "denied", cause: stepCause, error: denial, startedAt: now(), endedAt: now() };
+        run.steps.push(step); run.segments.push({ type: "step", stepId: step.id }); await saveRun();
+        return { type: "tool_result", toolUseId: tu.id, content: `Denied (policy): ${denial}`, isError: true };
+      }
       if (gated.call.requiresApproval) {
         if (!p.ask) return { type: "tool_result", toolUseId: tu.id, content: "This virtual action requires approval and was not run.", isError: true };
         const approval = await askPerson({ prompt: `Allow ${gated.call.action}?`, choices: [{ id: "allow", label: "Allow" }, { id: "deny", label: "Deny" }], allowText: false }, `Allow ${gated.call.action}?`);
@@ -1895,6 +1913,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
       const v = await execVirtual({ ...tu, input });
       if (v) {
         const step = run.steps.find((s) => s.toolUseId === tu.id) ?? { id: tu.id, kind: "tool" as const, title: tu.name, status: "ok" as const, startedAt: now() };
+        step.cause = stepCause;
+        if (stepCause && !run.steps.includes(step)) { run.steps.push(step); run.segments.push({ type: "step", stepId: step.id }); }
         await afterResult(gated.call.action, input, { status: "ok", invocation: tu.id, output: v }, step);
         return v;
       }
@@ -1902,7 +1922,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     if (!action) return { type: "tool_result", toolUseId: tu.id, content: "Tool unavailable.", isError: true };
     if (denial) {
       const t = now();
-      const step: Step = { id: newId("step"), kind: "tool", action: action.id, toolUseId: tu.id, title: stepTitle(action, action.id, input), input: storable(input, 4000), status: "denied", error: denial, risk, startedAt: t, endedAt: t };
+      const step: Step = { id: newId("step"), kind: "tool", action: action.id, toolUseId: tu.id, title: stepTitle(action, action.id, input), input: storable(input, 4000), cause: stepCause, status: "denied", error: denial, risk, startedAt: t, endedAt: t };
       run.steps.push(step);
       run.segments.push({ type: "step", stepId: step.id });
       textSeg = undefined;
@@ -1934,7 +1954,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
       run.sites = [...guard.approved];
       await saveRun();
     }
-    const step: Step = { id: newId("step"), kind: "tool", action: action.id, toolUseId: tu.id, title: stepTitle(action, action.id, input), input: storable(input, 4000), status: "running", risk, startedAt: now(), ...(simulated ? { simulated: true } : {}) };
+    const step: Step = { id: newId("step"), kind: "tool", action: action.id, toolUseId: tu.id, title: stepTitle(action, action.id, input), input: storable(input, 4000), cause: stepCause, status: "running", risk, startedAt: now(), ...(simulated ? { simulated: true } : {}) };
     run.steps.push(step);
     run.segments.push({ type: "step", stepId: step.id });
     textSeg = undefined;
@@ -2133,7 +2153,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
       const files = [...new Set([...(run.files ?? []).map((f) => f.path ?? f.title ?? f.id ?? ""), ...recorder.list.map((f) => f.path ?? f.title ?? f.id ?? "")].filter(Boolean))];
       // The summary is written by the model the run uses now (after an escalation or a fallback, not the one it began with).
       await eventHook("PreCompact", { reason, conversationId: conv!.id });
-      const r = await compactConversation(p, conv!, { provider: activeProvider, model: activeModel, window: opts.contextWindow, overhead, focus, auto: true, reason, hooks: opts.hooks, files, parts: breakdownParts(), signal, now: now(), newId });
+      const r = await compactConversation(pricedPlatform, conv!, { provider: activeProvider, model: activeModel, window: opts.contextWindow, overhead, focus, auto: true, reason, hooks: opts.hooks, files, parts: breakdownParts(), signal, now: now(), newId });
       changed = !!r;
       mStep.status = "ok";
       mStep.summary = r ? (r.summarized ? `${r.replaced} messages summarized` : `${r.shrunk} old results shortened`) : "Nothing to summarize";
@@ -2142,6 +2162,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
         run.tokens = addUsage(run.tokens, r.usage);
       }
     } catch (e) {
+      if (e instanceof CostLimit) throw e;
       // The run can still go on with the full history; the provider reports it if the window really is exceeded.
       mStep.status = "error";
       mStep.error = errMessage(e);
@@ -2257,7 +2278,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
       const bgNotices = await pollBg(p, run).catch(() => []);
       if (bgNotices.length) { conv.history.push({ role: "user", content: bgNotices.join("\n") }); await saveRun(); }
 
-      for (const notice of await childJobs.notices()) appendUser(conv.history, notice);
+      for (const notice of await childJobs.notices()) { nextCause = { kind: "child", text: notice }; appendUser(conv.history, notice); }
       const goalLimit = await accountGoal("check");
       if (goalLimit && !goalLimit.continue) return await finish("stopped", goalLimit.reason);
       if (!(await withinBudget())) return await finish("stopped", signal?.aborted ? "stopped" : "budget");
@@ -2275,6 +2296,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
         await compactNow();
       }
       const mStep: Step = { id: newId("step"), kind: "model", action: activeModel ?? "model", title: "Model", status: "running", startedAt: now() };
+      mStep.cause = nextCause;
+      nextCause = undefined;
       run.steps.push(mStep);
       textSeg = undefined;
       thinkSeg = undefined;
@@ -2316,7 +2339,7 @@ ${progress.correctiveNote}` : goalSystem))(promptWithGoal(system, isSub ? undefi
         let failure: unknown;
         let streamed = false;
         try {
-          for await (const chunk of p.complete(req, link.signal)) {
+          for await (const chunk of pricedPlatform.complete(req, link.signal)) {
             if (link.signal.aborted) break;
             const type = (chunk as { type?: unknown }).type;
             const delta = asm.push(chunk as never);
@@ -2330,6 +2353,7 @@ ${progress.correctiveNote}` : goalSystem))(promptWithGoal(system, isSub ? undefi
           offSteer();
           link.dispose();
         }
+        if (failure instanceof CostLimit) { mStep.status = "stopped"; mStep.endedAt = now(); return await finish("stopped", failure.reason); }
         if (failure === undefined) break;
         const remedy = !streamed && attempt < MAX_MODEL_ATTEMPTS && !signal?.aborted ? await recoverModelCall(failure, sameModel) : undefined;
         if (!remedy) {
@@ -2392,6 +2416,7 @@ ${progress.correctiveNote}` : goalSystem))(promptWithGoal(system, isSub ? undefi
         if ((turn.stopReason ?? "end_turn") === "end_turn") {
           const goalDecision = await accountGoal("final", { text: turn.text });
           if (goalDecision?.continue) {
+            nextCause = { kind: "continuation", ref: conv.goal?.id };
             appendUser(conv.history, goalDecision.message);
             run.segments.push({ type: "notice", kind: "info", text: "Continuing toward the goal." });
             textSeg = undefined;
@@ -2400,14 +2425,14 @@ ${progress.correctiveNote}` : goalSystem))(promptWithGoal(system, isSub ? undefi
             await saveRun();
             continue;
           }
-          if (goalDecision && ["max_tokens", "max_minutes", "max_continuations", "stalled"].includes(goalDecision.reason)) return await finish("stopped", goalDecision.reason);
+          if (goalDecision && ["max_cost", "max_tokens", "max_minutes", "max_continuations", "stalled"].includes(goalDecision.reason)) return await finish("stopped", goalDecision.reason);
         }
         const stopResult = isSub ? undefined : await eventHook("Stop", { run, conversationId: conv.id });
         const continueReason = stopHookRetries.accept(stopResult);
         if (continueReason) { appendUser(conv.history, continueReason); continue; }
         if (childJobs.list().some((j) => j.state === "running" || !j.delivered)) {
           await settleChildren(false);
-          for (const notice of await childJobs.notices()) appendUser(conv.history, notice);
+          for (const notice of await childJobs.notices()) { nextCause = { kind: "child", text: notice }; appendUser(conv.history, notice); }
           if (signal?.aborted) return await finish("stopped", "stopped");
           continue;
         }
@@ -2507,6 +2532,7 @@ ${progress.correctiveNote}` : goalSystem))(promptWithGoal(system, isSub ? undefi
   } catch (e) {
     if (finishing) throw e;
     if (signal?.aborted) return await finish("stopped", "stopped");
+    if (e instanceof CostLimit) return await finish("stopped", e.reason);
     const msg = e instanceof ModelStreamError ? e.message : errMessage(e);
     return await finish("error", "error", msg);
   }
