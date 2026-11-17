@@ -12,7 +12,8 @@ use crate::roots::Roots;
 use crate::util::*;
 use mini_contract::*;
 use serde_json::{json, Value};
-use std::io::Read;
+use std::io::{Read, Write};
+use sha2::{Digest, Sha256};
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -305,22 +306,30 @@ fn read_capped(mut r: impl Read) -> (Vec<u8>, bool) {
 
 /// Run `git -C <dir> <args>` with a scrubbed environment and a timeout. Blocking: call it from [`blocking`].
 pub(crate) fn run_git(dir: &Path, args: &[String]) -> MiniResult<GitOut> {
+    run_git_input(dir, args, None)
+}
+
+fn run_git_input(dir: &Path, args: &[String], input: Option<Vec<u8>>) -> MiniResult<GitOut> {
     let mut cmd = Command::new("git");
     cmd.arg("-C").arg(dir)
         .args(["-c", "core.fsmonitor=false", "-c", "core.quotepath=off", "-c", "color.ui=false", "-c", "diff.external=", "-c", "core.pager=cat"])
         .args(args)
         .env_clear()
-        .stdin(Stdio::null())
+        .stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     for k in PASS_ENV {
         if let Some(v) = std::env::var_os(k) { cmd.env(k, v); }
     }
-    cmd.env("GIT_TERMINAL_PROMPT", "0").env("GIT_PAGER", "cat").env("GIT_OPTIONAL_LOCKS", "0").env("GIT_ASKPASS", "").env("SSH_ASKPASS", "");
+    cmd.env("GIT_LITERAL_PATHSPECS", "1").env("GIT_TERMINAL_PROMPT", "0").env("GIT_PAGER", "cat").env("GIT_OPTIONAL_LOCKS", "0").env("GIT_ASKPASS", "").env("SSH_ASKPASS", "");
     let mut child = cmd.spawn().map_err(|e| match e.kind() {
         std::io::ErrorKind::NotFound => MiniError::not_found("git is not installed on this computer"),
         _ => io_err(e, "git"),
     })?;
+    if let Some(bytes) = input {
+        let mut stdin = child.stdin.take().expect("piped");
+        std::thread::spawn(move || { let _ = stdin.write_all(&bytes); });
+    }
     let so = child.stdout.take().expect("piped");
     let se = child.stderr.take().expect("piped");
     let t_out = std::thread::spawn(move || read_capped(so));
@@ -455,7 +464,13 @@ fn op_diff(repo: &Repo, args: &Value) -> MiniResult<Value> {
         return Err(MiniError::invalid("use either `staged` or `base`, not both"));
     }
     let context = opt_u64(args, "context")?.unwrap_or(3).min(50);
-    let paths = pathspecs(repo, args)?;
+    let mut paths = pathspecs(repo, args)?;
+    if paths.len() == 1 {
+        let status = op_status(repo)?;
+        if let Some(old) = status["files"].as_array().and_then(|files| files.iter().find(|f| f["path"].as_str() == Some(paths[0].as_str()))).and_then(|f| f["origPath"].as_str()) {
+            paths.extend(pathspecs(repo, &json!({"paths": [old]}))?);
+        }
+    }
     let mut common = vec![s("diff"), s("--no-color"), s("--no-ext-diff"), s("-M")];
     if staged { common.push(s("--cached")); }
     if let Some(b) = &base { common.push(b.clone()); }
@@ -490,7 +505,54 @@ fn op_diff(repo: &Repo, args: &Value) -> MiniResult<Value> {
     }
     let additions: u64 = files.iter().map(|f| f["additions"].as_u64().unwrap_or(0)).sum();
     let deletions: u64 = files.iter().map(|f| f["deletions"].as_u64().unwrap_or(0)).sum();
-    Ok(json!({ "files": files, "patch": patch.map(|_| text), "truncated": truncated, "additions": additions, "deletions": deletions, "staged": staged, "base": base }))
+    Ok(json!({ "files": files, "patchHash": patch.as_ref().map(|_| hex::encode(Sha256::digest(text.as_bytes()))), "patch": patch.map(|_| text), "truncated": truncated, "additions": additions, "deletions": deletions, "staged": staged, "base": base }))
+}
+
+fn op_stage_hunk(repo: &Repo, args: &Value, reverse: bool) -> MiniResult<Value> {
+    repo.roots.require_write()?;
+    let path = arg_str(args, "path")?;
+    if path.contains(['\n', '\r']) { return Err(MiniError::invalid("Hunk staging does not support newline paths")); }
+    pathspecs(repo, &json!({"paths": [path]}))?;
+    let status = op_status(repo)?;
+    if status["files"].as_array().is_some_and(|fs| fs.iter().any(|f| f["path"] == path && f["conflicted"] == true)) {
+        return Err(MiniError::invalid("Cannot stage a conflicted patch"));
+    }
+    let diff = op_diff(repo, &json!({"paths": [path], "staged": reverse, "includeUntracked": !reverse}))?;
+    if diff["truncated"] == true { return Err(MiniError::invalid("Cannot stage a truncated patch")); }
+    if diff["patchHash"].as_str() != Some(arg_str(args, "patchHash")?) { return Err(MiniError::invalid("Patch is stale; refresh before staging")); }
+    if let Some(files) = diff["files"].as_array() {
+        if files.len() != 1 { return Err(MiniError::invalid("Hunk staging requires exactly one changed file")); }
+        for file in files {
+            if let Some(old) = file["oldPath"].as_str() { pathspecs(repo, &json!({"paths": [old]}))?; }
+            if file["binary"] == true { return Err(MiniError::invalid("Cannot stage a binary patch")); }
+        }
+    }
+    let patch = diff["patch"].as_str().unwrap_or("");
+    if patch.contains("Binary files ") || patch.contains("GIT binary patch") { return Err(MiniError::invalid("Cannot stage a binary patch")); }
+    let lines: Vec<&str> = patch.split_inclusive('\n').collect();
+    let starts: Vec<usize> = lines.iter().enumerate().filter(|(_, l)| l.starts_with("@@ ")).map(|(i, _)| i).collect();
+    let first = *starts.first().ok_or_else(|| MiniError::invalid("No text hunk; rename-only patches cannot be staged"))?;
+    let header = arg_str(args, "hunkHeader")?;
+    let n = starts.iter().position(|i| lines[*i].trim_end_matches('\n') == header).ok_or_else(|| MiniError::invalid("Hunk no longer exists"))?;
+    let end = starts.get(n + 1).copied().unwrap_or(lines.len());
+    let selected = lines[..first].concat() + &lines[starts[n]..end].concat();
+    let mut cmd = vec![s("apply"), s("--cached"), s("--whitespace=nowarn")];
+    if reverse { cmd.push(s("-R")); }
+    let out = run_git_input(&repo.top, &cmd, Some(selected.into_bytes()))?;
+    if out.code != Some(0) { return Err(MiniError::invalid(out.stderr)); }
+    op_status(repo)
+}
+
+fn op_push(repo: &Repo) -> MiniResult<Value> {
+    repo.roots.require_write()?;
+    let branch = git_ok(&repo.top, &[s("symbolic-ref"), s("--short"), s("HEAD")])?.stdout.trim().to_string();
+    if !valid_branch(&branch) { return Err(MiniError::invalid("A branch is required to create a PR")); }
+    let remote = git_ok(&repo.top, &[s("remote"), s("get-url"), s("--push"), s("origin")])?.stdout.trim().to_string();
+    let slug = remote.strip_prefix("https://github.com/").or_else(|| remote.strip_prefix("git@github.com:")).map(|v| v.trim_end_matches(".git"));
+    let slug = slug.filter(|v| v.split('/').count() == 2 && v.split('/').all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))))
+        .ok_or_else(|| MiniError::invalid("Create PR requires a GitHub origin remote"))?;
+    git_ok(&repo.top, &[s("push"), s("--set-upstream"), s("origin"), format!("refs/heads/{branch}:refs/heads/{branch}")])?;
+    Ok(json!({"url": format!("https://github.com/{slug}/compare/"), "branch": branch}))
 }
 
 fn op_branches(repo: &Repo, args: &Value) -> MiniResult<Value> {
@@ -680,11 +742,12 @@ impl Capability for GitCap {
         "host.git"
     }
     fn ops(&self) -> &'static [&'static str] {
-        &["status", "diff", "branches", "worktrees", "worktreeAdd", "worktreeRemove", "stage", "unstage", "discard", "commit", "log"]
+        &["status", "diff", "branches", "worktrees", "worktreeAdd", "worktreeRemove", "stage", "unstage", "discard", "commit", "log", "stageHunk", "unstageHunk", "push"]
     }
     fn op_side_effect(&self, op: &str) -> SideEffect {
         match op {
             "status" | "diff" | "branches" | "worktrees" | "log" => SideEffect::None,
+            "push" => SideEffect::External,
             "discard" | "worktreeRemove" => SideEffect::Destructive,
             _ => SideEffect::Local,
         }
@@ -703,6 +766,9 @@ impl Capability for GitCap {
                     "worktrees" => Ok(json!({ "worktrees": list_worktrees(&repo)?, "repo": repo.top.to_string_lossy() })),
                     "worktreeAdd" => op_worktree_add(&repo, &call),
                     "worktreeRemove" => op_worktree_remove(&repo, &call),
+                    "stageHunk" => op_stage_hunk(&repo, &call.args, false),
+                    "unstageHunk" => op_stage_hunk(&repo, &call.args, true),
+                    "push" => op_push(&repo),
                     "stage" => op_stage(&repo, &call.args, true),
                     "unstage" => op_stage(&repo, &call.args, false),
                     "discard" => op_discard(&repo, &call.args),
@@ -752,6 +818,50 @@ mod tests {
 
     async fn git(env: &Arc<FakeEnv>, op: &str, args: Value) -> MiniResult<Value> {
         call_cap(env, &GitCap, Some("dev.mini.agent"), "local:ws_1", op, args, json!({"roots": ["${workspace}"], "mode": "rw"})).await
+    }
+
+    #[tokio::test]
+    async fn stage_one_hunk_and_reject_stale_hash() {
+        let (env, dir, _tmp) = repo();
+        let original: String = (0..30).map(|n| format!("line {n}\n")).collect();
+        std::fs::write(dir.join("a.txt"), &original).unwrap();
+        sh(&dir, &["add", "a.txt"]);
+        sh(&dir, &["commit", "-qm", "lines"]);
+        let changed = original.replace("line 1\n", "first change\n").replace("line 25\n", "second change\n");
+        std::fs::write(dir.join("a.txt"), changed).unwrap();
+        let diff = git(&env, "diff", json!({"paths": ["a.txt"]})).await.unwrap();
+        let header = diff["patch"].as_str().unwrap().lines().find(|l| l.starts_with("@@ ")).unwrap();
+        let args = json!({"path": "a.txt", "hunkHeader": header, "patchHash": diff["patchHash"]});
+        git(&env, "stageHunk", args.clone()).await.unwrap();
+        let staged = git(&env, "diff", json!({"staged": true})).await.unwrap();
+        assert!(staged["patch"].as_str().unwrap().contains("first change"));
+        assert!(!staged["patch"].as_str().unwrap().contains("second change"));
+        let left = git(&env, "diff", json!({})).await.unwrap();
+        assert!(left["patch"].as_str().unwrap().contains("second change"));
+        assert!(git(&env, "stageHunk", args).await.unwrap_err().message.contains("stale"));
+        let header = staged["patch"].as_str().unwrap().lines().find(|l| l.starts_with("@@ ")).unwrap();
+        git(&env, "unstageHunk", json!({"path": "a.txt", "hunkHeader": header, "patchHash": staged["patchHash"]})).await.unwrap();
+        assert_eq!(git(&env, "diff", json!({"staged": true})).await.unwrap()["patch"], "");
+    }
+
+    #[tokio::test]
+    async fn hunk_writes_require_permission_and_reject_binary_and_rename_only() {
+        let (env, dir, _tmp) = repo();
+        for op in ["stageHunk", "unstageHunk", "push"] {
+            let err = call_cap(&env, &GitCap, Some("dev.x"), "w", op, json!({}), json!({"roots": ["${workspace}"]})).await.unwrap_err();
+            assert_eq!(err.code, ErrorCode::Forbidden);
+        }
+        assert_eq!(GitCap.op_side_effect("push"), SideEffect::External);
+        assert_eq!(git(&env, "stageHunk", json!({"path": "../outside"})).await.unwrap_err().code, ErrorCode::InvalidInput);
+        std::fs::write(dir.join("a.txt"), b"binary\0content").unwrap();
+        let d = git(&env, "diff", json!({"paths": ["a.txt"]})).await.unwrap();
+        assert!(git(&env, "stageHunk", json!({"path": "a.txt", "patchHash": d["patchHash"], "hunkHeader": "@@"})).await.unwrap_err().message.contains("binary"));
+        sh(&dir, &["checkout", "--", "a.txt"]);
+        sh(&dir, &["mv", "a.txt", "b.txt"]);
+        let d = git(&env, "diff", json!({"staged": true, "paths": ["b.txt"]})).await.unwrap();
+        // A rename-only diff has no selectable hunk.
+        let err = git(&env, "unstageHunk", json!({"path": "b.txt", "patchHash": d["patchHash"], "hunkHeader": "@@"})).await.unwrap_err();
+        assert!(err.message.contains("hunk") || err.message.contains("Hunk"));
     }
 
     #[test]

@@ -98,3 +98,16 @@ export function gitError(e: unknown): string {
   if (code === "not_found" && /git is not installed/i.test(msg)) return "Git is not installed on this computer.";
   return msg;
 }
+
+export interface LineComment {
+  repo: string; path: string; side: "old" | "new"; line: number;
+  excerpt: string; patchHash: string; text: string; stale?: boolean;
+}
+
+export function commentsContext(comments: readonly LineComment[]): string {
+  return "Diff review comments\n```json\n" + JSON.stringify(comments, null, 2).replace(/`/g, "\\u0060") + "\n```";
+}
+
+export function prPrefill(title: string, summary: string, evidence: readonly string[] = []) {
+  return { title: (summary.trim().split("\n")[0] || title).slice(0, 120), body: [summary, ...evidence].filter(Boolean).join("\n\n") };
+}

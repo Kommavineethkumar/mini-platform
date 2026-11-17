@@ -73,5 +73,10 @@ describe("makeGit", () => {
     await git.worktreeAdd({ branch: "mini/x" });
     expect(calls.map(([c, o]) => `${c}.${o}`)).toEqual(["host.git.log", "host.git.commit", "host.git.diff", "host.git.worktreeAdd"]);
     expect(calls[2]![2]).toEqual({ staged: true });
+    const hunk = {repo: "/repo", path: "a", hunkHeader: "@@ -1 +1 @@", patchHash: "hash"};
+    await git.stageHunk(hunk);
+    await git.unstageHunk(hunk);
+    await git.push({repo: "/repo"});
+    expect(calls.slice(-3)).toEqual([["host.git", "stageHunk", hunk], ["host.git", "unstageHunk", hunk], ["host.git", "push", {repo: "/repo"}]]);
   });
 });

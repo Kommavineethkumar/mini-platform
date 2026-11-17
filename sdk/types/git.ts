@@ -33,7 +33,10 @@ export interface GitDiffFile {
   untracked?: boolean;
 }
 
+export interface GitHunkOptions { repo?: string; path: string; hunkHeader: string; patchHash: string }
+
 export interface GitDiff {
+  patchHash?: string | null;
   files: GitDiffFile[];
   /** The unified patch; `null` when asked for `stat` only. */
   patch: string | null;

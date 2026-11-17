@@ -35,10 +35,13 @@ function stub() {
     diff: async (a: any) => {
       calls.push(["diff", a]);
       const a1 = { path: "src/a.ts", additions: 1, deletions: 0, binary: false };
-      const files = a.staged ? (staged ? [a1] : []) : [...(staged ? [] : [a1]), { path: "notes.md", additions: 1, deletions: 0, binary: false, untracked: true }];
+      const allFiles = a.staged ? (staged ? [a1] : []) : [...(staged ? [] : [a1]), { path: "notes.md", additions: 1, deletions: 0, binary: false, untracked: true }];
+      const files = allFiles.filter((f) => !a.paths || a.paths.includes(f.path));
       const patch = files.map((f) => `diff --git a/${f.path} b/${f.path}\n--- a/${f.path}\n+++ b/${f.path}\n@@ -1 +1,2 @@\n x\n+y\n`).join("");
-      return { files, patch, truncated: false, additions: files.length, deletions: 0, staged: !!a.staged, base: a.base ?? null };
+      return { files, patch: a.stat ? null : patch, patchHash: "hash1", truncated: false, additions: files.length, deletions: 0, staged: !!a.staged, base: a.base ?? null };
     },
+    stageHunk: async (a: any) => { calls.push(["stageHunk", a]); return status(); },
+    push: async (a: any) => { calls.push(["push", a]); return {url: "https://github.com/test/repo/compare/", branch: "mini/fix-login"}; },
     stage: async (a: any) => { calls.push(["stage", a]); staged = true; return status(); },
     unstage: async (a: any) => { calls.push(["unstage", a]); staged = false; return status(); },
     discard: async (a: any) => { calls.push(["discard", a]); return { ...status(), discarded: { tracked: 1, untracked: 0 } }; },
@@ -127,7 +130,7 @@ describe("worktree threads and the Changes pane", () => {
     const pane = byLabel("Changes in the repository")!;
     expect(pane).toBeTruthy();
     expect(calls.find(([op]) => op === "status")![1]).toEqual({ repo: WT });
-    expect(calls.find(([op]) => op === "diff")![1]).toEqual({ repo: WT, includeUntracked: true });
+    expect(calls.find(([op]) => op === "diff")![1]).toEqual({ repo: WT, stat: true, includeUntracked: true });
     const rows = [...pane.querySelectorAll(".ag-change-name .p")].map((e) => e.textContent);
     expect(rows).toEqual(["notes.md", "src/a.ts"]);
     expect(pane.textContent).toContain("2 files");
@@ -282,4 +285,77 @@ it("offers branches and preserves a custom base revision", async () => {
   await act(() => { input.value = "abc~2"; input.dispatchEvent(new Event("input", { bubbles: true })); });
   await click([...document.querySelectorAll("button")].find((n) => n.textContent === "Make thread"));
   expect(calls.find(([op]) => op === "worktreeAdd")?.[1].base).toBe("abc~2");
+});
+
+it("loads only opened patches, caches them, invalidates scope and stages the chosen hunk", async () => {
+  const { c, calls } = await setup();
+  await act(async () => { await c.newWorktreeThread({ title: "Review" }); c.toggleInspector(true, "files"); });
+  await settle();
+  expect(calls.filter(([op, args]) => op === "diff" && !args.stat)).toHaveLength(0);
+  const row = () => [...root.querySelectorAll(".ag-change-name")].find((e) => e.textContent?.includes("src/a.ts"));
+  await click(row()); await settle();
+  expect(calls.filter(([op, args]) => op === "diff" && !args.stat).map(([,args]) => args.paths)).toEqual([["src/a.ts"]]);
+  await click(row()); await click(row()); await settle();
+  expect(calls.filter(([op, args]) => op === "diff" && !args.stat)).toHaveLength(1);
+  await click([...root.querySelectorAll("button")].find((e) => e.textContent === "Stage hunk")); await settle();
+  expect(calls.find(([op]) => op === "stageHunk")?.[1]).toEqual({repo: WT, path: "src/a.ts", hunkHeader: "@@ -1 +1,2 @@", patchHash: "hash1"});
+  const before = calls.filter(([op, args]) => op === "diff" && !args.stat).length;
+  await click([...root.querySelectorAll("button")].find((e) => e.textContent?.startsWith("vs main"))); await settle();
+  expect(calls.filter(([op, args]) => op === "diff" && !args.stat).length).toBeGreaterThan(before);
+});
+
+it("comments on a deleted line and cancel creates no comment", async () => {
+  const comments: unknown[] = [];
+  await act(() => render(<DiffView diff={{path: "a", unified: "@@ -1 +0,0 @@\n-removed\n"}} review={{repo: WT, patchHash: "hash"}} onComment={(c) => comments.push(c)} />, root));
+  await click(byLabel("Comment on old line 1"));
+  await click([...root.querySelectorAll("button")].find((b) => b.textContent === "Cancel"));
+  expect(comments).toEqual([]);
+  await click(byLabel("Comment on old line 1"));
+  await act(() => { const t = byLabel("Line comment") as HTMLTextAreaElement; t.value = "Keep this"; t.dispatchEvent(new Event("input", {bubbles: true})); });
+  await act(() => { root.querySelector("form")!.dispatchEvent(new Event("submit", {bubbles: true, cancelable: true})); });
+  expect(comments).toEqual([{repo: WT, path: "a", side: "old", line: 1, excerpt: "removed", patchHash: "hash", text: "Keep this"}]);
+});
+
+it("pushes before returning a prefilled compare URL", async () => {
+  const {c, calls} = await setup();
+  const url = await c.gitCreatePR(WT, {title: "Fix login", body: "Tests passed"});
+  expect(calls.at(-1)).toEqual(["push", {repo: WT}]);
+  expect(new URL(url).searchParams.get("title")).toBe("Fix login");
+  expect(new URL(url).searchParams.get("body")).toBe("Tests passed");
+});
+
+it("marks refreshed comments stale and sends one context block to their chat without running", async () => {
+  const { c, mini } = await setup();
+  await act(async () => { await c.newWorktreeThread({ title: "Review comments" }); c.toggleInspector(true, "files"); });
+  const chat = c.state.conv!.id;
+  await settle();
+  await click([...root.querySelectorAll(".ag-change-name")].find((e) => e.textContent?.includes("src/a.ts"))); await settle();
+  await click(byLabel("Comment on new line 2"));
+  await act(() => { const t = byLabel("Line comment") as HTMLTextAreaElement; t.value = "Check this"; t.dispatchEvent(new Event("input", {bubbles: true})); });
+  await act(() => { byLabel("Line comment")!.closest("form")!.dispatchEvent(new Event("submit", {bubbles: true, cancelable: true})); });
+  const original = mini.git.diff;
+  mini.git.diff = async (args) => ({...await original(args), patchHash: "hash2"});
+  await click(byLabel("Refresh changes")); await settle();
+  expect(root.textContent).toContain("1 stale");
+  await click([...root.querySelectorAll("button")].find((e) => e.textContent === "Send 1 comments to agent")); await settle();
+  expect(c.state.conv?.id).toBe(chat);
+  expect(c.state.conv?.pinnedContext).toHaveLength(1);
+  expect(c.state.conv?.pinnedContext?.[0]?.content).toContain('"stale": true');
+  expect(c.state.session.running).toBe(false);
+  expect(root.textContent).not.toContain("1 pending comments");
+  await act(async () => { await c.newWorktreeThread({title: "Other chat"}); }); await settle();
+  expect(c.state.conv?.pinnedContext ?? []).toHaveLength(0);
+});
+
+it("renders binary and renamed rows and expands their patches", async () => {
+  const { c, mini } = await setup();
+  const original = mini.git.diff;
+  mini.git.diff = async (args) => ({...await original(args), files: [{path: "image.png", additions: 0, deletions: 0, binary: true}, {path: "renamed.txt", oldPath: "old.txt", additions: 0, deletions: 0, binary: false}], patch: args.stat ? null : "diff --git a/old.txt b/renamed.txt\nsimilarity index 100%\nrename from old.txt\nrename to renamed.txt\n"});
+  await act(async () => { await c.newWorktreeThread({title: "Review"}); c.toggleInspector(true, "files"); }); await settle();
+  await click([...root.querySelectorAll("button")].find((e) => e.textContent?.startsWith("vs main"))); await settle();
+  expect(root.textContent).toContain("image.png");
+  expect(root.textContent).toContain("binary");
+  expect(root.querySelector('[title="old.txt → renamed.txt"]')).toBeTruthy();
+  await click([...root.querySelectorAll("button")].find((e) => e.textContent === "Expand all")); await settle();
+  expect(root.querySelectorAll(".ag-change.open")).toHaveLength(2);
 });

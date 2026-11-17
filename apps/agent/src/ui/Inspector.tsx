@@ -1,7 +1,7 @@
 // The inspector beside the thread: the open run, the plan, changed files, what is in the model's context (with pinned
 // context and permission rules), and the open bot's health.
 import { Button, Icon, IconButton, Pill, Tabs, ago } from "@mini/kit";
-import { useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import type { ContextBreakdown, Conversation, Goal, PermissionDecision, Run } from "../core/types";
 import { TodoList, dur, kTokens, openInEditor, openRun } from "./common";
 import type { Controller, InspectorTab, UiState } from "./controller";
@@ -144,6 +144,17 @@ function FilesTab({ c, s, run, conv }: { c: Controller; s: UiState; run?: Run; c
   const [notes, setNotes] = useState<Record<string, { text: string; conflict?: boolean }>>({});
   // A file can be put back when the run's checkpoint kept it.
   const cp = run ? conv?.checkpoints?.find((x) => x.runId === run.id) : undefined;
+  const [net, setNet] = useState<import("../core/types").StepDiff[] | null>(null);
+  useEffect(() => {
+    let alive = true;
+    setNet(null);
+    void c.netRunDiffs(cp?.files ?? []).then((diffs) => {
+      const known = new Set((cp?.files ?? []).map((f) => f.path));
+      const missing = new Set([...(run?.steps.flatMap((step) => step.diff ? [step.diff.path] : []) ?? []), ...(run?.files?.flatMap((f) => f.path ? [f.path] : []) ?? [])].filter((path) => !known.has(path)));
+      if (alive) setNet([...diffs, ...[...missing].map((path) => ({path, unified: "", additions: 0, deletions: 0, complete: false}))]);
+    });
+    return () => { alive = false; };
+  }, [c, run?.id, cp?.files]);
   const kept = (path: string) => !!cp?.files.some((f) => f.path === path || (f.id && `notes/${f.id}` === path));
   const revert = async (path: string, force = false) => {
     if (!cp) return;
@@ -164,9 +175,13 @@ function FilesTab({ c, s, run, conv }: { c: Controller; s: UiState; run?: Run; c
   const seen = new Set(diffs.map((x) => x.diff!.path));
   const others = (run?.files ?? []).filter((f) => !seen.has(f.path ?? f.title ?? ""));
   const cpFiles = (conv?.checkpoints ?? []).filter((cp) => cp.runId !== run?.id).reduce((n, cp) => n + cp.files.length, 0);
-  if (!diffs.length && !others.length) return empty(cpFiles ? `This run changed no files. Earlier runs changed ${cpFiles}; see Checkpoints under Run.` : "This run changed no files.");
+  if (!diffs.length && !others.length && !cp?.files.length) return empty(cpFiles ? `This run changed no files. Earlier runs changed ${cpFiles}; see Checkpoints under Run.` : "This run changed no files.");
   return (
     <>
+      {head("This run's edits")}
+      <span>Net changes in this run</span>
+      {net === null ? empty("Loading snapshots…") : net.length ? net.map((diff) => <div key={diff.path}><DiffView diff={diff} />{!diff.complete && <span>Incomplete: snapshots unavailable or too large.</span>}</div>) : empty("No net changes in available snapshots.")}
+      <details><summary>Individual step diffs</summary>
       {head("This run's edits")}
       {diffs.map((st) => {
         const path = st.diff!.path;
@@ -197,6 +212,7 @@ function FilesTab({ c, s, run, conv }: { c: Controller; s: UiState; run?: Run; c
           ))}
         </ul>
       )}
+      </details>
     </>
   );
 }

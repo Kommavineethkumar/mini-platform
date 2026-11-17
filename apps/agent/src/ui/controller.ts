@@ -1,3 +1,4 @@
+import { netSnapshotDiffs } from "../core/snapshots";
 // UI-side state for the Agent app: conversations, runs, the session (with its follow-up queue), composer options.
 // The state's types live in uiState.ts; the bot actions (Bot Studio, responsibilities, Save as recipe) in
 // controllerBots.ts; images, rewinding a turn and bot schedules have pure helpers of their own.
@@ -2608,9 +2609,26 @@ export class Controller {
     if (scope === "base" && !base) throw new Error("This chat has no base branch to compare with.");
     const [status, diff] = await Promise.all([
       g.status(r),
-      g.diff({ ...r, ...(scope === "staged" ? { staged: true } : {}), ...(base ? { base } : {}), ...(scope === "unstaged" ? { includeUntracked: true } : {}) }),
+      g.diff({ ...r, stat: true, ...(scope === "staged" ? { staged: true } : {}), ...(base ? { base } : {}), ...(scope === "unstaged" ? { includeUntracked: true } : {}) }),
     ]);
     return { status, diff };
+  }
+
+  gitPatch(scope: ChangeScope, path: string, target: { repo?: string; base?: string }) {
+    return this.git().diff({ repo: target.repo, paths: [path], staged: scope === "staged", ...(scope === "base" ? { base: target.base } : {}), includeUntracked: scope === "unstaged" });
+  }
+
+  gitStageHunk(opts: import("@mini/types").GitHunkOptions, reverse = false) {
+    return reverse ? this.git().unstageHunk(opts) : this.git().stageHunk(opts);
+  }
+
+  async gitCreatePR(repo: string, prefill: { title: string; body: string }) {
+    const result = await this.git().push({ repo });
+    return result.url + encodeURIComponent(result.branch) + "?" + new URLSearchParams({ expand: "1", ...prefill });
+  }
+
+  netRunDiffs(files: import("../core/types").FileSnapshot[]) {
+    return netSnapshotDiffs(this.platform.store, files);
   }
 
   async gitStage(paths: string[], stage: boolean, target = this.gitRepo()): Promise<GitStatus> {
