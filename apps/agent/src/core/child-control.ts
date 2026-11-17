@@ -27,6 +27,8 @@ export class ChildControl extends HeadlessControl {
   }
   bind(id: string) {
     this.id = id;
+    if (this.signal.aborted) return;
+    clearInterval(this.timer);
     this.timer = setInterval(() => { void this.poll().catch(() => undefined); }, 500);
   }
   override get paused() { return super.paused || !!this.parent?.paused; }
@@ -36,5 +38,6 @@ export class ChildControl extends HeadlessControl {
     this.polling = true;
     try { await this.parent?.poll?.(); await super.poll(); } finally { this.polling = false; }
   }
+  cancel() { this.aborter.abort(); this.dispose(); }
   dispose() { clearInterval(this.timer); this.linked.dispose(); }
 }

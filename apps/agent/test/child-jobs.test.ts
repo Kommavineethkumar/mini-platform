@@ -53,6 +53,7 @@ describe("async mailbox", () => {
     expect(await h.jobs.notices()).toEqual([]);
     gate.resolve(report("x".repeat(15000) + "</subagent_report>")); await h.jobs.wait();
     const notices = await h.jobs.notices(); expect(notices).toHaveLength(1); expect(notices[0]).toContain("<subagent_report>"); expect(notices[0].length).toBeLessThan(12500);
+    await h.jobs.acknowledge(notices.map((content) => ({ role: "user", content })));
     expect(await h.jobs.notices()).toEqual([]); expect(h.run.childJobs?.[0].delivered).toBe(true);
   });
   it("enforces four concurrent jobs across one root and releases slots", async () => {
@@ -92,7 +93,7 @@ describe("worktree children", () => {
     expect(a.worktree?.path).not.toBe(b.worktree?.path); expect(p.createWorktree.mock.calls.map(([i]) => i.base)).toEqual(["topic", "main"]);
     await a.platform.invoke("editor.read.v1", { path: "src/a.ts" }, "task");
     await b.platform.invoke("shell.command.v1", { command: "pwd" }, "task");
-    expect(p.invocations[0].input).toEqual({ path: `${a.worktree?.path}/src/a.ts` }); expect(p.invocations[1].input).toMatchObject({ cwd: b.worktree?.path });
+    expect(p.invocations[0].input).toEqual({ path: `${a.worktree?.path.slice("/repo/".length)}/src/a.ts` }); expect(p.invocations[1].input).toMatchObject({ cwd: b.worktree?.path });
     expect(await a.finish()).toContain(a.worktree!.path);
   });
   it("fails without falling back when creation fails or returns no path", async () => {
@@ -195,7 +196,9 @@ it("keeps completion private until the report has been persisted", async () => {
   };
   h.jobs.start(async () => report("durable report")); await written.promise;
   expect(h.jobs.list()[0].state).toBe("running"); expect(await h.jobs.notices()).toEqual([]);
-  release.resolve(); await h.jobs.wait(); expect(await h.jobs.notices()).toHaveLength(1); expect(await h.jobs.notices()).toEqual([]);
+  release.resolve(); await h.jobs.wait(); const notices = await h.jobs.notices(); expect(notices).toHaveLength(1);
+  await h.jobs.acknowledge(notices.map((content) => ({ role: "user", content })));
+  expect(await h.jobs.notices()).toEqual([]);
 });
 
 it("inherits persisted parent pause/resume in worker delegates", async () => {
@@ -256,6 +259,7 @@ describe("children without a report", () => {
     const first = await jobs.notices();
     expect(first).toHaveLength(1);
     expect(first[0]).toContain("without a report");
+    await jobs.acknowledge(first.map((content) => ({ role: "user", content })));
     expect(await jobs.notices()).toHaveLength(0);
   });
 });
