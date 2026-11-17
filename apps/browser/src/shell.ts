@@ -8,6 +8,9 @@ const post = (msg: Record<string, unknown>) => {
   try { window.parent.postMessage({ mini: 1, ...msg }, "*"); } catch { /* the shell is gone */ }
 };
 
+/** A message to the shell (the band's toolbar state and address-field requests). A no-op outside the shell. */
+export const postShell = post;
+
 // ---------------------------------------------------------------- occlusion (CONTRACT § 5, "Pop-ups over native pages")
 //
 // The shell answers `occlude` by painting pictures of the native pages *above* the app panes, which would put a picture

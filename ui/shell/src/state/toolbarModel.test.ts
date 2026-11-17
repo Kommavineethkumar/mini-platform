@@ -1,0 +1,169 @@
+// The toolbar contract and its pure model (sdk/types/toolbar.ts): validation of what an app sends, the person's choices, the width tiers,
+// what fits beside the island, and which view owns the band (docs/design/browser-chrome-in-topbar.md).
+import { describe, expect, it } from "vitest";
+import {
+  BTN, PILL_ICON_ONLY, TOOLBAR_LIMITS, bandOwner, chromeTier, fitBand, hasToolbarChoices, moveItem, normalizeToolbarStored, parseSuggestions, parseToolbarState, placeItems, setPlacement,
+  type ToolbarItem,
+} from "@mini/types/toolbar";
+
+const item = (id: string, d: ToolbarItem["default"] = "menu", extra: Partial<ToolbarItem> = {}): ToolbarItem => ({ id, title: id, icon: "star", default: d, ...extra });
+const ITEMS = [item("bookmark", "band"), item("reader", "menu"), item("zoom", "band", { live: false, text: "125%" }), item("downloads", "menu")];
+
+describe("parseToolbarState", () => {
+  const ok = { v: 1, url: "https://a.test/x", text: "a.test", security: "secure", web: true, private: false, agent: false, canBack: true, canForward: false, loading: false, tabs: 3, items: [], menu: [] };
+
+  it("accepts a well-formed state and keeps only what it knows", () => {
+    const s = parseToolbarState({ ...ok, evil: "x", engine: "Chromium" })!;
+    expect(s.url).toBe("https://a.test/x");
+    expect(s.canForward).toBe(false);
+    expect(s.engine).toBe("Chromium");
+    expect("evil" in s).toBe(false);
+  });
+  it("rejects anything that is not version 1", () => {
+    expect(parseToolbarState(null)).toBeNull();
+    expect(parseToolbarState("x")).toBeNull();
+    expect(parseToolbarState({ ...ok, v: 2 })).toBeNull();
+  });
+  it("caps lengths and counts, and turns unknown security into none", () => {
+    const many = Array.from({ length: 60 }, (_, i) => item(`i${i}`));
+    const s = parseToolbarState({ ...ok, url: "u".repeat(5000), security: "bogus", tabs: 1e9, items: many })!;
+    expect(s.url.length).toBe(TOOLBAR_LIMITS.url);
+    expect(s.security).toBe("none");
+    expect(s.tabs).toBe(9999);
+    expect(s.items.length).toBe(TOOLBAR_LIMITS.items);
+  });
+  it("drops items and entries without an id, a title or a valid placement, and duplicate ids", () => {
+    const s = parseToolbarState({ ...ok, items: [item("a"), item("a"), { id: "b", title: "B", icon: "x", default: "nowhere" }, { id: "c bad", title: "C", icon: "x", default: "band" }, { title: "no id", icon: "x", default: "band" }],
+      menu: [{ id: "m1", label: "One" }, { id: "m2" }, { id: "s", kind: "sep" }, { id: "bad id", label: "x" }] })!;
+    expect(s.items.map((i) => i.id)).toEqual(["a"]);
+    expect(s.menu.map((m) => m.id)).toEqual(["m1", "s"]);
+  });
+  it("treats back and forward as allowed unless the app says no", () => {
+    const s = parseToolbarState({ ...ok, canBack: undefined, canForward: undefined })!;
+    expect(s.canBack && s.canForward).toBe(true);
+  });
+});
+
+describe("parseSuggestions", () => {
+  it("keeps well-formed rows, at most the limit", () => {
+    const rows = Array.from({ length: 30 }, (_, i) => ({ kind: "history", title: `t${i}`, url: `https://a.test/${i}`, label: "History", complete: "x" }));
+    expect(parseSuggestions({ rows }).length).toBe(TOOLBAR_LIMITS.suggestions);
+    expect(parseSuggestions({ rows: [{ kind: "tab" }, 5, null, { kind: "tab", title: "T", url: "u", label: "Open tab", tabId: "t1", top: true }] })).toEqual([{ kind: "tab", title: "T", url: "u", label: "Open tab", top: true, tabId: "t1" }]);
+    expect(parseSuggestions(null)).toEqual([]);
+  });
+});
+
+describe("the person's choices", () => {
+  it("places items as the app declared until the person decides", () => {
+    const p = placeItems(ITEMS, undefined);
+    expect(p.band.map((i) => i.id)).toEqual(["bookmark"]); // zoom is band by default but not live
+    expect(p.menu.map((i) => i.id)).toEqual(["reader", "downloads"]);
+    expect(p.all.map((i) => i.id)).toEqual(["bookmark", "reader", "zoom", "downloads"]);
+  });
+  it("moves one to the band, the menu or nowhere; an item that is not live shows nowhere", () => {
+    const s = setPlacement(ITEMS, undefined, "reader", "band");
+    expect(placeItems(ITEMS, s).band.map((i) => i.id)).toEqual(["bookmark", "reader"]);
+    const hidden = setPlacement(ITEMS, s, "bookmark", "hidden");
+    const p = placeItems(ITEMS, hidden);
+    expect(p.band.map((i) => i.id)).toEqual(["reader"]);
+    expect(p.all.find((i) => i.id === "bookmark")!.placement).toBe("hidden");
+    const live = ITEMS.map((i) => (i.id === "zoom" ? { ...i, live: true } : i));
+    expect(placeItems(live, undefined).band.map((i) => i.id)).toEqual(["bookmark", "zoom"]);
+  });
+  it("reorders, and a choice that equals the declaration is not stored (so Reset and 'no choice' are one thing)", () => {
+    const moved = moveItem(ITEMS, undefined, "downloads", 0);
+    expect(placeItems(ITEMS, moved).all.map((i) => i.id)).toEqual(["downloads", "bookmark", "reader", "zoom"]);
+    expect(moveItem(ITEMS, moved, "downloads", 3)).toBeNull();
+    expect(setPlacement(ITEMS, setPlacement(ITEMS, undefined, "reader", "band"), "reader", "menu")).toBeNull();
+    expect(hasToolbarChoices(moved)).toBe(true);
+    expect(hasToolbarChoices(null)).toBe(false);
+  });
+  it("a new item the app adds later shows where the app says, after the person's own order", () => {
+    const stored = moveItem(ITEMS, undefined, "reader", 0);
+    const more = [...ITEMS, item("find", "band")];
+    const p = placeItems(more, stored);
+    expect(p.all.map((i) => i.id)).toEqual(["reader", "bookmark", "zoom", "downloads", "find"]);
+    expect(p.band.map((i) => i.id)).toEqual(["bookmark", "find"]);
+  });
+  it("reads stored values leniently", () => {
+    expect(normalizeToolbarStored({ place: { a: "band", b: "bogus", "bad id": "menu" }, order: ["a", 3, "a", "b"] })).toEqual({ place: { a: "band" }, order: ["a", "b"] });
+    expect(normalizeToolbarStored("x")).toEqual({});
+  });
+});
+
+describe("chromeTier", () => {
+  it("full from 1000, compact from 800, tight from 720, off below or with a finger", () => {
+    expect(chromeTier(1440, false)).toBe("full");
+    expect(chromeTier(1000, false)).toBe("full");
+    expect(chromeTier(999, false)).toBe("compact");
+    expect(chromeTier(800, false)).toBe("compact");
+    expect(chromeTier(799, false)).toBe("tight");
+    expect(chromeTier(720, false)).toBe("tight");
+    expect(chromeTier(719, false)).toBe("off");
+    expect(chromeTier(1440, true)).toBe("off");
+  });
+});
+
+describe("fitBand", () => {
+  const band = [item("bookmark", "band"), item("zoom", "band", { text: "125%" }), item("reader", "band")];
+  it("gives a wide window everything: forward, a roomy pill, every item", () => {
+    const f = fitBand({ tier: "full", leftRoom: 456, rightRoom: 290, band, tabChip: false });
+    expect(f.forward).toBe(true);
+    expect(f.pill).toBeGreaterThanOrEqual(300);
+    expect(f.shown.map((i) => i.id)).toEqual(["bookmark", "zoom", "reader"]);
+    expect(f.overflow).toEqual([]);
+  });
+  it("keeps the pill within its bounds", () => {
+    expect(fitBand({ tier: "full", leftRoom: 2000, rightRoom: 500, band, tabChip: false }).pill).toBe(380);
+  });
+  it("drops items from the right end into the menu when the right side is tight, always leaving room for More", () => {
+    const f = fitBand({ tier: "full", leftRoom: 456, rightRoom: BTN * 2 + 8, band, tabChip: false });
+    expect(f.shown.map((i) => i.id)).toEqual(["bookmark"]);
+    expect(f.overflow.map((i) => i.id)).toEqual(["zoom", "reader"]);
+  });
+  it("makes room for the tab chip first", () => {
+    const withChip = fitBand({ tier: "full", leftRoom: 456, rightRoom: 120, band, tabChip: true });
+    const without = fitBand({ tier: "full", leftRoom: 456, rightRoom: 120, band, tabChip: false });
+    expect(withChip.shown.length).toBeLessThan(without.shown.length);
+  });
+  it("gives up Forward before the pill's text, and the text before the pill itself", () => {
+    const tight = fitBand({ tier: "full", leftRoom: 90 + 130 + 8 - 10, rightRoom: 200, band, tabChip: false });
+    expect(tight.forward).toBe(false);
+    const tiny = fitBand({ tier: "compact", leftRoom: 80, rightRoom: 200, band, tabChip: false });
+    expect(tiny.forward).toBe(false);
+    expect(tiny.pill).toBe(PILL_ICON_ONLY);
+  });
+  it("only the full tier has a Forward button; the tight tier keeps only More", () => {
+    expect(fitBand({ tier: "compact", leftRoom: 600, rightRoom: 300, band, tabChip: true }).forward).toBe(false);
+    const t = fitBand({ tier: "tight", leftRoom: 600, rightRoom: 300, band, tabChip: true });
+    expect(t.shown).toEqual([]);
+    expect(t.overflow.length).toBe(3);
+  });
+  it("matches the design's table: at 1280 with the full sidebar and a resting island there is a usable pill", () => {
+    // band 1028, island at rest ~200: half = 1028/2 - 100 - 12 = 402; left offset ~44 → ~358 left room
+    const f = fitBand({ tier: "full", leftRoom: 358, rightRoom: 215, band, tabChip: false });
+    expect(f.pill).toBeGreaterThanOrEqual(180);
+  });
+});
+
+describe("bandOwner", () => {
+  const cols = (...a: [string, boolean][]) => a.map(([id, hasState]) => ({ id, hasState }));
+  it("alone on the stage: that view, if it published a toolbar", () => {
+    expect(bandOwner(cols(["b1", true]), "b1", null, true)).toBe("b1");
+    expect(bandOwner(cols(["b1", false]), "b1", null, true)).toBeNull();
+    expect(bandOwner(cols(["b1", true]), null, null, false)).toBe("b1"); // the setting is for several panes only
+  });
+  it("several panes: the focused Browser, else the one that had the band, else the first", () => {
+    const c = cols(["b1", true], ["agent", false], ["b2", true]);
+    expect(bandOwner(c, "b2", "b1", true)).toBe("b2");
+    expect(bandOwner(c, "agent", "b2", true)).toBe("b2"); // focus on the Agent pane does not hand the band back
+    expect(bandOwner(c, "agent", null, true)).toBe("b1");
+    expect(bandOwner(c, "agent", "gone", true)).toBe("b1");
+  });
+  it("several panes with the setting off: none", () => {
+    expect(bandOwner(cols(["b1", true], ["b2", true]), "b1", "b1", false)).toBeNull();
+  });
+  it("no Browser among several panes: none", () => {
+    expect(bandOwner(cols(["a", false], ["b", false]), "a", null, true)).toBeNull();
+  });
+});

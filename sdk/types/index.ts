@@ -12,6 +12,7 @@ import type { SurfaceDef } from "./surfaces";
 export * from "./surfaces";
 // Fixed top-bar actions (AK17) and presentation levels of widgets (AK9): ./topbar, ./redaction.
 import type { TopbarBlock } from "./topbar";
+import type { ToolbarState } from "./toolbar";
 export * from "./topbar";
 // Background work (AK11) and the host event allowlist (AK11, AK18): ./background, ./eventsAllowlist.
 import type { BackgroundBlock } from "./background";
@@ -423,6 +424,10 @@ export type BridgeMessage =
   | { mini: 1; type: "commandResult"; re: string; output?: unknown; error?: MiniError }
   // App → shell: pop-up room over native pages (CONTRACT § 5, "Pop-ups over native pages").
   | { mini: 1; type: "occlude"; on: boolean }
+  // App → shell: the app's own navigation bar for the top band (`./toolbar`, docs/design/browser-chrome-in-topbar.md). `state: null` takes it back;
+  // `toolbar.omnibox` asks the band to open its address field. The shell answers nothing; it sends `command`s named `toolbar.*` for presses.
+  | { mini: 1; type: "toolbar.state"; state: ToolbarState | null }
+  | { mini: 1; type: "toolbar.omnibox"; op: "focus" }
   // App → shell: a context menu at `x`,`y` (iframe coordinates, default 24,24). With an `id` the shell answers `commandResult {re: id, output: {selected: <item id> | null}}`.
   | { mini: 1; type: "contextMenu"; id?: string; items: { id?: string; label?: string; icon?: string; danger?: boolean; disabled?: boolean; separator?: boolean }[]; x?: number; y?: number }
   // Intents (CONTRACT § 3.8): the shell shows its chooser and answers with intent.result.

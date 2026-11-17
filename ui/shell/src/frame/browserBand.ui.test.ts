@@ -1,0 +1,266 @@
+// @vitest-environment happy-dom
+// The Browser's bar in the top band (docs/design/browser-chrome-in-topbar.md): it takes the title's place with a domain pill, carries the
+// app's page items and one More menu, opens an address field with suggestions, hands the band to the right view among several panes,
+// steps aside in narrow windows, and sends every press back to the app as a `toolbar.*` command.
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { Frame } from "./Frame";
+import { apps, focusedId, layout, sidebarCollapsed, winW } from "../state/store";
+import { emptyLayout, type ShellLayout, type ViewItem } from "../state/layout";
+import { addressRequest, multipane, storedItems, toolbarStates } from "../state/toolbar";
+import { parseToolbarState } from "@mini/types/toolbar";
+
+const sent: { item: string; name: string; args: Record<string, unknown> }[] = [];
+let suggestRows: unknown[] = [];
+vi.mock("./bridge", async (orig) => {
+  const m = await orig<typeof import("./bridge")>();
+  return {
+    ...m,
+    frameById: (id: string) => ({ itemId: id, appId: "dev.mini.browser", win: {}, ready: true }),
+    callFrame: vi.fn(async (ctx: { itemId: string }, name: string, args: Record<string, unknown>) => {
+      sent.push({ item: ctx.itemId, name, args });
+      return { output: name === "toolbar.suggest" ? { rows: suggestRows } : { ok: true } };
+    }),
+  };
+});
+vi.mock("./sidebar/commands", () => ({ sidebarCommand: vi.fn() }));
+vi.mock("./layer/FrameLayer", () => ({ FrameLayer: () => null, FrameSlot: () => null }));
+vi.mock("../api/client", async (orig) => {
+  const m = await orig<typeof import("../api/client")>();
+  return { ...m, api: { ...m.api, saveCoreSettings: vi.fn(async () => ({})), coreSettings: vi.fn(async () => ({})) } };
+});
+
+const app = (id: string, name: string) => ({ id, enabled: true, scope: { kind: "local" }, manifest: { name, category: "tool", capabilities: [], entry: { ui: "index.html" }, views: [{ id: "main", title: name, slots: ["pane"] }], actions: [] } });
+const web: ViewItem = { id: "b1", appId: "dev.mini.browser", viewId: "main", slot: "pane" };
+const web2: ViewItem = { id: "b2", appId: "dev.mini.browser", viewId: "main", slot: "pane" };
+const notes: ViewItem = { id: "n1", appId: "dev.mini.notes", viewId: "main", slot: "pane" };
+
+const state = (over: Record<string, unknown> = {}) => parseToolbarState({
+  v: 1, url: "https://github.com/mini/pull/18", text: "github.com", security: "secure", web: true, private: false, agent: false, canBack: true, canForward: false, loading: false, tabs: 3,
+  items: [{ id: "bookmark", title: "Bookmark this page", icon: "star", default: "band" }, { id: "reader", title: "Reader mode", icon: "reader", default: "menu" }, { id: "zoom", title: "Reset zoom", icon: "search", default: "band", text: "125%", live: false }],
+  menu: [{ id: "menu:newTab", label: "New tab", icon: "plus" }, { id: "s", kind: "sep" }, { id: "zoom", kind: "zoom", label: "Zoom", sub: "100%" }],
+  ...over,
+})!;
+
+let root: HTMLElement;
+const show = (l: ShellLayout) => act(() => { layout.value = l; });
+const publish = (id: string, s = state()) => act(() => { toolbarStates.value = { ...toolbarStates.value, [id]: s }; });
+const q = <T extends Element = HTMLElement>(sel: string) => root.querySelector<T>(sel);
+const calls = (name: string) => sent.filter((c) => c.name === name);
+const tick = () => act(async () => { await new Promise((r) => setTimeout(r, 90)); });
+
+beforeEach(() => {
+  sent.length = 0; suggestRows = [];
+  vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
+  apps.value = [app("dev.mini.browser", "Browser"), app("dev.mini.notes", "Notes")] as never;
+  winW.value = 1400; sidebarCollapsed.value = false; multipane.value = true; storedItems.value = {};
+  root = document.createElement("div"); document.body.appendChild(root);
+  act(() => render(h(Frame, {}), root));
+});
+afterEach(() => {
+  act(() => render(null, root)); root.remove();
+  layout.value = emptyLayout(); toolbarStates.value = {}; apps.value = []; focusedId.value = null;
+  document.querySelectorAll("#mini-overlay-root").forEach((n) => n.remove());
+  vi.unstubAllGlobals(); vi.clearAllMocks();
+});
+
+it("takes the title's place with a domain pill, and keeps the page items beside the island", () => {
+  show({ mode: 1, items: [web] });
+  expect(q(".bb-left")).toBeNull(); // nothing published yet: the pane keeps its own bar
+  publish("b1");
+  expect(q(".bb-left")).not.toBeNull();
+  expect(q(".topband .tb-title.solo")).toBeNull();
+  expect(q(".bb-pill .bb-t")!.textContent).toBe("github.com");
+  expect(q('[aria-label="Back"]')!.hasAttribute("disabled")).toBe(false);
+  expect(q('[aria-label="Forward"]')!.hasAttribute("disabled")).toBe(true);
+  // Items placed in the band show; the menu's items and the ones with nothing to say do not.
+  expect([...root.querySelectorAll<HTMLElement>(".bb-right [data-item]")].map((b) => b.dataset.item)).toEqual(["bookmark"]);
+  expect(q(".tb-center")).not.toBeNull(); // Mini | Voice stays in the middle
+});
+
+it("tells the app to step its own bar aside, and to take it back when the band lets go", async () => {
+  show({ mode: 1, items: [web] });
+  publish("b1");
+  await tick();
+  expect(calls("toolbar.hosted").at(-1)).toMatchObject({ item: "b1", args: { on: true } });
+  act(() => { toolbarStates.value = {}; });
+  expect(q(".bb-left")).toBeNull();
+});
+
+it("does not repeat itself once the app reports that it heard", async () => {
+  show({ mode: 1, items: [web] });
+  publish("b1");
+  await tick();
+  expect(calls("toolbar.hosted")).toHaveLength(1);
+  publish("b1", state({ hosted: true }));
+  await act(async () => { await new Promise((r) => setTimeout(r, 1400)); });
+  expect(calls("toolbar.hosted")).toHaveLength(1);
+});
+
+it("says it again when the app's state disagrees, as a reloaded or restored view's does", async () => {
+  show({ mode: 1, items: [web] });
+  publish("b1", state({ hosted: true }));
+  await tick();
+  expect(calls("toolbar.hosted")).toHaveLength(0); // already as wanted
+  publish("b1", state()); // the document came back fresh and shows its own bar again
+  await tick();
+  expect(calls("toolbar.hosted").at(-1)).toMatchObject({ item: "b1", args: { on: true } });
+});
+
+it("a Browser that is parked while another app is shown comes back hosted, without its own bar flashing", async () => {
+  show({ mode: 1, items: [web] });
+  publish("b1", state({ hosted: true }));
+  show({ mode: 1, items: [notes] }); // the Browser leaves the layout; its frame is parked, not closed
+  await tick();
+  expect(q(".bb-left")).toBeNull();
+  expect(calls("toolbar.hosted")).toHaveLength(0); // nobody told the parked view to bring its bar back
+  expect(toolbarStates.value.b1).toBeDefined(); // and its state was kept: it will not publish again
+  show({ mode: 1, items: [web] });
+  expect(q(".bb-left")).not.toBeNull();
+  await tick();
+  expect(calls("toolbar.hosted")).toHaveLength(0); // it still hides its bar: nothing to say
+});
+
+it("presses go back to the app as commands", () => {
+  show({ mode: 1, items: [web] });
+  publish("b1");
+  act(() => q<HTMLButtonElement>('[aria-label="Back"]')!.click());
+  act(() => q<HTMLButtonElement>('[aria-label="Reload"]')!.click());
+  act(() => q<HTMLButtonElement>('[data-item="bookmark"]')!.click());
+  expect(calls("toolbar.item").map((c) => c.args.id)).toEqual(["back", "reload", "bookmark"]);
+  publish("b1", state({ loading: true }));
+  act(() => q<HTMLButtonElement>('[aria-label="Stop loading"]')!.click());
+  expect(calls("toolbar.item").at(-1)!.args.id).toBe("stop");
+});
+
+it("hides the pane-count buttons where only one pane can exist, and keeps them where several can", () => {
+  show({ mode: 1, items: [web] });
+  publish("b1");
+  expect(q(".tb-layouts")).not.toBeNull(); // 1400 px: up to three panes
+  act(() => { winW.value = 1050; });
+  expect(q(".bb-left")).not.toBeNull();
+  expect(q(".tb-layouts")).toBeNull();
+});
+
+it("narrows in steps: Forward leaves first, then the band lets go below 720 px", () => {
+  show({ mode: 1, items: [web] });
+  publish("b1");
+  expect(q('[aria-label="Forward"]')).not.toBeNull();
+  act(() => { winW.value = 900; });
+  expect(q('[aria-label="Forward"]')).toBeNull(); // compact: Forward is in More
+  expect(q(".bb-left")).not.toBeNull();
+  act(() => { winW.value = 700; });
+  expect(q(".bb-left")).toBeNull(); // the app keeps its own bar
+});
+
+it("More lists what did not fit or was placed in the menu, the app's own menu, and Customize", () => {
+  show({ mode: 1, items: [web] });
+  publish("b1");
+  act(() => q<HTMLButtonElement>('[data-testid="band-more"]')!.click());
+  const menu = document.querySelector('[role="menu"][aria-label="More"]')!;
+  expect(menu.textContent).toContain("Reader mode");
+  expect(menu.textContent).toContain("New tab");
+  expect(menu.textContent).toContain("Customize toolbar…");
+  act(() => [...menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent!.includes("Reader mode"))!.click());
+  expect(calls("toolbar.item").at(-1)!.args.id).toBe("reader");
+});
+
+it("a lone Browser's own pane controls (pop out, view options) live in More, so the band has one menu button less", () => {
+  show({ mode: 1, items: [web] });
+  publish("b1");
+  expect(q(".topband .tb-view")).toBeNull();
+  act(() => q<HTMLButtonElement>('[data-testid="band-more"]')!.click());
+  const menu = document.querySelector('[role="menu"][aria-label="More"]')!;
+  expect(menu.textContent).toContain("Open in new window");
+  act(() => [...menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent!.includes("View options"))!.click());
+  expect(document.querySelector('[role="menu"][aria-label="View options"]')!.textContent).toContain("Close view");
+});
+
+it("with several panes each pane keeps its own header, so More does not repeat the view controls", () => {
+  show({ mode: 2, items: [web, notes] });
+  publish("b1");
+  act(() => { focusedId.value = "b1"; });
+  act(() => q<HTMLButtonElement>('[data-testid="band-more"]')!.click());
+  expect(document.querySelector('[role="menu"][aria-label="More"]')!.textContent).not.toContain("Open in new window");
+});
+
+it("the person's placement moves an item between the band and the menu", () => {
+  show({ mode: 1, items: [web] });
+  storedItems.value = { "toolbar.items.dev.mini.browser": { place: { reader: "band", bookmark: "menu" } } };
+  publish("b1");
+  expect([...root.querySelectorAll<HTMLElement>(".bb-right [data-item]")].map((b) => b.dataset.item)).toEqual(["reader"]);
+});
+
+it("the pill opens an address field; typing asks the app for suggestions; Return commits what was typed", async () => {
+  show({ mode: 1, items: [web] });
+  publish("b1");
+  act(() => q<HTMLButtonElement>(".bb-text")!.click());
+  const input = q<HTMLInputElement>('[data-testid="band-address"] input')!;
+  expect(input.value).toBe("https://github.com/mini/pull/18");
+  suggestRows = [{ kind: "history", title: "GitHub", url: "https://github.com/", label: "History", top: true }, { kind: "search", title: "Search for gi", url: "https://s.test/?q=gi", label: "Search the web" }];
+  act(() => { input.value = "gi"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  await tick();
+  expect(calls("toolbar.suggest").at(-1)!.args).toEqual({ text: "gi" });
+  expect(root.querySelectorAll('[role="option"]')).toHaveLength(2);
+  act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+  expect(calls("toolbar.commit").at(-1)!.args).toEqual({ text: "gi", row: null, alt: false, meta: false });
+  expect(q('[data-testid="band-address"]')).toBeNull(); // closed
+});
+
+it("moving the highlight commits that row; Escape closes, and gives the page the keyboard back", async () => {
+  show({ mode: 1, items: [web] });
+  publish("b1");
+  act(() => q<HTMLButtonElement>(".bb-text")!.click());
+  const input = q<HTMLInputElement>('[data-testid="band-address"] input')!;
+  suggestRows = [{ kind: "history", title: "A", url: "https://a.test/", label: "History", top: true }, { kind: "tab", title: "B", url: "https://b.test/", label: "Open tab", tabId: "t7" }];
+  act(() => { input.value = "x"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  await tick();
+  act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })); });
+  act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, altKey: true })); });
+  expect(calls("toolbar.commit").at(-1)!.args).toMatchObject({ row: { kind: "tab", tabId: "t7" }, alt: true });
+
+  act(() => q<HTMLButtonElement>(".bb-text")!.click());
+  const again = q<HTMLInputElement>('[data-testid="band-address"] input')!;
+  act(() => { again.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+  expect(q('[data-testid="band-address"]')).toBeNull();
+  await tick();
+  expect(calls("toolbar.item").at(-1)!.args.id).toBe("focusPage");
+});
+
+it("⌘L from the app opens the address field", () => {
+  show({ mode: 1, items: [web] });
+  publish("b1");
+  act(() => { addressRequest.value++; });
+  expect(q('[data-testid="band-address"]')).not.toBeNull();
+});
+
+it("several panes: the band follows the focused Browser and keeps it while focus is on another pane", () => {
+  show({ mode: 2, items: [web, web2, notes].slice(0, 2) });
+  publish("b1", state({ text: "one.test" }));
+  publish("b2", state({ text: "two.test" }));
+  act(() => { focusedId.value = "b2"; });
+  expect(q(".bb-pill .bb-t")!.textContent).toBe("two.test");
+  act(() => { focusedId.value = "b1"; });
+  expect(q(".bb-pill .bb-t")!.textContent).toBe("one.test");
+  // With the setting off, several panes keep their own bars.
+  act(() => { multipane.value = false; });
+  expect(q(".bb-left")).toBeNull();
+});
+
+it("a Browser beside another app keeps the band when focus moves to the other app", () => {
+  show({ mode: 2, items: [web, notes] });
+  publish("b1");
+  act(() => { focusedId.value = "b1"; });
+  expect(q(".bb-left")).not.toBeNull();
+  act(() => { focusedId.value = "n1"; });
+  expect(q(".bb-left")).not.toBeNull();
+  expect(q(".bb-pill .bb-t")!.textContent).toBe("github.com");
+});
+
+it("drops the app's own top-bar action strip while the band carries its bar (no New tab or Reader twice)", () => {
+  show({ mode: 1, items: [web] });
+  expect(q('[data-testid="topbar-actions"]')).toBeNull();
+  publish("b1");
+  expect(q('[data-testid="topbar-actions"]')).toBeNull();
+});

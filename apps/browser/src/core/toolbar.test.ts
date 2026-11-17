@@ -1,0 +1,132 @@
+// What the Browser hands the shell's top band (core/toolbar.ts) and what Return in the address field does (core/omnibox.ts).
+import { describe, expect, it } from "vitest";
+import { parseToolbarState } from "@mini/types/toolbar";
+import { enterPick, resolveCommit } from "./omnibox";
+import type { Suggestion } from "./suggest";
+import { popupAt, suggestionRows, toolbarItems, toolbarMenu, toolbarState, type ToolbarInput } from "./toolbar";
+
+const base: ToolbarInput = {
+  url: "https://github.com/mini/pull/18", title: "PR 18", isPrivate: false, agentHeld: false, agentDriving: false, web: true, loading: false, engineName: "Built-in", tabCount: 4,
+  bookmarked: false, reader: "off", zoom: 1, downloadsBusy: 0, downloadsUnseen: 0, closedCount: 2, inspectable: true, standalone: false, canShare: true, canSnooze: true,
+  snoozed: [], hasPrivateTabs: false, hosted: false, hostedTabs: false,
+};
+
+describe("toolbarState", () => {
+  it("survives the shell's validation unchanged: what we send is what it draws", () => {
+    const s = toolbarState(base);
+    expect(parseToolbarState(JSON.parse(JSON.stringify(s)))).toEqual(s);
+  });
+  it("shows the domain, not the address, and says how safe it is", () => {
+    const s = toolbarState(base);
+    expect(s.text).toBe("github.com");
+    expect(s.security).toBe("secure");
+    expect(s.web).toBe(true);
+    expect(toolbarState({ ...base, url: "http://example.com" }).security).toBe("insecure");
+  });
+  it("a blank tab has no pill text; a built-in page names itself", () => {
+    expect(toolbarState({ ...base, url: "mini://newtab", web: false }).text).toBe("");
+    expect(toolbarState({ ...base, url: "mini://history", web: false }).security).toBe("internal");
+  });
+  it("reports whether the app is hiding its own bar, so the shell can tell it was heard", () => {
+    expect(toolbarState(base).hosted).toBeUndefined();
+    expect(toolbarState({ ...base, hosted: true, hostedTabs: true })).toMatchObject({ hosted: true, hostedTabs: true });
+    expect(parseToolbarState(JSON.parse(JSON.stringify(toolbarState({ ...base, hosted: true }))))).toMatchObject({ hosted: true });
+  });
+  it("carries back/forward/loading, the engine badge, the agent and private flags, and the tab count", () => {
+    const s = toolbarState({ ...base, canBack: false, loading: true, engineBadge: "Chromium", agentDriving: true, isPrivate: true });
+    expect([s.canBack, s.canForward, s.loading, s.engine, s.agent, s.private, s.tabs]).toEqual([false, true, true, "Chromium", true, true, 4]);
+  });
+});
+
+describe("toolbarItems", () => {
+  const byId = (i: ToolbarInput) => Object.fromEntries(toolbarItems(i).map((x) => [x.id, x]));
+  it("puts Bookmark in the band and Reader, Downloads and Engine in the menu by default", () => {
+    const it = byId(base);
+    expect(it.bookmark!.default).toBe("band");
+    expect([it.reader!.default, it.downloads!.default, it.engine!.default]).toEqual(["menu", "menu", "menu"]);
+  });
+  it("chips only have something to say when they do: zoom off 100 %, reader once it is ready", () => {
+    expect(byId(base).zoom!.live).toBe(false);
+    expect(byId({ ...base, zoom: 1.25 }).zoom).toMatchObject({ live: true, text: "125%" });
+    expect(byId(base).readerSettings!.live).toBe(false);
+    expect(byId({ ...base, reader: "ready" }).readerSettings!.live).toBe(true);
+    expect(byId({ ...base, reader: "loading" }).reader!.active).toBe(true);
+  });
+  it("a bookmark toggles its words and state; page-less tabs disable page items", () => {
+    expect(byId({ ...base, bookmarked: true }).bookmark).toMatchObject({ title: "Remove bookmark", active: true });
+    expect(byId({ ...base, web: false }).bookmark!.disabled).toBe(true);
+  });
+  it("downloads: a dot while one runs, a different dot for unseen ones, none otherwise", () => {
+    expect(byId({ ...base, downloadsBusy: 1 }).downloads!.dot).toBe("busy");
+    expect(byId({ ...base, downloadsUnseen: 2 }).downloads!.dot).toBe("new");
+    expect("dot" in byId(base).downloads!).toBe(false);
+  });
+});
+
+describe("toolbarMenu", () => {
+  const ids = (i: ToolbarInput) => toolbarMenu(i).map((m) => m.id);
+  it("carries what the in-pane More menu had", () => {
+    const m = ids(base);
+    for (const id of ["menu:newTab", "menu:newPrivate", "menu:reopen", "menu:history", "menu:bookmarks", "zoom", "menu:copyLink", "menu:share", "menu:openSystem", "menu:find", "page:askPage", "menu:inspect", "menu:inspectPick", "snooze:tonight"]) expect(m).toContain(id);
+  });
+  it("leaves out what does not apply", () => {
+    expect(ids({ ...base, standalone: true })).not.toContain("menu:share");
+    expect(ids({ ...base, inspectable: false })).not.toContain("menu:inspect");
+    expect(ids({ ...base, canSnooze: false })).not.toContain("snooze:tonight");
+    expect(ids({ ...base, web: false })).not.toContain("zoom");
+    expect(ids({ ...base, web: false }).some((x) => x.startsWith("page:"))).toBe(false);
+  });
+  it("Reopen is disabled with nothing closed; snoozed tabs list with their wake time; private tabs offer a close-all", () => {
+    expect(toolbarMenu({ ...base, closedCount: 0 }).find((m) => m.id === "menu:reopen")!.disabled).toBe(true);
+    const m = toolbarMenu({ ...base, snoozed: [{ id: "t9", title: "Later page", until: "tomorrow 9:00" }], hasPrivateTabs: true });
+    expect(m.find((x) => x.id === "unsnooze:t9")).toMatchObject({ label: "Later page", sub: "tomorrow 9:00" });
+    expect(m.find((x) => x.id === "menu:closePrivate")!.danger).toBe(true);
+  });
+  it("entries have unique ids", () => {
+    const m = ids({ ...base, snoozed: [{ id: "t9", title: "x", until: "y" }], hasPrivateTabs: true });
+    expect(new Set(m).size).toBe(m.length);
+  });
+});
+
+describe("suggestionRows", () => {
+  it("keeps what the field shows and adds what Tab completes to", () => {
+    const rows: Suggestion[] = [{ kind: "history", title: "GitHub", url: "https://github.com/", label: "History", sub: "github.com", score: 50, top: true }];
+    const out = suggestionRows("git", rows);
+    expect(out[0]).toMatchObject({ kind: "history", title: "GitHub", url: "https://github.com/", label: "History", top: true });
+    expect(typeof out[0]!.complete === "string" || out[0]!.complete === undefined).toBe(true);
+    expect("score" in out[0]!).toBe(false);
+  });
+});
+
+describe("popupAt", () => {
+  it("hangs a popup from the anchor's bottom-right, kept inside the view", () => {
+    expect(popupAt({ left: 700, top: 0, right: 760, bottom: 0 }, 300, 800)).toEqual({ x: 460, y: 6 });
+    expect(popupAt({ right: 100, bottom: 10 }, 300, 800)).toEqual({ x: 8, y: 16 });
+  });
+  it("without an anchor, the view's top-right corner", () => {
+    expect(popupAt(undefined, 300, 800)).toEqual({ x: 492, y: 6 });
+    expect(popupAt({ right: "x" }, 300, 800).x).toBe(492);
+  });
+});
+
+describe("Return in the address field", () => {
+  const rows: Suggestion[] = [
+    { kind: "history", title: "GitHub", url: "https://github.com/", label: "History", score: 60, top: true },
+    { kind: "search", title: "Search for github", url: "https://duckduckgo.com/?q=github", label: "Search the web", score: 10 },
+    { kind: "tab", title: "Open tab", url: "https://mail.test/", label: "Open tab", score: 70, tabId: "t2" },
+  ];
+  it("typed words search unless the top hit starts with them", () => {
+    expect(enterPick("git", rows, 0, false, "duckduckgo")?.kind).toBe("history");
+    expect(enterPick("how to git", rows, 0, false, "duckduckgo")?.kind).toBe("search");
+  });
+  it("moving the highlight picks that row", () => {
+    expect(enterPick("git", rows, 2, true, "duckduckgo")?.kind).toBe("tab");
+  });
+  it("⌘↵ asks the agent, a tab row switches, a row or typed address opens, ⌥↵ opens beside, nothing does nothing", () => {
+    expect(resolveCommit("what is rust", undefined, { meta: true }, "duckduckgo", "t1")).toEqual({ kind: "ask", query: "what is rust" });
+    expect(resolveCommit("mail", rows[2], {}, "duckduckgo", "t1")).toEqual({ kind: "switch", tabId: "t2" });
+    expect(resolveCommit("mail", rows[2], {}, "duckduckgo", "t2")).toEqual({ kind: "open", url: "https://mail.test/", beside: false });
+    expect(resolveCommit("a.test", undefined, { alt: true }, "duckduckgo", "t1")).toMatchObject({ kind: "open", beside: true });
+    expect(resolveCommit("   ", undefined, {}, "duckduckgo", "t1")).toBeNull();
+  });
+});

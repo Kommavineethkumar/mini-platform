@@ -1,0 +1,76 @@
+// Run from the repository root: node ui/shell/src/frame/browserBand.browser.mjs (CHROME_PATH overrides the local Chrome; BAND_SHOTS=dir saves
+// a strip of the band per case). The real shell frame and CSS in Chrome, measured (docs/design/browser-chrome-in-topbar.md § 2, Phase 0):
+// at every width and sidebar mode the Browser's navigation, pill and page items sit beside the island without touching it, the window keeps
+// room to be dragged by, the pane-count buttons that cannot work are gone below 1100 px, Forward leaves below 1000 px, and below 720 px the
+// band lets go so the app keeps its own bar.
+import assert from "node:assert/strict";
+import { mkdirSync } from "node:fs";
+import { chromium } from "playwright-core";
+import { createServer } from "vite";
+
+const chrome = process.env.CHROME_PATH ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+const shots = process.env.BAND_SHOTS;
+if (shots) mkdirSync(shots, { recursive: true });
+
+const server = await createServer({ root: new URL("../../", import.meta.url).pathname, logLevel: "error", server: { port: 0, host: "127.0.0.1" } });
+await server.listen();
+const base = `http://127.0.0.1:${server.httpServer.address().port}/lab/band/index.html`;
+const browser = await chromium.launch({ executablePath: chrome, headless: true, args: ["--disable-gpu"] });
+
+const state = {
+  v: 1, url: "https://github.com/mini-platform/pull/18", text: "github.com", security: "secure", web: true, private: false, agent: false, canBack: true, canForward: true, loading: false, tabs: 7,
+  items: [
+    { id: "bookmark", title: "Bookmark this page", icon: "star", default: "band" }, { id: "reader", title: "Reader mode", icon: "reader", default: "menu" },
+    { id: "zoom", title: "Reset zoom", icon: "search", default: "band", text: "125%" }, { id: "downloads", title: "Downloads", icon: "download", default: "menu" },
+  ],
+  menu: [{ id: "menu:newTab", label: "New tab", icon: "plus" }],
+};
+
+const failures = [];
+// One page for the whole run (a fresh page per case exhausts headless Chrome on some Macs); a fresh navigation resets the stores.
+const page = await browser.newPage();
+try {
+  for (const w of [700, 720, 800, 900, 1000, 1100, 1280, 1440]) for (const sb of ["full", "rail", "hidden", "rail+macOS", "hidden+macOS"]) {
+    const traffic = sb.endsWith("+macOS");
+    await page.setViewportSize({ width: w, height: 800 });
+    await page.goto("about:blank");
+    await page.goto(base, { waitUntil: "load" });
+    await page.waitForFunction(() => !!window.__lab);
+    await page.evaluate(({ state, sb }) => {
+      const { store, toolbar, parseToolbarState } = window.__lab;
+      store.sidebarHidden.value = sb.startsWith("hidden");
+      store.sidebarCollapsed.value = sb.startsWith("rail");
+      store.layout.value = { mode: 1, items: [{ id: "b1", appId: "dev.mini.browser", viewId: "main", slot: "pane" }] };
+      toolbar.toolbarStates.value = { b1: parseToolbarState(state) };
+    }, { state, sb });
+    await page.waitForTimeout(200);
+    // macOS draws traffic lights over the band when the full sidebar is not covering them: 80 px of the band are theirs.
+    if (traffic) { await page.evaluate(() => document.querySelector(".shell").classList.add("traffic")); await page.waitForTimeout(200); }
+    const m = await page.evaluate(() => {
+      const r = (el) => { if (!el) return null; const b = el.getBoundingClientRect(); return { l: b.left, r: b.right, w: b.width }; };
+      return {
+        island: r(document.querySelector(".tb-center > *")), left: r(document.querySelector(".bb-left")), right: r(document.querySelector(".bb-right")), tbRight: r(document.querySelector(".tb-right")),
+        pill: r(document.querySelector(".bb-pill")), layouts: !!document.querySelector(".tb-layouts"), forward: !!document.querySelector('[aria-label="Forward"]'),
+        chip: !!document.querySelector('[data-testid="band-tabs"]'), items: [...document.querySelectorAll(".bb-right [data-item]")].map((e) => e.dataset.item),
+      };
+    });
+    const at = `${w}px, ${sb} sidebar`;
+    const check = (ok, what) => { if (!ok) failures.push(`${at}: ${what}`); };
+    if (w < 720) { check(!m.left, "the band should let go below 720 px"); }
+    else {
+      check(!!m.left && !!m.right && !!m.island, "the Browser's controls are in the band");
+      if (m.left && m.island) check(m.left.r <= m.island.l, `the left group (${Math.round(m.left.r)}) reaches into the island (${Math.round(m.island.l)})`);
+      if (m.right && m.island) check(m.right.l >= m.island.r, `the page items (${Math.round(m.right.l)}) reach into the island (${Math.round(m.island.r)})`);
+      if (m.left && m.island && m.tbRight) check((m.island.l - m.left.r) + (m.tbRight.l - m.island.r) >= 100, "less than 100 px of the band is left to drag the window by");
+      check(m.layouts === (w >= 1100), "the pane-count buttons show exactly where more than one pane can exist");
+      check(m.forward === (w >= 1000), "Forward is its own button from 1000 px up and lives in More below");
+      check(m.pill ? m.pill.w >= 36 : false, "the address pill is there");
+    }
+    if (shots) await page.screenshot({ path: `${shots}/band-${w}-${sb}.png`, clip: { x: 0, y: 0, width: w, height: 120 } });
+  }
+} finally {
+  await browser.close();
+  await server.close();
+}
+assert.deepEqual(failures, [], `\n${failures.join("\n")}`);
+console.log("browserBand.browser.mjs: ok");

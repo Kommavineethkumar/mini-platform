@@ -7,6 +7,7 @@ import type { EngineActionRequest, TabDragState } from "@mini/types";
 import { parseEngineAction } from "./engineActions";
 import { parseTabDrag } from "./tabDrop";
 import { parseMicMessage, type MicMessage } from "./mic";
+import { parseToolbarState, type ToolbarState } from "@mini/types/toolbar";
 
 export type AppMessage =
   /**
@@ -56,6 +57,10 @@ export type AppMessage =
   | { type: "collab.mode"; mode: "personal" | "team" }
   // A sandboxed app speaking through the shell's live region (§ 6.3); the shell rate-limits it per frame.
   | { type: "announce"; text: string; priority: "polite" | "assertive" }
+  // An app's own navigation bar handed to the top band (docs/design/browser-chrome-in-topbar.md): its state (`null` takes it back), and a
+  // keyboard route into the band's address field (⌘L pressed where only the app hears it).
+  | { type: "toolbar.state"; state: ToolbarState | null }
+  | { type: "toolbar.omnibox"; op: "focus" }
   | MicMessage;
 
 export interface QuestionAnswerMsg { type: "question.answer"; id?: string; requestId: string; decision: "answer" | "deny"; choiceId?: string; text?: string; done?: true }
@@ -283,6 +288,13 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       if (!text || (d.priority !== undefined && d.priority !== "polite" && d.priority !== "assertive")) return null;
       return { type: "announce", text, priority: d.priority === "assertive" ? "assertive" : "polite" };
     }
+    case "toolbar.state": {
+      if (d.state === null) return { type: "toolbar.state", state: null };
+      const state = parseToolbarState(d.state);
+      return state ? { type: "toolbar.state", state } : null;
+    }
+    case "toolbar.omnibox":
+      return d.op === "focus" ? { type: "toolbar.omnibox", op: "focus" } : null;
     default:
       return null; // includes messages meant for the app (init, theme …) bounced back at us
   }

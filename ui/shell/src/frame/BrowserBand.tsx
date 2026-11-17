@@ -1,0 +1,348 @@
+// The Browser's bar in the top band (docs/design/browser-chrome-in-topbar.md): back / forward / reload and a domain pill left of the
+// island, the page items, the tab chip and one "more" menu right of it. Everything is drawn from the app's validated state
+// (state/toolbar.ts); every press goes back to the app as a `toolbar.*` command. The pill opens a floating address field with
+// suggestions; the shell holds occlusion while it is open, so it drops over native pages like any other shell overlay.
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import type { RefObject } from "preact";
+import { Button, Checkbox, Dialog, Icon, IconButton, MenuItem, MenuSep, Popover, formatShortcut } from "@mini/kit";
+import { PILL_ICON_ONLY, fitBand, parseSuggestions, type Fit, type Placement, type ToolbarItem, type ToolbarMenuEntry, type ToolbarSuggestion } from "@mini/types/toolbar";
+import { addressRequest, bandItems, hasToolbarItemChoices, moveToolbarItem, multipane, placeToolbarItem, resetToolbarItems, setMultipane, toolbarAppName, toolbarCall, type BandView } from "../state/toolbar";
+import { entries } from "../state/sidebar";
+import { occlude } from "../state/occlusion";
+import { frameById } from "./bridge";
+import { PaneMenu } from "./ViewActions";
+import { popOut, openBeside } from "../state/store";
+import type { ViewItem } from "../state/layout";
+import { sidebarCommand } from "./sidebar/commands";
+import "./browserBand.css";
+
+// ---------------------------------------------------------------- room
+
+/** Pixels free beside the island for the band's Browser controls, measured from the real band (the island grows and shrinks). */
+export function useBandRooms(header: RefObject<HTMLElement>, on: boolean): { left: number; right: number } {
+  const [room, setRoom] = useState({ left: 420, right: 260 });
+  useLayoutEffect(() => {
+    const h = header.current;
+    if (!on || !h) return;
+    const measure = () => {
+      const hr = h.getBoundingClientRect();
+      if (!hr.width) return; // not laid out (hidden, or no layout engine): keep what we had
+      const isl = h.querySelector<HTMLElement>(".tb-center > *");
+      const islW = isl ? isl.getBoundingClientRect().width : 160;
+      const left = h.querySelector<HTMLElement>(".bb-left");
+      const right = h.querySelector<HTMLElement>(".tb-right");
+      const mine = h.querySelector<HTMLElement>(".bb-right");
+      // 28 px each side of the island: the band keeps some of its own drag space (the window moves by it).
+      const half = hr.width / 2 - islW / 2 - 28;
+      const leftOff = left ? left.getBoundingClientRect().left - hr.left : 120;
+      const rightOther = right ? right.getBoundingClientRect().width - (mine ? mine.getBoundingClientRect().width : 0) : 220;
+      const next = { left: Math.floor(half - leftOff), right: Math.floor(half - rightOther - 10) };
+      setRoom((p) => (Math.abs(p.left - next.left) < 2 && Math.abs(p.right - next.right) < 2 ? p : next));
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    const watch = () => {
+      ro.disconnect();
+      ro.observe(h);
+      const isl = h.querySelector<HTMLElement>(".tb-center > *");
+      if (isl) ro.observe(isl);
+      const right = h.querySelector<HTMLElement>(".tb-right");
+      if (right) ro.observe(right);
+    };
+    watch();
+    const mo = typeof MutationObserver !== "undefined" ? new MutationObserver(() => { watch(); measure(); }) : null;
+    const center = h.querySelector(".tb-center");
+    if (mo && center) mo.observe(center, { childList: true, subtree: true });
+    return () => { ro.disconnect(); mo?.disconnect(); };
+  }, [on]);
+  return room;
+}
+
+/** The fit for this band: which controls show, from the measured room and the person's placement of the items. */
+export function useBandFit(view: BandView | null, room: { left: number; right: number }): Fit | null {
+  const placed = bandItems.value;
+  if (!view || !placed) return null;
+  return fitBand({ tier: view.tier, leftRoom: room.left, rightRoom: room.right, band: placed.band, tabChip: view.tabChip });
+}
+
+// ---------------------------------------------------------------- presses
+
+/** Where an element sits in the app's own frame, so the app can hang its popup from it. */
+function anchorFor(el: Element | null | undefined, itemId: string) {
+  if (!el) return undefined;
+  const r = el.getBoundingClientRect();
+  const win = frameById(itemId)?.win;
+  const fr = win ? [...document.querySelectorAll("iframe")].find((f) => f.contentWindow === win)?.getBoundingClientRect() : undefined;
+  const ox = fr?.left ?? 0, oy = fr?.top ?? 0;
+  return { left: r.left - ox, top: r.top - oy, right: r.right - ox, bottom: r.bottom - oy };
+}
+const press = (view: BandView, id: string, el?: Element | null) => void toolbarCall("toolbar.item", { id, anchor: anchorFor(el, view.itemId) });
+
+// ---------------------------------------------------------------- the left: navigation and the address pill
+
+function secIcon(s: BandView["state"]): string {
+  if (s.private) return "eyeoff";
+  return s.security === "secure" ? "lock" : s.security === "insecure" ? "warn" : !s.url || s.url === "mini://newtab" ? "search" : "globe";
+}
+
+export function BandLeft({ view, fit, hidden }: { view: BandView; fit: Fit | null; hidden: boolean }) {
+  const s = view.state;
+  const [open, setOpen] = useState(false);
+  const pillRef = useRef<HTMLDivElement>(null);
+  const seen = useRef(addressRequest.peek());
+  const req = addressRequest.value;
+  useEffect(() => { if (req !== seen.current) { seen.current = req; setOpen(true); } }, [req]);
+  const forward = fit?.forward ?? true;
+  const pillW = fit?.pill ?? 260;
+  const iconOnly = pillW <= PILL_ICON_ONLY + 6;
+  const blank = !s.url || s.url === "mini://newtab";
+  const label = blank ? "Search or type an address" : s.text || s.url;
+  const showLock = !blank && s.security !== "none" && !s.private;
+  return (
+    <>
+      <div class="bb-left nodrag" role="group" aria-label="Navigation" aria-hidden={hidden ? "true" : undefined} {...({ inert: hidden } as object)}>
+        <IconButton icon="left" label="Back" onClick={() => press(view, "back")} disabled={!s.web || !s.canBack} />
+        {forward && <IconButton icon="right" label="Forward" onClick={() => press(view, "forward")} disabled={!s.web || !s.canForward} />}
+        <IconButton icon={s.loading ? "x" : "refresh"} label={s.loading ? "Stop loading" : "Reload"} onClick={() => press(view, s.loading ? "stop" : "reload")} disabled={!s.web} />
+        <div ref={pillRef} class={`bb-pill${s.private ? " private" : ""}${s.agent ? " agent" : ""}${open ? " open" : ""}`} style={{ width: iconOnly ? undefined : pillW }} data-testid="band-pill">
+          {showLock
+            ? <button type="button" class={`bb-lock sec-${s.security}`} aria-label={s.security === "secure" ? "Connection is secure. Site information" : s.security === "insecure" ? "Connection is not secure. Site information" : "Site information"} title="Site information" onClick={(e) => press(view, "site", e.currentTarget as Element)}>
+                <Icon name={secIcon(s)} size={13} />
+              </button>
+            : null}
+          <button type="button" class="bb-text" aria-label={`Address: ${label}. Search or type an address`} aria-haspopup="dialog" aria-expanded={open} title={s.url || undefined} onClick={() => setOpen(true)}>
+            {!showLock && <span class="bb-ic" aria-hidden="true"><Icon name={secIcon(s)} size={13} /></span>}
+            {!iconOnly && <span class={`bb-t${blank ? " ph" : ""}`}>{label}</span>}
+            {!iconOnly && s.private && <span class="bb-tag">Private</span>}
+            {!iconOnly && s.agent && <span class="bb-tag agent"><Icon name="agent" size={10} />Agent</span>}
+            {!iconOnly && s.engine && pillW > 200 && <span class="bb-tag" title={`Opened in ${s.engine}`}>{s.engine}</span>}
+          </button>
+        </div>
+      </div>
+      {open && <AddressPanel view={view} pill={pillRef} onClose={(focusPage) => { setOpen(false); if (focusPage) void toolbarCall("toolbar.item", { id: "focusPage" }); }} />}
+    </>
+  );
+}
+
+const ROW_ICON: Record<string, string> = { search: "search", history: "history", bookmark: "bookmark", tab: "layers", url: "globe" };
+
+/** The field grows out of the pill: it starts at the pill's left edge and runs right, over the island, up to the page items. */
+function addressGeometry(pill: HTMLElement | null): { left: number; width: number } | null {
+  const hdr = pill?.closest<HTMLElement>(".topband");
+  if (!pill || !hdr) return null;
+  const hr = hdr.getBoundingClientRect(), pr = pill.getBoundingClientRect();
+  if (!hr.width) return null;
+  const items = hdr.querySelector<HTMLElement>(".bb-right");
+  const maxRight = (items ? items.getBoundingClientRect().left : hr.right) - 8;
+  const left = pr.left - hr.left;
+  const width = Math.min(560, maxRight - pr.left);
+  return width >= 320 ? { left, width } : null;
+}
+
+function AddressPanel({ view, pill, onClose }: { view: BandView; pill: RefObject<HTMLElement>; onClose: (focusPage: boolean) => void }) {
+  const s = view.state;
+  const blank = !s.url || s.url === "mini://newtab";
+  const box = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const [text, setText] = useState(blank ? "" : s.url);
+  const [edited, setEdited] = useState(false);
+  const [rows, setRows] = useState<ToolbarSuggestion[]>([]);
+  const [sel, setSel] = useState(0);
+  const moved = useRef(false);
+  const seq = useRef(0);
+  const [geo] = useState(() => addressGeometry(pill.current));
+  useLayoutEffect(() => occlude("address"), []);
+  useEffect(() => { input.current?.focus(); input.current?.select(); }, []);
+  useEffect(() => {
+    if (!edited || !text.trim()) { seq.current++; setRows([]); return; }
+    const n = ++seq.current;
+    const t = setTimeout(async () => {
+      const out = await toolbarCall("toolbar.suggest", { text });
+      if (n === seq.current) { setRows(parseSuggestions(out)); setSel(0); moved.current = false; }
+    }, 50);
+    return () => clearTimeout(t);
+  }, [text, edited]);
+  useEffect(() => {
+    const down = (e: PointerEvent) => { if (box.current && !box.current.contains(e.target as Node)) onClose(false); };
+    document.addEventListener("pointerdown", down, true);
+    return () => document.removeEventListener("pointerdown", down, true);
+  }, []);
+
+  const commit = (row: ToolbarSuggestion | null, mods: { alt?: boolean; meta?: boolean }) => {
+    onClose(false);
+    void toolbarCall("toolbar.commit", { text, row, alt: !!mods.alt, meta: !!mods.meta });
+  };
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === "ArrowDown") { e.preventDefault(); moved.current = true; setSel((i) => (rows.length ? (i + 1) % rows.length : 0)); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); moved.current = true; setSel((i) => (rows.length ? (i - 1 + rows.length) % rows.length : 0)); }
+    else if (e.key === "Tab" && rows.length && !e.shiftKey) {
+      const c = (rows[sel] ?? rows[0])?.complete;
+      if (c) { e.preventDefault(); setText(c); setEdited(true); }
+    } else if (e.key === "Enter") { e.preventDefault(); commit(moved.current ? rows[sel] ?? null : null, { alt: e.altKey, meta: e.metaKey || e.ctrlKey }); }
+    else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); if (rows.length) { setRows([]); setEdited(false); } else onClose(true); }
+  };
+  return (
+    <div ref={box} class={`bb-addr nodrag${geo ? "" : " centered"}`} style={geo ? { left: geo.left, width: geo.width } : undefined} data-testid="band-address">
+      <div class={`bb-field${s.private ? " private" : ""}${s.agent ? " agent" : ""}`}>
+        <span class="bb-ic" aria-hidden="true"><Icon name={s.private ? "eyeoff" : "search"} size={14} /></span>
+        <input ref={input} type="text" role="combobox" aria-label="Address and search" aria-expanded={rows.length > 0} aria-controls="bb-list" aria-autocomplete="list"
+          aria-activedescendant={rows.length ? `bb-sug-${sel}` : undefined} spellcheck={false} autocomplete="off" autocapitalize="off"
+          placeholder={s.private ? "Private tab: search or type an address" : "Search or type an address"} value={text}
+          onInput={(e) => { setText((e.target as HTMLInputElement).value); setEdited(true); }} onKeyDown={onKey} />
+      </div>
+      {rows.length > 0 && (
+        <div class="bb-sug" id="bb-list" role="listbox" aria-label="Suggestions" onMouseDown={(e) => e.preventDefault()}>
+          {rows.map((r, i) => (
+            <div key={r.kind + r.url + i} id={`bb-sug-${i}`} class="bb-row" role="option" aria-selected={i === sel} onMouseMove={() => setSel(i)} onClick={(e) => commit(r, { alt: e.altKey })}>
+              <span class="bb-ic" aria-hidden="true"><Icon name={r.top && r.kind !== "search" ? "star" : ROW_ICON[r.kind] ?? "globe"} size={14} /></span>
+              <span class="t"><span style={{ fontWeight: r.top ? 600 : 450 }}>{r.title}</span>{r.sub && r.kind !== "search" && r.kind !== "url" && <span class="sub">{r.sub}</span>}</span>
+              <span class="l">{r.label}</span>
+            </div>
+          ))}
+          <div class="bb-foot"><span>⇥ complete</span><span>↵ go</span><span>⌥↵ open beside</span><span>⌘↵ ask the agent</span></div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- the right: page items, tabs, more
+
+function ItemButton({ view, it }: { view: BandView; it: ToolbarItem }) {
+  const tip = it.shortcut ? `${it.title} (${formatShortcut(it.shortcut)})` : it.title;
+  return (
+    <span class="bb-it">
+      <button type="button" class={`ib bb-btn${it.text ? " chip" : ""}${it.active ? " on" : ""}`} aria-label={it.title} aria-pressed={it.active ? "true" : undefined} title={tip} disabled={it.disabled} data-item={it.id}
+        onClick={(e) => press(view, it.id, e.currentTarget as Element)}>
+        <Icon name={it.icon} size={it.text ? 12 : 15} />
+        {it.text && <span class="num">{it.text}</span>}
+      </button>
+      {it.dot && <span class={`bb-dot${it.dot === "busy" ? " busy" : ""}`} aria-hidden="true" />}
+    </span>
+  );
+}
+
+function TabChip({ view }: { view: BandView }) {
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  const rows = entries.value.filter((e) => e.appId === view.appId && e.kind === "tab");
+  const n = view.state.tabs || rows.length;
+  return (
+    <span class="bb-it">
+      <button type="button" class="ib bb-btn chip" aria-label={`${n} tab${n === 1 ? "" : "s"}. Show tabs`} title="Tabs" aria-haspopup="menu" aria-expanded={!!at} data-testid="band-tabs"
+        onClick={(e) => { if (at) { setAt(null); return; } const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAt({ x: r.right - 300, y: r.bottom + 6 }); }}>
+        <Icon name="layers" size={13} /><span class="num">{n}</span>
+      </button>
+      {at && (
+        <Popover x={at.x} y={at.y} width={300} label="Tabs" onClose={() => setAt(null)}>
+          <div class="bb-tabs">
+            {rows.map((e) => (
+              <div key={e.id} class="bb-tab">
+                <MenuItem icon={e.state?.agent ? "agent" : "globe"} check={!!e.state?.active} sub={e.subtitle} onClick={() => { setAt(null); void sidebarCommand(e, "activate"); }}>{e.title}</MenuItem>
+              </div>
+            ))}
+          </div>
+          <MenuSep />
+          <MenuItem icon="plus" shortcut={formatShortcut("Mod+T")} onClick={() => { setAt(null); press(view, "menu:newTab"); }}>New tab</MenuItem>
+        </Popover>
+      )}
+    </span>
+  );
+}
+
+function Entry({ e, view, anchor, close }: { e: ToolbarMenuEntry; view: BandView; anchor: Element | null; close: () => void }) {
+  if (e.kind === "sep") return <MenuSep />;
+  if (e.kind === "title") return <div class="sec-title">{e.label}</div>;
+  if (e.kind === "zoom") {
+    return (
+      <div class="bb-zoom" role="group" aria-label="Zoom">
+        <span class="bb-ic" aria-hidden="true"><Icon name="search" size={14} /></span>
+        <span class="t">{e.label ?? "Zoom"}</span>
+        <IconButton icon="minus" label="Zoom out" onClick={() => press(view, "zoom:out")} />
+        <button type="button" class="num bb-zoom-v" aria-label="Reset zoom" onClick={() => press(view, "zoom:reset")}>{e.sub}</button>
+        <IconButton icon="plus" label="Zoom in" onClick={() => press(view, "zoom:in")} />
+      </div>
+    );
+  }
+  return <MenuItem icon={e.icon} shortcut={e.shortcut ? formatShortcut(e.shortcut) : undefined} sub={e.sub} danger={e.danger} disabled={e.disabled} onClick={() => { close(); press(view, e.id, anchor); }}>{e.label}</MenuItem>;
+}
+
+/** `pane`: the view when it is alone on the stage, so its pane has no header and its own controls (pop out, view options) live in More. */
+export function BandRight({ view, fit, hidden, pane }: { view: BandView; fit: Fit | null; hidden: boolean; pane: ViewItem | null }) {
+  const s = view.state;
+  const placed = bandItems.value;
+  const more = useRef<HTMLButtonElement>(null);
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  const [customize, setCustomize] = useState(false);
+  const [viewMenu, setViewMenu] = useState<{ x: number; y: number } | null>(null);
+  if (!placed) return null;
+  const shown = fit?.shown ?? placed.band;
+  const overflow = [...(fit?.overflow ?? []), ...placed.menu];
+  const forwardInMenu = fit ? !fit.forward : false;
+  const close = () => setAt(null);
+  return (
+    <>
+      <div class="bb-right nodrag" role="toolbar" aria-label="Page" data-testid="band-items" aria-hidden={hidden ? "true" : undefined} {...({ inert: hidden } as object)}>
+        {shown.map((it) => <ItemButton key={it.id} view={view} it={it} />)}
+        {view.tabChip && <TabChip view={view} />}
+        <button ref={more} type="button" class="ib bb-btn" aria-label="More" title="More" aria-haspopup="menu" aria-expanded={!!at} data-testid="band-more"
+          onClick={(e) => { if (at) { close(); return; } const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAt({ x: r.right - 260, y: r.bottom + 6 }); }}>
+          <Icon name="more" size={15} />
+        </button>
+      </div>
+      {at && (
+        <Popover x={at.x} y={at.y} width={260} label="More" onClose={close}>
+          {forwardInMenu && <MenuItem icon="right" disabled={!s.web || !s.canForward} onClick={() => { close(); press(view, "forward"); }}>Forward</MenuItem>}
+          {overflow.map((it) => (
+            <MenuItem key={it.id} icon={it.icon} check={it.active} sub={it.text} disabled={it.disabled} shortcut={it.shortcut ? formatShortcut(it.shortcut) : undefined} onClick={() => { close(); press(view, it.id, more.current); }}>{it.title}</MenuItem>
+          ))}
+          {(forwardInMenu || overflow.length > 0) && s.menu.length > 0 && <MenuSep />}
+          {s.menu.map((e) => <Entry key={e.id} e={e} view={view} anchor={more.current} close={close} />)}
+          <MenuSep />
+          <MenuItem icon="gear" onClick={() => { close(); setCustomize(true); }}>Customize toolbar…</MenuItem>
+          {pane && (
+            <>
+              <MenuSep />
+              <MenuItem icon="popout" onClick={() => { close(); popOut({ appId: pane.appId, viewId: pane.viewId, params: pane.params }); }}>Open in new window</MenuItem>
+              <MenuItem icon="beside" onClick={() => { close(); openBeside(pane.id); }}>Open beside</MenuItem>
+              <MenuItem icon="more" onClick={() => { const at0 = at; close(); setViewMenu({ x: at0?.x ?? 8, y: at0?.y ?? 52 }); }}>View options…</MenuItem>
+            </>
+          )}
+        </Popover>
+      )}
+      {viewMenu && pane && <PaneMenu item={pane} x={viewMenu.x} y={viewMenu.y} onClose={() => setViewMenu(null)} />}
+      {customize && <Customize view={view} fit={fit} onClose={() => setCustomize(false)} />}
+    </>
+  );
+}
+
+// ---------------------------------------------------------------- customize
+
+const PLACES: { id: Placement; label: string }[] = [{ id: "band", label: "Top bar" }, { id: "menu", label: "Menu" }, { id: "hidden", label: "Hidden" }];
+
+function Customize({ view, fit, onClose }: { view: BandView; fit: Fit | null; onClose: () => void }) {
+  const appId = view.appId, name = toolbarAppName(appId);
+  const placed = bandItems.value;
+  const all = placed?.all ?? [];
+  const wanted = placed?.band.length ?? 0;
+  const fits = fit ? fit.shown.length : wanted;
+  return (
+    <Dialog title="Customize toolbar" sub={`Choose where each ${name} item goes: in the top bar, in the More menu, or nowhere. ${wanted > fits ? `${fits} of ${wanted} fit at this width; the rest wait in the menu.` : "Items that don't fit at a narrow width wait in the menu."}`} width={520} onClose={onClose}
+      footer={<><Button kind="ghost" disabled={!hasToolbarItemChoices(appId)} onClick={() => void resetToolbarItems(appId)}>Reset to default</Button><span style={{ flex: 1 }} /><Button kind="primary" onClick={onClose}>Done</Button></>}>
+      <ul class="bb-cust" aria-label="Items">
+        {all.map((it, i) => (
+          <li key={it.id} class="bb-cust-row">
+            <Icon name={it.icon} size={15} />
+            <span class="t">{it.name ?? it.title}{it.live === false && <span class="sub"> · shows when it has something to say</span>}</span>
+            <span class="bb-seg" role="group" aria-label={`${it.name ?? it.title} placement`}>
+              {PLACES.map((p) => <button key={p.id} type="button" aria-pressed={it.placement === p.id} onClick={() => void placeToolbarItem(appId, it.id, p.id)}>{p.label}</button>)}
+            </span>
+            <IconButton icon="up" label={`Move ${it.name ?? it.title} up`} disabled={i === 0} onClick={() => void moveToolbarItem(appId, it.id, i - 1)} />
+            <IconButton icon="down" label={`Move ${it.name ?? it.title} down`} disabled={i === all.length - 1} onClick={() => void moveToolbarItem(appId, it.id, i + 1)} />
+          </li>
+        ))}
+      </ul>
+      <div class="bb-cust-opt"><Checkbox checked={multipane.value} label="Keep the address bar here while several panes are open" sub="It follows the focused Browser. Turn off to give each Browser pane its own bar." onChange={(on) => void setMultipane(on)} /></div>
+    </Dialog>
+  );
+}

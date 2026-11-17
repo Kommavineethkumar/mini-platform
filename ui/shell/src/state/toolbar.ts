@@ -1,0 +1,174 @@
+// An app's navigation bar in the top band (docs/design/browser-chrome-in-topbar.md). The Browser publishes a validated `toolbar.state`
+// (bridgeMsg.ts); this file keeps the states per view, decides which view owns the band (`bandView`), tells every such view whether its own
+// bar should step aside (`toolbar.hosted`), sends the band's presses back as `toolbar.*` commands, and stores the person's choices
+// (`toolbar.items.<appId>`, `toolbar.multipane`). The screen is frame/BrowserBand.tsx.
+import { computed, effect, signal } from "@preact/signals";
+import { TOOLBAR_ITEMS_PREFIX, TOOLBAR_MULTIPANE_KEY, bandOwner, chromeTier, hasToolbarChoices, moveItem, placeItems, setPlacement, toolbarSettingKey, type ChromeTier, type Placement, type ToolbarItem, type ToolbarState } from "@mini/types/toolbar";
+import { api, explain } from "../api/client";
+import { callFrame, frameById, tapFrameMessages } from "../frame/bridge";
+import { columns } from "./layout";
+import { lockedNow } from "./audience";
+import { appById, eventTaps, focusedId, isRuntimeWindow, layout, maxPanes, sidebarMode, toast, winW } from "./store";
+
+/** What each view's app published, by view (item) id. */
+export const toolbarStates = signal<Readonly<Record<string, ToolbarState>>>({});
+/** The view that owned the band last, so focus moving to another pane does not hand the band back (and resize the page). */
+const lastOwner = signal<string | null>(null);
+/** Bumped when an app asks the band to open its address field (⌘L where only the app hears it). */
+export const addressRequest = signal(0);
+/** "Keep the address bar in the band while several panes are open" (default on). */
+export const multipane = signal(true);
+/** `toolbar.items.<appId>` as stored. */
+export const storedItems = signal<Readonly<Record<string, unknown>>>({});
+
+const coarsePointer = () => typeof document !== "undefined" && document.documentElement.getAttribute("data-pointer") === "coarse";
+
+export interface BandView {
+  itemId: string;
+  appId: string;
+  state: ToolbarState;
+  tier: Exclude<ChromeTier, "off">;
+  /** Alone on the stage: the pane draws no header of its own (the band's pill replaces the breadcrumb). */
+  solo: boolean;
+  /** The band shows the tab chip (the sidebar is not showing the tabs). */
+  tabChip: boolean;
+}
+
+/** The toolbar the band carries now, or null (nothing published, locked, too narrow, a runtime window, or several panes with the setting off). */
+export const bandView = computed<BandView | null>(() => {
+  if (isRuntimeWindow || lockedNow.value) return null;
+  const tier = chromeTier(winW.value, coarsePointer());
+  if (tier === "off") return null;
+  const l = layout.value;
+  const cols = columns(l).slice(0, Math.min(l.mode, maxPanes.value));
+  const states = toolbarStates.value;
+  const id = bandOwner(cols.map((c) => ({ id: c.id, hasState: !!states[c.id] })), focusedId.value, lastOwner.peek(), multipane.value);
+  const item = id ? cols.find((c) => c.id === id) : undefined;
+  if (!id || !item) return null;
+  return { itemId: id, appId: item.appId, state: states[id]!, tier, solo: cols.length === 1, tabChip: sidebarMode.value !== "full" };
+});
+
+/** True while the band carries a toolbar and the window leaves no room for the pane-count buttons that cannot do anything (one pane only). */
+export const bandHidesLayouts = computed(() => !!bandView.value && maxPanes.value === 1);
+
+/** The pill is drawn in place of the title; the band's breadcrumb for a lone pane steps aside. */
+export const bandReplacesTitle = computed(() => !!bandView.value);
+
+export const bandItems = computed(() => {
+  const v = bandView.value;
+  return v ? placeItems(v.state.items, storedItems.value[toolbarSettingKey(v.appId)]) : null;
+});
+
+// ---------------------------------------------------------------- wiring
+
+/** How long to wait for a view to report that it heard `toolbar.hosted`, and how many times to ask. */
+const HOSTED_WAIT_MS = 1200;
+const HOSTED_TRIES = 4;
+
+let wired = false;
+export function wireToolbar(): void {
+  if (wired) return;
+  wired = true;
+
+  tapFrameMessages((ctx, msg) => {
+    if (msg.type === "toolbar.state") {
+      const next = { ...toolbarStates.peek() };
+      if (msg.state) next[ctx.itemId] = msg.state; else delete next[ctx.itemId];
+      toolbarStates.value = next;
+    } else if (msg.type === "toolbar.omnibox" && bandView.peek()?.itemId === ctx.itemId) {
+      addressRequest.value++;
+    }
+  });
+
+  // Remember who owned the band; forget states of views that are gone. A view that left the layout but is parked (hidden, alive)
+  // keeps its state: it will not publish again when it comes back, since nothing in it changed.
+  effect(() => { const v = bandView.value; if (v) lastOwner.value = v.itemId; });
+  effect(() => {
+    const ids = new Set(layout.value.items.map((i) => i.id));
+    const states = toolbarStates.peek();
+    const gone = Object.keys(states).filter((k) => !ids.has(k) && !frameById(k));
+    if (gone.length) { const next = { ...states }; for (const k of gone) delete next[k]; toolbarStates.value = next; }
+  });
+
+  // Tell each published view whether its own bar steps aside, and whether its tab strip does too. The view reports what it is doing in
+  // every state it publishes, so this does not trust that a command was heard: a parked view that comes back, a reloaded document or a
+  // lost message all show up as a state that disagrees, and the command goes out again (a few times, a moment apart).
+  const sent = new Map<string, { key: string; at: number; tries: number }>();
+  const retry = new Map<string, ReturnType<typeof setTimeout>>();
+  const settle = (id: string) => {
+    const st = toolbarStates.peek()[id];
+    clearTimeout(retry.get(id)); retry.delete(id);
+    if (!st) { sent.delete(id); return; }
+    // A view that is not on screen (parked) keeps what it was told: it is invisible, and telling it to show its bar would only make that
+    // bar flash when the view comes back and the band takes it again.
+    if (!columns(layout.peek()).some((c) => c.id === id)) return;
+    const v = bandView.peek();
+    const on = v?.itemId === id, tabs = on && !!v?.tabChip;
+    if (!!st.hosted === on && !!st.hostedTabs === tabs) { sent.delete(id); return; }
+    const ctx = frameById(id);
+    if (!ctx) return;
+    const key = `${on}|${tabs}`;
+    const prev = sent.get(id);
+    const tries = prev?.key === key ? prev.tries : 0;
+    if (tries >= HOSTED_TRIES) return;
+    if (prev?.key === key && Date.now() - prev.at < HOSTED_WAIT_MS) { retry.set(id, setTimeout(() => settle(id), HOSTED_WAIT_MS)); return; }
+    sent.set(id, { key, at: Date.now(), tries: tries + 1 });
+    void callFrame(ctx, "toolbar.hosted", { on, tabs }, 8000);
+    retry.set(id, setTimeout(() => settle(id), HOSTED_WAIT_MS + 50));
+  };
+  effect(() => {
+    void bandView.value;
+    const states = toolbarStates.value;
+    for (const id of Object.keys(states)) settle(id);
+    // A view that took its state back (or is gone) starts from nothing next time.
+    for (const id of [...sent.keys(), ...retry.keys()]) if (!states[id]) { sent.delete(id); clearTimeout(retry.get(id)); retry.delete(id); }
+  });
+
+  const load = async () => {
+    const s = await api.coreSettings().catch(() => null);
+    if (!s) return;
+    storedItems.value = Object.fromEntries(Object.entries(s).filter(([k]) => k.startsWith(TOOLBAR_ITEMS_PREFIX)));
+    multipane.value = s[TOOLBAR_MULTIPANE_KEY] !== false;
+  };
+  void load();
+  eventTaps.add((ev) => { if (ev.type === "settings.changed") void load(); });
+}
+
+// ---------------------------------------------------------------- presses
+
+/** Send one command to the app that owns the band. Resolves with its answer, or null when it did not answer. */
+export async function toolbarCall<T = unknown>(name: string, args: Record<string, unknown> = {}, timeoutMs = 15_000): Promise<T | null> {
+  const v = bandView.peek();
+  const ctx = v ? frameById(v.itemId) : undefined;
+  if (!ctx) return null;
+  const r = await callFrame(ctx, name, args, timeoutMs);
+  if (r.error) { if (r.error.code !== "timeout") toast(r.error.message ?? "That didn't work.", { icon: "warn" }); return null; }
+  return (r.output ?? null) as T | null;
+}
+
+// ---------------------------------------------------------------- the person's choices
+
+async function save(key: string, value: unknown): Promise<void> {
+  const before = storedItems.value;
+  const next = { ...before };
+  if (value) next[key] = value; else delete next[key];
+  storedItems.value = next;
+  try { await api.saveCoreSettings({ [key]: value ?? null }); } catch (e) { storedItems.value = before; toast(explain(e), { icon: "warn" }); }
+}
+
+const storedOf = (appId: string) => storedItems.value[toolbarSettingKey(appId)];
+const declared = (appId: string): ToolbarItem[] => { const v = bandView.peek(); return v?.appId === appId ? v.state.items : []; };
+
+export const placeToolbarItem = (appId: string, id: string, to: Placement) => save(toolbarSettingKey(appId), setPlacement(declared(appId), storedOf(appId), id, to));
+export const moveToolbarItem = (appId: string, id: string, to: number) => save(toolbarSettingKey(appId), moveItem(declared(appId), storedOf(appId), id, to));
+export const resetToolbarItems = (appId: string) => save(toolbarSettingKey(appId), null);
+export const hasToolbarItemChoices = (appId: string) => hasToolbarChoices(storedOf(appId));
+export async function setMultipane(on: boolean): Promise<void> {
+  const before = multipane.value;
+  multipane.value = on;
+  try { await api.saveCoreSettings({ [TOOLBAR_MULTIPANE_KEY]: on }); } catch (e) { multipane.value = before; toast(explain(e), { icon: "warn" }); }
+}
+
+/** The app's name for the Customize dialog. */
+export const toolbarAppName = (appId: string) => appById.value.get(appId)?.manifest.name ?? appId;
+

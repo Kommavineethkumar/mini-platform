@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Icon, Kbd } from "@mini/kit";
 import { completion, suggest, type Suggestion } from "../core/suggest";
-import { displayUrl, fieldText, parseInput, securityOf } from "../core/url";
+import { displayUrl, fieldText, securityOf } from "../core/url";
+import { enterPick, resolveCommit } from "../core/omnibox";
 import type { Tab } from "../core/types";
 import { bookmarks, history, settings, tabs } from "../state";
 import { useOcclusion } from "../tabActions";
@@ -39,11 +40,11 @@ export function Omnibox({ tab, engineBadge, apiRef, onGo, onBeside, onAsk, onSwi
   const commit = (r: Suggestion | undefined, mods: { alt?: boolean; meta?: boolean }) => {
     const raw = text.trim();
     input.current?.blur();
-    if (mods.meta && raw) { onAsk(raw); return; }
-    if (r?.kind === "tab" && r.tabId && r.tabId !== tab?.id) { onSwitch(r.tabId); return; }
-    const target = r?.url ?? (() => { const p = parseInput(raw, settings.value.searchEngine); return p.kind === "empty" ? "" : p.url; })();
-    if (!target) return;
-    if (mods.alt) onBeside(target); else onGo(target);
+    const c = resolveCommit(text, r, mods, settings.value.searchEngine, tab?.id);
+    if (!c) return;
+    if (c.kind === "ask") onAsk(raw);
+    else if (c.kind === "switch") onSwitch(c.tabId);
+    else if (c.beside) onBeside(c.url); else onGo(c.url);
   };
 
   const onKey = (e: KeyboardEvent) => {
@@ -54,14 +55,7 @@ export function Omnibox({ tab, engineBadge, apiRef, onGo, onBeside, onAsk, onSwi
       if (c) { e.preventDefault(); setText(c); setEdited(true); }
     } else if (e.key === "Enter") {
       e.preventDefault();
-      // Without moving the highlight, the typed text wins: a URL goes there, words search, unless the top hit starts with them.
-      let pick: Suggestion | undefined = rows[sel];
-      if (!moved.current) {
-        const q = text.trim().toLowerCase();
-        const top = rows.find((r) => r.top);
-        const strong = !!top && top.kind !== "search" && (top.title.toLowerCase().startsWith(q) || displayUrl(top.url).toLowerCase().startsWith(q));
-        pick = parseInput(text, settings.value.searchEngine).kind === "url" ? rows.find((r) => r.kind === "url") : strong ? top : rows.find((r) => r.kind === "search");
-      }
+      const pick = enterPick(text, rows, sel, moved.current, settings.value.searchEngine);
       commit(pick, { alt: e.altKey, meta: e.metaKey || e.ctrlKey });
     } else if (e.key === "Escape") {
       if (open) { setEdited(false); } else { input.current?.blur(); }

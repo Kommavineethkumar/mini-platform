@@ -14,6 +14,9 @@ import { appName } from "../state/sidebar";
 import { statusView, wireStatus, type ShownStatus } from "../state/status";
 import { appCommand } from "./appCommand";
 import { TopbarActions } from "./TopbarActions";
+import { BandLeft, BandRight, useBandFit, useBandRooms } from "./BrowserBand";
+import { bandHidesLayouts, bandView, wireToolbar } from "../state/toolbar";
+import { strip as topbarStrip } from "../state/topbarActions";
 import { TopbarWidgets } from "./TopbarWidgets";
 import { RelayIndicator } from "./RelayIndicator";
 import { lockedNow, presenting, setPresenting } from "../state/audience";
@@ -189,6 +192,14 @@ export function TopBand() {
   const islandIdle = !covered && !voiceUp && !islandOpen.value && !micActive.value && !hasActivities.value && islandEntries.value.every((e) => e.kind === "rest");
   const relayIdle = useRelayIdle();
   const rightRef = useRef<HTMLDivElement>(null);
+  const headerRef = useRef<HTMLElement>(null);
+  // The Browser's bar in the band (state/toolbar.ts): navigation and the domain pill take the title's place, page items join the right group.
+  useEffect(() => { wireToolbar(); }, []);
+  const bv = bandView.value;
+  const bandRoom = useBandRooms(headerRef, !!bv);
+  const bandFit = useBandFit(bv, bandRoom);
+  const hideLayouts = bandHidesLayouts.value;
+  const stripApp = topbarStrip.value?.appId;
   // The shell's microphone chip sits left of the band's right-hand controls, wherever they end up (voice/voice.css `.vi-mic`).
   useEffect(() => {
     const el = rightRef.current;
@@ -202,9 +213,11 @@ export function TopBand() {
   }, []);
   return (
     <>
-    <header class="topband" onMouseDown={windowDrag} aria-label="Window" aria-hidden={covered ? "true" : undefined} {...({ inert: covered } as object)}>
+    <header ref={headerRef} class="topband" onMouseDown={windowDrag} aria-label="Window" aria-hidden={covered ? "true" : undefined} {...({ inert: covered } as object)}>
       <IconButton icon="sidebar" label={sidebarMode.value === "full" ? "Hide sidebar" : "Show sidebar"} onClick={toggleSidebar} />
-      {solo ? (
+      {bv ? (
+        <BandLeft view={bv} fit={bandFit} hidden={voiceUp} />
+      ) : solo ? (
         <div class="tb-title solo" aria-live="off"><PaneHeader item={solo} band onPointerDown={(e) => startSoloMove(e, solo)} /></div>
       ) : title ? (
         <div class="tb-title" aria-live="off">
@@ -215,9 +228,10 @@ export function TopBand() {
       <div class={`tb-center nodrag${islandIdle ? " idle" : ""}`} aria-hidden={voiceUp ? "true" : undefined} {...({ inert: voiceUp } as object)}><IslandView /></div>
       <span class="window-drag-space" style={{ flex: 1 }} />
       <div ref={rightRef} class="tb-right" aria-hidden={voiceUp ? "true" : undefined} {...({ inert: voiceUp } as object)}>
-      {solo && <PaneBandActions item={solo} />}
+      {bv && <BandRight view={bv} fit={bandFit} hidden={voiceUp} pane={solo && solo.id === bv.itemId ? solo : null} />}
+      {solo && !bv && <PaneBandActions item={solo} />}
       {connection.value === "reconnecting" && <span class="conn" role="status">Reconnecting…</span>}
-      <TopbarActions />
+      {!(bv && stripApp === bv.appId) && <TopbarActions />}
       {focusMode && (
         <button type="button" class="tb-mode nodrag" onClick={() => setLayoutMode("shell")} aria-label={`${modeInfo(lm).label} mode. Show the workspace`} title={`Show the workspace (${formatShortcut("Mod+K")} for anything else)`}>
           <Icon name={modeInfo(lm).icon} size={13} /><span>{modeInfo(lm).label} mode</span><span class="sep" aria-hidden="true" />Show workspace
@@ -233,7 +247,7 @@ export function TopBand() {
       )}
       <StatusItems />
       <ActiveChips />
-      {!focusMode && <div class="tb-layouts" role="group" aria-label="Layout">
+      {!focusMode && !hideLayouts && <div class="tb-layouts" role="group" aria-label="Layout">
         {([1, 2, 3] as const).map((m) => (
           <button key={m} type="button" class="ib" aria-label={`${m} pane${m > 1 ? "s" : ""}`} aria-pressed={layout.value.mode === m} title={`${m} pane${m > 1 ? "s" : ""} (${formatShortcut(`Mod+${m}`)})`}
             disabled={m > maxPanes.value} onClick={() => setMode(m)} data-on={mode === m ? "1" : undefined}>
