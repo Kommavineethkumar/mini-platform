@@ -25,3 +25,26 @@ describe("occlude: the Browser's own popups over native pages", () => {
     expect(posted).toHaveLength(2);
   });
 });
+
+describe("occlude with the Browser's own step for its page", () => {
+  it("tells the shell only after the page is out of the way, and readiness waits for it", async () => {
+    let finish!: () => void;
+    const local = vi.fn((on: boolean) => (on ? new Promise<void>((r) => { finish = r; }) : undefined));
+    sh.setLocalOcclusion(local);
+    const release = sh.occlude("menu");
+    expect(local).toHaveBeenCalledWith(true);
+    expect(posted).toHaveLength(0);
+    const ready = sh.occlusionReady();
+    expect(ready).toBeInstanceOf(Promise);
+    finish();
+    await ready;
+    await Promise.resolve();
+    expect(posted).toEqual([{ mini: 1, type: "occlude", on: true }]);
+    release();
+    expect(local).toHaveBeenLastCalledWith(false);
+    expect(posted.at(-1)).toEqual({ mini: 1, type: "occlude", on: false });
+    expect(sh.occlusionReady()).toBeNull();
+    sh.setLocalOcclusion(null);
+  });
+});
+

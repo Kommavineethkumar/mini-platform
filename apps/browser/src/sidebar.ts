@@ -4,7 +4,7 @@ import { effect } from "@preact/signals";
 import { MiniApiError } from "@mini/sdk";
 import { buildEntries, CommandError, diffEntries, planCommand, type Effect, type SidebarEntry } from "./core/sidebar";
 import { KV } from "./core/types";
-import type { Owners } from "./core/ownership";
+import { OWNER_TTL, type Owners } from "./core/ownership";
 import { snoozeLabel } from "./core/snooze";
 import { pageTitle } from "./core/url";
 import { audible, tabMuteStatus, retryTabMute, setTabMuted, inspectTab, owners, pages, reopenTab, engineOfTab } from "./pages";
@@ -31,11 +31,28 @@ let inflight = false, again = false;
 let backoffUntil = 0;
 export const publishStats = { sets: 0, upserts: 0, removes: 0, errors: 0 };
 
-export const currentEntries = (): SidebarEntry[] =>
+/**
+ * What the sidebar is told about each tab's holder. A page held here reports its own live state; a holder that stopped
+ * refreshing (closed, crashed) is not believed about loading any more, so its last "loading" cannot spin for good.
+ */
+function entryOwners(now: number) {
+  const me = viewInstance();
+  const out: Record<string, { instance: string; engine?: string; loading?: boolean; audible?: boolean }> = {};
+  for (const [id, o] of Object.entries(owners.value)) out[id] = now - o.at < OWNER_TTL ? o : { ...o, loading: undefined };
+  for (const [id, p] of Object.entries(pages.value)) {
+    if (!p.wvId) continue;
+    const o = owners.value[id];
+    if (o && o.instance !== me && now - o.at < OWNER_TTL) continue;
+    out[id] = { instance: me, engine: p.engine, loading: !!p.loading, audible: audible.value.has(id) };
+  }
+  return out;
+}
+
+export const currentEntries = (now = Date.now()): SidebarEntry[] =>
   buildEntries(tabs.value, {
-    now: Date.now(),
+    now,
     activeId: activeTab.value?.id ?? null,
-    owners: { ...owners.value, ...Object.fromEntries(Object.entries(pages.value).filter(([id, p]) => p.wvId && (!owners.value[id] || owners.value[id].instance === viewInstance())).map(([id, p]) => [id, { instance: viewInstance(), engine: p.engine, loading: p.loading, audible: audible.value.has(id) }])) },
+    owners: entryOwners(now),
     loading: new Set(Object.entries(pages.value).filter(([, p]) => p.loading).map(([id]) => id)),
     audible: audible.value,
     icons: siteIcons.value,

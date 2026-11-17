@@ -1,5 +1,5 @@
 import type { ComponentChildren } from "preact";
-import { useEffect } from "preact/hooks";
+import { useLayoutEffect } from "preact/hooks";
 import { Icon, Popover } from "@mini/kit";
 import { fallbackIcon, siteLetter, tileColor } from "../core/icon";
 import { hostOf, pageTitle } from "../core/url";
@@ -38,7 +38,8 @@ export function SiteBadge({ url, title }: { url: string; title?: string }) {
  * native pages (`occlude`), so it is not hidden behind them.
  */
 export function Popup({ onClose, children, x, y, width = 244, label }: { onClose: () => void; children: ComponentChildren; x: number; y: number; width?: number; label: string }) {
-  useEffect(() => occlude(label), []);
+  // The kit Popover holds occlusion too; this keeps the hold named after the menu, from before the first paint.
+  useLayoutEffect(() => occlude(label), []);
   return <Popover x={Math.max(8, Math.min(x, innerWidth - Math.min(width, innerWidth - 16) - 8))} y={y} width={Math.min(width, innerWidth - 16)} onClose={onClose} label={label}>{children}</Popover>;
 }
 

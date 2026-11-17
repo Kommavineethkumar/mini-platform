@@ -8,7 +8,7 @@ import { audible, forgetPageAudio, handleAudible, handleMuteState, mutePage, mut
 export { audible, muteStatus } from "./pageAudio";
 import { findCountScript, clearFindScript } from "./core/scripts";
 import { READER_FETCH_SCRIPT, extractFromHtml, type Article } from "./core/reader";
-import { canPlace, claim, heartbeat, lostTabs, ownerOf, supersedes, type Owners } from "./core/ownership";
+import { OWNER_TTL, canPlace, claim, heartbeat, lostTabs, ownerOf, supersedes, type Owners } from "./core/ownership";
 import { parsePrompt, permissionPhrase, type Prompt } from "./core/prompts";
 import { hostOf, isInternal, isWebUrl } from "./core/url";
 import { KV, type Tab } from "./core/types";
@@ -19,7 +19,8 @@ import { dropExpiredPrompts, dropTabPrompts, noteDownload, permitFor, queuePromp
 import { forgetNotes, noteForAgent } from "./agentNotes";
 import * as miniEnv from "./mini";
 import { hostRole, iframeRect, isVisible, mini, refreshRect, standalone, viewInstance } from "./mini";
-import { occlusionHolders } from "./shell";
+import { occlusionHolders, setLocalOcclusion } from "./shell";
+import { refreshFrame } from "./overlay";
 import { PageLoads } from "./pageLoads";
 import { wv, type InspectOptions, type NavigationResult, type WebviewEvent } from "./webview";
 import { activeTab, dispatch, noteTitle, noteVisit, settings, tabs, uid } from "./state";
@@ -1069,6 +1070,8 @@ export function closePage(tabId: string, opts: { keepClaim?: boolean } = {}): Pr
   closing.set(tabId, task); return task;
 }
 async function closeOwnedPage(tabId: string, opts: { keepClaim?: boolean }) {
+  // Off the screen first, before anything is awaited: a closed tab must never stay visible while the close runs.
+  hidePageNow(tabId);
   pageEpoch.set(tabId, (pageEpoch.get(tabId) ?? 0) + 1);
   inspectedTabs.delete(tabId);
   const pending = pendingCommits.get(tabId);
@@ -1084,7 +1087,9 @@ async function closeOwnedPage(tabId: string, opts: { keepClaim?: boolean }) {
   const info = pages.value[tabId];
   if (info?.wvId) {
     const owner = (await readOwners())[tabId];
-    if (owner?.wvId === info.wvId && owner.instance !== viewInstance()) { detachPage(tabId); return; }
+    // Another live view holds this page: let it go here and leave it to that view. A holder that stopped refreshing is
+    // gone, so the page is closed here instead of being left on screen with nobody to close it.
+    if (owner?.wvId === info.wvId && owner.instance !== viewInstance() && Date.now() - owner.at < OWNER_TTL) { detachPage(tabId); return; }
   }
   for (const f of closedHooks) { try { f(tabId, info?.wvId); } catch { /* a hook must not stop a close */ } }
   if (info?.wvId) { wvToTab.delete(info.wvId); loadVersion.delete(info.wvId); pendingLoads.delete(info.wvId); forgetPageAudio(info.wvId); sentBounds.delete(info.wvId); sentVis.delete(info.wvId); closeSurface(info.wvId); await wv.close(info.wvId).catch(() => {}); }
@@ -1115,8 +1120,8 @@ async function sync() {
     do {
       syncAgain = false;
       const act = activeTab.value;
-      // Popups the Browser draws over the page do not hide it: the shell swaps it for a snapshot (see shell.ts `occlude`).
-      const showActive = visible.value && !cover.value && !!act && !isInternal(act.url) && !pages.value[act.id]?.failed && !pages.value[act.id]?.askEngine;
+      // While a pop-up of the Browser is open its page is hidden behind a still (`occludeOwnPage`).
+      const showActive = visible.value && !cover.value && !ownHidden && !!act && !isInternal(act.url) && !pages.value[act.id]?.failed && !pages.value[act.id]?.askEngine;
       for (const [tabId, info] of Object.entries(pages.value)) {
         if (!info.wvId) continue;
         const want = showActive && tabId === act!.id;
@@ -1160,12 +1165,81 @@ function restartStream(wvId: string, attempt = 0) {
   }, delay);
 }
 
+/**
+ * Hide the tab's native page at once, if this view is the one showing it (closing a tab, putting it to sleep). The next
+ * sync shows it again if it is still wanted; a page another view shows is left alone.
+ */
+export function hidePageNow(tabId: string) {
+  const id = pages.value[tabId]?.wvId;
+  if (!id || sentVis.get(id) !== true) return;
+  sentVis.set(id, false);
+  void wv.hide(id).catch(() => {});
+}
+
+// ---------------------------------------------------------------- the Browser's own pop-ups over its native page
+//
+// The shell answers `occlude` by painting pictures of the native pages above the app panes (CONTRACT § 5), so a picture
+// of this view's own page would land on top of this view's menu. While one of the Browser's own pop-ups is open the
+// Browser therefore puts its own still of the page in its page area and hides the view itself, and only then asks the
+// shell to occlude (for other native pages the pop-up may cover). The still sits below the pop-up in this document.
+
+/** The still drawn in place of the active native page while a pop-up of the Browser is open. */
+export const pageStill = signal<{ tabId: string; src: string } | null>(null);
+let ownHidden = false, occSeq = 0;
+const nextFrame = () => new Promise<void>((r) => (typeof requestAnimationFrame === "function" ? requestAnimationFrame(() => requestAnimationFrame(() => r())) : setTimeout(r, 32)));
+
+async function occludeOwnPage(on: boolean): Promise<void> {
+  const seq = ++occSeq;
+  if (!on) {
+    ownHidden = false;
+    scheduleSync();
+    // The view is shown again above the still; drop the still once it is back.
+    setTimeout(() => { if (seq === occSeq) pageStill.value = null; }, 120);
+    return;
+  }
+  const act = activeTab.value;
+  const info = act ? pages.value[act.id] : undefined;
+  const id = info?.wvId;
+  // Frames and streamed (offscreen) pages are part of this document already: the pop-up is drawn over them as it is.
+  if (!act || !id || isOff(info) || sentVis.get(id) !== true) return;
+  const shot = await Promise.race([wv.capture(id).catch(() => undefined), sleep(300).then(() => undefined)]);
+  if (seq !== occSeq) return;
+  const src = shot?.dataUrl ?? (shot?.png ? `data:image/png;base64,${shot.png}` : null);
+  if (src) { pageStill.value = { tabId: act.id, src }; await nextFrame(); if (seq !== occSeq) return; }
+  ownHidden = true;
+  if (sentVis.get(id) === true) { sentVis.set(id, false); await wv.hide(id).catch(() => { sentVis.delete(id); }); }
+}
+
 /** Hide every native page (the view is going away or hidden). Best effort and synchronous in intent. */
 export function hideAllPages() {
   for (const info of Object.values(pages.value)) if (info.wvId) { sentVis.set(info.wvId, false); void wv.hide(info.wvId).catch(() => {}); }
 }
 
 let ownersChannel: BroadcastChannel | undefined;
+
+/** How often, and after how long, a page that still says "loading" is checked against the host. */
+export const LOADING_CHECK_MS = 2500;
+export const LOADING_STALE_MS = 4000;
+
+/**
+ * A page shows its spinner until a `loaded` (or `loading: false`) event says it finished. When that event is lost (it
+ * fired before the page was known here, while a hand-off moved the page, or for a same-document navigation the engine
+ * reported as a load), the spinner would spin for good, in the toolbar and in Mini's sidebar. Ask the host now and then
+ * about pages that have said "loading" for a while and finish the ones it reports idle.
+ */
+export async function reconcileLoading(now = Date.now()): Promise<void> {
+  const stale = Object.entries(pages.value).filter(([, p]) => p.wvId && p.loading && now - (p.loadStart ?? 0) >= LOADING_STALE_MS && !pendingLoads.has(p.wvId));
+  if (!stale.length) return;
+  const before = new Map(stale.map(([tabId, p]) => [tabId, { wvId: p.wvId!, version: loadVersion.get(p.wvId!) }]));
+  const res = await Promise.resolve().then(() => wv.list()).catch(() => undefined);
+  if (!res?.webviews) return;
+  for (const [tabId, b] of before) {
+    const row = res.webviews.find((w) => w.id === b.wvId);
+    const cur = pages.value[tabId];
+    if (row?.loading !== false || cur?.wvId !== b.wvId || !cur.loading || loadVersion.get(b.wvId) !== b.version || pendingLoads.has(b.wvId)) continue;
+    onEvent({ type: "webview.event", id: b.wvId, event: "loaded" });
+  }
+}
 
 /** Wire reactive behaviour: wake/create the active tab's page and keep native views in step with state. */
 export function startPageEffects() {
@@ -1182,10 +1256,12 @@ export function startPageEffects() {
   timers.push(setInterval(() => { void ownershipBeat().catch(() => {}); }, 2500));
   timers.push(setInterval(() => { void pollAudible(); }, 5000));
   timers.push(setInterval(() => sweepPrompts(), 5000));
+  timers.push(setInterval(() => { void reconcileLoading(); }, LOADING_CHECK_MS));
+  setLocalOcclusion(occludeOwnPage);
   timers.push(setInterval(() => { const t = activeTab.value; if (t) scheduleThumb(t.id, 0); }, 60_000));
   const onHide = () => hideAllPages();
   if (typeof window !== "undefined") window.addEventListener("pagehide", onHide);
-  const timersStop = () => { ownersChannel?.close(); ownersChannel = undefined; timers.forEach(clearInterval); if (typeof window !== "undefined") window.removeEventListener("pagehide", onHide); };
+  const timersStop = () => { setLocalOcclusion(null); ownersChannel?.close(); ownersChannel = undefined; timers.forEach(clearInterval); if (typeof window !== "undefined") window.removeEventListener("pagehide", onHide); };
   return [
     timersStop,
     effect(() => { const p = pages.value, t = tabs.value.tabs; untracked(() => syncPageAudio(p, t)); }),
@@ -1732,6 +1808,7 @@ function onEvent(e: WebviewEvent) {
       setPage(tabId, { loading: false, progress: undefined });
       afterLoad(tabId);
       restorePageScroll(tabId);
+      refreshFrame(e.id);
       break;
     }
     case "cursor": setCursor(e.id, e.cursor); break;

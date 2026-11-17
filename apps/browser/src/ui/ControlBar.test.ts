@@ -82,3 +82,14 @@ describe("the agent asks to use the person's own tab", () => {
     expect(Acc.accessGranted()).toBe(false);
   });
 });
+
+describe("the activity line", () => {
+  it("says the current step, then that the agent is deciding the next one once the step is old", async () => {
+    const { stepLine } = await import("./ControlBar");
+    expect(stepLine(undefined, 0, "Starting…")).toBe("Starting…");
+    expect(stepLine({ text: "Click: Checkout", at: 1000 }, 2000)).toBe("Click: Checkout");
+    expect(stepLine({ text: "Click: Checkout", at: 1000 }, 60_000)).toBe("Deciding what to do next · last: Click: Checkout");
+    expect(stepLine({ text: "Click", at: 1000 }, 2000)).not.toMatch(/of \d+/);
+  });
+});
+

@@ -184,3 +184,15 @@ describe("answering the sidebar", () => {
     expect(S.tabs.value.activeId).toBe("x");
   });
 });
+
+describe("loading in the sidebar follows the page", () => {
+  it("a holder in another view that stopped refreshing is not believed about loading", async () => {
+    await open("a");
+    P.owners.value = { a: { instance: "other", at: Date.now() - 60_000, loading: true } };
+    expect(B.currentEntries().find((e) => e.id === "a")?.state?.loading).toBeUndefined();
+    P.owners.value = { a: { instance: "other", at: Date.now(), loading: true } };
+    expect(B.currentEntries().find((e) => e.id === "a")?.state?.loading).toBe(true);
+    P.owners.value = {};
+  });
+});
+

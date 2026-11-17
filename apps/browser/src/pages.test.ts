@@ -80,7 +80,7 @@ describe("native webview placement", () => {
     await vi.waitFor(() => expect(wv.hide).toHaveBeenCalledWith("wv1"));
   });
 
-  it("hides when the view is not visible or the app covers the page; popovers do not hide it (the shell occludes instead)", async () => {
+  it("hides when the view is not visible or the app covers the page", async () => {
     await open("a", "https://a.example/");
     await vi.waitFor(() => expect(wv.show).toHaveBeenCalled());
     wv.hide.mockClear();
@@ -715,5 +715,63 @@ describe("authoritative navigation", () => {
     expect(P.pages.value.a).toMatchObject({ failed: "Renderer crashed", loading: false });
     expect(P.pages.value.a?.wvId).toBeUndefined();
     await P.retryPage("a"); expect(P.pages.value.a?.wvId).toBeTruthy();
+  });
+});
+
+describe("closing a tab takes its page off the screen at once", () => {
+  it("hides the shown page before the close finishes, even while the owners map is still being read", async () => {
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(wv.show).toHaveBeenCalledWith("wv1"));
+    await flush();
+    wv.hide.mockClear();
+    const closing = P.closePage("a");
+    expect(wv.hide).toHaveBeenCalledWith("wv1"); // synchronously, before anything is awaited
+    await closing;
+    expect(wv.close).toHaveBeenCalledWith("wv1");
+    expect(P.pages.value.a).toBeUndefined();
+  });
+
+  it("closes a page whose recorded holder in another view has gone stale instead of leaving it on screen", async () => {
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1"));
+    store.set("browser.owners", { a: { instance: "gone", wvId: "wv1", at: Date.now() - 60_000 } });
+    await P.closePage("a");
+    expect(wv.close).toHaveBeenCalledWith("wv1");
+  });
+});
+
+describe("a lost load event does not leave the spinner spinning", () => {
+  it("finishes a page that has said loading for a while once the host reports it idle", async () => {
+    wv.list.mockResolvedValue({ webviews: [{ id: "wv1", loading: true }] } as never);
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1"));
+    await flush(); await flush();
+    expect(P.pages.value.a?.loading).toBe(true);
+    const start = P.pages.value.a!.loadStart ?? Date.now();
+    await P.reconcileLoading(start + 1000); // too early: not asked
+    expect(P.pages.value.a?.loading).toBe(true);
+    await P.reconcileLoading(start + P.LOADING_STALE_MS + 10); // the host still says loading
+    expect(P.pages.value.a?.loading).toBe(true);
+    wv.list.mockResolvedValue({ webviews: [{ id: "wv1", loading: false }] } as never);
+    await P.reconcileLoading(start + P.LOADING_STALE_MS + 10);
+    expect(P.pages.value.a?.loading).toBe(false);
+  });
+});
+
+describe("the Browser's own pop-ups over its native page", () => {
+  it("puts a still of the page in place and hides the view before telling the shell, then shows it again", async () => {
+    const Sh = await import("./shell");
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(wv.show).toHaveBeenCalledWith("wv1"));
+    await flush();
+    wv.capture.mockResolvedValue({ png: "AAAA" } as never);
+    wv.hide.mockClear(); wv.show.mockClear();
+    const release = Sh.occlude("menu");
+    await Sh.occlusionReady();
+    expect(P.pageStill.value).toEqual({ tabId: "a", src: "data:image/png;base64,AAAA" });
+    expect(wv.hide).toHaveBeenCalledWith("wv1");
+    release();
+    await vi.waitFor(() => expect(wv.show).toHaveBeenCalledWith("wv1"));
+    await vi.waitFor(() => expect(P.pageStill.value).toBeNull());
   });
 });
