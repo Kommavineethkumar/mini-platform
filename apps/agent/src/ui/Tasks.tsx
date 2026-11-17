@@ -60,6 +60,7 @@ function RunRow({ c, r, onOpenChat }: { c: Controller; r: RunSummary; onOpenChat
       </div>
       {r.paused ? <Pill kind="neutral" icon="pause">{r.takenOver ? "Taken over" : "Paused"}</Pill> : pausing ? <Pill kind="neutral" icon="clock">{r.takenOver ? "Taking over…" : "Pausing…"}</Pill> : <StatusPill status={r.status} />}
       <div class="acts" style={{ flexWrap: "wrap" }}>
+        {r.status === "interrupted" && <><Button size="sm" icon="play" kind="primary" onClick={() => void c.resumeInterrupted(r.id)}>Resume</Button><Button size="sm" kind="ghost" onClick={() => void c.discardInterrupted(r.id)}>Discard</Button></>}
         {going && !r.paused && !pausing && <Button size="sm" icon="pause" onClick={() => void c.requestPause(r.id)}>Pause</Button>}
         {going && (r.paused || pausing) && !r.takenOver && <Button size="sm" icon="play" kind="primary" onClick={() => void c.requestResume(r.id)}>{pausing ? "Cancel pause" : "Resume"}</Button>}
         {going && r.takenOver && <Button size="sm" icon="play" kind="primary" onClick={() => void c.handBack(r.id)} title="Give the run back: it carries on from where it paused">Hand back</Button>}

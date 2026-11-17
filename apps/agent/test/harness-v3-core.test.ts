@@ -490,7 +490,7 @@ describe("project instructions", () => {
     expect(r1.conversation.projectContext?.files.map((f) => f.path)).toEqual(["AGENTS.md"]);
     expect(r1.conversation.context).toMatchObject({ projectFiles: [{ path: "AGENTS.md" }] });
     expect(r1.conversation.context!.projectTokens).toBeGreaterThan(0);
-    expect(reads).toEqual(["AGENTS.md", ".mini/AGENT.md"]);
+    expect(reads).toEqual([".mini/hooks.json", "AGENTS.md", ".mini/AGENT.md", "CLAUDE.md"]);
     const r2 = await runTurn(p, { text: "change the style", conversationId: r1.conversation.id, options: opts({ context }) });
     // Cached: the second turn reads only what the write itself needs.
     expect(reads.filter((x) => x === ".mini/AGENT.md")).toHaveLength(1);

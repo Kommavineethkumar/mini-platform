@@ -1,3 +1,4 @@
+import { computeUnifiedDiff } from "./diff";
 // Lossless workspace snapshots: what a run's writes replaced, kept out of band so a checkpoint can put it back exactly.
 // The chat (`conv:<id>`) keeps only metadata, hashes and a short inline preview; the full before and after texts live
 // under `snap:<runId>:<n>:before|after` (up to 256 KB each). A text over that is hashed but never stored, and its
@@ -128,6 +129,16 @@ export class SnapshotRecorder {
   readonly list: FileSnapshot[] = [];
   constructor(private store: KvStore, readonly runId: string, private onChange?: () => void) {}
 
+  resume(files: readonly FileSnapshot[]): void {
+    this.list.push(...files);
+    const prefix = `snap:${this.runId}:`;
+    for (const ref of this.refs()) {
+      if (!ref.startsWith(prefix)) continue;
+      const number = Number(ref.slice(prefix.length).split(":", 1)[0]);
+      if (Number.isSafeInteger(number)) this.n = Math.max(this.n, number);
+    }
+  }
+
   /** Every out-of-band key this recorder wrote. */
   refs(): string[] {
     return this.list.flatMap(snapshotRefs);
@@ -182,3 +193,24 @@ export class SnapshotRecorder {
 
 /** Where the snapshots of a sub-agent's writes go: the recorder of the run that started it, keyed by its guard. */
 export const SNAPSHOT_SINKS = new WeakMap<RunGuard, SnapshotRecorder>();
+
+/** Collapse a run's writes using its first and last snapshots, retaining unavailable paths. */
+export async function netSnapshotDiffs(store: KvStore, files: readonly FileSnapshot[]): Promise<import("./types").StepDiff[]> {
+  const groups = new Map<string, FileSnapshot[]>();
+  for (const f of [...files].sort((a, b) => a.at - b.at)) {
+    const path = f.path ?? (f.id ? `${f.app}/${f.id}` : f.title ?? f.action);
+    const group = groups.get(path) ?? [];
+    group.push(f); groups.set(path, group);
+  }
+  const result: import("./types").StepDiff[] = [];
+  for (const [path, group] of groups) {
+    const first = group[0]!;
+    const last = group[group.length - 1]!;
+    const beforeText = first.existed ? await snapshotBefore(store, first) : "";
+    const afterText = await loadSnapshotText(store, last.afterRef) ?? last.afterContent;
+    const complete = beforeText !== undefined && afterText !== undefined;
+    if (complete && beforeText === afterText) continue;
+    result.push(complete ? {...computeUnifiedDiff(path, beforeText, afterText), isNew: !first.existed} : {path, unified: "", additions: 0, deletions: 0, complete: false, isNew: !first.existed});
+  }
+  return result;
+}

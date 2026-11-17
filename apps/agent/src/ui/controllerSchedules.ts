@@ -1,0 +1,86 @@
+import { Scheduler, nextRun, scheduleExpression } from "../core/scheduler";
+import { loadFileCommands } from "../core/file-commands";
+import { expandSlashTemplate } from "../core/skills";
+import { parseGoalCommand } from "../core/templates";
+import { createGoal } from "../core/goal";
+import { runTurn, errMessage } from "../core/loop";
+import { stricterMode } from "../core/launch";
+import { parseModelKey } from "../platform/common";
+import { scheduleArgsFromHint } from "./bot";
+import type { AgentPlatform, RunOptions } from "../core/types";
+import type { AgentStore } from "../core/store";
+import type { UiState } from "./uiState";
+import type { Mini } from "@mini/sdk";
+const partId = (prefix: string) => `${prefix}_${globalThis.crypto.randomUUID()}`;
+interface ScheduleHost {
+  readonly state: UiState;
+  readonly disposed: boolean;
+  store: AgentStore;
+  mini: Mini;
+  platform: AgentPlatform;
+  note(text: string): void;
+  runOptions(id: string): RunOptions;
+  refreshSchedules(): Promise<void>;
+  reload(id: string): Promise<unknown>;
+}
+export async function startControllerScheduler(h: ScheduleHost): Promise<Scheduler | undefined> {
+  // Import legacy stored bot triggers once, preserving a single overdue fire on restart.
+  const known = new Set((await h.store.listSchedules()).map(s => s.id));
+  for (const summary of h.state.convs.filter(c => c.bot)) {
+    const chat = await h.store.getConversation(summary.id);
+    for (const trigger of chat?.botTriggers ?? []) {
+      if (trigger.kind !== "schedule" || known.has(trigger.id)) continue;
+      try {
+        const args = scheduleArgsFromHint(trigger.scheduleHint ?? trigger.label);
+        if (!args) continue;
+        const expression = scheduleExpression(args);
+        await h.store.saveSchedule({ id: trigger.id, chatId: summary.id, bot: true, expression, prompt: trigger.prompt ?? "Do your scheduled check-in.", enabled: trigger.enabled, timeZone: trigger.timeZone, nextRunAt: nextRun(expression, trigger.lastFiredAt ?? chat?.createdAt ?? Date.now(), trigger.timeZone) });
+      } catch (e) { h.note(errMessage(e)); }
+    }
+  }
+  if (h.disposed) return;
+  const scheduler = new Scheduler({
+    list: () => h.store.listSchedules(),
+    save: async (schedule, expected) => { const saved = await h.store.saveSchedule(schedule, expected); await h.refreshSchedules(); return saved; },
+    busy: async id => !!h.state.sessions[id]?.running || ["running", "waiting"].includes((await h.store.getConversation(id))?.lastStatus ?? ""),
+    recipesAvailable: async () => {
+      try { return (await h.mini.invoke("recipes.routine.list.v1", {})).status === "ok"; } catch { return false; }
+    },
+    run: async schedule => {
+      const chat = await h.store.getConversation(schedule.chatId);
+      if (!chat) { await h.store.deleteSchedule(schedule.id); return; }
+      let text = schedule.prompt;
+      const files = await loadFileCommands(h.platform, { mode: h.state.mode, task: "Scheduled commands", rules: chat.permissionRules, scope: { ...h.runOptions(chat.id).context, project: chat.projectId ?? h.mini.context?.project } });
+      const expanded = expandSlashTemplate(text, files.commands);
+      if (expanded) text = expanded.text;
+      const goal = parseGoalCommand(text);
+      if (goal) {
+        if (goal.kind === "create") {
+          const created = createGoal({ objective: goal.objective, criteria: goal.criteria, now: Date.now(), newId: partId });
+          if ("error" in created) throw new Error(created.error);
+          await h.store.modifyConversation(chat.id, c => { c.goal = created.goal; c.goalRevision = globalThis.crypto.randomUUID(); });
+          text = goal.objective;
+        } else {
+          await h.store.modifyConversation(chat.id, c => {
+            if (goal.kind === "clear") delete c.goal;
+            else if (c.goal && goal.kind !== "show") c.goal = { ...c.goal, status: goal.kind === "pause" ? "paused" : "active", updatedAt: Date.now() };
+            c.goalRevision = globalThis.crypto.randomUUID();
+          });
+          return;
+        }
+      }
+      const options = h.runOptions(chat.id);
+      options.cause = { kind: "schedule", ref: schedule.id, text: schedule.expression };
+      if (expanded?.template.mode) options.mode = stricterMode(options.mode, expanded.template.mode);
+      if (expanded?.template.model) Object.assign(options, parseModelKey(expanded.template.model));
+      await runTurn(h.platform, { text, conversationId: chat.id, mustExist: true, options });
+      if (h.state.conv?.id === chat.id) await h.reload(chat.id);
+    },
+    error: e => h.note(errMessage(e)),
+  });
+  await h.refreshSchedules();
+  // Disposed while loading: never start timers or runs for a controller that is gone.
+  if (h.disposed) return undefined;
+  scheduler.start();
+  return scheduler;
+}

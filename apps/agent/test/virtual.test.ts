@@ -3,7 +3,7 @@ import { effectiveMaxSteps, runTurn } from "../src/core/loop";
 import { resultForModel } from "../src/core/prompt";
 import { AgentStore } from "../src/core/store";
 import { buildTools } from "../src/core/tools";
-import { parseAsk, parseTodo } from "../src/core/virtual";
+import { applyTodoOps, parseAsk, parseTodo } from "../src/core/virtual";
 import type { ContentBlock, ModelMessage } from "../src/core/types";
 import { FakePlatform, action, done, opts, text, tool } from "./fake";
 
@@ -34,6 +34,14 @@ describe("todo (H19)", () => {
     expect(p.requests[0].system).toBe(p.requests[2].system);
     expect(JSON.stringify(p.requests[2].messages.at(-1)?.content)).toContain("Your checklist from earlier in this chat");
     expect(JSON.stringify(r2.conversation.history)).not.toContain("Your checklist from earlier in this chat");
+  });
+
+  it("enforces one active todo while allowing an atomic handoff", () => {
+    const items = [{ id: "a", text: "A", status: "in_progress" as const }, { id: "b", text: "B", status: "pending" as const }];
+    expect(parseTodo({ items: [{ text: "A", status: "in_progress" }, { text: "B", status: "in_progress" }] })).toHaveProperty("error");
+    expect(applyTodoOps(items, { ops: [{ op: "set", id: "b", status: "in_progress" }] })).toHaveProperty("error");
+    expect(applyTodoOps(items, { ops: [{ op: "set", id: "b", status: "in_progress" }, { op: "set", id: "a", status: "done" }] })).toMatchObject({ items: [{ status: "done" }, { status: "in_progress" }] });
+    expect(items[0].status).toBe("in_progress");
   });
 
   it("rejects a list that is not a list, and clips long ones", () => {
@@ -233,8 +241,8 @@ describe("delegate (H19)", () => {
     expect(p.requests[1].messages).toHaveLength(1);
     expect(JSON.stringify(p.requests[1].messages)).not.toContain("long background");
     expect(JSON.stringify(p.requests[1].messages)).toContain("List the notes about Mars");
-    // a sub-agent cannot hand work on again
-    expect(toolNames(p, 1)).not.toContain("delegate");
+    // a depth-one child can delegate once more
+    expect(toolNames(p, 1)).toContain("delegate");
     expect(toolNames(p, 0)).toContain("delegate");
     // the report reaches the parent as information, marked
     const rep = result(p.requests[3].messages.at(-1)!).content;

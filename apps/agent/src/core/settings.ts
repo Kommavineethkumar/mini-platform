@@ -14,6 +14,8 @@ export interface AgentSettings {
   maxSteps: number;
   thinking: Thinking;
   tokenBudget: number;
+  costBudgetUsd?: number;
+  modelPrices?: unknown;
   memory: boolean;
   rememberTasks: boolean;
   autoCompact: boolean;
@@ -43,6 +45,8 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): A
     thinking: THINKING_LEVELS.includes(s.defaultThinking as Thinking) ? (s.defaultThinking as Thinking) : "off",
     // 0 (or a negative number) turns the budget off; anything unreadable keeps the default.
     tokenBudget: Number.isFinite(budget) ? Math.max(0, Math.floor(budget)) : DEFAULT_TOKEN_BUDGET,
+    costBudgetUsd: Number.isFinite(num(s.costBudgetUsd)) && num(s.costBudgetUsd) >= 0 ? num(s.costBudgetUsd) : undefined,
+    modelPrices: s.modelPrices,
     memory: s.memory !== false,
     rememberTasks: s.rememberTasks !== false,
     autoCompact: s.autoCompact !== false,

@@ -1,3 +1,4 @@
+import { ChildControl } from "./core/child-control";
 // Headless actions: external agents and the CLI delegate to Mini's agent through these.
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { forkConversation } from "./core/branch";
@@ -73,6 +74,7 @@ import {
 import { SKILL_NAME, asSkillBody, sourceLabel } from "./core/skills";
 import { AgentStore, DEFAULT_SEARCH_LIMIT, K, MAX_SEARCH_LIMIT, searchWords, updateKv, type BotClaim, type ClaimReconcile, type ClaimSealReason, type ClaimTriggerAccount, type FollowUpRepair } from "./core/store";
 import { asModels, parseModelKey, windowFor } from "./platform/common";
+import { isolatedChildPlatform } from "./core/child-worktree";
 import { createWorkerPlatform } from "./platform/worker";
 import { botsWidget, needsYouWidget, runsWidget } from "./core/widgets";
 
@@ -123,6 +125,7 @@ interface AskOutcome {
 
 /** What a caller inside the worker adds to a headless turn: never taken from an action's input. */
 interface AskInternal {
+  cause?: RunOptions["cause"];
   /** An operator's retry: an open circuit does not stop it. */
   manual?: boolean;
   /** Bots already visited in this handoff chain (no `A -> B -> A`). */
@@ -446,6 +449,7 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
     },
     options: {
       control,
+      cause: o.cause,
       memoryConfig: cfg.memoryConfig,
       context: { workspace: ctx.context?.workspace, project: ctx.context?.project, org: ctx.context?.org },
       mode: effectiveMode(cfg.mode, input.mode, bot),
@@ -457,6 +461,7 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
       thinking: bot?.botThinking ?? cfg.thinking,
       contextWindow,
       tokenBudget: typeof bot?.botTokenBudget === "number" ? bot.botTokenBudget : cfg.tokenBudget,
+      costBudgetUsd: cfg.costBudgetUsd, modelPrices: cfg.modelPrices,
       memory: cfg.memory,
       rememberTasks: cfg.rememberTasks,
       autoCompact: cfg.autoCompact,
@@ -469,6 +474,7 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
       // and a seal really is its holder's last write.
       ...(bot && !dryRun ? { keepBotClaim: true } : {}),
       ...(bot && !dryRun && o.trigger ? { triggerFiring: o.trigger } : {}),
+      ...(o.payload ? { triggerPayload: o.payload } : {}),
       ...(bot && !dryRun && o.admission ? { admission: o.admission } : {}),
       ...(fallbackModel ? { fallbackModel } : {}),
       ...(handoffDepth ? { handoffDepth } : {}),
@@ -648,7 +654,7 @@ async function runHandoffs(
   return { outcomes: out, failure: { error: new Error(errors.join(" · ")), ...(repair ? { repair } : {}) } };
 }
 
-interface DelegateInput { task?: string; model?: string; maxSteps?: number; mode?: string; role?: string; thinking?: string; botId?: string; tokenBudget?: number }
+interface DelegateInput { isolation?: string; base?: string; task?: string; model?: string; maxSteps?: number; mode?: string; role?: string; thinking?: string; botId?: string; tokenBudget?: number }
 interface DelegateResult { report: string; runId: string; status: RunStatus; steps: number; role?: string; error?: string }
 
 const MAX_PARALLEL_DELEGATES = 4;
@@ -659,6 +665,7 @@ const MAX_PARALLEL_DELEGATES = 4;
  * its own, listed with the other tasks, instead of a sub-run nobody can find.
  */
 async function runDelegate(ctx: WorkerCtx, input: DelegateInput): Promise<DelegateResult> {
+  if (input?.isolation !== undefined && input.isolation !== "shared" && input.isolation !== "worktree") throw invalid("isolation must be shared or worktree");
   const task = typeof input?.task === "string" ? input.task.trim() : "";
   if (!task) throw invalid("task is required");
   if (task.length > MAX_PROMPT) throw invalid("task is too long (100,000 characters at most)");
@@ -690,9 +697,18 @@ async function runDelegate(ctx: WorkerCtx, input: DelegateInput): Promise<Delega
   const requestedBudget = typeof input.tokenBudget === "number" && Number.isFinite(input.tokenBudget) ? input.tokenBudget : undefined;
   const botBudget = typeof bot?.botTokenBudget === "number" && bot.botTokenBudget > 0 ? bot.botTokenBudget : undefined;
   const tokenBudget = botBudget === undefined ? requestedBudget ?? cfg.tokenBudget : requestedBudget && requestedBudget > 0 ? Math.min(botBudget, requestedBudget) : botBudget;
-  const r = await runTurn(platform, {
+  const isolated = await isolatedChildPlatform(platform, { isolation: input.isolation === "worktree" ? "worktree" : "shared", base: input.base });
+  const control = new ChildControl(platform.store, undefined, undefined, parentRun || undefined);
+  let retained = "";
+  const r = await runTurn(isolated.platform, {
+    signal: control.signal,
+    onRun: (run) => control.bind(run.id),
     text: task,
     options: {
+      control,
+      childDepth: parentRun ? 1 : 0,
+      childRootRunId: parentRun || undefined,
+      ...(isolated.worktree ? { worktree: isolated.worktree } : {}),
       mode,
       provider,
       model: modelId,
@@ -701,6 +717,7 @@ async function runDelegate(ctx: WorkerCtx, input: DelegateInput): Promise<Delega
       thinking: (input.thinking as Thinking | undefined) ?? roleSpec?.thinking ?? cfg.thinking,
       contextWindow,
       tokenBudget,
+      costBudgetUsd: cfg.costBudgetUsd, modelPrices: cfg.modelPrices,
       memory: false,
       rememberTasks: false,
       autoCompact: cfg.autoCompact,
@@ -710,8 +727,8 @@ async function runDelegate(ctx: WorkerCtx, input: DelegateInput): Promise<Delega
       ...(roleSpec ? { roleSpec } : {}),
       ...(bot?.botAllowedActions?.length ? { allowedActions: [...bot.botAllowedActions] } : {}),
     },
-  });
-  return { report: r.text, runId: r.run.id, status: r.run.status, steps: r.run.steps.filter((x) => x.kind === "tool").length, ...(roleSpec ? { role: roleSpec.id } : {}), ...(r.run.status === "error" ? { error: r.run.error ?? "The sub-agent failed." } : {}) };
+  }).finally(async () => { control.dispose(); retained = await isolated.finish(); });
+  return { report: r.text + retained, runId: r.run.id, status: r.run.status, steps: r.run.steps.filter((x) => x.kind === "tool").length, ...(roleSpec ? { role: roleSpec.id } : {}), ...(r.run.status === "error" ? { error: r.run.error ?? "The sub-agent failed." } : {}) };
 }
 
 /** Write a steer into a run's `ctl:` record without dropping a pause or steer still waiting there. */
@@ -969,6 +986,7 @@ async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { repla
       { prompt: selected.renderedPrompt, conversationId, mustExist: true, triggerSource: source, ...(dryRun ? { dryRun: true } : {}) },
       {
         ...(payload.value ? { payload: payload.value } : {}),
+        ...((trigger?.kind ?? input.kind) === "schedule" ? { cause: { kind: "schedule" as const, ref: trigger?.id, text: trigger?.label } } : {}),
         ...(trigger ? { triggerId: trigger.id } : {}),
         // Written with the run's claim before the turn, and counted in the same write as the run's health.
         ...(firing ? { trigger: firing } : {}),
@@ -1384,6 +1402,7 @@ export default {
       thinking: conv.botThinking ?? cfg.thinking,
       contextWindow,
       tokenBudget: typeof conv.botTokenBudget === "number" ? conv.botTokenBudget : cfg.tokenBudget,
+      costBudgetUsd: cfg.costBudgetUsd, modelPrices: cfg.modelPrices,
       autoCompact: cfg.autoCompact,
       memoryConfig: cfg.memoryConfig,
       context: { workspace: ctx.context?.workspace, project: ctx.context?.project, org: ctx.context?.org },

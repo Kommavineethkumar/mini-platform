@@ -1,3 +1,4 @@
+import { BG_NAMES, BG_SPECS } from "./bg-tasks";
 // The loop's own tools: a checklist the model keeps (H19), questions to the person (H32), sub-agents (H19), the plan and
 // review artifacts of plan and review mode, and hand-offs to bots. They are not Mini actions: the loop handles them.
 // Everything a sub-agent or an answer leads to still goes through the dispatcher, so mode, rules and approvals are the host's.
@@ -6,6 +7,10 @@ import type { AskQuestion, AskQuestionPart, BotMemoryEntry, KvStore, PlanArtifac
 
 export const TODO_TOOL = "todo";
 export const TODO_UPDATE_TOOL = "todo_update";
+export const PLAN_STEP_UPDATE = "plan_step_update";
+export const GOAL_GET = "goal_get";
+export const GOAL_UPDATE = "goal_update";
+export const GOAL_COMPLETE = "goal_complete";
 export const ASK_TOOL = "ask_user";
 export const DELEGATE_TOOL = "delegate";
 export const DELEGATE_PARALLEL_TOOL = "delegate_parallel";
@@ -20,13 +25,15 @@ export const BOT_SEEN = "bot_seen";
 /** Bot working-memory tools (`bot-mem:<id>`). */
 export const BOT_MEMORY_TOOLS = new Set([BOT_STATE_GET, BOT_STATE_SET, BOT_STATE_LIST, BOT_STATE_DELETE, BOT_SEEN]);
 /** The loop's own tools that only read: they may run in a parallel wave with other reads. */
-export const READ_ONLY_VIRTUAL = new Set([BOT_STATE_GET, BOT_STATE_LIST, READ_OUTPUT_TOOL]);
+export const READ_ONLY_VIRTUAL = new Set([BOT_STATE_GET, BOT_STATE_LIST, READ_OUTPUT_TOOL, GOAL_GET]);
 export const FINISH_QUIET_CHECK = "finish_quiet_check";
 export const SUBMIT_PLAN = "submit_plan";
 export const SUBMIT_REVIEW = "submit_review";
 export const HANDOFF_TOOL = "handoff_to_bot";
 export const VIRTUAL_TOOLS = new Set([
-  TODO_TOOL, TODO_UPDATE_TOOL, ASK_TOOL, DELEGATE_TOOL, DELEGATE_PARALLEL_TOOL, READ_OUTPUT_TOOL, ACTIVATE_TOOLS, ESCALATE_MODEL,
+  ...BG_NAMES,
+  "agent_status", "agent_cancel", "agent_send", "agent_wait",
+  TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, GOAL_GET, GOAL_UPDATE, GOAL_COMPLETE, ASK_TOOL, DELEGATE_TOOL, DELEGATE_PARALLEL_TOOL, READ_OUTPUT_TOOL, ACTIVATE_TOOLS, ESCALATE_MODEL,
   ...BOT_MEMORY_TOOLS, FINISH_QUIET_CHECK, SUBMIT_PLAN, SUBMIT_REVIEW, HANDOFF_TOOL,
 ]);
 /** How many bot-to-bot hand-offs one task may chain. */
@@ -52,6 +59,7 @@ export interface VirtualSpecOptions {
   activate?: boolean;
   escalate?: boolean;
   bot?: boolean;
+  executingPlan?: boolean;
   /** Plan mode: offer `submit_plan`. */
   plan?: boolean;
   /** Review mode: offer `submit_review`. */
@@ -64,6 +72,8 @@ export interface VirtualSpecOptions {
   fanout?: boolean;
   /** Offer `read_output` (once a tool output was spilled). */
   readOutput?: boolean;
+  /** Offer goal tools to a top-level run with a goal. */
+  goal?: boolean;
 }
 
 const TODO_ITEM_PROPS = {
@@ -98,6 +108,7 @@ const QUESTION_SCHEMA = {
 
 export function virtualSpecs(o: VirtualSpecOptions): ToolSpec[] {
   const specs: ToolSpec[] = [
+    ...BG_SPECS,
     {
       name: TODO_TOOL,
       description:
@@ -115,6 +126,17 @@ export function virtualSpecs(o: VirtualSpecOptions): ToolSpec[] {
       },
     },
   ];
+  if (o.goal) {
+    specs.push(
+      { name: GOAL_GET, description: "Read the persistent thread goal, criteria, evidence and limits.", inputSchema: { type: "object", properties: {} } },
+      { name: GOAL_UPDATE, description: "Refine the objective or criteria, record evidence for a met criterion, or mark the goal blocked with a reason. Add criteria without ids; update or remove them by id.", inputSchema: { type: "object", properties: {
+        objective: { type: "string" },
+        criteria: { type: "array", maxItems: 30, items: { type: "object", properties: { id: { type: "string" }, text: { type: "string" }, met: { type: "boolean" }, evidence: { type: "string" }, remove: { type: "boolean" } } } },
+        status: { type: "string", enum: ["blocked"] }, blockedReason: { type: "string" },
+      } } },
+      { name: GOAL_COMPLETE, description: "Complete the goal after every success criterion has been met with evidence.", inputSchema: { type: "object", properties: {} } },
+    );
+  }
   if (o.todoUpdate) {
     specs.push({
       name: TODO_UPDATE_TOOL,
@@ -136,6 +158,9 @@ export function virtualSpecs(o: VirtualSpecOptions): ToolSpec[] {
         required: ["ops"],
       },
     });
+  }
+  if (o.executingPlan) {
+    specs.push({ name: PLAN_STEP_UPDATE, description: "Update an approved plan step by its stable id as work progresses.", inputSchema: { type: "object", properties: { id: { type: "string" }, status: { type: "string", enum: ["pending", "in_progress", "done", "blocked"] } }, required: ["id", "status"] } });
   }
   if (o.ask) {
     specs.push({
@@ -160,6 +185,7 @@ export function virtualSpecs(o: VirtualSpecOptions): ToolSpec[] {
       },
     });
   }
+  for (const name of ["agent_status", "agent_cancel", "agent_send", "agent_wait"]) specs.push({ name, description: "Inspect, cancel, steer or wait for this run's async children.", inputSchema: { type: "object", properties: { id: { type: "string" }, text: { type: "string" }, ids: { type: "array", items: { type: "string" } }, timeoutMs: { type: "integer", minimum: 0, maximum: 60000 } }, ...(name === "agent_cancel" ? { required: ["id"] } : name === "agent_send" ? { required: ["id", "text"] } : {}) } });
   if (o.delegate) {
     specs.push({
       name: DELEGATE_TOOL,
@@ -170,10 +196,12 @@ export function virtualSpecs(o: VirtualSpecOptions): ToolSpec[] {
         properties: {
           task: { type: "string", minLength: 1, maxLength: 8000, description: "What to do and what the report should contain." },
           model: { type: "string", description: "Another model id to use for the sub-task (optional)." },
-          mode: { type: "string", enum: ["read", "ask", "full"], description: "Permission mode for the sub-agent; it cannot be looser than yours." },
+          mode: { type: "string", enum: ["wait", "async", "read", "ask", "full"], description: "wait (default) returns the report; async returns an id immediately. Legacy permission modes are also accepted." },
+          isolation: { type: "string", enum: ["shared", "worktree"] },
+          base: { type: "string" },
           maxSteps: { type: "integer", minimum: 1, maximum: 50 },
           skill: { type: "string", description: "Optional /skill name whose instructions should be included for the sub-agent." },
-          role: { type: "string", enum: SUBAGENT_ROLES, description: "How the sub-agent works: explore (fast read-only scout), planner, worker (implements), reviewer (read-only audit), researcher (multi-source, cited)." },
+          role: { type: "string", description: "A built-in or file-defined role name. Built-ins: explore (fast read-only scout), planner, worker (implements), reviewer (read-only audit), researcher (multi-source, cited)." },
           thinking: { type: "string", enum: ["off", "on", "hard"], description: "Reasoning effort for the sub-agent." },
           botId: { type: "string", description: "Run the sub-task as one of the person's bots (its instructions and limits)." },
           tokenBudget: { type: "integer", minimum: 1, description: "Tokens the sub-agent may use; capped by what is left of yours." },
@@ -199,7 +227,7 @@ export function virtualSpecs(o: VirtualSpecOptions): ToolSpec[] {
               properties: {
                 id: { type: "string", maxLength: 40 },
                 task: { type: "string", minLength: 1, maxLength: 8000 },
-                role: { type: "string", enum: SUBAGENT_ROLES },
+                role: { type: "string" },
                 model: { type: "string" },
                 mode: { type: "string", enum: ["read", "ask", "full"] },
                 maxSteps: { type: "integer", minimum: 1, maximum: 50 },
@@ -363,7 +391,13 @@ export function parseTodo(input: unknown): { items: TodoItem[] } | { error: stri
     const status = todoStatus(r.status) ?? "pending";
     items.push({ text: clipText(r.text, MAX_TODO_TEXT), status, ...todoExtras(r, status) });
   }
-  return { items };
+  return validateActiveTodo(items);
+}
+
+function validateActiveTodo(items: TodoItem[]): { items: TodoItem[] } | { error: string } {
+  return items.filter((item) => item.status === "in_progress").length > 1
+    ? { error: "Only one todo may be in_progress. Update the previous active item in the same call." }
+    : { items };
 }
 
 export interface TodoOp {
@@ -439,7 +473,7 @@ export function applyTodoOps(current: readonly TodoItem[] | undefined, input: un
       items.splice(at, 1);
     } else return { error: "op must be add, set or remove." };
   }
-  return { items };
+  return validateActiveTodo(items);
 }
 
 export function todoLine(items: TodoItem[]): string {
@@ -597,6 +631,8 @@ export function reviewLine(review: ReviewReport): string {
 // ---------------------------------------------------------------- delegate input
 
 export interface DelegateInput {
+  isolation?: "shared" | "worktree";
+  base?: string;
   task: string;
   model?: string;
   mode?: unknown;
@@ -615,9 +651,12 @@ export function parseDelegate(input: unknown): DelegateInput | { error: string }
   if (!task) return { error: "task is required." };
   const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
   const int = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 1 ? Math.floor(v) : undefined);
+  if (i.isolation !== undefined && i.isolation !== "shared" && i.isolation !== "worktree") return { error: "isolation must be shared or worktree." };
   const thinking = i.thinking === "off" || i.thinking === "on" || i.thinking === "hard" ? i.thinking : undefined;
   return {
     task,
+    ...(i.isolation === "worktree" || i.isolation === "shared" ? { isolation: i.isolation } : {}),
+    ...(str(i.base) ? { base: str(i.base) } : {}),
     ...(str(i.model) ? { model: str(i.model) } : {}),
     ...(i.mode !== undefined ? { mode: i.mode } : {}),
     ...(int(i.maxSteps) ? { maxSteps: int(i.maxSteps) } : {}),

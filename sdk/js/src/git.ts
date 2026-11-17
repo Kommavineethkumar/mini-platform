@@ -1,6 +1,6 @@
 // Typed helpers over `host.git` (crates/mini-caps/src/git.rs). Reading ops work with `mode: "r"`; the rest need "rw".
 import type {
-  GitBranch, GitCommit, GitDiff, GitDiffOptions, GitStatus, GitWorktree, GitWorktreeAddOptions, GitWorktreeAdded, GitWorktreeRemoveOptions,
+  GitHunkOptions, GitBranch, GitCommit, GitDiff, GitDiffOptions, GitStatus, GitWorktree, GitWorktreeAddOptions, GitWorktreeAdded, GitWorktreeRemoveOptions,
 } from "@mini/types";
 import type { CapCaller } from "./caps";
 
@@ -8,6 +8,9 @@ type Repo = { repo?: string };
 type Paths = Repo & { paths?: string[]; all?: boolean };
 
 export interface Git {
+  stageHunk(opts: GitHunkOptions): Promise<GitStatus>;
+  unstageHunk(opts: GitHunkOptions): Promise<GitStatus>;
+  push(opts: Repo): Promise<{url: string; branch: string}>;
   status(opts?: Repo): Promise<GitStatus>;
   diff(opts?: GitDiffOptions): Promise<GitDiff>;
   branches(opts?: Repo & { remote?: boolean }): Promise<{ branches: GitBranch[]; current: string | null }>;
@@ -23,6 +26,9 @@ export interface Git {
 }
 
 export const makeGit = (c: CapCaller): Git => ({
+  stageHunk: (o) => c.cap("host.git", "stageHunk", o),
+  unstageHunk: (o) => c.cap("host.git", "unstageHunk", o),
+  push: (o) => c.cap("host.git", "push", o),
   status: (o = {}) => c.cap("host.git", "status", o),
   diff: (o = {}) => c.cap("host.git", "diff", o),
   branches: (o = {}) => c.cap("host.git", "branches", o),

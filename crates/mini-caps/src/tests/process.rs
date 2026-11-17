@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 async fn run(env: &Arc<FakeEnv>, args: Value, commands: Value) -> MiniResult<Value> {
     call_cap(
         env,
-        &ProcessCap,
+        &ProcessCap::default(),
         Some("dev.p"),
         "local:ws_1",
         "run",
@@ -28,7 +28,7 @@ async fn only_allow_listed_commands_run() {
     // no list at all means nothing is allowed
     let e = call_cap(
         &env,
-        &ProcessCap,
+        &ProcessCap::default(),
         Some("dev.p"),
         "w",
         "run",
@@ -174,7 +174,7 @@ async fn cwd_is_confined_when_the_grant_has_roots() {
     let cons = json!({"commands": ["pwd"], "roots": ["${workspace}"]});
     let go = |args: Value| {
         let (env, cons) = (env.clone(), cons.clone());
-        async move { call_cap(&env, &ProcessCap, Some("dev.p"), "w", "run", args, cons).await }
+        async move { call_cap(&env, &ProcessCap::default(), Some("dev.p"), "w", "run", args, cons).await }
     };
     assert_eq!(
         go(json!({"command": "pwd"})).await.unwrap()["stdout"],
@@ -198,4 +198,64 @@ async fn cwd_is_confined_when_the_grant_has_roots() {
             .code,
         ErrorCode::Forbidden
     );
+}
+
+async fn bg(env: &Arc<FakeEnv>, cap: &ProcessCap, app: &str, op: &str, args: Value) -> MiniResult<Value> {
+    call_cap(env, cap, Some(app), "w", op, args, json!({"commands":["sh"]})).await
+}
+async fn settled(env: &Arc<FakeEnv>, cap: &ProcessCap, id: &Value) -> Value {
+    for _ in 0..200 {
+        let s = bg(env, cap, "a", "status", json!({"taskId":id})).await.unwrap();
+        if s["state"] != "running" { return s; }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("task did not finish")
+}
+#[tokio::test]
+async fn background_incremental_exit_and_isolation() {
+    let env = FakeEnv::temp(); let cap = ProcessCap::default();
+    let id = bg(&env, &cap, "a", "start", json!({"command":"sh","args":["-c","echo first; sleep 0.2; echo last; exit 7"]})).await.unwrap()["taskId"].clone();
+    let first = loop {
+        let r = bg(&env, &cap, "a", "read", json!({"taskId":id})).await.unwrap();
+        if r["cursor"].as_u64().unwrap() > 0 { break r; }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    };
+    assert!(first["data"].as_str().unwrap().contains("first"));
+    for op in ["read","status","kill"] {
+        assert_eq!(bg(&env,&cap,"b",op,json!({"taskId":id})).await.unwrap_err().code, ErrorCode::NotFound);
+    }
+    assert_eq!(settled(&env,&cap,&id).await["exitCode"],7);
+    let rest = bg(&env,&cap,"a","read",json!({"taskId":id,"cursor":first["cursor"]})).await.unwrap();
+    assert!(rest["data"].as_str().unwrap().contains("last"));
+    assert!(!rest["data"].as_str().unwrap().contains("first"));
+}
+#[tokio::test]
+async fn background_kill_and_timeout() {
+    let env = FakeEnv::temp(); let cap = ProcessCap::default();
+    for timeout in [false,true] {
+        let args = if timeout { json!({"command":"sh","args":["-c","sleep 60"],"timeoutMs":30}) } else { json!({"command":"sh","args":["-c","sleep 60"]}) };
+        let id = bg(&env,&cap,"a","start",args).await.unwrap()["taskId"].clone();
+        if !timeout { bg(&env,&cap,"a","kill",json!({"taskId":id})).await.unwrap(); }
+        assert_eq!(settled(&env,&cap,&id).await["state"], if timeout { "timed_out" } else { "killed" });
+    }
+}
+#[tokio::test]
+async fn background_ring_overflow() {
+    let env = FakeEnv::temp(); let cap = ProcessCap::default();
+    let id = bg(&env,&cap,"a","start",json!({"command":"sh","args":["-c","head -c 2000000 /dev/zero"]})).await.unwrap()["taskId"].clone();
+    settled(&env,&cap,&id).await;
+    let r = bg(&env,&cap,"a","read",json!({"taskId":id,"maxBytes":1048576})).await.unwrap();
+    assert_eq!(r["truncatedBefore"],true);
+    assert_eq!(r["data"].as_str().unwrap().len(),1048576);
+}
+#[tokio::test]
+async fn background_app_capacity() {
+    let env = FakeEnv::temp(); let cap = ProcessCap::default(); let mut ids = vec![];
+    for _ in 0..8 {
+        ids.push(bg(&env,&cap,"a","start",json!({"command":"sh","args":["-c","sleep 60"]})).await.unwrap()["taskId"].clone());
+    }
+    assert_eq!(bg(&env,&cap,"a","start",json!({"command":"sh"})).await.unwrap_err().code,ErrorCode::Forbidden);
+    let other = bg(&env,&cap,"b","start",json!({"command":"sh"})).await.unwrap();
+    assert!(other["taskId"].is_string());
+    for id in ids { bg(&env,&cap,"a","kill",json!({"taskId":id})).await.unwrap(); settled(&env,&cap,&id).await; }
 }

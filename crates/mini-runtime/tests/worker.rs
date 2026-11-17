@@ -492,3 +492,21 @@ async fn run_measured_reports_cpu_not_waiting_and_widget_push_reaches_the_host()
     assert_eq!(r["accepted"], true);
     assert_eq!(env.pushed.lock().unwrap()[0], ("dev.test.calc".to_string(), "live".to_string(), json!({ "kind": "metric", "value": 9 })));
 }
+
+#[tokio::test]
+async fn worker_receives_host_deadline_and_fresh_context_each_call() {
+    let a = app(
+        r#"let calls = 0; export default { async "calc.deadline.v1"(_, ctx) {
+          return { calls: ++calls, remaining: ctx.deadlineAt - Date.now() };
+        } }"#,
+        json!([action("calc.deadline.v1")]),
+    );
+    let exec = QuickJsExecutor::default();
+    let env = Arc::new(FakeEnv::default());
+    for _ in 0..2 {
+        let out = run(&exec, &a, "calc.deadline.v1", json!({}), env.clone()).await.unwrap();
+        assert_eq!(out["calls"], 1);
+        let remaining = out["remaining"].as_i64().unwrap();
+        assert!(remaining > 0 && remaining <= 30_000);
+    }
+}

@@ -1,10 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import worker from "../src/worker";
 import { accessFor } from "../src/core/access";
 import { notOwn, action } from "./fake";
 import { AgentStore, convSummary } from "../src/core/store";
 import { createWorkerPlatform } from "../src/platform/worker";
-import type { Conversation, DeadLetterEntry } from "../src/core/types";
+import { ChildJobs } from "../src/core/child-jobs";
+import type { Conversation, DeadLetterEntry, Run, ContentBlock } from "../src/core/types";
 
 /** A ctx shaped like the host's QuickJS runtime: model streams arrive collected as one array. */
 function fakeCtx(script: unknown[][], invoke: (args: any) => unknown = () => ({ status: "ok", output: { id: "n_1" }, invocation: "i" })) {
@@ -21,6 +22,7 @@ function fakeCtx(script: unknown[][], invoke: (args: any) => unknown = () => ({ 
     },
     async cap(cap: string, op: string, args: any = {}) {
       calls.push({ cap, op, args });
+      if (cap === "host.process") return op === "start" ? { taskId: "bg-test" } : {};
       if (cap === "storage.kv" && op === "compareExchange") {
         const old = kv.get(args.key), expected = args.expected.present ? args.expected.value : undefined;
         if (JSON.stringify(old) !== JSON.stringify(expected)) return { swapped: false };
@@ -199,8 +201,8 @@ describe("sub-tasks, modes and questions in the worker", () => {
     expect(req.messages[0]).toMatchObject({ role: "user" });
     expect(JSON.stringify(req.messages[0])).toContain("Find Mars notes");
     expect(req.messages.filter((m: any) => m.role === "user")).toHaveLength(1);
-    // not offered to itself
-    expect(req.tools.map((t: any) => t.name)).not.toContain("delegate");
+    // a depth-one worker child can delegate once more
+    expect(req.tools.map((t: any) => t.name)).toContain("delegate");
     const stored = JSON.parse(JSON.stringify(kv.get(`run:${out.runId}`)));
     expect(stored).toMatchObject({ parentRunId: "run_parent", origin: "worker" });
     // sub-runs are not tasks of their own
@@ -591,4 +593,139 @@ describe("agent.bot.trigger.v1 cross-app alias contract", () => {
       conversationId: "b_assign",
     });
   });
+});
+
+it("passes project scope through hook and background process calls", async () => {
+  const { ctx, calls } = fakeCtx([]);
+  const platform = createWorkerPlatform(ctx as never);
+  const scope = { workspace: "acct/team", project: "project-1" };
+  await platform.runHookCommand!({ command: "sh", stdin: "", timeoutMs: 10 }, scope);
+  await platform.bgStart!({ command: "sh", args: ["-c", "echo hi"] }, scope);
+  expect(calls.filter(c => c.cap === "host.process").map(c => ({ op: c.op, context: c.args.context }))).toEqual([
+    { op: "run", context: scope }, { op: "start", context: scope },
+  ]);
+});
+
+it("runs async children in a worker parent and delivers the result before returning", async () => {
+  const { ctx, kv, calls } = fakeCtx([
+    [{ type: "tool_use", id: "delegate", name: "delegate", input: { task: "child", mode: "async" } }, { type: "done", stopReason: "tool_use" }],
+    [{ type: "text", text: "child report" }, { type: "done", stopReason: "end_turn" }],
+    [{ type: "text", text: "waiting" }, { type: "done", stopReason: "end_turn" }],
+    [{ type: "text", text: "all finished" }, { type: "done", stopReason: "end_turn" }],
+    [{ type: "text", text: "all finished" }, { type: "done", stopReason: "end_turn" }],
+  ]);
+  const out = await worker["agent.ask.v1"]({ prompt: "delegate this" }, ctx as never);
+  const run = kv.get(`run:${out.runId}`) as Run;
+  expect(out.status).toBe("done");
+  expect(run.childJobs).toHaveLength(1);
+  expect(run.childJobs![0]).toMatchObject({ state: "done", delivered: true });
+  expect(calls.filter(c => c.cap === "model" && c.op === "complete").some(c => JSON.stringify(c.args.messages).includes("[async-child:"))).toBe(true);
+});
+
+it("accepts bounded async action delegation", async () => {
+  const { ctx } = fakeCtx([[{ type: "text", text: "child report" }, { type: "done", stopReason: "end_turn" }]]);
+  await expect(worker["agent.delegate.v1"]({ task: "child", mode: "async" }, ctx as never)).resolves.toMatchObject({ status: "done", report: "child report" });
+});
+
+it.each([{ clean: true, head: "base", removes: true }, { clean: false, head: "base", removes: false }, { clean: true, head: "commit", removes: false }])("delegates into a worker worktree and retains changes: %j", async ({ clean, head, removes }) => {
+  const { ctx, calls } = fakeCtx([[{ type: "text", text: "child report" }, { type: "done", stopReason: "end_turn" }]]);
+  const cap = ctx.cap;
+  ctx.cap = async (capability, op, args) => {
+    if (capability !== "host.git") return cap(capability, op, args);
+    calls.push({ cap: capability, op, args });
+    if (op === "worktreeAdd") return { path: "/repo/.worktrees/child", branch: args.branch, repo: "/repo", head: "base" };
+    if (op === "status") return { clean, head };
+    if (op === "worktreeRemove") return { removed: true };
+    throw new Error(op);
+  };
+  const out = await worker["agent.delegate.v1"]({ task: "child", isolation: "worktree", base: "main" }, ctx as never);
+  expect(out.status).toBe("done");
+  expect(calls.find(c => c.op === "worktreeAdd")?.args).toMatchObject({ base: "main" });
+  expect(calls.find(c => c.op === "status")?.args).toEqual({ repo: "/repo/.worktrees/child" });
+  expect(calls.some(c => c.op === "worktreeRemove")).toBe(removes);
+  expect(out.report.includes("Worktree retained")).toBe(!removes);
+});
+
+it("cancels unbound worker jobs before the host deadline and recovers expired jobs on a later invocation", async () => {
+  vi.useFakeTimers();
+  try {
+    const { ctx, kv } = fakeCtx([]);
+    const platform = createWorkerPlatform({ ...ctx, deadlineAt: Date.now() + 6_000 } as never);
+    const run = { id: "parent", childJobs: [] } as unknown as Run;
+    const jobs = new ChildJobs(platform, run, "timeout-root", 0, () => platform.store.set("run:parent", run));
+    let aborted = false;
+    jobs.start(async (_bind, lifetime) => {
+      lifetime.signal.addEventListener("abort", () => { aborted = true; });
+      return new Promise<ContentBlock>(() => {});
+    });
+    const mailboxWait = jobs.wait(undefined, 60_000);
+    const settle = jobs.settle(false, undefined, async () => Date.now() < platform.deadlineAt! - 5_000);
+    await vi.advanceTimersByTimeAsync(1_000);
+    await settle;
+    await mailboxWait;
+    expect(aborted).toBe(true);
+    expect(kv.get("run:parent")).toMatchObject({ childJobs: [{ state: "stopped" }] });
+    const expired = { ...run, childJobs: [{ ...run.childJobs![0], state: "running", ownerDeadlineAt: Date.now() - 1 }] };
+    kv.set("run:parent", expired);
+    const next = new AgentStore(createWorkerPlatform(ctx as never).store);
+    expect((await next.getRun("parent"))?.childJobs![0].state).toBe("stopped");
+  } finally { vi.useRealTimers(); }
+});
+
+it("aborts stalled worker model calls at the action deadline with time to save", async () => {
+  vi.useFakeTimers();
+  try {
+    const { ctx, kv } = fakeCtx([]);
+    const cap = ctx.cap;
+    ctx.cap = async (capability, op, args) => capability === "model" && op === "complete" ? new Promise(() => {}) : cap(capability, op, args);
+    const result = worker["agent.ask.v1"]({ prompt: "wait" }, { ...ctx, deadlineAt: Date.now() + 6_000 } as never);
+    await vi.advanceTimersByTimeAsync(1_000);
+    const out = await result;
+    expect(out.status).toBe("stopped");
+    expect(kv.get(`run:${out.runId}`)).toMatchObject({ status: "stopped" });
+  } finally { vi.useRealTimers(); }
+});
+
+it("settles a stalled async child when the worker parent reaches its deadline", async () => {
+  vi.useFakeTimers();
+  try {
+    const { ctx, kv } = fakeCtx([
+      [{ type: "tool_use", id: "d", name: "delegate", input: { task: "stalled child", mode: "async" } }, { type: "done", stopReason: "tool_use" }],
+      [{ type: "text", text: "parent finished" }, { type: "done", stopReason: "end_turn" }],
+    ]);
+    const cap = ctx.cap;
+    let complete = 0;
+    ctx.cap = async (capability, op, args) => {
+      if (capability === "model" && op === "complete" && ++complete === 2) return new Promise(() => {});
+      return cap(capability, op, args);
+    };
+    const result = worker["agent.ask.v1"]({ prompt: "delegate this" }, { ...ctx, deadlineAt: Date.now() + 6_000 } as never);
+    await vi.advanceTimersByTimeAsync(2_000);
+    const out = await result;
+    expect(out.status).toBe("stopped");
+    expect(kv.get(`run:${out.runId}`)).toMatchObject({ childJobs: [{ state: "stopped" }] });
+  } finally { vi.useRealTimers(); }
+});
+
+it("bounds a stalled worker action call before the host cutoff", async () => {
+  vi.useFakeTimers();
+  try {
+    const { ctx } = fakeCtx([
+      [{ type: "tool_use", id: "note", name: "notes__create__v1", input: { text: "a" } }, { type: "done", stopReason: "tool_use" }],
+    ], () => new Promise(() => {}));
+    const result = worker["agent.ask.v1"]({ prompt: "save" }, { ...ctx, deadlineAt: Date.now() + 6_000 } as never);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect((await result).status).toBe("stopped");
+  } finally { vi.useRealTimers(); }
+});
+
+it("preserves live worker jobs and atomically stops jobs whose owner heartbeat expired", async () => {
+  const { ctx, kv } = fakeCtx([]);
+  const store = new AgentStore(createWorkerPlatform(ctx as never).store);
+  const run = { id: "parent", status: "running", resume: { heartbeatAt: Date.now() }, childJobs: [{ id: "child", state: "running", ownerDeadlineAt: Date.now() + 600_000 }] };
+  kv.set("run:parent", run);
+  expect((await store.getRun("parent"))?.childJobs![0].state).toBe("running");
+  run.resume.heartbeatAt -= 30_001;
+  expect((await store.getRun("parent"))?.childJobs![0].state).toBe("stopped");
+  expect(kv.get("run:parent")).toMatchObject({ childJobs: [{ state: "stopped" }] });
 });

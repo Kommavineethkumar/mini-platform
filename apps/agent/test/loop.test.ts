@@ -9,6 +9,24 @@ import { notOwn, FakePlatform, action, done, opts, text, tool } from "./fake";
 const blocks = (m: ModelMessage): ContentBlock[] => (typeof m.content === "string" ? [{ type: "text", text: m.content }] : m.content);
 
 describe("runTurn", () => {
+  it.each(["unchanged", "large output ".repeat(3000)])("corrects repeated successful reads once, then stops visibly (%#)", async (content) => {
+    const p = new FakePlatform({
+      actions: [action("files.read.v1", "none")],
+      invoke: () => ({ status: "ok", output: { content }, invocation: "i" }),
+      script: Array.from({ length: 8 }, (_, i) => [tool(`read-${i}`, "files__read__v1", { path: "a" }), done("tool_use")]),
+    });
+    const r = await runTurn(p, { text: "Read a", options: opts({ maxSteps: 20 }) });
+    expect(r.run).toMatchObject({ status: "stopped", reason: "no_progress" });
+    expect(r.text).toContain("kept repeating successful tool calls");
+    expect(p.invocations).toHaveLength(6);
+    expect(p.requests).toHaveLength(6);
+    expect(p.requests[2].system).not.toContain("You are repeating successful tool calls");
+    for (const req of p.requests.slice(3)) {
+      expect(req.system.split("You are repeating successful tool calls")).toHaveLength(2);
+      expect(req.system).toContain("change approach or give a final answer");
+    }
+  });
+
   it("answers with text only", async () => {
     const p = new FakePlatform({ script: [[text("Hello"), text(" there."), done("end_turn", 12, 3)]] });
     const r = await runTurn(p, { text: "Say hi", options: opts() });

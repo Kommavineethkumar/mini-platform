@@ -518,3 +518,15 @@ export interface MetricsHistory { intervalMs: number; capacity: number; samples:
 
 export type { SidebarEntry, SidebarEntryKind } from "./sidebar";
 export type { EngineActionRequest, EngineActionResult, BrowserTabDrag, TabDragState } from "./ui";
+
+/** host.process run/start: arguments are passed directly, without a shell. */
+export interface ProcessInput {
+  command: string; args?: string[]; cwd?: string; stdin?: string; timeoutMs?: number;
+  context?: { workspace?: string; project?: string };
+}
+export interface ProcessTaskStatus {
+  state: "running" | "exited" | "killed" | "timed_out";
+  exitCode?: number | null; startedAt: number; endedAt?: number | null;
+}
+/** cursor counts raw bytes including [stdout]/[stderr] chunk tags; data decodes UTF-8 lossily. */
+export interface ProcessTaskOutput { data: string; cursor: number; truncatedBefore: boolean }

@@ -1,9 +1,17 @@
+import { Scheduler, nextRun, parseScheduleCommand } from "../core/scheduler";
+import { startControllerScheduler } from "./controllerSchedules";
+import { expandSlashTemplate } from "../core/skills";
+import { loadFileCommands } from "../core/file-commands";
+import { netSnapshotDiffs } from "../core/snapshots";
+import { refreshBg } from "../core/bg-tasks";
 // UI-side state for the Agent app: conversations, runs, the session (with its follow-up queue), composer options.
 // The state's types live in uiState.ts; the bot actions (Bot Studio, responsibilities, Save as recipe) in
 // controllerBots.ts; images, rewinding a turn and bot schedules have pure helpers of their own.
 import type { InitInfo, Mini } from "@mini/sdk";
 import { estimateTokens, shouldCompact } from "../core/compact";
 import { RunSlots } from "../core/control";
+import { createGoal } from "../core/goal";
+import { discardInterruptedRun, findInterruptedRuns } from "../core/resume";
 import { MAIN_BRANCH_ID, branchFromItem, forkConversation, switchBranch } from "../core/branch";
 import { rewindFiles, type RewindFilesOptions } from "../core/rewind-files";
 import { AgentSession, compactChat, errMessage, runTurn, type Admit, type FollowUp, type Queued, type SessionState } from "../core/loop";
@@ -13,6 +21,7 @@ import { MemoryEngine, type ChatForget, type MemoryContext, type MemoryType, typ
 import { readSettings } from "../core/settings";
 import { parseSlash, skillAttachment } from "../core/skills";
 import { AgentStore, K, convSummary, titleFrom } from "../core/store";
+import { parseGoalCommand } from "../core/templates";
 import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ContextAttachment, type Conversation, type InteractionMode, type Mode, type PermissionRule, type PinnedContextItem, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type Run, type RunSummary, type Thinking, type TodoItem } from "../core/types";
 import { asActions, asModels, modelKey, parseModelKey, windowFor } from "../platform/common";
 import { createUiPlatform } from "../platform/ui";
@@ -163,6 +172,12 @@ export class Controller {
   /** The attachment chips of chats that are not open (`undefined` is the new chat): they belong to that chat's draft. */
   private chipsOf = new Map<string | undefined, ContextAttachment[]>();
   private lastQueued = "";
+  async refreshBackgroundTasks(run: Run, killId?: string) {
+    if (killId) await this.platform.bgKill?.(killId);
+    for (const task of run.bgTasks ?? []) if (task.state === "running") await refreshBg(this.platform, task);
+    await this.store.saveRun(run);
+    this.set({ runs: { ...this.state.runs, [run.id]: run } });
+  }
   private platform: AgentPlatform;
   private budgetResolve: ((a: "continue" | "stop") => void) | undefined;
   private listeners = new Set<() => void>();
@@ -175,6 +190,7 @@ export class Controller {
   private botEdits = new Map<string, BotSettings>();
   // ---- live sync (zero idle work): events wake the view; a timer runs only while a run is live and the view is seen
   private liveStarted = false;
+  private scheduler?: Scheduler;
   private disposed = false;
   private pollTimer: ReturnType<typeof setTimeout> | undefined;
   private pollDelay = LIVE_POLL_MS;
@@ -265,6 +281,7 @@ export class Controller {
       set: (patch) => this.set(patch),
       open: async (id) => { await this.open(id); },
       announce: () => this.announce(),
+      schedulesChanged: async () => { await this.refreshSchedules(); await this.scheduler?.tick(); },
       patchConv: (id, patch) => this.patchConv(id, patch),
       runBotTurn: (convId, text, extra, onRun, signal) => runTurn(this.platform, {
         text, conversationId: convId, mustExist: true,
@@ -357,6 +374,8 @@ export class Controller {
       maxSteps: this.maxSteps(),
       thinking: this.state.thinking,
       contextWindow: windowFor(this.state.models, pm.provider, pm.model),
+      costBudgetUsd: cfg.costBudgetUsd,
+      modelPrices: cfg.modelPrices,
       tokenBudget: cfg.tokenBudget,
       memory: cfg.memory,
       memoryConfig: cfg.memoryConfig,
@@ -532,6 +551,7 @@ export class Controller {
     clearTimeout(this.bindRetry);
     this.disposed = true;
     this.bots.dispose();
+    this.scheduler?.stop();
     this.stopPoll();
     clearTimeout(this.wakeTimer);
     clearTimeout(this.tasksTimer);
@@ -555,6 +575,7 @@ export class Controller {
   // ---------------------------------------------------------------- loading
 
   async load(opts: { conversationId?: string; openLast?: boolean } = {}) {
+    await this.refreshInterrupted();
     let [convs] = await Promise.all([this.store.listConversations().catch(() => []), this.loadModels(), this.loadActions(), this.loadSkills(), this.loadEffort(), this.unsent.load()]);
     // Moves out of a bot's journal that a view left unfinished (it crashed, or lost an answer) are finished or undone.
     void this.settleAllTransfers();
@@ -571,7 +592,8 @@ export class Controller {
       if (found.some(Boolean)) convs = await this.store.listConversations().catch(() => convs);
     }
     this.set({ convs, ready: true });
-    void this.loadTemplates();
+    await this.loadTemplates();
+    await this.startSchedules();
     let id = opts.conversationId;
     if (!id && opts.openLast) {
       const last = await this.mini.kv.get<string>(LAST_CONV).catch(() => undefined);
@@ -761,6 +783,7 @@ export class Controller {
   async open(id: string | undefined): Promise<boolean> {
     if (!id) {
       this.newChat();
+      await this.loadTemplates();
       return true;
     }
     const seq = ++this.navSeq;
@@ -779,7 +802,11 @@ export class Controller {
     await Promise.all(runIds.map(async (r) => {
       if (live === r && runs[r]) return; // the running run streams in through events
       const run = await this.store.getRun(r);
-      if (run) runs[r] = run;
+      if (run) {
+        for (const task of run.bgTasks ?? []) if (task.state === "running") await refreshBg(this.platform, task).catch(() => undefined);
+        if (run.bgTasks?.length) await this.store.saveRun(run);
+        runs[r] = run;
+      }
     }));
     const gen = this.failedSendGen;
     const outbox = await this.platform.store.get<Queued[]>(K.outbox(id));
@@ -817,6 +844,7 @@ export class Controller {
     } catch {
       // outside the shell
     }
+    await this.loadTemplates();
     return true;
   }
 
@@ -939,6 +967,7 @@ export class Controller {
   /** A new, empty chat. Runs in other chats keep going. */
   newChat() {
     this.enterNewChat(true);
+    void this.loadTemplates();
   }
 
   /** `restore`: a kept unsent message comes back into it if it is empty (not when one is being restored by hand). */
@@ -1176,16 +1205,17 @@ export class Controller {
     await this.patchConv(conv.id, { seenAt: Date.now() }).catch(() => {});
   }
 
-  /** Search titles and what you wrote. An empty query clears the search. */
-  async runSearch(query: string) {
+  /** Search titles and user/assistant messages. An empty query clears the search. */
+  async runSearch(query: string, conversationIds?: readonly string[]) {
     const q = query.trim();
     if (!q) {
       this.set({ search: { query: "", hits: null } });
       return;
     }
-    this.set({ search: { query: q, hits: this.state.search.hits } });
-    const hits = await this.store.searchConversations(q).catch(() => []);
-    if (this.state.search.query === q) this.set({ search: { query: q, hits } });
+    const search = { query: q, hits: null };
+    this.set({ search });
+    const hits = await this.store.searchConversations(q, 30, conversationIds).catch(() => []);
+    if (this.state.search === search) this.set({ search: { query: q, hits } });
   }
 
   // ---- drafts (DC3: deleted with the chat)
@@ -1676,6 +1706,21 @@ export class Controller {
   async send(text: string, opts: SendOptions = {}): Promise<boolean | void> {
     const t = text.trim();
     if (!t) return;
+    if (!opts.literal && /^\/schedule(?:\s|$)/i.test(t)) {
+      try { return await this.scheduleCommand(t); } catch (e) { this.note(errMessage(e)); return false; }
+    }
+    const resume = !opts.literal && /^\/resume(?:\s+(\S+))?$/i.exec(t);
+    if (resume) {
+      const runId = resume[1] ?? this.state.conv?.lastRunId;
+      if (!runId) { this.set({ error: "There is no interrupted run in this chat." }); return; }
+      void this.resumeInterrupted(runId);
+      return true;
+    }
+    if (!opts.literal && parseGoalCommand(t)) return this.goalCommand(t.replace(/^\/goal\b/i, "").trim());
+    if (!opts.literal) {
+      const expanded = expandSlashTemplate(text, this.state.templates);
+      if (expanded) { this.applyCommandOptions(expanded.template); return this.send(expanded.text, { ...opts, literal: true }); }
+    }
     const sendMode = this.state.interactionMode;
     if (this.state.failedSend) { this.set({ error: "Resolve the unsent message before sending another." }); return; }
     if (!this.state.models.length) {
@@ -2215,6 +2260,73 @@ export class Controller {
 
   // ---------------------------------------------------------------- v2: modes, plans and reviews
 
+  /** Set, inspect or control the goal belonging to the open chat. */
+  async goalCommand(arg: string): Promise<boolean> {
+    const command = parseGoalCommand(`/goal${arg ? ` ${arg}` : ""}`);
+    if (!command) return false;
+    try {
+      if (command.kind === "show") {
+        const goal = this.state.conv?.goal;
+        this.set({ inspectorOpen: true, inspectorTab: "plan", info: goal ? `Goal (${goal.status}): ${goal.objective}` : "There is no goal in this chat." });
+        return true;
+      }
+      let id = this.state.conv?.id;
+      if (command.kind === "create") {
+        if (this.state.session.running) throw new Error("Wait for the current run to finish before setting a new goal.");
+        const created = createGoal({ objective: command.objective, criteria: command.criteria, now: Date.now(), newId: partId });
+        if ("error" in created) throw new Error(created.error);
+        if (!id) {
+          const navigation = this.navSeq;
+          const attachments = this.state.attachments;
+          const at = Date.now();
+          id = partId("conv");
+          const conv: Conversation = { id, title: titleFrom(command.objective), createdAt: at, updatedAt: at, items: [], history: [], goal: created.goal, goalRevision: globalThis.crypto.randomUUID() };
+          await this.store.saveConversation(conv);
+          if (navigation !== this.navSeq || this.state.conv) return true;
+          if (!await this.open(id)) return true;
+          if (attachments.length) {
+            this.chipsOf.delete(undefined);
+            this.set({ attachments });
+          }
+        } else {
+          const saved = await this.store.modifyConversation(id, (conv) => {
+            conv.goal = created.goal;
+            conv.goalRevision = globalThis.crypto.randomUUID();
+          });
+          if (!saved) throw new Error("This chat no longer exists.");
+          if (this.state.conv?.id === id) this.set({ conv: this.withListFields(saved) });
+        }
+        this.announce();
+        this.set({ inspectorOpen: true, inspectorTab: "plan", info: "Goal set. The agent will propose success criteria." });
+        if (this.state.conv?.id === id && this.state.models.length) await this.send(command.objective, { literal: true });
+        return true;
+      }
+      if (!id) throw new Error("There is no goal in this chat.");
+      const saved = await this.store.modifyConversation(id, (conv) => {
+        const goal = conv.goal;
+        if (!goal) throw new Error("There is no goal in this chat.");
+        if (command.kind === "clear") delete conv.goal;
+        else if (command.kind === "pause") {
+          if (goal.status !== "active" && goal.status !== "paused") throw new Error(`A ${goal.status} goal cannot be paused.`);
+          conv.goal = { ...goal, status: "paused", updatedAt: Date.now(), stopReason: "paused" };
+        } else {
+          if (goal.status === "complete") throw new Error("A completed goal cannot be resumed. Set a new goal instead.");
+          const { blockedReason: _blockedReason, stopReason: _stopReason, ...rest } = goal;
+          conv.goal = { ...rest, status: "active", updatedAt: Date.now() };
+        }
+        conv.goalRevision = globalThis.crypto.randomUUID();
+      });
+      if (!saved) throw new Error("This chat no longer exists.");
+      if (this.state.conv?.id === id) this.set({ conv: this.withListFields(saved), inspectorOpen: true, inspectorTab: "plan", info: `Goal ${command.kind === "clear" ? "cleared" : command.kind === "pause" ? "paused" : "resumed"}.` });
+      this.announce();
+      if (command.kind === "resume" && this.state.conv?.id === id && !this.state.session.running && this.state.models.length) await this.send("Continue working toward the goal.", { literal: true, attachments: [] });
+      return true;
+    } catch (e) {
+      this.set({ error: errMessage(e) });
+      return false;
+    }
+  }
+
   setInteractionMode(mode: InteractionMode) {
     this.set({ interactionMode: mode });
     // Remember the choice on the open chat too, so reopening it comes back in the same mode. A running chat is left alone.
@@ -2451,13 +2563,78 @@ export class Controller {
     });
   }
 
+  async refreshSchedules() {
+    this.set({ schedules: await this.store.listSchedules() });
+  }
+
+  async changeSchedule(id: string, enabled?: boolean) {
+    const schedule = (await this.store.listSchedules()).find(s => s.id === id);
+    if (!schedule) return;
+    if (enabled === undefined) {
+      await this.store.deleteSchedule(id);
+      if (schedule.bot) await this.store.modifyConversation(schedule.chatId, chat => { chat.botTriggers = chat.botTriggers?.filter(t => t.id !== id); });
+    }
+    else await this.store.saveSchedule({ ...schedule, enabled, nextRunAt: enabled ? nextRun(schedule.expression, Date.now(), schedule.timeZone) : schedule.nextRunAt });
+    await this.refreshSchedules();
+    await this.scheduler?.tick();
+    this.announce();
+  }
+
+  private async scheduleCommand(text: string): Promise<boolean> {
+    const command = parseScheduleCommand(text);
+    if (!command) return false;
+    if (command.kind === "list") { await this.refreshSchedules(); return true; }
+    if (command.kind === "delete") { await this.changeSchedule(command.id); return true; }
+    if (!this.state.conv) {
+      const at = Date.now();
+      const chat: Conversation = { id: partId("conv"), title: titleFrom(command.prompt), createdAt: at, updatedAt: at, items: [], history: [] };
+      await this.store.saveConversation(chat);
+      await this.open(chat.id);
+    }
+    const chat = this.state.conv;
+    if (!chat) throw new Error("Open a chat before creating a schedule.");
+    await this.store.saveSchedule({ id: partId("schedule"), chatId: chat.id, bot: !!chat.bot, expression: command.expression, prompt: command.prompt, enabled: true, nextRunAt: nextRun(command.expression, Date.now()) });
+    await this.refreshSchedules();
+    await this.scheduler?.tick();
+    this.announce();
+    return true;
+  }
+
+  private schedulerStarting?: Promise<void>;
+  private startSchedules() {
+    if (this.scheduler || this.disposed) return Promise.resolve();
+    // One start at a time: two overlapping calls would otherwise create two schedulers that both fire.
+    return (this.schedulerStarting ??= this.startSchedulesOnce().finally(() => { this.schedulerStarting = undefined; }));
+  }
+  private async startSchedulesOnce() {
+    const ctl = this;
+    const scheduler = await startControllerScheduler({
+      get state() { return ctl.state; }, get disposed() { return ctl.disposed; },
+      store: this.store, mini: this.mini, platform: this.platform,
+      note: text => this.note(text), runOptions: id => this.runOptions(id),
+      refreshSchedules: () => this.refreshSchedules(), reload: id => this.open(id),
+    });
+    if (this.disposed) { scheduler?.stop(); return; }
+    this.scheduler = scheduler;
+  }
+
+  applyCommandOptions(template: PromptTemplate) {
+    if (template.mode) this.setMode(stricterMode(this.state.mode, template.mode));
+    if (template.model) this.setModel(template.model);
+  }
+
+  private templateLoad = 0;
   private async loadTemplates() {
+    const generation = ++this.templateLoad;
+    const context = this.memoryContext();
     try {
       const list = await this.mini.kv.get<PromptTemplate[]>(TEMPLATES_KEY);
       if (Array.isArray(list)) this.set({ templates: list.filter((t) => t && typeof t.name === "string" && typeof t.body === "string") });
-    } catch {
-      // no storage: only the built-in templates
-    }
+    } catch { /* Built-ins remain available. */ }
+    const result = await loadFileCommands(this.platform, { mode: this.state.mode, task: "Load slash commands", scope: context, rules: this.state.conv?.permissionRules });
+    if (generation !== this.templateLoad || this.disposed) return;
+    this.set({ templates: [...result.commands, ...this.state.templates.filter(t => !t.id.startsWith("file:") && !result.commands.some(c => c.name === t.name))] });
+    if (result.warnings.length) this.note(result.warnings.join("\n"));
   }
 
   /** Save one of the person's prompt templates; one with the same name is replaced. */
@@ -2470,14 +2647,14 @@ export class Controller {
     const others = this.state.templates.filter((t) => t.name !== name);
     if (others.length >= MAX_TEMPLATES) throw new Error(`You can keep at most ${MAX_TEMPLATES} templates; delete one first.`);
     const templates = [next, ...others];
-    await this.mini.kv.set(TEMPLATES_KEY, templates);
+    await this.mini.kv.set(TEMPLATES_KEY, templates.filter(t => !t.id.startsWith("file:")));
     this.set({ templates });
   }
 
   async deleteTemplate(id: string): Promise<void> {
     const templates = this.state.templates.filter((t) => t.id !== id);
     if (templates.length === this.state.templates.length) return;
-    await this.mini.kv.set(TEMPLATES_KEY, templates);
+    await this.mini.kv.set(TEMPLATES_KEY, templates.filter(t => !t.id.startsWith("file:")));
     this.set({ templates });
   }
 
@@ -2530,34 +2707,53 @@ export class Controller {
   }
 
   /** Status and the diff for one scope of the open chat's repository. `base` compares a worktree branch with where it started. */
-  async gitChanges(scope: ChangeScope): Promise<{ status: GitStatus; diff: GitDiff }> {
+  async gitChanges(scope: ChangeScope, target = { ...this.gitRepo(), base: this.state.conv?.worktree?.baseCommit ?? this.state.conv?.worktree?.base }): Promise<{ status: GitStatus; diff: GitDiff }> {
     const g = this.git();
-    const r = this.gitRepo();
-    const base = scope === "base" ? this.state.conv?.worktree?.base : undefined;
+    const r = { repo: target.repo };
+    const base = scope === "base" ? target.base : undefined;
     if (scope === "base" && !base) throw new Error("This chat has no base branch to compare with.");
     const [status, diff] = await Promise.all([
       g.status(r),
-      g.diff({ ...r, ...(scope === "staged" ? { staged: true } : {}), ...(base ? { base } : {}), ...(scope === "unstaged" ? { includeUntracked: true } : {}) }),
+      g.diff({ ...r, stat: true, ...(scope === "staged" ? { staged: true } : {}), ...(base ? { base } : {}), ...(scope === "unstaged" ? { includeUntracked: true } : {}) }),
     ]);
     return { status, diff };
   }
 
-  async gitStage(paths: string[], stage: boolean): Promise<GitStatus> {
+  gitPatch(scope: ChangeScope, path: string, target: { repo?: string; base?: string }) {
+    return this.git().diff({ repo: target.repo, paths: [path], staged: scope === "staged", ...(scope === "base" ? { base: target.base } : {}), includeUntracked: scope === "unstaged" });
+  }
+
+  gitStageHunk(opts: import("@mini/types").GitHunkOptions, reverse = false) {
+    return reverse ? this.git().unstageHunk(opts) : this.git().stageHunk(opts);
+  }
+
+  async gitCreatePR(repo: string, prefill: { title: string; body: string }) {
+    const result = await this.git().push({ repo });
+    return result.url + encodeURIComponent(result.branch) + "?" + new URLSearchParams({ expand: "1", ...prefill });
+  }
+
+  netRunDiffs(files: import("../core/types").FileSnapshot[]) {
+    return netSnapshotDiffs(this.platform.store, files);
+  }
+
+  async gitStage(paths: string[], stage: boolean, target = this.gitRepo()): Promise<GitStatus> {
     const g = this.git();
-    const r = this.gitRepo();
+    const r = target;
     return stage ? g.stage({ ...r, ...(paths.length ? { paths } : { all: true }) }) : g.unstage({ ...r, ...(paths.length ? { paths } : { all: true }) });
   }
 
   /** Throw away work-tree changes (and, with `untracked`, new files) at these paths. The host asks the person first. */
-  async gitDiscard(paths: string[], untracked: boolean): Promise<GitStatus> {
-    return this.git().discard({ ...this.gitRepo(), paths, untracked });
+  async gitDiscard(paths: string[], untracked: boolean, target: { repo: string }): Promise<GitStatus> {
+    return this.git().discard({ ...target, paths, untracked });
   }
 
-  async gitCommit(message: string, opts: { all?: boolean } = {}) {
+  async gitCommit(message: string, opts: { all?: boolean } = {}, target = this.gitRepo()) {
     const text = message.trim();
     if (!text) throw new Error("Write a commit message first.");
-    return this.git().commit({ ...this.gitRepo(), message: text, ...(opts.all ? { all: true } : {}) });
+    return this.git().commit({ ...target, message: text, ...(opts.all ? { all: true } : {}) });
   }
+
+  gitBranches() { return this.git().branches(this.gitRepo()); }
 
   /**
    * A worktree thread: make a branch and a worktree for it (under `.mini/worktrees/` of the repository), then a new chat
@@ -2574,7 +2770,7 @@ export class Controller {
       const added = await g.worktreeAdd({ branch, ...(base ? { base } : {}) });
       const cur = this.state.conv;
       const conv = worktreeConversation(
-        { path: added.path, branch: added.branch, ...(base ? { base } : {}), repo: added.repo, createdAt: Date.now() },
+        { path: added.path, branch: added.branch, ...(added.head ? { baseCommit: added.head } : {}), ...(base ? { base } : {}), repo: added.repo, createdAt: Date.now() },
         { id: partId("conv"), ...(opts.title ? { title: opts.title } : {}), ...(cur?.projectId ? { project: { project: cur.project, projectId: cur.projectId, projectWorkspace: cur.projectWorkspace } } : {}) },
       );
       await this.store.saveConversation(conv);
@@ -2593,14 +2789,19 @@ export class Controller {
     const conv = this.state.conv?.id === convId ? this.state.conv : this.state.convs.find((x) => x.id === convId);
     const wt = conv?.worktree;
     if (!wt) return false;
-    if (this.state.sessions[convId]?.running) { this.set({ error: "Wait for the run to finish first." }); return false; }
+    // Forks share their source's worktree: every chat on this checkout must be idle, and all of them let go of it.
+    const sharing = [...new Set([convId, ...this.state.convs.filter((x) => x.worktree?.path === wt.path).map((x) => x.id)])];
+    if (sharing.some((id) => this.state.sessions[id]?.running)) {
+      this.set({ error: sharing.length > 1 ? "Another chat on this worktree is running. Wait for it to finish first." : "Wait for the run to finish first." });
+      return false;
+    }
     try {
       await this.git().worktreeRemove({ repo: wt.repo, path: wt.path, ...(opts.deleteBranch ? { deleteBranch: true } : {}), ...(opts.force ? { force: true } : {}) });
     } catch (e) {
       this.set({ error: `Could not remove the worktree: ${errMessage(e)}` });
       return false;
     }
-    await this.patchConv(convId, { worktree: undefined });
+    for (const id of sharing) await this.patchConv(id, { worktree: undefined }).catch(() => {});
     return true;
   }
 
@@ -3080,6 +3281,46 @@ export class Controller {
       this.announce();
     }
     this.markPause(runId, "none");
+  }
+
+  async refreshInterrupted(): Promise<void> {
+    if (this.disposed) return;
+    const runs = await findInterruptedRuns(this.store).catch((): Run[] => []);
+    if (!runs.length) return;
+    const byId = { ...this.state.runs };
+    for (const run of runs) byId[run.id] = run;
+    const convs = await this.store.listConversations().catch(() => this.state.convs);
+    const current = this.state.conv && runs.some((run) => run.conversationId === this.state.conv?.id)
+      ? await this.store.getConversation(this.state.conv.id).catch(() => undefined) : undefined;
+    this.set({ runs: byId, convs, ...(current ? { conv: current } : {}) });
+    this.tasksChanged();
+    this.announce();
+  }
+
+  async resumeInterrupted(runId: string): Promise<void> {
+    try {
+      const run = await this.store.getRun(runId);
+      if (!run || run.status !== "interrupted") throw new Error("This run is not interrupted.");
+      let session = this.sessionMap.get(run.conversationId);
+      if (!session) this.sessionMap.set(run.conversationId, (session = this.makeSession(run.conversationId)));
+      await session.resumeInterrupted(runId);
+    } catch (error) {
+      const run = await this.store.getRun(runId).catch(() => undefined);
+      const conv = run ? await this.store.getConversation(run.conversationId).catch(() => undefined) : undefined;
+      this.set({ error: errMessage(error), ...(run ? { runs: { ...this.state.runs, [run.id]: run } } : {}), ...(conv && this.state.conv?.id === conv.id ? { conv } : {}) });
+      await this.refreshList();
+    }
+  }
+
+  async discardInterrupted(runId: string): Promise<void> {
+    try {
+      const run = await discardInterruptedRun(this.store, runId);
+      const conv = await this.store.getConversation(run.conversationId);
+      this.set({ runs: { ...this.state.runs, [run.id]: run }, ...(conv && this.state.conv?.id === conv.id ? { conv } : {}) });
+      await this.refreshList();
+      this.tasksChanged();
+      this.announce();
+    } catch (error) { this.set({ error: errMessage(error) }); }
   }
 
   private markPause(runId: string, how: "pausing" | "paused" | "none") {
@@ -3671,6 +3912,7 @@ export class Controller {
   private async pollOnce() {
     this.pollTimer = undefined;
     if (this.disposed) return;
+    await this.refreshInterrupted();
     const changed = await this.runSync();
     // A run that keeps changing is followed every 2 s; one that looks stuck is checked less and less often, up to every 30 s.
     this.pollDelay = nextPollDelay(this.pollDelay, changed, this.ownRunning());
@@ -3679,6 +3921,7 @@ export class Controller {
 
   /** One sync at a time; a reason that arrives meanwhile runs it once more. */
   private runSync(): Promise<boolean> {
+    void this.scheduler?.tick();
     if (this.inflight) {
       this.syncAgain = true;
       return this.inflight;

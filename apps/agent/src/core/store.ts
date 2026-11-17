@@ -546,6 +546,10 @@ export function storableConversation(c: Conversation): Conversation {
 function withStoredListFields(c: Conversation, cur: Conversation | undefined): Conversation {
   if (!cur) return c;
   const out: Conversation = { ...c, pinned: cur.pinned, archived: cur.archived, project: cur.project, projectId: cur.projectId, projectWorkspace: cur.projectWorkspace, memoryOff: cur.memoryOff };
+  if (cur.goalRevision !== c.goalRevision) {
+    out.goal = cur.goal;
+    out.goalRevision = cur.goalRevision;
+  }
   if (out.projectId === undefined) delete out.projectId;
   if (out.projectWorkspace === undefined) delete out.projectWorkspace;
   if (out.memoryOff === undefined) delete out.memoryOff;
@@ -558,7 +562,7 @@ function withStoredListFields(c: Conversation, cur: Conversation | undefined): C
   return out;
 }
 
-const LIST_FIELDS = ["pinned", "archived", "project", "projectId", "projectWorkspace", "memoryOff", "seenAt", "title", "titleSet", "botScheduleHint"] as const satisfies readonly (keyof Conversation)[];
+const LIST_FIELDS = ["pinned", "archived", "project", "projectId", "projectWorkspace", "memoryOff", "seenAt", "title", "titleSet", "botScheduleHint", "goal", "goalRevision"] as const satisfies readonly (keyof Conversation)[];
 
 /** Keep a copy someone holds for long (a run's) in step with the list fields its save took from storage. */
 export function adoptListFields(held: Conversation, saved: Conversation): void {
@@ -615,6 +619,7 @@ export function convSummary(c: Conversation): ConversationSummary {
     ...(c.archived ? { archived: true } : {}),
     ...(c.project ? { project: c.project } : {}),
     ...(c.projectId ? { projectId: c.projectId } : {}),
+    ...(c.projectWorkspace ? { projectWorkspace: c.projectWorkspace } : {}),
     ...(c.memoryOff ? { memoryOff: true } : {}),
     ...(isUnread(c) ? { unread: true } : {}),
     ...(c.interactionMode && c.interactionMode !== "act" ? { interactionMode: c.interactionMode } : {}),
@@ -1150,6 +1155,33 @@ export class AgentStore {
    * durable repair marker (`K.unindexed`). A reconcile that fails leaves the list as it is; the chats stay marked and are
    * tried again on the next list.
    */
+  async listSchedules(): Promise<import("./types").ChatSchedule[]> {
+    return await this.kv.get<import("./types").ChatSchedule[]>("agent:schedules:v1") ?? [];
+  }
+
+  private async mutateSchedules(change: (list: import("./types").ChatSchedule[]) => import("./types").ChatSchedule[] | false): Promise<boolean> {
+    const key = "agent:schedules:v1";
+    for (let attempt = 0; attempt < 20; attempt++) {
+      const previous = await this.kv.get<import("./types").ChatSchedule[]>(key);
+      const next = change(previous ?? []);
+      if (next === false) return false;
+      if (!this.kv.compareExchange) { await this.kv.set(key, next); return true; }
+      if (await this.kv.compareExchange(key, previous, next)) return true;
+    }
+    throw new Error("Schedules changed concurrently; try again.");
+  }
+
+  async saveSchedule(schedule: import("./types").ChatSchedule, expectedNextRunAt?: number): Promise<boolean> {
+    return this.mutateSchedules(list => {
+      if (expectedNextRunAt !== undefined && !list.some(s => s.id === schedule.id && s.enabled && s.nextRunAt === expectedNextRunAt)) return false;
+      return [...list.filter(s => s.id !== schedule.id), schedule];
+    });
+  }
+
+  async deleteSchedule(id: string): Promise<void> {
+    await this.mutateSchedules(list => list.filter(s => s.id !== id));
+  }
+
   async listConversations(): Promise<ConversationSummary[]> {
     const pending = await this.kv.get<unknown>(K.convIndexPending).catch(() => undefined);
     if (Array.isArray(pending) && pending.length) await this.reconcileIndex().catch(() => undefined);
@@ -1279,7 +1311,7 @@ export class AgentStore {
    * `ConversationIndexError` when the record holds the save but the list may not, and `ConversationWriteUncertainError`
    * when it is not known whether the record holds it.
    */
-  saveConversation(c: Conversation, o: { raw?: boolean } = {}): Promise<Conversation> {
+  saveConversation(c: Conversation, o: { raw?: boolean; expectedExecution?: Conversation["executionOwner"] } = {}): Promise<Conversation> {
     return this.serial(K.conv(c.id), () => this.writeConversation(c, o));
   }
 
@@ -1287,7 +1319,7 @@ export class AgentStore {
    * Compare-and-swap like every other chat write (`casConversation`), so a list-field edit (pin, archive, name, project,
    * seen) another view or worker lands between the read and the write is merged on the retry instead of written over.
    */
-  private async writeConversation(c: Conversation, o: { raw?: boolean }): Promise<Conversation> {
+  private async writeConversation(c: Conversation, o: { raw?: boolean; expectedExecution?: Conversation["executionOwner"] }): Promise<Conversation> {
     const id = c.id;
     // Every save is marked before it commits (`IndexMark`) and stamps its token into the stored chat: if it commits and its
     // index entry then fails, or the process dies between the two, the next list brings it in. A mark that fails saves nothing.
@@ -1397,7 +1429,7 @@ export class AgentStore {
    * write identity (`WRITE_ID`), so a storage call that fails ambiguously is resolved by reading back: this write landed,
    * or the value is fenced against it ever landing (a definitive failure, its error thrown), or it stays uncertain.
    */
-  private async commitRecord(c: Conversation, o: { raw?: boolean }, attempt: string, v: string): Promise<Conversation> {
+  private async commitRecord(c: Conversation, o: { raw?: boolean; expectedExecution?: Conversation["executionOwner"] }, attempt: string, v: string): Promise<Conversation> {
     const key = K.conv(c.id);
     const cas = this.kv.compareExchange?.bind(this.kv);
     let atomic = !!cas;
@@ -1405,6 +1437,11 @@ export class AgentStore {
       const observed = await this.rawRecord(c.id);
       if (fencesOf(observed).includes(attempt)) throw new ConversationFencedError(c.id);
       if (await this.isDeleted(c.id)) throw new ConversationDeletedError(c.id);
+      const current = bareRecord(observed);
+      // Field by field: the host hands JSON back with its keys sorted, so a whole-object string compare never matches.
+      const owner = current?.executionOwner;
+      if (o.expectedExecution && (current?.lastRunId !== o.expectedExecution.runId || owner?.runId !== o.expectedExecution.runId || owner.ownerId !== o.expectedExecution.ownerId || owner.generation !== o.expectedExecution.generation)) throw new ConversationFencedError(c.id);
+      if (!o.expectedExecution && c.executionOwner && current?.executionOwner && (current.lastStatus === "running" || current.lastStatus === "waiting") && current.executionOwner.runId !== c.executionOwner.runId) throw new Error("This chat already has a running task.");
       const next = o.raw ? c : withStoredListFields(c, bareRecord(observed));
       const writeId = `${attempt}:${tries}`;
       const fences = fencesOf(observed);
@@ -1654,6 +1691,10 @@ export class AgentStore {
     for (let tries = 0; tries < 50; tries++) {
       const cur = await this.kv.get<unknown>(key);
       if (isRunTombstone(cur)) throw new ConversationDeletedError(owner ?? r.conversationId);
+      const held = cur && typeof cur === "object" ? (cur as Run).resume : undefined;
+      if (held && (!r.resume || held.ownerId !== r.resume.ownerId || held.generation !== r.resume.generation)) {
+        throw new Error("This run was taken over by another owner.");
+      }
       const ok = await this.tryCas(key, cur, r);
       // No compare-and-swap: deletion is refused on such a host (`beginDeletion`), so no fence can exist to lose.
       if (ok === undefined) { await this.kv.set(key, r); return; }
@@ -2016,6 +2057,7 @@ export class AgentStore {
         delete next.projectId;
         delete next.projectWorkspace;
       }
+      if (next.projectId !== c.projectId || next.projectWorkspace !== c.projectWorkspace || next.worktree?.path !== c.worktree?.path) delete next.projectContext;
       if (patch.memoryOff === false) delete next.memoryOff;
       if ("worktree" in patch && !patch.worktree) delete next.worktree;
       if ("botModel" in patch && !patch.botModel) delete next.botModel;
@@ -2041,27 +2083,8 @@ export class AgentStore {
   }
 
   /** Chats whose title or messages contain every word of `query` (newest first), with a short excerpt. */
-  async searchConversations(query: string, limit = 30): Promise<{ id: string; title: string; excerpt?: string }[]> {
-    const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-    if (!words.length) return [];
-    const out: { id: string; title: string; excerpt?: string }[] = [];
-    for (const sum of (await this.listConversations()).slice(0, 200)) {
-      if (out.length >= limit) break;
-      const title = sum.title.toLowerCase();
-      if (words.every((w) => title.includes(w))) {
-        out.push({ id: sum.id, title: sum.title });
-        continue;
-      }
-      const c = await this.getConversation(sum.id);
-      if (!c) continue;
-      const texts = c.items.filter((i): i is Extract<typeof i, { kind: "user" }> => i.kind === "user").map((i) => i.text);
-      const hit = texts.find((t) => words.every((w) => t.toLowerCase().includes(w)));
-      if (hit) {
-        const at = hit.toLowerCase().indexOf(words[0]);
-        out.push({ id: sum.id, title: sum.title, excerpt: (at > 30 ? "…" : "") + hit.slice(Math.max(0, at - 30), at + 90).replace(/\s+/g, " ").trim() });
-      }
-    }
-    return out;
+  async searchConversations(query: string, limit = 30, conversationIds?: readonly string[]): Promise<{ id: string; title: string; excerpt?: string }[]> {
+    return (await this.fullTextSearch(query, { limit, conversationIds })).map((h) => ({ id: h.id, title: h.title, excerpt: h.preview }));
   }
 
   /**
@@ -2070,11 +2093,11 @@ export class AgentStore {
    * title holds every word come first, then the rest, each newest first. A hit's `preview` holds the words its title
    * lacks, so a caller that filters on `title + summary + preview` (the shell's palette) keeps every hit.
    */
-  async fullTextSearch(query: string, o: { limit?: number; includeBots?: boolean } = {}): Promise<ConversationSearchHit[]> {
+  async fullTextSearch(query: string, o: { limit?: number; includeBots?: boolean; conversationIds?: readonly string[] } = {}): Promise<ConversationSearchHit[]> {
     const words = searchWords(query);
     if (!words.length) return [];
     const limit = typeof o.limit === "number" && Number.isFinite(o.limit) ? Math.max(1, Math.min(MAX_SEARCH_LIMIT, Math.floor(o.limit))) : DEFAULT_SEARCH_LIMIT;
-    const list = (await this.listConversations()).filter((s) => o.includeBots !== false || !s.bot).sort((a, b) => b.updatedAt - a.updatedAt);
+    const list = (await this.listConversations()).filter((s) => (o.includeBots !== false || !s.bot) && (!o.conversationIds || o.conversationIds.includes(s.id))).sort((a, b) => b.updatedAt - a.updatedAt);
     const inTitle = (s: ConversationSummary, w: string) => (s.title ?? "").toLowerCase().includes(w);
     const titled = list.filter((s) => words.every((w) => inTitle(s, w)));
     const hits: ConversationSearchHit[] = [];
@@ -2110,7 +2133,28 @@ export class AgentStore {
   }
   async getRun(id: string): Promise<Run | undefined> {
     const v = await this.kv.get<unknown>(K.run(id));
-    return v === undefined || v === null || isRunTombstone(v) ? undefined : (v as Run);
+    if (v === undefined || v === null || isRunTombstone(v)) return undefined;
+    const original = v as Run;
+    const now = Date.now();
+    const ownerGone = !["running", "waiting"].includes(original.status)
+      || (original.resume !== undefined && now - original.resume.heartbeatAt > 30_000);
+    const orphaned = (job: NonNullable<Run["childJobs"]>[number]) => job.state === "running"
+      && job.ownerDeadlineAt !== undefined && (ownerGone || now >= job.ownerDeadlineAt);
+    if (!original.childJobs?.some(orphaned)) return original;
+    // The resume heartbeat expires after 30s; the host deadline also bounds
+    // owners that crashed before their first heartbeat. Persist atomically so
+    // resume's ownership CAS sees this same record.
+    const run = { ...original, childJobs: original.childJobs.map((job) => orphaned(job)
+      ? { ...job, state: "stopped" as const, endedAt: Math.min(now, job.ownerDeadlineAt ?? now) } : job) };
+    if (this.kv.compareExchange && !await this.kv.compareExchange(K.run(id), original, run)) return this.getRun(id);
+    return run;
+  }
+  /** Repair an index entry without rewriting a run a live owner may be changing. */
+  async refreshRunIndex(id: string): Promise<void> {
+    const run = await this.getRun(id);
+    if (!run) return;
+    this.indexed.delete(id);
+    await this.admitIndexEntry(run, runOwner(run));
   }
   /**
    * Save run `r`. Saves of one run are serialized (each writes the run as it is when its turn comes). Every run (indexed
@@ -2192,12 +2236,17 @@ export class AgentStore {
 }
 
 /** In-memory KvStore (tests, previews). */
+/** Object keys sorted, recursively: how Mini's host hands back stored JSON (serde_json without preserve_order). */
+const sortKeys = (v: unknown): unknown => Array.isArray(v) ? v.map(sortKeys) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sortKeys((v as Record<string, unknown>)[k])])) : v;
 export class MemoryKv implements KvStore {
   data = new Map<string, unknown>();
+  /** `sortKeys`: store values the way the real host does, keys sorted, so key-order assumptions show up in tests. */
+  constructor(private readonly o: { sortKeys?: boolean } = {}) {}
+  private sorted = (v: unknown) => (this.o.sortKeys ? sortKeys(structuredClone(v)) : structuredClone(v));
   async compareExchange(key: string, expected: unknown | undefined, replacement: unknown | undefined): Promise<boolean> {
-    if (JSON.stringify(this.data.get(key)) !== JSON.stringify(expected)) return false;
+    if (JSON.stringify(this.data.get(key)) !== JSON.stringify(this.o.sortKeys ? sortKeys(expected) : expected)) return false;
     if (replacement === undefined) this.data.delete(key);
-    else this.data.set(key, structuredClone(replacement));
+    else this.data.set(key, this.sorted(replacement));
     return true;
   }
   async get<T>(key: string): Promise<T | undefined> {
@@ -2205,7 +2254,7 @@ export class MemoryKv implements KvStore {
     return v === undefined ? undefined : (structuredClone(v) as T);
   }
   async set(key: string, value: unknown): Promise<void> {
-    this.data.set(key, structuredClone(value));
+    this.data.set(key, this.sorted(value));
   }
   async delete(key: string): Promise<void> {
     this.data.delete(key);

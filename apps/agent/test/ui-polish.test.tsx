@@ -562,3 +562,31 @@ describe("zero idle work", () => {
     expect(c.livePoll().polling).toBe(false);
   });
 });
+
+describe("file commands and ordinary chat schedules", () => {
+  it("never raises a chat's permission mode through command metadata", async () => {
+    const { c } = await setup();
+    c.setMode("read");
+    c.applyCommandOptions({ id: "file:test", name: "test", description: "", body: "test", createdAt: 0, mode: "full" });
+    expect(c.state.mode).toBe("read");
+    c.setMode("full");
+    c.applyCommandOptions({ id: "file:test", name: "test", description: "", body: "test", createdAt: 0, mode: "ask" });
+    expect(c.state.mode).toBe("ask");
+  });
+  it("creates, fires a goal prompt, pauses, resumes and deletes a schedule", async () => {
+    vi.useFakeTimers();
+    const { c } = await setup();
+    expect(await c.send("/schedule every 1m /goal Check the workspace")).toBe(true);
+    const schedule = c.state.schedules![0];
+    expect(schedule.prompt).toBe("/goal Check the workspace");
+    await vi.advanceTimersByTimeAsync(60001);
+    expect((await c.store.getConversation(schedule.chatId))?.goal?.objective).toBe("Check the workspace");
+    expect(c.state.schedules?.[0].lastStatus).toBe("started");
+    await c.changeSchedule(schedule.id, false);
+    expect(c.state.schedules?.[0].enabled).toBe(false);
+    await c.changeSchedule(schedule.id, true);
+    expect(c.state.schedules?.[0].enabled).toBe(true);
+    await c.send(`/schedule delete ${schedule.id}`);
+    expect(c.state.schedules).toEqual([]);
+  });
+});

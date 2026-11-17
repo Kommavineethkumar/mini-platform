@@ -51,6 +51,7 @@ export function TimelinePane({ c, s }: { c: Controller; s: UiState }) {
                 <button type="button" class="ag-timeline-body" disabled={!e.itemId && !e.runId}
                   onClick={() => { if (!(e.itemId && scrollToItem(e.itemId)) && e.runId) openRun(c, e.runId); }}>
                   <span class="l">{e.label}</span>
+                  {e.cause && <span class="pill" title={[e.cause.ref, e.cause.text].filter(Boolean).join(": ") || e.cause.kind}>{e.cause.kind.replace(/_/g, " ")}</span>}
                   {e.detail && <span class="d muted">{e.detail}</span>}
                 </button>
                 <time class="muted" dateTime={new Date(e.at).toISOString()}>{time(e.at)}</time>

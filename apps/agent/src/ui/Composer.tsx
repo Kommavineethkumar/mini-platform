@@ -581,19 +581,21 @@ export function Composer({ c, s, compact, placeholder, onTasks, hero }: { c: Con
       const name = cmd[1]!.toLowerCase();
       const arg = (cmd[2] ?? "").trim();
       // A skill of the same name wins (as it always has), and /compact stays the controller's own.
-      const taken = name === "compact" || usable(s.skills ?? []).some((k) => k.name === name);
+      const taken = name === "compact" || (name !== "goal" && name !== "resume" && usable(s.skills ?? []).some((k) => k.name === name));
       const done = (keep = "") => {
         // Only the typed text is the draft: a starter chip never touches it.
         if (!fromBox) return;
         c.saveDraft(convId, keep);
         if (ta.current && ta.current.value === submitted) { edits.current++; setText(keep); }
       };
+      if (name === "schedule") { void c.send(submitted).then(sent => { if (sent) done(); }); return; }
       if (!taken && UI_COMMANDS.has(name)) {
         void uiCommand(name, arg, how).then((r) => { if (r !== false) done(typeof r === "string" ? r : ""); });
         return;
       }
       const tpl = taken ? undefined : expandSlashTemplate(submitted, s.templates ?? []);
       if (tpl) {
+        c.applyCommandOptions(tpl.template);
         if (tpl.template.interactionMode) c.setInteractionMode(tpl.template.interactionMode);
         void c.send(tpl.text, { literal: true, ...(how ? { how } : {}) }).then((sent) => { if (sent) done(); });
         return;
@@ -630,6 +632,8 @@ export function Composer({ c, s, compact, placeholder, onTasks, hero }: { c: Con
     const fail = (error: string) => { c.set({ error }); return false; };
     try {
       switch (name) {
+        case "goal": return await c.goalCommand(arg);
+        case "resume": return !!(await c.send(`/resume${arg ? ` ${arg}` : ""}`));
         case "plan": case "act": case "review":
           c.setInteractionMode(name);
           return arg ? !!(await c.send(arg, how ? { how } : {})) : true;
@@ -853,6 +857,14 @@ export function Composer({ c, s, compact, placeholder, onTasks, hero }: { c: Con
   }
   return (
     <div class={`composer-wrap${hero ? " hero" : ""}`}>
+      {(s.schedules ?? []).some(schedule => schedule.chatId === convId) && <section aria-label="Schedules" style={{ padding: 8 }}>
+        <small>Schedules</small>
+        {(s.schedules ?? []).filter(schedule => schedule.chatId === convId).map(schedule => <div key={schedule.id}>
+          <span title={schedule.id}>{schedule.id} · {schedule.expression} · {schedule.prompt} · {schedule.enabled ? new Date(schedule.nextRunAt).toLocaleString() : "Paused"} {schedule.lastStatus ? `· ${schedule.lastStatus}` : ""}</span>
+          <button type="button" onClick={() => void c.changeSchedule(schedule.id, !schedule.enabled)}>{schedule.enabled ? "Pause" : "Resume"}</button>
+          <button type="button" onClick={() => void c.changeSchedule(schedule.id)}>Delete</button>
+        </div>)}
+      </section>}
       <div class="composer-inner">
         {/* Over the backdrop the notices sit on one solid panel, so their washes read as they do on the page. */}
         {hero ? <div class="hero-notes">{notes}</div> : notes}

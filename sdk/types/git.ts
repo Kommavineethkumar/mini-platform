@@ -33,7 +33,10 @@ export interface GitDiffFile {
   untracked?: boolean;
 }
 
+export interface GitHunkOptions { repo?: string; path: string; hunkHeader: string; patchHash: string }
+
 export interface GitDiff {
+  patchHash?: string | null;
   files: GitDiffFile[];
   /** The unified patch; `null` when asked for `stat` only. */
   patch: string | null;
@@ -99,7 +102,11 @@ export interface GitWorktreeAddOptions {
   path?: string;
 }
 
-export interface GitWorktreeAdded { path: string; branch: string; head: string | null; base: string | null; repo: string }
+export interface GitWorktreeAdded {
+  path: string; branch: string; head: string | null; base: string | null; repo: string;
+  /** Canonical host workspace folder; absent on older hosts or null without a local folder. */
+  workspaceFolder?: string | null;
+}
 
 export interface GitWorktreeRemoveOptions { repo?: string; path: string; force?: boolean; deleteBranch?: boolean }
 

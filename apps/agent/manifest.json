@@ -2769,6 +2769,8 @@
     }
   ],
   "capabilities": [
+    { "id": "host.fs", "roots": ["${workspace}"], "mode": "r", "reason": "Check isolated child paths for symlinks before file and process actions." },
+    { "id": "host.process", "commands": ["sh", "bash", "node", "python3"], "roots": ["${workspace}"], "reason": "Run configured hooks through the host command allowlist, bounded output and timeout." },
     {
       "id": "model",
       "reason": "Talk to the model you chose in Settings › Models. Keys stay in Mini."
@@ -2811,6 +2813,9 @@
     }
   ],
   "settings": [
+    { "key": "commands", "type": "string", "title": "Command files", "description": "Profile command files as a JSON list of {filename, content}.", "default": "" },
+    { "key": "agents", "type": "string", "title": "Agent files", "description": "Profile agent files as a JSON list of {filename, content}. Each content is Markdown with frontmatter.", "default": "" },
+    { "key": "hooks", "type": "string", "title": "Hooks", "description": "Version 1 hook configuration as JSON. User hooks run before .mini/hooks.json project hooks.", "default": "" },
     {
       "key": "defaultMode",
       "type": "enum",
@@ -2899,6 +2904,20 @@
       "title": "Token budget per run",
       "description": "A run pauses and asks you once it has used this many tokens (input plus output). 0 turns the limit off.",
       "default": 1000000
+    },
+    {
+      "key": "costBudgetUsd",
+      "type": "string",
+      "title": "Cost budget per run (USD)",
+      "description": "Empty means unlimited; 0 prevents model calls. Estimated cost uses the model price table.",
+      "default": ""
+    },
+    {
+      "key": "modelPrices",
+      "type": "string",
+      "title": "Model prices (JSON)",
+      "description": "Overrides merged over defaults: {\"model-id\":{\"input\":2,\"output\":8,\"cachedInput\":0.5}}. USD per million tokens. Unknown models cost zero and are flagged unpriced.",
+      "default": ""
     },
     {
       "key": "autoCompact",

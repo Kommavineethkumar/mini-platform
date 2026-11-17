@@ -1,5 +1,34 @@
 # Parity plan: everything in the original Mini and in Aside
 
+## Agent harness update, 2026-11-17
+
+The Agent app now supports rewind with file restoration, conversation forks, real project context and worktree tasks, and synchronous delegation with per-role permissions. Async children, background tasks, and crash resume are **in progress** in parallel work.
+
+### Configurable hooks
+
+`src/core/hook-config.ts` loads user settings before `.mini/hooks.json`. The JSON schema is `{ "version": 1, "events": { "PreToolUse": [{ "id": "check", "actionPattern": "files.*", "timeoutMs": 5000, "handler": { "kind": "builtin", "name": "deny" } }] } }`. Events are SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, Stop, SubagentStop, PreCompact, and Notification. Handlers are compiled builtins or commands with `command` and optional `args`. Output can contain `decision`, `reason`, and `additionalContext`. User command hooks are trusted configuration. Project command hooks require full access and permission policy approval; cloning a project does not silently run its hooks in read or ask mode. Execution and output sizes are bounded.
+
+### Goals, plans, and stalls
+
+`/goal <objective>` persists an objective, success criteria, evidence, limits, and usage on the conversation. `/goal pause`, `resume`, and `clear` control it. Model updates use `goal_update` and `goal_complete`; completion requires evidence for every criterion. `plan_step_update` changes approved plan steps during execution. Stall detection tracks repeated calls and results, repeated errors, and progress to stop unproductive continuation.
+
+### File agents and commands
+
+`.mini/agents/*.md` and the profile `agents` setting define delegate roles. Frontmatter sets name, description, model, mode, step limits, allowed actions, and skills. Project roles override profile roles; role permissions only narrow the parent. See `apps/agent/FILE_AGENTS.md`.
+
+`.mini/commands/*.md` and the profile `commands` setting define slash prompt templates. The profile setting uses the same JSON `{filename, content}` list as file agents. Frontmatter accepts `name`, `description`, `argument-hint`, optional `model`, and optional `mode`. The body expands `$ARGUMENTS` and `$1` through `$9`, including quoted arguments. Project commands override profile commands, appear in Composer autocomplete with descriptions, and cannot replace built-ins. Loading allows 64 commands and 32 KiB per file; unknown fields and invalid files produce warnings. A command mode can only narrow the chat mode.
+
+### In-app schedules
+
+`/schedule every 30m <prompt>` and `/schedule <minute hour dom month dow> <prompt>` persist recurring prompts without Recipes. Intervals support `m`, `h`, and `d`; cron supports stars, lists, ranges, and steps, using the local calendar. Restricted day-of-month and day-of-week fields use cron OR semantics. The prompt can invoke a file command or `/goal`. `/schedule list` shows the schedules and `/schedule delete <id>` removes one. Composer shows pause, resume, delete, next run time, and the last firing status.
+
+The UI controller owns a timeout runner with at most 60 seconds between checks. It runs while Agent is open, catches up once after downtime, and records `skipped` while the chat's scheduled run is still active. Stored bot schedule triggers use the same runner without Recipes. When Recipes is available, bot schedules defer to Recipes; ordinary-chat schedules continue locally. Bot schedules can preserve an IANA timezone.
+
+### Diff review
+
+The diff review loop supports hunk staging, line comments, and creating a pull request from reviewed changes. Rewind, forks, projects/worktrees, delegation, hooks, and diff review are implemented in the current Agent app; older wave estimates below describe historical planning.
+
+
 ## Status 2026-11-08
 
 Every row below was re-checked against the code on 2026-11-08 (grep and reading of the implementing files; lane reports and docs were used only to find where to look). Statuses and notes in the tables are updated in place; row ids are unchanged. Rules used: `done` = works on Linux (built-in engine under Xvfb) and, where the feature runs through the Chromium pack or engine-neutral code, there too; `partial` = a key sub-feature is missing, or the OS-specific part exists only for macOS or Windows as compile-checked code (nothing has run on a Mac or Windows machine, BL6). Uncommitted work in the tree was counted only where complete: the Terminal find bar (T3, still `partial`); the rest (Terminal renderer, Browser engine model, launcher) does not change a row's status. Earlier sections that still say "Wave 6 in progress" or "missing today" are superseded by the row text.
@@ -54,7 +83,7 @@ No Aside-only row is `done` yet.
 
 ### The 15 most important gaps
 
-1. **Files, documents and safety net (H5, H5b, H15, H30)**: no Files app, no PDF/Word/XLSX parsing, no checkpoints, rewind or fork, no OS sandbox for `run_command`; the agent can only use `editor.*` and `host.fs`.
+1. **Files, documents and safety net (H5, H5b, H15, H30)**: no Files app, no PDF/Word/XLSX parsing, file checkpoints, rewind and forks implemented; no OS sandbox for `run_command`; the agent can only use `editor.*` and `host.fs`.
 2. **Personal sync (S4a-S4f)**: no `mini-sync` crate: no E2E op log, device keys, or sync of bookmarks, history, tabs, cookies, vault; needs S3 first.
 3. **Computer use (CU1-CU5)**: no `mini-computer` crate or app: screenshot, accessibility tree, input, permission onboarding, live preview and takeover all missing.
 4. **Extensions (EX1-EX7)**: Chromium pack has `features.extensions: null`; no loader, no toolbar or popups, no macOS or Windows native extension support (EX2 blocked on BL5, EX8 on BL1).
@@ -67,7 +96,7 @@ No Aside-only row is `done` yet.
 11. **Research mode (H21, H21b)**: only a setting and prompt text: no planned multi-source run in separate tabs, no evidence ledger, quote-validated citations, saved report or isolated research store.
 12. **CLI and modes (C2, C3, C4, C7, C8, X8)**: only `call`, `app`, `backup`, `restore`, `portal`, `mcp`: no `ask`, `doctor`, `runs`, REPL, update check, or `layout.mode` single-surface modes.
 13. **Enterprise identity and gateway (S3, S6a-S6c, S9, S10, E1, E2)**: no OIDC sign-in or SSO, SCIM, Postgres, org model gateway with budgets, usage CSV, shared conversation snapshots or managed deployment config.
-14. **Chat depth and skills (H1b, H1d, H1e, H10, H10b, H16, H9c, H19b)**: no @ context picker or file drop, only `/compact` among slash commands, no TeX or file previews, no Save as skill or built-in skill library, projects are a label, no memory graph, no side chat.
+14. **Chat depth and skills (H1b, H1d, H1e, H10, H10b, H16, H9c, H19b)**: no @ context picker or file drop, file commands and built-in slash commands implemented, no TeX or file previews, no Save as skill or built-in skill library, real project selection and worktrees implemented, no memory graph, no side chat.
 15. **Browser surface gaps (B23, B22, B9, B2, B4, B6b, B18, P1h)**: no selection menu or lasso, print or PDF, Picture in Picture, sidebar drag and drop, in-tab split view, Ask-AI omnibox, Mini Popup quick chat, or a global palette hotkey (the shortcut layer exists and only Voice uses it).
 
 ---
@@ -173,7 +202,7 @@ Aside: [tasks](https://docs.aside.com/help/tasks), [permissions](https://docs.as
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | H1 | Chat: full page and side panel, Markdown streaming, conversations | M+A | done: `apps/agent/src/ui/Chat.tsx`, `Panel.tsx`, `core/store.ts` | app | – | – | – |
 | H1b | Attach context: @ tabs, all tabs, tab groups, folders, files, selection, lasso, terminal; large paste becomes a file; file drop | M+A | partial: `page` and `attachments` hand-off (`core/launch.ts`, Browser, Terminal, intents); no @ picker, folders, files, selection, lasso or file drop | app + host.fs pick | M | H5 | – |
-| H1c | Chat list: pin, rename, search, archive, delete, unread badges, project picker | M+A | done: pin, archive, rename, search, delete, unread (`ui/sidebar.ts`, `ui/Chat.tsx`, `core/store.ts`); project picker is a label only | app | S | H16 | – |
+| H1c | Chat list: pin, rename, search, archive, delete, unread badges, project picker | M+A | done: pin, archive, rename, search, delete, unread (`ui/sidebar.ts`, `ui/Chat.tsx`, `core/store.ts`); real project picker and worktrees supported | app | S | H16 | – |
 | H1d | Composer: edit/reorder/resume queued prompts, ↑ recall, Markdown preview, mention chips, quote transcript text, slash commands (`/compact /clear /new /research /think /budget`) | M+A | partial: follow-up queue and `/compact`, skills as `/name` (`core/skills.ts`, `ui/controller.ts`); no queue editing, up-arrow recall, `/clear /new /research /think /budget` | app | M | PAR6 | – |
 | H1e | Rich output: TeX math, inline charts and visuals, file/artifact previews (image, PDF, HTML, text), created-files panel (list/grid, open, reveal) | A | partial: Markdown subset, steps, widgets (`ui/markdown.tsx`, `parts.tsx`); no TeX, charts or file previews | app; reveal/open via opener crate per OS | M | H5 | – |
 | H2 | Steer and queue (steer stops the current reply at once) | M+A | done: `applySteers` in `core/loop.ts`, queue in `ui/controller.ts` | app | S | – | – |
@@ -201,13 +230,13 @@ Aside: [tasks](https://docs.aside.com/help/tasks), [permissions](https://docs.as
 | H12c | Background host: tray/menu bar, start at login, sleep inhibit while a run is active, missed-run catch-up | M | partial: tray / menu-bar icon, start at login and the process staying alive with no window are done (AK20, D27: `crates/mini-desktop/src/background.rs`, `crates/mini-host/src/background.rs`; `docs/CONTRACT.md` § 9.1a); sleep inhibit while a run is active and missed-run catch-up are still missing | mac status item + LaunchAgent + IOPMAssertion; win tray + Run key + `SetThreadExecutionState`; lin StatusNotifier + XDG autostart + logind inhibit | M | – | – |
 | H13 | Watchers: hidden-tab re-open on schedule, text or CSS-selector diff, notify or run task | M | missing: no watchers (`apps/recipes`, `apps/browser`) | agent-store hidden page + diff in kv | M | H4d | – |
 | H14 | Run inspector, traces, replay without model, save as test, `verify_page` replay | M | partial: run inspector and trace (`apps/agent/src/ui/RunView.tsx`), activity export; no replay, save as test | traces in kv; replay runs recorded actions | M | H4a | – |
-| H15 | Rewind to a turn (undo file changes, restore tab), fork | M | missing: no rewind or fork (`checkpoint` in `loop.ts` is the pause point) | needs H5 checkpoints | M | H5 | – |
-| H16 | Projects: folder, instructions, AGENTS.md/CLAUDE.md, per-chat/per-task folder, tab group to workspace, worktree tasks | M+A | partial: workspace and project names in the prompt (`core/prompt.ts`); no project folder, AGENTS.md or worktrees | app + host.fs folder | M | H5 | – |
+| H15 | Rewind and fork | M | done: file restoration and conversation branching (`rewind-files.ts`, `ui/rewind.ts`, `controller.ts`) | implemented | M | H5 | – |
+| H16 | Projects and worktree tasks | M+A | done: real project selection, project instructions and worktrees (`project-context.ts`, `controller.ts`) | implemented | M | H5 | – |
 | H17 | Compaction, context meter, token budget, retries | M+A | done: `core/compact.ts` (auto at 75%, `/compact`), context meter, token budget (`core/loop.ts`), retries (`crates/mini-caps/src/model/retry.rs`) | – | – | – | – |
 | H18 | Thinking effort picker, prompt caching, fast mode | M+A | done: thinking picker (`ui/parts.tsx`), `cache_control` (`model/wire.rs`, `model/mod.rs`); no fast mode | – | – | – | – |
 | H19 | Sub-agents (own model, grouped activity), todo checklist | M+A | done: `delegate` and `todo` virtual tools (`core/virtual.ts`, `core/loop.ts`), action `agent.delegate.v1` | app | L | H3 | – |
 | H19b | Side chat; tasks message each other (same account or project) | A | missing: no side chat or task messaging | agent actions + project scope | M | H19 | – |
-| H20 | Hooks (Claude Code `hooks.json`) | M | missing: no hooks runner (grep `hooks.json`: none) | app runs hook command via `host.process` | M | H5 | – |
+| H20 | Configurable hooks | M | done: user settings and `.mini/hooks.json` (`hook-config.ts`, `hooks.ts`) | trust and permissions enforced | M | H5 | – |
 | H21 | Research mode / Ultrabrowse: 120 steps, plan, cross-check sources in separate tabs | M+A | partial: Research setting and prompt text (`core/prompt.ts`, `core/settings.ts`); no 120-step plan or separate-tab cross-check | app | M | H3, H4a | – |
 | H21b | Evidence ledger, quote-validated citations, saved Markdown report, isolated research store + egress guard | M | missing: no evidence ledger or report | separate store; loopback proxy per engine where hookable (win/cr request interception, lin/mac proxy setting) | L | H21 | – |
 | H22 | Site playbooks | M | missing: no site playbooks | kv per site | S | H4a | – |

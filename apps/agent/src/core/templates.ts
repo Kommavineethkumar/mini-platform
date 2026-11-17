@@ -13,6 +13,9 @@ export interface SlashCommandSpec {
 
 /** Commands the composer handles itself (they never reach the model as text). */
 export const UI_SLASH_COMMANDS: readonly SlashCommandSpec[] = [
+  { name: "schedule", description: "Schedule a recurring prompt", argumentHint: "<cron|every 30m> <prompt> | list | delete <id>", category: "session" },
+  { name: "goal", description: "Set a goal; add success criteria on following lines starting with - ", argumentHint: "<objective> | pause | resume | clear", category: "session" },
+  { name: "resume", description: "Resume an interrupted run", argumentHint: "[run id]", category: "session" },
   { name: "plan", description: "Plan first: investigate read-only and propose a plan to approve", argumentHint: "[what to plan]", category: "mode" },
   { name: "act", description: "Act: carry out the request (or the approved plan)", argumentHint: "[request]", category: "mode" },
   { name: "review", description: "Review read-only and report findings", argumentHint: "[what to review]", category: "mode" },
@@ -29,6 +32,26 @@ export const UI_SLASH_COMMANDS: readonly SlashCommandSpec[] = [
   { name: "pin", description: "Pin context so it survives compaction", argumentHint: "<text or @mention>", category: "context" },
   { name: "export", description: "Export this chat as Markdown", argumentHint: "[file name]", category: "session" },
 ];
+
+export type GoalCommand = { kind: "show" | "pause" | "resume" | "clear" } | { kind: "create"; objective: string; criteria?: string[] };
+
+export function parseGoalCommand(text: string): GoalCommand | undefined {
+  const match = /^\/goal(?:\s+([\s\S]*))?$/i.exec(text.trim());
+  if (!match) return undefined;
+  const arg = (match[1] ?? "").trim();
+  if (!arg) return { kind: "show" };
+  switch (arg.toLowerCase()) {
+    case "pause": return { kind: "pause" };
+    case "resume": return { kind: "resume" };
+    case "clear": return { kind: "clear" };
+    default: {
+      const lines = arg.split(/\r?\n/);
+      const criteria = lines.slice(1).filter((line) => /^-\s/.test(line.trimStart())).map((line) => line.trimStart().slice(2).trim());
+      const objective = lines.filter((line, i) => i === 0 || !/^-\s/.test(line.trimStart())).join("\n").trim();
+      return { kind: "create", objective, ...(criteria.length ? { criteria } : {}) };
+    }
+  }
+}
 
 const builtin = (id: string, name: string, description: string, body: string, argumentHint?: string, interactionMode?: InteractionMode): PromptTemplate => ({
   id: `builtin:${id}`,

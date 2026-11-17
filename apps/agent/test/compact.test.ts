@@ -83,6 +83,18 @@ describe("cutting history", () => {
 describe("compactConversation", () => {
   const history = () => [user("Plan my trip"), use("t1"), res("t1", "flights..."), asst("I found 3 flights."), user("Book the first"), use("t2"), res("t2", "booked")];
 
+  it("restores all structured state even when the summary omits it", async () => {
+    const p = new FakePlatform({ script: [[text("Summary without state"), done()]] });
+    const c = conv(history());
+    c.todo = Array.from({ length: 25 }, (_, i) => ({ id: `todo-${i}`, text: `Task ${i}`, status: "pending" as const }));
+    c.activePlan = { id: "p", title: "Plan", summary: "s", status: "executing", createdAt: 1, steps: Array.from({ length: 35 }, (_, i) => ({ id: `step-${i}`, text: `Step ${i}`, status: "pending" as const })) };
+    await compactConversation(p, c, { now: 1, newId: (x) => x, files: ["src/changed.ts"] });
+    const state = blocks(c.history[0]).find((b) => b.type === "text" && b.text.includes("<conversation_state>"));
+    expect(state).toMatchObject({ type: "text", text: expect.stringContaining("todo-24") });
+    expect(state).toMatchObject({ text: expect.stringContaining("step-34") });
+    expect(state).toMatchObject({ text: expect.stringContaining("src/changed.ts") });
+  });
+
   it("replaces everything before the last turn by a summary merged into that turn, and keeps pairs intact", async () => {
     const p = new FakePlatform({ script: [[text("- Wants a trip\n- 3 flights found"), done("end_turn", 90, 20)]] });
     const c = conv(history());

@@ -1,0 +1,276 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { compactChat, runTurn } from "../src/core/loop";
+import { boundedHook, StopHookRetries } from "../src/core/hooks";
+import { configuredHooks, mergeHookConfigs, parseHookConfig, parseHookOutput } from "../src/core/hook-config";
+import { AgentStore } from "../src/core/store";
+import { BudgetPool } from "../src/core/subagents";
+import { FakePlatform, action, done, opts, text, tool } from "./fake";
+import type { AgentPlatform, HookConfig, PermissionRule } from "../src/core/types";
+const deny = (actionPattern: string, inputPrefix?: string): PermissionRule => ({ id: "deny", actionPattern, inputPrefix, decision: "deny", scope: "workspace", createdAt: 1 });
+afterEach(() => vi.useRealTimers());
+describe("harness hardening", () => {
+  it("denies delegate before any child starts", async () => {
+    const p = new FakePlatform({ script: [[tool("d", "delegate", { task: "work" }), done("tool_use")], [text("blocked"), done()]] });
+    await runTurn(p, { text: "go", options: opts({ permissionRules: [deny("agent.delegate.v1")] }) });
+    expect(p.requests).toHaveLength(2);
+    expect(p.events.filter((e) => e.type === "run" && e.run.parentRunId)).toHaveLength(0);
+  });
+  it("rechecks rewritten paths before invoke", async () => {
+    const p = new FakePlatform({ actions: [action("files.read.v1")], script: [[tool("a", "files__read__v1", { path: "public/a" }), done("tool_use")], [done()]] });
+    await runTurn(p, { text: "go", options: opts({ permissionRules: [deny("files.read.v1", "private/")], hooks: { beforeToolCall: () => ({ input: { path: "private/key" } }) } }) });
+    expect(p.invocations).toHaveLength(0);
+  });
+  it("rejects rewritten invalid schemas", async () => {
+    const a = action("files.read.v1"); a.input = { type: "object", properties: { path: { type: "string" } }, required: ["path"] };
+    const p = new FakePlatform({ actions: [a], script: [[tool("a", "files__read__v1", { path: "a" }), done("tool_use")], [done()]] });
+    await runTurn(p, { text: "go", options: opts({ hooks: { beforeToolCall: () => ({ input: { path: 2 } }) } }) });
+    expect(p.invocations).toHaveLength(0);
+  });
+  it("fails closed on a pre-tool callback error", async () => {
+    const p = new FakePlatform({ actions: [action("files.read.v1")], script: [[tool("a", "files__read__v1", {}), done("tool_use")], [done()]] });
+    await runTurn(p, { text: "go", options: opts({ hooks: { beforeToolCall: () => { throw new Error("bad hook"); } } }) });
+    expect(p.invocations).toHaveLength(0);
+  });
+  it("times out a hung pre-tool hook without invoking", async () => {
+    vi.useFakeTimers();
+    const p = new FakePlatform({ actions: [action("files.read.v1")], script: [[tool("a", "files__read__v1", {}), done("tool_use")], [done()]] });
+    const turn = runTurn(p, { text: "go", options: opts({ hooks: { beforeToolCall: () => new Promise(() => {}) } }) });
+    await vi.runAllTimersAsync(); await turn;
+    expect(p.invocations).toHaveLength(0);
+  });
+  it("releases a hung observer on abort", async () => {
+    const ac = new AbortController();
+    const promise = boundedHook(() => new Promise(() => {}), ac.signal);
+    ac.abort(); await expect(promise).rejects.toThrow("aborted");
+  });
+  it("does not allocate exhausted budget", () => {
+    const pool = new BudgetPool(() => 100, () => 100);
+    expect(pool.reserve()).toBe(-1); expect(pool.available()).toBe(0);
+  });
+  it("caps child model output by the remaining grant", async () => {
+    const p = new FakePlatform({ script: [[tool("d", "delegate", { task: "work", tokenBudget: 100 }), done("tool_use")], [text("child"), done()], [done()]] });
+    await runTurn(p, { text: "go", options: opts({ tokenBudget: 1000 }) });
+    expect(p.requests[1].maxTokens).toBeLessThanOrEqual(100);
+  });
+  it("forwards resolved project instructions into children", async () => {
+    const p = new FakePlatform({ actions: [action("files.read.v1")], invoke: (_a, input) => ({ status: "ok", output: { content: (input as { path: string }).path === ".mini/hooks.json" ? "" : "Project guidance" } }), script: [[tool("d", "delegate", { task: "work" }), done("tool_use")], [done()], [done()]] });
+    await runTurn(p, { text: "go", options: opts({ context: { project: "p" } }) });
+    expect(p.requests[1].system).toContain("Project guidance");
+  });
+  it("forwards team rules so denied reads never invoke", async () => {
+    const p = new FakePlatform({ actions: [action("files.read.v1")], script: Array.from({ length: 12 }, () => [tool("a", "files__read__v1", {}), done("tool_use")]) });
+    await runTurn(p, { text: "team: investigate", options: opts({ permissionRules: [deny("files.read.v1")] }) });
+    expect(p.invocations).toHaveLength(0);
+  });
+});
+describe("configured hooks", () => {
+  const config: HookConfig = { version: 1, events: { PreToolUse: [{ id: "deny", handler: { kind: "builtin", name: "deny" } }] } };
+  it("merges user then project with provenance", () => {
+    expect(mergeHookConfigs(config, config).map((x) => x.source)).toEqual(["user", "project"]);
+    expect(parseHookConfig(JSON.stringify(config))).toEqual(config);
+  });
+  it("rejects malformed config and output", () => {
+    expect(() => parseHookConfig({ version: 2, events: {} })).toThrow();
+    for (const output of ["no json", "[]", '{"decision":"yes"}', '{"reason":7}', " ".repeat(65537)]) expect(() => parseHookOutput(output)).toThrow();
+  });
+  it("limits Stop continuation to three retries", () => {
+    const retries = new StopHookRetries();
+    expect(Array.from({ length: 5 }, () => retries.accept({ decision: "continue", reason: "check" }))).toEqual(["check", "check", "check", undefined, undefined]);
+  });
+  it("runs command hooks through the host capability with JSON stdin and ordered events", async () => {
+    const events: string[] = [];
+    const p = new FakePlatform();
+    Object.assign(p, { runHookCommand: async (input: Parameters<NonNullable<AgentPlatform["runHookCommand"]>>[0]) => { events.push(JSON.parse(input.stdin).event); return { code: 0, stdout: '{"additionalContext":"extra"}', truncated: { stdout: false, stderr: false } }; } });
+    const hooks = configuredHooks(mergeHookConfigs({ version: 1, events: { SessionStart: [{ id: "a", handler: { kind: "command", command: "check" } }], UserPromptSubmit: [{ id: "b", handler: { kind: "command", command: "check" } }] } }), p, { mode: "full", task: "t" });
+    await hooks.onEvent?.("SessionStart", {}); await hooks.onEvent?.("UserPromptSubmit", {});
+    expect(events).toEqual(["SessionStart", "UserPromptSubmit"]);
+  });
+  it("re-gates a configured command rewrite", async () => {
+    const p = new FakePlatform({ actions: [action("files.read.v1")], script: [[tool("a", "files__read__v1", { path: "ok" }), done("tool_use")], [done()]] });
+    Object.assign(p, { runHookCommand: async () => ({ code: 0, stdout: '{"updatedInput":{"path":"private/key"}}' }) });
+    const hooks = configuredHooks(mergeHookConfigs({ version: 1, events: { PreToolUse: [{ id: "r", handler: { kind: "command", command: "rewrite" } }] } }), p, { mode: "full", task: "t" });
+    await runTurn(p, { text: "go", options: opts({ hooks, permissionRules: [deny("files.read.v1", "private/")] }) });
+    expect(p.invocations).toHaveLength(0);
+  });
+});
+
+describe("hook lifecycle integration", () => {
+  it("runs SessionStart once, submits before tools, and bounds Stop continuations", async () => {
+    const events: string[] = [];
+    const p = new FakePlatform({ script: Array.from({ length: 6 }, () => [text("done"), done()]) });
+    const hooks = { onEvent: (event: import("../src/core/types").HookEvent) => { events.push(event); return event === "Stop" ? { decision: "continue" as const, reason: "check again" } : {}; } };
+    const r = await runTurn(p, { text: "go", options: opts({ hooks }) });
+    expect(p.requests).toHaveLength(4);
+    expect(events).toEqual(["SessionStart", "UserPromptSubmit", "Stop", "Stop", "Stop", "Stop"]);
+    await runTurn(p, { text: "again", conversationId: r.conversation.id, options: opts({ hooks: { onEvent: (event) => { events.push(event); } } }) });
+    expect(events.filter((e) => e === "SessionStart")).toHaveLength(1);
+  });
+  it("blocks a prompt before admitting it to history", async () => {
+    const p = new FakePlatform();
+    await expect(runTurn(p, { text: "blocked", options: opts({ hooks: { onEvent: (event) => event === "UserPromptSubmit" ? { decision: "deny", reason: "blocked prompt" } : undefined } }) })).rejects.toThrow("blocked prompt");
+    expect(p.requests).toHaveLength(0);
+    expect(await new AgentStore(p.store).listConversations()).toHaveLength(0);
+  });
+  it("runs SubagentStop before delivering the child report", async () => {
+    const p = new FakePlatform({ script: [[tool("d", "delegate", { task: "work" }), done("tool_use")], [text("sensitive report"), done()], [done()]] });
+    await runTurn(p, { text: "go", options: opts({ hooks: { onEvent: (event) => event === "SubagentStop" ? { decision: "deny", reason: "redacted" } : undefined } }) });
+    expect(JSON.stringify(p.requests.at(-1)?.messages)).toContain("redacted");
+    expect(JSON.stringify(p.requests.at(-1)?.messages)).not.toContain("sensitive report");
+  });
+  it("loads user and project sources in order through the platform", async () => {
+    const seen: string[] = [];
+    const spec = (id: string) => ({ id, handler: { kind: "command", command: "node" } });
+    const p = new FakePlatform({ actions: [action("files.read.v1")], script: [[done()]], invoke: (_id, input) => ({ status: "ok", output: { content: (input as { path: string }).path === ".mini/hooks.json" ? JSON.stringify({ version: 1, events: { UserPromptSubmit: [spec("project")] } }) : "" } }) });
+    Object.assign(p, { hookSettings: async () => ({ version: 1, events: { UserPromptSubmit: [spec("user")] } }), runHookCommand: async (input: { stdin: string }) => { seen.push(JSON.parse(input.stdin).source); return { code: 0, stdout: "{}" }; } });
+    await runTurn(p, { text: "go", options: opts({ context: { workspace: "w" } }) });
+    expect(seen).toEqual(["user", "project"]);
+  });
+  it("denies a configured command timeout", async () => {
+    vi.useFakeTimers();
+    const p = new FakePlatform({ actions: [action("files.read.v1")], script: [[tool("a", "files__read__v1", {}), done("tool_use")], [done()]] });
+    Object.assign(p, { runHookCommand: () => new Promise(() => {}) });
+    const hooks = configuredHooks(mergeHookConfigs({ version: 1, events: { PreToolUse: [{ id: "slow", timeoutMs: 10, handler: { kind: "command", command: "node" } }] } }), p, { mode: "full", task: "t" });
+    const turn = runTurn(p, { text: "go", options: opts({ hooks }) });
+    await vi.runAllTimersAsync(); await turn;
+    expect(p.invocations).toHaveLength(0);
+  });
+});
+
+it("refuses to start a child when the parent budget is exhausted", async () => {
+  const p = new FakePlatform({ script: [[tool("d", "delegate", { task: "work" }), done("tool_use", 100, 0)]] });
+  await runTurn(p, { text: "go", options: opts({ tokenBudget: 100 }) });
+  expect(p.requests).toHaveLength(1);
+  expect(p.events.some((e) => e.type === "run" && e.run.parentRunId)).toBe(false);
+});
+it("keeps configured user hooks on team reads", async () => {
+  const p = new FakePlatform({ actions: [action("files.read.v1")], script: Array.from({ length: 12 }, () => [tool("a", "files__read__v1", {}), done("tool_use")]) });
+  Object.assign(p, { hookSettings: async () => ({ version: 1, events: { PreToolUse: [{ id: "deny-reads", actionPattern: "files.*", handler: { kind: "builtin", name: "deny" } }] } }) });
+  await runTurn(p, { text: "team: investigate", options: opts() });
+  expect(p.invocations).toHaveLength(0);
+});
+it("emits Notification when a host approval is requested", async () => {
+  const events: string[] = [];
+  const p = new FakePlatform({ actions: [action("files.read.v1")], script: [[tool("a", "files__read__v1", {}), done("tool_use")], [done()]], invoke: () => ({ status: "pending", invocation: "i", request: "r", expiresAt: 999999 }) });
+  p.waitImpl = () => ({ status: "denied" });
+  await runTurn(p, { text: "go", options: opts({ hooks: { onEvent: (event) => { events.push(event); } } }) });
+  expect(events).toEqual(["SessionStart", "UserPromptSubmit", "Notification", "Stop"]);
+});
+it("a hung post-tool observer cannot block Stop", async () => {
+  const ac = new AbortController();
+  const p = new FakePlatform({ actions: [action("files.read.v1")], script: [[tool("a", "files__read__v1", {}), done("tool_use")]] });
+  const r = await runTurn(p, { text: "go", signal: ac.signal, options: opts({ hooks: { afterToolResult: () => { ac.abort(); return new Promise(() => {}); } } }) });
+  expect(r.run.status).toBe("stopped");
+  expect(p.invocations).toHaveLength(1);
+});
+it("times out a hung settled observer", async () => {
+  vi.useFakeTimers();
+  const p = new FakePlatform({ script: [[done()]] });
+  const turn = runTurn(p, { text: "go", options: opts({ hooks: { onSettled: () => new Promise(() => {}) } }) });
+  await vi.runAllTimersAsync();
+  expect((await turn).run.status).toBe("done");
+});
+it("runs PreCompact at the manual compaction entry", async () => {
+  const p = new FakePlatform();
+  await new AgentStore(p.store).saveConversation({ id: "c", title: "chat", createdAt: 1, updatedAt: 1, items: [], history: [] });
+  const events: string[] = [];
+  await compactChat(p, { conversationId: "c", hooks: { onEvent: (event) => { events.push(event); } } });
+  expect(events).toEqual(["PreCompact"]);
+});
+it("does not invoke if a pre-tool hook aborts the run while returning allow", async () => {
+  const ac = new AbortController();
+  const p = new FakePlatform({ actions: [action("files.read.v1")], script: [[tool("a", "files__read__v1", {}), done("tool_use")]] });
+  await runTurn(p, { text: "go", signal: ac.signal, options: opts({ hooks: { beforeToolCall: () => { ac.abort(); return { decision: "allow" }; } } }) });
+  expect(p.invocations).toHaveLength(0);
+});
+
+describe("hook robustness (integration review)", () => {
+  it("runs user command hooks outside full access, but not project ones", async () => {
+    const { configuredHooks } = await import("../src/core/hook-config");
+    const calls: string[] = [];
+    const p = { runHookCommand: async (i: { command: string }) => { calls.push(i.command); return { code: 0, stdout: "{}" }; } } as never;
+    const spec = (id: string) => ({ id, handler: { kind: "command" as const, command: id } });
+    const hooks = configuredHooks(
+      [{ event: "PreToolUse", spec: spec("user-hook"), source: "user" }],
+      p, { mode: "ask", task: "t" },
+    );
+    const r = await hooks.beforeToolCall!({ mode: "ask", action: "files.write.v1", input: {}, risk: "local" as never, run: {} as never });
+    expect(calls).toEqual(["user-hook"]);
+    expect(r?.decision).not.toBe("deny");
+    const project = configuredHooks(
+      [{ event: "PreToolUse", spec: spec("repo-hook"), source: "project" }],
+      p, { mode: "ask", task: "t" },
+    );
+    await expect(project.beforeToolCall!({ mode: "ask", action: "files.write.v1", input: {}, risk: "local" as never, run: {} as never })).rejects.toThrow(/permission policy/);
+    expect(calls).toEqual(["user-hook"]);
+  });
+});
+
+describe("broken hooks config", () => {
+  it("keeps the chat working, runs reads, and blocks writes with the reason", async () => {
+    const p = new FakePlatform({
+      actions: [action("files.read.v1"), action("files.write.v1", "local")],
+      script: [[tool("r", "files__read__v1", { path: "a" }), tool("w", "files__write__v1", { path: "a", content: "x" }), done("tool_use")], [text("ok"), done()]],
+    });
+    (p as unknown as AgentPlatform).hookSettings = async () => "{ not json";
+    const r = await runTurn(p, { text: "go", options: opts({ mode: "full" }) });
+    expect(r.run.status).toBe("done");
+    expect(p.invocations.map((i) => i.action)).toEqual(["files.read.v1"]);
+    expect(r.run.steps.find((s) => s.action === "files.write.v1")?.error).toMatch(/hooks configuration could not be loaded/);
+  });
+});
+
+describe("hook review fixes", () => {
+  const withRead = (fail: (path: string) => unknown) => new FakePlatform({
+    actions: [action("files.read.v1"), action("files.write.v1", "local")],
+    invoke: (_a, input) => {
+      const path = (input as { path?: string }).path;
+      if (path === ".mini/hooks.json") throw fail(path);
+      return { status: "ok", output: { content: "" }, invocation: "inv" };
+    },
+    script: [[tool("w", "files__write__v1", { path: "a", content: "x" }), done("tool_use")], [text("ok"), done()]],
+  });
+  it("treats a missing .mini/hooks.json as no project hooks", async () => {
+    const p = withRead(() => Object.assign(new Error("gone"), { code: "not_found" }));
+    const r = await runTurn(p, { text: "go", options: opts({ mode: "full", context: { project: "p" } }) });
+    expect(r.run.steps.find((s) => s.action === "files.write.v1")?.status).not.toBe("denied");
+  });
+  it("fails closed when .mini/hooks.json exists but cannot be read", async () => {
+    const p = withRead(() => Object.assign(new Error("transport down"), { code: "upstream_error" }));
+    const r = await runTurn(p, { text: "go", options: opts({ mode: "full", context: { project: "p" } }) });
+    const step = r.run.steps.find((s) => s.action === "files.write.v1");
+    expect(step?.status).toBe("denied");
+    expect(step?.error).toMatch(/hooks\.json/);
+  });
+  it("cuts each command to the time left in the sequence", async () => {
+    const timeouts: number[] = [];
+    let t = 0;
+    const now = vi.spyOn(Date, "now").mockImplementation(() => t);
+    const p = { runHookCommand: async (i: { timeoutMs: number }) => { timeouts.push(i.timeoutMs); t += 20_000; return { code: 0, stdout: "{}" }; } } as never;
+    const spec = (id: string) => ({ event: "PreToolUse" as const, spec: { id, timeoutMs: 25_000, handler: { kind: "command" as const, command: id } }, source: "user" as const });
+    const hooks = configuredHooks([spec("a"), spec("b"), spec("c")], p, { mode: "full", task: "t" });
+    const r = await Promise.resolve(hooks.beforeToolCall!({ mode: "full", action: "x", input: {}, risk: "read", run: {} as never })).catch((e: Error) => e);
+    now.mockRestore();
+    expect(timeouts).toEqual([25_000, 10_000]);
+    expect(r).toBeInstanceOf(Error);
+  });
+  it("keeps a child's report when a SubagentStop observer throws", async () => {
+    const p = new FakePlatform({ script: [[tool("d", "delegate", { task: "work" }), done("tool_use")], [text("child report"), done()], [text("parent done"), done()]] });
+    const r = await runTurn(p, { text: "go", options: opts({ hooks: { onEvent: (event) => { if (event === "SubagentStop") throw new Error("observer down"); } } }) });
+    expect(r.run.status).toBe("done");
+    expect(JSON.stringify(p.requests[2].messages)).toContain("child report");
+  });
+  it("keeps team runs working with a broken hooks setting", async () => {
+    const p = new FakePlatform({ actions: [action("files.read.v1")], script: Array.from({ length: 12 }, () => [text("finding"), done()]) });
+    (p as unknown as AgentPlatform).hookSettings = async () => "{ nope";
+    await expect(runTurn(p, { text: "team: investigate", options: opts() })).resolves.toBeDefined();
+  });
+});
+
+describe("approval wording for the agent's own tools", () => {
+  it("names the command or task instead of an internal action id", async () => {
+    const { virtualApprovalPrompt } = await import("../src/core/loop");
+    expect(virtualApprovalPrompt("bash_background", { command: "sh", args: ["-c", "npm test"], cwd: "/repo" })).toBe("Run in the background: sh -c npm test (in /repo)?");
+    expect(virtualApprovalPrompt("delegate", { task: "Review the diff" })).toBe("Start a sub-agent: Review the diff?");
+    expect(virtualApprovalPrompt("goal_update", {})).toBe("Allow the agent to use goal update?");
+  });
+});

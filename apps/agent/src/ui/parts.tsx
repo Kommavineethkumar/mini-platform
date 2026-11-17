@@ -1,3 +1,4 @@
+import { costLabel } from "../core/pricing";
 // Shared pieces of the Agent UI: run bodies (steps, requests, streaming text, sources, retry and continue). The composer
 // lives in Composer.tsx, the question and request cards in AskCard.tsx, the small helpers in common.tsx; all are
 // re-exported here so older imports keep working.
@@ -29,8 +30,8 @@ export { PlanCard, ReviewCard } from "./PlanReviewCards";
 
 // ---------------------------------------------------------------- formatting
 
-export const STATUS_LABEL: Record<string, string> = { running: "Working", waiting: "Waiting for you", done: "Done", stopped: "Stopped", error: "Failed" };
-export const STATUS_KIND: Record<string, "agent" | "ok" | "neutral" | "danger"> = { running: "agent", waiting: "agent", done: "ok", stopped: "neutral", error: "danger" };
+export const STATUS_LABEL: Record<string, string> = { running: "Working", waiting: "Waiting for you", interrupted: "Interrupted", done: "Done", stopped: "Stopped", error: "Failed" };
+export const STATUS_KIND: Record<string, "agent" | "ok" | "neutral" | "danger"> = { running: "agent", waiting: "agent", interrupted: "danger", done: "ok", stopped: "neutral", error: "danger" };
 
 export function StatusPill({ status }: { status: string }) {
   return <Pill kind={STATUS_KIND[status] ?? "neutral"} dot={status === "running" || status === "waiting"}>{STATUS_LABEL[status] ?? status}</Pill>;
@@ -277,6 +278,7 @@ function SubagentCard({ step, sub, c, all }: { step: Step; sub?: Run; c?: Contro
         {steps.length > 0 && <span class="muted num">{steps.length} step{steps.length === 1 ? "" : "s"}</span>}
         {t && t.inputTokens + t.outputTokens > 0 && <span class="muted num">{kTokens(t.inputTokens + t.outputTokens)} tokens</span>}
         <span style={{ flex: 1 }} />
+        {step.subRunId && c && (status === "running" || status === "waiting") && <button type="button" class="lnk" onClick={() => void c.requestStop(step.subRunId!)}>Cancel child</button>}
         {step.subRunId && c && <button type="button" class="lnk" aria-label={`Open trace of ${name}`} onClick={() => openRun(c, step.subRunId!)}>Open trace</button>}
       </div>
       {steps.length > shown.length && <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>{steps.length - shown.length} earlier step{steps.length - shown.length === 1 ? "" : "s"}</div>}
@@ -289,7 +291,7 @@ function SubagentCard({ step, sub, c, all }: { step: Step; sub?: Run; c?: Contro
   );
 }
 
-const CHILD_LABEL: Record<FanoutChild["status"], string> = { running: "Running", waiting: "Queued", done: "Done", error: "Failed", stopped: "Stopped" };
+const CHILD_LABEL: Record<FanoutChild["status"], string> = { running: "Running", waiting: "Queued", interrupted: "Interrupted", done: "Done", error: "Failed", stopped: "Stopped" };
 
 /** One child of a parallel fan-out: its role, task, live status, steps, tokens and time, and the way to its trace. */
 function FanoutChildCard({ child, c }: { child: FanoutChild; c?: Controller }) {
@@ -517,7 +519,7 @@ function runActions(run: Run, c: Controller) {
   const st = c.state as Controller["state"] | undefined;
   const chat = st?.conv && st.conv.id === run.conversationId ? st.conv : undefined;
   const busy = !!st?.sessions?.[run.conversationId]?.running || chat?.lastStatus === "running" || chat?.lastStatus === "waiting";
-  const can = typeof c.retryRun === "function" && !!chat && !busy && !run.parentRunId && !!run.prompt;
+  const can = run.status !== "interrupted" && typeof c.retryRun === "function" && !!chat && !busy && !run.parentRunId && !!run.prompt;
   return { can, latest: can && chat?.lastRunId === run.id };
 }
 
@@ -562,6 +564,7 @@ export function RunBody({ run, c, compact, onApprovePlan, onRevisePlan, onApplyF
   const maxSteps = run.reason === "max_steps";
   return (
     <>
+      {run.cost && <div class="muted num" aria-label="Run cost" style={{ fontSize: "var(--fs-meta)" }}>{costLabel(run.cost, run.costBudgetUsd)}</div>}
       {groups.map((g, i) =>
         g.kind === "note" ? (
           <ThreadNote key={i} kind={g.note} text={g.text} />
@@ -584,6 +587,13 @@ export function RunBody({ run, c, compact, onApprovePlan, onRevisePlan, onApplyF
         <div style={{ display: "flex", alignItems: "center", gap: 8, color: "var(--muted)", fontSize: 13 }}><Spinner /> {groups.length ? "Working…" : "Thinking…"}{!compact && <RunClock run={run} />}</div>
       )}
       {!compact && run.status === "waiting" && <div class="run-waiting muted" role="status" style={{ display: "flex", alignItems: "center", gap: 8, fontSize: "var(--fs-meta)" }}><Icon name="clock" size={12} />Waiting for you<RunClock run={run} /></div>}
+      {run.status === "interrupted" && (
+        <div class="run-stopped" role="status">
+          <span>Interrupted. Resume from the last saved step?</span>
+          <Button size="sm" kind="primary" icon="play" onClick={() => void c.resumeInterrupted(run.id)}>Resume</Button>
+          <Button size="sm" kind="ghost" onClick={() => void c.discardInterrupted(run.id)}>Discard</Button>
+        </div>
+      )}
       {maxSteps && !live && (
         <div class="run-limit" role="status">
           <Icon name="clock" size={13} />
@@ -599,7 +609,7 @@ export function RunBody({ run, c, compact, onApprovePlan, onRevisePlan, onApplyF
         </div>
       )}
       {run.status === "stopped" && !maxSteps && run.reason !== "budget" && (
-        <div class="run-stopped"><span class="muted">Stopped.</span>{acts.can && <Button size="sm" kind="ghost" icon="refresh" onClick={retry}>Retry</Button>}</div>
+        <div class="run-stopped"><span class="muted">{run.reason === "cost_budget" || run.reason === "max_cost" ? "Stopped at the cost budget." : "Stopped."}</span>{acts.can && <Button size="sm" kind="ghost" icon="refresh" onClick={retry}>Retry</Button>}</div>
       )}
       {run.status === "stopped" && run.reason === "budget" && (
         <div class="run-stopped"><span class="muted">Stopped at the token budget.</span>{acts.can && <Button size="sm" kind="ghost" icon="refresh" onClick={retry}>Retry</Button>}</div>
@@ -625,4 +635,12 @@ export function NoModels({ c }: { c: Controller }) {
       action={<Button kind="primary" icon="gear" onClick={() => openModelSettings(c)}>Open Settings › Models</Button>}
     />
   );
+}
+
+export function ChildJobCards({ run, c }: { run?: Run; c: Controller }) {
+  return <div aria-label="Child jobs">{run?.childJobs?.map((job) => <div class="sub-card" key={job.id}>
+    <span>{job.id} · {job.state}</span>
+    {job.runId && <button type="button" class="lnk" onClick={() => openRun(c, job.runId)}>Open trace</button>}
+    {job.runId && job.state === "running" && <button type="button" class="lnk" onClick={() => void c.requestStop(job.runId)}>Cancel child</button>}
+  </div>)}</div>;
 }

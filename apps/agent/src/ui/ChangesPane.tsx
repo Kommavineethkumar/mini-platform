@@ -1,10 +1,10 @@
 // The Changes pane: what changed in the chat's repository (its worktree, else the workspace folder), from git, in one
 // place with the diff of each file: unstaged, staged or against the branch's base; stage, unstage, discard and commit.
 import { Button, Checkbox, Icon, IconButton, Pill } from "@mini/kit";
-import { useEffect, useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { GitDiff, GitStatus } from "@mini/types";
 import { shortPath } from "../core/worktree";
-import { changeFiles, changeTotals, gitError, scopeCounts, suggestCommitMessage, type ChangeFile, type ChangeScope } from "./changes";
+import { commentsContext, prPrefill, type LineComment, changeFiles, changeTotals, gitError, scopeCounts, suggestCommitMessage, type ChangeFile, type ChangeScope } from "./changes";
 import { openInEditor } from "./common";
 import type { Controller, UiState } from "./controller";
 import { DiffView } from "./DiffView";
@@ -12,10 +12,19 @@ import { DiffView } from "./DiffView";
 const LETTER_KIND: Record<string, "ok" | "danger" | "agent" | "neutral" | "warn"> = { A: "ok", "?": "ok", D: "danger", U: "warn", R: "agent", M: "neutral", C: "agent", T: "neutral" };
 const LETTER_WORD: Record<string, string> = { A: "added", "?": "new, not tracked", D: "deleted", U: "conflict", R: "renamed", M: "modified", C: "copied", T: "type changed" };
 
-function FileRow({ f, scope, open, busy, onToggle, onStage, onDiscard, onOpen }: {
+function FileRow({ f, scope, open, busy, onToggle, onStage, onDiscard, onOpen, loadPatch, repo, onComment, onStageHunk }: {
+  loadPatch(): Promise<GitDiff>; repo: string; onComment(comment: LineComment): void; onStageHunk(header: string, hash: string): void;
   f: ChangeFile; scope: ChangeScope; open: boolean; busy: boolean;
   onToggle(): void; onStage(stage: boolean): void; onDiscard(): void; onOpen(): void;
 }) {
+  const [patch, setPatch] = useState<GitDiff | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    if (!open) return;
+    let alive = true;
+    void loadPatch().then((d) => { if (alive) setPatch(d); }, (e) => { if (alive) setError(gitError(e)); });
+    return () => { alive = false; };
+  }, [open]);
   return (
     <li class={`ag-change${open ? " open" : ""}`}>
       <div class="ag-change-row">
@@ -33,16 +42,30 @@ function FileRow({ f, scope, open, busy, onToggle, onStage, onDiscard, onOpen }:
           {scope === "staged" && <IconButton icon="minus" size={12} label={`Unstage ${f.path}`} disabled={busy} onClick={() => onStage(false)} />}
         </span>
       </div>
-      {open && (f.patch
-        ? <DiffView diff={{ path: f.path, unified: f.patch, additions: f.additions, deletions: f.deletions }} defaultExpanded collapsedLines={400} />
-        : <div class="muted ag-change-none">{f.binary ? "A binary file: no text diff." : "No diff to show (the output was too long, or the file is empty)."}</div>)}
+      {open && (patch?.patch
+        ? <DiffView diff={{ path: f.path, unified: patch.patch, additions: patch.additions, deletions: patch.deletions, complete: !patch.truncated }} defaultExpanded collapsedLines={400}
+            review={patch.patchHash ? {repo, patchHash: patch.patchHash} : undefined} onComment={onComment}
+            hunkAction={scope === "staged" ? "Unstage hunk" : "Stage hunk"}
+            onStageHunk={scope !== "base" && !busy && !patch.truncated && patch.patchHash && f.state !== "conflicted" ? (header) => onStageHunk(header, patch.patchHash!) : undefined} />
+        : <div class="muted ag-change-none">{error || (!patch ? "Loading patch…" : f.binary ? "A binary file: no text diff." : "No text diff. This file may be renamed or empty.")}</div>)}
     </li>
   );
 }
 
 export function ChangesPane({ c, s }: { c: Controller; s: UiState }) {
+  const identity = JSON.stringify([s.conv?.id, s.conv?.projectWorkspace, s.conv?.projectId, c.gitRepo().repo, s.conv?.worktree?.baseCommit, s.conv?.worktree?.base]);
+  return <CheckoutChanges key={identity} c={c} s={s} />;
+}
+
+function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
   const conv = s.conv;
   const wt = conv?.worktree;
+  const [comments, setComments] = useState<LineComment[]>([]);
+  const [visible, setVisible] = useState(50);
+  const [committed, setCommitted] = useState(false);
+  const [prUrl, setPrUrl] = useState("");
+  const commentScopes = useRef(new Map<string, ChangeScope>());
+  const patches = useRef(new Map<string, Promise<GitDiff>>());
   const [scope, setScope] = useState<ChangeScope>("unstaged");
   const [data, setData] = useState<{ status: GitStatus; diff: GitDiff } | null>(null);
   const [error, setError] = useState("");
@@ -56,14 +79,29 @@ export function ChangesPane({ c, s }: { c: Controller; s: UiState }) {
   const running = !!(conv && s.sessions[conv.id]?.running);
   const lastStatus = conv?.lastRunId ? s.runs[conv.lastRunId]?.status : undefined;
 
+  const target = { ...c.gitRepo(conv), base: wt?.baseCommit ?? wt?.base };
+  const generation = useRef(0);
+  const mounted = useRef(true);
+  useEffect(() => () => { mounted.current = false; generation.current++; }, []);
   const load = async () => {
+    const request = ++generation.current;
+    patches.current.clear();
     setBusy(true);
-    try { setData(await c.gitChanges(scope)); setError(""); }
-    catch (e) { setError(gitError(e)); setData(null); }
+    try {
+      const result = await c.gitChanges(scope, target);
+      if (request !== generation.current) return;
+      setData(result); setError("");
+      const reviewed = await Promise.all(comments.map(async (comment) => {
+        try { const d = await c.gitPatch(commentScopes.current.get(JSON.stringify([comment.path, comment.patchHash])) ?? scope, comment.path, {repo: comment.repo, base: target.base}); return {...comment, stale: d.patchHash !== comment.patchHash}; }
+        catch { return {...comment, stale: true}; }
+      }));
+      if (request !== generation.current) return;
+      setComments((current) => current.map((comment) => { const i = comments.indexOf(comment); return i < 0 ? comment : reviewed[i]!; }));
+    } catch (e) { if (request !== generation.current) return; setError(gitError(e)); setData(null); }
     setBusy(false);
   };
   // Again when the scope or the chat changes, and when a run in it ends (it may have changed files).
-  useEffect(() => { void load(); }, [scope, conv?.id, wt?.path, running, lastStatus]);
+  useEffect(() => { setData(null); setDiscard(null); setRemoving(null); void load(); return () => { generation.current++; }; }, [scope, conv?.id, wt?.path, running, lastStatus]);
   useEffect(() => { setScope("unstaged"); setOpen(new Set()); setMessage(""); setNote(""); }, [conv?.id]);
 
   const files = useMemo(() => (data ? changeFiles(scope, data.status, data.diff) : []), [data, scope]);
@@ -71,13 +109,20 @@ export function ChangesPane({ c, s }: { c: Controller; s: UiState }) {
   const counts = scopeCounts(data?.status);
   const st = data?.status;
   const act = async (fn: () => Promise<unknown>, done?: string) => {
+    const request = generation.current;
     setBusy(true);
-    try { await fn(); if (done) setNote(done); } catch (e) { setNote(gitError(e)); }
+    try {
+      await fn();
+      if (request !== generation.current) return;
+      if (done) setNote(done);
+    } catch (e) { if (request !== generation.current) return; setNote(gitError(e)); }
     setBusy(false);
     await load();
   };
   const commit = () => act(async () => {
-    const r = await c.gitCommit(message || suggestCommitMessage(files, ""), { all: commitAll });
+    const r = await c.gitCommit(message || suggestCommitMessage(files, ""), { all: commitAll }, { repo: st!.repo });
+    if (!mounted.current) return;
+    setCommitted(true);
     setMessage("");
     setNote(`Committed ${r.short}: ${r.subject}`);
   });
@@ -108,26 +153,35 @@ export function ChangesPane({ c, s }: { c: Controller; s: UiState }) {
           <div class="ag-changes-sum" role="status">
             {files.length ? <><b>{totals.files} file{totals.files === 1 ? "" : "s"}</b> <span class="add">+{totals.additions}</span> <span class="del">−{totals.deletions}</span></> : <span class="muted">{scope === "staged" ? "Nothing staged." : scope === "base" ? "No changes against the base." : "No changes. The work tree is clean."}</span>}
             <span style={{ flex: 1 }} />
-            {scope === "unstaged" && files.length > 0 && <Button size="sm" kind="ghost" disabled={busy || running} onClick={() => void act(() => c.gitStage([], true))}>Stage all</Button>}
-            {scope === "staged" && files.length > 0 && <Button size="sm" kind="ghost" disabled={busy || running} onClick={() => void act(() => c.gitStage([], false))}>Unstage all</Button>}
-            {files.length > 1 && <Button size="sm" kind="ghost" onClick={() => setOpen(open.size ? new Set() : new Set(files.map((f) => f.path)))}>{open.size ? "Collapse" : "Expand all"}</Button>}
+            {scope === "unstaged" && files.length > 0 && <Button size="sm" kind="ghost" disabled={busy || running} onClick={() => void act(() => c.gitStage([], true, { repo: st!.repo }))}>Stage all</Button>}
+            {scope === "staged" && files.length > 0 && <Button size="sm" kind="ghost" disabled={busy || running} onClick={() => void act(() => c.gitStage([], false, { repo: st!.repo }))}>Unstage all</Button>}
+            {files.length > 1 && <Button size="sm" kind="ghost" onClick={() => { setVisible(files.length); setOpen(open.size === files.length ? new Set() : new Set(files.map((f) => f.path))); }}>{open.size === files.length ? "Collapse" : "Expand all"}</Button>}
           </div>
           {data.diff.truncated && <div class="muted ag-change-none">The diff is long; some of it is not shown. Open the files to see all of it.</div>}
           <ul class="ag-change-list" aria-label="Changed files">
-            {files.map((f) => (
-              <FileRow key={f.path} f={f} scope={scope} open={open.has(f.path)} busy={busy || running}
+            {files.slice(0, visible).map((f) => (
+              <FileRow key={`${scope}:${generation.current}:${f.path}`} repo={st!.repo}
+                loadPatch={() => {
+                  const key = JSON.stringify([st!.repo, scope, f.path, generation.current]);
+                  let pending = patches.current.get(key);
+                  if (!pending) { pending = c.gitPatch(scope, f.path, {repo: st!.repo, base: target.base}); patches.current.set(key, pending); }
+                  return pending;
+                }}
+                onComment={(comment) => { commentScopes.current.set(JSON.stringify([comment.path, comment.patchHash]), scope); setComments((all) => [...all, comment]); }}
+                onStageHunk={(header, hash) => void act(() => c.gitStageHunk({repo: st!.repo, path: f.path, hunkHeader: header, patchHash: hash}, scope === "staged"))} f={f} scope={scope} open={open.has(f.path)} busy={busy || running}
                 onToggle={() => toggle(f.path)}
-                onStage={(on) => void act(() => c.gitStage([f.path], on))}
+                onStage={(on) => void act(() => c.gitStage([f.path], on, { repo: st!.repo }))}
                 onDiscard={() => setDiscard(f)}
                 onOpen={() => openInEditor(c, `${(wt?.path ?? st?.repo ?? "").replace(/\/+$/, "")}/${f.path}`)} />
             ))}
           </ul>
+          {visible < files.length && <Button onClick={() => setVisible((n) => n + 50)}>Show 50 more files</Button>}
           {discard && (
             <div class="ag-changes-confirm" role="alertdialog" aria-label={`Discard changes to ${discard.path}`}>
               <span>{discard.state === "untracked" ? `Delete the new file ${discard.path}?` : `Throw away the changes to ${discard.path}?`} This cannot be undone.</span>
               <span style={{ flex: 1 }} />
               <Button size="sm" onClick={() => setDiscard(null)}>Cancel</Button>
-              <Button size="sm" kind="danger" onClick={() => { const f = discard; setDiscard(null); void act(() => c.gitDiscard([f.path], f.state === "untracked"), `Discarded ${f.path}.`); }}>Discard</Button>
+              <Button size="sm" kind="danger" onClick={() => { const f = discard; setDiscard(null); void act(() => c.gitDiscard([f.path], f.state === "untracked", { repo: st!.repo }), `Discarded ${f.path}.`); }}>Discard</Button>
             </div>
           )}
           {scope !== "base" && (counts.staged > 0 || counts.unstaged > 0) && (
@@ -145,6 +199,21 @@ export function ChangesPane({ c, s }: { c: Controller; s: UiState }) {
           )}
         </>
       )}
+      {comments.length > 0 && <div>
+        <span>{comments.length} pending comments{comments.some((x) => x.stale) ? ` · ${comments.filter((x) => x.stale).length} stale` : ""}</span>
+        <Button disabled={busy || running} onClick={() => { void act(async () => {
+          await c.pinContext({kind: "text", label: "Diff review comments", content: commentsContext(comments)});
+          if (mounted.current) setComments([]);
+        }); }}>Send {comments.length} comments to agent</Button>
+        <Button onClick={() => setComments([])}>Cancel comments</Button>
+      </div>}
+      {wt && committed && <Button disabled={busy || running} onClick={() => void act(async () => {
+        const run = conv?.lastRunId ? s.runs[conv.lastRunId] : undefined;
+        const summary = run?.segments.filter((segment) => segment.type === "text").map((segment) => "text" in segment ? segment.text : "").join("\n") ?? "";
+        const url = await c.gitCreatePR(st!.repo, prPrefill(conv?.title ?? "Changes", summary, conv?.goal?.successCriteria.flatMap((criterion) => criterion.evidence ? [`${criterion.text}: ${criterion.evidence}`] : []) ?? []));
+        if (mounted.current) { setPrUrl(url); window.open(url, "_blank", "noopener,noreferrer"); }
+      })}>Create PR</Button>}
+      {prUrl && <a href={prUrl} target="_blank" rel="noopener noreferrer">Open pull request form</a>}
       {note && <div class="muted" role="status">{note}</div>}
       {wt && (
         <div class="ag-worktree-box">

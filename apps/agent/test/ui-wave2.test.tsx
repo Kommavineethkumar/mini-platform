@@ -6,6 +6,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentStore, convSummary, runSummary } from "../src/core/store";
+import { ExecutionCheckpoint } from "../src/core/resume";
 import type { Queued } from "../src/core/loop";
 import type { Conversation, ConvItem, ModelMessage, Run } from "../src/core/types";
 import { ANSWER_TIMEOUT_MS } from "../src/ui/askBridge";
@@ -116,6 +117,54 @@ async function seed(c: Controller, conv: Conversation, runs: Run[] = []) {
 
 const B64 = toBase64(new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3, 4]));
 const png = (bytes = 64, name = "image.png", typ = "image/png") => new File([new Uint8Array(bytes).fill(7)], name, { type: typ });
+
+async function interruptedChat() {
+  const { c, mini } = await setup();
+  const savedRun = run("run_interrupted", { status: "running", endedAt: undefined, segments: [{ type: "text", text: "Saved answer." }] });
+  const conv = chat([user("u", "Work"), runItem("item", savedRun.id)], [{ role: "user", content: "Work" }, assistant("Saved answer.")], { lastRunId: savedRun.id, lastStatus: "running" });
+  savedRun.resume = ExecutionCheckpoint.initial(savedRun, conv, { mode: "ask", research: false, maxSteps: 25 });
+  savedRun.resume.heartbeatAt = Date.now() - 31_000;
+  savedRun.resume.turn = { text: "Saved answer.", stopReason: "end_turn" };
+  savedRun.resume.pendingTools = [];
+  await seed(c, conv, [savedRun]);
+  const restarted = new Controller(mini as never, init);
+  controllers.push(restarted);
+  await restarted.load({ conversationId: conv.id });
+  return { c: restarted, runId: savedRun.id };
+}
+
+describe("interrupted runs in the chat", () => {
+  it("detects an interrupted run on startup and resumes it from the card", async () => {
+    const { c, runId } = await interruptedChat();
+    expect(c.state.conv?.lastStatus).toBe("interrupted");
+    await show(c);
+    expect(root.textContent).toContain("Interrupted");
+    expect(root.querySelector(".ag-status-dot.waiting")).not.toBeNull();
+    await act(async () => { btn("Resume")!.click(); });
+    await idle(c);
+    expect((await c.store.getRun(runId))?.status).toBe("done");
+    expect((await c.store.getConversation("conv_1"))?.items.filter((item) => item.kind === "user")).toHaveLength(1);
+  });
+
+  it("discards an interrupted run from the card", async () => {
+    const { c, runId } = await interruptedChat();
+    await show(c);
+    await act(async () => { btn("Discard")!.click(); });
+    await settle(40);
+    expect(await c.store.getRun(runId)).toMatchObject({ status: "stopped", reason: "discarded" });
+  });
+
+  it("routes the /resume command to the interrupted run", async () => {
+    const { c, runId } = await interruptedChat();
+    await show(c);
+    const resume = vi.spyOn(c, "resumeInterrupted").mockResolvedValue();
+    const input = root.querySelector<HTMLTextAreaElement>("#ag-input")!;
+    await type(input, "/resume");
+    await act(async () => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+    await settle();
+    expect(resume).toHaveBeenCalledWith(runId);
+  });
+});
 
 // ===========================================================================================================================
 

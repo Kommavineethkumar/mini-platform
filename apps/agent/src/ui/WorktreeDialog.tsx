@@ -1,7 +1,7 @@
 // "New worktree thread": a chat that works on its own branch in its own folder, so it can change the repository without
 // touching the main checkout or other threads.
 import { Button, Dialog } from "@mini/kit";
-import { useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import { WORKTREE_PREFIX, branchSlug, validBranch } from "../core/worktree";
 import type { Controller } from "./controller";
 
@@ -9,6 +9,8 @@ export function WorktreeDialog({ c, onClose }: { c: Controller; onClose(): void 
   const [title, setTitle] = useState("");
   const [branch, setBranch] = useState("");
   const [base, setBase] = useState("");
+  const [branches, setBranches] = useState<string[]>([]);
+  useEffect(() => { let active = true; void c.gitBranches().then((r) => { if (active) setBranches(r.branches.map((b) => b.name)); }).catch(() => {}); return () => { active = false; }; }, [c]);
   const [busy, setBusy] = useState(false);
   const shown = branch || (title.trim() ? `${WORKTREE_PREFIX}${branchSlug(title)}` : "");
   const bad = !!branch && !validBranch(branch);
@@ -26,6 +28,7 @@ export function WorktreeDialog({ c, onClose }: { c: Controller; onClose(): void 
         <label><span>What is it for?</span><input class="inp" autoFocus value={title} placeholder="Fix the login redirect" onInput={(e) => setTitle(e.currentTarget.value)} /></label>
         <label><span>Branch</span><input class="inp" value={branch} placeholder={shown || `${WORKTREE_PREFIX}task`} spellcheck={false} aria-invalid={bad} onInput={(e) => setBranch(e.currentTarget.value)} /></label>
         {bad && <div role="alert" style={{ color: "var(--danger-ink)", fontSize: "var(--fs-meta)" }}>Use letters, digits, “-”, “_”, “.” and “/” only.</div>}
+        <label><span>Base branch</span><select class="inp" aria-label="Base branch" value={branches.includes(base) ? base : ""} onChange={(e) => setBase(e.currentTarget.value)}><option value="">Current branch / custom revision</option>{branches.map((b) => <option value={b}>{b}</option>)}</select></label>
         <label><span>Start from</span><input class="inp" value={base} placeholder="The current branch" spellcheck={false} onInput={(e) => setBase(e.currentTarget.value)} /></label>
         <button type="submit" hidden />
       </form>

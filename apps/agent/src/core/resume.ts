@@ -1,0 +1,374 @@
+import { AgentStore, K, unsupportedAtomic, type BotClaim } from "./store";
+import { admitDeadLetterRetry, admitTriggerIdempotency, ensureDeadLetter, evaluateBotHandoffs, getDeadLetter, noteTriggerFired, recordTriggerIdempotency, settleRetryingDeadLetter, updateBotHealthAfterRun } from "./bot-engine";
+import { appendBotRunLedger, ledgerEntryFromRun } from "./bot-ledger";
+import { stricterMode } from "./guard";
+import type { RunGuard } from "./guard";
+import { parseModelKey } from "./tools";
+import { READ_ONLY_VIRTUAL } from "./virtual";
+import type { ActionInfo, AgentPlatform, AskResult, BotTriggerOutput, ContentBlock, Conversation, DeadLetterEntry, Goal, ResumePoint, ResumeTool, Run, RunOptions } from "./types";
+import type { TurnResult } from "./loop";
+
+export const OWNER_ID = globalThis.crypto.randomUUID();
+export const HEARTBEAT_MS = 10_000;
+export const OWNER_TIMEOUT_MS = 30_000;
+
+type ToolResult = Extract<ContentBlock, { type: "tool_result" }>;
+
+export class ResumeDecisionRequired extends Error {}
+
+export async function supportsExecutionCheckpoint(store: AgentStore): Promise<boolean> {
+  if (!store.kv.compareExchange) return false;
+  try {
+    await store.kv.compareExchange(`resume-probe:${OWNER_ID}`, undefined, undefined);
+    return true;
+  } catch (error) {
+    if (unsupportedAtomic(error)) return false;
+    throw error;
+  }
+}
+
+export function goalForModel(goal: Goal): Omit<Goal, "resumeTokens" | "resumeFinals"> {
+  const { resumeTokens: _tokens, resumeFinals: _finals, ...visible } = goal;
+  return visible;
+}
+
+export function forgetGoalRun(goal: Goal, runId: string): Goal | undefined {
+  if (!Object.prototype.hasOwnProperty.call(goal.resumeTokens ?? {}, runId) && !Object.prototype.hasOwnProperty.call(goal.resumeFinals ?? {}, runId)) return undefined;
+  const tokens = { ...goal.resumeTokens };
+  const finals = { ...goal.resumeFinals };
+  delete tokens[runId];
+  delete finals[runId];
+  const { resumeTokens: _tokens, resumeFinals: _finals, ...rest } = goal;
+  return { ...rest, ...(Object.keys(tokens).length ? { resumeTokens: tokens } : {}), ...(Object.keys(finals).length ? { resumeFinals: finals } : {}) };
+}
+
+/** The checkpoint is part of the run record, so parallel results cannot overwrite one another. */
+export class ExecutionCheckpoint {
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  private active = false;
+
+  constructor(private readonly run: Run, private readonly conv: Conversation, private readonly guard: RunGuard, private readonly store: AgentStore, private readonly save: () => Promise<void>) {}
+
+  private guardState(): NonNullable<ResumePoint["guardState"]> {
+    return { current: this.guard.current, tabId: this.guard.tabId, refs: [...this.guard.refs], prompts: [...this.guard.prompts] };
+  }
+
+  async assertOwned(): Promise<void> {
+    const expected = this.run.resume;
+    const current = await this.store.getRun(this.run.id);
+    if (!expected || !current?.resume || current.resume.ownerId !== expected.ownerId || current.resume.generation !== expected.generation) {
+      throw new Error("This run was taken over by another owner.");
+    }
+    const conv = await this.store.getConversation(this.conv.id);
+    if (conv?.lastRunId !== this.run.id || conv.executionOwner?.ownerId !== expected.ownerId || conv.executionOwner.generation !== expected.generation || conv.executionOwner.runId !== this.run.id) {
+      throw new Error("This conversation is owned by another run.");
+    }
+  }
+
+  static initial(run: Run, conv: Conversation, options: RunOptions): ResumePoint {
+    const { control: _control, parent: _parent, hooks: _hooks, admission: _admission, ...savedOptions } = options;
+    return {
+      runId: run.id, conversationId: conv.id, ownerId: OWNER_ID, generation: 0,
+      heartbeatAt: Date.now(), historyLength: conv.history.length, stepIndex: run.steps.length, segmentIndex: run.segments.length,
+      tokens: { ...run.tokens }, ...(conv.goal ? { goalUsage: { ...conv.goal.usage }, goalState: { id: conv.goal.id, driven: false, mutations: 0 } } : {}), options: savedOptions,
+      ...(options.admission ? { admission: options.admission.record } : {}),
+    };
+  }
+
+  start(): void {
+    this.active = true;
+    const tick = () => {
+      this.timer = setTimeout(() => {
+        if (!this.active || !this.run.resume) return;
+        this.run.resume.heartbeatAt = Date.now();
+        void this.save().catch(() => undefined).finally(() => { if (this.active) tick(); });
+      }, HEARTBEAT_MS);
+    };
+    tick();
+  }
+
+  stop(): void {
+    this.active = false;
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = undefined;
+  }
+
+  async boundary(turn?: ResumePoint["turn"], pendingTools?: ResumeTool[]): Promise<void> {
+    const point = this.run.resume;
+    if (!point) return;
+    point.historyLength = this.conv.history.length;
+    point.stepIndex = this.run.steps.length;
+    point.segmentIndex = this.run.segments.length;
+    point.tokens = { ...this.run.tokens };
+    point.goalUsage = this.conv.goal ? { ...this.conv.goal.usage } : undefined;
+    point.guardState = this.guardState();
+    point.heartbeatAt = Date.now();
+    point.turn = turn;
+    point.pendingTools = pendingTools;
+    point.pendingTool = pendingTools?.[0];
+    await this.save();
+  }
+
+  async dispatched(id: string): Promise<void> {
+    const tool = this.run.resume?.pendingTools?.find((entry) => entry.toolUseId === id);
+    if (!tool || tool.result) return;
+    tool.state = "dispatched";
+    tool.dispatchedAt = Date.now();
+    if (this.run.resume?.pendingTools) {
+      this.run.resume.pendingTool = this.run.resume.pendingTools[0];
+      this.run.resume.stepIndex = this.run.steps.length;
+      this.run.resume.segmentIndex = this.run.segments.length;
+      this.run.resume.guardState = this.guardState();
+    }
+    await this.save();
+    await this.assertOwned();
+  }
+
+  async result(result: ContentBlock): Promise<void> {
+    if (result.type !== "tool_result") return;
+    const tool = this.run.resume?.pendingTools?.find((entry) => entry.toolUseId === result.toolUseId);
+    if (!tool) return;
+    tool.result = result;
+    if (this.run.resume) {
+      this.run.resume.pendingTool = this.run.resume.pendingTools?.[0];
+      this.run.resume.tokens = { ...this.run.tokens };
+      this.run.resume.stepIndex = this.run.steps.length;
+      this.run.resume.segmentIndex = this.run.segments.length;
+      this.run.resume.goalUsage = this.conv.goal ? { ...this.conv.goal.usage } : undefined;
+      this.run.resume.guardState = this.guardState();
+    }
+    await this.save();
+  }
+}
+
+function readOnly(tool: ResumeTool, actions: readonly ActionInfo[]): boolean {
+  return tool.readOnly === true && (READ_ONLY_VIRTUAL.has(tool.name) || actions.some((a) => a.id === tool.action && a.sideEffect === "none"));
+}
+
+export async function recoveryResult(
+  tool: ResumeTool,
+  actions: readonly ActionInfo[],
+  ask: () => Promise<AskResult | undefined>,
+): Promise<ToolResult | undefined> {
+  if (tool.result) return tool.result;
+  if (tool.state === "intent" || readOnly(tool, actions)) return undefined;
+  const answer = await ask();
+  if (answer?.status !== "answered") throw new ResumeDecisionRequired("The interrupted action needs your decision before the run can continue.");
+  if (answer.choiceId === "retry") return undefined;
+  if (answer.choiceId !== "skip" && answer.choiceId !== "done") throw new ResumeDecisionRequired("Choose retry, skip, or mark the action done.");
+  return {
+    type: "tool_result", toolUseId: tool.toolUseId,
+    content: answer.choiceId === "done"
+      ? "Outcome unknown after interruption. The person checked the action and marked it done; do not repeat it."
+      : "Outcome unknown after interruption. The person chose to skip it; do not repeat it.",
+    isError: answer.choiceId === "skip",
+  };
+}
+
+async function publishStatus(store: AgentStore, run: Run): Promise<void> {
+  await store.saveRun(run);
+  const saved = await store.modifyConversation(run.conversationId, (conv) => {
+    if (conv.lastRunId !== run.id) return false;
+    conv.lastStatus = run.status;
+    conv.updatedAt = Date.now();
+    if (run.resume) conv.executionOwner = { runId: run.id, ownerId: run.resume.ownerId, generation: run.resume.generation };
+    if (run.status === "stopped" || run.status === "done" || run.status === "error") conv.doneAt = run.endedAt ?? conv.updatedAt;
+  });
+  if (run.status === "running" && (saved?.lastRunId !== run.id || saved.executionOwner?.generation !== run.resume?.generation || saved.executionOwner?.ownerId !== run.resume?.ownerId)) {
+    throw new Error("This chat has changed since the interruption; its newer history was kept.");
+  }
+}
+
+async function clearBotFollowup(p: AgentPlatform, run: Run): Promise<void> {
+  const cas = p.store.compareExchange?.bind(p.store);
+  if (!cas) throw new Error("Atomic storage is required to settle the bot claim.");
+  const key = K.lock(run.conversationId);
+  for (let tries = 0; tries < 50; tries++) {
+    const claim = await p.store.get<BotClaim>(key);
+    if (!claim || claim.id !== run.id || claim.sealed) throw new Error("The bot claim changed before its follow-ups finished.");
+    if (!claim.reconcile) return;
+    if (claim.reconcile.runId !== run.id) throw new Error("Another follow-up is still recorded on the bot claim.");
+    const { reconcile: _reconcile, ...next } = claim;
+    if (await cas(key, claim, next)) return;
+  }
+  throw new Error("The bot claim changed too often to settle its follow-ups.");
+}
+
+async function resumedHandoffs(p: AgentPlatform, store: AgentStore, source: Conversation, original: Run, result: TurnResult): Promise<void> {
+  const run = result.run;
+  const base = original.resume?.options;
+  const payload = base?.triggerPayload ? JSON.stringify(base.triggerPayload) : undefined;
+  const chain = [...(run.handoffChain ?? []), source.id];
+  const handoffs = evaluateBotHandoffs(source, run, result.text, run.handoffDepth ?? 0, { handoffChain: chain, payloadText: payload });
+  const { runTurn } = await import("./loop");
+  for (const { rule, prompt } of handoffs) {
+    const target = await store.getConversation(rule.targetBotId);
+    if (!target?.bot) continue;
+    const model = target.botTriageModel ?? target.botModel;
+    const selected = model ? parseModelKey(model) : { provider: base?.provider, model: base?.model };
+    const options: RunOptions = {
+      ...base, ...selected, mode: stricterMode(run.mode, target.botMode ?? "read"), research: run.research,
+      maxSteps: Math.min(run.maxSteps, target.botMaxSteps ?? 100), origin: "worker", keepBotClaim: true,
+      resumeFollowupGuard: true, triggerSource: `handoff:${source.id}`, handoffDepth: (run.handoffDepth ?? 0) + 1,
+      handoffChain: chain, triggerFiring: undefined, triggerPayload: undefined,
+      ...(target.botModel ? { primaryModel: target.botModel } : {}),
+      ...(target.botThinking ? { thinking: target.botThinking } : {}),
+      ...(target.botFallbackModel ? { fallbackModel: target.botFallbackModel } : {}),
+      ...(target.botTokenBudget !== undefined ? { tokenBudget: target.botTokenBudget } : {}),
+    };
+    try {
+      const child = await runTurn(p, { text: prompt, conversationId: target.id, mustExist: true, options });
+      await settleResumedBot(p, store, child.run, child);
+    } catch (error) {
+      await ensureDeadLetter(p.store, {
+        id: `dlq_handoff_${run.id}_${rule.id}`, conversationId: target.id, botTitle: target.title, status: "pending",
+        source: `handoff:${source.id}`, prompt: prompt.slice(0, 100_000), error: (error instanceof Error ? error.message : String(error)).slice(0, 2000),
+        errorClass: "unknown", failedAt: Date.now(), attempts: 1,
+      });
+    }
+  }
+}
+
+async function settleResumedBot(p: AgentPlatform, store: AgentStore, original: Run, result: TurnResult): Promise<TurnResult> {
+  if (!result.botClaimKept) return result;
+  if (result.botOutcomeUnknown) {
+    p.emit({ type: "island", state: "needs", text: "The bot's action outcome is unknown. Check its claim in Bot Studio." });
+    return result;
+  }
+  const run = result.run;
+  const trigger = original.resume?.options?.triggerFiring;
+  const admission = original.resume?.admission;
+  const now = Date.now();
+  const dead: DeadLetterEntry | undefined = run.status === "error" && run.triggerSource && !admission?.deadLetterRetry ? {
+    id: `dlq_resume_${run.id}`, conversationId: run.conversationId, status: "pending", source: run.triggerSource,
+    prompt: run.prompt.slice(0, 100_000), error: (run.error ?? "The bot run failed.").slice(0, 2000),
+    errorClass: run.attempts?.at(-1)?.errorClass ?? "unknown", failedAt: now, attempts: 1, lastRunId: run.id,
+    ...(trigger ? { triggerId: trigger.id } : {}),
+  } : undefined;
+  const outcome: BotTriggerOutput = { fired: true, triggered: true, conversationId: run.conversationId, runId: run.id, status: run.status,
+    ...(trigger ? { triggerId: trigger.id } : {}), ...(result.text ? { text: result.text.slice(0, 2000) } : {}), ...(dead ? { deadLetterId: dead.id, reason: "error" } : {}) };
+  const retry = admission?.deadLetterRetry;
+  const previous = retry ? await getDeadLetter(p.store, retry.deadLetterId) : undefined;
+  const retryPatch: Partial<DeadLetterEntry> | undefined = retry ? (run.status === "done"
+    ? { status: "resolved", attempts: (previous?.attempts ?? 0) + 1, lastRunId: run.id }
+    : { status: "pending", attempts: (previous?.attempts ?? 0) + 1, lastRunId: run.id, error: run.error ?? `The run ended as ${run.status}.`, failedAt: now }) : undefined;
+  const repair = {
+    ...(dead ? { deadLetters: [dead] } : {}),
+    ...(admission?.idempotency ? { idempotency: { key: admission.idempotency.key, fireId: admission.idempotency.fireId, at: now, result: outcome } } : {}),
+    ...(retry && retryPatch ? { retry: { deadLetterId: retry.deadLetterId, attemptId: retry.attemptId, patch: retryPatch } } : {}),
+  };
+  let handoffsComplete = false;
+  try {
+    await appendBotRunLedger(p.store, ledgerEntryFromRun(run, { source: run.triggerSource ?? "ask", ...(trigger ? { triggerId: trigger.id } : {}), text: result.text })).catch(() => undefined);
+    const conv = await store.withBotRecordClaim(run.conversationId, () => store.modifyConversation(run.conversationId, (current) => {
+      if (!current.bot) return false;
+      updateBotHealthAfterRun(current, run, now);
+      if (trigger) noteTriggerFired(current, trigger.id, trigger.fireId, run.status, trigger.firedAt);
+    }), run.id);
+    if (!conv) throw new Error("The bot record could not be updated.");
+    await resumedHandoffs(p, store, conv, original, result);
+    handoffsComplete = true;
+    if (dead) await ensureDeadLetter(p.store, dead);
+    if (admission?.idempotency) await recordTriggerIdempotency(p.store, run.conversationId, admission.idempotency.key, now, outcome, { fireId: admission.idempotency.fireId });
+    if (retry && retryPatch) await settleRetryingDeadLetter(p.store, retry.deadLetterId, retryPatch, retry.attemptId);
+    await clearBotFollowup(p, run);
+    if (result.botAcknowledged) {
+      if (!await store.releaseRunClaim(run.conversationId, run.id)) throw new Error("The bot claim changed before release.");
+    } else if (!await store.sealRunClaim(run.conversationId, run.id, result.botClaimSeal ?? "run_unfinished")) throw new Error("The bot claim changed before it was sealed.");
+    return { ...result, botClaimKept: false };
+  } catch (error) {
+    await store.sealRunClaim(run.conversationId, run.id, "follow_up_failed", { ...(trigger ? { trigger } : {}), reconcile: { at: now, reason: "follow_up_failed", runId: run.id, error: error instanceof Error ? error.message : String(error), ...(handoffsComplete ? { repair } : {}) } }).catch(() => false);
+    throw error;
+  }
+}
+
+/** Fence a stale generation using the exact record observed, never a fresh heartbeat. */
+export async function findInterruptedRuns(store: AgentStore, now = Date.now()): Promise<Run[]> {
+  const cas = store.kv.compareExchange?.bind(store.kv);
+  if (!cas) return [];
+  const interrupted: Run[] = [];
+  const chats = new Map((await store.listConversations()).map((conv) => [conv.id, conv]));
+  for (const summary of await store.listRuns()) {
+    const chat = chats.get(summary.conversationId);
+    const unfinishedChat = chat?.lastRunId === summary.id && (chat.lastStatus === "running" || chat.lastStatus === "waiting" || chat.lastStatus === "interrupted");
+    if (summary.status !== "running" && summary.status !== "waiting" && summary.status !== "interrupted" && !unfinishedChat) continue;
+    const run = await store.getRun(summary.id);
+    if (!run?.resume) continue;
+    if (run.status === "interrupted") {
+      const conv = await store.getConversation(run.conversationId);
+      if (summary.status !== run.status || (conv?.lastRunId === run.id && (conv.lastStatus !== run.status || conv.executionOwner?.generation !== run.resume.generation))) {
+        await publishStatus(store, run);
+        interrupted.push(run);
+      }
+      continue;
+    }
+    if (run.status !== "running" && run.status !== "waiting") {
+      await store.refreshRunIndex(run.id);
+      await store.modifyConversation(run.conversationId, (conv) => {
+        if (conv.lastRunId !== run.id || (conv.lastStatus !== "running" && conv.lastStatus !== "waiting" && conv.lastStatus !== "interrupted")) return false;
+        conv.lastStatus = run.status;
+        conv.doneAt = run.endedAt;
+        if (run.endedAt) conv.updatedAt = Math.max(conv.updatedAt, run.endedAt);
+      });
+      interrupted.push(run);
+      continue;
+    }
+    if (summary.status !== run.status) await store.refreshRunIndex(run.id);
+    if (now - run.resume.heartbeatAt <= OWNER_TIMEOUT_MS) continue;
+    const next: Run = { ...run, status: "interrupted", reason: "interrupted", resume: { ...run.resume, generation: run.resume.generation + 1 } };
+    if (!await cas(K.run(run.id), run, next)) continue;
+    await publishStatus(store, next);
+    interrupted.push(next);
+  }
+  return interrupted;
+}
+
+/** Claim the interrupted generation and continue the original run with its original limits. */
+export async function resumeRun(p: AgentPlatform, runId: string, input: { options?: Partial<RunOptions>; signal?: AbortSignal; onRun?: (run: Run, conv: Conversation) => void } = {}) {
+  const store = new AgentStore(p.store);
+  const cas = p.store.compareExchange?.bind(p.store);
+  if (!cas) throw new Error("Atomic storage is required to resume a run safely.");
+  const run = await store.getRun(runId);
+  if (!run?.resume || run.status !== "interrupted") throw new Error("This run is not available to resume.");
+  const conv = await store.getConversation(run.conversationId);
+  if (!conv || conv.lastRunId !== runId) throw new Error("This chat has changed since the interruption; the run cannot replace its newer history.");
+  if (conv.bot && await p.store.get(K.lock(conv.id))) throw new Error("Recover the bot's existing claim and any pending approvals before resuming this run.");
+  const actions = await p.listTools();
+  if (!p.ask && (run.resume.pendingTools ?? []).some((tool) => !tool.result && tool.state === "dispatched" && !readOnly(tool, actions))) {
+    throw new Error("This host cannot ask what to do with the interrupted action.");
+  }
+  const next: Run = { ...run, status: "running", reason: undefined, endedAt: undefined, resume: { ...run.resume, ownerId: OWNER_ID, generation: run.resume.generation + 1, heartbeatAt: Date.now() } };
+  if (!await cas(K.run(runId), run, next)) throw new Error("Another owner already took this run.");
+  try {
+    await publishStatus(store, next);
+    const { runTurn } = await import("./loop");
+    const options: RunOptions = { ...run.resume.options, ...input.options, mode: run.mode, research: run.research, maxSteps: run.maxSteps };
+    if (options.keepBotClaim) options.resumeFollowupGuard = true;
+    if (!input.options?.permissionRules && conv.permissionRules) options.permissionRules = conv.permissionRules;
+    const admission = run.resume.admission;
+    if (admission) options.admission = { record: admission, admit: async (id) => {
+      if (admission.idempotency) await admitTriggerIdempotency(p.store, run.conversationId, admission.idempotency.key, admission.idempotency.fireId, id, Date.now());
+      if (admission.deadLetterRetry) await admitDeadLetterRetry(p.store, admission.deadLetterRetry.deadLetterId, admission.deadLetterRetry.attemptId, id);
+    } };
+    const result = await runTurn(p, { text: run.prompt, conversationId: run.conversationId, mustExist: true, runId, options, resume: next, signal: input.signal, onRun: input.onRun });
+    return await settleResumedBot(p, store, run, result);
+  } catch (error) {
+    const current = await store.getRun(runId);
+    if (current?.resume?.ownerId === OWNER_ID && current.resume.generation === next.resume!.generation && (current.status === "running" || current.status === "waiting")) {
+      const interrupted: Run = { ...current, status: "interrupted", reason: "interrupted", resume: { ...current.resume, generation: current.resume.generation + 1 } };
+      if (await cas(K.run(runId), current, interrupted)) await publishStatus(store, interrupted);
+    }
+    throw error;
+  }
+}
+
+export async function discardInterruptedRun(store: AgentStore, runId: string): Promise<Run> {
+  const cas = store.kv.compareExchange?.bind(store.kv);
+  if (!cas) throw new Error("Atomic storage is required to discard a run safely.");
+  const run = await store.getRun(runId);
+  if (!run?.resume || run.status !== "interrupted") throw new Error("This run is not interrupted.");
+  const next: Run = { ...run, status: "stopped", reason: "discarded", endedAt: Date.now(), resume: { ...run.resume, generation: run.resume.generation + 1 } };
+  if (!await cas(K.run(runId), run, next)) throw new Error("This run changed before it could be discarded.");
+  await publishStatus(store, next);
+  return next;
+}

@@ -31,12 +31,35 @@ function backOff(signal?: AbortSignal): Promise<void> {
   });
 }
 
+
 export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
   const { mini } = o;
   const workspace = mini.context?.workspace;
   const host = o.hostUrl.replace(/\/+$/, "");
   const runs = new Map<string, Run>();
   return {
+    asyncChildren: true,
+    statPath: (path) => mini.cap("host.fs", "stat", { path }),
+    async createWorktree(input) {
+      if (!mini.git) throw new Error("Git worktrees unavailable here.");
+      const wt = await mini.git.worktreeAdd(input);
+      return { path: wt.path, branch: wt.branch, repo: wt.repo, ...(wt.workspaceFolder ? { workspaceFolder: wt.workspaceFolder } : {}), ...(wt.head ? { head: wt.head } : {}) };
+    },
+    async finishChildWorktree(wt) {
+      if (!mini.git) return true;
+      const status = await mini.git.status({ repo: wt.path });
+      if (!status.clean || status.head !== (wt.head ?? null)) return true;
+      await mini.git.worktreeRemove({ repo: wt.repo, path: wt.path, deleteBranch: true });
+      return false;
+    },
+    hookSettings: async () => mini.settings?.hooks,
+    fileAgentSettings: async () => mini.settings?.agents,
+    fileCommandSettings: async () => mini.settings?.commands,
+    runHookCommand: async (input, scope) => mini.cap("host.process", "run", { ...input, context: scope }),
+    bgStart: (input, scope) => mini.cap("host.process", "start", { ...input, context: scope }),
+    bgStatus: (taskId) => mini.cap("host.process", "status", { taskId }),
+    bgRead: (taskId, cursor) => mini.cap("host.process", "read", { taskId, cursor, maxBytes: 1048576 }),
+    bgKill: (taskId) => mini.cap("host.process", "kill", { taskId }),
     complete(req: CompleteRequest, signal?: AbortSignal): AsyncIterable<ModelChunk> {
       return abortable(mini.capStream<ModelChunk>("model", "complete", req), signal);
     },

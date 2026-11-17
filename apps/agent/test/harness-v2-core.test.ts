@@ -282,12 +282,12 @@ describe("resilience", () => {
 
 describe("templates, slash commands and mentions", () => {
   it("keeps the composer's built-in command contract", () => {
-    expect(BUILTIN_COMMANDS).toEqual(["compact"]);
+    expect(BUILTIN_COMMANDS).toEqual(["compact", "goal", "resume"]);
     expect(parseSlash("/nope", [])).toEqual({ kind: "unknown", name: "nope" });
   });
 
   it("lists UI commands and built-in templates", () => {
-    expect(UI_SLASH_COMMANDS.map((c) => c.name)).toEqual(["plan", "act", "review", "compact", "fork", "branch", "clear", "model", "effort", "mode", "bot", "memory", "tasks", "pin", "export"]);
+    expect(UI_SLASH_COMMANDS.map((c) => c.name)).toEqual(["schedule", "goal", "resume", "plan", "act", "review", "compact", "fork", "branch", "clear", "model", "effort", "mode", "bot", "memory", "tasks", "pin", "export"]);
     expect(BUILTIN_TEMPLATES.map((t) => t.name)).toEqual(["review-changes", "plan-feature", "bug-hunt", "summarize-thread", "write-tests"]);
     expect(BUILTIN_TEMPLATES.every((t) => t.builtin && t.body)).toBe(true);
   });
@@ -313,7 +313,7 @@ describe("templates, slash commands and mentions", () => {
 
   it("offers commands, templates and skills in the slash menu and expands templates", () => {
     const skills = [{ id: "profile:triage", name: "triage", description: "Sort", source: "profile" }];
-    expect(slashSuggestions("/re", skills).map((s) => s.name)).toEqual(["review", "review-changes"]);
+    expect(slashSuggestions("/re", skills).map((s) => s.name)).toEqual(["resume", "review", "review-changes"]);
     expect(slashSuggestions("/tr", skills)).toEqual([{ name: "triage", description: "Sort", kind: "skill" }]);
     expect(slashSuggestions("/", skills, [], 50).length).toBe(UI_SLASH_COMMANDS.length + BUILTIN_TEMPLATES.length + 1);
     expect(slashSuggestions("hello", skills)).toEqual([]);
@@ -414,7 +414,7 @@ describe("mode, persona and pinned prompts", () => {
     const plan: PlanArtifact = { id: "p", title: "Ship it", summary: "s", steps: [{ id: "s1", text: "Build", status: "pending", verification: "tests pass" }], status: "approved", createdAt: 1 };
     const act = interactionPrompt("act", plan);
     expect(act).toContain('approved plan "Ship it"');
-    expect(act).toContain("1. [pending] Build (verify: tests pass)");
+    expect(act).toContain("1. (s1) [pending] Build (verify: tests pass)");
     expect(interactionPrompt("act", { ...plan, status: "draft" })).toBe("");
   });
 
@@ -495,7 +495,7 @@ describe("loop: interaction modes", () => {
 
   it("act mode with an approved plan executes it, marks it completed and stops re-injecting it on later turns", async () => {
     const plan: PlanArtifact = { id: "p", title: "Ship it", summary: "s", steps: [{ id: "s1", text: "Build", status: "pending" }], status: "approved", createdAt: 1 };
-    const p = new FakePlatform({ script: [[text("On it."), done()], [text("Unrelated follow-up."), done()]] });
+    const p = new FakePlatform({ script: [[tool("p1", "plan_step_update", { id: "s1", status: "done" }), done("tool_use")], [text("On it."), done()], [text("Unrelated follow-up."), done()]] });
     await new AgentStore(p.store).saveConversation({ id: "c_plan", title: "Plan chat", createdAt: 1, updatedAt: 1, items: [], history: [], interactionMode: "plan", activePlan: plan });
     const r1 = await runTurn(p, { conversationId: "c_plan", text: "go", options: opts({ interactionMode: "act" }) });
     expect(p.requests[0].system).toContain('approved plan "Ship it"');
@@ -505,7 +505,17 @@ describe("loop: interaction modes", () => {
     expect(toolNames(p)).not.toContain("submit_plan");
     const r2 = await runTurn(p, { conversationId: "c_plan", text: "next question", options: opts() });
     expect(r2.run.plan).toBeUndefined();
-    expect(p.requests[1].system).not.toContain('approved plan "Ship it"');
+    expect(p.requests[2].system).not.toContain('approved plan "Ship it"');
+  });
+
+  it.each(["pending", "blocked"] as const)("keeps a %s plan step unfinished on a final answer", async (status) => {
+    const plan: PlanArtifact = { id: "p", title: "Ship it", summary: "s", steps: [{ id: "s1", text: "Build", status: "pending" }], status: "approved", createdAt: 1 };
+    const script = status === "blocked" ? [[tool("p1", "plan_step_update", { id: "s1", status }), done("tool_use")], [text("Cannot finish."), done()]] : [[text("Cannot finish."), done()]];
+    const p = new FakePlatform({ script });
+    await new AgentStore(p.store).saveConversation({ id: "c_plan", title: "Plan", createdAt: 1, updatedAt: 1, items: [], history: [], activePlan: plan });
+    const r = await runTurn(p, { conversationId: "c_plan", text: "go", options: opts() });
+    expect(r.conversation.activePlan).toMatchObject({ status: "executing", steps: [{ status }] });
+    expect((await new AgentStore(p.store).getConversation("c_plan"))?.activePlan?.steps[0].status).toBe(status);
   });
 
   it("ask_user passes several questions through to the person", async () => {

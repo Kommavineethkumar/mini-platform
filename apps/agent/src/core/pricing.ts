@@ -1,0 +1,122 @@
+import type { AgentPlatform, CompleteRequest, Goal, Run, RunOptions, Usage } from "./types";
+import { TurnAssembler } from "./stream";
+
+export interface ModelPrice { input: number; output: number; cachedInput: number }
+export type PriceTable = Record<string, ModelPrice>;
+/** `unpriced` (kept for stored data): priced from a family estimate or the fallback, not from a configured price. */
+export interface Cost { usd: number; unpriced: boolean }
+/**
+ * Exact prices you configure (USD per 1M tokens) win. Anything else is priced by model family, mirroring the org
+ * gateway's metering table (crates/mini-portal/src/gateway_proxy/pricing.rs; a test keeps the two in step), and a model
+ * no family matches gets the fallback rate: a cost limit is always enforceable and no model is ever free.
+ */
+export const DEFAULT_PRICES: PriceTable = {};
+/** [family needle, input, output] USD per 1M tokens, most specific first. Keep in step with pricing.rs `TABLE`. */
+export const FAMILY_PRICES: readonly (readonly [string, number, number])[] = [
+  ["opus", 15, 75], ["sonnet", 3, 15], ["haiku", 1, 5],
+  ["gpt-4o-mini", 0.15, 0.6], ["gpt-4.1-nano", 0.1, 0.4], ["gpt-4.1-mini", 0.4, 1.6], ["gpt-4.1", 2, 8], ["gpt-4o", 2.5, 10],
+  ["gpt-5-nano", 0.05, 0.4], ["gpt-5-mini", 0.25, 2], ["gpt-5", 1.25, 10],
+  ["o4-mini", 1.1, 4.4], ["o3-mini", 1.1, 4.4], ["o3", 2, 8], ["o1", 15, 60],
+  ["llama", 0.2, 0.6], ["mistral", 0.4, 1.2], ["gemini", 1.25, 5],
+];
+/** Sonnet-class, like the gateway's FALLBACK. */
+export const FALLBACK_PRICE: readonly [number, number] = [3, 15];
+const isShortFamily = (needle: string) => needle.length <= 2 || needle.startsWith("o3-") || needle.startsWith("o4-");
+function matchesFamily(m: string, needle: string): boolean {
+  if (!isShortFamily(needle)) return m.includes(needle);
+  const boundary = (c: string | undefined) => c !== undefined && "-_:/. ".includes(c);
+  for (let i = m.indexOf(needle); i >= 0; i = m.indexOf(needle, i + 1)) {
+    const rest = m[i + needle.length];
+    if ((i === 0 || boundary(m[i - 1])) && (rest === undefined || boundary(rest))) return true;
+  }
+  return false;
+}
+/** A family estimate for a model with no configured price; cache reads at 1/10 (Claude) or 1/2 of the input rate. */
+export function estimatedPrice(model: string | undefined): ModelPrice {
+  const m = (model ?? "").toLowerCase();
+  const [input, output] = FAMILY_PRICES.find(([needle]) => matchesFamily(m, needle))?.slice(1) as [number, number] | undefined ?? FALLBACK_PRICE;
+  return { input, output, cachedInput: m.includes("claude") ? input / 10 : input / 2 };
+}
+function priceOf(model: string | undefined, table: PriceTable): { price: ModelPrice; estimated: boolean } {
+  return model && Object.hasOwn(table, model) ? { price: table[model], estimated: false } : { price: estimatedPrice(model), estimated: true };
+}
+export function prices(raw?: unknown): PriceTable {
+  const table = { ...DEFAULT_PRICES };
+  if (raw === undefined || raw === "") return table;
+  const value: unknown = typeof raw === "string" ? JSON.parse(raw) : raw;
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Prices must be a JSON object");
+  for (const [model, v] of Object.entries(value)) {
+    if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error(`Invalid price for ${model}`);
+    const p = { ...(Object.hasOwn(table, model) ? table[model] : estimatedPrice(model)), ...v };
+    if (![p.input, p.output, p.cachedInput].every((n) => typeof n === "number" && Number.isFinite(n) && n >= 0)) throw new Error(`Invalid price for ${model}`);
+    Object.defineProperty(table, model, { value: p, enumerable: true, configurable: true, writable: true });
+  }
+  return table;
+}
+export function usageCost(model: string | undefined, usage: Usage, table = DEFAULT_PRICES): Cost {
+  const { price: p, estimated } = priceOf(model, table);
+  const cached = Math.min(usage.inputTokens, Math.max(0, usage.cachedInputTokens ?? 0));
+  // Anthropic bills cache writes at 125% of the input rate.
+  const written = (model ?? "").toLowerCase().includes("claude") ? Math.min(usage.inputTokens - cached, Math.max(0, usage.cacheWriteInputTokens ?? 0)) : 0;
+  return { usd: ((usage.inputTokens - cached) * p.input + written * p.input * 0.25 + cached * p.cachedInput + usage.outputTokens * p.output) / 1e6, unpriced: estimated };
+}
+export function addCost(a?: Cost, b?: Cost): Cost { return { usd: (a?.usd ?? 0) + (b?.usd ?? 0), unpriced: !!(a?.unpriced || b?.unpriced) }; }
+export class CostLimit extends Error { constructor(public reason: "cost_budget" | "max_cost", public detail?: string) { super(detail ?? reason); } }
+export interface CostLedger { spent: number; reserved: number; limit: number; reason: "cost_budget" | "max_cost" }
+export function validateCostOptions(opts: RunOptions): void {
+  if (opts.costBudgetUsd !== undefined && (!Number.isFinite(opts.costBudgetUsd) || opts.costBudgetUsd < 0)) throw new Error("Cost budget must be a non-negative finite number");
+  opts.modelPrices = prices(opts.modelPrices);
+}
+export function costPlatform(p: AgentPlatform, run: Run, opts: RunOptions, goal?: Goal): AgentPlatform {
+  if (opts.costBudgetUsd !== undefined && (!Number.isFinite(opts.costBudgetUsd) || opts.costBudgetUsd < 0)) throw new Error("Cost budget must be a non-negative finite number");
+  const table = prices(opts.modelPrices);
+  const goalLeft = goal?.status === "active" && goal.limits.maxCostUsd !== undefined ? Math.max(0, goal.limits.maxCostUsd - (goal.usage.usd ?? 0)) : Infinity;
+  const runLimit = opts.costBudgetUsd ?? Infinity;
+  // A resumed run keeps what it already spent: its own budget shrinks by that (the goal's usage already includes it).
+  const prior = run.cost;
+  const runLeft = runLimit - (prior?.usd ?? 0);
+  const ledger = opts.costLedger ?? { spent: 0, reserved: 0, limit: Math.min(runLeft, goalLeft), reason: goalLeft <= runLeft ? "max_cost" : "cost_budget" };
+  opts.costLedger = ledger;
+  run.cost = prior ?? { usd: 0, unpriced: false };
+  run.costBudgetUsd = opts.costBudgetUsd;
+  const wrapped = Object.create(p) as AgentPlatform;
+  wrapped.complete = async function* (request, signal) {
+    const req: CompleteRequest = { ...request };
+    const { price } = priceOf(req.model, table);
+    // An upper bound, not an estimate: byte-level tokenizers never produce more tokens than UTF-8 bytes, plus a fixed
+    // allowance for provider-added prompt overhead. Reserved at the more expensive input rate; actual usage settles it.
+    const input = utf8Bytes(JSON.stringify({ system: req.system, messages: req.messages, tools: req.tools })) + PROMPT_OVERHEAD_TOKENS;
+    const left = ledger.limit - ledger.spent - ledger.reserved;
+    if (left <= 0) throw new CostLimit(ledger.reason);
+    // Reserved as if every input token were a cache write on Claude (the most it can cost).
+    const inputUsd = input * Math.max(price.input, price.cachedInput) * ((req.model ?? "").toLowerCase().includes("claude") ? 1.25 : 1) / 1e6;
+    if (inputUsd > left) throw new CostLimit(ledger.reason);
+    const max = price.output ? Math.floor((left - inputUsd) * 1e6 / price.output) : Infinity;
+    req.maxTokens = Math.min(req.maxTokens ?? 4096, max);
+    if (req.maxTokens < 1) throw new CostLimit(ledger.reason);
+    const reserved = inputUsd + req.maxTokens * price.output / 1e6;
+    ledger.reserved += reserved;
+    const asm = new TurnAssembler();
+    let settled = false;
+    try { for await (const chunk of p.complete(req, signal)) {
+      if (["usage", "done", "message_stop"].includes(chunk.type)) asm.push(chunk);
+      yield chunk;
+    }
+    settled = true; }
+    finally {
+      const reported = asm.usage.inputTokens + asm.usage.outputTokens > 0;
+      // A call that failed or was cancelled before reporting usage may still be billed: charge the whole reservation
+      // rather than release it, so the next call cannot spend the same budget again.
+      const cost = reported || settled ? usageCost(req.model, asm.usage, table) : { usd: reserved, unpriced: priceOf(req.model, table).estimated };
+      ledger.reserved -= reserved;
+      ledger.spent += cost.usd;
+      run.cost = addCost(run.cost, cost);
+    }
+  };
+  return wrapped;
+}
+const PROMPT_OVERHEAD_TOKENS = 1024;
+function utf8Bytes(text: string): number { return new TextEncoder().encode(text).length; }
+export function costLabel(cost?: Cost, limit?: number): string {
+  return `$${(cost?.usd ?? 0).toFixed(4)} / ${limit === undefined ? "unlimited" : `$${limit.toFixed(2)}`}${cost?.unpriced ? " · estimated price" : ""}`;
+}

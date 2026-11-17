@@ -9,7 +9,7 @@ import type { ContextAttachment, PromptTemplate, SkillBody, SkillInfo } from "./
 
 export const SKILL_NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 /** Typed commands the composer handles itself. A skill with one of these names is still reachable by the model. */
-export const BUILTIN_COMMANDS = ["compact"] as const;
+export const BUILTIN_COMMANDS = ["compact", "goal", "resume"] as const;
 const MAX_IN_PROMPT = 40;
 const MAX_BODY = 60_000;
 

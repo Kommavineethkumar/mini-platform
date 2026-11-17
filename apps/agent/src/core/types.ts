@@ -92,7 +92,7 @@ export interface ModelInfo {
 
 // ---------------------------------------------------------------- persisted state
 
-export type RunStatus = "running" | "waiting" | "done" | "stopped" | "error";
+export type RunStatus = "running" | "waiting" | "interrupted" | "done" | "stopped" | "error";
 export type StepStatus = "running" | "ok" | "waiting" | "denied" | "error" | "stopped";
 
 export interface Source {
@@ -197,6 +197,26 @@ export interface TodoItem {
   blockedReason?: string;
   owner?: string;
   updatedAt?: number;
+}
+
+export interface GoalCriterion {
+  id: string;
+  text: string;
+  met: boolean;
+  evidence?: string;
+}
+
+export interface Goal {
+  id: string;
+  objective: string;
+  successCriteria: GoalCriterion[];
+  status: "active" | "paused" | "complete" | "blocked";
+  createdAt: number;
+  updatedAt: number;
+  limits: { maxCostUsd?: number; maxTokens?: number; maxMinutes?: number; maxContinuations: number };
+  usage: { unpriced?: boolean; usd?: number; tokens: number; ms: number; continuations: number };
+  blockedReason?: string;
+  stopReason?: string;
 }
 
 /** Why a run left its mode: a page it read tried to instruct it (H7). */
@@ -336,6 +356,7 @@ export type ConvItem =
 
 /** Project instruction files (`AGENTS.md`, `.mini/AGENT.md`) auto-discovered for a conversation. */
 export interface ProjectContextInfo {
+  source?: string;
   files: { path: string; bytes: number; loadedAt: number }[];
   text: string;
 }
@@ -375,6 +396,8 @@ export interface WorktreeInfo {
   branch: string;
   /** What the branch started from (a branch name or commit), for "changes against base". */
   base?: string;
+  /** Immutable commit at creation; base remains the display label. */
+  baseCommit?: string;
   /** The main checkout it belongs to. */
   repo: string;
   createdAt: number;
@@ -419,6 +442,10 @@ export interface Conversation {
   seenAt?: number;
   /** The model's checklist for this chat (the last run's), shown above the composer. */
   todo?: TodoItem[];
+  /** The persistent objective for this chat. */
+  goal?: Goal;
+  /** Changes when the goal is edited, so a run's older copy cannot overwrite a control action. */
+  goalRevision?: string;
   /** The mode the composer is in for this chat (absent: act). */
   interactionMode?: InteractionMode;
   /** The plan this chat is working from. */
@@ -475,6 +502,7 @@ export interface ConversationSummary {
   archived?: boolean;
   project?: string;
   projectId?: string;
+  projectWorkspace?: string;
   memoryOff?: boolean;
   /** A run finished (or needs you) since the chat was last open. */
   unread?: boolean;
@@ -523,7 +551,7 @@ export interface Recipe {
 export interface PlanStep {
   id: string;
   text: string;
-  status: "pending" | "in_progress" | "done";
+  status: "pending" | "in_progress" | "done" | "blocked";
   files?: string[];
   /** How to tell the step worked. */
   verification?: string;
@@ -598,6 +626,8 @@ export interface PermissionRule {
 }
 
 export interface StepDiff {
+  /** False when input or rendered output was capped. */
+  complete?: boolean;
   path: string;
   title?: string;
   additions: number;
@@ -615,6 +645,8 @@ export type SubagentRoleId = "explore" | "planner" | "worker" | "reviewer" | "re
 
 /** What a sub-agent of a given role runs with. `id` is a `SubagentRoleId` or a name the person gave a custom role. */
 export interface RoleSpec {
+  allowedActions?: string[];
+  skills?: string[];
   id: string;
   label: string;
   description: string;
@@ -811,6 +843,8 @@ export interface BotRunAdmission {
 }
 
 export interface PromptTemplate {
+  model?: string;
+  mode?: Mode;
   id: string;
   name: string;
   description: string;
@@ -1038,11 +1072,26 @@ type MaybePromise<T> = Promise<T> | T;
 
 /** Callbacks the loop makes at fixed points. A hook can tighten or redirect a call, never widen what the mode allows. */
 export interface AgentHooks {
-  beforeToolCall?: (ctx: { action: string; input: unknown; risk: RiskClass; run: Run }) => MaybePromise<{ decision?: PermissionDecision; input?: unknown; reason?: string } | void>;
-  afterToolResult?: (ctx: { action: string; input: unknown; result: InvokeResponse; step: Step; run: Run }) => MaybePromise<void>;
+  callbackTimeoutMs?: number;
+  inheritedProjectInstructions?: ProjectContextInfo;
+  onEvent?: (event: HookEvent, payload: Record<string, unknown>) => MaybePromise<HookOutput | void>;
+  beforeToolCall?: (ctx: { mode?: Mode; action: string; input: unknown; risk: RiskClass; run: Run }) => MaybePromise<{ decision?: PermissionDecision; input?: unknown; reason?: string; hookId?: string } | void>;
+  afterToolResult?: (ctx: { mode?: Mode; action: string; input: unknown; result: InvokeResponse; step: Step; run: Run }) => MaybePromise<void>;
   beforeCompact?: (ctx: { conversation: Conversation; reason: "manual" | "threshold" | "overflow" }) => MaybePromise<{ focus?: string; skip?: boolean } | void>;
   onSettled?: (ctx: { run: Run; conversation: Conversation }) => MaybePromise<void>;
 }
+
+export interface AgentPlatform {
+  hookSettings?: () => Promise<unknown>;
+  fileAgentSettings?: () => Promise<unknown>;
+  fileCommandSettings?: () => Promise<unknown>;
+  runHookCommand?: (input: { command: string; args?: string[]; stdin: string; timeoutMs: number; cwd?: string }, scope?: RunContext) => Promise<unknown>;
+}
+
+export type HookEvent = "SessionStart" | "UserPromptSubmit" | "PreToolUse" | "PostToolUse" | "Stop" | "SubagentStop" | "PreCompact" | "Notification";
+export type HookSpec = { id: string; actionPattern?: string; timeoutMs?: number; handler: { kind: "command"; command: string; args?: string[] } | { kind: "builtin"; name: string } };
+export type HookConfig = { version: 1; events: Partial<Record<HookEvent, HookSpec[]>> };
+export type HookOutput = { hookId?: string; decision?: PermissionDecision | "continue"; reason?: string; updatedInput?: unknown; additionalContext?: string };
 
 /** What the loop needs from the object that pauses and steers it. Implemented in `control.ts`. */
 export interface RunControl {
@@ -1330,4 +1379,115 @@ export interface BotPackV2 {
   schema: "mini.bot-pack/v2";
   exportedAt: number;
   bots: BotPackBotSpec[];
+}
+
+
+// Background process state is stored with its owning run.
+export interface Run { bgTasks?: import("./bg-tasks").BgTask[] }
+export interface AgentPlatform {
+  bgStart?(input: import("./bg-tasks").BgStart, scope?: RunContext): Promise<{ taskId: string }>;
+  bgStatus?(taskId: string): Promise<import("./bg-tasks").BgStatus>;
+  bgRead?(taskId: string, cursor?: number): Promise<import("./bg-tasks").BgRead>;
+  bgKill?(taskId: string): Promise<unknown>;
+}
+
+export interface ChildJob {
+  id: string;
+  parentRunId: string;
+  runId: string;
+  /** A bounded worker cannot own a job beyond its invocation deadline. */
+  ownerDeadlineAt?: number;
+  state: "running" | "done" | "stopped" | "error";
+  startedAt: number;
+  endedAt?: number;
+  resultRef?: string;
+  delivered: boolean;
+}
+export interface Run { childJobs?: ChildJob[] }
+export interface RunOptions { childDepth?: number; childRootRunId?: string }
+export interface AgentPlatform {
+  statPath?(path: string): Promise<{ kind?: string }>;
+  asyncChildren?: boolean;
+  /** Host invocation deadline. Leave time for cancellation and durable saves before it. */
+  deadlineAt?: number;
+  createWorktree?(input: { branch: string; base?: string }): Promise<{ path: string; branch: string; head?: string; repo: string; workspaceFolder?: string }>;
+  finishChildWorktree?(worktree: { path: string; branch: string; head?: string; repo: string }): Promise<boolean>;
+}
+
+/** App-owned recurring prompt, kept separately from Recipes routines. */
+export interface ChatSchedule {
+  id: string;
+  chatId: string;
+  expression: string;
+  prompt: string;
+  enabled: boolean;
+  bot: boolean;
+  timeZone?: string;
+  nextRunAt: number;
+  lastRunAt?: number;
+  lastStatus?: "started" | "skipped" | "deferred";
+}
+
+export interface Step { cause?: import("./observability").StepCause }
+export interface Run { cost?: import("./pricing").Cost; costBudgetUsd?: number }
+export interface RunOptions { costBudgetUsd?: number; modelPrices?: unknown; costLedger?: import("./pricing").CostLedger; cause?: import("./observability").StepCause }
+
+/** A tool call remains here until its result is durably recorded. */
+export interface ResumeTool {
+  toolUseId: string;
+  action: string;
+  name: string;
+  input: unknown;
+  readOnly?: boolean;
+  state: "intent" | "dispatched";
+  dispatchedAt?: number;
+  result?: Extract<ContentBlock, { type: "tool_result" }>;
+}
+
+export interface ResumePoint {
+  runId: string;
+  conversationId: string;
+  ownerId: string;
+  generation: number;
+  heartbeatAt: number;
+  historyLength: number;
+  stepIndex: number;
+  segmentIndex: number;
+  tokens: Usage;
+  goalUsage?: Goal["usage"];
+  goalState?: { id: string; driven: boolean; previousFinal?: string; mutations: number };
+  guardState?: { current?: string; tabId?: string; refs: [string, { role: string; name: string }][]; prompts: [string, { tabId: string; kind: string; message: string }][] };
+  pendingTool?: ResumeTool;
+  /** Parallel model calls can have more than one outstanding tool. */
+  pendingTools?: ResumeTool[];
+  turn?: { text: string; stopReason?: string };
+  options?: Omit<RunOptions, "control" | "parent" | "hooks" | "admission">;
+  admission?: BotRunAdmission;
+}
+
+export interface Run {
+  resume?: ResumePoint;
+}
+
+export interface Conversation {
+  /** Generation of the run allowed to write this conversation's execution history. */
+  executionOwner?: { runId: string; ownerId: string; generation: number };
+}
+
+export interface Step {
+  /** Recovery bookkeeping is visible in the trace but does not consume another model tool step. */
+  countsTowardLimit?: boolean;
+}
+
+export interface Goal {
+  /** Token watermark per run, saved atomically with the goal's usage. */
+  resumeTokens?: Record<string, number>;
+  resumeFinals?: Record<string, { stepId: string; text?: string; driven: boolean; decision: { continue: true; message: string } | { continue: false; reason: string } }>;
+}
+
+export interface RunOptions {
+  /** Trigger data needed when a resumed bot renders an automatic handoff. */
+  triggerPayload?: Record<string, unknown>;
+  /** Preserve the worker's post-run obligations on a resumed bot claim. */
+  resumeFollowupGuard?: boolean;
 }
