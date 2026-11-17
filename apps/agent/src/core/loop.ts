@@ -290,6 +290,23 @@ async function teamInput(p: AgentPlatform, input: TurnInput, conv: Conversation 
   return { ...input, options: { ...input.options, permissionRules: input.options.permissionRules ?? conv?.permissionRules, scope: chatScope(conv, input.options), allowedActions: intersectActions(actions, own, caller) } };
 }
 
+/** What the person is asked before one of the agent's own tools runs: the command or task, not an internal action id. */
+export function virtualApprovalPrompt(name: string, input: unknown): string {
+  const i = isPlain(input) ? input : {};
+  const clip = (t: string) => (t.length > 160 ? `${t.slice(0, 157)}…` : t);
+  const str = (v: unknown) => (typeof v === "string" ? v : "");
+  if (name === "bash_background") {
+    const cmd = [str(i.command), ...(Array.isArray(i.args) ? i.args.map(String) : [])].filter(Boolean).join(" ");
+    return `Run in the background: ${clip(cmd || "a command")}${str(i.cwd) ? ` (in ${str(i.cwd)})` : ""}?`;
+  }
+  if (name === "task_kill") return `Stop background task ${str(i.taskId)}?`;
+  if (name === "delegate" || name === "delegate_parallel") return `Start a sub-agent${str(i.task) ? `: ${clip(str(i.task))}` : ""}?`;
+  if (name === "handoff_to_bot") return `Hand this task to a bot${str(i.task) ? `: ${clip(str(i.task))}` : ""}?`;
+  if (name === "agent_cancel") return `Cancel sub-agent ${str(i.id)}?`;
+  if (name === "agent_send") return `Send a message to sub-agent ${str(i.id)}?`;
+  return `Allow the agent to use ${name.replace(/_/g, " ")}?`;
+}
+
 export function effectiveMaxSteps(o: RunOptions): number {
   const base = Math.max(1, Math.min(200, Math.floor(o.maxSteps || 25)));
   return o.research && !o.parent && o.origin !== "worker" && !o.roleSpec?.id.startsWith("bot:") ? Math.max(base * 2, RESEARCH_MIN_STEPS) : base;
@@ -1986,7 +2003,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
       }
       if (gated.call.requiresApproval) {
         if (!p.ask) return { type: "tool_result", toolUseId: tu.id, content: "This virtual action requires approval and was not run.", isError: true };
-        const approval = await askPerson({ prompt: `Allow ${gated.call.action}?`, choices: [{ id: "allow", label: "Allow" }, { id: "deny", label: "Deny" }], allowText: false }, `Allow ${gated.call.action}?`);
+        const question = virtualApprovalPrompt(tu.name, input);
+        const approval = await askPerson({ prompt: question, choices: [{ id: "allow", label: "Allow" }, { id: "deny", label: "Deny" }], allowText: false }, question);
         if (approval.res?.status !== "answered" || approval.res.choiceId !== "allow") return { type: "tool_result", toolUseId: tu.id, content: "Virtual action was not approved.", isError: true };
       }
       await execution?.dispatched(tu.id);
