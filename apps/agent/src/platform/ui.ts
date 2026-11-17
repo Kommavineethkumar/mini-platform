@@ -2,7 +2,8 @@
 import type { Mini } from "@mini/sdk";
 import { asSkillBody, asSkills } from "../core/skills";
 import type { AgentEvent, AgentPlatform, BudgetQuestion, CompleteRequest, InvokeResponse, Mode, ModelChunk, Run, RunContext, WaitResult } from "../core/types";
-import { abortable, answerOf, askAndWait, asActions, asWaitStatus } from "./common";
+import { abortable, answerOf, askAndWait, asActions, asWaitStatus, islandText } from "./common";
+export { islandText };
 
 export interface UiPlatformOptions {
   mini: Mini;
@@ -11,30 +12,6 @@ export interface UiPlatformOptions {
   onEvent: (ev: AgentEvent) => void;
   /** Ask the person whether a run over its token budget may go on. */
   onBudget: (q: BudgetQuestion, signal?: AbortSignal) => Promise<"continue" | "stop">;
-}
-
-// ---------------------------------------------------------------- what the topbar and the sidebar say about a run
-
-/** The loop's "<title> · 3 of 25": a step count against the run's step *budget* (default `maxSteps: 25`), not a plan. */
-const STEP_BUDGET = / · (\d+) of (\d+)$/;
-const clip = (s: string, n = 60) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
-
-/**
- * The activity line shown for a run in Mini's island (topbar) and on its sidebar row. The loop reports progress as
- * "N of maxSteps", which read as "always something out of 25" although nobody planned 25 steps: say what the run is
- * doing instead (the step it is running, or that it is working out the next one), from the latest copy of the run.
- */
-export function islandText(text: string, runs: Iterable<Run>): string {
-  const m = STEP_BUDGET.exec(text);
-  if (!m) return text;
-  const title = text.slice(0, m.index);
-  let run: Run | undefined;
-  for (const r of runs) if (r.title === title) run = r;
-  const steps = run?.steps ?? [];
-  let last: Run["steps"][number] | undefined;
-  for (let i = steps.length - 1; i >= 0 && !last; i--) if (steps[i]!.kind === "tool") last = steps[i];
-  if (!last) return `${title} · working`;
-  return last.status === "running" ? `${title} · ${clip(last.title)}` : `${title} · deciding the next step`;
 }
 
 const WAIT_SLICE_MS = 25_000;

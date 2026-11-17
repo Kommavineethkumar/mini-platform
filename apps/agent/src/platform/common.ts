@@ -1,4 +1,25 @@
-import type { ActionInfo, AskResult, ModelInfo, WaitResult } from "../core/types";
+import type { ActionInfo, AskResult, ModelInfo, Run, WaitResult } from "../core/types";
+
+const STEP_BUDGET = / · (\d+) of (\d+)$/;
+const clip = (s: string, n = 60) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
+
+/**
+ * The activity line shown for a run in Mini's island (topbar) and on its sidebar row. The loop reports progress as
+ * "N of maxSteps", which read as "always something out of 25" although nobody planned 25 steps: say what the run is
+ * doing instead (the step it is running, or that it is working out the next one), from the latest copy of the run.
+ */
+export function islandText(text: string, runs: Iterable<Run>): string {
+  const m = STEP_BUDGET.exec(text);
+  if (!m) return text;
+  const title = text.slice(0, m.index);
+  let run: Run | undefined;
+  for (const r of runs) if (r.title === title) run = r;
+  const steps = run?.steps ?? [];
+  let last: Run["steps"][number] | undefined;
+  for (let i = steps.length - 1; i >= 0 && !last; i--) if (steps[i]!.kind === "tool") last = steps[i];
+  if (!last) return `${title} · working`;
+  return last.status === "running" ? `${title} · ${clip(last.title)}` : `${title} · deciding the next step`;
+}
 
 /** Stop iterating as soon as the signal aborts, even while waiting for the next chunk. */
 export async function* abortable<T>(it: AsyncIterable<T>, signal?: AbortSignal): AsyncGenerator<T> {

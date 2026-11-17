@@ -2,13 +2,14 @@
 // Model streams arrive as one array of chunks (the runtime collects them); invocations wait on the host side.
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { asSkillBody, asSkills } from "../core/skills";
-import type { AgentPlatform, CompleteRequest, InvokeResponse, Mode, ModelChunk, WaitResult } from "../core/types";
-import { answerOf, askAndWait, asActions, asWaitStatus } from "./common";
+import type { AgentPlatform, CompleteRequest, InvokeResponse, Mode, ModelChunk, Run, WaitResult } from "../core/types";
+import { answerOf, askAndWait, asActions, asWaitStatus, islandText } from "./common";
 
 /** Host-side wait for a person's decision per invoke (the runtime caps the whole call at the action timeout). */
 const INVOKE_WAIT_MS = 120_000;
 
 export function createWorkerPlatform(ctx: WorkerCtx): AgentPlatform {
+  const runs = new Map<string, Run>();
   return {
     async *complete(req: CompleteRequest): AsyncIterable<ModelChunk> {
       const out = await ctx.cap<unknown>("model", "complete", req);
@@ -86,9 +87,13 @@ export function createWorkerPlatform(ctx: WorkerCtx): AgentPlatform {
       },
     },
     emit(ev) {
+      if (ev.type === "run") {
+        runs.delete(ev.run.id);
+        runs.set(ev.run.id, ev.run);
+        while (runs.size > 16) runs.delete(runs.keys().next().value!);
+      }
       if (ev.type !== "island") return;
-      const progress = ev.progress && ev.progress.total ? ev.progress.done / ev.progress.total : undefined;
-      ctx.cap("notify", "island", { state: ev.state, text: ev.text, ...(progress !== undefined ? { progress } : {}) }).catch(() => {});
+      ctx.cap("notify", "island", { state: ev.state, text: islandText(ev.text, runs.values()) }).catch(() => {});
     },
     async endTask(task) {
       await ctx.cap("actions.invoke", "endTask", { task });
