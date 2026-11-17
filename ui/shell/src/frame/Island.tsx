@@ -38,7 +38,7 @@ function Bar({ a }: { a: PresentedActivity }) {
 const tint = (t?: string) => (t === "ok" ? "var(--ok-ink)" : t === "warn" ? "var(--warn-ink, var(--agent-ink))" : t === "danger" ? "var(--danger-ink)" : "var(--agent-ink)");
 
 function Face({ a, now }: { a: PresentedActivity | null; now: number }) {
-  if (!a) return <><span class="muted" style={{ display: "flex" }}><Icon name="agent" size={13} /></span><span class="muted">Mini</span></>;
+  if (!a) return <><Icon name="agent" size={13} /><span class="isl-idle-t">Mini</span></>;
   const ls = legacyState(a);
   if (ls === "needs") return <><NeedsRing><Breath still size={7} /></NeedsRing><span class="tx">{a.title}</span><span style={{ color: "var(--agent-ink)", fontWeight: 500 }}>Review</span></>;
   if (ls === "listening") return <><span aria-hidden="true" style={{ width: 12, height: 12, borderRadius: "50%", background: "radial-gradient(circle at 35% 35%,#ffd2a8,var(--agent))", flex: "none" }} /><span class="tx">{a.title || "Listening…"}</span></>;
@@ -151,9 +151,6 @@ export function IslandView() {
               )}
             </>
           )
-          : !e && voice && !mic
-            // Nothing to say and Voice is there: one pill, the way into Voice (not an idle "Mini" beside a second Voice button).
-            ? <button type="button" class="island solo-voice" data-testid="island-voice" aria-label="Start voice" title="Start voice" onClick={() => startVoice("button")}><Icon name="mic" size={13} /><span>Voice</span></button>
           : (
             <>
               <button type="button" class="island" aria-haspopup="dialog" aria-expanded={open} aria-label={`${text}. ${open ? "Close" : "Open"} activity`} onClick={() => { islandOpen.value = !open; }}>
@@ -165,8 +162,7 @@ export function IslandView() {
                   </span>
                 )}
               </button>
-              {/* Beside an activity, Voice is one quiet icon segment of the same pill. */}
-              {voice && <button type="button" class="voice" aria-label="Start voice" title="Start voice" onClick={() => startVoice("button")}><Icon name="mic" size={13} /></button>}
+              {voice && <button type="button" class="voice" aria-label="Start voice" title="Start voice" onClick={() => startVoice("button")}><Icon name="mic" size={13} />{!e && <span>Voice</span>}</button>}
             </>
           )}
         {mic && (

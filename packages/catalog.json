@@ -7537,8 +7537,8 @@
   {
     "packageId": "dev.mini.island",
     "version": "1.0.0",
-    "sha256": "b104dfc0bbcbd67d769bc001c1455a403e34e10e4bc94e1588f8aa60f4bb8f58",
-    "size": 147875,
+    "sha256": "fdcd967d3a812b5101e663e61ca77811f8159722b86d5869f6d1db8333fc11d8",
+    "size": 147856,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.island",

@@ -37,20 +37,11 @@ const frames = (n: number) => new Promise<void>((resolve) => {
   requestAnimationFrame(step);
 });
 
-/** The band's left corner the shell keeps while Voice is up: the sidebar button and the title (px from the band's left edge; 0 when they are not on screen). */
-function bandKeep(barX: number): number {
-  if (typeof document === "undefined") return 0;
-  const ends = [document.querySelector<HTMLElement>(".topband > button"), document.querySelector<HTMLElement>(".topband .tb-title")]
-    .map((el) => (el ? el.getBoundingClientRect() : null))
-    .filter((r): r is DOMRect => !!r && r.width > 0)
-    .map((r) => r.right);
-  return ends.length ? Math.min(360, Math.max(0, Math.ceil(Math.max(...ends) + 8 - barX))) : 0;
-}
-
 export function currentGeometry(): Geometry {
   const m = sidebarMode.value;
   const sbw = m === "full" ? sidebarWidth.value : m === "rail" ? 68 : 0;
-  return geometry({ winW: winW.value, winH: winH.value, sbw, desktop, sidebarFull: m === "full", keep: bandKeep(sbw) });
+  // Voice takes over the full top band across from the sidebar (never clipped on the left by `keep`).
+  return geometry({ winW: winW.value, winH: winH.value, sbw, desktop, sidebarFull: m === "full", keep: 0 });
 }
 
 /** The DOM half of the mode change: place the wrapper, run the animation, report where it got to. */

@@ -509,15 +509,15 @@ pub fn focus_window(window: &Window) {
     }
 }
 
-/// The window as glass: an `NSVisualEffectView` (`UnderWindowBackground` material, behind-window blending, active
-/// state following the window's appearance) under the transparent shell webview. `UnderWindowBackground` lets genuine
-/// behind-window colour diffuse through in both light and dark modes (unlike `Sidebar`'s heavy charcoal fill), and
-/// `Active` keeps the glass live when another window has focus; System Reduce Transparency is still honoured by AppKit.
+/// The window as glass: an `NSVisualEffectView` (`Popover` material, behind-window blending, active state following
+/// the window's appearance) under the transparent shell webview. `Popover` gives airy behind-window vibrancy in both
+/// light and dark modes (much clearer than `UnderWindowBackground` or `Sidebar`'s heavier fill), and `Active` keeps
+/// the glass live when another window has focus; System Reduce Transparency is still honoured by AppKit.
 pub fn install_vibrancy(window: &Window) {
     let (Some(mtm), Some(win)) = (MainThreadMarker::new(), ns_window(window)) else { return };
     let Some(content) = win.contentView() else { return };
     let effect = NSVisualEffectView::initWithFrame(NSVisualEffectView::alloc(mtm), content.bounds());
-    effect.setMaterial(NSVisualEffectMaterial::UnderWindowBackground);
+    effect.setMaterial(NSVisualEffectMaterial::Popover);
     effect.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
     effect.setState(NSVisualEffectState::Active);
     effect.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable);

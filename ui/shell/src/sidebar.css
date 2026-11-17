@@ -58,9 +58,9 @@
 .sidebar, .sidebar *, .sidebar *::before, .sidebar *::after { box-sizing: border-box; }
 /* The desktop window provides vibrancy on macOS; docked tint washes the entire continuous .shell plane (styles.css),
    so .sidebar::before only tints the floating slide-over .sheet. */
-.sidebar[data-tint="orange"] { --sb-tint: rgba(255, 149, 0, .12); }
-.sidebar[data-tint="green"] { --sb-tint: rgba(52, 199, 89, .11); }
-.sidebar[data-tint="blue"] { --sb-tint: rgba(10, 132, 255, .11); }
+.sidebar[data-tint="orange"] { --sb-tint: rgba(255, 149, 0, .16); }
+.sidebar[data-tint="green"] { --sb-tint: rgba(52, 199, 89, .15); }
+.sidebar[data-tint="blue"] { --sb-tint: rgba(10, 132, 255, .15); }
 .sidebar.glass { background: transparent; }
 /* Standalone sidebar fallback dissolves over --seam-fade; inside .shell, --shell-tint washes the whole plane instead. */
 .sidebar::before { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
