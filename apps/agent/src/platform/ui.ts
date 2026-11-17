@@ -45,6 +45,7 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
   const runs = new Map<string, Run>();
   return {
     hookSettings: async () => mini.settings?.hooks,
+    fileAgentSettings: async () => mini.settings?.agents,
     runHookCommand: async (input, scope) => {
       if (!sameContext(workspace, scope)) throw new Error("Hook commands cannot run for a chat scoped to another workspace or project yet.");
       return mini.cap("host.process", "run", input);

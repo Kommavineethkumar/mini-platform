@@ -1,6 +1,7 @@
 // The agent loop: model turn → tool calls through Mini's dispatcher → results back to the model, until the model
 // ends its turn, the step limit is reached, or the person stops it. Pure TS with an injected platform.
 import { loadHooks, loadHooksForRun } from "./hook-config";
+import { loadFileAgents, fileAgentsBlock } from "./file-agents";
 import { prepareToolCall, virtualActionId } from "./gate";
 import { boundedHook, StopHookRetries } from "./hooks";
 import { AUTO_SHRINK_AT, compactConversation, compactable, contextUse, contextUsed, cutIndex, estimateTokens, shouldCompact, shrinkToolResults, type BreakdownParts } from "./compact";
@@ -951,14 +952,17 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     }
   }
   run.memory = { used: core.ids.length + recalled.ids.length, saved: 0, proposed: 0 };
+  const fileAgents = !isSub ? await loadFileAgents(p, { mode: guard.mode, rules: opts.permissionRules ?? conv.permissionRules, task: runId, scope: runContext, signal }) : { roles: [], warnings: [] };
+  for (const text of fileAgents.warnings) run.segments.push({ type: "notice", kind: "info", text: `Agent files: ${text}` });
   let skills: SkillInfo[] = [];
   if (!isSub && offered.some((a) => a.id === "agent.skill.read.v1")) skills = await p.listSkills?.().catch(() => [] as SkillInfo[]) ?? [];
   // Skills a bot always works with, read in full (bounded) into its system prompt.
   const botSkills: { name: string; body: string }[] = [];
-  if (!isSub && conv.bot && conv.botSkills?.length && p.readSkill) {
+  const roleSkills = opts.roleSpec?.skills ?? (!isSub && conv.bot ? conv.botSkills : undefined);
+  if (roleSkills?.length && p.readSkill) {
     const listed = skills.length ? skills : await p.listSkills?.().catch(() => [] as SkillInfo[]) ?? [];
     let total = 0;
-    for (const raw of conv.botSkills.slice(0, MAX_BOT_SKILLS)) {
+    for (const raw of roleSkills.slice(0, MAX_BOT_SKILLS)) {
       const name = raw.replace(/^\/+/, "").trim();
       if (!name) continue;
       const info = listed.find((x) => x.name === name || x.id === name);
@@ -1080,7 +1084,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
   const pinnedText = isSub ? "" : pinnedContextBlock(opts.pinnedContext ?? conv.pinnedContext);
   const system = systemPrompt({ ...opts, mode: guard.mode }, offered, now(), {
     memory: core.text,
-    skills: isSub ? "" : skillsBlock(skills),
+    skills: isSub ? "" : [skillsBlock(skills), fileAgentsBlock(fileAgents.roles)].filter(Boolean).join("\n\n"),
     tools: virtualBase,
     sub: isSub,
     role: roleBlock(opts.roleSpec),
@@ -1537,8 +1541,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
       target = bot;
       roleSpec = { ...roleFromBot(bot), mode: bot.botMode ?? "read" };
     } else if (inp.role && inp.role !== "custom") {
-      roleSpec = resolveRole(inp.role);
-      if (!roleSpec) return err(`Unknown role ${inp.role}. Use explore, planner, worker, reviewer or researcher.`);
+      roleSpec = resolveRole(inp.role, fileAgents.roles);
+      if (!roleSpec) return err(`Unknown role ${inp.role}. Use a built-in role or a file-defined role listed in your system prompt.`);
     }
     let childTask = inp.task;
     if (inp.skill) {
@@ -1573,7 +1577,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
       research: roleSpec?.research === true,
       roleSpec,
       tokenBudget,
-      allowed: target ? botAllowed(target) : allowedActions,
+      allowed: intersectActions(actions, target ? botAllowed(target) : allowedActions, roleSpec?.allowedActions),
       botId: target?.id,
       botTitle: target?.title,
       tag: "subagent_report",
@@ -1632,8 +1636,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     const browserOffered = offered.some((a) => a.appId === BROWSER_APP || a.id.startsWith("browser."));
     const prepared: (SubAgentSpec & { id: string; requested?: number; serial: boolean })[] = [];
     for (const t of parsed.tasks) {
-      const roleSpec = t.role && t.role !== "custom" ? resolveRole(t.role) : undefined;
-      if (t.role && t.role !== "custom" && !roleSpec) return err(`Unknown role ${t.role} for task ${t.id}. Use explore, planner, worker, reviewer or researcher.`);
+      const roleSpec = t.role && t.role !== "custom" ? resolveRole(t.role, fileAgents.roles) : undefined;
+      if (t.role && t.role !== "custom" && !roleSpec) return err(`Unknown role ${t.role} for task ${t.id}. Use a built-in role or a file-defined role listed in your system prompt.`);
       const c = childSettings(t, roleSpec);
       prepared.push({
         id: t.id,
@@ -1651,7 +1655,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
         research: roleSpec?.research === true,
         roleSpec,
         tokenBudget: 0,
-        allowed: allowedActions,
+        allowed: intersectActions(actions, allowedActions, roleSpec?.allowedActions),
         tag: "subagent_report",
         intro: "",
         failure: "The sub-agent failed",
