@@ -1,3 +1,11 @@
+const childProcess = require("node:child_process");
+const realSpawn = childProcess.spawn;
+childProcess.spawn = (command, ...args) => {
+  if (require("node:path").basename(command) !== "codex") return realSpawn(command, ...args);
+  require("node:fs").appendFileSync(process.env.HARNESS_FETCH_MARKER, "spawn\n");
+  throw new Error("Unexpected process spawn in offline live-suite test");
+};
+require("node:module").syncBuiltinESMExports();
 const { appendFileSync } = require("node:fs");
 const prefixes = new Map();
 

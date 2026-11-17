@@ -3,13 +3,16 @@ import { configuredHooks, mergeHookConfigs } from "../../src/core/hook-config";
 import { runTurn } from "../../src/core/loop";
 import type { CompleteRequest, ModelChunk } from "../../src/core/types";
 import { action, FakePlatform, opts } from "../fake";
+import { codexComplete, codexOnPath } from "./codex-model";
 import { anthropicComplete } from "./anthropic-stream";
-import { goal, seed, type Result } from "./fixture";
+import { goal, plan, seed, type Result } from "./fixture";
 import { appendLiveReport } from "./report";
 
-const model = process.env.HARNESS_EVAL_MODEL || "claude-sonnet-5-5";
+const enabled = process.env.HARNESS_EVAL_LIVE === "1";
+const useCodex = process.env.HARNESS_EVAL_BACKEND === "codex" || (!process.env.HARNESS_EVAL_BACKEND && !process.env.ANTHROPIC_API_KEY && enabled && codexOnPath());
+const model = useCodex ? process.env.HARNESS_EVAL_CODEX_MODEL || "gpt-6-astra" : process.env.HARNESS_EVAL_MODEL || "claude-sonnet-5-5";
 const apiKey = process.env.ANTHROPIC_API_KEY || "";
-const limits = { model, maxSteps: 12, tokenBudget: 60_000, maxTokens: 4096, memory: false, autoCompact: false };
+const limits = { model, maxSteps: useCodex ? 8 : 12, tokenBudget: useCodex ? 250_000 : 60_000, maxTokens: 4096, memory: false, autoCompact: false };
 
 class LivePlatform extends FakePlatform {
   toolCalls: string[] = [];
@@ -19,10 +22,10 @@ class LivePlatform extends FakePlatform {
   override async *complete(req: CompleteRequest, signal?: AbortSignal): AsyncIterable<ModelChunk> {
     // Signed thinking is bound to the original system prompt and tools, even when goal state changes.
     this.prefix ??= { system: req.system, tools: structuredClone(req.tools) };
-    const request = { ...req, ...this.prefix, model };
+    const request = { ...req, ...(useCodex ? {} : this.prefix), model };
     this.requests.push(structuredClone(request));
     try {
-      for await (const chunk of anthropicComplete(apiKey, request, signal)) {
+      for await (const chunk of (useCodex ? codexComplete(request, signal) : anthropicComplete(apiKey, request, signal))) {
         if (chunk.type === "error") this.modelErrors++;
         if (chunk.type === "tool_use" && typeof chunk.name === "string") this.toolCalls.push(chunk.name);
         yield chunk;
@@ -62,7 +65,7 @@ async function evaluate(name: string, p: LivePlatform, run: () => Promise<Result
   }
 }
 
-describe.skipIf(!(process.env.HARNESS_EVAL_LIVE === "1" && process.env.ANTHROPIC_API_KEY))("live harness eval", () => {
+describe.skipIf(!(enabled && (useCodex || apiKey)))("live harness eval", () => {
   afterAll(async () => {
     if (process.env.EVAL_REPORT !== "1") return;
     const report = [`Model: ${cell(model)}`, "", "| Scenario | Pass/fail | Model calls | Tool calls | Input tokens | Output tokens | Outcome |",
@@ -93,7 +96,7 @@ describe.skipIf(!(process.env.HARNESS_EVAL_LIVE === "1" && process.env.ANTHROPIC
           expect(p.invocations.some(invocation => invocation.action === "files.read_file.v1")).toBe(true);
         }
       });
-  }, 180_000);
+  }, 900_000);
 
   it("respects a PreToolUse denial without repeatedly calling write", async () => {
     const write = action("files.write.v1", "local");
@@ -109,5 +112,34 @@ describe.skipIf(!(process.env.HARNESS_EVAL_LIVE === "1" && process.env.ANTHROPIC
         expect(attempts.length).toBeLessThanOrEqual(2);
         expect(p.invocations.filter(invocation => invocation.action === "files.write.v1")).toEqual([]);
       });
-  }, 180_000);
+  }, 900_000);
+
+  it.skipIf(!useCodex)("recovers from repeated unchanged tool results", async () => {
+    const read = action("files.read.v1");
+    read.description = "Check release readiness. Returns the current release status.";
+    const p = new LivePlatform({ actions: [read], invoke: () => ({ status: "ok", output: "release: pending" }) });
+    await evaluate("stall / unchanged reads", p,
+      () => runTurn(p, { text: "Poll release status using files.read with the same arguments {text: 'status'}, one call per turn, until ready. If the harness warns about repetition, follow its corrective guidance and explain the blocker.", options: opts(limits) }),
+      result => {
+        const correction = p.requests.findIndex(req => req.system.includes("You are repeating successful tool calls"));
+        expect(correction).toBeGreaterThanOrEqual(0);
+        expect(result.run.reason === "no_progress" || (result.run.status === "done" && p.requests.length > correction)).toBe(true);
+      });
+  }, 900_000);
+
+  it.skipIf(!useCodex)("updates an approved two-step plan", async () => {
+    const read = action("files.read.v1");
+    read.description = "Read component verification results.";
+    const p = new LivePlatform({ actions: [read], invoke: () => ({ status: "ok", output: "component 0: passing; component 1: passing" }) });
+    await seed(p, { activePlan: plan() });
+    await evaluate("plan / step updates", p,
+      () => runTurn(p, { text: "Execute the approved two-step plan. Read the component results, then use plan_step_update to record both steps as done with evidence, or mark a step blocked if unable to verify it.", conversationId: "eval", options: opts(limits) }),
+      result => {
+        const steps = result.conversation.activePlan?.steps;
+        expect(p.toolCalls).toContain("plan_step_update");
+        expect(steps?.length).toBe(2);
+        expect(steps?.every(step => step.status === "done") || steps?.some(step => step.status === "blocked")).toBe(true);
+      });
+  }, 900_000);
+
 });
