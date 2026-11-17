@@ -6,7 +6,8 @@
 //   - transient upstream failures switch to the fallback model only when one is configured;
 //   - invalid input, auth failures and anything unrecognised fail at once.
 // Pure, no I/O (the loop owns the sleeping and the model switch).
-import type { ErrorClass } from "./types";
+import { StallDetector } from "./stall";
+import type { ActionInfo, ErrorClass } from "./types";
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
@@ -128,9 +129,12 @@ function stableKey(action: string, input: unknown): string {
 
 /**
  * Notices a run that is going in circles: the same failing tool call over and over, or the same reply without any tool
- * use. A success or a different call resets the count. `stuck` stays set once reached, with the reason in words.
+ * use. A success or a different call resets the failure count. Successful outcomes also feed the stall detector;
+ * checkStall gives one correction before stopping. `stuck` stays set once reached, with the reason in words.
  */
 export class NoProgressDetector {
+  readonly stall = new StallDetector();
+  correctiveNote: string | undefined;
   private readonly maxFailures: number;
   private readonly maxReplies: number;
   private failKey: string | undefined;
@@ -153,10 +157,11 @@ export class NoProgressDetector {
   }
 
   /** Record a tool call's outcome. Returns true once the run is stuck. */
-  noteToolCall(action: string, input: unknown, isError: boolean): boolean {
+  noteToolCall(action: string, input: unknown, isError: boolean, outcome?: { result: unknown; info?: Pick<ActionInfo, "sideEffect"> }): boolean {
     this.replyKey = undefined;
     this.replyCount = 0;
     if (!isError) {
+      if (outcome) this.stall.noteToolCall(action, input, outcome.result, outcome.info);
       this.failKey = undefined;
       this.failCount = 0;
       return this.stuck;
@@ -169,6 +174,17 @@ export class NoProgressDetector {
     }
     if (this.failCount >= this.maxFailures && !this.reason) this.reason = `The same call to ${action} failed ${this.failCount} times in a row.`;
     return this.stuck;
+  }
+
+  /** Consult once per tool batch, so the model gets a turn to act on the correction. */
+  checkStall(): void {
+    if (!this.stall.isStalled()) return;
+    if (this.correctiveNote) {
+      this.reason ??= "The agent kept repeating successful tool calls without a state change after being asked to change approach.";
+    } else {
+      this.correctiveNote = "You are repeating successful tool calls without making progress. You must change approach or give a final answer.";
+      this.stall.reset();
+    }
   }
 
   /** Record an assistant reply. Replies with tool use reset the repeat count. Returns true once the run is stuck. */
@@ -189,6 +205,8 @@ export class NoProgressDetector {
   }
 
   reset(): void {
+    this.stall.reset();
+    this.correctiveNote = undefined;
     this.failKey = undefined;
     this.failCount = 0;
     this.replyKey = undefined;

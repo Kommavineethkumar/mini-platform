@@ -1710,6 +1710,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
       ? `<verify>\nYou changed ${unverified.join(", ")}. Before you finish, check that the change worked (read it back or run a check) and say what you verified.\n</verify>`
       : "";
 
+  const stallResults = new Map<string, unknown>();
   // ---- one tool call
   const execTool = async (tu: ToolUse, stopReason?: string): Promise<ContentBlock> => {
     if (isPlain(tu.input) && typeof tu.input._unparsed === "string") {
@@ -1905,6 +1906,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
         if (action.sideEffect !== "none") noteMutation(before?.path ?? made?.path ?? made?.title ?? action.id);
       }
       if (action.sideEffect === "none") noteCheck();
+      stallResults.set(tu.id, res.output);
       const blocked = isBlockedByDialog(res.output);
       if (blocked) {
         dialogBlocked.add(tu.id);
@@ -2133,7 +2135,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
         const req = {
           provider: activeProvider || undefined,
           model: activeModel || undefined,
-          system,
+          system: progress.correctiveNote ? `${system}\n\n${progress.correctiveNote}` : system,
           messages,
           tools: specs.length ? specs : undefined,
           maxTokens: opts.maxTokens ?? ((opts.contextWindow ?? 0) >= 64_000 ? 8192 : 4096),
@@ -2291,8 +2293,12 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
       if (run.deliveries?.some((d) => d.state === "delivered")) run.deliveries = run.deliveries.map((d) => (d.state === "delivered" ? { ...d, state: "acknowledged" } : d));
       if (signal?.aborted) return await finish("stopped", "stopped");
       uses.forEach((u, i) => {
-        if (!dialogBlocked.has(u.id)) progress.noteToolCall(u.name, u.input, (results[i] as { isError?: boolean } | undefined)?.isError === true);
+        const result = results[i];
+        const action = resolveTool(tools, u.name);
+        if (!dialogBlocked.has(u.id) && result?.type === "tool_result") progress.noteToolCall(action?.id ?? u.name, u.input, result.isError === true, { result: stallResults.has(u.id) ? stallResults.get(u.id) : result.content, info: action });
       });
+      stallResults.clear();
+      progress.checkStall();
       if (progress.stuck) {
         appendText(`\n\nStopped: ${progress.reason} Tell me how you want to proceed.`);
         return await finish("stopped", "no_progress");
