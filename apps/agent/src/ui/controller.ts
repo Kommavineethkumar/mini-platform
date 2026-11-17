@@ -2600,15 +2600,22 @@ export class Controller {
     return true;
   }
 
-  private async startSchedules() {
-    if (this.scheduler || this.disposed) return;
+  private schedulerStarting?: Promise<void>;
+  private startSchedules() {
+    if (this.scheduler || this.disposed) return Promise.resolve();
+    // One start at a time: two overlapping calls would otherwise create two schedulers that both fire.
+    return (this.schedulerStarting ??= this.startSchedulesOnce().finally(() => { this.schedulerStarting = undefined; }));
+  }
+  private async startSchedulesOnce() {
     const ctl = this;
-    this.scheduler = await startControllerScheduler({
+    const scheduler = await startControllerScheduler({
       get state() { return ctl.state; }, get disposed() { return ctl.disposed; },
       store: this.store, mini: this.mini, platform: this.platform,
       note: text => this.note(text), runOptions: id => this.runOptions(id),
       refreshSchedules: () => this.refreshSchedules(), reload: id => this.open(id),
     });
+    if (this.disposed) { scheduler?.stop(); return; }
+    this.scheduler = scheduler;
   }
 
   applyCommandOptions(template: PromptTemplate) {

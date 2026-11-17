@@ -77,3 +77,18 @@ describe("nextRun performance (integration review)", () => {
     expect(performance.now() - t0).toBeLessThan(1500);
   });
 });
+
+describe("controller scheduler lifecycle", () => {
+  it("does not start when the controller is disposed while it loads", async () => {
+    const { startControllerScheduler } = await import("../src/ui/controllerSchedules");
+    let disposed = false;
+    const host = {
+      get disposed() { return disposed; },
+      state: { convs: [], sessions: {} },
+      store: { listSchedules: async () => [], saveSchedule: async () => true, getConversation: async () => undefined },
+      mini: {}, platform: {}, note: () => {}, runOptions: () => ({}), reload: async () => {},
+      refreshSchedules: async () => { disposed = true; },
+    } as never;
+    expect(await startControllerScheduler(host)).toBeUndefined();
+  });
+});

@@ -79,6 +79,8 @@ export async function startControllerScheduler(h: ScheduleHost): Promise<Schedul
     error: e => h.note(errMessage(e)),
   });
   await h.refreshSchedules();
+  // Disposed while loading: never start timers or runs for a controller that is gone.
+  if (h.disposed) return undefined;
   scheduler.start();
   return scheduler;
 }
