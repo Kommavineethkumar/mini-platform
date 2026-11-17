@@ -328,24 +328,24 @@ describe("4 · Queue tray, and plan and review cards", () => {
     expect(send).toHaveBeenCalledWith("Execute the approved plan step by step.", { literal: true });
   });
 
-  it("approving a plan-mode chat's plan carries it out in Act, not Plan, and completes the plan", async () => {
+  it("approving a plan-mode chat's plan carries it out in Act, not Plan, and keeps unfinished steps open", async () => {
     const { c } = await setup();
     await seed(c, chat({ activePlan: plan, interactionMode: "plan" }), [run("r1", { plan, interactionMode: "plan" })]);
     expect(c.state.interactionMode).toBe("plan");
     await act(async () => { await c.approvePlan(); });
     expect(c.state.interactionMode).toBe("act");
-    await vi.waitFor(() => { expect(c.state.conv?.activePlan?.status).toBe("completed"); }, { timeout: 2000 });
+    await vi.waitFor(() => { expect(c.state.conv?.activePlan?.status).toBe("executing"); }, { timeout: 2000 });
     await settle();
     const stored = (await c.store.getConversation("conv_1"))!;
     expect(stored.interactionMode).toBe("act");
-    expect(stored.activePlan?.status).toBe("completed");
+    expect(stored.activePlan?.status).toBe("executing");
     expect(stored.lastRunId).not.toBe("r1");
     const turn = (await c.store.getRun(stored.lastRunId!))!;
     expect(turn.prompt).toBe("Execute the approved plan step by step.");
     expect(turn.interactionMode).toBe("act");
     expect(turn.status).toBe("done");
-    expect(turn.plan?.status).toBe("completed");
-    expect(turn.plan?.steps.map((x) => x.status)).toEqual(["done", "done"]);
+    expect(turn.plan?.status).toBe("executing");
+    expect(turn.plan?.steps.map((x) => x.status)).toEqual(["pending", "pending"]);
   });
 
   it("Fix this sends the finding's own prompt, in Act", async () => {

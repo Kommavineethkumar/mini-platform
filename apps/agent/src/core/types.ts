@@ -527,7 +527,7 @@ export interface Recipe {
 export interface PlanStep {
   id: string;
   text: string;
-  status: "pending" | "in_progress" | "done";
+  status: "pending" | "in_progress" | "done" | "blocked";
   files?: string[];
   /** How to tell the step worked. */
   verification?: string;

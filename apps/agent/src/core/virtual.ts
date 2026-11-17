@@ -6,6 +6,7 @@ import type { AskQuestion, AskQuestionPart, BotMemoryEntry, KvStore, PlanArtifac
 
 export const TODO_TOOL = "todo";
 export const TODO_UPDATE_TOOL = "todo_update";
+export const PLAN_STEP_UPDATE = "plan_step_update";
 export const ASK_TOOL = "ask_user";
 export const DELEGATE_TOOL = "delegate";
 export const DELEGATE_PARALLEL_TOOL = "delegate_parallel";
@@ -26,7 +27,7 @@ export const SUBMIT_PLAN = "submit_plan";
 export const SUBMIT_REVIEW = "submit_review";
 export const HANDOFF_TOOL = "handoff_to_bot";
 export const VIRTUAL_TOOLS = new Set([
-  TODO_TOOL, TODO_UPDATE_TOOL, ASK_TOOL, DELEGATE_TOOL, DELEGATE_PARALLEL_TOOL, READ_OUTPUT_TOOL, ACTIVATE_TOOLS, ESCALATE_MODEL,
+  TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, ASK_TOOL, DELEGATE_TOOL, DELEGATE_PARALLEL_TOOL, READ_OUTPUT_TOOL, ACTIVATE_TOOLS, ESCALATE_MODEL,
   ...BOT_MEMORY_TOOLS, FINISH_QUIET_CHECK, SUBMIT_PLAN, SUBMIT_REVIEW, HANDOFF_TOOL,
 ]);
 /** How many bot-to-bot hand-offs one task may chain. */
@@ -52,6 +53,7 @@ export interface VirtualSpecOptions {
   activate?: boolean;
   escalate?: boolean;
   bot?: boolean;
+  executingPlan?: boolean;
   /** Plan mode: offer `submit_plan`. */
   plan?: boolean;
   /** Review mode: offer `submit_review`. */
@@ -136,6 +138,9 @@ export function virtualSpecs(o: VirtualSpecOptions): ToolSpec[] {
         required: ["ops"],
       },
     });
+  }
+  if (o.executingPlan) {
+    specs.push({ name: PLAN_STEP_UPDATE, description: "Update an approved plan step by its stable id as work progresses.", inputSchema: { type: "object", properties: { id: { type: "string" }, status: { type: "string", enum: ["pending", "in_progress", "done", "blocked"] } }, required: ["id", "status"] } });
   }
   if (o.ask) {
     specs.push({
@@ -363,7 +368,13 @@ export function parseTodo(input: unknown): { items: TodoItem[] } | { error: stri
     const status = todoStatus(r.status) ?? "pending";
     items.push({ text: clipText(r.text, MAX_TODO_TEXT), status, ...todoExtras(r, status) });
   }
-  return { items };
+  return validateActiveTodo(items);
+}
+
+function validateActiveTodo(items: TodoItem[]): { items: TodoItem[] } | { error: string } {
+  return items.filter((item) => item.status === "in_progress").length > 1
+    ? { error: "Only one todo may be in_progress. Update the previous active item in the same call." }
+    : { items };
 }
 
 export interface TodoOp {
@@ -439,7 +450,7 @@ export function applyTodoOps(current: readonly TodoItem[] | undefined, input: un
       items.splice(at, 1);
     } else return { error: "op must be add, set or remove." };
   }
-  return { items };
+  return validateActiveTodo(items);
 }
 
 export function todoLine(items: TodoItem[]): string {
