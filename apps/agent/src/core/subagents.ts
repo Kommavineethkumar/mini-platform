@@ -172,7 +172,8 @@ export async function runChildTurn(host: ChildRunHost, spec: SubAgentSpec, paren
         hooks.onStart?.(r);
       },
     });
-    const stopped = await boundedHook(() => host.options.hooks?.onEvent?.("SubagentStop", { mode: host.guard.mode, run: result.run, report: result.text }), host.signal, 30000);
+    // An observer that fails or times out never costs the parent the child's report or its token accounting.
+    const stopped = await boundedHook(() => host.options.hooks?.onEvent?.("SubagentStop", { mode: host.guard.mode, run: result.run, report: result.text }), host.signal, 30000).catch(() => undefined);
     if (stopped?.decision === "deny" || stopped?.decision === "ask") result.text = stopped.reason || "Child report blocked by a hook.";
     return result;
   } finally {

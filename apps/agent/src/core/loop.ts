@@ -1,6 +1,6 @@
 // The agent loop: model turn → tool calls through Mini's dispatcher → results back to the model, until the model
 // ends its turn, the step limit is reached, or the person stops it. Pure TS with an injected platform.
-import { loadHooks } from "./hook-config";
+import { loadHooks, loadHooksForRun } from "./hook-config";
 import { prepareToolCall, virtualActionId } from "./gate";
 import { boundedHook, StopHookRetries } from "./hooks";
 import { AUTO_SHRINK_AT, compactConversation, compactable, contextUse, contextUsed, cutIndex, estimateTokens, shouldCompact, shrinkToolResults, type BreakdownParts } from "./compact";
@@ -750,14 +750,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     ...(ephemeral ? { ephemeral: true } : {}),
   };
   if (!isSub) {
-    try {
-      opts.hooks = await loadHooks(p, { mode: guard.mode, rules: opts.permissionRules ?? conv.permissionRules, task: runId, scope: chatScope(conv, opts) ?? opts.context, signal }, opts.hooks);
-    } catch (e) {
-      // A broken hooks config fails closed for anything that is not a read, and says why, rather than breaking the chat.
-      const why = `The hooks configuration could not be loaded (${errMessage(e)}), so only read-only tools run until it is fixed.`;
-      const prev = opts.hooks;
-      opts.hooks = { ...prev, beforeToolCall: async (ctx) => (ctx.risk === "read" ? prev?.beforeToolCall?.(ctx) : { decision: "deny" as const, reason: why }) };
-    }
+    opts.hooks = await loadHooksForRun(p, { mode: guard.mode, rules: opts.permissionRules ?? conv.permissionRules, task: runId, scope: chatScope(conv, opts) ?? opts.context, signal }, opts.hooks);
   }
   // Lifecycle events observe and steer; a hook that fails or times out never breaks the run.
   const eventHook = async (event: import("./types").HookEvent, payload: Record<string, unknown>) => {

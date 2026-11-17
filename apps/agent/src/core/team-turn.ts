@@ -1,4 +1,4 @@
-import { loadHooks } from "./hook-config";
+import { loadHooksForRun } from "./hook-config";
 import { RunGuard } from "./guard";
 import { MemoryKv } from "./store";
 import { estimateTokens } from "./compact";
@@ -34,7 +34,7 @@ function parseTask(text: string): { task: string; constraints?: TextConstraints 
 }
 
 export async function teamTurn(p: AgentPlatform, input: TurnInput, ordinaryTurn: (p: AgentPlatform, input: TurnInput) => Promise<TurnResult>): Promise<TurnResult> {
-  input = { ...input, options: { ...input.options, hooks: await loadHooks(p, { task: input.runId ?? "team", mode: "read", rules: input.options.permissionRules, scope: input.options.scope ?? input.options.context, signal: input.signal }, input.options.hooks) } };
+  input = { ...input, options: { ...input.options, hooks: await loadHooksForRun(p, { task: input.runId ?? "team", mode: "read", rules: input.options.permissionRules, scope: input.options.scope ?? input.options.context, signal: input.signal }, input.options.hooks) } };
   let facadeCalls = 0;
   let liveRun: Run | undefined;
   const emitRun = () => {

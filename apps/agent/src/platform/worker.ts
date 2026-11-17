@@ -2,17 +2,27 @@
 // Model streams arrive as one array of chunks (the runtime collects them); invocations wait on the host side.
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { asSkillBody, asSkills } from "../core/skills";
-import type { AgentPlatform, CompleteRequest, InvokeResponse, Mode, ModelChunk, Run, WaitResult } from "../core/types";
+import type { AgentPlatform, CompleteRequest, InvokeResponse, Mode, ModelChunk, Run, WaitResult, RunContext } from "../core/types";
 import { answerOf, askAndWait, asActions, asWaitStatus, islandText } from "./common";
 
 /** Host-side wait for a person's decision per invoke (the runtime caps the whole call at the action timeout). */
 const INVOKE_WAIT_MS = 120_000;
 
+
+/** Hook commands run through the app's own process capability, which has no per-run context: refuse rather than run a
+ *  project's script in another workspace's folder. */
+function sameContext(own: string | undefined, scope?: RunContext): boolean {
+  return !scope?.project && (!scope?.workspace || scope.workspace === own);
+}
+
 export function createWorkerPlatform(ctx: WorkerCtx): AgentPlatform {
   const runs = new Map<string, Run>();
   return {
     hookSettings: async () => ctx.settings?.hooks,
-    runHookCommand: (input) => ctx.cap("host.process", "run", input),
+    runHookCommand: async (input, scope) => {
+      if (!sameContext(ctx.context?.workspace, scope)) throw new Error("Hook commands cannot run for a chat scoped to another workspace or project yet.");
+      return ctx.cap("host.process", "run", input);
+    },
     async *complete(req: CompleteRequest): AsyncIterable<ModelChunk> {
       const out = await ctx.cap<unknown>("model", "complete", req);
       const chunks = Array.isArray(out) ? out : out && typeof out === "object" && Array.isArray((out as { chunks?: unknown }).chunks) ? (out as { chunks: unknown[] }).chunks : [out];

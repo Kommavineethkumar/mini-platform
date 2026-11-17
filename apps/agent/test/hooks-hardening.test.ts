@@ -218,3 +218,50 @@ describe("broken hooks config", () => {
     expect(r.run.steps.find((s) => s.action === "files.write.v1")?.error).toMatch(/hooks configuration could not be loaded/);
   });
 });
+
+describe("hook review fixes", () => {
+  const withRead = (fail: (path: string) => unknown) => new FakePlatform({
+    actions: [action("files.read.v1"), action("files.write.v1", "local")],
+    invoke: (_a, input) => {
+      const path = (input as { path?: string }).path;
+      if (path === ".mini/hooks.json") throw fail(path);
+      return { status: "ok", output: { content: "" }, invocation: "inv" };
+    },
+    script: [[tool("w", "files__write__v1", { path: "a", content: "x" }), done("tool_use")], [text("ok"), done()]],
+  });
+  it("treats a missing .mini/hooks.json as no project hooks", async () => {
+    const p = withRead(() => Object.assign(new Error("gone"), { code: "not_found" }));
+    const r = await runTurn(p, { text: "go", options: opts({ mode: "full", context: { project: "p" } }) });
+    expect(r.run.steps.find((s) => s.action === "files.write.v1")?.status).not.toBe("denied");
+  });
+  it("fails closed when .mini/hooks.json exists but cannot be read", async () => {
+    const p = withRead(() => Object.assign(new Error("transport down"), { code: "upstream_error" }));
+    const r = await runTurn(p, { text: "go", options: opts({ mode: "full", context: { project: "p" } }) });
+    const step = r.run.steps.find((s) => s.action === "files.write.v1");
+    expect(step?.status).toBe("denied");
+    expect(step?.error).toMatch(/hooks\.json/);
+  });
+  it("cuts each command to the time left in the sequence", async () => {
+    const timeouts: number[] = [];
+    let t = 0;
+    const now = vi.spyOn(Date, "now").mockImplementation(() => t);
+    const p = { runHookCommand: async (i: { timeoutMs: number }) => { timeouts.push(i.timeoutMs); t += 20_000; return { code: 0, stdout: "{}" }; } } as never;
+    const spec = (id: string) => ({ event: "PreToolUse" as const, spec: { id, timeoutMs: 25_000, handler: { kind: "command" as const, command: id } }, source: "user" as const });
+    const hooks = configuredHooks([spec("a"), spec("b"), spec("c")], p, { mode: "full", task: "t" });
+    const r = await Promise.resolve(hooks.beforeToolCall!({ mode: "full", action: "x", input: {}, risk: "read", run: {} as never })).catch((e: Error) => e);
+    now.mockRestore();
+    expect(timeouts).toEqual([25_000, 10_000]);
+    expect(r).toBeInstanceOf(Error);
+  });
+  it("keeps a child's report when a SubagentStop observer throws", async () => {
+    const p = new FakePlatform({ script: [[tool("d", "delegate", { task: "work" }), done("tool_use")], [text("child report"), done()], [text("parent done"), done()]] });
+    const r = await runTurn(p, { text: "go", options: opts({ hooks: { onEvent: (event) => { if (event === "SubagentStop") throw new Error("observer down"); } } }) });
+    expect(r.run.status).toBe("done");
+    expect(JSON.stringify(p.requests[2].messages)).toContain("child report");
+  });
+  it("keeps team runs working with a broken hooks setting", async () => {
+    const p = new FakePlatform({ actions: [action("files.read.v1")], script: Array.from({ length: 12 }, () => [text("finding"), done()]) });
+    (p as unknown as AgentPlatform).hookSettings = async () => "{ nope";
+    await expect(runTurn(p, { text: "team: investigate", options: opts() })).resolves.toBeDefined();
+  });
+});
