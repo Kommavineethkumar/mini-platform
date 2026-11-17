@@ -247,7 +247,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
   const onStage = (ev: MouseEvent) => { if (strip && ev.target instanceof Element && ev.target.closest(".sb-r, .app-btn")) attachStage(); };
 
   // Two-finger horizontal swipe (trackpad wheel) and touch swipe switch workspaces like Arc spaces/profiles.
-  const swipe = useRef({ dx: 0, at: 0, cooldownUntil: 0, touchX: 0, touchY: 0, touching: false });
+  const swipe = useRef({ dx: 0, at: 0, locked: false, cooldownUntil: 0, touchX: 0, touchY: 0, touching: false });
   const hasHorizontalScroll = (target: EventTarget | null) => {
     for (let el = target instanceof Element ? target : null; el && el !== root.current; el = el.parentElement) {
       if (el.scrollWidth > el.clientWidth + 2) return true;
@@ -259,14 +259,24 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
     if (hasHorizontalScroll(ev.target)) return;
     const now = Date.now();
     const s = swipe.current;
-    if (now < s.cooldownUntil) { ev.preventDefault(); return; }
+    // Stay locked through macOS trackpad momentum until a real pause between gestures.
+    if (s.locked) {
+      if (now - s.at <= 180 || now < s.cooldownUntil) {
+        s.at = now;
+        ev.preventDefault();
+        return;
+      }
+      s.locked = false;
+      s.dx = 0;
+    }
     if (now - s.at > 220) s.dx = 0;
     s.at = now;
     s.dx += ev.deltaX;
     if (Math.abs(s.dx) >= 48) {
       const delta = s.dx > 0 ? 1 : -1;
       s.dx = 0;
-      s.cooldownUntil = now + 420;
+      s.locked = true;
+      s.cooldownUntil = now + 450;
       ev.preventDefault();
       stepWorkspace(delta);
     }

@@ -992,12 +992,15 @@ export async function loadContext() {
   broadcast({ type: "context", context: tree.active });
 }
 
+let switchContextSeq = 0;
 export async function switchContext(c: Context) {
+  const my = ++switchContextSeq;
   flushSave();
   try {
     await api.setActive(c);
+    if (my !== switchContextSeq) return;
     await loadContext();
-  } catch (e) { toast(explain(e), { icon: "warn" }); }
+  } catch (e) { if (my === switchContextSeq) toast(explain(e), { icon: "warn" }); }
 }
 
 export function contextFor(ws: { workspace: string; account?: string; org?: string; project?: string }): Context {
