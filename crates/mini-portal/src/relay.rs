@@ -25,6 +25,18 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::{broadcast, oneshot, Notify};
 
+#[path="relay_access.rs"]
+mod access;
+pub use access::AccessScope;
+use access::{allows,restrict_snapshot};
+#[path="relay_commands.rs"]
+mod commands;
+use commands::{client_command,cancel_command,command_event};
+#[path="relay_pages.rs"]
+mod pages;
+pub use pages::landing;
+use pages::status_page;
+
 pub const MAX_SESSIONS: usize = 64;
 pub const MAX_SESSION_ASSET_BYTES: usize = 4 * 1024 * 1024;
 pub const DEFAULT_SESSION_TTL_MS: i64 = 4 * 3600 * 1000;
@@ -66,12 +78,30 @@ pub struct PairedDeviceInfo {
 struct DeviceEntry {
     info: PairedDeviceInfo,
     token_hash: String,
+    scope: AccessScope,
+    selected_apps: Vec<String>,
+}
+
+fn device_snapshot(inner: &SessionInner, device: &str) -> Value {
+    let snapshot=connection_snapshot(inner);
+    match inner.devices.iter().find(|d|d.info.id==device) {
+        Some(d)=>restrict_snapshot(snapshot, match d.scope {AccessScope::Full=>"full",AccessScope::ReadOnly=>"read_only",AccessScope::ApprovalsOnly=>"approvals_only",AccessScope::SelectedApps=>"selected_apps"}, &d.selected_apps),
+        None=>json!({}),
+    }
+}
+
+fn connection_snapshot(inner: &SessionInner) -> Value {
+    let mut snapshot = inner.snapshot.clone();
+    snapshot["hostOnline"] = json!(!inner.closed && now_ms() - inner.host_seen_at < 35_000);
+    snapshot["snapshotAgeMs"] = json!((now_ms() - inner.snapshot_at).max(0));
+    snapshot
 }
 
 struct QueuedCommand {
     command_id: String,
     device_id: String,
     command: Value,
+    deadline: i64,
 }
 
 struct SessionInner {
@@ -86,6 +116,11 @@ struct SessionInner {
     queued: VecDeque<QueuedCommand>,
     waiters: HashMap<String, oneshot::Sender<Value>>,
     closed: bool,
+    host_seen_at: i64,
+    snapshot_at: i64,
+    scope: AccessScope,
+    selected_apps: Vec<String>,
+    commands: HashMap<String, (String, Value, Option<Value>)>,
 }
 
 struct RelaySession {
@@ -143,6 +178,10 @@ pub struct CreateSessionBody {
     pub pair_code_hash: String,
     pub pair_expires_at: i64,
     pub ttl_ms: Option<u64>,
+    #[serde(default)]
+    pub scope: AccessScope,
+    #[serde(default)]
+    pub selected_apps: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -281,7 +320,7 @@ async fn create_session(
     let now = now_ms();
     let ttl = body
         .ttl_ms
-        .map(|t| (t as i64).clamp(60_000, MAX_SESSION_TTL_MS))
+        .map(|t| t.clamp(60_000, MAX_SESSION_TTL_MS as u64) as i64)
         .unwrap_or(DEFAULT_SESSION_TTL_MS);
     let expires_at = now + ttl;
     let session_id = random_prefixed("rs");
@@ -302,6 +341,11 @@ async fn create_session(
             queued: VecDeque::new(),
             waiters: HashMap::new(),
             closed: false,
+            host_seen_at: now,
+            snapshot_at: now,
+            scope: body.scope,
+            selected_apps: body.selected_apps,
+            commands: HashMap::new(),
         }),
         host_notify: Notify::new(),
         updates,
@@ -334,11 +378,17 @@ async fn put_state(
 ) -> ApiResult {
     let session = state.inner.relay.get_session(&id)?;
     verify_host_secret(&session, &headers)?;
-    let encoded = serde_json::to_string(&body.snapshot).unwrap_or_else(|_| "{}".into());
+
     let devices: Vec<PairedDeviceInfo> = {
         let mut inner = session.inner.lock().unwrap_or_else(|e| e.into_inner());
         inner.snapshot = body.snapshot;
+        inner.snapshot_at = now_ms();
+        inner.host_seen_at = now_ms();
         inner.devices.iter().map(|d| d.info.clone()).collect()
+    };
+    let encoded = {
+        let inner = session.inner.lock().unwrap_or_else(|e| e.into_inner());
+        connection_snapshot(&inner).to_string()
     };
     let _ = session.updates.send(encoded);
     Ok(Json(json!({ "ok": true, "devices": devices })))
@@ -419,7 +469,8 @@ async fn host_poll(
     // Register notification interest before inspecting the queue to avoid lost wakeups.
     let notified = session.host_notify.notified();
     let has_immediate = {
-        let inner = session.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let mut inner = session.inner.lock().unwrap_or_else(|e| e.into_inner());
+        inner.host_seen_at = now_ms();
         !inner.queued.is_empty() || inner.closed
     };
     if !has_immediate && wait_ms > 0 {
@@ -428,20 +479,23 @@ async fn host_poll(
 
     let (commands, devices) = {
         let mut inner = session.inner.lock().unwrap_or_else(|e| e.into_inner());
-        if inner.closed {
+        inner.host_seen_at = now_ms();
+        if inner.closed || inner.expires_at <= now_ms() {
             return Err(ApiError(MiniError::not_found("Relay session closed.")));
         }
-        let cmds: Vec<Value> = inner
-            .queued
-            .drain(..)
-            .map(|c| {
-                json!({
-                    "commandId": c.command_id,
-                    "deviceId": c.device_id,
-                    "command": c.command,
-                })
-            })
-            .collect();
+        let mut cmds = Vec::new();
+        while let Some(c) = inner.queued.pop_front() {
+            let valid_device = inner.devices.iter().any(|d| d.info.id == c.device_id && allows(d.scope, &d.selected_apps, &inner.snapshot, &c.command));
+            if c.deadline <= now_ms() || !valid_device || inner.waiters.get(&c.command_id).is_none_or(|w| w.is_closed()) {
+                inner.waiters.remove(&c.command_id);
+                if let Some(entry) = inner.commands.get_mut(&c.command_id) {
+                    entry.2 = Some(json!({"ok": false, "lifecycle": "cancelled", "error": {"code": "request_expired", "message": "Command cancelled before execution."}}));
+                }
+                continue;
+            }
+            command_event(&session,&c.device_id,&c.command_id,"executing");
+            cmds.push(json!({"commandId": c.command_id, "deviceId": c.device_id, "deadline": c.deadline, "command": c.command}));
+        }
         let devs: Vec<PairedDeviceInfo> = inner.devices.iter().map(|d| d.info.clone()).collect();
         (cmds, devs)
     };
@@ -462,6 +516,10 @@ async fn host_results(
     verify_host_secret(&session, &headers)?;
     let waiter = {
         let mut inner = session.inner.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(entry) = inner.commands.get_mut(&body.command_id) {
+            command_event(&session,&entry.0,&body.command_id,"completed");
+            entry.2 = Some(body.response.clone());
+        }
         inner.waiters.remove(&body.command_id)
     };
     if let Some(tx) = waiter {
@@ -500,7 +558,7 @@ async fn pair_client(
                 "Too many failed pairing attempts. Rotate the pairing code on your desktop.",
             )));
         }
-        if now > inner.pair_expires_at {
+        if now >= inner.pair_expires_at {
             return Err(ApiError(MiniError::new(
                 ErrorCode::RequestExpired,
                 "This pairing code has expired. Rotate the code on your desktop.",
@@ -511,11 +569,15 @@ async fn pair_client(
             return Err(ApiError(MiniError::forbidden("That pairing code is not right.")));
         }
         if inner.devices.len() >= 16 {
-            inner.devices.remove(0);
+            return Err(ApiError(MiniError::new(ErrorCode::Conflict, "Device limit reached. Disconnect a device on your desktop.")));
         }
         let client_token = random_prefixed("rct");
         let device_id = random_prefixed("rd");
+        let scope = inner.scope;
+        let selected_apps = inner.selected_apps.clone();
         inner.devices.push(DeviceEntry {
+            scope,
+            selected_apps,
             info: PairedDeviceInfo {
                 id: device_id.clone(),
                 name: device_name,
@@ -527,9 +589,9 @@ async fn pair_client(
         });
         (
             client_token,
-            device_id,
+            device_id.clone(),
             inner.expires_at,
-            inner.snapshot.clone(),
+            device_snapshot(&inner, &device_id),
         )
     };
     session.host_notify.notify_waiters();
@@ -552,7 +614,7 @@ async fn client_state(
     let (device_id, _) = verify_client_token(&session, &headers, None)?;
     let snapshot = {
         let inner = session.inner.lock().unwrap_or_else(|e| e.into_inner());
-        inner.snapshot.clone()
+        device_snapshot(&inner, &device_id)
     };
     Ok(Json(json!({
         "snapshot": snapshot,
@@ -573,7 +635,7 @@ async fn client_events(
     let rx = session.updates.subscribe();
     let initial = {
         let inner = session.inner.lock().unwrap_or_else(|e| e.into_inner());
-        serde_json::to_string(&inner.snapshot).unwrap_or_else(|_| "{}".into())
+        serde_json::to_string(&device_snapshot(&inner, &device_id)).unwrap_or_else(|_| "{}".into())
     };
 
     let stream = async_stream(session, device_id, token_hash, initial, rx);
@@ -615,7 +677,11 @@ fn async_stream(
                         let _ = tx.send(axum::body::Bytes::from_static(b"event: revoked\ndata: {\"type\":\"revoked\",\"reason\":\"expired\"}\n\n")).await;
                         break;
                     }
-                    if tx.send(axum::body::Bytes::from_static(b": keepalive\n\n")).await.is_err() {
+                    let snapshot = {
+                        let inner = session.inner.lock().unwrap_or_else(|e| e.into_inner());
+                        device_snapshot(&inner, &device_id).to_string()
+                    };
+                    if tx.send(axum::body::Bytes::from(format!("event: snapshot\ndata: {snapshot}\n\n"))).await.is_err() {
                         break;
                     }
                 }
@@ -631,16 +697,27 @@ fn async_stream(
                                 break;
                             }
                         }
-                        Ok(text) => {
+                        Ok(text) if text.starts_with("__command__:") => {
+                            if let Some(raw)=text.strip_prefix("__command__:") {
+                                if let Ok(value)=serde_json::from_str::<Value>(raw) {
+                                    if value["deviceId"].as_str()==Some(&device_id) {
+                                        if tx.send(axum::body::Bytes::from(format!("event: command\ndata: {raw}\n\n"))).await.is_err(){break;}
+                                    }
+                                }
+                            }
+                        }
+                        Ok(_text) => {
                             let valid = {
                                 let inner = session.inner.lock().unwrap_or_else(|e| e.into_inner());
                                 !inner.closed
+                                    && inner.expires_at > now_ms()
                                     && inner.devices.iter().any(|d| ct_eq(d.token_hash.as_bytes(), token_hash.as_bytes()))
                             };
                             if !valid {
                                 let _ = tx.send(axum::body::Bytes::from_static(b"event: revoked\ndata: {\"type\":\"revoked\",\"reason\":\"revoked\"}\n\n")).await;
                                 break;
                             }
+                            let text = { let inner=session.inner.lock().unwrap_or_else(|e|e.into_inner());device_snapshot(&inner,&device_id).to_string() };
                             let frame = format!("event: snapshot\ndata: {text}\n\n");
                             if tx.send(axum::body::Bytes::from(frame)).await.is_err() {
                                 break;
@@ -652,7 +729,7 @@ fn async_stream(
                                 if inner.closed {
                                     break;
                                 }
-                                serde_json::to_string(&inner.snapshot).unwrap_or_else(|_| "{}".into())
+                                serde_json::to_string(&device_snapshot(&inner, &device_id)).unwrap_or_else(|_| "{}".into())
                             };
                             let frame = format!("event: snapshot\ndata: {latest}\n\n");
                             if tx.send(axum::body::Bytes::from(frame)).await.is_err() {
@@ -676,46 +753,6 @@ fn tokio_mpsc_stream(
         rx.recv().await.map(|b| (Ok(b), rx))
     })
     .boxed()
-}
-
-async fn client_command(
-    State(state): State<PortalState>,
-    Path(id): Path<String>,
-    headers: HeaderMap,
-    Json(command): Json<Value>,
-) -> ApiResult {
-    let session = state.inner.relay.get_session(&id)?;
-    let (device_id, _) = verify_client_token(&session, &headers, None)?;
-    let command_id = random_prefixed("rcmd");
-    let (tx, rx) = oneshot::channel();
-    {
-        let mut inner = session.inner.lock().unwrap_or_else(|e| e.into_inner());
-        if inner.queued.len() >= MAX_PENDING_COMMANDS {
-            return Err(ApiError(MiniError::new(
-                ErrorCode::Conflict,
-                "Too many commands waiting on the host.",
-            )));
-        }
-        inner.queued.push_back(QueuedCommand {
-            command_id: command_id.clone(),
-            device_id,
-            command,
-        });
-        inner.waiters.insert(command_id.clone(), tx);
-    }
-    session.host_notify.notify_waiters();
-
-    match tokio::time::timeout(Duration::from_secs(30), rx).await {
-        Ok(Ok(val)) => Ok(Json(val)),
-        _ => {
-            let mut inner = session.inner.lock().unwrap_or_else(|e| e.into_inner());
-            inner.waiters.remove(&command_id);
-            Err(ApiError(MiniError::new(
-                ErrorCode::Timeout,
-                "Your desktop Mini did not respond in time.",
-            )))
-        }
-    }
 }
 
 // ------------------------------------------------------------------ Static UI serving (`/remote/{session}/*`)
@@ -787,7 +824,7 @@ async fn serve_remote_index(
 ) -> Response {
     match state.inner.relay.get_session(&id) {
         Ok(session) => serve_session_asset(&session, "index.html"),
-        Err(e) => e.into_response(),
+        Err(_) => status_page(true),
     }
 }
 
@@ -797,7 +834,7 @@ async fn serve_remote_path(
 ) -> Response {
     match state.inner.relay.get_session(&id) {
         Ok(session) => serve_session_asset(&session, &path),
-        Err(e) => e.into_response(),
+        Err(_) => status_page(true),
     }
 }
 
@@ -825,12 +862,19 @@ pub fn api_routes() -> Router<PortalState> {
         .route("/relay/sessions/{id}/pair", post(pair_client))
         .route("/relay/sessions/{id}/events", get(client_events))
         .route("/relay/sessions/{id}/command", post(client_command))
+        .route("/relay/sessions/{id}/command/{command}", delete(cancel_command))
 }
 
 /// Public UI routes mounted at the portal root (`/remote/{session}*`).
 pub fn ui_routes() -> Router<PortalState> {
     Router::new()
+        .route("/remote", get(landing))
+        .route("/remote/", get(landing))
         .route("/remote/{id}", get(serve_remote_index))
         .route("/remote/{id}/", get(serve_remote_index))
         .route("/remote/{id}/{*path}", get(serve_remote_path))
 }
+
+#[cfg(test)]
+#[path="relay_tests.rs"]
+mod tests;

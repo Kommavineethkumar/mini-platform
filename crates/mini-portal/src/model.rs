@@ -589,6 +589,7 @@ pub struct CollabRoomKey {
 /// One entry (`ns = "e"`) or arrangement value (`ns = "a"`) of a room. A tombstone keeps `seq`, `by_user` and `at`.
 #[derive(Debug, Clone)]
 pub struct CollabEntryRow {
+    pub field_versions: Value,
     pub ns: String,
     pub key: String,
     /// `Null` for a tombstone.

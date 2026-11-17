@@ -4,6 +4,7 @@ import { Badge, Button, Empty, ErrorNote, Icon, IconButton, Kbd, PageHead, Pill,
 import { FILTERABLE, GROUPABLE, agentNames, bare, inOrganisation, applyFieldFilter, applyFilter, cardFieldDefs, dayString, dueInfo, explain, fieldChoices, fieldsPatch, groupByColumn, groupTasks, indexFromY, isEmptyValue, labelKind, missingRequired, moveLocal, visibleFields } from "./core";
 import type { BlockedBy, BoardData, Column, Ctx, FieldDef, FieldValues, Filter, Milestone, Person, Task, TaskGroup } from "./core";
 import { apiFor, whoAmI } from "./api";
+import { BoardCollaboration, BoardMentions, useBoardPresence } from "./Collaboration";
 import { TaskSheet } from "./TaskSheet";
 import { AssigneeMark, BlockedPill, BotRun, MilestoneBadge, RiskPills } from "./parts";
 import { CardField, FieldControl } from "./fields";
@@ -69,6 +70,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const [filter, setFilter] = useState<Filter>("everyone");
   const [kind, setKind] = useState<KindFilter>("all");
   const [openId, setOpenId] = useState<string | null>(null);
+  const presenceRoom = useBoardPresence(!personal, openId);
   const [adding, setAdding] = useState<string | null>(null);
   const [drag, setDrag] = useState<{ id: string } | null>(null);
   const [dropAt, setDropAt] = useState<{ column: string; index: number } | null>(null);
@@ -409,6 +411,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
         ) : (
           <PageHead icon="kanban" title="Team board" count={data ? tasks.length : undefined} sub={headSub} right={headRight} />
         )}
+        {!personal && <><BoardCollaboration room={presenceRoom} onOpen={setOpenId} /><BoardMentions account={ctx.account??""} org={bare(ctx.org)} onOpen={setOpenId}/></>}
         <div class="tb-bar">
           <Segmented<Filter> label="Show tasks for" value={filter} onChange={setFilter}
             items={[{ value: "everyone", label: <><Icon name="users" size={13} /> Everyone</> }, { value: "me", label: <><Icon name="user" size={13} /> Me</> }, { value: "agents", label: <><Icon name="agent" size={13} /> Agents</> }]} />
@@ -526,7 +529,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       )}
 
       {data && open && (
-        <TaskSheet key={open.id} task={open} data={data} meId={meId} api={api} today={today} agents={agentNames(tasks, defs)} milestones={milestones} canApprove={canApprove}
+        <TaskSheet presenceRoom={presenceRoom} key={open.id} task={open} data={data} meId={meId} api={api} today={today} agents={agentNames(tasks, defs)} milestones={milestones} canApprove={canApprove}
           onClose={() => setOpenId(null)} onSaved={afterSave} onRunWithAgent={onRun} onCommented={(id) => setData((d) => (d ? { ...d, tasks: d.tasks.map((x) => (x.id === id ? { ...x, commentCount: x.commentCount + 1 } : x)) } : d))}
           onDeleted={(id) => { setOpenId(null); setData((d) => (d ? { ...d, tasks: d.tasks.filter((x) => x.id !== id) } : d)); mini.ui.toast("Task deleted"); void sync(true); }} />
       )}

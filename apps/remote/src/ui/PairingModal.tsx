@@ -29,6 +29,9 @@ export function PairingModal({ ctl, onClose }: { ctl: RemoteCtl; onClose: () => 
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [portal, setPortal] = useState<string>("");
+  const [scope,setScope] = useState<NonNullable<StartPairingRequest["scope"]>>("full");
+  const [duration,setDuration] = useState(240);
+  const [selectedApps,setSelectedApps] = useState<string[]>([]);
   const [custom, setCustom] = useState("");
   const [copied, setCopied] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -49,7 +52,7 @@ export function PairingModal({ ctl, onClose }: { ctl: RemoteCtl; onClose: () => 
     setBusy(label); setError(null);
     try { await fn(); } catch (e) { setError(errText(e)); } finally { setBusy(null); }
   }
-  const start = (req: StartPairingRequest, label: string) => act(label, () => api!.start({ ttlMinutes: 10, ...req }));
+  const start = (req: StartPairingRequest, label: string) => act(label, () => api!.start({ ttlMinutes: 10, scope, deviceTtlMinutes:duration, selectedApps, ...req }));
 
   const link = p?.pairingUrl ?? p?.directPairingUrl ?? null;
   const left = p?.pairExpiresAt ? p.pairExpiresAt - now : null;
@@ -102,6 +105,9 @@ export function PairingModal({ ctl, onClose }: { ctl: RemoteCtl; onClose: () => 
             </div>
           ) : api ? (
             <div class="pair-start">
+              <label class="field">Access scope<select aria-label="Access scope" value={scope} onChange={e=>{const v=e.currentTarget.value;if(v==="full"||v==="read_only"||v==="approvals_only"||v==="selected_apps")setScope(v);}}><option value="full">Full Access</option><option value="read_only">Read Only</option><option value="approvals_only">Approvals Only</option><option value="selected_apps">Selected Apps</option></select></label>
+              <label class="field">Session duration<select aria-label="Session duration" value={duration} onChange={e=>setDuration(Number(e.currentTarget.value))}><option value={30}>30 minutes</option><option value={240}>4 hours</option><option value={720}>12 hours</option><option value={1440}>24 hours</option></select></label>
+              {scope==="selected_apps"&&<fieldset><legend>Apps this device may control</legend>{ctl.snapshot.apps.map(app=><label style={{display:"block"}}><input type="checkbox" checked={selectedApps.includes(app.id)} onChange={e=>setSelectedApps(ids=>e.currentTarget.checked?[...ids,app.id]:ids.filter(id=>id!==app.id))}/>{app.name}</label>)}</fieldset>}
               <h3>Relay pairing <span class="muted">works from anywhere</span></h3>
               {p?.availablePortals.length ? (
                 <div class="copy-row">

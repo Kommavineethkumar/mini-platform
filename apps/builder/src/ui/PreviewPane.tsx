@@ -5,9 +5,10 @@ import { previewTabs, type PreviewTab } from "../core/preview";
 import type { Draft } from "../core/types";
 import type { WidgetDef } from "../core/widget";
 import { usePreview, type RunResult } from "./usePreview";
+import { BotSimulator } from "./BotSimulator";
 import { WidgetSimulator } from "./WidgetTile";
 
-const TAB_LABEL: Record<PreviewTab, string> = { view: "View", widget: "Widget Preview", command: "Command", alert: "Alert", skill: "Skill" };
+const TAB_LABEL: Record<PreviewTab, string> = { view: "View", widget: "Widget Preview", command: "Command", alert: "Alert", skill: "Skill", simulator: "Bot conversation & flow simulator" };
 
 export function PreviewPane({ draft, theme, onTheme }: { draft: Draft; theme: "light" | "dark"; onTheme: (t: "light" | "dark") => void }) {
   const [endpointUp, setEndpointUp] = useState(true);
@@ -37,6 +38,7 @@ export function PreviewPane({ draft, theme, onTheme }: { draft: Draft; theme: "l
       {tab === "command" && <CommandStage manifest={manifest} run={p.run} view={draft.surfaces.includes("main")} />}
       {tab === "alert" && <AlertStage manifest={manifest} run={p.run} up={endpointUp} setUp={setEndpointUp} draft={draft} />}
       {tab === "skill" && <SkillStage md={draft.files.skill} />}
+      {tab === "simulator" && <BotSimulator draft={draft} />}
 
       {usesNet && (
         <div class="mock">

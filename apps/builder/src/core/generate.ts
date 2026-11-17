@@ -48,6 +48,15 @@ export function draftToManifest(d: Draft): Record<string, unknown> {
     merge(m, "topbar", p.topbar);
     merge(m, "skills", p.skills);
   }
+  if (d.visual) {
+    for (const key of Object.keys(m)) delete m[key];
+    if (d.surfaces.includes("main")) m.views=[{id:"main",title:d.name,slots:["pane","full-page","window"],default:"pane"}];
+    if (d.surfaces.includes("skill")) m.skills="skills/";
+    if (d.surfaces.includes("widget")) {
+      m.actions=[{id:"studio.widget.v1",title:"Widget data",handler:"worker",sideEffect:"none",input:{type:"object",properties:{}},output:{type:"object"}}];
+      m.widgets=[{id:"visual",title:d.name,action:"studio.widget.v1",sizes:["s","m"],defaultSize:"m",refreshSec:60}];
+    }
+  }
   const hasView = Array.isArray(m.views) && (m.views as unknown[]).length > 0;
   const out: Record<string, unknown> = {
     schema: "mini.app/v1",

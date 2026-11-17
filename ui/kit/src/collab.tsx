@@ -413,3 +413,12 @@ export function PeerCursor({ peer, x, y }: { peer: CollabPeerLike; x?: number; y
     </span>
   );
 }
+
+/** Named presence component shared by boards and task sheets. */
+export const CollabAvatarStack = PresenceStack;
+
+/** Advisory field presence; the server still detects concurrent writes. */
+export function CollabFieldLock({ peers, field, children }: { peers: CollabPeerLike[]; field: string; children?: ComponentChildren }): JSX.Element {
+  const peer = peers.find(p => p.editing === field);
+  return <div class="collab-field-lock">{children}{peer && <small role="status" style={{display:"block",color:"var(--muted)",marginTop:4}}>{peer.name} is editing this field. Conflicting changes will need review.</small>}</div>;
+}

@@ -1,4 +1,5 @@
 // Small, pure edits to a draft: what each control in the studio does. Kept apart from the UI so they can be tested.
+import { reviveVisual } from "./visual";
 import { blueprint, draftOf, tailoredFiles } from "./blueprints";
 import { newCapability } from "./capabilities";
 import type { CapDraft, Draft, FileKey, SurfaceId, Tailor } from "./types";
@@ -53,6 +54,8 @@ export function revive(raw: unknown, fallback: string): Draft {
   const tailor = reviveTailor(r.tailor);
   return {
     blueprint: base.blueprint,
+    ...(typeof r.projectId === "string" ? { projectId: r.projectId } : {}),
+    ...(reviveVisual(r.visual) ? { visual: reviveVisual(r.visual) } : {}),
     id: str(r.id, base.id), name: str(r.name, base.name), version: str(r.version, base.version), description: str(r.description, base.description),
     publisherId: str(r.publisherId, base.publisherId), publisherName: str(r.publisherName, base.publisherName),
     surfaces, capabilities: caps,

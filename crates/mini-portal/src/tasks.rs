@@ -10,6 +10,9 @@
 //! Boards are created on first write. A board nobody has written to yet is returned with the
 //! default columns and no tasks. Every change writes an audit row (`task.*`, `board.columns`).
 
+#[path = "task_discussion.rs"]
+pub mod discussion;
+
 use crate::appconfig::{self, Level, ScopeIds};
 use crate::boardcfg::{self, BoardConfig, FieldDef, FieldFilter, FieldKind};
 use crate::model::*;
@@ -154,6 +157,8 @@ pub struct TaskIn {
 #[derive(Debug, Clone, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct TaskPatch {
+    #[serde(default)]
+    pub base: Option<Value>,
     #[serde(default)]
     pub title: Option<String>,
     #[serde(default)]
@@ -960,11 +965,12 @@ pub fn get_task(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
     )
 }
 
-pub fn update_task(tx: &mut dyn Tx, user: &User, id: &str, p: TaskPatch) -> MiniResult<Value> {
+pub fn update_task(tx: &mut dyn Tx, user: &User, id: &str, mut p: TaskPatch) -> MiniResult<Value> {
     let mut t = find_task(tx, id)?;
     let was_high_risk = t.risk == Risk::High;
     let sc = Scope::of_task(&t);
     require(tx, user, Perm::WriteTasks, &sc)?;
+    discussion::merge_patch(&t,&mut p)?;
     let (board, cfg) = board_with_config(tx, &sc)?;
     let from_column = t.column_id.clone();
     let mut fields: Vec<String> = Vec::new();
@@ -1338,6 +1344,7 @@ pub fn add_comment(tx: &mut dyn Tx, user: &User, id: &str, input: CommentIn) -> 
         created_at: now_ms(),
     };
     tx.insert_task_comment(&c)?;
+    discussion::mentions(tx, user, &t, &c)?;
     audit(
         tx,
         &t.org_id,
@@ -1808,7 +1815,7 @@ fn task_json(
 fn comment_json(tx: &mut dyn Tx, names: &mut Names, c: &TaskComment) -> MiniResult<Value> {
     let a = names.user(tx, &c.author_id)?;
     Ok(
-        json!({"id": c.id, "taskId": c.task_id, "author": {"id": a["id"], "name": a["name"]}, "via": c.via, "body": c.body, "createdAt": c.created_at}),
+        json!({"id": c.id, "taskId": c.task_id, "author": {"id": a["id"], "name": a["name"]}, "via": c.via, "body": c.body, "createdAt": c.created_at, "thread":tx.discussion_meta(&c.id)?}),
     )
 }
 

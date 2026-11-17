@@ -1,0 +1,119 @@
+// @vitest-environment happy-dom
+import { expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { useState } from "preact/hooks";
+import { act } from "preact/test-utils";
+import { draftOf } from "../src/core/blueprints";
+import { History, Store } from "../src/core/persist";
+import { applyVisual, block, visualOf } from "../src/core/visual";
+import { installedRuntime } from "../src/core/installedRuntime";
+import type { visualRuntime } from "../src/core/visualRuntime";
+import { installPackage } from "../src/core/package";
+import { draftToManifest } from "../src/core/generate";
+
+it("keeps two named projects using the same template through reload", async () => {
+  const memory = new Map<string, unknown>();
+  const kv = {
+    get: async (key: string) => memory.get(key),
+    set: async (key: string, value: unknown) => {
+      memory.set(key, structuredClone(value));
+    },
+  };
+  const store = new Store(kv);
+  const a = await store.create("Sales dashboard", "live"),
+    b = await store.create("Team dashboard", "live");
+  await Promise.all([
+    store.save({ ...a, description: "Sales" }),
+    store.save({ ...b, description: "Team" }),
+  ]);
+  const reload = new Store(kv);
+  expect((await reload.projects()).map((p) => p.name)).toEqual([
+    "Sales dashboard",
+    "Team dashboard",
+  ]);
+  expect((await reload.project(a.projectId!)).description).toBe("Sales");
+  expect((await reload.project(b.projectId!)).description).toBe("Team");
+  expect(a.id).not.toBe(b.id);
+});
+it("undo and redo preserve the document and discard abandoned redo edits", () => {
+  const history = new History("start");
+  history.push("one");
+  history.push("two");
+  expect(history.undo()).toBe("one");
+  expect(history.redo()).toBe("two");
+  history.undo();
+  history.push("other");
+  expect(history.canRedo).toBe(false);
+});
+it("runs generated visual code and its connected action without a build step", async () => {
+  const initial = draftOf("live");
+  const draft = applyVisual(initial, {
+    ...visualOf(initial),
+    blocks: [
+      {
+        ...block("Button"),
+        text: "Check notes",
+        action: "notes.list.v1",
+        input: { limit: 5 },
+      },
+    ],
+  });
+  const root = document.createElement("div");
+  root.id = "app";
+  document.body.append(root);
+  const call = vi.fn(async () => ({ items: 2 }));
+  const source = draft.files.view.replace(/^import[^;]*;\s*/gm, "");
+  await act(async () => {
+    new Function("mini", "h", "render", "useState", source)(
+      { call },
+      h,
+      render,
+      useState,
+    );
+  });
+  await act(async () => {
+    root.querySelector("button")!.click();
+  });
+  expect(call).toHaveBeenCalledWith("notes.list.v1", { limit: 5 });
+  expect(root.querySelector("output")!.textContent).toContain('"items":2');
+  const bytes = installPackage(draft);
+  expect(new DataView(bytes.buffer).getUint32(0, true)).toBe(0x04034b50);
+  expect(new TextDecoder().decode(bytes)).toContain("ui/index.html");
+  render(null, root);
+  root.remove();
+});
+it("generates a widget backed by the selected data block and a valid skill-only manifest", () => {
+  const initial = draftOf("live");
+  const widget = applyVisual(
+    { ...initial, surfaces: ["widget"] },
+    {
+      ...visualOf(initial),
+      blocks: [{ ...block("Metric"), action: "notes.count.v1" }],
+    },
+  );
+  expect(widget.files.worker).toContain('ctx.invoke("notes.count.v1"');
+  expect(draftToManifest(widget).widgets).toMatchObject([
+    { action: "studio.widget.v1" },
+  ]);
+  const skill = applyVisual(draftOf("botpack"), {
+    ...visualOf(initial),
+    intent: "skill",
+    inputs: "A URL",
+    instructions: "Summarize it",
+    examples: "Example",
+  });
+  expect(draftToManifest(skill).skills).toBe("skills/");
+  expect(skill.files.skill).toContain("# Inputs\nA URL");
+});
+
+it("the installable runtime accepts the parent handshake and calls the real invoke route", async () => {
+  const clients: Parameters<typeof visualRuntime>[1][]=[];
+  const fetch=vi.fn(async()=>new Response(JSON.stringify({status:"ok",output:{count:3}})));
+  vi.stubGlobal("fetch",fetch);
+  try {
+    installedRuntime([],(_blocks,mini)=>{clients.push(mini);},{h,render},{useState});
+    window.dispatchEvent(new MessageEvent("message",{source:window.parent,data:{mini:1,type:"init",hostUrl:"http://127.0.0.1:7420",token:"app-token",context:{workspace:"local:one"},theme:"dark"}}));
+    expect(await clients[0]!.call("notes.count.v1",{})).toEqual({count:3});
+    expect(fetch).toHaveBeenCalledWith("http://127.0.0.1:7420/api/v1/actions/invoke",expect.objectContaining({headers:{Authorization:"Bearer app-token","Content-Type":"application/json"}}));
+  } finally {vi.unstubAllGlobals();document.documentElement.classList.remove("dark");}
+});

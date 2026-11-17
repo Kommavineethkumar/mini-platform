@@ -45,6 +45,8 @@ export interface Tailor {
 }
 
 export interface Draft {
+  projectId?: string;
+  visual?: import("./visual").VisualProject;
   /** Which blueprint this started from (and which parts the manifest builder adds for each surface). */
   blueprint: string;
   id: string;

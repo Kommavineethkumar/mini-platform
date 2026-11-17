@@ -21,7 +21,7 @@ export interface ListFilter { assignee?: string; column?: string; label?: string
 /** `fields` are keyed by field id or name; the portal checks every value against the field's type. */
 export interface NewTask { title: string; notes?: string; column?: string; assignee?: AssigneeIn | null; due?: string | null; milestoneId?: string | null; risk?: Risk | null; labels?: string[]; fields?: Record<string, unknown>; via?: string }
 /** `force` lets a blocked task leave the first column anyway (the portal answers `409 blocked_by_dependencies` without it). */
-export interface TaskPatch { title?: string; notes?: string; column?: string; index?: number; assignee?: AssigneeIn | null; due?: string | null; milestoneId?: string | null; risk?: Risk | null; labels?: string[]; fields?: Record<string, unknown>; force?: boolean }
+export interface TaskPatch { base?: Partial<Task>; title?: string; notes?: string; column?: string; index?: number; assignee?: AssigneeIn | null; due?: string | null; milestoneId?: string | null; risk?: Risk | null; labels?: string[]; fields?: Record<string, unknown>; force?: boolean }
 export interface MoveArgs { column: string; index?: number; force?: boolean }
 export interface MilestoneIn { title: string; description?: string; dueDate?: string | null }
 export interface MilestonePatch { title?: string; description?: string; dueDate?: string | null; status?: "open" | "closed" }
@@ -101,7 +101,7 @@ export function boardApi(c: PortalClient, ctx: Ctx) {
     deleteTask: (id: string) => c.request("DELETE", `/tasks/${enc(id)}`),
     task: (id: string) => c.request<{ task: Task; comments: Comment[] }>("GET", `/tasks/${enc(id)}`),
     comments: (id: string) => c.request<{ comments: Comment[] }>("GET", `/tasks/${enc(id)}/comments`).then((r) => r.comments),
-    addComment: (id: string, body: string, via?: string) => c.request<{ comment: Comment }>("POST", `/tasks/${enc(id)}/comments`, { body, via }).then((r) => r.comment),
+    addComment: (id: string, body: string, via?: string, parentId?: string) => c.request<{ comment: Comment }>("POST", `/tasks/${enc(id)}/comments`, { body, via, ...(parentId ? {parentId} : {}) }).then((r) => r.comment),
     /** The board's effective setup (`values`), where each key comes from (`sources`) and what each level stores (`layers`). */
     config: () => c.request<{ values: Record<string, unknown>; sources: Record<string, string>; layers: Record<string, Record<string, unknown>> }>("GET", `${base()}/apps/${APP_ID}/config`),
     /** Writes (or, with `null`, clears) settings at one level. Unchanged keys are no-ops. */

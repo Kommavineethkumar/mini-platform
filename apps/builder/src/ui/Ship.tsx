@@ -4,6 +4,7 @@ import { LIMITS, bundleText, byteLength, scaffoldFiles, slugify, totalBytes } fr
 import { zipFiles } from "../core/zip";
 import { canExport } from "../core/validate";
 import type { Draft, Issue } from "../core/types";
+import { base64, installPackage } from "../core/package";
 import { CopyButton } from "./CopyButton";
 
 /** Where the folder can be written. `ready`: host.fs works; the others say why a download is offered instead. */
@@ -64,7 +65,8 @@ export function Ship({ draft, issues, fs, fsState }: { draft: Draft; issues: Iss
   const why = !ok ? "Fix the errors above to export." : undefined;
   return (
     <section class="ship" aria-label="Export">
-      <h3 class="cap-t">Export</h3>
+      <h3 class="cap-t">Install and export</h3>
+      {draft.visual && <div class="row-gap"><button class="btn primary" disabled={!ok||busy||fsState==="standalone"} onClick={()=>{try{parent.postMessage({type:"mini.builder.install",name:draft.name,base64:base64(installPackage(draft))},"*");}catch(e){setError(String(e));}}}>Install / Update in Mini</button><button class="btn" disabled={!ok} onClick={()=>{try{download(`${slug}.minipkg`,installPackage(draft));}catch(e){setError(String(e));}}}>Export installable package</button></div>}
       {writable ? (
         <div class="stack">
           <div>

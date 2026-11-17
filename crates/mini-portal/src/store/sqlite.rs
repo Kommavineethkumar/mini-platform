@@ -285,6 +285,12 @@ CREATE TABLE IF NOT EXISTS collab_entries(
     REFERENCES collab_rooms(org_id, scope_kind, scope_id, app_id, room) ON DELETE CASCADE);
 CREATE INDEX IF NOT EXISTS collab_entries_seq ON collab_entries(org_id, scope_kind, scope_id, app_id, room, seq);
 "#,
+    r#"
+CREATE TABLE IF NOT EXISTS task_comment_threads(comment_id TEXT PRIMARY KEY REFERENCES task_comments(id) ON DELETE CASCADE,parent_id TEXT NOT NULL REFERENCES task_comments(id) ON DELETE CASCADE);
+CREATE TABLE IF NOT EXISTS task_reactions(comment_id TEXT NOT NULL REFERENCES task_comments(id) ON DELETE CASCADE,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,emoji TEXT NOT NULL,PRIMARY KEY(comment_id,user_id,emoji));
+CREATE TABLE IF NOT EXISTS org_notifications(id TEXT PRIMARY KEY,org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,comment_id TEXT NOT NULL REFERENCES task_comments(id) ON DELETE CASCADE,recipient_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,sender_id TEXT NOT NULL REFERENCES users(id),body TEXT NOT NULL,created_at INTEGER NOT NULL,read_at INTEGER,UNIQUE(comment_id,recipient_id));
+CREATE INDEX IF NOT EXISTS org_notifications_inbox ON org_notifications(org_id,recipient_id,created_at DESC);
+"#,
 ];
 
 fn ensure_columns(c: &Connection, specs: &[(&str, &str, &str)]) -> MiniResult<()> {
@@ -448,6 +454,9 @@ fn migrate(c: &Connection) -> MiniResult<()> {
             }
             if v == 11 {
                 migrate_governance_columns(c)?;
+            }
+            if v == 13 {
+                ensure_columns(c,&[("collab_entries","field_versions_json","ALTER TABLE collab_entries ADD COLUMN field_versions_json TEXT NOT NULL DEFAULT '{}'")])?;
             }
             c.execute_batch(&format!("PRAGMA user_version = {v}; COMMIT;"))
                 .map_err(db_err)
@@ -957,7 +966,7 @@ fn btpl_row(r: &Row) -> rusqlite::Result<BoardTemplateRow> {
 }
 
 const COLLAB_ROOM_WHERE: &str = "org_id = ?1 AND scope_kind = ?2 AND scope_id = ?3 AND app_id = ?4 AND room = ?5";
-const COLLAB_ENTRY_COLS: &str = "ns, key, value_json, seq, by_user, at, tomb";
+const COLLAB_ENTRY_COLS: &str = "ns, key, value_json, seq, by_user, at, tomb, field_versions_json";
 
 fn collab_entry_row(r: &Row) -> rusqlite::Result<CollabEntryRow> {
     Ok(CollabEntryRow {
@@ -968,6 +977,7 @@ fn collab_entry_row(r: &Row) -> rusqlite::Result<CollabEntryRow> {
         by_user: r.get(4)?,
         at: r.get(5)?,
         tomb: r.get::<_, i64>(6)? != 0,
+        field_versions: json_col(r,7)?,
     })
 }
 
@@ -1953,6 +1963,29 @@ impl Tx for SqliteTx<'_> {
         self.exec("DELETE FROM tasks WHERE id = ?1", [id])?;
         Ok(())
     }
+    fn discussion_meta(&mut self, comment: &str) -> MiniResult<Value> {
+        let parent: Option<String> = self.one("SELECT parent_id FROM task_comment_threads WHERE comment_id=?1", [comment], |r| r.get(0))?;
+        let reactions = self.many("SELECT emoji,user_id FROM task_reactions WHERE comment_id=?1 ORDER BY emoji,user_id", [comment], |r| Ok(serde_json::json!({"emoji":r.get::<_,String>(0)?,"userId":r.get::<_,String>(1)?})))?;
+        Ok(serde_json::json!({"parentId":parent,"reactions":reactions}))
+    }
+    fn discussion_thread(&mut self, comment: &str, parent: &str) -> MiniResult<()> {
+        self.exec("INSERT INTO task_comment_threads(comment_id,parent_id) VALUES(?1,?2)", params![comment,parent])?; Ok(())
+    }
+    fn discussion_react(&mut self, comment: &str, user: &str, emoji: &str) -> MiniResult<()> {
+        let exists: Option<i64> = self.one("SELECT 1 FROM task_reactions WHERE comment_id=?1 AND user_id=?2 AND emoji=?3", params![comment,user,emoji], |r| r.get(0))?;
+        if exists.is_some() { self.exec("DELETE FROM task_reactions WHERE comment_id=?1 AND user_id=?2 AND emoji=?3",params![comment,user,emoji])?; }
+        else { self.exec("INSERT INTO task_reactions(comment_id,user_id,emoji) VALUES(?1,?2,?3)",params![comment,user,emoji])?; }
+        Ok(())
+    }
+    fn notification_put(&mut self, org: &str, task: &str, comment: &str, recipient: &str, sender: &str, body: &str) -> MiniResult<()> {
+        self.exec("INSERT OR IGNORE INTO org_notifications(id,org_id,task_id,comment_id,recipient_id,sender_id,body,created_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",params![mini_contract::new_id("ntf"),org,task,comment,recipient,sender,body,mini_contract::now_ms()])?; Ok(())
+    }
+    fn notifications(&mut self, org: &str, recipient: &str) -> MiniResult<Vec<Value>> {
+        self.many("SELECT n.id,n.task_id,n.comment_id,n.body,n.created_at,n.read_at,u.name,t.workspace_id,t.project_id,t.title FROM org_notifications n JOIN users u ON u.id=n.sender_id JOIN tasks t ON t.id=n.task_id WHERE n.org_id=?1 AND n.recipient_id=?2 ORDER BY n.created_at DESC LIMIT 100", params![org,recipient], |r| Ok(serde_json::json!({"id":r.get::<_,String>(0)?,"taskId":r.get::<_,String>(1)?,"commentId":r.get::<_,String>(2)?,"body":r.get::<_,String>(3)?,"createdAt":r.get::<_,i64>(4)?,"readAt":r.get::<_,Option<i64>>(5)?,"sender":r.get::<_,String>(6)?,"workspaceId":r.get::<_,String>(7)?,"projectId":r.get::<_,Option<String>>(8)?,"title":r.get::<_,String>(9)?})))
+    }
+    fn notification_read(&mut self, org: &str, recipient: &str, id: &str) -> MiniResult<()> {
+        self.exec("UPDATE org_notifications SET read_at=?1 WHERE id=?2 AND org_id=?3 AND recipient_id=?4",params![mini_contract::now_ms(),id,org,recipient])?;Ok(())
+    }
     fn task_comments(&mut self, task_id: &str) -> MiniResult<Vec<TaskComment>> {
         self.many(
             "SELECT id, task_id, author_id, via, body, created_at FROM task_comments WHERE task_id = ?1 ORDER BY created_at, id",
@@ -2474,18 +2507,18 @@ impl Tx for SqliteTx<'_> {
     }
     fn collab_put_entry(&mut self, k: &CollabRoomKey, e: &CollabEntryRow) -> MiniResult<()> {
         self.exec(
-            "INSERT INTO collab_entries(org_id, scope_kind, scope_id, app_id, room, ns, key, value_json, seq, by_user, at, tomb) \
-             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12) \
+            "INSERT INTO collab_entries(org_id, scope_kind, scope_id, app_id, room, ns, key, value_json, seq, by_user, at, tomb, field_versions_json) \
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13) \
              ON CONFLICT(org_id, scope_kind, scope_id, app_id, room, ns, key) DO UPDATE SET \
-             value_json = excluded.value_json, seq = excluded.seq, by_user = excluded.by_user, at = excluded.at, tomb = excluded.tomb",
-            params![k.org_id, k.scope_kind, k.scope_id, k.app_id, k.room, e.ns, e.key, js(&e.value), e.seq, e.by_user, e.at, e.tomb as i64],
+             value_json = excluded.value_json, seq = excluded.seq, by_user = excluded.by_user, at = excluded.at, tomb = excluded.tomb, field_versions_json = excluded.field_versions_json",
+            params![k.org_id, k.scope_kind, k.scope_id, k.app_id, k.room, e.ns, e.key, js(&e.value), e.seq, e.by_user, e.at, e.tomb as i64, js(&e.field_versions)],
         )?;
         Ok(())
     }
     fn collab_room_usage(&mut self, k: &CollabRoomKey) -> MiniResult<(i64, i64)> {
         Ok(self
             .one(
-                &format!("SELECT COUNT(*), COALESCE(SUM(LENGTH(CAST(value_json AS BLOB))), 0) FROM collab_entries WHERE {COLLAB_ROOM_WHERE} AND tomb = 0"),
+                &format!("SELECT COUNT(*), COALESCE(SUM(LENGTH(CAST(value_json AS BLOB)) + LENGTH(CAST(field_versions_json AS BLOB))), 0) FROM collab_entries WHERE {COLLAB_ROOM_WHERE} AND tomb = 0"),
                 params![k.org_id, k.scope_kind, k.scope_id, k.app_id, k.room],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )?

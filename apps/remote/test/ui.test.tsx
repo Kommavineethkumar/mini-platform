@@ -248,7 +248,7 @@ describe("desktop Touch Bar and Control Deck", () => {
     const modal = document.querySelector('[role="dialog"][aria-label="Pair a phone"]')!;
     expect(modal).toBeTruthy();
     await click(btn("Start Built-in Relay"));
-    expect(m.state.calls.find((c) => c.path === "/api/v1/remote/pairing/start")?.body).toEqual({ ttlMinutes: 10, mode: "relay", startLocalRelay: true });
+    expect(m.state.calls.find((c) => c.path === "/api/v1/remote/pairing/start")?.body).toEqual({ ttlMinutes: 10, scope:"full",deviceTtlMinutes:240,selectedApps:[],mode: "relay", startLocalRelay: true });
     const qr = byLabel<SVGSVGElement>("Pairing QR code");
     expect(qr.tagName.toLowerCase()).toBe("svg");
     expect(qr.querySelector("path")?.getAttribute("d")).toMatch(/^M4 4h7v1h-7z/);
@@ -420,7 +420,9 @@ describe("phone remote over a relay pairing link", () => {
     await click(btn("New tab"));
     const cmd = requests.find((r) => r.url.endsWith("/command") && r.body.op === "invoke_action")!;
     expect(cmd.headers.Authorization).toBe("Bearer tok_1");
-    expect(cmd.body).toEqual({ op: "invoke_action", action: "terminal.start.v1", input: {} });
+    expect(cmd.body).toMatchObject({ op: "invoke_action", action: "terminal.start.v1", input: {} });
+    expect(cmd.body.commandId).toBeTypeOf("string");
+    expect(cmd.body.deadline).toBeGreaterThan(Date.now());
 
     // Dropped stream: reconnecting, resync /state, then a new stream.
     setSnap(snapshot({}, { activeAppId: "dev.mini.agent" }));

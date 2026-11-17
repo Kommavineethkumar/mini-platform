@@ -1,0 +1,481 @@
+import { Inspector } from "./Inspector";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import {
+  applyVisual,
+  block,
+  BLOCKS,
+  visualOf,
+  type InstalledAction,
+  type VisualBlock,
+  type VisualProject,
+} from "../core/visual";
+import type { Draft } from "../core/types";
+import type { Store, ProjectInfo } from "../core/persist";
+import { draftOf } from "../core/blueprints";
+import { suggestId } from "../core/validate";
+
+export function VisualStudio({
+  draft,
+  set,
+  store,
+  actions = [],
+  onPreview,
+}: {
+  draft: Draft;
+  set(d: Draft): void;
+  store: Store;
+  actions?: InstalledAction[];
+  onPreview(): void;
+}) {
+  const visual = useMemo(() => visualOf(draft), [draft]);
+  const [selected, select] = useState<string | null>(null);
+  const [zoom, setZoom] = useState(100);
+  const [projects, setProjects] = useState<ProjectInfo[]>([]);
+  const [error, setError] = useState("");
+  const [prompt, setPrompt] = useState("");
+  const [pan, setPan] = useState(false);
+  const drag = useRef<string | null>(null);
+  const viewport = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    void store.projects().then(setProjects);
+  }, [draft.projectId, draft.name]);
+  const change = (patch: Partial<VisualProject>) =>
+    set(applyVisual(draft, { ...visual, ...patch }));
+  const current = visual.blocks.find((b) => b.id === selected);
+  const update = (patch: Partial<VisualBlock>) =>
+    change({
+      blocks: visual.blocks.map((b) =>
+        b.id === selected ? { ...b, ...patch } : b,
+      ),
+    });
+  const add = (kind: (typeof BLOCKS)[number]) => {
+    const next = block(kind);
+    change({ blocks: [...visual.blocks, next] });
+    select(next.id);
+  };
+  const move = (id: string, to: number) => {
+    const next = [...visual.blocks];
+    const from = next.findIndex((b) => b.id === id);
+    if (from < 0) return;
+    const [item] = next.splice(from, 1);
+    next.splice(Math.max(0, to), 0, item!);
+    change({ blocks: next });
+  };
+  const start = (intent: VisualProject["intent"]) => {
+    const next =
+      intent === "app"
+        ? draft
+        : {
+            ...draftOf("botpack"),
+            name: draft.name,
+            id: draft.id,
+            projectId: draft.projectId,
+          };
+    const blocks =
+      intent === "bot"
+        ? [block("Trigger"), block("AI Step"), block("Handoff")]
+        : visual.blocks;
+    set(applyVisual(next, { ...visual, intent, blocks }));
+    select(null);
+  };
+  const newProject = async () => {
+    try {
+      await store.save(draft);
+      const next = await store.create("Untitled project");
+      set(next);
+      select(null);
+    } catch (e) {
+      setError(String(e));
+    }
+  };
+  const openProject = async (id: string) => {
+    try {
+      await store.save(draft);
+      set(await store.project(id));
+      select(null);
+    } catch (e) {
+      setError(String(e));
+    }
+  };
+  return (
+    <section class="visual-studio" aria-label="Visual studio">
+      <div class="studio-projects">
+        <select
+          aria-label="Project"
+          value={draft.projectId ?? `legacy:${draft.blueprint}`}
+          onChange={(e) => void openProject(e.currentTarget.value)}
+        >
+          <option value={draft.projectId ?? `legacy:${draft.blueprint}`}>
+            {draft.name}
+          </option>
+          {projects
+            .filter(
+              (p) => p.id !== (draft.projectId ?? `legacy:${draft.blueprint}`),
+            )
+            .map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+        </select>
+        <button class="btn" onClick={() => void newProject()}>
+          New project
+        </button>
+        <input
+          aria-label="Project name"
+          value={draft.name}
+          onInput={(e) => {
+            const name = e.currentTarget.value;
+            set({
+              ...draft,
+              name,
+              ...(!draft.visual && !draft.projectId
+                ? { id: suggestId({ name, publisherId: draft.publisherId }) }
+                : {}),
+            });
+          }}
+        />
+      </div>
+      <div class="intent-start" aria-label="What do you want to make?">
+        {(
+          [
+            ["app", "Build an App", "Screens, dashboards and widgets"],
+            ["skill", "Teach a Skill", "Inputs, instructions and examples"],
+            ["bot", "Create a Bot", "Persona, triggers and handoffs"],
+          ] as const
+        ).map(([intent, title, sub]) => (
+          <button
+            key={intent}
+            aria-pressed={visual.intent === intent}
+            onClick={() => start(intent)}
+          >
+            <b>{title}</b>
+            <small>{sub}</small>
+          </button>
+        ))}
+      </div>
+      <form
+        class="studio-helper"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const title = prompt.trim().slice(0, 40);
+          if (!title) return;
+          const next = {
+            ...draft,
+            name: title,
+            id: draft.projectId
+              ? draft.id
+              : suggestId({ name: title, publisherId: draft.publisherId }),
+            description: prompt.slice(0, 300),
+          };
+          set(
+            applyVisual(next, {
+              ...visual,
+              instructions: prompt,
+              blocks: visual.blocks.map((b, i) =>
+                i === 0 ? { ...b, text: title } : b,
+              ),
+            }),
+          );
+        }}
+      >
+        <label for="visual-prompt">Describe it in plain English</label>
+        <div>
+          <input
+            id="visual-prompt"
+            value={prompt}
+            onInput={(e) => setPrompt(e.currentTarget.value)}
+            placeholder="A weekly team dashboard with goals and a check-in button"
+          />
+          <button class="btn" disabled={!prompt.trim()}>
+            Use this idea
+          </button>
+        </div>
+      </form>
+      {error && <p role="alert">{error}</p>}
+      <div class="studio-panes">
+        <aside class="studio-left" aria-label="Layers and blocks">
+          <h3>Templates</h3>
+          {["Team dashboard", "Personal tracker", "Welcome screen"].map(
+            (title, i) => (
+              <button
+                class="studio-layer"
+                onClick={() => {
+                  const blocks = [
+                    block("Hero"),
+                    block(i === 0 ? "Metric" : i === 1 ? "List" : "Card"),
+                    block("Button"),
+                  ];
+                  blocks[0]!.text = title;
+                  change({ blocks });
+                }}
+              >
+                ▦ {title}
+              </button>
+            ),
+          )}
+          <h3>Blocks</h3>
+          <div class="block-grid">
+            {BLOCKS.map((kind) => (
+              <button
+                draggable
+                onDragStart={(e) => {
+                  e.dataTransfer?.setData("text/mini-block", kind);
+                  drag.current = null;
+                }}
+                onClick={() => add(kind)}
+              >
+                {kind}
+              </button>
+            ))}
+          </div>
+          <h3>Project layers</h3>
+          <ol class="layer-tree">
+            {visual.blocks.map((b, i) => (
+              <li key={b.id}>
+                <button
+                  draggable
+                  aria-pressed={selected === b.id}
+                  onDragStart={() => {
+                    drag.current = b.id;
+                  }}
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    if (drag.current) move(drag.current, i);
+                    drag.current = null;
+                  }}
+                  onClick={() => select(b.id)}
+                >
+                  {i + 1}. {b.kind} · {b.text.slice(0, 24)}
+                </button>
+              </li>
+            ))}
+          </ol>
+        </aside>
+        <div class="studio-center">
+          <div class="canvas-toolbar">
+            <b>
+              {visual.intent === "bot"
+                ? "Flow canvas"
+                : visual.intent === "skill"
+                  ? "Skill steps"
+                  : draft.surfaces.includes("widget")
+                    ? "Widget canvas"
+                    : "App screen"}
+            </b>
+            <span class="grow" />
+            <button class="btn" onClick={() => setPan(!pan)} aria-pressed={pan}>
+              Pan
+            </button>
+            <button
+              class="btn"
+              aria-label="Zoom out"
+              onClick={() => setZoom(Math.max(25, zoom - 10))}
+            >
+              −
+            </button>
+            <button class="btn" onClick={() => setZoom(100)}>
+              {zoom}%
+            </button>
+            <button
+              class="btn"
+              aria-label="Zoom in"
+              onClick={() => setZoom(Math.min(200, zoom + 10))}
+            >
+              +
+            </button>
+            <button
+              class="btn primary"
+              onClick={() => {
+                if (!draft.visual) set(applyVisual(draft, visual));
+                onPreview();
+              }}
+            >
+              Live interactive preview
+            </button>
+          </div>
+          <div
+            class={`canvas-viewport${pan ? " panning" : ""}`}
+            ref={viewport}
+            onPointerDown={(e) => {
+              if (!pan || !viewport.current) return;
+              const el = viewport.current;
+              const x = e.clientX,
+                y = e.clientY,
+                left = el.scrollLeft,
+                top = el.scrollTop;
+              el.setPointerCapture(e.pointerId);
+              const move = (event: PointerEvent) => {
+                el.scrollLeft = left - (event.clientX - x);
+                el.scrollTop = top - (event.clientY - y);
+              };
+              el.addEventListener("pointermove", move);
+              el.addEventListener(
+                "pointerup",
+                () => el.removeEventListener("pointermove", move),
+                { once: true },
+              );
+            }}
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => {
+              e.preventDefault();
+              const kind = e.dataTransfer?.getData("text/mini-block");
+              const found = BLOCKS.find((b) => b === kind);
+              if (found) add(found);
+            }}
+          >
+            {visual.intent === "skill" ? (
+              <div class="skill-steps">
+                {(
+                  [
+                    ["inputs", "Inputs", "What will the skill need?"],
+                    [
+                      "instructions",
+                      "Instructions",
+                      "What should it do, step by step?",
+                    ],
+                    [
+                      "examples",
+                      "Examples",
+                      "Show a useful input and expected answer.",
+                    ],
+                  ] as const
+                ).map(([key, title, hint], i) => (
+                  <label>
+                    <span>
+                      {i + 1} / {title}
+                    </span>
+                    <textarea
+                      aria-label={title}
+                      placeholder={hint}
+                      value={visual[key]}
+                      onInput={(e) => change({ [key]: e.currentTarget.value })}
+                    />
+                  </label>
+                ))}
+              </div>
+            ) : (
+              <div
+                class={`artboard${visual.intent === "bot" ? " flow-canvas" : ""}`}
+                style={{
+                  transform: `scale(${zoom / 100})`,
+                  transformOrigin: "top left",
+                }}
+                aria-label="Artboard"
+              >
+                {visual.intent === "bot" && (
+                  <svg
+                    class="flow-wires"
+                    width="100%"
+                    height={visual.blocks.length * 128}
+                    aria-label="Flow connections"
+                  >
+                    {visual.blocks.slice(1).map((b, i) => (
+                      <path
+                        key={b.id}
+                        d={`M 220 ${i * 128 + 92} C 220 ${i * 128 + 120},220 ${i * 128 + 120},220 ${i * 128 + 140}`}
+                        fill="none"
+                        stroke="#8b80ef"
+                        stroke-width="3"
+                      />
+                    ))}
+                  </svg>
+                )}
+                {visual.blocks.map((b, i) => (
+                  <div
+                    key={b.id}
+                    tabIndex={0}
+                    role="group"
+                    aria-label={`${b.kind}: ${b.text}`}
+                    class={`canvas-block ${b.kind.toLowerCase().replace(/ /g, "-")}${selected === b.id ? " selected" : ""}`}
+                    style={{
+                      padding: b.padding,
+                      textAlign: b.align,
+                      borderColor: selected === b.id ? b.color : undefined,
+                    }}
+                    draggable={!pan}
+                    onDragStart={() => {
+                      drag.current = b.id;
+                    }}
+                    onDragOver={(e) => e.preventDefault()}
+                    onDrop={(e) => {
+                      e.stopPropagation();
+                      e.preventDefault();
+                      if (drag.current) move(drag.current, i);
+                      drag.current = null;
+                    }}
+                    onClick={() => select(b.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") select(b.id);
+                      if (e.altKey && e.key === "ArrowUp") move(b.id, i - 1);
+                      if (e.altKey && e.key === "ArrowDown") move(b.id, i + 1);
+                    }}
+                  >
+                    {visual.intent === "bot" && <small>{b.kind}</small>}
+                    <span
+                      contentEditable
+                      role="textbox"
+                      aria-label={`Edit ${b.kind} text`}
+                      onBlur={(e) => {
+                        const text = e.currentTarget.textContent ?? "";
+                        change({
+                          blocks: visual.blocks.map((item) =>
+                            item.id === b.id ? { ...item, text } : item,
+                          ),
+                        });
+                      }}
+                    >
+                      {b.text}
+                    </span>
+                    {b.kind === "Chart" && (
+                      <div class="mini-chart">
+                        {[40, 70, 55, 90].map((h) => (
+                          <i style={{ height: h, background: b.color }} />
+                        ))}
+                      </div>
+                    )}
+                    {selected === b.id && (
+                      <div class="selection-tools">
+                        <button
+                          aria-label="Move block up"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            move(b.id, i - 1);
+                          }}
+                        >
+                          ↑
+                        </button>
+                        <button
+                          aria-label="Move block down"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            move(b.id, i + 1);
+                          }}
+                        >
+                          ↓
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+        <Inspector
+          draft={draft}
+          visual={visual}
+          current={current}
+          actions={actions}
+          update={update}
+          change={change}
+          onRemove={() => {
+            change({ blocks: visual.blocks.filter((b) => b.id !== selected) });
+            select(null);
+          }}
+        />
+      </div>
+    </section>
+  );
+}

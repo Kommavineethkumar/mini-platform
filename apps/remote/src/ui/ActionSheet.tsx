@@ -58,8 +58,8 @@ function FieldInput({ f, value, error, onChange, compact }: { f: FormField; valu
         {(f.options ?? []).map((o) => <option value={o}>{o}</option>)}
       </select>
     );
-  } else if (f.type === "text" && !compact) {
-    control = <textarea id={id} rows={3} value={String(value ?? "")} onInput={(e) => onChange(e.currentTarget.value)} aria-invalid={!!error} placeholder={f.description ?? ""} />;
+  } else if ((f.type === "text" || f.type === "list") && !compact) {
+    control = <textarea id={id} rows={3} value={String(value ?? "")} onInput={(e) => onChange(e.currentTarget.value)} aria-invalid={!!error} placeholder={f.type==="list"?"One item per line":f.description ?? ""} />;
   } else {
     const numeric = f.type === "number" || f.type === "integer";
     control = (

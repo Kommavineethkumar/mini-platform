@@ -8,6 +8,7 @@ import { SectionHead } from "../settings/SettingsUi";
 import { DNS_OPTIONS, TUNNEL_OPTIONS, relayBody, validateRelay, type RelayConfig, type RelayTest, type RelayWarpTest } from "./model";
 import { RelayPairing } from "./Pairing";
 import { RelaySessions } from "./Sessions";
+import { openView } from "../../state/store";
 import { useRelayStatus } from "./useRelayStatus";
 
 export function RelayPage(props: PageProps) {
@@ -66,6 +67,7 @@ export function RelayPanel(props: PageProps & { dedicated?: boolean }) {
   return <>
     <SectionHead title="Mini Relay" sub="Reach this Mini from another device through a Cloudflare Tunnel."
       right={<Button size="sm" onClick={() => props.navigate(props.dedicated ? "settings" : "relay", props.dedicated ? { section: "relay" } : undefined)}>{props.dedicated ? "Relay settings" : "Open Mini Relay"}</Button>} />
+    <Section title="Choose your connection" sub="Open your full desktop workspace or a focused control deck."><div style={{display:"flex",gap:12,flexWrap:"wrap"}}><Button onClick={() => props.navigate("library")}>Open Full Mini</Button><Button kind="primary" onClick={() => openView({appId:"dev.mini.remote",viewId:"main"})}>Remote Control</Button></div></Section>
     <Section title="Connection" right={<span role="status" aria-live="polite"><Pill dot kind={status.state === "running" ? "ok" : status.state === "error" ? "danger" : "neutral"}>{({ stopped: "Stopped", starting: "Starting…", running: "Running", error: "Error" })[status.state]}</Pill></span>}>
       <ErrorNote error={load.error ? `Live status could not refresh: ${load.error}` : undefined} />
       <ErrorNote error={status.error ?? undefined} />
@@ -84,6 +86,7 @@ export function RelayPanel(props: PageProps & { dedicated?: boolean }) {
     </Section>
     <ErrorNote error={act.error} />
     <ErrorNote error={stopAction.error} />
+    <details><summary style={{cursor:"pointer",padding:"12px 0"}}>Advanced connection settings · DNS, WARP and tunnel token</summary>
     <Section title="Tunnel" sub="Quick tunnels use a temporary address. Named tunnels use your Cloudflare hostname.">
       <Select label="Tunnel mode" value={config.mode} disabled={blocked} options={[{ value: "quick", label: "Quick tunnel" }, { value: "named", label: "Named tunnel" }]}
         onChange={(mode) => { change({ mode }); setToken(""); }} />
@@ -137,6 +140,7 @@ export function RelayPanel(props: PageProps & { dedicated?: boolean }) {
       </div>}
       <details><summary>Recent tunnel logs</summary><Code>{status.logs.join("\n") || "No tunnel logs yet."}</Code></details>
     </Section>
+    </details>
     <RelayPairing key={`${status.state}:${status.url}:${pairEpoch}:${!!load.error}`} enabled={!blocked && status.state === "running" && !!status.url} toast={props.toast} />
     {(status.state === "running" || (status.sessions ?? 0) > 0) && !load.error && <RelaySessions count={status.sessions ?? 0} onRevoke={load.reload} />}
   </>;

@@ -444,3 +444,7 @@ function normAccess(r: any): { access: OrgAccess; canEdit: boolean } {
   const a = r?.access ?? {};
   return { canEdit: !!r?.canEdit, access: { joinMode: ["domain_auto_join", "domain_request"].includes(a.joinMode) ? a.joinMode : "invite_only", allowedDomains: Array.isArray(a.allowedDomains) ? a.allowedDomains : [], ssoProvider: a.ssoProvider ?? null, updatedAt: a.updatedAt ?? null, updatedBy: a.updatedBy ?? null } };
 }
+
+export interface MentionNotification { id:string;taskId:string;commentId:string;body:string;createdAt:number;readAt:number|null;sender:string;title:string;workspaceId:string;projectId:string|null }
+export const notifications = (org:string) => req<{notifications:MentionNotification[]}>("GET",`/orgs/${enc(org)}/notifications`).then(r=>r.notifications);
+export const readNotification = (org:string,id:string) => req("POST",`/orgs/${enc(org)}/notifications/${enc(id)}/read`,{});

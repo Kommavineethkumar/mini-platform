@@ -19,6 +19,7 @@ export interface PreviewConfig {
   endpointUp: boolean;
   /** Action id → "worker" | "ui". */
   handlers: Record<string, "worker" | "ui">;
+  externalActions?: string[];
   viewCode: string;
   workerCode: string;
 }
@@ -101,6 +102,7 @@ export function previewRuntime(cfg: PreviewConfig, env: PreviewEnv): PreviewApi 
   }
 
   async function run(action: string, input: unknown, from?: string): Promise<unknown> {
+    if (cfg.externalActions?.includes(action)) { note("ui", "Simulated connected action: " + action, input); return {sample:true,message:"Simulated data. Installed Mini will call the connected app."}; }
     const kind = cfg.handlers[action];
     if (!kind) throw mkErr("not_found", "This app has no action " + action + ".");
     post({ type: "action", action, from: from || "preview", input });

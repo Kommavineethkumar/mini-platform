@@ -1,11 +1,14 @@
-// The stand-in for the Mini App Builder (AK15, not built yet): "Build one" on a widget suggestion lands here. It says what Mini would
-// build, names the app and the action, and shows the command that scaffolds it today. State/builderHook.ts is the one place the Builder
-// will replace; this dialog goes away then.
+// Launch visual Builder or review a package it prepared.
 import { Button, Dialog, KV } from "@mini/kit";
-import { builderCommand, builderRequest, closeBuilder } from "../state/builderHook";
+import { InstallFlow } from "../pages/library/InstallFlow";
+import { builderInstallRequest } from "../state/builderHook";
+import { builderCommand, builderRequest, builderInstalled, closeBuilder, openBuilder } from "../state/builderHook";
+import { openView } from "../state/store";
 import { shellToast } from "../pages/common/shell";
 
 export function BuilderDialog() {
+  const install = builderInstallRequest.value;
+  if (install) return <InstallFlow target={{name:install.name,source:{kind:"bytes",base64:install.base64}}} tree={undefined} toast={shellToast} onClose={()=>{builderInstallRequest.value=null;}} onDone={()=>{builderInstallRequest.value=null;}}/>;
   const r = builderRequest.value;
   if (!r) return null;
   const cmd = builderCommand(r);
@@ -13,8 +16,8 @@ export function BuilderDialog() {
     try { await navigator.clipboard.writeText(cmd); shellToast("Command copied"); } catch { shellToast("Select the command and copy it."); }
   };
   return (
-    <Dialog title="Build a widget" sub="The Mini App Builder is coming soon. Until then, one command makes the widget." width={520} onClose={closeBuilder}
-      footer={<><Button kind="ghost" onClick={closeBuilder}>Close</Button><Button kind="primary" onClick={() => void copy()}>Copy command</Button></>}>
+    <Dialog title="Build a widget" sub="Create a visual widget with your app and action already connected." width={520} onClose={closeBuilder}
+      footer={<><Button kind="ghost" onClick={closeBuilder}>Close</Button><Button onClick={() => void copy()}>Copy scaffold command</Button><Button kind="primary" onClick={() => {if(builderInstalled())openBuilder(r);else{closeBuilder();openView({appId:"core",viewId:"library",params:{q:"Builder"}});}}}>{builderInstalled()?"Open Builder":"Find Builder in Library"}</Button></>}>
       <div data-testid="builder-prefill">
         <KV keyWidth={96} rows={[["App", r.appName], ["Action", r.action ? (r.actionTitle ? `${r.actionTitle} (${r.action})` : r.action) : "Choose one in the Builder"]]} />
         <p class="muted" style={{ margin: "12px 0 6px", fontSize: "var(--fs-sm)" }}>Run this in a terminal:</p>

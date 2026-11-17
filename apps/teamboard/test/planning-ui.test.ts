@@ -259,13 +259,13 @@ describe("milestones", () => {
     expect([...sel.options].map((o) => o.textContent)).toEqual(["No milestone", "Release 1.4 · 1/3", "Docs push · 0/0"]);
     await choose(sel, "ms1");
     await click(button("Save", sheet()!));
-    expect(sent("PATCH", /^tasks\/a4$/)[0]!.body).toEqual({ milestoneId: "ms1" });
+    expect(sent("PATCH", /^tasks\/a4$/)[0]!.body).toMatchObject({ milestoneId: "ms1" });
     expect(host.querySelector('[data-task="a4"] .t-ms')?.textContent).toBe("Release 1.4");
 
     await openTask("a1");
     await choose(document.getElementById("ts-ms") as HTMLSelectElement, "");
     await click(button("Save", sheet()!));
-    expect(sent("PATCH", /^tasks\/a1$/)[0]!.body).toEqual({ milestoneId: null });
+    expect(sent("PATCH", /^tasks\/a1$/)[0]!.body).toMatchObject({ milestoneId: null });
   });
 
   it("adds a Milestone column to the table that sorts", async () => {
@@ -411,10 +411,10 @@ describe("the blocked-move gate", () => {
     await openTask("b1");
     await choose(document.getElementById("ts-col") as HTMLSelectElement, "doing");
     await click(button("Save", sheet()!));
-    expect(sent("PATCH", /^tasks\/b1$/)[0]!.body).toEqual({ column: "doing" });
+    expect(sent("PATCH", /^tasks\/b1$/)[0]!.body).toMatchObject({ column: "doing" });
     expect(dialog()!.textContent).toContain("Write docs");
     await click(button("Move anyway", dialog()!));
-    expect(sent("PATCH", /^tasks\/b1$/)[1]!.body).toEqual({ column: "doing", force: true });
+    expect(sent("PATCH", /^tasks\/b1$/)[1]!.body).toMatchObject({ column: "doing", force: true });
     expect(sheet()).toBeNull(); // saved and closed
   });
 
@@ -551,7 +551,7 @@ describe("risk and the approval gate for Run with Agent", () => {
     await choose(sel, "high");
     expect(sheet()!.textContent).toContain("Save first. A high risk task needs an approval");
     await click(button("Save", sheet()!));
-    expect(sent("PATCH", /^tasks\/a4$/)[0]!.body).toEqual({ risk: "high" });
+    expect(sent("PATCH", /^tasks\/a4$/)[0]!.body).toMatchObject({ risk: "high" });
     expect(host.querySelector('[data-task="a4"]')!.textContent).toContain("High risk");
   });
 

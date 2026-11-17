@@ -35,7 +35,7 @@ export interface CollabRoomOptions<T> {
 }
 
 export type CollabOp<T, A> =
-  | { op: "set"; id: string; value: T; ifSeq?: number }
+  | { op: "set"; id: string; value: T; ifSeq?: number; base?: T }
   | { op: "del"; id: string; ifSeq?: number }
   | { op: "arr"; key: string; value: A | null };
 
@@ -64,12 +64,16 @@ export interface CollabRoom<T, A> {
 
   get(id: string): CollabEntry<T> | undefined;
   entries(): CollabEntry<T>[];
+  /** Per-field server sequence numbers. Untouched fields retain their earlier version. */
+  versions(id:string):Record<string,number>;
   arrangement(): Record<string, A>;
   /** Shared doc with the personal overlay applied. */
   view(): { entries: CollabEntry<T>[]; arrangement: Record<string, A> };
 
   /** Shared writes. They reject with `CollabPermissionError` before any I/O when the role does not allow them. */
-  update(id: string, value: T, o?: { ifSeq?: number }): Promise<CollabEntry<T>>;
+  update(id: string, value: T, o?: { ifSeq?: number; base?: T }): Promise<CollabEntry<T>>;
+  /** Merge independent field and line edits against the value the editor opened. */
+  patch(id: string, fields: Partial<T>, base: T): Promise<CollabEntry<T>>;
   remove(id: string, o?: { ifSeq?: number }): Promise<void>;
   arrange(patch: Record<string, A | null>): Promise<void>;
   /** Several ops, applied in order, all-or-nothing on permission. */
@@ -132,7 +136,7 @@ export interface CollabHost {
 export interface CollabDriverContext { room: string; scope: CollabScope; session: string; workspace: string; appId?: string }
 export interface CollabSendResult {
   head: number;
-  applied: { i: number; seq: number }[];
+  applied: { i: number; seq: number; value?: unknown }[];
   rejected: { i: number; code: string; current?: unknown }[];
   /** The ops were not sent: they wait in the offline queue and come back in a `flushed` event. */
   queued?: true;
@@ -188,6 +192,18 @@ function validLocal(p: unknown): p is WireLocal {
   return p.k === "bye" && typeof p.session === "string";
 }
 
+function readVersions(raw:unknown):Record<string,number> {
+  return isRecord(raw)?Object.fromEntries(Object.entries(raw).filter((pair):pair is [string,number]=>num(pair[1]))):{};
+}
+function nextFieldVersions(previous:unknown,value:unknown,seq:number,server?:unknown) {
+  if(isRecord(server))return {fieldVersions:readVersions(server)};
+  const old=isRecord(previous)&&isRecord(previous.value)?previous.value:{};
+  const versions=readVersions(isRecord(previous)?previous.fieldVersions:undefined);
+  const next=isRecord(value)?value:{};
+  for(const key of new Set([...Object.keys(old),...Object.keys(next)]))if(JSON.stringify(old[key])!==JSON.stringify(next[key]))versions[key]=seq;
+  return {fieldVersions:versions};
+}
+
 /** Apply a numbered op to a doc. Higher seq wins; on an equal seq the later `at` wins. Returns whether the doc changed. */
 function applyOp(doc: CollabDoc<unknown, unknown>, op: WireOp, fallbackBy = ""): boolean {
   const seq = op.seq;
@@ -201,7 +217,8 @@ function applyOp(doc: CollabDoc<unknown, unknown>, op: WireOp, fallbackBy = ""):
     const at = op.at ?? 0;
     const cur = doc.entries[op.id];
     if (cur && (cur.seq > seq || (cur.seq === seq && cur.at >= at))) return false;
-    doc.entries[op.id] = op.op === "set" ? { value: op.value, seq, by, at } : { tomb: true, seq, by, at };
+    const metadata = op.op === "set" ? nextFieldVersions(cur,op.value,seq, "fieldVersions" in op ? op.fieldVersions : undefined) : {};
+    doc.entries[op.id] = op.op === "set" ? { value: op.value, seq, by, at, ...metadata } : { tomb: true, seq, by, at };
   }
   if (seq > doc.head) doc.head = seq;
   return true;
@@ -380,11 +397,11 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
   const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
   async function post(ops: WireOp[]): Promise<CollabSendResult> {
-    const body = { session, ops: ops.map((o) => (o.op === "arr" ? { op: o.op, key: o.key, value: o.value } : o.op === "set" ? { op: o.op, id: o.id, value: o.value, ...(o.ifSeq !== undefined ? { ifSeq: o.ifSeq } : {}) } : { op: o.op, id: o.id, ...(o.ifSeq !== undefined ? { ifSeq: o.ifSeq } : {}) })) };
+    const body = { session, ops: ops.map((o) => (o.op === "arr" ? { op: o.op, key: o.key, value: o.value } : o.op === "set" ? { op: o.op, id: o.id, value: o.value, ...("base" in o ? { base: o.base } : {}), ...(o.ifSeq !== undefined ? { ifSeq: o.ifSeq } : {}) } : { op: o.op, id: o.id, ...(o.ifSeq !== undefined ? { ifSeq: o.ifSeq } : {}) })) };
     for (let n = 0; ; n++) {
       try {
         const r = await request<Record<string, unknown>>("POST", `${base}/ops${qs()}`, body);
-        const applied = (Array.isArray(r?.applied) ? r.applied : []).filter((a): a is { i: number; seq: number } => isRecord(a) && num(a.i) && num(a.seq));
+        const applied = (Array.isArray(r?.applied) ? r.applied : []).filter((a): a is { i: number; seq: number; value?: unknown } => isRecord(a) && num(a.i) && num(a.seq));
         const rejected = (Array.isArray(r?.rejected) ? r.rejected : []).filter((a): a is { i: number; code: string; current?: unknown } => isRecord(a) && num(a.i)).map((a) => ({ ...a, code: String(a.code ?? "invalid") }));
         return { head: num(r?.head) ? r.head : head, applied, rejected };
       } catch (e) {
@@ -397,7 +414,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
   /** After the portal numbered our ops: cache them and echo to this app's other windows ahead of the feed. */
   function accepted(ops: WireOp[], r: CollabSendResult) {
     const done: WireOp[] = [];
-    for (const a of r.applied) { const op = ops[a.i]; if (op) done.push({ ...op, seq: a.seq, by: op.by ?? scope.self?.id } as WireOp); }
+    for (const a of r.applied) { const op = ops[a.i]; if (op) done.push({ ...op, ...(op.op === "set" && a.value !== undefined ? {value:a.value} : {}), seq: a.seq, by: op.by ?? scope.self?.id } as WireOp); }
     if (r.head > head) head = r.head;
     if (!done.length) return;
     cache(done);
@@ -571,7 +588,7 @@ function normalizeDoc(raw: Record<string, unknown>, room: string): CollabDoc<unk
   if (isRecord(raw.entries)) for (const [id, e] of Object.entries(raw.entries)) {
     if (!validId(id) || !isRecord(e) || !num(e.seq)) continue;
     const by = String(e.by ?? ""), at = num(e.at) ? e.at : 0;
-    doc.entries[id] = e.tomb === true || e.value === undefined ? { tomb: true, seq: e.seq, by, at } : { value: e.value, seq: e.seq, by, at };
+    doc.entries[id] = e.tomb === true || e.value === undefined ? { tomb: true, seq: e.seq, by, at } : { value: e.value, seq: e.seq, by, at, ...nextFieldVersions(undefined,e.value,e.seq,e.fieldVersions) };
   }
   if (isRecord(raw.arrangement)) for (const [key, a] of Object.entries(raw.arrangement)) {
     if (!validId(key) || !isRecord(a) || !num(a.seq)) continue;
@@ -824,6 +841,8 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
       const seq = applied.get(i);
       if (seq !== undefined) {
         op.seq = seq;
+        const accepted = res.applied.find(a => a.i === i);
+        if (op.op === "set" && accepted?.value !== undefined) op.value = accepted.value;
         const won = applyOp(doc, op, me);
         if (isMine) { pending.delete(k); if (!won) stale.push(k); } // someone's later write already landed: show theirs
         return;
@@ -916,7 +935,7 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
         return { op: "arr", key: op.key, value: JSON.parse(json) };
       }
       if (op.ifSeq !== undefined && !num(op.ifSeq)) throw new CollabError("collab_invalid", "ifSeq must be a number.");
-      if (op.op === "set") return { op: "set", id: op.id, value: checkValue(op.id, op.value), ...(op.ifSeq !== undefined ? { ifSeq: op.ifSeq } : {}) };
+      if (op.op === "set") return { op: "set", id: op.id, value: checkValue(op.id, op.value), ...(op.base !== undefined ? {base:checkValue(op.id,op.base)} : {}), ...(op.ifSeq !== undefined ? { ifSeq: op.ifSeq } : {}) };
       if (op.op !== "del" || !validId(op.id)) throw new CollabError("collab_invalid", 'Each op is {op: "set" | "del" | "arr", …} with a string id or key.');
       return { op: "del", id: op.id, ...(op.ifSeq !== undefined ? { ifSeq: op.ifSeq } : {}) };
     });
@@ -967,6 +986,7 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
     get origin() { return origin; },
 
     get: entryOf,
+    versions(id) {const row:unknown=doc.entries[id];return isRecord(row)?readVersions(row.fieldVersions):{};},
     entries: allEntries,
     arrangement: allArrangement,
     view() {
@@ -977,9 +997,17 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
     },
 
     async update(id, value, o) {
-      const [w] = await run([{ op: "set", id, value, ...(o?.ifSeq !== undefined ? { ifSeq: o.ifSeq } : {}) }]);
+      const [w] = await run([{ op: "set", id, value, ifSeq: o?.ifSeq ?? liveSeq(doc.entries[id]), ...(o?.base !== undefined ? {base:o.base} : {}) }]);
       const numbered = num(w!.seq);
       return { id, value: (w as { value: T }).value, seq: numbered ? w!.seq! : doc.head + 0.5, by: me, at: (w as { at?: number }).at ?? Date.now(), ...(numbered ? {} : { pending: true as const }) };
+    },
+    async patch(id, fields, base) {
+      const current = entryOf(id);
+      if (!isRecord(base) || !isRecord(current?.value) || !isRecord(fields)) throw new CollabError("collab_invalid", "Field edits need an object entry.");
+      const mine = { ...base, ...fields };
+      const merged = mergeFields(base, mine, current.value);
+      if (!merged.ok) { emit("conflict", {id, mine: mine as T, theirs: current}); throw new CollabConflictError(current); }
+      return room.update(id, merged.value as T, {ifSeq:current.seq, base:current.value});
     },
     async remove(id, o) { await run([{ op: "del", id, ...(o?.ifSeq !== undefined ? { ifSeq: o.ifSeq } : {}) }]); },
     async arrange(patch) {
@@ -1225,4 +1253,34 @@ export function makeCollab(c: CapCaller, a: CollabAccess): MiniCollab {
     async room(name, opts) { a.init(); await refine(); return createCollabRoom(host, name, opts); },
     setMode(mode) { a.init(); a.post("collab.mode", { mode }); },
   };
+}
+
+/** A conservative three-way line merge. Overlapping changes require a person to choose. */
+export function mergeText(base: string, mine: string, theirs: string): string | null {
+  if (mine === theirs || theirs === base) return mine;
+  if (mine === base) return theirs;
+  const lines = base.split("\n");
+  const edit = (text: string) => {
+    const next = text.split("\n"); let start=0, end=lines.length, finish=next.length;
+    while(start<end && start<finish && lines[start]===next[start])start++;
+    while(end>start && finish>start && lines[end-1]===next[finish-1]){end--;finish--;}
+    return {start,end,lines:next.slice(start,finish)};
+  };
+  const a=edit(mine), b=edit(theirs);
+  if (a.end>b.start && b.end>a.start || a.start===b.start) return null;
+  const result=[...lines];
+  for(const e of [a,b].sort((x,y)=>y.start-x.start))result.splice(e.start,e.end-e.start,...e.lines);
+  return result.join("\n");
+}
+export function mergeFields(base: Record<string, unknown>, mine: Record<string, unknown>, theirs: Record<string, unknown>): {ok:true;value:Record<string, unknown>} | {ok:false;fields:string[]} {
+  const value:Record<string,unknown>={}, conflicts:string[]=[];
+  const equal=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
+  for(const key of new Set([...Object.keys(base),...Object.keys(mine),...Object.keys(theirs)])) {
+    const b=base[key],m=mine[key],t=theirs[key];
+    if(equal(m,t)||equal(b,t))value[key]=m;
+    else if(equal(b,m))value[key]=t;
+    else if(typeof b==="string"&&typeof m==="string"&&typeof t==="string") {const text=mergeText(b,m,t);if(text===null)conflicts.push(key);else value[key]=text;}
+    else conflicts.push(key);
+  }
+  return conflicts.length?{ok:false,fields:conflicts}:{ok:true,value};
 }

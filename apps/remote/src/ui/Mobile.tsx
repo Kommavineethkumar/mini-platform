@@ -1,4 +1,5 @@
 // The phone remote: a status bar, the selected tab, the Touch Bar strip at thumb reach, and a tab bar.
+import { LiveOutput } from "./LiveOutput";
 import { useState } from "preact/hooks";
 import { Icon } from "@mini/kit";
 import type { LinkSource } from "../client";
@@ -47,6 +48,7 @@ export function Mobile({ ctl, onPair }: { ctl: RemoteCtl; onPair?: () => void })
         {tab === "controls" && (
           <>
             <FocusedApp ctl={ctl} />
+            <LiveOutput ctl={ctl} />
             <h2 class="m-h">Actions</h2>
             <ActionsList ctl={ctl} />
             {(ctl.target.app?.settingsSchema.length ?? 0) > 0 && <><h2 class="m-h">Options</h2><AppOptions ctl={ctl} /></>}

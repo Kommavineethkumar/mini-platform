@@ -290,10 +290,12 @@ export function needsConfirm(a: Pick<RemoteActionSchema, "sideEffect"> | undefin
 
 // ---------------------------------------------------------------- schema forms
 
-export type FieldType = "string" | "text" | "number" | "integer" | "boolean" | "enum" | "json";
+export type FieldType = "string" | "text" | "number" | "integer" | "boolean" | "enum" | "json" | "list";
 
 export interface FormField {
   key: string;
+  path?: string[];
+  itemType?: "string" | "number";
   type: FieldType;
   title: string;
   description?: string;
@@ -316,13 +318,18 @@ function typeOf(p: Record<string, unknown>): string | undefined {
 }
 
 /** The form for an action's input schema: strings, numbers, integers, booleans and enums; objects and arrays as JSON. */
-export function schemaFields(schema: unknown): FormField[] {
+export function schemaFields(schema: unknown, depth = 0): FormField[] {
+  if(depth>8)return [];
   if (!isObj(schema) || !isObj(schema.properties)) return [];
   const req = new Set(requiredKeys(schema));
   const out: FormField[] = [];
   for (const [key, raw] of Object.entries(schema.properties)) {
-    if (!isObj(raw)) continue;
+    if (!isObj(raw) || ["__proto__","prototype","constructor"].includes(key)) continue;
     const t = typeOf(raw);
+    if(t === "object" && isObj(raw.properties)) {
+      for(const child of schemaFields(raw,depth+1)) out.push({...child,key:`${key}.${child.key}`,path:[key,...(child.path??[child.key])],title:`${typeof raw.title==="string"?raw.title:prettyAction(key)} / ${child.title}`,required:req.has(key)&&child.required});
+      continue;
+    }
     const base = {
       key, required: req.has(key),
       title: typeof raw.title === "string" && raw.title ? raw.title : prettyAction(key).replace(/([a-z])([A-Z])/g, "$1 $2"),
@@ -338,6 +345,8 @@ export function schemaFields(schema: unknown): FormField[] {
     } else if (t === "string" || t === undefined) {
       const long = typeof raw.maxLength === "number" ? raw.maxLength > 200 : /prompt|text|body|content|message|instructions|notes?$/i.test(key);
       out.push({ ...base, type: long ? "text" : "string", ...(typeof raw.minLength === "number" ? { minLength: raw.minLength } : {}), ...(typeof raw.maxLength === "number" ? { maxLength: raw.maxLength } : {}) });
+    } else if(t === "array" && isObj(raw.items) && (raw.items.type === "string" || raw.items.type === "number")) {
+      out.push({...base,type:"list",itemType:raw.items.type});
     } else if (t === "object" || t === "array") {
       out.push({ ...base, type: "json" });
     }
@@ -350,8 +359,11 @@ export function schemaFields(schema: unknown): FormField[] {
 export function initialValues(fields: FormField[], seed: Record<string, unknown> = {}): FormValues {
   const v: FormValues = {};
   for (const f of fields) {
-    const d = seed[f.key] ?? f.default;
+    let nested:unknown=seed;
+    for(const key of f.path??[f.key])nested=isObj(nested)?nested[key]:undefined;
+    const d = nested ?? f.default;
     if (f.type === "boolean") v[f.key] = d === true;
+    else if(f.type === "list") v[f.key]=Array.isArray(d)?d.join("\n"):"";
     else if (f.type === "json") v[f.key] = d === undefined ? "" : JSON.stringify(d);
     else v[f.key] = d === undefined || d === null ? "" : String(d);
   }
@@ -392,6 +404,12 @@ export function coerceForm(fields: FormField[], values: FormValues): CoerceResul
         if (f.options && !f.options.includes(text)) { errors[f.key] = `${f.title} must be one of ${f.options.join(", ")}`; break; }
         input[f.key] = text;
         break;
+      case "list": {
+        const items=text.split("\n").map(line=>line.trim()).filter(Boolean);
+        if(f.itemType==="number") {const numbers=items.map(Number);if(numbers.some(n=>!Number.isFinite(n)))errors[f.key]="Enter one number per line";else input[f.key]=numbers;}
+        else input[f.key]=items;
+        break;
+      }
       case "json":
         try { input[f.key] = JSON.parse(text); } catch { errors[f.key] = `${f.title} must be valid JSON`; }
         break;
@@ -401,7 +419,16 @@ export function coerceForm(fields: FormField[], values: FormValues): CoerceResul
         input[f.key] = text;
     }
   }
-  return Object.keys(errors).length ? { ok: false, errors } : { ok: true, input };
+  if(Object.keys(errors).length)return {ok:false,errors};
+  const nested:Record<string,unknown>={};
+  for(const f of fields) {
+    if(!(f.key in input))continue;
+    const path=f.path??[f.key];
+    let target=nested;
+    for(const key of path.slice(0,-1)) {if(!isObj(target[key]))target[key]={};target=target[key] as Record<string,unknown>;}
+    target[path[path.length-1]!]=input[f.key];
+  }
+  return {ok:true,input:nested};
 }
 
 // ---------------------------------------------------------------- live status of the focused app
