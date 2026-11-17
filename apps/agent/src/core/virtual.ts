@@ -194,7 +194,7 @@ export function virtualSpecs(o: VirtualSpecOptions): ToolSpec[] {
           mode: { type: "string", enum: ["read", "ask", "full"], description: "Permission mode for the sub-agent; it cannot be looser than yours." },
           maxSteps: { type: "integer", minimum: 1, maximum: 50 },
           skill: { type: "string", description: "Optional /skill name whose instructions should be included for the sub-agent." },
-          role: { type: "string", enum: SUBAGENT_ROLES, description: "How the sub-agent works: explore (fast read-only scout), planner, worker (implements), reviewer (read-only audit), researcher (multi-source, cited)." },
+          role: { type: "string", description: "A built-in or file-defined role name. Built-ins: explore (fast read-only scout), planner, worker (implements), reviewer (read-only audit), researcher (multi-source, cited)." },
           thinking: { type: "string", enum: ["off", "on", "hard"], description: "Reasoning effort for the sub-agent." },
           botId: { type: "string", description: "Run the sub-task as one of the person's bots (its instructions and limits)." },
           tokenBudget: { type: "integer", minimum: 1, description: "Tokens the sub-agent may use; capped by what is left of yours." },
@@ -220,7 +220,7 @@ export function virtualSpecs(o: VirtualSpecOptions): ToolSpec[] {
               properties: {
                 id: { type: "string", maxLength: 40 },
                 task: { type: "string", minLength: 1, maxLength: 8000 },
-                role: { type: "string", enum: SUBAGENT_ROLES },
+                role: { type: "string" },
                 model: { type: "string" },
                 mode: { type: "string", enum: ["read", "ask", "full"] },
                 maxSteps: { type: "integer", minimum: 1, maximum: 50 },

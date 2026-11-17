@@ -78,10 +78,14 @@ export function listRoles(): RoleSpec[] {
   return ROLE_ORDER.map((id) => ({ ...BUILTIN_ROLES[id] }));
 }
 
-/** A built-in role by id (case and surrounding space ignored); undefined for anything else, `custom` included. */
-export function resolveRole(roleId?: string): RoleSpec | undefined {
+/** Resolve a built-in or loaded file role by name. Built-in names take precedence. */
+export function resolveRole(roleId?: string, fileRoles: readonly RoleSpec[] = []): RoleSpec | undefined {
   const id = typeof roleId === "string" ? roleId.trim().toLowerCase() : "";
-  if (!id || !Object.prototype.hasOwnProperty.call(BUILTIN_ROLES, id)) return undefined;
+  if (!id) return undefined;
+  if (!Object.prototype.hasOwnProperty.call(BUILTIN_ROLES, id)) {
+    const role = fileRoles.find((r) => r.id === id);
+    return role ? { ...role, allowedActions: role.allowedActions?.slice(), skills: role.skills?.slice() } : undefined;
+  }
   return { ...BUILTIN_ROLES[id as keyof typeof BUILTIN_ROLES] };
 }
 

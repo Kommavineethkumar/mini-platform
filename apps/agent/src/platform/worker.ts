@@ -19,6 +19,7 @@ export function createWorkerPlatform(ctx: WorkerCtx): AgentPlatform {
   const runs = new Map<string, Run>();
   return {
     hookSettings: async () => ctx.settings?.hooks,
+    fileAgentSettings: async () => ctx.settings?.agents,
     runHookCommand: async (input, scope) => {
       if (!sameContext(ctx.context?.workspace, scope)) throw new Error("Hook commands cannot run for a chat scoped to another workspace or project yet.");
       return ctx.cap("host.process", "run", input);

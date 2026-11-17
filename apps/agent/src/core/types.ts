@@ -645,6 +645,8 @@ export type SubagentRoleId = "explore" | "planner" | "worker" | "reviewer" | "re
 
 /** What a sub-agent of a given role runs with. `id` is a `SubagentRoleId` or a name the person gave a custom role. */
 export interface RoleSpec {
+  allowedActions?: string[];
+  skills?: string[];
   id: string;
   label: string;
   description: string;
@@ -1079,6 +1081,7 @@ export interface AgentHooks {
 
 export interface AgentPlatform {
   hookSettings?: () => Promise<unknown>;
+  fileAgentSettings?: () => Promise<unknown>;
   runHookCommand?: (input: { command: string; args?: string[]; stdin: string; timeoutMs: number }, scope?: RunContext) => Promise<unknown>;
 }
 
