@@ -9,20 +9,15 @@ import { answerOf, askAndWait, asActions, asWaitStatus, islandText } from "./com
 const INVOKE_WAIT_MS = 120_000;
 
 
-/** Hook commands run through the app's own process capability, which has no per-run context: refuse rather than run a
- *  project's script in another workspace's folder. */
-function sameContext(own: string | undefined, scope?: RunContext): boolean {
-  return !scope?.project && (!scope?.workspace || scope.workspace === own);
-}
-
 export function createWorkerPlatform(ctx: WorkerCtx): AgentPlatform {
   const runs = new Map<string, Run>();
   return {
     hookSettings: async () => ctx.settings?.hooks,
-    runHookCommand: async (input, scope) => {
-      if (!sameContext(ctx.context?.workspace, scope)) throw new Error("Hook commands cannot run for a chat scoped to another workspace or project yet.");
-      return ctx.cap("host.process", "run", input);
-    },
+    runHookCommand: async (input, scope) => ctx.cap("host.process", "run", { ...input, context: scope }),
+    bgStart: (input, scope) => ctx.cap("host.process", "start", { ...input, context: scope }),
+    bgStatus: (taskId) => ctx.cap("host.process", "status", { taskId }),
+    bgRead: (taskId, cursor) => ctx.cap("host.process", "read", { taskId, cursor, maxBytes: 1048576 }),
+    bgKill: (taskId) => ctx.cap("host.process", "kill", { taskId }),
     async *complete(req: CompleteRequest): AsyncIterable<ModelChunk> {
       const out = await ctx.cap<unknown>("model", "complete", req);
       const chunks = Array.isArray(out) ? out : out && typeof out === "object" && Array.isArray((out as { chunks?: unknown }).chunks) ? (out as { chunks: unknown[] }).chunks : [out];

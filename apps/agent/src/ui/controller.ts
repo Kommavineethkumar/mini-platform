@@ -1,3 +1,4 @@
+import { refreshBg } from "../core/bg-tasks";
 // UI-side state for the Agent app: conversations, runs, the session (with its follow-up queue), composer options.
 // The state's types live in uiState.ts; the bot actions (Bot Studio, responsibilities, Save as recipe) in
 // controllerBots.ts; images, rewinding a turn and bot schedules have pure helpers of their own.
@@ -165,6 +166,12 @@ export class Controller {
   /** The attachment chips of chats that are not open (`undefined` is the new chat): they belong to that chat's draft. */
   private chipsOf = new Map<string | undefined, ContextAttachment[]>();
   private lastQueued = "";
+  async refreshBackgroundTasks(run: Run, killId?: string) {
+    if (killId) await this.platform.bgKill?.(killId);
+    for (const task of run.bgTasks ?? []) if (task.state === "running") await refreshBg(this.platform, task);
+    await this.store.saveRun(run);
+    this.set({ runs: { ...this.state.runs, [run.id]: run } });
+  }
   private platform: AgentPlatform;
   private budgetResolve: ((a: "continue" | "stop") => void) | undefined;
   private listeners = new Set<() => void>();
@@ -781,7 +788,11 @@ export class Controller {
     await Promise.all(runIds.map(async (r) => {
       if (live === r && runs[r]) return; // the running run streams in through events
       const run = await this.store.getRun(r);
-      if (run) runs[r] = run;
+      if (run) {
+        for (const task of run.bgTasks ?? []) if (task.state === "running") await refreshBg(this.platform, task).catch(() => undefined);
+        if (run.bgTasks?.length) await this.store.saveRun(run);
+        runs[r] = run;
+      }
     }));
     const gen = this.failedSendGen;
     const outbox = await this.platform.store.get<Queued[]>(K.outbox(id));

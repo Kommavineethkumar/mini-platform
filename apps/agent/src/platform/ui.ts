@@ -32,12 +32,6 @@ function backOff(signal?: AbortSignal): Promise<void> {
 }
 
 
-/** Hook commands run through the app's own process capability, which has no per-run context: refuse rather than run a
- *  project's script in another workspace's folder. */
-function sameContext(own: string | undefined, scope?: RunContext): boolean {
-  return !scope?.project && (!scope?.workspace || scope.workspace === own);
-}
-
 export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
   const { mini } = o;
   const workspace = mini.context?.workspace;
@@ -45,10 +39,11 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
   const runs = new Map<string, Run>();
   return {
     hookSettings: async () => mini.settings?.hooks,
-    runHookCommand: async (input, scope) => {
-      if (!sameContext(workspace, scope)) throw new Error("Hook commands cannot run for a chat scoped to another workspace or project yet.");
-      return mini.cap("host.process", "run", input);
-    },
+    runHookCommand: async (input, scope) => mini.cap("host.process", "run", { ...input, context: scope }),
+    bgStart: (input, scope) => mini.cap("host.process", "start", { ...input, context: scope }),
+    bgStatus: (taskId) => mini.cap("host.process", "status", { taskId }),
+    bgRead: (taskId, cursor) => mini.cap("host.process", "read", { taskId, cursor, maxBytes: 1048576 }),
+    bgKill: (taskId) => mini.cap("host.process", "kill", { taskId }),
     complete(req: CompleteRequest, signal?: AbortSignal): AsyncIterable<ModelChunk> {
       return abortable(mini.capStream<ModelChunk>("model", "complete", req), signal);
     },

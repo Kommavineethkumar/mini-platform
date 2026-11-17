@@ -1,3 +1,4 @@
+import { BG_NAMES } from "./bg-tasks";
 import { classifyActionRisk, evaluatePermissionRules } from "./permissions";
 import { minMode } from "./guard";
 import { boundedHook } from "./hooks";
@@ -54,11 +55,20 @@ export async function prepareToolCall(ctx: { action: string; info?: Pick<ActionI
     if (ctx.hooks?.beforeToolCall && !validateArguments(call.input, ctx.schema)) return deny("Tool arguments do not match the tool schema.");
     const rewrittenDenial = policy();
     if (rewrittenDenial) return deny(rewrittenDenial);
+    if (BG_NAMES.has(ctx.action.replace(/^agent\./, "").replace(/\.v1$/, ""))) {
+      if (ctx.action === "agent.bash_background.v1" || ctx.action === "agent.task_kill.v1") {
+        call.risk = classifyActionRisk("host.process.run", { sideEffect: "external" }, call.input);
+        if (call.mode === "read") return deny("Background commands are unavailable in read mode.");
+        if (call.mode === "ask") call.requiresApproval = true;
+      } else call.risk = "read";
+      if (!validateArguments(call.input, ctx.schema)) return deny("Tool arguments do not match the tool schema.");
+    }
     return { kind: "ready", call };
   } catch (e) { return deny(`A hook failed: ${e instanceof Error ? e.message : String(e)}`); }
 }
 
 export function virtualActionId(name: string): string {
+  if (BG_NAMES.has(name)) return `agent.${name}.v1`;
   const ids: Record<string, string> = { delegate: "agent.delegate.v1", delegate_parallel: "agent.delegate.v1", handoff_to_bot: "agent.handoff.v1", submit_plan: "agent.plan.submit.v1", submit_review: "agent.review.submit.v1" };
   return ids[name] ?? `agent.${name.replace(/_/g, ".")}.v1`;
 }

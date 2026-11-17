@@ -1,7 +1,7 @@
 // The inspector beside the thread: the open run, the plan, changed files, what is in the model's context (with pinned
 // context and permission rules), and the open bot's health.
 import { Button, Icon, IconButton, Pill, Tabs, ago } from "@mini/kit";
-import { useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import type { ContextBreakdown, Conversation, Goal, PermissionDecision, Run } from "../core/types";
 import { TodoList, dur, kTokens, openInEditor, openRun } from "./common";
 import type { Controller, InspectorTab, UiState } from "./controller";
@@ -352,6 +352,24 @@ function BotTab({ c, s, conv }: { c: Controller; s: UiState; conv: Conversation 
   );
 }
 
+export function BackgroundTasks({ c, run }: { c: Pick<Controller, "refreshBackgroundTasks" | "set">; run: Run }) {
+  useEffect(() => {
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const refresh = async () => {
+      try { await c.refreshBackgroundTasks(run); } catch (e) { c.set({ error: errText(e) }); }
+      if (!stopped && run.bgTasks?.some(t => t.state === "running")) timer = setTimeout(() => void refresh(), 1000);
+    };
+    void refresh();
+    return () => { stopped = true; clearTimeout(timer); };
+  }, [run.id]);
+  return <section aria-label="Background tasks">{head("Background tasks")}{run.bgTasks?.map(task => <div key={task.taskId}>
+    <div><code>{task.command}</code> · {task.state}</div>
+    <pre style={{ whiteSpace: "pre-wrap", maxHeight: 150, overflow: "auto" }}>{task.tail}</pre>
+    {task.state === "running" && <Button size="sm" onClick={() => void c.refreshBackgroundTasks(run, task.taskId).catch(e => c.set({ error: errText(e) }))}>Kill</Button>}
+  </div>)}</section>;
+}
+
 /** The inspector: a column beside the thread, or (`sheet`) a panel over it on a narrow screen. */
 export function Inspector({ c, s, sheet }: { c: Controller; s: UiState; sheet?: boolean }) {
   if (!s.inspectorOpen) return null;
@@ -371,6 +389,7 @@ export function Inspector({ c, s, sheet }: { c: Controller; s: UiState; sheet?: 
           <IconButton icon="x" size={13} label="Close inspector" onClick={() => c.toggleInspector(false)} />
         </div>
         <div class="ag-inspector-body" role="tabpanel" aria-label={tabs.find((t) => t.value === tab)!.label}>
+          {run?.bgTasks?.length ? <BackgroundTasks c={c} run={run} /> : null}
           {tab === "run" ? <RunTab c={c} s={s} run={run} conv={conv} /> : tab === "plan" ? <PlanTab c={c} s={s} conv={conv} /> : tab === "files" ? (
             // One place for what changed: the repository as git sees it (staged, unstaged, against the base), then the edits of this run.
             <>
