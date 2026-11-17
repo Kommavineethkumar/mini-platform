@@ -115,18 +115,19 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 }
 .voice .orb:hover:not(.on):not(.busy) { background: var(--hover); box-shadow: inset 0 0 0 1px var(--hair2); }
 .voice .orb.on {
-  color: var(--on-ink);
-  background: var(--ink-fill);
-  box-shadow: 0 0 0 calc(2px + var(--lvl, 0) * 6px) var(--fill2), 0 0 0 1px var(--hair2);
+  /* The voice's two lights (Mini's original orb): warm amber into violet, a halo that grows with the input level. */
+  color: #fff;
+  background: radial-gradient(circle at 36% 30%, #fff 0, #fc9e3d 30%, #6b4cf5 82%, #2a1f6e 100%);
+  box-shadow: 0 0 0 calc(2px + var(--lvl, 0) * 10px) color-mix(in srgb, #fc9e3d 22%, transparent), 0 0 calc(14px + var(--lvl, 0) * 22px) color-mix(in srgb, #6b4cf5 45%, transparent);
   transition: box-shadow 70ms linear;
 }
-.voice .orb.ink { background: var(--ink-fill); color: var(--on-ink); box-shadow: none; }
+.voice .orb.ink { color: #fff; background: radial-gradient(circle at 36% 30%, #ffd9b0 0, #fc9e3d 40%, #6b4cf5 100%); box-shadow: 0 0 18px color-mix(in srgb, #fc9e3d 35%, transparent); }
 .voice .orb.busy { cursor: default; }
 .voice .orb.bad { background: var(--danger-wash); color: var(--danger-ink); box-shadow: inset 0 0 0 1px var(--hair); cursor: default; }
 
-/* Crisp neutral waveform meter */
+/* The input level as a gradient waveform (amber at the newest sample, violet behind it). */
 .voice .bars { display: flex; align-items: center; gap: 2px; height: 28px; margin-top: 2px; min-width: 0; overflow: hidden; }
-.voice .bars span { width: 2px; border-radius: 1px; background: var(--ink2); flex: none; }
+.voice .bars span { width: 2px; border-radius: 1px; background: linear-gradient(180deg, #fc9e3d, #6b4cf5); flex: none; }
 
 .voice .note {
   display: flex;

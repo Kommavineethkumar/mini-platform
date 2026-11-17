@@ -5,6 +5,10 @@
 //             runs the animation, then tells the app  island.mode {phase:"end"}
 //
 // One change at a time: a request that arrives mid-animation retargets from where the animation had got to (no snapping).
+//
+// Staged: the pill and the full page are never one jump apart. rest → stage rises into the bar first and then unfolds the stage
+// from it; stage → rest folds back into the bar first and then leaves (the original island's choreography). Under Reduce Motion
+// each change stays one short fade.
 import { MIC_CHIP, planMode, type ModePlan, type TakeoverMode } from "../../state/island";
 import type { Geometry } from "./geometry";
 
@@ -38,6 +42,8 @@ export class ModeController {
   private handle: PlayHandle | null = null;
   private release: (() => void) | null = null;
   private token = 0;
+  /** The second leg of a staged change (rest ⇄ stage through the bar), started when the first one lands. */
+  private hop: TakeoverMode | null = null;
 
   constructor(private env: ModeEnv) {}
 
@@ -53,6 +59,25 @@ export class ModeController {
 
   /** The app asked for `to`. `re` is its request id (echoed in the first answer). */
   async request(to: TakeoverMode, re?: string): Promise<void> {
+    const env = this.env;
+    if (this.hop !== null && to === this.hop) {
+      // Already on the way there (through the bar): answer like a change in flight.
+      env.post(this.message(to, this.settled, "start", 0, re));
+      return;
+    }
+    this.hop = null;
+    // Folding back only means something when the stage is on screen (settled, or unfolding); one still waiting on the native
+    // pages' snapshots has shown nothing and just leaves.
+    const stageShown = this.target === "stage" && (this.settled === "stage" || this.handle !== null);
+    const staged = !env.reduceMotion() && ((this.target === "rest" && to === "stage") || (stageShown && to === "rest"));
+    if (staged) {
+      this.hop = to;
+      return this.go("bar", re);
+    }
+    return this.go(to, re);
+  }
+
+  private async go(to: TakeoverMode, re?: string): Promise<void> {
     const env = this.env;
     if (to === this.target) {
       env.post(this.message(to, this.settled, this.handle ? "start" : "end", 0, re));
@@ -86,6 +111,8 @@ export class ModeController {
       if (to !== "stage") { this.release?.(); this.release = null; }
       if (to === "rest") env.visible(false);
       env.post(this.message(to, from, "end", 0));
+      const next = this.hop;
+      if (next !== null) { this.hop = null; if (next !== to) void this.go(next); }
     });
     this.amount = amount;
   }
@@ -105,6 +132,7 @@ export class ModeController {
   /** The app went away (unmounted, stopped, disabled): put everything back. */
   reset() {
     this.token++;
+    this.hop = null;
     this.handle?.cancel();
     this.handle = null;
     this.release?.();

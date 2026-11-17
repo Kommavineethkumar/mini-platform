@@ -29,6 +29,8 @@ describe("geometry", () => {
   it("keeps the shell's corner of the band (sidebar button, title) out of the clip, and never more than a third of it", () => {
     const g = geometry({ winW: 1440, winH: 900, sbw: 238, desktop: true, sidebarFull: true, keep: 120 });
     expect(g.keep).toBe(120);
+    // the app lays its bar out past the kept corner, so nothing it draws is clipped on the left
+    expect(g.safeLeft).toBe(132);
     expect(barClip(g)).toBe("inset(0px 0px 0px 120px)");
     expect(clipInsets(0, g).left).toBe(120);
     expect(clipInsets(1, g).left).toBe(0);
@@ -158,14 +160,56 @@ describe("island.mode handshake", () => {
     expect([...r.holds]).toEqual([]);
   });
 
-  it("rest from the stage fades out, un-occludes, hides the box and tells the app it cannot be seen", async () => {
+  it("rest → stage is staged: it rises into the bar, then unfolds the stage from it", async () => {
     const r = rig();
-    await r.ctl.request("stage"); r.plays[0]!.done();
-    await r.ctl.request("rest");
-    expect(r.plays[1]!.step.plan).toMatchObject({ kind: "leave", during: "stage", after: "none" });
+    await r.ctl.request("stage", "s1");
+    expect(r.plays[0]!.step.plan).toMatchObject({ kind: "enter", during: "band", after: "band" });
+    expect(r.posts[0]).toMatchObject({ re: "s1", phase: "start", mode: "bar", from: "rest" });
+    // asking again for the stage while it is on its way there changes nothing
+    await r.ctl.request("stage", "s2");
+    expect(r.plays).toHaveLength(1);
+    expect(r.posts.at(-1)).toMatchObject({ re: "s2", phase: "start", mode: "stage" });
+    r.plays[0]!.done();
+    await new Promise((ok) => setTimeout(ok, 0));
+    expect(r.plays[1]!.step).toMatchObject({ from: 0, to: 1, plan: { kind: "unfold" } });
+    expect([...r.holds]).toEqual(["voice-stage"]);
     r.plays[1]!.done();
+    expect(r.ctl.settled).toBe("stage");
+    expect(phases(r.posts.filter((p) => !p.re))).toEqual(["end:rest>bar", "start:bar>stage", "end:bar>stage"]);
+  });
+
+  it("rest from the stage is staged: it folds into the bar, un-occludes, then leaves and tells the app it cannot be seen", async () => {
+    const r = rig();
+    await r.ctl.request("bar"); r.plays[0]!.done();
+    await r.ctl.request("stage"); r.plays[1]!.done();
+    await r.ctl.request("rest");
+    expect(r.plays[2]!.step.plan).toMatchObject({ kind: "fold", during: "stage", after: "band" });
+    r.plays[2]!.done();
+    expect(r.released).toEqual(["voice-stage"]);
+    expect(r.plays[3]!.step.plan).toMatchObject({ kind: "leave", during: "band", after: "none" });
+    r.plays[3]!.done();
     expect(r.box()).toBe("none");
     expect(r.log.at(-1)).toBe("visible:false");
+    expect(r.ctl.settled).toBe("rest");
+  });
+
+  it("a new request during a staged change drops its second leg", async () => {
+    const r = rig();
+    await r.ctl.request("stage");
+    await r.ctl.request("bar");
+    r.plays[0]!.done();
+    await new Promise((ok) => setTimeout(ok, 0));
+    expect(r.plays).toHaveLength(1);
+    expect(r.ctl.settled).toBe("bar");
+  });
+
+  it("Reduce Motion: rest from the stage is one short fade", async () => {
+    const r = rig({ reduce: true });
+    await r.ctl.request("stage"); r.plays[0]!.done();
+    await r.ctl.request("rest");
+    expect(r.plays[1]!.step.plan).toMatchObject({ kind: "leave", during: "stage", after: "none", durationMs: 160 });
+    r.plays[1]!.done();
+    expect(r.box()).toBe("none");
     expect(r.released).toEqual(["voice-stage"]);
   });
 
@@ -186,7 +230,8 @@ describe("island.mode handshake", () => {
 
   it("reset (the app went away) releases occlusion and puts everything back", async () => {
     const r = rig();
-    await r.ctl.request("stage"); r.plays[0]!.done();
+    await r.ctl.request("bar"); r.plays[0]!.done();
+    await r.ctl.request("stage"); r.plays[1]!.done();
     r.ctl.reset();
     expect(r.box()).toBe("none");
     expect(r.released).toEqual(["voice-stage"]);
