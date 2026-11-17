@@ -47,10 +47,16 @@ export const desktopRuntimeId = () => win()?.__MINI__?.runtimeId;
  * Which shell this address is (docs/design/magnetic-layout-and-runtimes.md § 2.2): `/` is the main window;
  * `/?pop=<app>%2F<view>` is a runtime window seeded with one view; `/?runtime=<rt_id>` one seeded from a stored layout.
  */
-export type WindowMode = { kind: "main" } | { kind: "runtime"; seed?: { appId: string; viewId: string }; runtimeId?: string };
+export type WindowMode =
+  | { kind: "main" }
+  | { kind: "palette" }
+  | { kind: "menubar" }
+  | { kind: "runtime"; seed?: { appId: string; viewId: string }; runtimeId?: string };
 export function parseWindowMode(search: string): WindowMode {
   let q: URLSearchParams;
   try { q = new URLSearchParams(search); } catch { return { kind: "main" }; }
+  if (q.get("palette") === "1") return { kind: "palette" };
+  if (q.get("menubar") === "1") return { kind: "menubar" };
   const rt = q.get("runtime");
   const runtimeId = rt && /^rt_[a-z0-9]{10}$/.test(rt) ? rt : undefined;
   const p = q.get("pop");

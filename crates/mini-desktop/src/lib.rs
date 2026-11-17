@@ -13,6 +13,7 @@ pub mod autoshared;
 pub mod autostate;
 pub mod background;
 pub mod cap;
+pub mod clipboard;
 pub mod cookies;
 pub mod drive;
 pub mod edge;
@@ -31,6 +32,7 @@ pub mod picker;
 pub mod registry;
 pub mod scripts;
 pub mod shortcuts;
+pub mod sysapps;
 pub mod titlebar;
 pub mod window_state;
 

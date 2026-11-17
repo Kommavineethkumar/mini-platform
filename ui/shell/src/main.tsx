@@ -3,17 +3,41 @@ import "@mini/kit";
 import "./styles.css";
 import "./sidebar.css";
 import { App } from "./App";
-import { runCommand } from "./frame/commands";
+import { handlePaletteDispatch, runCommand } from "./frame/commands";
 import { openView, receivePopParams } from "./state/store";
 import { parsePopBack, receiveWindowResult, receiveWindows } from "./state/popWindows";
 import { receiveMagnet } from "./state/magnet";
 import { receiveRuntimeAbsorb, receiveRuntimeSendAll, receiveRuntimeSent } from "./state/runtimeBus";
 import { desktopLogPost, installConsoleLog } from "./state/consoleLog";
 import { installViewport } from "./frame/viewport";
+import {
+  receiveAppMenuCommand, receiveClipboardHistory, receiveMenubarShown,
+  receivePaletteDispatch, receivePaletteShown, receiveSystemApps, setPaletteDispatchHandler,
+} from "./state/desktopBridge";
+
+setPaletteDispatchHandler(handlePaletteDispatch);
 
 // Commands the native window (menu bar, shortcuts) can run in the shell: mini-desktop evaluates
 // `window.__MINI_SHELL__.command(name)`. The list is frame/commands.ts (the palette uses it too).
-(window as unknown as { __MINI_SHELL__: { command(name: string): boolean; windowResult(r: unknown): boolean; windows(l: unknown, meta?: unknown): boolean; popBack(v: unknown): boolean; popParams(p: unknown): boolean; magnet(m: unknown): boolean; runtimeAbsorb(m: unknown): boolean; runtimeSent(m: unknown): boolean; runtimeSendAll(m: unknown): boolean } }).__MINI_SHELL__ = {
+(window as unknown as {
+  __MINI_SHELL__: {
+    command(name: string): boolean;
+    windowResult(r: unknown): boolean;
+    windows(l: unknown, meta?: unknown): boolean;
+    popBack(v: unknown): boolean;
+    popParams(p: unknown): boolean;
+    magnet(m: unknown): boolean;
+    runtimeAbsorb(m: unknown): boolean;
+    runtimeSent(m: unknown): boolean;
+    runtimeSendAll(m: unknown): boolean;
+    paletteShown(m: unknown): boolean;
+    paletteDispatch(m: unknown): boolean;
+    clipboardHistory(m: unknown): boolean;
+    systemApps(m: unknown): boolean;
+    menubarShown(m: unknown): boolean;
+    appMenuCommand(id: unknown): boolean;
+  };
+}).__MINI_SHELL__ = {
   command: runCommand,
   // Windows (CONTRACT § 5): the desktop's answer to a `window.open` request, and a pop-out asking to move back here.
   windowResult: receiveWindowResult,
@@ -30,6 +54,13 @@ import { installViewport } from "./frame/viewport";
   runtimeAbsorb: receiveRuntimeAbsorb,
   runtimeSent: receiveRuntimeSent,
   runtimeSendAll: receiveRuntimeSendAll,
+  // Global floating palette, menu bar popover, and native App Menu sync.
+  paletteShown: receivePaletteShown,
+  paletteDispatch: receivePaletteDispatch,
+  clipboardHistory: receiveClipboardHistory,
+  systemApps: receiveSystemApps,
+  menubarShown: receiveMenubarShown,
+  appMenuCommand: receiveAppMenuCommand,
 };
 
 // The shell's own console warnings and errors reach the desktop's log file (docs/dev/LOGS.md).

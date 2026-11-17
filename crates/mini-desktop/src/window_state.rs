@@ -217,6 +217,65 @@ pub fn place_pop(saved: Option<WindowState>, anchor: Option<(f64, f64)>, open: u
     s
 }
 
+/// Window tiling presets triggered from the Global Palette or Window menu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TileOp {
+    Left,
+    Right,
+    Top,
+    Bottom,
+    Maximize,
+    Center,
+    NextScreen,
+}
+
+/// Compute a target logical `(x, y, w, h)` for tiling a window inside `work_area` `(wx, wy, ww, wh)`.
+pub fn tile_rect(op: TileOp, current: (f64, f64, f64, f64), work_area: MonitorRect) -> (f64, f64, f64, f64) {
+    let (wx, wy, ww, wh) = work_area;
+    let (_, _, cw, ch) = current;
+    match op {
+        TileOp::Left => (wx, wy, (ww / 2.0).floor(), wh),
+        TileOp::Right => {
+            let half = (ww / 2.0).floor();
+            (wx + ww - half, wy, half, wh)
+        }
+        TileOp::Top => (wx, wy, ww, (wh / 2.0).floor()),
+        TileOp::Bottom => {
+            let half = (wh / 2.0).floor();
+            (wx, wy + wh - half, ww, half)
+        }
+        TileOp::Maximize => (wx, wy, ww, wh),
+        TileOp::Center | TileOp::NextScreen => {
+            let w = cw.clamp(420.0_f64.min(ww), ww);
+            let h = ch.clamp(320.0_f64.min(wh), wh);
+            (wx + ((ww - w) / 2.0).round(), wy + ((wh - h) / 2.0).round(), w, h)
+        }
+    }
+}
+
+/// Position a floating command palette horizontally centered in the upper third of `monitor`.
+pub fn palette_rect(monitor: MonitorRect, width: f64, height: f64) -> (f64, f64, f64, f64) {
+    let (mx, my, mw, mh) = monitor;
+    let w = width.min((mw - 24.0).max(0.0)).max(320.0_f64.min(mw));
+    let h = height.min((mh - 32.0).max(0.0)).max(260.0_f64.min(mh));
+    let x = mx + ((mw - w) / 2.0).round();
+    let y = (my + (mh * 0.16).round()).clamp(my + 16.0, (my + mh - h - 16.0).max(my + 16.0));
+    (x, y, w, h)
+}
+
+/// Position a menu bar popover below `anchor` `(ax, ay, aw, ah)`, clamped within `work_area`.
+pub fn popover_rect(anchor: (f64, f64, f64, f64), work_area: MonitorRect, width: f64, height: f64) -> (f64, f64, f64, f64) {
+    let (ax, ay, aw, ah) = anchor;
+    let (wx, wy, ww, wh) = work_area;
+    let w = width.min((ww - 16.0).max(0.0)).max(240.0_f64.min(ww));
+    let h = height.min((wh - 16.0).max(0.0)).max(200.0_f64.min(wh));
+    let cx = ax + aw / 2.0 - w / 2.0;
+    let x = cx.clamp(wx + 8.0, (wx + ww - w - 8.0).max(wx + 8.0));
+    let below = ay + ah + 6.0;
+    let y = below.clamp(wy + 4.0, (wy + wh - h - 8.0).max(wy + 4.0));
+    (x.round(), y.round(), w, h)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -372,5 +431,26 @@ mod tests {
         let left = WindowState { x: Some(-1500.0), y: Some(100.0), ..saved };
         let w = place_pop(Some(left), None, 0, &[SCREEN, (-1920.0, 0.0, 1920.0, 1080.0)]);
         assert_eq!(w.x, Some(-1500.0));
+    }
+
+    #[test]
+    fn tile_palette_and_popover_rects_fit_within_work_area() {
+        let wa: MonitorRect = (0.0, 25.0, 1440.0, 875.0);
+        assert_eq!(tile_rect(TileOp::Left, (100.0, 100.0, 900.0, 700.0), wa), (0.0, 25.0, 720.0, 875.0));
+        assert_eq!(tile_rect(TileOp::Right, (100.0, 100.0, 900.0, 700.0), wa), (720.0, 25.0, 720.0, 875.0));
+        assert_eq!(tile_rect(TileOp::Top, (100.0, 100.0, 900.0, 700.0), wa), (0.0, 25.0, 1440.0, 437.0));
+        assert_eq!(tile_rect(TileOp::Bottom, (100.0, 100.0, 900.0, 700.0), wa), (0.0, 463.0, 1440.0, 437.0));
+        assert_eq!(tile_rect(TileOp::Maximize, (100.0, 100.0, 900.0, 700.0), wa), wa);
+        assert_eq!(tile_rect(TileOp::Center, (0.0, 0.0, 800.0, 600.0), wa), (320.0, 163.0, 800.0, 600.0));
+
+        let (px, py, pw, ph) = palette_rect(wa, 680.0, 460.0);
+        assert_eq!((pw, ph), (680.0, 460.0));
+        assert_eq!(px, 380.0);
+        assert!(py >= 25.0 + 16.0 && py + ph <= 25.0 + 875.0);
+
+        let (mx, my, mw, mh) = popover_rect((1380.0, 0.0, 24.0, 24.0), wa, 320.0, 380.0);
+        assert_eq!((mw, mh), (320.0, 380.0));
+        assert_eq!(mx, 1440.0 - 320.0 - 8.0, "clamped to right edge of work area");
+        assert_eq!(my, 30.0, "positioned just below tray click rect");
     }
 }

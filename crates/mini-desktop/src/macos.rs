@@ -6,15 +6,22 @@
 //! Reload, Quit) go to a small Objective-C target that posts a [`UserEvent`] to the event loop.
 
 use crate::app::{MenuAction, UserEvent};
+use crate::ipc::AppMenuItem;
+use crate::window_state::{MonitorRect, TileOp};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Sel};
 use objc2::{define_class, msg_send, sel, DefinedClass, MainThreadOnly};
-use objc2_app_kit::{NSApplication, NSEventModifierFlags, NSMenu, NSMenuItem};
+use objc2_app_kit::{
+    NSApplication, NSColor, NSEvent, NSEventModifierFlags, NSFloatingWindowLevel, NSMenu, NSMenuItem, NSPasteboard, NSPasteboardTypeString, NSScreen,
+    NSWindowCollectionBehavior,
+};
 use objc2_foundation::{MainThreadMarker, NSObject, NSObjectProtocol, NSString};
+use std::cell::RefCell;
 use tao::event_loop::EventLoopProxy;
 
 pub struct TargetIvars {
     proxy: EventLoopProxy<UserEvent>,
+    app_commands: RefCell<Vec<String>>,
 }
 
 define_class!(
@@ -52,6 +59,117 @@ define_class!(
             self.post(UserEvent::Menu(MenuAction::Inspect));
         }
 
+        #[unsafe(method(miniTogglePalette:))]
+        fn toggle_palette(&self, _sender: Option<&AnyObject>) {
+            self.post(UserEvent::Menu(MenuAction::TogglePalette));
+        }
+
+        #[unsafe(method(miniPaletteGlobal:))]
+        fn palette_global(&self, _sender: Option<&AnyObject>) {
+            self.post(UserEvent::Menu(MenuAction::PaletteGlobal));
+        }
+
+        #[unsafe(method(miniCloseView:))]
+        fn close_view(&self, _sender: Option<&AnyObject>) {
+            self.post(UserEvent::Menu(MenuAction::CloseView));
+        }
+
+        #[unsafe(method(miniCloseWindow:))]
+        fn close_window(&self, _sender: Option<&AnyObject>) {
+            self.post(UserEvent::Menu(MenuAction::CloseWindow));
+        }
+
+        #[unsafe(method(miniLock:))]
+        fn lock(&self, _sender: Option<&AnyObject>) {
+            self.post(UserEvent::Menu(MenuAction::Lock));
+        }
+
+        #[unsafe(method(miniToggleSkin:))]
+        fn toggle_skin(&self, _sender: Option<&AnyObject>) {
+            self.post(UserEvent::Menu(MenuAction::ToggleSkin));
+        }
+
+        #[unsafe(method(miniOpenWindows:))]
+        fn open_windows(&self, _sender: Option<&AnyObject>) {
+            self.post(UserEvent::Menu(MenuAction::OpenWindows));
+        }
+
+        #[unsafe(method(miniShowMain:))]
+        fn show_main(&self, _sender: Option<&AnyObject>) {
+            self.post(UserEvent::Menu(MenuAction::ShowMain));
+        }
+
+        #[unsafe(method(miniShortcuts:))]
+        fn shortcuts(&self, _sender: Option<&AnyObject>) {
+            self.post(UserEvent::Menu(MenuAction::Shortcuts));
+        }
+
+        #[unsafe(method(miniDiagnostics:))]
+        fn diagnostics(&self, _sender: Option<&AnyObject>) {
+            self.post(UserEvent::Menu(MenuAction::Diagnostics));
+        }
+
+        #[unsafe(method(miniLayout1:))]
+        fn layout_1(&self, _sender: Option<&AnyObject>) {
+            self.post(UserEvent::Menu(MenuAction::LayoutMode(1)));
+        }
+
+        #[unsafe(method(miniLayout2:))]
+        fn layout_2(&self, _sender: Option<&AnyObject>) {
+            self.post(UserEvent::Menu(MenuAction::LayoutMode(2)));
+        }
+
+        #[unsafe(method(miniLayout3:))]
+        fn layout_3(&self, _sender: Option<&AnyObject>) {
+            self.post(UserEvent::Menu(MenuAction::LayoutMode(3)));
+        }
+
+        #[unsafe(method(miniTileLeft:))]
+        fn tile_left(&self, _sender: Option<&AnyObject>) {
+            self.post(UserEvent::Menu(MenuAction::Tile(TileOp::Left)));
+        }
+
+        #[unsafe(method(miniTileRight:))]
+        fn tile_right(&self, _sender: Option<&AnyObject>) {
+            self.post(UserEvent::Menu(MenuAction::Tile(TileOp::Right)));
+        }
+
+        #[unsafe(method(miniTileTop:))]
+        fn tile_top(&self, _sender: Option<&AnyObject>) {
+            self.post(UserEvent::Menu(MenuAction::Tile(TileOp::Top)));
+        }
+
+        #[unsafe(method(miniTileBottom:))]
+        fn tile_bottom(&self, _sender: Option<&AnyObject>) {
+            self.post(UserEvent::Menu(MenuAction::Tile(TileOp::Bottom)));
+        }
+
+        #[unsafe(method(miniTileMaximize:))]
+        fn tile_maximize(&self, _sender: Option<&AnyObject>) {
+            self.post(UserEvent::Menu(MenuAction::Tile(TileOp::Maximize)));
+        }
+
+        #[unsafe(method(miniTileCenter:))]
+        fn tile_center(&self, _sender: Option<&AnyObject>) {
+            self.post(UserEvent::Menu(MenuAction::Tile(TileOp::Center)));
+        }
+
+        #[unsafe(method(miniTileNextScreen:))]
+        fn tile_next_screen(&self, _sender: Option<&AnyObject>) {
+            self.post(UserEvent::Menu(MenuAction::Tile(TileOp::NextScreen)));
+        }
+
+        #[unsafe(method(miniAppItem:))]
+        fn app_item(&self, sender: Option<&AnyObject>) {
+            let Some(sender) = sender else { return };
+            let tag: isize = unsafe { msg_send![sender, tag] };
+            if tag >= 0 {
+                if let Some(cmd) = self.ivars().app_commands.borrow().get(tag as usize).cloned() {
+                    self.post(UserEvent::Menu(MenuAction::AppCommand(cmd)));
+                }
+            }
+        }
+
         #[unsafe(method(miniQuit:))]
         fn quit(&self, _sender: Option<&AnyObject>) {
             self.post(UserEvent::Quit);
@@ -61,12 +179,65 @@ define_class!(
 
 impl MenuTarget {
     fn new(mtm: MainThreadMarker, proxy: EventLoopProxy<UserEvent>) -> Retained<Self> {
-        let this = Self::alloc(mtm).set_ivars(TargetIvars { proxy });
+        let this = Self::alloc(mtm).set_ivars(TargetIvars { proxy, app_commands: RefCell::new(Vec::new()) });
         unsafe { msg_send![super(this), init] }
     }
 
     fn post(&self, event: UserEvent) {
         let _ = self.ivars().proxy.send_event(event);
+    }
+}
+
+pub struct MenuController {
+    target: Retained<MenuTarget>,
+    app_menu_top: Retained<NSMenuItem>,
+    app_submenu: Retained<NSMenu>,
+}
+
+impl MenuController {
+    /// Update the dynamic focused-app submenu in the macOS menu bar.
+    pub fn update_app_menu(&self, title: &str, items: &[AppMenuItem]) {
+        let Some(mtm) = MainThreadMarker::new() else { return };
+        self.app_submenu.removeAllItems();
+        let mut cmds = self.target.ivars().app_commands.borrow_mut();
+        cmds.clear();
+
+        if items.is_empty() {
+            self.app_menu_top.setHidden(true);
+            return;
+        }
+
+        let clean_title = if title.trim().is_empty() { "App" } else { title.trim() };
+        let ns_title = NSString::from_str(clean_title);
+        self.app_menu_top.setTitle(&ns_title);
+        self.app_submenu.setTitle(&ns_title);
+        self.app_menu_top.setHidden(false);
+
+        let t: &AnyObject = &self.target;
+        for entry in items {
+            if entry.separator {
+                self.app_submenu.addItem(&NSMenuItem::separatorItem(mtm));
+                continue;
+            }
+            let idx = cmds.len() as isize;
+            cmds.push(entry.id.clone());
+            let key = entry.shortcut.as_deref().unwrap_or("");
+            let it = unsafe {
+                NSMenuItem::initWithTitle_action_keyEquivalent(
+                    NSMenuItem::alloc(mtm),
+                    &NSString::from_str(&entry.label),
+                    Some(sel!(miniAppItem:)),
+                    &NSString::from_str(key),
+                )
+            };
+            if !key.is_empty() {
+                it.setKeyEquivalentModifierMask(NSEventModifierFlags::Command);
+            }
+            it.setTag(idx);
+            it.setEnabled(entry.enabled);
+            unsafe { it.setTarget(Some(t)) };
+            self.app_submenu.addItem(&it);
+        }
     }
 }
 
@@ -90,48 +261,68 @@ fn item(
 
 fn submenu(mtm: MainThreadMarker, title: &str, items: &[Retained<NSMenuItem>]) -> (Retained<NSMenuItem>, Retained<NSMenu>) {
     let menu = NSMenu::initWithTitle(NSMenu::alloc(mtm), &NSString::from_str(title));
+    menu.setAutoenablesItems(false);
     for it in items {
         menu.addItem(it);
     }
     let top = NSMenuItem::new(mtm);
+    top.setTitle(&NSString::from_str(title));
     top.setSubmenu(Some(&menu));
     (top, menu)
 }
 
-/// Install the menu bar. The returned target must stay alive as long as the menu is in use.
-pub fn install(mtm: MainThreadMarker, proxy: EventLoopProxy<UserEvent>, app_name: &str, dev: bool) -> Retained<MenuTarget> {
+/// Install the menu bar. The returned controller must stay alive as long as the menu is in use.
+pub fn install(mtm: MainThreadMarker, proxy: EventLoopProxy<UserEvent>, app_name: &str, dev: bool) -> MenuController {
     let target = MenuTarget::new(mtm, proxy);
-    // Menu items hold their target weakly; `Retained<MenuTarget>` deref to NSObject.
+    // Menu items hold their target weakly; `Retained<MenuTarget>` derefs to NSObject.
     let t: &AnyObject = &target;
     let cmd = NSEventModifierFlags::Command;
+    let shift = NSEventModifierFlags::Shift;
+    let opt = NSEventModifierFlags::Option;
+    let ctrl = NSEventModifierFlags::Control;
     let none = NSEventModifierFlags::empty();
     let sep = || NSMenuItem::separatorItem(mtm);
 
     // Mini
-    let app_items = [
+    let mini_items = [
         item(mtm, &format!("About {app_name}"), Some(sel!(orderFrontStandardAboutPanel:)), "", none, None),
         sep(),
         item(mtm, "Settings…", Some(sel!(miniSettings:)), ",", cmd, Some(t)),
+        item(mtm, "Keyboard Shortcuts", Some(sel!(miniShortcuts:)), "/", cmd, Some(t)),
+        item(mtm, "Diagnostics", Some(sel!(miniDiagnostics:)), "", none, Some(t)),
+        sep(),
+        item(mtm, &format!("Lock {app_name}"), Some(sel!(miniLock:)), "l", cmd | ctrl, Some(t)),
         sep(),
         item(mtm, &format!("Hide {app_name}"), Some(sel!(hide:)), "h", cmd, None),
-        item(mtm, "Hide Others", Some(sel!(hideOtherApplications:)), "h", cmd | NSEventModifierFlags::Option, None),
+        item(mtm, "Hide Others", Some(sel!(hideOtherApplications:)), "h", cmd | opt, None),
         item(mtm, "Show All", Some(sel!(unhideAllApplications:)), "", none, None),
         sep(),
         item(mtm, &format!("Quit {app_name}"), Some(sel!(miniQuit:)), "q", cmd, Some(t)),
     ];
-    let (app_top, _app_menu) = submenu(mtm, app_name, &app_items);
+    let (mini_top, _) = submenu(mtm, app_name, &mini_items);
+
+    // File
+    let file_items = [
+        item(mtm, "Command Palette…", Some(sel!(miniTogglePalette:)), "k", cmd, Some(t)),
+        item(mtm, "Global Command Palette", Some(sel!(miniPaletteGlobal:)), "", none, Some(t)),
+        item(mtm, "All Apps…", Some(sel!(miniAllApps:)), "a", cmd | shift, Some(t)),
+        sep(),
+        item(mtm, "Close View", Some(sel!(miniCloseView:)), "w", cmd, Some(t)),
+        item(mtm, "Close Window", Some(sel!(miniCloseWindow:)), "w", cmd | shift, Some(t)),
+    ];
+    let (file_top, _) = submenu(mtm, "File", &file_items);
 
     // Edit
     let edit_items = [
         item(mtm, "Undo", Some(sel!(undo:)), "z", cmd, None),
-        item(mtm, "Redo", Some(sel!(redo:)), "z", cmd | NSEventModifierFlags::Shift, None),
+        item(mtm, "Redo", Some(sel!(redo:)), "z", cmd | shift, None),
         sep(),
         item(mtm, "Cut", Some(sel!(cut:)), "x", cmd, None),
         item(mtm, "Copy", Some(sel!(copy:)), "c", cmd, None),
         item(mtm, "Paste", Some(sel!(paste:)), "v", cmd, None),
         item(mtm, "Select All", Some(sel!(selectAll:)), "a", cmd, None),
     ];
-    let (edit_top, _edit_menu) = submenu(mtm, "Edit", &edit_items);
+    let (edit_top, _) = submenu(mtm, "Edit", &edit_items);
 
     // View
     let mut view_items = Vec::new();
@@ -139,28 +330,139 @@ pub fn install(mtm: MainThreadMarker, proxy: EventLoopProxy<UserEvent>, app_name
         view_items.push(item(mtm, "Reload", Some(sel!(miniReload:)), "r", cmd, Some(t)));
         view_items.push(sep());
     }
-    view_items.push(item(mtm, "Developer Tools", Some(sel!(miniInspect:)), "i", cmd | NSEventModifierFlags::Option, Some(t)));
+    view_items.push(item(mtm, "Developer Tools", Some(sel!(miniInspect:)), "i", cmd | opt, Some(t)));
     view_items.push(item(mtm, "Toggle Sidebar", Some(sel!(miniToggleSidebar:)), "\\", cmd, Some(t)));
-    view_items.push(item(mtm, "All Apps…", Some(sel!(miniAllApps:)), "a", cmd | NSEventModifierFlags::Shift, Some(t)));
-    view_items.push(item(mtm, "Enter Full Screen", Some(sel!(toggleFullScreen:)), "f", cmd | NSEventModifierFlags::Control, None));
-    let (view_top, _view_menu) = submenu(mtm, "View", &view_items);
+    view_items.push(item(mtm, "Fill Window", Some(sel!(miniToggleSkin:)), "f", cmd | shift, Some(t)));
+    view_items.push(item(mtm, "Windows & Runtimes…", Some(sel!(miniOpenWindows:)), "m", cmd | shift, Some(t)));
+    view_items.push(sep());
+    view_items.push(item(mtm, "1 Column", Some(sel!(miniLayout1:)), "1", cmd, Some(t)));
+    view_items.push(item(mtm, "2 Columns", Some(sel!(miniLayout2:)), "2", cmd, Some(t)));
+    view_items.push(item(mtm, "3 Columns", Some(sel!(miniLayout3:)), "3", cmd, Some(t)));
+    view_items.push(sep());
+    view_items.push(item(mtm, "Enter Full Screen", Some(sel!(toggleFullScreen:)), "f", cmd | ctrl, None));
+    let (view_top, _) = submenu(mtm, "View", &view_items);
+
+    // Dynamic focused app submenu (hidden when no app commands are registered).
+    let (app_menu_top, app_submenu) = submenu(mtm, "App", &[]);
+    app_menu_top.setHidden(true);
 
     // Window: `setWindowsMenu` below registers every titled window with AppKit; ⌘` and ⌘~ stay untouched so macOS's
     // native `_cycleWindows:` handles them once per press without racing a menu key equivalent.
     let window_items = [
         item(mtm, "Minimize", Some(sel!(performMiniaturize:)), "m", cmd, None),
         item(mtm, "Zoom", Some(sel!(performZoom:)), "", none, None),
+        item(mtm, "Show Main Window", Some(sel!(miniShowMain:)), "", none, Some(t)),
+        sep(),
+        item(mtm, "Tile Left Half", Some(sel!(miniTileLeft:)), "", none, Some(t)),
+        item(mtm, "Tile Right Half", Some(sel!(miniTileRight:)), "", none, Some(t)),
+        item(mtm, "Tile Top Half", Some(sel!(miniTileTop:)), "", none, Some(t)),
+        item(mtm, "Tile Bottom Half", Some(sel!(miniTileBottom:)), "", none, Some(t)),
+        item(mtm, "Maximize Window", Some(sel!(miniTileMaximize:)), "", none, Some(t)),
+        item(mtm, "Center Window", Some(sel!(miniTileCenter:)), "", none, Some(t)),
+        item(mtm, "Move to Next Display", Some(sel!(miniTileNextScreen:)), "", none, Some(t)),
     ];
     let (window_top, window_menu) = submenu(mtm, "Window", &window_items);
 
+    // Help
+    let help_items = [
+        item(mtm, "Mini Keyboard Shortcuts", Some(sel!(miniShortcuts:)), "", none, Some(t)),
+        item(mtm, "Open Diagnostics", Some(sel!(miniDiagnostics:)), "", none, Some(t)),
+    ];
+    let (help_top, _) = submenu(mtm, "Help", &help_items);
+
     let bar = NSMenu::initWithTitle(NSMenu::alloc(mtm), &NSString::from_str(""));
-    for top in [&app_top, &edit_top, &view_top, &window_top] {
+    for top in [&mini_top, &file_top, &edit_top, &view_top, &app_menu_top, &window_top, &help_top] {
         bar.addItem(top);
     }
     let app = NSApplication::sharedApplication(mtm);
     app.setMainMenu(Some(&bar));
     app.setWindowsMenu(Some(&window_menu));
-    target
+    MenuController { target, app_menu_top, app_submenu }
+}
+
+// ---------------------------------------------------------------- floating panels, screens, pasteboard
+
+/// Style a borderless auxiliary window (Global Palette / Menu Bar Popover) with floating level,
+/// all-Spaces visibility, rounded vibrancy glass, and shadow.
+pub fn configure_floating_panel(window: &Window, corner_radius: f64) {
+    let Some(win) = ns_window(window) else { return };
+    win.setLevel(NSFloatingWindowLevel + 1);
+    win.setCollectionBehavior(
+        NSWindowCollectionBehavior::CanJoinAllSpaces
+            | NSWindowCollectionBehavior::FullScreenAuxiliary
+            | NSWindowCollectionBehavior::Transient
+            | NSWindowCollectionBehavior::IgnoresCycle,
+    );
+    win.setHidesOnDeactivate(false);
+    win.setHasShadow(true);
+    win.setOpaque(false);
+    win.setBackgroundColor(Some(&NSColor::clearColor()));
+    if let Some(content) = win.contentView() {
+        content.setWantsLayer(true);
+        unsafe {
+            let layer: Option<Retained<AnyObject>> = msg_send![&*content, layer];
+            if let Some(layer) = layer {
+                let _: () = msg_send![&*layer, setCornerRadius: corner_radius];
+                let _: () = msg_send![&*layer, setMasksToBounds: true];
+            }
+        }
+    }
+    install_vibrancy(window);
+}
+
+fn primary_screen_height(mtm: MainThreadMarker) -> Option<f64> {
+    let screens = NSScreen::screens(mtm);
+    screens.firstObject().map(|s| s.frame().size.height)
+}
+
+fn appkit_rect_to_tao(r: NSRect, primary_h: f64) -> MonitorRect {
+    (r.origin.x, primary_h - (r.origin.y + r.size.height), r.size.width, r.size.height)
+}
+
+/// Work areas (excluding menu bar & Dock) of all displays in Tao logical top-left coordinates.
+pub fn all_screen_work_areas() -> Vec<MonitorRect> {
+    let Some(mtm) = MainThreadMarker::new() else { return Vec::new() };
+    let Some(primary_h) = primary_screen_height(mtm) else { return Vec::new() };
+    NSScreen::screens(mtm).iter().map(|s| appkit_rect_to_tao(s.visibleFrame(), primary_h)).collect()
+}
+
+/// Work area of the display currently under the mouse cursor (Tao logical top-left coordinates).
+pub fn mouse_screen_work_area() -> Option<MonitorRect> {
+    let mtm = MainThreadMarker::new()?;
+    let primary_h = primary_screen_height(mtm)?;
+    let pt = NSEvent::mouseLocation();
+    let screens = NSScreen::screens(mtm);
+    let found = screens.iter().find(|s| {
+        let f = s.frame();
+        pt.x >= f.origin.x && pt.x < f.origin.x + f.size.width && pt.y >= f.origin.y && pt.y < f.origin.y + f.size.height
+    });
+    found.or_else(|| screens.firstObject()).map(|s| appkit_rect_to_tao(s.visibleFrame(), primary_h))
+}
+
+/// Work area of the display containing a Tao logical top-left point `(x, y)`.
+pub fn screen_work_area_for_point(x: f64, y: f64) -> Option<MonitorRect> {
+    let mtm = MainThreadMarker::new()?;
+    let primary_h = primary_screen_height(mtm)?;
+    let ay = primary_h - y;
+    let screens = NSScreen::screens(mtm);
+    let found = screens.iter().find(|s| {
+        let f = s.frame();
+        x >= f.origin.x && x < f.origin.x + f.size.width && ay >= f.origin.y && ay < f.origin.y + f.size.height
+    });
+    found.or_else(|| screens.firstObject()).map(|s| appkit_rect_to_tao(s.visibleFrame(), primary_h))
+}
+
+pub fn pasteboard_change_count() -> isize {
+    NSPasteboard::generalPasteboard().changeCount()
+}
+
+pub fn pasteboard_text() -> Option<String> {
+    let pb = NSPasteboard::generalPasteboard();
+    unsafe { pb.stringForType(NSPasteboardTypeString) }.map(|s| s.to_string())
+}
+
+pub fn clear_pasteboard() {
+    let _ = NSPasteboard::generalPasteboard().clearContents();
 }
 
 // ---------------------------------------------------------------- window chrome, page frames, snapshots

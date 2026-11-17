@@ -516,11 +516,39 @@ fn inspector_navigation_allowed(url: &str, port: u16) -> bool {
 
 const MAX_INSPECTORS: usize = 8;
 
+pub const PALETTE_WINDOW: &str = "palette";
+pub const MENUBAR_WINDOW: &str = "menubar";
+const PALETTE_W: f64 = 680.0;
+const PALETTE_H: f64 = 470.0;
+const MENUBAR_W: f64 = 328.0;
+const MENUBAR_H: f64 = 380.0;
+
+struct AuxWin {
+    view: WebView,
+    #[allow(dead_code)]
+    layer: Layer,
+    window: Rc<Window>,
+    shown: bool,
+}
+
 pub struct Native {
     // Field order is drop order: pages first, then the windows (shell views, then windows), then contexts.
     children: HashMap<String, Child>,
     /// Inspector windows of the Chromium engine (`insp_N`), by our id.
     inspectors: BTreeMap<String, InspWin>,
+    /// Floating global command palette window (`palette`).
+    palette: Option<AuxWin>,
+    /// Floating menu bar extra popover window (`menubar`).
+    menubar: Option<AuxWin>,
+    /// In-memory clipboard history (cleared immediately when locked).
+    clipboard: crate::clipboard::ClipboardHistory,
+    /// Cached list of installed OS applications and when it was last refreshed.
+    system_apps: Vec<crate::sysapps::SystemApp>,
+    system_apps_scanned_at: Option<Instant>,
+    /// Whether the host currently reports Mini as locked.
+    locked: bool,
+    /// Latest redacted background snapshot JSON for the menu bar popover.
+    last_snapshot: Value,
     /// Developer mode as the host last said: shell and page views allow their own inspector while it is on.
     developer_mode: bool,
     #[cfg(any(target_os = "linux", windows))]
@@ -623,6 +651,20 @@ fn monitor_rects(target: &EventLoopWindowTarget<UserEvent>) -> Vec<MonitorRect> 
         .collect()
 }
 
+fn tray_logical_anchor(target: &EventLoopWindowTarget<UserEvent>, px: f64, py: f64, pw: f64, ph: f64) -> (f64, f64, f64, f64) {
+    for m in target.available_monitors() {
+        let mp = m.position();
+        let ms = m.size();
+        let (mx, my, mw, mh) = (mp.x as f64, mp.y as f64, ms.width as f64, ms.height as f64);
+        if px >= mx && px < mx + mw && py >= my && py < my + mh {
+            let sf = m.scale_factor();
+            return (px / sf, py / sf, pw / sf, ph / sf);
+        }
+    }
+    let sf = target.available_monitors().next().map(|m| m.scale_factor()).unwrap_or(1.0);
+    (px / sf, py / sf, pw / sf, ph / sf)
+}
+
 /// The Downloads folder, created on demand (Windows: the known folder, which may be redirected).
 #[cfg(windows)]
 pub fn downloads_dir() -> Option<PathBuf> {
@@ -691,6 +733,20 @@ impl Native {
         Ok(Native {
             children: HashMap::new(),
             inspectors: BTreeMap::new(),
+            palette: None,
+            menubar: None,
+            clipboard: crate::clipboard::ClipboardHistory::default(),
+            system_apps: Vec::new(),
+            system_apps_scanned_at: None,
+            locked: false,
+            last_snapshot: json!({
+                "locked": false,
+                "services": 0,
+                "routines": 0,
+                "pendingApprovals": 0,
+                "pausedUntil": Value::Null,
+                "keepRunning": false,
+            }),
             developer_mode: false,
             #[cfg(any(target_os = "linux", windows))]
             keepers: HashMap::new(),
@@ -887,6 +943,12 @@ impl Native {
         for w in self.windows.values() {
             set_view_devtools(&w.main, enabled);
         }
+        if let Some(p) = &self.palette {
+            set_view_devtools(&p.view, enabled);
+        }
+        if let Some(m) = &self.menubar {
+            set_view_devtools(&m.view, enabled);
+        }
         for c in self.children.values() {
             set_view_devtools(&c.view, enabled);
         }
@@ -898,8 +960,12 @@ impl Native {
         }
     }
 
-    /// Anything for the event loop to wake up for: pages to watch, or a window geometry to save.
+    /// Anything for the event loop to wake up for: pages to watch, clipboard history (when unlocked on macOS), or a window geometry to save.
     pub fn needs_tick(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        if !self.locked {
+            return true;
+        }
         !self.children.is_empty() || self.pop_states_dirty || self.windows.values().any(|w| matches!(&w.kind, WinKind::Pop(p) if p.dirty))
     }
 
@@ -1404,6 +1470,15 @@ impl Native {
 
     /// Follow the shell's theme (macOS window appearance, the Windows title bar and Mica; nothing on Linux).
     pub fn set_appearance(&self, id: &str, appearance: crate::ipc::Appearance) {
+        #[cfg(target_os = "macos")]
+        if id == MAIN_WINDOW {
+            if let Some(p) = &self.palette {
+                crate::macos::set_appearance(&p.window, appearance);
+            }
+            if let Some(m) = &self.menubar {
+                crate::macos::set_appearance(&m.window, appearance);
+            }
+        }
         let Some(w) = self.win(id) else { return };
         #[cfg(target_os = "macos")]
         crate::macos::set_appearance(&w.window, appearance);
@@ -1623,8 +1698,16 @@ impl Native {
     }
 
     /// A Mini window lost the keyboard (to another window or another app): the shell closes its pop-up menus.
-    /// Inspector windows have no shell. It only evaluates a hook (no focus is moved), at most once per burst.
+    /// Auxiliary floating windows (`palette`, `menubar`) hide cleanly on blur.
     pub fn window_blurred(&mut self, win: &str) {
+        if win == PALETTE_WINDOW {
+            self.hide_palette();
+            return;
+        }
+        if win == MENUBAR_WINDOW {
+            self.hide_menubar();
+            return;
+        }
         if self.is_inspector(win) || !self.windows.contains_key(win) {
             return;
         }
@@ -1640,9 +1723,364 @@ impl Native {
         }
     }
 
+    pub fn is_aux(&self, id: &str) -> bool {
+        id == PALETTE_WINDOW || id == MENUBAR_WINDOW
+    }
+
+    pub fn hide_aux(&mut self, id: &str) {
+        if id == PALETTE_WINDOW {
+            self.hide_palette();
+        } else if id == MENUBAR_WINDOW {
+            self.hide_menubar();
+        }
+    }
+
+    pub fn resize_aux(&self, id: &str) {
+        #[cfg(any(target_os = "macos", windows))]
+        {
+            let aux = match id {
+                PALETTE_WINDOW => self.palette.as_ref(),
+                MENUBAR_WINDOW => self.menubar.as_ref(),
+                _ => None,
+            };
+            if let Some(a) = aux {
+                let size = a.window.inner_size().to_logical::<f64>(a.window.scale_factor());
+                let _ = a.view.set_bounds(Bounds { x: 0.0, y: 0.0, w: size.width, h: size.height }.to_rect());
+            }
+        }
+        #[cfg(target_os = "linux")]
+        let _ = id;
+    }
+
+    fn build_aux(&mut self, target: &EventLoopWindowTarget<UserEvent>, id: &str, url: String, title: &str, w: f64, h: f64, corner_radius: f64) -> Option<AuxWin> {
+        let wb = crate::titlebar::floating_panel_builder(title, w, h);
+        let window = match wb.build(target) {
+            Ok(win) => Rc::new(win),
+            Err(e) => {
+                tracing::warn!(aux = %id, "could not create auxiliary window: {e}");
+                return None;
+            }
+        };
+        #[cfg(target_os = "macos")]
+        crate::macos::configure_floating_panel(&window, corner_radius);
+        #[cfg(not(target_os = "macos"))]
+        let _ = corner_radius;
+
+        let ipc_nonce = crate::ipc::new_nonce();
+        let runtime_id = crate::ipc::new_runtime_id();
+        let spec = ShellSpec {
+            window_id: id.to_string(),
+            url,
+            init_script: scripts::shell_init_script_for(
+                &scripts::WindowInit { window_id: id, pop: false, runtime_id: &runtime_id },
+                &self.token,
+                &self.host_url,
+                PLATFORM,
+                self.dev_tools,
+                &ipc_nonce,
+                self.vibrant,
+            ),
+            host_url: self.host_url.clone(),
+            dev_tools: self.dev_tools,
+            vibrant: self.vibrant,
+            ipc: (self.make_ipc)(id, Rc::downgrade(&window)),
+            ipc_nonce,
+            notify: self.notify.clone(),
+        };
+        let (view, layer) = match build_shell(&mut self.contexts, &window, spec) {
+            Ok(v) => v,
+            Err(e) => {
+                window.set_visible(false);
+                tracing::warn!(aux = %id, "could not create auxiliary shell view: {e}");
+                return None;
+            }
+        };
+        #[cfg(target_os = "macos")]
+        {
+            use objc2_app_kit::NSAutoresizingMaskOptions;
+            let wk = view.webview();
+            wk.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable);
+            crate::macos::no_content_insets(&wk);
+        }
+        set_view_devtools(&view, self.developer_mode);
+        self.by_tao.insert(window.id(), id.to_string());
+        Some(AuxWin { view, layer, window, shown: false })
+    }
+
+    fn refresh_system_apps(&mut self, force: bool) {
+        let stale = self.system_apps_scanned_at.is_none_or(|at| at.elapsed() > std::time::Duration::from_secs(60));
+        if force || stale {
+            self.system_apps = crate::sysapps::scan_installed_apps();
+            self.system_apps_scanned_at = Some(Instant::now());
+        }
+    }
+
+    pub fn push_palette_state(&mut self) {
+        self.refresh_system_apps(false);
+        let cb_json = if self.locked { json!([]) } else { json!(self.clipboard.list()) };
+        let cb_script = scripts::clipboard_history_script(&cb_json);
+        let apps_script = scripts::system_apps_script(&json!(self.system_apps));
+        if let Some(p) = &self.palette {
+            let _ = p.view.evaluate_script(&scripts::palette_shown_script(p.shown, self.locked));
+            let _ = p.view.evaluate_script(&cb_script);
+            let _ = p.view.evaluate_script(&apps_script);
+        }
+        if let Some(w) = self.windows.get(MAIN_WINDOW) {
+            let _ = w.main.evaluate_script(&cb_script);
+            let _ = w.main.evaluate_script(&apps_script);
+        }
+    }
+
+    pub fn push_menubar_state(&self) {
+        if let Some(m) = &self.menubar {
+            let _ = m.view.evaluate_script(&scripts::menubar_shown_script(m.shown, &self.last_snapshot));
+        }
+    }
+
+    pub fn toggle_palette(&mut self, target: &EventLoopWindowTarget<UserEvent>) {
+        if self.palette.as_ref().is_some_and(|p| p.shown) {
+            self.hide_palette();
+            return;
+        }
+        self.hide_menubar();
+        if self.palette.is_none() {
+            let url = crate::ipc::palette_url(&self.host_url);
+            self.palette = self.build_aux(target, PALETTE_WINDOW, url, "Mini Command Palette", PALETTE_W, PALETTE_H, 14.0);
+        }
+        self.refresh_system_apps(false);
+        let monitor = {
+            #[cfg(target_os = "macos")]
+            {
+                crate::macos::mouse_screen_work_area()
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                None
+            }
+        }
+        .or_else(|| monitor_rects(target).into_iter().next())
+        .unwrap_or((0.0, 0.0, 1440.0, 900.0));
+        let (x, y, w, h) = crate::window_state::palette_rect(monitor, PALETTE_W, PALETTE_H);
+
+        if let Some(p) = self.palette.as_mut() {
+            p.window.set_inner_size(LogicalSize::new(w, h));
+            p.window.set_outer_position(LogicalPosition::new(x, y));
+            #[cfg(any(target_os = "macos", windows))]
+            let _ = p.view.set_bounds(Bounds { x: 0.0, y: 0.0, w, h }.to_rect());
+            p.window.set_visible(true);
+            focus_os_window(&p.window);
+            let _ = p.view.focus();
+            p.shown = true;
+        }
+        self.push_palette_state();
+    }
+
+    pub fn hide_palette(&mut self) {
+        if let Some(p) = self.palette.as_mut() {
+            if p.shown {
+                p.shown = false;
+                p.window.set_visible(false);
+                let _ = p.view.evaluate_script(&scripts::palette_shown_script(false, self.locked));
+            }
+        }
+    }
+
+    pub fn toggle_menubar(&mut self, target: &EventLoopWindowTarget<UserEvent>, phys_x: f64, phys_y: f64, phys_w: f64, phys_h: f64) {
+        if self.menubar.as_ref().is_some_and(|m| m.shown) {
+            self.hide_menubar();
+            return;
+        }
+        self.hide_palette();
+        if self.menubar.is_none() {
+            let url = crate::ipc::menubar_url(&self.host_url);
+            self.menubar = self.build_aux(target, MENUBAR_WINDOW, url, "Mini", MENUBAR_W, MENUBAR_H, 12.0);
+        }
+        let anchor = tray_logical_anchor(target, phys_x, phys_y, phys_w, phys_h);
+        let work_area = {
+            #[cfg(target_os = "macos")]
+            {
+                crate::macos::screen_work_area_for_point(anchor.0 + anchor.2 / 2.0, anchor.1 + anchor.3 / 2.0)
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                None
+            }
+        }
+        .or_else(|| monitor_rects(target).into_iter().next())
+        .unwrap_or((0.0, 0.0, 1440.0, 900.0));
+        let (x, y, w, h) = crate::window_state::popover_rect(anchor, work_area, MENUBAR_W, MENUBAR_H);
+
+        if let Some(m) = self.menubar.as_mut() {
+            m.window.set_inner_size(LogicalSize::new(w, h));
+            m.window.set_outer_position(LogicalPosition::new(x, y));
+            #[cfg(any(target_os = "macos", windows))]
+            let _ = m.view.set_bounds(Bounds { x: 0.0, y: 0.0, w, h }.to_rect());
+            m.window.set_visible(true);
+            focus_os_window(&m.window);
+            let _ = m.view.focus();
+            m.shown = true;
+            let _ = m.view.evaluate_script(&scripts::menubar_shown_script(true, &self.last_snapshot));
+        }
+    }
+
+    pub fn hide_menubar(&mut self) {
+        if let Some(m) = self.menubar.as_mut() {
+            if m.shown {
+                m.shown = false;
+                m.window.set_visible(false);
+                let _ = m.view.evaluate_script(&scripts::menubar_shown_script(false, &self.last_snapshot));
+            }
+        }
+    }
+
+    pub fn sync_background_snapshot(&mut self, snap: &mini_host::background::Snapshot) {
+        let locked = snap.glance.locked;
+        self.locked = locked;
+        self.last_snapshot = if locked {
+            json!({
+                "locked": true,
+                "services": 0,
+                "routines": 0,
+                "pendingApprovals": 0,
+                "pausedUntil": Value::Null,
+                "keepRunning": snap.prefs.keep_running,
+            })
+        } else {
+            json!({
+                "locked": false,
+                "services": snap.glance.services,
+                "routines": snap.glance.routines,
+                "pendingApprovals": snap.glance.pending_approvals,
+                "pausedUntil": snap.glance.paused_until,
+                "keepRunning": snap.prefs.keep_running,
+            })
+        };
+        if locked {
+            self.clipboard.clear();
+            let empty_cb = scripts::clipboard_history_script(&json!([]));
+            if let Some(p) = &self.palette {
+                let _ = p.view.evaluate_script(&scripts::palette_shown_script(p.shown, true));
+                let _ = p.view.evaluate_script(&empty_cb);
+            }
+            if let Some(w) = self.windows.get(MAIN_WINDOW) {
+                let _ = w.main.evaluate_script(&empty_cb);
+            }
+        } else if let Some(p) = &self.palette {
+            if p.shown {
+                let _ = p.view.evaluate_script(&scripts::palette_shown_script(true, false));
+            }
+        }
+        if let Some(m) = &self.menubar {
+            let _ = m.view.evaluate_script(&scripts::menubar_shown_script(m.shown, &self.last_snapshot));
+        }
+    }
+
+    pub fn clear_clipboard(&mut self) {
+        self.clipboard.clear();
+        #[cfg(target_os = "macos")]
+        crate::macos::clear_pasteboard();
+        let empty_cb = scripts::clipboard_history_script(&json!([]));
+        if let Some(p) = &self.palette {
+            let _ = p.view.evaluate_script(&empty_cb);
+        }
+        if let Some(w) = self.windows.get(MAIN_WINDOW) {
+            let _ = w.main.evaluate_script(&empty_cb);
+        }
+    }
+
+    fn poll_clipboard(&mut self) {
+        if self.locked {
+            return;
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let cc = crate::macos::pasteboard_change_count();
+            if self.clipboard.observe_change(cc) {
+                if let Some(text) = crate::macos::pasteboard_text() {
+                    let now_ms = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|d| d.as_millis() as u64)
+                        .unwrap_or(0);
+                    if self.clipboard.push(text, now_ms) {
+                        if let Some(p) = &self.palette {
+                            if p.shown {
+                                let _ = p.view.evaluate_script(&scripts::clipboard_history_script(&json!(self.clipboard.list())));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    pub fn tile_active_window(&mut self, op: crate::window_state::TileOp, target: &EventLoopWindowTarget<UserEvent>) -> Option<String> {
+        let win_id = self.primary().map(str::to_string).unwrap_or_else(|| MAIN_WINDOW.to_string());
+        if win_id == MAIN_WINDOW && !self.main_visible() {
+            self.focus_main();
+        }
+        let work_areas = {
+            #[cfg(target_os = "macos")]
+            {
+                let mut areas = crate::macos::all_screen_work_areas();
+                if areas.is_empty() {
+                    areas = monitor_rects(target);
+                }
+                areas
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                monitor_rects(target)
+            }
+        };
+        if work_areas.is_empty() {
+            return None;
+        }
+        let w = self.windows.get_mut(&win_id)?;
+        if w.window.fullscreen().is_some() {
+            return None;
+        }
+        if w.window.is_maximized() {
+            w.window.set_maximized(false);
+        }
+        w.full_width = None;
+        let full_min = w.full_min();
+        w.window.set_min_inner_size(Some(LogicalSize::new(full_min.0, full_min.1)));
+        let sf = w.window.scale_factor();
+        let size = w.window.inner_size().to_logical::<f64>(sf);
+        let pos = w.window.outer_position().ok().map(|p| p.to_logical::<f64>(sf)).unwrap_or(LogicalPosition::new(0.0, 0.0));
+        let cx = pos.x + size.width / 2.0;
+        let cy = pos.y + size.height / 2.0;
+        let cur_idx = work_areas
+            .iter()
+            .position(|&(mx, my, mw, mh)| cx >= mx && cx < mx + mw && cy >= my && cy < my + mh)
+            .unwrap_or(0);
+        let target_idx = if op == crate::window_state::TileOp::NextScreen && work_areas.len() > 1 {
+            (cur_idx + 1) % work_areas.len()
+        } else {
+            cur_idx
+        };
+        let (tx, ty, tw, th) = crate::window_state::tile_rect(op, (pos.x, pos.y, size.width, size.height), work_areas[target_idx]);
+        w.window.set_outer_position(LogicalPosition::new(tx, ty));
+        w.window.set_inner_size(LogicalSize::new(tw, th));
+        focus_ctx(w);
+        self.resize_window(&win_id);
+        if win_id != MAIN_WINDOW {
+            self.window_changed(&win_id);
+        }
+        Some(win_id)
+    }
+
     /// Close every page and every pop-out, and release the views (before the main window goes away).
     pub fn shutdown(&mut self) {
         self.shared.drain();
+        if let Some(p) = self.palette.take() {
+            self.by_tao.remove(&p.window.id());
+            p.window.set_visible(false);
+        }
+        if let Some(m) = self.menubar.take() {
+            self.by_tao.remove(&m.window.id());
+            m.window.set_visible(false);
+        }
         let ids: Vec<String> = self.children.keys().cloned().collect();
         for id in ids {
             let _ = self.close(&id);
@@ -1659,9 +2097,10 @@ impl Native {
         }
     }
 
-    /// Notice URL changes that produce no page-load event (single-page apps, `pushState`), and write the
-    /// geometry of pop-outs that moved.
+    /// Notice URL changes that produce no page-load event (single-page apps, `pushState`), update clipboard history,
+    /// and write the geometry of pop-outs that moved.
     pub fn tick(&mut self) {
+        self.poll_clipboard();
         let changed: Vec<(String, String)> = self
             .children
             .iter()

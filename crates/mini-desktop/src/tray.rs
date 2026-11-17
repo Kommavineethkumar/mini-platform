@@ -93,8 +93,15 @@ fn build_menu(entries: &[MenuEntry]) -> Menu {
 fn install_handlers(proxy: &EventLoopProxy<UserEvent>) {
     let click = Mutex::new(proxy.clone());
     TrayIconEvent::set_event_handler(Some(move |e: TrayIconEvent| {
-        if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e {
-            let _ = click.lock().unwrap_or_else(|p| p.into_inner()).send_event(UserEvent::Tray(TrayCommand::Open));
+        if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, rect, position, .. } = e {
+            let w = rect.size.width as f64;
+            let h = rect.size.height as f64;
+            let (x, y, w, h) = if w > 0.0 && h > 0.0 {
+                (rect.position.x, rect.position.y, w, h)
+            } else {
+                (position.x - 12.0, position.y - 12.0, 24.0, 24.0)
+            };
+            let _ = click.lock().unwrap_or_else(|p| p.into_inner()).send_event(UserEvent::TrayPopover { x, y, w, h });
         }
     }));
     let menu = Mutex::new(proxy.clone());

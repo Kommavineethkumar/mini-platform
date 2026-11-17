@@ -1,0 +1,134 @@
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import {
+  clipboardHistory, menubarSession, paletteSession, parseMenubarSnapshot,
+  receiveAppMenuCommand, receiveClipboardHistory, receiveMenubarShown,
+  receivePaletteDispatch, receivePaletteShown, receiveSystemApps,
+  setAppMenuHandler, setPaletteDispatchHandler, systemApps,
+} from "./desktopBridge";
+import { buildNativeAppMenu } from "./nativeAppMenu";
+import { buildSystemItems, buildTilingItems, formatRelativeTime } from "../frame/palette/system";
+import { MenuBarPopover } from "../pages/menubar/MenuBarPopover";
+
+afterEach(() => {
+  clipboardHistory.value = [];
+  systemApps.value = [];
+  paletteSession.value = { shown: true, locked: false, seq: 0 };
+  menubarSession.value = { shown: true, snapshot: { locked: false, services: 0, routines: 0, pendingApprovals: 0, pausedUntil: null } };
+  vi.restoreAllMocks();
+});
+
+describe("desktopBridge lock redaction & receivers", () => {
+  it("clears clipboard history immediately when locked and refuses incoming clipboard updates", () => {
+    expect(receiveClipboardHistory([{ id: "c1", text: "secret token", copiedAt: 1000 }])).toBe(true);
+    expect(clipboardHistory.value).toHaveLength(1);
+
+    expect(receivePaletteShown({ shown: true, locked: true })).toBe(true);
+    expect(paletteSession.value.locked).toBe(true);
+    expect(clipboardHistory.value).toEqual([]);
+
+    expect(receiveClipboardHistory([{ id: "c2", text: "another secret", copiedAt: 2000 }])).toBe(true);
+    expect(clipboardHistory.value).toEqual([]);
+  });
+
+  it("strictly zeroes menubar counts when locked", () => {
+    expect(parseMenubarSnapshot({
+      locked: true,
+      services: 5,
+      routines: 3,
+      pendingApprovals: 2,
+      pausedUntil: 9999999999,
+      keepRunning: true,
+    })).toEqual({
+      locked: true,
+      services: 0,
+      routines: 0,
+      pendingApprovals: 0,
+      pausedUntil: null,
+      keepRunning: true,
+    });
+
+    receiveMenubarShown({
+      shown: true,
+      snapshot: { locked: false, services: 2, routines: 4, pendingApprovals: 1, pausedUntil: null },
+    });
+    expect(menubarSession.value.snapshot).toMatchObject({
+      locked: false,
+      services: 2,
+      routines: 4,
+      pendingApprovals: 1,
+    });
+  });
+
+  it("receives system apps, palette dispatch, and app menu commands", () => {
+    expect(receiveSystemApps([{ name: "Safari", path: "/Applications/Safari.app", bundleId: "com.apple.Safari" }, { bad: 1 }])).toBe(true);
+    expect(systemApps.value).toEqual([{ name: "Safari", path: "/Applications/Safari.app", bundleId: "com.apple.Safari" }]);
+
+    const onDispatch = vi.fn();
+    setPaletteDispatchHandler(onDispatch);
+    expect(receivePaletteDispatch({ kind: "route", route: "settings" })).toBe(true);
+    expect(onDispatch).toHaveBeenCalledWith({ kind: "route", route: "settings" });
+
+    const onMenu = vi.fn();
+    setAppMenuHandler(onMenu);
+    expect(receiveAppMenuCommand("view.reload")).toBe(true);
+    expect(onMenu).toHaveBeenCalledWith("view.reload");
+  });
+});
+
+describe("nativeAppMenu builder & palette system presets", () => {
+  it("builds Mini defaults when no app pane is focused, and app actions + lifecycle when an app is focused", () => {
+    const def = buildNativeAppMenu(null, undefined, []);
+    expect(def.title).toBe("Mini");
+    expect(def.items.some((i) => i.id === "shell.openPalette")).toBe(true);
+
+    const app = { id: "dev.mini.browser", manifest: { name: "Browser" } } as never;
+    const actions = [
+      { id: "browser.tabs.list.v1", appId: "dev.mini.browser", title: "List Tabs", sideEffect: "none", input: {} },
+      { id: "notes.create.v1", appId: "dev.mini.notes", title: "Create Note", sideEffect: "local", input: {} },
+    ] as never;
+    const menu = buildNativeAppMenu({ id: "v1", appId: "dev.mini.browser", viewId: "main", slot: "pane" }, app, actions);
+    expect(menu.title).toBe("Browser");
+    expect(menu.items.map((i) => i.id)).toEqual(["action:browser.tabs.list.v1", undefined, "view.detach", "view.reload", "view.close"]);
+  });
+
+  it("produces tiling and system palette items and formats relative timestamps", () => {
+    expect(buildTilingItems().map((t) => t.id)).toContain("tile:nextScreen");
+    expect(buildSystemItems(true).map((s) => s.id)).toContain("system:clipboardClear");
+    expect(buildSystemItems(false).map((s) => s.id)).not.toContain("system:clipboardClear");
+    expect(formatRelativeTime(1000, 15_000)).toBe("Just now");
+    expect(formatRelativeTime(1000, 125_000)).toBe("2m ago");
+  });
+});
+
+describe("MenuBarPopover lock UI", () => {
+  it("hides counts when locked and shows metrics when unlocked", () => {
+    const root = document.createElement("div");
+    document.body.appendChild(root);
+
+    receiveMenubarShown({
+      shown: true,
+      snapshot: { locked: true, services: 7, routines: 9, pendingApprovals: 3, pausedUntil: null },
+    });
+    act(() => render(h(MenuBarPopover, {}), root));
+    expect(root.textContent).toContain("Mini is locked");
+    expect(root.textContent).not.toContain("Approvals");
+    expect(root.textContent).toContain("Open & Unlock Mini");
+
+    act(() => {
+      receiveMenubarShown({
+        shown: true,
+        snapshot: { locked: false, services: 2, routines: 5, pendingApprovals: 1, pausedUntil: null },
+      });
+    });
+    expect(root.textContent).toContain("Approvals");
+    expect(root.textContent).toContain("Services");
+    expect(root.textContent).toContain("Routines");
+    expect(root.textContent).toContain("Global Command Palette");
+
+    act(() => render(null, root));
+    root.remove();
+  });
+});

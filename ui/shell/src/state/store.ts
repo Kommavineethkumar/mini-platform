@@ -97,6 +97,11 @@ export const onboarded = signal<boolean>(ls.get("mini.onboarded", false));
 export const windowMode: WindowMode = parseWindowMode(location.search);
 /** A runtime window: its own panes, no sidebar, its layout kept on this device. */
 export const isRuntimeWindow = windowMode.kind === "runtime";
+/** Standalone global floating command palette window (`?palette=1`). */
+export const isPaletteWindow = windowMode.kind === "palette";
+/** Standalone menu bar extra popover window (`?menubar=1`). */
+export const isMenubarWindow = windowMode.kind === "menubar";
+export const isAuxiliaryWindow = isPaletteWindow || isMenubarWindow;
 /** The view a runtime window was opened with. Kept for callers that still ask "is this a pop-out". */
 export const popMode = windowMode.kind === "runtime" ? (windowMode.seed ?? null) : null;
 /** This window's runtime: the views here share it (workspace, handoff). A torn-off view starts a new one. */
@@ -1216,8 +1221,34 @@ function wireRuntimes() {
 }
 
 // ------------------------------------------------------------------ startup
+let auxStarted = false;
+export async function initAuxiliary() {
+  if (auxStarted) return;
+  auxStarted = true;
+  if (isMenubarWindow) {
+    boot.value = { state: "ready" };
+    return;
+  }
+  try {
+    await bootstrap();
+    const [appList, settings] = await Promise.all([
+      api.apps().catch(() => [] as InstalledApp[]),
+      api.coreSettings().catch(() => null),
+    ]);
+    const t = themeFromSettings(settings);
+    if (t) { themePref.value = t; ls.set("mini.theme", t); }
+    motionSync.sync(settings);
+    apps.value = appList;
+    boot.value = { state: "ready" };
+  } catch (e) {
+    auxStarted = false;
+    boot.value = { state: "error", error: explain(e) };
+  }
+}
+
 let started = false;
 export async function init() {
+  if (isAuxiliaryWindow) { await initAuxiliary(); return; }
   if (started) return;
   started = true;
   try {

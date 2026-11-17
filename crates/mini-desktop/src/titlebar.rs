@@ -67,6 +67,18 @@ fn overlay(wb: WindowBuilder) -> WindowBuilder {
     wb
 }
 
+/// Borderless floating utility panel (used only for transient overlays like the global palette and menu bar popover;
+/// never for main or pop-out shell windows, which must go through [`TitleBar::apply`]).
+pub fn floating_panel_builder(title: &str, width: f64, height: f64) -> WindowBuilder {
+    WindowBuilder::new()
+        .with_title(title)
+        .with_inner_size(tao::dpi::LogicalSize::new(width, height))
+        .with_decorations(false)
+        .with_transparent(true)
+        .with_visible(false)
+        .with_always_on_top(true)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

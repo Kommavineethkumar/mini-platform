@@ -321,6 +321,38 @@ pub fn global_shortcuts_script(msg: &Value) -> String {
     format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.globalShortcuts && window.__MINI_SHELL__.globalShortcuts({})", js_json(msg))
 }
 
+/// Notify the floating palette window when shown or hidden: `window.__MINI_SHELL__.paletteShown({shown, locked})`.
+pub fn palette_shown_script(shown: bool, locked: bool) -> String {
+    let msg = json!({ "shown": shown, "locked": locked });
+    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.paletteShown && window.__MINI_SHELL__.paletteShown({})", js_json(&msg))
+}
+
+/// Dispatch an action selected in the floating palette into the main shell: `window.__MINI_SHELL__.paletteDispatch(payload)`.
+pub fn palette_dispatch_script(payload: &Value) -> String {
+    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.paletteDispatch && window.__MINI_SHELL__.paletteDispatch({})", js_json(payload))
+}
+
+/// Push clipboard history entries to the floating palette / shell: `window.__MINI_SHELL__.clipboardHistory(list)`.
+pub fn clipboard_history_script(entries: &Value) -> String {
+    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.clipboardHistory && window.__MINI_SHELL__.clipboardHistory({})", js_json(entries))
+}
+
+/// Push installed OS applications list to the floating palette / shell: `window.__MINI_SHELL__.systemApps(list)`.
+pub fn system_apps_script(apps: &Value) -> String {
+    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.systemApps && window.__MINI_SHELL__.systemApps({})", js_json(apps))
+}
+
+/// Notify the menu bar popover of visibility and latest background glance snapshot.
+pub fn menubar_shown_script(shown: bool, snapshot: &Value) -> String {
+    let msg = json!({ "shown": shown, "snapshot": snapshot });
+    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.menubarShown && window.__MINI_SHELL__.menubarShown({})", js_json(&msg))
+}
+
+/// Trigger a dynamic focused-app command from the native macOS App Menu.
+pub fn app_menu_command_script(command_id: &str) -> String {
+    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.appMenuCommand && window.__MINI_SHELL__.appMenuCommand({})", js_string(command_id))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -497,5 +529,21 @@ mod tests {
         assert!(b.contains("popBack({") && b.contains("\"appId\":\"dev.mini.notes\""));
         let p = pop_params_script(&json!({"tabId": "t1", "routedTo": "pop_win_2"}));
         assert!(p.contains("popParams({") && p.contains("\"tabId\":\"t1\""));
+    }
+
+    #[test]
+    fn palette_menubar_and_app_menu_scripts_call_the_shell_hooks() {
+        let shown = palette_shown_script(true, false);
+        assert!(shown.contains("paletteShown({") && shown.contains("\"shown\":true") && shown.contains("\"locked\":false"));
+        let dispatch = palette_dispatch_script(&json!({"kind": "open", "appId": "dev.mini.notes\u{2028}"}));
+        assert!(dispatch.contains("paletteDispatch({") && !dispatch.contains('\u{2028}'));
+        let cb = clipboard_history_script(&json!([{"id": "cb_1", "text": "hello\u{2029}"}]));
+        assert!(cb.contains("clipboardHistory([") && !cb.contains('\u{2029}'));
+        let apps = system_apps_script(&json!([{"name": "Safari", "path": "/Applications/Safari.app", "category": "Applications"}]));
+        assert!(apps.contains("systemApps([") && apps.contains("\"Safari\""));
+        let mb = menubar_shown_script(true, &json!({"locked": false}));
+        assert!(mb.contains("menubarShown({") && mb.contains("\"shown\":true"));
+        let cmd = app_menu_command_script("newTab");
+        assert_eq!(cmd, "window.__MINI_SHELL__ && window.__MINI_SHELL__.appMenuCommand && window.__MINI_SHELL__.appMenuCommand(\"newTab\")");
     }
 }

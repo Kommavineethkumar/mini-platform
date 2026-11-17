@@ -158,8 +158,10 @@ it("gives browser pop-outs distinct view identities", () => {
 import { isPrimary, onWindows, parseWindowMode, parseWindowsMeta, runtimeUrl, windowList, windowsMeta } from "./popWindows";
 
 describe("window mode", () => {
-  it("reads the address of the main window and of runtime windows", () => {
+  it("reads the address of the main window, auxiliary windows, and runtime windows", () => {
     expect(parseWindowMode("")).toEqual({ kind: "main" });
+    expect(parseWindowMode("?palette=1")).toEqual({ kind: "palette" });
+    expect(parseWindowMode("?menubar=1")).toEqual({ kind: "menubar" });
     expect(parseWindowMode("?pop=dev.mini.agent%2Fmain")).toEqual({ kind: "runtime", seed: { appId: "dev.mini.agent", viewId: "main" } });
     expect(parseWindowMode("?pop=a%2Fmain&runtime=rt_abcdefghij")).toEqual({ kind: "runtime", seed: { appId: "a", viewId: "main" }, runtimeId: "rt_abcdefghij" });
     expect(parseWindowMode("?runtime=rt_abcdefghij")).toEqual({ kind: "runtime", runtimeId: "rt_abcdefghij" });

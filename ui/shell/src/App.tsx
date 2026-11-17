@@ -5,24 +5,41 @@ import { installUiInvoke } from "./frame/uiInvoke";
 import { IntentChooser, installIntents } from "./frame/IntentChooser";
 import "./state/developerMode"; // answers the bridge message `developerMode.ask`
 import { pushAllSettings, pushSettingsNow } from "./frame/settingsPush";
-import { boot, firstRun, hooks, init, isRuntimeWindow } from "./state/store";
+import {
+  boot, firstRun, hooks, init, isAuxiliaryWindow, isMenubarWindow, isPaletteWindow, isRuntimeWindow, resolvedTheme,
+} from "./state/store";
 import { RuntimeWindow } from "./frame/PopWindow";
 import { useLockScreen } from "./frame/LockScreen";
 import { wireRemoteSync } from "./state/remoteSync";
 import { wireAudience } from "./state/audience";
 import { wireSuggestions } from "./state/suggestions"; // widget suggestions (AK10)
+import { Palette } from "./frame/Palette";
+import { MenuBarPopover } from "./pages/menubar/MenuBarPopover";
+import { postDesktop } from "./state/popWindows";
 
 export function App() {
   useEffect(() => {
-    installUiInvoke();
-    installIntents();
-    hooks.afterApps = () => { void pushAllSettings(); };
-    hooks.pushSettings = pushSettingsNow;
+    if (!isAuxiliaryWindow) {
+      installUiInvoke();
+      installIntents();
+      hooks.afterApps = () => { void pushAllSettings(); };
+      hooks.pushSettings = pushSettingsNow;
+    }
     void init();
   }, []);
   const b = boot.value;
-  useEffect(() => { if (b.state === "ready") { wireAudience(); wireSuggestions(); if (!isRuntimeWindow) wireRemoteSync(); } }, [b.state]); // who is looking at widgets: locked, presenting, org ceilings (AK9)
-  useLockScreen(b.state === "ready" && !firstRun.value, !isRuntimeWindow); // the lock screen and auto-lock (data-protection.md DP9)
+  useEffect(() => {
+    if (b.state === "ready" && !isAuxiliaryWindow) {
+      wireAudience();
+      wireSuggestions();
+      if (!isRuntimeWindow) wireRemoteSync();
+    }
+  }, [b.state]); // who is looking at widgets: locked, presenting, org ceilings (AK9)
+  useEffect(() => {
+    if (isAuxiliaryWindow) postDesktop({ type: "window", op: "appearance", value: resolvedTheme.value });
+  }, [resolvedTheme.value]);
+  useLockScreen(b.state === "ready" && !firstRun.value, !isRuntimeWindow && !isAuxiliaryWindow); // the lock screen and auto-lock (data-protection.md DP9)
+  if (isMenubarWindow) return <MenuBarPopover />;
   if (b.state === "loading") return <div class="boot" role="status"><Icon name="agent" size={22} />Connecting to Mini…</div>;
   if (b.state === "error") {
     return (
@@ -34,6 +51,7 @@ export function App() {
       </div>
     );
   }
+  if (isPaletteWindow) return <Palette standalone />;
   if (isRuntimeWindow) return <><RuntimeWindow /><IntentChooser /></>;
   if (firstRun.value && hasOnboardingPage()) return <Gate />;
   return <><Frame /><IntentChooser /></>;

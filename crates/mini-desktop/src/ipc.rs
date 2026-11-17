@@ -218,6 +218,16 @@ pub fn pop_url(host_url: &str, req: &WindowRequest) -> String {
     url
 }
 
+/// The shell address loaded by the standalone floating command palette (`paletteMode`).
+pub fn palette_url(host_url: &str) -> String {
+    format!("{}/?palette=1", host_url.trim_end_matches('/'))
+}
+
+/// The shell address loaded by the menu bar extra popover (`menubarMode`).
+pub fn menubar_url(host_url: &str) -> String {
+    format!("{}/?menubar=1", host_url.trim_end_matches('/'))
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum WindowOp {
     Minimize,
@@ -306,6 +316,15 @@ pub struct WindowRequest {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub struct AppMenuItem {
+    pub id: String,
+    pub label: String,
+    pub shortcut: Option<String>,
+    pub separator: bool,
+    pub enabled: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub enum ShellIpc {
     Window(WindowOp),
     /// Any shell window may ask (only shell webviews carry the IPC nonce); the new window is placed beside the one
@@ -334,6 +353,26 @@ pub enum ShellIpc {
     /// `{type:"shortcut.register", name, accelerator}` / `{type:"shortcut.unregister", name}`: a system-wide shortcut (CR IS1).
     /// Only the main window's shell may ask.
     Shortcut(ShortcutIpc),
+    /// `{type:"palette.close"}`: hide the floating command palette window.
+    PaletteClose,
+    /// `{type:"palette.ready"}`: floating palette mounted and asks for clipboard history + installed OS apps.
+    PaletteReady,
+    /// `{type:"palette.dispatch", payload:{...}}`: forward an action from the floating palette to the main shell.
+    PaletteDispatch { payload: Value },
+    /// `{type:"menubar.close"}`: hide the menu bar popover window.
+    MenubarClose,
+    /// `{type:"menubar.ready"}`: menu bar popover mounted and asks for latest glance snapshot.
+    MenubarReady,
+    /// `{type:"menubar.action", op, params?}`: execute a quick action from the menu bar popover.
+    MenubarAction { op: String, params: Option<Value> },
+    /// `{type:"window.tile", op}`: tile/position the active Mini window.
+    WindowTile { op: crate::window_state::TileOp },
+    /// `{type:"system.launchApp", path}`: launch a validated OS application bundle.
+    LaunchSystemApp { path: String },
+    /// `{type:"clipboard.clear"}`: clear clipboard history and pasteboard.
+    ClipboardClear,
+    /// `{type:"menu.app", title, items}`: sync the focused Mini app's commands into the native App menu.
+    AppMenuSync { title: String, items: Vec<AppMenuItem> },
     /// `{type:"log", level:"warn"|"error", text}`: a console warning or error of the shell itself (never of an app
     /// frame: those lack the nonce) for the log file. The text is capped, and the log writer scrubs it.
     Log { error: bool, text: String },
@@ -343,6 +382,41 @@ pub enum ShellIpc {
 pub enum ShortcutIpc {
     Register { name: String, accelerator: String },
     Unregister { name: String },
+}
+
+fn parse_tile_op(op: &str) -> MiniResult<crate::window_state::TileOp> {
+    use crate::window_state::TileOp;
+    match op {
+        "left" => Ok(TileOp::Left),
+        "right" => Ok(TileOp::Right),
+        "top" => Ok(TileOp::Top),
+        "bottom" => Ok(TileOp::Bottom),
+        "maximize" => Ok(TileOp::Maximize),
+        "center" => Ok(TileOp::Center),
+        "nextScreen" => Ok(TileOp::NextScreen),
+        _ => Err(MiniError::invalid("op must be left, right, top, bottom, maximize, center or nextScreen.")),
+    }
+}
+
+fn parse_app_menu_items(v: &Value) -> MiniResult<Vec<AppMenuItem>> {
+    let list = v.get("items").and_then(|x| x.as_array()).ok_or_else(|| MiniError::invalid("items must be an array."))?;
+    if list.len() > 32 {
+        return Err(MiniError::invalid("Too many app menu items."));
+    }
+    let mut out = Vec::with_capacity(list.len());
+    for item in list {
+        let sep = item.get("separator").and_then(|x| x.as_bool()).unwrap_or(false);
+        if sep {
+            out.push(AppMenuItem { id: String::new(), label: String::new(), shortcut: None, separator: true, enabled: true });
+            continue;
+        }
+        let id = item.get("id").and_then(|x| x.as_str()).filter(|s| is_id(s, false)).ok_or_else(|| MiniError::invalid("menu item id is invalid."))?.to_string();
+        let label = item.get("label").and_then(|x| x.as_str()).map(clean_text).filter(|s| !s.trim().is_empty()).ok_or_else(|| MiniError::invalid("menu item label is required."))?;
+        let shortcut = item.get("shortcut").and_then(|x| x.as_str()).map(|s| s.chars().filter(|c| !c.is_control()).take(16).collect());
+        let enabled = item.get("enabled").and_then(|x| x.as_bool()).unwrap_or(true);
+        out.push(AppMenuItem { id, label, shortcut, separator: false, enabled });
+    }
+    Ok(out)
 }
 
 /// Parse one message: `{"type":"window","op":"minimize|zoom|close|startDrag|moveBack"}`,
@@ -442,6 +516,33 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
             }
             let accelerator = v.get("accelerator").and_then(|x| x.as_str()).filter(|x| !x.is_empty() && x.len() <= 64 && !x.chars().any(|c| c.is_control())).ok_or_else(|| MiniError::invalid("accelerator must be a short text."))?.to_string();
             Ok(ShellIpc::Shortcut(ShortcutIpc::Register { name, accelerator }))
+        }
+        Some("palette.close") => Ok(ShellIpc::PaletteClose),
+        Some("palette.ready") => Ok(ShellIpc::PaletteReady),
+        Some("palette.dispatch") => {
+            let payload = v.get("payload").filter(|p| p.is_object()).cloned().ok_or_else(|| MiniError::invalid("payload must be an object."))?;
+            Ok(ShellIpc::PaletteDispatch { payload })
+        }
+        Some("menubar.close") => Ok(ShellIpc::MenubarClose),
+        Some("menubar.ready") => Ok(ShellIpc::MenubarReady),
+        Some("menubar.action") => {
+            let op = v.get("op").and_then(|x| x.as_str()).filter(|s| is_id(s, false)).ok_or_else(|| MiniError::invalid("op is required."))?.to_string();
+            let params = v.get("params").filter(|p| !p.is_null()).cloned();
+            Ok(ShellIpc::MenubarAction { op, params })
+        }
+        Some("window.tile") => {
+            let op = v.get("op").and_then(|x| x.as_str()).ok_or_else(|| MiniError::invalid("op is required."))?;
+            Ok(ShellIpc::WindowTile { op: parse_tile_op(op)? })
+        }
+        Some("system.launchApp") => {
+            let path = v.get("path").and_then(|x| x.as_str()).filter(|s| !s.is_empty() && s.len() <= 1024 && !s.chars().any(|c| c.is_control())).ok_or_else(|| MiniError::invalid("path is required."))?.to_string();
+            Ok(ShellIpc::LaunchSystemApp { path })
+        }
+        Some("clipboard.clear") => Ok(ShellIpc::ClipboardClear),
+        Some("menu.app") => {
+            let title = v.get("title").and_then(|x| x.as_str()).map(clean_text).filter(|s| !s.trim().is_empty()).unwrap_or_else(|| "App".to_string());
+            let items = parse_app_menu_items(&v)?;
+            Ok(ShellIpc::AppMenuSync { title, items })
         }
         Some("openExternal") => {
             let url = v.get("url").and_then(|u| u.as_str()).ok_or_else(|| MiniError::invalid("url is required."))?;
@@ -875,5 +976,38 @@ mod tests {
         assert_eq!(pop_url("http://127.0.0.1:7410/", &req(Some(serde_json::json!({"a": "b c&d"})))), "http://127.0.0.1:7410/?pop=dev.mini.notes%2Fmain&params=%7B%22a%22%3A%22b%20c%26d%22%7D");
         assert_eq!(percent_encode("é/?#"), "%C3%A9%2F%3F%23");
         assert!(!pop_url("http://h", &req(None)).contains("token"));
+    }
+
+    #[test]
+    fn palette_menubar_tiling_and_app_menu_ipc_parse() {
+        assert_eq!(palette_url("http://127.0.0.1:7410/"), "http://127.0.0.1:7410/?palette=1");
+        assert_eq!(menubar_url("http://127.0.0.1:7410"), "http://127.0.0.1:7410/?menubar=1");
+        assert_eq!(parse(r#"{"type":"palette.close"}"#).unwrap(), ShellIpc::PaletteClose);
+        assert_eq!(parse(r#"{"type":"palette.ready"}"#).unwrap(), ShellIpc::PaletteReady);
+        assert_eq!(
+            parse(r#"{"type":"palette.dispatch","payload":{"kind":"open","appId":"dev.mini.notes"}}"#).unwrap(),
+            ShellIpc::PaletteDispatch { payload: serde_json::json!({"kind": "open", "appId": "dev.mini.notes"}) }
+        );
+        assert!(parse(r#"{"type":"palette.dispatch","payload":"bad"}"#).is_err());
+        assert_eq!(parse(r#"{"type":"menubar.close"}"#).unwrap(), ShellIpc::MenubarClose);
+        assert_eq!(parse(r#"{"type":"menubar.ready"}"#).unwrap(), ShellIpc::MenubarReady);
+        assert_eq!(
+            parse(r#"{"type":"menubar.action","op":"openApp","params":{"appId":"dev.mini.voice"}}"#).unwrap(),
+            ShellIpc::MenubarAction { op: "openApp".into(), params: Some(serde_json::json!({"appId": "dev.mini.voice"})) }
+        );
+        assert_eq!(parse(r#"{"type":"window.tile","op":"nextScreen"}"#).unwrap(), ShellIpc::WindowTile { op: crate::window_state::TileOp::NextScreen });
+        assert!(parse(r#"{"type":"window.tile","op":"diagonal"}"#).is_err());
+        assert_eq!(parse(r#"{"type":"system.launchApp","path":"/Applications/Safari.app"}"#).unwrap(), ShellIpc::LaunchSystemApp { path: "/Applications/Safari.app".into() });
+        assert_eq!(parse(r#"{"type":"clipboard.clear"}"#).unwrap(), ShellIpc::ClipboardClear);
+        assert_eq!(
+            parse(r#"{"type":"menu.app","title":"Browser","items":[{"id":"newTab","label":"New Tab","shortcut":"t"},{"separator":true}]}"#).unwrap(),
+            ShellIpc::AppMenuSync {
+                title: "Browser".into(),
+                items: vec![
+                    AppMenuItem { id: "newTab".into(), label: "New Tab".into(), shortcut: Some("t".into()), separator: false, enabled: true },
+                    AppMenuItem { id: String::new(), label: String::new(), shortcut: None, separator: true, enabled: true },
+                ],
+            }
+        );
     }
 }

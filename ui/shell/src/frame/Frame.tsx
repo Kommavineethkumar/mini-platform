@@ -2,11 +2,15 @@
 import { effect } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button } from "@mini/kit";
+import type { ActionInfo } from "@mini/types";
+import { api } from "../api/client";
 import { columns } from "../state/layout";
 import {
-  closeView, confirmDlg, dragging, finishOnboarding, focusView, focused, appById, itemTitle, layout, moveDialogFor, navigate, newWorkspaceOpen, openCore, paletteOpen, reviewRequestId, incomingReviewId,
+  apps, catalogVersion, closeView, confirmDlg, dragging, finishOnboarding, focusView, focused, appById, itemTitle, layout, moveDialogFor, navigate, newWorkspaceOpen, openCore, paletteOpen, reviewRequestId, incomingReviewId,
   setMode, shortcutsOpen, sidebarHidden, sidebarHoverReveal, sidebarMode, sidebarSheet, sidebarTint, sidebarWidth, sidebarTransparency, titles, activeLabel, islandOpen, resolvedTheme, soloPane,
 } from "../state/store";
+import { pushFocusedAppMenu, runNativeAppMenuCommand } from "../state/nativeAppMenu";
+import { setAppMenuHandler } from "../state/desktopBridge";
 import { installOcclusion, occlude, postDesktop } from "../state/occlusion";
 import { closeThisWindow } from "../state/popWindows";
 import { installMenus } from "../state/menus";
@@ -199,6 +203,18 @@ export function Frame() {
   useEffect(() => { cancelPeek(); }, [mode]);
   useEffect(() => cancelPeek, []);
   const f = focused.value;
+  const [menuActions, setMenuActions] = useState<ActionInfo[]>([]);
+  const menuActionsRef = useRef<ActionInfo[]>([]);
+  menuActionsRef.current = menuActions;
+  useEffect(() => {
+    if (!desktop) return;
+    setAppMenuHandler((cmd) => { void runNativeAppMenuCommand(cmd, menuActionsRef.current); });
+    api.actions().then(setMenuActions).catch(() => {});
+  }, [catalogVersion.value, apps.value.length]);
+  useEffect(() => {
+    if (!desktop || !traffic) return;
+    pushFocusedAppMenu(f, f ? appById.value.get(f.appId) : undefined, menuActions);
+  }, [f?.id, f?.appId, menuActions, apps.value]);
   useEffect(() => {
     const live = f ? titles.value[f.id]?.title : "";
     const t = f ? live || itemTitle(f).title || itemTitle(f).app : "";

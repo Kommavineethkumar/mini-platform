@@ -1,6 +1,8 @@
 // Command palette (S4). One field, scopes, results from actions / apps / views / core pages, schema-driven forms.
-// On top: the calculator and unit converter (P3) and quicklinks (P5, `palette.quicklinks`); below: open tabs,
-// bookmarks, history and agent chats from installed apps (P6). WAI-ARIA combobox + listbox (Z1).
+// On top: the calculator and unit converter (P3) and quicklinks (P5, `palette.quicklinks`); below: clipboard history,
+// window tiling, installed OS apps, system commands, and open tabs/bookmarks/history/agent chats from installed apps (P6).
+// Supports both in-window modal (`Palette`) and standalone floating native window (`<Palette standalone />`).
+// WAI-ARIA combobox + listbox (Z1).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Icon, Kbd, Pill, Segmented, Tile, formatShortcut, useFocusScope, textPx } from "@mini/kit";
 import type { ActionInfo } from "@mini/types";
@@ -22,10 +24,27 @@ import { readSetting } from "../state/store";
 import { entries as sidebarEntries } from "../state/sidebar";
 import { sidebarCommand } from "./sidebar/commands";
 import { BUILTIN_SNIPPETS, SYMBOLS, expandSnippet, readSnippets, saveSnippets, type Snippet } from "./palette/content";
+import { buildSystemItems, buildTilingItems, formatRelativeTime, type SystemCommandId } from "./palette/system";
+import {
+  clearClipboardHistory, clipboardHistory, closeFloatingPalette, dispatchPalettePayload,
+  launchSystemApp, paletteSession, requestPaletteReady, sendMenubarAction, systemApps,
+  tileActiveWindow, type ClipboardEntry, type SystemApp, type TileOp,
+} from "../state/desktopBridge";
+import { isDesktop } from "../state/popWindows";
 import "./palette.css";
 
-type PaletteScope = Scope | "snippets" | "emoji";
-const SCOPES: { value: PaletteScope; label: string }[] = [{ value: "all", label: "All" }, { value: "actions", label: "Actions" }, { value: "apps", label: "Apps" }, { value: "views", label: "Views" }, { value: "settings", label: "Settings" }, { value: "snippets", label: "Snippets" }, { value: "emoji", label: "Emoji" }];
+type PaletteScope = Scope | "clipboard" | "windows" | "snippets" | "emoji";
+const SCOPES: { value: PaletteScope; label: string }[] = [
+  { value: "all", label: "All" },
+  { value: "actions", label: "Actions" },
+  { value: "apps", label: "Apps" },
+  { value: "views", label: "Views" },
+  { value: "settings", label: "Settings" },
+  { value: "clipboard", label: "Clipboard" },
+  { value: "windows", label: "Windows" },
+  { value: "snippets", label: "Snippets" },
+  { value: "emoji", label: "Emoji" },
+];
 const SETTINGS_SECTIONS: [string, string, string[]][] = [
   ["general", "General", ["theme", "appearance", "dark", "light", "sidebar", "start page"]],
   ["workspaces", "Workspaces", ["folders", "local"]],
@@ -73,9 +92,13 @@ export function verbItems(text: string, actions: readonly ActionInfo[]): Palette
   return out;
 }
 
-async function copyText(text: string) {
-  try { await navigator.clipboard.writeText(text); toast(`Copied ${text}`, { icon: "copy" }); }
-  catch { toast("Mini could not copy that. Select the result and copy it.", { icon: "warn" }); }
+async function copyText(text: string, showToast = true) {
+  try {
+    await navigator.clipboard.writeText(text);
+    if (showToast) toast(`Copied ${text}`, { icon: "copy" });
+  } catch {
+    if (showToast) toast("Mini could not copy that. Select the result and copy it.", { icon: "warn" });
+  }
 }
 
 const SIDE_LABEL: Record<string, string> = { none: "Read only", local: "Local change", external: "Sends data out", destructive: "Destructive" };
@@ -161,8 +184,24 @@ function FieldInput({ f, value, error, onChange, onEnter, inputRef }: { f: Field
   );
 }
 
-export function Palette() {
-  const [q, setQ] = useState(paletteSeed.value);
+function TilePreview({ op }: { op: TileOp }) {
+  const style =
+    op === "left" ? { gridColumn: "1 / 2", gridRow: "1 / 3" }
+    : op === "right" ? { gridColumn: "2 / 3", gridRow: "1 / 3" }
+    : op === "top" ? { gridColumn: "1 / 3", gridRow: "1 / 2" }
+    : op === "bottom" ? { gridColumn: "1 / 3", gridRow: "2 / 3" }
+    : op === "maximize" ? { gridColumn: "1 / 3", gridRow: "1 / 3" }
+    : op === "center" ? { gridColumn: "1 / 3", gridRow: "1 / 3", margin: "5px 10px" }
+    : { gridColumn: "2 / 3", gridRow: "1 / 3" };
+  return (
+    <div class="pal-tile-preview" aria-hidden="true">
+      <div class="pal-tile-box" style={style} />
+    </div>
+  );
+}
+
+export function Palette({ standalone = false }: import("preact").RenderableProps<{ standalone?: boolean }>) {
+  const [q, setQ] = useState(standalone ? "" : paletteSeed.value);
   const [scope, setScope] = useState<PaletteScope>("all");
   const [snippets, setSnippets] = useState<Snippet[]>(readSnippets);
   const [editingSnippet, setEditingSnippet] = useState(false);
@@ -175,54 +214,139 @@ export function Palette() {
   const root = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const firstField = useRef<HTMLElement | null>(null);
-  const close = () => { paletteOpen.value = false; paletteSeed.value = ""; };
+
+  const session = paletteSession.value;
+  const locked = standalone && session.locked;
+  const clipEntries = clipboardHistory.value;
+  const osApps = systemApps.value;
+
+  const close = () => {
+    if (standalone) {
+      setQ("");
+      setScope("all");
+      setSel(0);
+      setEditingSnippet(false);
+      closeFloatingPalette();
+      return;
+    }
+    paletteOpen.value = false;
+    paletteSeed.value = "";
+  };
   useFocusScope(root, { onEscape: close, trap: true, autofocus: false });
-  // Native pages are drawn above the shell: swap them for pictures while the palette is open.
-  useEffect(() => occlude("palette"), []);
+  // Native pages are drawn above the shell: swap them for pictures while the inline palette is open.
+  useEffect(() => (standalone ? undefined : occlude("palette")), [standalone]);
+
+  useEffect(() => {
+    if (isDesktop()) requestPaletteReady();
+  }, []);
+
+  // Re-opening the floating palette clears previous query and focuses the search bar immediately.
+  useEffect(() => {
+    if (!standalone) return;
+    setQ("");
+    setScope("all");
+    setSel(0);
+    setEditingSnippet(false);
+    requestAnimationFrame(() => input.current?.focus());
+  }, [standalone, session.seq]);
 
   // Quicklinks (P5) come from core settings each time the palette opens.
   const [links, setLinks] = useState<Quicklink[]>([]);
-  useEffect(() => { api.coreSettings().then((cs) => setLinks(parseQuicklinks(readSetting<unknown>(cs as Record<string, unknown>, QUICKLINKS_KEY, [])))).catch(() => {}); }, []);
-  // Other apps' things (P6), a moment after typing stops. Older answers stay until the new one lands, filtered to the query.
+  useEffect(() => {
+    if (locked) { setLinks([]); return; }
+    api.coreSettings().then((cs) => setLinks(parseQuicklinks(readSetting<unknown>(cs as Record<string, unknown>, QUICKLINKS_KEY, [])))).catch(() => {});
+  }, [locked]);
+
+  // Other apps' things (P6), a moment after typing stops. Disabled while Mini is locked.
   const [cross, setCross] = useState<{ q: string; hits: CrossHit[] }>({ q: "", hits: [] });
-  // What this person uses often rises among similar matches (counts kept on this device).
   useEffect(() => { void loadUsage(); }, []);
   const usage = useMemo(() => usageCounts(usageInfo.value), [usageInfo.value]);
   useEffect(() => {
     const query = q.trim();
-    if (scope !== "all" || query.length < CROSS_MIN_CHARS || !actions.length) { setCross({ q: "", hits: [] }); return; }
+    if (locked || scope !== "all" || query.length < CROSS_MIN_CHARS || !actions.length) { setCross({ q: "", hits: [] }); return; }
     let live = true;
     const t = setTimeout(() => { void crossSearch(query, actions, api.invoke).then((hits) => { if (live) setCross({ q: query, hits }); }); }, 180);
     return () => { live = false; clearTimeout(t); };
-  }, [q, scope, actions]);
+  }, [q, scope, actions, locked]);
 
-  // Focus before the first paint so keys typed right after ⌘K are not lost.
+  // Focus before the first paint so keys typed right after ⌘K / ⇧⌘K are not lost.
   useLayoutEffect(() => { input.current?.focus(); }, []);
   useEffect(() => { api.actions().then(setActions).catch(() => {}); }, [catalogVersion.value, apps.value.length]);
 
   const all = useMemo(() => buildItems(actions), [actions, apps.value, catalogVersion.value]);
-  const agent = agentApp.value;
+  const tilingItems = useMemo(() => (isDesktop() || standalone ? buildTilingItems() : []), [standalone]);
+  const systemItems = useMemo(() => (isDesktop() || standalone ? buildSystemItems(!locked) : []), [standalone, locked]);
+  const agent = locked ? null : agentApp.value;
   const calc = useMemo(() => (scope === "all" ? calculate(q) : null), [q, scope]);
-  const linkHits = useMemo(() => (scope === "all" ? matchQuicklinks(links, q) : []), [links, q, scope]);
+  const linkHits = useMemo(() => (scope === "all" && !locked ? matchQuicklinks(links, q) : []), [links, q, scope, locked]);
+
   const ranked = useMemo(() => {
     const query = q.trim();
-    const shownCross = scope === "all" && query.length >= CROSS_MIN_CHARS ? cross.hits.filter((h) => (APP_SEARCHED.has(h.kind) && cross.q === query) || matches(query, h.title, h.url, h.sub, h.hay)) : [];
-    // Nothing typed yet: the most used items come first inside their groups.
+    const shownCross = !locked && scope === "all" && query.length >= CROSS_MIN_CHARS
+      ? cross.hits.filter((h) => (APP_SEARCHED.has(h.kind) && cross.q === query) || matches(query, h.title, h.url, h.sub, h.hay))
+      : [];
+
     let pool = all;
-    if (!query) { const recent = recentItems(all, usage, all.length); const seen = new Set(recent.map((i) => i.id)); pool = [...recent, ...all.filter((i) => !seen.has(i.id))]; }
+    if (!query) {
+      const recent = recentItems(all, usage, all.length);
+      const seen = new Set(recent.map((i) => i.id));
+      pool = [...recent, ...all.filter((i) => !seen.has(i.id))];
+    }
+
     const extra: PaletteItem[] = [];
-    if (scope === "all" || scope === "snippets") for (const snippet of [...BUILTIN_SNIPPETS, ...snippets]) {
-      extra.push({ id: `snippet:${snippet.id}`, kind: "view", title: snippet.title, sub: snippet.text, keywords: ["snippet"], data: { snippet } });
+    if ((scope === "all" || scope === "clipboard") && !locked) {
+      for (const entry of clipEntries) {
+        const rel = formatRelativeTime(entry.copiedAt);
+        extra.push({
+          id: `clip:${entry.id}`,
+          kind: "clipboard",
+          title: entry.preview,
+          sub: rel ? `${rel} · ${entry.text.length} chars` : `${entry.text.length} chars`,
+          keywords: ["clipboard", "copy", "paste"],
+          icon: "copy",
+          data: entry,
+        });
+      }
     }
-    if (scope === "all" || scope === "emoji") for (const symbol of SYMBOLS) {
-      extra.push({ id: `symbol:${symbol.name}`, kind: "view", title: `${symbol.value} ${symbol.name}`, sub: "Emoji & symbols", keywords: symbol.aliases, data: { symbol: symbol.value } });
+    if (scope === "all" || scope === "windows") {
+      extra.push(...tilingItems);
     }
-    const standard = scope === "snippets" || scope === "emoji" ? [] : rankItems(pool, q, scope, 6, usage);
-    const r = [...topItems(calc, linkHits), ...standard, ...rankItems(extra, q, "all", query || scope !== "all" ? extra.length : 3), ...crossItems(shownCross)];
-    if (scope === "all") r.push(...verbItems(query, actions));
+    if ((scope === "all" || scope === "apps") && !locked) {
+      for (const sys of osApps) {
+        extra.push({
+          id: `sysapp:${sys.path}`,
+          kind: "sysapp",
+          title: sys.name,
+          sub: sys.path,
+          keywords: ["app", "application", sys.bundleId ?? ""],
+          icon: "laptop",
+          data: sys,
+        });
+      }
+    }
+    if (scope === "all" || scope === "actions") {
+      extra.push(...systemItems);
+    }
+    if (scope === "all" || scope === "snippets") {
+      for (const snippet of [...BUILTIN_SNIPPETS, ...snippets]) {
+        extra.push({ id: `snippet:${snippet.id}`, kind: "view", title: snippet.title, sub: snippet.text, keywords: ["snippet"], data: { snippet } });
+      }
+    }
+    if (scope === "all" || scope === "emoji") {
+      for (const symbol of SYMBOLS) {
+        extra.push({ id: `symbol:${symbol.name}`, kind: "view", title: `${symbol.value} ${symbol.name}`, sub: "Emoji & symbols", keywords: symbol.aliases, data: { symbol: symbol.value } });
+      }
+    }
+
+    const standardScope = scope === "clipboard" || scope === "windows" || scope === "snippets" || scope === "emoji";
+    const standard = standardScope ? [] : rankItems(locked ? pool.filter((i) => i.kind !== "action") : pool, q, scope, 6, usage);
+    const rankedExtra = rankItems(extra, q, "all", query || scope !== "all" ? extra.length : 3);
+    const r = [...topItems(calc, linkHits), ...standard, ...rankedExtra, ...crossItems(shownCross)];
+    if (scope === "all" && !locked) r.push(...verbItems(query, actions));
     if (q.trim() && agent && scope === "all") r.push({ id: "agent:ask", kind: "agent", title: `Ask the agent: "${q.length > 40 ? q.slice(0, 40) + "…" : q}"`, sub: "agent.session.create.v1", icon: "agent", data: { text: q } });
     return r;
-  }, [all, q, scope, agent, calc, linkHits, cross, usage, actions, snippets]);
+  }, [all, q, scope, agent, calc, linkHits, cross, usage, actions, snippets, locked, clipEntries, tilingItems, osApps, systemItems]);
+
   const groups = useMemo(() => groupByKind(ranked), [ranked]);
   const flat = groups.flatMap((g) => g.items);
   const cur = flat[Math.min(sel, flat.length - 1)];
@@ -234,12 +358,26 @@ export function Palette() {
 
   const installed = (id: string) => appById.value.get(id)?.enabled === true;
   /** Run a hit's own action (a recipe, a bot) from its detail panel: the person pressed the button, so it is theirs. */
-  const runHit = (actionId: string, input: (a: ActionInfo) => Record<string, unknown>) => {
+  const runHit = (actionId: string, inputFn: (a: ActionInfo) => Record<string, unknown>) => {
     const a = actions.find((x) => x.id === actionId);
     if (!a) return;
-    close(); void runAction(a, input(a));
+    const payload = inputFn(a);
+    close();
+    if (standalone) { dispatchPalettePayload({ kind: "action", actionId: a.id, title: a.title, input: payload }); return; }
+    void runAction(a, payload);
   };
   const has = (actionId: string) => actions.some((a) => a.id === actionId);
+
+  const runSystem = (systemId: SystemCommandId) => {
+    close();
+    if (systemId === "clipboardClear") { clearClipboardHistory(); return; }
+    if (systemId === "quitMini") { sendMenubarAction("quit"); return; }
+    if (standalone) {
+      dispatchPalettePayload({ kind: "command", command: systemId });
+      return;
+    }
+    runCommand(systemId);
+  };
 
   const run = (item: PaletteItem | undefined, opts: { fromList?: boolean } = {}) => {
     if (!item) return;
@@ -248,12 +386,21 @@ export function Palette() {
         const a = item.data as ActionInfo;
         const { input: payload, errors: errs } = coerceInput(fields, values);
         if (Object.keys(errs).length) { setErrors(errs); if (opts.fromList) firstField.current?.focus(); return; }
-        close(); void runAction(a, payload); return;
+        close();
+        if (standalone) dispatchPalettePayload({ kind: "action", actionId: a.id, title: a.title, input: payload });
+        else void runAction(a, payload);
+        return;
       }
-      case "app": close(); openView({ appId: (item.data as any).appId }); return;
+      case "app": {
+        const appId = (item.data as { appId: string }).appId;
+        close();
+        if (standalone) dispatchPalettePayload({ kind: "view", appId });
+        else openView({ appId });
+        return;
+      }
       case "view": {
         const d = item.data as { appId?: string; viewId?: string; route?: string; command?: string; snippet?: Snippet; symbol?: string };
-        if (d.symbol) { close(); void copyText(d.symbol); return; }
+        if (d.symbol) { close(); void copyText(d.symbol, !standalone); return; }
         if (d.snippet) {
           const snippet = d.snippet;
           void (async () => {
@@ -261,47 +408,141 @@ export function Palette() {
               const clipboard = snippet.text.includes("{clipboard}") ? await navigator.clipboard.readText() : "";
               const text = expandSnippet(snippet.text, new Date(), clipboard);
               await navigator.clipboard.writeText(text);
-              close(); toast("Snippet copied.", { icon: "copy" });
-            } catch { toast("Mini could not access the clipboard.", { icon: "warn" }); }
+              close();
+              if (!standalone) toast("Snippet copied.", { icon: "copy" });
+            } catch {
+              if (!standalone) toast("Mini could not access the clipboard.", { icon: "warn" });
+            }
           })();
           return;
         }
         // "Open app…": stay in the palette, show every app (fuzzy search over all of them).
         if (d.command === "openApps") { setScope("apps"); setQ(""); input.current?.focus(); return; }
-        close(); if (d.command) runCommand(d.command); else if (d.route) navigate(d.route); else openView({ appId: d.appId!, viewId: d.viewId }); return; }
-      case "setting": close(); navigate((item.data as { route: string }).route); return;
-      case "agent": close(); askAgent((item.data as { text: string }).text); return;
-      case "calc": close(); void copyText((item.data as CalcResult).copy); return;
+        close();
+        if (standalone) {
+          if (d.command) dispatchPalettePayload({ kind: "command", command: d.command });
+          else if (d.route) dispatchPalettePayload({ kind: "route", route: d.route });
+          else dispatchPalettePayload({ kind: "view", appId: d.appId!, viewId: d.viewId });
+        } else {
+          if (d.command) runCommand(d.command);
+          else if (d.route) navigate(d.route);
+          else openView({ appId: d.appId!, viewId: d.viewId });
+        }
+        return;
+      }
+      case "setting": {
+        const route = (item.data as { route: string }).route;
+        close();
+        if (standalone) dispatchPalettePayload({ kind: "route", route });
+        else navigate(route);
+        return;
+      }
+      case "clipboard": {
+        const entry = item.data as ClipboardEntry;
+        close();
+        void copyText(entry.text, !standalone);
+        return;
+      }
+      case "tiling": {
+        const { op } = item.data as { op: TileOp };
+        close();
+        tileActiveWindow(op);
+        return;
+      }
+      case "sysapp": {
+        const sys = item.data as SystemApp;
+        close();
+        launchSystemApp(sys.path);
+        return;
+      }
+      case "system": {
+        const { systemId } = item.data as { systemId: SystemCommandId };
+        runSystem(systemId);
+        return;
+      }
+      case "agent": {
+        const text = (item.data as { text: string }).text;
+        close();
+        if (standalone) dispatchPalettePayload({ kind: "agent", text });
+        else askAgent(text);
+        return;
+      }
+      case "calc": close(); void copyText((item.data as CalcResult).copy, !standalone); return;
       case "quicklink": {
         const m = item.data as QuicklinkMatch;
         // A search quicklink with nothing to search for yet: put its name in the field and let the person type.
         if (m.needsQuery && !m.query) { setQ(`${m.link.title} `); input.current?.focus(); return; }
-        close(); openUrl(m.url); return;
+        close();
+        if (standalone) dispatchPalettePayload({ kind: "openUrl", url: m.url });
+        else openUrl(m.url);
+        return;
       }
       case "tab": {
         const h = item.data as CrossHit;
-        const row = sidebarEntries.value.find((e) => e.appId === h.appId && e.id === h.ref && e.kind === "tab");
         close();
+        if (standalone) {
+          if (h.url) dispatchPalettePayload({ kind: "openUrl", url: h.url, appId: h.appId });
+          return;
+        }
+        const row = sidebarEntries.value.find((e) => e.appId === h.appId && e.id === h.ref && e.kind === "tab");
         if (row) void sidebarCommand(row, "activate"); else if (h.url) openUrl(h.url, h.appId);
         return;
       }
-      case "bookmark": case "history": { const h = item.data as CrossHit; close(); if (h.url) openUrl(h.url, h.appId); return; }
+      case "bookmark": case "history": {
+        const h = item.data as CrossHit;
+        close();
+        if (h.url) {
+          if (standalone) dispatchPalettePayload({ kind: "openUrl", url: h.url, appId: h.appId });
+          else openUrl(h.url, h.appId);
+        }
+        return;
+      }
       case "chat": case "note": case "file": case "task": case "recipe": case "bot": {
         const h = item.data as CrossHit;
         const t = hitTarget(h, installed);
-        close(); if (t) openView({ appId: t.appId, params: t.params }); return;
+        close();
+        if (t) {
+          if (standalone) dispatchPalettePayload({ kind: "view", appId: t.appId, params: t.params });
+          else openView({ appId: t.appId, params: t.params });
+        }
+        return;
       }
-      case "verb": { const d = item.data as { action: ActionInfo; input: Record<string, unknown> }; close(); void runAction(d.action, d.input); return; }
+      case "verb": {
+        const d = item.data as { action: ActionInfo; input: Record<string, unknown> };
+        close();
+        if (standalone) dispatchPalettePayload({ kind: "action", actionId: d.action.id, title: d.action.title, input: d.input });
+        else void runAction(d.action, d.input);
+        return;
+      }
     }
   };
 
   const onKey = (e: KeyboardEvent) => {
     if (e.key === "ArrowDown") { e.preventDefault(); setSel((s) => Math.min(flat.length - 1, s + 1)); }
     else if (e.key === "ArrowUp") { e.preventDefault(); setSel((s) => Math.max(0, s - 1)); }
-    else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); if (q.trim() && askAgent(q.trim())) close(); }
+    else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+      e.preventDefault();
+      if (q.trim() && agent) {
+        const text = q.trim();
+        close();
+        if (standalone) dispatchPalettePayload({ kind: "agent", text });
+        else askAgent(text);
+      }
+    }
     else if (e.key === "Enter") { e.preventDefault(); run(cur, { fromList: true }); }
     else if (e.key === "Tab" && !e.shiftKey && fields.length) { e.preventDefault(); firstField.current?.focus(); }
   };
+
+  const footVerb =
+    cur?.kind === "calc" || cur?.kind === "clipboard" || cur?.id.startsWith("snippet:") || cur?.id.startsWith("symbol:")
+      ? "copy"
+      : cur?.kind === "tiling"
+        ? "tile"
+        : cur?.kind === "sysapp"
+          ? "launch"
+          : cur && OPEN_KINDS.has(cur.kind)
+            ? "open"
+            : "run";
 
   const detail = cur && (
     <div class="pal-detail">
@@ -338,10 +579,48 @@ export function Palette() {
         return (
           <>
             <div class="muted" style={{ fontSize: textPx(12.5) }}>{cur.sub}</div>
-            {app && <div><Button size="sm" icon="pin" onClick={() => togglePin(app)}>{pinned ? "Unpin from the sidebar" : "Pin to the sidebar"}</Button></div>}
+            {app && !standalone && <div><Button size="sm" icon="pin" onClick={() => togglePin(app)}>{pinned ? "Unpin from the sidebar" : "Pin to the sidebar"}</Button></div>}
           </>
         );
       })()}
+      {cur.kind === "clipboard" && (() => {
+        const entry = cur.data as ClipboardEntry;
+        return (
+          <>
+            <div class="mono-box">{entry.text}</div>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <Button kind="primary" size="sm" icon="copy" onClick={() => run(cur)}>Copy to clipboard</Button>
+              <Button size="sm" icon="trash" onClick={() => clearClipboardHistory()}>Clear history</Button>
+            </div>
+          </>
+        );
+      })()}
+      {cur.kind === "tiling" && (() => {
+        const { op } = cur.data as { op: TileOp };
+        return (
+          <>
+            <TilePreview op={op} />
+            <div class="muted" style={{ fontSize: textPx(12.5) }}>{cur.sub}</div>
+            <div><Button kind="primary" size="sm" onClick={() => run(cur)}>Apply window layout</Button></div>
+          </>
+        );
+      })()}
+      {cur.kind === "sysapp" && (() => {
+        const sys = cur.data as SystemApp;
+        return (
+          <>
+            {sys.bundleId && <Pill>{sys.bundleId}</Pill>}
+            <div class="muted mono" style={{ fontSize: textPx(11.5), wordBreak: "break-all" }}>{sys.path}</div>
+            <div><Button kind="primary" size="sm" icon="play" onClick={() => run(cur)}>Launch application</Button></div>
+          </>
+        );
+      })()}
+      {cur.kind === "system" && (
+        <>
+          <div class="muted" style={{ fontSize: textPx(12.5) }}>{cur.sub}</div>
+          <div><Button kind="primary" size="sm" onClick={() => run(cur)}>Run command</Button></div>
+        </>
+      )}
       {cur.kind === "agent" && <div class="muted" style={{ fontSize: textPx(12.5) }}>Opens the agent beside your current view and hands it this text.</div>}
       {cur.kind === "calc" && <div class="pal-calc"><div class="num" aria-hidden="true">{(cur.data as CalcResult).display}</div><div class="muted" style={{ fontSize: textPx(12.5) }}>Press Return to copy {(cur.data as CalcResult).copy}.</div></div>}
       {cur.kind === "quicklink" && <div class="muted" style={{ fontSize: textPx(12.5) }}>{(cur.data as QuicklinkMatch).needsQuery && !(cur.data as QuicklinkMatch).query ? "Type a search after the name, then press Return." : "Opens this link in the Browser. Edit quicklinks in Settings › General."}</div>}
@@ -382,14 +661,28 @@ export function Palette() {
 
   return (
     <>
-      <div class="pal-scrim" aria-hidden="true" onClick={close} />
-      <div ref={root} class="palette" role="dialog" aria-modal="true" aria-label="Command palette">
+      {!standalone && <div class="pal-scrim" aria-hidden="true" onClick={close} />}
+      <div ref={root} class={`palette${standalone ? " standalone" : ""}`} role="dialog" aria-modal="true" aria-label="Command palette">
         <div class="pal-head">
           <Icon name="search" size={17} color="var(--muted)" />
-          <input ref={input} value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} onKeyDown={onKey as any} placeholder="Search, open or ask" aria-label="Search, open or ask"
+          <input ref={input} value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} onKeyDown={onKey as any} placeholder="Search apps, actions, clipboard, or ask" aria-label="Search, open or ask"
             role="combobox" aria-haspopup="listbox" aria-expanded={flat.length > 0} aria-controls="pal-list" aria-activedescendant={cur ? optionId(cur.id) : undefined} aria-autocomplete="list" aria-describedby="pal-hints" autocomplete="off" spellcheck={false} />
+        </div>
+        <div class="pal-scopes-bar">
           <div class="scopes"><Segmented items={SCOPES} value={scope} onChange={setScope} label="Scope" /></div>
         </div>
+        {locked && (
+          <div class="pal-lock-banner" role="status">
+            <Icon name="lock" size={14} />
+            <span style={{ flex: 1 }}>Mini is locked. Clipboard history and workspace data are hidden.</span>
+            <Button size="sm" onClick={() => { close(); sendMenubarAction("open"); }}>Unlock Mini</Button>
+          </div>
+        )}
+        {scope === "clipboard" && !locked && clipEntries.length > 0 && (
+          <div class="pal-extra-actions">
+            <Button size="sm" icon="trash" onClick={() => clearClipboardHistory()}>Clear clipboard history</Button>
+          </div>
+        )}
         {scope === "snippets" && <div class="pal-extra-actions"><Button size="sm" onClick={() => setEditingSnippet(!editingSnippet)}>New snippet</Button></div>}
         {scope === "snippets" && editingSnippet && <form class="pal-snippet-editor" onSubmit={(e) => {
           e.preventDefault();
@@ -421,12 +714,12 @@ export function Palette() {
                 })}
               </div>
             ))}
-            {!flat.length && <div class="pal-empty" role="status">{q ? `Nothing matches "${q}".` : "Nothing to show yet."}{agent && q ? <div style={{ marginTop: 8 }}><Button size="sm" onClick={() => { if (askAgent(q)) close(); }}>Ask the agent instead</Button></div> : null}</div>}
+            {!flat.length && <div class="pal-empty" role="status">{q ? `Nothing matches "${q}".` : "Nothing to show yet."}{agent && q ? <div style={{ marginTop: 8 }}><Button size="sm" onClick={() => { const text = q; close(); if (standalone) dispatchPalettePayload({ kind: "agent", text }); else askAgent(text); }}>Ask the agent instead</Button></div> : null}</div>}
           </div>
           {detail}
         </div>
         <div class="pal-foot" id="pal-hints">
-          <span><Kbd>↑↓</Kbd> move</span><span><Kbd>↵</Kbd> {cur?.kind === "calc" || cur?.id.startsWith("snippet:") || cur?.id.startsWith("symbol:") ? "copy" : cur && OPEN_KINDS.has(cur.kind) ? "open" : "run"}</span><span><Kbd>⇥</Kbd> edit fields</span>
+          <span><Kbd>↑↓</Kbd> move</span><span><Kbd>↵</Kbd> {footVerb}</span><span><Kbd>⇥</Kbd> edit fields</span>
           {agent && <span><Kbd>{formatShortcut("Mod+Enter")}</Kbd> ask the agent instead</span>}
           <span style={{ flex: 1 }} /><span><Kbd>esc</Kbd> close</span>
         </div>

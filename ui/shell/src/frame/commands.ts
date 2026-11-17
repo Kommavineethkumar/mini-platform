@@ -3,20 +3,22 @@
 // own thread asks of the shell: review a request over the pane, answer a question it asked.
 import { toggleSidebar } from "./TopBand";
 import { startVoice, voiceAvailable } from "./voice/start";
-import { navigate, paletteOpen, pendingRequests, refreshRequests, reviewRequestId, toast, toggleAgentPanel } from "../state/store";
+import { navigate, openView, paletteOpen, paletteSeed, pendingRequests, refreshRequests, resolvedTheme, reviewRequestId, setMode, setTheme, shortcutsOpen, toast, toggleAgentPanel, closeView, agentApp } from "../state/store";
+import { protection } from "../state/lock";
 import { launcherApps, openLauncher } from "../state/launcher";
 import { apps } from "../state/store";
 import { layoutMode, setLayoutMode } from "../state/layoutMode";
 import { LAYOUT_MODES, surfaceAppFor, type LayoutMode } from "../state/layoutModeModel";
 import { questionDecision, requestFromApp, type QuestionAnswerMsg } from "../state/bridgeMsg";
 import { api, explain } from "../api/client";
-import { handleCentrally, post, type FrameCtx } from "./bridge";
+import { framesOf, handleCentrally, post, type FrameCtx } from "./bridge";
 import { focused, isRuntimeWindow, layout, maxPanes, openCore, tearOff } from "../state/store";
 import { attachStage, enterStrip, openOnStage, shellStageMode, toggleSkin } from "../state/stageMode";
 import { ARRANGEMENT_PRESETS, applyArrangement, applySavedLayout, layoutHint, saveCurrentLayout, savedLayouts } from "../state/savedLayouts";
 import { toggleRuntimeSidebar } from "../state/sidebar";
 import { openRuntimeSwitcher } from "./RuntimeSwitcher";
 import { closeThisWindow } from "../state/popWindows";
+import { openUrl } from "../state/openUrl";
 
 const modeCommand = (m: LayoutMode) => `layout.${m}`;
 const arrangeCommand = (id: string) => `arrange.${id}`;
@@ -35,6 +37,7 @@ export const COMMANDS: Record<string, () => void> = {
   toggleSidebar: () => { if (isRuntimeWindow) toggleRuntimeSidebar(); else toggleSidebar(); },
   toggleAgent: toggleAgentPanel,
   openPalette: () => { paletteOpen.value = true; },
+  togglePalette: () => { paletteOpen.value = !paletteOpen.value; },
   /** The "All apps" launcher (⇧⌘A). */
   openLauncher,
   /** Start a voice session (or open Voice; a toast says so when it is not installed). */
@@ -44,8 +47,21 @@ export const COMMANDS: Record<string, () => void> = {
   stageFull: attachStage,
   toggleSkin,
   openWindows: () => openRuntimeSwitcher(),
+  /** Close the focused view, or the window if none remain (⌘W). */
+  closeView: () => {
+    const f = focused.value ?? layout.value.items.find((i) => i.slot !== "sidebar-panel");
+    if (f) closeView(f.id); else closeThisWindow();
+  },
   /** Close (the main window: hide) this window (⇧⌘W). */
   closeWindow: () => closeThisWindow(),
+  lockMini: () => {
+    void api.dpLock("manual").then((st) => { protection.value = st; }).catch((e) => toast(explain(e), { icon: "warn" }));
+  },
+  openShortcuts: () => { shortcutsOpen.value = true; },
+  toggleTheme: () => setTheme(resolvedTheme.value === "dark" ? "light" : "dark"),
+  "layoutColumns.1": () => setMode(1),
+  "layoutColumns.2": () => setMode(2),
+  "layoutColumns.3": () => setMode(3),
   detachPane: () => { const f = focused.value; if (f) tearOff([f.id]); },
   layoutLab: () => openCore("layout-lab"),
   // Single-surface layout modes (X8): `layout.shell`, `layout.browser`, `layout.harness`, `layout.ide`, `layout.terminal`.
@@ -153,3 +169,53 @@ export async function answerFromApp(ctx: FrameCtx, msg: QuestionAnswerMsg): Prom
 
 handleCentrally("request.review", (ctx, msg) => { void reviewFromApp(ctx, msg); });
 handleCentrally("question.answer", (ctx, msg) => { void answerFromApp(ctx, msg); });
+
+/** Execute an item dispatched from the standalone global floating palette inside the main shell window. */
+export function handlePaletteDispatch(payload: Record<string, unknown>): void {
+  const kind = typeof payload.kind === "string" ? payload.kind : "";
+  if (kind === "command" && typeof payload.command === "string") {
+    runCommand(payload.command);
+    return;
+  }
+  if (kind === "route" && typeof payload.route === "string") {
+    navigate(payload.route);
+    return;
+  }
+  if (kind === "view" && typeof payload.appId === "string") {
+    openView({
+      appId: payload.appId,
+      ...(typeof payload.viewId === "string" ? { viewId: payload.viewId } : {}),
+      ...(payload.params !== undefined ? { params: payload.params } : {}),
+      ...(payload.placement === "beside" ? { placement: "beside" as const } : {}),
+    });
+    return;
+  }
+  if (kind === "openUrl" && typeof payload.url === "string") {
+    openUrl(payload.url, typeof payload.appId === "string" ? payload.appId : undefined);
+    return;
+  }
+  if (kind === "agent" && typeof payload.text === "string") {
+    const ag = agentApp.value;
+    if (!ag) { toast("Install an agent app to ask it things.", { icon: "agent" }); return; }
+    openView({ appId: ag.id, params: { prompt: payload.text, source: "palette" }, placement: "beside" });
+    for (const f of framesOf(ag.id)) if (f.ready) post(f, { type: "command", name: "palette.ask", args: { text: payload.text } });
+    return;
+  }
+  if (kind === "action" && typeof payload.actionId === "string") {
+    const input = payload.input && typeof payload.input === "object" && !Array.isArray(payload.input) ? (payload.input as Record<string, unknown>) : {};
+    const title = typeof payload.title === "string" ? payload.title : payload.actionId;
+    void api.invoke({ action: payload.actionId, input }).then((r) => {
+      if (r.status === "ok") {
+        const msg = r.output && typeof r.output === "object" && typeof (r.output as { message?: unknown }).message === "string"
+          ? (r.output as { message: string }).message
+          : `${title} done.`;
+        toast(msg, { icon: "check" });
+      } else if (r.status === "pending") {
+        void refreshRequests().catch(() => {});
+        toast(`${title} is waiting for approval.`, { icon: "shield", action: "Review", onAction: () => { reviewRequestId.value = r.request; } });
+      } else {
+        toast(r.error?.message ?? "That action was denied.", { icon: "warn" });
+      }
+    }).catch((e) => toast(explain(e), { icon: "warn" }));
+  }
+}

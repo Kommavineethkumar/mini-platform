@@ -167,7 +167,7 @@ fn mouse_released() -> Option<bool> {
 }
 
 /// Menu commands that the shell handles (only the macOS menu bar sends them).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) enum MenuAction {
     Settings,
@@ -176,6 +176,19 @@ pub(crate) enum MenuAction {
     Reload,
     /// "All apps…" (⇧⌘A): the shell opens its launcher.
     AllApps,
+    TogglePalette,
+    PaletteGlobal,
+    CloseView,
+    CloseWindow,
+    Lock,
+    ToggleSkin,
+    OpenWindows,
+    ShowMain,
+    Shortcuts,
+    Diagnostics,
+    LayoutMode(u8),
+    Tile(crate::window_state::TileOp),
+    AppCommand(String),
 }
 
 /// Messages to the main thread.
@@ -195,6 +208,8 @@ pub(crate) enum UserEvent {
     Background(Snapshot),
     /// A click on the icon menu.
     Tray(TrayCommand),
+    /// Left click on the tray icon: toggle the native menu bar popover anchored below `(x, y, w, h)`.
+    TrayPopover { x: f64, y: f64, w: f64, h: f64 },
     /// Show the main window: a second launch, or the CLI, asked.
     OpenRequest,
     /// The main window asked to close: quit, or hide it and keep running (background Mini).
@@ -534,6 +549,15 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                         menu_target = Some(crate::macos::install(mtm, menu_proxy.clone(), &title, dev));
                     }
                 }
+                native.sync_background_snapshot(&bg_handle.snapshot());
+                let s = shortcuts.get_or_insert_with(|| {
+                    let sp = Mutex::new(proxy.clone());
+                    crate::shortcuts::Shortcuts::for_session(Arc::new(move |note| {
+                        let _ = sp.lock().unwrap_or_else(|e| e.into_inner()).send_event(UserEvent::Shortcut(note));
+                    }))
+                });
+                let palette_accel = if cfg!(target_os = "macos") { "Super+Shift+KeyK" } else { "Control+Shift+KeyK" };
+                s.register("palette", palette_accel);
                 native.resize_main();
             }
             // The inspector window needs the event loop target to be created.
@@ -548,7 +572,9 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                 ShellIpc::Window(WindowOp::Appearance(a)) => native.set_appearance(&win, a),
                 // A pop-out closes alone, with its view and its pages (the main window's close is handled where the message arrives).
                 ShellIpc::Window(WindowOp::Close) => {
-                    if close_pop_window(&mut native, &mut bgrt, &proxy, &delivery, &win).is_some() {
+                    if native.is_aux(&win) {
+                        native.hide_aux(&win);
+                    } else if close_pop_window(&mut native, &mut bgrt, &proxy, &delivery, &win).is_some() {
                         window_gone(&native, &mut magnet_state, &mut pending_sends, &win);
                     }
                 }
@@ -681,6 +707,72 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                         native.run_in_shell_of(&win, &scripts::window_result_script(&reply));
                     }
                 }
+                ShellIpc::PaletteClose => native.hide_palette(),
+                ShellIpc::PaletteReady => native.push_palette_state(),
+                ShellIpc::PaletteDispatch { payload } => {
+                    native.hide_palette();
+                    bgrt.open(&native, target);
+                    native.run_in_shell(&scripts::palette_dispatch_script(&payload));
+                }
+                ShellIpc::MenubarClose => native.hide_menubar(),
+                ShellIpc::MenubarReady => native.push_menubar_state(),
+                ShellIpc::MenubarAction { op, params } => {
+                    native.hide_menubar();
+                    match op.as_str() {
+                        "open" => bgrt.open(&native, target),
+                        "settings" => {
+                            bgrt.open(&native, target);
+                            sink.emit(HostEvent::new("view.open", json!({ "appId": "core", "viewId": "settings", "slot": "pane" })));
+                        }
+                        "running" => {
+                            bgrt.open(&native, target);
+                            sink.emit(HostEvent::new("view.open", json!({ "appId": "core", "viewId": "settings", "slot": "pane", "params": { "section": "running" } })));
+                        }
+                        "openApp" => {
+                            if let Some(app_id) = params.as_ref().and_then(|p| p.get("appId")).and_then(|v| v.as_str()) {
+                                bgrt.open(&native, target);
+                                sink.emit(HostEvent::new("view.open", json!({ "appId": app_id, "viewId": "main", "slot": "pane" })));
+                            }
+                        }
+                        "voice" => {
+                            bgrt.open(&native, target);
+                            native.run_in_shell(&scripts::shell_command_script("voice"));
+                        }
+                        "palette" => native.toggle_palette(target),
+                        "pause" => {
+                            let bg = bg_handle.clone();
+                            rt_handle.spawn(async move {
+                                bg.pause(background::PAUSE_MINUTES).await;
+                            });
+                        }
+                        "resume" => bg_handle.resume(),
+                        "quit" => {
+                            let _ = proxy.send_event(UserEvent::Quit);
+                        }
+                        _ => {}
+                    }
+                }
+                ShellIpc::WindowTile { op } => {
+                    native.hide_palette();
+                    if native.tile_active_window(op, target).as_deref() == Some(MAIN_WINDOW) {
+                        dirty = true;
+                    }
+                }
+                ShellIpc::LaunchSystemApp { path } => {
+                    native.hide_palette();
+                    if let Err(e) = crate::sysapps::launch_app(&path) {
+                        tracing::warn!("could not launch application: {}", e.message);
+                    }
+                }
+                ShellIpc::ClipboardClear => native.clear_clipboard(),
+                ShellIpc::AppMenuSync { title, items } => {
+                    #[cfg(target_os = "macos")]
+                    if let Some(mc) = &menu_target {
+                        mc.update_app_menu(&title, &items);
+                    }
+                    #[cfg(not(target_os = "macos"))]
+                    let _ = (title, items);
+                }
                 _ => {}
             },
             Event::UserEvent(UserEvent::Note(note)) => native.note(note),
@@ -689,10 +781,24 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                 match note {
                     Note::Fired { name, down } => {
                         if let Some(phase) = shortcuts.as_ref().and_then(|s| s.fire(&name, down)) {
-                            native.run_in_shell(&scripts::shortcut_script(&name, phase));
+                            if name == "palette" {
+                                if phase == "down" {
+                                    native.toggle_palette(target);
+                                }
+                            } else {
+                                native.run_in_shell(&scripts::shortcut_script(&name, phase));
+                            }
                         }
                     }
-                    Note::Result(r) => native.run_in_shell(&scripts::shortcut_result_script(&r)),
+                    Note::Result(r) => {
+                        if r.get("name").and_then(|v| v.as_str()) == Some("palette") {
+                            if r.get("ok").and_then(|v| v.as_bool()) == Some(false) {
+                                tracing::debug!(reason = ?r.get("reason"), "global palette shortcut unavailable");
+                            }
+                        } else {
+                            native.run_in_shell(&scripts::shortcut_result_script(&r));
+                        }
+                    }
                     Note::Status(st) => {
                         if let Some(s) = shortcuts.as_mut() {
                             s.set_support(st.clone());
@@ -710,30 +816,55 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
             Event::UserEvent(UserEvent::Probe(Probe::Frames(tx))) => {
                 let _ = tx.send(native.frames());
             }
-            Event::UserEvent(UserEvent::Menu(action)) => match action {
-                MenuAction::Settings => {
-                    // The main window shows Settings; a pop-out in front must not hide that.
-                    native.focus_main();
-                    sink.emit(HostEvent::new("view.open", json!({ "appId": "core", "viewId": "settings", "slot": "pane" })));
+            Event::UserEvent(UserEvent::Menu(action)) => {
+                let win = native.primary().unwrap_or(MAIN_WINDOW).to_string();
+                match action {
+                    MenuAction::Settings => {
+                        native.focus_main();
+                        sink.emit(HostEvent::new("view.open", json!({ "appId": "core", "viewId": "settings", "slot": "pane" })));
+                    }
+                    MenuAction::ToggleSidebar => native.run_in_shell_of(&win, &scripts::shell_command_script("toggleSidebar")),
+                    MenuAction::Inspect => native.inspect_focused(),
+                    MenuAction::Reload => native.reload_main(),
+                    MenuAction::AllApps => {
+                        native.focus_main();
+                        native.run_in_shell(&scripts::shell_command_script("openLauncher"));
+                    }
+                    MenuAction::TogglePalette => native.run_in_shell_of(&win, &scripts::shell_command_script("togglePalette")),
+                    MenuAction::PaletteGlobal => native.toggle_palette(target),
+                    MenuAction::CloseView => native.run_in_shell_of(&win, &scripts::shell_command_script("closeView")),
+                    MenuAction::CloseWindow => native.run_in_shell_of(&win, &scripts::shell_command_script("closeWindow")),
+                    MenuAction::Lock => {
+                        native.focus_main();
+                        native.run_in_shell(&scripts::shell_command_script("lockMini"));
+                    }
+                    MenuAction::ToggleSkin => native.run_in_shell_of(&win, &scripts::shell_command_script("toggleSkin")),
+                    MenuAction::OpenWindows => native.run_in_shell_of(&win, &scripts::shell_command_script("openWindows")),
+                    MenuAction::ShowMain => bgrt.open(&native, target),
+                    MenuAction::Shortcuts => {
+                        native.focus_main();
+                        native.run_in_shell(&scripts::shell_command_script("openShortcuts"));
+                    }
+                    MenuAction::Diagnostics => {
+                        native.focus_main();
+                        sink.emit(HostEvent::new("view.open", json!({ "appId": "core", "viewId": "settings", "slot": "pane", "params": { "section": "diagnostics" } })));
+                    }
+                    MenuAction::LayoutMode(cols) => native.run_in_shell_of(&win, &scripts::shell_command_script(&format!("layoutColumns.{cols}"))),
+                    MenuAction::Tile(op) => {
+                        if native.tile_active_window(op, target).as_deref() == Some(MAIN_WINDOW) {
+                            dirty = true;
+                        }
+                    }
+                    MenuAction::AppCommand(id) => native.run_in_shell_of(&win, &scripts::app_menu_command_script(&id)),
                 }
-                MenuAction::ToggleSidebar => {
-                    let win = native.primary().unwrap_or(MAIN_WINDOW).to_string();
-                    native.run_in_shell_of(&win, &scripts::shell_command_script("toggleSidebar"));
-                }
-                MenuAction::Inspect => native.inspect_focused(),
-                MenuAction::Reload => native.reload_main(),
-                MenuAction::AllApps => {
-                    // The launcher lives in the main window's shell. `openLauncher` opens (never toggles): the menu item and the
-                    // shell's own ⇧⌘A handler can both see the same key press without cancelling each other.
-                    native.focus_main();
-                    native.run_in_shell(&scripts::shell_command_script("openLauncher"));
-                }
-            },
+            }
             // The main window's close button (or Quit) ends the app; a pop-out's closes just that window.
             Event::WindowEvent { window_id, event: WindowEvent::CloseRequested, .. } if native.window_id_of(window_id).is_some_and(|id| id != MAIN_WINDOW) => {
                 if let Some(id) = native.window_id_of(window_id).map(str::to_string) {
                     if native.is_inspector(&id) {
                         native.close_inspector(&id);
+                    } else if native.is_aux(&id) {
+                        native.hide_aux(&id);
                     } else if close_pop_window(&mut native, &mut bgrt, &proxy, &delivery, &id).is_some() {
                         window_gone(&native, &mut magnet_state, &mut pending_sends, &id);
                     }
@@ -760,7 +891,10 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                 }
                 crate::notifications::report_windows(&delivery, native.main_visible(), native.pop_count(), false);
             }
-            Event::UserEvent(UserEvent::Background(snap)) => bgrt.apply(snap),
+            Event::UserEvent(UserEvent::Background(snap)) => {
+                native.sync_background_snapshot(&snap);
+                bgrt.apply(snap);
+            }
             Event::UserEvent(UserEvent::OpenRequest) => bgrt.open(&native, target),
             // macOS: the app was opened again (Spotlight, Launchpad, the Dock) while it had no window on screen.
             #[cfg(target_os = "macos")]
@@ -792,6 +926,9 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                     let _ = proxy.send_event(UserEvent::Quit);
                 }
             },
+            Event::UserEvent(UserEvent::TrayPopover { x, y, w, h }) => {
+                native.toggle_menubar(target, x, y, w, h);
+            }
             Event::UserEvent(UserEvent::Quit) | Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
                 last_normal = native.main_state(last_normal);
                 finisher.finish(&mut native, last_normal);
@@ -807,10 +944,12 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
             Event::WindowEvent { window_id, event: WindowEvent::Focused(true), .. } => {
                 // The window that had the keyboard last answers a host `view.open`: the shells learn when that changes.
                 if let Some(id) = native.window_id_of(window_id).map(str::to_string) {
-                    // The OS may nudge a window while it activates: that is not a drag towards another window.
-                    magnet_state.note_focused(&id, Instant::now());
-                    if native.focused(&id) {
-                        native.push_windows(None);
+                    if !native.is_aux(&id) {
+                        // The OS may nudge a window while it activates: that is not a drag towards another window.
+                        magnet_state.note_focused(&id, Instant::now());
+                        if native.focused(&id) {
+                            native.push_windows(None);
+                        }
                     }
                 }
                 crate::notifications::report_windows(&delivery, native.main_visible(), native.pop_count(), true);
@@ -819,6 +958,8 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                 if let Some(id) = native.window_id_of(window_id).map(str::to_string) {
                     if native.is_inspector(&id) {
                         native.resize_inspector(&id);
+                    } else if native.is_aux(&id) {
+                        native.resize_aux(&id);
                     } else {
                         native.resize_window(&id);
                         if id == MAIN_WINDOW {
@@ -831,17 +972,19 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
             }
             Event::WindowEvent { window_id, event: WindowEvent::Moved(_), .. } => {
                 if let Some(id) = native.window_id_of(window_id).map(str::to_string) {
-                    if id == MAIN_WINDOW {
-                        dirty = true;
-                    } else if !native.is_inspector(&id) {
-                        native.window_changed(&id);
-                    }
-                    // Magnetic proximity: the window being moved is the source, whichever it is.
-                    if !native.is_inspector(&id) {
-                        // Only a drag starts an offer: windows also report moves when they get the keyboard (Cmd-`).
-                        let mouse_down = mouse_released().map(|released| !released);
-                        let pushes = magnet_state.moved(&id, &native.window_rects(), mouse_down, Instant::now());
-                        push_magnet(&native, pushes);
+                    if !native.is_aux(&id) {
+                        if id == MAIN_WINDOW {
+                            dirty = true;
+                        } else if !native.is_inspector(&id) {
+                            native.window_changed(&id);
+                        }
+                        // Magnetic proximity: the window being moved is the source, whichever it is.
+                        if !native.is_inspector(&id) {
+                            // Only a drag starts an offer: windows also report moves when they get the keyboard (Cmd-`).
+                            let mouse_down = mouse_released().map(|released| !released);
+                            let pushes = magnet_state.moved(&id, &native.window_rects(), mouse_down, Instant::now());
+                            push_magnet(&native, pushes);
+                        }
                     }
                 }
             }
