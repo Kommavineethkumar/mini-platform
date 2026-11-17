@@ -106,6 +106,33 @@ function LiveRegions() {
   );
 }
 
+function browserShortcutCommand(e: KeyboardEvent, mod: boolean): string | null {
+  if (e.key === "F12") return "browser.inspect";
+  if (!mod) return null;
+  const code = e.code || `Key${e.key.toUpperCase()}`;
+  if (code === "KeyI" && ((e.metaKey && (e.altKey || e.shiftKey)) || (e.ctrlKey && e.shiftKey))) return "browser.inspect";
+  if (code === "KeyC" && e.shiftKey) return "browser.inspectPick";
+  const k = e.key.toLowerCase();
+  if (k === "r" && e.altKey) return "browser.reader";
+  if (e.altKey) return null;
+  if (e.shiftKey && (e.code === "BracketLeft" || e.code === "BracketRight")) {
+    return e.code === "BracketLeft" ? "browser.prevTab" : "browser.nextTab";
+  }
+  if (k === "t" && e.shiftKey) return "browser.reopenClosedTab";
+  if (k === "t") return "browser.newTab";
+  if (k === "n" && e.shiftKey) return "browser.newPrivateTab";
+  if (k === "l") return "browser.focusAddress";
+  if (k === "f" && !e.shiftKey) return "browser.find";
+  if (k === "r") return "browser.reload";
+  if (k === "d") return "browser.bookmark";
+  if (e.key === "[") return "browser.back";
+  if (e.key === "]") return "browser.forward";
+  if (e.key === "=" || e.key === "+") return "browser.zoomIn";
+  if (e.key === "-") return "browser.zoomOut";
+  if (e.key === "0") return "browser.zoomReset";
+  return null;
+}
+
 function useGlobalKeys() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -118,9 +145,14 @@ function useGlobalKeys() {
       // reports as Ctrl+Alt on Windows and types characters there, so it is left alone.
       if (e.ctrlKey && e.altKey && !e.metaKey && !e.repeat && !e.isComposing && !e.getModifierState?.("AltGraph")) { if (arrangeKey(e)) { e.preventDefault(); e.stopPropagation(); } return; }
       const mod = isMac ? e.metaKey : e.ctrlKey;
+      const stop = () => { e.preventDefault(); e.stopPropagation(); };
+      const focusedItem = focused.value ?? layout.value.items.find((i) => i.slot !== "sidebar-panel");
+      if (focusedItem?.appId === "dev.mini.browser" && !paletteOpen.value && !launcherOpen.value && !e.defaultPrevented) {
+        const cmd = browserShortcutCommand(e, mod);
+        if (cmd) { stop(); void appCommand(focusedItem.appId, cmd, {}); return; }
+      }
       if (!mod || e.altKey) return;
       const k = e.key;
-      const stop = () => { e.preventDefault(); e.stopPropagation(); };
       if (k === "k" || k === "K") { stop(); paletteOpen.value = !paletteOpen.value; }
       else if ((k === "a" || k === "A") && e.shiftKey) { stop(); toggleLauncher(); }
       else if ((k === "f" || k === "F") && e.shiftKey) { if (layoutMode.value === "shell") { stop(); toggleSkin(); } }

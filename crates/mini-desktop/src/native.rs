@@ -839,6 +839,15 @@ impl Native {
         self.run_in_shell_of(id, &scripts::shell_command_script("browser.inspect"));
     }
 
+    pub fn focus_shell_of(&self, win: &str) {
+        #[cfg(target_os = "macos")]
+        if let Some(w) = self.windows.get(win) {
+            crate::macos::focus_webview(&w.main.webview());
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = win;
+    }
+
     /// Show the engine's inspector page in its own window (`devtools.window`, from the host only). The address was
     /// validated by the capability; it is checked again here because this is what loads it.
     pub fn open_inspector(&mut self, target: &EventLoopWindowTarget<UserEvent>, url: &str, title: &str, page_id: Option<String>, origin_window: Option<String>) -> MiniResult<Value> {

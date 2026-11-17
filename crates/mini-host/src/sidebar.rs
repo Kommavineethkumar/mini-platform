@@ -28,7 +28,7 @@ pub const MAX_TOTAL_BYTES: usize = 4 * 1024 * 1024;
 const MAX_ID: usize = 200;
 const MAX_TITLE: usize = 300;
 const MAX_URL: usize = 4096;
-const MAX_ACTIONS: usize = 12;
+const MAX_ACTIONS: usize = 32;
 /// Points in an entry's `spark` line (a live mini-chart on a row, § 3.4).
 pub const MAX_SPARK_POINTS: usize = 60;
 pub const KINDS: &[&str] = &["tab", "task", "session", "chat", "run", "item"];

@@ -87,7 +87,7 @@ export function inspectShortcut(e: ModsLike & { key: string; code?: string }): "
   if (e.key === "F12") return "open";
   if (!(e.metaKey || e.ctrlKey)) return null;
   const code = e.code || `Key${e.key.toUpperCase()}`;
-  if (code === "KeyI" && ((e.metaKey && e.altKey) || (e.ctrlKey && e.shiftKey))) return "open";
+  if (code === "KeyI" && ((e.metaKey && (e.altKey || e.shiftKey)) || (e.ctrlKey && e.shiftKey))) return "open";
   if (code === "KeyC" && e.shiftKey) return "pick";
   return null;
 }

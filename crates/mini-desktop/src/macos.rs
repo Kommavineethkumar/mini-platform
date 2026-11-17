@@ -194,6 +194,24 @@ pub struct MenuController {
     app_submenu: Retained<NSMenu>,
 }
 
+fn parse_menu_shortcut(raw: &str) -> (String, NSEventModifierFlags) {
+    let mut mods = NSEventModifierFlags::Command;
+    let parts: Vec<&str> = raw.split('+').map(str::trim).filter(|s| !s.is_empty()).collect();
+    let Some((key, rest)) = parts.split_last() else {
+        return (String::new(), mods);
+    };
+    for m in rest {
+        match m.to_ascii_lowercase().as_str() {
+            "shift" => mods |= NSEventModifierFlags::Shift,
+            "opt" | "option" | "alt" => mods |= NSEventModifierFlags::Option,
+            "ctrl" | "control" => mods |= NSEventModifierFlags::Control,
+            "cmd" | "command" | "meta" | "mod" => mods |= NSEventModifierFlags::Command,
+            _ => {}
+        }
+    }
+    (key.to_string(), mods)
+}
+
 impl MenuController {
     /// Update the dynamic focused-app submenu in the macOS menu bar.
     pub fn update_app_menu(&self, title: &str, items: &[AppMenuItem]) {
@@ -221,17 +239,17 @@ impl MenuController {
             }
             let idx = cmds.len() as isize;
             cmds.push(entry.id.clone());
-            let key = entry.shortcut.as_deref().unwrap_or("");
+            let (key, mods) = parse_menu_shortcut(entry.shortcut.as_deref().unwrap_or(""));
             let it = unsafe {
                 NSMenuItem::initWithTitle_action_keyEquivalent(
                     NSMenuItem::alloc(mtm),
                     &NSString::from_str(&entry.label),
                     Some(sel!(miniAppItem:)),
-                    &NSString::from_str(key),
+                    &NSString::from_str(&key),
                 )
             };
             if !key.is_empty() {
-                it.setKeyEquivalentModifierMask(NSEventModifierFlags::Command);
+                it.setKeyEquivalentModifierMask(mods);
             }
             it.setTag(idx);
             it.setEnabled(entry.enabled);
@@ -652,6 +670,13 @@ pub fn has_keyboard_focus(wk: &WKWebView) -> bool {
     let Some(window) = wk.window() else { return false };
     let Some(responder) = window.firstResponder() else { return false };
     responder.downcast_ref::<NSView>().is_some_and(|view| view.isDescendantOf(wk))
+}
+
+/// Move keyboard focus to this webview inside its window (e.g. from a child page back to the shell).
+pub fn focus_webview(wk: &WKWebView) {
+    if let Some(window) = wk.window() {
+        let _: bool = unsafe { msg_send![&*window, makeFirstResponder: wk] };
+    }
 }
 
 /// A page's frame back in the window content view, including its container's offset.

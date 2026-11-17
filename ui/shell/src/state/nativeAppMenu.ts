@@ -2,11 +2,36 @@
 import type { ActionInfo, InstalledApp } from "@mini/types";
 import { api, explain } from "../api/client";
 import type { ViewItem } from "./layout";
-import { closeView, focused, openCore, paletteOpen, paletteSeed, tearOff, toast } from "./store";
+import { closeView, focused, layout, openCore, paletteOpen, paletteSeed, tearOff, toast } from "./store";
 import { openLauncher } from "./launcher";
 import { syncNativeAppMenu, type NativeAppMenuItem } from "./desktopBridge";
+import { appCommand } from "../frame/appCommand";
 
 const MAX_APP_ACTIONS = 8;
+
+const BROWSER_MENU_ITEMS: NativeAppMenuItem[] = [
+  { id: "browser.newTab", label: "New Tab", shortcut: "t" },
+  { id: "browser.newPrivateTab", label: "New Private Tab", shortcut: "Shift+n" },
+  { id: "browser.reopenClosedTab", label: "Reopen Closed Tab", shortcut: "Shift+t" },
+  { separator: true },
+  { id: "browser.focusAddress", label: "Open Location…", shortcut: "l" },
+  { id: "browser.find", label: "Find in Page…", shortcut: "f" },
+  { id: "browser.reload", label: "Reload Page", shortcut: "r" },
+  { id: "browser.reader", label: "Toggle Reader", shortcut: "Option+r" },
+  { id: "browser.bookmark", label: "Bookmark Page", shortcut: "d" },
+  { separator: true },
+  { id: "browser.back", label: "Back", shortcut: "[" },
+  { id: "browser.forward", label: "Forward", shortcut: "]" },
+  { id: "browser.prevTab", label: "Previous Tab", shortcut: "Shift+[" },
+  { id: "browser.nextTab", label: "Next Tab", shortcut: "Shift+]" },
+  { separator: true },
+  { id: "browser.zoomIn", label: "Zoom In", shortcut: "=" },
+  { id: "browser.zoomOut", label: "Zoom Out", shortcut: "-" },
+  { id: "browser.zoomReset", label: "Actual Size", shortcut: "0" },
+  { separator: true },
+  { id: "browser.inspect", label: "Developer Tools", shortcut: "Shift+i" },
+  { id: "browser.inspectPick", label: "Inspect Element", shortcut: "Shift+c" },
+];
 
 export function buildNativeAppMenu(
   f: ViewItem | null | undefined,
@@ -26,6 +51,9 @@ export function buildNativeAppMenu(
   }
   const appActions = actions.filter((a) => a.appId === f.appId).slice(0, MAX_APP_ACTIONS);
   const items: NativeAppMenuItem[] = [];
+  if (f.appId === "dev.mini.browser") {
+    items.push(...BROWSER_MENU_ITEMS, { separator: true });
+  }
   for (const a of appActions) {
     items.push({ id: `action:${a.id}`, label: a.title });
   }
@@ -66,6 +94,11 @@ export async function runNativeAppMenuCommand(commandId: string, actions: readon
     return;
   }
   if (commandId === "view.close") { if (f) closeView(f.id); return; }
+  if (commandId.startsWith("browser.")) {
+    const target = f?.appId === "dev.mini.browser" ? f : layout.value.items.find((i) => i.appId === "dev.mini.browser" && i.slot !== "sidebar-panel");
+    if (target) await appCommand(target.appId, commandId, {});
+    return;
+  }
   if (commandId.startsWith("action:")) {
     const actionId = commandId.slice("action:".length);
     const action = actions.find((a) => a.id === actionId);

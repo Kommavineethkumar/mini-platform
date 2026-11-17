@@ -113,7 +113,10 @@ export function tabToEntry(t: Tab, s: TabsState, index: number, env: EntryEnv): 
   if (owner) e.ownerInstance = owner.instance;
   if (t.private) e.subtitle = "Private";
   else {
-    e.url = cut(t.url, 2000);
+    const trimmed = t.url.trim();
+    if (/^(https?:\/\/|about:|file:\/\/|mini:)/i.test(trimmed) && !/[\s\u0000-\u001f\u007f]/.test(trimmed)) {
+      e.url = cut(trimmed, 2000);
+    }
     const host = hostOf(t.url);
     const real = host ? env.icons?.[host] : undefined;
     e.icon = validIcon(real) ? real : fallbackIcon(t.url, { title: t.title });

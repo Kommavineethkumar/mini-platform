@@ -667,8 +667,6 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
           <Icon name="search" size={17} color="var(--muted)" />
           <input ref={input} value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} onKeyDown={onKey as any} placeholder="Search apps, actions, clipboard, or ask" aria-label="Search, open or ask"
             role="combobox" aria-haspopup="listbox" aria-expanded={flat.length > 0} aria-controls="pal-list" aria-activedescendant={cur ? optionId(cur.id) : undefined} aria-autocomplete="list" aria-describedby="pal-hints" autocomplete="off" spellcheck={false} />
-        </div>
-        <div class="pal-scopes-bar">
           <div class="scopes"><Segmented items={SCOPES} value={scope} onChange={setScope} label="Scope" /></div>
         </div>
         {locked && (

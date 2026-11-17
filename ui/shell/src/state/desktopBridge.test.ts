@@ -84,14 +84,20 @@ describe("nativeAppMenu builder & palette system presets", () => {
     expect(def.title).toBe("Mini");
     expect(def.items.some((i) => i.id === "shell.openPalette")).toBe(true);
 
-    const app = { id: "dev.mini.browser", manifest: { name: "Browser" } } as never;
+    const app = { id: "dev.mini.notes", manifest: { name: "Notes" } } as never;
     const actions = [
       { id: "browser.tabs.list.v1", appId: "dev.mini.browser", title: "List Tabs", sideEffect: "none", input: {} },
       { id: "notes.create.v1", appId: "dev.mini.notes", title: "Create Note", sideEffect: "local", input: {} },
     ] as never;
-    const menu = buildNativeAppMenu({ id: "v1", appId: "dev.mini.browser", viewId: "main", slot: "pane" }, app, actions);
-    expect(menu.title).toBe("Browser");
-    expect(menu.items.map((i) => i.id)).toEqual(["action:browser.tabs.list.v1", undefined, "view.detach", "view.reload", "view.close"]);
+    const menu = buildNativeAppMenu({ id: "v1", appId: "dev.mini.notes", viewId: "main", slot: "pane" }, app, actions);
+    expect(menu.title).toBe("Notes");
+    expect(menu.items.map((i) => i.id)).toEqual(["action:notes.create.v1", undefined, "view.detach", "view.reload", "view.close"]);
+
+    const browserApp = { id: "dev.mini.browser", manifest: { name: "Browser" } } as never;
+    const browserMenu = buildNativeAppMenu({ id: "v2", appId: "dev.mini.browser", viewId: "main", slot: "pane" }, browserApp, actions);
+    expect(browserMenu.title).toBe("Browser");
+    expect(browserMenu.items.some((i) => i.id === "browser.newTab" && i.shortcut === "t")).toBe(true);
+    expect(browserMenu.items.some((i) => i.id === "browser.inspect" && i.shortcut === "Shift+i")).toBe(true);
   });
 
   it("produces tiling and system palette items and formats relative timestamps", () => {

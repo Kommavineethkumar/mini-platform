@@ -55,6 +55,15 @@ export const COMMANDS: Record<string, () => void> = {
     else if (f) closeView(f.id);
     else closeThisWindow();
   },
+  reloadView: () => {
+    const f = focused.value ?? layout.value.items.find((i) => i.slot !== "sidebar-panel");
+    if (f?.appId === "dev.mini.browser") void appCommand(f.appId, "browser.reload", {});
+    else location.reload();
+  },
+  "browser.inspect": () => {
+    const f = focused.value ?? layout.value.items.find((i) => i.slot !== "sidebar-panel");
+    if (f?.appId === "dev.mini.browser") void appCommand(f.appId, "browser.inspect", {});
+  },
   /** Close (the main window: hide) this window (⇧⌘W). */
   closeWindow: () => closeThisWindow(),
   lockMini: () => {

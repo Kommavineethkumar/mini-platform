@@ -205,6 +205,21 @@ export function Main() {
       case "browser.reopenClosedTab": void reopenClosed(); break;
       case "browser.inspect": void inspect(); break;
       case "browser.inspectPick": void inspect("pick"); break;
+      case "browser.back": if (tab) void control(tab.id, "back").catch(toastErr); break;
+      case "browser.forward": if (tab) void control(tab.id, "forward").catch(toastErr); break;
+      case "browser.prevTab":
+      case "browser.nextTab": {
+        const openTabs = tabs.value.tabs.filter((t) => !t.snoozedUntil);
+        const index = openTabs.findIndex((t) => t.id === tab?.id);
+        const delta = name === "browser.prevTab" ? -1 : 1;
+        const next = openTabs[(index + delta + openTabs.length) % openTabs.length];
+        if (next) void activate(next.id);
+        break;
+      }
+      case "browser.bookmark": void toggleBookmark(); break;
+      case "browser.zoomIn": if (tab && web) void setZoom(tab.id, (tab.zoom ?? 1) + 0.1); break;
+      case "browser.zoomOut": if (tab && web) void setZoom(tab.id, (tab.zoom ?? 1) - 0.1); break;
+      case "browser.zoomReset": if (tab && web) void setZoom(tab.id, 1); break;
     }
   }
   async function reopenClosed() {

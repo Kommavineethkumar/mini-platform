@@ -13,17 +13,18 @@
   animation: none;
 }
 
-.pal-scopes-bar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 14px;
-  border-bottom: 1px solid var(--hair);
+.pal-head input {
+  min-width: 140px;
+}
+
+.pal-head .scopes {
+  flex: 0 1 auto;
+  max-width: 58%;
   overflow-x: auto;
   scrollbar-width: none;
 }
 
-.pal-scopes-bar::-webkit-scrollbar {
+.pal-head .scopes::-webkit-scrollbar {
   display: none;
 }
 

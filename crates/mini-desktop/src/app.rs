@@ -826,7 +826,7 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                     }
                     MenuAction::ToggleSidebar => native.run_in_shell_of(&win, &scripts::shell_command_script("toggleSidebar")),
                     MenuAction::Inspect => native.inspect_focused(),
-                    MenuAction::Reload => native.reload_main(),
+                    MenuAction::Reload => native.run_in_shell_of(&win, &scripts::shell_command_script("reloadView")),
                     MenuAction::AllApps => {
                         native.focus_main();
                         native.run_in_shell(&scripts::shell_command_script("openLauncher"));
@@ -856,7 +856,12 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                             dirty = true;
                         }
                     }
-                    MenuAction::AppCommand(id) => native.run_in_shell_of(&win, &scripts::app_menu_command_script(&id)),
+                    MenuAction::AppCommand(id) => {
+                        if matches!(id.as_str(), "browser.newTab" | "browser.newPrivateTab" | "browser.focusAddress" | "browser.find") {
+                            native.focus_shell_of(&win);
+                        }
+                        native.run_in_shell_of(&win, &scripts::app_menu_command_script(&id));
+                    }
                 }
             }
             // The main window's close button (or Quit) ends the app; a pop-out's closes just that window.

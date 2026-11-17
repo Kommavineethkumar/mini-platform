@@ -243,4 +243,11 @@ it("publishes the other pane's engine, owner, loading and audio summary", () => 
   })[0];
   expect(entry).toMatchObject({ ownerInstance: "pane-a", badge: "Chromium", state: { loading: true, audible: true } });
   expect(entry.actions?.map((a) => a.id)).toEqual(expect.arrayContaining(["splitTab", "windowTab"]));
+  expect(entry.actions!.length).toBeLessThanOrEqual(32);
+});
+
+it("omits non-host sidebar URLs (e.g. data: or whitespace) so publish never fails", () => {
+  const s = open(emptyTabs(), "a", { url: "data:text/html,<h1>Hi</h1>" });
+  const entry = buildEntries(s, { now: 1000 })[0];
+  expect(entry.url).toBeUndefined();
 });
