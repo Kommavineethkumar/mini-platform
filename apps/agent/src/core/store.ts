@@ -546,6 +546,10 @@ export function storableConversation(c: Conversation): Conversation {
 function withStoredListFields(c: Conversation, cur: Conversation | undefined): Conversation {
   if (!cur) return c;
   const out: Conversation = { ...c, pinned: cur.pinned, archived: cur.archived, project: cur.project, projectId: cur.projectId, projectWorkspace: cur.projectWorkspace, memoryOff: cur.memoryOff };
+  if (cur.goalRevision !== c.goalRevision) {
+    out.goal = cur.goal;
+    out.goalRevision = cur.goalRevision;
+  }
   if (out.projectId === undefined) delete out.projectId;
   if (out.projectWorkspace === undefined) delete out.projectWorkspace;
   if (out.memoryOff === undefined) delete out.memoryOff;
@@ -558,7 +562,7 @@ function withStoredListFields(c: Conversation, cur: Conversation | undefined): C
   return out;
 }
 
-const LIST_FIELDS = ["pinned", "archived", "project", "projectId", "projectWorkspace", "memoryOff", "seenAt", "title", "titleSet", "botScheduleHint"] as const satisfies readonly (keyof Conversation)[];
+const LIST_FIELDS = ["pinned", "archived", "project", "projectId", "projectWorkspace", "memoryOff", "seenAt", "title", "titleSet", "botScheduleHint", "goal", "goalRevision"] as const satisfies readonly (keyof Conversation)[];
 
 /** Keep a copy someone holds for long (a run's) in step with the list fields its save took from storage. */
 export function adoptListFields(held: Conversation, saved: Conversation): void {

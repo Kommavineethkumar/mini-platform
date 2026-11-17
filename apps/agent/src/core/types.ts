@@ -199,6 +199,26 @@ export interface TodoItem {
   updatedAt?: number;
 }
 
+export interface GoalCriterion {
+  id: string;
+  text: string;
+  met: boolean;
+  evidence?: string;
+}
+
+export interface Goal {
+  id: string;
+  objective: string;
+  successCriteria: GoalCriterion[];
+  status: "active" | "paused" | "complete" | "blocked";
+  createdAt: number;
+  updatedAt: number;
+  limits: { maxTokens?: number; maxMinutes?: number; maxContinuations: number };
+  usage: { tokens: number; ms: number; continuations: number };
+  blockedReason?: string;
+  stopReason?: string;
+}
+
 /** Why a run left its mode: a page it read tried to instruct it (H7). */
 export interface GuardInfo {
   flagged: boolean;
@@ -419,6 +439,10 @@ export interface Conversation {
   seenAt?: number;
   /** The model's checklist for this chat (the last run's), shown above the composer. */
   todo?: TodoItem[];
+  /** The persistent objective for this chat. */
+  goal?: Goal;
+  /** Changes when the goal is edited, so a run's older copy cannot overwrite a control action. */
+  goalRevision?: string;
   /** The mode the composer is in for this chat (absent: act). */
   interactionMode?: InteractionMode;
   /** The plan this chat is working from. */

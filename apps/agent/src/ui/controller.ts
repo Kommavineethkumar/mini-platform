@@ -4,6 +4,7 @@
 import type { InitInfo, Mini } from "@mini/sdk";
 import { estimateTokens, shouldCompact } from "../core/compact";
 import { RunSlots } from "../core/control";
+import { createGoal } from "../core/goal";
 import { MAIN_BRANCH_ID, branchFromItem, forkConversation, switchBranch } from "../core/branch";
 import { rewindFiles, type RewindFilesOptions } from "../core/rewind-files";
 import { AgentSession, compactChat, errMessage, runTurn, type Admit, type FollowUp, type Queued, type SessionState } from "../core/loop";
@@ -13,6 +14,7 @@ import { MemoryEngine, type ChatForget, type MemoryContext, type MemoryType, typ
 import { readSettings } from "../core/settings";
 import { parseSlash, skillAttachment } from "../core/skills";
 import { AgentStore, K, convSummary, titleFrom } from "../core/store";
+import { parseGoalCommand } from "../core/templates";
 import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ContextAttachment, type Conversation, type InteractionMode, type Mode, type PermissionRule, type PinnedContextItem, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type Run, type RunSummary, type Thinking, type TodoItem } from "../core/types";
 import { asActions, asModels, modelKey, parseModelKey, windowFor } from "../platform/common";
 import { createUiPlatform } from "../platform/ui";
@@ -1676,6 +1678,7 @@ export class Controller {
   async send(text: string, opts: SendOptions = {}): Promise<boolean | void> {
     const t = text.trim();
     if (!t) return;
+    if (!opts.literal && parseGoalCommand(t)) return this.goalCommand(t.replace(/^\/goal\b/i, "").trim());
     const sendMode = this.state.interactionMode;
     if (this.state.failedSend) { this.set({ error: "Resolve the unsent message before sending another." }); return; }
     if (!this.state.models.length) {
@@ -2214,6 +2217,73 @@ export class Controller {
   }
 
   // ---------------------------------------------------------------- v2: modes, plans and reviews
+
+  /** Set, inspect or control the goal belonging to the open chat. */
+  async goalCommand(arg: string): Promise<boolean> {
+    const command = parseGoalCommand(`/goal${arg ? ` ${arg}` : ""}`);
+    if (!command) return false;
+    try {
+      if (command.kind === "show") {
+        const goal = this.state.conv?.goal;
+        this.set({ inspectorOpen: true, inspectorTab: "plan", info: goal ? `Goal (${goal.status}): ${goal.objective}` : "There is no goal in this chat." });
+        return true;
+      }
+      let id = this.state.conv?.id;
+      if (command.kind === "create") {
+        if (this.state.session.running) throw new Error("Wait for the current run to finish before setting a new goal.");
+        const created = createGoal({ objective: command.objective, now: Date.now(), newId: partId });
+        if ("error" in created) throw new Error(created.error);
+        if (!id) {
+          const navigation = this.navSeq;
+          const attachments = this.state.attachments;
+          const at = Date.now();
+          id = partId("conv");
+          const conv: Conversation = { id, title: titleFrom(command.objective), createdAt: at, updatedAt: at, items: [], history: [], goal: created.goal, goalRevision: globalThis.crypto.randomUUID() };
+          await this.store.saveConversation(conv);
+          if (navigation !== this.navSeq || this.state.conv) return true;
+          if (!await this.open(id)) return true;
+          if (attachments.length) {
+            this.chipsOf.delete(undefined);
+            this.set({ attachments });
+          }
+        } else {
+          const saved = await this.store.modifyConversation(id, (conv) => {
+            conv.goal = created.goal;
+            conv.goalRevision = globalThis.crypto.randomUUID();
+          });
+          if (!saved) throw new Error("This chat no longer exists.");
+          if (this.state.conv?.id === id) this.set({ conv: this.withListFields(saved) });
+        }
+        this.announce();
+        this.set({ inspectorOpen: true, inspectorTab: "plan", info: "Goal set. The agent will propose success criteria." });
+        if (this.state.conv?.id === id && this.state.models.length) await this.send(command.objective, { literal: true });
+        return true;
+      }
+      if (!id) throw new Error("There is no goal in this chat.");
+      const saved = await this.store.modifyConversation(id, (conv) => {
+        const goal = conv.goal;
+        if (!goal) throw new Error("There is no goal in this chat.");
+        if (command.kind === "clear") delete conv.goal;
+        else if (command.kind === "pause") {
+          if (goal.status !== "active" && goal.status !== "paused") throw new Error(`A ${goal.status} goal cannot be paused.`);
+          conv.goal = { ...goal, status: "paused", updatedAt: Date.now(), stopReason: "paused" };
+        } else {
+          if (goal.status === "complete") throw new Error("A completed goal cannot be resumed. Set a new goal instead.");
+          const { blockedReason: _blockedReason, stopReason: _stopReason, ...rest } = goal;
+          conv.goal = { ...rest, status: "active", updatedAt: Date.now() };
+        }
+        conv.goalRevision = globalThis.crypto.randomUUID();
+      });
+      if (!saved) throw new Error("This chat no longer exists.");
+      if (this.state.conv?.id === id) this.set({ conv: this.withListFields(saved), inspectorOpen: true, inspectorTab: "plan", info: `Goal ${command.kind === "clear" ? "cleared" : command.kind === "pause" ? "paused" : "resumed"}.` });
+      this.announce();
+      if (command.kind === "resume" && this.state.conv?.id === id && !this.state.session.running && this.state.models.length) await this.send("Continue working toward the goal.", { literal: true, attachments: [] });
+      return true;
+    } catch (e) {
+      this.set({ error: errMessage(e) });
+      return false;
+    }
+  }
 
   setInteractionMode(mode: InteractionMode) {
     this.set({ interactionMode: mode });

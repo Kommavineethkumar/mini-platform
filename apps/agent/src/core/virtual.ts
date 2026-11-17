@@ -7,6 +7,9 @@ import type { AskQuestion, AskQuestionPart, BotMemoryEntry, KvStore, PlanArtifac
 export const TODO_TOOL = "todo";
 export const TODO_UPDATE_TOOL = "todo_update";
 export const PLAN_STEP_UPDATE = "plan_step_update";
+export const GOAL_GET = "goal_get";
+export const GOAL_UPDATE = "goal_update";
+export const GOAL_COMPLETE = "goal_complete";
 export const ASK_TOOL = "ask_user";
 export const DELEGATE_TOOL = "delegate";
 export const DELEGATE_PARALLEL_TOOL = "delegate_parallel";
@@ -21,13 +24,13 @@ export const BOT_SEEN = "bot_seen";
 /** Bot working-memory tools (`bot-mem:<id>`). */
 export const BOT_MEMORY_TOOLS = new Set([BOT_STATE_GET, BOT_STATE_SET, BOT_STATE_LIST, BOT_STATE_DELETE, BOT_SEEN]);
 /** The loop's own tools that only read: they may run in a parallel wave with other reads. */
-export const READ_ONLY_VIRTUAL = new Set([BOT_STATE_GET, BOT_STATE_LIST, READ_OUTPUT_TOOL]);
+export const READ_ONLY_VIRTUAL = new Set([BOT_STATE_GET, BOT_STATE_LIST, READ_OUTPUT_TOOL, GOAL_GET]);
 export const FINISH_QUIET_CHECK = "finish_quiet_check";
 export const SUBMIT_PLAN = "submit_plan";
 export const SUBMIT_REVIEW = "submit_review";
 export const HANDOFF_TOOL = "handoff_to_bot";
 export const VIRTUAL_TOOLS = new Set([
-  TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, ASK_TOOL, DELEGATE_TOOL, DELEGATE_PARALLEL_TOOL, READ_OUTPUT_TOOL, ACTIVATE_TOOLS, ESCALATE_MODEL,
+  TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, GOAL_GET, GOAL_UPDATE, GOAL_COMPLETE, ASK_TOOL, DELEGATE_TOOL, DELEGATE_PARALLEL_TOOL, READ_OUTPUT_TOOL, ACTIVATE_TOOLS, ESCALATE_MODEL,
   ...BOT_MEMORY_TOOLS, FINISH_QUIET_CHECK, SUBMIT_PLAN, SUBMIT_REVIEW, HANDOFF_TOOL,
 ]);
 /** How many bot-to-bot hand-offs one task may chain. */
@@ -66,6 +69,8 @@ export interface VirtualSpecOptions {
   fanout?: boolean;
   /** Offer `read_output` (once a tool output was spilled). */
   readOutput?: boolean;
+  /** Offer goal tools to a top-level run with a goal. */
+  goal?: boolean;
 }
 
 const TODO_ITEM_PROPS = {
@@ -117,6 +122,17 @@ export function virtualSpecs(o: VirtualSpecOptions): ToolSpec[] {
       },
     },
   ];
+  if (o.goal) {
+    specs.push(
+      { name: GOAL_GET, description: "Read the persistent thread goal, criteria, evidence and limits.", inputSchema: { type: "object", properties: {} } },
+      { name: GOAL_UPDATE, description: "Refine the objective or criteria, record evidence for a met criterion, or mark the goal blocked with a reason. Add criteria without ids; update or remove them by id.", inputSchema: { type: "object", properties: {
+        objective: { type: "string" },
+        criteria: { type: "array", maxItems: 30, items: { type: "object", properties: { id: { type: "string" }, text: { type: "string" }, met: { type: "boolean" }, evidence: { type: "string" }, remove: { type: "boolean" } } } },
+        status: { type: "string", enum: ["blocked"] }, blockedReason: { type: "string" },
+      } } },
+      { name: GOAL_COMPLETE, description: "Complete the goal after every success criterion has been met with evidence.", inputSchema: { type: "object", properties: {} } },
+    );
+  }
   if (o.todoUpdate) {
     specs.push({
       name: TODO_UPDATE_TOOL,
