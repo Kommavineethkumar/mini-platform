@@ -465,3 +465,29 @@ How the architectures compare by design: the host process is far smaller than th
 7. **Single window, web-drawn chrome.** Decided: the desktop crate owns multiple windows, split view, PiP, print/PDF and the global palette window. Plan: B5, B9, B22, P1h, B18 in Waves 8-9 (lanes 8A, 9B, 9A).
 8. **Binary-size gate.** Not a parity feature; keep the 25 MB target and track size per wave (F3), re-measure in Wave 12 (lane 12C). The original's 5,000 KiB claim is dropped.
 9. **Secrets and history at rest.** Decided: encrypt chat data and apply history retention. Plan: Y3 sealed storage and Y5 retention in Wave 8 (lane 8D); whether agent visits belong in history is settled by B10/Y5 (agent visits excluded).
+
+## Configurable agent hooks
+
+Agent runs load user hooks from the profile's Agent `hooks` setting (JSON text), followed by project hooks from `.mini/hooks.json` in the chat's project or workspace. Each executed handler receives its source (`user` or `project`) and hook id. Invalid configuration blocks admission. Missing project files are allowed.
+
+```json
+{
+  "version": 1,
+  "events": {
+    "PreToolUse": [
+      {
+        "id": "check-write",
+        "actionPattern": "editor.write.*",
+        "timeoutMs": 5000,
+        "handler": { "kind": "command", "command": "node", "args": [".mini/check-write.mjs"] }
+      }
+    ]
+  }
+}
+```
+
+Events are `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `Stop`, `SubagentStop`, `PreCompact`, and `Notification`. `actionPattern` uses literal action ids with `*` wildcards. Virtual delegation uses `agent.delegate.v1` for both single and parallel calls; handoffs use `agent.handoff.v1`. Handlers run in array order, user before project. A compiled builtin can be selected with `{"kind":"builtin","name":"deny"}`. Project JavaScript is never evaluated by the agent.
+
+Command handlers receive one JSON event on stdin and return one JSON object on stdout, limited to 64 KiB: `{"decision":"allow|ask|deny","reason":"...","updatedInput":{},"additionalContext":"..."}`. Commands use `host.process/run`, including its executable allowlist, workspace roots, timeout, and bounded output. The Agent manifest requests `sh`, `bash`, `node`, and `python3`; the host must grant the capability. Commands require Full mode and cannot override permission rules or host grants. Each handler defaults to 5000 ms and accepts at most 30000 ms. Timeout, malformed output, and pre-tool errors block the call. Rewritten arguments are validated and checked against permissions again. Post-tool observers cannot undo a completed call.
+
+`UserPromptSubmit` may block admission or add context. `Stop` may return `{"decision":"continue","reason":"Check the result"}` to request another model turn, at most three times per run. `SubagentStop` runs before delivery of a child's report and may block that report. `PreCompact` runs before automatic and manual compaction; `Notification` runs when the agent requests approval. In-process callbacks also have timeout and abort bounds so stopping a run releases a hung callback.

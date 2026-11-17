@@ -1,3 +1,4 @@
+import { boundedHook } from "./hooks";
 // Sub-agents (H19): running a child turn under a linked guard, sharing the parent's token budget fairly between
 // children that run at once, serializing children that must not overlap, and fencing their reports as information.
 // The loop owns the steps that show them (`delegate`, `delegate_parallel`, `handoff_to_bot`); this module owns how a
@@ -39,13 +40,14 @@ export class BudgetPool {
     this.pending = 0;
   }
 
-  /** Reserve a child's budget: what it asked for, never more than what is left; 0 when the parent has no budget. */
+  /** Reserve a child's budget: what it asked for, never more than what is left; -1 means exhausted, 0 means unlimited. */
   reserve(requested?: number): number {
     const shares = Math.max(1, this.pending);
     if (this.pending > 0) this.pending--;
     const ask = requested && requested > 0 ? Math.floor(requested) : 0;
     if (this.limit() <= 0) return ask;
     const left = this.available();
+    if (left < 1) return -1;
     const grant = Math.max(1, ask ? Math.min(ask, left) : Math.floor(left / shares));
     this.reserved += grant;
     return grant;
@@ -139,7 +141,7 @@ export async function runChildTurn(host: ChildRunHost, spec: SubAgentSpec, paren
   // A sub-agent's budget is a hard stop: it never asks the person to go on.
   Object.defineProperty(childPlatform, "askBudget", { value: undefined, configurable: true });
   try {
-    return await host.runTurn(childPlatform, {
+    const result = await host.runTurn(childPlatform, {
       text: spec.text,
       signal: host.signal,
       options: {
@@ -170,6 +172,9 @@ export async function runChildTurn(host: ChildRunHost, spec: SubAgentSpec, paren
         hooks.onStart?.(r);
       },
     });
+    const stopped = await boundedHook(() => host.options.hooks?.onEvent?.("SubagentStop", { mode: host.guard.mode, run: result.run, report: result.text }), host.signal, 30000);
+    if (stopped?.decision === "deny" || stopped?.decision === "ask") result.text = stopped.reason || "Child report blocked by a hook.";
+    return result;
   } finally {
     SNAPSHOT_SINKS.delete(childGuard);
   }
