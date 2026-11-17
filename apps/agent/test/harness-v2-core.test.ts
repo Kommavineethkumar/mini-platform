@@ -282,12 +282,12 @@ describe("resilience", () => {
 
 describe("templates, slash commands and mentions", () => {
   it("keeps the composer's built-in command contract", () => {
-    expect(BUILTIN_COMMANDS).toEqual(["compact", "goal"]);
+    expect(BUILTIN_COMMANDS).toEqual(["compact", "goal", "resume"]);
     expect(parseSlash("/nope", [])).toEqual({ kind: "unknown", name: "nope" });
   });
 
   it("lists UI commands and built-in templates", () => {
-    expect(UI_SLASH_COMMANDS.map((c) => c.name)).toEqual(["goal", "plan", "act", "review", "compact", "fork", "branch", "clear", "model", "effort", "mode", "bot", "memory", "tasks", "pin", "export"]);
+    expect(UI_SLASH_COMMANDS.map((c) => c.name)).toEqual(["goal", "resume", "plan", "act", "review", "compact", "fork", "branch", "clear", "model", "effort", "mode", "bot", "memory", "tasks", "pin", "export"]);
     expect(BUILTIN_TEMPLATES.map((t) => t.name)).toEqual(["review-changes", "plan-feature", "bug-hunt", "summarize-thread", "write-tests"]);
     expect(BUILTIN_TEMPLATES.every((t) => t.builtin && t.body)).toBe(true);
   });
@@ -313,7 +313,7 @@ describe("templates, slash commands and mentions", () => {
 
   it("offers commands, templates and skills in the slash menu and expands templates", () => {
     const skills = [{ id: "profile:triage", name: "triage", description: "Sort", source: "profile" }];
-    expect(slashSuggestions("/re", skills).map((s) => s.name)).toEqual(["review", "review-changes"]);
+    expect(slashSuggestions("/re", skills).map((s) => s.name)).toEqual(["resume", "review", "review-changes"]);
     expect(slashSuggestions("/tr", skills)).toEqual([{ name: "triage", description: "Sort", kind: "skill" }]);
     expect(slashSuggestions("/", skills, [], 50).length).toBe(UI_SLASH_COMMANDS.length + BUILTIN_TEMPLATES.length + 1);
     expect(slashSuggestions("hello", skills)).toEqual([]);

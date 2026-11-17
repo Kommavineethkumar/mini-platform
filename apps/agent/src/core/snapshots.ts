@@ -128,6 +128,16 @@ export class SnapshotRecorder {
   readonly list: FileSnapshot[] = [];
   constructor(private store: KvStore, readonly runId: string, private onChange?: () => void) {}
 
+  resume(files: readonly FileSnapshot[]): void {
+    this.list.push(...files);
+    const prefix = `snap:${this.runId}:`;
+    for (const ref of this.refs()) {
+      if (!ref.startsWith(prefix)) continue;
+      const number = Number(ref.slice(prefix.length).split(":", 1)[0]);
+      if (Number.isSafeInteger(number)) this.n = Math.max(this.n, number);
+    }
+  }
+
   /** Every out-of-band key this recorder wrote. */
   refs(): string[] {
     return this.list.flatMap(snapshotRefs);

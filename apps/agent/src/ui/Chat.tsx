@@ -208,7 +208,7 @@ function useStickToBottom(dep: unknown) {
   return ref;
 }
 
-const LIST_STATUS: Record<string, [string, string]> = { waiting: ["Needs you", "needs"], running: ["Working", "working"], done: ["Done", ""], stopped: ["Stopped", ""], error: ["Failed", ""] };
+const LIST_STATUS: Record<string, [string, string]> = { waiting: ["Needs you", "needs"], running: ["Working", "working"], interrupted: ["Interrupted", "needs"], done: ["Done", ""], stopped: ["Stopped", ""], error: ["Failed", ""] };
 
 type RowMenuState = { id: string; kind: "menu" | "project" | "delete" } | undefined;
 

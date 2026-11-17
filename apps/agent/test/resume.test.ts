@@ -1,0 +1,516 @@
+import { describe, expect, it, vi } from "vitest";
+import { createGoal } from "../src/core/goal";
+import { admitTriggerIdempotency, checkTriggerIdempotency, claimTriggerIdempotency } from "../src/core/bot-engine";
+import { AgentSession, runTurn } from "../src/core/loop";
+import { discardInterruptedRun, findInterruptedRuns, resumeRun } from "../src/core/resume";
+import { AgentStore, K, MemoryKv } from "../src/core/store";
+import type { ContentBlock, Conversation, Run, RunOptions } from "../src/core/types";
+import { FakePlatform, action, done, opts, text, tool } from "./fake";
+
+function deferred() {
+  let resolve = () => {};
+  const promise = new Promise<void>((done) => { resolve = done; });
+  return { promise, resolve };
+}
+
+function cloneStore(store: MemoryKv): MemoryKv {
+  const copy = new MemoryKv();
+  copy.data = structuredClone(store.data);
+  return copy;
+}
+
+async function interrupted(phase: "intent" | "dispatched", sideEffect: "none" | "local" = "none", options: Partial<RunOptions> = {}, goal = false) {
+  const started = deferred();
+  const release = deferred();
+  const p = new FakePlatform({
+    actions: [action("files.change.v1", sideEffect)],
+    script: [[tool("call-1", "files__change__v1", { text: "work" }), done("tool_use")], [text("Finished."), done()]],
+    invoke: async () => {
+      if (phase === "dispatched") { started.resolve(); await release.promise; }
+      return { status: "ok", output: "tool output" };
+    },
+  });
+  if (goal) {
+    const made = createGoal({ objective: "Complete the work", limits: { maxContinuations: 0 }, now: 100, newId: () => "goal-1" });
+    if ("error" in made) throw new Error(made.error);
+    const conv: Conversation = { id: "goal-chat", title: "Goal", createdAt: 1, updatedAt: 1, items: [], history: [], goal: made.goal, goalRevision: "one" };
+    await new AgentStore(p.store).saveConversation(conv);
+  }
+  let runId = "";
+  const original = runTurn(p, {
+    text: "Do the work", ...(goal ? { conversationId: "goal-chat" } : {}),
+    options: opts({ ...options, hooks: phase === "intent" ? { beforeToolCall: async () => { started.resolve(); await release.promise; } } : undefined }),
+    onRun: (run) => { runId = run.id; },
+  });
+  await started.promise;
+  const disk = cloneStore(p.store);
+  const before = await new AgentStore(disk).getRun(runId);
+  if (!before?.resume) throw new Error("No saved execution checkpoint");
+  release.resolve();
+  await original;
+  p.store = disk;
+  p.requests = [];
+  p.invocations = [];
+  p.events = [];
+  p.script = [[text("Finished after resume."), done()]];
+  p.invokeImpl = () => ({ status: "ok", output: "resumed output" });
+  const found = await findInterruptedRuns(new AgentStore(disk), before.resume.heartbeatAt + 30_001);
+  expect(found.map((run) => run.id)).toEqual([runId]);
+  return { p, runId, before, store: new AgentStore(disk) };
+}
+
+function results(content: string | ContentBlock[]): Extract<ContentBlock, { type: "tool_result" }>[] {
+  return typeof content === "string" ? [] : content.filter((block): block is Extract<ContentBlock, { type: "tool_result" }> => block.type === "tool_result");
+}
+
+describe("resuming interrupted runs", () => {
+  it("continues the recorded model turn and completes the same run", async () => {
+    const { p, runId, before } = await interrupted("intent");
+    const result = await resumeRun(p, runId);
+    expect(result.run).toMatchObject({ id: runId, status: "done" });
+    expect(result.conversation.items.filter((item) => item.kind === "user")).toHaveLength(1);
+    expect(p.requests).toHaveLength(1);
+    expect(p.requests[0].messages.filter((message) => message.role === "assistant")).toHaveLength(1);
+    expect(before.resume?.tokens).toEqual({ inputTokens: 10, outputTokens: 5 });
+    expect(result.run.tokens).toEqual({ inputTokens: 20, outputTokens: 10 });
+  });
+
+  it("keeps follow-up messages queued behind a resumed run", async () => {
+    const { p, runId, before } = await interrupted("intent");
+    const entered = deferred();
+    const release = deferred();
+    p.script = [[text("Resumed."), done()], [text("Follow-up answered."), done()]];
+    p.gate = async () => { if (p.requests.length === 1) { entered.resolve(); await release.promise; } };
+    const session = new AgentSession(p, () => opts(), before.conversationId);
+    const resuming = session.resumeInterrupted(runId);
+    await entered.promise;
+    session.send("Next question");
+    expect(session.snapshot.queue.map((entry) => entry.text)).toEqual(["Next question"]);
+    release.resolve();
+    await resuming;
+    expect(p.requests).toHaveLength(2);
+    expect(JSON.stringify(p.requests[1].messages)).toContain("Next question");
+    expect(session.snapshot.running).toBe(false);
+  });
+
+  it("runs an undispatched intent through the permission gate", async () => {
+    const { p, runId, before } = await interrupted("intent", "local");
+    expect(before.resume?.pendingTool?.state).toBe("intent");
+    const result = await resumeRun(p, runId);
+    expect(result.run.status).toBe("done");
+    expect(p.invocations).toHaveLength(1);
+    expect(p.invocations[0]).toMatchObject({ action: "files.change.v1", input: { text: "work" } });
+  });
+
+  it("does not bypass a permission rule when replaying an intent", async () => {
+    const { p, runId } = await interrupted("intent", "local");
+    const result = await resumeRun(p, runId, { options: { permissionRules: [{ id: "deny", actionPattern: "files.change.v1", decision: "deny", scope: "chat", createdAt: 1 }] } });
+    expect(result.run.status).toBe("done");
+    expect(p.invocations).toHaveLength(0);
+    expect(results(p.requests[0].messages.at(-1)!.content)[0]).toMatchObject({ isError: true, content: expect.stringContaining("Denied") });
+  });
+
+  it("asks about a dispatched mutation and never replays it when skipped", async () => {
+    const { p, runId, before } = await interrupted("dispatched", "local");
+    expect(before.resume?.pendingTool?.state).toBe("dispatched");
+    p.answerWith(() => ({ status: "answered", choiceId: "skip" }));
+    const result = await resumeRun(p, runId);
+    expect(result.run.status).toBe("done");
+    expect(p.asked).toHaveLength(1);
+    expect(p.asked[0].q.choices?.map((choice) => choice.id)).toEqual(["retry", "skip", "done"]);
+    expect(p.invocations).toHaveLength(0);
+    expect(results(p.requests[0].messages.at(-1)!.content)[0]).toMatchObject({ toolUseId: "call-1", isError: true, content: expect.stringContaining("Outcome unknown") });
+  });
+
+  it("automatically reruns a dispatched read", async () => {
+    const { p, runId } = await interrupted("dispatched", "none");
+    const result = await resumeRun(p, runId);
+    expect(result.run.status).toBe("done");
+    expect(p.invocations).toHaveLength(1);
+    expect(p.asked).toHaveLength(0);
+  });
+
+  it("does not treat an old mutation as a read when the action catalog changes", async () => {
+    const { p, runId } = await interrupted("dispatched", "local");
+    p.actions = [action("files.change.v1", "none")];
+    p.answerWith(() => ({ status: "answered", choiceId: "skip" }));
+    await resumeRun(p, runId);
+    expect(p.asked).toHaveLength(1);
+    expect(p.invocations).toHaveLength(0);
+  });
+
+  it("retains the browser tab and cross-site approval context after a crash", async () => {
+    const entered = deferred();
+    const release = deferred();
+    const nav = action("browser.navigate.v1", "local");
+    nav.input = { type: "object", properties: { url: { type: "string" }, tabId: { type: "string" }, newTab: { type: "boolean" } } };
+    const snapshot = action("browser.snapshot.v1");
+    snapshot.input = { type: "object", properties: { tabId: { type: "string" } } };
+    const click = action("browser.click.v1", "local");
+    click.input = { type: "object", properties: { ref: { type: "string" }, tabId: { type: "string" } } };
+    const p = new FakePlatform({ actions: [nav, snapshot, click], script: [
+      [tool("nav1", "browser__navigate__v1", { url: "https://first.example" }), done("tool_use")],
+      [tool("nav2", "browser__navigate__v1", { url: "https://second.example" }), done("tool_use")],
+      [tool("snapshot", "browser__snapshot__v1", {}), done("tool_use")],
+      [tool("click", "browser__click__v1", { ref: "e1" }), done("tool_use")],
+      [text("Done."), done()],
+    ], invoke: (name, input) => ({ status: "ok", output: name === "browser.navigate.v1" ? { url: (input as { url: string }).url, tabId: "tab-42" } : name === "browser.snapshot.v1" ? { url: "https://second.example", tabId: "tab-42", outline: '- button "Place order" [ref=e1]' } : { ok: true } }) });
+    p.answerWith(() => ({ status: "answered", choiceId: "allow" }));
+    let runId = "";
+    const original = runTurn(p, { text: "Work in the browser", options: opts({ hooks: { beforeToolCall: async ({ action: id }) => { if (id === "browser.click.v1") { entered.resolve(); await release.promise; } } } }), onRun: (run) => { runId = run.id; } });
+    await entered.promise;
+    const disk = cloneStore(p.store);
+    release.resolve();
+    await original;
+    p.store = disk;
+    p.requests = [];
+    p.invocations = [];
+    p.asked = [];
+    p.script = [[text("Done after recovery."), done()]];
+    p.invokeImpl = () => ({ status: "ok", output: { ok: true } });
+    const saved = await new AgentStore(disk).getRun(runId);
+    await findInterruptedRuns(new AgentStore(disk), saved!.resume!.heartbeatAt + 30_001);
+    const result = await resumeRun(p, runId);
+    expect(result.run.status).toBe("done");
+    expect(p.asked[0].q.prompt).toContain("second.example");
+    expect(p.invocations[0]).toMatchObject({ action: "browser.click.v1", input: { ref: "e1", tabId: "tab-42" } });
+  });
+
+  it("retries an uncertain mutation only when the person chooses retry", async () => {
+    const { p, runId } = await interrupted("dispatched", "local");
+    p.answerWith(() => ({ status: "answered", choiceId: "retry" }));
+    await resumeRun(p, runId);
+    expect(p.invocations).toHaveLength(1);
+    expect(results(p.requests[0].messages.at(-1)!.content)[0].content).toContain("previous dispatch had an unknown outcome");
+  });
+
+  it("keeps an unanswered uncertain action interrupted", async () => {
+    const { p, runId, store } = await interrupted("dispatched", "local");
+    p.answerWith(() => ({ status: "cancelled" }));
+    await expect(resumeRun(p, runId)).rejects.toThrow("needs your decision");
+    expect(p.invocations).toHaveLength(0);
+    expect((await store.getRun(runId))?.status).toBe("interrupted");
+  });
+
+  it("preserves a completed parallel result and only repeats the unfinished read", async () => {
+    const captured = deferred();
+    const release = deferred();
+    const p = new FakePlatform({
+      actions: [action("files.first.v1"), action("files.second.v1")],
+      script: [[tool("first", "files__first__v1", {}), tool("second", "files__second__v1", {}), done("tool_use")], [text("Finished."), done()]],
+      invoke: async (name) => {
+        if (name === "files.second.v1") await release.promise;
+        return { status: "ok", output: name };
+      },
+    });
+    let runId = "";
+    const swap = p.store.compareExchange.bind(p.store);
+    p.store.compareExchange = async (key, expected, replacement) => {
+      const ok = await swap(key, expected, replacement);
+      if (ok && key === K.run(runId)) {
+        const saved = await new AgentStore(p.store).getRun(runId);
+        if (saved?.resume?.pendingTools?.some((entry) => entry.toolUseId === "first" && entry.result)
+          && saved.resume.pendingTools.some((entry) => entry.toolUseId === "second" && entry.state === "dispatched")) captured.resolve();
+      }
+      return ok;
+    };
+    const original = runTurn(p, { text: "Read both", options: opts(), onRun: (run) => { runId = run.id; } });
+    await captured.promise;
+    const disk = cloneStore(p.store);
+    release.resolve();
+    await original;
+    p.store = disk;
+    p.invocations = [];
+    p.requests = [];
+    p.script = [[text("Done after recovery."), done()]];
+    p.invokeImpl = () => ({ status: "ok", output: "second after recovery" });
+    const saved = await new AgentStore(disk).getRun(runId);
+    await findInterruptedRuns(new AgentStore(disk), saved!.resume!.heartbeatAt + 30_001);
+    const result = await resumeRun(p, runId);
+    expect(result.run.status).toBe("done");
+    expect(p.invocations.map((call) => call.action)).toEqual(["files.second.v1"]);
+    expect(results(p.requests[0].messages.at(-1)!.content).map((entry) => entry.toolUseId)).toEqual(["first", "second"]);
+  });
+
+  it("finishes a saved final model turn without calling the model again", async () => {
+    const captured = deferred();
+    const release = deferred();
+    const p = new FakePlatform({ script: [[text("Already answered."), done()]] });
+    let runId = "";
+    const swap = p.store.compareExchange.bind(p.store);
+    p.store.compareExchange = async (key, expected, replacement) => {
+      const ok = await swap(key, expected, replacement);
+      const run = replacement && typeof replacement === "object" && "resume" in replacement ? replacement as Run : undefined;
+      if (ok && key === K.run(runId) && run?.resume?.turn && !run.resume.pendingTools?.length) { captured.resolve(); await release.promise; }
+      return ok;
+    };
+    const original = runTurn(p, { text: "Answer", options: opts(), onRun: (run) => { runId = run.id; } });
+    await captured.promise;
+    const disk = cloneStore(p.store);
+    release.resolve();
+    await original;
+    p.store = disk;
+    p.requests = [];
+    p.script = [];
+    const saved = await new AgentStore(disk).getRun(runId);
+    await findInterruptedRuns(new AgentStore(disk), saved!.resume!.heartbeatAt + 30_001);
+    const result = await resumeRun(p, runId);
+    expect(result.run.status).toBe("done");
+    expect(result.text).toBe("Already answered.");
+    expect(p.requests).toHaveLength(0);
+  });
+
+  it("does not interrupt a different owner whose heartbeat is fresh", async () => {
+    const { p, runId, before } = await interrupted("intent");
+    const active: Run = { ...before, status: "running", resume: { ...before.resume!, ownerId: "another-live-process", heartbeatAt: Date.now() } };
+    await p.store.set(K.run(runId), active);
+    const store = new AgentStore(p.store);
+    await store.saveRun(active);
+    expect(await findInterruptedRuns(store)).toEqual([]);
+    expect((await store.getRun(runId))?.status).toBe("running");
+  });
+
+  it("keeps heartbeating while a tool is running", async () => {
+    vi.useFakeTimers();
+    try {
+      const entered = deferred();
+      const release = deferred();
+      const p = new FakePlatform({ actions: [action("files.read.v1")], script: [[tool("read", "files__read__v1", {}), done("tool_use")], [text("Done"), done()]], invoke: async () => { entered.resolve(); await release.promise; return { status: "ok", output: "read" }; } });
+      let runId = "";
+      const running = runTurn(p, { text: "Read", options: opts(), onRun: (run) => { runId = run.id; } });
+      await entered.promise;
+      const store = new AgentStore(p.store);
+      const first = await store.getRun(runId);
+      await vi.advanceTimersByTimeAsync(31_000);
+      const latest = await store.getRun(runId);
+      expect(latest!.resume!.heartbeatAt).toBeGreaterThan(first!.resume!.heartbeatAt);
+      expect(await findInterruptedRuns(store)).toEqual([]);
+      release.resolve();
+      await running;
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("fences the old owner before it can save over a resumed conversation", async () => {
+    const entered = deferred();
+    const release = deferred();
+    const old = new FakePlatform({ actions: [action("files.read.v1")], script: [[tool("read", "files__read__v1", {}), done("tool_use")], [text("Old answer"), done()]], invoke: async () => { entered.resolve(); await release.promise; return { status: "ok", output: "old" }; } });
+    let runId = "";
+    const oldResult = runTurn(old, { text: "Read", options: opts(), onRun: (run) => { runId = run.id; } }).catch((error: unknown) => error);
+    await entered.promise;
+    const store = new AgentStore(old.store);
+    const before = await store.getRun(runId);
+    await findInterruptedRuns(store, before!.resume!.heartbeatAt + 30_001);
+    const next = new FakePlatform({ actions: old.actions, script: [[text("New answer"), done()]] });
+    next.store = old.store;
+    const resumed = await resumeRun(next, runId);
+    release.resolve();
+    expect(await oldResult).toBeInstanceOf(Error);
+    expect((await store.getRun(runId))?.status).toBe("done");
+    const saved = await store.getConversation(resumed.conversation.id);
+    expect(JSON.stringify(saved?.history)).toContain("New answer");
+    expect(JSON.stringify(saved?.history)).not.toContain("Old answer");
+  });
+
+  it("fences a conversation save already in flight when ownership changes", async () => {
+    const entered = deferred();
+    const releaseTool = deferred();
+    const saveEntered = deferred();
+    const releaseSave = deferred();
+    const p = new FakePlatform({ actions: [action("files.read.v1")], script: [[tool("read", "files__read__v1", {}), done("tool_use")]], invoke: async () => { entered.resolve(); await releaseTool.promise; return { status: "ok", output: "old" }; } });
+    let runId = "";
+    const running = runTurn(p, { text: "Read", options: opts(), onRun: (run) => { runId = run.id; } }).catch((error: unknown) => error);
+    await entered.promise;
+    const store = new AgentStore(p.store);
+    const oldRun = await store.getRun(runId);
+    const oldChat = await store.getConversation(oldRun!.conversationId);
+    oldChat!.history.push({ role: "assistant", content: "Stale write" });
+    const swap = p.store.compareExchange.bind(p.store);
+    let blocked = false;
+    p.store.compareExchange = async (key, expected, replacement) => {
+      if (!blocked && key === K.conv(oldChat!.id) && JSON.stringify(replacement).includes("Stale write")) {
+        blocked = true;
+        saveEntered.resolve();
+        await releaseSave.promise;
+      }
+      return swap(key, expected, replacement);
+    };
+    const staleWrite = store.saveConversation(oldChat!, { expectedExecution: oldChat!.executionOwner }).catch((error: unknown) => error);
+    await saveEntered.promise;
+    await findInterruptedRuns(new AgentStore(p.store), oldRun!.resume!.heartbeatAt + 30_001);
+    releaseSave.resolve();
+    expect(await staleWrite).toBeInstanceOf(Error);
+    expect(JSON.stringify((await store.getConversation(oldChat!.id))?.history)).not.toContain("Stale write");
+    releaseTool.resolve();
+    expect(await running).toBeInstanceOf(Error);
+  });
+
+  it("lets only one process claim an interrupted run", async () => {
+    const { p, runId } = await interrupted("intent");
+    const attempts = await Promise.allSettled([resumeRun(p, runId), resumeRun(p, runId)]);
+    expect(attempts.filter((attempt) => attempt.status === "fulfilled")).toHaveLength(1);
+    expect(attempts.filter((attempt) => attempt.status === "rejected")).toHaveLength(1);
+    expect(p.invocations).toHaveLength(1);
+  });
+
+  it("repairs an interruption that crashed before the chat status was updated", async () => {
+    const { p, runId, store } = await interrupted("intent");
+    const run = await store.getRun(runId);
+    await store.modifyConversation(run!.conversationId, (conv) => { conv.lastStatus = "running"; });
+    const summaries = await store.listRuns();
+    await p.store.set(K.runIndex, summaries.map((summary) => summary.id === runId ? { ...summary, status: "running" } : summary));
+    const found = await findInterruptedRuns(new AgentStore(p.store));
+    expect(found.map((entry) => entry.id)).toEqual([runId]);
+    expect((await store.getConversation(run!.conversationId))?.lastStatus).toBe("interrupted");
+    expect((await store.listRuns()).find((summary) => summary.id === runId)?.status).toBe("interrupted");
+  });
+
+  it("recovers a resume claim that crashed before its index was updated", async () => {
+    const { p, runId, store } = await interrupted("intent");
+    const run = await store.getRun(runId);
+    const claimed: Run = { ...run!, status: "running", resume: { ...run!.resume!, generation: run!.resume!.generation + 1 } };
+    await p.store.set(K.run(runId), claimed);
+    expect((await store.listRuns()).find((summary) => summary.id === runId)?.status).toBe("interrupted");
+    const found = await findInterruptedRuns(new AgentStore(p.store), claimed.resume!.heartbeatAt + 30_001);
+    expect(found.map((entry) => entry.id)).toEqual([runId]);
+    expect((await store.getRun(runId))?.status).toBe("interrupted");
+  });
+
+  it("keeps the existing bot claim until recovery and settles the resumed worker run", async () => {
+    const entered = deferred();
+    const release = deferred();
+    const p = new FakePlatform({ actions: [action("files.read.v1")], script: [[tool("read", "files__read__v1", {}), done("tool_use")], [text("Done"), done()]], invoke: async () => { entered.resolve(); await release.promise; return { status: "ok", output: "read" }; } });
+    const chat: Conversation = { id: "bot", title: "Bot", bot: true, createdAt: 1, updatedAt: 1, items: [], history: [] };
+    await new AgentStore(p.store).saveConversation(chat);
+    let runId = "";
+    const original = runTurn(p, { text: "Read", conversationId: chat.id, options: opts({ origin: "worker", keepBotClaim: true }), onRun: (run) => { runId = run.id; } });
+    await entered.promise;
+    const disk = cloneStore(p.store);
+    release.resolve();
+    await original;
+    p.store = disk;
+    p.requests = [];
+    p.invocations = [];
+    p.script = [[text("Recovered."), done()]];
+    p.invokeImpl = () => ({ status: "ok", output: "read again" });
+    const store = new AgentStore(disk);
+    const saved = await store.getRun(runId);
+    await findInterruptedRuns(store, saved!.resume!.heartbeatAt + 30_001);
+    await expect(resumeRun(p, runId)).rejects.toThrow("Recover the bot's existing claim");
+    const claim = await disk.get(K.lock(chat.id));
+    expect(await store.recoverBotLock(chat.id, claim, { holderStopped: true })).toBe(true);
+    const result = await resumeRun(p, runId);
+    expect(result.run.status).toBe("done");
+    expect(await disk.get(K.lock(chat.id))).toBeUndefined();
+    expect((await store.getConversation(chat.id))?.botHealth?.totalRuns).toBe(1);
+  });
+
+  it("settles a resumed trigger's idempotency key and automatic bot handoff", async () => {
+    const entered = deferred();
+    const release = deferred();
+    const p = new FakePlatform({ actions: [action("files.read.v1")], script: [[tool("read", "files__read__v1", {}), done("tool_use")], [text("Done"), done()]], invoke: async () => { entered.resolve(); await release.promise; return { status: "ok", output: "read" }; } });
+    const bot: Conversation = { id: "bot", title: "Source", bot: true, createdAt: 1, updatedAt: 1, items: [], history: [], botHandoffs: [{ id: "handoff", targetBotId: "target", on: "always", template: "Handle {{payload}}" }], botTriggers: [{ id: "trigger", kind: "event", label: "Event", enabled: true }] };
+    const target: Conversation = { id: "target", title: "Target", bot: true, createdAt: 1, updatedAt: 1, items: [], history: [] };
+    const store = new AgentStore(p.store);
+    await store.saveConversation(bot);
+    await store.saveConversation(target);
+    await claimTriggerIdempotency(p.store, bot.id, "event-key", Date.now(), { fireId: "fire", triggerId: "trigger" });
+    let runId = "";
+    const original = runTurn(p, { text: "Read", conversationId: bot.id, options: opts({ origin: "worker", keepBotClaim: true, triggerSource: "event", triggerPayload: { ticket: "ABC-1" }, triggerFiring: { id: "trigger", fireId: "fire", firedAt: 123 }, admission: { record: { idempotency: { key: "event-key", fireId: "fire" } }, admit: (id) => admitTriggerIdempotency(p.store, bot.id, "event-key", "fire", id, Date.now()) } }), onRun: (run) => { runId = run.id; } });
+    await entered.promise;
+    const disk = cloneStore(p.store);
+    release.resolve();
+    await original;
+    p.store = disk;
+    p.requests = [];
+    p.invocations = [];
+    p.script = [[text("Recovered."), done()], [text("Handled."), done()]];
+    p.invokeImpl = () => ({ status: "ok", output: "read again" });
+    const handoffEntered = deferred();
+    const finishHandoff = deferred();
+    p.gate = async () => { if (p.requests.length === 2) { handoffEntered.resolve(); await finishHandoff.promise; } };
+    const recoveredStore = new AgentStore(disk);
+    const saved = await recoveredStore.getRun(runId);
+    await findInterruptedRuns(recoveredStore, saved!.resume!.heartbeatAt + 30_001);
+    await recoveredStore.recoverBotLock(bot.id, await disk.get(K.lock(bot.id)), { holderStopped: true });
+    const resuming = resumeRun(p, runId);
+    await handoffEntered.promise;
+    const duringHandoff = cloneStore(disk);
+    const claim = await duringHandoff.get(K.lock(bot.id));
+    await expect(new AgentStore(duringHandoff).recoverBotLock(bot.id, claim, { holderStopped: true })).rejects.toMatchObject({ detail: { reason: "reconcile_unrepaired" } });
+    finishHandoff.resolve();
+    const result = await resuming;
+    expect(result.run.status).toBe("done");
+    expect(p.requests).toHaveLength(2);
+    expect(JSON.stringify(p.requests[1].messages)).toContain("ABC-1");
+    expect((await recoveredStore.getConversation("target"))?.botHealth?.totalRuns).toBe(1);
+    expect(await disk.get(K.lock(bot.id))).toBeUndefined();
+    expect(await disk.get(K.lock(target.id))).toBeUndefined();
+    expect(await checkTriggerIdempotency(disk, bot.id, "event-key", Date.now())).toMatchObject({ duplicate: true, result: { runId, status: "done" } });
+    expect((await recoveredStore.getConversation(bot.id))?.botTriggers?.[0].fireCount).toBe(1);
+  });
+
+  it("repairs a finished run whose final chat save was interrupted", async () => {
+    const { p, runId, store } = await interrupted("intent");
+    const run = await store.getRun(runId);
+    const doneRun: Run = { ...run!, status: "done", reason: "end_turn", endedAt: Date.now() };
+    await store.saveRun(doneRun);
+    await store.modifyConversation(run!.conversationId, (conv) => { conv.lastStatus = "running"; });
+    await findInterruptedRuns(new AgentStore(p.store));
+    expect((await store.getConversation(run!.conversationId))?.lastStatus).toBe("done");
+    expect((await store.listRuns()).find((summary) => summary.id === runId)?.status).toBe("done");
+  });
+
+  it("accounts goal usage and the token budget once across a restart", async () => {
+    const { p, runId } = await interrupted("intent", "none", { tokenBudget: 100 }, true);
+    const result = await resumeRun(p, runId);
+    expect(result.run.tokens).toEqual({ inputTokens: 20, outputTokens: 10 });
+    expect(result.conversation.goal?.usage.tokens).toBe(30);
+    expect(result.run.budget).toBe(100);
+  });
+
+  it("retains a goal's previous final answer when the goal was already continuing", async () => {
+    const entered = deferred();
+    const release = deferred();
+    const abort = new AbortController();
+    const made = createGoal({ objective: "Keep working", now: 100, newId: () => "goal" });
+    if ("error" in made) throw new Error(made.error);
+    const p = new FakePlatform({ actions: [action("files.read.v1")], script: [[text("Same answer"), done()], [tool("read", "files__read__v1", {}), done("tool_use")]] });
+    const chat: Conversation = { id: "goal-chat", title: "Goal", createdAt: 1, updatedAt: 1, items: [], history: [], goal: made.goal, goalRevision: "one" };
+    await new AgentStore(p.store).saveConversation(chat);
+    let runId = "";
+    const running = runTurn(p, { text: "Work", conversationId: chat.id, signal: abort.signal, options: opts({ hooks: { beforeToolCall: async () => { entered.resolve(); await release.promise; } } }), onRun: (run) => { runId = run.id; } });
+    await entered.promise;
+    const disk = cloneStore(p.store);
+    abort.abort();
+    release.resolve();
+    await running;
+    p.store = disk;
+    p.requests = [];
+    p.invocations = [];
+    p.script = [[text("Same answer"), done()]];
+    const saved = await new AgentStore(disk).getRun(runId);
+    expect(saved?.resume?.goalState?.driven).toBe(true);
+    await findInterruptedRuns(new AgentStore(disk), saved!.resume!.heartbeatAt + 30_001);
+    const result = await resumeRun(p, runId);
+    expect(result.run).toMatchObject({ status: "stopped", reason: "stalled" });
+    expect(result.conversation.goal?.usage).toMatchObject({ tokens: 45, continuations: 1 });
+  });
+
+  it("honors a budget already reached before the interruption", async () => {
+    const { p, runId } = await interrupted("intent", "none", { tokenBudget: 15 });
+    const questions: number[] = [];
+    p.budgetAnswer = async ({ used }) => { questions.push(used); return "stop"; };
+    const result = await resumeRun(p, runId);
+    expect(questions).toEqual([15]);
+    expect(p.requests).toHaveLength(0);
+    expect(result.run).toMatchObject({ status: "stopped", reason: "budget", tokens: { inputTokens: 10, outputTokens: 5 } });
+  });
+
+  it("discards an interrupted run as stopped", async () => {
+    const { store, runId } = await interrupted("intent");
+    await discardInterruptedRun(store, runId);
+    expect(await store.getRun(runId)).toMatchObject({ status: "stopped", reason: "discarded" });
+    const run = await store.getRun(runId);
+    expect((await store.getConversation(run!.conversationId))?.lastStatus).toBe("stopped");
+  });
+});

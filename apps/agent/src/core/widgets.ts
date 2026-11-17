@@ -16,6 +16,7 @@ export interface AgentWidget {
 const STATUS: Record<RunStatus, { label: string; tint: Tint }> = {
   running: { label: "Running", tint: "agent" },
   waiting: { label: "Needs you", tint: "warn" },
+  interrupted: { label: "Interrupted", tint: "warn" },
   done: { label: "Done", tint: "ok" },
   stopped: { label: "Stopped", tint: "accent" },
   error: { label: "Failed", tint: "danger" },

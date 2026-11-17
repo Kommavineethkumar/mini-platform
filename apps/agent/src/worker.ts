@@ -469,6 +469,7 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
       // and a seal really is its holder's last write.
       ...(bot && !dryRun ? { keepBotClaim: true } : {}),
       ...(bot && !dryRun && o.trigger ? { triggerFiring: o.trigger } : {}),
+      ...(o.payload ? { triggerPayload: o.payload } : {}),
       ...(bot && !dryRun && o.admission ? { admission: o.admission } : {}),
       ...(fallbackModel ? { fallbackModel } : {}),
       ...(handoffDepth ? { handoffDepth } : {}),

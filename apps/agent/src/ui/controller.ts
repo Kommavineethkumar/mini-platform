@@ -5,6 +5,7 @@ import type { InitInfo, Mini } from "@mini/sdk";
 import { estimateTokens, shouldCompact } from "../core/compact";
 import { RunSlots } from "../core/control";
 import { createGoal } from "../core/goal";
+import { discardInterruptedRun, findInterruptedRuns } from "../core/resume";
 import { MAIN_BRANCH_ID, branchFromItem, forkConversation, switchBranch } from "../core/branch";
 import { rewindFiles, type RewindFilesOptions } from "../core/rewind-files";
 import { AgentSession, compactChat, errMessage, runTurn, type Admit, type FollowUp, type Queued, type SessionState } from "../core/loop";
@@ -557,6 +558,7 @@ export class Controller {
   // ---------------------------------------------------------------- loading
 
   async load(opts: { conversationId?: string; openLast?: boolean } = {}) {
+    await this.refreshInterrupted();
     let [convs] = await Promise.all([this.store.listConversations().catch(() => []), this.loadModels(), this.loadActions(), this.loadSkills(), this.loadEffort(), this.unsent.load()]);
     // Moves out of a bot's journal that a view left unfinished (it crashed, or lost an answer) are finished or undone.
     void this.settleAllTransfers();
@@ -1679,6 +1681,13 @@ export class Controller {
   async send(text: string, opts: SendOptions = {}): Promise<boolean | void> {
     const t = text.trim();
     if (!t) return;
+    const resume = !opts.literal && /^\/resume(?:\s+(\S+))?$/i.exec(t);
+    if (resume) {
+      const runId = resume[1] ?? this.state.conv?.lastRunId;
+      if (!runId) { this.set({ error: "There is no interrupted run in this chat." }); return; }
+      void this.resumeInterrupted(runId);
+      return true;
+    }
     if (!opts.literal && parseGoalCommand(t)) return this.goalCommand(t.replace(/^\/goal\b/i, "").trim());
     const sendMode = this.state.interactionMode;
     if (this.state.failedSend) { this.set({ error: "Resolve the unsent message before sending another." }); return; }
@@ -3160,6 +3169,46 @@ export class Controller {
     this.markPause(runId, "none");
   }
 
+  async refreshInterrupted(): Promise<void> {
+    if (this.disposed) return;
+    const runs = await findInterruptedRuns(this.store).catch((): Run[] => []);
+    if (!runs.length) return;
+    const byId = { ...this.state.runs };
+    for (const run of runs) byId[run.id] = run;
+    const convs = await this.store.listConversations().catch(() => this.state.convs);
+    const current = this.state.conv && runs.some((run) => run.conversationId === this.state.conv?.id)
+      ? await this.store.getConversation(this.state.conv.id).catch(() => undefined) : undefined;
+    this.set({ runs: byId, convs, ...(current ? { conv: current } : {}) });
+    this.tasksChanged();
+    this.announce();
+  }
+
+  async resumeInterrupted(runId: string): Promise<void> {
+    try {
+      const run = await this.store.getRun(runId);
+      if (!run || run.status !== "interrupted") throw new Error("This run is not interrupted.");
+      let session = this.sessionMap.get(run.conversationId);
+      if (!session) this.sessionMap.set(run.conversationId, (session = this.makeSession(run.conversationId)));
+      await session.resumeInterrupted(runId);
+    } catch (error) {
+      const run = await this.store.getRun(runId).catch(() => undefined);
+      const conv = run ? await this.store.getConversation(run.conversationId).catch(() => undefined) : undefined;
+      this.set({ error: errMessage(error), ...(run ? { runs: { ...this.state.runs, [run.id]: run } } : {}), ...(conv && this.state.conv?.id === conv.id ? { conv } : {}) });
+      await this.refreshList();
+    }
+  }
+
+  async discardInterrupted(runId: string): Promise<void> {
+    try {
+      const run = await discardInterruptedRun(this.store, runId);
+      const conv = await this.store.getConversation(run.conversationId);
+      this.set({ runs: { ...this.state.runs, [run.id]: run }, ...(conv && this.state.conv?.id === conv.id ? { conv } : {}) });
+      await this.refreshList();
+      this.tasksChanged();
+      this.announce();
+    } catch (error) { this.set({ error: errMessage(error) }); }
+  }
+
   private markPause(runId: string, how: "pausing" | "paused" | "none") {
     const t = this.state.tasks;
     const pausing = t.pausing.filter((x) => x !== runId);
@@ -3749,6 +3798,7 @@ export class Controller {
   private async pollOnce() {
     this.pollTimer = undefined;
     if (this.disposed) return;
+    await this.refreshInterrupted();
     const changed = await this.runSync();
     // A run that keeps changing is followed every 2 s; one that looks stuck is checked less and less often, up to every 30 s.
     this.pollDelay = nextPollDelay(this.pollDelay, changed, this.ownRunning());

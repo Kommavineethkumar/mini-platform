@@ -149,7 +149,7 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
       document.removeEventListener("visibilitychange", back);
       window.removeEventListener("focus", back);
     };
-  }, [runId]);
+  }, [runId, runId ? s.runs[runId]?.status : undefined]);
 
   useEffect(() => {
     if (!runId) return;
@@ -191,6 +191,7 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
               ? <Button icon="play" kind="primary" onClick={() => void c.requestResume(run.id)}>{pausing ? "Cancel pause" : "Resume"}</Button>
               : <Button icon="pause" onClick={() => void c.requestPause(run.id)}>Pause</Button>)}
           {live && <Button icon="stop" onClick={() => void c.requestStop(run.id)}>Stop</Button>}
+          {run.status === "interrupted" && <><Button icon="play" kind="primary" onClick={() => void c.resumeInterrupted(run.id)}>Resume</Button><Button onClick={() => void c.discardInterrupted(run.id)}>Discard</Button></>}
           {reply && <IconSwapButton icon="copy" activeIcon="check" label="Copy reply" activeLabel="Copied" size={14} onClick={() => copyText(reply)}>Copy reply</IconSwapButton>}
           <Button onClick={() => openView(c, { view: "main", slot: "full-page", params: { conversationId: run.conversationId } })}>Open chat</Button>
         </div>

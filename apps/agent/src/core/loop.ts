@@ -16,6 +16,7 @@ import { OUTPUT_REF, readOutputForModel, readStepOutput, spillOutput } from "./o
 import { isProjectInstructionPath, loadProjectInstructions, projectTokens } from "./project-context";
 import { botSkillsBlock, extractSources, interactionPrompt, personaPrompt, pinnedContextBlock, projectInstructionsBlock, promptWithGoal, resultForModel, stepTitle, storable, summarize, systemPrompt } from "./prompt";
 import { NoProgressDetector, classifyError, retryAfterMs, shouldRetryError, sleep } from "./resilience";
+import { ExecutionCheckpoint, ResumeDecisionRequired, forgetGoalRun, goalForModel, recoveryResult, resumeRun as resumeInterruptedRun, supportsExecutionCheckpoint } from "./resume";
 import { resolveRole, roleBlock, roleFromBot } from "./roles";
 import { skillsBlock } from "./skills";
 import { SNAPSHOT_SINKS, SnapshotRecorder, contentOf, deleteRefs, snapshotRefs, titleOf } from "./snapshots";
@@ -106,6 +107,8 @@ export interface TurnInput {
   conversationId?: string;
   mustExist?: boolean;
   runId?: string;
+  /** An already claimed execution checkpoint, supplied by resumeRun. */
+  resume?: Run;
   journalId?: string;
   attachments?: ContextAttachment[];
   options: RunOptions;
@@ -376,7 +379,7 @@ async function dispatchTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     if (journal !== undefined && !Array.isArray(journal)) throw new Error("Bot deletion is pending or complete.");
   }
   const bot = existing?.bot;
-  const team = input.text.startsWith("team:");
+  const team = !input.resume && input.text.startsWith("team:");
   // A sandbox run (Bot Playground, Test Bench) never writes the real chat, so it takes no claim on it either.
   if (!bot || input.options.ephemeral === true) return team ? teamTurn(p, await teamInput(p, input, existing), ordinaryTurn) : ordinaryTurn(p, input);
   const cas = p.store.compareExchange?.bind(p.store);
@@ -386,9 +389,11 @@ async function dispatchTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
   // the claim's release counts it (`AgentStore.recoverBotLock`).
   // What admitted the run (a keyed firing, a dead-letter retry) is written with it too, so whoever finds the claim can
   // tell which admission it belongs to.
+  const ownerId = input.resume?.id ?? `run_${globalThis.crypto.randomUUID()}`;
   const owner: BotClaim = {
-    id: `run_${globalThis.crypto.randomUUID()}`,
+    id: ownerId,
     at: Date.now(),
+    ...(input.options.resumeFollowupGuard ? { reconcile: { at: Date.now(), reason: "follow_up_failed" as const, runId: ownerId, error: "The resumed worker's post-run follow-ups have not finished.", followUp: { kind: "handoff" as const, source: `handoff:${input.conversationId}` } } } : {}),
     ...(input.options.triggerFiring ? { trigger: { ...input.options.triggerFiring } } : {}),
     ...(input.options.admission ? { admission: input.options.admission.record } : {}),
   };
@@ -623,7 +628,7 @@ async function dispatchTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     if (!uncertain) await seal("turn_failed");
     throw e;
   }
-  const clean = !uncertain && result.run.status !== "error" && !result.run.steps.some((step) => step.kind === "tool" && (step.status === "stopped" || step.error === "Still waiting for a decision."));
+  const clean = !uncertain && result.run.status !== "error" && !result.run.steps.some((step) => step.kind === "tool" && step.countsTowardLimit !== false && (step.status === "stopped" || step.error === "Still waiting for a decision."));
   const unknown = uncertain ? { botOutcomeUnknown: true } : {};
   // The caller records the run under the claim, then releases, seals or (outcome unknown) holds it (see `RunOptions.keepBotClaim`).
   // Its outcome is durable before the claim goes: delivered, so it leaves the journal under the claim (a cancel that
@@ -694,13 +699,16 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
   const parent = opts.parent;
   const isSub = !!parent;
   let conv = !isSub && input.conversationId ? await store.getConversation(input.conversationId) : undefined;
+  if (input.resume && !conv) throw new Error("The interrupted conversation no longer exists.");
   if (!conv) {
     const t = now();
     conv = { id: !isSub && input.conversationId ? input.conversationId : newId(isSub ? "sub" : "conv"), title: titleFrom(input.text), createdAt: t, updatedAt: t, items: [], history: [] };
   }
   const quietHistorySnapshot = conv.bot ? structuredCopy(conv.history) : undefined;
-  const runId = input.runId ?? newId("run");
-  const startedAt = now();
+  const runId = input.resume?.id ?? input.runId ?? newId("run");
+  const sessionStartedAt = now();
+  const startedAt = input.resume?.startedAt ?? sessionStartedAt;
+  if (input.resume?.resume) conv.history = conv.history.slice(0, input.resume.resume.historyLength);
   // Plan and review runs only read: their host calls go out in Read mode whatever the composer's mode is.
   const interaction: InteractionMode = opts.interactionMode ?? (!isSub ? conv.interactionMode : undefined) ?? "act";
   const readOnly = interaction === "plan" || interaction === "review";
@@ -708,7 +716,16 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
   // A sandbox run (Bot Playground, Test Bench) works on a copy of the chat: nothing of it is written to the real one.
   const ephemeral = opts.ephemeral === true;
   // One guard per run, sharing the mode, the injection flag and the approved sites with the task it belongs to (H7, H6b).
-  const guard = parent ? parent.guard.fork(readOnly ? "read" : undefined) : new RunGuard(readOnly ? "read" : opts.mode, opts.firstSite);
+  const guard = parent ? parent.guard.fork(readOnly ? "read" : undefined) : new RunGuard(readOnly ? "read" : opts.mode, input.resume?.firstSite ?? opts.firstSite);
+  for (const site of input.resume?.sites ?? []) guard.approve(site);
+  if (input.resume?.resume?.guardState) {
+    const saved = input.resume.resume.guardState;
+    guard.current = saved.current;
+    guard.tabId = saved.tabId;
+    for (const [id, ref] of saved.refs) guard.refs.set(id, ref);
+    for (const [id, prompt] of saved.prompts) guard.prompts.set(id, prompt);
+  }
+  if (input.resume?.guard?.flagged) guard.flag(input.resume.guard.source ?? "", input.resume.guard.reasons);
   // What the run's writes replaced, for its checkpoint; a sub-agent's go to the run that started it.
   const recorder: SnapshotRecorder = (parent ? SNAPSHOT_SINKS.get(parent.guard) : undefined) ?? new SnapshotRecorder(p.store, runId, () => syncCheckpoint());
   const startCounts = { items: conv.items.length, history: conv.history.length };
@@ -716,7 +733,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
   const rawPlan = interaction === "act" && !isSub ? opts.activePlan ?? (conv.activePlan && (conv.activePlan.status === "approved" || conv.activePlan.status === "executing") ? conv.activePlan : undefined) : undefined;
   const executingPlan = rawPlan?.status === "approved" ? { ...rawPlan, status: "executing" as const } : rawPlan;
   if (!isSub && executingPlan) conv.activePlan = executingPlan;
-  const run: Run = {
+  const run: Run = input.resume ?? {
     id: runId,
     conversationId: conv.id,
     title: titleFrom(input.text),
@@ -749,6 +766,20 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     ...(opts.handoffChain?.length ? { handoffChain: [...opts.handoffChain] } : {}),
     ...(ephemeral ? { ephemeral: true } : {}),
   };
+  if (input.resume?.resume) {
+    run.tokens = { ...input.resume.resume.tokens };
+    run.steps = run.steps.slice(0, input.resume.resume.stepIndex);
+    run.segments = run.segments.slice(0, input.resume.resume.segmentIndex);
+    const unresolved = new Set((input.resume.resume.pendingTools ?? []).filter((tool) => !tool.result).map((tool) => tool.toolUseId));
+    for (const step of run.steps) {
+      if ((step.toolUseId && unresolved.has(step.toolUseId)) || step.status === "running" || step.status === "waiting") {
+        step.status = "stopped";
+        step.countsTowardLimit = false;
+        step.endedAt = sessionStartedAt;
+        step.error = "Interrupted before its result was recorded.";
+      }
+    }
+  }
   if (!isSub) {
     opts.hooks = await loadHooksForRun(p, { mode: guard.mode, rules: opts.permissionRules ?? conv.permissionRules, task: runId, scope: chatScope(conv, opts) ?? opts.context, signal }, opts.hooks);
   }
@@ -760,19 +791,21 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
       return undefined;
     }
   };
-  if (!isSub && !conv.items.length) await eventHook("SessionStart", { runId, conversationId: conv.id });
-  const submitted = isSub ? undefined : await eventHook("UserPromptSubmit", { text: input.text, runId });
+  if (!input.resume && !isSub && !conv.items.length) await eventHook("SessionStart", { runId, conversationId: conv.id });
+  const submitted = isSub || input.resume ? undefined : await eventHook("UserPromptSubmit", { text: input.text, runId });
   if (submitted?.decision === "deny" || submitted?.decision === "ask") throw new Error(submitted.reason || "Prompt blocked by a hook");
   if (submitted?.additionalContext) input = { ...input, text: `${input.text}\n\n${submitted.additionalContext}` };
-  conv.items.push({ kind: "user", id: newId("msg"), text: input.text, at: startedAt, attachments: input.attachments?.map((a) => {
+  if (!input.resume) conv.items.push({ kind: "user", id: newId("msg"), text: input.text, at: startedAt, attachments: input.attachments?.map((a) => {
     // The thread shows every image the turn carries; a saved copy keeps them while the chat has room (storableConversation).
     const image = a.kind === "image" ? imageAttachment(a) : undefined;
     return { kind: a.kind, label: a.label, ...(image ? { mediaType: image.mediaType, data: image.data } : {}) };
   }) });
-  conv.items.push({ kind: "run", id: newId("item"), runId, at: startedAt });
-  repairHistory(conv.history);
-  appendUser(conv.history, userContent(input.text, input.attachments));
-  const turnMessage = conv.history[conv.history.length - 1];
+  if (!input.resume) {
+    conv.items.push({ kind: "run", id: newId("item"), runId, at: startedAt });
+    repairHistory(conv.history);
+    appendUser(conv.history, userContent(input.text, input.attachments));
+  }
+  const turnMessage = input.resume ? undefined : conv.history[conv.history.length - 1];
   if ((!conv.title || conv.title === "New chat") && !conv.titleSet) conv.title = titleFrom(input.text);
   conv.updatedAt = startedAt;
   conv.lastRunId = runId;
@@ -783,8 +816,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
   }
   // Every top-level turn that may change something gets a checkpoint to roll back to: the thread and history as they
   // were, and (filled in as the run writes) the files it replaced. A dry run or a sandbox changes nothing.
-  const checkpointId = !isSub && !dryRun && !ephemeral ? `ckpt_${runId}` : undefined;
-  if (checkpointId) {
+  const checkpointId = input.resume?.checkpointId ?? (!isSub && !dryRun && !ephemeral ? `ckpt_${runId}` : undefined);
+  if (input.resume && checkpointId) recorder.resume(conv.checkpoints?.find((checkpoint) => checkpoint.id === checkpointId)?.files ?? []);
+  if (checkpointId && !input.resume) {
     const earlier = conv.checkpoints ?? [];
     conv.checkpoints = boundCheckpoints([...earlier, { id: checkpointId, runId, label: `Before “${run.title}”`, itemCount: startCounts.items, historyLength: startCounts.history, createdAt: startedAt, files: [] }]);
     run.checkpointId = checkpointId;
@@ -825,12 +859,15 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
       }, CHILD_SAVE_INTERVAL_MS - (t - lastChildSave));
     }
   };
+  let execution: ExecutionCheckpoint | undefined;
   const saveConv = async () => {
     if (isSub) return; // a sub-agent's conversation is only its own memory of the sub-task
     if (ephemeral) return; // a sandbox's chat is an in-memory copy: the real chat never sees its prompts
+    await execution?.assertOwned();
     // Storage trims its own copy, never `conv`: the model keeps seeing this turn's images. List edits made meanwhile come back.
     try {
-      adoptListFields(conv!, await store.saveConversation(conv!));
+      const expectedExecution = execution && run.resume ? { runId, ownerId: run.resume.ownerId, generation: run.resume.generation } : undefined;
+      adoptListFields(conv!, await store.saveConversation(conv!, { expectedExecution }));
     } catch (e) {
       if (!(e instanceof ConversationIndexError)) throw e;
       // The chat's record holds this save; only its list entry is missing (repaired later). It is shown as saved, and the
@@ -841,6 +878,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     }
     p.emit({ type: "conversation", conversation: structuredCopy(conv!) });
   };
+  if (!isSub && !ephemeral && !run.resume && await supportsExecutionCheckpoint(store)) run.resume = ExecutionCheckpoint.initial(run, conv, opts);
+  if (run.resume) conv.executionOwner = { runId, ownerId: run.resume.ownerId, generation: run.resume.generation };
+  if (input.resume && run.resume) execution = new ExecutionCheckpoint(run, conv, guard, store, saveRun);
   try {
     await saveConv();
   } catch (e) {
@@ -852,7 +892,17 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     throw e;
   }
   if (!isSub) input.onSaved?.(conv);
-  await saveRun();
+  if (!execution && run.resume) execution = new ExecutionCheckpoint(run, conv, guard, store, saveRun);
+  try { await saveRun(); }
+  catch (error) {
+    if (!input.resume && !isSub && !ephemeral) await store.modifyConversation(conv.id, (current) => {
+      if (current.lastRunId !== runId) return false;
+      current.lastStatus = "error";
+      delete current.executionOwner;
+    }).catch(() => undefined);
+    throw error;
+  }
+  execution?.start();
   input.onRun?.(run, conv);
 
   // The mode can only get stricter while the run goes: a page that talks to the agent drops Full to Ask (H7).
@@ -876,7 +926,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
   let blockedFree = 0;
   /** Tool calls the Browser refused because of an open dialog: not attempts, so they never count as going in circles. */
   const dialogBlocked = new Set<string>();
-  const toolSteps = () => run.steps.filter((s) => s.kind === "tool" && !s.blocked).length;
+  const toolSteps = () => run.steps.filter((s) => s.kind === "tool" && !s.blocked && s.countsTowardLimit !== false).length;
   const island = (state: "working" | "needs" | "done" | "rest", text: string) =>
     !isSub &&
     p.emit({ type: "island", state, text, progress: state === "working" || state === "needs" ? { done: toolSteps(), total: maxSteps } : undefined });
@@ -1007,19 +1057,20 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
   const makeSpecs = () =>
     [...tools.specs, ...virtualSpecs({ ...virtualBase, executingPlan: !!executingPlan && !isSub && executingPlan.status === "executing", escalate: escalationAvailable, todoUpdate: !!conv!.todo?.length, readOutput: knownOutputRefs.size > 0, goal: !isSub && !!conv!.goal })].sort((a, b) => a.name.localeCompare(b.name));
   let specs = makeSpecs();
-  const goalId = !isSub ? conv.goal?.id : undefined;
-  let goalAccountedAt = startedAt;
-  let goalAccountedTokens = 0;
-  let previousGoalFinal: string | undefined;
+  const goalId = !isSub ? input.resume?.resume?.goalState?.id ?? conv.goal?.id : undefined;
+  let goalAccountedAt = sessionStartedAt;
+  let goalAccountedTokens = conv.goal?.resumeTokens?.[runId] ?? 0;
+  let previousGoalFinal: string | undefined = conv.goal?.resumeFinals?.[runId]?.text ?? input.resume?.resume?.goalState?.previousFinal;
   /** Set once this run continued on its own toward the goal: from then on a pause or clear stops it. */
-  let goalDriven = false;
+  let goalDriven = conv.goal?.resumeFinals?.[runId]?.driven ?? input.resume?.resume?.goalState?.driven ?? false;
   /** The goal as last seen in storage (null: cleared or replaced), so a person's pause or clear is noticed mid-run. */
   let goalSeen: Goal | null | undefined;
   /** Goal changes the model made this run: bounded, since they take no step and would otherwise never hit maxSteps. */
-  let goalMutations = 0;
+  let goalMutations = input.resume?.resume?.goalState?.mutations ?? 0;
   const MAX_GOAL_MUTATIONS = 40;
   const editRunGoal = async (edit: (goal: Goal) => Goal | undefined): Promise<void> => {
     if (!goalId) return;
+    await execution?.assertOwned();
     if (ephemeral) {
       goalSeen = conv!.goal?.id === goalId ? conv!.goal : null;
       if (conv!.goal?.id === goalId) conv!.goal = edit(conv!.goal) ?? conv!.goal;
@@ -1027,6 +1078,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     }
     const revision = globalThis.crypto.randomUUID();
     const saved = await store.modifyConversation(conv!.id, (current) => {
+      if (execution && run.resume && (current.executionOwner?.runId !== runId || current.executionOwner.ownerId !== run.resume.ownerId || current.executionOwner.generation !== run.resume.generation)) throw new Error("This conversation is owned by another run.");
       goalSeen = current.goal?.id === goalId ? current.goal : null;
       if (current.goal?.id !== goalId) return false;
       const next = edit(current.goal);
@@ -1045,13 +1097,19 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     const tokens = run.tokens.inputTokens + run.tokens.outputTokens;
     let decision: ReturnType<typeof shouldContinue> | undefined;
     await editRunGoal((goal) => {
-      const next: Goal = { ...goal, updatedAt: at, usage: { ...goal.usage, tokens: goal.usage.tokens + Math.max(0, tokens - goalAccountedTokens), ms: goal.usage.ms + Math.max(0, at - goalAccountedAt) } };
+      const accounted = goal.resumeTokens?.[runId] ?? goalAccountedTokens;
+      const next: Goal = { ...goal, updatedAt: at, usage: { ...goal.usage, tokens: goal.usage.tokens + Math.max(0, tokens - accounted), ms: goal.usage.ms + Math.max(0, at - goalAccountedAt) }, resumeTokens: { ...goal.resumeTokens, [runId]: Math.max(tokens, accounted) } };
       if (phase === "final") {
-        decision = shouldContinue(next, { cancelled: signal?.aborted, finalText: detail.text, previousFinal: previousGoalFinal, todos: conv!.todo });
-        if (decision.continue) {
-          next.usage.continuations++;
-          delete next.stopReason;
-        } else next.stopReason = decision.reason;
+        const stepId = run.steps.filter((step) => step.kind === "model").at(-1)?.id ?? "final";
+        const savedFinal = goal.resumeFinals?.[runId];
+        decision = savedFinal?.stepId === stepId ? savedFinal.decision : undefined;
+        if (!decision) {
+          decision = shouldContinue(next, { cancelled: signal?.aborted, finalText: detail.text, previousFinal: previousGoalFinal, todos: conv!.todo });
+          if (decision.continue) next.usage.continuations++;
+        }
+        next.resumeFinals = { ...goal.resumeFinals, [runId]: { stepId, text: detail.text, driven: goalDriven || decision.continue, decision } };
+        if (decision.continue) delete next.stopReason;
+        else next.stopReason = decision.reason;
       } else if (phase === "check") {
         // Only the person's pause stops it here; after the model's own complete or blocked it still writes its answer.
         if (goalDriven && next.status === "paused") {
@@ -1073,6 +1131,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     goalAccountedTokens = tokens;
     if (phase === "final") previousGoalFinal = detail.text;
     if (phase === "final" && decision?.continue) goalDriven = true;
+    if (run.resume && goalId) run.resume.goalState = { id: goalId, driven: goalDriven, previousFinal: previousGoalFinal, mutations: goalMutations };
     // Cleared or replaced by the person while this run was carrying on by itself: stop.
     if (phase === "check" && goalDriven && goalSeen === null) decision = { continue: false, reason: "cleared" };
     return decision;
@@ -1123,6 +1182,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
   let finishing = false;
   const finish = async (status: RunStatus, reason: string, error?: string): Promise<TurnResult> => {
     finishing = true;
+    execution?.stop();
     run.status = status;
     run.reason = reason;
     run.endedAt = now();
@@ -1157,6 +1217,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     await accountGoal("finish", { reason });
     await saveRun();
     await saveConv();
+    await editRunGoal((goal) => forgetGoalRun(goal, runId)).catch(() => undefined);
     // A finished task (one that used tools) is kept in memory for 30 days so the agent can recall it later. A dry run
     // or a sandbox changed nothing, so it leaves memory as it was too.
     if (memoryActive && !dryRun && !ephemeral) {
@@ -1172,8 +1233,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
   };
 
   // ---- asking the person (H32, and the first-action-per-site card, H6b)
-  const askPerson = async (q: AskQuestion, title: string): Promise<{ step: Step; res?: AskResult; error?: string }> => {
-    const step: Step = { id: newId("step"), kind: "tool", action: "agent.ask_user.v1", virtual: "ask", title, ask: { prompt: q.prompt, choices: q.choices, allowText: q.allowText, waitFor: q.waitFor, ...(q.questions?.length ? { questions: q.questions } : {}) }, status: "waiting", startedAt: now() };
+  const askPerson = async (q: AskQuestion, title: string, countsTowardLimit = true): Promise<{ step: Step; res?: AskResult; error?: string }> => {
+    const step: Step = { id: newId("step"), kind: "tool", action: "agent.ask_user.v1", virtual: "ask", title, ask: { prompt: q.prompt, choices: q.choices, allowText: q.allowText, waitFor: q.waitFor, ...(q.questions?.length ? { questions: q.questions } : {}) }, status: "waiting", startedAt: now(), ...(!countsTowardLimit ? { countsTowardLimit: false } : {}) };
     run.steps.push(step);
     run.segments.push({ type: "step", stepId: step.id });
     textSeg = undefined;
@@ -1242,7 +1303,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
       let isError = true;
       await editRunGoal((goal) => {
         if (tu.name === GOAL_GET) {
-          reply = JSON.stringify(goal);
+          reply = JSON.stringify(goalForModel(goal));
           isError = false;
           return undefined;
         }
@@ -1252,7 +1313,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
         const same = (g: Goal) => JSON.stringify({ ...g, updatedAt: 0 });
         if (same(result.goal) === same(goal)) { reply = "That update changes nothing. Make progress on the work instead of restating the goal."; return undefined; }
         goalMutations++;
-        reply = JSON.stringify(result.goal);
+        if (run.resume?.goalState) run.resume.goalState.mutations = goalMutations;
+        reply = JSON.stringify(goalForModel(result.goal));
         isError = false;
         return result.goal;
       });
@@ -1862,6 +1924,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
         const approval = await askPerson({ prompt: `Allow ${gated.call.action}?`, choices: [{ id: "allow", label: "Allow" }, { id: "deny", label: "Deny" }], allowText: false }, `Allow ${gated.call.action}?`);
         if (approval.res?.status !== "answered" || approval.res.choiceId !== "allow") return { type: "tool_result", toolUseId: tu.id, content: "Virtual action was not approved.", isError: true };
       }
+      await execution?.dispatched(tu.id);
       const v = await execVirtual({ ...tu, input });
       if (v) {
         const step = run.steps.find((s) => s.toolUseId === tu.id) ?? { id: tu.id, kind: "tool" as const, title: tu.name, status: "ok" as const, startedAt: now() };
@@ -1934,6 +1997,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     // run (it runs only on this run's next invoke), `unknown` when it may have run. Never treated as not run otherwise.
     let approval: "not_run" | "unknown" | undefined;
     try {
+      await execution?.dispatched(tu.id);
       res = simulated ? simulateDryRunTool(action.id, input, risk) : await p.invoke(action.id, scoped, runId, callMode, runContext);
       for (let round = 0; res.status === "pending" && round < MAX_WAIT_ROUNDS; round++) {
         step.status = "waiting";
@@ -1956,7 +2020,10 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
           if (!run.grantsUsed.includes(action.id)) run.grantsUsed.push(action.id);
           if (w.result) res = w.result;
           // The host only recorded the approval: it permits this one invoke (the first execution), never a replay.
-          else if (approval === "not_run") res = await p.invoke(action.id, scoped, runId, callMode, runContext);
+          else if (approval === "not_run") {
+            await execution?.dispatched(tu.id);
+            res = await p.invoke(action.id, scoped, runId, callMode, runContext);
+          }
           // The host may already have run it: invoking again could repeat its side effect, so it is left for a person.
           else throw Object.assign(new Error(`It was approved, but the host neither returned its result nor said it had not run, so it may have run. Mini did not run it again; check it on the host before calling ${action.id} again`), { code: "approval_outcome_unknown" });
         } else {
@@ -2119,7 +2186,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     mStep.endedAt = now();
     applyContextExtras();
     await saveConv();
-    await saveRun();
+    if (execution) await execution.boundary();
+    else await saveRun();
     return changed;
   };
   /** True when the run may go on. At the budget the person decides (UI); a headless run just ends. */
@@ -2212,17 +2280,33 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     }
     await saveRun();
     await saveConv();
+    await execution?.boundary();
     return true;
   };
 
   // ---- the loop
   let todoCalls = 0;
   const progress = new NoProgressDetector();
+  let restoredTurn: ReturnType<TurnAssembler["finish"]> | undefined = input.resume?.resume?.turn ? {
+    text: input.resume.resume.turn.text,
+    stopReason: input.resume.resume.turn.stopReason,
+    thinking: "", thinkingBlocks: [], usage: { inputTokens: 0, outputTokens: 0 },
+    toolUses: (input.resume.resume.pendingTools ?? []).map((tool) => ({ id: tool.toolUseId, name: tool.name, input: tool.input })),
+  } : undefined;
   try {
     for (;;) {
       if (signal?.aborted) return await finish("stopped", "stopped");
       await checkpoint();
       if (signal?.aborted) return await finish("stopped", "stopped");
+      let turn: ReturnType<TurnAssembler["finish"]>;
+      let uses: ToolUse[];
+      let steered = false;
+      const recoveringTurn = !!restoredTurn;
+      if (restoredTurn) {
+        turn = restoredTurn;
+        uses = turn.toolUses;
+        restoredTurn = undefined;
+      } else {
       await applySteers();
       const goalLimit = await accountGoal("check");
       if (goalLimit && !goalLimit.continue) return await finish("stopped", goalLimit.reason);
@@ -2308,8 +2392,8 @@ ${progress.correctiveNote}` : goalSystem))(promptWithGoal(system, isSub ? undefi
         mStep.attempt = run.attempts?.length;
         await saveRun();
       }
-      const steered = reply.signal.aborted && !signal?.aborted;
-      const turn = asm.finish();
+      steered = reply.signal.aborted && !signal?.aborted;
+      turn = asm.finish();
       mStep.endedAt = now();
       mStep.tokens = turn.usage;
       mStep.status = signal?.aborted ? "stopped" : "ok";
@@ -2325,12 +2409,17 @@ ${progress.correctiveNote}` : goalSystem))(promptWithGoal(system, isSub ? undefi
       // A steered reply keeps only the words already shown: its half-made tool calls are dropped.
       const blocks: ContentBlock[] = steered ? [] : [...turn.thinkingBlocks];
       if (turn.text) blocks.push({ type: "text", text: turn.text });
-      const uses = signal?.aborted || steered ? [] : turn.toolUses;
+      uses = signal?.aborted || steered ? [] : turn.toolUses;
       for (const u of uses) blocks.push({ type: "tool_use", id: u.id, name: u.name, input: u.input });
       if (turn.text || uses.length) conv.history.push({ role: "assistant", content: blocks });
-      // Persist call intent before invoking any action; an interrupted result is explicitly unknown.
-      if (uses.length) await saveConv();
-      await saveRun();
+      // The history and every intent are durable before a tool can be dispatched.
+      await saveConv();
+      if (execution) await execution.boundary({ text: turn.text, stopReason: turn.stopReason }, uses.map((u) => ({
+        toolUseId: u.id, name: u.name, action: resolveTool(tools, u.name)?.id ?? virtualActionId(u.name), input: u.input,
+        readOnly: READ_ONLY_VIRTUAL.has(u.name) || resolveTool(tools, u.name)?.sideEffect === "none", state: "intent" as const,
+      })));
+      else await saveRun();
+      }
 
       if (signal?.aborted) return await finish("stopped", "stopped");
       if (steered) continue;
@@ -2352,7 +2441,8 @@ ${progress.correctiveNote}` : goalSystem))(promptWithGoal(system, isSub ? undefi
           textSeg = undefined;
           thinkSeg = undefined;
           await saveConv();
-          await saveRun();
+          if (execution) await execution.boundary();
+          else await saveRun();
           continue;
         }
         if ((turn.stopReason ?? "end_turn") === "end_turn") {
@@ -2363,7 +2453,8 @@ ${progress.correctiveNote}` : goalSystem))(promptWithGoal(system, isSub ? undefi
             textSeg = undefined;
             thinkSeg = undefined;
             await saveConv();
-            await saveRun();
+            if (execution) await execution.boundary();
+            else await saveRun();
             continue;
           }
           if (goalDecision && ["max_tokens", "max_minutes", "max_continuations", "stalled"].includes(goalDecision.reason)) return await finish("stopped", goalDecision.reason);
@@ -2378,7 +2469,40 @@ ${progress.correctiveNote}` : goalSystem))(promptWithGoal(system, isSub ? undefi
       let limitHit = false;
       const waves = partitionToolWaves(uses, tools, guard.mode);
       const notRun = (u: ToolUse, message: string): ContentBlock => ({ type: "tool_result", toolUseId: u.id, content: message, isError: true });
+      const execute = async (use: ToolUse): Promise<ContentBlock> => {
+        const pending = recoveringTurn ? run.resume?.pendingTools?.find((entry) => entry.toolUseId === use.id) : undefined;
+        let retriedUnknown = false;
+        const recovered = pending && await recoveryResult(pending, actions, async () => {
+          if (!p.ask) throw new ResumeDecisionRequired("This host cannot ask what to do with the interrupted action.");
+          retriedUnknown = true;
+          const answer = await askPerson({
+            prompt: `The outcome of ${pending.action} is unknown because the app stopped after dispatch. Check whether it ran and resolve any pending approval before choosing what to do.`,
+            choices: [{ id: "retry", label: "Retry" }, { id: "skip", label: "Skip" }, { id: "done", label: "Mark done" }],
+            allowText: false,
+          }, `Interrupted action: ${pending.action}`, false);
+          return answer.res;
+        });
+        if (recovered && pending && !pending.result) {
+          const original = run.steps.find((step) => step.toolUseId === use.id);
+          if (original) original.countsTowardLimit = true;
+        }
+        let result = recovered ?? await execTool(use, turn.stopReason);
+        if (retriedUnknown && !recovered && result.type === "tool_result") {
+          const note = "The previous dispatch had an unknown outcome. The person chose to retry. ";
+          result = { ...result, content: typeof result.content === "string" ? note + result.content : [{ type: "text", text: note }, ...result.content] };
+        }
+        await saveConv();
+        await execution?.result(result);
+        return result;
+      };
       for (const wave of waves) {
+        if (recoveringTurn) wave.entries = wave.entries.filter(({ use, index }) => {
+          const saved = run.resume?.pendingTools?.find((entry) => entry.toolUseId === use.id)?.result;
+          if (!saved) return true;
+          results[index] = saved;
+          return false;
+        });
+        if (!wave.entries.length) continue;
         if (quietCheckFinished) {
           for (const { use, index } of wave.entries) results[index] = notRun(use, "The Bot routine check is complete.");
           continue;
@@ -2413,7 +2537,7 @@ ${progress.correctiveNote}` : goalSystem))(promptWithGoal(system, isSub ? undefi
             while (cursor < runnable.length) {
               const current = runnable[cursor++];
               try {
-                results[current.index] = signal?.aborted ? notRun(current.use, "Not run: the task was stopped.") : await execTool(current.use, turn.stopReason);
+                results[current.index] = signal?.aborted ? notRun(current.use, "Not run: the task was stopped.") : await execute(current.use);
               } catch (e) {
                 failure ??= e;
               }
@@ -2435,7 +2559,7 @@ ${progress.correctiveNote}` : goalSystem))(promptWithGoal(system, isSub ? undefi
             limitHit = true;
             results[index] = notRun(use, `Not run: the step limit (${maxSteps}) was reached.`);
           } else {
-            results[index] = await execTool(use, turn.stopReason);
+            results[index] = await execute(use);
           }
         }
       }
@@ -2463,9 +2587,11 @@ ${progress.correctiveNote}` : goalSystem))(promptWithGoal(system, isSub ? undefi
         return await finish("stopped", "max_steps");
       }
       await saveConv();
+      await execution?.boundary();
     }
   } catch (e) {
     if (finishing) throw e;
+    if (e instanceof ResumeDecisionRequired) { execution?.stop(); throw e; }
     if (signal?.aborted) return await finish("stopped", "stopped");
     const msg = e instanceof ModelStreamError ? e.message : errMessage(e);
     return await finish("error", "error", msg);
@@ -2885,6 +3011,49 @@ export class AgentSession {
     if (!this.ctl || !this.state.running) return;
     this.ctl.pause();
     this.set({ pauseRequested: true });
+  }
+
+  /** Continue an interrupted run under the same session and slot as a normal turn. */
+  resumeInterrupted(runId: string): Promise<void> {
+    if (this.state.running || this.drainP) return Promise.reject(new Error("This chat already has a run in progress."));
+    this.controller = new AbortController();
+    const signal = this.controller.signal;
+    const ctl = new Control();
+    this.ctl = ctl;
+    this.halt = false;
+    this.failed = false;
+    this.runningInteractionMode = undefined;
+    this.set({ running: true, waiting: !!this.slots, runId, error: undefined, uncertain: undefined, pauseRequested: false });
+    const work = async () => {
+      const release = this.slots ? await this.slots.acquire(runId, signal) : () => {};
+      if (!release) { this.controller = undefined; this.ctl = undefined; this.halt = false; this.set({ running: false, waiting: false }); return; }
+      this.set({ waiting: false });
+      let saved = false;
+      try {
+        const result = await resumeInterruptedRun(this.p, runId, { options: { control: ctl }, signal, onRun: (run, conv) => {
+          this.runningInteractionMode = run.interactionMode ?? "act";
+          this.set({ runId: run.id, conversationId: conv.id });
+        } });
+        saved = result.run.status !== "error";
+      } catch (e) {
+        this.failed = true;
+        this.set({ error: errMessage(e) });
+        throw e;
+      } finally {
+        release();
+        const late = ctl.takeSteers().map((st): Queued => ({ id: this.steerIds.get(st) ?? `q${++this.seq}`, text: st.text, attachments: st.attachments, how: "queue", interactionMode: this.runningInteractionMode, queuedAt: this.p.now ? this.p.now() : Date.now() }));
+        const back = new Set(late.map((q) => q.id));
+        const uncertain = saved ? [] : this.inRun.filter((id) => !back.has(id));
+        this.inRun = [];
+        this.controller = undefined;
+        this.ctl = undefined;
+        this.set({ running: false, waiting: false, pauseRequested: false, steered: this.steeredIds(), ...(late.length ? { queue: [...late, ...this.state.queue] } : {}), ...(uncertain.length ? { uncertain } : {}) });
+      }
+      if (!this.halt && this.state.queue.length) await this.drain();
+      this.halt = false;
+    };
+    this.drainP = work().finally(() => { this.drainP = undefined; });
+    return this.drainP;
   }
 
   resumeRun() {

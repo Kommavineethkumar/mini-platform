@@ -1284,7 +1284,7 @@ export class AgentStore {
    * `ConversationIndexError` when the record holds the save but the list may not, and `ConversationWriteUncertainError`
    * when it is not known whether the record holds it.
    */
-  saveConversation(c: Conversation, o: { raw?: boolean } = {}): Promise<Conversation> {
+  saveConversation(c: Conversation, o: { raw?: boolean; expectedExecution?: Conversation["executionOwner"] } = {}): Promise<Conversation> {
     return this.serial(K.conv(c.id), () => this.writeConversation(c, o));
   }
 
@@ -1292,7 +1292,7 @@ export class AgentStore {
    * Compare-and-swap like every other chat write (`casConversation`), so a list-field edit (pin, archive, name, project,
    * seen) another view or worker lands between the read and the write is merged on the retry instead of written over.
    */
-  private async writeConversation(c: Conversation, o: { raw?: boolean }): Promise<Conversation> {
+  private async writeConversation(c: Conversation, o: { raw?: boolean; expectedExecution?: Conversation["executionOwner"] }): Promise<Conversation> {
     const id = c.id;
     // Every save is marked before it commits (`IndexMark`) and stamps its token into the stored chat: if it commits and its
     // index entry then fails, or the process dies between the two, the next list brings it in. A mark that fails saves nothing.
@@ -1402,7 +1402,7 @@ export class AgentStore {
    * write identity (`WRITE_ID`), so a storage call that fails ambiguously is resolved by reading back: this write landed,
    * or the value is fenced against it ever landing (a definitive failure, its error thrown), or it stays uncertain.
    */
-  private async commitRecord(c: Conversation, o: { raw?: boolean }, attempt: string, v: string): Promise<Conversation> {
+  private async commitRecord(c: Conversation, o: { raw?: boolean; expectedExecution?: Conversation["executionOwner"] }, attempt: string, v: string): Promise<Conversation> {
     const key = K.conv(c.id);
     const cas = this.kv.compareExchange?.bind(this.kv);
     let atomic = !!cas;
@@ -1410,6 +1410,9 @@ export class AgentStore {
       const observed = await this.rawRecord(c.id);
       if (fencesOf(observed).includes(attempt)) throw new ConversationFencedError(c.id);
       if (await this.isDeleted(c.id)) throw new ConversationDeletedError(c.id);
+      const current = bareRecord(observed);
+      if (o.expectedExecution && (current?.lastRunId !== o.expectedExecution.runId || JSON.stringify(current.executionOwner) !== JSON.stringify(o.expectedExecution))) throw new ConversationFencedError(c.id);
+      if (!o.expectedExecution && c.executionOwner && current?.executionOwner && (current.lastStatus === "running" || current.lastStatus === "waiting") && current.executionOwner.runId !== c.executionOwner.runId) throw new Error("This chat already has a running task.");
       const next = o.raw ? c : withStoredListFields(c, bareRecord(observed));
       const writeId = `${attempt}:${tries}`;
       const fences = fencesOf(observed);
@@ -1659,6 +1662,10 @@ export class AgentStore {
     for (let tries = 0; tries < 50; tries++) {
       const cur = await this.kv.get<unknown>(key);
       if (isRunTombstone(cur)) throw new ConversationDeletedError(owner ?? r.conversationId);
+      const held = cur && typeof cur === "object" ? (cur as Run).resume : undefined;
+      if (held && (!r.resume || held.ownerId !== r.resume.ownerId || held.generation !== r.resume.generation)) {
+        throw new Error("This run was taken over by another owner.");
+      }
       const ok = await this.tryCas(key, cur, r);
       // No compare-and-swap: deletion is refused on such a host (`beginDeletion`), so no fence can exist to lose.
       if (ok === undefined) { await this.kv.set(key, r); return; }
@@ -2098,6 +2105,13 @@ export class AgentStore {
   async getRun(id: string): Promise<Run | undefined> {
     const v = await this.kv.get<unknown>(K.run(id));
     return v === undefined || v === null || isRunTombstone(v) ? undefined : (v as Run);
+  }
+  /** Repair an index entry without rewriting a run a live owner may be changing. */
+  async refreshRunIndex(id: string): Promise<void> {
+    const run = await this.getRun(id);
+    if (!run) return;
+    this.indexed.delete(id);
+    await this.admitIndexEntry(run, runOwner(run));
   }
   /**
    * Save run `r`. Saves of one run are serialized (each writes the run as it is when its turn comes). Every run (indexed
