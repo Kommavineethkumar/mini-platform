@@ -188,7 +188,7 @@ export class NoProgressDetector {
     } else {
       this.correctiveNote = "You are repeating successful tool calls without making progress. You must change approach or give a final answer.";
       this.noteAt = this.stall.stateChanges;
-      this.stall.reset();
+      this.stall.clearRepeats();
     }
   }
 

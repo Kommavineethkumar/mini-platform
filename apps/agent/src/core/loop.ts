@@ -1011,14 +1011,23 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
   let goalAccountedAt = startedAt;
   let goalAccountedTokens = 0;
   let previousGoalFinal: string | undefined;
+  /** Set once this run continued on its own toward the goal: from then on a pause or clear stops it. */
+  let goalDriven = false;
+  /** The goal as last seen in storage (null: cleared or replaced), so a person's pause or clear is noticed mid-run. */
+  let goalSeen: Goal | null | undefined;
+  /** Goal changes the model made this run: bounded, since they take no step and would otherwise never hit maxSteps. */
+  let goalMutations = 0;
+  const MAX_GOAL_MUTATIONS = 40;
   const editRunGoal = async (edit: (goal: Goal) => Goal | undefined): Promise<void> => {
     if (!goalId) return;
     if (ephemeral) {
+      goalSeen = conv!.goal?.id === goalId ? conv!.goal : null;
       if (conv!.goal?.id === goalId) conv!.goal = edit(conv!.goal) ?? conv!.goal;
       return;
     }
     const revision = globalThis.crypto.randomUUID();
     const saved = await store.modifyConversation(conv!.id, (current) => {
+      goalSeen = current.goal?.id === goalId ? current.goal : null;
       if (current.goal?.id !== goalId) return false;
       const next = edit(current.goal);
       if (!next) return false;
@@ -1044,6 +1053,11 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
           delete next.stopReason;
         } else next.stopReason = decision.reason;
       } else if (phase === "check") {
+        // Only the person's pause stops it here; after the model's own complete or blocked it still writes its answer.
+        if (goalDriven && next.status === "paused") {
+          decision = { continue: false, reason: next.status };
+          return next;
+        }
         const limit = next.limits.maxTokens !== undefined && next.usage.tokens >= next.limits.maxTokens ? "max_tokens"
           : next.limits.maxMinutes !== undefined && next.usage.ms >= next.limits.maxMinutes * 60_000 ? "max_minutes" : undefined;
         if (limit && next.status === "active") {
@@ -1058,6 +1072,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     goalAccountedAt = at;
     goalAccountedTokens = tokens;
     if (phase === "final") previousGoalFinal = detail.text;
+    if (phase === "final" && decision?.continue) goalDriven = true;
+    // Cleared or replaced by the person while this run was carrying on by itself: stop.
+    if (phase === "check" && goalDriven && goalSeen === null) decision = { continue: false, reason: "cleared" };
     return decision;
   };
   const pinnedText = isSub ? "" : pinnedContextBlock(opts.pinnedContext ?? conv.pinnedContext);
@@ -1229,8 +1246,12 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
           isError = false;
           return undefined;
         }
+        if (goalMutations >= MAX_GOAL_MUTATIONS) { reply = `The goal was changed ${MAX_GOAL_MUTATIONS} times this run. Do the work, then report.`; return undefined; }
         const result = tu.name === GOAL_UPDATE ? updateGoal(goal, tu.input, { now: now(), newId }) : completeGoal(goal, now());
         if ("error" in result) { reply = result.error; return undefined; }
+        const same = (g: Goal) => JSON.stringify({ ...g, updatedAt: 0 });
+        if (same(result.goal) === same(goal)) { reply = "That update changes nothing. Make progress on the work instead of restating the goal."; return undefined; }
+        goalMutations++;
         reply = JSON.stringify(result.goal);
         isError = false;
         return result.goal;

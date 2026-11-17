@@ -2666,14 +2666,19 @@ export class Controller {
     const conv = this.state.conv?.id === convId ? this.state.conv : this.state.convs.find((x) => x.id === convId);
     const wt = conv?.worktree;
     if (!wt) return false;
-    if (this.state.sessions[convId]?.running) { this.set({ error: "Wait for the run to finish first." }); return false; }
+    // Forks share their source's worktree: every chat on this checkout must be idle, and all of them let go of it.
+    const sharing = [...new Set([convId, ...this.state.convs.filter((x) => x.worktree?.path === wt.path).map((x) => x.id)])];
+    if (sharing.some((id) => this.state.sessions[id]?.running)) {
+      this.set({ error: sharing.length > 1 ? "Another chat on this worktree is running. Wait for it to finish first." : "Wait for the run to finish first." });
+      return false;
+    }
     try {
       await this.git().worktreeRemove({ repo: wt.repo, path: wt.path, ...(opts.deleteBranch ? { deleteBranch: true } : {}), ...(opts.force ? { force: true } : {}) });
     } catch (e) {
       this.set({ error: `Could not remove the worktree: ${errMessage(e)}` });
       return false;
     }
-    await this.patchConv(convId, { worktree: undefined });
+    for (const id of sharing) await this.patchConv(id, { worktree: undefined }).catch(() => {});
     return true;
   }
 

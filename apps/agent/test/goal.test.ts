@@ -265,3 +265,34 @@ describe("goal prompt stability", () => {
     expect(goalPrompt(later)).toBe(goalPrompt(r.goal));
   });
 });
+
+describe("goal review fixes", () => {
+  it("rejects goal updates that change nothing, so they cannot loop for free", async () => {
+    const p = new FakePlatform({ script: Array.from({ length: 10 }, () => [tool("u", "goal_update", { objective: "Ship the feature" }), done("tool_use")]) });
+    await seed(p, makeGoal({ limits: { maxContinuations: 0 } }));
+    const result = await runTurn(p, { text: "Work", conversationId: "goal_chat", options: opts({ maxSteps: 3 }) });
+    expect(p.requests.length).toBeLessThan(10);
+    expect(result.run.status).toBe("stopped");
+    expect(JSON.stringify(result.conversation.history)).toContain("changes nothing");
+  });
+
+  it("stops an autonomous continuation when the person pauses the goal, before running its tools", async () => {
+    let n = 0;
+    const p = new FakePlatform({
+      script: [
+        [text("First pass."), done()],
+        async () => {
+          await new AgentStore(p.store).modifyConversation("goal_chat", (c) => { c.goal = { ...c.goal!, status: "paused", stopReason: "paused" }; c.goalRevision = "pause"; });
+          return [tool("w", "goal_get", {}), done("tool_use")];
+        },
+        [text("should not run"), done()],
+      ],
+      invoke: () => { n++; return { status: "ok", output: {}, invocation: "i" }; },
+    });
+    await seed(p);
+    const result = await runTurn(p, { text: "Work", conversationId: "goal_chat", options: opts() });
+    expect(p.requests).toHaveLength(2);
+    expect(result.run.reason).toBe("paused");
+    expect(n).toBe(0);
+  });
+});

@@ -166,6 +166,24 @@ describe("worktree threads and the Changes pane", () => {
     expect(c.state.convs.find((x) => x.id === id)).toBeTruthy();
   });
 
+  it("refuses to remove a worktree a running fork shares, and clears it from every fork once removed", async () => {
+    const { c, calls } = await setup();
+    let id: string | undefined;
+    await act(async () => { id = await c.newWorktreeThread({ title: "Fix login" }); });
+    let fork: string | undefined;
+    await act(async () => { fork = await c.forkChat(); });
+    expect(c.state.convs.find((x) => x.id === fork)?.worktree?.path).toBe(WT);
+    c.state.sessions[fork!] = { ...(c.state.sessions[fork!] ?? {}), running: true } as never;
+    let ok = true;
+    await act(async () => { ok = await c.removeWorktree(id!, { force: true }); });
+    expect(ok).toBe(false);
+    expect(calls.some(([op]) => op === "worktreeRemove")).toBe(false);
+    c.state.sessions[fork!] = { ...c.state.sessions[fork!], running: false } as never;
+    await act(async () => { ok = await c.removeWorktree(id!, { force: true }); });
+    expect(ok).toBe(true);
+    expect(c.state.convs.filter((x) => x.worktree?.path === WT)).toHaveLength(0);
+  });
+
   it("shows the timeline of a chat", async () => {
     const { c } = await setup();
     await act(async () => { await c.newWorktreeThread({ title: "Fix login" }); });

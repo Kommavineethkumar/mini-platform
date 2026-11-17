@@ -103,3 +103,17 @@ describe("NoProgressDetector stall episodes", () => {
     expect(d.stuck).toBe(false);
   });
 });
+
+describe("stall warning after a changed read", () => {
+  it("treats a changed result after the warning as progress", () => {
+    const d = new NoProgressDetector();
+    const read = (result: string) => d.noteToolCall("files.read.v1", { path: "a.ts" }, false, { result, info: { sideEffect: "none" } });
+    for (let i = 0; i < 3; i++) read("old");
+    d.checkStall();
+    expect(d.correctiveNote).toBeTruthy();
+    for (let i = 0; i < 3; i++) read("new");
+    d.checkStall();
+    expect(d.stuck).toBe(false);
+    expect(d.correctiveNote).toBeTruthy();
+  });
+});

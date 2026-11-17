@@ -24,6 +24,8 @@ export interface StallOptions {
 /** Pure, bounded detector for successful calls that repeat without an observed state change. */
 export class StallDetector {
   private window: { call: string; result: string; fingerprint: string }[] = [];
+  /** Last result per call, kept across `clearRepeats`, so a changed result after a warning still counts as progress. */
+  private lastResult = new Map<string, string>();
   private readonly windowSize: number;
   private readonly repetitions: number;
   /** How many times a write or a changed result cleared the window: real progress since some earlier point. */
@@ -43,11 +45,13 @@ export class StallDetector {
     }
     const call = `${name}\u0000${stableStringify(input)}`;
     const resultHash = hash(result);
-    const previous = [...this.window].reverse().find((entry) => entry.call === call);
-    if (previous && previous.result !== resultHash) {
+    const previous = this.lastResult.get(call);
+    if (previous !== undefined && previous !== resultHash) {
       this.stateChanges++;
       this.reset();
     }
+    this.lastResult.set(call, resultHash);
+    if (this.lastResult.size > this.windowSize * 4) this.lastResult.delete(this.lastResult.keys().next().value!);
     this.window.push({ call, result: resultHash, fingerprint: `${call}\u0000${resultHash}` });
     if (this.window.length > this.windowSize) this.window.shift();
     return this.isStalled();
@@ -67,7 +71,13 @@ export class StallDetector {
     return false;
   }
 
+  /** Forget the repeats seen so far (after a warning), keeping what each call last returned. */
+  clearRepeats(): void {
+    this.window = [];
+  }
+
   reset(): void {
     this.window = [];
+    this.lastResult.clear();
   }
 }
