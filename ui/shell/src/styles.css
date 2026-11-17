@@ -94,8 +94,8 @@ button { -webkit-tap-highlight-color: transparent; }
 .isl-need .s { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ---------------------------------------------------------------- panes */
-.main { position: absolute; left: var(--sbw); right: 10px; top: var(--band-h); bottom: 10px; }
-.shell.nosb .main { left: 10px; }
+.main { position: absolute; left: var(--sbw); right: 0; top: var(--band-h); bottom: 0; }
+.shell.nosb .main { left: 0; }
 .panes { position: absolute; inset: 0; display: grid; }
 .pane { position: relative; background: var(--ground); border-radius: 11px; box-shadow: var(--canvas-shadow); display: flex; flex-direction: column; overflow: hidden; min-width: 0; min-height: 0; transition: opacity var(--dur-base) var(--ease), box-shadow var(--dur-base) var(--ease); }
 .pane[data-focus="1"] { box-shadow: 0 0 0 1px var(--hair3), 0 1px 3px color-mix(in srgb, var(--ink) 6%, transparent); }
@@ -325,8 +325,8 @@ button { -webkit-tap-highlight-color: transparent; }
    palette (and the launcher, launcher.css) fit the visible height above the keyboard instead of clipping. */
 body { overscroll-behavior: none; }
 .topband { top: var(--safe-top); right: var(--safe-right); left: calc(var(--sbw) + var(--safe-left)); }
-.main { top: calc(48px + var(--safe-top)); left: calc(var(--sbw) + var(--safe-left)); right: calc(10px + var(--safe-right)); bottom: calc(10px + var(--safe-bottom)); }
-.shell.nosb .main { left: calc(10px + var(--safe-left)); }
+.main { top: calc(48px + var(--safe-top)); left: calc(var(--sbw) + var(--safe-left)); right: var(--safe-right); bottom: var(--safe-bottom); }
+.shell.nosb .main { left: var(--safe-left); }
 @media (max-width: 720px) {
   .tb-layouts { display: none; }
   .topband { gap: 2px; padding-right: 6px; }
@@ -397,12 +397,14 @@ body { overscroll-behavior: none; }
 .shell[data-tint="orange"], .shell:has(> .sidebar[data-tint="orange"]) { --shell-tint: rgba(255, 149, 0, .14); }
 .shell[data-tint="green"], .shell:has(> .sidebar[data-tint="green"]) { --shell-tint: rgba(52, 199, 89, .13); }
 .shell[data-tint="blue"], .shell:has(> .sidebar[data-tint="blue"]) { --shell-tint: rgba(10, 132, 255, .13); }
-.shell:not(.nosb):not([data-skin="immersive"]) .main { border-radius: var(--stage-r) 12px 12px var(--pane-r); }
+.shell:not(.nosb):not([data-skin="immersive"]) .main { border-radius: var(--stage-r) 0 0 0; }
 .shell[data-stage="full-skin"] .main { border-radius: 0; box-shadow: none; }
 
 /* Attached panes share the stage's outer curve while facing edges meet on the 1 px hairline seam the grip draws.
    `.panes` itself stays transparent so empty split slots and pane headers let the continuous shell plane shine through. */
 .pane { background: var(--ground); border-radius: var(--pane-r); }
+.panes[data-cols="1"] > .pane:not([data-dock]) { border-radius: var(--pane-r) 0 0 0; }
+.shell.nosb .panes[data-cols="1"] > .pane:not([data-dock]) { border-radius: 0; }
 .pane > .pbody { background: var(--ground); }
 .panes:not([data-cols="1"]), .panes[data-dock] { background: transparent; border-radius: var(--pane-r); }
 .pane[data-pos="first"] { border-radius: var(--pane-r) 0 0 var(--pane-r); }

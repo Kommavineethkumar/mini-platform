@@ -1128,6 +1128,10 @@ async function sync() {
         if (want) {
           await place(info.wvId, boundsOf(info), scaleOf(info));
           if (pages.value[tabId]?.wvId !== info.wvId) continue;
+          if (ownHidden) {
+            if (sentVis.get(info.wvId) !== false) { sentVis.set(info.wvId, false); await wv.hide(info.wvId).catch(() => { sentVis.delete(info.wvId!); }); }
+            continue;
+          }
           if (sentVis.get(info.wvId) !== true) { sentVis.set(info.wvId, true); await wv.show(info.wvId).catch(() => { sentVis.delete(info.wvId!); }); }
         } else if (sentVis.get(info.wvId) !== false) { sentVis.set(info.wvId, false); await wv.hide(info.wvId).catch(() => { sentVis.delete(info.wvId!); }); }
       }
@@ -1197,17 +1201,19 @@ async function occludeOwnPage(on: boolean): Promise<void> {
     setTimeout(() => { if (seq === occSeq) pageStill.value = null; }, 120);
     return;
   }
+  ownHidden = true;
   const act = activeTab.value;
   const info = act ? pages.value[act.id] : undefined;
   const id = info?.wvId;
   // Frames and streamed (offscreen) pages are part of this document already: the pop-up is drawn over them as it is.
-  if (!act || !id || isOff(info) || sentVis.get(id) !== true) return;
-  const shot = await Promise.race([wv.capture(id).catch(() => undefined), sleep(220).then(() => undefined)]);
-  if (seq !== occSeq) return;
-  const src = shot?.dataUrl ?? (shot?.png ? `data:image/png;base64,${shot.png}` : null);
-  if (src) { pageStill.value = { tabId: act.id, src }; await nextFrame(); if (seq !== occSeq) return; }
-  ownHidden = true;
-  if (sentVis.get(id) === true) { sentVis.set(id, false); await wv.hide(id).catch(() => { sentVis.delete(id); }); }
+  if (!act || !id || isOff(info)) return;
+  if (sentVis.get(id) === true) {
+    const shot = await Promise.race([wv.capture(id).catch(() => undefined), sleep(220).then(() => undefined)]);
+    if (seq !== occSeq) return;
+    const src = shot?.dataUrl ?? (shot?.png ? `data:image/png;base64,${shot.png}` : null);
+    if (src) { pageStill.value = { tabId: act.id, src }; await nextFrame(); if (seq !== occSeq) return; }
+  }
+  if (sentVis.get(id) !== false) { sentVis.set(id, false); await wv.hide(id).catch(() => { sentVis.delete(id); }); }
 }
 
 /** Hide every native page (the view is going away or hidden). Best effort and synchronous in intent. */

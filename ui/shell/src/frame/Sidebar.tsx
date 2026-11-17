@@ -22,6 +22,7 @@ import { ViewBody, PaneHeader, dropHoverSignal } from "./Panes";
 import { LAYOUTS, type SidebarLayout } from "../state/sidebarModel";
 import { detachedSidebarScope, setDetachedSidebarScope, setSidebarLayout, sidebarAppScope, sidebarLayout, wireSidebar } from "../state/sidebar";
 import { closeThisWindow } from "../state/popWindows";
+import { stepWorkspace } from "../state/workspaceStep";
 import { ArcList, PinButton, usePins } from "./sidebar/Arc";
 import { DayHeader, DayList } from "./sidebar/Day";
 import { StacksList } from "./sidebar/Stacks";
@@ -245,8 +246,50 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
   // From the strip, anything that shows a view attaches the stage first (rows are drawn by frame/sidebar/*).
   const onStage = (ev: MouseEvent) => { if (strip && ev.target instanceof Element && ev.target.closest(".sb-r, .app-btn")) attachStage(); };
 
+  // Two-finger horizontal swipe (trackpad wheel) and touch swipe switch workspaces like Arc spaces/profiles.
+  const swipe = useRef({ dx: 0, at: 0, cooldownUntil: 0, touchX: 0, touchY: 0, touching: false });
+  const hasHorizontalScroll = (target: EventTarget | null) => {
+    for (let el = target instanceof Element ? target : null; el && el !== root.current; el = el.parentElement) {
+      if (el.scrollWidth > el.clientWidth + 2) return true;
+    }
+    return false;
+  };
+  const onWheel = (ev: WheelEvent) => {
+    if (ev.ctrlKey || Math.abs(ev.deltaX) <= Math.abs(ev.deltaY) || Math.abs(ev.deltaX) < 2) return;
+    if (hasHorizontalScroll(ev.target)) return;
+    const now = Date.now();
+    const s = swipe.current;
+    if (now < s.cooldownUntil) { ev.preventDefault(); return; }
+    if (now - s.at > 220) s.dx = 0;
+    s.at = now;
+    s.dx += ev.deltaX;
+    if (Math.abs(s.dx) >= 48) {
+      const delta = s.dx > 0 ? 1 : -1;
+      s.dx = 0;
+      s.cooldownUntil = now + 420;
+      ev.preventDefault();
+      stepWorkspace(delta);
+    }
+  };
+  const onTouchStart = (ev: TouchEvent) => {
+    if (ev.touches.length !== 1 || hasHorizontalScroll(ev.target)) return;
+    swipe.current.touchX = ev.touches[0]!.clientX;
+    swipe.current.touchY = ev.touches[0]!.clientY;
+    swipe.current.touching = true;
+  };
+  const onTouchEnd = (ev: TouchEvent) => {
+    const s = swipe.current;
+    if (!s.touching) return;
+    s.touching = false;
+    const t0 = ev.changedTouches[0];
+    if (!t0) return;
+    const dx = t0.clientX - s.touchX;
+    const dy = t0.clientY - s.touchY;
+    if (Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.5) stepWorkspace(dx < 0 ? 1 : -1);
+  };
+
   return (
-    <aside ref={root} onMouseEnter={rail || peek ? onPeekEnter : undefined} onMouseDown={rail ? onPeekCancel : undefined} onMouseLeave={rail || peek ? (event) => onPeekLeave?.(event, !!((menu || entryMenu) && document.activeElement?.closest('[role=menu]'))) : undefined} onFocusOut={peek ? (event) => { if (!((menu || entryMenu) && event.relatedTarget instanceof Element && event.relatedTarget.closest('[role=menu]'))) onPeekBlur?.(event); } : undefined} tabIndex={sheet ? -1 : undefined} data-tint={sidebarTint.value} class={`sidebar l-${lay}${sheet ? " sheet" : ""}${rail ? " rail" : ""}${GLASS && !sheet ? " glass" : ""}`} aria-label="Sidebar">
+    <aside ref={root} onWheel={onWheel} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} onMouseEnter={rail || peek ? onPeekEnter : undefined} onMouseDown={rail ? onPeekCancel : undefined} onMouseLeave={rail || peek ? (event) => onPeekLeave?.(event, !!((menu || entryMenu) && document.activeElement?.closest('[role=menu]'))) : undefined} onFocusOut={peek ? (event) => { if (!((menu || entryMenu) && event.relatedTarget instanceof Element && event.relatedTarget.closest('[role=menu]'))) onPeekBlur?.(event); } : undefined} tabIndex={sheet ? -1 : undefined} data-tint={sidebarTint.value} class={`sidebar l-${lay}${sheet ? " sheet" : ""}${rail ? " rail" : ""}${GLASS && !sheet ? " glass" : ""}`} aria-label="Sidebar">
       <div class={`drag${TRAFFIC ? " traffic" : ""}`} onMouseDown={windowDrag}>
         {!rail && (
           <>

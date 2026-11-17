@@ -15,6 +15,7 @@ import { installOcclusion, occlude, postDesktop } from "../state/occlusion";
 import { closeThisWindow } from "../state/popWindows";
 import { installMenus } from "../state/menus";
 import { appCommand } from "./appCommand";
+import { stepWorkspace } from "../state/workspaceStep";
 import "./native.css";
 import { resolvePage } from "../state/pages";
 import { IncomingReview } from "./IncomingReview";
@@ -144,6 +145,17 @@ function useGlobalKeys() {
       // Pane arrangement by keyboard (collaborative-sdk-and-accessibility.md § 6.2): Ctrl+Alt on every platform. AltGr
       // reports as Ctrl+Alt on Windows and types characters there, so it is left alone.
       if (e.ctrlKey && e.altKey && !e.metaKey && !e.repeat && !e.isComposing && !e.getModifierState?.("AltGraph")) { if (arrangeKey(e)) { e.preventDefault(); e.stopPropagation(); } return; }
+      // Workspace switching (Ctrl+Shift+[ / ] on all OSes, or Alt+Shift+ArrowLeft/Right outside editable fields).
+      if (e.ctrlKey && e.shiftKey && !e.metaKey && !e.altKey && (e.code === "BracketLeft" || e.code === "BracketRight")) {
+        e.preventDefault(); e.stopPropagation();
+        stepWorkspace(e.code === "BracketLeft" ? -1 : 1);
+        return;
+      }
+      if (e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && (e.key === "ArrowLeft" || e.key === "ArrowRight") && !editableSaveTarget(e)) {
+        e.preventDefault(); e.stopPropagation();
+        stepWorkspace(e.key === "ArrowLeft" ? -1 : 1);
+        return;
+      }
       const mod = isMac ? e.metaKey : e.ctrlKey;
       const stop = () => { e.preventDefault(); e.stopPropagation(); };
       const focusedItem = focused.value ?? layout.value.items.find((i) => i.slot !== "sidebar-panel");

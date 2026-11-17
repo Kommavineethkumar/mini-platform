@@ -20,6 +20,8 @@ import { appCommand } from "./appCommand";
 import { openRuntimeSwitcher } from "./RuntimeSwitcher";
 import { closeThisWindow } from "../state/popWindows";
 import { openUrl } from "../state/openUrl";
+import { contexts } from "../state/store";
+import { orderedWorkspaces, stepWorkspace } from "../state/workspaceStep";
 
 const modeCommand = (m: LayoutMode) => `layout.${m}`;
 const arrangeCommand = (id: string) => `arrange.${id}`;
@@ -81,6 +83,8 @@ export const COMMANDS: Record<string, () => void> = {
   // Split & pane arrangements (state/savedLayouts.ts): `arrange.solo`, `arrange.split-even`, …
   ...Object.fromEntries(ARRANGEMENT_PRESETS.map((p) => [arrangeCommand(p.id), () => openOnStage(() => { applyArrangement(p.id); })])),
   saveLayout: saveLayoutCommand,
+  workspacePrev: () => { stepWorkspace(-1); },
+  workspaceNext: () => { stepWorkspace(1); },
 };
 
 /** Commands the palette lists (title, keywords), when they can work now. */
@@ -113,6 +117,8 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
     available: () => layoutMode.value === "shell" && p.mode <= maxPanes.value,
   })),
   { name: "saveLayout", title: "Save current layout…", sub: "Keep this arrangement, with or without its apps", keywords: ["save", "layout", "arrangement", "workspace", "scene", "pin", "preset"], icon: "plus", available: () => layoutMode.value === "shell" },
+  { name: "workspacePrev", title: "Previous workspace", sub: "Switch to the previous workspace", keywords: ["workspace", "profile", "space", "previous", "switch", "swipe"], icon: "layers", available: () => orderedWorkspaces(contexts.value).length > 1, shortcut: "Ctrl+Shift+[" },
+  { name: "workspaceNext", title: "Next workspace", sub: "Switch to the next workspace", keywords: ["workspace", "profile", "space", "next", "switch", "swipe"], icon: "layers", available: () => orderedWorkspaces(contexts.value).length > 1, shortcut: "Ctrl+Shift+]" },
 ];
 
 /** Everything the palette lists: the fixed commands, then the person's saved layouts. */
