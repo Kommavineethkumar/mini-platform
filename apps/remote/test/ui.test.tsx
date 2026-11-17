@@ -167,6 +167,51 @@ describe("desktop Touch Bar and Control Deck", () => {
     expect(host.querySelector(".app-pill")?.textContent).toContain("Notes");
   });
 
+  it("toggles following the active app with one tap next to the app pill", async () => {
+    await mountDesktop();
+    const toggle = () => host.querySelector<HTMLButtonElement>(".follow-toggle")!;
+    expect(toggle().getAttribute("aria-pressed")).toBe("true");
+    expect(toggle().textContent).toContain("Following");
+    await click(toggle());
+    expect(toggle().getAttribute("aria-pressed")).toBe("false");
+    expect(host.querySelector(".app-pill")?.textContent).toContain("Pinned");
+    expect(m.state.kv.get(PREFS_KEY)).toEqual({ appId: "dev.mini.notes", followActive: false });
+    await click(toggle());
+    expect(toggle().getAttribute("aria-pressed")).toBe("true");
+    expect(host.querySelector(".app-pill")?.textContent).toContain("Auto");
+  });
+
+  it("sends a prompt that the desktop follows, keeps talking to its chat, and can stop following", async () => {
+    await mountDesktop();
+    const askOut = { ok: true, status: "ok", output: { conversationId: "c_new", runId: "r1", text: "hi" } };
+    const real = m.mini.request.getMockImplementation()!;
+    m.mini.request.mockImplementation(async (method: string, path: string, body?: any) => {
+      if (method === "POST" && path === "/api/v1/remote/act" && body?.op === "invoke_action") { m.state.acts.push(body); return askOut; }
+      return real(method, path, body);
+    });
+    const follow = () => host.querySelector<HTMLButtonElement>(".lo-follow")!;
+    expect(follow().getAttribute("aria-pressed")).toBe("true");
+    const box = host.querySelector<HTMLTextAreaElement>(".deck-sec textarea")!;
+    await type(box as unknown as HTMLInputElement, "Summarize my notes");
+    await click(btn("Send to desktop"));
+    // Following: the desktop brings Agent forward, and the prompt says the desktop should follow its chat.
+    expect(acts("focus_app").at(-1)).toMatchObject({ appId: "dev.mini.agent", openIfClosed: true });
+    expect(acts("invoke_action").at(-1)).toMatchObject({ action: "agent.ask.v1", input: { prompt: "Summarize my notes" }, follow: true });
+    // The next prompt goes on in the chat the first one started, and the desktop is asked to show that chat.
+    await type(box as unknown as HTMLInputElement, "And the oldest one?");
+    await click(btn("Send to desktop"));
+    expect(acts("focus_app").at(-1)).toMatchObject({ params: { conversationId: "c_new" } });
+    expect(acts("invoke_action").at(-1)).toMatchObject({ input: { prompt: "And the oldest one?", conversationId: "c_new" }, follow: true });
+    // Not following: no focus change on the desktop, and the host is told not to switch chats.
+    await click(follow());
+    expect(follow().getAttribute("aria-pressed")).toBe("false");
+    const focusBefore = acts("focus_app").length;
+    await type(box as unknown as HTMLInputElement, "One more");
+    await click(btn("Send to desktop"));
+    expect(acts("focus_app").length).toBe(focusBefore);
+    expect(acts("invoke_action").at(-1)).toMatchObject({ follow: false });
+  });
+
   it("runs a one-tap quick action with feedback, and a parameterized one through the input sheet", async () => {
     await mountDesktop();
     await click(btn("Sync notes"));

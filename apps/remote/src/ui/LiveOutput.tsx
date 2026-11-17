@@ -1,5 +1,11 @@
 import { useState } from "preact/hooks";
+import { AGENT_APP_ID, isObj } from "../model";
 import type { RemoteCtl } from "./state";
+
+/** Whether a prompt sent from here makes the desktop show (and keep showing) its chat. A per-device convenience. */
+export const FOLLOW_PROMPTS_KEY = "mini.remote.followPrompts";
+const readFollow = () => { try { return globalThis.localStorage?.getItem(FOLLOW_PROMPTS_KEY) !== "0"; } catch { return true; } };
+const saveFollow = (on: boolean) => { try { globalThis.localStorage?.setItem(FOLLOW_PROMPTS_KEY, on ? "1" : "0"); } catch { /* blocked */ } };
 
 export function LiveOutput({ ctl }: { ctl: RemoteCtl }) {
   const sessions = [
@@ -26,27 +32,30 @@ export function LiveOutput({ ctl }: { ctl: RemoteCtl }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
+  const [follow, setFollowState] = useState(readFollow);
+  const setFollow = (on: boolean) => { ctl.haptic(); saveFollow(on); setFollowState(on); };
   const chosen = sessions.find((s) => s.id === target);
+  const terminal = chosen?.kind === "terminal";
+  // The chat this view keeps talking to: the one picked, or the one the last prompt started (not listed yet).
+  const conversationId = terminal ? undefined : chosen?.id ?? (target || undefined);
   const send = async () => {
     if (!text.trim() || busy) return;
     setBusy(true);
     setStatus("Sending to your desktop…");
+    if (!terminal && follow) {
+      // Following: the desktop brings Agent forward on this chat now (a new chat is opened there as soon as it starts).
+      void ctl.send({ op: "focus_app", appId: AGENT_APP_ID, viewId: "main", openIfClosed: true, ...(conversationId ? { params: { conversationId, source: "remote" } } : {}) }, "remote-prompt:follow");
+    }
     const result = await ctl.send(
-      {
-        op: "invoke_action",
-        action:
-          chosen?.kind === "terminal" ? "terminal.input.v1" : "agent.ask.v1",
-        input:
-          chosen?.kind === "terminal"
-            ? { sessionId: chosen.id, data: text, appendNewline: true }
-            : {
-                prompt: text,
-                ...(chosen ? { conversationId: chosen.id } : {}),
-              },
-      },
+      terminal
+        ? { op: "invoke_action", action: "terminal.input.v1", input: { sessionId: chosen!.id, data: text, appendNewline: true } }
+        : { op: "invoke_action", action: "agent.ask.v1", input: { prompt: text, ...(conversationId ? { conversationId } : {}) }, follow },
       "remote-prompt",
     );
     setBusy(false);
+    // Following: the next prompt goes on in the chat this one started or continued.
+    const started = !terminal && result.ok && isObj(result.output) && typeof result.output.conversationId === "string" ? result.output.conversationId : "";
+    if (follow && started) setTarget(started);
     setStatus(
       result.ok
         ? result.status === "pending"
@@ -67,6 +76,7 @@ export function LiveOutput({ ctl }: { ctl: RemoteCtl }) {
           onChange={(e) => setTarget(e.currentTarget.value)}
         >
           <option value="">New agent conversation</option>
+          {target && !chosen && <option value={target}>Current agent conversation</option>}
           {sessions.map((s) => (
             <option key={s.id} value={s.id}>
               {s.title} · {s.kind}
@@ -86,6 +96,17 @@ export function LiveOutput({ ctl }: { ctl: RemoteCtl }) {
         >
           {chosen.preview}
         </pre>
+      )}
+      {!terminal && (
+        <button
+          type="button"
+          class={`chip follow lo-follow${follow ? " on" : ""}`}
+          aria-pressed={follow}
+          title={follow ? "Following: your desktop shows the chat you prompt. Tap to stop" : "Not following: prompts run without switching your desktop. Tap to follow"}
+          onClick={() => setFollow(!follow)}
+        >
+          {follow ? "Following on desktop" : "Follow on desktop"}
+        </button>
       )}
       <label class="field">
         {chosen?.kind === "terminal"

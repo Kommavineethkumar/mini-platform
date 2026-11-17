@@ -49,6 +49,24 @@ export function focusOnDesktop(ctl: RemoteCtl, appId: string, viewId?: string, t
   );
 }
 
+/**
+ * One tap between following the desktop's active app and staying on the app shown now (pinned). Pinning keeps the app
+ * that is in view; following goes back to whichever app is active on the followed shell.
+ */
+export function FollowToggle({ ctl }: { ctl: RemoteCtl }) {
+  const following = ctl.target.following;
+  const current = ctl.target.app?.id ?? null;
+  const toggle = () => { ctl.haptic(); ctl.focusOn(following ? current : null); };
+  return (
+    <button type="button" class={`tb-btn sm follow-toggle${following ? " on" : ""}`} aria-pressed={following}
+      aria-label={following ? "Following the active app. Tap to stay on this app" : "Staying on this app. Tap to follow the active app"}
+      title={following ? "Following the active app. Tap to stay on this app" : "Staying on this app. Tap to follow the active app"}
+      disabled={following && !current} onClick={toggle}>
+      <Icon name={following ? "sync" : "pin"} size={12} />{following ? "Following" : "Follow"}
+    </button>
+  );
+}
+
 // ---------------------------------------------------------------- app switcher
 
 export function AppSwitcher({ ctl, onPick, compact }: { ctl: RemoteCtl; onPick?: () => void; compact?: boolean }) {
@@ -156,6 +174,7 @@ export function TouchBar({ ctl, layout, onPair, onExpand, expandLabel, onDetach 
             {ctl.target.following ? <span class="tag auto">{autoLabel}</span> : <span class="tag pinned"><Icon name="pin" size={10} />Pinned</span>}
             <Icon name="down" size={11} />
           </button>
+          <FollowToggle ctl={ctl} />
           {reqs.length > 0 && (
             <span class="needs-group">
               <button type="button" class="tb-pill needs" data-panel-toggle aria-expanded={open === "needs"} onClick={() => toggle("needs")}>
