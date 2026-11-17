@@ -51,7 +51,10 @@ export function configuredHooks(entries: SourcedHook[], p: AgentPlatform, contex
         }
         const input = { command: spec.handler.command, args: spec.handler.args, stdin: JSON.stringify({ ...payload, event, source, hookId: spec.id }), timeoutMs: spec.timeoutMs ?? 5000 };
         const rule = evaluatePermissionRules(context.rules, { action: "host.process.run", input });
-        if (rule.decision === "deny" || rule.decision === "ask" || (payload.mode !== undefined ? payload.mode !== "full" : record(payload.run) && payload.run.mode !== "full") || context.mode !== "full") throw new Error("Hook command blocked by permission policy");
+        // User hooks are the person's own configuration and run in every mode; a repository's .mini/hooks.json only runs
+        // commands in full access, so cloning a repository never runs its commands silently.
+        const runMode = payload.mode !== undefined ? payload.mode : record(payload.run) ? payload.run.mode : context.mode;
+        if (rule.decision === "deny" || rule.decision === "ask" || (source === "project" && (runMode !== "full" || context.mode !== "full"))) throw new Error("Hook command blocked by permission policy");
         if (!p.runHookCommand) throw new Error("Host process capability unavailable");
         const output = await p.runHookCommand(input, context.scope);
         if (!record(output) || output.code !== 0 || output.truncated === true || (record(output.truncated) && (output.truncated.stdout === true || output.truncated.stderr === true)) || output.timedOut === true) throw new Error("Hook command failed or output was truncated");

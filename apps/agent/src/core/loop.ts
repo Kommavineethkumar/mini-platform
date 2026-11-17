@@ -1,8 +1,8 @@
+// The agent loop: model turn → tool calls through Mini's dispatcher → results back to the model, until the model
+// ends its turn, the step limit is reached, or the person stops it. Pure TS with an injected platform.
 import { loadHooks } from "./hook-config";
 import { prepareToolCall, virtualActionId } from "./gate";
 import { boundedHook, StopHookRetries } from "./hooks";
-// The agent loop: model turn → tool calls through Mini's dispatcher → results back to the model, until the model
-// ends its turn, the step limit is reached, or the person stops it. Pure TS with an injected platform.
 import { AUTO_SHRINK_AT, compactConversation, compactable, contextUse, contextUsed, cutIndex, estimateTokens, shouldCompact, shrinkToolResults, type BreakdownParts } from "./compact";
 import { botStateKey as stateKeyForConversation, botMemoryKey, flattenBotMemory, formatBotMemoryPrompt, readBotMemoryDoc } from "./bot-state";
 import { Control, RunSlots, anySignal, type Steer } from "./control";
@@ -744,10 +744,26 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     ...(opts.handoffChain?.length ? { handoffChain: [...opts.handoffChain] } : {}),
     ...(ephemeral ? { ephemeral: true } : {}),
   };
-  if (!isSub) opts.hooks = await loadHooks(p, { mode: guard.mode, rules: opts.permissionRules ?? conv.permissionRules, task: runId, scope: chatScope(conv, opts) ?? opts.context, signal }, opts.hooks);
-  const eventHook = (event: import("./types").HookEvent, payload: Record<string, unknown>) => boundedHook(() => opts.hooks?.onEvent?.(event, { ...payload, mode: guard.mode }), signal, 30000);
+  if (!isSub) {
+    try {
+      opts.hooks = await loadHooks(p, { mode: guard.mode, rules: opts.permissionRules ?? conv.permissionRules, task: runId, scope: chatScope(conv, opts) ?? opts.context, signal }, opts.hooks);
+    } catch (e) {
+      // A broken hooks config fails closed for anything that is not a read, and says why, rather than breaking the chat.
+      const why = `The hooks configuration could not be loaded (${errMessage(e)}), so only read-only tools run until it is fixed.`;
+      const prev = opts.hooks;
+      opts.hooks = { ...prev, beforeToolCall: async (ctx) => (ctx.risk === "read" ? prev?.beforeToolCall?.(ctx) : { decision: "deny" as const, reason: why }) };
+    }
+  }
+  // Lifecycle events observe and steer; a hook that fails or times out never breaks the run.
+  const eventHook = async (event: import("./types").HookEvent, payload: Record<string, unknown>) => {
+    try {
+      return await boundedHook(() => opts.hooks?.onEvent?.(event, { ...payload, mode: guard.mode }), signal, 30000);
+    } catch {
+      return undefined;
+    }
+  };
   if (!isSub && !conv.items.length) await eventHook("SessionStart", { runId, conversationId: conv.id });
-  const submitted = await eventHook("UserPromptSubmit", { text: input.text, runId });
+  const submitted = isSub ? undefined : await eventHook("UserPromptSubmit", { text: input.text, runId });
   if (submitted?.decision === "deny" || submitted?.decision === "ask") throw new Error(submitted.reason || "Prompt blocked by a hook");
   if (submitted?.additionalContext) input = { ...input, text: `${input.text}\n\n${submitted.additionalContext}` };
   conv.items.push({ kind: "user", id: newId("msg"), text: input.text, at: startedAt, attachments: input.attachments?.map((a) => {
@@ -2233,7 +2249,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
           await saveRun();
           continue;
         }
-        const stopResult = await eventHook("Stop", { run, conversationId: conv.id });
+        const stopResult = isSub ? undefined : await eventHook("Stop", { run, conversationId: conv.id });
         const continueReason = stopHookRetries.accept(stopResult);
         if (continueReason) { appendUser(conv.history, continueReason); continue; }
         return await finish("done", turn.stopReason ?? "end_turn");
@@ -2441,8 +2457,12 @@ export async function compactChat(p: AgentPlatform, input: CompactChatInput): Pr
   const conv = await store.getConversation(input.conversationId);
   if (!conv) return undefined;
   const t = p.now ? p.now() : Date.now();
-  const hooks = await loadHooks(p, { task: `compact-${conv.id}`, mode: "ask", scope: { project: conv.projectId }, signal: input.signal }, input.hooks);
-  await boundedHook(() => hooks?.onEvent?.("PreCompact", { reason: "manual", conversationId: conv.id }), input.signal, 30000);
+  try {
+    const hooks = await loadHooks(p, { task: `compact-${conv.id}`, mode: "ask", scope: { project: conv.projectId }, signal: input.signal }, input.hooks);
+    await boundedHook(() => hooks?.onEvent?.("PreCompact", { reason: "manual", conversationId: conv.id }), input.signal, 30000);
+  } catch {
+    // PreCompact observes; a broken or slow hook never blocks /compact
+  }
   const r = await compactConversation(p, conv, {
     provider: input.provider,
     model: input.model,

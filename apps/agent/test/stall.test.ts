@@ -84,3 +84,22 @@ describe("StallDetector", () => {
     expect(d.correctiveNote).toBeUndefined();
   });
 });
+
+describe("NoProgressDetector stall episodes", () => {
+  it("clears the corrective note after progress, so a later loop is warned again before stopping", async () => {
+    const { NoProgressDetector } = await import("../src/core/resilience");
+    const d = new NoProgressDetector();
+    const read = () => d.noteToolCall("files.read.v1", { path: "a.ts" }, false, { result: "same", info: { sideEffect: "none" } });
+    for (let i = 0; i < 3; i++) read();
+    d.checkStall();
+    expect(d.correctiveNote).toBeTruthy();
+    expect(d.stuck).toBe(false);
+    d.noteToolCall("files.write.v1", { path: "a.ts", content: "x" }, false, { result: "ok", info: { sideEffect: "local" } });
+    d.checkStall();
+    expect(d.correctiveNote).toBeUndefined();
+    for (let i = 0; i < 3; i++) read();
+    d.checkStall();
+    expect(d.correctiveNote).toBeTruthy();
+    expect(d.stuck).toBe(false);
+  });
+});

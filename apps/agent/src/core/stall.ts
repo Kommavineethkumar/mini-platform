@@ -26,6 +26,8 @@ export class StallDetector {
   private window: { call: string; result: string; fingerprint: string }[] = [];
   private readonly windowSize: number;
   private readonly repetitions: number;
+  /** How many times a write or a changed result cleared the window: real progress since some earlier point. */
+  stateChanges = 0;
 
   constructor(options: StallOptions = {}) {
     this.repetitions = Math.max(2, Math.floor(options.repetitions ?? 3));
@@ -35,13 +37,17 @@ export class StallDetector {
   noteToolCall(action: string, input: unknown, result: unknown, info?: Pick<ActionInfo, "sideEffect">): boolean {
     const name = action.trim().replace(/__/g, ".").toLowerCase();
     if (classifyActionRisk(name, info, input) !== "read") {
+      this.stateChanges++;
       this.reset();
       return false;
     }
     const call = `${name}\u0000${stableStringify(input)}`;
     const resultHash = hash(result);
     const previous = [...this.window].reverse().find((entry) => entry.call === call);
-    if (previous && previous.result !== resultHash) this.reset();
+    if (previous && previous.result !== resultHash) {
+      this.stateChanges++;
+      this.reset();
+    }
     this.window.push({ call, result: resultHash, fingerprint: `${call}\u0000${resultHash}` });
     if (this.window.length > this.windowSize) this.window.shift();
     return this.isStalled();

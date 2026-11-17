@@ -135,6 +135,8 @@ function stableKey(action: string, input: unknown): string {
 export class NoProgressDetector {
   readonly stall = new StallDetector();
   correctiveNote: string | undefined;
+  /** `stall.stateChanges` when the note was given: progress after it ends that episode. */
+  private noteAt = 0;
   private readonly maxFailures: number;
   private readonly maxReplies: number;
   private failKey: string | undefined;
@@ -178,11 +180,14 @@ export class NoProgressDetector {
 
   /** Consult once per tool batch, so the model gets a turn to act on the correction. */
   checkStall(): void {
+    // Progress since the correction ends that episode; a later, unrelated loop gets its own warning.
+    if (this.correctiveNote && this.stall.stateChanges > this.noteAt) this.correctiveNote = undefined;
     if (!this.stall.isStalled()) return;
     if (this.correctiveNote) {
       this.reason ??= "The agent kept repeating successful tool calls without a state change after being asked to change approach.";
     } else {
       this.correctiveNote = "You are repeating successful tool calls without making progress. You must change approach or give a final answer.";
+      this.noteAt = this.stall.stateChanges;
       this.stall.reset();
     }
   }

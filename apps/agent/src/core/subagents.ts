@@ -1,8 +1,8 @@
-import { boundedHook } from "./hooks";
 // Sub-agents (H19): running a child turn under a linked guard, sharing the parent's token budget fairly between
 // children that run at once, serializing children that must not overlap, and fencing their reports as information.
 // The loop owns the steps that show them (`delegate`, `delegate_parallel`, `handoff_to_bot`); this module owns how a
 // child runs.
+import { boundedHook } from "./hooks";
 import type { RunGuard } from "./guard";
 import type { TurnInput, TurnResult } from "./loop";
 import { SNAPSHOT_SINKS, type SnapshotRecorder } from "./snapshots";

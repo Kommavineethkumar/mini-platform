@@ -182,3 +182,39 @@ it("does not invoke if a pre-tool hook aborts the run while returning allow", as
   await runTurn(p, { text: "go", signal: ac.signal, options: opts({ hooks: { beforeToolCall: () => { ac.abort(); return { decision: "allow" }; } } }) });
   expect(p.invocations).toHaveLength(0);
 });
+
+describe("hook robustness (integration review)", () => {
+  it("runs user command hooks outside full access, but not project ones", async () => {
+    const { configuredHooks } = await import("../src/core/hook-config");
+    const calls: string[] = [];
+    const p = { runHookCommand: async (i: { command: string }) => { calls.push(i.command); return { code: 0, stdout: "{}" }; } } as never;
+    const spec = (id: string) => ({ id, handler: { kind: "command" as const, command: id } });
+    const hooks = configuredHooks(
+      [{ event: "PreToolUse", spec: spec("user-hook"), source: "user" }],
+      p, { mode: "ask", task: "t" },
+    );
+    const r = await hooks.beforeToolCall!({ mode: "ask", action: "files.write.v1", input: {}, risk: "local" as never, run: {} as never });
+    expect(calls).toEqual(["user-hook"]);
+    expect(r?.decision).not.toBe("deny");
+    const project = configuredHooks(
+      [{ event: "PreToolUse", spec: spec("repo-hook"), source: "project" }],
+      p, { mode: "ask", task: "t" },
+    );
+    await expect(project.beforeToolCall!({ mode: "ask", action: "files.write.v1", input: {}, risk: "local" as never, run: {} as never })).rejects.toThrow(/permission policy/);
+    expect(calls).toEqual(["user-hook"]);
+  });
+});
+
+describe("broken hooks config", () => {
+  it("keeps the chat working, runs reads, and blocks writes with the reason", async () => {
+    const p = new FakePlatform({
+      actions: [action("files.read.v1"), action("files.write.v1", "local")],
+      script: [[tool("r", "files__read__v1", { path: "a" }), tool("w", "files__write__v1", { path: "a", content: "x" }), done("tool_use")], [text("ok"), done()]],
+    });
+    (p as unknown as AgentPlatform).hookSettings = async () => "{ not json";
+    const r = await runTurn(p, { text: "go", options: opts({ mode: "full" }) });
+    expect(r.run.status).toBe("done");
+    expect(p.invocations.map((i) => i.action)).toEqual(["files.read.v1"]);
+    expect(r.run.steps.find((s) => s.action === "files.write.v1")?.error).toMatch(/hooks configuration could not be loaded/);
+  });
+});

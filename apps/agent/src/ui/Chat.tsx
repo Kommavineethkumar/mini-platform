@@ -393,7 +393,8 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
   const archived = s.convs.filter((x) => x.archived && inProject(x) && inFilter(x));
   const running = Object.values(s.sessions).filter((x) => x.running).length;
   const eligible = s.convs.filter((x) => inProject(x) && inFilter(x) && (!x.archived || s.showArchived)).map((x) => x.id);
-  const eligibleKey = JSON.stringify(eligible);
+  // Sorted, so a chat moving up the list while it runs does not search again (and flicker the results).
+  const eligibleKey = JSON.stringify([...eligible].sort());
   useEffect(() => {
     timer.current = setTimeout(() => void c.runSearch(q, eligible), 200);
     return () => clearTimeout(timer.current);
