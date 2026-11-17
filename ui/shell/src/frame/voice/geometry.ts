@@ -24,11 +24,15 @@ export interface GeometryInput {
 export function geometry(i: GeometryInput): Geometry {
   const x = Math.max(0, Math.min(i.sbw, i.winW));
   const w = Math.max(0, i.winW - x);
+  const keep = Math.max(0, Math.min(Math.round(i.keep ?? 0), Math.floor(w / 3)));
+  const lights = i.desktop && !i.sidebarFull ? TRAFFIC_LIGHTS_W : 14;
   return {
     bar: { x, y: 0, w, h: BAND_H },
     stage: { x, y: 0, w, h: Math.max(BAND_H, i.winH) },
-    safeLeft: i.desktop && !i.sidebarFull ? TRAFFIC_LIGHTS_W : 14,
-    keep: Math.max(0, Math.min(Math.round(i.keep ?? 0), Math.floor(w / 3))),
+    // The app lays its bar out from `safeLeft`: past the traffic lights, and past the corner the shell keeps (the bar's clip hides
+    // that corner, so anything the app drew there — its orb, the start of its words — was cut off on the left).
+    safeLeft: keep > 0 ? Math.max(lights, keep + 12) : lights,
+    keep,
   };
 }
 

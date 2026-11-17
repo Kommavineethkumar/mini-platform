@@ -1,21 +1,23 @@
-// Dieter Rams / Teenage Engineering machined monochrome disc: crisp anti-aliased edge, subtle voice-reactive concentric ring, zero neon glow or rainbow iridescence.
-import { css, type Hues } from "./palette";
+// The orb: a glass sphere with swirling light inside, drawn by one small fragment shader (WebGL 1). It is the original island's
+// raymarched orb without the raymarch: the sphere's silhouette wobbles with the voice, the inside is a few samples of the same
+// swirl, and the rim, specular and halo are the same maths. No WebGL (or a lost context): a flat radial-gradient orb in 2D.
+import { css, mix, type Hues } from "./palette";
 
-/** The canvas shows the disc at 1/EXTENT of its side; the outer margin accommodates subtle level rings. */
+/** The canvas shows the orb at 1/EXTENT of its side: the rest is the halo. */
 export const EXTENT = 1.8;
 
 export interface OrbState {
   /** Seconds, wall clock. */
   t: number;
-  /** Voice energy 0..1 (modulates the concentric ring and inner indicator). */
+  /** Voice energy 0..1 (how much the surface moves and the core burns). */
   energy: number;
-  /** 0..1: Mini is busy. */
+  /** 0..1: the light inside moves fast while Mini is busy. */
   swirl: number;
-  /** 0..1: the microphone is off, the disc dims. */
+  /** 0..1: the microphone is off, the orb goes grey. */
   mute: number;
-  /** 0..1: small bar scale vs full stage scale. */
+  /** 0..1: small orbs burn brighter and richer. */
   vivid: number;
-  /** Ring visibility factor. */
+  /** Halo strength (dimmer on a light bar). */
   halo: number;
 }
 
@@ -25,35 +27,62 @@ const FRAG = `
 precision highp float;
 uniform vec2 res; uniform float t, e, swirl, mute, vivid, halo, edge;
 uniform vec3 cA, cB;
+float fall(float a, float b, float x){ return 1.0 - smoothstep(a, b, x); }
+mat2 rot(float a){ float c = cos(a), s = sin(a); return mat2(c, -s, s, c); }
+float amp(){ return 0.012 + e * 0.075; }
+// the silhouette's wobble, by direction
+float wob(vec2 d){
+  float s = t * 0.55;
+  return sin(d.x*3.1+s)*sin(d.y*3.5-s*0.8)*sin(2.9*0.6+s*1.1)
+       + e*0.6*sin(d.x*6.8-s*1.6+1.7)*sin(d.y*6.2+s*1.2)*sin(7.4*0.6-s*0.9+0.6);
+}
+vec3 inner(vec3 q, float s){
+  q.xz = rot(s) * q.xz; q.xy = rot(s * 0.6) * q.xy;
+  q += 0.38 * vec3(sin(q.y*2.8+s*2.0), sin(q.z*3.1-s*1.7), sin(q.x*2.6+s*1.3));
+  float b = 0.5 + 0.5*sin(q.x*3.2+q.y*2.1+q.z*1.5);
+  float b2 = 0.5 + 0.5*sin(-q.x*2.0+q.y*3.5-q.z*2.3+1.3);
+  vec3 col = mix(cB*0.8, cA, smoothstep(0.3, 0.8, b));
+  return mix(col, vec3(1.0, 0.97, 0.93), pow(b*b2, 2.5)*0.7);
+}
 void main(){
   float rpx = res.x / (2.0 * edge);
   vec2 p = vec2(gl_FragCoord.x - 0.5*res.x, gl_FragCoord.y - 0.5*res.y) / rpx;
-  float r = length(p);
-  float px = 1.5 / rpx;
-  float R = 1.0 + e * 0.035 * (1.0 - mute);
-
-  // Subtle flat concentric voice-level ring outside the disc (zero soft neon blur)
-  float ringR = R + 0.10 + e * 0.22;
-  float ringW = max(1.25 / rpx, 0.018);
-  float ring = (1.0 - smoothstep(ringW - px, ringW + px, abs(r - ringR))) * clamp(e * 1.15, 0.0, 0.38) * (1.0 - mute) * clamp(halo, 0.35, 1.0);
-
+  float r = length(p), v = vivid;
+  float h = exp(-max(r-1.0, 0.0)*(1.5 + v*1.5)) * (0.12 + e*0.42 + v*0.22) * (1.0 - mute*0.7) * fall(edge*0.55, edge, r) * halo;
+  vec3 glow = mix(cB, cA, 0.5 + 0.5*sin(t*0.4)) * h;
+  vec2 dir = r > 0.0001 ? p / r : vec2(1.0, 0.0);
+  float R = 1.0 + amp() * wob(dir);
+  float px = 1.6 / rpx;
   float cover = 1.0 - smoothstep(R - px, R + px, r);
-  if (cover <= 0.0 && ring <= 0.001) { gl_FragColor = vec4(0.0); return; }
-
-  // Machined matte charcoal disc with 1px hairline rim and subtle center breath
-  vec3 disc = vec3(0.11, 0.115, 0.13);
-  float rim = (1.0 - smoothstep(1.4 / rpx, 2.8 / rpx, abs(R - r))) * 0.28;
-  float dotR = 0.20 + e * 0.16 + swirl * 0.05 * (0.5 + 0.5 * sin(t * 5.0));
-  float centerDot = 1.0 - smoothstep(dotR - px, dotR + px, r);
-  vec3 pip = mix(cA, vec3(0.88, 0.38, 0.20), (1.0 - mute) * (0.35 + 0.65 * clamp(e + swirl * 0.5, 0.0, 1.0)));
-  pip = mix(pip, cB, mute * 0.85);
-
-  vec3 col = disc + cA * rim;
-  col = mix(col, pip, centerDot * (0.85 - mute * 0.45));
-
-  float a = clamp(cover + ring * (1.0 - cover), 0.0, 1.0);
-  vec3 premul = col * cover + cA * ring * (1.0 - cover);
-  gl_FragColor = vec4(premul, a);
+  if (cover <= 0.0) { gl_FragColor = vec4(glow, 0.0); return; }
+  float rr = min(r / R, 1.0);
+  float z = sqrt(max(0.0, 1.0 - rr*rr));
+  vec3 n = normalize(vec3(p / R, z + 0.0001));
+  vec3 rd = vec3(0.0, 0.0, -1.0), vw = -rd;
+  vec3 at = vec3(p, z);
+  float fres = pow(1.0 - max(dot(n, vw), 0.0), 2.4);
+  vec3 rd2 = refract(rd, n, 0.77);
+  vec3 acc = vec3(0.0), fast = vec3(0.0);
+  for (int k = 0; k < 3; k++) {
+    vec3 x = at + rd2 * (0.18 + 0.5*float(k));
+    acc += inner(x, t*0.22);
+    if (swirl > 0.002) fast += inner(x, t*1.12);
+  }
+  acc = mix(acc, fast, swirl) / 3.0;
+  float cd = length(cross(at, rd2));
+  float core = exp(-cd*cd*3.6) * (0.22 + e*0.75 + swirl*0.14 + v*0.3);
+  vec3 base = acc*(0.58 + e*0.30 + v*0.45) + mix(vec3(1.0, 0.96, 0.90), cA, 0.35)*core;
+  vec3 irid = 0.5 + 0.5*cos(6.2831*(fres*1.15 + vec3(0.0, 0.33, 0.67) + t*0.04));
+  vec3 l = normalize(vec3(-0.5, 0.72, 0.6));
+  float sp = max(dot(reflect(-l, n), vw), 0.0);
+  float spec = pow(sp, 52.0)*0.85 + pow(sp, 7.0)*0.10;
+  vec3 o = base + irid*fres*0.50*(1.0 - v*0.6) + mix(cB, cA, 0.5)*fres*(0.30 + v*0.35) + spec;
+  o *= 0.78 + 0.22*smoothstep(-1.0, 0.6, n.y);
+  float lum = dot(o, vec3(0.299, 0.587, 0.114));
+  o = max(mix(vec3(lum), o, 1.0 + 0.6*v), 0.0);
+  o = mix(o, vec3(lum)*0.5 + vec3(0.02, 0.02, 0.04), mute*0.85);
+  o = 1.0 - exp(-o*1.25);
+  gl_FragColor = vec4(glow*(1.0 - cover) + o*cover, cover);
 }`;
 
 export class Orb {
@@ -63,9 +92,10 @@ export class Orb {
   private prog: WebGLProgram | null = null;
   private loc: Record<string, WebGLUniformLocation | null> = {};
   private side = 0;
-  /** True when WebGL is not available and the flat 2D disc draws instead. */
+  /** True when WebGL is not available and the flat fallback draws instead. */
   fallback = false;
 
+  /** The orb makes its own canvas inside `host` (a canvas that has had a WebGL context cannot give a 2D one). */
   constructor(private host: HTMLElement, private hues: Hues) {
     this.mount(false);
   }
@@ -114,6 +144,7 @@ export class Orb {
 
   setHues(h: Hues) { this.hues = h; }
 
+  /** The drawing buffer's side in device pixels (the element's CSS size does not change: it is scaled by a transform). */
   resize(side: number) {
     side = Math.max(48, Math.round(side));
     if (side === this.side) return;
@@ -139,30 +170,23 @@ export class Orb {
     this.drawFlat(s);
   }
 
-  /** Flat 2D hardware disc fallback (zero gradients). */
+  /** No WebGL: a radial-gradient orb with a halo. */
   private drawFlat(s: OrbState) {
     const c = this.ctx2d ?? (this.ctx2d = this.canvas.getContext("2d"));
     if (!c) return;
     const w = this.canvas.width, h = this.canvas.height, cx = w / 2, cy = h / 2, R = w / (2 * EXTENT);
     c.clearRect(0, 0, w, h);
-    const active = 1 - s.mute;
-    const rad = R * (1 + s.energy * 0.035 * active);
-
-    if (s.energy > 0.02 && active > 0.05) {
-      c.strokeStyle = css(this.hues.a, Math.min(0.35, s.energy * 0.4) * active);
-      c.lineWidth = Math.max(1, R * 0.04);
-      c.beginPath(); c.arc(cx, cy, rad + R * (0.1 + s.energy * 0.2), 0, Math.PI * 2); c.stroke();
-    }
-
-    c.fillStyle = "rgb(28,30,34)";
+    const m = 1 - s.mute * 0.85;
+    const halo = c.createRadialGradient(cx, cy, R * 0.9, cx, cy, R * EXTENT);
+    halo.addColorStop(0, css(mix(this.hues.b, this.hues.a, 0.5 + 0.5 * Math.sin(s.t * 0.4)), (0.18 + s.energy * 0.4) * m * s.halo));
+    halo.addColorStop(1, css(this.hues.a, 0));
+    c.fillStyle = halo; c.fillRect(0, 0, w, h);
+    const rad = R * (1 + s.energy * 0.05);
+    const g = c.createRadialGradient(cx - rad * 0.3, cy - rad * 0.35, rad * 0.05, cx, cy, rad);
+    g.addColorStop(0, "rgba(255,246,235,0.95)");
+    g.addColorStop(0.35, css(this.hues.a, 0.95 * m + 0.05));
+    g.addColorStop(1, css(this.hues.b, 0.95 * m + 0.05));
+    c.fillStyle = g;
     c.beginPath(); c.arc(cx, cy, rad, 0, Math.PI * 2); c.fill();
-
-    c.strokeStyle = css(this.hues.a, 0.26);
-    c.lineWidth = Math.max(1, R * 0.035);
-    c.beginPath(); c.arc(cx, cy, rad - c.lineWidth * 0.5, 0, Math.PI * 2); c.stroke();
-
-    const dotR = rad * (0.2 + s.energy * 0.16 * active);
-    c.fillStyle = s.mute > 0.5 ? css(this.hues.b, 0.7) : "rgb(224,97,51)";
-    c.beginPath(); c.arc(cx, cy, dotR, 0, Math.PI * 2); c.fill();
   }
 }

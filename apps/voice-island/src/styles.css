@@ -6,7 +6,8 @@ body { background: transparent; }
 .vi { position: absolute; inset: 0; overflow: hidden; --chip-r: 296px; --st: 52%; --cap-l: 58px; --bar-a: 1; color: var(--ink); user-select: none; -webkit-user-select: none; cursor: default;
   font-family: var(--font, system-ui, sans-serif); font-size: 13px; line-height: 1.38; font-kerning: normal; font-feature-settings: var(--font-features); text-rendering: optimizeLegibility; -webkit-font-smoothing: antialiased; }
 .vi canvas { position: absolute; display: block; pointer-events: none; }
-.vi-base { position: absolute; left: 0; right: 0; top: 0; height: 48px; background: var(--desk); box-shadow: inset 0 -1px 0 var(--hair); }
+/* The bar is the shell's band material (--side, styles.css `.shell`), so the corner the shell keeps and the bar read as one surface. */
+.vi-base { position: absolute; left: 0; right: 0; top: 0; height: 48px; background: var(--side); }
 .vi-night { left: 0; top: 0; width: 100%; height: 100%; }
 .vi-aurora { left: 0; top: 0; width: 100%; height: 48px; }
 .vi-wave { top: 0; height: 48px; }
@@ -88,9 +89,10 @@ body { background: transparent; }
   padding: 0;
   align-self: flex-start;
   cursor: pointer;
-  color: var(--ink);
-  background: var(--fill2);
-  box-shadow: inset 0 0 0 1px var(--hair2);
+  color: #fff;
+  /* The voice's two lights, as the island's orb (palette.ts HUES). */
+  background: radial-gradient(circle at 34% 28%, #ffd2a6, #fc9e3d 34%, #6b4ce6 100%);
+  box-shadow: 0 4px 16px color-mix(in srgb, #6b4ce6 28%, transparent);
   display: grid;
   place-items: center;
   transition: background-color 120ms ease, box-shadow 120ms ease;
@@ -106,7 +108,7 @@ body { background: transparent; }
   background: var(--agent);
   box-shadow: 0 0 0 2px var(--raised);
 }
-.vh-orb:hover { background: var(--hover); }
+.vh-orb:hover { filter: brightness(1.06); }
 .vh-orb:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .vh-note { padding: 9px 12px; border-radius: var(--r-md); background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); font-size: 12.5px; color: var(--muted); }
 .vh-note.warn { background: var(--warn-wash); box-shadow: none; color: var(--warn-ink); }

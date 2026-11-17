@@ -64,7 +64,13 @@ button { -webkit-tap-highlight-color: transparent; }
 .island-wrap:hover { box-shadow: var(--hover-shadow); }
 .island:focus-visible, .island-wrap .voice:focus-visible, .island-wrap .mic-live:focus-visible { outline-offset: -2px; }
 .island-wrap .island { box-shadow: none; background: transparent; }
-.island-wrap .voice { position: relative; min-height: var(--isl-h, 30px); border: 0; background: transparent; display: flex; align-items: center; gap: 5px; padding: 0 12px 0 10px; color: var(--ink2); font-weight: 500; font-size: var(--fs-sm); border-radius: 0 999px 999px 0; -webkit-app-region: no-drag; }
+/* Voice beside an activity: one icon segment of the same pill, in the pill's own secondary ink (the idle "Mini" and the resting
+   Voice pill use the same --muted → --ink step, so Mini and Voice read at one contrast in light and dark). */
+.island-wrap .voice { position: relative; min-height: var(--isl-h, 30px); min-width: var(--isl-h, 30px); border: 0; background: transparent; display: flex; align-items: center; justify-content: center; padding: 0 11px 0 10px; color: var(--muted); font-weight: 500; font-size: var(--fs-sm); border-radius: 0 999px 999px 0; -webkit-app-region: no-drag; transition: color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
+.island-wrap .voice:hover, .island-wrap .voice:focus-visible { color: var(--ink); background: var(--hover); }
+/* Nothing to say and Voice is there: the island is the one Voice pill. */
+.island-wrap .island.solo-voice { gap: 6px; padding: 0 13px 0 11px; color: var(--muted); font-weight: 500; cursor: pointer; transition: color var(--dur-fast) var(--ease); }
+.island-wrap .island.solo-voice:hover, .island-wrap .island.solo-voice:focus-visible { color: var(--ink); }
 .island-wrap .voice::before { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 1px; background: var(--hair2); }
 /* The live microphone chip: one look for the built-in island's (.mic-live) and the shell's own over the island app (.vi-mic, voice/voice.css). */
 .mic-live, .vi-mic { display: inline-flex; align-items: center; justify-content: center; gap: 6px; box-sizing: border-box; border: 0; color: var(--danger-ink); font-size: var(--fs-sm); font-weight: 600; line-height: 1; white-space: nowrap; cursor: default; -webkit-app-region: no-drag; }

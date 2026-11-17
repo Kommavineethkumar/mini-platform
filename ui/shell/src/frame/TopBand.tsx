@@ -10,8 +10,6 @@ import { columns } from "../state/layout";
 import { IslandCard, IslandView } from "./Island";
 import { IslandHost } from "./voice/IslandHost";
 import { takeover } from "./voice/hostState";
-import { startVoice, voiceAvailable } from "./voice/start";
-import { presenter } from "../state/islandWire";
 import { appName } from "../state/sidebar";
 import { statusView, wireStatus, type ShownStatus } from "../state/status";
 import { appCommand } from "./appCommand";
@@ -202,7 +200,6 @@ export function TopBand() {
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const voiceButton = !focusMode && presenter.value === "app" && voiceAvailable();
   return (
     <>
     <header class="topband" onMouseDown={windowDrag} aria-label="Window" aria-hidden={covered ? "true" : undefined} {...({ inert: covered } as object)}>
@@ -247,7 +244,6 @@ export function TopBand() {
         ))}
         <LayoutPickerButton />
       </div>}
-      {voiceButton && <IconButton icon="mic" label="Start voice" title="Start voice" onClick={() => startVoice("button")} />}
       <TopbarControls focusMode={focusMode} others={others} relayIdle={relayIdle} />
       <IconButton icon="agent" label={agentOpen ? "Close agent panel" : "Open agent panel"} color="var(--agent)" active={agentOpen} onClick={toggleAgentPanel} />
       </div>
