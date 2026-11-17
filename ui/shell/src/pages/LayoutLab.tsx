@@ -76,7 +76,7 @@ export function labTry(id: string) {
       return;
     }
     case "merge": {
-      const p = otherWindow();
+      const p = isRuntimeWindow ? peerWindows.value.find((p) => p.main) ?? peerWindows.value[0] : otherWindow();
       if (!p) { toast("There is no other window to merge. Tear a view off first (step 4)."); return; }
       if (isRuntimeWindow) mergeAllInto(p.windowId);
       else attachHere(p.windowId, "right");
@@ -89,6 +89,7 @@ export function LayoutLab() {
   const base = useRef({ detents: detentCaught.peek(), absorbs: absorbCount.peek() });
   const [seen, setSeen] = useState<Record<string, boolean>>({});
   const [now, setNow] = useState<Record<string, boolean>>(() => labNow(base.current));
+  const [moving, setMoving] = useState(false);
 
   useEffect(() => effect(() => {
     const n = labNow(base.current);
@@ -108,11 +109,36 @@ export function LayoutLab() {
   const w = weights(cols);
   const total = w.reduce((a, b) => a + b, 0) || 1;
   const first = Math.round(((w[0] ?? total) / total) * 100);
+  const peers = peerWindows.value;
+  const mine = layout.value.items.filter((i) => i.slot !== "sidebar-panel");
+  const moveInto = async (windowId: string) => {
+    setMoving(true);
+    try { await mergeAllInto(windowId); }
+    finally { setMoving(false); }
+  };
 
   return (
     <div class="lab" data-lab>
       <h1>Layout &amp; Runtime Lab</h1>
       <p>Six things to try. Each one ticks itself off when you do it, by hand or with its button.</p>
+
+      <section aria-label="Open windows">
+        <h2>Open windows</h2>
+        <p>Bring another window's views here, or move this detached window into a destination below. Views that do not fit stay in their current window.</p>
+        <ul class="lab-steps">
+          <li class="lab-step">
+            <div class="body"><b>{isRuntimeWindow ? "This detached window" : "Main window"} (here)</b><span>{mine.length} {mine.length === 1 ? "view" : "views"}</span></div>
+          </li>
+          {peers.map((p) => (
+            <li key={p.windowId} class="lab-step" data-window={p.windowId}>
+              <div class="body"><b>{p.main ? "Main window" : p.title}{p.hidden ? " (hidden)" : ""}</b><span>{p.main ? "Workspace" : `${p.views.length} ${p.views.length === 1 ? "view" : "views"}`}</span></div>
+              {!p.main && <Button size="sm" disabled={moving || !p.views.length} onClick={() => attachHere(p.windowId)}>Bring views here</Button>}
+              {isRuntimeWindow && <Button size="sm" kind="primary" disabled={moving || !mine.length} onClick={() => { void moveInto(p.windowId); }}>Move this window here</Button>}
+            </li>
+          ))}
+        </ul>
+        {!peers.length && <p>No other windows are open. Tear off a view to move it between windows.</p>}
+      </section>
 
       <div class="lab-demo" aria-hidden="true"><div class="a" style={{ width: `${first}%` }} /></div>
 
