@@ -581,7 +581,7 @@ export function Composer({ c, s, compact, placeholder, onTasks, hero }: { c: Con
       const name = cmd[1]!.toLowerCase();
       const arg = (cmd[2] ?? "").trim();
       // A skill of the same name wins (as it always has), and /compact stays the controller's own.
-      const taken = name === "compact" || usable(s.skills ?? []).some((k) => k.name === name);
+      const taken = name === "compact" || (name !== "goal" && usable(s.skills ?? []).some((k) => k.name === name));
       const done = (keep = "") => {
         // Only the typed text is the draft: a starter chip never touches it.
         if (!fromBox) return;
@@ -630,6 +630,7 @@ export function Composer({ c, s, compact, placeholder, onTasks, hero }: { c: Con
     const fail = (error: string) => { c.set({ error }); return false; };
     try {
       switch (name) {
+        case "goal": return await c.goalCommand(arg);
         case "plan": case "act": case "review":
           c.setInteractionMode(name);
           return arg ? !!(await c.send(arg, how ? { how } : {})) : true;

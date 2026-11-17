@@ -9,11 +9,12 @@ import { Control, RunSlots, anySignal, type Steer } from "./control";
 import { capText, computeUnifiedDiff } from "./diff";
 import { addFile, fileRecord, writePath } from "./files";
 import { RunGuard, inspectResult, isBlockedByDialog, stricterMode, withoutEnvelope, wrapUntrusted } from "./guard";
+import { completeGoal, shouldContinue, updateGoal } from "./goal";
 import { DEFAULT_MEMORY_CONFIG, MemoryEngine, NONE, coreBlock, retrievedBlock, type Injected, type MemoryContext } from "./memory";
 import { simulateDryRunTool } from "./permissions";
 import { OUTPUT_REF, readOutputForModel, readStepOutput, spillOutput } from "./output-spill";
 import { isProjectInstructionPath, loadProjectInstructions, projectTokens } from "./project-context";
-import { botSkillsBlock, extractSources, interactionPrompt, personaPrompt, pinnedContextBlock, projectInstructionsBlock, resultForModel, stepTitle, storable, summarize, systemPrompt } from "./prompt";
+import { botSkillsBlock, extractSources, interactionPrompt, personaPrompt, pinnedContextBlock, projectInstructionsBlock, promptWithGoal, resultForModel, stepTitle, storable, summarize, systemPrompt } from "./prompt";
 import { NoProgressDetector, classifyError, retryAfterMs, shouldRetryError, sleep } from "./resilience";
 import { resolveRole, roleBlock, roleFromBot } from "./roles";
 import { skillsBlock } from "./skills";
@@ -34,6 +35,9 @@ import {
   DELEGATE_TOOL,
   ESCALATE_MODEL,
   FINISH_QUIET_CHECK,
+  GOAL_GET,
+  GOAL_UPDATE,
+  GOAL_COMPLETE,
   HANDOFF_TOOL,
   MAX_HANDOFF_DEPTH,
   READ_ONLY_VIRTUAL,
@@ -72,6 +76,7 @@ import type {
   ContextUse,
   Conversation,
   FanoutChild,
+  Goal,
   InteractionMode,
   InvokeResponse,
   KvStore,
@@ -1007,8 +1012,61 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
   // Spilled outputs the model may read back: this run's, and the ones earlier turns of the chat showed it.
   const knownOutputRefs = new Set<string>(outputRefsIn(conv.history));
   const makeSpecs = () =>
-    [...tools.specs, ...virtualSpecs({ ...virtualBase, executingPlan: !!executingPlan && !isSub && executingPlan.status === "executing", escalate: escalationAvailable, todoUpdate: !!conv!.todo?.length, readOutput: knownOutputRefs.size > 0 })].sort((a, b) => a.name.localeCompare(b.name));
+    [...tools.specs, ...virtualSpecs({ ...virtualBase, executingPlan: !!executingPlan && !isSub && executingPlan.status === "executing", escalate: escalationAvailable, todoUpdate: !!conv!.todo?.length, readOutput: knownOutputRefs.size > 0, goal: !isSub && !!conv!.goal })].sort((a, b) => a.name.localeCompare(b.name));
   let specs = makeSpecs();
+  const goalId = !isSub ? conv.goal?.id : undefined;
+  let goalAccountedAt = startedAt;
+  let goalAccountedTokens = 0;
+  let previousGoalFinal: string | undefined;
+  const editRunGoal = async (edit: (goal: Goal) => Goal | undefined): Promise<void> => {
+    if (!goalId) return;
+    if (ephemeral) {
+      if (conv!.goal?.id === goalId) conv!.goal = edit(conv!.goal) ?? conv!.goal;
+      return;
+    }
+    const revision = globalThis.crypto.randomUUID();
+    const saved = await store.modifyConversation(conv!.id, (current) => {
+      if (current.goal?.id !== goalId) return false;
+      const next = edit(current.goal);
+      if (!next) return false;
+      current.goal = next;
+      current.goalRevision = revision;
+    });
+    if (saved) {
+      conv!.goal = saved.goal;
+      conv!.goalRevision = saved.goalRevision;
+    }
+  };
+  const accountGoal = async (phase: "check" | "final" | "finish", detail: { text?: string; reason?: string } = {}) => {
+    if (!goalId) return undefined;
+    const at = now();
+    const tokens = run.tokens.inputTokens + run.tokens.outputTokens;
+    let decision: ReturnType<typeof shouldContinue> | undefined;
+    await editRunGoal((goal) => {
+      const next: Goal = { ...goal, updatedAt: at, usage: { ...goal.usage, tokens: goal.usage.tokens + Math.max(0, tokens - goalAccountedTokens), ms: goal.usage.ms + Math.max(0, at - goalAccountedAt) } };
+      if (phase === "final") {
+        decision = shouldContinue(next, { cancelled: signal?.aborted, finalText: detail.text, previousFinal: previousGoalFinal, todos: conv!.todo });
+        if (decision.continue) {
+          next.usage.continuations++;
+          delete next.stopReason;
+        } else next.stopReason = decision.reason;
+      } else if (phase === "check") {
+        const limit = next.limits.maxTokens !== undefined && next.usage.tokens >= next.limits.maxTokens ? "max_tokens"
+          : next.limits.maxMinutes !== undefined && next.usage.ms >= next.limits.maxMinutes * 60_000 ? "max_minutes" : undefined;
+        if (limit && next.status === "active") {
+          next.stopReason = limit;
+          decision = { continue: false, reason: limit };
+        } else if (next.status === "active") delete next.stopReason;
+      } else if (signal?.aborted || detail.reason === "stopped") next.stopReason = "cancelled";
+      else if (next.status !== "active") next.stopReason = next.status;
+      else if (!next.stopReason && detail.reason && detail.reason !== "end_turn") next.stopReason = detail.reason;
+      return next;
+    });
+    goalAccountedAt = at;
+    goalAccountedTokens = tokens;
+    if (phase === "final") previousGoalFinal = detail.text;
+    return decision;
+  };
   const pinnedText = isSub ? "" : pinnedContextBlock(opts.pinnedContext ?? conv.pinnedContext);
   const system = systemPrompt({ ...opts, mode: guard.mode }, offered, now(), {
     memory: core.text,
@@ -1086,6 +1144,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     // A pending child-progress save is superseded by this one; the store runs it after any save still in flight.
     if (childSaveTimer) clearTimeout(childSaveTimer);
     childSaveTimer = undefined;
+    await accountGoal("finish", { reason });
     await saveRun();
     await saveConv();
     // A finished task (one that used tools) is kept in memory for 30 days so the agent can recall it later. A dry run
@@ -1167,6 +1226,25 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
   /** The loop's own tools. Returns undefined for a name that is not one of them. */
   const execVirtual = async (tu: ToolUse): Promise<ContentBlock | undefined> => {
     const res = (content: string, isError = false): ContentBlock => ({ type: "tool_result", toolUseId: tu.id, content, ...(isError ? { isError } : {}) });
+    if (tu.name === GOAL_GET || tu.name === GOAL_UPDATE || tu.name === GOAL_COMPLETE) {
+      if (isSub || !goalId) return res("There is no goal for this run.", true);
+      let reply = "The goal was cleared or replaced.";
+      let isError = true;
+      await editRunGoal((goal) => {
+        if (tu.name === GOAL_GET) {
+          reply = JSON.stringify(goal);
+          isError = false;
+          return undefined;
+        }
+        const result = tu.name === GOAL_UPDATE ? updateGoal(goal, tu.input, { now: now(), newId }) : completeGoal(goal, now());
+        if ("error" in result) { reply = result.error; return undefined; }
+        reply = JSON.stringify(result.goal);
+        isError = false;
+        return result.goal;
+      });
+      if (!isError && tu.name !== GOAL_GET) await saveConv();
+      return res(reply, isError);
+    }
     if (tu.name === ACTIVATE_TOOLS) {
       const raw = isPlain(tu.input) ? tu.input.namespaces : undefined;
       if (!progressive || !Array.isArray(raw) || raw.some((x) => typeof x !== "string")) return res("namespaces must be a list from the tool catalog.", true);
@@ -2132,6 +2210,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
       await checkpoint();
       if (signal?.aborted) return await finish("stopped", "stopped");
       await applySteers();
+      const goalLimit = await accountGoal("check");
+      if (goalLimit && !goalLimit.continue) return await finish("stopped", goalLimit.reason);
       if (!(await withinBudget())) return await finish("stopped", signal?.aborted ? "stopped" : "budget");
       if (signal?.aborted) return await finish("stopped", "stopped");
       const usageBeforeShrink = contextUsed(estimateTokens(conv.history) + overhead, lastUsage);
@@ -2155,6 +2235,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
       // Each try of this model call: a rate limit waits and tries again, an overflow compacts first, and a failing model
       // gives way to the fallback when one is configured. A reply that already streamed anything is never retried.
       for (let attempt = 1, sameModel = 1; ; attempt++, sameModel++) {
+        const goalLimit = await accountGoal("check");
+        if (goalLimit && !goalLimit.continue) return await finish("stopped", goalLimit.reason);
         asm = new TurnAssembler();
         const messages = withRecalled(conv.history, turnMessage, recalled.text).slice();
         const todo = isSub ? "" : todoBlock(conv.todo);
@@ -2168,7 +2250,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
         const req = {
           provider: activeProvider || undefined,
           model: activeModel || undefined,
-          system: progress.correctiveNote ? `${system}\n\n${progress.correctiveNote}` : system,
+          system: ((goalSystem) => (progress.correctiveNote ? `${goalSystem}
+
+${progress.correctiveNote}` : goalSystem))(promptWithGoal(system, isSub ? undefined : conv.goal)),
           messages,
           tools: specs.length ? specs : undefined,
           maxTokens: Math.min(opts.maxTokens ?? ((opts.contextWindow ?? 0) >= 64_000 ? 8192 : 4096), isSub && (run.budget ?? 0) > 0 ? Math.max(1, run.budget! - tokensUsed()) : Infinity),
@@ -2236,6 +2320,14 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
 
       if (signal?.aborted) return await finish("stopped", "stopped");
       if (steered) continue;
+      if (uses.length) {
+        const goalLimit = await accountGoal("check");
+        if (goalLimit && !goalLimit.continue) {
+          appendUser(conv.history, uses.map((u): ContentBlock => ({ type: "tool_result", toolUseId: u.id, content: `Not run: the goal reached ${goalLimit.reason}.`, isError: true })));
+          appendText(`\n\nStopped: the goal reached ${goalLimit.reason}.`);
+          return await finish("stopped", goalLimit.reason);
+        }
+      }
       if (!uses.length) {
         if (!isSub && control?.hasSteers()) continue; // a message arrived as the reply ended
         // `verify: "require"`: a run that changed something and never checked it gets one nudge to verify first.
@@ -2248,6 +2340,19 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
           await saveConv();
           await saveRun();
           continue;
+        }
+        if ((turn.stopReason ?? "end_turn") === "end_turn") {
+          const goalDecision = await accountGoal("final", { text: turn.text });
+          if (goalDecision?.continue) {
+            appendUser(conv.history, goalDecision.message);
+            run.segments.push({ type: "notice", kind: "info", text: "Continuing toward the goal." });
+            textSeg = undefined;
+            thinkSeg = undefined;
+            await saveConv();
+            await saveRun();
+            continue;
+          }
+          if (goalDecision && ["max_tokens", "max_minutes", "max_continuations", "stalled"].includes(goalDecision.reason)) return await finish("stopped", goalDecision.reason);
         }
         const stopResult = isSub ? undefined : await eventHook("Stop", { run, conversationId: conv.id });
         const continueReason = stopHookRetries.accept(stopResult);

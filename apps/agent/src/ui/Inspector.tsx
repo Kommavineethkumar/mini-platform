@@ -2,7 +2,7 @@
 // context and permission rules), and the open bot's health.
 import { Button, Icon, IconButton, Pill, Tabs, ago } from "@mini/kit";
 import { useState } from "preact/hooks";
-import type { ContextBreakdown, Conversation, PermissionDecision, Run } from "../core/types";
+import type { ContextBreakdown, Conversation, Goal, PermissionDecision, Run } from "../core/types";
 import { TodoList, dur, kTokens, openInEditor, openRun } from "./common";
 import type { Controller, InspectorTab, UiState } from "./controller";
 import { ChangesPane } from "./ChangesPane";
@@ -83,11 +83,46 @@ function RunTab({ c, s, run, conv }: { c: Controller; s: UiState; run?: Run; con
   );
 }
 
+function GoalCard({ goal, c }: { goal: Goal; c: Controller }) {
+  const kind = goal.status === "complete" ? "ok" : goal.status === "blocked" ? "danger" : goal.status === "active" ? "agent" : "neutral";
+  const reasons: Record<string, string> = { max_tokens: "Token limit reached", max_minutes: "Time limit reached", max_continuations: "Continuation limit reached", cancelled: "Run cancelled", stalled: "Repeated answer" };
+  const reason = goal.blockedReason || (goal.stopReason && !["complete", "paused", "blocked"].includes(goal.stopReason) ? reasons[goal.stopReason] ?? goal.stopReason : "");
+  const usage = [
+    `Tokens: ${kTokens(goal.usage.tokens)} / ${goal.limits.maxTokens === undefined ? "unlimited" : kTokens(goal.limits.maxTokens)}`,
+    `Time: ${dur(goal.usage.ms)} / ${goal.limits.maxMinutes === undefined ? "unlimited" : `${goal.limits.maxMinutes} min`}`,
+    `Continuations: ${goal.usage.continuations} / ${goal.limits.maxContinuations}`,
+  ];
+  return (
+    <section aria-label="Goal" style={{ border: "1px solid var(--agent-line)", borderRadius: 12, background: "var(--raised)", padding: "12px 14px", display: "flex", flexDirection: "column", gap: 10, minWidth: 0 }}>
+      {head("Goal")}
+      <div style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
+        <div style={{ flex: 1, fontWeight: 650, overflowWrap: "anywhere" }}>{goal.objective}</div>
+        <Pill kind={kind} dot={goal.status === "active"}>{goal.status[0]!.toUpperCase() + goal.status.slice(1)}</Pill>
+      </div>
+      {goal.successCriteria.length ? <ul aria-label="Success criteria" style={{ listStyle: "none", padding: 0, margin: 0, display: "flex", flexDirection: "column", gap: 6 }}>
+        {goal.successCriteria.map((criterion) => <li key={criterion.id} style={{ display: "flex", gap: 8, fontSize: "var(--fs-sm)", overflowWrap: "anywhere" }}>
+          <span aria-label={criterion.met ? "Met" : "Not met"}>{criterion.met ? "☑" : "☐"}</span>
+          <span style={{ flex: 1 }}>{criterion.text}</span>
+          {criterion.evidence && <span class="muted" title={criterion.evidence} aria-label={`Evidence: ${criterion.evidence}`}>Evidence</span>}
+        </li>)}
+      </ul> : empty("The agent has not proposed success criteria yet.")}
+      <div class="muted" style={{ fontSize: "var(--fs-meta)", display: "flex", flexDirection: "column", gap: 2 }}>{usage.map((line) => <div key={line}>{line}</div>)}</div>
+      {reason && <div class="muted" style={{ fontSize: "var(--fs-meta)", overflowWrap: "anywhere" }}>{reason}</div>}
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+        {goal.status === "active" && <Button size="sm" onClick={() => void c.goalCommand("pause")}>Pause</Button>}
+        {(goal.status === "paused" || goal.status === "blocked") && <Button size="sm" onClick={() => void c.goalCommand("resume")}>Resume</Button>}
+        <Button size="sm" kind="ghost" onClick={() => void c.goalCommand("clear")}>Clear</Button>
+      </div>
+    </section>
+  );
+}
+
 function PlanTab({ c, s, conv }: { c: Controller; s: UiState; conv?: Conversation }) {
   const plan = conv?.activePlan;
+  const goal = conv?.goal;
   const todo = c.todoItems();
   const fail = (e: unknown) => c.set({ error: errText(e) });
-  if (!plan && !todo.length) {
+  if (!plan && !todo.length && !goal) {
     return (
       <>
         {empty("No plan in this chat. Switch to Plan and the agent investigates read-only, then proposes steps for you to approve.")}
@@ -97,6 +132,7 @@ function PlanTab({ c, s, conv }: { c: Controller; s: UiState; conv?: Conversatio
   }
   return (
     <>
+      {goal && <GoalCard goal={goal} c={c} />}
       {plan && <PlanCard plan={plan} busy={s.session.running} onApprovePlan={(mode) => void c.approvePlan(mode).catch(fail)} onRevisePlan={(feedback) => void c.revisePlan(feedback).catch(fail)} />}
       {todo.length > 0 && <div>{head("Checklist")}<TodoList items={todo} /></div>}
     </>

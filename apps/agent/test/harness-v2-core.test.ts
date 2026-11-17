@@ -282,12 +282,12 @@ describe("resilience", () => {
 
 describe("templates, slash commands and mentions", () => {
   it("keeps the composer's built-in command contract", () => {
-    expect(BUILTIN_COMMANDS).toEqual(["compact"]);
+    expect(BUILTIN_COMMANDS).toEqual(["compact", "goal"]);
     expect(parseSlash("/nope", [])).toEqual({ kind: "unknown", name: "nope" });
   });
 
   it("lists UI commands and built-in templates", () => {
-    expect(UI_SLASH_COMMANDS.map((c) => c.name)).toEqual(["plan", "act", "review", "compact", "fork", "branch", "clear", "model", "effort", "mode", "bot", "memory", "tasks", "pin", "export"]);
+    expect(UI_SLASH_COMMANDS.map((c) => c.name)).toEqual(["goal", "plan", "act", "review", "compact", "fork", "branch", "clear", "model", "effort", "mode", "bot", "memory", "tasks", "pin", "export"]);
     expect(BUILTIN_TEMPLATES.map((t) => t.name)).toEqual(["review-changes", "plan-feature", "bug-hunt", "summarize-thread", "write-tests"]);
     expect(BUILTIN_TEMPLATES.every((t) => t.builtin && t.body)).toBe(true);
   });

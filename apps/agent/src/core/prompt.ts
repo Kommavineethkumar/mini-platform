@@ -1,6 +1,7 @@
 // System prompt and result shaping.
 import { worktreePrompt } from "./worktree";
-import { AGENT_APP_ID, type ActionInfo, type BotPersonaPreset, type InteractionMode, type Mode, type PinnedContextItem, type PlanArtifact, type RunOptions, type Source } from "./types";
+import { goalPrompt } from "./goal";
+import { AGENT_APP_ID, type ActionInfo, type BotPersonaPreset, type Goal, type InteractionMode, type Mode, type PinnedContextItem, type PlanArtifact, type RunOptions, type Source } from "./types";
 
 const MODE_TEXT: Record<Mode, string> = {
   ask: "Ask mode: actions that change anything may need the person's approval; Mini asks them for you.",
@@ -31,6 +32,7 @@ export interface PromptExtras {
   project?: string;
   /** Skills a bot always works with (already fenced), see `botSkillsBlock`. */
   botSkills?: string;
+  goal?: Goal;
 }
 
 export function systemPrompt(opts: RunOptions, actions: ActionInfo[], now = Date.now(), extras: PromptExtras = {}): string {
@@ -92,7 +94,13 @@ export function systemPrompt(opts: RunOptions, actions: ActionInfo[], now = Date
   if (extras.botSkills) lines.push("", extras.botSkills);
   if (extras.pinned) lines.push("", extras.pinned);
   if (extras.memory) lines.push("", extras.memory);
+  if (extras.goal) lines.push("", goalPrompt(extras.goal));
   return lines.filter((l, i, a) => l !== "" || a[i - 1] !== "").join("\n").trim();
+}
+
+/** Add the latest goal to a system prompt before each model call. */
+export function promptWithGoal(system: string, goal: Goal | undefined): string {
+  return [system, goalPrompt(goal)].filter(Boolean).join("\n\n");
 }
 
 // ---------------------------------------------------------------- interaction modes, personas, pinned context

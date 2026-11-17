@@ -726,3 +726,83 @@ describe("8 · Tasks and the side panel", () => {
     expect(root.querySelector('[role="menu"]')).toBeNull();
   });
 });
+
+describe("persistent goal controls", () => {
+  it("starts a goal from the composer and shows it in the inspector", async () => {
+    const { c } = await setup();
+    await show(c);
+    await type(input(), "/goal Ship the feature");
+    await key(input(), "Enter");
+    await vi.waitFor(() => expect(c.state.conv?.goal?.objective).toBe("Ship the feature"));
+    await c.session.idle();
+    expect((await c.store.getConversation(c.state.conv!.id))?.goal).toMatchObject({ objective: "Ship the feature", status: "active" });
+    expect(c.state.inspectorTab).toBe("plan");
+    await act(() => render(<Inspector c={c} s={c.state} />, root));
+    expect(byLabel("Goal", root)?.textContent).toContain("Ship the feature");
+    expect(byLabel("Goal", root)?.textContent).toContain("Continuations:");
+  });
+
+  it("shows evidence and lets the person pause, resume and clear", async () => {
+    const { c } = await setup();
+    await seed(c, chat({ goal: {
+      id: "goal_1", objective: "Ship the feature", status: "active", createdAt: 1, updatedAt: 1,
+      successCriteria: [{ id: "c1", text: "Tests pass", met: true, evidence: "18 tests passed" }, { id: "c2", text: "Review complete", met: false }],
+      limits: { maxContinuations: 20, maxTokens: 1000, maxMinutes: 10 }, usage: { tokens: 40, ms: 1000, continuations: 2 },
+    } }));
+    c.set({ models: [] });
+    c.toggleInspector(true, "plan");
+    const draw = async () => { await act(() => render(<Inspector c={c} s={c.state} />, root)); };
+    await draw();
+    const card = byLabel("Goal", root)!;
+    expect(card.textContent).toContain("Tests pass");
+    expect(card.querySelector('[title="18 tests passed"]')).toBeTruthy();
+    expect(card.textContent).toContain("2 / 20");
+    await click(btn("Pause", card));
+    await vi.waitFor(async () => expect((await c.store.getConversation("conv_1"))?.goal?.status).toBe("paused"));
+    await draw();
+    expect(btn("Resume", root)).toBeTruthy();
+    await click(btn("Resume", root));
+    await vi.waitFor(async () => expect((await c.store.getConversation("conv_1"))?.goal?.status).toBe("active"));
+    await draw();
+    await click(btn("Clear", root));
+    await vi.waitFor(async () => expect((await c.store.getConversation("conv_1"))?.goal).toBeUndefined());
+  });
+
+  it("routes goal slash commands through the controller", async () => {
+    const { c } = await setup();
+    await c.send("/goal Build a report");
+    await c.session.idle();
+    expect(c.state.conv?.goal?.objective).toBe("Build a report");
+    expect(await c.send("/goal pause")).toBe(true);
+    expect(c.state.conv?.goal?.status).toBe("paused");
+    expect(await c.send("/goal")).toBe(true);
+    expect(c.state.info).toContain("Build a report");
+    expect(await c.send("/goal clear")).toBe(true);
+    expect(c.state.conv?.goal).toBeUndefined();
+  });
+
+  it("pauses a goal while its model call is running", async () => {
+    const { c, mini } = await setup();
+    let release!: () => void;
+    let started!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const calling = new Promise<void>((resolve) => { started = resolve; });
+    let calls = 0;
+    mini.capStream = async function* () {
+      calls++;
+      started();
+      await gate;
+      yield { type: "text", text: "Current work finished." };
+      yield { type: "done", stopReason: "end_turn", usage: { inputTokens: 1, outputTokens: 1 } };
+    };
+    await c.send("/goal Complete the report");
+    await calling;
+    expect(await c.goalCommand("pause")).toBe(true);
+    release();
+    await c.session.idle();
+    const stored = await c.store.getConversation(c.state.conv!.id);
+    expect(calls).toBe(1);
+    expect(stored?.goal).toMatchObject({ status: "paused", stopReason: "paused", usage: { continuations: 0 } });
+    expect(c.state.conv?.goal?.status).toBe("paused");
+  });
+});
