@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.5.0",
-    "sha256": "dc86eb1d3fd8a47107ba72c62b9bd3f7af7b3458c9ee5ef90399ce8297c0611f",
-    "size": 593046,
+    "version": "1.6.0",
+    "sha256": "34b466dfc6150eb667298d3932a86904e846660ef7ca19c97a7f77e669945cff",
+    "size": 605008,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.5.0",
+      "version": "1.6.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -3107,6 +3107,14 @@
           "reason": "Keep what you tell the agent about yourself across your personal workspaces. Never shared with an organization."
         },
         {
+          "id": "host.git",
+          "roots": [
+            "${workspace}"
+          ],
+          "mode": "rw",
+          "reason": "Show what changed in your workspace's git repository (status and diffs), stage and commit when you ask, and give a chat its own branch and worktree."
+        },
+        {
           "id": "shell.sidebar",
           "reason": "Show your chats and running tasks in Mini's sidebar",
           "privacy": "private"
@@ -3302,8 +3310,8 @@
   {
     "packageId": "dev.mini.browser",
     "version": "1.5.0",
-    "sha256": "8cd62550bf3cd244f93d48d77e481761ba5bc3dcd6f3bfc52d7cbc8538dd7ef6",
-    "size": 244768,
+    "sha256": "c26ed6f46840c3587b83756979ab71efe832cf64a10cc67d51be15e0f407787f",
+    "size": 245877,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
@@ -5128,8 +5136,8 @@
   {
     "packageId": "dev.mini.builder",
     "version": "1.0.0",
-    "sha256": "603ac8487e98bb91da9cbae9275efdc289ced2ebd9cfbaf82259b21a795d355a",
-    "size": 202853,
+    "sha256": "872f17d259bc202ffa5cfd609892d953a1a2e48209df0ded96eec127e56db38c",
+    "size": 213960,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
@@ -5184,8 +5192,8 @@
   {
     "packageId": "dev.mini.capital",
     "version": "0.1.0",
-    "sha256": "a087193f1cb3767a981bc5839ea4015b141d46f254cb04aa3d3dff3a2a3ab1c0",
-    "size": 136847,
+    "sha256": "78b4fae137123a9e9a65477fcda4d39d658c206d05113b469fe74237c88286df",
+    "size": 138032,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.capital",
@@ -5899,8 +5907,8 @@
   {
     "packageId": "dev.mini.checkin",
     "version": "0.1.0",
-    "sha256": "24b5edc446075d3f443c5f8d5780174df222a74fd176b3d671968ec89fbf4bf7",
-    "size": 139855,
+    "sha256": "7941e41ed1999d433c9523c278623150a2c059fd75642cca9ab2885a69bb0d0b",
+    "size": 140994,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.checkin",
@@ -6060,8 +6068,8 @@
   {
     "packageId": "dev.mini.dashboard",
     "version": "1.2.0",
-    "sha256": "50fe95539fd93ad9b5ce7df250adda3ac2dec8df48ee9939a5afcb09958fc4f9",
-    "size": 195679,
+    "sha256": "71e5841e36fc59a02a0c33d075d5ce94fc860209712aa3bc81238e1f3641ebcc",
+    "size": 196823,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
@@ -6384,8 +6392,8 @@
   {
     "packageId": "dev.mini.editor",
     "version": "1.0.0",
-    "sha256": "5b5fc6282cc195d88a5726e3c599421b4f28668ad7d461f8a2575d3a42713526",
-    "size": 404952,
+    "sha256": "a0f44daa3851f1d2d6fa141ddb46ec2bf3d8503f161b750649c391dead30d64f",
+    "size": 406185,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
@@ -6579,8 +6587,8 @@
   {
     "packageId": "dev.mini.engine.chromium",
     "version": "0.2.0",
-    "sha256": "ec2fd0f9109da1f9d6ed09cdafab8f746a2ef4633935deb06c7f76ce504aedea",
-    "size": 133624,
+    "sha256": "5a76eee7e0e053dc1c5ca5c037d20bbe904e8f79e052492aacdb85479c8478d3",
+    "size": 134814,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.engine.chromium",
@@ -6672,8 +6680,8 @@
   {
     "packageId": "dev.mini.files",
     "version": "1.0.0",
-    "sha256": "874b1d477d1c124cdab62e3d0de602e6e9dd27886df4c004ccace5564ba953b9",
-    "size": 147913,
+    "sha256": "9d450cf2dd71b5c17a1b2117ab1d8a31184220c1c7f050bc39450a3229becdec",
+    "size": 149036,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
@@ -7142,8 +7150,8 @@
   {
     "packageId": "dev.mini.focus",
     "version": "0.1.0",
-    "sha256": "24ff5c5336711f624d249f505f8f5adfb11a451af8e7049c30fd79cce7fa637a",
-    "size": 137384,
+    "sha256": "c32a0c838e23947669ebe8c2349ced1182f1d518a29ae483091574305d8405d9",
+    "size": 138532,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.focus",
@@ -7529,8 +7537,8 @@
   {
     "packageId": "dev.mini.island",
     "version": "1.0.0",
-    "sha256": "692e8edbce7ee49e10fe41458c57612156ed05d832bf97e31330351a967a5ebe",
-    "size": 145642,
+    "sha256": "2fac2f8db500d71628ce62bfa3e6e65fcd1fdc52bf75646f82d1a11e5c1cb2a2",
+    "size": 146771,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.island",
@@ -7614,8 +7622,8 @@
   {
     "packageId": "dev.mini.notes",
     "version": "1.3.0",
-    "sha256": "b53ba93bbab35d2132707bed670d005c3208cc5e374ea618696632fe69d6b40e",
-    "size": 186772,
+    "sha256": "9574db18c07c32833f8862180df01e93b7dadf69769b70e9288701b983a26345",
+    "size": 187892,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
@@ -8281,8 +8289,8 @@
   {
     "packageId": "dev.mini.portal",
     "version": "0.1.0",
-    "sha256": "6279a2902eb35f31648498aa884cce6bdc89bee4b5fba293835b6cf046606bbc",
-    "size": 224531,
+    "sha256": "9b2643f882333d27365dbaa543f9dab002559bb501ea0c7318ac5dbc18bd074c",
+    "size": 228406,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
@@ -8370,8 +8378,8 @@
   {
     "packageId": "dev.mini.reader",
     "version": "1.0.0",
-    "sha256": "80d58d0fd9d0027bdf8fa75b05272e5c0aca09a6c5d010f9f829edaef6ceed2f",
-    "size": 672866,
+    "sha256": "77c888ea21673add40129437b68a01d5aacb22581a5f001b592e603de7fc7160",
+    "size": 673929,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
@@ -8881,8 +8889,8 @@
   {
     "packageId": "dev.mini.recipes",
     "version": "1.3.1",
-    "sha256": "5c3111da9da9e1ef2135a0b20baa8a8e62f0ed63be5dd1e187cabfaf3295a32f",
-    "size": 177897,
+    "sha256": "92b7aa5cc8471003684646a7baa906805c3e1162e1ec9ae58dd613bdbf5c993d",
+    "size": 179021,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
@@ -9636,8 +9644,8 @@
   {
     "packageId": "dev.mini.remote",
     "version": "1.0.0",
-    "sha256": "0ba6325e9f777617ef6daa14827d8ed2434e8ed6b47f49244ef56678ca3442e8",
-    "size": 166393,
+    "sha256": "55e4ee213336e976b07cd8b3d04faa7c204f86bfca1571c50afe1c8695352073",
+    "size": 169700,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.remote",
@@ -9953,8 +9961,8 @@
   {
     "packageId": "dev.mini.sysmon",
     "version": "1.1.1",
-    "sha256": "b9824496b3ebe3dc4e828ce75a2b2787bb503a03ff8c52f760f9173cba91e859",
-    "size": 184803,
+    "sha256": "8cba45a7cea85a975037eccc9155560c01eb5729477eabfa4ef089d648e476c4",
+    "size": 185942,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sysmon",
@@ -10316,8 +10324,8 @@
   {
     "packageId": "dev.mini.teamboard",
     "version": "1.0.0",
-    "sha256": "abde1c024fb312f1e0b1c0dca7ca80dfff6a1aaf9f9cf142a3c627261e3730b0",
-    "size": 197722,
+    "sha256": "ce7cd6f1e9b62884df05832b2f4d4583a045dc257fc19f19c3a64cefb7052567",
+    "size": 203330,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
@@ -10934,19 +10942,19 @@
   },
   {
     "packageId": "dev.mini.terminal",
-    "version": "1.3.0",
-    "sha256": "16d49404ee33c10c928fc89e11b53219faa8ee5c2e0e44554f272dfa7a177b44",
-    "size": 302157,
+    "version": "1.4.0",
+    "sha256": "b118c31ce5756be46a4c2ed8e2b57c57a4a31d1b4a748f4967606ea785a023c3",
+    "size": 316649,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
       "name": "Terminal",
-      "version": "1.3.0",
+      "version": "1.4.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
       },
-      "description": "Real shells in Mini. Sessions keep running when you close the view, and you can hand a selection to the agent.",
+      "description": "Real shells in Mini with tabs, split panes, profiles, snippets and shell integration. Sessions keep running when you close the view, and you can hand a selection to the agent.",
       "icon": "icon.svg",
       "category": "developer",
       "entry": {
@@ -10970,13 +10978,30 @@
         {
           "id": "terminal.start.v1",
           "title": "Open a terminal session",
-          "description": "Starts a shell session and shows it in the Terminal view (open the view first). Returns the session id.",
+          "description": "Starts a shell session and shows it in the Terminal view (open the view first), in a new tab or split beside the focused pane. Returns the session id.",
           "input": {
             "type": "object",
             "properties": {
               "cwd": {
                 "type": "string",
-                "description": "Folder to start in. Defaults to the workspace folder."
+                "description": "Folder to start in. Defaults to the profile's folder, else the workspace folder."
+              },
+              "profile": {
+                "type": "string",
+                "description": "Id of a saved Terminal profile (program, arguments, environment, colours). Defaults to the login shell."
+              },
+              "split": {
+                "type": "string",
+                "enum": [
+                  "right",
+                  "down"
+                ],
+                "description": "Split the focused pane instead of opening a new tab."
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 80,
+                "description": "A name for the session, shown on its tab and in the sidebar."
               }
             }
           },
@@ -11322,6 +11347,10 @@
           "reason": "Run shell sessions"
         },
         {
+          "id": "storage.kv",
+          "reason": "Remember your tabs and splits, profiles, snippets and (if you turn it on) command history"
+        },
+        {
           "id": "shell.views",
           "reason": "Send a selection or an error to the Agent."
         },
@@ -11409,6 +11438,40 @@
             "dom"
           ],
           "default": "auto"
+        },
+        {
+          "key": "scheme",
+          "type": "enum",
+          "title": "Colour scheme",
+          "description": "mini follows Mini's light or dark theme; midnight and paper are always dark or light; contrast is a high-contrast palette. A profile can pick its own.",
+          "options": [
+            "mini",
+            "midnight",
+            "paper",
+            "contrast"
+          ],
+          "default": "mini"
+        },
+        {
+          "key": "persistHistory",
+          "type": "boolean",
+          "title": "Remember command history",
+          "description": "Keep the commands you type across restarts, in Terminal's own storage on this computer. Lines that look like passwords, tokens or keys are never kept. Off: history is forgotten when Terminal closes.",
+          "default": false
+        },
+        {
+          "key": "fileLinks",
+          "type": "boolean",
+          "title": "Clickable file links",
+          "description": "Cmd-click (Ctrl-click on Windows and Linux) a path like src/app.ts:12:4 in the output to open the file.",
+          "default": true
+        },
+        {
+          "key": "commandMarks",
+          "type": "boolean",
+          "title": "Command marks",
+          "description": "With shell integration (OSC 133), mark each prompt so Cmd+Up and Cmd+Down jump between commands, and flag commands that failed.",
+          "default": true
         }
       ],
       "roles": [
@@ -11436,8 +11499,8 @@
   {
     "packageId": "dev.mini.vault",
     "version": "1.0.0",
-    "sha256": "d1af364d155604665ffe67c1aeb681a43acb5951e86bffad15d70497fe0a2435",
-    "size": 137276,
+    "sha256": "1fbbe93ed51986f0afd47ef169045e31e087dfb28d43d7d188ea84949269885f",
+    "size": 138386,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.vault",
@@ -11481,8 +11544,8 @@
   {
     "packageId": "dev.mini.voice",
     "version": "2.0.0",
-    "sha256": "7960675cc11bf5eb95e38acc11d5550ef9ac6619de53fc76ca2bc8de03adb419",
-    "size": 152910,
+    "sha256": "1acab13a2eb02b04b8907fd09db42236c1fb9f92d2a36b72bc7399e20a2cc443",
+    "size": 156568,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.voice",
@@ -11743,6 +11806,20 @@
           "title": "Speaking rate",
           "description": "1 is normal speed.",
           "default": 1
+        },
+        {
+          "key": "narrate",
+          "type": "boolean",
+          "title": "Say what it is doing",
+          "description": "A short line such as \"On it.\" while the agent works. Needs spoken replies.",
+          "default": true
+        },
+        {
+          "key": "noiseGate",
+          "type": "boolean",
+          "title": "Ignore noise and echo",
+          "description": "Learn the room's noise and skip Mini's own voice when deciding whether you are talking.",
+          "default": true
         }
       ],
       "roles": [
