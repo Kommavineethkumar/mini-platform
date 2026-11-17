@@ -57,8 +57,8 @@ export const scenarios: Scenario[] = [
     expect(p.requests).toHaveLength(1); expect(p.requests[0].maxTokens).toBe(6);
     expect(r.run.reason).toBe("cost_budget"); expect(r.run.cost?.usd).toBe(6);
   } },
-  { name: "cost / unpriced model with limit refused", run: async e => {
-    const p = new FakePlatform(); const r = await e.run(p, { costBudgetUsd: 1 });
+  { name: "cost / model without a configured price is limited by its estimate", run: async e => {
+    const p = new FakePlatform(); const r = await e.run(p, { costBudgetUsd: 0.000001 });
     expect(p.requests).toHaveLength(0); expect(r.run.reason).toBe("cost_budget");
   } },
   { name: "file agents / full mode cannot widen parent permissions", run: async e => {

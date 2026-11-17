@@ -21,12 +21,13 @@ function goal(): Goal {
 const conversation = (g = goal()): Conversation => ({ id: "c", title: "Chat", createdAt: 0, updatedAt: 0, items: [], history: [], goal: g, goalRevision: "v1" });
 
  describe("cost budgets", () => {
-  it("merges prices, discounts cached input and flags unknown models", () => {
+  it("merges prices, discounts cached input and estimates unknown models", () => {
     expect(prices('{"gpt-4o":{"output":12}}')["gpt-4o"]).toEqual({ input: 2.5, output: 12, cachedInput: 1.25 });
     expect(() => prices('{"bad":{"input":-1}}')).toThrow();
     expect(usageCost("test", { inputTokens: 100, outputTokens: 10, cachedInputTokens: 50 }, modelPrices).usd).toBeCloseTo(0.000065);
     expect(usageCost("toString", { inputTokens: 1, outputTokens: 1 }).unpriced).toBe(true);
-    expect(usageCost("unknown", { inputTokens: 100, outputTokens: 10 })).toEqual({ usd: 0, unpriced: true });
+    // No family matches: the Sonnet-class fallback, never free.
+    expect(usageCost("unknown", { inputTokens: 1_000_000, outputTokens: 1_000_000 })).toEqual({ usd: 18, unpriced: true });
   });
   it("does not call the model when the input cannot fit", async () => {
     const p = new FakePlatform();
@@ -41,9 +42,10 @@ const conversation = (g = goal()): Conversation => ({ id: "c", title: "Chat", cr
     expect(p.requests[0].maxTokens).toBeGreaterThan(0);
     expect(result.run.cost?.usd).toBeCloseTo(0.000015);
   });
-  it("marks unpriced runs", async () => {
+  it("marks runs priced from an estimate", async () => {
     const r = await runTurn(new FakePlatform({ script: [[done()]] }), { text: "Go", options: options({ model: "unknown" }) });
-    expect(r.run.cost).toEqual({ usd: 0, unpriced: true });
+    expect(r.run.cost?.unpriced).toBe(true);
+    expect(r.run.cost?.usd).toBeGreaterThan(0);
   });
   for (const asyncChildren of [false, true]) it(`folds child cost (async=${asyncChildren})`, async () => {
     const p = Object.assign(new FakePlatform({ script: [[tool("d", "delegate", { task: "Look", ...(asyncChildren ? { mode: "async" } : {}) }), done("tool_use")], [text("Child"), done()], [text("Parent"), done()], [done()]] }), { asyncChildren });
@@ -194,13 +196,34 @@ it("includes denials, compactions, continuations and task records in the redacte
   expect(rows.some(row => row.cause?.kind === "continuation")).toBe(true);
 });
 
-describe("cost limits on unpriced models (integration review)", () => {
-  it("refuses to call a model it cannot price when a dollar limit is set", async () => {
+describe("cost limits on models without a configured price", () => {
+  it("enforces a dollar limit with the family estimate or fallback", async () => {
     const p = new FakePlatform({ script: [[text("hi"), done()]] });
     const r = await runTurn(p, { text: "go", options: opts({ costBudgetUsd: 1 }) });
-    expect(p.requests).toHaveLength(0);
-    expect(r.run).toMatchObject({ status: "stopped", reason: "cost_budget" });
-    expect(r.run.error).toMatch(/No price is set/);
+    expect(p.requests).toHaveLength(1);
+    expect(r.run.status).toBe("done");
+    const tiny = new FakePlatform({ script: [[text("hi"), done()]] });
+    const stopped = await runTurn(tiny, { text: "go", options: opts({ costBudgetUsd: 0.000001 }) });
+    expect(tiny.requests).toHaveLength(0);
+    expect(stopped.run.reason).toBe("cost_budget");
+  });
+  it("prices current model families", async () => {
+    const { estimatedPrice } = await import("../src/core/pricing");
+    expect(estimatedPrice("claude-opus-5-5")).toMatchObject({ input: 15, output: 75 });
+    expect(estimatedPrice("claude-sonnet-5-5")).toMatchObject({ input: 3, output: 15, cachedInput: 0.3 });
+    expect(estimatedPrice("gpt-4o-mini-2024")).toMatchObject({ input: 0.15 });
+    expect(estimatedPrice("mistral-nemo12b")).toMatchObject({ input: 0.4 });
+    expect(estimatedPrice("gpt-6.1-sol")).toMatchObject({ input: 3, output: 15 });
+  });
+  it("matches the org gateway's family table in pricing.rs", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { FAMILY_PRICES, FALLBACK_PRICE } = await import("../src/core/pricing");
+    const rust = readFileSync(new URL("../../../crates/mini-portal/src/gateway_proxy/pricing.rs", import.meta.url), "utf8");
+    const table = rust.slice(rust.indexOf("const TABLE"), rust.indexOf("];", rust.indexOf("const TABLE")));
+    const rows = [...table.matchAll(/\("([^"]+)",\s*\(([\d_]+),\s*([\d_]+)\)\)/g)].map((m) => [m[1], Number(m[2].replace(/_/g, "")) / 1e6, Number(m[3].replace(/_/g, "")) / 1e6]);
+    expect(rows).toEqual(FAMILY_PRICES.map((r) => [...r]));
+    const fb = /FALLBACK: Rate = \(([\d_]+),\s*([\d_]+)\)/.exec(rust)!;
+    expect([Number(fb[1].replace(/_/g, "")) / 1e6, Number(fb[2].replace(/_/g, "")) / 1e6]).toEqual([...FALLBACK_PRICE]);
   });
   it("still runs unpriced models when no dollar limit is set", async () => {
     const p = new FakePlatform({ script: [[text("hi"), done()]] });
