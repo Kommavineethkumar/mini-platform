@@ -505,7 +505,7 @@ fn the_migration_pins_existing_boards_and_adds_task_fields() {
         // a fresh sibling workspace board that nobody has written to has no stored columns at all
         drop(p);
     }
-    // roll the database back to what version 3 looked like
+    // roll the database back to what version 3 looked like, from before migrations had names
     {
         let c = rusqlite::Connection::open(dir.path().join("portal.db")).unwrap();
         c.execute_batch(
@@ -513,7 +513,7 @@ fn the_migration_pins_existing_boards_and_adds_task_fields() {
              DROP INDEX tasks_assignee; ALTER TABLE tasks DROP COLUMN assignee; ALTER TABLE tasks DROP COLUMN assignee_label; \
              ALTER TABLE tasks ADD COLUMN assignee_kind TEXT NULL; ALTER TABLE tasks ADD COLUMN assignee_id TEXT NULL; \
              UPDATE task_boards SET columns_json = '[{\"id\":\"todo\",\"name\":\"Queue\"},{\"id\":\"doing\",\"name\":\"Active\"}]'; \
-             PRAGMA user_version = 3;",
+             DROP TABLE schema_migrations; PRAGMA user_version = 3;",
         )
         .unwrap();
     }
