@@ -7678,8 +7678,8 @@
   {
     "packageId": "dev.mini.moldable",
     "version": "0.1.0",
-    "sha256": "45072a9141aabf2a4cabf7409a5c83140d245bd2592854654c3c0f86f179d9ee",
-    "size": 115954,
+    "sha256": "8dc2ad4378ec67d8dc96e5371b2363b2cec75a096e46aab55fd090bb748e8292",
+    "size": 210447,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.moldable",
