@@ -444,3 +444,38 @@ fn one_sweep_offboarding_a_manager_and_their_report_keeps_the_chain() {
         assert_eq!(sweep(&p, soon + 20), 0, "nothing is due twice");
     }
 }
+
+/// Someone whose offboarding is scheduled is still on the team: their leads stay until the offboarding is final.
+#[test]
+fn a_lead_on_their_way_out_keeps_the_lead_until_they_go() {
+    let p = start();
+    let c = company(&p);
+    p.ok(p.patch(&format!("/workspaces/{}", c.w.eng), &c.w.op, json!({"leadUserId": c.cai.1})));
+    p.ok(p.patch(&format!("/projects/{}", c.w.project), &c.w.op, json!({"leadUserId": c.cai.1})));
+    let soon = mini_portal::mini_contract::now_ms() + 3_600_000;
+    p.ok(p.post(&format!("/orgs/{}/members/{}/offboard", c.w.org, c.cai.1), &c.w.op, json!({"at": soon})));
+    // someone else leaving looks at every lead again
+    p.ok(p.delete(&format!("/orgs/{}/members/{}", c.w.org, c.dee.1), &c.w.op));
+    assert_eq!((ws_of(&p, &c)["leadUserId"].clone(), project_of(&p, &c)["leadUserId"].clone()), (json!(c.cai.1), json!(c.cai.1)));
+    assert_eq!(sweep(&p, soon + 1), 1);
+    assert_eq!((ws_of(&p, &c)["leadUserId"].clone(), project_of(&p, &c)["leadUserId"].clone()), (Value::Null, Value::Null));
+}
+
+/// An admin sees every project; one who led a project only through that loses the lead with the role.
+#[test]
+fn a_demoted_admin_loses_a_lead_they_held_only_as_admin() {
+    let p = start();
+    let c = company(&p);
+    let side = p.ok(p.post(&format!("/workspaces/{}/projects", c.w.support), &c.w.op, json!({"name": "Help desk"})))["project"]["id"].as_str().unwrap().to_string();
+    let lead = || p.ok(p.get(&format!("/projects/{side}"), &c.w.op))["project"]["leadUserId"].clone();
+    p.ok(member(&p, &c, &c.dee.1, json!({"role": "admin"})));
+    p.ok(p.patch(&format!("/projects/{side}"), &c.w.op, json!({"leadUserId": c.dee.1})));
+    assert_eq!(lead(), json!(c.dee.1));
+    // a role change that keeps her sight of it keeps the lead
+    p.ok(member(&p, &c, &c.dee.1, json!({"role": "owner"})));
+    assert_eq!(lead(), json!(c.dee.1));
+    p.ok(member(&p, &c, &c.dee.1, json!({"role": "member"})));
+    assert_eq!(lead(), Value::Null);
+    let row = audit_actions(&p, &c).into_iter().find(|r| r["detail"]["leadLeft"] == c.dee.1.as_str()).expect("the cleared lead is audited");
+    assert_eq!(row["action"], "project.update");
+}

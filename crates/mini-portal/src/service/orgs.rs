@@ -295,6 +295,12 @@ pub fn set_member_role(
         member_id,
         json!({"from": old, "to": role}),
     )?;
+    // A role can be what let them see a project they lead (an admin sees every one).
+    if role != old {
+        for w in tx.workspaces_for_org(&org.id)? {
+            super::people::drop_stale_leads(tx, Some(user), &w.id, None)?;
+        }
+    }
     let u = find_user(tx, member_id)?;
     Ok(json!({"member": member_json(&m, &u, true)}))
 }
