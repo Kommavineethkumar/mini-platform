@@ -1,0 +1,278 @@
+//! Bots as a team (docs/design/company-and-federation.md § 2): the register, assigning a registered bot, the work queue moved
+//! by compare-and-set, stale claims taken back, the assigner told how it went, bot comments, lead bots' subtasks, and tasks
+//! of free-text agents moving to the bot of the same name.
+
+mod common;
+use common::*;
+use mini_portal::model::{TaskWork, WorkFence, WorkState};
+use serde_json::{json, Value};
+
+struct Team {
+    c: Crew,
+    org: String,
+    /// rahul's bot (member of Engineering), registered as "Triage"
+    triage: String,
+    /// a second bot of rahul's, registered as "Writer"
+    writer: String,
+    tasks: String,
+}
+
+fn team(p: &TestPortal) -> Team {
+    let c = crew(p);
+    let org = c.w.org.clone();
+    let rahul = c.rahul_id.clone();
+    let (triage, writer) = (format!("bot:{rahul}/triage"), format!("bot:{rahul}/writer"));
+    for (a, name) in [(&triage, "Triage"), (&writer, "Writer")] {
+        p.ok(p.put(&format!("/orgs/{org}/bots/members"), &c.rahul, json!({"address": a, "name": name, "workspaceId": c.w.eng})));
+    }
+    let tasks = format!("/workspaces/{}/tasks", c.w.eng);
+    Team { c, org, triage, writer, tasks }
+}
+
+fn me(p: &TestPortal, t: &str) -> String {
+    p.ok(p.get("/me", t))["user"]["id"].as_str().unwrap().to_string()
+}
+
+fn work(p: &TestPortal, t: &str, id: &str, from: &str, to: &str, host: &str) -> (u16, Value) {
+    p.post(&format!("/tasks/{id}/work"), t, json!({"from": from, "to": to, "host": host}))
+}
+
+fn state(v: &Value) -> String {
+    v["task"]["work"]["state"].as_str().unwrap_or("none").to_string()
+}
+
+#[test]
+fn only_the_owner_registers_and_the_list_shows_whose_work_starts_at_once() {
+    let p = start();
+    let t = team(&p);
+    let (org, c) = (&t.org, &t.c);
+    let priya = me(&p, &c.priya);
+    // someone else's address, another portal's, a person: refused
+    for (who, addr) in [(&c.priya, t.triage.clone()), (&c.rahul, format!("bot:{}/x@other.test", c.rahul_id)), (&c.rahul, format!("user:{}", c.rahul_id))] {
+        let r = p.put(&format!("/orgs/{org}/bots/members"), who, json!({"address": addr, "name": "X"}));
+        assert!(r.0 == 403 || r.0 == 400, "{addr}: {}", r.1);
+    }
+    assert_eq!(p.put(&format!("/orgs/{org}/bots/members"), &c.lena, json!({"address": format!("bot:{}/g", me(&p, &c.lena)), "name": "G"})).0, 403, "guests take no bot work");
+    let names = |token: &str| -> Vec<String> {
+        p.ok(p.get(&format!("/orgs/{org}/bots/members"), token))["bots"].as_array().unwrap().iter().map(|b| b["name"].as_str().unwrap().to_string()).collect()
+    };
+    // accepts_from owner (the default): only rahul sees his bots
+    assert_eq!(names(&c.rahul), ["Triage", "Writer"]);
+    assert!(names(&c.priya).is_empty());
+    // team: people who share a workspace with rahul (priya, in Engineering), not olga (Support only)
+    p.ok(p.put(&format!("/orgs/{org}/bots/members"), &c.rahul, json!({"address": t.triage, "name": "Triage", "acceptsFrom": "team"})));
+    assert_eq!(names(&c.priya), ["Triage"]);
+    assert!(names(&c.outsider).is_empty());
+    // org: everyone in the org but guests
+    p.ok(p.put(&format!("/orgs/{org}/bots/members"), &c.rahul, json!({"address": t.writer, "name": "Writer", "acceptsFrom": "org"})));
+    assert_eq!(names(&c.outsider), ["Writer"]);
+    assert_eq!(names(&c.priya), ["Triage", "Writer"]);
+    let listed = &p.ok(p.get(&format!("/orgs/{org}/bots/members"), &c.priya))["bots"][0];
+    assert_eq!((listed["owner"]["id"].as_str(), listed["mine"].as_bool()), (Some(c.rahul_id.as_str()), Some(false)));
+    // unregistering is the owner's alone, and takes the bot off the list
+    assert_eq!(p.delete(&format!("/orgs/{org}/bots/members?address={}", t.writer.replace('/', "%2F")), &c.priya).0, 403);
+    p.ok(p.delete(&format!("/orgs/{org}/bots/members?address={}", t.writer.replace('/', "%2F")), &c.rahul));
+    assert_eq!(names(&c.outsider), Vec::<String>::new());
+    let _ = priya;
+}
+
+#[test]
+fn work_moves_only_along_the_table_by_compare_and_set_for_the_owner() {
+    let p = start();
+    let t = team(&p);
+    let c = &t.c;
+    let task = p.ok(p.post(&t.tasks, &c.rahul, json!({"title": "Sort the inbox", "assignee": t.triage})))["task"].clone();
+    let id = task["id"].as_str().unwrap();
+    assert_eq!((task["work"]["state"].as_str(), task["assignedBy"].as_str()), (Some("queued"), Some(format!("user:{}", c.rahul_id).as_str())));
+    // the owner's queue lists it; nobody else's does, and nobody else may move it
+    let queue = |token: &str| p.ok(p.get(&format!("/orgs/{}/work?owner=me", t.org), token))["tasks"].as_array().unwrap().len();
+    assert_eq!((queue(&c.rahul), queue(&c.priya)), (1, 0));
+    assert_eq!(p.get(&format!("/orgs/{}/work?owner={}", t.org, c.rahul_id), &c.priya).0, 403);
+    assert_eq!(work(&p, &c.priya, id, "queued", "claimed", "h1").0, 404);
+    // two hosts of the owner race for it: exactly one claim wins
+    let a = work(&p, &c.rahul, id, "queued", "claimed", "host-a");
+    let b = work(&p, &c.rahul, id, "queued", "claimed", "host-b");
+    assert_eq!((a.0, b.0), (200, 409), "{}", b.1);
+    assert_eq!(b.1["error"]["detail"]["work"]["host"], "host-a");
+    // the other host cannot run, finish or give back host-a's claim
+    for to in ["running", "queued", "failed", "waiting_owner"] {
+        assert_eq!(work(&p, &c.rahul, id, "claimed", to, "host-b").0, 409, "claimed -> {to} by another host");
+    }
+    // a fresh claim is not stale: no reclaim
+    assert_eq!(work(&p, &c.rahul, id, "claimed", "claimed", "host-b").0, 409);
+    // moves off the table are refused whoever asks
+    assert_eq!(work(&p, &c.rahul, id, "claimed", "done", "host-a").0, 400);
+    assert_eq!(state(&p.ok(work(&p, &c.rahul, id, "claimed", "running", "host-a"))), "running");
+    let waiting = p.ok(p.post(&format!("/tasks/{id}/work"), &c.rahul, json!({"from": "running", "to": "waiting_owner", "host": "host-a", "wait": "approval", "error": "Needs your approval to post."})));
+    assert_eq!((waiting["task"]["work"]["wait"].as_str(), waiting["task"]["work"]["error"].as_str()), (Some("approval"), Some("Needs your approval to post.")));
+    // the owner starts it again from any device: that device holds it now
+    let started = p.ok(work(&p, &c.rahul, id, "waiting_owner", "claimed", "host-b"));
+    assert_eq!((started["task"]["work"]["host"].as_str(), started["task"]["work"]["wait"].is_null()), (Some("host-b"), true));
+    p.ok(work(&p, &c.rahul, id, "claimed", "running", "host-b"));
+    assert_eq!(state(&p.ok(work(&p, &c.rahul, id, "running", "done", "host-b"))), "done");
+    assert_eq!(queue(&c.rahul), 0, "done work leaves the queue");
+    // the from-state is compared: a stale `from` is a conflict, not a silent overwrite
+    assert_eq!(work(&p, &c.rahul, id, "running", "failed", "host-b").0, 409);
+    assert_eq!(state(&p.ok(work(&p, &c.rahul, id, "done", "queued", "host-b"))), "queued", "run it again");
+    // reassigning starts over; a person's task has no work
+    let to_person = p.ok(p.patch(&format!("/tasks/{id}"), &c.rahul, json!({"assignee": format!("user:{}", c.rahul_id)})));
+    assert!(to_person["task"]["work"].is_null());
+    assert_eq!(work(&p, &c.rahul, id, "queued", "claimed", "host-a").0, 404, "not a bot task any more");
+    // every move was announced as task.work
+    let events = p.ok(p.get(&format!("/orgs/{}/events?since=0", t.org), &c.rahul));
+    let moves: Vec<String> = events["events"].as_array().unwrap().iter().filter(|e| e["type"] == "task.work").map(|e| format!("{}>{}", e["data"]["from"].as_str().unwrap(), e["data"]["to"].as_str().unwrap())).collect();
+    assert_eq!(moves, ["queued>claimed", "claimed>running", "running>waiting_owner", "waiting_owner>claimed", "claimed>running", "running>done", "done>queued"]);
+}
+
+#[test]
+fn a_stale_claim_is_taken_back_by_another_host() {
+    let p = start();
+    let t = team(&p);
+    let c = &t.c;
+    let id = p.ok(p.post(&t.tasks, &c.rahul, json!({"title": "Long one", "assignee": t.triage})))["task"]["id"].as_str().unwrap().to_string();
+    p.ok(work(&p, &c.rahul, &id, "queued", "claimed", "host-a"));
+    p.ok(work(&p, &c.rahul, &id, "claimed", "running", "host-a"));
+    assert_eq!(work(&p, &c.rahul, &id, "running", "claimed", "host-b").0, 409, "a live run is not taken");
+    // host-a went away 16 minutes ago
+    let tid = id.clone();
+    p.rt.block_on(p.portal.as_ref().unwrap().state().store.write(move |tx| {
+        let old = mini_portal::mini_contract::now_ms() - 16 * 60_000;
+        let w = TaskWork { state: WorkState::Running, wait: None, host: Some("host-a".into()), claimed_at: Some(old), error: None };
+        tx.task_work_swap(&tid, WorkState::Running, WorkFence::Any, &w, old)
+    }))
+    .unwrap();
+    let back = p.ok(work(&p, &c.rahul, &id, "running", "claimed", "host-b"));
+    assert_eq!(back["task"]["work"]["host"], "host-b");
+    // host-a's late answer no longer counts
+    assert_eq!(work(&p, &c.rahul, &id, "claimed", "running", "host-a").0, 409);
+}
+
+#[test]
+fn colleagues_assign_registered_bots_and_hear_how_the_work_went() {
+    let p = start();
+    let t = team(&p);
+    let c = &t.c;
+    let (priya, rahul) = (me(&p, &c.priya), c.rahul_id.clone());
+    let unregistered = p.post(&t.tasks, &c.priya, json!({"title": "x", "assignee": format!("bot:{rahul}/nope")}));
+    assert_eq!(unregistered.1["error"]["detail"]["code"], "bot_not_registered");
+    // a colleague's assignment lands; whether it starts at once is the bot's accepts_from, for the assigner and this board
+    let id = p.ok(p.post(&t.tasks, &c.priya, json!({"title": "Check the release notes", "assignee": t.triage})))["task"]["id"].as_str().unwrap().to_string();
+    let view = |token: &str| p.ok(p.get(&format!("/tasks/{id}/work"), token))["task"].clone();
+    let v = view(&c.rahul);
+    assert_eq!((v["assignedBy"].as_str(), v["assignerInScope"].as_bool(), v["bot"]["name"].as_str()), (Some(format!("user:{priya}").as_str()), Some(false), Some("Triage")));
+    assert_eq!(p.get(&format!("/tasks/{id}/work"), &c.priya).0, 404, "the work view is the owner's");
+    p.ok(p.put(&format!("/orgs/{}/bots/members", t.org), &c.rahul, json!({"address": t.triage, "name": "Triage", "acceptsFrom": "team"})));
+    assert_eq!(view(&c.rahul)["assignerInScope"], true, "priya shares Engineering with rahul");
+    // rahul is told of the assignment; priya is told when it waits, ends or fails (one row per task, refreshed)
+    let inbox = |token: &str| p.ok(p.get(&format!("/orgs/{}/notifications", t.org), token))["notifications"].as_array().unwrap().clone();
+    assert!(inbox(&c.rahul).iter().any(|n| n["kind"] == "task_assigned" && n["taskId"] == id.as_str()));
+    p.ok(work(&p, &c.rahul, &id, "queued", "claimed", "h"));
+    p.ok(work(&p, &c.rahul, &id, "claimed", "waiting_owner", "h"));
+    let n: Vec<Value> = inbox(&c.priya).into_iter().filter(|n| n["taskId"] == id.as_str()).collect();
+    assert_eq!(n.len(), 1);
+    assert_eq!((n[0]["kind"].as_str(), n[0]["state"].as_str(), n[0]["assignee"].as_str()), (Some("task_work"), Some("waiting_owner"), Some(t.triage.as_str())));
+    let nid = n[0]["id"].as_str().unwrap().to_string();
+    p.ok(p.post(&format!("/orgs/{}/notifications/{nid}/read", t.org), &c.priya, json!({})));
+    p.ok(work(&p, &c.rahul, &id, "waiting_owner", "claimed", "h"));
+    p.ok(work(&p, &c.rahul, &id, "claimed", "running", "h"));
+    p.ok(work(&p, &c.rahul, &id, "running", "done", "h"));
+    let n: Vec<Value> = inbox(&c.priya).into_iter().filter(|n| n["taskId"] == id.as_str()).collect();
+    assert_eq!((n.len(), n[0]["state"].as_str(), n[0]["readAt"].is_null()), (1, Some("done"), true), "refreshed and unread again");
+    // the owner's own bot work tells nobody
+    let own = p.ok(p.post(&t.tasks, &c.rahul, json!({"title": "Mine", "assignee": t.writer})))["task"]["id"].as_str().unwrap().to_string();
+    p.ok(work(&p, &c.rahul, &own, "queued", "claimed", "h"));
+    p.ok(work(&p, &c.rahul, &own, "claimed", "failed", "h"));
+    assert!(!inbox(&c.rahul).iter().any(|n| n["taskId"] == own.as_str() && n["kind"] == "task_work"));
+}
+
+#[test]
+fn reassigning_between_bots_cannot_flood_an_inbox() {
+    let p = start();
+    let t = team(&p);
+    let c = &t.c;
+    let id = p.ok(p.post(&t.tasks, &c.priya, json!({"title": "Ping-pong"})))["task"]["id"].as_str().unwrap().to_string();
+    for i in 0..6 {
+        let to = if i % 2 == 0 { &t.triage } else { &t.writer };
+        p.ok(p.patch(&format!("/tasks/{id}"), &c.priya, json!({"assignee": to})));
+    }
+    let rows: Vec<Value> = p.ok(p.get(&format!("/orgs/{}/notifications", t.org), &c.rahul))["notifications"].as_array().unwrap().iter().filter(|n| n["taskId"] == id.as_str()).cloned().collect();
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0]["assignee"], t.writer.as_str(), "the newest assignment");
+}
+
+#[test]
+fn a_bot_reports_back_as_itself_and_only_its_owner_can_write_as_it() {
+    let p = start();
+    let t = team(&p);
+    let c = &t.c;
+    let id = p.ok(p.post(&t.tasks, &c.priya, json!({"title": "Report"})))["task"]["id"].as_str().unwrap().to_string();
+    let cm = p.ok(p.post(&format!("/tasks/{id}/comments"), &c.rahul, json!({"body": "Done: three items sorted.", "via": "Triage", "from": t.triage})))["comment"].clone();
+    assert_eq!((cm["from"].as_str(), cm["fromName"].as_str(), cm["author"]["id"].as_str()), (Some(t.triage.as_str()), Some("Triage"), Some(c.rahul_id.as_str())));
+    assert_eq!(p.post(&format!("/tasks/{id}/comments"), &c.priya, json!({"body": "spoof", "from": t.triage})).0, 403);
+    assert_eq!(p.post(&format!("/tasks/{id}/comments"), &c.rahul, json!({"body": "remote", "from": format!("{}@other.test", t.triage)})).0, 400);
+    let listed = p.ok(p.get(&format!("/tasks/{id}/comments"), &c.priya))["comments"][0].clone();
+    assert_eq!(listed["from"], t.triage.as_str());
+}
+
+#[test]
+fn a_lead_bot_splits_its_own_task_among_its_owners_registered_bots_three_levels_deep() {
+    let p = start();
+    let t = team(&p);
+    let c = &t.c;
+    let rahul = c.rahul_id.clone();
+    let lead = t.triage.clone();
+    let parent = p.ok(p.post(&t.tasks, &c.rahul, json!({"title": "Plan the launch", "assignee": lead})))["task"]["id"].as_str().unwrap().to_string();
+    let sub = |token: &str, parent: &str, assignee: Value, acting: &str| p.post(&t.tasks, token, json!({"title": "Part", "assignee": assignee, "parentId": parent, "as": acting, "via": "Triage"}));
+    let s1 = p.ok(sub(&c.rahul, &parent, json!(t.writer), &lead))["task"].clone();
+    assert_eq!((s1["parentId"].as_str(), s1["assignedBy"].as_str(), s1["work"]["state"].as_str()), (Some(parent.as_str()), Some(lead.as_str()), Some("queued")));
+    // only the owner's other registered bots: not a person, not itself, not someone else's bot, not an unregistered one
+    let priya_bot = format!("bot:{}/helper", me(&p, &c.priya));
+    p.ok(p.put(&format!("/orgs/{}/bots/members", t.org), &c.priya, json!({"address": priya_bot, "name": "Helper", "acceptsFrom": "org"})));
+    for a in [json!(format!("user:{rahul}")), json!(lead), json!(priya_bot), json!(format!("bot:{rahul}/ghost")), json!({"kind": "agent", "name": "Free"})] {
+        assert_eq!(sub(&c.rahul, &parent, a.clone(), &lead).0, 400, "{a}");
+    }
+    // nobody else acts as rahul's bot, and a lead bot splits only a task it was given
+    assert_eq!(sub(&c.priya, &parent, json!(t.writer), &lead).0, 403);
+    let other = p.ok(p.post(&t.tasks, &c.rahul, json!({"title": "Someone else's", "assignee": t.writer})))["task"]["id"].as_str().unwrap().to_string();
+    assert_eq!(sub(&c.rahul, &other, json!(t.writer), &lead).0, 403);
+    assert_eq!(p.post(&t.tasks, &c.rahul, json!({"title": "No parent", "assignee": t.writer, "as": lead})).0, 400, "a lead bot's task is a subtask");
+    // depth: parent (0) → 1 → 2 → 3, and no fourth level
+    let mut at = parent.clone();
+    let (a, b) = (lead.clone(), t.writer.clone());
+    for level in 1..=3 {
+        // each level is split by the bot it was given
+        let (by, to) = if level % 2 == 1 { (&a, &b) } else { (&b, &a) };
+        at = p.ok(sub(&c.rahul, &at, json!(to), by))["task"]["id"].as_str().unwrap().to_string();
+    }
+    let by = &b; // level 3 went to `b`
+    let deep = sub(&c.rahul, &at, json!(a), by);
+    assert_eq!((deep.0, deep.1["error"]["detail"]["code"].as_str()), (400, Some("subtask_depth")));
+    assert_eq!(p.ok(p.get(&format!("/tasks/{at}/work"), &c.rahul))["task"]["depth"], 3);
+}
+
+#[test]
+fn registering_a_bot_adopts_its_owners_free_text_agent_tasks_of_that_name() {
+    let p = start();
+    let c = crew(&p);
+    let (org, rahul) = (c.w.org.clone(), c.rahul_id.clone());
+    let tasks = format!("/workspaces/{}/tasks", c.w.eng);
+    let legacy = |token: &str, name: &str| p.ok(p.post(&tasks, token, json!({"title": name, "assignee": {"kind": "agent", "name": name}})))["task"]["id"].as_str().unwrap().to_string();
+    let mine = legacy(&c.rahul, "Release agent");
+    let priyas = legacy(&c.priya, "Release agent");
+    let other = legacy(&c.rahul, "Docs agent");
+    let reg = p.ok(p.put(&format!("/orgs/{org}/bots/members"), &c.rahul, json!({"address": format!("bot:{rahul}/rel"), "name": "Release agent"})));
+    assert_eq!(reg["adoptedTasks"], json!([mine]));
+    let task = |id: &str| p.ok(p.get(&format!("/tasks/{id}"), &c.rahul))["task"].clone();
+    assert_eq!(task(&mine)["assignee"], format!("bot:{rahul}/rel"));
+    assert!(task(&mine)["work"].is_null(), "adopted, not queued: nothing starts on its own");
+    assert!(task(&priyas)["assignee"].is_null(), "priya's task: not rahul's agent");
+    assert!(task(&other)["assignee"].is_null());
+    // two bots of the same name: ambiguous, nothing moves
+    let again = legacy(&c.rahul, "Release agent");
+    let reg2 = p.ok(p.put(&format!("/orgs/{org}/bots/members"), &c.rahul, json!({"address": format!("bot:{rahul}/rel2"), "name": "Release agent"})));
+    assert_eq!(reg2["adoptedTasks"], json!([]));
+    assert!(task(&again)["assignee"].is_null());
+    // renaming a bot renames it on its tasks
+    p.ok(p.put(&format!("/orgs/{org}/bots/members"), &c.rahul, json!({"address": format!("bot:{rahul}/rel"), "name": "Shipper"})));
+    assert_eq!(task(&mine)["assigneeLabel"], "Shipper");
+}

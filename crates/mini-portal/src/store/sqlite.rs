@@ -341,39 +341,145 @@ SELECT 1;
     // A free-text agent name has no address yet and is kept as the label. The columns change in place: rebuilding `tasks`
     // would cascade into its comments, dependencies and notifications.
     r#"
-ALTER TABLE tasks ADD COLUMN assignee TEXT NULL;
-ALTER TABLE tasks ADD COLUMN assignee_label TEXT NULL;
-UPDATE tasks SET assignee = 'user:' || assignee_id
-  WHERE assignee_kind = 'user' AND length(assignee_id) BETWEEN 1 AND 128 AND assignee_id NOT GLOB '*[^A-Za-z0-9_.-]*';
-UPDATE tasks SET assignee_label = substr(trim(assignee_id), 1, 60)
-  WHERE assignee IS NULL AND assignee_kind IS NOT NULL AND trim(COALESCE(assignee_id, '')) <> '';
-DROP INDEX IF EXISTS tasks_assignee;
-ALTER TABLE tasks DROP COLUMN assignee_kind;
-ALTER TABLE tasks DROP COLUMN assignee_id;
-CREATE INDEX tasks_assignee ON tasks(org_id, assignee);
+-- tasks ADD COLUMN assignee, ADD COLUMN assignee_label, then DROP COLUMN assignee_kind and assignee_id (hook: assignee_columns)
+SELECT 1;
 "#,
     // An assignment notification points at a task with no comment, and names the address the task went to (the recipient
     // or one of their bots). `org_notifications` is rebuilt for its `kind`: SQLite cannot change a CHECK in place.
     r#"
-CREATE TABLE org_notifications_kinds(
+-- CREATE TABLE org_notifications_kinds: org_notifications gains kind and address (hook: notifications_shape)
+SELECT 1;
+"#,
+    // Bot work (docs/design/company-and-federation.md § 2): registered bots, each bot task's place in its work, who assigned it,
+    // the task a lead bot split it from, comments a bot wrote, and a notification when a bot's work ends or waits.
+    r#"
+CREATE TABLE IF NOT EXISTS org_bot_members(
+  org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+  address TEXT NOT NULL,
+  owner_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL, role TEXT NOT NULL DEFAULT '',
+  accepts_from TEXT NOT NULL DEFAULT 'owner' CHECK(accepts_from IN ('owner','team','org')),
+  workspace_id TEXT NULL REFERENCES workspaces(id) ON DELETE SET NULL,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+  PRIMARY KEY(org_id, address));
+CREATE INDEX IF NOT EXISTS org_bot_members_owner ON org_bot_members(org_id, owner_user_id);
+-- tasks ADD COLUMN work_state, work_wait, claimed_by_host, claimed_at, work_error, assigned_by, parent_task_id;
+-- task_comments ADD COLUMN from_address (hook: bot_work_columns, then hook: notifications_shape for kind task_work)
+"#,
+];
+
+/// Steps a migration's SQL cannot take safely when it runs again over a database that has them (a rolled-back `user_version`):
+/// adding or dropping columns and rebuilding a table. Each is found by a marker in its migration's SQL, so renumbering the
+/// migrations at a merge keeps it attached, and each checks the schema before it changes it.
+type Hook = fn(&Connection) -> MiniResult<()>;
+const HOOKS: &[(&str, Hook)] = &[
+    ("hook: assignee_columns", assignee_columns),
+    ("hook: bot_work_columns", bot_work_columns),
+    ("hook: notifications_shape", notifications_shape),
+];
+
+fn columns_of(c: &Connection, table: &str) -> MiniResult<Vec<String>> {
+    let mut st = c.prepare(&format!("PRAGMA table_info({table})")).map_err(db_err)?;
+    let cols = st.query_map([], |r| r.get::<_, String>(1)).map_err(db_err)?.collect::<Result<Vec<_>, _>>().map_err(db_err)?;
+    Ok(cols)
+}
+
+fn assignee_columns(c: &Connection) -> MiniResult<()> {
+    ensure_columns(
+        c,
+        &[
+            ("tasks", "assignee", "ALTER TABLE tasks ADD COLUMN assignee TEXT NULL"),
+            ("tasks", "assignee_label", "ALTER TABLE tasks ADD COLUMN assignee_label TEXT NULL"),
+        ],
+    )?;
+    if columns_of(c, "tasks")?.iter().any(|x| x == "assignee_kind") {
+        c.execute_batch(
+            "UPDATE tasks SET assignee = 'user:' || assignee_id
+               WHERE assignee IS NULL AND assignee_kind = 'user' AND length(assignee_id) BETWEEN 1 AND 128 AND assignee_id NOT GLOB '*[^A-Za-z0-9_.-]*';
+             UPDATE tasks SET assignee_label = substr(trim(assignee_id), 1, 60)
+               WHERE assignee IS NULL AND assignee_label IS NULL AND assignee_kind IS NOT NULL AND trim(COALESCE(assignee_id, '')) <> '';
+             DROP INDEX IF EXISTS tasks_assignee;
+             ALTER TABLE tasks DROP COLUMN assignee_kind;
+             ALTER TABLE tasks DROP COLUMN assignee_id;",
+        )
+        .map_err(db_err)?;
+    }
+    c.execute_batch("CREATE INDEX IF NOT EXISTS tasks_assignee ON tasks(org_id, assignee)").map_err(db_err)
+}
+
+fn bot_work_columns(c: &Connection) -> MiniResult<()> {
+    ensure_columns(
+        c,
+        &[
+            ("tasks", "work_state", "ALTER TABLE tasks ADD COLUMN work_state TEXT NULL CHECK(work_state IS NULL OR work_state IN ('queued','claimed','running','waiting_owner','done','failed'))"),
+            ("tasks", "work_wait", "ALTER TABLE tasks ADD COLUMN work_wait TEXT NULL CHECK(work_wait IS NULL OR work_wait IN ('start','approval','result'))"),
+            ("tasks", "claimed_by_host", "ALTER TABLE tasks ADD COLUMN claimed_by_host TEXT NULL"),
+            ("tasks", "claimed_at", "ALTER TABLE tasks ADD COLUMN claimed_at INTEGER NULL"),
+            ("tasks", "work_error", "ALTER TABLE tasks ADD COLUMN work_error TEXT NULL"),
+            ("tasks", "assigned_by", "ALTER TABLE tasks ADD COLUMN assigned_by TEXT NULL"),
+            ("tasks", "parent_task_id", "ALTER TABLE tasks ADD COLUMN parent_task_id TEXT NULL REFERENCES tasks(id) ON DELETE SET NULL"),
+            ("task_comments", "from_address", "ALTER TABLE task_comments ADD COLUMN from_address TEXT NULL"),
+        ],
+    )?;
+    c.execute_batch(
+        "CREATE INDEX IF NOT EXISTS tasks_work ON tasks(org_id, work_state) WHERE work_state IS NOT NULL;
+         CREATE INDEX IF NOT EXISTS tasks_parent ON tasks(parent_task_id) WHERE parent_task_id IS NOT NULL;",
+    )
+    .map_err(db_err)
+}
+
+/// Kinds of `org_notifications` rows. A merge that adds kinds on two branches unions them here.
+const NOTIFICATION_KINDS: &[&str] = &["mention", "task_assigned", "task_work"];
+/// The kinds kept once per (task, recipient): a newer one refreshes the row, so reassigning in a loop cannot flood an inbox.
+const ONE_PER_TASK: &str = "kind IN ('task_assigned','task_work')";
+
+fn notifications_ddl(table: &str) -> String {
+    let kinds = NOTIFICATION_KINDS.iter().map(|k| format!("'{k}'")).collect::<Vec<_>>().join(",");
+    format!(
+        "CREATE TABLE {table}(
   id TEXT PRIMARY KEY, org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
-  kind TEXT NOT NULL DEFAULT 'mention' CHECK(kind IN ('mention','task_assigned')),
+  kind TEXT NOT NULL DEFAULT 'mention' CHECK(kind IN ({kinds})),
   task_id TEXT NULL REFERENCES tasks(id) ON DELETE CASCADE, comment_id TEXT NULL REFERENCES task_comments(id) ON DELETE CASCADE,
   conversation_id TEXT NULL REFERENCES conversations(id) ON DELETE CASCADE, message_id TEXT NULL REFERENCES messages(id) ON DELETE CASCADE,
-  address TEXT NULL,
+  address TEXT NULL, state TEXT NULL,
   recipient_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, sender_id TEXT NOT NULL REFERENCES users(id),
   body TEXT NOT NULL, created_at INTEGER NOT NULL, read_at INTEGER,
   UNIQUE(comment_id, recipient_id), UNIQUE(message_id, recipient_id),
   CHECK(CASE kind
     WHEN 'task_assigned' THEN task_id IS NOT NULL AND comment_id IS NULL AND conversation_id IS NULL AND message_id IS NULL AND address IS NOT NULL
-    ELSE (task_id IS NOT NULL AND comment_id IS NOT NULL) <> (conversation_id IS NOT NULL AND message_id IS NOT NULL) END));
-INSERT INTO org_notifications_kinds(id,org_id,kind,task_id,comment_id,conversation_id,message_id,recipient_id,sender_id,body,created_at,read_at)
-  SELECT id,org_id,'mention',task_id,comment_id,conversation_id,message_id,recipient_id,sender_id,body,created_at,read_at FROM org_notifications;
-DROP TABLE org_notifications;
-ALTER TABLE org_notifications_kinds RENAME TO org_notifications;
-CREATE INDEX IF NOT EXISTS org_notifications_inbox ON org_notifications(org_id,recipient_id,created_at DESC);
-"#,
-];
+    WHEN 'task_work' THEN task_id IS NOT NULL AND comment_id IS NULL AND conversation_id IS NULL AND message_id IS NULL AND address IS NOT NULL AND state IS NOT NULL
+    ELSE (task_id IS NOT NULL AND comment_id IS NOT NULL) <> (conversation_id IS NOT NULL AND message_id IS NOT NULL) END))"
+    )
+}
+
+/// `org_notifications` with every kind of [`NOTIFICATION_KINDS`], rebuilt when it lacks one (SQLite cannot change a CHECK in
+/// place). Rows keep their kind, address and state when the old table had those columns.
+fn notifications_shape(c: &Connection) -> MiniResult<()> {
+    let cols = columns_of(c, "org_notifications")?;
+    let sql: String = c.query_row("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'org_notifications'", [], |r| r.get(0)).map_err(db_err)?;
+    let current = cols.iter().any(|x| x == "state") && NOTIFICATION_KINDS.iter().all(|k| sql.contains(&format!("'{k}'")));
+    if !current {
+        let mut copy: Vec<&str> = vec!["id", "org_id", "task_id", "comment_id", "conversation_id", "message_id", "recipient_id", "sender_id", "body", "created_at", "read_at"];
+        copy.extend(["kind", "address", "state"].into_iter().filter(|k| cols.iter().any(|x| x == k)));
+        let list = copy.join(",");
+        c.execute_batch(&format!(
+            "DROP TABLE IF EXISTS org_notifications_next;
+             {};
+             INSERT INTO org_notifications_next({list}) SELECT {list} FROM org_notifications;
+             DROP TABLE org_notifications;
+             ALTER TABLE org_notifications_next RENAME TO org_notifications;",
+            notifications_ddl("org_notifications_next")
+        ))
+        .map_err(db_err)?;
+    }
+    c.execute_batch(&format!(
+        "CREATE INDEX IF NOT EXISTS org_notifications_inbox ON org_notifications(org_id,recipient_id,created_at DESC);
+         DELETE FROM org_notifications WHERE {ONE_PER_TASK} AND rowid NOT IN
+           (SELECT max(rowid) FROM org_notifications WHERE {ONE_PER_TASK} GROUP BY kind, task_id, recipient_id);
+         CREATE UNIQUE INDEX IF NOT EXISTS org_notifications_per_task ON org_notifications(kind, task_id, recipient_id) WHERE {ONE_PER_TASK};"
+    ))
+    .map_err(db_err)
+}
 
 /// The `user_version` of a database with every migration applied. Migrations are appended and renumbered when branches
 /// merge, so tests compare with this instead of a number.
@@ -537,6 +643,9 @@ fn migrate_to(c: &Connection, last: i64) -> MiniResult<()> {
         }
         let step = (|| -> MiniResult<()> {
             c.execute_batch(&format!("BEGIN; {sql}")).map_err(db_err)?;
+            for (_, hook) in HOOKS.iter().filter(|(marker, _)| sql.contains(marker)) {
+                hook(c)?;
+            }
             if v == 6 {
                 migrate_device_policies(c)?;
             }
@@ -894,10 +1003,24 @@ fn board_row(r: &Row) -> rusqlite::Result<Board> {
     })
 }
 const TASK_COLS: &str = "id, board_id, org_id, workspace_id, project_id, title, notes, column_id, position, assignee, \
-    assignee_label, due, labels_json, created_by, via, created_at, updated_at, updated_by, fields_json, milestone_id, risk, approval_status, approved_by, approved_at";
+    assignee_label, due, labels_json, created_by, via, created_at, updated_at, updated_by, fields_json, milestone_id, risk, approval_status, approved_by, approved_at, \
+    work_state, work_wait, claimed_by_host, claimed_at, work_error, assigned_by, parent_task_id";
+fn opt_col<T>(r: &Row, idx: usize, f: fn(&str) -> MiniResult<T>) -> rusqlite::Result<Option<T>> {
+    match r.get::<_, Option<String>>(idx)? {
+        Some(_) => parse_col(r, idx, f).map(Some),
+        None => Ok(None),
+    }
+}
 fn task_row(r: &Row) -> rusqlite::Result<TaskRow> {
     let labels: Value = json_col(r, 12)?;
+    let work = match opt_col(r, 24, WorkState::parse)? {
+        Some(state) => Some(TaskWork { state, wait: opt_col(r, 25, WorkWait::parse)?, host: r.get(26)?, claimed_at: r.get(27)?, error: r.get(28)? }),
+        None => None,
+    };
     Ok(TaskRow {
+        work,
+        assigned_by: opt_col(r, 29, address_of)?,
+        parent_id: r.get(30)?,
         id: r.get(0)?,
         board_id: r.get(1)?,
         org_id: r.get(2)?,
@@ -932,6 +1055,7 @@ fn task_row(r: &Row) -> rusqlite::Result<TaskRow> {
 }
 fn comment_row(r: &Row) -> rusqlite::Result<TaskComment> {
     Ok(TaskComment {
+        from: opt_col(r, 6, address_of)?,
         id: r.get(0)?,
         task_id: r.get(1)?,
         author_id: r.get(2)?,
@@ -1012,6 +1136,20 @@ fn scoped_skill_row(r: &Row) -> rusqlite::Result<ScopedSkillRow> {
     })
 }
 
+const BOT_MEMBER_COLS: &str = "org_id, address, owner_user_id, name, role, accepts_from, workspace_id, created_at, updated_at";
+fn bot_member_row(r: &Row) -> rusqlite::Result<BotMember> {
+    Ok(BotMember {
+        org_id: r.get(0)?,
+        address: parse_col(r, 1, address_of)?,
+        owner_user_id: r.get(2)?,
+        name: r.get(3)?,
+        role: r.get(4)?,
+        accepts_from: parse_col(r, 5, AcceptsFrom::parse)?,
+        workspace_id: r.get(6)?,
+        created_at: r.get(7)?,
+        updated_at: r.get(8)?,
+    })
+}
 const BOT_COLS: &str = "id, org_id, workspace_id, name, role, instructions, default_mode, recommended_model, schedule_hint, allowed_actions_json, created_by, created_at, updated_at";
 fn bot_row(r: &Row) -> rusqlite::Result<BotRow> {
     let actions: Vec<String> = serde_json::from_value(json_col(r, 9)?).unwrap_or_default();
@@ -2083,15 +2221,96 @@ impl Tx for SqliteTx<'_> {
         )
     }
     fn insert_task(&mut self, t: &TaskRow) -> MiniResult<()> {
+        let w = t.work.as_ref();
         self.exec(
-            &format!("INSERT INTO tasks({TASK_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24)"),
+            &format!("INSERT INTO tasks({TASK_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,?31)"),
             params![
                 t.id, t.board_id, t.org_id, t.workspace_id, t.project_id, t.title, t.notes, t.column_id, t.position,
                 t.assignee.as_ref().map(Address::to_string), t.assignee_label, t.due, js(&t.labels), t.created_by, t.via, t.created_at, t.updated_at, t.updated_by,
-                js(&t.fields), t.milestone_id, t.risk.as_str(), t.approval_status, t.approved_by, t.approved_at
+                js(&t.fields), t.milestone_id, t.risk.as_str(), t.approval_status, t.approved_by, t.approved_at,
+                w.map(|w| w.state.as_str()), w.and_then(|w| w.wait).map(WorkWait::as_str), w.and_then(|w| w.host.clone()), w.and_then(|w| w.claimed_at),
+                w.and_then(|w| w.error.clone()), t.assigned_by.as_ref().map(Address::to_string), t.parent_id
             ],
         )?;
         Ok(())
+    }
+    fn set_task_assignment(&mut self, id: &str, assigned_by: Option<&Address>, work: Option<&TaskWork>) -> MiniResult<()> {
+        self.exec(
+            "UPDATE tasks SET assigned_by = ?2, work_state = ?3, work_wait = ?4, claimed_by_host = ?5, claimed_at = ?6, work_error = ?7 WHERE id = ?1",
+            params![
+                id, assigned_by.map(Address::to_string), work.map(|w| w.state.as_str()), work.and_then(|w| w.wait).map(WorkWait::as_str),
+                work.and_then(|w| w.host.clone()), work.and_then(|w| w.claimed_at), work.and_then(|w| w.error.clone())
+            ],
+        )?;
+        Ok(())
+    }
+    fn task_work_swap(&mut self, id: &str, from: WorkState, fence: WorkFence<'_>, next: &TaskWork, at: i64) -> MiniResult<bool> {
+        let (mode, host, before) = match fence {
+            WorkFence::Any => (0, None, None),
+            WorkFence::Host(h) => (1, Some(h), None),
+            WorkFence::StaleBefore(t) => (2, None, Some(t)),
+        };
+        let n = self.exec(
+            "UPDATE tasks SET work_state = ?2, work_wait = ?3, claimed_by_host = ?4, claimed_at = ?5, work_error = ?6, updated_at = ?7 \
+             WHERE id = ?1 AND work_state = ?8 \
+               AND (?9 = 0 OR (?9 = 1 AND claimed_by_host = ?10) OR (?9 = 2 AND COALESCE(claimed_at, 0) < ?11))",
+            params![
+                id, next.state.as_str(), next.wait.map(WorkWait::as_str), next.host, next.claimed_at, next.error, at,
+                from.as_str(), mode, host, before
+            ],
+        )?;
+        Ok(n == 1)
+    }
+    fn work_for_owner(&mut self, org_id: &str, owner: &str) -> MiniResult<Vec<TaskRow>> {
+        // `bot:<owner>/…` and never a remote address that only names the owner (`…@host`).
+        let prefix = format!("bot:{owner}/");
+        self.many(
+            &format!(
+                "SELECT {TASK_COLS} FROM tasks WHERE org_id = ?1 AND work_state IS NOT NULL AND work_state <> 'done' \
+                 AND substr(assignee, 1, length(?2)) = ?2 AND instr(assignee, '@') = 0 ORDER BY created_at, id"
+            ),
+            params![org_id, prefix],
+            task_row,
+        )
+    }
+    fn adopt_legacy_bot_tasks(&mut self, org_id: &str, creator: &str, label: &str, address: &Address) -> MiniResult<Vec<String>> {
+        let ids: Vec<String> = self.many(
+            "SELECT id FROM tasks WHERE org_id = ?1 AND created_by = ?2 AND assignee IS NULL AND assignee_label = ?3 ORDER BY id",
+            params![org_id, creator, label],
+            |r| r.get(0),
+        )?;
+        self.exec(
+            "UPDATE tasks SET assignee = ?4 WHERE org_id = ?1 AND created_by = ?2 AND assignee IS NULL AND assignee_label = ?3",
+            params![org_id, creator, label, address.to_string()],
+        )?;
+        Ok(ids)
+    }
+    fn rename_bot_tasks(&mut self, org_id: &str, address: &Address, name: &str) -> MiniResult<()> {
+        self.exec(
+            "UPDATE tasks SET assignee_label = ?3 WHERE org_id = ?1 AND assignee = ?2 AND COALESCE(assignee_label, '') <> ?3",
+            params![org_id, address.to_string(), name],
+        )?;
+        Ok(())
+    }
+    fn bot_members(&mut self, org_id: &str) -> MiniResult<Vec<BotMember>> {
+        self.many(&format!("SELECT {BOT_MEMBER_COLS} FROM org_bot_members WHERE org_id = ?1 ORDER BY name COLLATE NOCASE, address"), [org_id], bot_member_row)
+    }
+    fn bot_member(&mut self, org_id: &str, address: &Address) -> MiniResult<Option<BotMember>> {
+        self.one(&format!("SELECT {BOT_MEMBER_COLS} FROM org_bot_members WHERE org_id = ?1 AND address = ?2"), params![org_id, address.to_string()], bot_member_row)
+    }
+    fn put_bot_member(&mut self, m: &BotMember) -> MiniResult<()> {
+        self.exec(
+            &format!(
+                "INSERT INTO org_bot_members({BOT_MEMBER_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9) \
+                 ON CONFLICT(org_id, address) DO UPDATE SET name = excluded.name, role = excluded.role, accepts_from = excluded.accepts_from, \
+                 workspace_id = excluded.workspace_id, updated_at = excluded.updated_at"
+            ),
+            params![m.org_id, m.address.to_string(), m.owner_user_id, m.name, m.role, m.accepts_from.as_str(), m.workspace_id, m.created_at, m.updated_at],
+        )?;
+        Ok(())
+    }
+    fn delete_bot_member(&mut self, org_id: &str, address: &Address) -> MiniResult<bool> {
+        Ok(self.exec("DELETE FROM org_bot_members WHERE org_id = ?1 AND address = ?2", params![org_id, address.to_string()])? == 1)
     }
     fn update_task(&mut self, t: &TaskRow) -> MiniResult<()> {
         self.exec(
@@ -2128,31 +2347,47 @@ impl Tx for SqliteTx<'_> {
         Ok(())
     }
     fn notification_put(&mut self, org: &str, about: NotificationAbout<'_>, recipient: &str, sender: &str, body: &str) -> MiniResult<()> {
-        let (kind, task, comment, conversation, message, address) = match about {
-            NotificationAbout::TaskComment { task, comment } => ("mention", Some(task), Some(comment), None, None, None),
-            NotificationAbout::Message { conversation, message } => ("mention", None, None, Some(conversation), Some(message), None),
-            NotificationAbout::TaskAssigned { task, assignee } => ("task_assigned", Some(task), None, None, None, Some(assignee.to_string())),
+        let (kind, task, comment, conversation, message, address, state) = match about {
+            NotificationAbout::TaskComment { task, comment } => ("mention", Some(task), Some(comment), None, None, None, None),
+            NotificationAbout::Message { conversation, message } => ("mention", None, None, Some(conversation), Some(message), None, None),
+            NotificationAbout::TaskAssigned { task, assignee } => ("task_assigned", Some(task), None, None, None, Some(assignee.to_string()), None),
+            NotificationAbout::TaskWork { task, assignee, state } => ("task_work", Some(task), None, None, None, Some(assignee.to_string()), Some(state.as_str())),
+        };
+        // A mention is kept once; an assignment or a work change refreshes the one row of its task (unread again, newest first).
+        let on_conflict = if state.is_some() || kind == "task_assigned" {
+            format!(
+                "ON CONFLICT(kind, task_id, recipient_id) WHERE {ONE_PER_TASK} DO UPDATE SET address = excluded.address, state = excluded.state, \
+                 sender_id = excluded.sender_id, body = excluded.body, created_at = excluded.created_at, read_at = NULL"
+            )
+        } else {
+            "ON CONFLICT DO NOTHING".to_string()
         };
         self.exec(
-            "INSERT OR IGNORE INTO org_notifications(id,org_id,kind,task_id,comment_id,conversation_id,message_id,address,recipient_id,sender_id,body,created_at) \
-             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
-            params![mini_contract::new_id("ntf"), org, kind, task, comment, conversation, message, address, recipient, sender, body, mini_contract::now_ms()],
+            &format!(
+                "INSERT INTO org_notifications(id,org_id,kind,task_id,comment_id,conversation_id,message_id,address,state,recipient_id,sender_id,body,created_at) \
+                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13) {on_conflict}"
+            ),
+            params![mini_contract::new_id("ntf"), org, kind, task, comment, conversation, message, address, state, recipient, sender, body, mini_contract::now_ms()],
         )?;
         Ok(())
     }
     fn notifications(&mut self, org: &str, recipient: &str) -> MiniResult<Vec<Value>> {
         self.many(
             "SELECT n.id,n.task_id,n.comment_id,n.body,n.created_at,n.read_at,u.name,t.workspace_id,t.project_id,t.title, \
-             n.conversation_id,n.message_id,c.scope_kind,c.scope_id,c.workspace_id,c.title,n.kind,n.address \
+             n.conversation_id,n.message_id,c.scope_kind,c.scope_id,c.workspace_id,c.title,n.kind,n.address,n.state \
              FROM org_notifications n JOIN users u ON u.id=n.sender_id LEFT JOIN tasks t ON t.id=n.task_id LEFT JOIN conversations c ON c.id=n.conversation_id \
              WHERE n.org_id=?1 AND n.recipient_id=?2 ORDER BY n.created_at DESC LIMIT 100",
             params![org, recipient],
             |r| {
                 let mut v = serde_json::json!({"id":r.get::<_,String>(0)?,"body":r.get::<_,String>(3)?,"createdAt":r.get::<_,i64>(4)?,"readAt":r.get::<_,Option<i64>>(5)?,"sender":r.get::<_,String>(6)?});
                 if let Some(task) = r.get::<_, Option<String>>(1)? {
-                    if r.get::<_, String>(16)? == "task_assigned" {
-                        v["kind"] = "task_assigned".into();
+                    let kind = r.get::<_, String>(16)?;
+                    if kind == "task_assigned" || kind == "task_work" {
                         v["assignee"] = r.get::<_, Option<String>>(17)?.into();
+                        if kind == "task_work" {
+                            v["state"] = r.get::<_, Option<String>>(18)?.into();
+                        }
+                        v["kind"] = kind.into();
                     } else {
                         v["kind"] = "task".into();
                         v["commentId"] = r.get::<_, Option<String>>(2)?.into();
@@ -2184,15 +2419,15 @@ impl Tx for SqliteTx<'_> {
     }
     fn task_comments(&mut self, task_id: &str) -> MiniResult<Vec<TaskComment>> {
         self.many(
-            "SELECT id, task_id, author_id, via, body, created_at FROM task_comments WHERE task_id = ?1 ORDER BY created_at, id",
+            "SELECT id, task_id, author_id, via, body, created_at, from_address FROM task_comments WHERE task_id = ?1 ORDER BY created_at, id",
             [task_id],
             comment_row,
         )
     }
     fn insert_task_comment(&mut self, c: &TaskComment) -> MiniResult<()> {
         self.exec(
-            "INSERT INTO task_comments(id, task_id, author_id, via, body, created_at) VALUES (?1,?2,?3,?4,?5,?6)",
-            params![c.id, c.task_id, c.author_id, c.via, c.body, c.created_at],
+            "INSERT INTO task_comments(id, task_id, author_id, via, body, created_at, from_address) VALUES (?1,?2,?3,?4,?5,?6,?7)",
+            params![c.id, c.task_id, c.author_id, c.via, c.body, c.created_at, c.from.as_ref().map(Address::to_string)],
         )?;
         Ok(())
     }
@@ -2956,10 +3191,44 @@ mod tests {
         assert!(put("a2", "task_id", "'t'").is_err(), "an assignment names its address");
         assert!(put("a3", "task_id,comment_id,address", "'t','tc','user:v'").is_err(), "an assignment is not about a comment");
         assert!(c.execute("INSERT INTO org_notifications(id,org_id,kind,recipient_id,sender_id,body,created_at) VALUES('a4','o','other','v','u','x',3)", []).is_err());
+        assert!(put("a5", "task_id,address", "'t','bot:v/b'").is_err(), "one assignment row per task and recipient");
         // the task takes its notifications with it
         c.execute("DELETE FROM tasks WHERE id = 't'", []).unwrap();
         let left: i64 = c.query_row("SELECT COUNT(*) FROM org_notifications", [], |r| r.get(0)).unwrap();
         assert_eq!(left, 0);
+    }
+
+    /// The assignee, bot work and notification migrations run again over a database that has them (a rolled-back
+    /// `user_version`) without failing and without losing what they wrote: addresses, kinds, work.
+    #[test]
+    fn the_assignee_and_bot_work_migrations_can_run_twice() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = Connection::open(dir.path().join("portal.db")).unwrap();
+        c.pragma_update(None, "foreign_keys", "ON").unwrap();
+        migrate(&c).unwrap();
+        c.execute_batch(
+            "INSERT INTO users(id,email,name,password_hash,is_operator,created_at) VALUES('u','a@b.c','A','x',1,1),('v','v@b.c','V','x',0,1);
+             INSERT INTO orgs(id,slug,name,created_at,created_by) VALUES('o','acme','Acme',1,'u');
+             INSERT INTO workspaces(id,org_id,slug,name,created_at,created_by) VALUES('w','o','eng','Eng',1,'u');
+             INSERT INTO task_boards(id,scope_key,org_id,workspace_id,columns_json,created_at,updated_at) VALUES('b','w','o','w','[]',1,1);
+             INSERT INTO tasks(id,board_id,org_id,workspace_id,title,notes,column_id,position,labels_json,created_by,created_at,updated_at,updated_by,assignee,assignee_label,work_state,assigned_by)
+               VALUES('t','b','o','w','T','','todo',0,'[]','u',1,1,'u','bot:v/b','B','queued','user:u');
+             INSERT INTO org_notifications(id,org_id,kind,task_id,address,recipient_id,sender_id,body,created_at) VALUES('n','o','task_assigned','t','bot:v/b','v','u','T',2);
+             INSERT INTO org_notifications(id,org_id,kind,task_id,address,state,recipient_id,sender_id,body,created_at) VALUES('m','o','task_work','t','bot:v/b','done','u','v','T',3);",
+        )
+        .unwrap();
+        c.pragma_update(None, "user_version", version_of("ADD COLUMN assignee_label") - 1).unwrap();
+        migrate(&c).unwrap();
+        let task = c.query_row(&format!("SELECT {TASK_COLS} FROM tasks WHERE id = 't'"), [], task_row).unwrap();
+        assert_eq!((task.assignee, task.assignee_label.as_deref()), (Address::bot("v", "b"), Some("B")));
+        assert_eq!((task.work.map(|w| w.state), task.assigned_by), (Some(WorkState::Queued), Address::user("u")));
+        let kinds: Vec<(String, Option<String>, Option<String>)> = {
+            let mut st = c.prepare("SELECT kind, address, state FROM org_notifications ORDER BY id").unwrap();
+            let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap();
+            rows.map(Result::unwrap).collect()
+        };
+        assert_eq!(kinds, [("task_work".into(), Some("bot:v/b".into()), Some("done".into())), ("task_assigned".into(), Some("bot:v/b".into()), None)]);
+        assert_eq!(c.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0)).unwrap(), SCHEMA_VERSION);
     }
 
     /// A task mention written before migration 14 survives the rebuild of `org_notifications`, and a row can then point

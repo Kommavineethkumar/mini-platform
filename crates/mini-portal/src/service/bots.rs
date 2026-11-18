@@ -207,3 +207,133 @@ pub fn delete(tx: &mut dyn Tx, user: &User, org_key: &str, bot_id: &str) -> Mini
     audit(tx, Some(&org.id), Some(user), "bot.delete", "bot", &bot.id, json!({"name": bot.name, "workspaceId": bot.workspace_id}))?;
     Ok(json!({"ok": true}))
 }
+
+// ---------------------------------------------------------------- registered bots (org_bot_members)
+
+/// Bots one person may register in one org.
+pub const MAX_MEMBERS_PER_OWNER: usize = 50;
+
+fn member_view(tx: &mut dyn Tx, m: &BotMember, user: &User) -> MiniResult<Value> {
+    Ok(json!({
+        "address": m.address, "name": m.name, "role": m.role, "acceptsFrom": m.accepts_from, "workspaceId": m.workspace_id,
+        "owner": user_brief(tx, &m.owner_user_id)?, "mine": m.owner_user_id == user.id,
+        "createdAt": m.created_at, "updatedAt": m.updated_at,
+    }))
+}
+
+/// Whether `user` is someone whose work `m` starts on at once in some workspace: its owner, anyone in the org (`org`), or
+/// someone sharing a workspace with the owner (`team`). Which workspace counts for a task is decided per task
+/// (`tasks::work::assigner_in_scope`); this is what the bot list shows.
+fn accepts_user(tx: &mut dyn Tx, m: &BotMember, user: &User) -> MiniResult<bool> {
+    if m.owner_user_id == user.id {
+        return Ok(true);
+    }
+    let active = tx.org_member(&m.org_id, &user.id)?.is_some_and(|x| x.status == MemberStatus::Active && x.role != OrgRole::Guest);
+    Ok(match m.accepts_from {
+        AcceptsFrom::Owner => false,
+        AcceptsFrom::Org => active,
+        AcceptsFrom::Team => {
+            if !active {
+                return Ok(false);
+            }
+            let mut shared = false;
+            for w in tx.workspaces_for_org(&m.org_id)? {
+                let both = tx.scope_member_role(MemberScope::Workspace, &w.id, &user.id)?.is_some()
+                    && tx.scope_member_role(MemberScope::Workspace, &w.id, &m.owner_user_id)?.is_some();
+                if both {
+                    shared = true;
+                    break;
+                }
+            }
+            shared
+        }
+    })
+}
+
+/// `GET /orgs/{org}/bots/members`: the caller's own registered bots, and others' whose work starts on at once for the caller.
+pub fn members(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<Value> {
+    let org = find_org(tx, org_key)?;
+    perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
+    let mut out = Vec::new();
+    for m in tx.bot_members(&org.id)? {
+        let owner_active = tx.org_member(&org.id, &m.owner_user_id)?.is_some_and(|x| x.status == MemberStatus::Active);
+        if owner_active && accepts_user(tx, &m, user)? {
+            out.push(member_view(tx, &m, user)?);
+        }
+    }
+    Ok(json!({"bots": out}))
+}
+
+/// `PUT /orgs/{org}/bots/members {address, name, role?, acceptsFrom?, workspaceId?}`: the owner registers one of their bots,
+/// or changes its registration. Tasks the owner gave to a free-text agent of the same name, when no other of their bots has
+/// that name, move to the bot (not queued: nothing starts on its own); tasks of the bot take its new name.
+pub fn register_member(tx: &mut dyn Tx, user: &User, org_key: &str, body: Value) -> MiniResult<Value> {
+    let org = find_org(tx, org_key)?;
+    perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
+    if !tx.org_member(&org.id, &user.id)?.is_some_and(|m| m.status == MemberStatus::Active && m.role != OrgRole::Guest) {
+        return Err(MiniError::forbidden("Guests cannot register bots to take work."));
+    }
+    let address: Address = serde_json::from_value(body.get("address").cloned().unwrap_or(Value::Null))
+        .map_err(|_| MiniError::invalid("address is the bot's address, bot:<you>/<botId>."))?;
+    address.require_local()?;
+    if !address.is_bot() || address.owner() != user.id {
+        return Err(MiniError::forbidden("You can register only your own bots (bot:<you>/<botId>)."));
+    }
+    let name = clean_name(body.get("name").and_then(Value::as_str).unwrap_or_default(), "A bot name")?;
+    let role = text(&body, "role", MAX_ROLE, "The role")?.unwrap_or_default();
+    let accepts_from = match body.get("acceptsFrom").and_then(Value::as_str) {
+        None => AcceptsFrom::Owner,
+        Some(s) => AcceptsFrom::parse(s).map_err(|_| MiniError::invalid("acceptsFrom is owner, team or org."))?,
+    };
+    let workspace_id = match body.get("workspaceId").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+        Some(w) => Some(scope_workspace(tx, user, &org, w)?),
+        None => None,
+    };
+    let before = tx.bot_member(&org.id, &address)?;
+    let mine: Vec<BotMember> = tx.bot_members(&org.id)?.into_iter().filter(|m| m.owner_user_id == user.id).collect();
+    if before.is_none() && mine.len() >= MAX_MEMBERS_PER_OWNER {
+        return Err(MiniError::invalid(format!("You can register at most {MAX_MEMBERS_PER_OWNER} bots in an organization.")));
+    }
+    let now = now_ms();
+    let m = BotMember {
+        org_id: org.id.clone(),
+        address: address.clone(),
+        owner_user_id: user.id.clone(),
+        name: name.clone(),
+        role,
+        accepts_from,
+        workspace_id,
+        created_at: before.as_ref().map(|b| b.created_at).unwrap_or(now),
+        updated_at: now,
+    };
+    tx.put_bot_member(&m)?;
+    tx.rename_bot_tasks(&org.id, &address, &name)?;
+    let same_name = mine.iter().filter(|x| x.address != address && x.name.eq_ignore_ascii_case(&name)).count();
+    let adopted = if same_name == 0 { tx.adopt_legacy_bot_tasks(&org.id, &user.id, &name, &address)? } else { Vec::new() };
+    audit(
+        tx,
+        Some(&org.id),
+        Some(user),
+        if before.is_some() { "bot.member.update" } else { "bot.member.register" },
+        "bot_member",
+        &address.to_string(),
+        json!({"address": address, "name": name, "acceptsFrom": accepts_from, "workspaceId": m.workspace_id, "adoptedTasks": adopted}),
+    )?;
+    Ok(json!({"bot": member_view(tx, &m, user)?, "adoptedTasks": adopted}))
+}
+
+/// `DELETE /orgs/{org}/bots/members?address=`: the owner takes a bot off the register. Tasks it has keep it as their assignee
+/// until someone reassigns them; nobody can give it new work.
+pub fn unregister_member(tx: &mut dyn Tx, user: &User, org_key: &str, address: &str) -> MiniResult<Value> {
+    let org = find_org(tx, org_key)?;
+    perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
+    let address = Address::parse(address).ok_or_else(|| MiniError::invalid("address is the bot's address, bot:<you>/<botId>."))?;
+    if !address.is_bot() || !address.is_local() || address.owner() != user.id {
+        return Err(MiniError::forbidden("You can unregister only your own bots."));
+    }
+    let removed = tx.delete_bot_member(&org.id, &address)?;
+    if removed {
+        audit(tx, Some(&org.id), Some(user), "bot.member.unregister", "bot_member", &address.to_string(), json!({"address": address}))?;
+    }
+    Ok(json!({"ok": true, "removed": removed}))
+}

@@ -1,0 +1,293 @@
+//! A bot's task as work (docs/design/company-and-federation.md § 2): assigning a registered bot queues the task; its owner's
+//! host claims it, the owner's Agent runs it and reports back. The work is portal state, moved only by compare-and-set along
+//! [`TRANSITIONS`], only by the bot's owner, so two devices of one owner never run the same task. Events only wake the puller.
+
+use super::{audit, find_task, require, task_json, Names, Scope, TaskRow};
+use crate::boardcfg;
+use crate::model::*;
+use crate::perm::{self, Perm, Target};
+use crate::store::Tx;
+use mini_contract::{now_ms, ErrorCode, MiniError, MiniResult};
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+/// A claim (or a run) that has not moved for this long is taken to be dead: another of the owner's hosts may claim it again.
+pub const RECLAIM_AFTER_MS: i64 = 15 * 60_000;
+/// How deep lead bots may split work: a task, its subtask, and two more levels.
+pub const MAX_SUBTASK_DEPTH: usize = 3;
+const MAX_HOST: usize = 64;
+const MAX_ERROR: usize = 500;
+
+use WorkState::*;
+
+/// Every move work may make. Leaving `claimed` or `running` is the claiming host's alone, except a stale claim, which any of
+/// the owner's hosts may take back (`claimed`/`running` → `claimed` after [`RECLAIM_AFTER_MS`]).
+pub const TRANSITIONS: &[(WorkState, WorkState)] = &[
+    (Queued, Claimed),
+    (Claimed, Running),
+    (Claimed, WaitingOwner),
+    (Claimed, Queued),
+    (Claimed, Failed),
+    (Running, Done),
+    (Running, Failed),
+    (Running, WaitingOwner),
+    (WaitingOwner, Claimed),
+    (WaitingOwner, Done),
+    (WaitingOwner, Failed),
+    (Failed, Queued),
+    (Done, Queued),
+];
+
+pub fn allowed(from: WorkState, to: WorkState) -> bool {
+    TRANSITIONS.contains(&(from, to))
+}
+
+/// The work a new assignee starts: a bot's task is queued, anyone else's has none.
+pub fn starts(assignee: Option<&Address>) -> Option<TaskWork> {
+    assignee.filter(|a| a.is_bot()).map(|_| TaskWork { state: Queued, wait: None, host: None, claimed_at: None, error: None })
+}
+
+pub fn json(w: &TaskWork) -> Value {
+    json!({"state": w.state, "wait": w.wait, "host": w.host, "claimedAt": w.claimed_at, "error": w.error})
+}
+
+/// `as` on a request: one of the caller's own registered bots (a lead bot acting for its owner).
+pub fn acting_bot(tx: &mut dyn Tx, user: &User, org_id: &str, a: &Address) -> MiniResult<Address> {
+    a.require_local()?;
+    if !a.is_bot() || a.owner() != user.id {
+        return Err(MiniError::forbidden("You can act only as one of your own bots."));
+    }
+    tx.bot_member(org_id, a)?.ok_or_else(|| MiniError::invalid("That bot is not registered to take work."))?;
+    Ok(a.clone())
+}
+
+/// How many parents a task has (0 for a task nobody split), counted up to one past the cap.
+fn depth(tx: &mut dyn Tx, mut t: TaskRow) -> MiniResult<usize> {
+    let mut n = 0;
+    while let Some(p) = t.parent_id.clone() {
+        n += 1;
+        if n > MAX_SUBTASK_DEPTH {
+            break;
+        }
+        match tx.task_by_id(&p)? {
+            Some(parent) => t = parent,
+            None => break,
+        }
+    }
+    Ok(n)
+}
+
+/// The parent of a new subtask: in the org and readable, not too deep, and for a lead bot one it was given itself.
+pub fn subtask_parent(tx: &mut dyn Tx, user: &User, org_id: &str, id: &str, lead: Option<&Address>) -> MiniResult<String> {
+    let parent = find_task(tx, id).ok().filter(|p| p.org_id == org_id).ok_or_else(|| MiniError::invalid("The parent task is not in this organization."))?;
+    require(tx, user, Perm::ReadTasks, &Scope::of_task(&parent))?;
+    if lead.is_some_and(|l| parent.assignee.as_ref() != Some(l)) {
+        return Err(MiniError::forbidden("A lead bot splits only a task it was given."));
+    }
+    if depth(tx, parent.clone())? + 1 > MAX_SUBTASK_DEPTH {
+        return Err(MiniError::invalid(format!("Work can be split at most {MAX_SUBTASK_DEPTH} levels deep.")).with_detail(json!({"code": "subtask_depth"})));
+    }
+    Ok(parent.id)
+}
+
+/// Whether the bot's `accepts_from` covers whoever assigned the task, so its work starts without its owner. The owner (or a
+/// lead bot of theirs) always is; `team` means the assigner and the owner are both members of the task's workspace.
+pub fn assigner_in_scope(tx: &mut dyn Tx, t: &TaskRow, member: Option<&BotMember>) -> MiniResult<bool> {
+    let (Some(by), Some(bot)) = (&t.assigned_by, &t.assignee) else { return Ok(false) };
+    if !by.is_local() {
+        return Ok(false);
+    }
+    if by.owner() == bot.owner() {
+        return Ok(true);
+    }
+    let Some(m) = member else { return Ok(false) };
+    let active = |tx: &mut dyn Tx, id: &str| -> MiniResult<bool> { Ok(tx.org_member(&t.org_id, id)?.is_some_and(|m| m.status == MemberStatus::Active && m.role != OrgRole::Guest)) };
+    Ok(match m.accepts_from {
+        AcceptsFrom::Owner => false,
+        AcceptsFrom::Org => active(tx, &by.owner())?,
+        AcceptsFrom::Team => {
+            let in_ws = |tx: &mut dyn Tx, id: &str| -> MiniResult<bool> { Ok(tx.scope_member_role(MemberScope::Workspace, &t.workspace_id, id)?.is_some()) };
+            active(tx, &by.owner())? && in_ws(tx, &by.owner())? && in_ws(tx, &bot.owner())?
+        }
+    })
+}
+
+/// The caller's own bot task, or `not_found` (the work of someone else's bot is not theirs to see or move).
+fn own_bot_task(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<TaskRow> {
+    let t = find_task(tx, id)?;
+    require(tx, user, Perm::ReadTasks, &Scope::of_task(&t))?;
+    match &t.assignee {
+        Some(a) if a.is_bot() && a.is_local() && a.owner() == user.id => Ok(t),
+        _ => Err(MiniError::not_found("That task is not assigned to one of your bots.")),
+    }
+}
+
+/// What the owner's Agent needs to run one task: the task, the bot's registration and whether its work starts on its own.
+fn work_view(tx: &mut dyn Tx, user: &User, t: &TaskRow, names: &mut Names) -> MiniResult<Value> {
+    let sc = Scope::of_task(t);
+    let cfg = boardcfg::load_board_config(tx, &sc.org_id, &sc.workspace_id, sc.project_id.as_deref())?;
+    let count = tx.task_comments(&t.id)?.len() as i64;
+    let member = match &t.assignee {
+        Some(a) => tx.bot_member(&t.org_id, a)?,
+        None => None,
+    };
+    let in_scope = assigner_in_scope(tx, t, member.as_ref())?;
+    let assigner = match &t.assigned_by {
+        Some(a) => names.user(tx, &a.owner())?["name"].clone(),
+        None => Value::Null,
+    };
+    let mut v = task_json(tx, user, names, t, count, &cfg.fields)?;
+    v["assignerInScope"] = json!(in_scope);
+    v["assignedByName"] = assigner;
+    v["depth"] = json!(depth(tx, t.clone())?);
+    v["bot"] = match member {
+        Some(m) => json!({"address": m.address, "name": m.name, "role": m.role, "acceptsFrom": m.accepts_from, "workspaceId": m.workspace_id}),
+        None => Value::Null,
+    };
+    // the board's columns, so a finished run can move the task to review
+    v["columns"] = json!(cfg.columns);
+    Ok(v)
+}
+
+/// `GET /tasks/{id}/work`: one of the caller's bot tasks, as their Agent runs it.
+pub fn get(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
+    let t = own_bot_task(tx, user, id)?;
+    let mut names = Names::default();
+    Ok(json!({"task": work_view(tx, user, &t, &mut names)?}))
+}
+
+#[derive(Debug, Clone, Deserialize, Default)]
+pub struct WorkQuery {
+    /// Only `me`: work is listed for its owner.
+    pub owner: Option<String>,
+}
+
+/// `GET /orgs/{org}/work?owner=me`: the caller's bots' tasks whose work is not done, oldest first.
+pub fn list(tx: &mut dyn Tx, user: &User, org_key: &str, q: &WorkQuery) -> MiniResult<Value> {
+    let org = crate::service::find_org(tx, org_key)?;
+    perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
+    if q.owner.as_deref().is_some_and(|o| o != "me" && o != user.id) {
+        return Err(MiniError::forbidden("Work is listed for its owner only (owner=me)."));
+    }
+    let mut names = Names::default();
+    let mut out = Vec::new();
+    for t in tx.work_for_owner(&org.id, &user.id)? {
+        if perm::can(tx, user, Perm::ReadTasks, &Scope::of_task(&t).target())? {
+            out.push(work_view(tx, user, &t, &mut names)?);
+        }
+    }
+    Ok(json!({"tasks": out}))
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkIn {
+    pub from: WorkState,
+    pub to: WorkState,
+    /// The host doing this: it holds the claim from `claimed` until the work leaves `running`.
+    pub host: String,
+    /// For `waiting_owner`: what it waits for (default `start`).
+    #[serde(default)]
+    pub wait: Option<WorkWait>,
+    /// Why it failed or waits, in a line.
+    #[serde(default)]
+    pub error: Option<String>,
+}
+
+fn conflict(t: &TaskRow, why: &str) -> MiniError {
+    MiniError::new(ErrorCode::Conflict, why.to_string())
+        .with_detail(json!({"code": "work_changed", "work": t.work.as_ref().map(json)}))
+}
+
+/// `POST /tasks/{id}/work {from, to, host, wait?, error?}`: one compare-and-set along [`TRANSITIONS`], by the bot's owner.
+/// `from` must be the state the task is in now. Leaving `claimed`/`running` needs the claiming `host`, unless the claim is
+/// stale and the move takes it back (`→ claimed`). The assigner is told when the work is done, failed or waits.
+pub fn transition(tx: &mut dyn Tx, user: &User, id: &str, input: WorkIn) -> MiniResult<Value> {
+    let t = own_bot_task(tx, user, id)?;
+    let host = input.host.trim();
+    if host.is_empty() || host.len() > MAX_HOST || !host.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | ':')) {
+        return Err(MiniError::invalid(format!("host is 1–{MAX_HOST} letters, digits and _ - . :")));
+    }
+    let now = now_ms();
+    let cur = t.work.clone().ok_or_else(|| conflict(&t, "This task has no work to move."))?;
+    if cur.state != input.from {
+        return Err(conflict(&t, "The work moved meanwhile."));
+    }
+    let reclaim = matches!(input.from, Claimed | Running) && input.to == Claimed;
+    if !reclaim && !allowed(input.from, input.to) {
+        return Err(MiniError::invalid(format!("Work cannot go from {} to {}.", input.from, input.to)));
+    }
+    let fence = if reclaim {
+        WorkFence::StaleBefore(now - RECLAIM_AFTER_MS)
+    } else if matches!(input.from, Claimed | Running) {
+        WorkFence::Host(host)
+    } else {
+        WorkFence::Any
+    };
+    let error = input.error.as_deref().map(str::trim).filter(|e| !e.is_empty()).map(|e| e.chars().filter(|c| !c.is_control()).take(MAX_ERROR).collect::<String>());
+    let next = TaskWork {
+        state: input.to,
+        wait: (input.to == WaitingOwner).then(|| input.wait.unwrap_or(WorkWait::Start)),
+        // a claim names its host from `claimed` on; queued work belongs to no host
+        host: (input.to != Queued).then(|| host.to_string()),
+        claimed_at: match input.to {
+            Claimed => Some(now),
+            Queued => None,
+            _ => cur.claimed_at.or(Some(now)),
+        },
+        error: matches!(input.to, Failed | WaitingOwner).then_some(error).flatten(),
+    };
+    if !tx.task_work_swap(&t.id, input.from, fence, &next, now)? {
+        let fresh = find_task(tx, &t.id)?;
+        return Err(conflict(&fresh, if reclaim { "Another host holds this work, and its claim is not stale yet." } else { "Another host holds this work, or it moved meanwhile." }));
+    }
+    let bot = t.assignee.clone().expect("own_bot_task checked the assignee");
+    if matches!(input.to, Done | Failed | WaitingOwner) {
+        if let Some(by) = t.assigned_by.as_ref().filter(|by| by.is_local() && by.owner() != user.id) {
+            tx.notification_put(&t.org_id, NotificationAbout::TaskWork { task: &t.id, assignee: &bot, state: input.to }, &by.owner(), &user.id, &t.title)?;
+        }
+    }
+    let owner = bot.owner().into_owned();
+    audit(
+        tx,
+        &t.org_id,
+        user,
+        None,
+        "task.work",
+        "task",
+        &t.id,
+        json!({
+            "title": t.title, "assignee": bot, "assigneeLabel": t.assignee_label, "owner": owner,
+            "from": input.from, "to": input.to, "wait": next.wait, "host": next.host, "error": next.error,
+            "workspaceId": t.workspace_id, "projectId": t.project_id,
+        }),
+    )?;
+    let t = find_task(tx, &t.id)?;
+    let mut names = Names::default();
+    Ok(json!({"task": work_view(tx, user, &t, &mut names)?}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_transition_table_is_the_work_life_cycle() {
+        // forward through a run, and the owner's ways back in
+        for (a, b) in [(Queued, Claimed), (Claimed, Running), (Running, Done), (Running, WaitingOwner), (WaitingOwner, Claimed), (Failed, Queued)] {
+            assert!(allowed(a, b), "{a} -> {b}");
+        }
+        // never skipping the claim, never leaving done or failed except back to the queue, never rerunning in place
+        for (a, b) in [(Queued, Running), (Queued, Done), (Done, Running), (Failed, Running), (Running, Queued), (Done, Failed), (Running, Running)] {
+            assert!(!allowed(a, b), "{a} -> {b}");
+        }
+        assert!(TRANSITIONS.iter().all(|(a, b)| a != b), "no state moves to itself");
+    }
+
+    #[test]
+    fn only_a_bot_assignee_starts_work() {
+        assert_eq!(starts(Address::bot("u", "b").as_ref()).map(|w| w.state), Some(Queued));
+        assert!(starts(Address::user("u").as_ref()).is_none());
+        assert!(starts(None).is_none());
+    }
+}

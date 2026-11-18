@@ -359,7 +359,7 @@ async fn seed_team_board(s: &PortalState, op: &User, eng_id: &str, users: &std::
                 let made = tasks::create_task(tx, &who(creator)?, &scope, t)?;
                 let id = made["task"]["id"].as_str().unwrap_or_default().to_string();
                 for (author, body) in comments {
-                    tasks::add_comment(tx, &who(author)?, &id, CommentIn { body: (*body).into(), via: None })?;
+                    tasks::add_comment(tx, &who(author)?, &id, CommentIn { body: (*body).into(), via: None, from: None })?;
                 }
                 Ok(())
             };

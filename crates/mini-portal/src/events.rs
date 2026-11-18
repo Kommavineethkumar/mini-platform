@@ -457,6 +457,7 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
         "task.update" => "task.updated",
         "task.move" => "task.moved",
         "task.assign" => "task.assigned",
+        "task.work" => "task.work",
         "task.delete" => "task.deleted",
         "task.comment" => "task.commented",
         "task.reaction" => "task.reacted",
@@ -495,6 +496,7 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
         | "task.updated"
         | "task.moved"
         | "task.assigned"
+        | "task.work"
         | "task.deleted"
         | "task.commented"
         | "task.reacted"

@@ -823,6 +823,60 @@ pub enum NotificationAbout<'a> {
     Message { conversation: &'a str, message: &'a str },
     /// The task was assigned to `assignee`: the recipient, or one of the recipient's bots.
     TaskAssigned { task: &'a str, assignee: &'a Address },
+    /// The bot `assignee` the recipient gave the task to moved its work to `state` (done, failed, waiting for its owner).
+    TaskWork { task: &'a str, assignee: &'a Address, state: WorkState },
+}
+
+str_enum!(
+    /// Whose work a registered bot starts on at once (docs/design/company-and-federation.md § 2): its owner only, people who share
+    /// the task's workspace (team) with the owner, or anyone in the org. Anyone else's work waits for the owner to start it.
+    AcceptsFrom { Owner => "owner", Team => "team", Org => "org" }
+);
+
+/// A bot its owner registered at the portal (`org_bot_members`): only a registered bot can be assigned a task.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BotMember {
+    pub org_id: String,
+    /// `bot:<owner>/<botId>`, always local.
+    pub address: Address,
+    pub owner_user_id: String,
+    pub name: String,
+    pub role: String,
+    pub accepts_from: AcceptsFrom,
+    /// The workspace whose Agent holds the bot: its owner's devices run its work there.
+    pub workspace_id: Option<String>,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+str_enum!(
+    /// Where a bot's task is in its work: `queued → claimed → running → waiting_owner → done | failed` (`tasks::TRANSITIONS`).
+    WorkState { Queued => "queued", Claimed => "claimed", Running => "running", WaitingOwner => "waiting_owner", Done => "done", Failed => "failed" }
+);
+
+str_enum!(
+    /// What a task `waiting_owner` waits for: the owner to start work someone else gave the bot, to answer an approval the
+    /// headless run could not ask, or to let a result go to people other than the owner.
+    WorkWait { Start => "start", Approval => "approval", Result => "result" }
+);
+
+/// What else must hold for a work compare-and-set: nothing, the claim is this host's, or the claim is older than a time.
+#[derive(Debug, Clone, Copy)]
+pub enum WorkFence<'a> {
+    Any,
+    Host(&'a str),
+    StaleBefore(i64),
+}
+
+/// A bot task's work, as the portal keeps it: the state, which host holds it and since when.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TaskWork {
+    pub state: WorkState,
+    /// Set exactly when `state` is `waiting_owner`.
+    pub wait: Option<WorkWait>,
+    pub host: Option<String>,
+    pub claimed_at: Option<i64>,
+    pub error: Option<String>,
 }
 
 #[cfg(test)]
