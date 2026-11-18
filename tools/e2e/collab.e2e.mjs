@@ -1044,6 +1044,51 @@ async function messagesOwnBots() {
   } finally { ma.close(); agentRec.close(); await browser.close(); await model.close(); }
 }
 
+// ================================================================== company (docs/design/company-and-federation.md § Verification)
+
+/** A assigns a task to B: B's host event stream carries `task.assigned` and B has a `task_assigned` notification. */
+async function orgAssignNotify() {
+  const m = (metrics.scenarios["org-assign-notify"] = {});
+  m.feedLiveMs = await feedsLive(roomName("assign"));
+  const [alice, bob] = [await userOf(A), await userOf(B)];
+  const pa = (method, path, body) => A.call(method, `/api/v1/portal/${A.acct}/${path}`, body).then((r) => r.json);
+  const inbox = async (h) => (await h.call("GET", `/api/v1/portal/${h.acct}/orgs/${ORG}/notifications`)).json.notifications ?? [];
+  const assigned = (rec, id, from) => rec.wait(`task.assigned for ${id}`, (ev) => ev.type === "portal.event" && ev.action === "task.assigned" && ev.targetId === id, 15000, from);
+
+  // to Bob himself
+  let t = now();
+  const task = (await pa("POST", `workspaces/${enc(WS)}/tasks`, { title: `Bob's task ${run}`, assignee: `user:${bob}` })).task;
+  must(task.assignee === `user:${bob}` && task.assigneeLabel === people.bob.name, "the task was not stored with Bob's address", task);
+  const f = await assigned(B.shellRec, task.id, t);
+  m.onBHostMs = r1(f.at - t);
+  must(f.ev.detail?.assignee === `user:${bob}` && f.ev.detail?.owner === bob && f.ev.actorId === alice, "B's task.assigned does not name Bob as the assignee", f.ev);
+  const n = await until("B's task_assigned notification", async () => (await inbox(B)).find((x) => x.kind === "task_assigned" && x.taskId === task.id), 10000, 200);
+  must(n.assignee === `user:${bob}` && n.title === task.title && !n.readAt, "B's notification does not point at the task", n);
+  m.notification = { kind: n.kind, assignee: "user:<bob>" };
+
+  // to one of Bob's bots: Bob answers for it, so Bob is told
+  t = now();
+  const helper = `bot:${bob}/helper-${run}`;
+  const botTask = (await pa("POST", `workspaces/${enc(WS)}/tasks`, { title: `Bob's bot task ${run}`, assignee: helper, assigneeLabel: "Helper" })).task;
+  const fb = await assigned(B.shellRec, botTask.id, t);
+  m.botOnBHostMs = r1(fb.at - t);
+  must(fb.ev.detail?.owner === bob && fb.ev.detail?.assigneeLabel === "Helper", "the bot's assignment is not addressed to Bob", fb.ev);
+  const nb = await until("B's notification for the bot", async () => (await inbox(B)).find((x) => x.taskId === botTask.id), 10000, 200);
+  must(nb.kind === "task_assigned" && nb.assignee === helper, "B's bot notification names the wrong address", nb);
+
+  // Alice assigns her own bot: announced (her host would route the work) but nobody is notified
+  t = now();
+  const own = (await pa("POST", `workspaces/${enc(WS)}/tasks`, { title: `Alice's bot task ${run}`, assignee: `bot:${alice}/triage` })).task;
+  await assigned(A.shellRec, own.id, t);
+  must(!(await inbox(A)).some((x) => x.taskId === own.id), "Alice was notified of her own assignment");
+  must(!(await inbox(B)).some((x) => x.taskId === own.id), "Bob was notified of Alice's bot's task");
+  // an address on another portal is refused by name
+  const remote = await A.call("POST", `/api/v1/portal/${A.acct}/workspaces/${enc(WS)}/tasks`, { title: "remote", assignee: `user:${bob}@other.test` }, { allow: [400] });
+  must(remote.status === 400 && remote.json?.error?.detail?.code === "federation_disabled", "a remote assignee was not refused as federation_disabled", remote.json);
+  m.remoteAssignee = remote.json.error.detail.code;
+  return m;
+}
+
 const SCENARIOS = [
   // latency first: it must not run on a portal that was just restarted (cold caches, reconnecting hosts)
   { name: "latency", run: latency },
@@ -1064,6 +1109,8 @@ const SCENARIOS = [
   { name: "messages-own-bots", run: messagesOwnBots },
   { name: "messages-nonmember", run: messagesNonmember },
   { name: "messages-grant", run: messagesGrant },
+  // ---- company
+  { name: "org-assign-notify", run: orgAssignNotify },
 ];
 
 // ================================================================== main
@@ -1171,6 +1218,8 @@ if (BM?.commits) lines.push("", `canvas-big-move: ${BM.shapes} shapes moved by $
 if (OB?.stages) lines.push(`messages-own-bots: ${Object.entries(OB.stages).map(([k, v]) => `${k} ${typeof v === "object" ? JSON.stringify(v) : v}`).join("; ")}`);
 if (MB?.hops) lines.push(`messages-bot-loop: fresh mails between two bots, hops ${MB.hops.join(",")}; the 9th ${MB.ninth?.status} ${MB.ninth?.code}; after a person wrote, the bot's next is hop ${MB.afterPerson}`);
 if (MN?.history) lines.push(`messages-nonmember: Dana (same workspace, not a member): app events ${MN.eventsOnDanaApp}, shell frames ${MN.framesOnDanaShell}; history ${MN.history.join(" ")}; get ${MN.get.join(" ")}; listed ${MN.listed}; send ${MN.send.join(" ")}; leave ${MN.leave?.join(" ")}`);
+const OA = metrics.scenarios["org-assign-notify"];
+if (OA?.onBHostMs != null) lines.push(`org-assign-notify: A's assignment on B's host after ${OA.onBHostMs} ms (to B's bot ${OA.botOnBHostMs} ms); B's notification ${OA.notification?.kind}; a remote assignee is ${OA.remoteAssignee}`);
 if (MG?.undeclared) lines.push(`messages-grant: ${MG.undeclared.app} (never asked) ${MG.undeclared.status} ${MG.undeclared.code}${MG.declined ? `; ${MG.declined.app} (declined) ${MG.declined.status} ${MG.declined.code}` : ""}`);
 writeFileSync(join(out, "summary.txt"), redact(lines.join("\n")) + "\n");
 // last: no credential made it into the artifacts

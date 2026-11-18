@@ -6177,8 +6177,8 @@
   {
     "packageId": "dev.mini.dashboard",
     "version": "1.2.0",
-    "sha256": "470362601c9e8722687a64f6dd811d9935815e4868cc3ae91ed9864d9d393bd2",
-    "size": 203137,
+    "sha256": "2664d6c31df8855b3a575100829682063e62fbd61785681bedfb9228a4630c55",
+    "size": 203430,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
@@ -8398,8 +8398,8 @@
   {
     "packageId": "dev.mini.portal",
     "version": "0.1.0",
-    "sha256": "8b334465bed252e19ccc9bfd875d4204f36b783c9269bf50b9f6c98936c934a9",
-    "size": 264723,
+    "sha256": "2bdb5acc1aa58e37235983520c9b8033005c61622d737f7ebf4886622dfdb162",
+    "size": 265185,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
@@ -10433,8 +10433,8 @@
   {
     "packageId": "dev.mini.teamboard",
     "version": "1.0.0",
-    "sha256": "c888159d840c32e2d80205d1d210db6e60923991fe8e83fa26f80e18115b906b",
-    "size": 209693,
+    "sha256": "0362bfeef6f18aac7e49149a91ecb68ebbde75021f51c7852a87fcbed2ed78fd",
+    "size": 211512,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
@@ -10480,7 +10480,7 @@
             "properties": {
               "assignee": {
                 "type": "string",
-                "description": "\"me\", \"unassigned\", \"agents\" (any agent), a person's name or email, or \"agent:<name>\""
+                "description": "\"me\", \"unassigned\", \"bots\" (any bot or agent), \"mybots\", a person's name or email, an address (user:<id> or bot:<ownerId>/<botId>), or \"agent:<name>\""
               },
               "column": {
                 "type": "string",
@@ -10590,7 +10590,7 @@
               },
               "assignee": {
                 "type": "string",
-                "description": "\"me\", a person's name or email, or \"agent:<name>\""
+                "description": "\"me\", a person's name or email, an address (user:<id> or bot:<ownerId>/<botId>), or \"agent:<name>\""
               },
               "due": {
                 "type": "string",
@@ -10651,7 +10651,7 @@
                   "string",
                   "null"
                 ],
-                "description": "\"me\", a person's name or email, \"agent:<name>\", or null to unassign"
+                "description": "\"me\", a person's name or email, an address (user:<id> or bot:<ownerId>/<botId>), \"agent:<name>\", or null to unassign"
               },
               "due": {
                 "type": [
