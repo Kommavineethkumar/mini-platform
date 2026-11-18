@@ -1,0 +1,672 @@
+// Collab harness: one real `mini portal` and two real `mini serve` hosts as two people in one org and workspace, proving how
+// team rooms (`mini.collab`) sync between hosts (docs/design/collaboration-framework.md § Verification).
+//
+//   node tools/e2e/collab.e2e.mjs [--binary target/debug/mini] [--out DIR] [--only latency,converge-props]
+//                                 [--app dev.mini.notes] [--room e2e] [--latency-writes 200] [--converge-ms 90000]
+//
+// Three drivers, all against the hosts' real HTTP API with the app's own token (POST /api/v1/apps/{id}/token, the shell's way):
+//   * raw: POST /api/v1/collab/workspace/{ws}/{room}/ops as the SDK would send it (converge, delete, standalone, latency).
+//   * sdk: the real SDK room (sdk/js/src/collab.ts createCollabRoom + teamDriver, bundled with esbuild at start) running in
+//     Node, with the real HostClient, host kv and host events socket, and the scope built as the shell's scopeFor() builds
+//     it. The offline queue lives in that driver (kv under collab/v1/t/...), not in the host, so the offline scenarios drive
+//     it here. Not driven this way: the shell bridge (collab.local relay between windows of one device).
+//   * ui: notes-ui-live opens the real shell served by host A in Chrome (playwright-core) with Notes, to confirm what a person
+//     sees. Needs Chrome (CHROME=...); without it that check is inconclusive.
+// The app and room are flags so dev.mini.canvas can be swapped in (notes-ui-live is Notes-only). Everything runs on
+// disposable profiles, data dirs and ports. Exit code: 0 all ok, 1 a check failed, 2 only inconclusive ones.
+// Artifacts in --out: metrics.json, checks.json, summary.txt, portal-*.log, host-*.log, *.file.log (scrubbed). Credentials (setup code,
+// passwords, invite, shell, app and portal tokens) are never printed or written: redact() scrubs every value the harness saw,
+// and a last check greps --out for each one.
+import { execFileSync, spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const root = resolve(here, "../..");
+const val = (name, fallback) => { const i = process.argv.indexOf(name); return i > 0 && process.argv[i + 1] && !process.argv[i + 1].startsWith("--") ? process.argv[i + 1] : fallback; };
+const binary = resolve(val("--binary", process.env.MINI_E2E_BINARY ?? join(root, "target/debug/mini")));
+const out = resolve(val("--out", join(tmpdir(), `mini-collab-e2e/run-${new Date().toISOString().replace(/[:.]/g, "-")}`)));
+const only = new Set((val("--only", "") || "").split(",").map((s) => s.trim()).filter(Boolean));
+const APP = val("--app", "dev.mini.notes");
+const ROOM = val("--room", "e2e");
+const LATENCY_WRITES = Number(val("--latency-writes", 200));
+const CONVERGE_MS = Number(val("--converge-ms", 90000));
+const REPLAY_BUFFER = 1024; // crates/mini-portal/src/events.rs: replay events kept per org
+const HOST_POLL_MS = 5000; // crates/mini-host/src/portal.rs DEFAULT_POLL_MS (the JSON fallback when SSE is refused)
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const now = () => performance.now();
+const freePort = () => new Promise((ok, no) => { const s = createServer(); s.once("error", no); s.listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => ok(port)); }); });
+const enc = encodeURIComponent;
+const run = Date.now().toString(36);
+const say = (m) => console.log(`[collab-e2e ${new Date().toISOString().slice(11, 19)}] ${m}`);
+
+// ---- credentials: every secret value the harness handles is registered here and scrubbed from anything written or printed
+const secrets = new Set();
+const secret = (v) => { if (typeof v === "string" && v.length >= 6) secrets.add(v); return v; };
+const redact = (x) => {
+  let s = typeof x === "string" ? x : x instanceof Error ? (x.stack ?? x.message) : JSON.stringify(x);
+  for (const v of secrets) s = s.split(v).join("[redacted]");
+  return s.replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}/g, "$1[redacted]").replace(/([?&]token=)[^&\s"]+/g, "$1[redacted]").replace(/(Setup code:\s*)\S+/g, "$1[redacted]");
+};
+
+// ---- checks
+class Inconclusive extends Error {}
+const checks = [];
+const metrics = { meta: { binary, app: APP, room: ROOM, node: process.version, startedAt: new Date().toISOString() }, scenarios: {} };
+async function check(name, fn) {
+  const t = Date.now();
+  try { const detail = await fn(); checks.push({ name, status: "ok", ms: Date.now() - t, detail: detail ?? null }); say(`ok   ${name}`); }
+  catch (e) {
+    const status = e instanceof Inconclusive ? "inconclusive" : "fail";
+    checks.push({ name, status, ms: Date.now() - t, error: redact(e.stack?.split("\n").slice(0, 4).join(" | ") ?? String(e)), detail: e.detail ?? null });
+    say(`${status === "fail" ? "FAIL" : "INCONCLUSIVE"} ${name}: ${redact(e.message).slice(0, 400)}`);
+  }
+}
+const must = (cond, message, detail) => { if (!cond) { const e = new Error(message); e.detail = detail; throw e; } };
+const until = async (what, fn, ms = 20000, step = 100) => { const end = Date.now() + ms; for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) throw new Error(`timed out after ${ms} ms waiting for ${what}`); await sleep(step); } };
+const pct = (xs, p) => { const s = [...xs].sort((a, b) => a - b); return s.length ? s[Math.min(s.length - 1, Math.ceil((p / 100) * s.length) - 1)] : null; };
+const r1 = (x) => (x == null ? null : Math.round(x * 10) / 10);
+/** JSON with sorted keys: two values that are equal as objects compare equal whatever the field order. */
+const canon = (v) => JSON.stringify(v, (_, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
+
+// ---- processes
+const procs = [];
+const tmpRoot = mkdtempSync(join(tmpdir(), "mini-collab-e2e-"));
+function spawnMini(label, args, home) {
+  const p = { label, log: "", proc: null, home };
+  p.proc = spawn(binary, args, { env: { ...process.env, MINI_KEYSTORE: "keyfile", MINI_HOME: home, MINI_LOG_DIR: join(home, "logs") }, stdio: ["ignore", "pipe", "pipe"] });
+  p.proc.stdout.on("data", (d) => { p.log += d; }); p.proc.stderr.on("data", (d) => { p.log += d; });
+  procs.push(p);
+  return p;
+}
+const stop = async (p, signal = "SIGTERM") => { if (!p?.proc || p.proc.exitCode !== null || p.proc.signalCode) return; p.proc.kill(signal); await new Promise((r) => { p.proc.once("exit", r); setTimeout(r, 4000); }); };
+
+// ---- portal (one data dir and port for the whole run, so a restart is the same portal)
+const portal = { port: 0, url: "", data: join(tmpRoot, "portal-data"), home: join(tmpRoot, "portal-home"), p: null, logs: [] };
+async function startPortal() {
+  mkdirSync(portal.home, { recursive: true });
+  portal.port ||= await freePort();
+  portal.url = `http://127.0.0.1:${portal.port}`;
+  const p = spawnMini("portal", ["portal", "--data", portal.data, "--listen", `127.0.0.1:${portal.port}`], portal.home);
+  portal.p = p; portal.logs.push(p);
+  await until("mini portal to start", () => { if (p.proc.exitCode !== null) throw new Error(`mini portal exited early:\n${redact(p.log).slice(-1500)}`); return /Mini portal running at/.test(p.log); }, 30000);
+  const code = /Setup code:\s*([A-Z0-9-]{20,})/.exec(p.log)?.[1];
+  return code ? secret(code) : null;
+}
+async function killPortal() { const t = now(); await stop(portal.p, "SIGKILL"); return now() - t; }
+const pcall = async (method, path, token, body) => {
+  const r = await fetch(`${portal.url}/portal/v1${path}`, { method, headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+  const text = await r.text(); let json; try { json = JSON.parse(text); } catch { json = text; }
+  if (!r.ok) throw new Error(`portal ${method} ${path}: ${r.status} ${redact(text).slice(0, 300)}`);
+  return json;
+};
+
+// ---- hosts
+async function startHost(label) {
+  const dir = join(tmpRoot, `host-${label}`), profile = join(dir, "profile");
+  mkdirSync(profile, { recursive: true });
+  const port = await freePort();
+  const p = spawnMini(`host-${label}`, ["serve", "--dev", "--port", String(port), "--profile", profile], dir);
+  await until(`mini serve ${label} to start`, () => { if (p.proc.exitCode !== null) throw new Error(`mini serve ${label} exited early:\n${redact(p.log).slice(-1500)}`); return /Mini host running/.test(p.log); }, 30000);
+  const url = `http://127.0.0.1:${port}`;
+  const shell = secret((await (await fetch(`${url}/api/v1/dev/shell-token`)).json()).token);
+  const h = { label, url, p, shell, appToken: null, acct: null, org: null, ws: null, wsId: null, rec: null };
+  h.call = async (method, path, body, { token = shell, allow = [] } = {}) => {
+    const r = await fetch(url + path, { method, headers: { Authorization: `Bearer ${token}`, "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+    const text = await r.text(); let json; try { json = JSON.parse(text); } catch { json = text; }
+    if (!r.ok && !allow.includes(r.status) && !allow.includes("*")) { const e = new Error(`${label} ${method} ${path.split("?")[0]}: ${r.status} ${redact(text).slice(0, 300)}`); e.status = r.status; throw e; }
+    return { status: r.status, json };
+  };
+  h.app = (method, path, body, o = {}) => h.call(method, path, body, { ...o, token: h.appToken });
+  return h;
+}
+
+/** Connect a host to the portal account `who`, make the team workspace active, install the app and mint its token. */
+async function joinHost(h, who, { org, ws }) {
+  const { json: acct } = await h.call("POST", "/api/v1/accounts", { portalUrl: portal.url, email: who.email, password: who.password, name: who.name, ...(who.invite ? { inviteToken: who.invite } : {}), ...(who.register ? { register: true } : {}) });
+  h.acct = acct.id;
+  if (org) await enterWorkspace(h, org, ws);
+  return acct;
+}
+async function enterWorkspace(h, org, ws) {
+  h.org = org; h.ws = ws; h.wsId = `${h.acct}/${ws}`;
+  const { json: ctx } = await h.call("GET", "/api/v1/contexts");
+  const a = ctx.accounts.find((x) => x.id === h.acct);
+  must(a?.status === "online", `${h.label}: account is ${a?.status ?? "missing"}, not online`);
+  must(a.orgs.some((o) => o.id === org && o.workspaces.some((w) => w.id === h.wsId)), `${h.label}: workspace ${ws} not in the account tree`);
+  await h.call("PUT", "/api/v1/contexts/active", { account: h.acct, org, workspace: h.wsId });
+  const { json: r } = await h.call("POST", "/api/v1/apps/install", { source: { kind: "file", path: resolve(root, "packages", `${APP}.minipkg`) } });
+  if (r.status === "review") await h.call("POST", "/api/v1/apps/install/confirm", { reviewId: r.review.id, grants: r.review.capabilities.filter((c) => !c.autoGranted).map((c) => c.id) });
+  h.appToken = secret((await h.call("POST", `/api/v1/apps/${APP}/token`, {})).json.token);
+  h.rec?.close(); h.rec = await recorder(h);
+  h.shellRec?.close(); h.shellRec = await recorder(h, h.shell); // the shell's view of the same bus: tells a host-side gap from an app-visibility gap
+}
+
+/** The host events socket as the app sees it (app token): every frame with its arrival time. */
+async function recorder(h, token = h.appToken) {
+  const rec = { frames: [], ws: null, closed: false };
+  const open = () => new Promise((ok) => {
+    const ws = new WebSocket(`${h.url.replace(/^http/, "ws")}/api/v1/events?token=${enc(token)}`);
+    rec.ws = ws;
+    ws.onmessage = (m) => { try { rec.frames.push({ at: now(), ev: JSON.parse(String(m.data)) }); } catch { /* not json */ } };
+    ws.onopen = () => ok();
+    ws.onclose = () => { if (!rec.closed) setTimeout(() => { if (!rec.closed) open(); }, 300); ok(); };
+  });
+  await open();
+  await until(`${h.label} events hello`, () => rec.frames.some((f) => f.ev.type === "hello"), 5000, 20);
+  rec.close = () => { rec.closed = true; try { rec.ws?.close(); } catch { /* closed */ } };
+  rec.since = (t) => rec.frames.filter((f) => f.at >= t);
+  rec.wait = (what, pred, ms = 10000, from = 0) => until(what, () => rec.frames.find((f) => f.at >= from && pred(f.ev)), ms, 5);
+  return rec;
+}
+const roomOps = (ev, room) => (ev.type === "portal.collab.ops" && ev.target?.id === `${APP}/${room}` ? ev.data?.ops ?? [] : []);
+
+// ---- raw room calls (what the SDK's team driver sends)
+const roomPath = (h, room, tail = "", extra = "") => `/api/v1/collab/workspace/${enc(h.wsId)}/${room}${tail}?account=${enc(h.acct)}&org=${enc(h.org)}${extra}`;
+const getRoom = (h, room, since) => h.app("GET", roomPath(h, room, "", since ? `&since=${since}` : "")).then((r) => r.json);
+const postOps = (h, room, ops, o) => h.app("POST", roomPath(h, room, "/ops"), { session: `s_${h.label}_harness`, ops }, o);
+
+// ---- the real SDK room, bundled for Node
+let sdk = null;
+async function loadSdk() {
+  const req = createRequire(createRequire(join(root, "package.json")).resolve("vite"));
+  const esbuild = req("esbuild");
+  const entry = `export { createCollabRoom } from "./src/collab.ts"; export { HostClient, readJson } from "./src/http.ts"; export { EventsSocket } from "./src/events.ts"; export { makeKv } from "./src/caps.ts"; export { collabScopeKey, effectiveRole, capabilitiesFor } from "@mini/types";`;
+  const built = await esbuild.build({ stdin: { contents: entry, resolveDir: join(root, "sdk/js"), loader: "ts", sourcefile: "collab-e2e-entry.ts" }, bundle: true, format: "esm", platform: "node", write: false, logLevel: "silent" });
+  const file = join(tmpRoot, "sdk-collab.mjs");
+  writeFileSync(file, built.outputFiles[0].text);
+  sdk = await import(pathToFileURL(file).href);
+}
+const sdkLog = [];
+/** A room as Notes (or Canvas) would open it in this host's active team workspace. Scope built like the shell's scopeFor(). */
+async function sdkRoom(h, room, { bareWorkspaceId = false } = {}) {
+  const { json: tree } = await h.call("GET", "/api/v1/contexts");
+  const act = tree.active, acct = tree.accounts.find((a) => a.id === act.account), org = acct.orgs.find((o) => o.id === act.org), ws = org.workspaces.find((w) => w.id === act.workspace);
+  const role = sdk.effectiveRole({ org: org.role, workspace: ws.role }, "workspace");
+  const ids = { account: act.account, orgId: act.org, workspaceId: act.workspace };
+  const scope = { kind: "workspace", key: sdk.collabScopeKey("workspace", ids), account: act.account, orgId: act.org, workspaceId: bareWorkspaceId ? act.workspace.split("/").pop() : act.workspace, label: { workspace: ws.name, org: org.name }, role, capabilities: sdk.capabilitiesFor(role, "workspace"), self: { id: acct.user.id, name: acct.user.name || acct.user.email } };
+  const client = new sdk.HostClient(h.url, h.appToken, (u, i) => fetch(u, i));
+  // HTTP only: these hosts are not behind Mini Relay, so the SDK's relay RPC path is not in play.
+  const request = async (method, path, body) => sdk.readJson(await client.raw(method, path, body));
+  const caller = { request, cap: (c, op, args) => request("POST", `/api/v1/cap/${c}/${op}`, args ?? {}), capStream() { throw new Error("not used"); }, fetch: (p, i) => client.fetch(p, i) };
+  const events = new sdk.EventsSocket(() => client.wsUrl("/api/v1/events"), WebSocket);
+  const kv = sdk.makeKv(caller);
+  const host = { kv, scope: () => scope, onScope: () => () => {}, workspace: () => act.workspace, appId: () => APP, request, post: () => {}, onLocal: () => () => {}, hostEvent: (t, cb) => events.subscribe(t, cb), onVisibility: () => () => {} };
+  const r = await sdk.createCollabRoom(host, room, { presenceMs: 0 });
+  const statuses = [{ at: now(), status: r.status }];
+  r.subscribe("status", (e) => statuses.push({ at: now(), status: e.status }));
+  const queue = async () => (await kv.get(`collab/v1/t/${scope.key}/${room}/q`, act.workspace)) ?? [];
+  return { room: r, scope, statuses, queue, close: () => { r.close(); events.close(); } };
+}
+const origError = console.error;
+console.error = (...a) => { sdkLog.push({ at: new Date().toISOString(), text: redact(a.map((x) => (x instanceof Error ? x.message : typeof x === "string" ? x : JSON.stringify(x))).join(" ")).slice(0, 400) }); };
+
+// ---- run state
+const people = {};
+let A, B, C, ORG, WS, opToken;
+const roomName = (s) => `${ROOM}-${s}-${run}`.slice(0, 64);
+const portalEpoch = async () => (await pcall("GET", `/orgs/${ORG}/events?since=0`, opToken)).epoch;
+async function portalUp() {
+  if (portal.p?.proc.exitCode === null && !portal.p.proc.signalCode) return;
+  await startPortal();
+}
+/** Ping until each reader's app socket carries the writer's write ([writer, reader] pairs). Returns how long that took. */
+async function feedsLive(room, pairs = [[A, B], [B, A]], ms = 30000) {
+  const t0 = now();
+  for (let n = 0; ; n++) {
+    if (now() - t0 > ms) throw new Error(`host feeds not live after ${ms} ms`);
+    const t = now(), sent = [];
+    for (const [w, r] of pairs) { const id = `ping-${w.label}-${r.label}-${n}`; await postOps(w, room, [{ op: "set", id, value: n }]); sent.push([r, id]); }
+    const ok = await until("pings", () => sent.every(([r, id]) => r.rec.since(t).some((f) => roomOps(f.ev, room).some((o) => o.id === id))), 1000, 20).catch(() => false);
+    if (ok) return r1(now() - t0);
+  }
+}
+async function bothOnline() {
+  for (const h of [A, B]) await until(`${h.label} account online`, async () => (await h.call("GET", "/api/v1/contexts")).json.accounts.find((a) => a.id === h.acct)?.status === "online" || (await h.call("POST", `/api/v1/accounts/${h.acct}/refresh`, {}, { allow: ["*"] }), false), 30000, 500);
+}
+
+// ================================================================== scenarios
+// Each entry is one named check. `--only` picks entries by name; setup always runs. Portal-killing scenarios restore the
+// portal themselves (finally) and every scenario starts by asserting both hosts are online.
+
+async function latency() {
+  const room = roomName("latency");
+  const m = (metrics.scenarios.latency = { writes: LATENCY_WRITES, writer: "sequential (await each POST)", build: /release/.test(binary) ? "release" : "debug" });
+  await postOps(A, room, [{ op: "set", id: "warm", value: 0 }]);
+  await B.rec.wait("B sees warm-up", (ev) => roomOps(ev, room).some((o) => o.id === "warm"), 10000);
+  const sent = [], status429 = [];
+  const t0 = now(), from = now();
+  for (let i = 0; i < LATENCY_WRITES; i++) {
+    const t = now();
+    const r = await postOps(A, room, [{ op: "set", id: `lat-${i}`, value: { i } }], { allow: [429] });
+    if (r.status === 429) status429.push(i);
+    sent.push({ i, t, ack: now(), seq: r.json.applied?.[0]?.seq });
+  }
+  const elapsed = now() - t0;
+  await until("B to see every write", () => sent.every((s) => B.rec.frames.some((f) => f.at >= from && roomOps(f.ev, room).some((o) => o.id === `lat-${s.i}`))), 20000, 50);
+  const seen = new Map();
+  let frames = 0;
+  const seqOnB = new Map();
+  for (const f of B.rec.since(from)) { const ops = roomOps(f.ev, room); if (ops.length) frames++; for (const o of ops) if (!seen.has(o.id)) { seen.set(o.id, f.at); seqOnB.set(o.id, o.seq); } }
+  const seqMismatch = sent.filter((s) => seqOnB.get(`lat-${s.i}`) !== s.seq).length;
+  const head = (await getRoom(B, room)).head;
+  const e2e = sent.map((s) => seen.get(`lat-${s.i}`) - s.t), afterAck = sent.map((s) => seen.get(`lat-${s.i}`) - s.ack), rtt = sent.map((s) => s.ack - s.t);
+  const stat = (xs) => ({ n: xs.length, min: r1(Math.min(...xs)), p50: r1(pct(xs, 50)), p95: r1(pct(xs, 95)), max: r1(Math.max(...xs)) });
+  const rate = LATENCY_WRITES / (elapsed / 1000);
+  Object.assign(m, {
+    elapsedMs: r1(elapsed), writesPerSec: r1(rate), http429: status429.length,
+    postStartToVisibleOnB: stat(e2e), ackToVisibleOnB: stat(afterAck), writerRoundTrip: stat(rtt),
+    feedFramesOnB: frames, framesPerWrite: r1(frames / LATENCY_WRITES),
+    transport: pct(e2e, 95) < HOST_POLL_MS / 2 ? `portal SSE (p95 far below the ${HOST_POLL_MS} ms JSON poll spacing)` : "possibly the JSON poll fallback",
+    replayBuffer: {
+      events: REPLAY_BUFFER, eventsPerSec: r1(rate), fillsInSec: r1(REPLAY_BUFFER / rate),
+      window15s: { events: Math.round(rate * 15), headroom: r1(REPLAY_BUFFER / (rate * 15)) },
+      window30s: { events: Math.round(rate * 30), headroom: r1(REPLAY_BUFFER / (rate * 30)) },
+      designDragCase: { eventsPerSec: 60, fillsInSec: r1(REPLAY_BUFFER / 60) },
+      maxRateFor30sPoll: r1(REPLAY_BUFFER / 30), maxRateFor15sPoll: r1(REPLAY_BUFFER / 15),
+    },
+    threshold: { p95Ms: 250, source: "collaboration-framework.md: WebSocket only if p95 over 250 ms on localhost" },
+  });
+  must(status429.length === 0, `${status429.length} writes were rate limited`);
+  must(seen.size === LATENCY_WRITES, `B saw ${seen.size} of ${LATENCY_WRITES}`);
+  must(frames === LATENCY_WRITES, `expected one feed frame per write, B got ${frames} frames for ${LATENCY_WRITES} writes`);
+  must(seqMismatch === 0, `${seqMismatch} events on B did not carry the seq A's write was given`);
+  must(head === sent.at(-1).seq && sent.at(-1).seq - sent[0].seq === LATENCY_WRITES - 1, `portal head ${head} does not match ${LATENCY_WRITES} consecutive writes`);
+  m.portalHeadAfter = head;
+  return { p50: m.postStartToVisibleOnB.p50, p95: m.postStartToVisibleOnB.p95, max: m.postStartToVisibleOnB.max, writesPerSec: m.writesPerSec };
+}
+
+async function convergeProps() {
+  const room = roomName("converge");
+  const base = { title: "Card", x: 0, y: 0, fill: "#fff" };
+  const first = (await postOps(A, room, [{ op: "set", id: "shape-1", value: base, ifSeq: 0 }])).json;
+  const s1 = first.applied[0].seq;
+  await until("B to read shape-1", async () => (await getRoom(B, room)).entries?.["shape-1"]?.seq === s1, 10000);
+  // Both start from seq s1 and change a different field; each sends ifSeq (what it read) and base (the value it read).
+  const [ra, rb] = await Promise.all([
+    postOps(A, room, [{ op: "set", id: "shape-1", value: { ...base, x: 120 }, ifSeq: s1, base }]),
+    postOps(B, room, [{ op: "set", id: "shape-1", value: { ...base, fill: "#f00" }, ifSeq: s1, base }]),
+  ]);
+  const receipts = [ra.json, rb.json];
+  must(receipts.every((r) => r.rejected.length === 0 && r.applied.length === 1), "a concurrent field edit was rejected", receipts);
+  const merged = receipts.filter((r) => r.applied[0].value !== undefined);
+  must(merged.length === 1, `expected exactly one receipt to carry a merged value (the portal's 3-way merge ran), got ${merged.length}`, receipts);
+  const want = { ...base, x: 120, fill: "#f00" };
+  const final = Math.max(ra.json.applied[0].seq, rb.json.applied[0].seq);
+  for (const h of [A, B]) {
+    const e = await until(`${h.label} to converge`, async () => { const x = (await getRoom(h, room)).entries?.["shape-1"]; return x?.seq === final ? x : null; }, 10000);
+    must(canon(e.value) === canon(want), `${h.label} has ${JSON.stringify(e.value)}`);
+    // and the live feed carried the merged value, not just the doc
+    await h.rec.wait(`${h.label} feed has the merged value`, (ev) => roomOps(ev, room).some((o) => o.id === "shape-1" && o.seq === final && canon(o.value) === canon(want)), 10000);
+  }
+  return (metrics.scenarios["converge-props"] = { startSeq: s1, finalSeq: final, mergedBy: merged[0] === ra.json ? "A" : "B", value: want });
+}
+
+async function deleteVsLateWrite() {
+  const room = roomName("delete");
+  const v = { title: "Doomed" };
+  const s = (await postOps(A, room, [{ op: "set", id: "shape-d", value: v, ifSeq: 0 }])).json.applied[0].seq;
+  const seenByB = await until("B to read shape-d", async () => (await getRoom(B, room)).entries?.["shape-d"], 10000);
+  must(seenByB.seq === s, "B read another seq");
+  // B goes quiet with seq s. A deletes. B's late write still carries what it read (ifSeq s, base v): the SDK's update() shape.
+  const del = (await postOps(A, room, [{ op: "del", id: "shape-d", ifSeq: s }])).json;
+  must(del.applied.length === 1, "A's delete was not applied", del);
+  const late = (await postOps(B, room, [{ op: "set", id: "shape-d", value: { title: "Edited offline" }, ifSeq: s, base: v }])).json;
+  const rej = late.rejected[0];
+  must(late.applied.length === 0 && rej?.code === "conflict" && rej?.current?.tomb === true, "B's late write was not a conflict against the tombstone", late);
+  for (const h of [A, B]) {
+    const e = (await getRoom(h, room)).entries?.["shape-d"];
+    must(e?.tomb === true && e.seq === del.applied[0].seq, `${h.label} does not hold the tombstone: ${JSON.stringify(e)}`);
+  }
+  // Informational: a plain set with no ifSeq (allowed by the API; the SDK's batch() can send one) after a delete.
+  const v2 = { title: "Probe" };
+  const s2 = (await postOps(A, room, [{ op: "set", id: "shape-p", value: v2, ifSeq: 0 }])).json.applied[0].seq;
+  await postOps(A, room, [{ op: "del", id: "shape-p", ifSeq: s2 }]);
+  const blind = (await postOps(B, room, [{ op: "set", id: "shape-p", value: { title: "Blind write" } }])).json;
+  const after = (await getRoom(A, room)).entries?.["shape-p"];
+  return (metrics.scenarios["delete-vs-late-write"] = {
+    deleteSeq: del.applied[0].seq, lateWrite: { code: rej.code, currentTomb: rej.current.tomb },
+    blindSetAfterDelete: { applied: blind.applied.length === 1, resurrected: after?.tomb !== true, note: "a set without ifSeq is last-writer-wins and recreates a deleted entry" },
+  });
+}
+
+async function standaloneOrg() {
+  // A third person on a fresh host: registers on the open portal with no invite, creates their own org, joins the host to it.
+  C = await startHost("C");
+  people.carol = { email: `carol-${run}@collab-e2e.test`, name: "Carol", password: secret(randomBytes(12).toString("base64url")), register: true };
+  const acct = await joinHost(C, people.carol, {});
+  const pr = (method, path, body) => C.call(method, `/api/v1/portal/${C.acct}/${path}`, body).then((r) => r.json);
+  const org = (await pr("POST", "orgs", { name: "Carol Studio", slug: `carol-${run}` })).org.id;
+  const ws = (await pr("POST", `orgs/${org}/workspaces`, { name: "Design" })).workspace.id;
+  await C.call("POST", `/api/v1/accounts/${C.acct}/refresh`, {});
+  await enterWorkspace(C, org, ws);
+  const room = roomName("standalone");
+  const empty = await getRoom(C, room);
+  must(empty.head === 0 && empty.capabilities?.canWrite === true && empty.role === "owner", `fresh room: ${JSON.stringify({ head: empty.head, role: empty.role, caps: empty.capabilities })}`);
+  const w = (await postOps(C, room, [{ op: "set", id: "hello", value: { from: "carol" }, ifSeq: 0 }])).json;
+  must(w.applied[0]?.seq === 1, "first write was not seq 1", w);
+  must((await getRoom(C, room)).entries.hello.value.from === "carol", "read-back");
+  // and the org's live feed reaches C's host (after its first-look baseline, as for A and B)
+  const feedLiveMs = await feedsLive(room, [[C, C]]);
+  // the org is Carol's alone: Alice's host cannot reach that workspace
+  const fromA = await A.app("GET", `/api/v1/collab/workspace/${enc(`${A.acct}/${ws}`)}/${room}?account=${enc(A.acct)}`, undefined, { allow: ["*"] });
+  must(fromA.status === 404, `A reached Carol's room: ${fromA.status}`);
+  return (metrics.scenarios["standalone-org"] = { accountStatus: acct.status, orgCreatedVia: "host portal proxy POST /orgs", role: empty.role, firstSeq: 1, feedLiveMs, outsiderStatus: fromA.status });
+}
+
+/** Everything an SDK room shows for `id` over time (change events), so a check can say what a person would have seen. */
+function watchEntry(r, id) {
+  const seen = [];
+  r.room.subscribe("change", (e) => { for (const x of e.entries) if (x.id === id) seen.push({ at: now(), v: x.value?.v, pending: !!x.pending, origin: e.origin }); });
+  return seen;
+}
+/** First `portal.resync` for the org on a recorder after `from`, as ms after `from` (null when none came). */
+const resyncAfter = async (rec, from, ms) => { const f = await rec.wait("portal.resync", (ev) => ev.type === "portal.resync" && ev.orgId === ORG, ms, from).catch(() => null); return f ? r1(f.at - from) : null; };
+
+/**
+ * The live path a person relies on: B writes, A's open SDK room shows it without a reload. Run with the scope exactly as the
+ * shell builds it (workspaceId from the host's context tree, `<account>/<workspace>`), and once more with the portal's bare
+ * workspace id: if only the second works, the room's event filter drops the host's events on an id-format mismatch.
+ */
+async function sdkLivePeerWrite() {
+  const room = roomName("live");
+  const m = (metrics.scenarios["sdk-live-peer-write"] = {});
+  const attempt = async (label, bare) => {
+    const sa = await sdkRoom(A, room, { bareWorkspaceId: bare });
+    try {
+      must(sa.room.status === "live", `A's room is ${sa.room.status}`);
+      const id = `live-${label}`, t = now();
+      const w = (await postOps(B, room, [{ op: "set", id, value: { v: label } }])).json;
+      const feed = await A.rec.wait("A's app socket to carry it", (ev) => roomOps(ev, room).some((o) => o.id === id), 5000, t).then((f) => r1(f.at - t)).catch(() => null);
+      const shown = await until("A's room to show it", () => sa.room.get(id)?.seq === w.applied[0].seq, 5000, 10).then(() => r1(now() - t)).catch(() => null);
+      return { workspaceId: sa.scope.workspaceId.includes("/") ? "<account>/<workspace>" : "<workspace>", appSocketMs: feed, roomShowedMs: shown };
+    } finally { sa.close(); }
+  };
+  m.shellScope = await attempt("shell", false);
+  m.bareScope = await attempt("bare", true);
+  if (m.shellScope.roomShowedMs == null) {
+    const cause = m.bareScope.roomShowedMs != null ? `the same room with the bare workspace id showed it in ${m.bareScope.roomShowedMs} ms: the team driver's event filter (mine() in sdk/js/src/collab.ts) compares the host event's scope.workspaceId (bare) with the scope's (<account>/<workspace>) and drops every live op` : "the bare-id room did not show it either";
+    must(false, `A's open room never showed B's write (A's app socket carried it after ${m.shellScope.appSocketMs} ms); ${cause}`, m);
+  }
+  return m;
+}
+
+async function portalRestart() {
+  const room = roomName("restart");
+  const m = (metrics.scenarios["portal-restart"] = {});
+  const pre = (await postOps(A, room, [{ op: "set", id: "pre", value: { v: "before the crash" } }])).json.applied[0].seq;
+  await until("B to read pre", async () => (await getRoom(B, room)).entries?.pre?.seq === pre, 10000);
+  const sa = await sdkRoom(A, room), sb = await sdkRoom(B, room);
+  const bSaw = watchEntry(sb, "during");
+  const problems = [];
+  try {
+    // The SDK treats 404 like offline, so first prove the rooms are really live: A's write is numbered and in B's doc.
+    must(sa.room.status === "live" && sb.room.status === "live", `SDK rooms before the crash: A ${sa.room.status}, B ${sb.room.status}`);
+    const live = await sa.room.update("sdk-live", { v: 1 });
+    must(!live.pending, "SDK write before the crash was not numbered");
+    await until("B's doc to have sdk-live", async () => (await getRoom(B, room)).entries?.["sdk-live"]?.seq === live.seq, 10000);
+    m.bRoomShowedLiveWriteMs = await until("B's SDK room to show sdk-live", () => sb.room.get("sdk-live")?.seq === live.seq, 5000, 20).then(() => true).catch(() => false);
+    if (!m.bRoomShowedLiveWriteMs) problems.push("even before the crash, B's open room did not show A's live write (see sdk-live-peer-write)");
+    const epochBefore = await portalEpoch();
+    m.killMs = r1(await killPortal());
+    const tKill = now();
+    const raw = await postOps(A, room, [{ op: "set", id: "raw-down", value: 1 }], { allow: ["*"] });
+    m.rawWriteWhileDown = { status: raw.status, code: raw.json?.error?.code ?? null };
+    must(raw.status === 502 || raw.status === 503 || raw.status === 504, `raw write with the portal down answered ${raw.status} (want a 5xx upstream error, not 404)`, m.rawWriteWhileDown);
+    const queued = await sa.room.update("during", { v: "written while the portal was down" });
+    must(queued.pending === true, "the SDK write during the outage was not left pending");
+    await until("SDK room to report offline", () => sa.room.status === "offline", 5000, 20);
+    const q = await until("the persisted queue to hold the write", async () => { const x = await sa.queue(); return x.length === 1 ? x : null; }, 3000, 50);
+    m.queuedWhileDown = q.map((o) => `${o.op}:${o.id ?? o.key}`);
+    await sleep(2000); // a short outage, longer than a request: the hosts' SSE loops see it fail and back off
+    const tRestart = now();
+    await startPortal();
+    const tUp = now();
+    m.restartMs = r1(tUp - tRestart); m.outageMs = r1(tUp - tKill);
+    const epochAfter = await portalEpoch();
+    m.epoch = { before: epochBefore, after: epochAfter, changed: epochBefore !== epochAfter };
+    await until("B's proxy to reach the portal", async () => (await B.app("GET", roomPath(B, room), undefined, { allow: ["*"] })).status === 200, 15000, 50);
+    m.hostProxyBackMs = r1(now() - tUp);
+    await until("B to read the queued write", async () => (await getRoom(B, room)).entries?.during?.value?.v === "written while the portal was down", CONVERGE_MS, 100);
+    m.queueFlushedVisibleOnBMs = r1(now() - tUp);
+    const liveAgain = sa.statuses.find((x) => x.at >= tUp && x.status === "live");
+    m.sdkLiveAgainOnAMs = liveAgain ? r1(liveAgain.at - tUp) : null;
+    // The host resyncs on the new epoch and emits portal.resync: to the shell, and (the SDK subscribes to it) to the app.
+    m.resyncMs = { shellA: await resyncAfter(A.shellRec, tUp, CONVERGE_MS), shellB: await resyncAfter(B.shellRec, tUp, 5000), appA: await resyncAfter(A.rec, tUp, 5000), appB: await resyncAfter(B.rec, tUp, 5000) };
+    const bFeed = await B.rec.wait("B's feed to carry the queued write", (ev) => roomOps(ev, room).some((o) => o.id === "during"), 5000, tUp).catch(() => null);
+    m.queuedWriteOnBFeedMs = bFeed ? r1(bFeed.at - tUp) : null;
+    m.flushBeforeBResync = m.resyncMs.shellB != null && m.queueFlushedVisibleOnBMs != null ? m.sdkLiveAgainOnAMs < m.resyncMs.shellB : null;
+    m.sdkTriggerOnA = m.resyncMs.appA != null && m.resyncMs.appA <= (m.sdkLiveAgainOnAMs ?? Infinity) ? "portal.resync" : "the SDK's own retry timer (5 s x 2^n after the first failure)";
+    // What a person on B sees: does B's open room ever show A's queued write without a reload?
+    const shown = await until("B's SDK room to show the queued write", () => bSaw.find((x) => x.v === "written while the portal was down" && !x.pending), Math.min(CONVERGE_MS, 30000), 50).catch(() => null);
+    m.bSdkRoomShowedQueuedWriteMs = shown ? r1(shown.at - tUp) : null;
+    m.bSdkRoomStatus = sb.room.status;
+    for (const h of [A, B]) {
+      const doc = await getRoom(h, room);
+      if (doc.entries?.pre?.value?.v !== "before the crash") problems.push(`${h.label} lost the pre-crash entry`);
+      if (doc.entries?.during?.value?.v !== "written while the portal was down") problems.push(`${h.label}'s doc lacks the queued write`);
+    }
+    if (!m.epoch.changed) problems.push("the event epoch did not change across the restart");
+    if (m.resyncMs.appA == null || m.resyncMs.appB == null) problems.push(`portal.resync reached the shell (A ${m.resyncMs.shellA} ms, B ${m.resyncMs.shellB} ms) but not ${APP}'s app socket (the SDK team driver subscribes to it)`);
+    if (!bFeed) problems.push("the flushed write never reached B's live feed");
+    if (!shown) problems.push(`B's open SDK room never showed A's queued write (B's doc has it; the room stays "${sb.room.status}" with a stale value)`);
+    must(problems.length === 0, problems.join("; "), m);
+    return { convergedMs: m.bSdkRoomShowedQueuedWriteMs, epochChanged: true, resyncMs: m.resyncMs, rawWhileDown: m.rawWriteWhileDown.status };
+  } finally { sa.close(); sb.close(); await portalUp(); }
+}
+
+async function offlineReconnect() {
+  const room = roomName("offline");
+  const m = (metrics.scenarios["offline-reconnect"] = {});
+  const sb = await sdkRoom(B, room), sa = await sdkRoom(A, room);
+  const aSaw = watchEntry(sa, "k1");
+  const problems = [];
+  try {
+    must(sb.room.status === "live" && sa.room.status === "live", `SDK rooms before going offline: B ${sb.room.status}, A ${sa.room.status}`);
+    const live = await sb.room.update("k0", { v: "online" });
+    must(!live.pending, "B's online write was not numbered");
+    await until("A's doc to have k0", async () => (await getRoom(A, room)).entries?.k0?.seq === live.seq, 10000);
+    if (!(await until("A's SDK room to show k0", () => sa.room.get("k0")?.seq === live.seq, 5000, 20).catch(() => false))) problems.push("even before going offline, A's open room did not show B's live write (see sdk-live-peer-write)");
+    const headBefore = (await getRoom(A, room)).head;
+    await killPortal();
+    for (const [id, v] of [["k1", "first"], ["k2", "only"], ["k1", "final"], ["k3", "third"]]) {
+      const r = await sb.room.update(id, { v });
+      must(r.pending === true, `offline write ${id}=${v} was not queued`);
+    }
+    must(sb.room.get("k1")?.value?.v === "final", "B's own view does not show its latest pending value");
+    // the in-memory queue is saved to kv without waiting (saveQueue is fire-and-forget): give the last save a moment
+    const want = ["k2=only", "k1=final", "k3=third"];
+    const q = await until("the persisted queue to settle", async () => { const x = (await sb.queue()).map((o) => `${o.id}=${o.value?.v}`); m.queueWhileDown = x; return JSON.stringify(x) === JSON.stringify(want) ? x : null; }, 3000, 50).catch(() => null);
+    if (!q) problems.push(`the queue persisted in kv is ${JSON.stringify(m.queueWhileDown)} 3 s after the writes, not ${JSON.stringify(want)} (it is saved with unawaited kv.set calls, so a reload while offline would lose writes)`);
+    await sleep(2000);
+    await startPortal();
+    const tUp = now();
+    await until("A to see B's offline writes", async () => { const e = (await getRoom(A, room)).entries ?? {}; return e.k1?.value?.v === "final" && e.k2?.value?.v === "only" && e.k3?.value?.v === "third"; }, CONVERGE_MS, 100);
+    m.flushedVisibleOnADocMs = r1(now() - tUp);
+    // what the portal recorded after the outage, in order: exactly the queue, no superseded value
+    const inc = await getRoom(A, room, headBefore);
+    m.portalOpsAfterOutage = (inc.ops ?? []).map((o) => `${o.seq}:${o.id}=${o.value?.v}`);
+    const ids = (inc.ops ?? []).map((o) => o.id);
+    if (JSON.stringify(ids) !== JSON.stringify(["k2", "k1", "k3"])) problems.push(`portal ops after the outage: ${JSON.stringify(m.portalOpsAfterOutage)}`);
+    if ((inc.ops ?? []).some((o) => o.value?.v === "first")) problems.push("the superseded offline value reached the portal");
+    if ((await sb.queue()).length !== 0) problems.push("B's queue is not empty after the flush");
+    // what A's open room shows (live feed or resync): the final value, never the superseded one
+    const shown = await until("A's SDK room to show k1=final", () => (sa.room.get("k1")?.value?.v === "final" ? aSaw.at(-1) ?? { at: now() } : null), Math.min(CONVERGE_MS, 30000), 50).catch(() => null);
+    m.aSdkRoomShowedFinalMs = shown ? r1(shown.at - tUp) : null;
+    m.aSdkRoomValuesForK1 = aSaw.map((x) => x.v);
+    m.aFeedValuesForK1 = A.rec.since(tUp).flatMap((f) => roomOps(f.ev, room)).filter((o) => o.id === "k1").map((o) => o.value?.v);
+    if (aSaw.some((x) => x.v === "first")) problems.push("A's room showed the superseded value");
+    if (!shown) problems.push(`A's open SDK room never showed B's flushed writes (A's doc has them; A's feed carried k1 ${m.aFeedValuesForK1.length} time(s))`);
+    must(problems.length === 0, problems.join("; "), m);
+    return { flushedMs: m.flushedVisibleOnADocMs, aRoomMs: m.aSdkRoomShowedFinalMs, order: ids.join(","), aSawK1: m.aSdkRoomValuesForK1 };
+  } finally { sb.close(); sa.close(); await portalUp(); }
+}
+
+/**
+ * The real shell (served by host A, Chrome via playwright-core) with Notes open in the team workspace. B writes a note into
+ * Notes' team room; does A's open Notes view show it without a reload? A reload is the control: it proves the doc has it
+ * and the view can render it. Corroborates the Node SDK room result through the real bridge and app bundle.
+ */
+async function notesUiLive() {
+  must(APP === "dev.mini.notes", "only meaningful for dev.mini.notes", null);
+  const CHROME = process.env.CHROME ?? (process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "/usr/bin/google-chrome");
+  if (!existsSync(CHROME)) throw new Inconclusive(`Chrome not found at ${CHROME} (set CHROME=)`);
+  const { chromium } = await import("playwright-core");
+  const browser = await chromium.launch({ executablePath: CHROME, args: ["--no-sandbox"] });
+  const m = (metrics.scenarios["notes-ui-live"] = {});
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    const notesFrame = () => until("the Notes frame", () => page.frames().filter((f) => f !== page.mainFrame() && !f.isDetached() && f.url().includes(`/apps/${APP}/`)).at(-1), 30000, 100);
+    const openNotes = async () => {
+      await page.goto(A.url);
+      await page.getByRole("complementary", { name: "Sidebar" }).waitFor({ timeout: 30000 });
+      await page.getByRole("toolbar", { name: "Favourites and apps" }).getByRole("button", { name: "Notes", exact: true }).click();
+      const f = await notesFrame();
+      await f.waitForSelector('button[aria-label="New note"]', { timeout: 20000 });
+      return f;
+    };
+    let f = await openNotes();
+    await sleep(1500); // let the room load and subscribe
+    const title = `PeerNote-${run}`, id = `n_peer_${run}`, t = Date.now();
+    const w = (await postOps(B, "notes", [{ op: "set", id, value: { id, text: `${title}\nwritten by Bob on host B`, pinned: false, createdAt: t, updatedAt: t }, ifSeq: 0 }])).json;
+    must(w.applied.length === 1, "B's note was not accepted", w);
+    const tw = now();
+    const appFeed = await A.rec.wait("A's app socket to carry B's note", (ev) => roomOps(ev, "notes").some((o) => o.id === id), 5000, tw).then((x) => r1(x.at - tw)).catch(() => null);
+    const live = await f.waitForSelector(`.item:has-text("${title}")`, { timeout: 10000 }).then(() => r1(now() - tw)).catch(() => null);
+    m.appSocketCarriedItMs = appFeed; m.shownLiveMs = live;
+    if (live == null) await page.screenshot({ path: join(out, "notes-ui-live-before-reload.png") });
+    if (live == null) {
+      f = await openNotes();
+      m.shownAfterReload = await f.waitForSelector(`.item:has-text("${title}")`, { timeout: 10000 }).then(() => true).catch(() => false);
+      if (!m.shownAfterReload) { await page.screenshot({ path: join(out, "notes-ui-live-after-reload.png") }); throw new Inconclusive("B's note is shown neither live nor after a reload: the view or the selectors are not what this check expects"); }
+      must(false, `A's open Notes view did not show B's note within 10 s (A's app socket carried it after ${appFeed} ms); it appears after a reload`, m);
+    }
+    return m;
+  } finally { await browser.close(); }
+}
+
+const SCENARIOS = [
+  // latency first: it must not run on a portal that was just restarted (cold caches, reconnecting hosts)
+  { name: "latency", run: latency },
+  { name: "converge-props", run: convergeProps },
+  { name: "delete-vs-late-write", run: deleteVsLateWrite },
+  { name: "sdk-live-peer-write", run: sdkLivePeerWrite },
+  { name: "notes-ui-live", run: notesUiLive },
+  { name: "standalone-org", run: standaloneOrg },
+  { name: "portal-restart", run: portalRestart },
+  { name: "offline-reconnect", run: offlineReconnect },
+  // ---- EXTENSION POINT: messaging ------------------------------------------------------------------------------------
+  // Add `messages-*` scenarios here once the host routes for conversations and messages exist (collaboration-framework.md:
+  // chat with a mention creating a notification, bot-to-bot mail stopping at the hop cap, messages queued offline).
+  // Each is { name: "messages-…", run: async () => detail }, using A, B, ORG, WS, postOps-style helpers and the recorders.
+];
+
+// ================================================================== main
+try {
+  mkdirSync(out, { recursive: true });
+  await check("preflight: binary, shell build, app package", async () => {
+    if (!existsSync(binary) && binary === join(root, "target/debug/mini")) {
+      must(existsSync(join(root, "ui/shell/dist")), "ui/shell/dist is missing: run `pnpm install && pnpm build` first (the host embeds the shell)");
+      say("building mini (cargo build -p mini)…");
+      execFileSync("cargo", ["build", "-p", "mini"], { cwd: root, stdio: "ignore" });
+    }
+    must(existsSync(binary), `--binary not found: ${binary}`);
+    must(existsSync(resolve(root, "packages", `${APP}.minipkg`)), `packages/${APP}.minipkg is missing: run \`pnpm build\` (or pack the app)`);
+    await loadSdk();
+    return { version: (() => { try { return execFileSync(binary, ["--version"], { timeout: 5000 }).toString().trim(); } catch { return "unknown"; } })() };
+  });
+  must(sdk, "preflight failed");
+
+  await check("setup: portal, operator, org, workspace, two hosts as two members", async () => {
+    const code = await startPortal();
+    must(code, "the fresh portal printed no setup code");
+    const pw = () => secret(randomBytes(12).toString("base64url"));
+    const op = { email: `operator-${run}@collab-e2e.test`, password: pw() };
+    opToken = secret((await pcall("POST", "/auth/register", null, { email: op.email, name: "Operator", password: op.password, setupCode: code })).token);
+    ORG = (await pcall("POST", "/orgs", opToken, { name: "Collab E2E", slug: `collab-${run}` })).org.id;
+    WS = (await pcall("POST", `/orgs/${ORG}/workspaces`, opToken, { name: "Studio" })).workspace.id;
+    for (const [k, name] of [["alice", "Alice"], ["bob", "Bob"]]) {
+      const email = `${k}-${run}@collab-e2e.test`;
+      const invite = secret((await pcall("POST", `/orgs/${ORG}/invites`, opToken, { email, role: "member", workspaceIds: [WS] })).token);
+      people[k] = { email, name, password: pw(), invite };
+    }
+    [A, B] = await Promise.all([startHost("A"), startHost("B")]);
+    await joinHost(A, people.alice, { org: ORG, ws: WS });
+    await joinHost(B, people.bob, { org: ORG, ws: WS });
+    const room = roomName("setup");
+    const a = await getRoom(A, room), b = await getRoom(B, room);
+    must(a.capabilities?.canWrite && b.capabilities?.canWrite, `roles: A ${a.role}, B ${b.role}`);
+    metrics.meta.epoch = await portalEpoch();
+    // A host's first look at an org feed is a baseline (it skips history), so writes in the first moments after joining
+    // reach the other host's doc but not its live feed. Wait until a write from each side shows on the other's feed.
+    const feedLiveMs = await feedsLive(room);
+    metrics.meta.feedLiveAfterJoinMs = feedLiveMs;
+    return { roles: { A: a.role, B: b.role }, org: "created by the operator", members: 3, feedLiveAfterJoinMs: feedLiveMs };
+  });
+  must(A?.appToken && B?.appToken, "setup failed: nothing further can run");
+
+  for (const s of SCENARIOS) {
+    if (only.size && !only.has(s.name)) continue;
+    await check(s.name, async () => { await portalUp(); await bothOnline(); return s.run(); });
+  }
+} catch (e) {
+  checks.push({ name: "harness", status: "fail", ms: 0, error: redact(e.stack?.split("\n").slice(0, 4).join(" | ") ?? e) });
+  say(`harness stopped: ${redact(e.message)}`);
+} finally {
+  for (const h of [A, B, C]) { h?.rec?.close(); h?.shellRec?.close(); }
+  for (const p of procs) await stop(p);
+  for (const p of portal.logs) writeFileSync(join(out, `portal-${portal.logs.indexOf(p) + 1}.log`), redact(p.log.replace(/\x1b\[[0-9;]*m/g, "").split("\n").slice(-400).join("\n")));
+  for (const h of [A, B, C]) if (h) writeFileSync(join(out, `host-${h.label}.log`), redact(h.p.log.replace(/\x1b\[[0-9;]*m/g, "").split("\n").slice(-400).join("\n")));
+  // the log files (more detail than the console with MINI_LOG=debug), scrubbed like everything else
+  for (const p of procs) {
+    const dir = join(p.home, "logs");
+    if (!existsSync(dir)) continue;
+    const text = readdirSync(dir).sort().map((f) => { try { return readFileSync(join(dir, f), "utf8"); } catch { return ""; } }).join("\n");
+    if (text.trim()) writeFileSync(join(out, `${p.label}.file.log`), redact(text.split("\n").slice(-1500).join("\n")));
+  }
+  rmSync(tmpRoot, { recursive: true, force: true });
+}
+
+// ---- artifacts
+console.error = origError;
+metrics.meta.finishedAt = new Date().toISOString();
+metrics.sdkConsole = sdkLog.slice(0, 50);
+// what each host's events socket delivered to the app token, by type (diagnosis when a feed check fails)
+const byType = (rec) => rec?.frames.reduce((m, f) => ({ ...m, [f.ev.type]: (m[f.ev.type] ?? 0) + 1 }), {}) ?? null;
+metrics.eventFrames = Object.fromEntries([A, B, C].filter((h) => h?.rec).map((h) => [h.label, { app: byType(h.rec), shell: byType(h.shellRec) }]));
+writeFileSync(join(out, "metrics.json"), redact(JSON.stringify(metrics, null, 2)));
+writeFileSync(join(out, "checks.json"), redact(JSON.stringify(checks, null, 2)));
+const L = metrics.scenarios.latency;
+const lines = [`binary ${binary}  app ${APP}  (${new Date().toISOString()})`, ""];
+for (const c of checks) lines.push(`${c.status === "ok" ? "ok  " : c.status === "fail" ? "FAIL" : "INCONCLUSIVE"} ${c.name}${c.status === "ok" ? "" : ` — ${c.error}`}`);
+if (L?.postStartToVisibleOnB) {
+  const s = L.postStartToVisibleOnB, k = L.ackToVisibleOnB, w = L.writerRoundTrip, rb = L.replayBuffer;
+  lines.push("", `latency (${L.writes} writes, ${L.writer}, ${L.build} build, ${L.transport}):`,
+    `  A POST start -> visible on B events: p50 ${s.p50} ms  p95 ${s.p95} ms  max ${s.max} ms  (min ${s.min})`,
+    `  A POST ack   -> visible on B events: p50 ${k.p50} ms  p95 ${k.p95} ms  max ${k.max} ms`,
+    `  A write round trip (host proxy + portal commit): p50 ${w.p50} ms  p95 ${w.p95} ms`,
+    `  ${L.writesPerSec} writes/s, ${L.framesPerWrite} feed frames per write, ${L.http429} rate-limited; p95 vs 250 ms WebSocket threshold: ${s.p95 <= 250 ? "under" : "OVER"}`,
+    `  replay buffer ${rb.events}: at ${rb.eventsPerSec} ev/s it fills in ${rb.fillsInSec} s; 15 s window ${rb.window15s.events} ev (headroom x${rb.window15s.headroom}), 30 s window ${rb.window30s.events} ev (x${rb.window30s.headroom}); a 30 s poll is safe below ${rb.maxRateFor30sPoll} ev/s, 15 s below ${rb.maxRateFor15sPoll} ev/s`);
+}
+const V = metrics.scenarios["sdk-live-peer-write"], N = metrics.scenarios["notes-ui-live"];
+if (V?.shellScope) lines.push("", `sdk-live-peer-write: B's write in A's open SDK room — shell-built scope ${V.shellScope.roomShowedMs ?? "never"} ms (app socket ${V.shellScope.appSocketMs} ms), bare workspace id ${V.bareScope?.roomShowedMs ?? "never"} ms`);
+if (N) lines.push(`notes-ui-live: B's note in A's open Notes view live ${N.shownLiveMs ?? "never (10 s)"}; app socket ${N.appSocketCarriedItMs} ms; after reload ${N.shownAfterReload ?? "-"}`);
+const R = metrics.scenarios["portal-restart"];
+if (R?.epoch) lines.push("", `portal-restart (ms after the portal was back): raw write while down -> ${R.rawWriteWhileDown?.status} ${R.rawWriteWhileDown?.code}; host proxy back ${R.hostProxyBackMs}; A's SDK room live again ${R.sdkLiveAgainOnAMs} (${R.sdkTriggerOnA}); queued write in B's doc ${R.queueFlushedVisibleOnBMs}, on B's feed ${R.queuedWriteOnBFeedMs}, in B's open room ${R.bSdkRoomShowedQueuedWriteMs}; portal.resync shell A ${R.resyncMs?.shellA} B ${R.resyncMs?.shellB}, app A ${R.resyncMs?.appA} B ${R.resyncMs?.appB}; epoch changed ${R.epoch.changed}`);
+const O = metrics.scenarios["offline-reconnect"];
+if (O?.queueWhileDown) lines.push(`offline-reconnect: queue while down ${JSON.stringify(O.queueWhileDown)}; portal ops after ${JSON.stringify(O.portalOpsAfterOutage ?? [])}; in A's doc ${O.flushedVisibleOnADocMs} ms, in A's open room ${O.aSdkRoomShowedFinalMs} ms (values shown ${JSON.stringify(O.aSdkRoomValuesForK1 ?? [])}, A's feed k1 ${JSON.stringify(O.aFeedValuesForK1 ?? [])})`);
+writeFileSync(join(out, "summary.txt"), redact(lines.join("\n")) + "\n");
+// last: no credential made it into the artifacts
+const leaks = [];
+for (const f of readdirSync(out)) { const text = readFileSync(join(out, f), "utf8"); for (const v of secrets) if (text.includes(v)) leaks.push(f); }
+const leakLine = leaks.length ? `FAIL no credentials in artifacts — found in ${[...new Set(leaks)].join(", ")}` : "ok   no credentials in artifacts";
+writeFileSync(join(out, "summary.txt"), readFileSync(join(out, "summary.txt"), "utf8") + leakLine + "\n");
+console.log("\n" + redact(lines.join("\n")) + "\n" + leakLine);
+const failed = checks.filter((c) => c.status === "fail").length + (leaks.length ? 1 : 0), unsure = checks.filter((c) => c.status === "inconclusive").length;
+console.log(`\nartifacts: ${out}\n${failed ? `${failed} check(s) failed` : "all checks passed"}${unsure ? `, ${unsure} inconclusive` : ""}`);
+process.exit(failed ? 1 : unsure ? 2 : 0);
