@@ -12,6 +12,7 @@
     {"name": "apps/files", "file": "apps/files/manifest.json", "kind": "app"},
     {"name": "apps/focus", "file": "apps/focus/manifest.json", "kind": "app"},
     {"name": "apps/island", "file": "apps/island/manifest.json", "kind": "app"},
+    {"name": "apps/moldable", "file": "apps/moldable/manifest.json", "kind": "app"},
     {"name": "apps/notes", "file": "apps/notes/manifest.json", "kind": "app"},
     {"name": "apps/portal", "file": "apps/portal/manifest.json", "kind": "app"},
     {"name": "apps/reader", "file": "apps/reader/manifest.json", "kind": "app"},
