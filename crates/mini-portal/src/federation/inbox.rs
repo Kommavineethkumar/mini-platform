@@ -174,9 +174,17 @@ pub fn receive(tx: &mut dyn Tx, d: &Delivery, sender: &Sender, now: i64) -> Mini
     Ok(out)
 }
 
-/// The org's copy of the conversation (made when there is none), or why the message cannot go into it. Who may write into
-/// it is [`into_org`]'s to decide.
-fn copy_for(tx: &mut dyn Tx, d: &Delivery, org_id: &str, to: &[Address], now: i64) -> MiniResult<Result<ConversationRow, (&'static str, String)>> {
+/// The org's copy of the conversation, or why the message cannot go into it. Only the side it started on opens a copy:
+/// anyone else naming a conversation this org has no copy of is refused (`not_origin`), so nobody can take a
+/// conversation's id before its origin uses it. Who may write into a copy is [`into_org`]'s to decide.
+fn copy_for(
+    tx: &mut dyn Tx,
+    d: &Delivery,
+    from_origin: bool,
+    org_id: &str,
+    to: &[Address],
+    now: i64,
+) -> MiniResult<Result<ConversationRow, (&'static str, String)>> {
     let origin = &d.conversation.id;
     let from = &d.message.from;
     let kind = d.conversation.kind;
@@ -193,6 +201,9 @@ fn copy_for(tx: &mut dyn Tx, d: &Delivery, org_id: &str, to: &[Address], now: i6
             return Err(MiniError::internal("a federated copy points at a missing conversation"));
         };
         return if c.kind == kind { Ok(Ok(c)) } else { not_in() };
+    }
+    if !from_origin {
+        return Ok(Err(("not_origin", format!("{origin} is not a conversation of the sender's, and nobody here is in it."))));
     }
     let mut members: Vec<Address> = to.to_vec();
     members.push(from.clone());
@@ -224,7 +235,7 @@ fn copy_for(tx: &mut dyn Tx, d: &Delivery, org_id: &str, to: &[Address], now: i6
 }
 
 fn into_org(tx: &mut dyn Tx, d: &Delivery, from_origin: bool, org_id: &str, to: &[Address], now: i64, out: &mut Received) -> MiniResult<()> {
-    let conv = match copy_for(tx, d, org_id, to, now)? {
+    let conv = match copy_for(tx, d, from_origin, org_id, to, now)? {
         Ok(c) => c,
         Err((code, message)) => {
             refuse(out, to, code, &message);

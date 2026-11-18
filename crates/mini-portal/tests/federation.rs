@@ -636,3 +636,53 @@ fn the_origin_adds_people_who_read_only_what_comes_after() {
     let feed: Vec<String> = events(&p2, &carol_org).iter().filter(|e| e["type"] == "message.created").filter_map(|e| e["data"]["message"]["body"].as_str().map(String::from)).collect();
     assert!(!feed.iter().any(|b| b == "early" || b == "one"), "{feed:?}");
 }
+
+/// Review finding 8: only the side a conversation started on opens a copy of it. A third portal naming another portal's
+/// conversation, a portal naming this portal's own conversation for someone in another org, and an id nobody made are
+/// all refused, and the real origin later opens its own copy.
+#[test]
+fn only_the_origin_opens_a_copy_of_its_conversation() {
+    let p1 = start_federated(true, None);
+    let p2 = start_federated(true, None);
+    let p3 = start_federated(true, None);
+    let (h1, h2, h3) = (host(&p1), host(&p2), host(&p3));
+    let a = new_org(&p1, "alice@acme.test", "acme");
+    let b = new_org(&p2, "bob@beta.test", "beta");
+    let dd = new_org(&p2, "dan@delta.test", "delta");
+    let m = new_org(&p3, "mallory@evil.test", "evil");
+    for o in [&b, &dd] {
+        allow(&p2, o, &[&h1, &h3], &[]);
+    }
+    let bob = format!("user:{}@{h2}", b.user);
+    let (mallory, alice) = (format!("user:{}@{h3}", m.user), format!("user:{}@{h1}", a.user));
+    let d = |from: &str, origin: &str, conversation: String, to: &str, n: u32| {
+        json!({
+            "v": 1, "origin": origin, "org": "x", "to": [to],
+            "conversation": {"id": conversation, "kind": "mail", "title": "Squat"},
+            "message": {"id": format!("{origin}/msg_sq{n}"), "from": from, "body": format!("squat {n}"), "hops": 0, "at": 0},
+        })
+    };
+    let refused = |r: &(u16, Vec<(String, String)>, Value)| (r.0, r.2["refused"][0]["code"].as_str().map(String::from), r.2["accepted"].clone());
+    // p3 names p1's conversation
+    let r = signed_by(&p3, &p2, &d(&mallory, &h3, format!("{h1}/cnv_real"), &bob, 1), "nonce-squat-001");
+    assert_eq!(refused(&r), (200, Some("not_origin".into()), json!([])), "{}", r.2);
+    // p1 names beta's own conversation, for someone in delta
+    let own = open_mail(&p2, &b, &[]);
+    let r = signed_by(&p1, &p2, &d(&alice, &h1, format!("{h2}/{own}"), &format!("user:{}@{h2}", dd.user), 2), "nonce-squat-002");
+    assert_eq!(refused(&r).1.as_deref(), Some("not_origin"), "{}", r.2);
+    // p1 names a conversation of this portal that does not exist
+    let r = signed_by(&p1, &p2, &d(&alice, &h1, format!("{h2}/cnv_nope"), &bob, 3), "nonce-squat-003");
+    assert_eq!(refused(&r).1.as_deref(), Some("not_origin"), "{}", r.2);
+    assert!(mailbox(&p2, &b).iter().all(|c| c["id"] == own.as_str()), "{:?}", mailbox(&p2, &b));
+    assert!(mailbox(&p2, &dd).is_empty());
+    // the real origin opens it, with only what it says
+    let r = signed_by(&p1, &p2, &d(&alice, &h1, format!("{h1}/cnv_real"), &bob, 4), "nonce-squat-004");
+    assert_eq!(r.2["accepted"], json!([bob]), "{}", r.2);
+    let copy = mailbox(&p2, &b).into_iter().find(|c| c["id"] != own.as_str()).unwrap();
+    assert_eq!(members(&copy), {
+        let mut v = vec![alice.clone(), format!("user:{}", b.user)];
+        v.sort();
+        v
+    });
+    assert_eq!(history(&p2, &b, copy["id"].as_str().unwrap()).iter().map(|m| m["body"].as_str().unwrap()).collect::<Vec<_>>(), ["squat 4"]);
+}

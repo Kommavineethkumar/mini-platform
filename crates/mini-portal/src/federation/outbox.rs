@@ -309,6 +309,7 @@ fn post(state: &PortalState, host: &Host, d: Delivery, now: i64) -> Outcome {
                         "federation_denied" => "federation_denied",
                         "hop_limit" => "hop_limit",
                         "not_a_member" => "not_a_member",
+                        "not_origin" => "not_origin",
                         "too_large" => "too_large",
                         _ => "refused",
                     };
