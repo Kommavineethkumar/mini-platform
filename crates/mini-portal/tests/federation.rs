@@ -1003,6 +1003,15 @@ fn a_portal_that_rotates_senders_is_limited_by_who_and_where_it_writes() {
     // all portals together
     let got = limited(RateLimits { fed_global: one_per_minute(1), ..RateLimits::default() }, &[(130, &bob, None), (131, &carol, None)]);
     assert_eq!(got, [200, 429]);
+    // a portal over its own limits spends nothing of what all portals share
+    state(&p2).set_rate_limits(RateLimits { fed_sender: one_per_minute(1), fed_global: one_per_minute(2), ..RateLimits::default() });
+    let one = |n: u32, sender: u32| post_as(&p1, &p2, &delivery(&h1, &from(sender), &bob, n), &format!("nonce-rot-{n:05}")).0;
+    assert_eq!([one(140, 9000), one(141, 9000), one(142, 9001)], [200, 429, 200]);
+    // nor does a sender it cannot speak for
+    state(&p2).set_rate_limits(RateLimits { fed_global: one_per_minute(1), ..RateLimits::default() });
+    let spoof = post_as(&p1, &p2, &delivery(&h1, "user:mallory@evil.test", &bob, 150), "nonce-rot-00150");
+    assert_eq!(detail(&spoof), (403, Some("alignment")));
+    assert_eq!(one(151, 9002), 200);
 }
 
 /// A portal on this machine that publishes keys and answers every delivery with `answer` (status, body), and the

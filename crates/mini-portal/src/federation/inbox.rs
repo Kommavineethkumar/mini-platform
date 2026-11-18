@@ -114,30 +114,31 @@ impl Sender {
     }
 }
 
-/// Checks the delivery as a whole: anything wrong here refuses all of it.
-fn check(tx: &mut dyn Tx, d: &Delivery, sender: &Sender) -> MiniResult<()> {
-    if d.origin != sender.peer() {
+/// The sender speaks only for itself (DMARC-style alignment): `origin` is the sender, and so is the host of the message's
+/// author and id. A portal speaks only for its own people and bots, and names only its own messages. Pure, so the inbox
+/// route checks it before spending any rate limit on whom the delivery claims to be from.
+pub fn aligned(d: &Delivery, sender: &Sender) -> MiniResult<()> {
+    let m = &d.message;
+    if d.origin != sender.peer() || m.from.host() != d.origin.host() || m.id.portal != d.origin {
         return Err(coded(
-            MiniError::forbidden(format!("{} sent a delivery from {}.", sender.peer(), d.origin)),
+            MiniError::forbidden(format!("{} cannot send as {} from {} or name message {}.", sender.peer(), m.from, d.origin, m.id)),
             "alignment",
-            json!({"origin": d.origin, "sentBy": sender.peer()}),
+            json!({"origin": d.origin, "sentBy": sender.peer(), "from": m.from}),
         ));
     }
+    Ok(())
+}
+
+/// Checks the delivery as a whole: anything wrong here refuses all of it.
+fn check(tx: &mut dyn Tx, d: &Delivery, sender: &Sender) -> MiniResult<()> {
+    aligned(d, sender)?;
     if d.v != VERSION {
         return Err(invalid(format!("This portal reads delivery version {VERSION}.")));
     }
     if !matches!(d.conversation.kind, ConversationKind::Mail | ConversationKind::Dm) {
         return Err(coded(MiniError::invalid("Only mail and direct messages go between organizations."), "federation_kind", json!({})));
     }
-    // A portal speaks only for its own people and bots, and names only its own messages (DMARC-style alignment).
     let m = &d.message;
-    if m.from.host() != d.origin.host() || m.id.portal != d.origin {
-        return Err(coded(
-            MiniError::forbidden(format!("{} cannot send as {} or name message {}.", d.origin, m.from, m.id)),
-            "alignment",
-            json!({"origin": d.origin, "from": m.from}),
-        ));
-    }
     if d.to.is_empty() || d.to.len() > MAX_MEMBERS || (d.conversation.kind == ConversationKind::Dm && d.to.len() != 1) {
         return Err(invalid("A delivery names 1 to 256 recipients, and a direct message one."));
     }

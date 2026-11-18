@@ -103,13 +103,17 @@ async fn inbox_inner(s: &PortalState, req: Request) -> Result<Value, Response> {
     let wire: Delivery =
         serde_json::from_slice(&body).map_err(|e| api(ApiError(coded(MiniError::invalid(format!("Not a delivery: {e}")), "bad_delivery", json!({})))))?;
     let d = wire.localize(fed.identity().map(|i| i.host).as_ref());
-    // Limited before anything is stored, the nonce included: the sender's retry of a limited delivery is not a replay.
+    let sender = inbox::Sender::Remote(host.clone());
+    // Only a sender the signer speaks for is counted against anything.
+    inbox::aligned(&d, &sender).map_err(|e| api(e.into()))?;
+    // Limited before anything is stored, the nonce included: the sender's retry of a limited delivery is not a replay. The
+    // portal's own limits first, so one over them never spends the budget all portals share.
     if limits.enabled {
-        limiter.check(Class::FedGlobal, "inbound").map_err(IntoResponse::into_response)?;
         limiter.check(Class::FedPortal, &super::domain_of(&host)).map_err(IntoResponse::into_response)?;
         limiter.check(Class::FedSender, &d.message.from.to_string()).map_err(IntoResponse::into_response)?;
+        limiter.check(Class::FedGlobal, "inbound").map_err(IntoResponse::into_response)?;
     }
-    let (state, h, nonce, sender) = (s.clone(), host.to_string(), claim.nonce.clone(), inbox::Sender::Remote(host.clone()));
+    let (state, h, nonce) = (s.clone(), host.to_string(), claim.nonce.clone());
     // The nonce and the delivery are stored together: one refused for its org's or recipient's limits leaves no nonce.
     let got = s
         .store
