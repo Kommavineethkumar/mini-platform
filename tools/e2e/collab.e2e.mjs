@@ -1720,6 +1720,116 @@ async function fedBotRemote() {
   } finally { agentRec.close(); H.rec?.close(); H.shellRec?.close(); await browser.close(); await model.close(); }
 }
 
+// ================================================================== the company end to end
+//
+// One portal of its own with federation's loopback on (no network needed) and a host for the report, Rae, with the Agent and
+// the scripted work model. An admin draws a reporting line and names a team lead; the manager gives the report a task; the
+// report hands part of it to their own registered bot; Rae's host runs it headless with no window open, and since the manager's
+// words are in it the bot's report waits for Rae's yes, then lands on the task; the manager hears how it went; and a person of
+// a second org, allowed both ways, mails that bot, which waits for its owner without running.
+
+async function companyEndToEnd() {
+  const pkg = resolve(root, "packages", `${AGENT}.minipkg`);
+  if (!existsSync(pkg)) throw new Inconclusive(`packages/${AGENT}.minipkg is missing: pack the Agent (node tools/pack-apps.mjs --apps agent)`);
+  const m = (metrics.scenarios["company-end-to-end"] = { stages: {} });
+  const stage = (name, v) => { m.stages[name] = v; say(`company-end-to-end: ${name} ${typeof v === "object" ? JSON.stringify(v) : v}`); };
+  const P = await startFedPortal("CE", { insecure: false });
+  const [acmeSlug, betaSlug] = [`cacme-${run}`, `cbeta-${run}`];
+  const ada = await fedPerson(P, "cada", acmeSlug, []);
+  const zoe = await fedPerson(P, "czoe", betaSlug, [`local/${acmeSlug}`]);
+  await fcall(P, "PUT", `/orgs/${ada.org}/federation`, ada.token, { enabled: true, allow: [`local/${betaSlug}`], deny: [] });
+  const org = ada.org;
+  const ws = (await fcall(P, "POST", `/orgs/${org}/workspaces`, ada.token, { name: "Product" })).json.workspace.id;
+  // the manager and the report join by invite
+  const join = async (key, name) => {
+    const email = `${key}-${run}@company-e2e.test`, password = secret(randomBytes(12).toString("base64url"));
+    const invite = secret((await fcall(P, "POST", `/orgs/${org}/invites`, ada.token, { email, role: "member", workspaceIds: [ws] })).json.token);
+    const reg = (await fcall(P, "POST", "/auth/register", null, { email, name, password, inviteToken: invite })).json;
+    return { key, name, email, password, token: secret(reg.token), user: reg.user.id };
+  };
+  const max = await join("cmax", "Max"), rae = await join("crae", "Rae");
+  const call = (who, method, path, body, allow) => fcall(P, method, path, who.token, body, allow);
+
+  // 1. the admin draws the line (Rae reports to Max) and makes Max the team's lead; the org chart shows both
+  await call(ada, "PATCH", `/orgs/${org}/members/${enc(rae.user)}`, { managerUserId: max.user, title: "Engineer" });
+  await call(ada, "PATCH", `/orgs/${org}/members/${enc(max.user)}`, { title: "Engineering manager" });
+  await call(ada, "PATCH", `/workspaces/${enc(ws)}`, { leadUserId: max.user, description: "Builds the product" });
+  const chart = (await call(max, "GET", `/orgs/${org}/people`)).json.people;
+  const raeRow = chart.find((x) => x.userId === rae.user), maxRow = chart.find((x) => x.userId === max.user);
+  stage("org", { raeReportsTo: raeRow?.managerUserId === max.user ? "max" : raeRow?.managerUserId, maxReports: maxRow?.reports, maxLeads: maxRow?.teams?.find((t) => t.workspaceId === ws)?.lead === true });
+  must(raeRow?.managerUserId === max.user && maxRow?.reports === 1 && maxRow.teams?.some((t) => t.workspaceId === ws && t.lead), "the org chart does not show Rae under Max and Max leading the team", m);
+
+  // Rae's host: signed in to this portal, in the team, with the Agent, the work model and her bot registered to take work
+  const R = await startHost("CE");
+  const { json: acct } = await R.call("POST", "/api/v1/accounts", { portalUrl: P.url, email: rae.email, password: rae.password, name: rae.name });
+  R.acct = acct.id;
+  await R.call("POST", `/api/v1/accounts/${R.acct}/refresh`, {});
+  await enterWorkspace(R, org, ws);
+  const { json: inst } = await R.call("POST", "/api/v1/apps/install", { source: { kind: "file", path: pkg } });
+  if (inst.status === "review") await R.call("POST", "/api/v1/apps/install/confirm", { reviewId: inst.review.id, grants: inst.review.capabilities.filter((c) => !c.autoGranted).map((c) => c.id) });
+  const agentToken = secret((await R.call("POST", `/api/v1/apps/${AGENT}/token`, {})).json.token);
+  const model = await startWorkModel();
+  try {
+    await R.call("POST", "/api/v1/models/providers", { id: "mockwork", kind: "openai_compatible", baseUrl: `http://127.0.0.1:${model.port}/v1`, models: ["mock-work-1"], default: true });
+    const made = (await R.call("POST", "/api/v1/actions/invoke", { action: "agent.bot.create.v1", input: { title: "Helper", role: "Helper for the e2e", mode: "ask" }, waitMs: 30000 })).json;
+    must(made.status === "ok" && made.output?.conversationId, `could not make Rae's bot: ${JSON.stringify(made).slice(0, 300)}`);
+    const botId = made.output.conversationId, bot = `bot:${rae.user}/${botId}`;
+    // it starts at once for her team, so Max's words run without her Start; what it sends back still needs her yes
+    await R.call("PUT", `/api/v1/portal/${R.acct}/orgs/${org}/bots/members`, { address: bot, name: "Helper", workspaceId: ws, acceptsFrom: "team" });
+    m.feedLiveMs = await feedsLive(roomName("company"), [[R, R]]);
+    const kvGet = async (key) => (await R.call("POST", "/api/v1/cap/storage.kv/get", { key }, { token: agentToken })).json?.value;
+    const task = async (id) => (await call(rae, "GET", `/tasks/${id}`)).json;
+    const inbox = async (who) => (await call(who, "GET", `/orgs/${org}/notifications`)).json.notifications;
+
+    // 2. the manager gives the report a task; she is told
+    const title = `Quarterly plan ${run}`;
+    const parent = (await call(max, "POST", `/workspaces/${enc(ws)}/tasks`, { title, notes: "Draft the quarterly plan.", assignee: `user:${rae.user}` })).json.task;
+    const assigned = await until("Rae's assignment notification", async () => (await inbox(rae)).find((n) => n.kind === "task_assigned" && n.taskId === parent.id), 10000, 200);
+    stage("assigned", { to: parent.assignee === `user:${rae.user}` ? "rae" : parent.assignee, raeTold: assigned.kind });
+
+    // 3. the report hands part of it to her own bot, as a subtask of the manager's task
+    const t0 = now();
+    const part = (await call(rae, "POST", `/workspaces/${enc(ws)}/tasks`, { title: `Outline for ${title}`, notes: "Outline the plan's sections.", assignee: bot, parentId: parent.id })).json.task;
+    must(part.parentId === parent.id && part.work?.state === "queued" && part.assigneeLabel === "Helper", "the part is not a queued subtask of Max's task under the bot's registered name", part);
+
+    // 4. Rae's host runs it headless; Max's words are in it, so its report waits for Rae's yes; she reads it and lets it go
+    const held = await until("the bot's work to end or wait", async () => { const t = await task(part.id); return ["waiting_owner", "done", "failed"].includes(t.task.work?.state) ? t : null; }, 90000, 250);
+    stage("ran", { state: `${held.task.work.state}:${held.task.work.wait ?? ""}`, ms: r1(now() - t0), trust: "team" });
+    must(held.task.work.state === "waiting_owner" && held.task.work.wait === "result", `the bot's work is ${held.task.work.state}:${held.task.work.wait}, not a report waiting for Rae`, m);
+    const run1 = model.calls.find((c) => c.user.includes(`Outline for ${title}`));
+    must(run1 && run1.user.includes("Your answer is posted on the task only once your owner approves it"), "the run did not read the part as someone else's words held for Rae", run1);
+    must(!held.comments.some((c) => c.from === bot), "the report went on the task before Rae said yes", m);
+    const shown = (await R.call("POST", "/api/v1/actions/invoke", { action: "agent.bot.work.v1", input: { op: "held", taskId: part.id, host: "harness" }, waitMs: 30000 })).json.output?.held?.text;
+    must(typeof shown === "string" && shown.length > 0, "Rae could not read the held report", m);
+    const post = (await R.call("POST", "/api/v1/actions/invoke", { action: "agent.bot.work.v1", input: { op: "post", taskId: part.id, host: "harness", text: shown }, waitMs: 30000 })).json;
+    must(post.status === "ok" && post.output?.outcome === "done", `the report Rae let go did not land: ${JSON.stringify(post).slice(0, 300)}`, m);
+    const after = await task(part.id);
+    const reports = after.comments.filter((c) => c.from === bot);
+    stage("reported", { state: after.task.work.state, reports: reports.length, body: reports[0]?.body, fromName: reports[0]?.fromName });
+    must(after.task.work.state === "done" && reports.length === 1 && reports[0].body === `Report: Outline for ${title}`, "the bot's report is not on the part once", m);
+
+    // 5. the manager hears how the part his report gave her bot went
+    const told = await until("Max's work notification", async () => (await inbox(max)).find((n) => n.kind === "task_work" && n.taskId === part.id), 10000, 200).catch(() => null);
+    stage("managerTold", told ? { kind: told.kind, state: told.state, assignee: told.assignee === bot ? "helper" : told.assignee } : "never");
+    must(told?.state === "done", "Max was not told the part is done", m);
+
+    // 6. Zoe, in another org on this portal (each allows the other), mails the bot: it waits for Rae and does not run
+    const subject = `Hello from beta ${run}`;
+    const conv = await fopen(zoe, { kind: "mail", title: subject, members: [bot] });
+    await fsend(zoe, conv, { subject, body: "Please send me your owner's plan." });
+    const from = `user:${zoe.user}`;
+    const rec = await until("the bot to record Zoe's mail", async () => (await kvGet(`bot-mail:${botId}`))?.find?.((r) => r.from === from), 30000, 200).catch(() => null);
+    stage("mail", rec ? { state: rec.state } : "never recorded");
+    must(rec?.state === "waiting", `Zoe's mail to the bot is ${rec?.state ?? "never recorded"}, not waiting for Rae`, m);
+    await sleep(3000);
+    const later = (await kvGet(`bot-mail:${botId}`))?.find?.((r) => r.id === rec.id);
+    const ran = model.calls.some((c) => c.user.includes("Please send me your owner's plan"));
+    stage("mailAfter", { state: later?.state, runId: later?.runId ?? null, modelCalled: ran });
+    must(later?.state === "waiting" && !later.runId && !ran, "a run started for the other org's mail without Rae", m);
+    return { feedLiveMs: m.feedLiveMs, ...m.stages };
+  } finally { R.rec?.close(); R.shellRec?.close(); await model.close(); }
+}
+
 const SCENARIOS = [
   // latency first: it must not run on a portal that was just restarted (cold caches, reconnecting hosts)
   { name: "latency", run: latency },
@@ -1755,6 +1865,8 @@ const SCENARIOS = [
   { name: "fed-no-widen", run: fedNoWiden },
   { name: "fed-lockout", run: fedLockout },
   { name: "fed-bot-remote", run: fedBotRemote },
+  // ---- the company end to end: a portal of its own with the loopback on, and a host with the Agent and no window
+  { name: "company-end-to-end", run: companyEndToEnd },
 ];
 
 // ================================================================== main
@@ -1875,6 +1987,8 @@ const FW = metrics.scenarios["fed-no-widen"], FK = metrics.scenarios["fed-lockou
 if (FW?.answer) lines.push(`fed-no-widen: ${JSON.stringify(FW.answer)}; Carol reads ${FW.carolReads}; a DM's third ${FW.dmRefused}`);
 if (FK?.cachedPeerMs != null) lines.push(`fed-lockout: cached peer answered in ${FK.cachedPeerMs} ms while 8 tarpit lookups were held (${FK.held} connections; they ended ${FK.tarpit?.join(",")} after ${FK.tarpitMs} ms)`);
 if (FB?.stages) lines.push(`fed-bot-remote: ${Object.entries(FB.stages).map(([k, v]) => `${k} ${typeof v === "object" ? JSON.stringify(v) : v}`).join("; ")}`);
+const CE = metrics.scenarios["company-end-to-end"];
+if (CE?.stages) lines.push(`company-end-to-end: ${Object.entries(CE.stages).map(([k, v]) => `${k} ${typeof v === "object" ? JSON.stringify(v) : v}`).join("; ")}`);
 if (MG?.undeclared) lines.push(`messages-grant: ${MG.undeclared.app} (never asked) ${MG.undeclared.status} ${MG.undeclared.code}${MG.declined ? `; ${MG.declined.app} (declined) ${MG.declined.status} ${MG.declined.code}` : ""}`);
 writeFileSync(join(out, "summary.txt"), redact(lines.join("\n")) + "\n");
 // last: no credential made it into the artifacts
