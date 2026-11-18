@@ -58,7 +58,7 @@ function merge(base: any, mine: any, theirs: any): unknown | null {
 
 /** One portal for every team room: numbers ops with its ifSeq and merge rules, and passes ops and presence on. */
 function relay() {
-  let head = 0, paused = false;
+  let head = 0, paused = false, allowed = Infinity;
   const entries = new Map<string, { value?: unknown; seq: number; by: string; tomb?: true }>();
   const arrangement = new Map<string, { value?: unknown; seq: number; by: string; tomb?: true }>();
   const members = new Set<{ user: string; deliver: (m: CollabDriverEvent) => void; held: CollabDriverEvent[] | null }>();
@@ -75,6 +75,8 @@ function relay() {
     step() { waiting.shift()?.(); },
     resume() { paused = false; waiting.splice(0).forEach((go) => go()); },
     get waiting() { return waiting.length; },
+    /** Let `n` more requests in, then refuse every later one whole, as the portal refuses invalid ops. */
+    refuseAfter(n: number) { allowed = n; },
     driver: (ctx: CollabDriverContext): CollabDriver => {
       const listeners = new Set<(m: CollabDriverEvent) => void>();
       const me = { user: ctx.scope.self?.id ?? "", deliver: (m: CollabDriverEvent) => [...listeners].forEach((cb) => cb(copy(m))), held: null as CollabDriverEvent[] | null };
@@ -88,6 +90,7 @@ function relay() {
         },
         async send(ops) {
           if (paused) await new Promise<void>((go) => waiting.push(go));
+          if (allowed-- <= 0) throw new MiniApiError("invalid_input", "The portal refused these ops.", 400);
           const applied: { i: number; seq: number; value?: unknown }[] = [], rejected: { i: number; code: string; current?: unknown }[] = [], numbered: WireOp[] = [];
           ops.forEach((op, i) => {
             if (op.op === "arr") {
@@ -543,6 +546,37 @@ describe("A canvas the first Canvas wrote, in canvas coordinates", () => {
     for (let i = 0; i < 60; i++) expect(asha.get(`asha1:${i + 2}`)?.value).toMatchObject(local(i));
     expect(document.querySelector(".toast-wrap")).toBeNull();
   });
+
+  for (const when of ["while it opens", "once it is open"]) {
+    it(`a conversion the portal refuses part of (${when}) is shown as the room holds it, and the next writer finishes it`, async () => {
+      const asha = await teammate();
+      await absolute(asha, 60);
+      const sent = net.log.length;
+      if (when === "once it is open") net.pause();
+      else net.refuseAfter(1); // the marker and 49 shapes land; the request with the other 11 is refused
+      await mount(teamScope("member"));
+      if (when === "once it is open") { net.refuseAfter(1); net.resume(); }
+      await tick(60);
+      expect(net.log.length - sent).toBe(50);
+      const left = Array.from({ length: 60 }, (_, i) => i).filter((i) => asha.get(`asha1:${i + 2}`)!.seq <= sent);
+      expect(left).toHaveLength(11);
+      net.refuseAfter(Infinity);
+      // The frame moves as one write: what was converted moves with it, what is still in canvas coordinates stays,
+      // here as on every other screen.
+      await drag([390, 290], [440, 290]);
+      await tick(150);
+      drawn.length = 0;
+      asha.setPresence({ cursor: { x: 3, y: 1 } });
+      await tick(150);
+      const at = (i: number) => `${100 + local(i).x + (left.includes(i) ? 0 : 50)},${100 + local(i).y},20,20`;
+      expect(new Set(rectsDrawn().filter((r) => r[2] === 20 && r[0] !== 600).map(String))).toEqual(new Set(Array.from({ length: 60 }, (_, i) => at(i))));
+      // The next writer converts the 11 left, in the frame's new place, so they stay where they are.
+      await mountSecond(ben);
+      expect(net.log.filter((o) => o.by === "usr_ben").length).toBe(11);
+      for (const i of left) expect(asha.get(`asha1:${i + 2}`)?.value).toMatchObject({ x: local(i).x - 50, y: local(i).y });
+      expect(document.querySelector(".toast-wrap")).toBeNull();
+    });
+  }
 });
 
 describe("Canvas in a personal workspace", () => {

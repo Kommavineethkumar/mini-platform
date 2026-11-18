@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { CollabConflictError, mini, type MiniCollab, type MiniMessages } from "@mini/sdk";
 import { Badge, Button, CollabStatusPill, ErrorNote, IconButton, PeerCursor, Pill, PresenceStack, Segmented, Spinner, Toast, useCollabRoom } from "@mini/kit";
 import { ChatPanel, useCanvasChat } from "./ChatPanel";
-import { CANVAS_ROOM, capacity, conversion, liveDrag, readRoom, roomOps, type CanvasRoom, type Coords } from "./collab";
+import { CANVAS_ROOM, capacity, conversion, coordsOf, isAbsolute, liveDrag, readRoom, roomOps, type CanvasRoom, type Coords } from "./collab";
 import {
   DEFAULT_FILL, center, edgePos, emptyHistory, frameAt, moveOps, newClientId, record, removeOps, reorder, stepHistory, toLocal,
   topLevel, transact, validShape, type DocOp, type Rect, type Shape, type ShapeId, type ShapeKind, type Tree,
@@ -357,7 +357,9 @@ export function App() {
     const offs = [
       room.subscribe("change", (e) => {
         let doc: Map<ShapeId, Shape>;
-        if (legacy.current) doc = reread(room);
+        // An entry can come back in canvas coordinates too: a refused conversion puts back what the room holds.
+        const coords = coordsOf(room.arrangement());
+        if (legacy.current || e.entries.some((x) => isAbsolute(x, coords))) doc = reread(room);
         else {
           doc = new Map(store.current.doc);
           for (const x of e.entries) doc.set(x.id as ShapeId, x.value);
@@ -386,6 +388,9 @@ export function App() {
         else if (e.status === "live" && wasOffline) { wasOffline = false; say("Back online."); }
       }),
     ];
+    // What changed between opening and listening (a teammate's write, how the conversion went) was not heard: read it.
+    const doc = reread(room), was = store.current.doc;
+    if (doc.size !== was.size || [...doc].some(([id, s]) => was.get(id) !== s)) { store.current.update(doc); invalidate(); }
     return () => { for (const off of offs) off(); };
   }, [room]);
 

@@ -1,7 +1,7 @@
 // The canvas over `mini.collab`: the room "canvas" holds one entry per shape. In a team workspace or project it goes
 // through the Portal; in a personal workspace the same room lives in `mini.kv` and never leaves the device.
 import type { CollabOp, CollabRoom } from "@mini/sdk";
-import { COLLAB_LIMITS, type CollabPeer } from "@mini/types";
+import { COLLAB_LIMITS, type CollabEntry, type CollabPeer } from "@mini/types";
 import { buildTree, isShapeId, placeIn, type Doc, type Shape, type ShapeId } from "./model";
 import { IDENTITY, localMatrix, multiply, type Mat } from "./transform";
 
@@ -24,6 +24,9 @@ export function coordsOf(arrangement: Record<string, unknown>): Coords | null {
   return c && typeof c === "object" && Number.isFinite(c.relativeAfter) && c.relativeAfter! >= 0 ? { relativeAfter: c.relativeAfter! } : null;
 }
 
+/** Whether an entry still holds canvas coordinates: numbered at or before the marker's seq (any, with no marker). */
+export const isAbsolute = (e: Pick<CollabEntry<Shape>, "seq" | "pending">, coords: Coords | null): boolean => !e.pending && e.seq <= (coords?.relativeAfter ?? Infinity);
+
 type Source = Pick<CanvasRoom, "entries" | "arrangement">;
 
 /**
@@ -34,7 +37,7 @@ type Source = Pick<CanvasRoom, "entries" | "arrangement">;
 export function readRoom(room: Source): { doc: Map<ShapeId, Shape>; stale: Map<ShapeId, Shape>; coords: Coords | null } {
   const entries = room.entries(), coords = coordsOf(room.arrangement());
   const stored: Doc = new Map(entries.map((e) => [e.id as ShapeId, e.value]));
-  const absolute = new Set(entries.filter((e) => !e.pending && e.seq <= (coords?.relativeAfter ?? Infinity)).map((e) => e.id));
+  const absolute = new Set(entries.filter((e) => isAbsolute(e, coords)).map((e) => e.id));
   const tree = buildTree(stored), world = new Map<ShapeId, Mat>();
   const doc = new Map<ShapeId, Shape>(), stale = new Map<ShapeId, Shape>();
   for (const id of tree.order) {
