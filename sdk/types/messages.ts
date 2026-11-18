@@ -97,13 +97,22 @@ export const utf8Bytes = (s: string): number => new TextEncoder().encode(s).leng
 export function parseMessage(x: unknown): Message | null {
   if (!isObj(x) || !str(x.id) || !str(x.conversation) || !num(x.seq) || !str(x.body) || !num(x.hops) || !num(x.at)) return null;
   const from = parseAddress(x.from);
-  if (!from || !optStr(x.via) || !optStr(x.subject) || !optStr(x.replyTo) || !optStr(x.clientId)) return null;
+  if (!from || !optStr(x.via) || !optStr(x.subject) || !optStr(x.replyTo) || !optStr(x.clientId) || !optStr(x.origin)) return null;
   const mentions = Array.isArray(x.mentions) ? x.mentions.map(parseAddress).filter((a): a is Address => a !== null) : [];
+  const notice = parseNotice(x.notice);
   return {
     id: x.id, conversation: x.conversation, seq: x.seq, from, body: x.body, mentions, hops: x.hops, at: x.at,
     ...(str(x.via) ? { via: x.via } : {}), ...(str(x.subject) ? { subject: x.subject } : {}),
     ...(str(x.replyTo) ? { replyTo: x.replyTo } : {}), ...(str(x.clientId) ? { clientId: x.clientId } : {}),
+    ...(str(x.origin) ? { origin: x.origin } : {}), ...(notice ? { notice } : {}),
   };
+}
+
+/** A portal notice. Any `notice` object marks the message as one, so a reader never takes it for something `from` said. */
+function parseNotice(x: unknown): MessageNotice | undefined {
+  if (!isObj(x)) return undefined;
+  const to = Array.isArray(x.to) ? x.to.map(parseAddress).filter((a): a is Address => a !== null) : [];
+  return { code: "not_delivered", message: str(x.message) ? x.message : "", to };
 }
 
 function parseScope(x: unknown): ConversationScope | null {

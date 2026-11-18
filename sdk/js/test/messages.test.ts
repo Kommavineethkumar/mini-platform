@@ -1,7 +1,7 @@
 // mini.messages (docs/design/collaboration-framework.md): the offline queue in kv, idempotent resends, and delivering each
 // message once.
 import { describe, expect, it, vi } from "vitest";
-import type { ChatMessage, Message, MiniEvent } from "@mini/types";
+import { parseMessage, type ChatMessage, type Message, type MiniEvent } from "@mini/types";
 import { MiniApiError } from "../src/errors";
 import { MESSAGES_QUEUE_KEY, isRetryable, makeMessages, type MessageSendFailure, type QueuedSend } from "../src/messages";
 import { fakeKv, tick } from "./harness";
@@ -415,5 +415,17 @@ describe("mini.messages delivery", () => {
     expect(isRetryable(new MiniApiError("network_error", "x"))).toBe(true);
     expect(isRetryable(new MiniApiError("unauthenticated", "x", 401))).toBe(true);
     expect(isRetryable(new Error("boom"))).toBe(true);
+  });
+});
+
+describe("messages from outside the org", () => {
+  it("keep where they came from and the portal's notice, so a reader never takes a notice for its sender's words", () => {
+    const base = { id: "m1", conversation: "c1", seq: 2, from: "user:u1", body: "Not delivered", mentions: [], hops: 0, at: 5 };
+    expect(parseMessage({ ...base, origin: "mini.acme.com" })).toMatchObject({ origin: "mini.acme.com" });
+    expect(parseMessage({ ...base, notice: { code: "not_delivered", message: "m0", to: ["user:u2@other.test", "nonsense"] } })?.notice)
+      .toEqual({ code: "not_delivered", message: "m0", to: ["user:u2@other.test"] });
+    expect(parseMessage({ ...base, notice: { code: "something_new" } })?.notice).toBeDefined();
+    expect(parseMessage(base)).not.toHaveProperty("notice");
+    expect(parseMessage({ ...base, origin: 7 })).toBeNull();
   });
 });
