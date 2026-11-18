@@ -22,7 +22,7 @@
 // passwords, invite, shell, app and portal tokens) are never printed or written: redact() scrubs every value the harness saw,
 // and a last check greps --out for each one.
 import { execFileSync, spawn } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { createHash, createPrivateKey, generateKeyPairSync, randomBytes, sign as cryptoSign } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { createServer as createHttpServer } from "node:http";
@@ -1116,6 +1116,263 @@ async function orgAssignNotify() {
   return m;
 }
 
+// ================================================================== federation (docs/design/company-and-federation.md § 3)
+// Self-contained: these checks run portals of their own (own data dirs, ports and flags), so the shared portal, its org and
+// its hosts are untouched. They drive the portals' HTTP API directly, except fed-bot-remote, which needs the real Agent.
+const FED_RETRY_MS = 1000; // MINI_PORTAL_FEDERATION_RETRY_MS: the first retry wait, read only with --federation-insecure-local
+const fed = { portals: {}, pair: null, host: null };
+
+/** A portal with `--federation` (and `--federation-insecure-local`), or the same one again after a stop. */
+async function startFedPortal(label, { insecure = true } = {}) {
+  const fp = (fed.portals[label] ??= { label, port: 0, data: join(tmpRoot, `fed-${label}-data`), home: join(tmpRoot, `fed-${label}-home`) });
+  mkdirSync(fp.home, { recursive: true });
+  fp.port ||= await freePort();
+  fp.url = `http://127.0.0.1:${fp.port}`;
+  fp.host = `127.0.0.1:${fp.port}`;
+  const args = ["portal", "--data", fp.data, "--listen", fp.host, "--federation", ...(insecure ? ["--federation-insecure-local"] : [])];
+  const p = { label: `fed-portal-${label}`, log: "", proc: null, home: fp.home };
+  p.proc = spawn(binary, args, { env: { ...process.env, MINI_KEYSTORE: "keyfile", MINI_HOME: fp.home, MINI_LOG_DIR: join(fp.home, "logs"), MINI_PORTAL_FEDERATION_RETRY_MS: String(FED_RETRY_MS) }, stdio: ["ignore", "pipe", "pipe"] });
+  p.proc.stdout.on("data", (d) => { p.log += d; }); p.proc.stderr.on("data", (d) => { p.log += d; });
+  procs.push(p);
+  fp.p = p;
+  await until(`fed portal ${label} to start`, () => { if (p.proc.exitCode !== null) throw new Error(`fed portal ${label} exited early:\n${redact(p.log).slice(-1500)}`); return /Mini portal running at/.test(p.log); }, 30000);
+  const code = /Setup code:\s*([A-Z0-9-]{20,})/.exec(p.log)?.[1];
+  if (code) {
+    secret(code);
+    const op = { email: `fed-op-${label}-${run}@fed-e2e.test`, password: secret(randomBytes(12).toString("base64url")) };
+    secret((await fcall(fp, "POST", "/auth/register", null, { email: op.email, name: "Operator", password: op.password, setupCode: code })).json.token);
+  }
+  return fp;
+}
+const fcall = async (fp, method, path, token, body, allow = []) => {
+  const r = await fetch(`${fp.url}/portal/v1${path}`, { method, headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+  const text = await r.text(); let json; try { json = JSON.parse(text); } catch { json = text; }
+  if (!r.ok && !allow.includes(r.status)) throw new Error(`fed portal ${fp.label} ${method} ${path.split("?")[0]}: ${r.status} ${redact(text).slice(0, 300)}`);
+  return { status: r.status, json };
+};
+/** Someone who registers on `fp` and makes their own org, which allows `allow` (both sides have to). */
+async function fedPerson(fp, key, slug, allow) {
+  const email = `${key}-${run}@fed-e2e.test`, password = secret(randomBytes(12).toString("base64url"));
+  const reg = (await fcall(fp, "POST", "/auth/register", null, { email, name: key, password })).json;
+  const token = secret(reg.token);
+  const org = (await fcall(fp, "POST", "/orgs", token, { name: slug, slug })).json.org.id;
+  await fcall(fp, "PUT", `/orgs/${org}/federation`, token, { enabled: true, allow, deny: [] });
+  return { key, email, password, token, user: reg.user.id, org, slug, fp };
+}
+const fmail = async (who) => (await fcall(who.fp, "GET", `/orgs/${who.org}/mailbox`, who.token)).json.mail;
+const fdms = async (who) => (await fcall(who.fp, "GET", `/orgs/${who.org}/conversations?kind=dm`, who.token)).json.conversations;
+const fhistory = async (who, c) => (await fcall(who.fp, "GET", `/orgs/${who.org}/conversations/${c}/messages?limit=200`, who.token)).json.messages;
+const fopen = async (who, body) => (await fcall(who.fp, "POST", `/orgs/${who.org}/conversations`, who.token, body)).json.conversation.id;
+const fsend = async (who, c, body) => (await fcall(who.fp, "POST", `/orgs/${who.org}/conversations/${c}/messages`, who.token, body)).json.message;
+const fmailTitled = (who, title, ms = 20000) => until(`${who.key}'s mail "${title}"`, async () => (await fmail(who)).find((x) => x.title === title), ms, 100);
+
+/** Two orgs on one portal (federation on, no insecure flag: the loopback needs no network). */
+async function fedLoopback() {
+  const m = (metrics.scenarios["fed-loopback"] = {});
+  const L = await startFedPortal("L", { insecure: false });
+  const [acme, beta] = [`lacme-${run}`, `lbeta-${run}`];
+  const alice = await fedPerson(L, "lalice", acme, [`local/${beta}`]);
+  const bob = await fedPerson(L, "lbob", beta, [`local/${acme}`]);
+  const title = `Across orgs ${run}`;
+  let t = now();
+  const conv = await fopen(alice, { kind: "mail", title, members: [`user:${bob.user}`] });
+  const sent = await fsend(alice, conv, { subject: title, body: "Hello from acme" });
+  const copy = await fmailTitled(bob, title);
+  m.deliveredMs = r1(now() - t);
+  must(copy.id !== conv, "beta shows acme's own conversation instead of a copy of its own", copy);
+  const got = await fhistory(bob, copy.id);
+  must(got.length === 1 && got[0].from === `user:${alice.user}` && got[0].origin === "local", "beta's copy does not hold Alice's message from another org", got);
+  t = now();
+  await fsend(bob, copy.id, { body: "Hello from beta", replyTo: got[0].id });
+  const back = await until("Bob's answer in Alice's conversation", async () => { const h = await fhistory(alice, conv); return h.length >= 2 ? h : null; }, 20000, 100);
+  m.answerMs = r1(now() - t);
+  must(back[1].from === `user:${bob.user}` && back[1].replyTo === sent.id, "the answer is not in Alice's conversation as a reply to her message", back);
+  must((await fmail(alice)).filter((x) => x.title === title).length === 1, "the answer opened a second conversation for Alice");
+  // Each org keeps its own rows: the other org's conversation, feed and notifications are not visible.
+  const peek = await fcall(L, "GET", `/orgs/${alice.org}/conversations/${conv}`, bob.token, undefined, [403, 404]);
+  must(peek.status >= 403, "Bob can open acme's conversation", peek.json);
+  const convsOf = async (who) => (await fcall(L, "GET", `/orgs/${who.org}/events?since=0`, who.token)).json.events.filter((e) => e.type === "message.created").map((e) => e.data?.conversation);
+  const [ea, eb] = [await convsOf(alice), await convsOf(bob)];
+  must(ea.length && ea.every((c) => c === conv) && eb.length && eb.every((c) => c === copy.id), "an org's feed carries the other org's conversation", { ea, eb });
+  for (const who of [alice, bob]) must(!(await fcall(L, "GET", `/orgs/${who.org}/notifications`, who.token)).json.notifications.length, `${who.key} was notified of the other org's rows`);
+  m.feeds = { acme: ea.length, beta: eb.length };
+  return m;
+}
+
+/** Two portals on this machine with --federation-insecure-local, each with one person and their own org. */
+async function fedPortals() {
+  if (fed.pair) return fed.pair;
+  const A1 = await startFedPortal("A"), B2 = await startFedPortal("B");
+  const alice = await fedPerson(A1, "falice", `facme-${run}`, [B2.host]);
+  const bob = await fedPerson(B2, "fbob", `fbeta-${run}`, [`${A1.host}/facme-${run}`]);
+  return (fed.pair = { A1, B2, alice, bob });
+}
+const fedUp = async (fp) => { if (fp.p?.proc.exitCode === null && !fp.p.proc.signalCode) return; await startFedPortal(fp.label); };
+
+async function fedTwoPortals() {
+  const m = (metrics.scenarios["fed-two-portals"] = {});
+  const { A1, B2, alice, bob } = await fedPortals();
+  const wk = await (await fetch(`${A1.url}/.well-known/mini-portal`)).json();
+  must(wk.host === A1.host && wk.inbox === `${A1.url}/fed/v1/inbox` && wk.keys?.[0]?.alg === "ed25519", "portal A's well-known document is wrong", wk);
+  m.keys = wk.keys.length;
+  const aliceThere = `user:${alice.user}@${A1.host}`, bobThere = `user:${bob.user}@${B2.host}`;
+  const title = `Launch ${run}`;
+  // mail A -> B, and the answer B -> A
+  let t = now();
+  const conv = await fopen(alice, { kind: "mail", title, members: [bobThere] });
+  const sent = await fsend(alice, conv, { subject: title, body: "Ready for launch?" });
+  const item = await fmailTitled(bob, title);
+  m.mailMs = r1(now() - t);
+  const got = await fhistory(bob, item.id);
+  must(got.length === 1 && got[0].from === aliceThere && got[0].origin === A1.host, "B's copy does not hold Alice's signed message", got);
+  t = now();
+  await fsend(bob, item.id, { body: "Ready.", replyTo: got[0].id });
+  const back = await until("Bob's answer on A", async () => { const h = await fhistory(alice, conv); return h.length >= 2 ? h : null; }, 20000, 100);
+  m.answerMs = r1(now() - t);
+  must(back[1].from === bobThere && back[1].replyTo === sent.id && back[1].origin === B2.host, "Bob's answer is not in Alice's conversation", back);
+  // a direct message B -> A, and the answer
+  t = now();
+  const dm = await fopen(bob, { kind: "dm", members: [aliceThere] });
+  await fsend(bob, dm, { body: "psst" });
+  const dmA = await until("Bob's DM on A", async () => (await fdms(alice))[0], 20000, 100);
+  await fsend(alice, dmA.id, { body: "hi" });
+  await until("Alice's DM answer on B", async () => (await fhistory(bob, dm)).some((x) => x.body === "hi"), 20000, 100);
+  m.dmRoundTripMs = r1(now() - t);
+  must((await fopen(alice, { kind: "dm", members: [bobThere] })) === dmA.id, "Alice got a second DM with Bob");
+  // B is killed while A sends; once it is back, exactly one copy is stored.
+  const body = `sent while B went down ${run}`;
+  const sending = fsend(alice, conv, { body });
+  await stop(B2.p, "SIGKILL");
+  await sending;
+  await sleep(3 * FED_RETRY_MS);
+  t = now();
+  await startFedPortal("B");
+  await until("the message on B after its restart", async () => (await fhistory(bob, item.id)).some((x) => x.body === body), 30000, 200);
+  m.storedAfterRestartMs = r1(now() - t);
+  await sleep(4 * FED_RETRY_MS); // any retry still in flight would land by now
+  m.copiesAfterRestart = (await fhistory(bob, item.id)).filter((x) => x.body === body).length;
+  must(m.copiesAfterRestart === 1, `the message is stored ${m.copiesAfterRestart} times on B`, m);
+  return m;
+}
+
+/** Signs a delivery for B's inbox the way a portal does (crates/mini-portal/src/federation/sign.rs). */
+function fedSigner(inbox, key, keyid) {
+  return async (delivery, k = key) => {
+    const body = Buffer.from(JSON.stringify(delivery));
+    const digest = `sha-256=:${createHash("sha256").update(body).digest("base64")}:`;
+    const params = `("@method" "@target-uri" "content-digest");created=${Math.floor(Date.now() / 1000)};nonce="${randomBytes(16).toString("base64url")}";keyid="${keyid}";alg="ed25519"`;
+    const base = `"@method": POST\n"@target-uri": ${inbox}\n"content-digest": ${digest}\n"@signature-params": ${params}`;
+    const sig = cryptoSign(null, Buffer.from(base), k).toString("base64");
+    const r = await fetch(inbox, { method: "POST", headers: { "content-type": "application/json", "content-digest": digest, "signature-input": `fed=${params}`, signature: `fed=:${sig}:` }, body });
+    return { status: r.status, json: await r.json().catch(() => null) };
+  };
+}
+
+/** Portal A's real key, signing for a sender on another host Y: B refuses it. */
+async function fedSpoof() {
+  const m = (metrics.scenarios["fed-spoof"] = {});
+  const { A1, B2, alice, bob } = await fedPortals();
+  await fedUp(B2);
+  const file = JSON.parse(readFileSync(join(A1.data, "federation-keys.json"), "utf8"));
+  const k = file.keys.find((x) => !x.notAfter);
+  secret(k.secret);
+  const key = createPrivateKey({ key: Buffer.concat([Buffer.from("302e020100300506032b657004220420", "hex"), Buffer.from(k.secret, "base64")]), format: "der", type: "pkcs8" });
+  const post = fedSigner(`${B2.url}/fed/v1/inbox`, key, `${A1.host}#${k.id}`);
+  const delivery = (n, from, origin = A1.host) => ({
+    v: 1, origin, org: alice.slug, to: [`user:${bob.user}@${B2.host}`],
+    conversation: { id: `${A1.host}/cnv_spoof${n}${run}`, kind: "mail", title: `Spoof ${n} ${run}` },
+    message: { id: `${origin}/msg_spoof${n}${run}`, from, body: `spoof ${n}`, hops: 0, at: Date.now() },
+  });
+  const control = await post(delivery(0, `user:${alice.user}@${A1.host}`));
+  must(control.status === 200 && control.json?.accepted?.length === 1, "A's own signed delivery was not accepted", control);
+  const y = "portal-y.test";
+  const cases = {
+    senderOnY: await post(delivery(1, `user:mallory@${y}`)),
+    originY: await post(delivery(2, `user:mallory@${y}`, y)),
+    asReceiversPerson: await post(delivery(3, `user:${bob.user}@${B2.host}`)),
+    otherKey: await post(delivery(4, `user:${alice.user}@${A1.host}`), generateKeyPairSync("ed25519").privateKey),
+  };
+  m.results = Object.fromEntries(Object.entries(cases).map(([k2, r]) => [k2, `${r.status} ${r.json?.error?.detail?.code ?? ""}`.trim()]));
+  for (const c of ["senderOnY", "originY", "asReceiversPerson"]) must(cases[c].status === 403 && cases[c].json?.error?.detail?.code === "alignment", `${c} was not refused as an alignment failure`, m);
+  must(cases.otherKey.status === 401 && cases.otherKey.json?.error?.detail?.code === "bad_signature", "a signature by another key was not refused", m);
+  const titles = (await fmail(bob)).map((x) => x.title);
+  must(titles.includes(`Spoof 0 ${run}`) && !titles.some((x) => /^Spoof [1-4] /.test(x)), "a refused delivery reached Bob", titles);
+  return m;
+}
+
+/** Mail from another portal to a bot: the Agent's MailWatcher holds it for the owner, and no run starts. */
+async function fedBotRemote() {
+  const CHROME = process.env.CHROME ?? (process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "/usr/bin/google-chrome");
+  if (!existsSync(CHROME)) throw new Inconclusive(`Chrome not found at ${CHROME} (set CHROME=): the MailWatcher runs only in an open Agent view`);
+  const pkg = resolve(root, "packages", `${AGENT}.minipkg`);
+  if (!existsSync(pkg)) throw new Inconclusive(`packages/${AGENT}.minipkg is missing: pack the Agent (node tools/pack-apps.mjs --apps agent)`);
+  const m = (metrics.scenarios["fed-bot-remote"] = { stages: {} });
+  const stage = (name, v) => { m.stages[name] = v; say(`fed-bot-remote: ${name} ${typeof v === "object" ? JSON.stringify(v) : v}`); };
+  const { A1, B2, alice, bob } = await fedPortals();
+  await fedUp(B2);
+  // Bob's host, signed in to portal B, in a workspace of his org.
+  const H = (fed.host ??= await startHost("fed"));
+  const { json: acct } = await H.call("POST", "/api/v1/accounts", { portalUrl: B2.url, email: bob.email, password: bob.password, name: "Bob" });
+  H.acct = acct.id;
+  const ws = (await fcall(B2, "POST", `/orgs/${bob.org}/workspaces`, bob.token, { name: "Bots" })).json.workspace.id;
+  await H.call("POST", `/api/v1/accounts/${H.acct}/refresh`, {});
+  await enterWorkspace(H, bob.org, ws);
+  const { json: inst } = await H.call("POST", "/api/v1/apps/install", { source: { kind: "file", path: pkg } });
+  const asked = inst.status === "review" ? inst.review.capabilities.filter((c) => !c.autoGranted).map((c) => c.id) : [];
+  if (inst.status === "review") await H.call("POST", "/api/v1/apps/install/confirm", { reviewId: inst.review.id, grants: asked });
+  const agentToken = secret((await H.call("POST", `/api/v1/apps/${AGENT}/token`, {})).json.token);
+  const model = await startMockModel();
+  const browser = await (await import("playwright-core")).chromium.launch({ executablePath: CHROME, args: ["--no-sandbox"] });
+  const agentRec = await recorder(H, agentToken);
+  try {
+    await H.call("POST", "/api/v1/models/providers", { id: "mock", kind: "openai_compatible", baseUrl: `http://127.0.0.1:${model.port}/v1`, models: ["mock-agent-1"], default: true });
+    const { json } = await H.call("POST", "/api/v1/actions/invoke", { action: "agent.bot.create.v1", input: { title: "Planner", role: "Planner for the e2e", mode: "ask" }, waitMs: 30000 });
+    must(json.status === "ok" && json.output?.conversationId, `could not make the bot: ${JSON.stringify(json).slice(0, 300)}`);
+    const botId = json.output.conversationId;
+    const local = `bot:${bob.user}/${botId}`;
+    const page = await browser.newPage({ viewport: { width: 1280, height: 860 } });
+    await page.goto(H.url);
+    await page.getByRole("complementary", { name: "Sidebar" }).waitFor({ timeout: 30000 });
+    const fav = page.getByRole("toolbar", { name: "Favourites and apps" }).getByRole("button", { name: "Agent", exact: true });
+    if (await fav.count()) await fav.click({ timeout: 15000 });
+    else { await page.getByRole("button", { name: /All apps/ }).first().click(); await page.getByRole("dialog").getByRole("button", { name: "Agent", exact: true }).first().click({ timeout: 15000 }); }
+    const frame = await until("the Agent frame", () => page.frames().filter((x) => x !== page.mainFrame() && !x.isDetached() && x.url().includes(`/apps/${AGENT}/`)).at(-1), 30000, 100);
+    await frame.waitForSelector("#ag-input", { timeout: 30000 });
+    // The view may still be opening the bot it just made: a click that lands then is lost, so try again.
+    let shown = false;
+    for (let i = 0; i < 3 && !shown; i++) {
+      await frame.getByRole("button", { name: "Bot mail" }).click({ timeout: 15000 });
+      shown = await frame.waitForSelector(`code:has-text("${local}")`, { timeout: 7000 }).then(() => true).catch(() => false);
+    }
+    stage("view", { addressShown: shown });
+    must(shown, "the Agent's Mail page does not show the bot's address", m);
+    m.feedLiveMs = await feedsLive(roomName("fed-bot"), [[H, H]]);
+    // Alice, on portal A, mails Bob's bot on portal B.
+    const t = now();
+    const title = `For your bot ${run}`;
+    const conv = await fopen(alice, { kind: "mail", title, members: [`${local}@${B2.host}`] });
+    await fsend(alice, conv, { subject: title, body: "Please summarise the Q3 plan for me." });
+    const ev = await agentRec.wait("the copy on the Agent's socket", (e) => e.type === "portal.message.created" && e.data?.message?.origin === A1.host, 20000, t).catch(() => null);
+    stage("event", ev ? { onAgentSocketMs: r1(ev.at - t), from: ev.ev.data.message.from } : "missing");
+    must(ev, "the remote mail never reached the Agent's socket", m);
+    const kvGet = async (key) => (await H.call("POST", "/api/v1/cap/storage.kv/get", { key }, { token: agentToken })).json?.value;
+    const from = `user:${alice.user}@${A1.host}`;
+    const rec = await until("the MailWatcher to record the mail", async () => (await kvGet(`bot-mail:${botId}`))?.find?.((r) => r.from === from), 20000, 100).catch(() => null);
+    stage("recorded", rec ? { state: rec.state, ms: r1(now() - t) } : "never");
+    must(rec, "the Agent never recorded the remote mail", m);
+    must(rec.state === "waiting", `remote mail to a bot is ${rec.state}, not waiting for its owner`, m);
+    await sleep(3000);
+    const later = (await kvGet(`bot-mail:${botId}`))?.find?.((r) => r.id === rec.id);
+    const called = model.calls.some((c) => c.user.includes("Q3 plan"));
+    stage("after", { state: later?.state, runId: later?.runId ?? null, modelCalled: called });
+    must(later?.state === "waiting" && !later?.runId && !called, "a run started for remote mail without the owner", m);
+    return { feedLiveMs: m.feedLiveMs, ...m.stages };
+  } catch (e) {
+    for (const [i, p] of browser.contexts().flatMap((c) => c.pages()).entries()) await p.screenshot({ path: join(out, `fed-bot-remote-fail-${i}.png`) }).catch(() => {});
+    throw e;
+  } finally { agentRec.close(); H.rec?.close(); H.shellRec?.close(); await browser.close(); await model.close(); }
+}
+
 const SCENARIOS = [
   // latency first: it must not run on a portal that was just restarted (cold caches, reconnecting hosts)
   { name: "latency", run: latency },
@@ -1138,6 +1395,11 @@ const SCENARIOS = [
   { name: "messages-grant", run: messagesGrant },
   // ---- company
   { name: "org-assign-notify", run: orgAssignNotify },
+  // ---- federation: portals of their own (docs/design/company-and-federation.md § 3). fed-bot-remote needs Chrome and the Agent.
+  { name: "fed-loopback", run: fedLoopback },
+  { name: "fed-two-portals", run: fedTwoPortals },
+  { name: "fed-spoof", run: fedSpoof },
+  { name: "fed-bot-remote", run: fedBotRemote },
 ];
 
 // ================================================================== main
@@ -1248,6 +1510,11 @@ if (MB?.hops) lines.push(`messages-bot-loop: fresh mails between two bots, hops 
 if (MN?.history) lines.push(`messages-nonmember: Dana (same workspace, not a member): app events ${MN.eventsOnDanaApp}, shell frames ${MN.framesOnDanaShell}; history ${MN.history.join(" ")}; get ${MN.get.join(" ")}; listed ${MN.listed}; send ${MN.send.join(" ")}; leave ${MN.leave?.join(" ")}`);
 const OA = metrics.scenarios["org-assign-notify"];
 if (OA?.onBHostMs != null) lines.push(`org-assign-notify: A's assignment on B's host after ${OA.onBHostMs} ms (to B's bot ${OA.botOnBHostMs} ms); B's notification ${OA.notification?.kind}; a remote assignee is ${OA.remoteAssignee}`);
+const FL = metrics.scenarios["fed-loopback"], FT = metrics.scenarios["fed-two-portals"], FS = metrics.scenarios["fed-spoof"], FB = metrics.scenarios["fed-bot-remote"];
+if (FL?.deliveredMs != null) lines.push(`fed-loopback: acme -> beta on one portal ${FL.deliveredMs} ms, answer back ${FL.answerMs} ms; feeds carried only their own org (${FL.feeds?.acme} / ${FL.feeds?.beta} events)`);
+if (FT?.mailMs != null) lines.push(`fed-two-portals: mail A -> B ${FT.mailMs} ms, answer ${FT.answerMs} ms, DM round trip ${FT.dmRoundTripMs} ms; B killed while A sent: stored ${FT.storedAfterRestartMs} ms after restart, ${FT.copiesAfterRestart} copy`);
+if (FS?.results) lines.push(`fed-spoof: ${Object.entries(FS.results).map(([k, v]) => `${k} ${v}`).join("; ")}`);
+if (FB?.stages) lines.push(`fed-bot-remote: ${Object.entries(FB.stages).map(([k, v]) => `${k} ${typeof v === "object" ? JSON.stringify(v) : v}`).join("; ")}`);
 if (MG?.undeclared) lines.push(`messages-grant: ${MG.undeclared.app} (never asked) ${MG.undeclared.status} ${MG.undeclared.code}${MG.declined ? `; ${MG.declined.app} (declined) ${MG.declined.status} ${MG.declined.code}` : ""}`);
 writeFileSync(join(out, "summary.txt"), redact(lines.join("\n")) + "\n");
 // last: no credential made it into the artifacts
