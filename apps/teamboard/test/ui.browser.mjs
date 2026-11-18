@@ -24,7 +24,7 @@ try {
     else if (path.endsWith('/comments')) data = { comments: [] };
     else if (path.endsWith('/tasks') && req.method() === 'POST') {
       const input = req.postDataJSON();
-      const task = { id: 'one', boardId: 'board', workspaceId: 'ws', projectId: null, title: input.title, notes: '', column: input.column || 'todo', order: 0, assignee: null, due: null, labels: [], fields: {}, createdBy: { id: 'me', name: 'Me' }, via: null, createdAt: 1, updatedAt: 1, commentCount: 0 };
+      const task = { id: 'one', boardId: 'board', workspaceId: 'ws', projectId: null, title: input.title, notes: '', column: input.column || 'todo', order: 0, assignee: null, assigneeLabel: null, due: null, labels: [], fields: {}, createdBy: { id: 'me', name: 'Me' }, via: null, createdAt: 1, updatedAt: 1, commentCount: 0 };
       tasks.push(task); data = { task };
     } else if (path.endsWith('/tasks')) data = { tasks: [] };
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(data) });
