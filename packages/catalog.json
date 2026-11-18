@@ -5248,8 +5248,8 @@
   {
     "packageId": "dev.mini.canvas",
     "version": "0.1.0",
-    "sha256": "80eb0b8be01d8cf75f1b878b83ea0469ce1d71f5327f14fe3869f341173525a9",
-    "size": 157345,
+    "sha256": "3e42f496f7d84e4d40ae58f157a559e92d212c05c0e4a4bd02ee6c0aac674060",
+    "size": 157370,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
