@@ -276,6 +276,11 @@ impl Federation {
         }
     }
 
+    /// Another pass to other portals is due now.
+    pub(crate) fn wake_remote(&self) {
+        self.wake.notify_one();
+    }
+
     pub(crate) async fn woken(&self, local: bool) {
         if local { self.wake_local.notified().await } else { self.wake.notified().await }
     }

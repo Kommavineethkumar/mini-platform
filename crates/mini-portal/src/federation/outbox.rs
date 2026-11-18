@@ -183,14 +183,18 @@ pub async fn deliver_remote(state: &PortalState, now: i64) -> MiniResult<Pass> {
     let mut pass = Pass::default();
     loop {
         let (tasks, skipped) = start_remote(state, now).await?;
+        let started = !tasks.is_empty();
         for t in tasks {
             pass.add(t.await.map_err(|e| MiniError::internal(format!("delivery task failed: {e}")))??);
         }
-        if skipped == 0 {
+        // A row tried or waiting is no longer due, so this ends once a pass finds nothing left.
+        if skipped == 0 && !started {
             return Ok(pass);
         }
-        // Some portal had rows on their way from another pass: once they are done, look again.
-        state.federation().on_the_way_done().await;
+        if skipped > 0 {
+            // Some portal had rows on their way from another pass: once they are done, look again.
+            state.federation().on_the_way_done().await;
+        }
     }
 }
 
@@ -216,9 +220,16 @@ pub async fn start_remote(state: &PortalState, now: i64) -> MiniResult<(Vec<toki
             continue;
         };
         let state = state.clone();
+        let full = rows.len() == PER_HOST_PASS;
         tasks.push(tokio::spawn(async move {
-            let _guard = guard;
-            host_rows(&state, rows, now).await
+            let done = host_rows(&state, rows, now).await;
+            drop(guard);
+            // A full batch that all got through: that portal may have more waiting, so the next pass starts now rather than
+            // at the next send or tick.
+            if full && done.as_ref().is_ok_and(|p| p.retried + p.deferred + p.failed == 0) {
+                state.federation().wake_remote();
+            }
+            done
         }));
     }
     Ok((tasks, skipped))

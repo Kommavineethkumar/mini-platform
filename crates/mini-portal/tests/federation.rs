@@ -1111,3 +1111,36 @@ fn insecure_local_federation_listens_on_loopback_only() {
     let ok = rt.block_on(mini_portal::serve(cfg("0.0.0.0:0", false, dir.path()))).expect("without the flag any address is fine");
     drop(ok);
 }
+
+/// Review finding 4, the other side: a portal back after an outage gets its backlog at once, pass after pass, without
+/// waiting for the next send or tick for every eight rows.
+#[test]
+fn a_backlog_for_a_portal_that_is_back_drains_at_once() {
+    let p1 = start_federated(true, None);
+    let a = new_org(&p1, "alice@acme.test", "acme");
+    allow(&p1, &a, &["*"], &[]);
+    let fed = state(&p1).federation();
+    fed.set_config(mini_portal::federation::Config { retry_base_ms: 100, ..fed.config() });
+    let up = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let is_up = up.clone();
+    let peer = answering_peer_at(move |_| {
+        if is_up.load(std::sync::atomic::Ordering::SeqCst) {
+            (200, json!({"accepted": [], "refused": []}))
+        } else {
+            (503, json!({}))
+        }
+    });
+    let conv = open_mail(&p1, &a, &[format!("user:y@{peer}")]);
+    let ids: Vec<String> = (0..20).map(|i| send(&p1, &a, &conv, json!({"body": format!("backlog {i}")}))["id"].as_str().unwrap().to_string()).collect();
+    deliver(&p1);
+    up.store(true, std::sync::atomic::Ordering::SeqCst);
+    std::thread::sleep(Duration::from_millis(1500)); // every row is due again
+    let t = std::time::Instant::now();
+    fed.wake();
+    let delivered = || ids.iter().filter(|m| outbox_rows(&p1, m)[0].state == OutboxState::Delivered).count();
+    while delivered() < 20 && t.elapsed() < Duration::from_secs(20) {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(delivered(), 20, "after {:?}", t.elapsed());
+    assert!(t.elapsed() < Duration::from_secs(5), "the backlog took {:?}", t.elapsed());
+}
