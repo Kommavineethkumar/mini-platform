@@ -587,7 +587,7 @@ fn an_org_copied_on_mail_cannot_write_into_another_orgs_copy() {
         message: wire::WireMessage { id: wire::FedId::local("msg_gamma1"), from: user(&c.user), via: None, subject: None, body: "into beta".into(), reply_to: None, hops: 0, at: 0 },
     };
     let gamma = c.id.clone();
-    let got = p.rt.block_on(state(&p).store.write(move |tx| inbox::receive(tx, &d, &inbox::Sender::Local(gamma), 0))).unwrap();
+    let got = p.rt.block_on(state(&p).store.write(move |tx| inbox::receive(tx, &d, &inbox::Sender::Local(gamma), &inbox::Budget::unlimited(), 0))).unwrap();
     assert!(got.accepted.is_empty() && got.drafts.is_empty(), "{got:?}");
     assert_eq!(got.refused.iter().map(|r| r.code).collect::<Vec<_>>(), ["not_a_member", "not_a_member"]);
     assert_eq!(history(&p, &b, &b_copy).len(), 2);
@@ -898,4 +898,89 @@ fn the_outbox_holds_only_so_much_for_an_org_and_a_sender() {
     fed.set_config(mini_portal::federation::Config { max_pending: (1, 100), ..fed.config() });
     let r = p1.post(&format!("{}/{conv}/messages", convs(&a)), &a.token, json!({"body": "four"}));
     assert_eq!(code(&r), (429, Some("outbox_full")), "the org's cap too");
+}
+
+/// `d` as `p1` would send it, signed with `nonce` at `now`, posted to `p2`: (status, headers, answer).
+fn post_as(p1: &TestPortal, p2: &TestPortal, d: &Value, nonce: &str) -> (u16, Vec<(String, String)>, Value) {
+    signed_by(p1, p2, d, nonce)
+}
+
+/// Review finding 5: a limited delivery stores nothing, not even its nonce (so the sender's retry is not a replay), and a
+/// portal's limit covers every host under its registrable name.
+#[test]
+fn a_limited_delivery_leaves_no_trace_and_a_domain_shares_one_limit() {
+    let p1 = start_federated(true, None);
+    let p2 = start_federated(true, None);
+    let p3 = start_federated(true, None);
+    let (h1, h2, h3) = (host(&p1), host(&p2), host(&p3));
+    let a = new_org(&p1, "alice@acme.test", "acme");
+    let c = new_org(&p3, "carl@corp.test", "corp");
+    let b = new_org(&p2, "bob@beta.test", "beta");
+    allow(&p2, &b, &[&h1, &h3], &[]);
+    let (alice, bob) = (format!("user:{}@{h1}", a.user), format!("user:{}@{h2}", b.user));
+    state(&p2).set_rate_limits(RateLimits { fed_sender: Bucket::new(1, Duration::from_secs(60)), ..RateLimits::default() });
+    assert_eq!(post_as(&p1, &p2, &delivery(&h1, &alice, &bob, 60), "nonce-trace-0001").0, 200);
+    let (key, keyid) = key_of(&p1);
+    let now = mini_portal::mini_contract::now_ms() / 1000;
+    let body = serde_json::to_vec(&delivery(&h1, &alice, &bob, 61)).unwrap();
+    let r = post_signed(&p2, &key, &keyid, &body, &body, now, "nonce-trace-0002");
+    assert_eq!(r.0, 429, "{}", r.2);
+    // The same request, once the limit allows it: not a replay.
+    state(&p2).set_rate_limits(RateLimits::default());
+    let r = post_signed(&p2, &key, &keyid, &body, &body, now, "nonce-trace-0002");
+    assert_eq!(r.0, 200, "{}", r.2);
+
+    // Two portals on one registrable name (here both 127.0.0.1) share the per-portal limit.
+    state(&p2).set_rate_limits(RateLimits { fed_portal: Bucket::new(1, Duration::from_secs(60)), ..RateLimits::default() });
+    assert_eq!(post_as(&p1, &p2, &delivery(&h1, &alice, &bob, 62), "nonce-trace-0003").0, 200);
+    let r = post_as(&p3, &p2, &delivery(&h3, &format!("user:{}@{h3}", c.user), &bob, 63), "nonce-trace-0004");
+    assert_eq!(r.0, 429, "{}", r.2);
+}
+
+/// Review finding 5: a portal choosing a new sender for every message is still limited, per recipient here, per receiving
+/// org, per conversation it opens in an org, and all portals together.
+#[test]
+fn a_portal_that_rotates_senders_is_limited_by_who_and_where_it_writes() {
+    let p1 = start_federated(true, None);
+    let p2 = start_federated(true, None);
+    let (h1, h2) = (host(&p1), host(&p2));
+    let b = new_org(&p2, "bob@beta.test", "beta");
+    let (_, carol) = p2.join(&b.token, &b.id, "carol@beta.test", "member", &[]);
+    allow(&p2, &b, &[&h1], &[]);
+    let (bob, carol) = (format!("user:{}@{h2}", b.user), format!("user:{carol}@{h2}"));
+    let from = |n: u32| format!("user:sender{n}@{h1}");
+    let limited = |limits: RateLimits, sends: &[(u32, &str, Option<u32>)]| -> Vec<u16> {
+        state(&p2).set_rate_limits(limits);
+        sends
+            .iter()
+            .map(|(n, to, conv)| {
+                let mut d = delivery(&h1, &from(*n), to, *n);
+                if let Some(c) = conv {
+                    d["conversation"]["id"] = json!(format!("{h1}/cnv_t{c}"));
+                }
+                let r = post_as(&p1, &p2, &d, &format!("nonce-rot-{n:05}"));
+                if r.0 == 429 {
+                    assert!(r.1.iter().any(|(k, v)| k == "retry-after" && v.parse::<u64>().unwrap() >= 1), "{:?}", r.1);
+                }
+                r.0
+            })
+            .collect()
+    };
+    let one_per_minute = |n| Bucket::new(n, Duration::from_secs(60));
+    // per recipient: a third to Bob waits, Carol still gets hers
+    let got = limited(RateLimits { fed_recipient: one_per_minute(2), ..RateLimits::default() }, &[(100, &bob, None), (101, &bob, None), (102, &bob, None), (103, &carol, None)]);
+    assert_eq!(got, [200, 200, 429, 200]);
+    assert!(!mailbox(&p2, &b).iter().any(|c| history(&p2, &b, c["id"].as_str().unwrap()).iter().any(|m| m["body"] == "message 102")), "nothing stored");
+    // per receiving org
+    let got = limited(RateLimits { fed_org: one_per_minute(2), ..RateLimits::default() }, &[(110, &bob, None), (111, &carol, None), (112, &bob, None)]);
+    assert_eq!(got, [200, 200, 429]);
+    // per conversation opened in the org: more in one it opened is fine
+    let got = limited(
+        RateLimits { fed_new_conversation: one_per_minute(2), ..RateLimits::default() },
+        &[(120, &bob, None), (121, &bob, None), (122, &bob, None), (123, &bob, Some(120))],
+    );
+    assert_eq!(got, [200, 200, 429, 200]);
+    // all portals together
+    let got = limited(RateLimits { fed_global: one_per_minute(1), ..RateLimits::default() }, &[(130, &bob, None), (131, &carol, None)]);
+    assert_eq!(got, [200, 429]);
 }

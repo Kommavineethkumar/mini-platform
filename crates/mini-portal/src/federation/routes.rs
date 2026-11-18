@@ -100,19 +100,30 @@ async fn inbox_inner(s: &PortalState, req: Request) -> Result<Value, Response> {
     if !claim.verify(&key.key, "POST", &target) {
         return Err(api(refused(Refusal::BadSignature)));
     }
-    let (h, nonce) = (host.to_string(), claim.nonce.clone());
-    if s.store.write(move |tx| tx.fed_nonce_seen(&h, &nonce, now)).await.map_err(|e| api(e.into()))? {
-        return Err(api(refused(Refusal::Replay)));
-    }
     let wire: Delivery =
         serde_json::from_slice(&body).map_err(|e| api(ApiError(coded(MiniError::invalid(format!("Not a delivery: {e}")), "bad_delivery", json!({})))))?;
     let d = wire.localize(fed.identity().map(|i| i.host).as_ref());
+    // Limited before anything is stored, the nonce included: the sender's retry of a limited delivery is not a replay.
     if limits.enabled {
-        limiter.check(Class::FedPortal, host.as_str()).map_err(IntoResponse::into_response)?;
+        limiter.check(Class::FedGlobal, "inbound").map_err(IntoResponse::into_response)?;
+        limiter.check(Class::FedPortal, &super::domain_of(&host)).map_err(IntoResponse::into_response)?;
         limiter.check(Class::FedSender, &d.message.from.to_string()).map_err(IntoResponse::into_response)?;
     }
-    let sender = inbox::Sender::Remote(host.clone());
-    let got = s.store.write(move |tx| inbox::receive(tx, &d, &sender, now)).await.map_err(|e| api(e.into()))?;
+    let (state, h, nonce, sender) = (s.clone(), host.to_string(), claim.nonce.clone(), inbox::Sender::Remote(host.clone()));
+    // The nonce and the delivery are stored together: one refused for its org's or recipient's limits leaves no nonce.
+    let got = s
+        .store
+        .write(move |tx| {
+            if tx.fed_nonce_seen(&h, &nonce, now)? {
+                return Ok(None);
+            }
+            inbox::receive(tx, &d, &sender, &inbox::Budget::of(&state.inner.limiter), now).map(Some)
+        })
+        .await
+        .map_err(|e| api(e.into()))?;
+    let Some(got) = got else {
+        return Err(api(refused(Refusal::Replay)));
+    };
     for draft in got.drafts {
         s.events().publish_message_created(draft);
     }

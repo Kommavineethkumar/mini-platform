@@ -17,6 +17,7 @@ use super::policy::Peer;
 use super::wire::{Delivery, VERSION};
 use super::{coded, org_policy, recipient_org};
 use crate::events::MessageDraft;
+use crate::ratelimit::Class;
 use crate::model::*;
 use crate::service::messages::{self, MAX_HOPS, MAX_MEMBERS};
 use crate::store::Tx;
@@ -72,6 +73,43 @@ impl Sender {
         match self {
             Sender::Local(o) => Some(o),
             Sender::Remote(_) => None,
+        }
+    }
+}
+
+/// The limits a delivery is stored within: per receiving org, per recipient, and per conversation the sender opens in an
+/// org. Over one, the whole delivery is refused for now (`429`, the transaction rolled back) and the sender tries later.
+pub struct Budget<'a> {
+    limiter: Option<&'a crate::ratelimit::RateLimiter>,
+}
+
+impl<'a> Budget<'a> {
+    pub fn of(limiter: &'a crate::ratelimit::RateLimiter) -> Budget<'a> {
+        Budget { limiter: limiter.limits().enabled.then_some(limiter) }
+    }
+
+    pub fn unlimited() -> Budget<'static> {
+        Budget { limiter: None }
+    }
+
+    fn take(&self, class: crate::ratelimit::Class, key: &str) -> MiniResult<()> {
+        let Some(l) = self.limiter else { return Ok(()) };
+        l.check(class, key).map_err(|x| {
+            coded(
+                MiniError::new(mini_contract::ErrorCode::RateLimited, format!("Too many deliveries; try again in {} second(s).", x.retry_after_secs)),
+                "rate_limited",
+                json!({"retryAfterMs": x.retry_after_secs.saturating_mul(1000), "retryAfterSec": x.retry_after_secs}),
+            )
+        })
+    }
+}
+
+impl Sender {
+    /// What limits a sender's new conversations by: an org here, or the registrable domain of a portal.
+    fn limit_key(&self) -> String {
+        match self {
+            Sender::Local(o) => format!("local/{o}"),
+            Sender::Remote(h) => super::domain_of(h),
         }
     }
 }
@@ -137,8 +175,9 @@ fn refuse(out: &mut Received, to: &[Address], code: &'static str, message: &str)
     out.refused.extend(to.iter().map(|a| RefusedTo { to: a.clone(), code, message: message.to_string() }));
 }
 
-/// Stores `d` (already localized: this portal's addresses bare) for its recipients, as handed over by `sender`.
-pub fn receive(tx: &mut dyn Tx, d: &Delivery, sender: &Sender, now: i64) -> MiniResult<Received> {
+/// Stores `d` (already localized: this portal's addresses bare) for its recipients, as handed over by `sender`, within
+/// `budget`.
+pub fn receive(tx: &mut dyn Tx, d: &Delivery, sender: &Sender, budget: &Budget, now: i64) -> MiniResult<Received> {
     check(tx, d, sender)?;
     let sending_org = sender.org().map(String::from);
     let from_origin = from_origin(tx, d, sender)?;
@@ -170,7 +209,12 @@ pub fn receive(tx: &mut dyn Tx, d: &Delivery, sender: &Sender, now: i64) -> Mini
             refuse(&mut out, &to, "federation_denied", "The receiving organization does not accept mail from there.");
             continue;
         }
-        into_org(tx, d, from_origin, &org_id, &to, now, &mut out)?;
+        budget.take(Class::FedOrg, &org_id)?;
+        for a in &to {
+            budget.take(Class::FedRecipient, &a.to_string())?;
+        }
+        let new_conversation = || budget.take(Class::FedNewConversation, &format!("{org_id}|{}", sender.limit_key()));
+        into_org(tx, d, from_origin, &org_id, &to, now, &new_conversation, &mut out)?;
     }
     Ok(out)
 }
@@ -178,6 +222,7 @@ pub fn receive(tx: &mut dyn Tx, d: &Delivery, sender: &Sender, now: i64) -> Mini
 /// The org's copy of the conversation, or why the message cannot go into it. Only the side it started on opens a copy:
 /// anyone else naming a conversation this org has no copy of is refused (`not_origin`), so nobody can take a
 /// conversation's id before its origin uses it. Who may write into a copy is [`into_org`]'s to decide.
+#[allow(clippy::too_many_arguments)]
 fn copy_for(
     tx: &mut dyn Tx,
     d: &Delivery,
@@ -185,6 +230,7 @@ fn copy_for(
     org_id: &str,
     to: &[Address],
     now: i64,
+    new_conversation: &dyn Fn() -> MiniResult<()>,
 ) -> MiniResult<Result<ConversationRow, (&'static str, String)>> {
     let origin = &d.conversation.id;
     let from = &d.message.from;
@@ -216,6 +262,7 @@ fn copy_for(
             return Ok(Ok(c));
         }
     }
+    new_conversation()?;
     let row = ConversationRow {
         id: new_id("cnv"),
         org_id: org_id.to_string(),
@@ -235,8 +282,18 @@ fn copy_for(
     Ok(Ok(row))
 }
 
-fn into_org(tx: &mut dyn Tx, d: &Delivery, from_origin: bool, org_id: &str, to: &[Address], now: i64, out: &mut Received) -> MiniResult<()> {
-    let conv = match copy_for(tx, d, from_origin, org_id, to, now)? {
+#[allow(clippy::too_many_arguments)]
+fn into_org(
+    tx: &mut dyn Tx,
+    d: &Delivery,
+    from_origin: bool,
+    org_id: &str,
+    to: &[Address],
+    now: i64,
+    new_conversation: &dyn Fn() -> MiniResult<()>,
+    out: &mut Received,
+) -> MiniResult<()> {
+    let conv = match copy_for(tx, d, from_origin, org_id, to, now, new_conversation)? {
         Ok(c) => c,
         Err((code, message)) => {
             refuse(out, to, code, &message);

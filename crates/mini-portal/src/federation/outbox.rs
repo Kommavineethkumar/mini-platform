@@ -314,12 +314,12 @@ async fn deliver(state: &PortalState, row: OutboxRow, now: i64, pass: &mut Pass)
                 Outcome::Retry("rate_limited".into(), Some(after))
             } else {
                 // The receiving side and the outbox row change together: delivered exactly once.
-                let r = row.clone();
+                let (r, st) = (row.clone(), state.clone());
                 let base = state.federation().config().retry_base_ms;
                 let got = state
                     .store
                     .write(move |tx| {
-                        let rcv = inbox::receive(tx, &d, &inbox::Sender::Local(r.org_id.clone()), now)?;
+                        let rcv = inbox::receive(tx, &d, &inbox::Sender::Local(r.org_id.clone()), &inbox::Budget::of(&st.inner.limiter), now)?;
                         let mut drafts = rcv.drafts;
                         drafts.extend(record(tx, &r, Outcome::Delivered(rcv.refused), now, base)?);
                         Ok(drafts)
