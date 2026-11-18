@@ -22,8 +22,10 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
-/// A peer's keys are kept at most this long (Matrix's limit), and fetched again sooner for a key id they did not list.
-pub const KEY_CACHE: Duration = Duration::from_secs(7 * 24 * 3600);
+/// A peer's keys are fetched again after this, so a key it revoked stops being accepted within the hour.
+pub const KEY_REFRESH: Duration = Duration::from_secs(3600);
+/// While fetching them again fails, a peer's last keys are used at most this long after they were fetched.
+pub const KEY_CACHE: Duration = Duration::from_secs(24 * 3600);
 /// A peer is asked again for its keys at most this often (unknown key ids, failed fetches).
 pub const REFETCH_AFTER: Duration = Duration::from_secs(60);
 pub const WELL_KNOWN: &str = "/.well-known/mini-portal";
@@ -102,7 +104,10 @@ struct PeerKeys {
 }
 
 struct Cached {
+    /// When `got` was fetched.
     at: Instant,
+    /// When a fetch was last tried (`at`, or later when a refresh failed and the keys were kept).
+    tried: Instant,
     got: Result<PeerKeys, String>,
 }
 
@@ -110,18 +115,26 @@ struct Cached {
 #[derive(Debug)]
 pub enum Cache {
     Keys(String, Vec<PublicKey>),
+    /// Keys to fetch again (older than [`KEY_REFRESH`], or without the key id asked for), to use until that succeeds.
+    Stale(String, Vec<PublicKey>),
     /// A fetch failed a moment ago.
     Failed(String),
     /// Nothing usable: fetch.
     Miss,
 }
 
-/// The cache's answer for keys fetched (or failed) `age` ago, when the request needs `key_id`.
-fn cache_answer(c: &Cached, key_id: Option<&str>, age: Duration) -> Cache {
+/// The cache's answer for keys fetched `age` ago and last tried `tried` ago, when the request needs `key_id`. A peer is
+/// asked again at most every [`REFETCH_AFTER`].
+fn cache_answer(c: &Cached, key_id: Option<&str>, age: Duration, tried: Duration) -> Cache {
     match &c.got {
-        Err(e) if age < REFETCH_AFTER => Cache::Failed(e.clone()),
-        Ok(p) if age < KEY_CACHE && (key_id.is_none_or(|k| p.keys.iter().any(|x| x.id == k)) || age < REFETCH_AFTER) => {
-            Cache::Keys(p.inbox.clone(), p.keys.clone())
+        Err(e) if tried < REFETCH_AFTER => Cache::Failed(e.clone()),
+        Ok(p) if age < KEY_CACHE => {
+            let listed = key_id.is_none_or(|k| p.keys.iter().any(|x| x.id == k));
+            if (listed && age < KEY_REFRESH) || tried < REFETCH_AFTER {
+                Cache::Keys(p.inbox.clone(), p.keys.clone())
+            } else {
+                Cache::Stale(p.inbox.clone(), p.keys.clone())
+            }
         }
         _ => Cache::Miss,
     }
@@ -255,11 +268,10 @@ impl Federation {
         v
     }
 
-    /// What is known of `host`'s keys without asking it: cached up to [`KEY_CACHE`]; a miss when `key_id` is not among
-    /// them, or after a failed fetch, at most every [`REFETCH_AFTER`].
+    /// What is known of `host`'s keys without asking it (see [`cache_answer`]).
     pub fn cached_peer(&self, host: &Host, key_id: Option<&str>) -> Cache {
         match self.peers.lock().unwrap_or_else(|e| e.into_inner()).get(host) {
-            Some(c) => cache_answer(c, key_id, c.at.elapsed()),
+            Some(c) => cache_answer(c, key_id, c.at.elapsed(), c.tried.elapsed()),
             None => Cache::Miss,
         }
     }
@@ -270,10 +282,12 @@ impl Federation {
             Cache::Keys(inbox, keys) => Ok((inbox, keys)),
             Cache::Failed(e) => Err(e),
             Cache::Miss => self.fetch_now(host),
+            Cache::Stale(inbox, keys) => Ok(self.fetch_now(host).unwrap_or((inbox, keys))),
         }
     }
 
-    /// Asks `host` for its keys and caches the answer, good or bad. Blocking (HTTP).
+    /// Asks `host` for its keys and caches the answer. A failure replaces keys only once they are past [`KEY_CACHE`];
+    /// until then they stay, and the failure only delays the next try. Blocking (HTTP).
     pub fn fetch_now(&self, host: &Host) -> Result<(String, Vec<PublicKey>), String> {
         let lock = || self.peers.lock().unwrap_or_else(|e| e.into_inner());
         let got = self.fetch_peer(host);
@@ -282,6 +296,12 @@ impl Federation {
         }
         let out = got.clone().map(|p| (p.inbox, p.keys));
         let mut peers = lock();
+        if got.is_err() {
+            if let Some(c) = peers.get_mut(host).filter(|c| c.got.is_ok() && c.at.elapsed() < KEY_CACHE) {
+                c.tried = Instant::now();
+                return out;
+            }
+        }
         if peers.len() >= MAX_PEERS {
             // Failed lookups first: hosts anyone can name. Known peers are fetched again when needed.
             peers.retain(|_, c| c.got.is_ok());
@@ -289,7 +309,8 @@ impl Federation {
                 peers.clear();
             }
         }
-        peers.insert(host.clone(), Cached { at: Instant::now(), got });
+        let now = Instant::now();
+        peers.insert(host.clone(), Cached { at: now, tried: now, got });
         out
     }
 
@@ -531,18 +552,24 @@ mod tests {
     #[test]
     fn the_cache_answers_without_a_fetch_until_it_must_ask_again() {
         let keys = PeerKeys { inbox: "https://a.test/fed/v1/inbox".into(), keys: vec![PublicKey { id: "k1".into(), key: ed25519_dalek::SigningKey::from_bytes(&[1; 32]).verifying_key(), not_after: None }] };
-        let ok = Cached { at: Instant::now(), got: Ok(keys) };
+        let ok = Cached { at: Instant::now(), tried: Instant::now(), got: Ok(keys) };
         let s = |c: &Cache| match c {
             Cache::Keys(..) => "keys",
+            Cache::Stale(..) => "stale",
             Cache::Failed(_) => "failed",
             Cache::Miss => "miss",
         };
-        assert_eq!(s(&cache_answer(&ok, Some("k1"), Duration::from_secs(5))), "keys");
-        assert_eq!(s(&cache_answer(&ok, Some("k2"), Duration::from_secs(5))), "keys", "an unknown key id waits for REFETCH_AFTER");
-        assert_eq!(s(&cache_answer(&ok, Some("k2"), REFETCH_AFTER)), "miss");
-        assert_eq!(s(&cache_answer(&ok, Some("k1"), KEY_CACHE)), "miss");
-        let bad = Cached { at: Instant::now(), got: Err("down".into()) };
-        assert_eq!(s(&cache_answer(&bad, None, Duration::from_secs(5))), "failed");
-        assert_eq!(s(&cache_answer(&bad, None, REFETCH_AFTER)), "miss");
+        let secs = Duration::from_secs;
+        assert_eq!(s(&cache_answer(&ok, Some("k1"), secs(5), secs(5))), "keys");
+        assert_eq!(s(&cache_answer(&ok, Some("k2"), secs(5), secs(5))), "keys", "an unknown key id waits for REFETCH_AFTER");
+        assert_eq!(s(&cache_answer(&ok, Some("k2"), REFETCH_AFTER, REFETCH_AFTER)), "stale");
+        // after an hour they are asked again (a key revoked there goes), and used until the answer comes
+        assert_eq!(s(&cache_answer(&ok, Some("k1"), KEY_REFRESH, KEY_REFRESH)), "stale");
+        // a refresh that failed a moment ago keeps them, without asking on every request
+        assert_eq!(s(&cache_answer(&ok, Some("k1"), KEY_REFRESH, secs(5))), "keys");
+        assert_eq!(s(&cache_answer(&ok, Some("k1"), KEY_CACHE, secs(5))), "miss", "never past the cap");
+        let bad = Cached { at: Instant::now(), tried: Instant::now(), got: Err("down".into()) };
+        assert_eq!(s(&cache_answer(&bad, None, secs(5), secs(5))), "failed");
+        assert_eq!(s(&cache_answer(&bad, None, REFETCH_AFTER, REFETCH_AFTER)), "miss");
     }
 }

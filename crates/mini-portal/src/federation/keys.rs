@@ -2,7 +2,9 @@
 //!
 //! `federation-keys.json` in the data directory, readable by the portal's user only. The last key without `notAfter` signs;
 //! a rotated key stays listed with the time it stopped signing, so a peer still verifies what it signed before. Keys that
-//! stopped signing more than [`KEEP_RETIRED_MS`] ago are dropped at the next rotation.
+//! stopped signing more than [`KEEP_RETIRED_MS`] ago are dropped at the next rotation. A revoked key (one that may have
+//! leaked) is removed from the list at once, so peers stop accepting it when they next fetch this portal's keys (within
+//! the hour).
 
 use anyhow::Context;
 use base64::engine::general_purpose::STANDARD as B64;
@@ -143,6 +145,21 @@ pub fn rotate(dir: &Path, now: i64) -> anyhow::Result<String> {
     Ok(id)
 }
 
+/// Removes key `id` from the published keys. Revoking the key that signs first starts signing with a new one, whose id is
+/// returned. A running portal reads its keys at start, so restart it afterwards.
+pub fn revoke(dir: &Path, id: &str, now: i64) -> anyhow::Result<Option<String>> {
+    let mut f = read(dir)?.context("this portal has no federation keys")?;
+    let Some(i) = f.keys.iter().position(|k| k.id == id) else {
+        anyhow::bail!("no federation key {id}; the keys are {}", f.keys.iter().map(|k| k.id.as_str()).collect::<Vec<_>>().join(", "));
+    };
+    let next = f.keys[i].not_after.is_none().then(|| new_key(now));
+    f.keys.remove(i);
+    let id = next.as_ref().map(|k| k.id.clone());
+    f.keys.extend(next);
+    write(dir, &f)?;
+    Ok(id)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -173,5 +190,21 @@ mod tests {
         let r = load_or_create(dir.path(), 0).unwrap();
         assert!(!r.published.iter().any(|k| k.id == a.current_id));
         assert_eq!(r.published.len(), 2);
+    }
+
+    #[test]
+    fn a_revoked_key_is_no_longer_published() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = load_or_create(dir.path(), 1_000).unwrap();
+        let b = rotate(dir.path(), 2_000).unwrap();
+        // a retired key goes at once
+        assert_eq!(revoke(dir.path(), &a.current_id, 3_000).unwrap(), None);
+        let r = load_or_create(dir.path(), 0).unwrap();
+        assert_eq!(r.published.iter().map(|k| k.id.as_str()).collect::<Vec<_>>(), [b.as_str()]);
+        // the signing key goes too, and a new one signs
+        let c = revoke(dir.path(), &b, 4_000).unwrap().expect("a new signing key");
+        let r = load_or_create(dir.path(), 0).unwrap();
+        assert_eq!((r.current_id.as_str(), r.published.len()), (c.as_str(), 1));
+        assert!(revoke(dir.path(), "k-nope", 5_000).is_err());
     }
 }

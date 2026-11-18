@@ -778,3 +778,23 @@ fn slow_key_lookups_do_not_lock_out_a_cached_peer() {
     assert_eq!(named(1, "nonce-port-0001"), 401, "nothing listens there");
     assert_eq!(named(2, "nonce-port-0002"), 429, "the same domain, already fetched once");
 }
+
+/// Review finding 3: a `created` so far from now that `now - created` overflows is not fresh; it used to pass the skew
+/// check (and then made any retired key cover it).
+#[test]
+fn a_signature_created_at_the_ends_of_time_is_refused() {
+    let p1 = start_federated(true, None);
+    let p2 = start_federated(true, None);
+    let (h1, h2) = (host(&p1), host(&p2));
+    let a = new_org(&p1, "alice@acme.test", "acme");
+    let b = new_org(&p2, "bob@beta.test", "beta");
+    allow(&p2, &b, &[&h1], &[]);
+    let (key, keyid) = key_of(&p1);
+    let now = mini_portal::mini_contract::now_ms() / 1000;
+    for (i, created) in [now.wrapping_add(i64::MIN), i64::MIN, i64::MAX, -1].into_iter().enumerate() {
+        let body = serde_json::to_vec(&delivery(&h1, &format!("user:{}@{h1}", a.user), &format!("user:{}@{h2}", b.user), 40 + i as u32)).unwrap();
+        let r = post_signed(&p2, &key, &keyid, &body, &body, created, &format!("nonce-ends-{i:04}"));
+        assert_eq!(r.0, 401, "created={created}: {}", r.2);
+    }
+    assert!(mailbox(&p2, &b).is_empty());
+}

@@ -92,8 +92,10 @@ async fn inbox_inner(s: &PortalState, req: Request) -> Result<Value, Response> {
         Cache::Keys(_, keys) => keys,
         Cache::Failed(_) => return Err(api(refused(Refusal::UnknownKey))),
         Cache::Miss => fetch_keys(s, &host, limits.enabled).await?,
+        // Due to be asked again (a revoked key goes within the hour); until an answer comes, what it said last.
+        Cache::Stale(_, keys) => fetch_keys(s, &host, limits.enabled).await.unwrap_or(keys),
     };
-    let created_ms = claim.created.saturating_mul(1000);
+    let created_ms = claim.created_ms().ok_or_else(|| api(refused(Refusal::Skew)))?;
     let key = keys.iter().find(|k| k.id == claim.key_id && k.covers(created_ms)).ok_or_else(|| api(refused(Refusal::UnknownKey)))?;
     if !claim.verify(&key.key, "POST", &target) {
         return Err(api(refused(Refusal::BadSignature)));

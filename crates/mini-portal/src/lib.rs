@@ -227,6 +227,12 @@ pub fn rotate_federation_key(data_dir: &std::path::Path) -> anyhow::Result<Strin
     federation::keys::rotate(data_dir, mini_contract::now_ms())
 }
 
+/// `mini portal federation-key --revoke <id>`: key `id` is no longer published (a new one signs when it was the signing
+/// key, whose id is returned). Restart the portal; peers stop accepting the key within the hour.
+pub fn revoke_federation_key(data_dir: &std::path::Path, id: &str) -> anyhow::Result<Option<String>> {
+    federation::keys::revoke(data_dir, id, mini_contract::now_ms())
+}
+
 /// `mini portal setup-code --rotate`: opens the data directory locally, replaces the pending code and
 /// returns the new one. Refuses when the portal already has an operator. Needs file access to the
 /// database, which is what makes it "on the server only".

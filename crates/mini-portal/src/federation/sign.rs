@@ -150,9 +150,14 @@ pub fn parse(signature_input: &str, signature: &str, content_digest_header: &str
 }
 
 impl Claim {
-    /// `created` is within [`MAX_SKEW_SECS`] of `now_secs`.
+    /// `created` is within [`MAX_SKEW_SECS`] of `now_secs`: a range check, so a `created` anywhere in i64 cannot overflow.
     pub fn fresh(&self, now_secs: i64) -> bool {
-        (now_secs - self.created).abs() <= MAX_SKEW_SECS
+        (now_secs.saturating_sub(MAX_SKEW_SECS)..=now_secs.saturating_add(MAX_SKEW_SECS)).contains(&self.created)
+    }
+
+    /// When it was signed, in ms; `None` when that is not a time (it never is once [`Claim::fresh`] passed).
+    pub fn created_ms(&self) -> Option<i64> {
+        self.created.checked_mul(1000)
     }
 
     /// The signature over this request (`method`, the receiver's own idea of `target_uri`) verifies with `key`.
@@ -227,6 +232,18 @@ mod tests {
         assert!(!c.verify(&key(1).verifying_key(), "PUT", URI), "another method");
         assert!(c.fresh(1_700_000_000 + MAX_SKEW_SECS) && c.fresh(1_700_000_000 - MAX_SKEW_SECS));
         assert!(!c.fresh(1_700_000_000 + MAX_SKEW_SECS + 1) && !c.fresh(1_700_000_000 - MAX_SKEW_SECS - 1));
+    }
+
+    /// Review finding 3: `now - created` overflowed for a `created` near either end of i64 (a panic in debug builds, and in
+    /// release a value that passed as fresh).
+    #[test]
+    fn a_created_far_from_now_is_never_fresh() {
+        let now: i64 = 1_795_021_070;
+        for created in [now.wrapping_add(i64::MIN), i64::MIN, i64::MIN + 1, i64::MAX, -1, 0, now - MAX_SKEW_SECS - 1, now + MAX_SKEW_SECS + 1] {
+            let s = signed(b"{}");
+            let c = parse(&s.signature_input.replace("created=1700000000", &format!("created={created}")), &s.signature, &s.content_digest, b"{}").unwrap();
+            assert!(!c.fresh(now), "{created}");
+        }
     }
 
     #[test]
