@@ -19,6 +19,7 @@ pub use assets::{LICENSE_TEXT, NOTICE_TEXT, THIRD_PARTY_JSON}; // for `mini --li
 pub mod auth;
 pub mod background;
 pub mod bgwork; // AK11: services and background tasks
+pub mod botwork; // bot work: claim a bot's queued tasks and run them headless in the Agent
 pub mod backends;
 pub mod backup;
 #[cfg(feature = "caps")]

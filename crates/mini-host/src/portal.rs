@@ -1157,6 +1157,7 @@ async fn resync_org(state: &S, live: &[String], account: &str, org: &str, cursor
     if let Some(epoch) = epoch { set_event_epoch(state, account, org, epoch, cursor); } else { set_event_cursor(state, account, org, cursor); }
     emit_resync(state, json!({ "account": account, "orgId": org, "seq": cursor }));
     emit_invalidate(state, live, account, org, &Effects::all(), cursor);
+    crate::botwork::on_resync(state, account, org);
     Ok(())
 }
 
@@ -1198,6 +1199,7 @@ async fn handle_sse_frame(state: &S, acct: &AccountRow, org: &str, frame: SseFra
             emit_collab(state, &event, &acct.id, org, me_id);
             emit_message(state, &event, &acct.id, org, me_id);
             emit_live(state, &live, "portal.event", event.host_payload(&acct.id, org, me_id));
+            crate::botwork::on_events(state, acct, org, std::slice::from_ref(&event));
             let fx = effects_of(std::slice::from_ref(&event));
             if !fx.none() {
                 if fx.tree || fx.org_data {
@@ -1236,6 +1238,9 @@ async fn watch_org(weak: std::sync::Weak<crate::state::HostState>, key: Key) {
         }
         let cursor = event_cursor(&state, &key.0, &key.1);
         let opened = open_event_stream(&state, &acct, &key.1, cursor).await;
+        if matches!(opened, Ok(Some(_))) {
+            crate::botwork::on_resync(&state, &key.0, &key.1);
+        }
         drop(state);
         match opened {
             Ok(Some(mut chunks)) => {
@@ -1405,6 +1410,7 @@ pub async fn poll_org_events(state: &S, acct: &AccountRow, org_id: &str) -> Mini
             if let Some(epoch) = epoch { set_event_epoch(state, &acct.id, org_id, epoch, out.cursor); } else { set_event_cursor(state, &acct.id, org_id, out.cursor); }
             emit_resync(state, json!({ "account": acct.id, "orgId": org_id, "seq": out.cursor }));
             emit_invalidate(state, &live, &acct.id, org_id, &Effects::all(), out.cursor);
+            crate::botwork::on_resync(state, &acct.id, org_id);
             break;
         }
 
@@ -1418,6 +1424,7 @@ pub async fn poll_org_events(state: &S, acct: &AccountRow, org_id: &str) -> Mini
                 emit_live(state, &live, "portal.event", e.host_payload(&acct.id, org_id, me_id.as_deref()));
             }
             out.delivered += fresh.len();
+            crate::botwork::on_events(state, acct, org_id, &fresh);
             let fx = effects_of(&fresh);
             if !fx.none() {
                 if fx.tree || fx.org_data {
@@ -1436,6 +1443,9 @@ pub async fn poll_org_events(state: &S, acct: &AccountRow, org_id: &str) -> Mini
                 let me = state.store.account_get(&acct.id).ok().flatten().map(|a| a.me).unwrap_or(Value::Null);
                 crate::portal_gateway::sync_org(state, acct, &me, org_id).await;
             }
+        }
+        if baseline {
+            crate::botwork::on_resync(state, &acct.id, org_id);
         }
         out.cursor = top;
         out.since = Some(top);
