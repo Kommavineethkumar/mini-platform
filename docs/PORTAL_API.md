@@ -15,6 +15,9 @@ Effective permissions (subset enforced in v1):
 | permission | who |
 | --- | --- |
 | manage members, invites, roles | org owner/admin (only an owner, or the operator, may grant, change, remove or offboard an owner; the last active owner can never be removed, offboarded or demoted) |
+| set a member's manager | org owner/admin (§ Company structure) |
+| set a member's title | org owner/admin, or the member themself |
+| read the people directory | any active member; guests see names only |
 | create workspaces | org owner/admin |
 | create projects | workspace admin, org owner/admin |
 | approve listing for project | project manager, workspace admin, org owner/admin |
@@ -39,11 +42,12 @@ Single objects are wrapped under their name and lists under the plural name; the
 | `GET /me` | `{user, orgs:[…]}` (tree as in HOST_API contexts); `GET /me/devices` → `{devices}` |
 | `GET /orgs` · `GET/POST/PATCH /orgs/{o}` | `{orgs}` · `{org}` (`{id, slug, name, logoSvg, color, createdAt, createdBy, role}`) |
 | `GET /orgs/{o}/members` · `PATCH/DELETE …/members/{u}` · `POST …/offboard` | `{members}` · `{member}` |
+| `GET /orgs/{o}/people?q=&cursor=&limit=` | `{people, nextCursor}` (§ Company structure) |
 | `GET /orgs/{o}/invites` · `POST` · `DELETE …/{id}` | `{invites}` · `{invite, token, url}` · `{invite}` |
 | `GET /invites/{token}/preview` (no auth) | `{org, inviter, email, role, message, workspaces, expiresAt, status}` |
 | `POST /invites/accept` | `{org, membership, workspaces, installs}` (`installs` = the effective template items) |
 | `GET/POST /orgs/{o}/workspaces` · `GET/PATCH /workspaces/{ws}` | `{workspaces}` · `{workspace}` |
-| `GET/PUT /workspaces/{ws}/members`, `/projects/{p}/members` | `{members}` |
+| `GET/PUT/POST /workspaces/{ws}/members`, `/projects/{p}/members` · `DELETE …/members/{u}` | `{members}` |
 | `GET/POST /workspaces/{ws}/projects` · `GET/PATCH /projects/{p}` | `{projects}` · `{project}` (includes `description`, `status`, `targetDate`, `leadUserId`) |
 | `GET /workspaces/{ws}/projects/summary` · `GET /projects/{p}/summary` | `{projects:[ProjectSummary]}` · `{summary: ProjectSummary}` |
 | `GET/POST /workspaces/{ws}/milestones`, `/projects/{p}/milestones` · `PATCH/DELETE /milestones/{id}` | `{milestones}` · `{milestone}` · `{ok:true}` |
@@ -94,12 +98,12 @@ users(id, email UNIQUE, name, password_hash, is_operator, created_at)
 tokens(id, user_id, token_hash UNIQUE, device_id NULL, kind: session|device, created_at, expires_at, last_used_at)
 devices(id, user_id, name, os, mini_version, status: pending|approved|revoked, created_at, last_seen_at)
 orgs(id, slug UNIQUE, name, logo_svg NULL, color NULL, created_at, created_by)
-org_members(org_id, user_id, role, status: active|offboarding|removed, joined_at, PRIMARY KEY(org_id,user_id))
-workspaces(id, org_id, slug, name, created_at, created_by, UNIQUE(org_id, slug))
+org_members(org_id, user_id, role, status: active|offboarding|removed, joined_at, title NULL (≤ 80), manager_user_id NULL, PRIMARY KEY(org_id,user_id))
+workspaces(id, org_id, slug, name, description (default ''), lead_user_id NULL, created_at, created_by, UNIQUE(org_id, slug))
 workspace_members(workspace_id, user_id, role, PRIMARY KEY(workspace_id,user_id))
 projects(id, workspace_id, slug, name, description, status: planned|active|at_risk|paused|completed|archived, target_date NULL, lead_user_id NULL, created_at, created_by, UNIQUE(workspace_id, slug))
 project_members(project_id, user_id, role, PRIMARY KEY(project_id,user_id))
-invites(id, org_id, email, role, workspace_ids_json, token_hash, message NULL, created_by, created_at, expires_at, accepted_at NULL, revoked_at NULL)
+invites(id, org_id, email, role, workspace_ids_json, project_ids_json (default '[]'), token_hash, message NULL, created_by, created_at, expires_at, accepted_at NULL, revoked_at NULL)
 packages(id (app id), name, description, category, icon_svg NULL, publisher_user_id, publisher_org_id NULL, created_at)
 package_versions(package_id, version, manifest_json, sha256, size, blob_key, scan_json, created_by, created_at, PRIMARY KEY(package_id, version))
 listings(id, package_id, version, scope_kind: user|project|workspace|org|public, scope_id NULL, availability: available|required,
@@ -135,13 +139,25 @@ Auth and me
 
 Organisations
 * `GET /orgs` (mine), `POST /orgs {name, slug}` (operator or anyone on a self-serve portal; creator = owner; applies default template), `GET/PATCH /orgs/{org}`
-* `GET /orgs/{org}/members?q=&role=`, `PATCH /orgs/{org}/members/{user} {role}`, `POST /orgs/{org}/members/{user}/offboard {transferTo, at?}`, `DELETE /orgs/{org}/members/{user}`
-* `GET/POST /orgs/{org}/invites`, `DELETE /orgs/{org}/invites/{id}`; `POST /invites/accept {token}` (logged in) → membership + workspace memberships + template installs list
-* `GET /invites/{token}/preview` (no auth) → org name, inviter, role, expiry (PM1 step 1)
+* `GET /orgs/{org}/members?q=&role=`, `PATCH /orgs/{org}/members/{user} {role?, title?, managerUserId?}`, `POST /orgs/{org}/members/{user}/offboard {transferTo, at?}`, `DELETE /orgs/{org}/members/{user}`; `GET /orgs/{org}/people` (§ Company structure)
+* `GET/POST /orgs/{org}/invites {email, role, workspaceIds, projectIds?, message?, expiresInDays?}`, `DELETE /orgs/{org}/invites/{id}`; `POST /invites/accept {token}` (logged in) → membership + workspace and project memberships + template installs list
+* `GET /invites/{token}/preview` (no auth) → org name, inviter, role, workspaces, projects, expiry (PM1 step 1)
 
 Workspaces and projects
-* `GET/POST /orgs/{org}/workspaces`, `GET/PATCH/DELETE /workspaces/{ws}`, `GET/PUT /workspaces/{ws}/members`
-* `GET/POST /workspaces/{ws}/projects`, `GET/PATCH/DELETE /projects/{p}`, `GET/PUT /projects/{p}/members`
+* `GET/POST /orgs/{org}/workspaces`, `GET/PATCH/DELETE /workspaces/{ws}` (`PATCH {name?, slug?, description?, leadUserId?}`), `GET/PUT/POST /workspaces/{ws}/members`, `DELETE /workspaces/{ws}/members/{user}`
+* `GET/POST /workspaces/{ws}/projects`, `GET/PATCH/DELETE /projects/{p}`, `GET/PUT/POST /projects/{p}/members`, `DELETE /projects/{p}/members/{user}`
+
+## Company structure
+
+docs/design/company-and-federation.md § 1. A workspace is the team; reporting lines live on the person.
+
+* **Title and manager.** `PATCH /orgs/{o}/members/{u}` takes any of `role`, `title` and `managerUserId` (`null` or `""` clears the last two) → `{member}`. A title is at most 80 characters on one line. `role` and `managerUserId` need an org owner or admin; a person may set their own `title`. The manager must be an active member and not the person (`400`, `detail.code: "manager_self"`), and the line may not loop: the chain above the proposed manager is walked, and if it reaches the person the request is `400` with `detail.code: "manager_cycle"`, `detail.chain` (the proposed manager first, the person last) and a message such as "Ana reports to Cai through Ben, so Cai cannot report to Ana." Audit `member.update` (`detail: {title, managerUserId, from}`), only when something changed. Members in `GET /orgs/{o}/members` carry `title` and `managerUserId`, except to guests.
+* **Leaving.** When a manager leaves the org (offboarding completes, removal, an access review), the people who reported to them report to that manager's manager, or to nobody; audit `member.reports` (`detail: {reports, to}`). The person's own line is dropped.
+* **People directory.** `GET /orgs/{o}/people?q=&cursor=&limit=` → `{people, nextCursor}`: active members ordered by user id, `limit` 1–500 (default 200), `cursor` the `nextCursor` of the page before (`null` on the last page). Each is `{userId, name, email, role, title, managerUserId, reports, teams:[{workspaceId, name, role, lead}]}`: `reports` counts direct reports, `teams` are the workspaces the caller can see. Any active member may read it; a guest gets `{userId, name}` only, and `q` matches names only (otherwise name, email or title).
+* **Teams.** `PATCH /workspaces/{ws}` takes `description` (at most 2000 characters) and `leadUserId` (an active member of the workspace, or `null`), for a workspace admin or an org owner or admin. Workspaces carry `description` and `leadUserId`. A workspace lead who leaves the workspace or the org is cleared, as is a project lead who is taken off the project or can no longer see it (audit `workspace.update` / `project.update` with `detail.leadLeft`).
+* **Staffing.** `POST /workspaces/{ws}/members {userId, role}` and `POST /projects/{p}/members {userId, role}` add one person or change their role; `DELETE …/members/{userId}` removes one. Each answers `{members}` with `200`; asking for what is already there changes nothing and writes no audit row (`workspace.members` / `project.members`, `detail: {userId, role, from}`). The same people as for `PUT` may call them (workspace admin or org admin; project manager, workspace admin or org admin). `PUT` still replaces the whole list.
+* **Invites.** `projectIds` on `POST /orgs/{o}/invites`: each project must be in this org and in one of the invited workspaces or visible to the inviter (`400` otherwise). Accepting adds the person to each as a project `member` (an existing role is kept). The invite, its preview and the accept answer list them (`projectIds`; `projects:[{id, name, workspaceId}]`).
+* **Assigning a report.** See § Team board, assignee.
 
 Packages and catalog
 * `POST /packages` — multipart: `file` (.minipkg), `scopeKind`, `scopeId?`, `availability?` → creates package (if new; publisher = caller), version, scan, and a listing with status `approved` for `user` scope, else `pending` (auto-approved if the caller can approve that scope).
@@ -176,6 +192,7 @@ Shared tasks for a workspace, or for one project of it (the `dev.mini.teamboard`
 | delete a task | the task's creator, or a workspace admin (org owners and admins count); never a guest |
 | change columns and fields | the app configuration rules: org admin for the org default, workspace admin for a workspace, project manager for a project board (§ App configuration) |
 | assignee | a person (`user:<id>`) who is an active org member and can create tasks on that board, or a bot (`bot:<ownerId>/<botId>`) whose owner is; any bot id of such an owner is taken until bots are registered |
+| assign a report | a manager who can read the board may set `assignee` to one of their reports (direct or not) who can read it too, even when one of them may only view it: a `PATCH /tasks/{id}` from a manager without write access may carry `assignee` (and `assigneeLabel`) and nothing else. Reporting lines grant nothing else (§ Company structure) |
 
 Endpoints (base `/portal/v1`, `Authorization: Bearer`):
 

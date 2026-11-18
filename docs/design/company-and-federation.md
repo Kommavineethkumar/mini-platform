@@ -55,6 +55,16 @@ Decision: **a workspace is the team** (keeping §2.1), and reporting lines live 
 
 Rejected: a separate `teams` table that cuts across workspaces. It doubles the membership model and the permission checks for a gain teams of a few hundred do not need.
 
+### As built (PR B)
+
+- **Data.** One appended migration: `org_members.title`, `org_members.manager_user_id` (indexed with `org_id`), `workspaces.description`, `workspaces.lead_user_id`, `invites.project_ids_json`. `service/people.rs` owns reporting lines (`ReportingLines`, one walker with a visited set, so a loop written by hand cannot hang it), `leave_reporting_line` and `drop_stale_leads`; both derive what to do from the rows as they are, so a repeat changes nothing.
+- **People.** `PATCH /orgs/{o}/members/{u}` takes `title` and `managerUserId` next to `role`. A cycle is refused with `detail.code: "manager_cycle"`, the chain, and a sentence that names the loop. Every exit from the org (offboarding, removal, access review) moves the leaver's reports up one level and clears their leads. `GET /orgs/{o}/people` is the org chart's data; guests get names only, and the member list hides titles and managers from them too.
+- **Teams and staffing.** `PATCH /workspaces/{ws}` takes `description` and `leadUserId`. `POST`/`DELETE …/members[/{u}]` on workspaces and projects are idempotent and audited only when something changed. Leads are cleared on every way out: `DELETE`, a `PUT` that leaves them out, a workspace removal that hides a project from its lead, leaving the org. A project lead stays defined as someone who can see the project (as before), and is also cleared when taken off the project.
+- **Invites** take `projectIds` (same org first, then in an invited workspace or visible to the inviter, so the operator cannot name another org's project).
+- **Assigning a report.** `validate_assignee` accepts a person who can only read the board when they report to the caller and the caller can read it; `update_task` lets a caller without `WriteTasks` send a patch that only sets `assignee` to such a report. A workspace member already writes on every board of the workspace, so this changes behaviour only for view-only managers or reports. Teamboard's picker still lists only `people` (who can write) and is disabled without `can.write`, so the rule is reachable from the API and not yet from Teamboard.
+- **Portal app.** People has a List and an Org chart view (`orgchart.ts`: a tree by manager that draws a loop or a missing manager as a root, and a search that keeps each match under its managers). A sheet per person shows who they report to, their reports and teams; admins set title and manager (people below the person are not offered, and a refusal is shown in the portal's words), anyone sets their own title. Workspaces shows a team's description and lead, and its admins edit them ("Edit team") and staff it from either Workspaces page. Staffing (workspace, project sheet) adds, re-roles (now including `viewer`) or removes one person per request, falling back to the old `PUT` on a portal without the routes. The invite dialog offers the projects of the chosen workspaces.
+- **Not done.** Membership changes are still not announced on the org feed (as before), so another person's open Portal app refreshes on its own reload.
+
 ## 2. Bots as a team you manage
 
 ### Registered bots
