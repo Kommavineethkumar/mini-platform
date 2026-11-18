@@ -1,20 +1,18 @@
 <#
 .SYNOPSIS
-  Offline test of scripts/install.ps1 under PowerShell 7 (Linux, macOS or Windows).
+  Offline installer tests for Windows PowerShell 5.1 and PowerShell 7.
 
 .DESCRIPTION
     pwsh -NoProfile -File tools/test-install.ps1
 
-  Builds a fake release (a portable zip with a fake mini.exe, SHA256SUMS), points -ReleaseBase at it, and runs the
-  installer into a temporary folder with MINI_TEST_ANY_OS=1 and -NoPath -NoShortcut -NoRegister -SkipWebView2, so
-  it covers the parts that do not need Windows: choosing the file, the SHA-256 check and refusing a bad one, unpacking,
-  replacing an old install, idempotence, uninstall, the repository and URL logic, and that the generated
-  uninstall.ps1 is valid PowerShell. It does NOT cover the registry (PATH, Settings > Apps), the Start menu shortcut,
-  WebView2 or SmartScreen: those run only on Windows (release.yml runs the installer on a windows-2022 runner).
+  Exercises temporary local releases, upgrades, ownership, signature checks, and a loopback download.
+  On Windows it also checks download marks. Real signature tests use minisign when available.
+  Tests keep PATH, shortcuts, uninstall registration, and WebView2 installation untouched.
 #>
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $installer = Join-Path $root 'scripts/install.ps1'
+$onWindows = [Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT
 $pwsh = (Get-Process -Id $PID).Path
 $work = Join-Path ([IO.Path]::GetTempPath()) ('mini-test-ps-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Force -Path $work | Out-Null
@@ -51,8 +49,10 @@ function Run-Install([string[]]$ArgList, [string]$Script = $installer, [hashtabl
     $old = @{}
     $Env.GetEnumerator() | ForEach-Object { $old[$_.Key] = [Environment]::GetEnvironmentVariable($_.Key); [Environment]::SetEnvironmentVariable($_.Key, $_.Value) }
     try {
-        $env:MINI_TEST_ANY_OS = '1'
-        $out = & $pwsh -NoProfile -File $Script @ArgList 2>&1 | Out-String
+        if (-not $onWindows) { $env:MINI_TEST_ANY_OS = '1' }
+        # Windows PowerShell represents redirected native stderr as error records.
+        $ErrorActionPreference = 'Continue'
+        $out = & $pwsh -NoProfile -File $Script @ArgList 2>&1 | ForEach-Object { $_.ToString() } | Out-String -Width 4096
         return @{ Code = $LASTEXITCODE; Out = $out }
     } finally {
         $Env.Keys | ForEach-Object { [Environment]::SetEnvironmentVariable($_, $old[$_]) }
@@ -75,8 +75,14 @@ try {
 
     # parse check of the script itself
     $errs = $null; $tok = $null
-    [void][System.Management.Automation.Language.Parser]::ParseFile($installer, [ref]$tok, [ref]$errs)
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile($installer, [ref]$tok, [ref]$errs)
     Check 'install.ps1 parses without errors' ($errs.Count -eq 0) ($errs | Out-String)
+
+    if ($onWindows) {
+        $zip = Join-Path $rel1 'Mini-1.2.3-windows-x64-portable.zip'
+        $zone = "[ZoneTransfer]`r`nZoneId=4`r`nHostUrl=https://example.invalid/release`r`n"
+        Set-Content -LiteralPath $zip -Stream Zone.Identifier -Value $zone -Encoding Unicode -NoNewline
+    }
 
     # fresh install
     $r = Run-Install (@('-ReleaseBase', $rel1, '-InstallDir', $dir) + $safe)
@@ -85,6 +91,17 @@ try {
     Check 'WebView2Loader.dll installed' (Test-Path (Join-Path $dir 'WebView2Loader.dll'))
     Check 'portable launcher not installed' (-not (Test-Path (Join-Path $dir 'Mini (portable).cmd')))
     Check 'SHA-256 was checked' ($r.Out -match 'SHA-256 ok')
+    Check 'no-key build discloses missing authentication' ($r.Out -match 'cannot authenticate the manifest')
+    Check 'offers the browser installer' ($r.Out -match 'browser' -and $r.Out -match 'windows-x64-setup.exe')
+    Check 'skip WebView2 suppresses reminder' ($r.Out -notmatch 'Evergreen Runtime')
+    if ($onWindows) {
+        $bytes = if ($PSVersionTable.PSVersion.Major -ge 6) { @{ AsByteStream = $true } } else { @{ Encoding = 'Byte' } }
+        $expected = [Convert]::ToBase64String((Get-Content -LiteralPath $zip -Stream Zone.Identifier -Raw @bytes))
+        foreach ($name in 'mini.exe', 'WebView2Loader.dll') {
+            $actual = Get-Content -LiteralPath (Join-Path $dir $name) -Stream Zone.Identifier -Raw @bytes
+            Check "local archive preserves exact restricted-zone bytes on $name" ([Convert]::ToBase64String($actual) -ceq $expected)
+        }
+    }
     Check 'next steps printed' ($r.Out -match 'Next:')
     Check 'mentions Smart App Control honestly' ($r.Out -match 'Smart App Control')
     Check 'version read from the file name' ($r.Out -match 'Mini 1\.2\.3 is installed')
@@ -95,7 +112,7 @@ try {
     Check 'uninstall.ps1 is valid PowerShell' ($e2.Count -eq 0) ($e2 | Out-String)
     $unText = Get-Content -Raw $un
     Check 'uninstall.ps1 carries Remove-Mini and the PATH helper' (($unText -match 'function Remove-Mini') -and ($unText -match 'function Remove-UserPathEntry') -and ($unText -match 'param\(\[string\]\$Dir'))
-    Check 'no temporary folders left behind' (@(Get-ChildItem ([IO.Path]::GetTempPath()) -Filter 'mini-install-*' -ErrorAction SilentlyContinue).Count -eq 0)
+    Check 'no temporary folders left behind' (@(Get-ChildItem (Split-Path $dir) -Filter 'mini-install-*' -ErrorAction SilentlyContinue).Count -eq 0)
 
     # again: idempotent
     $before = Tree-Hash $dir
@@ -108,6 +125,39 @@ try {
     $r = Run-Install (@('-ReleaseBase', $rel2, '-InstallDir', $dir) + $safe)
     Check 'upgrade exits 0' ($r.Code -eq 0) $r.Out
     Check 'upgrade installed 1.2.4' ((Get-Content -Raw (Join-Path $dir 'mini.exe')) -match '1\.2\.4')
+
+    $testScript = Join-Path $work 'release-installer.ps1'
+    $installerText = [IO.File]::ReadAllText($installer)
+    $signed = Join-Path $work 'signed'
+    Make-Release $signed '1.2.5'
+    $signedArgs = @('-ReleaseBase', $signed, '-InstallDir', $dir) + $safe
+    $before = Tree-Hash $dir
+    $installerText.Replace('@MINI_MINISIGN_PUBKEY@', 'testkey') | Set-Content -LiteralPath $testScript
+    $r = Run-Install $signedArgs -Script $testScript
+    Check 'configured key requires signature before asset selection' ($r.Code -ne 0 -and $r.Out -match 'required SHA256SUMS.minisig' -and $r.Out -notmatch 'Downloading Mini') $r.Out
+    $sig = Join-Path $signed 'SHA256SUMS.minisig'
+    Set-Content -LiteralPath $sig -Value 'invalid'
+    $r = Run-Install $signedArgs -Script $testScript -Env @{ PATH = $work }
+    Check 'configured key requires minisign on PATH' ($r.Code -ne 0 -and $r.Out -match 'requires minisign on PATH') $r.Out
+    Check 'missing verification prerequisites preserve installed version' ((Tree-Hash $dir) -eq $before)
+    $minisign = Get-Command minisign -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($minisign) {
+        $pub = Join-Path $work 'test.pub'
+        $secret = Join-Path $work 'test.key'
+        $manifest = Join-Path $signed 'SHA256SUMS'
+        & $minisign.Source -G -W -p $pub -s $secret | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw 'Could not generate test signing key.' }
+        & $minisign.Source -S -s $secret -m $manifest -x $sig
+        if ($LASTEXITCODE -ne 0) { throw 'Could not sign test manifest.' }
+        $installerText.Replace('@MINI_MINISIGN_PUBKEY@', (Get-Content -LiteralPath $pub)[1]) | Set-Content -LiteralPath $testScript
+        $r = Run-Install $signedArgs -Script $testScript
+        Check 'valid signature permits upgrade' ($r.Code -eq 0 -and $r.Out -match 'Minisign verified' -and $r.Out -match 'Mini 1\.2\.5 is installed') $r.Out
+        $before = Tree-Hash $dir
+        Set-Content -LiteralPath $manifest -Value 'edited after signing'
+        $r = Run-Install $signedArgs -Script $testScript
+        Check 'altered manifest rejected before parsing' ($r.Code -ne 0 -and $r.Out -match 'verification of SHA256SUMS failed') $r.Out
+        Check 'invalid signature preserves installed version' ((Tree-Hash $dir) -eq $before)
+    } else { Write-Host '  skip  cryptographic signature tests (minisign missing)' }
 
     # a wrong checksum is refused and the old install is untouched
     $bad = Join-Path $work 'rel-bad'; Make-Release $bad '1.2.3'
@@ -148,28 +198,100 @@ try {
 
     # http download from a local server
     $py = Get-Command python3 -ErrorAction SilentlyContinue
+    if (-not $py) { $py = Get-Command python -ErrorAction SilentlyContinue }
     if ($py) {
         $port = Get-Random -Minimum 20000 -Maximum 40000
-        $srv = Start-Process -FilePath $py.Source -ArgumentList '-I', '-m', 'http.server', "$port", '--bind', '127.0.0.1', '--directory', $rel2 -PassThru -RedirectStandardOutput (Join-Path $work 'srv.out') -RedirectStandardError (Join-Path $work 'srv.err')
+        $srv = Start-Process -FilePath $py.Source -ArgumentList '-I', '-m', 'http.server', "$port", '--bind', '127.0.0.1' -WorkingDirectory $rel2 -PassThru -RedirectStandardOutput (Join-Path $work 'srv.out') -RedirectStandardError (Join-Path $work 'srv.err')
         try {
             Start-Sleep -Milliseconds 800
             $dir2 = Join-Path $work 'http/Mini'
             $r = Run-Install (@('-ReleaseBase', "http://127.0.0.1:$port", '-InstallDir', $dir2) + $safe)
             Check 'install over http' (($r.Code -eq 0) -and ((Get-Content -Raw (Join-Path $dir2 'mini.exe')) -match '1\.2\.4')) $r.Out
+            if ($onWindows -and $r.Code -eq 0) {
+                foreach ($name in 'mini.exe', 'WebView2Loader.dll') {
+                    $actual = Get-Content -LiteralPath (Join-Path $dir2 $name) -Stream Zone.Identifier -Raw
+                    Check "HTTP download marks $name" ($actual -match '(?m)^ZoneId=3\s*$')
+                }
+            }
         } finally { Stop-Process -Id $srv.Id -Force -ErrorAction SilentlyContinue }
     } else { Write-Host '  skip  http test (python3 missing)' }
+
+    # Exercise missing-runtime guidance with no registry entries or external network access.
+    $offlineScript = Join-Path $work 'offline-installer.ps1'
+    $stubs = @'
+function Invoke-WebRequest { throw 'Offline test' }
+function Get-ItemProperty { return $null }
+'@
+    $offlineText = $installerText.Insert($ast.EndBlock.Statements[0].Extent.StartOffset, $stubs + "`n")
+    $offlineText | Set-Content -LiteralPath $offlineScript
+    $r = Run-Install (@('-ReleaseBase', $rel2, '-InstallDir', $dir, '-NoPath', '-NoShortcut', '-NoRegister')) -Script $offlineScript
+    Check 'missing WebView2 directs user to Microsoft Evergreen' ($r.Code -eq 0 -and $r.Out -match 'https://developer.microsoft.com/microsoft-edge/webview2/') $r.Out
+
+    if ($onWindows) {
+        # Use an ephemeral signing key to construct real subject DNs. Mock only the OS trust verdict and launch.
+        $webScript = Join-Path $work 'webview-installer.ps1'
+        $webStubs = @'
+function Get-ItemProperty { return $null }
+function Invoke-WebRequest([string]$OutFile, [string]$Uri, [switch]$UseBasicParsing) {
+    if ($Uri -ne 'https://go.microsoft.com/fwlink/p/?LinkId=2124703') { throw "Unexpected URL: $Uri" }
+    Set-Content -LiteralPath $OutFile -Value 'inert test payload'
+    Set-Content -LiteralPath $OutFile -Stream Zone.Identifier -Encoding Unicode -Value "[ZoneTransfer]`r`nZoneId=4" -NoNewline
+}
+function Get-AuthenticodeSignature {
+    [pscustomobject]@{ Status = $env:TEST_STATUS; SignatureType = $env:TEST_TYPE
+        SignerCertificate = [Security.Cryptography.X509Certificates.X509Certificate2]::new($env:TEST_CERT) }
+}
+function Start-Process([string]$FilePath, [string[]]$ArgumentList, [switch]$PassThru, [switch]$Wait) {
+    Set-Content -LiteralPath $env:TEST_LAUNCH -Value (Get-Content -LiteralPath $FilePath -Stream Zone.Identifier -Raw)
+    [pscustomobject]@{ ExitCode = 0 }
+}
+'@
+        $installerText.Insert($ast.EndBlock.Statements[0].Extent.StartOffset, $webStubs + "`n") | Set-Content -LiteralPath $webScript
+        $exact = 'CN=Microsoft Corporation, O=Microsoft Corporation'
+        $cases = @(
+            @('exact Microsoft publisher', $exact, 'Valid', 'Authenticode', $true),
+            @('organization suffix', 'CN=Microsoft Corporation, O=Microsoft Corporation Labs', 'Valid', 'Authenticode', $false),
+            @('signer suffix', 'CN=Microsoft Corporation Labs, O=Microsoft Corporation', 'Valid', 'Authenticode', $false),
+            @('Microsoft name in OU', 'CN=Other, OU=Microsoft Corporation, O=Microsoft Corporation', 'Valid', 'Authenticode', $false),
+            @('OU masquerading as organization', 'CN=Microsoft Corporation, OU=Microsoft Corporation', 'Valid', 'Authenticode', $false),
+            @('quoted organization text in OU', 'CN=Microsoft Corporation, OU="Other, O=Microsoft Corporation", O=Other', 'Valid', 'Authenticode', $false),
+            @('catalog-only signature', $exact, 'Valid', 'Catalog', $false),
+            @('invalid embedded signature', $exact, 'HashMismatch', 'Authenticode', $false)
+        )
+        $key = [Security.Cryptography.ECDsaCng]::new()
+        try {
+            $generator = [Security.Cryptography.X509Certificates.X509SignatureGenerator]::CreateForECDsa($key)
+            foreach ($case in $cases) {
+                $label, $subject, $status, $type, $allow = $case
+                $request = [Security.Cryptography.X509Certificates.CertificateRequest]::new($subject, $key, [Security.Cryptography.HashAlgorithmName]::SHA256)
+                $now = [DateTimeOffset]::UtcNow
+                $cert = $request.Create($request.SubjectName, $generator, $now.AddDays(-1), $now.AddDays(1), [byte[]]@(1))
+                $certPath = Join-Path $work 'leaf.cer'
+                try { [IO.File]::WriteAllBytes($certPath, $cert.RawData) } finally { $cert.Dispose() }
+                $launch = Join-Path $work "$label.launch"
+                $r = Run-Install (@('-ReleaseBase', $rel2, '-InstallDir', $dir, '-NoPath', '-NoShortcut', '-NoRegister')) -Script $webScript -Env @{
+                    TEST_CERT = $certPath; TEST_STATUS = $status; TEST_TYPE = $type; TEST_LAUNCH = $launch
+                }
+                $fallback = $r.Out -match 'https://developer.microsoft.com/microsoft-edge/webview2/'
+                Check "WebView2 launch decision for $label" ($r.Code -eq 0 -and (Test-Path $launch) -eq $allow -and $fallback -ne $allow) $r.Out
+                if ($allow -and (Test-Path $launch)) {
+                    Check 'download preserves existing UTF-16 restricted-zone mark' ((Get-Content -Raw $launch).TrimEnd() -ceq "[ZoneTransfer]`r`nZoneId=4")
+                }
+            }
+        } finally { $key.Dispose() }
+    }
 
     # repository and URL logic: no network needed, the error message names the URL it tried
     $r = Run-Install (@('-InstallDir', (Join-Path $work 'x/Mini')) + $safe) -Env @{ MINI_REPO = '' }
     Check 'unfilled placeholder is a clear error' (($r.Code -ne 0) -and ($r.Out -match 'does not know which repository')) $r.Out
     $r = Run-Install (@('-InstallDir', (Join-Path $work 'x/Mini'), '-Repo', 'not-a-repo') + $safe)
     Check 'a malformed repository is rejected' (($r.Code -ne 0) -and ($r.Out -match 'owner/name')) $r.Out
-    $r = Run-Install (@('-InstallDir', (Join-Path $work 'x/Mini'), '-Repo', 'acme/mini') + $safe)
+    $r = Run-Install (@('-InstallDir', (Join-Path $work 'x/Mini'), '-Repo', 'acme/mini') + $safe) -Script $offlineScript
     Check 'latest URL is releases/latest/download' ($r.Out -match [regex]::Escape('https://github.com/acme/mini/releases/latest/download')) $r.Out
-    $r = Run-Install (@('-InstallDir', (Join-Path $work 'x/Mini'), '-Repo', 'acme/mini', '-Version', 'v1.2.3') + $safe)
+    $r = Run-Install (@('-InstallDir', (Join-Path $work 'x/Mini'), '-Repo', 'acme/mini', '-Version', 'v1.2.3') + $safe) -Script $offlineScript
     Check '-Version v1.2.3 uses releases/download/v1.2.3' ($r.Out -match [regex]::Escape('https://github.com/acme/mini/releases/download/v1.2.3')) $r.Out
     $filled = Join-Path $work 'install-filled.ps1'
-    (Get-Content -Raw $installer).Replace('@MINI_REPO@', 'octo/hello') | Set-Content -Path $filled
+    $offlineText.Replace('@MINI_REPO@', 'octo/hello') | Set-Content -Path $filled
     $r = Run-Install (@('-InstallDir', (Join-Path $work 'x/Mini')) + $safe) -Script $filled
     Check 'a filled-in script uses its own repository' ($r.Out -match [regex]::Escape('https://github.com/octo/hello/releases/latest/download')) $r.Out
 
