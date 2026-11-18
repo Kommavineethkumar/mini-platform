@@ -138,5 +138,6 @@ export function permissionGroups(): { group: string; items: Permission[] }[] {
 
 // ---------------------------------------------------------------- scoped roles
 
-export const WS_ROLES = ["admin", "member"] as const;
-export const PROJECT_ROLES = ["manager", "member"] as const;
+/** `viewer` reads the boards and writes nothing. */
+export const WS_ROLES = ["admin", "member", "viewer"] as const;
+export const PROJECT_ROLES = ["manager", "member", "viewer"] as const;

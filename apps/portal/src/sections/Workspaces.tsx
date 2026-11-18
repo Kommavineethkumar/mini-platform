@@ -1,7 +1,7 @@
 import { useEffect, useState } from "preact/hooks";
-import { Button, IconButton, Section, Sheet, Tile } from "@mini/kit";
+import { Button, Dialog, IconButton, Section, Select, Sheet, TextArea, Tile, Who } from "@mini/kit";
 import * as api from "../portal";
-import { Async, EmptyState, Page, confirmDialog, run, useResource, PageHead } from "../kitx";
+import { Async, EmptyState, Page, confirmDialog, run, useBusy, useResource, PageHead } from "../kitx";
 import { can } from "../perms";
 import { useSession } from "../session";
 import { bare, plural } from "../util";
@@ -10,7 +10,9 @@ import { MembershipEditor } from "./Memberships";
 import { openBoard } from "./Projects";
 import type { Project, Workspace } from "../types";
 
-type Dlg = { kind: "newWs" } | { kind: "renameWs"; ws: Workspace } | { kind: "newProject"; ws: Workspace } | { kind: "renameProject"; ws: Workspace; p: Project } | null;
+type Dlg = { kind: "newWs" } | { kind: "renameWs"; ws: Workspace } | { kind: "team"; ws: Workspace } | { kind: "newProject"; ws: Workspace } | { kind: "renameProject"; ws: Workspace; p: Project } | null;
+
+export const TEAM_DESCRIPTION_MAX = 2000;
 
 /** Workspaces list with projects and members. `manage` adds the admin controls (rename, delete, edit members). */
 export function Workspaces({ manage }: { manage: boolean }) {
@@ -31,6 +33,8 @@ export function Workspaces({ manage }: { manage: boolean }) {
   const canCreateWs = can(s.role, "workspaces.create");
   const wsAdmin = !!ws && (s.isAdmin || myRole(ws.id) === "admin");
   const editable = manage && wsAdmin;
+  // A workspace is the team: its admins describe it, pick its lead and staff it from either page.
+  const staffs = wsAdmin;
   const refresh = async () => { await list.reload(); await s.reloadMe(); };
 
   return (
@@ -58,8 +62,9 @@ export function Workspaces({ manage }: { manage: boolean }) {
                 <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
                   <div style={{ flex: "1 1 180px", minWidth: 0 }}>
                     <div style={{ fontSize: 17, fontWeight: 650 }}>{ws.name}</div>
-                    <div class="muted" style={{ fontSize: 12 }}>{myRole(ws.id) ? <>You are {myRole(ws.id) === "admin" ? "a workspace admin" : "a member"}</> : s.isAdmin ? "You can manage this as an organisation admin" : "You are not a member of this workspace"}</div>
+                    <div class="muted" style={{ fontSize: 12 }}>{myRole(ws.id) ? <>You are {myRole(ws.id) === "admin" ? "a workspace admin" : myRole(ws.id) === "viewer" ? "a viewer" : "a member"}</> : s.isAdmin ? "You can manage this as an organisation admin" : "You are not a member of this workspace"}</div>
                   </div>
+                  {staffs && <Button icon="users" onClick={() => setDlg({ kind: "team", ws })}>Edit team</Button>}
                   {editable && <>
                     <Button icon="edit" onClick={() => setDlg({ kind: "renameWs", ws })}>Rename</Button>
                     {s.isAdmin && <Button kind="danger" icon="trash" onClick={async () => {
@@ -69,12 +74,19 @@ export function Workspaces({ manage }: { manage: boolean }) {
                   </>}
                 </div>
 
+                {(ws.description || ws.leadUserId) && (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: -10 }}>
+                    {ws.description && <p class="portal-prose" style={{ margin: 0 }}>{ws.description}</p>}
+                    {ws.leadUserId && <div style={{ display: "flex", alignItems: "center", gap: 8 }}><span class="muted" style={{ fontSize: "var(--fs-sm)" }}>Lead</span><Who name={s.nameOf(ws.leadUserId)} size={20} /></div>}
+                  </div>
+                )}
+
                 <Section title="Projects" right={(s.isAdmin || wsAdmin) && manage ? <Button size="sm" icon="plus" onClick={() => setDlg({ kind: "newProject", ws })}>New project</Button> : undefined}>
                   <ProjectsList ws={ws} manage={manage} editable={editable} onOpen={(p) => setProjectSheet({ ws, p })} onRename={(p) => setDlg({ kind: "renameProject", ws, p })} onChanged={refresh} />
                 </Section>
 
-                <Section title="Members" sub={editable ? "Workspace admins can manage this workspace." : undefined}>
-                  <MembershipEditor kind="workspace" id={bare(ws.id)} editable={editable} />
+                <Section title="Members" sub={staffs ? "Workspace admins can manage this workspace." : undefined}>
+                  <MembershipEditor kind="workspace" id={bare(ws.id)} editable={staffs} leadUserId={ws.leadUserId} onChanged={refresh} />
                 </Section>
               </div>
             )}
@@ -86,6 +98,7 @@ export function Workspaces({ manage }: { manage: boolean }) {
         onSubmit={async (v) => { let made = ""; const ok = await run<any>({ done: `${v.name} created` }, async () => { const w = await api.createWorkspace(org, v); made = w?.id ? bare(w.id) : ""; return w; }, async () => { if (made) setSel(made); await refresh(); }); return ok; }} />}
       {dlg?.kind === "renameWs" && <NameDialog title="Rename workspace" initialName={dlg.ws.name} initialSlug={dlg.ws.slug} confirmLabel="Save" onClose={() => setDlg(null)}
         onSubmit={(v) => run({ done: `Renamed to ${v.name}` }, () => api.patchWorkspace(bare(dlg.ws.id), v), refresh)} />}
+      {dlg?.kind === "team" && <TeamDialog ws={dlg.ws} onClose={() => setDlg(null)} onSaved={refresh} />}
       {dlg?.kind === "newProject" && <NameDialog title={`New project in ${dlg.ws.name}`} confirmLabel="Create project" onClose={() => setDlg(null)}
         onSubmit={(v) => run({ done: `${v.name} created` }, () => api.createProject(bare(dlg.ws.id), v), refresh)} />}
       {dlg?.kind === "renameProject" && <NameDialog title="Rename project" initialName={dlg.p.name} initialSlug={dlg.p.slug} confirmLabel="Save" onClose={() => setDlg(null)}
@@ -93,10 +106,36 @@ export function Workspaces({ manage }: { manage: boolean }) {
 
       {projectSheet && (
         <Sheet title={projectSheet.p.name} sub={`Project in ${projectSheet.ws.name}`} onClose={() => setProjectSheet(null)}>
-          <MembershipEditor kind="project" id={bare(projectSheet.p.id)} editable={manage && (s.isAdmin || myRole(projectSheet.ws.id) === "admin")} />
+          <MembershipEditor kind="project" id={bare(projectSheet.p.id)} editable={s.isAdmin || myRole(projectSheet.ws.id) === "admin" || projectSheet.p.role === "manager"} leadUserId={projectSheet.p.leadUserId} />
         </Sheet>
       )}
     </Page>
+  );
+}
+
+/** What the team does and who leads it. The lead is one of the workspace's members. */
+function TeamDialog({ ws, onClose, onSaved }: { ws: Workspace; onClose: () => void; onSaved: () => Promise<void> }) {
+  const members = useResource(() => api.scopeMembers("workspace", bare(ws.id)), [ws.id]);
+  const [description, setDescription] = useState(ws.description ?? "");
+  const [lead, setLead] = useState(ws.leadUserId ?? "");
+  const [busy, wrap] = useBusy();
+  const body: { description?: string; leadUserId?: string | null } = {};
+  if (description.trim() !== (ws.description ?? "")) body.description = description.trim();
+  if (lead !== (ws.leadUserId ?? "")) body.leadUserId = lead || null;
+  const tooLong = description.trim().length > TEAM_DESCRIPTION_MAX;
+  const save = () => wrap(async () => { if (await run({ done: `Saved ${ws.name}` }, () => api.patchWorkspace(bare(ws.id), body), onSaved)) onClose(); });
+  return (
+    <Dialog title={`Edit ${ws.name}`} sub="A workspace is a team: everyone in it sees what it does and who leads it." width={500} onClose={onClose}
+      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={busy || tooLong || !Object.keys(body).length} onClick={save}>Save team</Button></>}>
+      <TextArea label="What this team does" rows={4} value={description} onInput={setDescription} placeholder="For example: builds and ships the desktop app"
+        hint={tooLong ? <span role="alert" style={{ color: "var(--danger-ink)" }}>At most {TEAM_DESCRIPTION_MAX} characters.</span> : undefined} />
+      <Async res={members} rows={1}>
+        {(list) => (
+          <Select label="Lead" value={lead} onChange={setLead} hint={list.length ? "Only members of the team can lead it." : "Add members first, then pick a lead."}
+            options={[{ value: "", label: "No lead" }, ...list.map((m) => ({ value: m.userId, label: m.name || m.email }))]} />
+        )}
+      </Async>
+    </Dialog>
   );
 }
 

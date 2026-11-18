@@ -2,7 +2,7 @@
 // every failure is a PortalError with words for people (see host.ts).
 import { parseAddress, type OrgNotification } from "@mini/types";
 import { mini, toPortalError, type PortalError } from "./host";
-import type { AccessReview, AccessReviewItem, AgentRequest, AppConfig, BotInput, EffectivePolicy, GatewayView, Milestone, OrgAccess, OrgTask, ProjectPatch, ProjectSummary, ProjectUpdate, ReviewDecision, Skill, SkillScope, SkillVersion, Snapshot, SnapshotMeta, SsoConfig, TeamBot, AppWithSettings, AuditRow, BoardTemplate, ConfigLevel, CatalogItem, Device, EffectiveItem, Invite, InviteCreated, Listing, Me, Member, Org, Overview, PackageInfo, PackageVersion, PolicyRowDto, Project, ScopeMember, Template, TemplateItem, Webhook, WebhookCreated, Workspace } from "./types";
+import type { AccessReview, AccessReviewItem, AgentRequest, AppConfig, BotInput, EffectivePolicy, GatewayView, Milestone, OrgAccess, OrgTask, Person, ProjectPatch, ProjectSummary, ProjectUpdate, ReviewDecision, Skill, SkillScope, SkillVersion, Snapshot, SnapshotMeta, SsoConfig, TeamBot, AppWithSettings, AuditRow, BoardTemplate, ConfigLevel, CatalogItem, Device, EffectiveItem, Invite, InviteCreated, Listing, Me, Member, Org, Overview, PackageInfo, PackageVersion, PolicyRowDto, Project, ScopeMember, Template, TemplateItem, Webhook, WebhookCreated, Workspace } from "./types";
 import { activityDays, bare } from "./util";
 
 let account = "";
@@ -67,6 +67,8 @@ export function normMember(r: any): Member {
     joinedAt: r?.joinedAt,
     offboardAt: r?.offboardAt ?? undefined,
     transferTo: r?.transferTo ?? undefined,
+    title: typeof r?.title === "string" && r.title ? r.title : null,
+    managerUserId: typeof r?.managerUserId === "string" && r.managerUserId ? r.managerUserId : null,
   };
 }
 export async function members(o: string, f: { q?: string; role?: string } = {}): Promise<Member[]> {
@@ -75,6 +77,35 @@ export async function members(o: string, f: { q?: string; role?: string } = {}):
 export const setMemberRole = (o: string, user: string, role: string) => req("PATCH", `/orgs/${enc(o)}/members/${enc(user)}`, { role });
 export const offboardMember = (o: string, user: string, body: { transferTo: string; at?: number }) => req("POST", `/orgs/${enc(o)}/members/${enc(user)}/offboard`, body);
 export const removeMember = (o: string, user: string) => req("DELETE", `/orgs/${enc(o)}/members/${enc(user)}`);
+/** Title for an admin or the person themself; manager and role for admins. `null` clears the title or the manager. */
+export const patchMember = (o: string, user: string, body: { role?: string; title?: string | null; managerUserId?: string | null }) =>
+  req<any>("PATCH", `/orgs/${enc(o)}/members/${enc(user)}`, body).then((r) => normMember(r?.member ?? r));
+/** The refusal of a manager that would make a reporting loop (its message names the loop). */
+export const isManagerCycle = (e: unknown) => ((toPortalError(e) as PortalError).detail as any)?.code === "manager_cycle";
+
+export function normPerson(r: any): Person {
+  const str = (v: unknown) => (typeof v === "string" && v ? v : null);
+  return {
+    userId: String(r?.userId ?? ""), name: String(r?.name || r?.email || "Someone"),
+    ...(typeof r?.email === "string" ? { email: r.email } : {}), ...(typeof r?.role === "string" ? { role: r.role } : {}),
+    title: str(r?.title), managerUserId: str(r?.managerUserId), reports: num(r?.reports),
+    teams: Array.isArray(r?.teams) ? r.teams.map((t: any) => ({ workspaceId: String(t?.workspaceId ?? ""), name: String(t?.name ?? ""), role: String(t?.role ?? "member"), lead: !!t?.lead })) : [],
+  };
+}
+/** Every page of the people directory; `null` from a portal without it. */
+export async function people(o: string): Promise<Person[] | null> {
+  const out: Person[] = [];
+  let cursor: string | null = null;
+  // a few hundred people is one page; the bound only stops a portal that never ends the list
+  for (let page = 0; page < 100; page++) {
+    const r: any = await orMissing(req("GET", `/orgs/${enc(o)}/people${qs({ limit: 500, cursor })}`));
+    if (r === null) return null;
+    out.push(...asList<any>(r, "people").map(normPerson));
+    cursor = typeof r?.nextCursor === "string" && r.nextCursor ? r.nextCursor : null;
+    if (!cursor) break;
+  }
+  return out;
+}
 
 export async function invites(o: string): Promise<Invite[]> {
   const now = Date.now();
@@ -84,7 +115,8 @@ export async function invites(o: string): Promise<Invite[]> {
     state: i.state ?? (i as any).status ?? (i.revokedAt ? "revoked" : i.acceptedAt ? "accepted" : i.expiresAt && i.expiresAt <= now ? "expired" : "pending"),
   }));
 }
-export async function createInvite(o: string, body: { email: string; role: string; workspaceIds: string[]; expiresInDays: number; message?: string }): Promise<InviteCreated> {
+/** `projectIds` (newer portals) joins the person to those projects as a member when they accept. */
+export async function createInvite(o: string, body: { email: string; role: string; workspaceIds: string[]; projectIds?: string[]; expiresInDays: number; message?: string }): Promise<InviteCreated> {
   const r: any = await req("POST", `/orgs/${enc(o)}/invites`, body);
   return { email: body.email, invite: r?.invite, token: r?.token, url: r?.url ?? undefined };
 }
@@ -94,7 +126,7 @@ export const revokeInvite = (o: string, id: string) => req("DELETE", `/orgs/${en
 
 export const workspaces = async (o: string) => asList<Workspace>(await req("GET", `/orgs/${enc(o)}/workspaces`), "workspaces");
 export const createWorkspace = (o: string, body: { name: string; slug: string }) => req<any>("POST", `/orgs/${enc(o)}/workspaces`, body).then((r): Workspace => r?.workspace ?? r);
-export const patchWorkspace = (ws: string, body: { name?: string; slug?: string }) => req<any>("PATCH", `/workspaces/${enc(ws)}`, body).then((r): Workspace => r?.workspace ?? r);
+export const patchWorkspace = (ws: string, body: { name?: string; slug?: string; description?: string; leadUserId?: string | null }) => req<any>("PATCH", `/workspaces/${enc(ws)}`, body).then((r): Workspace => r?.workspace ?? r);
 export const deleteWorkspace = (ws: string) => req("DELETE", `/workspaces/${enc(ws)}`);
 export const projects = async (ws: string) => asList<Project>(await req("GET", `/workspaces/${enc(ws)}/projects`), "projects");
 export const createProject = (ws: string, body: { name: string; slug: string }) => req<any>("POST", `/workspaces/${enc(ws)}/projects`, body).then((r): Project => r?.project ?? r);
@@ -154,6 +186,16 @@ export async function scopeMembers(k: MemberScopeKind, id: string): Promise<Scop
 }
 /** PUT replaces the member list of the scope. */
 export const putScopeMembers = (k: MemberScopeKind, id: string, list: { userId: string; role: string }[]) => req("PUT", scopePath(k, id), { members: list.map((m) => ({ userId: m.userId, role: m.role })) });
+/** Adds one person or changes their role; asking for what is already there changes nothing. `null` from a portal without the route. */
+export const addScopeMember = async (k: MemberScopeKind, id: string, userId: string, role: string): Promise<ScopeMember[] | null> => {
+  const r = await orMissing(req("POST", scopePath(k, id), { userId, role }));
+  return r === null ? null : asList<any>(r, "members").map(normScopeMember);
+};
+/** Removes one person (a no-op when they are not there). `null` from a portal without the route. */
+export const removeScopeMember = async (k: MemberScopeKind, id: string, userId: string): Promise<ScopeMember[] | null> => {
+  const r = await orMissing(req("DELETE", `${scopePath(k, id)}/${enc(userId)}`));
+  return r === null ? null : asList<any>(r, "members").map(normScopeMember);
+};
 
 // ---------------------------------------------------------------- catalog, listings, packages
 

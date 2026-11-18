@@ -1,13 +1,16 @@
-// Workspace and project membership editor (PA4 right side, Workspaces page).
+// Workspace and project staffing (PA4 right side, Workspaces page, project sheet): add one person with a role, change a
+// role, remove one person. Each is its own request (`POST`/`DELETE …/members`); a portal without them gets the old
+// replace-all `PUT` with the list as it stands.
 import { useState } from "preact/hooks";
-import { Button, IconButton, Select, Table, Who } from "@mini/kit";
+import { Button, IconButton, Pill, Select, Table, Who } from "@mini/kit";
 import * as api from "../portal";
 import { Async, EmptyState, confirmDialog, run, useBusy, useResource } from "../kitx";
 import { PROJECT_ROLES, WS_ROLES } from "../perms";
 import { useSession } from "../session";
 import { ROLE_OPTIONS } from "./common";
+import type { ScopeMember } from "../types";
 
-export function MembershipEditor({ kind, id, editable }: { kind: api.MemberScopeKind; id: string; editable: boolean }) {
+export function MembershipEditor({ kind, id, editable, leadUserId, onChanged }: { kind: api.MemberScopeKind; id: string; editable: boolean; leadUserId?: string | null; onChanged?: () => unknown }) {
   const s = useSession();
   const res = useResource(() => api.scopeMembers(kind, id), [kind, id]);
   const roles = kind === "workspace" ? WS_ROLES : PROJECT_ROLES;
@@ -15,33 +18,40 @@ export function MembershipEditor({ kind, id, editable }: { kind: api.MemberScope
   const [addRole, setAddRole] = useState<string>("member");
   const [busy, wrap] = useBusy();
 
-  const save = (list: { userId: string; role: string }[], done: string) => wrap(() => run({ done }, () => api.putScopeMembers(kind, id, list), res.reload));
-
   return (
     <Async res={res} rows={3} isEmpty={(d) => !d.length && !editable} empty={<EmptyState icon="users" title="No members yet" sub="Nobody has been added here." />}>
       {(members) => {
         const available = s.people.filter((p) => p.status === "active" && !members.some((m) => m.userId === p.userId));
-        const toList = (m = members) => m.map((x) => ({ userId: x.userId, role: x.role }));
+        const list = (m: ScopeMember[] = members) => m.map((x) => ({ userId: x.userId, role: x.role }));
+        const change = (done: string, one: () => Promise<ScopeMember[] | null>, all: () => { userId: string; role: string }[]) =>
+          wrap(() => run({ done }, async () => (await one()) ?? api.putScopeMembers(kind, id, all()), async () => { await res.reload(); await onChanged?.(); }));
+        const setRole = (m: ScopeMember, role: string) => change(`${m.name} is now ${role}`, () => api.addScopeMember(kind, id, m.userId, role), () => list().map((x) => (x.userId === m.userId ? { ...x, role } : x)));
+        const remove = async (m: ScopeMember) => {
+          const lead = m.userId === leadUserId ? ` They stop being its lead.` : "";
+          if (!(await confirmDialog({ title: `Remove ${m.name}?`, body: `They lose access to this ${kind} straight away.${lead} They stay in the organisation.`, confirmLabel: "Remove" }))) return;
+          await change(`${m.name} removed`, () => api.removeScopeMember(kind, id, m.userId), () => list().filter((x) => x.userId !== m.userId));
+        };
+        const add = async () => {
+          const p = s.people.find((x) => x.userId === addUser);
+          if (await change(`${p?.name || p?.email || "Person"} added`, () => api.addScopeMember(kind, id, addUser, addRole), () => [...list(), { userId: addUser, role: addRole }])) setAddUser("");
+        };
         return (
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             {members.length > 0 && (
-              <Table compact rows={members} columns={[
-                { key: "who", title: "Person", render: (m) => <Who name={m.name} sub={m.email} /> },
+              <Table compact rows={members} label={`${kind === "workspace" ? "Workspace" : "Project"} members`} columns={[
+                { key: "who", title: "Person", render: (m) => <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}><Who name={m.name} sub={m.email} />{m.userId === leadUserId && <Pill kind="progress">Lead</Pill>}</span> },
                 { key: "role", title: "Role", width: 150, render: (m) => editable
-                  ? <Select label="" value={m.role} options={ROLE_OPTIONS(roles)} disabled={busy} onChange={(r) => save(toList().map((x) => (x.userId === m.userId ? { ...x, role: r } : x)), `${m.name} is now ${r}`)} />
+                  ? <Select label="" ariaLabel={`${m.name}'s role`} value={m.role} options={ROLE_OPTIONS(roles)} disabled={busy} onChange={(r) => void setRole(m, r)} />
                   : <span style={{ textTransform: "capitalize" }}>{m.role}</span> },
-                ...(editable ? [{ key: "rm", title: "", width: 40, align: "right" as const, render: (m: typeof members[number]) => <IconButton icon="trash" label={`Remove ${m.name}`} disabled={busy} onClick={async () => {
-                  if (!(await confirmDialog({ title: `Remove ${m.name}?`, body: `They lose access to this ${kind} straight away. They stay in the organisation.`, confirmLabel: "Remove" }))) return;
-                  await save(toList().filter((x) => x.userId !== m.userId), `${m.name} removed`);
-                }} /> }] : []),
+                ...(editable ? [{ key: "rm", title: "", width: 40, align: "right" as const, render: (m: ScopeMember) => <IconButton icon="trash" label={`Remove ${m.name}`} disabled={busy} onClick={() => void remove(m)} /> }] : []),
               ]} />
             )}
             {members.length === 0 && <div class="muted" style={{ fontSize: 12.5 }}>No members yet.</div>}
             {editable && (
               <div style={{ display: "flex", gap: 8, alignItems: "flex-end", flexWrap: "wrap" }}>
-                <Select label="Add a person" width={240} value={addUser} options={[{ value: "", label: available.length ? "Choose a person" : "Everyone is already here" }, ...available.map((p) => ({ value: p.userId, label: p.name || p.email }))]} onChange={setAddUser} disabled={!available.length} />
+                <Select label="Add a person" width={240} value={addUser} options={[{ value: "", label: available.length ? "Choose a person" : "Everyone is already here" }, ...available.map((p) => ({ value: p.userId, label: p.title ? `${p.name || p.email}, ${p.title}` : p.name || p.email }))]} onChange={setAddUser} disabled={!available.length} />
                 <Select label="Role" width={130} value={addRole} options={ROLE_OPTIONS(roles)} onChange={setAddRole} />
-                <Button kind="primary" disabled={!addUser || busy} onClick={async () => { const p = s.people.find((x) => x.userId === addUser); if (await save([...toList(), { userId: addUser, role: addRole }], `${p?.name ?? "Person"} added`)) setAddUser(""); }}>Add</Button>
+                <Button kind="primary" disabled={!addUser || busy} onClick={() => void add()}>Add</Button>
               </div>
             )}
           </div>

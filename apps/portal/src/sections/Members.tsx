@@ -106,7 +106,11 @@ function InviteDialog({ onClose, onSent }: { onClose: () => void; onSent: () => 
   const [bad, setBad] = useState<string[]>([]);
   const [role, setRole] = useState<OrgRole>("member");
   const [wsIds, setWsIds] = useState<string[]>([]);
+  const [projectIds, setProjectIds] = useState<string[]>([]);
   const [days, setDays] = useState("7");
+  // Projects of the chosen workspaces; one left behind by unticking its workspace is dropped.
+  const offered = s.org.workspaces.filter((w) => wsIds.includes(bare(w.id))).flatMap((w) => w.projects.map((p) => ({ id: bare(p.id), name: p.name, ws: w.name })));
+  const chosen = projectIds.filter((id) => offered.some((p) => p.id === id));
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [created, setCreated] = useState<{ ok: InviteCreated[]; failed: { email: string; reason: string }[] } | null>(null);
@@ -127,7 +131,7 @@ function InviteDialog({ onClose, onSent }: { onClose: () => void; onSent: () => 
     const ok: InviteCreated[] = [];
     const failed: { email: string; reason: string }[] = [];
     for (const email of all) {
-      try { ok.push(await api.createInvite(org, { email, role, workspaceIds: wsIds, expiresInDays: Number(days), message: message.trim() || undefined })); }
+      try { ok.push(await api.createInvite(org, { email, role, workspaceIds: wsIds, ...(chosen.length ? { projectIds: chosen } : {}), expiresInDays: Number(days), message: message.trim() || undefined })); }
       catch (e) { failed.push({ email, reason: (e as Error).message }); }
     }
     setBusy(false);
@@ -187,6 +191,13 @@ function InviteDialog({ onClose, onSent }: { onClose: () => void; onSent: () => 
           <div style={{ display: "flex", flexWrap: "wrap", gap: "8px 18px" }}>{wsList.map((w) => <Checkbox key={w.id} checked={wsIds.includes(bare(w.id))} label={w.name} onChange={(on) => setWsIds(on ? [...wsIds, bare(w.id)] : wsIds.filter((x) => x !== bare(w.id)))} />)}</div>
         )}
       </div>
+      {offered.length > 0 && (
+        <div>
+          <div class="lbl">Projects</div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "8px 18px" }}>{offered.map((p) => <Checkbox key={p.id} checked={chosen.includes(p.id)} label={p.name} sub={wsIds.length > 1 ? p.ws : undefined} onChange={(on) => setProjectIds(on ? [...chosen, p.id] : chosen.filter((x) => x !== p.id))} />)}</div>
+          <div class="hint">They join the projects you tick as a member when they accept.</div>
+        </div>
+      )}
       <TextArea label="Message (optional)" rows={2} value={message} onInput={setMessage} placeholder="Welcome to the team. Start with the handbook." />
     </Dialog>
   );

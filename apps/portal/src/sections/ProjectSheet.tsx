@@ -99,7 +99,7 @@ function Overview({ row, tasks, today }: { row: ProjectRow; tasks: OrgTask[]; to
 
       <Section title="Members" sub={row.manages ? "You can change who is here." : undefined}>
         {row.kind === "project" && row.projectId
-          ? <MembershipEditor kind="project" id={row.projectId} editable={row.manages} />
+          ? <MembershipEditor kind="project" id={row.projectId} editable={row.manages} leadUserId={row.leadUserId} />
           : <MembershipEditor kind="workspace" id={row.workspaceId} editable={row.manages} />}
       </Section>
     </>
