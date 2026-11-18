@@ -50,6 +50,8 @@ pub fn create_org(
         joined_at: now,
         offboard_at: None,
         transfer_to: None,
+        title: None,
+        manager_user_id: None,
     })?;
     audit(
         tx,
@@ -517,6 +519,7 @@ pub fn create_invite(
         email,
         role,
         workspace_ids: ws_ids,
+        project_ids: Vec::new(),
         message,
         created_by: user.id.clone(),
         created_at: now,
@@ -627,6 +630,8 @@ pub fn accept_invite(tx: &mut dyn Tx, user: &User, token: &str) -> MiniResult<Va
                 joined_at: now,
                 offboard_at: None,
                 transfer_to: None,
+                title: None,
+                manager_user_id: None,
             };
             tx.upsert_org_member(&m)?;
             m
@@ -739,6 +744,8 @@ pub fn create_workspace(
         org_id: org.id.clone(),
         slug,
         name,
+        description: String::new(),
+        lead_user_id: None,
         created_at: now_ms(),
         created_by: user.id.clone(),
     };

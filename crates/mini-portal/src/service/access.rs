@@ -157,6 +157,8 @@ pub fn auto_join(tx: &mut dyn Tx, user: &User) -> MiniResult<Vec<String>> {
             joined_at: now_ms(),
             offboard_at: None,
             transfer_to: None,
+            title: None,
+            manager_user_id: None,
         })?;
         audit(tx, Some(&row.org_id), Some(user), "member.auto_join", "user", &user.id, json!({"domain": domain, "role": "member"}))?;
         joined.push(row.org_id);

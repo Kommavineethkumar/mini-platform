@@ -373,6 +373,16 @@ DROP TABLE org_notifications;
 ALTER TABLE org_notifications_kinds RENAME TO org_notifications;
 CREATE INDEX IF NOT EXISTS org_notifications_inbox ON org_notifications(org_id,recipient_id,created_at DESC);
 "#,
+    // Company structure (docs/design/company-and-federation.md § 1): a person's title and manager, a team's description and
+    // lead (a workspace is the team), and the projects an invite adds.
+    r#"
+ALTER TABLE org_members ADD COLUMN title TEXT NULL;
+ALTER TABLE org_members ADD COLUMN manager_user_id TEXT NULL;
+CREATE INDEX org_members_manager ON org_members(org_id, manager_user_id);
+ALTER TABLE workspaces ADD COLUMN description TEXT NOT NULL DEFAULT '';
+ALTER TABLE workspaces ADD COLUMN lead_user_id TEXT NULL;
+ALTER TABLE invites ADD COLUMN project_ids_json TEXT NOT NULL DEFAULT '[]';
+"#,
 ];
 
 /// The `user_version` of a database with every migration applied. Migrations are appended and renumbered when branches
@@ -669,7 +679,8 @@ fn org_row(r: &Row) -> rusqlite::Result<Org> {
     })
 }
 const MEMBER_COLS: &str =
-    "m.org_id, m.user_id, m.role, m.status, m.joined_at, m.offboard_at, m.transfer_to";
+    "m.org_id, m.user_id, m.role, m.status, m.joined_at, m.offboard_at, m.transfer_to, m.title, m.manager_user_id";
+const MEMBER_COL_COUNT: usize = 9;
 fn member_row_at(r: &Row, o: usize) -> rusqlite::Result<OrgMember> {
     Ok(OrgMember {
         org_id: r.get(o)?,
@@ -679,9 +690,11 @@ fn member_row_at(r: &Row, o: usize) -> rusqlite::Result<OrgMember> {
         joined_at: r.get(o + 4)?,
         offboard_at: r.get(o + 5)?,
         transfer_to: r.get(o + 6)?,
+        title: r.get(o + 7)?,
+        manager_user_id: r.get(o + 8)?,
     })
 }
-const WS_COLS: &str = "id, org_id, slug, name, created_at, created_by";
+const WS_COLS: &str = "id, org_id, slug, name, created_at, created_by, description, lead_user_id";
 fn ws_row(r: &Row) -> rusqlite::Result<Workspace> {
     Ok(Workspace {
         id: r.get(0)?,
@@ -690,6 +703,8 @@ fn ws_row(r: &Row) -> rusqlite::Result<Workspace> {
         name: r.get(3)?,
         created_at: r.get(4)?,
         created_by: r.get(5)?,
+        description: r.get(6)?,
+        lead_user_id: r.get(7)?,
     })
 }
 const PROJECT_SELECT: &str = "SELECT p.id, p.workspace_id, w.org_id, p.slug, p.name, p.description, p.status, p.target_date, p.lead_user_id, p.health, p.created_at, p.created_by \
@@ -712,7 +727,7 @@ fn project_row(r: &Row) -> rusqlite::Result<Project> {
 }
 const INVITE_COLS: &str =
     "id, org_id, email, role, workspace_ids_json, message, created_by, created_at, expires_at, \
-    accepted_at, accepted_by, revoked_at";
+    accepted_at, accepted_by, revoked_at, project_ids_json";
 fn invite_row(r: &Row) -> rusqlite::Result<Invite> {
     let ws: Value = json_col(r, 4)?;
     Ok(Invite {
@@ -728,6 +743,7 @@ fn invite_row(r: &Row) -> rusqlite::Result<Invite> {
         accepted_at: r.get(9)?,
         accepted_by: r.get(10)?,
         revoked_at: r.get(11)?,
+        project_ids: serde_json::from_value(json_col(r, 12)?).unwrap_or_default(),
     })
 }
 
@@ -1360,11 +1376,11 @@ impl Tx for SqliteTx<'_> {
     }
     fn upsert_org_member(&mut self, m: &OrgMember) -> MiniResult<()> {
         self.exec(
-            "INSERT INTO org_members(org_id, user_id, role, status, joined_at, offboard_at, transfer_to) \
-             VALUES (?1,?2,?3,?4,?5,?6,?7) ON CONFLICT(org_id, user_id) DO UPDATE SET role = excluded.role, \
+            "INSERT INTO org_members(org_id, user_id, role, status, joined_at, offboard_at, transfer_to, title, manager_user_id) \
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9) ON CONFLICT(org_id, user_id) DO UPDATE SET role = excluded.role, \
              status = excluded.status, joined_at = excluded.joined_at, offboard_at = excluded.offboard_at, \
-             transfer_to = excluded.transfer_to",
-            params![m.org_id, m.user_id, m.role.as_str(), m.status.as_str(), m.joined_at, m.offboard_at, m.transfer_to],
+             transfer_to = excluded.transfer_to, title = excluded.title, manager_user_id = excluded.manager_user_id",
+            params![m.org_id, m.user_id, m.role.as_str(), m.status.as_str(), m.joined_at, m.offboard_at, m.transfer_to, m.title, m.manager_user_id],
         )?;
         Ok(())
     }
@@ -1388,11 +1404,11 @@ impl Tx for SqliteTx<'_> {
                 Ok((
                     member_row_at(r, 0)?,
                     User {
-                        id: r.get(7)?,
-                        email: r.get(8)?,
-                        name: r.get(9)?,
-                        is_operator: r.get::<_, i64>(10)? != 0,
-                        created_at: r.get(11)?,
+                        id: r.get(MEMBER_COL_COUNT)?,
+                        email: r.get(MEMBER_COL_COUNT + 1)?,
+                        name: r.get(MEMBER_COL_COUNT + 2)?,
+                        is_operator: r.get::<_, i64>(MEMBER_COL_COUNT + 3)? != 0,
+                        created_at: r.get(MEMBER_COL_COUNT + 4)?,
                     },
                 ))
             },
@@ -1410,8 +1426,8 @@ impl Tx for SqliteTx<'_> {
 
     fn insert_workspace(&mut self, w: &Workspace) -> MiniResult<()> {
         self.exec(
-            "INSERT INTO workspaces(id, org_id, slug, name, created_at, created_by) VALUES (?1,?2,?3,?4,?5,?6)",
-            params![w.id, w.org_id, w.slug, w.name, w.created_at, w.created_by],
+            "INSERT INTO workspaces(id, org_id, slug, name, created_at, created_by, description, lead_user_id) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
+            params![w.id, w.org_id, w.slug, w.name, w.created_at, w.created_by, w.description, w.lead_user_id],
         )?;
         Ok(())
     }
@@ -1431,8 +1447,8 @@ impl Tx for SqliteTx<'_> {
     }
     fn update_workspace(&mut self, w: &Workspace) -> MiniResult<()> {
         self.exec(
-            "UPDATE workspaces SET slug = ?2, name = ?3 WHERE id = ?1",
-            params![w.id, w.slug, w.name],
+            "UPDATE workspaces SET slug = ?2, name = ?3, description = ?4, lead_user_id = ?5 WHERE id = ?1",
+            params![w.id, w.slug, w.name, w.description, w.lead_user_id],
         )?;
         Ok(())
     }
@@ -1630,7 +1646,7 @@ impl Tx for SqliteTx<'_> {
     fn insert_invite(&mut self, i: &Invite, token_hash: &str) -> MiniResult<()> {
         self.exec(
             "INSERT INTO invites(id, org_id, email, role, workspace_ids_json, token_hash, message, created_by, \
-             created_at, expires_at, accepted_at, accepted_by, revoked_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
+             created_at, expires_at, accepted_at, accepted_by, revoked_at, project_ids_json) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
             params![
                 i.id,
                 i.org_id,
@@ -1644,7 +1660,8 @@ impl Tx for SqliteTx<'_> {
                 i.expires_at,
                 i.accepted_at,
                 i.accepted_by,
-                i.revoked_at
+                i.revoked_at,
+                js(&i.project_ids)
             ],
         )?;
         Ok(())

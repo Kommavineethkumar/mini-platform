@@ -145,6 +145,10 @@ pub struct OrgMember {
     pub joined_at: i64,
     pub offboard_at: Option<i64>,
     pub transfer_to: Option<String>,
+    /// Job title, at most 80 characters.
+    pub title: Option<String>,
+    /// Who this person reports to: an active member of the same org, never forming a cycle.
+    pub manager_user_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -154,6 +158,10 @@ pub struct Workspace {
     pub org_id: String,
     pub slug: String,
     pub name: String,
+    /// A workspace is the team (docs/design/company-and-federation.md § 1): what it does, and who leads it.
+    pub description: String,
+    /// A member of the workspace; cleared when they leave it.
+    pub lead_user_id: Option<String>,
     pub created_at: i64,
     pub created_by: String,
 }
@@ -228,6 +236,8 @@ pub struct Invite {
     pub email: String,
     pub role: OrgRole,
     pub workspace_ids: Vec<String>,
+    /// Projects joined as `member` on acceptance.
+    pub project_ids: Vec<String>,
     pub message: Option<String>,
     pub created_by: String,
     pub created_at: i64,
