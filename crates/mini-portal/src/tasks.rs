@@ -216,17 +216,19 @@ pub struct TaskPatch {
 impl TaskPatch {
     /// The person this patch hands the task to, when that is all it does.
     fn only_reassigns_to(&self) -> Option<&str> {
-        let untouched = self.title.is_none()
-            && self.notes.is_none()
-            && self.column.is_none()
-            && self.index.is_none()
-            && self.due.is_none()
-            && self.milestone_id.is_none()
-            && self.labels.is_none()
-            && self.fields.as_ref().is_none_or(Map::is_empty)
-            && self.risk.is_none()
-            && !self.force;
-        match &self.assignee {
+        // Every field is named, so one added later does not ride along with a manager's reassignment unnoticed.
+        let TaskPatch { base: _, title, notes, column, index, assignee, assignee_label: _, due, milestone_id, labels, fields, force, risk } = self;
+        let untouched = title.is_none()
+            && notes.is_none()
+            && column.is_none()
+            && index.is_none()
+            && due.is_none()
+            && milestone_id.is_none()
+            && labels.is_none()
+            && fields.as_ref().is_none_or(Map::is_empty)
+            && risk.is_none()
+            && !force;
+        match assignee {
             Some(Some(AssigneeIn::Address(Address::User { id, host: None }))) if untouched => Some(id),
             _ => None,
         }
@@ -1735,7 +1737,7 @@ fn column_name(board: &Board, id: &str) -> String {
 
 /// Tells whoever answers for `a` that the task is theirs now: an `org_notifications` row (none when they assigned it
 /// themselves, their own bots included) and a `task.assign` audit row that the event hub announces as `task.assigned`
-/// to the task's scope. The assignee is always in that audience: they, or the bot's owner, can write on the board.
+/// to the task's scope. The assignee is always in that audience: they, or the bot's owner, can at least read the board.
 fn assigned(tx: &mut dyn Tx, user: &User, via: Option<&str>, t: &TaskRow, a: &Address) -> MiniResult<()> {
     let owner = a.owner();
     if owner != user.id {

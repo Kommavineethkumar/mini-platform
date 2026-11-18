@@ -372,3 +372,23 @@ fn the_people_directory_has_what_an_org_chart_needs() {
     let (stranger, _) = p.register("zed@else.test", "Zed", None);
     assert_eq!(p.get(&format!("/orgs/{}/people", c.w.org), &stranger).0, 404);
 }
+
+/// Access reviews remove people by their own path; leads and reporting lines follow it too.
+#[test]
+fn an_access_review_removal_clears_leads_and_moves_reports_up() {
+    let p = start();
+    let c = company(&p);
+    let review = |scope: Value| p.ok(p.post(&format!("/orgs/{}/access-reviews", c.w.org), &c.w.op, scope))["review"]["id"].as_str().unwrap().to_string();
+    let remove = |id: &str, who: &str| p.ok(p.post(&format!("/access-reviews/{id}/items/{who}/decide"), &c.w.op, json!({"decision": "remove", "note": "Moved on", "applyImmediately": true})));
+    // a workspace review takes the lead out of the team
+    p.ok(p.patch(&format!("/workspaces/{}", c.w.eng), &c.w.op, json!({"leadUserId": c.ana.1})));
+    let ws_review = review(json!({"scopeKind": "workspace", "scopeId": c.w.eng}));
+    remove(&ws_review, &c.ana.1);
+    assert_eq!(ws_of(&p, &c)["leadUserId"], Value::Null);
+    // an org review removes a manager: her report moves up to her own manager
+    p.ok(member(&p, &c, &c.ben.1, json!({"managerUserId": c.op_id})));
+    p.ok(member(&p, &c, &c.cai.1, json!({"managerUserId": c.ben.1})));
+    let org_review = review(json!({"scopeKind": "org"}));
+    remove(&org_review, &c.ben.1);
+    assert_eq!(manager_of(&p, &c, &c.cai.1), json!(c.op_id));
+}
