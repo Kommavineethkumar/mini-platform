@@ -90,6 +90,7 @@ fn work_moves_only_along_the_table_by_compare_and_set_for_the_owner() {
     assert_eq!(p.get(&format!("/orgs/{}/work?owner={}", t.org, c.rahul_id), &c.priya).0, 403);
     assert_eq!(work(&p, &c.priya, id, "queued", "claimed", "h1").0, 404);
     // two hosts of the owner race for it: exactly one claim wins
+    assert_eq!(p.ok(p.get(&format!("/tasks/{id}/work"), &c.rahul))["task"]["writtenByOwner"], true);
     let a = work(&p, &c.rahul, id, "queued", "claimed", "host-a");
     let b = work(&p, &c.rahul, id, "queued", "claimed", "host-b");
     assert_eq!((a.0, b.0), (200, 409), "{}", b.1);
@@ -161,6 +162,7 @@ fn colleagues_assign_registered_bots_and_hear_how_the_work_went() {
     let v = view(&c.rahul);
     assert_eq!((v["assignedBy"].as_str(), v["assignerInScope"].as_bool(), v["bot"]["name"].as_str()), (Some(format!("user:{priya}").as_str()), Some(false), Some("Triage")));
     assert_eq!(p.get(&format!("/tasks/{id}/work"), &c.priya).0, 404, "the work view is the owner's");
+    assert_eq!(v["writtenByOwner"], false, "priya wrote it");
     p.ok(p.put(&format!("/orgs/{}/bots/members", t.org), &c.rahul, json!({"address": t.triage, "name": "Triage", "acceptsFrom": "team"})));
     assert_eq!(view(&c.rahul)["assignerInScope"], true, "priya shares Engineering with rahul");
     // rahul is told of the assignment; priya is told when it waits, ends or fails (one row per task, refreshed)

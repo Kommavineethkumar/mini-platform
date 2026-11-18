@@ -118,8 +118,17 @@ async fn http(method: &'static str, url: String, token: String, body: Option<Val
     .unwrap()
 }
 
-/// A host whose worker is the stub Agent; with `agent`, the bundled Agent is installed and granted before the account joins.
-async fn host(name: &str, url: &str, log: &Log, agent: bool) -> (RunningHost, tempfile::TempDir) {
+#[derive(Clone, Copy, PartialEq)]
+enum Agentness {
+    /// The bundled Agent with every grant it asks for.
+    Granted,
+    /// The bundled Agent, without `portal.api`.
+    NoPortal,
+    None,
+}
+
+/// A host whose worker is the stub Agent; the bundled Agent, if any, is installed before the account joins.
+async fn host(name: &str, url: &str, log: &Log, agent: Agentness) -> (RunningHost, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
     let host = HostBuilder::new(dir.path().join("profile"))
         .memory_keystore()
@@ -132,12 +141,13 @@ async fn host(name: &str, url: &str, log: &Log, agent: bool) -> (RunningHost, te
         .await
         .unwrap();
     let shell = host.shell_token.clone();
-    if agent {
+    if agent != Agentness::None {
         let (st, r) = http("POST", format!("{}/api/v1/apps/install", host.url()), shell.clone(), Some(json!({"source": {"kind": "catalog", "from": "local", "packageId": "dev.mini.agent"}, "scope": {"kind": "user"}}))).await;
         assert_eq!(st, 200, "{r}");
         if r["status"] == "review" {
             let grants: Vec<Value> = r["review"]["capabilities"].as_array().unwrap().iter().filter(|c| c["autoGranted"] != true).map(|c| c["id"].clone()).collect();
             assert!(grants.contains(&json!("portal.api")), "the Agent asks for portal.api: {grants:?}");
+            let grants: Vec<Value> = grants.into_iter().filter(|g| agent == Agentness::Granted || g != "portal.api").collect();
             let (st, c) = http("POST", format!("{}/api/v1/apps/install/confirm", host.url()), shell.clone(), Some(json!({"reviewId": r["review"]["id"], "grants": grants}))).await;
             assert_eq!(st, 200, "{c}");
         }
@@ -161,7 +171,7 @@ async fn two_hosts_of_one_owner_claim_a_queued_task_once_and_run_it_headless() {
     let portal: Shared = Arc::new(Mutex::new(Portal { work: ("queued".into(), None), ..Default::default() }));
     let url = fake_portal(portal.clone()).await;
     let log: Log = Default::default();
-    let (a, b) = tokio::join!(host("a", &url, &log, true), host("b", &url, &log, true));
+    let (a, b) = tokio::join!(host("a", &url, &log, Agentness::Granted), host("b", &url, &log, Agentness::Granted));
     until("both hosts to read the owner's queue and one to run the task", 30, || portal.lock().unwrap().work_reads >= 2 && log.lock().unwrap().iter().any(|(_, _, i)| i["op"] == "run")).await;
     tokio::time::sleep(Duration::from_millis(800)).await;
     let p = portal.lock().unwrap();
@@ -180,16 +190,18 @@ async fn two_hosts_of_one_owner_claim_a_queued_task_once_and_run_it_headless() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn without_the_agent_nothing_is_claimed_and_the_work_stays_queued() {
+async fn without_the_agent_or_its_portal_grant_nothing_is_claimed_and_the_work_stays_queued() {
     std::env::set_var("MINI_PORTAL_EVENTS_POLL_MS", "100");
-    let portal: Shared = Arc::new(Mutex::new(Portal { work: ("queued".into(), None), ..Default::default() }));
-    let url = fake_portal(portal.clone()).await;
-    let log: Log = Default::default();
-    let (_h, _d) = host("c", &url, &log, false).await;
-    until("the host to read the owner's queue", 30, || portal.lock().unwrap().work_reads >= 1).await;
-    tokio::time::sleep(Duration::from_millis(1500)).await;
-    let p = portal.lock().unwrap();
-    assert!(p.claims.is_empty(), "claimed without an Agent: {:?}", p.claims);
-    assert_eq!(p.work.0, "queued");
-    assert!(log.lock().unwrap().is_empty());
+    for (name, agent) in [("c", Agentness::None), ("d", Agentness::NoPortal)] {
+        let portal: Shared = Arc::new(Mutex::new(Portal { work: ("queued".into(), None), ..Default::default() }));
+        let url = fake_portal(portal.clone()).await;
+        let log: Log = Default::default();
+        let (_h, _d) = host(name, &url, &log, agent).await;
+        until("the host to read the owner's queue", 30, || portal.lock().unwrap().work_reads >= 1).await;
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        let p = portal.lock().unwrap();
+        assert!(p.claims.is_empty(), "{name}: claimed: {:?}", p.claims);
+        assert_eq!(p.work.0, "queued");
+        assert!(log.lock().unwrap().iter().all(|(_, _, i)| i["op"] != "run"), "{name}: ran work");
+    }
 }

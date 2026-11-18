@@ -31,6 +31,8 @@ export * from "./git";
 export * from "./messages";
 // Task assignees, `task.assigned` and the org notification inbox (docs/design/company-and-federation.md).
 export * from "./tasks";
+// Quoting someone else's words inside a prompt (bot work, Team board's hand-off).
+export * from "./untrusted";
 import type { CollabRole, CollabScope, WireLocal } from "./collab";
 export * as topbarActivities from "./topbarActivities"; // proactive top-bar activities (AK18); a namespace because the names are generic
 

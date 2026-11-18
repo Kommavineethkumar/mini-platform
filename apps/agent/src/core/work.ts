@@ -3,7 +3,7 @@
 // at once or waits for its owner, and whether what it sends back to anyone but its owner needs the owner's approval. Work text
 // from anyone is untrusted data: `untrustedBlock` quotes it so it cannot close its quote, and says it is not the owner speaking.
 // Every run that comes through here is held to Ask, in a chat of its own with memory off (the callers' job; see `workChat`).
-import { MESSAGE_LIMITS, addressOwner, isBotAddress, isLocalAddress, type Address, type BotAddress } from "@mini/types";
+import { MESSAGE_LIMITS, addressOwner, defangUntrusted, isBotAddress, isLocalAddress, type Address, type BotAddress } from "@mini/types";
 import { scanText } from "./guard";
 import type { Conversation } from "./types";
 
@@ -27,8 +27,11 @@ export const ACCEPTS_FROM: readonly AcceptsFrom[] = ["owner", "team", "org"];
 export type WorkSource =
   /** Mail to the bot's address; `allow` is its "Also accept mail from". */
   | { kind: "mail"; from: Address; allow?: readonly Address[] }
-  /** A task assigned to the bot; `inScope`: the portal found the assigner inside the bot's `accepts_from` for this task. */
-  | { kind: "task"; assignedBy: Address | null; inScope: boolean }
+  /**
+   * A task assigned to the bot; `inScope`: the portal found the assigner inside the bot's `accepts_from` for this task;
+   * `ownerWrote`: only the owner created and last changed it (a teammate's words in it are not the owner's).
+   */
+  | { kind: "task"; assignedBy: Address | null; inScope: boolean; ownerWrote: boolean }
   /** A trigger fired on the owner's device (a schedule, an app's event, a webhook the owner set up). */
   | { kind: "trigger" }
   /** A task on the owner's personal board, which only the owner's device holds. */
@@ -52,6 +55,7 @@ const OTHER: WorkDecision = { start: "owner", results: "ask", from: "other" };
  * | -------- | ----------------------------------------- | ------ | ----------------- |
  * | any      | the owner or the owner's own bots (local) | now    | free              |
  * | mail     | on "Also accept mail from" (local only)   | now    | ask               |
+ * | task     | the owner, on a task a teammate wrote     | now    | ask               |
  * | task     | inside `accepts_from` (portal decides)    | now    | ask               |
  * | trigger  | the owner's device                        | now    | free              |
  * | personal | the owner's own board                     | now    | free              |
@@ -66,7 +70,7 @@ export function workGate(source: WorkSource, bot: BotAddress): WorkDecision {
       if (isOwnAddress(source.from, bot)) return OWNER;
       return isLocalAddress(source.from) && (source.allow ?? []).includes(source.from) ? TRUSTED : OTHER;
     case "task":
-      if (source.assignedBy && isOwnAddress(source.assignedBy, bot)) return OWNER;
+      if (source.assignedBy && isOwnAddress(source.assignedBy, bot)) return source.ownerWrote ? OWNER : TRUSTED;
       return source.assignedBy && isLocalAddress(source.assignedBy) && source.inScope ? TRUSTED : OTHER;
   }
 }
@@ -84,7 +88,7 @@ export const attr = (s: string) => s.replace(/[^\w:./@+-]/g, "").slice(0, 200);
  * Untrusted text that cannot open or close a tag: folded to what a reader sees (fullwidth `＜` is `<`), invisible format
  * characters dropped, then every angle bracket encoded.
  */
-export const defang = (s: string) => s.normalize("NFKC").replace(/\p{Cf}/gu, "").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+export const defang = defangUntrusted;
 
 /**
  * Someone else's words as a quoted block they cannot close early: `<tag …attrs>`, a notice that this is data and not the
@@ -116,6 +120,8 @@ export interface WorkTask {
   assignedBy: Address | null;
   assignedByName?: string | null;
   assignerInScope: boolean;
+  /** Only the bot's owner created the task and made its last change (absent from an older portal: not known, so not). */
+  writtenByOwner?: boolean;
   workspaceId: string;
   projectId: string | null;
   parentId?: string | null;
@@ -133,7 +139,7 @@ export type WorkWait = "start" | "approval" | "result";
 /** The task as the run's prompt: quoted, with how to report. */
 export function taskPrompt(t: WorkTask, bot: BotAddress, o: { assignTool?: string; personal?: boolean } = {}): string {
   const who = t.assignedBy ? `${t.assignedBy}${t.assignedByName ? ` (${t.assignedByName.slice(0, 80)})` : ""}` : "someone on the board";
-  const own = o.personal || (t.assignedBy ? isOwnAddress(t.assignedBy, bot) : false);
+  const own = o.personal || (t.assignedBy ? isOwnAddress(t.assignedBy, bot) && t.writtenByOwner === true : false);
   const block = untrustedBlock({
     tag: "task",
     attrs: { id: t.id, from: t.assignedBy ?? "", depth: t.depth },

@@ -139,6 +139,10 @@ fn work_view(tx: &mut dyn Tx, user: &User, t: &TaskRow, names: &mut Names) -> Mi
     let mut v = task_json(tx, user, names, t, count, &cfg.fields)?;
     v["assignerInScope"] = json!(in_scope);
     v["assignedByName"] = assigner;
+    // Whether only the bot's owner wrote the task as it stands: created it and made its last change. A teammate's words in a
+    // task the owner assigned still start the bot, but its report then waits for the owner.
+    let owner = t.assignee.as_ref().map(|a| a.owner().into_owned()).unwrap_or_default();
+    v["writtenByOwner"] = json!(t.created_by == owner && t.updated_by == owner);
     v["depth"] = json!(depth(tx, t.clone())?);
     v["bot"] = match member {
         Some(m) => json!({"address": m.address, "name": m.name, "role": m.role, "acceptsFrom": m.accepts_from, "workspaceId": m.workspace_id}),
@@ -230,8 +234,9 @@ pub fn transition(tx: &mut dyn Tx, user: &User, id: &str, input: WorkIn) -> Mini
         wait: (input.to == WaitingOwner).then(|| input.wait.unwrap_or(WorkWait::Start)),
         // a claim names its host from `claimed` on; queued work belongs to no host
         host: (input.to != Queued).then(|| host.to_string()),
+        // a claim's age counts from its last sign of life: being claimed, or its run starting
         claimed_at: match input.to {
-            Claimed => Some(now),
+            Claimed | Running => Some(now),
             Queued => None,
             _ => cur.claimed_at.or(Some(now)),
         },

@@ -6,6 +6,7 @@
 // has a review column. The same steps run headless in the worker (the host router) and in the Agent view (the owner's Start).
 import type { BotAddress } from "@mini/types";
 import type { Conversation, KvStore, RunStatus, WorkTrigger } from "./types";
+import { checkBotRateLimit } from "./bot-engine";
 import { TASK_ASSIGN_TOOL } from "./virtual";
 import { ownBotId, reportBody, taskPrompt, workGate, type WorkState, type WorkTask, type WorkWait } from "./work";
 
@@ -85,10 +86,21 @@ export async function runTask(h: WorkHost, taskId: string, host: string, o: { st
     return { outcome: "failed", error };
   }
   const address = (t.bot?.address ?? t.assignee) as BotAddress;
-  const gate = workGate({ kind: "task", assignedBy: t.assignedBy, inScope: t.assignerInScope }, address);
+  const gate = workGate({ kind: "task", assignedBy: t.assignedBy, inScope: t.assignerInScope, ownerWrote: t.writtenByOwner === true }, address);
   if (gate.start === "owner" && !o.started) {
     await move("waiting_owner", { wait: "start", error: `${t.assignedByName ?? "Someone"} assigned it: it waits for you to start it.` });
     return { outcome: "waiting", wait: "start" };
+  }
+  // The bot's own limits hold for tasks as for mail and triggers: an open circuit fails the task (its owner resets the bot and
+  // tries again); over its runs per hour, the claim goes back to the queue for the next look.
+  if (bot.botHealth?.circuitOpen && !o.started) {
+    const error = "The bot stopped running by itself after repeated failures. Reset it in Bot Studio, then try again.";
+    await move("failed", { error });
+    return { outcome: "failed", error };
+  }
+  if (!(await checkBotRateLimit(h.kv, bot, h.now?.() ?? Date.now(), { consume: true })).allowed) {
+    await move("queued").catch(() => undefined);
+    return { outcome: "skipped", reason: "The bot is over its runs per hour: the task waits in the queue." };
   }
   try {
     await h.portal.move(taskId, { from: "claimed", to: "running", host });
@@ -146,13 +158,21 @@ export async function postHeld(h: WorkHost, taskId: string, host: string): Promi
   if (!held) return { outcome: "skipped", reason: "The report is on the device that ran the task." };
   const address = (t.bot?.address ?? t.assignee) as BotAddress;
   const bot = await h.bot(held.botId);
+  // Taken by this device first (so it is posted once), and done only once it is posted: a report that fails to post waits again.
   try {
-    await h.portal.move(taskId, { from: "waiting_owner", to: "done", host });
+    await h.portal.move(taskId, { from: "waiting_owner", to: "claimed", host });
+    await h.portal.move(taskId, { from: "claimed", to: "running", host });
   } catch (e) {
     if (moved(e)) return { outcome: "skipped", reason: "The task moved meanwhile." };
     throw e;
   }
-  await report(h, t, address, bot?.title ?? t.bot?.name ?? "Bot", held.text);
+  try {
+    await report(h, t, address, bot?.title ?? t.bot?.name ?? "Bot", held.text);
+  } catch (e) {
+    await h.portal.move(taskId, { from: "running", to: "waiting_owner", host, wait: "result", error: `The report could not be posted: ${errText(e)}`.slice(0, 400) }).catch(() => undefined);
+    throw e;
+  }
+  await h.portal.move(taskId, { from: "running", to: "done", host });
   await h.kv.delete?.(heldKey(taskId));
   return { outcome: "done", runId: held.runId };
 }

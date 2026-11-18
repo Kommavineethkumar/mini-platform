@@ -14,13 +14,18 @@ const BOT = `bot:${ME}/b1` as BotAddress;
 const a = (s: string) => parseAddress(s)!;
 
 describe("the work gate", () => {
-  const task = (assignedBy: string | null, inScope = false) => workGate({ kind: "task", assignedBy: assignedBy ? a(assignedBy) : null, inScope }, BOT);
+  const task = (assignedBy: string | null, inScope = false, ownerWrote = true) => workGate({ kind: "task", assignedBy: assignedBy ? a(assignedBy) : null, inScope, ownerWrote }, BOT);
   const mail = (from: string, allow: string[] = []) => workGate({ kind: "mail", from: a(from), allow: allow.map(a) }, BOT);
 
   it("starts at once for the owner and the owner's own bots, whatever the source", () => {
     for (const d of [task(`user:${ME}`), task(`bot:${ME}/lead`), mail(`user:${ME}`), mail(`bot:${ME}/other`), workGate({ kind: "trigger" }, BOT), workGate({ kind: "personal" }, BOT)]) {
       expect(d).toEqual({ start: "now", results: "free", from: "owner" });
     }
+  });
+
+  it("starts on a task the owner assigned but a teammate wrote, and holds its report for the owner", () => {
+    expect(task(`user:${ME}`, false, false)).toEqual({ start: "now", results: "ask", from: "trusted" });
+    expect(task(`bot:${ME}/lead`, false, false)).toEqual({ start: "now", results: "ask", from: "trusted" });
   });
 
   it("starts for a colleague inside accepts_from or on Also accept mail from, but their results need the owner", () => {
@@ -74,7 +79,7 @@ function wt(o: Partial<WorkTask> = {}): WorkTask {
   return {
     id: "t1", title: "Sort the inbox", notes: "Three items.", assignee: BOT, assignedBy: a(`user:${ME}`), assignedByName: "Me", assignerInScope: true,
     workspaceId: "ws1", projectId: null, column: "doing", columns: [{ id: "todo", name: "To do" }, { id: "doing", name: "Doing" }, { id: "review", name: "Review" }, { id: "done", name: "Done" }],
-    depth: 0, work: { state: "claimed", wait: null, host: "h1", claimedAt: 1, error: null },
+    depth: 0, writtenByOwner: true, work: { state: "claimed", wait: null, host: "h1", claimedAt: 1, error: null },
     bot: { address: BOT, name: "Triage", acceptsFrom: "owner", workspaceId: "ws1" }, ...o,
   };
 }
@@ -101,7 +106,8 @@ function fakePortal(t: WorkTask) {
 
 function memKv() {
   const m = new Map<string, unknown>();
-  return { m, kv: { get: async <T,>(k: string) => m.get(k) as T | undefined, set: async (k: string, v: unknown) => void m.set(k, v), delete: async (k: string) => void m.delete(k) } };
+  const compareExchange = async (k: string, expected: unknown, next: unknown) => { if (JSON.stringify(m.get(k)) !== JSON.stringify(expected)) return false; if (next === undefined) m.delete(k); else m.set(k, next); return true; };
+  return { m, kv: { compareExchange, get: async <T,>(k: string) => m.get(k) as T | undefined, set: async (k: string, v: unknown) => void m.set(k, v), delete: async (k: string) => void m.delete(k) } };
 }
 
 function host(t: WorkTask, result: Partial<WorkRunResult> = {}) {
@@ -164,6 +170,38 @@ describe("running a task", () => {
     const y = host(wt({ work: { state: "claimed", wait: null, host: "other", claimedAt: 1, error: null } }));
     expect(await runTask(y.h, "t1", "h1")).toMatchObject({ outcome: "skipped" });
     expect(y.log).toEqual([]);
+  });
+
+  it("holds the report of a task the owner assigned but a teammate edited", async () => {
+    const x = host(wt({ writtenByOwner: false }));
+    expect(await runTask(x.h, "t1", "h1")).toMatchObject({ outcome: "waiting", wait: "result" });
+    expect(x.comments).toHaveLength(0);
+    expect(x.runs[0]!.own).toBe(false);
+  });
+
+  it("keeps the bot's own limits: an open circuit fails the task, its runs per hour put it back in the queue", async () => {
+    const open = host(wt());
+    const bot = await open.h.bot("b1");
+    bot!.botHealth = { circuitOpen: true } as never;
+    expect(await runTask(open.h, "t1", "h1")).toMatchObject({ outcome: "failed" });
+    expect(open.runs).toHaveLength(0);
+    const busy = host(wt());
+    const b2 = await busy.h.bot("b1");
+    b2!.botMaxRunsPerHour = 1;
+    expect(await runTask(busy.h, "t1", "h1")).toMatchObject({ outcome: "done" });
+    busy.task.work = { state: "claimed", wait: null, host: "h1", claimedAt: 1, error: null };
+    expect(await runTask(busy.h, "t1", "h1")).toMatchObject({ outcome: "skipped" });
+    expect(busy.task.work).toMatchObject({ state: "queued" });
+    expect(busy.runs).toHaveLength(1);
+  });
+
+  it("posts a held report before the work is done, and keeps it waiting when posting fails", async () => {
+    const x = host(wt({ assignedBy: a("user:usr_c"), assignerInScope: true }));
+    await runTask(x.h, "t1", "h1");
+    x.h.portal.comment = async () => { throw Object.assign(new Error("portal down"), { code: "upstream_error" }); };
+    await expect(postHeld(x.h, "t1", "h1")).rejects.toThrow("portal down");
+    expect(x.task.work).toMatchObject({ state: "waiting_owner", wait: "result" });
+    expect(x.held.has(heldKey("t1"))).toBe(true);
   });
 
   it("moves to review only when the board has one the task has not passed", () => {
