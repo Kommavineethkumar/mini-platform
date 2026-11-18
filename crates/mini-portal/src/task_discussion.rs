@@ -40,19 +40,8 @@ pub(super) fn mentions(
     task: &TaskRow,
     comment: &TaskComment,
 ) -> MiniResult<()> {
-    for (member, person) in tx.org_members(&task.org_id)? {
-        if member.status != MemberStatus::Active || person.id == user.id {
-            continue;
-        }
-        let explicit = format!("@{{{}}}", person.id);
-        let email = format!("@{}", person.email);
-        let named = format!("@{}", person.name.replace(' ', ""));
-        let mentioned = comment.body.contains(&explicit)
-            || comment.body.split_whitespace().any(|word| {
-                word.trim_end_matches([',', '.', '!', ':', ';']) == email
-                    || word.trim_end_matches([',', '.', '!', ':', ';']) == named
-            });
-        if mentioned && require(tx, &person, Perm::ReadTasks, &Scope::of_task(task)).is_ok() {
+    for person in crate::mentions::mentioned_members(tx, &task.org_id, &comment.body, &user.id)? {
+        if require(tx, &person, Perm::ReadTasks, &Scope::of_task(task)).is_ok() {
             tx.notification_put(
                 &task.org_id,
                 &task.id,
