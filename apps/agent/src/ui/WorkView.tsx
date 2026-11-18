@@ -3,7 +3,7 @@
 import { Button, Empty, Icon, Pill, Skeleton, ago } from "@mini/kit";
 import { useEffect, useState } from "preact/hooks";
 import { ACCEPTS_FROM, type AcceptsFrom, type WorkTask } from "../core/work";
-import { workLine } from "../core/work-run";
+import { MAX_REPORT, workLine } from "../core/work-run";
 import type { Conversation } from "../core/types";
 import type { Controller, UiState } from "./controller";
 
@@ -69,14 +69,20 @@ function tone(t: WorkTask): "ok" | "warn" | "neutral" | "danger" | "agent" {
   }
 }
 
-function TaskActions({ c, t, held }: { c: Controller; t: WorkTask; held: boolean }) {
+/**
+ * What can be done with one task. A report waiting for the owner's yes is shown in full, as it will be posted, and can be edited:
+ * Post report posts exactly what the box holds.
+ */
+function TaskActions({ c, t, held }: { c: Controller; t: WorkTask; held?: string }) {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
-  const act = async (op: "start" | "post" | "decline" | "retry") => {
+  const [draft, setDraft] = useState(held ?? "");
+  useEffect(() => { setDraft(held ?? ""); }, [held]);
+  const act = async (op: "start" | "post" | "decline" | "retry", text?: string) => {
     setBusy(true);
     setNote("");
     try {
-      const out = await c.workAct(op, t.id);
+      const out = await c.workAct(op, t.id, text);
       if (out.outcome === "skipped") setNote(out.reason);
       if (out.outcome === "failed") setNote(out.error);
     } catch (e) {
@@ -84,10 +90,18 @@ function TaskActions({ c, t, held }: { c: Controller; t: WorkTask; held: boolean
     } finally { setBusy(false); }
   };
   const w = t.work;
+  const id = `work-report-${t.id}`;
+  const showReport = w?.state === "waiting_owner" && w.wait === "result" && held !== undefined;
   return (
     <span class="ag-mail-acts">
+      {showReport && (
+        <span class="ag-work-report">
+          <label class="lbl" for={id}>The report, as it will be posted on the task (you can edit it)</label>
+          <textarea id={id} class="inp" rows={6} maxLength={MAX_REPORT} value={draft} disabled={busy} onInput={(e) => setDraft((e.target as HTMLTextAreaElement).value)} />
+        </span>
+      )}
       {w?.state === "waiting_owner" && w.wait !== "result" && <Button size="sm" kind="primary" disabled={busy} onClick={() => void act("start")}>{busy ? "Working…" : "Start"}</Button>}
-      {w?.state === "waiting_owner" && w.wait === "result" && held && <Button size="sm" kind="primary" disabled={busy} onClick={() => void act("post")}>Post report</Button>}
+      {showReport && <Button size="sm" kind="primary" disabled={busy || !draft.trim()} onClick={() => void act("post", draft)}>Post report</Button>}
       {w?.state === "waiting_owner" && <Button size="sm" disabled={busy} onClick={() => void act("decline")}>Turn down</Button>}
       {w?.state === "failed" && <Button size="sm" disabled={busy} onClick={() => void act("retry")}>Try again</Button>}
       {note && <span class="muted" role="status">{note}</span>}
@@ -128,7 +142,7 @@ export function WorkView({ c, s }: { c: Controller; s: UiState }) {
                       {t.work?.claimedAt ? <span class="muted">{ago(t.work.claimedAt)}</span> : null}
                       <Pill kind={tone(t)}>{workLine(t)}</Pill>
                       {b.details?.[t.id] ? <span class="muted" title="Only you see this: the board shows the reason above">{b.details[t.id]}</span> : null}
-                      <TaskActions c={c} t={t} held={!!b.held?.includes(t.id)} />
+                      <TaskActions c={c} t={t} {...(b.held?.[t.id] !== undefined ? { held: b.held[t.id] } : {})} />
                     </li>
                   ))}
                 </ul>

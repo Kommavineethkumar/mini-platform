@@ -2703,9 +2703,12 @@ export class Controller {
     return this.workCtl().load();
   }
 
-  /** Start, post, turn down or retry one task of the Work page. Start runs it here, where Mini can ask about each action. */
-  workAct(op: "start" | "post" | "decline" | "retry", taskId: string) {
-    return this.workCtl().act(op, { id: taskId });
+  /**
+   * Start, post, turn down or retry one task of the Work page. Start runs it here, where Mini can ask about each action; post
+   * posts `text`, the report as the Work page shows it (and the owner perhaps edited it).
+   */
+  workAct(op: "start" | "post" | "decline" | "retry", taskId: string, text?: string) {
+    return this.workCtl().act(op, { id: taskId }, text);
   }
 
   /** Whether bot work is possible here (a team workspace, signed in). */

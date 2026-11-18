@@ -1241,11 +1241,16 @@ async function botTaskColleague() {
   const call = w.model.calls.find((c) => c.user.includes(title));
   must(call?.user.includes("not from your owner") && call.user.includes(`from="user:`), "the colleague's words did not reach the model quoted as someone else's", call);
   must(!(await w.task(made.id)).comments.some((c) => c.from === w.bots.solo.address), "the report went to Cole before Hana said yes", m);
-  const post = (await w.H.call("POST", "/api/v1/actions/invoke", { action: "agent.bot.work.v1", input: { op: "post", taskId: made.id, host: "harness" }, waitMs: 30000 })).json;
+  // Hana reads the held report (the Work page shows it) and posts exactly what she read
+  const held = (await w.H.call("POST", "/api/v1/actions/invoke", { action: "agent.bot.work.v1", input: { op: "held", taskId: made.id, host: "harness" }, waitMs: 30000 })).json;
+  const shown = held.output?.held?.text;
+  must(typeof shown === "string" && shown.length > 0, `the held report could not be read: ${JSON.stringify(held).slice(0, 300)}`, m);
+  const post = (await w.H.call("POST", "/api/v1/actions/invoke", { action: "agent.bot.work.v1", input: { op: "post", taskId: made.id, host: "harness", text: shown }, waitMs: 30000 })).json;
   m.post = post.output?.outcome;
   const after = await w.task(made.id);
   m.final = after.task.work.state;
-  must(post.output?.outcome === "done" && m.final === "done" && after.comments.filter((c) => c.from === w.bots.solo.address).length === 1, "the approved report did not land once", m);
+  const landed = after.comments.filter((c) => c.from === w.bots.solo.address);
+  must(post.output?.outcome === "done" && m.final === "done" && landed.length === 1 && landed[0].body === shown, "the approved report did not land once, as shown", m);
   return m;
 }
 

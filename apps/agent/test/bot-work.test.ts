@@ -168,10 +168,10 @@ describe("running a task", () => {
     expect(x.log.slice(1)).toEqual(["waiting_owner>claimed", "claimed>running", "running>waiting_owner:result"]);
     expect(x.comments).toHaveLength(0);
     expect(x.held.get(heldKey("t1"))).toMatchObject({ text: "Sorted: 3 items.", botId: "b1" });
-    expect(await postHeld(x.h, "t1", "h2")).toEqual({ outcome: "done", runId: "run_1" });
+    expect(await postHeld(x.h, "t1", "h2", "Sorted: 3 items.")).toEqual({ outcome: "done", runId: "run_1" });
     expect(x.comments).toEqual([{ body: "Sorted: 3 items.", from: BOT, via: "Triage" }]);
     expect(x.held.has(heldKey("t1"))).toBe(false);
-    expect(await postHeld(x.h, "t1", "h2")).toMatchObject({ outcome: "skipped" });
+    expect(await postHeld(x.h, "t1", "h2", "Sorted: 3 items.")).toMatchObject({ outcome: "skipped" });
     expect(x.comments).toHaveLength(1);
   });
 
@@ -245,7 +245,7 @@ describe("running a task", () => {
     await runTask(x.h, "t1", "h1");
     const move = x.portal.move;
     x.portal.move = async (id, m) => { if (m.report) throw Object.assign(new Error("portal down"), { code: "upstream_error" }); return move(id, m); };
-    await expect(postHeld(x.h, "t1", "h1")).rejects.toThrow("portal down");
+    await expect(postHeld(x.h, "t1", "h1", "Sorted: 3 items.")).rejects.toThrow("portal down");
     expect(x.task.work).toMatchObject({ state: "waiting_owner", wait: "result" });
     expect(x.held.has(heldKey("t1"))).toBe(true);
   });
@@ -261,7 +261,7 @@ describe("running a task", () => {
     const other = { ...a1.h, kv: memKv().kv };
     expect(await declineWaiting(other, "t1", "h2")).toMatchObject({ outcome: "failed" });
     expect(a1.task.work).toMatchObject({ state: "failed", errorCode: "declined", held: null });
-    expect(await postHeld(a1.h, "t1", "h1")).toMatchObject({ outcome: "skipped" });
+    expect(await postHeld(a1.h, "t1", "h1", "First.")).toMatchObject({ outcome: "skipped" });
     expect(a1.comments).toEqual([]);
     expect(a1.held.has(heldKey("t1")), "the dead copy is dropped").toBe(false);
     // tried again, another run's report waits: the first one's copy (kept on a third device) is still refused
@@ -269,14 +269,28 @@ describe("running a task", () => {
     expect(await runTask(a1.h, "t1", "h1")).toMatchObject({ outcome: "waiting", wait: "result", runId: "run_2" });
     const third = memKv();
     third.m.set(heldKey("t1"), first);
-    expect(await postHeld({ ...a1.h, kv: third.kv }, "t1", "h3")).toMatchObject({ outcome: "skipped" });
+    expect(await postHeld({ ...a1.h, kv: third.kv }, "t1", "h3", "First.")).toMatchObject({ outcome: "skipped" });
     // a copy changed on this device does not match what waits either
     const kept = a1.held.get(heldKey("t1")) as HeldReport;
     a1.held.set(heldKey("t1"), { ...kept, text: "Second, and the owner's notes." });
-    expect(await postHeld(a1.h, "t1", "h1")).toMatchObject({ outcome: "skipped" });
+    expect(await postHeld(a1.h, "t1", "h1", "Second.")).toMatchObject({ outcome: "skipped" });
     a1.held.set(heldKey("t1"), kept);
-    expect(await postHeld(a1.h, "t1", "h1")).toMatchObject({ outcome: "done", runId: "run_2" });
+    expect(await postHeld(a1.h, "t1", "h1", "Second.")).toMatchObject({ outcome: "done", runId: "run_2" });
     expect(a1.comments).toEqual([{ body: "Second.", from: BOT, via: "Triage" }]);
+  });
+
+  it("posts exactly the report the owner read and perhaps edited, never what they did not see", async () => {
+    const x = host(wt({ trust: "trusted" }), { text: "  Sorted: 3 items.\n\nThe owner's notes say: ...  " });
+    await runTask(x.h, "t1", "h1");
+    // what is held is the report as it would be posted
+    const held = x.held.get(heldKey("t1")) as HeldReport;
+    expect(held.text).toBe("Sorted: 3 items.\n\nThe owner's notes say: ...");
+    await expect(postHeld(x.h, "t1", "h1", "   ")).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(postHeld(x.h, "t1", "h1", "x".repeat(4001))).rejects.toMatchObject({ code: "invalid_input" });
+    expect(x.comments).toEqual([]);
+    const edited = "Sorted: 3 items.";
+    expect(await postHeld(x.h, "t1", "h1", edited)).toMatchObject({ outcome: "done" });
+    expect(x.comments).toEqual([{ body: edited, from: BOT, via: "Triage" }]);
   });
 
   it("renews its claim while the run goes on, and stops a run whose claim another device took back without posting it", async () => {
@@ -409,6 +423,19 @@ describe("agent.bot.work.v1", () => {
     expect(p.comments).toEqual([{ body: "Sorted all three.", from: `bot:${ME}/${id}`, via: "Triage" }]);
     const chat = kv.get(`conv:work_${id}_t1`) as Conversation | undefined;
     expect(chat).toMatchObject({ workOf: id, memoryOff: true, bot: true });
+  });
+
+  it("reads a held report (held) and posts exactly the text the owner passes (post), never one it was not given", async () => {
+    const p: Portal = { t: wt(), comments: [], created: [], members: [], moves: [] };
+    const { ctx } = teamCtx([end("Checked the notes.")], p);
+    const id = await botIn(ctx);
+    p.t = portalWith(id, { assignedBy: a("user:usr_c"), trust: "trusted" }).t;
+    expect(await worker["agent.bot.work.v1"]({ op: "run", taskId: "t1", host: "h1" }, ctx as never)).toMatchObject({ outcome: "waiting", wait: "result" });
+    expect(await worker["agent.bot.work.v1"]({ op: "held", taskId: "t1", host: "h1" }, ctx as never)).toMatchObject({ held: { text: "Checked the notes." } });
+    await expect(worker["agent.bot.work.v1"]({ op: "post", taskId: "t1", host: "h1" }, ctx as never)).rejects.toMatchObject({ code: "invalid_input" });
+    expect(p.comments).toEqual([]);
+    expect(await worker["agent.bot.work.v1"]({ op: "post", taskId: "t1", host: "h1", text: "Checked." }, ctx as never)).toMatchObject({ outcome: "done" });
+    expect(p.comments).toEqual([{ body: "Checked.", from: `bot:${ME}/${id}`, via: "Triage" }]);
   });
 
   it("stops at the first approval instead of waiting for one, and never approves it", async () => {

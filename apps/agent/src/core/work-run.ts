@@ -227,8 +227,17 @@ export async function startWaiting(h: WorkHost, taskId: string, host: string): P
   return runTask(h, taskId, host, { started: true });
 }
 
-/** The owner lets a held report go: posted on the task as the bot, and the work is done. */
-export async function postHeld(h: WorkHost, taskId: string, host: string): Promise<WorkOutcome> {
+/** The longest report a task takes (the portal's comment limit). */
+export const MAX_REPORT = 4000;
+
+/**
+ * The owner lets a held report go: `text`, what they read (and perhaps edited) of it, is posted on the task as the bot as given
+ * (less the surrounding whitespace a comment never keeps), and the work is done. Only the report waiting now, from this device,
+ * can be let go.
+ */
+export async function postHeld(h: WorkHost, taskId: string, host: string, text: string): Promise<WorkOutcome> {
+  const body = typeof text === "string" ? text.trim() : "";
+  if (!body || body.length > MAX_REPORT) throw Object.assign(new Error(`A report is 1–${MAX_REPORT} characters.`), { code: "invalid_input" });
   const t = await h.portal.task(taskId);
   if (t.work?.state !== "waiting_owner" || t.work.wait !== "result") {
     await h.kv.delete?.(heldKey(taskId));
@@ -239,7 +248,7 @@ export async function postHeld(h: WorkHost, taskId: string, host: string): Promi
   const bot = await h.bot(held.botId);
   // One step, for this run's report only: posted once, and done only if it is posted (a report that fails to post still waits).
   try {
-    await finish(h, t, "waiting_owner", host, bot?.title ?? t.bot?.name ?? "Bot", held.text, { run: held.runId, reportHash: held.hash });
+    await finish(h, t, "waiting_owner", host, bot?.title ?? t.bot?.name ?? "Bot", body, { run: held.runId, reportHash: held.hash });
   } catch (e) {
     if (moved(e)) return { outcome: "skipped", reason: "The task moved meanwhile." };
     throw e;

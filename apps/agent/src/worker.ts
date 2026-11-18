@@ -83,7 +83,7 @@ import type { Address, BotAddress } from "@mini/types";
 import { mailThreadChat, mailThreadId, syncThreadSettings, updateBotMail } from "./core/mail";
 import { MailWatcher } from "./core/mail-watch";
 import { syncWorkSettings, taskPrompt, workChat, workChatId, workGate, type WorkTask } from "./core/work";
-import { declineWaiting, postHeld, runTask, startWaiting, type WorkHost } from "./core/work-run";
+import { declineWaiting, heldReport, postHeld, runTask, startWaiting, type WorkHost } from "./core/work-run";
 import { assignPort, portalMail, workerPortal, workPortal, type PortalCall } from "./platform/work";
 
 interface AskInput {
@@ -1022,12 +1022,14 @@ interface BotWorkInput {
   op?: string;
   taskId?: string;
   host?: string;
+  /** `post`: the report as the owner read it, posted exactly. */
+  text?: string;
   /** `personal`: the bot and the task of a personal board (which only this device holds). */
   botId?: string;
   task?: { id?: string; title?: string; notes?: string };
 }
 
-const WORK_OPS = ["run", "start", "post", "decline", "mail", "personal"] as const;
+const WORK_OPS = ["run", "start", "held", "post", "decline", "mail", "personal"] as const;
 /** The callers bot work answers: the person, the host, the Agent itself (its view, and the host's router acting as it). */
 const workCaller = (ctx: WorkerCtx, also: readonly string[] = []) => {
   const a = ctx.actor;
@@ -1130,7 +1132,13 @@ async function botWork(input: BotWorkInput, ctx: WorkerCtx): Promise<Record<stri
       return headlessBotRun(ctx, bot, chat, prompt, { triggerSource: `task:${trigger.taskId}`, work: trigger, ...(trigger.depth ? { handoffDepth: trigger.depth } : {}) }, { work: assign }, signal);
     },
   };
-  const out = op === "run" ? await runTask(h, taskId, host) : op === "start" ? await startWaiting(h, taskId, host) : op === "post" ? await postHeld(h, taskId, host) : await declineWaiting(h, taskId, host);
+  if (op === "held") {
+    // what the owner reads before they let it go: the report waiting now, as it would be posted
+    const held = await heldReport(h.kv, await h.portal.task(taskId));
+    return { taskId, held: held ? { runId: held.runId, text: held.text } : null };
+  }
+  if (op === "post" && typeof input?.text !== "string") throw invalid("post takes text: the report as you read it (op held)");
+  const out = op === "run" ? await runTask(h, taskId, host) : op === "start" ? await startWaiting(h, taskId, host) : op === "post" ? await postHeld(h, taskId, host, input.text!) : await declineWaiting(h, taskId, host);
   return { taskId, ...out };
 }
 

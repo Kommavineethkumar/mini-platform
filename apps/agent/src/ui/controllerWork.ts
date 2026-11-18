@@ -114,11 +114,12 @@ export class ControllerWork {
     h.set({ work: { ...(h.state.work ?? { bots: [] }), loading: true, team: true } as WorkViewState });
     try {
       const [queue, members] = await Promise.all([workPortal(this.call(sc), sc.org).queue(), this.members(sc).catch(() => [] as BotMemberInfo[])]);
-      const held = new Set<string>();
+      const held: Record<string, string> = {};
       const details: Record<string, string> = {};
       for (const t of queue) {
         // a copy of a report another device turned down, or another run replaced, is dropped here
-        if (await heldReport(h.platform.store, t)) held.add(t.id);
+        const report = await heldReport(h.platform.store, t);
+        if (report) held[t.id] = report.text;
         if (t.work?.state === "failed") {
           const d = await h.platform.store.get<WorkDetail>(detailKey(t.id)).catch(() => undefined);
           if (d && typeof d.detail === "string" && d.code === t.work.errorCode) details[t.id] = d.detail;
@@ -128,7 +129,7 @@ export class ControllerWork {
         const address = botAddress(sc.owner, b.id);
         const tasks = queue.filter((t) => t.assignee === address);
         const member = members.find((m) => m.address === address);
-        return { id: b.id, title: b.title, ...(address ? { address } : {}), registered: !!member, ...(member ? { acceptsFrom: member.acceptsFrom } : {}), tasks, held: tasks.filter((t) => held.has(t.id)).map((t) => t.id), details: Object.fromEntries(tasks.filter((t) => details[t.id]).map((t) => [t.id, details[t.id]!])) };
+        return { id: b.id, title: b.title, ...(address ? { address } : {}), registered: !!member, ...(member ? { acceptsFrom: member.acceptsFrom } : {}), tasks, held: Object.fromEntries(tasks.filter((t) => held[t.id] !== undefined).map((t) => [t.id, held[t.id]!])), details: Object.fromEntries(tasks.filter((t) => details[t.id]).map((t) => [t.id, details[t.id]!])) };
       });
       if (!h.disposed) h.set({ work: { loading: false, team: true, bots: rows } });
     } catch (e) {
@@ -140,8 +141,8 @@ export class ControllerWork {
     return this.call(sc)("GET", `orgs/${encodeURIComponent(sc.org)}/bots/members`).then(membersOf);
   }
 
-  /** Start, post or turn down one task that waits for the owner, then show the queue again. */
-  async act(op: "start" | "post" | "decline" | "retry", task: Pick<WorkTask, "id">): Promise<WorkOutcome | { outcome: "retried" }> {
+  /** Start, post or turn down one task that waits for the owner, then show the queue again. `text`: the report to post, as shown. */
+  async act(op: "start" | "post" | "decline" | "retry", task: Pick<WorkTask, "id">, text?: string): Promise<WorkOutcome | { outcome: "retried" }> {
     const sc = this.scope();
     if (!sc) throw new Error("Bot work needs a team workspace.");
     const host = await this.hostId();
@@ -151,7 +152,8 @@ export class ControllerWork {
         await wh.portal.move(task.id, { from: "failed", to: "queued", host });
         return { outcome: "retried" };
       }
-      return op === "start" ? await startWaiting(wh, task.id, host) : op === "post" ? await postHeld(wh, task.id, host) : await declineWaiting(wh, task.id, host);
+      if (op === "post" && typeof text !== "string") throw new Error("Post the report as it is shown.");
+      return op === "start" ? await startWaiting(wh, task.id, host) : op === "post" ? await postHeld(wh, task.id, host, text!) : await declineWaiting(wh, task.id, host);
     } finally {
       void this.load();
     }
