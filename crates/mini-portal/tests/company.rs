@@ -224,3 +224,42 @@ fn leads_are_cleared_when_they_leave() {
     let cleared = audit_actions(&p, &c).into_iter().filter(|r| r["detail"]["leadLeft"].is_string()).count();
     assert_eq!(cleared, 6);
 }
+
+#[test]
+fn an_invite_can_name_projects_and_accepting_staffs_them() {
+    let p = start();
+    let c = company(&p);
+    let side = p.ok(p.post(&format!("/workspaces/{}/projects", c.w.support), &c.w.op, json!({"name": "Help desk"})))["project"]["id"].as_str().unwrap().to_string();
+    let inv = p.ok(p.post(&format!("/orgs/{}/invites", c.w.org), &c.w.op, json!({
+        "email": "nia@acme.test", "role": "member", "workspaceIds": [c.w.eng], "projectIds": [c.w.project, side, c.w.project],
+    })));
+    assert_eq!(inv["invite"]["projectIds"], json!([c.w.project, side]), "deduplicated, in order");
+    let token = inv["token"].as_str().unwrap();
+    let preview = p.ok(p.call("GET", &format!("/invites/{token}/preview"), None, None));
+    let names: Vec<&str> = preview["projects"].as_array().unwrap().iter().map(|x| x["name"].as_str().unwrap()).collect();
+    assert_eq!(names, vec!["Mini 1.4", "Help desk"]);
+    let (nia, reg) = p.register("nia@acme.test", "Nia", Some(token));
+    let nia_id = reg["user"]["id"].as_str().unwrap().to_string();
+    let role_in = |project: &str| {
+        p.ok(p.get(&format!("/projects/{project}/members"), &c.w.op))["members"].as_array().unwrap().iter()
+            .find(|m| m["userId"] == nia_id.as_str()).map(|m| m["role"].as_str().unwrap().to_string())
+    };
+    assert_eq!((role_in(&c.w.project).as_deref(), role_in(&side).as_deref()), (Some("member"), Some("member")));
+    // a project outside the invited workspaces is still hers to see, its workspace is not
+    assert_eq!(p.get(&format!("/projects/{side}"), &nia).0, 200);
+    assert_eq!(p.get(&format!("/workspaces/{}", c.w.support), &nia).0, 404);
+}
+
+#[test]
+fn an_invite_refuses_projects_of_another_org() {
+    let p = start();
+    let c = company(&p);
+    let other = p.ok(p.post("/orgs", &c.w.op, json!({"name": "Other", "slug": "other"})))["org"]["id"].as_str().unwrap().to_string();
+    let ws = p.ok(p.post(&format!("/orgs/{other}/workspaces"), &c.w.op, json!({"name": "Theirs"})))["workspace"]["id"].as_str().unwrap().to_string();
+    let theirs = p.ok(p.post(&format!("/workspaces/{ws}/projects"), &c.w.op, json!({"name": "Secret"})))["project"]["id"].as_str().unwrap().to_string();
+    // the operator can see that project, which must not be enough
+    let r = p.post(&format!("/orgs/{}/invites", c.w.org), &c.w.op, json!({"email": "x@acme.test", "projectIds": [theirs]}));
+    assert_eq!(r.0, 400, "{}", r.1);
+    let r = p.post(&format!("/orgs/{}/invites", c.w.org), &c.w.op, json!({"email": "x@acme.test", "projectIds": ["prj_nope"]}));
+    assert_eq!(r.0, 400, "{}", r.1);
+}

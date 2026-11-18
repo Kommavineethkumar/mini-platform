@@ -451,6 +451,9 @@ pub struct InviteIn {
     pub role: String,
     #[serde(default)]
     pub workspace_ids: Vec<String>,
+    /// Projects to join as `member`: each in one of `workspace_ids`, or one the inviter can see.
+    #[serde(default)]
+    pub project_ids: Vec<String>,
     #[serde(default)]
     pub message: Option<String>,
     #[serde(default)]
@@ -462,7 +465,7 @@ fn default_member() -> String {
 
 fn invite_json(tx: &mut dyn Tx, i: &Invite) -> MiniResult<Value> {
     Ok(json!({
-        "id": i.id, "orgId": i.org_id, "email": i.email, "role": i.role, "workspaceIds": i.workspace_ids,
+        "id": i.id, "orgId": i.org_id, "email": i.email, "role": i.role, "workspaceIds": i.workspace_ids, "projectIds": i.project_ids,
         "message": i.message, "createdBy": user_brief(tx, &i.created_by)?, "createdAt": i.created_at,
         "expiresAt": i.expires_at, "acceptedAt": i.accepted_at, "acceptedBy": i.accepted_by,
         "revokedAt": i.revoked_at, "status": i.state(now_ms()),
@@ -504,6 +507,18 @@ pub fn create_invite(
             ws_ids.push(ws.id);
         }
     }
+    let mut project_ids = Vec::new();
+    for id in input.project_ids {
+        let p = tx.project_by_id(&id)?.filter(|p| p.org_id == org.id);
+        let ok = match &p {
+            Some(p) => ws_ids.contains(&p.workspace_id) || perm::can(tx, user, Perm::ViewProject, &Target::Project(p.id.clone()))?,
+            None => false,
+        };
+        let p = p.filter(|_| ok).ok_or_else(|| MiniError::invalid(format!("Project {id} is not in this organization.")))?;
+        if !project_ids.contains(&p.id) {
+            project_ids.push(p.id);
+        }
+    }
     let message = input
         .message
         .map(|m| m.trim().chars().take(2000).collect::<String>())
@@ -520,7 +535,7 @@ pub fn create_invite(
         email,
         role,
         workspace_ids: ws_ids,
-        project_ids: Vec::new(),
+        project_ids,
         message,
         created_by: user.id.clone(),
         created_at: now,
@@ -537,7 +552,7 @@ pub fn create_invite(
         "invite.create",
         "invite",
         &inv.id,
-        json!({"email": inv.email, "role": role}),
+        json!({"email": inv.email, "role": role, "workspaceIds": inv.workspace_ids, "projectIds": inv.project_ids}),
     )?;
     let url = public_url.map(|u| format!("{}/invite/{raw}", u.trim_end_matches('/')));
     Ok(json!({"invite": invite_json(tx, &inv)?, "token": raw, "url": url}))
@@ -594,10 +609,16 @@ pub fn preview_invite(tx: &mut dyn Tx, token: &str) -> MiniResult<Value> {
             workspaces.push(json!({"id": ws.id, "name": ws.name}));
         }
     }
+    let mut projects = Vec::new();
+    for p in &inv.project_ids {
+        if let Some(p) = tx.project_by_id(p)? {
+            projects.push(json!({"id": p.id, "name": p.name, "workspaceId": p.workspace_id}));
+        }
+    }
     Ok(json!({
         "org": {"id": org.id, "name": org.name, "slug": org.slug, "logoSvg": org.logo_svg, "color": org.color},
         "inviter": inviter.map(|u| json!({"name": u.name, "email": u.email})),
-        "email": inv.email, "role": inv.role, "message": inv.message, "workspaces": workspaces,
+        "email": inv.email, "role": inv.role, "message": inv.message, "workspaces": workspaces, "projects": projects,
         "expiresAt": inv.expires_at, "status": inv.state(now_ms()),
     }))
 }
@@ -656,6 +677,16 @@ pub fn accept_invite(tx: &mut dyn Tx, user: &User, token: &str) -> MiniResult<Va
         }
         workspaces.push(json!({"id": ws.id, "name": ws.name}));
     }
+    let mut projects = Vec::new();
+    for p in &inv.project_ids {
+        let Some(p) = tx.project_by_id(p)?.filter(|p| p.org_id == org.id) else {
+            continue;
+        };
+        if tx.scope_member_role(MemberScope::Project, &p.id, &user.id)?.is_none() {
+            tx.set_scope_member(MemberScope::Project, &p.id, &user.id, ProjectRole::Member.as_str())?;
+        }
+        projects.push(json!({"id": p.id, "name": p.name, "workspaceId": p.workspace_id}));
+    }
     inv.accepted_at = Some(now);
     inv.accepted_by = Some(user.id.clone());
     tx.update_invite(&inv)?;
@@ -674,6 +705,7 @@ pub fn accept_invite(tx: &mut dyn Tx, user: &User, token: &str) -> MiniResult<Va
         "org": org_json(&org, Some(member.role)),
         "membership": {"role": member.role, "status": member.status, "joinedAt": member.joined_at},
         "workspaces": workspaces,
+        "projects": projects,
         "installs": installs["items"].clone(),
     }))
 }

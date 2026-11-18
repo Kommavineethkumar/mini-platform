@@ -179,6 +179,7 @@ pub async fn seed(s: &PortalState, seed_packages: &[Vec<u8>]) -> MiniResult<Demo
                             email: e,
                             role: role.as_str().into(),
                             workspace_ids: ws_ids,
+                            project_ids: Vec::new(),
                             message: Some("Welcome to Acme on Mini.".into()),
                             expires_in_days: None,
                         },
