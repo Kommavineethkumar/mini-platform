@@ -377,7 +377,7 @@ impl Host {
                 header::HeaderName::from_static("x-mini-instance"),
                 header::HeaderName::from_static("last-event-id"),
             ])
-            .expose_headers([header::ACCEPT_RANGES, header::CONTENT_RANGE, header::CONTENT_LENGTH, header::ETAG])
+            .expose_headers([header::ACCEPT_RANGES, header::CONTENT_RANGE, header::CONTENT_LENGTH, header::ETAG, header::RETRY_AFTER])
             .max_age(Duration::from_secs(600));
         let mut app = api::router(state.clone(), self.extra.is_none() && self.routes_with.is_none());
         if let Some(extra) = self.extra {
