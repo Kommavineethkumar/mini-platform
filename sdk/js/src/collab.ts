@@ -97,7 +97,8 @@ export interface CollabRoom<T, A> {
   adopt(entries: { id: string; value: T }[]): Promise<void>;
 
   presence(): CollabPeer[];
-  setPresence(p: { selection?: string[]; cursor?: CollabCursor | null; editing?: string | null }): void;
+  /** `live` is ephemeral (an in-flight drag): it rides the heartbeat, is never stored, and `null` clears it. */
+  setPresence(p: { selection?: string[]; cursor?: CollabCursor | null; editing?: string | null; live?: Record<string, unknown> | null }): void;
 
   subscribe<K extends keyof CollabEvents<T, A>>(type: K, cb: (e: CollabEvents<T, A>[K]) => void): () => void;
   close(): void;
@@ -720,7 +721,7 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
   const peers = new Map<string, CollabPeer>();
   const seenAt = new Map<string, number>();
   const peerTimers = new Map<string, ReturnType<typeof setTimeout>>();
-  let mine: { selection?: string[]; cursor?: CollabCursor; editing?: string } = {};
+  let mine: { selection?: string[]; cursor?: CollabCursor; editing?: string; live?: Record<string, unknown> } = {};
   let visible = true;
   let beat: ReturnType<typeof setInterval> | null = null;
   let presenceTimer: ReturnType<typeof setTimeout> | null = null;
@@ -729,7 +730,13 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
   const sendPresence = () => {
     if (!canBeat()) return;
     lastPresence = Date.now();
-    driver.presence!({ session, id: scope.self!.id, name: scope.self!.name, role: scope.role, ...mine, at: Date.now() });
+    let beat: WirePresence = { session, id: scope.self!.id, name: scope.self!.name, role: scope.role, ...mine, at: Date.now() };
+    // The portal refuses an oversized heartbeat whole, which would hide the cursor too: shed `live` first.
+    if (beat.live && byteLength(JSON.stringify(beat)) > COLLAB_LIMITS.presenceBytes) {
+      const { live: _dropped, ...rest } = beat;
+      beat = rest;
+    }
+    driver.presence!(beat);
   };
   const startBeat = () => { if (!canBeat() || beat) return; sendPresence(); beat = setInterval(sendPresence, presenceMs); };
   const stopBeat = () => {
@@ -745,7 +752,7 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
   function peerSeen(p: WirePresence) {
     if (presenceMs <= 0 || p.session === session) return;
     const isNew = !peers.has(p.session);
-    const peer: CollabPeer = { id: p.id, name: p.name, role: p.role, session: p.session, hue: hueOf(p.id), at: num(p.at) ? p.at : Date.now(), ...(Array.isArray(p.selection) ? { selection: p.selection.map(String) } : {}), ...(isRecord(p.cursor) ? { cursor: p.cursor } : {}), ...(typeof p.editing === "string" ? { editing: p.editing } : {}) };
+    const peer: CollabPeer = { id: p.id, name: p.name, role: p.role, session: p.session, hue: hueOf(p.id), at: num(p.at) ? p.at : Date.now(), ...(Array.isArray(p.selection) ? { selection: p.selection.map(String) } : {}), ...(isRecord(p.cursor) ? { cursor: p.cursor } : {}), ...(typeof p.editing === "string" ? { editing: p.editing } : {}), ...(isRecord(p.live) ? { live: p.live } : {}) };
     peers.set(p.session, peer);
     seenAt.set(p.session, Date.now());
     armPeer(p.session);
@@ -844,7 +851,8 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
         const accepted = res.applied.find(a => a.i === i);
         if (op.op === "set" && accepted?.value !== undefined) op.value = accepted.value;
         const won = applyOp(doc, op, me);
-        if (isMine) { pending.delete(k); if (!won) stale.push(k); } // someone's later write already landed: show theirs
+        // Show theirs when someone's later write already landed, and the portal's merge when it merged ours.
+        if (isMine) { pending.delete(k); if (!won || accepted?.value !== undefined) stale.push(k); }
         return;
       }
       const r = rejected.get(i);
@@ -924,6 +932,7 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
       const action = isRecord(op) && op.op === "arr" ? "arrange" : "write";
       if (action === "write" ? !caps.canWrite : !caps.canArrange) throw permissionError(action, scope);
     }
+    const merging = new Set<WireOp>();
     const wire: WireOp[] = ops.map((op) => {
       if (op.op === "arr") {
         if (!validId(op.key)) throw new CollabError("collab_invalid", "Arrangement keys are strings of 1 to 256 characters.");
@@ -935,13 +944,22 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
         return { op: "arr", key: op.key, value: JSON.parse(json) };
       }
       if (op.ifSeq !== undefined && !num(op.ifSeq)) throw new CollabError("collab_invalid", "ifSeq must be a number.");
+      if (op.op === "set" && op.base !== undefined && op.ifSeq === undefined) {
+        // The portal merges against `base` only on an ifSeq mismatch. While an earlier edit of this key is unsent, its
+        // base is the value both edits started from; the caller's base already holds the unsent edit.
+        const prior = pending.get(`e:${op.id}`);
+        const chained = prior?.op === "set" && prior.base !== undefined ? prior : undefined;
+        const set: WireOp = { op: "set", id: op.id, value: checkValue(op.id, op.value), base: chained ? chained.base : checkValue(op.id, op.base), ifSeq: chained?.ifSeq ?? liveSeq(doc.entries[op.id]) };
+        merging.add(set);
+        return set;
+      }
       if (op.op === "set") return { op: "set", id: op.id, value: checkValue(op.id, op.value), ...(op.base !== undefined ? {base:checkValue(op.id,op.base)} : {}), ...(op.ifSeq !== undefined ? { ifSeq: op.ifSeq } : {}) };
       if (op.op !== "del" || !validId(op.id)) throw new CollabError("collab_invalid", 'Each op is {op: "set" | "del" | "arr", …} with a string id or key.');
       return { op: "del", id: op.id, ...(op.ifSeq !== undefined ? { ifSeq: op.ifSeq } : {}) };
     });
-    // Compare-and-set against what we know: a stale `ifSeq` never leaves this device.
+    // Compare-and-set against what we know: a stale `ifSeq` never leaves this device, unless the portal is to merge it.
     for (const op of wire) {
-      if (op.op === "arr" || op.ifSeq === undefined || op.ifSeq === liveSeq(doc.entries[op.id])) continue;
+      if (op.op === "arr" || op.ifSeq === undefined || merging.has(op) || op.ifSeq === liveSeq(doc.entries[op.id])) continue;
       const theirs = theirsOf(op.id);
       emit("conflict", { id: op.id, mine: (op.op === "set" ? op.value : undefined) as T, theirs });
       throw new CollabConflictError(theirs);
@@ -1094,6 +1112,7 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
       if (p.selection !== undefined) next.selection = p.selection.map(String);
       if (p.cursor === null) delete next.cursor; else if (p.cursor !== undefined) next.cursor = p.cursor;
       if (p.editing === null) delete next.editing; else if (p.editing !== undefined) next.editing = p.editing;
+      if (p.live === null) delete next.live; else if (isRecord(p.live)) next.live = clone(p.live);
       mine = next;
       if (!canBeat()) return;
       // At most 10 a second: cursors move far faster than anyone needs to see.

@@ -139,7 +139,14 @@ export function parseCollabScope(x: unknown): { ok: true; scope: CollabScope } |
 
 /** Room names: lower-case, 1 to 64 characters. Rooms are per app; the app id comes from the token. */
 export const COLLAB_ROOM_NAME = /^[a-z0-9][a-z0-9._-]{0,63}$/;
-export const COLLAB_LIMITS = { entryBytes: 32 * 1024, entryBytesMax: 64 * 1024, opsPerRequest: 50, peerSilenceMs: 45_000, tombstoneMs: 30 * 86_400_000, presenceMs: 20_000 } as const;
+/** The portal's caps (crates/mini-portal/src/service/collab.rs): read them here rather than writing the numbers again. */
+export const COLLAB_LIMITS = {
+  entryBytes: 32 * 1024, entryBytesMax: 64 * 1024, opsPerRequest: 50, peerSilenceMs: 45_000, tombstoneMs: 30 * 86_400_000, presenceMs: 20_000,
+  /** Live entries plus arrangement keys of one room, and their total JSON size. */
+  roomEntries: 2_000, roomBytes: 4 * 1024 * 1024,
+  /** One serialized presence heartbeat. */
+  presenceBytes: 4 * 1024,
+} as const;
 
 export type CollabErrorCode = "collab_forbidden" | "collab_conflict" | "collab_closed" | "collab_too_large" | "collab_invalid" | "collab_offline";
 
@@ -152,7 +159,10 @@ export interface CollabPeer {
   id: string; name: string; role: CollabRole; session: string;
   /** Index 0-7 into the kit presence palette; paired with a shape, never colour alone. */
   hue: number;
-  selection?: string[]; cursor?: CollabCursor; editing?: string; at: number;
+  selection?: string[]; cursor?: CollabCursor; editing?: string;
+  /** Ephemeral state an app shares while it lasts (an in-flight drag). Never stored, never numbered. */
+  live?: Record<string, unknown>;
+  at: number;
 }
 
 export type CollabDocEntry<T> = { value: T; seq: number; by: string; at: number } | { tomb: true; seq: number; by: string; at: number };
@@ -172,11 +182,11 @@ export interface CollabDoc<T, A> {
 export interface CollabOrigin { scopeKey: string; room: string; head: number; base: number; at: number }
 
 export type WireOp =
-  | { op: "set"; id: string; value: unknown; seq?: number; ifSeq?: number; by?: string; at?: number }
+  | { op: "set"; id: string; value: unknown; base?: unknown; seq?: number; ifSeq?: number; by?: string; at?: number }
   | { op: "del"; id: string; seq?: number; ifSeq?: number; by?: string; at?: number }
   | { op: "arr"; key: string; value: unknown | null; seq?: number; by?: string };
 
-export interface WirePresence { session: string; id: string; name: string; role: CollabRole; selection?: string[]; cursor?: CollabCursor; editing?: string; at: number }
+export interface WirePresence { session: string; id: string; name: string; role: CollabRole; selection?: string[]; cursor?: CollabCursor; editing?: string; live?: Record<string, unknown>; at: number }
 
 /** What travels on the shell's `collab.local` relay between windows of one app. */
 export type WireLocal =

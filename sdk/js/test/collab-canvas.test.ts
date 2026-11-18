@@ -1,0 +1,184 @@
+// What a canvas needs from a room: per-property merges of concurrent edits, no flicker from stale server values while
+// a local edit is pending, and `live` presence that is shared but never stored.
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { COLLAB_LIMITS, type WireOp } from "@mini/types";
+import { createCollabRoom, mergeFields } from "../src/collab";
+import { MiniApiError } from "../src/errors";
+import { fakeCollabDriver, fakeCollabHost, teamScope, tick } from "./harness";
+
+type Shape = { x: number; y: number; w: number; fill: string };
+const KEY = "j:acc_1/org_1/ws_1/prj_1";
+const copy = <V,>(v: V): V => JSON.parse(JSON.stringify(v));
+afterEach(() => { vi.useRealTimers(); });
+
+/**
+ * The portal's collab routes as the real team driver sees them, with the portal's rules: `ifSeq` is compare-and-set,
+ * a mismatch with `base` is merged per field (a receipt carries `value` only when the merge changed it), and every
+ * applied op and heartbeat reaches the other hosts on the feed.
+ */
+function mergingPortal() {
+  const hosts: ReturnType<typeof fakeCollabHost>[] = [];
+  const p = {
+    up: true, head: 0, entries: {} as Record<string, any>,
+    /** Somebody else's change, straight on the server. */
+    write(id: string, value: unknown) {
+      p.entries[id] = { value: copy(value), seq: ++p.head, by: "usr_other", at: 1 };
+      for (const h of hosts) h.hostEmit("portal.collab.ops", { room: "canvas", scopeKey: KEY, data: { head: p.head, session: "s_other", ops: [{ op: "set", id, value, seq: p.head, by: "usr_other", at: 1 }] } });
+    },
+    host(name: string) {
+      const h = fakeCollabHost({ ...teamScope("member"), self: { id: `usr_${name}`, name } }, { request: (m, path, body) => p.request(h, m, path, body) });
+      hosts.push(h);
+      return h;
+    },
+    async request(from: ReturnType<typeof fakeCollabHost>, method: string, path: string, body?: any): Promise<unknown> {
+      if (!p.up) throw new MiniApiError("not_found", "No collab routes.", 404);
+      if (method === "GET") return { doc: { v: 1, room: "canvas", head: p.head, entries: copy(p.entries), arrangement: {} }, head: p.head };
+      const others = hosts.filter((h) => h !== from);
+      if (path.includes("/presence")) {
+        for (const h of others) h.hostEmit("portal.collab.presence", { room: "canvas", scopeKey: KEY, data: { session: body.session, peer: copy(body) } });
+        return {};
+      }
+      const applied: any[] = [], rejected: any[] = [], numbered: WireOp[] = [];
+      (body.ops as any[]).forEach((op, i) => {
+        const cur = p.entries[op.id];
+        const live = cur && !cur.tomb ? cur.seq : 0;
+        let value = op.value;
+        if (op.ifSeq !== undefined && op.ifSeq !== live) {
+          const merged = op.base !== undefined && cur && !cur.tomb ? mergeFields(op.base, op.value, cur.value) : null;
+          if (!merged?.ok) { rejected.push({ i, code: "conflict", ...(cur ? { current: copy(cur) } : {}) }); return; }
+          value = merged.value;
+        }
+        const seq = ++p.head;
+        p.entries[op.id] = op.op === "del" ? { tomb: true, seq, by: "usr_x", at: 1 } : { value: copy(value), seq, by: "usr_x", at: 1 };
+        applied.push({ i, seq, ...(JSON.stringify(value) !== JSON.stringify(op.value) ? { value: copy(value) } : {}) });
+        numbered.push(op.op === "del" ? { op: "del", id: op.id, seq } : { op: "set", id: op.id, value: copy(value), seq });
+      });
+      if (numbered.length) for (const h of others) h.hostEmit("portal.collab.ops", { room: "canvas", scopeKey: KEY, data: { head: p.head, session: body.session, ops: numbered } });
+      return { head: p.head, applied, rejected };
+    },
+  };
+  return p;
+}
+
+const shape = (o: Partial<Shape> = {}): Shape => ({ x: 0, y: 0, w: 10, fill: "accent", ...o });
+
+describe("canvas edits", () => {
+  it("concurrent sets with base on different properties of one entry both survive", async () => {
+    const portal = mergingPortal();
+    const a = await createCollabRoom<Shape>(portal.host("Asha").host, "canvas", { presenceMs: 0 });
+    const b = await createCollabRoom<Shape>(portal.host("Ben").host, "canvas", { presenceMs: 0 });
+    await a.batch([{ op: "set", id: "a:1", value: shape(), ifSeq: 0 }]);
+    await tick();
+    expect(b.get("a:1")?.value).toEqual(shape());
+
+    const seenByA: Shape[] = [];
+    a.subscribe("change", (e) => { for (const x of e.entries) if (x.id === "a:1") seenByA.push(x.value); });
+    const base = a.get("a:1")!.value;
+    await Promise.all([
+      a.batch([{ op: "set", id: "a:1", value: { ...base, x: 40 }, base }]),
+      b.batch([{ op: "set", id: "a:1", value: { ...base, fill: "ok" }, base }]),
+    ]);
+    await tick();
+    expect(portal.entries["a:1"].value).toEqual(shape({ x: 40, fill: "ok" }));
+    expect(a.get("a:1")?.value).toEqual(shape({ x: 40, fill: "ok" }));
+    expect(b.get("a:1")?.value).toEqual(shape({ x: 40, fill: "ok" }));
+    expect(a.get("a:1")?.pending).toBeUndefined();
+    // Whoever's write was merged on the server hears about the merge, so a canvas redraws it.
+    expect(seenByA.at(-1)).toEqual(shape({ x: 40, fill: "ok" }));
+    a.close(); b.close();
+  });
+
+  it("an unsent edit replaced by a later one keeps the base both started from", async () => {
+    const portal = mergingPortal();
+    const h = portal.host("Asha");
+    const a = await createCollabRoom<Shape>(h.host, "canvas", { presenceMs: 0 });
+    await a.batch([{ op: "set", id: "a:1", value: shape(), ifSeq: 0 }]);
+    portal.up = false;
+    await a.batch([{ op: "set", id: "a:1", value: { ...a.get("a:1")!.value, x: 40 }, base: a.get("a:1")!.value }]).catch(() => {});
+    await tick();
+    expect(a.status).toBe("offline");
+    // The second edit replaces the first in the offline queue; its base is read from what the view shows.
+    await a.batch([{ op: "set", id: "a:1", value: { ...a.get("a:1")!.value, w: 99 }, base: a.get("a:1")!.value }]);
+    expect(a.get("a:1")).toMatchObject({ value: shape({ x: 40, w: 99 }), pending: true });
+    portal.up = true;
+    portal.write("a:1", shape({ fill: "danger" }));
+    h.hostEmit("portal.resync", { orgId: "org_1" });
+    await vi.waitFor(() => expect(a.status).toBe("live"));
+    await vi.waitFor(() => expect(a.get("a:1")?.pending).toBeUndefined());
+    expect(portal.entries["a:1"].value).toEqual(shape({ x: 40, w: 99, fill: "danger" }));
+    expect(a.get("a:1")?.value).toEqual(shape({ x: 40, w: 99, fill: "danger" }));
+    a.close();
+  });
+
+  it("a key with a pending local op ignores older server values arriving for it", async () => {
+    const d = fakeCollabDriver({ "a:1": shape() });
+    const room = await createCollabRoom<Shape>(fakeCollabHost(teamScope("member")).host, "canvas", { driver: d.factory, presenceMs: 0 });
+    const xs: number[] = [];
+    room.subscribe("change", (e) => { for (const x of e.entries) if (x.id === "a:1") xs.push(x.value.x); });
+    let release!: () => void;
+    d.state.gate = new Promise<void>((r) => { release = r; });
+
+    const first = room.batch([{ op: "set", id: "a:1", value: shape({ x: 5 }), base: shape() }]);
+    const second = room.batch([{ op: "set", id: "a:1", value: shape({ x: 6 }), base: shape({ x: 5 }) }]);
+    // A teammate's write numbered before mine, and a late copy of the original, both arrive while mine is unsent.
+    d.doc.entries["a:1"] = { value: shape({ x: 1 }), seq: ++d.doc.head, by: "usr_b", at: 2 };
+    d.push({ k: "ops", head: 2, session: "s_other", ops: [{ op: "set", id: "a:1", value: shape({ x: 1 }), seq: 2, by: "usr_b", at: 2 }], origin: "remote" });
+    d.push({ k: "ops", head: 2, session: "s_other", ops: [{ op: "set", id: "a:1", value: shape(), seq: 1, by: "usr_seed", at: 1 }], origin: "remote" });
+    expect(room.get("a:1")).toMatchObject({ value: { x: 6 }, pending: true });
+
+    // The portal numbers my first edit; the second is still pending, so the first's value must not show either.
+    release();
+    d.state.gate = null;
+    await Promise.all([first, second]);
+    await tick();
+    expect(room.get("a:1")?.value.x).toBe(6);
+    expect(room.get("a:1")?.pending).toBeUndefined();
+    expect(xs).toEqual([5, 6]);
+    expect(xs).not.toContain(1);
+    room.close();
+  });
+});
+
+describe("live presence", () => {
+  it("round-trips to peers promptly and is never written to the entries or kv", async () => {
+    const portal = mergingPortal();
+    const ha = portal.host("Asha"), hb = portal.host("Ben");
+    const a = await createCollabRoom<Shape>(ha.host, "canvas");
+    const b = await createCollabRoom<Shape>(hb.host, "canvas");
+    await a.batch([{ op: "set", id: "a:1", value: shape(), ifSeq: 0 }]);
+    await tick(120);
+    const heartbeats = () => ha.requests.filter((r) => r.path.includes("/presence")).length;
+    const before = heartbeats();
+
+    a.setPresence({ cursor: { x: 3, y: 4 }, live: { drag: { ids: ["a:1"], dx: 12, dy: -3 } } });
+    await vi.waitFor(() => expect(b.presence().find((p) => p.id === "usr_Asha")?.live).toEqual({ drag: { ids: ["a:1"], dx: 12, dy: -3 } }));
+    // Sent on change (within the 10/s throttle), not on the next 20 s heartbeat.
+    expect(heartbeats()).toBeGreaterThan(before);
+    expect(b.presence().find((p) => p.id === "usr_Asha")?.cursor).toEqual({ x: 3, y: 4 });
+
+    a.setPresence({ live: null });
+    await vi.waitFor(() => expect(b.presence().find((p) => p.id === "usr_Asha")?.live).toBeUndefined());
+    expect(b.presence().find((p) => p.id === "usr_Asha")?.cursor).toEqual({ x: 3, y: 4 });
+
+    // Never stored: not in the entries, not in either device's kv, never an op.
+    for (const r of [a, b]) expect(r.entries().map((e) => e.value)).toEqual([shape()]);
+    for (const h of [ha, hb]) expect(JSON.stringify([...h.kv.store.entries()])).not.toContain("drag");
+    expect(JSON.stringify(ha.requests.filter((r) => r.path.includes("/ops")).map((r) => r.body))).not.toContain("drag");
+    a.close(); b.close();
+  });
+
+  it("drops a live part that would take the heartbeat over the portal's limit, and keeps the cursor", async () => {
+    vi.useFakeTimers();
+    const d = fakeCollabDriver();
+    const room = await createCollabRoom<Shape>(fakeCollabHost(teamScope("member")).host, "canvas", { driver: d.factory });
+    room.setPresence({ cursor: { x: 1, y: 1 }, live: { drag: { ids: Array.from({ length: 400 }, (_, i) => `abcdef:${i}`), dx: 1, dy: 1 } } });
+    vi.advanceTimersByTime(100);
+    expect(d.presences.at(-1)).toMatchObject({ cursor: { x: 1, y: 1 } });
+    expect(d.presences.at(-1)!.live).toBeUndefined();
+    expect(JSON.stringify(d.presences.at(-1)).length).toBeLessThanOrEqual(COLLAB_LIMITS.presenceBytes);
+    room.setPresence({ live: { drag: { ids: ["abcdef:1"], dx: 1, dy: 1 } } });
+    vi.advanceTimersByTime(100);
+    expect(d.presences.at(-1)!.live).toEqual({ drag: { ids: ["abcdef:1"], dx: 1, dy: 1 } });
+    room.close();
+  });
+});
