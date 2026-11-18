@@ -29,7 +29,8 @@ pub const REFETCH_AFTER: Duration = Duration::from_secs(60);
 pub const WELL_KNOWN: &str = "/.well-known/mini-portal";
 /// Peers whose keys are kept at once.
 pub const MAX_PEERS: usize = 1024;
-/// Key lookups for inbox requests at once; more are answered `429` rather than queued on the blocking pool the store uses.
+/// Key fetches for inbox requests at once; more are answered `429` rather than queued on the blocking pool the store uses.
+/// A request whose portal's keys are cached takes none.
 pub const KEY_LOOKUPS: usize = 8;
 pub const INBOX: &str = "/fed/v1/inbox";
 
@@ -105,6 +106,42 @@ struct Cached {
     got: Result<PeerKeys, String>,
 }
 
+/// What the cache answers for a peer's keys, without asking the peer.
+#[derive(Debug)]
+pub enum Cache {
+    Keys(String, Vec<PublicKey>),
+    /// A fetch failed a moment ago.
+    Failed(String),
+    /// Nothing usable: fetch.
+    Miss,
+}
+
+/// The cache's answer for keys fetched (or failed) `age` ago, when the request needs `key_id`.
+fn cache_answer(c: &Cached, key_id: Option<&str>, age: Duration) -> Cache {
+    match &c.got {
+        Err(e) if age < REFETCH_AFTER => Cache::Failed(e.clone()),
+        Ok(p) if age < KEY_CACHE && (key_id.is_none_or(|k| p.keys.iter().any(|x| x.id == k)) || age < REFETCH_AFTER) => {
+            Cache::Keys(p.inbox.clone(), p.keys.clone())
+        }
+        _ => Cache::Miss,
+    }
+}
+
+/// The registrable part of a host, roughly: the IPv4 address, or the last two labels (three under a country's generic
+/// second level, as in `example.co.uk`), without the port. Hosts under one name share limits, so wildcard DNS or many
+/// ports do not multiply them. Erring towards fewer labels only ever groups more hosts together.
+pub fn domain_of(host: &Host) -> String {
+    let name = host.as_str().split(':').next().unwrap_or_default();
+    let labels: Vec<&str> = name.split('.').collect();
+    if labels.len() == 4 && labels.iter().all(|l| l.bytes().all(|c| c.is_ascii_digit())) {
+        return name.to_string();
+    }
+    const SECOND_LEVEL: &[&str] = &["ac", "co", "com", "edu", "gov", "ltd", "me", "net", "or", "org", "plc", "sch"];
+    let n = labels.len();
+    let keep = if n >= 3 && labels[n - 1].len() == 2 && SECOND_LEVEL.contains(&labels[n - 2]) { 3 } else { 2 };
+    labels[n.saturating_sub(keep)..].join(".")
+}
+
 /// Federation's state in a running portal. Off until configured.
 pub struct Federation {
     config: RwLock<Config>,
@@ -117,6 +154,9 @@ pub struct Federation {
     /// When old nonces and finished outbox rows were last cleared (ms).
     pub(crate) swept_at: std::sync::atomic::AtomicI64,
     pub(crate) lookups: tokio::sync::Semaphore,
+    /// The enabled orgs' policies, to refuse a key fetch for a portal none of them could admit; `None` after a change.
+    admitting: RwLock<Option<Arc<Vec<OrgPolicy>>>>,
+    policy_gen: std::sync::atomic::AtomicU64,
 }
 
 impl Default for Federation {
@@ -130,6 +170,8 @@ impl Default for Federation {
             pass: tokio::sync::Mutex::new(()),
             swept_at: std::sync::atomic::AtomicI64::new(0),
             lookups: tokio::sync::Semaphore::new(KEY_LOOKUPS),
+            admitting: RwLock::new(None),
+            policy_gen: std::sync::atomic::AtomicU64::new(0),
         }
     }
 }
@@ -192,20 +234,48 @@ impl Federation {
         self.wake.notified().await;
     }
 
-    /// The inbox URL and keys of `host`: cached up to [`KEY_CACHE`]; fetched again when `key_id` is not among them, or after
-    /// a failed fetch, at most every [`REFETCH_AFTER`]. Blocking (HTTP).
-    pub fn peer(&self, host: &Host, key_id: Option<&str>) -> Result<(String, Vec<PublicKey>), String> {
-        let lock = || self.peers.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(c) = lock().get(host) {
-            let age = c.at.elapsed();
-            match &c.got {
-                Err(e) if age < REFETCH_AFTER => return Err(e.clone()),
-                Ok(p) if age < KEY_CACHE && (key_id.is_none_or(|k| p.keys.iter().any(|x| x.id == k)) || age < REFETCH_AFTER) => {
-                    return Ok((p.inbox.clone(), p.keys.clone()));
-                }
-                _ => {}
-            }
+    /// Some org's policy changed: the next [`Federation::admitting`] reads them again.
+    pub fn policies_changed(&self) {
+        self.policy_gen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        put(&self.admitting, None);
+    }
+
+    /// The enabled orgs' policies as last read, and the generation to hand [`Federation::set_admitting`] after reading them.
+    pub fn admitting(&self) -> (u64, Option<Arc<Vec<OrgPolicy>>>) {
+        (self.policy_gen.load(std::sync::atomic::Ordering::SeqCst), read(&self.admitting))
+    }
+
+    /// Keeps policies read at generation `gen`, unless one changed meanwhile.
+    pub fn set_admitting(&self, gen: u64, v: Vec<OrgPolicy>) -> Arc<Vec<OrgPolicy>> {
+        let v = Arc::new(v);
+        let mut slot = self.admitting.write().unwrap_or_else(|e| e.into_inner());
+        if self.policy_gen.load(std::sync::atomic::Ordering::SeqCst) == gen {
+            *slot = Some(v.clone());
         }
+        v
+    }
+
+    /// What is known of `host`'s keys without asking it: cached up to [`KEY_CACHE`]; a miss when `key_id` is not among
+    /// them, or after a failed fetch, at most every [`REFETCH_AFTER`].
+    pub fn cached_peer(&self, host: &Host, key_id: Option<&str>) -> Cache {
+        match self.peers.lock().unwrap_or_else(|e| e.into_inner()).get(host) {
+            Some(c) => cache_answer(c, key_id, c.at.elapsed()),
+            None => Cache::Miss,
+        }
+    }
+
+    /// The inbox URL and keys of `host`, from the cache or else fetched. Blocking (HTTP).
+    pub fn peer(&self, host: &Host, key_id: Option<&str>) -> Result<(String, Vec<PublicKey>), String> {
+        match self.cached_peer(host, key_id) {
+            Cache::Keys(inbox, keys) => Ok((inbox, keys)),
+            Cache::Failed(e) => Err(e),
+            Cache::Miss => self.fetch_now(host),
+        }
+    }
+
+    /// Asks `host` for its keys and caches the answer, good or bad. Blocking (HTTP).
+    pub fn fetch_now(&self, host: &Host) -> Result<(String, Vec<PublicKey>), String> {
+        let lock = || self.peers.lock().unwrap_or_else(|e| e.into_inner());
         let got = self.fetch_peer(host);
         if let Err(e) = &got {
             tracing::warn!(%host, error = %e, "federation: could not read a peer's keys");
@@ -438,4 +508,41 @@ pub struct OutboxRow {
     pub next_at: i64,
     pub state: OutboxState,
     pub last_error: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hosts_under_one_registrable_name_share_one_domain() {
+        let d = |h: &str| domain_of(&Host::parse(h).unwrap());
+        assert_eq!(d("mini.acme.com"), "acme.com");
+        assert_eq!(d("a.b.c.evil.com:8443"), "evil.com");
+        assert_eq!(d("acme.com"), "acme.com");
+        assert_eq!(d("portal.acme.co.uk"), "acme.co.uk");
+        assert_eq!(d("x.y.evil.com.au"), "evil.com.au");
+        assert_eq!(d("127.0.0.1:9000"), "127.0.0.1");
+        assert_eq!(d("10.1.2.3"), "10.1.2.3");
+        assert_eq!(d("localhost:8080"), "localhost");
+        assert_eq!(d("example.de"), "example.de");
+    }
+
+    #[test]
+    fn the_cache_answers_without_a_fetch_until_it_must_ask_again() {
+        let keys = PeerKeys { inbox: "https://a.test/fed/v1/inbox".into(), keys: vec![PublicKey { id: "k1".into(), key: ed25519_dalek::SigningKey::from_bytes(&[1; 32]).verifying_key(), not_after: None }] };
+        let ok = Cached { at: Instant::now(), got: Ok(keys) };
+        let s = |c: &Cache| match c {
+            Cache::Keys(..) => "keys",
+            Cache::Failed(_) => "failed",
+            Cache::Miss => "miss",
+        };
+        assert_eq!(s(&cache_answer(&ok, Some("k1"), Duration::from_secs(5))), "keys");
+        assert_eq!(s(&cache_answer(&ok, Some("k2"), Duration::from_secs(5))), "keys", "an unknown key id waits for REFETCH_AFTER");
+        assert_eq!(s(&cache_answer(&ok, Some("k2"), REFETCH_AFTER)), "miss");
+        assert_eq!(s(&cache_answer(&ok, Some("k1"), KEY_CACHE)), "miss");
+        let bad = Cached { at: Instant::now(), got: Err("down".into()) };
+        assert_eq!(s(&cache_answer(&bad, None, Duration::from_secs(5))), "failed");
+        assert_eq!(s(&cache_answer(&bad, None, REFETCH_AFTER)), "miss");
+    }
 }

@@ -7,7 +7,7 @@
 use super::policy;
 use super::sign::{self, Refusal};
 use super::wire::Delivery;
-use super::{coded, inbox, PolicyRow, INBOX, WELL_KNOWN};
+use super::{coded, inbox, Cache, PolicyRow, INBOX, WELL_KNOWN};
 use crate::http::{ApiError, Auth, JsonIn, PortalState};
 use crate::model::*;
 use crate::perm::{self, Perm, Target};
@@ -88,16 +88,11 @@ async fn inbox_inner(s: &PortalState, req: Request) -> Result<Value, Response> {
     if fed.identity().is_some_and(|me| me.host == host) {
         return Err(api(refused(Refusal::UnknownKey)));
     }
-    let key_id = claim.key_id.clone();
-    let Ok(_lookup) = fed.lookups.try_acquire() else {
-        return Err(crate::ratelimit::Limited { retry_after_secs: 1 }.into_response());
+    let keys = match fed.cached_peer(&host, Some(&claim.key_id)) {
+        Cache::Keys(_, keys) => keys,
+        Cache::Failed(_) => return Err(api(refused(Refusal::UnknownKey))),
+        Cache::Miss => fetch_keys(s, &host, limits.enabled).await?,
     };
-    let lookup = {
-        let s = s.clone();
-        let host = host.clone();
-        tokio::task::spawn_blocking(move || s.federation().peer(&host, Some(&key_id))).await.map_err(|e| api(ApiError(MiniError::internal(e.to_string()))))?
-    };
-    let keys = lookup.map_err(|_| api(refused(Refusal::UnknownKey)))?.1;
     let created_ms = claim.created.saturating_mul(1000);
     let key = keys.iter().find(|k| k.id == claim.key_id && k.covers(created_ms)).ok_or_else(|| api(refused(Refusal::UnknownKey)))?;
     if !claim.verify(&key.key, "POST", &target) {
@@ -124,6 +119,38 @@ async fn inbox_inner(s: &PortalState, req: Request) -> Result<Value, Response> {
     let accepted: Vec<_> = got.accepted.into_iter().map(|a| super::wire::with_host(a, &me)).collect();
     let refused: Vec<_> = got.refused.into_iter().map(|r| inbox::RefusedTo { to: super::wire::with_host(r.to, &me), ..r }.to_json()).collect();
     Ok(json!({"accepted": accepted, "refused": refused}))
+}
+
+/// Fetches `host`'s keys for a request nobody has verified yet, so only within bounds: for a portal some enabled org here
+/// could admit, at most [`crate::ratelimit::RateLimits::fed_fetch`] per registrable domain, and [`super::KEY_LOOKUPS`] at
+/// once. The slot is held for the fetch alone.
+#[allow(clippy::result_large_err)]
+async fn fetch_keys(s: &PortalState, host: &Host, limited: bool) -> Result<Vec<super::keys::PublicKey>, Response> {
+    let fed = s.federation();
+    let unknown = || refused(Refusal::UnknownKey).into_response();
+    let (gen, cached) = fed.admitting();
+    let admitting = match cached {
+        Some(a) => a,
+        None => fed.set_admitting(gen, s.store.read(|tx| tx.fed_policies_enabled()).await.map_err(|e| ApiError(e).into_response())?),
+    };
+    let peer = policy::Peer::Remote(host.clone());
+    if !admitting.iter().any(|p| p.reaches(&peer, None)) {
+        return Err(unknown());
+    }
+    if limited {
+        s.inner.limiter.check(Class::FedFetch, &super::domain_of(host)).map_err(IntoResponse::into_response)?;
+    }
+    let Ok(slot) = fed.lookups.try_acquire() else {
+        return Err(crate::ratelimit::Limited { retry_after_secs: 1 }.into_response());
+    };
+    let (state, h) = (s.clone(), host.clone());
+    let got = tokio::task::spawn_blocking(move || state.federation().fetch_now(&h)).await;
+    drop(slot);
+    match got {
+        Ok(Ok((_, keys))) => Ok(keys),
+        Ok(Err(_)) => Err(unknown()),
+        Err(e) => Err(ApiError(MiniError::internal(e.to_string())).into_response()),
+    }
 }
 
 // ---------------------------------------------------------------- settings
@@ -187,6 +214,7 @@ async fn put_org(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<St
             policy_json(tx, &c.user, &o)
         })
         .await?;
+    s.federation().policies_changed();
     Ok(Json(json!({"portal": portal, "org": v["org"], "policy": v["policy"], "canEdit": v["canEdit"]})))
 }
 

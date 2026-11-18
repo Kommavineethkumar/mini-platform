@@ -42,6 +42,8 @@ pub enum Class {
     FedPortal,
     /// Deliveries from one remote sender address.
     FedSender,
+    /// Key fetches for unverified inbox requests, per registrable domain of the portal they name.
+    FedFetch,
 }
 
 impl Class {
@@ -53,6 +55,7 @@ impl Class {
             Class::FedInbox => "fed-inbox",
             Class::FedPortal => "fed-portal",
             Class::FedSender => "fed-sender",
+            Class::FedFetch => "fed-fetch",
         }
     }
 }
@@ -69,6 +72,7 @@ pub struct RateLimits {
     pub fed_inbox: Bucket,
     pub fed_portal: Bucket,
     pub fed_sender: Bucket,
+    pub fed_fetch: Bucket,
     /// Trust the last `X-Forwarded-For` entry as the client address (only behind your own reverse proxy).
     pub trust_proxy: bool,
 }
@@ -84,6 +88,7 @@ impl Default for RateLimits {
             fed_inbox: Bucket::new(600, Duration::from_millis(100)),
             fed_portal: Bucket::new(300, Duration::from_millis(200)),
             fed_sender: Bucket::new(30, Duration::from_secs(2)),
+            fed_fetch: Bucket::new(10, Duration::from_secs(6)),
             trust_proxy: false,
         }
     }
@@ -112,6 +117,7 @@ impl RateLimits {
             Class::FedInbox => self.fed_inbox,
             Class::FedPortal => self.fed_portal,
             Class::FedSender => self.fed_sender,
+            Class::FedFetch => self.fed_fetch,
         }
     }
 }

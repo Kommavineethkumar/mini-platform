@@ -390,6 +390,8 @@ pub trait Tx {
     // federation (docs/design/company-and-federation.md § 3)
     fn fed_policy(&mut self, org_id: &str) -> MiniResult<Option<crate::federation::PolicyRow>>;
     fn fed_put_policy(&mut self, row: &crate::federation::PolicyRow) -> MiniResult<()>;
+    /// Every enabled org's policy.
+    fn fed_policies_enabled(&mut self) -> MiniResult<Vec<crate::federation::policy::OrgPolicy>>;
     /// The org a person chose to receive outside mail in (it may no longer be one they are active in).
     fn fed_receive_org(&mut self, user_id: &str) -> MiniResult<Option<String>>;
     fn fed_put_receive_org(&mut self, user_id: &str, org_id: Option<&str>, at: i64) -> MiniResult<()>;

@@ -721,3 +721,60 @@ fn policy_entries_for_this_portals_orgs_follow_the_org_not_its_slug() {
     let in_b: Vec<String> = mailbox(&p, &b).iter().flat_map(|c| history(&p, &b, c["id"].as_str().unwrap())).map(|m| m["body"].as_str().unwrap().to_string()).collect();
     assert_eq!(in_b, ["still us"]);
 }
+
+/// Review finding 2: unverified requests naming a portal that never answers hold every key lookup. A peer whose keys
+/// are cached is still answered at once: a lookup slot is taken only while keys are fetched.
+#[test]
+fn slow_key_lookups_do_not_lock_out_a_cached_peer() {
+    let p1 = start_federated(true, None);
+    let p2 = start_federated(true, None);
+    let (h1, h2) = (host(&p1), host(&p2));
+    let a = new_org(&p1, "alice@acme.test", "acme");
+    let b = new_org(&p2, "bob@beta.test", "beta");
+    // A tarpit: accepts connections and never answers. Beta admits it, so it passes every check before the fetch.
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let tarpit = format!("127.0.0.1:{}", l.local_addr().unwrap().port());
+    std::thread::spawn(move || {
+        let mut held = Vec::new();
+        for s in l.incoming() {
+            held.push(s);
+        }
+    });
+    let inbox = format!("{}/fed/v1/inbox", root(&p2));
+    let now = mini_portal::mini_contract::now_ms() / 1000;
+    let claim = |i: usize| {
+        let (inbox, tarpit) = (inbox.clone(), tarpit.clone());
+        move || {
+            let junk = ed25519_dalek::SigningKey::from_bytes(&[9; 32]);
+            let s = sign::sign(&junk, &format!("{tarpit}#k"), "POST", &inbox, b"{}", now, &format!("nonce-slow-{i:04}"));
+            let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).proxy(None).build().into();
+            let res = agent.post(&inbox).header("content-digest", &s.content_digest).header("signature-input", &s.signature_input).header("signature", &s.signature).send(&b"{}"[..]);
+            res.map(|r| r.status().as_u16()).unwrap_or(0)
+        }
+    };
+    // A portal no org here admits is not even asked for its keys.
+    let t = std::time::Instant::now();
+    assert_eq!(claim(100)(), 401);
+    assert!(t.elapsed() < Duration::from_secs(1), "refused without a lookup, in {:?}", t.elapsed());
+    allow(&p2, &b, &[&h1, &tarpit], &[]);
+    let (alice, bob) = (format!("user:{}@{h1}", a.user), format!("user:{}@{h2}", b.user));
+    assert_eq!(signed_by(&p1, &p2, &delivery(&h1, &alice, &bob, 1), "nonce-prime-001").0, 200, "the peer's keys are cached now");
+    let slow: Vec<_> = (0..8).map(|i| std::thread::spawn(claim(i))).collect();
+    std::thread::sleep(Duration::from_millis(700));
+    let t = std::time::Instant::now();
+    let legit = signed_by(&p1, &p2, &delivery(&h1, &alice, &bob, 2), "nonce-legit-002");
+    assert_eq!(legit.0, 200, "{}", legit.2);
+    assert!(t.elapsed() < Duration::from_secs(2), "answered in {:?}", t.elapsed());
+    let slow: Vec<u16> = slow.into_iter().map(|h| h.join().unwrap()).collect();
+    assert!(slow.iter().all(|s| *s == 401 || *s == 429), "{slow:?}");
+
+    // Fetches are limited per registrable domain, so other ports (or names) under it do not get more.
+    allow(&p2, &b, &["*"], &[]);
+    state(&p2).set_rate_limits(RateLimits { fed_fetch: Bucket::new(1, Duration::from_secs(60)), ..RateLimits::default() });
+    let named = |port: u16, n: &str| {
+        let junk = ed25519_dalek::SigningKey::from_bytes(&[9; 32]);
+        post_signed(&p2, &junk, &format!("127.0.0.1:{port}#k"), b"{}", b"{}", now, n).0
+    };
+    assert_eq!(named(1, "nonce-port-0001"), 401, "nothing listens there");
+    assert_eq!(named(2, "nonce-port-0002"), 429, "the same domain, already fetched once");
+}

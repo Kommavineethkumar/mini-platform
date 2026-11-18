@@ -2970,6 +2970,12 @@ impl Tx for SqliteTx<'_> {
         )?;
         Ok(())
     }
+    fn fed_policies_enabled(&mut self) -> MiniResult<Vec<crate::federation::policy::OrgPolicy>> {
+        self.many("SELECT allow_json, deny_json FROM fed_org_policy WHERE enabled = 1", params![], |r| {
+            let list = |i: usize| -> rusqlite::Result<Vec<String>> { Ok(serde_json::from_str(&r.get::<_, String>(i)?).unwrap_or_default()) };
+            Ok(crate::federation::policy::OrgPolicy::from_stored(true, &list(0)?, &list(1)?))
+        })
+    }
     fn fed_receive_org(&mut self, user_id: &str) -> MiniResult<Option<String>> {
         Ok(self.one("SELECT receive_org_id FROM fed_user_settings WHERE user_id = ?1", params![user_id], |r| r.get::<_, Option<String>>(0))?.flatten())
     }
