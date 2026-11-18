@@ -1417,7 +1417,7 @@ impl Tx for SqliteTx<'_> {
     fn offboarding_due(&mut self, now: i64) -> MiniResult<Vec<OrgMember>> {
         self.many(
             &format!(
-                "SELECT {MEMBER_COLS} FROM org_members m WHERE m.status = 'offboarding' AND m.offboard_at <= ?1"
+                "SELECT {MEMBER_COLS} FROM org_members m WHERE m.status = 'offboarding' AND m.offboard_at <= ?1 ORDER BY m.offboard_at, m.org_id, m.user_id"
             ),
             [now],
             |r| member_row_at(r, 0),

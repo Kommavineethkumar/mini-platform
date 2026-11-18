@@ -58,6 +58,7 @@ pub trait Tx {
     fn upsert_org_member(&mut self, m: &OrgMember) -> MiniResult<()>;
     fn org_member(&mut self, org_id: &str, user_id: &str) -> MiniResult<Option<OrgMember>>;
     fn org_members(&mut self, org_id: &str) -> MiniResult<Vec<(OrgMember, User)>>;
+    /// Offboarding members whose time is at or before `now`, earliest first.
     fn offboarding_due(&mut self, now: i64) -> MiniResult<Vec<OrgMember>>;
 
     // workspaces and projects

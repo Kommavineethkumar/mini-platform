@@ -418,3 +418,29 @@ fn a_guest_cannot_manage_or_hand_out_work() {
     let r = p.patch(&format!("/tasks/{task}"), &c.dee.0, to_ana);
     assert_eq!(r.0, 403, "{}", r.1);
 }
+
+fn sweep(p: &TestPortal, at: i64) -> usize {
+    let state = p.portal.as_ref().unwrap().state().clone();
+    p.rt.block_on(state.store.write(move |tx| mini_portal::service::orgs::process_due_offboarding(tx, at))).unwrap()
+}
+
+/// C ← A ← B ← D, with A and B leaving in the same sweep in either order: D ends under C.
+#[test]
+fn one_sweep_offboarding_a_manager_and_their_report_keeps_the_chain() {
+    for a_first in [true, false] {
+        let p = start();
+        let c = company(&p);
+        let (a, b, cc, d) = (&c.ana.1, &c.ben.1, &c.cai.1, &c.dee.1);
+        for (who, to) in [(a, cc), (b, a), (d, b)] {
+            p.ok(member(&p, &c, who, json!({"managerUserId": to})));
+        }
+        let soon = mini_portal::mini_contract::now_ms() + 3_600_000;
+        let (a_at, b_at) = if a_first { (soon, soon + 1) } else { (soon + 1, soon) };
+        for (who, at) in [(a, a_at), (b, b_at)] {
+            p.ok(p.post(&format!("/orgs/{}/members/{who}/offboard", c.w.org), &c.w.op, json!({"at": at})));
+        }
+        assert_eq!(sweep(&p, soon + 10), 2);
+        assert_eq!(manager_of(&p, &c, d), json!(cc), "A first: {a_first}");
+        assert_eq!(sweep(&p, soon + 20), 0, "nothing is due twice");
+    }
+}

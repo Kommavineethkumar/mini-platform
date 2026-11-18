@@ -430,12 +430,16 @@ pub fn finalize_removal(
     Ok(m)
 }
 
-/// Completes offboardings whose time has come. Run periodically by the server.
+/// Completes offboardings whose time has come. Run periodically by the server. Each row is read again before it is
+/// finalized: finalizing one person moves their reports (who may be due in the same sweep) to a new manager.
 pub fn process_due_offboarding(tx: &mut dyn Tx, now: i64) -> MiniResult<usize> {
-    let due = tx.offboarding_due(now)?;
-    let n = due.len();
-    for m in due {
+    let mut n = 0;
+    for due in tx.offboarding_due(now)? {
+        let Some(m) = tx.org_member(&due.org_id, &due.user_id)?.filter(|m| m.status == MemberStatus::Offboarding) else {
+            continue;
+        };
         finalize_removal(tx, None, m)?;
+        n += 1;
     }
     tx.delete_expired_tokens(now)?;
     Ok(n)
