@@ -2,8 +2,8 @@
   {
     "packageId": "dev.mini.agent",
     "version": "1.6.0",
-    "sha256": "b76f803ff51c861ce43ca80c17671e13d8b5289778de036d327f6fc035222fc5",
-    "size": 696319,
+    "sha256": "066a6ce3e89e4701fc65b596fedb13f044539190b028ca7c9733842326ea2269",
+    "size": 696957,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
@@ -5252,8 +5252,8 @@
   {
     "packageId": "dev.mini.canvas",
     "version": "0.1.0",
-    "sha256": "78538e13a58d0180b634e7cd19665d383903750d4958ffddb83bb93f7c15c043",
-    "size": 159687,
+    "sha256": "7a8e785cafdff4dafe236757da50414ac9babb8ee69340de295476194bcb4b7b",
+    "size": 160262,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
