@@ -96,7 +96,12 @@ impl IntoResponse for ApiError {
         if status.is_server_error() {
             tracing::error!(code = ?self.0.code, message = %self.0.message, "portal request failed");
         }
-        (status, Json(self.0.to_body())).into_response()
+        let wait_ms = self.0.detail.as_ref().and_then(|d| d["retryAfterMs"].as_i64()).filter(|_| self.0.code == ErrorCode::RateLimited);
+        let mut res = (status, Json(self.0.to_body())).into_response();
+        if let Some(v) = wait_ms.and_then(|ms| axum::http::HeaderValue::from_str(&((ms + 999) / 1000).max(1).to_string()).ok()) {
+            res.headers_mut().insert(axum::http::header::RETRY_AFTER, v);
+        }
+        res
     }
 }
 

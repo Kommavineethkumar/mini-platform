@@ -44,11 +44,13 @@ pub struct Config {
     pub insecure_local: bool,
     /// The first retry wait; doubles up to [`outbox::MAX_RETRY_MS`].
     pub retry_base_ms: i64,
+    /// Outbox rows waiting per org and per sender before sending outside the org is refused.
+    pub max_pending: (i64, i64),
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Config { enabled: false, insecure_local: false, retry_base_ms: outbox::FIRST_RETRY_MS }
+        Config { enabled: false, insecure_local: false, retry_base_ms: outbox::FIRST_RETRY_MS, max_pending: (outbox::MAX_PENDING_ORG, outbox::MAX_PENDING_SENDER) }
     }
 }
 
@@ -63,6 +65,7 @@ impl Config {
             enabled: enabled.unwrap_or_else(|| on("MINI_PORTAL_FEDERATION")),
             insecure_local,
             retry_base_ms: if insecure_local { retry.unwrap_or(outbox::FIRST_RETRY_MS) } else { outbox::FIRST_RETRY_MS },
+            ..Config::default()
         }
     }
 }
@@ -162,8 +165,16 @@ pub struct Federation {
     keys: RwLock<Option<Arc<KeyRing>>>,
     peers: Mutex<HashMap<Host, Cached>>,
     wake: tokio::sync::Notify,
-    /// One delivery pass at a time (the worker and tests).
+    wake_local: tokio::sync::Notify,
+    /// One delivery pass to other portals at a time (the worker and tests).
     pub(crate) pass: tokio::sync::Mutex<()>,
+    /// One delivery pass to this portal's other orgs at a time.
+    pub(crate) pass_local: tokio::sync::Mutex<()>,
+    /// Portals with rows on their way, which a new pass leaves alone; `done` when that set empties.
+    on_the_way: Mutex<std::collections::HashSet<Peer>>,
+    done: tokio::sync::Notify,
+    /// Deliveries to other portals at once ([`outbox::PARALLEL`]).
+    pub(crate) sending: Arc<tokio::sync::Semaphore>,
     /// When old nonces and finished outbox rows were last cleared (ms).
     pub(crate) swept_at: std::sync::atomic::AtomicI64,
     pub(crate) lookups: tokio::sync::Semaphore,
@@ -180,7 +191,12 @@ impl Default for Federation {
             keys: RwLock::new(None),
             peers: Mutex::new(HashMap::new()),
             wake: tokio::sync::Notify::new(),
+            wake_local: tokio::sync::Notify::new(),
             pass: tokio::sync::Mutex::new(()),
+            pass_local: tokio::sync::Mutex::new(()),
+            on_the_way: Mutex::new(Default::default()),
+            done: tokio::sync::Notify::new(),
+            sending: Arc::new(tokio::sync::Semaphore::new(outbox::PARALLEL)),
             swept_at: std::sync::atomic::AtomicI64::new(0),
             lookups: tokio::sync::Semaphore::new(KEY_LOOKUPS),
             admitting: RwLock::new(None),
@@ -222,7 +238,7 @@ impl Federation {
         let c = self.config();
         // Without keys this portal cannot sign, so it reaches only its own other orgs.
         let host = if self.keys().is_some() { self.identity().map(|i| i.host) } else { None };
-        FedCtx { enabled: c.enabled, host }
+        FedCtx { enabled: c.enabled, host, max_pending: c.max_pending }
     }
 
     pub fn inbox_url(&self) -> Option<String> {
@@ -238,13 +254,25 @@ impl Federation {
         }))
     }
 
-    /// Delivery is due: run a pass now rather than at the next tick.
+    /// Delivery is due: run the passes now rather than at the next tick.
     pub fn wake(&self) {
         self.wake.notify_one();
+        self.wake_local.notify_one();
     }
 
-    pub(crate) async fn woken(&self) {
-        self.wake.notified().await;
+    /// Until no portal has rows on their way.
+    pub(crate) async fn on_the_way_done(&self) {
+        loop {
+            let done = self.done.notified();
+            if self.on_the_way.lock().unwrap_or_else(|e| e.into_inner()).is_empty() {
+                return;
+            }
+            done.await;
+        }
+    }
+
+    pub(crate) async fn woken(&self, local: bool) {
+        if local { self.wake_local.notified().await } else { self.wake.notified().await }
     }
 
     /// Some org's policy changed: the next [`Federation::admitting`] reads them again.
@@ -355,18 +383,45 @@ impl Federation {
     }
 }
 
+/// A portal's rows on their way: while it lives, no other pass starts on that portal.
+pub(crate) struct OnTheWay {
+    state: crate::http::PortalState,
+    host: Peer,
+}
+
+impl OnTheWay {
+    /// `None` when `host` already has rows on their way.
+    pub(crate) fn start(state: crate::http::PortalState, host: Peer) -> Option<OnTheWay> {
+        let new = state.federation().on_the_way.lock().unwrap_or_else(|e| e.into_inner()).insert(host.clone());
+        new.then_some(OnTheWay { state, host })
+    }
+}
+
+impl Drop for OnTheWay {
+    fn drop(&mut self) {
+        let fed = self.state.federation();
+        let mut set = fed.on_the_way.lock().unwrap_or_else(|e| e.into_inner());
+        set.remove(&self.host);
+        if set.is_empty() {
+            fed.done.notify_waiters();
+        }
+    }
+}
+
 // ---------------------------------------------------------------- what the message service sees
 
 /// Federation as one request sees it: is it on, and this portal's host (`None` when it cannot reach other portals).
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct FedCtx {
     pub enabled: bool,
     pub host: Option<Host>,
+    /// [`Config::max_pending`].
+    pub max_pending: (i64, i64),
 }
 
 impl FedCtx {
     pub fn off() -> FedCtx {
-        FedCtx::default()
+        FedCtx { enabled: false, host: None, max_pending: Config::default().max_pending }
     }
 
     /// An address someone typed with this portal's own host is the local address.
@@ -521,6 +576,8 @@ pub struct OutboxRow {
     pub org_id: String,
     pub conversation_id: String,
     pub message_id: String,
+    /// Who wrote the message (a user id), for [`Config::max_pending`].
+    pub sender_id: String,
     pub dest: Peer,
     /// A [`wire::Delivery`] as this portal stores it (see [`wire`]).
     pub payload: String,

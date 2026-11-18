@@ -1,8 +1,15 @@
 //! Sending (docs/design/company-and-federation.md § 3, Delivery): a message for anyone outside its org is written to
 //! `fed_outbox` in the transaction that stores it, one row per destination (`local` for this portal's other orgs, else a
 //! portal host). A background pass delivers due rows, outside any transaction: in process for `local`, signed over HTTPS
-//! otherwise. A failure is retried after 1 minute, doubling up to 1 hour; after 5 days, or when the receiver refuses for
-//! good, the sender's conversation gets a "not delivered" notice. Delivery is at least once; the inbox stores once.
+//! otherwise. A failure is retried after 1 minute, doubling up to 1 hour (a receiver's `Retry-After` up to that hour too);
+//! 5 days after the message was written, or when the receiver refuses for good, the sender's conversation gets a "not
+//! delivered" notice. Delivery is at least once; the inbox stores once.
+//!
+//! Rows for this portal's other orgs are delivered in a pass of their own, so they never wait behind another portal.
+//! Other portals are sent to at once, [`PER_HOST`] rows at a time each and [`PER_HOST_PASS`] per pass; once a row for a
+//! portal does not get through, that portal's other rows wait for its next try instead of each waiting out a timeout.
+//! An org has at most [`MAX_PENDING_ORG`] rows waiting and a person [`MAX_PENDING_SENDER`]; past that, sending to anyone
+//! outside the org is refused for a while (`429 outbox_full`).
 
 use super::inbox::{self, RefusedTo};
 use super::policy::Peer;
@@ -14,23 +21,40 @@ use crate::model::*;
 use crate::ratelimit::Class;
 use crate::service::messages;
 use crate::store::Tx;
-use mini_contract::{new_id, ErrorCode, MiniResult};
+use mini_contract::{new_id, ErrorCode, MiniError, MiniResult};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
 pub const FIRST_RETRY_MS: i64 = 60 * 1000;
 pub const MAX_RETRY_MS: i64 = 3600 * 1000;
 pub const GIVE_UP_MS: i64 = 5 * 24 * 3600 * 1000;
-/// Rows looked at per pass.
+/// Rows looked at per pass, for each of the two passes (this portal's other orgs, other portals).
 pub const BATCH: usize = 50;
+/// Rows sent to one portal at once.
+pub const PER_HOST: usize = 2;
+/// Rows for one portal per pass.
+pub const PER_HOST_PASS: usize = 8;
+/// Deliveries to other portals at once.
+pub const PARALLEL: usize = 16;
+/// Rows waiting to go out, per org and per sender, before sending outside the org is refused.
+pub const MAX_PENDING_ORG: i64 = 10_000;
+pub const MAX_PENDING_SENDER: i64 = 1_000;
 
-/// When to try a row again after its `attempts`-th failure, or `None` to give up. The receiver's `Retry-After` is a floor.
+/// When a row written at `created_at` is given up on.
+pub fn deadline(created_at: i64) -> i64 {
+    created_at.saturating_add(GIVE_UP_MS)
+}
+
+/// When to try a row again after its `attempts`-th failure, or `None` to give up. The receiver's `Retry-After` is a floor,
+/// up to [`MAX_RETRY_MS`]; no try is later than the [`deadline`], which is the last.
 pub fn next_try(created_at: i64, attempts: i64, now: i64, retry_after_ms: Option<i64>, base_ms: i64) -> Option<i64> {
-    if now - created_at >= GIVE_UP_MS {
+    let last = deadline(created_at);
+    if now >= last {
         return None;
     }
     let wait = base_ms.saturating_mul(1i64 << (attempts - 1).clamp(0, 30)).min(MAX_RETRY_MS);
-    Some(now + wait.max(retry_after_ms.unwrap_or(0)))
+    let floor = retry_after_ms.unwrap_or(0).clamp(0, MAX_RETRY_MS);
+    Some(now.saturating_add(wait.max(floor)).min(last))
 }
 
 // ---------------------------------------------------------------- writing
@@ -40,10 +64,19 @@ fn message_ref(tx: &mut dyn Tx, id: &str) -> MiniResult<FedId> {
     Ok(tx.fed_message_key(id)?.and_then(|k| FedId::parse(&k)).unwrap_or_else(|| FedId::local(id)))
 }
 
-/// Queues `m` for every destination in `outside` (the conversation's members outside its org, by destination).
-pub fn enqueue(tx: &mut dyn Tx, org: &Org, conv: &ConversationRow, m: &MessageRow, outside: BTreeMap<Peer, Vec<Address>>) -> MiniResult<usize> {
+/// Queues `m` for every destination in `outside` (the conversation's members outside its org, by destination), within
+/// `caps` (rows waiting for the org, and for the sender).
+pub fn enqueue(tx: &mut dyn Tx, org: &Org, conv: &ConversationRow, m: &MessageRow, outside: BTreeMap<Peer, Vec<Address>>, caps: (i64, i64)) -> MiniResult<usize> {
     if outside.is_empty() {
         return Ok(0);
+    }
+    let (for_org, for_sender) = tx.fed_outbox_pending(&org.id, &m.sender_id)?;
+    if for_org + outside.len() as i64 > caps.0 || for_sender + outside.len() as i64 > caps.1 {
+        return Err(super::coded(
+            MiniError::new(ErrorCode::RateLimited, "Too much mail to people outside this organization is still waiting to be delivered. Try again later."),
+            "outbox_full",
+            json!({"retryAfterMs": FIRST_RETRY_MS}),
+        ));
     }
     let conversation = ConversationRef { id: super::origin_of(tx, &conv.id)?, kind: conv.kind, title: conv.title.clone() };
     let reply_to = match &m.reply_to {
@@ -68,6 +101,7 @@ pub fn enqueue(tx: &mut dyn Tx, org: &Org, conv: &ConversationRow, m: &MessageRo
             org_id: org.id.clone(),
             conversation_id: conv.id.clone(),
             message_id: m.id.clone(),
+            sender_id: m.sender_id.clone(),
             dest,
             payload: serde_json::to_string(&d).map_err(|e| mini_contract::MiniError::internal(e.to_string()))?,
             attempts: 0,
@@ -100,32 +134,167 @@ pub struct Pass {
     pub retried: usize,
     pub refused: usize,
     pub failed: usize,
+    /// Not tried: an earlier row for the same portal did not get through in this pass.
+    pub deferred: usize,
 }
 
-/// Delivers every row due at `now`. One pass at a time; does nothing while federation is off.
+impl Pass {
+    fn add(&mut self, o: Pass) {
+        self.delivered += o.delivered;
+        self.retried += o.retried;
+        self.refused += o.refused;
+        self.failed += o.failed;
+        self.deferred += o.deferred;
+    }
+}
+
+/// Delivers every row due at `now`: this portal's other orgs, then other portals. Does nothing while federation is off.
 pub async fn deliver_due(state: &PortalState, now: i64) -> MiniResult<Pass> {
+    let mut pass = deliver_local(state, now).await?;
+    pass.add(deliver_remote(state, now).await?);
+    Ok(pass)
+}
+
+/// Rows for this portal's other orgs: one short transaction each. One such pass at a time.
+pub async fn deliver_local(state: &PortalState, now: i64) -> MiniResult<Pass> {
     let fed = state.federation();
     if !fed.config().enabled {
         return Ok(Pass::default());
     }
-    let _one = fed.pass.lock().await;
-    let rows = state.store.read(move |tx| tx.fed_outbox_due(now, BATCH)).await?;
+    let _one = fed.pass_local.lock().await;
+    let rows = state.store.read(move |tx| tx.fed_outbox_due(now, BATCH, BATCH, true)).await?;
     let mut pass = Pass::default();
     for row in rows {
         let drafts = deliver(state, row, now, &mut pass).await?;
-        for d in drafts {
-            state.events().publish_message_created(d);
+        publish(state, drafts);
+    }
+    sweep(state, now).await?;
+    Ok(pass)
+}
+
+fn publish(state: &PortalState, drafts: Vec<MessageDraft>) {
+    for d in drafts {
+        state.events().publish_message_created(d);
+    }
+}
+
+/// Rows for other portals due at `now`, and waits for them: every due row has been tried (or deferred) when it returns.
+pub async fn deliver_remote(state: &PortalState, now: i64) -> MiniResult<Pass> {
+    let mut pass = Pass::default();
+    loop {
+        let (tasks, skipped) = start_remote(state, now).await?;
+        for t in tasks {
+            pass.add(t.await.map_err(|e| MiniError::internal(format!("delivery task failed: {e}")))??);
+        }
+        if skipped == 0 {
+            return Ok(pass);
+        }
+        // Some portal had rows on their way from another pass: once they are done, look again.
+        state.federation().on_the_way_done().await;
+    }
+}
+
+/// Starts delivering the rows for other portals due at `now` (see the module), each portal's in a task of its own, and
+/// returns the tasks and how many due rows it left because their portal already had rows on their way. Selecting rows is
+/// one pass at a time; sending is not, so a slow portal never holds up rows for the others.
+pub async fn start_remote(state: &PortalState, now: i64) -> MiniResult<(Vec<tokio::task::JoinHandle<MiniResult<Pass>>>, usize)> {
+    let fed = state.federation();
+    if !fed.config().enabled {
+        return Ok((Vec::new(), 0));
+    }
+    let _one = fed.pass.lock().await;
+    let rows = state.store.read(move |tx| tx.fed_outbox_due(now, BATCH, PER_HOST_PASS, false)).await?;
+    let mut by_host: BTreeMap<Peer, Vec<OutboxRow>> = BTreeMap::new();
+    for row in rows {
+        by_host.entry(row.dest.clone()).or_default().push(row);
+    }
+    let mut skipped = 0;
+    let mut tasks = Vec::new();
+    for (host, rows) in by_host {
+        let Some(guard) = super::OnTheWay::start(state.clone(), host) else {
+            skipped += rows.len();
+            continue;
+        };
+        let state = state.clone();
+        tasks.push(tokio::spawn(async move {
+            let _guard = guard;
+            host_rows(&state, rows, now).await
+        }));
+    }
+    Ok((tasks, skipped))
+}
+
+/// One portal's rows, [`PER_HOST`] at a time. Once one does not get through, the rest wait for its next try.
+async fn host_rows(state: &PortalState, rows: Vec<OutboxRow>, now: i64) -> MiniResult<Pass> {
+    let slots = state.federation().sending.clone();
+    let mut pass = Pass::default();
+    let base = state.federation().config().retry_base_ms;
+    let mut rest = rows.into_iter();
+    loop {
+        let round: Vec<OutboxRow> = rest.by_ref().take(PER_HOST).collect();
+        if round.is_empty() {
+            return Ok(pass);
+        }
+        let tries = round.into_iter().map(|row| {
+            let slots = slots.clone();
+            async move {
+                let _slot = slots.acquire_owned().await;
+                let outcome = attempt_remote(state, &row, now).await;
+                (row, outcome)
+            }
+        });
+        let mut stalled: Option<(i64, String)> = None;
+        for (row, outcome) in futures_util::future::join_all(tries).await {
+            if let Outcome::Retry(why, after) = &outcome {
+                let until = next_try(row.created_at, row.attempts + 1, now, *after, base).unwrap_or(now + base);
+                stalled = Some(stalled.map_or((until, why.clone()), |(u, w)| (u.min(until), w)));
+            }
+            publish(state, record_now(state, row, outcome, now, &mut pass).await?);
+        }
+        if let Some((until, why)) = stalled {
+            for row in rest {
+                publish(state, defer(state, row, until, &why, now, &mut pass).await?);
+            }
+            return Ok(pass);
         }
     }
-    // A pass runs on every send; clearing old rows once a minute is enough.
+}
+
+/// `row` waits until `until` without a try, unless it is past its [`deadline`]: then it is given up on, with the notice.
+async fn defer(state: &PortalState, row: OutboxRow, until: i64, why: &str, now: i64, pass: &mut Pass) -> MiniResult<Vec<MessageDraft>> {
+    if now >= deadline(row.created_at) {
+        return record_now(state, row, Outcome::Retry(why.to_string(), None), now, pass).await;
+    }
+    pass.deferred += 1;
+    let (id, attempts, at, why) = (row.id.clone(), row.attempts, until.min(deadline(row.created_at)), format!("not tried: {why}"));
+    state.store.write(move |tx| tx.fed_outbox_update(&id, OutboxState::Pending, attempts, at, Some(&why))).await?;
+    Ok(Vec::new())
+}
+
+async fn attempt_remote(state: &PortalState, row: &OutboxRow, now: i64) -> Outcome {
+    let d: Delivery = match serde_json::from_str(&row.payload) {
+        Ok(d) => d,
+        Err(e) => return Outcome::Refused("bad_delivery".into(), e.to_string()),
+    };
+    let Peer::Remote(host) = row.dest.clone() else {
+        return Outcome::Refused("bad_delivery".into(), "not a row for another portal".into());
+    };
+    let fed_state = state.clone();
+    tokio::task::spawn_blocking(move || post(&fed_state, &host, d, now)).await.unwrap_or_else(|e| Outcome::Retry(format!("delivery task failed: {e}"), None))
+}
+
+/// Old nonces and finished rows go; a pass runs on every send, so once a minute is enough.
+async fn sweep(state: &PortalState, now: i64) -> MiniResult<()> {
+    let fed = state.federation();
     if now - fed.swept_at.load(std::sync::atomic::Ordering::Relaxed) >= 60_000 {
         fed.swept_at.store(now, std::sync::atomic::Ordering::Relaxed);
         let nonces = now - 2 * super::sign::MAX_SKEW_SECS * 1000;
         state.store.write(move |tx| tx.fed_sweep(nonces, now - GIVE_UP_MS)).await?;
     }
-    Ok(pass)
+    Ok(())
 }
 
+/// One row for another org of this portal.
 async fn deliver(state: &PortalState, row: OutboxRow, now: i64, pass: &mut Pass) -> MiniResult<Vec<MessageDraft>> {
     let d: Delivery = match serde_json::from_str(&row.payload) {
         Ok(d) => d,
@@ -162,16 +331,15 @@ async fn deliver(state: &PortalState, row: OutboxRow, now: i64, pass: &mut Pass)
                         return Ok(drafts);
                     }
                     Err(e) if matches!(e.code, ErrorCode::Internal | ErrorCode::Conflict) => Outcome::Retry(e.message, None),
+                    Err(e) if e.code == ErrorCode::RateLimited => {
+                        let after = e.detail.as_ref().and_then(|d| d["retryAfterMs"].as_i64());
+                        Outcome::Retry("rate_limited".into(), after)
+                    }
                     Err(e) => Outcome::Refused(code_of(&e), e.message),
                 }
             }
         }
-        Peer::Remote(host) => {
-            let fed_state = state.clone();
-            tokio::task::spawn_blocking(move || post(&fed_state, &host, d, now))
-                .await
-                .unwrap_or_else(|e| Outcome::Retry(format!("delivery task failed: {e}"), None))
-        }
+        Peer::Remote(_) => attempt_remote(state, &row, now).await,
     };
     record_now(state, row, outcome, now, pass).await
 }
@@ -184,7 +352,7 @@ async fn record_now(state: &PortalState, row: OutboxRow, outcome: Outcome, now: 
     match &outcome {
         Outcome::Delivered(_) => pass.delivered += 1,
         Outcome::Refused(..) => pass.refused += 1,
-        Outcome::Retry(..) if now - row.created_at >= GIVE_UP_MS => pass.failed += 1,
+        Outcome::Retry(..) if now >= deadline(row.created_at) => pass.failed += 1,
         Outcome::Retry(..) => pass.retried += 1,
     }
     if let Outcome::Retry(e, _) | Outcome::Refused(_, e) = &outcome {
@@ -291,7 +459,7 @@ fn post(state: &PortalState, host: &Host, d: Delivery, now: i64) -> Outcome {
         Err(e) => return Outcome::Retry(format!("{host}: {e}"), None),
     };
     let status = res.status().as_u16();
-    let retry_after = res.headers().get("retry-after").and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse::<i64>().ok()).map(|s| s * 1000);
+    let retry_after = retry_after_ms(res.headers().get("retry-after").and_then(|v| v.to_str().ok()));
     let answer: Value = res.into_body().with_config().limit(super::net::MAX_ANSWER_BYTES).read_json().unwrap_or(Value::Null);
     let code = answer["error"]["detail"]["code"].as_str().or(answer["error"]["code"].as_str()).unwrap_or("error").to_string();
     let why = answer["error"]["message"].as_str().unwrap_or("refused").chars().take(300).collect::<String>();
@@ -326,15 +494,30 @@ fn post(state: &PortalState, host: &Host, d: Delivery, now: i64) -> Outcome {
     }
 }
 
-/// The background task: a pass at start, whenever a message is queued, and every 30 seconds.
-pub async fn run(state: PortalState, mut stop: tokio::sync::watch::Receiver<bool>) {
+/// A `Retry-After` of whole seconds in ms, at most [`MAX_RETRY_MS`] (an HTTP date is not read).
+pub fn retry_after_ms(v: Option<&str>) -> Option<i64> {
+    v?.trim().parse::<u64>().ok().map(|s| s.min(MAX_RETRY_MS as u64 / 1000) as i64 * 1000)
+}
+
+/// The background tasks: a pass for this portal's other orgs and one for other portals, each at start, whenever a message
+/// is queued, and every 30 seconds. A slow portal never holds up the loopback.
+pub async fn run(state: PortalState, stop: tokio::sync::watch::Receiver<bool>) {
+    let local = tokio::spawn(passes(state.clone(), stop.clone(), true));
+    passes(state, stop, false).await;
+    let _ = local.await;
+}
+
+async fn passes(state: PortalState, mut stop: tokio::sync::watch::Receiver<bool>, local: bool) {
     loop {
-        if let Err(e) = deliver_due(&state, mini_contract::now_ms()).await {
-            tracing::warn!(error = %e.message, "federation: delivery pass failed");
+        let now = mini_contract::now_ms();
+        // Other portals' rows go on in tasks of their own; the next wake-up starts on whatever else is due.
+        let done = if local { deliver_local(&state, now).await.map(drop) } else { start_remote(&state, now).await.map(drop) };
+        if let Err(e) = done {
+            tracing::warn!(error = %e.message, local, "federation: delivery pass failed");
         }
         tokio::select! {
             _ = tokio::time::sleep(std::time::Duration::from_secs(30)) => {}
-            _ = state.federation().woken() => {}
+            _ = state.federation().woken(local) => {}
             _ = stop.changed() => break,
         }
     }
@@ -353,5 +536,20 @@ mod tests {
         assert_eq!(next_try(t0, 500, t0, None, FIRST_RETRY_MS), Some(t0 + MAX_RETRY_MS));
         assert!(next_try(t0, 3, t0 + GIVE_UP_MS - 1, None, FIRST_RETRY_MS).is_some());
         assert_eq!(next_try(t0, 3, t0 + GIVE_UP_MS, None, FIRST_RETRY_MS), None);
+    }
+
+    /// Review finding 4: a receiver's `Retry-After` could put a row's next try years away, past the point it should have
+    /// been given up on; no try is later than the deadline, and `Retry-After` counts up to an hour.
+    #[test]
+    fn no_try_is_later_than_the_deadline_or_an_hour_away() {
+        let t0 = 1_000_000;
+        assert_eq!(next_try(t0, 1, t0, Some(i64::MAX), FIRST_RETRY_MS), Some(t0 + MAX_RETRY_MS));
+        assert_eq!(next_try(t0, 1, t0, Some(-5), FIRST_RETRY_MS), Some(t0 + FIRST_RETRY_MS));
+        let late = deadline(t0) - 1_000;
+        assert_eq!(next_try(t0, 9, late, None, FIRST_RETRY_MS), Some(deadline(t0)), "the last try is at the deadline");
+        assert_eq!(retry_after_ms(Some("315360000")), Some(MAX_RETRY_MS));
+        assert_eq!(retry_after_ms(Some(" 30 ")), Some(30_000));
+        assert_eq!(retry_after_ms(Some("Wed, 21 Oct 2015 07:28:00 GMT")), None);
+        assert_eq!(retry_after_ms(Some("99999999999999999999999")), None);
     }
 }

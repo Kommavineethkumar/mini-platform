@@ -409,7 +409,11 @@ pub trait Tx {
     fn fed_notice(&mut self, message_id: &str) -> MiniResult<Option<serde_json::Value>>;
     /// Ignored when the message already has a row for that destination.
     fn fed_outbox_insert(&mut self, row: &crate::federation::OutboxRow) -> MiniResult<()>;
-    fn fed_outbox_due(&mut self, now: i64, limit: usize) -> MiniResult<Vec<crate::federation::OutboxRow>>;
+    /// Pending rows due at `now`, oldest first, at most `per_dest` for one destination: those for this portal's other orgs
+    /// (`local`), or those for other portals.
+    fn fed_outbox_due(&mut self, now: i64, limit: usize, per_dest: usize, local: bool) -> MiniResult<Vec<crate::federation::OutboxRow>>;
+    /// Pending rows of an org, and of a sender (a user id).
+    fn fed_outbox_pending(&mut self, org_id: &str, sender_id: &str) -> MiniResult<(i64, i64)>;
     fn fed_outbox_for_message(&mut self, message_id: &str) -> MiniResult<Vec<crate::federation::OutboxRow>>;
     fn fed_outbox_update(&mut self, id: &str, state: crate::federation::OutboxState, attempts: i64, next_at: i64, last_error: Option<&str>) -> MiniResult<()>;
     /// Someone on this portal outside the conversation's org whom it was opened to: they get its messages through the

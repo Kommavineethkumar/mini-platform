@@ -838,7 +838,7 @@ pub fn send(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: Messag
     };
     tx.message_insert(&m)?;
     tx.conversation_mark_read(&conv.id, &from, m.seq)?;
-    federation::outbox::enqueue(tx, &org, &conv, &m, outside)?;
+    federation::outbox::enqueue(tx, &org, &conv, &m, outside, fed.max_pending)?;
     for person in &people {
         // Anyone who can see an open channel's scope may join it, so a mention brings them in to read it.
         if conv.open && members.len() < MAX_MEMBERS && !answers_for(person, &members) && sees_scope(tx, person, &conv.org_id, &conv.scope)? {
@@ -926,7 +926,7 @@ mod tests {
         let other = own_address(&me, Some(Address::bot("usr_2", "b").unwrap()), &off).unwrap_err();
         assert_eq!(other.detail.unwrap()["code"], "not_your_address");
         // with federation on, another portal's bot is still not mine, and this portal's host is this portal
-        let on = FedCtx { enabled: true, host: crate::model::Host::parse("me.test") };
+        let on = FedCtx { enabled: true, host: crate::model::Host::parse("me.test"), ..FedCtx::off() };
         let remote = own_address(&me, Address::parse("bot:usr_1/b@other.test"), &on).unwrap_err();
         assert_eq!(remote.detail.unwrap()["code"], "not_your_address");
         assert_eq!(own_address(&me, Address::parse("bot:usr_1/b@me.test"), &on).unwrap(), Address::bot("usr_1", "b").unwrap());

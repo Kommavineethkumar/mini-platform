@@ -798,3 +798,104 @@ fn a_signature_created_at_the_ends_of_time_is_refused() {
     }
     assert!(mailbox(&p2, &b).is_empty());
 }
+
+/// A portal on this machine that publishes keys and then, for a delivery, never answers (`stall`) or answers `503`.
+fn fake_peer(stall: bool) -> String {
+    use base64::Engine;
+    use std::io::{Read, Write};
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let host = format!("127.0.0.1:{}", l.local_addr().unwrap().port());
+    let h = host.clone();
+    std::thread::spawn(move || {
+        for s in l.incoming() {
+            let Ok(mut s) = s else { continue };
+            let h = h.clone();
+            std::thread::spawn(move || {
+                let mut buf = [0u8; 8192];
+                let n = s.read(&mut buf).unwrap_or(0);
+                let key = base64::engine::general_purpose::STANDARD.encode(ed25519_dalek::SigningKey::from_bytes(&[7; 32]).verifying_key().to_bytes());
+                let (status, body) = if buf[..n].starts_with(b"GET /.well-known/mini-portal") {
+                    ("200 OK", json!({"host": h, "inbox": format!("http://{h}/fed/v1/inbox"), "keys": [{"id": "k1", "alg": "ed25519", "pub": key}]}).to_string())
+                } else if stall {
+                    std::thread::sleep(Duration::from_secs(60));
+                    return;
+                } else {
+                    ("503 Service Unavailable", "{}".to_string())
+                };
+                let _ = write!(s, "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len());
+            });
+        }
+    });
+    host
+}
+
+/// Review finding 4: deliveries to a portal that never answers held every other delivery behind them, one timeout per
+/// row. Now the others go at once, and once a portal's row does not get through its other rows wait for that row's next
+/// try instead of each being tried; they are still given up on (with a notice) five days after they were written.
+#[test]
+fn a_portal_that_does_not_answer_holds_up_no_one_else() {
+    let p1 = start_federated(true, None);
+    let p2 = start_federated(true, None);
+    let (h1, h2) = (host(&p1), host(&p2));
+    let a = new_org(&p1, "alice@acme.test", "acme");
+    let b = new_org(&p2, "bob@beta.test", "beta");
+    allow(&p1, &a, &["*"], &[]);
+    allow(&p2, &b, &[&h1], &[]);
+    let stalled = fake_peer(true);
+    let stuck = open_mail(&p1, &a, &[format!("user:x@{stalled}")]);
+    send(&p1, &a, &stuck, json!({"body": "stuck"}));
+    std::thread::sleep(Duration::from_millis(500));
+    let t = std::time::Instant::now();
+    let conv = open_mail(&p1, &a, &[format!("user:{}@{h2}", b.user)]);
+    send(&p1, &a, &conv, json!({"body": "through"}));
+    while mailbox(&p2, &b).is_empty() && t.elapsed() < Duration::from_secs(20) {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(t.elapsed() < Duration::from_secs(4), "bob waited {:?} behind a portal that never answers", t.elapsed());
+
+    // A portal that answers 503: three rows due in one pass; two are tried, the third waits for their next try.
+    let p1 = start_federated(true, None);
+    let a = new_org(&p1, "alice@acme.test", "acme");
+    allow(&p1, &a, &["*"], &[]);
+    let busy = fake_peer(false);
+    let conv = open_mail(&p1, &a, &[format!("user:y@{busy}")]);
+    let ids: Vec<String> = (0..3).map(|i| send(&p1, &a, &conv, json!({"body": format!("busy {i}")}))["id"].as_str().unwrap().to_string()).collect();
+    deliver(&p1);
+    let later = mini_portal::mini_contract::now_ms() + 70_000;
+    let pass = deliver_at(&p1, later);
+    assert_eq!((pass.retried, pass.deferred), (2, 1), "{pass:?}");
+    let rows: Vec<_> = ids.iter().map(|m| outbox_rows(&p1, m).remove(0)).collect();
+    let waiting: Vec<_> = rows.iter().filter(|r| r.last_error.as_deref().unwrap_or_default().starts_with("not tried")).collect();
+    assert_eq!(waiting.len(), 1, "{rows:?}");
+    assert!(waiting[0].next_at > later && rows.iter().all(|r| r.state == OutboxState::Pending));
+    // five days after they were written, all three are given up on, the one that waited too
+    let pass = deliver_at(&p1, rows[0].created_at.max(rows[2].created_at) + outbox::GIVE_UP_MS);
+    assert_eq!(pass.failed, 3, "{pass:?}");
+    assert!(ids.iter().all(|m| outbox_rows(&p1, m)[0].state == OutboxState::Failed));
+    let notices = history(&p1, &a, &conv).iter().filter(|m| m["notice"]["code"] == "not_delivered").count();
+    assert_eq!(notices, 3);
+}
+
+/// Review finding 4: an org, and a person, have only so many rows waiting; past that, sending outside the org waits.
+#[test]
+fn the_outbox_holds_only_so_much_for_an_org_and_a_sender() {
+    let p1 = start_federated(true, None);
+    let a = new_org(&p1, "alice@acme.test", "acme");
+    allow(&p1, &a, &["*"], &[]);
+    let fed = state(&p1).federation();
+    fed.set_config(mini_portal::federation::Config { max_pending: (100, 2), ..fed.config() });
+    let busy = fake_peer(false);
+    let conv = open_mail(&p1, &a, &[format!("user:y@{busy}")]);
+    send(&p1, &a, &conv, json!({"body": "one"}));
+    send(&p1, &a, &conv, json!({"body": "two"}));
+    let r = p1.post_with_headers(&format!("{}/{conv}/messages", convs(&a)), Some(&a.token), json!({"body": "three"}));
+    assert_eq!((r.0, r.2["error"]["detail"]["code"].as_str()), (429, Some("outbox_full")), "{}", r.2);
+    assert!(r.1.iter().any(|(k, v)| k == "retry-after" && v.parse::<u64>().unwrap() >= 1), "{:?}", r.1);
+    assert_eq!(history(&p1, &a, &conv).len(), 2, "the refused message was not stored");
+    // mail inside the org is not held up
+    let own = open_mail(&p1, &a, &[]);
+    send(&p1, &a, &own, json!({"body": "to myself"}));
+    fed.set_config(mini_portal::federation::Config { max_pending: (1, 100), ..fed.config() });
+    let r = p1.post(&format!("{}/{conv}/messages", convs(&a)), &a.token, json!({"body": "four"}));
+    assert_eq!(code(&r), (429, Some("outbox_full")), "the org's cap too");
+}

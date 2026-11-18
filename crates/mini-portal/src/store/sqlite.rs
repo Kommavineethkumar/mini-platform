@@ -424,6 +424,8 @@ UPDATE fed_org_policy SET
       THEN COALESCE('local/' || (SELECT o.id FROM orgs o WHERE o.slug = substr(j.value, 7)), j.value) ELSE j.value END)
     FROM json_each(fed_org_policy.deny_json) j);
 "#,
+    // Who wrote each outbox row's message, so an org and a sender each have a cap on rows waiting (added in `migrate_to`).
+    "SELECT 1;",
 ];
 
 /// The `user_version` of a database with every migration applied. Migrations are appended and renumbered when branches
@@ -604,6 +606,14 @@ fn migrate_to(c: &Connection, last: i64) -> MiniResult<()> {
                 ensure_columns(c, &[("conversations", "open", "ALTER TABLE conversations ADD COLUMN open INTEGER NOT NULL DEFAULT 0")])?;
                 c.execute_batch("CREATE INDEX IF NOT EXISTS conversations_open ON conversations(org_id, scope_kind, scope_id, title) WHERE open = 1")
                     .map_err(db_err)?;
+            }
+            if v == 21 {
+                ensure_columns(c, &[("fed_outbox", "sender_id", "ALTER TABLE fed_outbox ADD COLUMN sender_id TEXT NOT NULL DEFAULT ''")])?;
+                c.execute_batch(
+                    "CREATE INDEX IF NOT EXISTS fed_outbox_org ON fed_outbox(org_id, state); \
+                     CREATE INDEX IF NOT EXISTS fed_outbox_sender ON fed_outbox(sender_id, state);",
+                )
+                .map_err(db_err)?;
             }
             if v == 19 {
                 ensure_columns(c, &[("conversation_members", "from_seq", "ALTER TABLE conversation_members ADD COLUMN from_seq INTEGER NOT NULL DEFAULT 0")])?;
@@ -1196,7 +1206,7 @@ fn message_row(r: &Row) -> rusqlite::Result<MessageRow> {
     })
 }
 
-const OUTBOX_COLS: &str = "id, org_id, conversation_id, message_id, dest, payload, attempts, created_at, next_at, state, last_error";
+const OUTBOX_COLS: &str = "id, org_id, conversation_id, message_id, dest, payload, attempts, created_at, next_at, state, last_error, sender_id";
 
 fn outbox_row(r: &Row) -> rusqlite::Result<crate::federation::OutboxRow> {
     let bad = |i: usize, e: MiniError| rusqlite::Error::FromSqlConversionFailure(i, rusqlite::types::Type::Text, Box::new(e));
@@ -1213,6 +1223,7 @@ fn outbox_row(r: &Row) -> rusqlite::Result<crate::federation::OutboxRow> {
         next_at: r.get(8)?,
         state: parse_col(r, 9, crate::federation::OutboxState::parse)?,
         last_error: r.get(10)?,
+        sender_id: r.get(11)?,
     })
 }
 
@@ -3019,20 +3030,28 @@ impl Tx for SqliteTx<'_> {
     }
     fn fed_outbox_insert(&mut self, row: &crate::federation::OutboxRow) -> MiniResult<()> {
         self.exec(
-            &format!("INSERT OR IGNORE INTO fed_outbox({OUTBOX_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)"),
+            &format!("INSERT OR IGNORE INTO fed_outbox({OUTBOX_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)"),
             params![
                 row.id, row.org_id, row.conversation_id, row.message_id, row.dest.as_str(), row.payload, row.attempts,
-                row.created_at, row.next_at, row.state.as_str(), row.last_error
+                row.created_at, row.next_at, row.state.as_str(), row.last_error, row.sender_id
             ],
         )?;
         Ok(())
     }
-    fn fed_outbox_due(&mut self, now: i64, limit: usize) -> MiniResult<Vec<crate::federation::OutboxRow>> {
+    fn fed_outbox_due(&mut self, now: i64, limit: usize, per_dest: usize, local: bool) -> MiniResult<Vec<crate::federation::OutboxRow>> {
         self.many(
-            &format!("SELECT {OUTBOX_COLS} FROM fed_outbox WHERE state = 'pending' AND next_at <= ?1 ORDER BY dest <> 'local', next_at, rowid LIMIT ?2"),
-            params![now, limit as i64],
+            &format!(
+                "SELECT {OUTBOX_COLS} FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY dest ORDER BY next_at, rowid) AS n, rowid AS r FROM fed_outbox \
+                 WHERE state = 'pending' AND next_at <= ?1 AND (dest = 'local') = ?4) WHERE n <= ?3 ORDER BY next_at, r LIMIT ?2"
+            ),
+            params![now, limit as i64, per_dest as i64, local],
             outbox_row,
         )
+    }
+    fn fed_outbox_pending(&mut self, org_id: &str, sender_id: &str) -> MiniResult<(i64, i64)> {
+        let org = self.one("SELECT COUNT(*) FROM fed_outbox WHERE org_id = ?1 AND state = 'pending'", params![org_id], |r| r.get(0))?.unwrap_or(0);
+        let sender = self.one("SELECT COUNT(*) FROM fed_outbox WHERE sender_id = ?1 AND state = 'pending'", params![sender_id], |r| r.get(0))?.unwrap_or(0);
+        Ok((org, sender))
     }
     fn fed_outbox_for_message(&mut self, message_id: &str) -> MiniResult<Vec<crate::federation::OutboxRow>> {
         self.many(&format!("SELECT {OUTBOX_COLS} FROM fed_outbox WHERE message_id = ?1 ORDER BY dest"), params![message_id], outbox_row)
