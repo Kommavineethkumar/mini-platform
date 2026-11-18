@@ -329,7 +329,8 @@ export function personalDriver(host: RelayHost, ctx: CollabDriverContext): Colla
 const OFFLINE_STATUS = new Set([404, 502, 503, 504]);
 /** The portal cannot be reached, or its collab routes are not there yet: work from the cache and queue. */
 const isOffline = (e: unknown): boolean => !(e instanceof MiniApiError) || e.code === "network_error" || e.code === "timeout" || e.code === "not_ready" || OFFLINE_STATUS.has(e.status);
-const bareId = (x: unknown): string => { const s = String(x ?? ""); return s.slice(s.lastIndexOf(":") + 1); };
+// Team workspace ids arrive both bare and qualified (`<account>/<ws>` from the host, `<org>:<ws>` elsewhere).
+const bareId = (x: unknown): string => { const s = String(x ?? ""); return s.slice(Math.max(s.lastIndexOf(":"), s.lastIndexOf("/")) + 1); };
 const sameId = (a: unknown, b: unknown): boolean => a !== undefined && b !== undefined && (a === b || bareId(a) === bareId(b));
 const opKey = (op: WireOp): string => (op.op === "arr" ? `a:${op.key}` : `e:${op.id}`);
 
@@ -373,7 +374,9 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
     if (isRecord(meta) && num(meta.head)) cacheHead = meta.head;
     return (queue ??= Array.isArray(q) ? q.filter(validOp) : []);
   };
-  const saveQueue = () => { void host.kv.set(`${prefix}/q`, queue ?? [], ctx.workspace).catch(() => {}); };
+  // Chained so saves land in call order; each writes the queue as it stands when it runs.
+  let saving: Promise<unknown> = Promise.resolve();
+  const saveQueue = () => { saving = saving.then(() => host.kv.set(`${prefix}/q`, [...(queue ?? [])], ctx.workspace)).catch(() => {}); };
   /** Best-effort cache write of numbered ops. */
   const cache = (ops: WireOp[]) => {
     const scratch = emptyDoc(room);

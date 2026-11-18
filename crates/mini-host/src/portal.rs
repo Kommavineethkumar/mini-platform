@@ -1080,7 +1080,7 @@ async fn open_event_stream(state: &S, acct: &AccountRow, org: &str, cursor: Opti
 async fn resync_org(state: &S, live: &[String], account: &str, org: &str, cursor: u64, epoch: Option<i64>) -> MiniResult<()> {
     refresh_me(state, account).await?;
     if let Some(epoch) = epoch { set_event_epoch(state, account, org, epoch, cursor); } else { set_event_cursor(state, account, org, cursor); }
-    emit_live(state, live, "portal.resync", json!({ "account": account, "orgId": org, "seq": cursor }));
+    emit_live(state, &enabled_apps(state), "portal.resync", json!({ "account": account, "orgId": org, "seq": cursor }));
     emit_invalidate(state, live, account, org, &Effects::all(), cursor);
     Ok(())
 }
@@ -1327,7 +1327,7 @@ pub async fn poll_org_events(state: &S, acct: &AccountRow, org_id: &str) -> Mini
             out.since = Some(out.cursor);
             out.resynced = true;
             if let Some(epoch) = epoch { set_event_epoch(state, &acct.id, org_id, epoch, out.cursor); } else { set_event_cursor(state, &acct.id, org_id, out.cursor); }
-            emit_live(state, &live, "portal.resync", json!({ "account": acct.id, "orgId": org_id, "seq": out.cursor }));
+            emit_live(state, &enabled_apps(state), "portal.resync", json!({ "account": acct.id, "orgId": org_id, "seq": out.cursor }));
             emit_invalidate(state, &live, &acct.id, org_id, &Effects::all(), out.cursor);
             break;
         }
@@ -1380,6 +1380,11 @@ pub const LIVE_APPS: &[&str] = &["dev.mini.teamboard", "dev.mini.portal", "dev.m
 fn live_apps(state: &S) -> Vec<String> {
     let installed = state.store.app_list().unwrap_or_default();
     LIVE_APPS.iter().filter(|id| installed.iter().any(|a| a.id == **id && a.enabled)).map(|s| s.to_string()).collect()
+}
+
+/// Every enabled app: any of them may hold a team collab room, and a resync carries no data, so all get it.
+fn enabled_apps(state: &S) -> Vec<String> {
+    state.store.app_list().unwrap_or_default().into_iter().filter(|a| a.enabled).map(|a| a.id).collect()
 }
 
 fn emit_live(state: &S, live: &[String], kind: &str, payload: Value) {
