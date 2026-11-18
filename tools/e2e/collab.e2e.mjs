@@ -1794,7 +1794,10 @@ async function companyEndToEnd() {
 
     // 4. Rae's host runs it headless; Max's words are in it, so its report waits for Rae's yes; she reads it and lets it go
     const held = await until("the bot's work to end or wait", async () => { const t = await task(part.id); return ["waiting_owner", "done", "failed"].includes(t.task.work?.state) ? t : null; }, 90000, 250);
-    stage("ran", { state: `${held.task.work.state}:${held.task.work.wait ?? ""}`, ms: r1(now() - t0), trust: "team" });
+    // whose work the portal says it is, in the owner's view: Max's words are in it, and her bot starts for her team
+    const trust = (await call(rae, "GET", `/tasks/${part.id}/work`)).json.task.trust;
+    stage("ran", { state: `${held.task.work.state}:${held.task.work.wait ?? ""}`, ms: r1(now() - t0), trust });
+    must(trust === "trusted", `the portal takes the part as "${trust}" work, not a teammate's`, m);
     must(held.task.work.state === "waiting_owner" && held.task.work.wait === "result", `the bot's work is ${held.task.work.state}:${held.task.work.wait}, not a report waiting for Rae`, m);
     const run1 = model.calls.find((c) => c.user.includes(`Outline for ${title}`));
     must(run1 && run1.user.includes("Your answer is posted on the task only once your owner approves it"), "the run did not read the part as someone else's words held for Rae", run1);
