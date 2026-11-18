@@ -17,6 +17,8 @@ describe("manifest", () => {
     expect(declared["teamboard.fields.list.v1"]!.sideEffect).toBe("none");
     for (const id of ["teamboard.tasks.list.v1", "teamboard.task.create.v1", "teamboard.task.update.v1"]) expect(Object.keys((declared[id]!.input as any).properties)).toContain("fields");
     for (const a of manifest.actions) expect(a.handler).toBe("worker");
+    // the personal board's driver, which the host starts headless: long enough for an Agent run
+    expect(declared["teamboard.personal.work.v1"]).toMatchObject({ sideEffect: "local", timeoutMs: 600000 });
     expect(manifest.capabilities.map((c) => c.id)).toEqual(["actions.invoke", "portal.api", "shell.sidebar", "storage.kv", "shell.views"]);
     expect(declared["teamboard.task.delete.v1"]!.sideEffect).toBe("destructive");
     expect(manifest.views.find((v) => v.id === "mine")!.slots).toEqual(["sidebar-panel"]);

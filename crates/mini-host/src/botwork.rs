@@ -4,6 +4,11 @@
 //! Agent's worker on it headless (`agent.bot.work.v1`), the way schedules start Recipes' heartbeats. What the work may do, and
 //! whether it waits for its owner, is the Agent's work gate; the router only decides which device takes it.
 //!
+//! A personal board has no portal: its work is in Team board's own storage on this device, claimed there by compare-and-set
+//! (apps/teamboard/src/personal.ts). The router wakes Team board's driver for it (`teamboard.personal.work.v1`, headless, as
+//! Team board) when a local workspace's personal board changes, when the host starts, and every few minutes for claims that
+//! went stale; the driver claims, heartbeats and runs through the Agent's gate, as the board's view does.
+//!
 //! Without the Agent (not installed here, off, too old, or without `portal.api`), nothing is claimed: the work stays queued
 //! for a device that can run it. A claim whose run never started is given back, and this host leaves that task alone for a
 //! while that grows with each give-back ([`give_back_backoff_ms`]); another device may take it meanwhile. Work deferred at the
@@ -13,7 +18,7 @@
 use crate::portal::{self, enc, OrgEvent};
 use crate::state::S;
 use crate::{apps, dispatch};
-use mini_contract::{new_id, now_ms, Actor, Context, InvokeRequest, InvokeResponse, MiniResult};
+use mini_contract::{new_id, now_ms, Actor, Context, Event, InvokeRequest, InvokeResponse, MiniResult};
 use mini_store::AccountRow;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -51,7 +56,18 @@ fn timers() -> &'static Mutex<HashMap<(String, String), i64>> {
 enum Kind {
     Tasks,
     Mail,
+    /// A local workspace's personal board (the key's org is the workspace, its account empty).
+    Personal,
 }
+
+/// Team board, whose personal board's bot work the router wakes.
+pub const TEAMBOARD_APP: &str = "dev.mini.teamboard";
+/// Team board's worker action that drives a personal board's queue headless.
+pub const PERSONAL_ACTION: &str = "teamboard.personal.work.v1";
+/// The storage key of a personal board (Team board's `personalKey`).
+const PERSONAL_PREFIX: &str = "personal:board:";
+/// How often every local workspace's personal board is looked at again, for claims that went stale (a device that slept).
+const PERSONAL_SWEEP_MS: u64 = 5 * 60_000;
 
 #[derive(Default)]
 struct Flight {
@@ -130,12 +146,15 @@ fn wake(state: &S, account: &str, org: &str, kind: Kind) {
     tokio::spawn(async move {
         loop {
             let Some(state) = weak.upgrade() else { break };
-            let result = match state.store.account_get(&key.0) {
-                Ok(Some(acct)) => match kind {
-                    Kind::Tasks => pull_tasks(&state, &acct, &key.1).await,
-                    Kind::Mail => pull_mail(&state, &acct, &key.1).await,
+            let result = match kind {
+                Kind::Personal => drive_personal(&state, &key.1).await,
+                _ => match state.store.account_get(&key.0) {
+                    Ok(Some(acct)) => match kind {
+                        Kind::Tasks => pull_tasks(&state, &acct, &key.1).await,
+                        _ => pull_mail(&state, &acct, &key.1).await,
+                    },
+                    _ => Ok(()),
                 },
-                _ => Ok(()),
             };
             if let Err(e) = result {
                 tracing::info!(account = %key.0, org = %key.1, kind = ?kind, error = %e.message, "bot work not routed");
@@ -298,6 +317,79 @@ async fn run(state: &S, acct: &AccountRow, org: &str, ctx: &Context, task: &str,
     }
 }
 
+// ---------------------------------------------------------------- personal boards
+
+/// The local workspace whose personal board a host event says changed: Team board's own storage, its board's key.
+fn personal_change(e: &Event) -> Option<String> {
+    if e.kind != "storage.changed" || e.app_id.as_deref() != Some(TEAMBOARD_APP) {
+        return None;
+    }
+    let key = e.payload.get("key")?.as_str()?;
+    let ws = e.payload.get("workspace")?.as_str()?;
+    (key.starts_with(PERSONAL_PREFIX) && ws.starts_with("local:")).then(|| ws.to_string())
+}
+
+/// Every local workspace, for a look at its personal board.
+fn wake_every_personal(state: &S) {
+    for w in state.store.workspace_list().unwrap_or_default() {
+        wake(state, "", &w.id, Kind::Personal);
+    }
+}
+
+/// Follow the host's storage events for personal boards (started by `Host::serve`): a change wakes that board's driver; the
+/// host's start and a sweep every few minutes wake every one (claims that went stale while a device slept).
+pub fn spawn_personal(state: S, mut stop: tokio::sync::watch::Receiver<bool>) {
+    tokio::spawn(async move {
+        let mut events = state.events.subscribe();
+        wake_every_personal(&state);
+        let mut sweep = tokio::time::interval(std::time::Duration::from_millis(PERSONAL_SWEEP_MS));
+        sweep.tick().await;
+        loop {
+            tokio::select! {
+                ev = events.recv() => match ev {
+                    Ok(ev) => {
+                        if let Some(ws) = personal_change(&ev) {
+                            wake(&state, "", &ws, Kind::Personal);
+                        }
+                    }
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => wake_every_personal(&state),
+                    Err(_) => break,
+                },
+                _ = sweep.tick() => wake_every_personal(&state),
+                _ = stop.changed() => break,
+            }
+        }
+    });
+}
+
+/// Team board's driver for one local workspace's personal board, headless as Team board, when Team board and the Agent are
+/// both here and new enough. It claims queued and stale work by compare-and-set in its own storage, heartbeats while a run
+/// goes on, and runs each task through the Agent's gate; a board with nothing to do writes nothing (no event, no loop).
+async fn drive_personal(state: &S, workspace: &str) -> MiniResult<()> {
+    let ctx = Context { workspace: workspace.to_string(), ..Default::default() };
+    let Some(ctx) = dispatch::known_context(state, &ctx)?.filter(|c| c.org.is_none()) else { return Ok(()) };
+    let Ok(Some(board)) = apps::visible_app(state, &ctx, TEAMBOARD_APP) else { return Ok(()) };
+    if !board.enabled || board.manifest.action(PERSONAL_ACTION).is_none() {
+        return Ok(());
+    }
+    let Ok(Some(agent)) = apps::visible_app(state, &ctx, AGENT_APP) else { return Ok(()) };
+    if !agent.enabled || agent.manifest.action(WORK_ACTION).is_none() {
+        return Ok(());
+    }
+    let req = InvokeRequest { action: PERSONAL_ACTION.into(), input: json!({}), context: Some(ctx), task: None, wait_ms: 0 };
+    match dispatch::invoke(state, Actor::App { app_id: TEAMBOARD_APP.into() }, req).await {
+        Ok(InvokeResponse::Ok { output, .. }) => {
+            if output["ran"].as_u64().is_some_and(|n| n > 0) {
+                tracing::info!(workspace, ran = %output["ran"], "ran personal board bot work");
+            }
+        }
+        Ok(InvokeResponse::Pending { .. }) => tracing::info!(workspace, "personal board bot work asked for an approval before starting"),
+        Ok(InvokeResponse::Denied { error, .. }) => tracing::info!(workspace, error = %error.message, "personal board bot work not run"),
+        Err(e) => tracing::info!(workspace, error = %e.message, "personal board bot work not run"),
+    }
+    Ok(())
+}
+
 /// Have the Agent read its bots' mail in each workspace of the org where it can (the window-open watcher is the fallback; both
 /// claim each message once in the Agent's own records).
 async fn pull_mail(state: &S, acct: &AccountRow, org: &str) -> MiniResult<()> {
@@ -349,6 +441,23 @@ mod tests {
         let back = ev("task.work", json!({"assignee": "bot:me/b", "owner": "me", "from": "claimed", "to": "queued", "byHost": "hst_me"}));
         assert_eq!(wants(&back, "me", "hst_me"), None, "its own give-back would claim the task again at once");
         assert_eq!(wants(&back, "me", "hst_other"), Some(Kind::Tasks));
+    }
+
+    #[test]
+    fn only_a_local_workspaces_personal_board_in_team_boards_storage_wakes_its_driver() {
+        let ev = |app: Option<&str>, key: &str, ws: &str| {
+            let mut e = Event::new("storage.changed", json!({"workspace": ws, "key": key}));
+            e.app_id = app.map(String::from);
+            e
+        };
+        assert_eq!(personal_change(&ev(Some(TEAMBOARD_APP), "personal:board:ws_1", "local:ws_1")).as_deref(), Some("local:ws_1"));
+        assert_eq!(personal_change(&ev(Some(TEAMBOARD_APP), "personal:held:ws_1:t1", "local:ws_1")), None, "a held report is not the board");
+        assert_eq!(personal_change(&ev(Some("dev.acme.other"), "personal:board:ws_1", "local:ws_1")), None, "another app's storage");
+        assert_eq!(personal_change(&ev(Some(TEAMBOARD_APP), "personal:board:ws_1", "acct/ws_1")), None, "a team workspace has no personal board");
+        assert_eq!(personal_change(&ev(None, "personal:board:ws_1", "local:ws_1")), None);
+        let mut other = ev(Some(TEAMBOARD_APP), "personal:board:ws_1", "local:ws_1");
+        other.kind = "storage.deleted".into();
+        assert_eq!(personal_change(&other), None);
     }
 
     #[test]

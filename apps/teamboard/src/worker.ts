@@ -9,8 +9,8 @@ import { NoBoardError, boardApi } from "./portal";
 import { dueSoonWidget, myOpenWidget, notInOrganisation } from "./widgets";
 import type { TaskWidget } from "./widgets";
 import type { BoardApi, PortalClient } from "./portal";
-import { PERSONAL_ME, personalApi } from "./personal";
-import type { KvStore } from "./personal";
+import { PERSONAL_ME, drivePersonalWork, personalApi, personalBoard } from "./personal";
+import type { KvStore, PersonalRun, RunPersonal } from "./personal";
 
 export type Actions = {
   "teamboard.tasks.list.v1": {
@@ -31,6 +31,7 @@ export type Actions = {
   };
   "teamboard.task.comment.v1": { input: { id: string; body: string }; output: { comment: Comment } };
   "teamboard.task.delete.v1": { input: { id: string }; output: { deleted: boolean } };
+  "teamboard.personal.work.v1": { input: Record<string, never>; output: { ran: number } };
   "teamboard.widget.due.v1": { input: { days?: number; limit?: number } | undefined; output: TaskWidget };
   "teamboard.widget.mine.v1": { input: { limit?: number } | undefined; output: TaskWidget };
 };
@@ -115,12 +116,31 @@ export function writerOf(actor: Actor): string {
 
 /** `storage.kv` as the personal board's store. */
 export function workerStore(ctx: Pick<WorkerCtx, "cap">): KvStore {
+  const wrap = (v: unknown) => (v === undefined || v === null ? { present: false } : { present: true, value: v });
   return {
     get: async (key) => (await ctx.cap<{ value?: any }>("storage.kv", "get", { key }))?.value ?? null,
     set: async (key, value) => { await ctx.cap("storage.kv", "set", { key, value }); },
     delete: async (key) => { await ctx.cap("storage.kv", "delete", { key }); },
+    // an older host without the swap: `unsupported`, and the board writes one value at a time as before
+    compareExchange: async (key, expected, replacement) => {
+      let r: { swapped?: unknown } | undefined;
+      try { r = await ctx.cap<{ swapped?: unknown }>("storage.kv", "compareExchange", { key, expected: wrap(expected), replacement: wrap(replacement) }); }
+      catch (e) { throw Object.assign(new Error("This host cannot swap storage atomically."), { code: "unsupported", cause: e }); }
+      if (typeof r?.swapped !== "boolean") throw Object.assign(new Error("This host cannot swap storage atomically."), { code: "unsupported" });
+      return r.swapped;
+    },
   };
 }
+
+/**
+ * A personal board's task, run by the Agent on this device (`agent.bot.work.v1 {op: "personal"}`) from the worker, headless,
+ * as Team board: never "started" (only the owner's Start in the sheet says that), so the Agent's gate decides alone.
+ */
+export const workerRun = (ctx: Pick<WorkerCtx, "invoke">): RunPersonal => async (botId, t) => {
+  const r = await ctx.invoke<PersonalRun & { runId?: string }>("agent.bot.work.v1", { op: "personal", botId, task: { id: t.id, title: t.title, notes: t.notes, writers: t.writtenBy ?? [], ...(t.assignedVia ? { assignedVia: t.assignedVia } : {}) } });
+  if (!r || !["done", "failed", "waiting_owner"].includes(r.state)) throw new Error("The Agent did not say how the task went.");
+  return r;
+};
 
 /** Outside an organisation (a local workspace) there is no portal: the board is the personal one on this device. */
 export const isPersonal = (ctx: Pick<WorkerCtx, "context">): boolean => !inOrganisation(ctx.context as Ctx);
@@ -276,6 +296,19 @@ export default defineWorker<Actions>({
     const comment = await api.addComment(id, body, viaOf(ctx.actor));
     ctx.log("commented on task", id);
     return { comment };
+  },
+
+  /**
+   * The personal board's queue, driven headless (docs/design/company-and-federation.md § 2, "Running with the window closed"):
+   * the host wakes it when the board changes, when it starts and every few minutes, with no window open. Claims are
+   * compare-and-set in this app's storage, renewed while a run goes on, taken back once stale; the view drives the same way.
+   */
+  async "teamboard.personal.work.v1"(_input, ctx) {
+    if (!isPersonal(ctx)) return { ran: 0 };
+    const board = personalBoard(workerStore(ctx), ctx.context as Ctx);
+    const ran = await drivePersonalWork(board, workerRun(ctx), { host: `tbw_${(ctx.context.workspace ?? "").replace(/[^\w]/g, "").slice(-12)}_${Date.now().toString(36)}` });
+    if (ran) ctx.log("ran personal board bot work", ran);
+    return { ran };
   },
 
   async "teamboard.task.delete.v1"(input, ctx) {

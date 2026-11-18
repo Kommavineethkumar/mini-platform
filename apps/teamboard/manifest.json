@@ -288,6 +288,29 @@
       "handler": "worker"
     },
     {
+      "id": "teamboard.personal.work.v1",
+      "title": "Run my bots' tasks on my personal board",
+      "description": "Runs the bot tasks queued on this device's personal board through the Agent, held to Ask, and reports back on each task. Mini starts it in the background when the board changes, so the tasks run with no window open; a task an app or an agent wrote waits for your Start unless your bot's work rules let it start.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ran": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ran"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "timeoutMs": 600000
+    },
+    {
       "id": "teamboard.task.delete.v1",
       "title": "Delete a personal board task",
       "description": "Deletes a task from your personal board (the board Team board keeps on this device in a local workspace), with its comments. Tasks on an organisation's shared board are deleted from the Team board view instead.",

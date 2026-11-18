@@ -488,6 +488,8 @@ impl Host {
         proactive::spawn(state.clone(), stop_rx.clone());
         // Services and background tasks (AK11): triggers, within their budgets, while Mini is alive.
         bgwork::spawn(state.clone(), stop_rx.clone());
+        // Personal boards' bot work (botwork.rs): Team board's driver, woken when a local workspace's board changes.
+        botwork::spawn_personal(state.clone(), stop_rx.clone());
         // Remote control plane (`dev.mini.remote`): coalesced live updates for docked, pop-out and paired remotes.
         remote::spawn(state.clone(), stop_rx.clone());
         // Native notifications (P3d): follows host events, decides, hands the result to the desktop's sink.

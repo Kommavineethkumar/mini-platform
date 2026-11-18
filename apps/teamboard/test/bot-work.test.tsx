@@ -21,7 +21,7 @@ vi.mock("@mini/sdk", async (orig) => ({ ...(await orig<object>()), mini: sdk.min
 
 import { TaskSheet } from "../src/TaskSheet";
 import { memberLabel, workLabel, type BoardData, type BotMember, type Task } from "../src/core";
-import { declinePersonalWork, drivePersonalWork, ownersOwn, personalBoard, personalHeldKey, postPersonalHeld, startPersonalWork, type KvStore, type PersonalRun } from "../src/personal";
+import { PERSONAL_RECLAIM_MS, personalKey, declinePersonalWork, drivePersonalWork, ownersOwn, personalBoard, personalHeldKey, postPersonalHeld, startPersonalWork, type KvStore, type PersonalRun } from "../src/personal";
 import worker from "../src/worker";
 
 const host = document.createElement("div");
@@ -157,6 +157,109 @@ describe("a personal board's queue", () => {
     expect(await declinePersonalWork(board, u.id)).toBe(true);
     expect((await board.api.task(u.id)).task.work).toMatchObject({ state: "failed" });
     expect(await board.work.held(u.id)).toBeUndefined();
+  });
+
+  /** A store with an atomic swap, as `storage.kv` has, shared by every board made over it (the view and the worker). */
+  function casStore(): KvStore & { data: Map<string, unknown>; writes: number } {
+    const s = store() as KvStore & { data: Map<string, unknown>; writes: number };
+    s.writes = 0;
+    s.compareExchange = async (k, expected, next) => {
+      if (JSON.stringify(s.data.get(k)) !== JSON.stringify(expected)) return false;
+      s.writes++;
+      if (next === undefined) s.data.delete(k); else s.data.set(k, JSON.parse(JSON.stringify(next)));
+      return true;
+    };
+    return s;
+  }
+
+  it("is claimed by compare-and-set: two drivers over one store (the view, the worker) never run a task twice", async () => {
+    const kv = casStore();
+    const view = personalBoard(kv, ctx);
+    const worker = personalBoard(kv, ctx);
+    const tasks = await Promise.all([1, 2, 3].map((i) => view.api.createTask({ title: `Task ${i}`, assignee: "bot:me/b1" })));
+    const runs: string[] = [];
+    const run = async (_b: string, t: Task): Promise<PersonalRun> => { runs.push(t.id); await new Promise((r) => setTimeout(r, 5)); return { state: "done", text: "Done.", botTitle: "Scout" }; };
+    const [a, b] = await Promise.all([drivePersonalWork(view, run, { host: "view" }), drivePersonalWork(worker, run, { host: "worker" })]);
+    expect(a + b).toBe(3);
+    expect(runs.sort()).toEqual(tasks.map((t) => t.id).sort());
+    for (const t of tasks) {
+      const got = await view.api.task(t.id);
+      expect(got.task.work).toEqual({ state: "done" });
+      expect(got.comments).toHaveLength(1);
+    }
+    // a board with nothing to do writes nothing (the host is not woken again by its own look)
+    const before = kv.writes;
+    expect(await drivePersonalWork(worker, run, { host: "worker" })).toBe(0);
+    expect(kv.writes).toBe(before);
+  });
+
+  it("renews its claim while a run goes on, and takes back a claim nobody renewed, without reporting the lost run", async () => {
+    const kv = casStore();
+    let now = 1_000_000;
+    const clock = () => now;
+    const board = personalBoard(kv, ctx, clock);
+    const t = await board.api.createTask({ title: "Long", assignee: "bot:me/b1" });
+    // a driver whose device slept: claimed and running, never renewed
+    expect(await board.work.move(t.id, "queued", "claimed", { host: "sleeper" })).toBe(true);
+    expect(await board.work.move(t.id, "claimed", "running", { host: "sleeper" })).toBe(true);
+    expect((await board.api.task(t.id)).task.work).toMatchObject({ state: "running", host: "sleeper", claimedAt: now });
+    const run = vi.fn(async (): Promise<PersonalRun> => ({ state: "done", text: "Done.", botTitle: "Scout" }));
+    // fresh: nobody else takes it, nor moves it on
+    expect(await drivePersonalWork(board, run, { host: "other", now: clock })).toBe(0);
+    expect(await board.work.move(t.id, "running", "done", { host: "other" })).toBe(false);
+    // renewing keeps it
+    now += PERSONAL_RECLAIM_MS - 1;
+    expect(await board.work.renew(t.id, "sleeper")).toBe(true);
+    expect(await drivePersonalWork(board, run, { host: "other", now: clock })).toBe(0);
+    // stale: another driver takes it and runs it; the sleeper's late report goes nowhere
+    now += PERSONAL_RECLAIM_MS + 1;
+    expect(await drivePersonalWork(board, run, { host: "other", now: clock })).toBe(1);
+    expect((await board.api.task(t.id)).task.work).toEqual({ state: "done" });
+    expect(await board.work.renew(t.id, "sleeper")).toBe(false);
+    expect(await board.work.move(t.id, "running", "done", { host: "sleeper" })).toBe(false);
+    expect((await board.api.task(t.id)).comments).toHaveLength(1);
+  });
+
+  it("stops reporting a run whose claim another driver took while it ran", async () => {
+    const kv = casStore();
+    const board = personalBoard(kv, ctx);
+    const t = await board.api.createTask({ title: "Taken", assignee: "bot:me/b1" });
+    const run = async (): Promise<PersonalRun> => {
+      // meanwhile another driver takes the task back (as if this one had gone quiet)
+      const s = kv.data.get(personalKey(ctx.workspace)) as { tasks: Task[] };
+      const copy = JSON.parse(JSON.stringify(s));
+      copy.tasks.find((x: Task) => x.id === t.id).work = { state: "claimed", host: "thief", claimedAt: Date.now() };
+      kv.data.set(personalKey(ctx.workspace), copy);
+      await new Promise((r) => setTimeout(r, 30));
+      return { state: "done", text: "Should not land.", botTitle: "Scout" };
+    };
+    expect(await drivePersonalWork(board, run, { host: "me", renewEveryMs: 5 })).toBe(1);
+    const got = await board.api.task(t.id);
+    expect(got.task.work).toMatchObject({ state: "claimed", host: "thief" });
+    expect(got.comments).toEqual([]);
+  });
+
+  it("runs from the worker with no window open: the host starts teamboard.personal.work.v1, which asks the Agent", async () => {
+    const kv = casStore();
+    const invokes: { action: string; input: any }[] = [];
+    const wctx = { actor: { kind: "app", appId: "dev.mini.teamboard" }, context: { workspace: ctx.workspace }, log() {}, cap: async (cap: string, op: string, args: any) => {
+      if (cap !== "storage.kv") throw new Error(`unexpected ${cap}/${op}`);
+      if (op === "get") return { value: kv.data.get(args.key) ?? null };
+      if (op === "set") return void (await kv.set(args.key, args.value));
+      if (op === "delete") return void kv.data.delete(args.key);
+      if (op === "compareExchange") return { swapped: await kv.compareExchange!(args.key, args.expected.present ? args.expected.value : undefined, args.replacement.present ? args.replacement.value : undefined) };
+      throw new Error(`unexpected ${op}`);
+    }, invoke: async (action: string, input: any) => { invokes.push({ action, input }); return { state: "done", text: "Tidied.", botTitle: "Scout", results: "free" }; } } as any;
+    // my task for my bot, written on the board, while the window was open
+    const t = await personalBoard(kv, ctx).api.createTask({ title: "Tidy", assignee: "bot:me/b1" });
+    expect(await worker["teamboard.personal.work.v1"]({} as never, wctx)).toEqual({ ran: 1 });
+    expect(invokes).toEqual([{ action: "agent.bot.work.v1", input: { op: "personal", botId: "b1", task: expect.objectContaining({ id: t.id, writers: ["me"], assignedVia: "me" }) } }]);
+    expect(invokes[0]!.input.started).toBeUndefined();
+    const done = await personalBoard(kv, ctx).api.task(t.id);
+    expect(done.task.work).toEqual({ state: "done" });
+    expect(done.comments).toEqual([expect.objectContaining({ body: "Tidied.", from: "bot:me/b1" })]);
+    // in a team workspace there is no personal board to drive
+    expect(await worker["teamboard.personal.work.v1"]({} as never, { ...wctx, context: { workspace: "acct/ws1", account: "acct", org: "org1" } })).toEqual({ ran: 0 });
   });
 
   it("stops at waiting_owner for an approval and fails a run that threw, along the same transitions", async () => {
