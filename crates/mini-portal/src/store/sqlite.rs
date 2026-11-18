@@ -445,6 +445,13 @@ UPDATE fed_org_policy SET
     // in `content_by_json`, `via:<user>:<app>`), and whether a bot takes work from colleagues at all (`org_bot_members.colleagues`,
     // mirrored from the owner's rules for the bot: `start`, `ask` or `never`).
     Migration { name: "bot_work_rules", hooks: &[bot_work_rules], sql: "SELECT 1;" },
+    // A report waiting for its owner's yes, kept here so any of the owner's devices shows, edits and posts it; read only through
+    // the owner's work view, never with the task (`task_held_reports`; docs/design/company-and-federation.md § 2, Reporting back).
+    Migration { name: "held_report_text", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS task_held_reports(
+  task_id TEXT PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
+  run TEXT NOT NULL, hash TEXT NOT NULL, body TEXT NOT NULL, created_at INTEGER NOT NULL);
+"# },
 ];
 
 /// One step of the schema, known by a name that never changes. A database records the names it applied
@@ -2490,6 +2497,22 @@ impl Tx for SqliteTx<'_> {
                 work.and_then(|w| w.deferred_until), assigned_via as i64, assigned_app
             ],
         )?;
+        // a new assignee starts over: no report waits any more
+        self.delete_held_report(id)
+    }
+    fn held_report_text(&mut self, task_id: &str, run: &str, hash: &str) -> MiniResult<Option<String>> {
+        self.one("SELECT body FROM task_held_reports WHERE task_id = ?1 AND run = ?2 AND hash = ?3", params![task_id, run, hash], |r| r.get(0))
+    }
+    fn put_held_report(&mut self, task_id: &str, run: &str, hash: &str, body: &str, at: i64) -> MiniResult<()> {
+        self.exec(
+            "INSERT INTO task_held_reports(task_id, run, hash, body, created_at) VALUES (?1,?2,?3,?4,?5) \
+             ON CONFLICT(task_id) DO UPDATE SET run = excluded.run, hash = excluded.hash, body = excluded.body, created_at = excluded.created_at",
+            params![task_id, run, hash, body, at],
+        )?;
+        Ok(())
+    }
+    fn delete_held_report(&mut self, task_id: &str) -> MiniResult<()> {
+        self.exec("DELETE FROM task_held_reports WHERE task_id = ?1", [task_id])?;
         Ok(())
     }
     fn task_work_swap(&mut self, id: &str, from: WorkState, fence: WorkFence<'_>, next: &TaskWork, at: i64) -> MiniResult<bool> {

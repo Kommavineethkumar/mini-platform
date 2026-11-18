@@ -12,6 +12,7 @@ import { MAX_DEPENDENCIES } from "./plan";
 export interface KvStore {
   get<T = unknown>(key: string): Promise<T | null | undefined>;
   set(key: string, value: unknown): Promise<void>;
+  delete?(key: string): Promise<void>;
 }
 
 export const PERSONAL_PREFIX = "personal:board:";
@@ -262,7 +263,20 @@ export interface PersonalWork {
   move(id: string, from: WorkState, to: WorkState, extra?: { wait?: TaskWork["wait"]; error?: string }): Promise<boolean>;
   /** The bot's report, as a comment from its address. */
   report(id: string, body: string, from: BotAddress, via: string): Promise<void>;
+  /**
+   * The report waiting for the owner's yes, kept apart from the board (`personal:held:<workspace>:<task>`), so no app reading
+   * the board's tasks sees it before the owner lets it go; it survives a restart.
+   */
+  held(id: string): Promise<PersonalHeld | undefined>;
+  hold(id: string, h: PersonalHeld): Promise<void>;
+  dropHeld(id: string): Promise<void>;
 }
+
+/** A personal task's report that waits for its owner: what the bot wrote, and as whom it goes on the task. */
+export interface PersonalHeld { text: string; botTitle: string; at: number }
+/** The longest report (a comment's length). */
+export const MAX_PERSONAL_REPORT = 4000;
+export const personalHeldKey = (workspace: string, id: string): string => `personal:held:${bare(workspace) || "default"}:${id}`;
 
 /**
  * A `BoardApi` over `storage.kv`. Writes are serialized through one queue per api, so quick changes in a row never
@@ -456,6 +470,13 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
       s.comments.push({ id: `cmt_${now.toString(36)}${s.seq.toString(36)}`, taskId: id, author: me, via: via.slice(0, 60), from, fromName: via.slice(0, 60), body: body.trim().slice(0, 4000) || "Done.", createdAt: now });
       t.commentCount += 1;
     }),
+    held: async (id) => {
+      const h = (await store.get<PersonalHeld>(personalHeldKey(ws, id))) ?? undefined;
+      return h && typeof h.text === "string" ? h : undefined;
+    },
+    hold: (id, h) => store.set(personalHeldKey(ws, id), { text: h.text.slice(0, MAX_PERSONAL_REPORT), botTitle: h.botTitle.slice(0, 60), at: h.at }),
+    // a store with no delete keeps an empty value: it is no report
+    dropHeld: (id) => (store.delete ? store.delete(personalHeldKey(ws, id)) : store.set(personalHeldKey(ws, id), null)),
   };
   return { api, work };
 }
@@ -490,10 +511,37 @@ async function runClaimed(board: { work: PersonalWork }, t: Task, bot: string, r
   }
   if (r.state === "waiting_owner") await board.work.move(t.id, "running", "waiting_owner", { wait: "approval", error: "It stopped for an approval: run it with Agent to answer it." });
   else if (r.state === "failed") await board.work.move(t.id, "running", "failed", { error: r.error ?? "The run failed." });
-  else {
+  else if (r.results === "ask") {
+    // whoever wrote it (an app reads the board) sees the report only once the owner lets it go
+    await board.work.hold(t.id, { text: (r.text ?? "").trim() || "Done.", botTitle: r.botTitle ?? t.assigneeLabel ?? bot, at: Date.now() });
+    if (!(await board.work.move(t.id, "running", "waiting_owner", { wait: "result", error: "Its report waits for you: read it, then post it or turn it down." }))) await board.work.dropHeld(t.id);
+  } else {
     await board.work.report(t.id, r.text ?? "Done.", t.assignee as BotAddress, r.botTitle ?? t.assigneeLabel ?? bot);
     await board.work.move(t.id, "running", "done");
   }
+}
+
+/**
+ * The owner lets a personal task's held report go: `text`, what they read (and perhaps edited), is posted as the bot and the
+ * work is done. False when no report waits there.
+ */
+export async function postPersonalHeld(board: { api: BoardApi; work: PersonalWork }, id: string, text: string): Promise<boolean> {
+  const body = text.trim();
+  if (!body || body.length > MAX_PERSONAL_REPORT) throw Object.assign(new Error(`A report is 1–${MAX_PERSONAL_REPORT} characters.`), { code: "invalid_input" });
+  const { task: t } = await board.api.task(id);
+  const held = await board.work.held(id);
+  if (!held || t.work?.state !== "waiting_owner" || t.work.wait !== "result" || !myBot(t)) return false;
+  if (!(await board.work.move(id, "waiting_owner", "done"))) return false;
+  await board.work.report(id, body, t.assignee as BotAddress, held.botTitle);
+  await board.work.dropHeld(id);
+  return true;
+}
+
+/** The owner turns a personal task's work down: it fails, and a held report is dropped. */
+export async function declinePersonalWork(board: { work: PersonalWork }, id: string): Promise<boolean> {
+  const ok = await board.work.move(id, "waiting_owner", "failed", { error: "You turned it down." });
+  if (ok) await board.work.dropHeld(id);
+  return ok;
 }
 
 const myBot = (t: Task): string | null => {

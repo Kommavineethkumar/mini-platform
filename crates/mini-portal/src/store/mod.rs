@@ -209,6 +209,11 @@ pub trait Tx {
     fn set_task_assignment(&mut self, id: &str, assigned_by: Option<&Address>, assigned_via: bool, assigned_app: Option<&str>, work: Option<&TaskWork>) -> MiniResult<()>;
     /// Compare-and-set of a task's work: only while it is `from` and `fence` holds. False when it no longer was.
     fn task_work_swap(&mut self, id: &str, from: WorkState, fence: WorkFence<'_>, next: &TaskWork, at: i64) -> MiniResult<bool>;
+    /// The text of the report waiting on `task_id`, when it is the one `run` and `hash` name (`task_held_reports`). Read only for
+    /// the bot's owner (`tasks::work`): never part of a task, its events or its audit.
+    fn held_report_text(&mut self, task_id: &str, run: &str, hash: &str) -> MiniResult<Option<String>>;
+    fn put_held_report(&mut self, task_id: &str, run: &str, hash: &str, body: &str, at: i64) -> MiniResult<()>;
+    fn delete_held_report(&mut self, task_id: &str) -> MiniResult<()>;
     /// A claim's sign of life: `claimed_at = at` while `host` holds the work (`claimed` or `running`). Not a move: nothing
     /// else changes, not even `updated_at`. False when `host` no longer holds it.
     fn task_work_renew(&mut self, id: &str, host: &str, at: i64) -> MiniResult<bool>;

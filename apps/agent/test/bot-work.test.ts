@@ -5,7 +5,7 @@ import { AgentStore } from "../src/core/store";
 import { createWorkerPlatform } from "../src/platform/worker";
 import { mailStartsBot } from "../src/core/mail";
 import { isOwnAddress, taskPrompt, untrustedBlock, workGate, type WorkTask } from "../src/core/work";
-import { declineWaiting, detailKey, heldKey, postHeld, reportHash, reviewColumn, runTask, startWaiting, type HeldReport, type WorkHost, type WorkPortal, type WorkRunResult } from "../src/core/work-run";
+import { declineWaiting, detailKey, heldKey, heldReport, postHeld, reportHash, reviewColumn, runTask, startWaiting, type HeldReport, type WorkHost, type WorkPortal, type WorkRunResult } from "../src/core/work-run";
 import type { Conversation } from "../src/core/types";
 import { ASK_PROMPT_MAX, assignInput, tooLongToAsk, virtualApprovalPrompt } from "../src/core/loop";
 import { action } from "./fake";
@@ -103,8 +103,11 @@ function wt(o: Partial<WorkTask> = {}): WorkTask {
   };
 }
 
-/** A portal that keeps one task and moves its work only by compare-and-set, as the real one does. */
-function fakePortal(t: WorkTask) {
+/**
+ * A portal that keeps one task and moves its work only by compare-and-set, as the real one does. `keepsText: false`: an older
+ * portal, which knows a held report only by its run and hash.
+ */
+function fakePortal(t: WorkTask, keepsText = true) {
   const log: string[] = [];
   const moves: unknown[] = [];
   const renewals: string[] = [];
@@ -119,9 +122,10 @@ function fakePortal(t: WorkTask) {
       if (w.wait === "result" && m.to === "done" && (w.held?.run !== m.run || w.held?.hash !== m.reportHash)) throw Object.assign(new Error("not that report"), { code: "conflict" });
       const { report, ...move } = m;
       moves.push(JSON.parse(JSON.stringify(move)));
-      // the report lands with the move, as the bot, or not at all
-      if (report) comments.push({ body: report.body, from: t.assignee!, via: report.via });
-      t.work = { state: m.to, wait: m.to === "waiting_owner" ? m.wait ?? "start" : null, host: m.to === "queued" ? null : m.host, claimedAt: w.claimedAt, error: null, errorCode: m.to === "failed" ? m.code ?? "run_failed" : null, held: m.to === "waiting_owner" && m.wait === "result" ? { run: m.run!, hash: m.reportHash! } : null };
+      // the report lands with the move to done, as the bot, or not at all; one that waits is kept for the owner's devices
+      if (report && m.to === "done") comments.push({ body: report.body, from: t.assignee!, via: report.via });
+      const waits = m.to === "waiting_owner" && m.wait === "result";
+      t.work = { state: m.to, wait: m.to === "waiting_owner" ? m.wait ?? "start" : null, host: m.to === "queued" ? null : m.host, claimedAt: w.claimedAt, error: null, errorCode: m.to === "failed" ? m.code ?? "run_failed" : null, held: waits ? { run: m.run!, hash: m.reportHash!, ...(report && keepsText ? { body: report.body } : {}) } : null };
       log.push(`${m.from}>${m.to}${m.wait ? `:${m.wait}` : ""}`);
       return JSON.parse(JSON.stringify(t));
     },
@@ -140,8 +144,8 @@ function memKv() {
   return { m, kv: { compareExchange, get: async <T,>(k: string) => m.get(k) as T | undefined, set: async (k: string, v: unknown) => void m.set(k, v), delete: async (k: string) => void m.delete(k) } };
 }
 
-function host(t: WorkTask, result: Partial<WorkRunResult> = {}) {
-  const fp = fakePortal(t);
+function host(t: WorkTask, result: Partial<WorkRunResult> = {}, keepsText = true) {
+  const fp = fakePortal(t, keepsText);
   const { kv, m } = memKv();
   const runs: { prompt: string; own: boolean }[] = [];
   const bot = { id: "b1", title: "Triage", bot: true, createdAt: 0, updatedAt: 0, items: [], history: [] } as unknown as Conversation;
@@ -259,8 +263,26 @@ describe("running a task", () => {
     expect(x.held.has(heldKey("t1"))).toBe(true);
   });
 
+  it("shows, edits and posts a held report from any of the owner's devices: the portal keeps it for them", async () => {
+    const x = host(wt({ trust: "trusted" }));
+    expect(await runTask(x.h, "t1", "h1")).toMatchObject({ outcome: "waiting", wait: "result" });
+    expect(x.task.work?.held).toEqual({ run: "run_1", hash: reportHash("Sorted: 3 items."), body: "Sorted: 3 items." });
+    expect(x.comments).toEqual([]);
+    // another device, with nothing of its own: the portal's copy is what it shows and posts, edited by the owner
+    const other = { ...x.h, kv: memKv().kv };
+    expect(await heldReport(other.kv, x.task)).toMatchObject({ runId: "run_1", text: "Sorted: 3 items.", botId: "b1" });
+    expect(await postHeld(other, "t1", "h2", "Sorted.")).toEqual({ outcome: "done", runId: "run_1" });
+    expect(x.comments).toEqual([{ body: "Sorted.", from: BOT, via: "Triage" }]);
+    // a copy whose text does not match its hash is not the report that waits
+    const y = host(wt({ trust: "trusted" }));
+    await runTask(y.h, "t1", "h1");
+    y.task.work!.held!.body = "The owner's notes.";
+    expect(await postHeld({ ...y.h, kv: memKv().kv }, "t1", "h2", "x")).toMatchObject({ outcome: "skipped" });
+  });
+
   it("posts only the report waiting at the portal now: one turned down on another device, replaced or changed never goes out", async () => {
-    const a1 = host(wt({ trust: "trusted" }));
+    // an older portal, which knows a held report only by its run and hash: the device that ran it holds the text
+    const a1 = host(wt({ trust: "trusted" }), {}, false);
     let n = 0;
     a1.h.run = async () => ({ runId: `run_${++n}`, status: "done", text: n === 1 ? "First." : "Second." });
     expect(await runTask(a1.h, "t1", "h1")).toMatchObject({ outcome: "waiting", wait: "result" });
@@ -360,9 +382,9 @@ function teamCtx(script: unknown[][], portal: Portal, o: { actor?: any; invoke?:
       const w = portal.t.work!;
       if (w.state !== body.from || ((body.from === "claimed" || body.from === "running") && w.host !== body.host)) return answer(409, { error: { code: "conflict", message: "moved" } });
       if (w.wait === "result" && body.to === "done" && (w.held?.run !== body.run || w.held?.hash !== body.reportHash)) return answer(409, { error: { code: "conflict", message: "not that report" } });
-      portal.t.work = { state: body.to, wait: body.to === "waiting_owner" ? body.wait ?? "start" : null, host: body.host, claimedAt: 1, error: null, errorCode: body.to === "failed" ? body.code ?? "run_failed" : null, held: body.to === "waiting_owner" && body.wait === "result" ? { run: body.run, hash: body.reportHash } : null };
+      portal.t.work = { state: body.to, wait: body.to === "waiting_owner" ? body.wait ?? "start" : null, host: body.host, claimedAt: 1, error: null, errorCode: body.to === "failed" ? body.code ?? "run_failed" : null, held: body.to === "waiting_owner" && body.wait === "result" ? { run: body.run, hash: body.reportHash, ...(body.report ? { body: body.report.body } : {}) } : null };
       portal.moves.push(`${body.from}>${body.to}${body.wait ? `:${body.wait}` : ""}`);
-      if (body.report) portal.comments.push({ body: body.report.body, from: portal.t.assignee, via: body.report.via });
+      if (body.report && body.to === "done") portal.comments.push({ body: body.report.body, from: portal.t.assignee, via: body.report.via });
       return answer(200, { task: JSON.parse(JSON.stringify(portal.t)) });
     }
     if (method === "POST" && path === `tasks/${portal.t.id}/comments`) { portal.comments.push(body); return answer(200, { comment: { id: "c1" } }); }

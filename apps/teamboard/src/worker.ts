@@ -118,6 +118,7 @@ export function workerStore(ctx: Pick<WorkerCtx, "cap">): KvStore {
   return {
     get: async (key) => (await ctx.cap<{ value?: any }>("storage.kv", "get", { key }))?.value ?? null,
     set: async (key, value) => { await ctx.cap("storage.kv", "set", { key, value }); },
+    delete: async (key) => { await ctx.cap("storage.kv", "delete", { key }); },
   };
 }
 

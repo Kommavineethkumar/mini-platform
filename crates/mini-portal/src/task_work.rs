@@ -20,6 +20,8 @@ pub const MAX_SUBTASK_DEPTH: usize = 3;
 const MAX_HOST: usize = 64;
 /// The longest a host may defer queued work (its bot's runs per hour free up within the hour).
 pub const MAX_DEFER_MS: i64 = 60 * 60_000;
+/// The longest report that waits for its owner (a comment's length, which it becomes).
+pub const MAX_HELD_REPORT: usize = 4000;
 
 use WorkState::*;
 
@@ -253,9 +255,12 @@ fn work_view(tx: &mut dyn Tx, user: &User, t: &TaskRow, names: &mut Names) -> Mi
     v["trust"] = json!(trust);
     v["parties"] = json!(parties);
     v["sharedBots"] = json!(crate::service::bots::shared_in(tx, &t.org_id)?);
-    // which report waits, for the owner's devices only (the board sees that one waits, not which)
+    // which report waits, and its text, for the owner's devices only (the board sees that one waits, not which or what)
     if let Some(h) = t.work.as_ref().and_then(|w| w.held.as_ref()) {
         v["work"]["held"] = json!({"run": h.run, "hash": h.hash});
+        if let Some(body) = tx.held_report_text(&t.id, &h.run, &h.hash)? {
+            v["work"]["held"]["body"] = json!(body);
+        }
     }
     v["writers"] = json!(t.content_by.iter().map(ToString::to_string).collect::<Vec<_>>());
     v["assignedByName"] = assigner;
@@ -316,7 +321,8 @@ pub struct WorkIn {
     #[serde(default, rename = "error")]
     pub _error: Option<serde::de::IgnoredAny>,
     /// For `done`: the bot's report, posted on the task as the bot in the same step, so it lands only if the move does (the
-    /// claim, or the held report, is this one).
+    /// claim, or the held report, is this one). For `waiting_owner` with `wait: result`: the report that waits, kept for the
+    /// owner's devices only (its hash must be `reportHash`), so any of them shows, edits and posts it.
     #[serde(default)]
     pub report: Option<ReportIn>,
     /// The run whose report waits (`→ waiting_owner` with `wait: result`), or is let go (`waiting_owner → done`).
@@ -414,8 +420,9 @@ fn conflict(t: &TaskRow, why: &str) -> MiniError {
 pub fn transition(tx: &mut dyn Tx, user: &User, id: &str, input: WorkIn) -> MiniResult<Value> {
     let t = own_bot_task(tx, user, id)?;
     let host = valid_host(&input.host)?;
-    if input.report.is_some() && input.to != Done {
-        return Err(MiniError::invalid("A report goes with the move to done."));
+    let holds = input.to == WaitingOwner && input.wait == Some(WorkWait::Result);
+    if input.report.is_some() && input.to != Done && !holds {
+        return Err(MiniError::invalid("A report goes with the move to done, or waits with the move to waiting_owner (wait: result)."));
     }
     let now = now_ms();
     let deferred_until = match input.defer_until {
@@ -441,6 +448,20 @@ pub fn transition(tx: &mut dyn Tx, user: &User, id: &str, input: WorkIn) -> Mini
     }
     let held = match wait {
         Some(WorkWait::Result) => Some(named.clone().ok_or_else(|| MiniError::invalid("A report that waits names its run and reportHash."))?),
+        _ => None,
+    };
+    // the text of a report that waits is checked against the hash it waits under, and is at most a comment's length
+    let held_text = match (&held, input.report.as_ref().filter(|_| holds)) {
+        (Some(h), Some(r)) => {
+            let body = r.body.trim();
+            if body.is_empty() || body.chars().count() > MAX_HELD_REPORT {
+                return Err(MiniError::invalid(format!("A report is 1–{MAX_HELD_REPORT} characters.")));
+            }
+            if hex::encode(<sha2::Sha256 as sha2::Digest>::digest(r.body.as_bytes())) != h.hash {
+                return Err(MiniError::invalid("reportHash is not the hash of the report that waits."));
+            }
+            Some(r.body.clone())
+        }
         _ => None,
     };
     let fence = if reclaim {
@@ -484,8 +505,14 @@ pub fn transition(tx: &mut dyn Tx, user: &User, id: &str, input: WorkIn) -> Mini
         return Err(conflict(&fresh, why));
     }
     let bot = t.assignee.clone().expect("own_bot_task checked the assignee");
+    // the text of the report waiting now, or none: one let go, turned down or replaced is gone from the portal
+    match (&next.held, held_text) {
+        (Some(h), Some(body)) => tx.put_held_report(&t.id, &h.run, &h.hash, &body, now)?,
+        (Some(_), None) => tx.delete_held_report(&t.id)?,
+        (None, _) => tx.delete_held_report(&t.id)?,
+    }
     // in the same transaction: a report that cannot be posted undoes the move
-    if let Some(r) = input.report {
+    if let Some(r) = input.report.filter(|_| input.to == Done) {
         add_comment(tx, user, &t.id, CommentIn { body: r.body, via: r.via, from: Some(bot.clone()) })?;
     }
     if matches!(input.to, Done | Failed | WaitingOwner) {

@@ -21,7 +21,7 @@ vi.mock("@mini/sdk", async (orig) => ({ ...(await orig<object>()), mini: sdk.min
 
 import { TaskSheet } from "../src/TaskSheet";
 import { memberLabel, workLabel, type BoardData, type BotMember, type Task } from "../src/core";
-import { drivePersonalWork, ownersOwn, personalBoard, startPersonalWork, type KvStore, type PersonalRun } from "../src/personal";
+import { declinePersonalWork, drivePersonalWork, ownersOwn, personalBoard, personalHeldKey, postPersonalHeld, startPersonalWork, type KvStore, type PersonalRun } from "../src/personal";
 import worker from "../src/worker";
 
 const host = document.createElement("div");
@@ -128,6 +128,35 @@ describe("a personal board's queue", () => {
     expect(await drivePersonalWork(board, run)).toBe(2);
     expect((await board.api.task(a.id)).task.work).toEqual({ state: "done" });
     expect((await board.api.task(b.id)).task.work).toMatchObject({ state: "failed", error: expect.stringContaining("never takes work like this") });
+  });
+
+  it("holds a report the bot's rules hold apart from the board, until its owner posts it as read or turns it down", async () => {
+    const kv = store();
+    const board = personalBoard(kv, ctx, Date.now, "app:dev.acme.notes");
+    const t = await board.api.createTask({ title: "Summarise my notes", assignee: "bot:me/b1", assigneeLabel: "Scout" });
+    const run = vi.fn(async (): Promise<PersonalRun> => ({ state: "done", text: "Your notes say the launch moves.", botTitle: "Scout", results: "ask" }));
+    await drivePersonalWork(board, run);
+    const waiting = await board.api.task(t.id);
+    expect(waiting.task.work).toMatchObject({ state: "waiting_owner", wait: "result" });
+    expect(waiting.comments).toEqual([]);
+    // the app that wrote it lists the board: the report is not in it
+    expect(JSON.stringify(await board.api.board())).not.toContain("launch moves");
+    expect(kv.data.get(personalHeldKey(ctx.workspace, t.id))).toMatchObject({ text: "Your notes say the launch moves.", botTitle: "Scout" });
+    // the board after a restart: still there
+    const again = personalBoard(kv, ctx);
+    expect((await again.work.held(t.id))?.text).toBe("Your notes say the launch moves.");
+    expect(await postPersonalHeld(again, t.id, "The launch moves.")).toBe(true);
+    const done = await again.api.task(t.id);
+    expect(done.task.work).toEqual({ state: "done" });
+    expect(done.comments).toEqual([expect.objectContaining({ body: "The launch moves.", from: "bot:me/b1", fromName: "Scout" })]);
+    expect(await again.work.held(t.id)).toBeUndefined();
+    expect(await postPersonalHeld(again, t.id, "Again.")).toBe(false);
+    // turned down instead: the report goes, the work fails
+    const u = await board.api.createTask({ title: "Another", assignee: "bot:me/b1" });
+    await drivePersonalWork(board, run);
+    expect(await declinePersonalWork(board, u.id)).toBe(true);
+    expect((await board.api.task(u.id)).task.work).toMatchObject({ state: "failed" });
+    expect(await board.work.held(u.id)).toBeUndefined();
   });
 
   it("stops at waiting_owner for an approval and fails a run that threw, along the same transitions", async () => {

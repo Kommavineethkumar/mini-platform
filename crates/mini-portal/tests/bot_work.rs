@@ -275,6 +275,70 @@ fn only_the_report_waiting_now_can_be_let_go_and_a_declined_one_never() {
     assert_eq!(post("run_2", &hash2).0, 409, "and once only");
 }
 
+/// A report that waits for its owner is kept on the portal with its run and hash, so any of the owner's devices shows, edits and
+/// posts it; only the owner's work view reads it: not the board's readers, not an org admin, not events or the audit. Turning
+/// it down, letting it go or reassigning the task deletes it.
+#[test]
+fn a_held_report_is_kept_for_its_owner_alone_until_it_is_let_go_or_turned_down() {
+    use sha2::{Digest, Sha256};
+    let p = start();
+    let t = team(&p);
+    let c = &t.c;
+    let id = p.ok(p.post(&t.tasks, &c.priya, json!({"title": "Check the notes", "assignee": t.triage})))["task"]["id"].as_str().unwrap().to_string();
+    let mv = |body: Value| p.post(&format!("/tasks/{id}/work"), &c.rahul, body);
+    let secret = "The owner's notes say the launch moves to March.";
+    let hash = hex::encode(Sha256::digest(secret.as_bytes()));
+    p.ok(work(&p, &c.rahul, &id, "queued", "claimed", "h1"));
+    p.ok(work(&p, &c.rahul, &id, "claimed", "running", "h1"));
+    let hold = |body: &str, hash: &str| mv(json!({"from": "running", "to": "waiting_owner", "host": "h1", "wait": "result", "run": "run_1", "reportHash": hash, "report": {"body": body, "via": "Triage"}}));
+    // the text must be what the hash names, and at most a comment's length
+    assert_eq!(hold("Something else", &hash).0, 400);
+    let long = "x".repeat(4001);
+    assert_eq!(hold(&long, &hex::encode(Sha256::digest(long.as_bytes()))).0, 400);
+    p.ok(hold(secret, &hash));
+    // the owner's work view, from any device, has it
+    let view = p.ok(p.get(&format!("/tasks/{id}/work"), &c.rahul))["task"]["work"]["held"].clone();
+    assert_eq!(view, json!({"run": "run_1", "hash": hash, "body": secret}));
+    let queued = p.ok(p.get(&format!("/orgs/{}/work?owner=me", t.org), &c.rahul));
+    assert_eq!(queued["tasks"][0]["work"]["held"]["body"], secret);
+    // nobody else reads it: the colleague who gave the task, an org admin, the board, the org's events and its audit
+    for who in [&c.priya, &c.w.op] {
+        let r = p.ok(p.get(&format!("/tasks/{id}"), who));
+        assert!(!r.to_string().contains(secret), "a task read shows the held text");
+        assert_eq!(p.get(&format!("/tasks/{id}/work"), who).0, 404);
+        assert!(!p.ok(p.get(&format!("/orgs/{}/work?owner=me", t.org), who)).to_string().contains(secret));
+        assert!(!p.ok(p.get(&format!("/workspaces/{}/board", c.w.eng), who)).to_string().contains(secret));
+    }
+    assert!(!p.ok(p.get(&format!("/orgs/{}/events?since=0", t.org), &c.w.op)).to_string().contains(secret));
+    assert!(!p.ok(p.get(&format!("/orgs/{}/audit", t.org), &c.w.op)).to_string().contains(secret));
+    let stored = |p: &TestPortal| {
+        let (tid, h) = (id.clone(), hash.clone());
+        p.rt.block_on(p.portal.as_ref().unwrap().state().store.read(move |tx| tx.held_report_text(&tid, "run_1", &h))).unwrap()
+    };
+    assert_eq!(stored(&p).as_deref(), Some(secret));
+    // turned down on any device: gone from the portal
+    p.ok(mv(json!({"from": "waiting_owner", "to": "failed", "host": "h2", "code": "declined"})));
+    assert!(stored(&p).is_none());
+    assert!(p.ok(p.get(&format!("/tasks/{id}/work"), &c.rahul))["task"]["work"]["held"].is_null());
+    // held again, then let go from another device with the owner's edit: posted once, and gone
+    p.ok(work(&p, &c.rahul, &id, "failed", "queued", "h2"));
+    p.ok(work(&p, &c.rahul, &id, "queued", "claimed", "h1"));
+    p.ok(work(&p, &c.rahul, &id, "claimed", "running", "h1"));
+    p.ok(hold(secret, &hash));
+    let edited = "The launch moves.";
+    p.ok(mv(json!({"from": "waiting_owner", "to": "done", "host": "h3", "run": "run_1", "reportHash": hash, "report": {"body": edited, "via": "Triage"}})));
+    assert!(stored(&p).is_none());
+    let comments = p.ok(p.get(&format!("/tasks/{id}/comments"), &c.priya))["comments"].clone();
+    assert_eq!((comments.as_array().unwrap().len(), comments[0]["body"].as_str()), (1, Some(edited)));
+    // reassigning a task whose report waits drops it too
+    p.ok(work(&p, &c.rahul, &id, "done", "queued", "h1"));
+    p.ok(work(&p, &c.rahul, &id, "queued", "claimed", "h1"));
+    p.ok(work(&p, &c.rahul, &id, "claimed", "running", "h1"));
+    p.ok(hold(secret, &hash));
+    p.ok(p.patch(&format!("/tasks/{id}"), &c.rahul, json!({"assignee": t.writer})));
+    assert!(stored(&p).is_none());
+}
+
 /// Work a host gives back because its bot is over its runs per hour waits until then: no host claims it before, and the
 /// give-back's event names the host that made it, so that host's router does not wake on it.
 #[test]
