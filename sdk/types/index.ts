@@ -27,6 +27,8 @@ export * from "./suggestions"; // widget suggestions (AK10)
 export * from "./collab";
 // `host.git` result shapes and a unified-patch parser (crates/mini-caps/src/git.rs).
 export * from "./git";
+// Conversations, messages and mail between people and bots (docs/design/collaboration-framework.md).
+export * from "./messages";
 import type { CollabRole, CollabScope, WireLocal } from "./collab";
 export * as topbarActivities from "./topbarActivities"; // proactive top-bar activities (AK18); a namespace because the names are generic
 

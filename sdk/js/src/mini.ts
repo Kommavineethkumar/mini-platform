@@ -20,6 +20,7 @@ import { makeActivities } from "./activities";
 import { makeLink } from "./link";
 import { makeWidgets } from "./widgets";
 import { makeCollab } from "./collab";
+import { makeMessages } from "./messages";
 
 export interface MiniEventMap {
   theme: Theme;
@@ -535,6 +536,13 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     onVisibility: (cb) => on("visibility", cb),
   });
 
+  const messages = makeMessages({
+    kv: makeKv(callerBase),
+    request: (m, p, b) => http().request(m, p, b),
+    target: () => { const i = need(); return { account: i.context.account, org: i.context.org, self: i.collab?.self?.id }; },
+    hostEvent,
+  });
+
   const mini = {
     ready,
     /** `true` once `ready()` has resolved. */
@@ -653,6 +661,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     link,
     /** Collaborative rooms with personal/team isolation and role-based access: `await mini.collab.room("board")`. docs/design/collaborative-sdk-and-accessibility.md. */
     collab,
+    /** Team chat, @mentions and mail between people and bots, queued while offline: `mini.messages.open(id).send({body})`. Needs `collab.messages`. docs/design/collaboration-framework.md. */
+    messages,
     /** Installed apps' widgets and their data. CONTRACT § 3.7. */
     widgets: makeWidgets(callerBase, (action, input) => call(action, input), async (type, payload, timeoutMs) => {
       const b = bridge ?? (() => { throw notReady(); })();
