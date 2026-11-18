@@ -32,9 +32,9 @@
     ]
   },
   "summary": {
-    "components": 415,
+    "components": 420,
     "byEcosystem": {
-      "rust": 372,
+      "rust": 377,
       "js": 39,
       "native": 4
     },
@@ -51,7 +51,7 @@
       "CDLA-Permissive-2.0": 1,
       "ISC": 2,
       "LicenseRef-PublicDomain-SQLite": 1,
-      "MIT": 371,
+      "MIT": 376,
       "MIT AND Unicode-3.0": 2,
       "MPL-2.0": 1,
       "OFL-1.1": 2,
@@ -69,7 +69,7 @@
       "Apache-2.0 AND MIT": 1,
       "Apache-2.0 OR BSL-1.0": 1,
       "Apache-2.0 OR ISC OR MIT": 2,
-      "Apache-2.0 OR MIT": 38,
+      "Apache-2.0 OR MIT": 41,
       "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT": 2,
       "Apache-2.0/MIT": 3,
       "BSD-2-Clause OR Apache-2.0": 1,
@@ -81,7 +81,7 @@
       "LicenseRef-PublicDomain-SQLite": 1,
       "MIT": 130,
       "MIT AND BSD-3-Clause": 1,
-      "MIT OR Apache-2.0": 167,
+      "MIT OR Apache-2.0": 169,
       "MIT OR Apache-2.0 OR Zlib": 3,
       "MIT OR Zlib OR Apache-2.0": 2,
       "MIT/Apache-2.0": 11,
@@ -93,7 +93,7 @@
       "Zlib": 2,
       "Zlib OR Apache-2.0 OR MIT": 11
     },
-    "buildTimeOnlyCrates": 74
+    "buildTimeOnlyCrates": 73
   },
   "components": [
     {
@@ -150,13 +150,37 @@
         "MIT"
       ],
       "platforms": [
-        "linux"
+        "linux",
+        "macos",
+        "windows"
       ],
       "source": "crates.io",
       "repository": "https://github.com/RustCrypto/block-ciphers",
       "copyright": [
         "Copyright (c) 2018-2024 The RustCrypto Project Developers",
         "Copyright (c) 2018 Artyom Pavlov"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
+      "name": "aes-gcm",
+      "version": "0.11.1",
+      "declaredLicense": "Apache-2.0 OR MIT",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/RustCrypto/AEADs",
+      "copyright": [
+        "Copyright (c) 2019-2026 The RustCrypto Project Developers"
       ],
       "texts": [
         "56959050891f"
@@ -1181,7 +1205,9 @@
         "MIT"
       ],
       "platforms": [
-        "linux"
+        "linux",
+        "macos",
+        "windows"
       ],
       "source": "crates.io",
       "repository": "https://github.com/RustCrypto/utils",
@@ -1224,6 +1250,7 @@
       ],
       "platforms": [
         "linux",
+        "macos",
         "windows"
       ],
       "source": "crates.io",
@@ -1385,6 +1412,29 @@
       "repository": "https://github.com/RustCrypto/traits",
       "copyright": [
         "Copyright (c) 2021-2026 RustCrypto Developers"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
+      "name": "ctr",
+      "version": "0.10.1",
+      "declaredLicense": "MIT OR Apache-2.0",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/RustCrypto/block-modes",
+      "copyright": [
+        "Copyright (c) 2018-2022 RustCrypto Developers",
+        "Copyright (c) 2018 Artyom Pavlov"
       ],
       "texts": [
         "56959050891f"
@@ -2549,6 +2599,28 @@
       "copyright": [
         "Copyright (c) 2018-2026 The rust-random Project Developers",
         "Copyright (c) 2014 The Rust Project Developers"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
+      "name": "ghash",
+      "version": "0.6.0",
+      "declaredLicense": "Apache-2.0 OR MIT",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/RustCrypto/universal-hashes",
+      "copyright": [
+        "Copyright (c) 2019-2026 The RustCrypto Project Developers"
       ],
       "texts": [
         "56959050891f"
@@ -4827,6 +4899,28 @@
     },
     {
       "kind": "rust",
+      "name": "polyval",
+      "version": "0.7.3",
+      "declaredLicense": "Apache-2.0 OR MIT",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/RustCrypto/universal-hashes",
+      "copyright": [
+        "Copyright (c) 2019-2026 The RustCrypto Project Developers"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
       "name": "portable-atomic",
       "version": "1.15.0",
       "declaredLicense": "Apache-2.0 OR MIT",
@@ -6276,6 +6370,29 @@
       "texts": [
         "34c0fc816309",
         "995b06d57fc5",
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
+      "name": "tempfile",
+      "version": "3.27.0",
+      "declaredLicense": "MIT OR Apache-2.0",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/Stebalien/tempfile",
+      "homepage": "https://stebalien.com/projects/tempfile-rs/",
+      "copyright": [
+        "Copyright (c) 2015 Steven Allen"
+      ],
+      "texts": [
         "56959050891f"
       ]
     },
@@ -9134,9 +9251,10 @@
         "windows"
       ],
       "usedBy": [
-        "ui/kit"
+        "ui/kit",
+        "tools/relay-web"
       ],
-      "via": "ui/kit/src/fonts/GoogleSans-Variable-Latin.woff2 (variable font, Latin subset), loaded by ui/kit/src/tokens.css as the interface's text font",
+      "via": "Variable Latin text font in ui/kit/src/fonts/GoogleSans-Variable-Latin.woff2 and tools/relay-web/public/vendor/fonts/GoogleSans-Variable-Latin.woff2",
       "source": "font",
       "repository": "https://github.com/googlefonts/googlesans",
       "copyright": [
@@ -9160,9 +9278,10 @@
         "windows"
       ],
       "usedBy": [
-        "ui/kit"
+        "ui/kit",
+        "tools/relay-web"
       ],
-      "via": "ui/kit/src/fonts/GoogleSansCode-Variable-Latin.woff2 (variable font, Latin subset), loaded by ui/kit/src/tokens.css as the interface's monospace font",
+      "via": "Variable Latin monospace font in ui/kit/src/fonts/GoogleSansCode-Variable-Latin.woff2 and tools/relay-web/public/vendor/fonts/GoogleSansCode-Variable-Latin.woff2",
       "source": "font",
       "repository": "https://github.com/googlefonts/googlesans-code",
       "copyright": [
@@ -9462,6 +9581,14 @@
     {
       "file": "apps/reader/vendor/pdfjs/pdf.worker.min.mjs",
       "kind": "vendored library"
+    },
+    {
+      "file": "tools/relay-web/public/vendor/fonts/GoogleSans-Variable-Latin.woff2",
+      "kind": "font (OFL-1.1)"
+    },
+    {
+      "file": "tools/relay-web/public/vendor/fonts/GoogleSansCode-Variable-Latin.woff2",
+      "kind": "font (OFL-1.1)"
     },
     {
       "file": "ui/kit/src/fonts/GoogleSans-Variable-Latin.woff2",

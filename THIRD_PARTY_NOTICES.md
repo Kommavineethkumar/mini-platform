@@ -3,7 +3,7 @@
 
 Mini includes software written by other people. This file lists it and reproduces the licences that require it. Mini itself is licensed under the Apache License 2.0 (see the LICENSE and NOTICE files); this file is about everything else.
 
-It covers 415 components that ship in Mini's downloads: 372 Rust crates linked into the `mini` program (for Linux x86-64, macOS arm64 and Windows x64), 39 JavaScript packages (and vendored libraries) built into the interface and the mini apps, and 2 bundled native libraries that have no package manifest of their own, and 2 bundled fonts.
+It covers 420 components that ship in Mini's downloads: 377 Rust crates linked into the `mini` program (for Linux x86-64, macOS arm64 and Windows x64), 39 JavaScript packages (and vendored libraries) built into the interface and the mini apps, and 2 bundled native libraries that have no package manifest of their own, and 2 bundled fonts.
 
 Where a component offers a choice of licences (for example "MIT OR Apache-2.0"), Mini relies on the one named in the "relied on" column of the summary and reproduces that text. The machine-readable version of this list is `third-party-licenses.json`.
 
@@ -11,7 +11,7 @@ Where a component offers a choice of licences (for example "MIT OR Apache-2.0"),
 
 | Licence relied on | Rust crates | JavaScript packages | Native and fonts | Total |
 | --- | ---: | ---: | ---: | ---: |
-| MIT | 333 | 38 | 0 | 371 |
+| MIT | 338 | 38 | 0 | 376 |
 | Unicode-3.0 | 15 | 0 | 0 | 15 |
 | Apache-2.0 | 4 | 1 | 0 | 5 |
 | Unlicense | 3 | 0 | 0 | 3 |
@@ -30,7 +30,7 @@ Where a component offers a choice of licences (for example "MIT OR Apache-2.0"),
 | CDLA-Permissive-2.0 | 1 | 0 | 0 | 1 |
 | LicenseRef-PublicDomain-SQLite | 0 | 0 | 1 | 1 |
 | MPL-2.0 | 1 | 0 | 0 | 1 |
-| **Total** | 372 | 39 | 4 | 415 |
+| **Total** | 377 | 39 | 4 | 420 |
 
 ## Components under file-level copyleft
 
@@ -42,7 +42,7 @@ These are under the Mozilla Public License 2.0. Mini ships them unmodified. Unde
 
 ### MIT
 
-377 components, 8 versions of the text.
+382 components, 8 versions of the text.
 
 #### MIT text 1 of 8
 
@@ -107,7 +107,8 @@ Applies to:
 * @xterm/addon-webgl 0.19.0 - Copyright (c) 2018, The xterm.js authors (https://github.com/xtermjs/xterm.js)
 * @xterm/xterm 6.0.0 - Copyright (c) 2017-2019, The xterm.js authors (https://github.com/xtermjs/xterm.js); Copyright (c) 2014-2016, SourceLair Private Company (https://www.sourcelair.com); Copyright (c) 2012-2013, Christopher Jeffrey (https://github.com/chjj/)
 * aead 0.6.1 - Copyright (c) 2019-2026 The RustCrypto Project Developers; Copyright (c) 2019 MobileCoin, LLC
-* aes 0.9.4 (linux only) - Copyright (c) 2018-2024 The RustCrypto Project Developers; Copyright (c) 2018 Artyom Pavlov
+* aes 0.9.4 - Copyright (c) 2018-2024 The RustCrypto Project Developers; Copyright (c) 2018 Artyom Pavlov
+* aes-gcm 0.11.1 - Copyright (c) 2019-2026 The RustCrypto Project Developers
 * allocator-api2 0.2.21
 * anyhow 1.0.104
 * arc-swap 1.9.4 (linux only) - Copyright (c) 2017 arc-swap developers
@@ -156,9 +157,9 @@ Applies to:
 * core-graphics 0.25.0 (macos only) [LICENSE-MIT] - Copyright (c) 2012-2013 Mozilla Foundation
 * core-graphics-types 0.2.0 (macos only) - Copyright (c) 2012-2013 Mozilla Foundation
 * core_detect 1.0.0 (linux, windows only) - Copyright (c) 2017-2020 The Rust Project Developers
-* cpubits 0.1.1 (linux only) - Copyright (c) 2023-2026 The RustCrypto Project Developers
+* cpubits 0.1.1 - Copyright (c) 2023-2026 The RustCrypto Project Developers
 * cpufeatures 0.2.17 - Copyright (c) 2020-2025 The RustCrypto Project Developers
-* cpufeatures 0.3.1 (linux, windows only) - Copyright (c) 2020-2026 The RustCrypto Project Developers
+* cpufeatures 0.3.1 - Copyright (c) 2020-2026 The RustCrypto Project Developers
 * crc32fast 1.5.4 - Copyright (c) 2018 Sam Rijs, Alex Crichton and contributors
 * crelt 1.0.7 - Copyright (C) 2020 by Marijn Haverbeke <marijn@haverbeke.berlin>
 * critical-section 1.2.0 - Copyright (c) 2022 The critical-section authors
@@ -167,6 +168,7 @@ Applies to:
 * crossbeam-utils 0.8.23 - Copyright (c) 2019 The Crossbeam Project Developers
 * crypto-common 0.1.7 - Copyright (c) 2021 RustCrypto Developers
 * crypto-common 0.2.2 - Copyright (c) 2021-2026 RustCrypto Developers
+* ctr 0.10.1 - Copyright (c) 2018-2022 RustCrypto Developers; Copyright (c) 2018 Artyom Pavlov
 * ctutils 0.4.8 - Copyright (c) 2025-2026 The RustCrypto Project Developers
 * data-encoding 2.11.1 - Copyright (c) 2015-2020 Julien Cretin; Copyright (c) 2017-2020 Google Inc.
 * dbus 0.9.12 (linux only) - Copyright (c) 2014-2018 David Henningsson <diwic@ubuntu.com> and other contributors
@@ -216,6 +218,7 @@ Applies to:
 * getrandom 0.2.17 - Copyright (c) 2018-2024 The rust-random Project Developers; Copyright (c) 2014 The Rust Project Developers
 * getrandom 0.3.4 - Copyright (c) 2018-2025 The rust-random Project Developers; Copyright (c) 2014 The Rust Project Developers
 * getrandom 0.4.3 - Copyright (c) 2018-2026 The rust-random Project Developers; Copyright (c) 2014 The Rust Project Developers
+* ghash 0.6.0 - Copyright (c) 2019-2026 The RustCrypto Project Developers
 * gio 0.18.4 (linux only) [LICENSE]
 * gio-sys 0.18.1 (linux only)
 * glib 0.18.5 (linux only) [LICENSE]
@@ -312,6 +315,7 @@ Applies to:
 * png 0.18.1 (linux, macos only) - Copyright (c) 2015 nwin
 * polling 3.11.0 (linux only)
 * poly1305 0.9.1 - Copyright (c) 2015-2026 The RustCrypto Project Developers
+* polyval 0.7.3 - Copyright (c) 2019-2026 The RustCrypto Project Developers
 * portable-atomic 1.15.0
 * portable-pty 0.9.0 - Copyright (c) 2018 Wez Furlong
 * powerfmt 0.2.1 - Copyright (c) 2023 Jacob Pratt et al.
@@ -371,6 +375,7 @@ Applies to:
 * sysinfo 0.40.1 - Copyright (c) 2015 Guillaume Gomez
 * tar 0.4.46 - Copyright (c) The tar-rs Project Contributors
 * task-local 0.1.1 (linux only) [LICENSE-MIT] - Copyright (c) 2025 Bugen Zhao
+* tempfile 3.27.0 - Copyright (c) 2015 Steven Allen
 * thiserror 1.0.69
 * thiserror 2.0.21
 * thread_local 1.1.10 - Copyright (c) 2016 The Rust Project Developers
@@ -2019,7 +2024,9 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
 Applies to:
 
+* Google Sans 14.000 [tools/relay-web/public/vendor/fonts/OFL-GoogleSans.txt] - Copyright 2025 The Google Sans Project Authors (https://github.com/googlefonts/googlesans)
 * Google Sans 14.000 [ui/kit/src/fonts/OFL-GoogleSans.txt] - Copyright 2025 The Google Sans Project Authors (https://github.com/googlefonts/googlesans)
+* Google Sans Code 7.001 [tools/relay-web/public/vendor/fonts/OFL-GoogleSansCode.txt] - Copyright 2025 The Google Sans Code Project Authors (github.com/googlefonts/googlesans-code)
 * Google Sans Code 7.001 [ui/kit/src/fonts/OFL-GoogleSansCode.txt] - Copyright 2025 The Google Sans Code Project Authors (github.com/googlefonts/googlesans-code)
 
 ### Public domain dedication (SQLite)
@@ -2711,7 +2718,8 @@ Every component, with the licence it declares. Packages are listed by name and v
 | --- | --- | --- | --- | --- | --- |
 | adler2 | 2.0.1 | Rust crate | 0BSD OR MIT OR Apache-2.0 | 0BSD | all |
 | aead | 0.6.1 | Rust crate | MIT OR Apache-2.0 | MIT | all |
-| aes | 0.9.4 | Rust crate | MIT OR Apache-2.0 | MIT | linux |
+| aes | 0.9.4 | Rust crate | MIT OR Apache-2.0 | MIT | all |
+| aes-gcm | 0.11.1 | Rust crate | Apache-2.0 OR MIT | MIT | all |
 | aho-corasick | 1.1.5 | Rust crate | Unlicense OR MIT | Unlicense | all |
 | allocator-api2 | 0.2.21 | Rust crate | MIT OR Apache-2.0 | MIT | all |
 | anyhow | 1.0.104 | Rust crate | MIT OR Apache-2.0 | MIT | all |
@@ -2760,9 +2768,9 @@ Every component, with the licence it declares. Packages are listed by name and v
 | core-graphics | 0.25.0 | Rust crate | MIT OR Apache-2.0 | MIT | macos |
 | core-graphics-types | 0.2.0 | Rust crate | MIT OR Apache-2.0 | MIT | macos |
 | core_detect | 1.0.0 | Rust crate | MIT/Apache-2.0 | MIT | linux, windows |
-| cpubits | 0.1.1 | Rust crate | MIT OR Apache-2.0 | MIT | linux |
+| cpubits | 0.1.1 | Rust crate | MIT OR Apache-2.0 | MIT | all |
 | cpufeatures | 0.2.17 | Rust crate | MIT OR Apache-2.0 | MIT | all |
-| cpufeatures | 0.3.1 | Rust crate | MIT OR Apache-2.0 | MIT | linux, windows |
+| cpufeatures | 0.3.1 | Rust crate | MIT OR Apache-2.0 | MIT | all |
 | crc32fast | 1.5.4 | Rust crate | MIT OR Apache-2.0 | MIT | all |
 | critical-section | 1.2.0 | Rust crate | MIT OR Apache-2.0 | MIT | all |
 | crossbeam-channel | 0.5.17 | Rust crate | MIT OR Apache-2.0 | MIT | all |
@@ -2770,6 +2778,7 @@ Every component, with the licence it declares. Packages are listed by name and v
 | crossbeam-utils | 0.8.23 | Rust crate | MIT OR Apache-2.0 | MIT | all |
 | crypto-common | 0.1.7 | Rust crate | MIT OR Apache-2.0 | MIT | all |
 | crypto-common | 0.2.2 | Rust crate | MIT OR Apache-2.0 | MIT | all |
+| ctr | 0.10.1 | Rust crate | MIT OR Apache-2.0 | MIT | all |
 | ctutils | 0.4.8 | Rust crate | Apache-2.0 OR MIT | MIT | all |
 | data-encoding | 2.11.1 | Rust crate | MIT | MIT | all |
 | dbus | 0.9.12 | Rust crate | Apache-2.0/MIT | MIT | linux |
@@ -2824,6 +2833,7 @@ Every component, with the licence it declares. Packages are listed by name and v
 | getrandom | 0.2.17 | Rust crate | MIT OR Apache-2.0 | MIT | all |
 | getrandom | 0.3.4 | Rust crate | MIT OR Apache-2.0 | MIT | all |
 | getrandom | 0.4.3 | Rust crate | MIT OR Apache-2.0 | MIT | all |
+| ghash | 0.6.0 | Rust crate | Apache-2.0 OR MIT | MIT | all |
 | gio | 0.18.4 | Rust crate | MIT | MIT | linux |
 | gio-sys | 0.18.1 | Rust crate | MIT | MIT | linux |
 | glib | 0.18.5 | Rust crate | MIT | MIT | linux |
@@ -2931,6 +2941,7 @@ Every component, with the licence it declares. Packages are listed by name and v
 | png | 0.18.1 | Rust crate | MIT OR Apache-2.0 | MIT | linux, macos |
 | polling | 3.11.0 | Rust crate | Apache-2.0 OR MIT | MIT | linux |
 | poly1305 | 0.9.1 | Rust crate | Apache-2.0 OR MIT | MIT | all |
+| polyval | 0.7.3 | Rust crate | Apache-2.0 OR MIT | MIT | all |
 | portable-atomic | 1.15.0 | Rust crate | Apache-2.0 OR MIT | MIT | all |
 | portable-pty | 0.9.0 | Rust crate | MIT | MIT | all |
 | potential_utf | 0.1.6 | Rust crate | Unicode-3.0 | Unicode-3.0 | all |
@@ -2997,6 +3008,7 @@ Every component, with the licence it declares. Packages are listed by name and v
 | tao | 0.37.2 | Rust crate | Apache-2.0 | Apache-2.0 | all |
 | tar | 0.4.46 | Rust crate | MIT OR Apache-2.0 | MIT | all |
 | task-local | 0.1.1 | Rust crate | MIT OR Apache-2.0 | MIT | linux |
+| tempfile | 3.27.0 | Rust crate | MIT OR Apache-2.0 | MIT | all |
 | thiserror | 1.0.69 | Rust crate | MIT OR Apache-2.0 | MIT | all |
 | thiserror | 2.0.21 | Rust crate | MIT OR Apache-2.0 | MIT | all |
 | thread_local | 1.1.10 | Rust crate | MIT OR Apache-2.0 | MIT | all |
@@ -3128,8 +3140,8 @@ Every component, with the licence it declares. Packages are listed by name and v
 ## Fonts, icons and other assets
 
 * Mini bundles 2 fonts. The licence text is under "Licence texts" above.
-  * **Google Sans** 14.000, OFL-1.1 (Copyright 2025 The Google Sans Project Authors (https://github.com/googlefonts/googlesans)): ui/kit/src/fonts/GoogleSans-Variable-Latin.woff2 (variable font, Latin subset), loaded by ui/kit/src/tokens.css as the interface's text font. SIL Open Font License 1.1: the font may be bundled and redistributed with software, may not be sold by itself, and a modified version must stay under the same licence.
-  * **Google Sans Code** 7.001, OFL-1.1 (Copyright 2025 The Google Sans Code Project Authors (github.com/googlefonts/googlesans-code)): ui/kit/src/fonts/GoogleSansCode-Variable-Latin.woff2 (variable font, Latin subset), loaded by ui/kit/src/tokens.css as the interface's monospace font. SIL Open Font License 1.1: the font may be bundled and redistributed with software, may not be sold by itself, and a modified version must stay under the same licence.
+  * **Google Sans** 14.000, OFL-1.1 (Copyright 2025 The Google Sans Project Authors (https://github.com/googlefonts/googlesans)): Variable Latin text font in ui/kit/src/fonts/GoogleSans-Variable-Latin.woff2 and tools/relay-web/public/vendor/fonts/GoogleSans-Variable-Latin.woff2. SIL Open Font License 1.1: the font may be bundled and redistributed with software, may not be sold by itself, and a modified version must stay under the same licence.
+  * **Google Sans Code** 7.001, OFL-1.1 (Copyright 2025 The Google Sans Code Project Authors (github.com/googlefonts/googlesans-code)): Variable Latin monospace font in ui/kit/src/fonts/GoogleSansCode-Variable-Latin.woff2 and tools/relay-web/public/vendor/fonts/GoogleSansCode-Variable-Latin.woff2. SIL Open Font License 1.1: the font may be bundled and redistributed with software, may not be sold by itself, and a modified version must stay under the same licence.
 * Any other text (characters outside those fonts, or a font that does not load) uses the fonts already on the computer (system UI fonts, then a monospace stack); none of them is copied into Mini.
 * The Mini icon, tray icons, store images and the interface icons are drawn for Mini (`assets/brand/build_icons.py` and `ui/kit/src/icons.ts`). They are Mini's own work, not third-party material, and are not covered by the licences above.
-* Vendored third-party source files in the repository: apps/reader/vendor/pdfjs/pdf.min.mjs, apps/reader/vendor/pdfjs/pdf.worker.min.mjs, ui/kit/src/fonts/GoogleSans-Variable-Latin.woff2, ui/kit/src/fonts/GoogleSansCode-Variable-Latin.woff2.
+* Vendored third-party source files in the repository: apps/reader/vendor/pdfjs/pdf.min.mjs, apps/reader/vendor/pdfjs/pdf.worker.min.mjs, tools/relay-web/public/vendor/fonts/GoogleSans-Variable-Latin.woff2, tools/relay-web/public/vendor/fonts/GoogleSansCode-Variable-Latin.woff2, ui/kit/src/fonts/GoogleSans-Variable-Latin.woff2, ui/kit/src/fonts/GoogleSansCode-Variable-Latin.woff2.
