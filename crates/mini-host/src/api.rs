@@ -69,6 +69,7 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/messages/conversations/{id}", get(messages_conversation))
         .route("/messages/conversations/{id}/messages", get(messages_history).post(messages_history))
         .route("/messages/conversations/{id}/read", post(messages_read))
+        .route("/messages/conversations/{id}/members", post(messages_members))
         .route("/messages/mailbox", get(messages_mailbox))
         .route("/apps", get(list_apps))
         .route("/apps/install", post(install))
@@ -518,9 +519,15 @@ fn messages_caller(s: &S, c: &Caller) -> Result<(), ApiError> {
 }
 
 /// Sends a messages call to `orgs/{org}/{rest}` on the portal of `?account=&org=` with the person's portal token, passing on
-/// only the query keys in `pass`. The portal's answer comes back as it is.
-async fn messages_forward(s: &S, c: &Caller, method: Method, rest: String, pass: &[&str], q: HashMap<String, String>, req: Request) -> ApiResult<Response> {
+/// only the query keys in `pass`. `rest` is `conversations/<id><tail>` when `id` is given, else `tail`. The portal's answer
+/// comes back as it is.
+#[allow(clippy::too_many_arguments)]
+async fn messages_forward(s: &S, c: &Caller, method: Method, id: Option<&str>, tail: &str, pass: &[&str], q: HashMap<String, String>, req: Request) -> ApiResult<Response> {
     messages_caller(s, c)?;
+    let rest = match id {
+        Some(id) => format!("conversations/{}{tail}", conversation_id(id)?),
+        None => tail.to_string(),
+    };
     let text = |k: &str| q.get(k).map(String::as_str).filter(|v| !v.is_empty());
     let (acct, org) = portal::messages_target(s, text("account"), text("org"))?;
     let enc = portal::enc;
@@ -547,27 +554,41 @@ async fn messages_forward(s: &S, c: &Caller, method: Method, rest: String, pass:
 
 /// `GET|POST /api/v1/messages/conversations?account=&org=&kind=`
 async fn messages_conversations(State(s): State<S>, c: Caller, method: Method, Query(q): Q, req: Request) -> ApiResult<Response> {
-    messages_forward(&s, &c, method, "conversations".into(), &["kind"], q, req).await
+    messages_forward(&s, &c, method, None, "conversations", &["kind"], q, req).await
 }
 
 /// `GET /api/v1/messages/conversations/{id}`
 async fn messages_conversation(State(s): State<S>, c: Caller, method: Method, Path(id): Path<String>, Query(q): Q, req: Request) -> ApiResult<Response> {
-    messages_forward(&s, &c, method, format!("conversations/{}", portal::enc(&id)), &[], q, req).await
+    messages_forward(&s, &c, method, Some(&id), "", &[], q, req).await
 }
 
 /// `GET|POST /api/v1/messages/conversations/{id}/messages?since=&limit=`
 async fn messages_history(State(s): State<S>, c: Caller, method: Method, Path(id): Path<String>, Query(q): Q, req: Request) -> ApiResult<Response> {
-    messages_forward(&s, &c, method, format!("conversations/{}/messages", portal::enc(&id)), &["since", "limit"], q, req).await
+    messages_forward(&s, &c, method, Some(&id), "/messages", &["since", "limit"], q, req).await
 }
 
 /// `POST /api/v1/messages/conversations/{id}/read`
 async fn messages_read(State(s): State<S>, c: Caller, method: Method, Path(id): Path<String>, Query(q): Q, req: Request) -> ApiResult<Response> {
-    messages_forward(&s, &c, method, format!("conversations/{}/read", portal::enc(&id)), &[], q, req).await
+    messages_forward(&s, &c, method, Some(&id), "/read", &[], q, req).await
+}
+
+/// `POST /api/v1/messages/conversations/{id}/members {add?, remove?}`
+async fn messages_members(State(s): State<S>, c: Caller, method: Method, Path(id): Path<String>, Query(q): Q, req: Request) -> ApiResult<Response> {
+    messages_forward(&s, &c, method, Some(&id), "/members", &[], q, req).await
+}
+
+/// A conversation id as the portal makes them (`cnv_<hex>`): letters, digits, `_` and `-`, so it is always one path segment.
+fn conversation_id(id: &str) -> Result<&str, ApiError> {
+    if (1..=128).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-')) {
+        Ok(id)
+    } else {
+        Err(err(ErrorCode::InvalidInput, "That is not a conversation id."))
+    }
 }
 
 /// `GET /api/v1/messages/mailbox?account=&org=&as=`
 async fn messages_mailbox(State(s): State<S>, c: Caller, method: Method, Query(q): Q, req: Request) -> ApiResult<Response> {
-    messages_forward(&s, &c, method, "mailbox".into(), &["as"], q, req).await
+    messages_forward(&s, &c, method, None, "mailbox", &["as"], q, req).await
 }
 
 // ---------------------------------------------------------------- apps

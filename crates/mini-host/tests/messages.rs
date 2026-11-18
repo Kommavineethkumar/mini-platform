@@ -125,10 +125,22 @@ async fn messages_need_the_collab_messages_grant_and_reach_the_portal_as_the_per
     let send = json!({"body": "hello", "clientId": "c_1", "from": "bot:u1/triage"});
     let (st, v) = call("POST", u("/messages/conversations/cnv_1/messages?org=org_1"), chat, Some(send.clone())).await;
     assert_eq!((st, v["path"].as_str(), v["body"].clone()), (200, Some("/portal/v1/orgs/org_1/conversations/cnv_1/messages"), send));
-    let (_, v) = call("GET", u("/messages/conversations/cnv%2F..%2Fx/messages?since=4&limit=2&org=org_1"), chat, None).await;
-    assert_eq!(v["path"], "/portal/v1/orgs/org_1/conversations/cnv%2F..%2Fx/messages?since=4&limit=2", "ids stay one path segment");
+    let (_, v) = call("GET", u("/messages/conversations/cnv_1/messages?since=4&limit=2&org=org_1"), chat, None).await;
+    assert_eq!(v["path"], "/portal/v1/orgs/org_1/conversations/cnv_1/messages?since=4&limit=2");
+    // Only an id the portal could have made goes on, so it is always one path segment of the conversation.
+    for bad in ["..x", "cnv%2F..%2Fx", "cnv.1", "cnv%201"] {
+        for path in [format!("/messages/conversations/{bad}"), format!("/messages/conversations/{bad}/messages")] {
+            let (st, r) = call("GET", u(&path), chat, None).await;
+            assert_eq!((st, r["error"]["code"].as_str()), (400, Some("invalid_input")), "{path}: {r}");
+        }
+    }
     let (_, v) = call("POST", u("/messages/conversations/cnv_1/read"), chat, Some(json!({"seq": 3}))).await;
     assert_eq!((v["path"].as_str(), v["body"]["seq"].as_i64()), (Some("/portal/v1/orgs/org_1/conversations/cnv_1/read"), Some(3)));
+    let change = json!({"add": ["user:u2"], "remove": ["bot:u1/triage"]});
+    let (st, v) = call("POST", u("/messages/conversations/cnv_1/members"), chat, Some(change.clone())).await;
+    assert_eq!((st, v["path"].as_str(), v["body"].clone()), (200, Some("/portal/v1/orgs/org_1/conversations/cnv_1/members"), change));
+    let (st, r) = call("POST", u("/messages/conversations/cnv_1/members"), plain, Some(json!({"add": []}))).await;
+    assert_eq!((st, r["error"]["code"].as_str()), (403, Some("capability_not_declared")), "{r}");
     let (_, v) = call("GET", u("/messages/mailbox?as=bot%3Au1%2Ftriage"), chat, None).await;
     assert_eq!(v["path"], "/portal/v1/orgs/org_1/mailbox?as=bot%3Au1%2Ftriage");
     // An org the person is not connected to reads as offline, too.
