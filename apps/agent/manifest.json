@@ -68,6 +68,7 @@
           "mode": { "type": "string", "enum": ["read", "ask", "full"] },
           "model": { "type": "string", "maxLength": 200 },
           "allowedActions": { "type": "array", "maxItems": 64, "items": { "type": "string", "minLength": 1, "maxLength": 100, "description": "An action pattern: letters, digits and . _ - : * (notes.*, teamboard.task.create.v1, *)." } },
+          "mayAssign": { "type": "boolean", "description": "A lead bot: it may split a task it is given into subtasks for your other bots that take work." },
           "triageModel": { "type": "string", "maxLength": 200 },
           "scheduleHint": { "type": "string", "maxLength": 2000 },
           "botRole": { "type": "string", "maxLength": 500 },

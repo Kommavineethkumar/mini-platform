@@ -363,6 +363,6 @@ export function syncThreadSettings(bot: Conversation, chat: Conversation): void 
   chat.mailOf = bot.id;
   for (const k of THREAD_SETTINGS) {
     if (bot[k] === undefined) delete chat[k];
-    else (chat as unknown as Record<string, unknown>)[k] = structuredClone(bot[k]);
+    else (chat as unknown as Record<string, unknown>)[k] = JSON.parse(JSON.stringify(bot[k]));
   }
 }

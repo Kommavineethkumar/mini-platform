@@ -1216,9 +1216,10 @@ export default {
     title?: string; role?: string; instructions?: string; mode?: Mode; model?: string; allowedActions?: string[]; triageModel?: string; scheduleHint?: string;
     botRole?: string; botInstructions?: string; botMode?: Mode; botModel?: string; botAllowedActions?: string[];
     persona?: BotPersonaPreset; fallbackModel?: string; thinking?: Thinking; maxSteps?: number; tokenBudget?: number; maxRunsPerHour?: number; circuitThreshold?: number;
-    skills?: string[]; triggers?: unknown[]; handoffs?: unknown[];
+    skills?: string[]; triggers?: unknown[]; handoffs?: unknown[]; mayAssign?: boolean;
   }, ctx: WorkerCtx) {
     const title = typeof input?.title === "string" ? input.title.trim().slice(0, 120) : "";
+    if (input?.mayAssign !== undefined && typeof input.mayAssign !== "boolean") throw invalid("mayAssign must be true or false");
     if (!title) throw invalid("title is required");
     const mode = input.mode ?? input.botMode;
     const role = input.role ?? input.botRole;
@@ -1275,6 +1276,7 @@ export default {
       ...(skills?.ok && skills.value.length ? { botSkills: skills.value } : {}),
       ...(triggers?.ok && triggers.value.length ? { botTriggers: triggers.value } : {}),
       ...(handoffs?.ok && handoffs.value.length ? { botHandoffs: handoffs.value } : {}),
+      ...(input.mayAssign ? { botMayAssign: true } : {}),
     };
     // The bot is saved once. An index entry that fails after the save is reported here, not retried as a second save:
     // the chat was marked before its save, so the next list brings it in (`AgentStore.reconcileIndex`).

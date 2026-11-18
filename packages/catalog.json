@@ -2,8 +2,8 @@
   {
     "packageId": "dev.mini.agent",
     "version": "1.7.0",
-    "sha256": "31590ad939f7790945117f0a8e2a39203ee07dabfcf6d510c8e8415d369ea6ba",
-    "size": 714474,
+    "sha256": "d987e004642e18eec942376ad21b6a112184d9f44e2cee06a4d31da5f7154018",
+    "size": 714747,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
@@ -102,6 +102,10 @@
                   "maxLength": 100,
                   "description": "An action pattern: letters, digits and . _ - : * (notes.*, teamboard.task.create.v1, *)."
                 }
+              },
+              "mayAssign": {
+                "type": "boolean",
+                "description": "A lead bot: it may split a task it is given into subtasks for your other bots that take work."
               },
               "triageModel": {
                 "type": "string",
