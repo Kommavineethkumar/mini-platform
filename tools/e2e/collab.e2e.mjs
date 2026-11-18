@@ -1116,6 +1116,47 @@ async function orgAssignNotify() {
   return m;
 }
 
+/**
+ * Reporting lines through the real hosts: the operator draws Alice → Bob → Operator, and closing the loop (Operator →
+ * Alice) is refused with the chain and a sentence naming it. A member cannot move someone else but sets their own title,
+ * and the people directory read through Bob's host shows the lines. Every line is put back at the end.
+ */
+async function orgManagerCycle() {
+  const m = (metrics.scenarios["org-manager-cycle"] = {});
+  const op = (await pcall("GET", "/me", opToken)).user.id;
+  const [alice, bob] = [await userOf(A), await userOf(B)];
+  const member = (u) => `/orgs/${ORG}/members/${enc(u)}`;
+  const raw = async (method, path, token, body) => {
+    const r = await fetch(`${portal.url}/portal/v1${path}`, { method, headers: { Authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify(body) });
+    return { status: r.status, json: await r.json().catch(() => null) };
+  };
+  try {
+    await pcall("PATCH", member(alice), opToken, { managerUserId: bob });
+    await pcall("PATCH", member(bob), opToken, { managerUserId: op });
+    const loop = await raw("PATCH", member(op), opToken, { managerUserId: alice });
+    const e = loop.json?.error ?? {};
+    m.refused = { status: loop.status, code: e.detail?.code, chain: (e.detail?.chain ?? []).map((u) => ({ [alice]: "alice", [bob]: "bob", [op]: "operator" })[u] ?? "?") };
+    must(loop.status === 400 && e.detail?.code === "manager_cycle", "closing the loop was not refused as manager_cycle", m.refused);
+    must(m.refused.chain.join(">") === "alice>bob>operator", `the refusal names the chain ${m.refused.chain.join(">")}`, m.refused);
+    must(e.message === `${people.alice.name} reports to Operator through ${people.bob.name}, so Operator cannot report to ${people.alice.name}.`, `the refusal says "${e.message}"`, e);
+    const mine = (await pcall("GET", `/orgs/${ORG}/members`, opToken)).members.find((x) => x.userId === op);
+    must(mine.managerUserId === null, "the refused line was written anyway", mine);
+    // a member moves nobody, but names their own job, through their own host
+    const pa = (method, path, body, allow) => A.call(method, `/api/v1/portal/${A.acct}/${path}`, body, { allow });
+    m.memberMovesBob = (await pa("PATCH", `orgs/${ORG}/members/${enc(bob)}`, { managerUserId: alice }, [403])).status;
+    must(m.memberMovesBob === 403, `a member moved Bob: ${m.memberMovesBob}`);
+    m.ownTitle = (await pa("PATCH", `orgs/${ORG}/members/${enc(alice)}`, { title: "Harness engineer" })).status;
+    // the org chart's data, read through Bob's host
+    const dir = (await B.call("GET", `/api/v1/portal/${B.acct}/orgs/${ORG}/people`)).json.people;
+    const a = dir.find((x) => x.userId === alice), b = dir.find((x) => x.userId === bob);
+    m.directory = { people: dir.length, aliceTitle: a?.title, aliceReportsTo: a?.managerUserId === bob ? "bob" : a?.managerUserId, bobReports: b?.reports };
+    must(a?.title === "Harness engineer" && a?.managerUserId === bob && b?.reports === 1, "the directory does not show the lines", m.directory);
+    return m;
+  } finally {
+    for (const u of [alice, bob, op]) await raw("PATCH", member(u), opToken, { managerUserId: null, title: null });
+  }
+}
+
 const SCENARIOS = [
   // latency first: it must not run on a portal that was just restarted (cold caches, reconnecting hosts)
   { name: "latency", run: latency },
@@ -1138,6 +1179,7 @@ const SCENARIOS = [
   { name: "messages-grant", run: messagesGrant },
   // ---- company
   { name: "org-assign-notify", run: orgAssignNotify },
+  { name: "org-manager-cycle", run: orgManagerCycle },
 ];
 
 // ================================================================== main
@@ -1247,6 +1289,8 @@ if (OB?.stages) lines.push(`messages-own-bots: ${Object.entries(OB.stages).map((
 if (MB?.hops) lines.push(`messages-bot-loop: fresh mails between two bots, hops ${MB.hops.join(",")}; the 9th ${MB.ninth?.status} ${MB.ninth?.code}; after a person wrote, the bot's next is hop ${MB.afterPerson}`);
 if (MN?.history) lines.push(`messages-nonmember: Dana (same workspace, not a member): app events ${MN.eventsOnDanaApp}, shell frames ${MN.framesOnDanaShell}; history ${MN.history.join(" ")}; get ${MN.get.join(" ")}; listed ${MN.listed}; send ${MN.send.join(" ")}; leave ${MN.leave?.join(" ")}`);
 const OA = metrics.scenarios["org-assign-notify"];
+const OC = metrics.scenarios["org-manager-cycle"];
+if (OC?.refused) lines.push(`org-manager-cycle: closing alice>bob>operator refused ${OC.refused.status} ${OC.refused.code} (chain ${OC.refused.chain.join(">")}); a member moving Bob ${OC.memberMovesBob}, setting her own title ${OC.ownTitle}; directory via B: ${OC.directory?.people} people, Alice reports to ${OC.directory?.aliceReportsTo}, Bob has ${OC.directory?.bobReports} report`);
 if (OA?.onBHostMs != null) lines.push(`org-assign-notify: A's assignment on B's host after ${OA.onBHostMs} ms (to B's bot ${OA.botOnBHostMs} ms); B's notification ${OA.notification?.kind}; a remote assignee is ${OA.remoteAssignee}`);
 if (MG?.undeclared) lines.push(`messages-grant: ${MG.undeclared.app} (never asked) ${MG.undeclared.status} ${MG.undeclared.code}${MG.declined ? `; ${MG.declined.app} (declined) ${MG.declined.status} ${MG.declined.code}` : ""}`);
 writeFileSync(join(out, "summary.txt"), redact(lines.join("\n")) + "\n");
