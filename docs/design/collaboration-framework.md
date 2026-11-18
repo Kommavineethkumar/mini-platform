@@ -36,7 +36,10 @@ interface WirePresence { session; id; name; role; selection?; cursor?; editing?;
 // Canvas document (apps/canvas). One room entry per shape.
 type ShapeId = `${ClientId}:${number}`;            // client id plus counter, created offline-safe
 interface Shape { kind: "rect" | "ellipse" | "text" | "frame"; parent: { id: ShapeId | "root"; pos: string }; // parent and fractional index move together
-  x; y; w; h; rot; fill; stroke; text? }
+  x; y;                                            // top-left, relative to the parent frame's origin (the canvas origin at the root)
+  w; h; rot; fill; stroke; text? }                 // rot turns the shape about its centre
+// Arrangement key "coords": { relativeAfter: seq }. Entries last written at or before that seq still hold the first
+// Canvas's canvas coordinates; no marker means every entry does (§ Canvas rendering).
 
 // Messaging (sdk/types/messages.ts)
 type Address = `user:${string}` | `bot:${string}/${string}`;
@@ -80,9 +83,26 @@ Out of scope: mail or chat between two orgs (two standalone installs that each c
 
 ## Canvas rendering
 
-Canvas 2D, not WebGL. A uniform-grid spatial index over shape bounds drives viewport culling and hit-testing. Redraw at most once per animation frame, and only when the document, the viewport, or a peer's presence changed. Text is drawn per frame from cached layouts (0 `measureText` per paint).
+Canvas 2D, not WebGL. A uniform-grid spatial index over shapes' world bounds drives viewport culling and hit-testing. Redraw at most once per animation frame, and only when the document, the viewport, or a peer's presence changed. Text is drawn per frame from cached layouts (0 `measureText` per paint).
 
-Shapes use absolute coordinates, so moving a frame writes one op per child. A commit is `ceil(n / 50)` requests and usually over the 8 KB inline limit, so peers refetch with `?since=`. Measured with `canvas-big-move` (localhost, debug build): 300 shapes moved by 13 commits over 3 s cost A 78 requests (26/s, 3900 ops) and B 78 refetches. No request was answered 429 or 5xx, and no op was refused or conflicted. A's last commit settled 57 ms after pointer up, and B's open room showed every final position 108 ms after it. The portal has no per-session rate limit on room ops, so the 20 requests/s limit an earlier design assumed is not there. If a 429 or a 5xx ever comes (from the portal or a proxy in front of it), the SDK keeps the ops queued and sends them again after the `Retry-After` the answer gave (the host passes it on), else after 0.5 s doubling up to 60 s. It drops ops only on a refusal of the ops themselves (400, 403, 409, 413, 422). Parent-relative coordinates would make a frame move one write; that is the next change if frames grow large.
+A shape's `x, y` are relative to its parent frame's origin. Its world transform is the product of the 2D affine transforms up its parent chain (`transform.ts`), so rotation composes even though frames are not rotated today. `Layout` (`spatial.ts`) is the one place that derives world geometry. It holds every shape's world transform and world bounds for one doc version, and the grid over those bounds. On each change it compares the new doc with the one it holds and re-places a shape only when its own geometry changed or its parent as drawn did (a frame deleted under it, a kind change, a loop). It descends into what a shape holds only when that shape's transform really moved. Hit tests, the marquee, resize handles, zoom to fit and the text field all read world geometry from it. An unturned shape is drawn straight at its world position; a turned one through its transform.
+
+So moving a frame of any size is one write. A move writes each selected top-level shape once, because a selected frame carries what it holds. A drop into or out of a frame writes `parent` (with a fresh `pos`) and `x, y` in the new parent's space in one entry, so the shape stays where it was dropped, and undo puts all three back together. A live drag carries only top-level ids (`{drag: {ids, dx, dy}}`), and peers draw a dragged frame's contents through its transform. Resizing a frame from its top or left edge moves its origin, so what it holds moves with that edge, like Figma's default left and top constraints (the first Canvas left the contents in place).
+
+Measured with `canvas-big-move` (localhost, debug build, 13 commits over 3 s, each commit not awaited). Dragging a frame that holds 300 shapes cost A 13 requests (4.3/s, 13 ops). B got all 13 commits inline in its event and refetched 0 times, no entry of the 300 shapes was rewritten, and B's open room showed every final position 61 ms after pointer up. Dragging 300 separately selected shapes on the root still costs what every move did before. Each commit is `ceil(300 / 50)` = 6 requests and over the 8 KB inline limit, so A sent 78 requests (25.9/s, 3900 ops), B refetched 78 times with `?since=`, and B converged 112 ms after pointer up. No request was answered 429 or 5xx, and no op was refused or conflicted. The portal has no per-session rate limit on room ops, so the 20 requests/s limit an earlier design assumed is not there. If a 429 or a 5xx ever comes (from the portal or a proxy in front of it), the SDK keeps the ops queued and sends them again after the `Retry-After` the answer gave (the host passes it on), else after 0.5 s doubling up to 60 s. It drops ops only on a refusal of the ops themselves (400, 403, 409, 413, 422).
+
+**Canvases the first Canvas wrote.** They hold canvas coordinates and no marker. The app reads each entry by the `coords` rule (`collab.ts` `readRoom`), so a viewer, who cannot convert anything, still sees an old canvas where it was drawn. A writer that opens a room without the marker converts it in one batch, which the SDK sends 50 ops a request:
+
+1. The marker `{relativeAfter: H}`, where `H` is the highest seq it holds.
+2. Each stale entry inside a frame, rewritten in its frame's space from the value it read (`base`). Entries on the root read the same either way and are not written.
+
+The marker goes first, not last. A batch is several requests in a row and `arr` has no `ifSeq`, so with the marker last, a writer opening in between would read a half-converted room as all absolute and offset the converted half twice. With the marker first, a writer opening half-way converts only the entries still at or before `H`. The UI test holds a 60-shape conversion after its first request; the second writer wrote exactly the 11 entries left. Two writers opening at once both write the marker with the same `H` and the same values. The second set merges as unchanged, nothing moves twice, and the app does not toast these expected conflicts.
+
+Known limits:
+
+- A client of the first version that writes during a conversion writes canvas coordinates after `H`, which then read as relative.
+- A write the first version queued offline and sent after the marker reads as relative.
+- `room.fork()` renumbers entries but copies the marker, so a fork of a room still being converted would misread it. Canvas does not fork.
 
 Measured with `tools/e2e/canvas-perf.mjs` (M5 Pro, DPR 2, Chrome 157; median of 5 runs; paint is the app's own paint callback):
 
@@ -96,6 +116,15 @@ Measured with `tools/e2e/canvas-perf.mjs` (M5 Pro, DPR 2, Chrome 157; median of 
 
 Culling keeps panning at about 100 drawn shapes whatever the size. Zoomed to fit, paint grows about 1.2 µs per shape; `fillText`, per-shape save/clip and the text cache key dominate. The room cap is 2000 entries, so 5000 only happens in a personal workspace. Next fix if needed: draw text as a placeholder bar below a legible zoom.
 
+Parent-relative coordinates, measured before and after at 2000 shapes on the same machine and debug build. Both runs used headless Chrome for Testing 157 at 60 Hz and DPR 2; each figure is the median of 5 runs, and drag moves 50 selected shapes:
+
+| 2000 shapes | Pan paint p50/p99 | Fit-all paint p50/p99 | Drag paint p50/p99 | Frame p95/p99, every scenario |
+| --- | --- | --- | --- | --- |
+| Before (absolute) | 0.6 / 1.1 ms | 3.1 / 3.6 ms | 0.3 / 0.7 ms | 16.7–16.8 / 16.8 ms, 0% dropped |
+| After (relative) | 0.6 / 1.2 ms | 3.3 / 3.7 ms | 0.3 / 0.9 ms | 16.7 / 16.8 ms, 0% dropped |
+
+Reading world geometry from `Layout` costs about 0.1 µs per drawn shape zoomed to fit, and frames are unchanged.
+
 ## Agent bot mail
 
 The Agent app (`apps/agent/src/core/mail*.ts`) gives each bot in a team workspace the address `bot:<ownerUserId>/<botId>`, a `mail_send` tool, and a Mail page.
@@ -108,7 +137,7 @@ Known limits: mail starts a bot only while an Agent view is open (the worker has
 
 ## Verification
 
-`tools/e2e/collab.e2e.mjs` runs a real `mini portal` and two `mini serve` hosts as two users. It checks: convergence of concurrent edits to different properties of one shape; echo suppression of pending keys; a delete racing a late offline write; kill and restart of the portal mid-edit, then convergence after the epoch resync; offline edits and reconnect; and a standalone install creating its own org. It reports commit-to-peer latency. With `--app dev.mini.canvas` the `messages-*` checks run the real SDK messages client on both hosts in the canvas's own channel: a mention reaching the other host's app socket and notifications (`messages-mention`); a message queued with the portal down, delivered by two app instances and a resend of its `clientId`, stored and shown once (`messages-offline-once`); two people's bots alternating fresh mail, the 9th refused with `hop_limit` and a person's message restarting the count (`messages-bot-loop`); a third org member in the same workspace who is not in a conversation getting nothing on her host or from the API (`messages-nonmember`); and `403` for an app that never asked for `collab.messages` and for one whose grant was declined (`messages-grant`). `messages-own-bots` is the own-installation case end to end: a person alone on the open portal makes their own org, joins one host and installs the Agent with `collab.messages`. One of their two bots mails the other through the SDK. The real Agent view (Chrome) claims it and runs the second bot on a scripted OpenAI-compatible model, which answers in the thread once. The answer reaches the first bot, which also runs. `canvas-big-move` drags a 300-shape frame (§ Canvas rendering).
+`tools/e2e/collab.e2e.mjs` runs a real `mini portal` and two `mini serve` hosts as two users. It checks: convergence of concurrent edits to different properties of one shape; echo suppression of pending keys; a delete racing a late offline write; kill and restart of the portal mid-edit, then convergence after the epoch resync; offline edits and reconnect; and a standalone install creating its own org. It reports commit-to-peer latency. With `--app dev.mini.canvas` the `messages-*` checks run the real SDK messages client on both hosts in the canvas's own channel: a mention reaching the other host's app socket and notifications (`messages-mention`); a message queued with the portal down, delivered by two app instances and a resend of its `clientId`, stored and shown once (`messages-offline-once`); two people's bots alternating fresh mail, the 9th refused with `hop_limit` and a person's message restarting the count (`messages-bot-loop`); a third org member in the same workspace who is not in a conversation getting nothing on her host or from the API (`messages-nonmember`); and `403` for an app that never asked for `collab.messages` and for one whose grant was declined (`messages-grant`). `messages-own-bots` is the own-installation case end to end: a person alone on the open portal makes their own org, joins one host and installs the Agent with `collab.messages`. One of their two bots mails the other through the SDK. The real Agent view (Chrome) claims it and runs the second bot on a scripted OpenAI-compatible model, which answers in the thread once. The answer reaches the first bot, which also runs. `canvas-big-move` drags a frame holding 300 shapes, and for comparison 300 separately selected shapes, with the app's own move code (§ Canvas rendering).
 
 ## figma-notes
 
