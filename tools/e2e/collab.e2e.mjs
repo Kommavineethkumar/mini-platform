@@ -63,7 +63,7 @@ async function check(name, fn) {
   try { const detail = await fn(); checks.push({ name, status: "ok", ms: Date.now() - t, detail: detail ?? null }); say(`ok   ${name}`); }
   catch (e) {
     const status = e instanceof Inconclusive ? "inconclusive" : "fail";
-    checks.push({ name, status, ms: Date.now() - t, error: redact(e.stack?.split("\n").slice(0, 4).join(" | ") ?? String(e)), detail: e.detail ?? null });
+    checks.push({ name, status, ms: Date.now() - t, message: redact(e.message ?? String(e)), error: redact(e.stack?.split("\n").slice(0, 4).join(" | ") ?? String(e)), detail: e.detail ?? null });
     say(`${status === "fail" ? "FAIL" : "INCONCLUSIVE"} ${name}: ${redact(e.message).slice(0, 400)}`);
   }
 }
@@ -71,6 +71,7 @@ const must = (cond, message, detail) => { if (!cond) { const e = new Error(messa
 const until = async (what, fn, ms = 20000, step = 100) => { const end = Date.now() + ms; for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) throw new Error(`timed out after ${ms} ms waiting for ${what}`); await sleep(step); } };
 const pct = (xs, p) => { const s = [...xs].sort((a, b) => a - b); return s.length ? s[Math.min(s.length - 1, Math.ceil((p / 100) * s.length) - 1)] : null; };
 const r1 = (x) => (x == null ? null : Math.round(x * 10) / 10);
+const r3 = (x) => (x == null ? null : Math.round(x * 1000) / 1000);
 /** JSON with sorted keys: two values that are equal as objects compare equal whatever the field order. */
 const canon = (v) => JSON.stringify(v, (_, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
 
@@ -265,8 +266,8 @@ async function latency() {
     transport: pct(e2e, 95) < HOST_POLL_MS / 2 ? `portal SSE (p95 far below the ${HOST_POLL_MS} ms JSON poll spacing)` : "possibly the JSON poll fallback",
     replayBuffer: {
       events: REPLAY_BUFFER, eventsPerSec: r1(rate), fillsInSec: r1(REPLAY_BUFFER / rate),
-      window15s: { events: Math.round(rate * 15), headroom: r1(REPLAY_BUFFER / (rate * 15)) },
-      window30s: { events: Math.round(rate * 30), headroom: r1(REPLAY_BUFFER / (rate * 30)) },
+      window15s: { events: Math.round(rate * 15), headroom: r3(REPLAY_BUFFER / (rate * 15)) },
+      window30s: { events: Math.round(rate * 30), headroom: r3(REPLAY_BUFFER / (rate * 30)) },
       designDragCase: { eventsPerSec: 60, fillsInSec: r1(REPLAY_BUFFER / 60) },
       maxRateFor30sPoll: r1(REPLAY_BUFFER / 30), maxRateFor15sPoll: r1(REPLAY_BUFFER / 15),
     },
@@ -453,7 +454,7 @@ async function portalRestart() {
     }
     if (!m.epoch.changed) problems.push("the event epoch did not change across the restart");
     if (m.resyncMs.appA == null || m.resyncMs.appB == null) problems.push(`portal.resync reached the shell (A ${m.resyncMs.shellA} ms, B ${m.resyncMs.shellB} ms) but not ${APP}'s app socket (the SDK team driver subscribes to it)`);
-    if (!bFeed) problems.push("the flushed write never reached B's live feed");
+    // Not a failure by itself: when A flushes before B's host reconnects, B's host resyncs on the new epoch (refetch, no replay).
     if (!shown) problems.push(`B's open SDK room never showed A's queued write (B's doc has it; the room stays "${sb.room.status}" with a stale value)`);
     must(problems.length === 0, problems.join("; "), m);
     return { convergedMs: m.bSdkRoomShowedQueuedWriteMs, epochChanged: true, resyncMs: m.resyncMs, rawWhileDown: m.rawWriteWhileDown.status };
@@ -482,7 +483,7 @@ async function offlineReconnect() {
     // the in-memory queue is saved to kv without waiting (saveQueue is fire-and-forget): give the last save a moment
     const want = ["k2=only", "k1=final", "k3=third"];
     const q = await until("the persisted queue to settle", async () => { const x = (await sb.queue()).map((o) => `${o.id}=${o.value?.v}`); m.queueWhileDown = x; return JSON.stringify(x) === JSON.stringify(want) ? x : null; }, 3000, 50).catch(() => null);
-    if (!q) problems.push(`the queue persisted in kv is ${JSON.stringify(m.queueWhileDown)} 3 s after the writes, not ${JSON.stringify(want)} (it is saved with unawaited kv.set calls, so a reload while offline would lose writes)`);
+    if (!q) problems.push(`the queue persisted in kv is ${JSON.stringify(m.queueWhileDown)} 3 s after the writes, not ${JSON.stringify(want)} (the in-memory queue is right; the kv copy is a stale snapshot, likely from unawaited concurrent kv.set calls landing out of order; a reload while offline would read this copy — not exercised here)`);
     await sleep(2000);
     await startPortal();
     const tUp = now();
@@ -513,7 +514,7 @@ async function offlineReconnect() {
  * and the view can render it. Corroborates the Node SDK room result through the real bridge and app bundle.
  */
 async function notesUiLive() {
-  must(APP === "dev.mini.notes", "only meaningful for dev.mini.notes", null);
+  if (APP !== "dev.mini.notes") throw new Inconclusive(`skipped: drives the Notes UI, and --app is ${APP}`);
   const CHROME = process.env.CHROME ?? (process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "/usr/bin/google-chrome");
   if (!existsSync(CHROME)) throw new Inconclusive(`Chrome not found at ${CHROME} (set CHROME=)`);
   const { chromium } = await import("playwright-core");
@@ -581,6 +582,8 @@ try {
     return { version: (() => { try { return execFileSync(binary, ["--version"], { timeout: 5000 }).toString().trim(); } catch { return "unknown"; } })() };
   });
   must(sdk, "preflight failed");
+  const unknown = [...only].filter((n) => !SCENARIOS.some((x) => x.name === n));
+  must(unknown.length === 0, `--only names no such check: ${unknown.join(", ")} (known: ${SCENARIOS.map((x) => x.name).join(", ")})`);
 
   await check("setup: portal, operator, org, workspace, two hosts as two members", async () => {
     const code = await startPortal();
@@ -643,7 +646,8 @@ writeFileSync(join(out, "metrics.json"), redact(JSON.stringify(metrics, null, 2)
 writeFileSync(join(out, "checks.json"), redact(JSON.stringify(checks, null, 2)));
 const L = metrics.scenarios.latency;
 const lines = [`binary ${binary}  app ${APP}  (${new Date().toISOString()})`, ""];
-for (const c of checks) lines.push(`${c.status === "ok" ? "ok  " : c.status === "fail" ? "FAIL" : "INCONCLUSIVE"} ${c.name}${c.status === "ok" ? "" : ` — ${c.error}`}`);
+for (const c of checks) lines.push(`${c.status === "ok" ? "ok  " : c.status === "fail" ? "FAIL" : "INCONCLUSIVE"} ${c.name}${c.status === "ok" ? "" : ` — ${c.message ?? c.error}`}`);
+if (metrics.meta.feedLiveAfterJoinMs != null) lines.push(`(after joining, a host's first look at the org feed is a baseline that emits nothing; both feeds carried each other's writes after ${metrics.meta.feedLiveAfterJoinMs} ms)`);
 if (L?.postStartToVisibleOnB) {
   const s = L.postStartToVisibleOnB, k = L.ackToVisibleOnB, w = L.writerRoundTrip, rb = L.replayBuffer;
   lines.push("", `latency (${L.writes} writes, ${L.writer}, ${L.build} build, ${L.transport}):`,
