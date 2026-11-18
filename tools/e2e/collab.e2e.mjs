@@ -777,7 +777,10 @@ async function messagesNonmember() {
     const one = await D.app("GET", `/api/v1/messages/conversations/${enc(pair.id)}?account=${enc(D.acct)}&org=${enc(ORG)}`, undefined, { allow: ["*"] });
     const listed = (await md.api.conversations()).some((c) => c.id === pair.id);
     const send = await D.app("POST", `/api/v1/messages/conversations/${enc(pair.id)}/messages?account=${enc(D.acct)}&org=${enc(ORG)}`, { body: "let me in" }, { allow: ["*"] });
-    Object.assign(m, { eventsOnDanaApp: onApp, framesOnDanaShell: onShell, history: [read.status, read.json?.error?.detail?.code], get: [one.status, one.json?.error?.detail?.code], listed, send: [send.status, send.json?.error?.detail?.code] });
+    // "Leaving" is a members call too: it must not answer with the conversation either.
+    const leave = await D.app("POST", `/api/v1/messages/conversations/${enc(pair.id)}/members?account=${enc(D.acct)}&org=${enc(ORG)}`, { remove: [`user:${md.self}`] }, { allow: ["*"] });
+    Object.assign(m, { eventsOnDanaApp: onApp, framesOnDanaShell: onShell, history: [read.status, read.json?.error?.detail?.code], get: [one.status, one.json?.error?.detail?.code], listed, send: [send.status, send.json?.error?.detail?.code], leave: [leave.status, leave.json?.error?.detail?.code] });
+    must(leave.status === 403 && !JSON.stringify(leave.json).includes(pair.title), `Dana's leave answered ${JSON.stringify(m.leave)}`, m);
     must(onApp === 0 && onShell === 0, `Dana's host carried the conversation: app ${onApp}, shell ${onShell}`, m);
     must(read.status === 403 && one.status === 403 && read.json?.error?.detail?.code === "not_a_member", `Dana read it: ${JSON.stringify(m)}`, m);
     must(!listed && send.status === 403, `Dana listed or wrote to it: ${JSON.stringify(m)}`, m);
@@ -933,7 +936,7 @@ const MM = metrics.scenarios["messages-mention"], MO = metrics.scenarios["messag
 if (MM?.onBSocketMs != null) lines.push("", `messages-mention: one canvas channel ${MM.channel?.title} (open ${MM.channel?.open}, ${MM.channel?.members} members); A's message on B's app socket after ${MM.onBSocketMs} ms; B's notification ${MM.notification?.kind}`);
 if (MO?.storedCopies != null) lines.push(`messages-offline-once: queued with the portal down, stored ${MO.storedMs} ms after the restart, in A's open chat ${MO.shownOnAMs} ms; delivered by two app instances plus one raw resend of the same clientId: ${MO.storedCopies} stored, shown ${MO.shownOnA} time(s) on A (${MO.eventsOnA} live event, else by the resync)`);
 if (MB?.hops) lines.push(`messages-bot-loop: fresh mails between two bots, hops ${MB.hops.join(",")}; the 9th ${MB.ninth?.status} ${MB.ninth?.code}; after a person wrote, the bot's next is hop ${MB.afterPerson}`);
-if (MN?.history) lines.push(`messages-nonmember: Dana (same workspace, not a member): app events ${MN.eventsOnDanaApp}, shell frames ${MN.framesOnDanaShell}; history ${MN.history.join(" ")}; get ${MN.get.join(" ")}; listed ${MN.listed}; send ${MN.send.join(" ")}`);
+if (MN?.history) lines.push(`messages-nonmember: Dana (same workspace, not a member): app events ${MN.eventsOnDanaApp}, shell frames ${MN.framesOnDanaShell}; history ${MN.history.join(" ")}; get ${MN.get.join(" ")}; listed ${MN.listed}; send ${MN.send.join(" ")}; leave ${MN.leave?.join(" ")}`);
 if (MG?.undeclared) lines.push(`messages-grant: ${MG.undeclared.app} (never asked) ${MG.undeclared.status} ${MG.undeclared.code}${MG.declined ? `; ${MG.declined.app} (declined) ${MG.declined.status} ${MG.declined.code}` : ""}`);
 writeFileSync(join(out, "summary.txt"), redact(lines.join("\n")) + "\n");
 // last: no credential made it into the artifacts

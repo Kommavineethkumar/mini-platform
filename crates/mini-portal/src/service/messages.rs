@@ -473,6 +473,10 @@ pub fn create(tx: &mut dyn Tx, user: &User, org_key: &str, input: ConversationIn
     if input.open {
         if let Some(c) = tx.conversation_open_channel(&org.id, &scope, title.as_deref().unwrap_or_default())? {
             check_member(tx, &org.id, &scope, &from)?;
+            let current = tx.conversation_members(&c.id)?;
+            if !current.iter().any(|m| m.address == from) && current.len() >= MAX_MEMBERS {
+                return Err(too_large(format!("A conversation has at most {MAX_MEMBERS} members."), json!({"members": current.len() + 1, "maxMembers": MAX_MEMBERS})));
+            }
             if tx.conversation_add_member(&c.id, &from, now)? {
                 audit(tx, Some(&org.id), Some(user), "conversation.join", "conversation", &c.id, json!({"address": from}))?;
             }
@@ -522,8 +526,9 @@ pub fn get(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str) -> MiniResult<
 }
 
 /// `POST …/{id}/members {add?, remove?}`. The person who started the conversation (while they may still write in its
-/// scope) or an org admin adds and removes members; anyone takes their own addresses out. Adding a member who is there,
-/// or removing one who is not, changes nothing. A direct message keeps its two members.
+/// scope) or an org admin adds and removes members; a member takes their own addresses out (once out, they are an outsider
+/// here too: `403 not_a_member`). Adding a member who is there, or removing one who is not, changes nothing. A direct
+/// message keeps its two members.
 pub fn members(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: MembersIn) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
@@ -536,18 +541,15 @@ pub fn members(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: Mem
     let (_, scope_target) = scope_target(&org.id, &conv.scope);
     let manager = admin || (conv.created_by == user.id && perm::can(tx, user, Perm::WriteMessages, &scope_target)?);
     if !manager {
-        let member = answers_for(user, &current);
-        let leaving = input.add.is_empty() && input.remove.iter().all(|a| a.owner() == user.id);
-        if !leaving && member {
+        if !answers_for(user, &current) {
+            return Err(not_a_member("You are not in this conversation."));
+        }
+        if !input.add.is_empty() || input.remove.iter().any(|a| a.owner() != user.id) {
             return Err(coded(
                 MiniError::forbidden("Only the person who started this conversation or an org admin can change who is in it."),
                 "not_allowed",
                 json!({}),
             ));
-        }
-        // Leaving again after the answer was lost is still a success; anything else from outside is not.
-        if !member && !(leaving && !input.remove.is_empty()) {
-            return Err(not_a_member("You are not in this conversation."));
         }
     }
     if conv.kind == ConversationKind::Dm && !(input.add.is_empty() && input.remove.is_empty()) {
@@ -671,7 +673,7 @@ pub fn send(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: Messag
     tx.conversation_mark_read(&conv.id, &from, m.seq)?;
     for person in &people {
         // Anyone who can see an open channel's scope may join it, so a mention brings them in to read it.
-        if conv.open && !answers_for(person, &members) && sees_scope(tx, person, &conv.org_id, &conv.scope)? {
+        if conv.open && members.len() < MAX_MEMBERS && !answers_for(person, &members) && sees_scope(tx, person, &conv.org_id, &conv.scope)? {
             let a = Address::User(person.id.clone());
             tx.conversation_add_member(&conv.id, &a, now)?;
             members.push(ConversationMember { address: a, read_seq: 0 });

@@ -362,7 +362,11 @@ fn the_creator_or_an_org_admin_changes_members_and_anyone_leaves() {
     let rahul = format!("user:{}", c.rahul_id);
     let priya = format!("user:{priya}");
 
-    // The creator adds a guest of the workspace; she reads from then on. Adding her again changes nothing.
+    // Before she is in it, a guest who sees the workspace learns nothing here, not even by "leaving".
+    let outside = p.post(&members, &c.lena, json!({"remove": [lena]}));
+    assert_eq!(code(&outside), (403, Some("not_a_member")));
+    assert!(!outside.1.to_string().contains("eng") && !outside.1.to_string().contains(&priya), "{}", outside.1);
+    // The creator adds her; she reads from then on. Adding her again changes nothing.
     let v = p.ok(p.post(&members, &c.rahul, json!({"add": [lena]})));
     let mut want = vec![lena.clone(), priya.clone(), rahul.clone()];
     want.sort();
@@ -377,9 +381,9 @@ fn the_creator_or_an_org_admin_changes_members_and_anyone_leaves() {
     assert_eq!(code(&p.post(&members, &c.priya, json!({"add": ["bot:x/y"]}))), (403, Some("not_allowed")));
     assert_eq!(p.post(&members, &c.outsider, json!({"remove": [olga]})).0, 404);
 
-    // priya leaves; asking again (a lost answer) is still fine, and she no longer reads it.
+    // priya leaves, and from then on she is an outsider here as everywhere else in it.
     assert!(!member_list(&p.ok(p.post(&members, &c.priya, json!({"remove": [priya]})))).contains(&priya));
-    p.ok(p.post(&members, &c.priya, json!({"remove": [priya]})));
+    assert_eq!(code(&p.post(&members, &c.priya, json!({"remove": [priya]}))), (403, Some("not_a_member")));
     assert_eq!(code(&p.get(&format!("{}/{id}", convs(&c)), &c.priya)), (403, Some("not_a_member")));
     assert_eq!(code(&p.post(&members, &c.priya, json!({"add": [priya]}))), (403, Some("not_a_member")));
 

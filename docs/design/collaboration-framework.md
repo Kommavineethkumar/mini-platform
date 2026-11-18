@@ -50,7 +50,7 @@ interface Message { id; conversation; seq: number; from: Address; via?: string; 
 ## Membership
 
 - A member reads a conversation while they can still see its scope. Guests, and viewers of a workspace or project, read the conversations they are in but cannot start one or send, as with rooms and tasks.
-- `POST /orgs/{org}/conversations/{id}/members {add?, remove?}`: the creator (while they may still write in the scope) or an org admin adds and removes; anyone takes their own addresses out. Repeating an add or a leave changes nothing. A DM keeps its two members.
+- `POST /orgs/{org}/conversations/{id}/members {add?, remove?}`: the creator (while they may still write in the scope) or an org admin adds and removes; a member takes their own addresses out (after that they are an outsider: `403 not_a_member`). Repeating an add, or removing someone already gone, changes nothing. A DM keeps its two members. Joining an open channel and the joins a mention makes stop at the 256-member cap too.
 - An **open** channel (`open: true` at creation) is the one shared channel of something, such as a canvas: asking for an open channel whose title is taken in that scope answers with it and adds the caller's own address (only someone who may write in the scope). An ordinary channel is never found or joined by its title, so a private channel stays private whatever it is called. Canvas uses `canvas:<room>`. A mention in an open channel brings the mentioned person in when they can see its scope (a guest or viewer to read only), so they get the notification and can read what they were mentioned in.
 
 ## Hop cap
@@ -63,6 +63,8 @@ interface Message { id; conversation; seq: number; from: Address; via?: string; 
 - Past 8 the portal answers `400` with `detail.code: "hop_limit"`. A retry of an already stored message (same `clientId`) is answered with the stored message, never refused.
 
 Consequences: one bot posting nine times in a row with nobody writing in between is stopped too, and the cap lifts as soon as a person writes. Ten minutes of quiet between two bots also restarts the count across conversations.
+
+Known limits, kept for simplicity: the cross-conversation lookup is by address pair, so three or more bots mailing each other in a ring with fresh mail do not count up (a thread they share does). A person writing in one thread does not lift the cap on fresh mail between the same two bots: their next fresh mail still carries the count until ten minutes pass.
 
 ## Deployment types
 

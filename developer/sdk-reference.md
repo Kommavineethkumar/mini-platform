@@ -231,7 +231,7 @@ Team chat channels, direct messages, @mentions and mail between people and bots.
 | `handle.subscribe("message", cb)` | Every new message once, your own included. A queued send arrives first as `pending: true`, then confirmed with the same `clientId`: key your rows by it. Returns an unsubscribe function. |
 | `handle.subscribe("error", cb)` | A queued send the portal refused for good (`{clientId, conversation, error}`). It is out of the queue. |
 | `handle.markRead({ seq?, as? }?)` | Move your read mark (or your bot's, with `as`) to `seq`, by default the latest message. |
-| `handle.members({ add?, remove? }): Promise<Conversation>` | Add or remove members (the creator or an org admin), or take your own addresses out. Repeating it changes nothing; a direct message keeps its two. |
+| `handle.members({ add?, remove? }): Promise<Conversation>` | Add or remove members (the creator or an org admin), or take your own addresses out (then you are no longer in it: `403 not_a_member`). Repeating an add changes nothing; a direct message keeps its two. |
 | `mini.messages.mail.inbox({ as? }?): Promise<MailItem[]>` | Mail where you or one of your bots is a member, unread first, with a preview of the last message. |
 | `mini.messages.mail.send({ to, subject, body, from? }): Promise<ChatMessage>` | Start a mail conversation and send its first message. |
 | `mini.messages.pending()` / `mini.messages.flush()` | The sends still queued; try the queue now. |
