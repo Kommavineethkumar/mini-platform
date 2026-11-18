@@ -162,7 +162,7 @@ fn a_stale_claim_is_taken_back_by_another_host() {
     let tid = id.clone();
     p.rt.block_on(p.portal.as_ref().unwrap().state().store.write(move |tx| {
         let old = mini_portal::mini_contract::now_ms() - 16 * 60_000;
-        let w = TaskWork { state: WorkState::Running, wait: None, host: Some("host-a".into()), claimed_at: Some(old), error: None };
+        let w = TaskWork { state: WorkState::Running, wait: None, host: Some("host-a".into()), claimed_at: Some(old), error: None, held: None };
         tx.task_work_swap(&tid, WorkState::Running, WorkFence::Any, &w, old)
     }))
     .unwrap();
@@ -222,6 +222,49 @@ fn a_claim_lives_while_it_is_renewed_and_a_report_lands_only_with_the_claims_mov
     assert_eq!(state(&done), "done");
     let posted = comments();
     assert_eq!((posted.len(), posted[0]["body"].as_str(), posted[0]["from"].as_str(), posted[0]["via"].as_str()), (1, Some("Sorted."), Some(t.triage.as_str()), Some("Triage")));
+}
+
+/// A report waits under the run that wrote it and a hash of its text: only that report is let go, and turning it down ends it
+/// for every device, so a copy another device kept can never be posted later, not even once the task waits again.
+#[test]
+fn only_the_report_waiting_now_can_be_let_go_and_a_declined_one_never() {
+    let p = start();
+    let t = team(&p);
+    let c = &t.c;
+    let id = p.ok(p.post(&t.tasks, &c.priya, json!({"title": "Hold it", "assignee": t.triage})))["task"]["id"].as_str().unwrap().to_string();
+    let mv = |body: Value| p.post(&format!("/tasks/{id}/work"), &c.rahul, body);
+    let hash1 = "a".repeat(64);
+    let hash2 = "b".repeat(64);
+    let hold = |run: &str, hash: &str| {
+        p.ok(work(&p, &c.rahul, &id, "queued", "claimed", "h"));
+        p.ok(work(&p, &c.rahul, &id, "claimed", "running", "h"));
+        p.ok(mv(json!({"from": "running", "to": "waiting_owner", "host": "h", "wait": "result", "run": run, "reportHash": hash})))
+    };
+    // a report waits only under its run and hash
+    p.ok(work(&p, &c.rahul, &id, "queued", "claimed", "h"));
+    p.ok(work(&p, &c.rahul, &id, "claimed", "running", "h"));
+    assert_eq!(mv(json!({"from": "running", "to": "waiting_owner", "host": "h", "wait": "result"})).0, 400);
+    let held = p.ok(mv(json!({"from": "running", "to": "waiting_owner", "host": "h", "wait": "result", "run": "run_1", "reportHash": hash1})));
+    let view = p.ok(p.get(&format!("/tasks/{id}/work"), &c.rahul));
+    assert_eq!(view["task"]["work"]["held"], json!({"run": "run_1", "hash": hash1}), "{held}");
+    assert!(p.ok(p.get(&format!("/tasks/{id}"), &c.priya))["task"]["work"]["held"].is_null(), "the board does not see which");
+    // it is let go only by naming it: not blind, not another run's, not a changed copy
+    let post = |run: &str, hash: &str| mv(json!({"from": "waiting_owner", "to": "done", "host": "h2", "run": run, "reportHash": hash, "report": {"body": "Report", "via": "Triage"}}));
+    assert_eq!(mv(json!({"from": "waiting_owner", "to": "done", "host": "h2", "report": {"body": "Report"}})).0, 400);
+    assert_eq!(post("run_0", &hash1).0, 409);
+    assert_eq!(post("run_1", &hash2).0, 409);
+    // turned down on one device: ended on all; a later wait is another run's, and the old copy still cannot be posted
+    let declined = p.ok(mv(json!({"from": "waiting_owner", "to": "failed", "host": "h2", "code": "declined"})));
+    assert_eq!((declined["task"]["work"]["errorCode"].as_str(), declined["task"]["work"]["held"].is_null()), (Some("declined"), true));
+    assert_eq!(post("run_1", &hash1).0, 409, "a declined report is never posted");
+    p.ok(work(&p, &c.rahul, &id, "failed", "queued", "h2"));
+    hold("run_2", &hash2);
+    assert_eq!(post("run_1", &hash1).0, 409, "nor once another report waits");
+    let comments = || p.ok(p.get(&format!("/tasks/{id}/comments"), &c.rahul))["comments"].as_array().unwrap().len();
+    assert_eq!(comments(), 0);
+    assert_eq!(state(&p.ok(post("run_2", &hash2))), "done");
+    assert_eq!(comments(), 1);
+    assert_eq!(post("run_2", &hash2).0, 409, "and once only");
 }
 
 #[test]

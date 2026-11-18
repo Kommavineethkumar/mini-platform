@@ -372,6 +372,8 @@ CREATE INDEX IF NOT EXISTS org_bot_members_owner ON org_bot_members(org_id, owne
     // Why work failed is a code with a fixed message (`WorkError`), never free text every board reader sees: free text written
     // before becomes `run_failed` on failed work and goes from anything else.
     Migration { name: "work_error_codes", hooks: &[work_error_codes], sql: "SELECT 1;" },
+    // A report waiting for its owner's yes is known by the run that wrote it and a hash of its text (`work_held_report`).
+    Migration { name: "work_held_report", hooks: &[work_held_report], sql: "SELECT 1;" },
 ];
 
 /// One step of the schema, known by a name that never changes. A database records the names it applied
@@ -460,6 +462,19 @@ fn task_writers(c: &Connection) -> MiniResult<()> {
            WHEN updated_by <> created_by THEN json_array(CASE WHEN COALESCE(via, '') <> '' THEN 'via:' ELSE 'user:' END || created_by, 'user:' || updated_by)
            ELSE json_array(CASE WHEN COALESCE(via, '') <> '' THEN 'via:' ELSE 'user:' END || created_by) END
          WHERE content_by_json = '[]';",
+    )
+    .map_err(db_err)
+}
+
+fn work_held_report(c: &Connection) -> MiniResult<()> {
+    ensure_columns(
+        c,
+        &[("tasks", "held_run", "ALTER TABLE tasks ADD COLUMN held_run TEXT NULL"), ("tasks", "held_hash", "ALTER TABLE tasks ADD COLUMN held_hash TEXT NULL")],
+    )?;
+    // a report held before this is not known: it waits to be run again, never let go blind
+    c.execute_batch(
+        "UPDATE tasks SET work_state = 'failed', work_wait = NULL, work_error = 'run_stopped'
+           WHERE work_state = 'waiting_owner' AND work_wait = 'result' AND held_run IS NULL;",
     )
     .map_err(db_err)
 }
@@ -1055,7 +1070,7 @@ fn board_row(r: &Row) -> rusqlite::Result<Board> {
 }
 const TASK_COLS: &str = "id, board_id, org_id, workspace_id, project_id, title, notes, column_id, position, assignee, \
     assignee_label, due, labels_json, created_by, via, created_at, updated_at, updated_by, fields_json, milestone_id, risk, approval_status, approved_by, approved_at, \
-    work_state, work_wait, claimed_by_host, claimed_at, work_error, assigned_by, parent_task_id, content_by_json";
+    work_state, work_wait, claimed_by_host, claimed_at, work_error, assigned_by, parent_task_id, content_by_json, held_run, held_hash";
 fn opt_col<T>(r: &Row, idx: usize, f: fn(&str) -> MiniResult<T>) -> rusqlite::Result<Option<T>> {
     match r.get::<_, Option<String>>(idx)? {
         Some(_) => parse_col(r, idx, f).map(Some),
@@ -1071,7 +1086,11 @@ fn task_row(r: &Row) -> rusqlite::Result<TaskRow> {
         Some(state) => {
             // a code this portal does not know is still a failure, never text to show
             let error = r.get::<_, Option<String>>(28)?.map(|e| WorkError::parse(&e).unwrap_or(WorkError::RunFailed)).filter(|_| state == WorkState::Failed);
-            Some(TaskWork { state, wait: opt_col(r, 25, WorkWait::parse)?, host: r.get(26)?, claimed_at: r.get(27)?, error })
+            let held = match (r.get::<_, Option<String>>(32)?, r.get::<_, Option<String>>(33)?) {
+                (Some(run), Some(hash)) => Some(HeldReport { run, hash }),
+                _ => None,
+            };
+            Some(TaskWork { state, wait: opt_col(r, 25, WorkWait::parse)?, host: r.get(26)?, claimed_at: r.get(27)?, error, held })
         }
         None => None,
     };
@@ -2286,40 +2305,47 @@ impl Tx for SqliteTx<'_> {
     fn insert_task(&mut self, t: &TaskRow) -> MiniResult<()> {
         let w = t.work.as_ref();
         self.exec(
-            &format!("INSERT INTO tasks({TASK_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,?31,?32)"),
+            &format!("INSERT INTO tasks({TASK_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,?31,?32,?33,?34)"),
             params![
                 t.id, t.board_id, t.org_id, t.workspace_id, t.project_id, t.title, t.notes, t.column_id, t.position,
                 t.assignee.as_ref().map(Address::to_string), t.assignee_label, t.due, js(&t.labels), t.created_by, t.via, t.created_at, t.updated_at, t.updated_by,
                 js(&t.fields), t.milestone_id, t.risk.as_str(), t.approval_status, t.approved_by, t.approved_at,
                 w.map(|w| w.state.as_str()), w.and_then(|w| w.wait).map(WorkWait::as_str), w.and_then(|w| w.host.clone()), w.and_then(|w| w.claimed_at),
-                w.and_then(|w| w.error).map(WorkError::as_str), t.assigned_by.as_ref().map(Address::to_string), t.parent_id, writers_json(&t.content_by)
+                w.and_then(|w| w.error).map(WorkError::as_str), t.assigned_by.as_ref().map(Address::to_string), t.parent_id, writers_json(&t.content_by),
+                w.and_then(|w| w.held.as_ref()).map(|h| h.run.clone()), w.and_then(|w| w.held.as_ref()).map(|h| h.hash.clone())
             ],
         )?;
         Ok(())
     }
     fn set_task_assignment(&mut self, id: &str, assigned_by: Option<&Address>, work: Option<&TaskWork>) -> MiniResult<()> {
         self.exec(
-            "UPDATE tasks SET assigned_by = ?2, work_state = ?3, work_wait = ?4, claimed_by_host = ?5, claimed_at = ?6, work_error = ?7 WHERE id = ?1",
+            "UPDATE tasks SET assigned_by = ?2, work_state = ?3, work_wait = ?4, claimed_by_host = ?5, claimed_at = ?6, work_error = ?7, \
+             held_run = ?8, held_hash = ?9 WHERE id = ?1",
             params![
                 id, assigned_by.map(Address::to_string), work.map(|w| w.state.as_str()), work.and_then(|w| w.wait).map(WorkWait::as_str),
-                work.and_then(|w| w.host.clone()), work.and_then(|w| w.claimed_at), work.and_then(|w| w.error).map(WorkError::as_str)
+                work.and_then(|w| w.host.clone()), work.and_then(|w| w.claimed_at), work.and_then(|w| w.error).map(WorkError::as_str),
+                work.and_then(|w| w.held.as_ref()).map(|h| h.run.clone()), work.and_then(|w| w.held.as_ref()).map(|h| h.hash.clone())
             ],
         )?;
         Ok(())
     }
     fn task_work_swap(&mut self, id: &str, from: WorkState, fence: WorkFence<'_>, next: &TaskWork, at: i64) -> MiniResult<bool> {
-        let (mode, host, before) = match fence {
-            WorkFence::Any => (0, None, None),
-            WorkFence::Host(h) => (1, Some(h), None),
-            WorkFence::StaleBefore(t) => (2, None, Some(t)),
+        let (mode, host, before, held) = match fence {
+            WorkFence::Any => (0, None, None, None),
+            WorkFence::Host(h) => (1, Some(h), None, None),
+            WorkFence::StaleBefore(t) => (2, None, Some(t), None),
+            WorkFence::Held(h) => (3, None, None, Some(h)),
         };
         let n = self.exec(
-            "UPDATE tasks SET work_state = ?2, work_wait = ?3, claimed_by_host = ?4, claimed_at = ?5, work_error = ?6, updated_at = ?7 \
+            "UPDATE tasks SET work_state = ?2, work_wait = ?3, claimed_by_host = ?4, claimed_at = ?5, work_error = ?6, updated_at = ?7, \
+               held_run = ?12, held_hash = ?13 \
              WHERE id = ?1 AND work_state = ?8 \
-               AND (?9 = 0 OR (?9 = 1 AND claimed_by_host = ?10) OR (?9 = 2 AND COALESCE(claimed_at, 0) < ?11))",
+               AND (?9 = 0 OR (?9 = 1 AND claimed_by_host = ?10) OR (?9 = 2 AND COALESCE(claimed_at, 0) < ?11) \
+                 OR (?9 = 3 AND held_run = ?14 AND held_hash = ?15))",
             params![
                 id, next.state.as_str(), next.wait.map(WorkWait::as_str), next.host, next.claimed_at, next.error.map(WorkError::as_str), at,
-                from.as_str(), mode, host, before
+                from.as_str(), mode, host, before, next.held.as_ref().map(|h| h.run.clone()), next.held.as_ref().map(|h| h.hash.clone()),
+                held.map(|h| h.run.clone()), held.map(|h| h.hash.clone())
             ],
         )?;
         Ok(n == 1)

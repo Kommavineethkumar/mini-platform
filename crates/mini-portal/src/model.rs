@@ -941,12 +941,23 @@ impl WorkWait {
     }
 }
 
-/// What else must hold for a work compare-and-set: nothing, the claim is this host's, or the claim is older than a time.
+/// A report waiting for its owner's yes (`waiting_owner`, `result`): the run that wrote it and a hash of its text. The text stays
+/// on the device that ran it; only that report, from a device that holds it, can be let go, and turning it down ends it on
+/// every device.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HeldReport {
+    pub run: String,
+    pub hash: String,
+}
+
+/// What else must hold for a work compare-and-set: nothing, the claim is this host's, the claim is older than a time, or the
+/// report waiting is this one.
 #[derive(Debug, Clone, Copy)]
 pub enum WorkFence<'a> {
     Any,
     Host(&'a str),
     StaleBefore(i64),
+    Held(&'a HeldReport),
 }
 
 /// A bot task's work, as the portal keeps it: the state, which host holds it and since when.
@@ -959,6 +970,8 @@ pub struct TaskWork {
     pub claimed_at: Option<i64>,
     /// Set only when `state` is `failed`.
     pub error: Option<WorkError>,
+    /// Set exactly when it waits for the owner's yes on a report.
+    pub held: Option<HeldReport>,
 }
 
 #[cfg(test)]

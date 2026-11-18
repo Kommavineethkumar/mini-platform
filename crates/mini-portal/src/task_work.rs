@@ -44,7 +44,7 @@ pub fn allowed(from: WorkState, to: WorkState) -> bool {
 
 /// The work a new assignee starts: a bot's task is queued, anyone else's has none.
 pub fn starts(assignee: Option<&Address>) -> Option<TaskWork> {
-    assignee.filter(|a| a.is_bot()).map(|_| TaskWork { state: Queued, wait: None, host: None, claimed_at: None, error: None })
+    assignee.filter(|a| a.is_bot()).map(|_| TaskWork { state: Queued, wait: None, host: None, claimed_at: None, error: None, held: None })
 }
 
 /// A task's work as anyone who reads the board sees it: why it failed or waits is a code's fixed message, never free text.
@@ -171,6 +171,10 @@ fn work_view(tx: &mut dyn Tx, user: &User, t: &TaskRow, names: &mut Names) -> Mi
     };
     let mut v = task_json(tx, user, names, t, count, &cfg.fields)?;
     v["trust"] = json!(trust);
+    // which report waits, for the owner's devices only (the board sees that one waits, not which)
+    if let Some(h) = t.work.as_ref().and_then(|w| w.held.as_ref()) {
+        v["work"]["held"] = json!({"run": h.run, "hash": h.hash});
+    }
     v["writers"] = json!(t.content_by.iter().map(ToString::to_string).collect::<Vec<_>>());
     v["assignedByName"] = assigner;
     v["depth"] = json!(depth(tx, t.clone())?);
@@ -233,6 +237,28 @@ pub struct WorkIn {
     /// claim, or the held report, is this one).
     #[serde(default)]
     pub report: Option<ReportIn>,
+    /// The run whose report waits (`→ waiting_owner` with `wait: result`), or is let go (`waiting_owner → done`).
+    #[serde(default)]
+    pub run: Option<String>,
+    /// A hash of that report's text (hex), with `run`.
+    #[serde(default)]
+    pub report_hash: Option<String>,
+}
+
+/// `run` and `reportHash` of a request, as a held report.
+fn held_of(input: &WorkIn) -> MiniResult<Option<HeldReport>> {
+    match (input.run.as_deref().map(str::trim), input.report_hash.as_deref().map(str::trim)) {
+        (None, None) => Ok(None),
+        (Some(run), Some(hash))
+            if (1..=MAX_HOST).contains(&run.len())
+                && run.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | ':'))
+                && (16..=128).contains(&hash.len())
+                && hash.chars().all(|c| c.is_ascii_hexdigit()) =>
+        {
+            Ok(Some(HeldReport { run: run.to_string(), hash: hash.to_ascii_lowercase() }))
+        }
+        _ => Err(MiniError::invalid("run is an id and reportHash a hex hash, sent together.")),
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -292,16 +318,30 @@ pub fn transition(tx: &mut dyn Tx, user: &User, id: &str, input: WorkIn) -> Mini
     if !reclaim && !allowed(input.from, input.to) {
         return Err(MiniError::invalid(format!("Work cannot go from {} to {}.", input.from, input.to)));
     }
+    let wait = (input.to == WaitingOwner).then(|| input.wait.unwrap_or(WorkWait::Start));
+    let named = held_of(&input)?;
+    // A report waits under the run that wrote it, and is let go (done) only by naming it: a declined or replaced one never is.
+    let releasing = cur.wait == Some(WorkWait::Result) && input.to == Done;
+    if releasing && named.is_none() {
+        return Err(MiniError::invalid("A waiting report is let go by naming its run and reportHash."));
+    }
+    let held = match wait {
+        Some(WorkWait::Result) => Some(named.clone().ok_or_else(|| MiniError::invalid("A report that waits names its run and reportHash."))?),
+        _ => None,
+    };
     let fence = if reclaim {
         WorkFence::StaleBefore(now - RECLAIM_AFTER_MS)
     } else if matches!(input.from, Claimed | Running) {
         WorkFence::Host(host)
+    } else if let (true, Some(n)) = (releasing, named.as_ref()) {
+        WorkFence::Held(n)
     } else {
         WorkFence::Any
     };
     let next = TaskWork {
+        held,
         state: input.to,
-        wait: (input.to == WaitingOwner).then(|| input.wait.unwrap_or(WorkWait::Start)),
+        wait,
         // a claim names its host from `claimed` on; queued work belongs to no host
         host: (input.to != Queued).then(|| host.to_string()),
         // a claim's age counts from its last sign of life: being claimed, or its run starting
@@ -314,7 +354,14 @@ pub fn transition(tx: &mut dyn Tx, user: &User, id: &str, input: WorkIn) -> Mini
     };
     if !tx.task_work_swap(&t.id, input.from, fence, &next, now)? {
         let fresh = find_task(tx, &t.id)?;
-        return Err(conflict(&fresh, if reclaim { "Another host holds this work, and its claim is not stale yet." } else { "Another host holds this work, or it moved meanwhile." }));
+        let why = if reclaim {
+            "Another host holds this work, and its claim is not stale yet."
+        } else if releasing {
+            "That is not the report waiting here: it was turned down, or another run's report replaced it."
+        } else {
+            "Another host holds this work, or it moved meanwhile."
+        };
+        return Err(conflict(&fresh, why));
     }
     let bot = t.assignee.clone().expect("own_bot_task checked the assignee");
     // in the same transaction: a report that cannot be posted undoes the move

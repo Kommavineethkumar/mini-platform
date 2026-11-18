@@ -149,7 +149,8 @@ export interface WorkTask {
   columns?: { id: string; name: string }[];
   depth: number;
   /** `error`: the portal's fixed message for `errorCode` (failed) or `wait` (waiting for the owner). */
-  work: { state: WorkState; wait: WorkWait | null; host: string | null; claimedAt: number | null; error: string | null; errorCode?: WorkError | null } | null;
+  /** `held` (the owner's view only): which report waits for their yes, by the run that wrote it and a hash of its text. */
+  work: { state: WorkState; wait: WorkWait | null; host: string | null; claimedAt: number | null; error: string | null; errorCode?: WorkError | null; held?: { run: string; hash: string } | null } | null;
   bot: { address: BotAddress; name: string; role?: string; acceptsFrom: AcceptsFrom; workspaceId: string | null } | null;
 }
 /** How deep lead bots may split work (the portal's `MAX_SUBTASK_DEPTH`): a task, its subtask, and two more levels. */

@@ -5,7 +5,7 @@ import { AgentStore } from "../src/core/store";
 import { createWorkerPlatform } from "../src/platform/worker";
 import { mailStartsBot } from "../src/core/mail";
 import { isOwnAddress, taskPrompt, untrustedBlock, workGate, type WorkTask } from "../src/core/work";
-import { declineWaiting, detailKey, heldKey, postHeld, reviewColumn, runTask, startWaiting, type WorkHost, type WorkPortal, type WorkRunResult } from "../src/core/work-run";
+import { declineWaiting, detailKey, heldKey, postHeld, reportHash, reviewColumn, runTask, startWaiting, type HeldReport, type WorkHost, type WorkPortal, type WorkRunResult } from "../src/core/work-run";
 import type { Conversation } from "../src/core/types";
 import { ASK_PROMPT_MAX, assignInput, tooLongToAsk, virtualApprovalPrompt } from "../src/core/loop";
 import { action } from "./fake";
@@ -111,11 +111,13 @@ function fakePortal(t: WorkTask) {
     move: async (_id, m) => {
       const w = t.work!;
       if (w.state !== m.from || ((m.from === "claimed" || m.from === "running") && w.host !== m.host)) throw Object.assign(new Error("moved"), { code: "conflict" });
+      // a waiting report is let go only by naming it
+      if (w.wait === "result" && m.to === "done" && (w.held?.run !== m.run || w.held?.hash !== m.reportHash)) throw Object.assign(new Error("not that report"), { code: "conflict" });
       const { report, ...move } = m;
       moves.push(JSON.parse(JSON.stringify(move)));
       // the report lands with the move, as the bot, or not at all
       if (report) comments.push({ body: report.body, from: t.assignee!, via: report.via });
-      t.work = { state: m.to, wait: m.to === "waiting_owner" ? m.wait ?? "start" : null, host: m.to === "queued" ? null : m.host, claimedAt: w.claimedAt, error: null, errorCode: m.to === "failed" ? m.code ?? "run_failed" : null };
+      t.work = { state: m.to, wait: m.to === "waiting_owner" ? m.wait ?? "start" : null, host: m.to === "queued" ? null : m.host, claimedAt: w.claimedAt, error: null, errorCode: m.to === "failed" ? m.code ?? "run_failed" : null, held: m.to === "waiting_owner" && m.wait === "result" ? { run: m.run!, hash: m.reportHash! } : null };
       log.push(`${m.from}>${m.to}${m.wait ? `:${m.wait}` : ""}`);
       return JSON.parse(JSON.stringify(t));
     },
@@ -248,6 +250,35 @@ describe("running a task", () => {
     expect(x.held.has(heldKey("t1"))).toBe(true);
   });
 
+  it("posts only the report waiting at the portal now: one turned down on another device, replaced or changed never goes out", async () => {
+    const a1 = host(wt({ trust: "trusted" }));
+    let n = 0;
+    a1.h.run = async () => ({ runId: `run_${++n}`, status: "done", text: n === 1 ? "First." : "Second." });
+    expect(await runTask(a1.h, "t1", "h1")).toMatchObject({ outcome: "waiting", wait: "result" });
+    expect(a1.task.work?.held).toEqual({ run: "run_1", hash: reportHash("First.") });
+    const first = a1.held.get(heldKey("t1"));
+    // the owner turns it down on another device: this device's copy can never be posted
+    const other = { ...a1.h, kv: memKv().kv };
+    expect(await declineWaiting(other, "t1", "h2")).toMatchObject({ outcome: "failed" });
+    expect(a1.task.work).toMatchObject({ state: "failed", errorCode: "declined", held: null });
+    expect(await postHeld(a1.h, "t1", "h1")).toMatchObject({ outcome: "skipped" });
+    expect(a1.comments).toEqual([]);
+    expect(a1.held.has(heldKey("t1")), "the dead copy is dropped").toBe(false);
+    // tried again, another run's report waits: the first one's copy (kept on a third device) is still refused
+    a1.task.work = { state: "claimed", wait: null, host: "h1", claimedAt: 1, error: null };
+    expect(await runTask(a1.h, "t1", "h1")).toMatchObject({ outcome: "waiting", wait: "result", runId: "run_2" });
+    const third = memKv();
+    third.m.set(heldKey("t1"), first);
+    expect(await postHeld({ ...a1.h, kv: third.kv }, "t1", "h3")).toMatchObject({ outcome: "skipped" });
+    // a copy changed on this device does not match what waits either
+    const kept = a1.held.get(heldKey("t1")) as HeldReport;
+    a1.held.set(heldKey("t1"), { ...kept, text: "Second, and the owner's notes." });
+    expect(await postHeld(a1.h, "t1", "h1")).toMatchObject({ outcome: "skipped" });
+    a1.held.set(heldKey("t1"), kept);
+    expect(await postHeld(a1.h, "t1", "h1")).toMatchObject({ outcome: "done", runId: "run_2" });
+    expect(a1.comments).toEqual([{ body: "Second.", from: BOT, via: "Triage" }]);
+  });
+
   it("renews its claim while the run goes on, and stops a run whose claim another device took back without posting it", async () => {
     // a long run (the owner answering approvals in the view): the claim is renewed, so no host takes it back as stale
     const slow = host(wt());
@@ -305,7 +336,8 @@ function teamCtx(script: unknown[][], portal: Portal, o: { actor?: any; invoke?:
     if (method === "POST" && path === `tasks/${portal.t.id}/work`) {
       const w = portal.t.work!;
       if (w.state !== body.from || ((body.from === "claimed" || body.from === "running") && w.host !== body.host)) return answer(409, { error: { code: "conflict", message: "moved" } });
-      portal.t.work = { state: body.to, wait: body.to === "waiting_owner" ? body.wait ?? "start" : null, host: body.host, claimedAt: 1, error: null, errorCode: body.to === "failed" ? body.code ?? "run_failed" : null };
+      if (w.wait === "result" && body.to === "done" && (w.held?.run !== body.run || w.held?.hash !== body.reportHash)) return answer(409, { error: { code: "conflict", message: "not that report" } });
+      portal.t.work = { state: body.to, wait: body.to === "waiting_owner" ? body.wait ?? "start" : null, host: body.host, claimedAt: 1, error: null, errorCode: body.to === "failed" ? body.code ?? "run_failed" : null, held: body.to === "waiting_owner" && body.wait === "result" ? { run: body.run, hash: body.reportHash } : null };
       portal.moves.push(`${body.from}>${body.to}${body.wait ? `:${body.wait}` : ""}`);
       if (body.report) portal.comments.push({ body: body.report.body, from: portal.t.assignee, via: body.report.via });
       return answer(200, { task: JSON.parse(JSON.stringify(portal.t)) });

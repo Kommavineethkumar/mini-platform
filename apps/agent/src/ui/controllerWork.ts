@@ -7,7 +7,7 @@ import { runTurn } from "../core/loop";
 import type { AgentStore } from "../core/store";
 import type { AgentPlatform, BotMemberInfo, Conversation, RunOptions } from "../core/types";
 import { syncWorkSettings, workChat, workChatId, type AcceptsFrom, type WorkTask } from "../core/work";
-import { declineWaiting, detailKey, postHeld, startWaiting, type WorkDetail, type WorkHost, type WorkOutcome } from "../core/work-run";
+import { declineWaiting, detailKey, heldReport, postHeld, startWaiting, type WorkDetail, type WorkHost, type WorkOutcome } from "../core/work-run";
 import { assignPort, membersOf, registerBot, unregisterBot, workPortal, type PortalCall } from "../platform/work";
 import type { UiState, WorkViewState } from "./uiState";
 
@@ -117,7 +117,8 @@ export class ControllerWork {
       const held = new Set<string>();
       const details: Record<string, string> = {};
       for (const t of queue) {
-        if (t.work?.wait === "result" && (await h.platform.store.get(`work-held:${t.id}`))) held.add(t.id);
+        // a copy of a report another device turned down, or another run replaced, is dropped here
+        if (await heldReport(h.platform.store, t)) held.add(t.id);
         if (t.work?.state === "failed") {
           const d = await h.platform.store.get<WorkDetail>(detailKey(t.id)).catch(() => undefined);
           if (d && typeof d.detail === "string" && d.code === t.work.errorCode) details[t.id] = d.detail;
