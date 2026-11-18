@@ -387,6 +387,17 @@ async fn delete_account(State(s): State<S>, c: Caller, Path(id): Path<String>) -
     ok(json!({}))
 }
 
+/// The portal's answer as it is, with its `Retry-After` (whole seconds), so an app backs off as long as the portal asked.
+fn passthrough(r: portal::PortalResponse) -> Response {
+    let mut b = Response::builder()
+        .status(StatusCode::from_u16(r.status).unwrap_or(StatusCode::BAD_GATEWAY))
+        .header("content-type", r.content_type);
+    if let Some(ms) = r.retry_after_ms {
+        b = b.header("retry-after", ms.div_ceil(1000).to_string());
+    }
+    b.body(Body::from(r.body)).unwrap()
+}
+
 async fn portal_proxy(
     State(s): State<S>,
     c: Caller,
@@ -407,11 +418,7 @@ async fn portal_proxy(
     let ct = headers.get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("application/json").to_string();
     let body = if body.is_empty() { None } else { Some((body.to_vec(), ct)) };
     let r = portal::proxy(&s, &account, method.as_str(), &path, query.as_deref(), body).await?;
-    Ok(Response::builder()
-        .status(StatusCode::from_u16(r.status).unwrap_or(StatusCode::BAD_GATEWAY))
-        .header("content-type", r.content_type)
-        .body(Body::from(r.body))
-        .unwrap())
+    Ok(passthrough(r))
 }
 
 // ---------------------------------------------------------------- collab rooms
@@ -491,11 +498,7 @@ async fn collab_forward(
         .map_err(|_| err(ErrorCode::InvalidInput, "Request body too large."))?;
     let body = if body.is_empty() { None } else { Some((body.to_vec(), "application/json".to_string())) };
     let r = portal::call(s, &acct, method.as_str(), &path, body).await?;
-    Ok(Response::builder()
-        .status(StatusCode::from_u16(r.status).unwrap_or(StatusCode::BAD_GATEWAY))
-        .header("content-type", r.content_type)
-        .body(Body::from(r.body))
-        .unwrap())
+    Ok(passthrough(r))
 }
 
 // ---------------------------------------------------------------- messages
@@ -545,11 +548,7 @@ async fn messages_forward(s: &S, c: &Caller, method: Method, id: Option<&str>, t
         (!b.is_empty()).then(|| (b.to_vec(), "application/json".to_string()))
     };
     let r = portal::call(s, &acct, method.as_str(), &path, body).await?;
-    Ok(Response::builder()
-        .status(StatusCode::from_u16(r.status).unwrap_or(StatusCode::BAD_GATEWAY))
-        .header("content-type", r.content_type)
-        .body(Body::from(r.body))
-        .unwrap())
+    Ok(passthrough(r))
 }
 
 /// `GET|POST /api/v1/messages/conversations?account=&org=&kind=`
@@ -2352,6 +2351,14 @@ mod tests {
     fn civil_dates() {
         assert_eq!(super::civil(0), (1970, 1, 1));
         assert_eq!(super::civil(20_399), (2025, 11, 7));
+    }
+
+    #[test]
+    fn a_passed_through_answer_keeps_the_portals_retry_after() {
+        let r = |status, retry_after_ms| passthrough(portal::PortalResponse { status, content_type: "application/json".into(), body: b"{}".to_vec(), retry_after_ms });
+        let limited = r(429, Some(1500));
+        assert_eq!((limited.status().as_u16(), limited.headers()["retry-after"].to_str().unwrap()), (429, "2"));
+        assert!(r(200, None).headers().get("retry-after").is_none());
     }
 
     /// A portal that signs anyone in, has one workspace with one project, and echoes what reaches its collab routes.

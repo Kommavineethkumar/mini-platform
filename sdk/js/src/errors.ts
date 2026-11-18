@@ -5,12 +5,15 @@ export class MiniApiError extends Error {
   readonly code: ErrorCode | "network_error" | "not_ready" | "not_in_mini";
   readonly status: number;
   readonly detail?: unknown;
-  constructor(code: MiniApiError["code"], message: string, status = 0, detail?: unknown) {
+  /** How long the answer asked to wait before trying again (`Retry-After`, or the host's `detail.retryAfterMs`). */
+  readonly retryAfterMs?: number;
+  constructor(code: MiniApiError["code"], message: string, status = 0, detail?: unknown, retryAfterMs?: number) {
     super(message);
     this.name = "MiniApiError";
     this.code = code;
     this.status = status;
     this.detail = detail;
+    if (retryAfterMs !== undefined) this.retryAfterMs = retryAfterMs;
   }
   toJSON(): MiniError {
     return { code: this.code as ErrorCode, message: this.message, detail: this.detail };

@@ -16,6 +16,7 @@ import type {
 import { COLLAB_LIMITS, COLLAB_ROLES, COLLAB_ROOM_NAME, capabilitiesFor, collabScopeKey, narrowCapabilities, parseCollabScope, personalCollabScope } from "@mini/types";
 import { makeKv, type CapCaller, type Kv } from "./caps";
 import { CollabClosedError, CollabConflictError, CollabError, CollabPermissionError, MiniApiError } from "./errors";
+import { isRetryable } from "./messages";
 import { isRecord, type Envelope, type InitInfo } from "./protocol";
 
 // ------------------------------------------------------------------ public types
@@ -330,6 +331,16 @@ export function personalDriver(host: RelayHost, ctx: CollabDriverContext): Colla
 const OFFLINE_STATUS = new Set([404, 502, 503, 504]);
 /** The portal cannot be reached, or its collab routes are not there yet: work from the cache and queue. */
 const isOffline = (e: unknown): boolean => !(e instanceof MiniApiError) || e.code === "network_error" || e.code === "timeout" || e.code === "not_ready" || OFFLINE_STATUS.has(e.status);
+/**
+ * Asked after `isOffline`: the portal cannot take the ops now (signed out, a timeout, its rate limit, a server error), so
+ * they wait and go again. Only a refusal of the ops themselves (400, 403, 409, 413, 422, ...) drops them.
+ */
+const isTransient = (e: unknown): boolean => isRetryable(e) || (e instanceof MiniApiError && e.status >= 500);
+/** How long to wait before sending again after a transient refusal: what the answer asked for, else 0.5 s doubling, at most 60 s. */
+const retryDelayMs = (e: unknown, attempt: number): number => {
+  const asked = e instanceof MiniApiError ? e.retryAfterMs : undefined;
+  return Math.min(60_000, Math.max(250, asked ?? 500 * 2 ** attempt));
+};
 // Team workspace ids arrive both bare and qualified (`<account>/<ws>` from the host, `<org>:<ws>` elsewhere).
 const bareId = (x: unknown): string => { const s = String(x ?? ""); return s.slice(Math.max(s.lastIndexOf(":"), s.lastIndexOf("/")) + 1); };
 const sameId = (a: unknown, b: unknown): boolean => a !== undefined && b !== undefined && (a === b || bareId(a) === bareId(b));
@@ -398,22 +409,21 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
     if (timer || closed || !visible || online) return;
     timer = setTimeout(() => { timer = null; void sync(); }, Math.min(60_000, 5_000 * 2 ** retries++));
   };
-  const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+  /** Set while the queue waits out a transient refusal (`isTransient`); nothing is sent before it fires. */
+  let flushTimer: ReturnType<typeof setTimeout> | null = null;
+  let refusals = 0;
+  const flushLater = (e: unknown) => {
+    if (flushTimer || closed) return;
+    flushTimer = setTimeout(() => { flushTimer = null; void sync(); }, retryDelayMs(e, refusals++));
+  };
 
   async function post(ops: WireOp[]): Promise<CollabSendResult> {
     const body = { session, ops: ops.map((o) => (o.op === "arr" ? { op: o.op, key: o.key, value: o.value } : o.op === "set" ? { op: o.op, id: o.id, value: o.value, ...("base" in o ? { base: o.base } : {}), ...(o.ifSeq !== undefined ? { ifSeq: o.ifSeq } : {}) } : { op: o.op, id: o.id, ...(o.ifSeq !== undefined ? { ifSeq: o.ifSeq } : {}) })) };
-    for (let n = 0; ; n++) {
-      try {
-        const r = await request<Record<string, unknown>>("POST", `${base}/ops${qs()}`, body);
-        const applied = (Array.isArray(r?.applied) ? r.applied : []).filter((a): a is { i: number; seq: number; value?: unknown } => isRecord(a) && num(a.i) && num(a.seq));
-        const rejected = (Array.isArray(r?.rejected) ? r.rejected : []).filter((a): a is { i: number; code: string; current?: unknown } => isRecord(a) && num(a.i)).map((a) => ({ ...a, code: String(a.code ?? "invalid") }));
-        return { head: num(r?.head) ? r.head : head, applied, rejected };
-      } catch (e) {
-        // 429: the portal's rate limit. Back off and try again a few times.
-        if (e instanceof MiniApiError && e.status === 429 && n < 3) { await sleep(250 * 2 ** n); continue; }
-        throw e;
-      }
-    }
+    const r = await request<Record<string, unknown>>("POST", `${base}/ops${qs()}`, body);
+    refusals = 0;
+    const applied = (Array.isArray(r?.applied) ? r.applied : []).filter((a): a is { i: number; seq: number; value?: unknown } => isRecord(a) && num(a.i) && num(a.seq));
+    const rejected = (Array.isArray(r?.rejected) ? r.rejected : []).filter((a): a is { i: number; code: string; current?: unknown } => isRecord(a) && num(a.i)).map((a) => ({ ...a, code: String(a.code ?? "invalid") }));
+    return { head: num(r?.head) ? r.head : head, applied, rejected };
   }
   /** After the portal numbered our ops: cache them and echo to this app's other windows ahead of the feed. */
   function accepted(ops: WireOp[], r: CollabSendResult) {
@@ -427,6 +437,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
 
   /** Flush the queue in order, then, when we were offline, check the portal answers and ask the room to reload. */
   function sync(): Promise<void> {
+    if (flushTimer) return Promise.resolve();
     return (syncing ??= (async () => {
       try {
         const q = await prepare();
@@ -435,6 +446,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
           let res: CollabSendResult;
           try { res = await post(part); } catch (e) {
             if (isOffline(e)) throw e;
+            if (isTransient(e)) { flushLater(e); return; }
             // The portal refused the whole request (403, 413, …): these ops will never go through.
             const code = e instanceof MiniApiError && e.status === 403 ? "forbidden" : e instanceof MiniApiError && e.status === 413 ? "too_large" : "invalid";
             res = { head, applied: [], rejected: part.map((_, i) => ({ i, code })) };
@@ -554,9 +566,13 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
       const q = await prepare();
       if (online && !q.length) {
         try { const r = await post(ops); accepted(ops, r); return r; }
-        catch (e) { if (!isOffline(e)) throw e; goOffline(); }
+        catch (e) {
+          if (isOffline(e)) goOffline();
+          else if (isTransient(e)) flushLater(e);
+          else throw e;
+        }
       }
-      // Offline (or a flush is under way): keep order. A later write to the same key replaces the earlier queued one.
+      // Offline, refused for now, or a flush under way: keep order. A later write to the same key replaces the earlier queued one.
       for (const op of ops) {
         const k = opKey(op);
         const at = q.findIndex((o) => opKey(o) === k);
@@ -572,7 +588,11 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
       if (online) void request("POST", `${base}/presence${qs()}`, p).catch(() => {});
     },
     listen(cb) { listeners.add(cb); return () => { listeners.delete(cb); }; },
-    reconnect() { if (timer) { clearTimeout(timer); timer = null; } return closed ? Promise.resolve() : sync(); },
+    reconnect() {
+      if (timer) { clearTimeout(timer); timer = null; }
+      if (flushTimer) { clearTimeout(flushTimer); flushTimer = null; }
+      return closed ? Promise.resolve() : sync();
+    },
     setVisible(v) {
       visible = v;
       if (!v && timer) { clearTimeout(timer); timer = null; }
@@ -583,6 +603,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
       host.post?.("collab.local", { room, scopeKey: scope.key, payload: { k: "bye", session } satisfies WireLocal });
       closed = true;
       if (timer) { clearTimeout(timer); timer = null; }
+      if (flushTimer) { clearTimeout(flushTimer); flushTimer = null; }
       offs.forEach((o) => o());
       listeners.clear();
     },
