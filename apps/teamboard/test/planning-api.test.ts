@@ -275,6 +275,6 @@ describe("tasks stay tasks", () => {
   it("returns plain Task objects whose keys the board knows", async () => {
     const { api } = fresh();
     const t: Task = await api.createTask({ title: "Check" });
-    expect(Object.keys(t).sort()).toEqual(["assignee", "assigneeLabel", "boardId", "column", "commentCount", "createdAt", "createdBy", "due", "fields", "id", "labels", "notes", "order", "projectId", "title", "updatedAt", "via", "workspaceId"].sort());
+    expect(Object.keys(t).sort()).toEqual(["assignee", "assigneeLabel", "boardId", "column", "commentCount", "createdAt", "createdBy", "due", "fields", "id", "labels", "notes", "order", "projectId", "title", "updatedAt", "via", "workspaceId", "writtenBy"].sort());
   });
 });

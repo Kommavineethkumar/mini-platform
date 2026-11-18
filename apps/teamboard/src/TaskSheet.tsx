@@ -2,16 +2,16 @@ import { Fragment } from "preact";
 import { mini, type CollabRoom } from "@mini/sdk";
 import { viewClient } from "./api";
 import { buildTaskPrompt } from "./handoff";
-import { botLabel, loadBots, migrateLegacyBot, myBotAddress, resolveBot, triggerBot } from "./bots";
+import { botLabel, loadBots, myBotAddress } from "./bots";
 import { applyDecisionTemplate, isDecision, parseReviewDate, reviewOverdue, withDecisionLabel } from "./decisions";
 import type { BotInfo } from "./bots";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabAvatarStack, CollabFieldLock, useCollabRoom, Avatar, Button, Dialog, ErrorNote, Icon, Pill, Sheet, Skeleton, ago } from "@mini/kit";
 import { userAddress } from "@mini/types";
-import { assignedTo, assignedUserId, assigneeFromValue, assigneeInValue, assigneeKind, assigneeName, assigneeValue, explain, fieldsPatch, isBotAssignee, isBotTask, labelKind, parseLabels, visibleFields } from "./core";
-import type { AssigneeIn, BlockedBy, BoardData, Comment, FieldValues, Milestone, Risk, Task } from "./core";
+import { assignedUserId, assigneeFromValue, assigneeInValue, assigneeKind, assigneeName, assigneeValue, explain, fieldsPatch, labelKind, memberLabel, parseLabels, visibleFields, workLabel, workTone } from "./core";
+import type { AssigneeIn, BlockedBy, BoardData, BotMember, Comment, FieldValues, Milestone, Risk, Task } from "./core";
 import type { BoardApi, TaskPatch } from "./portal";
-import { AssigneeMark, BlockedPill, RiskPills, focusOnMount, notifyBotRun } from "./parts";
+import { AssigneeMark, BlockedPill, RiskPills, focusOnMount } from "./parts";
 import { blockedByServer } from "./triage";
 import { FieldControl, FieldReadout } from "./fields";
 import { BlockedMoveDialog, DependencyPicker } from "./Blocked";
@@ -19,7 +19,7 @@ import { RISKS, agentGate, approvalError, approverName, blockedGate, milestoneOp
 
 const NEW_AGENT = "agent:+new";
 
-export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, agents, milestones = [], canApprove = false, onClose, onSaved, onCommented, onDeleted, onRunWithAgent }: {
+export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, agents, milestones = [], canApprove = false, onClose, onSaved, onCommented, onDeleted, onRunWithAgent, onBotAssigned, onStartWork }: {
   presenceRoom?: CollabRoom<unknown, unknown> | null;
   task: Task; data: BoardData; meId: string; api: BoardApi; today: string; agents: string[];
   /** The board's milestones, for the picker. */
@@ -29,8 +29,12 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
   onClose: () => void; onSaved: (t: Task) => void; onCommented: (id: string) => void; onDeleted: (id: string) => void;
   /** "Run with Agent": hands the task as it is saved to the Agent. */
   onRunWithAgent?: (t: Task) => void;
+  /** A personal board: start a bot's task that waits for its owner (an app or an agent wrote it). */
+  onStartWork?: (t: Task) => void;
+  /** A task was given to a bot: on a personal board, this device's queue runs it. */
+  onBotAssigned?: (t: Task) => void;
 }) {
-  // what the portal last said, for the patch and its conflict check; the one-time bot move below replaces it
+  // what the portal last said, for the patch and its conflict check
   const base = useRef(task);
   const baseTask = base.current;
   const presence = useCollabRoom(presenceRoom);
@@ -42,6 +46,7 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
   const [column, setColumn] = useState(task.column);
   const [assignee, setAssignee] = useState(assigneeValue(task));
   const [bots, setBots] = useState<BotInfo[]>([]);
+  const [members, setMembers] = useState<BotMember[]>([]);
   const [agentName, setAgentName] = useState("");
   const [due, setDue] = useState(task.due ?? "");
   const [labels, setLabels] = useState(task.labels.join(", "));
@@ -65,34 +70,14 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
 
   useEffect(() => {
     let live = true;
-    void loadBots().then((list) => { if (live) setBots(list); }).catch(() => {});
-    // A bot chosen on this device before bot assignees were addresses: move the task to the bot's address once.
-    void migrateLegacyBot(mini.kv, api, task, meId, !!data.board.personal).then((saved) => {
-      if (!saved || !live) return;
-      base.current = saved;
-      onSaved(saved);
-      setAssignee((cur) => (cur === assigneeValue(task) ? assigneeValue(saved) : cur));
-    }).catch(() => {});
+    // An organisation board offers the bots registered to take work (the portal's list); a personal board, this device's.
+    if (data.board.personal) void loadBots().then((list) => { if (live) setBots(list); }).catch(() => {});
+    else void api.botMembers().then((list) => { if (live) setMembers(list); }).catch(() => {});
     return () => { live = false; };
   }, []);
 
-  const fireAssignedEvent = async (t: Task) => {
-    if (!isBotTask(t)) return;
-    try { await mini.call("recipes.trigger.event.v1", { event: "teamboard.task.assigned", payload: { taskId: t.id, title: t.title, assignee: assignedTo(t) } }); }
-    catch (e) { if ((e as { code?: string })?.code !== "not_found") throw e; }
-  };
-
-  // one of my bots on this device, chosen in the picker
-  const chosenBot = bots.find((b) => myBotAddress(meId, b) === assignee) ?? null;
-  const dispatch = async (t: Task) => {
-    const bot = resolveBot(bots, t, meId);
-    if (!bot) throw new Error("Assign this task to one of your Bots first.");
-    const out = await triggerBot(bot, t);
-    if (out.kind === "unavailable") throw new Error(out.message);
-    if (out.kind === "handed-off" && out.runId) { await mini.kv.set(`bot-run:${t.id}`, { runId: out.runId, conversationId: bot!.id }); notifyBotRun(t.id); }
-    mini.ui.toast(out.message);
-    setNote(out.message);
-  };
+  // one of my bots on this device, chosen in the picker of a personal board (named after it there)
+  const chosenBot = data.board.personal ? bots.find((b) => myBotAddress(meId, b) === assignee) ?? null : null;
 
   useEffect(() => {
     let live = true;
@@ -137,13 +122,8 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
     try {
       const t = await api.updateTask(task.id, { ...patch, ...(!data.board.personal ? {base:baseTask}:{}), ...(force?{force:true}:{}) });
       onSaved(t);
-      if (isBotAssignee(patch.assignee) || (chosenBot && isBotTask(t))) {
-        if (chosenBot) {
-          try { await dispatch(t); } catch (e) { setError(`Task saved, but the hand-off did not happen: ${explain(e)}`); setSaving(false); return; }
-        } else {
-          await fireAssignedEvent(t).catch(() => {});
-        }
-      }
+      // Assigning a bot only queues its work: its owner's device and the work gate decide whether and when it runs.
+      if (patch.assignee !== undefined && t.work?.state === "queued") onBotAssigned?.(t);
       onClose();
     } catch (e) {
       // a blocked task leaving the first column: ask before starting it anyway
@@ -194,8 +174,9 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
     // a person who left the board (or is not on it any more) stays selectable so saving does not drop them silently
     ...(kind === "user" && !knownIds.has(assignedUserId(task) ?? "") ? [{ value: current, label: `${assigneeName(task)} (no longer on this board)` }] : []),
     ...bots.flatMap((b) => { const v = myBotAddress(meId, b); return v ? [{ value: v, label: botLabel(b, bots) }] : []; }),
-    // someone else's bot, or one of mine that is not on this device, keeps its name so saving does not drop it
-    ...(kind === "bot" && !resolveBot(bots, task, meId) ? [{ value: current, label: `Bot: ${assigneeName(task)}` }] : []),
+    ...members.map((m) => ({ value: m.address as string, label: memberLabel(m) })),
+    // a bot that is not offered (another person's, or one no longer registered) keeps its name so saving does not drop it
+    ...(kind === "bot" && !bots.some((b) => myBotAddress(meId, b) === current) && !members.some((m) => m.address === current) ? [{ value: current, label: `Bot: ${assigneeName(task)}` }] : []),
     ...agents.filter((a) => !bots.some((b) => b.title === a)).map((a) => ({ value: `agent:${a}`, label: `Agent: ${a}` })),
     ...(kind === "agent" && (bots.some((b) => b.title === task.assigneeLabel) || !agents.includes(task.assigneeLabel!)) ? [{ value: current, label: `Agent: ${task.assigneeLabel}` }] : []),
     ...(canEdit ? [{ value: NEW_AGENT, label: "Another agent…" }] : []),
@@ -203,7 +184,6 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
   const colName = data.board.columns.find((c) => c.id === task.column)?.name ?? task.column;
   const ready = orderMilestones(milestones.filter((m) => m.status === "open" || m.id === task.milestoneId));
   const msProgress = (m: Milestone) => milestoneProgress(m, data.tasks, data.board.columns[data.board.columns.length - 1]?.id);
-  const isLocalBot = !!resolveBot(bots, task, meId);
   // a high risk task needs an approver's yes before an agent or bot runs it (organisation boards only)
   const run = gate === "open"
     ? (onRunWithAgent ? <Button icon="agent" onClick={() => onRunWithAgent(task)} title={dirty ? "Uses the task as last saved" : undefined}>Run with Agent</Button> : null)
@@ -233,7 +213,6 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
               {canDelete && <Button kind="danger" icon="trash" onClick={() => setConfirmDelete(true)}>Delete</Button>}
               <span class="grow" />
               {run}
-              {isLocalBot && gate === "open" && <Button disabled={saving || dirty} onClick={() => { setSaving(true); void dispatch(task).catch((e) => setError(explain(e))).finally(() => setSaving(false)); }}>Dispatch to Bot</Button>}
               <Button onClick={close}>{dirty ? "Cancel" : "Close"}</Button>
               <Button kind="primary" onClick={() => void save()} disabled={!dirty || invalid || saving}>{saving ? "Saving…" : "Save"}</Button>
             </>
@@ -275,6 +254,14 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
               </select>
               {assignee === NEW_AGENT && <input class="inp" aria-label="Agent name" placeholder="Agent name, e.g. Release agent" value={agentName} maxLength={60} ref={focusOnMount} onInput={(e) => setAgentName((e.target as HTMLInputElement).value)} />}
             </div>
+            {task.work && (
+              <>
+                <span class="k">Bot work</span>
+                <span class="v" role="status"><Pill kind={workTone(task.work)} icon="agent">{workLabel(task.work)}</Pill>{task.work.error ? <span class="muted"> {task.work.error}</span> : null}
+                  {onStartWork && task.work.state === "waiting_owner" && task.work.wait === "start" ? <> <Button size="sm" kind="primary" onClick={() => onStartWork(task)} title="Read the task first: the bot runs on it as it is">Start</Button></> : null}
+                </span>
+              </>
+            )}
             <label for="ts-due">Due</label>
             <div class="due-row">
               <input id="ts-due" class="inp" type="date" value={due} disabled={!canEdit} min="1970-01-01" max="2200-12-31" onInput={(e) => setDue((e.target as HTMLInputElement).value)} />
@@ -341,7 +328,7 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
               <div class="cm" key={c.id}>
                 <Avatar name={c.author.name} size={22} />
                 <div class="cm-main">
-                  <div class="cm-head"><b>{c.author.name}</b>{c.via && <Pill kind="agent" icon="agent">via {c.via}</Pill>}<span class="muted">{ago(c.createdAt)}</span></div>
+                  <div class="cm-head">{c.from && c.fromName ? <><b>{c.fromName}</b><span class="muted">bot of {c.author.name}</span></> : <b>{c.author.name}</b>}{c.via && <Pill kind="agent" icon="agent">via {c.via}</Pill>}<span class="muted">{ago(c.createdAt)}</span></div>
                   {c.thread?.parentId && <small class="muted">Reply to {comments?.find(parent=>parent.id===c.thread?.parentId)?.author.name ?? "a comment"}</small>}
                   <div class="cm-body">{c.body.replace(/@\{([^}]+)\}/g,(_,id)=>`@${data.people.find(p=>p.id===id)?.name??id}`)}</div>
                   {!personal && canEdit && <div style={{display:"flex",gap:4}}><button class="btn ghost sm" onClick={()=>setReplyTo(c.id)}>Reply</button>{["👍","❤️","🎉","👀","✅"].map(emoji=><button class="btn ghost sm" aria-label={`React ${emoji}`} aria-pressed={c.thread?.reactions.some(r=>r.emoji===emoji&&r.userId===meId)} onClick={()=>{void viewClient(mini.context.account??"").request("POST",`/tasks/${encodeURIComponent(task.id)}/comments/${encodeURIComponent(c.id)}/reactions`,{emoji}).then(()=>api.comments(task.id)).then(setComments).catch(e=>setError(explain(e)));}}>{emoji} {c.thread?.reactions.filter(r=>r.emoji===emoji).length||""}</button>)}</div>}

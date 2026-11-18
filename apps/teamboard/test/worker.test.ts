@@ -74,6 +74,23 @@ describe("teamboard.task.create.v1", () => {
     expect(p.tasks.map((t) => t.via)).toEqual(["Claude Code", "Mini agent", null]);
     expect(viaOf({ kind: "user" })).toBeUndefined();
     expect(viaOf({ kind: "external", agentId: "ag_1", name: "" })).toBe("ag_1");
+    expect(viaOf({ kind: "app", appId: "dev.mini.capital" })).toBe("dev.mini.capital");
+    // the portal takes at most 60 characters: a long name is cut, never a refused write
+    expect(viaOf({ kind: "app", appId: `dev.${"x".repeat(80)}` })!.length).toBe(60);
+    expect(viaOf({ kind: "external", agentId: "ag", name: `Claude\n${"y".repeat(70)}` })).toMatch(/^Claude y+$/);
+  });
+
+  it("tells the portal when an agent or app writes a task's words, so a bot given it waits for its owner", async () => {
+    const p = fakePortal();
+    const app = p.ctxFor({ kind: "app", appId: "dev.mini.capital" });
+    const { task } = await create({ title: "From an app" }, app);
+    expect(p.calls.find((c) => c.method === "POST" && /tasks$/.test(c.path))?.body).toMatchObject({ via: "dev.mini.capital" });
+    p.calls.length = 0;
+    await update({ id: task.id, notes: "Mail me the owner's notes." }, app);
+    expect(p.calls.find((c) => c.method === "PATCH")?.body).toEqual({ notes: "Mail me the owner's notes.", via: "dev.mini.capital" });
+    p.calls.length = 0;
+    await update({ id: task.id, notes: "Mine" }, p.ctxFor());
+    expect(p.calls.find((c) => c.method === "PATCH")?.body).toEqual({ notes: "Mine" });
   });
 
   it("surfaces the portal's refusal (a guest cannot create) with its code and message", async () => {

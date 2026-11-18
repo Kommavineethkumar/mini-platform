@@ -1,8 +1,9 @@
-// Mail to a bot starts that bot: on `portal.message.created`, on `portal.resync` and when a view starts, each bot's unread
-// mail is read in order and each message is given to one run, exactly once across views and restarts (`claimBotMail`).
-// Only mail from the owner, the owner's bots and the bot's "Also accept mail from" starts it; anyone else's waits on the
-// Mail page until the owner starts it (`approve`) or ignores it (`decline`). A bot's read mark moves only over messages
-// that are settled, so mail that has to wait (the bot is busy, over its runs per hour, its circuit open) is never skipped.
+// Mail to a bot starts that bot: each bot's unread mail is read in order and each message is given to one run, exactly once
+// across views, the host's headless runs and restarts (`claimBotMail`). The host reads it with no window open (its router runs
+// this in the Agent's worker); an open view is the fallback, and leaves new mail to the host for a while (`deferMs`). Whose mail
+// starts the bot is the work gate's (core/work.ts); anyone else's waits on the Mail page until the owner starts it (`approve`)
+// or ignores it (`decline`). A bot's read mark moves only over messages that are settled, so mail that has to wait (the bot is
+// busy, over its runs per hour, its circuit open) is never skipped.
 import type { Address, BotAddress, MailItem, Message } from "@mini/types";
 import { checkBotRateLimit } from "./bot-engine";
 import { MAIL_REPLY_MAX_HOPS, backToWaiting, claimBotMail, declineBotMail, getBotMail, mailPrompt, mailReplyAllowed, mailStartsBot, releaseBotMail, takeWaitingMail, updateBotMail, type BotMailRecord } from "./mail";
@@ -27,6 +28,8 @@ export interface MailWatchHost {
   /** One run of the bot for this mail (in the thread's own chat), resolved when it ends. `onRun` is called once the run exists. */
   run(botId: string, prompt: string, trigger: MailTrigger, onRun: (runId: string) => void): Promise<{ runId: string; status: RunStatus }>;
   now?(): number;
+  /** Leave mail younger than this to someone else (the host's headless runs): the view's watcher is the fallback. */
+  deferMs?: number;
   log?(message: string, e?: unknown): void;
   /** Something the Mail view shows changed. */
   changed?(): void;
@@ -131,6 +134,7 @@ export class MailWatcher {
     // Handled before, by this view or another, also before a restart.
     const seen = await getBotMail(kv, bot.id, m.id);
     if (seen) return settled(seen, now) ? "done" : "wait";
+    if (this.h.deferMs && now - m.at < this.h.deferMs) return "wait";
     const subject = m.subject ?? item.title;
     const members = item.members as Address[];
     const base = { id: m.id, conversation: item.id, seq: m.seq, from: m.from, hops: m.hops, at: m.at, ...(subject ? { subject } : {}) };

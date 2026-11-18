@@ -84,11 +84,25 @@ export function capClient(ctx: Pick<WorkerCtx, "cap" | "context">): PortalClient
   };
 }
 
-/** Which agent is acting, for the "by <agent>" note on tasks and comments. People get no note. */
+/**
+ * Which agent or app is acting, for the "by <agent>" note on tasks and comments. People get no note. A title or notes written
+ * with a note are not the person's own words: a bot of theirs given that task waits for them to start it.
+ */
 export function viaOf(actor: Actor): string | undefined {
-  if (actor.kind === "external") return actor.name || actor.agentId;
+  // the portal takes at most 60 characters, without control characters
+  const fit = (s: string) => [...s.replace(/\p{Cc}/gu, " ").trim()].slice(0, 60).join("").trim() || "An agent";
+  if (actor.kind === "external") return fit(actor.name || actor.agentId || "");
   if (actor.kind === "agent") return "Mini agent";
+  if (actor.kind === "app") return fit(actor.appId || "An app");
   return undefined;
+}
+
+/** Who writes through an action, on a personal board: its owner (`me`) when they invoke it themselves, else the app or agent. */
+export function writerOf(actor: Actor): string {
+  if (actor.kind === "user" || actor.kind === "system") return "me";
+  if (actor.kind === "app") return `app:${actor.appId || "unknown"}`;
+  if (actor.kind === "external") return `external:${(actor.name || actor.agentId || "unknown").slice(0, 80)}`;
+  return "agent";
 }
 
 /** `storage.kv` as the personal board's store. */
@@ -102,7 +116,7 @@ export function workerStore(ctx: Pick<WorkerCtx, "cap">): KvStore {
 /** Outside an organisation (a local workspace) there is no portal: the board is the personal one on this device. */
 export const isPersonal = (ctx: Pick<WorkerCtx, "context">): boolean => !inOrganisation(ctx.context as Ctx);
 
-const need = (ctx: WorkerCtx): BoardApi => (isPersonal(ctx) ? personalApi(workerStore(ctx), ctx.context as Ctx) : boardApi(capClient(ctx), ctx.context as Ctx));
+const need = (ctx: WorkerCtx): BoardApi => (isPersonal(ctx) ? personalApi(workerStore(ctx), ctx.context as Ctx, Date.now, writerOf(ctx.actor)) : boardApi(capClient(ctx), ctx.context as Ctx));
 
 /** The caller's own portal user id, fetched only when the assignee says "me". */
 async function meFor(ctx: WorkerCtx, assignee: unknown): Promise<string> {
@@ -232,7 +246,8 @@ export default defineWorker<Actions>({
       fields,
     };
     if (Object.values(patch).every((v) => v === undefined)) throw new Error("Nothing to change: pass title, notes, column, assignee, due, labels or fields.");
-    const task = await api.updateTask(id, patch);
+    const via = viaOf(ctx.actor);
+    const task = await api.updateTask(id, { ...patch, ...(via ? { via } : {}) });
     ctx.log("updated task", id);
     if (ctx.actor.kind === "user" && isBotAssignee(patch.assignee) && isBotTask(task)) {
       void Promise.resolve().then(() => ctx.invoke("recipes.trigger.event.v1", {

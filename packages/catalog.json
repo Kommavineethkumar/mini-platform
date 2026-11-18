@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.6.0",
-    "sha256": "b76f803ff51c861ce43ca80c17671e13d8b5289778de036d327f6fc035222fc5",
-    "size": 696319,
+    "version": "1.7.0",
+    "sha256": "1211eb1b33f09d69654e1680d3a09b508288faa08438fba70eb41fa647f3be21",
+    "size": 718225,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.6.0",
+      "version": "1.7.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -102,6 +102,10 @@
                   "maxLength": 100,
                   "description": "An action pattern: letters, digits and . _ - : * (notes.*, teamboard.task.create.v1, *)."
                 }
+              },
+              "mayAssign": {
+                "type": "boolean",
+                "description": "A lead bot: it may split a task it is given into subtasks for your other bots that take work."
               },
               "triageModel": {
                 "type": "string",
@@ -932,6 +936,88 @@
               "fired",
               "conversationId"
             ]
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "timeoutMs": 600000
+        },
+        {
+          "id": "agent.bot.work.v1",
+          "title": "Run a bot's work",
+          "description": "Runs work given to one of your bots, headless: a team task this device claimed (run), what waits for you (start, post, decline), the bots' unread mail (mail), or a personal board's task (personal). Mini's host starts it when work reaches a bot with no window open. Who assigned the task and whether the bot may start on it are read from the portal; the work text is untrusted data, and the run is held to Ask. A report held for you is read with held and posted with post, which posts exactly the text you pass.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "op": {
+                "type": "string",
+                "enum": [
+                  "run",
+                  "start",
+                  "held",
+                  "post",
+                  "decline",
+                  "mail",
+                  "personal"
+                ]
+              },
+              "taskId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000,
+                "description": "post: the report as you read it (and perhaps edited it), posted exactly."
+              },
+              "host": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "description": "The device holding the claim."
+              },
+              "botId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "task": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "notes": {
+                    "type": "string"
+                  },
+                  "writers": {
+                    "type": "array",
+                    "maxItems": 50,
+                    "items": {
+                      "type": "string",
+                      "maxLength": 200
+                    },
+                    "description": "personal: who wrote the title and notes, me for the owner on the board; anyone else's task waits for started."
+                  },
+                  "assignedVia": {
+                    "type": "string",
+                    "maxLength": 200,
+                    "description": "personal: who gave it to the bot, me for the owner on the board."
+                  }
+                }
+              },
+              "started": {
+                "type": "boolean",
+                "description": "personal: the owner pressed Start on a task someone else wrote."
+              }
+            }
+          },
+          "output": {
+            "type": "object"
           },
           "sideEffect": "local",
           "handler": "worker",
@@ -3155,6 +3241,10 @@
         {
           "id": "collab.messages",
           "reason": "Give each bot a mail address in a team workspace, so people and other bots can mail it and it can answer them as you."
+        },
+        {
+          "id": "portal.api",
+          "reason": "Let your bots take work on team boards: register the ones that can take work, run the tasks assigned to them while Mini runs in the background, and report back on the task as the bot."
         }
       ],
       "settings": [
@@ -10432,14 +10522,14 @@
   },
   {
     "packageId": "dev.mini.teamboard",
-    "version": "1.0.0",
-    "sha256": "e3fa6097c2fde23155eca63747d668ac15a1f1ed913e0ffbc1e80b650b12cdbe",
-    "size": 211507,
+    "version": "1.1.0",
+    "sha256": "6646f53f6fa828f02cb6aa7cd4c23fd4427a42b284bb7f0859f3b8adb7b0b825",
+    "size": 213647,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
       "name": "Team board",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"

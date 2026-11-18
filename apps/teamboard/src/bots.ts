@@ -1,9 +1,11 @@
-// Bots the board can hand a task to: the signed-in person's bots on this device, assigned as `bot:<me>/<botId>` (names may
-// repeat, ids do not). Reads agent.bots.list.v1, falling back to agent.conversations.list.v1 for older agent workers.
+// Bots on this device: the signed-in person's own, which a personal board offers (names may repeat, ids do not), and the run
+// of a personal board's task. An organisation board offers the bots registered at the portal instead (`BoardApi.botMembers`),
+// and assigning one there only queues its work. Reads agent.bots.list.v1, falling back to agent.conversations.list.v1.
 import { mini } from "@mini/sdk";
 import { addressParts, botAddress, type BotAddress } from "@mini/types";
 import type { Task } from "./core";
-import type { BoardApi } from "./portal";
+import { notifyBotRun } from "./parts";
+import type { PersonalRun } from "./personal";
 
 export interface BotInfo { id: string; title: string; role: string; mode: string; enabled: boolean; paused: boolean; circuitState: string }
 
@@ -54,68 +56,14 @@ export function resolveBot(bots: BotInfo[], task: Pick<Task, "assignee">, meId: 
 }
 
 /**
- * Where this device kept a task's bot before bot assignees were addresses: the portal only knew `{kind: "agent", name}`.
- * Read once to move the task to the bot's address, then deleted.
+ * A personal board's task, run by the Agent on this device (`agent.bot.work.v1 {op: "personal"}`): the Agent's work gate
+ * starts the owner's own board's task at once, held to Ask, in a chat of its own, and stops at the first approval it needs.
+ * An organisation board's tasks are never run from here: assigning one queues it for the bot owner's devices.
  */
-export const legacyBotKey = (taskId: string) => `bot-assign:${taskId}`;
-
-/** The assignee that moves a task whose bot was kept under `legacyBotKey`, or `null` when the key is stale. */
-export function legacyBotPatch(task: Pick<Task, "assignee" | "assigneeLabel">, stored: unknown, meId: string): { assignee: BotAddress; assigneeLabel?: string } | null {
-  const id = typeof stored === "string" ? stored : (stored as { botId?: unknown } | null)?.botId;
-  // Only a task still assigned to the free-text name the bot was saved under: anything else was reassigned since.
-  if (typeof id !== "string" || !id || task.assignee || !task.assigneeLabel) return null;
-  const assignee = meId ? botAddress(meId, id) : null;
-  return assignee ? { assignee, assigneeLabel: task.assigneeLabel } : null;
+export async function runPersonalTask(botId: string, task: Pick<Task, "id" | "title" | "notes" | "writtenBy" | "assignedVia">, o: { started?: boolean } = {}): Promise<PersonalRun> {
+  // who wrote it and who assigned it go with it: the Agent starts on its own only on a task its owner alone wrote and gave it
+  const r = (await mini.call("agent.bot.work.v1", { op: "personal", botId, task: { id: task.id, title: task.title, notes: task.notes, writers: task.writtenBy ?? [], ...(task.assignedVia ? { assignedVia: task.assignedVia } : {}) }, ...(o.started ? { started: true } : {}) })) as PersonalRun & { runId?: string } | undefined;
+  if (!r || !["done", "failed", "waiting_owner"].includes(r.state)) throw new Error("The Agent did not say how the task went.");
+  if (r.runId) { await mini.kv.set(`bot-run:${task.id}`, { runId: r.runId, conversationId: botId }).catch(() => {}); notifyBotRun(task.id); }
+  return r;
 }
-
-/**
- * Moves a task off the old device-local bot key: patches it to the bot's address, then deletes the key. A stale key is just
- * deleted. When the patch fails the key stays, to try again next time. Returns the saved task when it changed.
- */
-export async function migrateLegacyBot(
-  kv: { get(key: string): Promise<unknown>; delete(key: string): Promise<void> },
-  api: Pick<BoardApi, "updateTask">, task: Task, meId: string, personal: boolean,
-): Promise<Task | null> {
-  // without knowing who I am the key cannot be read right, so it waits
-  if (!meId) return null;
-  const key = legacyBotKey(task.id);
-  const stored = await kv.get(key).catch(() => null);
-  if (stored === null || stored === undefined) return null;
-  const patch = legacyBotPatch(task, stored, meId);
-  const saved = patch ? await api.updateTask(task.id, { ...patch, ...(personal ? {} : { base: task }) }) : null;
-  await kv.delete(key).catch(() => {});
-  return saved;
-}
-
-export const TASK_ASSIGNED_EVENT = "teamboard.task.assigned";
-export interface TriggerResult {
-  triggered?: boolean;
-  fired?: boolean;
-  deduplicated?: boolean;
-  duplicate?: boolean;
-  runId?: string;
-  skippedReason?: string;
-  reason?: string;
-}
-export type Handoff =
-  | { kind: "handed-off"; runId?: string; message: string }
-  | { kind: "deduplicated"; message: string }
-  | { kind: "skipped"; message: string; reason?: string }
-  | { kind: "unavailable"; message: string };
-
-/** Hand a task to a bot by id. One call, never retried; a skip is reported as it is. */
-export async function triggerBot(bot: BotInfo | null, task: { id: string; title: string; notes: string; column: string }): Promise<Handoff> {
-  if (!bot) return { kind: "unavailable", message: "Pick the Bot from the Assignee list before handing this task off." };
-  const why = botUnavailable(bot);
-  if (why) return { kind: "unavailable", message: `${bot.title} is ${why}. The task was not handed off.` };
-  const r = (await mini.call("agent.bot.trigger.v1", {
-    botId: bot.id, event: TASK_ASSIGNED_EVENT,
-    payload: { taskId: task.id, title: task.title, notes: task.notes, column: task.column },
-    dedupeKey: `task:${task.id}:${bot.id}`,
-  })) as TriggerResult | undefined;
-  if (r?.deduplicated || r?.duplicate) return { kind: "deduplicated", message: `Already handed off to ${bot.title}.` };
-  if (r?.triggered || r?.fired) return { kind: "handed-off", runId: r.runId, message: `Handed off to ${bot.title}.` };
-  const reason = r?.skippedReason ?? r?.reason;
-  return { kind: "skipped", reason, message: `${bot.title} skipped this task${reason ? `: ${reason}` : "."}` };
-}
-

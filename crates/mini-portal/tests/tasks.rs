@@ -435,11 +435,17 @@ fn assignees_are_addresses_of_people_and_bots() {
     };
     let to_priya = new("Priya's", json!({"assignee": format!("user:{priya}"), "assigneeLabel": "ignored for people"}));
     assert_eq!((to_priya["assignee"].as_str(), to_priya["assigneeLabel"].as_str()), (Some(format!("user:{priya}").as_str()), Some("priya")));
-    let triage = new("Triage", json!({"assignee": format!("bot:{rahul}/triage"), "assigneeLabel": " Triage bot "}));
+    // a bot takes work once its owner registered it, and is called by its registered name whatever the request says
+    let unregistered = p.post(&format!("{ws}/tasks"), &c.rahul, json!({"title": "x", "assignee": format!("bot:{rahul}/triage")}));
+    assert_eq!((unregistered.0, unregistered.1["error"]["detail"]["code"].as_str()), (400, Some("bot_not_registered")));
+    let org_id = &c.w.org;
+    p.ok(p.put(&format!("/orgs/{org_id}/bots/members"), &c.rahul, json!({"address": format!("bot:{rahul}/triage"), "name": "Triage bot"})));
+    p.ok(p.put(&format!("/orgs/{org_id}/bots/members"), &c.priya, json!({"address": format!("bot:{priya}/scout"), "name": "Scout"})));
+    let triage = new("Triage", json!({"assignee": format!("bot:{rahul}/triage"), "assigneeLabel": "Something else"}));
     assert_eq!((triage["assignee"].as_str(), triage["assigneeLabel"].as_str()), (Some(format!("bot:{rahul}/triage").as_str()), Some("Triage bot")));
-    // any bot of someone who can work on the board, until bots are registered
+    assert_eq!(triage["work"]["state"], "queued", "a bot's task is queued work");
     let scout = new("Scout", json!({"assignee": format!("bot:{priya}/scout")}));
-    assert_eq!(scout["assigneeLabel"], "scout", "a bot without a name is called by its id");
+    assert_eq!(scout["assigneeLabel"], "Scout");
     new("Legacy", json!({"assignee": {"kind": "agent", "name": "Release agent"}}));
     let nobody = new("Nobody", json!({}));
 
@@ -481,14 +487,14 @@ fn assignees_are_addresses_of_people_and_bots() {
     let id = nobody["id"].as_str().unwrap();
     let t = p.ok(p.patch(&format!("/tasks/{id}"), &c.rahul, json!({"assignee": {"kind": "user", "id": priya}})))["task"].clone();
     assert_eq!(t["assignee"], format!("user:{priya}"));
-    let t = p.ok(p.patch(&format!("/tasks/{id}"), &c.rahul, json!({"assignee": format!("bot:{rahul}/triage"), "assigneeLabel": "Triage"})))["task"].clone();
-    assert_eq!((t["assignee"].as_str(), t["assigneeLabel"].as_str()), (Some(format!("bot:{rahul}/triage").as_str()), Some("Triage")));
+    let t = p.ok(p.patch(&format!("/tasks/{id}"), &c.rahul, json!({"assignee": format!("bot:{rahul}/triage")})))["task"].clone();
+    assert_eq!((t["assignee"].as_str(), t["assigneeLabel"].as_str()), (Some(format!("bot:{rahul}/triage").as_str()), Some("Triage bot")));
     // a client that saw an older assignee, in either shape, cannot overwrite a teammate's change by accident
     let stale = p.patch(&format!("/tasks/{id}"), &c.priya, json!({"assignee": null, "base": {"assignee": {"kind": "user", "id": priya, "name": "priya"}}}));
     assert_eq!((stale.0, stale.1["error"]["detail"]["field"].as_str()), (409, Some("assignee")));
     let stale = p.patch(&format!("/tasks/{id}"), &c.priya, json!({"assignee": null, "base": {"assignee": null, "assigneeLabel": null}}));
     assert_eq!(stale.0, 409);
-    let current = p.patch(&format!("/tasks/{id}"), &c.priya, json!({"assignee": null, "base": {"assignee": format!("bot:{rahul}/triage"), "assigneeLabel": "Triage"}}));
+    let current = p.patch(&format!("/tasks/{id}"), &c.priya, json!({"assignee": null, "base": {"assignee": format!("bot:{rahul}/triage"), "assigneeLabel": "Triage bot"}}));
     assert!(p.ok(current)["task"]["assignee"].is_null());
 }
 

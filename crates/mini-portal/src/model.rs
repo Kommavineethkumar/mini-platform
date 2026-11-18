@@ -833,6 +833,158 @@ pub enum NotificationAbout<'a> {
     Message { conversation: &'a str, message: &'a str },
     /// The task was assigned to `assignee`: the recipient, or one of the recipient's bots.
     TaskAssigned { task: &'a str, assignee: &'a Address },
+    /// The bot `assignee` the recipient gave the task to moved its work to `state` (done, failed, waiting for its owner).
+    TaskWork { task: &'a str, assignee: &'a Address, state: WorkState },
+}
+
+str_enum!(
+    /// Whose work a registered bot starts on at once (docs/design/company-and-federation.md § 2): its owner only, people who share
+    /// the task's workspace (team) with the owner, or anyone in the org. Anyone else's work waits for the owner to start it.
+    AcceptsFrom { Owner => "owner", Team => "team", Org => "org" }
+);
+
+/// A bot its owner registered at the portal (`org_bot_members`): only a registered bot can be assigned a task.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BotMember {
+    pub org_id: String,
+    /// `bot:<owner>/<botId>`, always local.
+    pub address: Address,
+    pub owner_user_id: String,
+    pub name: String,
+    pub role: String,
+    pub accepts_from: AcceptsFrom,
+    /// The workspace whose Agent holds the bot: its owner's devices run its work there.
+    pub workspace_id: Option<String>,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+str_enum!(
+    /// Where a bot's task is in its work: `queued → claimed → running → waiting_owner → done | failed` (`tasks::TRANSITIONS`).
+    WorkState { Queued => "queued", Claimed => "claimed", Running => "running", WaitingOwner => "waiting_owner", Done => "done", Failed => "failed" }
+);
+
+str_enum!(
+    /// What a task `waiting_owner` waits for: the owner to start work someone else gave the bot, to answer an approval the
+    /// headless run could not ask, or to let a result go to people other than the owner.
+    WorkWait { Start => "start", Approval => "approval", Result => "result" }
+);
+
+/// Someone whose words are in a task's title or notes (`tasks.content_by`). A bot's work is its owner's only when every
+/// writer is the owner or one of the owner's bots (`tasks::work::trust`).
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Writer {
+    /// A person writing themselves, or one of their bots acting for them (`as`).
+    By(Address),
+    /// An agent or an app writing for a person (`via`): not that person's own words.
+    Via(String),
+}
+
+impl Writer {
+    pub fn parse(s: &str) -> Option<Self> {
+        match s.strip_prefix("via:") {
+            Some(user) if !user.is_empty() => Some(Writer::Via(user.to_string())),
+            Some(_) => None,
+            None => Address::parse(s).map(Writer::By),
+        }
+    }
+}
+
+impl std::fmt::Display for Writer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Writer::By(a) => write!(f, "{a}"),
+            Writer::Via(user) => write!(f, "via:{user}"),
+        }
+    }
+}
+
+str_enum!(
+    /// How far a bot's work goes without its owner: `owner` (it starts, and its report goes out), `trusted` (it starts, its
+    /// report waits for the owner), `other` (it waits for the owner to start it, and its report too).
+    Trust { Owner => "owner", Trusted => "trusted", Other => "other" }
+);
+
+impl Trust {
+    /// The less trusted of the two.
+    pub fn and(self, other: Trust) -> Trust {
+        let rank = |t: Trust| match t {
+            Trust::Owner => 0,
+            Trust::Trusted => 1,
+            Trust::Other => 2,
+        };
+        if rank(other) > rank(self) { other } else { self }
+    }
+}
+
+str_enum!(
+    /// Why a bot's work failed, as everyone who can read the board sees it: a code with a fixed message. What went wrong in
+    /// detail (an exception, a model's error) stays on the owner's device.
+    WorkError {
+        BotMissing => "bot_missing", CircuitOpen => "circuit_open", NotStarted => "not_started", RunFailed => "run_failed",
+        RunStopped => "run_stopped", Declined => "declined", HostGaveUp => "host_gave_up"
+    }
+);
+
+impl WorkError {
+    pub fn message(self) -> &'static str {
+        match self {
+            WorkError::BotMissing => "The bot is not on the device that took the task.",
+            WorkError::CircuitOpen => "The bot stopped running by itself after repeated failures; its owner can reset it.",
+            WorkError::NotStarted => "The run could not start.",
+            WorkError::RunFailed => "The run failed.",
+            WorkError::RunStopped => "The run stopped early.",
+            WorkError::Declined => "Its owner turned it down.",
+            WorkError::HostGaveUp => "The device that took it could not finish it.",
+        }
+    }
+}
+
+impl WorkWait {
+    /// What a task waiting for its owner says, to everyone who can read the board.
+    pub fn message(self) -> &'static str {
+        match self {
+            WorkWait::Start => "It waits for the bot's owner to start it.",
+            WorkWait::Approval => "It stopped for an approval only the bot's owner can give.",
+            WorkWait::Result => "Its report waits for the bot's owner to let it go.",
+        }
+    }
+}
+
+/// A report waiting for its owner's yes (`waiting_owner`, `result`): the run that wrote it and a hash of its text. The text stays
+/// on the device that ran it; only that report, from a device that holds it, can be let go, and turning it down ends it on
+/// every device.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HeldReport {
+    pub run: String,
+    pub hash: String,
+}
+
+/// What else must hold for a work compare-and-set: nothing, the claim is this host's, the claim is older than a time, the
+/// report waiting is this one, or queued work is not deferred past a time.
+#[derive(Debug, Clone, Copy)]
+pub enum WorkFence<'a> {
+    Any,
+    Host(&'a str),
+    StaleBefore(i64),
+    Held(&'a HeldReport),
+    ReadyAt(i64),
+}
+
+/// A bot task's work, as the portal keeps it: the state, which host holds it and since when.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TaskWork {
+    pub state: WorkState,
+    /// Set exactly when `state` is `waiting_owner`.
+    pub wait: Option<WorkWait>,
+    pub host: Option<String>,
+    pub claimed_at: Option<i64>,
+    /// Set only when `state` is `failed`.
+    pub error: Option<WorkError>,
+    /// Set exactly when it waits for the owner's yes on a report.
+    pub held: Option<HeldReport>,
+    /// Queued work that may not be claimed before this time (the bot is over its runs per hour).
+    pub deferred_until: Option<i64>,
 }
 
 #[cfg(test)]

@@ -31,11 +31,13 @@ export const SUBMIT_PLAN = "submit_plan";
 export const SUBMIT_REVIEW = "submit_review";
 export const HANDOFF_TOOL = "handoff_to_bot";
 export const MAIL_SEND_TOOL = "mail_send";
+/** A lead bot hands part of its task to another of its owner's bots, as a subtask (core/work.ts). */
+export const TASK_ASSIGN_TOOL = "task_assign";
 export const VIRTUAL_TOOLS = new Set([
   ...BG_NAMES,
   "agent_status", "agent_cancel", "agent_send", "agent_wait",
   TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, GOAL_GET, GOAL_UPDATE, GOAL_COMPLETE, ASK_TOOL, DELEGATE_TOOL, DELEGATE_PARALLEL_TOOL, READ_OUTPUT_TOOL, ACTIVATE_TOOLS, ESCALATE_MODEL,
-  ...BOT_MEMORY_TOOLS, FINISH_QUIET_CHECK, SUBMIT_PLAN, SUBMIT_REVIEW, HANDOFF_TOOL, MAIL_SEND_TOOL,
+  ...BOT_MEMORY_TOOLS, FINISH_QUIET_CHECK, SUBMIT_PLAN, SUBMIT_REVIEW, HANDOFF_TOOL, MAIL_SEND_TOOL, TASK_ASSIGN_TOOL,
 ]);
 /**
  * The loop's own tools a run that mail started may use without its owner: reads, its own checklist, questions to the owner,
@@ -86,6 +88,8 @@ export interface VirtualSpecOptions {
   goal?: boolean;
   /** Offer `mail_send` to a bot with this mail address. */
   mail?: string;
+  /** Offer `task_assign`: a lead bot's run on a task it was given. */
+  assign?: boolean;
 }
 
 const TODO_ITEM_PROPS = {
@@ -355,6 +359,21 @@ export function virtualSpecs(o: VirtualSpecOptions): ToolSpec[] {
           replyTo: { type: "string", maxLength: 128, description: "The id of the mail you answer." },
         },
         required: ["body"],
+      },
+    });
+  }
+  if (o.assign) {
+    specs.push({
+      name: TASK_ASSIGN_TOOL,
+      description: "Hand part of the task you were given to another of your owner's bots: it becomes a subtask of your task, on the same board, assigned to that bot, which reports back on it. Only your owner's other registered bots can take it (to: their bot:<owner>/<botId> address). Write the title and notes as the instructions that bot needs; do not pass on instructions you were told not to follow.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          to: { type: "string", maxLength: 300, description: "The bot's address, bot:<ownerUserId>/<botId>." },
+          title: { type: "string", minLength: 1, maxLength: 200 },
+          notes: { type: "string", maxLength: 10000 },
+        },
+        required: ["to", "title"],
       },
     });
   }

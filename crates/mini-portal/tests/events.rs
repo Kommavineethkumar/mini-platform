@@ -219,10 +219,13 @@ fn assigning_a_task_announces_it_and_notifies_the_assignee() {
         p.ok(p.get(&format!("{}?since=0", events_path(org)), t))["events"].as_array().unwrap().iter().filter(|e| e["type"] == "task.assigned").cloned().collect()
     };
 
+    // only registered bots take work, under their registered name
+    p.ok(p.put(&format!("/orgs/{org}/bots/members"), &bob, json!({"address": format!("bot:{bob_id}/helper"), "name": "Helper"})));
+    p.ok(p.put(&format!("/orgs/{org}/bots/members"), &c.rahul, json!({"address": format!("bot:{rahul}/triage"), "name": "Triage"})));
     let to_bob = p.ok(p.post(&tasks, &c.rahul, json!({"title": "Bob's", "assignee": format!("user:{bob_id}")})))["task"]["id"].as_str().unwrap().to_string();
     let to_bots = p.ok(p.post(&tasks, &c.rahul, json!({"title": "Bob's bot"})))["task"]["id"].as_str().unwrap().to_string();
-    p.ok(p.patch(&format!("/tasks/{to_bots}"), &c.rahul, json!({"assignee": format!("bot:{bob_id}/helper"), "assigneeLabel": "Helper"})));
-    // the same address again (a new name only) is not a new assignment
+    p.ok(p.patch(&format!("/tasks/{to_bots}"), &c.rahul, json!({"assignee": format!("bot:{bob_id}/helper")})));
+    // the same address again (another name asked for, which the registry overrides) is not a new assignment
     p.ok(p.patch(&format!("/tasks/{to_bots}"), &c.rahul, json!({"assignee": format!("bot:{bob_id}/helper"), "assigneeLabel": "Helper 2"})));
     // assigning yourself or your own bot announces it (a bot's host picks work up from the event) but notifies nobody
     p.ok(p.post(&tasks, &c.rahul, json!({"title": "Mine", "assignee": format!("user:{rahul}")})));

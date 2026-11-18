@@ -7,12 +7,13 @@ import type { BlockedBy, BoardData, Column, Ctx, FieldDef, FieldValues, Filter, 
 import { apiFor, whoAmI } from "./api";
 import { BoardCollaboration, BoardMentions, useBoardPresence } from "./Collaboration";
 import { TaskSheet } from "./TaskSheet";
-import { AssigneeMark, BlockedPill, BotRun, MilestoneBadge, RiskPills } from "./parts";
+import { AssigneeMark, BlockedPill, BotRun, MilestoneBadge, RiskPills, WorkPill } from "./parts";
 import { CardField, FieldControl } from "./fields";
 import { BoardSettings } from "./BoardSettings";
 import { ChooseTemplateCard } from "./Templates";
 import { onSidebarActivate, syncSidebar } from "./sidebar";
-import { PERSONAL_ME, personalApi } from "./personal";
+import { PERSONAL_ME, drivePersonalWork, personalBoard, startPersonalWork } from "./personal";
+import { runPersonalTask } from "./bots";
 import type { KvStore } from "./personal";
 import { agentHandoff, runBlockedReason } from "./handoff";
 import type { HandoffContext } from "./handoff";
@@ -63,7 +64,8 @@ export function taskParam(p: unknown): string | undefined {
 export function Board({ ctx }: { ctx: Ctx }) {
   // in a local workspace there is no portal: the board is the personal one, kept in storage.kv on this device
   const personal = !inOrganisation(ctx);
-  const api = useMemo(() => (personal ? personalApi(viewStore(ctx.workspace), ctx) : apiFor(ctx)), [personal, ctx.account, ctx.workspace, ctx.project]);
+  const local = useMemo(() => (personal ? personalBoard(viewStore(ctx.workspace), ctx) : null), [personal, ctx.workspace]);
+  const api = useMemo(() => local?.api ?? apiFor(ctx), [local, ctx.account, ctx.workspace, ctx.project]);
   const [data, setData] = useState<BoardData | null>(null);
   const [me, setMe] = useState<{ id: string; name: string } | null>(personal ? PERSONAL_ME : null);
   const [query, setQuery] = useState("");
@@ -115,6 +117,22 @@ export function Board({ ctx }: { ctx: Ctx }) {
     }
   }, [api]);
   const flush = () => { if (stale.current && busy.current === 0 && !dragRef.current) void load(true); };
+  // A personal board's bot tasks run on this device (an organisation board's run on their owner's devices, never from here).
+  const driving = useRef(false);
+  const drive = useCallback(async () => {
+    if (!local || driving.current) return;
+    driving.current = true;
+    try { if (await drivePersonalWork(local, runPersonalTask)) await load(true); }
+    catch { /* the Agent is not here: the tasks stay queued */ }
+    finally { driving.current = false; await load(true); }
+  }, [local, load]);
+  // the owner starts a personal task an app or an agent wrote, having read it in the sheet
+  const startWork = useCallback(async (t: Task) => {
+    if (!local) return;
+    try { await startPersonalWork(local, t.id, runPersonalTask); }
+    catch (e) { setError(explain(e)); }
+    finally { await load(true); }
+  }, [local, load]);
 
   // an organisation board follows the portal's change feed through the host, so a teammate's change shows within a second
   const live = useLiveSync({
@@ -124,7 +142,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   });
 
   useEffect(() => {
-    void load().then(() => sync());
+    void load().then(() => sync()).then(() => drive());
     if (!personal) whoAmI(ctx.account ?? "").then(setMe).catch(() => {});
     const onFocus = () => void load(true);
     window.addEventListener("focus", onFocus);
@@ -531,7 +549,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
 
       {data && open && (
         <TaskSheet presenceRoom={presenceRoom} key={open.id} task={open} data={data} meId={meId} api={api} today={today} agents={agentNames(tasks, defs)} milestones={milestones} canApprove={canApprove}
-          onClose={() => setOpenId(null)} onSaved={afterSave} onRunWithAgent={onRun} onCommented={(id) => setData((d) => (d ? { ...d, tasks: d.tasks.map((x) => (x.id === id ? { ...x, commentCount: x.commentCount + 1 } : x)) } : d))}
+          onClose={() => setOpenId(null)} onSaved={afterSave} onRunWithAgent={onRun} onBotAssigned={() => void drive()} {...(local ? { onStartWork: (t: Task) => void startWork(t) } : {})} onCommented={(id) => setData((d) => (d ? { ...d, tasks: d.tasks.map((x) => (x.id === id ? { ...x, commentCount: x.commentCount + 1 } : x)) } : d))}
           onDeleted={(id) => { setOpenId(null); setData((d) => (d ? { ...d, tasks: d.tasks.filter((x) => x.id !== id) } : d)); mini.ui.toast("Task deleted"); void sync(true); }} />
       )}
       {data && settingsOpen && <BoardSettings api={api} data={data} today={today} onClose={() => setSettingsOpen(false)} onSaved={() => void load()} />}
@@ -657,6 +675,7 @@ function Card({ task, cardDefs, people, today, milestone, personal, selected, dr
       <span class="t-meta">
         <AssigneeMark task={task} />
         <span class="who">{isBotTask(task) ? `Bot · ${who}` : who}</span>
+        {task.work && <WorkPill work={task.work} />}
         {due && <span class={`due ${due.tone}`}>{due.label}</span>}
         {task.commentCount > 0 && <span class="cc" title={`${task.commentCount} comments`}><Icon name="note" size={12} /> {task.commentCount}</span>}
       </span>

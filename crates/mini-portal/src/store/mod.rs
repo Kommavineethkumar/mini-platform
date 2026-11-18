@@ -200,7 +200,27 @@ pub trait Tx {
     fn tasks_for_workspace(&mut self, workspace_id: &str) -> MiniResult<Vec<TaskRow>>;
     fn tasks_for_project(&mut self, project_id: &str) -> MiniResult<Vec<TaskRow>>;
     fn insert_task(&mut self, t: &TaskRow) -> MiniResult<()>;
+    /// Every field but the work ones: those move only through [`Tx::set_task_assignment`] and [`Tx::task_work_swap`].
     fn update_task(&mut self, t: &TaskRow) -> MiniResult<()>;
+    /// A new assignee: who assigned it and the work it starts (or none), replacing any claim.
+    fn set_task_assignment(&mut self, id: &str, assigned_by: Option<&Address>, assigned_via: bool, work: Option<&TaskWork>) -> MiniResult<()>;
+    /// Compare-and-set of a task's work: only while it is `from` and `fence` holds. False when it no longer was.
+    fn task_work_swap(&mut self, id: &str, from: WorkState, fence: WorkFence<'_>, next: &TaskWork, at: i64) -> MiniResult<bool>;
+    /// A claim's sign of life: `claimed_at = at` while `host` holds the work (`claimed` or `running`). Not a move: nothing
+    /// else changes, not even `updated_at`. False when `host` no longer holds it.
+    fn task_work_renew(&mut self, id: &str, host: &str, at: i64) -> MiniResult<bool>;
+    /// The org's tasks of `owner`'s bots with work that is not done, oldest first.
+    fn work_for_owner(&mut self, org_id: &str, owner: &str) -> MiniResult<Vec<TaskRow>>;
+    /// Gives tasks `creator` assigned to the free-text agent `label` the bot `address`; returns their ids.
+    fn adopt_legacy_bot_tasks(&mut self, org_id: &str, creator: &str, label: &str, address: &Address) -> MiniResult<Vec<String>>;
+    /// The bot's tasks take its registered name.
+    fn rename_bot_tasks(&mut self, org_id: &str, address: &Address, name: &str) -> MiniResult<()>;
+    // registered bots
+    fn bot_members(&mut self, org_id: &str) -> MiniResult<Vec<BotMember>>;
+    fn bot_member(&mut self, org_id: &str, address: &Address) -> MiniResult<Option<BotMember>>;
+    /// Inserts or updates (keeping `created_at`).
+    fn put_bot_member(&mut self, m: &BotMember) -> MiniResult<()>;
+    fn delete_bot_member(&mut self, org_id: &str, address: &Address) -> MiniResult<bool>;
     /// Moves a task to `(column, position)` without touching its other fields.
     fn set_task_position(&mut self, id: &str, column: &str, position: i64) -> MiniResult<()>;
     fn delete_task(&mut self, id: &str) -> MiniResult<()>;

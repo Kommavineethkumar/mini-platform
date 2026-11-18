@@ -443,6 +443,8 @@ pub fn router(state: PortalState) -> Router {
             post(gateway_chat_completions).layer(gateway_body_limit()).route_layer(middleware::from_fn(x_api_key_as_bearer)),
         )
         .route("/orgs/{org}/bots", get(list_bots).post(create_bot))
+        .route("/orgs/{org}/bots/members", get(list_bot_members).put(register_bot_member).delete(unregister_bot_member))
+        .route("/orgs/{org}/work", get(org_work))
         .route("/orgs/{org}/bots/{bot}", axum::routing::patch(patch_bot).delete(delete_bot))
         .route("/orgs/{org}/access", get(get_access).put(put_access))
         .route("/orgs/{org}/policies", get(list_policies))
@@ -512,6 +514,8 @@ pub fn router(state: PortalState) -> Router {
             get(get_task).patch(patch_task).delete(delete_task),
         )
         .route("/tasks/{id}/move", post(move_task))
+        .route("/tasks/{id}/work", get(get_task_work).post(post_task_work))
+        .route("/tasks/{id}/work/renew", post(renew_task_work))
         .route("/tasks/{id}/request-approval", post(request_task_approval))
         .route("/tasks/{id}/approve", post(decide_task_approval))
         .route("/tasks/{id}/reject", post(reject_task_approval))
@@ -1752,6 +1756,39 @@ async fn patch_bot(State(s): State<PortalState>, Auth(c): Auth, Path((org, bot))
 
 async fn delete_bot(State(s): State<PortalState>, Auth(c): Auth, Path((org, bot)): Path<(String, String)>) -> ApiResult {
     write!(s, c, |tx, u| service::bots::delete(tx, u, &org, &bot))
+}
+
+async fn list_bot_members(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {
+    read!(s, c, |tx, u| service::bots::members(tx, u, &org))
+}
+
+async fn register_bot_member(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
+    write!(s, c, |tx, u| service::bots::register_member(tx, u, &org, b))
+}
+
+#[derive(Deserialize)]
+struct AddressQuery {
+    address: String,
+}
+
+async fn unregister_bot_member(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, Q(q): Q<AddressQuery>) -> ApiResult {
+    write!(s, c, |tx, u| service::bots::unregister_member(tx, u, &org, &q.address))
+}
+
+async fn org_work(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, Q(q): Q<tasks::work::WorkQuery>) -> ApiResult {
+    read!(s, c, |tx, u| tasks::work::list(tx, u, &org, &q))
+}
+
+async fn renew_task_work(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>, JsonIn(b): JsonIn<tasks::work::RenewIn>) -> ApiResult {
+    write!(s, c, |tx, u| tasks::work::renew(tx, u, &id, b))
+}
+
+async fn get_task_work(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>) -> ApiResult {
+    read!(s, c, |tx, u| tasks::work::get(tx, u, &id))
+}
+
+async fn post_task_work(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>, JsonIn(b): JsonIn<tasks::work::WorkIn>) -> ApiResult {
+    write!(s, c, |tx, u| tasks::work::transition(tx, u, &id, b))
 }
 
 async fn get_access(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {

@@ -1,4 +1,4 @@
-//! SQLite implementation of [`Tx`]: WAL, foreign keys on, migrations by `user_version`, a small
+//! SQLite implementation of [`Tx`]: WAL, foreign keys on, migrations by name (`schema_migrations`), a small
 //! connection pool. SQL is kept portable: TEXT ids, INTEGER unix-ms timestamps and booleans, TEXT JSON.
 
 use super::{Backend, CountTable, Tx};
@@ -11,8 +11,8 @@ use std::path::Path;
 use std::sync::{Condvar, Mutex};
 use std::time::Duration;
 
-const MIGRATIONS: &[&str] = &[
-    r#"
+const MIGRATIONS: &[Migration] = &[
+    Migration { name: "base", hooks: &[], sql: r#"
 CREATE TABLE users(
   id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT NOT NULL, password_hash TEXT NOT NULL,
   is_operator INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
@@ -98,14 +98,14 @@ CREATE TABLE audit(
   target_kind TEXT NOT NULL, target_id TEXT NOT NULL, detail_json TEXT NOT NULL, at INTEGER NOT NULL);
 CREATE INDEX audit_org_at ON audit(org_id, at);
 CREATE INDEX audit_actor ON audit(actor_user_id);
-"#,
+"# },
     // 2: operator-wide block of a package version (scoped blocks stay on the listing)
-    r#"
+    Migration { name: "package_version_block", hooks: &[], sql: r#"
 ALTER TABLE package_versions ADD COLUMN blocked_at INTEGER NULL;
 ALTER TABLE package_versions ADD COLUMN blocked_by TEXT NULL;
-"#,
+"# },
     // 3: Team board (boards per workspace or project, tasks, comments)
-    r#"
+    Migration { name: "team_board", hooks: &[], sql: r#"
 CREATE TABLE task_boards(
   id TEXT PRIMARY KEY, scope_key TEXT NOT NULL UNIQUE,
   org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
@@ -126,10 +126,10 @@ CREATE TABLE task_comments(
   id TEXT PRIMARY KEY, task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
   author_id TEXT NOT NULL, via TEXT NULL, body TEXT NOT NULL, created_at INTEGER NOT NULL);
 CREATE INDEX task_comments_task ON task_comments(task_id, created_at);
-"#,
+"# },
     // 4: per-app organisation configuration (org / workspace / project levels), custom board templates, typed task fields.
     // Boards that already exist keep their columns: they are pinned at their own level so a later org default cannot move them.
-    r#"
+    Migration { name: "app_config", hooks: &[], sql: r#"
 CREATE TABLE app_config(
   id TEXT PRIMARY KEY, org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE, app_id TEXT NOT NULL,
   level TEXT NOT NULL, scope_id TEXT NOT NULL, values_json TEXT NOT NULL,
@@ -147,25 +147,25 @@ INSERT INTO app_config(id, org_id, app_id, level, scope_id, values_json, updated
          COALESCE(project_id, workspace_id),
          '{"columns":' || columns_json || '}', 'system', updated_at
   FROM task_boards;
-"#,
+"# },
     // 5: team skills (versioned, org level).
-    r#"
+    Migration { name: "team_skills", hooks: &[], sql: r#"
 CREATE TABLE skills(
   org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE, name TEXT NOT NULL, version INTEGER NOT NULL,
   description TEXT NOT NULL, body TEXT NOT NULL, created_by TEXT NOT NULL, created_at INTEGER NOT NULL,
   retracted_at INTEGER,
   PRIMARY KEY(org_id, name, version));
-"#,
+"# },
     // 6: devices policy `approval` (auto | if_compliant | manual) replaces the boolean `requireApproval`. The
     // rewrite of stored rows is code (see `migrate_device_policies`), the SQL only needs to be a valid statement.
-    "SELECT 1;",
+    Migration { name: "device_policy_approval", hooks: &[migrate_device_policies], sql: "SELECT 1;" },
     // 7: the one-time operator setup code (hash only).
-    r#"
+    Migration { name: "setup_code", hooks: &[], sql: r#"
 CREATE TABLE setup_code(
   id INTEGER PRIMARY KEY CHECK(id = 1), code_hash TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL);
-"#,
+"# },
     // 8: shared read-only snapshots (E1). Only the hash of the link token is stored.
-    r#"
+    Migration { name: "snapshots", hooks: &[], sql: r#"
 CREATE TABLE snapshots(
   id TEXT PRIMARY KEY, org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE, token_hash TEXT NOT NULL UNIQUE,
   title TEXT NOT NULL, kind TEXT NOT NULL, content TEXT NOT NULL, visibility TEXT NOT NULL,
@@ -173,11 +173,11 @@ CREATE TABLE snapshots(
   created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, revoked_at INTEGER NULL, revoked_by TEXT NULL);
 CREATE INDEX snapshots_org ON snapshots(org_id, created_at);
 CREATE INDEX snapshots_expiry ON snapshots(expires_at);
-"#,
+"# },
     // 9: org model gateway (config + providers, usage ledger), shared team bots, org access (join mode / domains / SSO).
     // The ledger is one row per (org, workspace, user, UTC day): month and day sums are cheap and a metering call is one upsert.
     // `workspace_id` is '' for usage with no workspace. Gateway provider secrets live in `config_json` and never leave the server.
-    r#"
+    Migration { name: "org_gateway", hooks: &[], sql: r#"
 CREATE TABLE org_gateway_config(
   org_id TEXT PRIMARY KEY REFERENCES orgs(id) ON DELETE CASCADE, config_json TEXT NOT NULL,
   updated_by TEXT NOT NULL, updated_at INTEGER NOT NULL);
@@ -199,9 +199,9 @@ CREATE TABLE org_access(
   org_id TEXT PRIMARY KEY REFERENCES orgs(id) ON DELETE CASCADE, join_mode TEXT NOT NULL,
   config_json TEXT NOT NULL, updated_by TEXT NOT NULL, updated_at INTEGER NOT NULL);
 CREATE INDEX org_access_mode ON org_access(join_mode);
-"#,
+"# },
     // 10: project management metadata, milestones, dependencies and status updates.
-    r#"
+    Migration { name: "project_management", hooks: &[migrate_pm_columns], sql: r#"
 CREATE TABLE IF NOT EXISTS milestones(
   id TEXT PRIMARY KEY, org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
   workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
@@ -224,9 +224,9 @@ CREATE TABLE IF NOT EXISTS project_updates(
   author_id TEXT NOT NULL REFERENCES users(id), health TEXT NOT NULL CHECK(health IN ('on_track','at_risk','off_track')),
   title TEXT NULL, body TEXT NOT NULL, created_at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS project_updates_project_created ON project_updates(project_id, created_at DESC);
-"#,
+"# },
     // 11: project health, agent task approvals, scoped skills and enterprise governance records.
-    r#"
+    Migration { name: "governance", hooks: &[migrate_governance_columns], sql: r#"
 CREATE TABLE IF NOT EXISTS scoped_skills(
   org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE, scope_kind TEXT NOT NULL,
   scope_id TEXT NOT NULL, name TEXT NOT NULL, version INTEGER NOT NULL, description TEXT NOT NULL,
@@ -266,10 +266,10 @@ CREATE TABLE IF NOT EXISTS access_review_items(
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, role_snapshot TEXT NOT NULL,
   decision TEXT NOT NULL DEFAULT 'pending', reviewer_id TEXT NULL, note TEXT NULL, decided_at INTEGER NULL,
   PRIMARY KEY(review_id, user_id));
-"#,
+"# },
     // 12: collab rooms (docs/design/collaborative-sdk-and-accessibility.md § 4.2). One `head` counter per room; an entry row is
     // the latest value (or tombstone) of one key, so the higher `seq` always wins and `?since=` is an index range.
-    r#"
+    Migration { name: "collab_rooms", hooks: &[], sql: r#"
 CREATE TABLE IF NOT EXISTS collab_rooms(
   org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
   scope_kind TEXT NOT NULL CHECK(scope_kind IN ('workspace','project')), scope_id TEXT NOT NULL,
@@ -284,17 +284,17 @@ CREATE TABLE IF NOT EXISTS collab_entries(
   FOREIGN KEY(org_id, scope_kind, scope_id, app_id, room)
     REFERENCES collab_rooms(org_id, scope_kind, scope_id, app_id, room) ON DELETE CASCADE);
 CREATE INDEX IF NOT EXISTS collab_entries_seq ON collab_entries(org_id, scope_kind, scope_id, app_id, room, seq);
-"#,
-    r#"
+"# },
+    Migration { name: "comment_threads", hooks: &[collab_field_versions], sql: r#"
 CREATE TABLE IF NOT EXISTS task_comment_threads(comment_id TEXT PRIMARY KEY REFERENCES task_comments(id) ON DELETE CASCADE,parent_id TEXT NOT NULL REFERENCES task_comments(id) ON DELETE CASCADE);
 CREATE TABLE IF NOT EXISTS task_reactions(comment_id TEXT NOT NULL REFERENCES task_comments(id) ON DELETE CASCADE,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,emoji TEXT NOT NULL,PRIMARY KEY(comment_id,user_id,emoji));
 CREATE TABLE IF NOT EXISTS org_notifications(id TEXT PRIMARY KEY,org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,comment_id TEXT NOT NULL REFERENCES task_comments(id) ON DELETE CASCADE,recipient_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,sender_id TEXT NOT NULL REFERENCES users(id),body TEXT NOT NULL,created_at INTEGER NOT NULL,read_at INTEGER,UNIQUE(comment_id,recipient_id));
 CREATE INDEX IF NOT EXISTS org_notifications_inbox ON org_notifications(org_id,recipient_id,created_at DESC);
-"#,
+"# },
     // 14: conversations and messages (docs/design/collaboration-framework.md). A member is an address (`user:<id>` or
     // `bot:<owner>/<bot>`) with the user who answers for it. `org_notifications` is rebuilt so a row can point at a
     // message instead of a task comment: SQLite cannot drop the NOT NULL of a column in place.
-    r#"
+    Migration { name: "conversations", hooks: &[], sql: r#"
 CREATE TABLE IF NOT EXISTS conversations(
   id TEXT PRIMARY KEY, org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
   kind TEXT NOT NULL CHECK(kind IN ('channel','dm','mail')), title TEXT NULL,
@@ -327,64 +327,124 @@ INSERT INTO org_notifications_v14(id,org_id,task_id,comment_id,recipient_id,send
 DROP TABLE org_notifications;
 ALTER TABLE org_notifications_v14 RENAME TO org_notifications;
 CREATE INDEX IF NOT EXISTS org_notifications_inbox ON org_notifications(org_id,recipient_id,created_at DESC);
-"#,
+"# },
     // 15: a bot's latest messages, for the hop count that carries across conversations.
-    r#"
+    Migration { name: "messages_from", hooks: &[], sql: r#"
 CREATE INDEX IF NOT EXISTS messages_from ON messages(from_address, at);
-"#,
-    // 16: an open channel is found by its title in its scope, and joined by asking for it again. The column and its index
-    // are added in `migrate`, so running this again over a database that has them (a rolled-back user_version) is harmless.
-    r#"
+"# },
+    // 16: an open channel is found by its title in its scope, and joined by asking for it again (the column and its index:
+    // `open_channels`).
+    Migration { name: "open_channels", hooks: &[open_channels], sql: r#"
 SELECT 1;
-"#,
+"# },
     // A task's assignee is an address (docs/design/company-and-federation.md § Foundation): a person becomes `user:<id>`.
     // A free-text agent name has no address yet and is kept as the label. The columns change in place: rebuilding `tasks`
     // would cascade into its comments, dependencies and notifications.
-    r#"
-ALTER TABLE tasks ADD COLUMN assignee TEXT NULL;
-ALTER TABLE tasks ADD COLUMN assignee_label TEXT NULL;
-UPDATE tasks SET assignee = 'user:' || assignee_id
-  WHERE assignee_kind = 'user' AND length(assignee_id) BETWEEN 1 AND 128 AND assignee_id NOT GLOB '*[^A-Za-z0-9_.-]*';
-UPDATE tasks SET assignee_label = substr(trim(assignee_id), 1, 60)
-  WHERE assignee IS NULL AND assignee_kind IS NOT NULL AND trim(COALESCE(assignee_id, '')) <> '';
-DROP INDEX IF EXISTS tasks_assignee;
-ALTER TABLE tasks DROP COLUMN assignee_kind;
-ALTER TABLE tasks DROP COLUMN assignee_id;
-CREATE INDEX tasks_assignee ON tasks(org_id, assignee);
-"#,
+    Migration { name: "task_assignee_address", hooks: &[assignee_columns], sql: r#"
+-- tasks ADD COLUMN assignee, ADD COLUMN assignee_label, then DROP COLUMN assignee_kind and assignee_id (assignee_columns)
+SELECT 1;
+"# },
     // An assignment notification points at a task with no comment, and names the address the task went to (the recipient
     // or one of their bots). `org_notifications` is rebuilt for its `kind`: SQLite cannot change a CHECK in place.
-    r#"
-CREATE TABLE org_notifications_kinds(
-  id TEXT PRIMARY KEY, org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
-  kind TEXT NOT NULL DEFAULT 'mention' CHECK(kind IN ('mention','task_assigned')),
-  task_id TEXT NULL REFERENCES tasks(id) ON DELETE CASCADE, comment_id TEXT NULL REFERENCES task_comments(id) ON DELETE CASCADE,
-  conversation_id TEXT NULL REFERENCES conversations(id) ON DELETE CASCADE, message_id TEXT NULL REFERENCES messages(id) ON DELETE CASCADE,
-  address TEXT NULL,
-  recipient_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, sender_id TEXT NOT NULL REFERENCES users(id),
-  body TEXT NOT NULL, created_at INTEGER NOT NULL, read_at INTEGER,
-  UNIQUE(comment_id, recipient_id), UNIQUE(message_id, recipient_id),
-  CHECK(CASE kind
-    WHEN 'task_assigned' THEN task_id IS NOT NULL AND comment_id IS NULL AND conversation_id IS NULL AND message_id IS NULL AND address IS NOT NULL
-    ELSE (task_id IS NOT NULL AND comment_id IS NOT NULL) <> (conversation_id IS NOT NULL AND message_id IS NOT NULL) END));
-INSERT INTO org_notifications_kinds(id,org_id,kind,task_id,comment_id,conversation_id,message_id,recipient_id,sender_id,body,created_at,read_at)
-  SELECT id,org_id,'mention',task_id,comment_id,conversation_id,message_id,recipient_id,sender_id,body,created_at,read_at FROM org_notifications;
-DROP TABLE org_notifications;
-ALTER TABLE org_notifications_kinds RENAME TO org_notifications;
-CREATE INDEX IF NOT EXISTS org_notifications_inbox ON org_notifications(org_id,recipient_id,created_at DESC);
-"#,
+    Migration { name: "notification_kinds", hooks: &[notifications_shape], sql: r#"
+-- org_notifications gains kind and address (notifications_shape)
+SELECT 1;
+"# },
     // Company structure (docs/design/company-and-federation.md § 1): a person's title and manager, a team's description and
-    // lead (a workspace is the team), and the projects an invite adds. The columns and index are added by
-    // `migrate_company_columns`, found by the marker rather than a number, so this survives being renumbered at a merge and
-    // running again over a database that has them.
-    COMPANY_STRUCTURE,
+    // lead (a workspace is the team), and the projects an invite adds.
+    Migration { name: "company_structure", hooks: &[company_columns], sql: r#"
+-- org_members ADD COLUMN title, manager_user_id; workspaces ADD COLUMN description, lead_user_id;
+-- invites ADD COLUMN project_ids_json (company_columns)
+SELECT 1;
+"# },
+    // Bot work (docs/design/company-and-federation.md § 2): registered bots, each bot task's place in its work, who assigned it,
+    // the task a lead bot split it from, comments a bot wrote, and a notification when a bot's work ends or waits.
+    Migration { name: "bot_work", hooks: &[bot_work_columns, notifications_shape], sql: r#"
+CREATE TABLE IF NOT EXISTS org_bot_members(
+  org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+  address TEXT NOT NULL,
+  owner_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL, role TEXT NOT NULL DEFAULT '',
+  accepts_from TEXT NOT NULL DEFAULT 'owner' CHECK(accepts_from IN ('owner','team','org')),
+  workspace_id TEXT NULL REFERENCES workspaces(id) ON DELETE SET NULL,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+  PRIMARY KEY(org_id, address));
+CREATE INDEX IF NOT EXISTS org_bot_members_owner ON org_bot_members(org_id, owner_user_id);
+-- tasks ADD COLUMN work_state, work_wait, claimed_by_host, claimed_at, work_error, assigned_by, parent_task_id;
+-- task_comments ADD COLUMN from_address (bot_work_columns, then notifications_shape for kind task_work)
+"# },
+    // Who wrote each task's title and notes (`tasks.content_by_json`), set only when they change, so a bot's work knows whether
+    // its task is its owner's words. A task from before is taken to be its creator's and its last changer's (`task_writers`).
+    Migration { name: "task_writers", hooks: &[task_writers], sql: "SELECT 1;" },
+    // Why work failed is a code with a fixed message (`WorkError`), never free text every board reader sees: free text written
+    // before becomes `run_failed` on failed work and goes from anything else.
+    Migration { name: "work_error_codes", hooks: &[work_error_codes], sql: "SELECT 1;" },
+    // A report waiting for its owner's yes is known by the run that wrote it and a hash of its text (`work_held_report`).
+    Migration { name: "work_held_report", hooks: &[work_held_report], sql: "SELECT 1;" },
+    // Queued work a host gave back because its bot is over its runs per hour waits until then (`tasks.deferred_until`).
+    Migration { name: "work_deferral", hooks: &[work_deferral], sql: "SELECT 1;" },
+    // An assignment an agent or app made for someone (`via`) is not that person's choice (`tasks.assigned_via`).
+    Migration { name: "task_assigned_via", hooks: &[task_assigned_via], sql: "SELECT 1;" },
 ];
 
-const COMPANY_STRUCTURE: &str = "-- company structure: org_members.title, manager_user_id; workspaces.description, lead_user_id; invites.project_ids_json\nSELECT 1;";
+/// One step of the schema, known by a name that never changes. A database records the names it applied
+/// (`schema_migrations`), so a migration another branch appended is applied wherever it is in the list after a merge,
+/// whatever the database applied first.
+struct Migration {
+    name: &'static str,
+    sql: &'static str,
+    /// What the SQL cannot do safely when it runs again over a database that has it: add or drop columns, rebuild a table,
+    /// rewrite rows. Each checks the schema first.
+    hooks: &'static [Hook],
+}
 
-/// The columns and index of the company-structure migration. Safe to run again, and run once more after every migration so
-/// a database whose `user_version` already counted past it (a renumbering) still gets them.
-fn migrate_company_columns(c: &Connection) -> MiniResult<()> {
+type Hook = fn(&Connection) -> MiniResult<()>;
+
+/// Before migrations had names, `user_version` counted them. Every branch shares the first [`NUMBERED`] in this order, so
+/// a database without `schema_migrations` is taken to have applied those of them its `user_version` covers. Each later
+/// migration is applied by name only: one a numbered database already has runs once more, so every one of them must be
+/// safe to run again (`every_migration_after_the_numbered_ones_runs_again_harmlessly`).
+const NUMBERED: usize = 16;
+
+fn collab_field_versions(c: &Connection) -> MiniResult<()> {
+    ensure_columns(c, &[("collab_entries", "field_versions_json", "ALTER TABLE collab_entries ADD COLUMN field_versions_json TEXT NOT NULL DEFAULT '{}'")])
+}
+
+fn open_channels(c: &Connection) -> MiniResult<()> {
+    ensure_columns(c, &[("conversations", "open", "ALTER TABLE conversations ADD COLUMN open INTEGER NOT NULL DEFAULT 0")])?;
+    c.execute_batch("CREATE INDEX IF NOT EXISTS conversations_open ON conversations(org_id, scope_kind, scope_id, title) WHERE open = 1").map_err(db_err)
+}
+
+fn columns_of(c: &Connection, table: &str) -> MiniResult<Vec<String>> {
+    let mut st = c.prepare(&format!("PRAGMA table_info({table})")).map_err(db_err)?;
+    let cols = st.query_map([], |r| r.get::<_, String>(1)).map_err(db_err)?.collect::<Result<Vec<_>, _>>().map_err(db_err)?;
+    Ok(cols)
+}
+
+fn assignee_columns(c: &Connection) -> MiniResult<()> {
+    ensure_columns(
+        c,
+        &[
+            ("tasks", "assignee", "ALTER TABLE tasks ADD COLUMN assignee TEXT NULL"),
+            ("tasks", "assignee_label", "ALTER TABLE tasks ADD COLUMN assignee_label TEXT NULL"),
+        ],
+    )?;
+    if columns_of(c, "tasks")?.iter().any(|x| x == "assignee_kind") {
+        c.execute_batch(
+            "UPDATE tasks SET assignee = 'user:' || assignee_id
+               WHERE assignee IS NULL AND assignee_kind = 'user' AND length(assignee_id) BETWEEN 1 AND 128 AND assignee_id NOT GLOB '*[^A-Za-z0-9_.-]*';
+             UPDATE tasks SET assignee_label = substr(trim(assignee_id), 1, 60)
+               WHERE assignee IS NULL AND assignee_label IS NULL AND assignee_kind IS NOT NULL AND trim(COALESCE(assignee_id, '')) <> '';
+             DROP INDEX IF EXISTS tasks_assignee;
+             ALTER TABLE tasks DROP COLUMN assignee_kind;
+             ALTER TABLE tasks DROP COLUMN assignee_id;",
+        )
+        .map_err(db_err)?;
+    }
+    c.execute_batch("CREATE INDEX IF NOT EXISTS tasks_assignee ON tasks(org_id, assignee)").map_err(db_err)
+}
+
+fn company_columns(c: &Connection) -> MiniResult<()> {
     ensure_columns(
         c,
         &[
@@ -398,8 +458,124 @@ fn migrate_company_columns(c: &Connection) -> MiniResult<()> {
     c.execute_batch("CREATE INDEX IF NOT EXISTS org_members_manager ON org_members(org_id, manager_user_id)").map_err(db_err)
 }
 
-/// The `user_version` of a database with every migration applied. Migrations are appended and renumbered when branches
-/// merge, so tests compare with this instead of a number.
+fn bot_work_columns(c: &Connection) -> MiniResult<()> {
+    ensure_columns(
+        c,
+        &[
+            ("tasks", "work_state", "ALTER TABLE tasks ADD COLUMN work_state TEXT NULL CHECK(work_state IS NULL OR work_state IN ('queued','claimed','running','waiting_owner','done','failed'))"),
+            ("tasks", "work_wait", "ALTER TABLE tasks ADD COLUMN work_wait TEXT NULL CHECK(work_wait IS NULL OR work_wait IN ('start','approval','result'))"),
+            ("tasks", "claimed_by_host", "ALTER TABLE tasks ADD COLUMN claimed_by_host TEXT NULL"),
+            ("tasks", "claimed_at", "ALTER TABLE tasks ADD COLUMN claimed_at INTEGER NULL"),
+            ("tasks", "work_error", "ALTER TABLE tasks ADD COLUMN work_error TEXT NULL"),
+            ("tasks", "assigned_by", "ALTER TABLE tasks ADD COLUMN assigned_by TEXT NULL"),
+            ("tasks", "parent_task_id", "ALTER TABLE tasks ADD COLUMN parent_task_id TEXT NULL REFERENCES tasks(id) ON DELETE SET NULL"),
+            ("task_comments", "from_address", "ALTER TABLE task_comments ADD COLUMN from_address TEXT NULL"),
+        ],
+    )?;
+    c.execute_batch(
+        "CREATE INDEX IF NOT EXISTS tasks_work ON tasks(org_id, work_state) WHERE work_state IS NOT NULL;
+         CREATE INDEX IF NOT EXISTS tasks_parent ON tasks(parent_task_id) WHERE parent_task_id IS NOT NULL;",
+    )
+    .map_err(db_err)
+}
+
+fn task_writers(c: &Connection) -> MiniResult<()> {
+    ensure_columns(c, &[("tasks", "content_by_json", "ALTER TABLE tasks ADD COLUMN content_by_json TEXT NOT NULL DEFAULT '[]'")])?;
+    // An agent's task (`via`) was not its creator's own words; whoever changed it last may have written in it.
+    c.execute_batch(
+        "UPDATE tasks SET content_by_json = CASE
+           WHEN updated_by <> created_by THEN json_array(CASE WHEN COALESCE(via, '') <> '' THEN 'via:' ELSE 'user:' END || created_by, 'user:' || updated_by)
+           ELSE json_array(CASE WHEN COALESCE(via, '') <> '' THEN 'via:' ELSE 'user:' END || created_by) END
+         WHERE content_by_json = '[]';",
+    )
+    .map_err(db_err)
+}
+
+fn task_assigned_via(c: &Connection) -> MiniResult<()> {
+    ensure_columns(c, &[("tasks", "assigned_via", "ALTER TABLE tasks ADD COLUMN assigned_via INTEGER NOT NULL DEFAULT 0")])
+}
+
+fn work_deferral(c: &Connection) -> MiniResult<()> {
+    ensure_columns(c, &[("tasks", "deferred_until", "ALTER TABLE tasks ADD COLUMN deferred_until INTEGER NULL")])
+}
+
+fn work_held_report(c: &Connection) -> MiniResult<()> {
+    ensure_columns(
+        c,
+        &[("tasks", "held_run", "ALTER TABLE tasks ADD COLUMN held_run TEXT NULL"), ("tasks", "held_hash", "ALTER TABLE tasks ADD COLUMN held_hash TEXT NULL")],
+    )?;
+    // a report held before this is not known: it waits to be run again, never let go blind
+    c.execute_batch(
+        "UPDATE tasks SET work_state = 'failed', work_wait = NULL, work_error = 'run_stopped'
+           WHERE work_state = 'waiting_owner' AND work_wait = 'result' AND held_run IS NULL;",
+    )
+    .map_err(db_err)
+}
+
+fn work_error_codes(c: &Connection) -> MiniResult<()> {
+    let codes = WorkError::ALL.iter().map(|e| format!("'{e}'")).collect::<Vec<_>>().join(",");
+    c.execute_batch(&format!(
+        "UPDATE tasks SET work_error = CASE WHEN work_state = 'failed' THEN 'run_failed' ELSE NULL END
+           WHERE work_error IS NOT NULL AND (work_state IS NOT 'failed' OR work_error NOT IN ({codes}));"
+    ))
+    .map_err(db_err)
+}
+
+/// Kinds of `org_notifications` rows. A merge that adds kinds on two branches unions them here.
+const NOTIFICATION_KINDS: &[&str] = &["mention", "task_assigned", "task_work"];
+/// The kinds kept once per (task, recipient): a newer one refreshes the row, so reassigning in a loop cannot flood an inbox.
+const ONE_PER_TASK: &str = "kind IN ('task_assigned','task_work')";
+
+fn notifications_ddl(table: &str) -> String {
+    let kinds = NOTIFICATION_KINDS.iter().map(|k| format!("'{k}'")).collect::<Vec<_>>().join(",");
+    format!(
+        "CREATE TABLE {table}(
+  id TEXT PRIMARY KEY, org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL DEFAULT 'mention' CHECK(kind IN ({kinds})),
+  task_id TEXT NULL REFERENCES tasks(id) ON DELETE CASCADE, comment_id TEXT NULL REFERENCES task_comments(id) ON DELETE CASCADE,
+  conversation_id TEXT NULL REFERENCES conversations(id) ON DELETE CASCADE, message_id TEXT NULL REFERENCES messages(id) ON DELETE CASCADE,
+  address TEXT NULL, state TEXT NULL,
+  recipient_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, sender_id TEXT NOT NULL REFERENCES users(id),
+  body TEXT NOT NULL, created_at INTEGER NOT NULL, read_at INTEGER,
+  UNIQUE(comment_id, recipient_id), UNIQUE(message_id, recipient_id),
+  CHECK(CASE kind
+    WHEN 'task_assigned' THEN task_id IS NOT NULL AND comment_id IS NULL AND conversation_id IS NULL AND message_id IS NULL AND address IS NOT NULL
+    WHEN 'task_work' THEN task_id IS NOT NULL AND comment_id IS NULL AND conversation_id IS NULL AND message_id IS NULL AND address IS NOT NULL AND state IS NOT NULL
+    ELSE (task_id IS NOT NULL AND comment_id IS NOT NULL) <> (conversation_id IS NOT NULL AND message_id IS NOT NULL) END))"
+    )
+}
+
+/// `org_notifications` with every kind of [`NOTIFICATION_KINDS`], rebuilt when it lacks one (SQLite cannot change a CHECK in
+/// place). Rows keep their kind, address and state when the old table had those columns.
+fn notifications_shape(c: &Connection) -> MiniResult<()> {
+    let cols = columns_of(c, "org_notifications")?;
+    let sql: String = c.query_row("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'org_notifications'", [], |r| r.get(0)).map_err(db_err)?;
+    let current = cols.iter().any(|x| x == "state") && NOTIFICATION_KINDS.iter().all(|k| sql.contains(&format!("'{k}'")));
+    if !current {
+        let mut copy: Vec<&str> = vec!["id", "org_id", "task_id", "comment_id", "conversation_id", "message_id", "recipient_id", "sender_id", "body", "created_at", "read_at"];
+        copy.extend(["kind", "address", "state"].into_iter().filter(|k| cols.iter().any(|x| x == k)));
+        let list = copy.join(",");
+        c.execute_batch(&format!(
+            "DROP TABLE IF EXISTS org_notifications_next;
+             {};
+             INSERT INTO org_notifications_next({list}) SELECT {list} FROM org_notifications;
+             DROP TABLE org_notifications;
+             ALTER TABLE org_notifications_next RENAME TO org_notifications;",
+            notifications_ddl("org_notifications_next")
+        ))
+        .map_err(db_err)?;
+    }
+    c.execute_batch(&format!(
+        "CREATE INDEX IF NOT EXISTS org_notifications_inbox ON org_notifications(org_id,recipient_id,created_at DESC);
+         DELETE FROM org_notifications WHERE {ONE_PER_TASK} AND rowid NOT IN
+           (SELECT max(rowid) FROM org_notifications WHERE {ONE_PER_TASK} GROUP BY kind, task_id, recipient_id);
+         CREATE UNIQUE INDEX IF NOT EXISTS org_notifications_per_task ON org_notifications(kind, task_id, recipient_id) WHERE {ONE_PER_TASK};"
+    ))
+    .map_err(db_err)
+}
+
+/// The `user_version` of a database with every migration applied: how many it applied. Branches append migrations, so
+/// tests compare with this instead of a number.
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
 
 fn ensure_columns(c: &Connection, specs: &[(&str, &str, &str)]) -> MiniResult<()> {
@@ -545,44 +721,49 @@ fn open_conn(path: &Path) -> MiniResult<Connection> {
 }
 
 fn migrate(c: &Connection) -> MiniResult<()> {
-    migrate_to(c, SCHEMA_VERSION)?;
-    migrate_company_columns(c)
+    migrate_list(c, MIGRATIONS, None)
 }
 
-/// Applies the migrations after the database's `user_version` up to `last` (tests stop early to write old rows).
-fn migrate_to(c: &Connection, last: i64) -> MiniResult<()> {
-    let current: i64 = c
-        .query_row("PRAGMA user_version", [], |r| r.get(0))
-        .map_err(db_err)?;
-    for (i, sql) in MIGRATIONS.iter().enumerate() {
-        let v = i as i64 + 1;
-        if v <= current || v > last {
+/// The names of the migrations `c` has applied. A database from before names gets them from its `user_version`, for the
+/// numbered migrations only ([`NUMBERED`]).
+fn applied(c: &Connection, list: &[Migration]) -> MiniResult<std::collections::HashSet<String>> {
+    let named: bool = c.query_row("SELECT COUNT(*) > 0 FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'", [], |r| r.get(0)).map_err(db_err)?;
+    if !named {
+        let version: i64 = c.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(db_err)?;
+        let trusted = (version.max(0) as usize).min(NUMBERED).min(list.len());
+        let mut batch = String::from("BEGIN; CREATE TABLE schema_migrations(name TEXT PRIMARY KEY, applied_at INTEGER NOT NULL);");
+        for m in &list[..trusted] {
+            batch.push_str(&format!("INSERT INTO schema_migrations(name, applied_at) VALUES('{}', 0);", m.name));
+        }
+        batch.push_str(" COMMIT;");
+        c.execute_batch(&batch).map_err(db_err)?;
+    }
+    let mut st = c.prepare("SELECT name FROM schema_migrations").map_err(db_err)?;
+    let names = st.query_map([], |r| r.get::<_, String>(0)).map_err(db_err)?.collect::<Result<_, _>>().map_err(db_err)?;
+    Ok(names)
+}
+
+/// Applies every migration of `list` that `c` has not applied, in list order (tests stop before `until` to write old rows).
+/// Each step and the record of its name commit together; `user_version` counts what is applied.
+fn migrate_list(c: &Connection, list: &[Migration], until: Option<&str>) -> MiniResult<()> {
+    debug_assert!(list.iter().enumerate().all(|(i, m)| list[..i].iter().all(|x| x.name != m.name)), "migration names are unique");
+    let mut done = applied(c, list)?;
+    for m in list {
+        if Some(m.name) == until {
+            break;
+        }
+        if done.contains(m.name) {
             continue;
         }
         let step = (|| -> MiniResult<()> {
-            c.execute_batch(&format!("BEGIN; {sql}")).map_err(db_err)?;
-            if v == 6 {
-                migrate_device_policies(c)?;
+            c.execute_batch(&format!("BEGIN; {}", m.sql)).map_err(db_err)?;
+            for hook in m.hooks {
+                hook(c)?;
             }
-            if v == 10 {
-                migrate_pm_columns(c)?;
-            }
-            if v == 11 {
-                migrate_governance_columns(c)?;
-            }
-            if v == 13 {
-                ensure_columns(c,&[("collab_entries","field_versions_json","ALTER TABLE collab_entries ADD COLUMN field_versions_json TEXT NOT NULL DEFAULT '{}'")])?;
-            }
-            if v == 16 {
-                ensure_columns(c, &[("conversations", "open", "ALTER TABLE conversations ADD COLUMN open INTEGER NOT NULL DEFAULT 0")])?;
-                c.execute_batch("CREATE INDEX IF NOT EXISTS conversations_open ON conversations(org_id, scope_kind, scope_id, title) WHERE open = 1")
-                    .map_err(db_err)?;
-            }
-            if *sql == COMPANY_STRUCTURE {
-                migrate_company_columns(c)?;
-            }
-            c.execute_batch(&format!("PRAGMA user_version = {v}; COMMIT;"))
-                .map_err(db_err)
+            c.execute("INSERT INTO schema_migrations(name, applied_at) VALUES(?1, ?2)", params![m.name, mini_contract::now_ms()]).map_err(db_err)?;
+            done.insert(m.name.to_string());
+            let count = list.iter().filter(|x| done.contains(x.name)).count();
+            c.execute_batch(&format!("PRAGMA user_version = {count}; COMMIT;")).map_err(db_err)
         })();
         if let Err(e) = step {
             let _ = c.execute_batch("ROLLBACK");
@@ -927,10 +1108,41 @@ fn board_row(r: &Row) -> rusqlite::Result<Board> {
     })
 }
 const TASK_COLS: &str = "id, board_id, org_id, workspace_id, project_id, title, notes, column_id, position, assignee, \
-    assignee_label, due, labels_json, created_by, via, created_at, updated_at, updated_by, fields_json, milestone_id, risk, approval_status, approved_by, approved_at";
+    assignee_label, due, labels_json, created_by, via, created_at, updated_at, updated_by, fields_json, milestone_id, risk, approval_status, approved_by, approved_at, \
+    work_state, work_wait, claimed_by_host, claimed_at, work_error, assigned_by, parent_task_id, content_by_json, held_run, held_hash, deferred_until, assigned_via";
+fn opt_col<T>(r: &Row, idx: usize, f: fn(&str) -> MiniResult<T>) -> rusqlite::Result<Option<T>> {
+    match r.get::<_, Option<String>>(idx)? {
+        Some(_) => parse_col(r, idx, f).map(Some),
+        None => Ok(None),
+    }
+}
+fn writers_json(w: &std::collections::BTreeSet<Writer>) -> String {
+    Value::Array(w.iter().map(|w| Value::String(w.to_string())).collect()).to_string()
+}
 fn task_row(r: &Row) -> rusqlite::Result<TaskRow> {
     let labels: Value = json_col(r, 12)?;
+    let work = match opt_col(r, 24, WorkState::parse)? {
+        Some(state) => {
+            // a code this portal does not know is still a failure, never text to show
+            let error = r.get::<_, Option<String>>(28)?.map(|e| WorkError::parse(&e).unwrap_or(WorkError::RunFailed)).filter(|_| state == WorkState::Failed);
+            let held = match (r.get::<_, Option<String>>(32)?, r.get::<_, Option<String>>(33)?) {
+                (Some(run), Some(hash)) => Some(HeldReport { run, hash }),
+                _ => None,
+            };
+            Some(TaskWork { state, wait: opt_col(r, 25, WorkWait::parse)?, host: r.get(26)?, claimed_at: r.get(27)?, error, held, deferred_until: r.get(34)? })
+        }
+        None => None,
+    };
     Ok(TaskRow {
+        work,
+        assigned_by: opt_col(r, 29, address_of)?,
+        assigned_via: r.get::<_, i64>(35)? != 0,
+        parent_id: r.get(30)?,
+        // a writer this portal cannot read is no one's own words
+        content_by: match json_col(r, 31)? {
+            Value::Array(a) => a.iter().map(|w| w.as_str().and_then(Writer::parse).unwrap_or_else(|| Writer::Via(String::new()))).collect(),
+            _ => [Writer::Via(String::new())].into(),
+        },
         id: r.get(0)?,
         board_id: r.get(1)?,
         org_id: r.get(2)?,
@@ -965,6 +1177,7 @@ fn task_row(r: &Row) -> rusqlite::Result<TaskRow> {
 }
 fn comment_row(r: &Row) -> rusqlite::Result<TaskComment> {
     Ok(TaskComment {
+        from: opt_col(r, 6, address_of)?,
         id: r.get(0)?,
         task_id: r.get(1)?,
         author_id: r.get(2)?,
@@ -1045,6 +1258,20 @@ fn scoped_skill_row(r: &Row) -> rusqlite::Result<ScopedSkillRow> {
     })
 }
 
+const BOT_MEMBER_COLS: &str = "org_id, address, owner_user_id, name, role, accepts_from, workspace_id, created_at, updated_at";
+fn bot_member_row(r: &Row) -> rusqlite::Result<BotMember> {
+    Ok(BotMember {
+        org_id: r.get(0)?,
+        address: parse_col(r, 1, address_of)?,
+        owner_user_id: r.get(2)?,
+        name: r.get(3)?,
+        role: r.get(4)?,
+        accepts_from: parse_col(r, 5, AcceptsFrom::parse)?,
+        workspace_id: r.get(6)?,
+        created_at: r.get(7)?,
+        updated_at: r.get(8)?,
+    })
+}
 const BOT_COLS: &str = "id, org_id, workspace_id, name, role, instructions, default_mode, recommended_model, schedule_hint, allowed_actions_json, created_by, created_at, updated_at";
 fn bot_row(r: &Row) -> rusqlite::Result<BotRow> {
     let actions: Vec<String> = serde_json::from_value(json_col(r, 9)?).unwrap_or_default();
@@ -2117,22 +2344,120 @@ impl Tx for SqliteTx<'_> {
         )
     }
     fn insert_task(&mut self, t: &TaskRow) -> MiniResult<()> {
+        let w = t.work.as_ref();
         self.exec(
-            &format!("INSERT INTO tasks({TASK_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24)"),
+            &format!("INSERT INTO tasks({TASK_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,?31,?32,?33,?34,?35,?36)"),
             params![
                 t.id, t.board_id, t.org_id, t.workspace_id, t.project_id, t.title, t.notes, t.column_id, t.position,
                 t.assignee.as_ref().map(Address::to_string), t.assignee_label, t.due, js(&t.labels), t.created_by, t.via, t.created_at, t.updated_at, t.updated_by,
-                js(&t.fields), t.milestone_id, t.risk.as_str(), t.approval_status, t.approved_by, t.approved_at
+                js(&t.fields), t.milestone_id, t.risk.as_str(), t.approval_status, t.approved_by, t.approved_at,
+                w.map(|w| w.state.as_str()), w.and_then(|w| w.wait).map(WorkWait::as_str), w.and_then(|w| w.host.clone()), w.and_then(|w| w.claimed_at),
+                w.and_then(|w| w.error).map(WorkError::as_str), t.assigned_by.as_ref().map(Address::to_string), t.parent_id, writers_json(&t.content_by),
+                w.and_then(|w| w.held.as_ref()).map(|h| h.run.clone()), w.and_then(|w| w.held.as_ref()).map(|h| h.hash.clone()),
+                w.and_then(|w| w.deferred_until), t.assigned_via as i64
             ],
         )?;
         Ok(())
+    }
+    fn set_task_assignment(&mut self, id: &str, assigned_by: Option<&Address>, assigned_via: bool, work: Option<&TaskWork>) -> MiniResult<()> {
+        self.exec(
+            "UPDATE tasks SET assigned_by = ?2, work_state = ?3, work_wait = ?4, claimed_by_host = ?5, claimed_at = ?6, work_error = ?7, \
+             held_run = ?8, held_hash = ?9, deferred_until = ?10, assigned_via = ?11 WHERE id = ?1",
+            params![
+                id, assigned_by.map(Address::to_string), work.map(|w| w.state.as_str()), work.and_then(|w| w.wait).map(WorkWait::as_str),
+                work.and_then(|w| w.host.clone()), work.and_then(|w| w.claimed_at), work.and_then(|w| w.error).map(WorkError::as_str),
+                work.and_then(|w| w.held.as_ref()).map(|h| h.run.clone()), work.and_then(|w| w.held.as_ref()).map(|h| h.hash.clone()),
+                work.and_then(|w| w.deferred_until), assigned_via as i64
+            ],
+        )?;
+        Ok(())
+    }
+    fn task_work_swap(&mut self, id: &str, from: WorkState, fence: WorkFence<'_>, next: &TaskWork, at: i64) -> MiniResult<bool> {
+        let (mode, host, before, held) = match fence {
+            WorkFence::Any => (0, None, None, None),
+            WorkFence::Host(h) => (1, Some(h), None, None),
+            WorkFence::StaleBefore(t) => (2, None, Some(t), None),
+            WorkFence::Held(h) => (3, None, None, Some(h)),
+            WorkFence::ReadyAt(t) => (4, None, Some(t), None),
+        };
+        let n = self.exec(
+            "UPDATE tasks SET work_state = ?2, work_wait = ?3, claimed_by_host = ?4, claimed_at = ?5, work_error = ?6, updated_at = ?7, \
+               held_run = ?12, held_hash = ?13, deferred_until = ?16 \
+             WHERE id = ?1 AND work_state = ?8 \
+               AND (?9 = 0 OR (?9 = 1 AND claimed_by_host = ?10) OR (?9 = 2 AND COALESCE(claimed_at, 0) < ?11) \
+                 OR (?9 = 3 AND held_run = ?14 AND held_hash = ?15) OR (?9 = 4 AND COALESCE(deferred_until, 0) <= ?11))",
+            params![
+                id, next.state.as_str(), next.wait.map(WorkWait::as_str), next.host, next.claimed_at, next.error.map(WorkError::as_str), at,
+                from.as_str(), mode, host, before, next.held.as_ref().map(|h| h.run.clone()), next.held.as_ref().map(|h| h.hash.clone()),
+                held.map(|h| h.run.clone()), held.map(|h| h.hash.clone()), next.deferred_until
+            ],
+        )?;
+        Ok(n == 1)
+    }
+    fn task_work_renew(&mut self, id: &str, host: &str, at: i64) -> MiniResult<bool> {
+        let n = self.exec(
+            "UPDATE tasks SET claimed_at = ?3 WHERE id = ?1 AND work_state IN ('claimed','running') AND claimed_by_host = ?2",
+            params![id, host, at],
+        )?;
+        Ok(n == 1)
+    }
+    fn work_for_owner(&mut self, org_id: &str, owner: &str) -> MiniResult<Vec<TaskRow>> {
+        // `bot:<owner>/…` and never a remote address that only names the owner (`…@host`).
+        let prefix = format!("bot:{owner}/");
+        self.many(
+            &format!(
+                "SELECT {TASK_COLS} FROM tasks WHERE org_id = ?1 AND work_state IS NOT NULL AND work_state <> 'done' \
+                 AND substr(assignee, 1, length(?2)) = ?2 AND instr(assignee, '@') = 0 ORDER BY created_at, id"
+            ),
+            params![org_id, prefix],
+            task_row,
+        )
+    }
+    fn adopt_legacy_bot_tasks(&mut self, org_id: &str, creator: &str, label: &str, address: &Address) -> MiniResult<Vec<String>> {
+        let ids: Vec<String> = self.many(
+            "SELECT id FROM tasks WHERE org_id = ?1 AND created_by = ?2 AND assignee IS NULL AND assignee_label = ?3 ORDER BY id",
+            params![org_id, creator, label],
+            |r| r.get(0),
+        )?;
+        self.exec(
+            "UPDATE tasks SET assignee = ?4 WHERE org_id = ?1 AND created_by = ?2 AND assignee IS NULL AND assignee_label = ?3",
+            params![org_id, creator, label, address.to_string()],
+        )?;
+        Ok(ids)
+    }
+    fn rename_bot_tasks(&mut self, org_id: &str, address: &Address, name: &str) -> MiniResult<()> {
+        self.exec(
+            "UPDATE tasks SET assignee_label = ?3 WHERE org_id = ?1 AND assignee = ?2 AND COALESCE(assignee_label, '') <> ?3",
+            params![org_id, address.to_string(), name],
+        )?;
+        Ok(())
+    }
+    fn bot_members(&mut self, org_id: &str) -> MiniResult<Vec<BotMember>> {
+        self.many(&format!("SELECT {BOT_MEMBER_COLS} FROM org_bot_members WHERE org_id = ?1 ORDER BY name COLLATE NOCASE, address"), [org_id], bot_member_row)
+    }
+    fn bot_member(&mut self, org_id: &str, address: &Address) -> MiniResult<Option<BotMember>> {
+        self.one(&format!("SELECT {BOT_MEMBER_COLS} FROM org_bot_members WHERE org_id = ?1 AND address = ?2"), params![org_id, address.to_string()], bot_member_row)
+    }
+    fn put_bot_member(&mut self, m: &BotMember) -> MiniResult<()> {
+        self.exec(
+            &format!(
+                "INSERT INTO org_bot_members({BOT_MEMBER_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9) \
+                 ON CONFLICT(org_id, address) DO UPDATE SET name = excluded.name, role = excluded.role, accepts_from = excluded.accepts_from, \
+                 workspace_id = excluded.workspace_id, updated_at = excluded.updated_at"
+            ),
+            params![m.org_id, m.address.to_string(), m.owner_user_id, m.name, m.role, m.accepts_from.as_str(), m.workspace_id, m.created_at, m.updated_at],
+        )?;
+        Ok(())
+    }
+    fn delete_bot_member(&mut self, org_id: &str, address: &Address) -> MiniResult<bool> {
+        Ok(self.exec("DELETE FROM org_bot_members WHERE org_id = ?1 AND address = ?2", params![org_id, address.to_string()])? == 1)
     }
     fn update_task(&mut self, t: &TaskRow) -> MiniResult<()> {
         self.exec(
             "UPDATE tasks SET title = ?2, notes = ?3, column_id = ?4, position = ?5, assignee = ?6, assignee_label = ?7, \
              due = ?8, labels_json = ?9, updated_at = ?10, updated_by = ?11, fields_json = ?12, milestone_id = ?13,
-             risk = ?14, approval_status = ?15, approved_by = ?16, approved_at = ?17 WHERE id = ?1",
-            params![t.id, t.title, t.notes, t.column_id, t.position, t.assignee.as_ref().map(Address::to_string), t.assignee_label, t.due, js(&t.labels), t.updated_at, t.updated_by, js(&t.fields), t.milestone_id, t.risk.as_str(), t.approval_status, t.approved_by, t.approved_at],
+             risk = ?14, approval_status = ?15, approved_by = ?16, approved_at = ?17, content_by_json = ?18 WHERE id = ?1",
+            params![t.id, t.title, t.notes, t.column_id, t.position, t.assignee.as_ref().map(Address::to_string), t.assignee_label, t.due, js(&t.labels), t.updated_at, t.updated_by, js(&t.fields), t.milestone_id, t.risk.as_str(), t.approval_status, t.approved_by, t.approved_at, writers_json(&t.content_by)],
         )?;
         Ok(())
     }
@@ -2162,31 +2487,47 @@ impl Tx for SqliteTx<'_> {
         Ok(())
     }
     fn notification_put(&mut self, org: &str, about: NotificationAbout<'_>, recipient: &str, sender: &str, body: &str) -> MiniResult<()> {
-        let (kind, task, comment, conversation, message, address) = match about {
-            NotificationAbout::TaskComment { task, comment } => ("mention", Some(task), Some(comment), None, None, None),
-            NotificationAbout::Message { conversation, message } => ("mention", None, None, Some(conversation), Some(message), None),
-            NotificationAbout::TaskAssigned { task, assignee } => ("task_assigned", Some(task), None, None, None, Some(assignee.to_string())),
+        let (kind, task, comment, conversation, message, address, state) = match about {
+            NotificationAbout::TaskComment { task, comment } => ("mention", Some(task), Some(comment), None, None, None, None),
+            NotificationAbout::Message { conversation, message } => ("mention", None, None, Some(conversation), Some(message), None, None),
+            NotificationAbout::TaskAssigned { task, assignee } => ("task_assigned", Some(task), None, None, None, Some(assignee.to_string()), None),
+            NotificationAbout::TaskWork { task, assignee, state } => ("task_work", Some(task), None, None, None, Some(assignee.to_string()), Some(state.as_str())),
+        };
+        // A mention is kept once; an assignment or a work change refreshes the one row of its task (unread again, newest first).
+        let on_conflict = if state.is_some() || kind == "task_assigned" {
+            format!(
+                "ON CONFLICT(kind, task_id, recipient_id) WHERE {ONE_PER_TASK} DO UPDATE SET address = excluded.address, state = excluded.state, \
+                 sender_id = excluded.sender_id, body = excluded.body, created_at = excluded.created_at, read_at = NULL"
+            )
+        } else {
+            "ON CONFLICT DO NOTHING".to_string()
         };
         self.exec(
-            "INSERT OR IGNORE INTO org_notifications(id,org_id,kind,task_id,comment_id,conversation_id,message_id,address,recipient_id,sender_id,body,created_at) \
-             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
-            params![mini_contract::new_id("ntf"), org, kind, task, comment, conversation, message, address, recipient, sender, body, mini_contract::now_ms()],
+            &format!(
+                "INSERT INTO org_notifications(id,org_id,kind,task_id,comment_id,conversation_id,message_id,address,state,recipient_id,sender_id,body,created_at) \
+                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13) {on_conflict}"
+            ),
+            params![mini_contract::new_id("ntf"), org, kind, task, comment, conversation, message, address, state, recipient, sender, body, mini_contract::now_ms()],
         )?;
         Ok(())
     }
     fn notifications(&mut self, org: &str, recipient: &str) -> MiniResult<Vec<Value>> {
         self.many(
             "SELECT n.id,n.task_id,n.comment_id,n.body,n.created_at,n.read_at,u.name,t.workspace_id,t.project_id,t.title, \
-             n.conversation_id,n.message_id,c.scope_kind,c.scope_id,c.workspace_id,c.title,n.kind,n.address \
+             n.conversation_id,n.message_id,c.scope_kind,c.scope_id,c.workspace_id,c.title,n.kind,n.address,n.state \
              FROM org_notifications n JOIN users u ON u.id=n.sender_id LEFT JOIN tasks t ON t.id=n.task_id LEFT JOIN conversations c ON c.id=n.conversation_id \
              WHERE n.org_id=?1 AND n.recipient_id=?2 ORDER BY n.created_at DESC LIMIT 100",
             params![org, recipient],
             |r| {
                 let mut v = serde_json::json!({"id":r.get::<_,String>(0)?,"body":r.get::<_,String>(3)?,"createdAt":r.get::<_,i64>(4)?,"readAt":r.get::<_,Option<i64>>(5)?,"sender":r.get::<_,String>(6)?});
                 if let Some(task) = r.get::<_, Option<String>>(1)? {
-                    if r.get::<_, String>(16)? == "task_assigned" {
-                        v["kind"] = "task_assigned".into();
+                    let kind = r.get::<_, String>(16)?;
+                    if kind == "task_assigned" || kind == "task_work" {
                         v["assignee"] = r.get::<_, Option<String>>(17)?.into();
+                        if kind == "task_work" {
+                            v["state"] = r.get::<_, Option<String>>(18)?.into();
+                        }
+                        v["kind"] = kind.into();
                     } else {
                         v["kind"] = "task".into();
                         v["commentId"] = r.get::<_, Option<String>>(2)?.into();
@@ -2218,15 +2559,15 @@ impl Tx for SqliteTx<'_> {
     }
     fn task_comments(&mut self, task_id: &str) -> MiniResult<Vec<TaskComment>> {
         self.many(
-            "SELECT id, task_id, author_id, via, body, created_at FROM task_comments WHERE task_id = ?1 ORDER BY created_at, id",
+            "SELECT id, task_id, author_id, via, body, created_at, from_address FROM task_comments WHERE task_id = ?1 ORDER BY created_at, id",
             [task_id],
             comment_row,
         )
     }
     fn insert_task_comment(&mut self, c: &TaskComment) -> MiniResult<()> {
         self.exec(
-            "INSERT INTO task_comments(id, task_id, author_id, via, body, created_at) VALUES (?1,?2,?3,?4,?5,?6)",
-            params![c.id, c.task_id, c.author_id, c.via, c.body, c.created_at],
+            "INSERT INTO task_comments(id, task_id, author_id, via, body, created_at, from_address) VALUES (?1,?2,?3,?4,?5,?6,?7)",
+            params![c.id, c.task_id, c.author_id, c.via, c.body, c.created_at, c.from.as_ref().map(Address::to_string)],
         )?;
         Ok(())
     }
@@ -2920,10 +3261,63 @@ impl Tx for SqliteTx<'_> {
 mod tests {
     use super::*;
 
-    /// The 1-based version of the migration whose SQL contains `marker`: branches append migrations and renumber them when
-    /// they merge, so a test finds its migration by what it does.
-    fn version_of(marker: &str) -> i64 {
-        MIGRATIONS.iter().position(|m| m.contains(marker)).expect("a migration with this marker") as i64 + 1
+    /// A database with every migration before `name` applied, as it was before that one existed.
+    fn migrate_before(c: &Connection, name: &str) {
+        assert!(MIGRATIONS.iter().any(|m| m.name == name), "no migration {name}");
+        migrate_list(c, MIGRATIONS, Some(name)).unwrap();
+    }
+
+    fn names(c: &Connection) -> Vec<String> {
+        let mut st = c.prepare("SELECT name FROM schema_migrations ORDER BY name").unwrap();
+        let rows = st.query_map([], |r| r.get::<_, String>(0)).unwrap();
+        rows.map(Result::unwrap).collect()
+    }
+
+    const fn step(name: &'static str, sql: &'static str) -> Migration {
+        Migration { name, sql, hooks: &[] }
+    }
+
+    /// Two branches append a migration each; after the merge, a database from either branch gets the other's, wherever the
+    /// merge put it in the list.
+    #[test]
+    fn a_migration_appended_on_another_branch_is_applied_after_the_merge() {
+        let (a, b, c2) = (step("a", "CREATE TABLE ta(x);"), step("b", "CREATE TABLE tb(x);"), step("c", "CREATE TABLE tc(x);"));
+        for (branch, merged) in [(vec![step("a", a.sql), step("c", c2.sql)], [&a, &b, &c2]), (vec![step("a", a.sql), step("b", b.sql)], [&a, &c2, &b])] {
+            let c = Connection::open_in_memory().unwrap();
+            migrate_list(&c, &branch, None).unwrap();
+            let merged: Vec<Migration> = merged.iter().map(|m| step(m.name, m.sql)).collect();
+            migrate_list(&c, &merged, None).unwrap();
+            let tables: i64 = c.query_row("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('ta','tb','tc')", [], |r| r.get(0)).unwrap();
+            assert_eq!(tables, 3, "the other branch's migration was applied");
+            assert_eq!(names(&c), ["a", "b", "c"]);
+            assert_eq!(c.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0)).unwrap(), 3);
+            migrate_list(&c, &merged, None).unwrap();
+        }
+    }
+
+    /// The real list: a database that applied later migrations but not an earlier one gets the missing one.
+    #[test]
+    fn a_missing_earlier_migration_is_applied_by_name() {
+        let c = Connection::open_in_memory().unwrap();
+        migrate(&c).unwrap();
+        c.execute_batch("DROP INDEX conversations_open; ALTER TABLE conversations DROP COLUMN open; DELETE FROM schema_migrations WHERE name = 'open_channels';").unwrap();
+        migrate(&c).unwrap();
+        assert!(columns_of(&c, "conversations").unwrap().iter().any(|x| x == "open"));
+        assert_eq!(names(&c).len(), MIGRATIONS.len());
+        assert_eq!(c.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0)).unwrap(), SCHEMA_VERSION);
+    }
+
+    /// A database from before names: its `user_version` vouches for the numbered migrations only. Every later one runs again
+    /// under its name, so a branch that put a different migration at the same number still gets its own.
+    #[test]
+    fn a_numbered_database_is_trusted_for_the_numbered_migrations_only() {
+        let c = Connection::open_in_memory().unwrap();
+        migrate(&c).unwrap();
+        c.execute_batch(&format!("DROP TABLE schema_migrations; DROP TABLE org_bot_members; PRAGMA user_version = {SCHEMA_VERSION};")).unwrap();
+        migrate(&c).unwrap();
+        let back: i64 = c.query_row("SELECT COUNT(*) FROM sqlite_master WHERE name = 'org_bot_members'", [], |r| r.get(0)).unwrap();
+        assert_eq!(back, 1, "a migration after the numbered ones is applied though user_version counted it");
+        assert_eq!(names(&c).len(), MIGRATIONS.len());
     }
 
     /// A board written before task assignees were addresses: a person becomes `user:<id>`, a free-text agent keeps its name
@@ -2933,7 +3327,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let c = Connection::open(dir.path().join("portal.db")).unwrap();
         c.pragma_update(None, "foreign_keys", "ON").unwrap();
-        migrate_to(&c, version_of("ADD COLUMN assignee_label") - 1).unwrap();
+        migrate_before(&c, "task_assignee_address");
         c.execute_batch(
             "INSERT INTO users(id,email,name,password_hash,is_operator,created_at) VALUES('usr_u','a@b.c','A','x',1,1),('usr_v','v@b.c','V','x',0,1);
              INSERT INTO orgs(id,slug,name,created_at,created_by) VALUES('o','acme','Acme',1,'usr_u');
@@ -2969,7 +3363,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let c = Connection::open(dir.path().join("portal.db")).unwrap();
         c.pragma_update(None, "foreign_keys", "ON").unwrap();
-        migrate_to(&c, version_of("CREATE TABLE org_notifications_kinds") - 1).unwrap();
+        migrate_before(&c, "notification_kinds");
         c.execute_batch(
             "INSERT INTO users(id,email,name,password_hash,is_operator,created_at) VALUES('u','a@b.c','A','x',1,1),('v','v@b.c','V','x',0,1);
              INSERT INTO orgs(id,slug,name,created_at,created_by) VALUES('o','acme','Acme',1,'u');
@@ -2990,10 +3384,52 @@ mod tests {
         assert!(put("a2", "task_id", "'t'").is_err(), "an assignment names its address");
         assert!(put("a3", "task_id,comment_id,address", "'t','tc','user:v'").is_err(), "an assignment is not about a comment");
         assert!(c.execute("INSERT INTO org_notifications(id,org_id,kind,recipient_id,sender_id,body,created_at) VALUES('a4','o','other','v','u','x',3)", []).is_err());
+        assert!(put("a5", "task_id,address", "'t','bot:v/b'").is_err(), "one assignment row per task and recipient");
         // the task takes its notifications with it
         c.execute("DELETE FROM tasks WHERE id = 't'", []).unwrap();
         let left: i64 = c.query_row("SELECT COUNT(*) FROM org_notifications", [], |r| r.get(0)).unwrap();
         assert_eq!(left, 0);
+    }
+
+    /// Every migration after the numbered ones runs again over a database that has it (a numbered database, or one whose
+    /// record of it was lost) without failing and without losing what they wrote: addresses, kinds, work.
+    #[test]
+    fn every_migration_after_the_numbered_ones_runs_again_harmlessly() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = Connection::open(dir.path().join("portal.db")).unwrap();
+        c.pragma_update(None, "foreign_keys", "ON").unwrap();
+        migrate(&c).unwrap();
+        c.execute_batch(
+            "INSERT INTO users(id,email,name,password_hash,is_operator,created_at) VALUES('u','a@b.c','A','x',1,1),('v','v@b.c','V','x',0,1);
+             INSERT INTO orgs(id,slug,name,created_at,created_by) VALUES('o','acme','Acme',1,'u');
+             INSERT INTO workspaces(id,org_id,slug,name,created_at,created_by) VALUES('w','o','eng','Eng',1,'u');
+             INSERT INTO task_boards(id,scope_key,org_id,workspace_id,columns_json,created_at,updated_at) VALUES('b','w','o','w','[]',1,1);
+             INSERT INTO tasks(id,board_id,org_id,workspace_id,title,notes,column_id,position,labels_json,created_by,created_at,updated_at,updated_by,assignee,assignee_label,work_state,assigned_by)
+               VALUES('t','b','o','w','T','','todo',0,'[]','u',1,1,'u','bot:v/b','B','queued','user:u');
+             INSERT INTO org_notifications(id,org_id,kind,task_id,address,recipient_id,sender_id,body,created_at) VALUES('n','o','task_assigned','t','bot:v/b','v','u','T',2);
+             INSERT INTO org_notifications(id,org_id,kind,task_id,address,state,recipient_id,sender_id,body,created_at) VALUES('m','o','task_work','t','bot:v/b','done','u','v','T',3);",
+        )
+        .unwrap();
+        let again: Vec<&str> = MIGRATIONS[NUMBERED..].iter().map(|m| m.name).collect();
+        for name in &again {
+            c.execute("DELETE FROM schema_migrations WHERE name = ?1", [name]).unwrap();
+        }
+        migrate(&c).unwrap();
+        // and once more as a numbered database, which runs every one of them again
+        c.execute_batch(&format!("DROP TABLE schema_migrations; PRAGMA user_version = {SCHEMA_VERSION};")).unwrap();
+        migrate(&c).unwrap();
+        assert_eq!(names(&c).len(), MIGRATIONS.len());
+        let task = c.query_row(&format!("SELECT {TASK_COLS} FROM tasks WHERE id = 't'"), [], task_row).unwrap();
+        assert_eq!((task.assignee, task.assignee_label.as_deref()), (Address::bot("v", "b"), Some("B")));
+        assert_eq!((task.work.map(|w| w.state), task.assigned_by), (Some(WorkState::Queued), Address::user("u")));
+        assert_eq!(task.content_by, [Writer::By(Address::user("u").unwrap())].into(), "a task from before is its creator's");
+        let kinds: Vec<(String, Option<String>, Option<String>)> = {
+            let mut st = c.prepare("SELECT kind, address, state FROM org_notifications ORDER BY id").unwrap();
+            let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap();
+            rows.map(Result::unwrap).collect()
+        };
+        assert_eq!(kinds, [("task_work".into(), Some("bot:v/b".into()), Some("done".into())), ("task_assigned".into(), Some("bot:v/b".into()), None)]);
+        assert_eq!(c.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0)).unwrap(), SCHEMA_VERSION);
     }
 
     /// A task mention written before migration 14 survives the rebuild of `org_notifications`, and a row can then point
@@ -3003,16 +3439,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let c = Connection::open(dir.path().join("portal.db")).unwrap();
         c.pragma_update(None, "foreign_keys", "ON").unwrap();
-        for (i, sql) in MIGRATIONS.iter().take(13).enumerate() {
-            c.execute_batch(&format!("BEGIN; {sql}")).unwrap();
-            match i + 1 {
-                6 => migrate_device_policies(&c).unwrap(),
-                10 => migrate_pm_columns(&c).unwrap(),
-                11 => migrate_governance_columns(&c).unwrap(),
-                _ => {}
-            }
-            c.execute_batch(&format!("PRAGMA user_version = {}; COMMIT;", i + 1)).unwrap();
-        }
+        migrate_before(&c, "conversations");
         c.execute_batch(
             "INSERT INTO users(id,email,name,password_hash,is_operator,created_at) VALUES('u','a@b.c','A','x',1,1),('v','v@b.c','V','x',0,1);
              INSERT INTO orgs(id,slug,name,created_at,created_by) VALUES('o','acme','Acme',1,'u');
@@ -3043,11 +3470,10 @@ mod tests {
         assert_eq!(left, 1);
     }
 
-    /// The company-structure migration runs again over a database that has its columns (a renumbering moved
-    /// `user_version` back), and a database that skipped it (`user_version` already past it) gets them on open.
+    /// The company-structure migration runs again over a database that has its columns (a numbered database, or one whose
+    /// record of it was lost), and a database from before it gets them on open.
     #[test]
     fn company_structure_is_safe_to_rerun_or_skip() {
-        let v = MIGRATIONS.iter().position(|m| *m == COMPANY_STRUCTURE).unwrap() as i64 + 1;
         let has = |c: &Connection| -> (i64, i64) {
             let cols: i64 = c
                 .query_row(
@@ -3064,16 +3490,16 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let again = Connection::open(dir.path().join("again.db")).unwrap();
         migrate(&again).unwrap();
-        again.execute_batch(&format!("PRAGMA user_version = {};", v - 1)).unwrap();
+        again.execute("DELETE FROM schema_migrations WHERE name = 'company_structure'", []).unwrap();
         migrate(&again).unwrap();
         assert_eq!(has(&again), (5, 1));
+        assert_eq!(names(&again).len(), MIGRATIONS.len());
         let ver: i64 = again.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
         assert_eq!(ver, SCHEMA_VERSION);
 
         let skipped = Connection::open(dir.path().join("skipped.db")).unwrap();
-        migrate_to(&skipped, v - 1).unwrap();
+        migrate_before(&skipped, "company_structure");
         assert_eq!(has(&skipped), (0, 0));
-        skipped.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION};")).unwrap();
         migrate(&skipped).unwrap();
         assert_eq!(has(&skipped), (5, 1));
     }
@@ -3084,13 +3510,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("portal.db");
         let c = Connection::open(&path).unwrap();
-        for (i, sql) in MIGRATIONS.iter().take(5).enumerate() {
-            c.execute_batch(&format!(
-                "BEGIN; {sql}\nPRAGMA user_version = {}; COMMIT;",
-                i + 1
-            ))
-            .unwrap();
-        }
+        migrate_before(&c, "device_policy_approval");
         c.execute_batch("INSERT INTO users(id,email,name,password_hash,is_operator,created_at) VALUES('u','a@b.c','A','x',1,1); INSERT INTO orgs(id,slug,name,created_at,created_by) VALUES('o','acme','Acme',1,'u');").unwrap();
         let rows = [
             (
