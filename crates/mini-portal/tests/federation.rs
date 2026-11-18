@@ -717,7 +717,7 @@ fn policy_entries_for_this_portals_orgs_follow_the_org_not_its_slug() {
     let from_new = open_mail(&p, &n, &[format!("user:{}", b.user)]);
     send(&p, &n, &from_new, json!({"body": "I am acme too"}));
     deliver(&p);
-    assert_eq!(mailbox(&p, &a).iter().map(|c| c["id"].as_str().unwrap().to_string()).collect::<Vec<_>>(), [to_bob.clone()], "nothing from evil");
+    assert_eq!(mailbox(&p, &a).iter().map(|c| c["id"].as_str().unwrap().to_string()).collect::<Vec<_>>(), [to_bob], "nothing from evil");
     let in_b: Vec<String> = mailbox(&p, &b).iter().flat_map(|c| history(&p, &b, c["id"].as_str().unwrap())).map(|m| m["body"].as_str().unwrap().to_string()).collect();
     assert_eq!(in_b, ["still us"]);
 }
@@ -804,8 +804,7 @@ fn read_request(s: &mut std::net::TcpStream) -> Vec<u8> {
     use std::io::Read;
     let mut got = Vec::new();
     let mut buf = [0u8; 8192];
-    loop {
-        let Ok(n) = s.read(&mut buf) else { break };
+    while let Ok(n) = s.read(&mut buf) {
         if n == 0 {
             break;
         }
