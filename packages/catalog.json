@@ -5248,8 +5248,8 @@
   {
     "packageId": "dev.mini.canvas",
     "version": "0.1.0",
-    "sha256": "f5f5c455c158ba7d00f6c23ca01d16396384b7e676d7fad79e7afd2533ca09e2",
-    "size": 149766,
+    "sha256": "80eb0b8be01d8cf75f1b878b83ea0469ce1d71f5327f14fe3869f341173525a9",
+    "size": 157345,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
@@ -5281,6 +5281,10 @@
         {
           "id": "storage.kv",
           "reason": "Keep your canvas, and the changes you make offline, on this device"
+        },
+        {
+          "id": "collab.messages",
+          "reason": "Chat with the people on a shared canvas and mention them"
         }
       ],
       "roles": [
