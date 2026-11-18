@@ -50,6 +50,8 @@ it("sends native drag only for primary presses on empty chrome", () => {
   expect(postMessage).not.toHaveBeenCalled();
   vi.stubGlobal("__MINI__", { desktop: true, platform: "windows" });
   press(".topband"); press(".sidebar .drag");
+  expect(postMessage).toHaveBeenCalledTimes(2);
+  postMessage.mockClear();
   vi.stubGlobal("__MINI__", undefined);
   press(".topband");
   expect(postMessage).not.toHaveBeenCalled();

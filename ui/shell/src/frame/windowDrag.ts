@@ -1,7 +1,7 @@
 // WKWebView does not implement -webkit-app-region; ask the desktop on mouse-down.
 export function windowDrag(event: MouseEvent, region = event.currentTarget) {
   const w = window as Window & { __MINI__?: { desktop?: boolean; platform?: string }; ipc?: { postMessage(message: string): void } };
-  if (!w.__MINI__?.desktop || w.__MINI__.platform !== "macos" || !w.ipc || event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.defaultPrevented) return;
+  if (!w.__MINI__?.desktop || !(w.__MINI__.platform === "macos" || w.__MINI__.platform === "windows") || !w.ipc || event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.defaultPrevented) return;
   const target = event.target;
   if (!(target instanceof Element)) return;
   const interactive = target.closest('button, input, select, textarea, a, [role], [tabindex], [contenteditable], [draggable="true"], .nodrag, .selectable, .mono, .mono-box, pre, code');

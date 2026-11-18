@@ -104,7 +104,7 @@ Rejected: relaxing the membership check for same-portal cross-org and writing se
 | C | Bot work: bot registry, `work_state` queue, one trust gate, host router, report back, lead bot, personal driver, Teamboard and Agent UI | A |
 | D | Federation: outbox and inbox, loopback transport, keys, signing, policy, two-portal harness | A |
 
-Migration numbers are reserved so parallel work never collides: A 17–18, B 19–20, C 21–23, D 24–26.
+Migrations are one contiguous list. A lands first; B, C and D each append theirs and are renumbered at merge, so no test may pin a schema version number.
 
 ## Verification
 
