@@ -137,6 +137,8 @@ interface Handle {
   catching: Promise<void> | null;
   /** Another catch-up was asked for while one ran: its answer may predate the message that asked. */
   again: boolean;
+  /** history() answered: `last` is what the portal had then, even 0 for an empty conversation. */
+  loaded: boolean;
 }
 
 export function makeMessages(host: MessagesHost): MiniMessages {
@@ -337,8 +339,8 @@ export function makeMessages(host: MessagesHost): MiniMessages {
     handles.forEach((h) => {
       if (h.id !== d.conversation) return;
       // In order (or the first this handle sees): show it. A gap, or a message too large to ride along: fetch what is missing.
-      if (m && (h.last === 0 || m.seq <= h.last + 1)) emit(h, m);
-      else void catchUp(h, h.last || Math.max(0, (d.seq as number) - 1));
+      if (m && ((h.last === 0 && !h.loaded) || m.seq <= h.last + 1)) emit(h, m);
+      else void catchUp(h, h.loaded ? h.last : h.last || Math.max(0, (d.seq as number) - 1));
     });
   }
   function reconnect(): Promise<void> {
@@ -352,7 +354,7 @@ export function makeMessages(host: MessagesHost): MiniMessages {
     try {
       offs = [
         host.hostEvent("portal.message.created", onCreated),
-        host.hostEvent("portal.resync", () => { void reconnect(); handles.forEach((h) => { if (h.last) void catchUp(h, h.last); }); }),
+        host.hostEvent("portal.resync", () => { void reconnect(); handles.forEach((h) => { if (h.last || h.loaded) void catchUp(h, h.last); }); }),
       ];
     } catch { offs = null; /* the event socket is not open yet: the next call tries again */ }
   }
@@ -371,7 +373,7 @@ export function makeMessages(host: MessagesHost): MiniMessages {
   function open(id: string): ConversationHandle {
     if (typeof id !== "string" || !id) throw invalid("Open a conversation by its id.");
     listen();
-    const h: Handle = { id, target: target(), seen: new Set(), last: 0, messages: new Set(), errors: new Set(), catching: null, again: false };
+    const h: Handle = { id, target: target(), seen: new Set(), last: 0, messages: new Set(), errors: new Set(), catching: null, again: false, loaded: false };
     handles.add(h);
     return {
       id,
@@ -379,6 +381,7 @@ export function makeMessages(host: MessagesHost): MiniMessages {
         const r = await host.request<Record<string, unknown>>("GET", `${base}/conversations/${enc(id)}/messages${qs(h.target, { since, limit })}`);
         const got = (Array.isArray(r?.messages) ? r.messages : []).map(parseMessage).filter((m): m is Message => m !== null);
         for (const m of got) { h.seen.add(m.id); if (m.seq > h.last) h.last = m.seq; }
+        if (since === undefined || since <= h.last) h.loaded = true;
         const queued = (await load()).filter((i) => i.k === "message" && i.conversation === id).map(pendingOf);
         return [...got, ...queued];
       },
