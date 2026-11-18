@@ -60,7 +60,8 @@ export function seedState(workspace: string, now = Date.now()): PersonalState {
       notes: "Write a short plan in Notes, or start a blueprint in Builder: the goal, the first three steps and what done looks like. Move this card to Done when the draft exists.",
     }),
   ];
-  return { v: 1, seq: tasks.length, createdAt: now, tasks, comments: [] };
+  // the board's own starting points, written for its owner when it is first opened: theirs
+  return { v: 1, seq: tasks.length, createdAt: now, tasks: tasks.map((t) => ({ ...t, writtenBy: [OWNER_WRITER] })), comments: [] };
 }
 
 const validState = (v: unknown): v is PersonalState =>
@@ -240,6 +241,13 @@ const titleOk = (t: unknown): string => {
   return t.trim().slice(0, 200);
 };
 
+/** The board's owner, as a writer of a task (the Agent's `PERSONAL_OWNER`). */
+export const OWNER_WRITER = "me";
+/** Whether only the owner wrote a task's title and notes; a task from before writers were kept is not known to be theirs. */
+export const ownerWrote = (t: Pick<Task, "writtenBy">): boolean => !!t.writtenBy?.length && t.writtenBy.every((w) => w === OWNER_WRITER);
+// never trimmed: dropping a writer would make someone else's words the owner's
+const addWriter = (list: string[] | undefined, w: string): string[] => (list?.includes(w) ? list : [...(list ?? []), w]);
+
 /** The work a new assignee starts on a personal board: one of my bots' tasks is queued, anything else has none. */
 const workFor = (t: Pick<Task, "assignee">): TaskWork | null => (t.assignee && addressParts(t.assignee)?.kind === "bot" ? { state: "queued" } : null);
 
@@ -253,14 +261,15 @@ export interface PersonalWork {
 
 /**
  * A `BoardApi` over `storage.kv`. Writes are serialized through one queue per api, so quick changes in a row never
- * overwrite each other; each one reads the latest board, changes it and saves it.
+ * overwrite each other; each one reads the latest board, changes it and saves it. `writer`: who writes through it, the owner
+ * (`me`, the board view) or the app or agent whose action does (Team board's worker).
  */
-export function personalApi(store: KvStore, ctx: Pick<Ctx, "workspace">, clock: () => number = Date.now): BoardApi {
-  return personalBoard(store, ctx, clock).api;
+export function personalApi(store: KvStore, ctx: Pick<Ctx, "workspace">, clock: () => number = Date.now, writer: string = OWNER_WRITER): BoardApi {
+  return personalBoard(store, ctx, clock, writer).api;
 }
 
 /** The personal board's api and its work queue, sharing one write queue. */
-export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock: () => number = Date.now): { api: BoardApi; work: PersonalWork } {
+export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock: () => number = Date.now, writer: string = OWNER_WRITER): { api: BoardApi; work: PersonalWork } {
   const ws = ctx.workspace;
   const key = personalKey(ws);
   let queue: Promise<unknown> = Promise.resolve();
@@ -291,7 +300,7 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
         title: titleOk(t.title), column, order: s.tasks.filter((x) => x.column === column).reduce((m, x) => Math.max(m, x.order + 1), 0),
         notes: typeof t.notes === "string" ? t.notes.slice(0, 10_000) : "",
         ...assigneeOf(t.assignee, t.assigneeLabel), due: dueOk(t.due) ?? null, labels: t.labels ?? [],
-        fields: personalFields({}, t.fields), via: t.via ?? null,
+        fields: personalFields({}, t.fields), via: t.via ?? null, writtenBy: [writer],
         ...(milestoneRef(s, t.milestoneId) ? { milestoneId: milestoneRef(s, t.milestoneId) } : {}),
         ...(riskOk(t.risk) ? { risk: riskOk(t.risk) } : {}),
       });
@@ -316,6 +325,7 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
         fields: personalFields(cur.fields ?? {}, p.fields),
         updatedAt: now,
       };
+      if (next.title !== cur.title || next.notes !== cur.notes) next.writtenBy = addWriter(cur.writtenBy, writer);
       if (milestoneId !== undefined) { if (milestoneId) next.milestoneId = milestoneId; else delete next.milestoneId; }
       if (risk !== undefined) { if (risk) next.risk = risk; else delete next.risk; }
       // a new assignee starts over: one of my bots' tasks is queued again, anything earlier is dropped
@@ -443,32 +453,63 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
 /** What the Agent answered for one personal task (`agent.bot.work.v1 {op: "personal"}`). */
 export interface PersonalRun { state: "done" | "failed" | "waiting_owner"; text?: string; error?: string; botTitle?: string }
 
+/** One personal task's run: `started` when its owner pressed Start on a task someone else wrote. */
+export type RunPersonal = (botId: string, t: Task, o?: { started?: boolean }) => Promise<PersonalRun>;
+
+const WAITS_FOR_START = "An app or an agent wrote it, not you: start it yourself when you have read it.";
+
+/** Runs a task claimed and running here, and reports back on it as the bot. */
+async function runClaimed(board: { work: PersonalWork }, t: Task, bot: string, run: RunPersonal, started: boolean): Promise<void> {
+  let r: PersonalRun;
+  try {
+    r = started ? await run(bot, t, { started }) : await run(bot, t);
+  } catch (e) {
+    await board.work.move(t.id, "running", "failed", { error: e instanceof Error ? e.message : String(e) });
+    return;
+  }
+  if (r.state === "waiting_owner") await board.work.move(t.id, "running", "waiting_owner", { wait: "approval", error: "It stopped for an approval: run it with Agent to answer it." });
+  else if (r.state === "failed") await board.work.move(t.id, "running", "failed", { error: r.error ?? "The run failed." });
+  else {
+    await board.work.report(t.id, r.text ?? "Done.", t.assignee as BotAddress, r.botTitle ?? t.assigneeLabel ?? bot);
+    await board.work.move(t.id, "running", "done");
+  }
+}
+
+const myBot = (t: Task): string | null => {
+  const p = t.assignee ? addressParts(t.assignee) : null;
+  return p?.kind === "bot" && p.host === null ? p.bot : null;
+};
+
 /**
- * The personal board's queue, driven on this device: each queued task of one of my bots is claimed, run by the Agent (whose
- * work gate starts a personal board's task at once, held to Ask, stopping at the first approval), and reported back on the
- * task as the bot. Returns how many ran. A task another driver took meanwhile is left to it.
+ * The personal board's queue, driven on this device: each queued task of one of my bots is claimed, run by the Agent (held to
+ * Ask, stopping at the first approval), and reported back on the task as the bot. A task an app or an agent wrote (through
+ * Team board's actions) is not its owner's words: it waits for them to start it (`startPersonalWork`). Returns how many ran.
+ * A task another driver took meanwhile is left to it.
  */
-export async function drivePersonalWork(board: { api: BoardApi; work: PersonalWork }, run: (botId: string, t: Task) => Promise<PersonalRun>): Promise<number> {
+export async function drivePersonalWork(board: { api: BoardApi; work: PersonalWork }, run: RunPersonal): Promise<number> {
   const { tasks } = await board.api.board();
   let ran = 0;
   for (const t of tasks) {
-    const p = t.assignee ? addressParts(t.assignee) : null;
-    if (t.work?.state !== "queued" || p?.kind !== "bot" || p.host !== null) continue;
-    if (!(await board.work.move(t.id, "queued", "claimed")) || !(await board.work.move(t.id, "claimed", "running"))) continue;
-    ran++;
-    let r: PersonalRun;
-    try {
-      r = await run(p.bot, t);
-    } catch (e) {
-      await board.work.move(t.id, "running", "failed", { error: e instanceof Error ? e.message : String(e) });
+    const bot = myBot(t);
+    if (t.work?.state !== "queued" || !bot) continue;
+    if (!(await board.work.move(t.id, "queued", "claimed"))) continue;
+    if (!ownerWrote(t)) {
+      await board.work.move(t.id, "claimed", "waiting_owner", { wait: "start", error: WAITS_FOR_START });
       continue;
     }
-    if (r.state === "waiting_owner") await board.work.move(t.id, "running", "waiting_owner", { wait: "approval", error: "It stopped for an approval: run it with Agent to answer it." });
-    else if (r.state === "failed") await board.work.move(t.id, "running", "failed", { error: r.error ?? "The run failed." });
-    else {
-      await board.work.report(t.id, r.text ?? "Done.", t.assignee as BotAddress, r.botTitle ?? t.assigneeLabel ?? p.bot);
-      await board.work.move(t.id, "running", "done");
-    }
+    if (!(await board.work.move(t.id, "claimed", "running"))) continue;
+    ran++;
+    await runClaimed(board, t, bot, run, false);
   }
   return ran;
+}
+
+/** The owner starts a personal task that waits for them (someone else wrote it): run now, held to Ask. False when it no longer waits. */
+export async function startPersonalWork(board: { api: BoardApi; work: PersonalWork }, id: string, run: RunPersonal): Promise<boolean> {
+  const { task: t } = await board.api.task(id);
+  const bot = myBot(t);
+  if (!bot || t.work?.state !== "waiting_owner" || t.work.wait !== "start") return false;
+  if (!(await board.work.move(id, "waiting_owner", "claimed")) || !(await board.work.move(id, "claimed", "running"))) return false;
+  await runClaimed(board, t, bot, run, true);
+  return true;
 }

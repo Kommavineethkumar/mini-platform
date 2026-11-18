@@ -19,7 +19,7 @@ import { RISKS, agentGate, approvalError, approverName, blockedGate, milestoneOp
 
 const NEW_AGENT = "agent:+new";
 
-export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, agents, milestones = [], canApprove = false, onClose, onSaved, onCommented, onDeleted, onRunWithAgent, onBotAssigned }: {
+export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, agents, milestones = [], canApprove = false, onClose, onSaved, onCommented, onDeleted, onRunWithAgent, onBotAssigned, onStartWork }: {
   presenceRoom?: CollabRoom<unknown, unknown> | null;
   task: Task; data: BoardData; meId: string; api: BoardApi; today: string; agents: string[];
   /** The board's milestones, for the picker. */
@@ -29,6 +29,8 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
   onClose: () => void; onSaved: (t: Task) => void; onCommented: (id: string) => void; onDeleted: (id: string) => void;
   /** "Run with Agent": hands the task as it is saved to the Agent. */
   onRunWithAgent?: (t: Task) => void;
+  /** A personal board: start a bot's task that waits for its owner (an app or an agent wrote it). */
+  onStartWork?: (t: Task) => void;
   /** A task was given to a bot: on a personal board, this device's queue runs it. */
   onBotAssigned?: (t: Task) => void;
 }) {
@@ -255,7 +257,9 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
             {task.work && (
               <>
                 <span class="k">Bot work</span>
-                <span class="v" role="status"><Pill kind={workTone(task.work)} icon="agent">{workLabel(task.work)}</Pill>{task.work.error ? <span class="muted"> {task.work.error}</span> : null}</span>
+                <span class="v" role="status"><Pill kind={workTone(task.work)} icon="agent">{workLabel(task.work)}</Pill>{task.work.error ? <span class="muted"> {task.work.error}</span> : null}
+                  {onStartWork && task.work.state === "waiting_owner" && task.work.wait === "start" ? <> <Button size="sm" kind="primary" onClick={() => onStartWork(task)} title="Read the task first: the bot runs on it as it is">Start</Button></> : null}
+                </span>
               </>
             )}
             <label for="ts-due">Due</label>

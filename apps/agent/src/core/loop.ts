@@ -439,6 +439,9 @@ export async function runTurn(p: AgentPlatform, input: TurnInput): Promise<TurnR
 async function dispatchTurn(p: AgentPlatform, input: TurnInput): Promise<TurnResult> {
   // Only bot chats are enabled behind the durable cross-context claim. Subagents use separate histories.
   const existing = !input.options.parent && input.conversationId ? await new AgentStore(p.store).getConversation(input.conversationId) : undefined;
+  // A task's or a mail thread's chat holds work: whatever started this run in it (a team task, a personal board's task, mail,
+  // the owner typing there) and whatever it says it is, every action asks the owner first.
+  if (input.options.mail || input.options.work || existing?.workOf || existing?.mailOf) input = { ...input, options: { ...input.options, mode: stricterMode(input.options.mode, "ask") } };
   if (input.mustExist && !existing) throw Object.assign(new Error("That chat no longer exists."), { code: "not_found", detail: { conversation: input.conversationId } });
   if (!existing && !input.options.parent && input.conversationId) {
     const journal = await p.store.get<unknown>(K.outbox(input.conversationId));

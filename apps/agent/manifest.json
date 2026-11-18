@@ -735,8 +735,12 @@
           "botId": { "type": "string", "minLength": 1, "maxLength": 200 },
           "task": {
             "type": "object",
-            "properties": { "id": { "type": "string" }, "title": { "type": "string" }, "notes": { "type": "string" } }
-          }
+            "properties": {
+              "id": { "type": "string" }, "title": { "type": "string" }, "notes": { "type": "string" },
+              "writers": { "type": "array", "maxItems": 50, "items": { "type": "string", "maxLength": 200 }, "description": "personal: who wrote the title and notes, me for the owner on the board; anyone else's task waits for started." }
+            }
+          },
+          "started": { "type": "boolean", "description": "personal: the owner pressed Start on a task someone else wrote." }
         }
       },
       "output": { "type": "object" },

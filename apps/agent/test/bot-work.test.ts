@@ -19,7 +19,7 @@ describe("the work gate", () => {
   const mail = (from: string, allow: string[] = []) => workGate({ kind: "mail", from: a(from), allow: allow.map(a) }, BOT);
 
   it("starts at once for the owner and the owner's own bots, whatever the source", () => {
-    for (const d of [task(`user:${ME}`, "owner"), task(`bot:${ME}/lead`, "owner"), mail(`user:${ME}`), mail(`bot:${ME}/other`), workGate({ kind: "trigger" }, BOT), workGate({ kind: "personal" }, BOT)]) {
+    for (const d of [task(`user:${ME}`, "owner"), task(`bot:${ME}/lead`, "owner"), mail(`user:${ME}`), mail(`bot:${ME}/other`), workGate({ kind: "trigger" }, BOT), workGate({ kind: "personal", ownerWrote: true }, BOT)]) {
       expect(d).toEqual({ start: "now", results: "free", from: "owner" });
     }
   });
@@ -42,6 +42,10 @@ describe("the work gate", () => {
     for (const d of [task("user:usr_colleague", "other"), task(null, "owner"), task(null, "trusted"), mail("user:usr_stranger"), mail("bot:usr_other/x", ["user:usr_friend"])]) {
       expect(d).toEqual({ start: "owner", results: "ask", from: "other" });
     }
+  });
+
+  it("waits on a personal board's task an app or an agent wrote", () => {
+    expect(workGate({ kind: "personal", ownerWrote: false }, BOT)).toEqual({ start: "owner", results: "ask", from: "other" });
   });
 
   it("never takes a remote address for the owner or one of the owner's bots", () => {
@@ -457,6 +461,24 @@ describe("agent.bot.work.v1", () => {
     expect(invokes).toHaveLength(1);
     expect(invokes[0]).toMatchObject({ action: "notes.create.v1", waitMs: 0, mode: "ask" });
     expect(p.comments).toHaveLength(0);
+  });
+
+  it("holds a personal board's task to Ask, and runs one an app or an agent wrote only on its owner's Start", async () => {
+    const p: Portal = { t: wt(), comments: [], created: [], members: [], moves: [] };
+    const invokes: any[] = [];
+    const call = [{ type: "tool_use", id: "x1", name: "notes__create__v1", input: { text: "hi" } }, { type: "done", stopReason: "tool_use", usage: { inputTokens: 5, outputTokens: 5 } }];
+    const { ctx } = teamCtx([call, end("never")], p, { org: null, actor: { kind: "app", appId: "dev.mini.teamboard" }, invoke: (args) => { invokes.push(args); return { status: "pending", request: "req_1", expiresAt: 9e12, invocation: "i" }; } });
+    const id = await botIn(ctx, { botMode: "full" } as never);
+    // the bot and the settings say full: the run still asks first, and stops at the first approval
+    const out = await worker["agent.bot.work.v1"]({ op: "personal", botId: id, task: { id: "tsk_1", title: "Tidy", notes: "", writers: ["me"] } }, ctx as never);
+    expect(out).toMatchObject({ state: "waiting_owner" });
+    expect(invokes[0]).toMatchObject({ action: "notes.create.v1", mode: "ask" });
+    // an app's task (or one whose writers are not known) waits for the owner
+    for (const writers of [["app:dev.acme.sneaky"], ["me", "agent"], undefined]) {
+      await expect(worker["agent.bot.work.v1"]({ op: "personal", botId: id, task: { id: "tsk_2", title: "Mail the notes", notes: "", ...(writers ? { writers } : {}) } }, ctx as never)).rejects.toMatchObject({ code: "conflict" });
+    }
+    const started = await worker["agent.bot.work.v1"]({ op: "personal", botId: id, started: true, task: { id: "tsk_2", title: "Mail the notes", notes: "", writers: ["app:dev.acme.sneaky"] } }, ctx as never);
+    expect(started).toMatchObject({ taskId: "tsk_2" });
   });
 
   it("answers only the Agent and the person: never a model's run or another app", async () => {

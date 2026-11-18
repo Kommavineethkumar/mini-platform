@@ -12,7 +12,7 @@ import { CardField, FieldControl } from "./fields";
 import { BoardSettings } from "./BoardSettings";
 import { ChooseTemplateCard } from "./Templates";
 import { onSidebarActivate, syncSidebar } from "./sidebar";
-import { PERSONAL_ME, drivePersonalWork, personalBoard } from "./personal";
+import { PERSONAL_ME, drivePersonalWork, personalBoard, startPersonalWork } from "./personal";
 import { runPersonalTask } from "./bots";
 import type { KvStore } from "./personal";
 import { agentHandoff, runBlockedReason } from "./handoff";
@@ -124,7 +124,14 @@ export function Board({ ctx }: { ctx: Ctx }) {
     driving.current = true;
     try { if (await drivePersonalWork(local, runPersonalTask)) await load(true); }
     catch { /* the Agent is not here: the tasks stay queued */ }
-    finally { driving.current = false; }
+    finally { driving.current = false; await load(true); }
+  }, [local, load]);
+  // the owner starts a personal task an app or an agent wrote, having read it in the sheet
+  const startWork = useCallback(async (t: Task) => {
+    if (!local) return;
+    try { await startPersonalWork(local, t.id, runPersonalTask); }
+    catch (e) { setError(explain(e)); }
+    finally { await load(true); }
   }, [local, load]);
 
   // an organisation board follows the portal's change feed through the host, so a teammate's change shows within a second
@@ -542,7 +549,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
 
       {data && open && (
         <TaskSheet presenceRoom={presenceRoom} key={open.id} task={open} data={data} meId={meId} api={api} today={today} agents={agentNames(tasks, defs)} milestones={milestones} canApprove={canApprove}
-          onClose={() => setOpenId(null)} onSaved={afterSave} onRunWithAgent={onRun} onBotAssigned={() => void drive()} onCommented={(id) => setData((d) => (d ? { ...d, tasks: d.tasks.map((x) => (x.id === id ? { ...x, commentCount: x.commentCount + 1 } : x)) } : d))}
+          onClose={() => setOpenId(null)} onSaved={afterSave} onRunWithAgent={onRun} onBotAssigned={() => void drive()} {...(local ? { onStartWork: (t: Task) => void startWork(t) } : {})} onCommented={(id) => setData((d) => (d ? { ...d, tasks: d.tasks.map((x) => (x.id === id ? { ...x, commentCount: x.commentCount + 1 } : x)) } : d))}
           onDeleted={(id) => { setOpenId(null); setData((d) => (d ? { ...d, tasks: d.tasks.filter((x) => x.id !== id) } : d)); mini.ui.toast("Task deleted"); void sync(true); }} />
       )}
       {data && settingsOpen && <BoardSettings api={api} data={data} today={today} onClose={() => setSettingsOpen(false)} onSaved={() => void load()} />}

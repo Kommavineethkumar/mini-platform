@@ -77,7 +77,8 @@ describe("a personal board's task", () => {
     sdk.mini.call.mockResolvedValueOnce({ state: "done", text: "Shipped.", runId: "r1", botTitle: "Scout" });
     const out = await runPersonalTask("bbb", task);
     expect(sdk.mini.call).toHaveBeenCalledTimes(1);
-    expect(sdk.mini.call).toHaveBeenCalledWith("agent.bot.work.v1", { op: "personal", botId: "bbb", task: { id: "tsk_1", title: "Ship it", notes: "n" } });
+    // who wrote it goes with it (none known here: the Agent then waits for the owner's Start)
+    expect(sdk.mini.call).toHaveBeenCalledWith("agent.bot.work.v1", { op: "personal", botId: "bbb", task: { id: "tsk_1", title: "Ship it", notes: "n", writers: [] } });
     expect(out).toMatchObject({ state: "done", text: "Shipped." });
   });
   it("refuses an answer that does not say how it went", async () => {

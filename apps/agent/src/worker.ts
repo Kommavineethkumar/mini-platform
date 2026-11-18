@@ -82,7 +82,7 @@ import { botsWidget, needsYouWidget, runsWidget } from "./core/widgets";
 import type { Address, BotAddress } from "@mini/types";
 import { mailThreadChat, mailThreadId, syncThreadSettings, updateBotMail } from "./core/mail";
 import { MailWatcher } from "./core/mail-watch";
-import { syncWorkSettings, taskPrompt, workChat, workChatId, workGate, type WorkTask } from "./core/work";
+import { personalOwnerWrote, syncWorkSettings, taskPrompt, workChat, workChatId, workGate, type WorkTask } from "./core/work";
 import { declineWaiting, heldReport, postHeld, runTask, startWaiting, type WorkHost } from "./core/work-run";
 import { assignPort, portalMail, workerPortal, workPortal, type PortalCall } from "./platform/work";
 
@@ -1024,9 +1024,11 @@ interface BotWorkInput {
   host?: string;
   /** `post`: the report as the owner read it, posted exactly. */
   text?: string;
-  /** `personal`: the bot and the task of a personal board (which only this device holds). */
+  /** `personal`: the bot and the task of a personal board (which only this device holds), with who wrote it. */
   botId?: string;
-  task?: { id?: string; title?: string; notes?: string };
+  task?: { id?: string; title?: string; notes?: string; writers?: unknown[] };
+  /** `personal`: the owner pressed Start on a task someone else wrote. */
+  started?: boolean;
 }
 
 const WORK_OPS = ["run", "start", "held", "post", "decline", "mail", "personal"] as const;
@@ -1073,7 +1075,8 @@ async function headlessBotRun(ctx: WorkerCtx, bot: Conversation, chatId: string,
     options: {
       memoryConfig: cfg.memoryConfig,
       context: { workspace: ctx.context?.workspace, project: ctx.context?.project, org: ctx.context?.org },
-      mode: effectiveMode(cfg.mode, undefined, bot),
+      // every work run is held to Ask, whatever the bot or the settings say (the loop holds its chat to it too)
+      mode: stricterMode(effectiveMode(cfg.mode, undefined, bot), "ask"),
       provider,
       model: modelId,
       primaryModel: bot.botModel ?? cfg.model ?? undefined,
@@ -1189,10 +1192,14 @@ async function personalWork(input: BotWorkInput, ctx: WorkerCtx, store: AgentSto
   const bot = await store.getConversation(botId);
   if (!bot?.bot) throw notFound("That bot is not on this device.", { conversation: botId });
   const address = `bot:me/${botId}` as BotAddress;
-  if (workGate({ kind: "personal" }, address).start !== "now") throw invalid("This work waits for its owner.");
+  // an app or an agent may have written it (Team board's actions): then only the owner's Start runs it
+  const ownerWrote = personalOwnerWrote(Array.isArray(t?.writers) ? t.writers : undefined);
+  if (workGate({ kind: "personal", ownerWrote }, address).start !== "now" && input?.started !== true) {
+    throw Object.assign(new Error("Someone other than you wrote this task (an app or an agent): it waits for you to start it."), { code: "conflict", detail: { reason: "waits_for_owner" } });
+  }
   const task: WorkTask = { id, title, notes: typeof t?.notes === "string" ? t.notes.slice(0, 10_000) : "", assignee: address, assignedBy: null, workspaceId: "", projectId: null, column: "", depth: 0, work: null, bot: null };
   const chat = await ensureWorkChat(store, bot, id);
-  const r = await headlessBotRun(ctx, bot, chat, taskPrompt(task, address, { personal: true }), { triggerSource: `task:${id}` });
+  const r = await headlessBotRun(ctx, bot, chat, taskPrompt(task, address, { personal: { ownerWrote } }), { triggerSource: `task:${id}` });
   const state = r.needsOwner ? "waiting_owner" : r.status === "done" ? "done" : "failed";
   return { taskId: id, state, ...(state === "waiting_owner" ? { wait: "approval" } : {}), text: r.text, runId: r.runId, ...(r.error ? { error: r.error } : {}), botTitle: bot.title };
 }

@@ -95,6 +95,14 @@ export function viaOf(actor: Actor): string | undefined {
   return undefined;
 }
 
+/** Who writes through an action, on a personal board: its owner (`me`) when they invoke it themselves, else the app or agent. */
+export function writerOf(actor: Actor): string {
+  if (actor.kind === "user" || actor.kind === "system") return "me";
+  if (actor.kind === "app") return `app:${actor.appId || "unknown"}`;
+  if (actor.kind === "external") return `external:${(actor.name || actor.agentId || "unknown").slice(0, 80)}`;
+  return "agent";
+}
+
 /** `storage.kv` as the personal board's store. */
 export function workerStore(ctx: Pick<WorkerCtx, "cap">): KvStore {
   return {
@@ -106,7 +114,7 @@ export function workerStore(ctx: Pick<WorkerCtx, "cap">): KvStore {
 /** Outside an organisation (a local workspace) there is no portal: the board is the personal one on this device. */
 export const isPersonal = (ctx: Pick<WorkerCtx, "context">): boolean => !inOrganisation(ctx.context as Ctx);
 
-const need = (ctx: WorkerCtx): BoardApi => (isPersonal(ctx) ? personalApi(workerStore(ctx), ctx.context as Ctx) : boardApi(capClient(ctx), ctx.context as Ctx));
+const need = (ctx: WorkerCtx): BoardApi => (isPersonal(ctx) ? personalApi(workerStore(ctx), ctx.context as Ctx, Date.now, writerOf(ctx.actor)) : boardApi(capClient(ctx), ctx.context as Ctx));
 
 /** The caller's own portal user id, fetched only when the assignee says "me". */
 async function meFor(ctx: WorkerCtx, assignee: unknown): Promise<string> {

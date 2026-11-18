@@ -38,8 +38,11 @@ export type WorkSource =
   | { kind: "task"; assignedBy: Address | null; trust?: TaskTrust }
   /** A trigger fired on the owner's device (a schedule, an app's event, a webhook the owner set up). */
   | { kind: "trigger" }
-  /** A task on the owner's personal board, which only the owner's device holds. */
-  | { kind: "personal" };
+  /**
+   * A task on the owner's personal board, which only the owner's device holds. `ownerWrote`: the owner wrote its title and
+   * notes on the board themselves; one an app or an agent wrote (Team board's actions) is not their words.
+   */
+  | { kind: "personal"; ownerWrote: boolean };
 
 export interface WorkDecision {
   /** `now`: the bot starts. `owner`: it waits until its owner starts it. */
@@ -63,7 +66,8 @@ const OTHER: WorkDecision = { start: "owner", results: "ask", from: "other" };
  * | task     | every assigner and writer the owner's or inside `accepts_from`    | now    | ask               |
  * | task     | any assigner or writer outside it, remote, or an agent or app     | owner  | ask               |
  * | trigger  | the owner's device                                                | now    | free              |
- * | personal | the owner's own board                                             | now    | free              |
+ * | personal | the owner's own board, written by the owner                       | now    | free              |
+ * | personal | the owner's own board, written by an app or an agent              | owner  | ask               |
  * | any      | anyone else, remote, or unknown                                   | owner  | ask               |
  *
  * A task's assigners and writers are decided by the portal (`trust`); the assigner is checked here as well, so a portal
@@ -72,8 +76,9 @@ const OTHER: WorkDecision = { start: "owner", results: "ask", from: "other" };
 export function workGate(source: WorkSource, bot: BotAddress): WorkDecision {
   switch (source.kind) {
     case "trigger":
-    case "personal":
       return OWNER;
+    case "personal":
+      return source.ownerWrote ? OWNER : OTHER;
     case "mail":
       if (isOwnAddress(source.from, bot)) return OWNER;
       return isLocalAddress(source.from) && (source.allow ?? []).includes(source.from) ? TRUSTED : OTHER;
@@ -88,6 +93,11 @@ export function workGate(source: WorkSource, bot: BotAddress): WorkDecision {
 
 const TRUST_ORDER: readonly TaskTrust[] = ["owner", "trusted", "other"];
 const worst = (a: TaskTrust, b: TaskTrust): TaskTrust => (TRUST_ORDER.indexOf(a) >= TRUST_ORDER.indexOf(b) ? a : b);
+
+/** Who wrote a personal board's task: `me` (the owner, on the board), or an app or agent (`app:<id>`, `agent`, `external:<name>`). */
+export const PERSONAL_OWNER = "me";
+/** Whether the owner alone wrote a personal board's task. Unknown writers (a task saved before they were kept) are not the owner. */
+export const personalOwnerWrote = (writers: readonly unknown[] | undefined): boolean => !!writers?.length && writers.every((w) => w === PERSONAL_OWNER);
 
 /** The gate for a task as the portal sent it. */
 export const taskGate = (t: Pick<WorkTask, "assignedBy" | "trust">, bot: BotAddress): WorkDecision => workGate({ kind: "task", assignedBy: t.assignedBy, trust: t.trust }, bot);
@@ -164,15 +174,15 @@ export type WorkWait = "start" | "approval" | "result";
 export type WorkError = "bot_missing" | "circuit_open" | "not_started" | "run_failed" | "run_stopped" | "declined" | "host_gave_up";
 
 /** The task as the run's prompt: quoted, with how to report. */
-export function taskPrompt(t: WorkTask, bot: BotAddress, o: { assignTool?: string; personal?: boolean } = {}): string {
-  const who = t.assignedBy ? `${t.assignedBy}${t.assignedByName ? ` (${t.assignedByName.slice(0, 80)})` : ""}` : "someone on the board";
-  const own = o.personal || taskGate(t, bot).from === "owner";
+export function taskPrompt(t: WorkTask, bot: BotAddress, o: { assignTool?: string; personal?: { ownerWrote: boolean } } = {}): string {
+  const who = o.personal ? "an app or an agent that wrote on your owner's personal board" : t.assignedBy ? `${t.assignedBy}${t.assignedByName ? ` (${t.assignedByName.slice(0, 80)})` : ""}` : "someone on the board";
+  const own = o.personal ? o.personal.ownerWrote : taskGate(t, bot).from === "owner";
   const block = untrustedBlock({
     tag: "task",
     attrs: { id: t.id, from: t.assignedBy ?? "", depth: t.depth },
-    who: o.personal ? "their personal board" : own ? "a team board" : who,
+    who: o.personal && own ? "their personal board" : own ? "a team board" : who,
     owner: own,
-    also: own ? "" : "Your answer is posted on the task only once your owner approves it.",
+    also: own ? "" : o.personal ? "Your owner started it themselves; still ask them before anything it asks that your role does not cover." : "Your answer is posted on the task only once your owner approves it.",
     header: [`Task: ${t.title.replace(/\s+/g, " ").slice(0, 200)}`],
     body: (t.notes || "(no notes)").slice(0, 10_000),
   });
