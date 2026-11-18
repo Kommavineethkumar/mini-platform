@@ -305,7 +305,7 @@ collab_entries(room_pk…, ns 'e'|'a', key, value_json, seq, by_user, at, tomb) 
 | `POST …/{room}/presence` body `WirePresence` | Heartbeat; not stored, not audited | can see the scope |
 | `DELETE …/{room}` | Drop a room | owner, admin, manager of the scope |
 
-Limits: 64 KB per entry, 2 000 entries and 4 MB per room, 50 ops per request, 20 requests/s per session. Over-limit → `413` / `429` → `collab_too_large` / retried with backoff.
+Limits: 64 KB per entry, 2 000 entries and 4 MB per room, 50 ops per request; the portal sets no per-session request rate on room ops. Over-limit → `413` → `collab_too_large`. A `429` or `5xx` (from a proxy in front of the portal, say) keeps the ops queued and retries them after `Retry-After`, else with backoff (collaboration-framework.md § Canvas rendering).
 
 Events on the existing org feed (`events::translate` gets three lines), audience "who can see the scope", re-checked per delivery as today:
 
