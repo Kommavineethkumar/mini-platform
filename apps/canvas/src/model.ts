@@ -1,8 +1,9 @@
 // The canvas document: one room entry per shape (docs/design/collaboration-framework.md, "Data shapes"), and the pure
 // rules for changing it. Creating and deleting are explicit ops: an update to an id that is not there does nothing, so
 // a late edit can never bring back a shape someone deleted. Undo keeps a deleted shape's props, so only the person who
-// deleted it can bring it back.
+// deleted it can bring it back. A shape's x, y are relative to its parent frame, so moving a frame is one write.
 import { between, validPos } from "./fractional";
+import { IDENTITY, apply, applyLinear, invert, localMatrix, multiply, placementOf, type Mat, type Pt } from "./transform";
 
 export type ShapeKind = "rect" | "ellipse" | "text" | "frame";
 export const SHAPE_KINDS: readonly ShapeKind[] = ["rect", "ellipse", "text", "frame"];
@@ -17,6 +18,7 @@ export interface Shape {
   kind: ShapeKind;
   /** The parent and the position among its children are one property, so they always change together. */
   parent: { id: ParentId; pos: string };
+  /** The top-left corner in the parent frame's space: relative to its origin (the canvas origin at the root). */
   x: number; y: number; w: number; h: number; rot: number;
   fill: Fill; stroke: Fill;
   text?: string;
@@ -208,34 +210,60 @@ export function removeOps(tree: Tree, ids: ShapeId[]): DocOp[] {
 }
 
 export const center = (s: Rect) => ({ x: s.x + s.w / 2, y: s.y + s.h / 2 });
-const inside = (p: { x: number; y: number }, r: Rect) => p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
 
-/** The topmost frame under a point, leaving out `skip` (what is being moved). */
-export function frameAt(doc: Doc, tree: Tree, p: { x: number; y: number }, skip: ReadonlySet<ShapeId> = new Set()): ParentId {
+/** Where shapes are on the canvas, for one version of the doc (spatial.ts `Layout` keeps it). */
+export interface World {
+  readonly doc: Doc;
+  readonly tree: Tree;
+  /** From a shape's own box to canvas coordinates: the transforms up its parent chain. */
+  transform(id: ShapeId): Mat | undefined;
+}
+/** The space the children of `parent` are placed in. */
+export const frameMatrix = (w: World, parent: ParentId): Mat => (parent === "root" ? IDENTITY : w.transform(parent) ?? IDENTITY);
+/** A canvas point in the space of `parent`'s children. */
+export const toLocal = (w: World, parent: ParentId, p: Pt): Pt => apply(invert(frameMatrix(w, parent)), p);
+
+/** The topmost frame under a canvas point, leaving out `skip` (what is being moved). */
+export function frameAt(w: World, p: Pt, skip: ReadonlySet<ShapeId> = new Set()): ParentId {
+  const { doc, tree } = w;
   for (let i = tree.order.length - 1; i >= 0; i--) {
     const id = tree.order[i]!, s = doc.get(id)!;
-    if (s.kind === "frame" && !skip.has(id) && inside(p, s)) return id;
+    if (s.kind !== "frame" || skip.has(id)) continue;
+    const q = apply(invert(w.transform(id)!), p);
+    if (q.x >= 0 && q.x <= s.w && q.y >= 0 && q.y <= s.h) return id;
   }
   return "root";
 }
 
 /**
- * Moved shapes go into the frame their centre was dropped on (or out to the root). Every reparent writes a new `pos`
- * too: the portal merges nested fields one by one, and a fresh `pos` keeps the pair from being merged apart.
+ * Move shapes by a canvas offset. Only the top-level ones are written: a frame carries what it holds. With `drop`, each
+ * lands in the frame under its centre (or out on the root), and its parent, a new position there and its x, y in the new
+ * parent's space go in one write, so it stays where it was dropped. Every reparent writes a new `pos` too: the portal
+ * merges nested fields one by one, and a fresh `pos` keeps the pair from being merged apart.
  */
-export function dropOps(doc: Doc, ids: ShapeId[]): DocOp[] {
-  let scratch = doc;
+export function moveOps(w: World, ids: ShapeId[], dx: number, dy: number, drop: boolean): DocOp[] {
+  const { doc, tree } = w;
+  const top = topLevel(tree, ids.filter((id) => doc.has(id)));
+  const moving = new Set(withContents(tree, top));
+  const front = new Map<ParentId, string>();
   const ops: DocOp[] = [];
-  const tree = buildTree(doc);
-  const moving = new Set(withContents(tree, ids));
-  for (const id of ids) {
-    const s = scratch.get(id);
-    if (!s) continue;
-    const target = frameAt(scratch, tree, center(s), moving);
-    if (target === tree.parents.get(id)) continue;
-    const op: DocOp = { op: "update", id, patch: { parent: { id: target, pos: edgePos(scratch, buildTree(scratch), target, "front") } } };
-    ops.push(op);
-    scratch = applyOp(scratch, op);
+  for (const id of top) {
+    const s = doc.get(id)!, parent = tree.parents.get(id)!, space = frameMatrix(w, parent);
+    const by = applyLinear(invert(space), { x: dx, y: dy });
+    const moved = { ...s, x: s.x + by.x, y: s.y + by.y };
+    let patch: Partial<Shape> = { x: Math.round(moved.x), y: Math.round(moved.y) };
+    if (drop) {
+      const world = multiply(space, localMatrix(moved));
+      const target = frameAt(w, apply(world, { x: s.w / 2, y: s.h / 2 }), moving);
+      if (target !== parent) {
+        const at = placementOf(multiply(invert(frameMatrix(w, target)), world), s.w, s.h);
+        const last = front.get(target);
+        const pos = last ? between(last, null) : edgePos(doc, tree, target, "front");
+        front.set(target, pos);
+        patch = { parent: { id: target, pos }, x: Math.round(at.x), y: Math.round(at.y), ...(Math.abs(at.rot - s.rot) > 1e-9 ? { rot: at.rot } : {}) };
+      }
+    }
+    if (patch.parent || patch.x !== s.x || patch.y !== s.y) ops.push({ op: "update", id, patch });
   }
   return ops;
 }

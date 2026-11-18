@@ -1,19 +1,13 @@
-// A uniform grid over shape bounds: which shapes the viewport can see, and which ones lie under the pointer, without
-// looking at every shape. Bounds are world coordinates.
-import type { Doc, Rect, Shape, ShapeId } from "./model";
+// Where shapes are on the canvas. `Layout` derives every shape's world transform from its parent chain, once per doc
+// version, and keeps a uniform grid over world bounds: which shapes the viewport can see, and which ones lie under the
+// pointer, without looking at every shape.
+import { buildTree, type Doc, type ParentId, type Rect, type Shape, type ShapeId, type Tree, type World } from "./model";
 import type { Handle } from "./tools";
+import { IDENTITY, apply, boxBounds, invert, isTranslation, localMatrix, multiply, sameMat, type Mat, type Pt } from "./transform";
 
 export const CELL = 256;
 /** A shape this many cells big lives in one list checked on every query instead of in thousands of cells. */
 const MAX_CELLS = 256;
-
-/** The axis-aligned box around a shape, rotation included. */
-export function bounds(s: Pick<Shape, "x" | "y" | "w" | "h" | "rot">): Rect {
-  if (!s.rot) return { x: s.x, y: s.y, w: s.w, h: s.h };
-  const c = Math.cos(s.rot), n = Math.sin(s.rot), cx = s.x + s.w / 2, cy = s.y + s.h / 2;
-  const hw = (Math.abs(s.w * c) + Math.abs(s.h * n)) / 2, hh = (Math.abs(s.w * n) + Math.abs(s.h * c)) / 2;
-  return { x: cx - hw, y: cy - hh, w: hw * 2, h: hh * 2 };
-}
 
 export const intersects = (a: Rect, b: Rect) => a.x <= b.x + b.w && b.x <= a.x + a.w && a.y <= b.y + b.h && b.y <= a.y + a.h;
 
@@ -66,35 +60,96 @@ export class GridIndex {
   }
 }
 
-/** Index every shape of a doc. */
-export function indexDoc(doc: Doc, index = new GridIndex()): GridIndex {
-  for (const [id, s] of doc) index.set(id, bounds(s));
-  return index;
+/** A shape and the transform it is drawn with. */
+export interface Placed { shape: Shape; m: Mat }
+
+const moves = (a: Shape, b: Shape) => a.x !== b.x || a.y !== b.y || a.w !== b.w || a.h !== b.h || a.rot !== b.rot;
+
+/**
+ * Every shape's world transform and world bounds for one version of the doc. `update` moves it to the next version and
+ * re-places only the shapes whose transform changed: a moved frame and what it holds, not the rest of the canvas.
+ */
+export class Layout implements World {
+  readonly index = new GridIndex();
+  private world = new Map<ShapeId, Mat>();
+  private box = new Map<ShapeId, Rect>();
+
+  constructor(public doc: Doc = new Map(), public tree: Tree = buildTree(doc)) {
+    for (const id of tree.children.get("root") ?? []) this.place(id, IDENTITY, true);
+  }
+
+  transform(id: ShapeId): Mat | undefined { return this.world.get(id); }
+  /** The axis-aligned world box around the shape, rotation included. */
+  bounds(id: ShapeId): Rect | undefined { return this.box.get(id); }
+  /** The space the children of `parent` are placed in. */
+  space(parent: ParentId): Mat { return parent === "root" ? IDENTITY : this.world.get(parent) ?? IDENTITY; }
+  /** The shape's box before its own rotation, in canvas coordinates: what resizing and the text field work on. */
+  rectOf(id: ShapeId): Rect | undefined {
+    const s = this.doc.get(id);
+    if (!s) return undefined;
+    const at = apply(this.space(this.tree.parents.get(id) ?? "root"), s);
+    return { x: at.x, y: at.y, w: s.w, h: s.h };
+  }
+
+  /**
+   * The next version of the doc. A shape is re-placed when its own geometry changed or its parent as drawn did (a frame
+   * deleted under it, a loop formed or broken), and its contents only when its transform really moved.
+   */
+  update(doc: Doc): void {
+    const before = this.doc, was = this.tree, tree = buildTree(doc);
+    this.doc = doc; this.tree = tree;
+    for (const id of before.keys()) if (!doc.has(id)) { this.world.delete(id); this.box.delete(id); this.index.delete(id); }
+    const dirty: ShapeId[] = [];
+    for (const [id, s] of doc) {
+      const old = before.get(id);
+      if (!old || (old !== s && moves(old, s)) || was.parents.get(id) !== tree.parents.get(id)) dirty.push(id);
+    }
+    dirty.sort((a, b) => tree.rank.get(a)! - tree.rank.get(b)!);
+    for (const id of dirty) this.place(id, this.space(tree.parents.get(id)!), false);
+  }
+
+  private place(id: ShapeId, space: Mat, all: boolean): void {
+    const s = this.doc.get(id)!, m = multiply(space, localMatrix(s)), old = this.world.get(id);
+    this.world.set(id, m);
+    const b = boxBounds(m, s.w, s.h);
+    this.box.set(id, b);
+    this.index.set(id, b);
+    if (!all && old && sameMat(old, m)) return;
+    for (const c of this.tree.children.get(id) ?? []) this.place(c, m, all);
+  }
+
+  /** Where shapes would be drawn if `changes` were applied: the changed shapes and everything they hold. */
+  preview(changes: ReadonlyMap<ShapeId, Shape>): Map<ShapeId, Placed> {
+    const out = new Map<ShapeId, Placed>();
+    const place = (id: ShapeId, space: Mat) => {
+      const shape = changes.get(id) ?? this.doc.get(id)!, m = multiply(space, localMatrix(shape));
+      out.set(id, { shape, m });
+      for (const c of this.tree.children.get(id) ?? []) place(c, m);
+    };
+    const roots = [...changes.keys()].filter((id) => this.doc.has(id)).sort((a, b) => this.tree.rank.get(a)! - this.tree.rank.get(b)!);
+    for (const id of roots) if (!out.has(id)) place(id, this.space(this.tree.parents.get(id)!));
+    return out;
+  }
 }
 
-/** Whether a world point is on the shape, with `slop` world units of tolerance for thin things. */
-export function contains(s: Shape, px: number, py: number, slop = 0): boolean {
-  let x = px, y = py;
-  if (s.rot) {
-    const cx = s.x + s.w / 2, cy = s.y + s.h / 2, c = Math.cos(-s.rot), n = Math.sin(-s.rot);
-    x = cx + (px - cx) * c - (py - cy) * n;
-    y = cy + (px - cx) * n + (py - cy) * c;
-  }
+/** Whether a world point is on the shape drawn with `m`, with `slop` world units of tolerance for thin things. */
+export function contains(s: Shape, m: Mat, px: number, py: number, slop = 0): boolean {
+  const { x, y }: Pt = isTranslation(m) ? { x: px - m[4], y: py - m[5] } : apply(invert(m), { x: px, y: py });
   if (s.kind === "ellipse") {
     const rx = s.w / 2 + slop, ry = s.h / 2 + slop;
     if (rx <= 0 || ry <= 0) return false;
-    const dx = (x - s.x - s.w / 2) / rx, dy = (y - s.y - s.h / 2) / ry;
+    const dx = (x - s.w / 2) / rx, dy = (y - s.h / 2) / ry;
     return dx * dx + dy * dy <= 1;
   }
-  return x >= s.x - slop && x <= s.x + s.w + slop && y >= s.y - slop && y <= s.y + s.h + slop;
+  return x >= -slop && x <= s.w + slop && y >= -slop && y <= s.h + slop;
 }
 
 /** The topmost shape under a point, by paint rank. */
-export function hitTest(doc: Doc, index: GridIndex, rank: ReadonlyMap<ShapeId, number>, px: number, py: number, slop = 0): ShapeId | null {
+export function hitTest(layout: Layout, px: number, py: number, slop = 0): ShapeId | null {
   let best: ShapeId | null = null, top = -1;
-  for (const id of index.query({ x: px - slop, y: py - slop, w: slop * 2, h: slop * 2 })) {
-    const s = doc.get(id), r = rank.get(id) ?? -1;
-    if (s && r > top && contains(s, px, py, slop)) { best = id; top = r; }
+  for (const id of layout.index.query({ x: px - slop, y: py - slop, w: slop * 2, h: slop * 2 })) {
+    const s = layout.doc.get(id), m = layout.transform(id), r = layout.tree.rank.get(id) ?? -1;
+    if (s && m && r > top && contains(s, m, px, py, slop)) { best = id; top = r; }
   }
   return best;
 }
@@ -111,13 +166,11 @@ export function handleAt(r: Rect, px: number, py: number, slop: number): Handle 
 }
 
 /** Shapes wholly inside a marquee. */
-export function within(doc: Doc, index: GridIndex, r: Rect): ShapeId[] {
+export function within(layout: Layout, r: Rect): ShapeId[] {
   const out: ShapeId[] = [];
-  for (const id of index.query(r)) {
-    const s = doc.get(id);
-    if (!s) continue;
-    const b = bounds(s);
-    if (b.x >= r.x && b.y >= r.y && b.x + b.w <= r.x + r.w && b.y + b.h <= r.y + r.h) out.push(id);
+  for (const id of layout.index.query(r)) {
+    const b = layout.bounds(id);
+    if (b && b.x >= r.x && b.y >= r.y && b.x + b.w <= r.x + r.w && b.y + b.h <= r.y + r.h) out.push(id);
   }
   return out;
 }

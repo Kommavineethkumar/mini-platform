@@ -271,6 +271,88 @@ describe("Canvas in a team workspace", () => {
     expect(rectsDrawn()).not.toContainEqual([30, 5, 100, 100]);
   });
 
+  /** Asha's frame at (100, 100) holding two shapes, placed relative to its corner. */
+  const frameWithTwo = (asha: CanvasRoom) => asha.batch([
+    { op: "set", id: "asha1:1", value: rect({ kind: "frame", x: 100, y: 100, w: 300, h: 200 }), ifSeq: 0 },
+    { op: "set", id: "asha1:2", value: rect({ x: 20, y: 20, w: 50, h: 50, parent: { id: "asha1:1", pos: "V" } }), ifSeq: 0 },
+    { op: "set", id: "asha1:3", value: rect({ x: 100, y: 50, w: 40, h: 40, parent: { id: "asha1:1", pos: "W" } }), ifSeq: 0 },
+  ]);
+  /** What the canvas draws now. */
+  const repaint = async (asha: CanvasRoom) => { drawn.length = 0; asha.setPresence({ cursor: { x: Math.random(), y: 1 } }); await tick(150); return rectsDrawn(); };
+
+  it("moving a frame is one write whatever it holds, and its live drag carries only the frame", async () => {
+    const asha = await teammate();
+    await frameWithTwo(asha);
+    await mount(teamScope("member"));
+    expect(await repaint(asha)).toEqual(expect.arrayContaining([[100, 100, 300, 200], [120, 120, 50, 50], [200, 150, 40, 40]]));
+    // Select the frame and one of its shapes, then drag by the shape.
+    await pointer("pointerdown", 300, 250); await pointer("pointerup", 300, 250);
+    await pointer("pointerdown", 130, 130, { shiftKey: true }); await pointer("pointerup", 130, 130);
+    expect(canvas().getAttribute("aria-label")).toContain("2 selected");
+    const sent = net.log.length;
+    await pointer("pointerdown", 130, 130);
+    await pointer("pointermove", 160, 140);
+    await pointer("pointermove", 180, 150);
+    await tick(150);
+    expect(peerOf(asha, "usr_me")?.live).toEqual({ drag: { ids: ["asha1:1"], dx: 50, dy: 20 } });
+    await pointer("pointerup", 180, 150);
+    await tick(150);
+    expect(net.log.slice(sent).map((o) => o.op === "set" && o.id)).toEqual(["asha1:1"]);
+    expect(asha.get("asha1:1")?.value).toMatchObject({ x: 150, y: 120 });
+    expect(asha.get("asha1:2")?.value).toMatchObject({ x: 20, y: 20, parent: { id: "asha1:1" } });
+    const after = await repaint(asha);
+    expect(after).toEqual(expect.arrayContaining([[150, 120, 300, 200], [170, 140, 50, 50], [250, 170, 40, 40]]));
+    expect(after).not.toContainEqual([120, 120, 50, 50]);
+    await click(button("Undo"));
+    expect(asha.get("asha1:1")?.value).toMatchObject({ x: 100, y: 100 });
+    expect(net.log.length).toBe(sent + 2);
+  });
+
+  it("a teammate's live drag of a frame moves what it holds here, from the frame's id alone", async () => {
+    const asha = await teammate();
+    await frameWithTwo(asha);
+    await mount(teamScope("member"));
+    asha.setPresence({ live: { drag: { ids: ["asha1:1"], dx: 30, dy: 5 } } });
+    await tick(150);
+    expect(rectsDrawn()).toEqual(expect.arrayContaining([[130, 105, 300, 200], [150, 125, 50, 50], [230, 155, 40, 40]]));
+    // A peer that also lists a shape inside the frame does not move it twice.
+    drawn.length = 0;
+    asha.setPresence({ live: { drag: { ids: ["asha1:2", "asha1:1"], dx: 30, dy: 5 } } });
+    await tick(150);
+    expect(rectsDrawn()).toContainEqual([150, 125, 50, 50]);
+    expect(rectsDrawn()).not.toContainEqual([180, 130, 50, 50]);
+  });
+
+  it("shapes drawn, resized and written inside a frame are stored relative to it", async () => {
+    const asha = await teammate();
+    await asha.batch([{ op: "set", id: "asha1:1", value: rect({ kind: "frame", x: 100, y: 100, w: 300, h: 200 }), ifSeq: 0 }]);
+    await mount(teamScope("member"));
+    await click(tab("Rectangle"));
+    await drag([150, 150], [210, 190]);
+    await tick(150);
+    const mine = () => asha.entries().find((e) => e.value.kind === "rect")!;
+    expect(mine().value).toMatchObject({ parent: { id: "asha1:1" }, x: 50, y: 50, w: 60, h: 40 });
+    // Resizing by a handle works in canvas coordinates and stores the frame's.
+    await drag([210, 190], [230, 200]);
+    await tick(150);
+    expect(mine().value).toMatchObject({ x: 50, y: 50, w: 80, h: 50 });
+    await drag([150, 150], [140, 145]); // the top-left handle moves the corner
+    await tick(150);
+    expect(mine().value).toMatchObject({ x: 40, y: 45, w: 90, h: 55 });
+    await drag([185, 172], [175, 167]);
+    await tick(150);
+    expect(mine().value).toMatchObject({ parent: { id: "asha1:1" }, x: 30, y: 40, w: 90, h: 55 });
+    // The text field opens over a text shape inside the frame, at its place on the canvas.
+    await click(tab("Text"));
+    await pointer("pointerdown", 200, 220); await pointer("pointerup", 200, 220);
+    await tick();
+    const field = host.querySelector<HTMLTextAreaElement>("textarea.text-edit")!;
+    expect([field.style.left, field.style.top]).toEqual(["240px", "260px"]);
+    await act(async () => { field.value = "Inside"; field.dispatchEvent(new Event("input", { bubbles: true })); field.dispatchEvent(new FocusEvent("blur")); });
+    await tick(150);
+    expect(asha.entries().find((e) => e.value.kind === "text")?.value).toMatchObject({ parent: { id: "asha1:1" }, x: 100, y: 120, text: "Inside" });
+  });
+
   it("concurrent edits of different properties merge; the same property shows a conflict toast", async () => {
     const asha = await teammate();
     await asha.batch([{ op: "set", id: "asha1:1", value: rect(), ifSeq: 0 }]);
