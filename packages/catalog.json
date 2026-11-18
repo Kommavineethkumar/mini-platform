@@ -2,8 +2,8 @@
   {
     "packageId": "dev.mini.agent",
     "version": "1.6.0",
-    "sha256": "330d7e5befde59846838aa27b3d4d2e53417ac29cd925212180bb9f3e03573da",
-    "size": 677205,
+    "sha256": "cfc03bbba2a50c5dcfc73f6445fecac2364eaa361224e53ece003409d3501d09",
+    "size": 692326,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
@@ -3151,6 +3151,10 @@
         {
           "id": "activity.read",
           "reason": "Show what a run did and touched."
+        },
+        {
+          "id": "collab.messages",
+          "reason": "Give each bot a mail address in a team workspace, so people and other bots can mail it and it can answer them as you."
         }
       ],
       "settings": [
