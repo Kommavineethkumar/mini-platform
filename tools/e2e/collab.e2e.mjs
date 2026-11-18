@@ -604,11 +604,21 @@ async function canvasUiLive() {
     m.createdShownOnBMs = await until("B's canvas to show A's rectangle", async () => (await shapes(b.f)) === before + 1, 10000, 20).then(() => r1(now() - t0)).catch(() => null);
     must(m.createdShownOnBMs != null, `B's open canvas did not show A's new rectangle within 10 s (before ${before}, now ${await shapes(b.f)})`, m);
     await a.f.getByRole("tab", { name: "Select" }).click({ timeout: 10000 });
+    const tDrag = now();
     await a.page.mouse.move(cx, cy); await a.page.mouse.down(); await a.page.mouse.move(cx + 150, cy + 60, { steps: 20 });
     await sleep(400);
     await b.page.screenshot({ path: join(out, "canvas-ui-live-B-mid-drag.png") });
+    const tUp = now();
     await a.page.mouse.up();
     await sleep(800);
+    // In-flight drags ride presence (`live`, unnumbered); numbered ops land on pointer up and at most every 250 ms.
+    const seen = B.rec.since(tDrag);
+    const liveAt = seen.find((f) => f.ev.type === "portal.collab.presence" && JSON.stringify(f.ev).includes('"drag"'))?.at;
+    const opFrames = seen.filter((f) => f.ev.type === "portal.collab.ops" && f.ev.target?.id?.startsWith(`${APP}/`));
+    m.drag = { firstLiveMs: liveAt == null ? null : r1(liveAt - tDrag), firstOpMs: opFrames[0] ? r1(opFrames[0].at - tDrag) : null, numberedFramesDuringDrag: opFrames.filter((f) => f.at < tUp).length, numberedFramesTotal: opFrames.length, dragMs: r1(tUp - tDrag) };
+    must(liveAt != null, "B's event stream carried no presence with a live drag", m.drag);
+    must(!opFrames[0] || liveAt <= opFrames[0].at, "a numbered op reached B before the live drag did", m.drag);
+    must(m.drag.numberedFramesDuringDrag <= Math.ceil(m.drag.dragMs / 250) + 1, "more numbered frames during the drag than the 250 ms commit rate allows", m.drag);
     await a.page.screenshot({ path: join(out, "canvas-ui-live-A.png") });
     await b.page.screenshot({ path: join(out, "canvas-ui-live-B.png") });
     m.screenshots = ["canvas-ui-live-B-mid-drag.png", "canvas-ui-live-A.png", "canvas-ui-live-B.png"];
