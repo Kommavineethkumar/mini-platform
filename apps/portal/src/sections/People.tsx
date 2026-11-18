@@ -2,7 +2,7 @@
 import { useMemo, useState } from "preact/hooks";
 import { Segmented, Select, Table, Who } from "@mini/kit";
 import * as api from "../portal";
-import { Async, EmptyState, Note, Page, SearchBox, StatusPill, useDebounced, useResource, PageHead } from "../kitx";
+import { Async, EmptyState, Note, Page, SearchBox, StatusPill, useDebounced, useResource, useWidth, PageHead } from "../kitx";
 import { buildChart } from "../orgchart";
 import { ORG_ROLES, ROLE_LABEL } from "../perms";
 import { useLive, useSession } from "../session";
@@ -32,6 +32,9 @@ export function People() {
   const hasChart = !guest && dir.data !== null;
   const open = people.find((p) => p.userId === openId) ?? null;
   const reload = async () => { await Promise.all([dir.reload(), res.reload(), s.reloadPeople()]); };
+  // In a narrow pane the list keeps the person (with their title) and the role, so nothing scrolls sideways.
+  const [boxRef, width] = useWidth<HTMLDivElement>();
+  const narrow = width > 0 && width < 600;
   const toPerson = (m: Member): Person => people.find((p) => p.userId === m.userId) ?? { userId: m.userId, name: m.name || m.email, email: m.email, role: String(m.role), title: m.title, managerUserId: m.managerUserId, teams: [] };
 
   return (
@@ -43,6 +46,7 @@ export function People() {
         {view === "list" && <Select label="" width={160} value={role} options={[{ value: "", label: "All roles" }, ...ORG_ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r] }))]} onChange={setRole} />}
       </div>
       {guest && <Note>Guests see who is in the organisation. Titles, teams and reporting lines are for members.</Note>}
+      <div ref={boxRef} style={{ minWidth: 0 }}>
       {view === "chart" && hasChart ? (
         <Async res={dir} isEmpty={(d) => !d?.length} empty={<EmptyState icon="users" title="No people yet" sub="People appear here once they join." />}>
           {() => (
@@ -58,16 +62,19 @@ export function People() {
         <Async res={res} isEmpty={() => visible.length === 0} empty={<EmptyState icon="users" title={q || role ? "Nobody matches" : "No people yet"} sub={q || role ? "Try a different search or role." : "People appear here once they join."} />}>
           {() => (
             <Table rows={visible} label="People" onRowClick={hasChart ? (m) => setOpenId(m.userId) : undefined} columns={[
-              { key: "who", title: "Person", render: (m) => <Who name={m.name || m.email} sub={m.email} /> },
-              ...(hasChart ? [{ key: "title", title: "Title", render: (m: Member) => m.title ? <span class="ell">{m.title}</span> : <span class="faint">—</span> },
+              { key: "who", title: "Person", render: (m) => <Who name={m.name || m.email} sub={narrow ? m.title || m.email : m.email} /> },
+              ...(hasChart && !narrow ? [{ key: "title", title: "Title", render: (m: Member) => m.title ? <span class="ell">{m.title}</span> : <span class="faint">—</span> },
                 { key: "manager", title: "Reports to", width: 150, render: (m: Member) => m.managerUserId ? <span class="ell">{s.nameOf(m.managerUserId)}</span> : <span class="faint">—</span> }] : []),
-              { key: "role", title: "Role", width: 120, render: (m) => ROLE_LABEL[m.role as keyof typeof ROLE_LABEL] ?? m.role },
-              { key: "status", title: "Status", width: 120, render: (m) => <StatusPill status={m.status} /> },
-              { key: "joined", title: "Joined", width: 120, render: (m) => <span class="muted">{fmtDate(m.joinedAt)}</span> },
+              { key: "role", title: "Role", width: narrow ? 90 : 120, render: (m) => ROLE_LABEL[m.role as keyof typeof ROLE_LABEL] ?? m.role },
+              ...(narrow ? [] : [
+                { key: "status", title: "Status", width: 120, render: (m: Member) => <StatusPill status={m.status} /> },
+                { key: "joined", title: "Joined", width: 120, render: (m: Member) => <span class="muted">{fmtDate(m.joinedAt)}</span> },
+              ]),
             ]} />
           )}
         </Async>
       )}
+      </div>
       {openId && (open ?? visible.some((m) => m.userId === openId)) && (
         <PersonSheet key={openId} person={open ?? toPerson(visible.find((m) => m.userId === openId)!)} people={people} onOpen={(p) => setOpenId(p.userId)} onClose={() => setOpenId(null)} onSaved={reload} />
       )}
