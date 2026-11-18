@@ -1,9 +1,8 @@
 # Homebrew (your own tap)
 
 `mini.rb` is a **formula** for a tap you own. It installs the prebuilt release (nothing is compiled): on macOS the
-signed `Mini.app` goes into the keg and `mini` on the PATH is a wrapper around the binary inside it; on Linux x64 it
-installs `bin/mini`. Status: written against Homebrew's documented formula API and syntax-checked (`ruby -c`); it has
-never run under `brew` (no Mac or Homebrew here).
+signed `Mini Platform.app` goes into the keg and `mini` on the PATH is a wrapper around the binary inside it; on Linux x64 it
+installs `bin/mini`. Test the rendered formula against the published assets before announcing a tap.
 
 ## Publish
 
@@ -14,21 +13,13 @@ never run under `brew` (no Mac or Homebrew here).
 3. Commit and push. Users run:
    ```sh
    brew install OWNER/mini/mini
-   open "$(brew --prefix)/opt/mini/Mini.app"
+   open "$(brew --prefix)/opt/mini/Mini Platform.app"
    ```
 4. Try it yourself first: after `brew install`, run `brew audit --strict --online OWNER/mini/mini` and
    `brew test OWNER/mini/mini`.
 
-## Why a formula and not a cask
+## macOS installation
 
-Homebrew announced in 5.0.0 (12 Nov 2025) that it deprecates `--no-quarantine` and, from 1 September 2026, disables
-casks in `homebrew/cask` that fail Gatekeeper; a Homebrew admin said that is final and that affected software belongs
-in its own tap. A cask in your tap would still be quarantined on install (and so blocked as unnotarized) unless it
-cleared the flag itself in a `postflight`, which is exactly the bypass Homebrew is removing from its own tooling.
-A formula downloads with curl, which does not set the quarantine attribute, so the bundle starts unflagged. If you
-get an Apple Developer ID and notarize, switch to a cask (`brew install --cask`), which is also what puts Mini in
-`/Applications` properly.
-
-Honest limits: the app lives in the Homebrew Cellar, not in `/Applications` (the caveats text tells users how to link
-it into `~/Applications`), and Homebrew can change what it allows in third-party taps. Sources and dates are in
-docs/DISTRIBUTION.md.
+The formula installs the app in the Homebrew Cellar. Its caveats show how to link it into your Applications folder.
+For a Finder installation, download the versioned disk image from the [Mini download page](https://mini-platform-downloads.web.app/).
+The direct beta is signed with the project's certificate and macOS may block it. Follow the policy on your Mac.

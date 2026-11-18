@@ -2,12 +2,13 @@ name: release
 
 # Push a tag like v0.2.0 (it must equal the version in Cargo: see docs/RELEASING.md) and this builds Mini on macOS,
 # Windows and Linux, packages it, signs where the secrets exist, and drafts a GitHub release with checksums, an SBOM,
-# build attestations and the one-line installers (install.sh, install.ps1). Nothing is published until a person
+# optional build attestations and the one-line installers (install.sh, install.ps1). Nothing is published until a person
 # reviews the draft and clicks Publish.
 #
-# NO secret is required. Without any:  macOS is ad hoc signed (not notarized), Windows is not Authenticode signed,
+# Same-repository releases need no extra secrets. Without any: macOS is ad hoc signed, Windows is not Authenticode signed,
 # Linux needs nothing, and install.sh / install.ps1 are what let people install without the OS warnings.
-# Optional secrets, each independent (docs/RELEASING.md):
+# A separate MINI_RELEASE_REPO requires MINI_RELEASE_TOKEN (destination Contents: write only) and the minisign keypair.
+# Signing options (docs/RELEASING.md):
 #   MACOS_SELFSIGNED_P12_BASE64 + MACOS_SELFSIGNED_P12_PASSWORD   stable self-signed identity (tools/make-signing-identity.sh)
 #   MACOS_CERTIFICATE ... MACOS_NOTARY_*                           Developer ID + notarization (needs the Apple Developer Program)
 #   WINDOWS_PFX_*  or  AZURE_* + vars AZ_SIGN_*                    Authenticode
@@ -30,6 +31,8 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
+  # About links to the downloads index, including prereleases. Keep private source-only builds unlinked.
+  VITE_MINI_RELEASE_REPO: ${{ vars.MINI_RELEASE_REPO || (github.event.repository.visibility == 'public' && github.repository) || '' }}
 
 jobs:
   check:
@@ -53,6 +56,8 @@ jobs:
             fi
           fi
           echo "Releasing Mini $cargo_version"
+      - name: Check download links and release notes
+        run: bash tools/test-release-notes.sh
 
   # The licence gate: THIRD_PARTY_NOTICES.md and third-party-licenses.json must match what is in Cargo.lock and
   # pnpm-lock.yaml, and every Rust crate and JavaScript package must be under an allowed licence (deny.toml,
@@ -113,7 +118,7 @@ jobs:
       #   1. MACOS_CERTIFICATE + MACOS_SIGN_IDENTITY: a Developer ID certificate (and notarization if the API key is set)
       #   2. MACOS_SELFSIGNED_P12_BASE64 + MACOS_SELFSIGNED_P12_PASSWORD: your own self-signed identity, made once with
       #      tools/make-signing-identity.sh. Not trusted by Gatekeeper and not notarized, but every release carries the
-      #      same designated requirement, so macOS keeps the microphone permission across updates.
+      #      same designated requirement across updates.
       #   3. nothing: ad hoc signature. It runs; the permission prompts come back after every update.
       # None of them is required for the workflow to succeed.
       - name: Import the signing certificate
@@ -133,7 +138,7 @@ jobs:
           if [ -n "$CERT_P12" ] && [ -n "$SIGN_IDENTITY" ]; then mode=developer-id
           elif [ -n "$SELF_P12" ] && [ -n "$SELF_PASSWORD" ]; then mode=self-signed; fi
           if [ "$mode" = adhoc ]; then
-            echo "::notice::No macOS signing secrets: the macOS build is ad hoc signed and not notarized. install.sh is how people avoid the Gatekeeper dialog; see docs/DISTRIBUTION.md."
+            echo "::notice::No macOS signing secrets: the macOS build is ad hoc signed and not notarized. Tell recipients to expect Gatekeeper on a browser download."
             exit 0
           fi
           keychain="$RUNNER_TEMP/mini-build.keychain-db"
@@ -165,15 +170,7 @@ jobs:
               echo "::warning::notarization secrets are not set: the app is signed but not notarized"
             fi
           else
-            # A self-signed certificate is only a usable code-signing identity once it is trusted for code signing.
-            # The runner is thrown away after the job, so trusting it here changes nothing that lasts. UNTESTED on a
-            # real runner: if this step fails, the log shows which command, and docs/RELEASING.md says what to try.
-            security find-certificate -c "$SELF_NAME" -p "$keychain" > "$RUNNER_TEMP/selfsigned.pem"
-            if ! sudo security add-trusted-cert -d -r trustRoot -p codeSign -k /Library/Keychains/System.keychain "$RUNNER_TEMP/selfsigned.pem"; then
-              echo "::warning::could not mark the self-signed certificate as trusted for code signing; trying to sign anyway"
-            fi
-            rm -f "$RUNNER_TEMP/selfsigned.pem"
-            security find-identity -p codesigning "$keychain" || true
+            # codesign can use the identity in the temporary keychain without changing system trust.
             hash=$(security find-identity -p codesigning "$keychain" | awk -v n="\"$SELF_NAME\"" 'index($0, n) { print $2; exit }')
             if [ -z "$hash" ]; then
               echo "::error::the .p12 holds no identity called '$SELF_NAME' (set the repository variable MACOS_SELFSIGNED_IDENTITY if you chose another name)"
@@ -206,29 +203,44 @@ jobs:
           rm -f "$RUNNER_TEMP/AuthKey.p8"
 
       # Rehearse what a user does: run scripts/install.sh against the files just built, into a throw-away folder.
-      # continue-on-error until it has been seen passing once on a real runner (it never ran on macOS when written).
       - name: Try scripts/install.sh on the macOS build
-        continue-on-error: true
         run: |
           set -euo pipefail
-          home=$(mktemp -d)
-          HOME="$home" MINI_RELEASE_BASE="$PWD/dist" sh scripts/install.sh --dir "$home/Applications"
-          app="$home/Applications/Mini.app"
+          apps=$(mktemp -d)
+          export MINI_RELEASE_BASE="$PWD/dist"
+          app="$apps/Mini Platform.app"
+          legacy="$apps/Mini.app"
+
+          # A pre-existing app with the same original filename must survive install and uninstall.
+          mkdir -p "$legacy/Contents"
+          plist="$legacy/Contents/Info.plist"
+          plutil -create binary1 "$plist"
+          plutil -insert CFBundleIdentifier -string com.example.other "$plist"
+          sh scripts/install.sh --dir "$apps"
           codesign --verify --strict --verbose=2 "$app"
-          codesign -d -r- "$app" 2>&1 | sed -n 's/^designated => /designated requirement: /p'
-          xattr -l "$app" || true
-          spctl --assess --type execute --verbose=2 "$app" || echo "spctl rejects it, as expected for a build that is not notarized"
+          test "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" = dev.mini.Mini
           "$app/Contents/MacOS/mini" --version
-          HOME="$home" MINI_RELEASE_BASE="$PWD/dist" sh scripts/install.sh --dir "$home/Applications"   # again: must be idempotent
-          HOME="$home" sh scripts/install.sh --uninstall --dir "$home/Applications"
+          sh scripts/install.sh --dir "$apps"
+          sh scripts/install.sh --uninstall --dir "$apps"
           test ! -e "$app"
+          test "$(plutil -extract CFBundleIdentifier raw "$plist")" = com.example.other
+
+          # Keep the old path usable for shortcuts pointing to a genuine earlier install.
+          prior=$(mktemp -d)
+          sh scripts/install.sh --dir "$prior"
+          mv "$prior/Mini Platform.app" "$prior/Mini.app"
+          sh scripts/install.sh --dir "$prior"
+          test ! -e "$prior/Mini Platform.app"
+          codesign --verify --strict "$prior/Mini.app"
+          sh scripts/install.sh --uninstall --dir "$prior"
+          test ! -e "$prior/Mini.app"
 
       - uses: actions/upload-artifact@v4
         with:
           name: release-macos
           path: |
-            dist/*
-            !dist/SHA256SUMS
+            dist/Mini-*-macos-universal.dmg
+            dist/Mini-*-macos-universal.zip
           if-no-files-found: error
           retention-days: 14
 
@@ -282,7 +294,23 @@ jobs:
         env:
           MINI_WIN_PFX_BASE64: ${{ secrets.WINDOWS_PFX_BASE64 }}
           MINI_WIN_PFX_PASSWORD: ${{ secrets.WINDOWS_PFX_PASSWORD }}
-        run: scripts\package-windows.ps1
+          MINI_STORE_IDENTITY: ${{ vars.MINI_STORE_IDENTITY }}
+          MINI_STORE_PUBLISHER: ${{ vars.MINI_STORE_PUBLISHER }}
+          MINI_STORE_DISPLAY_NAME: ${{ vars.MINI_STORE_DISPLAY_NAME }}
+          MINI_STORE_PUBLISHER_DISPLAY_NAME: ${{ vars.MINI_STORE_PUBLISHER_DISPLAY_NAME }}
+          MINI_STORE_VERSION: ${{ vars.MINI_STORE_VERSION }}
+        run: |
+          scripts\package-windows.ps1
+          if ($env:MINI_STORE_IDENTITY) { scripts\package-windows.ps1 -SkipBuild -Store }
+          else { scripts\package-windows.ps1 -SkipBuild -StoreRehearsal }
+
+      - name: Retain the MSIX for Partner Center or local inspection
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-store-package
+          path: dist/Mini-*-store*.msix
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Check that the notices are in the Windows packages
         shell: pwsh
@@ -299,10 +327,8 @@ jobs:
           # The installer carries its own copy (packaging/windows/mini.nsi, -DNOTICES): makensis fails the build if the file is missing.
           if (-not (Get-ChildItem dist -Filter 'Mini-*-setup.exe')) { throw 'the installer was not built' }
 
-      # Rehearse what a user does with scripts/install.ps1 against the files just built. continue-on-error until it
-      # has been seen passing once on a real runner (it was written without a Windows machine to try it on).
+      # Install and remove the newly built portable package on the Windows runner.
       - name: Try scripts/install.ps1 on the Windows build
-        continue-on-error: true
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -310,6 +336,7 @@ jobs:
           & "$PWD\scripts\install.ps1" -ReleaseBase "$PWD\dist" -InstallDir $dir -NoPath -NoShortcut -SkipWebView2
           if (-not (Test-Path (Join-Path $dir 'mini.exe'))) { throw 'mini.exe was not installed' }
           & (Join-Path $dir 'mini.exe') --version
+          if ($LASTEXITCODE -ne 0) { throw "mini.exe --version exited with $LASTEXITCODE" }
           & "$PWD\scripts\install.ps1" -ReleaseBase "$PWD\dist" -InstallDir $dir -NoPath -NoShortcut -SkipWebView2   # again: idempotent
           & "$PWD\scripts\install.ps1" -Uninstall -InstallDir $dir -NoPath
           if (Test-Path $dir) { throw 'the install folder is still there after -Uninstall' }
@@ -318,8 +345,8 @@ jobs:
         with:
           name: release-windows
           path: |
-            dist/*
-            !dist/SHA256SUMS
+            dist/Mini-*-windows-x64-setup.exe
+            dist/Mini-*-windows-x64-portable.zip
           if-no-files-found: error
           retention-days: 14
 
@@ -372,17 +399,22 @@ jobs:
         with:
           name: release-linux
           path: |
-            dist/*
-            !dist/SHA256SUMS
+            dist/mini_*_amd64.deb
+            dist/Mini-*-linux-x64.tar.gz
+            dist/Mini-*-linux-x64.AppImage
           if-no-files-found: error
           retention-days: 14
 
   release:
-    name: Draft the release
-    # Only for a real tag. A manual run stops at the uploaded artifacts.
-    if: github.ref_type == 'tag'
+    name: Assemble the release candidate
+    if: github.event_name == 'workflow_dispatch' || (github.ref_type == 'tag' && !github.event.deleted)
     needs: [check, macos, windows, linux]
     runs-on: ubuntu-24.04
+    env:
+      MINI_RELEASE_REPO: ${{ vars.MINI_RELEASE_REPO || github.repository }}
+      RELEASE_TAG: v${{ needs.check.outputs.version }}
+      CROSS_REPO: ${{ vars.MINI_RELEASE_REPO != '' && vars.MINI_RELEASE_REPO != github.repository }}
+      MINISIGN_PUBKEY: ${{ vars.MINISIGN_PUBKEY }}
     permissions:
       contents: write
       id-token: write
@@ -390,7 +422,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          persist-credentials: false
 
       - uses: actions/download-artifact@v4
         with:
@@ -399,27 +431,30 @@ jobs:
           merge-multiple: true
 
       # A software bill of materials for everything that goes into the binary (Cargo.lock and pnpm-lock.yaml).
-      - name: SBOM
-        uses: anchore/sbom-action@v0
-        with:
-          path: .
-          format: cyclonedx-json
-          output-file: dist/mini-${{ needs.check.outputs.version }}.cdx.json
-          upload-artifact: false
-          upload-release-assets: false
+      - uses: anchore/sbom-action/download-syft@v0
+      - name: Dependency SBOM
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          tar -czf "$RUNNER_TEMP/mini-lockfiles.tar.gz" Cargo.lock pnpm-lock.yaml
+          syft scan "file:$RUNNER_TEMP/mini-lockfiles.tar.gz" --source-name Mini --source-version "$VERSION" \
+            --override-default-catalogers javascript-lock-cataloger,rust-cargo-lock-cataloger \
+            -o "cyclonedx-json=dist/mini-$VERSION.cdx.json"
 
-      # The one-line installers, with this repository filled in (and the minisign public key, if there is one).
+      # The one-line installers, with the download repository and optional minisign public key filled in.
       # They are release assets so that  .../releases/latest/download/install.sh  always works.
       - name: Installers (install.sh, install.ps1)
-        env:
-          MINISIGN_PUBKEY: ${{ vars.MINISIGN_PUBKEY }}
         run: |
           set -euo pipefail
+          if [[ ! $MINI_RELEASE_REPO =~ ^[A-Za-z0-9-]+/[A-Za-z0-9_.-]+$ || $MINI_RELEASE_REPO =~ /\.{1,2}$ ]]; then
+            echo "::error::MINI_RELEASE_REPO must be owner/repository"; exit 1
+          fi
+          if [[ -n $MINISIGN_PUBKEY && ! $MINISIGN_PUBKEY =~ ^[A-Za-z0-9+/]+={0,2}$ ]]; then
+            echo "::error::MINISIGN_PUBKEY must be the base64 public key line"; exit 1
+          fi
           for f in install.sh install.ps1; do
-            sed "s|@MINI_REPO@|${GITHUB_REPOSITORY}|g" "scripts/$f" > "dist/$f"
-            if [ -n "$MINISIGN_PUBKEY" ]; then
-              sed -i "s|@MINI_MINISIGN_PUBKEY@|${MINISIGN_PUBKEY}|g" "dist/$f"
-            fi
+            sed -e "s|@MINI_REPO@|$MINI_RELEASE_REPO|g" -e "s|@MINI_MINISIGN_PUBKEY@|$MINISIGN_PUBKEY|g" \
+              "scripts/$f" > "dist/$f"
             if grep -qF '@MINI_REPO@' "dist/$f"; then echo "::error::$f still has the repository placeholder"; exit 1; fi
           done
           sh -n dist/install.sh
@@ -428,7 +463,7 @@ jobs:
 
       # The same file that is inside every archive, as a release asset of its own (it is in the checksums and attestations).
       - name: Third-party notices
-        run: cp THIRD_PARTY_NOTICES.md LICENSE NOTICE dist/
+        run: cp THIRD_PARTY_NOTICES.md third-party-licenses.json LICENSE NOTICE dist/
 
       - name: Checksums
         working-directory: dist
@@ -437,24 +472,22 @@ jobs:
           sha256sum -- * > SHA256SUMS
           cat SHA256SUMS
 
-      # Optional: a minisign signature over SHA256SUMS, made with a key that lives only in the repository secrets
-      # (generate it once with  minisign -G -W ; the public key goes into the variable MINISIGN_PUBKEY). install.sh
-      # checks it when minisign is installed on the user's computer. It protects against a tampered release, which a
-      # checksum stored in the same place cannot. Skipped cleanly when the secret is not set.
       - name: Sign the checksums (minisign)
         env:
           MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
         run: |
           set -euo pipefail
-          if [ -z "$MINISIGN_SECRET_KEY" ]; then
-            echo "::notice::MINISIGN_SECRET_KEY is not set: SHA256SUMS is not signed (the GitHub build attestations still cover every file)"
+          if [[ $CROSS_REPO == false && -z $MINISIGN_SECRET_KEY ]]; then
+            echo "::notice::SHA256SUMS is unsigned"
             exit 0
           fi
+          : "${MINISIGN_SECRET_KEY:?Set MINISIGN_SECRET_KEY to the signing key}" "${MINISIGN_PUBKEY:?Set MINISIGN_PUBKEY to its public key}"
           sudo apt-get install -y --no-install-recommends minisign
           keyfile=$(mktemp)
+          trap 'rm -f "$keyfile"' EXIT
           printf '%s\n' "$MINISIGN_SECRET_KEY" > "$keyfile"
-          minisign -S -s "$keyfile" -m dist/SHA256SUMS -x dist/SHA256SUMS.minisig -t "Mini ${GITHUB_REF_NAME}"
-          rm -f "$keyfile"
+          minisign -S -s "$keyfile" -m dist/SHA256SUMS -x dist/SHA256SUMS.minisig -t "Mini ${RELEASE_TAG}"
+          minisign -V -P "$MINISIGN_PUBKEY" -m dist/SHA256SUMS -x dist/SHA256SUMS.minisig
 
       # What a Linux user does, against the real release files: the checksum and (if present) the signature are
       # checked, the files land in a throw-away HOME, and uninstall removes them again. The binary is not started:
@@ -471,23 +504,50 @@ jobs:
           test ! -e "$home/.local/bin/mini"
 
       - name: Build attestations
+        id: attest
+        if: github.event.repository.visibility == 'public' || vars.MINI_ATTEST_PRIVATE == 'true'
         uses: actions/attest-build-provenance@v2
         with:
           subject-path: dist/*
 
       - name: Release notes
-        run: scripts/package-notes.sh "$GITHUB_REF_NAME" dist > RELEASE_NOTES.md
+        run: scripts/package-notes.sh "$RELEASE_TAG" dist > RELEASE_NOTES.md
         env:
-          GITHUB_REPOSITORY: ${{ github.repository }}
+          MINI_ATTEST_REPO: ${{ steps.attest.outcome == 'success' && (env.CROSS_REPO == 'false' || github.event.repository.visibility == 'public') && github.repository || '' }}
+
+      - name: Retain the verified candidate for manual publication
+        uses: actions/upload-artifact@v4
+        with:
+          name: mini-candidate-${{ needs.check.outputs.version }}
+          path: |
+            dist/
+            RELEASE_NOTES.md
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Draft the release
+        if: github.event_name == 'push'
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ env.CROSS_REPO == 'false' && github.token || secrets.MINI_RELEASE_TOKEN }}
         run: |
-          flags=()
+          set -euo pipefail
+          if [[ -z $GH_TOKEN ]]; then
+            echo "::notice::Candidate retained. Use the manual publication instructions in docs/RELEASING.md."
+            exit 0
+          fi
+          # List drafts too. Leave existing releases and any edits made during review alone.
+          tags=$(gh api --paginate "repos/$MINI_RELEASE_REPO/releases?per_page=100" --jq '.[].tag_name')
+          if grep -Fxq -- "$GITHUB_REF_NAME" <<< "$tags"; then
+            echo "::error::A release for $GITHUB_REF_NAME already exists in $MINI_RELEASE_REPO"; exit 1
+          fi
+          flags=(--verify-tag)
+          if [[ $CROSS_REPO == true ]]; then
+            branch=$(gh api "repos/$MINI_RELEASE_REPO" --jq .default_branch)
+            flags=(--target "${branch:?Destination requires an initialized default branch}")
+          fi
           case "$GITHUB_REF_NAME" in *-*) flags+=(--prerelease) ;; esac
           gh release create "$GITHUB_REF_NAME" dist/* \
-            --draft --verify-tag \
+            --repo "$MINI_RELEASE_REPO" --draft \
             --title "Mini ${GITHUB_REF_NAME#v}" \
             --notes-file RELEASE_NOTES.md \
             "${flags[@]}"

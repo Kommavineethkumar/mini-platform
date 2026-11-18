@@ -18,7 +18,4 @@ never run under Scoop.
    scoop install mini/mini
    ```
 
-Scoop downloads with its own downloader, which does not add the Mark of the Web (the flag browsers add and SmartScreen
-reads), so SmartScreen's page does not appear. That is how command-line downloaders work in general (Microsoft's own
-Edge security team describes it), not a Scoop promise; I have not run Scoop. Smart App Control is separate and may still
-block an unsigned program (docs/DISTRIBUTION.md).
+The direct beta has no Authenticode publisher. If Windows blocks it, report the version and warning through the [Mini support page](https://mini-platform-downloads.web.app/#support).
