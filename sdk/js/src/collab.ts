@@ -885,6 +885,9 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
         const accepted = res.applied.find(a => a.i === i);
         if (op.op === "set") acked.set(k, { value: op.value, n: ++acks });
         if (op.op === "set" && accepted?.value !== undefined) op.value = accepted.value;
+        // A later edit of this key made while this one was in flight waits in the queue on this one's base: move it on.
+        const next = pending.get(k);
+        if (next && next !== op) rebase(next);
         const won = applyOp(doc, op, me);
         // Show theirs when someone's later write already landed, and the portal's merge when it merged ours.
         if (isMine) { pending.delete(k); if (!won || accepted?.value !== undefined) stale.push(k); }

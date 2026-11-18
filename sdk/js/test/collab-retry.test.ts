@@ -1,7 +1,7 @@
 // A portal that is there but cannot take ops now (429, a 5xx that is not "unreachable"): the team driver keeps the ops and
 // sends them again after the wait the answer asked for, instead of dropping them as refused.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createCollabRoom } from "../src/collab";
+import { createCollabRoom, mergeFields } from "../src/collab";
 import { CollabPermissionError, MiniApiError } from "../src/errors";
 import { errorFrom } from "../src/http";
 import { fakeCollabHost, fakePortal, teamScope } from "./harness";
@@ -14,15 +14,19 @@ function refusingPortal() {
   const portal = fakePortal();
   const refuse: (MiniApiError | null)[] = [];
   const posts: { at: number; ops: number; refused?: number }[] = [];
+  let gate: Promise<void> | null = null;
   const request = async (method: string, path: string, body?: any) => {
     if (method === "POST" && path.includes("/ops")) {
       const e = refuse.shift();
       posts.push({ at: Date.now(), ops: body.ops.length, ...(e ? { refused: e.status } : {}) });
       if (e) throw e;
+      if (gate) { const g = gate; gate = null; await g; }
     }
     return portal.request(method, path, body);
   };
-  return { portal, refuse, posts, request };
+  /** Hold the next POST that goes through until the returned function is called. */
+  const holdNext = () => { let open!: () => void; gate = new Promise<void>((r) => { open = r; }); return () => open(); };
+  return { portal, refuse, posts, request, holdNext };
 }
 const rateLimited = (retryAfterMs?: number) => new MiniApiError("rate_limited" as never, "Slow down.", 429, undefined, retryAfterMs);
 
@@ -91,6 +95,43 @@ describe("transient refusals", () => {
     await expect(room.update("c1", { title: "x" })).rejects.toBeInstanceOf(CollabPermissionError);
     expect(room.get("c1")).toBeUndefined();
     expect(p.posts).toHaveLength(1);
+    room.close();
+  });
+});
+
+describe("a second edit of a key while the first is in flight", () => {
+  it("goes out on the base the first one stored, so the portal merges it instead of refusing it", async () => {
+    vi.useFakeTimers();
+    type Box = { x: number; y: number };
+    const p = refusingPortal();
+    // The portal's compare-and-set: a stale ifSeq is merged against base field by field, or refused as a conflict.
+    p.portal.reject = (op) => {
+      const cur = p.portal.entries[op.id];
+      if (op.op !== "set" || op.ifSeq === undefined || (cur?.seq ?? 0) === op.ifSeq) return null;
+      const m = op.base === undefined ? { ok: false as const } : mergeFields(op.base, op.value, cur.value);
+      if (!m.ok) return { code: "conflict", current: cur };
+      op.value = m.value;
+      return null;
+    };
+    p.portal.set("s1", { x: 100, y: 0 });
+    const room = await createCollabRoom<Box, string[]>(fakeCollabHost(teamScope("member"), { request: p.request }).host, "board", { presenceMs: 0 });
+    const conflicts: unknown[] = [];
+    room.subscribe("conflict", (e) => conflicts.push(e));
+    // A drag commits twice, the way Canvas writes (the value and the value it started from). The first waits out a 429...
+    p.refuse.push(rateLimited(500));
+    await room.batch([{ op: "set", id: "s1", value: { x: 110, y: 0 }, base: room.get("s1")!.value }]);
+    const release = p.holdNext();
+    await vi.advanceTimersByTimeAsync(500);
+    // ...and is on the wire when the second one is made.
+    await room.batch([{ op: "set", id: "s1", value: { x: 120, y: 0 }, base: room.get("s1")!.value }]);
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+    const sent = p.portal.opsPosted().filter((o) => o.id === "s1");
+    expect(sent.map((o) => o.value.x)).toEqual([110, 120]);
+    expect(sent[1].base).toEqual({ x: 110, y: 0 });
+    expect(conflicts).toEqual([]);
+    expect(p.portal.entries.s1.value).toEqual({ x: 120, y: 0 });
+    expect(room.get("s1")).toMatchObject({ value: { x: 120, y: 0 }, seq: p.portal.entries.s1.seq });
     room.close();
   });
 });
