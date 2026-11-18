@@ -405,6 +405,10 @@ export interface WorktreeInfo {
 
 export interface Conversation {
   bot?: boolean;
+  /** A mail thread's chat of bot `mailOf` (core/mail.ts `mailThreadChat`): runs as that bot, from its address, with none of its owner's chat. */
+  mailOf?: string;
+  /** "Also accept mail from": senders besides the owner and the owner's bots whose mail starts the bot without asking. */
+  botMailAllow?: Address[];
   botRole?: string;
   botInstructions?: string;
   botMode?: Mode;
@@ -485,7 +489,9 @@ export interface Conversation {
 }
 
 export interface ConversationSummary {
+  /** Absent for a mail thread's chat (`mailOf`), which is listed as a chat, never as one more bot. */
   bot?: boolean;
+  mailOf?: string;
   botRole?: string;
   botMode?: Mode;
   botModel?: string;

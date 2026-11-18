@@ -1,11 +1,12 @@
-// Bot mail (docs/design/collaboration-framework.md § Bot mail): a bot's address, how incoming mail reaches its model,
-// what it may send, and the per-bot record of the mail it was given. A bot acts for its owner (`bot:<owner>/<bot>`); mail
-// is never a portal principal. Everything a mail says is untrusted: it is quoted to the model as data, the run it starts is
-// held to Ask, and the only thing it may do on its own is answer in the same thread, within the hop cap and a rate limit.
-import { MESSAGE_LIMITS, parseAddress, type Address, type BotAddress } from "@mini/types";
+// Bot mail (docs/design/collaboration-framework.md § Agent bot mail): a bot's address, whose mail starts it, how incoming
+// mail reaches its model, what it may send, and the per-bot record of the mail it was given. A bot acts for its owner
+// (`bot:<owner>/<bot>`); mail is never a portal principal. Everything a mail says is untrusted: it is quoted to the model as
+// data, in a chat of its own (never the owner's chat with the bot), the run it starts is held to Ask, and mail from anyone but
+// the owner and the owner's own bots waits for the owner to start it.
+import { MESSAGE_LIMITS, addressOwner, parseAddress, type Address, type BotAddress } from "@mini/types";
 import { scanText } from "./guard";
 import { K, updateKvAtomic } from "./store";
-import type { KvStore, MailTrigger, Mode } from "./types";
+import type { Conversation, KvStore, MailTrigger, Mode } from "./types";
 import { MAIL_SEND_TOOL } from "./virtual";
 
 /** A bot's message is one hop past the bot message it follows, and the portal refuses past `MESSAGE_LIMITS.hops`: no bot answers a message this deep. */
@@ -43,10 +44,39 @@ export function botMailAddress(scope: MailScope | undefined, botId: string): { a
   return a && a.startsWith("bot:") ? { address: a as BotAddress } : { reason: "unavailable" };
 }
 
+// ---------------------------------------------------------------- whose mail starts the bot
+
+/** The bot's owner or one of the owner's own bots: the portal lets only the owner send as `bot:<owner>/…`. */
+export function isOwnAddress(a: Address, bot: BotAddress): boolean {
+  return addressOwner(a) === addressOwner(bot);
+}
+
+/** Mail from these starts the bot at once: the owner, the owner's bots, and the addresses on its "Also accept mail from". */
+export function mailStartsBot(from: Address, bot: BotAddress, allow: readonly Address[] = []): boolean {
+  return isOwnAddress(from, bot) || allow.includes(from);
+}
+
+export const MAX_MAIL_ALLOW = 50;
+
+/** "Also accept mail from", as typed (commas, spaces or lines between addresses): each through the portal's one parser. */
+export function parseMailAllow(text: string): { allow: Address[] } | { error: string } {
+  const allow: Address[] = [];
+  for (const raw of text.split(/[\s,;]+/).filter(Boolean)) {
+    const a = parseAddress(raw);
+    if (!a) return { error: `"${raw.slice(0, 80)}" is not an address: use user:<id> or bot:<ownerId>/<botId>.` };
+    if (!allow.includes(a)) allow.push(a);
+  }
+  return allow.length > MAX_MAIL_ALLOW ? { error: `At most ${MAX_MAIL_ALLOW} addresses.` } : { allow };
+}
+
 // ---------------------------------------------------------------- what the model sees
 
 const attr = (s: string) => s.replace(/[^\w:./@+-]/g, "").slice(0, 200);
-const defang = (s: string) => s.replace(/<\/?\s*mail\b/gi, (m) => m.replace("<", "&lt;"));
+/**
+ * Untrusted text that cannot open or close a tag: folded to what a reader sees (fullwidth `＜` is `<`), invisible format
+ * characters dropped, then every angle bracket encoded.
+ */
+const defang = (s: string) => s.normalize("NFKC").replace(/\p{Cf}/gu, "").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 /**
  * One incoming mail as a quoted block the mail cannot close early, with a notice that it is data from someone else.
@@ -110,20 +140,22 @@ export function parseMailSend(input: unknown): MailSendInput | { error: string }
 
 /**
  * How one `mail_send` goes out:
- * - `reply`: an answer in the thread of the mail that started the run, sent on the bot's own (replying is the one thing
- *   mail may lead to without the owner), within the hop cap and the per-sender rate limit;
+ * - `reply`: an answer in the thread of the mail that started the run, within the hop cap and the per-sender rate limit.
+ *   In a thread of only the owner and the owner's bots it goes on the bot's own; with anyone else in it (`ask`), the owner
+ *   reads it and approves it first, so nothing the bot was given leaves without them;
  * - `ask`: anything else the bot sends is a send on its owner's behalf, so the owner approves it (Ask mode, or any send
  *   a mail led to);
  * - `send`: the owner's own Full-mode run, which sends without asking, like any external action;
  * - `refuse`: read mode outside a mail thread sends nothing.
  */
-export type MailSendPolicy = { kind: "reply"; replyTo: string; conversation: string } | { kind: "ask" | "send" } | { kind: "refuse"; reason: string };
+export type MailSendPolicy = { kind: "reply"; replyTo: string; conversation: string; ask: boolean } | { kind: "ask" | "send" } | { kind: "refuse"; reason: string };
 
 export function mailSendPolicy(o: { mode: Mode; trigger?: MailTrigger; input: MailSendInput; known?: { conversation: string } }): MailSendPolicy {
   const { trigger, input } = o;
   if (trigger) {
     const inThread = input.to.every((a) => a === trigger.from || trigger.members.includes(a));
-    if (input.replyTo === trigger.messageId || (!input.replyTo && inThread)) return { kind: "reply", replyTo: trigger.messageId, conversation: trigger.conversation };
+    const own = [trigger.from, ...trigger.members].every((a) => isOwnAddress(a, trigger.to));
+    if (input.replyTo === trigger.messageId || (!input.replyTo && inThread)) return { kind: "reply", replyTo: trigger.messageId, conversation: trigger.conversation, ask: !own };
   }
   if (input.replyTo && !o.known) return { kind: "refuse", reason: `replyTo must be the id of a mail this bot received.` };
   if (o.mode === "read") return { kind: "refuse", reason: "This bot works in Read mode: it sends no mail of its own. It can only answer mail in that mail's thread." };
@@ -146,12 +178,15 @@ const live = (v: unknown, now: number): number[] => (Array.isArray(v) ? v : []).
 
 /**
  * Whether the bot may answer `peer` on its own now (at most `MAIL_REPLIES_PER_HOUR` an hour), and when it may again.
+ * Counted per person who answers for the sender (`addressOwner`): anyone can make up bot addresses of their own, so
+ * `bot:<them>/x1`, `bot:<them>/x2`, … share one budget with `user:<them>`.
  * With `consume`, an allowed answer is counted at once, by compare-and-swap, so two views never both send the eleventh.
  */
 export async function mailReplyAllowed(kv: KvStore, botId: string, peer: Address, now: number, o: { consume?: boolean } = {}): Promise<{ allowed: boolean; retryAfterMs?: number }> {
   let verdict: { allowed: boolean; retryAfterMs?: number } = { allowed: true };
+  const who = `owner:${addressOwner(peer)}`;
   const decide = (cur: RateMap | undefined): RateMap | undefined => {
-    const times = live(cur?.[peer], now).sort((a, b) => a - b);
+    const times = live(cur?.[who], now).sort((a, b) => a - b);
     if (times.length >= MAIL_REPLIES_PER_HOUR) {
       verdict = { allowed: false, retryAfterMs: Math.max(1, times[times.length - MAIL_REPLIES_PER_HOUR]! + HOUR_MS - now) };
       return undefined;
@@ -160,7 +195,7 @@ export async function mailReplyAllowed(kv: KvStore, botId: string, peer: Address
     if (!o.consume) return undefined;
     const next: RateMap = {};
     for (const [k, v] of Object.entries(cur && typeof cur === "object" ? cur : {})) { const t = live(v, now); if (t.length) next[k] = t; }
-    next[peer] = [...times, now];
+    next[who] = [...times, now];
     return next;
   };
   if (o.consume) await updateKvAtomic<RateMap>(kv, botMailRateKey(botId), decide);
@@ -171,11 +206,13 @@ export async function mailReplyAllowed(kv: KvStore, botId: string, peer: Address
 // ---------------------------------------------------------------- the mail a bot was given
 
 /**
+ * - `waiting`: from someone the bot does not start for on its own (`mailStartsBot`): no run until the owner starts it on
+ *   the Mail page (`takeWaitingMail`), or ignores it (`declineBotMail`);
  * - `handling`: claimed for a run (or the run is going); never handled again, by this view or another, after a restart;
  * - `done`: the run ended (`runStatus`), with the answers it sent in `replies`;
- * - `skipped`: no run, and why (`hop_limit`, `rate_limited`).
+ * - `skipped`: no run, and why (`hop_limit`, `rate_limited`, `declined`).
  */
-export type MailRecordState = "handling" | "done" | "skipped";
+export type MailRecordState = "waiting" | "handling" | "done" | "skipped";
 
 export interface BotMailRecord {
   /** The message id: what makes handling idempotent. */
@@ -188,7 +225,11 @@ export interface BotMailRecord {
   at: number;
   state: MailRecordState;
   handledAt: number;
-  reason?: "hop_limit" | "rate_limited";
+  reason?: "hop_limit" | "rate_limited" | "declined";
+  /** Everyone in the thread, kept while the mail waits: the run the owner starts later answers to them. */
+  members?: Address[];
+  /** The owner started it from the Mail page. */
+  approvedAt?: number;
   runId?: string;
   runStatus?: string;
   error?: string;
@@ -201,10 +242,21 @@ const botMailKey = (botId: string) => K.botMail(botId);
 const isRecord = (x: unknown): x is BotMailRecord => !!x && typeof x === "object" && typeof (x as BotMailRecord).id === "string" && typeof (x as BotMailRecord).conversation === "string";
 const recordsOf = (v: unknown): BotMailRecord[] => (Array.isArray(v) ? v.filter(isRecord) : []);
 
-/** Oldest settled records go first; a record still `handling` is kept, so its message is never taken again. */
+/**
+ * Oldest settled records go first, then the oldest still waiting for the owner (so a flood of mail cannot grow the list
+ * without bound); a record still `handling` is kept, so its message is never taken again.
+ */
 function capped(list: BotMailRecord[]): BotMailRecord[] {
   let over = list.length - MAX_MAIL_RECORDS;
-  return over <= 0 ? list : list.filter((r) => (over > 0 && r.state !== "handling" ? (over--, false) : true));
+  if (over <= 0) return list;
+  const drop = new Set<BotMailRecord>();
+  for (const pass of ["settled", "waiting"] as const) {
+    for (const r of list) {
+      if (over <= 0) break;
+      if (pass === "settled" ? r.state === "done" || r.state === "skipped" : r.state === "waiting") { drop.add(r); over--; }
+    }
+  }
+  return list.filter((r) => !drop.has(r));
 }
 
 export async function listBotMail(kv: KvStore, botId: string): Promise<BotMailRecord[]> {
@@ -217,15 +269,18 @@ export async function getBotMail(kv: KvStore, botId: string, messageId: string):
 
 /**
  * Take a message for one run, atomically: `claimed` only for the first caller ever. A message already recorded (handled,
- * skipped, or claimed by a view that then stopped) is never taken again.
+ * skipped, waiting, or claimed by a view that then stopped) is never taken again this way. With `skip` it is recorded as
+ * not run; with `hold`, as waiting for the owner.
  */
-export async function claimBotMail(kv: KvStore, botId: string, rec: Omit<BotMailRecord, "state" | "handledAt">, now: number, o: { skip?: BotMailRecord["reason"] } = {}): Promise<{ claimed: boolean; record: BotMailRecord }> {
+export async function claimBotMail(kv: KvStore, botId: string, rec: Omit<BotMailRecord, "state" | "handledAt">, now: number, o: { skip?: BotMailRecord["reason"]; hold?: boolean } = {}): Promise<{ claimed: boolean; record: BotMailRecord }> {
   let out: { claimed: boolean; record: BotMailRecord } | undefined;
   await updateKvAtomic<unknown[]>(kv, botMailKey(botId), (cur) => {
     const list = recordsOf(cur);
     const seen = list.find((r) => r.id === rec.id);
     if (seen) { out = { claimed: false, record: seen }; return undefined; }
-    const record: BotMailRecord = { ...rec, state: o.skip ? "skipped" : "handling", handledAt: now, ...(o.skip ? { reason: o.skip } : {}) };
+    const state: MailRecordState = o.skip ? "skipped" : o.hold ? "waiting" : "handling";
+    const { members, ...rest } = rec;
+    const record: BotMailRecord = { ...rest, state, handledAt: now, ...(o.skip ? { reason: o.skip } : {}), ...(o.hold && members ? { members } : {}) };
     out = { claimed: true, record };
     return capped([...list, record]);
   });
@@ -245,6 +300,32 @@ export async function updateBotMail(kv: KvStore, botId: string, messageId: strin
   return out;
 }
 
+/** Move one record from `from` by compare-and-swap: the record as it was when this call moved it, else undefined. */
+async function moveBotMail(kv: KvStore, botId: string, messageId: string, from: (r: BotMailRecord) => boolean, change: (r: BotMailRecord) => BotMailRecord): Promise<BotMailRecord | undefined> {
+  let took: BotMailRecord | undefined;
+  await updateKvAtomic<unknown[]>(kv, botMailKey(botId), (cur) => {
+    took = undefined;
+    const list = recordsOf(cur);
+    const i = list.findIndex((r) => r.id === messageId);
+    if (i < 0 || !from(list[i]!)) return undefined;
+    took = list[i];
+    return list.map((r, j) => (j === i ? change(r) : r));
+  });
+  return took;
+}
+
+/** The owner starts a waiting mail: taken for one run, once, whichever view asks first. */
+export const takeWaitingMail = (kv: KvStore, botId: string, messageId: string, now: number) =>
+  moveBotMail(kv, botId, messageId, (r) => r.state === "waiting", ({ members: _m, ...r }) => ({ ...r, state: "handling", handledAt: now, approvedAt: now }));
+
+/** A started mail whose run never began (the bot was busy, over its runs per hour): it waits for the owner again. */
+export const backToWaiting = (kv: KvStore, botId: string, messageId: string, members: Address[]) =>
+  moveBotMail(kv, botId, messageId, (r) => r.state === "handling" && !r.runId, ({ approvedAt: _a, ...r }) => ({ ...r, state: "waiting", members }));
+
+/** The owner ignores a waiting mail: no run, ever. */
+export const declineBotMail = (kv: KvStore, botId: string, messageId: string, now: number) =>
+  moveBotMail(kv, botId, messageId, (r) => r.state === "waiting", ({ members: _m, ...r }) => ({ ...r, state: "skipped", reason: "declined", handledAt: now }));
+
 /** Give back a claim whose run never started (the bot was busy): the message waits for the next look. */
 export async function releaseBotMail(kv: KvStore, botId: string, messageId: string): Promise<void> {
   await updateKvAtomic<unknown[]>(kv, botMailKey(botId), (cur) => {
@@ -258,14 +339,51 @@ export const noteMailReply = (kv: KvStore, botId: string, messageId: string, rep
   updateBotMail(kv, botId, messageId, (r) => ({ ...r, replies: [...new Set([...(r.replies ?? []), replyId])] }));
 
 /** An answer the bot tried was refused (the hop cap, the portal's `hop_limit`, the rate limit): the owner sees why. */
-export const noteMailRefused = (kv: KvStore, botId: string, messageId: string, reason: NonNullable<BotMailRecord["reason"]>) =>
+export const noteMailRefused = (kv: KvStore, botId: string, messageId: string, reason: "hop_limit" | "rate_limited") =>
   updateBotMail(kv, botId, messageId, (r) => ({ ...r, reason }));
 
 /** What a person reads about one record in the Mail view. */
 export function mailRecordLine(r: BotMailRecord): string {
+  if (r.state === "waiting") return "Waiting for you";
   if (r.replies?.length) return r.replies.length === 1 ? "Replied" : `Replied ${r.replies.length} times`;
+  if (r.reason === "declined") return "Ignored";
   if (r.reason) return r.reason === "hop_limit" ? "Not answered: this thread reached its hop limit." : "Not answered: too many answers to this sender in the last hour.";
   if (r.state === "handling") return r.runId ? "Working on it" : "Waiting to run";
   if (r.error || r.runStatus === "error") return `Not answered: the run failed${r.error ? ` (${r.error.slice(0, 120)})` : ""}.`;
   return "Read, no reply";
+}
+
+// ---------------------------------------------------------------- the chat a mail thread runs in
+
+/**
+ * What a mail thread's chat takes from its bot before each run: who the bot is and what it may do. Never what makes it
+ * run on its own (triggers, handoffs, schedules), its runs-per-hour (counted on the bot) or who it accepts mail from.
+ */
+const THREAD_SETTINGS = [
+  "botRole", "botInstructions", "botMode", "botModel", "botTriageModel", "botAllowedActions", "botPersona", "botFallbackModel",
+  "botThinking", "botMaxSteps", "botTokenBudget", "botCircuitThreshold", "botSkills", "permissionRules",
+] as const satisfies readonly (keyof Conversation)[];
+
+export const mailThreadId = (botId: string, conversation: string) => `mail_${botId}_${conversation}`.replace(/[^\w.-]/g, "_").slice(0, 200);
+
+/**
+ * The chat a mail thread's runs happen in: one per bot and thread, apart from the owner's own chat with the bot, so a run
+ * a mail started never sees what the owner said there (nor the bot's memory, which is per chat). Made once per thread;
+ * before each later run `syncThreadSettings` brings the bot's settings up to date and keeps the thread's earlier runs.
+ */
+export function mailThreadChat(bot: Conversation, thread: { conversation: string; from: Address; subject?: string }, now: number): Conversation {
+  const title = `${bot.title} · mail${thread.subject ? `: ${thread.subject}` : ` from ${thread.from}`}`.replace(/\s+/g, " ").slice(0, 120);
+  const next: Conversation = { id: mailThreadId(bot.id, thread.conversation), title, titleSet: true, createdAt: now, updatedAt: now, items: [], history: [], bot: true, mailOf: bot.id };
+  syncThreadSettings(bot, next);
+  return next;
+}
+
+/** Copy the bot's current settings onto a thread's chat, in place (its earlier runs stay). */
+export function syncThreadSettings(bot: Conversation, chat: Conversation): void {
+  chat.bot = true;
+  chat.mailOf = bot.id;
+  for (const k of THREAD_SETTINGS) {
+    if (bot[k] === undefined) delete chat[k];
+    else (chat as unknown as Record<string, unknown>)[k] = structuredClone(bot[k]);
+  }
 }

@@ -98,7 +98,13 @@ Culling keeps panning at about 100 drawn shapes whatever the size. Zoomed to fit
 
 ## Agent bot mail
 
-The Agent app (`apps/agent/src/core/mail*.ts`) gives each bot in a team workspace the address `bot:<ownerUserId>/<botId>`, a `mail_send` tool, and a Mail page. Mail to a bot starts a run with the mail quoted as untrusted data. That run is held to Ask mode, so every side effect goes through the owner's existing approval. A bot may answer in the thread unprompted, never at hop 8 or deeper, and at most 10 times an hour per sender. Known limits: mail starts a bot only while an Agent view is open (the worker has no messages op yet); approval stops side effects, not disclosure in a reply; handling is at most once.
+The Agent app (`apps/agent/src/core/mail*.ts`) gives each bot in a team workspace the address `bot:<ownerUserId>/<botId>`, a `mail_send` tool, and a Mail page.
+
+- **Who starts a bot.** Mail from the owner (`user:<owner>`) or one of the owner's own bots (`bot:<owner>/*`) starts a run at once. So does mail from an address on the bot's "Also accept mail from" list (Bot Studio, empty by default). Anyone else's mail is listed on the Mail page as "Waiting for you" and starts only when the owner presses Start; Ignore drops it. The rule rests on the portal: only user X may send as `bot:X/…` (`own_address`).
+- **What the run sees.** Each mail thread runs in a chat of its own (`mailThreadChat`), with the bot's settings copied over before each run, so it never sees the owner's chat with the bot, the bot's memory or the owner's recalled memory. The mail is quoted as untrusted data with every `<` and `>` encoded after NFKC folding, so no spelling of `</mail>` closes the quote.
+- **What it may do.** The run is held to Ask mode, so every side effect goes through the owner's approval. An answer in a thread whose members are all the owner's own addresses goes out unprompted. An answer to a thread with anyone else in it is shown to the owner and sent only once they allow it. A bot never answers at hop 8 or deeper, and answers each sender at most 10 times an hour. The count is per person who answers for the sender, so made-up `bot:<them>/xN` addresses share it.
+
+Known limits: mail starts a bot only while an Agent view is open (the worker has no messages op yet); handling is at most once; deleting a bot does not delete its mail-thread chats.
 
 ## Verification
 

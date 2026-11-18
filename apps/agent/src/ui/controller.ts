@@ -33,7 +33,7 @@ import { BotActions, type RecoverBotOptions } from "./controllerBots";
 import { IMAGE_ERRORS, MAX_IMAGES, blobOf, imageAttachment, imageFromOutput, imageLabel, readImage, uniqueLabel } from "./images";
 import { LIVE_POLL_MS, WAKE_DEBOUNCE_MS, needsLivePoll, nextPollDelay, viewVisible, type LiveInputs } from "./livesync";
 import { rewindTo } from "./rewind";
-import type { GitDiff, GitStatus } from "@mini/types";
+import type { Address, GitDiff, GitStatus } from "@mini/types";
 import { reviewRequest } from "./askBridge";
 import type { ChangeScope } from "./changes";
 import { validBranch, worktreeBranchName, worktreeConversation } from "../core/worktree";
@@ -80,7 +80,7 @@ const INTERRUPTED_DELETE = "Deleting this chat did not finish. Delete it again t
 const ADMITTED_SEND = "A run had already started on this message, so it may have been sent and its actions may have run. Check the chat and what the bot changed, then say whether it was sent before restoring it.";
 
 /** The settings a bot run never changes (it holds the bot's claim): saved from this view, they win over a run's older copy. */
-const BOT_SETTINGS = ["botRole", "botInstructions", "botMode", "botModel", "botTriageModel", "botScheduleHint", "botAllowedActions", "botPersona", "botFallbackModel", "botThinking", "botMaxSteps", "botTokenBudget", "botMaxRunsPerHour", "botCircuitThreshold", "botSkills", "botTriggers", "botHandoffs"] as const;
+const BOT_SETTINGS = ["botRole", "botInstructions", "botMode", "botModel", "botTriageModel", "botScheduleHint", "botAllowedActions", "botMailAllow", "botPersona", "botFallbackModel", "botThinking", "botMaxSteps", "botTokenBudget", "botMaxRunsPerHour", "botCircuitThreshold", "botSkills", "botTriggers", "botHandoffs"] as const;
 /** The person's own prompt templates (this app's storage for the person). */
 const TEMPLATES_KEY = "ui:promptTemplates";
 const MAX_TEMPLATES = 50;
@@ -2650,6 +2650,23 @@ export class Controller {
   loadMail(): Promise<void> {
     this.startMail();
     return this.mail?.load() ?? Promise.resolve();
+  }
+
+  /** Start a bot on mail that waits for its owner (the Mail page's "Start"). */
+  approveMail(botId: string, messageId: string) {
+    this.startMail();
+    return this.mail?.approve(botId, messageId) ?? Promise.resolve("gone" as const);
+  }
+
+  /** Ignore mail that waits for its owner: it never starts the bot. */
+  declineMail(botId: string, messageId: string) {
+    this.startMail();
+    return this.mail?.decline(botId, messageId) ?? Promise.resolve(false);
+  }
+
+  /** A bot's "Also accept mail from" (Bot Studio): mail from these starts it without asking. Empty clears it. */
+  setBotMailAllow(botId: string, allow: Address[]) {
+    return this.patchConv(botId, { botMailAllow: allow });
   }
 
   /** Look for new mail now, then show it. */

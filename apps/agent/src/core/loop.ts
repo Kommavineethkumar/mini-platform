@@ -309,7 +309,10 @@ export function virtualApprovalPrompt(name: string, input: unknown): string {
   if (name === "agent_send") return `Send a message to sub-agent ${str(i.id)}?`;
   if (name === "mail_send") {
     const to = Array.isArray(i.to) ? i.to.map(String).join(", ") : str(i.to);
-    return i.replyTo ? `Let this bot answer mail ${clip(str(i.replyTo))} in its thread?` : `Let this bot mail ${clip(to || "someone")}${str(i.subject) ? `: “${clip(str(i.subject))}”` : ""}?`;
+    // The owner approves what leaves, so they read what it says.
+    const body = str(i.body).replace(/\s+/g, " ").trim();
+    const ask = i.replyTo ? `Let this bot answer mail ${clip(str(i.replyTo))} in its thread?` : `Let this bot mail ${clip(to || "someone")}${str(i.subject) ? `: “${clip(str(i.subject))}”` : ""}?`;
+    return body ? `${ask} It says: “${clip(body)}”` : ask;
   }
   return `Allow the agent to use ${name.replace(/_/g, " ")}?`;
 }
@@ -1095,7 +1098,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
   // Parallel sub-agents pay off when there is more than one source to read.
   const fanout = !isSub && offered.filter((a) => a.sideEffect === "none" && a.appId !== AGENT_APP_ID).length >= 2;
   // A bot's own mail, where this platform reaches the portal and the bot has an address there.
-  const mailFrom = conv.bot && !isSub && p.mail ? p.mail.address(conv.id) : undefined;
+  // A mail thread's chat runs as its bot: the bot's address, the bot's record of its mail.
+  const mailBot = conv.mailOf ?? conv.id;
+  const mailFrom = conv.bot && !isSub && p.mail ? p.mail.address(mailBot) : undefined;
   const virtualBase = { ask: !!p.ask, delegate: (opts.childDepth ?? (isSub ? 1 : 0)) < 2, activate: progressive, bot: !!conv.bot, plan: interaction === "plan" && !isSub, review: interaction === "review" && !isSub, handoff: handoffAllowed, fanout, ...(mailFrom ? { mail: mailFrom } : {}) };
   const permissionRules = opts.permissionRules ?? conv.permissionRules;
   let escalationAvailable = canEscalate;
@@ -1381,17 +1386,17 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     if ("error" in parsed) return finish(parsed.error, true);
     if (mailBlocked) return finish("Not sent: the portal already refused an answer in this run because the thread reached its hop limit. Do not send it another way; tell your owner.", true);
     const trigger = opts.mail;
-    const known = parsed.replyTo && parsed.replyTo !== trigger?.messageId ? await getBotMail(p.store, conv!.id, parsed.replyTo) : undefined;
+    const known = parsed.replyTo && parsed.replyTo !== trigger?.messageId ? await getBotMail(p.store, mailBot, parsed.replyTo) : undefined;
     const policy = mailSendPolicy({ mode: guard.mode, trigger, input: parsed, ...(known ? { known } : {}) });
     if (policy.kind === "refuse") return finish(`Not sent: ${policy.reason}`, true);
     const thread = policy.kind === "reply" ? { conversation: policy.conversation, replyTo: policy.replyTo, hops: trigger!.hops, to: trigger!.from } : known ? { conversation: known.conversation, replyTo: known.id, hops: known.hops, to: known.from } : undefined;
     step.title = thread ? `Mail reply to ${thread.to}` : `Mail to ${parsed.to.join(", ")}`.slice(0, 120);
-    const refused = (reason: "hop_limit" | "rate_limited") => (thread ? noteMailRefused(p.store, conv!.id, thread.replyTo, reason).catch(() => undefined) : Promise.resolve(undefined));
+    const refused = (reason: "hop_limit" | "rate_limited") => (thread ? noteMailRefused(p.store, mailBot, thread.replyTo, reason).catch(() => undefined) : Promise.resolve(undefined));
     if (thread && thread.hops >= MAIL_REPLY_MAX_HOPS) {
       await refused("hop_limit");
       return finish(`Not sent: this thread reached its hop limit (${thread.hops} hops), so no bot answers it any more. Stop answering it and tell your owner.`, true);
     }
-    if (policy.kind === "ask" && !approvedVirtual.has(tu.id)) {
+    if ((policy.kind === "ask" || (policy.kind === "reply" && policy.ask)) && !approvedVirtual.has(tu.id)) {
       if (!p.ask) return finish("Not sent: this mail needs your owner's approval, and Mini cannot ask them here.", true);
       const question = virtualApprovalPrompt(MAIL_SEND_TOOL, parsed);
       const approval = await askPerson({ prompt: question, choices: [{ id: "allow", label: "Send" }, { id: "deny", label: "Don't send" }], allowText: false }, question);
@@ -1399,7 +1404,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     }
     if (dryRun || ephemeral) return finish(`Dry run: nothing was sent. It would have gone ${thread ? `to the thread of ${thread.replyTo}` : `to ${parsed.to.join(", ")}`}.`, false, "Dry run: not sent");
     if (policy.kind === "reply") {
-      const rate = await mailReplyAllowed(p.store, conv!.id, trigger!.from, now(), { consume: true });
+      const rate = await mailReplyAllowed(p.store, mailBot, trigger!.from, now(), { consume: true });
       if (!rate.allowed) {
         await refused("rate_limited");
         return finish(`Not sent: this bot already answered ${trigger!.from} ${MAIL_REPLIES_PER_HOUR} times in the last hour. Stop answering and tell your owner.`, true);
@@ -1409,7 +1414,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
       const sent = thread
         ? await p.mail!.reply({ from, conversation: thread.conversation, replyTo: thread.replyTo, body: parsed.body, ...(parsed.subject ? { subject: parsed.subject } : {}) })
         : await p.mail!.send({ from, to: parsed.to, subject: parsed.subject, body: parsed.body });
-      if (thread) await noteMailReply(p.store, conv!.id, thread.replyTo, sent.queued ? `queued:${tu.id}` : sent.id).catch(() => undefined);
+      if (thread) await noteMailReply(p.store, mailBot, thread.replyTo, sent.queued ? `queued:${tu.id}` : sent.id).catch(() => undefined);
       step.output = storable(sent);
       return finish(sent.queued ? "Queued: the portal cannot be reached now. It goes out once, when it can." : `Sent from ${from} (message ${sent.id}, hop ${sent.hops}).`, false, sent.queued ? "Queued" : thread ? "Replied" : "Sent");
     } catch (e) {

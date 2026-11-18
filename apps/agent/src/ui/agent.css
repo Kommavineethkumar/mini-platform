@@ -959,6 +959,7 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-mail-list li:first-child { border-top: 0; }
 .ag-mail-from { font-family: var(--mono); font-size: var(--fs-meta); color: var(--ink2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ag-mail-subject { color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ag-mail-acts { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 @media (max-width: 560px) {
   .ag-mail { padding: 16px 14px 20px; }
   .ag-mail-list li { grid-template-columns: minmax(0, 1fr) auto; }
