@@ -3,7 +3,7 @@
 // (`bot:<owner>/<bot>`); mail is never a portal principal. Everything a mail says is untrusted: it is quoted to the model as
 // data, in a chat of its own (never the owner's chat with the bot), the run it starts is held to Ask, and mail from anyone but
 // the owner and the owner's own bots waits for the owner to start it.
-import { MESSAGE_LIMITS, addressOwner, parseAddress, type Address, type BotAddress } from "@mini/types";
+import { MESSAGE_LIMITS, addressOwner, botAddress, isLocalAddress, parseAddress, type Address, type BotAddress } from "@mini/types";
 import { scanText } from "./guard";
 import { K, updateKvAtomic } from "./store";
 import type { Conversation, KvStore, MailTrigger, Mode } from "./types";
@@ -40,8 +40,8 @@ export function botMailAddress(scope: MailScope | undefined, botId: string): { a
   if (!scope || scope.kind === "personal" || !scope.orgId) return { reason: "personal" };
   const owner = scope.self?.id;
   if (!owner) return { reason: "signed_out" };
-  const a = parseAddress(`bot:${owner}/${botId}`);
-  return a && a.startsWith("bot:") ? { address: a as BotAddress } : { reason: "unavailable" };
+  const a = botAddress(owner, botId);
+  return a ? { address: a } : { reason: "unavailable" };
 }
 
 // ---------------------------------------------------------------- whose mail starts the bot
@@ -64,6 +64,8 @@ export function parseMailAllow(text: string): { allow: Address[] } | { error: st
   for (const raw of text.split(/[\s,;]+/).filter(Boolean)) {
     const a = parseAddress(raw);
     if (!a) return { error: `"${raw.slice(0, 80)}" is not an address: use user:<id> or bot:<ownerId>/<botId>.` };
+    // Mail from another portal always waits for the owner (docs/design/company-and-federation.md § Federation).
+    if (!isLocalAddress(a)) return { error: `${a.slice(0, 120)} is on another portal: mail from there always waits for you.` };
     if (!allow.includes(a)) allow.push(a);
   }
   return allow.length > MAX_MAIL_ALLOW ? { error: `At most ${MAX_MAIL_ALLOW} addresses.` } : { allow };

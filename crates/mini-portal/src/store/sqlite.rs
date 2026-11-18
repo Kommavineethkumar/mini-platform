@@ -2704,7 +2704,7 @@ impl Tx for SqliteTx<'_> {
     fn conversation_add_member(&mut self, id: &str, address: &Address, at: i64) -> MiniResult<bool> {
         Ok(self.exec(
             "INSERT OR IGNORE INTO conversation_members(conversation_id, address, owner_id, read_seq, joined_at) VALUES (?1,?2,?3,0,?4)",
-            params![id, address.to_string(), address.owner(), at],
+            params![id, address.to_string(), address.owner().as_ref(), at],
         )? > 0)
     }
     fn conversation_remove_member(&mut self, id: &str, address: &Address) -> MiniResult<bool> {
