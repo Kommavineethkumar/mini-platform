@@ -8488,8 +8488,8 @@
   {
     "packageId": "dev.mini.portal",
     "version": "0.1.0",
-    "sha256": "89b03ddb6d0464dc51257585ca2c6cdbea46c6cc8ffa88879f7c8a75785eac5e",
-    "size": 272928,
+    "sha256": "da0d97465c2d0ca0d14aafcc2282b94db1807a58a54ce8f08afcd34442195744",
+    "size": 273084,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
@@ -10523,8 +10523,8 @@
   {
     "packageId": "dev.mini.teamboard",
     "version": "1.1.0",
-    "sha256": "20272f00fcdeee6b908397f32d541747ae3f99a65c4e2f8dcdb42f67899c37d8",
-    "size": 213845,
+    "sha256": "318bd5d4edd62f8598b095aa277ecbacb03e44d7683ff0d0c0725efa4c922dc3",
+    "size": 214010,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
