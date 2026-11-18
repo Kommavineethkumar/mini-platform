@@ -134,11 +134,20 @@ Settings to the retained Terminal reached a visible iframe in 8, 9, 8, 6 and
 without a before/after baseline. Terminal figures describe warm reuse, not its
 PTY startup or a fully painted terminal.
 
-Trusted input-to-paint latency and compositor presentation remain unmeasured.
-`CGPreflightPostEventAccess` and `CGPreflightScreenCaptureAccess` both returned
-false. Synthetic component events do not establish the latency of real mouse or
-keyboard input. The headless drag measurements used a software GPU; their callback intervals
-also must not be described as native compositor FPS.
+After macOS granted both permissions, the native WKWebView run used trusted
+CoreGraphics input and timestamped ScreenCaptureKit frames of the Mini window.
+Five trials per action measured median input-to-captured-change times of 78.6 ms
+to open Controls, 24.6 ms to dismiss it, 70.8 ms to return to Terminal, and
+44.2 ms from the first drag move to visible sidebar movement. Every Terminal
+return accepted native keyboard input without a second click, and all five drags
+cleared resize mode. The capture contained 1,938 complete frames with no stream
+or encoder append errors. The [per-trial results](performance/2026-11-17/native-trusted-timing.json)
+include frame timing, pixel checks, and trusted-event counts.
+
+These measurements include capture sampling and instrumentation overhead.
+Physical input-to-photon latency and display scanout were outside the measurement.
+The run used the same release binary as the sustained memory and Browser frame
+checks, with a disposable profile and an instrumented copy of the built shell.
 
 ## Reproduction and evidence
 
@@ -211,9 +220,5 @@ and a process audit found no test browser still using it. The receipt is
 `/tmp/mini-performance-cleanup.json`; shipped packages and the installed Chrome
 application were not replaced.
 
-The remaining completion gate is trusted native input-to-paint and actual
-compositor smoothness. Access remains unavailable; the goal is blocked pending
-a desktop session with those capabilities or the user's decision to leave that
-measurement explicitly unverified. The implemented fixes and the other
-acceptance checks above are complete; the full original goal is not declared
-achieved.
+The trusted native input and window capture run closes the remaining runtime
+verification item for this performance pass.
