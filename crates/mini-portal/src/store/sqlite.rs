@@ -633,8 +633,9 @@ fn notifications_shape(c: &Connection) -> MiniResult<()> {
     }
     c.execute_batch(&format!(
         "CREATE INDEX IF NOT EXISTS org_notifications_inbox ON org_notifications(org_id,recipient_id,created_at DESC);
-         DELETE FROM org_notifications WHERE {ONE_PER_TASK} AND rowid NOT IN
-           (SELECT max(rowid) FROM org_notifications WHERE {ONE_PER_TASK} GROUP BY kind, task_id, recipient_id);
+         DELETE FROM org_notifications AS o WHERE {ONE_PER_TASK} AND EXISTS
+           (SELECT 1 FROM org_notifications n WHERE n.kind = o.kind AND n.task_id = o.task_id AND n.recipient_id = o.recipient_id
+              AND (n.created_at > o.created_at OR (n.created_at = o.created_at AND n.rowid > o.rowid)));
          CREATE UNIQUE INDEX IF NOT EXISTS org_notifications_per_task ON org_notifications(kind, task_id, recipient_id) WHERE {ONE_PER_TASK};"
     ))
     .map_err(db_err)
@@ -3661,6 +3662,33 @@ mod tests {
         assert_eq!(text("SELECT sender_id FROM fed_outbox WHERE id = 'ob'"), "u");
         assert_eq!(c.query_row("SELECT from_seq FROM conversation_members WHERE address = 'user:v'", [], |r| r.get::<_, i64>(0)).unwrap(), 4);
         assert_eq!(c.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0)).unwrap(), SCHEMA_VERSION);
+    }
+
+    /// Assignment notifications from before they were kept once per task (several for one task and person) keep the newest
+    /// by time, whatever order the rows were written in: the newest says who assigned it last, and whether it was read.
+    #[test]
+    fn one_assignment_notification_per_task_keeps_the_newest() {
+        let c = Connection::open_in_memory().unwrap();
+        migrate(&c).unwrap();
+        c.execute_batch(
+            "DROP INDEX org_notifications_per_task;
+             INSERT INTO users(id,email,name,password_hash,is_operator,created_at) VALUES('u','a@b.c','A','x',1,1),('v','v@b.c','V','x',0,1);
+             INSERT INTO orgs(id,slug,name,created_at,created_by) VALUES('o','acme','Acme',1,'u');
+             INSERT INTO workspaces(id,org_id,slug,name,created_at,created_by) VALUES('w','o','eng','Eng',1,'u');
+             INSERT INTO task_boards(id,scope_key,org_id,workspace_id,columns_json,created_at,updated_at) VALUES('b','w','o','w','[]',1,1);
+             INSERT INTO tasks(id,board_id,org_id,workspace_id,title,notes,column_id,position,labels_json,created_by,created_at,updated_at,updated_by) VALUES('t','b','o','w','T','','todo',0,'[]','u',1,1,'u');
+             INSERT INTO org_notifications(id,org_id,kind,task_id,address,recipient_id,sender_id,body,created_at,read_at) VALUES
+               ('new','o','task_assigned','t','user:v','v','u','T',30,NULL),('old','o','task_assigned','t','user:v','v','u','T',10,12),('mid','o','task_assigned','t','user:v','v','u','T',20,21);
+             DELETE FROM schema_migrations WHERE name = 'notification_kinds';",
+        )
+        .unwrap();
+        migrate(&c).unwrap();
+        let left: Vec<(String, Option<i64>)> = {
+            let mut st = c.prepare("SELECT id, read_at FROM org_notifications").unwrap();
+            let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+            rows.map(Result::unwrap).collect()
+        };
+        assert_eq!(left, [("new".to_string(), None)]);
     }
 
     /// A task mention written before migration 14 survives the rebuild of `org_notifications`, and a row can then point
