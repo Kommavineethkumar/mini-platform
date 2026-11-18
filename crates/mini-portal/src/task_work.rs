@@ -313,7 +313,8 @@ fn handed_down_by(tx: &mut dyn Tx, user: &User, t: &TaskRow) -> MiniResult<Optio
     let (Some(up), Some(given_to), Some(handed_by)) = (parent.assigned_by.as_ref(), parent.assignee.as_ref(), t.assigned_by.as_ref()) else {
         return Ok(None);
     };
-    if !up.is_local() || up.is_bot() || !given_to.is_local() || !handed_by.is_local() || given_to.owner() != handed_by.owner() {
+    // the parent was given to a person (a lead bot's own split reports to its assigner on the lead's task, not per part)
+    if !up.is_local() || up.is_bot() || given_to.is_bot() || !given_to.is_local() || !handed_by.is_local() || given_to.owner() != handed_by.owner() {
         return Ok(None);
     }
     let up = up.owner().into_owned();

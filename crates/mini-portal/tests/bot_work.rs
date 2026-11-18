@@ -386,6 +386,22 @@ fn work_a_report_hands_to_their_bot_reports_back_to_whoever_gave_them_the_task()
     }
     assert_eq!(inbox(&c.w.op, &other).len(), 1);
     assert!(inbox(&c.priya, &other).is_empty(), "priya did not give the operator the task");
+    // a task given to a lead bot reports on the lead's own task, not once per part it splits off
+    let lead = p.ok(p.post(&t.tasks, &c.priya, json!({"title": "Plan the launch", "assignee": t.triage})))["task"]["id"].as_str().unwrap().to_string();
+    let split = p.ok(p.post(&t.tasks, &c.rahul, json!({"title": "Part one", "assignee": t.writer, "parentId": lead, "as": t.triage})))["task"]["id"].as_str().unwrap().to_string();
+    for (from, to) in [("queued", "claimed"), ("claimed", "running"), ("running", "done")] {
+        p.ok(work(&p, &c.rahul, &split, from, to, "h"));
+    }
+    assert!(inbox(&c.priya, &split).is_empty(), "a lead bot's part does not report to whoever gave the lead its task");
+    // and nobody hears of a part they cannot read: olga gives rahul a task in Support, he hands part of it to his bot on
+    // Engineering's board, which she cannot see
+    p.ok(p.post(&format!("/workspaces/{}/members", c.w.support), &c.w.op, json!({"userId": rahul, "role": "member"})));
+    let theirs = p.ok(p.post(&format!("/workspaces/{}/tasks", c.w.support), &c.outsider, json!({"title": "Answer the ticket", "assignee": format!("user:{rahul}")})))["task"]["id"].as_str().unwrap().to_string();
+    let hidden = p.ok(p.post(&t.tasks, &c.rahul, json!({"title": "Find the fix", "assignee": t.triage, "parentId": theirs})))["task"]["id"].as_str().unwrap().to_string();
+    for (from, to) in [("queued", "claimed"), ("claimed", "running"), ("running", "done")] {
+        p.ok(work(&p, &c.rahul, &hidden, from, to, "h"));
+    }
+    assert!(inbox(&c.outsider, &hidden).is_empty(), "olga cannot read Engineering's board");
 }
 
 /// Whose work a bot's task is follows everyone who wrote its title and notes, not who touched it last: assigning, moving,
