@@ -34,6 +34,9 @@ pub const MAX_PEERS: usize = 1024;
 /// Key fetches for inbox requests at once; more are answered `429` rather than queued on the blocking pool the store uses.
 /// A request whose portal's keys are cached takes none.
 pub const KEY_LOOKUPS: usize = 8;
+/// Fetches at once of keys a peer already gave (refreshes, at most one a minute per peer), apart from [`KEY_LOOKUPS`] so
+/// unverified requests can never keep a peer's revoked key alive by keeping the refresh from happening.
+pub const KEY_REFRESHES: usize = 2;
 pub const INBOX: &str = "/fed/v1/inbox";
 
 /// The operator's settings: `--federation`, `--federation-insecure-local`.
@@ -178,6 +181,7 @@ pub struct Federation {
     /// When old nonces and finished outbox rows were last cleared (ms).
     pub(crate) swept_at: std::sync::atomic::AtomicI64,
     pub(crate) lookups: tokio::sync::Semaphore,
+    pub(crate) refreshes: tokio::sync::Semaphore,
     /// The enabled orgs' policies, to refuse a key fetch for a portal none of them could admit; `None` after a change.
     admitting: RwLock<Option<Arc<Vec<OrgPolicy>>>>,
     policy_gen: std::sync::atomic::AtomicU64,
@@ -199,6 +203,7 @@ impl Default for Federation {
             sending: Arc::new(tokio::sync::Semaphore::new(outbox::PARALLEL)),
             swept_at: std::sync::atomic::AtomicI64::new(0),
             lookups: tokio::sync::Semaphore::new(KEY_LOOKUPS),
+            refreshes: tokio::sync::Semaphore::new(KEY_REFRESHES),
             admitting: RwLock::new(None),
             policy_gen: std::sync::atomic::AtomicU64::new(0),
         }
@@ -301,6 +306,13 @@ impl Federation {
         match self.peers.lock().unwrap_or_else(|e| e.into_inner()).get(host) {
             Some(c) => cache_answer(c, key_id, c.at.elapsed(), c.tried.elapsed()),
             None => Cache::Miss,
+        }
+    }
+
+    /// A refresh of `host`'s keys starts now: the next is due in [`REFETCH_AFTER`], whoever asks and however it ends.
+    pub(crate) fn refreshing(&self, host: &Host) {
+        if let Some(c) = self.peers.lock().unwrap_or_else(|e| e.into_inner()).get_mut(host) {
+            c.tried = Instant::now();
         }
     }
 

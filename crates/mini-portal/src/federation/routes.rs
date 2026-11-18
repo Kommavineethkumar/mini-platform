@@ -72,8 +72,9 @@ async fn inbox_inner(s: &PortalState, req: Request) -> Result<Value, Response> {
     // Before the signature is known good its portal is only a claim: limit by who is calling.
     let limiter = &s.inner.limiter;
     let limits = limiter.limits();
+    let caller = crate::http::client_key(&req, limits.trust_proxy);
     if limits.enabled {
-        if let Err(l) = limiter.check(Class::FedInbox, &crate::http::client_key(&req, limits.trust_proxy)) {
+        if let Err(l) = limiter.check(Class::FedInbox, &caller) {
             return Err(l.into_response());
         }
     }
@@ -91,9 +92,9 @@ async fn inbox_inner(s: &PortalState, req: Request) -> Result<Value, Response> {
     let keys = match fed.cached_peer(&host, Some(&claim.key_id)) {
         Cache::Keys(_, keys) => keys,
         Cache::Failed(_) => return Err(api(refused(Refusal::UnknownKey))),
-        Cache::Miss => fetch_keys(s, &host, limits.enabled).await?,
+        Cache::Miss => fetch_keys(s, &host, limits.enabled.then_some(caller.as_str()), false).await?,
         // Due to be asked again (a revoked key goes within the hour); until an answer comes, what it said last.
-        Cache::Stale(_, keys) => fetch_keys(s, &host, limits.enabled).await.unwrap_or(keys),
+        Cache::Stale(_, keys) => fetch_keys(s, &host, limits.enabled.then_some(caller.as_str()), true).await.unwrap_or(keys),
     };
     let created_ms = claim.created_ms().ok_or_else(|| api(refused(Refusal::Skew)))?;
     let key = keys.iter().find(|k| k.id == claim.key_id && k.covers(created_ms)).ok_or_else(|| api(refused(Refusal::UnknownKey)))?;
@@ -139,10 +140,12 @@ async fn inbox_inner(s: &PortalState, req: Request) -> Result<Value, Response> {
 }
 
 /// Fetches `host`'s keys for a request nobody has verified yet, so only within bounds: for a portal some enabled org here
-/// could admit, at most [`crate::ratelimit::RateLimits::fed_fetch`] per registrable domain, and [`super::KEY_LOOKUPS`] at
-/// once. The slot is held for the fetch alone.
+/// could admit, and holding a slot for the fetch alone. A first lookup takes one of [`super::KEY_LOOKUPS`], at most
+/// [`crate::ratelimit::RateLimits::fed_fetch`] per registrable domain and per caller (`limited`, its address, when limits
+/// are on). A `refresh` of keys the peer gave before takes one of [`super::KEY_REFRESHES`] instead and is due again only
+/// after [`super::REFETCH_AFTER`], so no other traffic can stop it.
 #[allow(clippy::result_large_err)]
-async fn fetch_keys(s: &PortalState, host: &Host, limited: bool) -> Result<Vec<super::keys::PublicKey>, Response> {
+async fn fetch_keys(s: &PortalState, host: &Host, limited: Option<&str>, refresh: bool) -> Result<Vec<super::keys::PublicKey>, Response> {
     let fed = s.federation();
     let unknown = || refused(Refusal::UnknownKey).into_response();
     let (gen, cached) = fed.admitting();
@@ -154,10 +157,15 @@ async fn fetch_keys(s: &PortalState, host: &Host, limited: bool) -> Result<Vec<s
     if !admitting.iter().any(|p| p.reaches(&peer, None)) {
         return Err(unknown());
     }
-    if limited {
-        s.inner.limiter.check(Class::FedFetch, &super::domain_of(host)).map_err(IntoResponse::into_response)?;
+    if let (Some(caller), false) = (limited, refresh) {
+        let l = &s.inner.limiter;
+        l.check(Class::FedFetch, &super::domain_of(host)).map_err(IntoResponse::into_response)?;
+        l.check(Class::FedFetch, &format!("from {caller}")).map_err(IntoResponse::into_response)?;
     }
-    let Ok(slot) = fed.lookups.try_acquire() else {
+    if refresh {
+        fed.refreshing(host);
+    }
+    let Ok(slot) = (if refresh { &fed.refreshes } else { &fed.lookups }).try_acquire() else {
         return Err(crate::ratelimit::Limited { retry_after_secs: 1 }.into_response());
     };
     let (state, h) = (s.clone(), host.clone());
