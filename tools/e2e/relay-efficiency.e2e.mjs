@@ -4,6 +4,7 @@
 //   node tools/e2e/relay-efficiency.e2e.mjs --binary <treatment mini> --out <dir> --expect-rpc
 //
 // Flags: --binary PATH (or MINI_E2E_BINARY) · --out DIR · --expect-rpc (hello and targeted shell calls must succeed over RPC)
+//        --workspace-swipes runs the workspace regression instead of the efficiency scenarios.
 //        --idle-ms N (each fixed idle window, default 30000) · --packages-dir DIR (default ./packages; use the baseline set with the baseline binary) · CHROME=/path/to/chrome. Needs network, cloudflared (PATH or Homebrew) and Chrome.
 // Everything runs on a disposable profile (keyfile keystore, own log dir) and ports; nothing of the real Mini profile is read or written.
 // Artifacts in --out: metrics.json (per-phase wire totals), checks.json, requests.jsonl, sockets.json, summary.txt, host.log (scrubbed).
@@ -150,7 +151,7 @@ const startPhase = (name) => { result.phaseOrder.push(name); meter.phase(name); 
 const noteId = `RelayE2E-${Date.now().toString(36)}`;
 let A, B, C, base;
 
-try {
+scenarios: try {
   mkdirSync(out, { recursive: true });
   await check("preflight: binary, Chrome, packages, cloudflared", async () => {
     must(binary && existsSync(binary), `--binary not found: ${binary}`);
@@ -181,6 +182,49 @@ try {
     await openShell(A); await meter.quiet("A", 3000, 8000); await meter.flush();
     return { eventSockets: meter.openSockets("A", "/api/v1/events").length };
   });
+  if (process.argv.includes("--workspace-swipes")) {
+    startPhase("workspace-swipes");
+    await check("sidebar swipes synchronize relay and host without reverting", async () => {
+      const { json: before } = await owner("GET", "/api/v1/contexts");
+      for (const name of ["Swipe test 1", "Swipe test 2"]) await owner("POST", "/api/v1/local/workspaces", { name });
+      const { json: tree } = await owner("GET", "/api/v1/contexts");
+      const start = tree.local.findIndex((ws) => ws.id === before.active.workspace);
+      must(start >= 0 && tree.local.length >= 3, "expected three local workspaces");
+      const next = (step) => tree.local[(start + step + tree.local.length) % tree.local.length];
+      const hostPage = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+      const workspaceButton = (page, ws) => page.getByRole("button", { name: `Workspace: ${ws.name}. Switch workspace`, exact: true });
+      const shown = async (ws) => {
+        await Promise.all([workspaceButton(hostPage, ws).waitFor(), workspaceButton(A.page, ws).waitFor()]);
+        must((await owner("GET", "/api/v1/contexts")).json.active.workspace === ws.id, "host did not persist the visible workspace");
+      };
+      const swipe = async (page, direction) => {
+        await page.locator(".sidebar .ctx-btn .t").evaluate((target, dir) => {
+          for (let i = 0; i < 64; i++) target.dispatchEvent(new WheelEvent("wheel", {
+            deltaX: dir, deltaY: 0, bubbles: true, cancelable: true,
+          }));
+        }, direction);
+      };
+      try {
+        await hostPage.goto(local);
+        await shown(next(0));
+        await swipe(A.page, 1);
+        await shown(next(1));
+        // Give delayed context events time to arrive, then verify both views still agree.
+        await sleep(500);
+        await shown(next(1));
+        await swipe(hostPage, 1);
+        await shown(next(2));
+        await sleep(500);
+        await shown(next(2));
+        await swipe(A.page, -1);
+        await shown(next(1));
+      } finally {
+        await owner("PUT", "/api/v1/contexts/active", before.active);
+        await hostPage.close();
+      }
+    });
+    break scenarios;
+  }
   startPhase("idle-initial");
   await check(`idle ${idleMs}ms keeps the events socket connected`, async () => {
     const before = meter.openSockets("A", "/api/v1/events").length; await sleep(idleMs); await meter.flush();

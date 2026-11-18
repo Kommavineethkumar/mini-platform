@@ -247,59 +247,56 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
   const onStage = (ev: MouseEvent) => { if (strip && ev.target instanceof Element && ev.target.closest(".sb-r, .app-btn")) attachStage(); };
 
   // Two-finger horizontal swipe (trackpad wheel) and touch swipe switch workspaces like Arc spaces/profiles.
-  const swipe = useRef({ dx: 0, at: 0, locked: false, cooldownUntil: 0, touchX: 0, touchY: 0, touching: false });
+  const swipe = useRef<{ dx: number; at: number; locked: boolean; touchX: number; touchY: number; touchId: number | null }>({ dx: 0, at: 0, locked: false, touchX: 0, touchY: 0, touchId: null });
   const hasHorizontalScroll = (target: EventTarget | null) => {
     for (let el = target instanceof Element ? target : null; el && el !== root.current; el = el.parentElement) {
-      if (el.scrollWidth > el.clientWidth + 2) return true;
+      if (el.scrollWidth > el.clientWidth + 2 && /^(auto|scroll)$/.test(getComputedStyle(el).overflowX)) return true;
     }
     return false;
   };
   const onWheel = (ev: WheelEvent) => {
-    if (ev.ctrlKey || Math.abs(ev.deltaX) <= Math.abs(ev.deltaY) || Math.abs(ev.deltaX) < 2) return;
+    if (ev.ctrlKey || Math.abs(ev.deltaX) <= Math.abs(ev.deltaY)) return;
     if (hasHorizontalScroll(ev.target)) return;
     const now = Date.now();
     const s = swipe.current;
-    // Stay locked through macOS trackpad momentum until a real pause between gestures.
-    if (s.locked) {
-      if (now - s.at <= 180 || now < s.cooldownUntil) {
-        s.at = now;
-        ev.preventDefault();
-        return;
-      }
+    // Consume horizontal motion from the start so the browser cannot take it as history navigation.
+    ev.preventDefault();
+    if (now - s.at > 180) {
       s.locked = false;
       s.dx = 0;
     }
-    if (now - s.at > 220) s.dx = 0;
     s.at = now;
-    s.dx += ev.deltaX;
+    if (s.locked) return;
+    const scale = ev.deltaMode === 1 ? 16 : ev.deltaMode === 2 ? (root.current?.clientWidth || 252) : 1;
+    s.dx += ev.deltaX * scale;
     if (Math.abs(s.dx) >= 48) {
       const delta = s.dx > 0 ? 1 : -1;
       s.dx = 0;
       s.locked = true;
-      s.cooldownUntil = now + 450;
-      ev.preventDefault();
-      stepWorkspace(delta);
+      void stepWorkspace(delta);
     }
   };
   const onTouchStart = (ev: TouchEvent) => {
-    if (ev.touches.length !== 1 || hasHorizontalScroll(ev.target)) return;
-    swipe.current.touchX = ev.touches[0]!.clientX;
-    swipe.current.touchY = ev.touches[0]!.clientY;
-    swipe.current.touching = true;
+    const s = swipe.current;
+    s.touchId = null;
+    const touch = ev.touches.length === 1 ? ev.touches[0] : undefined;
+    if (!touch || hasHorizontalScroll(ev.target)) return;
+    s.touchId = touch.identifier;
+    s.touchX = touch.clientX;
+    s.touchY = touch.clientY;
   };
   const onTouchEnd = (ev: TouchEvent) => {
     const s = swipe.current;
-    if (!s.touching) return;
-    s.touching = false;
-    const t0 = ev.changedTouches[0];
-    if (!t0) return;
-    const dx = t0.clientX - s.touchX;
-    const dy = t0.clientY - s.touchY;
-    if (Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.5) stepWorkspace(dx < 0 ? 1 : -1);
+    const touch = Array.from(ev.changedTouches).find((t) => t.identifier === s.touchId);
+    s.touchId = null;
+    if (!touch) return;
+    const dx = touch.clientX - s.touchX;
+    const dy = touch.clientY - s.touchY;
+    if (Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.5) void stepWorkspace(dx < 0 ? 1 : -1);
   };
 
   return (
-    <aside ref={root} onWheel={onWheel} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} onMouseEnter={rail || peek ? onPeekEnter : undefined} onMouseDown={rail ? onPeekCancel : undefined} onMouseLeave={rail || peek ? (event) => onPeekLeave?.(event, !!((menu || entryMenu) && document.activeElement?.closest('[role=menu]'))) : undefined} onFocusOut={peek ? (event) => { if (!((menu || entryMenu) && event.relatedTarget instanceof Element && event.relatedTarget.closest('[role=menu]'))) onPeekBlur?.(event); } : undefined} tabIndex={sheet ? -1 : undefined} data-tint={sidebarTint.value} class={`sidebar l-${lay}${sheet ? " sheet" : ""}${rail ? " rail" : ""}${GLASS && !sheet ? " glass" : ""}`} aria-label="Sidebar">
+    <aside ref={root} onWheel={onWheel} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} onTouchCancel={() => { swipe.current.touchId = null; }} onMouseEnter={rail || peek ? onPeekEnter : undefined} onMouseDown={rail ? onPeekCancel : undefined} onMouseLeave={rail || peek ? (event) => onPeekLeave?.(event, !!((menu || entryMenu) && document.activeElement?.closest('[role=menu]'))) : undefined} onFocusOut={peek ? (event) => { if (!((menu || entryMenu) && event.relatedTarget instanceof Element && event.relatedTarget.closest('[role=menu]'))) onPeekBlur?.(event); } : undefined} tabIndex={sheet ? -1 : undefined} data-tint={sidebarTint.value} class={`sidebar l-${lay}${sheet ? " sheet" : ""}${rail ? " rail" : ""}${GLASS && !sheet ? " glass" : ""}`} aria-label="Sidebar">
       <div class={`drag${TRAFFIC ? " traffic" : ""}`} onMouseDown={windowDrag}>
         {!rail && (
           <>

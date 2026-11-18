@@ -6,6 +6,8 @@
    mouse-density values as fallbacks, so this file also renders on its own (tools/test-sidebar-rows.mjs loads it without the kit). */
 
 .sidebar {
+  touch-action: pan-y pinch-zoom;
+  overscroll-behavior-x: contain;
   --sb-label: var(--ink, rgba(0, 0, 0, .9));
   --sb-label2: var(--ink2, rgba(36, 38, 45, .86));
   --sb-label3: var(--muted, rgba(84, 86, 99, .76));

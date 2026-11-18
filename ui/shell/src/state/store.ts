@@ -936,7 +936,7 @@ export async function refreshApps() {
     islands.value = pruneIsland(islands.value, (id) => id.startsWith("core") || list.some((a) => a.id === id && a.enabled));
   });
 }
-export async function refreshContexts() { contexts.value = await api.contexts(); }
+export async function refreshContexts() { await loadContext(true); }
 export async function refreshRequests() {
   const list = await api.requests("pending");
   batch(() => {
@@ -965,12 +965,18 @@ function seedRuntimeLayout(): ShellLayout {
 }
 
 /** Load everything that depends on the active context. */
-export async function loadContext() {
+export async function loadContext(onlyIfChanged = false) {
   const my = ++loadSeq;
   const tree = await api.contexts();
+  if (my !== loadSeq) return;
+  if (onlyIfChanged && sameContext(tree.active, contexts.peek()?.active)) {
+    contexts.value = tree;
+    return;
+  }
   const ws = tree.active?.workspace ?? "";
   const [appList, rawLayout, reqs, sess] = await Promise.all([api.apps(), ws && !isRuntimeWindow ? api.layout(ws).catch(() => null) : Promise.resolve(null), api.requests("pending").catch(() => [] as ApprovalRequest[]), api.sessions().catch(() => [] as SessionInfo[])]);
   if (my !== loadSeq) return;
+  flushSave();
   batch(() => {
     contexts.value = tree;
     sessions.value = sess;
@@ -996,15 +1002,22 @@ export async function loadContext() {
   broadcast({ type: "context", context: tree.active });
 }
 
-let switchContextSeq = 0;
-export async function switchContext(c: Context) {
-  const my = ++switchContextSeq;
-  flushSave();
-  try {
-    await api.setActive(c);
-    if (my !== switchContextSeq) return;
-    await loadContext();
-  } catch (e) { if (my === switchContextSeq) toast(explain(e), { icon: "warn" }); }
+let contextSwitch = Promise.resolve();
+
+/** Resolve relative switches against the host after earlier local switches finish. */
+export function switchContext(target: Context | ((tree: ContextsTree) => Context | undefined)): Promise<void> {
+  contextSwitch = contextSwitch.then(async () => {
+    try {
+      const c = typeof target === "function" ? target(await api.contexts()) : target;
+      if (!c) return;
+      flushSave();
+      await api.setActive(c);
+      await refreshContexts();
+    } catch (e) {
+      toast(explain(e), { icon: "warn" });
+    }
+  });
+  return contextSwitch;
 }
 
 export function contextFor(ws: { workspace: string; account?: string; org?: string; project?: string }): Context {
@@ -1107,7 +1120,10 @@ export function handleEvent(ev: MiniEvent) {
       });
       break;
     }
-    case "context.changed": later("context", loadContext); break;
+    case "context.changed":
+      ++loadSeq;
+      later("context", refreshContexts);
+      break;
     case "request.created": case "request.decided": later("requests", refreshRequests, 60); break;
     case "island": {
       const appId = s(ev.appId);
@@ -1306,7 +1322,7 @@ export async function init() {
     onEvent: handleEvent,
     onStatus: (online, again) => {
       connection.value = online ? "online" : "reconnecting";
-      // Events may have been missed while offline: refresh what is cheap to refresh (not the layout).
+      // Reconcile the workspace too: a switch may have happened while this client was offline.
       if (online && again) { refreshApps().catch(() => {}); refreshRequests().catch(() => {}); refreshContexts().catch(() => {}); void refreshSessions(); syncCoreSettings().catch(() => {}); bumpLiveTicks(); }
     },
   });
