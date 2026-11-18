@@ -194,7 +194,7 @@ describe("the list", () => {
     const { MiniApiError } = await import("@mini/sdk");
     world.listError = new MiniApiError("capability_not_granted", "capability not granted", 403);
     await mount();
-    expect(root.textContent).toContain("Allow Team messages for Portal under Settings › Apps");
+    expect(root.textContent).toContain("Update or reinstall Portal from the Library and allow Team messages");
     world.listError = null;
     await act(async () => button(/^Try again$/).click());
     await settle();
@@ -244,6 +244,20 @@ describe("a thread", () => {
     expect(root.querySelector(".msg-host")?.textContent).toBe("@other.example");
     expect(root.querySelector(".msg-subject")?.textContent).toBe("Launch notes");
     expect(root.querySelector('input[aria-label="Subject"]')).not.toBeNull();
+  });
+
+  it("shows mail only the reader's bot is in as read-only, and leaves the bot's read mark alone", async () => {
+    world.convs.push({ id: "c5", org: "org1", kind: "mail", title: "Invoice", scope: { kind: "org", id: "org1" }, members: ["bot:amy/helper", "user:bea"], createdBy: "bea", createdAt: 1, head: 2, lastAt: 500,
+      mine: [{ address: "bot:amy/helper", readSeq: 0, unread: 2 }], unread: 2, last: { id: "c5-m2", seq: 2, from: "user:bea", at: 500, preview: "Second", subject: "Invoice" } });
+    world.messages.c5 = [stored("c5", 1, { body: "First" }), stored("c5", 2, { body: "Second" })];
+    await mount();
+    // the bot's unread is the Agent's to clear, not a count for the person
+    expect(rowFor(/^Mail: Invoice/).getAttribute("aria-label")).not.toContain("unread");
+    await open(/^Mail: Invoice/);
+    expect(items()).toEqual(["First", "Second"]);
+    expect(root.querySelector('textarea[aria-label="Message"]')).toBeNull();
+    expect(root.querySelector(".msg-readonly")?.textContent).toContain("You read this through helper (Amy's bot)");
+    expect(world.calls.some((c) => c[0] === "markRead" && c[1] === "c5")).toBe(false);
   });
 
   it("adds a message that arrives live", async () => {

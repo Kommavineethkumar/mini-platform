@@ -28,7 +28,7 @@ export function messagesFor(s: Pick<Session, "account" | "org">): MiniMessages {
 /** Words for a failure; a missing grant says which one, since Portal reaches messages through its own capability. */
 const explain = (e: unknown): string => {
   const p = toPortalError(e);
-  if (p.code === "capability_not_granted" || p.code === "capability_not_declared") return "Portal is not allowed to use your team messages. Allow Team messages for Portal under Settings › Apps, then try again.";
+  if (p.code === "capability_not_granted" || p.code === "capability_not_declared") return "Portal is not allowed to use your team messages. Update or reinstall Portal from the Library and allow Team messages when it asks, then try again.";
   return p.message;
 };
 const NARROW = 720;
