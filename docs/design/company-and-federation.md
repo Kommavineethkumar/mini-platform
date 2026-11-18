@@ -187,5 +187,7 @@ Every PR runs the full collab harness. New scenarios:
 - `fed-no-widen`: a member on another portal names someone of the conversation's org; only the side it started on decides who is in it, so they are refused (`not_a_member`) and read nothing, and a DM keeps its two.
 - `fed-lockout`: eight requests naming a portal that accepts connections and never answers hold the receiver's key fetches; a portal whose keys are cached is still answered at once.
 - `fed-bot-remote`: remote mail to a bot waits for its owner.
+- `company-end-to-end` (added at integration): on one portal with the loopback on, an admin sets a manager and a team lead; the manager assigns the report a task; the report hands part of it to her registered bot, which runs headless and reports (held for her yes, since the manager's words are in it); the manager is told; a person of a second org mails the bot, which waits for its owner.
+- Migrations: `tests/migrate_from_branches.rs` migrates a populated store from each merged branch (B, C, D on the base) to the integrated schema.
 
 Each PR gets one independent review before merge.
