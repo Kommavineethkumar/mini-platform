@@ -907,6 +907,40 @@ impl Trust {
     }
 }
 
+str_enum!(
+    /// Why a bot's work failed, as everyone who can read the board sees it: a code with a fixed message. What went wrong in
+    /// detail (an exception, a model's error) stays on the owner's device.
+    WorkError {
+        BotMissing => "bot_missing", CircuitOpen => "circuit_open", NotStarted => "not_started", RunFailed => "run_failed",
+        RunStopped => "run_stopped", Declined => "declined", HostGaveUp => "host_gave_up"
+    }
+);
+
+impl WorkError {
+    pub fn message(self) -> &'static str {
+        match self {
+            WorkError::BotMissing => "The bot is not on the device that took the task.",
+            WorkError::CircuitOpen => "The bot stopped running by itself after repeated failures; its owner can reset it.",
+            WorkError::NotStarted => "The run could not start.",
+            WorkError::RunFailed => "The run failed.",
+            WorkError::RunStopped => "The run stopped early.",
+            WorkError::Declined => "Its owner turned it down.",
+            WorkError::HostGaveUp => "The device that took it could not finish it.",
+        }
+    }
+}
+
+impl WorkWait {
+    /// What a task waiting for its owner says, to everyone who can read the board.
+    pub fn message(self) -> &'static str {
+        match self {
+            WorkWait::Start => "It waits for the bot's owner to start it.",
+            WorkWait::Approval => "It stopped for an approval only the bot's owner can give.",
+            WorkWait::Result => "Its report waits for the bot's owner to let it go.",
+        }
+    }
+}
+
 /// What else must hold for a work compare-and-set: nothing, the claim is this host's, or the claim is older than a time.
 #[derive(Debug, Clone, Copy)]
 pub enum WorkFence<'a> {
@@ -923,7 +957,8 @@ pub struct TaskWork {
     pub wait: Option<WorkWait>,
     pub host: Option<String>,
     pub claimed_at: Option<i64>,
-    pub error: Option<String>,
+    /// Set only when `state` is `failed`.
+    pub error: Option<WorkError>,
 }
 
 #[cfg(test)]

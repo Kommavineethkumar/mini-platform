@@ -369,6 +369,9 @@ CREATE INDEX IF NOT EXISTS org_bot_members_owner ON org_bot_members(org_id, owne
     // Who wrote each task's title and notes (`tasks.content_by_json`), set only when they change, so a bot's work knows whether
     // its task is its owner's words. A task from before is taken to be its creator's and its last changer's (`task_writers`).
     Migration { name: "task_writers", hooks: &[task_writers], sql: "SELECT 1;" },
+    // Why work failed is a code with a fixed message (`WorkError`), never free text every board reader sees: free text written
+    // before becomes `run_failed` on failed work and goes from anything else.
+    Migration { name: "work_error_codes", hooks: &[work_error_codes], sql: "SELECT 1;" },
 ];
 
 /// One step of the schema, known by a name that never changes. A database records the names it applied
@@ -458,6 +461,15 @@ fn task_writers(c: &Connection) -> MiniResult<()> {
            ELSE json_array(CASE WHEN COALESCE(via, '') <> '' THEN 'via:' ELSE 'user:' END || created_by) END
          WHERE content_by_json = '[]';",
     )
+    .map_err(db_err)
+}
+
+fn work_error_codes(c: &Connection) -> MiniResult<()> {
+    let codes = WorkError::ALL.iter().map(|e| format!("'{e}'")).collect::<Vec<_>>().join(",");
+    c.execute_batch(&format!(
+        "UPDATE tasks SET work_error = CASE WHEN work_state = 'failed' THEN 'run_failed' ELSE NULL END
+           WHERE work_error IS NOT NULL AND (work_state IS NOT 'failed' OR work_error NOT IN ({codes}));"
+    ))
     .map_err(db_err)
 }
 
@@ -1056,7 +1068,11 @@ fn writers_json(w: &std::collections::BTreeSet<Writer>) -> String {
 fn task_row(r: &Row) -> rusqlite::Result<TaskRow> {
     let labels: Value = json_col(r, 12)?;
     let work = match opt_col(r, 24, WorkState::parse)? {
-        Some(state) => Some(TaskWork { state, wait: opt_col(r, 25, WorkWait::parse)?, host: r.get(26)?, claimed_at: r.get(27)?, error: r.get(28)? }),
+        Some(state) => {
+            // a code this portal does not know is still a failure, never text to show
+            let error = r.get::<_, Option<String>>(28)?.map(|e| WorkError::parse(&e).unwrap_or(WorkError::RunFailed)).filter(|_| state == WorkState::Failed);
+            Some(TaskWork { state, wait: opt_col(r, 25, WorkWait::parse)?, host: r.get(26)?, claimed_at: r.get(27)?, error })
+        }
         None => None,
     };
     Ok(TaskRow {
@@ -2276,7 +2292,7 @@ impl Tx for SqliteTx<'_> {
                 t.assignee.as_ref().map(Address::to_string), t.assignee_label, t.due, js(&t.labels), t.created_by, t.via, t.created_at, t.updated_at, t.updated_by,
                 js(&t.fields), t.milestone_id, t.risk.as_str(), t.approval_status, t.approved_by, t.approved_at,
                 w.map(|w| w.state.as_str()), w.and_then(|w| w.wait).map(WorkWait::as_str), w.and_then(|w| w.host.clone()), w.and_then(|w| w.claimed_at),
-                w.and_then(|w| w.error.clone()), t.assigned_by.as_ref().map(Address::to_string), t.parent_id, writers_json(&t.content_by)
+                w.and_then(|w| w.error).map(WorkError::as_str), t.assigned_by.as_ref().map(Address::to_string), t.parent_id, writers_json(&t.content_by)
             ],
         )?;
         Ok(())
@@ -2286,7 +2302,7 @@ impl Tx for SqliteTx<'_> {
             "UPDATE tasks SET assigned_by = ?2, work_state = ?3, work_wait = ?4, claimed_by_host = ?5, claimed_at = ?6, work_error = ?7 WHERE id = ?1",
             params![
                 id, assigned_by.map(Address::to_string), work.map(|w| w.state.as_str()), work.and_then(|w| w.wait).map(WorkWait::as_str),
-                work.and_then(|w| w.host.clone()), work.and_then(|w| w.claimed_at), work.and_then(|w| w.error.clone())
+                work.and_then(|w| w.host.clone()), work.and_then(|w| w.claimed_at), work.and_then(|w| w.error).map(WorkError::as_str)
             ],
         )?;
         Ok(())
@@ -2302,7 +2318,7 @@ impl Tx for SqliteTx<'_> {
              WHERE id = ?1 AND work_state = ?8 \
                AND (?9 = 0 OR (?9 = 1 AND claimed_by_host = ?10) OR (?9 = 2 AND COALESCE(claimed_at, 0) < ?11))",
             params![
-                id, next.state.as_str(), next.wait.map(WorkWait::as_str), next.host, next.claimed_at, next.error, at,
+                id, next.state.as_str(), next.wait.map(WorkWait::as_str), next.host, next.claimed_at, next.error.map(WorkError::as_str), at,
                 from.as_str(), mode, host, before
             ],
         )?;

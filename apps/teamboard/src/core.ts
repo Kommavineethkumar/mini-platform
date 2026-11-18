@@ -66,7 +66,8 @@ export interface Task extends TaskAssignee {
   parentId?: string | null;
 }
 export type WorkState = "queued" | "claimed" | "running" | "waiting_owner" | "done" | "failed";
-export interface TaskWork { state: WorkState; wait?: "start" | "approval" | "result" | null; host?: string | null; claimedAt?: number | null; error?: string | null }
+/** `error`: why it failed or waits, as the portal says it to every board reader (a fixed message for `errorCode` or `wait`). */
+export interface TaskWork { state: WorkState; wait?: "start" | "approval" | "result" | null; host?: string | null; claimedAt?: number | null; error?: string | null; errorCode?: string | null }
 /** A bot its owner registered to take work (`GET /orgs/{org}/bots/members`). */
 export interface BotMember { address: Address; name: string; role?: string; acceptsFrom: "owner" | "team" | "org"; mine: boolean; owner?: { id: string; name: string } }
 

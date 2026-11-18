@@ -15,7 +15,8 @@ export interface MailBotView { id: string; title: string; address?: string; reas
 export interface MailViewState { loading: boolean; bots: MailBotView[] }
 
 /** One bot on the Work page: its queue on the team's boards. `held`: tasks whose report waits on this device. */
-export interface WorkBotView { id: string; title: string; address?: string; registered?: boolean; acceptsFrom?: AcceptsFrom; tasks: WorkTask[]; held?: string[] }
+/** `details`: what went wrong with a failed task in detail, by task id, when it ran on this device (the portal keeps a code). */
+export interface WorkBotView { id: string; title: string; address?: string; registered?: boolean; acceptsFrom?: AcceptsFrom; tasks: WorkTask[]; held?: string[]; details?: Record<string, string> }
 /** The Work page, once opened. `team`: in a team workspace (a personal one has no portal queue). */
 export interface WorkViewState { loading: boolean; team?: boolean; bots: WorkBotView[]; error?: string }
 

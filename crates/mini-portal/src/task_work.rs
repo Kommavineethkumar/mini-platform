@@ -16,7 +16,6 @@ pub const RECLAIM_AFTER_MS: i64 = 15 * 60_000;
 /// How deep lead bots may split work: a task, its subtask, and two more levels.
 pub const MAX_SUBTASK_DEPTH: usize = 3;
 const MAX_HOST: usize = 64;
-const MAX_ERROR: usize = 500;
 
 use WorkState::*;
 
@@ -47,8 +46,14 @@ pub fn starts(assignee: Option<&Address>) -> Option<TaskWork> {
     assignee.filter(|a| a.is_bot()).map(|_| TaskWork { state: Queued, wait: None, host: None, claimed_at: None, error: None })
 }
 
+/// A task's work as anyone who reads the board sees it: why it failed or waits is a code's fixed message, never free text.
 pub fn json(w: &TaskWork) -> Value {
-    json!({"state": w.state, "wait": w.wait, "host": w.host, "claimedAt": w.claimed_at, "error": w.error})
+    let error = match (w.state, w.wait, w.error) {
+        (Failed, _, e) => Some(e.unwrap_or(WorkError::RunFailed).message()),
+        (WaitingOwner, Some(wait), _) => Some(wait.message()),
+        _ => None,
+    };
+    json!({"state": w.state, "wait": w.wait, "host": w.host, "claimedAt": w.claimed_at, "error": error, "errorCode": w.error})
 }
 
 /// `as` on a request: one of the caller's own registered bots (a lead bot acting for its owner).
@@ -217,9 +222,12 @@ pub struct WorkIn {
     /// For `waiting_owner`: what it waits for (default `start`).
     #[serde(default)]
     pub wait: Option<WorkWait>,
-    /// Why it failed or waits, in a line.
+    /// For `failed`: why, as a code (default `run_failed`). Its message is fixed: what went wrong in detail stays with the owner.
     #[serde(default)]
-    pub error: Option<String>,
+    pub code: Option<WorkError>,
+    /// Free text an older client sends as `error`: never stored, since every board reader would see it.
+    #[serde(default, rename = "error")]
+    pub _error: Option<serde::de::IgnoredAny>,
 }
 
 fn conflict(t: &TaskRow, why: &str) -> MiniError {
@@ -252,7 +260,6 @@ pub fn transition(tx: &mut dyn Tx, user: &User, id: &str, input: WorkIn) -> Mini
     } else {
         WorkFence::Any
     };
-    let error = input.error.as_deref().map(str::trim).filter(|e| !e.is_empty()).map(|e| e.chars().filter(|c| !c.is_control()).take(MAX_ERROR).collect::<String>());
     let next = TaskWork {
         state: input.to,
         wait: (input.to == WaitingOwner).then(|| input.wait.unwrap_or(WorkWait::Start)),
@@ -264,7 +271,7 @@ pub fn transition(tx: &mut dyn Tx, user: &User, id: &str, input: WorkIn) -> Mini
             Queued => None,
             _ => cur.claimed_at.or(Some(now)),
         },
-        error: matches!(input.to, Failed | WaitingOwner).then_some(error).flatten(),
+        error: (input.to == Failed).then(|| input.code.unwrap_or(WorkError::RunFailed)),
     };
     if !tx.task_work_swap(&t.id, input.from, fence, &next, now)? {
         let fresh = find_task(tx, &t.id)?;

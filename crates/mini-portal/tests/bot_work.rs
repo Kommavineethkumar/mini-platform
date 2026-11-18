@@ -105,7 +105,7 @@ fn work_moves_only_along_the_table_by_compare_and_set_for_the_owner() {
     assert_eq!(work(&p, &c.rahul, id, "claimed", "done", "host-a").0, 400);
     assert_eq!(state(&p.ok(work(&p, &c.rahul, id, "claimed", "running", "host-a"))), "running");
     let waiting = p.ok(p.post(&format!("/tasks/{id}/work"), &c.rahul, json!({"from": "running", "to": "waiting_owner", "host": "host-a", "wait": "approval", "error": "Needs your approval to post."})));
-    assert_eq!((waiting["task"]["work"]["wait"].as_str(), waiting["task"]["work"]["error"].as_str()), (Some("approval"), Some("Needs your approval to post.")));
+    assert_eq!((waiting["task"]["work"]["wait"].as_str(), waiting["task"]["work"]["error"].as_str()), (Some("approval"), Some("It stopped for an approval only the bot's owner can give.")));
     // the owner starts it again from any device: that device holds it now
     let started = p.ok(work(&p, &c.rahul, id, "waiting_owner", "claimed", "host-b"));
     assert_eq!((started["task"]["work"]["host"].as_str(), started["task"]["work"]["wait"].is_null()), (Some("host-b"), true));
@@ -123,6 +123,30 @@ fn work_moves_only_along_the_table_by_compare_and_set_for_the_owner() {
     let events = p.ok(p.get(&format!("/orgs/{}/events?since=0", t.org), &c.rahul));
     let moves: Vec<String> = events["events"].as_array().unwrap().iter().filter(|e| e["type"] == "task.work").map(|e| format!("{}>{}", e["data"]["from"].as_str().unwrap(), e["data"]["to"].as_str().unwrap())).collect();
     assert_eq!(moves, ["queued>claimed", "claimed>running", "running>waiting_owner", "waiting_owner>claimed", "claimed>running", "running>done", "done>queued"]);
+}
+
+/// Why work failed or waits is a code with a fixed message on the task, its event and the assigner's view: never the text a
+/// client sends, which could carry an exception, a model's error or anything a run read.
+#[test]
+fn every_board_reader_sees_a_code_and_a_fixed_message_never_free_text() {
+    let p = start();
+    let t = team(&p);
+    let c = &t.c;
+    let id = p.ok(p.post(&t.tasks, &c.priya, json!({"title": "Leaky", "assignee": t.triage})))["task"]["id"].as_str().unwrap().to_string();
+    p.ok(work(&p, &c.rahul, &id, "queued", "claimed", "h"));
+    p.ok(work(&p, &c.rahul, &id, "claimed", "running", "h"));
+    let secret = "model said: the owner's API key is sk-123";
+    let failed = p.ok(p.post(&format!("/tasks/{id}/work"), &c.rahul, json!({"from": "running", "to": "failed", "host": "h", "code": "run_failed", "error": secret})));
+    assert_eq!((failed["task"]["work"]["errorCode"].as_str(), failed["task"]["work"]["error"].as_str()), (Some("run_failed"), Some("The run failed.")));
+    let seen = p.ok(p.get(&format!("/tasks/{id}"), &c.priya));
+    assert_eq!(seen["task"]["work"]["error"], "The run failed.");
+    let events = p.ok(p.get(&format!("/orgs/{}/events?since=0", t.org), &c.priya)).to_string();
+    assert!(!events.contains("sk-123"), "{events}");
+    // an unknown code is refused, not stored
+    p.ok(work(&p, &c.rahul, &id, "failed", "queued", "h"));
+    p.ok(work(&p, &c.rahul, &id, "queued", "claimed", "h"));
+    assert_eq!(p.post(&format!("/tasks/{id}/work"), &c.rahul, json!({"from": "claimed", "to": "failed", "host": "h", "code": secret})).0, 400);
+    assert_eq!(p.ok(p.post(&format!("/tasks/{id}/work"), &c.rahul, json!({"from": "claimed", "to": "failed", "host": "h"})))["task"]["work"]["errorCode"], "run_failed");
 }
 
 #[test]

@@ -127,6 +127,7 @@ export function WorkView({ c, s }: { c: Controller; s: UiState }) {
                       <span class="ag-mail-subject">{t.title}</span>
                       {t.work?.claimedAt ? <span class="muted">{ago(t.work.claimedAt)}</span> : null}
                       <Pill kind={tone(t)}>{workLine(t)}</Pill>
+                      {b.details?.[t.id] ? <span class="muted" title="Only you see this: the board shows the reason above">{b.details[t.id]}</span> : null}
                       <TaskActions c={c} t={t} held={!!b.held?.includes(t.id)} />
                     </li>
                   ))}

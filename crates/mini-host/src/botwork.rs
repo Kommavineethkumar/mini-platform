@@ -152,10 +152,12 @@ fn team_context(state: &S, acct: &AccountRow, org: &str, workspace: &str) -> Opt
     dispatch::known_context(state, &ctx).ok().flatten()
 }
 
-async fn move_work(state: &S, acct: &AccountRow, task: &str, from: &str, to: &str, host: &str, error: Option<&str>) -> MiniResult<bool> {
+/// One move of the work. A failure goes as a code (`code`): the portal shows every board reader a fixed message for it, so
+/// what went wrong in detail stays in this host's log.
+async fn move_work(state: &S, acct: &AccountRow, task: &str, from: &str, to: &str, host: &str, code: Option<&str>) -> MiniResult<bool> {
     let mut body = json!({ "from": from, "to": to, "host": host });
-    if let Some(e) = error {
-        body["error"] = json!(e.chars().take(400).collect::<String>());
+    if let Some(c) = code {
+        body["code"] = json!(c);
     }
     let r = portal::call(state, acct, "POST", &format!("tasks/{}/work", enc(task)), Some((serde_json::to_vec(&body).unwrap_or_default(), "application/json".into()))).await?;
     Ok(r.ok())
@@ -210,7 +212,7 @@ async fn run(state: &S, acct: &AccountRow, ctx: &Context, task: &str, host: &str
     match move_work(state, acct, task, "claimed", "queued", host, None).await {
         Ok(true) => {}
         _ => {
-            let _ = move_work(state, acct, task, "running", "failed", host, Some(&why)).await;
+            let _ = move_work(state, acct, task, "running", "failed", host, Some("host_gave_up")).await;
         }
     }
 }

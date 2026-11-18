@@ -8,13 +8,13 @@ import type { BotAddress } from "@mini/types";
 import type { Conversation, KvStore, RunStatus, WorkTrigger } from "./types";
 import { checkBotRateLimit } from "./bot-engine";
 import { TASK_ASSIGN_TOOL } from "./virtual";
-import { ownBotId, reportBody, taskGate, taskPrompt, type WorkState, type WorkTask, type WorkWait } from "./work";
+import { ownBotId, reportBody, taskGate, taskPrompt, type WorkError, type WorkState, type WorkTask, type WorkWait } from "./work";
 
 /** The portal, as the bot's owner: only their own bots' tasks. */
 export interface WorkPortal {
   task(id: string): Promise<WorkTask>;
   queue(): Promise<WorkTask[]>;
-  move(id: string, m: { from: WorkState; to: WorkState; host: string; wait?: WorkWait; error?: string }): Promise<WorkTask>;
+  move(id: string, m: { from: WorkState; to: WorkState; host: string; wait?: WorkWait; code?: WorkError }): Promise<WorkTask>;
   comment(id: string, c: { body: string; from: BotAddress; via: string }): Promise<void>;
   column(id: string, column: string): Promise<void>;
 }
@@ -49,6 +49,9 @@ export type WorkOutcome =
 /** A report held for the owner's yes, on the device that ran it. */
 export interface HeldReport { taskId: string; botId: string; runId: string; text: string; at: number }
 export const heldKey = (taskId: string) => `work-held:${taskId}`;
+/** What went wrong with a task's work in detail, on the device it ran on: the portal keeps only a code. */
+export interface WorkDetail { code: WorkError; detail: string; at: number }
+export const detailKey = (taskId: string) => `work-detail:${taskId}`;
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const code = (e: unknown) => (e && typeof e === "object" ? (e as { code?: unknown }).code : undefined);
@@ -77,27 +80,26 @@ async function report(h: WorkHost, t: WorkTask, from: BotAddress, via: string, t
 export async function runTask(h: WorkHost, taskId: string, host: string, o: { started?: boolean } = {}): Promise<WorkOutcome> {
   const t = await h.portal.task(taskId);
   if (t.work?.state !== "claimed" || t.work.host !== host) return { outcome: "skipped", reason: "This device does not hold the task." };
-  const move = (to: WorkState, extra: { wait?: WorkWait; error?: string } = {}) => h.portal.move(taskId, { from: t.work!.state, to, host, ...extra });
+  const move = (to: WorkState, extra: { wait?: WorkWait; code?: WorkError } = {}) => h.portal.move(taskId, { from: t.work!.state, to, host, ...extra });
+  const at = () => h.now?.() ?? Date.now();
+  // A failure goes to the portal as a code; its detail is kept here, for the owner.
+  const fail = async (code: WorkError, detail: string, via: (to: WorkState, extra: { code: WorkError }) => Promise<unknown>, runId?: string): Promise<WorkOutcome> => {
+    const error = detail.slice(0, 400);
+    await h.kv.set(detailKey(taskId), { code, detail: error, at: at() } satisfies WorkDetail).catch(() => undefined);
+    await via("failed", { code });
+    return { outcome: "failed", error, ...(runId ? { runId } : {}) };
+  };
   const botId = ownBotId(t.assignee, h.owner);
   const bot = botId ? await h.bot(botId) : undefined;
-  if (!bot?.bot || !botId) {
-    const error = "That bot is not on the device that took the task.";
-    await move("failed", { error }).catch(() => undefined);
-    return { outcome: "failed", error };
-  }
+  if (!bot?.bot || !botId) return fail("bot_missing", "That bot is not on the device that took the task.", (to, x) => move(to, x).catch(() => undefined));
   const address = (t.bot?.address ?? t.assignee) as BotAddress;
-  const waitsForStart = `${t.assignedByName ?? "Someone"} assigned it, or someone other than you wrote it: it waits for you to start it.`;
   if (taskGate(t, address).start === "owner" && !o.started) {
-    await move("waiting_owner", { wait: "start", error: waitsForStart });
+    await move("waiting_owner", { wait: "start" });
     return { outcome: "waiting", wait: "start" };
   }
   // The bot's own limits hold for tasks as for mail and triggers: an open circuit fails the task (its owner resets the bot and
   // tries again); over its runs per hour, the claim goes back to the queue for the next look.
-  if (bot.botHealth?.circuitOpen && !o.started) {
-    const error = "The bot stopped running by itself after repeated failures. Reset it in Bot Studio, then try again.";
-    await move("failed", { error });
-    return { outcome: "failed", error };
-  }
+  if (bot.botHealth?.circuitOpen && !o.started) return fail("circuit_open", "The bot stopped running by itself after repeated failures. Reset it in Bot Studio, then try again.", move);
   if (!(await checkBotRateLimit(h.kv, bot, h.now?.() ?? Date.now(), { consume: true })).allowed) {
     await move("queued").catch(() => undefined);
     return { outcome: "skipped", reason: "The bot is over its runs per hour: the task waits in the queue." };
@@ -110,10 +112,10 @@ export async function runTask(h: WorkHost, taskId: string, host: string, o: { st
     if (moved(e)) return { outcome: "skipped", reason: "The work moved meanwhile." };
     throw e;
   }
-  const running = (to: WorkState, extra: { wait?: WorkWait; error?: string } = {}) => h.portal.move(taskId, { from: "running", to, host, ...extra }).catch((e) => { if (!moved(e)) throw e; });
+  const running = (to: WorkState, extra: { wait?: WorkWait; code?: WorkError } = {}) => h.portal.move(taskId, { from: "running", to, host, ...extra }).catch((e) => { if (!moved(e)) throw e; });
   const gate = taskGate(now, address);
   if (gate.start === "owner" && !o.started) {
-    await running("waiting_owner", { wait: "start", error: waitsForStart });
+    await running("waiting_owner", { wait: "start" });
     return { outcome: "waiting", wait: "start" };
   }
   const trigger: WorkTrigger = { taskId, bot: address, botName: bot.title, depth: now.depth, own: gate.from === "owner", workspaceId: now.workspaceId, projectId: now.projectId };
@@ -121,22 +123,19 @@ export async function runTask(h: WorkHost, taskId: string, host: string, o: { st
   try {
     r = await h.run(bot, taskPrompt(now, address, bot.botMayAssign ? { assignTool: TASK_ASSIGN_TOOL } : {}), trigger);
   } catch (e) {
-    const error = `The run could not start: ${errText(e)}`.slice(0, 400);
-    await running("failed", { error });
-    return { outcome: "failed", error };
+    return fail("not_started", `The run could not start: ${errText(e)}`, running);
   }
   if (r.needsOwner) {
-    await running("waiting_owner", { wait: "approval", error: "It stopped for an approval only you can give: open the Agent and start it again there." });
+    await running("waiting_owner", { wait: "approval" });
     return { outcome: "waiting", wait: "approval", runId: r.runId };
   }
   if (r.status !== "done") {
-    const error = (r.error ?? (r.status === "stopped" ? "The run stopped early." : "The run failed.")).slice(0, 400);
-    await running("failed", { error });
-    return { outcome: "failed", error, runId: r.runId };
+    const code: WorkError = r.status === "stopped" ? "run_stopped" : "run_failed";
+    return fail(code, r.error ?? (code === "run_stopped" ? "The run stopped early." : "The run failed."), running, r.runId);
   }
   if (gate.results === "ask") {
     await h.kv.set(heldKey(taskId), { taskId, botId, runId: r.runId, text: r.text, at: h.now?.() ?? Date.now() } satisfies HeldReport);
-    await running("waiting_owner", { wait: "result", error: "Its report waits for your yes before it goes on the task." });
+    await running("waiting_owner", { wait: "result" });
     return { outcome: "waiting", wait: "result", runId: r.runId };
   }
   await report(h, now, address, bot.title, r.text);
@@ -176,7 +175,7 @@ export async function postHeld(h: WorkHost, taskId: string, host: string): Promi
   try {
     await report(h, t, address, bot?.title ?? t.bot?.name ?? "Bot", held.text);
   } catch (e) {
-    await h.portal.move(taskId, { from: "running", to: "waiting_owner", host, wait: "result", error: `The report could not be posted: ${errText(e)}`.slice(0, 400) }).catch(() => undefined);
+    await h.portal.move(taskId, { from: "running", to: "waiting_owner", host, wait: "result" }).catch(() => undefined);
     throw e;
   }
   await h.portal.move(taskId, { from: "running", to: "done", host });
@@ -187,7 +186,7 @@ export async function postHeld(h: WorkHost, taskId: string, host: string): Promi
 /** The owner turns work down: it fails with their reason, and any held report is dropped. */
 export async function declineWaiting(h: WorkHost, taskId: string, host: string): Promise<WorkOutcome> {
   try {
-    await h.portal.move(taskId, { from: "waiting_owner", to: "failed", host, error: "Its owner turned it down." });
+    await h.portal.move(taskId, { from: "waiting_owner", to: "failed", host, code: "declined" });
   } catch (e) {
     if (moved(e)) return { outcome: "skipped", reason: "The task moved meanwhile." };
     throw e;
