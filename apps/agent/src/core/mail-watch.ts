@@ -6,8 +6,9 @@
 // busy, over its runs per hour, its circuit open) is never skipped.
 import type { Address, BotAddress, MailItem, Message, PersonMessage } from "@mini/types";
 import { checkBotRateLimit } from "./bot-engine";
-import { MAIL_REPLY_MAX_HOPS, backToWaiting, claimBotMail, declineBotMail, getBotMail, mailPrompt, mailReplyAllowed, mailStartsBot, releaseBotMail, takeWaitingMail, updateBotMail, type BotMailRecord } from "./mail";
+import { MAIL_REPLY_MAX_HOPS, backToWaiting, claimBotMail, declineBotMail, getBotMail, mailPrompt, mailReplyAllowed, releaseBotMail, takeWaitingMail, updateBotMail, type BotMailRecord } from "./mail";
 import type { Conversation, KvStore, MailTrigger, RunStatus } from "./types";
+import { isMailWork, mailGate, startsNow } from "./work";
 
 /** The mailbox side of `mini.messages`, as a bot. */
 export interface MailboxPort {
@@ -130,9 +131,10 @@ export class MailWatcher {
   private async handle(bot: Conversation, address: BotAddress, item: MailItem, m: Message): Promise<"done" | "wait"> {
     const { kv } = this.h;
     const now = this.h.now?.() ?? Date.now();
-    // The portal's "not delivered" notice: the owner sees it on the Mail page as a line from the portal; it never runs.
-    if (m.notice) {
-      const at = { id: m.id, conversation: item.id, seq: m.seq, from: m.from, hops: m.hops, at: m.at, notice: m.notice };
+    // The portal's "not delivered" notice is not work (the gate's `never`): the owner sees it on the Mail page as a line from
+    // the portal, and nothing runs on it.
+    if (!isMailWork(m, address)) {
+      const at = { id: m.id, conversation: item.id, seq: m.seq, from: m.from, hops: m.hops, at: m.at, ...(m.notice ? { notice: m.notice } : {}) };
       if (!(await getBotMail(kv, bot.id, m.id))) await claimBotMail(kv, bot.id, at, now, { skip: "notice" });
       this.h.changed?.();
       return "done";
@@ -153,8 +155,8 @@ export class MailWatcher {
       this.h.changed?.();
       return "done";
     }
-    // Someone else's mail would have the bot read its owner's data for them: the owner decides.
-    if (!mailStartsBot(m.from, address, bot.botMailAllow)) {
+    // Someone else's mail would have the bot read its owner's data for them: the owner decides. Remote mail always waits.
+    if (!startsNow(mailGate(m, address, bot.botMailAllow))) {
       await claimBotMail(kv, bot.id, { ...base, members }, now, { hold: true });
       this.h.changed?.();
       return "done";
@@ -185,7 +187,8 @@ export class MailWatcher {
     if (!bot || !address || rec?.state !== "waiting") return "gone";
     if (bot.botHealth?.circuitOpen || (await this.h.busy(bot.id))) return "busy";
     const m = (await this.h.mailbox.after(rec.conversation, Math.max(0, rec.seq - 1))).find((x) => x.id === messageId);
-    if (!m || m.notice || rec.notice) return "gone";
+    // Not even its owner starts a bot on what is not work: the record says what the message was when it came.
+    if (!m || !isMailWork(m, address) || !startsNow(mailGate(rec, address), true)) return "gone";
     const members = rec.members ?? [m.from, address];
     if (!(await takeWaitingMail(kv, bot.id, messageId, now))) return "gone";
     const again = async () => { await backToWaiting(kv, bot.id, messageId, members); this.h.changed?.(); return "busy" as const; };

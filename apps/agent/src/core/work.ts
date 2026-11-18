@@ -3,7 +3,7 @@
 // at once or waits for its owner, and whether what it sends back to anyone but its owner needs the owner's approval. Work text
 // from anyone is untrusted data: `untrustedBlock` quotes it so it cannot close its quote, and says it is not the owner speaking.
 // Every run that comes through here is held to Ask, in a chat of its own with memory off (the callers' job; see `workChat`).
-import { MESSAGE_LIMITS, addressOwner, defangUntrusted, isBotAddress, isLocalAddress, type Address, type BotAddress } from "@mini/types";
+import { MESSAGE_LIMITS, addressOwner, defangUntrusted, isBotAddress, isLocalAddress, isSystemAddress, parseAddress, type Address, type BotAddress, type Message, type PersonMessage, type SystemAddress } from "@mini/types";
 import { scanText } from "./guard";
 import type { Conversation } from "./types";
 
@@ -11,11 +11,19 @@ import type { Conversation } from "./types";
 
 /**
  * The bot's owner or one of the owner's own bots: the portal lets only the owner act as `bot:<owner>/…`. A remote address
- * (`user:<me>@host`, `bot:<me>/x@host`) is never the owner: its owner reads as `<me>@host`.
+ * (`user:<me>@host`, `bot:<me>/x@host`) is never the owner: its owner reads as `<me>@host`. Neither is the portal itself
+ * (`system:federation`) nor anything that is not an address.
  */
-export function isOwnAddress(a: Address, bot: BotAddress): boolean {
-  return isLocalAddress(a) && isLocalAddress(bot) && addressOwner(a) === addressOwner(bot);
+export function isOwnAddress(a: Address | SystemAddress, bot: BotAddress): boolean {
+  const from = parseAddress(a);
+  return !!from && isLocalAddress(from) && isLocalAddress(bot) && addressOwner(from) === addressOwner(bot);
 }
+
+/** A person or a bot on this portal, else `null`: a remote address, the portal itself (`system:…`), anything else. */
+const localSender = (x: unknown): Address | null => {
+  const a = parseAddress(x);
+  return a && isLocalAddress(a) ? a : null;
+};
 
 // ---------------------------------------------------------------- the gate
 
@@ -28,14 +36,17 @@ export const ACCEPTS_FROM: readonly AcceptsFrom[] = ["owner", "team", "org"];
 
 /** Where a piece of work came from, with what decides it. */
 export type WorkSource =
-  /** Mail to the bot's address; `allow` is its "Also accept mail from". */
-  | { kind: "mail"; from: Address; allow?: readonly Address[] }
+  /**
+   * Mail to the bot's address; `allow` is its "Also accept mail from". `notice`: the portal's own line about the bot's mail
+   * ("not delivered", from `system:federation`), which nobody wrote.
+   */
+  | { kind: "mail"; from: Address | SystemAddress; notice?: boolean; allow?: readonly Address[] }
   /**
    * A task assigned to the bot. `trust`: what the portal found for everyone who shaped it, as it stands: whoever assigned it
    * and everyone who wrote its title and notes (`owner`: only the owner and the owner's bots; `trusted`: people the bot's
    * `accepts_from` covers too; `other`: anyone else, or an agent or app writing for someone). Absent: not known, so `other`.
    */
-  | { kind: "task"; assignedBy: Address | null; trust?: TaskTrust }
+  | { kind: "task"; assignedBy: Address | SystemAddress | null; trust?: TaskTrust }
   /** A trigger fired on the owner's device (a schedule, an app's event, a webhook the owner set up). */
   | { kind: "trigger" }
   /**
@@ -46,8 +57,11 @@ export type WorkSource =
   | { kind: "personal"; ownerWrote: boolean };
 
 export interface WorkDecision {
-  /** `now`: the bot starts. `owner`: it waits until its owner starts it. */
-  start: "now" | "owner";
+  /**
+   * `now`: the bot starts. `owner`: it waits until its owner starts it. `never`: it is not work (the portal's own notice):
+   * nothing starts it, its owner included. Callers read it through {@link startsNow}.
+   */
+  start: "now" | "owner" | "never";
   /** `free`: what it sends back may go out; `ask`: anything going to someone other than the owner needs the owner's yes. */
   results: "free" | "ask";
   /** Whose work it is, in a word, for the owner's Work page. */
@@ -57,12 +71,14 @@ export interface WorkDecision {
 const OWNER: WorkDecision = { start: "now", results: "free", from: "owner" };
 const TRUSTED: WorkDecision = { start: "now", results: "ask", from: "trusted" };
 const OTHER: WorkDecision = { start: "owner", results: "ask", from: "other" };
+const NOTICE: WorkDecision = { start: "never", results: "ask", from: "other" };
 
 /**
  * | source   | sender                                                            | starts | results to others |
  * | -------- | ----------------------------------------------------------------- | ------ | ----------------- |
  * | any      | the owner or the owner's own bots (local)                         | now    | free              |
  * | mail     | on "Also accept mail from" (local only)                           | now    | ask               |
+ * | mail     | the portal's own notice (`system:…`)                              | never  | (none)            |
  * | task     | assigned and written only by the owner and the owner's bots       | now    | free              |
  * | task     | every assigner and writer the owner's or inside `accepts_from`    | now    | ask               |
  * | task     | any assigner or writer outside it, remote, or an agent or app     | owner  | ask               |
@@ -72,7 +88,9 @@ const OTHER: WorkDecision = { start: "owner", results: "ask", from: "other" };
  * | any      | anyone else, remote, or unknown                                   | owner  | ask               |
  *
  * A task's assigners and writers are decided by the portal (`trust`); the assigner is checked here as well, so a portal
- * cannot make a remote or unknown assigner the owner.
+ * cannot make a remote, system or unknown assigner the owner. Remote senders never start a bot on their own, whatever a
+ * stored list says (company-and-federation.md § 3, Bots): their work waits for the owner. The gate reads what it is given
+ * itself, so a sender that is not an address is "anyone else", never an error.
  */
 export function workGate(source: WorkSource, bot: BotAddress): WorkDecision {
   switch (source.kind) {
@@ -80,12 +98,16 @@ export function workGate(source: WorkSource, bot: BotAddress): WorkDecision {
       return OWNER;
     case "personal":
       return source.ownerWrote ? OWNER : OTHER;
-    case "mail":
-      if (isOwnAddress(source.from, bot)) return OWNER;
-      return isLocalAddress(source.from) && (source.allow ?? []).includes(source.from) ? TRUSTED : OTHER;
+    case "mail": {
+      if (source.notice || isSystemAddress(source.from)) return NOTICE;
+      const from = localSender(source.from);
+      if (!from) return OTHER;
+      if (isOwnAddress(from, bot)) return OWNER;
+      return (source.allow ?? []).includes(from) ? TRUSTED : OTHER;
+    }
     case "task": {
-      const by = source.assignedBy;
-      const assigner: TaskTrust = by && isOwnAddress(by, bot) ? "owner" : by && isLocalAddress(by) ? "trusted" : "other";
+      const by = localSender(source.assignedBy);
+      const assigner: TaskTrust = by && isOwnAddress(by, bot) ? "owner" : by ? "trusted" : "other";
       const trust = worst(assigner, source.trust ?? "other");
       return trust === "owner" ? OWNER : trust === "trusted" ? TRUSTED : OTHER;
     }
@@ -107,9 +129,32 @@ export const personalOwnerWrote = (writers: readonly unknown[] | undefined, assi
 /** The gate for a task as the portal sent it. */
 export const taskGate = (t: Pick<WorkTask, "assignedBy" | "trust">, bot: BotAddress): WorkDecision => workGate({ kind: "task", assignedBy: t.assignedBy, trust: t.trust }, bot);
 
+/** Whether work the gate decided runs now: at once, or once its owner started it (`ownerStarted`). What is not work never runs. */
+export function startsNow(d: WorkDecision, ownerStarted = false): boolean {
+  switch (d.start) {
+    case "now":
+      return true;
+    case "owner":
+      return ownerStarted;
+    case "never":
+      return false;
+    default: {
+      const unknown: never = d.start;
+      return unknown;
+    }
+  }
+}
+
+/** The gate for one message in a bot's mailbox (or the record of one). */
+export const mailGate = (m: { from: Address | SystemAddress; notice?: unknown }, bot: BotAddress, allow?: readonly Address[]): WorkDecision =>
+  workGate({ kind: "mail", from: m.from, notice: !!m.notice, ...(allow ? { allow } : {}) }, bot);
+
+/** Whether a message is work at all: the portal's own notice never is, so nothing, its owner included, starts a bot on it. */
+export const isMailWork = (m: Message, bot: BotAddress): m is PersonMessage => mailGate(m, bot).start !== "never";
+
 /** Mail from these starts the bot at once: the owner, the owner's bots, and the addresses on its "Also accept mail from". */
-export function mailStartsBot(from: Address, bot: BotAddress, allow: readonly Address[] = []): boolean {
-  return workGate({ kind: "mail", from, allow }, bot).start === "now";
+export function mailStartsBot(from: Address | SystemAddress, bot: BotAddress, allow: readonly Address[] = []): boolean {
+  return startsNow(workGate({ kind: "mail", from, allow }, bot));
 }
 
 // ---------------------------------------------------------------- quoting untrusted text

@@ -288,6 +288,10 @@ fn a_manager_who_can_see_the_board_may_hand_a_task_to_a_report() {
     let inbox = p.ok(p.get(&format!("/orgs/{}/notifications", c.w.org), &ana.0));
     assert!(inbox["notifications"].as_array().unwrap().iter().any(|n| n["kind"] == "task_assigned" && n["taskId"] == task.as_str()), "{inbox}");
     assert_eq!(patch(&dee.0, to(&ben.1)).0, 200, "an indirect report");
+    // an agent or app may make the reassignment for her (`via` only names it), and that rides along with nothing else
+    let r = patch(&dee.0, json!({"assignee": format!("user:{}", ana.1), "via": "Planner"}));
+    assert_eq!(r.0, 200, "{}", r.1);
+    assert_eq!(patch(&dee.0, json!({"assignee": format!("user:{}", ben.1), "via": "Planner", "notes": "Mine now"})).0, 403);
     // nothing else: not someone who does not report to her, not with another change, not taking it away, not creating
     assert_eq!(patch(&dee.0, to(&c.op_id)).0, 403);
     assert_eq!(patch(&dee.0, json!({"assignee": format!("user:{}", ana.1), "title": "Mine now"})).0, 403);

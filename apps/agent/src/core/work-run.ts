@@ -11,7 +11,7 @@ import type { Conversation, KvStore, RunStatus, WorkTrigger } from "./types";
 import { checkBotRateLimit } from "./bot-engine";
 import { sha256Hex } from "./store";
 import { TASK_ASSIGN_TOOL } from "./virtual";
-import { ownBotId, reportBody, taskGate, taskPrompt, type WorkError, type WorkState, type WorkTask, type WorkWait } from "./work";
+import { ownBotId, reportBody, startsNow, taskGate, taskPrompt, type WorkError, type WorkState, type WorkTask, type WorkWait } from "./work";
 
 /** The portal, as the bot's owner: only their own bots' tasks. */
 export interface WorkPortal {
@@ -150,7 +150,7 @@ export async function runTask(h: WorkHost, taskId: string, host: string, o: { st
   const bot = botId ? await h.bot(botId) : undefined;
   if (!bot?.bot || !botId) return fail("bot_missing", "That bot is not on the device that took the task.", (to, x) => move(to, x).catch(() => undefined));
   const address = (t.bot?.address ?? t.assignee) as BotAddress;
-  if (taskGate(t, address).start === "owner" && !o.started) {
+  if (!startsNow(taskGate(t, address), o.started)) {
     await move("waiting_owner", { wait: "start" });
     return { outcome: "waiting", wait: "start" };
   }
@@ -174,7 +174,7 @@ export async function runTask(h: WorkHost, taskId: string, host: string, o: { st
   }
   const running = (to: WorkState, extra: { wait?: WorkWait; code?: WorkError } = {}) => h.portal.move(taskId, { from: "running", to, host, ...extra }).catch((e) => { if (!moved(e)) throw e; });
   const gate = taskGate(now, address);
-  if (gate.start === "owner" && !o.started) {
+  if (!startsNow(gate, o.started)) {
     await running("waiting_owner", { wait: "start" });
     return { outcome: "waiting", wait: "start" };
   }

@@ -82,7 +82,7 @@ import { botsWidget, needsYouWidget, runsWidget } from "./core/widgets";
 import type { Address, BotAddress } from "@mini/types";
 import { mailThreadChat, mailThreadId, syncThreadSettings, updateBotMail } from "./core/mail";
 import { MailWatcher } from "./core/mail-watch";
-import { personalOwnerWrote, syncWorkSettings, taskPrompt, workChat, workChatId, workGate, type WorkTask } from "./core/work";
+import { personalOwnerWrote, startsNow, syncWorkSettings, taskPrompt, workChat, workChatId, workGate, type WorkTask } from "./core/work";
 import { declineWaiting, heldReport, postHeld, runTask, startWaiting, type WorkHost } from "./core/work-run";
 import { assignPort, portalMail, workerPortal, workPortal, type PortalCall } from "./platform/work";
 
@@ -1194,7 +1194,7 @@ async function personalWork(input: BotWorkInput, ctx: WorkerCtx, store: AgentSto
   const address = `bot:me/${botId}` as BotAddress;
   // an app or an agent may have written it (Team board's actions): then only the owner's Start runs it
   const ownerWrote = personalOwnerWrote(Array.isArray(t?.writers) ? t.writers : undefined, t?.assignedVia);
-  if (workGate({ kind: "personal", ownerWrote }, address).start !== "now" && input?.started !== true) {
+  if (!startsNow(workGate({ kind: "personal", ownerWrote }, address), input?.started === true)) {
     throw Object.assign(new Error("Someone other than you wrote or assigned this task (an app or an agent): it waits for you to start it."), { code: "conflict", detail: { reason: "waits_for_owner" } });
   }
   const task: WorkTask = { id, title, notes: typeof t?.notes === "string" ? t.notes.slice(0, 10_000) : "", assignee: address, assignedBy: null, workspaceId: "", projectId: null, column: "", depth: 0, work: null, bot: null };

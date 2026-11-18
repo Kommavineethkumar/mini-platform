@@ -574,7 +574,9 @@ describe("agent.bot.work.v1 mail, headless", () => {
     const read: any[] = [];
     let bot = "";
     const conv = (i: number, from: string) => ({ id: `cnv_${i}`, org: "org1", kind: "mail", scope: { kind: "org", id: "org1" }, members: [from, bot], createdBy: "x", createdAt: 1, head: 1, lastAt: 1, title: `Mail ${i}`, mine: [{ address: bot, readSeq: 0, unread: 1 }] });
-    const message = (i: number, from: string) => ({ id: `msg_${i}`, conversation: `cnv_${i}`, seq: 1, from, body: `Please look at item ${i}.`, hops: 0, at: Date.now() - 60_000 });
+    // the portal's own line (`system:…`) comes as its "not delivered" notice
+    const notice = { code: "not_delivered", message: "msg_x", to: ["user:x@other.test"], reasons: [{ to: "user:x@other.test", code: "gave_up" }] };
+    const message = (i: number, from: string) => ({ id: `msg_${i}`, conversation: `cnv_${i}`, seq: 1, from, body: `Please look at item ${i}.`, hops: 0, at: Date.now() - 60_000, ...(from.startsWith("system:") ? { notice } : {}) });
     const cap = base.ctx.cap.bind(base.ctx);
     base.ctx.cap = async (c: string, op: string, args: any = {}) => {
       if (c === "portal.api" && op === "request") {
@@ -606,6 +608,16 @@ describe("agent.bot.work.v1 mail, headless", () => {
     expect(record(x.kv, id, "msg_2")).toMatchObject({ state: "waiting" });
     // a second pass (the view's fallback, or a resync) runs nothing again
     expect(await worker["agent.bot.work.v1"]({ op: "mail" }, x.ctx as never)).toMatchObject({ runs: 0 });
+  });
+
+  it("never starts for remote mail or the portal's notice with no window open: the one waits, the other is the portal's line", async () => {
+    const x = mailCtx(["user:alice@other.test", "system:federation"], []);
+    const id = await botIn(x.ctx, { botMailAllow: ["user:alice@other.test" as Address] });
+    x.setBot(`bot:${ME}/${id}`);
+    expect(await worker["agent.bot.work.v1"]({ op: "mail" }, x.ctx as never)).toMatchObject({ runs: 0 });
+    expect(record(x.kv, id, "msg_0")).toMatchObject({ state: "waiting" });
+    expect(record(x.kv, id, "msg_1")).toMatchObject({ state: "skipped", reason: "notice", from: "system:federation" });
+    expect(x.sent).toEqual([]);
   });
 
   it("puts mail whose run needed an approval back to wait for the owner", async () => {
