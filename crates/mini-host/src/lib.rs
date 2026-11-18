@@ -125,7 +125,11 @@ impl HostBuilder {
     pub fn new(profile_dir: impl Into<PathBuf>) -> Self {
         let ui_dir = std::env::var("MINI_DEV_UI").ok().filter(|v| !v.is_empty()).map(|v| {
             if v == "1" {
-                PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../ui/shell/dist"))
+                #[cfg(debug_assertions)]
+                let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../ui/shell/dist");
+                #[cfg(not(debug_assertions))]
+                let path = "ui/shell/dist";
+                PathBuf::from(path)
             } else {
                 PathBuf::from(v)
             }

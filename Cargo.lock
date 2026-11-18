@@ -2351,7 +2351,7 @@ dependencies = [
 
 [[package]]
 name = "mini"
-version = "0.1.0"
+version = "0.1.1-beta.1"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -2377,7 +2377,7 @@ dependencies = [
 
 [[package]]
 name = "mini-caps"
-version = "0.1.0"
+version = "0.1.1-beta.1"
 dependencies = [
  "argon2",
  "base64 0.22.1",
@@ -2403,7 +2403,7 @@ dependencies = [
 
 [[package]]
 name = "mini-contract"
-version = "0.1.0"
+version = "0.1.1-beta.1"
 dependencies = [
  "futures-core",
  "semver",
@@ -2415,7 +2415,7 @@ dependencies = [
 
 [[package]]
 name = "mini-desktop"
-version = "0.1.0"
+version = "0.1.1-beta.1"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -2451,7 +2451,7 @@ dependencies = [
 
 [[package]]
 name = "mini-host"
-version = "0.1.0"
+version = "0.1.1-beta.1"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -2493,7 +2493,7 @@ dependencies = [
 
 [[package]]
 name = "mini-mcp"
-version = "0.1.0"
+version = "0.1.1-beta.1"
 dependencies = [
  "anyhow",
  "axum",
@@ -2510,7 +2510,7 @@ dependencies = [
 
 [[package]]
 name = "mini-portal"
-version = "0.1.0"
+version = "0.1.1-beta.1"
 dependencies = [
  "anyhow",
  "argon2",
@@ -2536,7 +2536,7 @@ dependencies = [
 
 [[package]]
 name = "mini-runtime"
-version = "0.1.0"
+version = "0.1.1-beta.1"
 dependencies = [
  "futures-util",
  "mini-contract",
@@ -2551,7 +2551,7 @@ dependencies = [
 
 [[package]]
 name = "mini-seal"
-version = "0.1.0"
+version = "0.1.1-beta.1"
 dependencies = [
  "argon2",
  "base64 0.22.1",
@@ -2575,7 +2575,7 @@ dependencies = [
 
 [[package]]
 name = "mini-store"
-version = "0.1.0"
+version = "0.1.1-beta.1"
 dependencies = [
  "mini-contract",
  "mini-seal",
