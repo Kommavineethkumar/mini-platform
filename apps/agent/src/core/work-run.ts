@@ -8,7 +8,7 @@ import type { BotAddress } from "@mini/types";
 import type { Conversation, KvStore, RunStatus, WorkTrigger } from "./types";
 import { checkBotRateLimit } from "./bot-engine";
 import { TASK_ASSIGN_TOOL } from "./virtual";
-import { ownBotId, reportBody, taskPrompt, workGate, type WorkState, type WorkTask, type WorkWait } from "./work";
+import { ownBotId, reportBody, taskGate, taskPrompt, type WorkState, type WorkTask, type WorkWait } from "./work";
 
 /** The portal, as the bot's owner: only their own bots' tasks. */
 export interface WorkPortal {
@@ -86,9 +86,9 @@ export async function runTask(h: WorkHost, taskId: string, host: string, o: { st
     return { outcome: "failed", error };
   }
   const address = (t.bot?.address ?? t.assignee) as BotAddress;
-  const gate = workGate({ kind: "task", assignedBy: t.assignedBy, inScope: t.assignerInScope, ownerWrote: t.writtenByOwner === true }, address);
-  if (gate.start === "owner" && !o.started) {
-    await move("waiting_owner", { wait: "start", error: `${t.assignedByName ?? "Someone"} assigned it: it waits for you to start it.` });
+  const waitsForStart = `${t.assignedByName ?? "Someone"} assigned it, or someone other than you wrote it: it waits for you to start it.`;
+  if (taskGate(t, address).start === "owner" && !o.started) {
+    await move("waiting_owner", { wait: "start", error: waitsForStart });
     return { outcome: "waiting", wait: "start" };
   }
   // The bot's own limits hold for tasks as for mail and triggers: an open circuit fails the task (its owner resets the bot and
@@ -102,17 +102,24 @@ export async function runTask(h: WorkHost, taskId: string, host: string, o: { st
     await move("queued").catch(() => undefined);
     return { outcome: "skipped", reason: "The bot is over its runs per hour: the task waits in the queue." };
   }
+  // The task as the run starts is what it runs on and what decides it: an edit since the claim counts.
+  let now: WorkTask;
   try {
-    await h.portal.move(taskId, { from: "claimed", to: "running", host });
+    now = await h.portal.move(taskId, { from: "claimed", to: "running", host });
   } catch (e) {
     if (moved(e)) return { outcome: "skipped", reason: "The work moved meanwhile." };
     throw e;
   }
   const running = (to: WorkState, extra: { wait?: WorkWait; error?: string } = {}) => h.portal.move(taskId, { from: "running", to, host, ...extra }).catch((e) => { if (!moved(e)) throw e; });
-  const trigger: WorkTrigger = { taskId, bot: address, botName: bot.title, depth: t.depth, own: gate.from === "owner", workspaceId: t.workspaceId, projectId: t.projectId };
+  const gate = taskGate(now, address);
+  if (gate.start === "owner" && !o.started) {
+    await running("waiting_owner", { wait: "start", error: waitsForStart });
+    return { outcome: "waiting", wait: "start" };
+  }
+  const trigger: WorkTrigger = { taskId, bot: address, botName: bot.title, depth: now.depth, own: gate.from === "owner", workspaceId: now.workspaceId, projectId: now.projectId };
   let r: WorkRunResult;
   try {
-    r = await h.run(bot, taskPrompt(t, address, bot.botMayAssign ? { assignTool: TASK_ASSIGN_TOOL } : {}), trigger);
+    r = await h.run(bot, taskPrompt(now, address, bot.botMayAssign ? { assignTool: TASK_ASSIGN_TOOL } : {}), trigger);
   } catch (e) {
     const error = `The run could not start: ${errText(e)}`.slice(0, 400);
     await running("failed", { error });
@@ -132,7 +139,7 @@ export async function runTask(h: WorkHost, taskId: string, host: string, o: { st
     await running("waiting_owner", { wait: "result", error: "Its report waits for your yes before it goes on the task." });
     return { outcome: "waiting", wait: "result", runId: r.runId };
   }
-  await report(h, t, address, bot.title, r.text);
+  await report(h, now, address, bot.title, r.text);
   await running("done");
   return { outcome: "done", runId: r.runId };
 }

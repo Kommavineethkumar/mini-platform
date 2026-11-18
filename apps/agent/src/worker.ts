@@ -1179,7 +1179,7 @@ async function personalWork(input: BotWorkInput, ctx: WorkerCtx, store: AgentSto
   if (!bot?.bot) throw notFound("That bot is not on this device.", { conversation: botId });
   const address = `bot:me/${botId}` as BotAddress;
   if (workGate({ kind: "personal" }, address).start !== "now") throw invalid("This work waits for its owner.");
-  const task: WorkTask = { id, title, notes: typeof t?.notes === "string" ? t.notes.slice(0, 10_000) : "", assignee: address, assignedBy: null, assignerInScope: false, workspaceId: "", projectId: null, column: "", depth: 0, work: null, bot: null };
+  const task: WorkTask = { id, title, notes: typeof t?.notes === "string" ? t.notes.slice(0, 10_000) : "", assignee: address, assignedBy: null, workspaceId: "", projectId: null, column: "", depth: 0, work: null, bot: null };
   const chat = await ensureWorkChat(store, bot, id);
   const r = await headlessBotRun(ctx, bot, chat, taskPrompt(task, address, { personal: true }), { triggerSource: `task:${id}` });
   const state = r.needsOwner ? "waiting_owner" : r.status === "done" ? "done" : "failed";

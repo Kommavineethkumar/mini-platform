@@ -223,7 +223,7 @@ fn member_view(tx: &mut dyn Tx, m: &BotMember, user: &User) -> MiniResult<Value>
 
 /// Whether `user` is someone whose work `m` starts on at once in some workspace: its owner, anyone in the org (`org`), or
 /// someone sharing a workspace with the owner (`team`). Which workspace counts for a task is decided per task
-/// (`tasks::work::assigner_in_scope`); this is what the bot list shows.
+/// (`tasks::work::trust`); this is what the bot list shows.
 fn accepts_user(tx: &mut dyn Tx, m: &BotMember, user: &User) -> MiniResult<bool> {
     if m.owner_user_id == user.id {
         return Ok(true);

@@ -26,7 +26,7 @@ type Shared = Arc<Mutex<Portal>>;
 
 fn task(p: &Portal) -> Value {
     json!({
-        "id": "t1", "title": "Sort the inbox", "notes": "", "assignee": "bot:u1/b1", "assignedBy": "user:u1", "assignerInScope": true,
+        "id": "t1", "title": "Sort the inbox", "notes": "", "assignee": "bot:u1/b1", "assignedBy": "user:u1", "trust": "owner",
         "workspaceId": "ws_1", "projectId": null, "column": "todo", "depth": 0,
         "work": {"state": p.work.0, "wait": null, "host": p.work.1, "claimedAt": 1, "error": null},
         "bot": {"address": "bot:u1/b1", "name": "Triage", "acceptsFrom": "owner", "workspaceId": "ws_1"},

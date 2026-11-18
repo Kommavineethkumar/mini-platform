@@ -366,6 +366,9 @@ CREATE INDEX IF NOT EXISTS org_bot_members_owner ON org_bot_members(org_id, owne
 -- tasks ADD COLUMN work_state, work_wait, claimed_by_host, claimed_at, work_error, assigned_by, parent_task_id;
 -- task_comments ADD COLUMN from_address (bot_work_columns, then notifications_shape for kind task_work)
 "# },
+    // Who wrote each task's title and notes (`tasks.content_by_json`), set only when they change, so a bot's work knows whether
+    // its task is its owner's words. A task from before is taken to be its creator's and its last changer's (`task_writers`).
+    Migration { name: "task_writers", hooks: &[task_writers], sql: "SELECT 1;" },
 ];
 
 /// One step of the schema, known by a name that never changes. A database records the names it applied
@@ -442,6 +445,18 @@ fn bot_work_columns(c: &Connection) -> MiniResult<()> {
     c.execute_batch(
         "CREATE INDEX IF NOT EXISTS tasks_work ON tasks(org_id, work_state) WHERE work_state IS NOT NULL;
          CREATE INDEX IF NOT EXISTS tasks_parent ON tasks(parent_task_id) WHERE parent_task_id IS NOT NULL;",
+    )
+    .map_err(db_err)
+}
+
+fn task_writers(c: &Connection) -> MiniResult<()> {
+    ensure_columns(c, &[("tasks", "content_by_json", "ALTER TABLE tasks ADD COLUMN content_by_json TEXT NOT NULL DEFAULT '[]'")])?;
+    // An agent's task (`via`) was not its creator's own words; whoever changed it last may have written in it.
+    c.execute_batch(
+        "UPDATE tasks SET content_by_json = CASE
+           WHEN updated_by <> created_by THEN json_array(CASE WHEN COALESCE(via, '') <> '' THEN 'via:' ELSE 'user:' END || created_by, 'user:' || updated_by)
+           ELSE json_array(CASE WHEN COALESCE(via, '') <> '' THEN 'via:' ELSE 'user:' END || created_by) END
+         WHERE content_by_json = '[]';",
     )
     .map_err(db_err)
 }
@@ -1028,12 +1043,15 @@ fn board_row(r: &Row) -> rusqlite::Result<Board> {
 }
 const TASK_COLS: &str = "id, board_id, org_id, workspace_id, project_id, title, notes, column_id, position, assignee, \
     assignee_label, due, labels_json, created_by, via, created_at, updated_at, updated_by, fields_json, milestone_id, risk, approval_status, approved_by, approved_at, \
-    work_state, work_wait, claimed_by_host, claimed_at, work_error, assigned_by, parent_task_id";
+    work_state, work_wait, claimed_by_host, claimed_at, work_error, assigned_by, parent_task_id, content_by_json";
 fn opt_col<T>(r: &Row, idx: usize, f: fn(&str) -> MiniResult<T>) -> rusqlite::Result<Option<T>> {
     match r.get::<_, Option<String>>(idx)? {
         Some(_) => parse_col(r, idx, f).map(Some),
         None => Ok(None),
     }
+}
+fn writers_json(w: &std::collections::BTreeSet<Writer>) -> String {
+    Value::Array(w.iter().map(|w| Value::String(w.to_string())).collect()).to_string()
 }
 fn task_row(r: &Row) -> rusqlite::Result<TaskRow> {
     let labels: Value = json_col(r, 12)?;
@@ -1045,6 +1063,11 @@ fn task_row(r: &Row) -> rusqlite::Result<TaskRow> {
         work,
         assigned_by: opt_col(r, 29, address_of)?,
         parent_id: r.get(30)?,
+        // a writer this portal cannot read is no one's own words
+        content_by: match json_col(r, 31)? {
+            Value::Array(a) => a.iter().map(|w| w.as_str().and_then(Writer::parse).unwrap_or_else(|| Writer::Via(String::new()))).collect(),
+            _ => [Writer::Via(String::new())].into(),
+        },
         id: r.get(0)?,
         board_id: r.get(1)?,
         org_id: r.get(2)?,
@@ -2247,13 +2270,13 @@ impl Tx for SqliteTx<'_> {
     fn insert_task(&mut self, t: &TaskRow) -> MiniResult<()> {
         let w = t.work.as_ref();
         self.exec(
-            &format!("INSERT INTO tasks({TASK_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,?31)"),
+            &format!("INSERT INTO tasks({TASK_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,?31,?32)"),
             params![
                 t.id, t.board_id, t.org_id, t.workspace_id, t.project_id, t.title, t.notes, t.column_id, t.position,
                 t.assignee.as_ref().map(Address::to_string), t.assignee_label, t.due, js(&t.labels), t.created_by, t.via, t.created_at, t.updated_at, t.updated_by,
                 js(&t.fields), t.milestone_id, t.risk.as_str(), t.approval_status, t.approved_by, t.approved_at,
                 w.map(|w| w.state.as_str()), w.and_then(|w| w.wait).map(WorkWait::as_str), w.and_then(|w| w.host.clone()), w.and_then(|w| w.claimed_at),
-                w.and_then(|w| w.error.clone()), t.assigned_by.as_ref().map(Address::to_string), t.parent_id
+                w.and_then(|w| w.error.clone()), t.assigned_by.as_ref().map(Address::to_string), t.parent_id, writers_json(&t.content_by)
             ],
         )?;
         Ok(())
@@ -2340,8 +2363,8 @@ impl Tx for SqliteTx<'_> {
         self.exec(
             "UPDATE tasks SET title = ?2, notes = ?3, column_id = ?4, position = ?5, assignee = ?6, assignee_label = ?7, \
              due = ?8, labels_json = ?9, updated_at = ?10, updated_by = ?11, fields_json = ?12, milestone_id = ?13,
-             risk = ?14, approval_status = ?15, approved_by = ?16, approved_at = ?17 WHERE id = ?1",
-            params![t.id, t.title, t.notes, t.column_id, t.position, t.assignee.as_ref().map(Address::to_string), t.assignee_label, t.due, js(&t.labels), t.updated_at, t.updated_by, js(&t.fields), t.milestone_id, t.risk.as_str(), t.approval_status, t.approved_by, t.approved_at],
+             risk = ?14, approval_status = ?15, approved_by = ?16, approved_at = ?17, content_by_json = ?18 WHERE id = ?1",
+            params![t.id, t.title, t.notes, t.column_id, t.position, t.assignee.as_ref().map(Address::to_string), t.assignee_label, t.due, js(&t.labels), t.updated_at, t.updated_by, js(&t.fields), t.milestone_id, t.risk.as_str(), t.approval_status, t.approved_by, t.approved_at, writers_json(&t.content_by)],
         )?;
         Ok(())
     }
@@ -3306,6 +3329,7 @@ mod tests {
         let task = c.query_row(&format!("SELECT {TASK_COLS} FROM tasks WHERE id = 't'"), [], task_row).unwrap();
         assert_eq!((task.assignee, task.assignee_label.as_deref()), (Address::bot("v", "b"), Some("B")));
         assert_eq!((task.work.map(|w| w.state), task.assigned_by), (Some(WorkState::Queued), Address::user("u")));
+        assert_eq!(task.content_by, [Writer::By(Address::user("u").unwrap())].into(), "a task from before is its creator's");
         let kinds: Vec<(String, Option<String>, Option<String>)> = {
             let mut st = c.prepare("SELECT kind, address, state FROM org_notifications ORDER BY id").unwrap();
             let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap();

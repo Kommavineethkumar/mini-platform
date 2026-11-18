@@ -860,6 +860,53 @@ str_enum!(
     WorkWait { Start => "start", Approval => "approval", Result => "result" }
 );
 
+/// Someone whose words are in a task's title or notes (`tasks.content_by`). A bot's work is its owner's only when every
+/// writer is the owner or one of the owner's bots (`tasks::work::trust`).
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Writer {
+    /// A person writing themselves, or one of their bots acting for them (`as`).
+    By(Address),
+    /// An agent or an app writing for a person (`via`): not that person's own words.
+    Via(String),
+}
+
+impl Writer {
+    pub fn parse(s: &str) -> Option<Self> {
+        match s.strip_prefix("via:") {
+            Some(user) if !user.is_empty() => Some(Writer::Via(user.to_string())),
+            Some(_) => None,
+            None => Address::parse(s).map(Writer::By),
+        }
+    }
+}
+
+impl std::fmt::Display for Writer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Writer::By(a) => write!(f, "{a}"),
+            Writer::Via(user) => write!(f, "via:{user}"),
+        }
+    }
+}
+
+str_enum!(
+    /// How far a bot's work goes without its owner: `owner` (it starts, and its report goes out), `trusted` (it starts, its
+    /// report waits for the owner), `other` (it waits for the owner to start it, and its report too).
+    Trust { Owner => "owner", Trusted => "trusted", Other => "other" }
+);
+
+impl Trust {
+    /// The less trusted of the two.
+    pub fn and(self, other: Trust) -> Trust {
+        let rank = |t: Trust| match t {
+            Trust::Owner => 0,
+            Trust::Trusted => 1,
+            Trust::Other => 2,
+        };
+        if rank(other) > rank(self) { other } else { self }
+    }
+}
+
 /// What else must hold for a work compare-and-set: nothing, the claim is this host's, or the claim is older than a time.
 #[derive(Debug, Clone, Copy)]
 pub enum WorkFence<'a> {

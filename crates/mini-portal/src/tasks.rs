@@ -24,7 +24,7 @@ use crate::store::Tx;
 use mini_contract::{new_id, now_ms, ErrorCode, MiniError, MiniResult};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{json, Map, Value};
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 
 pub const MAX_COLUMNS: usize = 8;
 pub const MAX_LABELS: usize = 8;
@@ -109,6 +109,9 @@ pub struct TaskRow {
     pub assigned_by: Option<Address>,
     /// The task a lead bot split this one from.
     pub parent_id: Option<String>,
+    /// Everyone whose words are in the title and notes: each person, bot or agent that wrote them, kept when anything else
+    /// changes (assigning, moving, labels, approvals, the bot's own moves). Whose work a bot's task is follows from it.
+    pub content_by: BTreeSet<Writer>,
 }
 
 #[derive(Debug, Clone)]
@@ -227,6 +230,19 @@ pub struct TaskPatch {
     pub force: bool,
     #[serde(default)]
     pub risk: Option<String>,
+    /// Name of the agent or app writing for the caller: the title and notes it writes are not the caller's own words.
+    #[serde(default)]
+    pub via: Option<String>,
+}
+
+/// Who a request's title and notes are from: the bot the caller acts as, an agent writing for them, or the caller.
+fn writer(user: &User, acting_as: Option<&Address>, via: Option<&str>) -> Writer {
+    match (acting_as, via) {
+        (Some(bot), _) => Writer::By(bot.clone()),
+        (None, Some(_)) => Writer::Via(user.id.clone()),
+        // an id that is no address cannot be anyone's own words
+        (None, None) => Address::user(&user.id).map(Writer::By).unwrap_or_else(|| Writer::Via(user.id.clone())),
+    }
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]
@@ -967,6 +983,7 @@ pub fn create_task(
         .max()
         .unwrap_or(0);
     let now = now_ms();
+    let content_by = BTreeSet::from([writer(user, acting_as.as_ref(), via.as_deref())]);
     let t = TaskRow {
         id: new_id("tsk"),
         board_id: board.id.clone(),
@@ -992,6 +1009,7 @@ pub fn create_task(
         approved_at: None,
         work: work::starts(assignee.as_ref()),
         assigned_by: assignee.as_ref().and(acting_as.clone().or_else(|| Address::user(&user.id))),
+        content_by,
         assignee,
         assignee_label,
         parent_id,
@@ -1039,6 +1057,7 @@ pub fn update_task(tx: &mut dyn Tx, user: &User, id: &str, mut p: TaskPatch) -> 
     let sc = Scope::of_task(&t);
     require(tx, user, Perm::WriteTasks, &sc)?;
     discussion::merge_patch(&t,&mut p)?;
+    let via = clean_via(p.via.as_deref())?;
     let (board, cfg) = board_with_config(tx, &sc)?;
     let from_column = t.column_id.clone();
     let mut fields: Vec<String> = Vec::new();
@@ -1059,6 +1078,9 @@ pub fn update_task(tx: &mut dyn Tx, user: &User, id: &str, mut p: TaskPatch) -> 
             fields.push("notes".into());
             approval_relevant_change = true;
         }
+    }
+    if fields.iter().any(|f| f == "title" || f == "notes") {
+        t.content_by.insert(writer(user, None, via.as_deref()));
     }
     if let Some(risk) = &p.risk {
         let risk = Risk::parse(risk)?;
@@ -1769,7 +1791,7 @@ fn assigned(tx: &mut dyn Tx, user: &User, via: Option<&str>, t: &TaskRow, a: &Ad
 
 /// The stored `(assignee, assignee_label)` for what the request asked. A person must be an active member who can work on the
 /// board. A bot must be registered (`org_bot_members`) and is called by its registered name, and its owner must be such a
-/// member; whose work it then starts on at once is its `accepts_from` (decided when the work runs, `work::assigner_in_scope`).
+/// member; whose work it then starts on at once is its `accepts_from` (decided when the work runs, `work::trust`).
 /// A lead bot (`acting_as`) assigns only its owner's other registered bots.
 fn validate_assignee(
     tx: &mut dyn Tx,
@@ -2071,7 +2093,7 @@ mod tests {
             notes: String::new(), column_id: "todo".into(), position: 0, assignee, assignee_label: label.map(String::from), due: None,
             milestone_id: None, labels: vec![], created_by: "me".into(), via: None, created_at: 0, updated_at: 0, updated_by: "me".into(),
             fields: Map::new(), risk: Risk::Low, approval_status: "none".into(), approved_by: None, approved_at: None,
-            work: None, assigned_by: None, parent_id: None,
+            work: None, assigned_by: None, parent_id: None, content_by: Default::default(),
         };
         let mine = row(Some(Address::user("me").unwrap()), None);
         let my_bot = row(Some(Address::bot("me", "triage").unwrap()), Some("Triage"));

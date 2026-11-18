@@ -90,26 +90,46 @@ pub fn subtask_parent(tx: &mut dyn Tx, user: &User, org_id: &str, id: &str, lead
     Ok(parent.id)
 }
 
-/// Whether the bot's `accepts_from` covers whoever assigned the task, so its work starts without its owner. The owner (or a
-/// lead bot of theirs) always is; `team` means the assigner and the owner are both members of the task's workspace.
-pub fn assigner_in_scope(tx: &mut dyn Tx, t: &TaskRow, member: Option<&BotMember>) -> MiniResult<bool> {
-    let (Some(by), Some(bot)) = (&t.assigned_by, &t.assignee) else { return Ok(false) };
-    if !by.is_local() {
-        return Ok(false);
+/// Whose work a bot's task is, decided as it stands (docs/design/company-and-federation.md § 2, "One trust policy"): the least
+/// trusted of whoever assigned it and everyone who wrote its title and notes. The owner and the owner's own bots are `owner`;
+/// a person the bot's `accepts_from` covers is `trusted` (`team`: they and the owner are both members of the task's
+/// workspace); anyone else, anyone remote, and an agent or app writing for someone (`via`) is `other`.
+pub fn trust(tx: &mut dyn Tx, t: &TaskRow, member: Option<&BotMember>) -> MiniResult<Trust> {
+    let Some(bot) = t.assignee.as_ref().filter(|a| a.is_bot() && a.is_local()) else { return Ok(Trust::Other) };
+    let Some(by) = &t.assigned_by else { return Ok(Trust::Other) };
+    if t.content_by.is_empty() {
+        return Ok(Trust::Other);
     }
-    if by.owner() == bot.owner() {
-        return Ok(true);
+    let mut worst = party(tx, t, bot, member, by)?;
+    for w in &t.content_by {
+        worst = worst.and(match w {
+            Writer::By(a) => party(tx, t, bot, member, a)?,
+            Writer::Via(_) => Trust::Other,
+        });
     }
-    let Some(m) = member else { return Ok(false) };
+    Ok(worst)
+}
+
+/// One person (or one of their bots) who assigned or wrote a task of `bot`'s.
+fn party(tx: &mut dyn Tx, t: &TaskRow, bot: &Address, member: Option<&BotMember>, a: &Address) -> MiniResult<Trust> {
+    if !a.is_local() {
+        return Ok(Trust::Other);
+    }
+    if a.owner() == bot.owner() {
+        return Ok(Trust::Owner);
+    }
+    let Some(m) = member else { return Ok(Trust::Other) };
+    let who = a.owner();
     let active = |tx: &mut dyn Tx, id: &str| -> MiniResult<bool> { Ok(tx.org_member(&t.org_id, id)?.is_some_and(|m| m.status == MemberStatus::Active && m.role != OrgRole::Guest)) };
-    Ok(match m.accepts_from {
+    let covered = match m.accepts_from {
         AcceptsFrom::Owner => false,
-        AcceptsFrom::Org => active(tx, &by.owner())?,
+        AcceptsFrom::Org => active(tx, &who)?,
         AcceptsFrom::Team => {
             let in_ws = |tx: &mut dyn Tx, id: &str| -> MiniResult<bool> { Ok(tx.scope_member_role(MemberScope::Workspace, &t.workspace_id, id)?.is_some()) };
-            active(tx, &by.owner())? && in_ws(tx, &by.owner())? && in_ws(tx, &bot.owner())?
+            active(tx, &who)? && in_ws(tx, &who)? && in_ws(tx, &bot.owner())?
         }
-    })
+    };
+    Ok(if covered { Trust::Trusted } else { Trust::Other })
 }
 
 /// The caller's own bot task, or `not_found` (the work of someone else's bot is not theirs to see or move).
@@ -131,18 +151,15 @@ fn work_view(tx: &mut dyn Tx, user: &User, t: &TaskRow, names: &mut Names) -> Mi
         Some(a) => tx.bot_member(&t.org_id, a)?,
         None => None,
     };
-    let in_scope = assigner_in_scope(tx, t, member.as_ref())?;
+    let trust = trust(tx, t, member.as_ref())?;
     let assigner = match &t.assigned_by {
         Some(a) => names.user(tx, &a.owner())?["name"].clone(),
         None => Value::Null,
     };
     let mut v = task_json(tx, user, names, t, count, &cfg.fields)?;
-    v["assignerInScope"] = json!(in_scope);
+    v["trust"] = json!(trust);
+    v["writers"] = json!(t.content_by.iter().map(ToString::to_string).collect::<Vec<_>>());
     v["assignedByName"] = assigner;
-    // Whether only the bot's owner wrote the task as it stands: created it and made its last change. A teammate's words in a
-    // task the owner assigned still start the bot, but its report then waits for the owner.
-    let owner = t.assignee.as_ref().map(|a| a.owner().into_owned()).unwrap_or_default();
-    v["writtenByOwner"] = json!(t.created_by == owner && t.updated_by == owner);
     v["depth"] = json!(depth(tx, t.clone())?);
     v["bot"] = match member {
         Some(m) => json!({"address": m.address, "name": m.name, "role": m.role, "acceptsFrom": m.accepts_from, "workspaceId": m.workspace_id}),

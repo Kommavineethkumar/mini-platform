@@ -19,6 +19,9 @@ export function isOwnAddress(a: Address, bot: BotAddress): boolean {
 
 // ---------------------------------------------------------------- the gate
 
+/** Whose work a task is, as the portal decides it for the bot's owner (`GET /tasks/{id}/work` `trust`). */
+export type TaskTrust = "owner" | "trusted" | "other";
+
 /** Who a registered bot starts on at once besides its owner (the portal's `accepts_from`). */
 export type AcceptsFrom = "owner" | "team" | "org";
 export const ACCEPTS_FROM: readonly AcceptsFrom[] = ["owner", "team", "org"];
@@ -28,10 +31,11 @@ export type WorkSource =
   /** Mail to the bot's address; `allow` is its "Also accept mail from". */
   | { kind: "mail"; from: Address; allow?: readonly Address[] }
   /**
-   * A task assigned to the bot; `inScope`: the portal found the assigner inside the bot's `accepts_from` for this task;
-   * `ownerWrote`: only the owner created and last changed it (a teammate's words in it are not the owner's).
+   * A task assigned to the bot. `trust`: what the portal found for everyone who shaped it, as it stands: whoever assigned it
+   * and everyone who wrote its title and notes (`owner`: only the owner and the owner's bots; `trusted`: people the bot's
+   * `accepts_from` covers too; `other`: anyone else, or an agent or app writing for someone). Absent: not known, so `other`.
    */
-  | { kind: "task"; assignedBy: Address | null; inScope: boolean; ownerWrote: boolean }
+  | { kind: "task"; assignedBy: Address | null; trust?: TaskTrust }
   /** A trigger fired on the owner's device (a schedule, an app's event, a webhook the owner set up). */
   | { kind: "trigger" }
   /** A task on the owner's personal board, which only the owner's device holds. */
@@ -51,15 +55,19 @@ const TRUSTED: WorkDecision = { start: "now", results: "ask", from: "trusted" };
 const OTHER: WorkDecision = { start: "owner", results: "ask", from: "other" };
 
 /**
- * | source   | sender                                    | starts | results to others |
- * | -------- | ----------------------------------------- | ------ | ----------------- |
- * | any      | the owner or the owner's own bots (local) | now    | free              |
- * | mail     | on "Also accept mail from" (local only)   | now    | ask               |
- * | task     | the owner, on a task a teammate wrote     | now    | ask               |
- * | task     | inside `accepts_from` (portal decides)    | now    | ask               |
- * | trigger  | the owner's device                        | now    | free              |
- * | personal | the owner's own board                     | now    | free              |
- * | any      | anyone else, remote, or unknown           | owner  | ask               |
+ * | source   | sender                                                            | starts | results to others |
+ * | -------- | ----------------------------------------------------------------- | ------ | ----------------- |
+ * | any      | the owner or the owner's own bots (local)                         | now    | free              |
+ * | mail     | on "Also accept mail from" (local only)                           | now    | ask               |
+ * | task     | assigned and written only by the owner and the owner's bots       | now    | free              |
+ * | task     | every assigner and writer the owner's or inside `accepts_from`    | now    | ask               |
+ * | task     | any assigner or writer outside it, remote, or an agent or app     | owner  | ask               |
+ * | trigger  | the owner's device                                                | now    | free              |
+ * | personal | the owner's own board                                             | now    | free              |
+ * | any      | anyone else, remote, or unknown                                   | owner  | ask               |
+ *
+ * A task's assigners and writers are decided by the portal (`trust`); the assigner is checked here as well, so a portal
+ * cannot make a remote or unknown assigner the owner.
  */
 export function workGate(source: WorkSource, bot: BotAddress): WorkDecision {
   switch (source.kind) {
@@ -69,11 +77,20 @@ export function workGate(source: WorkSource, bot: BotAddress): WorkDecision {
     case "mail":
       if (isOwnAddress(source.from, bot)) return OWNER;
       return isLocalAddress(source.from) && (source.allow ?? []).includes(source.from) ? TRUSTED : OTHER;
-    case "task":
-      if (source.assignedBy && isOwnAddress(source.assignedBy, bot)) return source.ownerWrote ? OWNER : TRUSTED;
-      return source.assignedBy && isLocalAddress(source.assignedBy) && source.inScope ? TRUSTED : OTHER;
+    case "task": {
+      const by = source.assignedBy;
+      const assigner: TaskTrust = by && isOwnAddress(by, bot) ? "owner" : by && isLocalAddress(by) ? "trusted" : "other";
+      const trust = worst(assigner, source.trust ?? "other");
+      return trust === "owner" ? OWNER : trust === "trusted" ? TRUSTED : OTHER;
+    }
   }
 }
+
+const TRUST_ORDER: readonly TaskTrust[] = ["owner", "trusted", "other"];
+const worst = (a: TaskTrust, b: TaskTrust): TaskTrust => (TRUST_ORDER.indexOf(a) >= TRUST_ORDER.indexOf(b) ? a : b);
+
+/** The gate for a task as the portal sent it. */
+export const taskGate = (t: Pick<WorkTask, "assignedBy" | "trust">, bot: BotAddress): WorkDecision => workGate({ kind: "task", assignedBy: t.assignedBy, trust: t.trust }, bot);
 
 /** Mail from these starts the bot at once: the owner, the owner's bots, and the addresses on its "Also accept mail from". */
 export function mailStartsBot(from: Address, bot: BotAddress, allow: readonly Address[] = []): boolean {
@@ -119,9 +136,10 @@ export interface WorkTask {
   assignee: Address | null;
   assignedBy: Address | null;
   assignedByName?: string | null;
-  assignerInScope: boolean;
-  /** Only the bot's owner created the task and made its last change (absent from an older portal: not known, so not). */
-  writtenByOwner?: boolean;
+  /** Whose work it is, for everyone who assigned it or wrote its title and notes (absent from an older portal: not known, so `other`). */
+  trust?: TaskTrust;
+  /** Who wrote the title and notes: addresses, and `via:<user>` for an agent or app writing for someone. */
+  writers?: string[];
   workspaceId: string;
   projectId: string | null;
   parentId?: string | null;
@@ -139,7 +157,7 @@ export type WorkWait = "start" | "approval" | "result";
 /** The task as the run's prompt: quoted, with how to report. */
 export function taskPrompt(t: WorkTask, bot: BotAddress, o: { assignTool?: string; personal?: boolean } = {}): string {
   const who = t.assignedBy ? `${t.assignedBy}${t.assignedByName ? ` (${t.assignedByName.slice(0, 80)})` : ""}` : "someone on the board";
-  const own = o.personal || (t.assignedBy ? isOwnAddress(t.assignedBy, bot) && t.writtenByOwner === true : false);
+  const own = o.personal || taskGate(t, bot).from === "owner";
   const block = untrustedBlock({
     tag: "task",
     attrs: { id: t.id, from: t.assignedBy ?? "", depth: t.depth },

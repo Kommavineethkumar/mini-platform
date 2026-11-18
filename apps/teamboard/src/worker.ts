@@ -84,10 +84,14 @@ export function capClient(ctx: Pick<WorkerCtx, "cap" | "context">): PortalClient
   };
 }
 
-/** Which agent is acting, for the "by <agent>" note on tasks and comments. People get no note. */
+/**
+ * Which agent or app is acting, for the "by <agent>" note on tasks and comments. People get no note. A title or notes written
+ * with a note are not the person's own words: a bot of theirs given that task waits for them to start it.
+ */
 export function viaOf(actor: Actor): string | undefined {
   if (actor.kind === "external") return actor.name || actor.agentId;
   if (actor.kind === "agent") return "Mini agent";
+  if (actor.kind === "app") return actor.appId || "An app";
   return undefined;
 }
 
@@ -232,7 +236,8 @@ export default defineWorker<Actions>({
       fields,
     };
     if (Object.values(patch).every((v) => v === undefined)) throw new Error("Nothing to change: pass title, notes, column, assignee, due, labels or fields.");
-    const task = await api.updateTask(id, patch);
+    const via = viaOf(ctx.actor);
+    const task = await api.updateTask(id, { ...patch, ...(via ? { via } : {}) });
     ctx.log("updated task", id);
     if (ctx.actor.kind === "user" && isBotAssignee(patch.assignee) && isBotTask(task)) {
       void Promise.resolve().then(() => ctx.invoke("recipes.trigger.event.v1", {
