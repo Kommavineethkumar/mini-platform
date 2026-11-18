@@ -1,6 +1,6 @@
 // Task assignment and the org inbox (docs/PORTAL_API.md § Team board, docs/design/company-and-federation.md § 1): the wire
-// shapes of crates/mini-portal/src/tasks.rs that other apps read. Pure types and one parser.
-import { parseAddress, type Address } from "./address";
+// shapes of crates/mini-portal/src/tasks.rs that other apps read. Pure types, one parser and how an inbox words a row.
+import { addressParts, parseAddress, type Address } from "./address";
 
 /** Who a task is assigned to, as the portal sends it on a task. */
 export interface TaskAssignee {
@@ -29,7 +29,11 @@ export type OrgNotification = OrgNotificationBase & (
   | { kind: "message"; conversationId: string; messageId: string }
   /** A task was assigned to the reader, or to one of the reader's bots (`assignee`). */
   | { kind: "task_assigned"; taskId: string; assignee: Address }
-  /** The bot the reader gave a task to finished it, failed, or waits for its owner (`state`). */
+  /**
+   * Bot work the reader asked for came to `state`: a bot they gave a task to finished it, failed, or waits for its owner; or
+   * the part of a task they gave someone, which that person handed to their own bot, finished or failed. `sender` is the
+   * bot's owner.
+   */
   | { kind: "task_work"; taskId: string; assignee: Address; state: WorkState }
 );
 
@@ -45,6 +49,22 @@ export interface OrgNotificationBase {
   projectId: string | null;
   createdAt: number;
   readAt: number | null;
+}
+
+/**
+ * How an inbox words a row: who did it (`who`, a person's name, or for bot work "<owner>'s bot") and what (`action`), shown
+ * before the task's or the conversation's title. Bot work names the bot and what came of it, never "your task": it also
+ * reaches someone who gave the task's parent to the bot's owner.
+ */
+export function notificationWords(n: OrgNotification): { who: string; action: string } {
+  switch (n.kind) {
+    case "task_assigned":
+      return { who: n.sender, action: addressParts(n.assignee)?.kind === "bot" ? "assigned your bot" : "assigned you" };
+    case "task_work":
+      return { who: `${n.sender}'s bot`, action: n.state === "done" ? "finished" : n.state === "failed" ? "could not finish" : n.state === "waiting_owner" ? "is waiting for its owner on" : "is working on" };
+    default:
+      return { who: n.sender, action: "mentioned you in" };
+  }
 }
 
 /** `data` of `task.assigned`, or `null` when it is not one. */

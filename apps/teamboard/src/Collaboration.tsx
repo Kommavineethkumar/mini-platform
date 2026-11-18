@@ -1,6 +1,6 @@
 import { useEffect, useState } from "preact/hooks";
 import { mini, type CollabRoom } from "@mini/sdk";
-import { addressParts, type OrgNotification } from "@mini/types";
+import { notificationWords, type OrgNotification } from "@mini/types";
 import { CollabAvatarStack, CollabStatusPill, useCollabRoom } from "@mini/kit";
 
 export function useBoardPresence(enabled: boolean, selected: string | null) {
@@ -182,8 +182,8 @@ export function BoardMentions({
       {!items.length && <p>No mentions yet.</p>}
       {items.map((item) => (
         <p key={item.id}>
-          <b>{item.sender}</b>
-          {item.kind === "task_assigned" ? ` assigned ${addressParts(item.assignee)?.kind === "bot" ? "your bot" : "you"}: ` : ": "}
+          <b>{notificationWords(item).who}</b>
+          {item.kind === "task" || item.kind === "message" ? ": " : ` ${notificationWords(item).action}: `}
           {item.body}{" "}
           <button
             class="btn sm"

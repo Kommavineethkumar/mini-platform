@@ -8,7 +8,7 @@ import {
   useCollabRoom,
 } from "@mini/kit";
 import type { CollabRoom } from "@mini/sdk";
-import { addressParts, type OrgNotification } from "@mini/types";
+import { notificationWords, type OrgNotification } from "@mini/types";
 import { notifications, readNotification } from "../portal";
 import { useLive, useSession } from "../session";
 import { bare } from "../util";
@@ -78,16 +78,8 @@ export function CollaborationInbox() {
       {items.map((item) => (
         <div key={item.id} class="portal-row">
           <div style={{ flex: 1 }}>
-            {item.kind === "task_assigned" ? (
-              <>
-                <b>{item.sender}</b> assigned {addressParts(item.assignee)?.kind === "bot" ? "your bot" : "you"} <b>{item.title}</b>
-              </>
-            ) : (
-              <>
-                <b>{item.sender}</b> mentioned you in <b>{item.title}</b>
-                <p>{item.body}</p>
-              </>
-            )}
+            <b>{notificationWords(item).who}</b> {notificationWords(item).action} <b>{item.title}</b>
+            {(item.kind === "task" || item.kind === "message") && <p>{item.body}</p>}
           </div>
           <Button
             size="sm"
