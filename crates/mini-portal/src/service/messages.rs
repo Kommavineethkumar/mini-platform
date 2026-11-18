@@ -599,7 +599,7 @@ pub fn history(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, q: History
 /// `POST …/{id}/messages`. Returns the answer and, for a new message, the `message.created` event to publish once the
 /// transaction has committed. A retry with the same `clientId` returns the stored message and announces nothing.
 pub fn send(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: MessageIn) -> MiniResult<(Value, Option<MessageDraft>)> {
-    let Open { conv, members } = open(tx, user, org_key, id)?;
+    let Open { conv, mut members } = open(tx, user, org_key, id)?;
     let from = own_address(user, input.from)?;
     if !members.iter().any(|m| m.address == from) {
         return Err(not_a_member(format!("{from} is not in this conversation.")));
@@ -670,6 +670,12 @@ pub fn send(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: Messag
     tx.message_insert(&m)?;
     tx.conversation_mark_read(&conv.id, &from, m.seq)?;
     for person in &people {
+        // Anyone who can see an open channel's scope may join it, so a mention brings them in to read it.
+        if conv.open && !answers_for(person, &members) && sees_scope(tx, person, &conv.org_id, &conv.scope)? {
+            let a = Address::User(person.id.clone());
+            tx.conversation_add_member(&conv.id, &a, now)?;
+            members.push(ConversationMember { address: a, read_seq: 0 });
+        }
         if answers_for(person, &members) && sees_scope(tx, person, &conv.org_id, &conv.scope)? {
             let about = NotificationAbout::Message { conversation: &conv.id, message: &m.id };
             tx.notification_put(&conv.org_id, about, &person.id, &user.id, &chars(&m.body, NOTIFICATION_CHARS))?;

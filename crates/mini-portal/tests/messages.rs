@@ -423,6 +423,16 @@ fn an_open_channel_is_joined_by_asking_for_it_again() {
     assert_eq!(ask(&c.outsider, "canvas:canvas", &eng, true).0, 404);
     assert_eq!(p.post(&convs(&c), &c.rahul, json!({"kind": "mail", "title": "x", "members": [], "open": true})).0, 400);
 
+    // A mention brings someone who can see the workspace in, guests too (to read); nobody else.
+    let lena = me(&p, &c.lena);
+    p.ok(send(&p, &c, &c.rahul, &id, json!({"body": format!("@{{user:{lena}}} and @olga@acme.test, have a look")})));
+    let got = p.ok(p.get(&format!("/orgs/{}/notifications", c.w.org), &c.lena))["notifications"].clone();
+    assert_eq!((got.as_array().map(Vec::len), got[0]["conversationId"].as_str()), (Some(1), Some(id.as_str())));
+    assert_eq!(p.ok(p.get(&format!("{}/{id}/messages", convs(&c)), &c.lena))["messages"].as_array().unwrap().len(), 2);
+    assert_eq!(code(&send(&p, &c, &c.lena, &id, json!({"body": "thanks"}))), (403, Some("read_only")));
+    assert_eq!(p.ok(p.get(&format!("/orgs/{}/notifications", c.w.org), &c.outsider))["notifications"], json!([]));
+    assert_eq!(p.get(&format!("{}/{id}", convs(&c)), &c.outsider).0, 404);
+
     // An ordinary channel is never joined by its title: asking makes another one, open or not, and the first stays closed.
     let secret = p.ok(ask(&c.priya, "secret", &eng, false))["conversation"]["id"].as_str().unwrap().to_string();
     p.ok(send(&p, &c, &c.priya, &secret, json!({"body": "just me"})));

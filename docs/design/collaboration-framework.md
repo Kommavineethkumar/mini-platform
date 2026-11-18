@@ -51,7 +51,7 @@ interface Message { id; conversation; seq: number; from: Address; via?: string; 
 
 - A member reads a conversation while they can still see its scope. Guests, and viewers of a workspace or project, read the conversations they are in but cannot start one or send, as with rooms and tasks.
 - `POST /orgs/{org}/conversations/{id}/members {add?, remove?}`: the creator (while they may still write in the scope) or an org admin adds and removes; anyone takes their own addresses out. Repeating an add or a leave changes nothing. A DM keeps its two members.
-- An **open** channel (`open: true` at creation) is the one shared channel of something, such as a canvas: asking for an open channel whose title is taken in that scope answers with it and adds the caller's own address (only someone who may write in the scope). An ordinary channel is never found or joined by its title, so a private channel stays private whatever it is called. Canvas uses `canvas:<room>`.
+- An **open** channel (`open: true` at creation) is the one shared channel of something, such as a canvas: asking for an open channel whose title is taken in that scope answers with it and adds the caller's own address (only someone who may write in the scope). An ordinary channel is never found or joined by its title, so a private channel stays private whatever it is called. Canvas uses `canvas:<room>`. A mention in an open channel brings the mentioned person in when they can see its scope (a guest or viewer to read only), so they get the notification and can read what they were mentioned in.
 
 ## Hop cap
 
