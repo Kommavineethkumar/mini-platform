@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.6.0",
-    "sha256": "b76f803ff51c861ce43ca80c17671e13d8b5289778de036d327f6fc035222fc5",
-    "size": 696319,
+    "version": "1.7.0",
+    "sha256": "31590ad939f7790945117f0a8e2a39203ee07dabfcf6d510c8e8415d369ea6ba",
+    "size": 714474,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.6.0",
+      "version": "1.7.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -932,6 +932,63 @@
               "fired",
               "conversationId"
             ]
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "timeoutMs": 600000
+        },
+        {
+          "id": "agent.bot.work.v1",
+          "title": "Run a bot's work",
+          "description": "Runs work given to one of your bots, headless: a team task this device claimed (run), what waits for you (start, post, decline), the bots' unread mail (mail), or a personal board's task (personal). Mini's host starts it when work reaches a bot with no window open. Who assigned the task and whether the bot may start on it are read from the portal; the work text is untrusted data, and the run is held to Ask.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "op": {
+                "type": "string",
+                "enum": [
+                  "run",
+                  "start",
+                  "post",
+                  "decline",
+                  "mail",
+                  "personal"
+                ]
+              },
+              "taskId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "host": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "description": "The device holding the claim."
+              },
+              "botId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "task": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "notes": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "output": {
+            "type": "object"
           },
           "sideEffect": "local",
           "handler": "worker",
@@ -3155,6 +3212,10 @@
         {
           "id": "collab.messages",
           "reason": "Give each bot a mail address in a team workspace, so people and other bots can mail it and it can answer them as you."
+        },
+        {
+          "id": "portal.api",
+          "reason": "Let your bots take work on team boards: register the ones that can take work, run the tasks assigned to them while Mini runs in the background, and report back on the task as the bot."
         }
       ],
       "settings": [
@@ -10432,14 +10493,14 @@
   },
   {
     "packageId": "dev.mini.teamboard",
-    "version": "1.0.0",
-    "sha256": "e3fa6097c2fde23155eca63747d668ac15a1f1ed913e0ffbc1e80b650b12cdbe",
-    "size": 211507,
+    "version": "1.1.0",
+    "sha256": "6cd9f25c5cfbe29f8f58eed28c7c37917139b1d4783a439e3232c5d27b591186",
+    "size": 212636,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
       "name": "Team board",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
