@@ -345,3 +345,90 @@ fn a_standalone_install_makes_its_own_org_and_chats_in_it() {
     let history = p.ok(p.get(&format!("/orgs/{org}/conversations/{id}/messages"), &solo));
     assert_eq!(history["messages"][0]["body"], "first");
 }
+
+/// Joins `email` to Engineering and makes them a workspace `viewer` (the member list is replaced as a whole).
+fn add_viewer(p: &TestPortal, c: &Crew, email: &str) -> (String, String) {
+    let (t, id) = p.join(&c.w.op, &c.w.org, email, "member", &[&c.w.eng]);
+    let path = format!("/workspaces/{}/members", c.w.eng);
+    let members: Vec<Value> = p.ok(p.get(&path, &c.w.op))["members"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| json!({"userId": m["userId"], "role": if m["userId"] == json!(id) { json!("viewer") } else { m["role"].clone() }}))
+        .collect();
+    p.ok(p.put(&path, &c.w.op, json!({"members": members})));
+    (t, id)
+}
+
+#[test]
+fn guests_and_viewers_read_what_they_are_in_but_do_not_write() {
+    let p = start();
+    let c = crew(&p);
+    let (vik, vik_id) = add_viewer(&p, &c, "vik@acme.test");
+    let lena_id = me(&p, &c.lena);
+    let eng = json!({"kind": "workspace", "id": c.w.eng});
+    let id = p.ok(p.post(&convs(&c), &c.rahul, json!({"kind": "channel", "title": "eng", "scope": eng, "members": [format!("user:{vik_id}"), format!("user:{lena_id}")]})))["conversation"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    p.ok(send(&p, &c, &c.rahul, &id, json!({"body": "hello all"})));
+    let mail = p.ok(p.post(&convs(&c), &c.rahul, json!({"kind": "mail", "title": "Org news", "members": [format!("user:{lena_id}")]})))["conversation"]["id"].as_str().unwrap().to_string();
+    p.ok(send(&p, &c, &c.rahul, &mail, json!({"subject": "Org news", "body": "hi"})));
+
+    for (who, t) in [("viewer", &vik), ("guest", &c.lena)] {
+        let history = p.ok(p.get(&format!("{}/{id}/messages", convs(&c)), t));
+        assert_eq!(history["messages"][0]["body"], "hello all", "{who}");
+        assert_eq!(p.ok(p.post(&format!("{}/{id}/read", convs(&c)), t, json!({})))["unread"], 0, "{who} marks read");
+        assert_eq!(code(&send(&p, &c, t, &id, json!({"body": "can I?"}))), (403, Some("read_only")), "{who}");
+        let start = p.post(&convs(&c), t, json!({"kind": "channel", "title": "mine", "scope": eng, "members": []}));
+        assert_eq!(code(&start), (403, Some("read_only")), "{who}");
+    }
+    // A guest reads org mail too but does not answer it or start any; a workspace viewer is a full org member elsewhere.
+    assert_eq!(p.ok(p.get(&format!("{}/{mail}/messages", convs(&c)), &c.lena))["messages"][0]["body"], "hi");
+    assert_eq!(code(&send(&p, &c, &c.lena, &mail, json!({"body": "thanks"}))), (403, Some("read_only")));
+    assert_eq!(code(&p.post(&convs(&c), &c.lena, json!({"kind": "dm", "members": [format!("user:{}", c.rahul_id)]}))), (403, Some("read_only")));
+    p.ok(p.post(&convs(&c), &vik, json!({"kind": "dm", "members": [format!("user:{}", c.rahul_id)]})));
+    // Nothing they tried was stored.
+    assert_eq!(seqs(&p.ok(p.get(&format!("{}/{id}/messages", convs(&c)), &c.rahul))), vec![1]);
+
+    // A project viewer likewise, in the project's conversations.
+    let (pia, pia_id) = p.join(&c.w.op, &c.w.org, "pia@acme.test", "member", &[]);
+    p.ok(p.put(&format!("/projects/{}/members", c.w.project), &c.w.op, json!({"members": [{"userId": pia_id, "role": "viewer"}]})));
+    let plan = p.ok(p.post(&convs(&c), &c.rahul, json!({"kind": "channel", "title": "plan", "scope": {"kind": "project", "id": c.w.project}, "members": [format!("user:{pia_id}")]})))["conversation"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    p.ok(send(&p, &c, &c.rahul, &plan, json!({"body": "kickoff"})));
+    assert_eq!(p.ok(p.get(&format!("{}/{plan}/messages", convs(&c)), &pia))["messages"][0]["body"], "kickoff");
+    assert_eq!(code(&send(&p, &c, &pia, &plan, json!({"body": "me too"}))), (403, Some("read_only")));
+}
+
+#[test]
+fn a_client_id_names_one_request_and_is_checked_after_access() {
+    let p = start();
+    let c = crew(&p);
+    let priya = me(&p, &c.priya);
+    let eng = json!({"kind": "workspace", "id": c.w.eng});
+    let body = json!({"kind": "channel", "title": "launch", "scope": eng, "members": [format!("user:{priya}")], "clientId": "k1"});
+    let first = p.ok(p.post(&convs(&c), &c.rahul, body.clone()))["conversation"]["id"].clone();
+    assert_eq!(p.ok(p.post(&convs(&c), &c.rahul, body.clone()))["conversation"]["id"], first);
+    for (field, other) in [("title", json!("other")), ("kind", json!("mail")), ("members", json!([])), ("scope", json!({"kind": "org"}))] {
+        let mut changed = body.clone();
+        changed[field] = other;
+        let r = p.post(&convs(&c), &c.rahul, changed);
+        assert_eq!((code(&r), r.1["error"]["detail"]["conversationId"].clone()), ((409, Some("client_id_reused")), first.clone()), "{field}");
+    }
+    // Once rahul cannot see Engineering, a retry tells him nothing about the channel.
+    let ws_members = format!("/workspaces/{}/members", c.w.eng);
+    let keep: Vec<Value> = p.ok(p.get(&ws_members, &c.w.op))["members"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|m| m["userId"] != json!(c.rahul_id))
+        .map(|m| json!({"userId": m["userId"], "role": m["role"]}))
+        .collect();
+    p.ok(p.put(&ws_members, &c.w.op, json!({"members": keep})));
+    let r = p.post(&convs(&c), &c.rahul, body);
+    assert_eq!(r.0, 404);
+    assert!(!r.1.to_string().contains("launch"), "{}", r.1);
+}

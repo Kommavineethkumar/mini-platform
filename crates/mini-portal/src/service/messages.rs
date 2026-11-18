@@ -188,6 +188,15 @@ fn open(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str) -> MiniResult<Ope
     Ok(Open { conv, members })
 }
 
+/// Guests, and viewers of a workspace or project, read the conversations they are in but do not start or write in them.
+fn require_write(tx: &mut dyn Tx, user: &User, org_id: &str, s: &ConversationScope) -> MiniResult<()> {
+    let (_, target) = scope_target(org_id, s);
+    if perm::can(tx, user, Perm::WriteMessages, &target)? {
+        return Ok(());
+    }
+    Err(coded(MiniError::forbidden("You can read conversations here but not start or write in them."), "read_only", json!({})))
+}
+
 /// The caller's own address: `user:<me>` unless they name one of their bots.
 fn own_address(user: &User, wanted: Option<Address>) -> MiniResult<Address> {
     let a = wanted.unwrap_or_else(|| Address::User(user.id.clone()));
@@ -385,28 +394,38 @@ pub fn list(tx: &mut dyn Tx, user: &User, org_key: &str, q: ListQ) -> MiniResult
     Ok(json!({"conversations": out}))
 }
 
-/// `POST /orgs/{org}/conversations`. A retry with the same `clientId`, or a second direct message between the same two
-/// addresses, answers with the conversation that already exists.
+/// `POST /orgs/{org}/conversations`. A retry of the same request with the same `clientId`, or a second direct message
+/// between the same two addresses, answers with the conversation that already exists; a `clientId` reused for another
+/// request is `409 client_id_reused`.
 pub fn create(tx: &mut dyn Tx, user: &User, org_key: &str, input: ConversationIn) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let client_id = clean_client_id(input.client_id)?;
-    if let Some(key) = &client_id {
-        if let Some(c) = tx.conversation_by_client_id(&org.id, &user.id, key)? {
-            return answer(tx, user, &c);
-        }
-    }
     let scope = resolve_scope(tx, &org.id, input.scope)?;
     if !sees_scope(tx, user, &org.id, &scope)? {
         return Err(MiniError::not_found(if matches!(scope, ConversationScope::Project { .. }) { "Project not found." } else { "Workspace not found." }));
     }
+    require_write(tx, user, &org.id, &scope)?;
     let from = own_address(user, input.from)?;
     let mut members: BTreeSet<Address> = input.members.into_iter().collect();
     members.insert(from);
+    let title = clean_title(input.title)?;
+    if let Some(key) = &client_id {
+        if let Some(c) = tx.conversation_by_client_id(&org.id, &user.id, key)? {
+            let now: BTreeSet<Address> = tx.conversation_members(&c.id)?.into_iter().map(|m| m.address).collect();
+            if c.kind != input.kind || c.scope != scope || c.title != title || now != members {
+                return Err(coded(
+                    MiniError::new(ErrorCode::Conflict, "This clientId was already used for another conversation."),
+                    "client_id_reused",
+                    json!({"conversationId": c.id}),
+                ));
+            }
+            return answer(tx, user, &c);
+        }
+    }
     if members.len() > MAX_MEMBERS {
         return Err(too_large(format!("A conversation has at most {MAX_MEMBERS} members."), json!({"members": members.len(), "maxMembers": MAX_MEMBERS})));
     }
-    let title = clean_title(input.title)?;
     let dm_key = match input.kind {
         ConversationKind::Dm => {
             if members.len() != 2 || scope != ConversationScope::Org || title.is_some() {
@@ -498,6 +517,7 @@ pub fn send(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: Messag
             return Ok((json!({"message": message_json(&m)}), None));
         }
     }
+    require_write(tx, user, &conv.org_id, &conv.scope)?;
     check_body(&input.body)?;
     let via = match &from {
         // The bot is named by its address; whatever the client sends as `via` cannot disguise it.
