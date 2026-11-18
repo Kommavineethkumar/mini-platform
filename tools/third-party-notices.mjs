@@ -462,6 +462,8 @@ const VENDORED_ACK = {
   "ui/kit/src/fonts/GoogleSansCode-Variable-Latin.woff2": "Google Sans Code, variable Latin subset, OFL-1.1 (NATIVE: Google Sans Code)",
   "ui/kit/src/fonts/OFL-GoogleSans.txt": "the licence text of Google Sans (reproduced in the notices)",
   "ui/kit/src/fonts/OFL-GoogleSansCode.txt": "the licence text of Google Sans Code (reproduced in the notices)",
+  "tools/relay-web/public/vendor/fonts/GoogleSans-Variable-Latin.woff2": "the same Google Sans file as ui/kit/src/fonts, served by the relay landing page, OFL-1.1",
+  "tools/relay-web/public/vendor/fonts/GoogleSansCode-Variable-Latin.woff2": "the same Google Sans Code file as ui/kit/src/fonts, served by the relay landing page, OFL-1.1",
 };
 function scanVendored() {
   let files = [];
