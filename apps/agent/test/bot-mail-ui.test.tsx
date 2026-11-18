@@ -166,5 +166,8 @@ describe("mail through mini.messages", () => {
     await expect(port.inbox("bot:u1/b1")).rejects.toMatchObject({ code: "capability_not_granted" });
     expect(port.status("b1")).toEqual({ reason: "not_granted" });
     expect(port.address("b1")).toBeUndefined();
+    // Allowed later in Settings: "Check now" (or apps.changed) asks again.
+    port.recheck();
+    expect(port.status("b1")).toEqual({ address: "bot:u1/b1" });
   });
 });

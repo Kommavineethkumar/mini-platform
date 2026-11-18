@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parseAddress, type Address, type BotAddress, type MailItem, type Message } from "@mini/types";
-import { MAIL_REPLIES_PER_HOUR, listBotMail, mailReplyAllowed } from "../src/core/mail";
-import { MailWatcher, type MailboxPort } from "../src/core/mail-watch";
+import { MAIL_REPLIES_PER_HOUR, claimBotMail, listBotMail, mailReplyAllowed } from "../src/core/mail";
+import { MAIL_CLAIM_GRACE_MS, MailWatcher, type MailboxPort } from "../src/core/mail-watch";
 import { MemoryKv } from "../src/core/store";
 import type { Conversation, MailTrigger, RunStatus } from "../src/core/types";
 
@@ -115,6 +115,40 @@ describe("mail to a bot starts it", () => {
     w.stop();
     expect(runs.map((r) => r.trigger.messageId)).toEqual(["m1", "m2"]);
     expect(box.read.at(-1)).toEqual({ conversation: "c1", seq: 2, as: addr("bot") });
+  });
+
+  it("does not read past mail another view claimed until its run starts or the claim goes back", async () => {
+    const kv = new MemoryKv();
+    const box = new FakeMailbox([message({ id: "m1", seq: 1 })]);
+    let refuse!: () => void;
+    const held = new Promise<void>((r) => { refuse = r; });
+    const first = watcher(kv, box, { run: async () => { await held; throw Object.assign(new Error("The bot is busy."), { code: "conflict" }); } });
+    const going = first.w.sync();
+    while (!(await listBotMail(kv, "bot")).length) await new Promise((r) => setTimeout(r, 0));
+    const second = watcher(kv, box);
+    await second.w.sync();
+    expect(second.runs).toHaveLength(0);
+    expect(box.read).toEqual([]);
+    // The first view's run never started: it gives the mail back, and the next look runs it once.
+    refuse();
+    await going;
+    expect(await listBotMail(kv, "bot")).toEqual([]);
+    await second.w.sync();
+    first.w.stop();
+    second.w.stop();
+    expect(second.runs.map((r) => r.trigger.messageId)).toEqual(["m1"]);
+    expect(box.read).toEqual([{ conversation: "c1", seq: 1, as: addr("bot") }]);
+  });
+
+  it("counts a claim whose view stopped before its run as handled once the grace period is over", async () => {
+    const kv = new MemoryKv();
+    const box = new FakeMailbox([message({ id: "m1", seq: 1 })]);
+    await claimBotMail(kv, "bot", { id: "m1", conversation: "c1", seq: 1, from: "user:alice", hops: 0, at: 5 }, Date.now() - MAIL_CLAIM_GRACE_MS - 1);
+    const { w, runs } = watcher(kv, box);
+    await w.sync();
+    w.stop();
+    expect(runs).toHaveLength(0);
+    expect(box.read).toEqual([{ conversation: "c1", seq: 1, as: addr("bot") }]);
   });
 
   it("gives a message back when its run never started", async () => {

@@ -61,6 +61,8 @@ export class ControllerMail {
     // Another workspace has other bots, and a team scope gives them addresses a personal one does not.
     const moved = () => { void this.watcher.sync(); if (this.h.state.mail) void this.load(); };
     on("context", moved);
+    // A grant the person allowed (or took back) in Settings › Apps.
+    on("apps.changed", () => { this.h.port.recheck(); moved(); });
     try { this.offs.push(this.h.mini.collab.onScope(moved)); } catch { /* no collab scope here */ }
     void this.watcher.sync();
   }
@@ -100,6 +102,7 @@ export class ControllerMail {
 
   /** Look for new mail now (the Mail view's refresh). */
   check(): Promise<void> {
+    this.h.port.recheck();
     return this.watcher.sync().then(() => this.load());
   }
 }

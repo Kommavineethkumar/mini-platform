@@ -4,7 +4,7 @@
 // hour, its circuit open) is never skipped.
 import type { Address, BotAddress, MailItem, Message } from "@mini/types";
 import { checkBotRateLimit } from "./bot-engine";
-import { MAIL_REPLY_MAX_HOPS, claimBotMail, getBotMail, mailPrompt, mailReplyAllowed, releaseBotMail, updateBotMail } from "./mail";
+import { MAIL_REPLY_MAX_HOPS, claimBotMail, getBotMail, mailPrompt, mailReplyAllowed, releaseBotMail, updateBotMail, type BotMailRecord } from "./mail";
 import type { Conversation, KvStore, MailTrigger, RunStatus } from "./types";
 
 /** The mailbox side of `mini.messages`, as a bot. */
@@ -33,7 +33,18 @@ export interface MailWatchHost {
 
 const RETRY_MS = 60_000;
 const MAX_RETRY_MS = 10 * 60_000;
+/** How long a claim may wait for its run to start before it counts as handled (its view stopped in between). */
+export const MAIL_CLAIM_GRACE_MS = 2 * 60_000;
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/**
+ * Whether another view may read past this message. A claim whose run has not started may still be given back (the bot
+ * was busy, over its runs per hour), so it waits; after the grace period its view is taken to have stopped, and the
+ * message counts as handled: at most once, never twice.
+ */
+function settled(r: BotMailRecord, now: number): boolean {
+  return r.state !== "handling" || !!r.runId || now - r.handledAt >= MAIL_CLAIM_GRACE_MS;
+}
 
 export class MailWatcher {
   private running: Promise<void> | undefined;
@@ -115,9 +126,10 @@ export class MailWatcher {
   private async handle(bot: Conversation, address: BotAddress, item: MailItem, m: Message): Promise<"done" | "wait"> {
     if (m.from === address) return "done";
     const { kv } = this.h;
-    // Handled before, by this view or another, also before a restart.
-    if (await getBotMail(kv, bot.id, m.id)) return "done";
     const now = this.h.now?.() ?? Date.now();
+    // Handled before, by this view or another, also before a restart.
+    const seen = await getBotMail(kv, bot.id, m.id);
+    if (seen) return settled(seen, now) ? "done" : "wait";
     const subject = m.subject ?? item.title;
     const base = { id: m.id, conversation: item.id, seq: m.seq, from: m.from, hops: m.hops, at: m.at, ...(subject ? { subject } : {}) };
     // No answer could go out (the cap), or none may (this sender had its answers for the hour): no run is started for it.
@@ -129,7 +141,7 @@ export class MailWatcher {
     }
     if (bot.botHealth?.circuitOpen || (await this.h.busy(bot.id))) return "wait";
     const claim = await claimBotMail(kv, bot.id, base, now);
-    if (!claim.claimed) return "done";
+    if (!claim.claimed) return settled(claim.record, now) ? "done" : "wait";
     if (!(await checkBotRateLimit(kv, bot, now, { consume: true })).allowed) {
       await releaseBotMail(kv, bot.id, m.id);
       return "wait";

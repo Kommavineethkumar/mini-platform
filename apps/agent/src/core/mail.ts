@@ -257,10 +257,14 @@ export async function releaseBotMail(kv: KvStore, botId: string, messageId: stri
 export const noteMailReply = (kv: KvStore, botId: string, messageId: string, replyId: string) =>
   updateBotMail(kv, botId, messageId, (r) => ({ ...r, replies: [...new Set([...(r.replies ?? []), replyId])] }));
 
+/** An answer the bot tried was refused (the hop cap, the portal's `hop_limit`, the rate limit): the owner sees why. */
+export const noteMailRefused = (kv: KvStore, botId: string, messageId: string, reason: NonNullable<BotMailRecord["reason"]>) =>
+  updateBotMail(kv, botId, messageId, (r) => ({ ...r, reason }));
+
 /** What a person reads about one record in the Mail view. */
 export function mailRecordLine(r: BotMailRecord): string {
-  if (r.state === "skipped") return r.reason === "hop_limit" ? "Not answered: this thread reached its hop limit." : "Not answered: too many answers to this sender in the last hour.";
   if (r.replies?.length) return r.replies.length === 1 ? "Replied" : `Replied ${r.replies.length} times`;
+  if (r.reason) return r.reason === "hop_limit" ? "Not answered: this thread reached its hop limit." : "Not answered: too many answers to this sender in the last hour.";
   if (r.state === "handling") return r.runId ? "Working on it" : "Waiting to run";
   if (r.error || r.runStatus === "error") return `Not answered: the run failed${r.error ? ` (${r.error.slice(0, 120)})` : ""}.`;
   return "Read, no reply";

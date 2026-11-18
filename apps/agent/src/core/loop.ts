@@ -7,7 +7,7 @@ import { ChildControl } from "./child-control";
 import { ChildJobs, type ChildLifetime } from "./child-jobs";
 import { loadHooks, loadHooksForRun } from "./hook-config";
 import { loadFileAgents, fileAgentsBlock } from "./file-agents";
-import { MAIL_REPLIES_PER_HOUR, MAIL_REPLY_MAX_HOPS, getBotMail, isHopLimit, mailReplyAllowed, mailSendPolicy, noteMailReply, parseMailSend } from "./mail";
+import { MAIL_REPLIES_PER_HOUR, MAIL_REPLY_MAX_HOPS, getBotMail, isHopLimit, mailReplyAllowed, mailSendPolicy, noteMailRefused, noteMailReply, parseMailSend } from "./mail";
 import { prepareToolCall, virtualActionId } from "./gate";
 import { boundedHook, StopHookRetries } from "./hooks";
 import { AUTO_SHRINK_AT, compactConversation, compactable, contextUse, contextUsed, cutIndex, estimateTokens, shouldCompact, shrinkToolResults, type BreakdownParts } from "./compact";
@@ -1386,7 +1386,11 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     if (policy.kind === "refuse") return finish(`Not sent: ${policy.reason}`, true);
     const thread = policy.kind === "reply" ? { conversation: policy.conversation, replyTo: policy.replyTo, hops: trigger!.hops, to: trigger!.from } : known ? { conversation: known.conversation, replyTo: known.id, hops: known.hops, to: known.from } : undefined;
     step.title = thread ? `Mail reply to ${thread.to}` : `Mail to ${parsed.to.join(", ")}`.slice(0, 120);
-    if (thread && thread.hops >= MAIL_REPLY_MAX_HOPS) return finish(`Not sent: this thread reached its hop limit (${thread.hops} hops), so no bot answers it any more. Stop answering it and tell your owner.`, true);
+    const refused = (reason: "hop_limit" | "rate_limited") => (thread ? noteMailRefused(p.store, conv!.id, thread.replyTo, reason).catch(() => undefined) : Promise.resolve(undefined));
+    if (thread && thread.hops >= MAIL_REPLY_MAX_HOPS) {
+      await refused("hop_limit");
+      return finish(`Not sent: this thread reached its hop limit (${thread.hops} hops), so no bot answers it any more. Stop answering it and tell your owner.`, true);
+    }
     if (policy.kind === "ask" && !approvedVirtual.has(tu.id)) {
       if (!p.ask) return finish("Not sent: this mail needs your owner's approval, and Mini cannot ask them here.", true);
       const question = virtualApprovalPrompt(MAIL_SEND_TOOL, parsed);
@@ -1396,7 +1400,10 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     if (dryRun || ephemeral) return finish(`Dry run: nothing was sent. It would have gone ${thread ? `to the thread of ${thread.replyTo}` : `to ${parsed.to.join(", ")}`}.`, false, "Dry run: not sent");
     if (policy.kind === "reply") {
       const rate = await mailReplyAllowed(p.store, conv!.id, trigger!.from, now(), { consume: true });
-      if (!rate.allowed) return finish(`Not sent: this bot already answered ${trigger!.from} ${MAIL_REPLIES_PER_HOUR} times in the last hour. Stop answering and tell your owner.`, true);
+      if (!rate.allowed) {
+        await refused("rate_limited");
+        return finish(`Not sent: this bot already answered ${trigger!.from} ${MAIL_REPLIES_PER_HOUR} times in the last hour. Stop answering and tell your owner.`, true);
+      }
     }
     try {
       const sent = thread
@@ -1408,6 +1415,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     } catch (e) {
       if (isHopLimit(e)) {
         mailBlocked = true;
+        await refused("hop_limit");
         return finish("Not sent: the portal refused it because the thread reached its hop limit. Do not retry it or send it another way. Stop, and tell your owner in your answer.", true);
       }
       return finish(`Not sent: ${errMessage(e)}`, true);

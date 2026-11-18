@@ -9,6 +9,8 @@ import type { MailPort, MailSent } from "../core/types";
 export interface BotMailPort extends MailPort, MailboxPort {
   /** The bot's address here, or why it has none. */
   status(botId: string): { address: BotAddress } | { reason: MailOffReason };
+  /** Forget a refused grant, so the next call finds out again (the person may have allowed it since). */
+  recheck(): void;
 }
 
 const DENIED = new Set(["capability_not_granted", "capability_not_declared"]);
@@ -51,6 +53,7 @@ export function createMailPort(mini: Mini): BotMailPort {
   };
   return {
     status,
+    recheck: () => { notGranted = false; },
     address: (botId) => { const s = status(botId); return "address" in s ? s.address : undefined; },
     send: (m) => watch(async () => sent(await messages().mail.send({ to: m.to, subject: m.subject, body: m.body, from: m.from }))),
     reply: (m) => watch(() => withConversation(m.conversation, async (h) => sent(await h.send({ body: m.body, replyTo: m.replyTo, from: m.from, ...(m.subject ? { subject: m.subject } : {}) })))),

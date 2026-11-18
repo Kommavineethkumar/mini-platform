@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { parseAddress, type BotAddress } from "@mini/types";
 import { evaluateBotHandoffs } from "../src/core/bot-engine";
 import { runTurn } from "../src/core/loop";
-import { MAIL_REPLIES_PER_HOUR, botMailAddress, claimBotMail, getBotMail, mailPrompt, mailReplyAllowed } from "../src/core/mail";
+import { MAIL_REPLIES_PER_HOUR, botMailAddress, claimBotMail, getBotMail, mailPrompt, mailRecordLine, mailReplyAllowed } from "../src/core/mail";
 import { AgentStore, MemoryKv } from "../src/core/store";
 import type { Conversation, MailPort, MailSent, MailTrigger } from "../src/core/types";
 import { FakePlatform, action, done, opts, text, tool, type Script } from "./fake";
@@ -150,9 +150,11 @@ describe("loop safety", () => {
       [tool("t1", "mail_send", { replyTo: "m1", body: "again" }), done("tool_use")],
       [text("stopped"), done()],
     ]);
+    await claimBotMail(p.store, "bot", { id: "m1", conversation: "c1", seq: 1, from: "user:alice", hops: 7, at: 1 }, 1);
     await runTurn(p, { conversationId: "bot", text: "mail", options: { ...opts(), mail: trigger({ hops: 7 }) } });
     expect(mail.replies).toEqual([]);
     expect(toolResults(p, 1)).toContain("hop limit");
+    expect(mailRecordLine((await getBotMail(p.store, "bot", "m1"))!)).toBe("Not answered: this thread reached its hop limit.");
   });
 
   it("stops mailing for the rest of the run when the portal says hop_limit, and never retries", async () => {
@@ -162,11 +164,14 @@ describe("loop safety", () => {
       [text("Told the owner."), done()],
     ]);
     mail.replyImpl = () => { throw Object.assign(new Error("This reply would be hop 9."), { code: "invalid_input", detail: { code: "hop_limit", hops: 9 } }); };
+    await claimBotMail(p.store, "bot", { id: "m1", conversation: "c1", seq: 1, from: "user:alice", hops: 3, at: 1 }, 1);
     await runTurn(p, { conversationId: "bot", text: "mail", options: { ...opts(), mail: trigger({ hops: 3 }) } });
     expect(mail.replies).toHaveLength(1);
     expect(mail.sent).toEqual([]);
     expect(toolResults(p, 1)).toContain("Do not retry");
     expect(toolResults(p, 2)).toContain("already refused");
+    // The owner sees it in the Mail view, whatever the model says.
+    expect((await getBotMail(p.store, "bot", "m1"))?.reason).toBe("hop_limit");
   });
 
   it("answers one sender at most 10 times an hour", async () => {
