@@ -80,7 +80,7 @@ export function App() {
   const readOnly = !room || rs.readOnly;
   const team = !!room && room.scope.kind !== "personal";
   const [messages] = useState(messagesApi);
-  const chat = useCanvasChat(team ? messages : undefined, room?.scope, CANVAS_ROOM, rs.peers);
+  const chat = useCanvasChat(team ? messages : undefined, room?.scope, CANVAS_ROOM, rs.peers, rs.status === "live");
 
   // Drawing: at most once per animation frame, and only when something changed.
   const peers = () => roomRef.current?.presence() ?? [];

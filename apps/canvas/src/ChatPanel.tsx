@@ -27,8 +27,11 @@ export interface CanvasChat {
   markRead(): void;
 }
 
-/** The room's chat, kept while the panel is closed too, so the Chat button can count what is unread. */
-export function useCanvasChat(api: MiniMessages | undefined, scope: CollabScope | undefined, room: string, peers: readonly Peer[]): CanvasChat {
+/**
+ * The room's chat, kept while the panel is closed too, so the Chat button can count what is unread. `online` is the room's
+ * own status: a chat that could not open (the portal was away) tries again when the room is live again.
+ */
+export function useCanvasChat(api: MiniMessages | undefined, scope: CollabScope | undefined, room: string, peers: readonly Peer[], online = true): CanvasChat {
   const [status, setStatus] = useState<CanvasChat["status"]>("off");
   const [error, setError] = useState<string | null>(null);
   const [conversation, setConversation] = useState<Conversation | null>(null);
@@ -36,6 +39,7 @@ export function useCanvasChat(api: MiniMessages | undefined, scope: CollabScope 
   const [items, setItems] = useState<ChatMessage[]>([]);
   const [failed, setFailed] = useState<Record<string, string>>({});
   const [readSeq, setReadSeq] = useState(0);
+  const [attempt, setAttempt] = useState(0);
   const handle = useRef<ConversationHandle | null>(null);
   const asked = useRef(new Set<string>());
   const me = scope?.self ? userAddress(scope.self.id) : null;
@@ -66,7 +70,8 @@ export function useCanvasChat(api: MiniMessages | undefined, scope: CollabScope 
       } catch (e) { if (live) { setError(explain(e)); setStatus("error"); } }
     })();
     return () => { live = false; handle.current = null; offs.forEach((off) => off()); };
-  }, [api, team, scope?.key, room]);
+  }, [api, team, scope?.key, room, attempt]);
+  useEffect(() => { if (online && status === "error") setAttempt((n) => n + 1); }, [online]);
 
   const names = useMemo(() => {
     const n: Partial<Record<Address, string>> = { ...(conversation?.names ?? {}) };

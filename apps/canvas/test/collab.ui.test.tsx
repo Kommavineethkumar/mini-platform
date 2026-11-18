@@ -517,6 +517,23 @@ describe("Canvas chat", () => {
     expect(chat.messages.map((m) => m.body)).toEqual(["written on a train"]);
   });
 
+  it("a chat that could not open while the portal was away opens when the canvas is live again", async () => {
+    const chat = chatNet();
+    chat.up = false;
+    mocks.messages = chat.api("usr_me");
+    await mount(teamScope("member"));
+    await tick(40);
+    await click(chatButton());
+    expect(host.querySelector(".chat")?.textContent).toContain("The portal cannot be reached.");
+    await act(async () => { net.status("offline"); });
+    chat.up = true;
+    await act(async () => { net.status("live"); });
+    await tick(60);
+    expect(composer()).toBeTruthy();
+    expect(host.querySelector(".chat-note")?.textContent).toContain("No messages yet");
+    expect(chat.convs.size).toBe(1);
+  });
+
   it("a viewer reads the chat without a composer, and someone not in it is told how to get in", async () => {
     const chat = chatNet();
     const c = chat.channel("canvas:canvas", ["usr_asha", "usr_me"]);
