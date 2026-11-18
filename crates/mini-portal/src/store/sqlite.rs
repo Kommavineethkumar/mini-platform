@@ -337,7 +337,47 @@ CREATE INDEX IF NOT EXISTS messages_from ON messages(from_address, at);
     r#"
 SELECT 1;
 "#,
+    // A task's assignee is an address (docs/design/company-and-federation.md § Foundation): a person becomes `user:<id>`.
+    // A free-text agent name has no address yet and is kept as the label. The columns change in place: rebuilding `tasks`
+    // would cascade into its comments, dependencies and notifications.
+    r#"
+ALTER TABLE tasks ADD COLUMN assignee TEXT NULL;
+ALTER TABLE tasks ADD COLUMN assignee_label TEXT NULL;
+UPDATE tasks SET assignee = 'user:' || assignee_id
+  WHERE assignee_kind = 'user' AND length(assignee_id) BETWEEN 1 AND 128 AND assignee_id NOT GLOB '*[^A-Za-z0-9_.-]*';
+UPDATE tasks SET assignee_label = substr(trim(assignee_id), 1, 60)
+  WHERE assignee IS NULL AND assignee_kind IS NOT NULL AND trim(COALESCE(assignee_id, '')) <> '';
+DROP INDEX IF EXISTS tasks_assignee;
+ALTER TABLE tasks DROP COLUMN assignee_kind;
+ALTER TABLE tasks DROP COLUMN assignee_id;
+CREATE INDEX tasks_assignee ON tasks(org_id, assignee);
+"#,
+    // An assignment notification points at a task with no comment, and names the address the task went to (the recipient
+    // or one of their bots). `org_notifications` is rebuilt for its `kind`: SQLite cannot change a CHECK in place.
+    r#"
+CREATE TABLE org_notifications_kinds(
+  id TEXT PRIMARY KEY, org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL DEFAULT 'mention' CHECK(kind IN ('mention','task_assigned')),
+  task_id TEXT NULL REFERENCES tasks(id) ON DELETE CASCADE, comment_id TEXT NULL REFERENCES task_comments(id) ON DELETE CASCADE,
+  conversation_id TEXT NULL REFERENCES conversations(id) ON DELETE CASCADE, message_id TEXT NULL REFERENCES messages(id) ON DELETE CASCADE,
+  address TEXT NULL,
+  recipient_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, sender_id TEXT NOT NULL REFERENCES users(id),
+  body TEXT NOT NULL, created_at INTEGER NOT NULL, read_at INTEGER,
+  UNIQUE(comment_id, recipient_id), UNIQUE(message_id, recipient_id),
+  CHECK(CASE kind
+    WHEN 'task_assigned' THEN task_id IS NOT NULL AND comment_id IS NULL AND conversation_id IS NULL AND message_id IS NULL AND address IS NOT NULL
+    ELSE (task_id IS NOT NULL AND comment_id IS NOT NULL) <> (conversation_id IS NOT NULL AND message_id IS NOT NULL) END));
+INSERT INTO org_notifications_kinds(id,org_id,kind,task_id,comment_id,conversation_id,message_id,recipient_id,sender_id,body,created_at,read_at)
+  SELECT id,org_id,'mention',task_id,comment_id,conversation_id,message_id,recipient_id,sender_id,body,created_at,read_at FROM org_notifications;
+DROP TABLE org_notifications;
+ALTER TABLE org_notifications_kinds RENAME TO org_notifications;
+CREATE INDEX IF NOT EXISTS org_notifications_inbox ON org_notifications(org_id,recipient_id,created_at DESC);
+"#,
 ];
+
+/// The `user_version` of a database with every migration applied. Migrations are appended and renumbered when branches
+/// merge, so tests compare with this instead of a number.
+pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
 
 fn ensure_columns(c: &Connection, specs: &[(&str, &str, &str)]) -> MiniResult<()> {
     for &(table, column, ddl) in specs {
@@ -482,12 +522,17 @@ fn open_conn(path: &Path) -> MiniResult<Connection> {
 }
 
 fn migrate(c: &Connection) -> MiniResult<()> {
+    migrate_to(c, SCHEMA_VERSION)
+}
+
+/// Applies the migrations after the database's `user_version` up to `last` (tests stop early to write old rows).
+fn migrate_to(c: &Connection, last: i64) -> MiniResult<()> {
     let current: i64 = c
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .map_err(db_err)?;
     for (i, sql) in MIGRATIONS.iter().enumerate() {
         let v = i as i64 + 1;
-        if v <= current {
+        if v <= current || v > last {
             continue;
         }
         let step = (|| -> MiniResult<()> {
@@ -848,8 +893,8 @@ fn board_row(r: &Row) -> rusqlite::Result<Board> {
         updated_at: r.get(7)?,
     })
 }
-const TASK_COLS: &str = "id, board_id, org_id, workspace_id, project_id, title, notes, column_id, position, assignee_kind, \
-    assignee_id, due, labels_json, created_by, via, created_at, updated_at, updated_by, fields_json, milestone_id, risk, approval_status, approved_by, approved_at";
+const TASK_COLS: &str = "id, board_id, org_id, workspace_id, project_id, title, notes, column_id, position, assignee, \
+    assignee_label, due, labels_json, created_by, via, created_at, updated_at, updated_by, fields_json, milestone_id, risk, approval_status, approved_by, approved_at";
 fn task_row(r: &Row) -> rusqlite::Result<TaskRow> {
     let labels: Value = json_col(r, 12)?;
     Ok(TaskRow {
@@ -862,8 +907,11 @@ fn task_row(r: &Row) -> rusqlite::Result<TaskRow> {
         notes: r.get(6)?,
         column_id: r.get(7)?,
         position: r.get(8)?,
-        assignee_kind: r.get(9)?,
-        assignee_id: r.get(10)?,
+        assignee: match r.get::<_, Option<String>>(9)? {
+            Some(_) => Some(parse_col(r, 9, address_of)?),
+            None => None,
+        },
+        assignee_label: r.get(10)?,
         due: r.get(11)?,
         labels: serde_json::from_value(labels).unwrap_or_default(),
         created_by: r.get(13)?,
@@ -921,7 +969,7 @@ fn webhook_delivery_row(r: &Row) -> rusqlite::Result<WebhookDeliveryRow> {
 }
 fn webhook_event_name(action: &str) -> &str {
     match action {
-        "task.create" => "task.created", "task.update" => "task.updated", "task.move" => "task.moved",
+        "task.create" => "task.created", "task.update" => "task.updated", "task.move" => "task.moved", "task.assign" => "task.assigned",
         "task.delete" => "task.deleted", "task.comment" => "task.commented", "task.approval.request" => "task.approval.requested",
         "task.approval.decide" => "task.approval.decided", "task.dependency.add" => "task.dependency.added",
         "task.dependency.remove" => "task.dependency.removed", "project.update" => "project.updated",
@@ -2008,21 +2056,10 @@ impl Tx for SqliteTx<'_> {
     fn tasks_for_board(&mut self, board_id: &str) -> MiniResult<Vec<TaskRow>> {
         self.many(&format!("SELECT {TASK_COLS} FROM tasks WHERE board_id = ?1 ORDER BY position, created_at, id"), [board_id], task_row)
     }
-    fn tasks_for_org(
-        &mut self,
-        org_id: &str,
-        assignee: Option<(&str, &str)>,
-    ) -> MiniResult<Vec<TaskRow>> {
-        let (kind, id) = match assignee {
-            Some((k, i)) => (Some(k), Some(i)),
-            None => (None, None),
-        };
+    fn tasks_for_org(&mut self, org_id: &str, assignee: Option<&Address>) -> MiniResult<Vec<TaskRow>> {
         self.many(
-            &format!(
-                "SELECT {TASK_COLS} FROM tasks WHERE org_id = ?1 AND (?2 IS NULL OR assignee_kind = ?2) \
-                 AND (?3 IS NULL OR assignee_id = ?3) ORDER BY created_at DESC, id"
-            ),
-            params![org_id, kind, id],
+            &format!("SELECT {TASK_COLS} FROM tasks WHERE org_id = ?1 AND (?2 IS NULL OR assignee = ?2) ORDER BY created_at DESC, id"),
+            params![org_id, assignee.map(Address::to_string)],
             task_row,
         )
     }
@@ -2050,7 +2087,7 @@ impl Tx for SqliteTx<'_> {
             &format!("INSERT INTO tasks({TASK_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24)"),
             params![
                 t.id, t.board_id, t.org_id, t.workspace_id, t.project_id, t.title, t.notes, t.column_id, t.position,
-                t.assignee_kind, t.assignee_id, t.due, js(&t.labels), t.created_by, t.via, t.created_at, t.updated_at, t.updated_by,
+                t.assignee.as_ref().map(Address::to_string), t.assignee_label, t.due, js(&t.labels), t.created_by, t.via, t.created_at, t.updated_at, t.updated_by,
                 js(&t.fields), t.milestone_id, t.risk.as_str(), t.approval_status, t.approved_by, t.approved_at
             ],
         )?;
@@ -2058,10 +2095,10 @@ impl Tx for SqliteTx<'_> {
     }
     fn update_task(&mut self, t: &TaskRow) -> MiniResult<()> {
         self.exec(
-            "UPDATE tasks SET title = ?2, notes = ?3, column_id = ?4, position = ?5, assignee_kind = ?6, assignee_id = ?7, \
+            "UPDATE tasks SET title = ?2, notes = ?3, column_id = ?4, position = ?5, assignee = ?6, assignee_label = ?7, \
              due = ?8, labels_json = ?9, updated_at = ?10, updated_by = ?11, fields_json = ?12, milestone_id = ?13,
              risk = ?14, approval_status = ?15, approved_by = ?16, approved_at = ?17 WHERE id = ?1",
-            params![t.id, t.title, t.notes, t.column_id, t.position, t.assignee_kind, t.assignee_id, t.due, js(&t.labels), t.updated_at, t.updated_by, js(&t.fields), t.milestone_id, t.risk.as_str(), t.approval_status, t.approved_by, t.approved_at],
+            params![t.id, t.title, t.notes, t.column_id, t.position, t.assignee.as_ref().map(Address::to_string), t.assignee_label, t.due, js(&t.labels), t.updated_at, t.updated_by, js(&t.fields), t.milestone_id, t.risk.as_str(), t.approval_status, t.approved_by, t.approved_at],
         )?;
         Ok(())
     }
@@ -2091,25 +2128,36 @@ impl Tx for SqliteTx<'_> {
         Ok(())
     }
     fn notification_put(&mut self, org: &str, about: NotificationAbout<'_>, recipient: &str, sender: &str, body: &str) -> MiniResult<()> {
-        let (task, comment, conversation, message) = match about {
-            NotificationAbout::TaskComment { task, comment } => (Some(task), Some(comment), None, None),
-            NotificationAbout::Message { conversation, message } => (None, None, Some(conversation), Some(message)),
+        let (kind, task, comment, conversation, message, address) = match about {
+            NotificationAbout::TaskComment { task, comment } => ("mention", Some(task), Some(comment), None, None, None),
+            NotificationAbout::Message { conversation, message } => ("mention", None, None, Some(conversation), Some(message), None),
+            NotificationAbout::TaskAssigned { task, assignee } => ("task_assigned", Some(task), None, None, None, Some(assignee.to_string())),
         };
-        self.exec("INSERT OR IGNORE INTO org_notifications(id,org_id,task_id,comment_id,conversation_id,message_id,recipient_id,sender_id,body,created_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",params![mini_contract::new_id("ntf"),org,task,comment,conversation,message,recipient,sender,body,mini_contract::now_ms()])?; Ok(())
+        self.exec(
+            "INSERT OR IGNORE INTO org_notifications(id,org_id,kind,task_id,comment_id,conversation_id,message_id,address,recipient_id,sender_id,body,created_at) \
+             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
+            params![mini_contract::new_id("ntf"), org, kind, task, comment, conversation, message, address, recipient, sender, body, mini_contract::now_ms()],
+        )?;
+        Ok(())
     }
     fn notifications(&mut self, org: &str, recipient: &str) -> MiniResult<Vec<Value>> {
         self.many(
             "SELECT n.id,n.task_id,n.comment_id,n.body,n.created_at,n.read_at,u.name,t.workspace_id,t.project_id,t.title, \
-             n.conversation_id,n.message_id,c.scope_kind,c.scope_id,c.workspace_id,c.title \
+             n.conversation_id,n.message_id,c.scope_kind,c.scope_id,c.workspace_id,c.title,n.kind,n.address \
              FROM org_notifications n JOIN users u ON u.id=n.sender_id LEFT JOIN tasks t ON t.id=n.task_id LEFT JOIN conversations c ON c.id=n.conversation_id \
              WHERE n.org_id=?1 AND n.recipient_id=?2 ORDER BY n.created_at DESC LIMIT 100",
             params![org, recipient],
             |r| {
                 let mut v = serde_json::json!({"id":r.get::<_,String>(0)?,"body":r.get::<_,String>(3)?,"createdAt":r.get::<_,i64>(4)?,"readAt":r.get::<_,Option<i64>>(5)?,"sender":r.get::<_,String>(6)?});
                 if let Some(task) = r.get::<_, Option<String>>(1)? {
-                    v["kind"] = "task".into();
+                    if r.get::<_, String>(16)? == "task_assigned" {
+                        v["kind"] = "task_assigned".into();
+                        v["assignee"] = r.get::<_, Option<String>>(17)?.into();
+                    } else {
+                        v["kind"] = "task".into();
+                        v["commentId"] = r.get::<_, Option<String>>(2)?.into();
+                    }
                     v["taskId"] = task.into();
-                    v["commentId"] = r.get::<_, Option<String>>(2)?.into();
                     v["workspaceId"] = r.get::<_, Option<String>>(7)?.into();
                     v["projectId"] = r.get::<_, Option<String>>(8)?.into();
                     v["title"] = r.get::<_, Option<String>>(9)?.into();
@@ -2704,7 +2752,7 @@ impl Tx for SqliteTx<'_> {
     fn conversation_add_member(&mut self, id: &str, address: &Address, at: i64) -> MiniResult<bool> {
         Ok(self.exec(
             "INSERT OR IGNORE INTO conversation_members(conversation_id, address, owner_id, read_seq, joined_at) VALUES (?1,?2,?3,0,?4)",
-            params![id, address.to_string(), address.owner(), at],
+            params![id, address.to_string(), address.owner().as_ref(), at],
         )? > 0)
     }
     fn conversation_remove_member(&mut self, id: &str, address: &Address) -> MiniResult<bool> {
@@ -2837,6 +2885,82 @@ impl Tx for SqliteTx<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The 1-based version of the migration whose SQL contains `marker`: branches append migrations and renumber them when
+    /// they merge, so a test finds its migration by what it does.
+    fn version_of(marker: &str) -> i64 {
+        MIGRATIONS.iter().position(|m| m.contains(marker)).expect("a migration with this marker") as i64 + 1
+    }
+
+    /// A board written before task assignees were addresses: a person becomes `user:<id>`, a free-text agent keeps its name
+    /// as the label, and the task's comments, dependencies and notifications stay.
+    #[test]
+    fn assignees_become_addresses_and_agents_keep_their_names() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = Connection::open(dir.path().join("portal.db")).unwrap();
+        c.pragma_update(None, "foreign_keys", "ON").unwrap();
+        migrate_to(&c, version_of("ADD COLUMN assignee_label") - 1).unwrap();
+        c.execute_batch(
+            "INSERT INTO users(id,email,name,password_hash,is_operator,created_at) VALUES('usr_u','a@b.c','A','x',1,1),('usr_v','v@b.c','V','x',0,1);
+             INSERT INTO orgs(id,slug,name,created_at,created_by) VALUES('o','acme','Acme',1,'usr_u');
+             INSERT INTO workspaces(id,org_id,slug,name,created_at,created_by) VALUES('w','o','eng','Eng',1,'usr_u');
+             INSERT INTO task_boards(id,scope_key,org_id,workspace_id,columns_json,created_at,updated_at) VALUES('b','w','o','w','[]',1,1);
+             INSERT INTO tasks(id,board_id,org_id,workspace_id,title,notes,column_id,position,assignee_kind,assignee_id,labels_json,created_by,created_at,updated_at,updated_by) VALUES
+               ('t_user','b','o','w','Person','','todo',0,'user','usr_v','[]','usr_u',1,1,'usr_u'),
+               ('t_agent','b','o','w','Agent','','todo',1,'agent','Release agent','[]','usr_u',1,1,'usr_u'),
+               ('t_none','b','o','w','Nobody','','todo',2,NULL,NULL,'[]','usr_u',1,1,'usr_u');
+             INSERT INTO task_comments(id,task_id,author_id,body,created_at) VALUES('tc','t_user','usr_u','hi @{usr_v}',1);
+             INSERT INTO task_dependencies(task_id,depends_on_task_id,created_by,created_at) VALUES('t_user','t_agent','usr_u',1);
+             INSERT INTO org_notifications(id,org_id,task_id,comment_id,recipient_id,sender_id,body,created_at) VALUES('n1','o','t_user','tc','usr_v','usr_u','hi',2);",
+        )
+        .unwrap();
+        migrate(&c).unwrap();
+        let task = |id: &str| c.query_row(&format!("SELECT {TASK_COLS} FROM tasks WHERE id = ?1"), [id], task_row).unwrap();
+        let (person, agent, nobody) = (task("t_user"), task("t_agent"), task("t_none"));
+        assert_eq!((person.assignee, person.assignee_label), (Address::user("usr_v"), None));
+        assert_eq!((agent.assignee, agent.assignee_label.as_deref()), (None, Some("Release agent")));
+        assert_eq!((nobody.assignee, nobody.assignee_label), (None, None));
+        let count = |sql: &str| -> i64 { c.query_row(sql, [], |r| r.get(0)).unwrap() };
+        assert_eq!(count("SELECT COUNT(*) FROM task_comments WHERE task_id = 't_user'"), 1);
+        assert_eq!(count("SELECT COUNT(*) FROM task_dependencies"), 1);
+        assert_eq!(count("SELECT COUNT(*) FROM org_notifications WHERE id = 'n1'"), 1);
+        assert_eq!(count("SELECT COUNT(*) FROM pragma_table_info('tasks') WHERE name IN ('assignee_kind', 'assignee_id')"), 0);
+        assert_eq!(count("SELECT COUNT(*) FROM pragma_index_info('tasks_assignee') WHERE name = 'assignee'"), 1);
+        assert_eq!(count("PRAGMA user_version"), SCHEMA_VERSION);
+    }
+
+    /// Mentions written before notifications had a kind stay mentions; an assignment points at a task and an address only.
+    #[test]
+    fn notifications_keep_their_mentions_and_take_assignments() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = Connection::open(dir.path().join("portal.db")).unwrap();
+        c.pragma_update(None, "foreign_keys", "ON").unwrap();
+        migrate_to(&c, version_of("CREATE TABLE org_notifications_kinds") - 1).unwrap();
+        c.execute_batch(
+            "INSERT INTO users(id,email,name,password_hash,is_operator,created_at) VALUES('u','a@b.c','A','x',1,1),('v','v@b.c','V','x',0,1);
+             INSERT INTO orgs(id,slug,name,created_at,created_by) VALUES('o','acme','Acme',1,'u');
+             INSERT INTO workspaces(id,org_id,slug,name,created_at,created_by) VALUES('w','o','eng','Eng',1,'u');
+             INSERT INTO task_boards(id,scope_key,org_id,workspace_id,columns_json,created_at,updated_at) VALUES('b','w','o','w','[]',1,1);
+             INSERT INTO tasks(id,board_id,org_id,workspace_id,title,notes,column_id,position,labels_json,created_by,created_at,updated_at,updated_by) VALUES('t','b','o','w','T','','todo',0,'[]','u',1,1,'u');
+             INSERT INTO task_comments(id,task_id,author_id,body,created_at) VALUES('tc','t','u','hi @{v}',1);
+             INSERT INTO org_notifications(id,org_id,task_id,comment_id,recipient_id,sender_id,body,created_at,read_at) VALUES('n1','o','t','tc','v','u','hi',2,5);",
+        )
+        .unwrap();
+        migrate(&c).unwrap();
+        let kept: (String, Option<i64>) = c.query_row("SELECT kind, read_at FROM org_notifications WHERE id = 'n1'", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        assert_eq!(kept, ("mention".to_string(), Some(5)));
+        let put = |id: &str, cols: &str, vals: &str| {
+            c.execute(&format!("INSERT INTO org_notifications(id,org_id,kind,recipient_id,sender_id,body,created_at,{cols}) VALUES('{id}','o','task_assigned','v','u','T',3,{vals})"), [])
+        };
+        assert!(put("a1", "task_id,address", "'t','user:v'").is_ok());
+        assert!(put("a2", "task_id", "'t'").is_err(), "an assignment names its address");
+        assert!(put("a3", "task_id,comment_id,address", "'t','tc','user:v'").is_err(), "an assignment is not about a comment");
+        assert!(c.execute("INSERT INTO org_notifications(id,org_id,kind,recipient_id,sender_id,body,created_at) VALUES('a4','o','other','v','u','x',3)", []).is_err());
+        // the task takes its notifications with it
+        c.execute("DELETE FROM tasks WHERE id = 't'", []).unwrap();
+        let left: i64 = c.query_row("SELECT COUNT(*) FROM org_notifications", [], |r| r.get(0)).unwrap();
+        assert_eq!(left, 0);
+    }
 
     /// A task mention written before migration 14 survives the rebuild of `org_notifications`, and a row can then point
     /// at a message instead (but never at both or neither).

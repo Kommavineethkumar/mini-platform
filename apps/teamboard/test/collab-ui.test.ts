@@ -36,7 +36,7 @@ vi.mock("@mini/sdk", async (orig) => ({ ...(await orig<object>()), mini: sdk.min
 const ctx = { account: "acct", org: "acct/org_1", workspace: "acct/ws_1", project: "acct/prj_1" };
 const person = { id: "u1", name: "Priya Raman", email: "priya@acme.test", role: "member" };
 const mk = (id: string, title: string, column: string, order: number, p: Partial<Task> = {}): Task => ({
-  id, boardId: "b1", workspaceId: "ws_1", projectId: "prj_1", title, notes: "", column, order, assignee: null, due: null, labels: [], fields: {},
+  id, boardId: "b1", workspaceId: "ws_1", projectId: "prj_1", title, notes: "", column, order, assignee: null, assigneeLabel: null, due: null, labels: [], fields: {},
   createdBy: { id: "u1", name: "Priya Raman" }, via: null, createdAt: order + 1, updatedAt: 1, commentCount: 0, ...p,
 });
 
@@ -87,8 +87,8 @@ async function mount() {
 beforeEach(() => {
   boardCalls = 0; refuse = null;
   tasks = [
-    mk("t1", "Fix login redirect", "doing", 0, { assignee: { kind: "user", id: "u1", name: "Priya Raman" }, due: offset(-2), labels: ["bug"], notes: "Bounces to sign-in" }),
-    mk("t2", "Write release notes", "todo", 0, { assignee: { kind: "agent", name: "Docs agent" }, due: offset(1) }),
+    mk("t1", "Fix login redirect", "doing", 0, { assignee: "user:u1", assigneeLabel: "Priya Raman", due: offset(-2), labels: ["bug"], notes: "Bounces to sign-in" }),
+    mk("t2", "Write release notes", "todo", 0, { assigneeLabel: "Docs agent", due: offset(1) }),
     mk("t3", "Ship pricing page", "todo", 1, { blocked: true, blockedBy: [{ id: "x", title: "Legal review" }] }),
     mk("t4", "Old overdue thing", "done", 0, { due: offset(-30) }),
   ];

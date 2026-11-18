@@ -3,6 +3,7 @@
 use mini_contract::{MiniError, MiniResult, ScopeKind};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::borrow::Cow;
 
 macro_rules! str_enum {
     ($(#[$m:meta])* $name:ident { $($var:ident => $s:literal),* $(,)? }) => {
@@ -609,43 +610,138 @@ pub struct OrgAccessRow {
     pub updated_at: i64,
 }
 
-// ---------------------------------------------------------------- messages (docs/design/collaboration-framework.md)
+// ---------------------------------------------------------------- addresses (docs/design/company-and-federation.md § Foundation)
 
-/// Who sends or receives a message: a person, or a bot acting for the person who owns it. Bots are not portal
-/// principals (docs/AGENTS.md), so a bot address names its owner and the portal only ever authenticates the owner.
+/// The public host of another portal: a lowercase DNS name with an optional port (`mini.acme.com`, `portal.test:8443`).
+/// Only the canonical spelling parses, so an address compares and stores as its string.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Host(String);
+
+impl Host {
+    pub fn parse(s: &str) -> Option<Host> {
+        let (name, port) = match s.split_once(':') {
+            Some((name, port)) => (name, Some(port)),
+            None => (s, None),
+        };
+        let label = |l: &str| {
+            (1..=63).contains(&l.len())
+                && l.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+                && !l.starts_with('-')
+                && !l.ends_with('-')
+        };
+        let port_ok = port.is_none_or(|p| {
+            (1..=5).contains(&p.len()) && !p.starts_with('0') && p.bytes().all(|c| c.is_ascii_digit()) && p.parse::<u32>().is_ok_and(|n| n <= 65535)
+        });
+        ((1..=253).contains(&name.len()) && name.split('.').all(label) && port_ok).then(|| Host(s.to_string()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Display for Host {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+/// A person or a bot, on this portal or another: what a task is assigned to, who is in a conversation, who a notification
+/// is for. Bots are not portal principals (docs/AGENTS.md), so a bot address names its owner and the portal only ever
+/// authenticates the owner. An address on this portal never carries a host, so a portal that changes its public URL
+/// keeps its own data as it is.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub enum Address {
-    /// `user:<userId>`
-    User(String),
-    /// `bot:<ownerUserId>/<botId>`
-    Bot { owner: String, bot: String },
+    /// `user:<userId>`, or `user:<userId>@<host>` on another portal.
+    User { id: String, host: Option<Host> },
+    /// `bot:<ownerUserId>/<botId>`, or `bot:<ownerUserId>/<botId>@<host>` on another portal.
+    Bot { owner: String, bot: String, host: Option<Host> },
+}
+
+/// A user or bot id in an address: 1 to 128 of `A-Z a-z 0-9 _ . -`, so `@` only ever starts the host.
+fn is_address_id(x: &str) -> bool {
+    (1..=128).contains(&x.len()) && x.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'.' | b'-'))
 }
 
 impl Address {
-    /// The one parser of the wire form. Ids are 1 to 128 of `A-Z a-z 0-9 _ . -`.
-    pub fn parse(s: &str) -> Option<Address> {
-        let id = |x: &str| (1..=128).contains(&x.len()) && x.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'.' | b'-'));
-        if let Some(user) = s.strip_prefix("user:") {
-            return id(user).then(|| Address::User(user.to_string()));
-        }
-        let (owner, bot) = s.strip_prefix("bot:")?.split_once('/')?;
-        (id(owner) && id(bot)).then(|| Address::Bot { owner: owner.to_string(), bot: bot.to_string() })
+    /// A person on this portal; `None` for an id that cannot be in an address.
+    pub fn user(id: &str) -> Option<Address> {
+        is_address_id(id).then(|| Address::User { id: id.to_string(), host: None })
     }
 
-    /// The person who answers for this address: the user, or the bot's owner.
-    pub fn owner(&self) -> &str {
-        match self {
-            Address::User(id) | Address::Bot { owner: id, .. } => id,
+    /// A bot on this portal; `None` for ids that cannot be in an address.
+    pub fn bot(owner: &str, bot: &str) -> Option<Address> {
+        (is_address_id(owner) && is_address_id(bot)).then(|| Address::Bot { owner: owner.to_string(), bot: bot.to_string(), host: None })
+    }
+
+    /// The one parser of the wire form.
+    pub fn parse(s: &str) -> Option<Address> {
+        let id = is_address_id;
+        let (local, host) = match s.split_once('@') {
+            Some((local, host)) => (local, Some(Host::parse(host)?)),
+            None => (s, None),
+        };
+        if let Some(user) = local.strip_prefix("user:") {
+            return id(user).then(|| Address::User { id: user.to_string(), host });
         }
+        let (owner, bot) = local.strip_prefix("bot:")?.split_once('/')?;
+        (id(owner) && id(bot)).then(|| Address::Bot { owner: owner.to_string(), bot: bot.to_string(), host })
+    }
+
+    /// Who answers for this address: the user, or the bot's owner. On another portal that is `<userId>@<host>`, which is
+    /// never a local user id, so "is this mine" checks against a local user cannot match a remote address.
+    pub fn owner(&self) -> Cow<'_, str> {
+        let (id, host) = match self {
+            Address::User { id, host } | Address::Bot { owner: id, host, .. } => (id, host),
+        };
+        match host {
+            None => Cow::Borrowed(id),
+            Some(h) => Cow::Owned(format!("{id}@{h}")),
+        }
+    }
+
+    /// The other portal this address lives on; `None` on this portal.
+    pub fn host(&self) -> Option<&Host> {
+        match self {
+            Address::User { host, .. } | Address::Bot { host, .. } => host.as_ref(),
+        }
+    }
+
+    pub fn is_local(&self) -> bool {
+        self.host().is_none()
+    }
+
+    pub fn is_bot(&self) -> bool {
+        matches!(self, Address::Bot { .. })
+    }
+
+    /// Refuses an address on another portal: nothing reaches other portals until federation is turned on
+    /// (`invalid_input`, `detail.code = "federation_disabled"`).
+    pub fn require_local(&self) -> MiniResult<()> {
+        if self.is_local() {
+            return Ok(());
+        }
+        Err(MiniError::invalid(format!("{self} is on another portal, and this portal does not exchange work or messages with other portals yet."))
+            .with_detail(serde_json::json!({"code": "federation_disabled", "address": self})))
     }
 }
 
 impl std::fmt::Display for Address {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Address::User(id) => write!(f, "user:{id}"),
-            Address::Bot { owner, bot } => write!(f, "bot:{owner}/{bot}"),
+        let host = match self {
+            Address::User { id, host } => {
+                write!(f, "user:{id}")?;
+                host
+            }
+            Address::Bot { owner, bot, host } => {
+                write!(f, "bot:{owner}/{bot}")?;
+                host
+            }
+        };
+        match host {
+            Some(h) => write!(f, "@{h}"),
+            None => Ok(()),
         }
     }
 }
@@ -653,7 +749,7 @@ impl std::fmt::Display for Address {
 impl TryFrom<String> for Address {
     type Error = String;
     fn try_from(s: String) -> Result<Self, Self::Error> {
-        Address::parse(&s).ok_or_else(|| format!("'{s}' is not an address (user:<id> or bot:<ownerId>/<botId>)"))
+        Address::parse(&s).ok_or_else(|| format!("'{s}' is not an address (user:<id> or bot:<ownerId>/<botId>, with @<host> for another portal)"))
     }
 }
 
@@ -721,6 +817,136 @@ pub struct MessageRow {
 /// What an `org_notifications` row points at.
 #[derive(Debug, Clone, Copy)]
 pub enum NotificationAbout<'a> {
+    /// A mention in a task comment.
     TaskComment { task: &'a str, comment: &'a str },
+    /// A mention in a message.
     Message { conversation: &'a str, message: &'a str },
+    /// The task was assigned to `assignee`: the recipient, or one of the recipient's bots.
+    TaskAssigned { task: &'a str, assignee: &'a Address },
+}
+
+#[cfg(test)]
+mod address_tests {
+    use super::*;
+    use serde_json::json;
+
+    const VECTORS: &str = include_str!("../../../sdk/js/contract/address.cases.json");
+
+    #[test]
+    fn the_shared_vectors_parse_the_same_here_as_in_the_sdk() {
+        let v: Value = serde_json::from_str(VECTORS).unwrap();
+        for c in v["valid"].as_array().unwrap() {
+            let s = c["address"].as_str().unwrap();
+            let a = Address::parse(s).unwrap_or_else(|| panic!("{s} should parse"));
+            assert_eq!(a.to_string(), s, "round trip");
+            assert_eq!(a.owner(), c["owner"].as_str().unwrap(), "{s}");
+            assert_eq!(a.host().map(Host::as_str), c["host"].as_str(), "{s}");
+            assert_eq!(a.is_local(), c["host"].is_null(), "{s}");
+            match (&a, c["kind"].as_str().unwrap()) {
+                (Address::User { .. }, "user") => {}
+                (Address::Bot { bot, .. }, "bot") => assert_eq!(bot, c["bot"].as_str().unwrap()),
+                _ => panic!("{s} has the wrong kind"),
+            }
+            assert_eq!(serde_json::from_value::<Address>(json!(s)).unwrap(), a);
+            assert_eq!(serde_json::to_value(&a).unwrap(), json!(s));
+        }
+        for bad in v["invalid"].as_array().unwrap() {
+            let s = bad.as_str().unwrap();
+            assert_eq!(Address::parse(s), None, "{s:?} should not parse");
+            assert!(serde_json::from_value::<Address>(json!(s)).is_err());
+        }
+    }
+
+    /// A small deterministic generator, so the properties below cover many shapes without a dependency.
+    struct Gen(u64);
+    impl Gen {
+        fn next(&mut self) -> u64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            self.0
+        }
+        fn pick(&mut self, alphabet: &[u8], min: usize, max: usize) -> String {
+            let n = min + (self.next() as usize) % (max - min + 1);
+            (0..n).map(|_| alphabet[(self.next() as usize) % alphabet.len()] as char).collect()
+        }
+        fn id(&mut self) -> String {
+            self.pick(b"ABCxyz019_.-", 1, 20)
+        }
+        fn host(&mut self) -> Option<Host> {
+            if self.next() % 3 == 0 {
+                return None;
+            }
+            let labels: Vec<String> = (0..1 + self.next() % 3).map(|_| format!("a{}0", self.pick(b"abc-9", 0, 5))).collect();
+            let port = if self.next() % 2 == 0 { format!(":{}", 1 + self.next() % 65535) } else { String::new() };
+            Some(Host::parse(&format!("{}{port}", labels.join("."))).expect("generated hosts are valid"))
+        }
+        fn address(&mut self) -> Address {
+            let host = self.host();
+            if self.next() % 2 == 0 {
+                Address::User { id: self.id(), host }
+            } else {
+                Address::Bot { owner: self.id(), bot: self.id(), host }
+            }
+        }
+    }
+
+    #[test]
+    fn every_address_round_trips_through_its_wire_form() {
+        let mut g = Gen(0x9e37_79b9_7f4a_7c15);
+        for _ in 0..5_000 {
+            let a = g.address();
+            let s = a.to_string();
+            assert_eq!(Address::parse(&s), Some(a.clone()), "{s}");
+            assert_eq!(a.is_local(), !s.contains('@'));
+        }
+    }
+
+    #[test]
+    fn a_remote_bot_is_never_local_and_never_owned_by_a_local_user() {
+        let mut g = Gen(0x2545_f491_4f6c_dd1d);
+        for _ in 0..5_000 {
+            let me = g.id();
+            let Some(host) = g.host() else { continue };
+            let a = Address::parse(&format!("bot:{me}/{}@{host}", g.id())).unwrap();
+            assert!(!a.is_local());
+            assert_ne!(a.owner(), me.as_str());
+            assert_eq!(a.owner(), format!("{me}@{host}"));
+            assert!(a.require_local().is_err());
+        }
+        let local = Address::bot("usr_me", "x").unwrap();
+        assert!(local.is_local() && local.owner() == "usr_me" && local.require_local().is_ok());
+    }
+
+    #[test]
+    fn the_constructors_refuse_what_parse_refuses() {
+        // an id with an `@` would print as an address on another portal
+        assert_eq!(Address::bot("usr_me", "x@other.test"), None);
+        assert_eq!(Address::user("u@other.test"), None);
+        assert_eq!(Address::user(""), None);
+        assert_eq!(Address::bot("a/b", "c"), None);
+        assert_eq!(Address::user(&"x".repeat(129)), None);
+        let mut g = Gen(0x1234_5678_9abc_def1);
+        for _ in 0..2_000 {
+            let (owner, bot) = (g.id(), g.id());
+            let a = Address::bot(&owner, &bot).unwrap();
+            assert_eq!(Address::parse(&a.to_string()), Some(a));
+            assert_eq!(Address::user(&owner).map(|a| a.to_string()), Some(format!("user:{owner}")));
+        }
+    }
+
+    #[test]
+    fn a_remote_address_is_refused_as_federation_disabled() {
+        let e = Address::parse("user:u@other.test").unwrap().require_local().unwrap_err();
+        assert_eq!(e.code, mini_contract::ErrorCode::InvalidInput);
+        assert_eq!(e.detail.unwrap()["code"], "federation_disabled");
+    }
+
+    #[test]
+    fn local_addresses_sort_as_they_always_have() {
+        // A direct message's key is its two members in this order, so it must not move for stored conversations.
+        let mut v = vec![Address::bot("a", "b").unwrap(), Address::user("b").unwrap(), Address::user("a").unwrap()];
+        v.sort();
+        assert_eq!(v.iter().map(Address::to_string).collect::<Vec<_>>(), ["user:a", "user:b", "bot:a/b"]);
+    }
 }

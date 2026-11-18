@@ -8,7 +8,7 @@
 // reached holds back only its own sends, and a send that could not go for QUEUE_TTL_MS is dropped and reported.
 
 import {
-  MESSAGE_LIMITS, parseAddress, parseConversation, parseMessage, utf8Bytes,
+  MESSAGE_LIMITS, parseAddress, parseConversation, parseMessage, userAddress, utf8Bytes,
   type Address, type ChatMessage, type Conversation, type ConversationKind, type MailItem, type Message, type MiniEvent, type PendingMessage,
 } from "@mini/types";
 import type { Kv } from "./caps";
@@ -194,7 +194,7 @@ export function makeMessages(host: MessagesHost): MiniMessages {
     await save();
   };
 
-  const selfAddress = (): Address | undefined => { const s = host.target().self; return s ? parseAddress(`user:${s}`) ?? undefined : undefined; };
+  const selfAddress = (): Address | undefined => { const s = host.target().self; return s ? userAddress(s) ?? undefined : undefined; };
   const pendingOf = (i: QueuedSend): PendingMessage => {
     const from = i.from ?? selfAddress();
     return {

@@ -2,13 +2,14 @@ import { Fragment } from "preact";
 import { mini, type CollabRoom } from "@mini/sdk";
 import { viewClient } from "./api";
 import { buildTaskPrompt } from "./handoff";
-import { BOT_PREFIX, botKey, botLabel, loadBots, resolveBot, triggerBot } from "./bots";
+import { botLabel, loadBots, migrateLegacyBot, myBotAddress, resolveBot, triggerBot } from "./bots";
 import { applyDecisionTemplate, isDecision, parseReviewDate, reviewOverdue, withDecisionLabel } from "./decisions";
 import type { BotInfo } from "./bots";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabAvatarStack, CollabFieldLock, useCollabRoom, Avatar, Button, Dialog, ErrorNote, Icon, Pill, Sheet, Skeleton, ago } from "@mini/kit";
-import { assigneeFromValue, assigneeValue, explain, fieldsPatch, labelKind, parseLabels, visibleFields } from "./core";
-import type { BlockedBy, BoardData, Comment, FieldValues, Milestone, Risk, Task } from "./core";
+import { userAddress } from "@mini/types";
+import { assignedTo, assignedUserId, assigneeFromValue, assigneeInValue, assigneeKind, assigneeName, assigneeValue, explain, fieldsPatch, isBotAssignee, isBotTask, labelKind, parseLabels, visibleFields } from "./core";
+import type { AssigneeIn, BlockedBy, BoardData, Comment, FieldValues, Milestone, Risk, Task } from "./core";
 import type { BoardApi, TaskPatch } from "./portal";
 import { AssigneeMark, BlockedPill, RiskPills, focusOnMount, notifyBotRun } from "./parts";
 import { blockedByServer } from "./triage";
@@ -29,7 +30,9 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
   /** "Run with Agent": hands the task as it is saved to the Agent. */
   onRunWithAgent?: (t: Task) => void;
 }) {
-  const baseTask=useRef(task).current;
+  // what the portal last said, for the patch and its conflict check; the one-time bot move below replaces it
+  const base = useRef(task);
+  const baseTask = base.current;
   const presence = useCollabRoom(presenceRoom);
   useEffect(() => () => presenceRoom?.setPresence({editing:null}), [presenceRoom]);
   const canEdit = data.can.write;
@@ -37,9 +40,8 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
   const [title, setTitle] = useState(task.title);
   const [notes, setNotes] = useState(task.notes);
   const [column, setColumn] = useState(task.column);
-  const [assignee, setAssignee] = useState(assigneeValue(task.assignee));
+  const [assignee, setAssignee] = useState(assigneeValue(task));
   const [bots, setBots] = useState<BotInfo[]>([]);
-  const [storedBotId, setStoredBotId] = useState<string | null>(null);
   const [agentName, setAgentName] = useState("");
   const [due, setDue] = useState(task.due ?? "");
   const [labels, setLabels] = useState(task.labels.join(", "));
@@ -63,28 +65,28 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
 
   useEffect(() => {
     let live = true;
-    (async () => {
-      const [list, stored] = await Promise.all([loadBots(), Promise.resolve().then(() => mini.kv.get(botKey(task.id))).catch(() => null)]);
-      if (!live) return;
-      const sid = typeof stored === "string" ? stored : (stored as { botId?: string } | null)?.botId ?? null;
-      setBots(list); setStoredBotId(sid);
-      const hit = task.assignee?.kind === "agent" ? resolveBot(list, task.assignee.name, sid) : null;
-      // show the id-based choice once the list is known, unless the person already picked something else
-      if (hit) setAssignee((cur) => (cur === assigneeValue(task.assignee) ? `${BOT_PREFIX}${hit.id}` : cur));
-    })().catch(() => {});
+    void loadBots().then((list) => { if (live) setBots(list); }).catch(() => {});
+    // A bot chosen on this device before bot assignees were addresses: move the task to the bot's address once.
+    void migrateLegacyBot(mini.kv, api, task, meId, !!data.board.personal).then((saved) => {
+      if (!saved || !live) return;
+      base.current = saved;
+      onSaved(saved);
+      setAssignee((cur) => (cur === assigneeValue(task) ? assigneeValue(saved) : cur));
+    }).catch(() => {});
     return () => { live = false; };
   }, []);
 
   const fireAssignedEvent = async (t: Task) => {
-    if (t.assignee?.kind !== "agent") return;
-    try { await mini.call("recipes.trigger.event.v1", { event: "teamboard.task.assigned", payload: { taskId: t.id, title: t.title, assignee: `agent:${t.assignee.name}` } }); }
+    if (!isBotTask(t)) return;
+    try { await mini.call("recipes.trigger.event.v1", { event: "teamboard.task.assigned", payload: { taskId: t.id, title: t.title, assignee: assignedTo(t) } }); }
     catch (e) { if ((e as { code?: string })?.code !== "not_found") throw e; }
   };
 
-  const chosenBotId = assignee.startsWith(BOT_PREFIX) ? assignee.slice(BOT_PREFIX.length) : null;
+  // one of my bots on this device, chosen in the picker
+  const chosenBot = bots.find((b) => myBotAddress(meId, b) === assignee) ?? null;
   const dispatch = async (t: Task) => {
-    if (t.assignee?.kind !== "agent") throw new Error("Assign this task to a Bot first.");
-    const bot = resolveBot(bots, t.assignee.name, chosenBotId ?? storedBotId);
+    const bot = resolveBot(bots, t, meId);
+    if (!bot) throw new Error("Assign this task to one of your Bots first.");
     const out = await triggerBot(bot, t);
     if (out.kind === "unavailable") throw new Error(out.message);
     if (out.kind === "handed-off" && out.runId) { await mini.kv.set(`bot-run:${t.id}`, { runId: out.runId, conversationId: bot!.id }); notifyBotRun(t.id); }
@@ -106,13 +108,11 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
     if (title.trim() !== baseTask.title) p.title = title.trim();
     if (notes.trimEnd() !== baseTask.notes) p.notes = notes;
     if (column !== baseTask.column) p.column = column;
-    const wantsAgent = assignee === NEW_AGENT;
-    const picked = chosenBotId ? bots.find((b) => b.id === chosenBotId) : undefined;
-    const a = picked ? ({ kind: "agent", name: picked.title } as const) : wantsAgent ? (agentName.trim() ? ({ kind: "agent", name: agentName.trim() } as const) : undefined) : assigneeFromValue(assignee);
-    if (!(wantsAgent && !agentName.trim())) {
-      const before = assigneeValue(baseTask.assignee);
-      const now = a ? (a.kind === "user" ? `user:${a.id}` : `agent:${a.name}`) : "";
-      if (now !== before) p.assignee = a ?? null;
+    const a: AssigneeIn | null | undefined = assignee === NEW_AGENT ? (agentName.trim() ? { kind: "agent", name: agentName.trim() } : undefined) : assigneeFromValue(assignee);
+    if (a !== undefined && assigneeInValue(a) !== assigneeValue(baseTask)) {
+      p.assignee = a;
+      // teammates see the bot by the name its owner gave it
+      if (chosenBot) p.assigneeLabel = chosenBot.title;
     }
     if ((due || null) !== baseTask.due) p.due = due || null;
     if ((milestoneId || null) !== (baseTask.milestoneId ?? null)) p.milestoneId = milestoneId || null;
@@ -137,10 +137,8 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
     try {
       const t = await api.updateTask(task.id, { ...patch, ...(!data.board.personal ? {base:baseTask}:{}), ...(force?{force:true}:{}) });
       onSaved(t);
-      if (chosenBotId) await mini.kv.set(botKey(task.id), chosenBotId).catch(() => {});
-      else if (patch.assignee !== undefined) await mini.kv.set(botKey(task.id), null).catch(() => {});
-      if (patch.assignee?.kind === "agent" || (chosenBotId && t.assignee?.kind === "agent")) {
-        if (chosenBotId) {
+      if (isBotAssignee(patch.assignee) || (chosenBot && isBotTask(t))) {
+        if (chosenBot) {
           try { await dispatch(t); } catch (e) { setError(`Task saved, but the hand-off did not happen: ${explain(e)}`); setSaving(false); return; }
         } else {
           await fireAssignedEvent(t).catch(() => {});
@@ -188,21 +186,24 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
 
   const people = data.people;
   const knownIds = new Set(people.map((p) => p.id));
+  const current = assigneeValue(task);
+  const kind = assigneeKind(task);
   const assigneeOptions = [
     { value: "", label: "Unassigned" },
-    ...people.map((p) => ({ value: `user:${p.id}`, label: p.id === meId ? `${p.name} (you)` : p.name })),
+    ...people.flatMap((p) => { const v = userAddress(p.id); return v ? [{ value: v, label: p.id === meId ? `${p.name} (you)` : p.name }] : []; }),
     // a person who left the board (or is not on it any more) stays selectable so saving does not drop them silently
-    ...(task.assignee?.kind === "user" && !knownIds.has(task.assignee.id) ? [{ value: `user:${task.assignee.id}`, label: `${task.assignee.name} (no longer on this board)` }] : []),
-    ...bots.map((b) => ({ value: `${BOT_PREFIX}${b.id}`, label: botLabel(b, bots) })),
+    ...(kind === "user" && !knownIds.has(assignedUserId(task) ?? "") ? [{ value: current, label: `${assigneeName(task)} (no longer on this board)` }] : []),
+    ...bots.flatMap((b) => { const v = myBotAddress(meId, b); return v ? [{ value: v, label: botLabel(b, bots) }] : []; }),
+    // someone else's bot, or one of mine that is not on this device, keeps its name so saving does not drop it
+    ...(kind === "bot" && !resolveBot(bots, task, meId) ? [{ value: current, label: `Bot: ${assigneeName(task)}` }] : []),
     ...agents.filter((a) => !bots.some((b) => b.title === a)).map((a) => ({ value: `agent:${a}`, label: `Agent: ${a}` })),
-    // a task whose Bot is gone keeps its name so saving does not drop it
-    ...(task.assignee?.kind === "agent" && !bots.some((b) => b.title === task.assignee?.name) && !agents.includes(task.assignee.name) ? [{ value: `agent:${task.assignee.name}`, label: `Agent: ${task.assignee.name}` }] : []),
+    ...(kind === "agent" && (bots.some((b) => b.title === task.assigneeLabel) || !agents.includes(task.assigneeLabel!)) ? [{ value: current, label: `Agent: ${task.assigneeLabel}` }] : []),
     ...(canEdit ? [{ value: NEW_AGENT, label: "Another agent…" }] : []),
   ];
   const colName = data.board.columns.find((c) => c.id === task.column)?.name ?? task.column;
   const ready = orderMilestones(milestones.filter((m) => m.status === "open" || m.id === task.milestoneId));
   const msProgress = (m: Milestone) => milestoneProgress(m, data.tasks, data.board.columns[data.board.columns.length - 1]?.id);
-  const isLocalBot = task.assignee?.kind === "agent" && (!!chosenBotId || !!storedBotId || bots.some((b) => b.title === (task.assignee as { name: string }).name));
+  const isLocalBot = !!resolveBot(bots, task, meId);
   // a high risk task needs an approver's yes before an agent or bot runs it (organisation boards only)
   const run = gate === "open"
     ? (onRunWithAgent ? <Button icon="agent" onClick={() => onRunWithAgent(task)} title={dirty ? "Uses the task as last saved" : undefined}>Run with Agent</Button> : null)

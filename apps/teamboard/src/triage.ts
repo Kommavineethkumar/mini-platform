@@ -18,7 +18,7 @@ const haystacks = new WeakMap<Task, string>();
 function haystack(t: Task): string {
   let h = haystacks.get(t);
   if (h === undefined) {
-    h = [t.title, t.notes, ...t.labels, t.assignee?.name ?? "", t.assignee?.kind === "user" ? t.assignee.email ?? "" : ""].join("\n").toLowerCase();
+    h = [t.title, t.notes, ...t.labels, t.assigneeLabel ?? ""].join("\n").toLowerCase();
     haystacks.set(t, h);
   }
   return h;

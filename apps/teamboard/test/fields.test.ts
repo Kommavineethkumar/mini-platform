@@ -13,7 +13,7 @@ const [priority, points, owner, customer] = fields as [FieldDef, FieldDef, Field
 let n = 0;
 function task(f: Task["fields"], p: Partial<Task> = {}): Task {
   n++;
-  return { id: `tsk_${n}`, boardId: "b", workspaceId: "w", projectId: null, title: `T${n}`, notes: "", column: "todo", order: n, assignee: null, due: null, labels: [], fields: f, createdBy: { id: "u", name: "U" }, via: null, createdAt: n, updatedAt: n, commentCount: 0, ...p };
+  return { id: `tsk_${n}`, boardId: "b", workspaceId: "w", projectId: null, title: `T${n}`, notes: "", column: "todo", order: n, assignee: null, assigneeLabel: null, due: null, labels: [], fields: f, createdBy: { id: "u", name: "U" }, via: null, createdAt: n, updatedAt: n, commentCount: 0, ...p };
 }
 
 describe("field values in words", () => {

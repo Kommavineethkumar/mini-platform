@@ -36,7 +36,7 @@ const ctx = { account: "acct", org: "acct/org_1", workspace: "acct/ws_1", projec
 const people = [{ id: "u1", name: "Priya Raman", email: "priya@acme.test", role: "member" }];
 const columns = [{ id: "todo", name: "To do" }, { id: "doing", name: "Doing" }, { id: "review", name: "Review" }, { id: "done", name: "Done" }];
 const mk = (id: string, title: string, column: string, order: number, p: Partial<Task> = {}): Task => ({
-  id, boardId: "b1", workspaceId: "ws_1", projectId: "prj_1", title, notes: "", column, order, assignee: null, due: null, labels: [], fields: {},
+  id, boardId: "b1", workspaceId: "ws_1", projectId: "prj_1", title, notes: "", column, order, assignee: null, assigneeLabel: null, due: null, labels: [], fields: {},
   createdBy: { id: "u1", name: "Priya Raman" }, via: null, createdAt: order + 1, updatedAt: 1, commentCount: 0, ...p,
 });
 const portalError = (code: string, message: string, detail?: unknown) => Object.assign(new Error(message), { code, ...(detail ? { detail } : {}) });

@@ -165,6 +165,27 @@ fn people_outside_a_conversation_are_refused() {
     let r = p.post(&convs(&c), &c.rahul, json!({"kind": "channel", "title": "x", "members": ["rahul"]}));
     assert_eq!(r.0, 400, "not an address: {}", r.1);
     assert_eq!(p.post(&convs(&c), &c.rahul, json!({"kind": "channel", "members": []})).0, 400, "a channel needs a title");
+    assert_eq!(code(&p.post(&convs(&c), &c.rahul, json!({"kind": "channel", "title": "x", "members": ["user:u@Other.test"]}))).0, 400, "not a canonical host");
+}
+
+/// Addresses on another portal parse, and messaging refuses each of them by name until federation is turned on.
+#[test]
+fn addresses_on_another_portal_are_refused_until_federation() {
+    let p = start();
+    let c = crew(&p);
+    let rahul = c.rahul_id.clone();
+    let remote = format!("bot:{rahul}/triage@other.test");
+    let r = p.post(&convs(&c), &c.rahul, json!({"kind": "mail", "title": "Hi", "members": ["user:priya@other.test"]}));
+    assert_eq!(code(&r), (400, Some("federation_disabled")));
+    assert_eq!(r.1["error"]["detail"]["address"], "user:priya@other.test");
+    // a remote bot with my id as its owner is not mine
+    assert_eq!(code(&p.post(&convs(&c), &c.rahul, json!({"kind": "mail", "title": "Hi", "from": remote, "members": []}))), (400, Some("federation_disabled")));
+    let (id, _) = channel(&p, &c);
+    assert_eq!(code(&send(&p, &c, &c.rahul, &id, json!({"body": "hi", "from": remote}))), (400, Some("federation_disabled")));
+    let members = format!("{}/{id}/members", convs(&c));
+    assert_eq!(code(&p.post(&members, &c.rahul, json!({"add": ["user:x@other.test:8443"]}))), (400, Some("federation_disabled")));
+    assert_eq!(code(&p.post(&format!("{}/{id}/read", convs(&c)), &c.rahul, json!({"as": remote}))), (400, Some("federation_disabled")));
+    assert_eq!(code(&p.get(&format!("/orgs/{}/mailbox?as={}", c.w.org, remote.replace('/', "%2F").replace('@', "%40")), &c.rahul)), (400, Some("federation_disabled")));
 }
 
 #[test]

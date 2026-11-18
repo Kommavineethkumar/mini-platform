@@ -1,5 +1,5 @@
 // Sorting and remembered choices for the table view. Pure.
-import { bare, valueWords } from "./core";
+import { assigneeKind, assigneeName, bare, valueWords } from "./core";
 import type { Column, Ctx, FieldDef, Milestone, Person, Task } from "./core";
 
 export type ViewMode = "board" | "table" | "timeline";
@@ -39,7 +39,7 @@ function sortValue(t: Task, key: string, c: SortContext): string | number | null
   switch (key) {
     case "title": return t.title;
     case "column": { const i = c.columns.findIndex((x) => x.id === t.column); return i < 0 ? c.columns.length : i; }
-    case "assignee": return t.assignee ? t.assignee.name : null;
+    case "assignee": return assigneeKind(t) ? assigneeName(t) : null;
     case "due": return t.due || null;
     case "milestone": return (t.milestoneId && c.milestones?.find((m) => m.id === t.milestoneId)?.title) || null;
     default: {

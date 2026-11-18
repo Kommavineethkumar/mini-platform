@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { parseAddress, type BotAddress } from "@mini/types";
 import { evaluateBotHandoffs } from "../src/core/bot-engine";
 import { runTurn } from "../src/core/loop";
-import { MAIL_REPLIES_PER_HOUR, botMailAddress, claimBotMail, getBotMail, mailPrompt, mailRecordLine, mailReplyAllowed } from "../src/core/mail";
+import { MAIL_REPLIES_PER_HOUR, botMailAddress, claimBotMail, getBotMail, mailPrompt, mailRecordLine, mailReplyAllowed, mailStartsBot, parseMailAllow } from "../src/core/mail";
 import { AgentStore, MemoryKv } from "../src/core/store";
 import type { Conversation, MailPort, MailSent, MailTrigger } from "../src/core/types";
 import { FakePlatform, action, done, opts, text, tool, type Script } from "./fake";
@@ -46,6 +46,16 @@ describe("a bot's mail address", () => {
     expect(botMailAddress({ kind: "workspace", orgId: "o1" }, "conv_1")).toEqual({ reason: "signed_out" });
     // Only what the portal's address parser accepts.
     expect(botMailAddress({ kind: "workspace", orgId: "o1", self: { id: "u 1" } }, "conv_1")).toEqual({ reason: "unavailable" });
+    expect(botMailAddress({ kind: "workspace", orgId: "o1", self: { id: "u1" } }, "x@other.test")).toEqual({ reason: "unavailable" });
+  });
+
+  it("is never started by an address on another portal, even one naming the owner", () => {
+    const bot = addr("triage");
+    expect(mailStartsBot(parseAddress(`bot:${OWNER}/other`)!, bot)).toBe(true);
+    expect(mailStartsBot(parseAddress(`bot:${OWNER}/other@other.test`)!, bot)).toBe(false);
+    expect(mailStartsBot(parseAddress(`user:${OWNER}@other.test`)!, bot)).toBe(false);
+    expect(parseMailAllow("user:u2 user:u3@other.test")).toEqual({ error: expect.stringContaining("another portal") });
+    expect(parseMailAllow("user:u2, bot:u2/b")).toEqual({ allow: ["user:u2", "bot:u2/b"] });
   });
 });
 

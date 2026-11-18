@@ -1,4 +1,4 @@
-//! Team board: shared tasks per workspace (optionally per project), assigned to people or agents.
+//! Team board: shared tasks per workspace (optionally per project), assigned to an [`Address`]: a person or a bot.
 //!
 //! Every function takes a [`Tx`] and the calling user; the HTTP handlers and the demo seed both go
 //! through here. Permissions (docs/PORTAL_API.md § Team board):
@@ -20,7 +20,7 @@ use crate::perm::{self, Perm, Target};
 use crate::service::{conflict, double_option};
 use crate::store::Tx;
 use mini_contract::{new_id, now_ms, ErrorCode, MiniError, MiniResult};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet, VecDeque};
 
@@ -79,9 +79,11 @@ pub struct TaskRow {
     pub notes: String,
     pub column_id: String,
     pub position: i64,
-    /// `user` (then `assignee_id` is the user id) or `agent` (then it is the agent's name).
-    pub assignee_kind: Option<String>,
-    pub assignee_id: Option<String>,
+    /// A person or a bot on this portal.
+    pub assignee: Option<Address>,
+    /// What to call a bot assignee; with no `assignee`, the free-text agent name tasks had before addresses (until bots are
+    /// registered, docs/design/company-and-federation.md § 2).
+    pub assignee_label: Option<String>,
     /// `YYYY-MM-DD`.
     pub due: Option<String>,
     pub milestone_id: Option<String>,
@@ -120,11 +122,31 @@ pub enum ScopeRef {
     Project(String),
 }
 
-#[derive(Debug, Clone, Deserialize)]
-#[serde(tag = "kind", rename_all = "lowercase")]
+/// What `assignee` may be in a request: an address, or for one release the objects that came before addresses,
+/// `{"kind": "user", "id"}` (read as `user:<id>`) and `{"kind": "agent", "name"}` (a free-text agent: no address, a label).
+#[derive(Debug, Clone, PartialEq)]
 pub enum AssigneeIn {
-    User { id: String },
-    Agent { name: String },
+    Address(Address),
+    Legacy(String),
+}
+
+impl<'de> Deserialize<'de> for AssigneeIn {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        use serde::de::Error;
+        let shape = "assignee is an address (user:<id> or bot:<ownerId>/<botId>) or null";
+        match Value::deserialize(d)? {
+            Value::String(s) => Address::parse(&s).map(AssigneeIn::Address).ok_or_else(|| D::Error::custom(format!("'{s}' is not an address: {shape}."))),
+            Value::Object(o) => match (o.get("kind").and_then(Value::as_str), o.get("id").and_then(Value::as_str), o.get("name").and_then(Value::as_str)) {
+                (Some("user"), Some(id), _) => Address::parse(&format!("user:{id}"))
+                    .filter(Address::is_local)
+                    .map(AssigneeIn::Address)
+                    .ok_or_else(|| D::Error::custom(format!("'{id}' is not a user id."))),
+                (Some("agent"), _, Some(name)) => Ok(AssigneeIn::Legacy(name.to_string())),
+                _ => Err(D::Error::custom(format!("{shape}."))),
+            },
+            _ => Err(D::Error::custom(format!("{shape}."))),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]
@@ -137,6 +159,9 @@ pub struct TaskIn {
     pub column: Option<String>,
     #[serde(default)]
     pub assignee: Option<AssigneeIn>,
+    /// What to call a `bot:` assignee (its owner's name for it); ignored for anyone else.
+    #[serde(default)]
+    pub assignee_label: Option<String>,
     #[serde(default)]
     pub due: Option<String>,
     #[serde(default)]
@@ -170,6 +195,9 @@ pub struct TaskPatch {
     pub index: Option<usize>,
     #[serde(default, deserialize_with = "double_option")]
     pub assignee: Option<Option<AssigneeIn>>,
+    /// Goes with `assignee`, as on create.
+    #[serde(default)]
+    pub assignee_label: Option<String>,
     #[serde(default, deserialize_with = "double_option")]
     pub due: Option<Option<String>>,
     #[serde(default, deserialize_with = "double_option")]
@@ -291,7 +319,8 @@ pub struct ColumnsIn {
 /// Query string of the list endpoints.
 #[derive(Debug, Clone, Deserialize, Default)]
 pub struct TaskFilter {
-    /// `me`, `unassigned`, `agents`, `user:<id>` or `agent:<name>`.
+    /// `me`, `mybots`, `bots`, `unassigned` or an address; `agents` (= `bots`) and `agent:<name>` (a free-text agent) for one
+    /// release.
     pub assignee: Option<String>,
     pub column: Option<String>,
     pub label: Option<String>,
@@ -302,12 +331,32 @@ pub struct TaskFilter {
     pub milestone: Option<String>,
 }
 
+#[derive(Debug, PartialEq)]
 enum AssigneeFilter {
+    /// `user:<me>`.
     Me,
+    /// No address and no free-text agent.
     Unassigned,
-    AnyAgent,
-    User(String),
-    Agent(String),
+    /// Any bot, and the free-text agents tasks had before addresses.
+    Bots,
+    /// Bots the caller owns.
+    MyBots,
+    Address(Address),
+    /// A free-text agent by name (`agent:<name>`).
+    Label(String),
+}
+
+impl AssigneeFilter {
+    fn matches(&self, t: &TaskRow, me: &str) -> bool {
+        match self {
+            AssigneeFilter::Me => t.assignee.as_ref().is_some_and(|a| !a.is_bot() && a.owner() == me),
+            AssigneeFilter::Unassigned => t.assignee.is_none() && t.assignee_label.is_none(),
+            AssigneeFilter::Bots => t.assignee.as_ref().map_or(t.assignee_label.is_some(), Address::is_bot),
+            AssigneeFilter::MyBots => t.assignee.as_ref().is_some_and(|a| a.is_bot() && a.owner() == me),
+            AssigneeFilter::Address(a) => t.assignee.as_ref() == Some(a),
+            AssigneeFilter::Label(n) => t.assignee.is_none() && t.assignee_label.as_deref() == Some(n),
+        }
+    }
 }
 
 impl TaskFilter {
@@ -323,13 +372,14 @@ impl TaskFilter {
         Ok(Some(match a {
             "me" => AssigneeFilter::Me,
             "unassigned" => AssigneeFilter::Unassigned,
-            "agents" => AssigneeFilter::AnyAgent,
-            _ => match a.split_once(':') {
-                Some(("user", id)) if !id.is_empty() => AssigneeFilter::User(id.into()),
-                Some(("agent", name)) if !name.is_empty() => AssigneeFilter::Agent(name.into()),
+            "bots" | "agents" => AssigneeFilter::Bots,
+            "mybots" => AssigneeFilter::MyBots,
+            _ => match (a.strip_prefix("agent:").map(str::trim), Address::parse(a)) {
+                (Some(name), _) if !name.is_empty() => AssigneeFilter::Label(name.into()),
+                (_, Some(address)) => AssigneeFilter::Address(address),
                 _ => {
                     return Err(MiniError::invalid(
-                        "assignee must be me, unassigned, agents, user:<id> or agent:<name>.",
+                        "assignee must be me, mybots, bots, unassigned or an address (user:<id>, bot:<ownerId>/<botId>).",
                     ))
                 }
             },
@@ -337,20 +387,7 @@ impl TaskFilter {
     }
 
     fn matches(&self, t: &TaskRow, me: &str, assignee: &Option<AssigneeFilter>) -> bool {
-        let ok_assignee = match assignee {
-            None => true,
-            Some(AssigneeFilter::Me) => {
-                t.assignee_kind.as_deref() == Some("user") && t.assignee_id.as_deref() == Some(me)
-            }
-            Some(AssigneeFilter::Unassigned) => t.assignee_kind.is_none(),
-            Some(AssigneeFilter::AnyAgent) => t.assignee_kind.as_deref() == Some("agent"),
-            Some(AssigneeFilter::User(id)) => {
-                t.assignee_kind.as_deref() == Some("user") && t.assignee_id.as_deref() == Some(id)
-            }
-            Some(AssigneeFilter::Agent(n)) => {
-                t.assignee_kind.as_deref() == Some("agent") && t.assignee_id.as_deref() == Some(n)
-            }
-        };
+        let ok_assignee = assignee.as_ref().is_none_or(|f| f.matches(t, me));
         let ok_col = self
             .column
             .as_deref()
@@ -879,7 +916,7 @@ pub fn create_task(
             .map(|c| c.id.clone())
             .ok_or_else(|| MiniError::internal("board without columns"))?,
     };
-    let (assignee_kind, assignee_id) = validate_assignee(tx, &sc, input.assignee)?;
+    let (assignee, assignee_label) = validate_assignee(tx, &sc, input.assignee, input.assignee_label)?;
     let due = input.due.as_deref().map(clean_due).transpose()?.flatten();
     let labels = clean_labels(input.labels.unwrap_or_default())?;
     let risk = input.risk.as_deref().map(Risk::parse).transpose()?.unwrap_or(Risk::Low);
@@ -915,8 +952,8 @@ pub fn create_task(
         notes,
         column_id: column,
         position,
-        assignee_kind,
-        assignee_id,
+        assignee,
+        assignee_label,
         due,
         milestone_id,
         labels,
@@ -934,7 +971,7 @@ pub fn create_task(
     tx.insert_task(&t)?;
     let detail = json!({
         "title": t.title, "column": column_name(&board, &t.column_id), "workspaceId": t.workspace_id, "projectId": t.project_id,
-        "assignee": assignee_label(tx, &t)?,
+        "assignee": t.assignee, "assigneeLabel": t.assignee_label,
         "fields": boardcfg::values_out(&cfg.fields, &t.fields),
     });
     audit(
@@ -947,6 +984,9 @@ pub fn create_task(
         &t.id,
         detail,
     )?;
+    if let Some(a) = &t.assignee {
+        assigned(tx, user, t.via.as_deref(), &t, a)?;
+    }
     let mut names = Names::default();
     Ok(json!({"task": task_json(tx, user, &mut names, &t, 0, &cfg.fields)?}))
 }
@@ -1000,11 +1040,12 @@ pub fn update_task(tx: &mut dyn Tx, user: &User, id: &str, mut p: TaskPatch) -> 
             approval_relevant_change = true;
         }
     }
+    let before = t.assignee.clone();
     if let Some(a) = p.assignee {
-        let (kind, aid) = validate_assignee(tx, &sc, a)?;
-        if kind != t.assignee_kind || aid != t.assignee_id {
-            t.assignee_kind = kind;
-            t.assignee_id = aid;
+        let (assignee, label) = validate_assignee(tx, &sc, a, p.assignee_label)?;
+        if assignee != t.assignee || label != t.assignee_label {
+            t.assignee = assignee;
+            t.assignee_label = label;
             fields.push("assignee".into());
         }
     }
@@ -1100,6 +1141,9 @@ pub fn update_task(tx: &mut dyn Tx, user: &User, id: &str, mut p: TaskPatch) -> 
             )
         };
         audit(tx, &t.org_id, user, None, action, "task", &t.id, detail)?;
+    }
+    if let Some(a) = t.assignee.as_ref().filter(|a| before.as_ref() != Some(*a)) {
+        assigned(tx, user, None, &t, a)?;
     }
     let t = find_task(tx, &t.id)?;
     let count = tx.task_comments(&t.id)?.len() as i64;
@@ -1364,16 +1408,12 @@ pub fn org_tasks(tx: &mut dyn Tx, user: &User, org: &str, f: &TaskFilter) -> Min
     let org = crate::service::find_org(tx, org)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let assignee = f.assignee()?;
-    let sql_filter: Option<(String, String)> = match &assignee {
-        Some(AssigneeFilter::Me) => Some(("user".into(), user.id.clone())),
-        Some(AssigneeFilter::User(id)) => Some(("user".into(), id.clone())),
-        Some(AssigneeFilter::Agent(n)) => Some(("agent".into(), n.clone())),
+    let exact = match &assignee {
+        Some(AssigneeFilter::Me) => Address::user(&user.id),
+        Some(AssigneeFilter::Address(a)) => Some(a.clone()),
         _ => None,
     };
-    let rows = tx.tasks_for_org(
-        &org.id,
-        sql_filter.as_ref().map(|(k, i)| (k.as_str(), i.as_str())),
-    )?;
+    let rows = tx.tasks_for_org(&org.id, exact.as_ref())?;
     let counts: HashMap<String, i64> = tx
         .task_comment_counts(None, Some(&org.id))?
         .into_iter()
@@ -1663,35 +1703,51 @@ fn column_name(board: &Board, id: &str) -> String {
         .unwrap_or_else(|| id.to_string())
 }
 
-/// A person must be an active member who can work on the board; an agent is just a name.
+/// Tells whoever answers for `a` that the task is theirs now: an `org_notifications` row (none when they assigned it
+/// themselves, their own bots included) and a `task.assign` audit row that the event hub announces as `task.assigned`
+/// to the task's scope. The assignee is always in that audience: they, or the bot's owner, can write on the board.
+fn assigned(tx: &mut dyn Tx, user: &User, via: Option<&str>, t: &TaskRow, a: &Address) -> MiniResult<()> {
+    let owner = a.owner();
+    if owner != user.id {
+        tx.notification_put(&t.org_id, NotificationAbout::TaskAssigned { task: &t.id, assignee: a }, &owner, &user.id, &t.title)?;
+    }
+    let detail = json!({
+        "title": t.title, "assignee": a, "assigneeLabel": t.assignee_label, "owner": owner,
+        "workspaceId": t.workspace_id, "projectId": t.project_id,
+    });
+    audit(tx, &t.org_id, user, via, "task.assign", "task", &t.id, detail)
+}
+
+/// The stored `(assignee, assignee_label)` for what the request asked. A person must be an active member who can work
+/// on the board; a bot's owner must be. Any bot id of such an owner is taken until bots are registered (PR C).
 fn validate_assignee(
     tx: &mut dyn Tx,
     sc: &Scope,
     a: Option<AssigneeIn>,
-) -> MiniResult<(Option<String>, Option<String>)> {
-    match a {
-        None => Ok((None, None)),
-        Some(AssigneeIn::Agent { name }) => Ok((
-            Some("agent".into()),
-            Some(clean_short(&name, 60, "The agent name")?),
-        )),
-        Some(AssigneeIn::User { id }) => {
-            let u = tx
-                .user_by_id(&id)?
-                .ok_or_else(|| MiniError::invalid("That person does not exist."))?;
-            let active = tx
-                .org_member(&sc.org_id, &u.id)?
-                .map(|m| m.status == MemberStatus::Active)
-                .unwrap_or(false);
-            if !active || !perm::can(tx, &u, Perm::WriteTasks, &sc.target())? {
-                return Err(MiniError::invalid(format!(
-                    "{} cannot work on this board: they are not a member of it.",
-                    u.name
-                )));
-            }
-            Ok((Some("user".into()), Some(u.id)))
-        }
+    label: Option<String>,
+) -> MiniResult<(Option<Address>, Option<String>)> {
+    let a = match a {
+        None => return Ok((None, None)),
+        Some(AssigneeIn::Legacy(name)) => return Ok((None, Some(clean_short(&name, 60, "The agent name")?))),
+        Some(AssigneeIn::Address(a)) => a,
+    };
+    a.require_local()?;
+    let u = tx
+        .user_by_id(&a.owner())?
+        .ok_or_else(|| MiniError::invalid(if a.is_bot() { "That bot's owner does not exist." } else { "That person does not exist." }))?;
+    let active = tx
+        .org_member(&sc.org_id, &u.id)?
+        .map(|m| m.status == MemberStatus::Active)
+        .unwrap_or(false);
+    if !active || !perm::can(tx, &u, Perm::WriteTasks, &sc.target())? {
+        let who = if a.is_bot() { format!("Bots of {}", u.name) } else { u.name.clone() };
+        return Err(MiniError::invalid(format!("{who} cannot work on this board: {} is not a member of it.", u.name)));
     }
+    let label = match a.is_bot() {
+        true => label.as_deref().map(str::trim).filter(|l| !l.is_empty()).map(|l| clean_short(l, 60, "The bot's name")).transpose()?,
+        false => None,
+    };
+    Ok((Some(a), label))
 }
 
 // ---------------------------------------------------------------- json and audit
@@ -1712,22 +1768,13 @@ impl Names {
     }
 }
 
-fn assignee_json(tx: &mut dyn Tx, names: &mut Names, t: &TaskRow) -> MiniResult<Value> {
-    Ok(
-        match (t.assignee_kind.as_deref(), t.assignee_id.as_deref()) {
-            (Some("user"), Some(id)) => {
-                let u = names.user(tx, id)?;
-                json!({"kind": "user", "id": id, "name": u["name"], "email": u["email"]})
-            }
-            (Some("agent"), Some(name)) => json!({"kind": "agent", "name": name}),
-            _ => Value::Null,
-        },
-    )
-}
-
-fn assignee_label(tx: &mut dyn Tx, t: &TaskRow) -> MiniResult<Value> {
-    let mut names = Names::default();
-    assignee_json(tx, &mut names, t)
+/// What to call the assignee: a person's name, a bot's label (else its id), or a free-text agent's name.
+fn assignee_label(tx: &mut dyn Tx, names: &mut Names, t: &TaskRow) -> MiniResult<Option<String>> {
+    Ok(match &t.assignee {
+        Some(Address::User { id, .. }) => names.user(tx, id)?["name"].as_str().map(String::from),
+        Some(Address::Bot { bot, .. }) => Some(t.assignee_label.clone().unwrap_or_else(|| bot.clone())),
+        None => t.assignee_label.clone(),
+    })
 }
 
 fn dependency_details(
@@ -1781,7 +1828,7 @@ fn task_json(
     defs: &[FieldDef],
 ) -> MiniResult<Value> {
     let created_by = names.user(tx, &t.created_by)?;
-    let assignee = assignee_json(tx, names, t)?;
+    let assignee_label = assignee_label(tx, names, t)?;
     let (blocked_by, blocked, _) = dependency_details(tx, user, t)?;
     Ok(json!({
         "id": t.id,
@@ -1793,7 +1840,8 @@ fn task_json(
         "notes": t.notes,
         "column": t.column_id,
         "order": t.position,
-        "assignee": assignee,
+        "assignee": t.assignee,
+        "assigneeLabel": assignee_label,
         "due": t.due,
         "milestoneId": t.milestone_id,
         "labels": t.labels,
@@ -1933,11 +1981,52 @@ mod tests {
             }
             .assignee()
         };
-        assert!(matches!(f("me").unwrap(), Some(AssigneeFilter::Me)));
-        assert!(
-            matches!(f("agent:Release bot").unwrap(), Some(AssigneeFilter::Agent(n)) if n == "Release bot")
-        );
+        assert_eq!(f("me").unwrap(), Some(AssigneeFilter::Me));
+        assert_eq!(f("bots").unwrap(), Some(AssigneeFilter::Bots));
+        assert_eq!(f("agents").unwrap(), Some(AssigneeFilter::Bots), "the old word, for one release");
+        assert_eq!(f("mybots").unwrap(), Some(AssigneeFilter::MyBots));
+        assert_eq!(f("user:usr_1").unwrap(), Some(AssigneeFilter::Address(Address::user("usr_1").unwrap())));
+        assert_eq!(f("bot:usr_1/b").unwrap(), Some(AssigneeFilter::Address(Address::bot("usr_1", "b").unwrap())));
+        assert_eq!(f("agent:Release bot").unwrap(), Some(AssigneeFilter::Label("Release bot".into())));
         assert!(f("everyone").is_err());
+        assert!(f("user:").is_err());
         assert!(TaskFilter::default().assignee().unwrap().is_none());
+    }
+
+    #[test]
+    fn assignee_filters_match_addresses_and_free_text_agents() {
+        let row = |assignee: Option<Address>, label: Option<&str>| TaskRow {
+            id: "t".into(), board_id: "b".into(), org_id: "o".into(), workspace_id: "w".into(), project_id: None, title: "x".into(),
+            notes: String::new(), column_id: "todo".into(), position: 0, assignee, assignee_label: label.map(String::from), due: None,
+            milestone_id: None, labels: vec![], created_by: "me".into(), via: None, created_at: 0, updated_at: 0, updated_by: "me".into(),
+            fields: Map::new(), risk: Risk::Low, approval_status: "none".into(), approved_by: None, approved_at: None,
+        };
+        let mine = row(Some(Address::user("me").unwrap()), None);
+        let my_bot = row(Some(Address::bot("me", "triage").unwrap()), Some("Triage"));
+        let their_bot = row(Some(Address::bot("you", "triage").unwrap()), None);
+        let remote_bot = row(Address::parse("bot:me/triage@other.test"), None);
+        let legacy = row(None, Some("Release agent"));
+        let nobody = row(None, None);
+        let hits = |f: AssigneeFilter| {
+            [&mine, &my_bot, &their_bot, &remote_bot, &legacy, &nobody].iter().map(|t| f.matches(t, "me")).collect::<Vec<_>>()
+        };
+        assert_eq!(hits(AssigneeFilter::Me), [true, false, false, false, false, false]);
+        assert_eq!(hits(AssigneeFilter::MyBots), [false, true, false, false, false, false], "a remote bot naming me is not mine");
+        assert_eq!(hits(AssigneeFilter::Bots), [false, true, true, true, true, false]);
+        assert_eq!(hits(AssigneeFilter::Unassigned), [false, false, false, false, false, true]);
+        assert_eq!(hits(AssigneeFilter::Label("Release agent".into())), [false, false, false, false, true, false]);
+        assert_eq!(hits(AssigneeFilter::Address(Address::bot("you", "triage").unwrap())), [false, false, true, false, false, false]);
+    }
+
+    #[test]
+    fn the_old_assignee_objects_are_read_as_addresses_or_labels() {
+        let a = |v: Value| serde_json::from_value::<AssigneeIn>(v);
+        assert_eq!(a(json!("bot:u/b")).unwrap(), AssigneeIn::Address(Address::bot("u", "b").unwrap()));
+        assert_eq!(a(json!({"kind": "user", "id": "u"})).unwrap(), AssigneeIn::Address(Address::user("u").unwrap()));
+        assert_eq!(a(json!({"kind": "agent", "name": "Release agent"})).unwrap(), AssigneeIn::Legacy("Release agent".into()));
+        assert!(a(json!({"kind": "user", "id": "u@other.test"})).is_err(), "an old-shape id cannot smuggle in a host");
+        assert!(a(json!("rahul")).unwrap_err().to_string().contains("not an address"));
+        assert!(a(json!({"kind": "team", "id": "x"})).is_err());
+        assert!(a(json!(7)).is_err());
     }
 }

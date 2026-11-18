@@ -1,4 +1,5 @@
 // Shapes returned by the portal API (docs/PORTAL_API.md). Field names are camelCase as on the wire.
+import type { TaskAssignee } from "@mini/types";
 import type { OrgRole } from "./perms";
 
 export interface User { id: string; email: string; name: string; isOperator?: boolean }
@@ -109,12 +110,14 @@ export interface BoardTemplate {
 
 // ---------------------------------------------------------------- collaboration (docs/PORTAL_API.md "Team board", "Shared snapshots", "Team skills")
 
-export type TaskAssignee = { kind: "user"; id: string; name?: string; email?: string } | { kind: "agent"; name: string } | null;
-/** A task from `GET /orgs/{o}/tasks`: a board task plus where it lives and whether it is done. */
-export interface OrgTask {
+/**
+ * A task from `GET /orgs/{o}/tasks`: a board task plus where it lives and whether it is done. `assignee` is a person or a
+ * bot (an address); with none, `assigneeLabel` is a free-text agent from before addresses.
+ */
+export interface OrgTask extends Partial<TaskAssignee> {
   id: string; boardId?: string; orgId?: string; workspaceId: string; projectId: string | null;
   title: string; column?: string; columnName?: string; done?: boolean;
-  assignee?: TaskAssignee; due?: string | null; labels?: string[];
+  due?: string | null; labels?: string[];
   createdBy?: Brief | null; createdAt?: number; updatedAt?: number; commentCount?: number;
   scope?: { workspace: { id: string; name: string }; project: { id: string; name: string } | null };
   blockedBy?: string[];

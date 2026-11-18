@@ -1,11 +1,8 @@
 // Messaging: conversations, messages and mail between people and bots (docs/design/collaboration-framework.md § Data shapes).
-// The wire shapes of the portal's /orgs/{org}/conversations and /orgs/{org}/mailbox (crates/mini-portal/src/service/messages.rs)
-// and the address parser of crates/mini-portal/src/model.rs. Pure functions, no imports.
-
-export type UserAddress = `user:${string}`;
-/** A bot acts for the person who owns it: `bot:<ownerUserId>/<botId>`. */
-export type BotAddress = `bot:${string}/${string}`;
-export type Address = UserAddress | BotAddress;
+// The wire shapes of the portal's /orgs/{org}/conversations and /orgs/{org}/mailbox (crates/mini-portal/src/service/messages.rs).
+// Addresses are ./address. Pure functions.
+import { parseAddress, type Address } from "./address";
+export * from "./address";
 
 export type ConversationKind = "channel" | "dm" | "mail";
 export const CONVERSATION_KINDS: readonly ConversationKind[] = ["channel", "dm", "mail"];
@@ -22,22 +19,6 @@ export const MESSAGE_LIMITS = {
   page: 200,
   clientIdBytes: 128,
 } as const;
-
-const ID = /^[A-Za-z0-9_.-]{1,128}$/;
-
-/** The one parser of the wire form; `null` for anything else. */
-export function parseAddress(s: unknown): Address | null {
-  if (typeof s !== "string") return null;
-  if (s.startsWith("user:")) return ID.test(s.slice(5)) ? (s as UserAddress) : null;
-  if (!s.startsWith("bot:")) return null;
-  const rest = s.slice(4), slash = rest.indexOf("/");
-  return slash > 0 && ID.test(rest.slice(0, slash)) && ID.test(rest.slice(slash + 1)) ? (s as BotAddress) : null;
-}
-
-/** The person who answers for an address: the user, or the bot's owner. */
-export function addressOwner(a: Address): string {
-  return a.startsWith("user:") ? a.slice(5) : a.slice(4, a.indexOf("/"));
-}
 
 export type ConversationScope =
   | { kind: "org"; id: string }

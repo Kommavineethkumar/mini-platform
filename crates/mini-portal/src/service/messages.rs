@@ -210,7 +210,11 @@ fn require_write(tx: &mut dyn Tx, user: &User, org_id: &str, s: &ConversationSco
 
 /// The caller's own address: `user:<me>` unless they name one of their bots.
 fn own_address(user: &User, wanted: Option<Address>) -> MiniResult<Address> {
-    let a = wanted.unwrap_or_else(|| Address::User(user.id.clone()));
+    let a = match wanted {
+        Some(a) => a,
+        None => Address::user(&user.id).ok_or_else(|| MiniError::internal("this user's id cannot be an address"))?,
+    };
+    a.require_local()?;
     if a.owner() != user.id {
         return Err(coded(MiniError::forbidden(format!("You cannot act as {a}.")), "not_your_address", json!({"address": a})));
     }
@@ -219,8 +223,8 @@ fn own_address(user: &User, wanted: Option<Address>) -> MiniResult<Address> {
 
 /// Every member answers to an active member of the org who can see the scope.
 fn check_member(tx: &mut dyn Tx, org_id: &str, scope: &ConversationScope, a: &Address) -> MiniResult<()> {
-    let active = tx.org_member(org_id, a.owner())?.is_some_and(|m| m.status == MemberStatus::Active);
-    let owner = if active { tx.user_by_id(a.owner())? } else { None };
+    let active = tx.org_member(org_id, &a.owner())?.is_some_and(|m| m.status == MemberStatus::Active);
+    let owner = if active { tx.user_by_id(&a.owner())? } else { None };
     let ok = match owner {
         Some(u) => sees_scope(tx, &u, org_id, scope)?,
         None => false,
@@ -299,19 +303,15 @@ fn resolve_scope(tx: &mut dyn Tx, org_id: &str, s: Option<ScopeIn>) -> MiniResul
     }
 }
 
-/// `@{bot:<owner>/<bot>}` in a body. People are found by [`crate::mentions`].
+/// `@{bot:<owner>/<bot>}` in a body: bots on this portal only. People are found by [`crate::mentions`].
 fn bot_mentions(body: &str) -> Vec<Address> {
     body.match_indices("@{bot:")
         .filter_map(|(at, _)| {
             let rest = &body[at + 2..];
             let end = rest.find('}')?;
-            Address::parse(&rest[..end])
+            Address::parse(&rest[..end]).filter(Address::is_local)
         })
         .collect()
-}
-
-const fn is_bot(a: &Address) -> bool {
-    matches!(a, Address::Bot { .. })
 }
 
 /// How many bot messages in a row this one would be (docs/design/collaboration-framework.md § Hop cap). A person's
@@ -319,11 +319,11 @@ const fn is_bot(a: &Address) -> bool {
 /// else 1. A conversation's first message carries on from the latest message any other bot sent this bot within
 /// [`CHAIN_WINDOW_MS`], so bots that answer each other with fresh mail stop as well, in pairs or in a ring.
 fn hops_for(tx: &mut dyn Tx, conv: &ConversationRow, from: &Address, now: i64) -> MiniResult<i64> {
-    if !is_bot(from) {
+    if !from.is_bot() {
         return Ok(0);
     }
     let before = if conv.head > 0 {
-        tx.messages_tail(&conv.id, 1)?.pop().filter(|m| is_bot(&m.from)).map(|m| m.hops)
+        tx.messages_tail(&conv.id, 1)?.pop().filter(|m| m.from.is_bot()).map(|m| m.hops)
     } else {
         tx.message_latest_bot_to(&conv.org_id, from, now - CHAIN_WINDOW_MS)?.map(|m| m.hops)
     };
@@ -390,7 +390,7 @@ fn answer(tx: &mut dyn Tx, user: &User, c: &ConversationRow) -> MiniResult<Value
     for m in &members {
         let name = match &m.address {
             Address::Bot { bot, .. } => Some(bot.clone()),
-            Address::User(id) => tx.user_by_id(id)?.map(|u| if u.name.trim().is_empty() { u.email } else { u.name }),
+            Address::User { id, .. } => tx.user_by_id(id)?.map(|u| if u.name.trim().is_empty() { u.email } else { u.name }),
         };
         if let Some(n) = name {
             names.insert(m.address.to_string(), json!(n));
@@ -430,6 +430,9 @@ pub fn create(tx: &mut dyn Tx, user: &User, org_key: &str, input: ConversationIn
     }
     require_write(tx, user, &org.id, &scope)?;
     let from = own_address(user, input.from)?;
+    for a in &input.members {
+        a.require_local()?;
+    }
     let mut members: BTreeSet<Address> = input.members.into_iter().collect();
     members.insert(from.clone());
     let title = clean_title(input.title)?;
@@ -546,6 +549,9 @@ pub fn members(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: Mem
             ));
         }
     }
+    for a in input.add.iter().chain(&input.remove) {
+        a.require_local()?;
+    }
     if conv.kind == ConversationKind::Dm && !(input.add.is_empty() && input.remove.is_empty()) {
         return Err(MiniError::invalid("A direct message keeps its two members."));
     }
@@ -615,7 +621,7 @@ pub fn send(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: Messag
     let via = match &from {
         // The bot is named by its address; whatever the client sends as `via` cannot disguise it.
         Address::Bot { bot, .. } => Some(bot.clone()),
-        Address::User(_) => match input.via.as_deref().map(str::trim).filter(|v| !v.is_empty()) {
+        Address::User { .. } => match input.via.as_deref().map(str::trim).filter(|v| !v.is_empty()) {
             Some(v) if v.chars().count() > MAX_VIA_CHARS => return Err(MiniError::invalid(format!("via is at most {MAX_VIA_CHARS} characters."))),
             other => other.map(String::from),
         },
@@ -637,13 +643,13 @@ pub fn send(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: Messag
 
     // A bot that mentions its own owner is telling them something, so only a person writing as themselves is left out.
     let author = match &from {
-        Address::User(id) => id.as_str(),
+        Address::User { id, .. } => id.as_str(),
         Address::Bot { .. } => "",
     };
     let people = crate::mentions::mentioned_members(tx, &conv.org_id, &input.body, author)?;
-    let mut mentions: BTreeSet<Address> = people.iter().map(|p| Address::User(p.id.clone())).collect();
+    let mut mentions: BTreeSet<Address> = people.iter().filter_map(|p| Address::user(&p.id)).collect();
     for b in bot_mentions(&input.body) {
-        if tx.org_member(&conv.org_id, b.owner())?.is_some_and(|m| m.status == MemberStatus::Active) {
+        if tx.org_member(&conv.org_id, &b.owner())?.is_some_and(|m| m.status == MemberStatus::Active) {
             mentions.insert(b);
         }
     }
@@ -668,9 +674,10 @@ pub fn send(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: Messag
     for person in &people {
         // Anyone who can see an open channel's scope may join it, so a mention brings them in to read it.
         if conv.open && members.len() < MAX_MEMBERS && !answers_for(person, &members) && sees_scope(tx, person, &conv.org_id, &conv.scope)? {
-            let a = Address::User(person.id.clone());
-            tx.conversation_add_member(&conv.id, &a, now)?;
-            members.push(ConversationMember { address: a, read_seq: 0 });
+            if let Some(a) = Address::user(&person.id) {
+                tx.conversation_add_member(&conv.id, &a, now)?;
+                members.push(ConversationMember { address: a, read_seq: 0 });
+            }
         }
         if answers_for(person, &members) && sees_scope(tx, person, &conv.org_id, &conv.scope)? {
             let about = NotificationAbout::Message { conversation: &conv.id, message: &m.id };
@@ -744,23 +751,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn bot_mentions_are_read_from_explicit_addresses_only() {
-        let got = bot_mentions("ask @{bot:usr_1/triage} and @{bot:bad} or @{user:usr_2}, then @{bot:usr_3/b.2}");
-        assert_eq!(got, vec![Address::Bot { owner: "usr_1".into(), bot: "triage".into() }, Address::Bot { owner: "usr_3".into(), bot: "b.2".into() }]);
+    fn bot_mentions_are_read_from_explicit_local_addresses_only() {
+        let got = bot_mentions("ask @{bot:usr_1/triage} and @{bot:bad} or @{user:usr_2}, then @{bot:usr_3/b.2} but not @{bot:usr_1/x@other.test}");
+        assert_eq!(got, vec![Address::bot("usr_1", "triage").unwrap(), Address::bot("usr_3", "b.2").unwrap()]);
         assert!(bot_mentions("@{bot:usr_1/unterminated").is_empty());
     }
 
     #[test]
-    fn addresses_parse_only_in_their_wire_form() {
-        assert_eq!(Address::parse("user:usr_1"), Some(Address::User("usr_1".into())));
-        assert_eq!(Address::parse("bot:usr_1/b-1").map(|a| a.owner().to_string()), Some("usr_1".into()));
-        for bad in ["usr_1", "user:", "bot:usr_1", "bot:/b", "bot:usr_1/", "user:a/b", "bot:a/b/c", "user:a b", "team:x"] {
-            assert_eq!(Address::parse(bad), None, "{bad}");
-        }
-        let a = Address::Bot { owner: "u".into(), bot: "b".into() };
-        assert_eq!(serde_json::to_value(&a).unwrap(), json!("bot:u/b"));
-        assert_eq!(serde_json::from_value::<Address>(json!("bot:u/b")).unwrap(), a);
-        assert!(serde_json::from_value::<Address>(json!("bot:u")).is_err());
+    fn own_address_refuses_another_portal_before_anything_else() {
+        let me = User { id: "usr_1".into(), email: "a@b.c".into(), name: "A".into(), is_operator: false, created_at: 0 };
+        assert_eq!(own_address(&me, None).unwrap(), Address::user("usr_1").unwrap());
+        assert!(own_address(&me, Some(Address::bot("usr_1", "b").unwrap())).is_ok());
+        let remote = own_address(&me, Address::parse("bot:usr_1/b@other.test")).unwrap_err();
+        assert_eq!(remote.detail.unwrap()["code"], "federation_disabled");
+        let other = own_address(&me, Some(Address::bot("usr_2", "b").unwrap())).unwrap_err();
+        assert_eq!(other.detail.unwrap()["code"], "not_your_address");
     }
 
     #[test]

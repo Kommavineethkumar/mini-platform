@@ -29,6 +29,8 @@ export * from "./collab";
 export * from "./git";
 // Conversations, messages and mail between people and bots (docs/design/collaboration-framework.md).
 export * from "./messages";
+// Task assignees, `task.assigned` and the org notification inbox (docs/design/company-and-federation.md).
+export * from "./tasks";
 import type { CollabRole, CollabScope, WireLocal } from "./collab";
 export * as topbarActivities from "./topbarActivities"; // proactive top-bar activities (AK18); a namespace because the names are generic
 

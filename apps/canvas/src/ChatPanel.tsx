@@ -3,14 +3,13 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ConversationHandle, MiniMessages } from "@mini/sdk";
 import { Button, ErrorNote, Icon, IconButton, Spinner } from "@mini/kit";
-import type { Address, ChatMessage, CollabScope, Conversation } from "@mini/types";
+import { addressParts, userAddress, type Address, type ChatMessage, type CollabScope, type Conversation } from "@mini/types";
 
 /** Someone on the canvas now (a room peer). */
 type Peer = { id: string; name: string };
 import { encodeMentions, mentionQuery, openCanvasChannel, rowKey, segments, suggest, upsert, type Person } from "./chat";
 
 const explain = (e: unknown): string => (e instanceof Error ? e.message : String(e));
-const userAddress = (id: string) => `user:${id}` as Address;
 
 export interface CanvasChat {
   status: "off" | "loading" | "ready" | "outside" | "error";
@@ -75,7 +74,7 @@ export function useCanvasChat(api: MiniMessages | undefined, scope: CollabScope 
 
   const names = useMemo(() => {
     const n: Partial<Record<Address, string>> = { ...(conversation?.names ?? {}) };
-    for (const p of peers) n[userAddress(p.id)] ??= p.name;
+    for (const p of peers) { const a = userAddress(p.id); if (a) n[a] ??= p.name; }
     if (me && scope?.self) n[me] = scope.self.name;
     return n;
   }, [conversation, peers, me]);
@@ -132,8 +131,8 @@ export function ChatPanel({ chat, peers, onClose }: { chat: CanvasChat; peers: r
   // People to mention: whoever is on the canvas now, and everyone in its chat.
   const people = useMemo(() => {
     const byAddress = new Map<Address, Person>();
-    for (const [address, name] of Object.entries(chat.names) as [Address, string][]) if (address.startsWith("user:")) byAddress.set(address, { address, name });
-    for (const p of peers) byAddress.set(userAddress(p.id), { address: userAddress(p.id), name: p.name });
+    for (const [address, name] of Object.entries(chat.names) as [Address, string][]) if (addressParts(address)?.kind === "user") byAddress.set(address, { address, name });
+    for (const p of peers) { const address = userAddress(p.id); if (address) byAddress.set(address, { address, name: p.name }); }
     if (chat.me) byAddress.delete(chat.me);
     return [...byAddress.values()];
   }, [chat.names, peers, chat.me]);

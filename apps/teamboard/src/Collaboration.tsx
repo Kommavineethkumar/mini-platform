@@ -1,5 +1,6 @@
 import { useEffect, useState } from "preact/hooks";
 import { mini, type CollabRoom } from "@mini/sdk";
+import { addressParts, type OrgNotification } from "@mini/types";
 import { CollabAvatarStack, CollabStatusPill, useCollabRoom } from "@mini/kit";
 
 export function useBoardPresence(enabled: boolean, selected: string | null) {
@@ -157,15 +158,7 @@ export function BoardMentions({
   org: string;
   onOpen(id: string): void;
 }) {
-  const [items, setItems] = useState<
-    {
-      id: string;
-      taskId: string;
-      body: string;
-      sender: string;
-      readAt: number | null;
-    }[]
-  >([]);
+  const [items, setItems] = useState<OrgNotification[]>([]);
   const [error, setError] = useState("");
   const [open, setOpen] = useState(false);
   const refresh = () =>
@@ -189,11 +182,14 @@ export function BoardMentions({
       {!items.length && <p>No mentions yet.</p>}
       {items.map((item) => (
         <p key={item.id}>
-          <b>{item.sender}</b>: {item.body}{" "}
+          <b>{item.sender}</b>
+          {item.kind === "task_assigned" ? ` assigned ${addressParts(item.assignee)?.kind === "bot" ? "your bot" : "you"}: ` : ": "}
+          {item.body}{" "}
           <button
             class="btn sm"
+            disabled={item.kind === "message"}
             onClick={() => {
-              onOpen(item.taskId);
+              if (item.kind !== "message") onOpen(item.taskId);
               void mini.portal
                 .request(
                   account,

@@ -15,14 +15,15 @@ const today = "2026-11-10";
 let seq = 0;
 function task(p: Partial<Task> & { title: string }): Task {
   seq++;
-  return { id: `t${seq}`, boardId: "b", workspaceId: "w", projectId: null, notes: "", column: "todo", order: seq, assignee: null, due: null, labels: [], fields: {}, createdBy: { id: "u", name: "U" }, via: null, createdAt: seq, updatedAt: seq, commentCount: 0, ...p };
+  return { id: `t${seq}`, boardId: "b", workspaceId: "w", projectId: null, notes: "", column: "todo", order: seq, assignee: null, assigneeLabel: null, due: null, labels: [], fields: {}, createdBy: { id: "u", name: "U" }, via: null, createdAt: seq, updatedAt: seq, commentCount: 0, ...p };
 }
-const user = (id: string, name: string) => ({ kind: "user" as const, id, name, email: `${name.toLowerCase().replace(/\s+/g, ".")}@acme.test` });
+const user = (id: string, name: string) => ({ assignee: `user:${id}` as const, assigneeLabel: name });
+const agent = (name: string) => ({ assignee: null, assigneeLabel: name });
 
 const sample = (): Task[] => [
-  task({ title: "Fix login redirect", notes: "Users bounce back to the sign-in page", labels: ["bug"], assignee: user("u1", "Priya Raman"), due: "2026-11-08", column: "doing" }),
-  task({ title: "Write release notes", notes: "For 1.4", labels: ["docs"], assignee: { kind: "agent", name: "Docs agent" }, due: "2026-11-11", column: "todo" }),
-  task({ title: "Upgrade database", labels: ["blocked"], assignee: user("u2", "Rahul Mehta"), due: "2026-11-20", column: "doing" }),
+  task({ title: "Fix login redirect", notes: "Users bounce back to the sign-in page", labels: ["bug"], ...user("u1", "Priya Raman"), due: "2026-11-08", column: "doing" }),
+  task({ title: "Write release notes", notes: "For 1.4", labels: ["docs"], ...agent("Docs agent"), due: "2026-11-11", column: "todo" }),
+  task({ title: "Upgrade database", labels: ["blocked"], ...user("u2", "Rahul Mehta"), due: "2026-11-20", column: "doing" }),
   task({ title: "Ship the pricing page", blocked: true, due: "2026-11-13", column: "review" }),
   task({ title: "Plan offsite", blockedBy: [{ id: "x", title: "Book venue", done: true }], due: "2026-11-01", column: "done" }),
   task({ title: "Audit logs", blockedBy: [{ id: "y", title: "Retention policy", done: false }], column: "todo" }),
@@ -106,10 +107,10 @@ describe("table sorting", () => {
   const people: Person[] = [];
   const ctx = { columns, defs, people };
   const rows = (): Task[] => [
-    task({ title: "b task", column: "doing", assignee: user("u2", "Rahul Mehta"), due: "2026-11-12", fields: { prio: "high", pts: 8 }, order: 0 }),
-    task({ title: "A task", column: "todo", assignee: user("u1", "Priya Raman"), due: "2026-11-05", fields: { prio: "urgent", pts: 2 }, order: 0 }),
+    task({ title: "b task", column: "doing", ...user("u2", "Rahul Mehta"), due: "2026-11-12", fields: { prio: "high", pts: 8 }, order: 0 }),
+    task({ title: "A task", column: "todo", ...user("u1", "Priya Raman"), due: "2026-11-05", fields: { prio: "urgent", pts: 2 }, order: 0 }),
     task({ title: "c task", column: "done", assignee: null, due: null, fields: { prio: "low" }, order: 0 }),
-    task({ title: "d task", column: "todo", assignee: { kind: "agent", name: "Bot" }, due: "2026-11-30", fields: { pts: 10 }, order: 1 }),
+    task({ title: "d task", column: "todo", ...agent("Bot"), due: "2026-11-30", fields: { pts: 10 }, order: 1 }),
   ];
   const titles = (t: Task[]) => t.map((x) => x.title);
   it("defaults to the board's own order", () => {

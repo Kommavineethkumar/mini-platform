@@ -193,12 +193,8 @@ pub trait Tx {
     fn insert_board(&mut self, b: &Board) -> MiniResult<()>;
     fn update_board(&mut self, b: &Board) -> MiniResult<()>;
     fn tasks_for_board(&mut self, board_id: &str) -> MiniResult<Vec<TaskRow>>;
-    /// Every task of the org; `assignee` is `(kind, id-or-agent-name)`.
-    fn tasks_for_org(
-        &mut self,
-        org_id: &str,
-        assignee: Option<(&str, &str)>,
-    ) -> MiniResult<Vec<TaskRow>>;
+    /// Every task of the org, or only those assigned to `assignee`.
+    fn tasks_for_org(&mut self, org_id: &str, assignee: Option<&Address>) -> MiniResult<Vec<TaskRow>>;
     fn task_by_id(&mut self, id: &str) -> MiniResult<Option<TaskRow>>;
     fn tasks_for_workspace(&mut self, workspace_id: &str) -> MiniResult<Vec<TaskRow>>;
     fn tasks_for_project(&mut self, project_id: &str) -> MiniResult<Vec<TaskRow>>;

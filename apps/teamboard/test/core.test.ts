@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  agentNames, applyFilter, assigneeFromValue, assigneeValue, bare, dayString, dueInfo, explain, groupByColumn, inOrganisation, indexFromY,
+  agentNames, applyFilter, assigneeFromValue, assigneeInValue, assigneeKind, assigneeName, assigneeValue, bare, isAssignedTo, isBotTask, dayString, dueInfo, explain, groupByColumn, inOrganisation, indexFromY,
   labelKind, moveLocal, parseLabels, resolveAssignee, resolveColumn, scopeBase, serverAssignee, slimTask,
 } from "../src/core";
 import type { Person, Task } from "../src/core";
@@ -9,7 +9,7 @@ const columns = [{ id: "todo", name: "To do" }, { id: "doing", name: "Doing" }, 
 let seq = 0;
 function task(p: Partial<Task> & { title: string }): Task {
   seq++;
-  return { id: `tsk_${seq}`, boardId: "b", workspaceId: "w", projectId: null, notes: "", column: "todo", order: 0, assignee: null, due: null, labels: [], fields: {}, createdBy: { id: "u", name: "U" }, via: null, createdAt: seq, updatedAt: seq, commentCount: 0, ...p };
+  return { id: `tsk_${seq}`, boardId: "b", workspaceId: "w", projectId: null, notes: "", column: "todo", order: 0, assignee: null, assigneeLabel: null, due: null, labels: [], fields: {}, createdBy: { id: "u", name: "U" }, via: null, createdAt: seq, updatedAt: seq, commentCount: 0, ...p };
 }
 const people: Person[] = [
   { id: "u1", name: "Priya Raman", email: "priya@acme.test", role: "admin" },
@@ -35,8 +35,8 @@ describe("context", () => {
 });
 
 describe("columns, filters and moves", () => {
-  const a = task({ title: "a", column: "todo", order: 0, assignee: { kind: "user", id: "u1", name: "P" } });
-  const b = task({ title: "b", column: "todo", order: 1, assignee: { kind: "agent", name: "Bot" } });
+  const a = task({ title: "a", column: "todo", order: 0, assignee: "user:u1", assigneeLabel: "P" });
+  const b = task({ title: "b", column: "todo", order: 1, assigneeLabel: "Bot" });
   const c = task({ title: "c", column: "doing", order: 0 });
   const all = [b, c, a];
 
@@ -76,16 +76,30 @@ describe("columns, filters and moves", () => {
 
 describe("assignees and labels", () => {
   it("round-trips the select values", () => {
-    expect(assigneeValue(null)).toBe("");
-    expect(assigneeValue({ kind: "user", id: "u1", name: "P" })).toBe("user:u1");
-    expect(assigneeValue({ kind: "agent", name: "Release agent" })).toBe("agent:Release agent");
-    expect(assigneeFromValue("user:u1")).toEqual({ kind: "user", id: "u1" });
+    expect(assigneeValue({ assignee: null, assigneeLabel: null })).toBe("");
+    expect(assigneeValue({ assignee: "user:u1", assigneeLabel: "P" })).toBe("user:u1");
+    expect(assigneeValue({ assignee: "bot:u1/b1", assigneeLabel: "Scout" })).toBe("bot:u1/b1");
+    expect(assigneeValue({ assignee: null, assigneeLabel: "Release agent" })).toBe("agent:Release agent");
+    expect(assigneeFromValue("user:u1")).toBe("user:u1");
+    expect(assigneeFromValue("bot:u1/b1")).toBe("bot:u1/b1");
     expect(assigneeFromValue("agent:Release agent")).toEqual({ kind: "agent", name: "Release agent" });
     expect(assigneeFromValue("")).toBeNull();
     expect(assigneeFromValue("agent:")).toBeNull();
+    expect(assigneeFromValue("user:u1@other.test")).toBe("user:u1@other.test");
+    for (const v of ["user:u1", "bot:u1/b1", "agent:Release agent", ""]) expect(assigneeInValue(assigneeFromValue(v))).toBe(v);
+  });
+  it("tells people, bots and free-text agents apart", () => {
+    const of = (assignee: Task["assignee"], assigneeLabel: string | null = null) => ({ assignee, assigneeLabel });
+    expect([of("user:u1", "P"), of("bot:u1/b"), of(null, "Release agent"), of(null)].map(assigneeKind)).toEqual(["user", "bot", "agent", null]);
+    expect([of("user:u1", "P"), of("bot:u1/b"), of(null, "Release agent"), of(null)].map(isBotTask)).toEqual([false, true, true, false]);
+    expect(isAssignedTo(of("user:u1"), "u1")).toBe(true);
+    expect(isAssignedTo(of("user:u1@other.test"), "u1")).toBe(false);
+    expect(isAssignedTo(of("bot:u1/b"), "u1")).toBe(false);
+    expect(assigneeName(of("bot:u1/b", "Scout"))).toBe("Scout");
+    expect(assigneeName(of(null))).toBe("Unassigned");
   });
   it("lists agent names once", () => {
-    expect(agentNames([task({ title: "1", assignee: { kind: "agent", name: "B" } }), task({ title: "2", assignee: { kind: "agent", name: "A" } }), task({ title: "3", assignee: { kind: "agent", name: "B" } }), task({ title: "4" })])).toEqual(["A", "B"]);
+    expect(agentNames([task({ title: "1", assigneeLabel: "B" }), task({ title: "2", assigneeLabel: "A" }), task({ title: "3", assigneeLabel: "B" }), task({ title: "4" }), task({ title: "5", assignee: "bot:u/x", assigneeLabel: "C" })])).toEqual(["A", "B"]);
   });
   it("parses labels", () => {
     expect(parseLabels(" Docs, bug ,, docs ,Agent")).toEqual(["Docs", "bug", "Agent"]);
@@ -101,20 +115,28 @@ describe("assignees and labels", () => {
   it("maps the words the portal filters on", () => {
     expect(serverAssignee("Me")).toBe("me");
     expect(serverAssignee("unassigned")).toBe("unassigned");
-    expect(serverAssignee("agents")).toBe("agents");
+    expect(serverAssignee("agents")).toBe("bots");
+    expect(serverAssignee("Bots")).toBe("bots");
+    expect(serverAssignee("mybots")).toBe("mybots");
     expect(serverAssignee("agent: Release agent")).toBe("agent:Release agent");
+    expect(serverAssignee("bot:u1/scout")).toBe("bot:u1/scout");
+    expect(serverAssignee("user:u1")).toBe("user:u1");
     expect(serverAssignee("Rahul")).toBeUndefined();
+    expect(serverAssignee("user:")).toBeUndefined();
   });
   it("resolves what an agent typed", () => {
     expect(resolveAssignee(undefined, people, "u1")).toBeUndefined();
     expect(resolveAssignee(null, people, "u1")).toBeNull();
     expect(resolveAssignee("none", people, "u1")).toBeNull();
-    expect(resolveAssignee("Me", people, "u9")).toEqual({ kind: "user", id: "u9" });
+    expect(resolveAssignee("Me", people, "u9")).toBe("user:u9");
     expect(resolveAssignee("agent:Bot", people, "u1")).toEqual({ kind: "agent", name: "Bot" });
-    expect(resolveAssignee("rahul", people, "u1")).toEqual({ kind: "user", id: "u3" });
-    expect(resolveAssignee("Rahul Mehta", people, "u1")).toEqual({ kind: "user", id: "u3" });
-    expect(resolveAssignee("priya.shah@acme.test", people, "u1")).toEqual({ kind: "user", id: "u2" });
+    expect(resolveAssignee("rahul", people, "u1")).toBe("user:u3");
+    expect(resolveAssignee("Rahul Mehta", people, "u1")).toBe("user:u3");
+    expect(resolveAssignee("priya.shah@acme.test", people, "u1")).toBe("user:u2");
+    expect(resolveAssignee("bot:u1/scout", people, "u1")).toBe("bot:u1/scout");
+    expect(resolveAssignee({ kind: "user", id: "u2" }, people, "u1")).toBe("user:u2");
     expect(resolveAssignee({ kind: "agent", name: " Bot " }, people, "u1")).toEqual({ kind: "agent", name: "Bot" });
+    expect(() => resolveAssignee({ kind: "user", id: "u2@other.test" }, people, "u1")).toThrow(/not a person's id/);
     expect(() => resolveAssignee("priya", people, "u1")).toThrow(/More than one person/);
     expect(() => resolveAssignee("zed", people, "u1")).toThrow(/nobody called "zed"/);
     expect(() => resolveAssignee("agent:", people, "u1")).toThrow(/Say which agent/);
@@ -153,12 +175,13 @@ describe("due dates", () => {
 
 describe("what agents see", () => {
   it("shows names, not ids, and trims long notes", () => {
-    const t = task({ title: "T", column: "doing", notes: "x".repeat(700), assignee: { kind: "user", id: "u1", name: "Priya" }, labels: ["Docs"], commentCount: 2, createdBy: { id: "u2", name: "Rahul" } });
+    const t = task({ title: "T", column: "doing", notes: "x".repeat(700), assignee: "user:u1", assigneeLabel: "Priya", labels: ["Docs"], commentCount: 2, createdBy: { id: "u2", name: "Rahul" } });
     const s = slimTask(t, columns);
     expect(s).toMatchObject({ id: t.id, title: "T", column: "Doing", columnId: "doing", assignee: "Priya", labels: ["Docs"], comments: 2, createdBy: "Rahul" });
     expect(s.notes!.length).toBe(601);
     expect(slimTask(task({ title: "N" }), columns).notes).toBeUndefined();
-    expect(slimTask(task({ title: "A", assignee: { kind: "agent", name: "Bot" } }), columns).assignee).toBe("agent:Bot");
+    expect(slimTask(task({ title: "A", assigneeLabel: "Bot" }), columns).assignee).toBe("agent:Bot");
+    expect(slimTask(task({ title: "B", assignee: "bot:u1/scout", assigneeLabel: "Scout" }), columns).assignee).toBe("bot:u1/scout");
   });
 });
 

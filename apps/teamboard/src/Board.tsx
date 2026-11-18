@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
+import { userAddress } from "@mini/types";
 import { Badge, Button, Empty, ErrorNote, Icon, IconButton, Kbd, PageHead, Pill, Segmented, Skeleton, inShell } from "@mini/kit";
-import { FILTERABLE, GROUPABLE, agentNames, bare, inOrganisation, applyFieldFilter, applyFilter, cardFieldDefs, dayString, dueInfo, explain, fieldChoices, fieldsPatch, groupByColumn, groupTasks, indexFromY, isEmptyValue, labelKind, missingRequired, moveLocal, visibleFields } from "./core";
+import { FILTERABLE, GROUPABLE, agentNames, assigneeName, bare, inOrganisation, isBotTask, applyFieldFilter, applyFilter, cardFieldDefs, dayString, dueInfo, explain, fieldChoices, fieldsPatch, groupByColumn, groupTasks, indexFromY, isEmptyValue, labelKind, missingRequired, moveLocal, visibleFields } from "./core";
 import type { BlockedBy, BoardData, Column, Ctx, FieldDef, FieldValues, Filter, Milestone, Person, Task, TaskGroup } from "./core";
 import { apiFor, whoAmI } from "./api";
 import { BoardCollaboration, BoardMentions, useBoardPresence } from "./Collaboration";
@@ -246,7 +247,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     if (ffDef && fieldFilter?.value && fieldFilter.value !== "none" && !(ffDef.id in fields) && (ffDef.type === "select" || ffDef.type === "person" || ffDef.type === "agent")) fields[ffDef.id] = fieldFilter.value;
     // …and while the list is filtered by a milestone, a new task joins it for the same reason
     const milestoneId = effMs && effMs !== "none" ? effMs : undefined;
-    const made = await write(() => api.createTask({ title: t, column, assignee: filter === "me" && meId ? { kind: "user", id: meId } : undefined, fields: Object.keys(fields).length ? fields : undefined, milestoneId }));
+    const made = await write(() => api.createTask({ title: t, column, assignee: filter === "me" && meId ? userAddress(meId) ?? undefined : undefined, fields: Object.keys(fields).length ? fields : undefined, milestoneId }));
     if (!made) return false;
     setData((d) => (d ? { ...d, tasks: [...d.tasks, made] } : d));
     void sync(true);
@@ -639,7 +640,7 @@ function Card({ task, cardDefs, people, today, milestone, personal, selected, dr
   onOpen: (t: Task) => void; onRun: (t: Task) => void; onDragStart: (e: DragEvent, t: Task) => void; onDragEnd: () => void; onKey: (e: KeyboardEvent, t: Task) => void;
 }) {
   const due = dueInfo(task.due, today);
-  const who = !task.assignee ? "Unassigned" : task.assignee.kind === "agent" ? `${task.assignee.name}` : task.assignee.name;
+  const who = assigneeName(task);
   const titleId = `t-title-${task.id}`;
   const gate: AgentGate = agentGate(task, personal);
   const highRisk = task.risk === "high";
@@ -655,12 +656,12 @@ function Card({ task, cardDefs, people, today, milestone, personal, selected, dr
       {cardDefs.some((d) => !isEmptyValue(task.fields?.[d.id])) && <span class="t-cf">{cardDefs.map((d) => <CardField key={d.id} def={d} value={task.fields?.[d.id]} people={people} today={today} />)}</span>}
       <span class="t-meta">
         <AssigneeMark task={task} />
-        <span class="who">{task.assignee?.kind === "agent" ? `Bot · ${who}` : who}</span>
+        <span class="who">{isBotTask(task) ? `Bot · ${who}` : who}</span>
         {due && <span class={`due ${due.tone}`}>{due.label}</span>}
         {task.commentCount > 0 && <span class="cc" title={`${task.commentCount} comments`}><Icon name="note" size={12} /> {task.commentCount}</span>}
       </span>
     </button>
-    {task.assignee?.kind === "agent" && <BotRun taskId={task.id} />}
+    {isBotTask(task) && <BotRun taskId={task.id} />}
     <button type="button" class="t-run" aria-label={gate === "open" ? "Run with Agent" : "Approval needed before running with Agent"} aria-describedby={titleId}
       title={gate === "open" ? "Run with Agent" : gate === "pending" ? "Approval pending" : "Needs approval before an agent runs it"} onClick={() => onRun(task)}>
       <Icon name={gate === "open" ? "agent" : "shield"} size={13} />

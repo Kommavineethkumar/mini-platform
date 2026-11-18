@@ -19,9 +19,10 @@ export const APP_ID = "dev.mini.teamboard";
 
 export interface ListFilter { assignee?: string; column?: string; label?: string; q?: string; field?: string; milestone?: string }
 /** `fields` are keyed by field id or name; the portal checks every value against the field's type. */
-export interface NewTask { title: string; notes?: string; column?: string; assignee?: AssigneeIn | null; due?: string | null; milestoneId?: string | null; risk?: Risk | null; labels?: string[]; fields?: Record<string, unknown>; via?: string }
+/** `assigneeLabel` names a bot assignee (`bot:<owner>/<botId>`); the portal ignores it for anyone else. */
+export interface NewTask { title: string; notes?: string; column?: string; assignee?: AssigneeIn | null; assigneeLabel?: string; due?: string | null; milestoneId?: string | null; risk?: Risk | null; labels?: string[]; fields?: Record<string, unknown>; via?: string }
 /** `force` lets a blocked task leave the first column anyway (the portal answers `409 blocked_by_dependencies` without it). */
-export interface TaskPatch { base?: Partial<Task>; title?: string; notes?: string; column?: string; index?: number; assignee?: AssigneeIn | null; due?: string | null; milestoneId?: string | null; risk?: Risk | null; labels?: string[]; fields?: Record<string, unknown>; force?: boolean }
+export interface TaskPatch { base?: Partial<Task>; title?: string; notes?: string; column?: string; index?: number; assignee?: AssigneeIn | null; assigneeLabel?: string; due?: string | null; milestoneId?: string | null; risk?: Risk | null; labels?: string[]; fields?: Record<string, unknown>; force?: boolean }
 export interface MoveArgs { column: string; index?: number; force?: boolean }
 export interface MilestoneIn { title: string; description?: string; dueDate?: string | null }
 export interface MilestonePatch { title?: string; description?: string; dueDate?: string | null; status?: "open" | "closed" }

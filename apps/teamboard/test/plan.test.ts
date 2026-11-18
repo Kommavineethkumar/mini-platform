@@ -13,7 +13,7 @@ const columns: Column[] = [{ id: "todo", name: "To do" }, { id: "doing", name: "
 const TODAY = "2026-11-11"; // a Wednesday
 
 const task = (id: string, p: Partial<Task> = {}): Task => ({
-  id, boardId: "b", workspaceId: "w", projectId: "p", title: `Task ${id}`, notes: "", column: "todo", order: 0, assignee: null, due: null, labels: [], fields: {},
+  id, boardId: "b", workspaceId: "w", projectId: "p", title: `Task ${id}`, notes: "", column: "todo", order: 0, assignee: null, assigneeLabel: null, due: null, labels: [], fields: {},
   createdBy: { id: "u", name: "U" }, via: null, createdAt: 1, updatedAt: 1, commentCount: 0, ...p,
 });
 const ms = (id: string, p: Partial<Milestone> = {}): Milestone => ({ id, title: `Milestone ${id}`, dueDate: null, status: "open", ...p });

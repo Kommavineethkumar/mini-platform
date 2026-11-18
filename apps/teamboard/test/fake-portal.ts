@@ -1,5 +1,6 @@
 import type { WorkerCtx } from "@mini/sdk/worker";
 import type { Actor } from "@mini/sdk/worker";
+import { addressParts, type TaskAssignee } from "@mini/types";
 import type { BoardData, Comment, FieldDef, Person, Task } from "../src/core";
 
 export const ME: Person = { id: "usr_me", name: "Vinny Kumar", email: "vinny@acme.test", role: "developer" };
@@ -26,7 +27,15 @@ export function fakePortal(opts: { canWrite?: boolean; fields?: FieldDef[] } = {
   const people = [ME, PRIYA, RAHUL];
   const nameOf = (id: string) => people.find((p) => p.id === id)?.name ?? id;
   const err = (status: number, code: string, message: string) => ({ status, body: { error: { code, message } } });
-  const toAssignee = (a: any): Task["assignee"] => (!a ? null : a.kind === "agent" ? { kind: "agent", name: a.name } : { kind: "user", id: a.id, name: nameOf(a.id) });
+  /** The portal's assignee rules in miniature: an address (a bot keeps the name it was given), or the old objects. */
+  const toAssignee = (a: any, label?: string): TaskAssignee => {
+    if (!a) return { assignee: null, assigneeLabel: null };
+    if (a.kind === "agent") return { assignee: null, assigneeLabel: a.name };
+    const address = a.kind === "user" ? `user:${a.id}` : a;
+    const p = addressParts(address);
+    if (!p) throw new Error(`fake portal: not an address ${JSON.stringify(a)}`);
+    return { assignee: address, assigneeLabel: p.kind === "user" ? nameOf(p.id) : label ?? p.bot };
+  };
 
   /** The portal's field rules in miniature: keys by id or name, options by label or id, people by id, required on create. */
   function applyFields(t: Task, input: Record<string, any>, creating: boolean): { status: number; body: any } | null {
@@ -62,11 +71,11 @@ export function fakePortal(opts: { canWrite?: boolean; fields?: FieldDef[] } = {
     if (method === "GET" && /^(workspaces|projects)\/[^/]+\/board$/.test(path!)) {
       let list = tasks.slice();
       const a = q.get("assignee");
-      if (a === "me") list = list.filter((t) => t.assignee?.kind === "user" && t.assignee.id === ME.id);
-      else if (a === "agents") list = list.filter((t) => t.assignee?.kind === "agent");
-      else if (a === "unassigned") list = list.filter((t) => !t.assignee);
-      else if (a?.startsWith("user:")) list = list.filter((t) => t.assignee?.kind === "user" && t.assignee.id === a.slice(5));
-      else if (a?.startsWith("agent:")) list = list.filter((t) => t.assignee?.kind === "agent" && t.assignee.name === a.slice(6));
+      if (a === "me") list = list.filter((t) => t.assignee === `user:${ME.id}`);
+      else if (a === "bots") list = list.filter((t) => (t.assignee ? addressParts(t.assignee)?.kind === "bot" : !!t.assigneeLabel));
+      else if (a === "unassigned") list = list.filter((t) => !t.assignee && !t.assigneeLabel);
+      else if (a?.startsWith("agent:")) list = list.filter((t) => !t.assignee && t.assigneeLabel === a.slice(6));
+      else if (a) list = list.filter((t) => t.assignee === a);
       if (q.get("label")) list = list.filter((t) => t.labels.some((l) => l.toLowerCase() === q.get("label")!.toLowerCase()));
       if (q.get("q")) list = list.filter((t) => `${t.title} ${t.notes}`.toLowerCase().includes(q.get("q")!.toLowerCase()));
       const data: BoardData = {
@@ -82,7 +91,7 @@ export function fakePortal(opts: { canWrite?: boolean; fields?: FieldDef[] } = {
       const col = body.column ?? "todo";
       const t: Task = {
         id: `tsk_${++n}`, boardId: "brd_x", workspaceId: "ws_1", projectId: "prj_1", title: body.title.trim(), notes: body.notes ?? "", column: col,
-        order: tasks.filter((x) => x.column === col).length, assignee: toAssignee(body.assignee), due: body.due ?? null, labels: body.labels ?? [],
+        order: tasks.filter((x) => x.column === col).length, ...toAssignee(body.assignee, body.assigneeLabel), due: body.due ?? null, labels: body.labels ?? [],
         fields: {}, createdBy: { id: ME.id, name: ME.name }, via: body.via ?? null, createdAt: 1000 + n, updatedAt: 1000 + n, commentCount: 0,
       };
       const bad = applyFields(t, body.fields ?? {}, true);
@@ -96,7 +105,7 @@ export function fakePortal(opts: { canWrite?: boolean; fields?: FieldDef[] } = {
       if (!t) return err(404, "not_found", "Task not found.");
       if (method === "PATCH") {
         for (const k of ["title", "notes", "column", "due", "labels"] as const) if (k in body) (t as any)[k] = body[k];
-        if ("assignee" in body) t.assignee = toAssignee(body.assignee);
+        if ("assignee" in body) Object.assign(t, toAssignee(body.assignee, body.assigneeLabel));
         if (body.fields) { const bad = applyFields(t, body.fields, false); if (bad) return bad; }
         t.updatedAt += 1;
         return { status: 200, body: { task: t } };
