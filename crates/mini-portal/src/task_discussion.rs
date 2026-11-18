@@ -44,8 +44,7 @@ pub(super) fn mentions(
         if require(tx, &person, Perm::ReadTasks, &Scope::of_task(task)).is_ok() {
             tx.notification_put(
                 &task.org_id,
-                &task.id,
-                &comment.id,
+                NotificationAbout::TaskComment { task: &task.id, comment: &comment.id },
                 &person.id,
                 &user.id,
                 &comment.body,
@@ -80,19 +79,22 @@ pub fn react(
         task,
         json!({"workspaceId":t.workspace_id,"projectId":t.project_id,"commentId":comment}),
     )?;
-    Ok(tx.discussion_meta(comment)?)
+    tx.discussion_meta(comment)
 }
 pub fn inbox(tx: &mut dyn Tx, user: &User, org: &str) -> MiniResult<Value> {
     let org = crate::service::find_org(tx, org)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let mut visible = Vec::new();
     for item in tx.notifications(&org.id, &user.id)? {
-        if let Some(task) = item["taskId"].as_str() {
-            if let Ok(t) = find_task(tx, task) {
-                if require(tx, user, Perm::ReadTasks, &Scope::of_task(&t)).is_ok() {
-                    visible.push(item);
-                }
-            }
+        let readable = if let Some(task) = item["taskId"].as_str() {
+            find_task(tx, task).is_ok_and(|t| require(tx, user, Perm::ReadTasks, &Scope::of_task(&t)).is_ok())
+        } else if let Some(conversation) = item["conversationId"].as_str() {
+            crate::service::messages::can_read(tx, user, conversation)?
+        } else {
+            false
+        };
+        if readable {
+            visible.push(item);
         }
     }
     Ok(json!({"notifications":visible}))

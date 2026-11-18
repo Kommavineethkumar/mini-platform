@@ -608,3 +608,117 @@ pub struct OrgAccessRow {
     pub updated_by: String,
     pub updated_at: i64,
 }
+
+// ---------------------------------------------------------------- messages (docs/design/collaboration-framework.md)
+
+/// Who sends or receives a message: a person, or a bot acting for the person who owns it. Bots are not portal
+/// principals (docs/AGENTS.md), so a bot address names its owner and the portal only ever authenticates the owner.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub enum Address {
+    /// `user:<userId>`
+    User(String),
+    /// `bot:<ownerUserId>/<botId>`
+    Bot { owner: String, bot: String },
+}
+
+impl Address {
+    /// The one parser of the wire form. Ids are 1 to 128 of `A-Z a-z 0-9 _ . -`.
+    pub fn parse(s: &str) -> Option<Address> {
+        let id = |x: &str| (1..=128).contains(&x.len()) && x.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'.' | b'-'));
+        if let Some(user) = s.strip_prefix("user:") {
+            return id(user).then(|| Address::User(user.to_string()));
+        }
+        let (owner, bot) = s.strip_prefix("bot:")?.split_once('/')?;
+        (id(owner) && id(bot)).then(|| Address::Bot { owner: owner.to_string(), bot: bot.to_string() })
+    }
+
+    /// The person who answers for this address: the user, or the bot's owner.
+    pub fn owner(&self) -> &str {
+        match self {
+            Address::User(id) | Address::Bot { owner: id, .. } => id,
+        }
+    }
+}
+
+impl std::fmt::Display for Address {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Address::User(id) => write!(f, "user:{id}"),
+            Address::Bot { owner, bot } => write!(f, "bot:{owner}/{bot}"),
+        }
+    }
+}
+
+impl TryFrom<String> for Address {
+    type Error = String;
+    fn try_from(s: String) -> Result<Self, Self::Error> {
+        Address::parse(&s).ok_or_else(|| format!("'{s}' is not an address (user:<id> or bot:<ownerId>/<botId>)"))
+    }
+}
+
+impl From<Address> for String {
+    fn from(a: Address) -> String {
+        a.to_string()
+    }
+}
+
+str_enum!(ConversationKind { Channel => "channel", Dm => "dm", Mail => "mail" });
+
+/// Where a conversation lives. Who can see the scope bounds who can read the conversation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ConversationScope {
+    Org,
+    Workspace(String),
+    Project { workspace: String, project: String },
+}
+
+#[derive(Debug, Clone)]
+pub struct ConversationRow {
+    pub id: String,
+    pub org_id: String,
+    pub kind: ConversationKind,
+    pub title: Option<String>,
+    pub scope: ConversationScope,
+    /// The sorted pair of a direct message, so the same two addresses always get the same one.
+    pub dm_key: Option<String>,
+    /// The creator's retry key.
+    pub client_id: Option<String>,
+    pub created_by: String,
+    pub created_at: i64,
+    /// Highest `seq` handed out.
+    pub head: i64,
+    pub last_at: i64,
+}
+
+#[derive(Debug, Clone)]
+pub struct ConversationMember {
+    pub address: Address,
+    /// How far this address has read.
+    pub read_seq: i64,
+}
+
+#[derive(Debug, Clone)]
+pub struct MessageRow {
+    pub id: String,
+    pub conversation_id: String,
+    pub seq: i64,
+    pub from: Address,
+    /// The person who sent it: the user in `from`, or the owner of the bot in `from`.
+    pub sender_id: String,
+    pub via: Option<String>,
+    pub client_id: Option<String>,
+    pub subject: Option<String>,
+    pub body: String,
+    pub mentions: Vec<Address>,
+    pub reply_to: Option<String>,
+    pub hops: i64,
+    pub at: i64,
+}
+
+/// What an `org_notifications` row points at.
+#[derive(Debug, Clone, Copy)]
+pub enum NotificationAbout<'a> {
+    TaskComment { task: &'a str, comment: &'a str },
+    Message { conversation: &'a str, message: &'a str },
+}

@@ -1,0 +1,291 @@
+//! Conversations and messages (docs/design/collaboration-framework.md): channels, direct messages, mail between people and
+//! bots, mentions, idempotent retries, the hop cap, the org feed and a standalone install.
+
+mod common;
+use common::*;
+use serde_json::{json, Value};
+
+fn me(p: &TestPortal, t: &str) -> String {
+    p.ok(p.get("/me", t))["user"]["id"].as_str().unwrap().to_string()
+}
+
+fn convs(c: &Crew) -> String {
+    format!("/orgs/{}/conversations", c.w.org)
+}
+
+/// A channel in Engineering with rahul (the creator) and priya.
+fn channel(p: &TestPortal, c: &Crew) -> (String, String) {
+    let priya = me(p, &c.priya);
+    let v = p.ok(p.post(&convs(c), &c.rahul, json!({"kind": "channel", "title": "eng", "scope": {"kind": "workspace", "id": c.w.eng}, "members": [format!("user:{priya}")]})));
+    (v["conversation"]["id"].as_str().unwrap().to_string(), priya)
+}
+
+fn send(p: &TestPortal, c: &Crew, t: &str, id: &str, body: Value) -> Resp {
+    p.post(&format!("{}/{id}/messages", convs(c)), t, body)
+}
+
+fn seqs(v: &Value) -> Vec<i64> {
+    v["messages"].as_array().unwrap().iter().map(|m| m["seq"].as_i64().unwrap()).collect()
+}
+
+fn code(r: &Resp) -> (u16, Option<&str>) {
+    (r.0, r.1["error"]["detail"]["code"].as_str())
+}
+
+#[test]
+fn messages_are_numbered_and_history_resumes_after_a_seq() {
+    let p = start();
+    let c = crew(&p);
+    let (id, priya) = channel(&p, &c);
+    let conv = p.ok(p.get(&format!("{}/{id}", convs(&c)), &c.priya))["conversation"].clone();
+    assert_eq!((conv["kind"].as_str(), conv["title"].as_str(), conv["head"].as_i64()), (Some("channel"), Some("eng"), Some(0)));
+    assert_eq!(conv["scope"], json!({"kind": "workspace", "id": c.w.eng}));
+    let mut members: Vec<String> = conv["members"].as_array().unwrap().iter().map(|m| m.as_str().unwrap().to_string()).collect();
+    members.sort();
+    let mut want = vec![format!("user:{priya}"), format!("user:{}", c.rahul_id)];
+    want.sort();
+    assert_eq!(members, want);
+
+    for (i, body) in ["one", "two", "three"].iter().enumerate() {
+        let m = p.ok(send(&p, &c, &c.rahul, &id, json!({"body": body})))["message"].clone();
+        assert_eq!((m["seq"].as_i64(), m["from"].as_str(), m["hops"].as_i64()), (Some(i as i64 + 1), Some(format!("user:{}", c.rahul_id).as_str()), Some(0)));
+    }
+    let path = format!("{}/{id}/messages", convs(&c));
+    assert_eq!(seqs(&p.ok(p.get(&format!("{path}?since=1"), &c.priya))), vec![2, 3]);
+    assert_eq!(seqs(&p.ok(p.get(&format!("{path}?since=3"), &c.priya))), Vec::<i64>::new());
+    let page = p.ok(p.get(&format!("{path}?since=0&limit=2"), &c.priya));
+    assert_eq!((seqs(&page), page["more"].as_bool()), (vec![1, 2], Some(true)));
+    let tail = p.ok(p.get(&format!("{path}?limit=2"), &c.priya));
+    assert_eq!((seqs(&tail), tail["more"].as_bool(), tail["head"].as_i64()), (vec![2, 3], Some(true), Some(3)));
+
+    // Sending reads up to there; priya has everything unread until she marks it.
+    let list = p.ok(p.get(&convs(&c), &c.priya));
+    assert_eq!(list["conversations"][0]["unread"], 3);
+    assert_eq!(p.ok(p.get(&convs(&c), &c.rahul))["conversations"][0]["unread"], 0);
+    let r = p.ok(p.post(&format!("{}/{id}/read", convs(&c)), &c.priya, json!({"seq": 2})));
+    assert_eq!((r["readSeq"].as_i64(), r["unread"].as_i64()), (Some(2), Some(1)));
+    // never backwards, never past the head
+    assert_eq!(p.ok(p.post(&format!("{}/{id}/read", convs(&c)), &c.priya, json!({"seq": 1})))["readSeq"], 2);
+    assert_eq!(p.ok(p.post(&format!("{}/{id}/read", convs(&c)), &c.priya, json!({"seq": 99})))["readSeq"], 3);
+
+    // A workspace conversation goes with its workspace.
+    p.ok(p.delete(&format!("/workspaces/{}", c.w.eng), &c.w.op));
+    assert_eq!(p.ok(p.get(&convs(&c), &c.priya))["conversations"], json!([]));
+}
+
+#[test]
+fn a_retry_with_the_same_client_id_is_one_message_and_one_event() {
+    let p = start();
+    let c = crew(&p);
+    let (id, _) = channel(&p, &c);
+    let first = p.ok(send(&p, &c, &c.rahul, &id, json!({"body": "offline hello", "clientId": "c_1"})))["message"].clone();
+    let again = p.ok(send(&p, &c, &c.rahul, &id, json!({"body": "offline hello", "clientId": "c_1"})))["message"].clone();
+    assert_eq!(first, again);
+    assert_eq!(first["clientId"], "c_1");
+    // The key belongs to the sender: priya may use the same one.
+    assert_eq!(p.ok(send(&p, &c, &c.priya, &id, json!({"body": "mine", "clientId": "c_1"})))["message"]["seq"], 2);
+    let reused = send(&p, &c, &c.rahul, &id, json!({"body": "something else", "clientId": "c_1"}));
+    assert_eq!(code(&reused), (409, Some("client_id_reused")));
+    assert_eq!(seqs(&p.ok(p.get(&format!("{}/{id}/messages?since=0", convs(&c)), &c.priya))), vec![1, 2]);
+
+    let events = p.ok(p.get(&format!("/orgs/{}/events?since=0", c.w.org), &c.priya));
+    let created: Vec<i64> = events["events"].as_array().unwrap().iter().filter(|e| e["type"] == "message.created").map(|e| e["data"]["seq"].as_i64().unwrap()).collect();
+    assert_eq!(created, vec![1, 2], "the retry announced nothing");
+
+    // Creating a conversation is idempotent on its clientId too.
+    let body = json!({"kind": "mail", "title": "Weekly", "members": [], "clientId": "conv_1"});
+    let a = p.ok(p.post(&convs(&c), &c.rahul, body.clone()))["conversation"]["id"].clone();
+    let b = p.ok(p.post(&convs(&c), &c.rahul, body))["conversation"]["id"].clone();
+    assert_eq!(a, b);
+    // …and a direct message between the same two people is always the same one.
+    let priya = me(&p, &c.priya);
+    let dm = |t: &str, who: &str| p.ok(p.post(&convs(&c), t, json!({"kind": "dm", "members": [format!("user:{who}")]})))["conversation"]["id"].clone();
+    assert_eq!(dm(&c.rahul, &priya), dm(&c.priya, &c.rahul_id));
+}
+
+#[test]
+fn a_mention_notifies_members_who_can_read_it_and_nobody_else() {
+    let p = start();
+    let c = crew(&p);
+    let (id, priya) = channel(&p, &c);
+    let inbox = format!("/orgs/{}/notifications", c.w.org);
+    // olga is in the org but not in the channel (nor in Engineering): she gets nothing, not even the text.
+    let m = p.ok(send(&p, &c, &c.rahul, &id, json!({"body": "@{user:PRIYA} and @olga@acme.test, secret plan".replace("PRIYA", &priya)})))["message"].clone();
+    assert_eq!(m["mentions"].as_array().unwrap().len(), 2, "both resolve to people: {m}");
+    let got = p.ok(p.get(&inbox, &c.priya))["notifications"].clone();
+    assert_eq!(got.as_array().unwrap().len(), 1, "{got}");
+    assert_eq!((got[0]["kind"].as_str(), got[0]["conversationId"].as_str(), got[0]["messageId"].as_str()), (Some("message"), Some(id.as_str()), m["id"].as_str()));
+    assert_eq!((got[0]["title"].as_str(), got[0]["workspaceId"].as_str()), (Some("eng"), Some(c.w.eng.as_str())));
+    assert_eq!(p.ok(p.get(&inbox, &c.outsider))["notifications"], json!([]));
+    assert_eq!(p.ok(p.get(&inbox, &c.rahul))["notifications"], json!([]), "no notification for mentioning yourself or nobody");
+    let n = got[0]["id"].as_str().unwrap();
+    p.ok(p.post(&format!("{inbox}/{n}/read"), &c.priya, json!({})));
+    assert!(p.ok(p.get(&inbox, &c.priya))["notifications"][0]["readAt"].is_number());
+
+    // A task mention still lands in the same inbox.
+    let task = p.ok(p.post(&format!("/workspaces/{}/tasks", c.w.eng), &c.rahul, json!({"title": "T"})))["task"]["id"].as_str().unwrap().to_string();
+    p.ok(p.post(&format!("/tasks/{task}/comments"), &c.rahul, json!({"body": format!("@{{{priya}}} look")})));
+    let kinds: Vec<String> = p.ok(p.get(&inbox, &c.priya))["notifications"].as_array().unwrap().iter().map(|n| n["kind"].as_str().unwrap().to_string()).collect();
+    assert_eq!(kinds, vec!["task", "message"]);
+
+    // Once priya leaves Engineering she can no longer read the channel, so its notification is hidden from her.
+    let ws_members = format!("/workspaces/{}/members", c.w.eng);
+    let keep: Vec<Value> = p.ok(p.get(&ws_members, &c.w.op))["members"].as_array().unwrap().iter().filter(|m| m["userId"] != json!(priya)).map(|m| json!({"userId": m["userId"], "role": m["role"]})).collect();
+    p.ok(p.put(&ws_members, &c.w.op, json!({"members": keep})));
+    let left: Vec<String> = p.ok(p.get(&inbox, &c.priya))["notifications"].as_array().unwrap().iter().map(|n| n["kind"].as_str().unwrap().to_string()).collect();
+    assert!(!left.contains(&"message".to_string()), "{left:?}");
+}
+
+#[test]
+fn people_outside_a_conversation_are_refused() {
+    let p = start();
+    let c = crew(&p);
+    let (id, _) = channel(&p, &c);
+    let one = format!("{}/{id}", convs(&c));
+    // lena is a guest in Engineering, olga an org member elsewhere: both see the org, neither is in the channel.
+    for t in [&c.lena, &c.outsider] {
+        assert_eq!(code(&p.get(&one, t)).0, if *t == c.lena { 403 } else { 404 });
+        assert_eq!(code(&p.get(&format!("{one}/messages"), t)).0, if *t == c.lena { 403 } else { 404 });
+    }
+    assert_eq!(code(&p.get(&one, &c.lena)), (403, Some("not_a_member")));
+    assert_eq!(code(&send(&p, &c, &c.lena, &id, json!({"body": "hi"}))), (403, Some("not_a_member")));
+    assert_eq!(code(&p.post(&format!("{one}/read"), &c.lena, json!({}))), (403, Some("not_a_member")));
+    assert_eq!(p.ok(p.get(&convs(&c), &c.lena))["conversations"], json!([]));
+    // someone in another org does not learn it exists
+    let (stranger, _) = p.register("x@other.test", "X", None);
+    assert_eq!(p.get(&one, &stranger).0, 404);
+    assert_eq!(p.get(&convs(&c), &stranger).0, 404);
+
+    // Nobody can be added who could not read it.
+    let olga = me(&p, &c.outsider);
+    let r = p.post(&convs(&c), &c.rahul, json!({"kind": "channel", "title": "x", "scope": {"kind": "workspace", "id": c.w.eng}, "members": [format!("user:{olga}")]}));
+    assert_eq!(code(&r), (400, Some("unknown_member")));
+    let r = p.post(&convs(&c), &c.rahul, json!({"kind": "channel", "title": "x", "members": ["bot:usr_nobody/b"]}));
+    assert_eq!(code(&r), (400, Some("unknown_member")));
+    let r = p.post(&convs(&c), &c.rahul, json!({"kind": "channel", "title": "x", "members": ["rahul"]}));
+    assert_eq!(r.0, 400, "not an address: {}", r.1);
+    assert_eq!(p.post(&convs(&c), &c.rahul, json!({"kind": "channel", "members": []})).0, 400, "a channel needs a title");
+}
+
+#[test]
+fn only_the_owner_sends_as_a_bot_and_mail_lists_unread_first() {
+    let p = start();
+    let c = crew(&p);
+    let priya = me(&p, &c.priya);
+    let triage = format!("bot:{}/triage", c.rahul_id);
+    let mail = p.ok(p.post(&convs(&c), &c.rahul, json!({"kind": "mail", "title": "Build broke", "from": triage, "members": [format!("user:{priya}")]})))["conversation"].clone();
+    let id = mail["id"].as_str().unwrap().to_string();
+    assert_eq!(mail["mine"], json!([{"address": triage, "readSeq": 0, "unread": 0}]), "rahul answers for his bot");
+
+    let m = p.ok(send(&p, &c, &c.rahul, &id, json!({"from": triage, "subject": "CI", "body": "main is red", "via": "Someone else"})))["message"].clone();
+    assert_eq!((m["from"].as_str(), m["via"].as_str(), m["subject"].as_str()), (Some(triage.as_str()), Some("triage"), Some("CI")));
+    // priya is in the conversation, but the bot is rahul's
+    assert_eq!(code(&send(&p, &c, &c.priya, &id, json!({"from": triage, "body": "spoof"}))), (403, Some("not_your_address")));
+    // rahul's person address is not a member, only his bot
+    assert_eq!(code(&send(&p, &c, &c.rahul, &id, json!({"body": "as me"}))), (403, Some("not_a_member")));
+    assert_eq!(code(&p.post(&convs(&c), &c.priya, json!({"kind": "mail", "from": triage, "members": []}))), (403, Some("not_your_address")));
+
+    // A second, older-read thread: priya reads it, so the unread one comes first even though it is older.
+    let other = p.ok(p.post(&convs(&c), &c.rahul, json!({"kind": "mail", "title": "Lunch", "members": [format!("user:{priya}")]})))["conversation"]["id"].as_str().unwrap().to_string();
+    p.ok(send(&p, &c, &c.rahul, &other, json!({"subject": "Lunch", "body": "noon?"})));
+    p.ok(p.post(&format!("{}/{other}/read", convs(&c)), &c.priya, json!({})));
+    let mailbox = format!("/orgs/{}/mailbox", c.w.org);
+    let box_ = p.ok(p.get(&mailbox, &c.priya))["mail"].clone();
+    let order: Vec<(&str, i64)> = box_.as_array().unwrap().iter().map(|m| (m["id"].as_str().unwrap(), m["unread"].as_i64().unwrap())).collect();
+    assert_eq!(order, vec![(id.as_str(), 1), (other.as_str(), 0)]);
+    assert_eq!((box_[0]["last"]["subject"].as_str(), box_[0]["last"]["preview"].as_str()), (Some("CI"), Some("main is red")));
+
+    // The bot's own mailbox; nobody else may ask for it.
+    let enc = |s: &str| s.replace(':', "%3A").replace('/', "%2F");
+    let bots = p.ok(p.get(&format!("{mailbox}?as={}", enc(&triage)), &c.rahul))["mail"].clone();
+    assert_eq!(bots.as_array().unwrap().iter().map(|m| m["id"].as_str().unwrap()).collect::<Vec<_>>(), vec![id.as_str()]);
+    assert_eq!(code(&p.get(&format!("{mailbox}?as={}", enc(&triage)), &c.priya)), (403, Some("not_your_address")));
+    let r = p.ok(p.post(&format!("{}/{id}/read", convs(&c)), &c.rahul, json!({"as": triage})));
+    assert_eq!(r["address"], json!(triage));
+}
+
+#[test]
+fn bots_answering_each_other_stop_after_eight_hops() {
+    let p = start();
+    let c = crew(&p);
+    let priya = me(&p, &c.priya);
+    let (a, b) = (format!("bot:{}/a", c.rahul_id), format!("bot:{priya}/b"));
+    let id = p.ok(p.post(&convs(&c), &c.rahul, json!({"kind": "mail", "from": a, "members": [b]})))["conversation"]["id"].as_str().unwrap().to_string();
+    let mut last = p.ok(send(&p, &c, &c.rahul, &id, json!({"from": a, "subject": "ping", "body": "ping"})))["message"].clone();
+    assert_eq!(last["hops"], 0);
+    for hop in 1..=8 {
+        let (t, from) = if hop % 2 == 1 { (&c.priya, &b) } else { (&c.rahul, &a) };
+        last = p.ok(send(&p, &c, t, &id, json!({"from": from, "body": "pong", "replyTo": last["id"]})))["message"].clone();
+        assert_eq!(last["hops"].as_i64(), Some(hop));
+    }
+    let over = send(&p, &c, &c.priya, &id, json!({"from": b, "body": "pong", "replyTo": last["id"]}));
+    assert_eq!(code(&over), (400, Some("hop_limit")));
+    assert_eq!(over.1["error"]["detail"]["maxHops"], 8);
+    // A reply must point into the same conversation.
+    let (other, _) = channel(&p, &c);
+    let elsewhere = p.ok(send(&p, &c, &c.rahul, &other, json!({"body": "x"})))["message"]["id"].clone();
+    assert_eq!(send(&p, &c, &c.rahul, &id, json!({"from": a, "body": "x", "replyTo": elsewhere})).0, 404);
+}
+
+#[test]
+fn bodies_and_subjects_have_limits() {
+    let p = start();
+    let c = crew(&p);
+    let (id, _) = channel(&p, &c);
+    assert_eq!(send(&p, &c, &c.rahul, &id, json!({"body": "x".repeat(16 * 1024)})).0, 200);
+    let r = send(&p, &c, &c.rahul, &id, json!({"body": "x".repeat(16 * 1024 + 1)}));
+    assert_eq!((r.0, r.1["error"]["code"].as_str()), (413, Some("too_large")));
+    let r = send(&p, &c, &c.rahul, &id, json!({"body": "x", "subject": "s".repeat(257)}));
+    assert_eq!(r.0, 413);
+    assert_eq!(send(&p, &c, &c.rahul, &id, json!({"body": "   "})).0, 400);
+}
+
+#[test]
+fn new_messages_reach_the_feed_of_their_readers_only() {
+    let p = start();
+    let c = crew(&p);
+    let (id, _) = channel(&p, &c);
+    let org = &c.w.org;
+    let events = format!("/orgs/{org}/events");
+    let inside = p.sse(&events, &c.priya, None);
+    let outside = p.sse(&events, &c.lena, None);
+    assert_eq!(inside.next_event(WAIT).unwrap().event, "ready");
+    assert_eq!(outside.next_event(WAIT).unwrap().event, "ready");
+
+    p.ok(send(&p, &c, &c.rahul, &id, json!({"body": "small"})));
+    p.ok(send(&p, &c, &c.rahul, &id, json!({"body": "y".repeat(12 * 1024)})));
+    p.ok(p.post(&format!("/orgs/{org}/skills"), &c.w.op, json!({"name": "marker", "body": "b"})));
+
+    let got = inside.collect_until("skill.published", WAIT).expect("events");
+    let kinds: Vec<&str> = got.iter().map(|f| f.event.as_str()).collect();
+    assert_eq!(kinds, vec!["message.created", "message.created", "skill.published"]);
+    let small = got[0].json();
+    assert_eq!((small["target"].clone(), small["scope"]["kind"].as_str()), (json!({"kind": "conversation", "id": id}), Some("workspace")));
+    assert_eq!((small["data"]["conversation"].as_str(), small["data"]["seq"].as_i64(), small["data"]["message"]["body"].as_str()), (Some(id.as_str()), Some(1), Some("small")));
+    let big = got[1].json();
+    assert_eq!(big["data"]["seq"], 2);
+    assert!(big["data"].get("message").is_none(), "a large message is fetched with ?since=");
+    assert!(big["data"].to_string().len() <= 8 * 1024);
+
+    let lena = outside.collect_until("skill.published", WAIT).expect("marker");
+    assert_eq!(lena.iter().map(|f| f.event.as_str()).collect::<Vec<_>>(), vec!["skill.published"]);
+    let polled = p.ok(p.get(&format!("{events}?since=0"), &c.lena));
+    assert!(polled["events"].as_array().unwrap().iter().all(|e| e["type"] != "message.created"));
+}
+
+/// A standalone install: an account registered on an open portal makes its own org and talks in it.
+#[test]
+fn a_standalone_install_makes_its_own_org_and_chats_in_it() {
+    let p = start();
+    let _operator = p.register("it@portal.test", "IT", None);
+    let (solo, v) = p.register("solo@indie.test", "Solo", None);
+    assert_eq!(v["user"]["isOperator"], false);
+    let org = p.ok(p.post("/orgs", &solo, json!({"name": "Indie", "slug": "indie"})))["org"]["id"].as_str().unwrap().to_string();
+    let conv = p.ok(p.post(&format!("/orgs/{org}/conversations"), &solo, json!({"kind": "channel", "title": "notes", "members": []})))["conversation"].clone();
+    assert_eq!(conv["scope"], json!({"kind": "org", "id": org}));
+    let id = conv["id"].as_str().unwrap();
+    let m = p.ok(p.post(&format!("/orgs/{org}/conversations/{id}/messages"), &solo, json!({"body": "first", "clientId": "c1"})))["message"].clone();
+    assert_eq!(m["seq"], 1);
+    let history = p.ok(p.get(&format!("/orgs/{org}/conversations/{id}/messages"), &solo));
+    assert_eq!(history["messages"][0]["body"], "first");
+}
