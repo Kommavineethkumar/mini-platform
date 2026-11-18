@@ -24,7 +24,6 @@ import { dnd, dndEnds, setDnd, wireProactive } from "../state/proactive";
 import { DND_DURATIONS } from "../state/proactiveModel";
 import "./intents.css";
 import { windowDrag } from "./windowDrag";
-import { WindowCaption } from "./WindowCaption";
 import { layoutMode, modeInfo, setLayoutMode } from "../state/layoutMode";
 import { CollabStatusPill } from "@mini/kit";
 import { focusedCollab, inTeamContext, setAppCollabMode } from "../state/collabScope";
@@ -265,7 +264,6 @@ export function TopBand() {
       <IconButton icon="agent" label={agentOpen ? "Close agent panel" : "Open agent panel"} color="var(--agent)" active={agentOpen} onClick={toggleAgentPanel} />
       </div>
       <IslandCard />
-      <WindowCaption />
     </header>
     <IslandHost />
     </>

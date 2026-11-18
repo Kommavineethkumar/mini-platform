@@ -178,12 +178,12 @@ Mini keeps each platform's own window frame. You never draw window controls or a
 | Platform | Title bar | What the shell does |
 | --- | --- | --- |
 | macOS | Transparent, the content running under it. The traffic lights sit on the sidebar's first row (on a pop-out, in its slim bar) | Keeps that top-left corner free (`html.mini-macos`, `.shell.traffic`), draws the rest of the bar and makes it a drag region |
-| Windows | Frameless (no native title bar). The content runs to the top edge | Draws the drag strip (`windowDrag.ts`) and the minimize, maximize and close buttons at the band's right (`WindowCaption.tsx`, `.shell.frameless`). Edge resize and Alt+F4 stay with the OS. Snap Layouts, the system menu and native caption accessibility are not available |
+| Windows | The operating system's own, with its caption buttons | Nothing in the corner. The native frame keeps Windows 11's Snap Layouts on the Maximize button, Aero Snap, the system menu and caption buttons that screen readers know |
 | Linux | The window manager's, or the client-side one GTK draws | Nothing in the corner |
 
 * **In your view:** do not set `-webkit-app-region`, draw close, minimise or maximise buttons, or leave room for them. Your frame starts below the shell's chrome on every platform, so the same layout works everywhere.
 * **In the shell:** any inset the width of the traffic lights is gated on macOS (`.shell.traffic`, set from `window.__MINI__.platform`, or `html.mini-macos`, set by the desktop before the first paint). `ui/shell/src/frame/titlebar.ui.test.ts` fails on an ungated one.
-* **In the desktop:** every shell window, main or pop-out, takes its title bar from `crates/mini-desktop/src/titlebar.rs`. macOS keeps its overlay traffic lights and Linux keeps its window manager's frame. Windows is the one frameless platform: `with_decorations(false)` there only, and the shell owns the caption buttons. The crate's tests check that the rule holds per platform. The menu bar is deferred; it will be designed separately.
+* **In the desktop:** every shell window, main or pop-out, takes its title bar from `crates/mini-desktop/src/titlebar.rs`. Native decorations stay on everywhere (on macOS they are the traffic lights), and nothing turns them or their buttons off; the crate's tests check both. A custom title bar on Windows would have to rebuild the Snap Layouts flyout, snapping and the system menu itself, so Mini does not ship one.
 
 ## Accessibility
 

@@ -15,20 +15,17 @@ use tao::window::WindowBuilder;
 pub enum TitleBar {
     /// macOS: transparent, with the content full size beneath it and no title text; the traffic lights float over the shell.
     Overlay,
-    /// Linux: the window manager's own title bar and caption buttons, untouched.
+    /// Windows and Linux: the operating system's own title bar and caption buttons, untouched.
     Native,
-    /// Windows: no native frame. The shell draws its own drag strip and minimize, maximize and close buttons, the way
-    /// macOS' traffic lights sit in the content. Edge resize and Alt+F4 stay with the OS.
-    Frameless,
 }
 
 impl TitleBar {
     /// The title bar for a platform as the shell names it (`window.__MINI__.platform`: `macos`, `windows` or `linux`).
     pub fn for_platform(platform: &str) -> Self {
-        match platform {
-            "macos" => Self::Overlay,
-            "windows" => Self::Frameless,
-            _ => Self::Native,
+        if platform == "macos" {
+            Self::Overlay
+        } else {
+            Self::Native
         }
     }
 
@@ -36,8 +33,6 @@ impl TitleBar {
     pub fn current() -> Self {
         if cfg!(target_os = "macos") {
             Self::Overlay
-        } else if cfg!(windows) {
-            Self::Frameless
         } else {
             Self::Native
         }
@@ -52,10 +47,10 @@ impl TitleBar {
     /// Give a window being built this title bar. Decorations stay on everywhere: on macOS they are the traffic lights,
     /// elsewhere the whole native frame.
     pub fn apply(self, wb: WindowBuilder) -> WindowBuilder {
+        let wb = wb.with_decorations(true);
         match self {
-            Self::Native => wb.with_decorations(true),
-            Self::Overlay => overlay(wb.with_decorations(true)),
-            Self::Frameless => wb.with_decorations(false),
+            Self::Native => wb,
+            Self::Overlay => overlay(wb),
         }
     }
 }
@@ -91,24 +86,16 @@ mod tests {
     #[test]
     fn only_macos_draws_over_the_content() {
         assert_eq!(TitleBar::for_platform("macos"), TitleBar::Overlay);
-        assert_eq!(TitleBar::for_platform("windows"), TitleBar::Frameless);
-        for platform in ["linux", "ios", "android", ""] {
+        for platform in ["windows", "linux", "ios", "android", ""] {
             assert_eq!(TitleBar::for_platform(platform), TitleBar::Native, "{platform}");
         }
         assert!(TitleBar::Overlay.reserves_traffic_lights());
         assert!(!TitleBar::Native.reserves_traffic_lights());
-        assert!(!TitleBar::Frameless.reserves_traffic_lights());
     }
 
     #[test]
     fn this_build_gets_its_platform_title_bar() {
-        let expected = if cfg!(target_os = "macos") {
-            TitleBar::Overlay
-        } else if cfg!(windows) {
-            TitleBar::Frameless
-        } else {
-            TitleBar::Native
-        };
+        let expected = if cfg!(target_os = "macos") { TitleBar::Overlay } else { TitleBar::Native };
         assert_eq!(TitleBar::current(), expected);
     }
 
@@ -119,12 +106,6 @@ mod tests {
             assert!(wb.window.decorations, "{title_bar:?} must keep the native window controls");
             assert!(!wb.window.transparent, "{title_bar:?}: transparency is the caller's choice (glass), not the title bar's");
         }
-    }
-
-    #[test]
-    fn windows_is_frameless_and_only_there() {
-        let wb = TitleBar::Frameless.apply(WindowBuilder::new());
-        assert!(!wb.window.decorations, "Frameless draws no native frame; the shell draws the caption buttons");
     }
 
     /// Window creation needs an event loop, so the call sites are checked as source: every shell window takes its title bar
