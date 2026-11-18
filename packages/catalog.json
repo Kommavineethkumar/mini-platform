@@ -8398,8 +8398,8 @@
   {
     "packageId": "dev.mini.portal",
     "version": "0.1.0",
-    "sha256": "97864847a1dfa658036965946270c70bfc54f766707648b5f6916826bddda178",
-    "size": 265145,
+    "sha256": "672c21e6bf3a2e21c9f33f3fcbc40a11077612c8f63813d5b0d88955041caced",
+    "size": 269669,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
