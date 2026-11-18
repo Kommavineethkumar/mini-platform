@@ -10,13 +10,16 @@
 use super::orgs::{find_project, find_ws};
 use super::{audit, find_org};
 use crate::events::MessageDraft;
+use crate::federation::policy::Peer;
+use crate::federation::wire::FedId;
+use crate::federation::{self, FedCtx, Reach};
 use crate::model::*;
 use crate::perm::{self, Perm, Target};
 use crate::store::Tx;
 use mini_contract::{new_id, now_ms, ErrorCode, MiniError, MiniResult};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub const MAX_BODY_BYTES: usize = 16 * 1024;
 pub const MAX_SUBJECT_BYTES: usize = 256;
@@ -31,7 +34,7 @@ pub const INLINE_EVENT_BYTES: usize = 8 * 1024;
 pub const DEFAULT_PAGE: usize = 50;
 pub const MAX_PAGE: usize = 200;
 const MAX_CLIENT_ID_BYTES: usize = 128;
-const MAX_VIA_CHARS: usize = 60;
+pub(crate) const MAX_VIA_CHARS: usize = 60;
 /// How much of a message a mention notification keeps.
 const NOTIFICATION_CHARS: usize = 1_000;
 /// How much of the last message the mailbox shows.
@@ -208,13 +211,16 @@ fn require_write(tx: &mut dyn Tx, user: &User, org_id: &str, s: &ConversationSco
     Err(coded(MiniError::forbidden("You can read conversations here but not start or write in them."), "read_only", json!({})))
 }
 
-/// The caller's own address: `user:<me>` unless they name one of their bots.
-fn own_address(user: &User, wanted: Option<Address>) -> MiniResult<Address> {
+/// The caller's own address: `user:<me>` unless they name one of their bots. Written with this portal's host, it is the
+/// local address; on another portal it is never the caller's.
+fn own_address(user: &User, wanted: Option<Address>, fed: &FedCtx) -> MiniResult<Address> {
     let a = match wanted {
-        Some(a) => a,
+        Some(a) => fed.localize(a),
         None => Address::user(&user.id).ok_or_else(|| MiniError::internal("this user's id cannot be an address"))?,
     };
-    a.require_local()?;
+    if !fed.enabled {
+        a.require_local()?;
+    }
     if a.owner() != user.id {
         return Err(coded(MiniError::forbidden(format!("You cannot act as {a}.")), "not_your_address", json!({"address": a})));
     }
@@ -232,8 +238,87 @@ fn check_member(tx: &mut dyn Tx, org_id: &str, scope: &ConversationScope, a: &Ad
     if ok {
         Ok(())
     } else {
-        Err(coded(MiniError::invalid(format!("{a} cannot join: nobody in this organization who can see it answers for that address.")), "unknown_member", json!({"address": a})))
+        Err(unknown_member(a))
     }
+}
+
+/// The members outside the org, by where they are reached: another org of this portal (`local`) or another portal. Each
+/// needs federation on, a conversation that can have them (mail or a direct message, org-wide) and the org's policy to
+/// allow their portal (or, here, their org). A local address outside the org counts only when `local` holds it (a person
+/// named to start a conversation, or recorded as outside it); any other is left to `check_member`, as before federation.
+fn outside_members<'a>(
+    tx: &mut dyn Tx,
+    org: &Org,
+    conv: (ConversationKind, &ConversationScope, Option<&FedId>),
+    addresses: impl IntoIterator<Item = &'a Address>,
+    local: &BTreeSet<Address>,
+    fed: &FedCtx,
+) -> MiniResult<BTreeMap<Peer, Vec<Address>>> {
+    let (kind, scope, origin) = conv;
+    let mut out: BTreeMap<Peer, Vec<Address>> = BTreeMap::new();
+    for a in addresses {
+        let peer = match federation::reach(tx, &org.id, a)? {
+            Reach::Here => continue,
+            Reach::Local if !local.contains(a) => continue,
+            Reach::Local => Peer::Local,
+            Reach::Remote(h) => Peer::Remote(h),
+        };
+        if !fed.enabled {
+            return Err(match peer {
+                Peer::Local => unknown_member(a),
+                Peer::Remote(_) => federation::disabled(a),
+            });
+        }
+        if matches!(peer, Peer::Remote(_)) && fed.host.is_none() {
+            return Err(federation::coded(
+                MiniError::invalid("This portal has no public HTTPS address, so it reaches only the other organizations on it."),
+                "federation_unavailable",
+                json!({"address": a}),
+            ));
+        }
+        out.entry(peer).or_default().push(a.clone());
+    }
+    if out.is_empty() {
+        return Ok(out);
+    }
+    let any = out.values().flatten().next().cloned();
+    if kind == ConversationKind::Channel {
+        return Err(federation::coded(
+            MiniError::invalid("A channel is for this organization: write to people outside it by mail or direct message."),
+            "federation_kind",
+            json!({"address": any}),
+        ));
+    }
+    if *scope != ConversationScope::Org {
+        return Err(federation::coded(
+            MiniError::invalid("Mail with people outside this organization is org-wide, not in a workspace or project."),
+            "federation_scope",
+            json!({"address": any}),
+        ));
+    }
+    let policy = federation::org_policy(tx, &org.id)?;
+    for (peer, list) in &out {
+        for a in list {
+            let their_org = match peer {
+                Peer::Local => {
+                    let found = match origin {
+                        Some(o) => federation::recipient_org(tx, o, a)?,
+                        None => federation::receive_org(tx, &a.owner())?,
+                    };
+                    Some(found.ok_or_else(|| unknown_member(a))?.slug)
+                }
+                Peer::Remote(_) => None,
+            };
+            if !policy.reaches(peer, their_org.as_deref()) {
+                return Err(federation::denied(a, peer));
+            }
+        }
+    }
+    Ok(out)
+}
+
+fn unknown_member(a: &Address) -> MiniError {
+    coded(MiniError::invalid(format!("{a} cannot join: nobody in this organization who can see it answers for that address.")), "unknown_member", json!({"address": a}))
 }
 
 // ---------------------------------------------------------------- clean input
@@ -247,7 +332,7 @@ fn clean_client_id(raw: Option<String>) -> MiniResult<Option<String>> {
     }
 }
 
-fn clean_title(raw: Option<String>) -> MiniResult<Option<String>> {
+pub(crate) fn clean_title(raw: Option<String>) -> MiniResult<Option<String>> {
     match raw.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         Some(t) if t.chars().count() > MAX_TITLE_CHARS || t.contains('\0') => {
             Err(MiniError::invalid(format!("A title is at most {MAX_TITLE_CHARS} characters.")))
@@ -256,7 +341,7 @@ fn clean_title(raw: Option<String>) -> MiniResult<Option<String>> {
     }
 }
 
-fn clean_subject(raw: Option<&str>) -> MiniResult<Option<String>> {
+pub(crate) fn clean_subject(raw: Option<&str>) -> MiniResult<Option<String>> {
     match raw.map(str::trim).filter(|s| !s.is_empty()) {
         Some(s) if s.len() > MAX_SUBJECT_BYTES => Err(too_large(
             format!("A subject is at most {MAX_SUBJECT_BYTES} bytes."),
@@ -267,7 +352,7 @@ fn clean_subject(raw: Option<&str>) -> MiniResult<Option<String>> {
     }
 }
 
-fn check_body(body: &str) -> MiniResult<()> {
+pub(crate) fn check_body(body: &str) -> MiniResult<()> {
     if body.trim().is_empty() {
         return Err(MiniError::invalid("Write a message."));
     }
@@ -318,7 +403,7 @@ fn bot_mentions(body: &str) -> Vec<Address> {
 /// message is 0 and ends the run. A bot's is one more than the conversation's latest message when a bot wrote that too,
 /// else 1. A conversation's first message carries on from the latest message any other bot sent this bot within
 /// [`CHAIN_WINDOW_MS`], so bots that answer each other with fresh mail stop as well, in pairs or in a ring.
-fn hops_for(tx: &mut dyn Tx, conv: &ConversationRow, from: &Address, now: i64) -> MiniResult<i64> {
+pub(crate) fn hops_for(tx: &mut dyn Tx, conv: &ConversationRow, from: &Address, now: i64) -> MiniResult<i64> {
     if !from.is_bot() {
         return Ok(0);
     }
@@ -390,7 +475,9 @@ fn answer(tx: &mut dyn Tx, user: &User, c: &ConversationRow) -> MiniResult<Value
     for m in &members {
         let name = match &m.address {
             Address::Bot { bot, .. } => Some(bot.clone()),
-            Address::User { id, .. } => tx.user_by_id(id)?.map(|u| if u.name.trim().is_empty() { u.email } else { u.name }),
+            // A remote address names someone on another portal, never the local user with the same id.
+            Address::User { id, host: None } => tx.user_by_id(id)?.map(|u| if u.name.trim().is_empty() { u.email } else { u.name }),
+            Address::User { .. } => None,
         };
         if let Some(n) = name {
             names.insert(m.address.to_string(), json!(n));
@@ -419,8 +506,9 @@ pub fn list(tx: &mut dyn Tx, user: &User, org_key: &str, q: ListQ) -> MiniResult
 /// `POST /orgs/{org}/conversations`. A retry of the same request with the same `clientId`, or a second direct message
 /// between the same two addresses, answers with the conversation that already exists; a `clientId` reused for another
 /// request is `409 client_id_reused`. Asking for an open channel whose title is taken in that scope joins it: the
-/// caller's own address becomes a member, and the members they name are only for a channel they start.
-pub fn create(tx: &mut dyn Tx, user: &User, org_key: &str, input: ConversationIn) -> MiniResult<Value> {
+/// caller's own address becomes a member, and the members they name are only for a channel they start. With federation on,
+/// mail and direct messages may name people outside the org, on this portal or another (`outside_members`).
+pub fn create(tx: &mut dyn Tx, user: &User, org_key: &str, input: ConversationIn, fed: &FedCtx) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let client_id = clean_client_id(input.client_id)?;
@@ -429,11 +517,14 @@ pub fn create(tx: &mut dyn Tx, user: &User, org_key: &str, input: ConversationIn
         return Err(MiniError::not_found(if matches!(scope, ConversationScope::Project { .. }) { "Project not found." } else { "Workspace not found." }));
     }
     require_write(tx, user, &org.id, &scope)?;
-    let from = own_address(user, input.from)?;
-    for a in &input.members {
-        a.require_local()?;
+    let from = own_address(user, input.from, fed)?;
+    let named: Vec<Address> = input.members.into_iter().map(|a| fed.localize(a)).collect();
+    if !fed.enabled {
+        for a in &named {
+            a.require_local()?;
+        }
     }
-    let mut members: BTreeSet<Address> = input.members.into_iter().collect();
+    let mut members: BTreeSet<Address> = named.into_iter().collect();
     members.insert(from.clone());
     let title = clean_title(input.title)?;
     if input.open && input.kind != ConversationKind::Channel {
@@ -480,7 +571,9 @@ pub fn create(tx: &mut dyn Tx, user: &User, org_key: &str, input: ConversationIn
             return answer(tx, user, &c);
         }
     }
-    for a in &members {
+    let outside = outside_members(tx, &org, (input.kind, &scope, None), &members, &members, fed)?;
+    let outside: BTreeSet<Address> = outside.into_values().flatten().collect();
+    for a in members.iter().filter(|a| !outside.contains(*a)) {
         check_member(tx, &org.id, &scope, a)?;
     }
     if let Some(key) = &dm_key {
@@ -504,6 +597,9 @@ pub fn create(tx: &mut dyn Tx, user: &User, org_key: &str, input: ConversationIn
     };
     let members: Vec<Address> = members.into_iter().collect();
     tx.conversation_insert(&row, &members)?;
+    for a in outside.iter().filter(|a| a.is_local()) {
+        tx.fed_outside_add(&row.id, a)?;
+    }
     audit(
         tx,
         Some(&org.id),
@@ -511,7 +607,7 @@ pub fn create(tx: &mut dyn Tx, user: &User, org_key: &str, input: ConversationIn
         "conversation.create",
         "conversation",
         &row.id,
-        json!({"kind": row.kind, "scope": scope_json(&org.id, &row.scope), "members": members.len(), "open": row.open}),
+        json!({"kind": row.kind, "scope": scope_json(&org.id, &row.scope), "members": members.len(), "open": row.open, "outside": outside.len()}),
     )?;
     answer(tx, user, &row)
 }
@@ -526,7 +622,8 @@ pub fn get(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str) -> MiniResult<
 /// scope) or an org admin adds and removes members; a member takes their own addresses out (once out, they are an outsider
 /// here too: `403 not_a_member`). Adding a member who is there, or removing one who is not, changes nothing. A direct
 /// message keeps its two members.
-pub fn members(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: MembersIn) -> MiniResult<Value> {
+pub fn members(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: MembersIn, fed: &FedCtx) -> MiniResult<Value> {
+    let input = MembersIn { add: input.add.into_iter().map(|a| fed.localize(a)).collect(), remove: input.remove.into_iter().map(|a| fed.localize(a)).collect() };
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let conv = tx.conversation_by_id(id)?.filter(|c| c.org_id == org.id).ok_or_else(not_found)?;
@@ -549,8 +646,10 @@ pub fn members(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: Mem
             ));
         }
     }
-    for a in input.add.iter().chain(&input.remove) {
-        a.require_local()?;
+    if !fed.enabled {
+        for a in input.add.iter().chain(&input.remove) {
+            a.require_local()?;
+        }
     }
     if conv.kind == ConversationKind::Dm && !(input.add.is_empty() && input.remove.is_empty()) {
         return Err(MiniError::invalid("A direct message keeps its two members."));
@@ -561,12 +660,18 @@ pub fn members(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: Mem
     if after > MAX_MEMBERS {
         return Err(too_large(format!("A conversation has at most {MAX_MEMBERS} members."), json!({"members": after, "maxMembers": MAX_MEMBERS})));
     }
-    for a in &add {
+    let origin = federation::origin_of(tx, &conv.id)?;
+    let outside = outside_members(tx, &org, (conv.kind, &conv.scope, Some(&origin)), &add, &add, fed)?;
+    let outside: BTreeSet<Address> = outside.into_values().flatten().collect();
+    for a in add.iter().filter(|a| !outside.contains(*a)) {
         check_member(tx, &org.id, &conv.scope, a)?;
     }
     let now = now_ms();
     for a in &add {
         tx.conversation_add_member(&conv.id, a, now)?;
+        if outside.contains(a) && a.is_local() {
+            tx.fed_outside_add(&conv.id, a)?;
+        }
     }
     for a in &remove {
         tx.conversation_remove_member(&conv.id, a)?;
@@ -595,14 +700,46 @@ pub fn history(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, q: History
             (rows, more)
         }
     };
-    Ok(json!({"conversation": conv.id, "head": conv.head, "messages": rows.iter().map(message_json).collect::<Vec<_>>(), "more": more}))
+    let mut messages = Vec::with_capacity(rows.len());
+    for m in &rows {
+        messages.push(stored_message_json(tx, m)?);
+    }
+    Ok(json!({"conversation": conv.id, "head": conv.head, "messages": messages, "more": more}))
+}
+
+/// [`message_json`] with what federation knows of it: `origin` (the portal it came from, or `local` for another org here)
+/// and `notice` (a "not delivered" the portal wrote, never sent on).
+fn stored_message_json(tx: &mut dyn Tx, m: &MessageRow) -> MiniResult<Value> {
+    let mut v = message_json(m);
+    if let Some(origin) = tx.fed_message_key(&m.id)?.and_then(|k| FedId::parse(&k)) {
+        v["origin"] = json!(origin.portal);
+    } else if let Some(n) = tx.fed_notice(&m.id)? {
+        v["notice"] = n;
+    }
+    Ok(v)
+}
+
+/// `message.created` for message `message` (its JSON) in `conv`: the whole message while it is small enough.
+pub(crate) fn draft(conv: &ConversationRow, actor_id: &str, message: Value) -> MessageDraft {
+    let seq = message["seq"].clone();
+    let mut data = json!({"conversation": conv.id, "seq": seq, "kind": conv.kind, "message": message});
+    if data.to_string().len() > INLINE_EVENT_BYTES {
+        data = json!({"conversation": conv.id, "seq": seq, "kind": conv.kind});
+    }
+    let (workspace_id, project_id) = match &conv.scope {
+        ConversationScope::Org => (None, None),
+        ConversationScope::Workspace(w) => (Some(w.clone()), None),
+        ConversationScope::Project { workspace, project } => (Some(workspace.clone()), Some(project.clone())),
+    };
+    MessageDraft { org_id: conv.org_id.clone(), actor_id: actor_id.to_string(), conversation_id: conv.id.clone(), workspace_id, project_id, data }
 }
 
 /// `POST …/{id}/messages`. Returns the answer and, for a new message, the `message.created` event to publish once the
-/// transaction has committed. A retry with the same `clientId` returns the stored message and announces nothing.
-pub fn send(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: MessageIn) -> MiniResult<(Value, Option<MessageDraft>)> {
+/// transaction has committed. A retry with the same `clientId` returns the stored message and announces nothing. A message
+/// for members outside the org is queued for them in the same transaction (`federation::outbox`).
+pub fn send(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: MessageIn, fed: &FedCtx) -> MiniResult<(Value, Option<MessageDraft>)> {
     let Open { conv, mut members } = open(tx, user, org_key, id)?;
-    let from = own_address(user, input.from)?;
+    let from = own_address(user, input.from, fed)?;
     if !members.iter().any(|m| m.address == from) {
         return Err(not_a_member(format!("{from} is not in this conversation.")));
     }
@@ -618,6 +755,11 @@ pub fn send(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: Messag
     }
     require_write(tx, user, &conv.org_id, &conv.scope)?;
     check_body(&input.body)?;
+    let org = tx.org_by_id(&conv.org_id)?.ok_or_else(not_found)?;
+    let origin = federation::origin_of(tx, &conv.id)?;
+    let recorded: BTreeSet<Address> = tx.fed_outside(&conv.id)?.into_iter().collect();
+    let others: Vec<&Address> = members.iter().map(|m| &m.address).filter(|a| **a != from).collect();
+    let outside = outside_members(tx, &org, (conv.kind, &conv.scope, Some(&origin)), others, &recorded, fed)?;
     let via = match &from {
         // The bot is named by its address; whatever the client sends as `via` cannot disguise it.
         Address::Bot { bot, .. } => Some(bot.clone()),
@@ -671,6 +813,7 @@ pub fn send(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: Messag
     };
     tx.message_insert(&m)?;
     tx.conversation_mark_read(&conv.id, &from, m.seq)?;
+    federation::outbox::enqueue(tx, &org, &conv, &m, outside)?;
     for person in &people {
         // Anyone who can see an open channel's scope may join it, so a mention brings them in to read it.
         if conv.open && members.len() < MAX_MEMBERS && !answers_for(person, &members) && sees_scope(tx, person, &conv.org_id, &conv.scope)? {
@@ -686,23 +829,14 @@ pub fn send(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: Messag
     }
 
     let message = message_json(&m);
-    let mut data = json!({"conversation": conv.id, "seq": m.seq, "kind": conv.kind, "message": message});
-    if data.to_string().len() > INLINE_EVENT_BYTES {
-        data = json!({"conversation": conv.id, "seq": m.seq, "kind": conv.kind});
-    }
-    let (workspace_id, project_id) = match &conv.scope {
-        ConversationScope::Org => (None, None),
-        ConversationScope::Workspace(w) => (Some(w.clone()), None),
-        ConversationScope::Project { workspace, project } => (Some(workspace.clone()), Some(project.clone())),
-    };
-    let draft = MessageDraft { org_id: conv.org_id.clone(), actor_id: user.id.clone(), conversation_id: conv.id.clone(), workspace_id, project_id, data };
-    Ok((json!({"message": message}), Some(draft)))
+    let event = draft(&conv, &user.id, message.clone());
+    Ok((json!({"message": message}), Some(event)))
 }
 
 /// `POST …/{id}/read {seq?, as?}`: moves the read mark of one of the caller's addresses forward (to the head by default).
-pub fn mark_read(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: ReadIn) -> MiniResult<Value> {
+pub fn mark_read(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: ReadIn, fed: &FedCtx) -> MiniResult<Value> {
     let Open { conv, members } = open(tx, user, org_key, id)?;
-    let who = own_address(user, input.as_address)?;
+    let who = own_address(user, input.as_address, fed)?;
     let Some(member) = members.iter().find(|m| m.address == who) else {
         return Err(not_a_member(format!("{who} is not in this conversation.")));
     };
@@ -714,12 +848,10 @@ pub fn mark_read(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: R
 
 /// `GET /orgs/{org}/mailbox?as=`: mail where an address the caller answers for (only `as`, when given) is a member,
 /// unread first, then the most recent.
-pub fn mailbox(tx: &mut dyn Tx, user: &User, org_key: &str, q: MailboxQ) -> MiniResult<Value> {
+pub fn mailbox(tx: &mut dyn Tx, user: &User, org_key: &str, q: MailboxQ, fed: &FedCtx) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
-    if let Some(a) = &q.as_address {
-        own_address(user, Some(a.clone()))?;
-    }
+    let q = MailboxQ { as_address: q.as_address.map(|a| own_address(user, Some(a), fed)).transpose()? };
     let mut items = Vec::new();
     for c in tx.conversations_for_owner(&org.id, &user.id, Some(ConversationKind::Mail))? {
         let members = tx.conversation_members(&c.id)?;
@@ -760,12 +892,18 @@ mod tests {
     #[test]
     fn own_address_refuses_another_portal_before_anything_else() {
         let me = User { id: "usr_1".into(), email: "a@b.c".into(), name: "A".into(), is_operator: false, created_at: 0 };
-        assert_eq!(own_address(&me, None).unwrap(), Address::user("usr_1").unwrap());
-        assert!(own_address(&me, Some(Address::bot("usr_1", "b").unwrap())).is_ok());
-        let remote = own_address(&me, Address::parse("bot:usr_1/b@other.test")).unwrap_err();
+        let off = FedCtx::off();
+        assert_eq!(own_address(&me, None, &off).unwrap(), Address::user("usr_1").unwrap());
+        assert!(own_address(&me, Some(Address::bot("usr_1", "b").unwrap()), &off).is_ok());
+        let remote = own_address(&me, Address::parse("bot:usr_1/b@other.test"), &off).unwrap_err();
         assert_eq!(remote.detail.unwrap()["code"], "federation_disabled");
-        let other = own_address(&me, Some(Address::bot("usr_2", "b").unwrap())).unwrap_err();
+        let other = own_address(&me, Some(Address::bot("usr_2", "b").unwrap()), &off).unwrap_err();
         assert_eq!(other.detail.unwrap()["code"], "not_your_address");
+        // with federation on, another portal's bot is still not mine, and this portal's host is this portal
+        let on = FedCtx { enabled: true, host: crate::model::Host::parse("me.test") };
+        let remote = own_address(&me, Address::parse("bot:usr_1/b@other.test"), &on).unwrap_err();
+        assert_eq!(remote.detail.unwrap()["code"], "not_your_address");
+        assert_eq!(own_address(&me, Address::parse("bot:usr_1/b@me.test"), &on).unwrap(), Address::bot("usr_1", "b").unwrap());
     }
 
     #[test]

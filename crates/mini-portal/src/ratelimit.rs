@@ -1,5 +1,7 @@
 //! Token-bucket rate limiting for the unauthenticated endpoints (S6d): `/auth/login`, `/auth/register`
-//! and `/invites/{token}/preview`, plus a per-account failure budget for logins.
+//! and `/invites/{token}/preview`, plus a per-account failure budget for logins. The federation inbox is limited per
+//! client address before a request's signature is checked, then per remote portal and per remote sender (a portal's
+//! other orgs, through the loopback, count as `local/<org>`).
 //!
 //! A bucket holds up to `burst` tokens and gets one back every `refill_every`. A request takes one; with
 //! none left it is refused with `429 rate_limited`, a `Retry-After` header (whole seconds, at least 1) and
@@ -34,6 +36,12 @@ pub enum Class {
     Login,
     Register,
     InvitePreview,
+    /// `POST /fed/v1/inbox`, per client address, before the signature is checked.
+    FedInbox,
+    /// Deliveries from one portal (`local/<org>` for an org of this one), after the signature checked out.
+    FedPortal,
+    /// Deliveries from one remote sender address.
+    FedSender,
 }
 
 impl Class {
@@ -42,6 +50,9 @@ impl Class {
             Class::Login => "login",
             Class::Register => "register",
             Class::InvitePreview => "invite-preview",
+            Class::FedInbox => "fed-inbox",
+            Class::FedPortal => "fed-portal",
+            Class::FedSender => "fed-sender",
         }
     }
 }
@@ -55,6 +66,9 @@ pub struct RateLimits {
     pub invite_preview: Bucket,
     /// Failed logins per account (email), whatever the address: credential stuffing from many addresses.
     pub login_failures: Bucket,
+    pub fed_inbox: Bucket,
+    pub fed_portal: Bucket,
+    pub fed_sender: Bucket,
     /// Trust the last `X-Forwarded-For` entry as the client address (only behind your own reverse proxy).
     pub trust_proxy: bool,
 }
@@ -67,6 +81,9 @@ impl Default for RateLimits {
             register: Bucket::new(20, Duration::from_secs(3)),
             invite_preview: Bucket::new(30, Duration::from_secs(2)),
             login_failures: Bucket::new(8, Duration::from_secs(60)),
+            fed_inbox: Bucket::new(600, Duration::from_millis(100)),
+            fed_portal: Bucket::new(300, Duration::from_millis(200)),
+            fed_sender: Bucket::new(30, Duration::from_secs(2)),
             trust_proxy: false,
         }
     }
@@ -92,6 +109,9 @@ impl RateLimits {
             Class::Login => self.login,
             Class::Register => self.register,
             Class::InvitePreview => self.invite_preview,
+            Class::FedInbox => self.fed_inbox,
+            Class::FedPortal => self.fed_portal,
+            Class::FedSender => self.fed_sender,
         }
     }
 }

@@ -373,6 +373,43 @@ DROP TABLE org_notifications;
 ALTER TABLE org_notifications_kinds RENAME TO org_notifications;
 CREATE INDEX IF NOT EXISTS org_notifications_inbox ON org_notifications(org_id,recipient_id,created_at DESC);
 "#,
+    // Federation (docs/design/company-and-federation.md § 3). An org's policy; the org a person receives outside mail in;
+    // which conversations are copies of one that started elsewhere (`<portal>/<id>`, `local/<id>` for another org here)
+    // and which of their messages came from where (stored once per copy); "not delivered" notices; the outbox; the people
+    // of this portal outside the org a conversation was opened to (so a former member is never one); and the nonces of
+    // signed requests, kept for the skew window. In tables of their own, so conversations and messages keep
+    // their columns.
+    r#"
+CREATE TABLE IF NOT EXISTS fed_org_policy(
+  org_id TEXT PRIMARY KEY REFERENCES orgs(id) ON DELETE CASCADE,
+  enabled INTEGER NOT NULL DEFAULT 0, allow_json TEXT NOT NULL DEFAULT '[]', deny_json TEXT NOT NULL DEFAULT '[]',
+  updated_by TEXT NOT NULL, updated_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS fed_user_settings(
+  user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  receive_org_id TEXT NULL REFERENCES orgs(id) ON DELETE SET NULL, updated_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS fed_conversations(
+  conversation_id TEXT PRIMARY KEY REFERENCES conversations(id) ON DELETE CASCADE,
+  org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE, origin TEXT NOT NULL,
+  UNIQUE(org_id, origin));
+CREATE INDEX IF NOT EXISTS fed_conversations_origin ON fed_conversations(origin);
+CREATE TABLE IF NOT EXISTS fed_messages(
+  conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+  key TEXT NOT NULL, message_id TEXT NOT NULL UNIQUE REFERENCES messages(id) ON DELETE CASCADE,
+  PRIMARY KEY(conversation_id, key));
+CREATE TABLE IF NOT EXISTS fed_notices(
+  message_id TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE, detail_json TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS fed_outbox(
+  id TEXT PRIMARY KEY, org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+  conversation_id TEXT NOT NULL, message_id TEXT NOT NULL, dest TEXT NOT NULL, payload TEXT NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, next_at INTEGER NOT NULL,
+  state TEXT NOT NULL DEFAULT 'pending' CHECK(state IN ('pending','delivered','refused','failed')), last_error TEXT NULL,
+  UNIQUE(message_id, dest));
+CREATE INDEX IF NOT EXISTS fed_outbox_due ON fed_outbox(state, next_at);
+CREATE TABLE IF NOT EXISTS fed_outside(
+  conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE, address TEXT NOT NULL,
+  PRIMARY KEY(conversation_id, address));
+CREATE TABLE IF NOT EXISTS fed_nonces(host TEXT NOT NULL, nonce TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(host, nonce));
+"#,
 ];
 
 /// The `user_version` of a database with every migration applied. Migrations are appended and renumbered when branches
@@ -1139,6 +1176,26 @@ fn message_row(r: &Row) -> rusqlite::Result<MessageRow> {
         reply_to: r.get(10)?,
         hops: r.get(11)?,
         at: r.get(12)?,
+    })
+}
+
+const OUTBOX_COLS: &str = "id, org_id, conversation_id, message_id, dest, payload, attempts, created_at, next_at, state, last_error";
+
+fn outbox_row(r: &Row) -> rusqlite::Result<crate::federation::OutboxRow> {
+    let bad = |i: usize, e: MiniError| rusqlite::Error::FromSqlConversionFailure(i, rusqlite::types::Type::Text, Box::new(e));
+    let dest: String = r.get(4)?;
+    Ok(crate::federation::OutboxRow {
+        id: r.get(0)?,
+        org_id: r.get(1)?,
+        conversation_id: r.get(2)?,
+        message_id: r.get(3)?,
+        dest: crate::federation::policy::Peer::parse(&dest).ok_or_else(|| bad(4, MiniError::internal(format!("stored destination '{dest}' is malformed"))))?,
+        payload: r.get(5)?,
+        attempts: r.get(6)?,
+        created_at: r.get(7)?,
+        next_at: r.get(8)?,
+        state: parse_col(r, 9, crate::federation::OutboxState::parse)?,
+        last_error: r.get(10)?,
     })
 }
 
@@ -2868,6 +2925,116 @@ impl Tx for SqliteTx<'_> {
         )?;
         rows.reverse();
         Ok(rows)
+    }
+
+    // ---------------------------------------------------------------- federation (docs/design/company-and-federation.md § 3)
+
+    fn fed_policy(&mut self, org_id: &str) -> MiniResult<Option<crate::federation::PolicyRow>> {
+        self.one(
+            "SELECT org_id, enabled, allow_json, deny_json, updated_by, updated_at FROM fed_org_policy WHERE org_id = ?1",
+            params![org_id],
+            |r| {
+                let list = |i: usize| -> rusqlite::Result<Vec<String>> { Ok(serde_json::from_str(&r.get::<_, String>(i)?).unwrap_or_default()) };
+                Ok(crate::federation::PolicyRow {
+                    org_id: r.get(0)?,
+                    policy: crate::federation::policy::OrgPolicy::from_stored(r.get::<_, i64>(1)? != 0, &list(2)?, &list(3)?),
+                    updated_by: r.get(4)?,
+                    updated_at: r.get(5)?,
+                })
+            },
+        )
+    }
+    fn fed_put_policy(&mut self, row: &crate::federation::PolicyRow) -> MiniResult<()> {
+        let list = |l: &[crate::federation::policy::Entry]| js(&l.iter().map(|e| e.to_string()).collect::<Vec<_>>());
+        self.exec(
+            "INSERT INTO fed_org_policy(org_id, enabled, allow_json, deny_json, updated_by, updated_at) VALUES (?1,?2,?3,?4,?5,?6) \
+             ON CONFLICT(org_id) DO UPDATE SET enabled = ?2, allow_json = ?3, deny_json = ?4, updated_by = ?5, updated_at = ?6",
+            params![row.org_id, row.policy.enabled as i64, list(&row.policy.allow), list(&row.policy.deny), row.updated_by, row.updated_at],
+        )?;
+        Ok(())
+    }
+    fn fed_receive_org(&mut self, user_id: &str) -> MiniResult<Option<String>> {
+        Ok(self.one("SELECT receive_org_id FROM fed_user_settings WHERE user_id = ?1", params![user_id], |r| r.get::<_, Option<String>>(0))?.flatten())
+    }
+    fn fed_put_receive_org(&mut self, user_id: &str, org_id: Option<&str>, at: i64) -> MiniResult<()> {
+        self.exec(
+            "INSERT INTO fed_user_settings(user_id, receive_org_id, updated_at) VALUES (?1,?2,?3) \
+             ON CONFLICT(user_id) DO UPDATE SET receive_org_id = ?2, updated_at = ?3",
+            params![user_id, org_id, at],
+        )?;
+        Ok(())
+    }
+    fn fed_copy_insert(&mut self, conversation_id: &str, org_id: &str, origin: &str) -> MiniResult<()> {
+        self.exec("INSERT INTO fed_conversations(conversation_id, org_id, origin) VALUES (?1,?2,?3)", params![conversation_id, org_id, origin])?;
+        Ok(())
+    }
+    fn fed_copy_by_origin(&mut self, org_id: &str, origin: &str) -> MiniResult<Option<String>> {
+        self.one("SELECT conversation_id FROM fed_conversations WHERE org_id = ?1 AND origin = ?2", params![org_id, origin], |r| r.get(0))
+    }
+    fn fed_copies(&mut self, origin: &str) -> MiniResult<Vec<(String, String)>> {
+        self.many("SELECT conversation_id, org_id FROM fed_conversations WHERE origin = ?1 ORDER BY conversation_id", params![origin], |r| Ok((r.get(0)?, r.get(1)?)))
+    }
+    fn fed_copy_origin(&mut self, conversation_id: &str) -> MiniResult<Option<String>> {
+        self.one("SELECT origin FROM fed_conversations WHERE conversation_id = ?1", params![conversation_id], |r| r.get(0))
+    }
+    fn fed_message_insert(&mut self, conversation_id: &str, key: &str, message_id: &str) -> MiniResult<()> {
+        self.exec("INSERT INTO fed_messages(conversation_id, key, message_id) VALUES (?1,?2,?3)", params![conversation_id, key, message_id])?;
+        Ok(())
+    }
+    fn fed_message_by_key(&mut self, conversation_id: &str, key: &str) -> MiniResult<Option<String>> {
+        self.one("SELECT message_id FROM fed_messages WHERE conversation_id = ?1 AND key = ?2", params![conversation_id, key], |r| r.get(0))
+    }
+    fn fed_message_key(&mut self, message_id: &str) -> MiniResult<Option<String>> {
+        self.one("SELECT key FROM fed_messages WHERE message_id = ?1", params![message_id], |r| r.get(0))
+    }
+    fn fed_notice_insert(&mut self, message_id: &str, detail: &Value) -> MiniResult<()> {
+        self.exec("INSERT INTO fed_notices(message_id, detail_json) VALUES (?1,?2)", params![message_id, js(detail)])?;
+        Ok(())
+    }
+    fn fed_notice(&mut self, message_id: &str) -> MiniResult<Option<Value>> {
+        self.one("SELECT detail_json FROM fed_notices WHERE message_id = ?1", params![message_id], |r| json_col(r, 0))
+    }
+    fn fed_outbox_insert(&mut self, row: &crate::federation::OutboxRow) -> MiniResult<()> {
+        self.exec(
+            &format!("INSERT OR IGNORE INTO fed_outbox({OUTBOX_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)"),
+            params![
+                row.id, row.org_id, row.conversation_id, row.message_id, row.dest.as_str(), row.payload, row.attempts,
+                row.created_at, row.next_at, row.state.as_str(), row.last_error
+            ],
+        )?;
+        Ok(())
+    }
+    fn fed_outbox_due(&mut self, now: i64, limit: usize) -> MiniResult<Vec<crate::federation::OutboxRow>> {
+        self.many(
+            &format!("SELECT {OUTBOX_COLS} FROM fed_outbox WHERE state = 'pending' AND next_at <= ?1 ORDER BY next_at, rowid LIMIT ?2"),
+            params![now, limit as i64],
+            outbox_row,
+        )
+    }
+    fn fed_outbox_for_message(&mut self, message_id: &str) -> MiniResult<Vec<crate::federation::OutboxRow>> {
+        self.many(&format!("SELECT {OUTBOX_COLS} FROM fed_outbox WHERE message_id = ?1 ORDER BY dest"), params![message_id], outbox_row)
+    }
+    fn fed_outbox_update(&mut self, id: &str, state: crate::federation::OutboxState, attempts: i64, next_at: i64, last_error: Option<&str>) -> MiniResult<()> {
+        self.exec(
+            "UPDATE fed_outbox SET state = ?2, attempts = ?3, next_at = ?4, last_error = ?5 WHERE id = ?1",
+            params![id, state.as_str(), attempts, next_at, last_error],
+        )?;
+        Ok(())
+    }
+    fn fed_outside_add(&mut self, conversation_id: &str, address: &Address) -> MiniResult<()> {
+        self.exec("INSERT OR IGNORE INTO fed_outside(conversation_id, address) VALUES (?1,?2)", params![conversation_id, address.to_string()])?;
+        Ok(())
+    }
+    fn fed_outside(&mut self, conversation_id: &str) -> MiniResult<Vec<Address>> {
+        self.many("SELECT address FROM fed_outside WHERE conversation_id = ?1 ORDER BY address", params![conversation_id], |r| parse_col(r, 0, address_of))
+    }
+    fn fed_nonce_seen(&mut self, host: &str, nonce: &str, at: i64) -> MiniResult<bool> {
+        Ok(self.exec("INSERT OR IGNORE INTO fed_nonces(host, nonce, at) VALUES (?1,?2,?3)", params![host, nonce, at])? == 0)
+    }
+    fn fed_sweep(&mut self, nonces_before: i64, done_before: i64) -> MiniResult<()> {
+        self.exec("DELETE FROM fed_nonces WHERE at < ?1", params![nonces_before])?;
+        self.exec("DELETE FROM fed_outbox WHERE state <> 'pending' AND next_at < ?1", params![done_before])?;
+        Ok(())
     }
 
     fn table_count(&mut self, table: CountTable) -> MiniResult<i64> {

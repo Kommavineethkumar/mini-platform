@@ -113,6 +113,8 @@ async fn real_host_and_real_portal_relay_end_to_end() {
         seed_demo: false,
         closed: Some(false),
         seed_packages: vec![],
+        federation: None,
+        federation_insecure_local: None,
     })
     .await
     .unwrap();

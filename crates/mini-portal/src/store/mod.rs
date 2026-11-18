@@ -386,6 +386,38 @@ pub trait Tx {
     /// The latest message any bot but `to` sent at or after `since` into a conversation of `org` that `to` is a member of.
     fn message_latest_bot_to(&mut self, org: &str, to: &Address, since: i64) -> MiniResult<Option<MessageRow>>;
 
+    // federation (docs/design/company-and-federation.md § 3)
+    fn fed_policy(&mut self, org_id: &str) -> MiniResult<Option<crate::federation::PolicyRow>>;
+    fn fed_put_policy(&mut self, row: &crate::federation::PolicyRow) -> MiniResult<()>;
+    /// The org a person chose to receive outside mail in (it may no longer be one they are active in).
+    fn fed_receive_org(&mut self, user_id: &str) -> MiniResult<Option<String>>;
+    fn fed_put_receive_org(&mut self, user_id: &str, org_id: Option<&str>, at: i64) -> MiniResult<()>;
+    /// Marks `conversation_id` as org `org_id`'s copy of the conversation that started at `origin` (`<portal>/<id>`).
+    fn fed_copy_insert(&mut self, conversation_id: &str, org_id: &str, origin: &str) -> MiniResult<()>;
+    fn fed_copy_by_origin(&mut self, org_id: &str, origin: &str) -> MiniResult<Option<String>>;
+    /// Every copy of the conversation that started at `origin`: `(conversation, org)`.
+    fn fed_copies(&mut self, origin: &str) -> MiniResult<Vec<(String, String)>>;
+    fn fed_copy_origin(&mut self, conversation_id: &str) -> MiniResult<Option<String>>;
+    /// A message that came from elsewhere, under its `<origin>/<message id>`.
+    fn fed_message_insert(&mut self, conversation_id: &str, key: &str, message_id: &str) -> MiniResult<()>;
+    fn fed_message_by_key(&mut self, conversation_id: &str, key: &str) -> MiniResult<Option<String>>;
+    fn fed_message_key(&mut self, message_id: &str) -> MiniResult<Option<String>>;
+    fn fed_notice_insert(&mut self, message_id: &str, detail: &serde_json::Value) -> MiniResult<()>;
+    fn fed_notice(&mut self, message_id: &str) -> MiniResult<Option<serde_json::Value>>;
+    /// Ignored when the message already has a row for that destination.
+    fn fed_outbox_insert(&mut self, row: &crate::federation::OutboxRow) -> MiniResult<()>;
+    fn fed_outbox_due(&mut self, now: i64, limit: usize) -> MiniResult<Vec<crate::federation::OutboxRow>>;
+    fn fed_outbox_for_message(&mut self, message_id: &str) -> MiniResult<Vec<crate::federation::OutboxRow>>;
+    fn fed_outbox_update(&mut self, id: &str, state: crate::federation::OutboxState, attempts: i64, next_at: i64, last_error: Option<&str>) -> MiniResult<()>;
+    /// Someone on this portal outside the conversation's org whom it was opened to: they get its messages through the
+    /// loopback. A former member of the org is never one, so they stop getting its messages as before.
+    fn fed_outside_add(&mut self, conversation_id: &str, address: &Address) -> MiniResult<()>;
+    fn fed_outside(&mut self, conversation_id: &str) -> MiniResult<Vec<Address>>;
+    /// Records a signed request's nonce; `true` when it was already there (a replay).
+    fn fed_nonce_seen(&mut self, host: &str, nonce: &str, at: i64) -> MiniResult<bool>;
+    /// Forgets nonces older than `nonces_before` and finished outbox rows older than `done_before`.
+    fn fed_sweep(&mut self, nonces_before: i64, done_before: i64) -> MiniResult<()>;
+
     /// Audit rows written through this transaction so far, drained. The [`Store`] turns them into
     /// real-time events once the transaction has committed.
     fn take_audit_log(&mut self) -> Vec<AuditRow>;
