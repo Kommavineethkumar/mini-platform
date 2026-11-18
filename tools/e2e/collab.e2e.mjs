@@ -926,6 +926,100 @@ async function messagesGrant() {
   return m;
 }
 
+// ---- Portal's Messages view (apps/portal/src/sections/Messages.tsx) in the real shell. Self-contained: it installs Portal on
+// A and B with collab.messages, whatever --app is.
+const PORTAL = "dev.mini.portal";
+/**
+ * B starts a channel with A and, once A's open Portal Messages view shows it, writes in it through mini.messages as Portal
+ * does (Portal's own token): the message must appear in A's open thread without a reload. A then answers from the view's
+ * composer and B's history has it. Screenshots: full width, 560 px dark, 320 px.
+ */
+async function portalMessagesUi() {
+  const CHROME = process.env.CHROME ?? (process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "/usr/bin/google-chrome");
+  if (!existsSync(CHROME)) throw new Inconclusive(`Chrome not found at ${CHROME} (set CHROME=)`);
+  const pkg = resolve(root, "packages", `${PORTAL}.minipkg`);
+  if (!existsSync(pkg)) throw new Inconclusive(`packages/${PORTAL}.minipkg is missing: pack Portal (node tools/pack-apps.mjs --apps portal)`);
+  const m = (metrics.scenarios["portal-messages-ui"] = { screenshots: [] });
+  const install = async (h) => {
+    const { json: r } = await h.call("POST", "/api/v1/apps/install", { source: { kind: "file", path: pkg } });
+    if (r.status === "review") await h.call("POST", "/api/v1/apps/install/confirm", { reviewId: r.review.id, grants: r.review.capabilities.filter((c) => !c.autoGranted).map((c) => c.id) });
+    return secret((await h.call("POST", `/api/v1/apps/${PORTAL}/token`, {})).json.token);
+  };
+  await install(A);
+  const tb = await install(B);
+  const probe = await B.call("GET", `/api/v1/messages/conversations?account=${enc(B.acct)}&org=${enc(ORG)}`, undefined, { token: tb, allow: ["*"] });
+  must(probe.status === 200, `Portal cannot use team messages after its install: ${probe.status} ${probe.json?.error?.code ?? ""}`);
+  const alice = `user:${await userOf(A)}`;
+  const mb = await sdkMessages(B, tb);
+  const browser = await (await import("playwright-core")).chromium.launch({ executablePath: CHROME, args: ["--no-sandbox"] });
+  // The app's frame paints on its own: give it a moment so the picture is of what the checks just saw.
+  const shot = async (page, name) => { await sleep(600); await page.screenshot({ path: join(out, name) }); m.screenshots.push(name); };
+  try {
+    const title = `portal-ui-${run}`;
+    const ch = await mb.api.create({ kind: "channel", title, scope: { kind: "workspace", id: WS }, members: [alice] });
+    // Something of each kind in A's list: a direct message and mail from Bob.
+    const dm = await mb.api.create({ kind: "dm", members: [alice] });
+    await mb.api.open(dm.id).send({ body: "Have you got a minute for the launch checklist?" });
+    await mb.api.mail.send({ to: [alice], subject: `Launch notes ${run}`, body: "The draft is in the Studio workspace. Comments by Friday, please." });
+    const page = await browser.newPage({ viewport: { width: 1280, height: 820 } });
+    await page.goto(A.url);
+    await page.getByRole("complementary", { name: "Sidebar" }).waitFor({ timeout: 30000 });
+    const fav = page.getByRole("toolbar", { name: "Favourites and apps" }).getByRole("button", { name: "Portal", exact: true });
+    if (await fav.count()) await fav.click({ timeout: 15000 });
+    else { await page.getByRole("button", { name: /All apps/ }).first().click(); await page.getByRole("dialog").getByRole("button", { name: "Portal", exact: true }).first().click({ timeout: 15000 }); }
+    const frame = () => page.frames().filter((x) => x !== page.mainFrame() && !x.isDetached() && x.url().includes(`/apps/${PORTAL}/`)).at(-1);
+    const f = await until("the Portal frame", frame, 30000, 100);
+    await f.getByText("Messages", { exact: true }).first().click({ timeout: 30000 });
+    const row = f.getByRole("button", { name: new RegExp(`^Channel: ${title}`) });
+    await row.click({ timeout: 20000 });
+    const log = f.getByRole("log", { name: `Messages in ${title}` });
+    await log.waitFor({ timeout: 15000 });
+    await sleep(800); // the thread subscribes as it opens
+    const text = `Hello from Bob ${run}`, t = now();
+    const sent = await mb.api.open(ch.id).send({ body: `${text} @{${alice}}` });
+    must(!sent.pending, "B's message was not stored", sent);
+    m.shownLiveMs = await log.locator(".msg-item", { hasText: text }).waitFor({ timeout: 10000 }).then(() => r1(now() - t)).catch(() => null);
+    if (m.shownLiveMs == null) await shot(page, "portal-messages-ui-missing.png");
+    must(m.shownLiveMs != null, "A's open Portal Messages view did not show B's message within 10 s", m);
+    m.mentionShown = (await log.locator(".msg-item", { hasText: text }).locator(".msg-mention[data-me]").count()) === 1;
+    must(m.mentionShown, "B's mention of A is not shown as a mention of A", m);
+    // A answers from the composer: Enter sends.
+    const answer = `Thanks Bob ${run}`;
+    await f.getByRole("combobox", { name: "Message" }).fill(answer);
+    await f.getByRole("combobox", { name: "Message" }).press("Enter");
+    const got = await until("A's answer in B's history", async () => (await mb.api.open(ch.id).history()).find((x) => !x.pending && x.body === answer && x.from === alice), 10000, 200).catch(() => null);
+    m.composerSent = !!got;
+    must(got, "A's answer from the composer never reached the channel", m);
+    await log.locator(".msg-item", { hasText: answer }).waitFor({ timeout: 10000 });
+    await shot(page, "portal-messages-1280.png");
+    // Mail to another portal while this one has no federation: the dialog says why, in words.
+    await f.getByRole("button", { name: "New", exact: true }).click();
+    const dlg = f.getByRole("dialog");
+    await dlg.getByRole("tab", { name: "Mail", exact: true }).click();
+    await dlg.getByRole("combobox", { name: "To" }).fill("user:zed@partner.example");
+    await dlg.getByRole("combobox", { name: "To" }).press("Enter");
+    m.remoteRefused = await dlg.getByRole("alert").filter({ hasText: "does not exchange mail with other organisations" }).waitFor({ timeout: 5000 }).then(() => true).catch(() => false);
+    await shot(page, "portal-messages-1280-remote-refused.png");
+    must(m.remoteRefused, "the new-mail dialog did not refuse a remote address on a portal without federation", m);
+    await dlg.getByRole("button", { name: "Cancel", exact: true }).click();
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.setViewportSize({ width: 560, height: 820 });
+    await sleep(800);
+    await shot(page, "portal-messages-560-dark.png");
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.setViewportSize({ width: 320, height: 700 });
+    await sleep(800);
+    await shot(page, "portal-messages-320.png");
+    await f.getByRole("button", { name: "All conversations" }).click();
+    await f.getByRole("button", { name: new RegExp(`^Channel: ${title}`) }).waitFor({ timeout: 5000 });
+    await shot(page, "portal-messages-320-list.png");
+    return m;
+  } catch (e) {
+    for (const [i, p] of browser.contexts().flatMap((c) => c.pages()).entries()) await p.screenshot({ path: join(out, `portal-messages-ui-fail-${i}.png`) }).catch(() => {});
+    throw e;
+  } finally { mb.close(); await browser.close(); }
+}
+
 // ---- bot mail on a real host: the Agent app, its MailWatcher in a real Agent view, and a scripted model (test only).
 const AGENT = "dev.mini.agent";
 /**
@@ -1853,6 +1947,8 @@ const SCENARIOS = [
   { name: "messages-own-bots", run: messagesOwnBots },
   { name: "messages-nonmember", run: messagesNonmember },
   { name: "messages-grant", run: messagesGrant },
+  // Portal's Messages view in the real shell (Chrome): installs Portal itself, so it runs with any --app.
+  { name: "portal-messages-ui", run: portalMessagesUi },
   // ---- company
   { name: "org-assign-notify", run: orgAssignNotify },
   { name: "org-manager-cycle", run: orgManagerCycle },
@@ -1992,6 +2088,8 @@ if (FK?.cachedPeerMs != null) lines.push(`fed-lockout: cached peer answered in $
 if (FB?.stages) lines.push(`fed-bot-remote: ${Object.entries(FB.stages).map(([k, v]) => `${k} ${typeof v === "object" ? JSON.stringify(v) : v}`).join("; ")}`);
 const CE = metrics.scenarios["company-end-to-end"];
 if (CE?.stages) lines.push(`company-end-to-end: ${Object.entries(CE.stages).map(([k, v]) => `${k} ${typeof v === "object" ? JSON.stringify(v) : v}`).join("; ")}`);
+const PM = metrics.scenarios["portal-messages-ui"];
+if (PM?.shownLiveMs != null) lines.push(`portal-messages-ui: B's message in A's open Portal Messages thread live after ${PM.shownLiveMs} ms (mention shown ${PM.mentionShown}); A's answer from the composer stored ${PM.composerSent}; screenshots ${PM.screenshots.join(", ")}`);
 if (MG?.undeclared) lines.push(`messages-grant: ${MG.undeclared.app} (never asked) ${MG.undeclared.status} ${MG.undeclared.code}${MG.declined ? `; ${MG.declined.app} (declined) ${MG.declined.status} ${MG.declined.code}` : ""}`);
 writeFileSync(join(out, "summary.txt"), redact(lines.join("\n")) + "\n");
 // last: no credential made it into the artifacts
