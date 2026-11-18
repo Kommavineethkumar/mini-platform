@@ -8,6 +8,8 @@
     scripts\package-windows.ps1 -SkipUi         the UI is already built (pnpm build)
     scripts\package-windows.ps1 -NoInstaller    only the portable zip
     scripts\package-windows.ps1 -Exe C:\path\mini.exe   package a binary you built yourself
+    scripts\package-windows.ps1 -SkipBuild -Store       create an unsigned Store MSIX (packaging/windows/STORE.md)
+    scripts\package-windows.ps1 -SkipBuild -StoreRehearsal   exercise the same SDK path with a local test identity
 
   Output (default dist\):
     Mini-<version>-windows-x64-portable.zip     mini.exe, a launcher that keeps data in .\data, README.txt
@@ -26,7 +28,6 @@
   MINI_WIN_TIMESTAMP_URL overrides the timestamp server (default http://timestamp.digicert.com, or Microsoft's for
   Azure Artifact Signing).
 
-  If scripts are blocked on this PC:  powershell -ExecutionPolicy Bypass -File scripts\package-windows.ps1
 #>
 param(
     [switch]$SkipBuild,
@@ -35,10 +36,14 @@ param(
     [switch]$NoWebView2,
     [string]$Exe = '',
     [string]$Target = 'x86_64-pc-windows-msvc',
-    [string]$Out = ''
+    [string]$Out = '',
+    [switch]$Store,
+    [switch]$StoreRehearsal
 )
 
 $ErrorActionPreference = 'Stop'
+if ($Store -and $StoreRehearsal) { throw 'Choose either -Store or -StoreRehearsal.' }
+$makeMsix = $Store -or $StoreRehearsal
 $Root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 Set-Location $Root
 if (-not $Out) { $Out = Join-Path $Root 'dist' }
@@ -81,8 +86,7 @@ $LicenseFile = Join-Path $Root 'LICENSE'
 $NoticeFile = Join-Path $Root 'NOTICE'
 foreach ($f in @($LicenseFile, $NoticeFile)) { if (-not (Test-Path $f) -or (Get-Item $f).Length -eq 0) { Write-Error "$f is missing or empty"; exit 1 } }
 if (-not (Test-Path $Notices) -or (Get-Item $Notices).Length -eq 0) { Write-Error 'THIRD_PARTY_NOTICES.md is missing or empty; run: node tools/third-party-notices.mjs'; exit 1 }
-$Stage = Join-Path $Out '.stage-windows'
-if (Test-Path $Stage) { Remove-Item -Recurse -Force $Stage }
+$Stage = Join-Path $Out ('.stage-windows-' + [guid]::NewGuid())
 New-Item -ItemType Directory -Force -Path (Join-Path $Stage $Name) | Out-Null
 
 # ---------------------------------------------------------------- signing
@@ -101,8 +105,10 @@ function Find-SignTool {
 $SigningMode = 'none'
 $PfxPath = $null
 $signCmd = $null
-if ($env:MINI_AZ_SIGN_DLIB -and $env:MINI_AZ_SIGN_METADATA) { $SigningMode = 'azure' }
-elseif ($env:MINI_WIN_PFX_BASE64 -and $env:MINI_WIN_PFX_PASSWORD) { $SigningMode = 'pfx' }
+if (-not $makeMsix) {
+    if ($env:MINI_AZ_SIGN_DLIB -and $env:MINI_AZ_SIGN_METADATA) { $SigningMode = 'azure' }
+    elseif ($env:MINI_WIN_PFX_BASE64 -and $env:MINI_WIN_PFX_PASSWORD) { $SigningMode = 'pfx' }
+}
 if ($SigningMode -ne 'none') {
     $SignTool = Find-SignTool
     if (-not $SignTool) { Write-Error 'signing is configured but signtool.exe was not found (install the Windows SDK)'; exit 1 }
@@ -110,7 +116,7 @@ if ($SigningMode -ne 'none') {
         $PfxPath = Join-Path $env:TEMP ("mini-sign-" + [guid]::NewGuid().ToString('N') + '.pfx')
         [IO.File]::WriteAllBytes($PfxPath, [Convert]::FromBase64String($env:MINI_WIN_PFX_BASE64))
     }
-} else {
+} elseif (-not $makeMsix) {
     Write-Warning 'No signing configuration (MINI_AZ_SIGN_* or MINI_WIN_PFX_*): the files will be unsigned.'
 }
 
@@ -156,19 +162,30 @@ try {
         $Exe = Join-Path $targetDir "$Target\release\mini.exe"
     }
     if (-not (Test-Path $Exe)) { Write-Error "binary not found: $Exe"; exit 1 }
+    $Exe = (Resolve-Path -LiteralPath $Exe).Path
     $Loader = Join-Path (Split-Path $Exe -Parent) 'WebView2Loader.dll'
     if (-not (Test-Path $Loader)) { $Loader = $null }
 
-    # ---------------------------------------------------------------- 2. portable zip
     $dir = Join-Path $Stage $Name
     Copy-Item $Exe (Join-Path $dir 'mini.exe')
-    Sign-File (Join-Path $dir 'mini.exe')
     if ($Loader) { Copy-Item $Loader $dir }
-    Copy-Item (Join-Path $PkgDir 'Mini (portable).cmd') $dir
-    Copy-Item (Join-Path $PkgDir 'README.txt') $dir
     Copy-Item $Notices (Join-Path $dir 'THIRD_PARTY_NOTICES.md')
     Copy-Item $LicenseFile (Join-Path $dir 'LICENSE.txt')
     Copy-Item $NoticeFile (Join-Path $dir 'NOTICE.txt')
+    if ($makeMsix) {
+        if ($Target -eq 'x86_64-pc-windows-gnu' -and -not $Loader) { throw 'Place the x64 WebView2Loader.dll beside the MinGW executable.' }
+        $suffix = if ($StoreRehearsal) { 'store-rehearsal' } else { 'store' }
+        $msix = Join-Path $Out "$Base-$suffix.msix"
+        & (Join-Path $PkgDir 'make-store-msix.ps1') -Payload $dir -Output $msix -AppVersion $Version -Rehearsal:$StoreRehearsal
+        Record-Checksum $msix
+        Write-Host "==> unsigned MSIX: $msix"
+        return
+    }
+
+    # ---------------------------------------------------------------- 2. portable zip
+    Sign-File (Join-Path $dir 'mini.exe')
+    Copy-Item (Join-Path $PkgDir 'Mini (portable).cmd') $dir
+    Copy-Item (Join-Path $PkgDir 'README.txt') $dir
     $zip = Join-Path $Out "$Base-portable.zip"
     if (Test-Path $zip) { Remove-Item -Force $zip }
     Compress-Archive -Path $dir -DestinationPath $zip -CompressionLevel Optimal
@@ -196,7 +213,18 @@ try {
                     try { Invoke-WebRequest -UseBasicParsing -Uri 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $wv2 }
                     catch { Write-Warning 'could not download the bootstrapper; the installer will download it when it runs'; Remove-Item -Force $wv2 -ErrorAction SilentlyContinue }
                 }
-                if (Test-Path $wv2) { $nsisArgs += "/DWEBVIEW2=$wv2" }
+                if (Test-Path -LiteralPath $wv2) {
+                    # Verify the exact staged copy consumed by NSIS, including on cache hits.
+                    $bootstrapper = Join-Path $Stage 'MicrosoftEdgeWebview2Setup.exe'
+                    Copy-Item -LiteralPath $wv2 -Destination $bootstrapper
+                    $sig = Get-AuthenticodeSignature -LiteralPath $bootstrapper
+                    if ($sig.Status -eq 'Valid' -and $sig.SignatureType -eq 'Authenticode' -and
+                        $sig.SignerCertificate.Subject -ceq 'CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US') {
+                        $nsisArgs += "/DWEBVIEW2=$bootstrapper"
+                    } else {
+                        Write-Warning 'Omitting the unverified WebView2 bootstrapper. Setup will verify a fresh download on Windows.'
+                    }
+                }
             }
             if ($SigningMode -ne 'none') {
                 # makensis signs the generated uninstaller by running this batch file (see !uninstfinalize in mini.nsi).
@@ -222,6 +250,13 @@ try {
 finally {
     if ($PfxPath -and (Test-Path $PfxPath)) { Remove-Item -Force $PfxPath }
     if ($signCmd -and (Test-Path $signCmd)) { Remove-Item -Force $signCmd }
-    if (Test-Path $Stage) { Remove-Item -Recurse -Force $Stage }
+    # Windows can briefly hold the unpacked executable after its version check.
+    for ($attempt = 1; Test-Path -LiteralPath $Stage; $attempt++) {
+        try { Remove-Item -LiteralPath $Stage -Recurse -Force }
+        catch {
+            if ($attempt -ge 8) { throw }
+            Start-Sleep -Milliseconds 250
+        }
+    }
 }
 Get-ChildItem $Out -Filter "$Base*" | Format-Table Name, @{ Label = 'MB'; Expression = { [math]::Round($_.Length / 1MB, 1) } } -AutoSize
