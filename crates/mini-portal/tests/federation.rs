@@ -1079,3 +1079,27 @@ fn a_not_delivered_notice_carries_no_words_of_the_peer_and_is_the_portals() {
     assert_eq!(notice["from"], "system:federation");
     assert!(!body.contains("evil.example") && !body.contains("click_here"), "{body}");
 }
+
+/// `--federation-insecure-local` (plain HTTP, private peers) is for one machine: a portal with it listens on loopback only.
+#[test]
+fn insecure_local_federation_listens_on_loopback_only() {
+    let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap();
+    let cfg = |listen: &str, insecure: bool, dir: &std::path::Path| mini_portal::PortalConfig {
+        data_dir: dir.to_path_buf(),
+        listen: listen.parse().unwrap(),
+        public_url: None,
+        seed_demo: false,
+        closed: Some(false),
+        seed_packages: vec![],
+        federation: Some(true),
+        federation_insecure_local: Some(insecure),
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let e = rt.block_on(mini_portal::serve(cfg("0.0.0.0:0", true, dir.path()))).err().expect("refused");
+    assert!(e.to_string().contains("loopback"), "{e}");
+    let ok = rt.block_on(mini_portal::serve(cfg("127.0.0.1:0", true, dir.path()))).expect("on loopback it starts");
+    drop(ok);
+    let dir = tempfile::tempdir().unwrap();
+    let ok = rt.block_on(mini_portal::serve(cfg("0.0.0.0:0", false, dir.path()))).expect("without the flag any address is fine");
+    drop(ok);
+}

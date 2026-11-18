@@ -141,10 +141,18 @@ pub async fn serve(cfg: PortalConfig) -> anyhow::Result<RunningPortal> {
         None
     };
 
+    // From the flag or the environment alike: insecure-local federation is for one machine, so only on loopback.
+    let fed = federation::Config::from_env(cfg.federation, cfg.federation_insecure_local);
+    if fed.enabled && fed.insecure_local && !cfg.listen.ip().is_loopback() {
+        anyhow::bail!(
+            "--federation-insecure-local accepts peers over plain HTTP and on private addresses; it is for tests on one \
+             machine and needs a loopback --listen address (127.0.0.1 or ::1), not {}",
+            cfg.listen
+        );
+    }
     let listener = tokio::net::TcpListener::bind(cfg.listen).await.with_context(|| format!("cannot listen on {}", cfg.listen))?;
     let addr = listener.local_addr()?;
     let url = state.public_url.clone().unwrap_or_else(|| format!("http://{addr}"));
-    let fed = federation::Config::from_env(cfg.federation, cfg.federation_insecure_local);
     if fed.enabled {
         start_federation(&state, &cfg.data_dir, &fed, &url, state.public_url.is_some())?;
     }
@@ -205,6 +213,7 @@ pub async fn serve(cfg: PortalConfig) -> anyhow::Result<RunningPortal> {
 fn start_federation(state: &PortalState, data_dir: &std::path::Path, fed: &federation::Config, url: &str, public: bool) -> anyhow::Result<()> {
     if fed.insecure_local {
         tracing::warn!("federation: --federation-insecure-local accepts plain HTTP and local addresses; use it for tests only");
+        eprintln!("{}", INSECURE_LOCAL_BANNER);
     }
     if !public && !fed.insecure_local {
         tracing::warn!("federation: no --public-url, so only this portal's own orgs exchange mail");
@@ -221,6 +230,13 @@ fn start_federation(state: &PortalState, data_dir: &std::path::Path, fed: &feder
     }
     Ok(())
 }
+
+/// Printed at start with `--federation-insecure-local`, where whoever runs the portal sees it, not only in the log.
+const INSECURE_LOCAL_BANNER: &str = "
+  WARNING: --federation-insecure-local is on.
+  This portal exchanges mail with peers over plain HTTP and on private or loopback addresses, which lets anything on
+  this machine pose as another portal. It is for tests on one machine only: never run a real portal with it.
+";
 
 /// `mini portal federation-key --rotate`: a new signing key in `data_dir`; the old one stays published. Restart the portal.
 pub fn rotate_federation_key(data_dir: &std::path::Path) -> anyhow::Result<String> {
