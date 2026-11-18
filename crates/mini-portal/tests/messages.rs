@@ -204,27 +204,83 @@ fn only_the_owner_sends_as_a_bot_and_mail_lists_unread_first() {
     assert_eq!(r["address"], json!(triage));
 }
 
+/// rahul's bot `a` and priya's bot `b`.
+fn two_bots(p: &TestPortal, c: &Crew) -> (String, String) {
+    (format!("bot:{}/a", c.rahul_id), format!("bot:{}/b", me(p, &c.priya)))
+}
+
+/// The token of the person who answers for one of [`two_bots`].
+fn owner<'a>(c: &'a Crew, bot: &str) -> &'a str {
+    if bot.contains(&c.rahul_id) { &c.rahul } else { &c.priya }
+}
+
 #[test]
-fn bots_answering_each_other_stop_after_eight_hops() {
+fn bots_answering_each_other_in_one_conversation_stop_after_eight() {
     let p = start();
     let c = crew(&p);
-    let priya = me(&p, &c.priya);
-    let (a, b) = (format!("bot:{}/a", c.rahul_id), format!("bot:{priya}/b"));
+    let (a, b) = two_bots(&p, &c);
     let id = p.ok(p.post(&convs(&c), &c.rahul, json!({"kind": "mail", "from": a, "members": [b]})))["conversation"]["id"].as_str().unwrap().to_string();
-    let mut last = p.ok(send(&p, &c, &c.rahul, &id, json!({"from": a, "subject": "ping", "body": "ping"})))["message"].clone();
-    assert_eq!(last["hops"], 0);
-    for hop in 1..=8 {
-        let (t, from) = if hop % 2 == 1 { (&c.priya, &b) } else { (&c.rahul, &a) };
-        last = p.ok(send(&p, &c, t, &id, json!({"from": from, "body": "pong", "replyTo": last["id"]})))["message"].clone();
-        assert_eq!(last["hops"].as_i64(), Some(hop));
+    // Neither reply chain nor `replyTo` matters: eight bot messages in a row, whoever wrote them and however they point.
+    let mut last = Value::Null;
+    for n in 1..=8 {
+        let from = if n % 2 == 1 { &a } else { &b };
+        let body = if n % 3 == 0 { json!({"from": from, "body": "pong", "replyTo": last["id"]}) } else { json!({"from": from, "body": "pong", "clientId": format!("k{n}")}) };
+        last = p.ok(send(&p, &c, owner(&c, from), &id, body))["message"].clone();
+        assert_eq!(last["hops"].as_i64(), Some(n));
     }
-    let over = send(&p, &c, &c.priya, &id, json!({"from": b, "body": "pong", "replyTo": last["id"]}));
+    let over = send(&p, &c, &c.priya, &id, json!({"from": b, "body": "pong"}));
     assert_eq!(code(&over), (400, Some("hop_limit")));
-    assert_eq!(over.1["error"]["detail"]["maxHops"], 8);
+    assert_eq!((over.1["error"]["detail"]["hops"].as_i64(), over.1["error"]["detail"]["maxHops"].as_i64()), (Some(9), Some(8)));
+    // A retry of the eighth (the answer was lost) is still that message, not a ninth.
+    let retry = p.ok(send(&p, &c, &c.priya, &id, json!({"from": b, "body": "pong", "clientId": "k8"})))["message"].clone();
+    assert_eq!((retry["seq"].as_i64(), retry["hops"].as_i64()), (Some(8), Some(8)));
+    assert_eq!(p.ok(p.get(&format!("{}/{id}", convs(&c)), &c.rahul))["conversation"]["head"], 8);
     // A reply must point into the same conversation.
     let (other, _) = channel(&p, &c);
     let elsewhere = p.ok(send(&p, &c, &c.rahul, &other, json!({"body": "x"})))["message"]["id"].clone();
     assert_eq!(send(&p, &c, &c.rahul, &id, json!({"from": a, "body": "x", "replyTo": elsewhere})).0, 404);
+}
+
+#[test]
+fn bots_answering_each_other_with_fresh_mail_stop_after_eight() {
+    let p = start();
+    let c = crew(&p);
+    let (a, b) = two_bots(&p, &c);
+    let mail = |from: &str, to: &str, n: i64| {
+        let t = owner(&c, from);
+        let id = p.ok(p.post(&convs(&c), t, json!({"kind": "mail", "title": format!("round {n}"), "from": from, "members": [to]})))["conversation"]["id"].as_str().unwrap().to_string();
+        send(&p, &c, t, &id, json!({"from": from, "subject": format!("round {n}"), "body": "your turn"}))
+    };
+    for n in 1..=8 {
+        let (from, to) = if n % 2 == 1 { (&a, &b) } else { (&b, &a) };
+        assert_eq!(p.ok(mail(from, to, n))["message"]["hops"].as_i64(), Some(n), "mail {n}");
+    }
+    assert_eq!(code(&mail(&a, &b, 9)), (400, Some("hop_limit")));
+    // A bot that the others never wrote to starts its own count.
+    let lone = format!("bot:{}/c", c.rahul_id);
+    let id = p.ok(p.post(&convs(&c), &c.rahul, json!({"kind": "mail", "from": lone, "members": [b]})))["conversation"]["id"].as_str().unwrap().to_string();
+    assert_eq!(p.ok(send(&p, &c, &c.rahul, &id, json!({"from": lone, "body": "hello"})))["message"]["hops"], 1);
+}
+
+#[test]
+fn a_person_writing_ends_the_bots_run() {
+    let p = start();
+    let c = crew(&p);
+    let (a, b) = two_bots(&p, &c);
+    let priya = me(&p, &c.priya);
+    let id = p.ok(p.post(&convs(&c), &c.rahul, json!({"kind": "mail", "from": a, "members": [b, format!("user:{priya}")]})))["conversation"]["id"].as_str().unwrap().to_string();
+    for n in 1..=8 {
+        let from = if n % 2 == 1 { &a } else { &b };
+        p.ok(send(&p, &c, owner(&c, from), &id, json!({"from": from, "body": "busy"})));
+    }
+    assert_eq!(code(&send(&p, &c, &c.rahul, &id, json!({"from": a, "body": "more"}))), (400, Some("hop_limit")));
+    let human = p.ok(send(&p, &c, &c.priya, &id, json!({"body": "ok, carry on"})))["message"].clone();
+    assert_eq!(human["hops"], 0);
+    for n in 1..=8 {
+        let from = if n % 2 == 1 { &a } else { &b };
+        assert_eq!(p.ok(send(&p, &c, owner(&c, from), &id, json!({"from": from, "body": "again"})))["message"]["hops"].as_i64(), Some(n));
+    }
+    assert_eq!(code(&send(&p, &c, &c.rahul, &id, json!({"from": a, "body": "more"}))), (400, Some("hop_limit")));
 }
 
 #[test]

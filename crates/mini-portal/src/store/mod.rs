@@ -381,6 +381,8 @@ pub trait Tx {
     fn messages_after(&mut self, conversation: &str, since: i64, limit: usize) -> MiniResult<Vec<MessageRow>>;
     /// The last `limit` messages, in `seq` order.
     fn messages_tail(&mut self, conversation: &str, limit: usize) -> MiniResult<Vec<MessageRow>>;
+    /// The latest message `from` sent at or after `since` into a conversation of `org` that `to` is a member of.
+    fn message_latest_to(&mut self, org: &str, from: &Address, to: &Address, since: i64) -> MiniResult<Option<MessageRow>>;
 
     /// Audit rows written through this transaction so far, drained. The [`Store`] turns them into
     /// real-time events once the transaction has committed.

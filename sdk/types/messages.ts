@@ -16,7 +16,7 @@ export const MESSAGE_LIMITS = {
   subjectBytes: 256,
   titleChars: 200,
   members: 256,
-  /** A reply chain stops after this many hops (the Agent's `MAX_HANDOFF_HOPS`). */
+  /** Bot messages in a row stop after this many until a person writes (the Agent's `MAX_HANDOFF_HOPS`). */
   hops: 8,
   /** Most messages one history page returns. */
   page: 200,

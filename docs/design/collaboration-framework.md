@@ -22,7 +22,7 @@ This matches Figma's published model closely: a server-authoritative per-propert
 | --- | --- | --- |
 | Live drags flood the numbered feed | In-flight drags travel on presence as `live` (ephemeral, unnumbered, never stored). Durable ops are written on commit (pointer up) and at most every 250 ms during a long drag. | Three people dragging at 20 Hz is 60 numbered events/s, which overflows the 1024-event replay buffer in about 17 s. A polling host (15 to 30 s) would then miss events and refetch the whole room each time. Presence is already the ephemeral channel. |
 | Chat, @mentions outside tasks | A new append-only primitive, `conversations` and `messages`, in new portal tables with numbered `message.*` feed events using the existing `Audience`. Mentions reuse one parser and `org_notifications`. | A room is the wrong shape for a log: 2000 entries, 4 MB, LWW, tombstones. |
-| Bot mail | Mail is a conversation of kind `mail` addressed to people or bots. A bot address is `bot:<ownerUserId>/<botId>` and the bot acts as its owner with `via`. Each message carries `hops`; the portal rejects past 8. | Agents are deliberately not portal principals (`docs/AGENTS.md`). The hop cap mirrors the Agent's `handoffDepth` limit and stops two bots looping. Mail bodies are untrusted input to any agent that reads them. |
+| Bot mail | Mail is a conversation of kind `mail` addressed to people or bots. A bot address is `bot:<ownerUserId>/<botId>` and the bot acts as its owner with `via`. Each message carries `hops`, the bot messages in a row it ends (§ Hop cap); the portal rejects past 8. | Agents are deliberately not portal principals (`docs/AGENTS.md`). The hop cap mirrors the Agent's `handoffDepth` limit and stops two bots looping. Mail bodies are untrusted input to any agent that reads them. |
 | Cross-app access | Messaging is not per app. It gets a real capability, `collab.messages`, in `CAPABILITIES`, checked on the host route. | Unlike rooms, channels cross apps, so the grant matters. |
 | Standalone install | No new principal. The install registers an account and creates its own org (`POST /orgs`, self-serve on an open portal). | The code path already exists and is covered by the harness. |
 | Transport speed | Keep HTTP POST plus SSE. A WebSocket is added only if the two-host harness measures commit-to-peer latency over 250 ms p95 on localhost. | The realtime design doc puts WebSocket out of v1. Measure first. |
@@ -44,6 +44,17 @@ type ConversationKind = "channel" | "dm" | "mail";
 interface Conversation { id; org; kind: ConversationKind; title?; scope: { kind: "org" | "workspace" | "project"; id }; members: Address[]; createdBy; createdAt }
 interface Message { id; conversation; seq: number; from: Address; via?: string; body: string; subject?: string; mentions: Address[]; replyTo?: string; hops: number; at: number }
 ```
+
+## Hop cap
+
+`hops` counts how many bot messages in a row a message ends, so a loop between bots stops whatever shape it takes.
+
+- A message from a `user:` address has `hops` 0 and ends the run. That includes one an agent wrote for its person with `via`: the person sent it.
+- A message from a `bot:` address has `hops` = 1 + the `hops` of the conversation's latest message when a bot wrote that one too, else 1. `replyTo` plays no part.
+- The first message of a new conversation (any kind, in practice mail) from bot X carries on from the latest message another bot member Y sent into any conversation of the org that X is a member of, if Y sent it within the last 10 minutes: 1 + that message's `hops`. So X and Y answering each other with fresh mail count up just as they would in one thread.
+- Past 8 the portal answers `400` with `detail.code: "hop_limit"`. A retry of an already stored message (same `clientId`) is answered with the stored message, never refused.
+
+Consequences: one bot posting nine times in a row with nobody writing in between is stopped too, and the cap lifts as soon as a person writes. Ten minutes of quiet between two bots also restarts the count across conversations.
 
 ## Deployment types
 

@@ -328,6 +328,10 @@ DROP TABLE org_notifications;
 ALTER TABLE org_notifications_v14 RENAME TO org_notifications;
 CREATE INDEX IF NOT EXISTS org_notifications_inbox ON org_notifications(org_id,recipient_id,created_at DESC);
 "#,
+    // 15: a bot's latest messages, for the hop count that carries across conversations.
+    r#"
+CREATE INDEX IF NOT EXISTS messages_from ON messages(from_address, at);
+"#,
 ];
 
 fn ensure_columns(c: &Connection, specs: &[(&str, &str, &str)]) -> MiniResult<()> {
@@ -2764,6 +2768,19 @@ impl Tx for SqliteTx<'_> {
         self.many(
             &format!("SELECT {MESSAGE_COLS} FROM messages WHERE conversation_id = ?1 AND seq > ?2 ORDER BY seq LIMIT ?3"),
             params![conversation, since, limit as i64],
+            message_row,
+        )
+    }
+    fn message_latest_to(&mut self, org: &str, from: &Address, to: &Address, since: i64) -> MiniResult<Option<MessageRow>> {
+        let cols = MESSAGE_COLS.split(", ").map(|c| format!("m.{c}")).collect::<Vec<_>>().join(", ");
+        self.one(
+            &format!(
+                "SELECT {cols} FROM messages m JOIN conversations c ON c.id = m.conversation_id \
+                 WHERE c.org_id = ?1 AND m.from_address = ?2 AND m.at >= ?4 \
+                 AND EXISTS (SELECT 1 FROM conversation_members cm WHERE cm.conversation_id = m.conversation_id AND cm.address = ?3) \
+                 ORDER BY m.at DESC, m.rowid DESC LIMIT 1"
+            ),
+            params![org, from.to_string(), to.to_string(), since],
             message_row,
         )
     }

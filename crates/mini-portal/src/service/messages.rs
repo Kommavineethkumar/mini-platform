@@ -3,8 +3,9 @@
 //!
 //! Someone reads a conversation when they answer for one of its member addresses and can still see its scope. A bot
 //! address `bot:<owner>/<bot>` belongs to its owner: only the owner sends as it, and the message names the bot in `via`.
-//! Messages are append-only with the conversation's next `seq` and idempotent on the sender's `clientId`. A reply is
-//! one hop past its parent and the portal refuses past [`MAX_HOPS`], so two bots answering each other always stop.
+//! Messages are append-only with the conversation's next `seq` and idempotent on the sender's `clientId`. Each bot message
+//! counts how many bot messages in a row it ends ([`hops_for`]) and the portal refuses past [`MAX_HOPS`], so two bots
+//! answering each other always stop.
 
 use super::orgs::{find_project, find_ws};
 use super::{audit, find_org};
@@ -21,8 +22,10 @@ pub const MAX_BODY_BYTES: usize = 16 * 1024;
 pub const MAX_SUBJECT_BYTES: usize = 256;
 pub const MAX_TITLE_CHARS: usize = 200;
 pub const MAX_MEMBERS: usize = 256;
-/// The Agent's `MAX_HANDOFF_HOPS`: a reply chain between bots ends where a handoff chain would.
+/// The Agent's `MAX_HANDOFF_HOPS`: a run of bot messages ends where a handoff chain would.
 pub const MAX_HOPS: i64 = 8;
+/// How long a bot's message to another bot still counts toward the hops of a new conversation between them.
+pub const CHAIN_WINDOW_MS: i64 = 10 * 60 * 1000;
 /// `message.created` carries the message while its whole `data` stays within this; hosts drop larger event details.
 pub const INLINE_EVENT_BYTES: usize = 8 * 1024;
 pub const DEFAULT_PAGE: usize = 50;
@@ -287,6 +290,32 @@ fn bot_mentions(body: &str) -> Vec<Address> {
         .collect()
 }
 
+const fn is_bot(a: &Address) -> bool {
+    matches!(a, Address::Bot { .. })
+}
+
+/// How many bot messages in a row this one would be (docs/design/collaboration-framework.md § Hop cap). A person's
+/// message is 0 and ends the run. A bot's is one more than the conversation's latest message when a bot wrote that too,
+/// else 1. A conversation's first message carries on from the latest message another bot member sent this bot within
+/// [`CHAIN_WINDOW_MS`], so two bots that answer each other with fresh mail stop as well.
+fn hops_for(tx: &mut dyn Tx, conv: &ConversationRow, members: &[ConversationMember], from: &Address, now: i64) -> MiniResult<i64> {
+    if !is_bot(from) {
+        return Ok(0);
+    }
+    let before = if conv.head > 0 {
+        tx.messages_tail(&conv.id, 1)?.pop().filter(|m| is_bot(&m.from)).map(|m| m.hops)
+    } else {
+        let mut latest = None;
+        for m in members.iter().filter(|m| is_bot(&m.address) && m.address != *from) {
+            if let Some(x) = tx.message_latest_to(&conv.org_id, &m.address, from, now - CHAIN_WINDOW_MS)? {
+                latest = latest.max(Some(x.hops));
+            }
+        }
+        latest
+    };
+    Ok(before.map_or(1, |h| h + 1))
+}
+
 fn chars(s: &str, n: usize) -> String {
     s.chars().take(n).collect()
 }
@@ -478,24 +507,20 @@ pub fn send(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: Messag
             other => other.map(String::from),
         },
     };
-    let hops = match &input.reply_to {
-        None => 0,
-        Some(parent) => {
-            let parent = tx
-                .message_by_id(parent)?
-                .filter(|p| p.conversation_id == conv.id)
-                .ok_or_else(|| MiniError::not_found("The message you reply to is not in this conversation."))?;
-            let hops = parent.hops + 1;
-            if hops > MAX_HOPS {
-                return Err(coded(
-                    MiniError::invalid(format!("This reply would be hop {hops}; a reply chain stops after {MAX_HOPS}.")),
-                    "hop_limit",
-                    json!({"hops": hops, "maxHops": MAX_HOPS, "replyTo": parent.id}),
-                ));
-            }
-            hops
-        }
-    };
+    if let Some(parent) = &input.reply_to {
+        tx.message_by_id(parent)?
+            .filter(|p| p.conversation_id == conv.id)
+            .ok_or_else(|| MiniError::not_found("The message you reply to is not in this conversation."))?;
+    }
+    let now = now_ms();
+    let hops = hops_for(tx, &conv, &members, &from, now)?;
+    if hops > MAX_HOPS {
+        return Err(coded(
+            MiniError::invalid(format!("This would be bot message {hops} in a row; bots stop after {MAX_HOPS} until a person writes.")),
+            "hop_limit",
+            json!({"hops": hops, "maxHops": MAX_HOPS}),
+        ));
+    }
 
     // A bot that mentions its own owner is telling them something, so only a person writing as themselves is left out.
     let author = match &from {
@@ -523,7 +548,7 @@ pub fn send(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: Messag
         mentions: mentions.into_iter().collect(),
         reply_to: input.reply_to,
         hops,
-        at: now_ms(),
+        at: now,
     };
     tx.message_insert(&m)?;
     tx.conversation_mark_read(&conv.id, &from, m.seq)?;
