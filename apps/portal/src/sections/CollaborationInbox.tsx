@@ -84,15 +84,13 @@ export function CollaborationInbox() {
           <Button
             size="sm"
             onClick={() => {
-              openBoard(s, {
-                workspaceId: item.workspaceId ?? "",
-                projectId: item.projectId,
-                task: item.kind === "message" ? undefined : item.taskId,
-              });
+              // A mention in a message opens its thread at that message, here in Portal's Messages.
+              if (item.kind === "message") s.go("messages", { conversation: item.conversationId, message: item.messageId });
+              else openBoard(s, { workspaceId: item.workspaceId ?? "", projectId: item.projectId, task: item.taskId });
               void readNotification(org, item.id).then(refresh);
             }}
           >
-            Open thread
+            {item.kind === "message" ? "Open message" : "Open thread"}
           </Button>
           {!item.readAt && <span aria-label="Unread">●</span>}
         </div>
