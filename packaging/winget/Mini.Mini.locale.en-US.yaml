@@ -6,7 +6,8 @@ Publisher: @PUBLISHER@
 PublisherUrl: https://github.com/@OWNER@
 PackageName: Mini
 PackageUrl: https://github.com/@REPO@
-License: Proprietary
+License: Apache-2.0
+LicenseUrl: https://www.apache.org/licenses/LICENSE-2.0
 ShortDescription: Workspaces, a browser, an agent, a terminal, an editor and notes in one small app.
 Moniker: mini
 Tags:

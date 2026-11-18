@@ -4,8 +4,8 @@
     "description": "Workspaces, a browser, an agent, a terminal, an editor and notes in one small app",
     "homepage": "https://github.com/@REPO@",
     "license": {
-        "identifier": "Proprietary",
-        "url": "https://github.com/@REPO@"
+        "identifier": "Apache-2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0"
     },
     "notes": [
         "Mini draws its window with the Microsoft Edge WebView2 Runtime. Windows 11 and current Windows 10 have it.",
