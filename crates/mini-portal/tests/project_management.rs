@@ -38,7 +38,7 @@ fn migration_and_project_metadata_follow_project_roles() {
     let version: i64 = db
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(version, 14);
+    assert_eq!(version, 16);
     for (table, expected) in [
         (
             "projects",

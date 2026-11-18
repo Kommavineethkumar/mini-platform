@@ -332,10 +332,10 @@ CREATE INDEX IF NOT EXISTS org_notifications_inbox ON org_notifications(org_id,r
     r#"
 CREATE INDEX IF NOT EXISTS messages_from ON messages(from_address, at);
 "#,
-    // 16: an open channel is found by its title in its scope, and joined by asking for it again.
+    // 16: an open channel is found by its title in its scope, and joined by asking for it again. The column and its index
+    // are added in `migrate`, so running this again over a database that has them (a rolled-back user_version) is harmless.
     r#"
-ALTER TABLE conversations ADD COLUMN open INTEGER NOT NULL DEFAULT 0;
-CREATE INDEX IF NOT EXISTS conversations_open ON conversations(org_id, scope_kind, scope_id, title) WHERE open = 1;
+SELECT 1;
 "#,
 ];
 
@@ -503,6 +503,11 @@ fn migrate(c: &Connection) -> MiniResult<()> {
             }
             if v == 13 {
                 ensure_columns(c,&[("collab_entries","field_versions_json","ALTER TABLE collab_entries ADD COLUMN field_versions_json TEXT NOT NULL DEFAULT '{}'")])?;
+            }
+            if v == 16 {
+                ensure_columns(c, &[("conversations", "open", "ALTER TABLE conversations ADD COLUMN open INTEGER NOT NULL DEFAULT 0")])?;
+                c.execute_batch("CREATE INDEX IF NOT EXISTS conversations_open ON conversations(org_id, scope_kind, scope_id, title) WHERE open = 1")
+                    .map_err(db_err)?;
             }
             c.execute_batch(&format!("PRAGMA user_version = {v}; COMMIT;"))
                 .map_err(db_err)
