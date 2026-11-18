@@ -8,7 +8,7 @@ import type { Address, BotAddress, MailItem, Message, PersonMessage } from "@min
 import { checkBotRateLimit } from "./bot-engine";
 import { MAIL_REPLY_MAX_HOPS, backToWaiting, claimBotMail, declineBotMail, getBotMail, mailPrompt, mailReplyAllowed, releaseBotMail, takeWaitingMail, updateBotMail, type BotMailRecord } from "./mail";
 import type { Conversation, KvStore, MailTrigger, RunStatus } from "./types";
-import { isMailWork, mailGate, startsNow } from "./work";
+import { isMailWork, mailGate, resolveRules, startsNow } from "./work";
 
 /** The mailbox side of `mini.messages`, as a bot. */
 export interface MailboxPort {
@@ -155,8 +155,15 @@ export class MailWatcher {
       this.h.changed?.();
       return "done";
     }
-    // Someone else's mail would have the bot read its owner's data for them: the owner decides. Remote mail always waits.
-    if (!startsNow(mailGate(m, address, bot.botMailAllow))) {
+    // The bot's rules decide: mail it never takes is skipped; someone else's mail would have the bot read its owner's data for
+    // them, so unless its rules start it, the owner decides.
+    const gate = mailGate(m, address, bot.botMailAllow, resolveRules(bot));
+    if (gate.start === "never") {
+      await claimBotMail(kv, bot.id, base, now, { skip: "not_accepted" });
+      this.h.changed?.();
+      return "done";
+    }
+    if (!startsNow(gate)) {
       await claimBotMail(kv, bot.id, { ...base, members }, now, { hold: true });
       this.h.changed?.();
       return "done";
@@ -188,7 +195,7 @@ export class MailWatcher {
     if (bot.botHealth?.circuitOpen || (await this.h.busy(bot.id))) return "busy";
     const m = (await this.h.mailbox.after(rec.conversation, Math.max(0, rec.seq - 1))).find((x) => x.id === messageId);
     // Not even its owner starts a bot on what is not work: the record says what the message was when it came.
-    if (!m || !isMailWork(m, address) || !startsNow(mailGate(rec, address), true)) return "gone";
+    if (!m || !isMailWork(m, address) || !startsNow(mailGate(m, address, bot.botMailAllow, resolveRules(bot)), true)) return "gone";
     const members = rec.members ?? [m.from, address];
     if (!(await takeWaitingMail(kv, bot.id, messageId, now))) return "gone";
     const again = async () => { await backToWaiting(kv, bot.id, messageId, members); this.h.changed?.(); return "busy" as const; };
@@ -207,7 +214,8 @@ export class MailWatcher {
   private async start(bot: Conversation, address: BotAddress, m: PersonMessage, thread: { conversation: string; members: Address[]; subject?: string }): Promise<boolean> {
     const { kv } = this.h;
     this.h.changed?.();
-    const trigger: MailTrigger = { messageId: m.id, conversation: thread.conversation, from: m.from, to: address, hops: m.hops, members: thread.members, ...(thread.subject ? { subject: thread.subject } : {}) };
+    const results = mailGate(m, address, bot.botMailAllow, resolveRules(bot)).results;
+    const trigger: MailTrigger = { messageId: m.id, conversation: thread.conversation, from: m.from, to: address, hops: m.hops, members: thread.members, results, ...(thread.subject ? { subject: thread.subject } : {}) };
     let runId: string | undefined;
     try {
       const r = await this.h.run(bot.id, mailPrompt({ ...m, ...(thread.subject ? { subject: thread.subject } : {}) }, address), trigger, (id) => {

@@ -10,6 +10,7 @@ use crate::store::Tx;
 use mini_contract::{now_ms, ErrorCode, MiniError, MiniResult};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::collections::BTreeSet;
 
 /// A claim (or a run) that has not moved or renewed for this long is taken to be dead: another of the owner's hosts may claim it
 /// again. The claiming host renews it while its run goes on, waiting on approvals too (`renew`).
@@ -102,7 +103,7 @@ pub fn subtask_parent(tx: &mut dyn Tx, user: &User, org_id: &str, id: &str, lead
 /// subtask too, since its words come from the parent's. So a subtask of someone else's task is theirs as well, at every level,
 /// and stays so when the parent is deleted (copied, not looked up).
 pub fn inherited(parent: &TaskRow) -> impl Iterator<Item = Writer> + '_ {
-    let assigner = parent.assigned_by.iter().map(|a| if parent.assigned_via { Writer::Via(a.owner().into_owned()) } else { Writer::By(a.clone()) });
+    let assigner = parent.assigned_by.iter().map(|a| if parent.assigned_via { Writer::Via(a.owner().into_owned(), parent.assigned_app.clone()) } else { Writer::By(a.clone()) });
     parent.content_by.iter().cloned().chain(assigner)
 }
 
@@ -125,7 +126,7 @@ pub fn trust(tx: &mut dyn Tx, t: &TaskRow, member: Option<&BotMember>) -> MiniRe
     for w in &t.content_by {
         worst = worst.and(match w {
             Writer::By(a) => party(tx, t, bot, member, a)?,
-            Writer::Via(_) => Trust::Other,
+            Writer::Via(..) => Trust::Other,
         });
     }
     Ok(worst)
@@ -153,6 +154,76 @@ fn party(tx: &mut dyn Tx, t: &TaskRow, bot: &Address, member: Option<&BotMember>
     Ok(if covered { Trust::Trusted } else { Trust::Other })
 }
 
+/// One of the people (or agents, or apps) who shaped a bot's task, as the work source its owner's rules name
+/// ([`PartySource`]), with the app's id for an app its owner's host named.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, serde::Serialize)]
+pub struct Party {
+    pub source: PartySource,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub app: Option<String>,
+}
+
+impl Party {
+    fn of(source: PartySource) -> Party {
+        Party { source, app: None }
+    }
+}
+
+/// Everyone who shaped a bot's task, as its owner's Agent applies the bot's rules to them (docs/design/company-and-federation.md
+/// § 2, "One trust policy"; the decision is the Agent's, `workGate` in apps/agent/src/core/work.ts). The portal says who each
+/// is, which only it knows: whether a person is the owner, a colleague the bot's `accepts_from` covers while the org shares
+/// bots, or anyone else on the board; and which app wrote for someone. The assigner, then every writer of the title and notes
+/// (a subtask's include its parent's, [`inherited`]); a writer who is the assigner counts once, as the assigner.
+pub fn parties(tx: &mut dyn Tx, t: &TaskRow, member: Option<&BotMember>) -> MiniResult<Vec<Party>> {
+    let Some(bot) = t.assignee.as_ref().filter(|a| a.is_bot() && a.is_local()) else { return Ok(vec![Party::of(PartySource::Unknown)]) };
+    let Some(by) = &t.assigned_by else { return Ok(vec![Party::of(PartySource::Unknown)]) };
+    let sharing = crate::service::bots::shared_in(tx, &t.org_id)?;
+    let active = |tx: &mut dyn Tx, id: &str| -> MiniResult<bool> { Ok(tx.org_member(&t.org_id, id)?.is_some_and(|m| m.status == MemberStatus::Active && m.role != OrgRole::Guest)) };
+    let mut out = BTreeSet::new();
+    let owner = bot.owner().into_owned();
+    // the assigner: the owner, a colleague (only while bots are shared, and only one the bot's accepts_from covers), anyone else
+    let assigner = if !by.is_local() {
+        Party::of(PartySource::Federated)
+    } else if by.owner() == owner {
+        Party::of(PartySource::Own)
+    } else if sharing && member.is_some() && party(tx, t, bot, member, by)? == Trust::Trusted {
+        Party::of(PartySource::Colleague)
+    } else {
+        Party::of(PartySource::Outside)
+    };
+    // an assignment an agent or app made is that app's (and, when it made it for someone else, theirs too)
+    if t.assigned_via {
+        out.insert(Party { source: PartySource::App, app: t.assigned_app.clone() });
+        if assigner.source != PartySource::Own {
+            out.insert(assigner);
+        }
+    } else {
+        out.insert(assigner);
+    }
+    if t.content_by.is_empty() {
+        out.insert(Party::of(PartySource::Unknown));
+    }
+    let assigner_id = by.owner().into_owned();
+    for w in &t.content_by {
+        let who = match w {
+            Writer::By(a) if !a.is_local() => {
+                out.insert(Party::of(PartySource::Federated));
+                continue;
+            }
+            Writer::By(a) => a.owner().into_owned(),
+            Writer::Via(user, app) => {
+                out.insert(Party { source: PartySource::App, app: app.clone() });
+                user.clone()
+            }
+        };
+        if who == owner || (who == assigner_id && by.is_local()) {
+            continue;
+        }
+        out.insert(Party::of(if !who.is_empty() && active(tx, &who)? { PartySource::Teammate } else { PartySource::Outside }));
+    }
+    Ok(out.into_iter().collect())
+}
+
 /// The caller's own bot task, or `not_found` (the work of someone else's bot is not theirs to see or move).
 fn own_bot_task(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<TaskRow> {
     let t = find_task(tx, id)?;
@@ -177,8 +248,10 @@ fn work_view(tx: &mut dyn Tx, user: &User, t: &TaskRow, names: &mut Names) -> Mi
         Some(a) => names.user(tx, &a.owner())?["name"].clone(),
         None => Value::Null,
     };
+    let parties = parties(tx, t, member.as_ref())?;
     let mut v = task_json(tx, user, names, t, count, &cfg.fields)?;
     v["trust"] = json!(trust);
+    v["parties"] = json!(parties);
     v["sharedBots"] = json!(crate::service::bots::shared_in(tx, &t.org_id)?);
     // which report waits, for the owner's devices only (the board sees that one waits, not which)
     if let Some(h) = t.work.as_ref().and_then(|w| w.held.as_ref()) {

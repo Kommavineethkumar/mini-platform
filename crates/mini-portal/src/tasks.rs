@@ -109,6 +109,8 @@ pub struct TaskRow {
     pub assigned_by: Option<Address>,
     /// The assignment was made by an agent or an app writing for `assigned_by` (`via`): not that person's own choice.
     pub assigned_via: bool,
+    /// The app that made it, when the person's host named it (`viaApp`).
+    pub assigned_app: Option<String>,
     /// The task a lead bot split this one from.
     pub parent_id: Option<String>,
     /// Everyone whose words are in the title and notes: each person, bot or agent that wrote them, kept when anything else
@@ -186,6 +188,10 @@ pub struct TaskIn {
     /// Name of the agent acting for the caller (shown on the task and in the audit).
     #[serde(default)]
     pub via: Option<String>,
+    /// With `via`: the id of the app writing, as the caller's host knows it (`dev.mini.capital`), so a bot's owner can let
+    /// that app's work start on its own. Never an agent's own name for itself.
+    #[serde(default)]
+    pub via_app: Option<String>,
     /// Custom field values keyed by field id or name.
     #[serde(default)]
     pub fields: Option<Map<String, Value>>,
@@ -235,15 +241,28 @@ pub struct TaskPatch {
     /// Name of the agent or app writing for the caller: the title and notes it writes are not the caller's own words.
     #[serde(default)]
     pub via: Option<String>,
+    /// With `via`: the app's id, as on create.
+    #[serde(default)]
+    pub via_app: Option<String>,
 }
 
-/// Who a request's title and notes are from: the bot the caller acts as, an agent writing for them, or the caller.
-fn writer(user: &User, acting_as: Option<&Address>, via: Option<&str>) -> Writer {
+/// Who a request's title and notes are from: the bot the caller acts as, an agent or app writing for them (with the app's id
+/// when their host named it), or the caller.
+fn writer(user: &User, acting_as: Option<&Address>, via: Option<&str>, via_app: Option<&str>) -> Writer {
     match (acting_as, via) {
         (Some(bot), _) => Writer::By(bot.clone()),
-        (None, Some(_)) => Writer::Via(user.id.clone()),
+        (None, Some(_)) => Writer::Via(user.id.clone(), via_app.map(String::from)),
         // an id that is no address cannot be anyone's own words
-        (None, None) => Address::user(&user.id).map(Writer::By).unwrap_or_else(|| Writer::Via(user.id.clone())),
+        (None, None) => Address::user(&user.id).map(Writer::By).unwrap_or_else(|| Writer::Via(user.id.clone(), None)),
+    }
+}
+
+/// `viaApp` of a request: an app id, and only with `via` (an app is always also named for the people who read the task).
+fn clean_via_app(via: Option<&str>, app: Option<&str>) -> MiniResult<Option<String>> {
+    match app.map(str::trim).filter(|a| !a.is_empty()) {
+        None => Ok(None),
+        Some(_) if via.is_none() => Err(MiniError::invalid("viaApp goes with via: name the app for the people who read the task.")),
+        Some(a) => app_id(a).map(Some).ok_or_else(|| MiniError::invalid("viaApp is an app's id, such as dev.mini.capital.")),
     }
 }
 
@@ -252,7 +271,7 @@ impl TaskPatch {
     fn only_reassigns_to(&self) -> Option<&str> {
         // Every field is named, so one added later does not ride along with a manager's reassignment unnoticed.
         // `via` only says an agent or app made the change for the caller; the assignment is still the manager's.
-        let TaskPatch { base: _, title, notes, column, index, assignee, assignee_label: _, due, milestone_id, labels, fields, force, risk, via: _ } = self;
+        let TaskPatch { base: _, title, notes, column, index, assignee, assignee_label: _, due, milestone_id, labels, fields, force, risk, via: _, via_app: _ } = self;
         let untouched = title.is_none()
             && notes.is_none()
             && column.is_none()
@@ -988,6 +1007,7 @@ pub fn create_task(
     let labels = clean_labels(input.labels.unwrap_or_default())?;
     let risk = input.risk.as_deref().map(Risk::parse).transpose()?.unwrap_or(Risk::Low);
     let via = clean_via(input.via.as_deref())?;
+    let via_app = clean_via_app(via.as_deref(), input.via_app.as_deref())?;
     let (fields, _) = apply_fields(
         tx,
         &sc,
@@ -1009,8 +1029,9 @@ pub fn create_task(
         .max()
         .unwrap_or(0);
     let now = now_ms();
-    let mut content_by = BTreeSet::from([writer(user, acting_as.as_ref(), via.as_deref())]);
+    let mut content_by = BTreeSet::from([writer(user, acting_as.as_ref(), via.as_deref(), via_app.as_deref())]);
     let assigned_via = assignee.is_some() && acting_as.is_none() && via.is_some();
+    let assigned_app = via_app.clone().filter(|_| assigned_via);
     content_by.extend(parent.iter().flat_map(work::inherited));
     let t = TaskRow {
         id: new_id("tsk"),
@@ -1038,6 +1059,7 @@ pub fn create_task(
         work: work::starts(assignee.as_ref()),
         assigned_by: assignee.as_ref().and(acting_as.clone().or_else(|| Address::user(&user.id))),
         assigned_via,
+        assigned_app,
         content_by,
         assignee,
         assignee_label,
@@ -1098,6 +1120,7 @@ pub fn update_task(tx: &mut dyn Tx, user: &User, id: &str, mut p: TaskPatch) -> 
     }
     discussion::merge_patch(&t,&mut p)?;
     let via = clean_via(p.via.as_deref())?;
+    let via_app = clean_via_app(via.as_deref(), p.via_app.as_deref())?;
     let (board, cfg) = board_with_config(tx, &sc)?;
     let from_column = t.column_id.clone();
     let mut fields: Vec<String> = Vec::new();
@@ -1120,7 +1143,7 @@ pub fn update_task(tx: &mut dyn Tx, user: &User, id: &str, mut p: TaskPatch) -> 
         }
     }
     if fields.iter().any(|f| f == "title" || f == "notes") {
-        t.content_by.insert(writer(user, None, via.as_deref()));
+        t.content_by.insert(writer(user, None, via.as_deref(), via_app.as_deref()));
     }
     if let Some(risk) = &p.risk {
         let risk = Risk::parse(risk)?;
@@ -1220,8 +1243,9 @@ pub fn update_task(tx: &mut dyn Tx, user: &User, id: &str, mut p: TaskPatch) -> 
         // A new assignee starts over: a bot's work is queued again for its owner's host, anything earlier is dropped.
         t.assigned_by = t.assignee.as_ref().and(Address::user(&user.id));
         t.assigned_via = t.assigned_by.is_some() && via.is_some();
+        t.assigned_app = via_app.clone().filter(|_| t.assigned_via);
         t.work = work::starts(t.assignee.as_ref());
-        tx.set_task_assignment(&t.id, t.assigned_by.as_ref(), t.assigned_via, t.work.as_ref())?;
+        tx.set_task_assignment(&t.id, t.assigned_by.as_ref(), t.assigned_via, t.assigned_app.as_deref(), t.work.as_ref())?;
     }
     if moved {
         reposition(tx, &board, &t.id, &target_column, p.index)?;
@@ -1894,6 +1918,10 @@ fn validate_assignee(
         MiniError::invalid(format!("That bot of {} is not registered to take work: its owner turns on \"Can take work\" in Bot Studio.", u.name))
             .with_detail(json!({"code": "bot_not_registered"}))
     })?;
+    // its owner's rule says it never takes work from colleagues
+    if a.owner() != user.id && current != Some(&a) && member.colleagues == StartRule::Never {
+        return Err(MiniError::invalid(format!("{}'s bot {} does not take work from colleagues.", u.name, member.name)).with_detail(json!({"code": "bot_not_accepting"})));
+    }
     Ok((Some(a), Some(member.name)))
 }
 
@@ -2178,7 +2206,7 @@ mod tests {
             notes: String::new(), column_id: "todo".into(), position: 0, assignee, assignee_label: label.map(String::from), due: None,
             milestone_id: None, labels: vec![], created_by: "me".into(), via: None, created_at: 0, updated_at: 0, updated_by: "me".into(),
             fields: Map::new(), risk: Risk::Low, approval_status: "none".into(), approved_by: None, approved_at: None,
-            work: None, assigned_by: None, assigned_via: false, parent_id: None, content_by: Default::default(),
+            work: None, assigned_by: None, assigned_via: false, assigned_app: None, parent_id: None, content_by: Default::default(),
         };
         let mine = row(Some(Address::user("me").unwrap()), None);
         let my_bot = row(Some(Address::bot("me", "triage").unwrap()), Some("Triage"));

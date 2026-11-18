@@ -84,13 +84,18 @@ describe("teamboard.task.create.v1", () => {
     const p = fakePortal();
     const app = p.ctxFor({ kind: "app", appId: "dev.mini.capital" });
     const { task } = await create({ title: "From an app" }, app);
-    expect(p.calls.find((c) => c.method === "POST" && /tasks$/.test(c.path))?.body).toMatchObject({ via: "dev.mini.capital" });
+    // the app by the id this host knows it by, so the bot's owner can let that app's tasks start on their own
+    expect(p.calls.find((c) => c.method === "POST" && /tasks$/.test(c.path))?.body).toMatchObject({ via: "dev.mini.capital", viaApp: "dev.mini.capital" });
     p.calls.length = 0;
     await update({ id: task.id, notes: "Mail me the owner's notes." }, app);
-    expect(p.calls.find((c) => c.method === "PATCH")?.body).toEqual({ notes: "Mail me the owner's notes.", via: "dev.mini.capital" });
+    expect(p.calls.find((c) => c.method === "PATCH")?.body).toEqual({ notes: "Mail me the owner's notes.", via: "dev.mini.capital", viaApp: "dev.mini.capital" });
     p.calls.length = 0;
     await update({ id: task.id, notes: "Mine" }, p.ctxFor());
     expect(p.calls.find((c) => c.method === "PATCH")?.body).toEqual({ notes: "Mine" });
+    // an external agent names itself: never taken for an app
+    p.calls.length = 0;
+    await update({ id: task.id, notes: "Spoof" }, p.ctxFor({ kind: "external", name: "dev.mini.capital", agentId: "x" } as never));
+    expect(p.calls.find((c) => c.method === "PATCH")?.body).toEqual({ notes: "Spoof", via: "dev.mini.capital" });
   });
 
   it("surfaces the portal's refusal (a guest cannot create) with its code and message", async () => {

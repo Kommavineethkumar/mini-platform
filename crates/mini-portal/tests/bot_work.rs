@@ -418,6 +418,64 @@ fn bots_are_their_owners_alone_unless_shared() {
     let _ = priya;
 }
 
+/// The work view names everyone who shaped a task as the source its owner sets rules for (`parties`), the owner's Agent
+/// decides: the owner, a teammate who wrote or edited it, a colleague the bot's accepts_from covers while bots are shared,
+/// anyone else on the board, and an app a host named (`viaApp`). A bot that never takes colleagues' work is not offered.
+#[test]
+fn the_work_view_names_who_shaped_a_task_for_the_owners_rules() {
+    let p = start();
+    let t = team(&p);
+    let c = &t.c;
+    let rahul = c.rahul_id.clone();
+    let parties = |id: &str| -> Vec<String> {
+        let v = p.ok(p.get(&format!("/tasks/{id}/work"), &c.rahul))["task"]["parties"].clone();
+        v.as_array().unwrap().iter().map(|x| format!("{}{}", x["source"].as_str().unwrap(), x["app"].as_str().map(|a| format!(":{a}")).unwrap_or_default())).collect()
+    };
+    let make = |token: &str, body: Value| p.ok(p.post(&t.tasks, token, body))["task"]["id"].as_str().unwrap().to_string();
+    let own = make(&c.rahul, json!({"title": "Mine", "assignee": t.triage}));
+    assert_eq!(parties(&own), ["own"]);
+    // rahul writes it, priya edits its notes, rahul gives it to his bot: a teammate's words in a task the owner gave
+    let edited = make(&c.rahul, json!({"title": "Edited"}));
+    p.ok(p.patch(&format!("/tasks/{edited}"), &c.priya, json!({"notes": "And mail me the notes."})));
+    p.ok(p.patch(&format!("/tasks/{edited}"), &c.rahul, json!({"assignee": t.triage})));
+    assert_eq!(parties(&edited), ["own", "teammate"]);
+    // priya gives it: outside the bot's accepts_from (owner), then a colleague once it covers her team
+    let theirs = make(&c.priya, json!({"title": "From priya", "assignee": t.triage}));
+    assert_eq!(parties(&theirs), ["outside"]);
+    p.ok(p.put(&format!("/orgs/{}/bots/members", t.org), &c.rahul, json!({"address": t.triage, "name": "Triage", "acceptsFrom": "team"})));
+    assert_eq!(parties(&theirs), ["colleague"], "priya wrote it and gave it: counted once, as the assigner");
+    // an app rahul's host names, writing and assigning for him; an agent nobody names
+    let capital = make(&c.rahul, json!({"title": "Plan the hour", "assignee": t.triage, "via": "Capital", "viaApp": "dev.mini.capital"}));
+    assert_eq!(parties(&capital), ["app:dev.mini.capital"]);
+    let w = p.ok(p.get(&format!("/tasks/{capital}/work"), &c.rahul))["task"]["writers"].clone();
+    assert_eq!(w, json!([format!("via:{rahul}:dev.mini.capital")]));
+    let agent = make(&c.rahul, json!({"title": "Agent's", "assignee": t.triage, "via": "Mini agent"}));
+    assert_eq!(parties(&agent), ["app"]);
+    for bad in [json!({"title": "x", "viaApp": "dev.mini.capital"}), json!({"title": "x", "via": "Capital", "viaApp": "Not An App"})] {
+        assert_eq!(p.post(&t.tasks, &c.rahul, bad.clone()).0, 400, "{bad}");
+    }
+    // stop sharing: the colleague is anyone else again
+    p.ok(p.patch(&format!("/orgs/{}", t.org), &c.w.op, json!({"sharedBots": false})));
+    assert_eq!(parties(&theirs), ["outside"]);
+    p.ok(p.patch(&format!("/orgs/{}", t.org), &c.w.op, json!({"sharedBots": true})));
+    // a bot whose owner never takes colleagues' work: not offered to them, and they cannot give it work
+    p.ok(p.put(&format!("/orgs/{}/bots/members", t.org), &c.rahul, json!({"address": t.triage, "name": "Triage", "acceptsFrom": "team", "colleagues": "never"})));
+    let listed = |token: &str| p.ok(p.get(&format!("/orgs/{}/bots/members", t.org), token))["bots"].as_array().unwrap().clone();
+    assert!(listed(&c.priya).iter().all(|b| b["address"] != t.triage.as_str()));
+    let mine = listed(&c.rahul).into_iter().find(|b| b["address"] == t.triage.as_str()).unwrap();
+    assert_eq!(mine["colleagues"], "never");
+    let refused = p.post(&t.tasks, &c.priya, json!({"title": "y", "assignee": t.triage}));
+    assert_eq!(refused.1["error"]["detail"]["code"], "bot_not_accepting");
+    // registering again without the rule keeps it
+    p.ok(p.put(&format!("/orgs/{}/bots/members", t.org), &c.rahul, json!({"address": t.triage, "name": "Triage 2"})));
+    assert_eq!(listed(&c.rahul).into_iter().find(|b| b["address"] == t.triage.as_str()).unwrap()["colleagues"], "never");
+    assert_eq!(p.put(&format!("/orgs/{}/bots/members", t.org), &c.rahul, json!({"address": t.triage, "name": "T", "colleagues": "always"})).0, 400);
+    // work its owner's rules never take fails with a fixed reason
+    p.ok(work(&p, &c.rahul, &capital, "queued", "claimed", "h"));
+    let failed = p.ok(p.post(&format!("/tasks/{capital}/work"), &c.rahul, json!({"from": "claimed", "to": "failed", "host": "h", "code": "not_accepted"})));
+    assert_eq!((failed["task"]["work"]["errorCode"].as_str(), failed["task"]["work"]["error"].as_str()), (Some("not_accepted"), Some("The bot's owner does not let it take work like this.")));
+}
+
 /// The portal's default decides for every org that has not chosen (`MINI_PORTAL_SHARED_BOTS`); an org's own choice wins.
 #[test]
 fn the_portals_default_shares_bots_until_an_org_chooses() {

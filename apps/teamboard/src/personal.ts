@@ -460,21 +460,32 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
   return { api, work };
 }
 
-/** What the Agent answered for one personal task (`agent.bot.work.v1 {op: "personal"}`). */
-export interface PersonalRun { state: "done" | "failed" | "waiting_owner"; text?: string; error?: string; botTitle?: string }
+/**
+ * What the Agent answered for one personal task (`agent.bot.work.v1 {op: "personal"}`). `results: ask`: the bot's rules hold
+ * its report for the owner's yes (whoever wrote the task, an app, reads the board).
+ */
+export interface PersonalRun { state: "done" | "failed" | "waiting_owner"; text?: string; error?: string; botTitle?: string; results?: "free" | "ask" }
 
 /** One personal task's run: `started` when its owner pressed Start on a task someone else wrote. */
 export type RunPersonal = (botId: string, t: Task, o?: { started?: boolean }) => Promise<PersonalRun>;
 
 const WAITS_FOR_START = "An app or an agent wrote it or gave it to the bot, not you: start it yourself when you have read it.";
+const NOT_ACCEPTED = "Your rules for this bot say it never takes work like this (Agent, Bot Studio, Work rules).";
+/** Why the Agent would not run it (`detail.reason`): `waits_for_owner`, `not_accepted`. */
+const refusal = (e: unknown): string | undefined => ((e as { detail?: { reason?: unknown } })?.detail?.reason as string | undefined) ?? undefined;
 
-/** Runs a task claimed and running here, and reports back on it as the bot. */
+/**
+ * Runs a task claimed and running here, and reports back on it as the bot. Whether it runs is the Agent's gate, under the
+ * bot's rules (Team board cannot know them): one that waits for its owner goes to `waiting_owner`, one the rules never take fails.
+ */
 async function runClaimed(board: { work: PersonalWork }, t: Task, bot: string, run: RunPersonal, started: boolean): Promise<void> {
   let r: PersonalRun;
   try {
     r = started ? await run(bot, t, { started }) : await run(bot, t);
   } catch (e) {
-    await board.work.move(t.id, "running", "failed", { error: e instanceof Error ? e.message : String(e) });
+    const why = refusal(e);
+    if (why === "waits_for_owner" && !started) await board.work.move(t.id, "running", "waiting_owner", { wait: "start", error: WAITS_FOR_START });
+    else await board.work.move(t.id, "running", "failed", { error: why === "not_accepted" ? NOT_ACCEPTED : e instanceof Error ? e.message : String(e) });
     return;
   }
   if (r.state === "waiting_owner") await board.work.move(t.id, "running", "waiting_owner", { wait: "approval", error: "It stopped for an approval: run it with Agent to answer it." });
@@ -491,9 +502,10 @@ const myBot = (t: Task): string | null => {
 };
 
 /**
- * The personal board's queue, driven on this device: each queued task of one of my bots is claimed, run by the Agent (held to
- * Ask, stopping at the first approval), and reported back on the task as the bot. A task an app or an agent wrote (through
- * Team board's actions) is not its owner's words: it waits for them to start it (`startPersonalWork`). Returns how many ran.
+ * The personal board's queue, driven on this device: each queued task of one of my bots is claimed, handed to the Agent (whose
+ * gate, under the bot's rules, runs it held to Ask, stopping at the first approval, or says it waits for its owner or is never
+ * taken), and reported back on the task as the bot. A task an app or an agent wrote (through Team board's actions) waits for
+ * its owner to start it (`startPersonalWork`) unless the bot's rules let that app start it. Returns how many were handed over.
  * A task another driver took meanwhile is left to it.
  */
 export async function drivePersonalWork(board: { api: BoardApi; work: PersonalWork }, run: RunPersonal): Promise<number> {
@@ -503,10 +515,6 @@ export async function drivePersonalWork(board: { api: BoardApi; work: PersonalWo
     const bot = myBot(t);
     if (t.work?.state !== "queued" || !bot) continue;
     if (!(await board.work.move(t.id, "queued", "claimed"))) continue;
-    if (!ownersOwn(t)) {
-      await board.work.move(t.id, "claimed", "waiting_owner", { wait: "start", error: WAITS_FOR_START });
-      continue;
-    }
     if (!(await board.work.move(t.id, "claimed", "running"))) continue;
     ran++;
     await runClaimed(board, t, bot, run, false);

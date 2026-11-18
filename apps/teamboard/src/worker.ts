@@ -97,6 +97,14 @@ export function viaOf(actor: Actor): string | undefined {
   return undefined;
 }
 
+/**
+ * The app writing, by the id this host knows it by (`actor.kind === "app"`), so a bot's owner can let that app's tasks start on
+ * their own (the portal's `viaApp`). Never for an agent or an external agent: their names are their own say.
+ */
+export function viaAppOf(actor: Actor): string | undefined {
+  return actor.kind === "app" && /^[a-z0-9][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+$/.test(actor.appId ?? "") && (actor.appId ?? "").length <= 100 ? actor.appId : undefined;
+}
+
 /** Who writes through an action, on a personal board: its owner (`me`) when they invoke it themselves, else the app or agent. */
 export function writerOf(actor: Actor): string {
   if (actor.kind === "user" || actor.kind === "system") return "me";
@@ -217,6 +225,7 @@ export default defineWorker<Actions>({
       labels: labelsOf(input.labels),
       fields,
       via: viaOf(ctx.actor),
+      ...(viaAppOf(ctx.actor) ? { viaApp: viaAppOf(ctx.actor) } : {}),
     });
     ctx.log("created task", task.id);
     if (ctx.actor.kind === "user" && isBotTask(task)) {
@@ -247,7 +256,8 @@ export default defineWorker<Actions>({
     };
     if (Object.values(patch).every((v) => v === undefined)) throw new Error("Nothing to change: pass title, notes, column, assignee, due, labels or fields.");
     const via = viaOf(ctx.actor);
-    const task = await api.updateTask(id, { ...patch, ...(via ? { via } : {}) });
+    const viaApp = viaAppOf(ctx.actor);
+    const task = await api.updateTask(id, { ...patch, ...(via ? { via } : {}), ...(via && viaApp ? { viaApp } : {}) });
     ctx.log("updated task", id);
     if (ctx.actor.kind === "user" && isBotAssignee(patch.assignee) && isBotTask(task)) {
       void Promise.resolve().then(() => ctx.invoke("recipes.trigger.event.v1", {

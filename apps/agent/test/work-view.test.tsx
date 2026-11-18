@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { BotAddress } from "@mini/types";
 import type { WorkTask } from "../src/core/work";
 import type { Controller, UiState } from "../src/ui/controller";
-import { WorkView } from "../src/ui/WorkView";
+import { WorkRulesEditor, WorkView } from "../src/ui/WorkView";
 
 const BOT = "bot:usr_me/b1" as BotAddress;
 
@@ -62,5 +62,60 @@ describe("the Work page's held report", () => {
     expect(root.querySelector("textarea")).toBeNull();
     expect(button(root, "Post report")).toBeUndefined();
     expect(button(root, "Turn down")).toBeDefined();
+  });
+});
+
+describe("Bot Studio's work rules", () => {
+  function editor(conv: Record<string, unknown> = {}) {
+    const root = document.createElement("div");
+    document.body.appendChild(root);
+    const setBotWorkRules = vi.fn(async (_id: string, rules: { rows: Record<string, { start: string; results: string }> }, o: { confirm?: boolean }) => {
+      if (rules.rows.federated?.start === "start" && rules.rows.federated.results === "post" && !o.confirm) {
+        throw Object.assign(new Error("Mail from other organisations and portals would start this bot on its own and its answers would go back without you seeing them. Confirm to allow it."), { code: "confirm_required" });
+      }
+      return undefined;
+    });
+    const c = { setBotWorkRules } as unknown as Controller;
+    act(() => render(<WorkRulesEditor c={c} conv={{ id: "b1", title: "Triage", bot: true, ...conv } as never} />, root));
+    return { root, setBotWorkRules };
+  }
+  const select = (root: HTMLElement, id: string) => root.querySelector<HTMLSelectElement>(`#${id}`)!;
+  const choose = async (el: HTMLSelectElement, v: string) => act(async () => { el.value = v; el.dispatchEvent(new Event("change", { bubbles: true })); });
+
+  it("shows every row with today's defaults, and notices as never", () => {
+    const { root } = editor();
+    const rows = [...root.querySelectorAll("tr[data-row]")].map((r) => r.getAttribute("data-row"));
+    expect(rows).toEqual(["own", "teammate", "colleague", "app", "org_mail", "federated", "schedule", "notice"]);
+    expect([select(root, "rule-b1-own-start").value, select(root, "rule-b1-own-results").value]).toEqual(["start", "post"]);
+    expect([select(root, "rule-b1-federated-start").value, select(root, "rule-b1-federated-results").value]).toEqual(["ask", "hold"]);
+    expect(root.querySelector("tr[data-row=notice] select")).toBeNull();
+  });
+
+  it("saves a row as it is changed, and an app's own row", async () => {
+    const { root, setBotWorkRules } = editor();
+    await choose(select(root, "rule-b1-colleague-start"), "start");
+    expect(setBotWorkRules).toHaveBeenLastCalledWith("b1", expect.objectContaining({ rows: expect.objectContaining({ colleague: { start: "start", results: "hold" } }) }), { confirm: false });
+    const input = root.querySelector<HTMLInputElement>("input[placeholder='dev.mini.capital']")!;
+    await act(async () => { input.value = "dev.mini.capital"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => { button(root, "Add a row for this app")!.click(); });
+    expect(setBotWorkRules).toHaveBeenLastCalledWith("b1", expect.objectContaining({ apps: [{ app: "dev.mini.capital", start: "ask", results: "hold" }] }), { confirm: false });
+    await choose(select(root, "rule-b1-app-0-start"), "start");
+    expect(setBotWorkRules).toHaveBeenLastCalledWith("b1", expect.objectContaining({ apps: [{ app: "dev.mini.capital", start: "start", results: "hold" }] }), { confirm: false });
+  });
+
+  it("asks before remote mail may run with its answers going out, says why, and saves only on Allow anyway", async () => {
+    const { root, setBotWorkRules } = editor({ botWorkRules: { rows: { federated: { start: "start", results: "hold" } } } });
+    await choose(select(root, "rule-b1-federated-results"), "post");
+    const alert = root.querySelector("[role=alert]");
+    expect(alert?.textContent).toContain("answers would go back without you seeing them");
+    expect(setBotWorkRules).toHaveBeenCalledTimes(1);
+    // nothing else changes while it asks; keeping it waiting puts the row back
+    expect(select(root, "rule-b1-own-start").disabled).toBe(true);
+    await act(async () => { button(root, "Keep it waiting")!.click(); });
+    expect(select(root, "rule-b1-federated-results").value).toBe("hold");
+    await choose(select(root, "rule-b1-federated-results"), "post");
+    await act(async () => { button(root, "Allow anyway")!.click(); });
+    expect(setBotWorkRules).toHaveBeenLastCalledWith("b1", expect.objectContaining({ rows: expect.objectContaining({ federated: { start: "start", results: "post" } }) }), { confirm: true });
+    expect(root.querySelector("[role=alert]")).toBeNull();
   });
 });

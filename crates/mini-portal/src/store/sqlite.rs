@@ -441,6 +441,10 @@ UPDATE fed_org_policy SET
     // Whether colleagues see and assign each other's bots (`orgs.shared_bots`, null: the portal's default), and the portal's
     // own settings, such as that default (`portal_settings`; docs/design/company-and-federation.md § 2, Decisions).
     Migration { name: "bot_sharing", hooks: &[bot_sharing], sql: "CREATE TABLE IF NOT EXISTS portal_settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);" },
+    // The app a host named as writing or assigning for someone (`viaApp`): an assignment's (`tasks.assigned_app`; a writer's is
+    // in `content_by_json`, `via:<user>:<app>`), and whether a bot takes work from colleagues at all (`org_bot_members.colleagues`,
+    // mirrored from the owner's rules for the bot: `start`, `ask` or `never`).
+    Migration { name: "bot_work_rules", hooks: &[bot_work_rules], sql: "SELECT 1;" },
 ];
 
 /// One step of the schema, known by a name that never changes. A database records the names it applied
@@ -558,6 +562,16 @@ fn fed_outbox_sender(c: &Connection) -> MiniResult<()> {
          CREATE INDEX IF NOT EXISTS fed_outbox_sender ON fed_outbox(sender_id, state);",
     )
     .map_err(db_err)
+}
+
+fn bot_work_rules(c: &Connection) -> MiniResult<()> {
+    ensure_columns(
+        c,
+        &[
+            ("tasks", "assigned_app", "ALTER TABLE tasks ADD COLUMN assigned_app TEXT NULL"),
+            ("org_bot_members", "colleagues", "ALTER TABLE org_bot_members ADD COLUMN colleagues TEXT NOT NULL DEFAULT 'ask'"),
+        ],
+    )
 }
 
 fn bot_sharing(c: &Connection) -> MiniResult<()> {
@@ -1184,7 +1198,7 @@ fn board_row(r: &Row) -> rusqlite::Result<Board> {
 }
 const TASK_COLS: &str = "id, board_id, org_id, workspace_id, project_id, title, notes, column_id, position, assignee, \
     assignee_label, due, labels_json, created_by, via, created_at, updated_at, updated_by, fields_json, milestone_id, risk, approval_status, approved_by, approved_at, \
-    work_state, work_wait, claimed_by_host, claimed_at, work_error, assigned_by, parent_task_id, content_by_json, held_run, held_hash, deferred_until, assigned_via";
+    work_state, work_wait, claimed_by_host, claimed_at, work_error, assigned_by, parent_task_id, content_by_json, held_run, held_hash, deferred_until, assigned_via, assigned_app";
 fn opt_col<T>(r: &Row, idx: usize, f: fn(&str) -> MiniResult<T>) -> rusqlite::Result<Option<T>> {
     match r.get::<_, Option<String>>(idx)? {
         Some(_) => parse_col(r, idx, f).map(Some),
@@ -1212,11 +1226,12 @@ fn task_row(r: &Row) -> rusqlite::Result<TaskRow> {
         work,
         assigned_by: opt_col(r, 29, address_of)?,
         assigned_via: r.get::<_, i64>(35)? != 0,
+        assigned_app: r.get(36)?,
         parent_id: r.get(30)?,
         // a writer this portal cannot read is no one's own words
         content_by: match json_col(r, 31)? {
-            Value::Array(a) => a.iter().map(|w| w.as_str().and_then(Writer::parse).unwrap_or_else(|| Writer::Via(String::new()))).collect(),
-            _ => [Writer::Via(String::new())].into(),
+            Value::Array(a) => a.iter().map(|w| w.as_str().and_then(Writer::parse).unwrap_or_else(|| Writer::Via(String::new(), None))).collect(),
+            _ => [Writer::Via(String::new(), None)].into(),
         },
         id: r.get(0)?,
         board_id: r.get(1)?,
@@ -1333,7 +1348,7 @@ fn scoped_skill_row(r: &Row) -> rusqlite::Result<ScopedSkillRow> {
     })
 }
 
-const BOT_MEMBER_COLS: &str = "org_id, address, owner_user_id, name, role, accepts_from, workspace_id, created_at, updated_at";
+const BOT_MEMBER_COLS: &str = "org_id, address, owner_user_id, name, role, accepts_from, workspace_id, created_at, updated_at, colleagues";
 fn bot_member_row(r: &Row) -> rusqlite::Result<BotMember> {
     Ok(BotMember {
         org_id: r.get(0)?,
@@ -1345,6 +1360,7 @@ fn bot_member_row(r: &Row) -> rusqlite::Result<BotMember> {
         workspace_id: r.get(6)?,
         created_at: r.get(7)?,
         updated_at: r.get(8)?,
+        colleagues: parse_col(r, 9, StartRule::parse)?,
     })
 }
 const BOT_COLS: &str = "id, org_id, workspace_id, name, role, instructions, default_mode, recommended_model, schedule_hint, allowed_actions_json, created_by, created_at, updated_at";
@@ -2450,7 +2466,7 @@ impl Tx for SqliteTx<'_> {
     fn insert_task(&mut self, t: &TaskRow) -> MiniResult<()> {
         let w = t.work.as_ref();
         self.exec(
-            &format!("INSERT INTO tasks({TASK_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,?31,?32,?33,?34,?35,?36)"),
+            &format!("INSERT INTO tasks({TASK_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,?31,?32,?33,?34,?35,?36,?37)"),
             params![
                 t.id, t.board_id, t.org_id, t.workspace_id, t.project_id, t.title, t.notes, t.column_id, t.position,
                 t.assignee.as_ref().map(Address::to_string), t.assignee_label, t.due, js(&t.labels), t.created_by, t.via, t.created_at, t.updated_at, t.updated_by,
@@ -2458,20 +2474,20 @@ impl Tx for SqliteTx<'_> {
                 w.map(|w| w.state.as_str()), w.and_then(|w| w.wait).map(WorkWait::as_str), w.and_then(|w| w.host.clone()), w.and_then(|w| w.claimed_at),
                 w.and_then(|w| w.error).map(WorkError::as_str), t.assigned_by.as_ref().map(Address::to_string), t.parent_id, writers_json(&t.content_by),
                 w.and_then(|w| w.held.as_ref()).map(|h| h.run.clone()), w.and_then(|w| w.held.as_ref()).map(|h| h.hash.clone()),
-                w.and_then(|w| w.deferred_until), t.assigned_via as i64
+                w.and_then(|w| w.deferred_until), t.assigned_via as i64, t.assigned_app
             ],
         )?;
         Ok(())
     }
-    fn set_task_assignment(&mut self, id: &str, assigned_by: Option<&Address>, assigned_via: bool, work: Option<&TaskWork>) -> MiniResult<()> {
+    fn set_task_assignment(&mut self, id: &str, assigned_by: Option<&Address>, assigned_via: bool, assigned_app: Option<&str>, work: Option<&TaskWork>) -> MiniResult<()> {
         self.exec(
             "UPDATE tasks SET assigned_by = ?2, work_state = ?3, work_wait = ?4, claimed_by_host = ?5, claimed_at = ?6, work_error = ?7, \
-             held_run = ?8, held_hash = ?9, deferred_until = ?10, assigned_via = ?11 WHERE id = ?1",
+             held_run = ?8, held_hash = ?9, deferred_until = ?10, assigned_via = ?11, assigned_app = ?12 WHERE id = ?1",
             params![
                 id, assigned_by.map(Address::to_string), work.map(|w| w.state.as_str()), work.and_then(|w| w.wait).map(WorkWait::as_str),
                 work.and_then(|w| w.host.clone()), work.and_then(|w| w.claimed_at), work.and_then(|w| w.error).map(WorkError::as_str),
                 work.and_then(|w| w.held.as_ref()).map(|h| h.run.clone()), work.and_then(|w| w.held.as_ref()).map(|h| h.hash.clone()),
-                work.and_then(|w| w.deferred_until), assigned_via as i64
+                work.and_then(|w| w.deferred_until), assigned_via as i64, assigned_app
             ],
         )?;
         Ok(())
@@ -2545,11 +2561,11 @@ impl Tx for SqliteTx<'_> {
     fn put_bot_member(&mut self, m: &BotMember) -> MiniResult<()> {
         self.exec(
             &format!(
-                "INSERT INTO org_bot_members({BOT_MEMBER_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9) \
+                "INSERT INTO org_bot_members({BOT_MEMBER_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10) \
                  ON CONFLICT(org_id, address) DO UPDATE SET name = excluded.name, role = excluded.role, accepts_from = excluded.accepts_from, \
-                 workspace_id = excluded.workspace_id, updated_at = excluded.updated_at"
+                 workspace_id = excluded.workspace_id, updated_at = excluded.updated_at, colleagues = excluded.colleagues"
             ),
-            params![m.org_id, m.address.to_string(), m.owner_user_id, m.name, m.role, m.accepts_from.as_str(), m.workspace_id, m.created_at, m.updated_at],
+            params![m.org_id, m.address.to_string(), m.owner_user_id, m.name, m.role, m.accepts_from.as_str(), m.workspace_id, m.created_at, m.updated_at, m.colleagues.as_str()],
         )?;
         Ok(())
     }

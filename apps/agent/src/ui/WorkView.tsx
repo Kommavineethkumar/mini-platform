@@ -1,8 +1,9 @@
-// Bot work in the Agent view: Bot Studio's "Can take work" and "May assign work" (BotWorkSettings), and the Work page listing
-// each bot's tasks on the team's boards with where their work is, and Start, Post or Turn down for what waits for the owner.
+// Bot work in the Agent view: Bot Studio's "Can take work", "May assign work" and its work rules (BotWorkSettings,
+// WorkRulesEditor), and the Work page listing each bot's tasks on the team's boards with where their work is, and Start, Post
+// or Turn down for what waits for the owner.
 import { Button, Empty, Icon, Pill, Skeleton, ago } from "@mini/kit";
 import { useEffect, useState } from "preact/hooks";
-import { ACCEPTS_FROM, type AcceptsFrom, type WorkTask } from "../core/work";
+import { ACCEPTS_FROM, REMOTE_SOURCES, RESULTS_RULES, START_RULES, WORK_SOURCES, appIdOf, resolveRules, type AcceptsFrom, type ResolvedRules, type ResultsRule, type StartRule, type WorkRule, type WorkSourceId, type WorkTask } from "../core/work";
 import { MAX_REPORT, workLine } from "../core/work-run";
 import type { Conversation } from "../core/types";
 import type { Controller, UiState } from "./controller";
@@ -12,6 +13,105 @@ const ACCEPTS_TEXT: Record<AcceptsFrom, string> = {
   team: "My teams (people in my workspaces)",
   org: "Anyone in the organization",
 };
+
+/** The rows of the rules table, in words (core/work.ts `WORK_SOURCES`). */
+export const ROW_TEXT: Record<WorkSourceId, { label: string; hint?: string }> = {
+  own: { label: "My own tasks and mail, my other bots, my personal board" },
+  teammate: { label: "Tasks I gave it that a teammate wrote or edited" },
+  colleague: { label: "Tasks from colleagues", hint: "Only while your organization shares bots." },
+  app: { label: "Tasks and mail written by apps or agents", hint: "An app below follows its own row instead." },
+  org_mail: { label: "Mail from people in my organization" },
+  federated: { label: "Mail from other organizations or portals" },
+  schedule: { label: "Schedules and triggers" },
+};
+const START_TEXT: Record<StartRule, string> = { start: "Starts on its own", ask: "Waits for my Start", never: "Never" };
+const RESULTS_TEXT: Record<ResultsRule, string> = { post: "Results go out", hold: "Results wait for my yes" };
+const errCode = (e: unknown) => (e && typeof e === "object" ? (e as { code?: unknown }).code : undefined);
+
+function RuleCells({ id, rule, disabled, onChange }: { id: string; rule: WorkRule; disabled: boolean; onChange: (r: WorkRule) => void }) {
+  return (
+    <>
+      <select id={`${id}-start`} class="inp" aria-label="Starts" value={rule.start} disabled={disabled} onChange={(e) => onChange({ ...rule, start: (e.target as HTMLSelectElement).value as StartRule })}>
+        {START_RULES.map((s) => <option value={s} key={s}>{START_TEXT[s]}</option>)}
+      </select>
+      <select id={`${id}-results`} class="inp" aria-label="Results to anyone but me" value={rule.results} disabled={disabled || rule.start === "never"} onChange={(e) => onChange({ ...rule, results: (e.target as HTMLSelectElement).value as ResultsRule })}>
+        {RESULTS_RULES.map((r) => <option value={r} key={r}>{RESULTS_TEXT[r]}</option>)}
+      </select>
+    </>
+  );
+}
+
+/**
+ * Bot Studio's work rules: for each source of work, whether it starts the bot on its own, waits for my Start, or is never
+ * taken, and whether results to anyone but me go out or wait for my yes; apps may have rows of their own. Each change saves.
+ * A change that would let mail from other organizations or portals run the bot with its answers going out asks first, and
+ * says why. The portal's own notices are never work. Every run is held to Ask for actions that change things, whatever this says.
+ */
+export function WorkRulesEditor({ c, conv }: { c: Controller; conv: Conversation }) {
+  const [draft, setDraft] = useState<ResolvedRules>(() => resolveRules(conv));
+  const [pending, setPending] = useState<{ next: ResolvedRules; risk: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState("");
+  const [newApp, setNewApp] = useState("");
+  useEffect(() => { setDraft(resolveRules(conv)); setPending(null); }, [conv.id, conv.botWorkRules, conv.botAcceptsFrom]);
+  const save = async (next: ResolvedRules, confirm = false) => {
+    setBusy(true);
+    setNote("");
+    setDraft(next);
+    try {
+      await c.setBotWorkRules(conv.id, { rows: next.rows, apps: next.apps }, { confirm });
+      setPending(null);
+      setNote("Saved.");
+    } catch (e) {
+      if (errCode(e) === "confirm_required") setPending({ next, risk: e instanceof Error ? e.message : String(e) });
+      else { setNote(`Not saved: ${e instanceof Error ? e.message : String(e)}`); setDraft(resolveRules(conv)); }
+    } finally { setBusy(false); }
+  };
+  const setRow = (k: WorkSourceId, r: WorkRule) => void save({ ...draft, rows: { ...draft.rows, [k]: r } });
+  const setApp = (i: number, r: WorkRule | null) => void save({ ...draft, apps: r ? draft.apps.map((a, j) => (j === i ? { ...a, ...r } : a)) : draft.apps.filter((_, j) => j !== i) });
+  const app = appIdOf(newApp.trim());
+  const addApp = () => { if (app && !draft.apps.some((a) => a.app === app)) { setNewApp(""); void save({ ...draft, apps: [...draft.apps, { app, ...draft.rows.app }] }); } };
+  return (
+    <section class="bs-card" aria-label="Work rules">
+      <div class="bs-card-title">Work rules</div>
+      <div class="hint">Who may start {conv.title} on their own, and whether what it sends to anyone but you waits for your yes. Every run still asks you before any action that changes something.</div>
+      <table class="ag-rules">
+        <tbody>
+          {WORK_SOURCES.map((k) => (
+            <tr key={k} data-row={k}>
+              <th scope="row">{ROW_TEXT[k].label}{ROW_TEXT[k].hint ? <div class="hint">{ROW_TEXT[k].hint}</div> : null}{REMOTE_SOURCES.includes(k) ? <div class="hint">Starting on its own with results going out asks you to confirm.</div> : null}</th>
+              <td><RuleCells id={`rule-${conv.id}-${k}`} rule={draft.rows[k]} disabled={busy || !!pending} onChange={(r) => setRow(k, r)} /></td>
+            </tr>
+          ))}
+          <tr data-row="notice">
+            <th scope="row">The portal's own notices ("not delivered")</th>
+            <td><span class="muted">Never: they are not work.</span></td>
+          </tr>
+          {draft.apps.map((a, i) => (
+            <tr key={a.app} data-app={a.app}>
+              <th scope="row">App <span class="mono">{a.app}</span> <Button size="sm" kind="ghost" disabled={busy || !!pending} onClick={() => setApp(i, null)}>Remove</Button></th>
+              <td><RuleCells id={`rule-${conv.id}-app-${i}`} rule={a} disabled={busy || !!pending} onChange={(r) => setApp(i, r)} /></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <div class="bs-row">
+        <input class="inp mono" aria-label="An app's id, such as dev.mini.capital" placeholder="dev.mini.capital" value={newApp} disabled={busy || !!pending} onInput={(e) => setNewApp((e.target as HTMLInputElement).value)} />
+        <Button size="sm" disabled={busy || !!pending || !app} onClick={addApp}>Add a row for this app</Button>
+      </div>
+      {pending && (
+        <div class="hint" role="alert">
+          {pending.risk}
+          <div class="bs-row">
+            <Button size="sm" kind="primary" disabled={busy} onClick={() => void save(pending.next, true)}>Allow anyway</Button>
+            <Button size="sm" disabled={busy} onClick={() => { setPending(null); setDraft(resolveRules(conv)); }}>Keep it waiting</Button>
+          </div>
+        </div>
+      )}
+      {note && <div class="muted" role="status">{note}</div>}
+    </section>
+  );
+}
 
 /** Whether a bot takes team work, from whom it starts at once, and whether it may split work among my other bots. */
 export function BotWorkSettings({ c, conv }: { c: Controller; conv: Conversation }) {
@@ -41,12 +141,11 @@ export function BotWorkSettings({ c, conv }: { c: Controller; conv: Conversation
             <input type="checkbox" checked={on} disabled={busy} onChange={(e) => void save((e.target as HTMLInputElement).checked, accepts)} />
             <span>Can take work</span>
           </label>
-          <div class="hint">People can assign tasks to {conv.title} on the team's boards. It runs them in the background, even with this window closed, in a chat of its own, held to Ask, and reports back on the task. A task from anyone outside the people below waits for you to start it on the Work page.</div>
-          <label class="lbl" for={id}>Starts on its own for</label>
+          <div class="hint">You can assign tasks to {conv.title} on the team's boards; so can colleagues, if your organization shares bots. It runs them in the background, even with this window closed, in a chat of its own, held to Ask, and reports back on the task. Its work rules below say which start on their own; the rest wait for you on the Work page.</div>
+          <label class="lbl" for={id}>Colleagues who can see it and give it work (while your organization shares bots)</label>
           <select id={id} class="inp" value={accepts} disabled={busy || !on} onChange={(e) => { const v = (e.target as HTMLSelectElement).value as AcceptsFrom; setAccepts(v); void save(true, v); }}>
             {ACCEPTS_FROM.map((a) => <option value={a} key={a}>{ACCEPTS_TEXT[a]}</option>)}
           </select>
-          <div class="hint">Its report to anyone but you waits for your yes either way.</div>
           <label class="bs-row">
             <input type="checkbox" checked={!!conv.botMayAssign} disabled={busy} onChange={(e) => void c.setBotMayAssign(conv.id, (e.target as HTMLInputElement).checked)} />
             <span>May assign work</span>

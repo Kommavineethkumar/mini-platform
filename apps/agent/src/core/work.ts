@@ -1,6 +1,7 @@
 // The one door work comes into a bot through (docs/design/company-and-federation.md § 2, "One trust policy for every source"):
-// mail, a task assigned to it, a trigger. `workGate` decides, from where the work came and who sent it, whether the bot starts
-// at once or waits for its owner, and whether what it sends back to anyone but its owner needs the owner's approval. Work text
+// mail, a task assigned to it, a trigger. `workGate` decides, from who shaped the work (`partiesOf`) and the owner's rules for
+// the bot, one row per work source (`resolveRules`, `decideWork`, the only decision), whether the bot starts at once, waits for
+// its owner or never takes it, and whether what it sends back to anyone but its owner needs the owner's approval. Work text
 // from anyone is untrusted data: `untrustedBlock` quotes it so it cannot close its quote, and says it is not the owner speaking.
 // Every run that comes through here is held to Ask, in a chat of its own with memory off (the callers' job; see `workChat`).
 import { MESSAGE_LIMITS, addressOwner, defangUntrusted, isBotAddress, isLocalAddress, isSystemAddress, parseAddress, type Address, type BotAddress, type Message, type PersonMessage, type SystemAddress } from "@mini/types";
@@ -25,97 +26,271 @@ const localSender = (x: unknown): Address | null => {
   return a && isLocalAddress(a) ? a : null;
 };
 
-// ---------------------------------------------------------------- the gate
+// ---------------------------------------------------------------- the owner's rules, one row per work source
 
-/** Whose work a task is, as the portal decides it for the bot's owner (`GET /tasks/{id}/work` `trust`). */
+/** Whose work a task is, as an older portal decides it for the bot's owner (`GET /tasks/{id}/work` `trust`). */
 export type TaskTrust = "owner" | "trusted" | "other";
 
-/** Who a registered bot starts on at once besides its owner (the portal's `accepts_from`). */
+/** Who sees a registered bot and may give it work while the org shares bots (the portal's `accepts_from`). */
 export type AcceptsFrom = "owner" | "team" | "org";
 export const ACCEPTS_FROM: readonly AcceptsFrom[] = ["owner", "team", "org"];
+
+/** What a bot does with work from one source: start at once, wait for its owner's Start, or never take it. */
+export type StartRule = "start" | "ask" | "never";
+/** Whether what it sends back to anyone but its owner goes out (`post`) or waits for the owner's yes (`hold`). */
+export type ResultsRule = "post" | "hold";
+export interface WorkRule { start: StartRule; results: ResultsRule }
+export const START_RULES: readonly StartRule[] = ["start", "ask", "never"];
+export const RESULTS_RULES: readonly ResultsRule[] = ["post", "hold"];
+
+/**
+ * The rows of a bot's rules (docs/design/company-and-federation.md § 2, "One trust policy for every source"):
+ * - `own`: the owner's own tasks and mail, their other bots, their personal board;
+ * - `teammate`: a task the owner gave the bot that someone else on the board wrote or edited;
+ * - `colleague`: a task a colleague gave it (only while the org shares bots, and only colleagues its `accepts_from` covers);
+ * - `app`: tasks and mail an app or an agent wrote or assigned for someone (per app: {@link WorkRules.apps});
+ * - `org_mail`: mail from people in the owner's org; `federated`: from other orgs or portals;
+ * - `schedule`: the bot's schedules and triggers on the owner's device.
+ */
+export const WORK_SOURCES = ["own", "teammate", "colleague", "app", "org_mail", "federated", "schedule"] as const;
+export type WorkSourceId = (typeof WORK_SOURCES)[number];
+/** Rows whose senders are on another portal or in another org: start with results posting freely needs the owner's confirm. */
+export const REMOTE_SOURCES: readonly WorkSourceId[] = ["federated"];
+
+/** One app's own rule, in place of the `app` row for what that app wrote (an app id its host named, never an agent's name for itself). */
+export interface AppRule extends WorkRule { app: string }
+/** What the owner set for a bot (`Conversation.botWorkRules`). A row left out is its default. */
+export interface WorkRules { rows?: Partial<Record<WorkSourceId, WorkRule>>; apps?: AppRule[] }
+/** Every row, with the defaults filled in. */
+export interface ResolvedRules { rows: Record<WorkSourceId, WorkRule>; apps: AppRule[] }
+
+const START: WorkRule = { start: "start", results: "post" };
+const ASK: WorkRule = { start: "ask", results: "hold" };
+/** Today's behaviour: the owner's work and their schedules start and post; everyone else's waits, and so do its results. */
+export const DEFAULT_RULES: Readonly<Record<WorkSourceId, WorkRule>> = {
+  own: START, teammate: ASK, colleague: ASK, app: ASK, org_mail: ASK, federated: ASK, schedule: START,
+};
+/** Rules nobody edits: the portal's own notice is never work; work from someone nobody can name waits, and so do its results. */
+const FIXED = {
+  notice: { start: "never", results: "hold" },
+  unknown: ASK,
+  // an older portal's `trusted` (the bot's accepts_from covers everyone who shaped the task): starts, its results held, as before
+  trusted: { start: "start", results: "hold" },
+} as const satisfies Record<string, WorkRule>;
+export const MAX_APP_RULES = 20;
+
+/**
+ * A bot's rules with the defaults filled in. A bot from before rules that started on its own for its team or org
+ * (`botAcceptsFrom`) keeps doing so for teammates' and colleagues' tasks, its results held as before.
+ */
+export function resolveRules(bot: { botWorkRules?: WorkRules; botAcceptsFrom?: AcceptsFrom } | undefined): ResolvedRules {
+  const legacy: Partial<Record<WorkSourceId, WorkRule>> = bot?.botAcceptsFrom === "team" || bot?.botAcceptsFrom === "org" ? { teammate: { start: "start", results: "hold" }, colleague: { start: "start", results: "hold" } } : {};
+  const set = bot?.botWorkRules?.rows ?? {};
+  const rows = Object.fromEntries(WORK_SOURCES.map((k) => [k, ruleOk(set[k]) ? { start: set[k]!.start, results: set[k]!.results } : legacy[k] ?? DEFAULT_RULES[k]])) as Record<WorkSourceId, WorkRule>;
+  const apps = (bot?.botWorkRules?.apps ?? []).filter((a) => ruleOk(a) && !!appIdOf(a.app)).map((a) => ({ app: a.app, start: a.start, results: a.results }));
+  return { rows, apps };
+}
+
+const ruleOk = (r: unknown): r is WorkRule => !!r && typeof r === "object" && START_RULES.includes((r as WorkRule).start) && RESULTS_RULES.includes((r as WorkRule).results);
+/** An app's id (`dev.mini.capital`), as the portal accepts it: lowercase dotted words. */
+export const appIdOf = (s: unknown): string | null => (typeof s === "string" && s.length <= 100 && /^[a-z0-9][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+$/.test(s) ? s : null);
+/** A rule lets work from someone else run and its results go out, all on its own. */
+const unattended = (r: WorkRule) => r.start === "start" && r.results === "post";
+
+/**
+ * The owner's new rules for a bot, checked: every row and app rule well formed, at most {@link MAX_APP_RULES} apps, and a
+ * remote row ({@link REMOTE_SOURCES}) that would newly start on its own with results posting freely only with `confirm`:
+ * then nothing stops a stranger's mail from running the bot and its answer going back to them.
+ */
+export function checkRules(next: unknown, before: ResolvedRules, o: { confirm?: boolean } = {}): { ok: true; rules: WorkRules } | { ok: false; code: "invalid_input" | "confirm_required"; error: string; risk?: WorkSourceId[] } {
+  const bad = (error: string) => ({ ok: false as const, code: "invalid_input" as const, error });
+  if (!next || typeof next !== "object" || Array.isArray(next)) return bad("rules must be {rows, apps}");
+  const n = next as { rows?: unknown; apps?: unknown };
+  const rows: Partial<Record<WorkSourceId, WorkRule>> = {};
+  if (n.rows !== undefined) {
+    if (!n.rows || typeof n.rows !== "object" || Array.isArray(n.rows)) return bad("rows must be an object of work sources");
+    for (const [k, v] of Object.entries(n.rows as Record<string, unknown>)) {
+      if (!(WORK_SOURCES as readonly string[]).includes(k)) return bad(`${k} is not a work source: ${WORK_SOURCES.join(", ")}`);
+      if (!ruleOk(v)) return bad(`${k} needs start (start, ask or never) and results (post or hold)`);
+      rows[k as WorkSourceId] = { start: v.start, results: v.results };
+    }
+  }
+  const apps: AppRule[] = [];
+  if (n.apps !== undefined) {
+    if (!Array.isArray(n.apps) || n.apps.length > MAX_APP_RULES) return bad(`apps is a list of at most ${MAX_APP_RULES} app rules`);
+    for (const a of n.apps) {
+      const id = appIdOf((a as AppRule)?.app);
+      if (!id || !ruleOk(a)) return bad("an app rule is {app: an app id such as dev.mini.capital, start, results}");
+      if (!apps.some((x) => x.app === id)) apps.push({ app: id, start: a.start, results: a.results });
+    }
+  }
+  const after = resolveRules({ botWorkRules: { rows, apps } });
+  const risk = REMOTE_SOURCES.filter((k) => unattended(after.rows[k]) && !unattended(before.rows[k]));
+  if (risk.length && !o.confirm) {
+    return { ok: false, code: "confirm_required", risk, error: "Mail from other organisations and portals would start this bot on its own and its answers would go back without you seeing them. Confirm to allow it." };
+  }
+  return { ok: true, rules: { rows, apps } };
+}
+
+// ---------------------------------------------------------------- the gate
+
+/**
+ * Who shaped a piece of work, as the row of the owner's rules that decides for them. `notice` (the portal's own line) and
+ * `unknown` (anyone the gate cannot name) have fixed rules. `allowed`: mail from an address on the bot's "Also accept mail
+ * from", which starts it (its results follow the row). `app`: the app's id, when a host named it.
+ */
+export interface Party { kind: WorkSourceId | "notice" | "unknown" | "trusted"; app?: string; allowed?: boolean }
 
 /** Where a piece of work came from, with what decides it. */
 export type WorkSource =
   /**
    * Mail to the bot's address; `allow` is its "Also accept mail from". `notice`: the portal's own line about the bot's mail
-   * ("not delivered", from `system:federation`), which nobody wrote.
+   * ("not delivered", from `system:federation`), which nobody wrote. `origin`: where mail from outside the org came from
+   * (another portal, or `local` for another org here). `via`: an agent or app that wrote it for its sender.
    */
-  | { kind: "mail"; from: Address | SystemAddress; notice?: boolean; allow?: readonly Address[] }
+  | { kind: "mail"; from: Address | SystemAddress; notice?: boolean; allow?: readonly Address[]; origin?: string; via?: string }
   /**
-   * A task assigned to the bot. `trust`: what the portal found for everyone who shaped it, as it stands: whoever assigned it
-   * and everyone who wrote its title and notes (`owner`: only the owner and the owner's bots; `trusted`: people the bot's
-   * `accepts_from` covers too; `other`: anyone else, or an agent or app writing for someone). Absent: not known, so `other`.
+   * A task assigned to the bot. `parties`: who the portal says shaped it ({@link Party} kinds, `GET /tasks/{id}/work`), checked
+   * here against the assigner; an older portal's `trust` stands in without them. `sharedBots: false`: the org does not share
+   * bots, so no colleague's work starts on its own.
    */
-  | { kind: "task"; assignedBy: Address | SystemAddress | null; trust?: TaskTrust }
+  | { kind: "task"; assignedBy: Address | SystemAddress | null; trust?: TaskTrust; parties?: unknown; sharedBots?: boolean }
   /** A trigger fired on the owner's device (a schedule, an app's event, a webhook the owner set up). */
   | { kind: "trigger" }
   /**
-   * A task on the owner's personal board, which only the owner's device holds. `ownerWrote`: the owner wrote its title and
-   * notes on the board themselves and gave it to the bot there; one an app or an agent wrote or assigned (Team board's
-   * actions) is not their say.
+   * A task on the owner's personal board, which only the owner's device holds: who wrote its title and notes (`me`, else
+   * `app:<id>`, `agent` or `external:<name>` from Team board's actions) and who gave it to the bot. `ownerWrote` stands in for
+   * both (the owner alone wrote and gave it).
    */
-  | { kind: "personal"; ownerWrote: boolean };
+  | { kind: "personal"; writers?: readonly unknown[]; assignedVia?: unknown; ownerWrote?: boolean };
 
 export interface WorkDecision {
   /**
-   * `now`: the bot starts. `owner`: it waits until its owner starts it. `never`: it is not work (the portal's own notice):
-   * nothing starts it, its owner included. Callers read it through {@link startsNow}.
+   * `now`: the bot starts. `owner`: it waits until its owner starts it. `never`: it is not work the bot takes: nothing starts
+   * it, its owner included. Callers read it through {@link startsNow}.
    */
   start: "now" | "owner" | "never";
   /** `free`: what it sends back may go out; `ask`: anything going to someone other than the owner needs the owner's yes. */
   results: "free" | "ask";
-  /** Whose work it is, in a word, for the owner's Work page. */
+  /** Whose work it is, in a word: only the owner's (and their bots'), work that starts on its own, anyone else's. */
   from: "owner" | "trusted" | "other";
 }
 
-const OWNER: WorkDecision = { start: "now", results: "free", from: "owner" };
-const TRUSTED: WorkDecision = { start: "now", results: "ask", from: "trusted" };
-const OTHER: WorkDecision = { start: "owner", results: "ask", from: "other" };
-const NOTICE: WorkDecision = { start: "never", results: "ask", from: "other" };
+const START_ORDER: readonly StartRule[] = ["start", "ask", "never"];
+
+/** The rule for one party: a fixed one, an app's own, or its row (lifted to start for an address the owner allowed). */
+function ruleFor(p: Party, rules: ResolvedRules): WorkRule {
+  if (p.kind === "notice" || p.kind === "unknown" || p.kind === "trusted") return FIXED[p.kind];
+  if (p.kind === "app" && p.app) {
+    const own = rules.apps.find((a) => a.app === p.app);
+    if (own) return own;
+  }
+  const row = rules.rows[p.kind] ?? FIXED.unknown;
+  return p.allowed && row.start === "ask" ? { start: "start", results: row.results } : row;
+}
 
 /**
- * | source   | sender                                                            | starts | results to others |
- * | -------- | ----------------------------------------------------------------- | ------ | ----------------- |
- * | any      | the owner or the owner's own bots (local)                         | now    | free              |
- * | mail     | on "Also accept mail from" (local only)                           | now    | ask               |
- * | mail     | the portal's own notice (`system:…`)                              | never  | (none)            |
- * | task     | assigned and written only by the owner and the owner's bots       | now    | free              |
- * | task     | every assigner and writer the owner's or inside `accepts_from`    | now    | ask               |
- * | task     | any assigner or writer outside it, remote, or an agent or app     | owner  | ask               |
- * | trigger  | the owner's device                                                | now    | free              |
- * | personal | the owner's own board, written by the owner                       | now    | free              |
- * | personal | the owner's own board, written by an app or an agent              | owner  | ask               |
- * | any      | anyone else, remote, or unknown                                   | owner  | ask               |
- *
- * A task's assigners and writers are decided by the portal (`trust`); the assigner is checked here as well, so a portal
- * cannot make a remote, system or unknown assigner the owner. Remote senders never start a bot on their own, whatever a
- * stored list says (company-and-federation.md § 3, Bots): their work waits for the owner. The gate reads what it is given
- * itself, so a sender that is not an address is "anyone else", never an error.
+ * The one decision (docs/design/company-and-federation.md § 2): each party's rule, and the least trusting of them decides.
+ * Work nobody can name is `unknown`. Every run that comes of it is held to Ask whatever this says (the callers' job).
  */
-export function workGate(source: WorkSource, bot: BotAddress): WorkDecision {
+export function decideWork(parties: readonly Party[], rules: ResolvedRules): WorkDecision {
+  const list = parties.length ? parties : [{ kind: "unknown" as const }];
+  let start: StartRule = "start";
+  let results: ResultsRule = "post";
+  for (const p of list) {
+    const r = ruleFor(p, rules);
+    if (START_ORDER.indexOf(r.start) > START_ORDER.indexOf(start)) start = r.start;
+    if (r.results === "hold") results = "hold";
+  }
+  return {
+    start: start === "start" ? "now" : start === "ask" ? "owner" : "never",
+    results: results === "post" ? "free" : "ask",
+    // the owner's own work, or their own device's schedule
+    from: list.every((p) => p.kind === "own" || p.kind === "schedule") ? "owner" : start === "start" ? "trusted" : "other",
+  };
+}
+
+/**
+ * Who shaped a piece of work, from where it came. The gate reads what it is given itself, so a sender that is not an address
+ * is `unknown`, never an error, and a portal cannot make a remote, system or unknown assigner the owner.
+ */
+export function partiesOf(source: WorkSource, bot: BotAddress): Party[] {
   switch (source.kind) {
     case "trigger":
-      return OWNER;
+      return [{ kind: "schedule" }];
     case "personal":
-      return source.ownerWrote ? OWNER : OTHER;
-    case "mail": {
-      if (source.notice || isSystemAddress(source.from)) return NOTICE;
-      const from = localSender(source.from);
-      if (!from) return OTHER;
-      if (isOwnAddress(from, bot)) return OWNER;
-      return (source.allow ?? []).includes(from) ? TRUSTED : OTHER;
-    }
-    case "task": {
-      const by = localSender(source.assignedBy);
-      const assigner: TaskTrust = by && isOwnAddress(by, bot) ? "owner" : by ? "trusted" : "other";
-      const trust = worst(assigner, source.trust ?? "other");
-      return trust === "owner" ? OWNER : trust === "trusted" ? TRUSTED : OTHER;
-    }
+      if (source.writers === undefined && source.ownerWrote !== undefined) return [{ kind: source.ownerWrote ? "own" : "unknown" }];
+      return source.writers?.length ? [...source.writers, source.assignedVia].map(personalParty) : [{ kind: "unknown" }];
+    case "mail":
+      return mailParties(source, bot);
+    case "task":
+      return taskParties(source, bot);
   }
 }
 
+/** A writer (or the assigner) of a personal board's task: the owner (`me`), an app Team board named, an agent, else unknown. */
+function personalParty(w: unknown): Party {
+  if (w === PERSONAL_OWNER) return { kind: "own" };
+  if (typeof w === "string" && w.startsWith("app:")) {
+    const app = appIdOf(w.slice(4));
+    return app ? { kind: "app", app } : { kind: "app" };
+  }
+  if (w === "agent" || (typeof w === "string" && w.startsWith("external:"))) return { kind: "app" };
+  return { kind: "unknown" };
+}
+
+function mailParties(s: Extract<WorkSource, { kind: "mail" }>, bot: BotAddress): Party[] {
+  if (s.notice || isSystemAddress(s.from)) return [{ kind: "notice" }];
+  const from = parseAddress(s.from);
+  if (!from) return [{ kind: "unknown" }];
+  const outside = !isLocalAddress(from) || (typeof s.origin === "string" && s.origin !== "");
+  if (!outside && isOwnAddress(from, bot)) return [{ kind: "own" }];
+  // an address the owner allowed is one of this portal's (a remote one never is, whatever a stored list says)
+  const allowed = isLocalAddress(from) && (s.allow ?? []).includes(from);
+  const out: Party[] = [{ kind: outside ? "federated" : "org_mail", ...(allowed ? { allowed } : {}) }];
+  // a person's mail an agent or app wrote for them is that agent's words too (a bot's `via` is only its own name)
+  if (typeof s.via === "string" && s.via && from.startsWith("user:")) out.push({ kind: "app" });
+  return out;
+}
+
+/** What the portal may name a party: a row, or `unknown`. */
+const PORTAL_KINDS: readonly string[] = [...WORK_SOURCES.filter((k) => k !== "schedule"), "unknown"];
 const TRUST_ORDER: readonly TaskTrust[] = ["owner", "trusted", "other"];
 const worst = (a: TaskTrust, b: TaskTrust): TaskTrust => (TRUST_ORDER.indexOf(a) >= TRUST_ORDER.indexOf(b) ? a : b);
+
+function taskParties(s: Extract<WorkSource, { kind: "task" }>, bot: BotAddress): Party[] {
+  const by = localSender(s.assignedBy);
+  const assignerOwn = !!by && isOwnAddress(by, bot);
+  if (!Array.isArray(s.parties) || !s.parties.length) {
+    // an older portal: its `trust`, capped by the assigner as it always was
+    const t = worst(assignerOwn ? "owner" : by ? "trusted" : "other", s.trust ?? "other");
+    return [{ kind: t === "owner" ? "own" : t === "trusted" ? "trusted" : "unknown" }];
+  }
+  let out = s.parties.map((x): Party => {
+    const k = (x as { source?: unknown })?.source;
+    // a kind this Agent does not know (the portal's `outside`, a newer one) is anyone else's
+    if (typeof k !== "string" || !PORTAL_KINDS.includes(k)) return { kind: "unknown" };
+    const app = k === "app" ? appIdOf((x as { app?: unknown }).app) : null;
+    return { kind: k as WorkSourceId, ...(app ? { app } : {}) };
+  });
+  // no colleague's work starts on its own while the org does not share bots
+  if (s.sharedBots === false) out = out.map((p) => (p.kind === "colleague" ? { kind: "unknown" } : p));
+  // the assigner is checked here as well: only the owner's own assignment can be all the owner's
+  if (!assignerOwn && out.every((p) => p.kind === "own")) {
+    const remote = !by && !!s.assignedBy && !isSystemAddress(s.assignedBy) && !!parseAddress(s.assignedBy);
+    out.push({ kind: remote ? "federated" : "unknown" });
+  }
+  return out;
+}
+
+/**
+ * The gate: who shaped the work ({@link partiesOf}) and the owner's rules for the bot ({@link decideWork}; the defaults
+ * without them). Remote senders start a bot on their own only if its owner confirmed a rule that lets them
+ * ({@link checkRules}).
+ */
+export function workGate(source: WorkSource, bot: BotAddress, rules: ResolvedRules = resolveRules(undefined)): WorkDecision {
+  return decideWork(partiesOf(source, bot), rules);
+}
 
 /** Who wrote a personal board's task: `me` (the owner, on the board), or an app or agent (`app:<id>`, `agent`, `external:<name>`). */
 export const PERSONAL_OWNER = "me";
@@ -126,8 +301,9 @@ export const PERSONAL_OWNER = "me";
 export const personalOwnerWrote = (writers: readonly unknown[] | undefined, assignedVia: unknown): boolean =>
   !!writers?.length && writers.every((w) => w === PERSONAL_OWNER) && assignedVia === PERSONAL_OWNER;
 
-/** The gate for a task as the portal sent it. */
-export const taskGate = (t: Pick<WorkTask, "assignedBy" | "trust">, bot: BotAddress): WorkDecision => workGate({ kind: "task", assignedBy: t.assignedBy, trust: t.trust }, bot);
+/** The gate for a task as the portal sent it, under the bot's rules. */
+export const taskGate = (t: Pick<WorkTask, "assignedBy" | "trust" | "parties" | "sharedBots">, bot: BotAddress, rules?: ResolvedRules): WorkDecision =>
+  workGate({ kind: "task", assignedBy: t.assignedBy, ...(t.trust ? { trust: t.trust } : {}), ...(t.parties ? { parties: t.parties } : {}), ...(typeof t.sharedBots === "boolean" ? { sharedBots: t.sharedBots } : {}) }, bot, rules);
 
 /** Whether work the gate decided runs now: at once, or once its owner started it (`ownerStarted`). What is not work never runs. */
 export function startsNow(d: WorkDecision, ownerStarted = false): boolean {
@@ -145,16 +321,16 @@ export function startsNow(d: WorkDecision, ownerStarted = false): boolean {
   }
 }
 
-/** The gate for one message in a bot's mailbox (or the record of one). */
-export const mailGate = (m: { from: Address | SystemAddress; notice?: unknown }, bot: BotAddress, allow?: readonly Address[]): WorkDecision =>
-  workGate({ kind: "mail", from: m.from, notice: !!m.notice, ...(allow ? { allow } : {}) }, bot);
+/** The gate for one message in a bot's mailbox (or the record of one), under the bot's rules. */
+export const mailGate = (m: { from: Address | SystemAddress; notice?: unknown; origin?: unknown; via?: unknown }, bot: BotAddress, allow?: readonly Address[], rules?: ResolvedRules): WorkDecision =>
+  workGate({ kind: "mail", from: m.from, notice: !!m.notice, ...(allow ? { allow } : {}), ...(typeof m.origin === "string" ? { origin: m.origin } : {}), ...(typeof m.via === "string" ? { via: m.via } : {}) }, bot, rules);
 
 /** Whether a message is work at all: the portal's own notice never is, so nothing, its owner included, starts a bot on it. */
-export const isMailWork = (m: Message, bot: BotAddress): m is PersonMessage => mailGate(m, bot).start !== "never";
+export const isMailWork = (m: Message, bot: BotAddress): m is PersonMessage => !(m.notice || isSystemAddress(m.from));
 
-/** Mail from these starts the bot at once: the owner, the owner's bots, and the addresses on its "Also accept mail from". */
-export function mailStartsBot(from: Address | SystemAddress, bot: BotAddress, allow: readonly Address[] = []): boolean {
-  return startsNow(workGate({ kind: "mail", from, allow }, bot));
+/** Mail from these starts the bot at once under its rules (the defaults: the owner, the owner's bots, its "Also accept mail from"). */
+export function mailStartsBot(from: Address | SystemAddress, bot: BotAddress, allow: readonly Address[] = [], rules?: ResolvedRules): boolean {
+  return startsNow(workGate({ kind: "mail", from, allow }, bot, rules));
 }
 
 // ---------------------------------------------------------------- quoting untrusted text
@@ -200,6 +376,10 @@ export interface WorkTask {
   assignedByName?: string | null;
   /** Whose work it is, for everyone who assigned it or wrote its title and notes (absent from an older portal: not known, so `other`). */
   trust?: TaskTrust;
+  /** Who shaped it, as the rows of the owner's rules name them (`[{source, app?}]`; read by {@link partiesOf}). */
+  parties?: unknown;
+  /** Whether the org shares bots: no colleague's work starts on its own while it does not. */
+  sharedBots?: boolean;
   /** Who wrote the title and notes: addresses, and `via:<user>` for an agent or app writing for someone. */
   writers?: string[];
   workspaceId: string;
@@ -221,7 +401,7 @@ export type WorkWait = "start" | "approval" | "result";
  * Why work failed, as the portal keeps it: a code with a fixed message every board reader sees. What went wrong in detail
  * stays on the owner's device (`work-detail:<task>`).
  */
-export type WorkError = "bot_missing" | "circuit_open" | "not_started" | "run_failed" | "run_stopped" | "declined" | "host_gave_up";
+export type WorkError = "bot_missing" | "circuit_open" | "not_started" | "run_failed" | "run_stopped" | "declined" | "host_gave_up" | "not_accepted";
 
 /** The task as the run's prompt: quoted, with how to report. */
 export function taskPrompt(t: WorkTask, bot: BotAddress, o: { assignTool?: string; personal?: { ownerWrote: boolean } } = {}): string {

@@ -62,7 +62,7 @@ export function assignPort(call: PortalCall, org: string): WorkAssignPort {
 }
 
 /** Registration of one bot (Bot Studio's "Can take work"). */
-export const registerBot = (call: PortalCall, org: string, b: { address: BotAddress; name: string; role?: string; acceptsFrom: string; workspaceId?: string }) =>
+export const registerBot = (call: PortalCall, org: string, b: { address: BotAddress; name: string; role?: string; acceptsFrom: string; workspaceId?: string; colleagues?: string }) =>
   call("PUT", `orgs/${enc(org)}/bots/members`, b);
 export const unregisterBot = (call: PortalCall, org: string, address: BotAddress) =>
   call("DELETE", `orgs/${enc(org)}/bots/members?address=${enc(address)}`);

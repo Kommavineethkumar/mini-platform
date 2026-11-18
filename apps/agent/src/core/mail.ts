@@ -133,7 +133,8 @@ export function mailSendPolicy(o: { mode: Mode; trigger?: MailTrigger; input: Ma
   if (trigger) {
     const inThread = input.to.every((a) => a === trigger.from || trigger.members.includes(a));
     const own = [trigger.from, ...trigger.members].every((a) => isOwnAddress(a, trigger.to));
-    if (input.replyTo === trigger.messageId || (!input.replyTo && inThread)) return { kind: "reply", replyTo: trigger.messageId, conversation: trigger.conversation, ask: !own };
+    // the answer in the thread goes on its own for the owner's own thread, or where the bot's rules let its results go
+    if (input.replyTo === trigger.messageId || (!input.replyTo && inThread)) return { kind: "reply", replyTo: trigger.messageId, conversation: trigger.conversation, ask: !own && trigger.results !== "free" };
   }
   if (input.replyTo && !o.known) return { kind: "refuse", reason: `replyTo must be the id of a mail this bot received.` };
   if (o.mode === "read") return { kind: "refuse", reason: "This bot works in Read mode: it sends no mail of its own. It can only answer mail in that mail's thread." };
@@ -188,7 +189,7 @@ export async function mailReplyAllowed(kv: KvStore, botId: string, peer: Address
  *   the Mail page (`takeWaitingMail`), or ignores it (`declineBotMail`);
  * - `handling`: claimed for a run (or the run is going); never handled again, by this view or another, after a restart;
  * - `done`: the run ended (`runStatus`), with the answers it sent in `replies`;
- * - `skipped`: no run, and why (`hop_limit`, `rate_limited`, `declined`).
+ * - `skipped`: no run, and why (`hop_limit`, `rate_limited`, `declined`, `not_accepted`: the bot's rules never take it).
  */
 export type MailRecordState = "waiting" | "handling" | "done" | "skipped";
 
@@ -204,7 +205,7 @@ export interface BotMailRecord {
   at: number;
   state: MailRecordState;
   handledAt: number;
-  reason?: "hop_limit" | "rate_limited" | "declined" | "notice";
+  reason?: "hop_limit" | "rate_limited" | "declined" | "notice" | "not_accepted";
   /** The portal's "not delivered" notice about the bot's own mail: shown as a line from the portal, never run. */
   notice?: MessageNotice;
   /** Everyone in the thread, kept while the mail waits: the run the owner starts later answers to them. */
