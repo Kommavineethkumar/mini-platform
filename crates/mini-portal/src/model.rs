@@ -659,20 +659,25 @@ pub enum Address {
     Bot { owner: String, bot: String, host: Option<Host> },
 }
 
+/// A user or bot id in an address: 1 to 128 of `A-Z a-z 0-9 _ . -`, so `@` only ever starts the host.
+fn is_address_id(x: &str) -> bool {
+    (1..=128).contains(&x.len()) && x.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'.' | b'-'))
+}
+
 impl Address {
-    /// A person on this portal.
-    pub fn user(id: impl Into<String>) -> Address {
-        Address::User { id: id.into(), host: None }
+    /// A person on this portal; `None` for an id that cannot be in an address.
+    pub fn user(id: &str) -> Option<Address> {
+        is_address_id(id).then(|| Address::User { id: id.to_string(), host: None })
     }
 
-    /// A bot on this portal.
-    pub fn bot(owner: impl Into<String>, bot: impl Into<String>) -> Address {
-        Address::Bot { owner: owner.into(), bot: bot.into(), host: None }
+    /// A bot on this portal; `None` for ids that cannot be in an address.
+    pub fn bot(owner: &str, bot: &str) -> Option<Address> {
+        (is_address_id(owner) && is_address_id(bot)).then(|| Address::Bot { owner: owner.to_string(), bot: bot.to_string(), host: None })
     }
 
-    /// The one parser of the wire form. Ids are 1 to 128 of `A-Z a-z 0-9 _ . -`, so `@` only ever starts the host.
+    /// The one parser of the wire form.
     pub fn parse(s: &str) -> Option<Address> {
-        let id = |x: &str| (1..=128).contains(&x.len()) && x.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'.' | b'-'));
+        let id = is_address_id;
         let (local, host) = match s.split_once('@') {
             Some((local, host)) => (local, Some(Host::parse(host)?)),
             None => (s, None),
@@ -909,8 +914,25 @@ mod address_tests {
             assert_eq!(a.owner(), format!("{me}@{host}"));
             assert!(a.require_local().is_err());
         }
-        let local = Address::bot("usr_me", "x");
+        let local = Address::bot("usr_me", "x").unwrap();
         assert!(local.is_local() && local.owner() == "usr_me" && local.require_local().is_ok());
+    }
+
+    #[test]
+    fn the_constructors_refuse_what_parse_refuses() {
+        // an id with an `@` would print as an address on another portal
+        assert_eq!(Address::bot("usr_me", "x@other.test"), None);
+        assert_eq!(Address::user("u@other.test"), None);
+        assert_eq!(Address::user(""), None);
+        assert_eq!(Address::bot("a/b", "c"), None);
+        assert_eq!(Address::user(&"x".repeat(129)), None);
+        let mut g = Gen(0x1234_5678_9abc_def1);
+        for _ in 0..2_000 {
+            let (owner, bot) = (g.id(), g.id());
+            let a = Address::bot(&owner, &bot).unwrap();
+            assert_eq!(Address::parse(&a.to_string()), Some(a));
+            assert_eq!(Address::user(&owner).map(|a| a.to_string()), Some(format!("user:{owner}")));
+        }
     }
 
     #[test]
@@ -923,7 +945,7 @@ mod address_tests {
     #[test]
     fn local_addresses_sort_as_they_always_have() {
         // A direct message's key is its two members in this order, so it must not move for stored conversations.
-        let mut v = vec![Address::bot("a", "b"), Address::user("b"), Address::user("a")];
+        let mut v = vec![Address::bot("a", "b").unwrap(), Address::user("b").unwrap(), Address::user("a").unwrap()];
         v.sort();
         assert_eq!(v.iter().map(Address::to_string).collect::<Vec<_>>(), ["user:a", "user:b", "bot:a/b"]);
     }

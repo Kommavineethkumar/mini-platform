@@ -349,7 +349,7 @@ async fn seed_team_board(s: &PortalState, op: &User, eng_id: &str, users: &std::
             }
             let now = mini_contract::now_ms();
             let who = |k: &str| users.get(k).cloned().ok_or_else(|| MiniError::internal(format!("seed user {k} missing")));
-            let person = |k: &str| -> MiniResult<Option<AssigneeIn>> { Ok(Some(AssigneeIn::Address(Address::user(who(k)?.id)))) };
+            let person = |k: &str| -> MiniResult<Option<AssigneeIn>> { Ok(Address::user(&who(k)?.id).map(AssigneeIn::Address)) };
             let agent = |n: &str| Some(AssigneeIn::Legacy(n.into()));
             let labels = |l: &[&str]| Some(l.iter().map(|x| x.to_string()).collect::<Vec<_>>());
             let due = |d: i64| Some(tasks::date_after(now, d));

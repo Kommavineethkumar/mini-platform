@@ -1409,7 +1409,7 @@ pub fn org_tasks(tx: &mut dyn Tx, user: &User, org: &str, f: &TaskFilter) -> Min
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let assignee = f.assignee()?;
     let exact = match &assignee {
-        Some(AssigneeFilter::Me) => Some(Address::user(user.id.clone())),
+        Some(AssigneeFilter::Me) => Address::user(&user.id),
         Some(AssigneeFilter::Address(a)) => Some(a.clone()),
         _ => None,
     };
@@ -1985,8 +1985,8 @@ mod tests {
         assert_eq!(f("bots").unwrap(), Some(AssigneeFilter::Bots));
         assert_eq!(f("agents").unwrap(), Some(AssigneeFilter::Bots), "the old word, for one release");
         assert_eq!(f("mybots").unwrap(), Some(AssigneeFilter::MyBots));
-        assert_eq!(f("user:usr_1").unwrap(), Some(AssigneeFilter::Address(Address::user("usr_1"))));
-        assert_eq!(f("bot:usr_1/b").unwrap(), Some(AssigneeFilter::Address(Address::bot("usr_1", "b"))));
+        assert_eq!(f("user:usr_1").unwrap(), Some(AssigneeFilter::Address(Address::user("usr_1").unwrap())));
+        assert_eq!(f("bot:usr_1/b").unwrap(), Some(AssigneeFilter::Address(Address::bot("usr_1", "b").unwrap())));
         assert_eq!(f("agent:Release bot").unwrap(), Some(AssigneeFilter::Label("Release bot".into())));
         assert!(f("everyone").is_err());
         assert!(f("user:").is_err());
@@ -2001,9 +2001,9 @@ mod tests {
             milestone_id: None, labels: vec![], created_by: "me".into(), via: None, created_at: 0, updated_at: 0, updated_by: "me".into(),
             fields: Map::new(), risk: Risk::Low, approval_status: "none".into(), approved_by: None, approved_at: None,
         };
-        let mine = row(Some(Address::user("me")), None);
-        let my_bot = row(Some(Address::bot("me", "triage")), Some("Triage"));
-        let their_bot = row(Some(Address::bot("you", "triage")), None);
+        let mine = row(Some(Address::user("me").unwrap()), None);
+        let my_bot = row(Some(Address::bot("me", "triage").unwrap()), Some("Triage"));
+        let their_bot = row(Some(Address::bot("you", "triage").unwrap()), None);
         let remote_bot = row(Address::parse("bot:me/triage@other.test"), None);
         let legacy = row(None, Some("Release agent"));
         let nobody = row(None, None);
@@ -2015,14 +2015,14 @@ mod tests {
         assert_eq!(hits(AssigneeFilter::Bots), [false, true, true, true, true, false]);
         assert_eq!(hits(AssigneeFilter::Unassigned), [false, false, false, false, false, true]);
         assert_eq!(hits(AssigneeFilter::Label("Release agent".into())), [false, false, false, false, true, false]);
-        assert_eq!(hits(AssigneeFilter::Address(Address::bot("you", "triage"))), [false, false, true, false, false, false]);
+        assert_eq!(hits(AssigneeFilter::Address(Address::bot("you", "triage").unwrap())), [false, false, true, false, false, false]);
     }
 
     #[test]
     fn the_old_assignee_objects_are_read_as_addresses_or_labels() {
         let a = |v: Value| serde_json::from_value::<AssigneeIn>(v);
-        assert_eq!(a(json!("bot:u/b")).unwrap(), AssigneeIn::Address(Address::bot("u", "b")));
-        assert_eq!(a(json!({"kind": "user", "id": "u"})).unwrap(), AssigneeIn::Address(Address::user("u")));
+        assert_eq!(a(json!("bot:u/b")).unwrap(), AssigneeIn::Address(Address::bot("u", "b").unwrap()));
+        assert_eq!(a(json!({"kind": "user", "id": "u"})).unwrap(), AssigneeIn::Address(Address::user("u").unwrap()));
         assert_eq!(a(json!({"kind": "agent", "name": "Release agent"})).unwrap(), AssigneeIn::Legacy("Release agent".into()));
         assert!(a(json!({"kind": "user", "id": "u@other.test"})).is_err(), "an old-shape id cannot smuggle in a host");
         assert!(a(json!("rahul")).unwrap_err().to_string().contains("not an address"));

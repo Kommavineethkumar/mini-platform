@@ -210,7 +210,10 @@ fn require_write(tx: &mut dyn Tx, user: &User, org_id: &str, s: &ConversationSco
 
 /// The caller's own address: `user:<me>` unless they name one of their bots.
 fn own_address(user: &User, wanted: Option<Address>) -> MiniResult<Address> {
-    let a = wanted.unwrap_or_else(|| Address::user(user.id.clone()));
+    let a = match wanted {
+        Some(a) => a,
+        None => Address::user(&user.id).ok_or_else(|| MiniError::internal("this user's id cannot be an address"))?,
+    };
     a.require_local()?;
     if a.owner() != user.id {
         return Err(coded(MiniError::forbidden(format!("You cannot act as {a}.")), "not_your_address", json!({"address": a})));
@@ -644,7 +647,7 @@ pub fn send(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: Messag
         Address::Bot { .. } => "",
     };
     let people = crate::mentions::mentioned_members(tx, &conv.org_id, &input.body, author)?;
-    let mut mentions: BTreeSet<Address> = people.iter().map(|p| Address::user(p.id.clone())).collect();
+    let mut mentions: BTreeSet<Address> = people.iter().filter_map(|p| Address::user(&p.id)).collect();
     for b in bot_mentions(&input.body) {
         if tx.org_member(&conv.org_id, &b.owner())?.is_some_and(|m| m.status == MemberStatus::Active) {
             mentions.insert(b);
@@ -671,9 +674,10 @@ pub fn send(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: Messag
     for person in &people {
         // Anyone who can see an open channel's scope may join it, so a mention brings them in to read it.
         if conv.open && members.len() < MAX_MEMBERS && !answers_for(person, &members) && sees_scope(tx, person, &conv.org_id, &conv.scope)? {
-            let a = Address::user(person.id.clone());
-            tx.conversation_add_member(&conv.id, &a, now)?;
-            members.push(ConversationMember { address: a, read_seq: 0 });
+            if let Some(a) = Address::user(&person.id) {
+                tx.conversation_add_member(&conv.id, &a, now)?;
+                members.push(ConversationMember { address: a, read_seq: 0 });
+            }
         }
         if answers_for(person, &members) && sees_scope(tx, person, &conv.org_id, &conv.scope)? {
             let about = NotificationAbout::Message { conversation: &conv.id, message: &m.id };
@@ -749,18 +753,18 @@ mod tests {
     #[test]
     fn bot_mentions_are_read_from_explicit_local_addresses_only() {
         let got = bot_mentions("ask @{bot:usr_1/triage} and @{bot:bad} or @{user:usr_2}, then @{bot:usr_3/b.2} but not @{bot:usr_1/x@other.test}");
-        assert_eq!(got, vec![Address::bot("usr_1", "triage"), Address::bot("usr_3", "b.2")]);
+        assert_eq!(got, vec![Address::bot("usr_1", "triage").unwrap(), Address::bot("usr_3", "b.2").unwrap()]);
         assert!(bot_mentions("@{bot:usr_1/unterminated").is_empty());
     }
 
     #[test]
     fn own_address_refuses_another_portal_before_anything_else() {
         let me = User { id: "usr_1".into(), email: "a@b.c".into(), name: "A".into(), is_operator: false, created_at: 0 };
-        assert_eq!(own_address(&me, None).unwrap(), Address::user("usr_1"));
-        assert!(own_address(&me, Some(Address::bot("usr_1", "b"))).is_ok());
+        assert_eq!(own_address(&me, None).unwrap(), Address::user("usr_1").unwrap());
+        assert!(own_address(&me, Some(Address::bot("usr_1", "b").unwrap())).is_ok());
         let remote = own_address(&me, Address::parse("bot:usr_1/b@other.test")).unwrap_err();
         assert_eq!(remote.detail.unwrap()["code"], "federation_disabled");
-        let other = own_address(&me, Some(Address::bot("usr_2", "b"))).unwrap_err();
+        let other = own_address(&me, Some(Address::bot("usr_2", "b").unwrap())).unwrap_err();
         assert_eq!(other.detail.unwrap()["code"], "not_your_address");
     }
 

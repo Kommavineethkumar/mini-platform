@@ -2917,7 +2917,7 @@ mod tests {
         migrate(&c).unwrap();
         let task = |id: &str| c.query_row(&format!("SELECT {TASK_COLS} FROM tasks WHERE id = ?1"), [id], task_row).unwrap();
         let (person, agent, nobody) = (task("t_user"), task("t_agent"), task("t_none"));
-        assert_eq!((person.assignee, person.assignee_label), (Some(Address::user("usr_v")), None));
+        assert_eq!((person.assignee, person.assignee_label), (Address::user("usr_v"), None));
         assert_eq!((agent.assignee, agent.assignee_label.as_deref()), (None, Some("Release agent")));
         assert_eq!((nobody.assignee, nobody.assignee_label), (None, None));
         let count = |sql: &str| -> i64 { c.query_row(sql, [], |r| r.get(0)).unwrap() };
