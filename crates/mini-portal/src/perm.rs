@@ -58,6 +58,9 @@ pub enum Perm {
     ArrangeCollab,
     /// Drop a collab room: owner, admin or manager of the scope.
     ManageCollab,
+    /// Start a conversation, or send in one (target is its scope): org members except guests, and in a workspace or
+    /// project not its viewers. Reading stays with the conversation's members.
+    WriteMessages,
 }
 
 #[derive(Debug, Clone)]
@@ -160,6 +163,11 @@ pub fn allowed(r: &Roles, perm: Perm) -> bool {
             non_guest_member && !viewer && can_see_target
         }
         Perm::ReadCollab => can_see_target,
+        Perm::WriteMessages => match t {
+            TargetKind::Org => non_guest_member,
+            TargetKind::Workspace | TargetKind::Project => non_guest_member && !viewer && can_see_target,
+            _ => false,
+        },
         Perm::ManageCollab => {
             non_guest_member
                 && match t {
@@ -596,6 +604,23 @@ mod tests {
         // rooms exist only in workspaces and projects
         let org = roles(TargetKind::Org, Some(OrgRole::Owner), None, None);
         assert!(!allowed(&org, Perm::ReadCollab) && !allowed(&org, Perm::WriteCollab) && !allowed(&org, Perm::ManageCollab));
+    }
+
+    #[test]
+    fn guests_and_viewers_do_not_write_messages() {
+        let member = Some(OrgRole::Member);
+        let org = |role| roles(TargetKind::Org, Some(role), None, None);
+        assert!(allowed(&org(OrgRole::Member), Perm::WriteMessages) && allowed(&org(OrgRole::Approver), Perm::WriteMessages));
+        assert!(!allowed(&org(OrgRole::Guest), Perm::WriteMessages));
+        assert!(!allowed(&roles(TargetKind::Org, None, None, None), Perm::WriteMessages), "removed member");
+        let ws = |o, w| roles(TargetKind::Workspace, o, w, None);
+        assert!(allowed(&ws(member, Some(WsRole::Member)), Perm::WriteMessages));
+        assert!(!allowed(&ws(member, Some(WsRole::Viewer)), Perm::WriteMessages));
+        assert!(!allowed(&ws(Some(OrgRole::Guest), Some(WsRole::Member)), Perm::WriteMessages));
+        assert!(!allowed(&ws(member, None), Perm::WriteMessages), "cannot see the workspace");
+        assert!(allowed(&ws(Some(OrgRole::Admin), Some(WsRole::Viewer)), Perm::WriteMessages), "an org admin above the viewer membership");
+        assert!(!allowed(&roles(TargetKind::Project, member, Some(WsRole::Member), Some(ProjectRole::Viewer)), Perm::WriteMessages));
+        assert!(allowed(&roles(TargetKind::Project, member, None, Some(ProjectRole::Member)), Perm::WriteMessages));
     }
 
     #[test]

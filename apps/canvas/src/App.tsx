@@ -1,8 +1,9 @@
 // Canvas: shapes, frames and text on one shared board. The document is the room's entries; the pointer is one state
 // machine (tools.ts); drawing happens at most once per animation frame, and only when something changed.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { CollabConflictError, mini, type MiniCollab } from "@mini/sdk";
-import { Button, CollabStatusPill, ErrorNote, IconButton, PeerCursor, Pill, PresenceStack, Segmented, Spinner, Toast, useCollabRoom } from "@mini/kit";
+import { CollabConflictError, mini, type MiniCollab, type MiniMessages } from "@mini/sdk";
+import { Badge, Button, CollabStatusPill, ErrorNote, IconButton, PeerCursor, Pill, PresenceStack, Segmented, Spinner, Toast, useCollabRoom } from "@mini/kit";
+import { ChatPanel, useCanvasChat } from "./ChatPanel";
 import { CANVAS_ROOM, capacity, liveDrag, roomOps, type CanvasRoom } from "./collab";
 import {
   DEFAULT_FILL, buildTree, center, dropOps, edgePos, emptyHistory, frameAt, newClientId, record, removeOps, reorder, stepHistory,
@@ -13,6 +14,8 @@ import { GridIndex, bounds, handleAt, hitTest, within } from "./spatial";
 import { rectFrom, step, type Effect, type Input, type Mode, type Pt, type Tool, type Viewport } from "./tools";
 
 const collabApi = (): MiniCollab | undefined => (mini as { collab?: MiniCollab }).collab;
+/** Chat needs a Mini with `mini.messages` (and the app's `collab.messages` grant, which the host checks). */
+const messagesApi = (): MiniMessages | undefined => { try { return (mini as { messages?: MiniMessages }).messages; } catch { return undefined; } };
 const explain = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 const raf = (cb: () => void): number => (typeof requestAnimationFrame === "function" ? requestAnimationFrame(cb) : (setTimeout(cb, 16) as unknown as number));
 const unraf = (n: number) => (typeof cancelAnimationFrame === "function" ? cancelAnimationFrame(n) : clearTimeout(n));
@@ -50,6 +53,7 @@ export function App() {
   const [toast, setToast] = useState<string | null>(null);
   const [said, say] = useState("");
   const [layersOpen, setLayersOpen] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
   const [historyLen, setHistoryLen] = useState({ undo: 0, redo: 0 });
 
   const roomRef = useRef<CanvasRoom | null>(null);
@@ -75,6 +79,8 @@ export function App() {
 
   const readOnly = !room || rs.readOnly;
   const team = !!room && room.scope.kind !== "personal";
+  const [messages] = useState(messagesApi);
+  const chat = useCanvasChat(team ? messages : undefined, room?.scope, CANVAS_ROOM, rs.peers, rs.status === "live");
 
   // Drawing: at most once per animation frame, and only when something changed.
   const peers = () => roomRef.current?.presence() ?? [];
@@ -394,6 +400,11 @@ export function App() {
           <Button size="sm" kind="ghost" label={`Zoom to fit, now ${Math.round(vp.zoom * 100)}%`} onClick={fit}><span class="num">{Math.round(vp.zoom * 100)}%</span></Button>
           <IconButton icon="plus" label="Zoom in" onClick={() => zoomBy(1.25)} />
           <IconButton icon="layers" label="Layers" pressed={layersOpen} onClick={() => setLayersOpen(!layersOpen)} />
+          {chat.status !== "off" && (
+            <Button size="sm" kind="ghost" icon="users" pressed={chatOpen} label={chat.unread && !chatOpen ? `Chat, ${chat.unread} unread` : "Chat"} onClick={() => setChatOpen(!chatOpen)}>
+              Chat{chat.unread > 0 && !chatOpen && <Badge kind="progress">{chat.unread}</Badge>}
+            </Button>
+          )}
         </span>
         <span class="grow" />
         {room && (team ? <Pill kind={status.kind} dot>{status.text}</Pill> : <Pill kind="neutral">On this device</Pill>)}
@@ -437,6 +448,7 @@ export function App() {
             })}
           </ul>
         )}
+        {chatOpen && chat.status !== "off" && <ChatPanel chat={chat} peers={rs.peers} onClose={() => setChatOpen(false)} />}
       </div>
       {toast && <div class="toast-wrap"><Toast icon="warn" text={toast} onDismiss={() => setToast(null)} /></div>}
       <div class="sr-only" role="status" aria-live="polite">{said}</div>

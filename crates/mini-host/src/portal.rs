@@ -852,14 +852,14 @@ fn message_payload(event: &OrgEvent, account: &str, org: &str, me: Option<&str>)
     })
 }
 
-/// Installed apps that declare and hold `collab.messages`.
+/// Enabled apps that declare and hold `collab.messages`.
 fn message_apps(state: &S) -> Vec<String> {
     let mut ids: Vec<String> = state
         .store
         .app_list()
         .unwrap_or_default()
         .into_iter()
-        .filter(|a| a.manifest.declares(MESSAGES_CAPABILITY).is_some() && crate::dispatch::grant_constraints(state, a, MESSAGES_CAPABILITY).is_ok())
+        .filter(|a| a.enabled && a.manifest.declares(MESSAGES_CAPABILITY).is_some() && crate::dispatch::grant_constraints(state, a, MESSAGES_CAPABILITY).is_ok())
         .map(|a| a.id)
         .collect();
     ids.sort();
@@ -1757,12 +1757,17 @@ mod tests {
         s.store.app_upsert(&app("dev.acme.chat", declares.clone())).unwrap();
         s.store.app_upsert(&app("dev.acme.asked", declares)).unwrap(); // declared, never allowed
         s.store.app_upsert(&app("dev.acme.board", json!([]))).unwrap();
+        // allowed, but turned off: it is not running, so it gets no message bodies
+        let mut off = app("dev.acme.off", json!([{"id": "collab.messages", "reason": "chat"}]));
+        off.enabled = false;
+        s.store.app_upsert(&off).unwrap();
         let grant = |app: &str, decision| Grant {
             id: format!("g_{app}"), app_id: app.into(), capability: "collab.messages".into(), constraints: json!({}),
             scope: Scope { kind: ScopeKind::User, id: None }, decision, granted_by: "user".into(), created_at: 0, expires_at: None,
         };
         s.store.grant_insert(&grant("dev.acme.chat", RuleDecision::Allow)).unwrap();
         s.store.grant_insert(&grant("dev.acme.asked", RuleDecision::Deny)).unwrap();
+        s.store.grant_insert(&grant("dev.acme.off", RuleDecision::Allow)).unwrap();
         assert_eq!(message_apps(s), vec!["dev.acme.chat".to_string()]);
 
         let created = OrgEvent::parse(&json!({"seq": 9, "type": "message.created", "at": 5, "actorId": "u2", "orgId": "org_1",

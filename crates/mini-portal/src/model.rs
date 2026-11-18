@@ -689,6 +689,8 @@ pub struct ConversationRow {
     /// Highest `seq` handed out.
     pub head: i64,
     pub last_at: i64,
+    /// A channel anyone who may write in its scope joins by asking for it by title.
+    pub open: bool,
 }
 
 #[derive(Debug, Clone)]

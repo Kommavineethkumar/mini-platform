@@ -477,6 +477,7 @@ pub fn router(state: PortalState) -> Router {
         .route("/orgs/{org}/conversations/{id}", get(get_conversation))
         .route("/orgs/{org}/conversations/{id}/messages", get(conversation_messages).post(send_message))
         .route("/orgs/{org}/conversations/{id}/read", post(read_conversation))
+        .route("/orgs/{org}/conversations/{id}/members", post(conversation_members_change))
         .route("/orgs/{org}/mailbox", get(mailbox))
         .route(
             "/orgs/{org}/snapshots",
@@ -2470,6 +2471,16 @@ async fn read_conversation(
     JsonIn(b): JsonIn<messages::ReadIn>,
 ) -> ApiResult {
     write!(s, c, |tx, u| messages::mark_read(tx, u, &org, &id, b))
+}
+
+async fn conversation_members_change(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((org, id)): Path<(String, String)>,
+    JsonIn(b): JsonIn<messages::MembersIn>,
+) -> Result<Response, ApiError> {
+    let user = c.user;
+    messages_answer(s.store.write(move |tx| messages::members(tx, &user, &org, &id, b)).await)
 }
 
 async fn mailbox(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, Q(q): Q<messages::MailboxQ>) -> ApiResult {

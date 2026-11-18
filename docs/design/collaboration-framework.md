@@ -22,7 +22,7 @@ This matches Figma's published model closely: a server-authoritative per-propert
 | --- | --- | --- |
 | Live drags flood the numbered feed | In-flight drags travel on presence as `live` (ephemeral, unnumbered, never stored). Durable ops are written on commit (pointer up) and at most every 250 ms during a long drag. | Three people dragging at 20 Hz is 60 numbered events/s, which overflows the 1024-event replay buffer in about 17 s. A polling host (15 to 30 s) would then miss events and refetch the whole room each time. Presence is already the ephemeral channel. |
 | Chat, @mentions outside tasks | A new append-only primitive, `conversations` and `messages`, in new portal tables with numbered `message.*` feed events using the existing `Audience`. Mentions reuse one parser and `org_notifications`. | A room is the wrong shape for a log: 2000 entries, 4 MB, LWW, tombstones. |
-| Bot mail | Mail is a conversation of kind `mail` addressed to people or bots. A bot address is `bot:<ownerUserId>/<botId>` and the bot acts as its owner with `via`. Each message carries `hops`; the portal rejects past 8. | Agents are deliberately not portal principals (`docs/AGENTS.md`). The hop cap mirrors the Agent's `handoffDepth` limit and stops two bots looping. Mail bodies are untrusted input to any agent that reads them. |
+| Bot mail | Mail is a conversation of kind `mail` addressed to people or bots. A bot address is `bot:<ownerUserId>/<botId>` and the bot acts as its owner with `via`. Each message carries `hops`, the bot messages in a row it ends (§ Hop cap); the portal rejects past 8. | Agents are deliberately not portal principals (`docs/AGENTS.md`). The hop cap mirrors the Agent's `handoffDepth` limit and stops two bots looping. Mail bodies are untrusted input to any agent that reads them. |
 | Cross-app access | Messaging is not per app. It gets a real capability, `collab.messages`, in `CAPABILITIES`, checked on the host route. | Unlike rooms, channels cross apps, so the grant matters. |
 | Standalone install | No new principal. The install registers an account and creates its own org (`POST /orgs`, self-serve on an open portal). | The code path already exists and is covered by the harness. |
 | Transport speed | Keep HTTP POST plus SSE. A WebSocket is added only if the two-host harness measures commit-to-peer latency over 250 ms p95 on localhost. | The realtime design doc puts WebSocket out of v1. Measure first. |
@@ -41,9 +41,30 @@ interface Shape { kind: "rect" | "ellipse" | "text" | "frame"; parent: { id: Sha
 // Messaging (sdk/types/messages.ts)
 type Address = `user:${string}` | `bot:${string}/${string}`;
 type ConversationKind = "channel" | "dm" | "mail";
-interface Conversation { id; org; kind: ConversationKind; title?; scope: { kind: "org" | "workspace" | "project"; id }; members: Address[]; createdBy; createdAt }
+interface Conversation { id; org; kind: ConversationKind; title?; scope: { kind: "org" | "workspace" | "project"; id }; members: Address[]; createdBy; createdAt;
+  open?: true;                       // a channel joined by asking for its title in its scope again
+  names?: Record<Address, string> }  // on one conversation (get, create, members): what to call each member
 interface Message { id; conversation; seq: number; from: Address; via?: string; body: string; subject?: string; mentions: Address[]; replyTo?: string; hops: number; at: number }
 ```
+
+## Membership
+
+- A member reads a conversation while they can still see its scope. Guests, and viewers of a workspace or project, read the conversations they are in but cannot start one or send, as with rooms and tasks.
+- `POST /orgs/{org}/conversations/{id}/members {add?, remove?}`: the creator (while they may still write in the scope) or an org admin adds and removes; a member takes their own addresses out (after that they are an outsider: `403 not_a_member`). Repeating an add, or removing someone already gone, changes nothing. A DM keeps its two members. Joining an open channel and the joins a mention makes stop at the 256-member cap too.
+- An **open** channel (`open: true` at creation) is the one shared channel of something, such as a canvas: asking for an open channel whose title is taken in that scope answers with it and adds the caller's own address (only someone who may write in the scope). An ordinary channel is never found or joined by its title, so a private channel stays private whatever it is called. Canvas uses `canvas:<room>`. A mention in an open channel brings the mentioned person in when they can see its scope (a guest or viewer to read only), so they get the notification and can read what they were mentioned in.
+
+## Hop cap
+
+`hops` counts how many bot messages in a row a message ends, so a loop between bots stops whatever shape it takes.
+
+- A message from a `user:` address has `hops` 0 and ends the run. That includes one an agent wrote for its person with `via`: the person sent it.
+- A message from a `bot:` address has `hops` = 1 + the `hops` of the conversation's latest message when a bot wrote that one too, else 1. `replyTo` plays no part.
+- The first message of a new conversation (any kind, in practice mail) from bot X carries on from the latest message another bot member Y sent into any conversation of the org that X is a member of, if Y sent it within the last 10 minutes: 1 + that message's `hops`. So X and Y answering each other with fresh mail count up just as they would in one thread.
+- Past 8 the portal answers `400` with `detail.code: "hop_limit"`. A retry of an already stored message (same `clientId`) is answered with the stored message, never refused.
+
+Consequences: one bot posting nine times in a row with nobody writing in between is stopped too, and the cap lifts as soon as a person writes. Ten minutes of quiet between two bots also restarts the count across conversations.
+
+Known limits, kept for simplicity: the cross-conversation lookup is by address pair, so three or more bots mailing each other in a ring with fresh mail do not count up (a thread they share does). A person writing in one thread does not lift the cap on fresh mail between the same two bots: their next fresh mail still carries the count until ten minutes pass.
 
 ## Deployment types
 
@@ -63,7 +84,7 @@ Canvas 2D, not WebGL. A uniform-grid spatial index over shape bounds drives view
 
 ## Verification
 
-`tools/e2e/collab.e2e.mjs` runs a real `mini portal` and two `mini serve` hosts as two users. It checks: convergence of concurrent edits to different properties of one shape; echo suppression of pending keys; a delete racing a late offline write; kill and restart of the portal mid-edit, then convergence after the epoch resync; offline edits and reconnect; chat with a mention creating a notification; bot-to-bot mail stopping at the hop cap; and a standalone install creating its own org. It reports commit-to-peer latency.
+`tools/e2e/collab.e2e.mjs` runs a real `mini portal` and two `mini serve` hosts as two users. It checks: convergence of concurrent edits to different properties of one shape; echo suppression of pending keys; a delete racing a late offline write; kill and restart of the portal mid-edit, then convergence after the epoch resync; offline edits and reconnect; and a standalone install creating its own org. It reports commit-to-peer latency. With `--app dev.mini.canvas` the `messages-*` checks run the real SDK messages client on both hosts in the canvas's own channel: a mention reaching the other host's app socket and notifications (`messages-mention`); a message queued with the portal down, delivered by two app instances and a resend of its `clientId`, stored and shown once (`messages-offline-once`); two people's bots alternating fresh mail, the 9th refused with `hop_limit` and a person's message restarting the count (`messages-bot-loop`); a third org member in the same workspace who is not in a conversation getting nothing on her host or from the API (`messages-nonmember`); and `403` for an app that never asked for `collab.messages` and for one whose grant was declined (`messages-grant`).
 
 ## figma-notes
 

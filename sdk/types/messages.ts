@@ -16,7 +16,7 @@ export const MESSAGE_LIMITS = {
   subjectBytes: 256,
   titleChars: 200,
   members: 256,
-  /** A reply chain stops after this many hops (the Agent's `MAX_HANDOFF_HOPS`). */
+  /** Bot messages in a row stop after this many until a person writes (the Agent's `MAX_HANDOFF_HOPS`). */
   hops: 8,
   /** Most messages one history page returns. */
   page: 200,
@@ -54,6 +54,10 @@ export interface Conversation {
   head: number; lastAt: number;
   /** The member addresses the reader answers for; `unread` is the largest of theirs. */
   mine: ConversationReader[]; unread: number;
+  /** A channel joined by asking for its title in its scope again (`create({open: true})`). */
+  open?: boolean;
+  /** What to call each member (a person's name, a bot's id). Only on one conversation (`get`, `create`, `members`). */
+  names?: Partial<Record<Address, string>>;
 }
 
 export interface Message {
@@ -126,7 +130,13 @@ export function parseConversation(x: unknown): MailItem | null {
   const out: MailItem = {
     id: x.id, org: x.org, kind: x.kind as ConversationKind, scope, members, createdBy: x.createdBy, createdAt: x.createdAt,
     head: x.head, lastAt: x.lastAt, mine, unread: num(x.unread) ? x.unread : 0, ...(str(x.title) ? { title: x.title } : {}),
+    ...(x.open === true ? { open: true } : {}),
   };
+  if (isObj(x.names)) {
+    const names: Partial<Record<Address, string>> = {};
+    for (const [k, v] of Object.entries(x.names)) { const a = parseAddress(k); if (a && str(v)) names[a] = v; }
+    out.names = names;
+  }
   const last = isObj(x.last) ? x.last : null;
   const lastFrom = last ? parseAddress(last.from) : null;
   if (last && lastFrom && str(last.id) && num(last.seq) && num(last.at) && str(last.preview)) {

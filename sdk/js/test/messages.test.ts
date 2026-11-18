@@ -29,13 +29,18 @@ function fakePortal() {
       return m;
     },
     convJson(c: Conv) { return { id: c.id, org: "org_1", kind: c.kind, ...(c.title ? { title: c.title } : {}), scope: { kind: "org", id: "org_1" }, members: c.members, createdBy: ME, createdAt: 1, head: c.head, lastAt: 1, mine: [], unread: 0 }; },
+    /** Orgs the host is no longer connected to: answered like an unreachable portal, as the host does. */
+    gone: new Set<string>(),
     async request<R>(method: string, path: string, body?: any): Promise<R> {
       self.attempts++;
       if (!self.up) throw new MiniApiError("network_error", "The portal cannot be reached.");
       const [p, query = ""] = path.split("?");
       const q = new URLSearchParams(query);
+      if (self.gone.has(q.get("org") ?? "")) throw new MiniApiError("upstream_error", "Not connected to the portal of this organization.", 502);
       if (p === "/api/v1/messages/conversations" && method === "POST") {
         self.posts.push({ path: p, body });
+        // the portal's title limit (crates/mini-portal/src/service/messages.rs MAX_TITLE_CHARS)
+        if (typeof body.title === "string" && [...body.title].length > 200) throw new MiniApiError("invalid_input", "A title is at most 200 characters.", 400);
         let c = [...convs.values()].find((x) => body.clientId && x.clientId === body.clientId);
         if (!c) { c = { id: `cnv_${convs.size + 1}`, kind: body.kind, title: body.title, members: [...body.members, body.from ?? `user:${ME}`], head: 0, clientId: body.clientId }; convs.set(c.id, c); }
         return { conversation: self.convJson(c) } as R;
@@ -52,8 +57,17 @@ function fakePortal() {
         return { message: msg } as R;
       }
       if (m && method === "GET") {
-        const since = Number(q.get("since") ?? 0);
-        return { messages: messages.filter((x) => x.conversation === m[1] && x.seq > since) } as R;
+        const since = Number(q.get("since") ?? 0), limit = Number(q.get("limit") ?? 50);
+        const after = messages.filter((x) => x.conversation === m[1] && x.seq > since);
+        return { messages: after.slice(0, limit), more: after.length > limit } as R;
+      }
+      const mem = /^\/api\/v1\/messages\/conversations\/([^/]+)\/members$/.exec(p!);
+      if (mem && method === "POST") {
+        self.posts.push({ path: p!, body });
+        const c = convs.get(decodeURIComponent(mem[1]!));
+        if (!c) throw new MiniApiError("not_found", "Conversation not found.", 404);
+        c.members = [...new Set([...c.members, ...body.add])].filter((a) => !body.remove.includes(a));
+        return { conversation: { ...self.convJson(c), names: Object.fromEntries(c.members.map((a) => [a, a.slice(5)])) } } as R;
       }
       throw new MiniApiError("not_found", `No route ${method} ${p}`, 404);
     },
@@ -62,21 +76,22 @@ function fakePortal() {
   return self;
 }
 
-function setup(opts: { kv?: ReturnType<typeof fakeKv>; portal?: ReturnType<typeof fakePortal> } = {}) {
+function setup(opts: { kv?: ReturnType<typeof fakeKv>; portal?: ReturnType<typeof fakePortal>; ids?: string; now?: () => number } = {}) {
   const kv = opts.kv ?? fakeKv();
   const portal = opts.portal ?? fakePortal();
   const listeners = new Map<string, Set<(e: MiniEvent) => void>>();
   let n = 0;
+  const target = { account: "acc_1", org: "org_1", self: ME };
   const messages = makeMessages({
     kv, request: (method, path, body) => portal.request(method, path, body),
-    target: () => ({ account: "acc_1", org: "org_1", self: ME }),
+    target: () => target,
     hostEvent: (type, cb) => { const s = listeners.get(type) ?? new Set(); s.add(cb); listeners.set(type, s); return () => { s.delete(cb); }; },
-    newId: () => `c_${++n}`,
-    now: () => 1000,
+    newId: () => `${opts.ids ?? "c"}_${++n}`,
+    now: opts.now ?? (() => 1000),
   });
   const hostEmit = (type: string, payload: Record<string, unknown>) => listeners.get(type)?.forEach((cb) => cb({ type, at: 1, ...payload }));
   const queued = () => (kv.store.get(MESSAGES_QUEUE_KEY) as QueuedSend[] | undefined) ?? [];
-  return { kv, portal, messages, hostEmit, queued };
+  return { kv, portal, messages, hostEmit, queued, target };
 }
 
 const bodies = (ms: ChatMessage[]) => ms.map((m) => `${m.body}${m.pending ? "…" : ""}`);
@@ -129,19 +144,88 @@ describe("mini.messages offline queue", () => {
     expect(bodies(seen)).toEqual(["once…", "once"]);
   });
 
-  it("keeps the queue across a reload of the app", async () => {
+  it("sends a queue left by a reload on its own, without the app sending or opening anything", async () => {
     const kv = fakeKv();
     const portal = fakePortal();
     portal.add("cnv_1");
     portal.up = false;
-    const before = setup({ kv, portal });
-    await before.messages.open("cnv_1").send({ body: "survives" });
-    const after = setup({ kv, portal });
+    await setup({ kv, portal }).messages.open("cnv_1").send({ body: "survives" });
+    // Reloaded while the portal is still away: shown as pending, and sent when the host says the portal is back.
+    const after = setup({ kv, portal, ids: "r" });
     expect((await after.messages.pending()).map((p) => [p.clientId, p.body, p.pending])).toEqual([["c_1", "survives", true]]);
+    await tick();
     portal.up = true;
-    await after.messages.flush();
-    expect(portal.sent()).toEqual(["survives"]);
-    expect(after.queued()).toEqual([]);
+    after.hostEmit("portal.resync", { orgId: "org_1" });
+    await vi.waitFor(() => expect(portal.sent()).toEqual(["survives"]));
+    await vi.waitFor(() => expect(after.queued()).toEqual([]));
+
+    // Reloaded with the portal there: it goes at once.
+    portal.up = false;
+    await setup({ kv, portal, ids: "x" }).messages.open("cnv_1").send({ body: "second" });
+    portal.up = true;
+    setup({ kv, portal, ids: "y" });
+    await vi.waitFor(() => expect(portal.sent()).toEqual(["survives", "second"]));
+    expect(portal.messages.map((m) => m.body)).toEqual(["survives", "second"]);
+  });
+
+  it("holds back only the sends of an org it cannot reach, and drops a send that waited a week", async () => {
+    let clock = 1000;
+    const t = setup({ now: () => clock });
+    t.portal.add("cnv_1");
+    t.portal.add("cnv_2");
+    const failures: MessageSendFailure[] = [];
+    t.portal.gone.add("org_old");
+    t.target.org = "org_old";
+    const gone = t.messages.open("cnv_1");
+    gone.subscribe("error", (f) => failures.push(f));
+    const stuck = await gone.send({ body: "to an org I left" });
+    expect(stuck.pending).toBe(true);
+    t.target.org = "org_1";
+    const ok = await t.messages.open("cnv_2").send({ body: "still goes" });
+    expect(ok).toMatchObject({ seq: 1, body: "still goes" });
+    expect(t.queued().map((i) => i.body)).toEqual(["to an org I left"]);
+    clock += 7 * 24 * 60 * 60 * 1000 + 1;
+    await t.messages.flush();
+    expect(t.queued()).toEqual([]);
+    expect(failures.map((f) => [f.clientId, f.error.code])).toEqual([["c_1", "request_expired"]]);
+    expect(t.portal.sent()).toEqual(["still goes"]);
+  });
+
+  it("titles mail by its subject cut to what the portal takes, and keeps the whole subject on the message", async () => {
+    const t = setup();
+    const subject = "s".repeat(250);
+    const sent = await t.messages.mail.send({ to: ["user:u2"], subject, body: "long" });
+    expect(sent).toMatchObject({ seq: 1, subject });
+    expect([...t.portal.convs.values()][0]!.title).toBe("s".repeat(200));
+  });
+
+  it("keeps the queue in kv as it is in memory, whatever order the writes finish in, and keeps another window's sends", async () => {
+    const kv = fakeKv();
+    const set = kv.set.bind(kv);
+    let slow = true;
+    // The first write takes longest: unordered writes would leave it, the oldest state, in kv.
+    kv.set = async (key: string, value: unknown, ws?: string) => {
+      const sent = JSON.parse(JSON.stringify(value)), wait = slow ? 30 : 0; // what goes over the wire is what it was at the call
+      slow = false;
+      await new Promise((r) => setTimeout(r, wait));
+      return set(key, sent, ws);
+    };
+    const portal = fakePortal();
+    portal.add("cnv_1");
+    portal.up = false;
+    const a = setup({ kv, portal, ids: "a" }), b = setup({ kv, portal, ids: "b" });
+    const chatA = a.messages.open("cnv_1"), chatB = b.messages.open("cnv_1");
+    await Promise.all([chatA.send({ body: "a1" }), chatA.send({ body: "a2" })]);
+    await chatB.send({ body: "b1" });
+    await vi.waitFor(() => expect(a.queued().map((i) => i.clientId).sort()).toEqual(["a_1", "a_2", "b_1"]));
+    // A sends its own; B's stays queued until B sends it.
+    portal.up = true;
+    await a.messages.flush();
+    expect(portal.sent()).toEqual(["a1", "a2"]);
+    expect(a.queued().map((i) => i.clientId)).toEqual(["b_1"]);
+    await b.messages.flush();
+    expect(portal.sent()).toEqual(["a1", "a2", "b1"]);
+    expect(a.queued()).toEqual([]);
   });
 
   it("drops a send the portal refuses for good and reports it; the sends behind it still go", async () => {
@@ -250,6 +334,49 @@ describe("mini.messages delivery", () => {
     t.hostEmit("portal.message.created", { data: { conversation: "cnv_1", seq: next.seq, kind: "channel", message: next } });
     release();
     await vi.waitFor(() => expect(seen.map((m) => (m.pending ? -1 : m.seq))).toEqual([2, 3]));
+  });
+
+  it("fetches page after page when it missed more than one page", async () => {
+    const t = setup();
+    t.portal.add("cnv_1");
+    t.portal.store("cnv_1", { body: "first" });
+    const chat = t.messages.open("cnv_1");
+    await chat.history();
+    const seen: ChatMessage[] = [];
+    chat.subscribe("message", (m) => seen.push(m));
+    for (let i = 0; i < 250; i++) t.portal.store("cnv_1", { body: `m${i}` });
+    t.hostEmit("portal.message.created", { data: { conversation: "cnv_1", seq: 251, kind: "channel" } });
+    await vi.waitFor(() => expect(seen.length).toBe(250));
+    expect(seen.map((m) => (m.pending ? -1 : m.seq))).toEqual(Array.from({ length: 250 }, (_, i) => i + 2));
+  });
+
+  it("an empty conversation it loaded catches up on a resync and on a gap, from the start", async () => {
+    const t = setup();
+    t.portal.add("cnv_1");
+    const chat = t.messages.open("cnv_1");
+    const seen: ChatMessage[] = [];
+    chat.subscribe("message", (m) => seen.push(m));
+    expect(await chat.history()).toEqual([]);
+    // Stored while this host's feed was away (a portal restart): only the resync says so.
+    t.portal.store("cnv_1", { body: "while you were away" }, "user:u2");
+    t.hostEmit("portal.resync", { orgId: "org_1" });
+    await vi.waitFor(() => expect(bodies(seen)).toEqual(["while you were away"]));
+    // Two more, the first never announced: the second's event shows the gap and the first is fetched too.
+    t.portal.store("cnv_1", { body: "missed" }, "user:u2");
+    const third = t.portal.store("cnv_1", { body: "announced" }, "user:u2");
+    t.hostEmit("portal.message.created", { data: { conversation: "cnv_1", seq: third.seq, kind: "channel", message: third } });
+    await vi.waitFor(() => expect(bodies(seen)).toEqual(["while you were away", "missed", "announced"]));
+  });
+
+  it("changes members and answers with the conversation and its names", async () => {
+    const t = setup();
+    t.portal.add("cnv_1");
+    const c = await t.messages.open("cnv_1").members({ add: ["user:u2", "bot:u1/triage"] });
+    expect(c.members.sort()).toEqual(["bot:u1/triage", "user:u1", "user:u2"]);
+    expect(c.names?.["user:u2"]).toBe("u2");
+    const after = await t.messages.open("cnv_1").members({ remove: ["bot:u1/triage"] });
+    expect(after.members.sort()).toEqual(["user:u1", "user:u2"]);
+    await expect(t.messages.open("cnv_1").members({ add: ["u3" as any] })).rejects.toThrow(/add\[0\]/);
   });
 
   it("mail creates its conversation and sends, both on retry keys, also from the queue", async () => {

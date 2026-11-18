@@ -204,27 +204,83 @@ fn only_the_owner_sends_as_a_bot_and_mail_lists_unread_first() {
     assert_eq!(r["address"], json!(triage));
 }
 
+/// rahul's bot `a` and priya's bot `b`.
+fn two_bots(p: &TestPortal, c: &Crew) -> (String, String) {
+    (format!("bot:{}/a", c.rahul_id), format!("bot:{}/b", me(p, &c.priya)))
+}
+
+/// The token of the person who answers for one of [`two_bots`].
+fn owner<'a>(c: &'a Crew, bot: &str) -> &'a str {
+    if bot.contains(&c.rahul_id) { &c.rahul } else { &c.priya }
+}
+
 #[test]
-fn bots_answering_each_other_stop_after_eight_hops() {
+fn bots_answering_each_other_in_one_conversation_stop_after_eight() {
     let p = start();
     let c = crew(&p);
-    let priya = me(&p, &c.priya);
-    let (a, b) = (format!("bot:{}/a", c.rahul_id), format!("bot:{priya}/b"));
+    let (a, b) = two_bots(&p, &c);
     let id = p.ok(p.post(&convs(&c), &c.rahul, json!({"kind": "mail", "from": a, "members": [b]})))["conversation"]["id"].as_str().unwrap().to_string();
-    let mut last = p.ok(send(&p, &c, &c.rahul, &id, json!({"from": a, "subject": "ping", "body": "ping"})))["message"].clone();
-    assert_eq!(last["hops"], 0);
-    for hop in 1..=8 {
-        let (t, from) = if hop % 2 == 1 { (&c.priya, &b) } else { (&c.rahul, &a) };
-        last = p.ok(send(&p, &c, t, &id, json!({"from": from, "body": "pong", "replyTo": last["id"]})))["message"].clone();
-        assert_eq!(last["hops"].as_i64(), Some(hop));
+    // Neither reply chain nor `replyTo` matters: eight bot messages in a row, whoever wrote them and however they point.
+    let mut last = Value::Null;
+    for n in 1..=8 {
+        let from = if n % 2 == 1 { &a } else { &b };
+        let body = if n % 3 == 0 { json!({"from": from, "body": "pong", "replyTo": last["id"]}) } else { json!({"from": from, "body": "pong", "clientId": format!("k{n}")}) };
+        last = p.ok(send(&p, &c, owner(&c, from), &id, body))["message"].clone();
+        assert_eq!(last["hops"].as_i64(), Some(n));
     }
-    let over = send(&p, &c, &c.priya, &id, json!({"from": b, "body": "pong", "replyTo": last["id"]}));
+    let over = send(&p, &c, &c.priya, &id, json!({"from": b, "body": "pong"}));
     assert_eq!(code(&over), (400, Some("hop_limit")));
-    assert_eq!(over.1["error"]["detail"]["maxHops"], 8);
+    assert_eq!((over.1["error"]["detail"]["hops"].as_i64(), over.1["error"]["detail"]["maxHops"].as_i64()), (Some(9), Some(8)));
+    // A retry of the eighth (the answer was lost) is still that message, not a ninth.
+    let retry = p.ok(send(&p, &c, &c.priya, &id, json!({"from": b, "body": "pong", "clientId": "k8"})))["message"].clone();
+    assert_eq!((retry["seq"].as_i64(), retry["hops"].as_i64()), (Some(8), Some(8)));
+    assert_eq!(p.ok(p.get(&format!("{}/{id}", convs(&c)), &c.rahul))["conversation"]["head"], 8);
     // A reply must point into the same conversation.
     let (other, _) = channel(&p, &c);
     let elsewhere = p.ok(send(&p, &c, &c.rahul, &other, json!({"body": "x"})))["message"]["id"].clone();
     assert_eq!(send(&p, &c, &c.rahul, &id, json!({"from": a, "body": "x", "replyTo": elsewhere})).0, 404);
+}
+
+#[test]
+fn bots_answering_each_other_with_fresh_mail_stop_after_eight() {
+    let p = start();
+    let c = crew(&p);
+    let (a, b) = two_bots(&p, &c);
+    let mail = |from: &str, to: &str, n: i64| {
+        let t = owner(&c, from);
+        let id = p.ok(p.post(&convs(&c), t, json!({"kind": "mail", "title": format!("round {n}"), "from": from, "members": [to]})))["conversation"]["id"].as_str().unwrap().to_string();
+        send(&p, &c, t, &id, json!({"from": from, "subject": format!("round {n}"), "body": "your turn"}))
+    };
+    for n in 1..=8 {
+        let (from, to) = if n % 2 == 1 { (&a, &b) } else { (&b, &a) };
+        assert_eq!(p.ok(mail(from, to, n))["message"]["hops"].as_i64(), Some(n), "mail {n}");
+    }
+    assert_eq!(code(&mail(&a, &b, 9)), (400, Some("hop_limit")));
+    // A bot that the others never wrote to starts its own count.
+    let lone = format!("bot:{}/c", c.rahul_id);
+    let id = p.ok(p.post(&convs(&c), &c.rahul, json!({"kind": "mail", "from": lone, "members": [b]})))["conversation"]["id"].as_str().unwrap().to_string();
+    assert_eq!(p.ok(send(&p, &c, &c.rahul, &id, json!({"from": lone, "body": "hello"})))["message"]["hops"], 1);
+}
+
+#[test]
+fn a_person_writing_ends_the_bots_run() {
+    let p = start();
+    let c = crew(&p);
+    let (a, b) = two_bots(&p, &c);
+    let priya = me(&p, &c.priya);
+    let id = p.ok(p.post(&convs(&c), &c.rahul, json!({"kind": "mail", "from": a, "members": [b, format!("user:{priya}")]})))["conversation"]["id"].as_str().unwrap().to_string();
+    for n in 1..=8 {
+        let from = if n % 2 == 1 { &a } else { &b };
+        p.ok(send(&p, &c, owner(&c, from), &id, json!({"from": from, "body": "busy"})));
+    }
+    assert_eq!(code(&send(&p, &c, &c.rahul, &id, json!({"from": a, "body": "more"}))), (400, Some("hop_limit")));
+    let human = p.ok(send(&p, &c, &c.priya, &id, json!({"body": "ok, carry on"})))["message"].clone();
+    assert_eq!(human["hops"], 0);
+    for n in 1..=8 {
+        let from = if n % 2 == 1 { &a } else { &b };
+        assert_eq!(p.ok(send(&p, &c, owner(&c, from), &id, json!({"from": from, "body": "again"})))["message"]["hops"].as_i64(), Some(n));
+    }
+    assert_eq!(code(&send(&p, &c, &c.rahul, &id, json!({"from": a, "body": "more"}))), (400, Some("hop_limit")));
 }
 
 #[test]
@@ -288,4 +344,193 @@ fn a_standalone_install_makes_its_own_org_and_chats_in_it() {
     assert_eq!(m["seq"], 1);
     let history = p.ok(p.get(&format!("/orgs/{org}/conversations/{id}/messages"), &solo));
     assert_eq!(history["messages"][0]["body"], "first");
+}
+
+fn member_list(v: &Value) -> Vec<String> {
+    let mut m: Vec<String> = v["conversation"]["members"].as_array().unwrap().iter().map(|a| a.as_str().unwrap().to_string()).collect();
+    m.sort();
+    m
+}
+
+#[test]
+fn the_creator_or_an_org_admin_changes_members_and_anyone_leaves() {
+    let p = start();
+    let c = crew(&p);
+    let (id, priya) = channel(&p, &c);
+    let members = format!("{}/{id}/members", convs(&c));
+    let (lena, olga) = (format!("user:{}", me(&p, &c.lena)), format!("user:{}", me(&p, &c.outsider)));
+    let rahul = format!("user:{}", c.rahul_id);
+    let priya = format!("user:{priya}");
+
+    // Before she is in it, a guest who sees the workspace learns nothing here, not even by "leaving".
+    let outside = p.post(&members, &c.lena, json!({"remove": [lena]}));
+    assert_eq!(code(&outside), (403, Some("not_a_member")));
+    assert!(!outside.1.to_string().contains("eng") && !outside.1.to_string().contains(&priya), "{}", outside.1);
+    // The creator adds her; she reads from then on. Adding her again changes nothing.
+    let v = p.ok(p.post(&members, &c.rahul, json!({"add": [lena]})));
+    let mut want = vec![lena.clone(), priya.clone(), rahul.clone()];
+    want.sort();
+    assert_eq!(member_list(&v), want);
+    assert_eq!(member_list(&p.ok(p.post(&members, &c.rahul, json!({"add": [lena]})))), want);
+    assert_eq!(p.get(&format!("{}/{id}/messages", convs(&c)), &c.lena).0, 200);
+    // Nobody joins who could not read it.
+    assert_eq!(code(&p.post(&members, &c.rahul, json!({"add": [olga]}))), (400, Some("unknown_member")));
+
+    // Another member may not add or remove others; an outsider learns nothing.
+    assert_eq!(code(&p.post(&members, &c.priya, json!({"remove": [rahul]}))), (403, Some("not_allowed")));
+    assert_eq!(code(&p.post(&members, &c.priya, json!({"add": ["bot:x/y"]}))), (403, Some("not_allowed")));
+    assert_eq!(p.post(&members, &c.outsider, json!({"remove": [olga]})).0, 404);
+
+    // priya leaves, and from then on she is an outsider here as everywhere else in it.
+    assert!(!member_list(&p.ok(p.post(&members, &c.priya, json!({"remove": [priya]})))).contains(&priya));
+    assert_eq!(code(&p.post(&members, &c.priya, json!({"remove": [priya]}))), (403, Some("not_a_member")));
+    assert_eq!(code(&p.get(&format!("{}/{id}", convs(&c)), &c.priya)), (403, Some("not_a_member")));
+    assert_eq!(code(&p.post(&members, &c.priya, json!({"add": [priya]}))), (403, Some("not_a_member")));
+
+    // An org admin who is not in it may change it.
+    let v = p.ok(p.post(&members, &c.w.op, json!({"add": [priya], "remove": [lena]})));
+    let mut want = vec![priya.clone(), rahul.clone()];
+    want.sort();
+    assert_eq!(member_list(&v), want);
+    assert_eq!(code(&p.get(&format!("{}/{id}", convs(&c)), &c.lena)), (403, Some("not_a_member")));
+
+    // A direct message keeps its two.
+    let dm = p.ok(p.post(&convs(&c), &c.rahul, json!({"kind": "dm", "members": [priya]})))["conversation"]["id"].as_str().unwrap().to_string();
+    assert_eq!(p.post(&format!("{}/{dm}/members", convs(&c)), &c.rahul, json!({"add": [lena]})).0, 400);
+}
+
+#[test]
+fn an_open_channel_is_joined_by_asking_for_it_again() {
+    let p = start();
+    let c = crew(&p);
+    let eng = json!({"kind": "workspace", "id": c.w.eng});
+    let ask = |t: &str, title: &str, scope: &Value, open: bool| p.post(&convs(&c), t, json!({"kind": "channel", "title": title, "scope": scope, "members": [], "open": open}));
+    let first = p.ok(ask(&c.rahul, "canvas:canvas", &eng, true))["conversation"].clone();
+    let id = first["id"].as_str().unwrap().to_string();
+    assert_eq!(first["open"], true);
+    p.ok(send(&p, &c, &c.rahul, &id, json!({"body": "welcome"})));
+
+    // priya asks for the same title in the same workspace: she is in it, once, however often she asks.
+    let joined = p.ok(ask(&c.priya, "canvas:canvas", &eng, true));
+    assert_eq!(joined["conversation"]["id"].as_str(), Some(id.as_str()));
+    p.ok(ask(&c.priya, "canvas:canvas", &eng, true));
+    assert_eq!(member_list(&joined).len(), 2);
+    let priya = me(&p, &c.priya);
+    assert_eq!(joined["conversation"]["names"][format!("user:{priya}")], "priya");
+    assert_eq!(joined["conversation"]["names"][format!("user:{}", c.rahul_id)], "rahul");
+    assert_eq!(p.ok(p.get(&format!("{}/{id}/messages", convs(&c)), &c.priya))["messages"][0]["body"], "welcome");
+
+    // Another scope is another channel; a guest cannot join; someone who cannot see the workspace cannot either.
+    let support = json!({"kind": "workspace", "id": c.w.support});
+    assert_ne!(p.ok(ask(&c.outsider, "canvas:canvas", &support, true))["conversation"]["id"].as_str(), Some(id.as_str()));
+    assert_eq!(code(&ask(&c.lena, "canvas:canvas", &eng, true)), (403, Some("read_only")));
+    assert_eq!(ask(&c.outsider, "canvas:canvas", &eng, true).0, 404);
+    assert_eq!(p.post(&convs(&c), &c.rahul, json!({"kind": "mail", "title": "x", "members": [], "open": true})).0, 400);
+
+    // A mention brings someone who can see the workspace in, guests too (to read); nobody else.
+    let lena = me(&p, &c.lena);
+    p.ok(send(&p, &c, &c.rahul, &id, json!({"body": format!("@{{user:{lena}}} and @olga@acme.test, have a look")})));
+    let got = p.ok(p.get(&format!("/orgs/{}/notifications", c.w.org), &c.lena))["notifications"].clone();
+    assert_eq!((got.as_array().map(Vec::len), got[0]["conversationId"].as_str()), (Some(1), Some(id.as_str())));
+    assert_eq!(p.ok(p.get(&format!("{}/{id}/messages", convs(&c)), &c.lena))["messages"].as_array().unwrap().len(), 2);
+    assert_eq!(code(&send(&p, &c, &c.lena, &id, json!({"body": "thanks"}))), (403, Some("read_only")));
+    assert_eq!(p.ok(p.get(&format!("/orgs/{}/notifications", c.w.org), &c.outsider))["notifications"], json!([]));
+    assert_eq!(p.get(&format!("{}/{id}", convs(&c)), &c.outsider).0, 404);
+
+    // An ordinary channel is never joined by its title: asking makes another one, open or not, and the first stays closed.
+    let secret = p.ok(ask(&c.priya, "secret", &eng, false))["conversation"]["id"].as_str().unwrap().to_string();
+    p.ok(send(&p, &c, &c.priya, &secret, json!({"body": "just me"})));
+    for open in [false, true] {
+        let other = p.ok(ask(&c.rahul, "secret", &eng, open));
+        assert_ne!(other["conversation"]["id"].as_str(), Some(secret.as_str()));
+        assert_eq!(member_list(&other), vec![format!("user:{}", c.rahul_id)]);
+    }
+    assert_eq!(code(&p.get(&format!("{}/{secret}/messages", convs(&c)), &c.rahul)), (403, Some("not_a_member")));
+}
+
+/// Joins `email` to Engineering and makes them a workspace `viewer` (the member list is replaced as a whole).
+fn add_viewer(p: &TestPortal, c: &Crew, email: &str) -> (String, String) {
+    let (t, id) = p.join(&c.w.op, &c.w.org, email, "member", &[&c.w.eng]);
+    let path = format!("/workspaces/{}/members", c.w.eng);
+    let members: Vec<Value> = p.ok(p.get(&path, &c.w.op))["members"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| json!({"userId": m["userId"], "role": if m["userId"] == json!(id) { json!("viewer") } else { m["role"].clone() }}))
+        .collect();
+    p.ok(p.put(&path, &c.w.op, json!({"members": members})));
+    (t, id)
+}
+
+#[test]
+fn guests_and_viewers_read_what_they_are_in_but_do_not_write() {
+    let p = start();
+    let c = crew(&p);
+    let (vik, vik_id) = add_viewer(&p, &c, "vik@acme.test");
+    let lena_id = me(&p, &c.lena);
+    let eng = json!({"kind": "workspace", "id": c.w.eng});
+    let id = p.ok(p.post(&convs(&c), &c.rahul, json!({"kind": "channel", "title": "eng", "scope": eng, "members": [format!("user:{vik_id}"), format!("user:{lena_id}")]})))["conversation"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    p.ok(send(&p, &c, &c.rahul, &id, json!({"body": "hello all"})));
+    let mail = p.ok(p.post(&convs(&c), &c.rahul, json!({"kind": "mail", "title": "Org news", "members": [format!("user:{lena_id}")]})))["conversation"]["id"].as_str().unwrap().to_string();
+    p.ok(send(&p, &c, &c.rahul, &mail, json!({"subject": "Org news", "body": "hi"})));
+
+    for (who, t) in [("viewer", &vik), ("guest", &c.lena)] {
+        let history = p.ok(p.get(&format!("{}/{id}/messages", convs(&c)), t));
+        assert_eq!(history["messages"][0]["body"], "hello all", "{who}");
+        assert_eq!(p.ok(p.post(&format!("{}/{id}/read", convs(&c)), t, json!({})))["unread"], 0, "{who} marks read");
+        assert_eq!(code(&send(&p, &c, t, &id, json!({"body": "can I?"}))), (403, Some("read_only")), "{who}");
+        let start = p.post(&convs(&c), t, json!({"kind": "channel", "title": "mine", "scope": eng, "members": []}));
+        assert_eq!(code(&start), (403, Some("read_only")), "{who}");
+    }
+    // A guest reads org mail too but does not answer it or start any; a workspace viewer is a full org member elsewhere.
+    assert_eq!(p.ok(p.get(&format!("{}/{mail}/messages", convs(&c)), &c.lena))["messages"][0]["body"], "hi");
+    assert_eq!(code(&send(&p, &c, &c.lena, &mail, json!({"body": "thanks"}))), (403, Some("read_only")));
+    assert_eq!(code(&p.post(&convs(&c), &c.lena, json!({"kind": "dm", "members": [format!("user:{}", c.rahul_id)]}))), (403, Some("read_only")));
+    p.ok(p.post(&convs(&c), &vik, json!({"kind": "dm", "members": [format!("user:{}", c.rahul_id)]})));
+    // Nothing they tried was stored.
+    assert_eq!(seqs(&p.ok(p.get(&format!("{}/{id}/messages", convs(&c)), &c.rahul))), vec![1]);
+
+    // A project viewer likewise, in the project's conversations.
+    let (pia, pia_id) = p.join(&c.w.op, &c.w.org, "pia@acme.test", "member", &[]);
+    p.ok(p.put(&format!("/projects/{}/members", c.w.project), &c.w.op, json!({"members": [{"userId": pia_id, "role": "viewer"}]})));
+    let plan = p.ok(p.post(&convs(&c), &c.rahul, json!({"kind": "channel", "title": "plan", "scope": {"kind": "project", "id": c.w.project}, "members": [format!("user:{pia_id}")]})))["conversation"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    p.ok(send(&p, &c, &c.rahul, &plan, json!({"body": "kickoff"})));
+    assert_eq!(p.ok(p.get(&format!("{}/{plan}/messages", convs(&c)), &pia))["messages"][0]["body"], "kickoff");
+    assert_eq!(code(&send(&p, &c, &pia, &plan, json!({"body": "me too"}))), (403, Some("read_only")));
+}
+
+#[test]
+fn a_client_id_names_one_request_and_is_checked_after_access() {
+    let p = start();
+    let c = crew(&p);
+    let priya = me(&p, &c.priya);
+    let eng = json!({"kind": "workspace", "id": c.w.eng});
+    let body = json!({"kind": "channel", "title": "launch", "scope": eng, "members": [format!("user:{priya}")], "clientId": "k1"});
+    let first = p.ok(p.post(&convs(&c), &c.rahul, body.clone()))["conversation"]["id"].clone();
+    assert_eq!(p.ok(p.post(&convs(&c), &c.rahul, body.clone()))["conversation"]["id"], first);
+    for (field, other) in [("title", json!("other")), ("kind", json!("mail")), ("members", json!([])), ("scope", json!({"kind": "org"}))] {
+        let mut changed = body.clone();
+        changed[field] = other;
+        let r = p.post(&convs(&c), &c.rahul, changed);
+        assert_eq!((code(&r), r.1["error"]["detail"]["conversationId"].clone()), ((409, Some("client_id_reused")), first.clone()), "{field}");
+    }
+    // Once rahul cannot see Engineering, a retry tells him nothing about the channel.
+    let ws_members = format!("/workspaces/{}/members", c.w.eng);
+    let keep: Vec<Value> = p.ok(p.get(&ws_members, &c.w.op))["members"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|m| m["userId"] != json!(c.rahul_id))
+        .map(|m| json!({"userId": m["userId"], "role": m["role"]}))
+        .collect();
+    p.ok(p.put(&ws_members, &c.w.op, json!({"members": keep})));
+    let r = p.post(&convs(&c), &c.rahul, body);
+    assert_eq!(r.0, 404);
+    assert!(!r.1.to_string().contains("launch"), "{}", r.1);
 }

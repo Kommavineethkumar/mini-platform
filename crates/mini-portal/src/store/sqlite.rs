@@ -328,6 +328,15 @@ DROP TABLE org_notifications;
 ALTER TABLE org_notifications_v14 RENAME TO org_notifications;
 CREATE INDEX IF NOT EXISTS org_notifications_inbox ON org_notifications(org_id,recipient_id,created_at DESC);
 "#,
+    // 15: a bot's latest messages, for the hop count that carries across conversations.
+    r#"
+CREATE INDEX IF NOT EXISTS messages_from ON messages(from_address, at);
+"#,
+    // 16: an open channel is found by its title in its scope, and joined by asking for it again. The column and its index
+    // are added in `migrate`, so running this again over a database that has them (a rolled-back user_version) is harmless.
+    r#"
+SELECT 1;
+"#,
 ];
 
 fn ensure_columns(c: &Connection, specs: &[(&str, &str, &str)]) -> MiniResult<()> {
@@ -494,6 +503,11 @@ fn migrate(c: &Connection) -> MiniResult<()> {
             }
             if v == 13 {
                 ensure_columns(c,&[("collab_entries","field_versions_json","ALTER TABLE collab_entries ADD COLUMN field_versions_json TEXT NOT NULL DEFAULT '{}'")])?;
+            }
+            if v == 16 {
+                ensure_columns(c, &[("conversations", "open", "ALTER TABLE conversations ADD COLUMN open INTEGER NOT NULL DEFAULT 0")])?;
+                c.execute_batch("CREATE INDEX IF NOT EXISTS conversations_open ON conversations(org_id, scope_kind, scope_id, title) WHERE open = 1")
+                    .map_err(db_err)?;
             }
             c.execute_batch(&format!("PRAGMA user_version = {v}; COMMIT;"))
                 .map_err(db_err)
@@ -1019,7 +1033,7 @@ fn collab_entry_row(r: &Row) -> rusqlite::Result<CollabEntryRow> {
 }
 
 const CONVERSATION_COLS: &str =
-    "id, org_id, kind, title, scope_kind, scope_id, workspace_id, dm_key, client_id, created_by, created_at, head, last_at";
+    "id, org_id, kind, title, scope_kind, scope_id, workspace_id, dm_key, client_id, created_by, created_at, head, last_at, open";
 const MESSAGE_COLS: &str =
     "id, conversation_id, seq, from_address, sender_id, via, client_id, subject, body, mentions_json, reply_to, hops, at";
 
@@ -1056,6 +1070,7 @@ fn conversation_row(r: &Row) -> rusqlite::Result<ConversationRow> {
         created_at: r.get(10)?,
         head: r.get(11)?,
         last_at: r.get(12)?,
+        open: r.get::<_, i64>(13)? != 0,
     })
 }
 
@@ -2678,16 +2693,33 @@ impl Tx for SqliteTx<'_> {
     fn conversation_insert(&mut self, c: &ConversationRow, members: &[Address]) -> MiniResult<()> {
         let (kind, id, ws) = scope_cols(&c.org_id, &c.scope);
         self.exec(
-            &format!("INSERT INTO conversations({CONVERSATION_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)"),
-            params![c.id, c.org_id, c.kind.as_str(), c.title, kind, id, ws, c.dm_key, c.client_id, c.created_by, c.created_at, c.head, c.last_at],
+            &format!("INSERT INTO conversations({CONVERSATION_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)"),
+            params![c.id, c.org_id, c.kind.as_str(), c.title, kind, id, ws, c.dm_key, c.client_id, c.created_by, c.created_at, c.head, c.last_at, c.open as i64],
         )?;
         for a in members {
-            self.exec(
-                "INSERT INTO conversation_members(conversation_id, address, owner_id, read_seq, joined_at) VALUES (?1,?2,?3,0,?4)",
-                params![c.id, a.to_string(), a.owner(), c.created_at],
-            )?;
+            self.conversation_add_member(&c.id, a, c.created_at)?;
         }
         Ok(())
+    }
+    fn conversation_add_member(&mut self, id: &str, address: &Address, at: i64) -> MiniResult<bool> {
+        Ok(self.exec(
+            "INSERT OR IGNORE INTO conversation_members(conversation_id, address, owner_id, read_seq, joined_at) VALUES (?1,?2,?3,0,?4)",
+            params![id, address.to_string(), address.owner(), at],
+        )? > 0)
+    }
+    fn conversation_remove_member(&mut self, id: &str, address: &Address) -> MiniResult<bool> {
+        Ok(self.exec("DELETE FROM conversation_members WHERE conversation_id = ?1 AND address = ?2", params![id, address.to_string()])? > 0)
+    }
+    fn conversation_open_channel(&mut self, org: &str, scope: &ConversationScope, title: &str) -> MiniResult<Option<ConversationRow>> {
+        let (kind, id, _) = scope_cols(org, scope);
+        self.one(
+            &format!(
+                "SELECT {CONVERSATION_COLS} FROM conversations WHERE org_id = ?1 AND scope_kind = ?2 AND scope_id = ?3 AND title = ?4 \
+                 AND open = 1 AND kind = 'channel' ORDER BY created_at, id LIMIT 1"
+            ),
+            params![org, kind, id, title],
+            conversation_row,
+        )
     }
     fn conversation_by_id(&mut self, id: &str) -> MiniResult<Option<ConversationRow>> {
         self.one(&format!("SELECT {CONVERSATION_COLS} FROM conversations WHERE id = ?1"), params![id], conversation_row)
@@ -2764,6 +2796,19 @@ impl Tx for SqliteTx<'_> {
         self.many(
             &format!("SELECT {MESSAGE_COLS} FROM messages WHERE conversation_id = ?1 AND seq > ?2 ORDER BY seq LIMIT ?3"),
             params![conversation, since, limit as i64],
+            message_row,
+        )
+    }
+    fn message_latest_to(&mut self, org: &str, from: &Address, to: &Address, since: i64) -> MiniResult<Option<MessageRow>> {
+        let cols = MESSAGE_COLS.split(", ").map(|c| format!("m.{c}")).collect::<Vec<_>>().join(", ");
+        self.one(
+            &format!(
+                "SELECT {cols} FROM messages m JOIN conversations c ON c.id = m.conversation_id \
+                 WHERE c.org_id = ?1 AND m.from_address = ?2 AND m.at >= ?4 \
+                 AND EXISTS (SELECT 1 FROM conversation_members cm WHERE cm.conversation_id = m.conversation_id AND cm.address = ?3) \
+                 ORDER BY m.at DESC, m.rowid DESC LIMIT 1"
+            ),
+            params![org, from.to_string(), to.to_string(), since],
             message_row,
         )
     }

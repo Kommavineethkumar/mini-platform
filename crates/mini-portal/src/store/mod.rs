@@ -367,6 +367,12 @@ pub trait Tx {
     fn conversation_by_client_id(&mut self, org: &str, created_by: &str, client_id: &str) -> MiniResult<Option<ConversationRow>>;
     fn conversation_by_dm_key(&mut self, org: &str, dm_key: &str) -> MiniResult<Option<ConversationRow>>;
     fn conversation_members(&mut self, id: &str) -> MiniResult<Vec<ConversationMember>>;
+    /// Adds `address` (unread from the start); false when it was a member already.
+    fn conversation_add_member(&mut self, id: &str, address: &Address, at: i64) -> MiniResult<bool>;
+    /// False when `address` was not a member.
+    fn conversation_remove_member(&mut self, id: &str, address: &Address) -> MiniResult<bool>;
+    /// The open channel titled `title` in `scope`, the oldest if there were ever two.
+    fn conversation_open_channel(&mut self, org: &str, scope: &ConversationScope, title: &str) -> MiniResult<Option<ConversationRow>>;
     /// Conversations of `org` with a member address `owner` answers for, most recent first.
     fn conversations_for_owner(&mut self, org: &str, owner: &str, kind: Option<ConversationKind>) -> MiniResult<Vec<ConversationRow>>;
     /// Moves `address`'s read mark forward to `seq` (never back).
@@ -381,6 +387,8 @@ pub trait Tx {
     fn messages_after(&mut self, conversation: &str, since: i64, limit: usize) -> MiniResult<Vec<MessageRow>>;
     /// The last `limit` messages, in `seq` order.
     fn messages_tail(&mut self, conversation: &str, limit: usize) -> MiniResult<Vec<MessageRow>>;
+    /// The latest message `from` sent at or after `since` into a conversation of `org` that `to` is a member of.
+    fn message_latest_to(&mut self, org: &str, from: &Address, to: &Address, since: i64) -> MiniResult<Option<MessageRow>>;
 
     /// Audit rows written through this transaction so far, drained. The [`Store`] turns them into
     /// real-time events once the transaction has committed.

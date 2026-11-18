@@ -1,5 +1,7 @@
 // Collab harness: one real `mini portal` and two real `mini serve` hosts as two people in one org and workspace, proving how
-// team rooms (`mini.collab`) sync between hosts (docs/design/collaboration-framework.md § Verification).
+// team rooms (`mini.collab`) sync between hosts and how `mini.messages` reaches people and bots through the portal
+// (docs/design/collaboration-framework.md § Verification). The messages-* checks run the real SDK messages client in Node on
+// each host (sdkMessages) and join the canvas channel the way Canvas does (apps/canvas/src/chat.ts).
 //
 //   node tools/e2e/collab.e2e.mjs [--binary target/debug/mini] [--out DIR] [--only latency,converge-props]
 //                                 [--app dev.mini.notes] [--room e2e] [--latency-writes 200] [--converge-ms 90000]
@@ -177,7 +179,7 @@ let sdk = null;
 async function loadSdk() {
   const req = createRequire(createRequire(join(root, "package.json")).resolve("vite"));
   const esbuild = req("esbuild");
-  const entry = `export { createCollabRoom } from "./src/collab.ts"; export { HostClient, readJson } from "./src/http.ts"; export { EventsSocket } from "./src/events.ts"; export { makeKv } from "./src/caps.ts"; export { collabScopeKey, effectiveRole, capabilitiesFor } from "@mini/types";`;
+  const entry = `export { createCollabRoom } from "./src/collab.ts"; export { makeMessages } from "./src/messages.ts"; export { HostClient, readJson } from "./src/http.ts"; export { EventsSocket } from "./src/events.ts"; export { makeKv } from "./src/caps.ts"; export { collabScopeKey, effectiveRole, capabilitiesFor } from "@mini/types"; export { openCanvasChannel } from "../../apps/canvas/src/chat.ts";`;
   const built = await esbuild.build({ stdin: { contents: entry, resolveDir: join(root, "sdk/js"), loader: "ts", sourcefile: "collab-e2e-entry.ts" }, bundle: true, format: "esm", platform: "node", write: false, logLevel: "silent" });
   const file = join(tmpRoot, "sdk-collab.mjs");
   writeFileSync(file, built.outputFiles[0].text);
@@ -204,12 +206,28 @@ async function sdkRoom(h, room, { bareWorkspaceId = false } = {}) {
   const queue = async () => (await kv.get(`collab/v1/t/${scope.key}/${room}/q`, act.workspace)) ?? [];
   return { room: r, scope, statuses, queue, close: () => { r.close(); events.close(); } };
 }
+/**
+ * `mini.messages` as the app on host `h` has it: the real SDK (makeMessages) with the app token, the app's kv (where its
+ * offline queue lives) and the host events socket. A second one on the same host is the same app reloaded.
+ */
+async function sdkMessages(h) {
+  const { json: tree } = await h.call("GET", "/api/v1/contexts");
+  const self = tree.accounts.find((a) => a.id === h.acct).user.id;
+  const client = new sdk.HostClient(h.url, h.appToken, (u, i) => fetch(u, i));
+  const request = async (method, path, body) => sdk.readJson(await client.raw(method, path, body));
+  const caller = { request, cap: (c, op, args) => request("POST", `/api/v1/cap/${c}/${op}`, args ?? {}), capStream() { throw new Error("not used"); }, fetch: (p, i) => client.fetch(p, i) };
+  const events = new sdk.EventsSocket(() => client.wsUrl("/api/v1/events"), WebSocket);
+  const api = sdk.makeMessages({ kv: sdk.makeKv(caller), request, target: () => ({ account: h.acct, org: h.org, self }), hostEvent: (t, cb) => events.subscribe(t, cb) });
+  return { api, self, close: () => events.close() };
+}
+const messageEvents = (rec, pred, from = 0) => rec.frames.filter((f) => f.at >= from && f.ev.type === "portal.message.created" && pred(f.ev.data ?? {}));
+const userOf = async (h) => (await h.call("GET", "/api/v1/contexts")).json.accounts.find((a) => a.id === h.acct).user.id;
 const origError = console.error;
 console.error = (...a) => { sdkLog.push({ at: new Date().toISOString(), text: redact(a.map((x) => (x instanceof Error ? x.message : typeof x === "string" ? x : JSON.stringify(x))).join(" ")).slice(0, 400) }); };
 
 // ---- run state
 const people = {};
-let A, B, C, ORG, WS, opToken;
+let A, B, C, D, E, ORG, WS, opToken;
 const roomName = (s) => `${ROOM}-${s}-${run}`.slice(0, 64);
 const portalEpoch = async () => (await pcall("GET", `/orgs/${ORG}/events?since=0`, opToken)).epoch;
 async function portalUp() {
@@ -594,11 +612,207 @@ async function canvasUiLive() {
     await a.page.screenshot({ path: join(out, "canvas-ui-live-A.png") });
     await b.page.screenshot({ path: join(out, "canvas-ui-live-B.png") });
     m.screenshots = ["canvas-ui-live-B-mid-drag.png", "canvas-ui-live-A.png", "canvas-ui-live-B.png"];
+    // The chat panel of the real bundle: B writes in the canvas's channel, and A's open panel shows it without a reload.
+    const mb = await sdkMessages(B);
+    try {
+      const ch = await canvasChannel(mb, B);
+      await a.f.getByRole("button", { name: /^Chat/ }).click({ timeout: 10000 });
+      await a.f.getByRole("log", { name: "Messages" }).waitFor({ timeout: 15000 });
+      const text = `Chat from Bob ${run}`, t1 = now();
+      await mb.api.open(ch.id).send({ body: text });
+      m.chatShownOnAMs = await a.f.waitForSelector(`.chat-msg:has-text("${text}")`, { timeout: 10000 }).then(() => r1(now() - t1)).catch(() => null);
+      await a.page.screenshot({ path: join(out, "canvas-ui-live-A-chat.png") });
+      m.screenshots.push("canvas-ui-live-A-chat.png");
+      must(m.chatShownOnAMs != null, "A's open chat panel did not show B's message within 10 s", m);
+    } finally { mb.close(); }
     return m;
   } catch (e) {
     for (const [i, p] of browser.contexts().flatMap((c) => c.pages()).entries()) await p.screenshot({ path: join(out, `canvas-ui-live-fail-${i}.png`) }).catch(() => {});
     throw e;
   } finally { await browser.close(); }
+}
+
+// ---- messaging (mini.messages through /api/v1/messages to the portal). Needs an app that holds collab.messages: Canvas.
+let messagingProbe = null;
+async function needMessaging() {
+  messagingProbe ??= await A.app("GET", `/api/v1/messages/conversations?account=${enc(A.acct)}&org=${enc(ORG)}`, undefined, { allow: ["*"] }).then((r) => ({ status: r.status, code: r.json?.error?.code ?? null }));
+  if (messagingProbe.status !== 200) throw new Inconclusive(`skipped: ${APP} cannot use mini.messages here (GET /api/v1/messages answered ${messagingProbe.status} ${messagingProbe.code ?? ""}); run with --app dev.mini.canvas`);
+}
+/** The canvas's own channel (apps/canvas/src/chat.ts), joined the way the app joins it, for room `canvas`. */
+const canvasChannel = async (m, h) => (await sdk.openCanvasChannel(m.api, { kind: "workspace", workspaceId: h.wsId }, "canvas")).conversation;
+
+async function messagesMention() {
+  await needMessaging();
+  const m = (metrics.scenarios["messages-mention"] = {});
+  m.feedLiveMs = await feedsLive(roomName("msg-mention"));
+  const ma = await sdkMessages(A), mb = await sdkMessages(B);
+  try {
+    const [ca, cb] = [await canvasChannel(ma, A), await canvasChannel(mb, B)];
+    must(ca.id === cb.id, `A and B opened two canvas channels (${ca.id}, ${cb.id})`);
+    m.channel = { title: ca.title, open: cb.open === true, members: cb.members.length };
+    const chat = ma.api.open(ca.id);
+    const t = now();
+    const sent = await chat.send({ body: `@{user:${mb.self}} the frame on the left needs a look` });
+    must(!sent.pending && sent.mentions.includes(`user:${mb.self}`), "A's message was not stored with B's mention", sent);
+    const f = await B.rec.wait("B's app socket to carry A's message", (ev) => ev.type === "portal.message.created" && ev.data?.message?.id === sent.id, 10000, t);
+    m.onBSocketMs = r1(f.at - t);
+    must(f.ev.data.conversation === ca.id && f.ev.data.message.body === sent.body, "the event on B's socket is not A's message", f.ev.data);
+    const notes = await until("B's notification", async () => {
+      const { json } = await B.call("GET", `/api/v1/portal/${B.acct}/orgs/${ORG}/notifications`);
+      return (json.notifications ?? []).find((n) => n.messageId === sent.id);
+    }, 10000, 200);
+    must(notes.kind === "message" && notes.conversationId === ca.id, "B's notification does not point at the message", notes);
+    m.notification = { kind: notes.kind, title: notes.title ?? null };
+    // A (the sender) gets the event as well, once
+    await A.rec.wait("A's own socket to carry it", (ev) => ev.type === "portal.message.created" && ev.data?.message?.id === sent.id, 5000, t);
+    return m;
+  } finally { ma.close(); mb.close(); }
+}
+
+async function messagesOfflineOnce() {
+  await needMessaging();
+  const m = (metrics.scenarios["messages-offline-once"] = {});
+  m.feedLiveMs = await feedsLive(roomName("msg-offline"));
+  const mb = await sdkMessages(B), ma = await sdkMessages(A);
+  let reloaded = null;
+  try {
+    const id = (await canvasChannel(mb, B)).id;
+    await canvasChannel(ma, A);
+    const chat = mb.api.open(id);
+    // A has the chat open, as Canvas would: what A is shown is the check, whether it arrives live or by a resync.
+    const aChat = ma.api.open(id), aShown = [];
+    await aChat.history();
+    aChat.subscribe("message", (x) => { if (!x.pending) aShown.push(x); });
+    await killPortal();
+    const body = `queued while the portal was down ${run}`;
+    const queued = await chat.send({ body });
+    must(queued.pending === true, "B's send with the portal down was not left pending", queued);
+    // The app reloads while still offline: a second instance on the same kv finds the send and will deliver it too.
+    reloaded = await sdkMessages(B);
+    const seenByReload = await reloaded.api.pending();
+    must(seenByReload.some((p) => p.clientId === queued.clientId), "the reloaded app did not find the queued send in kv", seenByReload);
+    m.queuedClientIds = seenByReload.length;
+    await sleep(1500);
+    await startPortal();
+    const tUp = now();
+    const history = ma.api.open(id);
+    const stored = await until("the queued message to be stored", async () => { const xs = (await history.history().catch(() => [])).filter((x) => !x.pending && x.body === body); return xs.length ? xs : null; }, CONVERGE_MS, 200);
+    await until("A's open chat to show it", () => aShown.some((x) => x.body === body), CONVERGE_MS, 50);
+    m.shownOnAMs = r1(now() - tUp);
+    m.storedMs = r1(now() - tUp);
+    // One more delivery of the same clientId, as after a lost answer: the portal answers with the stored message.
+    const again = await B.app("POST", `/api/v1/messages/conversations/${enc(id)}/messages?account=${enc(B.acct)}&org=${enc(ORG)}`, { body, clientId: queued.clientId });
+    must(again.json.message?.id === stored[0].id, "a resend with the same clientId made another message", again.json);
+    await until("both of B's queues to empty", async () => (await mb.api.pending()).length === 0 && (await reloaded.api.pending()).length === 0, 30000, 200);
+    await sleep(2000);
+    const all = (await history.history()).filter((x) => !x.pending && x.body === body);
+    // Live, or folded into the resync after the restart (a host that reconnects on a new epoch refetches instead of replaying).
+    const events = messageEvents(A.rec, (d) => d.message?.clientId === queued.clientId);
+    const shown = aShown.filter((x) => x.body === body);
+    Object.assign(m, { storedCopies: all.length, shownOnA: shown.length, eventsOnA: events.length });
+    must(all.length === 1, `the queued message is stored ${all.length} times`, m);
+    must(shown.length === 1, `A's open chat showed it ${shown.length} times`, m);
+    must(events.length <= 1, `A's socket announced it ${events.length} times`, m);
+    return m;
+  } finally { mb.close(); ma.close(); reloaded?.close(); await portalUp(); }
+}
+
+async function messagesBotLoop() {
+  await needMessaging();
+  const m = (metrics.scenarios["messages-bot-loop"] = {});
+  const ma = await sdkMessages(A), mb = await sdkMessages(B);
+  try {
+    const bots = { A: `bot:${ma.self}/scout`, B: `bot:${mb.self}/critic` };
+    const hops = [], conversations = new Set();
+    for (let n = 1; n <= 8; n++) {
+      const [me, other, who] = n % 2 ? [ma, bots.B, "A"] : [mb, bots.A, "B"];
+      const r = await me.api.mail.send({ from: bots[who], to: [other], subject: `Round ${n} ${run}`, body: `your turn (${n})` });
+      must(!r.pending, `mail ${n} was not stored`, r);
+      hops.push(r.hops); conversations.add(r.conversation);
+    }
+    m.hops = hops;
+    must(JSON.stringify(hops) === JSON.stringify([1, 2, 3, 4, 5, 6, 7, 8]), `hops ${JSON.stringify(hops)}`);
+    must(conversations.size === 8, `the 8 mails share conversations (${conversations.size})`);
+    const ninth = await ma.api.mail.send({ from: bots.A, to: [bots.B], subject: `Round 9 ${run}`, body: "your turn (9)" }).then((x) => ({ ok: x }), (e) => ({ e }));
+    m.ninth = ninth.e ? { status: ninth.e.status, code: ninth.e.detail?.code ?? ninth.e.code } : { stored: ninth.ok?.hops };
+    must(ninth.e?.status === 400 && ninth.e.detail?.code === "hop_limit", `the 9th mail was not refused with hop_limit: ${JSON.stringify(m.ninth)}`);
+    // A person writing ends the run: Bob (who started the 8th mail, as his bot) joins it and writes, and his bot may write again.
+    const last = [...conversations].at(-1);
+    await mb.api.open(last).members({ add: [`user:${mb.self}`] });
+    await mb.api.open(last).send({ body: "Enough, I will take it from here." });
+    const after = await mb.api.open(last).send({ from: bots.B, body: "Noted." });
+    m.afterPerson = after.hops;
+    must(after.hops === 1, `after a person wrote, the bot's message is hop ${after.hops}`);
+    return m;
+  } finally { ma.close(); mb.close(); }
+}
+
+async function messagesNonmember() {
+  await needMessaging();
+  const m = (metrics.scenarios["messages-nonmember"] = {});
+  if (!D) {
+    const email = `dana-${run}@collab-e2e.test`;
+    const invite = secret((await pcall("POST", `/orgs/${ORG}/invites`, opToken, { email, role: "member", workspaceIds: [WS] })).token);
+    people.dana = { email, name: "Dana", password: secret(randomBytes(12).toString("base64url")), invite };
+    D = await startHost("D");
+    await joinHost(D, people.dana, { org: ORG, ws: WS });
+  }
+  const marker = roomName("msg-marker");
+  m.feedLiveMs = await feedsLive(marker, [[A, B], [A, D]]);
+  const ma = await sdkMessages(A), mb = await sdkMessages(B), md = await sdkMessages(D);
+  try {
+    // Dana is in the org and the workspace, so she could be added; she is not.
+    const pair = await ma.api.create({ kind: "channel", title: `pair ${run}`, scope: { kind: "workspace", id: WS }, members: [`user:${mb.self}`] });
+    must(!pair.members.includes(`user:${md.self}`), "Dana is a member", pair);
+    const t = now();
+    const sent = await ma.api.open(pair.id).send({ body: `for Bob only ${run}` });
+    await B.rec.wait("B (a member) to get it", (ev) => ev.type === "portal.message.created" && ev.data?.message?.id === sent.id, 10000, t);
+    // A marker Dana does receive, written after the message: once it is on her socket, the message would have been before it.
+    await postOps(A, marker, [{ op: "set", id: "after-the-message", value: 1 }]);
+    await D.rec.wait("Dana's socket to carry the marker", (ev) => roomOps(ev, marker).some((o) => o.id === "after-the-message"), 10000, t);
+    await sleep(1000);
+    const onApp = messageEvents(D.rec, (d) => d.conversation === pair.id, 0).length;
+    const onShell = D.shellRec.frames.filter((f) => JSON.stringify(f.ev).includes(pair.id)).length;
+    const read = await D.app("GET", `/api/v1/messages/conversations/${enc(pair.id)}/messages?account=${enc(D.acct)}&org=${enc(ORG)}`, undefined, { allow: ["*"] });
+    const one = await D.app("GET", `/api/v1/messages/conversations/${enc(pair.id)}?account=${enc(D.acct)}&org=${enc(ORG)}`, undefined, { allow: ["*"] });
+    const listed = (await md.api.conversations()).some((c) => c.id === pair.id);
+    const send = await D.app("POST", `/api/v1/messages/conversations/${enc(pair.id)}/messages?account=${enc(D.acct)}&org=${enc(ORG)}`, { body: "let me in" }, { allow: ["*"] });
+    // "Leaving" is a members call too: it must not answer with the conversation either.
+    const leave = await D.app("POST", `/api/v1/messages/conversations/${enc(pair.id)}/members?account=${enc(D.acct)}&org=${enc(ORG)}`, { remove: [`user:${md.self}`] }, { allow: ["*"] });
+    Object.assign(m, { eventsOnDanaApp: onApp, framesOnDanaShell: onShell, history: [read.status, read.json?.error?.detail?.code], get: [one.status, one.json?.error?.detail?.code], listed, send: [send.status, send.json?.error?.detail?.code], leave: [leave.status, leave.json?.error?.detail?.code] });
+    must(leave.status === 403 && !JSON.stringify(leave.json).includes(pair.title), `Dana's leave answered ${JSON.stringify(m.leave)}`, m);
+    must(onApp === 0 && onShell === 0, `Dana's host carried the conversation: app ${onApp}, shell ${onShell}`, m);
+    must(read.status === 403 && one.status === 403 && read.json?.error?.detail?.code === "not_a_member", `Dana read it: ${JSON.stringify(m)}`, m);
+    must(!listed && send.status === 403, `Dana listed or wrote to it: ${JSON.stringify(m)}`, m);
+    must(!JSON.stringify(read.json).includes("for Bob only"), "the refusal carried the message");
+    return m;
+  } finally { ma.close(); mb.close(); md.close(); }
+}
+
+async function messagesGrant() {
+  const m = (metrics.scenarios["messages-grant"] = {});
+  const conversations = (h, token) => h.call("GET", `/api/v1/messages/conversations?account=${enc(h.acct ?? "")}&org=${enc(ORG)}`, undefined, { token, allow: ["*"] });
+  // An app that never asked for collab.messages: Notes (installed next to Canvas on B, or the app under test itself).
+  let undeclared = B.appToken;
+  if (APP !== "dev.mini.notes") {
+    const { json: r } = await B.call("POST", "/api/v1/apps/install", { source: { kind: "file", path: resolve(root, "packages", "dev.mini.notes.minipkg") } });
+    if (r.status === "review") await B.call("POST", "/api/v1/apps/install/confirm", { reviewId: r.review.id, grants: r.review.capabilities.filter((c) => !c.autoGranted).map((c) => c.id) });
+    undeclared = secret((await B.call("POST", "/api/v1/apps/dev.mini.notes/token", {})).json.token);
+  }
+  const a = await conversations(B, undeclared);
+  m.undeclared = { app: "dev.mini.notes", status: a.status, code: a.json?.error?.code };
+  must(a.status === 403 && a.json?.error?.code === "capability_not_declared", `an app without collab.messages: ${JSON.stringify(m.undeclared)}`);
+  // Canvas asks for it and the person declines (a fresh host, so nothing else changes): still 403.
+  E ??= await startHost("E");
+  const { json: r } = await E.call("POST", "/api/v1/apps/install", { source: { kind: "file", path: resolve(root, "packages", "dev.mini.canvas.minipkg") } });
+  const asks = r.status === "review" && r.review.capabilities.some((c) => c.id === "collab.messages" && !c.autoGranted);
+  if (!asks) throw new Inconclusive(`Canvas's install on a fresh host did not ask for collab.messages (status ${r.status}); only the undeclared case was checked`);
+  await E.call("POST", "/api/v1/apps/install/confirm", { reviewId: r.review.id, grants: r.review.capabilities.filter((c) => !c.autoGranted && c.id !== "collab.messages").map((c) => c.id) });
+  const token = secret((await E.call("POST", "/api/v1/apps/dev.mini.canvas/token", {})).json.token);
+  const b = await E.call("GET", "/api/v1/messages/conversations", undefined, { token, allow: ["*"] });
+  m.declined = { app: "dev.mini.canvas", status: b.status, code: b.json?.error?.code };
+  must(b.status === 403 && b.json?.error?.code === "capability_not_granted", `Canvas without the grant: ${JSON.stringify(m.declined)}`);
+  return m;
 }
 
 const SCENARIOS = [
@@ -612,10 +826,13 @@ const SCENARIOS = [
   { name: "standalone-org", run: standaloneOrg },
   { name: "portal-restart", run: portalRestart },
   { name: "offline-reconnect", run: offlineReconnect },
-  // ---- EXTENSION POINT: messaging ------------------------------------------------------------------------------------
-  // Add `messages-*` scenarios here once the host routes for conversations and messages exist (collaboration-framework.md:
-  // chat with a mention creating a notification, bot-to-bot mail stopping at the hop cap, messages queued offline).
-  // Each is { name: "messages-…", run: async () => detail }, using A, B, ORG, WS, postOps-style helpers and the recorders.
+  // ---- messaging: mini.messages through the hosts to the portal (collaboration-framework.md § Membership, § Hop cap).
+  // All but messages-grant need an app holding collab.messages (--app dev.mini.canvas) and are inconclusive otherwise.
+  { name: "messages-mention", run: messagesMention },
+  { name: "messages-offline-once", run: messagesOfflineOnce },
+  { name: "messages-bot-loop", run: messagesBotLoop },
+  { name: "messages-nonmember", run: messagesNonmember },
+  { name: "messages-grant", run: messagesGrant },
 ];
 
 // ================================================================== main
@@ -672,10 +889,10 @@ try {
   checks.push({ name: "harness", status: "fail", ms: 0, error: redact(e.stack?.split("\n").slice(0, 4).join(" | ") ?? e) });
   say(`harness stopped: ${redact(e.message)}`);
 } finally {
-  for (const h of [A, B, C]) { h?.rec?.close(); h?.shellRec?.close(); }
+  for (const h of [A, B, C, D, E]) { h?.rec?.close(); h?.shellRec?.close(); }
   for (const p of procs) await stop(p);
   for (const p of portal.logs) writeFileSync(join(out, `portal-${portal.logs.indexOf(p) + 1}.log`), redact(p.log.replace(/\x1b\[[0-9;]*m/g, "").split("\n").slice(-400).join("\n")));
-  for (const h of [A, B, C]) if (h) writeFileSync(join(out, `host-${h.label}.log`), redact(h.p.log.replace(/\x1b\[[0-9;]*m/g, "").split("\n").slice(-400).join("\n")));
+  for (const h of [A, B, C, D, E]) if (h) writeFileSync(join(out, `host-${h.label}.log`), redact(h.p.log.replace(/\x1b\[[0-9;]*m/g, "").split("\n").slice(-400).join("\n")));
   // the log files (more detail than the console with MINI_LOG=debug), scrubbed like everything else
   for (const p of procs) {
     const dir = join(p.home, "logs");
@@ -692,7 +909,7 @@ metrics.meta.finishedAt = new Date().toISOString();
 metrics.sdkConsole = sdkLog.slice(0, 50);
 // what each host's events socket delivered to the app token, by type (diagnosis when a feed check fails)
 const byType = (rec) => rec?.frames.reduce((m, f) => ({ ...m, [f.ev.type]: (m[f.ev.type] ?? 0) + 1 }), {}) ?? null;
-metrics.eventFrames = Object.fromEntries([A, B, C].filter((h) => h?.rec).map((h) => [h.label, { app: byType(h.rec), shell: byType(h.shellRec) }]));
+metrics.eventFrames = Object.fromEntries([A, B, C, D, E].filter((h) => h?.rec).map((h) => [h.label, { app: byType(h.rec), shell: byType(h.shellRec) }]));
 writeFileSync(join(out, "metrics.json"), redact(JSON.stringify(metrics, null, 2)));
 writeFileSync(join(out, "checks.json"), redact(JSON.stringify(checks, null, 2)));
 const L = metrics.scenarios.latency;
@@ -715,6 +932,12 @@ const R = metrics.scenarios["portal-restart"];
 if (R?.epoch) lines.push("", `portal-restart (ms after the portal was back): raw write while down -> ${R.rawWriteWhileDown?.status} ${R.rawWriteWhileDown?.code}; host proxy back ${R.hostProxyBackMs}; A's SDK room live again ${R.sdkLiveAgainOnAMs} (${R.sdkTriggerOnA}); queued write in B's doc ${R.queueFlushedVisibleOnBMs}, on B's feed ${R.queuedWriteOnBFeedMs}, in B's open room ${R.bSdkRoomShowedQueuedWriteMs}; portal.resync shell A ${R.resyncMs?.shellA} B ${R.resyncMs?.shellB}, app A ${R.resyncMs?.appA} B ${R.resyncMs?.appB}; epoch changed ${R.epoch.changed}`);
 const O = metrics.scenarios["offline-reconnect"];
 if (O?.queueWhileDown) lines.push(`offline-reconnect: queue while down ${JSON.stringify(O.queueWhileDown)}; portal ops after ${JSON.stringify(O.portalOpsAfterOutage ?? [])}; in A's doc ${O.flushedVisibleOnADocMs} ms, in A's open room ${O.aSdkRoomShowedFinalMs} ms (values shown ${JSON.stringify(O.aSdkRoomValuesForK1 ?? [])}, A's feed k1 ${JSON.stringify(O.aFeedValuesForK1 ?? [])})`);
+const MM = metrics.scenarios["messages-mention"], MO = metrics.scenarios["messages-offline-once"], MB = metrics.scenarios["messages-bot-loop"], MN = metrics.scenarios["messages-nonmember"], MG = metrics.scenarios["messages-grant"];
+if (MM?.onBSocketMs != null) lines.push("", `messages-mention: one canvas channel ${MM.channel?.title} (open ${MM.channel?.open}, ${MM.channel?.members} members); A's message on B's app socket after ${MM.onBSocketMs} ms; B's notification ${MM.notification?.kind}`);
+if (MO?.storedCopies != null) lines.push(`messages-offline-once: queued with the portal down, stored ${MO.storedMs} ms after the restart, in A's open chat ${MO.shownOnAMs} ms; delivered by two app instances plus one raw resend of the same clientId: ${MO.storedCopies} stored, shown ${MO.shownOnA} time(s) on A (${MO.eventsOnA} live event, else by the resync)`);
+if (MB?.hops) lines.push(`messages-bot-loop: fresh mails between two bots, hops ${MB.hops.join(",")}; the 9th ${MB.ninth?.status} ${MB.ninth?.code}; after a person wrote, the bot's next is hop ${MB.afterPerson}`);
+if (MN?.history) lines.push(`messages-nonmember: Dana (same workspace, not a member): app events ${MN.eventsOnDanaApp}, shell frames ${MN.framesOnDanaShell}; history ${MN.history.join(" ")}; get ${MN.get.join(" ")}; listed ${MN.listed}; send ${MN.send.join(" ")}; leave ${MN.leave?.join(" ")}`);
+if (MG?.undeclared) lines.push(`messages-grant: ${MG.undeclared.app} (never asked) ${MG.undeclared.status} ${MG.undeclared.code}${MG.declined ? `; ${MG.declined.app} (declined) ${MG.declined.status} ${MG.declined.code}` : ""}`);
 writeFileSync(join(out, "summary.txt"), redact(lines.join("\n")) + "\n");
 // last: no credential made it into the artifacts
 const leaks = [];
