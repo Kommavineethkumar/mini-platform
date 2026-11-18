@@ -286,3 +286,34 @@ fn ops_and_presence_reach_the_org_feed_for_people_who_can_see_the_scope() {
     p.ok(ops(&p, &r, &c.rahul, json!([{"op": "set", "id": "card_7", "value": 1, "ifSeq": 99}])));
     assert!(inside.collect_for(Duration::from_millis(300)).iter().all(|f| f.comment.is_some()));
 }
+
+#[test]
+fn live_presence_is_relayed_within_the_presence_limit_and_never_stored() {
+    let p = start();
+    let c = crew(&p);
+    let events = format!("/orgs/{}/events", c.w.org);
+    let inside = p.sse(&events, &c.priya, None);
+    assert_eq!(inside.next_event(WAIT).unwrap().event, "ready");
+    let r = room(&c, "canvas");
+    let presence = format!("{r}/presence");
+    let drag = json!({"drag": {"ids": ["a:1", "a:2"], "dx": 12.5, "dy": -3}});
+    p.ok(p.post(&presence, &c.rahul, json!({"session": "s_r", "cursor": {"x": 1, "y": 2}, "live": drag})));
+    // null clears it: the peer goes out without `live`
+    p.ok(p.post(&presence, &c.rahul, json!({"session": "s_r", "live": null})));
+    p.ok(ops(&p, &r, &c.rahul, json!([{"op": "set", "id": "marker", "value": 1}])));
+
+    let got = inside.collect_until("collab.ops", WAIT).expect("events");
+    let peers: Vec<Value> = got.iter().filter(|f| f.event == "collab.presence").map(|f| f.json()["data"]["peer"].clone()).collect();
+    assert_eq!(peers.len(), 2);
+    assert_eq!((peers[0]["live"].clone(), peers[0]["cursor"].clone()), (drag, json!({"x": 1, "y": 2})));
+    assert!(peers[1].get("live").is_none());
+
+    // the 4 KB limit counts `live`; a non-object is refused
+    let ids: Vec<String> = (0..400).map(|i| format!("usr_abc:{i}")).collect();
+    let (status, v) = p.post(&presence, &c.rahul, json!({"session": "s_r", "live": {"drag": {"ids": ids, "dx": 1, "dy": 1}}}));
+    assert_eq!((status, v["error"]["detail"]["code"].as_str()), (413, Some("collab_too_large")));
+    assert_eq!(p.post(&presence, &c.rahul, json!({"session": "s_r", "live": [1, 2]})).0, 400);
+    // nothing of it is in the room
+    let doc = p.ok(p.get(&r, &c.rahul));
+    assert_eq!((doc["head"].as_i64(), doc["entries"].as_object().map(|e| e.len())), (Some(1), Some(1)));
+}

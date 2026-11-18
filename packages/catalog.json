@@ -5246,6 +5246,51 @@
     }
   },
   {
+    "packageId": "dev.mini.canvas",
+    "version": "0.1.0",
+    "sha256": "6e1240a51f34fb5621469c3bec3ad2405e9f6846e9daf148c7a22000d7f7f75f",
+    "size": 149725,
+    "manifest": {
+      "schema": "mini.app/v1",
+      "id": "dev.mini.canvas",
+      "name": "Canvas",
+      "version": "0.1.0",
+      "publisher": {
+        "id": "mini",
+        "name": "Mini"
+      },
+      "description": "A shared board for sketching with your team: rectangles, ellipses, text and frames, with everyone's cursors, selections and drags live. In a local workspace it stays on this device.",
+      "icon": "icon.svg",
+      "category": "productivity",
+      "kind": "app",
+      "entry": {
+        "ui": "ui/index.html"
+      },
+      "views": [
+        {
+          "id": "main",
+          "title": "Canvas",
+          "slots": [
+            "full-page",
+            "pane"
+          ],
+          "default": "full-page"
+        }
+      ],
+      "capabilities": [
+        {
+          "id": "storage.kv",
+          "reason": "Keep your canvas, and the changes you make offline, on this device"
+        }
+      ],
+      "roles": [
+        "desktop",
+        "server"
+      ],
+      "minHost": "0.1.0"
+    }
+  },
+  {
     "packageId": "dev.mini.capital",
     "version": "0.1.0",
     "sha256": "2a7620c44e28f59f46a464ffb2acf7cb32e5d97be9cb3283b9775cfd3ce6a544",
