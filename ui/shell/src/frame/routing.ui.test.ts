@@ -9,6 +9,8 @@ import { sidebarEntries, entries } from "../state/sidebar";
 import { sidebarCommand } from "./sidebar/commands";
 import { EntryRow } from "./sidebar/rows";
 import { runUiInvoke } from "./uiInvoke";
+import { runCommand } from "./commands";
+import { runNativeAppMenuCommand } from "../state/nativeAppMenu";
 import { api } from "../api/client";
 import { pressTopbarAction } from "../state/topbarActions";
 import { orderFrames } from "../state/uiFrames";
@@ -30,6 +32,44 @@ beforeEach(() => {
 });
 afterEach(() => { render(null, root); root.remove(); registrations.forEach((r) => r.unregister()); vi.restoreAllMocks(); sidebarEntries.value = []; });
 describe("multiple Browser panes", () => {
+  it("delivers Close Tab and the native New Tab command once each to the focused pane", async () => {
+    focusedId.value = "b";
+    runCommand("closeView");
+    await runNativeAppMenuCommand("browser.newTab", []);
+    expect(registrations[0]!.ctx.win.postMessage).not.toHaveBeenCalled();
+    expect(vi.mocked(registrations[1]!.ctx.win.postMessage).mock.calls).toEqual([
+      [{ mini: 1, type: "command", name: "browser.closeTab", args: {} }, "*"],
+      [{ mini: 1, type: "command", name: "browser.newTab", args: {} }, "*"],
+    ]);
+  });
+  it("ignores a stale Browser menu command after focus moves to another app", async () => {
+    layout.value = { mode: 2, items: [layout.value.items[0]!, { id: "notes", appId: "dev.mini.notes", viewId: "main", slot: "pane" }] };
+    focusedId.value = "notes";
+    await runNativeAppMenuCommand("browser.newTab", []);
+    for (const r of registrations) expect(r.ctx.win.postMessage).not.toHaveBeenCalled();
+  });
+  it.each([true, false])("waits for the target pane to be ready (still focused: %s)", async (stay) => {
+    const target = registrations[1]!.ctx;
+    target.ready = false;
+    focusedId.value = "b";
+    const delivery = runNativeAppMenuCommand("browser.newTab", []);
+    expect(target.win.postMessage).not.toHaveBeenCalled();
+    if (!stay) focusedId.value = "a";
+    bridge.markReady(target);
+    await delivery;
+    expect(target.win.postMessage).toHaveBeenCalledTimes(stay ? 1 : 0);
+    expect(registrations[0]!.ctx.win.postMessage).not.toHaveBeenCalled();
+  });
+  it("delivers a pending shortcut to the only Browser dock after its handshake", async () => {
+    layout.value = { mode: 1, items: [{ ...layout.value.items[1]!, slot: "dock" }] };
+    focusedId.value = null;
+    const target = registrations[1]!.ctx;
+    target.ready = false;
+    runCommand("closeView");
+    bridge.markReady(target);
+    await vi.waitFor(() => expect(target.win.postMessage).toHaveBeenCalledOnce());
+    expect(registrations[0]!.ctx.win.postMessage).not.toHaveBeenCalled();
+  });
   it("activates the sidebar row in its visible owner, not the first pane", async () => {
     const call = vi.spyOn(bridge, "callFrame").mockResolvedValue({ output: { ok: true } });
     await sidebarCommand(row, "activate");

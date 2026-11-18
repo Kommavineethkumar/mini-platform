@@ -2,8 +2,8 @@
 // that belong to an app: top-bar status items (`status.click`, `status.menu {id}`). Frames are tried best-first
 // (state/uiFrames.ts: main view first, sidebar-panel last); a frame that answers `not_found` or does not answer
 // passes it on. With no frame open, the app's main view is opened first (the person clicked its item).
-import { callFrame, frameById, framesOf, waitReady, type FrameCtx } from "./bridge";
-import { appById, hiddenFrames, layout, openView, toast } from "../state/store";
+import { callFrame, frameById, framesOf, post, waitReady, type FrameCtx } from "./bridge";
+import { appById, focused, hiddenFrames, layout, openView, toast } from "../state/store";
 import { isNoHandler, orderFrames } from "../state/uiFrames";
 
 function locate(appId: string) {
@@ -22,6 +22,22 @@ async function frameFor(itemId: string, ms = 8000): Promise<FrameCtx | null> {
     await new Promise((r) => setTimeout(r, 50));
   }
   return null;
+}
+
+/** Pane shortcuts are notifications. A Browser view consumes them through mini.on("command"). */
+export async function notifyView(itemId: string, name: string): Promise<void> {
+  let ctx = frameById(itemId);
+  if (!ctx?.ready) {
+    ctx = (await frameFor(itemId)) ?? undefined;
+    const target = focused.value ?? layout.value.items.find((item) => item.slot !== "sidebar-panel");
+    if (target?.id !== itemId) return;
+    if (!ctx || ctx !== frameById(itemId)) {
+      toast("This view is not ready yet.");
+      return;
+    }
+  }
+  if (!appById.value.get(ctx.appId)?.enabled) return;
+  post(ctx, { type: "command", name, args: {} });
 }
 
 /** Resolves with the app's answer (`output`), or null when no frame took it. */

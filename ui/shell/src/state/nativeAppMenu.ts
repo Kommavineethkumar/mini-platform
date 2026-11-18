@@ -2,10 +2,10 @@
 import type { ActionInfo, InstalledApp } from "@mini/types";
 import { api, explain } from "../api/client";
 import type { ViewItem } from "./layout";
-import { closeView, focused, layout, openCore, paletteOpen, paletteSeed, tearOff, toast } from "./store";
+import { closeView, focused, openCore, paletteOpen, paletteSeed, tearOff, toast } from "./store";
 import { openLauncher } from "./launcher";
 import { syncNativeAppMenu, type NativeAppMenuItem } from "./desktopBridge";
-import { appCommand } from "../frame/appCommand";
+import { notifyView } from "../frame/appCommand";
 
 const MAX_APP_ACTIONS = 8;
 
@@ -95,8 +95,7 @@ export async function runNativeAppMenuCommand(commandId: string, actions: readon
   }
   if (commandId === "view.close") { if (f) closeView(f.id); return; }
   if (commandId.startsWith("browser.")) {
-    const target = f?.appId === "dev.mini.browser" ? f : layout.value.items.find((i) => i.appId === "dev.mini.browser" && i.slot !== "sidebar-panel");
-    if (target) await appCommand(target.appId, commandId, {});
+    if (f?.appId === "dev.mini.browser") await notifyView(f.id, commandId);
     return;
   }
   if (commandId.startsWith("action:")) {

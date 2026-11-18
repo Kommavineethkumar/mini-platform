@@ -16,7 +16,7 @@ import { focused, isRuntimeWindow, layout, maxPanes, openCore, tearOff } from ".
 import { attachStage, enterStrip, openOnStage, shellStageMode, toggleSkin } from "../state/stageMode";
 import { ARRANGEMENT_PRESETS, applyArrangement, applySavedLayout, layoutHint, saveCurrentLayout, savedLayouts } from "../state/savedLayouts";
 import { toggleRuntimeSidebar } from "../state/sidebar";
-import { appCommand } from "./appCommand";
+import { notifyView } from "./appCommand";
 import { openRuntimeSwitcher } from "./RuntimeSwitcher";
 import { closeThisWindow } from "../state/popWindows";
 import { openUrl } from "../state/openUrl";
@@ -53,18 +53,18 @@ export const COMMANDS: Record<string, () => void> = {
   /** Close the focused view (or active Browser tab on ⌘W), or the window if none remain. */
   closeView: () => {
     const f = focused.value ?? layout.value.items.find((i) => i.slot !== "sidebar-panel");
-    if (f?.appId === "dev.mini.browser") appCommand(f.appId, "browser.closeTab", {});
+    if (f?.appId === "dev.mini.browser") notifyView(f.id, "browser.closeTab");
     else if (f) closeView(f.id);
     else closeThisWindow();
   },
   reloadView: () => {
     const f = focused.value ?? layout.value.items.find((i) => i.slot !== "sidebar-panel");
-    if (f?.appId === "dev.mini.browser") void appCommand(f.appId, "browser.reload", {});
+    if (f?.appId === "dev.mini.browser") notifyView(f.id, "browser.reload");
     else location.reload();
   },
   "browser.inspect": () => {
     const f = focused.value ?? layout.value.items.find((i) => i.slot !== "sidebar-panel");
-    if (f?.appId === "dev.mini.browser") void appCommand(f.appId, "browser.inspect", {});
+    if (f?.appId === "dev.mini.browser") notifyView(f.id, "browser.inspect");
   },
   /** Close (the main window: hide) this window (⇧⌘W). */
   closeWindow: () => closeThisWindow(),
