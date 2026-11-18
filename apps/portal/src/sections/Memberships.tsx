@@ -2,7 +2,7 @@
 // role, remove one person. Each is its own request (`POST`/`DELETE …/members`); a portal without them gets the old
 // replace-all `PUT` with the list as it stands.
 import { useState } from "preact/hooks";
-import { Button, IconButton, Pill, Select, Table, Who } from "@mini/kit";
+import { Avatar, Button, IconButton, Pill, Select, Table } from "@mini/kit";
 import * as api from "../portal";
 import { Async, EmptyState, confirmDialog, run, useBusy, useResource } from "../kitx";
 import { PROJECT_ROLES, WS_ROLES } from "../perms";
@@ -39,7 +39,7 @@ export function MembershipEditor({ kind, id, editable, leadUserId, onChanged }: 
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             {members.length > 0 && (
               <Table compact rows={members} label={`${kind === "workspace" ? "Workspace" : "Project"} members`} columns={[
-                { key: "who", title: "Person", render: (m) => <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}><Who name={m.name} sub={m.email} />{m.userId === leadUserId && <Pill kind="progress">Lead</Pill>}</span> },
+                { key: "who", title: "Person", render: (m) => <Person m={m} lead={m.userId === leadUserId} /> },
                 { key: "role", title: "Role", width: 150, render: (m) => editable
                   ? <Select label="" ariaLabel={`${m.name}'s role`} value={m.role} options={ROLE_OPTIONS(roles)} disabled={busy} onChange={(r) => void setRole(m, r)} />
                   : <span style={{ textTransform: "capitalize" }}>{m.role}</span> },
@@ -58,5 +58,18 @@ export function MembershipEditor({ kind, id, editable, leadUserId, onChanged }: 
         );
       }}
     </Async>
+  );
+}
+
+/** Name and email, with the lead marked on the name line: it is shorter than the email, so the role column keeps its width. */
+function Person({ m, lead }: { m: ScopeMember; lead: boolean }) {
+  return (
+    <span style={{ display: "inline-flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+      <Avatar name={m.name} size={24} />
+      <span style={{ lineHeight: 1.25, minWidth: 0 }}>
+        <span style={{ display: "flex", alignItems: "center", gap: 6 }}>{m.name}{lead && <Pill kind="progress">Lead</Pill>}</span>
+        <span class="muted" style={{ display: "block", fontSize: "var(--fs-meta)" }}>{m.email}</span>
+      </span>
+    </span>
   );
 }
