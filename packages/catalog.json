@@ -5248,8 +5248,8 @@
   {
     "packageId": "dev.mini.canvas",
     "version": "0.1.0",
-    "sha256": "6e1240a51f34fb5621469c3bec3ad2405e9f6846e9daf148c7a22000d7f7f75f",
-    "size": 149725,
+    "sha256": "f5f5c455c158ba7d00f6c23ca01d16396384b7e676d7fad79e7afd2533ca09e2",
+    "size": 149766,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
@@ -7723,8 +7723,8 @@
   {
     "packageId": "dev.mini.notes",
     "version": "1.3.0",
-    "sha256": "12e47fad0ac68f9af38713e5cdb8946d01119403e8c799efdd56b893cab64692",
-    "size": 189690,
+    "sha256": "69a79ac4f55a57e728b7c1997688e113f14789a1c822d8388dcea9d95102fe91",
+    "size": 190366,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
@@ -10425,8 +10425,8 @@
   {
     "packageId": "dev.mini.teamboard",
     "version": "1.0.0",
-    "sha256": "22c2cfb0c0040a2e9b61799798a3a85fe38da1c444914721d1a809e9e9b1f07f",
-    "size": 205141,
+    "sha256": "108cecd4789ac7b4c2441bf86d3189ccac0201cf34aa1811ae2a59d5baaad220",
+    "size": 205644,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
