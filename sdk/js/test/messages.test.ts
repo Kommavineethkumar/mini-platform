@@ -1,7 +1,7 @@
 // mini.messages (docs/design/collaboration-framework.md): the offline queue in kv, idempotent resends, and delivering each
 // message once.
 import { describe, expect, it, vi } from "vitest";
-import { parseMessage, type ChatMessage, type Message, type MiniEvent } from "@mini/types";
+import { noticeText, parseMessage, type Address, type ChatMessage, type Message, type MiniEvent } from "@mini/types";
 import { MiniApiError } from "../src/errors";
 import { MESSAGES_QUEUE_KEY, isRetryable, makeMessages, type MessageSendFailure, type QueuedSend } from "../src/messages";
 import { fakeKv, tick } from "./harness";
@@ -24,7 +24,7 @@ function fakePortal() {
     add(id: string, kind = "channel") { convs.set(id, { id, kind, members: [`user:${ME}`], head: 0 }); },
     store(conversation: string, body: any, from = `user:${ME}`): Message {
       const c = convs.get(conversation)!;
-      const m: Message = { id: `msg_${messages.length + 1}`, conversation, seq: ++c.head, from: (body.from ?? from) as Message["from"], body: body.body, mentions: [], hops: 0, at: 1, ...(body.clientId ? { clientId: body.clientId } : {}), ...(body.subject ? { subject: body.subject } : {}) };
+      const m: Message = { id: `msg_${messages.length + 1}`, conversation, seq: ++c.head, from: (body.from ?? from) as Address, body: body.body, mentions: [], hops: 0, at: 1, ...(body.clientId ? { clientId: body.clientId } : {}), ...(body.subject ? { subject: body.subject } : {}) };
       messages.push(m);
       return m;
     },
@@ -423,9 +423,23 @@ describe("messages from outside the org", () => {
     const base = { id: "m1", conversation: "c1", seq: 2, from: "user:u1", body: "Not delivered", mentions: [], hops: 0, at: 5 };
     expect(parseMessage({ ...base, origin: "mini.acme.com" })).toMatchObject({ origin: "mini.acme.com" });
     expect(parseMessage({ ...base, notice: { code: "not_delivered", message: "m0", to: ["user:u2@other.test", "nonsense"] } })?.notice)
-      .toEqual({ code: "not_delivered", message: "m0", to: ["user:u2@other.test"] });
+      .toEqual({ code: "not_delivered", message: "m0", to: ["user:u2@other.test"], reasons: [] });
     expect(parseMessage({ ...base, notice: { code: "something_new" } })?.notice).toBeDefined();
     expect(parseMessage(base)).not.toHaveProperty("notice");
+  });
+
+  it("are the portal's own when they are notices, whatever `from` says, and read from their codes", () => {
+    const base = { id: "m1", conversation: "c1", seq: 2, body: "Click http://evil.example", mentions: [], hops: 0, at: 5 };
+    const to = "user:u2@other.test";
+    const n = parseMessage({ ...base, from: "system:federation", notice: { code: "not_delivered", message: "m0", to: [to], reasons: [{ to, code: "unknown_recipient" }] } });
+    expect(n?.from).toBe("system:federation");
+    expect(n?.notice && noticeText(n.notice)).toBe("Not delivered to user:u2@other.test (nobody there receives mail at that address).");
+    // an older portal wrote notices as the sender: still the portal's
+    expect(parseMessage({ ...base, from: "user:u1", notice: { code: "not_delivered", message: "m0", to: [to] } })?.from).toBe("system:federation");
+    // a system author is only ever a notice's
+    expect(parseMessage({ ...base, from: "system:federation" })).toBeNull();
+    const odd = parseMessage({ ...base, from: "system:federation", notice: { code: "not_delivered", message: "m0", to: [to], reasons: [{ to, code: "click_here" }] } });
+    expect(odd?.notice && noticeText(odd.notice)).toBe("Not delivered to user:u2@other.test (their portal refused it).");
     expect(parseMessage({ ...base, origin: 7 })).toBeNull();
   });
 });

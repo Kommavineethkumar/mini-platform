@@ -418,8 +418,9 @@ pub(crate) fn hops_for(tx: &mut dyn Tx, conv: &ConversationRow, from: &Address, 
     if !from.is_bot() {
         return Ok(0);
     }
+    // A notice the portal wrote carries the hops of the message it is about, so it neither ends nor starts a run.
     let before = if conv.head > 0 {
-        tx.messages_tail(&conv.id, 1)?.pop().filter(|m| m.from.is_bot()).map(|m| m.hops)
+        tx.messages_tail(&conv.id, 1)?.pop().filter(|m| m.from.is_bot() || (m.from.is_system() && m.hops > 0)).map(|m| m.hops)
     } else {
         tx.message_latest_bot_to(&conv.org_id, from, now - CHAIN_WINDOW_MS)?.map(|m| m.hops)
     };
@@ -488,7 +489,7 @@ fn answer(tx: &mut dyn Tx, user: &User, c: &ConversationRow) -> MiniResult<Value
             Address::Bot { bot, .. } => Some(bot.clone()),
             // A remote address names someone on another portal, never the local user with the same id.
             Address::User { id, host: None } => tx.user_by_id(id)?.map(|u| if u.name.trim().is_empty() { u.email } else { u.name }),
-            Address::User { .. } => None,
+            Address::User { .. } | Address::System(_) => None,
         };
         if let Some(n) = name {
             names.insert(m.address.to_string(), json!(n));
@@ -787,7 +788,7 @@ pub fn send(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: Messag
     let via = match &from {
         // The bot is named by its address; whatever the client sends as `via` cannot disguise it.
         Address::Bot { bot, .. } => Some(bot.clone()),
-        Address::User { .. } => match input.via.as_deref().map(str::trim).filter(|v| !v.is_empty()) {
+        Address::User { .. } | Address::System(_) => match input.via.as_deref().map(str::trim).filter(|v| !v.is_empty()) {
             Some(v) if v.chars().count() > MAX_VIA_CHARS => return Err(MiniError::invalid(format!("via is at most {MAX_VIA_CHARS} characters."))),
             other => other.map(String::from),
         },
@@ -811,7 +812,7 @@ pub fn send(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: Messag
     // A bot that mentions its own owner is telling them something, so only a person writing as themselves is left out.
     let author = match &from {
         Address::User { id, .. } => id.as_str(),
-        Address::Bot { .. } => "",
+        Address::Bot { .. } | Address::System(_) => "",
     };
     let people = crate::mentions::mentioned_members(tx, &conv.org_id, &input.body, author)?;
     let mut mentions: BTreeSet<Address> = people.iter().filter_map(|p| Address::user(&p.id)).collect();

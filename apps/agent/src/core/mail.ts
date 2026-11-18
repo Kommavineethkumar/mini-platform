@@ -3,7 +3,7 @@
 // (`bot:<owner>/<bot>`); mail is never a portal principal. Everything a mail says is untrusted: it is quoted to the model as
 // data, in a chat of its own (never the owner's chat with the bot), the run it starts is held to Ask, and mail from anyone but
 // the owner and the owner's own bots waits for the owner to start it.
-import { MESSAGE_LIMITS, addressOwner, botAddress, isLocalAddress, parseAddress, type Address, type BotAddress } from "@mini/types";
+import { MESSAGE_LIMITS, addressOwner, botAddress, isLocalAddress, noticeText, parseAddress, type Address, type BotAddress, type MessageNotice, type SystemAddress } from "@mini/types";
 import { scanText } from "./guard";
 import { K, updateKvAtomic } from "./store";
 import type { Conversation, KvStore, MailTrigger, Mode } from "./types";
@@ -226,13 +226,16 @@ export interface BotMailRecord {
   id: string;
   conversation: string;
   seq: number;
-  from: Address;
+  /** Who wrote it; for a notice, the portal itself. */
+  from: Address | SystemAddress;
   subject?: string;
   hops: number;
   at: number;
   state: MailRecordState;
   handledAt: number;
-  reason?: "hop_limit" | "rate_limited" | "declined";
+  reason?: "hop_limit" | "rate_limited" | "declined" | "notice";
+  /** The portal's "not delivered" notice about the bot's own mail: shown as a line from the portal, never run. */
+  notice?: MessageNotice;
   /** Everyone in the thread, kept while the mail waits: the run the owner starts later answers to them. */
   members?: Address[];
   /** The owner started it from the Mail page. */
@@ -351,6 +354,7 @@ export const noteMailRefused = (kv: KvStore, botId: string, messageId: string, r
 
 /** What a person reads about one record in the Mail view. */
 export function mailRecordLine(r: BotMailRecord): string {
+  if (r.notice) return noticeText(r.notice);
   if (r.state === "waiting") return "Waiting for you";
   if (r.replies?.length) return r.replies.length === 1 ? "Replied" : `Replied ${r.replies.length} times`;
   if (r.reason === "declined") return "Ignored";

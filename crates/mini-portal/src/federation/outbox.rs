@@ -362,34 +362,65 @@ async fn record_now(state: &PortalState, row: OutboxRow, outcome: Outcome, now: 
     state.store.write(move |tx| record(tx, &row, outcome, now, base)).await
 }
 
-/// Writes the attempt's result to the row and, for anyone it did not reach, a notice to the sender.
+/// A refusal's code as this portal knows it: what a receiver sends is matched against these, so its own words never
+/// reach a notice.
+pub fn known_code(code: &str) -> &'static str {
+    match code {
+        "not_here" => "not_here",
+        "unknown_recipient" => "unknown_recipient",
+        "federation_denied" => "federation_denied",
+        "hop_limit" => "hop_limit",
+        "not_a_member" => "not_a_member",
+        "not_origin" => "not_origin",
+        "too_large" => "too_large",
+        "bad_delivery" | "alignment" | "federation_kind" => "bad_delivery",
+        "gave_up" => "gave_up",
+        _ => "refused",
+    }
+}
+
+/// What a notice says for a [`known_code`].
+fn reason(code: &str) -> &'static str {
+    match code {
+        "not_here" => "that address is not on the portal it names",
+        "unknown_recipient" => "nobody there receives mail at that address",
+        "federation_denied" => "their organization does not accept mail from yours",
+        "hop_limit" => "bots there stop answering each other until a person writes",
+        "not_a_member" => "they are not in this conversation there",
+        "not_origin" => "their side does not know this conversation",
+        "too_large" => "the conversation is full there",
+        "bad_delivery" => "their portal could not take this message",
+        "gave_up" => "gave up after 5 days of trying to reach their portal",
+        _ => "their portal refused it",
+    }
+}
+
+/// Writes the attempt's result to the row and, for anyone it did not reach, a notice to the sender. The row keeps the
+/// receiver's own words (`last_error`, for the operator's logs); the notice has only codes.
 pub fn record(tx: &mut dyn Tx, row: &OutboxRow, outcome: Outcome, now: i64, base_ms: i64) -> MiniResult<Vec<MessageDraft>> {
     let attempts = row.attempts + 1;
-    let to = || -> Vec<Address> { serde_json::from_str::<Delivery>(&row.payload).map(|d| d.to).unwrap_or_default() };
-    let (state, next_at, error, bounce): (OutboxState, i64, Option<String>, Vec<(Address, String)>) = match outcome {
+    let sent: Vec<Address> = serde_json::from_str::<Delivery>(&row.payload).map(|d| d.to).unwrap_or_default();
+    let all = |code: &'static str| sent.iter().map(|a| (a.clone(), code)).collect::<Vec<_>>();
+    let (state, next_at, error, bounce): (OutboxState, i64, Option<String>, Vec<(Address, &'static str)>) = match outcome {
+        // Only those it was sent to: a receiver cannot name anyone else in the sender's conversation.
         Outcome::Delivered(refused) => {
-            let bounce = refused.into_iter().map(|r| (r.to, format!("{} ({})", r.message, r.code))).collect();
+            let bounce = refused.into_iter().filter(|r| sent.contains(&r.to)).map(|r| (r.to, known_code(r.code))).collect();
             (OutboxState::Delivered, now, None, bounce)
         }
-        Outcome::Refused(code, why) => {
-            let why = format!("{why} ({code})");
-            (OutboxState::Refused, now, Some(why.clone()), to().into_iter().map(|a| (a, why.clone())).collect())
-        }
+        Outcome::Refused(code, why) => (OutboxState::Refused, now, Some(format!("{why} ({code})")), all(known_code(&code))),
         Outcome::Retry(why, after) => match next_try(row.created_at, attempts, now, after, base_ms) {
             Some(at) => (OutboxState::Pending, at, Some(why), Vec::new()),
-            None => {
-                let msg = format!("gave up after 5 days of retrying ({why})");
-                (OutboxState::Failed, now, Some(why), to().into_iter().map(|a| (a, msg.clone())).collect())
-            }
+            None => (OutboxState::Failed, now, Some(why), all("gave_up")),
         },
     };
     tx.fed_outbox_update(&row.id, state, attempts, next_at, error.as_deref())?;
     Ok(notice(tx, row, &bounce, now)?.into_iter().collect())
 }
 
-/// "Not delivered to …" in the sender's conversation. It is written as the sender with the failed message's hop count, so
-/// it neither starts nor resets a bot chain, and it is a notice (`notice` in the message), never sent on.
-fn notice(tx: &mut dyn Tx, row: &OutboxRow, bounce: &[(Address, String)], now: i64) -> MiniResult<Option<MessageDraft>> {
+/// "Not delivered to …" in the sender's conversation, written by the portal (`system:federation`), never as the sender,
+/// from the codes alone. It carries the failed message's hop count, so it neither starts nor resets a bot chain, and it
+/// is a notice (`notice` in the message), never sent on.
+fn notice(tx: &mut dyn Tx, row: &OutboxRow, bounce: &[(Address, &'static str)], now: i64) -> MiniResult<Option<MessageDraft>> {
     if bounce.is_empty() {
         return Ok(None);
     }
@@ -397,19 +428,20 @@ fn notice(tx: &mut dyn Tx, row: &OutboxRow, bounce: &[(Address, String)], now: i
         return Ok(None);
     };
     let mut body = String::from("Not delivered:");
-    for (a, why) in bounce.iter().take(20) {
-        body.push_str(&format!("\n- {a}: {why}"));
+    for (a, code) in bounce.iter().take(20) {
+        body.push_str(&format!("\n- {a}: {} ({code})", reason(code)));
     }
     if bounce.len() > 20 {
         body.push_str(&format!("\n- and {} more", bounce.len() - 20));
     }
     let body: String = body.chars().take(messages::MAX_BODY_BYTES / 4).collect();
+    let author = Address::federation();
     let m = MessageRow {
         id: new_id("msg"),
         conversation_id: conv.id.clone(),
         seq: conv.head + 1,
-        from: orig.from.clone(),
-        sender_id: orig.sender_id.clone(),
+        sender_id: author.owner().into_owned(),
+        from: author,
         via: None,
         client_id: None,
         subject: None,
@@ -419,12 +451,16 @@ fn notice(tx: &mut dyn Tx, row: &OutboxRow, bounce: &[(Address, String)], now: i
         hops: orig.hops,
         at: now,
     };
-    let detail = json!({"code": "not_delivered", "message": orig.id, "to": bounce.iter().map(|(a, _)| a).collect::<Vec<_>>()});
+    let detail = json!({
+        "code": "not_delivered", "message": orig.id,
+        "to": bounce.iter().map(|(a, _)| a).collect::<Vec<_>>(),
+        "reasons": bounce.iter().map(|(a, code)| json!({"to": a, "code": code})).collect::<Vec<_>>(),
+    });
     tx.message_insert(&m)?;
     tx.fed_notice_insert(&m.id, &detail)?;
     let mut message = messages::message_json(&m);
     message["notice"] = detail;
-    Ok(Some(messages::draft(&conv, &orig.sender_id, message)))
+    Ok(Some(messages::draft(&conv, &m.sender_id, message)))
 }
 
 /// One signed POST to `host`'s inbox (blocking).
@@ -471,17 +507,8 @@ fn post(state: &PortalState, host: &Host, d: Delivery, now: i64) -> Outcome {
                 .flatten()
                 .filter_map(|r| {
                     let to = super::wire::strip_host(Address::parse(r["to"].as_str()?)?, Some(&me.host));
-                    let code = match r["code"].as_str()? {
-                        "not_here" => "not_here",
-                        "unknown_recipient" => "unknown_recipient",
-                        "federation_denied" => "federation_denied",
-                        "hop_limit" => "hop_limit",
-                        "not_a_member" => "not_a_member",
-                        "not_origin" => "not_origin",
-                        "too_large" => "too_large",
-                        _ => "refused",
-                    };
-                    Some(RefusedTo { to, code, message: r["message"].as_str().unwrap_or("refused").chars().take(300).collect() })
+                    // The receiver's words stay out: its code, as this portal knows codes.
+                    Some(RefusedTo { to, code: known_code(r["code"].as_str()?), message: String::new() })
                 })
                 .collect();
             Outcome::Delivered(refused)

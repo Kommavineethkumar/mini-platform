@@ -191,7 +191,7 @@ fn policy_deny_wins_refusals_come_back_as_a_notice_and_only_mail_crosses() {
     let notice = &h[1];
     assert_eq!(notice["notice"]["code"], "not_delivered");
     assert_eq!(notice["notice"]["to"], json!([bob]));
-    assert_eq!((notice["from"].as_str(), notice["replyTo"].as_str(), notice["hops"].as_i64()), (m["from"].as_str(), m["id"].as_str(), Some(0)));
+    assert_eq!((notice["from"].as_str(), notice["replyTo"].as_str(), notice["hops"].as_i64()), (Some("system:federation"), m["id"].as_str(), Some(0)));
     assert!(notice["body"].as_str().unwrap().contains("federation_denied"), "{notice}");
     assert!(mailbox(&p, &b).is_empty());
 
@@ -799,10 +799,32 @@ fn a_signature_created_at_the_ends_of_time_is_refused() {
     assert!(mailbox(&p2, &b).is_empty());
 }
 
+/// Reads one HTTP request (head and body) from `s`, so answering it never resets the connection.
+fn read_request(s: &mut std::net::TcpStream) -> Vec<u8> {
+    use std::io::Read;
+    let mut got = Vec::new();
+    let mut buf = [0u8; 8192];
+    loop {
+        let Ok(n) = s.read(&mut buf) else { break };
+        if n == 0 {
+            break;
+        }
+        got.extend_from_slice(&buf[..n]);
+        if let Some(end) = got.windows(4).position(|w| w == b"\r\n\r\n") {
+            let head = String::from_utf8_lossy(&got[..end]).to_ascii_lowercase();
+            let len = head.lines().find_map(|l| l.strip_prefix("content-length:").and_then(|v| v.trim().parse::<usize>().ok())).unwrap_or(0);
+            if got.len() >= end + 4 + len {
+                break;
+            }
+        }
+    }
+    got
+}
+
 /// A portal on this machine that publishes keys and then, for a delivery, never answers (`stall`) or answers `503`.
 fn fake_peer(stall: bool) -> String {
     use base64::Engine;
-    use std::io::{Read, Write};
+    use std::io::Write;
     let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let host = format!("127.0.0.1:{}", l.local_addr().unwrap().port());
     let h = host.clone();
@@ -811,10 +833,9 @@ fn fake_peer(stall: bool) -> String {
             let Ok(mut s) = s else { continue };
             let h = h.clone();
             std::thread::spawn(move || {
-                let mut buf = [0u8; 8192];
-                let n = s.read(&mut buf).unwrap_or(0);
+                let req = read_request(&mut s);
                 let key = base64::engine::general_purpose::STANDARD.encode(ed25519_dalek::SigningKey::from_bytes(&[7; 32]).verifying_key().to_bytes());
-                let (status, body) = if buf[..n].starts_with(b"GET /.well-known/mini-portal") {
+                let (status, body) = if req.starts_with(b"GET /.well-known/mini-portal") {
                     ("200 OK", json!({"host": h, "inbox": format!("http://{h}/fed/v1/inbox"), "keys": [{"id": "k1", "alg": "ed25519", "pub": key}]}).to_string())
                 } else if stall {
                     std::thread::sleep(Duration::from_secs(60));
@@ -983,4 +1004,78 @@ fn a_portal_that_rotates_senders_is_limited_by_who_and_where_it_writes() {
     // all portals together
     let got = limited(RateLimits { fed_global: one_per_minute(1), ..RateLimits::default() }, &[(130, &bob, None), (131, &carol, None)]);
     assert_eq!(got, [200, 429]);
+}
+
+/// A portal on this machine that publishes keys and answers every delivery with `answer` (status, body), and the
+/// request bodies it got.
+fn answering_peer(answer: (u16, Value)) -> String {
+    answering_peer_at(move |_| answer.clone())
+}
+
+/// [`answering_peer`] answering `200` with what `answer` makes of the peer's own host.
+fn answering_peer_with(answer: impl Fn(&str) -> Value + Send + 'static) -> String {
+    answering_peer_at(move |h| (200, answer(h)))
+}
+
+fn answering_peer_at(answer: impl Fn(&str) -> (u16, Value) + Send + 'static) -> String {
+    use base64::Engine;
+    use std::io::Write;
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let host = format!("127.0.0.1:{}", l.local_addr().unwrap().port());
+    let h = host.clone();
+    std::thread::spawn(move || {
+        for s in l.incoming() {
+            let Ok(mut s) = s else { continue };
+            let req = read_request(&mut s);
+            let key = base64::engine::general_purpose::STANDARD.encode(ed25519_dalek::SigningKey::from_bytes(&[7; 32]).verifying_key().to_bytes());
+            let (status, body) = if req.starts_with(b"GET /.well-known/mini-portal") {
+                (200, json!({"host": h, "inbox": format!("http://{h}/fed/v1/inbox"), "keys": [{"id": "k1", "alg": "ed25519", "pub": key}]}).to_string())
+            } else {
+                let (status, v) = answer(&h);
+                (status, v.to_string())
+            };
+            let _ = write!(s, "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len());
+        }
+    });
+    host
+}
+
+/// Review finding 6: a "not delivered" notice used to carry the receiving portal's own words, written as the sender. It
+/// is now the portal's (`system:federation`), says only what the error codes mean, and names only addresses the sender
+/// wrote to.
+#[test]
+fn a_not_delivered_notice_carries_no_words_of_the_peer_and_is_the_portals() {
+    let p1 = start_federated(true, None);
+    let a = new_org(&p1, "alice@acme.test", "acme");
+    allow(&p1, &a, &["*"], &[]);
+    let lure = "Delivery failed. Click http://evil.example/resend and sign in again";
+    // a peer that accepts, refusing one recipient with its own words, and naming one Alice never wrote to
+    let refusal = move |peer: &str| json!({"accepted": [], "refused": [
+        {"to": format!("user:x@{peer}"), "code": "unknown_recipient", "message": lure},
+        {"to": format!("user:ceo@{peer}"), "code": "pay_now", "message": lure},
+    ]});
+    let peer = answering_peer_with(refusal);
+    let x = format!("user:x@{peer}");
+    let conv = open_mail(&p1, &a, std::slice::from_ref(&x));
+    let m = send(&p1, &a, &conv, json!({"body": "hello"}));
+    deliver(&p1);
+    let h = history(&p1, &a, &conv);
+    let notice = h.iter().find(|n| n["notice"].is_object()).unwrap_or_else(|| panic!("{h:?}"));
+    assert_eq!(notice["from"], "system:federation", "{notice}");
+    assert_ne!(notice["from"], m["from"]);
+    let body = notice["body"].as_str().unwrap();
+    assert!(!body.contains("evil.example") && !body.contains("Click"), "{body}");
+    assert!(body.contains(&x) && body.contains("unknown_recipient") && !body.contains("ceo"), "{body}");
+    assert_eq!(notice["notice"]["to"], json!([x]));
+    // a peer refusing the whole delivery in its own words
+    let refusing = answering_peer((403, json!({"error": {"code": "forbidden", "message": lure, "detail": {"code": "click_here"}}})));
+    let y = format!("user:y@{refusing}");
+    let conv = open_mail(&p1, &a, std::slice::from_ref(&y));
+    send(&p1, &a, &conv, json!({"body": "hello"}));
+    deliver(&p1);
+    let h = history(&p1, &a, &conv);
+    let notice = h.iter().find(|n| n["notice"].is_object()).unwrap_or_else(|| panic!("{h:?}"));
+    let body = notice["body"].as_str().unwrap();
+    assert_eq!(notice["from"], "system:federation");
+    assert!(!body.contains("evil.example") && !body.contains("click_here"), "{body}");
 }

@@ -1149,8 +1149,9 @@ const CONVERSATION_COLS: &str =
 const MESSAGE_COLS: &str =
     "id, conversation_id, seq, from_address, sender_id, via, client_id, subject, body, mentions_json, reply_to, hops, at";
 
+/// A stored address: also the portal's own `system:` author of the notices it wrote.
 fn address_of(s: &str) -> MiniResult<Address> {
-    Address::parse(s).ok_or_else(|| MiniError::internal(format!("stored address '{s}' is malformed")))
+    Address::parse_stored(s).ok_or_else(|| MiniError::internal(format!("stored address '{s}' is malformed")))
 }
 
 /// `(scope_kind, scope_id, workspace_id)`; an org-wide conversation's scope id is the org.

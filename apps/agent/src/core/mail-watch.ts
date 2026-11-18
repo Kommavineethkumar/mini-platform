@@ -3,7 +3,7 @@
 // Only mail from the owner, the owner's bots and the bot's "Also accept mail from" starts it; anyone else's waits on the
 // Mail page until the owner starts it (`approve`) or ignores it (`decline`). A bot's read mark moves only over messages
 // that are settled, so mail that has to wait (the bot is busy, over its runs per hour, its circuit open) is never skipped.
-import type { Address, BotAddress, MailItem, Message } from "@mini/types";
+import type { Address, BotAddress, MailItem, Message, PersonMessage } from "@mini/types";
 import { checkBotRateLimit } from "./bot-engine";
 import { MAIL_REPLY_MAX_HOPS, backToWaiting, claimBotMail, declineBotMail, getBotMail, mailPrompt, mailReplyAllowed, mailStartsBot, releaseBotMail, takeWaitingMail, updateBotMail, type BotMailRecord } from "./mail";
 import type { Conversation, KvStore, MailTrigger, RunStatus } from "./types";
@@ -125,10 +125,17 @@ export class MailWatcher {
 
   /** `done` when the message is settled (handled now or before, skipped, or left for the owner), `wait` when it must be looked at again. */
   private async handle(bot: Conversation, address: BotAddress, item: MailItem, m: Message): Promise<"done" | "wait"> {
-    // Its own mail, or the portal's "not delivered" notice (written as the sender): nothing to answer.
-    if (m.from === address || m.notice) return "done";
     const { kv } = this.h;
     const now = this.h.now?.() ?? Date.now();
+    // The portal's "not delivered" notice: the owner sees it on the Mail page as a line from the portal; it never runs.
+    if (m.notice) {
+      const at = { id: m.id, conversation: item.id, seq: m.seq, from: m.from, hops: m.hops, at: m.at, notice: m.notice };
+      if (!(await getBotMail(kv, bot.id, m.id))) await claimBotMail(kv, bot.id, at, now, { skip: "notice" });
+      this.h.changed?.();
+      return "done";
+    }
+    // Its own mail: nothing to answer.
+    if (m.from === address) return "done";
     // Handled before, by this view or another, also before a restart.
     const seen = await getBotMail(kv, bot.id, m.id);
     if (seen) return settled(seen, now) ? "done" : "wait";
@@ -174,8 +181,8 @@ export class MailWatcher {
     if (!bot || !address || rec?.state !== "waiting") return "gone";
     if (bot.botHealth?.circuitOpen || (await this.h.busy(bot.id))) return "busy";
     const m = (await this.h.mailbox.after(rec.conversation, Math.max(0, rec.seq - 1))).find((x) => x.id === messageId);
-    if (!m) return "gone";
-    const members = rec.members ?? [rec.from, address];
+    if (!m || m.notice || rec.notice) return "gone";
+    const members = rec.members ?? [m.from, address];
     if (!(await takeWaitingMail(kv, bot.id, messageId, now))) return "gone";
     const again = async () => { await backToWaiting(kv, bot.id, messageId, members); this.h.changed?.(); return "busy" as const; };
     if (!(await checkBotRateLimit(kv, bot, now, { consume: true })).allowed) return again();
@@ -190,7 +197,7 @@ export class MailWatcher {
   }
 
   /** Run the bot on one claimed mail: false when the run never started (the caller gives the claim back), else true. */
-  private async start(bot: Conversation, address: BotAddress, m: Message, thread: { conversation: string; members: Address[]; subject?: string }): Promise<boolean> {
+  private async start(bot: Conversation, address: BotAddress, m: PersonMessage, thread: { conversation: string; members: Address[]; subject?: string }): Promise<boolean> {
     const { kv } = this.h;
     this.h.changed?.();
     const trigger: MailTrigger = { messageId: m.id, conversation: thread.conversation, from: m.from, to: address, hops: m.hops, members: thread.members, ...(thread.subject ? { subject: thread.subject } : {}) };
