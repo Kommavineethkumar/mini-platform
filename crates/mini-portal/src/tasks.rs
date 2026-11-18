@@ -17,7 +17,7 @@ use crate::appconfig::{self, Level, ScopeIds};
 use crate::boardcfg::{self, BoardConfig, FieldDef, FieldFilter, FieldKind};
 use crate::model::*;
 use crate::perm::{self, Perm, Target};
-use crate::service::{conflict, double_option};
+use crate::service::{conflict, double_option, people};
 use crate::store::Tx;
 use mini_contract::{new_id, now_ms, ErrorCode, MiniError, MiniResult};
 use serde::{Deserialize, Deserializer, Serialize};
@@ -211,6 +211,26 @@ pub struct TaskPatch {
     pub force: bool,
     #[serde(default)]
     pub risk: Option<String>,
+}
+
+impl TaskPatch {
+    /// The person this patch hands the task to, when that is all it does.
+    fn only_reassigns_to(&self) -> Option<&str> {
+        let untouched = self.title.is_none()
+            && self.notes.is_none()
+            && self.column.is_none()
+            && self.index.is_none()
+            && self.due.is_none()
+            && self.milestone_id.is_none()
+            && self.labels.is_none()
+            && self.fields.as_ref().is_none_or(Map::is_empty)
+            && self.risk.is_none()
+            && !self.force;
+        match &self.assignee {
+            Some(Some(AssigneeIn::Address(Address::User { id, host: None }))) if untouched => Some(id),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]
@@ -916,7 +936,7 @@ pub fn create_task(
             .map(|c| c.id.clone())
             .ok_or_else(|| MiniError::internal("board without columns"))?,
     };
-    let (assignee, assignee_label) = validate_assignee(tx, &sc, input.assignee, input.assignee_label)?;
+    let (assignee, assignee_label) = validate_assignee(tx, user, &sc, input.assignee, input.assignee_label)?;
     let due = input.due.as_deref().map(clean_due).transpose()?.flatten();
     let labels = clean_labels(input.labels.unwrap_or_default())?;
     let risk = input.risk.as_deref().map(Risk::parse).transpose()?.unwrap_or(Risk::Low);
@@ -1009,7 +1029,17 @@ pub fn update_task(tx: &mut dyn Tx, user: &User, id: &str, mut p: TaskPatch) -> 
     let mut t = find_task(tx, id)?;
     let was_high_risk = t.risk == Risk::High;
     let sc = Scope::of_task(&t);
-    require(tx, user, Perm::WriteTasks, &sc)?;
+    if !perm::can(tx, user, Perm::WriteTasks, &sc.target())? {
+        // The one thing a reporting line grants: a manager who can see the board may hand the task to a report.
+        require(tx, user, Perm::ReadTasks, &sc)?;
+        let to_report = match p.only_reassigns_to() {
+            Some(report) => people::reports_to(tx, &sc.org_id, report, &user.id)?,
+            None => false,
+        };
+        if !to_report {
+            require(tx, user, Perm::WriteTasks, &sc)?;
+        }
+    }
     discussion::merge_patch(&t,&mut p)?;
     let (board, cfg) = board_with_config(tx, &sc)?;
     let from_column = t.column_id.clone();
@@ -1042,7 +1072,7 @@ pub fn update_task(tx: &mut dyn Tx, user: &User, id: &str, mut p: TaskPatch) -> 
     }
     let before = t.assignee.clone();
     if let Some(a) = p.assignee {
-        let (assignee, label) = validate_assignee(tx, &sc, a, p.assignee_label)?;
+        let (assignee, label) = validate_assignee(tx, user, &sc, a, p.assignee_label)?;
         if assignee != t.assignee || label != t.assignee_label {
             t.assignee = assignee;
             t.assignee_label = label;
@@ -1719,9 +1749,11 @@ fn assigned(tx: &mut dyn Tx, user: &User, via: Option<&str>, t: &TaskRow, a: &Ad
 }
 
 /// The stored `(assignee, assignee_label)` for what the request asked. A person must be an active member who can work
-/// on the board; a bot's owner must be. Any bot id of such an owner is taken until bots are registered (PR C).
+/// on the board, or one of the caller's reports (directly or not) who can see it while the caller can too; a bot's
+/// owner must be able to work on it. Any bot id of such an owner is taken until bots are registered (PR C).
 fn validate_assignee(
     tx: &mut dyn Tx,
+    user: &User,
     sc: &Scope,
     a: Option<AssigneeIn>,
     label: Option<String>,
@@ -1739,7 +1771,14 @@ fn validate_assignee(
         .org_member(&sc.org_id, &u.id)?
         .map(|m| m.status == MemberStatus::Active)
         .unwrap_or(false);
-    if !active || !perm::can(tx, &u, Perm::WriteTasks, &sc.target())? {
+    let target = sc.target();
+    let works_here = perm::can(tx, &u, Perm::WriteTasks, &target)?;
+    let managed = !works_here
+        && !a.is_bot()
+        && perm::can(tx, &u, Perm::ReadTasks, &target)?
+        && perm::can(tx, user, Perm::ReadTasks, &target)?
+        && people::reports_to(tx, &sc.org_id, &u.id, &user.id)?;
+    if !active || !(works_here || managed) {
         let who = if a.is_bot() { format!("Bots of {}", u.name) } else { u.name.clone() };
         return Err(MiniError::invalid(format!("{who} cannot work on this board: {} is not a member of it.", u.name)));
     }

@@ -263,3 +263,53 @@ fn an_invite_refuses_projects_of_another_org() {
     let r = p.post(&format!("/orgs/{}/invites", c.w.org), &c.w.op, json!({"email": "x@acme.test", "projectIds": ["prj_nope"]}));
     assert_eq!(r.0, 400, "{}", r.1);
 }
+
+/// Only view-only people show the rule: a workspace member can already write on every board of the workspace.
+#[test]
+fn a_manager_who_can_see_the_board_may_hand_a_task_to_a_report() {
+    let p = start();
+    let c = company(&p);
+    let ws = format!("/workspaces/{}", c.w.eng);
+    let (ana, ben, cai, dee) = (&c.ana, &c.ben, &c.cai, &c.dee);
+    // Dee and Cai only view Engineering. Ben reports to Ana, Ana to Dee.
+    for who in [&dee.1, &cai.1] {
+        p.ok(p.post(&format!("{ws}/members"), &c.w.op, json!({"userId": who, "role": "viewer"})));
+    }
+    p.ok(member(&p, &c, &ana.1, json!({"managerUserId": dee.1})));
+    p.ok(member(&p, &c, &ben.1, json!({"managerUserId": ana.1})));
+    let task = p.ok(p.post(&format!("{ws}/tasks"), &c.w.op, json!({"title": "Write the launch note"})))["task"]["id"].as_str().unwrap().to_string();
+    let to = |who: &str| json!({"assignee": format!("user:{who}")});
+    let patch = |token: &str, body: Value| p.patch(&format!("/tasks/{task}"), token, body);
+
+    // Dee (view-only) gives it to Ana, then to Ben through Ana
+    let r = patch(&dee.0, to(&ana.1));
+    assert_eq!(r.0, 200, "{}", r.1);
+    assert_eq!(r.1["task"]["assignee"], format!("user:{}", ana.1));
+    let inbox = p.ok(p.get(&format!("/orgs/{}/notifications", c.w.org), &ana.0));
+    assert!(inbox["notifications"].as_array().unwrap().iter().any(|n| n["kind"] == "task_assigned" && n["taskId"] == task.as_str()), "{inbox}");
+    assert_eq!(patch(&dee.0, to(&ben.1)).0, 200, "an indirect report");
+    // nothing else: not someone who does not report to her, not with another change, not taking it away, not creating
+    assert_eq!(patch(&dee.0, to(&c.op_id)).0, 403);
+    assert_eq!(patch(&dee.0, json!({"assignee": format!("user:{}", ana.1), "title": "Mine now"})).0, 403);
+    assert_eq!(patch(&dee.0, json!({"assignee": format!("user:{}", ana.1), "column": "done"})).0, 403);
+    assert_eq!(patch(&dee.0, json!({"assignee": null})).0, 403);
+    assert_eq!(patch(&dee.0, json!({"assignee": format!("bot:{}/helper", ana.1)})).0, 403);
+    assert_eq!(p.post(&format!("{ws}/tasks"), &dee.0, json!({"title": "x", "assignee": format!("user:{}", ana.1)})).0, 403);
+    // a viewer who manages nobody here gets nothing
+    assert_eq!(patch(&cai.0, to(&ana.1)).0, 403);
+
+    // the other way round: Ana (who writes here) may give it to Cai, who only views, once Cai reports to her
+    let r = patch(&ana.0, to(&cai.1));
+    assert_eq!(r.0, 400, "not a report yet: {}", r.1);
+    p.ok(member(&p, &c, &cai.1, json!({"managerUserId": ana.1})));
+    assert_eq!(patch(&ana.0, to(&cai.1)).0, 200);
+    assert_eq!(patch(&ben.0, to(&cai.1)).0, 400, "Ben is not Cai's manager");
+    // a report who cannot see the board at all is still refused
+    let (_, olga) = p.join(&c.w.op, &c.w.org, "olga@acme.test", "member", &[&c.w.support]);
+    p.ok(member(&p, &c, &olga, json!({"managerUserId": ana.1})));
+    assert_eq!(patch(&ana.0, to(&olga)).0, 400);
+    // and a manager who cannot see the board gets the usual not found
+    let (pia, pia_id) = p.join(&c.w.op, &c.w.org, "pia@acme.test", "member", &[&c.w.support]);
+    p.ok(member(&p, &c, &olga, json!({"managerUserId": pia_id})));
+    assert_eq!(patch(&pia, to(&olga)).0, 404);
+}
