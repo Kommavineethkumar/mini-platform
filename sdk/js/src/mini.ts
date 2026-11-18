@@ -145,6 +145,9 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
    */
   let claimedInstance: string | undefined;
   let readyPromise: Promise<InitInfo> | null = null;
+  /** Settles the first time `ready()` succeeds: what waits for the host without starting the handshake itself. */
+  let markReady!: () => void;
+  const readied = new Promise<void>((r) => { markReady = r; });
   let events: EventsSocket | null = null;
   let settingsRevision = 0;
   const local = new Map<string, Set<(v: any) => void>>();
@@ -415,6 +418,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       wire(bridge);
       announceMode(); // a consumer that subscribed or left while the handshake was in flight
       for (const fn of awaitingInit.splice(0)) if (applyListeners.has(fn)) deliverInit(fn);
+      markReady();
       return init;
     })();
     readyPromise = p;
@@ -536,12 +540,15 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     onVisibility: (cb) => on("visibility", cb),
   });
 
-  const messages = makeMessages({
+  // Made on first use: it reads its queue from kv as it starts, which an app that never sends messages should not pay for.
+  let messagesApi: ReturnType<typeof makeMessages> | null = null;
+  const messages = () => (messagesApi ??= makeMessages({
     kv: makeKv(callerBase),
     request: (m, p, b) => http().request(m, p, b),
     target: () => { const i = need(); return { account: i.context.account, org: i.context.org, self: i.collab?.self?.id }; },
     hostEvent,
-  });
+    ready: () => readied,
+  }));
 
   const mini = {
     ready,
@@ -662,7 +669,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     /** Collaborative rooms with personal/team isolation and role-based access: `await mini.collab.room("board")`. docs/design/collaborative-sdk-and-accessibility.md. */
     collab,
     /** Team chat, @mentions and mail between people and bots, queued while offline: `mini.messages.open(id).send({body})`. Needs `collab.messages`. docs/design/collaboration-framework.md. */
-    messages,
+    get messages() { return messages(); },
     /** Installed apps' widgets and their data. CONTRACT § 3.7. */
     widgets: makeWidgets(callerBase, (action, input) => call(action, input), async (type, payload, timeoutMs) => {
       const b = bridge ?? (() => { throw notReady(); })();

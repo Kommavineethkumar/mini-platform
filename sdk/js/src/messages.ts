@@ -4,7 +4,8 @@
 // Every send goes through one ordered queue in kv (`messages/v1/queue`), each item with its `clientId`. An item is written
 // before it is sent and removed only once the portal answered, so a crash or a lost answer sends it again with the same
 // clientId and the portal keeps one message. While the portal cannot be reached the queue waits, the send resolves with a
-// PendingMessage, and the queue flushes in order on reconnect.
+// PendingMessage, and the queue flushes in order on reconnect. Order holds per account and org: an org that cannot be
+// reached holds back only its own sends, and a send that could not go for QUEUE_TTL_MS is dropped and reported.
 
 import {
   MESSAGE_LIMITS, parseAddress, parseConversation, parseMessage, utf8Bytes,
@@ -15,6 +16,8 @@ import { MiniApiError } from "./errors";
 import { isRecord } from "./protocol";
 
 export const MESSAGES_QUEUE_KEY = "messages/v1/queue";
+/** How long a send may wait in the queue before it is dropped and reported (an org you left, a portal gone for good). */
+export const QUEUE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** Which portal account and org a call goes to (the app's context), and who "me" is when known. */
 export interface MessagesTarget { account?: string; org?: string; self?: string }
@@ -26,6 +29,8 @@ export interface MessagesHost {
   target(): MessagesTarget;
   /** Host events (`portal.message.created`, `portal.resync`). May throw while the socket is not ready. */
   hostEvent?(type: string, cb: (e: MiniEvent) => void): () => void;
+  /** Resolves once kv and host events can be used; a queue left by an earlier run is sent from then on. Default: now. */
+  ready?(): Promise<unknown>;
   newId?(): string;
   now?(): number;
 }
@@ -37,7 +42,7 @@ export type QueuedSend =
   | { k: "message"; clientId: string; target: Target; conversation: string; body: string; subject?: string; replyTo?: string; from?: Address; at: number }
   | { k: "mail"; clientId: string; target: Target; to: Address[]; subject: string; body: string; from?: Address; at: number };
 
-/** A queued send the portal refused for good (`403`, `404`, `409`, `413`, …). It is out of the queue. */
+/** A queued send the portal refused for good (`403`, `404`, `409`, `413`, …), or one that waited too long. It is out of the queue. */
 export interface MessageSendFailure { clientId: string; conversation: string; error: MiniApiError }
 
 export interface SendInput { body: string; subject?: string; replyTo?: string; from?: Address }
@@ -45,7 +50,10 @@ export interface MailInput { to: Address[]; subject: string; body: string; from?
 export interface CreateConversationInput {
   kind: ConversationKind; title?: string; members: Address[]; from?: Address;
   scope?: { kind: "org" } | { kind: "workspace"; id: string } | { kind: "project"; id: string };
+  /** A channel anyone who may write in its scope joins by asking for the same title again (`create` then returns it). */
+  open?: boolean;
 }
+export interface MembersInput { add?: Address[]; remove?: Address[] }
 
 export interface ConversationHandle {
   readonly id: string;
@@ -61,6 +69,8 @@ export interface ConversationHandle {
   subscribe(type: "error", cb: (e: MessageSendFailure) => void): () => void;
   /** Moves your read mark (or one of your bot's, with `as`) to `seq`, by default to the latest message. */
   markRead(o?: { seq?: number; as?: Address }): Promise<void>;
+  /** Adds and removes members (the creator or an org admin), or takes your own addresses out. Returns the conversation. */
+  members(o: MembersInput): Promise<Conversation>;
   close(): void;
 }
 
@@ -103,6 +113,9 @@ function checkText(body: unknown, subject: unknown) {
   if (subject !== undefined && (typeof subject !== "string" || utf8Bytes(subject) > MESSAGE_LIMITS.subjectBytes)) throw invalid(`A subject is at most ${MESSAGE_LIMITS.subjectBytes} bytes.`);
 }
 
+/** Mail's conversation is titled by its subject, cut to the portal's title length (the message keeps the whole subject). */
+export const mailTitle = (subject: string): string => [...subject.trim()].slice(0, MESSAGE_LIMITS.titleChars).join("").trim();
+
 const str = (x: unknown): x is string => typeof x === "string";
 function validQueued(x: unknown): x is QueuedSend {
   if (!isRecord(x) || !str(x.clientId) || !str(x.body) || typeof x.at !== "number" || !isRecord(x.target)) return false;
@@ -110,6 +123,8 @@ function validQueued(x: unknown): x is QueuedSend {
   if (x.k === "message") return str(x.conversation);
   return x.k === "mail" && str(x.subject) && Array.isArray(x.to) && x.to.every((a) => parseAddress(a) !== null);
 }
+const readQueue = (v: unknown): QueuedSend[] => (Array.isArray(v) ? v.filter(validQueued) : []);
+const targetKey = (t: Target) => `${t.account ?? ""}\n${t.org ?? ""}`;
 
 interface Handle {
   id: string;
@@ -138,22 +153,43 @@ export function makeMessages(host: MessagesHost): MiniMessages {
   let queue: QueuedSend[] | null = null;
   let loading: Promise<QueuedSend[]> | null = null;
   let flushing: Promise<void> | null = null;
-  let offline = false, retries = 0;
+  /** Targets whose portal could not be reached on the last try: their sends wait for a reconnect or the retry timer. */
+  const offline = new Set<string>();
+  let retries = 0;
   let timer: ReturnType<typeof setTimeout> | null = null;
   const waiters = new Map<string, { resolve: (m: ChatMessage) => void; reject: (e: unknown) => void }>();
   /** clientIds already shown as pending, so each is announced once. */
   const announced = new Set<string>();
+  /** clientIds this instance took out of the queue: another window's copy of the queue must not bring them back. */
+  const done = new Set<string>();
   const handles = new Set<Handle>();
 
   const load = (): Promise<QueuedSend[]> => {
     if (queue) return Promise.resolve(queue);
     return (loading ??= host.kv.get<unknown>(MESSAGES_QUEUE_KEY).then(
-      (v) => (queue ??= Array.isArray(v) ? v.filter(validQueued) : []),
+      (v) => (queue ??= readQueue(v)),
       () => (queue ??= []),
     ));
   };
-  const save = async () => {
-    try { await host.kv.set(MESSAGES_QUEUE_KEY, queue ?? []); } catch (e) { console.error("[mini] could not save the message queue", e); }
+  /**
+   * Writes the queue, one write at a time in call order, each with the state as it is when it runs, so the last one always
+   * holds the latest queue. Items another window queued meanwhile are kept: it sends them, and a later run picks them up.
+   */
+  let saving: Promise<void> = Promise.resolve();
+  const save = (): Promise<void> => (saving = saving.then(async () => {
+    try {
+      const mine = queue ?? [];
+      const ids = new Set(mine.map((i) => i.clientId));
+      let others: QueuedSend[] = [];
+      try { others = readQueue(await host.kv.get<unknown>(MESSAGES_QUEUE_KEY)).filter((i) => !ids.has(i.clientId) && !done.has(i.clientId)); } catch { /* keep ours */ }
+      await host.kv.set(MESSAGES_QUEUE_KEY, [...mine, ...others]);
+    } catch (e) { console.error("[mini] could not save the message queue", e); }
+  }));
+  const take = async (q: QueuedSend[], item: QueuedSend) => {
+    const at = q.indexOf(item);
+    if (at >= 0) q.splice(at, 1);
+    done.add(item.clientId);
+    await save();
   };
 
   const selfAddress = (): Address | undefined => { const s = host.target().self; return s ? parseAddress(`user:${s}`) ?? undefined : undefined; };
@@ -202,21 +238,12 @@ export function makeMessages(host: MessagesHost): MiniMessages {
     if (timer) return;
     timer = setTimeout(() => { timer = null; void flush(); }, Math.min(60_000, 5_000 * 2 ** retries++));
   }
-  function goOffline(q: QueuedSend[]) {
-    offline = true;
-    q.forEach(waiting);
-    schedule();
-  }
-  function goOnline() {
-    offline = false; retries = 0;
-    if (timer) { clearTimeout(timer); timer = null; }
-  }
 
   async function deliver(i: QueuedSend): Promise<Message> {
     let conversation = i.k === "message" ? i.conversation : "";
     if (i.k === "mail") {
       const r = await host.request<Record<string, unknown>>("POST", `${base}/conversations${qs(i.target)}`, {
-        kind: "mail", title: i.subject, members: i.to, ...(i.from ? { from: i.from } : {}), clientId: `${i.clientId}:conversation`,
+        kind: "mail", title: mailTitle(i.subject), members: i.to, ...(i.from ? { from: i.from } : {}), clientId: `${i.clientId}:conversation`,
       });
       const c = parseConversation(r?.conversation);
       if (!c) throw new MiniApiError("upstream_error", "The portal sent a conversation Mini cannot read.", 502);
@@ -232,26 +259,39 @@ export function makeMessages(host: MessagesHost): MiniMessages {
     return m;
   }
 
-  /** Sends the queue in order, one at a time. Only one flush runs; a send during it is picked up by the same loop. */
+  /**
+   * Sends the queue in order, one at a time. A target that cannot be reached keeps its sends, in order, and the others go
+   * on. Only one flush runs; a send during it is picked up by the same loop.
+   */
   function flush(): Promise<void> {
     return (flushing ??= (async () => {
       try {
         const q = await load();
-        while (q.length) {
-          const item = q[0]!;
+        const blocked = new Set<string>();
+        for (let at = 0; at < q.length;) {
+          const item = q[at]!;
+          const key = targetKey(item.target);
+          if (now() - item.at > QUEUE_TTL_MS) {
+            await take(q, item);
+            refused(item, new MiniApiError("request_expired", `This message could not be sent for ${QUEUE_TTL_MS / 86_400_000} days and was dropped.`, 410));
+            continue;
+          }
+          if (blocked.has(key)) { waiting(item); at++; continue; }
           let m: Message;
           try { m = await deliver(item); } catch (e) {
-            if (isRetryable(e)) { goOffline(q); return; }
-            q.splice(q.indexOf(item), 1);
-            await save();
+            if (isRetryable(e)) { blocked.add(key); waiting(item); at++; continue; }
+            await take(q, item);
             refused(item, e);
             continue;
           }
-          q.splice(q.indexOf(item), 1);
-          await save();
-          goOnline();
+          await take(q, item);
+          offline.delete(key);
           confirmed(item, m);
         }
+        offline.clear();
+        blocked.forEach((k) => offline.add(k));
+        if (offline.size) schedule();
+        else { retries = 0; if (timer) { clearTimeout(timer); timer = null; } }
       } finally { flushing = null; }
     })());
   }
@@ -263,24 +303,26 @@ export function makeMessages(host: MessagesHost): MiniMessages {
     await save();
     const answer = new Promise<ChatMessage>((resolve, reject) => waiters.set(item.clientId, { resolve, reject }));
     // Already known to be offline: do not knock on every send, the retry timer and reconnect events will.
-    if (offline && timer) waiting(item);
+    if (offline.has(targetKey(item.target)) && timer) waiting(item);
     else void flush();
     return answer;
   }
 
-  /** Fetches what the handle misses after `since`. One fetch at a time, and one more when asked meanwhile. */
+  /** Fetches what the handle misses after `since`, page after page. One fetch at a time, and one more when asked meanwhile. */
   function catchUp(h: Handle, since: number): Promise<void> {
     if (h.catching) { h.again = true; return h.catching; }
     h.catching = (async () => {
       let from = since;
       try {
-        do {
+        for (;;) {
           h.again = false;
           const r = await host.request<Record<string, unknown>>("GET", `${base}/conversations/${enc(h.id)}/messages${qs(h.target, { since: from, limit: MESSAGE_LIMITS.page })}`);
           const list = Array.isArray(r?.messages) ? r.messages : [];
           for (const x of list) { const m = parseMessage(x); if (m) emit(h, m); }
+          const moved = h.last > from;
           from = h.last;
-        } while (h.again && handles.has(h));
+          if (!handles.has(h) || !(h.again || (r?.more === true && moved))) break;
+        }
       } catch (e) { if (!isRetryable(e)) console.error("[mini] could not fetch new messages", e); }
       finally { h.catching = null; }
     })();
@@ -290,7 +332,7 @@ export function makeMessages(host: MessagesHost): MiniMessages {
   function onCreated(e: MiniEvent) {
     const d = isRecord(e.data) ? e.data : null;
     if (!d || typeof d.conversation !== "string" || typeof d.seq !== "number") return;
-    if (offline) void reconnect();
+    if (offline.size) void reconnect();
     const m = parseMessage(d.message);
     handles.forEach((h) => {
       if (h.id !== d.conversation) return;
@@ -315,12 +357,16 @@ export function makeMessages(host: MessagesHost): MiniMessages {
     } catch { offs = null; /* the event socket is not open yet: the next call tries again */ }
   }
 
-  const fetchConversation = async (id: string, t: Target): Promise<Conversation> => {
-    const r = await host.request<Record<string, unknown>>("GET", `${base}/conversations/${enc(id)}${qs(t)}`);
+  // A queue left by an earlier run (a reload, a crash) goes out without waiting for the app to send or open anything.
+  void (host.ready?.() ?? Promise.resolve()).then(load).then((q) => { if (q.length) { listen(); void flush(); } }, () => {});
+
+  const conversationOf = (r: Record<string, unknown> | undefined): Conversation => {
     const c = parseConversation(r?.conversation);
     if (!c) throw new MiniApiError("upstream_error", "The portal sent a conversation Mini cannot read.", 502);
     return c;
   };
+  const fetchConversation = async (id: string, t: Target): Promise<Conversation> =>
+    conversationOf(await host.request<Record<string, unknown>>("GET", `${base}/conversations/${enc(id)}${qs(t)}`));
 
   function open(id: string): ConversationHandle {
     if (typeof id !== "string" || !id) throw invalid("Open a conversation by its id.");
@@ -354,6 +400,10 @@ export function makeMessages(host: MessagesHost): MiniMessages {
         const as = o.as === undefined ? undefined : checkAddress(o.as, "as");
         await host.request("POST", `${base}/conversations/${enc(id)}/read${qs(h.target)}`, { ...(o.seq !== undefined ? { seq: o.seq } : {}), ...(as ? { as } : {}) });
       },
+      async members(o) {
+        const add = (o?.add ?? []).map((a, i) => checkAddress(a, `add[${i}]`)), remove = (o?.remove ?? []).map((a, i) => checkAddress(a, `remove[${i}]`));
+        return conversationOf(await host.request<Record<string, unknown>>("POST", `${base}/conversations/${enc(id)}/members${qs(h.target)}`, { add, remove }));
+      },
       close() { handles.delete(h); h.messages.clear(); h.errors.clear(); },
     } as ConversationHandle;
   }
@@ -367,12 +417,10 @@ export function makeMessages(host: MessagesHost): MiniMessages {
     async create(o) {
       const members = (o?.members ?? []).map((a, i) => checkAddress(a, `members[${i}]`));
       const from = o.from === undefined ? undefined : checkAddress(o.from, "from");
-      const r = await host.request<Record<string, unknown>>("POST", `${base}/conversations${qs(target())}`, {
+      return conversationOf(await host.request<Record<string, unknown>>("POST", `${base}/conversations${qs(target())}`, {
         kind: o.kind, members, clientId: newId(), ...(o.title ? { title: o.title } : {}), ...(o.scope ? { scope: o.scope } : {}), ...(from ? { from } : {}),
-      });
-      const c = parseConversation(r?.conversation);
-      if (!c) throw new MiniApiError("upstream_error", "The portal sent a conversation Mini cannot read.", 502);
-      return c;
+        ...(o.open ? { open: true } : {}),
+      }));
     },
     open,
     mail: {
