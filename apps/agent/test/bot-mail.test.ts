@@ -54,6 +54,9 @@ describe("a bot's mail address", () => {
     expect(mailStartsBot(parseAddress(`bot:${OWNER}/other`)!, bot)).toBe(true);
     expect(mailStartsBot(parseAddress(`bot:${OWNER}/other@other.test`)!, bot)).toBe(false);
     expect(mailStartsBot(parseAddress(`user:${OWNER}@other.test`)!, bot)).toBe(false);
+    // not even when a stored "Also accept mail from" list holds it (one saved before remote addresses were refused there)
+    const remote = parseAddress("user:u2@other.test")!;
+    expect(mailStartsBot(remote, bot, [remote])).toBe(false);
     expect(parseMailAllow("user:u2 user:u3@other.test")).toEqual({ error: expect.stringContaining("another portal") });
     expect(parseMailAllow("user:u2, bot:u2/b")).toEqual({ allow: ["user:u2", "bot:u2/b"] });
   });

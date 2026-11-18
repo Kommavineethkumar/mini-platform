@@ -125,7 +125,8 @@ export class MailWatcher {
 
   /** `done` when the message is settled (handled now or before, skipped, or left for the owner), `wait` when it must be looked at again. */
   private async handle(bot: Conversation, address: BotAddress, item: MailItem, m: Message): Promise<"done" | "wait"> {
-    if (m.from === address) return "done";
+    // Its own mail, or the portal's "not delivered" notice (written as the sender): nothing to answer.
+    if (m.from === address || m.notice) return "done";
     const { kv } = this.h;
     const now = this.h.now?.() ?? Date.now();
     // Handled before, by this view or another, also before a restart.

@@ -51,8 +51,13 @@ export function isOwnAddress(a: Address, bot: BotAddress): boolean {
   return addressOwner(a) === addressOwner(bot);
 }
 
-/** Mail from these starts the bot at once: the owner, the owner's bots, and the addresses on its "Also accept mail from". */
+/**
+ * Mail from these starts the bot at once: the owner, the owner's bots, and the addresses on its "Also accept mail from".
+ * An address with a host is on another portal: it never starts a bot, whatever a stored list says (company-and-federation.md
+ * § 3, Bots).
+ */
 export function mailStartsBot(from: Address, bot: BotAddress, allow: readonly Address[] = []): boolean {
+  if (!isLocalAddress(from)) return false;
   return isOwnAddress(from, bot) || allow.includes(from);
 }
 

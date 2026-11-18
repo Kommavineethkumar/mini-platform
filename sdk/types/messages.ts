@@ -51,7 +51,22 @@ export interface Message {
   body: string; subject?: string; mentions: Address[]; replyTo?: string; hops: number; at: number;
   /** The sender's retry key: a queued message keeps it, so the confirmed one can replace it. */
   clientId?: string;
+  /**
+   * Where a message from outside the org came from: another portal's host, or `local` for another org on this portal
+   * (docs/design/company-and-federation.md § 3). Absent for the org's own messages.
+   */
+  origin?: string;
+  /** A notice the portal wrote into the sender's conversation ("not delivered"), not something `from` said. */
+  notice?: MessageNotice;
   pending?: false;
+}
+
+export interface MessageNotice {
+  code: "not_delivered";
+  /** The message it is about. */
+  message: string;
+  /** Who it did not reach. */
+  to: Address[];
 }
 
 /** A message still waiting in this app's offline queue. It has no id or `seq` until the portal takes it. */

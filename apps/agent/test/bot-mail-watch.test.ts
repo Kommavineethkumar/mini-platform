@@ -198,6 +198,27 @@ describe("whose mail starts the bot", () => {
     expect((await getBotMail(kv, "bot", "m3"))?.state).toBe("waiting");
   });
 
+  it("leaves mail from another portal waiting for the owner, even from an address naming the owner or on its list", async () => {
+    const kv = new MemoryKv();
+    const remote = ["user:u_owner@other.test", "bot:u_owner/b1@other.test", "user:alice@other.test"] as Address[];
+    const box = new FakeMailbox(remote.map((from, i) => message({ id: `r${i}`, seq: i + 1, from, origin: "other.test" })), [...remote, addr("bot")]);
+    const { w, runs } = watcher(kv, box, { allow: ["user:alice@other.test" as Address] });
+    await w.sync();
+    w.stop();
+    expect(runs).toHaveLength(0);
+    for (const [i] of remote.entries()) expect((await getBotMail(kv, "bot", `r${i}`))?.state).toBe("waiting");
+  });
+
+  it("does not start the bot for the portal's not-delivered notice", async () => {
+    const kv = new MemoryKv();
+    const notice = message({ id: "n1", seq: 2, body: "Not delivered:\n- user:x@other.test: gave up", notice: { code: "not_delivered", message: "m0", to: ["user:x@other.test" as Address] } });
+    const { w, runs } = watcher(kv, new FakeMailbox([notice]));
+    await w.sync();
+    w.stop();
+    expect(runs).toHaveLength(0);
+    expect(await getBotMail(kv, "bot", "n1")).toBeUndefined();
+  });
+
   it("starts a waiting mail once when the owner starts it, however many views ask", async () => {
     const kv = new MemoryKv();
     const box = new FakeMailbox([message({ id: "m1", seq: 1, from: "user:alice", body: "What is in the Q3 plan?" })], ["user:alice", addr("bot")]);
