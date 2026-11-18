@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish = false
+homepage = "https://mini-platform-downloads.web.app/"
 description = "Mini: one binary for the desktop app, headless host, portal server, MCP bridge and developer CLI."
 
 [[bin]]
@@ -51,14 +52,14 @@ embed-resource = "3"
 display-name = "Mini"
 bundle-id = "dev.mini.Mini"
 publisher = "Mini"
-homepage = "https://mini.invalid"
+homepage = "https://mini-platform-downloads.web.app/"
 category-macos = "public.app-category.productivity"
 min-macos = "13.0"
 min-windows = "10.0.17763"
 
 [package.metadata.deb]
 name = "mini"
-maintainer = "Mini <packaging@mini.invalid>"
+maintainer = "Mini <13811585+Kommavineethkumar@users.noreply.github.com>"
 copyright = "2026, Mini contributors"
 changelog = "../../packaging/linux/changelog"
 extended-description = """\
@@ -87,5 +88,5 @@ assets = [
   ["../../assets/brand/linux/hicolor/scalable/apps/mini.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
   ["../../assets/brand/linux/hicolor/symbolic/apps/mini-symbolic.svg", "usr/share/icons/hicolor/symbolic/apps/", "644"],
   ["../../packaging/linux/mini.1", "usr/share/man/man1/mini.1", "644"],
-  ["../../README.md", "usr/share/doc/mini/README.md", "644"],
+  ["../../packaging/linux/README.md", "usr/share/doc/mini/README.md", "644"],
 ]

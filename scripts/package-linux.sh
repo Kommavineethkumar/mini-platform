@@ -103,12 +103,20 @@ if [ -z "$no_deb" ]; then
   fi
   log "cargo deb"
   rm -f "$OUT"/mini_*.deb
+  if [ -f "$OUT/SHA256SUMS" ]; then
+    sed '/  mini_.*\.deb$/d' "$OUT/SHA256SUMS" > "$OUT/SHA256SUMS.tmp"
+    mv "$OUT/SHA256SUMS.tmp" "$OUT/SHA256SUMS"
+  fi
   # Debian wants a changelog; cargo-deb reads packaging/linux/changelog ([package.metadata.deb]). It is generated here
   # (one entry for this version, the maintainer as in Cargo.toml) and ignored by git.
-  printf 'mini (%s-1) unstable; urgency=medium\n\n  * Release %s. The release notes are on the GitHub release page.\n\n -- Mini <packaging@mini.invalid>  %s\n' \
-    "$version" "$version" "$(date -R -d "@${SOURCE_DATE_EPOCH:-$(date +%s)}")" > "$pkgdir/changelog"
-  (cd "$ROOT" && cargo deb -p mini --no-build --no-strip --output "$OUT")
-  for f in "$OUT"/mini_*_"$deb_arch".deb; do add_notices_to_deb "$f"; record_checksum "$f"; log "deb: $f ($(human_size "$f"))"; done
+  deb_version=$(printf '%s\n' "$version" | sed 's/-/~/')
+  printf 'mini (%s-1) unstable; urgency=medium\n\n  * Release %s.\n\n -- Mini <13811585+Kommavineethkumar@users.noreply.github.com>  %s\n' \
+    "$deb_version" "$version" "$(date -R -d "@${SOURCE_DATE_EPOCH:-$(date +%s)}")" > "$pkgdir/changelog"
+  deb_out="$OUT/mini_${version}-1_${deb_arch}.deb"
+  (cd "$ROOT" && cargo deb -p mini --no-build --no-strip --output "$deb_out")
+  add_notices_to_deb "$deb_out"
+  record_checksum "$deb_out"
+  log "deb: $deb_out ($(human_size "$deb_out"))"
 fi
 
 # ---------------------------------------------------------------- 3. tarball
@@ -116,7 +124,7 @@ if [ -z "$no_tar" ]; then
   top=mini-$version-linux-$arch
   install_tree "$stage/$top"
   cp "$pkgdir/install.sh" "$stage/$top/install.sh"; chmod 755 "$stage/$top/install.sh"
-  cp "$ROOT/README.md" "$stage/$top/README.md"
+  cp "$pkgdir/README.md" "$stage/$top/README.md"
   cp "$NOTICES" "$stage/$top/THIRD_PARTY_NOTICES.md"
   cp "$LICENSE_FILE" "$stage/$top/LICENSE"
   cp "$NOTICE_FILE" "$stage/$top/NOTICE"
