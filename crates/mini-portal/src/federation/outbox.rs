@@ -279,7 +279,7 @@ fn post(state: &PortalState, host: &Host, d: Delivery, now: i64) -> Outcome {
     };
     let keyid = format!("{}#{}", me.host, keys.current_id);
     let s = super::sign::sign(&keys.current, &keyid, "POST", &inbox, &body, now / 1000, &nonce);
-    let res = super::net::agent(fed.config().insecure_local)
+    let res = super::net::agent(fed.config().insecure_local, super::net::TIMEOUT)
         .post(&inbox)
         .header("content-type", "application/json")
         .header("content-digest", &s.content_digest)

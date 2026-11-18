@@ -27,6 +27,10 @@ pub const KEY_CACHE: Duration = Duration::from_secs(7 * 24 * 3600);
 /// A peer is asked again for its keys at most this often (unknown key ids, failed fetches).
 pub const REFETCH_AFTER: Duration = Duration::from_secs(60);
 pub const WELL_KNOWN: &str = "/.well-known/mini-portal";
+/// Peers whose keys are kept at once.
+pub const MAX_PEERS: usize = 1024;
+/// Key lookups for inbox requests at once; more are answered `429` rather than queued on the blocking pool the store uses.
+pub const KEY_LOOKUPS: usize = 8;
 pub const INBOX: &str = "/fed/v1/inbox";
 
 /// The operator's settings: `--federation`, `--federation-insecure-local`.
@@ -112,6 +116,7 @@ pub struct Federation {
     pub(crate) pass: tokio::sync::Mutex<()>,
     /// When old nonces and finished outbox rows were last cleared (ms).
     pub(crate) swept_at: std::sync::atomic::AtomicI64,
+    pub(crate) lookups: tokio::sync::Semaphore,
 }
 
 impl Default for Federation {
@@ -124,6 +129,7 @@ impl Default for Federation {
             wake: tokio::sync::Notify::new(),
             pass: tokio::sync::Mutex::new(()),
             swept_at: std::sync::atomic::AtomicI64::new(0),
+            lookups: tokio::sync::Semaphore::new(KEY_LOOKUPS),
         }
     }
 }
@@ -205,7 +211,15 @@ impl Federation {
             tracing::warn!(%host, error = %e, "federation: could not read a peer's keys");
         }
         let out = got.clone().map(|p| (p.inbox, p.keys));
-        lock().insert(host.clone(), Cached { at: Instant::now(), got });
+        let mut peers = lock();
+        if peers.len() >= MAX_PEERS {
+            // Failed lookups first: hosts anyone can name. Known peers are fetched again when needed.
+            peers.retain(|_, c| c.got.is_ok());
+            if peers.len() >= MAX_PEERS {
+                peers.clear();
+            }
+        }
+        peers.insert(host.clone(), Cached { at: Instant::now(), got });
         out
     }
 
@@ -216,7 +230,7 @@ impl Federation {
     fn fetch_peer(&self, host: &Host) -> Result<PeerKeys, String> {
         use base64::Engine;
         let base = self.base_of(host);
-        let res = net::agent(self.config().insecure_local).get(&format!("{base}{WELL_KNOWN}")).call().map_err(|e| e.to_string())?;
+        let res = net::agent(self.config().insecure_local, net::KEY_FETCH_TIMEOUT).get(&format!("{base}{WELL_KNOWN}")).call().map_err(|e| e.to_string())?;
         if res.status().as_u16() != 200 {
             return Err(format!("{WELL_KNOWN} answered {}", res.status().as_u16()));
         }

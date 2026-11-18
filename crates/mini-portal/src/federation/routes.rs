@@ -89,6 +89,9 @@ async fn inbox_inner(s: &PortalState, req: Request) -> Result<Value, Response> {
         return Err(api(refused(Refusal::UnknownKey)));
     }
     let key_id = claim.key_id.clone();
+    let Ok(_lookup) = fed.lookups.try_acquire() else {
+        return Err(crate::ratelimit::Limited { retry_after_secs: 1 }.into_response());
+    };
     let lookup = {
         let s = s.clone();
         let host = host.clone();

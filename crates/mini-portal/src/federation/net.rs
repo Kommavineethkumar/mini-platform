@@ -11,7 +11,10 @@ use std::time::Duration;
 use ureq::unversioned::resolver::{DefaultResolver, ResolvedSocketAddrs, Resolver};
 use ureq::unversioned::transport::{DefaultConnector, NextTimeout};
 
+/// A delivery's whole request.
 pub const TIMEOUT: Duration = Duration::from_secs(10);
+/// A peer's well-known document: asked for by unverified requests, so it may not hold a thread for long.
+pub const KEY_FETCH_TIMEOUT: Duration = Duration::from_secs(5);
 /// The most a peer's answer may be (its well-known document or an inbox reply).
 pub const MAX_ANSWER_BYTES: u64 = 64 * 1024;
 
@@ -74,15 +77,15 @@ impl Resolver for GuardedResolver {
     }
 }
 
-/// The agent every federation request uses.
-pub fn agent(allow_local: bool) -> ureq::Agent {
+/// The agent every federation request uses, with the whole request bounded by `timeout`.
+pub fn agent(allow_local: bool, timeout: Duration) -> ureq::Agent {
     let config = ureq::Agent::config_builder()
         .http_status_as_error(false)
         .https_only(!allow_local)
         .max_redirects(0)
         .max_redirects_will_error(false)
         .proxy(None)
-        .timeout_global(Some(TIMEOUT))
+        .timeout_global(Some(timeout))
         .max_response_header_size(16 * 1024)
         .build();
     ureq::Agent::with_parts(config, DefaultConnector::new(), GuardedResolver { allow_local, inner: DefaultResolver::default() })
@@ -120,10 +123,18 @@ mod tests {
                 let _ = s.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\nconnection: close\r\n\r\nok");
             }
         });
-        let e = agent(false).get(&format!("https://localhost:{port}/")).call().unwrap_err();
+        let e = agent(false, TIMEOUT).get(&format!("https://localhost:{port}/")).call().unwrap_err();
         assert!(e.to_string().contains("not public"), "{e}");
-        assert!(agent(false).get(&format!("http://example.com:{port}/")).call().is_err(), "plain HTTP is refused");
-        let r = agent(true).get(&format!("http://127.0.0.1:{port}/")).call().unwrap();
+        assert!(agent(false, TIMEOUT).get(&format!("http://example.com:{port}/")).call().is_err(), "plain HTTP is refused");
+        let r = agent(true, TIMEOUT).get(&format!("http://127.0.0.1:{port}/")).call().unwrap();
+        assert_eq!(r.status().as_u16(), 200);
+    }
+
+    /// TLS through the guarded resolver: run with `--ignored` where the internet is reachable.
+    #[test]
+    #[ignore = "needs the internet"]
+    fn a_public_https_peer_is_reached() {
+        let r = agent(false, TIMEOUT).get("https://www.rfc-editor.org/rfc/rfc9421.txt").call().unwrap();
         assert_eq!(r.status().as_u16(), 200);
     }
 }

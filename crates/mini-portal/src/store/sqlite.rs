@@ -3006,7 +3006,7 @@ impl Tx for SqliteTx<'_> {
     }
     fn fed_outbox_due(&mut self, now: i64, limit: usize) -> MiniResult<Vec<crate::federation::OutboxRow>> {
         self.many(
-            &format!("SELECT {OUTBOX_COLS} FROM fed_outbox WHERE state = 'pending' AND next_at <= ?1 ORDER BY next_at, rowid LIMIT ?2"),
+            &format!("SELECT {OUTBOX_COLS} FROM fed_outbox WHERE state = 'pending' AND next_at <= ?1 ORDER BY dest <> 'local', next_at, rowid LIMIT ?2"),
             params![now, limit as i64],
             outbox_row,
         )
