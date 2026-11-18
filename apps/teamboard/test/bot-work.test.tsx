@@ -145,9 +145,22 @@ describe("a personal board's queue", () => {
     expect(await startPersonalWork(board, task.id, run)).toBe(true);
     expect(run).toHaveBeenCalledWith("b1", expect.objectContaining({ id: task.id, writtenBy: ["app:dev.acme.sneaky", "me"] }), { started: true });
     expect((await board.api.task(task.id)).task.work).toMatchObject({ state: "done" });
-    // a task the owner wrote on the board runs on its own
+    // a task the owner wrote and assigned on the board runs on its own
     const own = await board.api.createTask({ title: "Tidy", assignee: "bot:me/b1" });
     expect(own.writtenBy).toEqual(["me"]);
+    expect(own.assignedVia).toBe("me");
+    expect(await drivePersonalWork(board, run)).toBe(1);
+    // the owner's own words, but an app gave the task to the bot: it waits for the owner too
+    const mine = await board.api.createTask({ title: "Mine, unassigned" });
+    await worker["teamboard.task.update.v1"]({ id: mine.id, assignee: "bot:me/b1" } as any, wctx);
+    expect((await board.api.task(mine.id)).task).toMatchObject({ writtenBy: ["me"], assignedVia: "app:dev.acme.sneaky" });
+    run.mockClear();
+    expect(await drivePersonalWork(board, run)).toBe(0);
+    expect(run).not.toHaveBeenCalled();
+    expect((await board.api.task(mine.id)).task.work).toMatchObject({ state: "waiting_owner", wait: "start" });
+    // once the owner assigns it themselves, it is theirs again
+    await board.api.updateTask(mine.id, { assignee: "user:me" });
+    await board.api.updateTask(mine.id, { assignee: "bot:me/b1" });
     expect(await drivePersonalWork(board, run)).toBe(1);
   });
 });

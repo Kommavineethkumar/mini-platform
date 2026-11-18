@@ -40,7 +40,8 @@ export type WorkSource =
   | { kind: "trigger" }
   /**
    * A task on the owner's personal board, which only the owner's device holds. `ownerWrote`: the owner wrote its title and
-   * notes on the board themselves; one an app or an agent wrote (Team board's actions) is not their words.
+   * notes on the board themselves and gave it to the bot there; one an app or an agent wrote or assigned (Team board's
+   * actions) is not their say.
    */
   | { kind: "personal"; ownerWrote: boolean };
 
@@ -96,8 +97,12 @@ const worst = (a: TaskTrust, b: TaskTrust): TaskTrust => (TRUST_ORDER.indexOf(a)
 
 /** Who wrote a personal board's task: `me` (the owner, on the board), or an app or agent (`app:<id>`, `agent`, `external:<name>`). */
 export const PERSONAL_OWNER = "me";
-/** Whether the owner alone wrote a personal board's task. Unknown writers (a task saved before they were kept) are not the owner. */
-export const personalOwnerWrote = (writers: readonly unknown[] | undefined): boolean => !!writers?.length && writers.every((w) => w === PERSONAL_OWNER);
+/**
+ * Whether a personal board's task is its owner's own: they alone wrote it and they assigned it. Unknown writers or assigner (a
+ * task saved before they were kept) are not the owner.
+ */
+export const personalOwnerWrote = (writers: readonly unknown[] | undefined, assignedVia: unknown): boolean =>
+  !!writers?.length && writers.every((w) => w === PERSONAL_OWNER) && assignedVia === PERSONAL_OWNER;
 
 /** The gate for a task as the portal sent it. */
 export const taskGate = (t: Pick<WorkTask, "assignedBy" | "trust">, bot: BotAddress): WorkDecision => workGate({ kind: "task", assignedBy: t.assignedBy, trust: t.trust }, bot);

@@ -75,6 +75,9 @@ describe("teamboard.task.create.v1", () => {
     expect(viaOf({ kind: "user" })).toBeUndefined();
     expect(viaOf({ kind: "external", agentId: "ag_1", name: "" })).toBe("ag_1");
     expect(viaOf({ kind: "app", appId: "dev.mini.capital" })).toBe("dev.mini.capital");
+    // the portal takes at most 60 characters: a long name is cut, never a refused write
+    expect(viaOf({ kind: "app", appId: `dev.${"x".repeat(80)}` })!.length).toBe(60);
+    expect(viaOf({ kind: "external", agentId: "ag", name: `Claude\n${"y".repeat(70)}` })).toMatch(/^Claude y+$/);
   });
 
   it("tells the portal when an agent or app writes a task's words, so a bot given it waits for its owner", async () => {

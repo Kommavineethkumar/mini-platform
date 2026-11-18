@@ -65,6 +65,8 @@ export interface Task extends TaskAssignee {
    * action wrote them (`app:<id>`, `agent`, `external:<name>`). A bot starts on its own only on a task its owner alone wrote.
    */
   writtenBy?: string[];
+  /** A personal board's task only: who gave it its assignee, the same way (`me`, or the app or agent whose action did). */
+  assignedVia?: string;
   /** Who gave the task its assignee: a person, or a lead bot. */
   assignedBy?: Address | null;
   /** The task a lead bot split this one from. */

@@ -761,8 +761,6 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
   const newId = (x: string) => (p.newId ? p.newId(x) : defaultId(x));
   const store = new AgentStore(p.store);
   const opts = { ...input.options };
-  // Mail and tasks are someone else's words: whatever the bot's mode, every action of a run they started asks the owner first.
-  if (opts.mail || opts.work) opts.mode = stricterMode(opts.mode, "ask");
   validateCostOptions(opts);
   const maxSteps = effectiveMaxSteps(opts);
   const signal = input.signal;
@@ -776,6 +774,11 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     const t = now();
     conv = { id: !isSub && input.conversationId ? input.conversationId : newId(isSub ? "sub" : "conv"), title: titleFrom(input.text), createdAt: t, updatedAt: t, items: [], history: [] };
   }
+  // A work run: mail, a team task, or anything run in a task's or a mail thread's chat (a personal board's task too). Its work is
+  // someone else's words or the owner's board: whatever the bot's mode, every action asks the owner first, the loop's own tools
+  // included. One predicate for every decision that depends on it.
+  const workRun = !!(opts.mail || opts.work || conv.workOf || conv.mailOf);
+  if (workRun) opts.mode = stricterMode(opts.mode, "ask");
   const quietHistorySnapshot = conv.bot ? structuredCopy(conv.history) : undefined;
   const runId = input.resume?.id ?? input.runId ?? newId("run");
   const sessionStartedAt = now();
@@ -2159,7 +2162,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
       }
       // A lead bot splits work its owner gave it on its own; any other of the loop's tools that reaches beyond the run, in a run
       // someone's mail or task started, needs the owner first.
-      if ((opts.mail || opts.work) && !MAIL_RUN_FREE_TOOLS.has(tu.name) && !(tu.name === TASK_ASSIGN_TOOL && opts.work?.own)) gated.call.requiresApproval = true;
+      if (workRun && !MAIL_RUN_FREE_TOOLS.has(tu.name) && !(tu.name === TASK_ASSIGN_TOOL && opts.work?.own)) gated.call.requiresApproval = true;
       if (gated.call.requiresApproval) {
         if (!p.ask) return { type: "tool_result", toolUseId: tu.id, content: "This virtual action requires approval and was not run.", isError: true };
         const question = virtualApprovalPrompt(tu.name, input);

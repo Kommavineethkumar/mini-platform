@@ -51,7 +51,7 @@ body { background: var(--ground); overflow: hidden; }
 .sicon { width: 16px; height: 16px; flex: none; display: inline-flex; align-items: center; justify-content: center; }
 
 .req { border-radius: 12px; background: var(--agent-wash); box-shadow: inset 0 0 0 1px var(--agent-line); padding: 12px 14px; display: flex; gap: 10px; align-items: flex-start; }
-.req .q { font-weight: 650; font-size: 13.5px; }
+.req .q { font-weight: 650; font-size: 13.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .req .sub { color: var(--muted); font-size: 12.5px; margin-top: 2px; }
 
 .chips { display: flex; gap: 6px; flex-wrap: wrap; }

@@ -737,7 +737,8 @@
             "type": "object",
             "properties": {
               "id": { "type": "string" }, "title": { "type": "string" }, "notes": { "type": "string" },
-              "writers": { "type": "array", "maxItems": 50, "items": { "type": "string", "maxLength": 200 }, "description": "personal: who wrote the title and notes, me for the owner on the board; anyone else's task waits for started." }
+              "writers": { "type": "array", "maxItems": 50, "items": { "type": "string", "maxLength": 200 }, "description": "personal: who wrote the title and notes, me for the owner on the board; anyone else's task waits for started." },
+              "assignedVia": { "type": "string", "maxLength": 200, "description": "personal: who gave it to the bot, me for the owner on the board." }
             }
           },
           "started": { "type": "boolean", "description": "personal: the owner pressed Start on a task someone else wrote." }

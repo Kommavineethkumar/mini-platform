@@ -89,9 +89,11 @@ export function capClient(ctx: Pick<WorkerCtx, "cap" | "context">): PortalClient
  * with a note are not the person's own words: a bot of theirs given that task waits for them to start it.
  */
 export function viaOf(actor: Actor): string | undefined {
-  if (actor.kind === "external") return actor.name || actor.agentId;
+  // the portal takes at most 60 characters, without control characters
+  const fit = (s: string) => [...s.replace(/\p{Cc}/gu, " ").trim()].slice(0, 60).join("").trim() || "An agent";
+  if (actor.kind === "external") return fit(actor.name || actor.agentId || "");
   if (actor.kind === "agent") return "Mini agent";
-  if (actor.kind === "app") return actor.appId || "An app";
+  if (actor.kind === "app") return fit(actor.appId || "An app");
   return undefined;
 }
 

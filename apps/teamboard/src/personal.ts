@@ -245,6 +245,11 @@ const titleOk = (t: unknown): string => {
 export const OWNER_WRITER = "me";
 /** Whether only the owner wrote a task's title and notes; a task from before writers were kept is not known to be theirs. */
 export const ownerWrote = (t: Pick<Task, "writtenBy">): boolean => !!t.writtenBy?.length && t.writtenBy.every((w) => w === OWNER_WRITER);
+/**
+ * Whether a bot's task is its owner's own work: they alone wrote it and they gave it to the bot. An app or an agent that only
+ * assigns the owner's task to a bot has not had the owner's say either.
+ */
+export const ownersOwn = (t: Pick<Task, "writtenBy" | "assignedVia">): boolean => ownerWrote(t) && t.assignedVia === OWNER_WRITER;
 // never trimmed: dropping a writer would make someone else's words the owner's
 const addWriter = (list: string[] | undefined, w: string): string[] => (list?.includes(w) ? list : [...(list ?? []), w]);
 
@@ -306,6 +311,7 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
       });
       const work = workFor(task);
       if (work) task.work = work;
+      if (task.assignee) task.assignedVia = writer;
       s.tasks.push(task);
       return task;
     }),
@@ -329,7 +335,11 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
       if (milestoneId !== undefined) { if (milestoneId) next.milestoneId = milestoneId; else delete next.milestoneId; }
       if (risk !== undefined) { if (risk) next.risk = risk; else delete next.risk; }
       // a new assignee starts over: one of my bots' tasks is queued again, anything earlier is dropped
-      if (next.assignee !== cur.assignee) { const w = workFor(next); if (w) next.work = w; else delete next.work; }
+      if (next.assignee !== cur.assignee) {
+        const w = workFor(next);
+        if (w) next.work = w; else delete next.work;
+        if (next.assignee) next.assignedVia = writer; else delete next.assignedVia;
+      }
       s.tasks = s.tasks.map((x) => (x.id === id ? next : x));
       if ((column && column !== cur.column) || p.index !== undefined) place(s, id, column ?? cur.column, p.index);
       return out(s, id);
@@ -456,7 +466,7 @@ export interface PersonalRun { state: "done" | "failed" | "waiting_owner"; text?
 /** One personal task's run: `started` when its owner pressed Start on a task someone else wrote. */
 export type RunPersonal = (botId: string, t: Task, o?: { started?: boolean }) => Promise<PersonalRun>;
 
-const WAITS_FOR_START = "An app or an agent wrote it, not you: start it yourself when you have read it.";
+const WAITS_FOR_START = "An app or an agent wrote it or gave it to the bot, not you: start it yourself when you have read it.";
 
 /** Runs a task claimed and running here, and reports back on it as the bot. */
 async function runClaimed(board: { work: PersonalWork }, t: Task, bot: string, run: RunPersonal, started: boolean): Promise<void> {
@@ -493,7 +503,7 @@ export async function drivePersonalWork(board: { api: BoardApi; work: PersonalWo
     const bot = myBot(t);
     if (t.work?.state !== "queued" || !bot) continue;
     if (!(await board.work.move(t.id, "queued", "claimed"))) continue;
-    if (!ownerWrote(t)) {
+    if (!ownersOwn(t)) {
       await board.work.move(t.id, "claimed", "waiting_owner", { wait: "start", error: WAITS_FOR_START });
       continue;
     }

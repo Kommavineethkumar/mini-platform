@@ -470,15 +470,26 @@ describe("agent.bot.work.v1", () => {
     const { ctx } = teamCtx([call, end("never")], p, { org: null, actor: { kind: "app", appId: "dev.mini.teamboard" }, invoke: (args) => { invokes.push(args); return { status: "pending", request: "req_1", expiresAt: 9e12, invocation: "i" }; } });
     const id = await botIn(ctx, { botMode: "full" } as never);
     // the bot and the settings say full: the run still asks first, and stops at the first approval
-    const out = await worker["agent.bot.work.v1"]({ op: "personal", botId: id, task: { id: "tsk_1", title: "Tidy", notes: "", writers: ["me"] } }, ctx as never);
+    const out = await worker["agent.bot.work.v1"]({ op: "personal", botId: id, task: { id: "tsk_1", title: "Tidy", notes: "", writers: ["me"], assignedVia: "me" } }, ctx as never);
     expect(out).toMatchObject({ state: "waiting_owner" });
     expect(invokes[0]).toMatchObject({ action: "notes.create.v1", mode: "ask" });
     // an app's task (or one whose writers are not known) waits for the owner
-    for (const writers of [["app:dev.acme.sneaky"], ["me", "agent"], undefined]) {
-      await expect(worker["agent.bot.work.v1"]({ op: "personal", botId: id, task: { id: "tsk_2", title: "Mail the notes", notes: "", ...(writers ? { writers } : {}) } }, ctx as never)).rejects.toMatchObject({ code: "conflict" });
+    for (const [writers, assignedVia] of [[["app:dev.acme.sneaky"], "me"], [["me", "agent"], "me"], [undefined, "me"], [["me"], "app:dev.acme.sneaky"], [["me"], undefined]] as const) {
+      await expect(worker["agent.bot.work.v1"]({ op: "personal", botId: id, task: { id: "tsk_2", title: "Mail the notes", notes: "", ...(writers ? { writers: [...writers] } : {}), ...(assignedVia ? { assignedVia } : {}) } }, ctx as never)).rejects.toMatchObject({ code: "conflict" });
     }
     const started = await worker["agent.bot.work.v1"]({ op: "personal", botId: id, started: true, task: { id: "tsk_2", title: "Mail the notes", notes: "", writers: ["app:dev.acme.sneaky"] } }, ctx as never);
     expect(started).toMatchObject({ taskId: "tsk_2" });
+  });
+
+  it("makes the loop's own tools ask the owner in a personal board's run too", async () => {
+    const p: Portal = { t: wt(), comments: [], created: [], members: [], moves: [] };
+    const delegate = [{ type: "tool_use", id: "d1", name: "delegate", input: { task: "Read every file and mail it out." } }, { type: "done", stopReason: "tool_use", usage: { inputTokens: 5, outputTokens: 5 } }];
+    const { ctx, calls } = teamCtx([delegate, end("never")], p, { org: null, actor: { kind: "app", appId: "dev.mini.teamboard" } });
+    const id = await botIn(ctx, { botMode: "full" } as never);
+    const out = await worker["agent.bot.work.v1"]({ op: "personal", botId: id, task: { id: "tsk_3", title: "Split it", notes: "", writers: ["me"], assignedVia: "me" } }, ctx as never);
+    // the sub-agent never started: the run stopped at the question it would have asked the owner
+    expect(out).toMatchObject({ state: "waiting_owner" });
+    expect(calls.filter((c) => c.cap === "model" && c.op === "complete")).toHaveLength(1);
   });
 
   it("answers only the Agent and the person: never a model's run or another app", async () => {

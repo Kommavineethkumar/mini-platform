@@ -1026,7 +1026,7 @@ interface BotWorkInput {
   text?: string;
   /** `personal`: the bot and the task of a personal board (which only this device holds), with who wrote it. */
   botId?: string;
-  task?: { id?: string; title?: string; notes?: string; writers?: unknown[] };
+  task?: { id?: string; title?: string; notes?: string; writers?: unknown[]; assignedVia?: unknown };
   /** `personal`: the owner pressed Start on a task someone else wrote. */
   started?: boolean;
 }
@@ -1193,9 +1193,9 @@ async function personalWork(input: BotWorkInput, ctx: WorkerCtx, store: AgentSto
   if (!bot?.bot) throw notFound("That bot is not on this device.", { conversation: botId });
   const address = `bot:me/${botId}` as BotAddress;
   // an app or an agent may have written it (Team board's actions): then only the owner's Start runs it
-  const ownerWrote = personalOwnerWrote(Array.isArray(t?.writers) ? t.writers : undefined);
+  const ownerWrote = personalOwnerWrote(Array.isArray(t?.writers) ? t.writers : undefined, t?.assignedVia);
   if (workGate({ kind: "personal", ownerWrote }, address).start !== "now" && input?.started !== true) {
-    throw Object.assign(new Error("Someone other than you wrote this task (an app or an agent): it waits for you to start it."), { code: "conflict", detail: { reason: "waits_for_owner" } });
+    throw Object.assign(new Error("Someone other than you wrote or assigned this task (an app or an agent): it waits for you to start it."), { code: "conflict", detail: { reason: "waits_for_owner" } });
   }
   const task: WorkTask = { id, title, notes: typeof t?.notes === "string" ? t.notes.slice(0, 10_000) : "", assignee: address, assignedBy: null, workspaceId: "", projectId: null, column: "", depth: 0, work: null, bot: null };
   const chat = await ensureWorkChat(store, bot, id);

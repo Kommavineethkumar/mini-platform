@@ -60,9 +60,9 @@ export function resolveBot(bots: BotInfo[], task: Pick<Task, "assignee">, meId: 
  * starts the owner's own board's task at once, held to Ask, in a chat of its own, and stops at the first approval it needs.
  * An organisation board's tasks are never run from here: assigning one queues it for the bot owner's devices.
  */
-export async function runPersonalTask(botId: string, task: Pick<Task, "id" | "title" | "notes" | "writtenBy">, o: { started?: boolean } = {}): Promise<PersonalRun> {
-  // who wrote it goes with it: the Agent starts on its own only on a task its owner alone wrote
-  const r = (await mini.call("agent.bot.work.v1", { op: "personal", botId, task: { id: task.id, title: task.title, notes: task.notes, writers: task.writtenBy ?? [] }, ...(o.started ? { started: true } : {}) })) as PersonalRun & { runId?: string } | undefined;
+export async function runPersonalTask(botId: string, task: Pick<Task, "id" | "title" | "notes" | "writtenBy" | "assignedVia">, o: { started?: boolean } = {}): Promise<PersonalRun> {
+  // who wrote it and who assigned it go with it: the Agent starts on its own only on a task its owner alone wrote and gave it
+  const r = (await mini.call("agent.bot.work.v1", { op: "personal", botId, task: { id: task.id, title: task.title, notes: task.notes, writers: task.writtenBy ?? [], ...(task.assignedVia ? { assignedVia: task.assignedVia } : {}) }, ...(o.started ? { started: true } : {}) })) as PersonalRun & { runId?: string } | undefined;
   if (!r || !["done", "failed", "waiting_owner"].includes(r.state)) throw new Error("The Agent did not say how the task went.");
   if (r.runId) { await mini.kv.set(`bot-run:${task.id}`, { runId: r.runId, conversationId: botId }).catch(() => {}); notifyBotRun(task.id); }
   return r;
