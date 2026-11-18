@@ -96,12 +96,12 @@ Measured with `canvas-big-move` (localhost, debug build, 13 commits over 3 s, ea
 1. The marker `{relativeAfter: H}`, where `H` is the highest seq it holds.
 2. Each stale entry inside a frame, rewritten in its frame's space from the value it read (`base`). Entries on the root read the same either way and are not written.
 
-The marker goes first, not last. A batch is several requests in a row and `arr` has no `ifSeq`, so with the marker last, a writer opening in between would read a half-converted room as all absolute and offset the converted half twice. With the marker first, a writer opening half-way converts only the entries still at or before `H`. The UI test holds a 60-shape conversion after its first request; the second writer wrote exactly the 11 entries left. Two writers opening at once both write the marker with the same `H` and the same values. The second set merges as unchanged, nothing moves twice, and the app does not toast these expected conflicts.
+The marker goes first, not last. A batch is several requests in a row and `arr` has no `ifSeq`, so with the marker last, a writer opening in between would read a half-converted room as all absolute and offset the converted half twice. With the marker first, a writer opening half-way converts only the entries still at or before `H`. The UI test holds a 60-shape conversion after its first request; the second writer wrote exactly the 11 entries left. Two writers opening at once both write the marker with the same `H` and the same values. The second set merges as unchanged, nothing moves twice, and the app does not toast these expected conflicts. A rejected write would end the same way, since it keeps the identical value already there. These races are tested in `apps/canvas/test/collab.ui.test.tsx` against a relay with the portal's `ifSeq` and merge rules; no harness check converts an old room through the real portal.
 
 Known limits:
 
-- A client of the first version that writes during a conversion writes canvas coordinates after `H`, which then read as relative.
-- A write the first version queued offline and sent after the marker reads as relative.
+- A client of the first version writes canvas coordinates whenever it writes, so anything it writes after the marker reads as relative and lands offset. Retire it before this version opens shared canvases. That includes a write it queued offline and sends later.
+- If the portal refuses part of a conversion, the shapes it refused stay in canvas coordinates. They stay put when their frame moves, on every screen, until the next writer to open the canvas converts them.
 - `room.fork()` renumbers entries but copies the marker, so a fork of a room still being converted would misread it. Canvas does not fork.
 
 Measured with `tools/e2e/canvas-perf.mjs` (M5 Pro, DPR 2, Chrome 157; median of 5 runs; paint is the app's own paint callback):
@@ -121,9 +121,9 @@ Parent-relative coordinates, measured before and after at 2000 shapes on the sam
 | 2000 shapes | Pan paint p50/p99 | Fit-all paint p50/p99 | Drag paint p50/p99 | Frame p95/p99, every scenario |
 | --- | --- | --- | --- | --- |
 | Before (absolute) | 0.6 / 1.1 ms | 3.1 / 3.6 ms | 0.3 / 0.7 ms | 16.7–16.8 / 16.8 ms, 0% dropped |
-| After (relative) | 0.6 / 1.2 ms | 3.3 / 3.7 ms | 0.3 / 0.9 ms | 16.7 / 16.8 ms, 0% dropped |
+| After (relative) | 0.8 / 1.2 ms | 2.9 / 3.4 ms | 0.3 / 0.7 ms | 16.7 / 16.8 ms, 0% dropped |
 
-Reading world geometry from `Layout` costs about 0.1 µs per drawn shape zoomed to fit, and frames are unchanged.
+The differences are run-to-run noise. An earlier run of the relative build gave pan 0.6 / 1.2 ms and fit-all 3.3 / 3.7 ms. Frames are unchanged. The seed has no frames, so these runs measure root shapes read through `Layout`, not nested ones.
 
 ## Agent bot mail
 
