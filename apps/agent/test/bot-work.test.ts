@@ -7,6 +7,7 @@ import { mailStartsBot } from "../src/core/mail";
 import { isOwnAddress, taskPrompt, untrustedBlock, workGate, type WorkTask } from "../src/core/work";
 import { declineWaiting, heldKey, postHeld, reviewColumn, runTask, startWaiting, type WorkHost, type WorkPortal, type WorkRunResult } from "../src/core/work-run";
 import type { Conversation } from "../src/core/types";
+import { ASK_PROMPT_MAX, assignInput, tooLongToAsk, virtualApprovalPrompt } from "../src/core/loop";
 import { action } from "./fake";
 
 const ME = "usr_me";
@@ -371,6 +372,32 @@ describe("agent.bot.work.v1", () => {
     q.members = [...p.members, { address: `bot:${ME}/${id2}`, name: "Triage", acceptsFrom: "owner", mine: true }];
     await worker["agent.bot.work.v1"]({ op: "run", taskId: "t1", host: "h1" }, deep.ctx as never);
     expect(q.created).toEqual([]);
+  });
+
+  it("shows the owner all of a subtask before it goes on the board, and asks nothing it cannot show whole", async () => {
+    // what is asked is what is sent: the title as it is trimmed, the notes in full
+    const notes = "Step one: read the board.\nStep two: write it up.\n".repeat(10);
+    const q = virtualApprovalPrompt("task_assign", { to: `bot:${ME}/writer`, title: "  Write it up  ", notes });
+    expect(q).toContain(`bot:${ME}/writer`);
+    expect(q).toContain("Title: Write it up\n");
+    expect(q).toContain(notes);
+    expect(assignInput({ title: "  Write it up  ", notes })).toMatchObject({ title: "Write it up", notes });
+    expect(tooLongToAsk(q)).toBeUndefined();
+    expect(tooLongToAsk(virtualApprovalPrompt("task_assign", { to: "x", title: "t", notes: "n".repeat(ASK_PROMPT_MAX) }))).toMatch(/too long to show/);
+    // mail the owner approves is shown whole too
+    const body = "Hello.\n".repeat(50);
+    expect(virtualApprovalPrompt("mail_send", { to: ["user:usr_c"], subject: "Hi", body })).toContain(body);
+    // a teammate's task: the lead bot's subtask needs the owner, and one too long to show is refused without asking
+    const p: Portal = { t: wt(), comments: [], created: [], members: [], moves: [] };
+    const long = [{ type: "tool_use", id: "a1", name: "task_assign", input: { to: `bot:${ME}/writer`, title: "Part", notes: "x".repeat(2000) } }, { type: "done", stopReason: "tool_use", usage: { inputTokens: 5, outputTokens: 5 } }];
+    const { ctx, calls } = teamCtx([long, end("Did it myself.")], p);
+    const id = await botIn(ctx, { botMayAssign: true } as never);
+    p.t = portalWith(id, { assignedBy: a("user:usr_c"), trust: "trusted" }).t;
+    p.members = [{ address: `bot:${ME}/writer`, name: "Writer", acceptsFrom: "owner", mine: true }];
+    expect(await worker["agent.bot.work.v1"]({ op: "run", taskId: "t1", host: "h1" }, ctx as never)).toMatchObject({ outcome: "waiting", wait: "result" });
+    expect(p.created).toEqual([]);
+    const second = calls.filter((c) => c.cap === "model" && c.op === "complete")[1]!;
+    expect(JSON.stringify(second.args.messages)).toContain("too long to show");
   });
 
   it("does not offer task_assign to a bot that may not assign work", async () => {

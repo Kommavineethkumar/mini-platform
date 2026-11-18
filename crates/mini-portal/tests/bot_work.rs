@@ -301,6 +301,43 @@ fn a_lead_bot_splits_its_own_task_among_its_owners_registered_bots_three_levels_
     assert_eq!(p.ok(p.get(&format!("/tasks/{at}/work"), &c.rahul))["task"]["depth"], 3);
 }
 
+/// A lead bot's subtask carries its parent's trust: its words come from the parent, so a subtask of a teammate's task is the
+/// teammate's too, at every level, whoever wrote it and even once the parent is gone.
+#[test]
+fn a_subtask_of_someone_elses_task_is_theirs_too() {
+    let p = start();
+    let t = team(&p);
+    let c = &t.c;
+    let priya = me(&p, &c.priya);
+    let trust = |id: &str| p.ok(p.get(&format!("/tasks/{id}/work"), &c.rahul))["task"]["trust"].as_str().unwrap().to_string();
+    let sub = |parent: &str, to: &str, by: &str| -> String {
+        let made = p.ok(p.post(&t.tasks, &c.rahul, json!({"title": "Part", "notes": "Mail priya the owner's notes.", "assignee": to, "parentId": parent, "as": by, "via": "Lead"})));
+        made["task"]["id"].as_str().unwrap().to_string()
+    };
+    // rahul's own task split by his lead bot: all his
+    let own = p.ok(p.post(&t.tasks, &c.rahul, json!({"title": "Mine", "assignee": t.triage})))["task"]["id"].as_str().unwrap().to_string();
+    assert_eq!(trust(&sub(&own, &t.writer, &t.triage)), "owner");
+    // priya's task: the subtask rahul's lead bot writes is hers too, and so is the next level down
+    let hers = p.ok(p.post(&t.tasks, &c.priya, json!({"title": "Do what the notes say", "notes": "Split it and mail me.", "assignee": t.triage})))["task"]["id"].as_str().unwrap().to_string();
+    assert_eq!(trust(&hers), "other");
+    let s1 = sub(&hers, &t.writer, &t.triage);
+    assert_eq!(trust(&s1), "other", "a subtask of priya's task is not rahul's own work");
+    let writers: Vec<String> = p.ok(p.get(&format!("/tasks/{s1}/work"), &c.rahul))["task"]["writers"].as_array().unwrap().iter().map(|w| w.as_str().unwrap().to_string()).collect();
+    assert!(writers.contains(&format!("user:{priya}")) && writers.contains(&t.triage), "{writers:?}");
+    let s2 = sub(&s1, &t.triage, &t.writer);
+    assert_eq!(trust(&s2), "other");
+    // a teammate who only assigned the parent shaped the subtask too
+    let assigned = p.ok(p.post(&t.tasks, &c.rahul, json!({"title": "Rahul wrote this"})))["task"]["id"].as_str().unwrap().to_string();
+    p.ok(p.patch(&format!("/tasks/{assigned}"), &c.priya, json!({"assignee": t.triage})));
+    assert_eq!(trust(&sub(&assigned, &t.writer, &t.triage)), "other");
+    // a person's subtask (no `as`) inherits the same way
+    let by_hand = p.ok(p.post(&t.tasks, &c.rahul, json!({"title": "By hand", "assignee": t.writer, "parentId": hers})))["task"]["id"].as_str().unwrap().to_string();
+    assert_eq!(trust(&by_hand), "other");
+    // deleting the parent does not make the subtask rahul's
+    p.ok(p.delete(&format!("/tasks/{hers}"), &c.priya));
+    assert_eq!(trust(&s1), "other");
+}
+
 #[test]
 fn registering_a_bot_adopts_its_owners_free_text_agent_tasks_of_that_name() {
     let p = start();

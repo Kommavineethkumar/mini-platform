@@ -297,6 +297,25 @@ async function teamInput(p: AgentPlatform, input: TurnInput, conv: Conversation 
   return { ...input, options: { ...input.options, permissionRules: input.options.permissionRules ?? conv?.permissionRules, scope: chatScope(conv, input.options), allowedActions: intersectActions(actions, own, caller) } };
 }
 
+/** The longest question Mini shows a person (the host's `actions.invoke/ask` limit). */
+export const ASK_PROMPT_MAX = 1000;
+
+/** What a `task_assign` call hands on: the prompt that asks for it and the subtask it makes read the same values. */
+export function assignInput(input: unknown): { to: string; title: string; notes: string } {
+  const i = isPlain(input) ? input : {};
+  return { to: typeof i.to === "string" ? i.to.trim() : "", title: typeof i.title === "string" ? i.title.trim().slice(0, 200) : "", notes: typeof i.notes === "string" ? i.notes.slice(0, 10_000) : "" };
+}
+
+/**
+ * Why an approval cannot be asked as it stands: the owner approves what goes out by reading all of it, so a question too
+ * long to show is not asked at all (the model is told to shorten it).
+ */
+export function tooLongToAsk(question: string): string | undefined {
+  return question.length > ASK_PROMPT_MAX
+    ? `Not run: your owner approves this by reading all of it, and it is too long to show them (${question.length} characters with the question; at most ${ASK_PROMPT_MAX}). Make it shorter and try again.`
+    : undefined;
+}
+
 /** What the person is asked before one of the agent's own tools runs: the command or task, not an internal action id. */
 export function virtualApprovalPrompt(name: string, input: unknown): string {
   const i = isPlain(input) ? input : {};
@@ -311,13 +330,16 @@ export function virtualApprovalPrompt(name: string, input: unknown): string {
   if (name === "handoff_to_bot") return `Hand this task to a bot${str(i.task) ? `: ${clip(str(i.task))}` : ""}?`;
   if (name === "agent_cancel") return `Cancel sub-agent ${str(i.id)}?`;
   if (name === "agent_send") return `Send a message to sub-agent ${str(i.id)}?`;
-  if (name === "task_assign") return `Let this bot give ${clip(str(i.to) || "another bot")} a subtask: “${clip(str(i.title))}”?`;
+  // The owner approves what leaves, so they read all of what it says: never a cut of it (`tooLongToAsk`).
+  if (name === "task_assign") {
+    const a = assignInput(input);
+    return `Let this bot give ${a.to || "another bot"} a subtask?\nTitle: ${a.title}\nNotes: ${a.notes || "(none)"}`;
+  }
   if (name === "mail_send") {
     const to = Array.isArray(i.to) ? i.to.map(String).join(", ") : str(i.to);
-    // The owner approves what leaves, so they read what it says.
-    const body = str(i.body).replace(/\s+/g, " ").trim();
-    const ask = i.replyTo ? `Let this bot answer mail ${clip(str(i.replyTo))} in its thread?` : `Let this bot mail ${clip(to || "someone")}${str(i.subject) ? `: “${clip(str(i.subject))}”` : ""}?`;
-    return body ? `${ask} It says: “${clip(body)}”` : ask;
+    const body = str(i.body);
+    const ask = i.replyTo ? `Let this bot answer mail ${clip(str(i.replyTo))} in its thread?` : `Let this bot mail ${to || "someone"}${str(i.subject) ? `: “${str(i.subject)}”` : ""}?`;
+    return body ? `${ask} It says:\n${body}` : ask;
   }
   return `Allow the agent to use ${name.replace(/_/g, " ")}?`;
 }
@@ -1405,6 +1427,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     if ((policy.kind === "ask" || (policy.kind === "reply" && policy.ask)) && !approvedVirtual.has(tu.id)) {
       if (!p.ask) return finish("Not sent: this mail needs your owner's approval, and Mini cannot ask them here.", true);
       const question = virtualApprovalPrompt(MAIL_SEND_TOOL, parsed);
+      const long = tooLongToAsk(question);
+      if (long) return finish(long, true);
       const approval = await askPerson({ prompt: question, choices: [{ id: "allow", label: "Send" }, { id: "deny", label: "Don't send" }], allowText: false }, question);
       if (approval.res?.status !== "answered" || approval.res.choiceId !== "allow") return finish("Not sent: your owner did not approve this mail. Do not send it another way.", true);
     }
@@ -1452,19 +1476,19 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
       await saveRun();
       return { type: "tool_result", toolUseId: tu.id, content, ...(isError ? { isError } : {}) };
     };
-    const i = isPlain(tu.input) ? tu.input : {};
-    const to = typeof i.to === "string" ? parseAddress(i.to.trim()) : null;
-    const title = typeof i.title === "string" ? i.title.trim().slice(0, 200) : "";
+    const asked = assignInput(tu.input);
+    const to = asked.to ? parseAddress(asked.to) : null;
+    const { title, notes } = asked;
     if (!title) return finish("title is required.", true);
     if (work.depth + 1 > MAX_SUBTASK_DEPTH) return finish(`Not assigned: work is split at most ${MAX_SUBTASK_DEPTH} levels deep, and this task is at the last level. Do this part yourself or say so in your report.`, true);
     if (handoffDepth + 1 > MAX_HANDOFF_DEPTH) return finish("Not assigned: this chain of bots reached its hop limit. Do this part yourself or say so in your report.", true);
     const mine = await p.work!.members().then((list) => list.filter((m) => m.mine && m.address !== work.bot), () => [] as BotMemberInfo[]);
     const target = to ? mine.find((m) => m.address === to) : undefined;
-    if (!target) return finish(`Not assigned: ${String(i.to ?? "that").slice(0, 120)} is not one of your owner's other bots that take work.${mine.length ? ` They are: ${mine.map((m) => `${m.address} (${m.name})`).join(", ").slice(0, 600)}.` : " Your owner has no other bot that takes work."}`, true);
+    if (!target) return finish(`Not assigned: ${(asked.to || "that").slice(0, 120)} is not one of your owner's other bots that take work.${mine.length ? ` They are: ${mine.map((m) => `${m.address} (${m.name})`).join(", ").slice(0, 600)}.` : " Your owner has no other bot that takes work."}`, true);
     step.title = `Subtask for ${target.name}`.slice(0, 120);
     if (dryRun || ephemeral) return finish(`Dry run: nothing was assigned. ${target.name} would have got “${title}”.`, false, "Dry run: not assigned");
     try {
-      const made = await p.work!.subtask({ parentId: work.taskId, workspaceId: work.workspaceId, projectId: work.projectId, to: target.address, as: work.bot, via: work.botName.slice(0, 60), title, notes: typeof i.notes === "string" ? i.notes.slice(0, 10_000) : "" });
+      const made = await p.work!.subtask({ parentId: work.taskId, workspaceId: work.workspaceId, projectId: work.projectId, to: target.address, as: work.bot, via: work.botName.slice(0, 60), title, notes });
       step.output = storable(made);
       return finish(`Assigned to ${target.name} as subtask ${made.id}. It reports back on that task.`, false, `Assigned to ${target.name}`);
     } catch (e) {
@@ -2136,6 +2160,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
       if (gated.call.requiresApproval) {
         if (!p.ask) return { type: "tool_result", toolUseId: tu.id, content: "This virtual action requires approval and was not run.", isError: true };
         const question = virtualApprovalPrompt(tu.name, input);
+        const long = tooLongToAsk(question);
+        if (long) return { type: "tool_result", toolUseId: tu.id, content: long, isError: true };
         const approval = await askPerson({ prompt: question, choices: [{ id: "allow", label: "Allow" }, { id: "deny", label: "Deny" }], allowText: false }, question);
         if (approval.res?.status !== "answered" || approval.res.choiceId !== "allow") return { type: "tool_result", toolUseId: tu.id, content: "Virtual action was not approved.", isError: true };
         approvedVirtual.add(tu.id);

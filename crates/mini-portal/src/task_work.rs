@@ -78,7 +78,7 @@ fn depth(tx: &mut dyn Tx, mut t: TaskRow) -> MiniResult<usize> {
 }
 
 /// The parent of a new subtask: in the org and readable, not too deep, and for a lead bot one it was given itself.
-pub fn subtask_parent(tx: &mut dyn Tx, user: &User, org_id: &str, id: &str, lead: Option<&Address>) -> MiniResult<String> {
+pub fn subtask_parent(tx: &mut dyn Tx, user: &User, org_id: &str, id: &str, lead: Option<&Address>) -> MiniResult<TaskRow> {
     let parent = find_task(tx, id).ok().filter(|p| p.org_id == org_id).ok_or_else(|| MiniError::invalid("The parent task is not in this organization."))?;
     require(tx, user, Perm::ReadTasks, &Scope::of_task(&parent))?;
     if lead.is_some_and(|l| parent.assignee.as_ref() != Some(l)) {
@@ -87,7 +87,14 @@ pub fn subtask_parent(tx: &mut dyn Tx, user: &User, org_id: &str, id: &str, lead
     if depth(tx, parent.clone())? + 1 > MAX_SUBTASK_DEPTH {
         return Err(MiniError::invalid(format!("Work can be split at most {MAX_SUBTASK_DEPTH} levels deep.")).with_detail(json!({"code": "subtask_depth"})));
     }
-    Ok(parent.id)
+    Ok(parent)
+}
+
+/// What a subtask takes from its parent: everyone who shaped the parent (its writers and its assigner) is a writer of the
+/// subtask too, since its words come from the parent's. So a subtask of someone else's task is theirs as well, at every level,
+/// and stays so when the parent is deleted (copied, not looked up).
+pub fn inherited(parent: &TaskRow) -> impl Iterator<Item = Writer> + '_ {
+    parent.content_by.iter().cloned().chain(parent.assigned_by.iter().cloned().map(Writer::By))
 }
 
 /// Whose work a bot's task is, decided as it stands (docs/design/company-and-federation.md § 2, "One trust policy"): the least

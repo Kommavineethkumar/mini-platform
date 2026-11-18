@@ -952,11 +952,12 @@ pub fn create_task(
             .ok_or_else(|| MiniError::internal("board without columns"))?,
     };
     let acting_as = input.acting_as.as_ref().map(|a| work::acting_bot(tx, user, &sc.org_id, a)).transpose()?;
-    let parent_id = match input.parent_id.as_deref().filter(|p| !p.is_empty()) {
+    let parent = match input.parent_id.as_deref().filter(|p| !p.is_empty()) {
         Some(p) => Some(work::subtask_parent(tx, user, &sc.org_id, p, acting_as.as_ref())?),
         None if acting_as.is_some() => return Err(MiniError::invalid("A lead bot's task is a subtask of the task it was given: send parentId.")),
         None => None,
     };
+    let parent_id = parent.as_ref().map(|p| p.id.clone());
     let (assignee, assignee_label) = validate_assignee(tx, &sc, user, acting_as.as_ref(), input.assignee)?;
     let due = input.due.as_deref().map(clean_due).transpose()?.flatten();
     let labels = clean_labels(input.labels.unwrap_or_default())?;
@@ -983,7 +984,8 @@ pub fn create_task(
         .max()
         .unwrap_or(0);
     let now = now_ms();
-    let content_by = BTreeSet::from([writer(user, acting_as.as_ref(), via.as_deref())]);
+    let mut content_by = BTreeSet::from([writer(user, acting_as.as_ref(), via.as_deref())]);
+    content_by.extend(parent.iter().flat_map(work::inherited));
     let t = TaskRow {
         id: new_id("tsk"),
         board_id: board.id.clone(),

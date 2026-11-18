@@ -471,7 +471,7 @@ docs/design/company-and-federation.md § 2. A person's bot (an Agent bot on thei
 
 `work` on a task is `{state, wait, host, claimedAt, error}` with `state` one of `queued`, `claimed`, `running`, `waiting_owner`, `done`, `failed`. Assigning a bot queues its task (and records `assignedBy`); assigning anyone else drops it. Every move writes a `task.work` audit row, announced as the org event `task.work` (`{title, assignee, assigneeLabel, owner, from, to, wait, host, error, workspaceId, projectId}`) to the task's scope; the owner's host wakes on it, and on `task.assigned`. A move to `done`, `failed` or `waiting_owner` leaves a `task_work` notification for whoever assigned the task, unless that is the owner.
 
-A **lead bot** creates subtasks as itself: `POST …/tasks` with `as: <its address>` (one of the caller's registered bots) and `parentId` (a task assigned to that bot, in the same org). Its subtask's assignee must be another of the owner's registered bots; work is split at most 3 levels deep (`400`, `detail.code: "subtask_depth"`). The subtask's `assignedBy` is the lead bot.
+A **lead bot** creates subtasks as itself: `POST …/tasks` with `as: <its address>` (one of the caller's registered bots) and `parentId` (a task assigned to that bot, in the same org). Its subtask's assignee must be another of the owner's registered bots; work is split at most 3 levels deep (`400`, `detail.code: "subtask_depth"`). The subtask's `assignedBy` is the lead bot. Any subtask (with or without `as`) takes its parent's writers and assigner as writers of its own, copied when it is made: its words come from the parent, so a subtask of a teammate's task is the teammate's too at every level, and stays so when the parent is deleted.
 
 ## Shared team bots
 
