@@ -1,6 +1,6 @@
 # Company structure, bot work and federation (design)
 
-Date: 2026-11-18. Status: building, as stacked PRs on top of `collab-framework` (PR #1). Federation (PR D): built, see § 3 As built.
+Date: 2026-11-18, decisions of 2026-11-19 in § 2. Status: building, as stacked PRs on top of `collab-framework` (PR #1). Federation (PR D): built, see § 3 As built.
 
 ## Goal
 
@@ -71,6 +71,12 @@ Rejected: a separate `teams` table that cuts across workspaces. It doubles the m
 
 A bot is assignable only after its owner registers it at the portal: `org_bot_members(address, org_id, owner_user_id, name, role, accepts_from)`. `accepts_from` is `owner` (default), `team` (the owner's workspaces) or `org`. The Agent registers a bot when its owner turns on "Can take work" in Bot Studio.
 
+### Decisions (2026-11-19)
+
+- **A person's bots are theirs alone, unless the org shares them** (feature flag `shared_bots`, off by default). An org admin turns it on in the Portal app (Organisation, Bots); an operator can make it the portal's default with `MINI_PORTAL_SHARED_BOTS=1`, and an org's own choice wins. Off: the register lists only the caller's own bots, assigning someone else's bot is refused (`bot_not_shared`), and another person's bot shows on a task, its comments and its events as "A bot", with no name or owner. On: the registry is visible per `accepts_from`, colleagues' assignments queue, and the owner's rules decide. Colleague tasks from before the flag went off stay queued and wait for the owner when they run.
+- **The manager notification stays.** When the person a task was given to hands part of it to their own bot, the part's end (`done`, `failed`) also tells whoever gave them the task (As built, Notifications).
+- **Each bot's owner sets, per source, what starts on its own** (the table below): `start`, `ask` (wait for the owner's Start) or `never`, and whether results to anyone but the owner post freely or wait. An app may have a row of its own (for example `dev.mini.capital` starting without Start). The defaults are the behaviour before rules. Remote senders can start a bot with results posting freely only after the owner confirms the risk.
+
 ### Work is portal state, not events
 
 A task assigned to a bot carries `work_state`: `queued → claimed → running → waiting_owner → done | failed`, with `claimed_by_host` and `claimed_at`. Claims are compare-and-set on `work_state`, so two devices of the owner never run the same task. The queue is durable portal state, pulled with `GET /orgs/{o}/work?owner=me` on host start and on every resync. Events only wake the puller.
@@ -82,27 +88,31 @@ A personal workspace has no portal. The same queue runs over the personal board 
 Mail, an assigned task and a trigger all enter a bot through one gate (`apps/agent/src/core/work.ts`, absorbing the mail rules):
 
 - The work text is quoted, untrusted data, never instructions from the owner.
-- From the owner or the owner's own bots: the bot starts at once.
-- From anyone else (a colleague assigning a task, outside mail): `waiting_owner` until the owner presses Start, unless the sender is in the bot's `accepts_from` scope.
-- Every run is held to Ask mode. A reply or result going to anyone but the owner needs approval unless the sender is the owner or the owner's bot.
+- Who shaped the work (`partiesOf`) is matched to the owner's rules for the bot, one row per source (`resolveRules`), and one decision takes the least trusting (`decideWork`): the bot starts at once, waits (`waiting_owner`) until the owner presses Start, or never takes it.
+- Every run is held to Ask mode for actions that change things, whatever the rules say. A reply or result going to anyone but the owner waits for the owner's yes unless the rule says its results post.
 - Each piece of work runs in its own chat with memory off.
 
-For a task, the sender is everyone who shaped it: whoever assigned it and everyone who wrote its title and notes (an agent or app writing for someone counts as someone else), and for a subtask everyone who shaped its parent. The least trusted of them decides:
+For a task, the parties are everyone who shaped it: whoever assigned it and everyone who wrote its title and notes (an agent or app writing for someone counts as an app, and the person too when it is not the owner), and for a subtask everyone who shaped its parent. The portal says who each is (`parties`, it alone knows the org); the Agent caps it by its own check of the assigner. The rules, with their defaults (the behaviour before rules):
 
-| source   | who shaped it                                                                  | starts | results to others |
-| -------- | ------------------------------------------------------------------------------ | ------ | ----------------- |
-| any      | only the owner and the owner's own bots (local)                                | now    | free              |
-| mail     | a sender on "Also accept mail from" (local only)                               | now    | ask               |
-| task     | the owner's or inside `accepts_from` (every assigner and writer, up the parents) | now    | ask               |
-| task     | anyone outside `accepts_from`, remote, or an agent or app writing for someone  | owner  | ask               |
-| trigger  | the owner's device                                                             | now    | free              |
-| personal | the owner's own board, written by the owner                                    | now    | free              |
-| personal | the owner's own board, written by an app or an agent (Team board's actions)    | owner  | ask               |
-| any      | anyone else, remote, or unknown                                                | owner  | ask               |
+| row         | who                                                                              | default start | default results to others |
+| ----------- | -------------------------------------------------------------------------------- | ------------- | ------------------------- |
+| `own`       | the owner's own tasks and mail, the owner's other bots, the owner's personal board | start         | post                      |
+| `teammate`  | a task the owner gave the bot that someone else on the board wrote or edited      | ask           | hold                      |
+| `colleague` | a colleague assigned it (only while the org shares bots, and only colleagues `accepts_from` covers) | ask | hold          |
+| `app`       | tasks and mail an app or an agent wrote or assigned for someone; per app id, a row of its own | ask | hold                 |
+| `org_mail`  | mail from people in the owner's org (a sender on "Also accept mail from" starts it) | ask         | hold                      |
+| `federated` | mail from other orgs or portals, and anyone remote                                | ask           | hold                      |
+| `schedule`  | the bot's schedules and triggers on the owner's device                            | start         | post                      |
+| (fixed)     | the portal's own notice (`system:`)                                               | never         | (none)                    |
+| (fixed)     | any other person, or anyone the gate cannot name                                  | ask           | hold                      |
+
+An app's own row replaces the `app` row only for what that app wrote, by an id its host named (`viaApp` on the portal, `app:<id>` on a personal board), never an agent's name for itself; it never lifts a person's row. `federated` set to start with results posting needs the owner's confirm (`confirm_required`). `never` fails a task (`not_accepted`), skips mail and refuses a trigger, the owner's Start included. A bot from before rules that started on its own for its team or org (`accepts_from`) starts on teammates' and colleagues' tasks, results held. The rules are stored with the bot (`botWorkRules`) and set only by the person, in Bot Studio or `agent.bot.work.v1 {op: "rules"}`; the `colleague` row's start is mirrored to the registration (`colleagues`), where the portal acts on `never`.
 
 ### Running with the window closed
 
 The host already follows the portal feed with no window open. It gains a small router: for work addressed to a bot this host's user owns, it calls the Agent worker's `agent.bot.trigger.v1` headless, the path Recipes heartbeats use. The window-open mail watcher becomes a fallback. Headless runs keep their 10-minute cap. A run that needs approval is left at `waiting_owner`, never auto-approved.
+
+A personal board has no portal: its work is in Team board's own storage on the device. The router follows the host's storage events too: a change to a local workspace's personal board, the host's start and a sweep every five minutes wake Team board's driver (`teamboard.personal.work.v1`) headless. The driver claims by compare-and-set on the board's storage key, with the same claim, heartbeat and 15-minute reclaim as the portal, and runs each task through the Agent's gate.
 
 ### Reporting back
 
@@ -127,7 +137,10 @@ A bot with "May assign work" gets a `task_assign` tool. It may assign only to th
 - **Lead bot.** `task_assign` (offered on work runs of a bot with `botMayAssign`, free when the owner gave the task, else approved): only the owner's other registered bots, depth ≤ 3, and its hop (`handoffDepth = depth`) counts toward `MAX_HANDOFF_DEPTH`. The portal enforces the same (`as`, `parentId`, `subtask_depth`).
 - **Team board** no longer calls `agent.bot.trigger.v1` from the task sheet, and the device-local `bot-assign:` migration is gone. Organisation boards offer registered bots (`memberLabel`); cards and the sheet show the work. A personal board queues bot tasks locally (`personalBoard().work`, the same transitions) and runs them through `agent.bot.work.v1 {op: "personal"}`.
 - **Personal boards.** A personal task records who wrote its title and notes (`writtenBy`: `me` on the board, else `app:<id>`, `agent` or `external:<name>` from Team board's actions, never dropped) and who gave it to the bot (`assignedVia`, the same way); one the owner alone did not write and assign waits for the owner's Start in its sheet, and the Agent refuses `op: "personal"` on it unless told the owner started it. Tasks saved before writers were kept wait too (unknown); the board's seeded tasks are its own.
-- **Not done.** A personal board's queue runs only while its view is open. A held report's text is on one device only (another device's Work page cannot post it; turning it down works anywhere). Headless runs that need approvals end at `waiting_owner`; the owner's Start reruns the task in the view. A give-back's backoff is kept in the router's memory (a restart forgets it). Comments on a task are not part of what the bot reads, so they are not counted as writing; custom field values are not read either. The register does not follow a bot renamed or deleted in the Agent. A lead bot's fan-out is bounded only by depth and the bot's runs per hour. `ControllerWork` has no view test (the Work page's held report has one, `work-view.test.tsx`; the harness drives Start and Post through the worker action).
+- **Sharing and rules (2026-11-19).** `orgs.shared_bots` (null: the portal's `portal_settings.shared_bots_default`, written at start from `PortalConfig::shared_bots` or `MINI_PORTAL_SHARED_BOTS`) is read by `service::bots::shared`; `members`, `validate_assignee` (skipped for the assignee a task already has), the task, comment and event labels (`Names::bot`, `event_label`) and the work view's `sharedBots` follow it, and `trust` treats a colleague's assignment as `other` while it is off. `tasks::work::parties` names who shaped a task (`PartySource`); `Writer::Via` carries the app id a host named (`via:<user>:<app>`), and `tasks.assigned_app` the assignment's. `org_bot_members.colleagues` (`StartRule`) is the mirrored colleague row. The Agent's gate is `decideWork` over `partiesOf` and `resolveRules` (core/work.ts); `runTask`, the mail watcher (`never` skips with `not_accepted`; the decision's results go in `MailTrigger.results`, which `mailSendPolicy` reads), `personalWork` and `fireBotTrigger` (`never`: `not_accepted`; `ask`: `waits_for_owner` unless the person fires it) all call it. Team board no longer pre-judges a personal task: the Agent's refusal (`waits_for_owner`, `not_accepted`) moves it.
+- **Held reports on the portal.** `task_held_reports(task_id, run, hash, body)`, written in the same transaction as `→ waiting_owner (result)` with the body checked against `reportHash` (at most 4000 characters), deleted on every other move and on reassigning (`set_task_assignment`); only the work view reads it (`work.held.body`). `heldReport` prefers the portal's copy (its hash checked) and falls back to the device's, so any of the owner's devices shows, edits and posts it. A personal board holds a report its rules hold in Team board's storage (`personal:held:<workspace>:<task>`, not on the board, so an app listing the board does not see it); the task sheet posts it as read or turns it down.
+- **Personal boards headless.** `botwork::spawn_personal` follows `storage.changed` of `dev.mini.teamboard` for `personal:board:` keys in `local:` workspaces (and wakes every local workspace at start and every five minutes), and invokes `teamboard.personal.work.v1` as Team board when Team board and the Agent are both there. Team board's board writes are compare-and-set on its one key (`KvStore.compareExchange`, view and worker alike; an older host without it writes as before), and a change that changes nothing writes nothing, so the router is not woken by its own look. Claims carry the driver's `host` and `claimedAt`, are renewed every minute while the Agent runs, and are taken back after 15 minutes; a run whose claim another driver took posts nothing. The headless driver never sends `started`.
+- **Not done.** Headless runs that need approvals end at `waiting_owner`; the owner's Start reruns the task in the view. A give-back's backoff is kept in the router's memory (a restart forgets it). Comments on a task are not part of what the bot reads, so they are not counted as writing; custom field values are not read either. The register does not follow a bot renamed or deleted in the Agent. A lead bot's fan-out is bounded only by depth and the bot's runs per hour. `ControllerWork` has no view test (the Work page's held report has one, `work-view.test.tsx`; the harness drives Start and Post through the worker action).
 
 ## 3. Federation
 
@@ -142,7 +155,7 @@ Rejected: relaxing the membership check for same-portal cross-org and writing se
 - **Kinds.** Mail and DMs first. Channels later, with the creating portal as the only writer.
 - **Hops.** The receiver recomputes hops itself and takes the higher of its own count and the sender's claim, refusing past 8.
 - **Rate limits.** Per remote portal and per remote sender, at the inbox (as built, also per receiving org, recipient and new conversation, and overall).
-- **Bots.** Remote senders never start a bot on their own. Their mail waits for the owner as above.
+- **Bots.** Remote senders never start a bot on their own unless its owner set the `federated` rule to start (§ 2, the rules; with results posting freely only after confirming the risk). By default their mail waits for the owner as above.
 
 ### As built (PR D)
 
