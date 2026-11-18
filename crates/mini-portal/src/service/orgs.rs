@@ -653,6 +653,14 @@ pub fn accept_invite(tx: &mut dyn Tx, user: &User, token: &str) -> MiniResult<Va
         .ok_or_else(|| MiniError::not_found("Organization not found."))?;
     let member = match tx.org_member(&org.id, &user.id)? {
         Some(m) if m.status == MemberStatus::Active => m,
+        // Coming back before a scheduled offboarding is final calls it off; their row (role, title, manager) stays.
+        Some(mut m) if m.status == MemberStatus::Offboarding => {
+            m.status = MemberStatus::Active;
+            m.offboard_at = None;
+            m.transfer_to = None;
+            tx.upsert_org_member(&m)?;
+            m
+        }
         _ => {
             let m = OrgMember {
                 org_id: org.id.clone(),

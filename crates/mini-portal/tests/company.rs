@@ -479,3 +479,25 @@ fn a_demoted_admin_loses_a_lead_they_held_only_as_admin() {
     let row = audit_actions(&p, &c).into_iter().find(|r| r["detail"]["leadLeft"] == c.dee.1.as_str()).expect("the cleared lead is audited");
     assert_eq!(row["action"], "project.update");
 }
+
+/// Accepting an invite while an offboarding is scheduled calls the offboarding off and keeps the person's row: their
+/// role, title and manager stay.
+#[test]
+fn accepting_an_invite_while_leaving_keeps_title_and_manager() {
+    let p = start();
+    let c = company(&p);
+    p.ok(member(&p, &c, &c.ana.1, json!({"title": "Staff engineer", "managerUserId": c.cai.1, "role": "developer"})));
+    let soon = mini_portal::mini_contract::now_ms() + 3_600_000;
+    p.ok(p.post(&format!("/orgs/{}/members/{}/offboard", c.w.org, c.ana.1), &c.w.op, json!({"at": soon, "transferTo": c.cai.1})));
+    let inv = p.ok(p.post(&format!("/orgs/{}/invites", c.w.org), &c.w.op, json!({"email": "ana@acme.test", "role": "member"})));
+    p.ok(p.post("/invites/accept", &c.ana.0, json!({"token": inv["token"]})));
+    let all = p.ok(p.get(&format!("/orgs/{}/members", c.w.org), &c.w.op));
+    let ana = all["members"].as_array().unwrap().iter().find(|m| m["userId"] == c.ana.1.as_str()).unwrap().clone();
+    assert_eq!(
+        (ana["status"].as_str(), ana["role"].as_str(), ana["title"].as_str(), ana["managerUserId"].as_str()),
+        (Some("active"), Some("developer"), Some("Staff engineer"), Some(c.cai.1.as_str())),
+        "{ana}"
+    );
+    assert_eq!((ana["offboardAt"].clone(), ana["transferTo"].clone()), (Value::Null, Value::Null));
+    assert_eq!(sweep(&p, soon + 1), 0, "the offboarding is off");
+}
