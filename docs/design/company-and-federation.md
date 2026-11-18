@@ -1,6 +1,6 @@
 # Company structure, bot work and federation (design)
 
-Date: 2026-11-18. Status: building, as stacked PRs on top of `collab-framework` (PR #1).
+Date: 2026-11-18. Status: building, as stacked PRs on top of `collab-framework` (PR #1). Federation (PR D): built, see § 3 As built.
 
 ## Goal
 
@@ -103,6 +103,22 @@ Rejected: relaxing the membership check for same-portal cross-org and writing se
 - **Hops.** The receiver recomputes hops itself and takes the higher of its own count and the sender's claim, refusing past 8.
 - **Rate limits.** Per remote portal and per remote sender, at the inbox.
 - **Bots.** Remote senders never start a bot on their own. Their mail waits for the owner as above.
+
+### As built (PR D)
+
+The wire format and routes are in docs/PORTAL_API.md § Federation; operator setup in docs/DISTRIBUTION.md. Code: `crates/mini-portal/src/federation/` (`policy`, `keys`, `sign`, `net`, `wire`, `inbox`, `outbox`, `routes`).
+
+- **Switch.** `--federation` / `MINI_PORTAL_FEDERATION=1`, off by default, also for two orgs of one portal. Another portal is reached only with an HTTPS `--public-url` without a path; without one the portal federates its own orgs only (`federation_unavailable`). `--federation-insecure-local` allows HTTP and local peers and takes the host from the listen address; only with it does `MINI_PORTAL_FEDERATION_RETRY_MS` shorten the first retry (the harness restarts a peer).
+- **Policy.** `fed_org_policy(enabled, allow, deny)`; entries `*`, `host[:port]`, `host/slug`, `local`, `local/slug`; deny wins; empty allow admits nobody. Outbound to another portal checks the host only (that portal picks the receiving org), inbound checks `<origin>/<slug>`. `fed_user_settings.receive_org_id`, default the oldest active org. Routes `GET/PUT /orgs/{org}/federation` (owner, admin edit; members read) and `GET/PUT /me/federation`. Portal app: Organisation > "Mail outside the organisation"; Home shows the person's address and receiving org.
+- **Identity.** `federation-keys.json` (0600 on Unix), `mini portal federation-key --rotate` keeps the old key with `notAfter`. A key verifies only signatures `created` at or before its `notAfter`. Peer keys are cached up to 7 days; an unknown key id, or a failed fetch, is fetched again at most once a minute.
+- **Signing.** Label `fed`, components exactly `@method`, `@target-uri` (the receiver's own inbox URL, not the request's Host), `content-digest`; parameters `created`, `nonce`, `keyid="<host>#<id>"`, `alg="ed25519"`. Known-answer test against RFC 9421 § B.2.6. Nonces are stored (`fed_nonces`) for twice the skew window, so a replay is refused across a restart too.
+- **Copies.** A conversation copy records its origin `<host>/<id>` (`local/<id>` for an org here) in `fed_conversations`; a stored message records `<origin>/<message id>` in `fed_messages` (unique per copy). The inbox finds a recipient's copy in the org already holding the conversation with them, else their receiving org; it finds the copy by origin, a DM also by its two members (two people who wrote first both ways get one DM), and writing into a conversation that started on the receiver takes being its member. Members of a new copy are the local recipients and the sender; later senders join (the brief's union). Consequence: someone copied on a third portal does not see the other recipients' answers (reply, not reply-all).
+- **Outside members.** Remote addresses carry a host; a person of another org here is a bare local address, so `fed_outside` records whom a conversation was opened to. A former org member is never one, and gets nothing through the loopback. Outside members are allowed in mail and DMs only, org-wide (`federation_kind`, `federation_scope`). Tasks stay local: a remote assignee is still `federation_disabled`.
+- **Delivery.** One `fed_outbox` row per destination (`local` or a host), written after the message so a `clientId` retry never queues twice. One pass at a time (worker and tests), woken by each send and every 30 s, never holding a transaction across HTTP; the loopback stores the copy and marks the row delivered in one transaction. Refusals and give-up post a notice: written as the sender, with the failed message's hops and `replyTo`, recorded in `fed_notices`, never sent on; the Agent skips it.
+- **Hops.** The receiver counts with `hops_for` (a remote bot address works as a string in `message_latest_bot_to`) and keeps the higher of that and the claim.
+- **Rate limits.** The existing token-bucket limiter gains `fed-inbox` (per client address, before verification, so a forged keyid cannot drain a real peer's bucket), `fed-portal` (`local/<slug>` for the loopback) and `fed-sender`; `429` carries `Retry-After`, which the outbox honours.
+- **Isolation.** Copies are ordinary rows of the receiving org; inbound messages create no notifications (people mentions never resolve to remote users), and names of remote addresses are never looked up locally. The portal operator, who acts as an owner of every org, can still read any org's conversations they are a member of, as before.
+- **Agent.** `mailStartsBot` refuses any address with a host first, so even a stored "Also accept mail from" cannot start a bot for remote mail; the watcher skips notices. The gate change stays in `mail.ts` for C's `work.ts` to absorb.
 
 ## Delivery as stacked PRs
 
