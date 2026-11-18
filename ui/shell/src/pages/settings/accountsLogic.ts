@@ -34,14 +34,28 @@ export function normalisePortalUrl(input: string): string | undefined {
   }
 }
 
-/** `create` is a first-time sign-up with no invite (`register: true`); it only works on a portal that allows self-serve sign-up. */
-export interface ConnectForm { mode: "signin" | "invite" | "create"; portal: string; email: string; password: string; name: string; invite: string }
+/** Loopback IP literals accepted by the local portal listener, including expanded IPv6. */
+export function isLoopbackIp(host: string): boolean {
+  if (host.startsWith("[")) {
+    try { return new URL(`http://${host}`).hostname === "[::1]"; } catch { return false; }
+  }
+  const octets = host.split(".");
+  return octets.length === 4 && octets[0] === "127" && octets.every((v) => /^(0|[1-9]\d{0,2})$/.test(v) && Number(v) <= 255);
+}
+
+/** Create registers without an invite and can use a setup code for the first operator. */
+export interface ConnectForm { mode: "signin" | "invite" | "create"; portal: string; email: string; password: string; name: string; invite: string; setupCode?: string }
 
 export function validateConnect(f: ConnectForm): Partial<Record<keyof ConnectForm, string>> {
   const e: Partial<Record<keyof ConnectForm, string>> = {};
   const inv = f.mode === "invite" ? parseInvite(f.invite) : undefined;
   if (f.mode === "invite" && !inv) e.invite = "Paste the invite link or token you were sent.";
-  if (!normalisePortalUrl(f.portal) && !inv?.portalUrl) e.portal = "Enter the portal address, like acme.mini.host.";
+  const portal = normalisePortalUrl(f.portal);
+  if (!portal && !inv?.portalUrl) e.portal = "Enter the portal address, like acme.mini.host.";
+  if (f.mode === "create" && f.setupCode?.trim() && portal?.startsWith("http://")) {
+    const { hostname } = new URL(portal);
+    if (hostname !== "localhost" && !isLoopbackIp(hostname)) e.portal = "Use your portal’s HTTPS address to register its first operator.";
+  }
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(f.email.trim())) e.email = "Enter your email address.";
   const registering = f.mode !== "signin";
   if (f.password.length < (registering ? 8 : 1)) e.password = registering ? "Use at least 8 characters." : "Enter your password.";
@@ -54,7 +68,10 @@ export function connectBody(f: ConnectForm) {
   const inv = f.mode === "invite" ? parseInvite(f.invite) : undefined;
   const portalUrl = normalisePortalUrl(f.portal) ?? inv?.portalUrl ?? "";
   const base = { portalUrl, email: f.email.trim(), password: f.password };
-  if (f.mode === "create") return { ...base, name: f.name.trim(), register: true };
+  if (f.mode === "create") {
+    const setupCode = f.setupCode?.trim();
+    return { ...base, name: f.name.trim(), register: true, ...(setupCode ? { setupCode } : {}) };
+  }
   return inv ? { ...base, inviteToken: inv.token, name: f.name.trim() } : base;
 }
 

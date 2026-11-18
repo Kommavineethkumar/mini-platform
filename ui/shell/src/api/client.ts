@@ -318,7 +318,7 @@ export const api = {
 
   // accounts
   accounts: () => req<any[]>("GET", "/api/v1/accounts"),
-  connectAccount: (b: { portalUrl: string; email: string; password: string; inviteToken?: string; name?: string; register?: boolean }) => req<any>("POST", "/api/v1/accounts", b),
+  connectAccount: (b: { portalUrl: string; email: string; password: string; inviteToken?: string; name?: string; register?: boolean; setupCode?: string }) => req<any>("POST", "/api/v1/accounts", b),
   removeAccount: (id: string) => req("DELETE", `/api/v1/accounts/${id}`),
   /** The portal Mini manages on this computer (`mini portal` in the background). */
   localPortal: () => req<LocalPortalStatus>("GET", "/api/v1/portal/local"),

@@ -197,22 +197,74 @@ describe("Model step: zero-config", () => {
 });
 
 describe("Team portal: 1-click launcher", () => {
-  it("starts a seeded portal on this computer and connects to it with the setup code", async () => {
-    vi.spyOn(api, "localPortal").mockResolvedValue({ running: false, dataDir: "~/Mini/portal" });
-    const start = vi.spyOn(api, "localPortalStart").mockResolvedValue({ running: true, listenUrl: "http://127.0.0.1:7420", dataDir: "~/Mini/portal", pid: 42, setupCode: "ABCD-1234" });
-    const onConnect = vi.fn();
-    await act(() => { render(h(PortalHelp, { ...ctx({ start: "portal" }), onConnect }), root); });
+  const field = (label: string) => {
+    const id = [...root.querySelectorAll("label")].find((el) => el.textContent === label)?.htmlFor;
+    const input = id && document.getElementById(id);
+    if (!(input instanceof HTMLInputElement)) throw new Error(`Missing field: ${label}`);
+    return input;
+  };
+  const fill = async (label: string, value: string) => {
+    await act(() => {
+      const input = field(label);
+      input.value = value;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  };
+  const openPortalSetup = async () => {
+    await act(() => { render(h(OnboardingPage, { toast: vi.fn(), navigate: vi.fn(), openApp: vi.fn() }), root); });
+    await click(root.querySelector('[data-mode="portal"] button'));
+    await click(button("Continue"));
     await settle();
-    const seed = document.querySelector('.onb-check input[type="checkbox"]') as HTMLInputElement;
-    expect(seed.checked).toBe(true);
-    expect((document.querySelector('input[name="portal-listen"]') as HTMLInputElement).value).toBe("127.0.0.1:7420");
-    expect(document.querySelector("details.onb-more summary")!.textContent).toBe("Hosting on a remote server?");
-    expect(document.querySelector("details.onb-more")!.textContent).toContain("mini portal --data ~/mini-portal --listen 127.0.0.1:7420 --seed-demo");
-    await click(button("Start & Connect Portal"));
+  };
+
+  it("starts a new portal and submits its setup code with the first operator account", async () => {
+    mockHost();
+    vi.spyOn(api, "localPortal").mockResolvedValue({ running: false, dataDir: "" });
+    const start = vi.spyOn(api, "localPortalStart").mockResolvedValue({ running: true, listenUrl: "http://127.0.0.1:7444", dataDir: "", setupCode: "ABCD-1234" });
+    const register = vi.spyOn(api, "connectAccount").mockResolvedValue({ id: "operator" });
+    await openPortalSetup();
+    await fill("Listen address", "0.0.0.0:7444");
+    expect(button("Start local portal")?.disabled).toBe(true);
+    await fill("Listen address", "127.0.0.1:7444");
+    await click(button("Start local portal"));
     await settle();
-    expect(start).toHaveBeenCalledWith({ listen: "127.0.0.1:7420", seedDemo: true });
-    expect(onConnect).toHaveBeenCalledWith("http://127.0.0.1:7420", "ABCD-1234", true);
+    expect(start).toHaveBeenCalledWith({ listen: "127.0.0.1:7444", seedDemo: false });
+    expect(field("Setup code (optional)").value).toBe("ABCD-1234");
+    expect(localStorage.getItem(PROGRESS_KEY)).not.toContain("ABCD-1234");
+    await fill("Your name", "Sam");
+    await fill("Email", "sam@example.test");
+    await fill("Choose a password", "test-password");
+    await click(button("Create account"));
+    expect(register).toHaveBeenCalledWith({ portalUrl: "http://127.0.0.1:7444", email: "sam@example.test", name: "Sam", password: "test-password", register: true, setupCode: "ABCD-1234" });
     auditAria();
+  });
+
+  it("keeps the local operator code out of a different portal and the server handoff", async () => {
+    vi.spyOn(api, "localPortal").mockResolvedValue({ running: true, dataDir: "", listenUrl: "http://127.0.0.1:7444", setupCode: "LOCAL-CODE" });
+    const start = vi.spyOn(api, "localPortalStart");
+    await openPortalSetup();
+    await click(button("Connect to portal"));
+    await fill("Portal address", "https://team.example.test");
+    expect(field("Setup code (optional)").value).toBe("");
+    await click(button("Back"));
+    await click(button("Team server"));
+    expect(text()).toContain("--public-url https://mini.example.com");
+    await click(button("Enter portal address"));
+    expect(field("Portal address").value).toBe("");
+    await click(button("Create an account"));
+    expect(field("Setup code (optional)").value).toBe("");
+    const register = vi.spyOn(api, "connectAccount");
+    await fill("Portal address", "http://team.example.test");
+    await fill("Your name", "Sam");
+    await fill("Email", "sam@example.test");
+    await fill("Choose a password", "test-password");
+    await fill("Setup code (optional)", "SERVER-CODE");
+    await click(button("Create account"));
+    expect(text()).toContain("Use your portal’s HTTPS address");
+    expect(register).not.toHaveBeenCalled();
+    await click(button("Back"));
+    expect(button("Team server")?.getAttribute("aria-selected")).toBe("true");
+    expect(start).not.toHaveBeenCalled();
   });
 
   it("shows why a start failed", async () => {
@@ -221,10 +273,25 @@ describe("Team portal: 1-click launcher", () => {
     const onConnect = vi.fn();
     await act(() => { render(h(PortalHelp, { ...ctx({ start: "portal" }), onConnect }), root); });
     await settle();
-    await click(button("Start & Connect Portal"));
+    await click(button("Start local portal"));
     await settle();
     expect(onConnect).not.toHaveBeenCalled();
     expect(text()).toContain("address in use");
+  });
+});
+
+describe("Relay after setup", () => {
+  it("finishes onboarding and opens Relay setup without starting a tunnel", async () => {
+    mockHost();
+    const start = vi.spyOn(api, "startRelay");
+    const c = ctx();
+    localStorage.setItem(PROGRESS_KEY, JSON.stringify({ v: 1, start: "me", step: "done" }));
+    await act(() => { render(h(Done, { ...c, picked: [] }), root); });
+    await settle();
+    await click(button("Set up remote access"));
+    expect(c.navigate).toHaveBeenCalledWith("relay");
+    expect(start).not.toHaveBeenCalled();
+    expect(localStorage.getItem(PROGRESS_KEY)).toBeNull();
   });
 });
 

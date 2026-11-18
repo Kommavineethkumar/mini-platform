@@ -1,7 +1,7 @@
 // Accounts and organisations (PM4): connected portals, connect / join, leave, what the org manages.
 import { useState } from "preact/hooks";
 import type { AccountNode, ContextsTree } from "@mini/types";
-import { Avatar, Button, Dialog, Empty, ErrorNote, Field, Icon, Locked, Pill, Segmented, textPx } from "@mini/kit";
+import { Avatar, Button, Dialog, Empty, ErrorNote, Field, Icon, Locked, Pill, Segmented } from "@mini/kit";
 import { api } from "../../api/client";
 import { apps as appsSignal, refreshApps, refreshContexts, rulesTick, switchContext } from "../../state";
 import { useContexts } from "../common/data";
@@ -85,7 +85,14 @@ export function useConnect(initial: Partial<ConnectForm> | undefined, onDone: (m
   const [f, setF] = useState<ConnectForm>({ mode: "signin", portal: "", email: "", password: "", name: "", invite: "", ...initial });
   const [errs, setErrs] = useState<ReturnType<typeof validateConnect>>({});
   const act = useAction();
-  const set = (patch: Partial<ConnectForm>) => { setF((x) => ({ ...x, ...patch })); setErrs({}); };
+  const set = (patch: Partial<ConnectForm>) => {
+    setF((x) => {
+      const next = { ...x, ...patch };
+      if (next.portal !== x.portal) delete next.setupCode;
+      return next;
+    });
+    setErrs({});
+  };
   const go = async () => {
     const e = validateConnect(f);
     setErrs(e);
@@ -111,7 +118,8 @@ export function ConnectFields({ c }: { c: ReturnType<typeof useConnect> }) {
       <Field label="Email" type="email" value={f.email} onInput={(v) => set({ email: v })} error={errs.email} />
       <Field label={f.mode === "signin" ? "Password" : "Choose a password"} type="password" value={f.password} onInput={(v) => set({ password: v })} onEnter={go} error={errs.password}
         hint={<span style={{ display: "inline-flex", gap: 5, alignItems: "center" }}><Icon name="lock" size={12} />Your portal token is kept in the vault.</span>} />
-      {f.mode === "create" && <div class="muted" style={{ fontSize: textPx(12.5) }}>Creating an account works on portals that allow anyone to sign up. If this one is closed, ask for an invite.</div>}
+      {f.mode === "create" && <Field label="Setup code (optional)" type="password" value={f.setupCode ?? ""} onInput={(v) => set({ setupCode: v })} onEnter={go}
+        hint="Enter the portal’s setup code if you’re creating its first operator account. For open sign-up, leave this blank. If sign-up is closed, ask for an invite." />}
       <ErrorNote error={c.error} />
     </>
   );

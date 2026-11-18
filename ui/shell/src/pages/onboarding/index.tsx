@@ -10,15 +10,15 @@ import "./onboarding.css";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Breath, Button, Dialog, Empty, ErrorNote, Field, Icon, Pill, ProgressLine, Segmented, Spinner, Tile, textPx } from "@mini/kit";
 import type { CatalogEntry } from "@mini/types";
-import { api, type DataProtectionStatus, type InstallReview, type LocalPortalStatus, type ProviderDiscovery } from "../../api/client";
+import { api, type DataProtectionStatus, type InstallReview, type ProviderDiscovery } from "../../api/client";
 import { apps as appsSignal, contexts as contextsSignal, refreshApps, refreshContexts, switchContext } from "../../state";
-import { onboarded } from "../../state/store";
+import { onboarded, relaySessionId } from "../../state/store";
 import { humanError } from "../common/errors";
 import { useAction, useLoad } from "../common/hooks";
 import { type PageProps, leaveOnboarding } from "../common/shell";
 import { AppIcon, Code, ErrorState, Loading, Page } from "../common/ui";
 import { ConnectFields, useConnect } from "../settings/Accounts";
-import { connectLabel } from "../settings/accountsLogic";
+import { connectLabel, isLoopbackIp } from "../settings/accountsLogic";
 import { asMode, AGENT_MODES, type AgentMode, saveSetting } from "../settings/core";
 import { currentEngineId, onboardingCards, pickLabel, pickPlan, platformOf } from "../settings/engineLogic";
 import { switchWatcher } from "../settings/engineLive";
@@ -75,11 +75,12 @@ export function OnboardingPage(props: PageProps) {
   // Resume where the person left off, unless onboarding was finished before (then this is the tour, from the start).
   const saved = useMemo(() => (onboarded.value ? undefined : readProgress()), []);
   const [start, setStart] = useState<Start>(saved?.start ?? "me");
-  const [step, setStep] = useState<Step>(saved?.step ?? "welcome");
+  // Recheck the portal on resume. Its one-time operator code only lives in memory.
+  const [step, setStep] = useState<Step>(saved?.start === "portal" && saved.step === "account" ? "portal" : saved?.step ?? "welcome");
   const [express, setExpress] = useState<boolean>(saved?.express ?? false);
   const [picked, setPicked] = useState<string[] | undefined>(saved?.apps);
   const [name, setName] = useState<string>(saved?.name ?? DEFAULT_WORKSPACE);
-  const [portal, setPortal] = useState<{ url: string; setupCode?: string; fresh?: boolean }>({ url: "" });
+  const [portal, setPortal] = useState<{ initialPortal: string; setupCode?: string }>();
   const dir = useRef<1 | -1>(1);
   useEffect(() => { writeProgress({ v: 1, start, step, apps: picked, ...(express ? { express: true } : {}), name }); }, [start, step, picked, express, name]);
   const go = (s: Step, d: 1 | -1) => { dir.current = d; setStep(s); };
@@ -129,9 +130,9 @@ export function OnboardingPage(props: PageProps) {
             {step === "engine" && <BrowserEngine {...ctx} />}
             {step === "apps" && <Apps {...ctx} picked={picked} onPick={setPicked} />}
             {step === "model" && <ModelStep {...ctx} />}
-            {step === "account" && <Account {...ctx} initialPortal={portal.url} setupCode={portal.setupCode} fresh={portal.fresh} />}
+            {step === "account" && <Account {...ctx} {...(start === "portal" ? portal : undefined)} />}
             {step === "managed" && <Managed {...ctx} />}
-            {step === "portal" && <PortalHelp {...ctx} onConnect={(url, setupCode, fresh) => { setPortal({ url, setupCode, fresh }); next(); }} />}
+            {step === "portal" && <PortalHelp {...ctx} initialLocation={portal?.initialPortal === "" ? "server" : "local"} onConnect={(initialPortal, setupCode) => { setPortal({ initialPortal, setupCode }); next(); }} />}
             {step === "done" && <Done {...ctx} picked={picked} express={express} />}
           </div>
         </div>
@@ -173,18 +174,6 @@ const stepText = (c: Ctx) => `Step ${c.info.index - 1} of ${c.info.total - 1}`;
 
 /** An icon that settles in (scale and blur, no bounce) every time `k` changes: Copy -> Check, Installing -> Ready. */
 export const SwapIcon = ({ k, name, size = 13 }: { k: string; name: string; size?: number }) => <span key={k} class="onb-swap" aria-hidden="true"><Icon name={name} size={size} /></span>;
-
-/** A copy button whose icon swaps to a check for a moment. */
-export function CopyChip({ text, label = "Copy" }: { text: string; label?: string }) {
-  const [done, setDone] = useState(false);
-  const copy = async () => { try { await navigator.clipboard.writeText(text); setDone(true); setTimeout(() => setDone(false), 1600); } catch { /* clipboard blocked; the text is selectable */ } };
-  return (
-    <button type="button" class="onb-chip onb-press" onClick={() => void copy()} aria-label={done ? "Copied" : `${label} ${text}`}>
-      <SwapIcon k={done ? "ok" : "copy"} name={done ? "check" : "copy"} />
-      <span aria-live="polite">{done ? "Copied" : label}</span>
-    </button>
-  );
-}
 
 // ------------------------------------------------------------------ welcome: three cards, Quick start for "Just me"
 const MODES: { v: Start; icon: string; title: string; sub: string }[] = [
@@ -492,11 +481,11 @@ export function ModelStep(c: Ctx) {
 const kindLabelSafe = (k: string) => (PROVIDER_KINDS.some((p) => p.value === k) ? kindLabel(k as never) : k.charAt(0).toUpperCase() + k.slice(1));
 
 // ------------------------------------------------------------------ account (Join / portal)
-function Account(c: Ctx & { initialPortal?: string; setupCode?: string; fresh?: boolean }) {
+function Account(c: Ctx & { initialPortal?: string; setupCode?: string }) {
   const [busyAfter, setBusyAfter] = useState(false);
   const [problem, setProblem] = useState<string | undefined>();
   const before = (contextsSignal.value?.accounts ?? []).map((a) => a.id);
-  const conn = useConnect({ portal: c.initialPortal ?? "", mode: c.fresh ? "create" : c.start === "portal" ? "signin" : "invite" }, async (_msg, res) => {
+  const conn = useConnect({ portal: c.initialPortal ?? "", setupCode: c.setupCode, mode: c.setupCode ? "create" : c.start === "portal" ? "signin" : "invite" }, async (_msg, res) => {
     setBusyAfter(true);
     try {
       const tree = await api.contexts();
@@ -513,15 +502,8 @@ function Account(c: Ctx & { initialPortal?: string; setupCode?: string; fresh?: 
   });
   return (
     <Frame title={conn.f.mode === "invite" ? "Join your organisation" : conn.f.mode === "create" ? "Create your account" : "Sign in to your portal"}
-      sub={c.fresh ? "Your portal is running. The first account you create becomes its operator." : "Use the invite you were sent, sign in with your work account, or create an account if the portal allows it."} left={stepText(c)}
+      sub={conn.f.mode === "create" && conn.f.setupCode ? "Your portal is running. The first account you create becomes its operator." : "Use the invite you were sent, sign in with your work account, or create an account if the portal allows it."} left={stepText(c)}
       right={<><Button kind="ghost" onClick={c.back}>Back</Button><Button kind="primary" onClick={conn.go} disabled={conn.busy || busyAfter}>{connectLabel(conn.f.mode, conn.busy || busyAfter)}</Button></>}>
-      {c.setupCode && (
-        <div class="onb-code" role="note">
-          <span class="onb-eyebrow">Setup code</span>
-          <span class="mono onb-code-v">{c.setupCode}</span>
-          <CopyChip text={c.setupCode} />
-        </div>
-      )}
       <ConnectFields c={conn} />
       <ErrorNote error={problem} />
     </Frame>
@@ -571,57 +553,77 @@ function Managed(c: Ctx) {
 }
 
 // ------------------------------------------------------------------ team portal: 1 click on this computer, or the command for a server
-export function PortalHelp(c: Ctx & { onConnect: (portalUrl: string, setupCode?: string, fresh?: boolean) => void }) {
+export function PortalHelp(c: Ctx & { initialLocation?: "local" | "server"; onConnect: (portalUrl: string, setupCode?: string) => void }) {
+  const [location, setLocation] = useState(c.initialLocation ?? "local");
   const [listen, setListen] = useState(DEFAULT_LISTEN);
-  const [seedDemo, setSeedDemo] = useState(true);
-  const [st, setSt] = useState<LocalPortalStatus | undefined>();
+  const local = useLoad(() => api.localPortal(), []);
   const act = useAction();
-  useEffect(() => { void api.localPortal().then(setSt).catch(() => {}); }, []);
-  const problem = listenProblem(listen);
-  const running = !!st?.running;
-  const start = async () => {
-    if (problem) return;
-    const r = await act.run(() => api.localPortalStart({ listen: listen.trim(), seedDemo }));
-    if (!r || typeof r !== "object") return;
-    setSt(r);
-    if (r.running) c.onConnect(portalUrlOf(r, listen), r.setupCode ?? undefined, true);
-    else act.setError(r.lastError || "The portal did not start. Check the address is free and try again.");
+  const running = local.data?.running;
+  const listenIp = listen.trim().replace(/:\d+$/, "");
+  const problem = listenProblem(listen) ?? (isLoopbackIp(listenIp) ? undefined : "Use a loopback IP address, such as 127.0.0.1 or [::1].");
+  const connect = async () => {
+    // The account form collects the server address. A local listener is never its default.
+    if (location === "server") { c.onConnect(""); return; }
+    const st = running ? local.data : await act.run(() => api.localPortalStart({ listen: listen.trim(), seedDemo: false }));
+    if (!st) return;
+    if (st.running) c.onConnect(portalUrlOf(st, listen), st.setupCode ?? undefined);
+    else act.setError(st.lastError || "The portal did not start. Check the address and try again.");
   };
-  const status = act.busy ? "Starting the portal and waiting until it answers…"
-    : running ? `Running at ${portalUrlOf(st, listen).replace(/^https?:\/\//, "")}${st?.pid ? ` · process ${st.pid}` : ""}`
-    : st?.lastError ? `Last start failed: ${st.lastError}` : "";
+  const localBusy = location === "local" && (local.loading || act.busy);
   return (
-    <Frame title="Set up a team portal" sub="A portal runs Mini for a team: accounts, shared workspaces, the app catalog and approvals." left={stepText(c)}
-      right={<><Button kind="ghost" onClick={c.back}>Back</Button>
-        {running
-          ? <Button kind="primary" onClick={() => c.onConnect(portalUrlOf(st, listen), st?.setupCode ?? undefined, !!st?.setupCode)}>Connect to it<Icon name="right" size={13} /></Button>
-          : <Button kind="primary" onClick={() => void start()} disabled={act.busy || !!problem}>{act.busy ? "Starting..." : "Start & Connect Portal"}</Button>}
-      </>}>
-      <div class="onb-portal" data-running={running ? "1" : undefined}>
-        <div class="onb-portal-head">
-          <span class="onb-tile" aria-hidden="true"><Icon name="laptop" size={16} /></span>
-          <span class="onb-mode-tx"><b>Start a portal on this computer</b><span class="muted onb-desc">Mini runs it in the background and keeps its data in {st?.dataDir || "your Mini folder"}. People on your network can join at this address.</span></span>
-          {running && <Pill kind="ok" dot>Running</Pill>}
+    <Frame title="Set up a team portal" sub="Choose where to keep your team’s accounts, shared workspaces and app catalog." left={stepText(c)}
+      right={<><Button kind="ghost" onClick={c.back} disabled={act.busy}>Back</Button>
+        <Button kind="primary" onClick={() => void connect()} disabled={localBusy || (location === "local" && !running && !!problem)}>
+          {location === "server" ? "Enter portal address" : act.busy ? "Starting…" : running ? "Connect to portal" : "Start local portal"}
+          <Icon name="right" size={13} />
+        </Button></>}>
+      <fieldset style={{ border: 0, padding: 0, margin: 0 }} disabled={act.busy}>
+        <Segmented<"local" | "server"> label="Portal location" value={location} onChange={setLocation}
+          items={[{ value: "local", label: "This computer" }, { value: "server", label: "Team server" }]} />
+      </fieldset>
+      {location === "local" ? (
+        <div class="onb-portal" data-running={running ? "1" : undefined}>
+          <div class="onb-portal-head">
+            <span class="onb-tile" aria-hidden="true"><SwapIcon k="local" name="laptop" size={16} /></span>
+            <span class="onb-mode-tx"><b>Local portal</b><span class="muted onb-desc">Only this computer can connect. Mini keeps the portal data in {local.data?.dataDir || "your Mini folder"}.</span></span>
+            {running && <Pill kind="ok" dot>Running</Pill>}
+          </div>
+          {running ? <div class="mono">{local.data?.listenUrl}</div> : (
+            <Field label="Listen address" name="portal-listen" value={listen} onInput={setListen} mono error={problem} disabled={localBusy}
+              onEnter={() => { if (!localBusy && !problem) void connect(); }} hint="Use a loopback IP address and port, such as 127.0.0.1:7420." />
+          )}
+          {localBusy && <div class="muted onb-fine" role="status"><Spinner size={10} />{act.busy ? "Waiting for the portal to start…" : "Checking for a running portal…"}</div>}
+          <ErrorNote error={act.error ?? local.data?.lastError ?? undefined} />
         </div>
-        <Field label="Listen address" name="portal-listen" value={listen} onInput={setListen} mono error={problem} disabled={act.busy || running} onEnter={() => void start()} hint="Use 0.0.0.0:7420 to let others on your network reach it." />
-        <label class="onb-check onb-press">
-          <input type="checkbox" checked={seedDemo} disabled={act.busy || running} onChange={(e) => setSeedDemo((e.target as HTMLInputElement).checked)} />
-          <span class="onb-check-box" aria-hidden="true"><SwapIcon k={seedDemo ? "on" : "off"} name={seedDemo ? "check" : "minus"} size={11} /></span>
-          <span class="onb-mode-tx"><b>Seed sample team workspace & board</b><span class="muted onb-desc">A sample team, workspace and Team Board, so the portal feels alive right away. Remove them any time.</span></span>
-        </label>
-        <div class="muted onb-fine" role="status" aria-live="polite">{act.busy && <Spinner size={10} />} {status}</div>
-        {st?.setupCode && <div class="onb-code"><span class="onb-eyebrow">Setup code</span><span class="mono onb-code-v">{st.setupCode}</span><CopyChip text={st.setupCode} /></div>}
-      </div>
-      <ErrorNote error={act.error} />
-      <details class="onb-more">
-        <summary>Hosting on a remote server?</summary>
-        <div class="onb-more-body">
-          <div style={{ fontSize: "var(--fs-body)" }}>Run this on the server, then connect to its address from here:</div>
-          <Code copy>{portalCommand(listen, seedDemo)}</Code>
-          <div class="muted onb-desc" style={{ fontSize: textPx(12.5), lineHeight: 1.5 }}>The first person to register becomes the operator. Add <span class="mono">--public-url https://mini.example.com</span> when others reach it by name.</div>
-          <div><Button size="sm" onClick={() => c.onConnect(portalUrlOf(undefined, listen))}>My portal is running elsewhere</Button></div>
+      ) : (
+        <div class="onb-portal">
+          <div class="onb-portal-head">
+            <span class="onb-tile" aria-hidden="true"><SwapIcon k="server" name="server" size={16} /></span>
+            <span class="onb-mode-tx"><b>Connect to a team server</b><span class="muted onb-desc">Have a portal already? Continue with the address your team uses.</span></span>
+          </div>
+          <details class="onb-more">
+            <summary>Start a new portal on a server</summary>
+            <div class="onb-more-body">
+              <div>Replace the example hostname with yours. Run this on the server and point its HTTPS reverse proxy at {DEFAULT_LISTEN}.</div>
+              <Code copy>{portalCommand(DEFAULT_LISTEN, false) + " --public-url https://mini.example.com"}</Code>
+              <div class="muted onb-desc">Keep the setup code printed in the terminal. At your portal address, choose Create an account and enter the code to become the operator.</div>
+              <div class="muted onb-desc">For a Linux service, the Mini source includes a systemd unit and environment file in <span class="mono">packaging/systemd</span>.</div>
+            </div>
+          </details>
+          <details class="onb-more">
+            <summary>Run the portal with Docker</summary>
+            <div class="onb-more-body">
+              <div>From the Mini source directory on your server, replace the example hostname and run these commands. Point your HTTPS reverse proxy at {DEFAULT_LISTEN}.</div>
+              <Code copy>{[
+                "docker build -f packaging/docker/Dockerfile -t mini-portal .",
+                "docker run -d --name mini-portal --restart unless-stopped -p 127.0.0.1:7420:7420 -v mini-portal:/data -e MINI_PORTAL_PUBLIC_URL=https://mini.example.com mini-portal",
+                "docker logs mini-portal",
+              ].join("\n")}</Code>
+              <div class="muted onb-desc">The volume keeps your portal data across restarts. Use the setup code from the logs to create the first account.</div>
+            </div>
+          </details>
         </div>
-      </details>
+      )}
     </Frame>
   );
 }
@@ -749,7 +751,10 @@ export function Done(c: Ctx & { picked?: string[]; express?: boolean }) {
           ].map((r) => <div><span class="muted" style={{ display: "flex", paddingTop: 2 }}><Icon name={r.icon} size={14} /></span><span class="onb-desc">{r.text}</span></div>)}
         </div>
       )}
-      <div class="onb-pills"><RecoveryPill toast={c.toast} /></div>
+      <div class="onb-pills">
+        <RecoveryPill toast={c.toast} />
+        {!busy && !relaySessionId.value && <Button size="sm" icon="link" onClick={() => { finish(); c.navigate("relay"); }}>Set up remote access</Button>}
+      </div>
       {errors.map((n) => <ErrorNote error={n} />)}
       {reviews && <CombinedReview reviews={reviews} onClose={() => finishReview([], true)} onDone={(failed) => finishReview(failed, false)} />}
     </Frame>
