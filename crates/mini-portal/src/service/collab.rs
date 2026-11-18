@@ -332,6 +332,14 @@ pub fn presence(tx: &mut dyn Tx, user: &User, p: &RoomPath, body: Value) -> Mini
         return Err(MiniError::invalid("Presence needs a session."));
     };
     let bye = peer.remove("bye") == Some(Value::Bool(true));
+    // `live`: what an app shares while it lasts (an in-flight drag). Relayed like the rest, never stored.
+    match peer.get("live") {
+        None | Some(Value::Object(_)) => {}
+        Some(Value::Null) => {
+            peer.remove("live");
+        }
+        Some(_) => return Err(MiniError::invalid("Presence live must be an object.")),
+    }
     peer.insert("id".into(), json!(user.id));
     peer.insert("name".into(), json!(user.name));
     peer.insert("role".into(), json!(perm::collab_role(&roles)));
