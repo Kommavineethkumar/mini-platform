@@ -9,6 +9,8 @@
 <meta name="description" content="Reconnect to your Mini from anywhere.">
 <title>Mini Relay</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" sizes="192x192" href="/mini-relay-192.png">
+<link rel="manifest" href="/manifest.webmanifest">
 <link rel="stylesheet" href="/vendor/mini-tokens.css">
 <link rel="stylesheet" href="/relay.css">
 <script src="/theme.js"></script>
@@ -17,6 +19,11 @@
 <div class="app" id="app" data-view="home">
   <header class="band">
     <a class="brand" href="#/" aria-label="Mini Relay home"><span class="mark" aria-hidden="true">m</span><span class="brand-t">Mini</span><span class="brand-s">Relay</span></a>
+    <button class="btn" type="button" popovertarget="install-help">Add to Home Screen</button>
+    <div id="install-help" popover>
+      <p>On iPhone or iPad, open Mini Relay in Safari and choose Share → Add to Home Screen.</p>
+      <p>On Android, open the Chrome menu and choose Add to Home screen or Install app.</p>
+    </div>
   </header>
   <nav class="side" id="side" aria-label="Your computers"></nav>
   <main class="pane" id="pane" tabindex="-1"></main>
