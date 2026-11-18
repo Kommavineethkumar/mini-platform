@@ -11,6 +11,7 @@ pub mod messages;
 pub mod oidc;
 pub mod orgs;
 pub mod packages;
+pub mod people;
 pub mod project_management;
 pub mod projects;
 pub mod skills;

@@ -8,7 +8,7 @@ use crate::model::*;
 use crate::perm::{self, Perm, Target};
 use crate::ratelimit::{Class, RateLimiter, RateLimits};
 use crate::scan;
-use crate::service::{self, admin, orgs, packages, Caller, DeviceIn};
+use crate::service::{self, admin, orgs, packages, people, Caller, DeviceIn};
 use crate::store::Store;
 use crate::tasks::{self, ScopeRef};
 use axum::body::Body;
@@ -838,20 +838,13 @@ async fn list_members(
     ))
 }
 
-#[derive(Deserialize)]
-struct RoleIn {
-    role: String,
-}
-
 async fn patch_member(
     State(s): State<PortalState>,
     Auth(c): Auth,
     Path((org, user)): Path<(String, String)>,
-    JsonIn(b): JsonIn<RoleIn>,
+    JsonIn(b): JsonIn<people::MemberPatch>,
 ) -> ApiResult {
-    write!(s, c, |tx, u| orgs::set_member_role(
-        tx, u, &org, &user, &b.role
-    ))
+    write!(s, c, |tx, u| people::patch_member(tx, u, &org, &user, b))
 }
 
 #[derive(Deserialize)]

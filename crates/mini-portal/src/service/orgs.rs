@@ -174,12 +174,7 @@ pub fn patch_org(tx: &mut dyn Tx, user: &User, key: &str, p: OrgPatch) -> MiniRe
 
 // ---------------------------------------------------------------- members
 
-fn member_json(m: &OrgMember, u: &User) -> Value {
-    json!({
-        "userId": u.id, "email": u.email, "name": u.name, "role": m.role, "status": m.status,
-        "joinedAt": m.joined_at, "offboardAt": m.offboard_at, "transferTo": m.transfer_to,
-    })
-}
+use super::people::member_json;
 
 pub fn list_members(
     tx: &mut dyn Tx,
@@ -200,6 +195,8 @@ pub fn list_members(
         .map(MemberStatus::parse)
         .transpose()?;
     let q = q.map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty());
+    // A guest sees who is here, not how the company is organised (titles and reporting lines).
+    let full = user.is_operator || tx.org_member(&org.id, &user.id)?.is_some_and(|m| m.role != OrgRole::Guest);
     let members: Vec<Value> = tx
         .org_members(&org.id)?
         .into_iter()
@@ -213,7 +210,7 @@ pub fn list_members(
                 .map(|q| u.name.to_lowercase().contains(q) || u.email.contains(q.as_str()))
                 .unwrap_or(true)
         })
-        .map(|(m, u)| member_json(&m, &u))
+        .map(|(m, u)| member_json(&m, &u, full))
         .collect();
     Ok(json!({"members": members}))
 }
@@ -299,7 +296,7 @@ pub fn set_member_role(
         json!({"from": old, "to": role}),
     )?;
     let u = find_user(tx, member_id)?;
-    Ok(json!({"member": member_json(&m, &u)}))
+    Ok(json!({"member": member_json(&m, &u, true)}))
 }
 
 /// Starts offboarding. With `at` in the past (or absent) the member is removed at once.
@@ -353,7 +350,7 @@ pub fn offboard(
         m = finalize_removal(tx, Some(user), m)?;
     }
     let u = find_user(tx, member_id)?;
-    Ok(json!({"member": member_json(&m, &u)}))
+    Ok(json!({"member": member_json(&m, &u, true)}))
 }
 
 pub fn remove_member(
@@ -371,7 +368,7 @@ pub fn remove_member(
     guard_owner_removal(tx, user, &org.id, &m, "remove")?;
     let m = finalize_removal(tx, Some(user), m)?;
     let u = find_user(tx, member_id)?;
-    Ok(json!({"member": member_json(&m, &u)}))
+    Ok(json!({"member": member_json(&m, &u, true)}))
 }
 
 /// Final step of offboarding: memberships dropped, work transferred, tokens and devices revoked.
@@ -414,6 +411,7 @@ pub fn finalize_removal(
             devices += 1;
         }
     }
+    super::people::leave_reporting_line(tx, actor, &mut m)?;
     m.status = MemberStatus::Removed;
     m.offboard_at = Some(m.offboard_at.unwrap_or(now).min(now));
     tx.upsert_org_member(&m)?;

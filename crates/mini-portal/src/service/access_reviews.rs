@@ -204,6 +204,7 @@ fn remove_member(
                 ));
             }
         }
+        super::people::leave_reporting_line(tx, Some(user), &mut member)?;
         member.status = MemberStatus::Removed;
         member.offboard_at = Some(now_ms());
         member.transfer_to = None;

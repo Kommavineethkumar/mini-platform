@@ -1,0 +1,129 @@
+//! Company structure (docs/design/company-and-federation.md § 1): titles and managers, teams with leads, one-person
+//! staffing, invites that name projects, the manager assignment rule and the people directory.
+
+mod common;
+use common::*;
+use serde_json::{json, Value};
+
+/// An org with five active members in Engineering (the operator owns it) and a guest.
+struct Company {
+    w: World,
+    op_id: String,
+    ana: (String, String),
+    ben: (String, String),
+    cai: (String, String),
+    dee: (String, String),
+    gus: (String, String),
+}
+
+fn company(p: &TestPortal) -> Company {
+    let w = world(p);
+    let op_id = p.ok(p.get("/me", &w.op))["user"]["id"].as_str().unwrap().to_string();
+    let ana = p.join(&w.op, &w.org, "ana@acme.test", "member", &[&w.eng]);
+    let ben = p.join(&w.op, &w.org, "ben@acme.test", "member", &[&w.eng]);
+    let cai = p.join(&w.op, &w.org, "cai@acme.test", "member", &[&w.eng]);
+    let dee = p.join(&w.op, &w.org, "dee@acme.test", "member", &[&w.eng]);
+    let gus = p.join(&w.op, &w.org, "gus@acme.test", "guest", &[&w.eng]);
+    Company { w, op_id, ana, ben, cai, dee, gus }
+}
+
+fn member(p: &TestPortal, c: &Company, user: &str, body: Value) -> (u16, Value) {
+    p.patch(&format!("/orgs/{}/members/{user}", c.w.org), &c.w.op, body)
+}
+
+fn manager_of(p: &TestPortal, c: &Company, user: &str) -> Value {
+    let all = p.ok(p.get(&format!("/orgs/{}/members", c.w.org), &c.w.op));
+    all["members"].as_array().unwrap().iter().find(|m| m["userId"] == user).unwrap()["managerUserId"].clone()
+}
+
+fn audit_actions(p: &TestPortal, c: &Company) -> Vec<Value> {
+    p.ok(p.get(&format!("/orgs/{}/audit?limit=500", c.w.org), &c.w.op))["audit"].as_array().unwrap().clone()
+}
+
+#[test]
+fn titles_are_set_by_admins_or_by_the_person_themself() {
+    let p = start();
+    let c = company(&p);
+    let path = |u: &str| format!("/orgs/{}/members/{u}", c.w.org);
+    let mine = p.ok(p.patch(&path(&c.ana.1), &c.ana.0, json!({"title": "  Staff engineer "})));
+    assert_eq!(mine["member"]["title"], "Staff engineer");
+    assert_eq!(p.patch(&path(&c.ana.1), &c.ben.0, json!({"title": "Intern"})).0, 403, "nobody else's title");
+    assert_eq!(p.patch(&path(&c.gus.1), &c.gus.0, json!({"title": "Contractor"})).0, 200, "a guest names their own job");
+    assert_eq!(p.patch(&path(&c.ana.1), &c.ana.0, json!({"managerUserId": c.ben.1})).0, 403, "not their own manager");
+    assert_eq!(p.patch(&path(&c.ana.1), &c.ana.0, json!({"role": "admin"})).0, 403);
+    let long = p.patch(&path(&c.ana.1), &c.w.op, json!({"title": "x".repeat(81)}));
+    assert_eq!(long.0, 400, "{}", long.1);
+    assert_eq!(p.ok(member(&p, &c, &c.ana.1, json!({"title": "Lead engineer"})))["member"]["title"], "Lead engineer");
+    assert_eq!(p.ok(member(&p, &c, &c.ana.1, json!({"title": null})))["member"]["title"], Value::Null);
+    // the old body still works, and a role change keeps the title
+    p.ok(member(&p, &c, &c.ben.1, json!({"title": "Designer"})));
+    let r = p.ok(member(&p, &c, &c.ben.1, json!({"role": "developer"})));
+    assert_eq!((r["member"]["role"].as_str(), r["member"]["title"].as_str()), (Some("developer"), Some("Designer")));
+}
+
+#[test]
+fn a_reporting_cycle_is_refused_in_plain_words() {
+    let p = start();
+    let c = company(&p);
+    let (a, b, cc) = (&c.ana.1, &c.ben.1, &c.cai.1);
+    p.ok(member(&p, &c, a, json!({"managerUserId": b})));
+    p.ok(member(&p, &c, b, json!({"managerUserId": cc})));
+    // C → A would close A → B → C → A
+    let (status, body) = member(&p, &c, cc, json!({"managerUserId": a}));
+    assert_eq!(status, 400, "{body}");
+    assert_eq!(body["error"]["detail"]["code"], "manager_cycle");
+    assert_eq!(body["error"]["detail"]["chain"], json!([a, b, cc]));
+    assert_eq!(body["error"]["message"], "ana reports to cai through ben, so cai cannot report to ana.");
+    // a direct one says so without a "through"
+    let direct = member(&p, &c, b, json!({"managerUserId": a}));
+    assert_eq!(direct.1["error"]["message"], "ana reports to ben, so ben cannot report to ana.");
+    assert_eq!(manager_of(&p, &c, cc), Value::Null, "nothing was written");
+    let own = member(&p, &c, a, json!({"managerUserId": a}));
+    assert_eq!((own.0, own.1["error"]["detail"]["code"].as_str()), (400, Some("manager_self")));
+    // the manager must be an active member
+    p.ok(p.delete(&format!("/orgs/{}/members/{}", c.w.org, c.dee.1), &c.w.op));
+    assert_eq!(member(&p, &c, a, json!({"managerUserId": c.dee.1})).0, 400);
+    assert_eq!(member(&p, &c, a, json!({"managerUserId": "usr_nobody"})).0, 400);
+    // only owners and admins draw the lines; moving someone is fine, and null clears
+    assert_eq!(p.patch(&format!("/orgs/{}/members/{a}", c.w.org), &c.ben.0, json!({"managerUserId": cc})).0, 403);
+    assert_eq!(p.ok(member(&p, &c, a, json!({"managerUserId": cc})))["member"]["managerUserId"], json!(cc));
+    assert_eq!(p.ok(member(&p, &c, a, json!({"managerUserId": null})))["member"]["managerUserId"], Value::Null);
+    let updates = audit_actions(&p, &c).into_iter().filter(|r| r["action"] == "member.update").count();
+    assert_eq!(updates, 4, "one audit row per change");
+}
+
+#[test]
+fn offboarding_a_manager_hands_their_reports_to_the_next_manager_up() {
+    let p = start();
+    let c = company(&p);
+    let (a, b, cc, d) = (&c.ana.1, &c.ben.1, &c.cai.1, &c.dee.1);
+    // A and D report to B; B reports to C
+    for (who, to) in [(a, b), (d, b), (b, cc)] {
+        p.ok(member(&p, &c, who, json!({"managerUserId": to})));
+    }
+    p.ok(p.post(&format!("/orgs/{}/members/{b}/offboard", c.w.org), &c.w.op, json!({"transferTo": cc})));
+    assert_eq!((manager_of(&p, &c, a), manager_of(&p, &c, d)), (json!(cc), json!(cc)));
+    let row = audit_actions(&p, &c).into_iter().find(|r| r["action"] == "member.reports").expect("reassignment audited");
+    assert_eq!((row["targetId"].as_str(), row["detail"]["to"].as_str()), (Some(b.as_str()), Some(cc.as_str())));
+    let mut moved: Vec<String> = row["detail"]["reports"].as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_string()).collect();
+    moved.sort();
+    let mut want = vec![a.clone(), d.clone()];
+    want.sort();
+    assert_eq!(moved, want);
+    // C had no manager: removing C leaves A and D reporting to nobody
+    p.ok(p.delete(&format!("/orgs/{}/members/{cc}", c.w.org), &c.w.op));
+    assert_eq!((manager_of(&p, &c, a), manager_of(&p, &c, d)), (Value::Null, Value::Null));
+}
+
+#[test]
+fn guests_do_not_see_titles_or_reporting_lines_in_the_member_list() {
+    let p = start();
+    let c = company(&p);
+    p.ok(member(&p, &c, &c.ana.1, json!({"title": "CTO", "managerUserId": c.op_id})));
+    let guest = p.ok(p.get(&format!("/orgs/{}/members", c.w.org), &c.gus.0));
+    let ana = guest["members"].as_array().unwrap().iter().find(|m| m["userId"] == c.ana.1.as_str()).unwrap().clone();
+    assert!(ana.get("title").is_none() && ana.get("managerUserId").is_none(), "{ana}");
+    let colleague = p.ok(p.get(&format!("/orgs/{}/members", c.w.org), &c.ben.0));
+    let ana = colleague["members"].as_array().unwrap().iter().find(|m| m["userId"] == c.ana.1.as_str()).unwrap().clone();
+    assert_eq!((ana["title"].as_str(), ana["managerUserId"].as_str()), (Some("CTO"), Some(c.op_id.as_str())));
+}

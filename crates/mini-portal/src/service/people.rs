@@ -1,0 +1,220 @@
+//! Company structure (docs/design/company-and-federation.md § 1): titles, reporting lines and the people directory.
+//! Reporting lines live on `org_members` and grant no permission except the one `tasks.rs` reads (a manager may assign a
+//! task to a report).
+
+use super::*;
+use std::collections::{HashMap, HashSet};
+
+pub const TITLE_MAX: usize = 80;
+
+/// Who reports to whom in one org: user id → manager id, for every member who is not removed.
+pub struct ReportingLines(HashMap<String, String>);
+
+impl ReportingLines {
+    pub fn load(tx: &mut dyn Tx, org_id: &str) -> MiniResult<Self> {
+        Ok(Self(
+            tx.org_members(org_id)?
+                .into_iter()
+                .filter(|(m, _)| m.status != MemberStatus::Removed)
+                .filter_map(|(m, _)| m.manager_user_id.map(|mgr| (m.user_id, mgr)))
+                .collect(),
+        ))
+    }
+
+    /// The managers above `user`, nearest first. Stops at a repeat, so a cycle written before these rules cannot loop.
+    pub fn chain_above(&self, user: &str) -> Vec<String> {
+        let mut seen = HashSet::from([user.to_string()]);
+        let mut out = Vec::new();
+        let mut at = user;
+        while let Some(next) = self.0.get(at) {
+            if !seen.insert(next.clone()) {
+                break;
+            }
+            out.push(next.clone());
+            at = next;
+        }
+        out
+    }
+
+    /// Does `report` report to `manager`, directly or through others?
+    pub fn reports_to(&self, report: &str, manager: &str) -> bool {
+        report != manager && self.chain_above(report).iter().any(|m| m == manager)
+    }
+
+    pub fn direct_reports(&self, manager: &str) -> Vec<String> {
+        let mut out: Vec<String> = self.0.iter().filter(|(_, m)| m.as_str() == manager).map(|(u, _)| u.clone()).collect();
+        out.sort();
+        out
+    }
+}
+
+/// Does `report` report to `manager` in `org_id`?
+pub fn reports_to(tx: &mut dyn Tx, org_id: &str, report: &str, manager: &str) -> MiniResult<bool> {
+    Ok(ReportingLines::load(tx, org_id)?.reports_to(report, manager))
+}
+
+fn clean_title(raw: &str) -> MiniResult<Option<String>> {
+    let t = raw.trim();
+    if t.chars().count() > TITLE_MAX || t.chars().any(char::is_control) {
+        return Err(MiniError::invalid(format!("A title is at most {TITLE_MAX} characters, on one line.")));
+    }
+    Ok(Some(t.to_string()).filter(|t| !t.is_empty()))
+}
+
+fn name_of(tx: &mut dyn Tx, id: &str) -> MiniResult<String> {
+    Ok(tx.user_by_id(id)?.map(|u| u.name).unwrap_or_else(|| "Someone".into()))
+}
+
+/// Refuses `manager` for `member`: themselves, someone who is not an active member, or anyone below `member` (a cycle).
+fn check_manager(tx: &mut dyn Tx, org_id: &str, member: &str, manager: &str) -> MiniResult<()> {
+    if manager == member {
+        return Err(MiniError::invalid("A person cannot be their own manager.").with_detail(json!({"code": "manager_self"})));
+    }
+    let active = tx.org_member(org_id, manager)?.is_some_and(|m| m.status == MemberStatus::Active);
+    if !active {
+        return Err(MiniError::invalid("The manager must be an active member of this organization."));
+    }
+    let above = ReportingLines::load(tx, org_id)?.chain_above(manager);
+    if let Some(at) = above.iter().position(|m| m == member) {
+        let (who, boss) = (name_of(tx, member)?, name_of(tx, manager)?);
+        let mut through = Vec::new();
+        for id in &above[..at] {
+            through.push(name_of(tx, id)?);
+        }
+        let line = if through.is_empty() { String::new() } else { format!(" through {}", through.join(", ")) };
+        let mut chain = vec![manager.to_string()];
+        chain.extend(above[..=at].iter().cloned());
+        return Err(MiniError::invalid(format!("{boss} reports to {who}{line}, so {who} cannot report to {boss}."))
+            .with_detail(json!({"code": "manager_cycle", "chain": chain})));
+    }
+    Ok(())
+}
+
+pub(super) fn member_json(m: &OrgMember, u: &User, full: bool) -> Value {
+    let mut v = json!({
+        "userId": u.id, "email": u.email, "name": u.name, "role": m.role, "status": m.status,
+        "joinedAt": m.joined_at, "offboardAt": m.offboard_at, "transferTo": m.transfer_to,
+    });
+    if full {
+        v["title"] = json!(m.title);
+        v["managerUserId"] = json!(m.manager_user_id);
+    }
+    v
+}
+
+#[derive(Debug, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct MemberPatch {
+    #[serde(default)]
+    pub role: Option<String>,
+    #[serde(default, deserialize_with = "double_option")]
+    pub title: Option<Option<String>>,
+    #[serde(default, deserialize_with = "double_option")]
+    pub manager_user_id: Option<Option<String>>,
+}
+
+/// `PATCH /orgs/{o}/members/{u}`: role and manager for org owners and admins; a title for them or for the person themself.
+pub fn patch_member(tx: &mut dyn Tx, user: &User, key: &str, member_id: &str, p: MemberPatch) -> MiniResult<Value> {
+    let org = find_org(tx, key)?;
+    let target = Target::Org(org.id.clone());
+    perm::require(tx, user, Perm::ReadOrg, &target)?;
+    let own_title_only = member_id == user.id && p.role.is_none() && p.manager_user_id.is_none();
+    if !own_title_only {
+        perm::require(tx, user, Perm::ManageMembers, &target)?;
+    }
+    if let Some(role) = &p.role {
+        super::orgs::set_member_role(tx, user, &org.id, member_id, role)?;
+    }
+    let mut m = tx
+        .org_member(&org.id, member_id)?
+        .filter(|m| m.status != MemberStatus::Removed)
+        .ok_or_else(|| MiniError::not_found("Member not found."))?;
+    let before = (m.title.clone(), m.manager_user_id.clone());
+    if let Some(title) = p.title {
+        m.title = match title {
+            Some(t) => clean_title(&t)?,
+            None => None,
+        };
+    }
+    if let Some(manager) = p.manager_user_id {
+        let manager = manager.filter(|id| !id.trim().is_empty());
+        if let Some(id) = &manager {
+            check_manager(tx, &org.id, member_id, id)?;
+        }
+        m.manager_user_id = manager;
+    }
+    if (m.title.clone(), m.manager_user_id.clone()) != before {
+        tx.upsert_org_member(&m)?;
+        audit(
+            tx,
+            Some(&org.id),
+            Some(user),
+            "member.update",
+            "user",
+            member_id,
+            json!({"title": m.title, "managerUserId": m.manager_user_id, "from": {"title": before.0, "managerUserId": before.1}}),
+        )?;
+    }
+    let u = find_user(tx, member_id)?;
+    Ok(json!({"member": member_json(&m, &u, true)}))
+}
+
+/// The person `m` leaves the org: whoever reported to them now reports to their manager (or to nobody), and their own
+/// line is dropped. Derived from the rows as they are, so it is safe to run again.
+pub fn leave_reporting_line(tx: &mut dyn Tx, actor: Option<&User>, m: &mut OrgMember) -> MiniResult<()> {
+    let mut next = m.manager_user_id.take();
+    if let Some(id) = &next {
+        if !tx.org_member(&m.org_id, id)?.is_some_and(|x| x.status != MemberStatus::Removed) {
+            next = None;
+        }
+    }
+    let mut moved = Vec::new();
+    for (mut r, _) in tx.org_members(&m.org_id)? {
+        if r.status == MemberStatus::Removed || r.manager_user_id.as_deref() != Some(m.user_id.as_str()) {
+            continue;
+        }
+        r.manager_user_id = next.clone().filter(|n| *n != r.user_id);
+        tx.upsert_org_member(&r)?;
+        moved.push(r.user_id);
+    }
+    if !moved.is_empty() {
+        audit(
+            tx,
+            Some(&m.org_id),
+            actor,
+            "member.reports",
+            "user",
+            &m.user_id,
+            json!({"reports": moved, "to": next}),
+        )?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lines(pairs: &[(&str, &str)]) -> ReportingLines {
+        ReportingLines(pairs.iter().map(|(u, m)| (u.to_string(), m.to_string())).collect())
+    }
+
+    #[test]
+    fn the_chain_walks_up_and_stops_at_a_repeat() {
+        let l = lines(&[("c", "b"), ("b", "a")]);
+        assert_eq!(l.chain_above("c"), vec!["b", "a"]);
+        assert!(l.reports_to("c", "a") && l.reports_to("c", "b") && !l.reports_to("a", "c") && !l.reports_to("a", "a"));
+        assert_eq!(l.direct_reports("b"), vec!["c"]);
+        let looped = lines(&[("a", "b"), ("b", "c"), ("c", "a")]);
+        assert_eq!(looped.chain_above("a"), vec!["b", "c"]);
+    }
+
+    #[test]
+    fn titles_are_trimmed_short_and_one_line() {
+        assert_eq!(clean_title("  Staff engineer ").unwrap().as_deref(), Some("Staff engineer"));
+        assert_eq!(clean_title("   ").unwrap(), None);
+        assert!(clean_title(&"x".repeat(81)).is_err());
+        assert!(clean_title(&"é".repeat(80)).is_ok());
+        assert!(clean_title("two\nlines").is_err());
+    }
+}
