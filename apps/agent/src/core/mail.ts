@@ -371,8 +371,9 @@ export const mailThreadId = (botId: string, conversation: string) => `mail_${bot
  * a mail started never sees what the owner said there (nor the bot's memory, which is per chat). Made once per thread;
  * before each later run `syncThreadSettings` brings the bot's settings up to date and keeps the thread's earlier runs.
  */
-export function mailThreadChat(bot: Conversation, thread: { conversation: string; from: Address; subject?: string }, now: number): Conversation {
-  const title = `${bot.title} · mail${thread.subject ? `: ${thread.subject}` : ` from ${thread.from}`}`.replace(/\s+/g, " ").slice(0, 120);
+export function mailThreadChat(bot: Conversation, thread: { conversation: string; from: Address }, now: number): Conversation {
+  // Named by the sender's address, which the portal checked: never by the subject, which is the sender's own words.
+  const title = `${bot.title} · mail from ${thread.from}`.slice(0, 120);
   const next: Conversation = { id: mailThreadId(bot.id, thread.conversation), title, titleSet: true, createdAt: now, updatedAt: now, items: [], history: [], bot: true, mailOf: bot.id };
   syncThreadSettings(bot, next);
   return next;

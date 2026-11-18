@@ -692,9 +692,8 @@ async function canvasBigMove() {
       const next = new Map([...created].map(([id, s]) => [id, { ...s, x: s.x + dx, y: s.y + Math.round(dx / 2) }]));
       writes.push(sa.room.batch(sdk.roomOps(doc, next, ids)).catch((e) => refused.push(e?.code ?? String(e))));
       doc = next;
-      const due = t0 + (k + 1) * EVERY;
-      if (due - t0 > FOR) break;
-      await sleep(Math.max(0, due - now()));
+      if ((k + 1) * EVERY > FOR) break;
+      await sleep(Math.max(0, t0 + (k + 1) * EVERY - now()));
     }
     const tUp = now();
     const final = doc;

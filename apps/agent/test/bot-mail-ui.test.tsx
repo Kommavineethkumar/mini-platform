@@ -173,7 +173,7 @@ describe("mail through mini.messages", () => {
     expect(JSON.stringify(model)).not.toContain("4242");
     expect(JSON.stringify((await c.store.getConversation(id))!.history)).not.toContain("Is the build green?");
     const thread = (await c.store.listConversations()).find((x) => x.mailOf === id)!;
-    expect(thread).toMatchObject({ title: "Scout · mail: Build" });
+    expect(thread).toMatchObject({ title: "Scout · mail from bot:u1/b_helper" });
     expect(thread.bot).toBeUndefined();
     await act(() => render(<Mail c={c} />, root));
     await settle();
