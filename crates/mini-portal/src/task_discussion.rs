@@ -110,7 +110,7 @@ pub(super) fn merge_patch(task: &TaskRow, patch: &mut TaskPatch) -> MiniResult<(
     let Some(base) = patch.base.as_ref() else {
         return Ok(());
     };
-    let current = json!({"title":task.title,"notes":task.notes,"column":task.column_id,"due":task.due,"milestoneId":task.milestone_id,"labels":task.labels,"risk":task.risk,"fields":task.fields,"assignee":match task.assignee_kind.as_deref(){Some("user")=>json!({"kind":"user","id":task.assignee_id}),Some("agent")=>json!({"kind":"agent","name":task.assignee_id}),_=>Value::Null}});
+    let current = json!({"title":task.title,"notes":task.notes,"column":task.column_id,"due":task.due,"milestoneId":task.milestone_id,"labels":task.labels,"risk":task.risk,"fields":task.fields,"assignee":task.assignee,"assigneeLabel":task.assignee_label});
     let conflict = |field: &str| {
         MiniError::new(
             ErrorCode::Conflict,
@@ -137,11 +137,15 @@ pub(super) fn merge_patch(task: &TaskRow, patch: &mut TaskPatch) -> MiniResult<(
             .ok_or_else(|| conflict("fields"))?;
         }
     }
-    let assignee = patch.assignee.as_ref().map(|a| match a {
-        Some(AssigneeIn::User { id }) => json!({"kind":"user","id":id}),
-        Some(AssigneeIn::Agent { name }) => json!({"kind":"agent","name":name}),
-        None => Value::Null,
-    });
+    if let Some(wanted) = &patch.assignee {
+        let now = match &task.assignee {
+            Some(a) => Some(AssigneeIn::Address(a.clone())),
+            None => task.assignee_label.clone().map(AssigneeIn::Legacy),
+        };
+        if base_assignee(base) != now && wanted.as_ref() != now.as_ref() {
+            return Err(conflict("assignee"));
+        }
+    }
     let candidates = [
         ("title", patch.title.as_ref().map(|v| json!(v))),
         ("column", patch.column.as_ref().map(|v| json!(v))),
@@ -149,22 +153,22 @@ pub(super) fn merge_patch(task: &TaskRow, patch: &mut TaskPatch) -> MiniResult<(
         ("milestoneId", patch.milestone_id.as_ref().map(|v| json!(v))),
         ("labels", patch.labels.as_ref().map(|v| json!(v))),
         ("risk", patch.risk.as_ref().map(|v| json!(v))),
-        ("assignee", assignee),
     ];
     for (key, wanted) in candidates {
         if let Some(wanted) = wanted {
-            let mut previous = base[key].clone();
-            if key == "assignee" {
-                if let Some(obj) = previous.as_object_mut() {
-                    if obj["kind"] == "user" {
-                        obj.remove("name");
-                    }
-                }
-            }
-            if previous != current[key] && wanted != current[key] {
+            if base[key] != current[key] && wanted != current[key] {
                 return Err(conflict(key));
             }
         }
     }
     Ok(())
+}
+
+/// Who the task was assigned to as the client last saw it: the `assignee` address (or, with none, the `assigneeLabel` of a
+/// free-text agent), or the `{kind, id|name}` object older clients still hold.
+fn base_assignee(base: &Value) -> Option<AssigneeIn> {
+    match &base["assignee"] {
+        Value::Null => base["assigneeLabel"].as_str().map(|l| AssigneeIn::Legacy(l.to_string())),
+        other => serde_json::from_value(other.clone()).ok(),
+    }
 }
