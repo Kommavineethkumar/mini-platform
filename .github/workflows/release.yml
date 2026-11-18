@@ -5,9 +5,9 @@ name: release
 # optional build attestations and the one-line installers (install.sh, install.ps1). Nothing is published until a person
 # reviews the draft and clicks Publish.
 #
-# Same-repository releases need no extra secrets. Without any: macOS is ad hoc signed, Windows is not Authenticode signed,
-# Linux needs nothing, and install.sh / install.ps1 are what let people install without the OS warnings.
-# A separate MINI_RELEASE_REPO requires MINI_RELEASE_TOKEN (destination Contents: write only) and the minisign keypair.
+# Local platform credentials are optional. Gatekeeper and SmartScreen can block direct downloads.
+# A separate download repository requires Minisign. Set MINI_RELEASE_TOKEN for automatic draft
+# creation, or use the verified candidate artifact with an authorized maintainer login.
 # Signing options (docs/RELEASING.md):
 #   MACOS_SELFSIGNED_P12_BASE64 + MACOS_SELFSIGNED_P12_PASSWORD   stable self-signed identity (tools/make-signing-identity.sh)
 #   MACOS_CERTIFICATE ... MACOS_NOTARY_*                           Developer ID + notarization (needs the Apple Developer Program)
