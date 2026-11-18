@@ -469,7 +469,7 @@ Where a recipient's copy lives: the org that already holds the conversation with
 
 The key is made on first start in the data folder (`federation-keys.json`, mode 0600). `mini portal federation-key --rotate` starts signing with a new one and keeps the old one listed with `notAfter` (ms), so a signature it made before then still verifies; restart the portal afterwards. Receivers keep a peer's keys at most 7 days and fetch them again, at most once a minute, for a key id they do not know.
 
-Fetching a peer's document and delivering to its inbox are HTTPS only, follow no redirects, use no proxy, read at most 64 KB and time out after 10 s, and refuse a host that resolves to any loopback, private, link-local (cloud metadata), shared, multicast or reserved address (the check runs on the addresses the connection then uses).
+Fetching a peer's document and delivering to its inbox are HTTPS only, follow no redirects, use no proxy, read at most 64 KB and time out (5 s for the document, 10 s for a delivery), and refuse a host that resolves to any loopback, private, link-local (cloud metadata), shared, multicast or reserved address (the check runs on the addresses the connection then uses).
 
 `POST /fed/v1/inbox` (at most 256 KB), signed with a minimal RFC 9421 profile:
 
@@ -491,7 +491,7 @@ The signature base is RFC 9421 § 2.5's, with `@target-uri` the inbox URL from t
 
 `conversation.id` is where the conversation started; each copy is found again by it (a direct message also by its two members). Writing into a conversation that started on the receiver takes being one of its members. Unknown fields are refused. The answer is `200 {accepted: [addresses], refused: [{to, code, message}]}` with `code` one of `not_here`, `unknown_recipient`, `federation_denied`, `hop_limit`, `not_a_member`, `too_large`; a recipient it already has the message for counts as accepted.
 
-**Rate limits** (`429` with `Retry-After`): per client address before the signature is checked (600, then 10 a second), then per remote portal (300, then 5 a second; `local/<org>` for the loopback) and per remote sender (30, then one every 2 seconds). `MINI_PORTAL_RATE_LIMIT=off` turns them off with the others.
+**Rate limits** (`429` with `Retry-After`): per client address before the signature is checked (600, then 10 a second, with at most 8 key lookups at once), then per remote portal (300, then 5 a second; `local/<org>` for the loopback) and per remote sender (30, then one every 2 seconds). `MINI_PORTAL_RATE_LIMIT=off` turns them off with the others.
 
 ## Extensions implemented beyond v1 spec
 
