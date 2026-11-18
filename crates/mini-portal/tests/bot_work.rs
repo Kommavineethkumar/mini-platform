@@ -400,6 +400,12 @@ fn whose_work_a_task_is_follows_who_wrote_its_title_and_notes() {
     let edited = p.ok(p.post(&t.tasks, &c.rahul, json!({"title": "Mine too", "assignee": t.writer})))["task"]["id"].as_str().unwrap().to_string();
     p.ok(p.patch(&format!("/tasks/{edited}"), &c.rahul, json!({"notes": "More", "via": "Some app"})));
     assert_eq!(view(&edited)["trust"], "other");
+    // an app that only assigns rahul's own task to his bot did not get his say either; his own assignment does
+    let plain = p.ok(p.post(&t.tasks, &c.rahul, json!({"title": "Rahul's own words"})))["task"]["id"].as_str().unwrap().to_string();
+    p.ok(p.patch(&format!("/tasks/{plain}"), &c.rahul, json!({"assignee": t.writer, "via": "Some app"})));
+    assert_eq!(view(&plain)["trust"], "other", "assigned by an app");
+    p.ok(p.patch(&format!("/tasks/{plain}"), &c.rahul, json!({"assignee": t.triage})));
+    assert_eq!(view(&plain)["trust"], "owner", "assigned by rahul");
 }
 
 #[test]

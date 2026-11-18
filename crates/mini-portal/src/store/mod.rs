@@ -202,7 +202,7 @@ pub trait Tx {
     /// Every field but the work ones: those move only through [`Tx::set_task_assignment`] and [`Tx::task_work_swap`].
     fn update_task(&mut self, t: &TaskRow) -> MiniResult<()>;
     /// A new assignee: who assigned it and the work it starts (or none), replacing any claim.
-    fn set_task_assignment(&mut self, id: &str, assigned_by: Option<&Address>, work: Option<&TaskWork>) -> MiniResult<()>;
+    fn set_task_assignment(&mut self, id: &str, assigned_by: Option<&Address>, assigned_via: bool, work: Option<&TaskWork>) -> MiniResult<()>;
     /// Compare-and-set of a task's work: only while it is `from` and `fence` holds. False when it no longer was.
     fn task_work_swap(&mut self, id: &str, from: WorkState, fence: WorkFence<'_>, next: &TaskWork, at: i64) -> MiniResult<bool>;
     /// A claim's sign of life: `claimed_at = at` while `host` holds the work (`claimed` or `running`). Not a move: nothing

@@ -102,7 +102,8 @@ pub fn subtask_parent(tx: &mut dyn Tx, user: &User, org_id: &str, id: &str, lead
 /// subtask too, since its words come from the parent's. So a subtask of someone else's task is theirs as well, at every level,
 /// and stays so when the parent is deleted (copied, not looked up).
 pub fn inherited(parent: &TaskRow) -> impl Iterator<Item = Writer> + '_ {
-    parent.content_by.iter().cloned().chain(parent.assigned_by.iter().cloned().map(Writer::By))
+    let assigner = parent.assigned_by.iter().map(|a| if parent.assigned_via { Writer::Via(a.owner().into_owned()) } else { Writer::By(a.clone()) });
+    parent.content_by.iter().cloned().chain(assigner)
 }
 
 /// Whose work a bot's task is, decided as it stands (docs/design/company-and-federation.md § 2, "One trust policy"): the least
@@ -112,7 +113,8 @@ pub fn inherited(parent: &TaskRow) -> impl Iterator<Item = Writer> + '_ {
 pub fn trust(tx: &mut dyn Tx, t: &TaskRow, member: Option<&BotMember>) -> MiniResult<Trust> {
     let Some(bot) = t.assignee.as_ref().filter(|a| a.is_bot() && a.is_local()) else { return Ok(Trust::Other) };
     let Some(by) = &t.assigned_by else { return Ok(Trust::Other) };
-    if t.content_by.is_empty() {
+    // an assignment an agent or app made for someone is not their choice, as its words would not be theirs
+    if t.content_by.is_empty() || t.assigned_via {
         return Ok(Trust::Other);
     }
     let mut worst = party(tx, t, bot, member, by)?;

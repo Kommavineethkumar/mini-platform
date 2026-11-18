@@ -107,6 +107,8 @@ pub struct TaskRow {
     pub work: Option<TaskWork>,
     /// Who gave the task its assignee: a person, or a lead bot acting for its owner.
     pub assigned_by: Option<Address>,
+    /// The assignment was made by an agent or an app writing for `assigned_by` (`via`): not that person's own choice.
+    pub assigned_via: bool,
     /// The task a lead bot split this one from.
     pub parent_id: Option<String>,
     /// Everyone whose words are in the title and notes: each person, bot or agent that wrote them, kept when anything else
@@ -985,6 +987,7 @@ pub fn create_task(
         .unwrap_or(0);
     let now = now_ms();
     let mut content_by = BTreeSet::from([writer(user, acting_as.as_ref(), via.as_deref())]);
+    let assigned_via = assignee.is_some() && acting_as.is_none() && via.is_some();
     content_by.extend(parent.iter().flat_map(work::inherited));
     let t = TaskRow {
         id: new_id("tsk"),
@@ -1011,6 +1014,7 @@ pub fn create_task(
         approved_at: None,
         work: work::starts(assignee.as_ref()),
         assigned_by: assignee.as_ref().and(acting_as.clone().or_else(|| Address::user(&user.id))),
+        assigned_via,
         content_by,
         assignee,
         assignee_label,
@@ -1180,8 +1184,9 @@ pub fn update_task(tx: &mut dyn Tx, user: &User, id: &str, mut p: TaskPatch) -> 
     if reassigned {
         // A new assignee starts over: a bot's work is queued again for its owner's host, anything earlier is dropped.
         t.assigned_by = t.assignee.as_ref().and(Address::user(&user.id));
+        t.assigned_via = t.assigned_by.is_some() && via.is_some();
         t.work = work::starts(t.assignee.as_ref());
-        tx.set_task_assignment(&t.id, t.assigned_by.as_ref(), t.work.as_ref())?;
+        tx.set_task_assignment(&t.id, t.assigned_by.as_ref(), t.assigned_via, t.work.as_ref())?;
     }
     if moved {
         reposition(tx, &board, &t.id, &target_column, p.index)?;
@@ -2095,7 +2100,7 @@ mod tests {
             notes: String::new(), column_id: "todo".into(), position: 0, assignee, assignee_label: label.map(String::from), due: None,
             milestone_id: None, labels: vec![], created_by: "me".into(), via: None, created_at: 0, updated_at: 0, updated_by: "me".into(),
             fields: Map::new(), risk: Risk::Low, approval_status: "none".into(), approved_by: None, approved_at: None,
-            work: None, assigned_by: None, parent_id: None, content_by: Default::default(),
+            work: None, assigned_by: None, assigned_via: false, parent_id: None, content_by: Default::default(),
         };
         let mine = row(Some(Address::user("me").unwrap()), None);
         let my_bot = row(Some(Address::bot("me", "triage").unwrap()), Some("Triage"));

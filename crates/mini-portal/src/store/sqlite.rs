@@ -376,6 +376,8 @@ CREATE INDEX IF NOT EXISTS org_bot_members_owner ON org_bot_members(org_id, owne
     Migration { name: "work_held_report", hooks: &[work_held_report], sql: "SELECT 1;" },
     // Queued work a host gave back because its bot is over its runs per hour waits until then (`tasks.deferred_until`).
     Migration { name: "work_deferral", hooks: &[work_deferral], sql: "SELECT 1;" },
+    // An assignment an agent or app made for someone (`via`) is not that person's choice (`tasks.assigned_via`).
+    Migration { name: "task_assigned_via", hooks: &[task_assigned_via], sql: "SELECT 1;" },
 ];
 
 /// One step of the schema, known by a name that never changes. A database records the names it applied
@@ -466,6 +468,10 @@ fn task_writers(c: &Connection) -> MiniResult<()> {
          WHERE content_by_json = '[]';",
     )
     .map_err(db_err)
+}
+
+fn task_assigned_via(c: &Connection) -> MiniResult<()> {
+    ensure_columns(c, &[("tasks", "assigned_via", "ALTER TABLE tasks ADD COLUMN assigned_via INTEGER NOT NULL DEFAULT 0")])
 }
 
 fn work_deferral(c: &Connection) -> MiniResult<()> {
@@ -1076,7 +1082,7 @@ fn board_row(r: &Row) -> rusqlite::Result<Board> {
 }
 const TASK_COLS: &str = "id, board_id, org_id, workspace_id, project_id, title, notes, column_id, position, assignee, \
     assignee_label, due, labels_json, created_by, via, created_at, updated_at, updated_by, fields_json, milestone_id, risk, approval_status, approved_by, approved_at, \
-    work_state, work_wait, claimed_by_host, claimed_at, work_error, assigned_by, parent_task_id, content_by_json, held_run, held_hash, deferred_until";
+    work_state, work_wait, claimed_by_host, claimed_at, work_error, assigned_by, parent_task_id, content_by_json, held_run, held_hash, deferred_until, assigned_via";
 fn opt_col<T>(r: &Row, idx: usize, f: fn(&str) -> MiniResult<T>) -> rusqlite::Result<Option<T>> {
     match r.get::<_, Option<String>>(idx)? {
         Some(_) => parse_col(r, idx, f).map(Some),
@@ -1103,6 +1109,7 @@ fn task_row(r: &Row) -> rusqlite::Result<TaskRow> {
     Ok(TaskRow {
         work,
         assigned_by: opt_col(r, 29, address_of)?,
+        assigned_via: r.get::<_, i64>(35)? != 0,
         parent_id: r.get(30)?,
         // a writer this portal cannot read is no one's own words
         content_by: match json_col(r, 31)? {
@@ -2311,7 +2318,7 @@ impl Tx for SqliteTx<'_> {
     fn insert_task(&mut self, t: &TaskRow) -> MiniResult<()> {
         let w = t.work.as_ref();
         self.exec(
-            &format!("INSERT INTO tasks({TASK_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,?31,?32,?33,?34,?35)"),
+            &format!("INSERT INTO tasks({TASK_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,?31,?32,?33,?34,?35,?36)"),
             params![
                 t.id, t.board_id, t.org_id, t.workspace_id, t.project_id, t.title, t.notes, t.column_id, t.position,
                 t.assignee.as_ref().map(Address::to_string), t.assignee_label, t.due, js(&t.labels), t.created_by, t.via, t.created_at, t.updated_at, t.updated_by,
@@ -2319,20 +2326,20 @@ impl Tx for SqliteTx<'_> {
                 w.map(|w| w.state.as_str()), w.and_then(|w| w.wait).map(WorkWait::as_str), w.and_then(|w| w.host.clone()), w.and_then(|w| w.claimed_at),
                 w.and_then(|w| w.error).map(WorkError::as_str), t.assigned_by.as_ref().map(Address::to_string), t.parent_id, writers_json(&t.content_by),
                 w.and_then(|w| w.held.as_ref()).map(|h| h.run.clone()), w.and_then(|w| w.held.as_ref()).map(|h| h.hash.clone()),
-                w.and_then(|w| w.deferred_until)
+                w.and_then(|w| w.deferred_until), t.assigned_via as i64
             ],
         )?;
         Ok(())
     }
-    fn set_task_assignment(&mut self, id: &str, assigned_by: Option<&Address>, work: Option<&TaskWork>) -> MiniResult<()> {
+    fn set_task_assignment(&mut self, id: &str, assigned_by: Option<&Address>, assigned_via: bool, work: Option<&TaskWork>) -> MiniResult<()> {
         self.exec(
             "UPDATE tasks SET assigned_by = ?2, work_state = ?3, work_wait = ?4, claimed_by_host = ?5, claimed_at = ?6, work_error = ?7, \
-             held_run = ?8, held_hash = ?9, deferred_until = ?10 WHERE id = ?1",
+             held_run = ?8, held_hash = ?9, deferred_until = ?10, assigned_via = ?11 WHERE id = ?1",
             params![
                 id, assigned_by.map(Address::to_string), work.map(|w| w.state.as_str()), work.and_then(|w| w.wait).map(WorkWait::as_str),
                 work.and_then(|w| w.host.clone()), work.and_then(|w| w.claimed_at), work.and_then(|w| w.error).map(WorkError::as_str),
                 work.and_then(|w| w.held.as_ref()).map(|h| h.run.clone()), work.and_then(|w| w.held.as_ref()).map(|h| h.hash.clone()),
-                work.and_then(|w| w.deferred_until)
+                work.and_then(|w| w.deferred_until), assigned_via as i64
             ],
         )?;
         Ok(())
