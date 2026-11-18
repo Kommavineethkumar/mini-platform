@@ -147,6 +147,7 @@ const SR_ONLY = { position: "absolute", width: 1, height: 1, overflow: "hidden",
 /** One loader per section, so each one is its own chunk and nothing but the open section is fetched. The `Record` keeps it exhaustive. */
 const SECTION_VIEWS: Record<SectionId, () => Promise<ComponentType>> = {
   home: () => import("./sections/Home").then((m) => m.Home),
+  messages: () => import("./sections/Messages").then((m) => m.Messages),
   projects: () => import("./sections/Projects").then((m) => m.Projects),
   shared: () => import("./sections/Shared").then((m) => m.Shared),
   people: () => import("./sections/People").then((m) => m.People),

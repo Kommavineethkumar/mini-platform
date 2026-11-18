@@ -4,7 +4,7 @@
   "name": "Portal",
   "version": "0.1.0",
   "publisher": { "id": "mini", "name": "Mini" },
-  "description": "Your organisations on a Mini portal: people, workspaces, requests, and for admins members, policies, catalog, approvals, devices and audit.",
+  "description": "Your organisations on a Mini portal: messages, people, workspaces, requests, and for admins members, policies, catalog, approvals, devices and audit.",
   "icon": "icon.svg",
   "category": "admin",
   "entry": { "ui": "ui/index.html" },
@@ -27,7 +27,8 @@
     { "id": "portal.api", "reason": "Manage your organisations" },
     { "id": "notify", "reason": "Show pending approvals in the island" },
     { "id": "shell.views", "reason": "Open project boards and apps in their workspace" },
-    { "id": "actions.invoke", "reason": "Add a team bot your organisation published to your own agent" }
+    { "id": "actions.invoke", "reason": "Add a team bot your organisation published to your own agent" },
+    { "id": "collab.messages", "reason": "Read and send your channels, direct messages and mail in Messages" }
   ],
   "roles": ["desktop", "server"],
   "minHost": "0.1.0"
