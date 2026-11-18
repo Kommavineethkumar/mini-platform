@@ -352,6 +352,27 @@ ALTER TABLE tasks DROP COLUMN assignee_kind;
 ALTER TABLE tasks DROP COLUMN assignee_id;
 CREATE INDEX tasks_assignee ON tasks(org_id, assignee);
 "#,
+    // An assignment notification points at a task with no comment, and names the address the task went to (the recipient
+    // or one of their bots). `org_notifications` is rebuilt for its `kind`: SQLite cannot change a CHECK in place.
+    r#"
+CREATE TABLE org_notifications_kinds(
+  id TEXT PRIMARY KEY, org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL DEFAULT 'mention' CHECK(kind IN ('mention','task_assigned')),
+  task_id TEXT NULL REFERENCES tasks(id) ON DELETE CASCADE, comment_id TEXT NULL REFERENCES task_comments(id) ON DELETE CASCADE,
+  conversation_id TEXT NULL REFERENCES conversations(id) ON DELETE CASCADE, message_id TEXT NULL REFERENCES messages(id) ON DELETE CASCADE,
+  address TEXT NULL,
+  recipient_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, sender_id TEXT NOT NULL REFERENCES users(id),
+  body TEXT NOT NULL, created_at INTEGER NOT NULL, read_at INTEGER,
+  UNIQUE(comment_id, recipient_id), UNIQUE(message_id, recipient_id),
+  CHECK(CASE kind
+    WHEN 'task_assigned' THEN task_id IS NOT NULL AND comment_id IS NULL AND conversation_id IS NULL AND message_id IS NULL AND address IS NOT NULL
+    ELSE (task_id IS NOT NULL AND comment_id IS NOT NULL) <> (conversation_id IS NOT NULL AND message_id IS NOT NULL) END));
+INSERT INTO org_notifications_kinds(id,org_id,kind,task_id,comment_id,conversation_id,message_id,recipient_id,sender_id,body,created_at,read_at)
+  SELECT id,org_id,'mention',task_id,comment_id,conversation_id,message_id,recipient_id,sender_id,body,created_at,read_at FROM org_notifications;
+DROP TABLE org_notifications;
+ALTER TABLE org_notifications_kinds RENAME TO org_notifications;
+CREATE INDEX IF NOT EXISTS org_notifications_inbox ON org_notifications(org_id,recipient_id,created_at DESC);
+"#,
 ];
 
 /// The `user_version` of a database with every migration applied. Migrations are appended and renumbered when branches
@@ -948,7 +969,7 @@ fn webhook_delivery_row(r: &Row) -> rusqlite::Result<WebhookDeliveryRow> {
 }
 fn webhook_event_name(action: &str) -> &str {
     match action {
-        "task.create" => "task.created", "task.update" => "task.updated", "task.move" => "task.moved",
+        "task.create" => "task.created", "task.update" => "task.updated", "task.move" => "task.moved", "task.assign" => "task.assigned",
         "task.delete" => "task.deleted", "task.comment" => "task.commented", "task.approval.request" => "task.approval.requested",
         "task.approval.decide" => "task.approval.decided", "task.dependency.add" => "task.dependency.added",
         "task.dependency.remove" => "task.dependency.removed", "project.update" => "project.updated",
@@ -2107,25 +2128,36 @@ impl Tx for SqliteTx<'_> {
         Ok(())
     }
     fn notification_put(&mut self, org: &str, about: NotificationAbout<'_>, recipient: &str, sender: &str, body: &str) -> MiniResult<()> {
-        let (task, comment, conversation, message) = match about {
-            NotificationAbout::TaskComment { task, comment } => (Some(task), Some(comment), None, None),
-            NotificationAbout::Message { conversation, message } => (None, None, Some(conversation), Some(message)),
+        let (kind, task, comment, conversation, message, address) = match about {
+            NotificationAbout::TaskComment { task, comment } => ("mention", Some(task), Some(comment), None, None, None),
+            NotificationAbout::Message { conversation, message } => ("mention", None, None, Some(conversation), Some(message), None),
+            NotificationAbout::TaskAssigned { task, assignee } => ("task_assigned", Some(task), None, None, None, Some(assignee.to_string())),
         };
-        self.exec("INSERT OR IGNORE INTO org_notifications(id,org_id,task_id,comment_id,conversation_id,message_id,recipient_id,sender_id,body,created_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",params![mini_contract::new_id("ntf"),org,task,comment,conversation,message,recipient,sender,body,mini_contract::now_ms()])?; Ok(())
+        self.exec(
+            "INSERT OR IGNORE INTO org_notifications(id,org_id,kind,task_id,comment_id,conversation_id,message_id,address,recipient_id,sender_id,body,created_at) \
+             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
+            params![mini_contract::new_id("ntf"), org, kind, task, comment, conversation, message, address, recipient, sender, body, mini_contract::now_ms()],
+        )?;
+        Ok(())
     }
     fn notifications(&mut self, org: &str, recipient: &str) -> MiniResult<Vec<Value>> {
         self.many(
             "SELECT n.id,n.task_id,n.comment_id,n.body,n.created_at,n.read_at,u.name,t.workspace_id,t.project_id,t.title, \
-             n.conversation_id,n.message_id,c.scope_kind,c.scope_id,c.workspace_id,c.title \
+             n.conversation_id,n.message_id,c.scope_kind,c.scope_id,c.workspace_id,c.title,n.kind,n.address \
              FROM org_notifications n JOIN users u ON u.id=n.sender_id LEFT JOIN tasks t ON t.id=n.task_id LEFT JOIN conversations c ON c.id=n.conversation_id \
              WHERE n.org_id=?1 AND n.recipient_id=?2 ORDER BY n.created_at DESC LIMIT 100",
             params![org, recipient],
             |r| {
                 let mut v = serde_json::json!({"id":r.get::<_,String>(0)?,"body":r.get::<_,String>(3)?,"createdAt":r.get::<_,i64>(4)?,"readAt":r.get::<_,Option<i64>>(5)?,"sender":r.get::<_,String>(6)?});
                 if let Some(task) = r.get::<_, Option<String>>(1)? {
-                    v["kind"] = "task".into();
+                    if r.get::<_, String>(16)? == "task_assigned" {
+                        v["kind"] = "task_assigned".into();
+                        v["assignee"] = r.get::<_, Option<String>>(17)?.into();
+                    } else {
+                        v["kind"] = "task".into();
+                        v["commentId"] = r.get::<_, Option<String>>(2)?.into();
+                    }
                     v["taskId"] = task.into();
-                    v["commentId"] = r.get::<_, Option<String>>(2)?.into();
                     v["workspaceId"] = r.get::<_, Option<String>>(7)?.into();
                     v["projectId"] = r.get::<_, Option<String>>(8)?.into();
                     v["title"] = r.get::<_, Option<String>>(9)?.into();
@@ -2895,6 +2927,39 @@ mod tests {
         assert_eq!(count("SELECT COUNT(*) FROM pragma_table_info('tasks') WHERE name IN ('assignee_kind', 'assignee_id')"), 0);
         assert_eq!(count("SELECT COUNT(*) FROM pragma_index_info('tasks_assignee') WHERE name = 'assignee'"), 1);
         assert_eq!(count("PRAGMA user_version"), SCHEMA_VERSION);
+    }
+
+    /// Mentions written before notifications had a kind stay mentions; an assignment points at a task and an address only.
+    #[test]
+    fn notifications_keep_their_mentions_and_take_assignments() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = Connection::open(dir.path().join("portal.db")).unwrap();
+        c.pragma_update(None, "foreign_keys", "ON").unwrap();
+        migrate_to(&c, version_of("CREATE TABLE org_notifications_kinds") - 1).unwrap();
+        c.execute_batch(
+            "INSERT INTO users(id,email,name,password_hash,is_operator,created_at) VALUES('u','a@b.c','A','x',1,1),('v','v@b.c','V','x',0,1);
+             INSERT INTO orgs(id,slug,name,created_at,created_by) VALUES('o','acme','Acme',1,'u');
+             INSERT INTO workspaces(id,org_id,slug,name,created_at,created_by) VALUES('w','o','eng','Eng',1,'u');
+             INSERT INTO task_boards(id,scope_key,org_id,workspace_id,columns_json,created_at,updated_at) VALUES('b','w','o','w','[]',1,1);
+             INSERT INTO tasks(id,board_id,org_id,workspace_id,title,notes,column_id,position,labels_json,created_by,created_at,updated_at,updated_by) VALUES('t','b','o','w','T','','todo',0,'[]','u',1,1,'u');
+             INSERT INTO task_comments(id,task_id,author_id,body,created_at) VALUES('tc','t','u','hi @{v}',1);
+             INSERT INTO org_notifications(id,org_id,task_id,comment_id,recipient_id,sender_id,body,created_at,read_at) VALUES('n1','o','t','tc','v','u','hi',2,5);",
+        )
+        .unwrap();
+        migrate(&c).unwrap();
+        let kept: (String, Option<i64>) = c.query_row("SELECT kind, read_at FROM org_notifications WHERE id = 'n1'", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        assert_eq!(kept, ("mention".to_string(), Some(5)));
+        let put = |id: &str, cols: &str, vals: &str| {
+            c.execute(&format!("INSERT INTO org_notifications(id,org_id,kind,recipient_id,sender_id,body,created_at,{cols}) VALUES('{id}','o','task_assigned','v','u','T',3,{vals})"), [])
+        };
+        assert!(put("a1", "task_id,address", "'t','user:v'").is_ok());
+        assert!(put("a2", "task_id", "'t'").is_err(), "an assignment names its address");
+        assert!(put("a3", "task_id,comment_id,address", "'t','tc','user:v'").is_err(), "an assignment is not about a comment");
+        assert!(c.execute("INSERT INTO org_notifications(id,org_id,kind,recipient_id,sender_id,body,created_at) VALUES('a4','o','other','v','u','x',3)", []).is_err());
+        // the task takes its notifications with it
+        c.execute("DELETE FROM tasks WHERE id = 't'", []).unwrap();
+        let left: i64 = c.query_row("SELECT COUNT(*) FROM org_notifications", [], |r| r.get(0)).unwrap();
+        assert_eq!(left, 0);
     }
 
     /// A task mention written before migration 14 survives the rebuild of `org_notifications`, and a row can then point

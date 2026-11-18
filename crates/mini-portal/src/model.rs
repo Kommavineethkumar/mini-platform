@@ -812,8 +812,12 @@ pub struct MessageRow {
 /// What an `org_notifications` row points at.
 #[derive(Debug, Clone, Copy)]
 pub enum NotificationAbout<'a> {
+    /// A mention in a task comment.
     TaskComment { task: &'a str, comment: &'a str },
+    /// A mention in a message.
     Message { conversation: &'a str, message: &'a str },
+    /// The task was assigned to `assignee`: the recipient, or one of the recipient's bots.
+    TaskAssigned { task: &'a str, assignee: &'a Address },
 }
 
 #[cfg(test)]

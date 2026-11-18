@@ -984,6 +984,9 @@ pub fn create_task(
         &t.id,
         detail,
     )?;
+    if let Some(a) = &t.assignee {
+        assigned(tx, user, t.via.as_deref(), &t, a)?;
+    }
     let mut names = Names::default();
     Ok(json!({"task": task_json(tx, user, &mut names, &t, 0, &cfg.fields)?}))
 }
@@ -1037,6 +1040,7 @@ pub fn update_task(tx: &mut dyn Tx, user: &User, id: &str, mut p: TaskPatch) -> 
             approval_relevant_change = true;
         }
     }
+    let before = t.assignee.clone();
     if let Some(a) = p.assignee {
         let (assignee, label) = validate_assignee(tx, &sc, a, p.assignee_label)?;
         if assignee != t.assignee || label != t.assignee_label {
@@ -1137,6 +1141,9 @@ pub fn update_task(tx: &mut dyn Tx, user: &User, id: &str, mut p: TaskPatch) -> 
             )
         };
         audit(tx, &t.org_id, user, None, action, "task", &t.id, detail)?;
+    }
+    if let Some(a) = t.assignee.as_ref().filter(|a| before.as_ref() != Some(*a)) {
+        assigned(tx, user, None, &t, a)?;
     }
     let t = find_task(tx, &t.id)?;
     let count = tx.task_comments(&t.id)?.len() as i64;
@@ -1694,6 +1701,21 @@ fn column_name(board: &Board, id: &str) -> String {
         .find(|c| c.id == id)
         .map(|c| c.name.clone())
         .unwrap_or_else(|| id.to_string())
+}
+
+/// Tells whoever answers for `a` that the task is theirs now: an `org_notifications` row (none when they assigned it
+/// themselves, their own bots included) and a `task.assign` audit row that the event hub announces as `task.assigned`
+/// to the task's scope. The assignee is always in that audience: they, or the bot's owner, can write on the board.
+fn assigned(tx: &mut dyn Tx, user: &User, via: Option<&str>, t: &TaskRow, a: &Address) -> MiniResult<()> {
+    let owner = a.owner();
+    if owner != user.id {
+        tx.notification_put(&t.org_id, NotificationAbout::TaskAssigned { task: &t.id, assignee: a }, &owner, &user.id, &t.title)?;
+    }
+    let detail = json!({
+        "title": t.title, "assignee": a, "assigneeLabel": t.assignee_label, "owner": owner,
+        "workspaceId": t.workspace_id, "projectId": t.project_id,
+    });
+    audit(tx, &t.org_id, user, via, "task.assign", "task", &t.id, detail)
 }
 
 /// The stored `(assignee, assignee_label)` for what the request asked. A person must be an active member who can work
