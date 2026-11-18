@@ -182,7 +182,7 @@ let sdk = null;
 async function loadSdk() {
   const req = createRequire(createRequire(join(root, "package.json")).resolve("vite"));
   const esbuild = req("esbuild");
-  const entry = `export { createCollabRoom } from "./src/collab.ts"; export { makeMessages } from "./src/messages.ts"; export { HostClient, readJson } from "./src/http.ts"; export { EventsSocket } from "./src/events.ts"; export { makeKv } from "./src/caps.ts"; export { collabScopeKey, effectiveRole, capabilitiesFor } from "@mini/types"; export { openCanvasChannel } from "../../apps/canvas/src/chat.ts"; export { roomOps } from "../../apps/canvas/src/collab.ts"; export { validShape } from "../../apps/canvas/src/model.ts";`;
+  const entry = `export { createCollabRoom } from "./src/collab.ts"; export { makeMessages } from "./src/messages.ts"; export { HostClient, readJson } from "./src/http.ts"; export { EventsSocket } from "./src/events.ts"; export { makeKv } from "./src/caps.ts"; export { collabScopeKey, effectiveRole, capabilitiesFor } from "@mini/types"; export { openCanvasChannel } from "../../apps/canvas/src/chat.ts"; export { conversion, readRoom, roomOps } from "../../apps/canvas/src/collab.ts"; export { moveOps, transact, validShape } from "../../apps/canvas/src/model.ts"; export { Layout } from "../../apps/canvas/src/spatial.ts";`;
   const built = await esbuild.build({ stdin: { contents: entry, resolveDir: join(root, "sdk/js"), loader: "ts", sourcefile: "collab-e2e-entry.ts" }, bundle: true, format: "esm", platform: "node", write: false, logLevel: "silent" });
   const file = join(tmpRoot, "sdk-collab.mjs");
   writeFileSync(file, built.outputFiles[0].text);
@@ -658,15 +658,27 @@ async function canvasUiLive() {
 }
 
 /**
- * Moving a large frame, as Canvas writes it (apps/canvas/src/App.tsx `write`): A puts 300 shapes in a room, then commits
- * moving all of them every 250 ms for 3 s (`room.batch(roomOps(before, after, ids))`, not awaited, with the app's own
- * `validShape`), and once more on pointer up. B's open room must end on the final positions with no op refused. Records
- * what that costs: requests, ops, 429 and 5xx answers on A, and the `?since=` refetches B makes for frames over 8 KB.
+ * Moving 300 shapes, as Canvas writes it (apps/canvas/src/App.tsx `moveBy`): A opens a room the way the app does (the
+ * coords marker), puts the shapes in it, then drags them for 3 s. Every 250 ms it commits what the app's own `moveOps`
+ * gives for the move so far (`room.batch(roomOps(before, after, ids))`, not awaited, with the app's `validShape`), and
+ * on pointer up the last part with the drop. Variant `frame`: the 300 shapes sit in one frame and the frame is dragged;
+ * each commit must be one entry in one request, reach B inline in its event (no `?since=` refetch), and leave the
+ * shapes' own entries untouched. Variant `top-level`: 300 separately selected shapes on the root, recorded for
+ * comparison (300 entries a commit, over the 8 KB inline limit). Both: B's open room must place every shape where A's
+ * does, with no op refused.
  */
 async function canvasBigMove() {
-  const room = roomName("bigmove");
+  const m = (metrics.scenarios["canvas-big-move"] = {});
+  m.frame = await bigMove("frame");
+  m.topLevel = await bigMove("top-level");
+  const brief = (v) => ({ commits: v.commits, requests: v.a.posts, ops: v.a.ops, inlineOnB: v.b.inline, refetchesOnB: v.b.refetches, convergedOnBMs: v.convergedOnBMs });
+  return { frame: brief(m.frame), topLevel: brief(m.topLevel) };
+}
+
+async function bigMove(variant) {
+  const room = roomName(`bigmove-${variant}`);
   const N = 300, EVERY = 250, FOR = 3000, STEP = 7;
-  const m = (metrics.scenarios["canvas-big-move"] = { shapes: N, commitEveryMs: EVERY, dragMs: FOR });
+  const m = { variant, shapes: N, commitEveryMs: EVERY, dragMs: FOR };
   const tally = () => ({ posts: 0, ops: 0, http429: 0, http5xx: 0, refetches: 0 });
   const ca = tally(), cb = tally();
   const sa = await sdkRoom(A, room, { count: ca, options: { validate: sdk.validShape } });
@@ -675,44 +687,59 @@ async function canvasBigMove() {
   sa.room.subscribe("conflict", (e) => conflicts.push(e.id));
   try {
     must(sa.room.status === "live" && sb.room.status === "live", `rooms: A ${sa.room.status}, B ${sb.room.status}`);
+    await sa.room.batch(sdk.conversion(sa.room));
     const D = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
-    const ids = Array.from({ length: N }, (_, i) => `e2e${run.slice(-6)}:${i + 1}`);
-    let doc = new Map();
-    const created = new Map(ids.map((id, i) => [id, { kind: "rect", parent: { id: "root", pos: D[1 + Math.floor(i / 61)] + D[1 + (i % 61)] }, x: (i % 20) * 60, y: Math.floor(i / 20) * 60, w: 50, h: 40, rot: 0, fill: "accent", stroke: "none" }]));
-    await sa.room.batch(sdk.roomOps(doc, created, ids));
-    doc = created;
-    await until("B to hold the 300 shapes", () => ids.every((id) => sb.room.get(id)), 20000, 50);
+    const frameId = `e2e${run.slice(-6)}:0`, ids = Array.from({ length: N }, (_, i) => `e2e${run.slice(-6)}:${i + 1}`);
+    const inFrame = variant === "frame";
+    const created = new Map(inFrame ? [[frameId, { kind: "frame", parent: { id: "root", pos: "V" }, x: 0, y: 0, w: 20 * 60, h: 15 * 60, rot: 0, fill: "neutral", stroke: "neutral" }]] : []);
+    ids.forEach((id, i) => created.set(id, { kind: "rect", parent: { id: inFrame ? frameId : "root", pos: D[1 + Math.floor(i / 61)] + D[1 + (i % 61)] }, x: (i % 20) * 60 + 5, y: Math.floor(i / 20) * 60 + 5, w: 50, h: 40, rot: 0, fill: "accent", stroke: "none" }));
+    await sa.room.batch(sdk.roomOps(new Map(), created, created.keys()));
+    await until(`B to hold the ${created.size} shapes`, () => [...created.keys()].every((id) => sb.room.get(id)), 20000, 50);
+    const seqsOnB = new Map(ids.map((id) => [id, sb.room.get(id).seq]));
     Object.assign(m, { createRequests: ca.posts, createRefetchesOnB: cb.refetches });
     for (const c of [ca, cb]) Object.assign(c, tally());
-    // The drag: every 250 ms the app commits where everything is now, without waiting for the last commit.
-    const t0 = now(), writes = [];
-    let k = 0;
+    // The drag: every 250 ms the app commits the move so far, without waiting for the last commit.
+    const layout = new sdk.Layout(sdk.readRoom(sa.room).doc), dragged = inFrame ? [frameId] : ids;
+    const t0 = now(), writes = [], perCommit = [];
+    let k = 0, sent = { x: 0, y: 0 };
     for (; ; k++) {
-      const dx = STEP * (k + 1);
-      const next = new Map([...created].map(([id, s]) => [id, { ...s, x: s.x + dx, y: s.y + Math.round(dx / 2) }]));
-      writes.push(sa.room.batch(sdk.roomOps(doc, next, ids)).catch((e) => refused.push(e?.code ?? String(e))));
-      doc = next;
-      if ((k + 1) * EVERY > FOR) break;
+      const last = (k + 1) * EVERY > FOR, at = { x: STEP * (k + 1), y: Math.round((STEP * (k + 1)) / 2) };
+      const ops = sdk.moveOps(layout, dragged, at.x - sent.x, at.y - sent.y, last);
+      const next = sdk.transact(layout.doc, ops).doc, wire = sdk.roomOps(layout.doc, next, ops.map((o) => o.id));
+      perCommit.push(wire.length);
+      writes.push(sa.room.batch(wire).catch((e) => refused.push(e?.code ?? String(e))));
+      layout.update(next);
+      sent = at;
+      if (last) break;
       await sleep(Math.max(0, t0 + (k + 1) * EVERY - now()));
     }
     const tUp = now();
-    const final = doc;
     await Promise.all(writes);
     const settledOnA = r1(now() - tUp);
-    const same = (r, id) => { const e = r.room.get(id); const want = final.get(id); return e && !e.pending && e.value?.x === want.x && e.value?.y === want.y; };
-    const converged = await until("B's room to show every shape at its final place", () => ids.every((id) => same(sb, id)), Math.min(CONVERGE_MS, 30000), 50).then(() => r1(now() - tUp)).catch(() => null);
+    // Where B's open room places each shape, through its own frames, against where A's app put it.
+    const want = (id) => layout.bounds(id);
+    const wrongOn = (r) => { const l = new sdk.Layout(sdk.readRoom(r).doc); return [...created.keys()].filter((id) => { const a = want(id), b = l.bounds(id); return !b || a.x !== b.x || a.y !== b.y || r.get(id)?.pending; }); };
+    const converged = await until("B's room to show every shape at its final place", () => wrongOn(sb.room).length === 0, Math.min(CONVERGE_MS, 30000), 50).then(() => r1(now() - tUp)).catch(() => null);
     const docB = (await getRoom(B, room)).entries ?? {};
-    const wrongInDoc = ids.filter((id) => docB[id]?.value?.x !== final.get(id).x).length;
-    const wrongInRoom = ids.filter((id) => !same(sb, id)).length;
+    const wrongInDoc = dragged.filter((id) => docB[id]?.value?.x !== layout.doc.get(id).x || docB[id]?.value?.y !== layout.doc.get(id).y).length;
+    // How each commit reached B: inline in its event, or an event without ops that sends B back for them (`?since=`).
+    const frames = B.rec.since(t0).filter((f) => f.ev.type === "portal.collab.ops" && f.ev.target?.id === `${APP}/${room}`);
+    const inline = frames.filter((f) => Array.isArray(f.ev.data?.ops)).length;
     Object.assign(m, {
-      commits: k + 1, dragWallMs: r1(tUp - t0), settledOnAMs: settledOnA, convergedOnBMs: converged,
-      a: { ...ca, requestsPerSec: r1(ca.posts / ((tUp - t0) / 1000)) }, b: { refetches: cb.refetches, http429: cb.http429, http5xx: cb.http5xx },
-      refused: refused.length, conflicts: conflicts.length, pendingOnA: sa.room.entries().filter((e) => e.pending).length, wrongInDocB: wrongInDoc, wrongInRoomB: wrongInRoom,
+      commits: k + 1, entriesPerCommit: [...new Set(perCommit)], dragWallMs: r1(tUp - t0), settledOnAMs: settledOnA, convergedOnBMs: converged,
+      a: { ...ca, requestsPerSec: r1(ca.posts / ((tUp - t0) / 1000)) }, b: { inline, withoutOps: frames.length - inline, refetches: cb.refetches, http429: cb.http429, http5xx: cb.http5xx },
+      refused: refused.length, conflicts: conflicts.length, pendingOnA: sa.room.entries().filter((e) => e.pending).length, wrongInDocB: wrongInDoc, wrongInRoomB: wrongOn(sb.room).length,
+      shapesRewrittenOnB: ids.filter((id) => sb.room.get(id)?.seq !== seqsOnB.get(id)).length,
     });
     must(refused.length === 0 && conflicts.length === 0, `${refused.length} commits refused (${[...new Set(refused)].join(", ")}), ${conflicts.length} conflicts`, m);
-    must(wrongInDoc === 0, `${wrongInDoc} shapes are not at their final place in the portal's doc`, m);
-    must(converged != null, `B's open room shows ${wrongInRoom} of ${N} shapes away from their final place`, m);
-    return { commits: m.commits, requests: ca.posts, ops: ca.ops, http429: ca.http429, refetchesOnB: cb.refetches, convergedOnBMs: converged };
+    must(wrongInDoc === 0, `${wrongInDoc} dragged entries are not at their final place in the portal's doc`, m);
+    must(converged != null, `B's open room places ${m.wrongInRoomB} of ${created.size} shapes away from where A put them`, m);
+    if (inFrame) {
+      must(perCommit.every((n) => n === 1) && ca.ops === m.commits && ca.posts === m.commits, `moving the frame wrote ${ca.ops} entries in ${ca.posts} requests over ${m.commits} commits, not one each`, m);
+      must(m.shapesRewrittenOnB === 0, `${m.shapesRewrittenOnB} of the frame's shapes were written though only the frame moved`, m);
+      must(cb.refetches === 0 && inline === m.commits, `B got ${inline} of ${m.commits} commits inline and refetched ${cb.refetches} times`, m);
+    }
+    return m;
   } finally { sa.close(); sb.close(); }
 }
 
@@ -1167,7 +1194,8 @@ const MM = metrics.scenarios["messages-mention"], MO = metrics.scenarios["messag
 if (MM?.onBSocketMs != null) lines.push("", `messages-mention: one canvas channel ${MM.channel?.title} (open ${MM.channel?.open}, ${MM.channel?.members} members); A's message on B's app socket after ${MM.onBSocketMs} ms; B's notification ${MM.notification?.kind}`);
 if (MO?.storedCopies != null) lines.push(`messages-offline-once: queued with the portal down, stored ${MO.storedMs} ms after the restart, in A's open chat ${MO.shownOnAMs} ms; delivered by two app instances plus one raw resend of the same clientId: ${MO.storedCopies} stored, shown ${MO.shownOnA} time(s) on A (${MO.eventsOnA} live event, else by the resync)`);
 const BM = metrics.scenarios["canvas-big-move"], OB = metrics.scenarios["messages-own-bots"];
-if (BM?.commits) lines.push("", `canvas-big-move: ${BM.shapes} shapes moved by ${BM.commits} commits over ${BM.dragWallMs} ms: A sent ${BM.a.posts} requests (${BM.a.requestsPerSec}/s, ${BM.a.ops} ops), ${BM.a.http429} answered 429, ${BM.a.http5xx} 5xx; B refetched ${BM.b.refetches} times; ${BM.refused} commits refused, ${BM.conflicts} conflicts; A settled ${BM.settledOnAMs} ms and B showed every final position ${BM.convergedOnBMs ?? "never"} ms after pointer up`);
+if (BM?.frame || BM?.topLevel) lines.push("");
+for (const v of [BM?.frame, BM?.topLevel]) if (v?.commits) lines.push(`canvas-big-move (${v.variant === "frame" ? "a frame holding" : "separately selected"} ${v.shapes} shapes): ${v.commits} commits over ${v.dragWallMs} ms, ${v.entriesPerCommit.join("/")} entries each: A sent ${v.a.posts} requests (${v.a.requestsPerSec}/s, ${v.a.ops} ops), ${v.a.http429} answered 429, ${v.a.http5xx} 5xx; B got ${v.b.inline} commits inline, ${v.b.withoutOps} without ops, refetched ${v.b.refetches} times; ${v.shapesRewrittenOnB} shapes rewritten; ${v.refused} commits refused, ${v.conflicts} conflicts; A settled ${v.settledOnAMs} ms and B showed every final position ${v.convergedOnBMs ?? "never"} ms after pointer up`);
 if (OB?.stages) lines.push(`messages-own-bots: ${Object.entries(OB.stages).map(([k, v]) => `${k} ${typeof v === "object" ? JSON.stringify(v) : v}`).join("; ")}`);
 if (MB?.hops) lines.push(`messages-bot-loop: fresh mails between two bots, hops ${MB.hops.join(",")}; the 9th ${MB.ninth?.status} ${MB.ninth?.code}; after a person wrote, the bot's next is hop ${MB.afterPerson}`);
 if (MN?.history) lines.push(`messages-nonmember: Dana (same workspace, not a member): app events ${MN.eventsOnDanaApp}, shell frames ${MN.framesOnDanaShell}; history ${MN.history.join(" ")}; get ${MN.get.join(" ")}; listed ${MN.listed}; send ${MN.send.join(" ")}; leave ${MN.leave?.join(" ")}`);
