@@ -1,6 +1,6 @@
 // Dashboard widgets (CONTRACT § 3.7): "Due soon" and "My open tasks" on the board of the current workspace (or
 // project). Pure: the worker fetches the board and hands it here. No imports beyond core: it is bundled into worker.js.
-import { assigneeName, dayString, dueInfo } from "./core";
+import { assigneeKind, assigneeName, dayString, dueInfo } from "./core";
 import type { BoardData, Task } from "./core";
 
 export const APP_ID = "dev.mini.teamboard";
@@ -23,7 +23,7 @@ const clampInt = (v: unknown, def: number, min: number, max: number) => (typeof 
 function item(t: Task, data: BoardData, today: string, who: boolean) {
   const d = dueInfo(t.due, today);
   const column = data.board.columns.find((c) => c.id === t.column)?.name ?? t.column;
-  const sub = [column, who && t.assignee ? assigneeName(t.assignee) : ""].filter(Boolean).join(" · ");
+  const sub = [column, who && assigneeKind(t) ? assigneeName(t) : ""].filter(Boolean).join(" · ");
   return { id: t.id, title: t.title, ...(sub ? { subtitle: sub } : {}), ...(d ? { badge: d.label.replace(/^Due /, "") } : {}), ...(tintOf(d?.tone) ? { tint: tintOf(d?.tone) } : {}), icon: "kanban", open: { app: APP_ID, view: "main", params: { task: t.id } } };
 }
 

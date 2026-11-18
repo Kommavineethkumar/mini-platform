@@ -1,5 +1,6 @@
 // Pure logic of the Team board: types, ids, filters, ordering, due dates and the worker's views of a task.
 // No DOM and no host calls in here, so the UI, the worker and the tests share it.
+import { addressParts, parseAddress, userAddress, type Address, type TaskAssignee } from "@mini/types";
 
 export interface Column { id: string; name: string }
 
@@ -23,11 +24,14 @@ export interface FieldDef {
 export type FieldValue = string | number | boolean | string[] | null | undefined;
 export type FieldValues = Record<string, FieldValue>;
 export type SettingsLevel = "org" | "workspace" | "project";
-export type Assignee = { kind: "user"; id: string; name: string; email?: string } | { kind: "agent"; name: string } | null;
-/** What the portal accepts for an assignee. */
-export type AssigneeIn = { kind: "user"; id: string } | { kind: "agent"; name: string };
+/**
+ * What the portal accepts for an assignee: a person or a bot by address, or a free-text agent by name (the shape tasks had
+ * before addresses, kept until bots are registered: docs/design/company-and-federation.md § 2).
+ */
+export type AssigneeIn = Address | { kind: "agent"; name: string };
 
-export interface Task {
+/** `assignee` is a person or a bot; `assigneeLabel` is what to call them (with no address: a free-text agent). */
+export interface Task extends TaskAssignee {
   id: string;
   boardId: string;
   workspaceId: string;
@@ -36,7 +40,6 @@ export interface Task {
   notes: string;
   column: string;
   order: number;
-  assignee: Assignee;
   due: string | null;
   labels: string[];
   /** Custom field values by field id. Values for hidden or removed fields are kept by the portal and not sent. */
@@ -134,8 +137,8 @@ export function scopeBase(ctx: Ctx): string | null {
 // ---------------------------------------------------------------- grouping, filtering, ordering
 
 export function applyFilter(tasks: Task[], filter: Filter, meId: string): Task[] {
-  if (filter === "me") return tasks.filter((t) => t.assignee?.kind === "user" && t.assignee.id === meId);
-  if (filter === "agents") return tasks.filter((t) => t.assignee?.kind === "agent");
+  if (filter === "me") return tasks.filter((t) => isAssignedTo(t, meId));
+  if (filter === "agents") return tasks.filter(isBotTask);
   return tasks;
 }
 
@@ -176,24 +179,59 @@ export function indexFromY(mids: number[], y: number): number {
 
 // ---------------------------------------------------------------- people, assignees, labels
 
-export function assigneeName(a: Assignee): string {
-  return a ? a.name : "Unassigned";
+type Assigned = Pick<Task, "assignee" | "assigneeLabel">;
+
+/** A person, a bot, a free-text agent (no address, only a name), or nobody. */
+export function assigneeKind(t: Assigned): "user" | "bot" | "agent" | null {
+  if (t.assignee) return addressParts(t.assignee)?.kind ?? null;
+  return t.assigneeLabel ? "agent" : null;
 }
 
-/** Value of the assignee `<select>`: `""`, `user:<id>`, `agent:<name>`. */
-export function assigneeValue(a: Assignee): string {
-  return !a ? "" : a.kind === "user" ? `user:${a.id}` : `agent:${a.name}`;
+export function assigneeName(t: Assigned): string {
+  return t.assigneeLabel ?? (t.assignee ? t.assignee : "Unassigned");
+}
+
+/** The person a task is assigned to, by user id; `null` for a bot, an agent or nobody. */
+export function assignedUserId(t: Assigned): string | null {
+  const p = t.assignee ? addressParts(t.assignee) : null;
+  return p?.kind === "user" && p.host === null ? p.id : null;
+}
+
+export const isAssignedTo = (t: Assigned, userId: string): boolean => !!userId && assignedUserId(t) === userId;
+/** Assigned to a bot, or to a free-text agent from before bots had addresses. */
+export const isBotTask = (t: Assigned): boolean => { const k = assigneeKind(t); return k === "bot" || k === "agent"; };
+
+/** Value of the assignee `<select>`: `""`, an address, or `agent:<name>` for a free-text agent. */
+export function assigneeValue(t: Assigned): string {
+  return t.assignee ?? (t.assigneeLabel ? `agent:${t.assigneeLabel}` : "");
 }
 export function assigneeFromValue(v: string): AssigneeIn | null {
-  if (v.startsWith("user:") && v.length > 5) return { kind: "user", id: v.slice(5) };
   if (v.startsWith("agent:") && v.length > 6) return { kind: "agent", name: v.slice(6) };
-  return null;
+  return parseAddress(v);
 }
 
-/** Agent names already on the board (assignees and agent fields), for the pickers. */
+/** A bot by address, or a free-text agent. */
+export function isBotAssignee(a: AssigneeIn | null | undefined): boolean {
+  return !!a && (typeof a !== "string" || addressParts(a)?.kind === "bot");
+}
+
+/** The person `a` names, by user id; `null` for a bot, an agent or nobody. */
+export function assigneeUserId(a: AssigneeIn | null | undefined): string | null {
+  return typeof a === "string" ? assignedUserId({ assignee: a, assigneeLabel: null }) : null;
+}
+
+/** What Recipes and bots are told a task was assigned to: a bot's address, or `agent:<name>` for a free-text agent. */
+export const assignedTo = (t: Assigned): string => t.assignee ?? `agent:${t.assigneeLabel ?? ""}`;
+
+/** The value of `assigneeValue` that `a` would give a saved task. */
+export function assigneeInValue(a: AssigneeIn | null): string {
+  return !a ? "" : typeof a === "string" ? a : `agent:${a.name}`;
+}
+
+/** Agent names already on the board (free-text agent assignees and agent fields), for the pickers. */
 export function agentNames(tasks: Task[], defs: FieldDef[] = []): string[] {
   const fromFields = defs.filter((d) => d.type === "agent").flatMap((d) => tasks.map((t) => t.fields?.[d.id])).filter((v): v is string => typeof v === "string" && !!v);
-  return [...new Set([...tasks.flatMap((t) => (t.assignee?.kind === "agent" ? [t.assignee.name] : [])), ...fromFields])].sort((a, b) => a.localeCompare(b));
+  return [...new Set([...tasks.flatMap((t) => (assigneeKind(t) === "agent" ? [t.assigneeLabel!] : [])), ...fromFields])].sort((a, b) => a.localeCompare(b));
 }
 
 export function parseLabels(text: string): string[] {
@@ -216,44 +254,51 @@ export function labelKind(label: string): PillKind {
   return "neutral";
 }
 
-/** The portal's own `assignee` filter for the words it understands (`me`, `unassigned`, `agents`, `agent:<name>`); otherwise undefined. */
+/** The portal's own `assignee` filter for the words it understands (`me`, `unassigned`, `bots`, `mybots`, an address, `agent:<name>`); otherwise undefined. */
 export function serverAssignee(input: string): string | undefined {
   const s = input.trim();
   const l = s.toLowerCase();
   if (l === "me" || l === "myself") return "me";
   if (l === "unassigned" || l === "none" || l === "nobody") return "unassigned";
-  if (l === "agents") return "agents";
+  if (l === "agents" || l === "bots") return "bots";
+  if (l === "mybots" || l === "my bots") return "mybots";
   if (l.startsWith("agent:") && s.slice(6).trim()) return `agent:${s.slice(6).trim()}`;
-  if (l.startsWith("user:") && s.slice(5).trim()) return `user:${s.slice(5).trim()}`;
-  return undefined;
+  return parseAddress(s) ?? undefined;
 }
 
 /**
- * Resolves what an agent typed into an assignee: `me`, `unassigned`/`none`/empty, `agent:<name>`, an email, a full name,
- * or a first name that is unique on the board. `undefined` means "leave as is".
+ * Resolves what an agent typed into an assignee: `me`, `unassigned`/`none`/empty, an address (`user:<id>`, `bot:<owner>/<bot>`),
+ * `agent:<name>`, an email, a full name, or a first name that is unique on the board. `undefined` means "leave as is".
  */
 export function resolveAssignee(input: unknown, people: Person[], meId: string): AssigneeIn | null | undefined {
   if (input === undefined) return undefined;
   if (input === null) return null;
+  const person = (id: string) => {
+    const a = userAddress(id);
+    if (!a) throw new Error(`"${id}" is not a person's id.`);
+    return a;
+  };
   if (typeof input === "object") {
     const o = input as { kind?: unknown; id?: unknown; name?: unknown };
     if (o.kind === "agent" && typeof o.name === "string" && o.name.trim()) return { kind: "agent", name: o.name.trim() };
-    if (o.kind === "user" && typeof o.id === "string") return { kind: "user", id: o.id };
-    throw new Error('"assignee" must be a name, an email, "me", "agent:<name>" or "unassigned".');
+    if (o.kind === "user" && typeof o.id === "string") return person(o.id);
+    throw new Error('"assignee" must be a name, an email, "me", an address, "agent:<name>" or "unassigned".');
   }
   if (typeof input !== "string") throw new Error('"assignee" must be a string.');
   const s = input.trim();
   const l = s.toLowerCase();
   if (!s || l === "unassigned" || l === "none" || l === "nobody") return null;
-  if (l === "me" || l === "myself") return { kind: "user", id: meId };
+  if (l === "me" || l === "myself") return person(meId);
   if (l.startsWith("agent:")) {
     const name = s.slice(6).trim();
     if (!name) throw new Error('Say which agent: "agent:<name>".');
     return { kind: "agent", name };
   }
+  const address = parseAddress(s);
+  if (address) return address;
   const exact = people.filter((p) => p.email.toLowerCase() === l || p.name.toLowerCase() === l);
   const found = exact.length ? exact : people.filter((p) => p.name.toLowerCase().split(/\s+/)[0] === l);
-  if (found.length === 1) return { kind: "user", id: found[0]!.id };
+  if (found.length === 1) return person(found[0]!.id);
   const names = people.map((p) => p.name).join(", ") || "nobody";
   if (found.length > 1) throw new Error(`More than one person matches "${s}". Use an email address. People on this board: ${names}.`);
   throw new Error(`There is nobody called "${s}" on this board. People on this board: ${names}. Use "agent:<name>" for an agent.`);
@@ -311,14 +356,14 @@ export interface SlimTask {
   updatedAt: number;
 }
 
-/** A task as the list action returns it: names instead of ids, `agent:<name>` for agents. */
+/** A task as the list action returns it: a person's name, a bot's address, `agent:<name>` for a free-text agent. */
 export function slimTask(t: Task, columns: Column[], notesMax = 600, defs: FieldDef[] = [], people: Person[] = []): SlimTask {
   const out: SlimTask = {
     id: t.id,
     title: t.title,
     column: columns.find((c) => c.id === t.column)?.name ?? t.column,
     columnId: t.column,
-    assignee: !t.assignee ? null : t.assignee.kind === "agent" ? `agent:${t.assignee.name}` : t.assignee.name,
+    assignee: slimAssignee(t),
     due: t.due,
     labels: t.labels,
     fields: slimFields(defs, t.fields, people),
@@ -328,6 +373,11 @@ export function slimTask(t: Task, columns: Column[], notesMax = 600, defs: Field
   };
   if (t.notes) out.notes = t.notes.length > notesMax ? `${t.notes.slice(0, notesMax)}…` : t.notes;
   return out;
+}
+
+function slimAssignee(t: Assigned): string | null {
+  const k = assigneeKind(t);
+  return k === "user" ? assigneeName(t) : k === "bot" ? t.assignee : k === "agent" ? `agent:${t.assigneeLabel}` : null;
 }
 
 /** Column id for what a person or agent typed: an id (`doing`) or a name (`In progress`), any case. */

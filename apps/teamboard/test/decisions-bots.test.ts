@@ -15,6 +15,7 @@ const sdk = vi.hoisted(() => {
       kv: {
         get: vi.fn(async (key: string, _ws?: string) => (kv.has(key) ? JSON.parse(JSON.stringify(kv.get(key))) : undefined)),
         set: vi.fn(async (key: string, value: unknown, _ws?: string) => { kv.set(key, JSON.parse(JSON.stringify(value))); }),
+        delete: vi.fn(async (key: string) => { kv.delete(key); }),
       },
       ui: { openView: vi.fn(), toast: vi.fn(), setTitle: vi.fn() },
       call: vi.fn(async (_a: string, _b?: unknown): Promise<unknown> => ({})),
@@ -64,8 +65,10 @@ describe("bot listing", () => {
   it("keeps two same-titled bots distinct", () => {
     const a = bot("aaaaaa111", "Scout"), b = bot("bbbbbb222", "Scout");
     expect(botLabel(a, [a, b])).not.toBe(botLabel(b, [a, b]));
-    expect(resolveBot([a, b], "Scout", "bbbbbb222")?.id).toBe("bbbbbb222");
-    expect(resolveBot([bot("x", "Scout")], "Scout", null)).toBeNull(); // no name shortcut
+    expect(resolveBot([a, b], { assignee: "bot:me/bbbbbb222" }, "me")?.id).toBe("bbbbbb222");
+    expect(resolveBot([bot("x", "Scout")], { assignee: null }, "me")).toBeNull(); // no name shortcut
+    expect(resolveBot([a], { assignee: "bot:someone/aaaaaa111" }, "me")).toBeNull(); // another person's bot
+    expect(resolveBot([a], { assignee: "bot:me/aaaaaa111@other.test" }, "me")).toBeNull(); // another portal's
   });
 });
 
@@ -201,8 +204,10 @@ describe("board", () => {
     await click(host.querySelector("[data-task]"));
     await flush(3);
     const sel = document.querySelector("#ts-who") as HTMLSelectElement;
-    expect([...sel.options].filter((o) => o.value.startsWith("bot:")).map((o) => o.value)).toEqual(["bot:id_one", "bot:id_two"]);
-    sel.value = "bot:id_two";
+    // the picker offers my bots by address, people by address, and nothing device-local
+    expect([...sel.options].filter((o) => o.value.startsWith("bot:")).map((o) => o.value)).toEqual(["bot:me/id_one", "bot:me/id_two"]);
+    expect([...sel.options].map((o) => o.value)).toContain("user:me");
+    sel.value = "bot:me/id_two";
     await act(async () => { sel.dispatchEvent(new Event("change", { bubbles: true })); });
     await click(btn("Save"));
     await flush(4);
@@ -211,5 +216,41 @@ describe("board", () => {
     expect((trig[0]![1] as any).botId).toBe("id_two");
     expect((trig[0]![1] as any).dedupeKey).toMatch(/:id_two$/);
     expect(sdk.mini.call.mock.calls.some((c) => c[0] === "agent.ask.v1")).toBe(false);
+    // the task itself names the bot; nothing is kept on this device any more
+    const saved = (boardState().tasks as any[]).find((t) => t.assignee === "bot:me/id_two");
+    expect(saved).toMatchObject({ assigneeLabel: "Scout" });
+    expect([...sdk.kv.keys()].some((k) => k.startsWith("bot-assign:"))).toBe(false);
+  });
+
+  /** The personal board's stored state, as the sheet and the board write it. */
+  const boardState = () => sdk.kv.get([...sdk.kv.keys()].find((k) => k.startsWith("personal:board:"))!) as { tasks: any[] };
+
+  it("moves a task whose bot was kept on this device to the bot's address once, then forgets the key", async () => {
+    sdk.mini.call.mockImplementation(async (a: string) => (a === "agent.bots.list.v1" ? { bots: [bot("id_one", "Scout"), bot("id_two", "Scout")] } : {}));
+    await mount();
+    render(null, host);
+    // a board saved before addresses: the bot was a free-text agent on the task, and its id lived in local kv
+    const state = boardState();
+    const [legacy, stale] = state.tasks;
+    legacy.assignee = { kind: "agent", name: "Scout" };
+    delete legacy.assigneeLabel;
+    stale.assignee = { kind: "user", id: "me", name: "You" };
+    delete stale.assigneeLabel;
+    sdk.kv.set(`bot-assign:${legacy.id}`, "id_two");
+    sdk.kv.set(`bot-assign:${stale.id}`, { botId: "id_one" });
+    await mount();
+    await click(host.querySelector(`[data-task="${legacy.id}"]`));
+    await flush(4);
+    expect(boardState().tasks.find((t) => t.id === legacy.id)).toMatchObject({ assignee: "bot:me/id_two", assigneeLabel: "Scout" });
+    expect(sdk.kv.has(`bot-assign:${legacy.id}`)).toBe(false);
+    expect((document.querySelector("#ts-who") as HTMLSelectElement).value).toBe("bot:me/id_two");
+    expect(host.querySelector(`[data-task="${legacy.id}"] .who`)?.textContent).toBe("Bot · Scout");
+    // a key whose task was reassigned since is stale: it is dropped and the task is left alone
+    await click(btn("Close"));
+    await click(host.querySelector(`[data-task="${stale.id}"]`));
+    await flush(4);
+    expect(boardState().tasks.find((t) => t.id === stale.id)).toMatchObject({ assignee: "user:me", assigneeLabel: "You" });
+    expect(sdk.kv.has(`bot-assign:${stale.id}`)).toBe(false);
+    expect(sdk.mini.call.mock.calls.some((c) => c[0] === "agent.bot.trigger.v1")).toBe(false);
   });
 });

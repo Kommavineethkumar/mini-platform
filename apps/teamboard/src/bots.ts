@@ -1,10 +1,11 @@
-// Bots the board can hand a task to, chosen by id (names may repeat). Reads agent.bots.list.v1, falling back to
-// agent.conversations.list.v1 for older agent workers.
+// Bots the board can hand a task to: the signed-in person's bots on this device, assigned as `bot:<me>/<botId>` (names may
+// repeat, ids do not). Reads agent.bots.list.v1, falling back to agent.conversations.list.v1 for older agent workers.
 import { mini } from "@mini/sdk";
+import { addressParts, botAddress, type BotAddress } from "@mini/types";
+import type { Task } from "./core";
+import type { BoardApi } from "./portal";
 
 export interface BotInfo { id: string; title: string; role: string; mode: string; enabled: boolean; paused: boolean; circuitState: string }
-
-export const BOT_PREFIX = "bot:";
 
 export function botsFromConversations(list: unknown): BotInfo[] {
   if (!Array.isArray(list)) return [];
@@ -39,9 +40,51 @@ export function botLabel(b: BotInfo, all: BotInfo[]): string {
   return `Bot: ${b.title}${dup ? ` · ${b.role ? `${b.role} · ` : ""}${b.id.slice(0, 6)}` : ""}${why ? ` (${why})` : ""}`;
 }
 
-/** The bot a task points at, by stored id only. A legacy name alone never selects a bot. */
-export function resolveBot(bots: BotInfo[], _name: string | undefined, storedId?: string | null): BotInfo | null {
-  return storedId ? bots.find((b) => b.id === storedId) ?? null : null;
+/** The address a bot of mine is assigned by; `null` for an id that cannot be one. */
+export const myBotAddress = (meId: string, b: BotInfo): BotAddress | null => botAddress(meId, b.id);
+
+/**
+ * The bot on this device a task is assigned to: only by address, and only one of mine. A name alone never selects a bot,
+ * and `bot:<me>/x@other` (another portal) is not mine.
+ */
+export function resolveBot(bots: BotInfo[], task: Pick<Task, "assignee">, meId: string): BotInfo | null {
+  const p = task.assignee ? addressParts(task.assignee) : null;
+  if (p?.kind !== "bot" || p.host !== null || !meId || p.owner !== meId) return null;
+  return bots.find((b) => b.id === p.bot) ?? null;
+}
+
+/**
+ * Where this device kept a task's bot before bot assignees were addresses: the portal only knew `{kind: "agent", name}`.
+ * Read once to move the task to the bot's address, then deleted.
+ */
+export const legacyBotKey = (taskId: string) => `bot-assign:${taskId}`;
+
+/** The assignee that moves a task whose bot was kept under `legacyBotKey`, or `null` when the key is stale. */
+export function legacyBotPatch(task: Pick<Task, "assignee" | "assigneeLabel">, stored: unknown, meId: string): { assignee: BotAddress; assigneeLabel?: string } | null {
+  const id = typeof stored === "string" ? stored : (stored as { botId?: unknown } | null)?.botId;
+  // Only a task still assigned to the free-text name the bot was saved under: anything else was reassigned since.
+  if (typeof id !== "string" || !id || task.assignee || !task.assigneeLabel) return null;
+  const assignee = meId ? botAddress(meId, id) : null;
+  return assignee ? { assignee, assigneeLabel: task.assigneeLabel } : null;
+}
+
+/**
+ * Moves a task off the old device-local bot key: patches it to the bot's address, then deletes the key. A stale key is just
+ * deleted. When the patch fails the key stays, to try again next time. Returns the saved task when it changed.
+ */
+export async function migrateLegacyBot(
+  kv: { get(key: string): Promise<unknown>; delete(key: string): Promise<void> },
+  api: Pick<BoardApi, "updateTask">, task: Task, meId: string, personal: boolean,
+): Promise<Task | null> {
+  // without knowing who I am the key cannot be read right, so it waits
+  if (!meId) return null;
+  const key = legacyBotKey(task.id);
+  const stored = await kv.get(key).catch(() => null);
+  if (stored === null || stored === undefined) return null;
+  const patch = legacyBotPatch(task, stored, meId);
+  const saved = patch ? await api.updateTask(task.id, { ...patch, ...(personal ? {} : { base: task }) }) : null;
+  await kv.delete(key).catch(() => {});
+  return saved;
 }
 
 export const TASK_ASSIGNED_EVENT = "teamboard.task.assigned";
@@ -76,4 +119,3 @@ export async function triggerBot(bot: BotInfo | null, task: { id: string; title:
   return { kind: "skipped", reason, message: `${bot.title} skipped this task${reason ? `: ${reason}` : "."}` };
 }
 
-export const botKey = (taskId: string) => `bot-assign:${taskId}`;

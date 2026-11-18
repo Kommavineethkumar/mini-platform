@@ -53,7 +53,7 @@ export function snapshotTitle(board: Pick<Board, "workspace" | "project">, filte
 
 function slim(t: Task, includeNotes: boolean): Record<string, unknown> {
   const o: Record<string, unknown> = {
-    id: t.id, title: t.title, column: t.column, order: t.order, assignee: t.assignee, due: t.due, labels: t.labels, fields: t.fields ?? {},
+    id: t.id, title: t.title, column: t.column, order: t.order, assignee: t.assignee, assigneeLabel: t.assigneeLabel, due: t.due, labels: t.labels, fields: t.fields ?? {},
     commentCount: t.commentCount, createdBy: t.createdBy, updatedAt: t.updatedAt,
   };
   if (includeNotes && t.notes) o.notes = t.notes.length > 2000 ? `${t.notes.slice(0, 2000)}…` : t.notes;

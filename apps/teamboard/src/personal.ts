@@ -2,8 +2,9 @@
 // One `storage.kv` key per local workspace holds its columns' tasks and comments. It speaks the same `BoardApi` as the
 // portal client, so the board view, the task sheet and the worker's actions work on it unchanged.
 // No DOM and no host calls here: the view and the worker each pass their own `KvStore`.
-import { bare, moveLocal } from "./core";
-import type { Assignee, AssigneeIn, BlockedBy, Board, BoardData, Column, Comment, Ctx, FieldDef, FieldValues, Milestone, MyTask, Person, Risk, Task } from "./core";
+import { addressParts, parseAddress, userAddress, type TaskAssignee } from "@mini/types";
+import { assigneeKind, bare, isAssignedTo, isBotTask, moveLocal } from "./core";
+import type { AssigneeIn, BlockedBy, Board, BoardData, Column, Comment, Ctx, FieldDef, FieldValues, Milestone, MyTask, Person, Risk, Task } from "./core";
 import type { BoardApi, ListFilter, MilestoneIn, MilestonePatch, MoveArgs, NewTask, TaskPatch } from "./portal";
 import { MAX_DEPENDENCIES } from "./plan";
 
@@ -36,7 +37,7 @@ const fixedSetup = () => new Error("A personal board keeps a simple To Do, Doing
 function makeTask(workspace: string, id: string, now: number, t: Partial<Task> & Pick<Task, "title" | "column" | "order">): Task {
   return {
     id, boardId: personalKey(workspace), workspaceId: bare(workspace), projectId: null,
-    notes: "", assignee: null, due: null, labels: [], fields: {}, createdBy: me, via: null, createdAt: now, updatedAt: now, commentCount: 0,
+    notes: "", assignee: null, assigneeLabel: null, due: null, labels: [], fields: {}, createdBy: me, via: null, createdAt: now, updatedAt: now, commentCount: 0,
     ...t,
   };
 }
@@ -65,11 +66,24 @@ export function seedState(workspace: string, now = Date.now()): PersonalState {
 const validState = (v: unknown): v is PersonalState =>
   !!v && typeof v === "object" && (v as PersonalState).v === 1 && Array.isArray((v as PersonalState).tasks) && Array.isArray((v as PersonalState).comments);
 
+/**
+ * A task saved before assignees were addresses held `{kind: "user", id, name}` or `{kind: "agent", name}`: read as the address
+ * and the name. The board is written back in the new shape on its next change.
+ */
+export function upgradeAssignee(t: Task): Task {
+  const old = t.assignee as unknown;
+  if (old === null || old === undefined || typeof old === "string") return { ...t, assignee: (old as Task["assignee"]) ?? null, assigneeLabel: t.assigneeLabel ?? null };
+  const o = old as { kind?: unknown; id?: unknown; name?: unknown };
+  const name = typeof o.name === "string" && o.name ? o.name : null;
+  if (o.kind === "user" && typeof o.id === "string" && userAddress(o.id)) return { ...t, assignee: userAddress(o.id), assigneeLabel: name };
+  return { ...t, assignee: null, assigneeLabel: o.kind === "agent" ? name : null };
+}
+
 /** The workspace's board, seeded (and saved) the first time it is opened. */
 export async function loadPersonal(store: KvStore, workspace: string, now = Date.now()): Promise<PersonalState> {
   const key = personalKey(workspace);
   const got = await store.get<PersonalState>(key);
-  if (validState(got)) return got;
+  if (validState(got)) return { ...got, tasks: got.tasks.map(upgradeAssignee) };
   const seeded = seedState(workspace, now);
   await store.set(key, seeded);
   return seeded;
@@ -95,11 +109,13 @@ export function filterPersonal(tasks: Task[], f: ListFilter = {}): Task[] {
     if (ms === "none" && t.milestoneId) return false;
     if (ms && ms !== "none" && t.milestoneId !== ms) return false;
     if (a) {
-      if (al === "me" && !(t.assignee?.kind === "user" && t.assignee.id === PERSONAL_ME.id)) return false;
-      if (al === "unassigned" && t.assignee) return false;
-      if (al === "agents" && t.assignee?.kind !== "agent") return false;
-      if (al.startsWith("agent:") && !(t.assignee?.kind === "agent" && t.assignee.name.toLowerCase() === al.slice(6).trim())) return false;
-      if (al.startsWith("user:") && !(t.assignee?.kind === "user" && t.assignee.id === a.slice(5).trim())) return false;
+      if (al === "me" && !isAssignedTo(t, PERSONAL_ME.id)) return false;
+      if (al === "unassigned" && assigneeKind(t)) return false;
+      if ((al === "agents" || al === "bots") && !isBotTask(t)) return false;
+      if (al === "mybots" && !(t.assignee && addressParts(t.assignee)?.kind === "bot")) return false;
+      if (al.startsWith("agent:") && !(assigneeKind(t) === "agent" && t.assigneeLabel!.toLowerCase() === al.slice(6).trim())) return false;
+      const address = parseAddress(a);
+      if (address && t.assignee !== address) return false;
     }
     if (label && !t.labels.some((l) => l.toLowerCase() === label)) return false;
     if (ws.length) { const hay = `${t.title}\n${t.notes}`.toLowerCase(); if (!ws.every((w) => hay.includes(w))) return false; }
@@ -107,12 +123,15 @@ export function filterPersonal(tasks: Task[], f: ListFilter = {}): Task[] {
   });
 }
 
-function assigneeOf(a: AssigneeIn | null | undefined): Assignee | undefined {
+/** You, one of your bots (`bot:me/<botId>`) or a free-text agent: the only people a personal board knows. */
+function assigneeOf(a: AssigneeIn | null | undefined, label: string | undefined): TaskAssignee | undefined {
   if (a === undefined) return undefined;
-  if (a === null) return null;
-  if (a.kind === "agent") return { kind: "agent", name: a.name };
-  if (a.id === PERSONAL_ME.id) return { kind: "user", id: PERSONAL_ME.id, name: PERSONAL_ME.name };
-  throw Object.assign(new Error("On your personal board a task can be assigned to you or to an agent."), { code: "invalid_input" });
+  if (a === null) return { assignee: null, assigneeLabel: null };
+  if (typeof a !== "string") return { assignee: null, assigneeLabel: a.name };
+  const p = addressParts(a);
+  if (p?.kind === "user" && p.id === PERSONAL_ME.id && p.host === null) return { assignee: a, assigneeLabel: PERSONAL_ME.name };
+  if (p?.kind === "bot" && p.owner === PERSONAL_ME.id && p.host === null) return { assignee: a, assigneeLabel: label?.trim() || p.bot };
+  throw Object.assign(new Error("On your personal board a task can be assigned to you, one of your bots or an agent."), { code: "invalid_input" });
 }
 
 function columnOf(id: string | undefined): string | undefined {
@@ -255,7 +274,7 @@ export function personalApi(store: KvStore, ctx: Pick<Ctx, "workspace">, clock: 
       const task = makeTask(ws, nextId(s, now), now, {
         title: titleOk(t.title), column, order: s.tasks.filter((x) => x.column === column).reduce((m, x) => Math.max(m, x.order + 1), 0),
         notes: typeof t.notes === "string" ? t.notes.slice(0, 10_000) : "",
-        assignee: assigneeOf(t.assignee) ?? null, due: dueOk(t.due) ?? null, labels: t.labels ?? [],
+        ...assigneeOf(t.assignee, t.assigneeLabel), due: dueOk(t.due) ?? null, labels: t.labels ?? [],
         fields: personalFields({}, t.fields), via: t.via ?? null,
         ...(milestoneRef(s, t.milestoneId) ? { milestoneId: milestoneRef(s, t.milestoneId) } : {}),
         ...(riskOk(t.risk) ? { risk: riskOk(t.risk) } : {}),
@@ -273,7 +292,7 @@ export function personalApi(store: KvStore, ctx: Pick<Ctx, "workspace">, clock: 
         ...cur,
         ...(p.title !== undefined ? { title: titleOk(p.title) } : {}),
         ...(p.notes !== undefined ? { notes: String(p.notes).slice(0, 10_000) } : {}),
-        ...(p.assignee !== undefined ? { assignee: assigneeOf(p.assignee) ?? null } : {}),
+        ...assigneeOf(p.assignee, p.assigneeLabel),
         ...(p.due !== undefined ? { due: dueOk(p.due) ?? null } : {}),
         ...(p.labels !== undefined ? { labels: p.labels } : {}),
         fields: personalFields(cur.fields ?? {}, p.fields),

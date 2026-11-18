@@ -1,6 +1,7 @@
 // "Run with Agent": hand a card to the Mini agent as a ready-to-review prompt. Pure, so the view and tests share it.
 import { PERSONAL_COLUMNS, PERSONAL_FIELDS } from "./personal";
 import { agentGate, approverName, riskLabel } from "./plan";
+import { assigneeKind, assigneeName } from "./core";
 import type { Board, Column, Milestone, Task } from "./core";
 import { openBlockers } from "./triage";
 
@@ -40,7 +41,8 @@ export function buildTaskPrompt(task: Task, board?: BoardShape, extra: HandoffCo
   const ms = extra.milestone;
   const where = board?.personal ? "personal board" : board ? "team board" : "board";
   const notes = task.notes.trim();
-  const who = !task.assignee ? "" : task.assignee.kind === "agent" ? `agent:${task.assignee.name}` : task.assignee.name;
+  const kind = assigneeKind(task);
+  const who = !kind ? "" : kind === "agent" ? `agent:${task.assigneeLabel}` : kind === "bot" ? `Bot ${assigneeName(task)} (${task.assignee})` : assigneeName(task);
   const lines = [
     `Please work on this task from my ${where}.`,
     "",

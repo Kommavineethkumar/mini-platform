@@ -1,7 +1,7 @@
 import { useMemo } from "preact/hooks";
 import { Icon, Pill } from "@mini/kit";
 import type { ComponentChildren } from "preact";
-import { dueInfo, labelKind } from "./core";
+import { assigneeName, dueInfo, labelKind } from "./core";
 import type { Column, FieldDef, Milestone, Person, Task } from "./core";
 import { sortTasks } from "./table";
 import type { Sort } from "./table";
@@ -52,7 +52,7 @@ export function TableView(p: {
         <tbody>
           {rows.map((t) => {
             const due = dueInfo(t.due, p.today);
-            const who = t.assignee ? t.assignee.name : "Unassigned";
+            const who = assigneeName(t);
             const labels = blockedByServer(t) ? t.labels.filter((l) => l.trim().toLowerCase() !== "blocked") : t.labels;
             return (
               <tr key={t.id} class={p.selected === t.id ? "sel" : ""}>
