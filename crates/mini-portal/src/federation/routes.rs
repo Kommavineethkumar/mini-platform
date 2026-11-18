@@ -146,7 +146,8 @@ pub struct PolicyIn {
 
 fn policy_json(tx: &mut dyn Tx, user: &User, org: &Org) -> MiniResult<Value> {
     let row = tx.fed_policy(&org.id)?;
-    let mut v = row.as_ref().map(|r| r.policy.to_json()).unwrap_or_else(|| policy::OrgPolicy::default().to_json());
+    let p = row.as_ref().map(|r| r.policy.clone()).unwrap_or_default();
+    let mut v = p.to_json_named(&mut |id| tx.org_by_id(id).ok().flatten().map(|o| o.slug));
     if let Some(r) = &row {
         v["updatedAt"] = json!(r.updated_at);
         v["updatedBy"] = json!(r.updated_by);
@@ -177,7 +178,9 @@ async fn put_org(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<St
         .write(move |tx| {
             let o = find_org(tx, &org)?;
             perm::require(tx, &c.user, Perm::ManageOrg, &Target::Org(o.id.clone()))?;
-            let p = policy::OrgPolicy { enabled: b.enabled, allow: policy::parse_list("allow", &b.allow)?, deny: policy::parse_list("deny", &b.deny)? };
+            let mut org_id = |slug: &str| Ok(tx.org_by_slug(slug)?.map(|o| o.id));
+            let (allow, deny) = (policy::parse_list("allow", &b.allow, &mut org_id)?, policy::parse_list("deny", &b.deny, &mut org_id)?);
+            let p = policy::OrgPolicy { enabled: b.enabled, allow, deny };
             let detail = p.to_json();
             tx.fed_put_policy(&PolicyRow { org_id: o.id.clone(), policy: p, updated_by: c.user.id.clone(), updated_at: now_ms() })?;
             audit(tx, Some(&o.id), Some(&c.user), "federation.policy", "org", &o.id, detail)?;

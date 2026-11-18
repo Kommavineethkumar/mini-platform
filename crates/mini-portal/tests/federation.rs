@@ -686,3 +686,38 @@ fn only_the_origin_opens_a_copy_of_its_conversation() {
     });
     assert_eq!(history(&p2, &b, copy["id"].as_str().unwrap()).iter().map(|m| m["body"].as_str().unwrap()).collect::<Vec<_>>(), ["squat 4"]);
 }
+
+/// Review finding 7: a policy entry for another org of this portal names that org, not whatever slug it has now. Renamed,
+/// a denied org stays denied and an allowed one stays allowed; a newcomer given the old slug inherits nothing.
+#[test]
+fn policy_entries_for_this_portals_orgs_follow_the_org_not_its_slug() {
+    let p = start_federated(false, None);
+    let a = new_org(&p, "alice@acme.test", "acme");
+    let b = new_org(&p, "bob@beta.test", "beta");
+    let e = new_org(&p, "eve@evil.test", "evil");
+    allow(&p, &a, &["local"], &["local/evil"]);
+    allow(&p, &b, &["local/acme"], &[]);
+    allow(&p, &e, &["local"], &[]);
+    let policy = |o: &Org| p.ok(p.get(&format!("/orgs/{}/federation", o.id), &o.token))["policy"].clone();
+    assert_eq!(policy(&a)["deny"], json!(["local/evil"]));
+    let typo = p.put(&format!("/orgs/{}/federation", a.id), &a.token, json!({"enabled": true, "allow": ["local/nobody-here"], "deny": []}));
+    assert_eq!(code(&typo), (400, Some("bad_entry")), "{}", typo.1);
+    // Both slugs change, and a newcomer takes "acme".
+    let db = rusqlite::Connection::open(p._dir.as_ref().unwrap().path().join("portal.db")).unwrap();
+    db.execute("UPDATE orgs SET slug = 'nice' WHERE id = ?1", [&e.id]).unwrap();
+    db.execute("UPDATE orgs SET slug = 'acme-two' WHERE id = ?1", [&a.id]).unwrap();
+    let n = new_org(&p, "nina@new.test", "acme");
+    allow(&p, &n, &["local"], &[]);
+    assert_eq!(policy(&a)["deny"], json!(["local/nice"]), "shown by the slug it has now");
+    assert_eq!(policy(&b)["allow"], json!(["local/acme-two"]));
+    let to_alice = open_mail(&p, &e, &[format!("user:{}", a.user)]);
+    send(&p, &e, &to_alice, json!({"body": "let me in"}));
+    let to_bob = open_mail(&p, &a, &[format!("user:{}", b.user)]);
+    send(&p, &a, &to_bob, json!({"body": "still us"}));
+    let from_new = open_mail(&p, &n, &[format!("user:{}", b.user)]);
+    send(&p, &n, &from_new, json!({"body": "I am acme too"}));
+    deliver(&p);
+    assert_eq!(mailbox(&p, &a).iter().map(|c| c["id"].as_str().unwrap().to_string()).collect::<Vec<_>>(), [to_bob.clone()], "nothing from evil");
+    let in_b: Vec<String> = mailbox(&p, &b).iter().flat_map(|c| history(&p, &b, c["id"].as_str().unwrap())).map(|m| m["body"].as_str().unwrap().to_string()).collect();
+    assert_eq!(in_b, ["still us"]);
+}

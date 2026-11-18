@@ -111,7 +111,8 @@ pub struct Delivery {
     pub v: u32,
     /// The sending portal; `local` between two orgs of one portal.
     pub origin: Peer,
-    /// The sending org's slug, which the receiving org's policy names (`<origin>/<org>`).
+    /// The sending org's slug, which the receiving org's policy names (`<origin>/<org>`). Between two orgs of one portal
+    /// the receiver goes by the sending org's id, which the outbox row carries, not by this.
     pub org: String,
     /// Who it is for on the receiving portal.
     pub to: Vec<Address>,

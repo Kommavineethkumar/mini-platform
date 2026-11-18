@@ -137,7 +137,7 @@ async fn deliver(state: &PortalState, row: OutboxRow, now: i64, pass: &mut Pass)
             return None;
         }
         let l = &state.inner.limiter;
-        l.check(Class::FedPortal, &format!("local/{}", d.org)).and_then(|_| l.check(Class::FedSender, &d.message.from.to_string())).err().map(|x| x.retry_after_secs as i64 * 1000)
+        l.check(Class::FedPortal, &format!("local/{}", row.org_id)).and_then(|_| l.check(Class::FedSender, &d.message.from.to_string())).err().map(|x| x.retry_after_secs as i64 * 1000)
     };
     let outcome = match row.dest.clone() {
         Peer::Local => {

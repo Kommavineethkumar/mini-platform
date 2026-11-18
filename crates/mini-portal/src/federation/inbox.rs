@@ -165,7 +165,8 @@ pub fn receive(tx: &mut dyn Tx, d: &Delivery, sender: &Sender, now: i64) -> Mini
         }
     }
     for (org_id, to) in by_org {
-        if !org_policy(tx, &org_id)?.admits(&d.origin, &d.org) {
+        // An org of this portal by its id; another portal's by the slug it gives.
+        if !org_policy(tx, &org_id)?.admits(&d.origin, sender.org().unwrap_or(&d.org)) {
             refuse(&mut out, &to, "federation_denied", "The receiving organization does not accept mail from there.");
             continue;
         }

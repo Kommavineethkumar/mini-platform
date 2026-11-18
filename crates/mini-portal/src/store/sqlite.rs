@@ -414,6 +414,16 @@ CREATE TABLE IF NOT EXISTS fed_nonces(host TEXT NOT NULL, nonce TEXT NOT NULL, a
     // conversation started on, does not read what was said before (docs/design/company-and-federation.md § 3). The column
     // is added in `migrate_to`, which checks for it first.
     "SELECT 1;",
+    // An org of this portal in a federation policy is stored by id (`local/<org id>`), not by slug.
+    r#"
+UPDATE fed_org_policy SET
+  allow_json = (SELECT json_group_array(CASE WHEN j.value LIKE 'local/%'
+      THEN COALESCE('local/' || (SELECT o.id FROM orgs o WHERE o.slug = substr(j.value, 7)), j.value) ELSE j.value END)
+    FROM json_each(fed_org_policy.allow_json) j),
+  deny_json = (SELECT json_group_array(CASE WHEN j.value LIKE 'local/%'
+      THEN COALESCE('local/' || (SELECT o.id FROM orgs o WHERE o.slug = substr(j.value, 7)), j.value) ELSE j.value END)
+    FROM json_each(fed_org_policy.deny_json) j);
+"#,
 ];
 
 /// The `user_version` of a database with every migration applied. Migrations are appended and renumbered when branches

@@ -316,7 +316,7 @@ fn outside_members<'a>(
                         Some(o) => federation::recipient_org(tx, o, a)?,
                         None => federation::receive_org(tx, &a.owner())?,
                     };
-                    Some(found.ok_or_else(|| unknown_member(a))?.slug)
+                    Some(found.ok_or_else(|| unknown_member(a))?.id)
                 }
                 Peer::Remote(_) => None,
             };
