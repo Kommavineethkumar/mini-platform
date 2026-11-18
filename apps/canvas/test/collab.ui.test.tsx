@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { capabilitiesFor, collabScopeKey, personalCollabScope, type CollabDocEntry, type CollabRole, type CollabScope, type WireOp, type WirePresence } from "@mini/types";
+import { capabilitiesFor, collabScopeKey, personalCollabScope, type CollabDocArrangement, type CollabDocEntry, type CollabRole, type CollabScope, type WireOp, type WirePresence } from "@mini/types";
 
 const mocks = vi.hoisted(() => ({ collab: undefined as unknown, messages: undefined as unknown }));
 vi.mock("@mini/sdk", async (actual) => ({
@@ -58,16 +58,25 @@ function merge(base: any, mine: any, theirs: any): unknown | null {
 
 /** One portal for every team room: numbers ops with its ifSeq and merge rules, and passes ops and presence on. */
 function relay() {
-  let head = 0;
+  let head = 0, paused = false, allowed = Infinity;
   const entries = new Map<string, { value?: unknown; seq: number; by: string; tomb?: true }>();
+  const arrangement = new Map<string, { value?: unknown; seq: number; by: string; tomb?: true }>();
   const members = new Set<{ user: string; deliver: (m: CollabDriverEvent) => void; held: CollabDriverEvent[] | null }>();
   const log: WireOp[] = [];
+  const waiting: (() => void)[] = [];
   const net = {
-    log, entries,
+    log, entries, arrangement,
     /** Hold back what reaches `user` (a slow connection) until `release`. */
     hold(user: string) { for (const m of members) if (m.user === user) m.held = []; },
     release(user: string) { for (const m of members) if (m.user === user && m.held) { const q = m.held; m.held = null; q.forEach(m.deliver); } },
     status(status: "live" | "offline") { for (const m of members) m.deliver({ k: "status", status }); },
+    /** Requests wait at the portal's door: `step` lets the oldest one in, `resume` all of them. */
+    pause() { paused = true; },
+    step() { waiting.shift()?.(); },
+    resume() { paused = false; waiting.splice(0).forEach((go) => go()); },
+    get waiting() { return waiting.length; },
+    /** Let `n` more requests in, then refuse every later one whole, as the portal refuses invalid ops. */
+    refuseAfter(n: number) { allowed = n; },
     driver: (ctx: CollabDriverContext): CollabDriver => {
       const listeners = new Set<(m: CollabDriverEvent) => void>();
       const me = { user: ctx.scope.self?.id ?? "", deliver: (m: CollabDriverEvent) => [...listeners].forEach((cb) => cb(copy(m))), held: null as CollabDriverEvent[] | null };
@@ -76,12 +85,21 @@ function relay() {
       return {
         async load() {
           const doc = Object.fromEntries([...entries].map(([id, e]): [string, CollabDocEntry<unknown>] => [id, e.tomb ? { tomb: true, seq: e.seq, by: e.by, at: 1 } : { value: copy(e.value), seq: e.seq, by: e.by, at: 1 }]));
-          return { doc: { v: 1, room: ctx.room, head, entries: doc, arrangement: {} }, head };
+          const arr = Object.fromEntries([...arrangement].map(([k, a]): [string, CollabDocArrangement<unknown>] => [k, a.tomb ? { tomb: true, seq: a.seq, by: a.by } : { value: copy(a.value), seq: a.seq, by: a.by }]));
+          return { doc: { v: 1, room: ctx.room, head, entries: doc, arrangement: arr }, head };
         },
         async send(ops) {
+          if (paused) await new Promise<void>((go) => waiting.push(go));
+          if (allowed-- <= 0) throw new MiniApiError("invalid_input", "The portal refused these ops.", 400);
           const applied: { i: number; seq: number; value?: unknown }[] = [], rejected: { i: number; code: string; current?: unknown }[] = [], numbered: WireOp[] = [];
           ops.forEach((op, i) => {
-            if (op.op === "arr") return;
+            if (op.op === "arr") {
+              const seq = ++head, by = me.user;
+              arrangement.set(op.key, op.value === null ? { tomb: true, seq, by } : { value: copy(op.value), seq, by });
+              applied.push({ i, seq });
+              numbered.push({ op: "arr", key: op.key, value: copy(op.value), seq, by });
+              return;
+            }
             const cur = entries.get(op.id), live = cur && !cur.tomb ? cur.seq : 0;
             let value = op.op === "set" ? op.value : undefined;
             if (op.ifSeq !== undefined && op.ifSeq !== live) {
@@ -271,6 +289,89 @@ describe("Canvas in a team workspace", () => {
     expect(rectsDrawn()).not.toContainEqual([30, 5, 100, 100]);
   });
 
+  /** Asha's frame at (100, 100) holding two shapes, placed relative to its corner (the room says so). */
+  const frameWithTwo = (asha: CanvasRoom) => asha.batch([
+    { op: "arr", key: "coords", value: { relativeAfter: 0 } },
+    { op: "set", id: "asha1:1", value: rect({ kind: "frame", x: 100, y: 100, w: 300, h: 200 }), ifSeq: 0 },
+    { op: "set", id: "asha1:2", value: rect({ x: 20, y: 20, w: 50, h: 50, parent: { id: "asha1:1", pos: "V" } }), ifSeq: 0 },
+    { op: "set", id: "asha1:3", value: rect({ x: 100, y: 50, w: 40, h: 40, parent: { id: "asha1:1", pos: "W" } }), ifSeq: 0 },
+  ]);
+  /** What the canvas draws now. */
+  const repaint = async (asha: CanvasRoom) => { drawn.length = 0; asha.setPresence({ cursor: { x: Math.random(), y: 1 } }); await tick(150); return rectsDrawn(); };
+
+  it("moving a frame is one write whatever it holds, and its live drag carries only the frame", async () => {
+    const asha = await teammate();
+    await frameWithTwo(asha);
+    await mount(teamScope("member"));
+    expect(await repaint(asha)).toEqual(expect.arrayContaining([[100, 100, 300, 200], [120, 120, 50, 50], [200, 150, 40, 40]]));
+    // Select the frame and one of its shapes, then drag by the shape.
+    await pointer("pointerdown", 300, 250); await pointer("pointerup", 300, 250);
+    await pointer("pointerdown", 130, 130, { shiftKey: true }); await pointer("pointerup", 130, 130);
+    expect(canvas().getAttribute("aria-label")).toContain("2 selected");
+    const sent = net.log.length;
+    await pointer("pointerdown", 130, 130);
+    await pointer("pointermove", 160, 140);
+    await pointer("pointermove", 180, 150);
+    await tick(150);
+    expect(peerOf(asha, "usr_me")?.live).toEqual({ drag: { ids: ["asha1:1"], dx: 50, dy: 20 } });
+    await pointer("pointerup", 180, 150);
+    await tick(150);
+    expect(net.log.slice(sent).map((o) => o.op === "set" && o.id)).toEqual(["asha1:1"]);
+    expect(asha.get("asha1:1")?.value).toMatchObject({ x: 150, y: 120 });
+    expect(asha.get("asha1:2")?.value).toMatchObject({ x: 20, y: 20, parent: { id: "asha1:1" } });
+    const after = await repaint(asha);
+    expect(after).toEqual(expect.arrayContaining([[150, 120, 300, 200], [170, 140, 50, 50], [250, 170, 40, 40]]));
+    expect(after).not.toContainEqual([120, 120, 50, 50]);
+    await click(button("Undo"));
+    expect(asha.get("asha1:1")?.value).toMatchObject({ x: 100, y: 100 });
+    expect(net.log.length).toBe(sent + 2);
+  });
+
+  it("a teammate's live drag of a frame moves what it holds here, from the frame's id alone", async () => {
+    const asha = await teammate();
+    await frameWithTwo(asha);
+    await mount(teamScope("member"));
+    asha.setPresence({ live: { drag: { ids: ["asha1:1"], dx: 30, dy: 5 } } });
+    await tick(150);
+    expect(rectsDrawn()).toEqual(expect.arrayContaining([[130, 105, 300, 200], [150, 125, 50, 50], [230, 155, 40, 40]]));
+    // A peer that also lists a shape inside the frame does not move it twice.
+    drawn.length = 0;
+    asha.setPresence({ live: { drag: { ids: ["asha1:2", "asha1:1"], dx: 30, dy: 5 } } });
+    await tick(150);
+    expect(rectsDrawn()).toContainEqual([150, 125, 50, 50]);
+    expect(rectsDrawn()).not.toContainEqual([180, 130, 50, 50]);
+  });
+
+  it("shapes drawn, resized and written inside a frame are stored relative to it", async () => {
+    const asha = await teammate();
+    await asha.batch([{ op: "set", id: "asha1:1", value: rect({ kind: "frame", x: 100, y: 100, w: 300, h: 200 }), ifSeq: 0 }]);
+    await mount(teamScope("member"));
+    await click(tab("Rectangle"));
+    await drag([150, 150], [210, 190]);
+    await tick(150);
+    const mine = () => asha.entries().find((e) => e.value.kind === "rect")!;
+    expect(mine().value).toMatchObject({ parent: { id: "asha1:1" }, x: 50, y: 50, w: 60, h: 40 });
+    // Resizing by a handle works in canvas coordinates and stores the frame's.
+    await drag([210, 190], [230, 200]);
+    await tick(150);
+    expect(mine().value).toMatchObject({ x: 50, y: 50, w: 80, h: 50 });
+    await drag([150, 150], [140, 145]); // the top-left handle moves the corner
+    await tick(150);
+    expect(mine().value).toMatchObject({ x: 40, y: 45, w: 90, h: 55 });
+    await drag([185, 172], [175, 167]);
+    await tick(150);
+    expect(mine().value).toMatchObject({ parent: { id: "asha1:1" }, x: 30, y: 40, w: 90, h: 55 });
+    // The text field opens over a text shape inside the frame, at its place on the canvas.
+    await click(tab("Text"));
+    await pointer("pointerdown", 200, 220); await pointer("pointerup", 200, 220);
+    await tick();
+    const field = host.querySelector<HTMLTextAreaElement>("textarea.text-edit")!;
+    expect([field.style.left, field.style.top]).toEqual(["240px", "260px"]);
+    await act(async () => { field.value = "Inside"; field.dispatchEvent(new Event("input", { bubbles: true })); field.dispatchEvent(new FocusEvent("blur")); });
+    await tick(150);
+    expect(asha.entries().find((e) => e.value.kind === "text")?.value).toMatchObject({ parent: { id: "asha1:1" }, x: 100, y: 120, text: "Inside" });
+  });
+
   it("concurrent edits of different properties merge; the same property shows a conflict toast", async () => {
     const asha = await teammate();
     await asha.batch([{ op: "set", id: "asha1:1", value: rect(), ifSeq: 0 }]);
@@ -346,6 +447,136 @@ describe("Canvas in a team workspace", () => {
     await tick(150);
     expect(peerOf(asha, "usr_me")?.selection).toEqual(["asha1:1"]);
   });
+});
+
+describe("A canvas the first Canvas wrote, in canvas coordinates", () => {
+  /** What the first Canvas stored: a frame at (100, 100) and `n` shapes inside it at canvas positions, no marker. */
+  const absolute = (asha: CanvasRoom, n = 2) => asha.batch([
+    { op: "set", id: "asha1:1", value: rect({ kind: "frame", x: 100, y: 100, w: 300, h: 200 }), ifSeq: 0 },
+    ...Array.from({ length: n }, (_, i) => ({ op: "set" as const, id: `asha1:${i + 2}`, value: rect({ x: 120 + (i % 10) * 25, y: 120 + Math.floor(i / 10) * 25, w: 20, h: 20, parent: { id: "asha1:1", pos: "V" } }), ifSeq: 0 })),
+    { op: "set", id: "asha1:99", value: rect({ x: 600, y: 0, w: 20, h: 20 }), ifSeq: 0 },
+  ]);
+  /** Where shape `i` of `absolute` was drawn, and so must stay: relative to the frame's corner. */
+  const local = (i: number) => ({ x: 20 + (i % 10) * 25, y: 20 + Math.floor(i / 10) * 25 });
+  const second = document.createElement("div");
+  document.body.append(second);
+  afterEach(() => { render(null, second); });
+  /** A second person's Canvas, open next to mine. */
+  const mountSecond = async (scope: CollabScope) => {
+    mocks.collab = fakeCollab(scope, net).collab;
+    await act(async () => { render(<App />, second); });
+    await tick(40);
+  };
+  const ben = teamScope("member", { id: "usr_ben", name: "Ben" });
+
+  it("a viewer sees it where it was drawn, and sends nothing", async () => {
+    const asha = await teammate();
+    await absolute(asha);
+    const sent = net.log.length;
+    await mount(teamScope("viewer"));
+    await tick(60);
+    expect(rectsDrawn()).toEqual(expect.arrayContaining([[100, 100, 300, 200], [120, 120, 20, 20], [145, 120, 20, 20], [600, 0, 20, 20]]));
+    expect(net.log.length).toBe(sent);
+  });
+
+  it("the first writer to open it converts it once: the marker first, then each shape inside a frame", async () => {
+    const asha = await teammate();
+    await absolute(asha);
+    const sent = net.log.length;
+    await mount(teamScope("member"));
+    await tick(60);
+    expect(net.log.slice(sent).map((o) => (o.op === "arr" ? `arr ${o.key}` : o.id))).toEqual(["arr coords", "asha1:2", "asha1:3"]);
+    expect(asha.arrangement()).toEqual({ coords: { relativeAfter: sent } });
+    expect([asha.get("asha1:2")?.value, asha.get("asha1:3")?.value]).toMatchObject([local(0), local(1)]);
+    expect(asha.get("asha1:99")?.value).toMatchObject({ x: 600, y: 0 }); // on the root: the same either way
+    drawn.length = 0;
+    asha.setPresence({ cursor: { x: 1, y: 1 } });
+    await tick(150);
+    expect(rectsDrawn()).toEqual(expect.arrayContaining([[120, 120, 20, 20], [145, 120, 20, 20]]));
+    // Opened again, there is nothing left to convert; and the frame now moves as one write.
+    render(null, host);
+    await mount(teamScope("member"));
+    const after = net.log.length;
+    expect(after).toBe(sent + 3);
+    await drag([300, 250], [350, 250]);
+    await tick(150);
+    expect(net.log.slice(after).map((o) => o.op === "set" && o.id)).toEqual(["asha1:1"]);
+    expect(asha.get("asha1:2")?.value).toMatchObject(local(0));
+    expect(host.querySelector(".toast-wrap")).toBeNull();
+  });
+
+  it("two writers opening it at once both convert, and nothing moves twice", async () => {
+    const asha = await teammate();
+    await absolute(asha);
+    const sent = net.log.length;
+    net.pause();
+    await mount(teamScope("member"));
+    await mountSecond(ben); // loads before my conversion reaches the portal
+    expect(net.waiting).toBe(2);
+    net.resume();
+    await tick(150);
+    const converted = net.log.slice(sent).filter((o) => o.op === "set").map((o) => [o.by, o.id]);
+    expect(converted).toEqual([["usr_me", "asha1:2"], ["usr_me", "asha1:3"], ["usr_ben", "asha1:2"], ["usr_ben", "asha1:3"]]);
+    expect([asha.get("asha1:2")?.value, asha.get("asha1:3")?.value]).toMatchObject([local(0), local(1)]);
+    expect(asha.arrangement().coords).toEqual({ relativeAfter: sent });
+    drawn.length = 0;
+    asha.setPresence({ cursor: { x: 2, y: 1 } });
+    await tick(150);
+    // Both canvases draw every shape where it was, none moved twice.
+    const kids = rectsDrawn().filter((r) => r[2] === 20 && r[0] !== 600);
+    expect(kids.length).toBeGreaterThanOrEqual(4);
+    expect(new Set(kids.map(String))).toEqual(new Set(["120,120,20,20", "145,120,20,20"]));
+    expect(document.querySelector(".toast-wrap")).toBeNull();
+  });
+
+  it("a writer opening it half-way through someone's conversion converts only what is left", async () => {
+    const asha = await teammate();
+    await absolute(asha, 60); // the marker and 60 shapes: two requests of at most 50 ops
+    const sent = net.log.length;
+    net.pause();
+    await mount(teamScope("member"));
+    net.step(); // my first request lands: the marker and 49 shapes
+    await tick();
+    expect(net.log.length - sent).toBe(50);
+    await mountSecond(ben);
+    net.resume();
+    await tick(150);
+    const bens = net.log.slice(sent).filter((o) => o.by === "usr_ben");
+    expect(bens.map((o) => o.op)).toEqual(Array(11).fill("set"));
+    for (let i = 0; i < 60; i++) expect(asha.get(`asha1:${i + 2}`)?.value).toMatchObject(local(i));
+    expect(document.querySelector(".toast-wrap")).toBeNull();
+  });
+
+  for (const when of ["while it opens", "once it is open"]) {
+    it(`a conversion the portal refuses part of (${when}) is shown as the room holds it, and the next writer finishes it`, async () => {
+      const asha = await teammate();
+      await absolute(asha, 60);
+      const sent = net.log.length;
+      if (when === "once it is open") net.pause();
+      else net.refuseAfter(1); // the marker and 49 shapes land; the request with the other 11 is refused
+      await mount(teamScope("member"));
+      if (when === "once it is open") { net.refuseAfter(1); net.resume(); }
+      await tick(60);
+      expect(net.log.length - sent).toBe(50);
+      const left = Array.from({ length: 60 }, (_, i) => i).filter((i) => asha.get(`asha1:${i + 2}`)!.seq <= sent);
+      expect(left).toHaveLength(11);
+      net.refuseAfter(Infinity);
+      // The frame moves as one write: what was converted moves with it, what is still in canvas coordinates stays,
+      // here as on every other screen.
+      await drag([390, 290], [440, 290]);
+      await tick(150);
+      drawn.length = 0;
+      asha.setPresence({ cursor: { x: 3, y: 1 } });
+      await tick(150);
+      const at = (i: number) => `${100 + local(i).x + (left.includes(i) ? 0 : 50)},${100 + local(i).y},20,20`;
+      expect(new Set(rectsDrawn().filter((r) => r[2] === 20 && r[0] !== 600).map(String))).toEqual(new Set(Array.from({ length: 60 }, (_, i) => at(i))));
+      // The next writer converts the 11 left, in the frame's new place, so they stay where they are.
+      await mountSecond(ben);
+      expect(net.log.filter((o) => o.by === "usr_ben").length).toBe(11);
+      for (const i of left) expect(asha.get(`asha1:${i + 2}`)?.value).toMatchObject({ x: local(i).x - 50, y: local(i).y });
+      expect(document.querySelector(".toast-wrap")).toBeNull();
+    });
+  }
 });
 
 describe("Canvas in a personal workspace", () => {

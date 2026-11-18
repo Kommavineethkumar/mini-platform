@@ -1,8 +1,9 @@
 // Canvas 2D drawing of one frame: only the shapes the viewport can see (through the grid index), in paint order, then
 // selection, peers' selections, the marquee and the shape being drawn. Colours come from the theme's tokens.
-import { FILLS, type Doc, type Fill, type Rect, type Shape, type ShapeId, type ShapeKind, type Tree } from "./model";
-import { bounds, handlePoints, intersects, type GridIndex } from "./spatial";
+import { FILLS, type Fill, type Rect, type Shape, type ShapeId, type ShapeKind } from "./model";
+import { handlePoints, intersects, type Layout, type Placed } from "./spatial";
 import type { Viewport } from "./tools";
+import { boxBounds, isTranslation, type Mat } from "./transform";
 
 export interface Palette {
   ground: string; ink: string; muted: string; accent: string; sel: string; font: string;
@@ -31,9 +32,9 @@ export function readPalette(el: Element): Palette {
 export interface PeerMarks { hue: number; name: string; selection: readonly ShapeId[] }
 
 export interface Scene {
-  doc: Doc; tree: Tree; index: GridIndex;
-  /** Shapes drawn away from where the doc has them: my drag or resize in progress, a peer's live drag. */
-  moved: ReadonlyMap<ShapeId, Shape>;
+  layout: Layout;
+  /** Shapes drawn away from where the doc has them: my drag or resize in progress, a peer's live drag, and what they hold. */
+  moved: ReadonlyMap<ShapeId, Placed>;
   selection: readonly ShapeId[];
   peers: readonly PeerMarks[];
   marquee: Rect | null;
@@ -66,17 +67,20 @@ function layout(g: CanvasRenderingContext2D, text: string, width: number): strin
   return lines;
 }
 
-function path(g: CanvasRenderingContext2D, s: Pick<Shape, "kind" | "x" | "y" | "w" | "h">) {
+function path(g: CanvasRenderingContext2D, kind: ShapeKind, r: Rect) {
   g.beginPath();
-  if (s.kind === "ellipse") g.ellipse(s.x + s.w / 2, s.y + s.h / 2, s.w / 2, s.h / 2, 0, 0, Math.PI * 2);
-  else g.rect(s.x, s.y, s.w, s.h);
+  if (kind === "ellipse") g.ellipse(r.x + r.w / 2, r.y + r.h / 2, r.w / 2, r.h / 2, 0, 0, Math.PI * 2);
+  else g.rect(r.x, r.y, r.w, r.h);
 }
 
-function drawShape(g: CanvasRenderingContext2D, s: Shape, pal: Palette, zoom: number, editing: boolean) {
+/** Draw `s` placed by its world transform `m`. An unturned shape is drawn straight at its world position. */
+function drawShape(g: CanvasRenderingContext2D, s: Shape, m: Mat, pal: Palette, zoom: number, editing: boolean) {
   g.save();
-  if (s.rot) { const cx = s.x + s.w / 2, cy = s.y + s.h / 2; g.translate(cx, cy); g.rotate(s.rot); g.translate(-cx, -cy); }
+  const plain = isTranslation(m);
+  if (!plain) g.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
+  const box: Rect = { x: plain ? m[4] : 0, y: plain ? m[5] : 0, w: s.w, h: s.h };
   const { fill } = pal.fills[s.fill], { stroke } = pal.fills[s.stroke];
-  path(g, s);
+  path(g, s.kind, box);
   if (s.fill !== "none") { g.fillStyle = fill; g.fill(); }
   if (s.stroke !== "none") { g.lineWidth = 1 / zoom; g.strokeStyle = stroke; g.stroke(); }
   if (s.kind === "text" && s.text && !editing) {
@@ -84,15 +88,15 @@ function drawShape(g: CanvasRenderingContext2D, s: Shape, pal: Palette, zoom: nu
     g.font = `${TEXT_SIZE}px ${pal.font}`;
     g.textBaseline = "top";
     g.save();
-    g.beginPath(); g.rect(s.x, s.y, s.w, s.h); g.clip();
-    layout(g, s.text, s.w).forEach((line, i) => g.fillText(line, s.x, s.y + i * TEXT_SIZE * LINE));
+    g.beginPath(); g.rect(box.x, box.y, box.w, box.h); g.clip();
+    layout(g, s.text, s.w).forEach((line, i) => g.fillText(line, box.x, box.y + i * TEXT_SIZE * LINE));
     g.restore();
   }
   if (s.kind === "frame") {
     g.fillStyle = pal.muted;
     g.font = `${12 / zoom}px ${pal.font}`;
     g.textBaseline = "bottom";
-    g.fillText(s.text || "Frame", s.x, s.y - 4 / zoom);
+    g.fillText(s.text || "Frame", box.x, box.y - 4 / zoom);
   }
   g.restore();
 }
@@ -121,35 +125,36 @@ function tag(g: CanvasRenderingContext2D, x: number, y: number, text: string, co
 
 /** Draw a frame. Returns how many shapes were drawn (what culling let through). */
 export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, size: { w: number; h: number; dpr: number }, pal: Palette): number {
-  const { doc, tree, moved } = scene, zoom = vp.zoom;
+  const { layout, moved } = scene, { doc, tree } = layout, zoom = vp.zoom;
   g.setTransform(size.dpr, 0, 0, size.dpr, 0, 0);
   g.fillStyle = pal.ground;
   g.fillRect(0, 0, size.w, size.h);
   const view: Rect = { x: vp.x, y: vp.y, w: size.w / zoom, h: size.h / zoom };
-  const at = (id: ShapeId) => moved.get(id) ?? doc.get(id);
-  const visible = new Set<ShapeId>();
-  for (const id of scene.index.query(view)) if (!moved.has(id)) visible.add(id);
-  for (const id of moved.keys()) visible.add(id);
-  const list = [...visible].filter((id) => { const s = at(id); return s && intersects(bounds(s), view); }).sort((a, b) => (tree.rank.get(a) ?? 0) - (tree.rank.get(b) ?? 0));
+  const boundsOf = (id: ShapeId): Rect | undefined => { const p = moved.get(id); return p ? boxBounds(p.m, p.shape.w, p.shape.h) : layout.bounds(id); };
+  const list: ShapeId[] = [];
+  for (const id of layout.index.query(view)) if (!moved.has(id) && intersects(layout.bounds(id)!, view)) list.push(id);
+  for (const id of moved.keys()) if (doc.has(id) && intersects(boundsOf(id)!, view)) list.push(id);
+  list.sort((a, b) => (tree.rank.get(a) ?? 0) - (tree.rank.get(b) ?? 0));
 
   g.setTransform(size.dpr * zoom, 0, 0, size.dpr * zoom, -vp.x * zoom * size.dpr, -vp.y * zoom * size.dpr);
-  for (const id of list) drawShape(g, at(id)!, pal, zoom, id === scene.editing);
+  for (const id of list) {
+    const p = moved.get(id);
+    drawShape(g, p ? p.shape : doc.get(id)!, p ? p.m : layout.transform(id)!, pal, zoom, id === scene.editing);
+  }
 
   for (const p of scene.peers) {
     const color = pal.peers[p.hue % 8]!;
     let first = true;
     for (const id of p.selection) {
-      const s = at(id);
-      if (!s) continue;
-      const b = bounds(s);
+      const b = boundsOf(id);
+      if (!b) continue;
       outline(g, b, color, zoom, true);
       if (first) { tag(g, b.x - 4 / zoom, b.y - 4 / zoom, p.name, color, pal, zoom); first = false; }
     }
   }
   for (const id of scene.selection) {
-    const s = at(id);
-    if (!s) continue;
-    const b = bounds(s);
+    const b = boundsOf(id);
+    if (!b) continue;
     outline(g, b, pal.accent, zoom, false);
     if (scene.handles && scene.selection.length === 1) {
       const r = 4 / zoom;
@@ -161,7 +166,7 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
   }
   if (scene.draft) {
     g.save(); g.setLineDash([4 / zoom, 4 / zoom]);
-    path(g, { kind: scene.draft.kind, ...scene.draft.rect });
+    path(g, scene.draft.kind, scene.draft.rect);
     g.lineWidth = 1 / zoom; g.strokeStyle = pal.accent; g.stroke();
     g.restore();
   }

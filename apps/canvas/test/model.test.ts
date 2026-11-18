@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { between, validPos } from "../src/fractional";
 import {
-  applyOp, buildTree, dropOps, emptyHistory, record, removeOps, reorder, stepHistory, transact, validShape, withContents,
+  applyOp, buildTree, emptyHistory, moveOps, record, removeOps, reorder, stepHistory, transact, validShape, withContents,
   type Doc, type DocOp, type Shape, type ShapeId,
 } from "../src/model";
+import { Layout, hitTest } from "../src/spatial";
 
 const shape = (o: Partial<Shape> = {}): Shape => ({ kind: "rect", parent: { id: "root", pos: "V" }, x: 0, y: 0, w: 10, h: 10, rot: 0, fill: "accent", stroke: "accent", ...o });
 const docOf = (entries: [ShapeId, Shape][]): Doc => new Map(entries);
@@ -143,11 +144,103 @@ describe("tree and z-order", () => {
     const t = buildTree(doc);
     expect(withContents(t, ["a:1"])).toEqual(["a:1", "a:2"]);
     expect(removeOps(t, ["a:1"]).map((o) => o.id)).toEqual(["a:2", "a:1"]);
-    const moved = applyOp(doc, { op: "update", id: "a:3", patch: { x: 40, y: 40 } });
-    const drop = dropOps(moved, ["a:3"]);
-    expect(drop).toEqual([{ op: "update", id: "a:3", patch: { parent: { id: "a:1", pos: expect.any(String) } } }]);
-    const out = dropOps(applyOp(doc, { op: "update", id: "a:2", patch: { x: 500 } }), ["a:2"]);
-    expect(out).toEqual([{ op: "update", id: "a:2", patch: { parent: { id: "root", pos: expect.any(String) } } }]);
+    // A drop writes the new parent and the position in its space together.
+    const drop = moveOps(new Layout(doc), ["a:3"], -260, -260, true);
+    expect(drop).toEqual([{ op: "update", id: "a:3", patch: { parent: { id: "a:1", pos: expect.any(String) }, x: 40, y: 40 } }]);
+    const out = moveOps(new Layout(doc), ["a:2"], 490, 0, true);
+    expect(out).toEqual([{ op: "update", id: "a:2", patch: { parent: { id: "root", pos: expect.any(String) }, x: 500, y: 10 } }]);
     expect((out[0] as any).patch.parent.pos > "k").toBe(true);
+  });
+});
+
+describe("coordinates relative to the parent frame", () => {
+  // A frame at (100, 100) holding 300 shapes, a frame nested in it, and a shape on the root.
+  const board = (): Map<ShapeId, Shape> => {
+    const d = new Map<ShapeId, Shape>([
+      ["f:1", shape({ kind: "frame", x: 100, y: 100, w: 400, h: 300, parent: { id: "root", pos: "B" } })],
+      ["f:2", shape({ kind: "frame", x: 200, y: 150, w: 100, h: 100, parent: { id: "f:1", pos: "z" } })],
+      ["n:1", shape({ x: 10, y: 20, w: 30, h: 30, parent: { id: "f:2", pos: "V" } })],
+      ["r:1", shape({ x: 900, y: 900, w: 20, h: 20, parent: { id: "root", pos: "C" } })],
+    ]);
+    for (let i = 0; i < 300; i++) d.set(`c:${i}`, shape({ x: (i % 20) * 9, y: Math.floor(i / 20) * 9, w: 8, h: 8, parent: { id: "f:1", pos: "V" } }));
+    return d;
+  };
+  const origin = (l: Layout, id: ShapeId) => { const b = l.bounds(id)!; return [b.x, b.y]; };
+
+  it("moving a frame of any size writes only the frame, and what it holds moves with it", () => {
+    const layout = new Layout(board());
+    for (const drop of [false, true]) {
+      expect(moveOps(layout, ["f:1"], 1000, -20, drop)).toEqual([{ op: "update", id: "f:1", patch: { x: 1100, y: 80 } }]);
+    }
+    // Selected along with what it holds, the frame is still the one write.
+    expect(moveOps(layout, ["c:7", "f:1", "n:1", "r:1"], 5, 5, false).map((o) => o.id)).toEqual(["f:1", "r:1"]);
+    layout.update(transact(layout.doc, moveOps(layout, ["f:1"], 1000, -20, true)).doc);
+    expect(origin(layout, "c:0")).toEqual([1100, 80]);
+    expect(origin(layout, "c:299")).toEqual([1100 + 19 * 9, 80 + 14 * 9]);
+    expect(origin(layout, "n:1")).toEqual([1100 + 200 + 10, 80 + 150 + 20]);
+    expect(origin(layout, "r:1")).toEqual([900, 900]);
+    // The grid follows: the old place is empty, the new one finds them.
+    expect(layout.index.query({ x: 101, y: 101, w: 1, h: 1 }).has("c:0")).toBe(false);
+    expect(hitTest(layout, 1101, 81)).toBe("c:0");
+  });
+
+  it("nested frames add up their offsets, for drawing, hit tests and moves", () => {
+    const layout = new Layout(board());
+    expect(origin(layout, "f:2")).toEqual([300, 250]);
+    expect(origin(layout, "n:1")).toEqual([310, 270]);
+    expect(hitTest(layout, 325, 285)).toBe("n:1");
+    expect(hitTest(layout, 395, 345)).toBe("f:2");
+    // Moving the inner frame moves only it in the doc, and its shape on the canvas.
+    expect(moveOps(layout, ["f:2"], -100, 0, false)).toEqual([{ op: "update", id: "f:2", patch: { x: 100, y: 150 } }]);
+    layout.update(transact(layout.doc, moveOps(layout, ["f:2"], -100, 0, false)).doc);
+    expect(origin(layout, "n:1")).toEqual([210, 270]);
+    expect(origin(layout, "c:0")).toEqual([100, 100]);
+  });
+
+  it("a shape dropped into or out of a frame stays where it was dropped, and undo puts it back", () => {
+    const layout = new Layout(board());
+    // From the root into the nested frame: 900 - 450 = 450 world, minus the inner frame's (300, 250).
+    const into = moveOps(layout, ["r:1"], -600, -600, true);
+    expect(into).toEqual([{ op: "update", id: "r:1", patch: { parent: { id: "f:2", pos: expect.any(String) }, x: 0, y: 50 } }]);
+    const t = transact(layout.doc, into);
+    layout.update(t.doc);
+    expect(origin(layout, "r:1")).toEqual([300, 300]);
+    expect(layout.tree.parents.get("r:1")).toBe("f:2");
+    layout.update(transact(layout.doc, t.inverse).doc);
+    expect(origin(layout, "r:1")).toEqual([900, 900]);
+    // Out of the nested frame to the root, in canvas coordinates.
+    const out = moveOps(layout, ["n:1"], 1000, 0, true);
+    expect(out).toEqual([{ op: "update", id: "n:1", patch: { parent: { id: "root", pos: expect.any(String) }, x: 1310, y: 270 } }]);
+    // Several dropped into one frame land in front of what it holds, in their own order.
+    const d = board();
+    d.set("r:2", shape({ x: 950, y: 900, w: 20, h: 20, parent: { id: "root", pos: "D" } }));
+    const both = new Layout(d);
+    both.update(transact(d, moveOps(both, ["r:1", "r:2"], -700, -700, true)).doc);
+    expect(both.tree.children.get("f:1")!.slice(-3)).toEqual(["f:2", "r:1", "r:2"]);
+    expect([origin(both, "r:1"), origin(both, "r:2")]).toEqual([[200, 200], [250, 200]]);
+  });
+
+  it("re-places shapes whose frame changed under them though their own entries did not", () => {
+    const layout = new Layout(board());
+    // A teammate's delete of the frame raced a shape added into it: the shape is drawn at the root, by its own x, y.
+    layout.update(applyOp(layout.doc, { op: "delete", id: "f:2" }));
+    expect(layout.tree.parents.get("n:1")).toBe("root");
+    expect(origin(layout, "n:1")).toEqual([10, 20]);
+    expect(hitTest(layout, 25, 35)).toBe("n:1");
+    // A frame that stops being a frame no longer holds anything.
+    layout.update(applyOp(layout.doc, { op: "update", id: "f:1", patch: { kind: "rect" } }));
+    expect(origin(layout, "c:0")).toEqual([0, 0]);
+    // A loop (two people reparenting at once) is drawn at the root.
+    const loop = new Layout(board());
+    loop.update(applyOp(loop.doc, { op: "update", id: "f:1", patch: { parent: { id: "f:2", pos: "V" } } }));
+    expect(origin(loop, "f:1")).toEqual([100, 100]);
+    expect(origin(loop, "f:2")).toEqual([200, 150]);
+    expect(origin(loop, "n:1")).toEqual([210, 170]);
+    // Resizing a frame does not move what it holds; moving its origin does.
+    const resized = new Layout(board());
+    resized.update(applyOp(resized.doc, { op: "update", id: "f:1", patch: { w: 50 } }));
+    expect(origin(resized, "n:1")).toEqual([310, 270]);
+    resized.update(applyOp(resized.doc, { op: "update", id: "f:1", patch: { x: 0, y: 0 } }));
+    expect(origin(resized, "n:1")).toEqual([210, 170]);
   });
 });

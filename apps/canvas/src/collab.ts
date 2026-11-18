@@ -1,12 +1,76 @@
 // The canvas over `mini.collab`: the room "canvas" holds one entry per shape. In a team workspace or project it goes
 // through the Portal; in a personal workspace the same room lives in `mini.kv` and never leaves the device.
 import type { CollabOp, CollabRoom } from "@mini/sdk";
-import { COLLAB_LIMITS, type CollabPeer } from "@mini/types";
-import { isShapeId, type Doc, type Shape, type ShapeId } from "./model";
+import { COLLAB_LIMITS, type CollabEntry, type CollabPeer } from "@mini/types";
+import { buildTree, isShapeId, placeIn, type Doc, type Shape, type ShapeId } from "./model";
+import { IDENTITY, localMatrix, multiply, type Mat } from "./transform";
 
 export const CANVAS_ROOM = "canvas";
-export type CanvasRoom = CollabRoom<Shape, never>;
-export type CanvasOp = CollabOp<Shape, never>;
+
+/**
+ * How entries store x, y: the arrangement key `coords`. The first Canvas stored canvas (absolute) coordinates and wrote
+ * no marker. Entries last written at or before seq `relativeAfter` still hold canvas coordinates; every later write
+ * holds coordinates relative to the parent frame. No marker: every entry is absolute.
+ */
+export const COORDS = "coords";
+export interface Coords { relativeAfter: number }
+
+export type CanvasRoom = CollabRoom<Shape, Coords>;
+export type CanvasOp = CollabOp<Shape, Coords>;
+
+/** The room's marker, if a well-formed one is there. */
+export function coordsOf(arrangement: Record<string, unknown>): Coords | null {
+  const c = arrangement[COORDS] as Partial<Coords> | undefined;
+  return c && typeof c === "object" && Number.isFinite(c.relativeAfter) && c.relativeAfter! >= 0 ? { relativeAfter: c.relativeAfter! } : null;
+}
+
+/** Whether an entry still holds canvas coordinates: numbered at or before the marker's seq (any, with no marker). */
+export const isAbsolute = (e: Pick<CollabEntry<Shape>, "seq" | "pending">, coords: Coords | null): boolean => !e.pending && e.seq <= (coords?.relativeAfter ?? Infinity);
+
+type Source = Pick<CanvasRoom, "entries" | "arrangement">;
+
+/**
+ * The canvas as the app holds it, every x, y relative to the parent frame, whatever coordinates each entry was written
+ * in. `stale` keeps the stored value of each entry still in canvas coordinates inside a frame (one at the root reads
+ * the same either way).
+ */
+export function readRoom(room: Source): { doc: Map<ShapeId, Shape>; stale: Map<ShapeId, Shape>; coords: Coords | null } {
+  const entries = room.entries(), coords = coordsOf(room.arrangement());
+  const stored: Doc = new Map(entries.map((e) => [e.id as ShapeId, e.value]));
+  const absolute = new Set(entries.filter((e) => isAbsolute(e, coords)).map((e) => e.id));
+  const tree = buildTree(stored), world = new Map<ShapeId, Mat>();
+  const doc = new Map<ShapeId, Shape>(), stale = new Map<ShapeId, Shape>();
+  for (const id of tree.order) {
+    const s = stored.get(id)!, parent = tree.parents.get(id)!, space = parent === "root" ? IDENTITY : world.get(parent)!;
+    if (parent !== "root" && absolute.has(id)) {
+      world.set(id, localMatrix(s));
+      doc.set(id, { ...s, ...placeIn(space, localMatrix(s), s) });
+      stale.set(id, s);
+    } else {
+      world.set(id, multiply(space, localMatrix(s)));
+      doc.set(id, s);
+    }
+  }
+  return { doc, stale, coords };
+}
+
+/**
+ * The writes that bring a room onto frame-relative coordinates, or none. The marker goes first, so whoever opens the room
+ * meanwhile reads every entry right; then each stale entry, from the value read (`base`). An entry someone converted
+ * already is past the marker's seq and not stale, so converting twice, or two writers converting at once, never offsets
+ * anything twice.
+ */
+export function conversion(room: Source): CanvasOp[] {
+  const ops: CanvasOp[] = [];
+  let coords = coordsOf(room.arrangement());
+  if (!coords) {
+    coords = { relativeAfter: room.entries().reduce((m, e) => (e.pending ? m : Math.max(m, e.seq)), 0) };
+    ops.push({ op: "arr", key: COORDS, value: coords });
+  }
+  const { doc, stale } = readRoom({ entries: () => room.entries(), arrangement: () => ({ [COORDS]: coords }) });
+  for (const [id, was] of stale) ops.push({ op: "set", id, value: doc.get(id)!, base: was });
+  return ops;
+}
 
 /** The room's writes for a change from `before` to `after`. A create only lands where nothing lives (`ifSeq: 0`); an update carries the value it started from, so the portal merges it with a teammate's change to other properties. */
 export function roomOps(before: Doc, after: Doc, ids: Iterable<ShapeId>): CanvasOp[] {

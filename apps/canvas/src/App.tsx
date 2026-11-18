@@ -4,14 +4,15 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { CollabConflictError, mini, type MiniCollab, type MiniMessages } from "@mini/sdk";
 import { Badge, Button, CollabStatusPill, ErrorNote, IconButton, PeerCursor, Pill, PresenceStack, Segmented, Spinner, Toast, useCollabRoom } from "@mini/kit";
 import { ChatPanel, useCanvasChat } from "./ChatPanel";
-import { CANVAS_ROOM, capacity, liveDrag, roomOps, type CanvasRoom } from "./collab";
+import { CANVAS_ROOM, capacity, conversion, coordsOf, isAbsolute, liveDrag, readRoom, roomOps, type CanvasRoom, type Coords } from "./collab";
 import {
-  DEFAULT_FILL, buildTree, center, dropOps, edgePos, emptyHistory, frameAt, newClientId, record, removeOps, reorder, stepHistory,
-  topLevel, transact, validShape, withContents, type DocOp, type Rect, type Shape, type ShapeId, type ShapeKind, type Tree,
+  DEFAULT_FILL, center, edgePos, emptyHistory, frameAt, moveOps, newClientId, record, removeOps, reorder, stepHistory, toLocal,
+  topLevel, transact, validShape, type DocOp, type Rect, type Shape, type ShapeId, type ShapeKind, type Tree,
 } from "./model";
 import { TEXT_SIZE, draw, readPalette, type Palette } from "./render";
-import { GridIndex, bounds, handleAt, hitTest, within } from "./spatial";
+import { Layout, handleAt, hitTest, within, type Placed } from "./spatial";
 import { rectFrom, step, type Effect, type Input, type Mode, type Pt, type Tool, type Viewport } from "./tools";
+import { applyLinear, invert } from "./transform";
 
 const collabApi = (): MiniCollab | undefined => (mini as { collab?: MiniCollab }).collab;
 /** Chat needs a Mini with `mini.messages` (and the app's `collab.messages` grant, which the host checks). */
@@ -32,19 +33,10 @@ const ZOOM_MIN = 0.1, ZOOM_MAX = 8, HOME: Viewport = { x: -40, y: -40, zoom: 1 }
 const round = (r: Rect): Rect => ({ x: Math.round(r.x), y: Math.round(r.y), w: Math.max(1, Math.round(r.w)), h: Math.max(1, Math.round(r.h)) });
 const layerName = (s: Shape) => (s.kind === "text" && s.text?.trim() ? `Text: ${s.text.trim().split("\n")[0]!.slice(0, 40)}` : KIND_NAME[s.kind]);
 
-/** The shapes with what is derived from them. Outside Preact state: pointer moves read it at 60 fps. */
-interface Store { doc: Map<ShapeId, Shape>; tree: Tree; index: GridIndex }
-function storeOf(room: CanvasRoom | null): Store {
-  const doc = new Map<ShapeId, Shape>();
-  const index = new GridIndex();
-  for (const e of room?.entries() ?? []) { doc.set(e.id as ShapeId, e.value); index.set(e.id as ShapeId, bounds(e.value)); }
-  return { doc, tree: buildTree(doc), index };
-}
-
 export function App() {
   const [room, setRoom] = useState<CanvasRoom | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const rs = useCollabRoom<Shape, never, CanvasRoom>(room);
+  const rs = useCollabRoom<Shape, Coords, CanvasRoom>(room);
   const [tool, setToolState] = useState<Tool>("select");
   const [selection, setSelectionState] = useState<ShapeId[]>([]);
   const [editing, setEditing] = useState<ShapeId | null>(null);
@@ -57,7 +49,12 @@ export function App() {
   const [historyLen, setHistoryLen] = useState({ undo: 0, redo: 0 });
 
   const roomRef = useRef<CanvasRoom | null>(null);
-  const store = useRef<Store>(storeOf(null));
+  /** The shapes and where they are on the canvas. Outside Preact state: pointer moves read it at 60 fps. */
+  const store = useRef<Layout>(new Layout());
+  /** Some entries are still in the first Canvas's canvas coordinates: each change reads the room again (collab.ts). */
+  const legacy = useRef(false);
+  /** Conversion writes in flight: a teammate converting at the same time is expected, not a conflict to report. */
+  const converting = useRef(new Set<string>());
   const mode = useRef<Mode>({ kind: "idle" });
   const vpRef = useRef<Viewport>(HOME);
   const toolRef = useRef<Tool>("select");
@@ -84,17 +81,25 @@ export function App() {
 
   // Drawing: at most once per animation frame, and only when something changed.
   const peers = () => roomRef.current?.presence() ?? [];
-  /** Where shapes are drawn away from the doc: my drag or resize in progress, and teammates' live drags. */
-  const moved = (): Map<ShapeId, Shape> => {
-    const { doc, tree } = store.current, out = new Map<ShapeId, Shape>();
+  /** Where shapes are drawn away from the doc: my drag or resize in progress, teammates' live drags, and what they hold. */
+  const moved = (): Map<ShapeId, Placed> => {
+    const layout = store.current, { doc, tree } = layout, changes = new Map<ShapeId, Shape>();
     const shift = (ids: ShapeId[], dx: number, dy: number) => {
-      for (const id of withContents(tree, topLevel(tree, ids.filter((i) => doc.has(i))))) { const s = doc.get(id)!; out.set(id, { ...s, x: s.x + dx, y: s.y + dy }); }
+      for (const id of topLevel(tree, ids.filter((i) => doc.has(i)))) {
+        const s = doc.get(id)!, by = applyLinear(invert(layout.space(tree.parents.get(id)!)), { x: dx, y: dy });
+        changes.set(id, { ...s, x: s.x + by.x, y: s.y + by.y });
+      }
     };
     for (const p of peers()) { const d = liveDrag(p); if (d && (d.dx || d.dy)) shift(d.ids, d.dx, d.dy); }
     const m = mode.current;
     if (m.kind === "dragging" && m.moved) shift(m.ids, m.dx - m.written.x, m.dy - m.written.y);
-    if (m.kind === "resizing") { const s = doc.get(m.id); if (s) out.set(m.id, { ...s, ...m.rect }); }
-    return out;
+    if (m.kind === "resizing") { const s = doc.get(m.id); if (s) changes.set(m.id, { ...s, ...localRect(m.id, m.rect) }); }
+    return changes.size ? layout.preview(changes) : new Map();
+  };
+  /** A canvas rect as a shape's x, y, w, h in its parent's space. */
+  const localRect = (id: ShapeId, r: Rect): Rect => {
+    const layout = store.current, at = toLocal(layout, layout.tree.parents.get(id) ?? "root", r);
+    return { x: at.x, y: at.y, w: r.w, h: r.h };
   };
   const paint = () => {
     frameReq.current = 0;
@@ -108,9 +113,9 @@ export function App() {
     const g = canvas.getContext("2d");
     if (!g) return;
     palette.current ??= readPalette(stage);
-    const m = mode.current, { doc, tree, index } = store.current;
+    const m = mode.current, layout = store.current, { doc } = layout;
     draw(g, {
-      doc, tree, index, moved: moved(), selection: selRef.current,
+      layout, moved: moved(), selection: selRef.current,
       peers: peers().map((p) => ({ hue: p.hue, name: p.name, selection: (p.selection ?? []).filter((id): id is ShapeId => doc.has(id as ShapeId)) })),
       marquee: m.kind === "selecting" ? rectFrom(m.from, m.to) : null,
       draft: m.kind === "drawing" ? { kind: m.shape, rect: rectFrom(m.from, m.to) } : null,
@@ -134,11 +139,11 @@ export function App() {
   };
   const zoomBy = (factor: number) => { const s = stageRef.current; zoomAt({ x: (s?.clientWidth ?? 0) / 2, y: (s?.clientHeight ?? 0) / 2 }, factor); };
   const fit = () => {
-    const s = stageRef.current, { doc } = store.current;
+    const s = stageRef.current, layout = store.current;
     const w = s?.clientWidth ?? 0, h = s?.clientHeight ?? 0;
-    if (!doc.size || !w || !h) { setViewport(HOME); return; }
+    if (!layout.doc.size || !w || !h) { setViewport(HOME); return; }
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-    for (const sh of doc.values()) { const b = bounds(sh); x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h); }
+    for (const id of layout.doc.keys()) { const b = layout.bounds(id)!; x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h); }
     const zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.min((w - 80) / Math.max(1, x1 - x0), (h - 80) / Math.max(1, y1 - y0), 1)));
     setViewport({ zoom, x: (x0 + x1) / 2 - w / 2 / zoom, y: (y0 + y1) / 2 - h / 2 / zoom });
   };
@@ -153,9 +158,23 @@ export function App() {
 
   // Every change goes through `transact`, so it is undoable and is written as the room ops of its diff.
   const failed = (e: unknown) => { if (!(e instanceof CollabConflictError)) setToast(explain(e)); };
-  const write = (before: Store["doc"], after: ReadonlyMap<ShapeId, Shape>, ops: DocOp[]) => {
+  const write = (before: ReadonlyMap<ShapeId, Shape>, after: ReadonlyMap<ShapeId, Shape>, ops: DocOp[]) => {
     const r = roomRef.current;
     if (r && ops.length) r.batch(roomOps(before, after, ops.map((o) => o.id))).catch(failed);
+  };
+  /** The room's entries, every x, y in its parent frame's space whatever coordinates it was written in. */
+  const reread = (r: CanvasRoom) => {
+    const v = readRoom(r);
+    legacy.current = !v.coords || v.stale.size > 0;
+    return v.doc;
+  };
+  /** A writer brings a room the first Canvas wrote onto frame-relative coordinates, once (collab.ts `conversion`). */
+  const convert = (r: CanvasRoom) => {
+    if (r.readOnly) return;
+    const ops = conversion(r), ids = ops.flatMap((o) => (o.op === "set" ? [o.id] : []));
+    if (!ops.length) return;
+    for (const id of ids) converting.current.add(id);
+    r.batch(ops).catch(() => { /* kept stale: the next writer to open converts it */ }).finally(() => { for (const id of ids) converting.current.delete(id); });
   };
   const syncHistory = () => setHistoryLen({ undo: history.current.undo.length, redo: history.current.redo.length });
   const commit = (ops: DocOp[], extend = false): boolean => {
@@ -182,27 +201,24 @@ export function App() {
   };
 
   const create = (kind: ShapeKind, rect: Rect) => {
-    const { doc, tree } = store.current, cap = capacity(doc.size);
+    const layout = store.current, { doc, tree } = layout, cap = capacity(doc.size);
     if (cap.state === "full") { setToast(`This canvas is full: it holds ${cap.max} shapes. Delete some to add more.`); return; }
     const id = `${client.current.id}:${++client.current.n}` as ShapeId;
     const r = round(rect);
-    const parent = frameAt(doc, tree, center(r));
-    const shape: Shape = { kind, parent: { id: parent, pos: edgePos(doc, tree, parent, "front") }, ...r, rot: 0, ...DEFAULT_FILL[kind], ...(kind === "text" ? { text: "" } : {}) };
+    const parent = frameAt(layout, center(r));
+    const at = toLocal(layout, parent, r);
+    const shape: Shape = { kind, parent: { id: parent, pos: edgePos(doc, tree, parent, "front") }, ...r, x: Math.round(at.x), y: Math.round(at.y), rot: 0, ...DEFAULT_FILL[kind], ...(kind === "text" ? { text: "" } : {}) };
     if (!commit([{ op: "create", id, shape }])) return;
     setSelection([id]);
     setTool("select");
     if (kind === "text") { fresh.current = id; dispatch({ type: "edit", id }); }
   };
   const moveBy = (ids: ShapeId[], dx: number, dy: number, final: boolean) => {
-    const { doc, tree } = store.current;
-    const top = topLevel(tree, ids.filter((id) => doc.has(id)));
-    const ops: DocOp[] = dx || dy ? withContents(tree, top).map((id) => ({ op: "update", id, patch: { x: Math.round(doc.get(id)!.x + dx), y: Math.round(doc.get(id)!.y + dy) } })) : [];
-    if (final) ops.push(...dropOps(transact(doc, ops).doc, top));
-    const wrote = commit(ops, gesture.current);
+    const wrote = commit(moveOps(store.current, ids, dx, dy, final), gesture.current);
     gesture.current = !final && (gesture.current || wrote);
   };
   const resizeTo = (id: ShapeId, rect: Rect, final: boolean) => {
-    const wrote = commit([{ op: "update", id, patch: round(rect) }], gesture.current);
+    const wrote = commit([{ op: "update", id, patch: round(localRect(id, rect)) }], gesture.current);
     gesture.current = !final && (gesture.current || wrote);
   };
   const removeSelection = () => { const { tree } = store.current; if (commit(removeOps(tree, topLevel(tree, selRef.current)))) setSelection([]); };
@@ -213,7 +229,8 @@ export function App() {
     switch (e.type) {
       case "select": setSelection(e.ids); break;
       case "pan": setViewport(e.viewport); break;
-      case "live": roomRef.current?.setPresence({ live: e.live }); break;
+      // Only the top-level ids travel: a peer draws what a dragged frame holds through its transform.
+      case "live": roomRef.current?.setPresence({ live: e.live && { drag: { ...e.live.drag, ids: topLevel(store.current.tree, e.live.drag.ids) } } }); break;
       case "create": create(e.kind, e.rect); break;
       case "move": moveBy(e.ids, e.dx, e.dy, e.final); break;
       case "resize": resizeTo(e.id, e.rect, e.final); break;
@@ -221,11 +238,11 @@ export function App() {
   };
   const dispatch = (input: Input) => {
     const before = mode.current;
-    const { doc, index } = store.current;
+    const layout = store.current;
     const r = step(before, input, {
       tool: toolRef.current, selection: selRef.current, viewport: vpRef.current, now: performance.now(), readOnly: !roomRef.current || roomRef.current.readOnly,
-      rectOf: (id) => { const s = doc.get(id); return s && { x: s.x, y: s.y, w: s.w, h: s.h }; },
-      within: (rect) => within(doc, index, rect),
+      rectOf: (id) => layout.rectOf(id),
+      within: (rect) => within(layout, rect),
     });
     mode.current = r.mode;
     if (before.kind !== "editingText" && r.mode.kind === "editingText") { setDraft(store.current.doc.get(r.mode.id)?.text ?? ""); setEditing(r.mode.id); }
@@ -251,10 +268,10 @@ export function App() {
     canvasRef.current?.setPointerCapture?.(e.pointerId);
     canvasRef.current?.focus();
     const screen = local(e), at = toWorld(screen), z = vpRef.current.zoom;
-    const { doc, index, tree } = store.current, sel = selRef.current;
-    const one = sel.length === 1 ? doc.get(sel[0]!) : undefined;
-    const handle = one && !readOnly ? handleAt(bounds(one), at.x, at.y, 6 / z) : null;
-    dispatch({ type: "down", at, screen, hit: hitTest(doc, index, tree.rank, at.x, at.y, 3 / z), handle, shift: e.shiftKey, pan: e.button === 1 || spaceDown.current });
+    const layout = store.current, sel = selRef.current;
+    const one = sel.length === 1 ? layout.bounds(sel[0]!) : undefined;
+    const handle = one && !readOnly ? handleAt(one, at.x, at.y, 6 / z) : null;
+    dispatch({ type: "down", at, screen, hit: hitTest(layout, at.x, at.y, 3 / z), handle, shift: e.shiftKey, pan: e.button === 1 || spaceDown.current });
   };
   const onPointerMove = (e: PointerEvent) => {
     const screen = local(e), at = toWorld(screen);
@@ -263,9 +280,9 @@ export function App() {
   };
   const onDblClick = (e: MouseEvent) => {
     if (readOnly) return;
-    const at = toWorld(local(e)), { doc, index, tree } = store.current;
-    const hit = hitTest(doc, index, tree.rank, at.x, at.y, 3 / vpRef.current.zoom);
-    if (hit && doc.get(hit)!.kind === "text") dispatch({ type: "edit", id: hit });
+    const at = toWorld(local(e)), layout = store.current;
+    const hit = hitTest(layout, at.x, at.y, 3 / vpRef.current.zoom);
+    if (hit && layout.doc.get(hit)!.kind === "text") dispatch({ type: "edit", id: hit });
   };
   const onWheel = (e: WheelEvent) => {
     e.preventDefault();
@@ -314,10 +331,12 @@ export function App() {
       if (!c) { setError("This version of Mini cannot open a shared canvas. Update Mini and try again."); return; }
       roomRef.current?.close();
       try {
-        const r = await c.room<Shape, never>(CANVAS_ROOM, { validate: validShape });
+        const r = await c.room<Shape, Coords>(CANVAS_ROOM, { validate: validShape });
         if (gen !== openGen.current) { r.close(); return; }
         roomRef.current = r;
-        store.current = storeOf(r);
+        // Before reading: the conversion shows at once, and nothing listens yet to hear it.
+        convert(r);
+        store.current = new Layout(reread(r));
         history.current = emptyHistory(); syncHistory();
         mode.current = { kind: "idle" }; gesture.current = false;
         selRef.current = []; setSelectionState([]); setEditing(null);
@@ -337,27 +356,41 @@ export function App() {
     let wasOffline = room.status === "offline";
     const offs = [
       room.subscribe("change", (e) => {
-        const s = store.current;
-        const doc = new Map(s.doc);
-        for (const x of e.entries) { doc.set(x.id as ShapeId, x.value); s.index.set(x.id as ShapeId, bounds(x.value)); }
-        for (const id of e.removed) { doc.delete(id as ShapeId); s.index.delete(id as ShapeId); }
-        store.current = { doc, tree: buildTree(doc), index: s.index };
+        let doc: Map<ShapeId, Shape>;
+        // An entry can come back in canvas coordinates too: a refused conversion puts back what the room holds.
+        const coords = coordsOf(room.arrangement());
+        if (legacy.current || e.entries.some((x) => isAbsolute(x, coords))) doc = reread(room);
+        else {
+          doc = new Map(store.current.doc);
+          for (const x of e.entries) doc.set(x.id as ShapeId, x.value);
+          for (const id of e.removed) doc.delete(id as ShapeId);
+        }
+        store.current.update(doc);
         if (e.removed.length && selRef.current.some((id) => !doc.has(id))) setSelection(selRef.current.filter((id) => doc.has(id)));
         const m = mode.current;
         if (m.kind === "editingText" && !doc.has(m.id)) dispatch({ type: "cancel" });
         invalidate();
       }),
+      // The marker says which entries hold canvas coordinates: a new one changes how every entry reads.
+      room.subscribe("arrange", () => { store.current.update(reread(room)); invalidate(); }),
       room.subscribe("presence", () => invalidate()),
       room.subscribe("conflict", (e) => {
+        if (converting.current.has(e.id)) return;
         const who = room.presence().find((p) => p.id === e.theirs.by)?.name;
         setToast(`${who ?? "Someone"} changed this shape at the same time. Their change was kept.`);
       }),
-      room.subscribe("access", (e) => { if (e.readOnly) { setTool("select"); say("Your access changed to view only."); } else say(`Your access changed. You can edit as ${e.role}.`); }),
+      room.subscribe("access", (e) => {
+        if (e.readOnly) { setTool("select"); say("Your access changed to view only."); }
+        else { convert(room); say(`Your access changed. You can edit as ${e.role}.`); }
+      }),
       room.subscribe("status", (e) => {
         if (e.status === "offline") { wasOffline = true; say("Offline. Your changes are kept here and sent when you reconnect."); }
         else if (e.status === "live" && wasOffline) { wasOffline = false; say("Back online."); }
       }),
     ];
+    // What changed between opening and listening (a teammate's write, how the conversion went) was not heard: read it.
+    const doc = reread(room), was = store.current.doc;
+    if (doc.size !== was.size || [...doc].some(([id, s]) => was.get(id) !== s)) { store.current.update(doc); invalidate(); }
     return () => { for (const off of offs) off(); };
   }, [room]);
 
@@ -381,7 +414,7 @@ export function App() {
 
   const count = rs.entries.length, cap = capacity(count);
   const status = STATUS[rs.status] ?? STATUS.loading!;
-  const editShape = editing ? store.current.doc.get(editing) : undefined;
+  const editShape = editing ? store.current.rectOf(editing) : undefined;
   const hasSel = selection.length > 0 && !readOnly;
   const order = store.current.tree.order;
   return (
