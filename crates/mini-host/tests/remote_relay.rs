@@ -261,6 +261,7 @@ async fn shell_mirror_state_remote_actions_approvals_and_direct_mobile_pairing()
     assert_eq!(decide_out["ok"], true);
 
     // 4. Start Direct Mobile Pairing, fetch `/remote/{session}`, pair, run an action from mobile, then revoke!
+    let (_, idle) = req("GET", format!("{}/api/v1/remote/pairing", h.base), Some(&h.shell), vec![], None).await;
     let (st, pairing) = req(
         "POST",
         format!("{}/api/v1/remote/pairing/start", h.base),
@@ -269,25 +270,34 @@ async fn shell_mirror_state_remote_actions_approvals_and_direct_mobile_pairing()
         Some(json!({ "mode": "direct" })),
     )
     .await;
+    if idle["directAddresses"].as_array().unwrap().is_empty() {
+        assert_eq!(st, 400, "{pairing}");
+        assert!(pairing["error"]["message"].as_str().unwrap().contains("same network"));
+        return;
+    }
     assert_eq!(st, 200, "{pairing}");
     assert_eq!(pairing["active"], true);
     let session_id = pairing["sessionId"].as_str().unwrap().to_string();
     let pair_code = pairing["pairCode"].as_str().unwrap().to_string();
 
-    let (ui_status, ui_html) = req(
-        "GET",
-        format!("{}/remote/{session_id}", h.base),
-        None,
-        vec![],
-        None,
-    )
-    .await;
+    for invalid in [
+        json!({"mode": "relay", "startLocalRelay": true}),
+        json!({"mode": "relay"}),
+        json!({"mode": "relay", "relayUrl": "http://127.0.0.1:7420"}),
+    ] {
+        let (st, _) = req("POST", format!("{}/api/v1/remote/pairing/start", h.base), Some(&h.shell), vec![], Some(invalid)).await;
+        assert_eq!(st, 400);
+    }
+    let link = pairing["pairingUrl"].as_str().unwrap();
+    let page_url = link.split_once("#pair=").unwrap().0;
+    let base = page_url.strip_suffix(&format!("/remote/{session_id}")).unwrap();
+    let (ui_status, ui_html) = req("GET", page_url.to_string(), None, vec![], None).await;
     assert_eq!(ui_status, 200);
     assert!(ui_html.as_str().unwrap().contains("mini-remote-bootstrap"));
 
     let (pair_st, paired) = req(
         "POST",
-        format!("{}/api/v1/remote/client/{session_id}/pair", h.base),
+        format!("{base}/api/v1/remote/client/{session_id}/pair"),
         None,
         vec![],
         Some(json!({ "code": pair_code, "deviceName": "Pixel Phone" })),
@@ -299,7 +309,7 @@ async fn shell_mirror_state_remote_actions_approvals_and_direct_mobile_pairing()
 
     let (cmd_st, cmd_out) = req(
         "POST",
-        format!("{}/api/v1/remote/client/{session_id}/command", h.base),
+        format!("{base}/api/v1/remote/client/{session_id}/command"),
         Some(&client_token),
         vec![],
         Some(json!({
@@ -327,7 +337,7 @@ async fn shell_mirror_state_remote_actions_approvals_and_direct_mobile_pairing()
 
     let (after_st, _) = req(
         "GET",
-        format!("{}/api/v1/remote/client/{session_id}/state", h.base),
+        format!("{base}/api/v1/remote/client/{session_id}/state"),
         Some(&client_token),
         vec![],
         None,
@@ -345,6 +355,9 @@ struct MockRelay {
     commands: Mutex<VecDeque<Value>>,
     results: Mutex<HashMap<String, Value>>,
     notify: Notify,
+    starting: Notify,
+    release: Notify,
+    deleted: Mutex<Vec<String>>,
 }
 
 #[tokio::test]
@@ -360,8 +373,15 @@ async fn outbound_relay_pump_pushes_snapshots_and_executes_relayed_commands() {
                     let m = m.clone();
                     async move {
                         m.snapshots.lock().unwrap().push(body["snapshot"].clone());
+                        let id = if body["ttlMs"] == 300_000 {
+                            m.starting.notify_one();
+                            m.release.notified().await;
+                            "rs_cancelled"
+                        } else {
+                            "rs_mock_1"
+                        };
                         Json(json!({
-                            "sessionId": "rs_mock_1",
+                            "sessionId": id,
                             "hostSecret": "rhs_mock_secret",
                             "expiresAt": mini_contract::now_ms() + 3_600_000
                         }))
@@ -433,17 +453,32 @@ async fn outbound_relay_pump_pushes_snapshots_and_executes_relayed_commands() {
         )
         .route(
             "/portal/v1/relay/sessions/{id}",
-            delete(|Path(_id): Path<String>| async { Json(json!({ "ok": true })) }),
+            delete({
+                let mock = mock.clone();
+                move |Path(id): Path<String>| {
+                    let mock = mock.clone();
+                    async move {
+                        mock.deleted.lock().unwrap().push(id);
+                        Json(json!({ "ok": true }))
+                    }
+                }
+            }),
         );
 
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let h = start_host().await;
+    let (_, idle) = req("GET", format!("{}/api/v1/remote/pairing", h.base), Some(&h.shell), vec![], None).await;
+    let ips = idle["directAddresses"].as_array().unwrap();
+    let Some(ip) = ips.first().and_then(Value::as_str) else {
+        let (st, _) = req("POST", format!("{}/api/v1/remote/pairing/start", h.base), Some(&h.shell), vec![], Some(json!({"mode": "relay"}))).await;
+        assert_eq!(st, 400, "no reachable team portal on this isolated runner");
+        return;
+    };
+    let listener = tokio::net::TcpListener::bind((ip, 0)).await.unwrap();
     let addr: SocketAddr = listener.local_addr().unwrap();
     let relay_url = format!("http://{addr}");
     tokio::spawn(async move {
         let _ = axum::serve(listener, app).await;
     });
-
-    let h = start_host().await;
 
     // Start Relay Pairing against `relay_url`.
     let (st, pairing) = req(
@@ -461,6 +496,19 @@ async fn outbound_relay_pump_pushes_snapshots_and_executes_relayed_commands() {
         .as_str()
         .unwrap()
         .starts_with(&format!("{relay_url}/remote/rs_mock_1#pair=")));
+
+    // The original session must still deliver commands if its replacement cannot start.
+    let unused = tokio::net::TcpListener::bind((ip, 0)).await.unwrap();
+    let unavailable_url = format!("http://{}", unused.local_addr().unwrap());
+    drop(unused);
+    let (failed, _) = req(
+        "POST",
+        format!("{}/api/v1/remote/pairing/start", h.base),
+        Some(&h.shell),
+        vec![],
+        Some(json!({ "mode": "relay", "relayUrl": unavailable_url })),
+    ).await;
+    assert_eq!(failed, 502);
 
     // Enqueue a relayed command (`set_dnd`) and verify `mini-host` executes it and returns the result!
     mock.commands.lock().unwrap().push_back(json!({
@@ -496,6 +544,15 @@ async fn outbound_relay_pump_pushes_snapshots_and_executes_relayed_commands() {
     }
     assert!(saw_dnd, "Updated DND state pushed to relay");
 
+    let pending = {
+        let base = h.base.clone();
+        let shell = h.shell.clone();
+        tokio::spawn(async move {
+            req("POST", format!("{base}/api/v1/remote/pairing/start"), Some(&shell), vec![],
+                Some(json!({ "mode": "relay", "relayUrl": relay_url, "deviceTtlMinutes": 5 }))).await
+        })
+    };
+    tokio::time::timeout(Duration::from_secs(3), mock.starting.notified()).await.unwrap();
     let (_, stopped) = req(
         "POST",
         format!("{}/api/v1/remote/pairing/stop", h.base),
@@ -505,6 +562,9 @@ async fn outbound_relay_pump_pushes_snapshots_and_executes_relayed_commands() {
     )
     .await;
     assert_eq!(stopped["active"], false);
+    mock.release.notify_one();
+    assert_eq!(pending.await.unwrap().0, 409);
+    assert_eq!(*mock.deleted.lock().unwrap(), ["rs_mock_1", "rs_cancelled"]);
 
     drop(h);
 }

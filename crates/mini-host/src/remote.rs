@@ -33,6 +33,7 @@ use std::collections::HashMap;
 use std::convert::Infallible;
 use std::io::{Cursor, Read};
 use std::path::Path as FsPath;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::{broadcast, watch, Notify};
@@ -152,6 +153,7 @@ pub struct Hub {
     shell: Mutex<Option<ShellMirror>>,
     relay_shells: Mutex<HashMap<String, RelayShellEntry>>,
     pairing: Mutex<Option<ActivePairing>>,
+    pairing_generation: AtomicU64,
     change_notify: Arc<Notify>,
     sse_tx: broadcast::Sender<String>,
 }
@@ -163,6 +165,7 @@ impl Default for Hub {
             shell: Mutex::new(None),
             relay_shells: Mutex::new(HashMap::new()),
             pairing: Mutex::new(None),
+            pairing_generation: AtomicU64::new(0),
             change_notify: Arc::new(Notify::new()),
             sse_tx,
         }
@@ -171,7 +174,8 @@ impl Default for Hub {
 
 impl Hub {
     pub fn notify_changed(&self) {
-        self.change_notify.notify_waiters();
+        // The single relay snapshot sender may already be uploading. Keep one pending update.
+        self.change_notify.notify_one();
     }
 
     pub fn remove_relay_session(&self, id: &str) {
@@ -1396,6 +1400,46 @@ pub struct StartPairingBody {
     pub device_ttl_minutes: Option<i64>,
 }
 
+/// The mobile bootstrap uses origin-relative assets and API routes.
+fn phone_base_url(raw: &str) -> Option<String> {
+    let raw = raw.trim();
+    let (scheme, authority) = raw.split_once("://")?;
+    if !matches!(scheme.to_ascii_lowercase().as_str(), "http" | "https")
+        || authority.starts_with('/') || raw.contains('\\') || raw.chars().any(char::is_whitespace)
+    {
+        return None;
+    }
+    let url = reqwest::Url::parse(raw).ok()?;
+    let host = url.host_str()?.trim_end_matches('.');
+    if !url.username().is_empty() || url.password().is_some() || url.query().is_some()
+        || url.fragment().is_some() || url.path() != "/" || url.port() == Some(0)
+        || host == "localhost" || host.ends_with(".localhost")
+    {
+        return None;
+    }
+    if let Ok(ip) = host.trim_matches(['[', ']']).parse::<std::net::IpAddr>() {
+        let ip = ip.to_canonical();
+        if ip.is_loopback() || ip.is_unspecified() {
+            return None;
+        }
+    }
+    Some(url.as_str().trim_end_matches('/').to_owned())
+}
+
+fn pairing_portal(state: &S, req: &StartPairingBody) -> ApiResult<String> {
+    let guidance = "Choose Direct Link for the same network, or enter a portal address both devices can reach.";
+    if let Some(url) = req.relay_url.as_deref().filter(|u| !u.trim().is_empty()) {
+        return phone_base_url(url).ok_or_else(|| err(ErrorCode::InvalidInput, guidance));
+    }
+    if req.start_local_relay == Some(true) {
+        return Err(err(ErrorCode::InvalidInput, guidance));
+    }
+    state.store.account_list()?.into_iter()
+        .filter(|account| matches!(account.status.as_str(), "online" | "connected"))
+        .find_map(|account| phone_base_url(&account.portal_url))
+        .ok_or_else(|| err(ErrorCode::InvalidInput, guidance))
+}
+
 async fn build_pairing_status(state: &S) -> Value {
     let local_portal_st = serde_json::to_value(state.local_portal.status().await).unwrap_or_default();
     let local_running = local_portal_st
@@ -1410,6 +1454,17 @@ async fn build_pairing_status(state: &S) -> Value {
         .map(|a| json!({ "id": a.id, "url": a.portal_url, "status": a.status }))
         .collect();
 
+    let mut addresses = remote_access::lan_ipv4();
+    if addresses.len() > 1 {
+        // Select the interface for link-local multicast; the default Internet route may be a VPN. No datagram is sent.
+        let preferred = std::net::UdpSocket::bind(("0.0.0.0", 0)).and_then(|socket| {
+            socket.connect(("224.0.0.1", 9))?;
+            socket.local_addr()
+        });
+        if let Ok(addr) = preferred {
+            addresses.sort_by_key(|ip| std::net::IpAddr::V4(*ip) != addr.ip());
+        }
+    }
     let guard = state.remote.pairing.lock().unwrap_or_else(|e| e.into_inner());
     let Some(p) = guard.as_ref() else {
         return json!({
@@ -1420,6 +1475,7 @@ async fn build_pairing_status(state: &S) -> Value {
             "pairExpiresAt": null,
             "pairingUrl": null,
             "directPairingUrl": null,
+            "directAddresses": addresses,
             "relayUrl": null,
             "relayConnected": false,
             "relayError": null,
@@ -1429,29 +1485,14 @@ async fn build_pairing_status(state: &S) -> Value {
         });
     };
 
-    let host_base = p
-        .public_host_url
-        .clone()
-        .unwrap_or_else(|| format!("http://{}:{}", remote_access::lan_ipv4().first().map(ToString::to_string).unwrap_or_else(|| "127.0.0.1".into()), p.direct_port));
-    let direct_url = format!(
-        "{}/remote/{}#pair={}",
-        host_base.trim_end_matches('/'),
-        p.session_id,
-        p.pair_code
-    );
+    let direct_url = p.public_host_url.clone()
+        .or_else(|| addresses.first().map(|ip| format!("http://{ip}:{}", p.direct_port)))
+        .map(|base| format!("{base}/remote/{}#pair={}", p.session_id, p.pair_code));
     let pairing_url = if p.mode == "relay" {
-        if let (Some(rurl), Some(rsid)) = (&p.relay_url, &p.relay_session_id) {
-            Some(format!(
-                "{}/remote/{}#pair={}",
-                rurl.trim_end_matches('/'),
-                rsid,
-                p.pair_code
-            ))
-        } else {
-            Some(direct_url.clone())
-        }
+        p.relay_url.as_ref().zip(p.relay_session_id.as_ref())
+            .map(|(url, sid)| format!("{url}/remote/{sid}#pair={}", p.pair_code))
     } else {
-        Some(direct_url.clone())
+        direct_url.clone()
     };
 
     let mut devices: Vec<PairedDeviceInfo> = p.direct_devices.iter().map(|d| d.info.clone()).collect();
@@ -1465,7 +1506,7 @@ async fn build_pairing_status(state: &S) -> Value {
         "scope": p.scope,
         "selectedApps": p.selected_apps,
         "deviceTtlMinutes": p.device_ttl_ms / 60_000,
-        "directAddresses": remote_access::lan_ipv4(),
+        "directAddresses": addresses,
         "pairCode": p.pair_code,
         "pairExpiresAt": p.pair_expires_at,
         "pairingUrl": pairing_url,
@@ -1480,11 +1521,10 @@ async fn build_pairing_status(state: &S) -> Value {
 }
 
 fn portal_bearer_for_url(state: &S, relay_url: &str) -> Option<String> {
-    let norm = relay_url.trim_end_matches('/');
     let accounts = state.store.account_list().ok()?;
     let acct = accounts
         .into_iter()
-        .find(|a| a.portal_url.trim_end_matches('/').eq_ignore_ascii_case(norm))?;
+        .find(|a| phone_base_url(&a.portal_url).as_deref() == Some(relay_url))?;
     portal::token(state, &acct).ok()
 }
 
@@ -1790,35 +1830,51 @@ async fn http_get_pairing(State(s): State<S>, c: Caller) -> ApiResult<Json<Value
 }
 
 async fn stop_existing_pairing(state: &S) {
-    let old = state
-        .remote
-        .pairing
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .take();
-    if let Some(p) = old {
-        let _ = p.stop_tx.send(true);
-        if let (Some(rurl), Some(rsid), Some(rsec)) =
-            (p.relay_url, p.relay_session_id, p.relay_host_secret)
-        {
-            let _ = tokio::task::spawn_blocking(move || {
-                let agent: ureq::Agent = ureq::Agent::config_builder()
-                    .http_status_as_error(false)
-                    .proxy(None)
-                    .timeout_global(Some(Duration::from_secs(4)))
-                    .build()
-                    .into();
-                let _ = agent
-                    .delete(&format!(
-                        "{}/portal/v1/relay/sessions/{}",
-                        rurl.trim_end_matches('/'),
-                        rsid
-                    ))
-                    .header("x-relay-host-secret", &rsec)
-                    .call();
-            })
-            .await;
+    let old = {
+        let mut active = state.remote.pairing.lock().unwrap_or_else(|e| e.into_inner());
+        state.remote.pairing_generation.fetch_add(1, Ordering::SeqCst);
+        active.take()
+    };
+    if let Some(old) = old { close_pairing(old).await; }
+}
+
+// Commit a prepared session only while its start is still current. Network I/O stays outside the lock.
+async fn activate_pairing(state: &S, generation: u64, next: ActivePairing) -> ApiResult<()> {
+    let (retired, cancelled) = {
+        let mut active = state.remote.pairing.lock().unwrap_or_else(|e| e.into_inner());
+        if state.remote.pairing_generation.load(Ordering::SeqCst) == generation {
+            (active.replace(next), false)
+        } else {
+            (Some(next), true)
         }
+    };
+    if let Some(retired) = retired { close_pairing(retired).await; }
+    if cancelled { return Err(err(ErrorCode::Conflict, "This pairing request was cancelled.")); }
+    Ok(())
+}
+
+async fn close_pairing(p: ActivePairing) {
+    let _ = p.stop_tx.send(true);
+    if let (Some(rurl), Some(rsid), Some(rsec)) =
+        (p.relay_url, p.relay_session_id, p.relay_host_secret)
+    {
+        let _ = tokio::task::spawn_blocking(move || {
+            let agent: ureq::Agent = ureq::Agent::config_builder()
+                .http_status_as_error(false)
+                .proxy(None)
+                .timeout_global(Some(Duration::from_secs(4)))
+                .build()
+                .into();
+            let _ = agent
+                .delete(&format!(
+                    "{}/portal/v1/relay/sessions/{}",
+                    rurl.trim_end_matches('/'),
+                    rsid
+                ))
+                .header("x-relay-host-secret", &rsec)
+                .call();
+        })
+        .await;
     }
 }
 
@@ -1883,13 +1939,24 @@ async fn http_start_pairing(
         return Err(err(ErrorCode::InvalidInput, "Select at least one app."));
     }
     let device_ttl_ms = req.device_ttl_minutes.unwrap_or(240).clamp(5, 1440) * 60_000;
-    stop_existing_pairing(&s).await;
 
     let mode = match req.mode.as_deref().unwrap_or("relay") {
         "direct" => "direct",
         "relay" => "relay",
         _ => return Err(err(ErrorCode::InvalidInput, "mode must be relay or direct.")),
     };
+    let public_host_url = req.public_host_url.as_deref().filter(|u| !u.trim().is_empty())
+        .map(|url| phone_base_url(url).ok_or_else(|| err(ErrorCode::InvalidInput, "Enter a direct address the phone can reach.")))
+        .transpose()?;
+    let relay_url = if mode == "relay" {
+        Some(pairing_portal(&s, &req)?)
+    } else {
+        if public_host_url.is_none() && remote_access::lan_ipv4().is_empty() {
+            return Err(err(ErrorCode::InvalidInput, "Connect this computer to the same network as the phone, or use a reachable portal."));
+        }
+        None
+    };
+    let generation = s.remote.pairing_generation.fetch_add(1, Ordering::SeqCst).wrapping_add(1);
     let ttl_mins = req.ttl_minutes.unwrap_or(DEFAULT_PAIR_TTL_MINUTES).clamp(2, 1440);
     let now = now_ms();
     let pair_expires_at = now + ttl_mins * 60_000;
@@ -1898,11 +1965,11 @@ async fn http_start_pairing(
     let assets = load_remote_ui_assets(&s);
     let snapshot = build_snapshot(&s)?;
     let (stop_tx, stop_rx) = watch::channel(false);
-    let direct_port=start_direct_listener(s.clone(),stop_rx.clone()).await?;
+    let direct_port = start_direct_listener(s.clone(), stop_rx.clone()).await?;
 
-    if mode == "direct" {
+    let Some(resolved_relay_url) = relay_url else {
         let session_id = random_hex("rs", 16);
-        *s.remote.pairing.lock().unwrap_or_else(|e| e.into_inner()) = Some(ActivePairing {
+        activate_pairing(&s, generation, ActivePairing {
             mode: "direct".into(),
             session_id,
             pair_code,
@@ -1913,7 +1980,7 @@ async fn http_start_pairing(
             selected_apps: req.selected_apps,
             device_ttl_ms,
             direct_port,
-            public_host_url: req.public_host_url.filter(|u| !u.trim().is_empty()),
+            public_host_url,
             relay_url: None,
             relay_session_id: None,
             relay_host_secret: None,
@@ -1923,46 +1990,9 @@ async fn http_start_pairing(
             direct_devices: Vec::new(),
             assets,
             stop_tx,
-        });
+        }).await?;
         broadcast_remote_update(&s, "pairing");
         return Ok(Json(build_pairing_status(&s).await));
-    }
-
-    // Resolve Relay URL: explicit -> local_portal (if requested or no connected portal) -> connected portal.
-    let resolved_relay_url = if let Some(explicit) = req
-        .relay_url
-        .as_deref()
-        .map(str::trim)
-        .filter(|u| !u.is_empty())
-    {
-        if !(explicit.starts_with("http://") || explicit.starts_with("https://")) {
-            return Err(err(
-                ErrorCode::InvalidInput,
-                "Relay URL must start with http:// or https://.",
-            ));
-        }
-        explicit.trim_end_matches('/').to_string()
-    } else {
-        let connected_url = s
-            .store
-            .account_list()?
-            .into_iter()
-            .find(|a| a.status == "connected" || !a.portal_url.is_empty())
-            .map(|a| a.portal_url);
-        if req.start_local_relay == Some(true) || connected_url.is_none() {
-            let st = s
-                .local_portal
-                .start(Default::default())
-                .await
-                .map_err(|e| err(ErrorCode::UpstreamError, format!("Could not start local relay: {e}")))?;
-            let st_val = serde_json::to_value(st).unwrap_or_default();
-            st_val["listenUrl"]
-                .as_str()
-                .map(|u| u.trim_end_matches('/').to_string())
-                .ok_or_else(|| err(ErrorCode::UpstreamError, "Local relay did not report a listen URL."))?
-        } else {
-            connected_url.unwrap().trim_end_matches('/').to_string()
-        }
     };
 
     let mut relay_assets = Map::new();
@@ -2029,7 +2059,7 @@ async fn http_start_pairing(
         .ok_or_else(|| err(ErrorCode::UpstreamError, "Relay server returned no hostSecret."))?
         .to_string();
 
-    *s.remote.pairing.lock().unwrap_or_else(|e| e.into_inner()) = Some(ActivePairing {
+    activate_pairing(&s, generation, ActivePairing {
         mode: "relay".into(),
         session_id: relay_sid.clone(),
         pair_code,
@@ -2040,7 +2070,7 @@ async fn http_start_pairing(
         selected_apps: req.selected_apps,
         device_ttl_ms,
         direct_port,
-        public_host_url: req.public_host_url.filter(|u| !u.trim().is_empty()),
+        public_host_url,
         relay_url: Some(resolved_relay_url.clone()),
         relay_session_id: Some(relay_sid.clone()),
         relay_host_secret: Some(relay_secret.clone()),
@@ -2050,7 +2080,7 @@ async fn http_start_pairing(
         direct_devices: Vec::new(),
         assets,
         stop_tx,
-    });
+    }).await?;
 
     spawn_relay_pump(s.clone(), resolved_relay_url, relay_sid, relay_secret, stop_rx);
     broadcast_remote_update(&s, "pairing");
@@ -2613,6 +2643,16 @@ pub fn router(state: S) -> Router {
 mod tests {
     use super::*;
 
+    #[test]
+    fn phone_addresses_use_a_nonlocal_origin() {
+        assert_eq!(phone_base_url("HTTPS://Team.Example:443/").as_deref(), Some("https://team.example"));
+        for local in ["http://127.1", "http://0.0.0.0", "http://[::]", "http://[::1]",
+            "http://[::ffff:127.0.0.2]", "http://server.localhost.", "https://user@team.example",
+            "https://team.example/?test", "https:///team.example", "https://team.example/Mini/"] {
+            assert!(phone_base_url(local).is_none(), "{local}");
+        }
+    }
+
     fn link_fixture_app(dir: &std::path::Path, state: &S, id: &str, name: &str, caps: Vec<Value>) {
         let app = dir.join(id);
         std::fs::create_dir_all(&app).unwrap();
@@ -2657,6 +2697,7 @@ mod tests {
             JsonBody(StartPairingBody {
                 mode: Some("direct".into()),
                 scope: Some("read_only".into()),
+                public_host_url: Some("http://phone-test.example".into()),
                 device_ttl_minutes: Some(5),
                 ..Default::default()
             }),

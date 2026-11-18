@@ -43,11 +43,18 @@ const m = vi.hoisted(() => {
         return { ok: true, status: "ok", output: {} };
       }
       if (method === "POST" && path === "/api/v1/remote/pairing/start") {
+        const relayUrl = body.mode === "relay" ? body.relayUrl : null;
+        const directPairingUrl = "http://192.168.1.8:7420/remote/rs_8f2b#pair=K7QX29MF";
         state.pairing = {
-          ...state.pairing, active: true, mode: "relay", sessionId: "rs_8f2b", pairCode: "K7QX29MF", pairExpiresAt: Date.now() + 600_000,
-          pairingUrl: "https://relay.mini.dev/remote/rs_8f2b#pair=K7QX29MF", directPairingUrl: null, relayUrl: "https://relay.mini.dev", relayConnected: true, localPortalRunning: true,
-          devices: [{ id: "d1", name: "Mobile Safari", pairedAt: 1, lastSeenAt: Date.now(), via: "relay" }],
+          ...state.pairing, active: true, mode: body.mode, sessionId: "rs_8f2b", pairCode: "K7QX29MF", pairExpiresAt: Date.now() + 600_000,
+          pairingUrl: relayUrl ? `${relayUrl}/remote/rs_8f2b#pair=K7QX29MF` : directPairingUrl,
+          directPairingUrl, relayUrl, relayConnected: !!relayUrl,
+          devices: [{ id: "d1", name: "Mobile Safari", pairedAt: 1, lastSeenAt: Date.now(), via: body.mode }],
         };
+        return structuredClone(state.pairing);
+      }
+      if (method === "POST" && path === "/api/v1/remote/pairing/stop") {
+        state.pairing = basePairing();
         return structuredClone(state.pairing);
       }
       if (method === "DELETE" && path.startsWith("/api/v1/remote/pairing/devices/")) {
@@ -287,13 +294,45 @@ describe("desktop Touch Bar and Control Deck", () => {
     expect(acts("set_dnd")).toEqual([{ op: "set_dnd", enabled: true }]);
   });
 
-  it("opens the pairing modal, starts the built-in relay and shows a scannable QR code", async () => {
+  async function openPairing() {
     await mountDesktop();
     await click(byLabel("Pair a phone"));
-    const modal = document.querySelector('[role="dialog"][aria-label="Pair a phone"]')!;
-    expect(modal).toBeTruthy();
-    await click(btn("Start Built-in Relay"));
-    expect(m.state.calls.find((c) => c.path === "/api/v1/remote/pairing/start")?.body).toEqual({ ttlMinutes: 10, scope:"full",deviceTtlMinutes:240,selectedApps:[],mode: "relay", startLocalRelay: true });
+    return document.querySelector('[role="dialog"][aria-label="Pair a phone"]')!;
+  }
+  const starts = () => m.state.calls.filter(c => c.path === "/api/v1/remote/pairing/start").map(c => c.body);
+  const select = async (label: string, value: string) => {
+    const el = byLabel<HTMLSelectElement>(label);
+    await act(async () => { el.value = value; el.dispatchEvent(new Event("change", { bubbles: true })); });
+  };
+
+  it("offers Direct Link first on the same LAN and honors pairing options", async () => {
+    const modal = await openPairing();
+    expect(modal.querySelector("h3")?.textContent).toContain("Direct Link");
+    expect(modal.textContent).not.toContain("Built-in Relay");
+    await select("Access scope", "selected_apps");
+    await select("Session duration", "30");
+    const notes = [...modal.querySelectorAll("fieldset label")].find(label => label.textContent === "Notes")!;
+    await click(notes.querySelector("input")!);
+    await click(btn("Start Direct Link Pairing"));
+    expect(starts()).toEqual([{ mode: "direct", ttlMinutes: 10, scope: "selected_apps", selectedApps: ["dev.mini.notes"], deviceTtlMinutes: 30 }]);
+    expect(byLabel<HTMLInputElement>("Pairing link").value).toBe("http://192.168.1.8:7420/remote/rs_8f2b#pair=K7QX29MF");
+    expect(byLabel("Pairing QR code")).toBeTruthy();
+  });
+
+  it("offers connected portals with phone addresses and shows the selected relay QR and devices", async () => {
+    m.state.pairing.localPortalRunning = true;
+    m.state.pairing.availablePortals = [
+      { id: "local", url: "http://127.0.0.2:7420", status: "connected" },
+      { id: "offline", url: "https://offline.example", status: "offline" },
+      { id: "lan", url: "http://portal.lan:7420", status: "connected" },
+      { id: "remote", url: "https://relay.mini.dev", status: "online" },
+    ];
+    const modal = await openPairing();
+    expect(modal.textContent).not.toContain("Built-in Relay");
+    expect([...byLabel<HTMLSelectElement>("Relay portal").options].map(o => o.value)).toEqual(["http://portal.lan:7420", "https://relay.mini.dev"]);
+    await select("Relay portal", "https://relay.mini.dev");
+    await click(btn("Start Relay Pairing"));
+    expect(starts()).toEqual([{ mode: "relay", relayUrl: "https://relay.mini.dev", ttlMinutes: 10, scope: "full", deviceTtlMinutes: 240, selectedApps: [] }]);
     const qr = byLabel<SVGSVGElement>("Pairing QR code");
     expect(qr.tagName.toLowerCase()).toBe("svg");
     expect(qr.querySelector("path")?.getAttribute("d")).toMatch(/^M4 4h7v1h-7z/);
@@ -306,6 +345,48 @@ describe("desktop Touch Bar and Control Deck", () => {
     await click(byLabel("Revoke Mobile Safari"));
     expect(m.state.calls.some((c) => c.method === "DELETE" && c.path === "/api/v1/remote/pairing/devices/d1")).toBe(true);
     expect(modal.textContent).toContain("No phones paired yet.");
+  });
+
+  it("rejects malformed and local-only custom portals before starting a relay", async () => {
+    const modal = await openPairing();
+    const input = byLabel<HTMLInputElement>("Custom relay URL");
+    for (const value of [
+      "portal.example", "http://portal.example", "ftp://portal.example", "https:///portal.example", "http://bad host", "https://portal.example:99999",
+      "https://portal.example/Mini", "https://user:password@portal.example", "https://portal.example?x=1", "https://portal.example/#fragment",
+      "http://foo.localhost.", "http://127.1", "http://0.0.0.0", "http://[::]", "http://[0:0:0:0:0:0:0:1]", "http://[::ffff:127.0.0.2]",
+    ]) {
+      await type(input, value);
+      await submit(input.form!);
+      expect(starts(), value).toEqual([]);
+      expect(modal.querySelector('[role="alert"]')?.textContent, value).toContain("portal base URL");
+    }
+  });
+
+  it.each(["https://mini.example:7420", "https://relay.example"])("pairs through custom portal %s", async relayUrl => {
+    await openPairing();
+    await type(byLabel<HTMLInputElement>("Custom relay URL"), relayUrl);
+    await click(btn("Use Relay"));
+    expect(starts()).toEqual([expect.objectContaining({ mode: "relay", relayUrl })]);
+    expect(byLabel<HTMLInputElement>("Pairing link").value).toBe(`${relayUrl}/remote/rs_8f2b#pair=K7QX29MF`);
+  });
+
+  it("keeps a valid pairing link available to copy when it is too long for a QR code", async () => {
+    const link = `https://relay.example/remote/${"a".repeat(300)}#pair=CODE`;
+    Object.assign(m.state.pairing, { active: true, mode: "relay", pairingUrl: link });
+    const modal = await openPairing();
+    expect(modal.textContent).toContain("too long for a QR code");
+    expect(modal.querySelector('[aria-label="Pairing QR code"]')).toBeNull();
+    expect(byLabel<HTMLInputElement>("Pairing link").value).toBe(link);
+    expect(btn("Copy").disabled).toBe(false);
+  });
+
+  it("keeps Stop Sharing available when the host returns a local-only link", async () => {
+    Object.assign(m.state.pairing, { active: true, mode: "direct", directPairingUrl: "http://localhost:7420/remote/rs#pair=CODE" });
+    const modal = await openPairing();
+    expect(modal.querySelector('[role="alert"]')?.textContent).toContain("No phone pairing link");
+    expect(modal.querySelector('[aria-label="Pairing QR code"], [aria-label="Pairing link"]')).toBeNull();
+    await click(btn("Stop Sharing"));
+    expect(btn("Start Direct Link Pairing")).toBeTruthy();
   });
 
   it("works as a compact strip in the dock and opens the deck in a window", async () => {

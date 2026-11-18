@@ -1,4 +1,4 @@
-// Pair a phone: start a relay (a connected portal, the built-in one, or a custom URL) or a direct link, then show
+// Pair a phone through a connected or custom portal, or a direct link, then show
 // the QR code, link and code, rotate or stop sharing, and revoke paired phones.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Icon, Spinner, ago } from "@mini/kit";
@@ -23,6 +23,28 @@ export function QrCodeSvg({ text, size = 200 }: { text: string; size?: number })
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
+function isPhoneUrl(value: string): boolean {
+  // Require an explicit authority. URL alone repairs inputs such as https:///portal.
+  if (!/^https?:\/\/[^/?#\\]/i.test(value) || /[\s\\]/.test(value)) return false;
+  try {
+    const url = new URL(value);
+    const host = url.hostname.replace(/\.$/, "");
+    if (url.username || url.password || url.port === "0") return false;
+    // URL canonicalizes IP literals, including the last 32 bits of IPv4-mapped IPv6.
+    if (host.startsWith("[")) {
+      return host !== "[::]" && host !== "[::1]" && host !== "[::ffff:0:0]"
+        && !/^\[::ffff:7f[0-9a-f]{2}:/.test(host);
+    }
+    if (host === "localhost" || host.endsWith(".localhost") || host === "0.0.0.0" || /^127\.\d+\.\d+\.\d+$/.test(host)) return false;
+    return host.split(".").every(label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label));
+  } catch { return false; }
+}
+
+function isPortalUrl(value: string): boolean {
+  // The mobile page loads its assets and API from the portal origin.
+  return isPhoneUrl(value) && !/[?#]/.test(value) && new URL(value).pathname === "/";
+}
+
 export function PairingModal({ ctl, onClose }: { ctl: RemoteCtl; onClose: () => void }) {
   const api = ctl.source.pairing;
   const p = ctl.pairing;
@@ -46,7 +68,8 @@ export function PairingModal({ ctl, onClose }: { ctl: RemoteCtl; onClose: () => 
     const poll = setInterval(() => void api?.status().catch(() => null), 4000);
     return () => { document.removeEventListener("keydown", key); clearInterval(poll); };
   }, []);
-  useEffect(() => { if (!portal && p?.availablePortals[0]) setPortal(p.availablePortals[0].url); }, [p?.availablePortals.length]);
+  const portals = p?.availablePortals.filter(x => (x.status === "online" || x.status === "connected") && isPortalUrl(x.url)) ?? [];
+  const selectedPortal = portals.find(x => x.url === portal) ?? portals[0];
 
   async function act(label: string, fn: () => Promise<PairingStatus>) {
     setBusy(label); setError(null);
@@ -54,7 +77,8 @@ export function PairingModal({ ctl, onClose }: { ctl: RemoteCtl; onClose: () => 
   }
   const start = (req: StartPairingRequest, label: string) => act(label, () => api!.start({ ttlMinutes: 10, scope, deviceTtlMinutes:duration, selectedApps, ...req }));
 
-  const link = p?.pairingUrl ?? p?.directPairingUrl ?? null;
+  const candidate = p?.pairingUrl ?? (p?.mode === "direct" ? p.directPairingUrl : null);
+  const link = candidate && isPhoneUrl(candidate) ? candidate : null;
   const left = p?.pairExpiresAt ? p.pairExpiresAt - now : null;
   const copy = async () => {
     if (!link) return;
@@ -75,21 +99,21 @@ export function PairingModal({ ctl, onClose }: { ctl: RemoteCtl; onClose: () => 
           {!api && <p class="muted">This Mini does not support phone pairing yet.</p>}
           {error && <p class="field-err" role="alert">{error}</p>}
 
-          {api && p?.active && link ? (
+          {api && p?.active ? (
             <div class="pair-live">
-              <div class="qr-box"><QrCodeSvg text={link} /></div>
+              {link && <div class="qr-box"><QrCodeSvg text={link} /></div>}
               <div class="pair-info">
                 <span class={`conn ${p.mode === "relay" ? (p.relayConnected ? "conn-live" : "conn-reconnecting") : "conn-live"}`}>
                   <span class="conn-dot" aria-hidden="true" />
                   {p.mode === "relay" ? (p.relayConnected ? "Relay connected" : p.relayError ? `Relay: ${p.relayError}` : "Connecting to relay…") : "Direct link"}
                 </span>
-                <label class="field">
+                {link ? <label class="field">
                   <span class="field-label">Pairing link</span>
                   <span class="copy-row">
                     <input type="text" readOnly value={link} aria-label="Pairing link" onFocus={(e) => e.currentTarget.select()} />
                     <Button size="sm" icon={copied ? "check" : "copy"} onClick={() => void copy()}>{copied ? "Copied" : "Copy"}</Button>
                   </span>
-                </label>
+                </label> : <p class="field-err" role="alert">No phone pairing link is available. Stop sharing and try again with a LAN address or a portal your phone can reach.</p>}
                 {p.pairCode && (
                   <div class="pair-code" aria-label="Pairing code">
                     <span class="field-label">Code</span>
@@ -108,29 +132,28 @@ export function PairingModal({ ctl, onClose }: { ctl: RemoteCtl; onClose: () => 
               <label class="field">Access scope<select aria-label="Access scope" value={scope} onChange={e=>{const v=e.currentTarget.value;if(v==="full"||v==="read_only"||v==="approvals_only"||v==="selected_apps")setScope(v);}}><option value="full">Full Access</option><option value="read_only">Read Only</option><option value="approvals_only">Approvals Only</option><option value="selected_apps">Selected Apps</option></select></label>
               <label class="field">Session duration<select aria-label="Session duration" value={duration} onChange={e=>setDuration(Number(e.currentTarget.value))}><option value={30}>30 minutes</option><option value={240}>4 hours</option><option value={720}>12 hours</option><option value={1440}>24 hours</option></select></label>
               {scope==="selected_apps"&&<fieldset><legend>Apps this device may control</legend>{ctl.snapshot.apps.map(app=><label style={{display:"block"}}><input type="checkbox" checked={selectedApps.includes(app.id)} onChange={e=>setSelectedApps(ids=>e.currentTarget.checked?[...ids,app.id]:ids.filter(id=>id!==app.id))}/>{app.name}</label>)}</fieldset>}
-              <h3>Relay pairing <span class="muted">works from anywhere</span></h3>
-              {p?.availablePortals.length ? (
+              <h3>Direct Link <span class="muted">Same network</span></h3>
+              <p class="muted">Connect your phone to the same LAN or Wi-Fi as this Mini.</p>
+              <Button kind="primary" size="sm" icon="link" onClick={() => void start({ mode: "direct" }, "direct")} disabled={!!busy}>{busy === "direct" ? "Starting…" : "Start Direct Link Pairing"}</Button>
+              <h3>Relay pairing <span class="muted">Another network</span></h3>
+              <p class="muted">Choose a connected portal or enter its HTTPS address. Both devices need to be able to reach it.</p>
+              {selectedPortal && (
                 <div class="copy-row">
-                  <select aria-label="Relay portal" value={portal} onChange={(e) => setPortal(e.currentTarget.value)}>
-                    {p.availablePortals.map((x) => <option value={x.url}>{x.url} · {x.status}</option>)}
+                  <select aria-label="Relay portal" value={selectedPortal.url} onChange={(e) => setPortal(e.currentTarget.value)}>
+                    {portals.map((x) => <option key={x.id} value={x.url}>{x.url} · {x.status}</option>)}
                   </select>
-                  <Button kind="primary" size="sm" onClick={() => void start({ mode: "relay", relayUrl: portal }, "portal")} disabled={!!busy || !portal}>Start Relay Pairing</Button>
+                  <Button size="sm" onClick={() => void start({ mode: "relay", relayUrl: selectedPortal.url }, "portal")} disabled={!!busy}>Start Relay Pairing</Button>
                 </div>
-              ) : null}
-              <Button kind={p?.availablePortals.length ? "" : "primary"} size="sm" icon="server" onClick={() => void start({ mode: "relay", startLocalRelay: true }, "local")} disabled={!!busy}>
-                {busy === "local" ? "Starting…" : p?.localPortalRunning ? "Use Built-in Relay" : "Start Built-in Relay"}
-              </Button>
-              <form class="copy-row" onSubmit={(e) => {
+              )}
+              <form class="copy-row" noValidate onSubmit={(e) => {
                 e.preventDefault();
                 const u = custom.trim();
-                if (!/^https:\/\/[^\s/]+/i.test(u)) { setError("A relay URL starts with https://"); return; }
+                if (!isPortalUrl(u) || new URL(u).protocol !== "https:") { setError("Enter the HTTPS portal base URL, such as https://mini.example.com, without a path."); return; }
                 void start({ mode: "relay", relayUrl: u }, "custom");
               }}>
                 <input type="url" aria-label="Custom relay URL" placeholder="https://relay.example.com" value={custom} onInput={(e) => setCustom(e.currentTarget.value)} />
                 <Button size="sm" type="submit" disabled={!!busy || !custom.trim()}>Use Relay</Button>
               </form>
-              <h3>Direct link <span class="muted">same network</span></h3>
-              <Button size="sm" icon="link" onClick={() => void start({ mode: "direct" }, "direct")} disabled={!!busy}>{busy === "direct" ? "Starting…" : "Start Direct Link Pairing"}</Button>
               {busy && <Spinner />}
             </div>
           ) : null}

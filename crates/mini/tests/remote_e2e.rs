@@ -79,20 +79,7 @@ async fn http_call(
 async fn real_host_and_real_portal_relay_end_to_end() {
     let dir = tempfile::tempdir().unwrap();
 
-    // 1. Start real `mini-portal` Relay Server.
-    let portal = serve_portal(PortalConfig {
-        data_dir: dir.path().join("portal"),
-        listen: "127.0.0.1:0".parse().unwrap(),
-        public_url: None,
-        seed_demo: false,
-        closed: Some(false),
-        seed_packages: vec![],
-    })
-    .await
-    .unwrap();
-    let portal_url = portal.url().to_string();
-
-    // 2. Start real `mini-host` with QuickJS worker runtime + default capabilities.
+    // Start real `mini-host` with QuickJS worker runtime + default capabilities.
     let host = HostBuilder::new(dir.path().join("host"))
         .memory_keystore()
         .write_runtime_file(false)
@@ -109,6 +96,27 @@ async fn real_host_and_real_portal_relay_end_to_end() {
     let host_url = host.url();
     let shell_tok = host.shell_token.clone();
     let cli_tok = host.cli_token.clone();
+
+    // Bind the test portal to a phone-facing interface selected by the actual host.
+    let (_, idle) = http_call("GET", format!("{host_url}/api/v1/remote/pairing"), Some(shell_tok.clone()), vec![], None).await;
+    let ips = idle["directAddresses"].as_array().unwrap();
+    let Some(ip) = ips.first().and_then(Value::as_str) else {
+        let (st, _) = http_call("POST", format!("{host_url}/api/v1/remote/pairing/start"), Some(shell_tok.clone()), vec![],
+            Some(json!({"mode": "relay", "relayUrl": "http://127.0.0.1:7420"}))).await;
+        assert_eq!(st, 400, "a phone cannot use the local-only portal on this runner");
+        return;
+    };
+    let portal = serve_portal(PortalConfig {
+        data_dir: dir.path().join("portal"),
+        listen: format!("{ip}:0").parse().unwrap(),
+        public_url: None,
+        seed_demo: false,
+        closed: Some(false),
+        seed_packages: vec![],
+    })
+    .await
+    .unwrap();
+    let portal_url = portal.url().to_string();
 
     // Install bundled Notes + Remote apps so QuickJS executes real worker actions and serves real UI assets!
     for pkg in ["dev.mini.notes", "dev.mini.remote"] {
@@ -264,6 +272,7 @@ async fn real_host_and_real_portal_relay_end_to_end() {
 
     // 6. Mobile opens SSE stream on Portal Relay, then Desktop switches focused app -> Mobile receives live update!
     let sse_url = format!("{relay_api}/events?token={client_token}");
+    let (ready_tx, ready_rx) = tokio::sync::oneshot::channel();
     let sse_handle = std::thread::spawn(move || {
         let a: ureq::Agent = ureq::Agent::config_builder()
             .timeout_global(Some(Duration::from_secs(8)))
@@ -271,6 +280,7 @@ async fn real_host_and_real_portal_relay_end_to_end() {
             .build()
             .into();
         let resp = a.get(&sse_url).call().unwrap();
+        ready_tx.send(()).unwrap();
         let mut reader = BufReader::new(resp.into_body().into_reader());
         let mut line = String::new();
         for _ in 0..20 {
@@ -285,7 +295,7 @@ async fn real_host_and_real_portal_relay_end_to_end() {
         false
     });
 
-    tokio::time::sleep(Duration::from_millis(80)).await;
+    ready_rx.await.expect("mobile event stream connected");
     let (put_st, _) = http_call(
         "PUT",
         format!("{host_url}/api/v1/remote/shell-state"),
@@ -357,6 +367,7 @@ async fn real_host_and_real_portal_relay_end_to_end() {
 
     // 9. Desktop revokes the mobile device -> SSE immediately emits `event: revoked` and Relay denies further commands.
     let revoke_sse_url = format!("{relay_api}/events?token={client_token}");
+    let (ready_tx, ready_rx) = tokio::sync::oneshot::channel();
     let revoke_sse = std::thread::spawn(move || {
         let a: ureq::Agent = ureq::Agent::config_builder()
             .timeout_global(Some(Duration::from_secs(8)))
@@ -364,6 +375,7 @@ async fn real_host_and_real_portal_relay_end_to_end() {
             .build()
             .into();
         let resp = a.get(&revoke_sse_url).call().unwrap();
+        ready_tx.send(()).unwrap();
         let mut reader = BufReader::new(resp.into_body().into_reader());
         let mut line = String::new();
         for _ in 0..30 {
@@ -377,7 +389,7 @@ async fn real_host_and_real_portal_relay_end_to_end() {
         }
         false
     });
-    tokio::time::sleep(Duration::from_millis(80)).await;
+    ready_rx.await.expect("mobile event stream connected");
 
     let (rev_st, _) = http_call(
         "DELETE",
