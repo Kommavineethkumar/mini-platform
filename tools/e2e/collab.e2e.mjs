@@ -953,7 +953,8 @@ async function portalMessagesUi() {
   const mb = await sdkMessages(B, tb);
   const browser = await (await import("playwright-core")).chromium.launch({ executablePath: CHROME, args: ["--no-sandbox"] });
   // The app's frame paints on its own: give it a moment so the picture is of what the checks just saw.
-  const shot = async (page, name) => { await sleep(600); await page.screenshot({ path: join(out, name) }); m.screenshots.push(name); };
+  const shot = async (page, name) => { await sleep(600); await page.screenshot({ path: join(out, name), animations: "disabled" }); m.screenshots.push(name); };
+  const logFrom = sdkLog.length;
   try {
     const title = `portal-ui-${run}`;
     const ch = await mb.api.create({ kind: "channel", title, scope: { kind: "workspace", id: WS }, members: [alice] });
@@ -978,6 +979,9 @@ async function portalMessagesUi() {
     const text = `Hello from Bob ${run}`, t = now();
     const sent = await mb.api.open(ch.id).send({ body: `${text} @{${alice}}` });
     must(!sent.pending, "B's message was not stored", sent);
+    // Portal's offline queue lives in its kv: a send must be able to write it.
+    const queueErrors = sdkLog.slice(logFrom).filter((x) => x.text.includes("could not save the message queue"));
+    must(!queueErrors.length, `Portal's message queue could not be saved: ${queueErrors[0]?.text}`);
     m.shownLiveMs = await log.locator(".msg-item", { hasText: text }).waitFor({ timeout: 10000 }).then(() => r1(now() - t)).catch(() => null);
     if (m.shownLiveMs == null) await shot(page, "portal-messages-ui-missing.png");
     must(m.shownLiveMs != null, "A's open Portal Messages view did not show B's message within 10 s", m);
@@ -1013,6 +1017,15 @@ async function portalMessagesUi() {
     await f.getByRole("button", { name: "All conversations" }).click();
     await f.getByRole("button", { name: new RegExp(`^Channel: ${title}`) }).waitFor({ timeout: 5000 });
     await shot(page, "portal-messages-320-list.png");
+    // The tallest form (a new channel) and the members sheet, at 320 px.
+    await f.getByRole("button", { name: "New", exact: true }).click();
+    await f.getByRole("dialog").getByRole("tab", { name: "Channel", exact: true }).click();
+    await shot(page, "portal-messages-320-new-channel.png");
+    await f.getByRole("dialog").getByRole("button", { name: "Cancel", exact: true }).click();
+    await f.getByRole("button", { name: new RegExp(`^Channel: ${title}`) }).click();
+    await f.getByRole("button", { name: /^Members \(\d+\)$/ }).click();
+    await f.getByRole("dialog").getByRole("list", { name: "Members" }).waitFor({ timeout: 5000 });
+    await shot(page, "portal-messages-320-members.png");
     return m;
   } catch (e) {
     for (const [i, p] of browser.contexts().flatMap((c) => c.pages()).entries()) await p.screenshot({ path: join(out, `portal-messages-ui-fail-${i}.png`) }).catch(() => {});
