@@ -20,6 +20,7 @@ const world = vi.hoisted(() => ({
   outside: false,
   target: null as unknown,
   sendResult: null as null | ((body: any) => unknown),
+  listError: null as null | Error,
 }));
 
 vi.mock("./portal", async (orig) => ({
@@ -37,7 +38,7 @@ vi.mock("./host", async (orig) => {
   const call = (...a: unknown[]) => world.calls.push(a);
   const convOf = (id: string) => world.convs.find((c) => c.id === id);
   const messages: any = {
-    async conversations() { call("conversations"); return world.convs.map((c) => ({ ...c, last: undefined })); },
+    async conversations() { call("conversations"); if (world.listError) throw world.listError; return world.convs.map((c) => ({ ...c, last: undefined })); },
     async get(id: string) { call("get", id); const c = convOf(id); return { ...c, names: { "user:amy": "Amy", "user:bea": "Bea Lund", "user:cal": "Cal", "bot:bea/scout": "scout" } }; },
     async create(o: any) {
       call("create", o);
@@ -99,7 +100,7 @@ const me = "user:amy" as Address;
 const stored = (conversation: string, seq: number, o: Partial<Message> = {}): Message => ({ id: `${conversation}-m${seq}`, conversation, seq, from: "user:bea" as Address, body: `message ${seq}`, mentions: [], hops: 0, at: Date.UTC(2026, 10, 19, 9, 0, seq), ...o } as Message);
 
 function reset() {
-  world.calls.length = 0; world.handles.length = 0; world.listeners.clear(); world.outside = false; world.target = null; world.sendResult = null;
+  world.calls.length = 0; world.handles.length = 0; world.listeners.clear(); world.outside = false; world.target = null; world.sendResult = null; world.listError = null;
   world.convs = [
     { id: "c1", org: "org1", kind: "channel", title: "design", scope: { kind: "workspace", id: "ws1" }, members: ["user:amy", "user:bea", "user:cal", "bot:bea/scout"], createdBy: "amy", createdAt: 1, head: 60, lastAt: 3000, mine: [{ address: me, readSeq: 57, unread: 3 }], unread: 3 },
     { id: "c2", org: "org1", kind: "dm", scope: { kind: "org", id: "org1" }, members: ["user:amy", "user:bea"], createdBy: "bea", createdAt: 1, head: 1, lastAt: 2000, mine: [{ address: me, readSeq: 1, unread: 0 }], unread: 0 },
@@ -187,6 +188,17 @@ describe("the list", () => {
     // another org's event changes nothing
     await act(async () => world.listeners.get("portal.message.created")!.forEach((cb) => cb({ account: "acct", orgId: "org2", data: { conversation: "c2", seq: 2, kind: "dm", message: stored("c2", 2, { at: 99999 }) } })));
     expect(rows()[0]!.querySelector(".msg-row-title")?.textContent).toBe("Launch notes");
+  });
+
+  it("says which grant is missing when Portal may not use team messages, and tries again", async () => {
+    const { MiniApiError } = await import("@mini/sdk");
+    world.listError = new MiniApiError("capability_not_granted", "capability not granted", 403);
+    await mount();
+    expect(root.textContent).toContain("Allow Team messages for Portal under Settings › Apps");
+    world.listError = null;
+    await act(async () => button(/^Try again$/).click());
+    await settle();
+    expect(rows()).toHaveLength(3);
   });
 });
 
