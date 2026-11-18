@@ -15,6 +15,7 @@ import { dur, kTokens, openRun, openView } from "./common";
 import type { Controller, UiState } from "./controller";
 import { RunBody, StatusPill } from "./parts";
 import type { BotStudioTab } from "./uiState";
+import { BotMailAddress } from "./MailView";
 import "./bots/bot-studio.css";
 import { FleetHome, PackExport } from "./bots/Fleet";
 import { RunLedger } from "./bots/Ledger";
@@ -367,6 +368,7 @@ function OverviewTab({ c, s, conv }: { c: Controller; s: UiState; conv: Conversa
         {quietLine(conv.quietChecks) && <div class="bs-quiet"><Icon name="check" size={12} />{quietLine(conv.quietChecks)}</div>}
       </section>
       {s.conv?.id === conv.id && <RecoveryBanner c={c} s={s} conv={conv} />}
+      <BotMailAddress c={c} botId={conv.id} title={conv.title} />
       <div class="bs-card"><BotState c={c} conv={conv} running={running} /></div>
       <div class="bs-card"><MemoryInspector c={c} conv={conv} running={running} /></div>
       <section class="bs-card" aria-label="Export this bot">

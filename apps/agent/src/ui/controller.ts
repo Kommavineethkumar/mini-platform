@@ -25,6 +25,8 @@ import { parseGoalCommand } from "../core/templates";
 import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ContextAttachment, type Conversation, type InteractionMode, type Mode, type PermissionRule, type PinnedContextItem, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type Run, type RunSummary, type Thinking, type TodoItem } from "../core/types";
 import { asActions, asModels, modelKey, parseModelKey, windowFor } from "../platform/common";
 import { createUiPlatform } from "../platform/ui";
+import { createMailPort, type BotMailPort } from "../platform/mail";
+import { ControllerMail } from "./controllerMail";
 import type { EffortLevel } from "@mini/kit";
 import { EFFORT_KEY, effortFor, isEffort, thinkingFor } from "./effort";
 import { BotActions, type RecoverBotOptions } from "./controllerBots";
@@ -191,6 +193,9 @@ export class Controller {
   // ---- live sync (zero idle work): events wake the view; a timer runs only while a run is live and the view is seen
   private liveStarted = false;
   private scheduler?: Scheduler;
+  /** Bots' mail: the port the platform sends with, and the watcher that starts bots on mail (`controllerMail.ts`). */
+  readonly mailPort: BotMailPort;
+  private mail?: ControllerMail;
   private disposed = false;
   private pollTimer: ReturnType<typeof setTimeout> | undefined;
   private pollDelay = LIVE_POLL_MS;
@@ -271,7 +276,8 @@ export class Controller {
   state: UiState;
 
   constructor(readonly mini: Mini, readonly init: InitInfo) {
-    const platform = createUiPlatform({ mini, token: init.token, hostUrl: init.hostUrl, onEvent: (e) => this.onEvent(e), onBudget: (q, signal) => this.askBudget(q, signal) });
+    this.mailPort = createMailPort(mini);
+    const platform = createUiPlatform({ mini, token: init.token, hostUrl: init.hostUrl, onEvent: (e) => this.onEvent(e), onBudget: (q, signal) => this.askBudget(q, signal), mail: this.mailPort });
     this.platform = platform;
     this.store = new AgentStore(platform.store);
     const ctl = this;
@@ -553,6 +559,7 @@ export class Controller {
     this.disposed = true;
     this.bots.dispose();
     this.scheduler?.stop();
+    this.mail?.stop();
     this.stopPoll();
     clearTimeout(this.wakeTimer);
     clearTimeout(this.tasksTimer);
@@ -595,6 +602,7 @@ export class Controller {
     this.set({ convs, ready: true });
     await this.loadTemplates();
     await this.startSchedules();
+    this.startMail();
     let id = opts.conversationId;
     if (!id && opts.openLast) {
       const last = await this.mini.kv.get<string>(LAST_CONV).catch(() => undefined);
@@ -2613,6 +2621,41 @@ export class Controller {
     await this.scheduler?.tick();
     this.announce();
     return true;
+  }
+
+  // ---------------------------------------------------------------- bot mail
+
+  /** Start the bots on mail to their addresses: once per view, never for a closed one. */
+  private startMail() {
+    if (this.mail || this.disposed) return;
+    const ctl = this;
+    this.mail = new ControllerMail({
+      get state() { return ctl.state; }, get disposed() { return ctl.disposed; },
+      mini: this.mini, store: this.store, platform: this.platform, port: this.mailPort,
+      runOptions: (id) => this.runOptions(id),
+      set: (patch) => this.set(patch),
+      reload: (id) => this.open(id),
+      announce: () => this.announce(),
+      log: (m, e) => console.warn(`[agent] ${m}`, e ?? ""),
+    });
+    this.mail.start();
+  }
+
+  /** A bot's mail address, or why it has none (Bot Studio). */
+  mailStatus(botId: string) {
+    return this.mailPort.status(botId);
+  }
+
+  /** The Mail view: every bot's address and the mail it was given. */
+  loadMail(): Promise<void> {
+    this.startMail();
+    return this.mail?.load() ?? Promise.resolve();
+  }
+
+  /** Look for new mail now, then show it. */
+  checkMail(): Promise<void> {
+    this.startMail();
+    return this.mail?.check() ?? Promise.resolve();
   }
 
   private schedulerStarting?: Promise<void>;

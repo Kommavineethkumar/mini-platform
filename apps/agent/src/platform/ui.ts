@@ -1,7 +1,7 @@
 // The platform for the agent loop running in the app's UI (iframe): SDK calls with the app token.
 import type { Mini } from "@mini/sdk";
 import { asSkillBody, asSkills } from "../core/skills";
-import type { AgentEvent, AgentPlatform, BudgetQuestion, CompleteRequest, InvokeResponse, Mode, ModelChunk, Run, RunContext, WaitResult } from "../core/types";
+import type { AgentEvent, AgentPlatform, BudgetQuestion, CompleteRequest, InvokeResponse, MailPort, Mode, ModelChunk, Run, RunContext, WaitResult } from "../core/types";
 import { abortable, answerOf, askAndWait, asActions, asWaitStatus, islandText } from "./common";
 export { islandText };
 
@@ -12,6 +12,8 @@ export interface UiPlatformOptions {
   onEvent: (ev: AgentEvent) => void;
   /** Ask the person whether a run over its token budget may go on. */
   onBudget: (q: BudgetQuestion, signal?: AbortSignal) => Promise<"continue" | "stop">;
+  /** Bots' mail (`platform/mail.ts`). */
+  mail?: MailPort;
 }
 
 const WAIT_SLICE_MS = 25_000;
@@ -39,6 +41,7 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
   const runs = new Map<string, Run>();
   return {
     asyncChildren: true,
+    ...(o.mail ? { mail: o.mail } : {}),
     statPath: (path) => mini.cap("host.fs", "stat", { path }),
     async createWorktree(input) {
       if (!mini.git) throw new Error("Git worktrees unavailable here.");
