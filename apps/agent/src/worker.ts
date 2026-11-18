@@ -1038,9 +1038,12 @@ const workCaller = (ctx: WorkerCtx, also: readonly string[] = []) => {
  * One headless bot run in a chat of its own (a task's or a mail thread's), memory off, held to Ask by the loop. Nobody is
  * there to answer an approval: the first action that needs one stops the run, and `needsOwner` says so (never approved).
  */
-async function headlessBotRun(ctx: WorkerCtx, bot: Conversation, chatId: string, prompt: string, extra: Partial<RunOptions>, ports: Pick<AgentPlatform, "mail" | "work"> = {}): Promise<{ runId: string; status: RunStatus; text: string; error?: string; needsOwner: boolean }> {
+async function headlessBotRun(ctx: WorkerCtx, bot: Conversation, chatId: string, prompt: string, extra: Partial<RunOptions>, ports: Pick<AgentPlatform, "mail" | "work"> = {}, signal?: AbortSignal): Promise<{ runId: string; status: RunStatus; text: string; error?: string; needsOwner: boolean }> {
   const base = createWorkerPlatform(ctx, { invokeWaitMs: 0 });
   const ac = new AbortController();
+  // the caller's stop (this device no longer holds the task) stops the run too
+  if (signal?.aborted) ac.abort();
+  else signal?.addEventListener("abort", () => ac.abort(), { once: true });
   let needsOwner = false;
   const stop = () => { needsOwner = true; ac.abort(); };
   const platform: AgentPlatform = {
@@ -1122,9 +1125,9 @@ async function botWork(input: BotWorkInput, ctx: WorkerCtx): Promise<Record<stri
     kv: platform.store,
     owner: me,
     bot: (id) => store.getConversation(id).catch(() => undefined),
-    run: async (bot, prompt, trigger) => {
+    run: async (bot, prompt, trigger, signal) => {
       const chat = await ensureWorkChat(store, bot, trigger.taskId);
-      return headlessBotRun(ctx, bot, chat, prompt, { triggerSource: `task:${trigger.taskId}`, work: trigger, ...(trigger.depth ? { handoffDepth: trigger.depth } : {}) }, { work: assign });
+      return headlessBotRun(ctx, bot, chat, prompt, { triggerSource: `task:${trigger.taskId}`, work: trigger, ...(trigger.depth ? { handoffDepth: trigger.depth } : {}) }, { work: assign }, signal);
     },
   };
   const out = op === "run" ? await runTask(h, taskId, host) : op === "start" ? await startWaiting(h, taskId, host) : op === "post" ? await postHeld(h, taskId, host) : await declineWaiting(h, taskId, host);

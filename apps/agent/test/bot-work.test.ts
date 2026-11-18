@@ -103,6 +103,7 @@ function wt(o: Partial<WorkTask> = {}): WorkTask {
 function fakePortal(t: WorkTask) {
   const log: string[] = [];
   const moves: unknown[] = [];
+  const renewals: string[] = [];
   const comments: { body: string; from: string; via: string }[] = [];
   const portal: WorkPortal = {
     task: async () => JSON.parse(JSON.stringify(t)),
@@ -110,15 +111,21 @@ function fakePortal(t: WorkTask) {
     move: async (_id, m) => {
       const w = t.work!;
       if (w.state !== m.from || ((m.from === "claimed" || m.from === "running") && w.host !== m.host)) throw Object.assign(new Error("moved"), { code: "conflict" });
-      moves.push(JSON.parse(JSON.stringify(m)));
+      const { report, ...move } = m;
+      moves.push(JSON.parse(JSON.stringify(move)));
+      // the report lands with the move, as the bot, or not at all
+      if (report) comments.push({ body: report.body, from: t.assignee!, via: report.via });
       t.work = { state: m.to, wait: m.to === "waiting_owner" ? m.wait ?? "start" : null, host: m.to === "queued" ? null : m.host, claimedAt: w.claimedAt, error: null, errorCode: m.to === "failed" ? m.code ?? "run_failed" : null };
       log.push(`${m.from}>${m.to}${m.wait ? `:${m.wait}` : ""}`);
       return JSON.parse(JSON.stringify(t));
     },
-    comment: async (_id, c) => { comments.push(c); },
+    renew: async (_id, host) => {
+      renewals.push(host);
+      if (!t.work || !["claimed", "running"].includes(t.work.state) || t.work.host !== host) throw Object.assign(new Error("moved"), { code: "conflict" });
+    },
     column: async (_id, column) => { t.column = column; log.push(`column:${column}`); },
   };
-  return { portal, log, comments, moves, task: t };
+  return { portal, log, comments, moves, renewals, task: t };
 }
 
 function memKv() {
@@ -144,7 +151,7 @@ describe("running a task", () => {
   it("runs the owner's task, reports as the bot and moves it to review", async () => {
     const x = host(wt());
     expect(await runTask(x.h, "t1", "h1")).toEqual({ outcome: "done", runId: "run_1" });
-    expect(x.log).toEqual(["claimed>running", "column:review", "running>done"]);
+    expect(x.log).toEqual(["claimed>running", "running>done", "column:review"]);
     expect(x.comments).toEqual([{ body: "Sorted: 3 items.", from: BOT, via: "Triage" }]);
     expect(x.runs[0]!.own).toBe(true);
   });
@@ -231,13 +238,44 @@ describe("running a task", () => {
     expect(busy.runs).toHaveLength(1);
   });
 
-  it("posts a held report before the work is done, and keeps it waiting when posting fails", async () => {
+  it("posts a held report with the move to done, and keeps it waiting when posting fails", async () => {
     const x = host(wt({ assignedBy: a("user:usr_c"), trust: "trusted" }));
     await runTask(x.h, "t1", "h1");
-    x.h.portal.comment = async () => { throw Object.assign(new Error("portal down"), { code: "upstream_error" }); };
+    const move = x.portal.move;
+    x.portal.move = async (id, m) => { if (m.report) throw Object.assign(new Error("portal down"), { code: "upstream_error" }); return move(id, m); };
     await expect(postHeld(x.h, "t1", "h1")).rejects.toThrow("portal down");
     expect(x.task.work).toMatchObject({ state: "waiting_owner", wait: "result" });
     expect(x.held.has(heldKey("t1"))).toBe(true);
+  });
+
+  it("renews its claim while the run goes on, and stops a run whose claim another device took back without posting it", async () => {
+    // a long run (the owner answering approvals in the view): the claim is renewed, so no host takes it back as stale
+    const slow = host(wt());
+    slow.h.renewEveryMs = 5;
+    slow.h.run = async () => { await new Promise((r) => setTimeout(r, 40)); return { runId: "run_1", status: "done", text: "Sorted." }; };
+    expect(await runTask(slow.h, "t1", "h1")).toMatchObject({ outcome: "done" });
+    expect(slow.renewals.length).toBeGreaterThan(2);
+    expect(new Set(slow.renewals)).toEqual(new Set(["h1"]));
+    const renewed = slow.renewals.length;
+    await new Promise((r) => setTimeout(r, 20));
+    expect(slow.renewals.length, "no renewal after the run").toBe(renewed);
+    // another host takes the claim back mid-run: the run is aborted and its report never posted
+    const lost = host(wt());
+    lost.h.renewEveryMs = 5;
+    let aborted = false;
+    lost.h.run = (_b, _p, _t, signal) => new Promise((done) => {
+      setTimeout(() => { lost.task.work = { state: "claimed", wait: null, host: "h2", claimedAt: 2, error: null }; }, 10);
+      signal.addEventListener("abort", () => { aborted = true; done({ runId: "run_1", status: "stopped", text: "Leaked report." }); });
+    });
+    expect(await runTask(lost.h, "t1", "h1")).toMatchObject({ outcome: "skipped" });
+    expect(aborted).toBe(true);
+    expect(lost.comments).toEqual([]);
+    expect(lost.task.work).toMatchObject({ state: "claimed", host: "h2" });
+    // a run that ends just as it loses the claim cannot post either: the move to done carries the report and is refused
+    const late = host(wt());
+    late.h.run = async () => { late.task.work = { state: "claimed", wait: null, host: "h2", claimedAt: 2, error: null }; return { runId: "run_1", status: "done", text: "Late." }; };
+    expect(await runTask(late.h, "t1", "h1")).toMatchObject({ outcome: "skipped" });
+    expect(late.comments).toEqual([]);
   });
 
   it("moves to review only when the board has one the task has not passed", () => {
@@ -260,11 +298,16 @@ function teamCtx(script: unknown[][], portal: Portal, o: { actor?: any; invoke?:
   const portalCall = (method: string, path: string, body: any) => {
     if (path === "me") return answer(200, { user: { id: ME } });
     if (method === "GET" && path === `tasks/${portal.t.id}/work`) return answer(200, { task: JSON.parse(JSON.stringify(portal.t)) });
+    if (method === "POST" && path === `tasks/${portal.t.id}/work/renew`) {
+      const w = portal.t.work!;
+      return ["claimed", "running"].includes(w.state) && w.host === body.host ? answer(200, { claimedAt: 2 }) : answer(409, { error: { code: "conflict", message: "moved" } });
+    }
     if (method === "POST" && path === `tasks/${portal.t.id}/work`) {
       const w = portal.t.work!;
       if (w.state !== body.from || ((body.from === "claimed" || body.from === "running") && w.host !== body.host)) return answer(409, { error: { code: "conflict", message: "moved" } });
       portal.t.work = { state: body.to, wait: body.to === "waiting_owner" ? body.wait ?? "start" : null, host: body.host, claimedAt: 1, error: null, errorCode: body.to === "failed" ? body.code ?? "run_failed" : null };
       portal.moves.push(`${body.from}>${body.to}${body.wait ? `:${body.wait}` : ""}`);
+      if (body.report) portal.comments.push({ body: body.report.body, from: portal.t.assignee, via: body.report.via });
       return answer(200, { task: JSON.parse(JSON.stringify(portal.t)) });
     }
     if (method === "POST" && path === `tasks/${portal.t.id}/comments`) { portal.comments.push(body); return answer(200, { comment: { id: "c1" } }); }

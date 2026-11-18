@@ -172,6 +172,58 @@ fn a_stale_claim_is_taken_back_by_another_host() {
     assert_eq!(work(&p, &c.rahul, &id, "claimed", "running", "host-a").0, 409);
 }
 
+/// A host renews its claim while its run goes on (waiting on approvals too), so it is not taken back; once another host has
+/// taken it back, the first host's renewals and its report are refused, and a report lands only with its move to done.
+#[test]
+fn a_claim_lives_while_it_is_renewed_and_a_report_lands_only_with_the_claims_move_to_done() {
+    let p = start();
+    let t = team(&p);
+    let c = &t.c;
+    let id = p.ok(p.post(&t.tasks, &c.rahul, json!({"title": "Long one", "assignee": t.triage})))["task"]["id"].as_str().unwrap().to_string();
+    p.ok(work(&p, &c.rahul, &id, "queued", "claimed", "host-a"));
+    p.ok(work(&p, &c.rahul, &id, "claimed", "running", "host-a"));
+    let age = |minutes: i64| {
+        let tid = id.clone();
+        p.rt.block_on(p.portal.as_ref().unwrap().state().store.write(move |tx| {
+            let t = tx.task_by_id(&tid)?.unwrap();
+            let mut w = t.work.clone().unwrap();
+            let old = mini_portal::mini_contract::now_ms() - minutes * 60_000;
+            w.claimed_at = Some(old);
+            tx.task_work_swap(&tid, w.state, WorkFence::Any, &w, t.updated_at)
+        }))
+        .unwrap();
+    };
+    let renew = |host: &str| p.post(&format!("/tasks/{id}/work/renew"), &c.rahul, json!({"host": host}));
+    let updated = |id: &str| p.ok(p.get(&format!("/tasks/{id}"), &c.rahul))["task"]["updatedAt"].clone();
+    let before = updated(&id);
+    // 16 minutes into a run that waits on its owner, host-a says it goes on: the claim is fresh again
+    age(16);
+    p.ok(renew("host-a"));
+    assert_eq!(work(&p, &c.rahul, &id, "running", "claimed", "host-b").0, 409, "a renewed claim is not stale");
+    assert_eq!(renew("host-b").0, 409, "only the claiming host renews");
+    assert_eq!(updated(&id), before, "a renewal changes nothing else");
+    let events = p.ok(p.get(&format!("/orgs/{}/events?since=0", t.org), &c.rahul));
+    assert_eq!(events["events"].as_array().unwrap().iter().filter(|e| e["type"] == "task.work").count(), 2, "and is no event");
+    // a report goes only with the move to done, and one that cannot be posted undoes the move
+    assert_eq!(p.post(&format!("/tasks/{id}/work"), &c.rahul, json!({"from": "running", "to": "failed", "host": "host-a", "report": {"body": "x"}})).0, 400);
+    assert_eq!(p.post(&format!("/tasks/{id}/work"), &c.rahul, json!({"from": "running", "to": "done", "host": "host-a", "report": {"body": "  "}})).0, 400);
+    assert_eq!(state(&p.ok(p.get(&format!("/tasks/{id}/work"), &c.rahul))), "running");
+    // host-a stops renewing; host-b takes it back, and host-a has lost it: its renewal says so, its report does not land
+    age(16);
+    p.ok(work(&p, &c.rahul, &id, "running", "claimed", "host-b"));
+    assert_eq!(renew("host-a").0, 409);
+    let late = p.post(&format!("/tasks/{id}/work"), &c.rahul, json!({"from": "running", "to": "done", "host": "host-a", "report": {"body": "Late report", "via": "Triage"}}));
+    assert_eq!(late.0, 409);
+    let comments = || p.ok(p.get(&format!("/tasks/{id}/comments"), &c.rahul))["comments"].as_array().unwrap().clone();
+    assert!(comments().is_empty(), "a host that lost the claim posts nothing");
+    // host-b runs it and reports as the bot, in one step
+    p.ok(work(&p, &c.rahul, &id, "claimed", "running", "host-b"));
+    let done = p.ok(p.post(&format!("/tasks/{id}/work"), &c.rahul, json!({"from": "running", "to": "done", "host": "host-b", "report": {"body": "Sorted.", "via": "Triage"}})));
+    assert_eq!(state(&done), "done");
+    let posted = comments();
+    assert_eq!((posted.len(), posted[0]["body"].as_str(), posted[0]["from"].as_str(), posted[0]["via"].as_str()), (1, Some("Sorted."), Some(t.triage.as_str()), Some("Triage")));
+}
+
 #[test]
 fn colleagues_assign_registered_bots_and_hear_how_the_work_went() {
     let p = start();

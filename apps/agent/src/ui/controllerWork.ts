@@ -68,14 +68,15 @@ export class ControllerWork {
       kv: h.platform.store,
       owner: sc.owner,
       bot: (id) => h.store.getConversation(id).catch(() => undefined),
-      run: async (bot, prompt, trigger) => {
+      run: async (bot, prompt, trigger, signal) => {
         const id = workChatId(bot.id, trigger.taskId);
         if (await h.store.getConversation(id).catch(() => undefined)) await h.store.withBotLock(id, () => h.store.modifyConversation(id, (c) => syncWorkSettings(bot, c)), true);
         else await h.store.saveConversation(workChat(bot, trigger.taskId, Date.now()));
         // Nothing of the owner's open chat (pins, plan, worktree) or memory goes with it; the rules are the work chat's copy.
         const { pinnedContext: _pins, activePlan: _plan, worktree: _tree, permissionRules: _rules, ...base } = h.runOptions(bot.id);
         const options: RunOptions = { ...base, interactionMode: "act", memory: false, rememberTasks: false, triggerSource: `task:${trigger.taskId}`, work: trigger, ...(trigger.depth ? { handoffDepth: trigger.depth } : {}) };
-        const r = await runTurn(platform, { text: prompt, conversationId: id, mustExist: true, options });
+        // stopped when another device took the task back (the run renews its claim while it waits on the owner's answers)
+        const r = await runTurn(platform, { text: prompt, conversationId: id, mustExist: true, options, signal });
         if (h.state.conv?.id === id && !h.disposed) await h.reload(id).catch(() => undefined);
         h.announce();
         return { runId: r.run.id, status: r.run.status, text: r.text, ...(r.run.error ? { error: r.run.error } : {}) };

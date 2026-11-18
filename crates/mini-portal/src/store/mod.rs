@@ -205,6 +205,9 @@ pub trait Tx {
     fn set_task_assignment(&mut self, id: &str, assigned_by: Option<&Address>, work: Option<&TaskWork>) -> MiniResult<()>;
     /// Compare-and-set of a task's work: only while it is `from` and `fence` holds. False when it no longer was.
     fn task_work_swap(&mut self, id: &str, from: WorkState, fence: WorkFence<'_>, next: &TaskWork, at: i64) -> MiniResult<bool>;
+    /// A claim's sign of life: `claimed_at = at` while `host` holds the work (`claimed` or `running`). Not a move: nothing
+    /// else changes, not even `updated_at`. False when `host` no longer holds it.
+    fn task_work_renew(&mut self, id: &str, host: &str, at: i64) -> MiniResult<bool>;
     /// The org's tasks of `owner`'s bots with work that is not done, oldest first.
     fn work_for_owner(&mut self, org_id: &str, owner: &str) -> MiniResult<Vec<TaskRow>>;
     /// Gives tasks `creator` assigned to the free-text agent `label` the bot `address`; returns their ids.

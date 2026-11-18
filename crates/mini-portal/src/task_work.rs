@@ -2,7 +2,7 @@
 //! host claims it, the owner's Agent runs it and reports back. The work is portal state, moved only by compare-and-set along
 //! [`TRANSITIONS`], only by the bot's owner, so two devices of one owner never run the same task. Events only wake the puller.
 
-use super::{audit, find_task, require, task_json, Names, Scope, TaskRow};
+use super::{add_comment, audit, find_task, require, task_json, CommentIn, Names, Scope, TaskRow};
 use crate::boardcfg;
 use crate::model::*;
 use crate::perm::{self, Perm, Target};
@@ -11,7 +11,8 @@ use mini_contract::{now_ms, ErrorCode, MiniError, MiniResult};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-/// A claim (or a run) that has not moved for this long is taken to be dead: another of the owner's hosts may claim it again.
+/// A claim (or a run) that has not moved or renewed for this long is taken to be dead: another of the owner's hosts may claim it
+/// again. The claiming host renews it while its run goes on, waiting on approvals too (`renew`).
 pub const RECLAIM_AFTER_MS: i64 = 15 * 60_000;
 /// How deep lead bots may split work: a task, its subtask, and two more levels.
 pub const MAX_SUBTASK_DEPTH: usize = 3;
@@ -228,6 +229,44 @@ pub struct WorkIn {
     /// Free text an older client sends as `error`: never stored, since every board reader would see it.
     #[serde(default, rename = "error")]
     pub _error: Option<serde::de::IgnoredAny>,
+    /// For `done`: the bot's report, posted on the task as the bot in the same step, so it lands only if the move does (the
+    /// claim, or the held report, is this one).
+    #[serde(default)]
+    pub report: Option<ReportIn>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ReportIn {
+    pub body: String,
+    /// The bot's name, shown with the comment.
+    #[serde(default)]
+    pub via: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct RenewIn {
+    pub host: String,
+}
+
+fn valid_host(host: &str) -> MiniResult<&str> {
+    let host = host.trim();
+    if host.is_empty() || host.len() > MAX_HOST || !host.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | ':')) {
+        return Err(MiniError::invalid(format!("host is 1–{MAX_HOST} letters, digits and _ - . :")));
+    }
+    Ok(host)
+}
+
+/// `POST /tasks/{id}/work/renew {host}`: the claiming host says its run goes on, so the claim is not taken back as stale. Not
+/// a move: no event, no audit row, the task is not changed. `409 work_changed` when `host` no longer holds the work, which
+/// tells it to stop.
+pub fn renew(tx: &mut dyn Tx, user: &User, id: &str, input: RenewIn) -> MiniResult<Value> {
+    let t = own_bot_task(tx, user, id)?;
+    let host = valid_host(&input.host)?;
+    let now = now_ms();
+    if !tx.task_work_renew(&t.id, host, now)? {
+        return Err(conflict(&t, "This host no longer holds the work."));
+    }
+    Ok(json!({"claimedAt": now}))
 }
 
 fn conflict(t: &TaskRow, why: &str) -> MiniError {
@@ -240,9 +279,9 @@ fn conflict(t: &TaskRow, why: &str) -> MiniError {
 /// stale and the move takes it back (`→ claimed`). The assigner is told when the work is done, failed or waits.
 pub fn transition(tx: &mut dyn Tx, user: &User, id: &str, input: WorkIn) -> MiniResult<Value> {
     let t = own_bot_task(tx, user, id)?;
-    let host = input.host.trim();
-    if host.is_empty() || host.len() > MAX_HOST || !host.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | ':')) {
-        return Err(MiniError::invalid(format!("host is 1–{MAX_HOST} letters, digits and _ - . :")));
+    let host = valid_host(&input.host)?;
+    if input.report.is_some() && input.to != Done {
+        return Err(MiniError::invalid("A report goes with the move to done."));
     }
     let now = now_ms();
     let cur = t.work.clone().ok_or_else(|| conflict(&t, "This task has no work to move."))?;
@@ -278,6 +317,10 @@ pub fn transition(tx: &mut dyn Tx, user: &User, id: &str, input: WorkIn) -> Mini
         return Err(conflict(&fresh, if reclaim { "Another host holds this work, and its claim is not stale yet." } else { "Another host holds this work, or it moved meanwhile." }));
     }
     let bot = t.assignee.clone().expect("own_bot_task checked the assignee");
+    // in the same transaction: a report that cannot be posted undoes the move
+    if let Some(r) = input.report {
+        add_comment(tx, user, &t.id, CommentIn { body: r.body, via: r.via, from: Some(bot.clone()) })?;
+    }
     if matches!(input.to, Done | Failed | WaitingOwner) {
         if let Some(by) = t.assigned_by.as_ref().filter(|by| by.is_local() && by.owner() != user.id) {
             tx.notification_put(&t.org_id, NotificationAbout::TaskWork { task: &t.id, assignee: &bot, state: input.to }, &by.owner(), &user.id, &t.title)?;

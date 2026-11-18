@@ -39,7 +39,7 @@ export function workPortal(call: PortalCall, org: string): WorkPortal {
     task: async (id) => asTask((await call("GET", `tasks/${enc(id)}/work`))?.task),
     queue: async () => ((await call("GET", `orgs/${enc(org)}/work?owner=me`))?.tasks ?? []).map(asTask),
     move: async (id, m) => asTask((await call("POST", `tasks/${enc(id)}/work`, m))?.task),
-    comment: async (id, c) => { await call("POST", `tasks/${enc(id)}/comments`, c); },
+    renew: async (id, host) => { await call("POST", `tasks/${enc(id)}/work/renew`, { host }); },
     column: async (id, column) => { await call("PATCH", `tasks/${enc(id)}`, { column }); },
   };
 }

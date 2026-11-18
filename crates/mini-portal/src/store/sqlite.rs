@@ -2324,6 +2324,13 @@ impl Tx for SqliteTx<'_> {
         )?;
         Ok(n == 1)
     }
+    fn task_work_renew(&mut self, id: &str, host: &str, at: i64) -> MiniResult<bool> {
+        let n = self.exec(
+            "UPDATE tasks SET claimed_at = ?3 WHERE id = ?1 AND work_state IN ('claimed','running') AND claimed_by_host = ?2",
+            params![id, host, at],
+        )?;
+        Ok(n == 1)
+    }
     fn work_for_owner(&mut self, org_id: &str, owner: &str) -> MiniResult<Vec<TaskRow>> {
         // `bot:<owner>/…` and never a remote address that only names the owner (`…@host`).
         let prefix = format!("bot:{owner}/");
