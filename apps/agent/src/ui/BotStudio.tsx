@@ -16,6 +16,7 @@ import type { Controller, UiState } from "./controller";
 import { RunBody, StatusPill } from "./parts";
 import type { BotStudioTab } from "./uiState";
 import { BotMailAddress } from "./MailView";
+import { BotWorkSettings } from "./WorkView";
 import "./bots/bot-studio.css";
 import { FleetHome, PackExport } from "./bots/Fleet";
 import { RunLedger } from "./bots/Ledger";
@@ -369,6 +370,7 @@ function OverviewTab({ c, s, conv }: { c: Controller; s: UiState; conv: Conversa
       </section>
       {s.conv?.id === conv.id && <RecoveryBanner c={c} s={s} conv={conv} />}
       <BotMailAddress c={c} botId={conv.id} title={conv.title} allow={conv.botMailAllow} />
+      <BotWorkSettings c={c} conv={conv} />
       <div class="bs-card"><BotState c={c} conv={conv} running={running} /></div>
       <div class="bs-card"><MemoryInspector c={c} conv={conv} running={running} /></div>
       <section class="bs-card" aria-label="Export this bot">

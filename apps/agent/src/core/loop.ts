@@ -1,3 +1,4 @@
+import { parseAddress } from "@mini/types";
 import { costPlatform, CostLimit, addCost, validateCostOptions } from "./pricing";
 import { GoalNotices, toolCause, type StepCause } from "./observability";
 // The agent loop: model turn → tool calls through Mini's dispatcher → results back to the model, until the model
@@ -33,6 +34,7 @@ import { teamTurn } from "./team-turn";
 import { ModelStreamError, TurnAssembler, addUsage, type ToolUse } from "./stream";
 import { PROGRESSIVE_TOOL_THRESHOLD, activateToolNamespaces, buildTools, filterActions, initialActiveTools, matchesAllowedAction, parseModelKey, progressiveCatalog, resolveTool, type ToolMap } from "./tools";
 import { AGENT_APP_ID } from "./types";
+import { MAX_SUBTASK_DEPTH } from "./work";
 import { extractToolImages, imageAttachment, userContent } from "./vision";
 import {
   ACTIVATE_TOOLS,
@@ -54,6 +56,7 @@ import {
   READ_OUTPUT_TOOL,
   SUBMIT_PLAN,
   SUBMIT_REVIEW,
+  TASK_ASSIGN_TOOL,
   TODO_TOOL,
   VIRTUAL_TOOLS,
   TODO_UPDATE_TOOL,
@@ -80,6 +83,7 @@ import type {
   AgentPlatform,
   AskQuestion,
   AskResult,
+  BotMemberInfo,
   BotMemoryDoc,
   ContentBlock,
   ContextAttachment,
@@ -307,6 +311,7 @@ export function virtualApprovalPrompt(name: string, input: unknown): string {
   if (name === "handoff_to_bot") return `Hand this task to a bot${str(i.task) ? `: ${clip(str(i.task))}` : ""}?`;
   if (name === "agent_cancel") return `Cancel sub-agent ${str(i.id)}?`;
   if (name === "agent_send") return `Send a message to sub-agent ${str(i.id)}?`;
+  if (name === "task_assign") return `Let this bot give ${clip(str(i.to) || "another bot")} a subtask: “${clip(str(i.title))}”?`;
   if (name === "mail_send") {
     const to = Array.isArray(i.to) ? i.to.map(String).join(", ") : str(i.to);
     // The owner approves what leaves, so they read what it says.
@@ -731,8 +736,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
   const newId = (x: string) => (p.newId ? p.newId(x) : defaultId(x));
   const store = new AgentStore(p.store);
   const opts = { ...input.options };
-  // Mail is someone else's words: whatever the bot's mode, every action of a run it started asks the owner first.
-  if (opts.mail) opts.mode = stricterMode(opts.mode, "ask");
+  // Mail and tasks are someone else's words: whatever the bot's mode, every action of a run they started asks the owner first.
+  if (opts.mail || opts.work) opts.mode = stricterMode(opts.mode, "ask");
   validateCostOptions(opts);
   const maxSteps = effectiveMaxSteps(opts);
   const signal = input.signal;
@@ -808,6 +813,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     ...(opts.handoffChain?.length ? { handoffChain: [...opts.handoffChain] } : {}),
     ...(ephemeral ? { ephemeral: true } : {}),
     ...(opts.mail && !isSub ? { mail: { messageId: opts.mail.messageId, conversation: opts.mail.conversation, from: opts.mail.from, hops: opts.mail.hops } } : {}),
+    ...(opts.work && !isSub ? { work: { taskId: opts.work.taskId } } : {}),
   };
   if (input.resume?.resume) {
     run.tokens = { ...input.resume.resume.tokens };
@@ -1099,9 +1105,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
   const fanout = !isSub && offered.filter((a) => a.sideEffect === "none" && a.appId !== AGENT_APP_ID).length >= 2;
   // A bot's own mail, where this platform reaches the portal and the bot has an address there.
   // A mail thread's chat runs as its bot: the bot's address, the bot's record of its mail.
-  const mailBot = conv.mailOf ?? conv.id;
+  const mailBot = conv.mailOf ?? conv.workOf ?? conv.id;
   const mailFrom = conv.bot && !isSub && p.mail ? p.mail.address(mailBot) : undefined;
-  const virtualBase = { ask: !!p.ask, delegate: (opts.childDepth ?? (isSub ? 1 : 0)) < 2, activate: progressive, bot: !!conv.bot, plan: interaction === "plan" && !isSub, review: interaction === "review" && !isSub, handoff: handoffAllowed, fanout, ...(mailFrom ? { mail: mailFrom } : {}) };
+  const virtualBase = { ask: !!p.ask, delegate: (opts.childDepth ?? (isSub ? 1 : 0)) < 2, activate: progressive, bot: !!conv.bot, plan: interaction === "plan" && !isSub, review: interaction === "review" && !isSub, handoff: handoffAllowed, fanout, ...(mailFrom ? { mail: mailFrom } : {}), ...(opts.work && !isSub && conv.botMayAssign && p.work ? { assign: true } : {}) };
   const permissionRules = opts.permissionRules ?? conv.permissionRules;
   let escalationAvailable = canEscalate;
   // Spilled outputs the model may read back: this run's, and the ones earlier turns of the chat showed it.
@@ -1427,6 +1433,45 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     }
   };
 
+  /**
+   * `task_assign`: a lead bot's subtask for one of its owner's other registered bots, on its task's board. At most
+   * `MAX_SUBTASK_DEPTH` levels below the first task, and a subtask's run is one more hop of the chain that made it.
+   */
+  const execAssign = async (tu: ToolUse): Promise<ContentBlock> => {
+    const work = opts.work!;
+    const step: Step = { id: newId("step"), kind: "tool", action: virtualActionId(TASK_ASSIGN_TOOL), toolUseId: tu.id, title: "Assign a subtask", input: storable(tu.input, 4000), status: "running", startedAt: now() };
+    run.steps.push(step);
+    run.segments.push({ type: "step", stepId: step.id });
+    textSeg = undefined;
+    thinkSeg = undefined;
+    const finish = async (content: string, isError = false, summary?: string): Promise<ContentBlock> => {
+      step.status = isError ? "error" : "ok";
+      if (isError) step.error = content;
+      else if (summary) step.summary = summary;
+      step.endedAt = now();
+      await saveRun();
+      return { type: "tool_result", toolUseId: tu.id, content, ...(isError ? { isError } : {}) };
+    };
+    const i = isPlain(tu.input) ? tu.input : {};
+    const to = typeof i.to === "string" ? parseAddress(i.to.trim()) : null;
+    const title = typeof i.title === "string" ? i.title.trim().slice(0, 200) : "";
+    if (!title) return finish("title is required.", true);
+    if (work.depth + 1 > MAX_SUBTASK_DEPTH) return finish(`Not assigned: work is split at most ${MAX_SUBTASK_DEPTH} levels deep, and this task is at the last level. Do this part yourself or say so in your report.`, true);
+    if (handoffDepth + 1 > MAX_HANDOFF_DEPTH) return finish("Not assigned: this chain of bots reached its hop limit. Do this part yourself or say so in your report.", true);
+    const mine = await p.work!.members().then((list) => list.filter((m) => m.mine && m.address !== work.bot), () => [] as BotMemberInfo[]);
+    const target = to ? mine.find((m) => m.address === to) : undefined;
+    if (!target) return finish(`Not assigned: ${String(i.to ?? "that").slice(0, 120)} is not one of your owner's other bots that take work.${mine.length ? ` They are: ${mine.map((m) => `${m.address} (${m.name})`).join(", ").slice(0, 600)}.` : " Your owner has no other bot that takes work."}`, true);
+    step.title = `Subtask for ${target.name}`.slice(0, 120);
+    if (dryRun || ephemeral) return finish(`Dry run: nothing was assigned. ${target.name} would have got “${title}”.`, false, "Dry run: not assigned");
+    try {
+      const made = await p.work!.subtask({ parentId: work.taskId, workspaceId: work.workspaceId, projectId: work.projectId, to: target.address, as: work.bot, via: work.botName.slice(0, 60), title, notes: typeof i.notes === "string" ? i.notes.slice(0, 10_000) : "" });
+      step.output = storable(made);
+      return finish(`Assigned to ${target.name} as subtask ${made.id}. It reports back on that task.`, false, `Assigned to ${target.name}`);
+    } catch (e) {
+      return finish(`Not assigned: ${errMessage(e)}`, true);
+    }
+  };
+
   /** The loop's own tools. Returns undefined for a name that is not one of them. */
   const execVirtual = async (tu: ToolUse): Promise<ContentBlock | undefined> => {
     const res = (content: string, isError = false): ContentBlock => ({ type: "tool_result", toolUseId: tu.id, content, ...(isError ? { isError } : {}) });
@@ -1578,6 +1623,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     const childTool = await childJobs.execute(tu);
     if (childTool) return childTool;
     if (tu.name === MAIL_SEND_TOOL && mailFrom) return execMail(tu);
+    if (tu.name === TASK_ASSIGN_TOOL && opts.work && p.work) return execAssign(tu);
     if (tu.name === DELEGATE_TOOL) return execDelegate(tu);
     if (tu.name === DELEGATE_PARALLEL_TOOL && !isSub && virtualBase.fanout) return execDelegateParallel(tu);
     if (tu.name === HANDOFF_TOOL && virtualBase.handoff) return execHandoff(tu);
@@ -2084,7 +2130,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
         run.steps.push(step); run.segments.push({ type: "step", stepId: step.id }); await saveRun();
         return { type: "tool_result", toolUseId: tu.id, content: `Denied (policy): ${denial}`, isError: true };
       }
-      if (opts.mail && !MAIL_RUN_FREE_TOOLS.has(tu.name)) gated.call.requiresApproval = true;
+      // A lead bot splits work its owner gave it on its own; any other of the loop's tools that reaches beyond the run, in a run
+      // someone's mail or task started, needs the owner first.
+      if ((opts.mail || opts.work) && !MAIL_RUN_FREE_TOOLS.has(tu.name) && !(tu.name === TASK_ASSIGN_TOOL && opts.work?.own)) gated.call.requiresApproval = true;
       if (gated.call.requiresApproval) {
         if (!p.ask) return { type: "tool_result", toolUseId: tu.id, content: "This virtual action requires approval and was not run.", isError: true };
         const question = virtualApprovalPrompt(tu.name, input);

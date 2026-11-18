@@ -30,8 +30,11 @@ export class ControllerMail {
   private offs: (() => void)[] = [];
   private loading: Promise<void> | undefined;
   private again = false;
+  /** How long new mail is left to the host's headless runs: only on a host that has the portal for them. */
+  private defer = 0;
 
   constructor(private readonly h: MailHost) {
+    const ctl = this;
     this.watcher = new MailWatcher({
       kv: h.platform.store,
       mailbox: h.port,
@@ -56,12 +59,15 @@ export class ControllerMail {
         h.announce();
         return { runId: r.run.id, status: r.run.status };
       },
+      // The host runs bots' mail headless as it arrives; this open view takes what the host has not after a while.
+      get deferMs() { return ctl.defer; },
       log: (m, e) => h.log(m, e),
       changed: () => { if (h.state.mail) void this.load(); },
     });
   }
 
   start() {
+    void Promise.resolve((this.h.mini as Partial<Mini>).hasCapability?.("portal.api")).then((yes) => { if (yes) this.defer = 30_000; }, () => undefined);
     const on = (type: string, f: (e: { data?: unknown }) => void) => {
       try { this.offs.push(this.h.mini.on(type, f as never)); } catch { /* outside Mini: no host events */ }
     };

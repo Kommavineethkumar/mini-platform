@@ -27,6 +27,8 @@ import { asActions, asModels, modelKey, parseModelKey, windowFor } from "../plat
 import { createUiPlatform } from "../platform/ui";
 import { createMailPort, type BotMailPort } from "../platform/mail";
 import { ControllerMail } from "./controllerMail";
+import { ControllerWork } from "./controllerWork";
+import type { AcceptsFrom } from "../core/work";
 import type { EffortLevel } from "@mini/kit";
 import { EFFORT_KEY, effortFor, isEffort, thinkingFor } from "./effort";
 import { BotActions, type RecoverBotOptions } from "./controllerBots";
@@ -196,6 +198,8 @@ export class Controller {
   /** Bots' mail: the port the platform sends with, and the watcher that starts bots on mail (`controllerMail.ts`). */
   readonly mailPort: BotMailPort;
   private mail?: ControllerMail;
+  /** Bots' work on team boards: the Work page and "Can take work" (`controllerWork.ts`). */
+  private work?: ControllerWork;
   private disposed = false;
   private pollTimer: ReturnType<typeof setTimeout> | undefined;
   private pollDelay = LIVE_POLL_MS;
@@ -560,6 +564,7 @@ export class Controller {
     this.bots.dispose();
     this.scheduler?.stop();
     this.mail?.stop();
+    this.work?.stop();
     this.stopPoll();
     clearTimeout(this.wakeTimer);
     clearTimeout(this.tasksTimer);
@@ -2673,6 +2678,52 @@ export class Controller {
   checkMail(): Promise<void> {
     this.startMail();
     return this.mail?.check() ?? Promise.resolve();
+  }
+
+  // ---------------------------------------------------------------- bot work
+
+  private workCtl(): ControllerWork {
+    if (!this.work) {
+      const ctl = this;
+      this.work = new ControllerWork({
+        get state() { return ctl.state; }, get disposed() { return ctl.disposed; },
+        mini: this.mini, store: this.store, platform: this.platform,
+        runOptions: (id) => this.runOptions(id),
+        set: (patch) => this.set(patch),
+        reload: (id) => this.open(id),
+        announce: () => this.announce(),
+      });
+      this.work.start();
+    }
+    return this.work;
+  }
+
+  /** The Work page: each bot's tasks on the team's boards and where their work is. */
+  loadWork(): Promise<void> {
+    return this.workCtl().load();
+  }
+
+  /** Start, post, turn down or retry one task of the Work page. Start runs it here, where Mini can ask about each action. */
+  workAct(op: "start" | "post" | "decline" | "retry", taskId: string) {
+    return this.workCtl().act(op, { id: taskId });
+  }
+
+  /** Whether bot work is possible here (a team workspace, signed in). */
+  workTeam(): boolean {
+    return !!this.workCtl().scope();
+  }
+
+  /** Bot Studio's "Can take work": registered at the portal with whose work it starts on, and saved on the bot. */
+  async setBotTakesWork(botId: string, on: boolean, acceptsFrom: AcceptsFrom) {
+    const bot = await this.store.getConversation(botId);
+    if (!bot?.bot) throw new Error("That bot no longer exists.");
+    await this.workCtl().setTakesWork(bot, on, acceptsFrom);
+    return this.patchConv(botId, { botTakesWork: on, botAcceptsFrom: acceptsFrom });
+  }
+
+  /** "May assign work": a lead bot, which may split a task it is given among its owner's other bots that take work. */
+  setBotMayAssign(botId: string, on: boolean) {
+    return this.patchConv(botId, { botMayAssign: on });
   }
 
   private schedulerStarting?: Promise<void>;

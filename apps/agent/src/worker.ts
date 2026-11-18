@@ -47,6 +47,8 @@ import { MODES, readSettings } from "./core/settings";
 import {
   INTERACTION_MODES,
   THINKING_LEVELS,
+  AGENT_APP_ID,
+  type AgentPlatform,
   type BotDeadLetterInput,
   type BotDeadLetterOutput,
   type BotMemoryDoc,
@@ -77,6 +79,12 @@ import { asModels, parseModelKey, windowFor } from "./platform/common";
 import { isolatedChildPlatform } from "./core/child-worktree";
 import { createWorkerPlatform } from "./platform/worker";
 import { botsWidget, needsYouWidget, runsWidget } from "./core/widgets";
+import type { Address, BotAddress } from "@mini/types";
+import { mailThreadChat, mailThreadId, syncThreadSettings, updateBotMail } from "./core/mail";
+import { MailWatcher } from "./core/mail-watch";
+import { syncWorkSettings, taskPrompt, workChat, workChatId, workGate, type WorkTask } from "./core/work";
+import { declineWaiting, postHeld, runTask, startWaiting, type WorkHost } from "./core/work-run";
+import { assignPort, portalMail, workerPortal, workPortal, type PortalCall } from "./platform/work";
 
 interface AskInput {
   prompt: string;
@@ -1008,6 +1016,176 @@ async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { repla
   return out!;
 }
 
+// ---------------------------------------------------------------- bot work (core/work.ts, core/work-run.ts)
+
+interface BotWorkInput {
+  op?: string;
+  taskId?: string;
+  host?: string;
+  /** `personal`: the bot and the task of a personal board (which only this device holds). */
+  botId?: string;
+  task?: { id?: string; title?: string; notes?: string };
+}
+
+const WORK_OPS = ["run", "start", "post", "decline", "mail", "personal"] as const;
+/** The callers bot work answers: the person, the host, the Agent itself (its view, and the host's router acting as it). */
+const workCaller = (ctx: WorkerCtx, also: readonly string[] = []) => {
+  const a = ctx.actor;
+  return a?.kind === "user" || a?.kind === "system" || (a?.kind === "app" && (a.appId === AGENT_APP_ID || also.includes(a.appId)));
+};
+
+/**
+ * One headless bot run in a chat of its own (a task's or a mail thread's), memory off, held to Ask by the loop. Nobody is
+ * there to answer an approval: the first action that needs one stops the run, and `needsOwner` says so (never approved).
+ */
+async function headlessBotRun(ctx: WorkerCtx, bot: Conversation, chatId: string, prompt: string, extra: Partial<RunOptions>, ports: Pick<AgentPlatform, "mail" | "work"> = {}): Promise<{ runId: string; status: RunStatus; text: string; error?: string; needsOwner: boolean }> {
+  const base = createWorkerPlatform(ctx, { invokeWaitMs: 0 });
+  const ac = new AbortController();
+  let needsOwner = false;
+  const stop = () => { needsOwner = true; ac.abort(); };
+  const platform: AgentPlatform = {
+    ...base,
+    ...ports,
+    async invoke(...args) {
+      const r = await base.invoke(...args);
+      if (r.status === "pending") stop();
+      return r;
+    },
+    async waitRequest() { stop(); return { status: "pending", note: "Nobody can approve this here: it waits for the owner." }; },
+    async ask() { stop(); return { status: "expired" }; },
+  };
+  const cfg = readSettings(ctx.settings);
+  const model = bot.botTriageModel ?? bot.botModel ?? cfg.model ?? undefined;
+  const { provider, model: modelId } = parseModelKey(model);
+  const contextWindow = await ctx.cap("model", "models", {}).then((m) => windowFor(asModels(m), provider, modelId)).catch(() => undefined);
+  const stepCap = bot.botMaxSteps ? clampInt(bot.botMaxSteps, 1, 200, 100) : Math.min(100, cfg.maxSteps);
+  const fallbackModel = trimmed(bot.botFallbackModel, BOT_LIMITS.model) ?? (cfg.fallbackModel || undefined);
+  const r = await runTurn(platform, {
+    text: prompt,
+    conversationId: chatId,
+    mustExist: true,
+    signal: ac.signal,
+    options: {
+      memoryConfig: cfg.memoryConfig,
+      context: { workspace: ctx.context?.workspace, project: ctx.context?.project, org: ctx.context?.org },
+      mode: effectiveMode(cfg.mode, undefined, bot),
+      provider,
+      model: modelId,
+      primaryModel: bot.botModel ?? cfg.model ?? undefined,
+      research: cfg.research,
+      maxSteps: stepCap,
+      thinking: bot.botThinking ?? cfg.thinking,
+      contextWindow,
+      tokenBudget: typeof bot.botTokenBudget === "number" ? bot.botTokenBudget : cfg.tokenBudget,
+      costBudgetUsd: cfg.costBudgetUsd, modelPrices: cfg.modelPrices,
+      memory: false,
+      rememberTasks: false,
+      autoCompact: cfg.autoCompact,
+      origin: "worker",
+      interactionMode: "act",
+      ...(fallbackModel ? { fallbackModel } : {}),
+      ...extra,
+    },
+  });
+  return { runId: r.run.id, status: r.run.status, text: r.text, needsOwner, ...(r.run.error ? { error: r.run.error } : {}) };
+}
+
+/** The task's chat, made once and brought up to the bot's settings before each run. */
+async function ensureWorkChat(store: AgentStore, bot: Conversation, taskId: string): Promise<string> {
+  const id = workChatId(bot.id, taskId);
+  if (await store.getConversation(id).catch(() => undefined)) await store.withBotLock(id, () => store.modifyConversation(id, (c) => syncWorkSettings(bot, c)), true);
+  else await store.saveConversation(workChat(bot, taskId, Date.now()));
+  return id;
+}
+
+async function botWork(input: BotWorkInput, ctx: WorkerCtx): Promise<Record<string, unknown>> {
+  const op = (input?.op ?? "run") as (typeof WORK_OPS)[number];
+  if (!WORK_OPS.includes(op)) throw invalid(`op must be ${WORK_OPS.join(", ")}`);
+  // A model's run never reaches this (it would start a bot on words it was handed), nor does another app, except Team board
+  // for its own personal board's tasks.
+  if (!workCaller(ctx, op === "personal" ? ["dev.mini.teamboard"] : [])) throw Object.assign(new Error("Only the Agent and Mini start a bot's work."), { code: "forbidden" });
+  const platform = createWorkerPlatform(ctx);
+  const store = new AgentStore(platform.store);
+  if (op === "personal") return personalWork(input, ctx, store);
+  const org = ctx.context?.org;
+  if (!org) throw invalid("A bot's team work runs in a team workspace.");
+  const call = workerPortal(ctx);
+  const me = (await call("GET", "me"))?.user?.id;
+  if (typeof me !== "string" || !me) throw Object.assign(new Error("Not signed in to this team's portal."), { code: "unauthorized" });
+  if (op === "mail") return headlessMail(ctx, store, call, org, me);
+  const taskId = trimmed(input?.taskId, 200);
+  const host = trimmed(input?.host, 64);
+  if (!taskId || !host) throw invalid("taskId and host are required");
+  const assign = assignPort(call, org);
+  const h: WorkHost = {
+    portal: workPortal(call, org),
+    kv: platform.store,
+    owner: me,
+    bot: (id) => store.getConversation(id).catch(() => undefined),
+    run: async (bot, prompt, trigger) => {
+      const chat = await ensureWorkChat(store, bot, trigger.taskId);
+      return headlessBotRun(ctx, bot, chat, prompt, { triggerSource: `task:${trigger.taskId}`, work: trigger, ...(trigger.depth ? { handoffDepth: trigger.depth } : {}) }, { work: assign });
+    },
+  };
+  const out = op === "run" ? await runTask(h, taskId, host) : op === "start" ? await startWaiting(h, taskId, host) : op === "post" ? await postHeld(h, taskId, host) : await declineWaiting(h, taskId, host);
+  return { taskId, ...out };
+}
+
+/** The bots' unread mail, read and run here as the view's watcher would (it is the fallback: each message is claimed once). */
+async function headlessMail(ctx: WorkerCtx, store: AgentStore, call: PortalCall, org: string, me: string): Promise<Record<string, unknown>> {
+  const mail = portalMail(call, org, me);
+  const kv = createWorkerPlatform(ctx).store;
+  const owed: { botId: string; messageId: string; members: Address[] }[] = [];
+  let runs = 0;
+  const watcher = new MailWatcher({
+    kv,
+    mailbox: mail,
+    bots: async () => (await Promise.all((await store.listConversations()).filter((s) => s.bot && !s.archived).map((s) => store.getConversation(s.id).catch(() => undefined)))).filter((c): c is Conversation => !!c?.bot),
+    address: (id) => mail.address(id),
+    busy: async (id) => {
+      const c = await store.getConversation(id).catch(() => undefined);
+      return ["running", "waiting"].includes(c?.lastStatus ?? "") && Date.now() - (c?.updatedAt ?? 0) < STALE_RUN_MS;
+    },
+    run: async (botId, prompt, trigger, onRun) => {
+      const bot = await store.getConversation(botId);
+      if (!bot?.bot) throw notFound("That bot no longer exists.");
+      const id = mailThreadId(botId, trigger.conversation);
+      if (await store.getConversation(id).catch(() => undefined)) await store.withBotLock(id, () => store.modifyConversation(id, (c) => syncThreadSettings(bot, c)), true);
+      else await store.saveConversation(mailThreadChat(bot, trigger, Date.now()));
+      runs++;
+      const r = await headlessBotRun(ctx, bot, id, prompt, { triggerSource: `mail:${trigger.messageId}`, mail: trigger, ...(trigger.hops ? { handoffDepth: trigger.hops } : {}) }, { mail });
+      onRun(r.runId);
+      if (r.needsOwner) owed.push({ botId, messageId: trigger.messageId, members: trigger.members });
+      return { runId: r.runId, status: r.status };
+    },
+    log: (m, e) => ctx.log(m, e instanceof Error ? e.message : e),
+  });
+  await watcher.sync();
+  watcher.stop();
+  // A mail run that stopped for an approval waits for the owner on the Mail page, where they start it with Mini open.
+  for (const o of owed) await updateBotMail(kv, o.botId, o.messageId, ({ runStatus: _s, ...r }) => ({ ...r, state: "waiting", members: o.members }));
+  return { runs, waiting: owed.length };
+}
+
+/** A personal board's task (Team board's local driver): the same gate (the owner's own board starts at once), no portal. */
+async function personalWork(input: BotWorkInput, ctx: WorkerCtx, store: AgentStore): Promise<Record<string, unknown>> {
+  if (ctx.context?.org) throw invalid("A personal board's task runs only in a personal workspace.");
+  const botId = trimmed(input?.botId, 200);
+  const t = input?.task;
+  const id = trimmed(t?.id, 200);
+  const title = trimmed(t?.title, 200);
+  if (!botId || !id || !title) throw invalid("botId and task {id, title} are required");
+  const bot = await store.getConversation(botId);
+  if (!bot?.bot) throw notFound("That bot is not on this device.", { conversation: botId });
+  const address = `bot:me/${botId}` as BotAddress;
+  if (workGate({ kind: "personal" }, address).start !== "now") throw invalid("This work waits for its owner.");
+  const task: WorkTask = { id, title, notes: typeof t?.notes === "string" ? t.notes.slice(0, 10_000) : "", assignee: address, assignedBy: null, assignerInScope: false, workspaceId: "", projectId: null, column: "", depth: 0, work: null, bot: null };
+  const chat = await ensureWorkChat(store, bot, id);
+  const r = await headlessBotRun(ctx, bot, chat, taskPrompt(task, address, { personal: true }), { triggerSource: `task:${id}` });
+  const state = r.needsOwner ? "waiting_owner" : r.status === "done" ? "done" : "failed";
+  return { taskId: id, state, ...(state === "waiting_owner" ? { wait: "approval" } : {}), text: r.text, runId: r.runId, ...(r.error ? { error: r.error } : {}), botTitle: bot.title };
+}
+
 export default {
   // ---- memory (PAR5, MEM2): typed items with provenance. The person edits them in the Agent view's Memory sheet.
   async "agent.memory.remember.v1"(input: RememberInput, ctx: WorkerCtx) {
@@ -1231,6 +1409,16 @@ export default {
   /** Fire one of a bot's triggers (or a webhook / event aimed at it); see `fireBotTrigger`. */
   async "agent.bot.trigger.v1"(input: BotTriggerInput, ctx: WorkerCtx) {
     return fireBotTrigger(input, ctx);
+  },
+
+  /**
+   * A bot's work, headless (docs/design/company-and-federation.md § 2): `run` a task this host claimed, `start` / `post` /
+   * `decline` what waits for the owner, read the bots' `mail`, or run a `personal` board's task. The host's router starts it
+   * as the Agent; nothing in the input is trusted beyond ids: the task, who assigned it and the bot's registration are read
+   * from the portal, and the work gate (core/work.ts) decides.
+   */
+  async "agent.bot.work.v1"(input: BotWorkInput, ctx: WorkerCtx) {
+    return botWork(input, ctx);
   },
 
   /**
