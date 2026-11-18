@@ -42,6 +42,7 @@ export function filterComponents(list: LicenseComponent[], q: string): LicenseCo
   });
 }
 
+const releaseRepo = import.meta.env.VITE_MINI_RELEASE_REPO;
 const PAGE = 60;
 
 function Row({ c, texts }: { c: LicenseComponent; texts: Licenses["texts"] }) {
@@ -114,7 +115,8 @@ export function About() {
   const d = notices.data;
   return (
     <>
-      <SectionHead title="About" sub={st?.version ? `Mini ${st.version}` : "Mini"} />
+      <SectionHead title="About" sub={st?.version ? `Mini ${st.version}` : "Mini"}
+        right={releaseRepo && <a href={`https://github.com/${releaseRepo}/releases`} target="_blank" rel="noopener noreferrer">View desktop releases</a>} />
       <SettingGroup id="licence-group" title="Licence">
         <Setting id="licence" title="Mini licence" sub="Mini is open software under the Apache License 2.0."
           control={<Button onClick={() => setShow(show === "license" ? undefined : "license")}>{show === "license" ? "Hide licence" : "Show licence"}</Button>} />
