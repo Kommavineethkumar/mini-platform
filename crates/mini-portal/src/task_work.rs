@@ -303,6 +303,27 @@ pub fn renew(tx: &mut dyn Tx, user: &User, id: &str, input: RenewIn) -> MiniResu
     Ok(json!({"claimedAt": now}))
 }
 
+/// Who else hears that a bot's work on a subtask ended: whoever assigned its parent, when the person the parent was given to
+/// handed this part to their own bot (a manager gives a report a task, the report gives part of it to a bot). Work reports
+/// up the chain one level at a time, only along it (a subtask someone else split from the task tells its assigner nothing),
+/// never to the one who made the move or the subtask's own assigner (told already), and only to someone who can read the
+/// subtask.
+fn handed_down_by(tx: &mut dyn Tx, user: &User, t: &TaskRow) -> MiniResult<Option<String>> {
+    let Some(parent) = t.parent_id.as_deref().map(|p| tx.task_by_id(p)).transpose()?.flatten() else { return Ok(None) };
+    let (Some(up), Some(given_to), Some(handed_by)) = (parent.assigned_by.as_ref(), parent.assignee.as_ref(), t.assigned_by.as_ref()) else {
+        return Ok(None);
+    };
+    if !up.is_local() || up.is_bot() || !given_to.is_local() || !handed_by.is_local() || given_to.owner() != handed_by.owner() {
+        return Ok(None);
+    }
+    let up = up.owner().into_owned();
+    if up == user.id || up == handed_by.owner() {
+        return Ok(None);
+    }
+    let Some(person) = tx.user_by_id(&up)? else { return Ok(None) };
+    Ok(perm::can(tx, &person, Perm::ReadTasks, &Scope::of_task(t).target())?.then_some(up))
+}
+
 fn conflict(t: &TaskRow, why: &str) -> MiniError {
     MiniError::new(ErrorCode::Conflict, why.to_string())
         .with_detail(json!({"code": "work_changed", "work": t.work.as_ref().map(json)}))
@@ -391,6 +412,11 @@ pub fn transition(tx: &mut dyn Tx, user: &User, id: &str, input: WorkIn) -> Mini
     if matches!(input.to, Done | Failed | WaitingOwner) {
         if let Some(by) = t.assigned_by.as_ref().filter(|by| by.is_local() && by.owner() != user.id) {
             tx.notification_put(&t.org_id, NotificationAbout::TaskWork { task: &t.id, assignee: &bot, state: input.to }, &by.owner(), &user.id, &t.title)?;
+        }
+    }
+    if matches!(input.to, Done | Failed) {
+        if let Some(up) = handed_down_by(tx, user, &t)? {
+            tx.notification_put(&t.org_id, NotificationAbout::TaskWork { task: &t.id, assignee: &bot, state: input.to }, &up, &user.id, &t.title)?;
         }
     }
     let owner = bot.owner().into_owned();

@@ -353,6 +353,41 @@ fn colleagues_assign_registered_bots_and_hear_how_the_work_went() {
     assert!(!inbox(&c.rahul).iter().any(|n| n["taskId"] == own.as_str() && n["kind"] == "task_work"));
 }
 
+/// A person given a task hands part of it to their own bot: when that work ends, whoever gave them the task hears of it (the
+/// bot's owner, who made the move and assigned the part, does not). Only along the chain: a part someone else split from the
+/// task tells its own assigner, not the parent's.
+#[test]
+fn work_a_report_hands_to_their_bot_reports_back_to_whoever_gave_them_the_task() {
+    let p = start();
+    let t = team(&p);
+    let c = &t.c;
+    let rahul = c.rahul_id.clone();
+    let inbox = |token: &str, task: &str| -> Vec<Value> {
+        p.ok(p.get(&format!("/orgs/{}/notifications", t.org), token))["notifications"].as_array().unwrap().iter().filter(|n| n["taskId"] == task && n["kind"] == "task_work").cloned().collect()
+    };
+    // priya gives rahul a task; rahul gives part of it to his bot, which runs it to done
+    let parent = p.ok(p.post(&t.tasks, &c.priya, json!({"title": "Ship the release", "assignee": format!("user:{rahul}")})))["task"]["id"].as_str().unwrap().to_string();
+    let part = p.ok(p.post(&t.tasks, &c.rahul, json!({"title": "Draft the notes", "assignee": t.triage, "parentId": parent})))["task"].clone();
+    let part_id = part["id"].as_str().unwrap().to_string();
+    assert_eq!((part["parentId"].as_str(), part["assignedBy"].as_str()), (Some(parent.as_str()), Some(format!("user:{rahul}").as_str())));
+    for (from, to) in [("queued", "claimed"), ("claimed", "running")] {
+        p.ok(work(&p, &c.rahul, &part_id, from, to, "h"));
+    }
+    assert!(inbox(&c.priya, &part_id).is_empty(), "nothing until the work ends");
+    p.ok(work(&p, &c.rahul, &part_id, "running", "done", "h"));
+    let told = inbox(&c.priya, &part_id);
+    assert_eq!(told.len(), 1, "priya is told once");
+    assert_eq!((told[0]["state"].as_str(), told[0]["assignee"].as_str()), (Some("done"), Some(t.triage.as_str())));
+    assert!(inbox(&c.rahul, &part_id).is_empty(), "the owner made the move himself");
+    // a part the operator split from priya's task for rahul's bot tells the operator, its assigner, and not priya
+    let other = p.ok(p.post(&t.tasks, &c.w.op, json!({"title": "Check the notes", "assignee": t.writer, "parentId": parent})))["task"]["id"].as_str().unwrap().to_string();
+    for (from, to) in [("queued", "claimed"), ("claimed", "failed")] {
+        p.ok(work(&p, &c.rahul, &other, from, to, "h"));
+    }
+    assert_eq!(inbox(&c.w.op, &other).len(), 1);
+    assert!(inbox(&c.priya, &other).is_empty(), "priya did not give the operator the task");
+}
+
 /// Whose work a bot's task is follows everyone who wrote its title and notes, not who touched it last: assigning, moving,
 /// labels, approvals and the bot's own move to review are no one's words, and a teammate's words stay in it.
 #[test]
