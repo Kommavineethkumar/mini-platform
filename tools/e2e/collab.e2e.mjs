@@ -13,7 +13,9 @@
 //     it. The offline queue lives in that driver (kv under collab/v1/t/...), not in the host, so the offline scenarios drive
 //     it here. Not driven this way: the shell bridge (collab.local relay between windows of one device).
 //   * ui: notes-ui-live opens the real shell served by host A in Chrome (playwright-core) with Notes, to confirm what a person
-//     sees. Needs Chrome (CHROME=...); without it that check is inconclusive.
+//     sees. Needs Chrome (CHROME=...); without it that check is inconclusive. messages-own-bots opens the real Agent the same
+//     way on a host of its own (its MailWatcher runs only in an open view), with a scripted OpenAI-compatible model
+//     (startMockModel) as the host's provider, so a bot's run really starts, answers and ends.
 // The app and room are flags so dev.mini.canvas can be swapped in (notes-ui-live is Notes-only). Everything runs on
 // disposable profiles, data dirs and ports. Exit code: 0 all ok, 1 a check failed, 2 only inconclusive ones.
 // Artifacts in --out: metrics.json, checks.json, summary.txt, portal-*.log, host-*.log, *.file.log (scrubbed). Credentials (setup code,
@@ -23,6 +25,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { createServer as createHttpServer } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -179,15 +182,18 @@ let sdk = null;
 async function loadSdk() {
   const req = createRequire(createRequire(join(root, "package.json")).resolve("vite"));
   const esbuild = req("esbuild");
-  const entry = `export { createCollabRoom } from "./src/collab.ts"; export { makeMessages } from "./src/messages.ts"; export { HostClient, readJson } from "./src/http.ts"; export { EventsSocket } from "./src/events.ts"; export { makeKv } from "./src/caps.ts"; export { collabScopeKey, effectiveRole, capabilitiesFor } from "@mini/types"; export { openCanvasChannel } from "../../apps/canvas/src/chat.ts";`;
+  const entry = `export { createCollabRoom } from "./src/collab.ts"; export { makeMessages } from "./src/messages.ts"; export { HostClient, readJson } from "./src/http.ts"; export { EventsSocket } from "./src/events.ts"; export { makeKv } from "./src/caps.ts"; export { collabScopeKey, effectiveRole, capabilitiesFor } from "@mini/types"; export { openCanvasChannel } from "../../apps/canvas/src/chat.ts"; export { roomOps } from "../../apps/canvas/src/collab.ts"; export { validShape } from "../../apps/canvas/src/model.ts";`;
   const built = await esbuild.build({ stdin: { contents: entry, resolveDir: join(root, "sdk/js"), loader: "ts", sourcefile: "collab-e2e-entry.ts" }, bundle: true, format: "esm", platform: "node", write: false, logLevel: "silent" });
   const file = join(tmpRoot, "sdk-collab.mjs");
   writeFileSync(file, built.outputFiles[0].text);
   sdk = await import(pathToFileURL(file).href);
 }
 const sdkLog = [];
-/** A room as Notes (or Canvas) would open it in this host's active team workspace. Scope built like the shell's scopeFor(). */
-async function sdkRoom(h, room, { bareWorkspaceId = false } = {}) {
+/**
+ * A room as Notes (or Canvas) would open it in this host's active team workspace. Scope built like the shell's scopeFor().
+ * `count` tallies what the room sends: POSTs of ops (and how many ops), 429 and 5xx answers, and `?since=` refetches.
+ */
+async function sdkRoom(h, room, { bareWorkspaceId = false, count, options = {} } = {}) {
   const { json: tree } = await h.call("GET", "/api/v1/contexts");
   const act = tree.active, acct = tree.accounts.find((a) => a.id === act.account), org = acct.orgs.find((o) => o.id === act.org), ws = org.workspaces.find((w) => w.id === act.workspace);
   const role = sdk.effectiveRole({ org: org.role, workspace: ws.role }, "workspace");
@@ -195,12 +201,21 @@ async function sdkRoom(h, room, { bareWorkspaceId = false } = {}) {
   const scope = { kind: "workspace", key: sdk.collabScopeKey("workspace", ids), account: act.account, orgId: act.org, workspaceId: bareWorkspaceId ? act.workspace.split("/").pop() : act.workspace, label: { workspace: ws.name, org: org.name }, role, capabilities: sdk.capabilitiesFor(role, "workspace"), self: { id: acct.user.id, name: acct.user.name || acct.user.email } };
   const client = new sdk.HostClient(h.url, h.appToken, (u, i) => fetch(u, i));
   // HTTP only: these hosts are not behind Mini Relay, so the SDK's relay RPC path is not in play.
-  const request = async (method, path, body) => sdk.readJson(await client.raw(method, path, body));
+  const request = async (method, path, body) => {
+    const res = await client.raw(method, path, body);
+    if (count && path.startsWith("/api/v1/collab/")) {
+      if (method === "POST" && path.includes("/ops?")) { count.posts++; count.ops += body?.ops?.length ?? 0; }
+      if (method === "GET" && /[?&]since=/.test(path)) count.refetches++;
+      if (res.status === 429) count.http429++;
+      if (res.status >= 500) count.http5xx++;
+    }
+    return sdk.readJson(res);
+  };
   const caller = { request, cap: (c, op, args) => request("POST", `/api/v1/cap/${c}/${op}`, args ?? {}), capStream() { throw new Error("not used"); }, fetch: (p, i) => client.fetch(p, i) };
   const events = new sdk.EventsSocket(() => client.wsUrl("/api/v1/events"), WebSocket);
   const kv = sdk.makeKv(caller);
   const host = { kv, scope: () => scope, onScope: () => () => {}, workspace: () => act.workspace, appId: () => APP, request, post: () => {}, onLocal: () => () => {}, hostEvent: (t, cb) => events.subscribe(t, cb), onVisibility: () => () => {} };
-  const r = await sdk.createCollabRoom(host, room, { presenceMs: 0 });
+  const r = await sdk.createCollabRoom(host, room, { presenceMs: 0, ...options });
   const statuses = [{ at: now(), status: r.status }];
   r.subscribe("status", (e) => statuses.push({ at: now(), status: e.status }));
   const queue = async () => (await kv.get(`collab/v1/t/${scope.key}/${room}/q`, act.workspace)) ?? [];
@@ -210,10 +225,10 @@ async function sdkRoom(h, room, { bareWorkspaceId = false } = {}) {
  * `mini.messages` as the app on host `h` has it: the real SDK (makeMessages) with the app token, the app's kv (where its
  * offline queue lives) and the host events socket. A second one on the same host is the same app reloaded.
  */
-async function sdkMessages(h) {
+async function sdkMessages(h, token = h.appToken) {
   const { json: tree } = await h.call("GET", "/api/v1/contexts");
   const self = tree.accounts.find((a) => a.id === h.acct).user.id;
-  const client = new sdk.HostClient(h.url, h.appToken, (u, i) => fetch(u, i));
+  const client = new sdk.HostClient(h.url, token, (u, i) => fetch(u, i));
   const request = async (method, path, body) => sdk.readJson(await client.raw(method, path, body));
   const caller = { request, cap: (c, op, args) => request("POST", `/api/v1/cap/${c}/${op}`, args ?? {}), capStream() { throw new Error("not used"); }, fetch: (p, i) => client.fetch(p, i) };
   const events = new sdk.EventsSocket(() => client.wsUrl("/api/v1/events"), WebSocket);
@@ -227,7 +242,7 @@ console.error = (...a) => { sdkLog.push({ at: new Date().toISOString(), text: re
 
 // ---- run state
 const people = {};
-let A, B, C, D, E, ORG, WS, opToken;
+let A, B, C, D, E, G, ORG, WS, opToken;
 const roomName = (s) => `${ROOM}-${s}-${run}`.slice(0, 64);
 const portalEpoch = async () => (await pcall("GET", `/orgs/${ORG}/events?since=0`, opToken)).epoch;
 async function portalUp() {
@@ -642,6 +657,66 @@ async function canvasUiLive() {
   } finally { await browser.close(); }
 }
 
+/**
+ * Moving a large frame, as Canvas writes it (apps/canvas/src/App.tsx `write`): A puts 300 shapes in a room, then commits
+ * moving all of them every 250 ms for 3 s (`room.batch(roomOps(before, after, ids))`, not awaited, with the app's own
+ * `validShape`), and once more on pointer up. B's open room must end on the final positions with no op refused. Records
+ * what that costs: requests, ops, 429 and 5xx answers on A, and the `?since=` refetches B makes for frames over 8 KB.
+ */
+async function canvasBigMove() {
+  const room = roomName("bigmove");
+  const N = 300, EVERY = 250, FOR = 3000, STEP = 7;
+  const m = (metrics.scenarios["canvas-big-move"] = { shapes: N, commitEveryMs: EVERY, dragMs: FOR });
+  const tally = () => ({ posts: 0, ops: 0, http429: 0, http5xx: 0, refetches: 0 });
+  const ca = tally(), cb = tally();
+  const sa = await sdkRoom(A, room, { count: ca, options: { validate: sdk.validShape } });
+  const sb = await sdkRoom(B, room, { count: cb, options: { validate: sdk.validShape } });
+  const refused = [], conflicts = [];
+  sa.room.subscribe("conflict", (e) => conflicts.push(e.id));
+  try {
+    must(sa.room.status === "live" && sb.room.status === "live", `rooms: A ${sa.room.status}, B ${sb.room.status}`);
+    const D = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+    const ids = Array.from({ length: N }, (_, i) => `e2e${run.slice(-6)}:${i + 1}`);
+    let doc = new Map();
+    const created = new Map(ids.map((id, i) => [id, { kind: "rect", parent: { id: "root", pos: D[1 + Math.floor(i / 61)] + D[1 + (i % 61)] }, x: (i % 20) * 60, y: Math.floor(i / 20) * 60, w: 50, h: 40, rot: 0, fill: "accent", stroke: "none" }]));
+    await sa.room.batch(sdk.roomOps(doc, created, ids));
+    doc = created;
+    await until("B to hold the 300 shapes", () => ids.every((id) => sb.room.get(id)), 20000, 50);
+    Object.assign(m, { createRequests: ca.posts, createRefetchesOnB: cb.refetches });
+    for (const c of [ca, cb]) Object.assign(c, tally());
+    // The drag: every 250 ms the app commits where everything is now, without waiting for the last commit.
+    const t0 = now(), writes = [];
+    let k = 0;
+    for (; ; k++) {
+      const dx = STEP * (k + 1);
+      const next = new Map([...created].map(([id, s]) => [id, { ...s, x: s.x + dx, y: s.y + Math.round(dx / 2) }]));
+      writes.push(sa.room.batch(sdk.roomOps(doc, next, ids)).catch((e) => refused.push(e?.code ?? String(e))));
+      doc = next;
+      const due = t0 + (k + 1) * EVERY;
+      if (due - t0 > FOR) break;
+      await sleep(Math.max(0, due - now()));
+    }
+    const tUp = now();
+    const final = doc;
+    await Promise.all(writes);
+    const settledOnA = r1(now() - tUp);
+    const same = (r, id) => { const e = r.room.get(id); const want = final.get(id); return e && !e.pending && e.value?.x === want.x && e.value?.y === want.y; };
+    const converged = await until("B's room to show every shape at its final place", () => ids.every((id) => same(sb, id)), Math.min(CONVERGE_MS, 30000), 50).then(() => r1(now() - tUp)).catch(() => null);
+    const docB = (await getRoom(B, room)).entries ?? {};
+    const wrongInDoc = ids.filter((id) => docB[id]?.value?.x !== final.get(id).x).length;
+    const wrongInRoom = ids.filter((id) => !same(sb, id)).length;
+    Object.assign(m, {
+      commits: k + 1, dragWallMs: r1(tUp - t0), settledOnAMs: settledOnA, convergedOnBMs: converged,
+      a: { ...ca, requestsPerSec: r1(ca.posts / ((tUp - t0) / 1000)) }, b: { refetches: cb.refetches, http429: cb.http429, http5xx: cb.http5xx },
+      refused: refused.length, conflicts: conflicts.length, pendingOnA: sa.room.entries().filter((e) => e.pending).length, wrongInDocB: wrongInDoc, wrongInRoomB: wrongInRoom,
+    });
+    must(refused.length === 0 && conflicts.length === 0, `${refused.length} commits refused (${[...new Set(refused)].join(", ")}), ${conflicts.length} conflicts`, m);
+    must(wrongInDoc === 0, `${wrongInDoc} shapes are not at their final place in the portal's doc`, m);
+    must(converged != null, `B's open room shows ${wrongInRoom} of ${N} shapes away from their final place`, m);
+    return { commits: m.commits, requests: ca.posts, ops: ca.ops, http429: ca.http429, refetchesOnB: cb.refetches, convergedOnBMs: converged };
+  } finally { sa.close(); sb.close(); }
+}
+
 // ---- messaging (mini.messages through /api/v1/messages to the portal). Needs an app that holds collab.messages: Canvas.
 let messagingProbe = null;
 async function needMessaging() {
@@ -825,6 +900,151 @@ async function messagesGrant() {
   return m;
 }
 
+// ---- bot mail on a real host: the Agent app, its MailWatcher in a real Agent view, and a scripted model (test only).
+const AGENT = "dev.mini.agent";
+/**
+ * An OpenAI-compatible model that streams like chat completions. A run started by a bot's first mail (hops 1) answers it
+ * with `mail_send` in its thread; anything else gets a plain answer, so the reply that reaches the first bot ends there.
+ */
+async function startMockModel() {
+  const calls = [];
+  const textOf = (c) => (typeof c === "string" ? c : Array.isArray(c) ? c.map((p) => p?.text ?? "").join("") : "");
+  const server = createHttpServer(async (req, res) => {
+    if (req.method === "GET" && req.url.endsWith("/models")) { res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify({ data: [{ id: "mock-agent-1" }] })); return; }
+    let raw = "";
+    for await (const c of req) raw += c;
+    const body = JSON.parse(raw || "{}");
+    const msgs = body.messages ?? [];
+    const user = textOf([...msgs].reverse().find((x) => x.role === "user")?.content);
+    const mailTool = (body.tools ?? []).map((t) => t.function?.name).find((n) => /(^|_)mail_send$/.test(n ?? ""));
+    const mail = /<mail from="([^"]+)" message="([^"]+)" hops="1"/.exec(user);
+    const plan = mail && mailTool && !msgs.some((x) => x.role === "tool") ? { tool: [mailTool, { replyTo: mail[2], body: `Got ${mail[2]}, thanks.` }] } : { text: "Done." };
+    calls.push({ at: now(), user, tools: (body.tools ?? []).map((t) => t.function?.name), plan });
+    const id = `chatcmpl_${calls.length}`;
+    res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
+    const send = (o) => res.write(`data: ${JSON.stringify({ id, object: "chat.completion.chunk", model: body.model, ...o })}\n\n`);
+    send({ choices: [{ index: 0, delta: { role: "assistant" } }] });
+    if (plan.text) send({ choices: [{ index: 0, delta: { content: plan.text } }] });
+    if (plan.tool) send({ choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id: `call_${calls.length}`, type: "function", function: { name: plan.tool[0], arguments: JSON.stringify(plan.tool[1]) } }] } }] });
+    send({ choices: [{ index: 0, delta: {}, finish_reason: plan.tool ? "tool_calls" : "stop" }] });
+    send({ choices: [], usage: { prompt_tokens: 500, completion_tokens: 20 } });
+    res.end("data: [DONE]\n\n");
+  });
+  await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
+  return { calls, port: server.address().port, close: () => new Promise((ok) => server.close(ok)) };
+}
+
+/**
+ * The user's own case: "the bots in our own installation can talk to each other and mail each other". A fresh person on
+ * the open portal, their own org, one host, the Agent with `collab.messages`, two bots. Bot 1 mails bot 2 through the SDK
+ * as the Agent does (`from: bot:<owner>/<bot1>`). Each stage has its own check: delivered to bot 2's mailbox, the event on
+ * the Agent's socket, the Agent view's MailWatcher claiming it, a run starting (a model call carrying the mail) and the
+ * reply stored once in the thread.
+ */
+async function messagesOwnBots() {
+  const CHROME = process.env.CHROME ?? (process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "/usr/bin/google-chrome");
+  if (!existsSync(CHROME)) throw new Inconclusive(`Chrome not found at ${CHROME} (set CHROME=): the MailWatcher runs only in an open Agent view`);
+  const pkg = resolve(root, "packages", `${AGENT}.minipkg`);
+  if (!existsSync(pkg)) throw new Inconclusive(`packages/${AGENT}.minipkg is missing: pack the Agent (node tools/pack-apps.mjs --apps agent)`);
+  const m = (metrics.scenarios["messages-own-bots"] = { stages: {} });
+  const stage = (name, v) => { m.stages[name] = v; say(`own-bots: ${name} ${typeof v === "object" ? JSON.stringify(v) : v}`); };
+  // 1. A person alone on the portal: registers, makes their own org and workspace, joins one host to it.
+  G ??= await startHost("G");
+  people.gina = { email: `gina-${run}@collab-e2e.test`, name: "Gina", password: secret(randomBytes(12).toString("base64url")), register: true };
+  await joinHost(G, people.gina, {});
+  const pr = (method, path, body) => G.call(method, `/api/v1/portal/${G.acct}/${path}`, body).then((r) => r.json);
+  const org = (await pr("POST", "orgs", { name: "Gina Bots", slug: `gina-${run}` })).org.id;
+  const ws = (await pr("POST", `orgs/${org}/workspaces`, { name: "Bots" })).workspace.id;
+  await G.call("POST", `/api/v1/accounts/${G.acct}/refresh`, {});
+  await enterWorkspace(G, org, ws);
+  const owner = await userOf(G);
+  // 2. The Agent, with collab.messages granted at install.
+  const { json: inst } = await G.call("POST", "/api/v1/apps/install", { source: { kind: "file", path: pkg } });
+  const asked = inst.status === "review" ? inst.review.capabilities.filter((c) => !c.autoGranted).map((c) => c.id) : [];
+  if (inst.status === "review") await G.call("POST", "/api/v1/apps/install/confirm", { reviewId: inst.review.id, grants: asked });
+  const agentToken = secret((await G.call("POST", `/api/v1/apps/${AGENT}/token`, {})).json.token);
+  const probe = await G.call("GET", `/api/v1/messages/conversations?account=${enc(G.acct)}&org=${enc(org)}`, undefined, { token: agentToken, allow: ["*"] });
+  stage("grant", { asked: asked.includes("collab.messages"), messagesStatus: probe.status });
+  must(probe.status === 200, `the Agent cannot use team messages: ${probe.status} ${probe.json?.error?.code ?? ""}`, m);
+  // 3. A model: the scripted one, as the host's default provider.
+  const model = await startMockModel();
+  const browser = await (await import("playwright-core")).chromium.launch({ executablePath: CHROME, args: ["--no-sandbox"] });
+  const agentRec = await recorder(G, agentToken);
+  const ma = await sdkMessages(G, agentToken);
+  try {
+    await G.call("POST", "/api/v1/models/providers", { id: "mock", kind: "openai_compatible", baseUrl: `http://127.0.0.1:${model.port}/v1`, models: ["mock-agent-1"], default: true });
+    // 4. Two bots of the owner, made the way another app would (agent.bot.create.v1).
+    const bot = async (title) => {
+      const { json } = await G.call("POST", "/api/v1/actions/invoke", { action: "agent.bot.create.v1", input: { title, role: `${title} for the e2e`, mode: "ask" }, waitMs: 30000 });
+      must(json.status === "ok" && json.output?.conversationId, `could not make bot ${title}: ${JSON.stringify(json).slice(0, 300)}`);
+      return json.output.conversationId;
+    };
+    const [id1, id2] = [await bot("Scout"), await bot("Critic")];
+    const b1 = `bot:${owner}/${id1}`, b2 = `bot:${owner}/${id2}`;
+    // 5. The Agent open in the real shell: its view runs the MailWatcher. Its Mail page shows bot 2's address (team scope).
+    const page = await browser.newPage({ viewport: { width: 1280, height: 860 } });
+    await page.goto(G.url);
+    await page.getByRole("complementary", { name: "Sidebar" }).waitFor({ timeout: 30000 });
+    const fav = page.getByRole("toolbar", { name: "Favourites and apps" }).getByRole("button", { name: "Agent", exact: true });
+    if (await fav.count()) await fav.click({ timeout: 15000 });
+    else { await page.getByRole("button", { name: /All apps/ }).first().click(); await page.getByRole("dialog").getByRole("button", { name: "Agent", exact: true }).first().click({ timeout: 15000 }); }
+    const frame = await until("the Agent frame", () => page.frames().filter((x) => x !== page.mainFrame() && !x.isDetached() && x.url().includes(`/apps/${AGENT}/`)).at(-1), 30000, 100);
+    await frame.waitForSelector("#ag-input", { timeout: 30000 });
+    await frame.getByRole("button", { name: "Bot mail" }).click({ timeout: 15000 });
+    const shown = await frame.waitForSelector(`code:has-text("${b2}")`, { timeout: 15000 }).then(() => true).catch(() => false);
+    stage("view", { addressShown: shown });
+    if (!shown) await page.screenshot({ path: join(out, "messages-own-bots-view.png") });
+    must(shown, "the Agent's Mail page does not show bot 2's address: the view has no team scope or no grant", m);
+    // The host's feed must be live before the mail, or the event that wakes the watcher is lost (the watcher has no poll).
+    m.feedLiveMs = await feedsLive(roomName("own-bots"), [[G, G]]);
+    // 6. Bot 1 mails bot 2, through the SDK as the Agent sends it.
+    const t = now();
+    const sent = await ma.api.mail.send({ from: b1, to: [b2], subject: `Hello from Scout ${run}`, body: "Can you look over today's draft?" });
+    must(!sent.pending && sent.hops === 1, `the mail was not stored as bot 1's first message: ${JSON.stringify(sent)}`, m);
+    const box = await ma.api.mail.inbox({ as: b2 });
+    const item = box.find((x) => x.id === sent.conversation);
+    stage("delivered", { inBot2Mailbox: !!item, members: item?.members });
+    must(item && item.members.includes(b1) && item.members.includes(b2), "the mail is not in bot 2's mailbox", m);
+    const ev = await agentRec.wait("the Agent's socket to carry the mail", (e) => e.type === "portal.message.created" && e.data?.message?.id === sent.id, 10000, t).catch(() => null);
+    stage("event", ev ? { onAgentSocketMs: r1(ev.at - t) } : "missing");
+    must(ev, "the host did not deliver portal.message.created to the Agent's app socket", m);
+    // 7. The watcher claims it in the Agent's kv, and a run starts: the model is called with the mail.
+    const kvGet = async (key) => (await G.call("POST", "/api/v1/cap/storage.kv/get", { key }, { token: agentToken })).json?.value;
+    const record = async (botId, id) => (await kvGet(`bot-mail:${botId}`))?.find?.((r) => r.id === id);
+    const claimed = await until("bot 2's MailWatcher to claim the mail", () => record(id2, sent.id), 20000, 100).then((r) => ({ r, ms: r1(now() - t) })).catch(() => null);
+    stage("claimed", claimed ? { state: claimed.r.state, ms: claimed.ms } : "never");
+    must(claimed, "the Agent view's MailWatcher never claimed the mail (no bot-mail record)", m);
+    must(claimed.r.state !== "waiting", "mail from the owner's own bot is waiting for approval", m);
+    const started = await until("the run to start", async () => { const r = await record(id2, sent.id); return r?.runId ? r : null; }, 30000, 100).catch(() => null);
+    const call = await until("the model to be called with the mail", () => model.calls.find((c) => c.user.includes("Can you look over today's draft?")), 30000, 100).catch(() => null);
+    const runRec = started?.runId ? await kvGet(`run:${started.runId}`) : null;
+    stage("run", { runId: !!started?.runId, runStatus: runRec?.status ?? null, runError: runRec?.error?.slice?.(0, 200) ?? null, modelCalled: !!call, mailTool: call?.plan?.tool?.[0] ?? null, tools: call?.tools?.length ?? 0 });
+    must(started?.runId, `no run started for the mail (record ${JSON.stringify(await record(id2, sent.id))})`, m);
+    must(call, `the run never called the model (run ${runRec?.status ?? "?"}: ${runRec?.error ?? ""}; model calls ${model.calls.length})`, m);
+    must(call.plan.tool, `the run was not offered mail_send (tools: ${call.tools.join(", ").slice(0, 300)})`, m);
+    // 8. The run answers in the thread from bot 2's address: stored once, recorded once.
+    const ended = await until("the run to end", async () => { const r = await record(id2, sent.id); return r?.state === "done" ? r : null; }, 60000, 200).catch(() => null);
+    await sleep(1500);
+    const thread = (await ma.api.open(sent.conversation).history()).filter((x) => !x.pending);
+    const replies = thread.filter((x) => x.from === b2);
+    const run2 = ended?.runId ? await kvGet(`run:${ended.runId}`) : null;
+    stage("reply", { runStatus: ended?.runStatus ?? null, recordedReplies: ended?.replies?.length ?? 0, storedReplies: replies.length, hops: replies[0]?.hops ?? null, replyTo: replies[0]?.replyTo === sent.id, runInThreadChat: !!run2 && run2.conversationId !== id2 });
+    must(ended, `the run never ended (record ${JSON.stringify(await record(id2, sent.id))})`, m);
+    must(replies.length === 1 && ended.replies?.length === 1, `bot 2's reply is stored ${replies.length} times and recorded ${ended.replies?.length ?? 0} times`, m);
+    must(replies[0].hops === 2 && replies[0].replyTo === sent.id, `the reply is hop ${replies[0].hops}, replyTo ${replies[0].replyTo}`, m);
+    // The reply reaches bot 1, which is the owner's too: it starts bot 1, whose run answers nothing (the script), and stops.
+    const back = await until("bot 1 to handle the reply", async () => { const r = await record(id1, replies[0].id); return r?.state === "done" ? r : null; }, 60000, 200).catch(() => null);
+    stage("bot1", back ? { state: back.state, replies: back.replies?.length ?? 0 } : "not handled");
+    m.messagesInThread = (await ma.api.open(sent.conversation).history()).filter((x) => !x.pending).length;
+    must(m.messagesInThread === 2, `the thread holds ${m.messagesInThread} messages, not the mail and one reply`, m);
+    m.modelCalls = model.calls.length;
+    return { feedLiveMs: m.feedLiveMs, ...m.stages };
+  } catch (e) {
+    for (const [i, p] of browser.contexts().flatMap((c) => c.pages()).entries()) await p.screenshot({ path: join(out, `messages-own-bots-fail-${i}.png`) }).catch(() => {});
+    throw e;
+  } finally { ma.close(); agentRec.close(); await browser.close(); await model.close(); }
+}
+
 const SCENARIOS = [
   // latency first: it must not run on a portal that was just restarted (cold caches, reconnecting hosts)
   { name: "latency", run: latency },
@@ -833,6 +1053,7 @@ const SCENARIOS = [
   { name: "sdk-live-peer-write", run: sdkLivePeerWrite },
   { name: "notes-ui-live", run: notesUiLive },
   { name: "canvas-ui-live", run: canvasUiLive },
+  { name: "canvas-big-move", run: canvasBigMove },
   { name: "standalone-org", run: standaloneOrg },
   { name: "portal-restart", run: portalRestart },
   { name: "offline-reconnect", run: offlineReconnect },
@@ -841,6 +1062,7 @@ const SCENARIOS = [
   { name: "messages-mention", run: messagesMention },
   { name: "messages-offline-once", run: messagesOfflineOnce },
   { name: "messages-bot-loop", run: messagesBotLoop },
+  { name: "messages-own-bots", run: messagesOwnBots },
   { name: "messages-nonmember", run: messagesNonmember },
   { name: "messages-grant", run: messagesGrant },
 ];
@@ -899,10 +1121,10 @@ try {
   checks.push({ name: "harness", status: "fail", ms: 0, error: redact(e.stack?.split("\n").slice(0, 4).join(" | ") ?? e) });
   say(`harness stopped: ${redact(e.message)}`);
 } finally {
-  for (const h of [A, B, C, D, E]) { h?.rec?.close(); h?.shellRec?.close(); }
+  for (const h of [A, B, C, D, E, G]) { h?.rec?.close(); h?.shellRec?.close(); }
   for (const p of procs) await stop(p);
   for (const p of portal.logs) writeFileSync(join(out, `portal-${portal.logs.indexOf(p) + 1}.log`), redact(p.log.replace(/\x1b\[[0-9;]*m/g, "").split("\n").slice(-400).join("\n")));
-  for (const h of [A, B, C, D, E]) if (h) writeFileSync(join(out, `host-${h.label}.log`), redact(h.p.log.replace(/\x1b\[[0-9;]*m/g, "").split("\n").slice(-400).join("\n")));
+  for (const h of [A, B, C, D, E, G]) if (h) writeFileSync(join(out, `host-${h.label}.log`), redact(h.p.log.replace(/\x1b\[[0-9;]*m/g, "").split("\n").slice(-400).join("\n")));
   // the log files (more detail than the console with MINI_LOG=debug), scrubbed like everything else
   for (const p of procs) {
     const dir = join(p.home, "logs");
@@ -919,7 +1141,7 @@ metrics.meta.finishedAt = new Date().toISOString();
 metrics.sdkConsole = sdkLog.slice(0, 50);
 // what each host's events socket delivered to the app token, by type (diagnosis when a feed check fails)
 const byType = (rec) => rec?.frames.reduce((m, f) => ({ ...m, [f.ev.type]: (m[f.ev.type] ?? 0) + 1 }), {}) ?? null;
-metrics.eventFrames = Object.fromEntries([A, B, C, D, E].filter((h) => h?.rec).map((h) => [h.label, { app: byType(h.rec), shell: byType(h.shellRec) }]));
+metrics.eventFrames = Object.fromEntries([A, B, C, D, E, G].filter((h) => h?.rec).map((h) => [h.label, { app: byType(h.rec), shell: byType(h.shellRec) }]));
 writeFileSync(join(out, "metrics.json"), redact(JSON.stringify(metrics, null, 2)));
 writeFileSync(join(out, "checks.json"), redact(JSON.stringify(checks, null, 2)));
 const L = metrics.scenarios.latency;
@@ -945,6 +1167,9 @@ if (O?.queueWhileDown) lines.push(`offline-reconnect: queue while down ${JSON.st
 const MM = metrics.scenarios["messages-mention"], MO = metrics.scenarios["messages-offline-once"], MB = metrics.scenarios["messages-bot-loop"], MN = metrics.scenarios["messages-nonmember"], MG = metrics.scenarios["messages-grant"];
 if (MM?.onBSocketMs != null) lines.push("", `messages-mention: one canvas channel ${MM.channel?.title} (open ${MM.channel?.open}, ${MM.channel?.members} members); A's message on B's app socket after ${MM.onBSocketMs} ms; B's notification ${MM.notification?.kind}`);
 if (MO?.storedCopies != null) lines.push(`messages-offline-once: queued with the portal down, stored ${MO.storedMs} ms after the restart, in A's open chat ${MO.shownOnAMs} ms; delivered by two app instances plus one raw resend of the same clientId: ${MO.storedCopies} stored, shown ${MO.shownOnA} time(s) on A (${MO.eventsOnA} live event, else by the resync)`);
+const BM = metrics.scenarios["canvas-big-move"], OB = metrics.scenarios["messages-own-bots"];
+if (BM?.commits) lines.push("", `canvas-big-move: ${BM.shapes} shapes moved by ${BM.commits} commits over ${BM.dragWallMs} ms: A sent ${BM.a.posts} requests (${BM.a.requestsPerSec}/s, ${BM.a.ops} ops), ${BM.a.http429} answered 429, ${BM.a.http5xx} 5xx; B refetched ${BM.b.refetches} times; ${BM.refused} commits refused, ${BM.conflicts} conflicts; A settled ${BM.settledOnAMs} ms and B showed every final position ${BM.convergedOnBMs ?? "never"} ms after pointer up`);
+if (OB?.stages) lines.push(`messages-own-bots: ${Object.entries(OB.stages).map(([k, v]) => `${k} ${typeof v === "object" ? JSON.stringify(v) : v}`).join("; ")}`);
 if (MB?.hops) lines.push(`messages-bot-loop: fresh mails between two bots, hops ${MB.hops.join(",")}; the 9th ${MB.ninth?.status} ${MB.ninth?.code}; after a person wrote, the bot's next is hop ${MB.afterPerson}`);
 if (MN?.history) lines.push(`messages-nonmember: Dana (same workspace, not a member): app events ${MN.eventsOnDanaApp}, shell frames ${MN.framesOnDanaShell}; history ${MN.history.join(" ")}; get ${MN.get.join(" ")}; listed ${MN.listed}; send ${MN.send.join(" ")}; leave ${MN.leave?.join(" ")}`);
 if (MG?.undeclared) lines.push(`messages-grant: ${MG.undeclared.app} (never asked) ${MG.undeclared.status} ${MG.undeclared.code}${MG.declined ? `; ${MG.declined.app} (declined) ${MG.declined.status} ${MG.declined.code}` : ""}`);
