@@ -772,9 +772,16 @@ impl OrgEvent {
 
     /// The payload of the host event `portal.event`.
     pub fn host_payload(&self, account: &str, org: &str, me: Option<&str>) -> Value {
+        // A message body travels only on `portal.message.created`, which needs `collab.messages`; first-party apps get this
+        // copy without that grant, so it only says that a conversation moved.
+        let detail = if self.action == "message.created" {
+            json!({ "conversation": self.detail["conversation"], "seq": self.detail["seq"], "kind": self.detail["kind"] })
+        } else {
+            self.detail.clone()
+        };
         let mut m = json!({
             "account": account, "orgId": org, "seq": self.seq, "ts": self.ts, "action": self.action,
-            "actorId": self.actor_id, "detail": self.detail,
+            "actorId": self.actor_id, "detail": detail,
         });
         for (k, v) in [("workspaceId", &self.workspace_id), ("projectId", &self.project_id), ("targetType", &self.target_type), ("targetId", &self.target_id)] {
             if let Some(v) = v {
@@ -1148,7 +1155,7 @@ async fn open_event_stream(state: &S, acct: &AccountRow, org: &str, cursor: Opti
 async fn resync_org(state: &S, live: &[String], account: &str, org: &str, cursor: u64, epoch: Option<i64>) -> MiniResult<()> {
     refresh_me(state, account).await?;
     if let Some(epoch) = epoch { set_event_epoch(state, account, org, epoch, cursor); } else { set_event_cursor(state, account, org, cursor); }
-    emit_live(state, live, "portal.resync", json!({ "account": account, "orgId": org, "seq": cursor }));
+    emit_resync(state, live, json!({ "account": account, "orgId": org, "seq": cursor }));
     emit_invalidate(state, live, account, org, &Effects::all(), cursor);
     Ok(())
 }
@@ -1396,7 +1403,7 @@ pub async fn poll_org_events(state: &S, acct: &AccountRow, org_id: &str) -> Mini
             out.since = Some(out.cursor);
             out.resynced = true;
             if let Some(epoch) = epoch { set_event_epoch(state, &acct.id, org_id, epoch, out.cursor); } else { set_event_cursor(state, &acct.id, org_id, out.cursor); }
-            emit_live(state, &live, "portal.resync", json!({ "account": acct.id, "orgId": org_id, "seq": out.cursor }));
+            emit_resync(state, &live, json!({ "account": acct.id, "orgId": org_id, "seq": out.cursor }));
             emit_invalidate(state, &live, &acct.id, org_id, &Effects::all(), out.cursor);
             break;
         }
@@ -1456,6 +1463,14 @@ fn emit_live(state: &S, live: &[String], kind: &str, payload: Value) {
     state.emit(Event::new(kind, payload.clone()));
     for app in live {
         state.emit(Event::new(kind, payload.clone()).for_app(app));
+    }
+}
+
+/// `portal.resync` also reaches the apps holding `collab.messages`: their send queues and open conversations catch up on it.
+fn emit_resync(state: &S, live: &[String], payload: Value) {
+    emit_live(state, live, "portal.resync", payload.clone());
+    for app in message_apps(state).into_iter().filter(|a| !live.contains(a)) {
+        state.emit(Event::new("portal.resync", payload.clone()).for_app(&app));
     }
 }
 
@@ -1762,6 +1777,17 @@ mod tests {
         assert_eq!((p["seq"].as_u64(), p["data"]["seq"].as_u64(), p["data"]["message"]["id"].as_str(), p["mine"].as_bool()), (Some(9), Some(3), Some("msg_1"), Some(false)));
         // a collab event is not a message
         emit_message(s, &ev("task.move", Some("ws_1"), None), "acc_1", "org_1", None);
+        assert!(rx.try_recv().is_err());
+
+        // The general feed copy (first-party apps get it without the grant) never carries the body.
+        let feed = created.host_payload("acc_1", "org_1", None);
+        assert_eq!(feed["detail"], json!({"conversation": "cnv_1", "seq": 3, "kind": "channel"}));
+        assert!(!feed.to_string().contains("hi"));
+
+        // A resync reaches the grant holders too, so their queues flush on it.
+        emit_resync(s, &[], json!({"account": "acc_1", "orgId": "org_1", "seq": 9}));
+        let (a, b) = (rx.try_recv().unwrap(), rx.try_recv().unwrap());
+        assert_eq!((a.kind.as_str(), a.app_id.as_deref(), b.app_id.as_deref()), ("portal.resync", None, Some("dev.acme.chat")));
         assert!(rx.try_recv().is_err());
     }
 
