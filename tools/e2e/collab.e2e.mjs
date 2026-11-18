@@ -1171,8 +1171,10 @@ async function fedLoopback() {
   const m = (metrics.scenarios["fed-loopback"] = {});
   const L = await startFedPortal("L", { insecure: false });
   const [acme, beta] = [`lacme-${run}`, `lbeta-${run}`];
-  const alice = await fedPerson(L, "lalice", acme, [`local/${beta}`]);
+  const alice = await fedPerson(L, "lalice", acme, []);
   const bob = await fedPerson(L, "lbob", beta, [`local/${acme}`]);
+  // An entry for an org here names one that exists (it is stored by the org's id), so acme allows beta once beta is there.
+  await fcall(L, "PUT", `/orgs/${alice.org}/federation`, alice.token, { enabled: true, allow: [`local/${beta}`], deny: [] });
   const title = `Across orgs ${run}`;
   let t = now();
   const conv = await fopen(alice, { kind: "mail", title, members: [`user:${bob.user}`] });
@@ -1269,16 +1271,22 @@ function fedSigner(inbox, key, keyid) {
   };
 }
 
+/** Portal `fp`'s own signing key, read from its key file, and its key id. */
+function fedKey(fp) {
+  const file = JSON.parse(readFileSync(join(fp.data, "federation-keys.json"), "utf8"));
+  const k = file.keys.find((x) => !x.notAfter);
+  secret(k.secret);
+  const key = createPrivateKey({ key: Buffer.concat([Buffer.from("302e020100300506032b657004220420", "hex"), Buffer.from(k.secret, "base64")]), format: "der", type: "pkcs8" });
+  return { key, keyid: `${fp.host}#${k.id}` };
+}
+
 /** Portal A's real key, signing for a sender on another host Y: B refuses it. */
 async function fedSpoof() {
   const m = (metrics.scenarios["fed-spoof"] = {});
   const { A1, B2, alice, bob } = await fedPortals();
   await fedUp(B2);
-  const file = JSON.parse(readFileSync(join(A1.data, "federation-keys.json"), "utf8"));
-  const k = file.keys.find((x) => !x.notAfter);
-  secret(k.secret);
-  const key = createPrivateKey({ key: Buffer.concat([Buffer.from("302e020100300506032b657004220420", "hex"), Buffer.from(k.secret, "base64")]), format: "der", type: "pkcs8" });
-  const post = fedSigner(`${B2.url}/fed/v1/inbox`, key, `${A1.host}#${k.id}`);
+  const { key, keyid } = fedKey(A1);
+  const post = fedSigner(`${B2.url}/fed/v1/inbox`, key, keyid);
   const delivery = (n, from, origin = A1.host) => ({
     v: 1, origin, org: alice.slug, to: [`user:${bob.user}@${B2.host}`],
     conversation: { id: `${A1.host}/cnv_spoof${n}${run}`, kind: "mail", title: `Spoof ${n} ${run}` },
@@ -1298,6 +1306,93 @@ async function fedSpoof() {
   must(cases.otherKey.status === 401 && cases.otherKey.json?.error?.detail?.code === "bad_signature", "a signature by another key was not refused", m);
   const titles = (await fmail(bob)).map((x) => x.title);
   must(titles.includes(`Spoof 0 ${run}`) && !titles.some((x) => /^Spoof [1-4] /.test(x)), "a refused delivery reached Bob", titles);
+  return m;
+}
+
+/**
+ * Alice (on A) is in Bob's conversation on B and names Carol, Bob's colleague, as a recipient: the conversation started on B,
+ * so only B decides who is in it. Bob gets the message; Carol is refused and reads nothing, earlier or later.
+ */
+async function fedNoWiden() {
+  const m = (metrics.scenarios["fed-no-widen"] = {});
+  const { A1, B2, alice, bob } = await fedPortals();
+  await fedUp(B2);
+  const email = `fcarol-${run}@fed-e2e.test`, password = secret(randomBytes(12).toString("base64url"));
+  const inviteToken = secret((await fcall(B2, "POST", `/orgs/${bob.org}/invites`, bob.token, { email, role: "member", workspaceIds: [] })).json.token);
+  const reg = (await fcall(B2, "POST", "/auth/register", null, { email, name: "fcarol", password, inviteToken })).json;
+  const carol = { token: secret(reg.token), user: reg.user.id };
+  const [aliceThere, bobThere, carolThere] = [`user:${alice.user}@${A1.host}`, `user:${bob.user}@${B2.host}`, `user:${carol.user}@${B2.host}`];
+  const own = await fopen(bob, { kind: "mail", title: `Private ${run}`, members: [aliceThere] });
+  await fsend(bob, own, { body: "For Alice only" });
+  const { key, keyid } = fedKey(A1);
+  const post = fedSigner(`${B2.url}/fed/v1/inbox`, key, keyid);
+  const r = await post({
+    v: 1, origin: A1.host, org: alice.slug, to: [bobThere, carolThere],
+    conversation: { id: `${B2.host}/${own}`, kind: "mail" },
+    message: { id: `${A1.host}/msg_widen${run}`, from: aliceThere, body: "Adding Carol", hops: 0, at: Date.now() },
+  });
+  m.answer = { status: r.status, accepted: r.json?.accepted?.length, refused: r.json?.refused?.map((x) => x.code) };
+  must(r.status === 200 && r.json.accepted.length === 1 && r.json.accepted[0] === bobThere, "Bob did not get Alice's message", r.json);
+  must(r.json.refused.length === 1 && r.json.refused[0].to === carolThere && r.json.refused[0].code === "not_a_member", "Carol was not refused as not_a_member", r.json);
+  const seen = await fcall(B2, "GET", `/orgs/${bob.org}/conversations/${own}/messages`, carol.token, undefined, [403]);
+  m.carolReads = seen.status;
+  must(seen.status === 403 && seen.json?.error?.detail?.code === "not_a_member", "Carol can read Bob's conversation", seen.json);
+  must((await fhistory(bob, own)).map((x) => x.body).join("|") === "For Alice only|Adding Carol", "Bob's conversation does not hold both messages");
+  // A direct message keeps its two, whoever names a third.
+  const dm = await fopen(bob, { kind: "dm", members: [aliceThere] });
+  const d = await post({
+    v: 1, origin: A1.host, org: alice.slug, to: [carolThere], conversation: { id: `${B2.host}/${dm}`, kind: "dm" },
+    message: { id: `${A1.host}/msg_widendm${run}`, from: aliceThere, body: "Hi Carol", hops: 0, at: Date.now() },
+  });
+  must(d.status === 200 && d.json?.refused?.[0]?.code === "not_a_member", "a third person was let into a direct message", d.json);
+  m.dmRefused = d.json.refused[0].code;
+  return m;
+}
+
+/**
+ * Eight requests naming a portal that accepts connections and never answers hold B's key fetches. A portal whose keys B
+ * has cached is still answered at once: a fetch slot is taken only to fetch.
+ */
+async function fedLockout() {
+  const m = (metrics.scenarios["fed-lockout"] = {});
+  const { A1, B2, alice, bob } = await fedPortals();
+  await fedUp(B2);
+  const held = [];
+  const tarpit = createServer((sock) => { held.push(sock); sock.on("error", () => {}); });
+  await new Promise((ok) => tarpit.listen(0, ok));
+  // `localhost`, a registrable name of its own, so these fetches do not share B's per-domain budget with A on 127.0.0.1
+  const tarpitHost = `localhost:${tarpit.address().port}`;
+  const bobAllows = [`${A1.host}/${alice.slug}`];
+  try {
+    // B admits the tarpit too, so the requests pass every check before the fetch and really hold the slots.
+    await fcall(B2, "PUT", `/orgs/${bob.org}/federation`, bob.token, { enabled: true, allow: [...bobAllows, tarpitHost], deny: [] });
+    const { key, keyid } = fedKey(A1);
+    const post = fedSigner(`${B2.url}/fed/v1/inbox`, key, keyid);
+    const delivery = (n) => ({
+      v: 1, origin: A1.host, org: alice.slug, to: [`user:${bob.user}@${B2.host}`],
+      conversation: { id: `${A1.host}/cnv_lock${n}${run}`, kind: "mail", title: `Lockout ${n} ${run}` },
+      message: { id: `${A1.host}/msg_lock${n}${run}`, from: `user:${alice.user}@${A1.host}`, body: `lockout ${n}`, hops: 0, at: Date.now() },
+    });
+    must((await post(delivery(0))).status === 200, "A's first delivery (its keys are cached from now on) was not accepted");
+    const slowPost = fedSigner(`${B2.url}/fed/v1/inbox`, generateKeyPairSync("ed25519").privateKey, `${tarpitHost}#k`);
+    const t0 = now();
+    const slow = Array.from({ length: 8 }, (_, i) => slowPost(delivery(100 + i)).then((r) => r.status, () => 0));
+    await sleep(700);
+    const t = now();
+    const legit = await post(delivery(1));
+    m.cachedPeerMs = r1(now() - t);
+    must(legit.status === 200, `A was answered ${legit.status} while the tarpit held B's key fetches`, legit.json);
+    must(m.cachedPeerMs < 2000, `A waited ${m.cachedPeerMs} ms behind the tarpit`, m);
+    m.tarpit = await Promise.all(slow);
+    m.tarpitMs = r1(now() - t0);
+    must(m.tarpit.every((s) => s === 401 || s === 429), "a request naming the tarpit was accepted", m);
+    must(held.length >= 1, "no fetch ever reached the tarpit, so nothing was held", m);
+    m.held = held.length;
+  } finally {
+    for (const sock of held) sock.destroy();
+    tarpit.close();
+    await fcall(B2, "PUT", `/orgs/${bob.org}/federation`, bob.token, { enabled: true, allow: bobAllows, deny: [] }).catch(() => {});
+  }
   return m;
 }
 
@@ -1400,6 +1495,8 @@ const SCENARIOS = [
   { name: "fed-loopback", run: fedLoopback },
   { name: "fed-two-portals", run: fedTwoPortals },
   { name: "fed-spoof", run: fedSpoof },
+  { name: "fed-no-widen", run: fedNoWiden },
+  { name: "fed-lockout", run: fedLockout },
   { name: "fed-bot-remote", run: fedBotRemote },
 ];
 
@@ -1515,6 +1612,9 @@ const FL = metrics.scenarios["fed-loopback"], FT = metrics.scenarios["fed-two-po
 if (FL?.deliveredMs != null) lines.push(`fed-loopback: acme -> beta on one portal ${FL.deliveredMs} ms, answer back ${FL.answerMs} ms; feeds carried only their own org (${FL.feeds?.acme} / ${FL.feeds?.beta} events)`);
 if (FT?.mailMs != null) lines.push(`fed-two-portals: mail A -> B ${FT.mailMs} ms, answer ${FT.answerMs} ms, DM round trip ${FT.dmRoundTripMs} ms; B killed while A sent: stored ${FT.storedAfterRestartMs} ms after restart, ${FT.copiesAfterRestart} copy`);
 if (FS?.results) lines.push(`fed-spoof: ${Object.entries(FS.results).map(([k, v]) => `${k} ${v}`).join("; ")}`);
+const FW = metrics.scenarios["fed-no-widen"], FK = metrics.scenarios["fed-lockout"];
+if (FW?.answer) lines.push(`fed-no-widen: ${JSON.stringify(FW.answer)}; Carol reads ${FW.carolReads}; a DM's third ${FW.dmRefused}`);
+if (FK?.cachedPeerMs != null) lines.push(`fed-lockout: cached peer answered in ${FK.cachedPeerMs} ms while 8 tarpit lookups were held (${FK.held} connections; they ended ${FK.tarpit?.join(",")} after ${FK.tarpitMs} ms)`);
 if (FB?.stages) lines.push(`fed-bot-remote: ${Object.entries(FB.stages).map(([k, v]) => `${k} ${typeof v === "object" ? JSON.stringify(v) : v}`).join("; ")}`);
 if (MG?.undeclared) lines.push(`messages-grant: ${MG.undeclared.app} (never asked) ${MG.undeclared.status} ${MG.undeclared.code}${MG.declined ? `; ${MG.declined.app} (declined) ${MG.declined.status} ${MG.declined.code}` : ""}`);
 writeFileSync(join(out, "summary.txt"), redact(lines.join("\n")) + "\n");
