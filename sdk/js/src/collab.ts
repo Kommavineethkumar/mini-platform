@@ -476,6 +476,9 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
     if (name !== room) return null;
     const app = slash > 0 ? target.slice(0, slash) : typeof e.appId === "string" ? e.appId : "";
     if (app && ctx.appId && app !== ctx.appId) return null;
+    // Workspace ids are compared bare (the host sends them so), so two accounts' workspaces of one name only differ here.
+    const account = typeof e.account === "string" ? e.account : typeof d.account === "string" ? d.account : undefined;
+    if (account !== undefined && scope.account && account !== scope.account) return null;
     const key = e.scopeKey ?? d.scopeKey;
     if (key !== undefined) return key === scope.key ? d : null;
     const s = isRecord(e.scope) ? e.scope : null;
