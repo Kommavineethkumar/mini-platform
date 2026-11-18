@@ -190,6 +190,7 @@ fn remove_member(
             return Ok(());
         }
         tx.remove_scope_member(MemberScope::Workspace, &r.scope_id, user_id)?;
+        super::people::drop_stale_leads(tx, Some(user), &r.scope_id, None)?;
     } else if let Some(mut member) = tx.org_member(&r.org_id, user_id)? {
         if member.status == MemberStatus::Removed {
             return Ok(());
@@ -210,6 +211,9 @@ fn remove_member(
         member.transfer_to = None;
         tx.upsert_org_member(&member)?;
         tx.remove_user_from_org_scopes(&r.org_id, user_id)?;
+        for w in tx.workspaces_for_org(&r.org_id)? {
+            super::people::drop_stale_leads(tx, Some(user), &w.id, None)?;
+        }
     }
     audit(
         tx,

@@ -191,6 +191,47 @@ pub fn leave_reporting_line(tx: &mut dyn Tx, actor: Option<&User>, m: &mut OrgMe
     Ok(())
 }
 
+/// Leads follow membership: a workspace's lead who is no longer one of its active members, and a project's lead who
+/// can no longer see the project, are cleared. `left_project` names people just taken off a project: its lead role goes
+/// with them even when the workspace still lets them see it. Reads the rows as they are, so a repeat is a no-op.
+pub fn drop_stale_leads(
+    tx: &mut dyn Tx,
+    actor: Option<&User>,
+    ws_id: &str,
+    left_project: Option<(&str, &[String])>,
+) -> MiniResult<()> {
+    let Some(mut w) = tx.workspace_by_id(ws_id)? else {
+        return Ok(());
+    };
+    if let Some(lead) = w.lead_user_id.clone() {
+        let active = tx.org_member(&w.org_id, &lead)?.is_some_and(|m| m.status == MemberStatus::Active);
+        if !active || tx.scope_member_role(MemberScope::Workspace, ws_id, &lead)?.is_none() {
+            w.lead_user_id = None;
+            tx.update_workspace(&w)?;
+            audit(tx, Some(&w.org_id), actor, "workspace.update", "workspace", &w.id,
+                json!({"name": w.name, "workspaceId": w.id, "leadUserId": null, "leadLeft": lead}))?;
+        }
+    }
+    for mut p in tx.projects_for_workspace(ws_id)? {
+        let Some(lead) = p.lead_user_id.clone() else {
+            continue;
+        };
+        let taken_off = left_project.is_some_and(|(id, users)| id == p.id && users.contains(&lead));
+        let sees = !taken_off
+            && match tx.user_by_id(&lead)? {
+                Some(u) => perm::can(tx, &u, Perm::ViewProject, &Target::Project(p.id.clone()))?,
+                None => false,
+            };
+        if !sees {
+            p.lead_user_id = None;
+            tx.update_project(&p)?;
+            audit(tx, Some(&p.org_id), actor, "project.update", "project", &p.id,
+                json!({"name": p.name, "workspaceId": p.workspace_id, "projectId": p.id, "leadUserId": null, "leadLeft": lead}))?;
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

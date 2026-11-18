@@ -348,7 +348,11 @@ pub fn router(state: PortalState) -> Router {
         )
         .route(
             "/workspaces/{ws}/members",
-            get(ws_members).put(put_ws_members),
+            get(ws_members).put(put_ws_members).post(add_ws_member),
+        )
+        .route(
+            "/workspaces/{ws}/members/{user}",
+            axum::routing::delete(remove_ws_member),
         )
         .route(
             "/workspaces/{ws}/projects",
@@ -385,7 +389,11 @@ pub fn router(state: PortalState) -> Router {
         )
         .route(
             "/projects/{p}/members",
-            get(project_members).put(put_project_members),
+            get(project_members).put(put_project_members).post(add_project_member),
+        )
+        .route(
+            "/projects/{p}/members/{user}",
+            axum::routing::delete(remove_project_member),
         )
         .route(
             "/packages",
@@ -974,7 +982,7 @@ async fn patch_workspace(
     State(s): State<PortalState>,
     Auth(c): Auth,
     Path(ws): Path<String>,
-    JsonIn(b): JsonIn<orgs::NamePatch>,
+    JsonIn(b): JsonIn<orgs::WorkspacePatch>,
 ) -> ApiResult {
     write!(s, c, |tx, u| orgs::patch_workspace(tx, u, &ws, b))
 }
@@ -1194,6 +1202,40 @@ async fn project_members(
         MemberScope::Project,
         &p
     ))
+}
+
+async fn add_ws_member(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(ws): Path<String>,
+    JsonIn(b): JsonIn<orgs::MemberIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| orgs::add_scope_member(tx, u, MemberScope::Workspace, &ws, b))
+}
+
+async fn remove_ws_member(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((ws, user)): Path<(String, String)>,
+) -> ApiResult {
+    write!(s, c, |tx, u| orgs::remove_scope_member(tx, u, MemberScope::Workspace, &ws, &user))
+}
+
+async fn add_project_member(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(p): Path<String>,
+    JsonIn(b): JsonIn<orgs::MemberIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| orgs::add_scope_member(tx, u, MemberScope::Project, &p, b))
+}
+
+async fn remove_project_member(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((p, user)): Path<(String, String)>,
+) -> ApiResult {
+    write!(s, c, |tx, u| orgs::remove_scope_member(tx, u, MemberScope::Project, &p, &user))
 }
 
 async fn put_project_members(

@@ -127,3 +127,100 @@ fn guests_do_not_see_titles_or_reporting_lines_in_the_member_list() {
     let ana = colleague["members"].as_array().unwrap().iter().find(|m| m["userId"] == c.ana.1.as_str()).unwrap().clone();
     assert_eq!((ana["title"].as_str(), ana["managerUserId"].as_str()), (Some("CTO"), Some(c.op_id.as_str())));
 }
+
+fn ws_of(p: &TestPortal, c: &Company) -> Value {
+    p.ok(p.get(&format!("/workspaces/{}", c.w.eng), &c.w.op))["workspace"].clone()
+}
+
+fn project_of(p: &TestPortal, c: &Company) -> Value {
+    p.ok(p.get(&format!("/projects/{}", c.w.project), &c.w.op))["project"].clone()
+}
+
+fn staffing_rows(p: &TestPortal, c: &Company, kind: &str) -> usize {
+    audit_actions(p, c).into_iter().filter(|r| r["action"] == format!("{kind}.members")).count()
+}
+
+#[test]
+fn a_team_has_a_description_and_a_lead_from_its_members() {
+    let p = start();
+    let c = company(&p);
+    let ws = format!("/workspaces/{}", c.w.eng);
+    let v = p.ok(p.patch(&ws, &c.w.op, json!({"description": "  Builds Mini.\nShips weekly. ", "leadUserId": c.ana.1})));
+    assert_eq!((v["workspace"]["description"].as_str(), v["workspace"]["leadUserId"].as_str()), (Some("Builds Mini.\nShips weekly."), Some(c.ana.1.as_str())));
+    assert_eq!(ws_of(&p, &c)["leadUserId"], json!(c.ana.1));
+    // the lead must be in the team
+    let (_, olga) = p.join(&c.w.op, &c.w.org, "olga@acme.test", "member", &[&c.w.support]);
+    let r = p.patch(&ws, &c.w.op, json!({"leadUserId": olga}));
+    assert_eq!(r.0, 400, "{}", r.1);
+    assert_eq!(p.patch(&ws, &c.w.op, json!({"description": "x".repeat(2001)})).0, 400);
+    // a workspace admin may edit it; a member may not
+    p.ok(p.post(&format!("{ws}/members"), &c.w.op, json!({"userId": c.ben.1, "role": "admin"})));
+    assert_eq!(p.patch(&ws, &c.ben.0, json!({"leadUserId": c.cai.1})).0, 200);
+    assert_eq!(p.patch(&ws, &c.cai.0, json!({"description": "mine now"})).0, 403);
+    assert_eq!(p.ok(p.patch(&ws, &c.w.op, json!({"leadUserId": null})))["workspace"]["leadUserId"], Value::Null);
+}
+
+#[test]
+fn staffing_one_person_is_idempotent() {
+    let p = start();
+    let c = company(&p);
+    let path = format!("/projects/{}/members", c.w.project);
+    let role_of = |v: &Value, u: &str| v["members"].as_array().unwrap().iter().find(|m| m["userId"] == u).map(|m| m["role"].as_str().unwrap().to_string());
+    let a = p.ok(p.post(&path, &c.w.op, json!({"userId": c.ana.1, "role": "member"})));
+    assert_eq!(role_of(&a, &c.ana.1).as_deref(), Some("member"));
+    let before = staffing_rows(&p, &c, "project");
+    let again = p.ok(p.post(&path, &c.w.op, json!({"userId": c.ana.1, "role": "member"})));
+    assert_eq!(again, a, "the same request answers the same and changes nothing");
+    assert_eq!(staffing_rows(&p, &c, "project"), before, "a no-op is not audited");
+    let up = p.ok(p.post(&path, &c.w.op, json!({"userId": c.ana.1, "role": "manager"})));
+    assert_eq!(role_of(&up, &c.ana.1).as_deref(), Some("manager"));
+    assert_eq!(staffing_rows(&p, &c, "project"), before + 1);
+    // the new manager staffs the project herself; a plain member cannot
+    p.ok(p.post(&path, &c.ana.0, json!({"userId": c.ben.1, "role": "member"})));
+    assert_eq!(p.post(&path, &c.ben.0, json!({"userId": c.cai.1, "role": "member"})).0, 403);
+    assert_eq!(p.post(&path, &c.w.op, json!({"userId": c.cai.1, "role": "owner"})).0, 400);
+    assert_eq!(p.post(&path, &c.w.op, json!({"userId": "usr_nobody", "role": "member"})).0, 400);
+    let gone = p.ok(p.delete(&format!("{path}/{}", c.ben.1), &c.w.op));
+    assert_eq!(role_of(&gone, &c.ben.1), None);
+    let rows = staffing_rows(&p, &c, "project");
+    assert_eq!(p.ok(p.delete(&format!("{path}/{}", c.ben.1), &c.w.op)), gone, "removing twice is fine");
+    assert_eq!(staffing_rows(&p, &c, "project"), rows);
+    // the same for a workspace, and the old replace-all still works
+    let ws = format!("/workspaces/{}/members", c.w.support);
+    p.ok(p.post(&ws, &c.w.op, json!({"userId": c.dee.1, "role": "viewer"})));
+    p.ok(p.post(&ws, &c.w.op, json!({"userId": c.dee.1, "role": "viewer"})));
+    let all = p.ok(p.put(&ws, &c.w.op, json!({"members": [{"userId": c.dee.1, "role": "member"}]})));
+    assert_eq!(all["members"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn leads_are_cleared_when_they_leave() {
+    let p = start();
+    let c = company(&p);
+    let ws = format!("/workspaces/{}", c.w.eng);
+    let project = format!("/projects/{}", c.w.project);
+    // removing the workspace lead from the workspace
+    p.ok(p.patch(&ws, &c.w.op, json!({"leadUserId": c.ana.1})));
+    p.ok(p.delete(&format!("{ws}/members/{}", c.ana.1), &c.w.op));
+    assert_eq!(ws_of(&p, &c)["leadUserId"], Value::Null);
+    // leaving out the lead in a replace-all
+    p.ok(p.patch(&ws, &c.w.op, json!({"leadUserId": c.ben.1})));
+    p.ok(p.put(&format!("{ws}/members"), &c.w.op, json!({"members": [{"userId": c.cai.1, "role": "member"}, {"userId": c.dee.1, "role": "member"}]})));
+    assert_eq!(ws_of(&p, &c)["leadUserId"], Value::Null);
+    // taking the project lead off the project, though the workspace still shows it to them
+    p.ok(p.post(&format!("{project}/members"), &c.w.op, json!({"userId": c.cai.1, "role": "member"})));
+    p.ok(p.patch(&project, &c.w.op, json!({"leadUserId": c.cai.1})));
+    p.ok(p.delete(&format!("{project}/members/{}", c.cai.1), &c.w.op));
+    assert_eq!(project_of(&p, &c)["leadUserId"], Value::Null);
+    // a project lead who sees it through the workspace, then leaves the workspace
+    p.ok(p.patch(&project, &c.w.op, json!({"leadUserId": c.dee.1})));
+    p.ok(p.delete(&format!("{ws}/members/{}", c.dee.1), &c.w.op));
+    assert_eq!(project_of(&p, &c)["leadUserId"], Value::Null);
+    // leaving the organisation clears both
+    p.ok(p.patch(&ws, &c.w.op, json!({"leadUserId": c.cai.1})));
+    p.ok(p.patch(&project, &c.w.op, json!({"leadUserId": c.cai.1})));
+    p.ok(p.delete(&format!("/orgs/{}/members/{}", c.w.org, c.cai.1), &c.w.op));
+    assert_eq!((ws_of(&p, &c)["leadUserId"].clone(), project_of(&p, &c)["leadUserId"].clone()), (Value::Null, Value::Null));
+    let cleared = audit_actions(&p, &c).into_iter().filter(|r| r["detail"]["leadLeft"].is_string()).count();
+    assert_eq!(cleared, 6);
+}
