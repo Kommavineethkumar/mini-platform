@@ -48,9 +48,11 @@ impl ReportingLines {
     }
 }
 
-/// Does `report` report to `manager` in `org_id`?
-pub fn reports_to(tx: &mut dyn Tx, org_id: &str, report: &str, manager: &str) -> MiniResult<bool> {
-    Ok(ReportingLines::load(tx, org_id)?.reports_to(report, manager))
+/// May `manager` hand work to `report` in `org_id`? Only while `report` reports to them (directly or not) and they are an
+/// active member who is not a guest: a demotion to guest leaves the line on the chart but takes away what it granted.
+pub fn manages(tx: &mut dyn Tx, org_id: &str, manager: &str, report: &str) -> MiniResult<bool> {
+    let can_manage = tx.org_member(org_id, manager)?.is_some_and(|m| m.status == MemberStatus::Active && m.role != OrgRole::Guest);
+    Ok(can_manage && ReportingLines::load(tx, org_id)?.reports_to(report, manager))
 }
 
 fn clean_title(raw: &str) -> MiniResult<Option<String>> {
@@ -65,14 +67,17 @@ fn name_of(tx: &mut dyn Tx, id: &str) -> MiniResult<String> {
     Ok(tx.user_by_id(id)?.map(|u| u.name).unwrap_or_else(|| "Someone".into()))
 }
 
-/// Refuses `manager` for `member`: themselves, someone who is not an active member, or anyone below `member` (a cycle).
+/// Refuses `manager` for `member`: themselves, someone who is not an active member, a guest, or anyone below `member`
+/// (a cycle).
 fn check_manager(tx: &mut dyn Tx, org_id: &str, member: &str, manager: &str) -> MiniResult<()> {
     if manager == member {
         return Err(MiniError::invalid("A person cannot be their own manager.").with_detail(json!({"code": "manager_self"})));
     }
-    let active = tx.org_member(org_id, manager)?.is_some_and(|m| m.status == MemberStatus::Active);
-    if !active {
+    let Some(m) = tx.org_member(org_id, manager)?.filter(|m| m.status == MemberStatus::Active) else {
         return Err(MiniError::invalid("The manager must be an active member of this organization."));
+    };
+    if m.role == OrgRole::Guest {
+        return Err(MiniError::invalid("A guest cannot be anyone's manager.").with_detail(json!({"code": "manager_guest"})));
     }
     let above = ReportingLines::load(tx, org_id)?.chain_above(manager);
     if let Some(at) = above.iter().position(|m| m == member) {

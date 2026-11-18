@@ -392,3 +392,29 @@ fn an_access_review_removal_clears_leads_and_moves_reports_up() {
     remove(&org_review, &c.ben.1);
     assert_eq!(manager_of(&p, &c, &c.cai.1), json!(c.op_id));
 }
+
+/// A guest manages nobody: an admin cannot make one a manager, and a manager demoted to guest keeps the line on the chart
+/// but loses what it granted.
+#[test]
+fn a_guest_cannot_manage_or_hand_out_work() {
+    let p = start();
+    let c = company(&p);
+    let r = member(&p, &c, &c.ana.1, json!({"managerUserId": c.gus.1}));
+    assert_eq!((r.0, r.1["error"]["detail"]["code"].as_str()), (400, Some("manager_guest")), "{}", r.1);
+    assert_eq!(manager_of(&p, &c, &c.ana.1), Value::Null);
+
+    // Dee only views Engineering and manages Ana
+    let ws = format!("/workspaces/{}", c.w.eng);
+    p.ok(p.post(&format!("{ws}/members"), &c.w.op, json!({"userId": c.dee.1, "role": "viewer"})));
+    p.ok(member(&p, &c, &c.ana.1, json!({"managerUserId": c.dee.1})));
+    let task = p.ok(p.post(&format!("{ws}/tasks"), &c.w.op, json!({"title": "Write the launch note"})))["task"]["id"].as_str().unwrap().to_string();
+    let to_ana = json!({"assignee": format!("user:{}", c.ana.1)});
+    assert_eq!(p.patch(&format!("/tasks/{task}"), &c.dee.0, to_ana.clone()).0, 200);
+    p.ok(p.patch(&format!("/tasks/{task}"), &c.w.op, json!({"assignee": null})));
+    // demoted to guest: the line stays, the power goes, though she still sees the board
+    p.ok(member(&p, &c, &c.dee.1, json!({"role": "guest"})));
+    assert_eq!(manager_of(&p, &c, &c.ana.1), json!(c.dee.1));
+    assert_eq!(p.get(&format!("/tasks/{task}"), &c.dee.0).0, 200);
+    let r = p.patch(&format!("/tasks/{task}"), &c.dee.0, to_ana);
+    assert_eq!(r.0, 403, "{}", r.1);
+}

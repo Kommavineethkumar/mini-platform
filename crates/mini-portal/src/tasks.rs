@@ -1032,10 +1032,11 @@ pub fn update_task(tx: &mut dyn Tx, user: &User, id: &str, mut p: TaskPatch) -> 
     let was_high_risk = t.risk == Risk::High;
     let sc = Scope::of_task(&t);
     if !perm::can(tx, user, Perm::WriteTasks, &sc.target())? {
-        // The one thing a reporting line grants: a manager who can see the board may hand the task to a report.
+        // The one thing a reporting line grants: a manager who can see the board may hand the task to a report. A guest
+        // manages nobody, so a manager demoted to guest loses this though the line is still drawn.
         require(tx, user, Perm::ReadTasks, &sc)?;
         let to_report = match p.only_reassigns_to() {
-            Some(report) => people::reports_to(tx, &sc.org_id, report, &user.id)?,
+            Some(report) => people::manages(tx, &sc.org_id, &user.id, report)?,
             None => false,
         };
         if !to_report {
@@ -1751,8 +1752,8 @@ fn assigned(tx: &mut dyn Tx, user: &User, via: Option<&str>, t: &TaskRow, a: &Ad
 }
 
 /// The stored `(assignee, assignee_label)` for what the request asked. A person must be an active member who can work
-/// on the board, or one of the caller's reports (directly or not) who can see it while the caller can too; a bot's
-/// owner must be able to work on it. Any bot id of such an owner is taken until bots are registered (PR C).
+/// on the board, or one of the caller's reports (directly or not) who can see it while the caller can too and is not a
+/// guest; a bot's owner must be able to work on it. Any bot id of such an owner is taken until bots are registered (PR C).
 fn validate_assignee(
     tx: &mut dyn Tx,
     user: &User,
@@ -1779,7 +1780,7 @@ fn validate_assignee(
         && !a.is_bot()
         && perm::can(tx, &u, Perm::ReadTasks, &target)?
         && perm::can(tx, user, Perm::ReadTasks, &target)?
-        && people::reports_to(tx, &sc.org_id, &u.id, &user.id)?;
+        && people::manages(tx, &sc.org_id, &user.id, &u.id)?;
     if !active || !(works_here || managed) {
         let who = if a.is_bot() { format!("Bots of {}", u.name) } else { u.name.clone() };
         return Err(MiniError::invalid(format!("{who} cannot work on this board: {} is not a member of it.", u.name)));
