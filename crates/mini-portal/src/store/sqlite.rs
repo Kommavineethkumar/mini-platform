@@ -374,16 +374,29 @@ ALTER TABLE org_notifications_kinds RENAME TO org_notifications;
 CREATE INDEX IF NOT EXISTS org_notifications_inbox ON org_notifications(org_id,recipient_id,created_at DESC);
 "#,
     // Company structure (docs/design/company-and-federation.md § 1): a person's title and manager, a team's description and
-    // lead (a workspace is the team), and the projects an invite adds.
-    r#"
-ALTER TABLE org_members ADD COLUMN title TEXT NULL;
-ALTER TABLE org_members ADD COLUMN manager_user_id TEXT NULL;
-CREATE INDEX org_members_manager ON org_members(org_id, manager_user_id);
-ALTER TABLE workspaces ADD COLUMN description TEXT NOT NULL DEFAULT '';
-ALTER TABLE workspaces ADD COLUMN lead_user_id TEXT NULL;
-ALTER TABLE invites ADD COLUMN project_ids_json TEXT NOT NULL DEFAULT '[]';
-"#,
+    // lead (a workspace is the team), and the projects an invite adds. The columns and index are added by
+    // `migrate_company_columns`, found by the marker rather than a number, so this survives being renumbered at a merge and
+    // running again over a database that has them.
+    COMPANY_STRUCTURE,
 ];
+
+const COMPANY_STRUCTURE: &str = "-- company structure: org_members.title, manager_user_id; workspaces.description, lead_user_id; invites.project_ids_json\nSELECT 1;";
+
+/// The columns and index of the company-structure migration. Safe to run again, and run once more after every migration so
+/// a database whose `user_version` already counted past it (a renumbering) still gets them.
+fn migrate_company_columns(c: &Connection) -> MiniResult<()> {
+    ensure_columns(
+        c,
+        &[
+            ("org_members", "title", "ALTER TABLE org_members ADD COLUMN title TEXT NULL"),
+            ("org_members", "manager_user_id", "ALTER TABLE org_members ADD COLUMN manager_user_id TEXT NULL"),
+            ("workspaces", "description", "ALTER TABLE workspaces ADD COLUMN description TEXT NOT NULL DEFAULT ''"),
+            ("workspaces", "lead_user_id", "ALTER TABLE workspaces ADD COLUMN lead_user_id TEXT NULL"),
+            ("invites", "project_ids_json", "ALTER TABLE invites ADD COLUMN project_ids_json TEXT NOT NULL DEFAULT '[]'"),
+        ],
+    )?;
+    c.execute_batch("CREATE INDEX IF NOT EXISTS org_members_manager ON org_members(org_id, manager_user_id)").map_err(db_err)
+}
 
 /// The `user_version` of a database with every migration applied. Migrations are appended and renumbered when branches
 /// merge, so tests compare with this instead of a number.
@@ -532,7 +545,8 @@ fn open_conn(path: &Path) -> MiniResult<Connection> {
 }
 
 fn migrate(c: &Connection) -> MiniResult<()> {
-    migrate_to(c, SCHEMA_VERSION)
+    migrate_to(c, SCHEMA_VERSION)?;
+    migrate_company_columns(c)
 }
 
 /// Applies the migrations after the database's `user_version` up to `last` (tests stop early to write old rows).
@@ -563,6 +577,9 @@ fn migrate_to(c: &Connection, last: i64) -> MiniResult<()> {
                 ensure_columns(c, &[("conversations", "open", "ALTER TABLE conversations ADD COLUMN open INTEGER NOT NULL DEFAULT 0")])?;
                 c.execute_batch("CREATE INDEX IF NOT EXISTS conversations_open ON conversations(org_id, scope_kind, scope_id, title) WHERE open = 1")
                     .map_err(db_err)?;
+            }
+            if *sql == COMPANY_STRUCTURE {
+                migrate_company_columns(c)?;
             }
             c.execute_batch(&format!("PRAGMA user_version = {v}; COMMIT;"))
                 .map_err(db_err)
@@ -3024,6 +3041,41 @@ mod tests {
         c.execute("DELETE FROM conversations WHERE id = 'cv'", []).unwrap();
         let left: i64 = c.query_row("SELECT COUNT(*) FROM org_notifications", [], |r| r.get(0)).unwrap();
         assert_eq!(left, 1);
+    }
+
+    /// The company-structure migration runs again over a database that has its columns (a renumbering moved
+    /// `user_version` back), and a database that skipped it (`user_version` already past it) gets them on open.
+    #[test]
+    fn company_structure_is_safe_to_rerun_or_skip() {
+        let v = MIGRATIONS.iter().position(|m| *m == COMPANY_STRUCTURE).unwrap() as i64 + 1;
+        let has = |c: &Connection| -> (i64, i64) {
+            let cols: i64 = c
+                .query_row(
+                    "SELECT (SELECT COUNT(*) FROM pragma_table_info('org_members') WHERE name IN ('title','manager_user_id'))
+                          + (SELECT COUNT(*) FROM pragma_table_info('workspaces') WHERE name IN ('description','lead_user_id'))
+                          + (SELECT COUNT(*) FROM pragma_table_info('invites') WHERE name = 'project_ids_json')",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            let index: i64 = c.query_row("SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = 'org_members_manager'", [], |r| r.get(0)).unwrap();
+            (cols, index)
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let again = Connection::open(dir.path().join("again.db")).unwrap();
+        migrate(&again).unwrap();
+        again.execute_batch(&format!("PRAGMA user_version = {};", v - 1)).unwrap();
+        migrate(&again).unwrap();
+        assert_eq!(has(&again), (5, 1));
+        let ver: i64 = again.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+        assert_eq!(ver, SCHEMA_VERSION);
+
+        let skipped = Connection::open(dir.path().join("skipped.db")).unwrap();
+        migrate_to(&skipped, v - 1).unwrap();
+        assert_eq!(has(&skipped), (0, 0));
+        skipped.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION};")).unwrap();
+        migrate(&skipped).unwrap();
+        assert_eq!(has(&skipped), (5, 1));
     }
 
     /// A portal database written by version 5 (before `devices.approval`) is rewritten on open, and not twice.
