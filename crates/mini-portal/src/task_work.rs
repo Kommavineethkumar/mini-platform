@@ -17,6 +17,8 @@ pub const RECLAIM_AFTER_MS: i64 = 15 * 60_000;
 /// How deep lead bots may split work: a task, its subtask, and two more levels.
 pub const MAX_SUBTASK_DEPTH: usize = 3;
 const MAX_HOST: usize = 64;
+/// The longest a host may defer queued work (its bot's runs per hour free up within the hour).
+pub const MAX_DEFER_MS: i64 = 60 * 60_000;
 
 use WorkState::*;
 
@@ -44,7 +46,7 @@ pub fn allowed(from: WorkState, to: WorkState) -> bool {
 
 /// The work a new assignee starts: a bot's task is queued, anyone else's has none.
 pub fn starts(assignee: Option<&Address>) -> Option<TaskWork> {
-    assignee.filter(|a| a.is_bot()).map(|_| TaskWork { state: Queued, wait: None, host: None, claimed_at: None, error: None, held: None })
+    assignee.filter(|a| a.is_bot()).map(|_| TaskWork { state: Queued, wait: None, host: None, claimed_at: None, error: None, held: None, deferred_until: None })
 }
 
 /// A task's work as anyone who reads the board sees it: why it failed or waits is a code's fixed message, never free text.
@@ -54,7 +56,7 @@ pub fn json(w: &TaskWork) -> Value {
         (WaitingOwner, Some(wait), _) => Some(wait.message()),
         _ => None,
     };
-    json!({"state": w.state, "wait": w.wait, "host": w.host, "claimedAt": w.claimed_at, "error": error, "errorCode": w.error})
+    json!({"state": w.state, "wait": w.wait, "host": w.host, "claimedAt": w.claimed_at, "error": error, "errorCode": w.error, "deferredUntil": w.deferred_until})
 }
 
 /// `as` on a request: one of the caller's own registered bots (a lead bot acting for its owner).
@@ -243,6 +245,10 @@ pub struct WorkIn {
     /// A hash of that report's text (hex), with `run`.
     #[serde(default)]
     pub report_hash: Option<String>,
+    /// For `→ queued`: no host claims it before this time (unix ms; one more than an hour away counts as an hour, a host's clock
+    /// may run ahead). A host gives work back so when its bot is over its runs per hour, so no host takes it again at once.
+    #[serde(default)]
+    pub defer_until: Option<i64>,
 }
 
 /// `run` and `reportHash` of a request, as a held report.
@@ -310,6 +316,12 @@ pub fn transition(tx: &mut dyn Tx, user: &User, id: &str, input: WorkIn) -> Mini
         return Err(MiniError::invalid("A report goes with the move to done."));
     }
     let now = now_ms();
+    let deferred_until = match input.defer_until {
+        None => None,
+        Some(_) if input.to != Queued => return Err(MiniError::invalid("Only queued work is deferred.")),
+        Some(t) if t <= now => None,
+        Some(t) => Some(t.min(now + MAX_DEFER_MS)),
+    };
     let cur = t.work.clone().ok_or_else(|| conflict(&t, "This task has no work to move."))?;
     if cur.state != input.from {
         return Err(conflict(&t, "The work moved meanwhile."));
@@ -335,11 +347,15 @@ pub fn transition(tx: &mut dyn Tx, user: &User, id: &str, input: WorkIn) -> Mini
         WorkFence::Host(host)
     } else if let (true, Some(n)) = (releasing, named.as_ref()) {
         WorkFence::Held(n)
+    } else if input.from == Queued {
+        // deferred work is not claimed before its time, by any host
+        WorkFence::ReadyAt(now)
     } else {
         WorkFence::Any
     };
     let next = TaskWork {
         held,
+        deferred_until,
         state: input.to,
         wait,
         // a claim names its host from `claimed` on; queued work belongs to no host
@@ -358,6 +374,8 @@ pub fn transition(tx: &mut dyn Tx, user: &User, id: &str, input: WorkIn) -> Mini
             "Another host holds this work, and its claim is not stale yet."
         } else if releasing {
             "That is not the report waiting here: it was turned down, or another run's report replaced it."
+        } else if input.from == Queued && fresh.work.as_ref().and_then(|w| w.deferred_until).is_some_and(|t| t > now) {
+            "This work is deferred: no host takes it before its time."
         } else {
             "Another host holds this work, or it moved meanwhile."
         };
@@ -385,6 +403,8 @@ pub fn transition(tx: &mut dyn Tx, user: &User, id: &str, input: WorkIn) -> Mini
         json!({
             "title": t.title, "assignee": bot, "assigneeLabel": t.assignee_label, "owner": owner,
             "from": input.from, "to": input.to, "wait": next.wait, "host": next.host, "error": next.error,
+            // the host that made the move, so a host's router can tell its own give-backs from work queued for it
+            "byHost": host, "deferredUntil": next.deferred_until,
             "workspaceId": t.workspace_id, "projectId": t.project_id,
         }),
     )?;

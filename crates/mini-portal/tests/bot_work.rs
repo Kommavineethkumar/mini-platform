@@ -162,7 +162,7 @@ fn a_stale_claim_is_taken_back_by_another_host() {
     let tid = id.clone();
     p.rt.block_on(p.portal.as_ref().unwrap().state().store.write(move |tx| {
         let old = mini_portal::mini_contract::now_ms() - 16 * 60_000;
-        let w = TaskWork { state: WorkState::Running, wait: None, host: Some("host-a".into()), claimed_at: Some(old), error: None, held: None };
+        let w = TaskWork { state: WorkState::Running, wait: None, host: Some("host-a".into()), claimed_at: Some(old), error: None, held: None, deferred_until: None };
         tx.task_work_swap(&tid, WorkState::Running, WorkFence::Any, &w, old)
     }))
     .unwrap();
@@ -265,6 +265,53 @@ fn only_the_report_waiting_now_can_be_let_go_and_a_declined_one_never() {
     assert_eq!(state(&p.ok(post("run_2", &hash2))), "done");
     assert_eq!(comments(), 1);
     assert_eq!(post("run_2", &hash2).0, 409, "and once only");
+}
+
+/// Work a host gives back because its bot is over its runs per hour waits until then: no host claims it before, and the
+/// give-back's event names the host that made it, so that host's router does not wake on it.
+#[test]
+fn deferred_work_is_not_claimed_before_its_time_and_a_give_back_names_its_host() {
+    let p = start();
+    let t = team(&p);
+    let c = &t.c;
+    let id = p.ok(p.post(&t.tasks, &c.rahul, json!({"title": "Busy bot", "assignee": t.triage})))["task"]["id"].as_str().unwrap().to_string();
+    let now = mini_portal::mini_contract::now_ms();
+    let mv = |body: Value| p.post(&format!("/tasks/{id}/work"), &c.rahul, body);
+    // its time comes (here: is set to have come)
+    let undefer = || {
+        let tid = id.clone();
+        p.rt.block_on(p.portal.as_ref().unwrap().state().store.write(move |tx| {
+            let t = tx.task_by_id(&tid)?.unwrap();
+            let mut w = t.work.clone().unwrap();
+            w.deferred_until = Some(mini_portal::mini_contract::now_ms() - 1);
+            tx.task_work_swap(&tid, w.state, WorkFence::Any, &w, t.updated_at)
+        }))
+        .unwrap();
+    };
+    p.ok(work(&p, &c.rahul, &id, "queued", "claimed", "host-a"));
+    assert_eq!(mv(json!({"from": "claimed", "to": "failed", "host": "host-a", "deferUntil": now + 60_000})).0, 400, "only queued work is deferred");
+    // at most an hour (a host's clock may run ahead), and a time gone is no deferral
+    let far = p.ok(mv(json!({"from": "claimed", "to": "queued", "host": "host-a", "deferUntil": now + 2 * 60 * 60_000})));
+    assert!(far["task"]["work"]["deferredUntil"].as_i64().unwrap() <= mini_portal::mini_contract::now_ms() + 60 * 60_000);
+    undefer();
+    p.ok(work(&p, &c.rahul, &id, "queued", "claimed", "host-a"));
+    let gone = p.ok(mv(json!({"from": "claimed", "to": "queued", "host": "host-a", "deferUntil": now - 1})));
+    assert!(gone["task"]["work"]["deferredUntil"].is_null());
+    p.ok(work(&p, &c.rahul, &id, "queued", "claimed", "host-a"));
+    // over its runs per hour: back to the queue for half an hour, and no host claims it before then
+    let back = p.ok(mv(json!({"from": "claimed", "to": "queued", "host": "host-a", "deferUntil": now + 30 * 60_000})));
+    assert_eq!(back["task"]["work"]["deferredUntil"], now + 30 * 60_000);
+    for host in ["host-a", "host-b"] {
+        let r = work(&p, &c.rahul, &id, "queued", "claimed", host);
+        assert_eq!((r.0, r.1["error"]["detail"]["code"].as_str()), (409, Some("work_changed")), "{host}: {}", r.1);
+    }
+    let events = p.ok(p.get(&format!("/orgs/{}/events?since=0", t.org), &c.rahul));
+    let give_back = events["events"].as_array().unwrap().iter().rev().find(|e| e["type"] == "task.work").unwrap().clone();
+    assert_eq!((give_back["data"]["to"].as_str(), give_back["data"]["byHost"].as_str()), (Some("queued"), Some("host-a")), "{give_back}");
+    // then any host may claim it, and the claim clears the deferral
+    undefer();
+    let claimed = p.ok(work(&p, &c.rahul, &id, "queued", "claimed", "host-b"));
+    assert!(claimed["task"]["work"]["deferredUntil"].is_null());
 }
 
 #[test]

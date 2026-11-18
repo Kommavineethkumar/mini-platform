@@ -237,6 +237,11 @@ describe("running a task", () => {
     busy.task.work = { state: "claimed", wait: null, host: "h1", claimedAt: 1, error: null };
     expect(await runTask(busy.h, "t1", "h1")).toMatchObject({ outcome: "skipped" });
     expect(busy.task.work).toMatchObject({ state: "queued" });
+    // deferred until the bot may run again (its window frees up within the hour), so no host takes it again at once
+    const back = busy.moves.at(-1) as { to: string; deferUntil?: number };
+    expect(back.to).toBe("queued");
+    expect(back.deferUntil! - Date.now()).toBeGreaterThan(30 * 60_000);
+    expect(back.deferUntil! - Date.now()).toBeLessThanOrEqual(60 * 60_000);
     expect(busy.runs).toHaveLength(1);
   });
 

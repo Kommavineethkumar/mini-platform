@@ -1,9 +1,10 @@
 //! The bot work router (docs/design/company-and-federation.md § 2) against a small fake portal: two hosts of one owner see
 //! the same queued task and exactly one claims it and starts the Agent's worker headless; a host without the Agent claims
-//! nothing, so the work stays queued for a device that can run it. The Agent is the bundled package; its worker is a stub
-//! that records what it was asked to run.
+//! nothing, so the work stays queued for a device that can run it; a host whose Agent gives work back does not take it again
+//! at once (not on its own give-back's event either), and deferred work waits for its time. The Agent is the bundled package;
+//! its worker is a stub that records what it was asked to run.
 
-use axum::extract::{Path as AxPath, State};
+use axum::extract::{Path as AxPath, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -11,6 +12,7 @@ use axum::{Json, Router};
 use mini_contract::{Actor, BoxFuture, Context, HostEnv, InstalledApp, MiniResult, RunStats, WorkerExecutor};
 use mini_host::{HostBuilder, RunningHost};
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -21,6 +23,14 @@ struct Portal {
     /// Every claim attempt: `(host, status)`.
     claims: Vec<(String, u16)>,
     work_reads: usize,
+    /// Queued work no host may claim before this time (unix ms).
+    deferred_until: Option<i64>,
+    /// The org feed: a `task.work` event for each move, naming the host that made it, as the portal's.
+    events: Vec<Value>,
+}
+
+fn now() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64
 }
 type Shared = Arc<Mutex<Portal>>;
 
@@ -28,7 +38,7 @@ fn task(p: &Portal) -> Value {
     json!({
         "id": "t1", "title": "Sort the inbox", "notes": "", "assignee": "bot:u1/b1", "assignedBy": "user:u1", "trust": "owner",
         "workspaceId": "ws_1", "projectId": null, "column": "todo", "depth": 0,
-        "work": {"state": p.work.0, "wait": null, "host": p.work.1, "claimedAt": 1, "error": null},
+        "work": {"state": p.work.0, "wait": null, "host": p.work.1, "claimedAt": 1, "error": null, "deferredUntil": p.deferred_until},
         "bot": {"address": "bot:u1/b1", "name": "Triage", "acceptsFrom": "owner", "workspaceId": "ws_1"},
     })
 }
@@ -37,14 +47,19 @@ async fn move_work(State(p): State<Shared>, AxPath(id): AxPath<String>, Json(b):
     assert_eq!(id, "t1");
     let mut p = p.lock().unwrap();
     let host = b["host"].as_str().unwrap_or_default().to_string();
-    let ok = p.work.0 == b["from"].as_str().unwrap_or_default() && !(p.work.0 == "claimed" && p.work.1.as_deref() != Some(&host));
+    let deferred = p.work.0 == "queued" && p.deferred_until.is_some_and(|t| t > now());
+    let ok = p.work.0 == b["from"].as_str().unwrap_or_default() && !(p.work.0 == "claimed" && p.work.1.as_deref() != Some(&host)) && !deferred;
     if b["to"] == "claimed" {
         p.claims.push((host.clone(), if ok { 200 } else { 409 }));
     }
     if !ok {
         return (StatusCode::CONFLICT, Json(json!({"error": {"code": "conflict", "message": "moved"}}))).into_response();
     }
-    p.work = (b["to"].as_str().unwrap().to_string(), Some(host));
+    p.work = (b["to"].as_str().unwrap().to_string(), Some(host.clone()));
+    p.deferred_until = b["deferUntil"].as_i64();
+    let seq = p.events.len() + 1;
+    p.events.push(json!({"seq": seq, "action": "task.work", "actorId": "u1", "workspaceId": "ws_1",
+        "detail": {"assignee": "bot:u1/b1", "owner": "u1", "from": b["from"], "to": b["to"], "byHost": host}}));
     Json(json!({"task": task(&p)})).into_response()
 }
 
@@ -54,7 +69,12 @@ async fn fake_portal(p: Shared) -> String {
         .route("/portal/v1/me", get(|| async {
             Json(json!({"user": {"id": "u1", "email": "ada@acme.test", "name": "Ada"}, "orgs": [{"id": "org_1", "name": "Acme", "role": "member", "workspaces": [{"id": "ws_1", "name": "Eng", "role": "member", "projects": []}]}]}))
         }))
-        .route("/portal/v1/orgs/{org}/events", get(|| async { Json(json!({"events": [], "nextSeq": 0, "resync": false})) }))
+        .route("/portal/v1/orgs/{org}/events", get(|State(p): State<Shared>, Query(q): Query<HashMap<String, String>>| async move {
+            let p = p.lock().unwrap();
+            let since: usize = q.get("since").and_then(|s| s.parse().ok()).unwrap_or(0);
+            let fresh: Vec<Value> = p.events.iter().skip(since).cloned().collect();
+            Json(json!({"events": fresh, "nextSeq": p.events.len(), "resync": false}))
+        }))
         .route("/portal/v1/orgs/{org}/work", get(|State(p): State<Shared>| async move {
             let mut p = p.lock().unwrap();
             p.work_reads += 1;
@@ -72,10 +92,12 @@ async fn fake_portal(p: Shared) -> String {
 
 type Log = Arc<Mutex<Vec<(String, String, Value)>>>;
 
-/// The Agent's worker: it holds bot `b1`, and records each piece of work it is given with the host that asked.
+/// The Agent's worker: it holds bot `b1`, and records each piece of work it is given with the host that asked. With
+/// `gives_back`, every run fails before it starts (as an Agent that cannot run here would), so the router gives the claim back.
 struct Agent {
     host: String,
     log: Log,
+    gives_back: bool,
 }
 
 impl WorkerExecutor for Agent {
@@ -84,7 +106,7 @@ impl WorkerExecutor for Agent {
         Box::pin(async move { f.await.map(|(v, _)| v) })
     }
     fn run_measured(&self, _app: InstalledApp, action: String, input: Value, actor: Actor, context: Context, _task: Option<String>, _env: Arc<dyn HostEnv>) -> BoxFuture<'static, MiniResult<(Value, RunStats)>> {
-        let (log, host) = (self.log.clone(), self.host.clone());
+        let (log, host, gives_back) = (self.log.clone(), self.host.clone(), self.gives_back);
         Box::pin(async move {
             let out = match action.as_str() {
                 "agent.bots.list.v1" => json!({"bots": [{"id": "b1", "title": "Triage"}]}),
@@ -93,6 +115,9 @@ impl WorkerExecutor for Agent {
                     assert!(matches!(&actor, Actor::App { app_id } if app_id == "dev.mini.agent"), "{actor:?}");
                     assert_eq!((context.org.as_deref(), context.workspace.ends_with("/ws_1")), (Some("org_1"), true), "{context:?}");
                     log.lock().unwrap().push((host, action.clone(), input.clone()));
+                    if gives_back && input["op"] == "run" {
+                        return Err(mini_contract::MiniError::internal("the Agent could not start here"));
+                    }
                     json!({"taskId": input["taskId"], "outcome": "done"})
                 }
                 _ => json!({}),
@@ -129,11 +154,15 @@ enum Agentness {
 
 /// A host whose worker is the stub Agent; the bundled Agent, if any, is installed before the account joins.
 async fn host(name: &str, url: &str, log: &Log, agent: Agentness) -> (RunningHost, tempfile::TempDir) {
+    host_with(name, url, log, agent, false).await
+}
+
+async fn host_with(name: &str, url: &str, log: &Log, agent: Agentness, gives_back: bool) -> (RunningHost, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
     let host = HostBuilder::new(dir.path().join("profile"))
         .memory_keystore()
         .port(0)
-        .worker(Arc::new(Agent { host: name.into(), log: log.clone() }))
+        .worker(Arc::new(Agent { host: name.into(), log: log.clone(), gives_back }))
         .ui_dir(None)
         .build()
         .unwrap()
@@ -204,4 +233,41 @@ async fn without_the_agent_or_its_portal_grant_nothing_is_claimed_and_the_work_s
         assert_eq!(p.work.0, "queued");
         assert!(log.lock().unwrap().iter().all(|(_, _, i)| i["op"] != "run"), "{name}: ran work");
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_host_that_gives_work_back_does_not_take_it_again_at_once_even_on_its_own_event() {
+    std::env::set_var("MINI_PORTAL_EVENTS_POLL_MS", "100");
+    let portal: Shared = Arc::new(Mutex::new(Portal { work: ("queued".into(), None), ..Default::default() }));
+    let url = fake_portal(portal.clone()).await;
+    let log: Log = Default::default();
+    let (_h, _d) = host_with("e", &url, &log, Agentness::Granted, true).await;
+    until("the host to claim the task and give it back", 30, || {
+        let p = portal.lock().unwrap();
+        p.work.0 == "queued" && p.claims.iter().any(|(_, s)| *s == 200)
+    })
+    .await;
+    // the give-back is on the feed, naming this host; the feed is polled every 100 ms
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    let p = portal.lock().unwrap();
+    assert!(p.events.iter().any(|e| e["detail"]["to"] == "queued" && e["detail"]["from"] == "claimed"), "{:?}", p.events);
+    let claims = p.claims.iter().filter(|(_, s)| *s == 200).count();
+    assert_eq!(claims, 1, "claimed again after giving it back: {:?}", p.claims);
+    assert_eq!(p.work.0, "queued", "left for another device");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn deferred_work_waits_for_its_time_and_the_router_wakes_for_it() {
+    std::env::set_var("MINI_PORTAL_EVENTS_POLL_MS", "100");
+    let portal: Shared = Arc::new(Mutex::new(Portal { work: ("queued".into(), None), deferred_until: Some(now() + 2500), ..Default::default() }));
+    let url = fake_portal(portal.clone()).await;
+    let log: Log = Default::default();
+    let (_h, _d) = host("f", &url, &log, Agentness::Granted).await;
+    until("the host to read the owner's queue", 30, || portal.lock().unwrap().work_reads >= 1).await;
+    tokio::time::sleep(Duration::from_millis(1000)).await;
+    assert!(portal.lock().unwrap().claims.is_empty(), "claimed before its time: {:?}", portal.lock().unwrap().claims);
+    // nothing else happens on the feed: the router wakes itself when the time comes
+    until("the deferred task to be claimed and run", 15, || log.lock().unwrap().iter().any(|(_, _, i)| i["op"] == "run")).await;
+    let p = portal.lock().unwrap();
+    assert_eq!(p.claims.iter().filter(|(_, s)| *s == 200).count(), 1, "{:?}", p.claims);
 }

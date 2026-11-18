@@ -950,14 +950,15 @@ pub struct HeldReport {
     pub hash: String,
 }
 
-/// What else must hold for a work compare-and-set: nothing, the claim is this host's, the claim is older than a time, or the
-/// report waiting is this one.
+/// What else must hold for a work compare-and-set: nothing, the claim is this host's, the claim is older than a time, the
+/// report waiting is this one, or queued work is not deferred past a time.
 #[derive(Debug, Clone, Copy)]
 pub enum WorkFence<'a> {
     Any,
     Host(&'a str),
     StaleBefore(i64),
     Held(&'a HeldReport),
+    ReadyAt(i64),
 }
 
 /// A bot task's work, as the portal keeps it: the state, which host holds it and since when.
@@ -972,6 +973,8 @@ pub struct TaskWork {
     pub error: Option<WorkError>,
     /// Set exactly when it waits for the owner's yes on a report.
     pub held: Option<HeldReport>,
+    /// Queued work that may not be claimed before this time (the bot is over its runs per hour).
+    pub deferred_until: Option<i64>,
 }
 
 #[cfg(test)]

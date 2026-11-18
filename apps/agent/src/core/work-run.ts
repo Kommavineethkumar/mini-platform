@@ -18,11 +18,15 @@ export interface WorkPortal {
   task(id: string): Promise<WorkTask>;
   queue(): Promise<WorkTask[]>;
   /** One compare-and-set; `report` (with `to: "done"`) is posted on the task as the bot in the same step, or not at all. */
-  move(id: string, m: { from: WorkState; to: WorkState; host: string; wait?: WorkWait; code?: WorkError; report?: { body: string; via: string }; run?: string; reportHash?: string }): Promise<WorkTask>;
+  move(id: string, m: { from: WorkState; to: WorkState; host: string; wait?: WorkWait; code?: WorkError; report?: { body: string; via: string }; run?: string; reportHash?: string; deferUntil?: number }): Promise<WorkTask>;
   /** This host's claim goes on (`conflict` once another host holds it). */
   renew(id: string, host: string): Promise<void>;
   column(id: string, column: string): Promise<void>;
 }
+
+/** How long work given back over the bot's runs per hour waits at least, and at most (the portal's limit). */
+const MIN_DEFER_MS = 30_000;
+const MAX_DEFER_MS = 60 * 60_000 - 1_000;
 
 /** How often a run renews its claim: well inside the portal's 15 minutes before a claim may be taken back. */
 export const RENEW_EVERY_MS = 60_000;
@@ -133,7 +137,7 @@ const LOST = "Another device took the task back while it ran: nothing of this ru
 export async function runTask(h: WorkHost, taskId: string, host: string, o: { started?: boolean } = {}): Promise<WorkOutcome> {
   const t = await h.portal.task(taskId);
   if (t.work?.state !== "claimed" || t.work.host !== host) return { outcome: "skipped", reason: "This device does not hold the task." };
-  const move = (to: WorkState, extra: { wait?: WorkWait; code?: WorkError } = {}) => h.portal.move(taskId, { from: t.work!.state, to, host, ...extra });
+  const move = (to: WorkState, extra: { wait?: WorkWait; code?: WorkError; deferUntil?: number } = {}) => h.portal.move(taskId, { from: t.work!.state, to, host, ...extra });
   const at = () => h.now?.() ?? Date.now();
   // A failure goes to the portal as a code; its detail is kept here, for the owner.
   const fail = async (code: WorkError, detail: string, via: (to: WorkState, extra: { code: WorkError }) => Promise<unknown>, runId?: string): Promise<WorkOutcome> => {
@@ -151,11 +155,14 @@ export async function runTask(h: WorkHost, taskId: string, host: string, o: { st
     return { outcome: "waiting", wait: "start" };
   }
   // The bot's own limits hold for tasks as for mail and triggers: an open circuit fails the task (its owner resets the bot and
-  // tries again); over its runs per hour, the claim goes back to the queue for the next look.
+  // tries again); over its runs per hour, the claim goes back to the queue, deferred until the bot may run again, so no host
+  // takes it again at once.
   if (bot.botHealth?.circuitOpen && !o.started) return fail("circuit_open", "The bot stopped running by itself after repeated failures. Reset it in Bot Studio, then try again.", move);
-  if (!(await checkBotRateLimit(h.kv, bot, h.now?.() ?? Date.now(), { consume: true })).allowed) {
-    await move("queued").catch(() => undefined);
-    return { outcome: "skipped", reason: "The bot is over its runs per hour: the task waits in the queue." };
+  const rate = await checkBotRateLimit(h.kv, bot, at(), { consume: true });
+  if (!rate.allowed) {
+    const deferUntil = at() + Math.min(MAX_DEFER_MS, Math.max(MIN_DEFER_MS, rate.retryAfterMs ?? MIN_DEFER_MS));
+    await move("queued", { deferUntil }).catch(() => undefined);
+    return { outcome: "skipped", reason: "The bot is over its runs per hour: the task waits in the queue until it may run again." };
   }
   // The task as the run starts is what it runs on and what decides it: an edit since the claim counts.
   let now: WorkTask;
