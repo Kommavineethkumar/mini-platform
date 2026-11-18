@@ -363,8 +363,9 @@ pub trait Tx {
     fn conversation_by_client_id(&mut self, org: &str, created_by: &str, client_id: &str) -> MiniResult<Option<ConversationRow>>;
     fn conversation_by_dm_key(&mut self, org: &str, dm_key: &str) -> MiniResult<Option<ConversationRow>>;
     fn conversation_members(&mut self, id: &str) -> MiniResult<Vec<ConversationMember>>;
-    /// Adds `address` (unread from the start); false when it was a member already.
-    fn conversation_add_member(&mut self, id: &str, address: &Address, at: i64) -> MiniResult<bool>;
+    /// Adds `address`, reading the messages after `from_seq` (0: all of them) and with those unread; false when it was a
+    /// member already.
+    fn conversation_add_member(&mut self, id: &str, address: &Address, at: i64, from_seq: i64) -> MiniResult<bool>;
     /// False when `address` was not a member.
     fn conversation_remove_member(&mut self, id: &str, address: &Address) -> MiniResult<bool>;
     /// The open channel titled `title` in `scope`, the oldest if there were ever two.

@@ -468,3 +468,171 @@ fn a_former_member_gets_nothing_through_the_loopback() {
     let c = Org { token: login["token"].as_str().unwrap().to_string(), ..c };
     assert!(mailbox(&p, &c).is_empty());
 }
+
+// ---------------------------------------------------------------- what a peer must not be able to do
+
+/// `p1`'s signing key and its key id, as `p1` publishes them.
+fn key_of(p1: &TestPortal) -> (ed25519_dalek::SigningKey, String) {
+    let ring = keys::load_or_create(p1._dir.as_ref().unwrap().path(), 0).unwrap();
+    (ring.current, format!("{}#{}", host(p1), ring.current_id))
+}
+
+/// `d` signed by `p1` and posted to `p2`'s inbox now.
+fn signed_by(p1: &TestPortal, p2: &TestPortal, d: &Value, nonce: &str) -> (u16, Vec<(String, String)>, Value) {
+    let (key, keyid) = key_of(p1);
+    let body = serde_json::to_vec(d).unwrap();
+    post_signed(p2, &key, &keyid, &body, &body, mini_portal::mini_contract::now_ms() / 1000, nonce)
+}
+
+fn messages_of(p: &TestPortal, o: &Org, conv: &str, token: &str) -> Resp {
+    p.get(&format!("{}/{conv}/messages", convs(o)), token)
+}
+
+/// Review finding 1: a member on another portal names one of the owner's colleagues as a recipient. The conversation
+/// started here, so only this side decides who is in it: Bob gets the message, Carol is refused and reads nothing.
+#[test]
+fn a_remote_member_cannot_add_people_to_a_conversation_that_started_here() {
+    let p1 = start_federated(true, None);
+    let p2 = start_federated(true, None);
+    let (h1, h2) = (host(&p1), host(&p2));
+    let a = new_org(&p1, "alice@acme.test", "acme");
+    let b = new_org(&p2, "bob@beta.test", "beta");
+    allow(&p2, &b, &[&h1], &[]);
+    let (carol_token, carol) = p2.join(&b.token, &b.id, "carol@beta.test", "member", &[]);
+    let alice = format!("user:{}@{h1}", a.user);
+    let own = open_mail(&p2, &b, std::slice::from_ref(&alice));
+    send(&p2, &b, &own, json!({"body": "SECRET for alice only"}));
+    let (bob_there, carol_there) = (format!("user:{}@{h2}", b.user), format!("user:{carol}@{h2}"));
+    let d = json!({
+        "v": 1, "origin": h1, "org": "acme", "to": [bob_there, carol_there],
+        "conversation": {"id": format!("{h2}/{own}"), "kind": "mail"},
+        "message": {"id": format!("{h1}/msg_widen1"), "from": alice, "body": "adding carol", "hops": 0, "at": 0},
+    });
+    let r = signed_by(&p1, &p2, &d, "nonce-widen-0001");
+    assert_eq!(r.0, 200, "{}", r.2);
+    assert_eq!(r.2["accepted"], json!([bob_there]), "{}", r.2);
+    assert_eq!((r.2["refused"][0]["to"].as_str(), r.2["refused"][0]["code"].as_str()), (Some(carol_there.as_str()), Some("not_a_member")), "{}", r.2);
+    let got: Vec<String> = history(&p2, &b, &own).iter().map(|m| m["body"].as_str().unwrap().to_string()).collect();
+    assert_eq!(got, ["SECRET for alice only", "adding carol"]);
+    let seen = messages_of(&p2, &b, &own, &carol_token);
+    assert_eq!(code(&seen), (403, Some("not_a_member")), "{}", seen.1);
+    let conv = p2.ok(p2.get(&format!("{}/{own}", convs(&b)), &b.token))["conversation"].clone();
+    assert!(!members(&conv).contains(&format!("user:{carol}")), "{conv}");
+}
+
+/// Review finding 1: a direct message keeps its two members, whoever names a third.
+#[test]
+fn a_direct_message_never_gains_a_third_member() {
+    let p1 = start_federated(true, None);
+    let p2 = start_federated(true, None);
+    let (h1, h2) = (host(&p1), host(&p2));
+    let a = new_org(&p1, "alice@acme.test", "acme");
+    let b = new_org(&p2, "bob@beta.test", "beta");
+    allow(&p2, &b, &[&h1], &[]);
+    let (carol_token, carol) = p2.join(&b.token, &b.id, "carol@beta.test", "member", &[]);
+    let alice = format!("user:{}@{h1}", a.user);
+    let dm = p2.ok(p2.post(&convs(&b), &b.token, json!({"kind": "dm", "members": [alice]})))["conversation"]["id"].as_str().unwrap().to_string();
+    send(&p2, &b, &dm, json!({"body": "DM SECRET"}));
+    let d = json!({
+        "v": 1, "origin": h1, "org": "acme", "to": [format!("user:{carol}@{h2}")],
+        "conversation": {"id": format!("{h2}/{dm}"), "kind": "dm"},
+        "message": {"id": format!("{h1}/msg_dm1"), "from": alice, "body": "hi carol", "hops": 0, "at": 0},
+    });
+    let r = signed_by(&p1, &p2, &d, "nonce-dm-000001");
+    assert_eq!((r.0, r.2["refused"][0]["code"].as_str()), (200, Some("not_a_member")), "{}", r.2);
+    assert_eq!(code(&messages_of(&p2, &b, &dm, &carol_token)), (403, Some("not_a_member")));
+    let conv = p2.ok(p2.get(&format!("{}/{dm}", convs(&b)), &b.token))["conversation"].clone();
+    assert_eq!(members(&conv).len(), 2, "{conv}");
+    assert!(!history(&p2, &b, &dm).iter().any(|m| m["body"] == "hi carol"), "nothing was stored");
+}
+
+/// Review finding 1 (loopback): gamma, copied on acme's mail, adds one of beta's people to its own copy and writes. Beta's
+/// copy belongs to a conversation that started in acme, so gamma writes nothing into it, and Bob's colleague never reads
+/// what Bob answered.
+#[test]
+fn an_org_copied_on_mail_cannot_write_into_another_orgs_copy() {
+    let p = start_federated(false, None);
+    let a = new_org(&p, "alice@acme.test", "acme");
+    let b = new_org(&p, "bob@beta.test", "beta");
+    let c = new_org(&p, "cat@gamma.test", "gamma");
+    for o in [&a, &b, &c] {
+        allow(&p, o, &["local"], &[]);
+    }
+    let (bob2_token, bob2) = p.join(&b.token, &b.id, "bob2@beta.test", "member", &[]);
+    let conv = open_mail(&p, &a, &[format!("user:{}", b.user), format!("user:{}", c.user)]);
+    send(&p, &a, &conv, json!({"body": "hello both"}));
+    deliver(&p);
+    let (b_copy, c_copy) = (mailbox(&p, &b)[0]["id"].as_str().unwrap().to_string(), mailbox(&p, &c)[0]["id"].as_str().unwrap().to_string());
+    send(&p, &b, &b_copy, json!({"body": "B ONLY reply"}));
+    deliver(&p);
+    let _ = p.post(&format!("{}/{c_copy}/members", convs(&c)), &c.token, json!({"add": [format!("user:{bob2}")]}));
+    let _ = p.post(&format!("{}/{c_copy}/messages", convs(&c)), &c.token, json!({"body": "from gamma"}));
+    deliver(&p);
+    let seen = messages_of(&p, &b, &b_copy, &bob2_token);
+    assert_eq!(code(&seen), (403, Some("not_a_member")), "{}", seen.1);
+    let in_b: Vec<String> = history(&p, &b, &b_copy).iter().map(|m| m["body"].as_str().unwrap().to_string()).collect();
+    assert_eq!(in_b, ["hello both", "B ONLY reply"]);
+    assert_eq!(code(&p.post(&format!("{}/{c_copy}/members", convs(&c)), &c.token, json!({"add": [format!("user:{bob2}")]}))), (403, Some("not_origin")));
+
+    // Whatever gamma sends about acme's conversation, beta's copy takes nothing from it: gamma is not where it started.
+    use mini_portal::federation::{inbox, policy::Peer, wire};
+    use mini_portal::model::{Address, ConversationKind};
+    let user = |id: &str| Address::user(id).unwrap();
+    let d = wire::Delivery {
+        v: wire::VERSION,
+        origin: Peer::Local,
+        org: "gamma".into(),
+        to: vec![user(&bob2), user(&b.user)],
+        conversation: wire::ConversationRef { id: wire::FedId::local(&conv), kind: ConversationKind::Mail, title: None },
+        message: wire::WireMessage { id: wire::FedId::local("msg_gamma1"), from: user(&c.user), via: None, subject: None, body: "into beta".into(), reply_to: None, hops: 0, at: 0 },
+    };
+    let gamma = c.id.clone();
+    let got = p.rt.block_on(state(&p).store.write(move |tx| inbox::receive(tx, &d, &inbox::Sender::Local(gamma), 0))).unwrap();
+    assert!(got.accepted.is_empty() && got.drafts.is_empty(), "{got:?}");
+    assert_eq!(got.refused.iter().map(|r| r.code).collect::<Vec<_>>(), ["not_a_member", "not_a_member"]);
+    assert_eq!(history(&p, &b, &b_copy).len(), 2);
+}
+
+/// Review finding 1, the other half: the side a conversation started on adds people, and whoever is added (there, or to
+/// mail here) reads from then on, not what was said before.
+#[test]
+fn the_origin_adds_people_who_read_only_what_comes_after() {
+    let p1 = start_federated(true, None);
+    let p2 = start_federated(true, None);
+    let (h1, h2) = (host(&p1), host(&p2));
+    let a = new_org(&p1, "alice@acme.test", "acme");
+    let b = new_org(&p2, "bob@beta.test", "beta");
+    allow(&p1, &a, &[&h2], &[]);
+    allow(&p2, &b, &[&h1], &[]);
+    let (carol_token, carol) = p2.join(&b.token, &b.id, "carol@beta.test", "member", &[]);
+    let carol_org = Org { id: b.id.clone(), token: carol_token.clone(), user: carol.clone() };
+    let conv = open_mail(&p1, &a, &[format!("user:{}@{h2}", b.user)]);
+    send(&p1, &a, &conv, json!({"body": "one"}));
+    deliver(&p1);
+    p1.ok(p1.post(&format!("{}/{conv}/members", convs(&a)), &a.token, json!({"add": [format!("user:{carol}@{h2}")]})));
+    send(&p1, &a, &conv, json!({"body": "two"}));
+    deliver(&p1);
+    let copy = mailbox(&p2, &b)[0]["id"].as_str().unwrap().to_string();
+    let bodies = |v: &[Value]| v.iter().map(|m| m["body"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    assert_eq!(bodies(&history(&p2, &b, &copy)), ["one", "two"]);
+    let seen = p2.ok(messages_of(&p2, &b, &copy, &carol_token));
+    assert_eq!((bodies(seen["messages"].as_array().unwrap()), seen["more"].as_bool()), (vec!["two".to_string()], Some(false)));
+    let since = p2.ok(p2.get(&format!("{}/{copy}/messages?since=0", convs(&b)), &carol_token));
+    assert_eq!(bodies(since["messages"].as_array().unwrap()), ["two"]);
+    let item = mailbox(&p2, &carol_org).remove(0);
+    assert_eq!((item["unread"].as_i64(), item["last"]["preview"].as_str()), (Some(1), Some("two")), "{item}");
+    // nor can she answer what she never saw
+    let r = p2.post(&format!("{}/{copy}/messages", convs(&b)), &carol_token, json!({"body": "re", "replyTo": history(&p2, &b, &copy)[0]["id"]}));
+    assert_eq!(r.0, 404, "{}", r.1);
+
+    // The same for mail inside one org: an addition reads from then on.
+    let local = open_mail(&p2, &b, &[]);
+    send(&p2, &b, &local, json!({"body": "early"}));
+    p2.ok(p2.post(&format!("{}/{local}/members", convs(&b)), &b.token, json!({"add": [format!("user:{carol}")]})));
+    assert!(p2.ok(messages_of(&p2, &b, &local, &carol_token))["messages"].as_array().unwrap().is_empty());
+    send(&p2, &b, &local, json!({"body": "late"}));
+    assert_eq!(bodies(p2.ok(messages_of(&p2, &b, &local, &carol_token))["messages"].as_array().unwrap()), ["late"]);
+    // a replayed feed does not carry what came before either
+    let feed: Vec<String> = events(&p2, &carol_org).iter().filter(|e| e["type"] == "message.created").filter_map(|e| e["data"]["message"]["body"].as_str().map(String::from)).collect();
+    assert!(!feed.iter().any(|b| b == "early" || b == "one"), "{feed:?}");
+}

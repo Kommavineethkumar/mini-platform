@@ -6,9 +6,15 @@
 //! by where the conversation started (or, for a direct message, by its two members) and made when there is none; its
 //! members are the local recipients and the remote senders. Each message is stored once per copy, keyed
 //! `<origin>/<message id>`, so a delivery retried after a lost answer changes nothing.
+//!
+//! Who is in a conversation is decided where it started. Only a delivery from that side (the portal in the conversation's
+//! id, or for `local/…` the org it started in) adds members to a copy, and never to a direct message; any other sender must
+//! be a member already and writes only to members (anyone else is refused as `not_a_member`). Into a conversation that
+//! started in the receiving org itself no delivery adds anyone. Someone added later reads from the message they were
+//! added with on, not what came before.
 
 use super::policy::Peer;
-use super::wire::{Delivery, FedId, VERSION};
+use super::wire::{Delivery, VERSION};
 use super::{coded, org_policy, recipient_org};
 use crate::events::MessageDraft;
 use crate::model::*;
@@ -45,8 +51,40 @@ fn invalid(message: impl Into<String>) -> MiniError {
     coded(MiniError::invalid(message), "bad_delivery", json!({}))
 }
 
+/// Who handed the delivery over, as its transport established it, never as its payload says: another org of this portal
+/// (the org whose outbox row it is) or another portal (whose signature checked out).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Sender {
+    /// An org id.
+    Local(String),
+    Remote(Host),
+}
+
+impl Sender {
+    fn peer(&self) -> Peer {
+        match self {
+            Sender::Local(_) => Peer::Local,
+            Sender::Remote(h) => Peer::Remote(h.clone()),
+        }
+    }
+
+    fn org(&self) -> Option<&str> {
+        match self {
+            Sender::Local(o) => Some(o),
+            Sender::Remote(_) => None,
+        }
+    }
+}
+
 /// Checks the delivery as a whole: anything wrong here refuses all of it.
-fn check(tx: &mut dyn Tx, d: &Delivery) -> MiniResult<()> {
+fn check(tx: &mut dyn Tx, d: &Delivery, sender: &Sender) -> MiniResult<()> {
+    if d.origin != sender.peer() {
+        return Err(coded(
+            MiniError::forbidden(format!("{} sent a delivery from {}.", sender.peer(), d.origin)),
+            "alignment",
+            json!({"origin": d.origin, "sentBy": sender.peer()}),
+        ));
+    }
     if d.v != VERSION {
         return Err(invalid(format!("This portal reads delivery version {VERSION}.")));
     }
@@ -77,20 +115,33 @@ fn check(tx: &mut dyn Tx, d: &Delivery) -> MiniResult<()> {
     if m.via.as_ref().is_some_and(|v| v.chars().count() > messages::MAX_VIA_CHARS || v.contains('\0')) {
         return Err(invalid("via is too long."));
     }
-    if d.origin == Peer::Local && tx.org_by_slug(&d.org)?.is_none() {
-        return Err(invalid("No such sending organization."));
+    if let Some(org) = sender.org() {
+        if tx.org_by_id(org)?.is_none() {
+            return Err(invalid("No such sending organization."));
+        }
     }
     Ok(())
+}
+
+/// The delivery comes from the side the conversation started on, which alone decides who is in it.
+fn from_origin(tx: &mut dyn Tx, d: &Delivery, sender: &Sender) -> MiniResult<bool> {
+    let origin = &d.conversation.id;
+    Ok(match (&origin.portal, sender) {
+        (Peer::Remote(h), Sender::Remote(s)) => h == s,
+        (Peer::Local, Sender::Local(org)) => tx.conversation_by_id(&origin.id)?.is_some_and(|c| c.org_id == *org),
+        _ => false,
+    })
 }
 
 fn refuse(out: &mut Received, to: &[Address], code: &'static str, message: &str) {
     out.refused.extend(to.iter().map(|a| RefusedTo { to: a.clone(), code, message: message.to_string() }));
 }
 
-/// Stores `d` (already localized: this portal's addresses bare) for its recipients.
-pub fn receive(tx: &mut dyn Tx, d: &Delivery, now: i64) -> MiniResult<Received> {
-    check(tx, d)?;
-    let sending_org = if d.origin == Peer::Local { tx.org_by_slug(&d.org)?.map(|o| o.id) } else { None };
+/// Stores `d` (already localized: this portal's addresses bare) for its recipients, as handed over by `sender`.
+pub fn receive(tx: &mut dyn Tx, d: &Delivery, sender: &Sender, now: i64) -> MiniResult<Received> {
+    check(tx, d, sender)?;
+    let sending_org = sender.org().map(String::from);
+    let from_origin = from_origin(tx, d, sender)?;
     let mut out = Received::default();
     let mut by_org: BTreeMap<String, Vec<Address>> = BTreeMap::new();
     let mut seen = std::collections::BTreeSet::new();
@@ -118,24 +169,22 @@ pub fn receive(tx: &mut dyn Tx, d: &Delivery, now: i64) -> MiniResult<Received> 
             refuse(&mut out, &to, "federation_denied", "The receiving organization does not accept mail from there.");
             continue;
         }
-        into_org(tx, d, &org_id, &to, now, &mut out)?;
+        into_org(tx, d, from_origin, &org_id, &to, now, &mut out)?;
     }
     Ok(out)
 }
 
-/// The org's copy of the conversation, or why the message cannot go into it.
+/// The org's copy of the conversation (made when there is none), or why the message cannot go into it. Who may write into
+/// it is [`into_org`]'s to decide.
 fn copy_for(tx: &mut dyn Tx, d: &Delivery, org_id: &str, to: &[Address], now: i64) -> MiniResult<Result<ConversationRow, (&'static str, String)>> {
     let origin = &d.conversation.id;
     let from = &d.message.from;
     let kind = d.conversation.kind;
-    let same = |c: &ConversationRow| c.kind == kind;
-    // It started here: only one of its members may write into it, whoever learned its id.
+    let not_in = || Ok(Err(("not_a_member", format!("{from} is not in that conversation."))));
+    // It started in this org, whoever learned its id.
     if origin.portal == Peer::Local {
         if let Some(c) = tx.conversation_by_id(&origin.id)?.filter(|c| c.org_id == org_id) {
-            if !same(&c) || !tx.conversation_members(&c.id)?.iter().any(|m| m.address == *from) {
-                return Ok(Err(("not_a_member", format!("{from} is not in that conversation."))));
-            }
-            return Ok(Ok(c));
+            return if c.kind == kind { Ok(Ok(c)) } else { not_in() };
         }
     }
     let origin_key = origin.to_string();
@@ -143,12 +192,7 @@ fn copy_for(tx: &mut dyn Tx, d: &Delivery, org_id: &str, to: &[Address], now: i6
         let Some(c) = tx.conversation_by_id(&id)? else {
             return Err(MiniError::internal("a federated copy points at a missing conversation"));
         };
-        // A member, or the portal the conversation started on (it speaks for its own conversation).
-        let member = tx.conversation_members(&c.id)?.iter().any(|m| m.address == *from);
-        if !same(&c) || !(member || from.host() == origin.portal.host()) {
-            return Ok(Err(("not_a_member", format!("{from} is not in that conversation."))));
-        }
-        return Ok(Ok(c));
+        return if c.kind == kind { Ok(Ok(c)) } else { not_in() };
     }
     let mut members: Vec<Address> = to.to_vec();
     members.push(from.clone());
@@ -179,7 +223,7 @@ fn copy_for(tx: &mut dyn Tx, d: &Delivery, org_id: &str, to: &[Address], now: i6
     Ok(Ok(row))
 }
 
-fn into_org(tx: &mut dyn Tx, d: &Delivery, org_id: &str, to: &[Address], now: i64, out: &mut Received) -> MiniResult<()> {
+fn into_org(tx: &mut dyn Tx, d: &Delivery, from_origin: bool, org_id: &str, to: &[Address], now: i64, out: &mut Received) -> MiniResult<()> {
     let conv = match copy_for(tx, d, org_id, to, now)? {
         Ok(c) => c,
         Err((code, message)) => {
@@ -188,6 +232,20 @@ fn into_org(tx: &mut dyn Tx, d: &Delivery, org_id: &str, to: &[Address], now: i6
         }
     };
     let m = &d.message;
+    let current = tx.conversation_members(&conv.id)?;
+    let member = |a: &Address| current.iter().any(|c| c.address == *a);
+    // Only the side the conversation started on grows it, and a direct message never grows.
+    let may_add = from_origin && conv.kind != ConversationKind::Dm;
+    if !may_add && !member(&m.from) {
+        refuse(out, to, "not_a_member", &format!("{} is not in that conversation.", m.from));
+        return Ok(());
+    }
+    let (to, outsiders): (Vec<Address>, Vec<Address>) = to.iter().cloned().partition(|a| may_add || member(a));
+    refuse(out, &outsiders, "not_a_member", "That address is not in this conversation, and only the side it started on adds people to it.");
+    if to.is_empty() {
+        return Ok(());
+    }
+    let to = &to[..];
     let key = m.id.to_string();
     if tx.fed_message_by_key(&conv.id, &key)?.is_some() {
         out.accepted.extend(to.iter().cloned());
@@ -199,14 +257,14 @@ fn into_org(tx: &mut dyn Tx, d: &Delivery, org_id: &str, to: &[Address], now: i6
         refuse(out, to, "hop_limit", &format!("This would be bot message {hops} in a row; bots stop after {MAX_HOPS} until a person writes."));
         return Ok(());
     }
-    let current = tx.conversation_members(&conv.id)?;
-    let joining: Vec<&Address> = to.iter().chain([&m.from]).filter(|a| !current.iter().any(|c| c.address == **a)).collect();
+    let joining: Vec<&Address> = to.iter().chain([&m.from]).filter(|a| !member(a)).collect();
     if current.len() + joining.len() > MAX_MEMBERS {
         refuse(out, to, "too_large", &format!("A conversation has at most {MAX_MEMBERS} members."));
         return Ok(());
     }
+    // They read from this message on.
     for a in joining {
-        tx.conversation_add_member(&conv.id, a, now)?;
+        tx.conversation_add_member(&conv.id, a, now, conv.head)?;
     }
     if m.from.is_local() && !super::active(tx, org_id, &m.from.owner())? {
         // Someone of another org here: answers reach them through the loopback.
@@ -241,7 +299,7 @@ fn into_org(tx: &mut dyn Tx, d: &Delivery, org_id: &str, to: &[Address], now: i6
 }
 
 /// The id in conversation `conv` of the message `r` names, when it is there.
-fn local_message(tx: &mut dyn Tx, conv: &str, r: &FedId) -> MiniResult<Option<String>> {
+fn local_message(tx: &mut dyn Tx, conv: &str, r: &super::wire::FedId) -> MiniResult<Option<String>> {
     if r.portal == Peer::Local {
         if let Some(m) = tx.message_by_id(&r.id)?.filter(|m| m.conversation_id == conv) {
             return Ok(Some(m.id));

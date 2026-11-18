@@ -794,6 +794,8 @@ pub struct ConversationMember {
     pub address: Address,
     /// How far this address has read.
     pub read_seq: i64,
+    /// It reads the messages after this one: the head when it was added to mail, else 0.
+    pub from_seq: i64,
 }
 
 #[derive(Debug, Clone)]

@@ -150,7 +150,7 @@ async fn deliver(state: &PortalState, row: OutboxRow, now: i64, pass: &mut Pass)
                 let got = state
                     .store
                     .write(move |tx| {
-                        let rcv = inbox::receive(tx, &d, now)?;
+                        let rcv = inbox::receive(tx, &d, &inbox::Sender::Local(r.org_id.clone()), now)?;
                         let mut drafts = rcv.drafts;
                         drafts.extend(record(tx, &r, Outcome::Delivered(rcv.refused), now, base)?);
                         Ok(drafts)

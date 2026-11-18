@@ -172,13 +172,24 @@ fn answers_for(user: &User, members: &[ConversationMember]) -> bool {
     members.iter().any(|m| m.address.owner() == user.id)
 }
 
+/// `user` reads the messages after this seq: the earliest that any address they answer for joined at. Someone added to
+/// mail later reads from then on, not what was said before.
+fn floor(user: &User, members: &[ConversationMember]) -> i64 {
+    members.iter().filter(|m| m.address.owner() == user.id).map(|m| m.from_seq).min().unwrap_or(0)
+}
+
 /// May `user` read the conversation right now? Used for every event delivery and every inbox read.
 pub fn can_read(tx: &mut dyn Tx, user: &User, conversation_id: &str) -> MiniResult<bool> {
+    can_read_seq(tx, user, conversation_id, None)
+}
+
+/// [`can_read`], and when `seq` is given, that message too (it is after the reader joined).
+pub fn can_read_seq(tx: &mut dyn Tx, user: &User, conversation_id: &str, seq: Option<i64>) -> MiniResult<bool> {
     let Some(c) = tx.conversation_by_id(conversation_id)? else {
         return Ok(false);
     };
     let members = tx.conversation_members(&c.id)?;
-    Ok(answers_for(user, &members) && sees_scope(tx, user, &c.org_id, &c.scope)?)
+    Ok(answers_for(user, &members) && seq.is_none_or(|s| s > floor(user, &members)) && sees_scope(tx, user, &c.org_id, &c.scope)?)
 }
 
 struct Open {
@@ -565,7 +576,7 @@ pub fn create(tx: &mut dyn Tx, user: &User, org_key: &str, input: ConversationIn
             if !current.iter().any(|m| m.address == from) && current.len() >= MAX_MEMBERS {
                 return Err(too_large(format!("A conversation has at most {MAX_MEMBERS} members."), json!({"members": current.len() + 1, "maxMembers": MAX_MEMBERS})));
             }
-            if tx.conversation_add_member(&c.id, &from, now)? {
+            if tx.conversation_add_member(&c.id, &from, now, 0)? {
                 audit(tx, Some(&org.id), Some(user), "conversation.join", "conversation", &c.id, json!({"address": from}))?;
             }
             return answer(tx, user, &c);
@@ -654,6 +665,14 @@ pub fn members(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: Mem
     if conv.kind == ConversationKind::Dm && !(input.add.is_empty() && input.remove.is_empty()) {
         return Err(MiniError::invalid("A direct message keeps its two members."));
     }
+    // Who is in a conversation is decided where it started; another org's or portal's inbox refuses anyone else.
+    if !input.add.is_empty() && tx.fed_copy_origin(&conv.id)?.is_some() {
+        return Err(coded(
+            MiniError::forbidden("This conversation started outside this organization: only the people there can add someone to it."),
+            "not_origin",
+            json!({}),
+        ));
+    }
     let add: BTreeSet<Address> = input.add.into_iter().filter(|a| !current.iter().any(|m| m.address == *a)).collect();
     let remove: BTreeSet<Address> = input.remove.into_iter().filter(|a| current.iter().any(|m| m.address == *a)).collect();
     let after = current.len() + add.len() - remove.len();
@@ -667,8 +686,10 @@ pub fn members(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: Mem
         check_member(tx, &org.id, &conv.scope, a)?;
     }
     let now = now_ms();
+    // Mail is read from the moment one is added; a channel shows its history.
+    let from_seq = if conv.kind == ConversationKind::Channel { 0 } else { conv.head };
     for a in &add {
-        tx.conversation_add_member(&conv.id, a, now)?;
+        tx.conversation_add_member(&conv.id, a, now, from_seq)?;
         if outside.contains(a) && a.is_local() {
             tx.fed_outside_add(&conv.id, a)?;
         }
@@ -685,18 +706,20 @@ pub fn members(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: Mem
 /// `GET …/{id}/messages?since=&limit=`: with `since`, the first `limit` messages after it and `more` when there are
 /// others after those; without, the last `limit` and `more` when older ones exist.
 pub fn history(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, q: HistoryQ) -> MiniResult<Value> {
-    let Open { conv, .. } = open(tx, user, org_key, id)?;
+    let Open { conv, members } = open(tx, user, org_key, id)?;
+    let floor = floor(user, &members);
     let limit = q.limit.unwrap_or(DEFAULT_PAGE).clamp(1, MAX_PAGE);
     let (rows, more) = match q.since {
         Some(since) => {
-            let mut rows = tx.messages_after(&conv.id, since.max(0), limit + 1)?;
+            let mut rows = tx.messages_after(&conv.id, since.max(floor), limit + 1)?;
             let more = rows.len() > limit;
             rows.truncate(limit);
             (rows, more)
         }
         None => {
-            let rows = tx.messages_tail(&conv.id, limit)?;
-            let more = rows.first().is_some_and(|m| m.seq > 1);
+            let mut rows = tx.messages_tail(&conv.id, limit)?;
+            rows.retain(|m| m.seq > floor);
+            let more = rows.first().is_some_and(|m| m.seq > floor + 1);
             (rows, more)
         }
     };
@@ -731,7 +754,8 @@ pub(crate) fn draft(conv: &ConversationRow, actor_id: &str, message: Value) -> M
         ConversationScope::Workspace(w) => (Some(w.clone()), None),
         ConversationScope::Project { workspace, project } => (Some(workspace.clone()), Some(project.clone())),
     };
-    MessageDraft { org_id: conv.org_id.clone(), actor_id: actor_id.to_string(), conversation_id: conv.id.clone(), workspace_id, project_id, data }
+    let seq = seq.as_i64().unwrap_or(0);
+    MessageDraft { org_id: conv.org_id.clone(), actor_id: actor_id.to_string(), conversation_id: conv.id.clone(), seq, workspace_id, project_id, data }
 }
 
 /// `POST …/{id}/messages`. Returns the answer and, for a new message, the `message.created` event to publish once the
@@ -769,8 +793,9 @@ pub fn send(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: Messag
         },
     };
     if let Some(parent) = &input.reply_to {
+        let joined = members.iter().find(|m| m.address == from).map_or(0, |m| m.from_seq);
         tx.message_by_id(parent)?
-            .filter(|p| p.conversation_id == conv.id)
+            .filter(|p| p.conversation_id == conv.id && p.seq > joined)
             .ok_or_else(|| MiniError::not_found("The message you reply to is not in this conversation."))?;
     }
     let now = now_ms();
@@ -818,8 +843,8 @@ pub fn send(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: Messag
         // Anyone who can see an open channel's scope may join it, so a mention brings them in to read it.
         if conv.open && members.len() < MAX_MEMBERS && !answers_for(person, &members) && sees_scope(tx, person, &conv.org_id, &conv.scope)? {
             if let Some(a) = Address::user(&person.id) {
-                tx.conversation_add_member(&conv.id, &a, now)?;
-                members.push(ConversationMember { address: a, read_seq: 0 });
+                tx.conversation_add_member(&conv.id, &a, now, 0)?;
+                members.push(ConversationMember { address: a, read_seq: 0, from_seq: 0 });
             }
         }
         if answers_for(person, &members) && sees_scope(tx, person, &conv.org_id, &conv.scope)? {
@@ -864,7 +889,8 @@ pub fn mailbox(tx: &mut dyn Tx, user: &User, org_key: &str, q: MailboxQ, fed: &F
             continue;
         }
         let mut v = conversation_json(user, &c, &members, q.as_address.as_ref());
-        if let Some(last) = tx.messages_tail(&c.id, 1)?.pop() {
+        let floor = floor(user, &members);
+        if let Some(last) = tx.messages_tail(&c.id, 1)?.pop().filter(|m| m.seq > floor) {
             let mut preview = json!({"id": last.id, "seq": last.seq, "from": last.from, "at": last.at, "preview": chars(&last.body, PREVIEW_CHARS)});
             if let Some(s) = &last.subject {
                 preview["subject"] = json!(s);

@@ -410,6 +410,10 @@ CREATE TABLE IF NOT EXISTS fed_outside(
   PRIMARY KEY(conversation_id, address));
 CREATE TABLE IF NOT EXISTS fed_nonces(host TEXT NOT NULL, nonce TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(host, nonce));
 "#,
+    // A member reads a conversation from the seq it joined at: someone added to mail later, here or by the portal the
+    // conversation started on, does not read what was said before (docs/design/company-and-federation.md § 3). The column
+    // is added in `migrate_to`, which checks for it first.
+    "SELECT 1;",
 ];
 
 /// The `user_version` of a database with every migration applied. Migrations are appended and renumbered when branches
@@ -590,6 +594,9 @@ fn migrate_to(c: &Connection, last: i64) -> MiniResult<()> {
                 ensure_columns(c, &[("conversations", "open", "ALTER TABLE conversations ADD COLUMN open INTEGER NOT NULL DEFAULT 0")])?;
                 c.execute_batch("CREATE INDEX IF NOT EXISTS conversations_open ON conversations(org_id, scope_kind, scope_id, title) WHERE open = 1")
                     .map_err(db_err)?;
+            }
+            if v == 19 {
+                ensure_columns(c, &[("conversation_members", "from_seq", "ALTER TABLE conversation_members ADD COLUMN from_seq INTEGER NOT NULL DEFAULT 0")])?;
             }
             c.execute_batch(&format!("PRAGMA user_version = {v}; COMMIT;"))
                 .map_err(db_err)
@@ -2802,14 +2809,14 @@ impl Tx for SqliteTx<'_> {
             params![c.id, c.org_id, c.kind.as_str(), c.title, kind, id, ws, c.dm_key, c.client_id, c.created_by, c.created_at, c.head, c.last_at, c.open as i64],
         )?;
         for a in members {
-            self.conversation_add_member(&c.id, a, c.created_at)?;
+            self.conversation_add_member(&c.id, a, c.created_at, 0)?;
         }
         Ok(())
     }
-    fn conversation_add_member(&mut self, id: &str, address: &Address, at: i64) -> MiniResult<bool> {
+    fn conversation_add_member(&mut self, id: &str, address: &Address, at: i64, from_seq: i64) -> MiniResult<bool> {
         Ok(self.exec(
-            "INSERT OR IGNORE INTO conversation_members(conversation_id, address, owner_id, read_seq, joined_at) VALUES (?1,?2,?3,0,?4)",
-            params![id, address.to_string(), address.owner().as_ref(), at],
+            "INSERT OR IGNORE INTO conversation_members(conversation_id, address, owner_id, read_seq, joined_at, from_seq) VALUES (?1,?2,?3,?5,?4,?5)",
+            params![id, address.to_string(), address.owner().as_ref(), at, from_seq],
         )? > 0)
     }
     fn conversation_remove_member(&mut self, id: &str, address: &Address) -> MiniResult<bool> {
@@ -2841,9 +2848,9 @@ impl Tx for SqliteTx<'_> {
     }
     fn conversation_members(&mut self, id: &str) -> MiniResult<Vec<ConversationMember>> {
         self.many(
-            "SELECT address, read_seq FROM conversation_members WHERE conversation_id = ?1 ORDER BY joined_at, address",
+            "SELECT address, read_seq, from_seq FROM conversation_members WHERE conversation_id = ?1 ORDER BY joined_at, address",
             params![id],
-            |r| Ok(ConversationMember { address: parse_col(r, 0, address_of)?, read_seq: r.get(1)? }),
+            |r| Ok(ConversationMember { address: parse_col(r, 0, address_of)?, read_seq: r.get(1)?, from_seq: r.get(2)? }),
         )
     }
     fn conversations_for_owner(&mut self, org: &str, owner: &str, kind: Option<ConversationKind>) -> MiniResult<Vec<ConversationRow>> {

@@ -4,7 +4,7 @@
 //! `/portal/v1`: an org's policy (`GET`/`PUT /orgs/{org}/federation`) and where a person receives outside mail
 //! (`GET`/`PUT /me/federation`).
 
-use super::policy::{self, Peer};
+use super::policy;
 use super::sign::{self, Refusal};
 use super::wire::Delivery;
 use super::{coded, inbox, PolicyRow, INBOX, WELL_KNOWN};
@@ -109,16 +109,13 @@ async fn inbox_inner(s: &PortalState, req: Request) -> Result<Value, Response> {
     }
     let wire: Delivery =
         serde_json::from_slice(&body).map_err(|e| api(ApiError(coded(MiniError::invalid(format!("Not a delivery: {e}")), "bad_delivery", json!({})))))?;
-    if wire.origin != Peer::Remote(host.clone()) {
-        let e = coded(MiniError::forbidden(format!("{host} signed a delivery from {}.", wire.origin)), "alignment", json!({"origin": wire.origin, "signedBy": host.as_str()}));
-        return Err(api(ApiError(e)));
-    }
     let d = wire.localize(fed.identity().map(|i| i.host).as_ref());
     if limits.enabled {
         limiter.check(Class::FedPortal, host.as_str()).map_err(IntoResponse::into_response)?;
         limiter.check(Class::FedSender, &d.message.from.to_string()).map_err(IntoResponse::into_response)?;
     }
-    let got = s.store.write(move |tx| inbox::receive(tx, &d, now)).await.map_err(|e| api(e.into()))?;
+    let sender = inbox::Sender::Remote(host.clone());
+    let got = s.store.write(move |tx| inbox::receive(tx, &d, &sender, now)).await.map_err(|e| api(e.into()))?;
     for draft in got.drafts {
         s.events().publish_message_created(draft);
     }
