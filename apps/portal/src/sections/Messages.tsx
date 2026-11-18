@@ -287,19 +287,23 @@ function Thread({ id, summary, msgs, me, names, learn, directory, focus, onFocus
     return () => { live = false; handle.current = null; offs.forEach((f) => f()); h.close(); };
   }, [id, msgs, attempt]);
 
+  // What is held now, for paging back several times in a row (a link to an old message) without a render in between.
+  const held = useRef<ChatMessage[]>([]);
+  held.current = items;
   const loadOlder = async (): Promise<ChatMessage[] | null> => {
     const h = handle.current;
-    const oldest = oldestSeq(items);
-    const p = olderPage(oldest);
+    const p = olderPage(oldestSeq(held.current));
     if (!h || !p) { setMore(false); return null; }
     setOlder(true);
     try {
       const page = await h.history(p.since, p.limit);
       const el = log.current, before = el ? el.scrollHeight - el.scrollTop : 0;
-      let merged: ChatMessage[] = items;
-      setItems((l) => { const r = mergeOlder(l, page, oldestSeq(l)); merged = r.list; setMore(r.more); return r.list; });
+      const r = mergeOlder(held.current, page, oldestSeq(held.current));
+      held.current = r.list;
+      setItems((l) => mergeOlder(l, page, oldestSeq(l)).list);
+      setMore(r.more);
       requestAnimationFrame(() => { if (el) el.scrollTop = el.scrollHeight - before; });
-      return merged;
+      return r.list;
     } catch (e) { toast(explain(e), "error"); return null; } finally { setOlder(false); }
   };
 

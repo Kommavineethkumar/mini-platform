@@ -387,6 +387,15 @@ describe("members and links", () => {
     expect(hit.getAttribute("data-id")).toBe("c1-m3");
     expect(hit.textContent).toContain("message 3");
   });
+
+  it("pages back as far as it takes to reach an old message", async () => {
+    world.messages.c1 = Array.from({ length: 130 }, (_, i) => stored("c1", i + 1));
+    world.convs[0].head = 130;
+    await mount(session({ conversation: "c1", message: "c1-m5" }));
+    expect(world.calls.filter((c) => c[0] === "history" && c[1] === "c1" && c[2] !== undefined && c[3] !== 1)).toEqual([["history", "c1", 30, 50], ["history", "c1", 0, 30]]);
+    expect(root.querySelector(".msg-item[data-highlight]")?.getAttribute("data-id")).toBe("c1-m5");
+    expect(items()).toHaveLength(131);
+  });
 });
 
 // The type checker sees the fake's shapes as the SDK's.
