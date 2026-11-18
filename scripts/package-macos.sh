@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Package Mini for macOS: Mini.app (signed, notarized, stapled) inside a DMG, plus a zip of the app.
+# Package Mini for macOS: Mini Platform.app (signed, notarized, stapled) inside a DMG, plus a zip of the app.
 #
 #   scripts/package-macos.sh                       arm64, ad-hoc signed (runs on this Mac; Gatekeeper warns elsewhere)
 #   scripts/package-macos.sh --arch universal      arm64 + x86_64
@@ -14,7 +14,7 @@
 #   --binary PATH                   package this already built `mini` instead of building (any arch)
 #   --skip-ui                       the UI is already built (pnpm build)
 #   --skip-build                    use target/<triple>/release/mini as it is
-#   --no-dmg                        only Mini.app and the zip
+#   --no-dmg                        only package the app as a zip
 #   --no-notarize                   sign but do not notarize, even if credentials are set
 #   --out DIR                       output folder, default dist/
 #
@@ -55,17 +55,18 @@ need_notices
 case "$arch" in arm64|x86_64|universal) ;; *) die "--arch must be arm64, x86_64 or universal" ;; esac
 
 version=$(mini_version)
-name=$(meta display-name); name=${name:-Mini}
+name='Mini Platform'
 bundle_id=$(meta bundle-id); bundle_id=${bundle_id:-dev.mini.Mini}
 publisher=$(meta publisher); publisher=${publisher:-Mini}
 category=$(meta category-macos); category=${category:-public.app-category.productivity}
 min_macos=$(meta min-macos); min_macos=${min_macos:-13.0}
-build_number=${MINI_BUILD_NUMBER:-$version}
+short_version=${version%%[-+]*}
+build_number=${MINI_BUILD_NUMBER:-$short_version}
 identity=${MINI_SIGN_IDENTITY:-}
 pkgdir=$ROOT/packaging/macos
 stage=$OUT/.stage-macos
 app=$stage/$name.app
-base=$name-$version-macos-$arch
+base=Mini-$version-macos-$arch
 
 mkdir -p "$OUT"
 rm -rf "$stage"; mkdir -p "$stage"
@@ -102,7 +103,7 @@ else
 fi
 [ -f "$exe" ] || die "binary not found: $exe"
 
-# ---------------------------------------------------------------- 2. Mini.app
+# ---------------------------------------------------------------- 2. app bundle
 log "$name.app $version ($arch)"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$exe" "$app/Contents/MacOS/mini"
@@ -113,7 +114,7 @@ cp "$LICENSE_FILE" "$app/Contents/Resources/LICENSE"
 cp "$NOTICE_FILE" "$app/Contents/Resources/NOTICE"
 printf 'APPL????' > "$app/Contents/PkgInfo"
 year=$(date +%Y)
-sed -e "s|@NAME@|$name|g" -e "s|@BUNDLE_ID@|$bundle_id|g" -e "s|@VERSION@|$version|g" \
+sed -e "s|@NAME@|$name|g" -e "s|@BUNDLE_ID@|$bundle_id|g" -e "s|@VERSION@|$short_version|g" \
     -e "s|@BUILD@|$build_number|g" -e "s|@MIN_MACOS@|$min_macos|g" -e "s|@CATEGORY@|$category|g" \
     -e "s|@YEAR@|$year|g" -e "s|@PUBLISHER@|$publisher|g" \
     "$pkgdir/Info.plist.in" > "$app/Contents/Info.plist"
@@ -206,9 +207,9 @@ ditto -c -k --keepParent "$app" "$zip_out"
 record_checksum "$zip_out"
 
 # ---------------------------------------------------------------- 6. DMG
-make_dmg() {
-  local vol=$name dmg_rw="$stage/rw.dmg" dmg_out=$OUT/$base.dmg
-  local src=$stage/dmg-src
+make_dmg() (
+  local dmg_rw="$stage/rw.dmg" dmg_out=$OUT/$base.dmg
+  local src=$stage/dmg-src bg mount_root mount
   need hdiutil "this runs on macOS"
   rm -rf "$src"; mkdir -p "$src/.background"
   cp -R "$app" "$src/"
@@ -221,19 +222,22 @@ make_dmg() {
   fi
   cp "$ROOT/assets/brand/mini.icns" "$src/.VolumeIcon.icns"
 
-  # A stale mount of the same name would make Finder address the wrong disk.
-  hdiutil detach "/Volumes/$vol" -force >/dev/null 2>&1 || true
   rm -f "$dmg_rw"
-  hdiutil create -srcfolder "$src" -volname "$vol" -fs HFS+ -format UDRW -ov "$dmg_rw" >/dev/null
-  hdiutil attach -readwrite -noverify -noautoopen "$dmg_rw" >/dev/null
-  [ -d "/Volumes/$vol" ] || die "could not mount the disk image at /Volumes/$vol"
+  hdiutil create -srcfolder "$src" -volname "$name" -fs HFS+ -format UDRW -ov "$dmg_rw" >/dev/null
+  mount_root=$(mktemp -d "${TMPDIR:-/tmp}/mini-dmg.XXXXXXXX")
+  mount=$mount_root/$name
+  trap 'if [ -d "$mount" ]; then hdiutil detach "$mount" >/dev/null; fi; rmdir "$mount_root"' EXIT
+  hdiutil attach -readwrite -noverify -noautoopen -mountroot "$mount_root" "$dmg_rw" >/dev/null
+  [ -d "$mount" ] || die "could not mount the disk image at $mount"
 
-  if command -v SetFile >/dev/null 2>&1; then SetFile -a C "/Volumes/$vol" || true; fi
+  if command -v SetFile >/dev/null 2>&1; then SetFile -a C "$mount" || true; fi
   # Window size, icon positions and background through Finder. This needs a logged-in GUI session (CI macOS runners have
   # one); if it fails the DMG still works, it just opens with Finder's default layout.
-  if ! osascript >/dev/null 2>&1 <<OSA
+  if ! osascript - "$mount" >/dev/null 2>&1 <<OSA
+on run argv
+set mountedVolume to POSIX file (item 1 of argv) as alias
 tell application "Finder"
-  tell disk "$vol"
+  tell item mountedVolume
     open
     set current view of container window to icon view
     set toolbar visible of container window to false
@@ -253,6 +257,7 @@ tell application "Finder"
     close
   end tell
 end tell
+end run
 OSA
   then
     warn "Finder could not lay out the DMG window (no GUI session?); it will open with the default layout"
@@ -260,9 +265,9 @@ OSA
   sync
   local i
   for i in 1 2 3 4 5; do
-    hdiutil detach "/Volumes/$vol" >/dev/null 2>&1 && break
+    hdiutil detach "$mount" >/dev/null 2>&1 && break
+    [ "$i" -lt 5 ] || die "could not detach the disk image at $mount"
     sleep 2
-    [ "$i" -lt 5 ] || hdiutil detach "/Volumes/$vol" -force >/dev/null
   done
   rm -f "$dmg_out"
   hdiutil convert "$dmg_rw" -format UDZO -imagekey zlib-level=9 -o "$dmg_out" >/dev/null
@@ -278,7 +283,7 @@ OSA
     xcrun stapler validate "$dmg_out"
   fi
   record_checksum "$dmg_out"
-}
+)
 [ -n "$no_dmg" ] || make_dmg
 
 rm -rf "$stage"
