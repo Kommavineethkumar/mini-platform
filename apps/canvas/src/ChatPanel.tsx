@@ -68,13 +68,13 @@ export function useCanvasChat(api: MiniMessages | undefined, scope: CollabScope 
     return () => { live = false; handle.current = null; offs.forEach((off) => off()); };
   }, [api, team, scope?.key, room]);
 
-  // Someone wrote who joined after the channel was read: ask the portal what to call them, once.
   const names = useMemo(() => {
     const n: Partial<Record<Address, string>> = { ...(conversation?.names ?? {}) };
     for (const p of peers) n[userAddress(p.id)] ??= p.name;
     if (me && scope?.self) n[me] = scope.self.name;
     return n;
   }, [conversation, peers, me]);
+  // Someone wrote who joined after the channel was read: ask the portal what to call them, once.
   useEffect(() => {
     if (!api || !conversation) return;
     const unknown = items.find((m) => m.from && !names[m.from] && !asked.current.has(m.from));
