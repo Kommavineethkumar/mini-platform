@@ -551,6 +551,56 @@ async function notesUiLive() {
   } finally { await browser.close(); }
 }
 
+async function canvasUiLive() {
+  if (APP !== "dev.mini.canvas") throw new Inconclusive(`skipped: drives the Canvas UI, and --app is ${APP}`);
+  const CHROME = process.env.CHROME ?? (process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "/usr/bin/google-chrome");
+  if (!existsSync(CHROME)) throw new Inconclusive(`Chrome not found at ${CHROME} (set CHROME=)`);
+  const { chromium } = await import("playwright-core");
+  const browser = await chromium.launch({ executablePath: CHROME, args: ["--no-sandbox"] });
+  const m = (metrics.scenarios["canvas-ui-live"] = {});
+  const shapes = async (f) => Number(/with (\d+) shape/.exec((await f.getAttribute("canvas[role=img]", "aria-label")) ?? "")?.[1] ?? NaN);
+  const frameOf = (page) => until("the Canvas frame", () => page.frames().filter((x) => x !== page.mainFrame() && !x.isDetached() && x.url().includes(`/apps/${APP}/`)).at(-1), 30000, 100);
+  const open = async (host) => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    await page.goto(host.url);
+    await page.getByRole("complementary", { name: "Sidebar" }).waitFor({ timeout: 30000 });
+    say(`canvas-ui: ${host === A ? "A" : "B"} sidebar loaded`);
+    await page.getByRole("toolbar", { name: "Favourites and apps" }).getByRole("button", { name: "Canvas", exact: true }).click({ timeout: 15000 });
+    say("canvas-ui: clicked Canvas");
+    await (await frameOf(page)).waitForSelector("canvas[role=img]", { timeout: 20000 });
+    await sleep(1500);
+    const v = { page };
+    Object.defineProperty(v, "f", { get: () => page.frames().filter((x) => x !== page.mainFrame() && !x.isDetached() && x.url().includes(`/apps/${APP}/`)).at(-1) });
+    await v.f.waitForSelector("canvas[role=img]", { timeout: 20000 });
+    return v;
+  };
+  try {
+    const a = await open(A), b = await open(B);
+    await sleep(1500);
+    const before = await shapes(b.f);
+    await a.f.getByRole("tab", { name: "Rectangle" }).click({ timeout: 10000 });
+    const box = await (await a.f.$("canvas[role=img]")).boundingBox();
+    const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
+    await a.page.mouse.move(cx - 80, cy - 50); await a.page.mouse.down(); await a.page.mouse.move(cx + 80, cy + 50, { steps: 8 }); await a.page.mouse.up();
+    const t0 = now();
+    m.createdShownOnBMs = await until("B's canvas to show A's rectangle", async () => (await shapes(b.f)) === before + 1, 10000, 20).then(() => r1(now() - t0)).catch(() => null);
+    must(m.createdShownOnBMs != null, `B's open canvas did not show A's new rectangle within 10 s (before ${before}, now ${await shapes(b.f)})`, m);
+    await a.f.getByRole("tab", { name: "Select" }).click({ timeout: 10000 });
+    await a.page.mouse.move(cx, cy); await a.page.mouse.down(); await a.page.mouse.move(cx + 150, cy + 60, { steps: 20 });
+    await sleep(400);
+    await b.page.screenshot({ path: join(out, "canvas-ui-live-B-mid-drag.png") });
+    await a.page.mouse.up();
+    await sleep(800);
+    await a.page.screenshot({ path: join(out, "canvas-ui-live-A.png") });
+    await b.page.screenshot({ path: join(out, "canvas-ui-live-B.png") });
+    m.screenshots = ["canvas-ui-live-B-mid-drag.png", "canvas-ui-live-A.png", "canvas-ui-live-B.png"];
+    return m;
+  } catch (e) {
+    for (const [i, p] of browser.contexts().flatMap((c) => c.pages()).entries()) await p.screenshot({ path: join(out, `canvas-ui-live-fail-${i}.png`) }).catch(() => {});
+    throw e;
+  } finally { await browser.close(); }
+}
+
 const SCENARIOS = [
   // latency first: it must not run on a portal that was just restarted (cold caches, reconnecting hosts)
   { name: "latency", run: latency },
@@ -558,6 +608,7 @@ const SCENARIOS = [
   { name: "delete-vs-late-write", run: deleteVsLateWrite },
   { name: "sdk-live-peer-write", run: sdkLivePeerWrite },
   { name: "notes-ui-live", run: notesUiLive },
+  { name: "canvas-ui-live", run: canvasUiLive },
   { name: "standalone-org", run: standaloneOrg },
   { name: "portal-restart", run: portalRestart },
   { name: "offline-reconnect", run: offlineReconnect },
