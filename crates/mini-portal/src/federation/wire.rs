@@ -119,7 +119,8 @@ pub struct Delivery {
     pub message: WireMessage,
 }
 
-fn with_host(a: Address, me: &Host) -> Address {
+/// `a` as another portal must see it: with `me` when it is on this portal.
+pub fn with_host(a: Address, me: &Host) -> Address {
     match a {
         Address::User { id, host: None } => Address::User { id, host: Some(me.clone()) },
         Address::Bot { owner, bot, host: None } => Address::Bot { owner, bot, host: Some(me.clone()) },

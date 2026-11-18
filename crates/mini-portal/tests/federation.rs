@@ -116,7 +116,7 @@ fn two_orgs_on_one_portal_mail_each_other_and_keep_their_own_copies() {
     assert_eq!(pol["policy"], json!({"enabled": true, "allow": ["local/beta"], "deny": [], "updatedAt": pol["policy"]["updatedAt"], "updatedBy": a.user}));
     allow(&p, &b, &["local/acme"], &[]);
 
-    let conv = open_mail(&p, &a, &[bob.clone()]);
+    let conv = open_mail(&p, &a, std::slice::from_ref(&bob));
     let first = send(&p, &a, &conv, json!({"subject": "Hello", "body": "Hi Bob"}));
     deliver(&p);
     let box_b = mailbox(&p, &b);
@@ -180,7 +180,7 @@ fn policy_deny_wins_refusals_come_back_as_a_notice_and_only_mail_crosses() {
     assert_eq!(code(&p.post(&convs(&a), &a.token, json!({"kind": "mail", "title": "x", "members": ["user:usr_nobody"]}))), (400, Some("unknown_member")));
 
     // Beta has not allowed acme: the outbox row is refused and Alice is told, in her conversation.
-    let conv = open_mail(&p, &a, &[bob.clone()]);
+    let conv = open_mail(&p, &a, std::slice::from_ref(&bob));
     let m = send(&p, &a, &conv, json!({"body": "Anyone there?"}));
     deliver(&p);
     let rows = outbox_rows(&p, m["id"].as_str().unwrap());
@@ -219,7 +219,7 @@ fn outside_mail_reaches_the_org_a_person_chose_and_answers_stay_in_their_convers
     let me = p.ok(p.get("/me/federation", &b.token));
     assert_eq!((me["receiveOrg"]["id"].as_str(), me["chosen"].clone()), (Some(b.id.as_str()), Value::Null), "the oldest org by default");
     let bob = format!("user:{}", b.user);
-    let first = open_mail(&p, &a, &[bob.clone()]);
+    let first = open_mail(&p, &a, std::slice::from_ref(&bob));
     send(&p, &a, &first, json!({"body": "one"}));
     deliver(&p);
     assert_eq!(mailbox(&p, &b).len(), 1);
@@ -228,7 +228,7 @@ fn outside_mail_reaches_the_org_a_person_chose_and_answers_stay_in_their_convers
     assert_eq!(me["receiveOrg"]["id"].as_str(), Some(gamma.as_str()));
     assert!(p.put("/me/federation", &b.token, json!({"receiveOrg": a.id})).0 == 400, "only an org one is active in");
     // new mail goes to gamma; more in the first conversation still goes to beta's copy
-    let second = open_mail(&p, &a, &[bob.clone()]);
+    let second = open_mail(&p, &a, std::slice::from_ref(&bob));
     send(&p, &a, &second, json!({"body": "two"}));
     send(&p, &a, &first, json!({"body": "one more"}));
     deliver(&p);
@@ -256,7 +256,7 @@ fn two_portals_exchange_signed_mail_and_direct_messages_once() {
     assert_eq!(me["address"].as_str(), Some(format!("user:{}@{h2}", b.user).as_str()));
 
     let bob = format!("user:{}@{h2}", b.user);
-    let conv = open_mail(&p1, &a, &[bob.clone()]);
+    let conv = open_mail(&p1, &a, std::slice::from_ref(&bob));
     let first = send(&p1, &a, &conv, json!({"subject": "Launch", "body": "Ready?"}));
     deliver(&p1);
     assert_eq!(outbox_rows(&p1, first["id"].as_str().unwrap())[0].state, OutboxState::Delivered);
@@ -344,7 +344,7 @@ fn the_inbox_checks_signature_skew_replay_alignment_hops_and_rate() {
 
     let ok = post_signed(&p2, &ring.current, &keyid, &body(1), &body(1), now, "nonce-0001");
     assert_eq!(ok.0, 200, "{}", ok.2);
-    assert_eq!(ok.2["accepted"], json!([format!("user:{}", b.user)]));
+    assert_eq!(ok.2["accepted"], json!([bob]), "named as the sender addressed them");
     // the same request again: a replay
     assert_eq!(detail(&post_signed(&p2, &ring.current, &keyid, &body(1), &body(1), now, "nonce-0001")), (401, Some("signature_replayed")));
     // the same delivery with a fresh signature: accepted, stored once

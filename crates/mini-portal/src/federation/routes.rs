@@ -62,6 +62,7 @@ async fn inbox_post(State(s): State<PortalState>, req: Request) -> Response {
     }
 }
 
+#[allow(clippy::result_large_err)]
 async fn inbox_inner(s: &PortalState, req: Request) -> Result<Value, Response> {
     let api = |e: ApiError| e.into_response();
     let fed = s.federation();
@@ -118,7 +119,11 @@ async fn inbox_inner(s: &PortalState, req: Request) -> Result<Value, Response> {
     for draft in got.drafts {
         s.events().publish_message_created(draft);
     }
-    Ok(json!({"accepted": got.accepted, "refused": got.refused.iter().map(inbox::RefusedTo::to_json).collect::<Vec<_>>()}))
+    // The sender names these with this portal's host, as it addressed them.
+    let me = fed.identity().map(|i| i.host).ok_or_else(|| api(off()))?;
+    let accepted: Vec<_> = got.accepted.into_iter().map(|a| super::wire::with_host(a, &me)).collect();
+    let refused: Vec<_> = got.refused.into_iter().map(|r| inbox::RefusedTo { to: super::wire::with_host(r.to, &me), ..r }.to_json()).collect();
+    Ok(json!({"accepted": accepted, "refused": refused}))
 }
 
 // ---------------------------------------------------------------- settings

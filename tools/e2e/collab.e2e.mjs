@@ -1247,7 +1247,8 @@ async function fedTwoPortals() {
   await sleep(3 * FED_RETRY_MS);
   t = now();
   await startFedPortal("B");
-  await until("the message on B after its restart", async () => (await fhistory(bob, item.id)).some((x) => x.body === body), 30000, 200);
+  // A's retries back off (1 s doubling), so the next one may be half a minute away.
+  await until("the message on B after its restart", async () => (await fhistory(bob, item.id)).some((x) => x.body === body), 90000, 200);
   m.storedAfterRestartMs = r1(now() - t);
   await sleep(4 * FED_RETRY_MS); // any retry still in flight would land by now
   m.copiesAfterRestart = (await fhistory(bob, item.id)).filter((x) => x.body === body).length;

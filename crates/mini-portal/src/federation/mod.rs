@@ -110,6 +110,8 @@ pub struct Federation {
     wake: tokio::sync::Notify,
     /// One delivery pass at a time (the worker and tests).
     pub(crate) pass: tokio::sync::Mutex<()>,
+    /// When old nonces and finished outbox rows were last cleared (ms).
+    pub(crate) swept_at: std::sync::atomic::AtomicI64,
 }
 
 impl Default for Federation {
@@ -121,6 +123,7 @@ impl Default for Federation {
             peers: Mutex::new(HashMap::new()),
             wake: tokio::sync::Notify::new(),
             pass: tokio::sync::Mutex::new(()),
+            swept_at: std::sync::atomic::AtomicI64::new(0),
         }
     }
 }

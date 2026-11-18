@@ -117,8 +117,12 @@ pub async fn deliver_due(state: &PortalState, now: i64) -> MiniResult<Pass> {
             state.events().publish_message_created(d);
         }
     }
-    let swept = now - 2 * super::sign::MAX_SKEW_SECS * 1000;
-    state.store.write(move |tx| tx.fed_sweep(swept, now - GIVE_UP_MS)).await?;
+    // A pass runs on every send; clearing old rows once a minute is enough.
+    if now - fed.swept_at.load(std::sync::atomic::Ordering::Relaxed) >= 60_000 {
+        fed.swept_at.store(now, std::sync::atomic::Ordering::Relaxed);
+        let nonces = now - 2 * super::sign::MAX_SKEW_SECS * 1000;
+        state.store.write(move |tx| tx.fed_sweep(nonces, now - GIVE_UP_MS)).await?;
+    }
     Ok(pass)
 }
 
