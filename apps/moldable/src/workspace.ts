@@ -6,18 +6,65 @@ const hostPath = (rel: string) => {
   return rel ? `\${workspace}/${rel}` : "${workspace}";
 };
 
-// Scripts and Agent-written pages reach `git` through here, and the host only allows the command name, so the arguments are
-// restricted to reading history. `git -c alias.x=!sh ...`, `--output=file` and `--ext-diff` would run programs or write files.
+// This argument filter is defense in depth, not a security boundary: Git also reads repository configuration.
+// The subcommand must come first, so git's global options (`-c`, `-C`, `--git-dir`, `--exec-path`) can never be reached.
 const GIT_READ_ONLY = new Set(["log", "show", "diff", "blame", "status", "ls-files", "rev-parse", "shortlog", "branch", "describe"]);
-const GIT_UNSAFE = /^(--output|--ext-diff|--textconv|--exec-path|--git-dir|--work-tree|--upload-pack|--open-files-in-pager|-c$|-C$)/;
 
-export function checkGit(args: string[]): void {
-  if (!GIT_READ_ONLY.has(args[0] ?? "")) throw new Error(`git ${args[0] ?? ""}: Moldable only reads history (${[...GIT_READ_ONLY].join(", ")})`);
-  const bad = args.slice(1).find((a) => GIT_UNSAFE.test(a));
-  if (bad) throw new Error(`git ${bad} is not allowed here`);
+// Options of the read commands that write a file, run a helper program (diff driver, textconv, gpg, man) or read a file
+// outside the repository. Git accepts any unambiguous abbreviation of a long option (`--outp=f`), so abbreviations are refused too.
+const GIT_UNSAFE_LONG = ["--help", "--output", "--ext-diff", "--textconv", "--show-signature", "--no-index", "--contents", "--ignore-revs-file"];
+// Real options that happen to be a prefix of an unsafe one; git resolves an exact name before it tries abbreviations.
+const GIT_SAFE_EXACT = new Set(["--text", "--ignore-rev"]);
+
+// `git branch` creates, deletes, renames and copies branches unless it is listing, so it gets an allowlist instead.
+const BRANCH_LONG = new Set([
+  "--list", "--all", "--remotes", "--verbose", "--show-current", "--contains", "--no-contains", "--merged", "--no-merged", "--points-at",
+  "--sort", "--format", "--color", "--no-color", "--column", "--no-column", "--ignore-case", "--abbrev", "--no-abbrev", "--omit-empty",
+]);
+const BRANCH_SHORT = new Set([..."arvliq"]);
+
+const deny = (what: string): never => { throw new Error(`git ${what} is not allowed here`); };
+
+function checkBranch(options: string[], positionals: string[]): void {
+  let listing = false;
+  for (const o of options) {
+    if (o.startsWith("--")) {
+      const name = o.split("=", 1)[0]!;
+      if (!BRANCH_LONG.has(name)) deny(`branch ${o}`);
+      listing ||= name === "--list";
+    } else {
+      const flags = [...o.slice(1)];
+      if (!flags.length || !flags.every((f) => BRANCH_SHORT.has(f))) deny(`branch ${o}`);
+      listing ||= flags.includes("l");
+    }
+  }
+  // Without --list a bare name creates a branch (`git branch -a x` does too), and a value given as a separate argument looks the same.
+  if (positionals.length && !listing) deny(`branch ${positionals[0]} (add --list to match a pattern, and write option values as --opt=value)`);
 }
 
-/** A Workspace over raw capability calls: `mini.cap` in the UI, `ctx.cap` in the worker. Needs `host.fs` (read) and `host.process` (git). */
+export function checkGit(args: string[]): void {
+  if (!Array.isArray(args) || args.some((a) => typeof a !== "string")) throw new Error("git arguments must be strings");
+  const cmd = args[0] ?? "";
+  if (!GIT_READ_ONLY.has(cmd)) throw new Error(`git ${cmd}: Moldable only reads history (${[...GIT_READ_ONLY].join(", ")})`);
+  const rest = args.slice(1);
+  const end = rest.indexOf("--");
+  const before = end < 0 ? rest : rest.slice(0, end);
+  const isOption = (a: string) => a.startsWith("-") && a !== "-";
+  const options = before.filter(isOption);
+  for (const o of options) {
+    const name = o.split("=", 1)[0]!;
+    if (o.startsWith("--") && !GIT_SAFE_EXACT.has(name) && GIT_UNSAFE_LONG.some((u) => u.startsWith(name))) deny(o);
+    if (o.includes("%G")) deny(`${o} (signature placeholders run gpg)`);
+    if (cmd === "branch" && o.includes("%(signature")) deny(`branch ${o}`);
+    if (!o.startsWith("--") && ((cmd === "blame" && o.slice(1).includes("S")) || (cmd === "ls-files" && o.slice(1).includes("X")) || (cmd === "diff" && o.slice(1).includes("O")))) deny(`${cmd} ${o}`);
+  }
+  // `git diff` silently becomes `--no-index` (a plain file reader) when a path points outside the working tree.
+  const outside = cmd === "diff" && rest.find((a) => !isOption(a) && (a.startsWith("/") || a.split("/").includes("..")));
+  if (outside) deny(`diff ${outside} (paths stay inside the workspace)`);
+  if (cmd === "branch") checkBranch(options, [...before.filter((a) => !isOption(a)), ...(end < 0 ? [] : rest.slice(end + 1))]);
+}
+
+/** A Workspace over raw capability calls: `mini.cap` in the UI, `ctx.cap` in the worker. Git is unavailable until config can be isolated. */
 export const workspaceOver = (cap: Cap): Workspace => ({
   available: true,
   list: async (path) => {
@@ -28,8 +75,9 @@ export const workspaceOver = (cap: Cap): Workspace => ({
   read: async (path) => (await cap<{ content: string }>("host.fs", "read", { path: hostPath(path) })).content,
   git: async (args) => {
     checkGit(args);
-    const r = await cap<{ code: number | null; stdout: string; stderr: string }>("host.process", "run", { command: "git", args, timeoutMs: 15000 });
-    return { code: r.code, stdout: r.stdout, stderr: r.stderr };
+    // Repository config can run helpers or redirect the worktree even for otherwise read-only commands.
+    // The host process API cannot isolate that config, so no Git invocation is safe here yet.
+    throw new Error("Git reads are unavailable: repository configuration cannot be isolated");
   },
 });
 
