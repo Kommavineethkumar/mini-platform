@@ -514,3 +514,18 @@ fn an_access_review_removal_signs_the_person_out() {
     let removed = p.ok(p.get(&format!("/orgs/{}/members?status=removed", c.w.org), &c.w.op));
     assert_eq!(removed["members"][0]["userId"], c.ben.1.as_str());
 }
+
+/// A lead kept through a scheduled offboarding is checked again when the person comes back by an invite instead.
+#[test]
+fn coming_back_by_invite_rechecks_the_leads_kept_while_leaving() {
+    let p = start();
+    let c = company(&p);
+    p.ok(p.patch(&format!("/projects/{}", c.w.project), &c.w.op, json!({"leadUserId": c.cai.1})));
+    let soon = mini_portal::mini_contract::now_ms() + 3_600_000;
+    p.ok(p.post(&format!("/orgs/{}/members/{}/offboard", c.w.org, c.cai.1), &c.w.op, json!({"at": soon})));
+    p.ok(p.delete(&format!("/workspaces/{}/members/{}", c.w.eng, c.cai.1), &c.w.op));
+    assert_eq!(project_of(&p, &c)["leadUserId"], json!(c.cai.1), "kept while the offboarding is pending");
+    let inv = p.ok(p.post(&format!("/orgs/{}/invites", c.w.org), &c.w.op, json!({"email": "cai@acme.test", "workspaceIds": [c.w.support]})));
+    p.ok(p.post("/invites/accept", &c.cai.0, json!({"token": inv["token"]})));
+    assert_eq!(project_of(&p, &c)["leadUserId"], Value::Null, "back, but not on the project's team");
+}

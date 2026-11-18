@@ -651,6 +651,7 @@ pub fn accept_invite(tx: &mut dyn Tx, user: &User, token: &str) -> MiniResult<Va
     let org = tx
         .org_by_id(&inv.org_id)?
         .ok_or_else(|| MiniError::not_found("Organization not found."))?;
+    let mut came_back = false;
     let member = match tx.org_member(&org.id, &user.id)? {
         Some(m) if m.status == MemberStatus::Active => m,
         // Coming back before a scheduled offboarding is final calls it off; their row (role, title, manager) stays.
@@ -659,6 +660,7 @@ pub fn accept_invite(tx: &mut dyn Tx, user: &User, token: &str) -> MiniResult<Va
             m.offboard_at = None;
             m.transfer_to = None;
             tx.upsert_org_member(&m)?;
+            came_back = true;
             m
         }
         _ => {
@@ -704,6 +706,12 @@ pub fn accept_invite(tx: &mut dyn Tx, user: &User, token: &str) -> MiniResult<Va
             tx.set_scope_member(MemberScope::Project, &p.id, &user.id, ProjectRole::Member.as_str())?;
         }
         projects.push(json!({"id": p.id, "name": p.name, "workspaceId": p.workspace_id}));
+    }
+    // Leads were kept while the offboarding was pending; now that they have permissions again, ask once more.
+    if came_back {
+        for w in tx.workspaces_for_org(&org.id)? {
+            super::people::drop_stale_leads(tx, Some(user), &w.id, None)?;
+        }
     }
     inv.accepted_at = Some(now);
     inv.accepted_by = Some(user.id.clone());
