@@ -2,6 +2,20 @@
 
 Mini is a small desktop core plus mini apps. The core is the shell: workspaces, layout, the sidebar (Browser, Day or Stacks layout), approvals, activity, settings. Everything else is an app installed from a catalog: Browser, Agent, Terminal, Editor, Notes, Portal, Team board, Recipes, Voice, Voice Island and a preview Chromium engine. Organisations run a **Portal** that hosts their catalog, members, policies and templates. Anyone can build an app, keep it local or submit it. A project manager or an org admin approves the submission, depending on its scope.
 
+## Install
+
+Visit the [Mini download page](https://mini-platform-downloads.web.app/) for beta availability, the release verification key, and version-specific downloads. You can also [build Mini from source](#build).
+
+The no-fee Mac beta uses a universal build for Apple silicon and Intel. macOS may report an unidentified developer on first open. The direct Windows beta can trigger SmartScreen's unknown-publisher prompt. The Linux x64 Debian package targets Ubuntu 24.04-era systems and depends on WebKitGTK 4.1.
+
+1. On the release page, choose the macOS disk image, Windows x64 installer, or Linux package listed for your system. Download it along with `SHA256SUMS`.
+2. If the release includes `SHA256SUMS.minisig`, download it too. Obtain Mini’s trusted minisign public key file from the maintainer through a separate channel and save it as `mini.pub`. From the download folder, run `minisign -Vm SHA256SUMS -p mini.pub` to authenticate the checksum file.
+3. Use the hash command in the release notes to check your download against its filename in `SHA256SUMS`. Continue only if the hash matches and any supplied signature verifies. If your operating system blocks installation, contact the maintainer with the version and warning text.
+
+For a command-line install, use the installer script attached to that version, verify its checksum, and run the version-specific command in the release notes. To uninstall, use `sh install.sh --uninstall` on macOS or Linux, or `.\install.ps1 -Uninstall` in PowerShell. Your data stays in place.
+
+## Run Mini
+
 Mini ships as **one native binary**, `mini`:
 
 | Command | What it runs |
@@ -12,22 +26,6 @@ Mini ships as **one native binary**, `mini`:
 | `mini mcp [--name "Claude Code"]` | MCP over stdio, so external agents can use Mini |
 | `mini logs [--tail N] [--path]` | Print the last lines of Mini's log file (secrets removed) or the log folder; see [docs/dev/LOGS.md](docs/dev/LOGS.md) |
 | `mini call <action> [json] [--as-agent NAME]`, `mini app install <file.minipkg>` | Developer CLI |
-
-## Install
-
-Mini's releases are not notarized by Apple and not signed with a Windows certificate, so a plain browser download triggers the operating system's warnings. These one-liners avoid them, check the SHA-256 of what they download, install for the current user only (no administrator rights) and can be run again to update. Replace `OWNER/REPO` with this repository (the copy attached to each release has it filled in; the release notes show the exact line).
-
-```sh
-# macOS and Linux
-curl -fsSL https://github.com/OWNER/REPO/releases/latest/download/install.sh | sh
-```
-
-```powershell
-# Windows 10/11, in a normal PowerShell window
-irm https://github.com/OWNER/REPO/releases/latest/download/install.ps1 | iex
-```
-
-Remove with `sh install.sh --uninstall` or `-Uninstall` (your data stays). They need the release to be public; Homebrew, Scoop and winget templates are in `packaging/`. If you download the macOS or Windows build in a browser instead, you will see a warning once: on macOS choose Open Anyway in System Settings > Privacy & Security, on Windows choose More info > Run anyway. Details, trade-offs and how to remove the warnings for good are in [docs/DISTRIBUTION.md](docs/DISTRIBUTION.md).
 
 ## Build
 
