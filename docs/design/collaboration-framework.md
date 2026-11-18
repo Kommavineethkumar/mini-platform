@@ -41,9 +41,17 @@ interface Shape { kind: "rect" | "ellipse" | "text" | "frame"; parent: { id: Sha
 // Messaging (sdk/types/messages.ts)
 type Address = `user:${string}` | `bot:${string}/${string}`;
 type ConversationKind = "channel" | "dm" | "mail";
-interface Conversation { id; org; kind: ConversationKind; title?; scope: { kind: "org" | "workspace" | "project"; id }; members: Address[]; createdBy; createdAt }
+interface Conversation { id; org; kind: ConversationKind; title?; scope: { kind: "org" | "workspace" | "project"; id }; members: Address[]; createdBy; createdAt;
+  open?: true;                       // a channel joined by asking for its title in its scope again
+  names?: Record<Address, string> }  // on one conversation (get, create, members): what to call each member
 interface Message { id; conversation; seq: number; from: Address; via?: string; body: string; subject?: string; mentions: Address[]; replyTo?: string; hops: number; at: number }
 ```
+
+## Membership
+
+- A member reads a conversation while they can still see its scope. Guests, and viewers of a workspace or project, read the conversations they are in but cannot start one or send, as with rooms and tasks.
+- `POST /orgs/{org}/conversations/{id}/members {add?, remove?}`: the creator (while they may still write in the scope) or an org admin adds and removes; anyone takes their own addresses out. Repeating an add or a leave changes nothing. A DM keeps its two members.
+- An **open** channel (`open: true` at creation) is the one shared channel of something, such as a canvas: asking for an open channel whose title is taken in that scope answers with it and adds the caller's own address (only someone who may write in the scope). An ordinary channel is never found or joined by its title, so a private channel stays private whatever it is called. Canvas uses `canvas:<room>`.
 
 ## Hop cap
 

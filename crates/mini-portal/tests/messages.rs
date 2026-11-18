@@ -346,6 +346,94 @@ fn a_standalone_install_makes_its_own_org_and_chats_in_it() {
     assert_eq!(history["messages"][0]["body"], "first");
 }
 
+fn member_list(v: &Value) -> Vec<String> {
+    let mut m: Vec<String> = v["conversation"]["members"].as_array().unwrap().iter().map(|a| a.as_str().unwrap().to_string()).collect();
+    m.sort();
+    m
+}
+
+#[test]
+fn the_creator_or_an_org_admin_changes_members_and_anyone_leaves() {
+    let p = start();
+    let c = crew(&p);
+    let (id, priya) = channel(&p, &c);
+    let members = format!("{}/{id}/members", convs(&c));
+    let (lena, olga) = (format!("user:{}", me(&p, &c.lena)), format!("user:{}", me(&p, &c.outsider)));
+    let rahul = format!("user:{}", c.rahul_id);
+    let priya = format!("user:{priya}");
+
+    // The creator adds a guest of the workspace; she reads from then on. Adding her again changes nothing.
+    let v = p.ok(p.post(&members, &c.rahul, json!({"add": [lena]})));
+    let mut want = vec![lena.clone(), priya.clone(), rahul.clone()];
+    want.sort();
+    assert_eq!(member_list(&v), want);
+    assert_eq!(member_list(&p.ok(p.post(&members, &c.rahul, json!({"add": [lena]})))), want);
+    assert_eq!(p.get(&format!("{}/{id}/messages", convs(&c)), &c.lena).0, 200);
+    // Nobody joins who could not read it.
+    assert_eq!(code(&p.post(&members, &c.rahul, json!({"add": [olga]}))), (400, Some("unknown_member")));
+
+    // Another member may not add or remove others; an outsider learns nothing.
+    assert_eq!(code(&p.post(&members, &c.priya, json!({"remove": [rahul]}))), (403, Some("not_allowed")));
+    assert_eq!(code(&p.post(&members, &c.priya, json!({"add": ["bot:x/y"]}))), (403, Some("not_allowed")));
+    assert_eq!(p.post(&members, &c.outsider, json!({"remove": [olga]})).0, 404);
+
+    // priya leaves; asking again (a lost answer) is still fine, and she no longer reads it.
+    assert!(!member_list(&p.ok(p.post(&members, &c.priya, json!({"remove": [priya]})))).contains(&priya));
+    p.ok(p.post(&members, &c.priya, json!({"remove": [priya]})));
+    assert_eq!(code(&p.get(&format!("{}/{id}", convs(&c)), &c.priya)), (403, Some("not_a_member")));
+    assert_eq!(code(&p.post(&members, &c.priya, json!({"add": [priya]}))), (403, Some("not_a_member")));
+
+    // An org admin who is not in it may change it.
+    let v = p.ok(p.post(&members, &c.w.op, json!({"add": [priya], "remove": [lena]})));
+    let mut want = vec![priya.clone(), rahul.clone()];
+    want.sort();
+    assert_eq!(member_list(&v), want);
+    assert_eq!(code(&p.get(&format!("{}/{id}", convs(&c)), &c.lena)), (403, Some("not_a_member")));
+
+    // A direct message keeps its two.
+    let dm = p.ok(p.post(&convs(&c), &c.rahul, json!({"kind": "dm", "members": [priya]})))["conversation"]["id"].as_str().unwrap().to_string();
+    assert_eq!(p.post(&format!("{}/{dm}/members", convs(&c)), &c.rahul, json!({"add": [lena]})).0, 400);
+}
+
+#[test]
+fn an_open_channel_is_joined_by_asking_for_it_again() {
+    let p = start();
+    let c = crew(&p);
+    let eng = json!({"kind": "workspace", "id": c.w.eng});
+    let ask = |t: &str, title: &str, scope: &Value, open: bool| p.post(&convs(&c), t, json!({"kind": "channel", "title": title, "scope": scope, "members": [], "open": open}));
+    let first = p.ok(ask(&c.rahul, "canvas:canvas", &eng, true))["conversation"].clone();
+    let id = first["id"].as_str().unwrap().to_string();
+    assert_eq!(first["open"], true);
+    p.ok(send(&p, &c, &c.rahul, &id, json!({"body": "welcome"})));
+
+    // priya asks for the same title in the same workspace: she is in it, once, however often she asks.
+    let joined = p.ok(ask(&c.priya, "canvas:canvas", &eng, true));
+    assert_eq!(joined["conversation"]["id"].as_str(), Some(id.as_str()));
+    p.ok(ask(&c.priya, "canvas:canvas", &eng, true));
+    assert_eq!(member_list(&joined).len(), 2);
+    let priya = me(&p, &c.priya);
+    assert_eq!(joined["conversation"]["names"][format!("user:{priya}")], "priya");
+    assert_eq!(joined["conversation"]["names"][format!("user:{}", c.rahul_id)], "rahul");
+    assert_eq!(p.ok(p.get(&format!("{}/{id}/messages", convs(&c)), &c.priya))["messages"][0]["body"], "welcome");
+
+    // Another scope is another channel; a guest cannot join; someone who cannot see the workspace cannot either.
+    let support = json!({"kind": "workspace", "id": c.w.support});
+    assert_ne!(p.ok(ask(&c.outsider, "canvas:canvas", &support, true))["conversation"]["id"].as_str(), Some(id.as_str()));
+    assert_eq!(code(&ask(&c.lena, "canvas:canvas", &eng, true)), (403, Some("read_only")));
+    assert_eq!(ask(&c.outsider, "canvas:canvas", &eng, true).0, 404);
+    assert_eq!(p.post(&convs(&c), &c.rahul, json!({"kind": "mail", "title": "x", "members": [], "open": true})).0, 400);
+
+    // An ordinary channel is never joined by its title: asking makes another one, open or not, and the first stays closed.
+    let secret = p.ok(ask(&c.priya, "secret", &eng, false))["conversation"]["id"].as_str().unwrap().to_string();
+    p.ok(send(&p, &c, &c.priya, &secret, json!({"body": "just me"})));
+    for open in [false, true] {
+        let other = p.ok(ask(&c.rahul, "secret", &eng, open));
+        assert_ne!(other["conversation"]["id"].as_str(), Some(secret.as_str()));
+        assert_eq!(member_list(&other), vec![format!("user:{}", c.rahul_id)]);
+    }
+    assert_eq!(code(&p.get(&format!("{}/{secret}/messages", convs(&c)), &c.rahul)), (403, Some("not_a_member")));
+}
+
 /// Joins `email` to Engineering and makes them a workspace `viewer` (the member list is replaced as a whole).
 fn add_viewer(p: &TestPortal, c: &Crew, email: &str) -> (String, String) {
     let (t, id) = p.join(&c.w.op, &c.w.org, email, "member", &[&c.w.eng]);

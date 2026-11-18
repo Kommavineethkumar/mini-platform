@@ -71,6 +71,17 @@ pub struct ConversationIn {
     pub from: Option<Address>,
     #[serde(default)]
     pub client_id: Option<String>,
+    /// A channel that whoever may write in its scope joins by asking for it by title.
+    #[serde(default)]
+    pub open: bool,
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct MembersIn {
+    #[serde(default)]
+    pub add: Vec<Address>,
+    #[serde(default)]
+    pub remove: Vec<Address>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -357,6 +368,9 @@ fn conversation_json(user: &User, c: &ConversationRow, members: &[ConversationMe
     if let Some(t) = &c.title {
         v["title"] = json!(t);
     }
+    if c.open {
+        v["open"] = json!(true);
+    }
     v
 }
 
@@ -373,9 +387,23 @@ pub fn message_json(m: &MessageRow) -> Value {
     v
 }
 
+/// One conversation, with `names`: what to call each member (a person's name, a bot's id), so a reader can show who wrote
+/// and whom to mention without the org's member list.
 fn answer(tx: &mut dyn Tx, user: &User, c: &ConversationRow) -> MiniResult<Value> {
     let members = tx.conversation_members(&c.id)?;
-    Ok(json!({"conversation": conversation_json(user, c, &members, None)}))
+    let mut v = conversation_json(user, c, &members, None);
+    let mut names = serde_json::Map::new();
+    for m in &members {
+        let name = match &m.address {
+            Address::Bot { bot, .. } => Some(bot.clone()),
+            Address::User(id) => tx.user_by_id(id)?.map(|u| if u.name.trim().is_empty() { u.email } else { u.name }),
+        };
+        if let Some(n) = name {
+            names.insert(m.address.to_string(), json!(n));
+        }
+    }
+    v["names"] = Value::Object(names);
+    Ok(json!({"conversation": v}))
 }
 
 // ---------------------------------------------------------------- operations
@@ -396,7 +424,8 @@ pub fn list(tx: &mut dyn Tx, user: &User, org_key: &str, q: ListQ) -> MiniResult
 
 /// `POST /orgs/{org}/conversations`. A retry of the same request with the same `clientId`, or a second direct message
 /// between the same two addresses, answers with the conversation that already exists; a `clientId` reused for another
-/// request is `409 client_id_reused`.
+/// request is `409 client_id_reused`. Asking for an open channel whose title is taken in that scope joins it: the
+/// caller's own address becomes a member, and the members they name are only for a channel they start.
 pub fn create(tx: &mut dyn Tx, user: &User, org_key: &str, input: ConversationIn) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
@@ -408,12 +437,16 @@ pub fn create(tx: &mut dyn Tx, user: &User, org_key: &str, input: ConversationIn
     require_write(tx, user, &org.id, &scope)?;
     let from = own_address(user, input.from)?;
     let mut members: BTreeSet<Address> = input.members.into_iter().collect();
-    members.insert(from);
+    members.insert(from.clone());
     let title = clean_title(input.title)?;
+    if input.open && input.kind != ConversationKind::Channel {
+        return Err(MiniError::invalid("Only a channel can be open."));
+    }
     if let Some(key) = &client_id {
         if let Some(c) = tx.conversation_by_client_id(&org.id, &user.id, key)? {
+            // People join and leave an open channel, so its members say nothing about which request this was.
             let now: BTreeSet<Address> = tx.conversation_members(&c.id)?.into_iter().map(|m| m.address).collect();
-            if c.kind != input.kind || c.scope != scope || c.title != title || now != members {
+            if c.kind != input.kind || c.scope != scope || c.title != title || c.open != input.open || (!c.open && now != members) {
                 return Err(coded(
                     MiniError::new(ErrorCode::Conflict, "This clientId was already used for another conversation."),
                     "client_id_reused",
@@ -436,6 +469,16 @@ pub fn create(tx: &mut dyn Tx, user: &User, org_key: &str, input: ConversationIn
         ConversationKind::Channel if title.is_none() => return Err(MiniError::invalid("Give the channel a title.")),
         ConversationKind::Channel | ConversationKind::Mail => None,
     };
+    let now = now_ms();
+    if input.open {
+        if let Some(c) = tx.conversation_open_channel(&org.id, &scope, title.as_deref().unwrap_or_default())? {
+            check_member(tx, &org.id, &scope, &from)?;
+            if tx.conversation_add_member(&c.id, &from, now)? {
+                audit(tx, Some(&org.id), Some(user), "conversation.join", "conversation", &c.id, json!({"address": from}))?;
+            }
+            return answer(tx, user, &c);
+        }
+    }
     for a in &members {
         check_member(tx, &org.id, &scope, a)?;
     }
@@ -444,7 +487,6 @@ pub fn create(tx: &mut dyn Tx, user: &User, org_key: &str, input: ConversationIn
             return answer(tx, user, &c);
         }
     }
-    let now = now_ms();
     let row = ConversationRow {
         id: new_id("cnv"),
         org_id: org.id.clone(),
@@ -457,6 +499,7 @@ pub fn create(tx: &mut dyn Tx, user: &User, org_key: &str, input: ConversationIn
         created_at: now,
         head: 0,
         last_at: now,
+        open: input.open,
     };
     let members: Vec<Address> = members.into_iter().collect();
     tx.conversation_insert(&row, &members)?;
@@ -467,7 +510,7 @@ pub fn create(tx: &mut dyn Tx, user: &User, org_key: &str, input: ConversationIn
         "conversation.create",
         "conversation",
         &row.id,
-        json!({"kind": row.kind, "scope": scope_json(&org.id, &row.scope), "members": members.len()}),
+        json!({"kind": row.kind, "scope": scope_json(&org.id, &row.scope), "members": members.len(), "open": row.open}),
     )?;
     answer(tx, user, &row)
 }
@@ -475,7 +518,61 @@ pub fn create(tx: &mut dyn Tx, user: &User, org_key: &str, input: ConversationIn
 /// `GET /orgs/{org}/conversations/{id}`.
 pub fn get(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str) -> MiniResult<Value> {
     let o = open(tx, user, org_key, id)?;
-    Ok(json!({"conversation": conversation_json(user, &o.conv, &o.members, None)}))
+    answer(tx, user, &o.conv)
+}
+
+/// `POST …/{id}/members {add?, remove?}`. The person who started the conversation (while they may still write in its
+/// scope) or an org admin adds and removes members; anyone takes their own addresses out. Adding a member who is there,
+/// or removing one who is not, changes nothing. A direct message keeps its two members.
+pub fn members(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: MembersIn) -> MiniResult<Value> {
+    let org = find_org(tx, org_key)?;
+    perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
+    let conv = tx.conversation_by_id(id)?.filter(|c| c.org_id == org.id).ok_or_else(not_found)?;
+    if !sees_scope(tx, user, &org.id, &conv.scope)? {
+        return Err(not_found());
+    }
+    let current = tx.conversation_members(&conv.id)?;
+    let admin = perm::can(tx, user, Perm::ManageMembers, &Target::Org(org.id.clone()))?;
+    let (_, scope_target) = scope_target(&org.id, &conv.scope);
+    let manager = admin || (conv.created_by == user.id && perm::can(tx, user, Perm::WriteMessages, &scope_target)?);
+    if !manager {
+        let member = answers_for(user, &current);
+        let leaving = input.add.is_empty() && input.remove.iter().all(|a| a.owner() == user.id);
+        if !leaving && member {
+            return Err(coded(
+                MiniError::forbidden("Only the person who started this conversation or an org admin can change who is in it."),
+                "not_allowed",
+                json!({}),
+            ));
+        }
+        // Leaving again after the answer was lost is still a success; anything else from outside is not.
+        if !member && !(leaving && !input.remove.is_empty()) {
+            return Err(not_a_member("You are not in this conversation."));
+        }
+    }
+    if conv.kind == ConversationKind::Dm && !(input.add.is_empty() && input.remove.is_empty()) {
+        return Err(MiniError::invalid("A direct message keeps its two members."));
+    }
+    let add: BTreeSet<Address> = input.add.into_iter().filter(|a| !current.iter().any(|m| m.address == *a)).collect();
+    let remove: BTreeSet<Address> = input.remove.into_iter().filter(|a| current.iter().any(|m| m.address == *a)).collect();
+    let after = current.len() + add.len() - remove.len();
+    if after > MAX_MEMBERS {
+        return Err(too_large(format!("A conversation has at most {MAX_MEMBERS} members."), json!({"members": after, "maxMembers": MAX_MEMBERS})));
+    }
+    for a in &add {
+        check_member(tx, &org.id, &conv.scope, a)?;
+    }
+    let now = now_ms();
+    for a in &add {
+        tx.conversation_add_member(&conv.id, a, now)?;
+    }
+    for a in &remove {
+        tx.conversation_remove_member(&conv.id, a)?;
+    }
+    if !add.is_empty() || !remove.is_empty() {
+        audit(tx, Some(&org.id), Some(user), "conversation.members", "conversation", &conv.id, json!({"added": add.len(), "removed": remove.len()}))?;
+    }
+    answer(tx, user, &conv)
 }
 
 /// `GET …/{id}/messages?since=&limit=`: with `since`, the first `limit` messages after it and `more` when there are
