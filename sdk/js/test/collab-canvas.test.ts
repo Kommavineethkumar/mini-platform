@@ -20,6 +20,8 @@ function mergingPortal() {
   const hosts: ReturnType<typeof fakeCollabHost>[] = [];
   const p = {
     up: true, head: 0, entries: {} as Record<string, any>,
+    /** Holds writes in flight (a slow round trip) until it resolves. */
+    gate: null as Promise<void> | null,
     /** Somebody else's change, straight on the server. */
     write(id: string, value: unknown) {
       p.entries[id] = { value: copy(value), seq: ++p.head, by: "usr_other", at: 1 };
@@ -38,6 +40,7 @@ function mergingPortal() {
         for (const h of others) h.hostEmit("portal.collab.presence", { room: "canvas", scopeKey: KEY, data: { session: body.session, peer: copy(body) } });
         return {};
       }
+      if (p.gate) await p.gate;
       const applied: any[] = [], rejected: any[] = [], numbered: WireOp[] = [];
       (body.ops as any[]).forEach((op, i) => {
         const cur = p.entries[op.id];
@@ -110,6 +113,27 @@ describe("canvas edits", () => {
     a.close();
   });
 
+  it("edits of one property sent before the last is acknowledged build on it, not conflict with it", async () => {
+    const portal = mergingPortal();
+    const a = await createCollabRoom<Shape>(portal.host("Asha").host, "canvas", { presenceMs: 0 });
+    await a.batch([{ op: "set", id: "a:1", value: shape(), ifSeq: 0 }]);
+    const conflicts: unknown[] = [];
+    a.subscribe("conflict", (e) => conflicts.push(e));
+    let release!: () => void;
+    portal.gate = new Promise<void>((r) => { release = r; });
+    // A drag on a slow connection: three moves, each read from the view, while a teammate changes the fill.
+    const writes = [5, 6, 7].map((x) => a.batch([{ op: "set", id: "a:1", value: { ...a.get("a:1")!.value, x }, base: a.get("a:1")!.value }]));
+    portal.gate = null;
+    portal.write("a:1", shape({ fill: "danger" }));
+    release();
+    await Promise.all(writes);
+    await tick();
+    expect(conflicts).toEqual([]);
+    expect(portal.entries["a:1"].value).toEqual(shape({ x: 7, fill: "danger" }));
+    expect(a.get("a:1")?.value).toEqual(shape({ x: 7, fill: "danger" }));
+    a.close();
+  });
+
   it("a key with a pending local op ignores older server values arriving for it", async () => {
     const d = fakeCollabDriver({ "a:1": shape() });
     const room = await createCollabRoom<Shape>(fakeCollabHost(teamScope("member")).host, "canvas", { driver: d.factory, presenceMs: 0 });
@@ -179,6 +203,15 @@ describe("live presence", () => {
     room.setPresence({ live: { drag: { ids: ["abcdef:1"], dx: 1, dy: 1 } } });
     vi.advanceTimersByTime(100);
     expect(d.presences.at(-1)!.live).toEqual({ drag: { ids: ["abcdef:1"], dx: 1, dy: 1 } });
+    // Select all on a big canvas: the selection is cut short rather than the heartbeat refused.
+    const all = Array.from({ length: 400 }, (_, i) => `abcdef:${i}`);
+    room.setPresence({ selection: all, live: null });
+    vi.advanceTimersByTime(100);
+    const beat = d.presences.at(-1)!;
+    expect(JSON.stringify(beat).length).toBeLessThanOrEqual(COLLAB_LIMITS.presenceBytes);
+    expect(beat.cursor).toEqual({ x: 1, y: 1 });
+    expect(beat.selection!.length).toBeGreaterThan(0);
+    expect(all.slice(0, beat.selection!.length)).toEqual(beat.selection);
     room.close();
   });
 });

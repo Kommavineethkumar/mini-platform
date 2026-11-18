@@ -644,6 +644,11 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
   let closed = false;
   /** Optimistic local writes not yet numbered, by key ("e:<id>" / "a:<key>"). Shown over `doc` until settled. */
   const pending = new Map<string, WireOp>();
+  /** Batched sets the portal is to merge against `base`, with the `acks` count when each was prepared. */
+  const merging = new WeakMap<WireOp, number>();
+  /** Per entry key, my last write the portal applied, as I sent it (not as merged), numbered by `acks`. */
+  const acked = new Map<string, { value: unknown; n: number }>();
+  let acks = 0;
   const overlayE = new Map<string, T>(), overlayA = new Map<string, A>();
   const overlayPrefix = `collab/v1/o/${scope.key}/${name}`;
   const subs = new Map<string, Set<(e: any) => void>>();
@@ -731,11 +736,13 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
     if (!canBeat()) return;
     lastPresence = Date.now();
     let beat: WirePresence = { session, id: scope.self!.id, name: scope.self!.name, role: scope.role, ...mine, at: Date.now() };
-    // The portal refuses an oversized heartbeat whole, which would hide the cursor too: shed `live` first.
-    if (beat.live && byteLength(JSON.stringify(beat)) > COLLAB_LIMITS.presenceBytes) {
+    // The portal refuses an oversized heartbeat whole, which would hide the cursor too: shed `live`, then the selection's tail.
+    const over = () => byteLength(JSON.stringify(beat)) > COLLAB_LIMITS.presenceBytes;
+    if (beat.live && over()) {
       const { live: _dropped, ...rest } = beat;
       beat = rest;
     }
+    while (beat.selection?.length && over()) beat = { ...beat, selection: beat.selection.slice(0, beat.selection.length >> 1) };
     driver.presence!(beat);
   };
   const startBeat = () => { if (!canBeat() || beat) return; sendPresence(); beat = setInterval(sendPresence, presenceMs); };
@@ -849,6 +856,7 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
       if (seq !== undefined) {
         op.seq = seq;
         const accepted = res.applied.find(a => a.i === i);
+        if (op.op === "set") acked.set(k, { value: op.value, n: ++acks });
         if (op.op === "set" && accepted?.value !== undefined) op.value = accepted.value;
         const won = applyOp(doc, op, me);
         // Show theirs when someone's later write already landed, and the portal's merge when it merged ours.
@@ -882,6 +890,17 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
     return e;
   }
 
+  /**
+   * Just before a merging set goes out: an earlier write of the same key that the portal applied after this one was
+   * prepared is now part of what the portal holds, and this one was built on it, so it is the base.
+   */
+  function rebase(op: WireOp) {
+    const since = merging.get(op);
+    if (op.op !== "set" || since === undefined) return;
+    const last = acked.get(opKey(op));
+    if (last && last.n > since) op.base = last.value;
+  }
+
   /** Show the ops at once, then send them in order behind any earlier write. */
   function commit(wire: WireOp[]): Promise<(CollabError | null)[]> {
     const now = Date.now();
@@ -894,6 +913,7 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
         let res: CollabSendResult;
         try {
           if (closed) throw new CollabClosedError(`The room "${name}" was closed before this change was sent.`);
+          for (const op of part) rebase(op);
           res = await driver.send(part);
         } catch (e) {
           // Nothing was stored: take the optimistic values back so the view shows what is really there.
@@ -932,7 +952,6 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
       const action = isRecord(op) && op.op === "arr" ? "arrange" : "write";
       if (action === "write" ? !caps.canWrite : !caps.canArrange) throw permissionError(action, scope);
     }
-    const merging = new Set<WireOp>();
     const wire: WireOp[] = ops.map((op) => {
       if (op.op === "arr") {
         if (!validId(op.key)) throw new CollabError("collab_invalid", "Arrangement keys are strings of 1 to 256 characters.");
@@ -945,12 +964,13 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
       }
       if (op.ifSeq !== undefined && !num(op.ifSeq)) throw new CollabError("collab_invalid", "ifSeq must be a number.");
       if (op.op === "set" && op.base !== undefined && op.ifSeq === undefined) {
-        // The portal merges against `base` only on an ifSeq mismatch. While an earlier edit of this key is unsent, its
-        // base is the value both edits started from; the caller's base already holds the unsent edit.
+        // The portal merges against `base` only on an ifSeq mismatch. While an earlier edit of this key is unacknowledged,
+        // the caller's base already holds it: start from that edit's base, which `rebase` moves on if the edit lands
+        // first (an offline queue may instead replace it, and then it never lands).
         const prior = pending.get(`e:${op.id}`);
         const chained = prior?.op === "set" && prior.base !== undefined ? prior : undefined;
         const set: WireOp = { op: "set", id: op.id, value: checkValue(op.id, op.value), base: chained ? chained.base : checkValue(op.id, op.base), ifSeq: chained?.ifSeq ?? liveSeq(doc.entries[op.id]) };
-        merging.add(set);
+        merging.set(set, acks);
         return set;
       }
       if (op.op === "set") return { op: "set", id: op.id, value: checkValue(op.id, op.value), ...(op.base !== undefined ? {base:checkValue(op.id,op.base)} : {}), ...(op.ifSeq !== undefined ? { ifSeq: op.ifSeq } : {}) };
