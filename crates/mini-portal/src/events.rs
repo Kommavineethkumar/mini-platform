@@ -50,6 +50,9 @@ pub enum Audience {
         routed_to: String,
         requester: String,
     },
+    /// Whoever can read the conversation at delivery time: membership and scope are read again for every reader, so the
+    /// event never carries a member list that could go stale.
+    Conversation(String),
 }
 
 /// One real-time event.
@@ -104,6 +107,17 @@ impl CollabDraft {
             data: self.data,
         }
     }
+}
+
+/// A new message (docs/design/collaboration-framework.md). Its audience is the conversation's readers.
+#[derive(Debug, Clone)]
+pub struct MessageDraft {
+    pub org_id: String,
+    pub actor_id: String,
+    pub conversation_id: String,
+    pub workspace_id: Option<String>,
+    pub project_id: Option<String>,
+    pub data: Value,
 }
 
 impl Event {
@@ -261,6 +275,22 @@ impl EventHub {
     /// transaction committed. Room changes are not audited, so they do not come through [`Self::publish_audit`].
     pub fn publish_collab_ops(&self, d: CollabDraft) {
         self.publish(d.into_draft("collab.ops"));
+    }
+
+    /// `message.created`: numbered, published by the route after its transaction committed (messages are not audited).
+    pub fn publish_message_created(&self, d: MessageDraft) {
+        self.publish(Draft {
+            org_id: d.org_id,
+            kind: "message.created",
+            audience: Audience::Conversation(d.conversation_id.clone()),
+            at: now_ms(),
+            actor_id: Some(d.actor_id),
+            target_kind: "conversation".into(),
+            target_id: d.conversation_id,
+            workspace_id: d.workspace_id,
+            project_id: d.project_id,
+            data: d.data,
+        });
     }
 
     /// `collab.presence`: sent to the open streams only. It gets no sequence number and is not kept, so
@@ -588,6 +618,7 @@ pub fn visible_to(tx: &mut dyn Tx, user: &User, ev: &Event) -> bool {
                 perm::can(tx, user, p, &org)
             }
         }
+        Audience::Conversation(id) => service::messages::can_read(tx, user, id),
     };
     r.unwrap_or(false)
 }

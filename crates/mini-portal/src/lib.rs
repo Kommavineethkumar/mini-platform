@@ -28,6 +28,7 @@ pub mod crypto;
 pub mod events;
 pub mod gateway_proxy;
 pub mod http;
+pub mod mentions;
 pub mod model;
 pub mod perm;
 pub mod ratelimit;

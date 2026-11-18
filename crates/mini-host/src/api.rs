@@ -65,6 +65,11 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/portal/{account}/{*path}", any(portal_proxy))
         .route("/collab/{scope_kind}/{scope_id}/{room}", get(collab_room).delete(collab_room))
         .route("/collab/{scope_kind}/{scope_id}/{room}/{action}", post(collab_action))
+        .route("/messages/conversations", get(messages_conversations).post(messages_conversations))
+        .route("/messages/conversations/{id}", get(messages_conversation))
+        .route("/messages/conversations/{id}/messages", get(messages_history).post(messages_history))
+        .route("/messages/conversations/{id}/read", post(messages_read))
+        .route("/messages/mailbox", get(messages_mailbox))
         .route("/apps", get(list_apps))
         .route("/apps/install", post(install))
         .route("/apps/install/confirm", post(install_confirm))
@@ -490,6 +495,79 @@ async fn collab_forward(
         .header("content-type", r.content_type)
         .body(Body::from(r.body))
         .unwrap())
+}
+
+// ---------------------------------------------------------------- messages
+
+/// Largest body of a messages call: a 16 KB message escaped as JSON, with room to spare. The portal checks the real limits.
+const MESSAGES_BODY_LIMIT: usize = 256 * 1024;
+
+/// The person (shell, CLI), or an app or its agent run that holds `collab.messages`. Messages cross apps, so unlike rooms the
+/// app id narrows nothing: the grant is the whole check, and what the person may read is the portal's to decide.
+fn messages_caller(s: &S, c: &Caller) -> Result<(), ApiError> {
+    if c.is_user() {
+        return Ok(());
+    }
+    let app_id = match (c.kind, &c.app_id) {
+        (TokenKind::App | TokenKind::AgentRun, Some(id)) => id,
+        _ => return Err(forbidden("Only the shell and apps with collab.messages can use team messages.")),
+    };
+    let app = apps::find_app(s, app_id)?.ok_or_else(|| forbidden("App not installed."))?;
+    dispatch::grant_constraints(s, &app, portal::MESSAGES_CAPABILITY)?;
+    Ok(())
+}
+
+/// Sends a messages call to `orgs/{org}/{rest}` on the portal of `?account=&org=` with the person's portal token, passing on
+/// only the query keys in `pass`. The portal's answer comes back as it is.
+async fn messages_forward(s: &S, c: &Caller, method: Method, rest: String, pass: &[&str], q: HashMap<String, String>, req: Request) -> ApiResult<Response> {
+    messages_caller(s, c)?;
+    let text = |k: &str| q.get(k).map(String::as_str).filter(|v| !v.is_empty());
+    let (acct, org) = portal::messages_target(s, text("account"), text("org"))?;
+    let enc = portal::enc;
+    let query: Vec<String> = pass.iter().filter_map(|k| text(k).map(|v| format!("{k}={}", enc(v)))).collect();
+    let mut path = format!("orgs/{}/{rest}", enc(&org));
+    if !query.is_empty() {
+        path = format!("{path}?{}", query.join("&"));
+    }
+    let body = if method == Method::GET {
+        None
+    } else {
+        let b = axum::body::to_bytes(req.into_body(), MESSAGES_BODY_LIMIT)
+            .await
+            .map_err(|_| err(ErrorCode::InvalidInput, "Request body too large."))?;
+        (!b.is_empty()).then(|| (b.to_vec(), "application/json".to_string()))
+    };
+    let r = portal::call(s, &acct, method.as_str(), &path, body).await?;
+    Ok(Response::builder()
+        .status(StatusCode::from_u16(r.status).unwrap_or(StatusCode::BAD_GATEWAY))
+        .header("content-type", r.content_type)
+        .body(Body::from(r.body))
+        .unwrap())
+}
+
+/// `GET|POST /api/v1/messages/conversations?account=&org=&kind=`
+async fn messages_conversations(State(s): State<S>, c: Caller, method: Method, Query(q): Q, req: Request) -> ApiResult<Response> {
+    messages_forward(&s, &c, method, "conversations".into(), &["kind"], q, req).await
+}
+
+/// `GET /api/v1/messages/conversations/{id}`
+async fn messages_conversation(State(s): State<S>, c: Caller, method: Method, Path(id): Path<String>, Query(q): Q, req: Request) -> ApiResult<Response> {
+    messages_forward(&s, &c, method, format!("conversations/{}", portal::enc(&id)), &[], q, req).await
+}
+
+/// `GET|POST /api/v1/messages/conversations/{id}/messages?since=&limit=`
+async fn messages_history(State(s): State<S>, c: Caller, method: Method, Path(id): Path<String>, Query(q): Q, req: Request) -> ApiResult<Response> {
+    messages_forward(&s, &c, method, format!("conversations/{}/messages", portal::enc(&id)), &["since", "limit"], q, req).await
+}
+
+/// `POST /api/v1/messages/conversations/{id}/read`
+async fn messages_read(State(s): State<S>, c: Caller, method: Method, Path(id): Path<String>, Query(q): Q, req: Request) -> ApiResult<Response> {
+    messages_forward(&s, &c, method, format!("conversations/{}/read", portal::enc(&id)), &[], q, req).await
+}
+
+/// `GET /api/v1/messages/mailbox?account=&org=&as=`
+async fn messages_mailbox(State(s): State<S>, c: Caller, method: Method, Query(q): Q, req: Request) -> ApiResult<Response> {
+    messages_forward(&s, &c, method, "mailbox".into(), &["as"], q, req).await
 }
 
 // ---------------------------------------------------------------- apps

@@ -210,7 +210,8 @@ pub trait Tx {
     fn discussion_meta(&mut self, comment: &str) -> MiniResult<serde_json::Value>;
     fn discussion_thread(&mut self, comment: &str, parent: &str) -> MiniResult<()>;
     fn discussion_react(&mut self, comment: &str, user: &str, emoji: &str) -> MiniResult<()>;
-    fn notification_put(&mut self, org: &str, task: &str, comment: &str, recipient: &str, sender: &str, body: &str) -> MiniResult<()>;
+    /// Once per (comment or message, recipient): a second put is ignored.
+    fn notification_put(&mut self, org: &str, about: NotificationAbout<'_>, recipient: &str, sender: &str, body: &str) -> MiniResult<()>;
     fn notifications(&mut self, org: &str, recipient: &str) -> MiniResult<Vec<serde_json::Value>>;
     fn notification_read(&mut self, org: &str, recipient: &str, id: &str) -> MiniResult<()>;
     fn task_comments(&mut self, task_id: &str) -> MiniResult<Vec<TaskComment>>;
@@ -358,6 +359,28 @@ pub trait Tx {
     fn collab_delete_room(&mut self, room: &CollabRoomKey) -> MiniResult<bool>;
     /// Drops every room of a deleted workspace or project (all apps).
     fn collab_delete_scope(&mut self, scope_kind: &str, scope_id: &str) -> MiniResult<()>;
+
+    // conversations and messages (docs/design/collaboration-framework.md)
+    fn conversation_insert(&mut self, c: &ConversationRow, members: &[Address]) -> MiniResult<()>;
+    fn conversation_by_id(&mut self, id: &str) -> MiniResult<Option<ConversationRow>>;
+    /// The conversation `created_by` made with this retry key.
+    fn conversation_by_client_id(&mut self, org: &str, created_by: &str, client_id: &str) -> MiniResult<Option<ConversationRow>>;
+    fn conversation_by_dm_key(&mut self, org: &str, dm_key: &str) -> MiniResult<Option<ConversationRow>>;
+    fn conversation_members(&mut self, id: &str) -> MiniResult<Vec<ConversationMember>>;
+    /// Conversations of `org` with a member address `owner` answers for, most recent first.
+    fn conversations_for_owner(&mut self, org: &str, owner: &str, kind: Option<ConversationKind>) -> MiniResult<Vec<ConversationRow>>;
+    /// Moves `address`'s read mark forward to `seq` (never back).
+    fn conversation_mark_read(&mut self, id: &str, address: &Address, seq: i64) -> MiniResult<()>;
+    /// Drops the conversations of a deleted workspace or project.
+    fn conversations_delete_scope(&mut self, scope: &ConversationScope) -> MiniResult<()>;
+    /// Appends `m`: it must carry the conversation's next `seq`. Moves the head and `last_at`.
+    fn message_insert(&mut self, m: &MessageRow) -> MiniResult<()>;
+    fn message_by_id(&mut self, id: &str) -> MiniResult<Option<MessageRow>>;
+    fn message_by_client_id(&mut self, conversation: &str, sender: &str, client_id: &str) -> MiniResult<Option<MessageRow>>;
+    /// Messages with `seq > since` in `seq` order, at most `limit`.
+    fn messages_after(&mut self, conversation: &str, since: i64, limit: usize) -> MiniResult<Vec<MessageRow>>;
+    /// The last `limit` messages, in `seq` order.
+    fn messages_tail(&mut self, conversation: &str, limit: usize) -> MiniResult<Vec<MessageRow>>;
 
     /// Audit rows written through this transaction so far, drained. The [`Store`] turns them into
     /// real-time events once the transaction has committed.

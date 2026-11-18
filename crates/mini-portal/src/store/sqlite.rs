@@ -291,6 +291,43 @@ CREATE TABLE IF NOT EXISTS task_reactions(comment_id TEXT NOT NULL REFERENCES ta
 CREATE TABLE IF NOT EXISTS org_notifications(id TEXT PRIMARY KEY,org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,comment_id TEXT NOT NULL REFERENCES task_comments(id) ON DELETE CASCADE,recipient_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,sender_id TEXT NOT NULL REFERENCES users(id),body TEXT NOT NULL,created_at INTEGER NOT NULL,read_at INTEGER,UNIQUE(comment_id,recipient_id));
 CREATE INDEX IF NOT EXISTS org_notifications_inbox ON org_notifications(org_id,recipient_id,created_at DESC);
 "#,
+    // 14: conversations and messages (docs/design/collaboration-framework.md). A member is an address (`user:<id>` or
+    // `bot:<owner>/<bot>`) with the user who answers for it. `org_notifications` is rebuilt so a row can point at a
+    // message instead of a task comment: SQLite cannot drop the NOT NULL of a column in place.
+    r#"
+CREATE TABLE IF NOT EXISTS conversations(
+  id TEXT PRIMARY KEY, org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK(kind IN ('channel','dm','mail')), title TEXT NULL,
+  scope_kind TEXT NOT NULL CHECK(scope_kind IN ('org','workspace','project')), scope_id TEXT NOT NULL, workspace_id TEXT NULL,
+  dm_key TEXT NULL, client_id TEXT NULL, created_by TEXT NOT NULL,
+  created_at INTEGER NOT NULL, head INTEGER NOT NULL DEFAULT 0, last_at INTEGER NOT NULL,
+  UNIQUE(org_id, dm_key), UNIQUE(org_id, created_by, client_id));
+CREATE INDEX IF NOT EXISTS conversations_scope ON conversations(scope_kind, scope_id);
+CREATE TABLE IF NOT EXISTS conversation_members(
+  conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+  address TEXT NOT NULL, owner_id TEXT NOT NULL, read_seq INTEGER NOT NULL DEFAULT 0, joined_at INTEGER NOT NULL,
+  PRIMARY KEY(conversation_id, address));
+CREATE INDEX IF NOT EXISTS conversation_members_owner ON conversation_members(owner_id, conversation_id);
+CREATE TABLE IF NOT EXISTS messages(
+  id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+  seq INTEGER NOT NULL, from_address TEXT NOT NULL, sender_id TEXT NOT NULL, via TEXT NULL, client_id TEXT NULL,
+  subject TEXT NULL, body TEXT NOT NULL, mentions_json TEXT NOT NULL DEFAULT '[]', reply_to TEXT NULL,
+  hops INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL,
+  UNIQUE(conversation_id, seq), UNIQUE(conversation_id, sender_id, client_id));
+CREATE TABLE org_notifications_v14(
+  id TEXT PRIMARY KEY, org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+  task_id TEXT NULL REFERENCES tasks(id) ON DELETE CASCADE, comment_id TEXT NULL REFERENCES task_comments(id) ON DELETE CASCADE,
+  conversation_id TEXT NULL REFERENCES conversations(id) ON DELETE CASCADE, message_id TEXT NULL REFERENCES messages(id) ON DELETE CASCADE,
+  recipient_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, sender_id TEXT NOT NULL REFERENCES users(id),
+  body TEXT NOT NULL, created_at INTEGER NOT NULL, read_at INTEGER,
+  UNIQUE(comment_id, recipient_id), UNIQUE(message_id, recipient_id),
+  CHECK((task_id IS NOT NULL AND comment_id IS NOT NULL) <> (conversation_id IS NOT NULL AND message_id IS NOT NULL)));
+INSERT INTO org_notifications_v14(id,org_id,task_id,comment_id,recipient_id,sender_id,body,created_at,read_at)
+  SELECT id,org_id,task_id,comment_id,recipient_id,sender_id,body,created_at,read_at FROM org_notifications;
+DROP TABLE org_notifications;
+ALTER TABLE org_notifications_v14 RENAME TO org_notifications;
+CREATE INDEX IF NOT EXISTS org_notifications_inbox ON org_notifications(org_id,recipient_id,created_at DESC);
+"#,
 ];
 
 fn ensure_columns(c: &Connection, specs: &[(&str, &str, &str)]) -> MiniResult<()> {
@@ -978,6 +1015,67 @@ fn collab_entry_row(r: &Row) -> rusqlite::Result<CollabEntryRow> {
         at: r.get(5)?,
         tomb: r.get::<_, i64>(6)? != 0,
         field_versions: json_col(r,7)?,
+    })
+}
+
+const CONVERSATION_COLS: &str =
+    "id, org_id, kind, title, scope_kind, scope_id, workspace_id, dm_key, client_id, created_by, created_at, head, last_at";
+const MESSAGE_COLS: &str =
+    "id, conversation_id, seq, from_address, sender_id, via, client_id, subject, body, mentions_json, reply_to, hops, at";
+
+fn address_of(s: &str) -> MiniResult<Address> {
+    Address::parse(s).ok_or_else(|| MiniError::internal(format!("stored address '{s}' is malformed")))
+}
+
+/// `(scope_kind, scope_id, workspace_id)`; an org-wide conversation's scope id is the org.
+fn scope_cols<'a>(org: &'a str, s: &'a ConversationScope) -> (&'static str, &'a str, Option<&'a str>) {
+    match s {
+        ConversationScope::Org => ("org", org, None),
+        ConversationScope::Workspace(w) => ("workspace", w, None),
+        ConversationScope::Project { workspace, project } => ("project", project, Some(workspace)),
+    }
+}
+
+fn conversation_row(r: &Row) -> rusqlite::Result<ConversationRow> {
+    let scope_kind: String = r.get(4)?;
+    let scope_id: String = r.get(5)?;
+    let scope = match scope_kind.as_str() {
+        "workspace" => ConversationScope::Workspace(scope_id),
+        "project" => ConversationScope::Project { workspace: r.get::<_, Option<String>>(6)?.unwrap_or_default(), project: scope_id },
+        _ => ConversationScope::Org,
+    };
+    Ok(ConversationRow {
+        id: r.get(0)?,
+        org_id: r.get(1)?,
+        kind: parse_col(r, 2, ConversationKind::parse)?,
+        title: r.get(3)?,
+        scope,
+        dm_key: r.get(7)?,
+        client_id: r.get(8)?,
+        created_by: r.get(9)?,
+        created_at: r.get(10)?,
+        head: r.get(11)?,
+        last_at: r.get(12)?,
+    })
+}
+
+fn message_row(r: &Row) -> rusqlite::Result<MessageRow> {
+    let mentions: Vec<Address> = serde_json::from_str(&r.get::<_, String>(9)?)
+        .map_err(|e| rusqlite::Error::FromSqlConversionFailure(9, rusqlite::types::Type::Text, Box::new(e)))?;
+    Ok(MessageRow {
+        id: r.get(0)?,
+        conversation_id: r.get(1)?,
+        seq: r.get(2)?,
+        from: parse_col(r, 3, address_of)?,
+        sender_id: r.get(4)?,
+        via: r.get(5)?,
+        client_id: r.get(6)?,
+        subject: r.get(7)?,
+        body: r.get(8)?,
+        mentions,
+        reply_to: r.get(10)?,
+        hops: r.get(11)?,
+        at: r.get(12)?,
     })
 }
 
@@ -1977,11 +2075,46 @@ impl Tx for SqliteTx<'_> {
         else { self.exec("INSERT INTO task_reactions(comment_id,user_id,emoji) VALUES(?1,?2,?3)",params![comment,user,emoji])?; }
         Ok(())
     }
-    fn notification_put(&mut self, org: &str, task: &str, comment: &str, recipient: &str, sender: &str, body: &str) -> MiniResult<()> {
-        self.exec("INSERT OR IGNORE INTO org_notifications(id,org_id,task_id,comment_id,recipient_id,sender_id,body,created_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",params![mini_contract::new_id("ntf"),org,task,comment,recipient,sender,body,mini_contract::now_ms()])?; Ok(())
+    fn notification_put(&mut self, org: &str, about: NotificationAbout<'_>, recipient: &str, sender: &str, body: &str) -> MiniResult<()> {
+        let (task, comment, conversation, message) = match about {
+            NotificationAbout::TaskComment { task, comment } => (Some(task), Some(comment), None, None),
+            NotificationAbout::Message { conversation, message } => (None, None, Some(conversation), Some(message)),
+        };
+        self.exec("INSERT OR IGNORE INTO org_notifications(id,org_id,task_id,comment_id,conversation_id,message_id,recipient_id,sender_id,body,created_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",params![mini_contract::new_id("ntf"),org,task,comment,conversation,message,recipient,sender,body,mini_contract::now_ms()])?; Ok(())
     }
     fn notifications(&mut self, org: &str, recipient: &str) -> MiniResult<Vec<Value>> {
-        self.many("SELECT n.id,n.task_id,n.comment_id,n.body,n.created_at,n.read_at,u.name,t.workspace_id,t.project_id,t.title FROM org_notifications n JOIN users u ON u.id=n.sender_id JOIN tasks t ON t.id=n.task_id WHERE n.org_id=?1 AND n.recipient_id=?2 ORDER BY n.created_at DESC LIMIT 100", params![org,recipient], |r| Ok(serde_json::json!({"id":r.get::<_,String>(0)?,"taskId":r.get::<_,String>(1)?,"commentId":r.get::<_,String>(2)?,"body":r.get::<_,String>(3)?,"createdAt":r.get::<_,i64>(4)?,"readAt":r.get::<_,Option<i64>>(5)?,"sender":r.get::<_,String>(6)?,"workspaceId":r.get::<_,String>(7)?,"projectId":r.get::<_,Option<String>>(8)?,"title":r.get::<_,String>(9)?})))
+        self.many(
+            "SELECT n.id,n.task_id,n.comment_id,n.body,n.created_at,n.read_at,u.name,t.workspace_id,t.project_id,t.title, \
+             n.conversation_id,n.message_id,c.scope_kind,c.scope_id,c.workspace_id,c.title \
+             FROM org_notifications n JOIN users u ON u.id=n.sender_id LEFT JOIN tasks t ON t.id=n.task_id LEFT JOIN conversations c ON c.id=n.conversation_id \
+             WHERE n.org_id=?1 AND n.recipient_id=?2 ORDER BY n.created_at DESC LIMIT 100",
+            params![org, recipient],
+            |r| {
+                let mut v = serde_json::json!({"id":r.get::<_,String>(0)?,"body":r.get::<_,String>(3)?,"createdAt":r.get::<_,i64>(4)?,"readAt":r.get::<_,Option<i64>>(5)?,"sender":r.get::<_,String>(6)?});
+                if let Some(task) = r.get::<_, Option<String>>(1)? {
+                    v["kind"] = "task".into();
+                    v["taskId"] = task.into();
+                    v["commentId"] = r.get::<_, Option<String>>(2)?.into();
+                    v["workspaceId"] = r.get::<_, Option<String>>(7)?.into();
+                    v["projectId"] = r.get::<_, Option<String>>(8)?.into();
+                    v["title"] = r.get::<_, Option<String>>(9)?.into();
+                } else {
+                    let scope_kind = r.get::<_, Option<String>>(12)?;
+                    let scope_id = r.get::<_, Option<String>>(13)?;
+                    v["kind"] = "message".into();
+                    v["conversationId"] = r.get::<_, Option<String>>(10)?.into();
+                    v["messageId"] = r.get::<_, Option<String>>(11)?.into();
+                    v["workspaceId"] = match scope_kind.as_deref() {
+                        Some("workspace") => scope_id.clone().into(),
+                        Some("project") => r.get::<_, Option<String>>(14)?.into(),
+                        _ => Value::Null,
+                    };
+                    v["projectId"] = if scope_kind.as_deref() == Some("project") { scope_id.into() } else { Value::Null };
+                    v["title"] = r.get::<_, Option<String>>(15)?.into();
+                }
+                Ok(v)
+            },
+        )
     }
     fn notification_read(&mut self, org: &str, recipient: &str, id: &str) -> MiniResult<()> {
         self.exec("UPDATE org_notifications SET read_at=?1 WHERE id=?2 AND org_id=?3 AND recipient_id=?4",params![mini_contract::now_ms(),id,org,recipient])?;Ok(())
@@ -2542,6 +2675,108 @@ impl Tx for SqliteTx<'_> {
         Ok(())
     }
 
+    fn conversation_insert(&mut self, c: &ConversationRow, members: &[Address]) -> MiniResult<()> {
+        let (kind, id, ws) = scope_cols(&c.org_id, &c.scope);
+        self.exec(
+            &format!("INSERT INTO conversations({CONVERSATION_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)"),
+            params![c.id, c.org_id, c.kind.as_str(), c.title, kind, id, ws, c.dm_key, c.client_id, c.created_by, c.created_at, c.head, c.last_at],
+        )?;
+        for a in members {
+            self.exec(
+                "INSERT INTO conversation_members(conversation_id, address, owner_id, read_seq, joined_at) VALUES (?1,?2,?3,0,?4)",
+                params![c.id, a.to_string(), a.owner(), c.created_at],
+            )?;
+        }
+        Ok(())
+    }
+    fn conversation_by_id(&mut self, id: &str) -> MiniResult<Option<ConversationRow>> {
+        self.one(&format!("SELECT {CONVERSATION_COLS} FROM conversations WHERE id = ?1"), params![id], conversation_row)
+    }
+    fn conversation_by_client_id(&mut self, org: &str, created_by: &str, client_id: &str) -> MiniResult<Option<ConversationRow>> {
+        self.one(
+            &format!("SELECT {CONVERSATION_COLS} FROM conversations WHERE org_id = ?1 AND created_by = ?2 AND client_id = ?3"),
+            params![org, created_by, client_id],
+            conversation_row,
+        )
+    }
+    fn conversation_by_dm_key(&mut self, org: &str, dm_key: &str) -> MiniResult<Option<ConversationRow>> {
+        self.one(&format!("SELECT {CONVERSATION_COLS} FROM conversations WHERE org_id = ?1 AND dm_key = ?2"), params![org, dm_key], conversation_row)
+    }
+    fn conversation_members(&mut self, id: &str) -> MiniResult<Vec<ConversationMember>> {
+        self.many(
+            "SELECT address, read_seq FROM conversation_members WHERE conversation_id = ?1 ORDER BY joined_at, address",
+            params![id],
+            |r| Ok(ConversationMember { address: parse_col(r, 0, address_of)?, read_seq: r.get(1)? }),
+        )
+    }
+    fn conversations_for_owner(&mut self, org: &str, owner: &str, kind: Option<ConversationKind>) -> MiniResult<Vec<ConversationRow>> {
+        let cols = CONVERSATION_COLS.split(", ").map(|c| format!("c.{c}")).collect::<Vec<_>>().join(", ");
+        self.many(
+            &format!(
+                "SELECT {cols} FROM conversations c WHERE c.org_id = ?1 AND (?3 IS NULL OR c.kind = ?3) \
+                 AND EXISTS (SELECT 1 FROM conversation_members m WHERE m.conversation_id = c.id AND m.owner_id = ?2) \
+                 ORDER BY c.last_at DESC, c.id DESC LIMIT 500"
+            ),
+            params![org, owner, kind.map(|k| k.as_str())],
+            conversation_row,
+        )
+    }
+    fn conversation_mark_read(&mut self, id: &str, address: &Address, seq: i64) -> MiniResult<()> {
+        self.exec(
+            "UPDATE conversation_members SET read_seq = MAX(read_seq, ?3) WHERE conversation_id = ?1 AND address = ?2",
+            params![id, address.to_string(), seq],
+        )?;
+        Ok(())
+    }
+    fn conversations_delete_scope(&mut self, scope: &ConversationScope) -> MiniResult<()> {
+        let (kind, id, _) = scope_cols("", scope);
+        self.exec("DELETE FROM conversations WHERE scope_kind = ?1 AND scope_id = ?2", params![kind, id])?;
+        Ok(())
+    }
+    fn message_insert(&mut self, m: &MessageRow) -> MiniResult<()> {
+        self.exec(
+            &format!("INSERT INTO messages({MESSAGE_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)"),
+            params![
+                m.id, m.conversation_id, m.seq, m.from.to_string(), m.sender_id, m.via, m.client_id, m.subject, m.body,
+                js(&m.mentions), m.reply_to, m.hops, m.at
+            ],
+        )?;
+        let moved = self.exec(
+            "UPDATE conversations SET head = ?2, last_at = ?3 WHERE id = ?1 AND head = ?2 - 1",
+            params![m.conversation_id, m.seq, m.at],
+        )?;
+        if moved != 1 {
+            return Err(MiniError::internal("message seq is not the conversation's next"));
+        }
+        Ok(())
+    }
+    fn message_by_id(&mut self, id: &str) -> MiniResult<Option<MessageRow>> {
+        self.one(&format!("SELECT {MESSAGE_COLS} FROM messages WHERE id = ?1"), params![id], message_row)
+    }
+    fn message_by_client_id(&mut self, conversation: &str, sender: &str, client_id: &str) -> MiniResult<Option<MessageRow>> {
+        self.one(
+            &format!("SELECT {MESSAGE_COLS} FROM messages WHERE conversation_id = ?1 AND sender_id = ?2 AND client_id = ?3"),
+            params![conversation, sender, client_id],
+            message_row,
+        )
+    }
+    fn messages_after(&mut self, conversation: &str, since: i64, limit: usize) -> MiniResult<Vec<MessageRow>> {
+        self.many(
+            &format!("SELECT {MESSAGE_COLS} FROM messages WHERE conversation_id = ?1 AND seq > ?2 ORDER BY seq LIMIT ?3"),
+            params![conversation, since, limit as i64],
+            message_row,
+        )
+    }
+    fn messages_tail(&mut self, conversation: &str, limit: usize) -> MiniResult<Vec<MessageRow>> {
+        let mut rows = self.many(
+            &format!("SELECT {MESSAGE_COLS} FROM messages WHERE conversation_id = ?1 ORDER BY seq DESC LIMIT ?2"),
+            params![conversation, limit as i64],
+            message_row,
+        )?;
+        rows.reverse();
+        Ok(rows)
+    }
+
     fn table_count(&mut self, table: CountTable) -> MiniResult<i64> {
         self.count(match table {
             CountTable::Users => "SELECT COUNT(*) FROM users",
@@ -2557,6 +2792,53 @@ impl Tx for SqliteTx<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A task mention written before migration 14 survives the rebuild of `org_notifications`, and a row can then point
+    /// at a message instead (but never at both or neither).
+    #[test]
+    fn migration_14_keeps_task_notifications_and_takes_message_ones() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = Connection::open(dir.path().join("portal.db")).unwrap();
+        c.pragma_update(None, "foreign_keys", "ON").unwrap();
+        for (i, sql) in MIGRATIONS.iter().take(13).enumerate() {
+            c.execute_batch(&format!("BEGIN; {sql}")).unwrap();
+            match i + 1 {
+                6 => migrate_device_policies(&c).unwrap(),
+                10 => migrate_pm_columns(&c).unwrap(),
+                11 => migrate_governance_columns(&c).unwrap(),
+                _ => {}
+            }
+            c.execute_batch(&format!("PRAGMA user_version = {}; COMMIT;", i + 1)).unwrap();
+        }
+        c.execute_batch(
+            "INSERT INTO users(id,email,name,password_hash,is_operator,created_at) VALUES('u','a@b.c','A','x',1,1),('v','v@b.c','V','x',0,1);
+             INSERT INTO orgs(id,slug,name,created_at,created_by) VALUES('o','acme','Acme',1,'u');
+             INSERT INTO workspaces(id,org_id,slug,name,created_at,created_by) VALUES('w','o','eng','Eng',1,'u');
+             INSERT INTO task_boards(id,scope_key,org_id,workspace_id,columns_json,created_at,updated_at) VALUES('b','w','o','w','[]',1,1);
+             INSERT INTO tasks(id,board_id,org_id,workspace_id,title,notes,column_id,position,labels_json,created_by,created_at,updated_at,updated_by) VALUES('t','b','o','w','T','','todo',0,'[]','u',1,1,'u');
+             INSERT INTO task_comments(id,task_id,author_id,body,created_at) VALUES('tc','t','u','hi @{v}',1);
+             INSERT INTO org_notifications(id,org_id,task_id,comment_id,recipient_id,sender_id,body,created_at) VALUES('n1','o','t','tc','v','u','hi @{v}',2);",
+        )
+        .unwrap();
+        migrate(&c).unwrap();
+        let kept: (String, Option<String>, Option<String>) = c
+            .query_row("SELECT task_id, conversation_id, message_id FROM org_notifications WHERE id = 'n1'", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap();
+        assert_eq!(kept, ("t".to_string(), None, None));
+        c.execute_batch(
+            "INSERT INTO conversations(id,org_id,kind,scope_kind,scope_id,created_by,created_at,last_at) VALUES('cv','o','channel','org','o','u',1,1);
+             INSERT INTO messages(id,conversation_id,seq,from_address,sender_id,body,at) VALUES('m','cv',1,'user:u','u','hi @{v}',3);
+             INSERT INTO org_notifications(id,org_id,conversation_id,message_id,recipient_id,sender_id,body,created_at) VALUES('n2','o','cv','m','v','u','hi',3);",
+        )
+        .unwrap();
+        let neither = c.execute("INSERT INTO org_notifications(id,org_id,recipient_id,sender_id,body,created_at) VALUES('n3','o','v','u','x',4)", []);
+        let both = c.execute("INSERT INTO org_notifications(id,org_id,task_id,comment_id,conversation_id,message_id,recipient_id,sender_id,body,created_at) VALUES('n4','o','t','tc','cv','m','v','u','x',4)", []);
+        assert!(neither.is_err() && both.is_err());
+        // Dropping the conversation takes its notifications with it.
+        c.execute("DELETE FROM conversations WHERE id = 'cv'", []).unwrap();
+        let left: i64 = c.query_row("SELECT COUNT(*) FROM org_notifications", [], |r| r.get(0)).unwrap();
+        assert_eq!(left, 1);
+    }
 
     /// A portal database written by version 5 (before `devices.approval`) is rewritten on open, and not twice.
     #[test]

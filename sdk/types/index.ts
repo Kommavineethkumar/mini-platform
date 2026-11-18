@@ -27,6 +27,8 @@ export * from "./suggestions"; // widget suggestions (AK10)
 export * from "./collab";
 // `host.git` result shapes and a unified-patch parser (crates/mini-caps/src/git.rs).
 export * from "./git";
+// Conversations, messages and mail between people and bots (docs/design/collaboration-framework.md).
+export * from "./messages";
 import type { CollabRole, CollabScope, WireLocal } from "./collab";
 export * as topbarActivities from "./topbarActivities"; // proactive top-bar activities (AK18); a namespace because the names are generic
 
@@ -61,7 +63,7 @@ export interface SettingDef { key: string; type: "string" | "number" | "boolean"
 export type CapabilityId =
   | "storage.kv" | "host.fs" | "host.git" | "host.pty" | "host.process" | "net.fetch" | "host.webview" | "vault" | "model"
   | "actions.invoke" | "notify" | "portal.api" | "shell.views" | "activity.read" | "browser.data"
-  | "schedule" | "device.microphone" | "shell.sidebar" | "host.service" | "host.metrics" | "system.read";
+  | "schedule" | "device.microphone" | "shell.sidebar" | "host.service" | "host.metrics" | "system.read" | "collab.messages";
 
 export interface Manifest {
   schema: "mini.app/v1";

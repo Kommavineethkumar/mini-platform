@@ -473,6 +473,11 @@ pub fn router(state: PortalState) -> Router {
             "/orgs/{org}/collab/{scope_kind}/{scope_id}/{app_id}/{room}/presence",
             post(collab_presence),
         )
+        .route("/orgs/{org}/conversations", get(list_conversations).post(create_conversation))
+        .route("/orgs/{org}/conversations/{id}", get(get_conversation))
+        .route("/orgs/{org}/conversations/{id}/messages", get(conversation_messages).post(send_message))
+        .route("/orgs/{org}/conversations/{id}/read", post(read_conversation))
+        .route("/orgs/{org}/mailbox", get(mailbox))
         .route(
             "/orgs/{org}/snapshots",
             get(list_snapshots)
@@ -2396,6 +2401,79 @@ async fn collab_delete(
     Path(p): Path<collab::RoomPath>,
 ) -> ApiResult {
     write!(s, c, |tx, u| collab::delete(tx, u, &p))
+}
+
+// ---------------------------------------------------------------- conversations and messages
+
+use crate::service::messages;
+
+/// Over a message limit: `413 too_large`, like a room. Everything else keeps its contract status.
+fn messages_answer(r: MiniResult<Value>) -> Result<Response, ApiError> {
+    match r {
+        Ok(v) => Ok(Json(v).into_response()),
+        Err(e) if messages::is_too_large(&e) => {
+            let body = json!({"error": {"code": "too_large", "message": e.message, "detail": e.detail}});
+            Ok((StatusCode::PAYLOAD_TOO_LARGE, Json(body)).into_response())
+        }
+        Err(e) => Err(ApiError(e)),
+    }
+}
+
+async fn list_conversations(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, Q(q): Q<messages::ListQ>) -> ApiResult {
+    read!(s, c, |tx, u| messages::list(tx, u, &org, q))
+}
+
+async fn create_conversation(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(org): Path<String>,
+    JsonIn(b): JsonIn<messages::ConversationIn>,
+) -> Result<Response, ApiError> {
+    let user = c.user;
+    messages_answer(s.store.write(move |tx| messages::create(tx, &user, &org, b)).await)
+}
+
+async fn get_conversation(State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>) -> ApiResult {
+    read!(s, c, |tx, u| messages::get(tx, u, &org, &id))
+}
+
+async fn conversation_messages(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((org, id)): Path<(String, String)>,
+    Q(q): Q<messages::HistoryQ>,
+) -> ApiResult {
+    read!(s, c, |tx, u| messages::history(tx, u, &org, &id, q))
+}
+
+async fn send_message(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((org, id)): Path<(String, String)>,
+    JsonIn(b): JsonIn<messages::MessageIn>,
+) -> Result<Response, ApiError> {
+    let user = c.user;
+    let sent = s.store.write(move |tx| messages::send(tx, &user, &org, &id, b)).await;
+    messages_answer(sent.map(|(answer, event)| {
+        // After the commit: a rolled-back message is never announced, and a retried one is not announced twice.
+        if let Some(event) = event {
+            s.events().publish_message_created(event);
+        }
+        answer
+    }))
+}
+
+async fn read_conversation(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((org, id)): Path<(String, String)>,
+    JsonIn(b): JsonIn<messages::ReadIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| messages::mark_read(tx, u, &org, &id, b))
+}
+
+async fn mailbox(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, Q(q): Q<messages::MailboxQ>) -> ApiResult {
+    read!(s, c, |tx, u| messages::mailbox(tx, u, &org, q))
 }
 
 // ---------------------------------------------------------------- shared snapshots

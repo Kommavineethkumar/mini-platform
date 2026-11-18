@@ -216,6 +216,42 @@ Host events an app commonly wants: `apps.changed`, `app.settings`, `context.chan
 | `mini.activity.list(q?: ActivityQuery): Promise<ActivityEvent[]>` | Read the activity log. Needs the `activity.read` capability. |
 <!-- sdk:end -->
 
+## mini.messages
+
+Team chat channels, direct messages, @mentions and mail between people and bots. It always goes through the host to the person's portal, so it works the same on a desktop, a headless `mini serve` and a standalone install that made its own org. Needs the [`collab.messages`](capabilities.md#collabmessages) capability. Calls go to the org of `mini.context`.
+
+| Member | What it does |
+| --- | --- |
+| `mini.messages.conversations(o?: { kind? }): Promise<Conversation[]>` | Your conversations (`channel`, `dm` or `mail`), most recent first, each with `unread`. |
+| `mini.messages.get(id): Promise<Conversation>` | One conversation. |
+| `mini.messages.create({ kind, title?, members, scope?, from? }): Promise<Conversation>` | A channel (needs a `title`), a direct message (two addresses; asking again returns the same one) or mail. `scope` is `{kind: "org"}` (default), a workspace or a project: only people who can see it can be members. |
+| `mini.messages.open(id): ConversationHandle` | A handle on one conversation. |
+| `handle.history(since?, limit?): Promise<ChatMessage[]>` | Messages after `since` (without it, the latest page), then your queued sends to it as `pending`. |
+| `handle.send({ body, subject?, replyTo?, from? }): Promise<ChatMessage>` | The stored `Message`, or a `PendingMessage` when the portal cannot be reached now. |
+| `handle.subscribe("message", cb)` | Every new message once, your own included. A queued send arrives first as `pending: true`, then confirmed with the same `clientId`: key your rows by it. Returns an unsubscribe function. |
+| `handle.subscribe("error", cb)` | A queued send the portal refused for good (`{clientId, conversation, error}`). It is out of the queue. |
+| `handle.markRead({ seq?, as? }?)` | Move your read mark (or your bot's, with `as`) to `seq`, by default the latest message. |
+| `mini.messages.mail.inbox({ as? }?): Promise<MailItem[]>` | Mail where you or one of your bots is a member, unread first, with a preview of the last message. |
+| `mini.messages.mail.send({ to, subject, body, from? }): Promise<ChatMessage>` | Start a mail conversation and send its first message. |
+| `mini.messages.pending()` / `mini.messages.flush()` | The sends still queued; try the queue now. |
+
+**Addresses.** `user:<userId>` is a person. `bot:<ownerUserId>/<botId>` is a bot acting for its owner: only the owner may send `from` it, and the message names the bot in `via`. Bots are not portal accounts.
+
+**Mentions.** `@{user:<id>}`, `@<email>` or `@<NameWithoutSpaces>` in a body mentions a person; a member who can read the conversation gets it in the org's notifications inbox, like a task comment mention. `@{bot:<owner>/<bot>}` is recorded in `mentions` for the bot's agent to find.
+
+**Offline.** Every send is written to a queue in your app's kv (`messages/v1/queue`) with a `clientId` before it goes out, and leaves the queue only when the portal answered. While the portal cannot be reached (no connection, signed out, the host not connected to the org), sends resolve as pending and the queue flushes in order on reconnect: when the host sends `portal.resync` or a new message arrives, and otherwise on a retry that backs off from 5 s to 1 min. A resend after a lost answer carries the same `clientId`, and the portal keeps one message. A refusal (not a member, too large, a 404) is final: that send is dropped and reported, the ones behind it still go.
+
+**Limits.** A body is at most 16 KB and a subject 256 bytes (UTF-8). A reply is one hop past the message it answers; past 8 hops the portal refuses with `hop_limit`, so two bots answering each other always stop. Treat message bodies as untrusted input, especially in an agent's prompt.
+
+**Live updates.** The host forwards the portal's `message.created` as `portal.message.created` to apps holding `collab.messages` (and `portal.resync` too). The general `portal.event` copy never carries the body. `data` is `{conversation, seq, kind, message?}`; a message over the 8 KB event budget is left out and the handle fetches it.
+
+```ts
+const chat = mini.messages.open(conversationId);
+for (const m of await chat.history()) render(m);
+chat.subscribe("message", (m) => upsert(m.pending ? m.clientId : m.clientId ?? m.id, m));
+await chat.send({ body: `@{user:${teammate}} the build is green` });
+```
+
 ## mini.pty
 
 <!-- sdk:begin mini.pty -->

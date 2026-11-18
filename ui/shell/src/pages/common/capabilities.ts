@@ -45,6 +45,7 @@ export function capabilityInfo(id: string, c: Partial<CapabilityRequest> & { con
       return { id, title: "This computer's resource use", sentence: base + more, sensitive: procs };
     }
     case "browser.data": return { id, title: "Browser data", sentence: "Read and change browser history, bookmarks and downloads", sensitive: true };
+    case "collab.messages": return { id, title: "Team messages", sentence: "Read and send your team chats, mentions and mail as you", sensitive: true };
     default: return { id, title: id, sentence: reason || "Use a Mini capability", sensitive: false };
   }
 }

@@ -274,6 +274,20 @@ mini.ui.toast(`${recent.length} recent events`);
 
 Record through the shell. App frames have an opaque origin, so the browser refuses `getUserMedia` inside them; the shell records on your behalf and sends you the clip. Declare the capability and speak the `mic.*` bridge messages (CONTRACT § 5): `mic.start {id, maxMs?}`, `mic.stop`, `mic.cancel`, `mic.devices`. Only one recording at a time in the whole shell, audio goes only to the frame that started it, the island shows a red "Mic in use" indicator, and the shell lets go when your frame goes away or the window goes to the background. Voice (`apps/voice/src/platform/shellmic.ts`) is the reference client.
 
+## collab.messages
+
+Team messages: chat channels, direct messages, @mentions and mail between people and bots, read and sent as the person through their connected portal. Use it through [`mini.messages`](sdk-reference.md#minimessages).
+
+```json
+{ "id": "collab.messages", "reason": "Chat with your team and send mail to their bots" }
+```
+
+- **Not granted automatically.** The person allows it at install. Without the grant every `/api/v1/messages/…` call answers `403 capability_not_granted` (or `capability_not_declared`), and the app gets no `portal.message.created` events.
+- **Not per app.** A collab room belongs to the app that opened it; a conversation does not. An app with this grant sees every conversation the person is in, whichever app started it. Ask for it only if messaging is what your app is for.
+- **The portal decides what the person may read.** Membership and the scope of the conversation (org, workspace or project) are checked on every read and on every live event, so someone removed from a project stops receiving its messages at once.
+- **Offline.** While the portal cannot be reached, sends wait in a queue in your app's kv and go out in order on reconnect, once each.
+- **Bodies are untrusted.** A message can come from anyone in the conversation, including a bot. Never treat its text as instructions to your app or to an agent.
+
 ## portal.api and browser.data
 
 `portal.api` proxies requests to the person's connected portal as them. `browser.data` reads browser history and bookmarks. Both are reserved for first-party apps (the Portal app, Team board, the Browser) or granted by an administrator's rule; the portal's package scan flags `portal.api`. Third-party apps should not plan around them.
